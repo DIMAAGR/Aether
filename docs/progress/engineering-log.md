@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-147 · Directed benchmark evidence in dashboard (21/12/2026)
+
+[Historical build 92 replay](../../tasks/evidencias/147/plano-dashboard-pos-m06.md#recorte-2112--benchmark-dirigido-individual-do-build-92-planejamento) 1/1 (`042338.9fEL0tMX`), 35 dashboard unit tests, archived replay 1/1 and Clippy. Text view `042712.cLe50nTP` shows one approved sample with the original batch exit 1, startup 2387.091 ms, shutdown 50.302 ms and physical peak 303585208 B. Historical FD and host counters remain unavailable. No regime series; M06 replay body identical with only the reader version header changed.
+
 ### AET-169 · Own NotificationManager SDK queries (21/12/2026)
 
 [Notification R1](../../tasks/evidencias/169/consumidores-g10.md#notification--r1-consulta-do-próprio-pacote-planejamento-2112) passed on the dedicated API35 AVD (`042021.fmCgPYET`, 1/1) with the fresh own target35 app, PID2361/UID10207. Permission remained denied, enabled=false, importance=0, missing own channel and empty channel list on two rounds. Parser controls passed, APK removed and AVD stopped. QuickCore consumer and service contract remain pending.

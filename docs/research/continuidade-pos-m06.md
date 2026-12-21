@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+21/12 · **AET-147 benchmark dirigido**. [Replay](../../tasks/evidencias/147/plano-dashboard-pos-m06.md#recorte-2112--benchmark-dirigido-individual-do-build-92-planejamento) `042338.9fEL0tMX` 1/1 lote fixado `20261221-072339-078f47bb29`, fonte exit1/positive priority-after, 35 testes e real 1/1, Clippy. Texto `042712.cLe50nTP` 43 métricas, 2387,091 ms startup/50,302 retirada, FD/host indisponíveis. G pendente. Próxima investigação independente AET-062/AET-170 de media autenticado, sem concessão antecipada.
+
 21/12 · **AET-169 Notification R1**. [Evidência](../../tasks/evidencias/169/consumidores-g10.md#notification--r1-consulta-do-próprio-pacote-planejamento-2112) `042021.fmCgPYET` 1/1 AVD, PID2361/UID10207, permissão negada, enabled=false/importance0/canal ausente/lista vazia duas vezes; removida fixture e stop `042032.xJuQzgzc`. Consumidor admitido e wire pendentes. Próximo recorte AET-147: benchmark dirigido build92 no painel.
 
 21/12 · **AET-146 memória Darwin**. [Evidência](../../tasks/evidencias/146/memoria-build90.md#recorte-c-independente-de-2112--revisões-e-unidades-de-memória-darwin) `041310.OrkdtAaf` 24/38/104 words, page16KiB, swap32B. HostMemory confere count/page/direito, coleta dois endpoints `--bench`; 3/4/6 Rust, 8/6 Python, Clippy dois perfis. Controle com 78.036.992 B livres não especulativos, abaixo da proposta de reserva. G e monitor contínuo pendentes. Avançar contrato de Notification próprio em referência, sem efeito externo.

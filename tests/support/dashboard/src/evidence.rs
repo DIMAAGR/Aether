@@ -1,5 +1,6 @@
 //! Read completed visual evidence by batch, case and generation. No live queries.
 use super::*;
+mod benchmark;
 use serde_json::Number;
 
 pub const SCHEMA: u32 = 1;
@@ -24,8 +25,17 @@ pub struct Observation {
     pub generation: String,
     pub regime: Option<String>,
     pub batch_exit: i64,
+    pub benchmark: Option<BenchmarkContext>,
     pub metrics: Vec<Metric>,
     pub workers: Option<Vec<Value>>,
+}
+
+#[derive(Debug)]
+pub struct BenchmarkContext {
+    pub version: &'static str,
+    pub pressure: &'static str,
+    pub power: &'static str,
+    pub source_exit: i64,
 }
 
 pub const CASES: &[(&str, &str, &str)] = &[
@@ -39,6 +49,11 @@ pub const CASES: &[(&str, &str, &str)] = &[
     (
         "counter-q-transport",
         "Counter · transporte Q",
+        "summary.json",
+    ),
+    (
+        "priority-bench-replay",
+        "Calculator · benchmark Q dirigido",
         "summary.json",
     ),
 ];
@@ -460,6 +475,7 @@ fn counter_q(
             .to_owned(),
         regime: Some("quickcore".into()),
         batch_exit: exit,
+        benchmark: None,
         metrics: data,
         workers: None,
     })
@@ -634,6 +650,7 @@ fn counter_transport(
         generation: original.generation,
         regime: original.regime,
         batch_exit: exit,
+        benchmark: None,
         metrics: data,
         workers: None,
     })
@@ -654,6 +671,9 @@ pub fn observation(batch: &Path, case: &str) -> io::Result<Observation> {
     let dir = batch.join(case);
     let temporary = case == "v6-temporary";
     let summary: Value = serde_json::from_str(&text(&dir.join(filename))?)?;
+    if case == "priority-bench-replay" {
+        return benchmark::observation(&batch, id, exit, &events, &summary);
+    }
     if case == "counter-q-transport" {
         return counter_transport(&batch, id, exit, &events, &summary);
     }
@@ -717,6 +737,7 @@ pub fn observation(batch: &Path, case: &str) -> io::Result<Observation> {
                 .to_owned(),
             regime: regime(path),
             batch_exit: exit,
+            benchmark: None,
             metrics: metrics(
                 &trace,
                 &summary,

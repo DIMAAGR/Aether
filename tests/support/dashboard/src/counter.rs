@@ -21,7 +21,7 @@ fn ms(v: &Value) -> String {
 
 fn render(label: &str, data: &Observation) -> Vec<Row> {
     let mut context = format!(
-        "{} · {}\nGeração {}\nRegime {} · lote exit {}\nContrato v{} · build/pressão não confirmados · n=1 rota",
+        "{} · {}\nGeração {}\nRegime {} · lote exit {}\nContrato v{}",
         data.batch,
         data.case,
         data.generation,
@@ -29,6 +29,14 @@ fn render(label: &str, data: &Observation) -> Vec<Row> {
         data.batch_exit,
         data.schema
     );
+    if let Some(benchmark) = &data.benchmark {
+        context.push_str(&format!(
+            " · n=1 rota\n{} · pressão inicial {} · energia final {} · lote fonte exit {}",
+            benchmark.version, benchmark.pressure, benchmark.power, benchmark.source_exit
+        ));
+    } else {
+        context.push_str(" · build/pressão não confirmados · n=1 rota");
+    }
     if let Some(origin) = &data.origin_batch {
         context.push_str(&format!("\nLote fonte {origin}"));
     }
@@ -75,7 +83,10 @@ fn render(label: &str, data: &Observation) -> Vec<Row> {
 pub fn rows(run: &Run) -> Vec<Row> {
     let mut rows = Vec::new();
     for &(case, label, _) in CASES {
-        let suite = if matches!(case, "counter-q" | "counter-q-transport") {
+        let suite = if matches!(
+            case,
+            "counter-q" | "counter-q-transport" | "priority-bench-replay"
+        ) {
             "suites/aet-169/"
         } else {
             "suites/m06/"
