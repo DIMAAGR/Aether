@@ -125,19 +125,19 @@ flowchart LR
 
 As setas regulam aceite. A investigação e os testes isolados podem progredir em paralelo. Antes da bateria, fixar a matriz, a revisão, os hashes, a condição inicial e os limites de regressão. Testar primeiro a mudança completa em isolamento, continuar casos independentes, identificar bloqueios e repetir só os afetados. Exigir M00, M05 e M06 na consolidação, inclusive perda do produtor, permissões, persistência e pares. Reverter por frente em sessão nova após retirar concessões e drenar recursos.
 
-**Pré-requisito aberto da M00 (21/12/2026).** `tests/verify.sh` reprova hoje na contagem, sem teste falhando. O `correctness.py` exige que os testes aprovados sejam iguais aos planejados, e o perfil padrão tem 20 testes com `#[ignore]`. Medido pela frente do Studio sobre 2525cea2 com a formatação de 155bc7c6: 776 aprovados de 776 executados, 796 planejados.
+**Pré-requisito aberto da M00 (21/12/2026).** `tests/verify.sh` reprova na contagem, sem teste falhando: o `correctness.py` exige aprovados iguais aos planejados, e um `#[ignore]` no perfil padrão já basta. Medido pela frente do Studio: 776 aprovados de 776 executados, 796 planejados, 20 ignorados. O `owned_lookup_cost` já causava isso na `main` desde o build 44, pela leitura do código.
 
-| Testes ignorados | Quantidade | Origem |
-| --- | --- | --- |
-| `owned_lookup_cost` | 1 | Medição de custo da AET-150, na `main` desde o build 44 |
-| `activity/authority`, `display/scene_wire`, `display/window_session`, `facades`, `package/authority` | 18 | Capturas de sessão ou APK local, QuickCore |
-| `m03`, pinos do AppSearch | 1 | Bibliotecas da imagem provisionada |
+Etapa 1, feita sem mudar a regra. Restam 6 dos 20:
 
-Um deles já basta, então a M00 da `main` também está sujeita à mesma reprovação desde o build 44. A regra não muda sem ADR. Proposta para decisão do mantenedor, na ordem:
+| Testes | Antes | Agora | O que mudou |
+| --- | --- | --- | --- |
+| `owned_lookup_cost` | 1 | 0 | A medição saiu do `cargo test`. A igualdade entre as buscas é teste comum |
+| `scene_wire`, `window_session`, `facades` | 13 | 0 | As linhas de captura usadas viraram fixtures em `tests/fixtures/quickcore/{scene,facades}`. Asserções iguais |
+| `activity/authority`, `package/authority` | 5 | 5 | Leem o manifesto do APK da calculadora, de terceiros |
+| `m03`, pinos do AppSearch | 1 | 1 | Bibliotecas da imagem provisionada |
 
-1. Tirar da conta por correção, sem mudar a regra: transformar `owned_lookup_cost` em benchmark fora de `cargo test`, mantendo como teste comum a igualdade entre as duas buscas, e versionar como fixture as capturas próprias que puderem ser publicadas.
-2. Para o que depender de APK de terceiros ou da imagem, um ADR com lista nominal de testes condicionados a insumo local. O `correctness.py` relata a lista à parte, recusa qualquer ignorado fora dela, e o encerramento exige que todos passem com `--ignored` na máquina que tem os insumos.
+Cada fixture guarda a origem e o SHA-256 do log completo, exceto as três de `facades`: duas são cópias do `captures.txt`, a terceira é um Parcel, e os testes conferem o digest delas. Nenhuma contém caminho ou usuário do Mac.
 
-Descartado: aceitar qualquer ignorado ou esconder os testes atrás de uma feature sem relatar a contagem.
+Etapa 2, **proposta de ADR, ainda não aprovada**: lista nominal dos 6 testes que dependem de insumo local. O `correctness.py` relataria a lista à parte e recusaria qualquer ignorado fora dela. O encerramento exigiria os 6 aprovados com `--ignored` na máquina que tem os insumos. Até a decisão, a M00 continua reprovada na contagem. Descartado: aceitar qualquer ignorado ou esconder os testes atrás de uma feature.
 
 Para aceitar desempenho, intercalar controle e candidato no mesmo Mac em pelo menos dez sessões por regime. Publicar contagem, falhas, mediana, dispersão e p95. Separar provisionamento, frio, quente, clique imediato e janela estabilizada. Cronometrar até efeito visível confirmado, com e sem instrumentação. Relatar CPU exclusiva, GPU, memória, threads, FDs, wakeups e repouso por 30 s. Comparar comportamento no Android de referência e tempos somente em condições comparáveis. Exigir redução reproduzível do caminho pré-spawn e da latência interativa acima da variação do controle, sem regressão funcional, perda de entrada ou resíduo sem dono. Justificar cada dependência mantida com consumidor, custo e teste de retirada. 500 ms frio e 100 ms quente continuam aspiracionais. Resultados inconclusivos mantêm a frente aberta. Nenhuma pendência estrutural migra para o M07.

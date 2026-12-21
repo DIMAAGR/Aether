@@ -910,11 +910,9 @@ mod tests {
     use super::*;
 
     #[test]
-    #[ignore = "requires the retained build 95 managed popup capture"]
     fn managed_animation_replays_the_captured_leash_transaction() {
         use super::super::scene::{BUFFER_STATE, CONTAINER, Creation, Error, HIDDEN, Scene};
-        let path = std::env::var_os("AETHER_MANAGED_ANIMATION_REFERENCE").expect("managed capture");
-        let text = std::fs::read_to_string(path).unwrap();
+        let text = include_str!("../../../../tests/fixtures/quickcore/scene/managed-animation.txt");
         // The first object of captures 10 and 12 maps handle 0x43
         // to Task layer 46. The same handle is the crop in 43 and 50.
         let id = |sequence: i32| LayerId::from_binder((1 << 32) + sequence as u64).unwrap();
@@ -1293,11 +1291,9 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "requires the retained managed popup retirement capture"]
     fn managed_retired_popup_wire_matches_the_actual_reference() {
-        let path =
-            std::env::var_os("AETHER_MANAGED_POPUP_RETIREMENT_REFERENCE").expect("managed capture");
-        let text = std::fs::read_to_string(path).unwrap();
+        let text =
+            include_str!("../../../../tests/fixtures/quickcore/scene/managed-popup-retirement.txt");
         let line = text
             .lines()
             .find(|line| line.starts_with("binder-capture id=155 dir=request "))
@@ -1358,12 +1354,12 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "requires the retained historical HOME scene capture"]
     fn historical_home_retirement_matches_the_actual_reference() {
-        let path = std::env::var_os("AETHER_HISTORICAL_HOME_REFERENCE").expect("HOME capture lot");
-        for (case, id, start, end, uid, pid, flags, offsets, config_offset) in [
+        for (text, id, start, end, uid, pid, flags, offsets, config_offset) in [
             (
-                "event",
+                include_str!(
+                    "../../../../tests/fixtures/quickcore/scene/home-retirement-event.txt"
+                ),
                 25,
                 240,
                 856,
@@ -1374,7 +1370,9 @@ mod tests {
                 276,
             ),
             (
-                "window",
+                include_str!(
+                    "../../../../tests/fixtures/quickcore/scene/home-retirement-window.txt"
+                ),
                 21,
                 752,
                 1336,
@@ -1385,12 +1383,6 @@ mod tests {
                 284,
             ),
         ] {
-            let text = std::fs::read_to_string(
-                std::path::Path::new(&path)
-                    .join(case)
-                    .join("logs/authority.stderr"),
-            )
-            .unwrap();
             let prefix = format!("binder-capture id={id} dir=request ");
             let line = text.lines().find(|line| line.starts_with(&prefix)).unwrap();
             let hex = line.split_once(" hex=").unwrap().1;
@@ -1445,10 +1437,8 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "requires the retained historical AppSearch Activity scene capture"]
     fn historical_probe_channel_matches_the_actual_headless_reference() {
-        let path = std::env::var_os("AETHER_HISTORICAL_PROBE_REFERENCE").expect("Activity capture");
-        let text = std::fs::read_to_string(path).unwrap();
+        let text = include_str!("../../../../tests/fixtures/quickcore/scene/probe-channel.txt");
         let line = text
             .lines()
             .find(|line| line.starts_with("binder-capture id=16 dir=request "))
@@ -1506,11 +1496,8 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "requires the retained historical AppSearch Activity retirement capture"]
     fn historical_probe_retirement_matches_the_actual_headless_reference() {
-        let path = std::env::var_os("AETHER_HISTORICAL_PROBE_RETIREMENT_REFERENCE")
-            .expect("Activity capture");
-        let text = std::fs::read_to_string(path).unwrap();
+        let text = include_str!("../../../../tests/fixtures/quickcore/scene/probe-retirement.txt");
         let line = text
             .lines()
             .find(|line| line.starts_with("binder-capture id=19 dir=request "))
@@ -1551,12 +1538,9 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "requires the retained historical AppSearch coalesced retirement capture"]
     fn historical_probe_coalesced_retirement_matches_the_actual_headless_reference() {
         use super::super::window_focus::WindowFocus;
-        let path = std::env::var_os("AETHER_HISTORICAL_PROBE_COALESCED_REFERENCE")
-            .expect("Activity capture");
-        let text = std::fs::read_to_string(path).unwrap();
+        let text = include_str!("../../../../tests/fixtures/quickcore/scene/probe-coalesced.txt");
         let line = text
             .lines()
             .find(|line| line.starts_with("binder-capture id=20 dir=request "))
@@ -1655,13 +1639,12 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "requires the retained historical HOME reactivation capture"]
     fn historical_home_application_matches_the_actual_reference() {
-        let path = std::env::var_os("AETHER_HISTORICAL_HOME_APPLICATION_REFERENCE")
-            .expect("HOME capture lot");
-        for (case, id, start, end, uid, pid, flags, offsets, config_offset) in [
+        for (text, id, start, end, uid, pid, flags, offsets, config_offset) in [
             (
-                "event",
+                include_str!(
+                    "../../../../tests/fixtures/quickcore/scene/home-application-event.txt"
+                ),
                 34,
                 1432,
                 2048,
@@ -1672,7 +1655,9 @@ mod tests {
                 276,
             ),
             (
-                "window",
+                include_str!(
+                    "../../../../tests/fixtures/quickcore/scene/home-application-window.txt"
+                ),
                 29,
                 2460,
                 3044,
@@ -1683,12 +1668,6 @@ mod tests {
                 284,
             ),
         ] {
-            let text = std::fs::read_to_string(
-                std::path::Path::new(&path)
-                    .join(case)
-                    .join("logs/authority.stderr"),
-            )
-            .unwrap();
             let prefix = format!("binder-capture id={id} dir=request ");
             let line = text.lines().find(|line| line.starts_with(&prefix)).unwrap();
             let hex = line.split_once(" hex=").unwrap().1;
@@ -1761,10 +1740,8 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "requires the retained build 93 managed WindowInfo capture"]
     fn managed_popup_wire_matches_the_actual_reference() {
-        let path = std::env::var_os("AETHER_MANAGED_POPUP_REFERENCE").expect("managed capture");
-        let text = std::fs::read_to_string(path).unwrap();
+        let text = include_str!("../../../../tests/fixtures/quickcore/scene/managed-popup.txt");
         let line = text
             .lines()
             .find(|line| line.starts_with("binder-capture id=45 dir=request "))

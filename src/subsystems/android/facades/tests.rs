@@ -307,10 +307,8 @@ fn what_the_facades_cannot_answer_is_refused() {
 }
 
 #[test]
-#[ignore = "requires G10.2d Calculator Binder capture 82a10749"]
 fn captured_ui_feedback_matches_the_query_and_four_oneway_requests() {
-    let reference =
-        std::fs::read_to_string(std::env::var_os("AETHER_AUDIO_REFERENCE").unwrap()).unwrap();
+    let reference = include_str!("../../../../tests/fixtures/quickcore/facades/audio-feedback.txt");
     assert_eq!(
         crate::shared::algorithms::digest::sha256_hex(reference.as_bytes()),
         "14885f98bebd5bf6b3a1e1046b20619e4f2ea22ef8dc67c644e6c7472d080a33"
@@ -846,11 +844,11 @@ fn querying_input_devices_cannot_acquire_a_host_device_or_change_the_set() {
 }
 
 #[test]
-#[ignore = "requires the unmodified r1 Binder reply from 87e5ffe0"]
 fn captured_virtual_keyboard_differs_only_in_its_session_generation() {
-    let reference = std::fs::read(std::env::var_os("AETHER_INPUT_REFERENCE").unwrap()).unwrap();
+    let reference =
+        include_bytes!("../../../../tests/fixtures/quickcore/facades/virtual-keyboard.parcel");
     assert_eq!(
-        crate::shared::algorithms::digest::sha256_hex(&reference),
+        crate::shared::algorithms::digest::sha256_hex(reference),
         "bcd1f981b6f2b9ac2bf18007090381dfc361ebdf81e10313b48a268dd6026b01"
     );
     let app = Recorder::default();
@@ -865,7 +863,7 @@ fn captured_virtual_keyboard_differs_only_in_its_session_generation() {
     let differences: Vec<_> = actual
         .bytes
         .iter()
-        .zip(&reference)
+        .zip(reference)
         .enumerate()
         .filter_map(|(offset, (&a, &b))| (a != b).then_some((offset, a, b)))
         .collect();
@@ -924,10 +922,9 @@ fn virtual_key_feedback_is_scoped_to_the_session_without_an_actuator() {
 }
 
 #[test]
-#[ignore = "requires the retained AET-169 G10.3aj reference"]
 fn captured_virtual_key_feedback() {
     let reference =
-        std::fs::read_to_string(std::env::var_os("AETHER_HAPTIC_REFERENCE").unwrap()).unwrap();
+        include_str!("../../../../tests/fixtures/quickcore/facades/virtual-key-feedback.txt");
     assert_eq!(
         crate::shared::algorithms::digest::sha256_hex(reference.as_bytes()),
         "87ae3bdeb261d22c4168ea86e831fb62f5cd89accfc75a6a1ef10b6a6d774707"

@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### Core follow-up to the build 96 M06 run (21/12/2026)
+
+The reviewed package pin was stale after the Tethering config change, so `packages()` returned nothing in production. Every product APK was read again from the pinned image (`095943.CvezZvBu`, 3/3) and the pin was renewed. Fourteen of the 20 ignored tests that fail the M00 count now run by default, from versioned capture lines. Library suite: 718 passed and 5 ignored by default, 887 and 21 with keystore. M00 stays failed until the [remaining six](../research/consolidacao-pos-m06.md#saída-do-pós-m06) are decided. The `v6-input` failure is an app asking for nice 10 on its own thread, outside the range approved in ADR 021. [Proposal](../../tasks/evidencias/169/prioridade-thread.md)
+
 - 2026-12-21 · [AET-160/161/162 build 96](../../tasks/evidencias/043/cli.md#build-96). Aether Studio, the shared administrative model and the extended terminal dashboard join `quickcore/aet-169` as 0.11.0 build 96. No runtime behavior change. 24 Studio, 69 model and 55 dashboard tests passed, three ignored. The M00 baseline is not approved: 776 of 776 executed tests passed, but 20 of the 796 planned are ignored. The M06 regression is not approved either: 41 of 46 cases passed, three failed in the runtime and two were blocked. [Causes](../../tasks/161-aether-studio.md#m06-de-21122026).
 
 - 2026-12-21 · [AET-146/157 explicit termination coverage](../../tasks/evidencias/146/memoria-build90.md#recorte-c-de-2112--cobertura-no-término-explícito-de-cinco-workers-planejamento). Five existing long-lived workers sampled before termination, own R6b pinned 20261221-110559-4c22d3a817 1/1, 42/fatal0/drain and all SDK/JNI/Debug/entropy controls, 9→14 paired CPU and energy observations. Previous missing values remained unavailable, strict replay rejected missing pairs. Provider observed CPU214.954 ms and max among samples footprint17.122 MB, no causal regime claim. Hosted import lock2 passed.

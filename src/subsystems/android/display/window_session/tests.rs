@@ -1091,13 +1091,10 @@ fn activity_transfer_waits_for_logical_dropdown_removal_and_retains_the_base() {
 }
 
 #[test]
-#[ignore = "requires the local G12.4am Calculator window reference"]
 fn calculator_menu_uses_the_base_client_as_its_attachment() {
-    let path = std::env::var_os("AETHER_MENU_REFERENCE").expect("menu capture");
-    let raw = std::fs::read(path).unwrap();
-    let log = String::from_utf8_lossy(&raw);
+    let log = include_str!("../../../../../tests/fixtures/quickcore/scene/calculator-menu.txt");
     let object = |id| {
-        let (bytes, offsets) = capture(&log, id, "request");
+        let (bytes, offsets) = capture(log, id, "request");
         let at = offsets[0] as usize;
         bytes[at..at + 24].to_vec()
     };
@@ -1105,7 +1102,7 @@ fn calculator_menu_uses_the_base_client_as_its_attachment() {
     let menu = object("37");
     assert_ne!(base, menu);
     let request = |id| {
-        translate(capture(&log, id, "request"), None, |obj| {
+        translate(capture(log, id, "request"), None, |obj| {
             if obj == base {
                 WINDOW
             } else {
@@ -1132,13 +1129,13 @@ fn calculator_menu_uses_the_base_client_as_its_attachment() {
     }
     assert_eq!(
         tail(&popup.parcel.bytes),
-        tail(&capture(&log, "37", "reply").0)
+        tail(&capture(log, "37", "reply").0)
     );
     let layout = b.call(RELAYOUT, &request("38"));
     assert_eq!(exception(&layout), 0);
     assert_eq!(
         layout.parcel.bytes[..88],
-        capture(&log, "38", "reply").0[..88]
+        capture(log, "38", "reply").0[..88]
     );
     assert_eq!(b.sessions.windows[1].layout.unwrap().extent, [557, 336]);
     for id in ["40", "41"] {
@@ -1409,11 +1406,9 @@ fn dialog_cannot_override_display_or_input_policy() {
 }
 
 #[test]
-#[ignore = "requires the G12.4am picker window reference"]
 fn calculator_paused_base_releases_keep_screen_on_without_regaining_focus() {
-    let raw = std::fs::read(std::env::var_os("AETHER_PICKER_REFERENCE").unwrap()).unwrap();
-    let log = String::from_utf8_lossy(&raw);
-    let request = |id| translate(capture(&log, id, "request"), Some(17), |_| WINDOW);
+    let log = include_str!("../../../../../tests/fixtures/quickcore/scene/calculator-picker.txt");
+    let request = |id| translate(capture(log, id, "request"), Some(17), |_| WINDOW);
     let app = Recorder::default();
     let mut b = Bench::new(&app);
     b.sessions.processes.clear();
