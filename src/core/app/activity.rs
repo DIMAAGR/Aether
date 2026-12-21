@@ -90,7 +90,7 @@ mod app_worker;
 mod binder_domain;
 mod binder_policy;
 mod boot_files;
-mod catalog;
+pub(super) mod catalog;
 
 /// Called by a hosted worker before it loads the linker. When the Core
 /// composed a confinement profile for this worker, apply it or fail closed.
@@ -144,7 +144,7 @@ pub mod startup;
 mod system_profile;
 mod trace_match;
 use startup::{Record, Window};
-mod visual;
+pub(super) mod visual;
 mod visual_request;
 mod volume;
 pub use regime::Regime;

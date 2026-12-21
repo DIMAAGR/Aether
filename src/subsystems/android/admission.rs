@@ -15,7 +15,7 @@ const LIMIT: usize = 64;
 /// The SDK fixtures are built for the platform's own API level.
 const FIXTURE_TARGET_SDK: u16 = 35;
 /// The newest API level a reviewed row may declare.
-const MAX_TARGET_SDK: u16 = 10_000;
+pub(crate) const MAX_TARGET_SDK: u16 = 10_000;
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Row {
@@ -139,11 +139,11 @@ fn java_name(value: &str, segment: fn(u8) -> bool) -> bool {
         })
 }
 
-fn package_name(value: &str) -> bool {
+pub(crate) fn package_name(value: &str) -> bool {
     java_name(value, |b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
-fn class_name(value: &str) -> bool {
+pub(crate) fn class_name(value: &str) -> bool {
     java_name(value, |b| {
         b.is_ascii_alphanumeric() || b == b'_' || b == b'$'
     })

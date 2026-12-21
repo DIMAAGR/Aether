@@ -1,0 +1,292 @@
+//! Authenticated static preflight for the visual APK profile (AET-062).
+//! A report is diagnostic evidence only, and never participates in admission.
+
+use std::io;
+use std::path::Path;
+
+use crate::android::admission::{AdmittedApp, MAX_TARGET_SDK, class_name, package_name};
+use crate::android::package::{DEVICE_SDK, Inventory, signature};
+use crate::core::app::{
+    activity::{catalog, visual},
+    doctor,
+};
+use crate::core::foundation::FailureClass;
+
+#[derive(Debug)]
+pub struct Preflight {
+    pub inventory: Inventory,
+    pub signature: signature::VerifiedSignature,
+    pub incompatibilities: Vec<String>,
+    /// The authenticated digest, signer and manifest match a reviewed row.
+    pub registered: bool,
+}
+
+pub fn preflight(path: &Path) -> Result<Preflight, (FailureClass, String)> {
+    let bytes = visual::read_source(path).map_err(|error| {
+        let class = if error.kind() == io::ErrorKind::InvalidInput {
+            FailureClass::Rejected
+        } else {
+            FailureClass::Host
+        };
+        (class, error.to_string())
+    })?;
+    if bytes.len() as u64 > visual::SOURCE_LIMIT {
+        return Err((FailureClass::Rejected, "arquivo maior que 16 MiB".into()));
+    }
+    let (inventory, checks) =
+        doctor::check_bytes(&bytes).map_err(|error| (FailureClass::Rejected, error.to_string()))?;
+    let signature = signature::verify_bytes(&bytes).map_err(|error| {
+        let class = match &error {
+            signature::SignatureError::Rejected(_) => FailureClass::Rejected,
+            signature::SignatureError::Host(_) => FailureClass::Host,
+        };
+        (class, error.to_string())
+    })?;
+    // Explicitly bind the two independent interpretations of the snapshot.
+    if signature.sha256 != inventory.sha256 {
+        return Err((
+            FailureClass::Host,
+            "digests do inventário e da assinatura divergentes".into(),
+        ));
+    }
+    Ok(report(inventory, checks, signature))
+}
+
+fn report(
+    inventory: Inventory,
+    checks: Vec<doctor::Check>,
+    signature: signature::VerifiedSignature,
+) -> Preflight {
+    let registered = AdmittedApp::from_digest(&inventory.sha256).is_some_and(|app| {
+        signature.signers.len() == 1
+            && signature.signers[0] == app.signer()
+            && catalog::admit(app, &inventory).is_ok()
+    });
+    let mut incompatibilities: Vec<_> = checks
+        .into_iter()
+        .filter(|check| check.state != doctor::State::Verified)
+        .map(|check| format!("[{}] {}", check.phase, check.evidence))
+        .collect();
+    if let Err(reason) = static_profile(&inventory, &signature) {
+        incompatibilities.push(reason.into());
+    }
+    Preflight {
+        inventory,
+        signature,
+        incompatibilities,
+        registered,
+    }
+}
+
+fn sdk_level(value: &str) -> Option<u16> {
+    let level = value.parse::<u16>().ok()?;
+    (level > 0 && level.to_string() == value).then_some(level)
+}
+
+fn static_profile(
+    inventory: &Inventory,
+    signature: &signature::VerifiedSignature,
+) -> Result<(), &'static str> {
+    let manifest = &inventory.manifest;
+    if signature.signers.len() != 1 {
+        return Err("o perfil exige um único signatário");
+    }
+    if !package_name(&manifest.package) {
+        return Err("nome de pacote fora do perfil visual");
+    }
+    // The reserved development namespace is available only to fixtures
+    // already pinned in the compiled registry. A re-signed fixture is external.
+    if manifest.package.starts_with("dev.aether.")
+        && !AdmittedApp::from_digest(&inventory.sha256).is_some_and(|app| app.fixture().is_some())
+    {
+        return Err("namespace reservado às fixtures Aether");
+    }
+    if manifest.package.starts_with("android.") || manifest.package.starts_with("com.android.") {
+        return Err("namespace de plataforma fora do perfil visual externo");
+    }
+    if !manifest.version_code.is_some_and(|version| version > 0) {
+        return Err("versionCode fora do perfil visual");
+    }
+    let min = sdk_level(manifest.min_sdk.as_deref().unwrap_or("1"))
+        .filter(|level| i32::from(*level) <= DEVICE_SDK)
+        .ok_or("minSdkVersion fora da API 35")?;
+    // targetSdk may exceed API 35; the minimum required platform must not.
+    manifest
+        .target_sdk
+        .as_deref()
+        .and_then(sdk_level)
+        .filter(|level| *level >= min && *level <= MAX_TARGET_SDK)
+        .ok_or("targetSdkVersion fora do perfil visual")?;
+    if !class_name(catalog::visual_profile(inventory)?) {
+        return Err("nome do launcher fora do perfil visual");
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::android::package::{ActivityDeclaration, Manifest, NativeLibrary};
+
+    fn candidate() -> (Inventory, signature::VerifiedSignature) {
+        let package = "org.example.external";
+        let launcher = "org.example.external.Main";
+        let mut manifest = Manifest::default();
+        manifest.package = package.into();
+        manifest.version_code = Some(1);
+        manifest.min_sdk = Some("24".into());
+        manifest.target_sdk = Some("36".into());
+        manifest.launcher_activity = Some(launcher.into());
+        manifest.activity_declarations = vec![ActivityDeclaration {
+            name: launcher.into(),
+            is_alias: false,
+            enabled: true,
+            target_activity: None,
+        }];
+        let inventory = Inventory {
+            size: 1,
+            sha256: "a".repeat(64),
+            entries: 1,
+            manifest,
+            dex: vec![],
+            native: vec![],
+        };
+        let signature = signature::VerifiedSignature {
+            scheme: signature::Scheme::V3,
+            sha256: inventory.sha256.clone(),
+            signers: vec!["b".repeat(64)],
+            lineage: vec![],
+        };
+        (inventory, signature)
+    }
+
+    #[test]
+    fn profile_and_registry_are_independent() {
+        let (mut inventory, mut signature) = candidate();
+        let external = report(
+            inventory.clone(),
+            vec![],
+            signature::VerifiedSignature {
+                scheme: signature.scheme,
+                sha256: signature.sha256.clone(),
+                signers: signature.signers.clone(),
+                lineage: vec![],
+            },
+        );
+        assert!(external.incompatibilities.is_empty());
+        assert!(!external.registered);
+        let app = AdmittedApp::all()
+            .find(|app| app.fixture().is_none())
+            .unwrap();
+        inventory.sha256 = app.digest().into();
+        inventory.manifest.package = app.package().into();
+        inventory.manifest.version_code = Some(app.version());
+        inventory.manifest.target_sdk = Some(app.target_sdk().to_string());
+        inventory.manifest.launcher_activity = Some(app.launcher().into());
+        inventory.manifest.activity_declarations[0].name = app.launcher().into();
+        signature.sha256 = inventory.sha256.clone();
+        signature.signers = vec![app.signer().into()];
+        let checks = vec![doctor::Check::new(
+            doctor::State::Incompatible,
+            "elf",
+            "fixture incompatível",
+        )];
+        let known = report(inventory, checks, signature);
+        assert!(known.registered);
+        assert_eq!(known.incompatibilities, ["[elf] fixture incompatível"]);
+    }
+
+    #[test]
+    fn external_candidate_profile_refuses_unsupported_shapes() {
+        let refused = |change: &dyn Fn(&mut Inventory, &mut signature::VerifiedSignature)| {
+            let (mut inventory, mut signature) = candidate();
+            change(&mut inventory, &mut signature);
+            static_profile(&inventory, &signature).unwrap_err()
+        };
+        assert_eq!(
+            refused(&|_, sig| sig.signers.push("c".repeat(64))),
+            "o perfil exige um único signatário"
+        );
+        assert_eq!(
+            refused(&|i, _| i.manifest.package = "dev.aether.other".into()),
+            "namespace reservado às fixtures Aether"
+        );
+        assert_eq!(
+            refused(&|i, _| i.manifest.package = "android.ext.shared".into()),
+            "namespace de plataforma fora do perfil visual externo"
+        );
+        assert_eq!(
+            refused(&|i, _| i.manifest.version_code = Some(0)),
+            "versionCode fora do perfil visual"
+        );
+        assert_eq!(
+            refused(&|i, _| i.manifest.min_sdk = Some("36".into())),
+            "minSdkVersion fora da API 35"
+        );
+        assert_eq!(
+            refused(&|i, _| i.manifest.target_sdk = Some("Preview".into())),
+            "targetSdkVersion fora do perfil visual"
+        );
+        assert_eq!(
+            refused(&|i, _| i.manifest.launcher_activity = None),
+            "launcher MAIN/LAUNCHER habilitado ausente"
+        );
+        assert_eq!(
+            refused(&|i, _| i.manifest.activity_declarations[0].is_alias = true),
+            "alias do launcher sem Activity alvo declarada"
+        );
+        assert_eq!(
+            refused(&|i, _| i.manifest.processes.push(":remote".into())),
+            "processo além do principal"
+        );
+        assert_eq!(
+            refused(&|i, _| i.manifest.shared_user_id = Some("android.uid.system".into())),
+            "sharedUserId"
+        );
+        assert_eq!(
+            refused(&|i, _| i.native.push(NativeLibrary {
+                abi: "x86_64".into(),
+                known_abi: true,
+                path: "lib/x86_64/libx.so".into(),
+                size: 1,
+                stored: false,
+                data_offset: 0,
+                sha256: String::new()
+            })),
+            "código nativo sem arm64-v8a"
+        );
+    }
+
+    #[test]
+    fn preflight_only_accepts_regular_bounded_apks() -> io::Result<()> {
+        use std::fs;
+        use std::os::unix::fs::symlink;
+        let mut nonce = [0; 16];
+        crate::platforms::process::entropy(&mut nonce)?;
+        let dir = std::env::temp_dir().join(format!(
+            "aether-preflight-{:032x}",
+            u128::from_le_bytes(nonce)
+        ));
+        fs::create_dir(&dir)?;
+        let result = (|| {
+            let apk = dir.join("arbitrary-name.apk");
+            fs::write(&apk, b"not an APK")?;
+            let link = dir.join("link.apk");
+            symlink(&apk, &link)?;
+            for path in [&dir, &apk, &link] {
+                assert_eq!(preflight(path).unwrap_err().0, FailureClass::Rejected);
+            }
+            let oversized = dir.join("large.apk");
+            fs::File::create(&oversized)?.set_len(visual::SOURCE_LIMIT + 1)?;
+            assert_eq!(preflight(&oversized).unwrap_err().0, FailureClass::Rejected);
+            assert_eq!(
+                preflight(&dir.join("missing.apk")).unwrap_err().0,
+                FailureClass::Host
+            );
+            assert_eq!(fs::read(&apk)?, b"not an APK");
+            Ok(())
+        })();
+        fs::remove_dir_all(dir)?;
+        result
+    }
+}

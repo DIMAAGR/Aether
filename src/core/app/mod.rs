@@ -2,6 +2,8 @@
 
 #[cfg(feature = "keystore")]
 pub mod activity;
+#[cfg(feature = "keystore")]
+pub mod admission_check;
 pub mod display;
 pub mod doctor;
 pub mod probe;

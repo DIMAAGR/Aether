@@ -14,6 +14,7 @@ mod axml;
 mod dex;
 mod inspection;
 mod inventory;
+pub mod signature;
 pub(crate) use inspection::inspect_with_native;
 #[cfg(feature = "keystore")]
 pub(crate) use inspection::platform_manifest;

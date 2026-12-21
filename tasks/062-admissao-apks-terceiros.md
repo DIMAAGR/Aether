@@ -15,4 +15,8 @@ Avaliar a abertura do recorte público depois de demonstrar isolamento efetivo n
 - [ ] Containers AET de terceiros instalados antes desta tarefa continuam com a execução bloqueada até a admissão ([ADR 009](../docs/decisions/decisoes.md#adr-009--container-de-aplicativo-aet-e-integração-com-o-host)).
 - [ ] Documentar o perfil admitido, evidência e restrições de suporte na matriz antes de declarar a capacidade.
 
+## Ampliação da instalação (20/12/2026)
+
+A implementação por perfil e identidade acompanha o Pós-M06. Começar pelo preflight autenticado sobre os mesmos bytes, preservando a admissão operacional atual. Seguem instalação persistente, identidade por sessão e validação integrada do confinamento e dos contratos. [Investigação, plano, dependências e matriz](evidencias/062/admissao-generica.md).
+
 [Referência de escopo](../docs/foundation/estrategia.md#sequência-de-investimento)

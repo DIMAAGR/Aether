@@ -23,7 +23,7 @@ uso: aether call [--timeout <segundos>] <biblioteca.so> <símbolo> [inteiro...]
      aether doctor <app.apk>
      aether list apps [--json] (build keystore)
      aether resolve <nome|pacote> (build keystore)
-     aether install [--check] <caminho.apk> (build keystore)
+     aether install [--check | --preflight] <caminho.apk> (build keystore)
      aether run <nome|pacote|caminho.apk> [--no-evidence] [-l [--only err,warn,policy | -e]] [--hold <segundos> | --bench [--repeat N]] [--regime systemserver|hybrid|quickcore] (build keystore)
      aether dashboard [--compact|--inline] [--run <id>] [--tab <aba>]
      aether task <start|progress|finish> AET-NNN [--stage etapa] [--message texto]
@@ -186,7 +186,7 @@ fn usage_error(message: &str) -> i32 {
 
 #[cfg(feature = "keystore")]
 fn visual(action: &str, args: &[String], entry: std::io::Result<i64>) -> i32 {
-    const HELP: &str = "aether resolve <nome|pacote>, aether run <nome|pacote|caminho.apk> [--no-evidence] [-l [--only err,warn,policy | -e]] [--hold segundos | --bench [--repeat N]] [--regime systemserver|hybrid|quickcore] ou aether install [--check] <caminho.apk>";
+    const HELP: &str = "aether resolve <nome|pacote>, aether run <nome|pacote|caminho.apk> [--no-evidence] [-l [--only err,warn,policy | -e]] [--hold segundos | --bench [--repeat N]] [--regime systemserver|hybrid|quickcore] ou aether install [--check | --preflight] <caminho.apk>";
     let result = match (action, args) {
         ("resolve", [target]) => aether::activity::resolve_visual(target).map(|component| {
             println!("{component}");
@@ -197,6 +197,9 @@ fn visual(action: &str, args: &[String], entry: std::io::Result<i64>) -> i32 {
                 println!("perfil visual reconhecido para {package}, sem concessão de execução");
                 true
             })
+        }
+        ("install", [flag, apk]) if flag == "--preflight" => {
+            return preflight(std::path::Path::new(apk));
         }
         ("install", [apk]) => aether::activity::install_visual(std::path::Path::new(apk)),
         ("run", args) => {
@@ -228,6 +231,49 @@ fn visual(action: &str, args: &[String], entry: std::io::Result<i64>) -> i32 {
             eprintln!("{action}: {err}");
             exit::REJECTED
         }
+    }
+}
+
+#[cfg(feature = "keystore")]
+fn preflight(path: &std::path::Path) -> i32 {
+    let report = match aether::admission_check::preflight(path) {
+        Ok(report) => report,
+        Err((class, error)) => {
+            eprintln!("preflight: {error}");
+            return exit::for_failure(class);
+        }
+    };
+    let manifest = &report.inventory.manifest;
+    println!("pacote: {:?}", manifest.package);
+    println!("launcher: {:?}", manifest.launcher_activity.as_deref());
+    println!(
+        "API=35 scheme={} SHA256={}",
+        report.signature.scheme, report.signature.sha256
+    );
+    for signer in &report.signature.signers {
+        println!("signer={signer}");
+    }
+    for certificate in &report.signature.lineage {
+        println!("lineage={certificate}");
+    }
+    println!(
+        "registro de admissão: {}",
+        if report.registered {
+            "reconhecido"
+        } else {
+            "pendente"
+        }
+    );
+    println!("preflight estático autenticado, sem concessão de execução");
+    for reason in &report.incompatibilities {
+        println!("incompatível: {reason}");
+    }
+    if report.incompatibilities.is_empty() {
+        println!("perfil visual estático: compatível");
+        exit::OK
+    } else {
+        println!("perfil visual estático: incompatível");
+        exit::REJECTED
     }
 }
 

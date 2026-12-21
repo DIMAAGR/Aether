@@ -15,7 +15,7 @@ pub(super) struct Entry {
 
 /// The admission profile of AET-062 for one reviewed row. Each refusal names
 /// the item. The digest is pinned by the caller and fixes the signer.
-pub(super) fn admit(
+pub(in crate::core::app) fn admit(
     app: AdmittedApp,
     inventory: &crate::android::package::Inventory,
 ) -> Result<(), &'static str> {
@@ -43,7 +43,21 @@ pub(super) fn admit(
         Some(a) if a.name == app.launcher() && a.enabled => {}
         _ => return Err("launcher diferente do registro"),
     }
-    if let Some(target) = launcher.and_then(|a| a.target_activity.as_ref()) {
+    visual_profile(inventory).map(|_| ())
+}
+
+/// The shared visual shape, independent of the compiled admission row.
+pub(in crate::core::app) fn visual_profile(
+    inventory: &crate::android::package::Inventory,
+) -> Result<&str, &'static str> {
+    let manifest = &inventory.manifest;
+    let launcher = manifest
+        .activity_declarations
+        .iter()
+        .find(|a| Some(&a.name) == manifest.launcher_activity.as_ref())
+        .filter(|a| a.enabled)
+        .ok_or("launcher MAIN/LAUNCHER habilitado ausente")?;
+    if let Some(target) = launcher.target_activity.as_ref() {
         if !manifest
             .activity_declarations
             .iter()
@@ -51,7 +65,7 @@ pub(super) fn admit(
         {
             return Err("alias do launcher sem Activity alvo declarada");
         }
-    } else if launcher.is_some_and(|a| a.is_alias) {
+    } else if launcher.is_alias {
         return Err("alias do launcher sem Activity alvo declarada");
     }
     if manifest.shared_user_id.is_some() {
@@ -64,7 +78,7 @@ pub(super) fn admit(
     if !inventory.native.is_empty() && !inventory.native.iter().any(|l| l.abi == "arm64-v8a") {
         return Err("código nativo sem arm64-v8a");
     }
-    Ok(())
+    Ok(&launcher.name)
 }
 
 /// Whether a stored launcher record is the expected one, the device number

@@ -13,6 +13,8 @@ mod subsystems;
 
 #[cfg(feature = "keystore")]
 pub use core::app::activity;
+#[cfg(feature = "keystore")]
+pub use core::app::admission_check;
 pub use core::app::{display, doctor, probe, supervisor};
 pub use core::foundation::FailureClass;
 pub use subsystems::android;

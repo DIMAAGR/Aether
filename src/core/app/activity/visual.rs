@@ -10,8 +10,9 @@ fn named(target: &str) -> Option<AdmittedApp> {
         .find(|app| target == app.package() || target.eq_ignore_ascii_case(app.stem()))
 }
 
-fn source(path: &Path) -> io::Result<(AdmittedApp, Vec<u8>)> {
-    const LIMIT: u64 = 16 * 1024 * 1024;
+pub(in crate::core::app) const SOURCE_LIMIT: u64 = 16 * 1024 * 1024;
+
+pub(in crate::core::app) fn read_source(path: &Path) -> io::Result<Vec<u8>> {
     if !path.symlink_metadata()?.is_file() {
         return Err(io::ErrorKind::InvalidInput.into());
     }
@@ -19,14 +20,19 @@ fn source(path: &Path) -> io::Result<(AdmittedApp, Vec<u8>)> {
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
         .open(path)?;
-    if !file.metadata()?.is_file() || file.metadata()?.len() > LIMIT {
+    if !file.metadata()?.is_file() || file.metadata()?.len() > SOURCE_LIMIT {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "fora do perfil visual de arquivos regulares até 16 MiB",
         ));
     }
     let mut bytes = Vec::new();
-    file.take(LIMIT + 1).read_to_end(&mut bytes)?;
+    file.take(SOURCE_LIMIT + 1).read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
+fn source(path: &Path) -> io::Result<(AdmittedApp, Vec<u8>)> {
+    let bytes = read_source(path)?;
     let app = AdmittedApp::from_digest(&sha256_hex(&bytes)).ok_or_else(|| {
         io::Error::new(
             io::ErrorKind::InvalidInput,
