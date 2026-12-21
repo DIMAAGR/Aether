@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G11.10a · Biblioteca original para a referência gerenciada**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md). Etapa C. Próxima coleta gerenciada deve comprovar SoundPool. Sem alteração na autoridade QuickCore.
+
 20/12 · **G12.4bi · Visitas consecutivas e transferência após fechar menu**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). C. Corrida do popup para Settings prioritária. Teste local de duas visitas aprovado, sem aceite visual. Correção em investigação pelo agente Menu.
 
 20/12 · **G7.5a · Descoberta por consumidor de AppOps**. [Evidência](../../tasks/evidencias/169/operacoes-g10.md). Etapa C. AppOps continua indisponível até operação comprovada.

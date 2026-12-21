@@ -16,6 +16,78 @@ fn runtime_integration(
     )
 }
 
+// Only the canonical managed server receives this reference media closure.
+// Publishing a file makes it available to Bionic, which loads it on request.
+type MediaComponent = (&'static str, std::path::PathBuf, &'static str);
+
+fn reference_media_components(
+    canonical_server: bool,
+    enabled: bool,
+    local: bool,
+) -> Result<Vec<MediaComponent>, &'static str> {
+    if !canonical_server || !enabled {
+        return Ok(Vec::new());
+    }
+    let catalog = include_str!("../../src/subsystems/linux/arch/aarch64_darwin/art-images.tsv");
+    include_str!("media-jni.lock")
+        .lines()
+        .map(|guest| {
+            let image = if local && guest == "/system/lib64/libmedia_jni.so" {
+                "/system/lib64/libmedia_jni-local.so"
+            } else {
+                guest
+            };
+            let digest = catalog
+                .lines()
+                .find(|row| row.split_whitespace().last() == Some(image))
+                .and_then(|row| row.split_whitespace().next())
+                .ok_or("imagem de mídia ausente")?;
+            let name = image
+                .strip_prefix("/system/lib64/")
+                .ok_or("caminho de mídia inválido")?;
+            Ok((guest, root().join("target/m05-media").join(name), digest))
+        })
+        .collect()
+}
+
+#[test]
+fn reference_media_closure_requires_canonical_server_and_preserves_original_soundpool() {
+    // The app, visual app and noncanonical server never select the canonical role.
+    for local in [false, true] {
+        assert!(
+            reference_media_components(false, true, local)
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            reference_media_components(true, false, local)
+                .unwrap()
+                .is_empty()
+        );
+        let files = reference_media_components(true, true, local).unwrap();
+        assert_eq!(files.len(), 9);
+        let (_, path, digest) = files
+            .iter()
+            .find(|(guest, _, _)| *guest == "/system/lib64/libsoundpool.so")
+            .unwrap();
+        assert!(path.ends_with("target/m05-media/libsoundpool.so"));
+        assert_eq!(
+            *digest,
+            "307a46c2a31fe98b41a8f0de0ae763baf962c5a2e487ee399070dede161fa4aa"
+        );
+        assert_eq!(process::art_file_relro(digest), Some(0x18000..0x1c000));
+        let (_, path, _) = files
+            .iter()
+            .find(|(guest, _, _)| *guest == "/system/lib64/libmedia_jni.so")
+            .unwrap();
+        assert!(path.ends_with(if local {
+            "libmedia_jni-local.so"
+        } else {
+            "libmedia_jni.so"
+        }));
+    }
+}
+
 const ART_ENTRY: &str = "/apex/com.android.art/bin/dalvikvm64";
 const NAMESPACE_ENTRY: &str = "/data/local/tmp/aether-diff/m03-namespace/linker-namespace";
 const ART_REFERENCE_ENTRY: &str = "/data/local/tmp/aether-diff/art-reference-probe";
@@ -3351,40 +3423,17 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                             "de86aed1ec8808fc67e250b73d9f4d2e0a8c1ac574a105d6da741f40137c5a36",
                         ));
                     }
-                    if system_server_jni
-                        .as_ref()
-                        .is_some_and(|(name, _, _)| *name == "libandroid_servers-audio-policy.so")
-                    {
-                        if std::env::var_os("AETHER_TEST_MEDIA_JNI").is_some() {
-                            let catalog = include_str!(
-                                "../../src/subsystems/linux/arch/aarch64_darwin/art-images.tsv"
-                            );
-                            // Only this closed server composition excludes media.player.
-                            // Preserve the original JNI for all other profiles and apps.
-                            let local = direct_server
-                                && std::env::var_os("AETHER_TEST_LOCAL_CODECS").as_deref()
-                                    == Some(std::ffi::OsStr::new("1"));
-                            for guest in include_str!("media-jni.lock").lines() {
-                                let image = if local && guest == "/system/lib64/libmedia_jni.so" {
-                                    "/system/lib64/libmedia_jni-local.so"
-                                } else {
-                                    guest
-                                };
-                                let digest = catalog
-                                    .lines()
-                                    .find(|row| row.split_whitespace().last() == Some(image))
-                                    .and_then(|row| row.split_whitespace().next())
-                                    .ok_or("imagem de mídia ausente")?;
-                                let name = image
-                                    .strip_prefix("/system/lib64/")
-                                    .ok_or("caminho de mídia inválido")?;
-                                components.push((
-                                    guest,
-                                    root.join("target/m05-media").join(name),
-                                    digest,
-                                ));
-                            }
-                        }
+                    // Only this closed server composition excludes media.player.
+                    // Preserve the original JNI for all other profiles and apps.
+                    let local = direct_server
+                        && std::env::var_os("AETHER_TEST_LOCAL_CODECS").as_deref()
+                            == Some(std::ffi::OsStr::new("1"));
+                    components.extend(reference_media_components(
+                        canonical_server,
+                        std::env::var_os("AETHER_TEST_MEDIA_JNI").is_some(),
+                        local,
+                    )?);
+                    if canonical_server {
                         const VINTF_JNI: &str =
                             "4b6e0c52043a922b82e45f99fdc4307cec61061b66a85aa6b600df5a080bd6aa";
                         components.extend([

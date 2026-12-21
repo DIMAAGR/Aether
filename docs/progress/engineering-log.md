@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Project the verified SoundPool closure only to the canonical managed worker (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/hibrido-g11.md). Pinned the original SoundPool library after checking the transitive closure and native symbols. The canonical managed role selection and extraction checks passed. Android initialization remains unverified.
+
 ### AET-169 · Check sequential Settings and About visits with retired Activity tokens (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). Sequential private visits passed with the real Calculator manifest. Manual build 88 runs exposed a separate popup retirement race at the Activity window transfer. The visual contract remains open.
