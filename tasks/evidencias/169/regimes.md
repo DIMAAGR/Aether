@@ -1,5 +1,9 @@
 # AET-169 · Seleção experimental em C
 
+## Build 95
+
+[CLI e dashboard](../043/cli.md) em 0.10.18. G11.13i admite o hit buffer real do lite index com vistas de header e dados separadas no mesmo inode pinado, crescimento por página comprovado e recusa de redução enquanto houver vista. AET062 3D mantém a prova da identidade física da instalação parada durante reacquisição. O APK de teste continua inativo.
+
 ## Build 94
 
 [CLI e dashboard](../043/cli.md) em 0.10.17. Modal gerenciado liga WindowInfo do WMS à base autenticada, projeta região e transformação, usa recibo Metal e listener original. Bitmap obrigatório do lite lexicon limitado pelo volume e pin. AET-062 biblioteca Java opcional ausente com prova de inventário pinado, sem novo classloader, e modelo puro de Search por componente próprio, sem oferta.

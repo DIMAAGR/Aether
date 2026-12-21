@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Experimental build 95 (21/12/2026)
+
+[CLI and dashboard](../../tasks/evidencias/043/cli.md) report 0.10.18 build 95. The actual AppSearch hit buffer header and data ranges are bounded, six local index controls passed. AET-062 retains physical identity through stopped-code verification. 842 local unit tests and both Clippy profiles passed. Managed reference is still pending.
+
 ### AET-169 · Icing lite hit buffer views (21/12/2026)
 
 [Stage C evidence](../../tasks/evidencias/169/hibrido-g11.md) records the actual build94 null dereference and the existing AppSearch lease's bounded header/data mappings. Six local index controls passed; 842 unit tests passed, 26 ignored, both Clippy profiles passed with AET-062 3D. Managed reference collection remains pending.

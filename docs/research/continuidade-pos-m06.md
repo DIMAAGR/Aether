@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+21/12 · [Build 95](../../tasks/evidencias/043/cli.md) disponível. CLI e dashboard 0.10.18. Etapa C, 66/86. G11.13i aguarda nova referência gerenciada, G11.16a permanece dependente. AET062 3D aguarda prova CLI seletiva de identidade instalada. 842 testes e Clippy aprovados.
+
 21/12 · **G11.13i implementada em C**. [Duas vistas delimitadas do hit buffer](../../tasks/evidencias/169/hibrido-g11.md). 6/6 controles locais e 842/26 no lote com AET062 3D, Clippy ambos. Próxima referência gerenciada no build95. G11.16a ainda aguardando apresentação; não inferir equivalência. AET062 referência API35 6/6 para bibliotecas opcionais, identidade parada física conferida em 3D.
 
 21/12 · **G10.2 verificada, releitura fatal de 19/12** [evidência](../../tasks/evidencias/169/operacoes-g10.md#verificação-da-descoberta-com-roteiro-21122026). A recontagem do lote b195eeb885 é idêntica. Entre as 12 fachadas, a calculadora com roteiro só chama audio 182 e 51. As 17 sessões citadas nos registros de 19/12 têm 7 ou 8 exceções não capturadas: AET-171 passo 3 reaberto e registros da AET-170 corrigidos. G10.2 segue aberta, à espera de um app que chame as outras 11.

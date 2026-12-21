@@ -1,5 +1,11 @@
 # CLI até o Metal · AET-043 e AET-169 G12.2ae
 
+## Build 95
+
+21/12/2026 · 0.10.18+95, ADR 078. G11.13i admite o hit buffer real do lite index com vistas de header e dados separadas no mesmo inode pinado, crescimento por página comprovado e recusa de redução enquanto houver vista. AET062 3D mantém a prova da identidade física da instalação parada durante reacquisição. O APK de teste continua inativo.
+
+Mac ARM64, release. Em ~/.local/share/aether-context-tools/logs/run-20261221- saíram com zero 000734.hN4vHqSA (6 controles AppSearch), 000815.KMlIdeit (842 unitários, 26 ignorados), 000817.CGYLYLwA e 000829.D44zC6pr (Clippy), 000852.VcEx8sPn (CLI), 000925.5O2ag3my (dashboard), 000927.vdh9Dq4K e 000928.bj1EhoZC (versões), 000928.td3lQZNH (testes CLI), 000929.4ODknh8t (audit). Sem boot ou medição de desempenho.
+
 ## Build 94
 
 21/12/2026 · 0.10.17+94, ADR 078. Modal gerenciado liga WindowInfo do WMS à base autenticada, projeta região e transformação, usa recibo Metal e listener original. Bitmap obrigatório do lite lexicon limitado pelo volume e pin. AET-062 biblioteca Java opcional ausente com prova de inventário pinado, sem novo classloader, e modelo puro de Search por componente próprio, sem oferta.
