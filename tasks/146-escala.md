@@ -4,6 +4,8 @@
 
 Reutilizar session.py (activation_event), worker_inventory.py, graphics_profile.py, visual_frames.py e visual_cohort.py (exercise e pair). Separar custo de provisionamento, CLI, Core, ART, IPC, Binder, JNI, ELF, syscalls, I/O, APK, CPU, GPU e espera. Correlacionar sequência, relógio monotônico, geração, PID, TID, sessão, janela, quadro e consumidor. Descontar união de filhos na mesma thread. Não somar intervalos concorrentes. Controles com e sem coleta, sem OCR ou automação no intervalo de resposta humana.
 
+**21/12:** [controle Darwin dos FDs](evidencias/146/memoria-build90.md#recorte-c-independente-de-2112--semântica-de-descritores-darwin), cinco estados próprios. `pbi_nfiles` mede capacidade da tabela, não entradas ocupadas; LISTFDS distingue 5/8/7/8/5 e retorna prefixo se o buffer lotar. Coleta na árvore e métricas ainda pendentes.
+
 ## Matriz comum
 
 - Frio, quente comprovado, segundo app com infraestrutura ainda válida, abertura concorrente, atividade, 30 s sem dano e recuperação. Decompor criação do processo, primeira Activity, buffer, apresentação e saída. Distinguir cache de disco de uma VM viva. Exercitar Counter + Counter e Counter + Layout em ambas as ordens, saída e queda isolada, último consumidor e novo IN.

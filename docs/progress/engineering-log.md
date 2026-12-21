@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-146 · Darwin descriptor count contract (21/12/2026)
+
+[Own-child control](../../tasks/evidencias/146/memoria-build90.md#recorte-c-independente-de-2112--semântica-de-descritores-darwin) passed compilation and five synchronized states (`031930.SQDex3tR`, `031930.UxbMqzta`). Open counts 5/8/7/8/5, allocated capacities 25/128/128/128/128. Duplicated descriptors count separately and a full one-record buffer returns a prefix. Runtime and benchmark collection remain pending.
+
 ### AET-144 · Independent verified read-only acquisitions (21/12/2026)
 
 [Artifact controls](../../tasks/evidencias/144/projecao-vm.md#segundo-recorte-de-2112--aquisição-da-mesma-versão-pelo-dono): 4/4 (`030608.DXCAcvey`). Two descriptors for the same pinned inode have independent offsets and deny writes; replacement requires the new explicit digest, prior reader survives the change and first withdrawal, and a hardlink change during acquisition is refused. No production sharing or host-writer immutability claim.

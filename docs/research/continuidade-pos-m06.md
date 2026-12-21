@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+21/12 · **AET-146 semântica de FDs**. [Controle próprio](../../tasks/evidencias/146/memoria-build90.md#recorte-c-independente-de-2112--semântica-de-descritores-darwin) `031930.UxbMqzta` cinco estados, pbi_nfiles capacidade 25/128, abertos 5/8/7/8/5 e lista truncada quando buffer cheio. Próximo recorte de coleta limitada por identidade.
+
 21/12 · **AET-144 aquisição RO**. [Evidência](../../tasks/evidencias/144/projecao-vm.md#segundo-recorte-de-2112--aquisição-da-mesma-versão-pelo-dono) 4/4 Artifact `030608.DXCAcvey`, dois FDs mesmo inode, cursores separados, escrita negada, versão nova exige SHA, sobrevivente e hardlink conferidos. Custódia imutável pós-aquisição e revogação ainda pendentes.
 
 21/12 · **AET-147 replay de transporte Q**. [Evidência](../../tasks/evidencias/147/plano-dashboard-pos-m06.md#recorte-2112--replay-de-transporte-q-aet-145), 33 testes `030358.ZMIsWcTa`, 1/1 replay e Clippy. Lote fonte, geração, PID e TSV ligados; 558 ack e 1 host após revoke, ausência de cópias/GPU explícita.
