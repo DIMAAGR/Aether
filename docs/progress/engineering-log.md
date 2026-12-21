@@ -95,6 +95,14 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Verify Calculator destinations and preserved calculation using presented frames (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). All four build 91 directed navigation scripts reached their destinations, preserved the expression and evaluated it, with presentation receipts, collected PID and revoked resources. Each positive run remains failed under ADR 084 because the independent queued-work-looper priority exception is still present. The lab verifier associates retained identical pixels with their own post-tap visible receipt. 56 offline instrumentation controls passed, and replay confirmed the four observations without promoting invalid samples.
+
+### AET-062 · Build 91 stopped-package installation control (20/12/2026)
+
+[CLI evidence](../../tasks/evidencias/062/instalacao-persistente-c.md#prova-cli-de-instalação-build-91). The seven-case owned APK fixture batch passed: authenticated installation, private code and data, pending-admission listing, resolution/check refusal, conflicts and preservation of the original volume. No app worker or graphical session was started. Session identity and admission criteria remain open.
+
 ### AET-157 · Targeted architectural review (20/12/2026)
 
 [Evidence](../../tasks/evidencias/157/qualidade-c.md). Static review connected eleven opportunities and seven capability lifecycles to current owners, concrete sources and regression requirements. Prioritize installation identity and consistency of Binder publication and dispatch. No production refactoring or runtime validation was performed.

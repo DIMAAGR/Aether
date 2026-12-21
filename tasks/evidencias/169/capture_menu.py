@@ -83,13 +83,15 @@ def verify(name, regime, preview, authority):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--reference", action="store_true", help="explicit SystemServer reference collection")
+    parser.add_argument("--case", action="append", choices=ITEMS)
     args = parser.parse_args()
     regime = "systemserver" if args.reference else "quickcore"
     if idle() < 60:
         return 3
     directory = suite_store.destination(suite_store.ROOT, "aet-169", secrets.token_hex(5))
     cases = [[batch.Case(name, "AET-169", regime + " · " + name,
-                         lambda path: collect(path, regime))] for name in ITEMS]
+                         lambda path: collect(path, regime))]
+             for name in dict.fromkeys(args.case or ITEMS)]
     return batch.run(cases, directory, workers=1)
 
 

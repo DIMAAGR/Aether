@@ -57,14 +57,24 @@ class Navigation(unittest.TestCase):
                          (9, receipt.replace("3970", "3971"))]:
             self.reject("menu", lines[:i] + [entry] + lines[i:])
 
+    def test_unchanged_pixels_keep_their_original_visible_receipt(self):
+        lines = self.make_log("menu")
+        receipt = next(i for i, line in enumerate(lines) if line.startswith("panel receipt="))
+        repeated = lines[receipt].replace("3970", "3971")
+        lines.insert(receipt + 1, repeated)
+        self.log.write_text("\n".join(lines))
+        verify(self.session, "menu")
+        lines.insert(receipt + 2, repeated.replace("alpha=1.0", "alpha=0.0"))
+        self.reject("menu", lines)
+
     def test_destination_requires_fresh_base_and_the_preserved_expression(self):
         for case in ("settings", "about"):
             lines = self.make_log(case)
-            heading = next(i for i, line in enumerate(lines) if " expect=" in line)
+            heading = next(i for i, line in enumerate(lines) if f" snapshot={case} " in line) - 1
             returned = next(i for i, line in enumerate(lines) if " snapshot=returned " in line)
             for bad in (
                 lines[:heading] + [lines[heading].replace("frame=30", "frame=6917529027641081874")] + lines[heading+1:],
-                lines[:heading] + [lines[heading].replace("expect=", "foreign=")] + lines[heading+1:],
+                lines[:heading] + [lines[heading].replace("expect=", "foreign=").replace("match=", "foreign=")] + lines[heading+1:],
                 lines[:returned-1] + lines[returned:],
                 lines[:-2],
             ):

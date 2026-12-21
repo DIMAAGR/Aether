@@ -13,7 +13,7 @@ match 539 125 515 294 1ca47570f5b3707710aa1dbcea7a8897133b2daf8f5a2f8c3984ecab0d
 snapshot menu
 tap 660 210
 wait 2000
-expect 135 0 900 125 Settings
+match 135 0 900 125 b11ce3e6e201fd7dda7760f650b450b5bf843fabbcad5cd282e5b1e3d299d4ba
 snapshot settings
 tap 74 80
 wait 2000

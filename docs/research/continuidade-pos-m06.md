@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G12.4bk · Quatro controles dirigidos build 91**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). C. Build 91, destinos e cálculo preservados nos quatro roteiros; a exceção de prioridade continua a reprovar todos pelo ADR084. Referências dos títulos restritas ao laboratório, replay offline verificado. AET-155 mantém a otimização de transições para depois da correção contratual.
+
 20/12 · [AET-157 qualidade](../../tasks/evidencias/157/qualidade-c.md). Recorte dirigido da fase 1, onze oportunidades e sete capacidades. Priorizar identidade AET-062 e coerência de fachadas AET-169, demais refatorações após os controles de ABI e evidências previstos.
 
 20/12 · [AET-146 memória](../../tasks/evidencias/146/memoria-build90.md). Investigação e seis controles offline. A heurística atual de compartilhamento não fornece limite garantido da memória compartilhada; S2–S7 seguem pendentes de recortes e lotes. Acordado envelope com AET-147, sem coeficientes inventados.

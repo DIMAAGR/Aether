@@ -21,10 +21,17 @@ def verify(session, case):
     if output.count(f"script steps={len(script)} drawable=1080x2400") != 1:
         raise ValueError("missing Calculator fixture geometry")
     index = 0
-    modal = previous = last_base = None
+    visible_panels = set()
+    previous = last_base = None
     for line in output:
         if line.startswith("panel receipt="):
             modal = modal_frame(line)
+            if modal is None:
+                visible_panels.clear()
+            else:
+                # Repeated presentations may retain identical pixels. The script
+                # keeps the first such frame, whose own receipt must be visible.
+                visible_panels.add(modal)
         if not line.startswith(("script step=", "script complete ")):
             continue
         if index >= len(script):
@@ -41,7 +48,7 @@ def verify(session, case):
         else:
             if op == "tap":
                 marker = f"tap x={args[0]} y={args[1]}"
-                modal = None
+                visible_panels.clear()
             elif op == "match":
                 marker = f"match={args[-1][:16]}"
             elif op == "expect":
@@ -57,7 +64,7 @@ def verify(session, case):
             expected = f"script step={step} {marker} frame={number}"
             if op == "snapshot" and number != previous:
                 raise ValueError("snapshot detached from match")
-            if marker == "snapshot=menu" and number != modal:
+            if marker == "snapshot=menu" and number not in visible_panels:
                 raise ValueError("missing post-tap modal receipt")
             if case in ("settings", "about"):
                 if marker == f"snapshot={case}" and number >= 1 << 62:
