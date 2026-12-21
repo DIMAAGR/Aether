@@ -204,6 +204,42 @@ mod tests {
     }
 
     #[test]
+    fn independent_read_only_acquisitions_keep_their_verified_version() -> io::Result<()> {
+        use std::{io::Write, os::unix::fs::MetadataExt};
+
+        fixture(|path| {
+            fs::write(path, b"original")?;
+            let digest = sha256_hex(b"original");
+            let mut first = Artifact::Classpath.open(path, &digest)?;
+            let mut second = Artifact::Classpath.open(path, &digest)?;
+            let version = first.metadata()?;
+            let identity = |m: &Metadata| (m.dev(), m.ino());
+            assert_eq!(identity(&version), identity(&second.metadata()?));
+            let mut prefix = [0; 2];
+            first.read_exact(&mut prefix)?;
+            assert_eq!(&prefix, b"or");
+            assert_eq!(second.stream_position()?, 0);
+            assert!(first.write_all(b"x").is_err());
+
+            fs::rename(path, path.with_extension("previous"))?;
+            fs::write(path, b"replacement")?;
+            assert!(Artifact::Classpath.open(path, &digest).is_err());
+            let replacement = Artifact::Classpath.open(path, &sha256_hex(b"replacement"))?;
+            assert_ne!(identity(&version), identity(&replacement.metadata()?));
+            drop(first);
+            let mut content = Vec::new();
+            second.read_to_end(&mut content)?;
+            assert_eq!(content, b"original");
+
+            let replacement = File::open(path)?;
+            let version = replacement.metadata()?;
+            fs::hard_link(path, path.with_extension("linked"))?;
+            assert!(finish(path, replacement, &version).is_err());
+            Ok(())
+        })
+    }
+
+    #[test]
     fn large_input_requests_at_most_one_block_and_checks_last_byte() -> io::Result<()> {
         fixture(|path| {
             let mut bytes = vec![5u8; 4 * 65536 + 1];

@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-144 · Independent verified read-only acquisitions (21/12/2026)
+
+[Artifact controls](../../tasks/evidencias/144/projecao-vm.md#segundo-recorte-de-2112--aquisição-da-mesma-versão-pelo-dono): 4/4 (`030608.DXCAcvey`). Two descriptors for the same pinned inode have independent offsets and deny writes; replacement requires the new explicit digest, prior reader survives the change and first withdrawal, and a hardlink change during acquisition is refused. No production sharing or host-writer immutability claim.
+
 ### AET-147 · Linked transport replay in the dashboard (21/12/2026)
 
 [Reader](../../tasks/evidencias/147/plano-dashboard-pos-m06.md#recorte-2112--replay-de-transporte-q-aet-145) passed 33 tests, explicit real replay, and Clippy (`030358.ZMIsWcTa`, `030401.jBjnbJf3`, `030401.rq9Vwu8t`). Displays source and replay generations with 558 broker confirmations and one final revoked host presentation; copy and GPU measurements remain absent.

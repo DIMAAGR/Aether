@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+21/12 · **AET-144 aquisição RO**. [Evidência](../../tasks/evidencias/144/projecao-vm.md#segundo-recorte-de-2112--aquisição-da-mesma-versão-pelo-dono) 4/4 Artifact `030608.DXCAcvey`, dois FDs mesmo inode, cursores separados, escrita negada, versão nova exige SHA, sobrevivente e hardlink conferidos. Custódia imutável pós-aquisição e revogação ainda pendentes.
+
 21/12 · **AET-147 replay de transporte Q**. [Evidência](../../tasks/evidencias/147/plano-dashboard-pos-m06.md#recorte-2112--replay-de-transporte-q-aet-145), 33 testes `030358.ZMIsWcTa`, 1/1 replay e Clippy. Lote fonte, geração, PID e TSV ligados; 558 ack e 1 host após revoke, ausência de cópias/GPU explícita.
 
 21/12 · **AET-169 G11.13y ActivityProbe AppSearch própria**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md#g1113y--consumidor-próprio-histórico-de-appsearch-planejamento-2112). Variante LAB pinada, original intacto, 2/2 teste; SDK 3 PIDs 1/1 `025652.o7bQtc3K`. Mac `025938.ybSdL27d` provision/prepare aprovados, phase0 FAILED put prop.0 e android.anim kind1 do ActivityProbe. Fases 1/2 bloqueadas, volumes/lotes fixados. Novo recorte prop.0 e captura real de cena antes de mudar permissão.
