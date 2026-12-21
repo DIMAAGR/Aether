@@ -711,6 +711,33 @@ impl SurfaceFlinger<'_> {
     }
 
     fn apply_transaction(&mut self, call: &Call<'_>) -> Result<(), i32> {
+        if call.node == LEGACY_ROOT
+            && call.code == SET_TRANSACTION_STATE
+            && call.pid != 0
+            && (1..=2).contains(&call.objects.len())
+            && super::super::graphics_allocator::authorized_producer(
+                call.uid,
+                call.security_context,
+            )
+            && matches!(&self.managed, Some(WindowSlot::Ready(manager)) if manager.has_session(call.uid, call.pid))
+            && self.display.configuration().is_some()
+        {
+            let mut r = Reader::with_objects(call.parcel, call.objects);
+            r.interface(LEGACY).map_err(|_| -1)?;
+            scene_wire::drawing::empty_submission(&mut r).map_err(|_| {
+                eprintln!(
+                    "surfaceflinger: refused synchronous producer at {} bytes={}",
+                    r.position(),
+                    call.parcel.len()
+                );
+                -1
+            })?;
+            return if call.objects.len() == 1 {
+                Ok(())
+            } else {
+                Err(-1)
+            };
+        }
         if call.objects.len() == 2
             && call.node == LEGACY_ROOT
             && call.code == SET_TRANSACTION_STATE

@@ -207,6 +207,13 @@ impl<'a, A: App> WindowManager<'a, A> {
         self.windows.target_connection(target)
     }
 
+    pub(super) fn has_session(&self, uid: u32, pid: u32) -> bool {
+        self.sessions
+            .iter()
+            .any(|session| (session.uid, session.pid) == (uid, pid))
+            && self.windows.process(uid, pid).is_some()
+    }
+
     pub(super) fn owns(&self, node: u64) -> bool {
         node == self.root || self.session(node).is_some()
     }

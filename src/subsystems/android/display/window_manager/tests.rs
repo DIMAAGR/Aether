@@ -201,6 +201,7 @@ fn sessions_belong_to_started_processes_until_they_go() {
     assert_eq!(exception(&reply), EX_ILLEGAL_STATE);
     assert!(app.watched.borrow().is_empty() && manager.sessions.is_empty());
 
+    assert!(!manager.has_session(UID, PID));
     // Each session is a distinct node with the window interface.
     for _ in 0..2 {
         let reply = manager
@@ -211,6 +212,9 @@ fn sessions_belong_to_started_processes_until_they_go() {
             .parcel;
         assert_eq!(exception(&reply), 0);
     }
+    assert!(manager.has_session(UID, PID));
+    assert!(!manager.has_session(UID + 1, PID));
+    assert!(!manager.has_session(UID, PID + 1));
     let nodes: Vec<u64> = manager.sessions.iter().map(|s| s.node).collect();
     assert_eq!(nodes, [FIRST_SESSION, FIRST_SESSION + 1]);
     assert_eq!(manager.reply_flags(FIRST_SESSION, PING), 0);
@@ -237,6 +241,7 @@ fn sessions_belong_to_started_processes_until_they_go() {
     assert!(manager.sessions.is_empty());
     manager.died(u64::from(CALLBACK), compositor.windows);
     assert_eq!(*app.forgotten.borrow(), [(CALLBACK, true)]);
+    assert!(!manager.has_session(UID, PID));
     // A dead process needs a new admission. Nodes are not reused.
     let reply = manager
         .answer(

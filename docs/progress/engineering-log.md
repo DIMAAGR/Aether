@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Separate empty synchronous submissions from layer and callback requests (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). Only an admitted window session may submit a neutral, empty synchronous transaction. Animation, callbacks and layer mutations retain separate diagnostics. 784 tests passed, 21 ignored. Clippy passed.
+
 ### AET-169 · Respect initial BLAST backpressure on local window surfaces (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). The initial BLAST request now preserves frame order on authorized local layers with automatic timestamps. 783 tests passed, 21 ignored and Clippy passed. The Calculator captures predate this change.

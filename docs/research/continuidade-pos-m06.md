@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G12.4ba · Transação síncrona sem alterações**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). Identificar as transações na próxima coleta do retorno. Confirmar a ordem dos quadros e o pacote opcional sem alterar os bloqueios de escalonamento.
+
 20/12 · **G12.4az · Ordem de apresentação pedida pelo produtor**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). Confirmar recepção de BLAST e consulta opcional antes de atribuir efeitos à mudança. Repetir os dois roteiros separados em D com tela livre e desbloqueada.
 
 20/12 · **G6.7aa · Consulta opcional de pacote**. [Evidência](../../tasks/evidencias/169/pacotes-g6.md). A consulta de pacote é independente do menu e da troca de Activity. Verificar flags em D. Investigar a combinação de flags e destino do BLAST antes do primeiro buffer.

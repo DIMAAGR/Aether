@@ -99,6 +99,70 @@ pub(in crate::subsystems::android::display) fn control(r: &mut Reader<'_>) -> io
     Ok(Control::Evict(listener, buffer))
 }
 
+// r1 ISurfaceComposer::setTransactionState. No display, input, wakeup,
+// timing, cache or listener effects. The apply token is borrowed only.
+pub(in crate::subsystems::android::display) fn empty_submission(
+    r: &mut Reader<'_>,
+) -> io::Result<()> {
+    if r.i32()? != 44
+        || r.i64()? != -1
+        || r.i32()? != 0
+        || r.i64()? != 0
+        || r.i32()? != 0
+        || r.i64()? != -1
+        || r.i64()? != 0
+    {
+        return Err(unsupported());
+    }
+    match r.i32()? {
+        0 => (),
+        1 => {
+            let (id, what) = layer_header(r)?;
+            r.take(16)?;
+            let flags = r.i32()?;
+            let mask = r.i32()?;
+            eprintln!(
+                "surfaceflinger: synchronous layer={} changes={what:#x} flags={flags:#x} mask={mask:#x}",
+                id.sequence()
+            );
+            return Err(unsupported());
+        }
+        _ => return Err(unsupported()),
+    }
+    empty(r)?;
+    empty(r)?;
+    if r.handle()? == 0 {
+        return Err(invalid());
+    }
+    empty(r)?;
+    empty(r)?;
+    if r.i64()? != 0 {
+        return Err(unsupported());
+    }
+    expect(r, 1)?;
+    empty(r)?;
+    match r.i32()? {
+        0 => empty(r)?,
+        1 => {
+            expect(r, 1)?;
+            r.handle()?;
+            expect(r, 1)?;
+            expect(r, 1)?;
+            r.i64()?;
+            let kind = r.i32()?;
+            eprintln!("surfaceflinger: synchronous transaction callback kind={kind}");
+            return Err(unsupported());
+        }
+        _ => return Err(unsupported()),
+    }
+    r.i64()?;
+    empty(r)?;
+    if !r.is_empty() {
+        return Err(invalid());
+    }
+    Ok(())
+}
+
 fn drawing_fields(r: &mut Reader<'_>) -> io::Result<(i32, i32)> {
     empty(r)?;
     empty(r)?; // relative and parent
@@ -306,6 +370,39 @@ pub(in crate::subsystems::android::display) fn parse(
 mod tests {
     use super::*;
     use crate::android::binder::wire::Writer;
+
+    #[test]
+    fn empty_transaction_excludes_all_effects_and_needs_an_apply_token() {
+        let mut w = Writer::default();
+        let mut offsets = Vec::new();
+        w.i32(44).i64(-1).i32(0).i64(0).i32(0).i64(-1).i64(0);
+        w.i32(0).i32(0).i32(0).handle(&mut offsets, 4);
+        w.i32(0)
+            .i32(0)
+            .i64(0)
+            .i32(1)
+            .i32(0)
+            .i32(0)
+            .i32(0)
+            .i64(42)
+            .i32(0);
+        let parse = |bytes: &[u8]| empty_submission(&mut Reader::with_objects(bytes, &offsets));
+        parse(&w.bytes).unwrap();
+        assert!(empty_submission(&mut Reader::new(&w.bytes)).is_err());
+        for n in 0..w.bytes.len() {
+            assert!(parse(&w.bytes[..n]).is_err());
+        }
+        for offset in [
+            4, 12, 16, 24, 28, 36, 44, 48, 52, 64, 84, 88, 92, 100, 104, 108, 112, 124,
+        ] {
+            let mut bytes = w.bytes.clone();
+            bytes[offset..offset + 4]
+                .copy_from_slice(&(if offset == 64 { 0i32 } else { 2 }).to_le_bytes());
+            assert!(parse(&bytes).is_err(), "{offset}");
+        }
+        w.i32(0);
+        assert!(parse(&w.bytes).is_err());
+    }
 
     #[test]
     fn blast_setup_requires_the_whole_transaction_and_only_backpressure() {
