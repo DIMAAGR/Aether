@@ -937,8 +937,6 @@ ART_APEX = ("com.android.art", "352090000", "/system/apex/com.android.art.apex")
 ROLE_APEX = ("com.android.permission", "com.android.extservices", "com.android.adservices")
 TETHERING = "com.android.tethering"
 # Bind extracted metadata (including labels and statfs) to the verified M05 projection.
-TETHERING_RECORD = "0b834bb60f1fb81547c5bad01ac6e0376b077adc187adb2be8e38bf380b1e892"
-TETHERING_ENTRIES = "9aed7bd835316735ee38842c6bf4aa385f77322f0234e5a734fcd902c3cfad86"
 ROLE_APEX_LABEL = "u:object_r:system_file:s0"
 
 
@@ -1039,9 +1037,15 @@ def stage_role_apex(logs, snapshot, projections, framework=None):
         except projection["Refused"] as error:
             raise RuntimeError(f"role APEX projection refused: {error}") from None
         if module == TETHERING:
+            # LAB and the Rust worker consume the same pinned projection.
+            lock = ROOT / "src/core/app/activity/role_apex.lock"
+            pin, = [row.split() for row in lock.read_text().splitlines() if row.startswith(TETHERING + " ")]
+            _, root, record_digest, entries_digest, container_digest, _ = pin
             metadata = (directory / "record.json").read_bytes()
-            if (json.loads(metadata) != record or hashlib.sha256(metadata).hexdigest() != TETHERING_RECORD
-                    or hashlib.sha256(entries).hexdigest() != TETHERING_ENTRIES):
+            if (directory.name != root or record["hashtree_root"] != root
+                    or record["container_sha256"] != container_digest or json.loads(metadata) != record
+                    or hashlib.sha256(metadata).hexdigest() != record_digest
+                    or hashlib.sha256(entries).hexdigest() != entries_digest):
                 raise RuntimeError("tethering projection changed")
         verified.append((target, record))
         for line in entries.decode().splitlines():

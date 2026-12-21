@@ -19,6 +19,12 @@ def check(tools, resolved, projection):
     record = json.loads((projection / "record.json").read_text())
     P["verify_existing"](projection, record, pins)
     apk = projection / "tree" / T["APK"]
+    original = record["hashtree_root"] == T["PUBLISHED_ROOT"]
+    compat = projection / "tree" / T["COMPAT"]
+    if original:
+        A["require"](not compat.exists(), "unexpected historic compat config")
+    else:
+        A["require"](A["sha"](compat) == T["COMPAT_SHA256"], "wrong compat config")
     cert = A["run"](A["APKSIGNER"], "verify", "-v", "--print-certs", apk)
     A["require"]("Signer #1 certificate SHA-256 digest: " + T["CERT"] in cert
                  and "(APK Signature Scheme v3): true" in cert, "wrong resource signer")
@@ -56,7 +62,14 @@ def check(tools, resolved, projection):
         modified.write_bytes(cases["flipped"](modified.read_bytes(), 100))
         cases["expect_refusal"]("changed_apk", lambda: P["verify_existing"](projected, actual, pins),
                                 "projeção alterada", out, results)
-        A["require"](len(results) == 6 and all(r["ok"] for r in results.values()), "negative cases")
+        if not original:
+            modified.write_bytes(apk.read_bytes())
+            changed = projected / "tree" / T["COMPAT"]
+            changed.chmod(0o600)
+            changed.write_bytes(cases["flipped"](changed.read_bytes(), 100))
+            cases["expect_refusal"]("changed_compat", lambda: P["verify_existing"](projected, actual, pins),
+                                    "projeção alterada", out, results)
+        A["require"](len(results) == (6 if original else 7) and all(r["ok"] for r in results.values()), "negative cases")
         P["writable"](projected)
 
 

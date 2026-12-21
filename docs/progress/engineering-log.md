@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-170 · Original Tethering compatibility XML (21/12/2026)
+
+[APEX composition and reference](../../tasks/evidencias/170/tethering-compat.md) includes the pinned XML with unchanged signed resource APK. Container/AVB and seven negative controls passed. Model tests 1/2/1 and both Clippy profiles passed, release rebuilt. Initial LAB refused stale duplicated pins, fixed by reading the canonical lock. Directed historical session `044823.Agti93fE` 1/1, 289 to 296 registered changes and ten target35 requests with the same 69-ID digest. Target36 local model passed; visual capture pending. Other managed networking failures preserved.
+
 ### AET-153 · Android Vorbis decoder and PCM trim (21/12/2026)
 
 [MediaCodec SDK reference](../../tasks/evidencias/153/extracao-pacotes.md#fronteira-do-decoder-sdk-mediacodec--planejamento-2112) 1/1 (`043758.Opa4o09q`), seven assets, 163 packets and 129326 decoded frames in each of two passes, same PCM hashes after flush and across two AVD runs. Max one LSB against FFmpeg and AudioConverter over common intervals. Five Android outputs have 128 extra frames versus FFmpeg; all match Ogg granules. Initial comparison failure and disk reserve refusal preserved, only obsolete generated incremental caches released. APK removed and AVD stopped. Parser and replay passed. Architecture M5 and integration remain pending.

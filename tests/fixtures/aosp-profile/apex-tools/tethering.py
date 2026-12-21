@@ -1,8 +1,11 @@
 """Build and verify only the connectivity closure used in the M05 diagnostic."""
 import gzip
 import html
+import json
+import os
 from pathlib import Path
 import runpy
+import subprocess
 import sys
 import tempfile
 import zipfile
@@ -24,6 +27,66 @@ CLASSPATHS = {
     "systemserverclasspath.pb": "7ce69273b096935598617640caa4d4d8d79cf90bc158fa0af9e6f44df18124ce",
 }
 
+COMPAT = "etc/compatconfig/connectivity-platform-compat-config.xml"
+COMPAT_SHA256 = "7c19e4169d2ddae83d7668dba2637204931f00c9b2d5c08030d53949e9e1c4e3"
+PUBLISHED_ROOT = "863dc66e3054683623daf7abdcd0666657bf32564271ffa794bc2381dbc0192f"
+PUBLISHED_RECORD = "0b834bb60f1fb81547c5bad01ac6e0376b077adc187adb2be8e38bf380b1e892"
+PUBLISHED_ENTRIES = "9aed7bd835316735ee38842c6bf4aa385f77322f0234e5a734fcd902c3cfad86"
+PUBLISHED_APK = "cd7139de03bb54ab18407be51fae60221986c172ea39a84bd57f7bab850a51f4"
+
+
+def reference_compat(work):
+    """Recover the generated XML from the same fixed Android image, once."""
+    obj = STORE.object_path(COMPAT_SHA256)
+    if obj.exists():
+        require(sha(obj) == COMPAT_SHA256, "changed compat config object")
+        return
+    image = A["SDK"] / "system-images/android-35/google_apis_ps16k/arm64-v8a/system.img"
+    expected, = [line.partition("=")[2] for line in (ROOT / "tests/differential/reference.lock").read_text().splitlines()
+                 if line.startswith("sha256_system.img=")]
+    require(sha(image) == expected, "reference image digest differs")
+    debugfs = os.environ.get("AETHER_DEBUGFS", "/opt/homebrew/opt/e2fsprogs/sbin/debugfs")
+    def extract(device, path, dest, digest):
+        with dest.open("xb") as out:
+            subprocess.run([debugfs, "-R", "cat " + path, str(device)], stdout=out, check=True)
+        require(sha(dest) == digest, "reference member digest differs")
+    def unpack(source, member, dest, digest):
+        with zipfile.ZipFile(source) as archive:
+            require(archive.namelist().count(member) == 1 and archive.getinfo(member).file_size <= 64 * 1024**2,
+                    "unexpected reference member")
+            dest.write_bytes(archive.read(member))
+        require(sha(dest) == digest, "reference APEX digest differs")
+    with tempfile.TemporaryDirectory(dir=work) as tmp:
+        scratch = Path(tmp)
+        capex, apex, payload = (scratch / name for name in ("tethering.capex", "tethering.apex", "tethering.ext4"))
+        extract(f"{image}?offset=3145728", "/system/apex/com.google.android.tethering.capex", capex,
+                "45b3a2f265a134a3d142ca0f83af197860ece2beaea73e592db200fd323bfa75")
+        unpack(capex, "original_apex", apex, "1e52a8aa8beb40008f7a78989f0cf4811772d493ace1922cc4b42561a5db4a1f")
+        unpack(apex, "apex_payload.img", payload, "fcc4df2a36c52627215b7b1520e77138bcf4682787d4c48199b840cba599e58e")
+        xml = scratch / Path(COMPAT).name
+        extract(payload, "/" + COMPAT, xml, COMPAT_SHA256)
+        STORE.put(xml, COMPAT_SHA256)
+    print("compat config", COMPAT_SHA256, flush=True)
+
+
+def reuse_resources(tree, projection):
+    """Preserve the already signed APK when only the APEX payload changes."""
+    require(projection.name == PUBLISHED_ROOT and projection == ROOT / "target/store/apex" / PUBLISHED_ROOT
+            and projection.resolve() == projection, "unexpected prior projection")
+    require(sha(projection / "record.json") == PUBLISHED_RECORD and sha(projection / "entries.tsv") == PUBLISHED_ENTRIES,
+            "prior inventory differs")
+    record = json.loads((projection / "record.json").read_text())
+    P["verify_existing"](projection, record, P["load_pins"]())
+    apk = projection / "tree" / APK
+    require(sha(apk) == PUBLISHED_APK, "prior resource APK differs")
+    cert = run(A["APKSIGNER"], "verify", "-v", "--print-certs", apk)
+    require("Signer #1 certificate SHA-256 digest: " + CERT in cert and "(APK Signature Scheme v3): true" in cert,
+            "wrong prior resource signer")
+    run(A["ZIPALIGN"], "-c", "-P", "16", "4", apk)
+    STORE.put(apk, PUBLISHED_APK)
+    STORE.materialize(PUBLISHED_APK, tree / APK)
+    print("reused APK", PUBLISHED_APK, flush=True)
+
 
 def materialize(tree, assets, classpaths):
     entries = {"javalib/service-connectivity.jar": SERVER}
@@ -34,6 +97,7 @@ def materialize(tree, assets, classpaths):
             if path.startswith(prefix):
                 entries[path[len(prefix):]] = digest
     entries["lib64/libservice-connectivity.so"] = JNI
+    entries[COMPAT] = COMPAT_SHA256
     for name, digest in CLASSPATHS.items():
         entries["etc/classpaths/" + name] = digest
     for path, digest in entries.items():
@@ -117,14 +181,19 @@ pathlib.Path(sys.argv[3]).write_bytes(ApexManifest(name=m['name'],version=int(sy
     return A["sign_container"](rt, auth, MODULE, work, unsigned, info)
 
 
-def main(tool_dir, resolved, assets, classpaths):
+def main(tool_dir, resolved, assets, classpaths, published=None):
     require(sha(resolved) == "9652a8efe234b0781b9f3111f011aac04da436110c1b01e9a8f94280b52b8157", "wrong export")
     rt = A["env"](tool_dir, resolved)
     with tempfile.TemporaryDirectory(dir=ROOT / "target") as tmp:
         work = Path(tmp)
         tree = work / "image"
+        reference_compat(work)
         entries = materialize(tree, assets, classpaths)
-        sign_resources(tree, work)
+        if published is None:
+            sign_resources(tree, work)
+        else:
+            reuse_resources(tree, published)
+        entries[APK] = sha(tree / APK)
         signed = assemble(rt, resolved, work, tree, entries)
         final, record, status = P["project"](rt, signed, MODULE, ROOT / "target/store/apex", P["load_pins"]())
         print(final, record["container_sha256"], sha(final / "entries.tsv"), status)

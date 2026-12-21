@@ -124,15 +124,26 @@ const ROLE_APEX: [(&str, &str); 3] = [
         "daaae2ccfbf27fa9eac53aaa3a15da7201638d8e10854413441c65116deee563",
     ),
 ];
-const TETHERING_APEX: (&str, &str) = (
-    "com.android.tethering",
-    "53bfaea14eaa45f8ec1f938d0ae8f543517abf6a44371269fd6ab572686329c1",
-);
+fn tethering_apex() -> (&'static str, &'static str) {
+    // The LAB prepares the same reviewed role payload from this lock.
+    include_str!("../../src/core/app/activity/role_apex.lock")
+        .lines()
+        .find_map(|row| {
+            let mut fields = row.split_ascii_whitespace();
+            let module = fields.next()?;
+            if module != "com.android.tethering" {
+                return None;
+            }
+            let container = fields.nth(3)?;
+            (fields.next().is_some() && fields.next().is_none()).then_some((module, container))
+        })
+        .expect("pinned Tethering APEX")
+}
 
 fn role_apexes() -> impl Iterator<Item = (&'static str, &'static str)> {
     ROLE_APEX
         .into_iter()
-        .chain(std::env::var_os("AETHER_TEST_TETHERING_APEX").map(|_| TETHERING_APEX))
+        .chain(std::env::var_os("AETHER_TEST_TETHERING_APEX").map(|_| tethering_apex()))
 }
 
 const APP_PROCESS_ENTRY: &str = "/system/bin/app_process64";
