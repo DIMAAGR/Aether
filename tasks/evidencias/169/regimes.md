@@ -1,5 +1,9 @@
 # AET-169 · Seleção experimental em C
 
+## Build 92
+
+[CLI e dashboard](../043/cli.md) em 0.10.15. Concessão experimental de nice -2/0 exclusivamente à própria thread de aplicativo autenticada, via QoS nativa reversível, revisão ADR 021 e controles negativos prévios. AET-062 3A/3B registra identidade AETP2, origem native-fresh-r1 e --verify para instalação parada sem conceder execução. O diagnóstico dirigido da Calculator depende de tela ociosa; referência build91 preservada.
+
 ## Build 91
 
 [CLI e dashboard](../043/cli.md) em 0.10.14. Correção do observer público de duração de animação na sessão imutável; diagnóstico causal de amostras inválidas; AET-062 instala APK autenticado ordinário inativo e registra recibo persistente, mantém execução dependente da admissão. Quatro controles dirigidos de navegação descritos no G12.4bk preservam cálculo e retorno, reprovados ainda pela exceção de prioridade.

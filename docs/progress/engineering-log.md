@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Experimental build 92 (20/12/2026)
+
+[CLI and dashboard](../../tasks/evidencias/043/cli.md) report 0.10.15 build 92. Build 92 contains the experimental scoped QoS capability, with the existing AET-030 negative fixture and two concurrent scheduler sessions preserved. The AET-062 receipt and stopped-package verification are included. 817 unit tests passed and 25 ignored, Clippy both profiles, CLI, dashboard and counter audit succeeded. The screen remains busy for the directed before/after benchmark; no new valid performance series claimed.
+
 ### AET-169 · Scoped self-thread QoS under reviewed ADR 021 (20/12/2026)
 
 [Implementation, review and evidence](../../tasks/evidencias/169/prioridade-thread.md). Native controls 2/2, Linux registry authorization and lifecycle controls 2/2, combined 817 unit tests with 25 ignored, Clippy both profiles passed. Existing AET-030 scheduler fixture 231126.hmK0N3D8 passed two overlapping sessions, both shell denials, 54 profiles and 24 expected divergences per session. Own thread only, reversible DEFAULT/USER_INITIATED, live record ownership, no copied grant or changes to process nice. Directed application benchmark awaits idle GUI. No physical equivalence or integrated acceptance claimed.

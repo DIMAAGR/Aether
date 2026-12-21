@@ -1,5 +1,11 @@
 # CLI até o Metal · AET-043 e AET-169 G12.2ae
 
+## Build 92
+
+20/12/2026 · 0.10.15+92, ADR 078. Concessão experimental de nice -2/0 exclusivamente à própria thread de aplicativo autenticada, via QoS nativa reversível, revisão ADR 021 e controles negativos prévios. AET-062 3A/3B registra identidade AETP2, origem native-fresh-r1 e --verify para instalação parada sem conceder execução. O diagnóstico dirigido da Calculator depende de tela ociosa; referência build91 preservada.
+
+Mac ARM64, release. Em ~/.local/share/aether-context-tools/logs/run-20261220- saíram com zero 231028.GUkzdHdC (817 unitários, 25 ignorados), 231031.UbUlzZD3 e 231042.wsLmKU0G (Clippy), 231126.hmK0N3D8 (AET030), 231258.6yqBf1LR (CLI), 231328.Ol9YqTP4 (dashboard), 231331.qPAGHW2S e 231331.SDiWLc1S (versões), 231331.6WYctMes (CLI), 231333.hrTbhBoa (audit). Sem boot ou medição de desempenho.
+
 ## Build 91
 
 20/12/2026 · 0.10.14+91, ADR 078. Correção do observer público de duração de animação na sessão imutável; diagnóstico causal de amostras inválidas; AET-062 instala APK autenticado ordinário inativo e registra recibo persistente, mantém execução dependente da admissão. Quatro controles dirigidos de navegação descritos no G12.4bk preservam cálculo e retorno, reprovados ainda pela exceção de prioridade.

@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · [Build 92](../../tasks/evidencias/043/cli.md) disponível. CLI e dashboard 0.10.15. Etapa C, 66/86. G10.3ak disponível experimentalmente, AET030 aprovado, AET062 3B aguardando prova CLI dirigida. A coleta do benchmark antes/depois está pendente por tela ocupada; continuar G11 e 3C.
+
 20/12 · **AET-062 3A/3B**. [Identidade](../../tasks/evidencias/062/identidade-instalacao-c.md), [plano de contratos](../../tasks/evidencias/062/contratos-vinculo-plano.md). Recibo AETP2 vincula identidade, origem fresh-r1; --verify reautentica instalação parada e projeta Settings sem worker. Recibo AETP1 permanece legível e sem nova origem autenticada. Lote combinado e Clippy aprovados. Prova CLI build92 pendente; 3C segue preparação de contratos de vínculo e divergência de registro de permissões da imagem.
 
 20/12 · **G10.3ak implementada em C**. [Prova e revisão](../../tasks/evidencias/169/prioridade-thread.md). Backend nativo 2/2, registro 2/2, lote 817/25, Clippy ambos, controle AET030 duas sessões aprovado. Build92 em preparação. Tela ocupada bloqueia apenas diagnóstico antes/depois; binário auditado build91 preservado para coleta dirigida. Nenhuma atribuição retroativa das cinco amostras e nenhum aceite D–G.
