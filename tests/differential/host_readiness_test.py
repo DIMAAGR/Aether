@@ -197,6 +197,15 @@ class Readiness(unittest.TestCase):
                         domain["await_package_offers"](receiver, .01)
                 self.assertEqual(receiver.fileno(), -1)
 
+    def test_package_offers_stop_when_server_dies_with_sender_open(self):
+        for partial in (b"", b"\x01"):
+            sender, receiver = socket.socketpair()
+            with sender, subprocess.Popen(["/bin/sleep", "0.1"]) as server:
+                sender.sendall(partial)
+                with self.assertRaisesRegex(RuntimeError, "SystemServer exited"):
+                    domain["await_package_offers"](receiver, 3, server=server)
+                self.assertEqual(receiver.fileno(), -1)
+
     def test_server_timing_is_not_client_acquisition(self):
         logs = self.path.parent
         for marker in ("SetSystemProcess took to complete: 1ms", "direct: acquired package",

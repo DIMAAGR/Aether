@@ -1,5 +1,9 @@
 # CLI até o Metal · AET-043 e AET-169 G12.2ae
 
+## Build 97
+
+21/12/2026 · 0.11.1+97, PATCH. CLI e dashboard. [G11.18](../169/hibrido-g11.md#g1118--descritores-do-worker-art-sob-launchd-2112) ajusta o limite local de descritores nos processos ART e observa a morte do servidor durante a espera das ofertas. Sem alteração no formato de medição.
+
 ## Build 96
 
 21/12/2026 · 0.11.0+96, ADR 078. MINOR porque o Aether Studio e o modelo administrativo compartilhado entram como capacidade nova. A branch `interfaces/studio` se junta à `quickcore/aet-169`. No runtime só mudam o número da versão e a formatação de dois arquivos (`155bc7c6`).

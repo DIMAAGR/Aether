@@ -134,6 +134,12 @@ pub(crate) fn run() -> ExitCode {
                 Some("binder-service-manager" | "dex-high-heap" | "apex-service" | "artd")
             ) =>
         {
+            if rest[0] == "dex-high-heap"
+                && let Err(error) = aether::activity::prepare_art_descriptors()
+            {
+                eprintln!("ART descriptor limit: {error}");
+                return ExitCode::FAILURE;
+            }
             m03::child(rest)
         }
         _ => {

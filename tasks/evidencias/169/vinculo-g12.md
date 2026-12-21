@@ -613,3 +613,9 @@ O app_script instrumentado ganha resize W H restrito à área original e uma dim
 | about | 694db0b5183cc69813b5b3560107677f, 22398 | 23 passos, About frame65 e volta 66 |
 
 Nos quatro casos de navegação/cálculo, a expressão 7+8 preservou o SHA256 063069c6314403d13de26600e45e7d71e0d73a5507e9be630b1abcb9fd8f3550; 15 apresentado com SHA256 6cdedcb8c50e4d7006e758cdb5ebaf895a764a0392039cde8392e926529cacd7. No caso de resize, a imagem do menu e o retorno ao base redimensionado são evidências separadas. Os quatro FAILED do build91 estão superados neste recorte dirigido, sem repetir nem antecipar a matriz íntegra D; teste diferencial completo, outros tamanhos/escala, regimes e regressão de marco pendentes. AET-155 conserva a investigação posterior da fluidez. O lote segue a retenção global de dez e as referências dos títulos anteriores continuam separadas.
+
+## Navegação interna e links externos (21/12)
+
+O relato de encerramento ao tocar GitHub exige um caso separado dos títulos de G12.4bk. A visita ao conversor não exercita cada tipo de conversão. Inventariar os controles da versão instalada, capturar toque, primeiro erro Binder ou Java, ciclo de vida, retorno e resultado 15. Registrar separadamente fluidez das transições, primeira apresentação do destino e eventual intervalo sem conteúdo.
+
+Hipótese por inspeção. Intent::read_fields aceita apenas URI nula. Authority::private_launch exige componente do pacote atual. Confirmar a operação real antes de alterar o contrato. Para ACTION_VIEW web, estudar resolução pelo navegador padrão do macOS sob autorização vinculada à interação do usuário, sem conceder abertura genérica ao convidado. Controlar chamador, origem, estado, repetição, esquemas locais, destinos com credenciais, ausência de navegador, recusa e revogação. Não registrar endereços privados. Preservar a Activity e seu cálculo. Não reportar sucesso se a entrega falhar.

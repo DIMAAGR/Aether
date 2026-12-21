@@ -8,6 +8,30 @@ use std::process::{Child, ExitStatus};
 use std::time::{Duration, Instant};
 
 #[cfg(feature = "keystore")]
+pub(crate) fn ensure_descriptor_capacity(requested: libc::rlim_t) -> io::Result<(u64, u64)> {
+    let mut limits = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    // SAFETY: Darwin writes one initialized rlimit into this exclusive local.
+    if unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut limits) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let inherited = limits.rlim_cur;
+    let target = requested.min(limits.rlim_max);
+    if limits.rlim_cur >= target {
+        return Ok((inherited, inherited));
+    }
+    limits.rlim_cur = target;
+    // SAFETY: the worker is still single-threaded. Darwin copies the live
+    // structure synchronously and the inherited hard limit is preserved.
+    if unsafe { libc::setrlimit(libc::RLIMIT_NOFILE, &limits) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok((inherited, target))
+}
+
+#[cfg(feature = "keystore")]
 fn terminate_child(child: &mut Child) -> io::Result<()> {
     if child.try_wait()?.is_some() {
         return Ok(());
@@ -645,6 +669,52 @@ fn usage_for(pid: libc::pid_t, include_energy: bool) -> io::Result<ChildUsage> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "keystore")]
+    #[test]
+    fn descriptor_capacity_respects_the_inherited_ceiling() -> io::Result<()> {
+        fn current() -> io::Result<libc::rlimit> {
+            let mut value = libc::rlimit {
+                rlim_cur: 0,
+                rlim_max: 0,
+            };
+            // SAFETY: exclusive writable storage for the duration of getrlimit.
+            if unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut value) } != 0 {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(value)
+        }
+        let before = current()?;
+        if let Ok(cap) = std::env::var("AETHER_TEST_FD_LIMIT_CHILD")
+            && std::env::args().any(|arg| arg == "--exact")
+        {
+            let mut reduced = before;
+            if cap == "512" {
+                reduced.rlim_max = before.rlim_max.min(512);
+            }
+            reduced.rlim_cur = 256.min(reduced.rlim_max);
+            // SAFETY: this test runs alone in a disposable subprocess.
+            if unsafe { libc::setrlimit(libc::RLIMIT_NOFILE, &reduced) } != 0 {
+                return Err(io::Error::last_os_error());
+            }
+            ensure_descriptor_capacity(2048)?;
+            ensure_descriptor_capacity(128)?;
+            let after = current()?;
+            assert_eq!(after.rlim_cur, 2048.min(reduced.rlim_max));
+            assert_eq!(after.rlim_max, reduced.rlim_max);
+            return Ok(());
+        }
+        let name = std::thread::current();
+        for cap in ["inherited", "512"] {
+            let result = std::process::Command::new(std::env::current_exe()?)
+                .args(["--exact", name.name().unwrap()])
+                .env("AETHER_TEST_FD_LIMIT_CHILD", cap)
+                .status()?;
+            assert!(result.success());
+        }
+        assert_eq!(current()?.rlim_cur, before.rlim_cur);
+        Ok(())
+    }
 
     #[test]
     fn thread_cpu_reports_the_running_caller() {
