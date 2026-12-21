@@ -23,11 +23,26 @@ class Regimes(unittest.TestCase):
         self.assertEqual(sample["shutdown_ns"], 110)
         self.assertIsNone(sample["shared_bytes"])
         self.assertEqual(sample["max_threads"], 9)
+        self.assertIsNone(sample["max_fds"])
         for wrong in (text.replace("quickcore", "hybrid"), text.replace("Normal", "n/d"),
                       text.replace("600", "400"), text.replace("4 9", "4 7"),
                       text + "failed", text + text, text.split("bench memory")[0]):
             with self.assertRaises(ValueError):
                 bench.parse(wrong, "quickcore")
+
+    def test_fd_coverage_and_legacy_output(self):
+        text = output("quickcore")
+        def parse(record):
+            return bench.parse(text.replace("bench phases_ns", record + "\nbench phases_ns"), "quickcore")[1]
+        sample = parse("bench fds 12 6 na 7 8")
+        self.assertEqual((sample["max_fds"], sample["peak_fds"], sample["idle_fds"],
+                          sample["complete_fd_samples"], sample["total_fd_samples"]), (12, 6, None, 7, 8))
+        self.assertEqual(parse("bench fds 0 0 0 8 8")["max_fds"], 0)
+        self.assertIsNone(parse("bench fds na na na 0 8")["max_fds"])
+        for bad in ("na na na 1 8", "0 0 0 0 8", "12 13 na 7 8", "12 6 na 8 8",
+                    "12 6 7 9 8", "na na na 0 0", "-1 0 0 1 8", "12 6 7 1 8\nbench fds 12 6 7 1 8"):
+            with self.assertRaises(ValueError):
+                parse("bench fds " + bad)
 
     def test_startup_intervals(self):
         text = output("hybrid")

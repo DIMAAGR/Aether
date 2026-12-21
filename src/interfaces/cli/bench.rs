@@ -74,7 +74,7 @@ pub(super) fn single(
     );
     println!("MiB por processo · picos individuais em instantes independentes");
     println!(
-        "     PID      pico   no pico geral    repouso   RSS repouso  threads pico/repouso  processo"
+        "     PID      pico   no pico geral    repouso   RSS repouso  threads pico/repouso  FDs pico/repouso  processo"
     );
     for p in &m.individual {
         let peak = m.peak.processes.iter().find(|q| p.same_instance(q));
@@ -91,7 +91,7 @@ pub(super) fn single(
             ""
         };
         println!(
-            "{:8} {:9.2} {:15} {:10} {:13} {:12}/{:7}  {}{role}",
+            "{:8} {:9.2} {:15} {:10} {:13} {:12}/{:7} {:9}/{:7}  {}{role}",
             p.pid,
             mib(p.footprint),
             show(peak.map(|p| p.footprint)),
@@ -101,6 +101,12 @@ pub(super) fn single(
                 .unwrap_or_else(|| "–".into()),
             idle.map(|p| p.threads.to_string())
                 .unwrap_or_else(|| "–".into()),
+            peak.and_then(|p| p.fds)
+                .map(|n| n.to_string())
+                .unwrap_or_else(|| "–".into()),
+            idle.and_then(|p| p.fds)
+                .map(|n| n.to_string())
+                .unwrap_or_else(|| "–".into()),
             p.name
         );
     }
@@ -109,6 +115,18 @@ pub(super) fn single(
         .map(|n| format!("{:.2} MiB", mib(n)))
         .unwrap_or_else(|| "n/d".into());
     println!("compartilhada estimada em repouso · {shared} · separada do total físico");
+    let show_fds = |value: Option<u64>| value.map(|n| n.to_string()).unwrap_or_else(|| "na".into());
+    let max_fds = show_fds(m.max_fds);
+    let peak_fds = show_fds(m.peak.fds);
+    let idle_fds = show_fds(m.idle.fds);
+    println!(
+        "FDs · máximo {max_fds} · no pico físico {peak_fds} · repouso {idle_fds} · {}/{} amostras completas",
+        m.fd_samples, m.samples
+    );
+    println!(
+        "bench fds {max_fds} {peak_fds} {idle_fds} {} {}",
+        m.fd_samples, m.samples
+    );
     print!("bench phases_ns");
     for duration in &sample.intervals_ns[..PHASES.len()] {
         print!(" {duration}");
@@ -191,6 +209,37 @@ fn memory_result(stdout: &[u8]) -> Option<[Option<i64>; 9]> {
     .then_some(data)
 }
 
+fn fd_result(stdout: &[u8]) -> Option<[Option<i64>; 5]> {
+    let output = std::str::from_utf8(stdout).ok()?;
+    let mut records = output.lines().filter(|line| line.starts_with("bench fds"));
+    let Some(record) = records.next() else {
+        return Some([None; 5]);
+    };
+    if records.next().is_some() || output.lines().rev().nth(4)? != record {
+        return None;
+    }
+    let mut fields = record.strip_prefix("bench fds ")?.split(' ');
+    let mut data = [None; 5];
+    for (index, value) in data.iter_mut().enumerate() {
+        let field = fields.next()?;
+        if field == "na" && index < 3 {
+            continue;
+        }
+        if !field.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        *value = Some(field.parse::<i64>().ok()?);
+    }
+    let (complete, total) = (data[3]?, data[4]?);
+    (fields.next().is_none()
+        && total > 0
+        && complete <= total
+        && (complete > 0) == data[0].is_some()
+        && data[0] >= data[1].max(data[2])
+        && (complete < total || data[1].is_some() && data[2].is_some()))
+    .then_some(data)
+}
+
 pub(super) fn repeat(args: &[String], n: u16) -> io::Result<bool> {
     let index = args
         .iter()
@@ -205,6 +254,7 @@ pub(super) fn repeat(args: &[String], n: u16) -> io::Result<bool> {
     let (mut launches, mut shutdowns) = (Vec::new(), Vec::new());
     let mut phases: [Vec<i64>; PHASES.len()] = Default::default();
     let mut memory: [Vec<i64>; 9] = Default::default();
+    let mut fds: [Vec<i64>; 5] = Default::default();
     for i in 1..=n {
         println!("execução {i}/{n}");
         io::stdout().flush()?;
@@ -214,7 +264,13 @@ pub(super) fn repeat(args: &[String], n: u16) -> io::Result<bool> {
             && let Some((a, b)) = result(&output.stdout)
             && let Some(intervals) = phase_result(&output.stdout, a)
             && let Some(values) = memory_result(&output.stdout)
+            && let Some(fd_values) = fd_result(&output.stdout)
         {
+            for (column, value) in fds.iter_mut().zip(fd_values) {
+                if let Some(n) = value {
+                    column.push(n);
+                }
+            }
             for (column, value) in memory.iter_mut().zip(values) {
                 if let Some(n) = value {
                     column.push(n);
@@ -265,6 +321,25 @@ pub(super) fn repeat(args: &[String], n: u16) -> io::Result<bool> {
                 "{label} ({count}/{n}) · mínimo {min:.2} · média {mean:.2} · mediana {median:.2} · p95 {p95:.2} · máximo {max:.2}"
             );
         } else if i == 2 {
+            println!("{label} · n/d");
+        }
+    }
+    for (label, values) in [
+        "máximo de FDs (amostras completas)",
+        "FDs no pico físico",
+        "FDs em repouso",
+        "amostras completas de FDs",
+        "amostras totais de FDs",
+    ]
+    .into_iter()
+    .zip(fds)
+    {
+        let count = values.len();
+        if let Some([min, mean, median, p95, max]) = summary(values, 1.) {
+            println!(
+                "{label} ({count}/{n}) · mínimo {min:.2} · média {mean:.2} · mediana {median:.2} · p95 {p95:.2} · máximo {max:.2}"
+            );
+        } else {
             println!("{label} · n/d");
         }
     }
@@ -358,6 +433,37 @@ mod tests {
             summary(vec![1048576, 2097152], MIB),
             Some([1., 1.5, 1.5, 2., 2.])
         );
+    }
+
+    #[test]
+    fn descriptor_series_preserves_zero_missing_and_coverage() {
+        let parse =
+            |line: &str| fd_result(format!("{line}\nphases\ncounts\nmemory\ntiming\n").as_bytes());
+        assert_eq!(parse("old output"), Some([None; 5]));
+        assert_eq!(
+            parse("bench fds 12 6 na 7 8"),
+            Some([Some(12), Some(6), None, Some(7), Some(8)])
+        );
+        assert_eq!(
+            parse("bench fds 0 0 0 8 8"),
+            Some([Some(0), Some(0), Some(0), Some(8), Some(8)])
+        );
+        assert_eq!(
+            parse("bench fds na na na 0 8"),
+            Some([None, None, None, Some(0), Some(8)])
+        );
+        for invalid in [
+            "na na na 1 8",
+            "0 0 0 0 8",
+            "12 13 na 7 8",
+            "12 6 na 8 8",
+            "12 6 7 9 8",
+            "na na na 0 0",
+            "-1 0 0 1 8",
+            "12 6 7 1 8\nbench fds 12 6 7 1 8",
+        ] {
+            assert!(parse(&format!("bench fds {invalid}")).is_none());
+        }
     }
 
     #[test]

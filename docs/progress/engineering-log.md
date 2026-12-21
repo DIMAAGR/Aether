@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-146 · Bench descriptor gauges and sampled coverage (21/12/2026)
+
+[Local evidence](../../tasks/evidencias/146/memoria-build90.md#recorte-c--coleta-de-fds-na-árvore-de-benchmark): 3 Darwin, 4 startup, 5 CLI, 7 regime-parser and 6 memory controls passed, plus both Clippy profiles. Descriptor totals count only complete tree samples, with separately observed maxima and explicit missing values. The four machine lines remain readable; an optional line supplies descriptor gauges and complete/total sample counts. Integrated overhead and visual series G pending.
+
 ### AET-169 · Hosted own AppSearch CRUD and reopening (21/12/2026)
 
 [Directed evidence](../../tasks/evidencias/169/hibrido-g11.md#g1116h--retirada-do-canal-histórico-headless-2112): 18/18 index, 147 display tests, both actual window Parcel replays and Clippy in both profiles. Three fresh hosted Activity incarnations share one own installation and volume (`032003.DwhOqNAf`, 1/1, 202.587 s). Schema/search/usage then reopen/remove then absence match the API35 reference. Each PID has seven lifecycle events, 42 processes reaped, no fatal. Initial derived URI mapper regeneration and missing maintenance component remain observed. Earlier failed lots preserved.

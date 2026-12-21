@@ -10,6 +10,7 @@ pub struct Process {
     pub footprint: u64,
     pub resident: u64,
     pub threads: u32,
+    pub fds: Option<u32>,
     pub(crate) start: u64,
 }
 
@@ -42,7 +43,45 @@ fn children(pid: u32, buffer: &mut Vec<i32>) -> io::Result<&[i32]> {
     }
 }
 
-fn process(pid: i32, parent: Option<u32>) -> io::Result<Process> {
+const MAX_FD_TABLE_SLOTS: u32 = 65_536;
+
+fn fd_count_from_bytes(bytes: i32, table_slots: u32, errno: i32) -> Option<u32> {
+    let bytes = u32::try_from(bytes).ok()?;
+    let size = size_of::<libc::proc_fdinfo>() as u32;
+    let count = bytes / size;
+    // The kernel can limit the list to the table size it observed before
+    // taking the FD lock. A full result may be a prefix during growth.
+    (bytes % size == 0 && (count == 0 && errno == 0 || count > 0 && count < table_slots))
+        .then_some(count)
+}
+
+fn fd_count(pid: i32, table_slots: u32, scratch: &mut Vec<libc::proc_fdinfo>) -> Option<u32> {
+    let records = table_slots.checked_add(1)?;
+    if records > MAX_FD_TABLE_SLOTS {
+        return None;
+    }
+    // Capacity is only storage for the kernel's output. We never read FD
+    // numbers or types, so the Vec length remains zero.
+    scratch.try_reserve_exact(records as usize).ok()?;
+    let capacity = (records as usize * size_of::<libc::proc_fdinfo>()) as i32;
+    // SAFETY: the buffer holds at least capacity writable bytes. Darwin's
+    // errno belongs to this thread, and zero bytes is a valid empty list only
+    // when proc_pidinfo did not report an error.
+    let (bytes, errno) = unsafe {
+        *libc::__error() = 0;
+        let bytes = libc::proc_pidinfo(
+            pid,
+            libc::PROC_PIDLISTFDS,
+            0,
+            scratch.as_mut_ptr().cast(),
+            capacity,
+        );
+        (bytes, *libc::__error())
+    };
+    fd_count_from_bytes(bytes, table_slots, errno)
+}
+
+fn process(pid: i32, parent: Option<u32>, fds: &mut Vec<libc::proc_fdinfo>) -> io::Result<Process> {
     let mut bsd = MaybeUninit::<libc::proc_bsdinfo>::zeroed();
     let size = size_of::<libc::proc_bsdinfo>() as i32;
     let usage = usage_for(pid)?;
@@ -62,11 +101,12 @@ fn process(pid: i32, parent: Option<u32>) -> io::Result<Process> {
     // SAFETY: the exact size above initialized this integer-only structure.
     let info = unsafe { bsd.assume_init() };
     let start = usage.usage.ri_proc_start_abstime;
-    if info.pbi_pid != pid as u32
-        || parent.is_some_and(|ppid| ppid != info.pbi_ppid)
-        || start == 0
-        || rusage_for(pid)?.ri_proc_start_abstime != start
+    if info.pbi_pid != pid as u32 || parent.is_some_and(|ppid| ppid != info.pbi_ppid) || start == 0
     {
+        return Err(io::ErrorKind::NotFound.into());
+    }
+    let fd_count = fd_count(pid, info.pbi_nfiles, fds);
+    if rusage_for(pid)?.ri_proc_start_abstime != start {
         return Err(io::ErrorKind::NotFound.into());
     }
     let name = info
@@ -84,6 +124,7 @@ fn process(pid: i32, parent: Option<u32>) -> io::Result<Process> {
         start,
         footprint: usage.usage.ri_phys_footprint,
         resident: usage.usage.ri_resident_size,
+        fds: fd_count,
         threads: usage
             .task
             .ok_or(io::ErrorKind::NotFound)?
@@ -94,7 +135,8 @@ fn process(pid: i32, parent: Option<u32>) -> io::Result<Process> {
 }
 
 pub(crate) fn snapshot() -> io::Result<Vec<Process>> {
-    let mut tree = vec![process(std::process::id() as i32, None)?];
+    let mut fds = Vec::new();
+    let mut tree = vec![process(std::process::id() as i32, None, &mut fds)?];
     let mut buffer = vec![0; 32];
     let mut i = 0;
     while i < tree.len() {
@@ -103,7 +145,7 @@ pub(crate) fn snapshot() -> io::Result<Vec<Process>> {
             if pid <= 0 || tree.iter().any(|p| p.pid == pid as u32) {
                 continue;
             }
-            match process(pid, Some(parent)) {
+            match process(pid, Some(parent), &mut fds) {
                 Ok(p) if p.threads > 0 => tree.push(p),
                 Ok(_) => {}
                 Err(e)
@@ -202,6 +244,23 @@ fn shared_pages(objects: BTreeMap<(u32, u64, u64), (u32, u32)>) -> u64 {
 mod tests {
     use super::*;
     #[test]
+    fn fd_counts_require_unambiguous_complete_records() {
+        let size = size_of::<libc::proc_fdinfo>() as i32;
+        assert_eq!(fd_count_from_bytes(size * 3, 25, 0), Some(3));
+        assert_eq!(fd_count_from_bytes(0, 25, 0), Some(0));
+        for (bytes, slots, errno) in [
+            (0, 25, libc::EPERM),
+            (-1, 25, libc::ESRCH),
+            (size * 25, 25, 0),
+            (size * 26, 25, 0),
+            (size * 3 + 1, 25, 0),
+        ] {
+            assert_eq!(fd_count_from_bytes(bytes, slots, errno), None);
+        }
+        assert_eq!(fd_count(0, MAX_FD_TABLE_SLOTS, &mut Vec::new()), None);
+    }
+
+    #[test]
     fn overlapping_views_and_single_process_mappings_never_inflate_shared_pages() {
         assert_eq!(
             shared_pages(BTreeMap::from([
@@ -231,6 +290,7 @@ mod tests {
                 .ok_or(io::ErrorKind::NotFound)?
                 .clone();
             assert!(member.threads > 0 && member.start > 0);
+            assert!(member.fds.is_some_and(|count| count >= 3));
             let observed_child = super::super::child_usage(&mut child)?;
             assert_eq!(member.start, observed_child.usage.ri_proc_start_abstime);
             assert_eq!(tree[0].pid, std::process::id());

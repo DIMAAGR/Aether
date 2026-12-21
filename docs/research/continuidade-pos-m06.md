@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+21/12 · **AET-146/AET-147 coleta FD em C**. [Resultado](../../tasks/evidencias/146/memoria-build90.md#recorte-c--coleta-de-fds-na-árvore-de-benchmark), 3/4/5 Rust `032437.aIgBD3jZ`, `032452.aXWj7Exj`, `032452.3axHJ1gi`, 7/6 Python e Clippy nos dois perfis. LISTFDS limitado, encarnação e ausência, máximo independente, cobertura e histórico de máquina preservados. G e painel pendentes.
+
 21/12 · **AET-169 G11.13y/z, G11.16g/h em C**. [Evidência](../../tasks/evidencias/169/hibrido-g11.md#g1116h--retirada-do-canal-histórico-headless-2112) 18 index, 147/9 display, dois replays reais, Clippy dois perfis. Lote fixado `20261221-062003-9db61e3ba4`, `032003.DwhOqNAf` 1/1, PIDs 84724/84777/84860, schema/documento/busca/usage, reabertura/remoção e ausência, sem fatal, 42 retirados por fase. AppSearch próprio SystemServer comprovado, URI mapper regenerado inicialmente e manutenção ausente; visual, G11 e oferta QuickCore pendentes. Próximo recorte de investigação: validade inicial URI mapper e manutenção conforme imagem, sem nova concessão.
 
 21/12 · **AET-146 semântica de FDs**. [Controle próprio](../../tasks/evidencias/146/memoria-build90.md#recorte-c-independente-de-2112--semântica-de-descritores-darwin) `031930.UxbMqzta` cinco estados, pbi_nfiles capacidade 25/128, abertos 5/8/7/8/5 e lista truncada quando buffer cheio. Próximo recorte de coleta limitada por identidade.

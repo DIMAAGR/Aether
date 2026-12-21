@@ -22,7 +22,8 @@ COLUMNS = ("startup_ns", "shutdown_ns", "peak_bytes", "idle_bytes", "shared_byte
            "peak_processes", "peak_threads", "idle_processes", "idle_threads",
            "max_processes", "max_threads", "preparation_ns", "services_ns", "spawn_ns",
            "process_to_attach_ns", "attach_to_bind_ns", "bind_to_finish_attach_ns",
-           "activity_dispatch_ns", "activity_to_frame_ns", "frame_to_metal_ns")
+           "activity_dispatch_ns", "activity_to_frame_ns", "frame_to_metal_ns",
+           "max_fds", "peak_fds", "idle_fds", "complete_fd_samples", "total_fd_samples")
 HEADER = re.compile(
     r"bench · (\w+) · (\d+\.\d+\.\d+ \(build [1-9]\d*\)) · PID ([1-9]\d*) · "
     r"pressão inicial (Normal|Warning|Critical) · energia ao fim "
@@ -51,6 +52,22 @@ def parse(output, regime):
     if sum(intervals) != start or start > 2**63 - 1:
         raise ValueError("inconsistent startup phases")
     values.extend(intervals)
+    fd_records = [line for line in lines if line.startswith("bench fds")]
+    if not fd_records:
+        values.extend([None] * 5)
+    else:
+        record = re.fullmatch(r"bench fds (na|[0-9]+) (na|[0-9]+) (na|[0-9]+) ([0-9]+) ([0-9]+)", fd_records[0])
+        if len(fd_records) != 1 or len(lines) < 5 or lines[-5] != fd_records[0] or not record:
+            raise ValueError("invalid FD sample record")
+        descriptors = [None if field == "na" else int(field) for field in record.groups()]
+        maximum, peak_fds, idle_fds, complete, total = descriptors
+        if not (0 <= complete <= total and total > 0 and (maximum is not None) == (complete > 0)
+                and all(value is None or (maximum is not None and value <= maximum)
+                        for value in (peak_fds, idle_fds))
+                and (complete < total or (peak_fds is not None and idle_fds is not None))
+                and all(value is None or value <= 2**63 - 1 for value in descriptors)):
+            raise ValueError("inconsistent FD sample coverage")
+        values.extend(descriptors)
     return (header[2], header[4], header[5]), dict(zip(COLUMNS, values, strict=True)), int(header[3])
 
 

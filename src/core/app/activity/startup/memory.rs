@@ -11,6 +11,7 @@ pub struct Snapshot {
     pub processes: Vec<Process>,
     pub bytes: u64,
     pub threads: u64,
+    pub fds: Option<u64>,
 }
 
 impl Snapshot {
@@ -18,6 +19,7 @@ impl Snapshot {
         Self {
             bytes: processes.iter().map(|p| p.footprint).sum(),
             threads: processes.iter().map(|p| u64::from(p.threads)).sum(),
+            fds: processes.iter().map(|p| p.fds.map(u64::from)).sum(),
             processes,
         }
     }
@@ -28,6 +30,8 @@ pub struct Memory {
     pub peak: Snapshot,
     pub max_processes: usize,
     pub max_threads: u64,
+    pub max_fds: Option<u64>,
+    pub fd_samples: usize,
     pub individual: Vec<Process>,
     pub idle: Snapshot,
     pub shared_bytes: Option<u64>,
@@ -75,6 +79,8 @@ pub(super) struct Observer {
     peak: Option<Snapshot>,
     max_processes: usize,
     max_threads: u64,
+    max_fds: Option<u64>,
+    fd_samples: usize,
     individual: std::collections::BTreeMap<(u32, u64), Process>,
     samples: usize,
 }
@@ -83,6 +89,10 @@ impl Observer {
     fn add(&mut self, snapshot: Snapshot) {
         self.max_processes = self.max_processes.max(snapshot.processes.len());
         self.max_threads = self.max_threads.max(snapshot.threads);
+        if let Some(fds) = snapshot.fds {
+            self.max_fds = self.max_fds.max(Some(fds));
+            self.fd_samples += 1;
+        }
         for p in &snapshot.processes {
             self.individual
                 .entry((p.pid, p.start))
@@ -156,6 +166,8 @@ impl Observer {
             peak: self.peak.take().ok_or_else(invalid)?,
             max_processes: self.max_processes,
             max_threads: self.max_threads,
+            max_fds: self.max_fds,
+            fd_samples: self.fd_samples,
             individual: self.individual.into_values().collect(),
             idle: idle.snapshot,
             shared_bytes: idle.shared,
@@ -175,6 +187,7 @@ pub(super) fn fixture(pid: u32) -> (Observer, Idle) {
         footprint,
         resident: 500,
         threads: 2,
+        fds: Some(3),
     };
     let mut observer = Observer::default();
     observer.add(Snapshot::new(vec![process(pid, 100), process(pid + 1, 50)]));
@@ -215,6 +228,7 @@ fn concurrent_counts_can_peak_separately_from_memory_and_each_other() {
     let mut small = app.clone();
     small.footprint = 1;
     small.threads = 1;
+    small.fds = Some(4);
     observer.add(Snapshot::new(
         (7..10)
             .map(|pid| Process {
@@ -228,4 +242,27 @@ fn concurrent_counts_can_peak_separately_from_memory_and_each_other() {
     let m = observer.finish(idle, 100, 7, 1).unwrap();
     assert_eq!((m.peak.processes.len(), m.peak.threads), (2, 4));
     assert_eq!((m.max_processes, m.max_threads), (3, 8));
+    assert_eq!(
+        (m.max_fds, m.peak.fds, m.idle.fds, m.fd_samples),
+        (Some(12), Some(6), Some(3), 4)
+    );
+}
+
+#[test]
+fn fd_totals_require_a_complete_population_and_report_coverage() {
+    let (mut observer, mut idle) = fixture(7);
+    idle.snapshot.processes[0].fds = None;
+    idle.snapshot = Snapshot::new(idle.snapshot.processes);
+    let mut zero = idle.snapshot.processes[0].clone();
+    zero.fds = Some(0);
+    observer.add(Snapshot::new(vec![zero.clone()]));
+    let m = observer.finish(idle, 100, 7, 1).unwrap();
+    assert_eq!(
+        (m.max_fds, m.idle.fds, m.fd_samples, m.samples),
+        (Some(6), None, 3, 4)
+    );
+    let mut observer = Observer::default();
+    zero.fds = None;
+    observer.add(Snapshot::new(vec![zero]));
+    assert_eq!((observer.max_fds, observer.fd_samples), (None, 0));
 }
