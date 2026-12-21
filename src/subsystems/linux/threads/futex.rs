@@ -45,8 +45,10 @@ fn requeue(from: usize, to: usize, count: i32, moves: i32) -> Result<i64, Pendin
         return Ok(-22);
     }
     let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
-    if !space.atomic_word(from, false)? || !space.atomic_word(to, false)? {
-        return Ok(-EFAULT);
+    for word in [from, to] {
+        if !space.atomic_word(word, false)? && !space.private_file_word(word)? {
+            return Ok(-EFAULT);
+        }
     }
     let mut queue = WAITERS.lock().unwrap_or_else(|e| e.into_inner());
     let woken = wake_in(&mut queue, from, count as usize);
@@ -151,7 +153,8 @@ pub(in crate::subsystems::linux) fn futex(args: [u64; 6]) -> Result<i64, Pending
         }
         return Ok(wake(at, value as u32 as usize));
     }
-    if !space.atomic_word(at, false)? {
+    let copied = !space.atomic_word(at, false)?;
+    if copied && !space.private_file_word(at)? {
         return Ok(-EFAULT);
     }
     let waiter = Arc::new(Waiter {
@@ -160,9 +163,19 @@ pub(in crate::subsystems::linux) fn futex(args: [u64; 6]) -> Result<i64, Pending
     });
     {
         let mut queues = WAITERS.lock().unwrap_or_else(|e| e.into_inner());
-        // SAFETY: palavra alinhada, legível e excluída de remapeamento pelo
-        // lock. O protocolo do convidado acessa essa palavra atomicamente.
-        let word = unsafe { AtomicU32::from_ptr(at as *mut u32) }.load(Ordering::Acquire);
+        let word = if copied {
+            // The file may have been truncated: Mach reads without a SIGBUS.
+            // A waker stores before it takes the queue lock held here.
+            let mut bytes = [0; 4];
+            if !copy::read(at, &mut bytes) {
+                return Ok(-EFAULT);
+            }
+            u32::from_le_bytes(bytes)
+        } else {
+            // SAFETY: palavra alinhada, legível e excluída de remapeamento pelo
+            // lock. O protocolo do convidado acessa essa palavra atomicamente.
+            unsafe { AtomicU32::from_ptr(at as *mut u32) }.load(Ordering::Acquire)
+        };
         if word != value as u32 {
             return Ok(-11);
         }
