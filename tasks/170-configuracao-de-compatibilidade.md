@@ -104,3 +104,5 @@ Na referência atual, toda mudança `@Disabled` do framework e dos serviços est
 **Risco:** mudanças antes habilitadas por acidente podem ter mascarado outras falhas, que reapareceriam com os XML. Elas serão classificadas na bateria, sem desabilitar mudanças para esconder divergências.
 
 **Dependência para a AET-169:** os codecs e a autoridade de janelas do G9.9 tomam a escala como entrada, a do `CompatibilityInfo`. Eles são conferidos byte a byte contra a captura atual (0,9) e depois contra a nova captura (1,0).
+
+- [Controle de armazenamento histórico](evidencias/170/api-oculta.md#recorte-de-armazenamento-autenticado-existente-2112-planejamento) 3/3 em 21/12, reset-denied esperado, restore emulado desmontado e direct com nova admissão, especialização e retirada aprovadas. Window segue dependente do contrato HOME/media separado.

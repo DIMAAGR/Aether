@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-170 · Historical storage restoration and new admission (21/12/2026)
+
+[Directed existing storage controls](../../tasks/evidencias/170/api-oculta.md#recorte-de-armazenamento-autenticado-existente-2112-planejamento) 3/3 (`042949.gRuhOXjh`). Expected late reset refusal, authenticated unmounted media restoration and subsequent new direct admission, PIDs94433/94514/94618. ART specialization, custody and supervised retirement passed; 42/43/42 workers reaped, no SIGKILL or unexpected fatal log. Historical HOME window remains pending.
+
 ### AET-147 · Directed benchmark evidence in dashboard (21/12/2026)
 
 [Historical build 92 replay](../../tasks/evidencias/147/plano-dashboard-pos-m06.md#recorte-2112--benchmark-dirigido-individual-do-build-92-planejamento) 1/1 (`042338.9fEL0tMX`), 35 dashboard unit tests, archived replay 1/1 and Clippy. Text view `042712.cLe50nTP` shows one approved sample with the original batch exit 1, startup 2387.091 ms, shutdown 50.302 ms and physical peak 303585208 B. Historical FD and host counters remain unavailable. No regime series; M06 replay body identical with only the reader version header changed.

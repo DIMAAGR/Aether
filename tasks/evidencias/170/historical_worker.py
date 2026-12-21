@@ -25,6 +25,9 @@ def check_profile(path, name, profile):
 
 def collect(path, mode, capture_scene=False, first_use=False):
     own_home = mode in ("window", "transient")
+    storage_control = mode in ("reset-denied", "restored")
+    launch_mode = "direct" if storage_control else mode
+    expected = 1 if mode == "reset-denied" else 0
     store, client = (HOME / "volume", HOME / "client") if own_home else (WORK / "m05-close-b", APK)
     if not (store / "data").is_dir() or not (client / "activity-probe.apk").is_file():
         raise Blocked("missing prepared own fixture volume")
@@ -34,17 +37,24 @@ def collect(path, mode, capture_scene=False, first_use=False):
         raise ValueError("unexpected Home Probe")
     before = custody(store)
     flags = FLAGS + (("HOME_PROFILE",) if own_home else ()) + (("FIRST_USE",) if first_use else ())
+    if storage_control:
+        flags += ("LATE_RESET",)
+        if mode == "restored":
+            flags += ("RESTORE_RESET",)
+        (path.parent / ".keep").write_text("AET-170 · controle de armazenamento histórico autenticado\n")
     argv = [sys.executable, HERE / "binder-domain.py",
             *(ROOT / "src/core/app/activity.args").read_text().split(),
             "--logs", path / "logs", "--reopen-users", "--keystore", "reopen",
             "--user-store", store, "--window-manager-boundary", BOUNDARY,
-            "--launch-mode", mode, "--launch-activity", client, DIGEST]
+            "--launch-mode", launch_mode, "--launch-activity", client, DIGEST]
     if capture_scene:
         argv = ["env", "AETHER_TEST_BINDER_CAPTURE=android.ui.ISurfaceComposer:8", *argv]
         (path.parent / ".keep").write_text("AET-170 · referência dirigida de cena histórica\n")
     elif first_use:
         (path.parent / ".keep").write_text("AET-170 · referência dirigida de donos Binder históricos\n")
-    command(path, argv, flags)
+    command(path, argv, flags, expected=expected)
+    if mode == "reset-denied" and "late reset control is never a valid session" not in (path / "stderr.log").read_text():
+        raise ValueError("unexpected reset failure")
     if custody(store) != before:
         raise ValueError("fixture volume custody changed")
     logs = path / "logs"
@@ -55,13 +65,14 @@ def collect(path, mode, capture_scene=False, first_use=False):
         check_profile(logs, "home-probe", "home-app")
     elif mode == "event":
         check_profile(logs, "android-ui", "system-ui")
-    CHECK(logs / "activation.jsonl", "transient" if locked_transient else "normal", True,
-          "original" if mode == "event" else mode)
+    lifecycle = {"reset-denied": "reset", "restored": "restore"}.get(
+        mode, "transient" if locked_transient else "normal")
+    CHECK(logs / "activation.jsonl", lifecycle, True, "original" if mode == "event" else launch_mode)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--case", action="append", choices=("direct", "event", "window", "transient"))
+    parser.add_argument("--case", action="append", choices=("direct", "event", "window", "transient", "reset-denied", "restored"))
     parser.add_argument("--capture-scene", action="store_true", help="pin original managed scene transactions")
     parser.add_argument("--first-use", action="store_true", help="pin original Binder offers and first dispatch")
     args = parser.parse_args()

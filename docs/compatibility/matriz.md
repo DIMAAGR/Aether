@@ -316,6 +316,8 @@
 
 [AET-170 · API oculta](../../tasks/evidencias/170/api-oculta.md) · Android 15 ARM64 de 16 KiB e macOS ARM64, mesmo DEX e mesmo ART 0004. Acesso por reflexão às listas `unsupported`, `max-target-o`, `max-target-q` e `blocked`: quatro combinações de política e target iguais. `target-36` com divergência conhecida do laboratório. Segundo recorte: Activity Probe headless target35/166236554, sete eventos e retirada confirmados. Após G11.16f, direct e event com android:ui aprovados sem fatal (2/3), Home transient 1/1 com usuário bloqueado. A janela HOME após desbloqueio permanece reprovada pelo IVold onUserStarted sem volume de media autenticado.
 
+[AET-170 · restauração histórica autenticada](../../tasks/evidencias/170/api-oculta.md#recorte-de-armazenamento-autenticado-existente-2112-planejamento) · macOS ARM64 LAB próprio, reset tardio recusado, restauração com emulated;0 desmontado e reabertura direta com nova admissão 3/3. ART target35/disabled conferidos, custódia preservada. Fluxo de HOME window pendente.
+
 [AET-170 · geometria](../../tasks/evidencias/170/geometria.md) · Etapa C, macOS ARM64. Preview avulso com stride alinhado, controles locais de Canvas em 1080×2400 e 1200×2667. A comparação com Android, os recibos nas duas escalas e a validação do OCR permanecem pendentes.
 
 [AET-149 · build 38](../../tasks/149-confinamento-hospedado.md#resultado-do-build-38) · Sonda de isolamento Android 15 ARM64 em macOS com código nativo do APK no worker confinado: arquivos do host inexistentes, /dev/null aberto, socket EACCES, kill do pai EPERM, biblioteca com `svc #0x80` recusada no carregamento e dados próprios graváveis. Duas sessões simultâneas. CLI 8f560f23, nativo b38eb7e0, matriz 38a 44/44.
