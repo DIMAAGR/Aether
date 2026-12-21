@@ -55,7 +55,13 @@ impl Intent {
 
     fn read_fields(reader: &mut Reader<'_>) -> io::Result<Self> {
         let action = reader.string8()?;
-        none(reader, 0)?; // Uri.writeToParcel(null)
+        if reader.i32()? != 0 {
+            // Only classify the request. Never log a guest URI or its contents.
+            if action.as_deref() == Some("android.intent.action.VIEW") {
+                eprintln!("intent: unsupported ACTION_VIEW with non-null URI tag");
+            }
+            return Err(unsupported());
+        }
         let mime_type = reader.string8()?;
         let identifier = reader.string8()?;
         let flags = reader.i32()?;
@@ -163,6 +169,17 @@ mod tests {
         let empty = Intent::read_private(&mut Reader::new(&w.bytes)).unwrap();
         assert!(empty.extras.is_some());
         assert!(Intent::read(&mut Reader::new(&w.bytes)).is_err());
+    }
+
+    #[test]
+    fn view_data_never_reaches_private_delivery_or_query_as_an_empty_intent() {
+        let mut writer = Writer::default();
+        writer.string8(Some("android.intent.action.VIEW"));
+        writer.i32(1);
+        for read in [Intent::read, Intent::read_private] {
+            let error = read(&mut Reader::new(&writer.bytes)).unwrap_err();
+            assert_eq!(error.kind(), ErrorKind::Unsupported);
+        }
     }
 
     #[test]

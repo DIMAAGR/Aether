@@ -607,8 +607,16 @@ fn read_completion(
         return Err(unsupported());
     }
     let listener = r.handle()?;
-    if listener == 0 || r.i32()? != 1 || r.i32()? != 1 {
+    if listener == 0 {
+        eprintln!("surfaceflinger: completion listener is the context manager");
         return Err(invalid());
+    }
+    for field in ["callback count", "callback parcelable marker"] {
+        let value = r.i32()?;
+        if value != 1 {
+            eprintln!("surfaceflinger: completion {field}={value}");
+            return Err(invalid());
+        }
     }
     let callback = r.i64()?;
     if callback <= 0 || r.i32()? != 0 {
@@ -1846,6 +1854,25 @@ mod tests {
         binder::wire::Writer,
         display::{DisplayConfiguration, surface_flinger::DISPLAY_TOKEN},
     };
+
+    #[test]
+    fn malformed_completion_header_never_registers_a_surface() {
+        for (listener, count, marker) in [(0, 1, 1), (4, 2, 1), (4, 1, 0)] {
+            let mut w = Writer::default();
+            let mut offsets = Vec::new();
+            w.i32(1).handle(&mut offsets, listener);
+            w.i32(count).i32(marker).i64(9).i32(0);
+            let mut group = None;
+            let error = read_completion(
+                &mut Reader::with_objects(&w.bytes, &offsets),
+                LayerId::from_binder((1 << 32) + 1).unwrap(),
+                &mut group,
+            )
+            .unwrap_err();
+            assert_eq!(error.kind(), ErrorKind::InvalidData);
+            assert!(group.is_none());
+        }
+    }
 
     #[test]
     fn completion_requires_translated_listener_and_one_consistent_group() {

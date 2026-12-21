@@ -95,6 +95,12 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 Calculator startup and diagnostics (21/12/2026)
+
+[Interleaved QuickCore comparison](../../tasks/evidencias/043/cli.md#comparação-intercalada-da-calculator-no-quickcore), 105306.BRdeqiFC, 10/10 accepted. Median startup rose from 2346.57 to 2519.73 ms under Warning memory pressure. The last build 97 launch took 5290.17 ms, with 2014.47 ms in services before app spawn. No causal attribution. Separate soft-limit comparison 104652.7E4VbtDU had 8/10 valid runs, two rejected for interaction during idle.
+
+Subsequent diagnostics distinguish completion header fields and classify VIEW requests with a non-null URI tag without logging payloads. Formatting 105349.gc6mFmJp, 25 directed intent and scene tests 105552.6xHbHGXb and Clippy with keystore 105617.3pzEPmJm passed. Neither the GitHub click nor a browser handoff was verified.
+
 ### AET-169 G11.18 and local development index (21/12/2026)
 
 [Build 97](../../tasks/evidencias/169/hibrido-g11.md#g1118--descritores-do-worker-art-sob-launchd-2112), macOS ARM64. Build 96 exhausted descriptors during ART startup with an inherited soft limit of 256. Raising the soft limit in ART workers alone to 1024 still failed in managed startup. A successful SystemServer sample reached 1217 open descriptors. With a target of 2048 bounded by the inherited hard limit, Counter presented in Hybrid and QuickCore, Calculator in QuickCore. Two SystemServer presentation failures remain. No differential acceptance.
