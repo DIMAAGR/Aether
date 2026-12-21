@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Experimental build 94 (21/12/2026)
+
+[CLI and dashboard](../../tasks/evidencias/043/cli.md) report 0.10.17 build 94. Build 94 completes the scoped managed modal projection, bounded lite bitmap, optional-library absence proof and pure Search contract model. 840 unit tests passed, 26 ignored; actual WindowInfo replay and Clippy both profiles passed. CLI, dashboard and audit presenter built. Explicit managed reference and stopped-package CLI controls pending.
+
 ### AET-169 · Android SearchManager fixture and pure owner model (20/12/2026)
 
 [Search contract and evidence](../../tasks/evidencias/169/search-g10.md). Initial AVD disappeared after boot; no fixture installed. Recovery start→probe→stop succeeded (233920.enicVlaT, 233938.Nzy257GD, 233950.ucG8JY8i), one case approved, own fixture withdrawn, reference stopped. Nine local controls for exact metadata, own-component retrieval and identity, positive and negative states, combined 840/26 and both Clippy profiles passed. No service publication or acquisition inferred. The manifest edits are shared with the immediately preceding optional-library commit; this commit completes that verified tree.

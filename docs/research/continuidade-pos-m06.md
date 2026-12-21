@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+21/12 · [Build 94](../../tasks/evidencias/043/cli.md) disponível. CLI e dashboard 0.10.17. Etapa C, 66/86. G11.16a/G11.13h aguardam coleta real gerenciada; AET062 biblioteca opcional aguarda prova CLI/OpenCalc e referência própria. Search permanece sem oferta até demanda. Manter os controles positivos QuickCore 5/5 e benchmark dirigido build92.
+
 20/12 · **Search G10.3b** [referência e modelo](../../tasks/evidencias/169/search-g10.md). AVD próprio 1/1 aprovado e retirado; modelo do dono Package integrado, tri-state de metadata, alias/default e identidade, nove controles locais no lote 840/26 + Clippy. Sem oferta até consumidor admitido, sem alterar GET_META_DATA. Manifesto compartilhado com recorte AET062 anterior; este commit completa a revisão verificada.
 
 20/12 · **AET-062** [bibliotecas opcionais](../../tasks/evidencias/062/bibliotecas-opcionais-plano.md). Build93 3C fixture 8/8; Notes instalado inativo, launcher singleTask pendente; OpenCalc recusado por uses-library. Prova tipada por inventário pinado de biblioteca opcional ausente implementada, negativos locais e lote 840/26/Clippy. Próxima CLI build94 e referência Android headless própria. Propriedades lockscreen/turnScreenOn não foram concedidas.
