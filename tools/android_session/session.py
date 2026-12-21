@@ -604,11 +604,18 @@ def supervise_ui(control, driver, framework, logs, peer, user, ready, serial, ar
                     handles.append(client.fileno())
                     env["AETHER_TEST_EGL_FD"] = str(client.fileno())
                     env.update(AETHER_TEST_PROBE_DEVICE_DATA=str(device),
-                               AETHER_TEST_PROBE_DATA=str(directory), AETHER_TEST_PROBE_SEQUENCE=str(seq), AETHER_TEST_INSTALLED_HASH=HOME_HASH if own else digest,
+                               AETHER_TEST_PROBE_DATA=str(directory), AETHER_TEST_PROBE_SEQUENCE=str(seq),
                                AETHER_TEST_INSTALLED_PATH="/" + str(apk.relative_to(user)))
                     if own:
                         env["AETHER_TEST_HOME_SEQUENCE"] = env.pop("AETHER_TEST_PROBE_SEQUENCE")
+                        env["AETHER_TEST_INSTALLED_HASH"] = HOME_HASH
                         del env["AETHER_TEST_PROBE_DATA"]
+                    elif visual:
+                        env["AETHER_TEST_INSTALLED_HASH"] = digest
+                    else:
+                        # verify_activity checked the historical fixture payload
+                        # and certificate; it has no admitted visual catalog row.
+                        env["AETHER_TEST_ACTIVITY_PROBE_INSTALLED_HASH"] = digest
                 else:
                     env["AETHER_TEST_SYSTEM_UI_SEQUENCE"] = str(seq)
                 env.update(role_env)

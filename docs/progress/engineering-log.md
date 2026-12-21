@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-062 · Installed probe profile selection (21/12/2026)
+
+[3E.1](../../tasks/evidencias/062/prova-instalada-plano.md#recorte-independente-3e1--seleção-de-perfil-no-driver). The binary selector passed its historical and pinned profile controls (`011755.j28TB4gS`), binary Clippy and Python compilation exited 0 (`011835.9uyFwpac`, `011835.JmuFWp2M`). This is a local driver control.
+
 ### AET-169 · Combined local stage C after modal projection (21/12/2026)
 
 [Local controls and reference evidence](../../tasks/evidencias/169/hibrido-g11.md). 847 unit tests passed, 27 ignored (`010521.SK19uTxf`). The 144 display controls, two real Parcel replays and host graphics/frame-reader fixture passed. Managed modal geometry now carries the animated pose independently of application compatibility scale and waits for the current presenter receipt before input. A Clippy nested-condition diagnostic (`010553.7ZozkLbY`) was corrected and the audit-profile rerun passed (`010614.rXvSrPaA`). A full managed launch is still required.
