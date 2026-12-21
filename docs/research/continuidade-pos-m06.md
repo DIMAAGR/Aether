@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G12.4bm** [nova falha após resize](../../tasks/evidencias/169/vinculo-g12.md). Três sessões manuais build92 confirmaram grant QoS da thread. Em 60a644e7, após resize a 1080×1640, PopupWindow recusada em add. Geometria zero inicial já válida; hipótese igualdade com extent completo da base. Priorizar controle dirigido e correção do frame pai sem relaxar token/foco/sessão. Recoleta de benchmark e referência segue condicionada a GUI livre.
+
 20/12 · **G11.13g** [lite lexicon](../../tasks/evidencias/169/hibrido-g11.md), C implementada e cinco controles, lote 818/25 e Clippy aprovados. Recoleta gerenciada pendente enquanto mantenedor usa build92. Próximo recorte em investigação: input de TYPE_APPLICATION_SUB_PANEL na referência (surfaceInset não zero, configuração e região originadas do WMS) em android.anim; não alargar allowlist antes de reproduzir a autorização e transformação upstream.
 
 20/12 · [Build 92](../../tasks/evidencias/043/cli.md) disponível. CLI e dashboard 0.10.15. Etapa C, 66/86. G10.3ak disponível experimentalmente, AET030 aprovado, AET062 3B aguardando prova CLI dirigida. A coleta do benchmark antes/depois está pendente por tela ocupada; continuar G11 e 3C.
