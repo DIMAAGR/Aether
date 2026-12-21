@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Scope virtual key feedback to the admitted visual session (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/operacoes-g10.md). The four captured Calculator virtual key requests passed isolated replay. The reference itself failed ADR 084. No actuator is advertised. 788 unit tests passed, 23 ignored, Clippy passed both profiles.
+
 ### AET-169 · Run Calculator popup and Activity checks as independent batch cases (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). Two independent QuickCore cases now check the Calculator popup and Activity round trip. 43 local controls and 14 batch tests passed. Neither shortened diagnostic qualifies as a functional pass.

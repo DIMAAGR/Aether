@@ -18,6 +18,7 @@
 //!   The session exposes only its virtual keyboard. Injection stays unavailable.
 //! - `audio`: r1 starts with navigation repeat disabled. UI feedback is
 //!   one-way. The visual profile has no authorized playback device (ADR 071).
+//! - `vibrator_manager`: virtual key feedback has no actuator on this profile.
 //! - `voice_interaction`: no voice interaction service receives activity
 //!   events.
 //!
@@ -64,6 +65,10 @@ pub(crate) const CONNECTIVITY_NODE: u64 = ACCESSIBILITY_NODE + 2;
 pub(crate) const NETWORK_MANAGEMENT_NODE: u64 = ACCESSIBILITY_NODE + 3;
 pub(crate) const VOICE_INTERACTION_NODE: u64 = ACCESSIBILITY_NODE + 4;
 
+const VIBRATOR_MANAGER: &str = "android.os.IVibratorManagerService";
+const PERFORM_HAPTIC_FEEDBACK: u32 = 9;
+const VIRTUAL_KEY: i32 = 1;
+const VIBRATOR_MANAGER_NODE: u64 = ACCESSIBILITY_NODE + 8;
 const CONTENT_NODE: u64 = ACCESSIBILITY_NODE + 7;
 const INPUT_NODE: u64 = ACCESSIBILITY_NODE + 6;
 const AUDIO_NODE: u64 = ACCESSIBILITY_NODE + 5;
@@ -129,6 +134,7 @@ impl Profile {
             ("audio", AUDIO_NODE),
             ("input", INPUT_NODE),
             ("content", CONTENT_NODE),
+            ("vibrator_manager", VIBRATOR_MANAGER_NODE),
         ]
         .into_iter()
         .filter(move |&(_, node)| self.supports(node))
@@ -139,7 +145,11 @@ impl Profile {
             ACCESSIBILITY_NODE => !self.custom_accessibility,
             INPUT_METHOD_NODE => !self.ime_selected,
             CONNECTIVITY_NODE => !self.global_proxy,
-            NETWORK_MANAGEMENT_NODE | AUDIO_NODE | INPUT_NODE | CONTENT_NODE => true,
+            NETWORK_MANAGEMENT_NODE
+            | AUDIO_NODE
+            | INPUT_NODE
+            | CONTENT_NODE
+            | VIBRATOR_MANAGER_NODE => true,
             VOICE_INTERACTION_NODE => !self.voice_selected,
             _ => false,
         }
@@ -242,6 +252,26 @@ fn finish(request: &Reader<'_>) -> Result<(), Refusal> {
     }
 }
 
+// IVibratorManagerService.aidl r1, one-way. ActivityAuthority validated the
+// session UID and SID. The attribution in the parcel grants no authority.
+// With no actuator there is no vibration to start, retain or cancel.
+fn virtual_key_feedback(call: &Call<'_>, package: &str) -> io::Result<bool> {
+    let mut request = Reader::new(call.parcel);
+    request.interface(VIBRATOR_MANAGER)?;
+    if !call.objects.is_empty()
+        || u32::try_from(request.i32()?).ok() != Some(call.uid)
+        || request.i32()? != 0 // default device
+        || request.string()? != package
+        || request.i32()? != VIRTUAL_KEY
+        || !matches!(request.i32()?, 0 | 1)
+    // always
+    {
+        return Ok(false);
+    }
+    request.nullable_string()?; // caller's diagnostic reason, never logged
+    Ok(request.i32()? == 0 && request.is_empty()) // not an IME
+}
+
 fn descriptor(node: u64) -> Option<&'static str> {
     match node {
         ACCESSIBILITY_NODE => Some(ACCESSIBILITY),
@@ -252,6 +282,7 @@ fn descriptor(node: u64) -> Option<&'static str> {
         AUDIO_NODE => Some(AUDIO),
         INPUT_NODE => Some(INPUT),
         CONTENT_NODE => Some(content::DESCRIPTOR),
+        VIBRATOR_MANAGER_NODE => Some(VIBRATOR_MANAGER),
         _ => None,
     }
 }
@@ -577,7 +608,13 @@ impl<'a, A: App> Facades<'a, A> {
         Parcel::new(reply.bytes, Vec::new())
     }
 
-    pub(crate) fn oneway(&mut self, call: &Call<'_>) {
+    pub(crate) fn oneway(&mut self, call: &Call<'_>, package: &str) {
+        if call.node == VIBRATOR_MANAGER_NODE
+            && call.code == PERFORM_HAPTIC_FEEDBACK
+            && matches!(virtual_key_feedback(call, package), Ok(true))
+        {
+            return;
+        }
         let mut request = Reader::with_objects(call.parcel, call.objects);
         if call.node == AUDIO_NODE
             && call.code == PLAY_SOUND_EFFECT

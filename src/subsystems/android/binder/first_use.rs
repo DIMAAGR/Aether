@@ -100,6 +100,7 @@ impl FirstUse {
             "user" => Some("user"),
             "voiceinteraction" => Some("voiceinteraction"),
             "audio" => Some("audio"),
+            "vibrator_manager" => Some("vibrator_manager"),
             "clipboard" => Some("clipboard"),
             "font" => Some("font"),
             "location" => Some("location"),
@@ -236,6 +237,7 @@ mod tests {
         };
         for name in [
             "audio",
+            "vibrator_manager",
             "clipboard",
             "font",
             "location",

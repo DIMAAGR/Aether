@@ -1353,7 +1353,7 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
             if self.session_notification(call)
                 && let Some(facades) = &mut self.facades
             {
-                facades.oneway(call);
+                facades.oneway(call, &self.start.bind.package_name);
             } else {
                 eprintln!("activity-authority: rejected facade notification");
             }

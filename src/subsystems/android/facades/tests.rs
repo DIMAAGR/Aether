@@ -166,7 +166,7 @@ fn the_captured_answers_are_reproduced() {
         let call = call(node, captured.code, UID, &parcel, &captured.objects);
         match &captured.reply {
             None => {
-                facades.oneway(&call);
+                facades.oneway(&call, "dev.aether.probes.counter");
                 oneway += 1;
             }
             Some(expected) => {
@@ -332,7 +332,7 @@ fn captured_ui_feedback_matches_the_query_and_four_oneway_requests() {
         } else {
             transaction.pid = 0;
             assert!(owner.sound_effect(&transaction).is_ok());
-            owner.oneway(&transaction);
+            owner.oneway(&transaction, "org.fossify.math");
         }
     }
     assert!(lines.next().is_none());
@@ -832,4 +832,85 @@ fn captured_virtual_keyboard_differs_only_in_its_session_generation() {
         .filter_map(|(offset, (&a, &b))| (a != b).then_some((offset, a, b)))
         .collect();
     assert_eq!(differences, [(6552, 1, 3)]);
+}
+
+#[test]
+fn virtual_key_feedback_is_scoped_to_the_session_without_an_actuator() {
+    let profile = Profile::default();
+    assert!(
+        profile
+            .offers()
+            .any(|pair| pair == ("vibrator_manager", VIBRATOR_MANAGER_NODE))
+    );
+    let app = Recorder::default();
+    let mut owner = Facades::new(&app, DENSITY_DPI, profile);
+    let mut args = Writer::default();
+    args.interface(VIBRATOR_MANAGER);
+    let uid_offset = args.bytes.len();
+    args.i32(UID as i32).i32(0).string("example.app");
+    let effect_offset = args.bytes.len();
+    args.i32(1).i32(1).i32(-1).i32(0);
+    fn feedback<'a>(bytes: &'a [u8], objects: &'a [u64]) -> Call<'a> {
+        Call {
+            pid: 0,
+            ..call(VIBRATOR_MANAGER_NODE, 9, UID, bytes, objects)
+        }
+    }
+    let request = feedback(&args.bytes, &[]);
+    assert!(virtual_key_feedback(&request, "example.app").unwrap());
+    owner.oneway(&request, "example.app");
+    assert!(app.sent.borrow().is_empty() && app.watched.borrow().is_empty());
+    assert!(!virtual_key_feedback(&request, "another.app").unwrap());
+    assert!(!virtual_key_feedback(&feedback(&args.bytes, &[0]), "example.app").unwrap());
+    assert_eq!(owner.reply_flags(VIBRATOR_MANAGER_NODE, 9), STATUS_CODE);
+    for (at, value) in [
+        (uid_offset, -1_i32),
+        (uid_offset, UID as i32 + 1),
+        (uid_offset + 4, 1),
+        (effect_offset, 10004),
+        (effect_offset + 4, 2),
+        (effect_offset + 12, 1),
+    ] {
+        let mut changed = args.bytes.clone();
+        changed[at..at + 4].copy_from_slice(&value.to_le_bytes());
+        assert!(!virtual_key_feedback(&feedback(&changed, &[]), "example.app").unwrap());
+    }
+    for end in 0..args.bytes.len() {
+        assert!(!matches!(
+            virtual_key_feedback(&feedback(&args.bytes[..end], &[]), "example.app"),
+            Ok(true)
+        ));
+    }
+    args.i32(0);
+    assert!(!virtual_key_feedback(&feedback(&args.bytes, &[]), "example.app").unwrap());
+}
+
+#[test]
+#[ignore = "requires the retained AET-169 G10.3aj reference"]
+fn captured_virtual_key_feedback() {
+    let reference =
+        std::fs::read_to_string(std::env::var_os("AETHER_HAPTIC_REFERENCE").unwrap()).unwrap();
+    assert_eq!(
+        crate::shared::algorithms::digest::sha256_hex(reference.as_bytes()),
+        "87ae3bdeb261d22c4168ea86e831fb62f5cd89accfc75a6a1ef10b6a6d774707"
+    );
+    let app = Recorder::default();
+    let mut owner = Facades::new(&app, DENSITY_DPI, Profile::default());
+    assert_eq!(reference.lines().count(), 4);
+    for line in reference.lines() {
+        assert_eq!(field(line, "dir"), Some("request"));
+        assert_eq!(field(line, "sender"), Some("org.fossify.math"));
+        assert_eq!(field(line, "target"), Some("system_server"));
+        assert_eq!(field(line, "interface"), Some(VIBRATOR_MANAGER));
+        assert_eq!(field(line, "code"), Some("9"));
+        assert!(objects(line).is_empty());
+        let bytes = hex(field(line, "hex").unwrap());
+        let request = Call {
+            pid: 0,
+            ..call(VIBRATOR_MANAGER_NODE, 9, UID, &bytes, &[])
+        };
+        assert!(virtual_key_feedback(&request, "org.fossify.math").unwrap());
+        owner.oneway(&request, "org.fossify.math");
+    }
+    assert!(app.sent.borrow().is_empty() && app.watched.borrow().is_empty());
 }
