@@ -59,7 +59,20 @@ Nas 15 sessões da AET-169 com rastreamento, o `artd` gasta de 25 s a 54 s de CP
 
 ## Sessão real, antes e depois
 
-AB_PLACEHOLDER
+Cinco pares alternados, antes e depois, em 21/12/2026. `aether run counter.apk -l --hold 1`, instalação temporária em janela, regime padrão, Mac na bateria e sem uso há pelo menos 90 s. Lote fixado `suites/aet-130/20261221-140000-artd-ab`, com os binários por SHA-256.
+
+| Tempo (s) | Antes: mediana (mín–máx) | Depois: mediana (mín–máx) |
+|---|---|---|
+| Pausa antes do dexopt | 3,757 (1,019–7,462) | 0,073 (0,062–0,101) |
+| Dexopt | 0,896 (0,321–2,500) | 0,029 (0,023–0,044) |
+| Instalação completa (shell) | 7,75 (2,73–10,19) | 0,81 (0,78–0,95) |
+| CPU do `artd` | 0,282 (0,254–0,305) | 0,209 (0,200–0,212) |
+
+- As dez sessões saíram com 0, confirmaram a instalação e não têm falha fatal nos logs (ADR 084).
+- Nos cinco pares a versão corrigida foi mais rápida. A pausa mais longa depois (0,101 s) é menor que a mais curta antes (1,019 s).
+- "Antes" e "depois" usam o mesmo script da sessão, já com a espera pela gravação do usuário. A diferença vem das duas correções do runtime, e o ensaio não separa uma da outra.
+- Um par anterior, só com a correção da espera do `artd`, deu 1,401 s antes e 0,065 s depois.
+- Limites: cinco repetições de um app, com a ordem sempre antes e depois. A falha de 60 s não apareceu em nenhuma sessão deste ensaio, portanto a prova é da causa das pausas, não da frequência dessa falha. O `v6-temporary` ainda precisa passar no M06.
 
 ## Limites
 
