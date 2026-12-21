@@ -23,3 +23,11 @@ Controles offline em 21/12/2026. `python3 -B -m unittest discover -s tasks/evide
 Em todos os casos, activity-authority nó 2 código 1 UID 10009 retornou exceção -7 por `no available private Activity slot`. A pilha inclui IActivityTaskManager.java:2069, Instrumentation.java:2000 e Activity.java:5874. Exceção fatal java.lang.UnsupportedOperationException na thread principal, embrulhada por InvocationTargetException em Length. A falha da apresentação em Length ocorre depois. Não houve dependência de Toast demonstrada nestes três casos. O motivo de recusa precede a resolução do pedido, portanto ainda não prova qual componente seria selecionado.
 
 Repetir os três após corrigir o contrato comum de navegação, inspecionar o novo destino, verificar duas voltas e a expressão 7+8 antes de avaliar 15. Restam onze botões sem execução. Preservar o controle de componente, chamador, token, usuário, afinidade e a retirada da tela no topo.
+
+## Após a extensão da pilha de visitas
+
+Em 21/12 os lotes 86ec6605f5 e d4f785e0e0 (111413.aHLMm1uA) produziram 12 destinos em 14 toques. A inspeção dos snapshots after confirmou telas de comprimento, área, volume, massa, temperatura, tempo, velocidade, pressão, energia, aparência, perguntas frequentes e licenças. Widget permaneceu em Settings e a exceção -7 por atributo de launcher desconhecido ou duplicado matou a thread principal. Language permaneceu em Settings e duas transações startActivity voltaram com -2 por pedido malformado. Não admitir essas imagens de Settings como oráculos de destino.
+
+Para os 12 destinos confirmados usar `python3 -B tasks/evidencias/169/calculator_controls.py --back length appearance faq` e, em outra coleta, substituir os três nomes pelos outros nove. A faixa superior de 1080×150 inclui seta e título. Hash RGBA obtido do PNG apresentado usando digest do app_script.swift (111457.046YPbZ2, 111549.6F4nWNub e 111617.AmkQvH1p). Após o toque em voltar, exigir nova apresentação que coincida com a tela inteira do pai. A segunda volta exige 7+8, seguida por = e 15 nos mesmos recortes das fixtures iniciais. Sem --back permanece disponível o modo de captura para diagnosticar novas telas.
+
+111712.8AM2sWZ1, 3/3 unitários offline, umask restaurada. Controles negativos para destino, pai, expressão, resultado e revogação ausentes. Não comprova o retorno no aplicativo.

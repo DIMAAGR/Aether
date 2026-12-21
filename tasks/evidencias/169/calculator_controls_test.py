@@ -34,3 +34,39 @@ class Controls(unittest.TestCase):
                 log.write_text(invalid)
                 with self.assertRaises(ValueError):
                     verify_capture("length", p)
+
+    def test_two_returns_require_distinct_child_parent_expression_and_result(self):
+        from calculator_controls import DESTINATIONS, verify_back
+
+        self.assertEqual(set(DESTINATIONS), set(BUTTONS) - {"widget", "language"})
+        self.assertEqual(len(set(DESTINATIONS.values())), len(DESTINATIONS))
+        for name, title in DESTINATIONS.items():
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as tmp:
+                p = Path(tmp)
+                steps = [line for line in script(name, True).splitlines() if line and not line.startswith("#")]
+                self.assertEqual(steps.count("tap 74 80"), 2)
+                self.assertEqual(steps.count("tap 944 2250"), 1)
+                self.assertIn(f"match 0 0 1080 150 {title}", steps)
+                output = []
+                frame = 0
+                for step, line in enumerate(steps, 1):
+                    op, *args = line.split()
+                    if op == "match":
+                        frame = (1 << 62) + 1 if steps[step] == "snapshot menu" else step
+                        marker, key = f"match={args[-1][:16]}", "match"
+                    elif op == "snapshot":
+                        marker, key = f"snapshot={args[0]}", args[0]
+                    else:
+                        continue
+                    data = key.encode()
+                    (p / f"{step}-{key}.png").write_bytes(data)
+                    output.append(f"script step={step} {marker} frame={frame} sha256={hashlib.sha256(data).hexdigest()} at_ms=1")
+                output.extend([f"script complete steps={len(steps)} at_ms=2", "revoked", ""])
+                log = p / "preview.stdout"
+                good = "\n".join(output)
+                log.write_text(good)
+                verify_back(name, p)
+                for marker in ["snapshot=after", "snapshot=parent", "snapshot=returned", "snapshot=result", "revoked"]:
+                    log.write_text(good.replace(marker, "missing"))
+                    with self.assertRaises(ValueError):
+                        verify_back(name, p)

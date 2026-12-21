@@ -33,10 +33,27 @@ BUTTONS = {
 }
 
 
-def script(name):
+# Visually inspected 1080 x 150 title strips, lots 86ec6605f5 and d4f785e0e0.
+DESTINATIONS = {
+    "appearance": "e090f4b67ef3f685f7dafbe4a30acdefd7a8fef360dc3db1a17442fca4c6f49f",
+    "area": "31fa190e9c91ebb34dadb63744fe40c1f1e70a3d426f0f3da7b945d8371fec64",
+    "energy": "6797b8c188b403c2a8d74e33c8518a7fd829af9dc9e59a3cb011182412d1296e",
+    "faq": "330d7e803548b96dda529fb96616f6f9a420cafcdffc30344e22f42365884df6",
+    "length": "ec45c26ef23a700db5b7b695e5bbe050b00ab37cbdf0e4bddc6a8af5176892d0",
+    "licenses": "72b331c98daa373f990e461e64fb43beaf14cd4c7c0a6c672e5d0701e651f694",
+    "mass": "7a40dbe5038e09319a518819f0a77c1c97b156a9c00ed868ce77081a74c8a1d4",
+    "pressure": "eac83e26ead16fd69e86c261d6d13f62ac00223dfa7810ff0c5e89166122a71d",
+    "speed": "a9bb12b05a54589f6e603e380bf5d7be5ff6a5b10f5e708d96bd3711e4802684",
+    "temperature": "80f6b13f8d5b5fec71f4645e11e6996d10dc81de5cbaf4f9cedd1c758dbfaebb",
+    "time": "70cd2d9e4ecc8c69f42389b90b267b9bba4f78cf4aa8e698f8f042a065440339",
+    "volume": "67842e9c09dd5ce232b6951397ac3ad3a8f4d174d93a6580b539258ec609d67d",
+}
+
+
+def script(name, back=False):
     case, x, y = BUTTONS[name]
     title, digest = SCREENS[case]
-    prefix, marker, _ = script_for(case).read_text().partition(f"snapshot {title}\n")
+    prefix, marker, tail = script_for(case).read_text().partition(f"snapshot {title}\n")
     if not marker:
         raise ValueError("missing parent screen")
     # A match consumes the current presentation. Use one full-frame check
@@ -44,22 +61,62 @@ def script(name):
     before, match, _ = prefix.rpartition("match ")
     if not match:
         raise ValueError("missing parent check")
-    return (before + f"match 0 0 1080 2400 {digest}\n" + marker +
-            f"tap {x} {y}\nwait 2000\nsnapshot after\nclose\n")
+    parent = f"match 0 0 1080 2400 {digest}\n"
+    start = before + parent + marker + f"tap {x} {y}\nwait 2000\n"
+    if not back:
+        return start + "snapshot after\nclose\n"
+    child = f"match 0 0 1080 150 {DESTINATIONS[name]}\nsnapshot after\n"
+    return start + child + "tap 74 80\nwait 2000\n" + parent + "snapshot parent\n" + tail
 
 
-def collect(name, path):
+def collect(name, path, *, back=False):
     if idle() < 60:
         raise batch.Blocked("sessão gráfica ocupada")
     path.mkdir(mode=0o700)
     fixture = path / "control.script"
-    fixture.write_text(script(name))
+    fixture.write_text(script(name, back))
     env = {k: v for k, v in os.environ.items() if not k.startswith("AETHER_")}
     env["AETHER_APP_SCRIPT"] = str(fixture.resolve())
     command = [ROOT / "target/audit-169/release/aether", "run", "org.fossify.math",
                "--regime", "quickcore", "-l", "--hold", "25"]
     _, session = run_session(path, command, env)
-    verify_capture(name, session)
+    if back:
+        verify_back(name, session)
+    else:
+        verify_capture(name, session)
+
+
+def verify_back(name, session):
+    output = (session / "preview.stdout").read_text()
+    steps = [line for line in script(name, True).splitlines() if line and not line.startswith("#")]
+    previous = 0
+    matched = None
+    for i, line in enumerate(steps, 1):
+        op, *args = line.split()
+        if op not in ("match", "snapshot"):
+            continue
+        label = "match=" + args[-1][:16] if op == "match" else "snapshot=" + args[0]
+        receipts = re.findall(rf"^script step={i} {label} frame=(\d+) sha256=([0-9a-f]{{64}}) ", output, re.M)
+        if len(receipts) != 1:
+            raise ValueError(f"missing or duplicate {label}")
+        frame = int(receipts[0][0])
+        key = "match" if op == "match" else args[0]
+        png = (session / f"{i}-{key}.png").read_bytes()
+        if hashlib.sha256(png).hexdigest() != receipts[0][1]:
+            raise ValueError(f"invalid image for {label}")
+        if op == "snapshot":
+            if frame != matched:
+                raise ValueError("snapshot detached from match")
+        else:
+            matched = frame
+            if frame < 1 << 62:
+                if frame <= previous:
+                    raise ValueError("stale base receipt")
+                previous = frame
+            elif steps[i] != "snapshot menu":
+                raise ValueError("unexpected modal")
+    if f"script complete steps={len(steps)} " not in output or not output.endswith("revoked\n"):
+        raise ValueError("missing completion or revocation")
 
 
 def verify_capture(name, session):
@@ -81,11 +138,15 @@ def verify_capture(name, session):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("buttons", nargs="+", choices=BUTTONS)
-    names = dict.fromkeys(parser.parse_args().buttons)
+    parser.add_argument("--back", action="store_true", help="check destination, both returns and 7+8=15")
+    args = parser.parse_args()
+    names = dict.fromkeys(args.buttons)
+    if args.back and not names.keys() <= DESTINATIONS.keys():
+        parser.error("missing destination reference for requested button")
     if idle() < 60:
         return 3
     out = suite_store.destination(suite_store.ROOT, "aet-169", secrets.token_hex(5))
-    return batch.run([[batch.Case(name, "AET-169", f"Captura {name}", partial(collect, name))]
+    return batch.run([[batch.Case(name, "AET-169", f"Captura {name}", partial(collect, name, back=args.back))]
                       for name in names], out, workers=1)
 
 
