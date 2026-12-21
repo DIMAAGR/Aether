@@ -37,7 +37,7 @@ AETHER_LIST_APK="$PWD/target/differential/installed-org.fossify.math/org.fossify
   cargo test --release --lib --features keystore calculator_visits_restore_main_and_reject_late_callbacks_after_splash -- --ignored
 ```
 
-Formatação conferida em evidence-run `221054.TmbSCfgP`, saída 0 com a máscara original do chamador restaurada. Execução unitária pendente do agrupamento local de C.
+Formatação conferida em evidence-run `221054.TmbSCfgP`, saída 0 com a máscara original do chamador restaurada. No agrupamento local de C, Mac ARM64 macOS 27.0 (26A428), rustc 1.100.1, release com keystore, `223223.2wNgJlNx` saída 0, linha 3, o controle com manifesto instalado passou (1 aprovado, 0 ignorados entre os selecionados). A comparação integrada e a preservação do cálculo visível continuam pendentes de D.
 
 ## Proposta de recorte para visitas aninhadas
 

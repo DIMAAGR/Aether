@@ -404,6 +404,7 @@ fn only_the_admitted_window_projection_resolves_the_effective_scale() {
         assert_eq!(
             grant
                 .windows
+                .as_ref()
                 .unwrap()
                 .plan
                 .try_recv()

@@ -25,9 +25,37 @@ use std::{
     os::fd::OwnedFd,
     os::unix::net::UnixStream,
     sync::{Arc, Mutex, Weak, atomic::AtomicUsize},
+    thread::JoinHandle,
 };
 
-type DisplayLifetime = Mutex<Option<OwnedFd>>;
+type DisplayLifetime = Mutex<DisplayState>;
+
+struct DisplayState {
+    writer: Option<OwnedFd>,
+    // Only the directly supervised display owns the thread completions.
+    vsync_workers: Option<VsyncCollection>,
+}
+
+struct VsyncCollection {
+    workers: Vec<JoinHandle<()>>,
+    failed: bool,
+    outcome: Arc<Mutex<Option<io::Result<()>>>>,
+}
+
+// The composition keeps only the result, never a strong display reference.
+#[cfg(any(feature = "keystore", test))]
+pub(crate) struct VsyncReceipt(Arc<Mutex<Option<io::Result<()>>>>);
+
+#[cfg(any(feature = "keystore", test))]
+impl VsyncReceipt {
+    pub(crate) fn finish(self) -> io::Result<()> {
+        self.0
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .take()
+            .ok_or_else(|| io::Error::other("vsync collection not completed"))?
+    }
+}
 
 /// Immutable native orientation and logical density in Android units.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -94,9 +122,40 @@ impl PrivateDisplay {
             preview: None,
             windows: None,
             disconnection: Arc::new(reader.into()),
-            lifetime: Arc::new(Mutex::new(Some(writer))),
+            lifetime: Arc::new(Mutex::new(DisplayState {
+                writer: Some(writer),
+                vsync_workers: None,
+            })),
             vsync_connections: Arc::new(AtomicUsize::new(0)),
         }
+    }
+
+    /// The direct supervisor requires the display's workers to be joined
+    /// when the owner leaves its Binder endpoint. Select before publication.
+    #[cfg(any(feature = "keystore", test))]
+    pub(crate) fn collect_vsync_on_drop(&mut self) -> io::Result<VsyncReceipt> {
+        let mut state = self
+            .lifetime
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        if state.writer.is_none() {
+            return Err(io::ErrorKind::NotConnected.into());
+        }
+        if state.vsync_workers.is_some()
+            || self
+                .vsync_connections
+                .load(std::sync::atomic::Ordering::Relaxed)
+                != 0
+        {
+            return Err(io::ErrorKind::AlreadyExists.into());
+        }
+        let outcome = Arc::new(Mutex::new(None));
+        state.vsync_workers = Some(VsyncCollection {
+            workers: Vec::new(),
+            failed: false,
+            outcome: Arc::clone(&outcome),
+        });
+        Ok(VsyncReceipt(outcome))
     }
 
     /// Bind a host-only presentation endpoint before handing off this display.
@@ -136,6 +195,7 @@ impl PrivateDisplay {
         self.lifetime
             .lock()
             .unwrap_or_else(|e| e.into_inner())
+            .writer
             .is_some()
     }
 
@@ -180,6 +240,35 @@ impl PrivateDisplay {
     }
 }
 
+impl Drop for PrivateDisplay {
+    fn drop(&mut self) {
+        let collection = {
+            let mut lifetime = self.lifetime.lock().unwrap_or_else(|e| e.into_inner());
+            let Some(collection) = lifetime.vsync_workers.take() else {
+                return;
+            };
+            // Workers awaken on this writer's closure and may still need
+            // the lifetime mutex to leave a pending send. Join outside it.
+            lifetime.writer.take();
+            collection
+        };
+        let mut failed = collection.failed;
+        for worker in collection.workers {
+            if worker.join().is_err() {
+                failed = true;
+            }
+        }
+        *collection
+            .outcome
+            .lock()
+            .unwrap_or_else(|error| error.into_inner()) = Some(if failed {
+            Err(io::Error::other("vsync worker panicked during collection"))
+        } else {
+            Ok(())
+        });
+    }
+}
+
 /// Host-only authority to withdraw one compositor-created display.
 pub struct DisplayRevocation(Weak<DisplayLifetime>);
 
@@ -187,7 +276,11 @@ impl DisplayRevocation {
     /// Close the sole writer. Subscribers observe HUP even if Android remains alive.
     pub fn revoke(&self) {
         if let Some(lifetime) = self.0.upgrade() {
-            lifetime.lock().unwrap_or_else(|e| e.into_inner()).take();
+            lifetime
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .writer
+                .take();
         }
     }
 }
@@ -218,6 +311,7 @@ impl DisplayView {
         lifetime
             .lock()
             .unwrap_or_else(|e| e.into_inner())
+            .writer
             .as_ref()?;
         Some(self.configuration)
     }

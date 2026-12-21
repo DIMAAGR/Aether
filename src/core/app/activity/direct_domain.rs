@@ -46,7 +46,8 @@ fn run(
     ready_worker: impl FnOnce(u32, FinishRequest, File) -> io::Result<()>,
 ) -> io::Result<()> {
     let profile = launch.facades();
-    let (launch, display) = launch.reserve()?;
+    let (launch, mut display) = launch.reserve()?;
+    let vsync = display.collect_vsync_on_drop()?;
     let display = match preview {
         Some((endpoint, input)) => display.with_preview(endpoint, input)?,
         None => display,
@@ -113,12 +114,13 @@ fn run(
         })
     };
     // SAFETY: the owning session retains its clones until the broker joins.
-    unsafe {
+    let result = unsafe {
         domain.supervise(logs, session.trace, session.measure, move || {
             let child = app_worker::start_service(manager, logs, "servicemanager")?;
             with_manager(child, ready, Duration::from_secs(12), open)
         })
-    }
+    };
+    result.and(vsync.finish())
 }
 
 fn stage(logs: &Path, trace: bool) -> io::Result<app_snapshot::Projection> {
