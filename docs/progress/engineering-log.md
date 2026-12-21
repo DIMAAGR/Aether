@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-153 · Offline playback inputs on macOS (20/12/2026)
+
+[Host probe](../../tasks/evidencias/153/leitura_host.md). Six native decodes of 96,000 frames each, 24 seeks and a four-note MIDI sequence passed along with four negative controls. No audio device or Android process was started. Architecture and output latency remain open.
+
 ### AET-153 · Generate reproducible media inputs (20/12/2026)
 
 [Fixture checks](../../tasks/evidencias/153/amostras.md). Two byte-identical generations of six audio files and a MIDI track on macOS 27 with FFmpeg 9.1 and afconvert. Corruption controls passed. No AMR-NB encoder available. Android playback remains untested.

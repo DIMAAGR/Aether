@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · [Sonda de mídia](../../tasks/evidencias/153/leitura_host.md). O próprio host leu Vorbis nos insumos de M4. MIDI medido por eventos. M5 pendente de decisão e medidas de saída. Distinguir consumidores de Media3 e do MediaPlayer no catálogo. AET-169 C, Settings e About prioritários.
+
 20/12 · [AET-153 M4](../../tasks/evidencias/153/amostras.md) 4/14. Sete arquivos reproduzíveis sem AMR-NB. Sem aceite do player. M5 continua com o mantenedor. Retomar na AET-169 C, G7.5 por operação, comparar consultas de AppOps da Calculator com o despacho efetivo.
 
 20/12 · **G10.3aj · Resposta tátil de tecla virtual**. [Evidência](../../tasks/evidencias/169/operacoes-g10.md). Etapa C, 66/86. Sem aceite físico ou funcional. Acompanhar D da Calculator e preparar os insumos de mídia próprios M4 da AET-153.

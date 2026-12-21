@@ -109,7 +109,7 @@ Consequência: começar pelo `MediaPlayer` está certo para o JNI, para o AOSP M
 | Necessidade Android | Candidato no host | Observação |
 |---|---|---|
 | Saída PCM (`AudioTrack` → mixer) | Core Audio `AudioUnit` (`kAudioUnitSubType_DefaultOutput`) ou `AVAudioEngine` | Respeitar o ADR 071: sem trocar a saída padrão, sem mexer no volume global, um consumidor por aquisição |
-| Decodificação de áudio comprimido | AudioToolbox `AudioConverter` e `ExtAudioFile` (AAC, ALAC, MP3, FLAC, Opus) | Os formatos que o host não decodifica (Vorbis, AMR, MIDI) ficam com os codecs de software originais do Android (`libcodec2_soft_*`, `libsonivox`) |
+| Decodificação de áudio comprimido | AudioToolbox `AudioConverter` e `ExtAudioFile` (AAC, ALAC, MP3, FLAC, Opus) | [M5 local](evidencias/153/leitura_host.md) confirmou também Vorbis nas amostras de M4 e leitura de eventos MIDI no macOS 27. Síntese MIDI, AMR e alternativas Android dependem de prova por formato |
 | Reprodução de alto nível (`MediaPlayer`) | `AVPlayer` | Esconde o pipeline e o relógio. Pode divergir da máquina de estados do `MediaPlayer`. Candidato fraco |
 | Vídeo | VideoToolbox e IOSurface | Fora do primeiro recorte. Depende da apresentação do M06 |
 
