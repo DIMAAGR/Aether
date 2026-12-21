@@ -250,7 +250,11 @@ fn task(tid: i32) -> Result<Vec<u8>, Pending> {
     fields[15 - 4] = system;
     fields[20 - 4] = threads::attached_count() as u64;
     let mut line = format!("{tid} (").into_bytes();
-    line.extend(runtime::process_name().into_iter().take_while(|&byte| byte != 0));
+    line.extend(
+        runtime::process_name()
+            .into_iter()
+            .take_while(|&byte| byte != 0),
+    );
     line.extend_from_slice(b") ");
     line.push(state);
     for value in fields {
@@ -300,7 +304,14 @@ mod tests {
 
     #[test]
     fn task_stat_names_only_a_live_numeric_thread() {
-        for rest in [&b"stat"[..], b"/stat", b"x1/stat", b"1/status", b"1234567890/stat", b"1"] {
+        for rest in [
+            &b"stat"[..],
+            b"/stat",
+            b"x1/stat",
+            b"1/status",
+            b"1234567890/stat",
+            b"1",
+        ] {
             assert!(task_stat(rest).is_none());
         }
         // No guest thread is attached in a unit test: the node does not exist.
@@ -346,8 +357,14 @@ mod tests {
         assert_eq!(&gz[15..15 + len], KERNEL_CONFIG);
         let tail = &gz[15 + len..];
         // CRC-32 of "123456789" is cbf43926; check the same routine.
-        assert_eq!(&gzip_stored(b"123456789")[24..28], &0xcbf4_3926u32.to_le_bytes());
-        assert_eq!(u32::from_le_bytes(tail[4..8].try_into().unwrap()) as usize, len);
+        assert_eq!(
+            &gzip_stored(b"123456789")[24..28],
+            &0xcbf4_3926u32.to_le_bytes()
+        );
+        assert_eq!(
+            u32::from_le_bytes(tail[4..8].try_into().unwrap()) as usize,
+            len
+        );
         let text = std::str::from_utf8(KERNEL_CONFIG).unwrap();
         assert!(text.contains("# CONFIG_VMAP_STACK is not set"));
         assert!(!text.contains("CONFIG_VMAP_STACK=y"));
