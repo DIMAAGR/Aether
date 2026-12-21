@@ -2577,7 +2577,7 @@ def verify_activity(directory, digest):
     if LAB:
         # AET-169: independent own historical SDK consumers. Keep exact,
         # separate unsigned, signed and signer pins for the LAB only.
-        for name in ("activity-probe-appsearch", "activity-probe-services"):
+        for name in ("activity-probe-appsearch", "activity-probe-services", "activity-probe-denials"):
             variant = ROOT / "tests/fixtures" / name
             pins = {key: value for value, key in
                     map(str.split, (variant / "sha256.lock").read_text().splitlines())}

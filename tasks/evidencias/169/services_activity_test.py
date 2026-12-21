@@ -2,15 +2,15 @@ import runpy
 import struct
 import unittest
 
-from services_activity import (CLIENT, EXPECTED, PIN, PINS, QUERIES, ROOT, PACKAGE,
+from services_activity import (CLIENT, EXPECTED, PIN, PINS, QUERIES, DENIAL_QUERIES, ROOT, PACKAGE,
                                query_wire_contract, report, verify_query_wire)
 from parcel_read_reference import string16
 
 
-def transcript(pid):
+def transcript(pid, queries=QUERIES):
     prefix = f"12-21 07:00:00.000 {pid} 2 I "
     rows = [prefix + "AetherActivityProbe: " + value for value in EXPECTED]
-    rows[4:4] = [prefix + "AetherServicesProbe: " + value for value in QUERIES]
+    rows[4:4] = [prefix + "AetherServicesProbe: " + value for value in queries]
     return "\n".join(rows) + "\n"
 
 
@@ -25,6 +25,30 @@ class ServicesActivityTest(unittest.TestCase):
         verify.__globals__["LAB"] = False
         with self.assertRaises(ValueError):
             verify(CLIENT, PIN)
+
+    def test_denials_variant_requires_its_own_pin_and_exact_observations(self):
+        variant = ROOT / "tests/fixtures/activity-probe-denials"
+        pins = {name: digest for digest, name in map(str.split, (variant / "sha256.lock").read_text().splitlines())}
+        client = CLIENT.with_name("aet169-denials-own-client")
+        verify = runpy.run_path(str(ROOT / "tools/android_session/session.py"))["verify_activity"]
+        verify.__globals__["LAB"] = True
+        self.assertEqual(verify(client, pins["signed"]), pins["signer"])
+        with self.assertRaises(ValueError):
+            verify(client, PIN)
+        with self.assertRaises(ValueError):
+            verify(CLIENT, pins["signed"])
+        verify.__globals__["LAB"] = False
+        with self.assertRaises(ValueError):
+            verify(client, pins["signed"])
+        valid = transcript(7, DENIAL_QUERIES)
+        self.assertEqual(report(valid, 7, DENIAL_QUERIES), DENIAL_QUERIES)
+        for wrong in (valid.replace("appOp=3", "appOp=0", 1), valid.replace("denied=true", "denied=false", 1),
+                      valid.replace("result=denied", "result=returned", 1), valid.replace("empty=true", "empty=false", 1),
+                      valid + 'Exception in thread "fixture"\n'):
+            with self.assertRaises(ValueError):
+                report(wrong, 7, DENIAL_QUERIES)
+        with self.assertRaises(ValueError):
+            report(valid, 7)
 
     def test_own_five_query_groups_while_resumed(self):
         valid = transcript(7)

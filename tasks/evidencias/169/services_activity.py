@@ -34,7 +34,15 @@ QUERIES = (
 )
 
 
-def report(text, pid):
+DENIAL_QUERIES = (
+    "permissions|denied=true|appOp=3",
+    "location|result=denied", "dropbox|result=denied", "usage|empty=true",
+    "location|result=denied", "dropbox|result=denied", "usage|empty=true",
+    "permissions-after|denied=true|appOp=3",
+)
+
+
+def report(text, pid, queries=QUERIES):
     require(not any(pattern.search(line.encode()) for line in text.splitlines() for _, pattern in batch.FATAL), "fatal app log")
     events = list(re.finditer(rf"^\S+ +\S+ +{pid} +\d+ I AetherActivityProbe *: (.*)$", text, re.M))
     rows = list(re.finditer(rf"^\S+ +\S+ +{pid} +\d+ I AetherServicesProbe *: (.*)$", text, re.M))
@@ -42,10 +50,10 @@ def report(text, pid):
     observations = tuple(row[1] for row in rows)
     require([row[1] for row in events] == EXPECTED, "own lifecycle differs")
     require(all(events[3].start() < row.start() < events[4].start() for row in rows), "query outside resumed Activity")
-    if errors or observations != QUERIES:
+    if errors or observations != queries:
         print(f"PID {pid} observed {observations}, errors {errors}", flush=True)
         raise ValueError("SDK query contract differs from reference")
-    print(f"PID {pid} · five SDK query groups verified", flush=True)
+    print(f"PID {pid} · {len(queries)} SDK query observations verified", flush=True)
     return observations
 
 
@@ -102,7 +110,7 @@ def verify_query_wire(text):
     require(seen == list(contract) and replies == requests.keys(), "incomplete or reordered query capture")
     return len(replies)
 
-def reference(path):
+def reference(path, client=CLIENT, queries=QUERIES):
     path.mkdir(mode=0o700)
 
     def run(label, *argv):
@@ -119,7 +127,7 @@ def reference(path):
     adb = (SDK / "platform-tools/adb", "-s", serial)
     if run("absent", *adb, "shell", "pm", "list", "packages", "-u", PACKAGE).strip():
         raise batch.Blocked("Activity Probe preexists on reference")
-    require("Success" in run("install", *adb, "install", "--no-streaming", CLIENT / "activity-probe.apk").splitlines(), "fixture install failed")
+    require("Success" in run("install", *adb, "install", "--no-streaming", client / "activity-probe.apk").splitlines(), "fixture install failed")
     try:
         start = run("start", *adb, "shell", "am", "start", "-W", "-n", COMPONENT,
                     "-a", PACKAGE + ".RUN", "-d", "aether-probe://activity/open", "--es", "probe", "first")
@@ -129,7 +137,7 @@ def reference(path):
         for attempt in range(40):
             text = run(f"log-{attempt}", *adb, "logcat", "--pid=" + str(pid), "-d", "-v", "threadtime")
             if "destroy finishing=true" in text:
-                report(text, pid)
+                report(text, pid, queries)
                 break
             require(not any(pattern.search(line.encode()) for line in text.splitlines() for _, pattern in batch.FATAL), "fatal reference log")
             time.sleep(0.25)
@@ -139,19 +147,19 @@ def reference(path):
         require("Success" in run("uninstall", *adb, "uninstall", PACKAGE).splitlines(), "fixture removal failed")
 
 
-def hosted(path, store, query_capture=False):
+def hosted(path, store, query_capture=False, client=CLIENT, pin=PIN, queries=QUERIES):
     path.mkdir(mode=0o700)
     require(not store.exists(), "fresh own fixture volume expected")
     provision = [sys.executable, HERE / "binder-domain.py", *(ROOT / "src/core/app/activity.args").read_text().split(),
                  "--logs", path / "provision/logs", "--keystore", "create", "--user-store", store,
-                 "--window-manager-boundary", BOUNDARY, "--install-activity", CLIENT, PIN]
+                 "--window-manager-boundary", BOUNDARY, "--install-activity", client, pin]
     command(path / "provision", provision, FLAGS)
     initial = custody(store)
     secure = store / "data/system/users/0/settings_secure.xml"
     for n in range(3):
         previous = secure.read_bytes()
         case = path / f"prepare-{n}"
-        command(case, prepare_args(case, store, CLIENT, PIN), FLAGS)
+        command(case, prepare_args(case, store, client, pin), FLAGS)
         require(custody(store) == initial and not (case / "logs/activity-probe.stdout").exists(), "prepare identity or unexpected app launch")
         if previous == secure.read_bytes():
             break
@@ -167,14 +175,14 @@ def hosted(path, store, query_capture=False):
     args = ["env", *capture,
             sys.executable, HERE / "binder-domain.py", *(ROOT / "src/core/app/activity.args").read_text().split(),
             "--logs", case / "logs", "--reopen-users", "--keystore", "reopen", "--user-store", store,
-            "--window-manager-boundary", BOUNDARY, "--launch-mode", "direct", "--launch-activity", CLIENT, PIN]
+            "--window-manager-boundary", BOUNDARY, "--launch-mode", "direct", "--launch-activity", client, pin]
     command(case, args, FLAGS + ("FIRST_USE",))
     require(custody(store) == initial, "fixture volume owner changed")
     logs = case / "logs"
     CHECK(logs / "activation.jsonl", "normal", True, "direct")
     events = [json.loads(line) for line in (logs / "activation.jsonl").read_text().splitlines()]
     pid, = [e["pid"] for e in events if e["event"] == "worker.activity-probe.started"]
-    report((logs / "activity-probe.stderr").read_text(), pid)
+    report((logs / "activity-probe.stderr").read_text(), pid, queries)
     require(not batch.fatal(case), "fatal hosted case")
     if query_capture:
         print(f"{verify_query_wire((logs / 'authority.stderr').read_text())} own read-only wire pairs verified", flush=True)
@@ -183,20 +191,25 @@ def hosted(path, store, query_capture=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=("reference", "hosted"))
+    parser.add_argument("--variant", choices=("services", "denials"), default="services")
     parser.add_argument("--query-capture", action="store_true", help="capture only the own historical Activity SDK queries")
     args = parser.parse_args()
-    if args.query_capture and args.mode != "hosted":
-        parser.error("query capture requires the own hosted volume")
-    require(hashlib.sha256((CLIENT / "activity-probe.apk").read_bytes()).hexdigest() == PIN, "signed fixture differs")
+    if args.query_capture and (args.mode != "hosted" or args.variant != "services"):
+        parser.error("query capture requires the own hosted services variant")
+    client = WORK / f"aet169-{args.variant}-own-client"
+    pins = dict((name, digest) for digest, name in map(str.split,
+                (ROOT / f"tests/fixtures/activity-probe-{args.variant}/sha256.lock").read_text().splitlines()))
+    pin, queries = pins["signed"], QUERIES if args.variant == "services" else DENIAL_QUERIES
+    require(hashlib.sha256((client / "activity-probe.apk").read_bytes()).hexdigest() == pin, "signed fixture differs")
     if args.mode == "hosted":
-        require(hashlib.sha256((CLIENT / "classes.dex").read_bytes()).hexdigest() == INSTALLER_PIN, "installer client differs")
+        require(hashlib.sha256((client / "classes.dex").read_bytes()).hexdigest() == INSTALLER_PIN, "installer client differs")
     directory = suite_store.destination(suite_store.ROOT, "aet-169", secrets.token_hex(5))
-    store = WORK / ("aet169-services-volume-" + directory.name)
+    store = WORK / (f"aet169-{args.variant}-volume-" + directory.name)
     def collect(path):
-        (path.parent / ".keep").write_text("AET-169 own ActivityProbe SDK service queries\n")
+        (path.parent / ".keep").write_text(f"AET-169 own ActivityProbe SDK {args.variant} queries\n")
         if args.mode == "reference":
-            reference(path)
+            reference(path, client, queries)
         else:
-            hosted(path, store, args.query_capture)
-    case = batch.Case("services-activity-" + args.mode, "AET-169", "Own historical ActivityProbe SDK service queries", collect)
+            hosted(path, store, args.query_capture, client, pin, queries)
+    case = batch.Case(f"{args.variant}-activity-{args.mode}", "AET-169", "Own historical ActivityProbe SDK queries", collect)
     sys.exit(batch.run([[case]], directory, workers=1))

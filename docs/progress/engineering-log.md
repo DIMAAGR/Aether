@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Historical permissioned-read SDK equivalence (21/12/2026)
+
+[R6b](../../tasks/evidencias/169/consumidores-g10.md#r6b--planejamento-de-comparação-histórica-com-o-mesmo-apk-2112) own signed ActivityProbe 0c4a65d1… reference `053734.txg1xdQS` and historical `053742.ZcRMaZQ1` both 1/1, eight equal observations, seven lifecycle events, five denied permissions/app-op3, Location and DropBox denied/UsageStats empty twice. Historical 42 reaped/zero SIGKILL/fatal, custody and withdrawal verified. Unsigned reproduced, R5 pin unchanged, tests 4+3. No new QuickCore offer.
+
 ### AET-169 · SDK denial reference for permissioned services (21/12/2026)
 
 [R6](../../tasks/evidencias/169/consumidores-g10.md#r6--fronteiras-de-consultas-sem-permissão-locationdropboxusagestats-planejamento-2112) `053343.CbBDeAQT` 1/1 Android API35. Own target35, five permissions denied, usage app-op default3 before/after, Location/DropBox SecurityException and UsageStats empty in both rounds, own PID logs fatal0, removal confirmed and AVD stopped. Parser and Java compile exit0. Historical/QuickCore and catalog consumers pending.

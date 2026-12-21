@@ -2,6 +2,11 @@
 # Isolated own-app variant. Reuse the original manifest, resources and Application.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
+case "${1:-services}" in
+    services) ;;
+    denials) here="$here/../activity-probe-denials" ;;
+    *) exit 2 ;;
+esac
 base="$here/../activity-probe"
 sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}
 tools="$sdk/build-tools/36.1.0"
