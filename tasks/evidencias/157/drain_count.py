@@ -14,6 +14,8 @@ from services_activity import (BOUNDARY, CHECK, DENIAL_QUERIES, FLAGS, HERE, INS
                                suite_store, verify_clean_shutdown)
 from binder_count import read
 import denials_wire
+sys.path.insert(0, str(ROOT / "tasks/evidencias/156"))
+import jni_inventory
 
 sys.path.insert(0, str(ROOT / "tools"))
 from android_session.session import verify_drained
@@ -63,10 +65,21 @@ def verify(path):
     return summary
 
 
-def collect(path, capture=False, appops=False):
-    label = ("AET-169 G7.5b own AppOps and denial Parcel capture" if appops else
-             "AET-169 R6c own negative Parcel capture" if capture else "AET-157 E4 drain with complete Binder count")
-    (path.parent / ".keep").write_text(label + "\n")
+CASES = {
+    "drain-count": ("AET-157", "Own warm SDK state and complete Binder count"),
+    "denials-wire": ("AET-169", "Own R6b denied read-only Parcel pairs"),
+    "appops-wire": ("AET-169", "Own R6b default AppOps and denial Parcel pairs"),
+    "jni-inventory": ("AET-156", "Own historical ART JNI registration attempts"),
+}
+
+
+def collect(path, mode="drain-count"):
+    component, contract = CASES[mode]
+    (path.parent / ".keep").write_text(f"{component} {contract}\n")
+    capture = mode in ("denials-wire", "appops-wire")
+    appops = mode == "appops-wire"
+    jni = mode == "jni-inventory"
+
     source = json.loads((SOURCE / "results.jsonl").read_text())
     require(source["status"] == "APPROVED" and source["name"] == "interrupt-reopen", "missing own positive source")
     require((SOURCE / ".keep").is_file() and STORE.is_dir() and not STORE.is_symlink(), "missing owned warm fixture")
@@ -78,10 +91,12 @@ def collect(path, capture=False, appops=False):
             "--logs", path / "logs", "--reopen-users", "--keystore", "reopen", "--user-store", STORE,
             "--window-manager-boundary", BOUNDARY,
             "--launch-mode", "direct", "--launch-activity", CLIENT, PIN]
-    if capture or appops:
+    if capture:
         spec = denials_wire.CAPTURE_APPOPS if appops else denials_wire.CAPTURE
         args = ["env", "AETHER_TEST_BINDER_CAPTURE_ACTIVITY_ONLY=1",
                 "AETHER_TEST_BINDER_CAPTURE=" + spec, *args]
+    if jni:
+        args = ["env", "AETHER_TEST_OWN_JNI_INVENTORY=1", *args]
     command(path, args, FLAGS + ("FIRST_USE", "BINDER_COUNT"))
     require(custody(STORE) == initial, "volume custody changed")
     (path / "recovery-input.json").write_text(json.dumps(dict(source=SOURCE.name, custody_equal=True,
@@ -92,21 +107,26 @@ def collect(path, capture=False, appops=False):
                     if row.startswith(APP + " ")]
         require(len(own_rows) == 1 and own_rows[0][1] == str(denials_wire.OWN_UID),
                 "own package UID differs from captured contract")
-    if capture or appops:
+    if capture:
         summary["denial_wire_pairs"] = denials_wire.verify((path / "logs/authority.stderr").read_text(), appops)
+    if jni:
+        summary["jni_inventory"] = jni_inventory.collect(path / "logs", path / "jni-inventory.json")
+        print(json.dumps(summary["jni_inventory"], sort_keys=True), flush=True)
     (path / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     capture_options = parser.add_mutually_exclusive_group()
-    capture_options.add_argument("--denial-wire", action="store_true", help="capture only the three own R6b queries")
-    capture_options.add_argument("--appops-wire", action="store_true", help="include both own AppOps checks")
-    options = parser.parse_args()
+    capture_options.add_argument("--denial-wire", dest="mode", action="store_const", const="denials-wire",
+                                 help="capture only the three own R6b queries")
+    capture_options.add_argument("--appops-wire", dest="mode", action="store_const", const="appops-wire",
+                                 help="include both own AppOps checks")
+    capture_options.add_argument("--jni-inventory", dest="mode", action="store_const", const="jni-inventory",
+                                 help="observe own historical ART JNI registration attempts")
+    parser.set_defaults(mode="drain-count")
+    mode = parser.parse_args().mode
     directory = suite_store.destination(suite_store.ROOT, "aet-169", secrets.token_hex(5))
-    case = (batch.Case("appops-wire", "AET-169", "Own R6b default AppOps and denial Parcel pairs",
-                       lambda path: collect(path, appops=True)) if options.appops_wire else
-            batch.Case("denials-wire", "AET-169", "Own R6b denied read-only Parcel pairs",
-                       lambda path: collect(path, capture=True)) if options.denial_wire else
-            batch.Case("drain-count", "AET-157", "Own warm SDK state and complete Binder count", collect))
+    component, contract = CASES[mode]
+    case = batch.Case(mode, component, contract, lambda path: collect(path, mode))
     sys.exit(batch.run([[case]], directory, workers=1))

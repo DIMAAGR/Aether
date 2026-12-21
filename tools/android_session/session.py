@@ -620,6 +620,12 @@ def supervise_ui(control, driver, framework, logs, peer, user, ready, serial, ar
                         # verify_activity checked the historical fixture payload
                         # and certificate; it has no admitted visual catalog row.
                         env["AETHER_TEST_ACTIVITY_PROBE_INSTALLED_HASH"] = digest
+                        if LAB and os.getenv("AETHER_TEST_OWN_JNI_INVENTORY") == "1":
+                            pins = dict((name, sha) for sha, name in map(str.split,
+                                        (ROOT / "tests/fixtures/activity-probe-denials/sha256.lock").read_text().splitlines()))
+                            if digest != pins["signed"]:
+                                raise RuntimeError("JNI inventory requires the own denial APK")
+                            env["AETHER_TEST_OWN_JNI_INVENTORY"] = "1"
                 else:
                     env["AETHER_TEST_SYSTEM_UI_SEQUENCE"] = str(seq)
                 env.update(role_env)

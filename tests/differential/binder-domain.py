@@ -519,9 +519,22 @@ def main():
     if args.reference_properties:
         reference_properties(args.logs)
         return
+    jni_inventory = os.getenv("AETHER_TEST_OWN_JNI_INVENTORY") == "1"
+    if jni_inventory:
+        pins = {name: digest for digest, name in map(str.split,
+                (ROOT / "tests/fixtures/activity-probe-denials/sha256.lock").read_text().splitlines())}
+        owned = ROOT / "target/differential/aet169-denials-interrupt-volume-20261221-090615-e8cb76405d"
+        if (not args.launch_activity or args.launch_activity[1] != pins["signed"]
+                or args.launch_mode != "direct" or not args.reopen_users or args.prepare_user
+                or args.keystore != "reopen" or not args.user_store
+                or args.user_store.resolve() != owned.resolve()
+                or os.getenv("AETHER_TEST_OWN_SHUTDOWN_INTERRUPT") == "1"):
+            parser.error("JNI inventory requires the own warmed denial fixture")
     driver = runpy.run_path(str(HERE / "art-high-heap-bench.py"))["driver"](
         keystore=bool(args.keystore),
-        recovery_fault=args.prepare_user and os.getenv("AETHER_TEST_RECOVERY_FAULT") == "1", diagnostics=bool(args.property_power_denial) or os.getenv("AETHER_TEST_OWN_SHUTDOWN_INTERRUPT") == "1")
+        recovery_fault=args.prepare_user and os.getenv("AETHER_TEST_RECOVERY_FAULT") == "1",
+        diagnostics=bool(args.property_power_denial) or jni_inventory
+        or os.getenv("AETHER_TEST_OWN_SHUTDOWN_INTERRUPT") == "1")
     if args.property_power_denial:
         property_power_denial(driver, args.logs, args.property_power_denial)
         return

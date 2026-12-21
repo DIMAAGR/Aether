@@ -2247,6 +2247,16 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             format!("art-disabled={disabled}"),
         )
     });
+    let verbose = if cfg!(feature = "runner-diagnostics")
+        && (server_bootstrap_probe || historical_app)
+        && std::env::var_os("AETHER_TEST_OWN_JNI_INVENTORY")
+            .as_deref()
+            .is_some_and(|value| value == "1")
+    {
+        "-verbose:gc,image,heap,jni"
+    } else {
+        "-verbose:gc,image,heap"
+    };
     let mut art_argv = vec![
         art_entry,
         "-Xint",
@@ -2255,7 +2265,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
         "-Ximage:/data/local/tmp/aether-diff/no-boot.art",
         boot_class_path,
         "-Xuse-stderr-logger",
-        "-verbose:gc,image,heap",
+        verbose,
         "-cp",
         if installer { INSTALL_CLIENT } else { dex },
         if installer {
