@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Reference connectivity module identity (21/12/2026)
+
+[G11.8c](../../tasks/evidencias/169/hibrido-g11.md#g118c--fronteira-de-identidade-e-ativação-dos-módulos-de-rede-2112-investigação) read-only dedicated AVD reference 1/1 (`040316.BLRRodcw`), UID1073, stable process `com.android.networkstack.process`, correct two connector components and third shared-UID CellBroadcastService package. AVD stopped. Runtime admission, process isolation and API dependencies remain open.
+
 ### AET-169 · Actual UiMode callback registration and Parcel (21/12/2026)
 
 [R4 reference](../../tasks/evidencias/169/uimode-g10.md#r4--objeto-binder-de-callback-e-parcel-oneway-real-planejamento-2112) passed with own Binder callback (`035828.Yw84hhTG`, 1/1). Request header 72 bytes, 28-byte Binder object span, void reply, one ONEWAY callback code 1 flags 0x11 UID 1000 carrying 0.5. Original contrast restored and own APK removed. 5 parser controls and both R3/R4 Rust wire replays passed, both Clippy profiles. Initial flags-oracle failure preserved. QuickCore callback custody and admitted consumer pending.

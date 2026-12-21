@@ -105,6 +105,8 @@ Regra aplicada: nenhuma biblioteca Android nova entra antes da comparação com 
 
 **G11.13ab/G11.14c:** a [referência API35](evidencias/169/hibrido-g11.md#g1113ab--referência-da-declaração-de-manutenção-appsearch-2112-planejamento) comprova manutenção ausente, job desconhecido, mesma exceção capturada. O manifesto gerenciado agora declara essa única ausência de componente; o verificador retém o diagnóstico e só reconcilia causa idêntica na imagem fixada, erro diferente e fatal continuam reprovação. 12/4/5 controles, replay dos quatro PIDs e da referência. Network Stack/Tethering ainda impedem saúde G11 completa.
 
+**G11.8c:** [identidade dos módulos de conectividade](evidencias/169/hibrido-g11.md#g118c--fronteira-de-identidade-e-ativação-dos-módulos-de-rede-2112-investigação) 1/1 referência `040316.BLRRodcw`, mesmo UID1073 e processo network_stack dos serviços esperados, terceiro pacote CellBroadcastService no grupo. Falhas de bind do original ainda não resolvidas, sem concessão de capacidade ou implantação compartilhada.
+
 ## Hipóteses
 
 - H1. Parte dos serviços acima não tem consumidor nos aplicativos do catálogo (AET-154). Eles podem ser iniciados sob demanda pelo QGK (Gate IN no primeiro consumidor) sem mudar a compatibilidade externa.
