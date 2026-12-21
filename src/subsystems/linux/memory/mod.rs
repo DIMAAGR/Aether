@@ -464,34 +464,23 @@ mod lookup_tests {
         assert!(!space.shared_file_word(page(6)));
     }
 
-    /// `cargo test --release --lib owned_lookup_cost -- --ignored --nocapture`
+    /// The measured cost of both searches is in AET-150.
     #[test]
-    #[ignore]
-    fn owned_lookup_cost() {
+    fn owned_lookup_agrees_with_a_linear_scan() {
         let mut space = AddressSpace::new();
         let base = 1usize << 32;
-        for i in 0..4096 {
+        // Every other page is mapped, so each probe sits on a boundary.
+        for i in 0..256 {
             let start = base + 2 * i * PAGE_SIZE;
             space.insert(start..start + PAGE_SIZE, Backing::Anonymous, None, None);
         }
-        let probes: Vec<usize> = (0..8192).map(|i| base + i * PAGE_SIZE).collect();
-        let time = |f: &dyn Fn(usize) -> bool| {
-            let begin = std::time::Instant::now();
-            let mut hits = 0;
-            for _ in 0..50 {
-                for &p in &probes {
-                    hits += usize::from(f(std::hint::black_box(p)));
-                }
+        for page in 0..=512 {
+            for address in [base + page * PAGE_SIZE - 1, base + page * PAGE_SIZE] {
+                let scan = space.owned.iter().any(|m| m.range.contains(&address));
+                assert_eq!(space.owns_page(address), scan, "{address:#x}");
             }
-            (
-                begin.elapsed().as_nanos() as f64 / (50.0 * probes.len() as f64),
-                hits,
-            )
-        };
-        let (binary, a) = time(&|p| space.owns_page(p));
-        let (scan, b) = time(&|p| space.owned.iter().any(|m| m.range.contains(&p)));
-        assert_eq!(a, b);
-        println!("owned_lookup_cost mappings=4096 binary_ns={binary:.1} linear_ns={scan:.1}");
+        }
+        assert!(space.owns_page(base) && !space.owns_page(base + PAGE_SIZE));
     }
 }
 

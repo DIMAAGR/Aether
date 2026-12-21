@@ -41,7 +41,7 @@ Fora do lote: a consulta Mach por página dentro de `accessible` (mantida, porqu
 - `binary_lookup_matches_the_linear_scan_through_inserts_and_removes`: 4000 inserções e remoções pseudoaleatórias e determinísticas (xorshift), com o invariante conferido a cada passo. A cada 50 passos, `mapping_at`, `owns_page` e `shared_file_word` são comparadas com a varredura linear em todas as páginas da faixa, inclusive lacunas, duas páginas antes do primeiro mapeamento e duas depois do último.
 - `remove_splits_only_the_mappings_it_meets`: faixa que corta mapeamentos nas duas pontas, remoção numa lacuna, remoção depois do último e remoção total.
 - `lookups_still_refuse_gaps_partial_ranges_file_words_and_the_tail`: controles negativos em endereços que o host não mapeia. Lacuna entre mapeamentos, endereço depois do último, faixa que entra numa lacuna, palavra de futex em mapeamento de arquivo e palavra depois do fim continuam recusados.
-- `owned_lookup_cost` (`#[ignore]`, release): com 4096 mapeamentos, 26,3 ns por consulta com a busca binária contra 3039,8 ns com a varredura linear.
+- `owned_lookup_cost` (`#[ignore]`, release): com 4096 mapeamentos, 26,3 ns por consulta com a busca binária contra 3039,8 ns com a varredura linear. Em 21/12 a medição saiu do `cargo test`, porque um teste ignorado reprova a contagem da M00. A igualdade entre as duas buscas virou o teste comum `owned_lookup_agrees_with_a_linear_scan`. Para medir de novo, usar a função no commit 12fc0ed1.
 
 **Matriz 44a: 52/52** (`tasks/evidencias/148/matrix.sh`, o passo `recovery` roda os testes novos). **Auditorias 44a: 11/11** (`tasks/evidencias/148/*44a.jsonl`). Confinamento de 11,8 a 14,7 ms, na faixa do 43a (uma amostra por sessão, só observação).
 
