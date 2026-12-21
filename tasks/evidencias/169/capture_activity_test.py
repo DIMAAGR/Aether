@@ -1,7 +1,7 @@
 """Offline checks for the post-draw Activity reference collector."""
 import unittest
 
-from capture_activity import launches, menu_presented, picker_image, picker_script
+from capture_activity import launches, menu_presented, picker_image, picker_script, return_image
 
 
 def pair(index):
@@ -32,6 +32,26 @@ class ActivityReference(unittest.TestCase):
                         [pause, ack, stop[:-8]], [pause, ack.replace("hex=0", "hex=f"), stop]):
             with self.assertRaises(ValueError):
                 launches(start + invalid, picker=True)
+
+    def test_return_requires_both_expression_checks_and_a_distinct_converter_frame(self):
+        output = """script step=2 match=07f808f10692fe1f frame=1 at_ms=1
+script step=3 tap x=134 y=1332 frame=1 at_ms=2
+script step=4 tap x=944 y=1944 frame=2 at_ms=3
+script step=5 tap x=404 y=1332 frame=3 at_ms=4
+script step=6 match=6d1baa8419e97255 frame=4 at_ms=5
+script step=7 snapshot=expression frame=4 at_ms=6
+script step=8 tap x=907 y=80 frame=4 at_ms=7
+script step=10 match=e69e9dfbe13b036b frame=5 at_ms=8
+script step=11 snapshot=converter frame=5 at_ms=9
+script step=12 tap x=74 y=80 frame=5 at_ms=10
+script step=14 match=6d1baa8419e97255 frame=6 at_ms=11
+script step=15 snapshot=returned frame=6 at_ms=12
+script complete steps=16 at_ms=13"""
+        self.assertTrue(return_image(output))
+        for before, after in [("frame=5", "frame=4"), ("frame=6", "frame=5"), ("step=14", "step=6"),
+                              ("step=6 match=6d", "step=6 match=7d"), ("step=14 match=6d", "step=14 match=7d"),
+                              ("x=74", "x=70"), ("script complete", "script failure")]:
+            self.assertFalse(return_image(output.replace(before, after)))
 
     def test_picker_steps_are_independent_lines(self):
         for direct in (False, True):

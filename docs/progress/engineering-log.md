@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-169 · Capture the Calculator return with an unfinished expression (20/12/2026)
+
+[Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). QuickCore showed 7+8 before and after the converter. Both the expression and full-screen PNG pairs were byte-identical. Nine collector tests passed. The session failed due to a priority exception. Evaluation to 15 is reserved for D.
+
 ### AET-169 · Complete outgoing buffer transactions without claiming presentation (20/12/2026)
 
 [Implementation and evidence](../../tasks/evidencias/169/vinculo-g12.md). QuickCore presented the converter after the hidden queue released frames 8–10. One activityStopped arrived. The session still failed on the independent priority exception. 45 tests and both Clippy profiles passed after cleanup.

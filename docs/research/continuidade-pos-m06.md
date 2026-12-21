@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+20/12 · **G12.4ay · Expressão preservada no retorno**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). Navegação observada com expressão preservada em df7b5e2b. Em D repetir separadamente menu e conversor com avaliação final e isolamento. Retomar os serviços por consumidor, mantendo a restrição de prioridade.
+
 20/12 · **G12.4ax · Primeira apresentação do conversor**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). Primeira imagem real de Unit converter. Coletar retorno à origem com expressão sem resultado.
 
 20/12 · **G12.4aw · Último layout antes de INVISIBLE**. [Evidência](../../tasks/evidencias/169/vinculo-g12.md). Investigar ciclo do último buffer da janela em segundo plano. Sem liberar acesso a cache de outra camada.

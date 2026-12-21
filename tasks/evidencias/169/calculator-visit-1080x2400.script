@@ -1,0 +1,22 @@
+# AET-169 G12.4ay. Calculator 1.4.0, drawable only. AET-118 input.
+# The original ruler and the converter header must match before navigation.
+wait 800
+match 867 40 80 80 07f808f10692fe1fd15d0314edbf507ebcfb75d6ffa5e674ee6d0ca10f54655e
+tap 134 1332
+tap 944 1944
+tap 404 1332
+match 0 480 1080 320 6d1baa8419e97255a1e6fa8d9256f7ef1d1b77db17a356e18d94a9bfde5fe54e
+snapshot expression
+tap 907 80
+wait 2000
+match 32 40 500 80 e69e9dfbe13b036b147b9c4a1ed7803a655e57611b566e58dc768c7c7f19f144
+snapshot converter
+tap 74 80
+wait 2000
+match 0 480 1080 320 6d1baa8419e97255a1e6fa8d9256f7ef1d1b77db17a356e18d94a9bfde5fe54e
+snapshot returned
+# Stage D only. Check the retained value by evaluating the expression.
+tap 944 2250
+match 0 480 1080 320 d547d649bdf0d2c2c10092705e115a2ef6f0f95dda7937f52e81edcd786483d8
+snapshot result
+close
