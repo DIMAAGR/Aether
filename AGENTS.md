@@ -21,6 +21,8 @@
 
 ## Investigação local e agentes
 
+No macOS, crie os HOME de teste e backups de launchers em diretório temporário privado ou sob `target/launchers.noindex/`. Preserve a extensão `.app` apenas durante a prova. Ao arquivar bundles persistentes de laboratório, use `.app.backup` para evitar duplicatas na busca do macOS. Nunca mova instalações pessoais como parte da limpeza de testes.
+
 A orientação vale para o agente principal e todos os subagentes. O [índice local](tools/context/README.md) é o ponto de partida para investigar código, documentação, contratos, ADRs, QGK, roadmap, tarefas, AOSP por tag e evidências elegíveis. Git, arquivos e documentação versionada permanecem oficiais.
 
 1. Na retomada consulte `ctx_resume` quando disponível. Execute `~/.local/share/aether-context-tools/bin/aether-context sync` na árvore ativa e confira a revisão, as alterações locais e a continuidade. Consulte `status` antes de indexar. Sincronize após mudanças ou antes de confiar em trabalho paralelo. Compartilhe árvore, revisão, rótulo, consultas e achados entre agentes. Cada agente recupera somente o recorte necessário. Não repita a carga integral.
