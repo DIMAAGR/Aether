@@ -6,7 +6,7 @@ O percentual de um marco é a fração das tarefas listadas para ele no [roadmap
 
 **Marco atual: M07 · Instalação e navegação local** — 17% (5 de 29 tarefas)
 
-Desenvolvimento do marco atual: 211 de 262 subtarefas marcadas (81%). Uma tarefa só conta como concluída depois da validação em lote e do aceite dos critérios, por isso os dois números diferem.
+Desenvolvimento do marco atual: 212 de 262 subtarefas marcadas (81%). Uma tarefa só conta como concluída depois da validação em lote e do aceite dos critérios, por isso os dois números diferem.
 
 | Marco | Progresso | Concluídas |
 | --- | --- | --- |
@@ -102,7 +102,7 @@ Desenvolvimento do marco atual: 211 de 262 subtarefas marcadas (81%). Uma tarefa
 
 ## M07 · Instalação e navegação local · 17%
 
-Subtarefas marcadas: 211 de 262 (81%).
+Subtarefas marcadas: 212 de 262 (81%).
 
 [ADR 092](docs/decisions/decisoes.md#adr-092--compatibilidade-e-otimização-por-coorte) · Otimizações e compatibilidade por [coorte](docs/roadmap/coortes-pos-m06.md). Acompanhar o contrato e a validação de cada [sucessora da AET-169](docs/roadmap/decomposicao-169.md).
 
@@ -113,7 +113,7 @@ O encerramento do M07 exige as tarefas e validações do marco e pelo menos [14 
 | [AET-172](tasks/172-navegacao-local.md) · Navegação local e ciclo da sessão | Em andamento · M07 · 0/5 subtarefas | [AET-169](tasks/169-quickcore-autoridade.md) |
 | [AET-045](tasks/045-expansao-apks-proprios.md) · Ampliar o conjunto de APKs de referência | Condicional · 0/2 subtarefas | [AET-041](tasks/041-conformance-upstream.md) |
 | [AET-062](tasks/062-admissao-apks-terceiros.md) · Validar a admissão de APKs de terceiros | Em andamento. [Instalação inativa 7/7](tasks/evidencias/062/instalacao-persistente-c.md); [identidade AETP2/verify](tasks/evidencias/062/identidade-instalacao-c.md) em C; [seletor 3E.1](tasks/evidencias/062/prova-instalada-plano.md#recorte-independente-3e1--seleção-de-perfil-no-driver) 1/1; [metadata 3E.2](tasks/evidencias/062/prova-instalada-plano.md#recorte-independente-proposto-3e2--prova-da-metadata-nas-consultas-de-pacote) 8/8 CLI; [commit/handoff](tasks/evidencias/062/prova-instalada-plano.md#recorte-c--fronteira-entre-commit-de-uso-e-handoff-2112) 3/3 controle de falha e reabertura · 4/5 subtarefas | [AET-045](tasks/045-expansao-apks-proprios.md), [AET-073](tasks/073-assinatura-apk.md) |
-| [AET-070](tasks/070-compatibilidade-apps-reais.md) · Validar fluxos de aplicativos Android reais | Condicional · 0/3 subtarefas | [AET-045](tasks/045-expansao-apks-proprios.md), [AET-050](tasks/050-flutter-apk-release.md), [AET-062](tasks/062-admissao-apks-terceiros.md) |
+| [AET-070](tasks/070-compatibilidade-apps-reais.md) · Validar fluxos de aplicativos Android reais | Condicional · 1/3 subtarefas | [AET-045](tasks/045-expansao-apks-proprios.md), [AET-050](tasks/050-flutter-apk-release.md), [AET-062](tasks/062-admissao-apks-terceiros.md) |
 | [AET-118](tasks/118-android-native-stabilization.md) · Validar e estabilizar aplicações Android nativas antes do Flutter | Em andamento nos controles próprios. Ampliação bloqueada · 0/4 subtarefas | [AET-130](tasks/130-consolidacao-qgk.md), [AET-062](tasks/062-admissao-apks-terceiros.md) |
 | [AET-154](tasks/154-catalogo-de-compatibilidade.md) · Catálogo progressivo de compatibilidade | Em andamento. Aberta. [Nove APKs na A6, cinco inspecionados](tasks/evidencias/154/catalogo.md), catálogo de 21 apps. [Plano de operações e admissão D/F](tasks/evidencias/154/plano-catalogo.md). Frente paralela, fora dos critérios de saída · 5/8 subtarefas | [AET-062](tasks/062-admissao-apks-terceiros.md), [AET-118](tasks/118-android-native-stabilization.md), [AET-149](tasks/149-confinamento-hospedado.md), [AET-153](tasks/153-mediaplayer-system-server.md) |
 | [AET-137](tasks/137-gestos.md) · Localizar a latência do Counter | Em andamento · 6/8 subtarefas | — |
