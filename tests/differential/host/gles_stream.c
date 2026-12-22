@@ -264,6 +264,116 @@ static void *upload_thread(void *share) {
     return &texture;
 }
 
+// The offscreen layers of Impeller: a multisampled target, resolved into a
+// texture with a blit, discarded, and sampled by the window. The same objects
+// serve every frame, so each one must show the new content.
+static void check_layers(EGLSurface surface, ANativeWindow *window) {
+    static const float quad[] = {-1, -1, 1, -1, -1, 1, 1, 1};
+    enum { LAYERS = 3, SIDE = 16 };
+    GLuint p = program("attribute vec2 position; varying vec2 uv;\n"
+                       "void main() { uv = position * .5 + .5; gl_Position = vec4(position, 0, 1); }",
+                       "precision mediump float; varying vec2 uv; uniform sampler2D image;\n"
+                       "void main() { gl_FragColor = texture2D(image, uv); }");
+    GLuint q = program("attribute vec2 position;\nvoid main() { gl_Position = vec4(position, 0, 1); }",
+                       "precision mediump float; uniform vec4 tint;\nvoid main() { gl_FragColor = tint; }");
+    GLuint color[LAYERS], depth[LAYERS], texture[LAYERS], from[LAYERS], to[LAYERS], vertices;
+    glGenBuffers(1, &vertices);
+    glBindBuffer(GL_ARRAY_BUFFER, vertices);
+    glBufferData(GL_ARRAY_BUFFER, sizeof(quad), quad, GL_STATIC_DRAW);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, NULL);
+    glEnableVertexAttribArray(0);
+    glGenRenderbuffers(LAYERS, color);
+    glGenRenderbuffers(LAYERS, depth);
+    glGenTextures(LAYERS, texture);
+    glGenFramebuffers(LAYERS, from);
+    glGenFramebuffers(LAYERS, to);
+    for (int i = 0; i < LAYERS; ++i) {
+        glBindRenderbuffer(GL_RENDERBUFFER, color[i]);
+        glRenderbufferStorageMultisample(GL_RENDERBUFFER, 4, GL_RGBA8, SIDE, SIDE);
+        glBindRenderbuffer(GL_RENDERBUFFER, depth[i]);
+        glRenderbufferStorageMultisample(GL_RENDERBUFFER, 4, GL_DEPTH24_STENCIL8, SIDE, SIDE);
+        glBindTexture(GL_TEXTURE_2D, texture[i]);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, SIDE, SIDE, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glBindFramebuffer(GL_FRAMEBUFFER, from[i]);
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, color[i]);
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depth[i]);
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_STENCIL_ATTACHMENT, GL_RENDERBUFFER, depth[i]);
+        CHECK(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
+        glBindFramebuffer(GL_FRAMEBUFFER, to[i]);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture[i], 0);
+        CHECK(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
+    }
+    static const unsigned int colors[] = {RED, GREEN, BLUE};
+    for (int frame = 0; frame < 6; ++frame) {
+        for (int i = 0; i < LAYERS; ++i) {
+            int c = (frame + i) % 3;
+            glBindFramebuffer(GL_FRAMEBUFFER, from[i]);
+            glViewport(0, 0, SIDE, SIDE);
+            glClearColor(0, 0, 0, 0);
+            glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+            glUseProgram(q);
+            glUniform4f(glGetUniformLocation(q, "tint"), c == 0, c == 1, c == 2, 1);
+            glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, from[i]);
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, to[i]);
+            glBlitFramebuffer(0, 0, SIDE, SIDE, 0, 0, SIDE, SIDE, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+            glBindFramebuffer(GL_FRAMEBUFFER, from[i]);
+            GLenum gone[] = {GL_COLOR_ATTACHMENT0, GL_DEPTH_ATTACHMENT, GL_STENCIL_ATTACHMENT};
+            glInvalidateFramebuffer(GL_FRAMEBUFFER, 3, gone);
+        }
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glClear(GL_COLOR_BUFFER_BIT);
+        glUseProgram(p);
+        for (int i = 0; i < LAYERS; ++i) {
+            glViewport(i * SIDE, 0, SIDE, SIDE);
+            glBindTexture(GL_TEXTURE_2D, texture[i]);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
+            glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        }
+        CHECK(eglSwapBuffers(d, surface));
+        for (int i = 0; i < LAYERS; ++i) {
+            unsigned int got = at(window, i * SIDE + 8, window->height - 8), want = colors[(frame + i) % 3];
+            if (got == want) continue;
+            fprintf(stderr, "frame %d layer %d: %#x, not %#x\n", frame, i, got, want);
+            exit(1);
+        }
+    }
+    // The same with the framebuffer bound during the change, with a name used
+    // again after its texture is gone, and with an array layer.
+    for (int round = 0; round < 3; ++round) {
+        GLenum kind = round == 2 ? GL_TEXTURE_2D_ARRAY : GL_TEXTURE_2D;
+        unsigned int pixel = 0;
+        glDeleteTextures(1, texture);
+        glGenTextures(1, texture);
+        glBindTexture(kind, texture[0]);
+        if (round == 2) glTexImage3D(kind, 0, GL_RGBA8, SIDE, SIDE, 2, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+        else glTexImage2D(kind, 0, GL_RGBA, SIDE, SIDE, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+        glBindFramebuffer(GL_FRAMEBUFFER, to[0]);
+        if (round == 2) glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, texture[0], 0, 1);
+        else glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, kind, texture[0], 0);
+        for (int step = 0; step < 3; ++step) {
+            glClearColor(step == 0, step == 1, step == 2, 1);
+            glClear(GL_COLOR_BUFFER_BIT);
+            glReadPixels(3, 3, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, &pixel);
+            CHECK(pixel == colors[step]);
+            glTexParameteri(kind, GL_TEXTURE_MAX_LEVEL, step);
+            NO_ERROR();
+        }
+        GLint level = 0;
+        glGetTexParameteriv(kind, GL_TEXTURE_MAX_LEVEL, &level);
+        CHECK(level == 2);
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glClearColor(0, 0, 1, 1);
+    glClear(GL_COLOR_BUFFER_BIT);
+    CHECK(eglSwapBuffers(d, surface));
+    NO_ERROR();
+}
+
 static double now(void) {
     struct timespec t;
     clock_gettime(CLOCK_MONOTONIC, &t);
@@ -313,6 +423,7 @@ int main(int argc, char **argv) {
     glClear(GL_COLOR_BUFFER_BIT);
     CHECK(eglSwapBuffers(d, s) && at(&window, 63, 19) == BLUE && at(&window, 0, 0) == BLUE);
 
+    check_layers(s, &window);
     pthread_t thread;
     void *texture;
     CHECK(!pthread_create(&thread, NULL, upload_thread, c) && !pthread_join(thread, &texture));

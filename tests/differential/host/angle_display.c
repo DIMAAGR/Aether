@@ -43,6 +43,7 @@ struct context {
     EGLContext handle;
     GLenum error; // refused before reaching ANGLE
     GLuint scratch[SCRATCH]; // vertices per attribute, then indices
+    unsigned int group; // contexts that share their textures
 };
 struct surface {
     EGLSurface handle;
@@ -260,6 +261,131 @@ static GLint integer(GLenum name) {
     GLint value = 0;
     gl.glGetIntegerv(name, &value);
     return value;
+}
+// ANGLE on Metal moves a texture to new storage when its base or maximum level
+// changes, and a framebuffer it was already attached to keeps drawing on the old
+// one: the texture shows its first content for good. Impeller sets the level
+// whenever it samples a layer. Attaching the texture again, as the app did,
+// joins both. Kept per context, since framebuffers are not shared.
+struct attachment {
+    struct context *owner;
+    GLuint framebuffer, texture;
+    GLenum point, face; // face 0: a layer of a texture
+    GLint level, layer;
+    int moved;
+};
+static struct attachment *attachments;
+static __typeof__(gl) angle; // the functions of ANGLE, below the ones that follow
+static size_t attachment_count, attachment_capacity;
+static int attachments_moved;
+
+static void detach_if(const struct context *owner, GLuint framebuffer, GLenum point, GLuint texture) {
+    for (size_t i = attachment_count; i--;) {
+        const struct attachment *a = &attachments[i];
+        if (texture ? a->owner->group == owner->group && a->texture == texture
+                    : a->owner == owner && (!framebuffer || a->framebuffer == framebuffer) && (!point || a->point == point))
+            attachments[i] = attachments[--attachment_count];
+    }
+}
+static GLuint framebuffer_of(GLenum target) {
+    return integer(target == GL_READ_FRAMEBUFFER ? GL_READ_FRAMEBUFFER_BINDING : GL_DRAW_FRAMEBUFFER_BINDING);
+}
+static void attach(GLenum target, GLenum point, GLenum face, GLuint texture, GLint level, GLint layer) {
+    GLuint framebuffer = framebuffer_of(target);
+    if (!framebuffer) return;
+    if (point == GL_DEPTH_STENCIL_ATTACHMENT) {
+        attach(target, GL_DEPTH_ATTACHMENT, face, texture, level, layer);
+        attach(target, GL_STENCIL_ATTACHMENT, face, texture, level, layer);
+        return;
+    }
+    detach_if(current, framebuffer, point, 0);
+    if (!texture) return;
+    if (attachment_count == attachment_capacity) {
+        size_t capacity = attachment_capacity ? attachment_capacity * 2 : 64;
+        struct attachment *grown = realloc(attachments, capacity * sizeof(*grown));
+        if (!grown) return;
+        attachments = grown;
+        attachment_capacity = capacity;
+    }
+    attachments[attachment_count++] = (struct attachment){current, framebuffer, texture, point, face, level, layer, 0};
+}
+static void join_attachments(GLenum target) {
+    if (!attachments_moved) return;
+    GLuint framebuffer = framebuffer_of(target);
+    for (size_t i = 0; framebuffer && i < attachment_count; ++i) {
+        struct attachment *a = &attachments[i];
+        if (!a->moved || a->owner != current || a->framebuffer != framebuffer) continue;
+        GLint attached = 0, kind = 0;
+        gl.glGetFramebufferAttachmentParameteriv(target, a->point, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE, &kind);
+        if (kind == GL_TEXTURE)
+            gl.glGetFramebufferAttachmentParameteriv(target, a->point, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME, &attached);
+        a->moved = 0;
+        --attachments_moved;
+        if ((GLuint)attached != a->texture) continue; // the app's own call had failed
+        if (a->face) angle.glFramebufferTexture2D(target, a->point, a->face, a->texture, a->level);
+        else angle.glFramebufferTextureLayer(target, a->point, a->texture, a->level, a->layer);
+    }
+}
+static void count_moved(void) {
+    attachments_moved = 0;
+    for (size_t i = 0; i < attachment_count; ++i) attachments_moved += attachments[i].moved;
+}
+static GLint level_of(GLenum target, GLenum name) {
+    GLint value = 0;
+    if (name == GL_TEXTURE_BASE_LEVEL || name == GL_TEXTURE_MAX_LEVEL) gl.glGetTexParameteriv(target, name, &value);
+    return value;
+}
+static void levels_changed(GLenum target) {
+    GLuint texture = integer(target == GL_TEXTURE_2D ? GL_TEXTURE_BINDING_2D : target == GL_TEXTURE_3D ? GL_TEXTURE_BINDING_3D
+        : target == GL_TEXTURE_2D_ARRAY ? GL_TEXTURE_BINDING_2D_ARRAY : GL_TEXTURE_BINDING_CUBE_MAP);
+    for (size_t i = 0; texture && i < attachment_count; ++i)
+        if (attachments[i].owner->group == current->group && attachments[i].texture == texture) attachments[i].moved = 1;
+    count_moved();
+    join_attachments(GL_DRAW_FRAMEBUFFER);
+    join_attachments(GL_READ_FRAMEBUFFER);
+}
+
+// The generated commands reach ANGLE through these.
+#define PARAMETER(name, type) static void follow_##name(GLenum target, GLenum which, type value) { \
+    GLint before = level_of(target, which); \
+    angle.name(target, which, value); \
+    if (level_of(target, which) != before) levels_changed(target); }
+PARAMETER(glTexParameteri, GLint)
+PARAMETER(glTexParameterf, GLfloat)
+PARAMETER(glTexParameteriv, const GLint *)
+PARAMETER(glTexParameterfv, const GLfloat *)
+static void follow_glFramebufferTexture2D(GLenum target, GLenum point, GLenum face, GLuint texture, GLint level) {
+    angle.glFramebufferTexture2D(target, point, face, texture, level);
+    attach(target, point, face, texture, level, 0);
+}
+static void follow_glFramebufferTextureLayer(GLenum target, GLenum point, GLuint texture, GLint level, GLint layer) {
+    angle.glFramebufferTextureLayer(target, point, texture, level, layer);
+    attach(target, point, 0, texture, level, layer);
+}
+static void follow_glFramebufferRenderbuffer(GLenum target, GLenum point, GLenum kind, GLuint renderbuffer) {
+    angle.glFramebufferRenderbuffer(target, point, kind, renderbuffer);
+    attach(target, point, 0, 0, 0, 0);
+}
+static void follow_glBindFramebuffer(GLenum target, GLuint framebuffer) {
+    angle.glBindFramebuffer(target, framebuffer);
+    join_attachments(target);
+}
+static void follow_glDeleteFramebuffers(GLsizei n, const GLuint *names) {
+    angle.glDeleteFramebuffers(n, names);
+    for (GLsizei i = 0; i < n; ++i) if (names[i]) detach_if(current, names[i], 0, 0);
+    count_moved();
+}
+static void follow_glDeleteTextures(GLsizei n, const GLuint *names) {
+    angle.glDeleteTextures(n, names);
+    for (GLsizei i = 0; i < n; ++i) if (names[i]) detach_if(current, 0, 0, names[i]);
+    count_moved();
+}
+static void follow_attachments(void) {
+    angle = gl;
+#define FOLLOW(name) gl.name = follow_##name;
+    FOLLOW(glTexParameteri) FOLLOW(glTexParameterf) FOLLOW(glTexParameteriv) FOLLOW(glTexParameterfv)
+    FOLLOW(glFramebufferTexture2D) FOLLOW(glFramebufferTextureLayer) FOLLOW(glFramebufferRenderbuffer)
+    FOLLOW(glBindFramebuffer) FOLLOW(glDeleteFramebuffers) FOLLOW(glDeleteTextures)
 }
 static int reject(void) {
     if (!current->error) current->error = GL_INVALID_OPERATION;
@@ -600,6 +726,11 @@ static int select_objects(unsigned int context, unsigned int draw, unsigned int 
     if (!p_eglMakeCurrent(display, d, r, c ? c->handle : EGL_NO_CONTEXT)) return 0;
     bound = (struct batch){0, context, draw, read};
     current = c;
+    if (c) {
+        // Another context of the group may have moved a texture in use here.
+        join_attachments(GL_DRAW_FRAMEBUFFER);
+        join_attachments(GL_READ_FRAMEBUFFER);
+    }
     return 1;
 }
 
@@ -698,7 +829,8 @@ static int display_command(unsigned int op) {
             EGLContext c = p_eglCreateContext(display, config < 0 ? NULL : configs[config],
                                               share ? contexts[share - 1].handle : EGL_NO_CONTEXT, attributes);
             if (!c) return two(p_eglGetError(), 0);
-            contexts[id] = (struct context){.handle = c};
+            static unsigned int groups;
+            contexts[id] = (struct context){.handle = c, .group = share ? contexts[share - 1].group : ++groups};
             return two(EGL_SUCCESS, id + 1);
         }
         case OP_CREATE_SURFACE: {
@@ -720,6 +852,8 @@ static int display_command(unsigned int op) {
             if (!in_done() || !id || id > CONTEXTS || !contexts[id - 1].handle) return refuse();
             if (bound.context == id && !select_objects(0, 0, 0)) return refuse();
             p_eglDestroyContext(display, contexts[id - 1].handle);
+            detach_if(&contexts[id - 1], 0, 0, 0);
+            count_moved();
             contexts[id - 1] = (struct context){0};
             return 1;
         }
@@ -873,6 +1007,7 @@ int main(int argc, char **argv) {
     int status = load();
     if (status) return status;
     if (channel < 0) return self_test();
+    follow_attachments();
     if (cache_directory) open_cache();
     if (!confine()) return 8;
     return serve(channel);
