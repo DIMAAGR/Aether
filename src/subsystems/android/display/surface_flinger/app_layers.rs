@@ -528,7 +528,13 @@ impl AppLayers {
             }
             items.push(item);
         }
-        self.dirty = false;
+        // A frame behind the one just latched waits for the next image, and
+        // nothing else may ever ask for it.
+        self.dirty = tree.iter().any(|drawn| {
+            self.layers
+                .get(&drawn.id)
+                .is_some_and(|layer| !layer.queued.is_empty())
+        });
         let [w, h] = size;
         let stride = (w + 3) & !3;
         // Premultiplied pixels over the black display are their own colour.
@@ -858,6 +864,12 @@ mod tests {
                 released += sent.iter().filter(|(_, code, _)| *code == 2).count();
                 let shown = &layers.layers[&id(5)].shown.as_ref().unwrap().0;
                 assert_eq!(shown.number, number);
+                // The image of this frame asks for the next one, and only then.
+                let (window, _) = image([4, 4], 1, 9, |_, _| 0);
+                layers
+                    .compose(id(2), &[drawn(5), drawn(2)], &window)
+                    .unwrap();
+                assert_eq!(layers.dirty(), keep && number < 3);
             }
             assert_eq!(released, 2);
             assert!(layers.waiting().next().is_none());
