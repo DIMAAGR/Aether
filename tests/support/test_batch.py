@@ -37,10 +37,11 @@ class Storage(unittest.TestCase):
             apex.chmod(0o555)
             (other.parent / "20261216-120000-eeeeeeeeee").symlink_to(other)
             store.prune(root)
-            # The mark no longer holds a batch, and an unfinished one may be running.
+            # The mark no longer holds a batch. The ten newest stay, whatever their state,
+            # and past them only one that may still be running.
             self.assertFalse(paths[0].exists())
             self.assertTrue(paths[1].exists() and other.exists())
-            self.assertEqual(len(store.runs(root)), 12)
+            self.assertEqual(len(store.runs(root)), store.LIMIT + 1)
             named = root / "suites/aet-168/20261219-104638-sample"
             named.mkdir(parents=True)
             self.assertIn(named, store.runs(root))

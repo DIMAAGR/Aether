@@ -70,10 +70,12 @@ def finished(path):
 
 
 def abandoned(path):
-    """A batch without an end that nothing has written to for a day."""
+    """A batch without an end that nothing has written to for a day, or for an hour when a script made it by hand."""
     events = path / "events.jsonl"
-    stamp = (events if events.is_file() else path).stat().st_mtime
-    return not finished(path) and time.time() - stamp > 86400
+    if events.is_file():
+        return not finished(path) and time.time() - events.stat().st_mtime > 86400
+    stamp = max(p.lstat().st_mtime for p in (path, *path.iterdir()))
+    return time.time() - stamp > 3600
 
 
 def failures(root):
@@ -115,13 +117,14 @@ def prune(root, completed=None):
         fcntl.flock(lock, fcntl.LOCK_EX)
         if completed is not None:
             collect(root, completed)
-        done = [p for p in runs(root) if p.parent != root and (finished(p) or abandoned(p))]
+        # Every batch counts. One still in use is the only one that stays past the limit.
+        old_runs = [p for p in runs(root) if p.parent != root][LIMIT:]
         # Interrupted deletes stay outside discovery and are retried under the same lock.
         trash = root / "suites/.expired"
         trash.mkdir(mode=0o700, exist_ok=True)
         if trash.is_symlink():
             raise ValueError("unsafe trash")
-        for old in done[LIMIT:]:
+        for old in (p for p in old_runs if finished(p) or abandoned(p)):
             old.rename(trash / old.name)
         for old in trash.iterdir():
             if DATED.fullmatch(old.name) and old.is_dir() and not old.is_symlink():
