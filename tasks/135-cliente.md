@@ -298,4 +298,13 @@ O UID trocado fica no teste unitário: o PackageManager real não devolve outro 
 
 [fixtures.py](evidencias/135/fixtures.py) preparou e abriu Hello, Input e Layout em ambientes descartáveis de SystemServer (`client-fixtures-20261222-112126`). O Counter abriu nas demais provas.
 
-**Processos e CPU.** Contagem por amostragem: 3 processos com ART no original, 2 com o cliente Rust, um único início do app em cada abertura. No build 21 o cliente ART gastou 495 a 776 ms de CPU até o despacho e o Rust, 5,8 a 6,8 ms. A CPU da sessão inteira ainda precisa de uma série com o Mac parado: o primeiro ensaio de 22/12 somou o próprio `ps` da amostragem e foi descartado. [client_pair.py](evidencias/135/client_pair.py) agora separa as duas coisas.
+**Processos e CPU.** Contagem por amostragem: 3 processos com ART no original, 2 com o cliente Rust, um único início do app em cada abertura. No build 21 o cliente ART gastou 495 a 776 ms de CPU até o despacho e o Rust, 5,8 a 6,8 ms.
+
+**CPU da sessão inteira.** [client_pair.py](evidencias/135/client_pair.py), lote `client-pair-20261222-150555`, evidência `run-20261222-150555.uv1k1O1Q`. Counter em SystemServer, cinco pares em ordem alternada, com os dois binários compilados do mesmo código. Pares com compilação ao lado foram repetidos (dois).
+
+| Cliente | CPU, mín. / mediana / máx. | Tempo, mín. / mediana / máx. |
+| --- | --- | --- |
+| ART original | 8,23 / 8,34 / 8,64 s | 8,43 / 8,95 / 10,47 s |
+| Rust | 7,86 / 8,01 / 8,08 s | 8,28 / 8,99 / 9,52 s |
+
+O cliente Rust gastou menos CPU nos cinco pares, de 0,16 a 0,69 s, e as faixas não se cruzam. O tempo de abertura não mudou de forma demonstrável. Os dois pares contaminados apontam o mesmo sentido. Três séries anteriores de 22/12 não contam: uma somava o `ps`, duas tiveram compilação ao lado sem marcação. Uma quarta parou no defeito de janela coberta corrigido na [AET-149](149-confinamento-hospedado.md). Só SystemServer foi medido. **Hybrid pendente.**

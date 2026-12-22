@@ -95,3 +95,18 @@ Pedido do mantenedor: o clique no Counter (e a digitação) demora a aparecer. P
 - p95 de clique menor nos dois regimes (clique imediato e espaçado).
 - Zero apresentação redundante em 30 s estáticos.
 - Matriz da AET-148 integral.
+
+## Counter em QuickCore · 22/12/2026
+
+[quickcore_clicks.py](evidencias/137/quickcore_clicks.py): três sessões por tipo, 20 cliques por sessão, alternando clique espaçado (300 ms de toque, 700 ms de pausa) e imediato. Nas duas séries, 0 a 20 em ordem, uma janela e um recibo positivo por número. Tempos do DOWN até a tela, em ms.
+
+| Série | Tipo | Mediana | p95 | Máximo | Observação |
+|---|---|---:|---:|---:|---|
+| `quickcore-clicks-20261222-125652` | espaçado | 37,3 | 50,3 | 70,5 | compilação ao lado no fim da terceira sessão |
+| | imediato | 39,9 | 104,8 | 167,9 | compilação ao lado na terceira sessão (mediana 72,6) |
+| `quickcore-clicks-20261222-150438` | espaçado | 42,0 | 313,8 | 562,9 | sem compilação. A primeira sessão concentra a cauda |
+| | imediato | 40,3 | 141,9 | 185,5 | sem compilação |
+
+- **Onde está o tempo.** Quase todo entre soltar o dedo e a chegada do quadro com o número novo. Submissão até a tela: mediana de 7 ms, p95 de 12 a 17 ms.
+- **Primeiro clique.** Na segunda série é o mais lento em cinco das seis sessões, de 69 a 185 ms.
+- **Em aberto.** A primeira sessão espaçada da segunda série teve mediana de 72 ms e cauda até 563 ms, logo depois de outra prova e com carga 7 no Mac. A causa não foi atribuída. A S8 não fecha com esse p95. A próxima série registra carga e programas mais ativos por sessão.

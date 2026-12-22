@@ -6,9 +6,11 @@ The queue is from the finger going up to the arrival of the frame with the new n
 submission to the time on screen. Only the presenter's clock is used. Uses a disposable HOME.
 A session that loses the focus to another app before its first click measured nothing: it is printed and repeated,
 at most twice in the whole run. So is a session with a compiler running beside it. Any other failure ends the run.
+The load and the busiest programs before and after each session are printed, never used to drop it.
 """
 import json
 import math
+import os
 from pathlib import Path
 import re
 import statistics
@@ -62,6 +64,12 @@ def session(user, kind, turn):
     return rows
 
 
+def busy():
+    lines = subprocess.run(["ps", "-Aro", "pcpu=,comm="], capture_output=True, text=True, check=True).stdout.splitlines()
+    top = [(line.split(None, 1)[0], Path(line.split(None, 1)[1]).name) for line in lines[:3]]
+    return f"load={os.getloadavg()[0]:.1f} " + " ".join(f"{name}:{share}" for share, name in top)
+
+
 def at(values, share):
     return sorted(values)[math.ceil(share * len(values)) - 1]
 
@@ -73,7 +81,11 @@ with campaign.home(out) as user, window(20, 900), builds.watch(out / "builds.txt
         for kind in KINDS if turn % 2 == 0 else reversed(KINDS):
             while True:
                 start = compilers.quiet()
+                before = busy()
                 rows = session(user, kind, turn)
+                values = [r["total"] for r in rows]
+                print(f"  median={statistics.median(values):.1f} first={values[0]:.1f} max={max(values):.1f} ms · "
+                      f"before {before} · after {busy()}", flush=True)
                 if not compilers.beside(start):
                     break
                 print(kind, turn, "repeated: a compiler ran beside it", flush=True)
