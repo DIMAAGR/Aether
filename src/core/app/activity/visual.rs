@@ -332,6 +332,7 @@ fn open(
         );
     }
     drop(bytes);
+    android_state(&user_directory(&lease.root)?)?;
     let marks = match start {
         Some(start) => Some((start, uptime_ns()?)),
         None => None,
@@ -352,6 +353,18 @@ fn open(
         logs,
         Some(lease),
     )
+}
+
+/// QuickCore prepares a volume without the settings only SystemServer writes.
+/// Refuse it here, before any process, and leave the data as it is.
+fn android_state(user: &File) -> io::Result<()> {
+    match private_files::read_object(user, b"settings_system.xml", 1 << 20) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "os dados deste app foram preparados pelo QuickCore. Abra com --regime quickcore, ou use --ephemeral para testar outro regime",
+        )),
+        other => other.map(drop),
+    }
 }
 
 /// Retention is separate from lifecycle supervision and admission.
@@ -1066,4 +1079,24 @@ fn sealed_app_data_matches_the_installed_directories() -> io::Result<()> {
     assert!(count > 0);
     eprintln!("checked {count} installations");
     Ok(())
+}
+
+#[test]
+fn only_a_volume_with_android_settings_reaches_system_server() -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let path = std::env::temp_dir().join(format!("aether-regime-{}", std::process::id()));
+    fs::create_dir(&path)?;
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o700))?;
+    let user = File::open(&path)?;
+    let refused = android_state(&user).unwrap_err();
+    assert_eq!(refused.kind(), io::ErrorKind::Unsupported);
+    private_files::publish(&user, b"settings_system.xml", b"<settings/>", false)?;
+    android_state(&user)?;
+    fs::remove_file(path.join("settings_system.xml"))?;
+    std::os::unix::fs::symlink("/etc/hosts", path.join("settings_system.xml"))?;
+    assert_ne!(
+        android_state(&user).unwrap_err().kind(),
+        io::ErrorKind::Unsupported
+    );
+    fs::remove_dir_all(path)
 }

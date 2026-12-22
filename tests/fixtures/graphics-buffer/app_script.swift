@@ -23,6 +23,8 @@ private enum Step {
     case snapshot(String, panel: Bool)
     case wait(Int)
     case blur(Int)
+    case front(Int)
+    case minimize(Int)
     case close
 }
 
@@ -47,7 +49,9 @@ private func number(_ text: String, below limit: Int) -> Int? {
 /// `resize W H` (inside the original drawable, one full axis),
 /// `stretch W H` (the same change of the window, without waiting for the app),
 /// `wait MS` (up to 10000), `close`,
-/// `blur MS` (hide the Mac app, bring it back and take the keyboard again).
+/// `blur MS` (hide the Mac app, bring it back and take the keyboard again),
+/// `minimize MS` (send the window to the Dock and bring it back),
+/// `front MS` (after MS, take the keyboard back from another window, which stays open).
 /// Lines starting with `#` are comments. The last step closes.
 private func parse(_ text: String, width: Int, height: Int) -> [Step]? {
     var steps: [Step] = []
@@ -117,6 +121,12 @@ private func parse(_ text: String, width: Int, height: Int) -> [Step]? {
                   f[1].unicodeScalars.allSatisfy({ CharacterSet.lowercaseLetters.contains($0) && $0.isASCII
                       || ("0"..."9").contains(Character($0)) || $0 == "-" }) else { return nil }
             steps.append(.snapshot(f[1], panel: f[0] == "panel"))
+        case ("front", 2):
+            guard let ms = number(f[1], below: 10001), ms > 0 else { return nil }
+            steps.append(.front(ms))
+        case ("minimize", 2):
+            guard let ms = number(f[1], below: 10001), ms > 0 else { return nil }
+            steps.append(.minimize(ms))
         case ("wait", 2), ("blur", 2):
             guard let ms = number(f[1], below: 10001), ms > 0 else { return nil }
             steps.append(f[0] == "wait" ? .wait(ms) : .blur(ms))
@@ -185,6 +195,7 @@ final class AppScript {
     private var beforePanel: Data?
     private var reading = false
     private var resizePending = false
+    private var scale: CGFloat?
     private var ocrReady = false
     private lazy var ocr = DispatchQueue(label: "aether.app-script.ocr", qos: .userInitiated)
     private let directory = URL(fileURLWithPath: CommandLine.arguments[6], isDirectory: true)
@@ -273,6 +284,15 @@ final class AppScript {
         }
     }
 
+    /// Points of one drawable pixel before the first resize. Every step uses
+    /// it, so a smaller window can return to the size it had.
+    private func originalScale(_ view: NSView) -> CGFloat {
+        if let scale { return scale }
+        let first = min(view.bounds.width / CGFloat(size.width), view.bounds.height / CGFloat(size.height))
+        scale = first
+        return first
+    }
+
     private func arm() {
         let current = index
         DispatchQueue.main.asyncAfter(deadline: .now() + deadline) { [weak self] in
@@ -357,7 +377,7 @@ final class AppScript {
                 return
             case .stretch(let w, let h):
                 guard let view = window.contentView else { fail(window, "stretch step=\(step)"); return }
-                let scale = min(view.bounds.width / CGFloat(w), view.bounds.height / CGFloat(h))
+                let scale = originalScale(view)
                 window.setContentSize(CGSize(width: CGFloat(w) * scale, height: CGFloat(h) * scale))
                 print("script step=\(step) stretch=\(w)x\(h) frame=\(frame) at_ms=\(ms())")
                 advance(window)
@@ -370,7 +390,7 @@ final class AppScript {
                 } else {
                     guard NSApp.isActive, window.isVisible, window.isKeyWindow, let view = window.contentView,
                           image.width != w || image.height != h else { fail(window, "resize step=\(step)"); return }
-                    let scale = min(view.bounds.width / CGFloat(w), view.bounds.height / CGFloat(h))
+                    let scale = originalScale(view)
                     guard scale.isFinite, scale > 0 else { fail(window, "resize bounds step=\(step)"); return }
                     resizePending = true
                     unread = false
@@ -445,6 +465,46 @@ final class AppScript {
                         self.reading = false
                         guard lost, window.isKeyWindow else { self.fail(window, "blur step=\(step) lost=\(lost)"); return }
                         print("script step=\(step) blur=\(ms) at_ms=\(self.ms())")
+                        self.advance(window)
+                        self.run(window)
+                    }
+                }
+                return
+            case .minimize(let ms):
+                guard window.isKeyWindow, !window.isMiniaturized else { fail(window, "minimize step=\(step)"); return }
+                reading = true
+                window.miniaturize(nil)
+                DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(ms)) { [weak self, weak window] in
+                    guard let self, let window, !self.finished else { return }
+                    let docked = window.isMiniaturized
+                    window.deminiaturize(nil)
+                    NSApp.activate(ignoringOtherApps: true)
+                    window.makeKeyAndOrderFront(nil)
+                    // The Dock animation ends before the next step.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self, weak window] in
+                        guard let self, let window, !self.finished else { return }
+                        self.reading = false
+                        guard docked, !window.isMiniaturized, window.isKeyWindow else {
+                            self.fail(window, "minimize step=\(step) docked=\(docked)"); return
+                        }
+                        print("script step=\(step) minimize=\(ms) at_ms=\(self.ms())")
+                        self.advance(window)
+                        self.run(window)
+                    }
+                }
+                return
+            case .front(let ms):
+                reading = true
+                DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(ms)) { [weak self, weak window] in
+                    guard let self, let window, !self.finished else { return }
+                    let lost = !window.isKeyWindow
+                    NSApp.activate(ignoringOtherApps: true)
+                    window.makeKeyAndOrderFront(nil)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { [weak self, weak window] in
+                        guard let self, let window, !self.finished else { return }
+                        self.reading = false
+                        guard lost, window.isKeyWindow else { self.fail(window, "front step=\(step) lost=\(lost)"); return }
+                        print("script step=\(step) front=\(ms) at_ms=\(self.ms())")
                         self.advance(window)
                         self.run(window)
                     }

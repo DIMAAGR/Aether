@@ -102,7 +102,7 @@ pub(crate) fn run() -> ExitCode {
         return ExitCode::from(2);
     };
     match role.as_str() {
-        #[cfg(feature = "native-launch-client")]
+        #[cfg(feature = "keystore")]
         "launch-client" => {
             let [channel, digest] = rest else {
                 return ExitCode::from(2);

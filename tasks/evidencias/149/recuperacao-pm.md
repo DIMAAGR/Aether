@@ -21,3 +21,15 @@ Revisão durante C: além de nomes/modo, a decisão fria exige que o backup ABX 
 **Resultado C política de cache:** primeiro lote `055157.A4NJrSOM` 7/7, store `055207.MlV30skM` 6/6 + 1 ignorado, Clippy `055208.Po50L9yM`/`055211.DIX2esOr`; revisão ABX/codePath introduziu import AsFd faltante nos testes `055331.rCSJFUiI`/`055334.KeS0DNDd`/`055335.EZThK4gR`, corrigido e preservado. Final `055403.NbYae4dS` 8/8 + um ignorado (quadro de 9 estados, prova de conteúdo inválido e preservação fria, controles antigos), Clippy ambos `055413.pVuMqqfS`/`055416.1hS3R4Vs`. Exemplar Counter de 40a, teste ignorado explícito `055447.B6jgUgdO` 1/1: store aberto sob lock e identidade, todas as medidas/inodes autenticadas, backup ABX contém estado esperado do Counter e codePath igual ao InstalledCode; cache de framework existente com hash/time válidos, `framework_status` retorna ColdRecovery somente quando recebe código da abertura original, recusa o mesmo volume sem essa decisão, head byte-idêntico antes/depois. Sem escrita no exemplar. Confirmou o caminho exato da recusa antiga e o roteamento novo, ainda sem lançamento visual. Clippy final `055454.PEWpW6ax`, release keystore `055457.73DgalBn` exit0. QuickCore e Setup permanecem com pares estritos; nenhum estado ambíguo aceito. A abertura visual normal do Counter preservado/reinstalado e a M00 dependem da integração do lote, não executar o exemplar preservado para alterar evidência.
 
 Reprodução C: `python3 -B tasks/evidencias/169/services_activity.py hosted --variant denials --recovery-control` cria volume próprio e chama apenas o teste ignorado restrito a esse lote; requer APK/DEX de R6b e release keystore. `cargo test --features counter-audit --lib core::app::activity::package_cache::tests`, `cargo test --features counter-audit --lib subsystems::linux::verity::store::tests`. Com o exemplar histórico original local, `cargo test --features counter-audit --lib archived_counter_recovery_is_authentic_and_admitted -- --ignored --nocapture` é leitura autenticada do store/cache e não executa aplicativo. Reversão retira a classificação e o seletor de cache frio sem migração de estado.
+
+## Abertura visual do volume recuperado · 22/12/2026
+
+[recovered_opening.py](recovered_opening.py) prepara um ambiente SystemServer próprio num HOME descartável, deixa só o backup de `package-restrictions.xml` (o mesmo estado da falha 40a) e abre o Counter. Lote `recovered-opening-20261222-111236`, evidência `run-20261222-111236.TGZoIth4`:
+
+| Abertura | Recuperação autenticada | App aceito pelo ActivityManager |
+| --- | --- | --- |
+| Antes da interrupção (`activity-1eea072e…`) | não | sim |
+| Só com o backup (`activity-3abda6d4…`) | sim, cache frio | sim |
+| Depois (`activity-75dcc4f1…`) | não: o PackageManager refez o par | sim |
+
+Nenhuma linha fatal. O estágio é feito por `stage_disposable_restrictions_recovery`, que só aceita volume dentro de uma pasta temporária `aether-aet-*`.

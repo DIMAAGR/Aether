@@ -162,6 +162,14 @@ impl Queue {
         self.withdrawn_after.is_some()
     }
 
+    /// Whether a cached drawing agrees with the visibility of its window. A
+    /// covered window ends its presentation before WMS hides it, and the app
+    /// may draw until its pause. Those frames are returned, never shown: a
+    /// refused one would keep its buffer and block the app before the pause.
+    pub(super) fn draws_while(&self, hidden: bool) -> bool {
+        self.covered || hidden == self.withdrawn()
+    }
+
     // r1 Layer::releasePreviousBuffer and setTransactionCompletedListeners:
     // the producer still needs its buffers and completion callbacks when a
     // hidden layer is never latched. An offered frame must finish first.
@@ -258,6 +266,13 @@ impl Queue {
         }
     }
 
+    /// The app may still draw between the finish and its last pause, so an
+    /// offer can come back after the finish was sent. A repeated one holds
+    /// nothing and is refused.
+    fn accepts_covered(&self, serial: u32, panel: bool, finishing: bool) -> bool {
+        (self.closing || finishing) && self.holds_offer(serial, panel)
+    }
+
     fn offers_image(&self) -> bool {
         self.redraw || !self.frames.is_empty()
     }
@@ -269,6 +284,7 @@ impl Queue {
         id: scene::LayerId,
         mut send: impl FnMut(u32, u32, Parcel) -> io::Result<()>,
     ) -> io::Result<()> {
+        self.covered = true;
         let mut last = self.previous.map_or(0, |(_, number)| number);
         if std::mem::take(&mut self.redraw) {
             self.in_flight = None;
@@ -946,15 +962,11 @@ impl SurfaceFlinger<'_> {
         {
             if let Some(serial) = covered(message) {
                 // A close accepted from the preceding base covers its successor.
-                if !(queue.closing || self.finishing)
-                    || queue.finish_sent
-                    || !queue.holds_offer(serial, self.panel.busy())
-                {
+                if !queue.accepts_covered(serial, self.panel.busy(), self.finishing) {
                     return Err(io::ErrorKind::PermissionDenied.into());
                 }
                 queue.closing = true;
-                queue.covered = true;
-                queue.finish_sent = self.finishing;
+                queue.finish_sent |= self.finishing;
                 discard_producer(
                     producer,
                     &mut self.pending,
@@ -2169,7 +2181,9 @@ mod tests {
         assert_eq!(q.previous, Some((1, 1)));
         assert!(q.ready_to_finish() && !q.holds_offer(42, false));
         q.discard(layer, |_, _, _| panic!("duplicate")).unwrap();
-        // A late frame is accepted in order and returned without an offer.
+        // A late frame is accepted in order and returned without an offer,
+        // before and after WMS hides the window.
+        assert!(q.draws_while(false) && q.draws_while(true));
         assert!(q.check(&frame(4, 3)).is_err());
         q.enqueue(frame(4, 4), Some(&file)).unwrap();
         let mut returned = 0;
@@ -2179,6 +2193,14 @@ mod tests {
         })
         .unwrap();
         assert_eq!(returned, 1);
+    }
+
+    #[test]
+    fn only_a_covered_queue_draws_against_the_visibility_of_its_window() {
+        let mut q = Queue::new(&frame(1, 1), true, UID);
+        assert!(q.draws_while(false) && !q.draws_while(true));
+        q.withdraw();
+        assert!(!q.draws_while(false) && q.draws_while(true));
     }
 
     #[test]
@@ -2204,6 +2226,32 @@ mod tests {
         .unwrap();
         assert_eq!((returned, q.previous), (2, None));
         assert!(q.ready_to_finish());
+    }
+
+    #[test]
+    fn a_frame_drawn_after_the_finish_is_returned_without_another_finish() {
+        let layer = scene::LayerId::from_binder((1 << 32) + 1).unwrap();
+        let mut q = Queue::new(&frame(1, 1), true, UID);
+        q.previous = Some((1, 1));
+        q.released = true;
+        assert!(!q.accepts_covered(42, false, false));
+        q.closing = true;
+        assert!(q.ready_to_finish());
+        q.finish_sent = true;
+        q.enqueue(frame(2, 2), Some(&File::open("/dev/null").unwrap()))
+            .unwrap();
+        q.in_flight = Some(12);
+        q.serial = 42;
+        assert!(q.accepts_covered(42, false, false) && !q.accepts_covered(41, false, false));
+        let mut returned = 0;
+        q.discard(layer, |_, code, _| {
+            returned += u32::from(code == 2);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(returned, 1);
+        assert!(!q.accepts_covered(42, false, false), "returned twice");
+        assert!(!q.ready_to_finish(), "a second finish");
     }
 
     #[test]

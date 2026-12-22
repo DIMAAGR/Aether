@@ -205,13 +205,17 @@ impl Plan {
             .ok_or(io::ErrorKind::InvalidData)?;
         let mut command = Command::new(std::env::current_exe()?);
         let fd = process::inherit_private_fd(&mut command, endpoint.into());
-        let native = cfg!(feature = "native-launch-client") && self.step == Step::Launch;
+        let native = self.step == Step::Launch && !cfg!(feature = "art-launch-client");
         command.current_dir(root).env_clear().stdin(Stdio::piped());
         if native {
             command
                 .args(["__hosted", "launch-client"])
                 .arg(fd.to_string())
                 .arg(self.app.digest());
+            #[cfg(feature = "counter-audit")]
+            if let Some(fault) = std::env::var_os("AETHER_TEST_CLIENT_FAULT") {
+                command.env("AETHER_TEST_CLIENT_FAULT", fault);
+            }
         } else {
             command
                 .args([

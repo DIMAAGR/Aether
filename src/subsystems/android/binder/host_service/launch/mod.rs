@@ -1,8 +1,10 @@
-//! Experimental native shell client for the exact Android 15 visual fixture.
+//! Shell client that opens an app through the exact Android 15 profile.
 //! No package installation, user selection, component parsing or file access.
 use super::*;
 use crate::android::binder::FixturePrincipal;
 use std::{io::Read, os::unix::net::UnixStream};
+#[cfg(feature = "counter-audit")]
+mod fault;
 mod info;
 const PM: &str = "android.content.pm.IPackageManager";
 const AM: &str = "android.app.IActivityManager";
@@ -154,7 +156,11 @@ pub(crate) fn run(channel: UnixStream, pkg: &str, class: &str, cert: &[u8; 32]) 
         return Err(DENIED.into());
     }
     println!("direct: acquired package and activity");
+    #[cfg(feature = "counter-audit")]
+    let mut fault = fault::Fault::from_env()?;
     launch(pkg, class, cert, &mut std::io::stdin().lock(), |code, w| {
+        #[cfg(feature = "counter-audit")]
+        let w = fault.apply(code, w)?;
         let proxy = match code {
             11 | 169 => &pm,
             114 | 140 => &am,

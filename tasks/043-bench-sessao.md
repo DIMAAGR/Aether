@@ -88,3 +88,21 @@ Criar a linha de base da sessão, da primeira janela e do serviço mínimo.
 - [x] Comparar diagnósticos em ordem desligado, completo, completo, desligado. Release keystore, mesmo Counter e hold 3, /usr/bin/time -lp, tempos totais 12,66 / 12,25 / 13,56 / 15,26 s. Duas amostras por modo incluem encerramento. Não demonstram ganho nem custo causal. A variante sem log conserva a ausência de relógios adicionais.
 - [ ] Usar o mesmo gesto de AET-133 para separar fila de autorização, trabalho do InputManager e execução do callback. Nenhum contador de despachos distintos é throughput. Comparar a carga de coleta e as esperas por thread antes de mudar o transporte.
 - [ ] Validar reabertura, pressão de memória e longo repouso. Manter regressões de propriedade e a comparação com o Android. Um processo novo sobre instalação persistente não caracteriza cache de disco frio.
+
+### Counter em QuickCore · 22/12/2026
+
+[quickcore_open.py](evidencias/043/quickcore_open.py), lote `quickcore-open-20261222-123427`, evidência `run-20261222-123427.3dFl95ie`. Build 116 da branch com `counter-audit`, Mac de 8 GB, sem compilação em curso. A pressão de memória inicial era `Warning` em todas as aberturas. Sem falha nas 8 aberturas medidas.
+
+| Medida | Primeira abertura, volume novo (3) | Reabertura, mesmo volume (5) |
+|---|---|---|
+| CLI até Metal, mediana | 2.383 ms (1.999 a 2.469) | 2.220 ms (2.144 a 3.285) |
+| Processo e ART até attach, mediana | 1.260 ms (973 a 1.264) | 1.014 ms (949 a 1.805) |
+| Vínculo até finishAttach, mediana | 371 ms (368 a 379) | 365 ms (363 a 520) |
+| Encerramento, mediana | 115 ms (102 a 123) | 117 ms (90 a 192) |
+| Pico físico, mediana | 219 MiB (219 a 246) | 220 MiB (214 a 225) |
+| Repouso de 10 s, mediana | 146 MiB (142 a 155) | 145 MiB (143 a 149) |
+
+Em repouso por 20,1 s, os 7 processos somaram 0,15% de um núcleo, todo na janela. Os valores são do Counter próprio e o físico é o footprint do macOS, não comparável ao PSS Android.
+
+- **Limites.** Com cinco amostras o p95 é o máximo. As faixas dos dois grupos se sobrepõem, então não há diferença demonstrada entre volume novo e reabertura. Os caches do framework e do macOS já estavam prontos: nenhuma das duas é partida com disco frio.
+- **Continua aberto.** Disco frio, reabertura com ambiente ativo, latência IPC, tempo por quadro, wakeups e I/O por processo, repouso longo e a comparação com o Android. Nenhum item acima foi fechado por esta medição.

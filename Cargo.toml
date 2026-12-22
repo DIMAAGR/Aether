@@ -15,8 +15,9 @@ sha2 = "0.11.0"
 [features]
 # Custódia CryptoKit do perfil seletivo do SystemServer.
 keystore = []
-# AET-135: isolated Rust shell for the pinned visual launch profile only.
-native-launch-client = ["keystore"]
+# AET-135: open with the original ART shell client instead of the Rust one.
+# Laboratory control and way back. Never part of the public build.
+art-launch-client = ["keystore"]
 # Isolated Counter input/receipt audit. Never part of the public build.
 counter-audit = ["keystore"]
 # Differential fault injection for the isolated recovery fixture.

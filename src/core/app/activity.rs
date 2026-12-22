@@ -133,7 +133,7 @@ pub fn confine_worker() -> io::Result<Option<Duration>> {
     }
 }
 
-#[cfg(feature = "native-launch-client")]
+#[cfg(feature = "keystore")]
 #[doc(hidden)]
 pub fn launch_client(channel: UnixStream, digest: &str) -> io::Result<()> {
     let app = AdmittedApp::from_digest(digest).ok_or(io::ErrorKind::InvalidInput)?;

@@ -14,14 +14,14 @@ Aplicar o [protocolo comum e reversão](../docs/research/consolidacao-pos-m06.md
 
 ## Subtarefas
 
-Checklist derivado em 19/12/2026 dos critérios desta tarefa e dos resultados já registrados abaixo. Marcado só o que tem evidência no próprio arquivo. O texto original foi preservado. 5/8 concluídas.
+Checklist derivado em 19/12/2026 dos critérios desta tarefa e dos resultados já registrados abaixo. Marcado só o que tem evidência no próprio arquivo. O texto original foi preservado. 6/8 concluídas.
 
 - [x] S1. Primeiro cruzamento de clique imediato e espaçado (16/12).
 - [x] S2. Atribuir os 190 ms por trecho.
 - [x] S3. Clique até a tela no build 45 (18/12).
 - [x] S4. Travar o mais recente: implementado na [AET-143](143-quadros.md) (build 46).
 - [x] S5. Recibo antes da apresentação: implementado como liberação do exibido na trava do sucessor ([AET-143](143-quadros.md), build 47).
-- [ ] S6. Investigar os 32 ms de submissão até apresentação (`CAMetalLayer`).
+- [x] S6. Investigar os 32 ms de submissão até apresentação (`CAMetalLayer`): a espera era o vsync da layer. Sem ele em janela, a mediana caiu de 32–49 para 7,6 ms. A quantidade de drawables não teve efeito ([AET-152, build 49](152-latencia-de-interacao.md#build-49--lote-1-apresentação)).
 - [ ] S7. Repetir com interação física sem captura e com a referência Android.
 - [ ] S8. Aceite: 0 → 1 → 2 confirmado, mesma janela e PID, p50/p95 por trecho e menor p95 até o drawable em cada regime.
 
@@ -95,3 +95,18 @@ Pedido do mantenedor: o clique no Counter (e a digitação) demora a aparecer. P
 - p95 de clique menor nos dois regimes (clique imediato e espaçado).
 - Zero apresentação redundante em 30 s estáticos.
 - Matriz da AET-148 integral.
+
+## Counter em QuickCore · 22/12/2026
+
+[quickcore_clicks.py](evidencias/137/quickcore_clicks.py): três sessões por tipo, 20 cliques por sessão, alternando clique espaçado (300 ms de toque, 700 ms de pausa) e imediato. Nas duas séries, 0 a 20 em ordem, uma janela e um recibo positivo por número. Tempos do DOWN até a tela, em ms.
+
+| Série | Tipo | Mediana | p95 | Máximo | Observação |
+|---|---|---:|---:|---:|---|
+| `quickcore-clicks-20261222-125652` | espaçado | 37,3 | 50,3 | 70,5 | compilação ao lado no fim da terceira sessão |
+| | imediato | 39,9 | 104,8 | 167,9 | compilação ao lado na terceira sessão (mediana 72,6) |
+| `quickcore-clicks-20261222-150438` | espaçado | 42,0 | 313,8 | 562,9 | sem compilação. A primeira sessão concentra a cauda |
+| | imediato | 40,3 | 141,9 | 185,5 | sem compilação |
+
+- **Onde está o tempo.** Quase todo entre soltar o dedo e a chegada do quadro com o número novo. Submissão até a tela: mediana de 7 ms, p95 de 12 a 17 ms.
+- **Primeiro clique.** Na segunda série é o mais lento em cinco das seis sessões, de 69 a 185 ms.
+- **Em aberto.** A primeira sessão espaçada da segunda série teve mediana de 72 ms e cauda até 563 ms, logo depois de outra prova e com carga 7 no Mac. A causa não foi atribuída. A S8 não fecha com esse p95. A próxima série registra carga e programas mais ativos por sessão.

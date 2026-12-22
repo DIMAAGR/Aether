@@ -2,7 +2,7 @@
 //! participant of the session domain: the original Service Manager decides the
 //! registration and the broker attaches the authenticated caller to each call.
 pub(crate) mod artd;
-#[cfg(feature = "native-launch-client")]
+#[cfg(feature = "keystore")]
 pub(crate) mod launch;
 use super::{
     Delivery, Domain, Parcel, STRONG, WEAK,
