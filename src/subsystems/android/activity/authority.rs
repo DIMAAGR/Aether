@@ -99,6 +99,7 @@ const CHECK_PERMISSION_FOR_DEVICE: u32 = 257;
 const GET_INTENT_SENDER_WITH_FEATURE: u32 = 64;
 const CANCEL_INTENT_SENDER: u32 = 65;
 const GET_INFO_FOR_INTENT_SENDER: u32 = 66;
+const SEND_INTENT_SENDER: u32 = 207;
 // IActivityTaskManager.
 const START_ACTIVITY: u32 = 1;
 const GET_ACTIVITY_CLIENT_CONTROLLER: u32 = 17;
@@ -1265,6 +1266,12 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
                     "not the started app".into(),
                 ));
             }
+            (ACTIVITY_MANAGER_NODE, SEND_INTENT_SENDER) => {
+                request
+                    .interface(ACTIVITY_MANAGER)
+                    .map_err(|_| Refusal::Exception(EX_SECURITY, "interface".into()))?;
+                reply.i32(self.send_sender(&mut request)?);
+            }
             (ACTIVITY_MANAGER_NODE, code) if broadcasts::answers(code) => {
                 self.broadcast_call(call, &mut request, &mut reply)?;
             }
@@ -1431,6 +1438,26 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
     }
 }
 
+impl<A: App> ActivityAuthority<'_, A> {
+    /// What an alarm that is due asks for. One that cannot be delivered is
+    /// reported and does not come back.
+    fn fire_alarms(&mut self) -> io::Result<()> {
+        let Some(facades) = &mut self.facades else {
+            return Ok(());
+        };
+        if self.thread.is_none() {
+            return Ok(());
+        }
+        for sender in facades.due_alarms()? {
+            match self.send_pending(Some(sender), None, None) {
+                Ok(result) => eprintln!("alarm: fired result={result}"),
+                Err(Refusal::Exception(_, reason)) => eprintln!("alarm: not delivered: {reason}"),
+            }
+        }
+        Ok(())
+    }
+}
+
 impl<A: App> Service for ActivityAuthority<'_, A> {
     fn event_source(&mut self) -> io::Result<Option<HostEvent<'_>>> {
         self.start.check_display()?;
@@ -1497,6 +1524,16 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                 })?
         {
             deadline = Some(deadline.map_or(expiry, |limit| limit.min(expiry)));
+        }
+        self.fire_alarms()?;
+        if let Some(next) = self
+            .facades
+            .as_ref()
+            .map(|f| f.next_alarm())
+            .transpose()?
+            .flatten()
+        {
+            deadline = Some(deadline.map_or(next, |limit| limit.min(next)));
         }
         Ok(self
             .drain
@@ -1803,6 +1840,7 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                     | GET_INTENT_SENDER_WITH_FEATURE
                     | CANCEL_INTENT_SENDER
                     | GET_INFO_FOR_INTENT_SENDER
+                    | SEND_INTENT_SENDER
             ),
             ACTIVITY_TASK_MANAGER_NODE => {
                 matches!(code, START_ACTIVITY | GET_ACTIVITY_CLIENT_CONTROLLER)

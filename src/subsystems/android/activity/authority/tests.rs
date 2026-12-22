@@ -3639,3 +3639,69 @@ fn a_pending_intent_describes_its_creator_until_it_is_canceled() {
     let info = manage(&mut owner, GET_INFO_FOR_INTENT_SENDER, node);
     assert_eq!(result(&info), (0, 0));
 }
+
+#[test]
+fn a_pending_intent_reaches_the_receiver_or_service_it_names() {
+    const RECEIVER: &str = "dev.app.AlarmReceiver";
+    const SERVICE: &str = "dev.app.Ringer";
+    const ONE_SHOT: i32 = 1 << 30;
+    let recorder = Recorder::default();
+    let mut plan = captured_start();
+    let package = plan.bind.package_name.clone();
+    let manifest = &mut plan.packages.as_mut().unwrap().packages[0].manifest;
+    crate::android::package::permission_decl::test_receiver(manifest, RECEIVER, "ring");
+    crate::android::package::permission_decl::test_service(manifest, SERVICE, "play");
+    let mut owner = ActivityAuthority::new(&recorder, plan);
+    owner.thread = Some(THREAD);
+    owner.state = State::Resumed;
+    let make = |owner: &mut ActivityAuthority<'_, Recorder>, kind, class: &str, flags| {
+        let made = manage(owner, GET_INTENT_SENDER_WITH_FEATURE, |w, _| {
+            w.i32(kind).string(&package).i32(-1);
+            w.null_binder();
+            w.i32(-1).i32(9).i32(1).i32(1);
+            Intent {
+                component: Some((package.clone(), class.into())),
+                uri: Some((1, "alarm:7".into())),
+                content_user_hint: -2,
+                ..Default::default()
+            }
+            .write(w);
+            w.i32(1).i32(-1).i32(flags).i32(0).i32(0);
+        });
+        assert_eq!(result(&made).0, 0);
+    };
+    let send = |owner: &mut ActivityAuthority<'_, Recorder>, node: u64| {
+        let reply = manage(owner, SEND_INTENT_SENDER, |w, objects| {
+            w.handle(objects, THREAD);
+            push_binder(w, objects, node);
+            w.null_binder();
+            w.i32(0).i32(0).i32(-1);
+            w.null_binder();
+            w.i32(-1).i32(0);
+        });
+        let sent = std::mem::take(&mut *recorder.sent.borrow_mut());
+        (result(&reply), sent)
+    };
+    make(&mut owner, 1, RECEIVER, ONE_SHOT);
+    make(&mut owner, 5, SERVICE, 0);
+    make(&mut owner, 2, "dev.app.Main", 0);
+    let (reply, sent) = send(&mut owner, FIRST_SENDER_NODE);
+    assert_eq!((reply, sent.len()), ((0, 0), 1));
+    assert_eq!((sent[0].0, sent[0].1), (THREAD, 1));
+    let mut r = Reader::new(&sent[0].2.bytes);
+    r.interface(bind::DESCRIPTOR).unwrap();
+    assert_eq!(r.i32().unwrap(), 1);
+    let intent = Intent::read_activity(&mut r).unwrap();
+    assert_eq!(intent.component, Some((package.clone(), RECEIVER.into())));
+    assert_eq!(intent.uri, Some((1, "alarm:7".into())));
+    assert_eq!(r.i32().unwrap(), 1);
+    let info = ActivityInfo::read_from(&mut r).unwrap();
+    assert_eq!(info.component.item.name.as_deref(), Some(RECEIVER));
+    // It was good for a single use.
+    assert_eq!(send(&mut owner, FIRST_SENDER_NODE).0, (0, -96));
+    let (reply, sent) = send(&mut owner, FIRST_SENDER_NODE + 1);
+    let codes: Vec<u32> = sent.iter().map(|(_, code, _)| *code).collect();
+    assert_eq!((reply, codes), ((0, 0), vec![3, 8]));
+    let (reply, sent) = send(&mut owner, FIRST_SENDER_NODE + 2);
+    assert_eq!((reply.0, sent.len()), (EX_UNSUPPORTED_OPERATION, 0));
+}

@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-172 batch 9, build 114 (22 Dec 2026)
+
+A dialog under another one could no longer return its buffers, so the app ran out of them and hung until the window gave up closing. Fossify Clock failed that way and now closes cleanly in three runs out of three. An app can now send its own PendingIntents to its services and receivers, including the receivers in its manifest, and its alarms fire while it runs. Unit tests cover the delivery. No real app has fired an alarm yet: Fossify Clock first wants the notification permission and Clock You the exact alarm access, both in AET-182. Clock You counts down a timer, Calculator++ keeps its history across launches, and Unitto and CalcYou agree on temperatures. No app is Perfect yet. The suite passed 1067 tests with none failing and 24 ignored. M00 was not repeated. Evidence and limits: [AET-172, batch 9](../../tasks/172-navegacao-local.md#terceira-parte--build-114).
+
 ### AET-172 batch 9, build 113 (22 Dec 2026)
 
 Build 113 answers the services an app runs for itself. Services of the app start, bind, publish and stop inside its own process, and a receiver it registers gets the broadcasts it sends. Clock You runs and pauses its stopwatch, the converter of Unitto opens, and the new alarm and new timer dialogs of Fossify Clock no longer hang. Escape and Command-[ go back. The clock dialogs waited forever for the audio services, which now answer without any sound output. Fossify Clock still asks for the notification permission before it starts anything, and Music Player stops at the missing `media_session` service. No app is Perfect yet. The suite passed 1064 tests with none failing and 24 ignored. An earlier run beside Clippy failed two tests that wait for system events. M00 was not repeated. Evidence and limits: [AET-172, batch 9](../../tasks/172-navegacao-local.md#lote-9--apps-que-não-abriam-e-baterias-seguintes--build-113).

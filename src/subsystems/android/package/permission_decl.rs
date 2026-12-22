@@ -250,10 +250,22 @@ pub(crate) fn requested(
 /// Declare a private service with one filter, for the tests of its owner.
 #[cfg(test)]
 pub(crate) fn test_service(manifest: &mut Manifest, class: &str, action: &str) {
-    use super::manifest::{ServiceDeclaration, ServiceFilter};
     manifest.services += 1;
     manifest.declared.service_names.push(class.into());
-    (manifest.declared.private_services).push(ServiceDeclaration {
+    (manifest.declared.private_services).push(test_component(class, action));
+}
+
+/// The same for a receiver.
+#[cfg(test)]
+pub(crate) fn test_receiver(manifest: &mut Manifest, class: &str, action: &str) {
+    manifest.receivers += 1;
+    (manifest.declared.private_receivers).push(test_component(class, action));
+}
+
+#[cfg(test)]
+fn test_component(class: &str, action: &str) -> super::manifest::ServiceDeclaration {
+    use super::manifest::{ServiceDeclaration, ServiceFilter};
+    ServiceDeclaration {
         attributes: vec![Attribute {
             namespace: Some("http://schemas.android.com/apk/res/android".into()),
             name: "name".into(),
@@ -265,7 +277,7 @@ pub(crate) fn test_service(manifest: &mut Manifest, class: &str, action: &str) {
             actions: vec![action.into()],
             ..Default::default()
         }],
-    });
+    }
 }
 
 /// A manifest with permission requests and declarations, for the tests of

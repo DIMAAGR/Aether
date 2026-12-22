@@ -176,9 +176,8 @@ impl<A: App> ActivityAuthority<'_, A> {
                 self.own_name(request)?;
                 let _feature = request.nullable_string().map_err(malformed)?;
                 self.own_user(request)?;
-                match self.retrieve(&intent)? {
-                    Some(at) => {
-                        let class = self.start_service(at, intent)?;
+                match self.start_own_service(intent)? {
+                    Some(class) => {
                         reply.i32(1).string(&self.start.bind.package_name);
                         reply.string(&class);
                     }
@@ -402,6 +401,14 @@ impl<A: App> ActivityAuthority<'_, A> {
         });
         services.issued += 1;
         Ok(Some(services.live.len() - 1))
+    }
+
+    /// `startServiceLocked`: the class it started, or none that matches.
+    pub(super) fn start_own_service(&mut self, intent: Intent) -> Result<Option<String>, Refusal> {
+        match self.retrieve(&intent)? {
+            Some(at) => self.start_service(at, intent).map(Some),
+            None => Ok(None),
+        }
     }
 
     fn start_service(&mut self, at: usize, intent: Intent) -> Result<String, Refusal> {

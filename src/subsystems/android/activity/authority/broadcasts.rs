@@ -1,10 +1,12 @@
 //! `BroadcastController` inside the admitted app: a receiver it registers
-//! gets what the app itself sends. No other sender exists in the session.
+//! gets what the app itself sends, and so does one its manifest declares.
+//! No other sender exists in the session.
 use super::*;
 
 const REGISTER: u32 = 19;
 const UNREGISTER: u32 = 20;
 const SEND: u32 = 22;
+const SCHEDULE_RECEIVER: u32 = 1;
 const SCHEDULE_REGISTERED: u32 = 14;
 const MAX_RECEIVERS: usize = 1000;
 
@@ -183,16 +185,20 @@ impl<A: App> ActivityAuthority<'_, A> {
         if ordered || sticky || result_to.is_some() || !matches!(user, -2..=0) {
             return Err(unanswered("ordered, sticky or answered broadcast"));
         }
-        let own = &self.start.bind.package_name;
-        if intent
-            .package
-            .as_ref()
-            .is_some_and(|package| package != own)
+        self.deliver_broadcast(&intent, &required, &excluded)
+    }
+
+    pub(super) fn deliver_broadcast(
+        &mut self,
+        intent: &Intent,
+        required: &[String],
+        excluded: &[String],
+    ) -> Result<(), Refusal> {
+        const REGISTERED_ONLY: i32 = 0x4000_0000;
+        let own = |package: &String| *package == self.start.bind.package_name;
+        if !intent.package.as_ref().is_none_or(own)
+            || !(intent.component.as_ref()).is_none_or(|(package, _)| own(package))
         {
-            return Ok(());
-        }
-        if intent.component.is_some() {
-            eprintln!("broadcasts: a manifest receiver is not started yet");
             return Ok(());
         }
         let uid = self.start.uid;
@@ -204,8 +210,15 @@ impl<A: App> ActivityAuthority<'_, A> {
         if !required.iter().all(granted) || excluded.iter().any(granted) {
             return Ok(());
         }
+        let declared = match &self.start.packages {
+            Some(packages) if intent.flags & REGISTERED_ONLY == 0 => packages
+                .own_receivers(&self.start.bind.info, intent)
+                .map_err(|error| unanswered(error.to_string()))?,
+            _ => Vec::new(),
+        };
         let receivers: Vec<u32> = (self.broadcasts.0.iter())
-            .filter(|f| f.accepts(&intent) && f.permission.iter().all(granted))
+            .filter(|_| intent.component.is_none())
+            .filter(|f| f.accepts(intent) && f.permission.iter().all(granted))
             .map(|filter| filter.receiver)
             .collect();
         for receiver in receivers {
@@ -220,6 +233,26 @@ impl<A: App> ActivityAuthority<'_, A> {
             w.i32(0).i32(-1).i32(0).i32(0).i32(0).i32(1);
             w.i32(0).i32(PROCESS_STATE_TOP).i32(-1).i32(-1);
             self.send(SCHEDULE_REGISTERED, Parcel::new(w.bytes, objects))?;
+        }
+        for info in declared {
+            let class = info.component.item.name.clone().unwrap_or_default();
+            if info.component.process_name != self.start.bind.info.process_name {
+                eprintln!("broadcasts: receiver in another process");
+                continue;
+            }
+            let mut intent = intent.clone();
+            intent.component = Some((self.start.bind.package_name.clone(), class));
+            let mut w = Writer::default();
+            w.interface(bind::DESCRIPTOR).i32(1);
+            intent.write(&mut w);
+            w.i32(1);
+            info.write_to(&mut w);
+            w.i32(1);
+            self.start.bind.compat.write(&mut w);
+            // Result code, data and extras. Not ordered, no confirmation.
+            w.i32(0).i32(-1).i32(0).i32(0).i32(1);
+            w.i32(0).i32(PROCESS_STATE_TOP).i32(-1).i32(-1);
+            self.send(SCHEDULE_RECEIVER, Parcel::new(w.bytes, Vec::new()))?;
         }
         Ok(())
     }

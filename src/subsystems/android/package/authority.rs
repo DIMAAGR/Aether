@@ -229,6 +229,32 @@ impl PackageAuthority {
         Ok(None)
     }
 
+    /// The enabled receivers of the caller's own package for a broadcast it
+    /// sends: the one it names, or all whose filter accepts it.
+    pub(crate) fn own_receivers(
+        &self,
+        app: &parcel_info::ApplicationInfo,
+        intent: &crate::android::intent::Intent,
+    ) -> io::Result<Vec<parcel_info::ActivityInfo>> {
+        let denied = || io::Error::from(io::ErrorKind::PermissionDenied);
+        let uid = u32::try_from(app.uid).map_err(|_| denied())?;
+        let name = app.item.package_name.as_deref().ok_or_else(denied)?;
+        let manifest = &self.own(uid, name).map_err(|_| denied())?.manifest;
+        let classes = match (&intent.component, &intent.action) {
+            (Some((_, class)), _) => vec![class.clone()],
+            // A filter with data is never compared, so none is claimed.
+            (None, Some(action)) if intent.uri.is_none() && intent.mime_type.is_none() => {
+                app_info::accepting_receivers(manifest, action, &intent.categories)?
+            }
+            _ => Vec::new(),
+        };
+        let mut found = Vec::new();
+        for class in classes {
+            found.extend(app_info::receiver_info(manifest, app.clone(), &class)?);
+        }
+        Ok(found)
+    }
+
     /// `resolveService` and `queryIntentServices` over the caller's own
     /// package, the only one with services an app can see here.
     fn own_services(

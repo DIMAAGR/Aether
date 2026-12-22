@@ -143,6 +143,8 @@ pub(super) struct Declared {
     pub(super) service_names: Vec<String>,
     /// Every declared service, in manifest order.
     pub(super) private_services: Vec<ServiceDeclaration>,
+    /// Every declared receiver, in manifest order, in the same shape.
+    pub(super) private_receivers: Vec<ServiceDeclaration>,
     /// Every declared provider, in manifest order.
     pub(super) private_providers: Vec<ProviderDeclaration>,
     /// `<uses-permission>`, `<uses-permission-sdk-23>` and
@@ -234,9 +236,19 @@ impl Manifest {
 }
 
 impl Declared {
+    /// The service or receiver whose children are being read.
+    fn last_of(&mut self, tag: &str) -> Option<&mut ServiceDeclaration> {
+        match tag {
+            "service" => self.private_services.last_mut(),
+            "receiver" => self.private_receivers.last_mut(),
+            _ => None,
+        }
+    }
+
     fn service_references(&mut self) -> impl Iterator<Item = &mut Value> {
         self.private_services
             .iter_mut()
+            .chain(&mut self.private_receivers)
             .flat_map(|service| &mut service.attributes)
             .filter(|attribute| attribute.resource_id == Some(ENABLED.id))
             .map(|attribute| &mut attribute.value)
@@ -278,7 +290,7 @@ pub(super) struct ServiceDeclaration {
     pub(super) filters: Vec<ServiceFilter>,
 }
 
-/// One `<intent-filter>` of a service.
+/// One `<intent-filter>` of a service or receiver.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct ServiceFilter {
     pub(super) actions: Vec<String>,
@@ -442,8 +454,7 @@ fn parse_as(
                     }
                 }
                 if stack.len() == 3
-                    && parent == Some("service")
-                    && let Some(service) = manifest.declared.private_services.last_mut()
+                    && let Some(service) = parent.and_then(|tag| manifest.declared.last_of(tag))
                 {
                     match name.as_str() {
                         "meta-data" => service.metadata.push(attributes.clone()),
@@ -456,8 +467,7 @@ fn parse_as(
                 }
                 if stack.len() == 4
                     && parent == Some("intent-filter")
-                    && stack[2] == "service"
-                    && let Some(filter) = (manifest.declared.private_services.last_mut())
+                    && let Some(filter) = (manifest.declared.last_of(&stack[2]))
                         .and_then(|service| service.filters.last_mut())
                 {
                     match name.as_str() {
@@ -648,7 +658,13 @@ fn parse_as(
                                     out.clone_from(attributes);
                                 }
                             }
-                            _ => manifest.receivers += 1,
+                            _ => {
+                                manifest.receivers += 1;
+                                (manifest.declared.private_receivers).push(ServiceDeclaration {
+                                    attributes: attributes.clone(),
+                                    ..Default::default()
+                                });
+                            }
                         }
                     }
                     (Some("provider"), _) if capture_provider && stack.len() == 3 => {
