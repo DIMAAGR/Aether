@@ -284,6 +284,9 @@ pub(in super::super::super) fn show(
     if result.is_err() {
         // Advisory only. Never replace a supervision or ADR 084 failure.
         let _ = diagnostics::report_stack(logs, app.package());
+        if hold.record().is_some() {
+            return result.map_err(|error| diagnostics::benchmark_failure(logs, error));
+        }
     }
     result
 }

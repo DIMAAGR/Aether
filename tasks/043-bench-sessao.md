@@ -2,6 +2,8 @@
 
 **Marco de aceite** · [M07](../docs/roadmap/roadmap.md#provas-incrementais)
 
+**M07 · Falha de abertura em 21/12.** Na série exploratória do Notes, o build 109 registrou apenas `InvocationTargetException` na thread principal. Essa classe pode envolver outra exceção. Antes de remover os logs temporários de uma medição QuickCore que falhou, reaproveitar em `activity/diagnostics.rs` a leitura limitada do Aether Crash. Depois da saída dos processos, `presenter.rs` poderá acrescentar a classe da causa mais interna observada na primeira pilha. Preservar o erro original e a reprovação da amostra. Controlar mensagens privadas, segunda falha, arquivo ausente e pilha incompleta. Sem retenção adicional ou leitura no caminho de sucesso. Reverter retirando esse enriquecimento do erro.
+
 G12.2am · O tempo mínimo de dez segundos não basta para demonstrar repouso. No apresentador real emitir a confirmação do temporizador e detectar interação entregue, resize ao vivo e mudança de tela cheia, sem registrar o conteúdo da entrada. Preservar a geometria inicial de AppKit e animações do app. No supervisor, conferir a ordem até revogação e excluir sessão alterada. Controles de fechamento manual, inversão de eventos, recebimento de quadros durante espera e variação do layout inicial.
 
 G12.2al · Na CLI e no comparador de G, preservar nanossegundos das nove fases observáveis em cada amostra, conferir soma contra CLI → Metal e agregar cada coluna. Controlar truncamento, sinal, excesso e inclusão acidental de teardown. Sem alterar o supervisor ou repetir lançamentos na etapa C.

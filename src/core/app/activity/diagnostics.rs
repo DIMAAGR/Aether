@@ -407,6 +407,9 @@ fn stack_trace(input: impl BufRead) -> io::Result<Vec<String>> {
                 trace.push(java_failure_context(line).unwrap_or_else(|| kind.to_string()));
             }
         } else if let Some(cause) = line.strip_prefix("Caused by: ") {
+            if !raw.ends_with(b"\n") && !cause.contains(':') {
+                break;
+            }
             let class = cause.split(':').next().unwrap_or("");
             if class.is_empty()
                 || class.len() > 192
@@ -435,25 +438,77 @@ fn stack_trace(input: impl BufRead) -> io::Result<Vec<String>> {
     Ok(trace)
 }
 
+fn worker_trace(logs: &Path) -> io::Result<Vec<String>> {
+    stack_trace(BufReader::new(GuestLog::open(logs)?.file))
+}
+
+// Only correlate a nested cause with the same uncaught exception. A worker
+// log may also contain unrelated failures during teardown.
+pub(super) fn benchmark_failure(logs: &Path, failure: io::Error) -> io::Error {
+    let summary = failure.to_string();
+    if let Some((_, detail)) = summary.split_once(GuestLog::UNCAUGHT)
+        && let Ok(trace) = worker_trace(logs)
+        && let Some(first) = trace.first()
+        && detail.strip_prefix(" · ") == Some(first.as_str())
+        && let Some(cause) = trace
+            .iter()
+            .rev()
+            .find_map(|s| s.strip_prefix("Caused by: "))
+    {
+        return io::Error::new(
+            failure.kind(),
+            format!("{summary} · causa observada: {cause}"),
+        );
+    }
+    failure
+}
+
 pub(super) fn report_stack(logs: &Path, package: &str) -> io::Result<()> {
     if std::env::var("AETHER_LAUNCHER_CONTROL").as_deref() != Ok("1")
         || std::env::var("AETHER_LAUNCHER_PACKAGE").as_deref() != Ok(package)
     {
         return Ok(());
     }
-    let file = File::options()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(logs.join("activity-probe.stderr"))?;
-    if !file.metadata()?.is_file() {
-        return Err(io::ErrorKind::InvalidData.into());
-    }
-    let trace = stack_trace(BufReader::new(file))?;
+    let trace = worker_trace(logs)?;
     let mut output = io::stdout().lock();
     for line in trace {
         writeln!(output, "AETHER_STACK {line}")?;
     }
     output.flush()
+}
+
+#[test]
+fn benchmark_retains_only_the_matching_nested_cause() -> io::Result<()> {
+    let mut id = [0; 16];
+    crate::platforms::process::entropy(&mut id)?;
+    let dest = std::env::temp_dir().join(format!("logs-{:x}", u128::from_ne_bytes(id)));
+    let (scratch, _host) = Scratch::new(&dest)?;
+    std::fs::create_dir(&scratch.work)?;
+    let path = scratch.work.join("activity-probe.stderr");
+    let summary = format!(
+        "{} · java.lang.reflect.InvocationTargetException em main",
+        GuestLog::UNCAUGHT
+    );
+    let report = || benchmark_failure(&scratch.work, io::Error::other(summary.clone())).to_string();
+    assert_eq!(report(), summary);
+    let first = "Exception in thread \"main\" java.lang.reflect.InvocationTargetException\n";
+    for tail in [
+        "",
+        "Caused by: java.lang.Trunc",
+        "Caused by: private text\n",
+    ] {
+        fs::write(&path, format!("{first}{tail}"))?;
+        assert_eq!(report(), summary);
+    }
+    let causes = "Caused by: java.lang.RuntimeException: private\n\tat a.b.C.m(C.java:1)\nCaused by: java.lang.SecurityException: private\nException in thread \"late\" java.lang.Error\nCaused by: other.Error\n";
+    fs::write(&path, format!("{first}{causes}"))?;
+    assert_eq!(
+        report(),
+        format!("{summary} · causa observada: java.lang.SecurityException")
+    );
+    fs::write(&path, format!("{}{causes}", first.replace("main", "other")))?;
+    assert_eq!(report(), summary);
+    Ok(())
 }
 
 #[test]
