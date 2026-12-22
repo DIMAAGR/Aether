@@ -49,6 +49,54 @@ pub(super) fn with_path(
     Ok(-36)
 }
 
+/// The twelve extended attribute calls of an app. Its files have the label
+/// and nothing else, and keep nothing that it adds.
+pub(super) fn app_attributes(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
+    const LABEL: &[u8] = b"security.selinux";
+    const ENODATA: i64 = 61;
+    const EOPNOTSUPP: i64 = 95;
+    let answer = |label: Result<Option<Vec<u8>>, i64>, name: Option<&[u8]>| {
+        let label = match label {
+            Ok(label) => label,
+            Err(errno) => return Ok(errno),
+        };
+        match (number, name) {
+            // FUSE has no list here. It answers the label all the same.
+            (11..=13, _) if label.is_none() => Ok(-EOPNOTSUPP),
+            (11..=13, _) => copy_attribute(args[1] as usize, args[2], b"security.selinux\0"),
+            (8..=10, Some(LABEL)) => {
+                let label = label.unwrap_or_else(|| b"u:object_r:fuse:s0\0".to_vec());
+                copy_attribute(args[2] as usize, args[3], &label)
+            }
+            (8..=10, _) => Ok(-ENODATA),
+            (_, Some(LABEL)) => Ok(-EACCES),
+            _ => Ok(-EOPNOTSUPP),
+        }
+    };
+    let named = |name: Option<&[u8]>| {
+        if matches!(number, 7 | 10 | 13 | 16) {
+            let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+            let label = files
+                .volume_open_label(args[0] as i32)
+                .ok_or(Pending("xattr de descritor fora do volume"))?;
+            drop(files);
+            return answer(label, name);
+        }
+        with_path(args[0] as usize, -100, |path| {
+            let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+            let label = files
+                .volume_label(path)?
+                .ok_or(Pending("xattr fora do volume do app"))?;
+            drop(files);
+            answer(label, name)
+        })
+    };
+    if matches!(number, 11..=13) {
+        return named(None);
+    }
+    with_path(args[1] as usize, -100, |name| named(Some(name)))
+}
+
 /// Linux setxattr(XATTR_CREATE) and getxattr for UserDataPreparer.
 pub(super) fn user_serial(args: [u64; 6], create: bool) -> Result<i64, Pending> {
     let [path, key, address, size, flags, _] = args;
@@ -159,11 +207,19 @@ fn copy_attribute(address: usize, size: u64, value: &[u8]) -> Result<i64, Pendin
 
 // UnixFileSystem.setLastModifiedTime0 passes two explicit timestamps via utimes.
 pub(super) fn utimensat(args: [u64; 6]) -> Result<i64, Pending> {
-    if args[0] as i32 != -100 || args[1] == 0 || args[2] == 0 || args[3] as u32 != 0 {
+    // Paths of the volume never end in a link, so AT_SYMLINK_NOFOLLOW changes
+    // nothing. Without a path the call is futimens.
+    const NO_FOLLOW: u32 = 0x100;
+    let open_file = args[1] == 0;
+    if (args[0] as i32 != -100) != open_file || args[3] as u32 & !NO_FOLLOW != 0 {
         return Err(Pending("utimensat fora do perfil de utimes"));
     }
     let mut bytes = [0; 32];
-    {
+    if args[2] == 0 {
+        for nanos in [8, 24] {
+            bytes[nanos..nanos + 8].copy_from_slice(&UTIME_NOW.to_le_bytes());
+        }
+    } else {
         let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
         let address = args[2] as usize;
         if !space.accessible(address, bytes.len(), false)? || !copy::read(address, &mut bytes) {
@@ -174,6 +230,12 @@ pub(super) fn utimensat(args: [u64; 6]) -> Result<i64, Pending> {
         Ok(times) => times,
         Err(errno) => return Ok(errno),
     };
+    if open_file {
+        let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+        return files
+            .volume_set_open_times(args[0] as i32, times)
+            .ok_or(Pending("futimens fora do volume de dados"));
+    }
     with_path(args[1] as usize, -100, |path| {
         FILES
             .lock()
@@ -182,14 +244,22 @@ pub(super) fn utimensat(args: [u64; 6]) -> Result<i64, Pending> {
     })
 }
 
+const UTIME_NOW: i64 = 0x3fff_ffff;
+const UTIME_OMIT: i64 = 0x3fff_fffe;
+
 fn explicit_times(bytes: [u8; 32]) -> Result<Result<std::fs::FileTimes, i64>, Pending> {
     use std::time::{Duration, UNIX_EPOCH};
-    let mut times = [UNIX_EPOCH; 2];
+    let mut times = [None; 2];
     for (out, pair) in times.iter_mut().zip(bytes.chunks_exact(16)) {
         let seconds = i64::from_le_bytes(pair[..8].try_into().unwrap());
         let nanos = i64::from_le_bytes(pair[8..].try_into().unwrap());
-        if matches!(nanos, 0x3fff_ffff | 0x3fff_fffe) {
-            return Err(Pending("utimensat com UTIME_NOW ou UTIME_OMIT"));
+        match nanos {
+            UTIME_NOW => {
+                *out = Some(std::time::SystemTime::now());
+                continue;
+            }
+            UTIME_OMIT => continue,
+            _ => (),
         }
         if !(0..1_000_000_000).contains(&nanos) {
             return Ok(Err(-super::errno::EINVAL));
@@ -199,13 +269,19 @@ fn explicit_times(bytes: [u8; 32]) -> Result<Result<std::fs::FileTimes, i64>, Pe
         } else {
             UNIX_EPOCH.checked_add(Duration::from_secs(seconds as u64))
         };
-        *out = base
-            .and_then(|t| t.checked_add(Duration::from_nanos(nanos as u64)))
-            .ok_or(Pending("instante fora do intervalo do host"))?;
+        *out = Some(
+            base.and_then(|t| t.checked_add(Duration::from_nanos(nanos as u64)))
+                .ok_or(Pending("instante fora do intervalo do host"))?,
+        );
     }
-    Ok(Ok(std::fs::FileTimes::new()
-        .set_accessed(times[0])
-        .set_modified(times[1])))
+    let mut set = std::fs::FileTimes::new();
+    if let Some(accessed) = times[0] {
+        set = set.set_accessed(accessed);
+    }
+    if let Some(modified) = times[1] {
+        set = set.set_modified(modified);
+    }
+    Ok(Ok(set))
 }
 
 /// fchownat from the SystemServer under /data/system, as `FileUtils.setPermissions`
@@ -799,6 +875,16 @@ pub(super) fn private_unlink(args: [u64; 6]) -> Result<i64, Pending> {
     })
 }
 
+/// symlinkat and linkat: the volumes hold no links.
+pub(super) fn new_link(name: usize, directory: i32) -> Result<i64, Pending> {
+    with_path(name, directory, |name| {
+        let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+        files
+            .volume_link(name)?
+            .ok_or(Pending("link fora do volume de dados"))
+    })
+}
+
 pub(super) fn private_rename(args: [u64; 6], flags: u32) -> Result<i64, Pending> {
     if flags > 1 {
         return Err(Pending("renameat2: flags fora do perfil"));
@@ -1119,9 +1205,9 @@ mod timestamp_tests {
                     -super::super::errno::EINVAL
                 );
             }
-            for special in [0x3fff_ffff_i64, 0x3fff_fffe] {
+            for special in [UTIME_NOW, UTIME_OMIT] {
                 bytes[offset..offset + 8].copy_from_slice(&special.to_le_bytes());
-                assert!(explicit_times(bytes).is_err());
+                assert!(explicit_times(bytes).unwrap().is_ok());
             }
             bytes.fill(0);
         }

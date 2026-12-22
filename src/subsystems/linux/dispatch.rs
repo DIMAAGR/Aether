@@ -181,6 +181,14 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
         op(&mut space, args)
     };
     match number {
+        5..=16
+            if FILES
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .has_app_volume() =>
+        {
+            super::file_syscalls::app_attributes(number, args)
+        }
         6 => super::file_syscalls::lsetxattr(args),
         9 => super::file_syscalls::lgetxattr(args),
         5 | 8 => super::file_syscalls::user_serial(args, number == 5),
@@ -224,6 +232,8 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
             .unwrap_or_else(|e| e.into_inner())
             .chown_private(args[0] as i32, args[1] as u32, args[2] as u32),
         35 => super::file_syscalls::private_unlink(args),
+        36 => super::file_syscalls::new_link(args[2] as usize, args[1] as i32),
+        37 => super::file_syscalls::new_link(args[3] as usize, args[2] as i32),
         38 => super::file_syscalls::private_rename(args, 0),
         276 => super::file_syscalls::private_rename(args, args[4] as u32),
         34 => readonly_system_directory(args, true),

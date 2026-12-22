@@ -51,7 +51,7 @@ Pasta de outro app, `..`, link simbólico para fora, app sem o acesso, `chmod` s
 - [x] Confinamento do worker por acesso concedido, com teste de leitura e escrita negadas.
 - [x] `getVolumeList`, `mkdirs` e o app-op 92 conforme o r1.
 - [ ] Acesso concedido e negado pela CLI e pelo Aether Settings.
-- [ ] Fixture própria comparada com o Android de referência.
+- [x] Fixture própria comparada com o Android de referência. As divergências estão na [seção da Storage Probe](#storage-probe-no-android-e-no-aether).
 - [x] Desinstalação remove as pastas do app e preserva o resto.
 - [ ] Markor, Fossify Gallery e File Manager leem e gravam na pasta, com janela.
 - [ ] M00 no encerramento do marco.
@@ -95,7 +95,7 @@ Suíte: 0 falhas (`run-20261222-194226.ZEHgB0Yp`).
 
 `FileObserver` agora funciona nos arquivos do app e no armazenamento compartilhado.
 
-**Eventos do próprio app.** Criar, abrir, gravar, fechar, renomear, apagar e mudar atributos. A [probe](../tests/fixtures/file-observer/volume.c) rodou só no Android de referência. A [resposta em `/data`](evidencias/188/file-observer-android15.txt) é o esperado do teste local `a_watched_directory_reports_what_linux_reports`, que repete os passos, menos `futimens` e `utimensat`. Falta rodar a mesma probe dentro do Aether para contar como teste diferencial.
+**Eventos do próprio app.** Criar, abrir, gravar, fechar, renomear, apagar e mudar atributos. A [probe](../tests/fixtures/file-observer/volume.c) rodou só no Android de referência. A [resposta em `/data`](evidencias/188/file-observer-android15.txt) é o esperado do teste local `a_watched_directory_reports_what_linux_reports`, que repete os passos, menos `futimens` e `utimensat`. O teste diferencial é o da Storage Probe, abaixo.
 
 **Mudanças do Finder e de outros apps.** O macOS só diz que a pasta mudou. O runtime compara os nomes com os últimos vistos e informa criação, remoção e renomeação. O próprio leitor do `FileObserver` faz isso enquanto espera, sem thread nova.
 
@@ -111,3 +111,37 @@ Suíte: 0 falhas (`run-20261222-194226.ZEHgB0Yp`).
 **Registros JNI.** Comparados com o `AndroidRuntime::startReg` do r1, faltavam cerca de 75. Entraram doze, de APIs públicas: `FileObserver`, `MemoryFile`, `Debug`, `StorageManager`, `LocalSocketImpl`, `AndroidCharacter`, `CharsetUtils`, `SurfaceTexture`, `TextureView`, `InputQueue`, `NativeActivity` e `SensorManager`. Registrar não prova que cada API funciona. Chamar o `startReg` inteiro custou de 123 a 136 ms, contra 45 a 49 ms da lista anterior. Com os doze, a abertura do OpenCalculator não mudou: até a primeira janela, mediana de 1523 ms contra 1534 ms, 28 aberturas de cada em ordem alternada.
 
 Suíte: 1192 aprovados, 0 falhas e 19 ignorados (`run-20261222-200437.wHSJqvXK`).
+
+## Storage Probe no Android e no Aether
+
+O mesmo [APK](../tests/fixtures/storage-probe/src/org/example/storage/StorageProbe.java) roda nos dois sistemas, com e sem o acesso a todos os arquivos, e escreve uma linha por contrato. Roda antes da primeira janela, então a tela bloqueada não atrapalha. As respostas estão em [evidencias/188](evidencias/188/).
+
+| Modo | Linhas iguais | Diferentes |
+| --- | ---: | ---: |
+| Com o acesso | 54 | 5 |
+| Sem o acesso | 42 | 17 |
+
+**Defeito grave corrigido.** Nenhum app real conseguia criar arquivos no armazenamento compartilhado, mesmo com o acesso. A política do Android só deixa criar com o rótulo no nível do processo (`fuse:s0:c9,…`), que é o que o [kernel](https://android.googlesource.com/kernel/common/+/refs/heads/android15-6.6/security/selinux/hooks.c) confere. O Aether conferia `fuse:s0`. Os testes locais não pegavam porque a política de teste liberava tudo. Agora ela nega como a real.
+
+| Também corrigido | Antes |
+| --- | --- |
+| `File.setLastModified` e `Files.copy` com atributos | Encerravam o app |
+| Criar link simbólico | Encerrava o app. Agora é recusado |
+| `LocalServerSocket` | Encerrava o app. Agora recebe `IOException` |
+| `MappedByteBuffer` em arquivos do app, para ler e gravar | `IOException`. Nunca vira código executável |
+| `getStorageVolumes` | `UnsupportedOperationException` |
+| `getUuidForPath`, `getAllocatableBytes` e `allocateBytes` | Sem resposta |
+
+**Divergências que ficam.**
+
+| Contrato | Android | Aether |
+| --- | --- | --- |
+| Link simbólico nos dados privados (2 linhas) | Cria | `EPERM`, como num sistema de arquivos sem links |
+| `chmod` em `Android/data/<pacote>` | Muda o modo | Mantém o modo calculado |
+| `Debug.getPss` | Maior que zero | Zero: o macOS não informa a divisão das páginas compartilhadas |
+| `LocalServerSocket` | Funciona | `IOException` |
+| Sem o acesso, listar a raiz e gravar em `Download` (12 linhas) | Permite, pelo provedor de mídia | Nega. Já estava fora deste recorte |
+
+Markor, Gallery e File Manager foram reabertos com a tela bloqueada e não tiveram erro fatal. Isso ainda não os aprova.
+
+Suíte: 1194 aprovados, 0 falhas e 19 ignorados (`run-20261222-202513.dXj9qdnv`).

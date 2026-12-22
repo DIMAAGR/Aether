@@ -102,6 +102,23 @@ impl AddressSpace {
 
                     Some(file)
                 }
+                Some(MappingSource::Data { file, name, access }) => {
+                    // Code never comes from a file that the app may write.
+                    if access == 1
+                        || prot & PROT_EXEC != 0
+                        || shared && prot & PROT_WRITE != 0 && access == 0
+                    {
+                        return Ok(-EACCES);
+                    }
+                    if shared {
+                        return self.map_shared_data(args, file, name, access == 2);
+                    }
+                    Some(FileMapping {
+                        file,
+                        relro: None,
+                        name,
+                    })
+                }
                 Some(MappingSource::RecoveryIndex {
                     file,
                     pin,
@@ -395,6 +412,44 @@ impl AddressSpace {
                 "ART requer heap abaixo de 4 GiB; mmap Darwin devolveu endereço alto",
             ));
         }
+        Ok(start as i64)
+    }
+
+    fn map_shared_data(
+        &mut self,
+        args: [u64; 6],
+        file: Arc<std::fs::File>,
+        name: Arc<[u8]>,
+        may_write: bool,
+    ) -> Result<i64, Pending> {
+        let [_, len, prot, flags, _, offset] = args;
+        if len == 0 {
+            return Ok(-EINVAL);
+        }
+        if flags & !(MAP_TYPE | MAP_NORESERVE | MAP_POPULATE) != 0
+            || prot & !(PROT_READ | PROT_WRITE) != 0
+        {
+            return Err(Pending("mmap compartilhado de dados fora do perfil"));
+        }
+        let (Some(len), Ok(at)) = (page_align(len), i64::try_from(offset)) else {
+            return Ok(-ENOMEM);
+        };
+        let protection = protection(prot).expect("no execution");
+        // SAFETY: no fixed address; Darwin reserves a new virtual range. As on
+        // Linux, reaching past the end of the file faults.
+        let start =
+            unsafe { file::map(file.as_fd(), None, len, at, true, protection) }.map_err(host)?;
+        self.insert(
+            start..start + len,
+            Backing::SharedMemory { may_write },
+            None,
+            Some(FileView {
+                _credit: None,
+                name,
+                offset,
+                source: ViewSource::File(file),
+            }),
+        );
         Ok(start as i64)
     }
 
@@ -837,7 +892,32 @@ impl AddressSpace {
         if address % PAGE_SIZE as u64 != 0 {
             return Ok(-EINVAL);
         }
+        const MS_ASYNC: u64 = 1;
         const MS_SYNC: u64 = 4;
+        if matches!(flags, MS_ASYNC | MS_SYNC) && size > 0 {
+            let start = address as usize;
+            let Some(range) = page_align(size)
+                .and_then(|size| start.checked_add(size))
+                .map(|end| start..end)
+            else {
+                return Ok(-ENOMEM);
+            };
+            if self.owned.iter().any(|m| {
+                matches!(m.backing, Backing::SharedMemory { .. })
+                    && m.range.start <= range.start
+                    && range.end <= m.range.end
+            }) {
+                if flags == MS_ASYNC {
+                    return Ok(0); // Linux starts nothing either.
+                }
+                // SAFETY: the exclusive address-space borrow keeps this shared
+                // view mapped until Darwin returns.
+                return Ok(match unsafe { file::sync_shared(start, range.len()) } {
+                    Ok(()) => 0,
+                    Err(_) => -5, // EIO
+                });
+            }
+        }
         if flags == MS_SYNC && size > 0 {
             let start = address as usize;
             let Some(end) = start.checked_add(size as usize) else {

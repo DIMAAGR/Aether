@@ -997,10 +997,7 @@ mod module_state_tests {
         assert_eq!(table.volume_truncate(fd, 32768), Some(-16));
         assert_eq!(space.munmap([second as u64, 32768, 0, 0, 0, 0]), Ok(0));
         assert_eq!(table.volume_truncate(fd, 0), Some(0));
-        // Only an own *-shm sidecar, opened read-write, is admitted.
-        let other = open(&mut table, "a.db", 0x42);
-        assert_eq!(table.volume_truncate(other, 32768), Some(0));
-        assert!(table.mapping_source(other).is_none());
+        // These rules belong to the *-shm sidecar, opened read-write.
         assert_eq!(table.volume_truncate(fd, 32768), Some(0));
         let read_only = open(&mut table, "a.db-shm", 0);
         assert!(table.mapping_source(read_only).is_none());

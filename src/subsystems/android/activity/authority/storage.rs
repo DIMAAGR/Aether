@@ -1,16 +1,46 @@
 //! r1 StorageManagerService for the visual session: the one primary volume.
 //! The entry describes the volume and never authorizes a filesystem path.
 use super::*;
+use crate::platforms::private_files;
 
 pub(super) const DESCRIPTOR: &str = "android.os.storage.IStorageManager";
 pub(super) const GET_VOLUME_LIST: u32 = 30;
 pub(super) const MKDIRS: u32 = 35;
+const GET_VOLUMES: u32 = 46;
+const GET_ALLOCATABLE_BYTES: u32 = 78;
+const ALLOCATE_BYTES: u32 = 79;
 const FOR_WRITE: i32 = 1 << 8;
+// The real state, and the invisible, recent and shared profile volumes that
+// StorageManager.getStorageVolumes and its variants ask for. With one mounted
+// volume and one user the answer is the same.
+const EVERY_VOLUME: i32 = FOR_WRITE | 1 << 9 | 1 << 10 | 1 << 11 | 1 << 12;
 // EXTERNAL_STORAGE from the hosted init environment, not a Darwin path.
 const LEGACY_ROOT: &str = "/sdcard";
 const EMULATED: &str = "/storage/emulated/0";
 
+pub(super) fn answers(code: u32) -> bool {
+    matches!(
+        code,
+        GET_VOLUME_LIST | MKDIRS | GET_VOLUMES | GET_ALLOCATABLE_BYTES | ALLOCATE_BYTES
+    )
+}
+
+/// What an app may take: r1 keeps `getStorageLowBytes` free, 5% of the volume
+/// and at most 500 MiB. Without quota there is no cache to clear.
+fn allocatable(space: &private_files::Space) -> u64 {
+    let low = (space.blocks.saturating_mul(space.block) / 20).min(500 << 20);
+    (space.available.saturating_mul(space.block)).saturating_sub(low)
+}
+
 impl<A: App> ActivityAuthority<'_, A> {
+    fn allocatable_bytes(&self) -> Result<u64, Refusal> {
+        let root = (self.start.shared_storage.as_ref())
+            .ok_or_else(|| unanswered("no shared storage in this session"))?;
+        private_files::space(root)
+            .map(|space| allocatable(&space))
+            .map_err(|error| unanswered(format!("storage room: {error}")))
+    }
+
     pub(super) fn storage_call(
         &self,
         call: &Call<'_>,
@@ -50,7 +80,12 @@ impl<A: App> ActivityAuthority<'_, A> {
                     .languages
                     .as_ref()
                     .map_or(&self.start.bind.config.locales, |l| &l.inherited);
-                if !matches!(flags, 0 | FOR_WRITE) || system != "en-US" {
+                let known = if self.start.shared_storage.is_some() {
+                    EVERY_VOLUME
+                } else {
+                    FOR_WRITE
+                };
+                if flags & !known != 0 || system != "en-US" {
                     return Err(unanswered("storage flags or locale outside profile"));
                 }
                 check()?;
@@ -98,6 +133,69 @@ impl<A: App> ActivityAuthority<'_, A> {
                     .string8(None)
                     .string8(Some("removed"));
             }
+            GET_VOLUMES if self.start.shared_storage.is_some() => {
+                request.i32().map_err(malformed)?; // Unused flags.
+                finish(request)?;
+                check()?;
+                // The two mounted volumes of the reference on 2026-12-22.
+                let (primary, visible_for_write) = (1, 4);
+                let any_user = -10000;
+                let mounted = 2;
+                reply.i32(2);
+                reply
+                    .i32(1)
+                    .string8(Some("private"))
+                    .i32(1)
+                    .i32(0)
+                    .string8(None)
+                    .i32(0)
+                    .i32(any_user)
+                    .i32(mounted);
+                for _ in 0..3 {
+                    reply.string8(None);
+                }
+                reply.string8(Some("/data")).string8(None);
+                reply
+                    .i32(1)
+                    .string8(Some("emulated;0"))
+                    .i32(2)
+                    .i32(0)
+                    .string8(Some(""))
+                    .i32(primary | visible_for_write)
+                    .i32(0)
+                    .i32(mounted);
+                for _ in 0..3 {
+                    reply.string8(None);
+                }
+                reply
+                    .string8(Some("/storage/emulated"))
+                    .string8(Some("/data/media"));
+            }
+            GET_ALLOCATABLE_BYTES | ALLOCATE_BYTES => {
+                let volume = request.nullable_string().map_err(malformed)?;
+                let wanted = match call.code {
+                    ALLOCATE_BYTES => request.i64().map_err(malformed)?,
+                    _ => 0,
+                };
+                let flags = request.i32().map_err(malformed)?;
+                let name = request.string().map_err(malformed)?;
+                finish(request)?;
+                if name != *package {
+                    return Err(denied());
+                }
+                if volume.is_some() || flags != 0 {
+                    return Err(unanswered("allocation outside the internal storage"));
+                }
+                check()?;
+                let room = self.allocatable_bytes()?;
+                if call.code == GET_ALLOCATABLE_BYTES {
+                    reply.i64(room as i64);
+                } else if u64::try_from(wanted).unwrap_or(0) > room {
+                    return Err(unanswered(format!(
+                        "{wanted} bytes asked, {room} allocatable"
+                    )));
+                }
+            }
             MKDIRS => {
                 let name = request.string().map_err(malformed)?;
                 let path = request.string().map_err(malformed)?;
@@ -141,7 +239,6 @@ fn own_directory<'a>(path: &'a str, package: &str) -> Option<Vec<&'a str>> {
 }
 
 fn make_all(root: &File, below: &[&str]) -> io::Result<()> {
-    use crate::platforms::private_files;
     let mut directory = private_files::open_directory(root, b"0")?;
     for part in below {
         match private_files::make_directory(&directory, part.as_bytes()) {

@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-22 · [AET-188](../../tasks/188-armazenamento-compartilhado.md) · One storage probe, run on Android and on Aether.** The same APK prints 59 storage contracts on both. It showed that no real app could create a file in the shared storage, which the local tests had missed, and that setting a file date, copying with attributes, making a symbolic link or opening a local server socket ended the app. Creating files, setting dates and copying attributes now work. Links and local sockets are refused instead of ending the app. Apps can also map their own files. With the access to all files 54 lines match and the other 5 are documented. Full suite: 1194 passed, 0 failed.
+
 **2026-12-22 · [AET-188](../../tasks/188-armazenamento-compartilhado.md) · Apps notice when a folder changes.** `FileObserver` works on app files and on the shared storage. Local tests expect the event sequence that the reference Android 15 printed for the same steps, and changes made in the Finder are reported too. Markor used to crash here and now runs up to the locked screen without a fatal error. Twelve public API bindings were added with no measurable cost at startup. Full suite: 1192 passed, 0 failed.
 
 **2026-12-22 · [AET-189](../../tasks/189-descritores-herdados.md) · Children hold only what they are given.** On macOS a socket is born inheritable, so a process started by another thread could keep a channel that was not its own. Aether now closes everything that it does not hand over. This was also the main cause of the intermittent tests: 48 of 48 parallel runs of the library pass, where 3 of 8 failed before. Full suite: 1186 passed, 0 failed.

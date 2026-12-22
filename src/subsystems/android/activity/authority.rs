@@ -1984,7 +1984,7 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
         }
         let known = match node {
             CONNECTION_NODE => false,
-            MOUNT_NODE => matches!(code, storage::GET_VOLUME_LIST | storage::MKDIRS),
+            MOUNT_NODE => storage::answers(code),
             STORAGE_STATS_NODE => storage_stats::answers(code),
             USER_NODE => matches!(code, IS_USER_UNLOCKING_OR_UNLOCKED | IS_USER_UNLOCKED),
             ACTIVITY_MANAGER_NODE if services::answers(code) || broadcasts::answers(code) => true,

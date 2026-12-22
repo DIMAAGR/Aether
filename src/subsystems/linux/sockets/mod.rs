@@ -689,6 +689,11 @@ pub(super) fn bind(args: [u64; 6]) -> Result<i64, Pending> {
             }
             return Ok(-EACCES);
         }
+        // LocalServerSocket. The app gets an IOException and goes on.
+        if files.has_app_volume() {
+            eprintln!("linux: bind of a local socket refused: not supported yet");
+            return Ok(-EACCES);
+        }
         Err(Pending("bind fora do namespace Unix concedido"))
     })
 }

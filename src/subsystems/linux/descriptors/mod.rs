@@ -1430,7 +1430,7 @@ impl Descriptors {
                     String::from_utf8_lossy(path)
                 );
             }
-            return source;
+            return source.or_else(|| self.data_mapping(number));
         }
         let file = self.resolve_io(number)?;
         Some(super::memory::MappingSource::File(

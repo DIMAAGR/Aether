@@ -13,7 +13,7 @@ use crate::{
     platforms::private_files::{self, Entry, LockKind, RecordLock},
     subsystems::{
         android::inode::{Identity, deleted_name, is_deleted_name},
-        linux::{Pending, errno, inotify},
+        linux::{Pending, errno, inotify, memory::MappingSource},
     },
 };
 use std::{
@@ -419,6 +419,20 @@ impl Volume {
 
     /// The identity of a new inode. SELinux keeps the type of the directory
     /// and takes the level of the process.
+    /// The kernel asks about the label that the type transition gives, which
+    /// carries the level of the process, and not about the one that a mount
+    /// such as FUSE then shows.
+    fn may_create(&self, identity: &Identity, class: u16) -> Outcome<()> {
+        if self.shared.is_some() {
+            return self.require(
+                &shared::created_label(&self.credentials.level),
+                class,
+                CREATE,
+            );
+        }
+        self.require(&identity.label, class, CREATE)
+    }
+
     fn newborn(&self, parent: &Directory, mode: u32, directory: bool) -> Identity {
         if self.shared.is_some() {
             return shared::identity(directory);
@@ -477,7 +491,7 @@ impl Volume {
         self.beyond_passage(path)?;
         self.change(&parent, ADD_NAME)?;
         let identity = self.newborn(&parent, mode, true);
-        self.require(&identity.label, DIRECTORY, CREATE)?;
+        self.may_create(&identity, DIRECTORY)?;
         self.publish(
             &parent,
             name,
@@ -494,7 +508,8 @@ impl Volume {
     fn create_file(&self, parent: &Directory, name: &[u8], flags: u32, mode: u32) -> Outcome<File> {
         self.change(parent, ADD_NAME)?;
         let identity = self.newborn(parent, mode, false);
-        self.require(&identity.label, FILE, CREATE | file_access(flags))?;
+        self.may_create(&identity, FILE)?;
+        self.require(&identity.label, FILE, file_access(flags))?;
         let made = self.publish(
             parent,
             name,
@@ -622,11 +637,10 @@ impl Volume {
         let found = self.find(&parent, &name)?;
         let expected = &found.entry.metadata;
         // JobStore timestamps its directory after committing split job files.
-        // Keep the type tied to the exact grant, including after a rename.
-        let file = if path == b"/data/system/job" {
-            if !expected.is_dir() {
-                return Err(ENOTDIR);
-            }
+        if path == b"/data/system/job" && !expected.is_dir() {
+            return Err(ENOTDIR);
+        }
+        let file = if expected.is_dir() {
             private_files::open_directory(&parent.file, &name).map_err(host)?
         } else {
             if !expected.is_file() || expected.nlink() != 1 {
@@ -655,6 +669,10 @@ impl Volume {
         found.identity.mode = mode & 0o7777;
         found.identity.record_entry(&found.entry).map_err(host)?;
         Ok(0)
+    }
+
+    fn shown_label(&self, identity: &Identity) -> Option<Vec<u8>> {
+        (self.shared.is_none()).then(|| [identity.label.as_bytes(), b"\0"].concat())
     }
 
     fn may_set_attributes(&self, identity: &Identity, class: u16) -> Outcome<()> {
@@ -1588,21 +1606,48 @@ impl Descriptors {
         path: &[u8],
         times: std::fs::FileTimes,
     ) -> Result<i64, Pending> {
-        if shared::resolve(path).is_none()
+        let volume = self
+            .volume_at(path)?
+            .ok_or(Pending("utimensat sem volume autorizado"))?;
+        // An app sets the times of any file of its own.
+        if volume.scope.is_none()
+            && volume.shared.is_none()
             && !matches!(path, b"/data/system/last-fstrim" | b"/data/system/job")
         {
             return Err(Pending(
                 "utimensat fora dos registros de manutenção e JobStore",
             ));
         }
-        let volume = self
-            .volume_at(path)?
-            .ok_or(Pending("utimensat sem volume autorizado"))?;
         let outcome = settle(volume.set_times(path, times));
         if outcome == 0 {
             self.volume_attributes_changed(path);
         }
         Ok(outcome)
+    }
+
+    /// futimens of an open file of the volume.
+    pub(in crate::subsystems::linux) fn volume_set_open_times(
+        &self,
+        fd: i32,
+        times: std::fs::FileTimes,
+    ) -> Option<i64> {
+        let resource = match self.volume_file(fd, false)? {
+            Ok(resource) => resource,
+            Err(errno) => return Some(errno),
+        };
+        let change = || {
+            let class = if resource.private_regular() {
+                FILE
+            } else {
+                DIRECTORY
+            };
+            let volume = self.volume_of(resource).ok_or(EIO)?;
+            volume.may_set_attributes(&volume.identity(&resource.file)?, class)?;
+            resource.file.set_times(times).map_err(host)?;
+            self.notify_file(&self.opened[&fd], inotify::ATTRIB);
+            Ok(0)
+        };
+        Some(settle(change()))
     }
 
     pub(in crate::subsystems::linux) fn volume_set_mode(
@@ -1632,6 +1677,24 @@ impl Descriptors {
             self.volume_notify_parent(path, inotify::DELETE | kind, 0);
         }
         Ok(removed)
+    }
+
+    /// A new link. Android refuses it in the shared storage. The private
+    /// volume answers as a filesystem without links, because following one
+    /// would need every path here to be resolved again.
+    pub(in crate::subsystems::linux) fn volume_link(
+        &self,
+        path: &[u8],
+    ) -> Result<Option<i64>, Pending> {
+        Ok(self.volume_at(path)?.map(|volume| {
+            if volume.shared.is_some() {
+                EACCES
+            } else if volume.status(path).is_ok() {
+                EEXIST
+            } else {
+                EPERM
+            }
+        }))
     }
 
     pub(in crate::subsystems::linux) fn volume_rename(
@@ -1727,6 +1790,27 @@ impl Descriptors {
             Ok(0)
         };
         Some(settle(change()))
+    }
+
+    /// An app maps its own files, as MappedByteBuffer does. The index of a
+    /// SQLite log keeps its own rules.
+    pub(super) fn data_mapping(&self, fd: i32) -> Option<MappingSource> {
+        let resource = self.volume_file(fd, false)?.ok()?;
+        let descriptor = &self.opened[&fd];
+        let volume = self.volume_of(resource)?;
+        if (volume.scope.is_none() && volume.shared.is_none())
+            || !resource.private_regular()
+            || descriptor.name.ends_with(b"-shm")
+        {
+            return None;
+        }
+        let identity = volume.identity(&resource.file).ok()?;
+        volume.require(&identity.label, FILE, MAP).ok()?;
+        Some(MappingSource::Data {
+            file: Arc::clone(&resource.file),
+            name: Arc::from(descriptor.name.as_slice()),
+            access: descriptor.status_flags & 3,
+        })
     }
 
     pub(super) fn volume_sync(&self, fd: i32) -> Option<i64> {
@@ -1853,6 +1937,100 @@ impl Descriptors {
         Ok(resource)
     }
 
+    /// The label of a file with its final NUL, and nothing in place of the one
+    /// that every shared file has.
+    pub(in crate::subsystems::linux) fn volume_label(
+        &self,
+        path: &[u8],
+    ) -> Result<Option<Outcome<Option<Vec<u8>>>>, Pending> {
+        let Some(volume) = self.volume_at(path)? else {
+            return Ok(None);
+        };
+        let label = || {
+            let (parent, name) = volume.parent(path)?;
+            Ok(volume.shown_label(&volume.find(&parent, &name)?.identity))
+        };
+        Ok(Some(label()))
+    }
+
+    pub(in crate::subsystems::linux) fn volume_open_label(
+        &self,
+        fd: i32,
+    ) -> Option<Outcome<Option<Vec<u8>>>> {
+        let resource = match self.volume_file(fd, false)? {
+            Ok(resource) => resource,
+            Err(errno) => return Some(Err(errno)),
+        };
+        let volume = self.volume_of(resource)?;
+        let identity = volume.identity(&resource.file);
+        Some(identity.map(|identity| volume.shown_label(&identity)))
+    }
+
+    /// fchown by an app. It has no capability to give a file away, so only
+    /// the owner and group that the file already has are accepted.
+    pub(super) fn volume_set_open_owner(&self, fd: i32, uid: u32, gid: u32) -> Option<i64> {
+        const KEEP: u32 = u32::MAX;
+        let resource = self.volume_file(fd, false)?.ok()?;
+        let volume = self.volume_of(resource)?;
+        volume.scope.as_ref()?;
+        let change = || {
+            let now = volume.identity(&resource.file)?;
+            if ![KEEP, now.uid].contains(&uid) || ![KEEP, now.gid].contains(&gid) {
+                return Err(EPERM);
+            }
+            Ok(0)
+        };
+        Some(settle(change()))
+    }
+
+    /// posix_fallocate of a data file of the app. `None` for the other files.
+    pub(in crate::subsystems::linux) fn volume_allocate(
+        &self,
+        fd: i32,
+        mode: u32,
+        offset: i64,
+        length: i64,
+    ) -> Option<i64> {
+        const ENOSPC: i64 = -28;
+        const EOPNOTSUPP: i64 = -95;
+        let resource = self.volume_file(fd, true)?.ok()?;
+        let volume = self.volume_of(resource)?;
+        volume.scope.as_ref()?;
+        let allocate = || {
+            let end = u64::try_from(offset)
+                .ok()
+                .zip(u64::try_from(length).ok().filter(|length| *length > 0))
+                .and_then(|(offset, length)| offset.checked_add(length))
+                .ok_or(EINVAL)?;
+            if !resource.private_regular() {
+                return Err(EINVAL);
+            }
+            if mode != 0 {
+                return Err(EOPNOTSUPP);
+            }
+            if end > MAX_FILE_SIZE {
+                return Err(EFBIG);
+            }
+            let size = resource.file.metadata().map_err(host)?.len();
+            if end > size {
+                let space = private_files::space(&volume.root).map_err(host)?;
+                if end - size > space.available.saturating_mul(space.block) {
+                    return Err(ENOSPC);
+                }
+                volume.recovery.borrow().allow_resize(&resource.file, end)?;
+                resource.file.set_len(end).map_err(host)?;
+                self.notify_file(&self.opened[&fd], inotify::MODIFY);
+            }
+            Ok(0)
+        };
+        Some(settle(allocate()))
+    }
+
+    /// Whether this process is an app with its own private directories.
+    pub(in crate::subsystems::linux) fn has_app_volume(&self) -> bool {
+        (self.volume.as_ref()).is_some_and(|volume| volume.scope.is_some())
+    }
+
     /// PackageInstaller requests mode zero, offset zero on a new staging file.
     pub(in crate::subsystems::linux) fn allocate_stage(
         &self,
@@ -1861,6 +2039,9 @@ impl Descriptors {
         offset: i64,
         length: i64,
     ) -> i64 {
+        if let Some(outcome) = self.volume_allocate(fd, mode, offset, length) {
+            return outcome;
+        }
         if offset < 0 || length <= 0 {
             return EINVAL;
         }

@@ -48,6 +48,7 @@ impl Node {
                 }
                 match node {
                     b"stat" => Some(Self::Stat),
+                    b"smaps_rollup" => Some(Self::SmapsRollup),
                     b"status" => Some(Self::Status(files.guest_uid())),
                     _ if node.starts_with(b"task/") => task_stat(&node[5..]),
                     _ => None,

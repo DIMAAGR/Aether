@@ -1,0 +1,59 @@
+state=mounted emulated=true removable=false manager=true legacy=false
+root=/storage/emulated/0 erw list=true
+volumes=truetruefalse null mounted /storage/emulated/0 external_primary
+own directories=/storage/emulated/0/Android/data/org.example.storage/files /storage/emulated/0/Android/data/org.example.storage/files/Notes /storage/emulated/0/Android/data/org.example.storage/cache /storage/emulated/0/Android/obb/org.example.storage [/storage/emulated/0/Android/media/org.example.storage]
+own access=erwerwerw
+names of the root=erwerw /storage/emulated/0/Android/data/org.example.storage
+private.mkdir=true
+private.mkdir again=false
+private.write=one two
+private.mode=100600 size=7 chmod 100777 size=7 directory 40700
+private.random access=one TW
+private.map and lock=true o
+private.last modified=true 1000000000000
+private.exclusive=false
+private.rename=true [b.txt]
+private.link=FileSystemException
+private.delete full directory=false
+private.delete=true false true ---
+own.mkdir=true
+own.mkdir again=false
+own.write=one two
+own.mode=100660 size=7 chmod 100660 size=7 directory 42770
+own.random access=one TW
+own.map and lock=true o
+own.last modified=true 1000000000000
+own.exclusive=false
+own.rename=true [b.txt]
+own.link=AccessDeniedException
+own.delete full directory=false
+own.delete=true false true ---
+download.mkdir=true
+download.mkdir again=false
+download.write=one two
+download.mode=100660 size=7 chmod 100660 size=7 directory 42770
+download.random access=one TW
+download.map and lock=true o
+download.last modified=true 1000000000000
+download.exclusive=false
+download.rename=true [b.txt]
+download.link=AccessDeniedException
+download.delete full directory=false
+download.delete=true false true ---
+download new file=1true
+directories of the apps=e-- list=false up=false
+rename out=EXDEV
+space=4096 truetruetrue
+storage stats=true true
+allocatable=true
+allocate=65536 true
+copy with attributes=copied 1000000000000 truetrue
+uuid=true true
+observer private=[100/seen, 20/seen, 2/seen, 8/seen, 40/seen, 80/moved, 40000100/child, 40000200/child, 200/moved, 8000/null]
+observer own=[100/seen, 40/seen, 80/moved, 40000100/child, 40000200/child, 200/moved, 8000/null]
+observer download=[100/seen, 40/seen, 80/moved, 40000100/child, 40000200/child, 200/moved, 8000/null]
+memory file=7 16
+debug=true false false
+local socket=IOException
+sockets=true
+end=done

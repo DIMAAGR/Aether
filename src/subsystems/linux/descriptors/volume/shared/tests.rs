@@ -54,9 +54,13 @@ impl Storage {
                 PACKAGE,
                 everything,
                 [7; 120],
+                // The policy lets an app create at its own level only.
                 Box::new(move |label, _| {
+                    if label == created_label("s0:c9,c256,c512,c768") {
+                        return Ok(rights & CREATE);
+                    }
                     assert_eq!(label, LABEL);
-                    Ok(rights)
+                    Ok(rights & !CREATE)
                 }),
             )
             .unwrap();
@@ -398,4 +402,105 @@ fn a_watch_needs_the_right_to_read_the_directory() {
     let other = "/sdcard/Android/data/other.app";
     assert_eq!(watch(&table, &observer, other, ALL), EACCES);
     assert_eq!(watch(&table, &observer, "/sdcard", ALL), 1);
+}
+
+#[test]
+fn an_app_maps_its_own_files_but_never_as_code() {
+    use crate::subsystems::linux::memory::AddressSpace;
+    use std::os::unix::fs::FileExt;
+    const PAGE: usize = 16384;
+    let storage = Storage::new();
+    let mut table = storage.session(true, u32::MAX);
+    let mut space = AddressSpace::new();
+    for (path, host) in [
+        ("/data/user/0/dev.aether.probes.isolation/map", "ce/map"),
+        ("/sdcard/Download/map", "s/0/Download/map"),
+    ] {
+        let fd = open(&mut table, path, 2 | O_CREAT) as i32;
+        assert_eq!(table.volume_write(fd, b"one", None), Some(3));
+        let read_only = open(&mut table, path, 0) as i32;
+        let write_only = open(&mut table, path, 1) as i32;
+        let mut map = |prot: u64, flags: u64, fd: i32| {
+            space
+                .map([0, 3, prot, flags, fd as u64, 0], |n| {
+                    table.mapping_source(n)
+                })
+                .unwrap()
+        };
+        // Shared and private, with what each descriptor may do.
+        assert_eq!(map(3, 1, read_only), EACCES);
+        assert_eq!(map(1, 1, write_only), EACCES);
+        for flags in [1, 2] {
+            assert_eq!(map(5, flags, fd), EACCES);
+            assert_eq!(map(5, flags, read_only), EACCES);
+        }
+        let shared = map(3, 1, fd);
+        let private = map(3, 2, read_only);
+        let reader = map(1, 1, read_only);
+        assert!(shared > 0 && private > 0 && reader > 0);
+        // SAFETY: both are live read-write views of one page owned by space.
+        unsafe {
+            *(shared as *mut u8) = b'O';
+            *(private as *mut u8).add(1) = b'N';
+        }
+        let page = PAGE as u64;
+        assert_eq!(space.msync_probe([shared as u64, 3, 4, 0, 0, 0]), Ok(0));
+        let mut text = [0; 3];
+        let file = File::open(storage.0.join(host)).unwrap();
+        file.read_exact_at(&mut text, 0).unwrap();
+        assert_eq!(&text, b"One");
+        let protect = |space: &mut AddressSpace, at: i64, prot| {
+            space.mprotect([at as u64, page, prot, 0, 0, 0]).unwrap()
+        };
+        assert_eq!(protect(&mut space, reader, 3), EACCES);
+        for at in [shared, private, reader] {
+            assert_eq!(protect(&mut space, at, 5), EACCES);
+            assert_eq!(space.munmap([at as u64, page, 0, 0, 0, 0]), Ok(0));
+        }
+    }
+}
+
+#[test]
+fn an_app_sets_the_times_of_its_own_files_and_folders() {
+    let storage = Storage::new();
+    let mut table = storage.session(true, u32::MAX);
+    let base = "/data/user/0/dev.aether.probes.isolation/t";
+    assert_eq!(
+        table.volume_make_directory(base.as_bytes(), 0o700),
+        Ok(Some(0))
+    );
+    let past = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000);
+    let times = fs::FileTimes::new().set_modified(past);
+    for (path, host) in [
+        (format!("{base}/a"), "ce/t/a"),
+        ("/sdcard/Download/a".into(), "s/0/Download/a"),
+    ] {
+        let modified = || {
+            let file = fs::metadata(storage.0.join(host)).unwrap();
+            file.modified().unwrap()
+        };
+        let fd = open(&mut table, &path, 1 | O_CREAT) as i32;
+        assert_eq!(table.volume_set_open_times(fd, times), Some(0));
+        assert_eq!(modified(), past);
+        assert_eq!(table.volume_write(fd, b"x", None), Some(1));
+        assert_ne!(modified(), past);
+        assert_eq!(table.volume_set_times(path.as_bytes(), times), Ok(0));
+        assert_eq!(modified(), past);
+        // Neither given away nor grown past what it may have.
+        assert_eq!(table.volume_set_open_owner(fd, u32::MAX, u32::MAX), Some(0));
+        assert_eq!(table.volume_set_open_owner(fd, 0, 0), Some(EPERM));
+        assert_eq!(table.volume_allocate(fd, 0, 0, 4096), Some(0));
+        assert_eq!(table.volume_allocate(fd, 0, 0, 1), Some(0));
+        assert_eq!(table.volume_allocate(fd, 3, 0, 1), Some(-95));
+        assert_eq!(table.volume_allocate(fd, 0, 0, 0), Some(EINVAL));
+        assert_eq!(table.volume_allocate(fd, 0, 0, i64::MAX), Some(EFBIG));
+        assert_eq!(fs::metadata(storage.0.join(host)).unwrap().len(), 4096);
+        assert!(matches!(
+            table.volume_link(path.as_bytes()),
+            Ok(Some(EEXIST | EACCES))
+        ));
+    }
+    assert_eq!(table.volume_set_times(base.as_bytes(), times), Ok(0));
+    let other = b"/sdcard/Android/data/other.app/secret";
+    assert_eq!(table.volume_set_times(other, times), Ok(EACCES));
 }

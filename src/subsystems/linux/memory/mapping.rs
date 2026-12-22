@@ -12,18 +12,31 @@ pub(super) enum Backing {
     Anonymous,
     PrivateFile,
     SharedReadOnlyFile,
-    PendingIndex { backed: u64 },
+    PendingIndex {
+        backed: u64,
+    },
     RecoveryIndex,
     ReadOnlyIndex,
     BinderReceiver,
     ExecutableFile,
-    Relro { sealed: bool },
-    SharedMemory { may_write: bool },
+    Relro {
+        sealed: bool,
+    },
+    /// Memory shared with the owner of its descriptor, or a data file.
+    SharedMemory {
+        may_write: bool,
+    },
 }
 
 pub(in crate::subsystems::linux) enum MappingSource {
     File(FileMapping),
     ApkSnapshot(Result<FileMapping, i64>),
+    /// A data file of the app, with the access mode of its descriptor.
+    Data {
+        file: Arc<File>,
+        name: Arc<[u8]>,
+        access: u32,
+    },
     RecoveryIndex {
         file: Arc<File>,
         pin: Arc<IndexPin>,

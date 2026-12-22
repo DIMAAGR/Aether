@@ -34,6 +34,10 @@ pub(super) fn identity(directory: bool) -> Identity {
     }
 }
 
+pub(super) fn created_label(level: &str) -> String {
+    format!("u:object_r:fuse:{level}")
+}
+
 /// The path below the mount, without its aliases, `.` and `..`. Nothing here
 /// is a symbolic link, so the names alone decide.
 pub(super) fn resolve(path: &[u8]) -> Option<Vec<u8>> {

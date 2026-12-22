@@ -72,6 +72,9 @@ impl Descriptors {
         if d.status_flags & O_PATH != 0 {
             return Ok(-9);
         }
+        if let Some(outcome) = self.volume_set_open_owner(fd, uid, gid) {
+            return Ok(outcome);
+        }
         let Content::File(f) = &d.content else {
             return Err(Pending("fchown fora da lista de pacotes"));
         };
