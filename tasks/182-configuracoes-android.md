@@ -146,6 +146,7 @@ python3 tasks/evidencias/182/link.py target/release/aether <gallery.apk> 3 <perm
 - Uma tentativa anterior sem escolha saiu com 1 no encerramento, com perda de foco e quadro em trânsito no apresentador. Não se repetiu. Informada à sessão da AET-172.
 - Biblioteca com `keystore`, filtro `permissions handoff permission_request container`: 19 aprovados e 1 ignorado, que depende de referência externa. `gui.py --hidden` aprovado com nove APKs. Formatação e Clippy com `-D warnings` limpos. As fotos em `telas/` são da primeira versão e ainda mostram o aviso antigo.
 - M00 e regressão integral não rodaram (ADR 075).
+- A pedido do mantenedor, `Aether Settings.app` (build 109) foi instalado em `/Applications/Aether`. Abriu e a sua CLI listou os apps instalados, sem alterar nenhum. A cópia usa a CLI compilada no worktree `aether-settings-2cf864` e depende dele. Os launchers dos apps usam a CLI da pasta principal, ainda sem a ligação, então `bundle.sh` marca pacotes gerados em worktree e a janela mostra "Not in effect yet". Depois de integrar na `main`, compilar a CLI lá, rodar `bundle.sh` e substituir a cópia.
 
 **Primeira versão**
 

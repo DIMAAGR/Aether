@@ -23,6 +23,8 @@ use std::{
 const MARK: &[u8] = include_bytes!("../../../assets/brand/aether-mark.png");
 const EFFECT: &str = "An open app keeps the access it started with. Allowing access doesn't connect your Mac's photos, contacts, camera, microphone or location yet.";
 
+const SEPARATE: &str = "This copy of Aether Settings saves your choices, but the apps installed on this Mac open with another Aether build. They follow the choices once that build is updated.";
+
 /// Tags of the choice menu.
 const UNSET: isize = 0;
 const ALLOW: isize = 1;
@@ -698,19 +700,33 @@ impl Controller {
 
     fn effect(&self) -> (Retained<NSView>, f64) {
         let mtm = self.mtm();
+        // `bundle.sh` marks a bundle of a linked worktree. The launchers of the
+        // installed apps run the command of the main checkout instead.
+        let separate = NSBundle::mainBundle()
+            .objectForInfoDictionaryKey(ns_string!("AetherSeparateBuild"))
+            .is_some();
+        let (symbol, color, title, text) = if separate {
+            (
+                "exclamationmark.triangle.fill",
+                0xFF9500,
+                "Not in effect yet",
+                SEPARATE,
+            )
+        } else {
+            (
+                "info.circle.fill",
+                0x007AFF,
+                "Applies the next time an app opens",
+                EFFECT,
+            )
+        };
         let look = Look {
             title: "",
-            symbol: "info.circle.fill",
-            color: 0x007AFF,
+            symbol,
+            color,
         };
-        let details = [EFFECT.to_owned()];
-        let row = row(
-            Some(&tile(&look, 28.0, mtm)),
-            "Applies the next time an app opens",
-            &details,
-            None,
-            mtm,
-        );
+        let details = [text.to_owned()];
+        let row = row(Some(&tile(&look, 28.0, mtm)), title, &details, None, mtm);
         (card(&[row], mtm), 20.0)
     }
 

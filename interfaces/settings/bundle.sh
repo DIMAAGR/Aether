@@ -28,6 +28,10 @@ cp "$here/bundle/Info.plist" "$work/Contents/Info.plist"
 plutil -replace CFBundleShortVersionString -string "${full%%+*}" "$work/Contents/Info.plist"
 plutil -replace CFBundleVersion -string "${full#*+}" "$work/Contents/Info.plist"
 plutil -replace AetherCLI -string "$cli" "$work/Contents/Info.plist"
+# The installed Android apps run the command of the main checkout.
+if [ "$(git -C "$root" rev-parse --path-format=absolute --git-dir)" != "$(git -C "$root" rev-parse --path-format=absolute --git-common-dir)" ]; then
+    plutil -insert AetherSeparateBuild -bool true "$work/Contents/Info.plist"
+fi
 plutil -lint -s "$work/Contents/Info.plist"
 codesign --force --sign - --options runtime --identifier dev.aether.settings "$work"
 codesign --verify --strict "$work"
