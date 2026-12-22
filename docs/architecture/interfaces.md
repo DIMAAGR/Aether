@@ -95,7 +95,7 @@ Controles desenhados sem contrato correspondente ficam visíveis, inativos e com
 
 ## Aether Settings
 
-O [Aether Settings.app](../../interfaces/settings) é para quem usa os apps Android, não para administrar o runtime. Ele não depende de `interfaces/admin` nem do checkout. Lê por `aether list permissions --json --icons` e grava por `aether permission <allow|deny|reset>`. O registro é do runtime e as escolhas ainda não têm efeito nas sessões. [AET-182](../../tasks/182-configuracoes-android.md) · [ADR 095](../decisions/decisoes.md#adr-095--configurações-dos-apps-android-e-registro-de-escolhas)
+O [Aether Settings.app](../../interfaces/settings) é para quem usa os apps Android, não para administrar o runtime. Ele não depende de `interfaces/admin` nem do checkout. Lê por `aether list permissions --json --icons` e grava por `aether permission <allow|deny|reset>`. O registro é do runtime, que aplica as escolhas na próxima abertura do app no QuickCore. [AET-182](../../tasks/182-configuracoes-android.md) · [ADR 095](../decisions/decisoes.md#adr-095--configurações-dos-apps-android-e-registro-de-escolhas)
 
 ## Uso
 

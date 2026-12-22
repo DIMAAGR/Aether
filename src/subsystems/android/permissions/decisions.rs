@@ -93,6 +93,16 @@ impl Decisions {
         }
     }
 
+    #[cfg(test)]
+    pub(super) fn of(choices: &[(&str, Decision)]) -> Self {
+        Self(
+            choices
+                .iter()
+                .map(|(name, decision)| ((*name).to_owned(), *decision))
+                .collect(),
+        )
+    }
+
     pub(crate) fn get(&self, permission: &str) -> Option<Decision> {
         self.0.get(permission).copied()
     }

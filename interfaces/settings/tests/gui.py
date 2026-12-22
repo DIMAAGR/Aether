@@ -12,7 +12,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 TARGET = ROOT / "target"
-PENDING = "Not in effect yet"
+EFFECT = "Applies the next time an app opens"
 
 
 class Window:
@@ -88,17 +88,17 @@ def main():
         record = gallery / "permissions-v1"
         window = Window(home, TARGET / "release/aether")
 
-        text = window.until("Privacy & Security", "Photos and Videos", PENDING)
+        text = window.until("Privacy & Security", "Photos and Videos", EFFECT)
         assert not record.exists()
         window.shot(output / "privacy.png")
 
         # A choice reaches the record and returns to the window from there.
         window.do("open Photos and Videos")
-        text = window.until("[Photos and Videos for Gallery: Not set]", PENDING, "[switch off disabled]")
+        text = window.until("[Photos and Videos for Gallery: Not set]", EFFECT, "[switch off disabled]")
         assert "Last accessed" not in text and "Calculator" not in text
         assert window.ask("choose Limited access (not available yet)|Photos and Videos for Gallery") == "refused disabled"
         window.do("choose Allow all|Photos and Videos for Gallery")
-        window.until("[Photos and Videos for Gallery: Allow all]", PENDING)
+        window.until("[Photos and Videos for Gallery: Allow all]", EFFECT)
         written = record.read_text()
         assert "READ_MEDIA_IMAGES allow" in written and "READ_MEDIA_VIDEO allow" in written
         assert "POST_NOTIFICATIONS" not in written

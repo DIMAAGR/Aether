@@ -108,7 +108,7 @@ pub(super) fn decide(args: &[String]) -> i32 {
     }
     match aether::activity::decide_permissions(package, permissions, decision) {
         Ok(()) => {
-            println!("{package} · escolha gravada, ainda sem efeito nas sessões");
+            println!("{package} · escolha gravada, vale na próxima abertura");
             super::exit::OK
         }
         Err(error) => {

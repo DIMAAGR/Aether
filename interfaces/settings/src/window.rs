@@ -21,7 +21,7 @@ use std::{
 };
 
 const MARK: &[u8] = include_bytes!("../../../assets/brand/aether-mark.png");
-const PENDING: &str = "Aether saves these choices, but Android apps don't follow them yet. Until this is connected, apps keep the access they have now.";
+const EFFECT: &str = "An open app keeps the access it started with. Allowing access doesn't connect your Mac's photos, contacts, camera, microphone or location yet.";
 
 /// Tags of the choice menu.
 const UNSET: isize = 0;
@@ -696,17 +696,17 @@ impl Controller {
         ]
     }
 
-    fn pending(&self) -> (Retained<NSView>, f64) {
+    fn effect(&self) -> (Retained<NSView>, f64) {
         let mtm = self.mtm();
         let look = Look {
             title: "",
-            symbol: "exclamationmark.triangle.fill",
-            color: 0xFF9500,
+            symbol: "info.circle.fill",
+            color: 0x007AFF,
         };
-        let details = [PENDING.to_owned()];
+        let details = [EFFECT.to_owned()];
         let row = row(
             Some(&tile(&look, 28.0, mtm)),
-            "Not in effect yet",
+            "Applies the next time an app opens",
             &details,
             None,
             mtm,
@@ -731,7 +731,7 @@ impl Controller {
             &Section::Privacy.look(),
             "What the Android apps installed in Aether ask for, by kind of data.",
         );
-        views.push(self.pending());
+        views.push(self.effect());
         let rows: Vec<_> = Category::ALL
             .into_iter()
             .filter_map(|category| {
@@ -803,7 +803,7 @@ impl Controller {
         if rows.is_empty() {
             views.push((self.text("No installed app asks for this.", 13.0), 20.0));
         } else {
-            views.push(self.pending());
+            views.push(self.effect());
             views.push((card(&rows, mtm), 20.0));
         }
         let switch = NSSwitch::new(mtm);
@@ -961,7 +961,7 @@ impl Controller {
                         ))
                     })
                     .collect();
-                views.push(self.pending());
+                views.push(self.effect());
                 views.push((card(&rows, mtm), 20.0));
             }
         }

@@ -6,8 +6,8 @@
 //! Only what the reference decides for an admitted app is modelled: a
 //! package that is not on a system partition, not signed with the platform
 //! key and installed fresh for user 0. Runtime (`dangerous`) permissions are
-//! requested but never granted here: asking the user needs the
-//! PermissionController, a declared limitation of the regime (G7.6). A
+//! requested at install and granted only by `apply`, from the choices the
+//! user recorded (AET-182). There is no prompt inside a session (G7.6). A
 //! question the authority cannot answer faithfully is an error, never a
 //! guessed grant or denial.
 #![cfg_attr(
@@ -67,7 +67,8 @@ fn isolated(app_id: u32) -> bool {
 struct AppState {
     package: String,
     granted: BTreeSet<String>,
-    /// Requested runtime permissions, all ungranted.
+    /// Requested runtime permissions. The ones the user allowed are also in
+    /// `granted`.
     runtime: BTreeSet<String>,
 }
 
@@ -205,6 +206,30 @@ impl Permissions {
             .get(&app_id)
             .into_iter()
             .flat_map(|app| app.runtime.iter().map(String::as_str))
+    }
+
+    /// Grant what the user allowed, among the runtime permissions the
+    /// installed app requests. A denial and a permission never decided both
+    /// stay ungranted. A choice never reaches another kind of permission.
+    /// Returns how many permissions it granted.
+    #[cfg(any(test, feature = "keystore"))]
+    pub(crate) fn apply(
+        &mut self,
+        app_id: u32,
+        choices: &decisions::Decisions,
+    ) -> io::Result<usize> {
+        let Some(app) = self.apps.get_mut(&app_id) else {
+            return Err(unsupported(format!("choices for app id {app_id}")));
+        };
+        let allowed: Vec<_> = app
+            .runtime
+            .iter()
+            .filter(|name| choices.get(name) == Some(decisions::Decision::Allow))
+            .cloned()
+            .collect();
+        let count = allowed.len();
+        app.granted.extend(allowed);
+        Ok(count)
     }
 
     /// `IActivityManager.checkPermission` and `checkPermissionForDevice`,

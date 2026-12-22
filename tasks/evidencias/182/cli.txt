@@ -1,8 +1,8 @@
 $ aether permission reset org.fossify.gallery android.permission.READ_MEDIA_IMAGES android.permission.READ_MEDIA_VIDEO
-org.fossify.gallery · escolha gravada, ainda sem efeito nas sessões
+org.fossify.gallery · escolha gravada, vale na próxima abertura
 exit 0
 $ aether permission allow org.fossify.gallery android.permission.READ_MEDIA_IMAGES android.permission.READ_MEDIA_VIDEO
-org.fossify.gallery · escolha gravada, ainda sem efeito nas sessões
+org.fossify.gallery · escolha gravada, vale na próxima abertura
 exit 0
 aether-permissions 1
 package org.fossify.gallery
@@ -32,7 +32,7 @@ $ aether permission deny org.fossify.gallery android.permission.READ_MEDIA_IMAGE
 permission: manifesto .aet inválido ou APK alterado
 exit 3
 $ aether permission reset org.fossify.gallery android.permission.READ_MEDIA_IMAGES
-org.fossify.gallery · escolha gravada, ainda sem efeito nas sessões
+org.fossify.gallery · escolha gravada, vale na próxima abertura
 exit 0
 aether-permissions 1
 package org.fossify.gallery

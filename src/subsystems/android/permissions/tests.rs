@@ -222,3 +222,48 @@ fn failed_install_publishes_neither_definitions_nor_grants() {
     );
     assert_eq!(permissions.registry.len(), before);
 }
+
+#[test]
+fn only_an_allowed_runtime_request_becomes_a_grant() {
+    use decisions::{Decision, Decisions};
+    const CAMERA: &str = "android.permission.CAMERA";
+    const FINE: &str = "android.permission.ACCESS_FINE_LOCATION";
+    const COARSE: &str = "android.permission.ACCESS_COARSE_LOCATION";
+    const STATUS_BAR: &str = "android.permission.STATUS_BAR_SERVICE";
+    let app = test_manifest("dev.app", 35, &[CAMERA, FINE, STATUS_BAR], &[]);
+    let answers = |choices: &[(&str, Decision)]| {
+        let mut permissions = platform();
+        permissions
+            .install(10010, &app, None, || Ok(vec![]))
+            .unwrap();
+        let granted = permissions.apply(10010, &Decisions::of(choices)).unwrap();
+        // The request list the settings window shows does not shrink.
+        assert_eq!(permissions.runtime_requests(10010).count(), 2);
+        let check = |name| permissions.check(Some(name), 10010, 0, 10010).unwrap() == 0;
+        (granted, [CAMERA, FINE, COARSE, STATUS_BAR].map(check))
+    };
+    let (allow, deny) = (Decision::Allow, Decision::Deny);
+    assert_eq!(answers(&[]), (0, [false; 4]));
+    assert_eq!(answers(&[(CAMERA, deny)]), (0, [false; 4]));
+    assert_eq!(
+        answers(&[(CAMERA, allow), (FINE, deny)]),
+        (1, [true, false, false, false])
+    );
+    // FULLER_PERMISSION_MAP: precise location answers for the approximate one.
+    assert_eq!(answers(&[(FINE, allow)]), (1, [false, true, true, false]));
+    // A signature permission, one the app does not request and an unknown one.
+    assert_eq!(
+        answers(&[
+            (STATUS_BAR, allow),
+            ("android.permission.INTERNET", allow),
+            ("unknown.PERMISSION", allow),
+        ]),
+        (0, [false; 4])
+    );
+    let mut other = platform();
+    assert!(
+        other
+            .apply(10010, &Decisions::of(&[(CAMERA, allow)]))
+            .is_err()
+    );
+}

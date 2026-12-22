@@ -51,7 +51,7 @@ Diferenças deliberadas em relação ao desenho:
 - "Limited access" aparece no menu de Photos and Videos, desabilitado. Depende de seletor e de concessão por item ([AET-174](174-documentos-grants.md)). "Edit Selection…" fica fora.
 - "Ask the first time an app requests access" aparece desligada e desabilitada, porque o Aether não mostra pedidos.
 - "Android 15 runtime", pela referência do projeto.
-- "Not in effect yet" aparece em toda tela com escolha.
+- "Applies the next time an app opens" aparece em toda tela com escolha, com o que ainda não existe por trás dela.
 
 As categorias seguem o `PermissionMapping.kt` do PermissionController, já que o manifesto da plataforma deixa o grupo indefinido. A tabela foi escrita por leitura e conhecimento do contrato, sem teste diferencial. Permissão fora da tabela aparece com o nome completo em Other Permissions.
 
@@ -73,26 +73,23 @@ android.permission.READ_MEDIA_VIDEO deny
 - A CLI só aceita permissões de runtime que o APK instalado pede, pelo mesmo cálculo da sessão, depois de conferir o APK com o recibo.
 - Permitir uma categoria não inclui acesso em segundo plano, que o Android pede à parte. Negar inclui.
 
-## Próximo passo: ligação com o runtime
+## Ligação com o runtime
 
-Interface proposta. Nada abaixo está implementado.
+**Implementado: a escolha vale na próxima abertura (itens 1 e 2 da proposta).**
 
-1. **Ler ao compor a sessão.** Em `regime.rs`, depois de `permissions.install(uid, …)`, abrir o container do app e chamar `Decisions::load(&container, package)?`. Uma nova operação `Permissions::apply(app_id, &Decisions)` concede somente a interseção entre `runtime` e `Decision::Allow`. Erro de leitura interrompe a abertura ou mantém tudo negado, nunca concede.
-2. **Responder `requestPermissions`** por nome, com `Decisions::get`:
+- `visual::open` carrega o registro do app instalado e o entrega a `regime::quickcore`. A abertura descartável de um APK não usa as escolhas da instalação.
+- `Permissions::apply(app_id, &Decisions)` concede somente a interseção entre as permissões de runtime que o APK pede e `allow`. Negada e nunca decidida continuam sem concessão. Permissão de assinatura, não pedida ou desconhecida não muda.
+- `checkPermission` e `requestPermissions` leem o mesmo `Permissions`, então a resposta sai sem mudança em `activity/authority`.
+- Registro ilegível deixa tudo negado naquela sessão, com aviso no terminal. O app abre.
+- Permitir só parte de um grupo é possível pela CLI, não pela janela, que grava a categoria inteira. Com `READ_MEDIA_*` permitidas e `ACCESS_MEDIA_LOCATION` não, o Gallery repete o pedido sem parar. O Android concede em silêncio o restante de um grupo já permitido, por contrato conhecido e sem teste diferencial. Resolver junto do aviso.
+- Vale somente no QuickCore, único regime dos APKs externos. No SystemServer e no Hybrid quem decide é o PackageManager do convidado, e o registro não é lido.
 
-   | Situação | Resposta |
-   | --- | --- |
-   | Não é permissão de runtime pedida pelo app | Estado atual, como hoje |
-   | `Some(Allow)` | `PERMISSION_GRANTED`, sem perguntar |
-   | `Some(Deny)` | `PERMISSION_DENIED`, sem perguntar |
-   | `None` | Perguntar uma vez por categoria, gravar com `Decisions::update` e responder |
+**Falta.** Os itens abaixo mudam `display/*`, em edição na AET-172, ou dependem de decisão.
 
-3. **Mostrar o aviso** no processo do host dono da janela, com nome e ícone do APK. O worker convidado não desenha, não responde e não grava. Fechar o aviso sem escolher responde negado e não grava.
-4. **"Go to Settings".** Reconhecer `android.settings.APPLICATION_DETAILS_SETTINGS` com `package:` do próprio app, e `APP_NOTIFICATION_SETTINGS`. O host abre `aether-settings://app/<pacote>`, que o app já entende. O endereço só navega e não altera escolha.
-5. **Mudança com o app aberto.** Observar o registro por kqueue no Core. No Android, revogar encerra o processo do app. Definir e provar o equivalente.
-6. **Garantia real.** Uma concessão só vale para capacidade que o Aether oferece. Câmera, microfone e localização continuam dependendo de AET-178 e AET-179, e também da permissão do macOS.
-
-Quando os passos 1 e 2 valerem, retirar o aviso "Not in effect yet" do app e a frase "ainda sem efeito nas sessões" da CLI no mesmo commit.
+1. **Mostrar o aviso** quando a permissão nunca foi decidida, no processo do host dono da janela, com nome e ícone do APK. O worker convidado não desenha, não responde e não grava. Gravar com `Decisions::update`. Fechar sem escolher responde negado e não grava. Hoje a resposta é negada, sem aviso.
+2. **"Go to Settings".** Reconhecer `android.settings.APPLICATION_DETAILS_SETTINGS` com `package:` do próprio app, e `APP_NOTIFICATION_SETTINGS`. O host abre `aether-settings://app/<pacote>`, que o app já entende. O endereço só navega e não altera escolha.
+3. **Mudança com o app aberto.** Observar o registro por kqueue no Core. No Android, revogar encerra o processo do app. Definir e provar o equivalente. Hoje a sessão mantém o acesso com que abriu, e o app de configurações diz isso.
+4. **Garantia real.** Uma concessão só vale para capacidade que o Aether oferece. Câmera, microfone e localização continuam dependendo de AET-178 e AET-179, e também da permissão do macOS. Fotos, vídeos e contatos dependem de um provider que a sessão não tem.
 
 **Questões abertas.** `shouldShowRequestPermissionRationale` depende de distinguir a primeira negação da definitiva, e o registro v1 guarda só a resposta. A chave "Ask the first time" precisa de semântica própria, pois o Android não tem equivalente global.
 
@@ -102,7 +99,8 @@ Quando os passos 1 e 2 valerem, retirar o aviso "Not in effect yet" do app e a f
 - [x] `aether list permissions [--json [--icons]]` e `aether permission <allow|deny|reset>`
 - [x] Janela com barra lateral, busca, voltar e avançar, claro e escuro
 - [x] Privacy & Security por categoria e por app, com escolha persistida
-- [ ] Ligação com o runtime e aviso de permitir ou negar
+- [x] Escolhas aplicadas na abertura do app no QuickCore
+- [ ] Aviso de permitir ou negar, "Go to Settings" e mudança com o app aberto
 - [ ] Limited access com seleção de itens
 - [ ] Distribuição do app fora do checkout
 
@@ -128,9 +126,28 @@ open "target/settings.noindex/Aether Settings.app"
 cargo test --manifest-path interfaces/settings/Cargo.toml --target-dir target
 cargo test --lib --features keystore -- permissions
 python3 interfaces/settings/tests/gui.py <saída> <apk>...
+python3 tasks/evidencias/182/link.py target/release/aether <gallery.apk> 3 <permissão>...
 ```
 
 ## Resultado
+
+**21/12/2026, ligação com a sessão, sobre 1674d9b0 (build 109).**
+
+- [link.py](evidencias/182/link.py) abre o Gallery em quatro instalações novas, em HOME temporário, com o Mac sem uso e uma janela por vez. [Saída](evidencias/182/link.txt).
+
+  | Escolha gravada | Concedidas | O que o app fez |
+  | --- | --- | --- |
+  | Nenhuma | 0 | Pediu três permissões, recebeu 0 de 3 |
+  | Negar | 0 | Pediu três permissões, recebeu 0 de 3 |
+  | Permitir, com registro danificado | 0 | Aviso no terminal, recebeu 0 de 3 |
+  | Permitir a categoria | 4 | Não pediu. Consultou o provider `media`, recusado, e seguiu aberto |
+
+- Nenhum caso teve falha fatal nos logs. Permitir não mostra fotos, porque a sessão não tem provider de mídia.
+- Uma tentativa anterior sem escolha saiu com 1 no encerramento, com perda de foco e quadro em trânsito no apresentador. Não se repetiu. Informada à sessão da AET-172.
+- Biblioteca com `keystore`, filtro `permissions handoff permission_request container`: 19 aprovados e 1 ignorado, que depende de referência externa. `gui.py --hidden` aprovado com nove APKs. Formatação e Clippy com `-D warnings` limpos. As fotos em `telas/` são da primeira versão e ainda mostram o aviso antigo.
+- M00 e regressão integral não rodaram (ADR 075).
+
+**Primeira versão**
 
 **21/12/2026, sobre a1d2a3e4 e a82fdd26 (build 108), macOS 27.0, rustc 1.100.1.**
 

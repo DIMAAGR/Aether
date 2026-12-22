@@ -9,7 +9,7 @@ use crate::android::{
         self,
         parcel_info::{ApplicationInfo, ProviderInfo},
     },
-    permissions::Permissions,
+    permissions::{Permissions, decisions::Decisions},
     settings::{SettingsAuthority, core_settings::BindingSettings},
 };
 use std::{
@@ -154,6 +154,8 @@ pub(super) struct Installed<'a> {
     pub(super) owner: [u8; 16],
     pub(super) store: &'a Path,
     pub(super) hold: super::Window<'a>,
+    /// What the user answered about the runtime permissions (AET-182).
+    pub(super) choices: Decisions,
 }
 
 /// A launch plan is not a first use. Only the authorized release of the
@@ -202,6 +204,7 @@ pub(super) fn quickcore(
         store,
         hold,
         fresh,
+        choices,
     } = installed;
     let (code, record) = installed_state(lease, owner, app).map_err(|e| {
         io::Error::new(e.kind(), format!("quickcore · registro da instalação: {e}"))
@@ -270,25 +273,22 @@ pub(super) fn quickcore(
         || Ok(reader.get_int("ro.debuggable")? == Some(1)),
     )?;
     let mut rules = None;
+    let uid = u32::try_from(info.uid).map_err(|_| io::ErrorKind::InvalidData)?;
     // Neither a missing feature table nor a failed split lookup is an
     // implicit grant. No runtime grants are persisted by this projection.
     permissions
-        .install(
-            u32::try_from(info.uid).map_err(|_| io::ErrorKind::InvalidData)?,
-            &installed.manifest,
-            None,
-            || {
-                let mut platform = system_profile::platform_rules(low_ram)?;
-                let splits = platform.take_splits();
-                rules = Some(platform);
-                Ok(splits)
-            },
-        )
+        .install(uid, &installed.manifest, None, || {
+            let mut platform = system_profile::platform_rules(low_ram)?;
+            let splits = platform.take_splits();
+            rules = Some(platform);
+            Ok(splits)
+        })
         .map_err(|e| io::Error::new(e.kind(), format!("quickcore · permissões do pacote: {e}")))?;
+    // Fixed for the whole session: a choice made later waits for the next one.
+    let allowed = permissions.apply(uid, &choices)?;
     if matches!(logs, LaunchLogs::Full | LaunchLogs::Terminal) {
         println!(
-            "quickcore · permissões preparadas em memória para UID {}",
-            info.uid
+            "quickcore · permissões preparadas em memória para UID {uid} · {allowed} de runtime permitidas pelo usuário"
         );
     }
     // The initial projection is a binding input. Keep Global in its sole

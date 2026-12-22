@@ -226,6 +226,9 @@ struct Opening<'a> {
     logs: LaunchLogs,
     start: Option<i64>,
     regime: super::Regime,
+    /// A disposable opening of an APK file never borrows the choices made for
+    /// an installation of the same app.
+    disposable: bool,
 }
 
 fn open(
@@ -241,6 +244,7 @@ fn open(
         logs,
         start,
         regime,
+        disposable,
     } = opening;
     let store = dir.join("volume");
     lease.binding.checked(&store)?;
@@ -263,6 +267,11 @@ fn open(
                 owner: entry.owner,
                 store: &store,
                 hold,
+                choices: if disposable {
+                    Default::default()
+                } else {
+                    permission_choices::session_choices(app)
+                },
             },
         );
     }
@@ -359,6 +368,7 @@ pub(super) fn launch(
             logs,
             start,
             regime,
+            disposable: false,
         };
         return open(&dir, &reservation, &lease, app, opening);
     }
@@ -583,6 +593,7 @@ fn create_admitted(
             logs,
             start: None,
             regime,
+            disposable: true,
         };
         open(dir, reservation, &lease, app, opening)
     } else {

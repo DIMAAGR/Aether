@@ -1,8 +1,7 @@
 //! What each installed app asks of the user and what the user answered
 //! (AET-182). The requests come from the stored APK, through the same registry
-//! and platform rules a QuickCore session composes. An answer is recorded for
-//! the runtime to read. Recording it changes no running session and grants
-//! nothing by itself.
+//! and platform rules a QuickCore session composes. The next QuickCore opening
+//! reads the recorded answers. Recording one changes no running session.
 use super::*;
 use crate::android::{
     package::{self, Inventory},
@@ -61,6 +60,25 @@ fn describe(name: &str, icons: bool) -> io::Result<AppPermissions> {
         target_sdk: inventory.manifest.target_sdk,
         apk_size: inventory.size,
         requests,
+    })
+}
+
+/// The recorded answers a new session of an installed app starts with. A record
+/// that cannot be read leaves every runtime permission denied, and the opening
+/// says so. Closing the app over a damaged file would help nobody.
+pub(super) fn session_choices(app: AdmittedApp) -> Decisions {
+    let choices = has_container(app).and_then(|container| {
+        if !container {
+            return Ok(Decisions::default());
+        }
+        Decisions::load(&container::checked_directory(app)?, app.package())
+    });
+    choices.unwrap_or_else(|error| {
+        eprintln!(
+            "{} · escolhas de permissão ilegíveis, tudo negado nesta sessão: {error}",
+            app.package()
+        );
+        Decisions::default()
     })
 }
 
