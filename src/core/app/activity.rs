@@ -160,12 +160,13 @@ use startup::{Record, Window};
 pub(super) mod visual;
 mod visual_request;
 mod volume;
+pub use crate::android::permissions::decisions::Decision;
 pub use regime::Regime;
 pub use visual::{
-    InstallPreview, Installation, LaunchLogs, PendingApp, bind_installed_worker,
-    check_visual_source, container_states, install_confirmed, install_visual, launch_visual,
-    launch_visual_with_logs, list_apps, list_containers, list_pending_apps, prepare_stopped,
-    preview_install, resolve_visual, verify_pending_app,
+    AppPermissions, InstallPreview, Installation, LaunchLogs, PendingApp, bind_installed_worker,
+    check_visual_source, container_states, decide_permissions, install_confirmed, install_visual,
+    launch_visual, launch_visual_with_logs, list_apps, list_containers, list_pending_apps,
+    list_permissions, prepare_stopped, preview_install, resolve_visual, verify_pending_app,
 };
 
 fn session_path(root: &Path) -> io::Result<(std::path::PathBuf, [u8; 16])> {

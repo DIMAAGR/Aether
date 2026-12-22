@@ -15,9 +15,11 @@ pub use container::{
 };
 mod installation_identity;
 mod pending;
+mod permission_choices;
 pub(super) use installation_identity::NativeFreshSettingsProof;
 pub use installation_identity::PendingApp;
 pub use pending::{list_pending_apps, verify_pending_app};
+pub use permission_choices::{AppPermissions, decide_permissions, list_permissions};
 
 fn named(target: &str) -> Option<AdmittedApp> {
     AdmittedApp::all()

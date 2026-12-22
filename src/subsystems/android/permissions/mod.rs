@@ -30,6 +30,9 @@ use std::{
     io::{self, ErrorKind},
 };
 
+#[cfg(any(test, feature = "keystore"))]
+pub(crate) mod decisions;
+
 pub(crate) const PERMISSION_GRANTED: i32 = 0;
 pub(crate) const PERMISSION_DENIED: i32 = -1;
 const PLATFORM_PACKAGE: &str = "android";
@@ -193,6 +196,15 @@ impl Permissions {
         self.apps
             .get(&uid)
             .is_some_and(|app| app.package == package)
+    }
+
+    /// The runtime permissions the installed app requests, granted or not.
+    #[cfg(feature = "keystore")]
+    pub(crate) fn runtime_requests(&self, app_id: u32) -> impl Iterator<Item = &str> {
+        self.apps
+            .get(&app_id)
+            .into_iter()
+            .flat_map(|app| app.runtime.iter().map(String::as_str))
     }
 
     /// `IActivityManager.checkPermission` and `checkPermissionForDevice`,

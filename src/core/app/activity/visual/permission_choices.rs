@@ -1,0 +1,106 @@
+//! What each installed app asks of the user and what the user answered
+//! (AET-182). The requests come from the stored APK, through the same registry
+//! and platform rules a QuickCore session composes. An answer is recorded for
+//! the runtime to read. Recording it changes no running session and grants
+//! nothing by itself.
+use super::*;
+use crate::android::{
+    package::{self, Inventory},
+    permissions::{
+        Permissions,
+        decisions::{Decision, Decisions},
+    },
+};
+
+/// Any ordinary app ID: the registry lives for one query and holds one app.
+const QUERY_APP_ID: u32 = 10_000;
+
+pub struct AppPermissions {
+    pub label: Option<String>,
+    /// PNG or SVG, only when asked for and when the APK has a supported icon.
+    pub icon: Option<Vec<u8>>,
+    pub version: Option<String>,
+    pub target_sdk: Option<String>,
+    pub apk_size: u64,
+    /// Runtime permissions in name order. `None` is "never decided". An error
+    /// here still leaves the identity of the app above usable.
+    pub requests: io::Result<Vec<(String, Option<Decision>)>>,
+}
+
+fn requests(inventory: &Inventory) -> io::Result<Vec<String>> {
+    let mut registry = Permissions::new(&system_profile::platform_manifest()?)?;
+    registry.install(QUERY_APP_ID, &inventory.manifest, None, || {
+        Ok(system_profile::platform_rules(false)?.take_splits())
+    })?;
+    Ok(registry
+        .runtime_requests(QUERY_APP_ID)
+        .map(str::to_owned)
+        .collect())
+}
+
+fn describe(name: &str, icons: bool) -> io::Result<AppPermissions> {
+    let (dir, bytes) = container::stored(name)?;
+    let inventory = package::inspect(&bytes).map_err(io::Error::other)?;
+    let (label, icon) = package::launcher_metadata(&bytes)
+        .map(|(label, icon)| (label, icon.ok().filter(|_| icons)))
+        .unwrap_or_default();
+    let requests = requests(&inventory).and_then(|names| {
+        let choices = Decisions::load(&dir, name)?;
+        Ok(names
+            .into_iter()
+            .map(|permission| {
+                let decision = choices.get(&permission);
+                (permission, decision)
+            })
+            .collect())
+    });
+    Ok(AppPermissions {
+        label,
+        icon,
+        version: inventory.manifest.version_name,
+        target_sdk: inventory.manifest.target_sdk,
+        apk_size: inventory.size,
+        requests,
+    })
+}
+
+/// Every `.aet` installation by package name. A damaged one reports its error
+/// and hides no other. Read only.
+pub fn list_permissions(icons: bool) -> io::Result<Vec<(String, io::Result<AppPermissions>)>> {
+    Ok(container_states()?
+        .into_iter()
+        .map(|(name, _)| {
+            let app = describe(&name, icons);
+            (name, app)
+        })
+        .collect())
+}
+
+/// Record one answer for runtime permissions the installed app requests, or
+/// forget it with `None`. Any other permission refuses the whole change.
+pub fn decide_permissions(
+    name: &str,
+    permissions: &[&str],
+    decision: Option<Decision>,
+) -> io::Result<()> {
+    if permissions.is_empty() {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    let (dir, bytes) = container::stored(name)?;
+    let inventory = package::inspect(&bytes).map_err(io::Error::other)?;
+    drop(bytes);
+    let requested = requests(&inventory)?;
+    if let Some(other) = permissions
+        .iter()
+        .find(|permission| !requested.iter().any(|name| name == *permission))
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!(
+                "{name} não pede {} como permissão de runtime",
+                other.escape_debug()
+            ),
+        ));
+    }
+    Decisions::update(&dir, name, permissions, decision).map(drop)
+}
