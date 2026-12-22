@@ -13,6 +13,7 @@ const MAX_DEPTH: usize = 64;
 
 pub(crate) const ACTION_MAIN: &str = "android.intent.action.MAIN";
 pub(crate) const CATEGORY_LAUNCHER: &str = "android.intent.category.LAUNCHER";
+pub(crate) const CATEGORY_INFO: &str = "android.intent.category.INFO";
 
 /// Atributos `android:` usados aqui, com seus identificadores de recurso.
 #[derive(Clone, Copy)]
@@ -139,6 +140,16 @@ pub(super) struct Declared {
     pub(super) partially_direct_boot_aware: bool,
     pub(super) component_properties: bool,
     pub(super) provider_filter: bool,
+    /// Enabled activities and aliases a MAIN and LAUNCHER query returns.
+    pub(super) launchers: usize,
+    /// A MAIN and LAUNCHER filter with a label, icon, priority or any other
+    /// attribute that `ResolveInfo` copies from the filter.
+    pub(super) launcher_filter_described: bool,
+    /// The action names in the filters of every activity and alias, also of
+    /// disabled ones. `None` stands for one that is not a literal.
+    pub(super) activity_actions: Vec<Option<String>>,
+    /// Any activity filter in the INFO category.
+    pub(super) info_category: bool,
     /// Only unambiguous literal names. Missing entries prevent a negative lookup.
     pub(super) service_names: Vec<String>,
     /// Every declared service, in manifest order.
@@ -375,6 +386,7 @@ fn parse_as(
     let mut explicit_action = false;
     let mut filter_data = false;
     let mut filter = (false, false);
+    let mut described = false;
 
     for event in &events {
         match event {
@@ -651,13 +663,25 @@ fn parse_as(
                             find(attributes, auto),
                             None | Some(Value::Bool(false) | Value::Int(0))
                         );
-                        filter = (false, false)
+                        filter = (false, false);
+                        described = attributes
+                            .iter()
+                            .any(|a| find(std::slice::from_ref(a), auto).is_none());
                     }
                     (Some("intent-filter"), "action") if stack.len() == 4 => {
-                        filter.0 |= string(attributes, NAME).as_deref() == Some(ACTION_MAIN);
+                        let action = string(attributes, NAME);
+                        filter.0 |= action.as_deref() == Some(ACTION_MAIN);
+                        if activity.is_some()
+                            && !manifest.declared.activity_actions.contains(&action)
+                        {
+                            manifest.declared.activity_actions.push(action);
+                        }
                     }
                     (Some("intent-filter"), "category") if stack.len() == 4 => {
-                        filter.1 |= string(attributes, NAME).as_deref() == Some(CATEGORY_LAUNCHER);
+                        let category = string(attributes, NAME);
+                        filter.1 |= category.as_deref() == Some(CATEGORY_LAUNCHER);
+                        manifest.declared.info_category |=
+                            category.as_deref() == Some(CATEGORY_INFO);
                     }
                     _ => {}
                 }
@@ -673,6 +697,7 @@ fn parse_as(
                 match name.as_str() {
                     "intent-filter" if stack.len() == 3 && filter == (true, true) => {
                         activity_is_launcher = true;
+                        manifest.declared.launcher_filter_described |= described;
                         // MAIN without data does not match a filter with it.
                         if filter_data {
                             launcher_attrs = None;
@@ -680,6 +705,8 @@ fn parse_as(
                     }
                     "activity" | "activity-alias" if stack.len() == 2 => {
                         if let Some(declaration) = activity.take() {
+                            manifest.declared.launchers +=
+                                usize::from(activity_is_launcher && declaration.enabled);
                             // getLaunchIntentForPackage takes the first of equal
                             // matches. Another entry is a component of its own.
                             let selected = activity_is_launcher
@@ -1261,7 +1288,24 @@ mod tests {
             let root = E("manifest", vec![], vec![E("application", vec![], children)]);
             parse(&compile(&root, "dev.app")).unwrap()
         };
-        assert!(read(vec![main()]).declared.launcher.is_some());
+        let single = read(vec![main()]).declared;
+        assert!(single.launcher.is_some());
+        assert_eq!(single.activity_actions, [Some(ACTION_MAIN.into())]);
+        assert_eq!(
+            (
+                single.launchers,
+                single.launcher_filter_described,
+                single.info_category
+            ),
+            (1, false, false)
+        );
+        let mut named = main();
+        named.2[0].1.push(("label", V::S("Other")));
+        named.2[0]
+            .2
+            .push(E("category", vec![("name", V::S(CATEGORY_INFO))], vec![]));
+        let named = read(vec![named]).declared;
+        assert!(named.launcher_filter_described && named.info_category);
         let mut custom = main();
         custom.2.push(E("layout", vec![], vec![]));
         let manifest = read(vec![custom]);
@@ -1280,6 +1324,7 @@ mod tests {
         let first = manifest.declared.launcher.as_ref().unwrap();
         assert_eq!(string(first, NAME).as_deref(), Some(".Main"));
         assert_eq!(manifest.declared.explicit_activities[0].0, 1);
+        assert_eq!(manifest.declared.launchers, 2);
     }
 
     #[test]
