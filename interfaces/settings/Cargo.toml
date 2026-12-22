@@ -1,0 +1,54 @@
+[package]
+name = "aether-settings"
+version = "0.1.0+1"
+edition = "2024"
+rust-version = "1.89"
+description = "Configurações do Aether para os aplicativos Android no macOS"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+block2 = "0.6"
+dispatch2 = { version = "0.3", default-features = false, features = ["alloc", "std", "block2"] }
+objc2 = "0.6"
+serde_json = "1"
+
+[dependencies.objc2-foundation]
+version = "0.3.2"
+default-features = false
+features = [
+    "std", "block2", "objc2-core-foundation",
+    "NSArray", "NSAttributedString", "NSBundle", "NSData", "NSGeometry", "NSIndexSet",
+    "NSNotification", "NSObject", "NSProcessInfo", "NSRunLoop", "NSString", "NSURL",
+]
+
+[dependencies.objc2-app-kit]
+version = "0.3.2"
+default-features = false
+features = [
+    "std", "block2", "objc2-core-foundation",
+    "NSAccessibility", "NSAccessibilityProtocols", "NSAlert", "NSAppearance", "NSApplication",
+    "NSBezierPath", "NSBox", "NSButton", "NSButtonCell", "NSCell", "NSClipView", "NSColor", "NSColorList",
+    "NSControl", "NSFont", "NSFontDescriptor", "NSGraphics",
+    "NSImage", "NSImageCell", "NSImageView", "NSLayoutAnchor", "NSLayoutConstraint", "NSLayoutGuide", "NSMenu",
+    "NSMenuItem", "NSPanel", "NSParagraphStyle", "NSPopUpButton", "NSResponder", "NSRunningApplication",
+    "NSScrollView", "NSSearchField", "NSSplitView", "NSSplitViewController", "NSSplitViewItem",
+    "NSStackView", "NSSwitch", "NSTableCellView", "NSTableColumn", "NSTableHeaderView", "NSTableRowView",
+    "NSTableView", "NSText", "NSTextField", "NSTextFieldCell", "NSToolbar", "NSToolbarItem", "NSUserInterfaceLayout", "NSUserInterfaceItemIdentification", "NSTrackingSeparatorToolbarItem",
+    "NSView", "NSViewController", "NSWindow", "NSWorkspace",
+]
+
+[profile.dev]
+debug = 0
+
+[profile.release]
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = "debuginfo"
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "warn"
