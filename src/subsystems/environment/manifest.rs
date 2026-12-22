@@ -1,7 +1,9 @@
 //! `manifest.json` of an AET container.
 //! Specification: `docs/architecture/container-aet.md`.
 use super::container::{Failure, Rule};
-use crate::shared::codecs::json::{Json, quoted};
+use crate::shared::codecs::json::Json;
+#[cfg(feature = "keystore")]
+use crate::shared::codecs::json::quoted;
 use crate::subsystems::android::admission::package_name;
 
 pub const MANIFEST_NAME: &str = "manifest.json";

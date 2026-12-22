@@ -5,16 +5,19 @@
 //! This module stores answers and grants nothing. A permission without an entry
 //! was never decided, which is neither a grant nor a denial. An unreadable or
 //! altered record is an error, never an empty one.
-use crate::{android::admission::package_name, platforms::memory::file, platforms::private_files};
+use crate::{
+    android::admission::package_name,
+    platforms::private_files::{self, Held},
+};
 use std::{
     collections::BTreeMap,
     fs::File,
     io::{self, ErrorKind},
-    os::fd::AsFd,
     time::Duration,
 };
 
 const RECORD: &[u8] = b"permissions-v1";
+const LOCK: &[u8] = b"permissions-lock";
 const HEADER: &str = "aether-permissions 1";
 const MAX_RECORD: usize = 64 << 10;
 /// Fits `MAX_RECORD` with room to spare and exceeds any manifest seen so far.
@@ -64,29 +67,41 @@ fn permission_name(name: &str) -> bool {
     name.len() <= MAX_NAME && package_name(name)
 }
 
-/// One writer at a time, across processes. The caller's descriptor must be its
-/// own open of the directory, since `flock` belongs to the open description.
-struct Lock<'a>(&'a File);
+/// One writer at a time, across processes. An open session shares the lock of
+/// the container, which only a removal takes alone, so writers exclude each
+/// other on an object of their own. The caller's descriptor must be its own
+/// open of the directory, since `flock` belongs to the open description.
+struct Lock {
+    _container: Held,
+    _writer: Held,
+}
 
-impl<'a> Lock<'a> {
-    fn take(container: &'a File) -> io::Result<Self> {
-        for _ in 0..LOCK_ATTEMPTS {
-            match file::lock_exclusive(container.as_fd()) {
-                Err(e) if e.kind() == ErrorKind::WouldBlock => std::thread::sleep(LOCK_PAUSE),
-                other => return other.map(|()| Self(container)),
+impl Lock {
+    fn take(container: &File) -> io::Result<Self> {
+        let writer = match private_files::open(container, LOCK, true, true, true) {
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => {
+                private_files::open(container, LOCK, true, true, false)?
             }
-        }
-        Err(io::Error::new(
-            ErrorKind::WouldBlock,
-            "escolhas de permissão em uso por outro processo",
-        ))
+            other => other?,
+        };
+        Ok(Self {
+            _container: waited(|| Held::shared(container.try_clone()?))?,
+            _writer: waited(|| Held::exclusive(writer.try_clone()?))?,
+        })
     }
 }
 
-impl Drop for Lock<'_> {
-    fn drop(&mut self) {
-        file::unlock(self.0.as_fd());
+fn waited(take: impl Fn() -> io::Result<Held>) -> io::Result<Held> {
+    for _ in 0..LOCK_ATTEMPTS {
+        match take() {
+            Err(e) if e.kind() == ErrorKind::WouldBlock => std::thread::sleep(LOCK_PAUSE),
+            other => return other,
+        }
     }
+    Err(io::Error::new(
+        ErrorKind::WouldBlock,
+        "escolhas de permissão em uso por outro processo",
+    ))
 }
 
 impl Decisions {
@@ -249,8 +264,8 @@ mod tests {
         assert_eq!(reset.get(IMAGES), None);
         assert_eq!(reset.get(CAMERA), Some(Decision::Deny));
         assert_eq!(Decisions::load(&app.open(), APP).unwrap(), reset);
-        // No staging file is left behind.
-        assert_eq!(fs::read_dir(&app.0).unwrap().count(), 1);
+        // No staging file is left behind, only the record and its lock.
+        assert_eq!(fs::read_dir(&app.0).unwrap().count(), 2);
     }
 
     #[test]
@@ -358,11 +373,19 @@ mod tests {
         });
         assert_eq!(Decisions::load(&app.open(), APP).unwrap().0.len(), 20);
 
-        // A holder that never lets go yields an error, not a wait forever.
-        let holder = app.open();
-        file::lock_exclusive(holder.as_fd()).unwrap();
-        let refused = Decisions::update(&app.open(), APP, &[CAMERA], Some(Decision::Allow));
-        assert_eq!(refused.unwrap_err().kind(), ErrorKind::WouldBlock);
+        // An open app shares its container and keeps the answers it is given.
+        let session = Held::shared(app.open()).unwrap();
+        Decisions::update(&app.open(), APP, &[VIDEO], Some(Decision::Allow)).unwrap();
+        drop(session);
+
+        // A holder that never lets go yields an error, not a wait forever: the
+        // removal of the app, or another writer.
+        let writer = private_files::open(&app.open(), LOCK, true, true, false).unwrap();
+        for holder in [app.open(), writer] {
+            let _held = Held::exclusive(holder).unwrap();
+            let refused = Decisions::update(&app.open(), APP, &[CAMERA], Some(Decision::Allow));
+            assert_eq!(refused.unwrap_err().kind(), ErrorKind::WouldBlock);
+        }
         assert_eq!(
             Decisions::load(&app.open(), APP).unwrap().get(CAMERA),
             None,
