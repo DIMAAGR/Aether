@@ -239,8 +239,10 @@ def pair(out, first, second):
 
 def sampled(user, *args):
     """What ran below one command, by PID, sampled without pause."""
-    child = subprocess.Popen([CLI, *args], env=user.env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                             stderr=subprocess.STDOUT, text=True)
+    # A pipe nobody drains stops the session once its logs fill it.
+    output = tempfile.TemporaryFile("w+", errors="replace")
+    child = subprocess.Popen([CLI, *args], env=user.env, stdin=subprocess.DEVNULL, stdout=output,
+                             stderr=subprocess.STDOUT)
     seen, samples = {}, 0
     while child.poll() is None:
         rows = [r.split(None, 2) for r in subprocess.run(["ps", "-axo", "pid=,ppid=,command="], capture_output=True,
@@ -250,10 +252,22 @@ def sampled(user, *args):
             family |= {r[0] for r in rows if r[1] in family}
         seen |= {(r[0], r[2]): None for r in rows if r[0] in family and len(r) == 3}
         samples += 1
-    text = child.stdout.read()
+    output.seek(0)
+    text = output.read()
     user.log += text
     checked(child.returncode == 0, f"{args}: {text[-600:]}")
     return {"samples": samples, "commands": sorted(seen)}
+
+
+def regime(out, apk):
+    """A volume of one regime is refused by the others before any process."""
+    with home(out) as user:
+        user("install", "--yes", apk)
+        for other in ("systemserver", "hybrid"):
+            text = user("run", COUNTER_NAME, "--regime", other, code=1)
+            checked("preparados pelo QuickCore" in text and "Binder" not in text, f"{other}: {text[-400:]}")
+        with window(3, 900):
+            user("run", COUNTER_NAME, "--regime", "quickcore", "--hold", "1")
 
 
 def processes(out, apk):
@@ -284,6 +298,7 @@ if __name__ == "__main__":
             ("busy", "Trava ocupada recusa a remoção", lambda p: busy(p, one)),
             ("pair", "Dois instaladores ao mesmo tempo", lambda p: pair(p, one, two)),
             ("killed", "SIGKILL durante a instalação", lambda p: killed(p, one)),
+            ("regime", "Volume do QuickCore recusado pelo SystemServer sem abrir nada", lambda p: regime(p, COUNTER)),
             ("processes", "Instalar não executa o app e abrir usa um só ART", lambda p: processes(p, COUNTER))):
         plan.append([Case(label, "Container", title, action, ("keys",))])
     if len(sys.argv) > 1:
