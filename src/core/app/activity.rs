@@ -166,10 +166,10 @@ pub use app_snapshot::{INSTALLED_LIBRARIES, PUBLIC_LIBRARIES};
 pub use regime::Regime;
 pub use visual::{
     Environment, InstallPreview, Installation, LaunchLogs, PendingApp, bind_installed_worker,
-    check_visual_source, container_states, environments, install_confirmed, install_visual,
-    launch_in, launch_visual, launch_visual_with_logs, list_apps, list_containers,
-    list_pending_apps, prepare_stopped, preview_install, reset_environment, resolve_visual, review,
-    stop, uninstall, verify_pending_app,
+    check_visual_source, container_states, environments, has_app, install_confirmed,
+    install_visual, launch_in, launch_visual, launch_visual_with_logs, list_apps, list_containers,
+    list_pending_apps, open_or_show, prepare_stopped, preview_install, reset_environment,
+    resolve_visual, review, stop, uninstall, verify_pending_app,
 };
 
 fn session_path(root: &Path) -> io::Result<(std::path::PathBuf, [u8; 16])> {

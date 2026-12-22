@@ -35,10 +35,10 @@ Distribuição do launcher, notarização e catálogo.
 ## Critérios de aceitação
 
 - [ ] O duplo clique no launcher abre a janela do app, e o Dock mostra o nome e o ícone do app, não os do Aether.
-- [ ] Apagar o launcher não afeta o container nem a execução por `.aet`.
-- [ ] Um launcher com container ausente mostra o erro e a ação de reinstalar.
-- [ ] O launcher continua funcionando depois que o Aether.app é movido de pasta (localização por identificador).
-- [ ] `codesign --verify` passa no launcher gerado, e `mdfind` o encontra depois da indexação.
+- [x] Apagar o launcher não afeta o container nem a execução por `.aet`.
+- [x] Um launcher com container ausente mostra o erro e a ação de reinstalar.
+- [x] O launcher continua funcionando depois que o Aether.app é movido de pasta (localização por identificador).
+- [x] `codesign --verify` passa no launcher gerado, e `mdfind` o encontra depois da indexação.
 
 ## Estratégia de testes
 
@@ -80,3 +80,14 @@ O receptor substitui a CLI no teste e não apresenta um quadro Android. A prova 
 ### Aether Crash · plano M07
 
 Em 21/12 o alerta genérico confundia recusa, crash Java e perda do apresentador. Mostrar detalhes no próprio processo AppKit do launcher depois da retirada da sessão. O supervisor examina apenas o stderr do worker daquela sessão quando a abertura falha, antes de liberar o scratch, mantendo o erro original e as verificações ADR 084. Restringir a projeção local à primeira falha, classe, thread, causas e frames limitados, sem sair do Mac, sem persistir um segundo log. Compartilhamento só por ação explícita. Distinguir falha de lançamento, encerramento inesperado e fechamento limpo. Copiar detalhes, abrir página de relato sem dados e tentar de novo sob nova sessão. Cobrir exceção antes e depois do primeiro quadro, erro sem log, encerramento normal e cancelamento. Reversão restrita ao diagnóstico e à apresentação.
+
+### Recuperação do launcher · 22/12/2026
+
+- **Aether movido.** O caminho da CLI é só uma dica. Quando ela não existe, o launcher acha o Aether Installer.app pelo identificador e usa a CLI indicada por ele.
+- **Container ausente.** A janela explica que o app não está instalado e troca Reabrir por Reinstalar…, que pede o APK e o entrega ao instalador, com a confirmação normal.
+- **Já aberto.** O launcher usa `aether open`. Uma sessão aberta pelo `.aet` vem para a frente.
+- **Launcher antigo.** Reinstalar substitui o launcher do mesmo pacote. Antes, uma mudança no launcher ou no caminho da CLI criava um segundo, com nome alternativo.
+
+Prova no caso `launcher` da campanha da [AET-078](078-abertura-aet.md), lote 20261222-090003-c81e4ca6d8. O processo no Dock é o launcher, com o nome do app, e a janela do app não ocupa outro lugar. Com a CLI ausente e o instalador em outra pasta, abriu. Com o container no Lixo, mostrou o motivo e não abriu. Sem launcher, o `.aet` abriu. `codesign --verify --strict` passou. A presença no Spotlight foi verificada no build 105.
+
+**Pendente.** Primeiro critério, com duplo clique físico e conferência visual do nome e do ícone no Dock. O botão Reinstalar… compila e não foi clicado.

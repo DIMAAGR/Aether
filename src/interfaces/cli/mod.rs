@@ -33,6 +33,7 @@ uso: aether call [--timeout <segundos>] <biblioteca.so> <símbolo> [inteiro...]
      aether install --verify <pacote> (build keystore)
      aether uninstall [--yes] <pacote> (build keystore)
      aether run <nome|pacote|pasta.aet|caminho.apk> [--env <nome> | --ephemeral] [--automation] [--no-evidence] [-l [--only err,warn,policy | -e]] [--hold <segundos> | --bench [--repeat N]] [--regime systemserver|hybrid|quickcore] (build keystore)
+     aether open <nome|pacote|pasta.aet> [-l] [--hold <segundos>] [--regime systemserver|hybrid|quickcore] (build keystore)
      aether stop <nome|pacote> [--env <nome>] (build keystore)
      aether policy <install|run|debug> [--env <nome> | --ephemeral] [--automation] [--tool <sha256>] <caminho.apk> (build keystore)
      aether env list (build keystore)
@@ -144,7 +145,7 @@ pub(crate) fn run(#[cfg(feature = "keystore")] entry: std::io::Result<i64>) -> E
             _ => usage_error("aether env list ou aether env reset [--yes] <nome>"),
         },
         #[cfg(feature = "keystore")]
-        Some("run" | "install" | "resolve") => visual(&args[0], &args[1..], entry),
+        Some("run" | "open" | "install" | "resolve") => visual(&args[0], &args[1..], entry),
         #[cfg(feature = "keystore")]
         Some("activity") => match &args[1..] {
             [action, environment, apk, options @ ..]
@@ -228,8 +229,8 @@ fn usage_error(message: &str) -> i32 {
 
 #[cfg(feature = "keystore")]
 fn visual(action: &str, args: &[String], entry: std::io::Result<i64>) -> i32 {
-    const HELP: &str = "aether resolve <nome|pacote|pasta.aet>, aether run <nome|pacote|pasta.aet|caminho.apk> [--env <nome> | --ephemeral] [--automation] [--no-evidence] [-l [--only err,warn,policy | -e]] [--hold segundos | --bench [--repeat N]] [--regime systemserver|hybrid|quickcore] ou aether install [--yes | --check | --preflight | --prepare-stopped] <caminho.apk> ou aether install --verify <pacote>";
-    let from_launcher = action == "run"
+    const HELP: &str = "aether resolve <nome|pacote|pasta.aet>, aether run <nome|pacote|pasta.aet|caminho.apk> [--env <nome> | --ephemeral] [--automation] [--no-evidence] [-l [--only err,warn,policy | -e]] [--hold segundos | --bench [--repeat N]] [--regime systemserver|hybrid|quickcore], aether open <nome|pacote|pasta.aet> [-l] [--hold segundos] [--regime systemserver|hybrid|quickcore] ou aether install [--yes | --check | --preflight | --prepare-stopped] <caminho.apk> ou aether install --verify <pacote>";
+    let from_launcher = action == "open"
         && std::env::var("AETHER_LAUNCHER_CONTROL").as_deref() == Ok("1")
         && args
             .first()
@@ -264,6 +265,19 @@ fn visual(action: &str, args: &[String], entry: std::io::Result<i64>) -> i32 {
         }
         ("install", [flag, apk]) if flag == "--yes" => aether::activity::install_visual(std::path::Path::new(apk)),
         ("install", [apk]) if !apk.starts_with('-') => installer::install(std::path::Path::new(apk)),
+        ("open", args) => match parse_launch(args) {
+            Some(Launch {
+                target,
+                hold,
+                logging,
+                regime,
+                bench: false,
+                repeat: None,
+                environment: None,
+                automation: false,
+            }) => aether::activity::open_or_show(target, hold, logging, regime),
+            _ => return usage_error(HELP),
+        },
         ("run", args) => {
             let Some(Launch {
                 target,
@@ -302,7 +316,11 @@ fn visual(action: &str, args: &[String], entry: std::io::Result<i64>) -> i32 {
             .filter(|c| !c.is_control())
             .take(512)
             .collect();
-        let _ = writeln!(std::io::stdout().lock(), "AETHER_LAUNCH_ERROR {message}");
+        let mut out = std::io::stdout().lock();
+        if matches!(aether::activity::has_app(&args[0]), Ok(false)) {
+            let _ = writeln!(out, "AETHER_LAUNCH_ABSENT");
+        }
+        let _ = writeln!(out, "AETHER_LAUNCH_ERROR {message}");
     }
     match result {
         Ok(true) => exit::OK,

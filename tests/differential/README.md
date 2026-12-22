@@ -1318,3 +1318,5 @@ O [controle de redução de registros canônicos AET-156](../../tasks/156-binder
 ## Ambientes e política
 
 `python3 tests/differential/environment_campaign.py [caso...]` cobre a AET-076, a AET-082 e a AET-083 em HOME temporário, com a State Probe. Abre janelas e espera o Mac ocioso. Sem argumentos, roda todos os casos.
+
+`python3 tests/differential/launch_campaign.py [caso...]` cobre a AET-078 e a AET-079 pelo Launch Services, com bundles temporários de identificador próprio.

@@ -50,6 +50,10 @@ Objeto JSON em UTF-8 com até 16 KiB.
 6. **Integridade.** O SHA-256 do arquivo é igual ao do manifest. O inventário do APK respeita os limites da [AET-020](../../tasks/020-inventario-apk.md), e pacote, versão e ABIs coincidem.
 7. **Gerações.** A primeira fica em `package/base.apk`. A geração `n` seguinte fica em `package/<n>/base.apk`. A troca do manifest por renomeação atômica ativa a nova.
 
+## Posição
+
+`Applications/<pacote>.place` guarda o número da pasta do container no APFS, como alvo de um link simbólico que nunca é seguido. Por ele o Aether acha um container movido e distingue uma cópia ([AET-078](../../tasks/078-abertura-aet.md)). Não autoriza execução.
+
 ## Travas
 
 A sessão segura uma trava compartilhada na pasta do container. Remover e atualizar exigem a exclusiva. O kernel solta a trava quando o processo termina, inclusive após queda.

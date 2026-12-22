@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[2]
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("output", type=Path, help="New .app path (existing apps are never overwritten)")
 parser.add_argument("--check-ui", action="store_true", help="Build only the isolated UI test executable")
+parser.add_argument("--identifier", default="dev.aether.installer", help="Bundle identifier, for tests")
 args = parser.parse_args()
 app = args.output.absolute()
 if app.suffix != ".app" or app.is_symlink() or app.exists():
@@ -19,7 +20,7 @@ version, build = tomllib.loads((ROOT / "Cargo.toml").read_text())["package"]["ve
 sources = ROOT / "src/platforms/macos/installer"
 files = [sources / "installer.swift", sources / "views.swift"]
 files.append(ROOT / "tasks/evidencias/077/check.swift" if args.check_ui else sources / "main.swift")
-info = dict(CFBundleIdentifier="dev.aether.installer.check" if args.check_ui else "dev.aether.installer",
+info = dict(CFBundleIdentifier="dev.aether.installer.check" if args.check_ui else args.identifier,
             CFBundleName="Aether Installer", CFBundleDisplayName="Aether Installer",
             CFBundleExecutable="Installer", CFBundlePackageType="APPL",
             CFBundleShortVersionString=version, CFBundleVersion=build, AetherCLI=str(cli),
@@ -28,7 +29,13 @@ info = dict(CFBundleIdentifier="dev.aether.installer.check" if args.check_ui els
 if not args.check_ui:
     info["CFBundleDocumentTypes"] = [dict(CFBundleTypeName="Android Package",
         CFBundleTypeRole="Viewer", LSHandlerRank="Alternate", CFBundleTypeExtensions=["apk"],
-        LSItemContentTypes=["public.archive.apk", "dev.aether.android-package"])]
+        LSItemContentTypes=["public.archive.apk", "dev.aether.android-package"]),
+        dict(CFBundleTypeName="Aether App", CFBundleTypeRole="Viewer", LSHandlerRank="Owner",
+             LSItemContentTypes=["dev.aether.container"])]
+    info["UTExportedTypeDeclarations"] = [dict(UTTypeIdentifier="dev.aether.container",
+        UTTypeDescription="Aether App",
+        UTTypeConformsTo=["com.apple.package", "public.composite-content"],
+        UTTypeTagSpecification={"public.filename-extension": ["aet"]})]
     info["UTImportedTypeDeclarations"] = [dict(UTTypeIdentifier="dev.aether.android-package",
         UTTypeDescription="Android Package", UTTypeConformsTo=["public.zip-archive"],
         UTTypeTagSpecification={"public.filename-extension": ["apk"],

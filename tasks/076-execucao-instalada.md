@@ -83,7 +83,8 @@ Em 21/12/2026, [Notes 13](evidencias/076/pending.py) em HOME temporário, CLI re
 | `stop`, saída normal, crash do app e SIGKILL na CLI | Travas devolvidas, a abertura seguinte continua a contagem |
 | Segunda sessão e remoção com o app aberto | Recusadas |
 | Container com o volume em `runtime/` | Continua funcionando, sem alteração |
-| APK adulterado, na base e na cópia de `runtime/`, e APK de outro signatário | Recusados sem criar sessão |
+| APK adulterado em `package/`, e APK de outro signatário | Recusados sem criar sessão |
+| Cópia do APK adulterada em `runtime/` | Recusada com saída 3, sem executar código do app |
 | App só com v1 | Instalado e recusado na execução, com o motivo |
 | Mesmo APK em ambiente descartável | Mesmo resultado, contagem 1 |
 

@@ -10,6 +10,7 @@ use crate::subsystems::environment::{
 };
 use files::Held;
 use std::io::ErrorKind;
+use std::os::unix::ffi::OsStringExt;
 
 const PLACE: &str = "Library/Application Support/Aether/Applications";
 /// Work in progress inside the managed folder, never listed as an app.
@@ -86,6 +87,79 @@ fn base(dir: &File, manifest: &Manifest) -> io::Result<Vec<u8>> {
     Err(ErrorKind::InvalidData.into())
 }
 
+/// Where the user keeps the container of `name`: the managed folder, or
+/// wherever Finder moved it. APFS never reuses the number of a directory and
+/// gives a copy another one, so the number tells the two apart and also finds
+/// the directory. Its manifest and APK are still checked like any other.
+fn locate(parent: &File, name: &str) -> io::Result<File> {
+    match files::open_directory(parent, folder(name).as_bytes()) {
+        Err(e) if e.kind() == ErrorKind::NotFound => (),
+        other => return other,
+    }
+    let absent = || io::Error::new(ErrorKind::NotFound, format!("{name} não está instalado"));
+    let known = match files::read_note(parent, index(name).as_bytes()) {
+        Err(e) if e.kind() == ErrorKind::NotFound => return Err(absent()),
+        other => other?,
+    };
+    let inode: u64 = known
+        .strip_prefix("AETI1 ")
+        .and_then(|s| s.parse().ok())
+        .ok_or(ErrorKind::InvalidData)?;
+    let place = parent.metadata()?;
+    let dir = File::options()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+        .open(format!("/.vol/{}/{inode}", place.dev()))
+        .map_err(|e| match e.kind() {
+            ErrorKind::NotFound => absent(),
+            _ => e,
+        })?;
+    let found = dir.metadata()?;
+    if (found.dev(), found.ino()) != (place.dev(), inode)
+        || found.uid() != place.uid()
+        || found.mode() & 0o022 != 0
+    {
+        return Err(ErrorKind::PermissionDenied.into());
+    }
+    let path = PathBuf::from(std::ffi::OsString::from_vec(files::path_of(&dir)?));
+    let trash =
+        |c: std::path::Component| matches!(c.as_os_str().to_str(), Some(".Trash" | ".Trashes"));
+    if path.components().any(trash) {
+        return Err(absent());
+    }
+    Ok(dir)
+}
+
+fn index(name: &str) -> String {
+    format!("{name}.place")
+}
+
+/// Lets a later session find this container after Finder moves it.
+fn remember(parent: &File, name: &str, dir: &File) -> io::Result<()> {
+    let (index, record) = (index(name), format!("AETI1 {}", dir.metadata()?.ino()));
+    match files::read_note(parent, index.as_bytes()) {
+        Ok(known) if known == record => return Ok(()),
+        Err(e) if e.kind() == ErrorKind::NotFound => (),
+        _ => files::remove(parent, index.as_bytes())?,
+    }
+    match files::create_note(parent, index.as_bytes(), &record) {
+        // Two sessions of the same app write the same record.
+        Err(e) if e.kind() == ErrorKind::AlreadyExists => Ok(()),
+        other => other,
+    }
+}
+
+/// Whether an app has a container, in the managed folder or moved.
+pub fn has_app(name: &str) -> io::Result<bool> {
+    if !package_name(name) || name.len() > 230 {
+        return Ok(false);
+    }
+    match root(&home()?, false).and_then(|parent| locate(&parent, name)) {
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(false),
+        other => other.map(|_| true),
+    }
+}
+
 /// The points where an installation can be interrupted, in order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Step {
@@ -124,7 +198,7 @@ fn publish(
         return Err(ErrorKind::InvalidInput.into());
     }
     recover(parent);
-    match files::open_directory(parent, folder(name).as_bytes()) {
+    match locate(parent, name) {
         Ok(existing) => {
             let saved = receipt(&existing, name)?;
             if saved.sha256 != *digest {
@@ -136,7 +210,7 @@ fn publish(
                 ));
             }
             base(&existing, &saved)?;
-            return Ok(());
+            return remember(parent, name, &existing);
         }
         Err(e) if e.kind() == ErrorKind::NotFound => (),
         Err(e) => return Err(e),
@@ -197,6 +271,7 @@ fn publish(
         files::remove_tree(parent, stage.as_bytes(), &pinned.0)?;
     }
     result?;
+    remember(parent, name, &pinned.0)?;
     parent.sync_all()?;
     step(Step::Published)
 }
@@ -205,12 +280,16 @@ fn publish(
 /// needs the exclusive one.
 pub(super) fn share(app: AdmittedApp) -> io::Result<Held> {
     let parent = root(&home()?, false)?;
-    let name = folder(app.package());
-    let held = Held::shared(files::open_directory(&parent, name.as_bytes())?).map_err(busy)?;
+    let name = app.package();
+    let held = Held::shared(locate(&parent, name)?).map_err(busy)?;
     // It may have been removed between the open and the lock.
-    let current = files::open_directory(&parent, name.as_bytes())?;
+    let current = locate(&parent, name)?;
     if !files::same_directory(&held.0.metadata()?, &current.metadata()?) {
         return Err(busy(ErrorKind::WouldBlock.into()));
+    }
+    // Containers from before the index. Opening does not depend on it.
+    if let Err(e) = remember(&parent, name, &held.0) {
+        eprintln!("A posição de {name} não foi registrada ({e})");
     }
     Ok(held)
 }
@@ -241,27 +320,30 @@ fn remove(
         ));
     }
     recover(parent);
-    let dir = files::open_directory(parent, folder(name).as_bytes()).map_err(|e| {
-        if e.kind() == ErrorKind::NotFound {
-            return io::Error::new(e.kind(), format!("{name} não está instalado"));
-        }
-        e
-    })?;
-    let dir = Held::exclusive(dir).map_err(busy)?;
+    let dir = Held::exclusive(locate(parent, name)?).map_err(busy)?;
+    let place = PathBuf::from(std::ffi::OsString::from_vec(files::path_of(&dir.0)?));
+    let (Some(holder), Some(leaf)) = (place.parent(), place.file_name()) else {
+        return Err(ErrorKind::InvalidData.into());
+    };
+    let holder = File::open(holder)?;
     let _volume = environment::hold_app(&dir.0).map_err(busy)?;
     step("held")?;
     app_launcher::remove(applications, name)?;
     step("launcher")?;
     let gone = format!("{REMOVING}{:032x}", random()?);
     files::rename(
-        parent,
-        folder(name).as_bytes(),
+        &holder,
+        leaf.as_encoded_bytes(),
         parent,
         gone.as_bytes(),
         false,
     )?;
     parent.sync_all()?;
     step("hidden")?;
+    match files::remove(parent, index(name).as_bytes()) {
+        Err(e) if e.kind() == ErrorKind::NotFound => (),
+        other => other?,
+    }
     files::remove_tree(parent, gone.as_bytes(), &dir.0)?;
     parent.sync_all()
 }
@@ -399,7 +481,10 @@ pub(super) fn install(path: &Path, confirmed: Option<&str>) -> io::Result<bool> 
     publish(&parent, &inventory, &bytes, identity, |_| Ok(())).map_err(undone)?;
     println!(
         "Pasta instalada · {}",
-        home.join(PLACE).join(folder(&name)).display()
+        Path::new(&std::ffi::OsString::from_vec(files::path_of(&locate(
+            &parent, &name
+        )?)?))
+        .display()
     );
     let (label, icon) = package::launcher_metadata(&bytes).unwrap_or_else(|e| (None, Err(e)));
     let artwork = icon
@@ -421,7 +506,7 @@ pub(super) fn install(path: &Path, confirmed: Option<&str>) -> io::Result<bool> 
         )
     })?;
     // A cosmetic hint only. Never use it to find executable code or authorize a session.
-    let dir = files::open_directory(&parent, folder(&name).as_bytes())?;
+    let dir = locate(&parent, &name)?;
     let filename = launcher
         .file_name()
         .ok_or(ErrorKind::InvalidData)?
@@ -488,27 +573,56 @@ pub(super) fn install(path: &Path, confirmed: Option<&str>) -> io::Result<bool> 
 // The registry decides which exact digest can enter the runtime. Never
 // take a digest supplied by a container as a launch grant.
 pub(super) fn path(app: AdmittedApp) -> io::Result<PathBuf> {
-    Ok(home()?.join(PLACE).join(folder(app.package())))
+    let home = home()?;
+    let managed = home.join(PLACE).join(folder(app.package()));
+    if managed.symlink_metadata().is_ok() {
+        return Ok(managed);
+    }
+    match root(&home, false).and_then(|parent| locate(&parent, app.package())) {
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(managed),
+        other => Ok(PathBuf::from(std::ffi::OsString::from_vec(files::path_of(
+            &other?,
+        )?))),
+    }
 }
 
 // The path selects a managed installation. It never becomes a new root
 // for the guest, even when a copied manifest and APK match the registry.
 pub(super) fn from_path(request: &Path) -> io::Result<AdmittedApp> {
-    let name = request
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .filter(|s| package_name(s))
-        .ok_or(ErrorKind::InvalidInput)?;
     // Strip trailing separators so O_NOFOLLOW applies to the last component.
     let normalized: PathBuf = request.components().collect();
     let requested = package_cache::directory(&normalized)?;
-    let parent = root(&home()?, false)?;
-    let managed = files::open_directory(&parent, folder(name).as_bytes())?;
-    if !files::same_directory(&requested.metadata()?, &managed.metadata()?) {
-        return Err(io::Error::new(
+    // Finder may have renamed the folder. The manifest only says which
+    // installation to compare it with.
+    let (bytes, _) = files::read_object(&requested, MANIFEST_NAME.as_bytes(), MANIFEST_LIMIT)
+        .map_err(|e| match e.kind() {
+            ErrorKind::NotFound => invalid("a pasta não tem manifesto"),
+            _ => e,
+        })?;
+    let manifest = Manifest::parse(&bytes).map_err(invalid)?;
+    let name = manifest.package.as_str();
+    if !package_name(name) || name.len() > 230 {
+        return Err(ErrorKind::InvalidInput.into());
+    }
+    let stranger = |reason: &str| {
+        io::Error::new(
             ErrorKind::PermissionDenied,
-            "pasta .aet fora da instalação registrada",
-        ));
+            format!(
+                "{reason}. Para usá-la, importe o APK dela com aether install \"{}\"",
+                normalized.join(&manifest.base).display()
+            ),
+        )
+    };
+    let managed = root(&home()?, false)
+        .and_then(|parent| locate(&parent, name))
+        .map_err(|e| match e.kind() {
+            ErrorKind::NotFound => stranger("esta pasta .aet não foi instalada neste Mac"),
+            _ => e,
+        })?;
+    if !files::same_directory(&requested.metadata()?, &managed.metadata()?) {
+        return Err(stranger(&format!(
+            "esta pasta .aet é uma cópia de {name}, que já está instalado"
+        )));
     }
     match AdmittedApp::all().find(|app| app.package() == name) {
         Some(app) => Ok(app),
@@ -529,8 +643,7 @@ pub(super) fn external_by_name(name: &str) -> io::Result<Option<AdmittedApp>> {
     if !package_name(name) || name.len() > 230 {
         return Ok(None);
     }
-    let folder = root(&home()?, false)
-        .and_then(|parent| files::open_directory(&parent, folder(name).as_bytes()));
+    let folder = root(&home()?, false).and_then(|parent| locate(&parent, name));
     match folder {
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
         other => external_app(&other?, name).map(Some),
@@ -539,7 +652,7 @@ pub(super) fn external_by_name(name: &str) -> io::Result<Option<AdmittedApp>> {
 
 pub(super) fn checked_directory(app: AdmittedApp) -> io::Result<File> {
     let parent = root(&home()?, false)?;
-    let dir = files::open_directory(&parent, folder(app.package()).as_bytes())?;
+    let dir = locate(&parent, app.package())?;
     if receipt(&dir, app.package())?.sha256 != app.digest() {
         return Err(io::Error::new(
             ErrorKind::PermissionDenied,
@@ -575,6 +688,19 @@ pub fn container_states() -> io::Result<Vec<(String, Installation)>> {
     let mut names = Vec::new();
     for (entry, is_dir) in files::entries(&parent)? {
         if !is_dir {
+            // A container that Finder moved is still installed.
+            let moved = std::str::from_utf8(&entry)
+                .ok()
+                .and_then(|s| s.strip_suffix(".place"))
+                .filter(|s| package_name(s));
+            if let Some(name) = moved
+                && files::open_directory(&parent, folder(name).as_bytes()).is_err()
+                && let Ok(dir) = locate(&parent, name)
+            {
+                let state = receipt(&dir, name)
+                    .map_or(Installation::Incomplete, |_| Installation::Container);
+                names.push((name.to_owned(), state));
+            }
             continue;
         }
         let Some(name) = std::str::from_utf8(&entry)
@@ -642,6 +768,13 @@ mod tests {
             .map(|e| Ok(e?.file_name().into_string().unwrap()))
             .collect::<io::Result<Vec<_>>>()?;
         names.sort();
+        Ok(names)
+    }
+
+    /// Everything but the index, which each published app has.
+    fn shown(folder: &Path) -> io::Result<Vec<String>> {
+        let mut names = names(folder)?;
+        names.retain(|name| !name.ends_with(".place"));
         Ok(names)
     }
 
@@ -715,7 +848,7 @@ mod tests {
             assert_eq!(result.unwrap_err().kind(), ErrorKind::StorageFull);
             // Once published it is installed, whatever happens later.
             let expected: &[&str] = match failing {
-                Step::Published => &["org.example.aet"],
+                Step::Published => &["org.example.aet", "org.example.place"],
                 _ => &[],
             };
             assert_eq!(names(&folder)?, expected, "{failing:?}");
@@ -774,7 +907,7 @@ mod tests {
                 &temp,
                 &format!("{step:?}"),
             )?;
-            let left = names(&folder)?;
+            let left = shown(&folder)?;
             assert_eq!(left.len(), 1, "{left:?}");
             assert_eq!(left[0] == "org.example.aet", step == Step::Published);
             // Another live installation is never taken for a dead one.
@@ -787,7 +920,7 @@ mod tests {
             if step == Step::Published {
                 expected.insert(1, "org.example.aet".into());
             }
-            assert_eq!(names(&folder)?, expected, "{step:?}");
+            assert_eq!(shown(&folder)?, expected, "{step:?}");
             drop(owner);
             fs::remove_dir_all(temp)?;
         }
@@ -821,7 +954,7 @@ mod tests {
                 })?;
             } else {
                 put(&parent, "org.example", b"apk", |_| Ok(()))?;
-                assert_eq!(names(&folder)?, ["org.example.aet"]);
+                assert_eq!(shown(&folder)?, ["org.example.aet"]);
                 remove(&parent, &temp.join("Applications"), "org.example", |_| {
                     Ok(())
                 })?;
@@ -830,6 +963,53 @@ mod tests {
             fs::remove_dir_all(temp)?;
         }
         Ok(())
+    }
+
+    #[test]
+    fn a_moved_container_is_found_and_a_copy_is_not() -> io::Result<()> {
+        let temp = temporary()?;
+        let parent = root(&temp, true)?;
+        let managed = temp.join(PLACE).join("org.example.aet");
+        put(&parent, "org.example", b"apk", |_| Ok(()))?;
+        let inode = |file: &File| io::Result::Ok(file.metadata()?.ino());
+        let original = inode(&locate(&parent, "org.example")?)?;
+        let desk = temp.join("Desk top");
+        fs::create_dir(&desk)?;
+        let moved = desk.join("My app.aet");
+        fs::rename(&managed, &moved)?;
+        assert_eq!(inode(&locate(&parent, "org.example")?)?, original);
+        // The same APK is still installed, and another one is still refused.
+        put(&parent, "org.example", b"apk", |_| Ok(()))?;
+        assert!(put(&parent, "org.example", b"other", |_| Ok(())).is_err());
+        assert!(!managed.exists());
+        // In the trash it is no longer installed.
+        let trash = temp.join(".Trash");
+        fs::create_dir(&trash)?;
+        fs::rename(&moved, trash.join("My app.aet"))?;
+        let absent = || locate(&parent, "org.example").unwrap_err().kind();
+        assert_eq!(absent(), ErrorKind::NotFound);
+        fs::rename(trash.join("My app.aet"), &moved)?;
+        assert!(locate(&parent, "org.example").is_ok());
+        // Another user could change a container others may write to.
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&moved, fs::Permissions::from_mode(0o777))?;
+        assert_eq!(absent(), ErrorKind::PermissionDenied);
+        fs::set_permissions(&moved, fs::Permissions::from_mode(0o700))?;
+        volume::released(|| {
+            remove(&parent, &temp.join("Applications"), "org.example", |_| {
+                Ok(())
+            })
+        })?;
+        assert!(!moved.exists() && desk.exists());
+        assert!(names(&temp.join(PLACE))?.is_empty());
+        assert_eq!(absent(), ErrorKind::NotFound);
+        // A forged record reaches nothing that is not the directory it names.
+        for forged in ["AETI1 0", "AETI1 1/../..", "/", "AETI1 1"] {
+            files::create_note(&parent, b"org.example.place", forged)?;
+            assert!(locate(&parent, "org.example").is_err(), "{forged:?}");
+            files::remove(&parent, b"org.example.place")?;
+        }
+        fs::remove_dir_all(temp)
     }
 
     #[test]

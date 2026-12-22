@@ -14,7 +14,7 @@ pub use external::bind_installed_worker;
 mod container;
 pub(super) use container::launcher_name;
 pub use container::{
-    InstallPreview, container_states, install_confirmed, list_containers, preview_install,
+    InstallPreview, container_states, has_app, install_confirmed, list_containers, preview_install,
     uninstall,
 };
 mod environment;
@@ -572,6 +572,41 @@ fn launch_named(
         return Ok(false);
     }
     open(&Room::open(&dir)?, app, None, opening)
+}
+
+/// Opens an installed app, or brings forward the window it already has.
+pub fn open_or_show(
+    target: &str,
+    hold: u16,
+    logs: LaunchLogs,
+    regime: super::Regime,
+) -> io::Result<bool> {
+    let app = selection(target)?
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "aplicativo não instalado"))?;
+    let shown = || -> io::Result<bool> {
+        let dir = installed(&workspace()?, app)?;
+        match package_cache::directory(&dir) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+            other => session_control::ask(&other?, Request::Show),
+        }
+    };
+    if shown()? {
+        return Ok(true);
+    }
+    match launch_in(target, Environment::Installed, false, hold, logs, regime) {
+        // Another opening won. It listens once its own checks are over.
+        Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+            let limit = std::time::Instant::now() + Duration::from_secs(10);
+            while std::time::Instant::now() < limit {
+                if shown()? {
+                    return Ok(true);
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            Err(e)
+        }
+        other => other,
+    }
 }
 
 /// Asks the open session of an app to close and waits until it has given its

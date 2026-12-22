@@ -41,8 +41,9 @@ class Home:
         return done.stdout + done.stderr
 
     def left(self):
-        """Every name in the managed folder and among the launchers."""
-        return sorted(p.name for d in (self.apps, self.launchers) if d.is_dir() for p in d.iterdir())
+        """Every name in the managed folder and among the launchers. The index of an app that is there is part of it."""
+        names = {p.name for d in (self.apps, self.launchers) if d.is_dir() for p in d.iterdir()}
+        return sorted(n for n in names if not (n.endswith(".place") and n[:-6] + ".aet" in names))
 
     def listed(self):
         rows = map(json.loads, self("list", "apps", "--json").splitlines())

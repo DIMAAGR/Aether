@@ -198,6 +198,34 @@ pub(crate) fn path_of(file: &File) -> io::Result<Vec<u8>> {
     Ok(path)
 }
 
+/// Writes a short text that appears whole or not at all, with no staged file
+/// for a dead process to leave. It is the target of a link nobody follows.
+pub(crate) fn create_note(dir: &File, name: &[u8], text: &str) -> io::Result<()> {
+    let (name, text) = (component(name)?, CString::new(text)?);
+    // SAFETY: a live directory and two terminated strings.
+    if unsafe { libc::symlinkat(text.as_ptr(), dir.as_raw_fd(), name.as_ptr()) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+pub(crate) fn read_note(dir: &File, name: &[u8]) -> io::Result<String> {
+    let name = component(name)?;
+    let mut text = vec![0_u8; 128];
+    // SAFETY: a live directory, a terminated name and a buffer of that length.
+    let length = unsafe {
+        libc::readlinkat(
+            dir.as_raw_fd(),
+            name.as_ptr(),
+            text.as_mut_ptr().cast(),
+            text.len(),
+        )
+    };
+    let length = usize::try_from(length).map_err(|_| io::Error::last_os_error())?;
+    text.truncate(length);
+    String::from_utf8(text).map_err(|_| io::ErrorKind::InvalidData.into())
+}
+
 /// A name inside a private directory, examined without opening it. Closing any
 /// descriptor of a regular file would release the record locks this process
 /// holds on it.

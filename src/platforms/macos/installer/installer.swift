@@ -99,18 +99,52 @@ enum InstallerCLI {
     }
 }
 
+/// One opening of a container. The app shows its own window and Dock icon, so
+/// this process only waits, without a Dock icon, to explain a failure.
+@MainActor final class Opening {
+    private let child = Process()
+
+    func start(_ file: URL, ended: @escaping @MainActor (String?) -> Void) {
+        guard let cli = Bundle.main.object(forInfoDictionaryKey: "AetherCLI") as? String,
+              cli.hasPrefix("/") else { return ended("O Aether não foi encontrado neste Mac.") }
+        child.executableURL = URL(fileURLWithPath: cli)
+        child.arguments = ["open", file.path, "--regime", "quickcore"]
+        child.standardInput = FileHandle.nullDevice
+        child.standardOutput = FileHandle.nullDevice
+        let errors = Pipe()
+        child.standardError = errors
+        do { try child.run() } catch { return ended(error.localizedDescription) }
+        let child = child
+        DispatchQueue.global(qos: .userInitiated).async {
+            // Only the end matters: a session may write for hours.
+            var tail = Data()
+            while case let data = errors.fileHandleForReading.availableData, !data.isEmpty {
+                tail = Data((tail + data).suffix(4096))
+            }
+            child.waitUntilExit()
+            let lines = String(decoding: tail, as: UTF8.self).split(separator: "\n")
+            let reason = lines.last { $0.hasPrefix("open: ") }.map { String($0.dropFirst(6)) }
+            let failed = child.terminationReason != .exit || child.terminationStatus != 0
+            DispatchQueue.main.async {
+                ended(failed ? reason ?? "O aplicativo encerrou inesperadamente." : nil)
+            }
+        }
+    }
+}
+
 @MainActor final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var windows: [NSWindow: Document] = [:]
     var welcome: NSWindow?
+    var openings: [ObjectIdentifier: Opening] = [:]
     func applicationDidFinishLaunching(_ notification: Notification) {
-        if windows.isEmpty { showWelcome() }
+        if windows.isEmpty && openings.isEmpty { showWelcome() }
     }
     func application(_ sender: NSApplication, open urls: [URL]) { open(urls) }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         if windows.isEmpty { showWelcome() }
         return true
     }
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { openings.isEmpty }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         windows.values.contains { $0.installing } ? .terminateCancel : .terminateNow
     }
@@ -121,6 +155,7 @@ enum InstallerCLI {
         if window == welcome { welcome = nil }
     }
     private func window<V: View>(_ view: V) -> NSWindow {
+        NSApp.setActivationPolicy(.regular)
         let host = NSHostingView(rootView: view)
         let window = NSWindow(contentRect: .zero, styleMask: [.titled, .closable, .miniaturizable],
                               backing: .buffered, defer: false)
@@ -140,8 +175,31 @@ enum InstallerCLI {
         if let welcome { welcome.makeKeyAndOrderFront(nil); return }
         welcome = window(DropView(owner: self))
     }
+    private func start(_ container: URL) {
+        if windows.isEmpty && welcome == nil { NSApp.setActivationPolicy(.accessory) }
+        let opening = Opening()
+        let id = ObjectIdentifier(opening)
+        openings[id] = opening
+        opening.start(container) { [weak self] reason in
+            guard let self else { return }
+            if let reason {
+                try? FileHandle.standardError.write(contentsOf: Data("\(reason)\n".utf8))
+                NSApp.activate(ignoringOtherApps: true)
+                let alert = NSAlert()
+                alert.messageText = "Não foi possível abrir \(container.lastPathComponent)"
+                alert.informativeText = reason
+                alert.runModal()
+            }
+            openings.removeValue(forKey: id)
+            if openings.isEmpty && windows.isEmpty && welcome == nil { NSApp.terminate(nil) }
+        }
+    }
     func open(_ urls: [URL]) {
         for url in urls {
+            if url.isFileURL && url.pathExtension.lowercased() == "aet" {
+                start(url)
+                continue
+            }
             if let existing = windows.first(where: { $0.value.file == url }) {
                 existing.key.makeKeyAndOrderFront(nil)
                 continue

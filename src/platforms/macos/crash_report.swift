@@ -1,6 +1,7 @@
 // A local, on-demand diagnostic. No upload, log discovery or resident service.
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct CrashReport {
     let package: String
@@ -8,9 +9,11 @@ struct CrashReport {
     var message: String?
     var frames: [String] = []
     var presented = false
+    var absent = false
 
     mutating func receive(_ line: String) {
         if line == "AETHER_FIRST_FRAME" { presented = true }
+        if line == "AETHER_LAUNCH_ABSENT" { absent = true }
         for prefix in ["AETHER_BUILD ", "AETHER_LAUNCH_ERROR ", "AETHER_STACK "] where line.hasPrefix(prefix) {
             let value = String(line.dropFirst(prefix.count).prefix(512))
             switch prefix {
@@ -39,6 +42,26 @@ struct CrashReport {
         let response = NSApp.runModal(for: panel)
         panel.orderOut(nil)
         return response == .OK
+    }
+}
+
+/// Hands an APK the user picks to the installer, which reviews it and asks.
+@MainActor private enum Reinstall {
+    static func choose() -> Bool {
+        let id = Bundle.main.object(forInfoDictionaryKey: "AetherInstaller") as? String ?? ""
+        guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) else {
+            let alert = NSAlert()
+            alert.messageText = "O Aether Installer não foi encontrado"
+            alert.informativeText = "Para reinstalar pelo Terminal, use aether install <caminho.apk>."
+            alert.runModal()
+            return false
+        }
+        let picker = NSOpenPanel()
+        picker.message = "Escolha o APK do aplicativo"
+        picker.allowedContentTypes = [UTType(filenameExtension: "apk") ?? .data]
+        guard picker.runModal() == .OK, let file = picker.url else { return false }
+        NSWorkspace.shared.open([file], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
+        return true
     }
 }
 
@@ -107,7 +130,13 @@ private struct CrashView: View {
                 } label: { Label("Relatar problema", systemImage: "flag") }
                 .buttonStyle(.plain).help("Abre o GitHub sem enviar dados do aplicativo.")
                 Spacer()
-                Button("Reabrir") { NSApp.stopModal(withCode: .OK) }
+                if report.absent {
+                    Button("Reinstalar…") {
+                        if Reinstall.choose() { NSApp.stopModal(withCode: .cancel) }
+                    }
+                } else {
+                    Button("Reabrir") { NSApp.stopModal(withCode: .OK) }
+                }
                 Button("Fechar") { NSApp.stopModal(withCode: .cancel) }.keyboardShortcut(.defaultAction)
             }.padding(16)
         }.frame(width: 550)

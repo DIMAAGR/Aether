@@ -28,18 +28,34 @@ final class Launcher: NSObject, NSApplicationDelegate {
         launch()
     }
 
+    // The path is a hint. After Aether moves, its bundle identifier finds it.
+    private static func cli() -> String? {
+        func usable(_ value: Any?) -> String? {
+            guard let path = value as? String, path.hasPrefix("/"),
+                  FileManager.default.isExecutableFile(atPath: path) else { return nil }
+            return path
+        }
+        if let path = usable(Bundle.main.object(forInfoDictionaryKey: "AetherCLI")) { return path }
+        guard let id = Bundle.main.object(forInfoDictionaryKey: "AetherInstaller") as? String,
+              let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) else { return nil }
+        return usable(Bundle(url: app)?.object(forInfoDictionaryKey: "AetherCLI"))
+    }
+
     private func launch() {
-        guard let cli = Bundle.main.object(forInfoDictionaryKey: "AetherCLI") as? String,
-              cli.hasPrefix("/"),
-              let package = Bundle.main.object(forInfoDictionaryKey: "AetherPackage") as? String,
+        guard let package = Bundle.main.object(forInfoDictionaryKey: "AetherPackage") as? String,
               package.range(of: #"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)+$"#,
                             options: .regularExpression) != nil else {
             finish("Reinstale o launcher pelo Aether.")
             return
         }
+        guard let cli = Self.cli() else {
+            report = CrashReport(package: package)
+            finish("O Aether não foi encontrado neste Mac. Reinstale o Aether e tente de novo.")
+            return
+        }
         report = CrashReport(package: package)
         session.executableURL = URL(fileURLWithPath: cli)
-        session.arguments = ["run", package, "--regime", "quickcore"]
+        session.arguments = ["open", package, "--regime", "quickcore"]
         var environment = ProcessInfo.processInfo.environment
         environment["AETHER_LAUNCHER_PACKAGE"] = package
         environment["AETHER_LAUNCHER_CONTROL"] = "1"
@@ -105,6 +121,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
         closing = true
         if let message, !quitting {
             report.message = message
+            try? FileHandle.standardError.write(contentsOf: Data("\(message)\n".utf8))
             if report.show() {
                 session = Process()
                 commands = Pipe()

@@ -58,6 +58,7 @@ fn info(package: &str, label: &str, cli: &Path, identifier: &str) -> io::Result<
 <key>CFBundleVersion</key><string>1</string>
 <key>AetherPackage</key><string>{package}</string>
 <key>AetherCLI</key><string>{executable}</string>
+<key>AetherInstaller</key><string>dev.aether.installer</string>
 </dict></plist>
 "#
     ))
@@ -167,9 +168,26 @@ fn staging(name: &[u8]) -> bool {
     private_files::staged(name, ".aether-", ".app")
 }
 
+/// Only the identifier and the package that `publish` wrote make a bundle ours.
+fn ours(bundle: &File, package: &str) -> io::Result<bool> {
+    use io::Read;
+    let contents = private_files::open_directory(bundle, b"Contents")?;
+    let file = private_files::open(&contents, b"Info.plist", true, false, false)?;
+    if !file.metadata()?.is_file() {
+        return Err(ErrorKind::InvalidData.into());
+    }
+    let mut text = String::new();
+    file.take(64 * 1024).read_to_string(&mut text)?;
+    Ok(text.contains(&format!(
+        "<key>CFBundleIdentifier</key><string>{}</string>",
+        identifier(package)
+    )) && text.contains(&format!(
+        "<key>AetherPackage</key><string>{package}</string>"
+    )))
+}
+
 /// Removes the launchers of one package, under any name the user gave them.
-/// Only the identifier and the package that `publish` wrote make a bundle
-/// ours, and a bundle that is not a private directory of this user is left.
+/// A bundle that is not a private directory of this user is left.
 pub(crate) fn remove(applications: &Path, package: &str) -> io::Result<usize> {
     let parent = match File::options()
         .read(true)
@@ -180,33 +198,16 @@ pub(crate) fn remove(applications: &Path, package: &str) -> io::Result<usize> {
         other => other?,
     };
     private_files::reclaim(&parent, staging)?;
-    let marks = [
-        format!(
-            "<key>CFBundleIdentifier</key><string>{}</string>",
-            identifier(package)
-        ),
-        format!("<key>AetherPackage</key><string>{package}</string>"),
-    ];
     let mut removed = 0;
     for (name, is_directory) in private_files::entries(&parent)? {
         if !is_directory || !name.ends_with(b".app") {
             continue;
         }
-        let read = || -> io::Result<(File, String)> {
-            use io::Read;
-            let bundle = private_files::open_directory(&parent, &name)?;
-            let contents = private_files::open_directory(&bundle, b"Contents")?;
-            let file = private_files::open(&contents, b"Info.plist", true, false, false)?;
-            if !file.metadata()?.is_file() {
-                return Err(ErrorKind::InvalidData.into());
-            }
-            let mut text = String::new();
-            file.take(64 * 1024).read_to_string(&mut text)?;
-            Ok((bundle, text))
-        };
         // Another application's bundle may be unreadable, and is not ours.
-        let Ok((bundle, text)) = read() else { continue };
-        if marks.iter().all(|mark| text.contains(mark)) {
+        let Ok(bundle) = private_files::open_directory(&parent, &name) else {
+            continue;
+        };
+        if ours(&bundle, package).unwrap_or(false) {
             private_files::remove_tree(&parent, &name, &bundle)?;
             removed += 1;
         }
@@ -298,6 +299,11 @@ pub(crate) fn publish(
                             codesign(&applications.join(&name), &["--verify", "--strict"])?;
                             return Ok(false);
                         }
+                        // An earlier version, or a CLI that has moved.
+                        if ours(&dir, package).unwrap_or(false) {
+                            private_files::remove_tree(&parent, name.as_bytes(), &dir)?;
+                            continue;
+                        }
                     }
                     if name == fallback {
                         return Err(e);
@@ -334,6 +340,12 @@ mod tests {
             fs::set_permissions(&cli, fs::Permissions::from_mode(0o700))?;
             let package = "org.example.aet_062";
             let first = publish(&folder, package, &cli, None, None)?;
+            assert_eq!(publish(&folder, package, &cli, None, None)?, first);
+            // The CLI moved: the launcher is replaced, never duplicated.
+            let moved = temp.join("moved");
+            fs::copy(&cli, &moved)?;
+            assert_eq!(publish(&folder, package, &moved, None, None)?, first);
+            assert_eq!(fs::read_dir(&folder)?.count(), 1);
             assert_eq!(publish(&folder, package, &cli, None, None)?, first);
             assert_ne!(
                 first,
