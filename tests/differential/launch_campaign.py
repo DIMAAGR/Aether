@@ -30,6 +30,8 @@ if args[1] == "type" {
     print(type.identifier, type.conforms(to: UTType("com.apple.package")!),
           NSWorkspace.shared.isFilePackage(atPath: args[2]),
           NSWorkspace.shared.urlForApplication(toOpen: URL(fileURLWithPath: args[2]))?.path ?? "-")
+} else if args[1] == "front" {
+    print(NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0)
 } else if args[1] == "dock" {
     let app = NSRunningApplication(processIdentifier: Int32(args[2])!)
     print(app?.activationPolicy == .regular, app?.localizedName ?? "-")
@@ -243,6 +245,25 @@ def launcher(out, keys):
         until("the end of the launcher", lambda: not stubs())
         count(user, 4)
 
+        # A click on the Dock icon of an open app sends this same event.
+        space.open(icon)
+        [pid] = settled()
+        subprocess.run(["open", "-a", "Finder"], check=True)
+        until("another app in front", lambda: space.ask("front") != str(pid))
+        space.open(icon)
+        until("the window in front again", lambda: space.ask("front") == str(pid))
+        checked(shown() == [pid] and len(stubs()) == 1, "a second session")
+        # macOS kills the app. The launcher stays to say so, and nothing else does.
+        family = base.tree(stubs()[0])
+        [app_pid] = [p for p, c in family.items() if base.WORKER.search(c)]
+        os.kill(app_pid, signal.SIGKILL)
+        until("the end of the window", lambda: not shown())
+        space.explained(stubs, "encerrado pelo macOS")
+        checked(not base.alive({p: c for p, c in family.items() if p not in stubs()}), "processes left behind")
+        for stub in stubs():
+            os.kill(stub, signal.SIGTERM)
+        until("the end of the launcher", lambda: not stubs())
+
         # Without the container it explains itself and starts nothing.
         trash = Path(user.env["HOME"]) / ".Trash"
         trash.mkdir()
@@ -259,7 +280,7 @@ def launcher(out, keys):
         space.open(app)
         settled()
         closed(user, space)
-        count(user, 6)
+        count(user, 7)
         user("install", "--yes", keys / "one.apk")
         checked(len(list(icon.parent.glob("*.app"))) == 1, "launcher not recreated")
 

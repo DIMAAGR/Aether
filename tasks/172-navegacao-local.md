@@ -485,3 +485,5 @@ Depois: 10 em 10 no caso que falhava e 18 em 18 na matriz completa (`run-2026122
 Regressão no mesmo binário: admissão 1/1 (`20261222-101735-eec0c9e3fc`), Launch Services 4/4 (`20261222-101829-5e7719a5dc`), container 11/11 (`20261222-102607-49a9737689`) e ambientes 9/10 (`20261222-102109-0aff5d8ff7`, falta `Activity.getDlWarning`). Regime SystemServer e M00 não executados.
 
 Duas rodadas anteriores do roteiro não contam: a janela de teste procurava só `aether-window`, mas a sessão com roteiro usa o executável `app-script`, e nada era coberto. O roteiro reprova a sessão quando a cobertura não acontece.
+
+**Dock e painel de queda.** O caso `launcher` da campanha de abertura passou a cobrir os dois (`20261222-102745-df40c84f1c`). Com o app aberto atrás de outro, o evento que o Dock envia traz a mesma janela à frente, sem segunda sessão. Quando o macOS mata o app, a janela some, nenhum processo da sessão sobra e o launcher permanece com um painel que informa `encerrado pelo macOS`. O clique físico no Dock e a leitura visual do painel não foram feitos.
