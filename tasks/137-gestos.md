@@ -14,14 +14,14 @@ Aplicar o [protocolo comum e reversão](../docs/research/consolidacao-pos-m06.md
 
 ## Subtarefas
 
-Checklist derivado em 19/12/2026 dos critérios desta tarefa e dos resultados já registrados abaixo. Marcado só o que tem evidência no próprio arquivo. O texto original foi preservado. 5/8 concluídas.
+Checklist derivado em 19/12/2026 dos critérios desta tarefa e dos resultados já registrados abaixo. Marcado só o que tem evidência no próprio arquivo. O texto original foi preservado. 6/8 concluídas.
 
 - [x] S1. Primeiro cruzamento de clique imediato e espaçado (16/12).
 - [x] S2. Atribuir os 190 ms por trecho.
 - [x] S3. Clique até a tela no build 45 (18/12).
 - [x] S4. Travar o mais recente: implementado na [AET-143](143-quadros.md) (build 46).
 - [x] S5. Recibo antes da apresentação: implementado como liberação do exibido na trava do sucessor ([AET-143](143-quadros.md), build 47).
-- [ ] S6. Investigar os 32 ms de submissão até apresentação (`CAMetalLayer`).
+- [x] S6. Investigar os 32 ms de submissão até apresentação (`CAMetalLayer`): a espera era o vsync da layer. Sem ele em janela, a mediana caiu de 32–49 para 7,6 ms. A quantidade de drawables não teve efeito ([AET-152, build 49](152-latencia-de-interacao.md#build-49--lote-1-apresentação)).
 - [ ] S7. Repetir com interação física sem captura e com a referência Android.
 - [ ] S8. Aceite: 0 → 1 → 2 confirmado, mesma janela e PID, p50/p95 por trecho e menor p95 até o drawable em cada regime.
 
