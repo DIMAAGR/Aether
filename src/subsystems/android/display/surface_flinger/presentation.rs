@@ -1136,7 +1136,17 @@ impl SurfaceFlinger<'_> {
                     // Modal windows own outside taps as well. Preserve raw display
                     // coordinates and translate by the frame, not the shadow.
                     let offset = over.or(dialog).map_or([0; 2], |(_, d)| d.frame_origin);
-                    channel.publish_local(event.local(target.inverse_scale, offset)?)?;
+                    let mut publish = |event: &Event| {
+                        channel.publish_local(event.local(target.inverse_scale, offset)?)
+                    };
+                    let control = event.control();
+                    let (before, after) = match event.action {
+                        4 => (control, None),
+                        _ => (None, control),
+                    };
+                    for event in before.iter().chain([&event]).chain(&after) {
+                        publish(event)?;
+                    }
                 } else {
                     input.write_all(&event.packet(producer))?;
                 }
