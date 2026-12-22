@@ -2,7 +2,7 @@
 set -eu
 cd "$(dirname "$0")/../../.."
 . tests/fixtures/ndk.sh
-out=target/differential/graphics-mapper
+out=target/m05-mapper
 mkdir -p "$out/cutils"
 header() {
     from=target/m05-audio/"${1##*/}"

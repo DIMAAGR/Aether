@@ -47,7 +47,7 @@ static void start(const char *path, const char *libraries) {
     posix_spawn_file_actions_adddup2(&actions, pair[1], 3 + pair[1]);
     char fd[16];
     snprintf(fd, sizeof(fd), "%d", 3 + pair[1]);
-    char *arguments[] = {(char *)path, fd, NULL}, *empty[] = {NULL};
+    char *arguments[] = {(char *)path, fd, getenv("PROGRAMS"), NULL}, *empty[] = {NULL};
     CHECK(!posix_spawn(&provider, path, &actions, NULL, arguments, empty));
     close(pair[1]);
 }

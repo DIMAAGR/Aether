@@ -1,6 +1,7 @@
 //! Per-layer ownership for the signed SDK fixtures. No fence FD is admitted
 //! here: the producer has already completed CPU writes. The Metal endpoint
 //! reports the frame number only after the drawable is actually presented.
+use super::app_layers::Image;
 use super::*;
 mod input;
 mod panel;
@@ -49,7 +50,7 @@ fn covered(message: i64) -> Option<u32> {
 }
 
 const FLAG_NOT_TOUCHABLE: i32 = 0x10;
-type Credit = Option<Arc<File>>;
+pub(super) type Credit = Option<Arc<File>>;
 // The drawing parser admits 32 callbacks per transaction. Past that a newer
 // frame waits behind the queued one instead of inheriting its callbacks.
 const SUPERSEDED_CALLBACKS: usize = 32;
@@ -124,6 +125,10 @@ pub(super) struct Queue {
     // latched. It stays the displayed frame for statistics and ordering.
     released: bool,
     in_flight: Option<i64>,
+    // The window's image in the last composition. An app layer over or under
+    // it can change alone, and then the offer brings no frame of this queue.
+    shown: Option<Image>,
+    redraw: bool,
     serial: u32,
     withdrawn_after: Option<i64>,
     receipt: [u8; 8],
@@ -248,9 +253,13 @@ impl Queue {
     /// Whether a covered offer is exactly the one the presenter still holds.
     fn holds_offer(&self, serial: u32, panel: bool) -> bool {
         match self.in_flight {
-            Some(_) => serial != 0 && serial == self.serial && !self.frames.is_empty(),
+            Some(_) => serial != 0 && serial == self.serial && self.offers_image(),
             None => serial == 0 && panel,
         }
+    }
+
+    fn offers_image(&self) -> bool {
+        self.redraw || !self.frames.is_empty()
     }
 
     /// Return every buffer of a covered window to its producer. The offered
@@ -261,6 +270,9 @@ impl Queue {
         mut send: impl FnMut(u32, u32, Parcel) -> io::Result<()>,
     ) -> io::Result<()> {
         let mut last = self.previous.map_or(0, |(_, number)| number);
+        if std::mem::take(&mut self.redraw) {
+            self.in_flight = None;
+        }
         if let Some(latch) = self.in_flight.take() {
             let (frame, _) = self.frames.pop_front().ok_or(io::ErrorKind::InvalidData)?;
             self.charges.remove(&frame.buffer);
@@ -307,6 +319,8 @@ impl Queue {
             previous: None,
             released: false,
             in_flight: None,
+            shown: None,
+            redraw: false,
             serial: 0,
             withdrawn_after: None,
             receipt: [0; 8],
@@ -504,6 +518,10 @@ impl Queue {
         mut send: impl FnMut(u32, u32, Parcel) -> io::Result<()>,
     ) -> io::Result<()> {
         let latch = self.in_flight.take().ok_or(io::ErrorKind::InvalidData)?;
+        if std::mem::take(&mut self.redraw) {
+            timing("receipt", id, ("redraw", i64::from(self.serial)), None);
+            return Ok(());
+        }
         let (frame, _) = self.frames.pop_front().ok_or(io::ErrorKind::InvalidData)?;
         let producer = frame.buffer >> 32;
         timing("receipt", id, ("frame", frame.number), None);
@@ -563,7 +581,7 @@ impl Queue {
             return Ok(Some(value));
         }
         if self.in_flight.is_none()
-            || self.frames.is_empty()
+            || !self.offers_image()
             || self.serial == 0
             || value != i64::from(self.serial)
         {
@@ -580,7 +598,7 @@ pub(super) fn release(frame: &Frame) -> Parcel {
     release_id(frame.buffer, frame.number)
 }
 
-fn release_id(buffer: u64, number: i64) -> Parcel {
+pub(super) fn release_id(buffer: u64, number: i64) -> Parcel {
     let mut w = Writer::default();
     w.interface("android.gui.ITransactionComposerListener");
     w.i32(1).i64(buffer as i64).i64(number);
@@ -694,7 +712,7 @@ pub(super) fn timing(_: &str, _: scene::LayerId, _: (&str, i64), _: Option<i64>)
 // Android 15 r1 ITransactionCompletedListener.cpp. NO_FENCE is represented
 // by an absent fence after synchronous completion. The *previous* buffer is
 // named here only when it was not already released at the successor's latch.
-fn stats(
+pub(super) fn stats(
     layer: scene::LayerId,
     frame: &Frame,
     previous: Option<(u64, i64)>,
@@ -741,6 +759,22 @@ fn stats(
     Some(Parcel::new(w.bytes, offsets))
 }
 
+/// One base image for the interactive presenter, with its explicit extent
+/// even for legacy sizes. The receipt names the session serial in the low
+/// word. Android callbacks keep the frame number.
+fn offer(
+    endpoint: &mut UnixStream,
+    file: &File,
+    producer: u32,
+    [w, h]: [i32; 2],
+    serial: u32,
+) -> io::Result<()> {
+    unix_rights::send_marked_file(endpoint.as_fd(), file)?;
+    endpoint.write_all(&producer.to_le_bytes())?;
+    let wire = (1i64 << 61) | (i64::from(w) << 48) | (i64::from(h) << 32) | i64::from(serial);
+    endpoint.write_all(&wire.to_le_bytes())
+}
+
 // CPU Canvas RGBA is premultiplied. Over the hosted display's black
 // wallpaper the output RGB is exactly the stored RGB. This does not apply
 // to translucent windows over another app or to modal surfaces.
@@ -778,6 +812,39 @@ impl SurfaceFlinger<'_> {
         if let Err(error) = self.present_next() {
             eprintln!("surfaceflinger: closing presentation {error:?}");
             self.preview = None;
+        }
+        self.settle_app_layers();
+    }
+
+    /// Frames of app layers whose window is not on screen are latched without
+    /// an image, as r1 latches a hidden layer, so their producer goes on. The
+    /// callbacks of shown frames wait for the image to be displayed.
+    fn settle_app_layers(&mut self) {
+        let offscreen: Vec<_> = self
+            .app_layers
+            .waiting()
+            .filter(|&id| {
+                let window = self.windows.scene().app_window(id);
+                window.is_none() || window != self.offered || self.preview.is_none()
+            })
+            .collect();
+        let mut messages = Vec::new();
+        if !offscreen.is_empty()
+            && let Ok(latch) = now()
+        {
+            messages = self.app_layers.latch(&offscreen, latch);
+        }
+        if !self
+            .offered
+            .and_then(|id| self.pending.get(&id))
+            .is_some_and(Queue::awaiting_receipt)
+        {
+            messages.extend(self.app_layers.finish());
+        }
+        for (listener, code, parcel) in messages {
+            if let Err(error) = self.binder.notify_parcel(listener, code, parcel) {
+                eprintln!("surfaceflinger: app layer callback failed {error}");
+            }
         }
     }
 
@@ -1229,8 +1296,29 @@ impl SurfaceFlinger<'_> {
                 }
             }
         }
+        // The app's own layers join the window's image. Each change of theirs
+        // offers a new one, with or without a new frame of the window.
+        let children = events.is_some() && scene.has_children(id);
+        let redraw = children && self.app_layers.dirty();
         let queue = self.pending.get_mut(&id).ok_or(io::ErrorKind::NotFound)?;
         let Some((frame, file)) = queue.frames.front() else {
+            if redraw && let Some(image) = queue.shown.clone() {
+                let latch = now()?;
+                let tree = scene.app_tree(id);
+                let ids: Vec<_> = tree.iter().map(|drawn| drawn.id).collect();
+                let messages = self.app_layers.latch(&ids, latch);
+                let file = self.app_layers.compose(id, &tree, &image)?;
+                let serial = next_serial(self.last_serial, 1)?;
+                offer(endpoint, &file, producer, image.size, serial)?;
+                self.last_serial = serial;
+                queue.serial = serial;
+                queue.in_flight = Some(latch);
+                queue.redraw = true;
+                timing("sent", id, ("redraw", i64::from(serial)), Some(latch));
+                for (listener, code, parcel) in messages {
+                    self.binder.notify_parcel(listener, code, parcel)?;
+                }
+            }
             return Ok(());
         };
         let size = [frame.width, frame.height];
@@ -1239,15 +1327,16 @@ impl SurfaceFlinger<'_> {
             || !(1..=i32::from(u16::MAX)).contains(&frame.height)
             || frame.buffer >> 32 != u64::from(producer)
             || (size != queue.displayed && Some(size) != queue.requested)
-            || !base_format(
-                frame.format,
-                window
-                    .sink
-                    .endpoint
-                    .channel()
-                    .filter(|c| !c.panel && c.dialog.is_none() && c.managed_popup.is_none())
-                    .map(|c| c.flags),
-            )
+            || !(children && frame.format == 1)
+                && !base_format(
+                    frame.format,
+                    window
+                        .sink
+                        .endpoint
+                        .channel()
+                        .filter(|c| !c.panel && c.dialog.is_none() && c.managed_popup.is_none())
+                        .map(|c| c.flags),
+                )
             || frame.stride != (frame.width + 3) & !3
             || frame.dataspace != 0
             || frame.crop != [0; 4]
@@ -1260,16 +1349,19 @@ impl SurfaceFlinger<'_> {
             return Err(io::ErrorKind::InvalidData.into());
         }
         let serial = next_serial(self.last_serial, frame.number)?;
-        unix_rights::send_marked_file(endpoint.as_fd(), file)?;
-        endpoint.write_all(&producer.to_le_bytes())?;
+        let image = Image::new(frame, file);
+        let mut messages = Vec::new();
         if events.is_some() {
-            // Explicit extent even for legacy sizes. The receipt names
-            // the session serial in the low word. Android callbacks keep frame.number.
-            let wire = (1i64 << 61)
-                | (i64::from(frame.width) << 48)
-                | (i64::from(frame.height) << 32)
-                | i64::from(serial);
-            endpoint.write_all(&wire.to_le_bytes())?;
+            if children {
+                let tree = scene.app_tree(id);
+                let ids: Vec<_> = tree.iter().map(|drawn| drawn.id).collect();
+                messages = self.app_layers.latch(&ids, now()?);
+                let file = self.app_layers.compose(id, &tree, &image)?;
+                offer(endpoint, &file, producer, size, serial)?;
+            } else {
+                offer(endpoint, file, producer, size, serial)?;
+            }
+            queue.shown = Some(image);
             self.last_serial = serial;
             queue.serial = serial;
             self.windows
@@ -1281,6 +1373,12 @@ impl SurfaceFlinger<'_> {
             if let Some(parcel) = stats(id, frame, queue.previous, false, latch, true) {
                 self.binder.notify_parcel(frame.listener, 1, parcel)?;
             }
+            for (listener, code, parcel) in messages {
+                self.binder.notify_parcel(listener, code, parcel)?;
+            }
+        } else {
+            unix_rights::send_marked_file(endpoint.as_fd(), file)?;
+            endpoint.write_all(&producer.to_le_bytes())?;
         }
         self.offered = Some(id);
         eprintln!(

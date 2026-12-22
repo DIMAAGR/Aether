@@ -8,13 +8,13 @@ device() { "${ANDROID_HOME:-$HOME/Library/Android/sdk}/platform-tools/adb" -s "$
 guest=/data/local/tmp/aether-mapper
 device shell mkdir -p "$guest"
 for name in probe mapper.aether.so; do
-    source=target/differential/graphics-mapper/$name
+    source=target/m05-mapper/$name
     device push "$source" "$guest/$name"
     digest=$(shasum -a 256 "$source" | cut -d' ' -f1)
     test "$(device shell sha256sum "$guest/$name")" = "$digest  $guest/$name"
 done
-device shell "$guest/probe" "$guest/mapper.aether.so" > target/differential/graphics-mapper/android.stdout
-out=target/differential/graphics-mapper
+device shell "$guest/probe" "$guest/mapper.aether.so" > target/m05-mapper/android.stdout
+out=target/m05-mapper
 sh tests/differential/graphics-mapper-host.sh --built > "$out/host.stdout" 2> "$out/host.stderr" || {
     cat "$out/host.stderr" >&2
     exit 1

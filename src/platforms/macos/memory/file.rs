@@ -357,3 +357,77 @@ mod tests {
         assert!(flags >= 0 && flags & libc::FD_CLOEXEC != 0);
     }
 }
+
+/// One shared mapping of 32-bit pixels, unmapped when dropped. Its producer
+/// may still be writing in another process, so a source is copied out and
+/// never borrowed.
+#[derive(Debug)]
+pub(crate) struct Pixels {
+    base: std::ptr::NonNull<u32>,
+    words: usize,
+    writable: bool,
+}
+
+impl Pixels {
+    fn new(file: &File, bytes: u64, writable: bool) -> io::Result<Self> {
+        let valid = if writable {
+            writable_shm(file, bytes)?
+        } else {
+            readonly_shm(file, bytes)?
+        };
+        let len = usize::try_from(bytes).map_err(|_| io::ErrorKind::InvalidInput)?;
+        if !valid {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        let protection = if writable {
+            Protection::ReadWrite
+        } else {
+            Protection::Read
+        };
+        // SAFETY: no fixed address. The length was checked against the object.
+        let base = unsafe { map(file.as_fd(), None, len, 0, true, protection)? };
+        Ok(Self {
+            base: std::ptr::NonNull::new(base as *mut u32).ok_or(io::ErrorKind::InvalidData)?,
+            words: len / 4,
+            writable,
+        })
+    }
+
+    pub(crate) fn source(file: &File, bytes: u64) -> io::Result<Self> {
+        Self::new(file, bytes, false)
+    }
+
+    /// The caller holds the only writable descriptor of this object.
+    pub(crate) fn canvas(file: &File, bytes: u64) -> io::Result<Self> {
+        Self::new(file, bytes, true)
+    }
+
+    /// Copies the words from `at` on. Panics outside the mapping.
+    pub(crate) fn read(&self, at: usize, out: &mut [u32]) {
+        assert!(
+            at.checked_add(out.len())
+                .is_some_and(|end| end <= self.words)
+        );
+        // SAFETY: the range is inside this live mapping. The copy makes no
+        // assumption about the words, which another process may change.
+        unsafe {
+            std::ptr::copy_nonoverlapping(self.base.as_ptr().add(at), out.as_mut_ptr(), out.len());
+        }
+    }
+
+    /// The canvas itself. Panics for a source.
+    pub(crate) fn pixels(&mut self) -> &mut [u32] {
+        assert!(self.writable);
+        // SAFETY: page-aligned mapping of `words` initialized (zeroed) words,
+        // written only through this exclusive borrow.
+        unsafe { std::slice::from_raw_parts_mut(self.base.as_ptr(), self.words) }
+    }
+}
+
+impl Drop for Pixels {
+    fn drop(&mut self) {
+        // SAFETY: this value owns exactly this mapping, and no borrow of it
+        // outlives the value.
+        unsafe { libc::munmap(self.base.as_ptr().cast(), self.words * 4) };
+    }
+}

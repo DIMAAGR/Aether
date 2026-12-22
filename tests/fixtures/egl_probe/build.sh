@@ -5,8 +5,8 @@ cd "$(dirname "$0")/../../.."
 toolchain=${ANDROID_HOME:-$HOME/Library/Android/sdk}/ndk/29.0.14033849/toolchains/llvm/prebuilt/darwin-x86_64
 tools=$toolchain/bin
 here=tests/fixtures/egl_probe
-gen=target/m05-egl/gen
-out=target/m05-egl/libGLES.so
+gen=target/m05-gles/gen
+out=target/m05-gles/libGLES.so
 mkdir -p "$gen"
 python3 "$here/generate.py" "$toolchain/sysroot/usr/include/GLES3/gl3.h" "$gen"
 # Link stub with the vendor interface that the NDK library omits.

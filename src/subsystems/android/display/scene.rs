@@ -10,6 +10,8 @@ pub(super) const CONTAINER: u32 = 0x80000;
 const EFFECT: u32 = 0x20000;
 const TYPE_MASK: u32 = 0xf0000;
 const MAX_LAYERS: usize = 4096;
+/// Layers one app process may hold. A SurfaceView uses four.
+const MAX_APP_LAYERS: usize = 64;
 
 /// The r1 factor whose inverse a WindowInfo carries: 1 without scaling.
 /// Dividing by it is exact where multiplying by the inverse is not.
@@ -368,8 +370,28 @@ pub(super) struct Placement {
     pub(super) attached_to_display: bool,
 }
 
+/// What an app's own layer can show.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct AppLayer {
+    pub(super) buffered: bool,
+    pub(super) filled: bool,
+    pub(super) opaque: bool,
+}
+
+/// One visible layer of an app's window, placed in that window's pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Drawn {
+    pub(super) id: LayerId,
+    pub(super) scale: [f32; 2],
+    pub(super) offset: [f32; 2],
+    pub(super) clip: [f32; 4],
+    pub(super) alpha: f32,
+}
+
 struct Layer {
     owner: u32,
+    // Set when the app itself created the layer.
+    app_uid: Option<u32>,
     name: String,
     metadata: BTreeMap<u32, Vec<u8>>,
     flags: u32,
@@ -575,6 +597,142 @@ impl Scene {
         Ok(layer)
     }
 
+    /// A layer that `owner` may hang its own layers from: another of its own
+    /// or the window it draws. This never gives a right over that window.
+    fn anchor(&self, owner: u32, id: LayerId) -> Result<(), Error> {
+        let window = self.layers.get(&id).is_some_and(|layer| {
+            layer.owner == super::window_authority::AUTHORITY
+                && layer.handle_alive
+                && !layer.producer_retired
+                && layer.flags & TYPE_MASK == BUFFER_STATE
+                && layer.metadata.get(&6).map(Vec::as_slice) == Some(&owner.to_le_bytes())
+        });
+        if window {
+            return Ok(());
+        }
+        self.owned(owner, id).map(drop)
+    }
+
+    /// The process and creation flags of a live layer the app `uid` made.
+    pub(super) fn app_layer(&self, id: LayerId, uid: u32) -> Option<(u32, AppLayer)> {
+        let layer = self.layers.get(&id).filter(|layer| layer.handle_alive)?;
+        (layer.app_uid == Some(uid)).then_some((
+            layer.owner,
+            AppLayer {
+                buffered: layer.flags & TYPE_MASK == BUFFER_STATE,
+                filled: layer.flags & TYPE_MASK == EFFECT && layer.flags & NO_COLOR_FILL == 0,
+                opaque: layer.flags & OPAQUE != 0,
+            },
+        ))
+    }
+
+    /// The process that draws a live window of the app `uid`.
+    pub(super) fn window_producer(&self, id: LayerId, uid: u32) -> Option<u32> {
+        let layer = self.layers.get(&id)?;
+        let pid = u32::from_le_bytes(layer.metadata.get(&6)?.as_slice().try_into().ok()?);
+        (layer.owner == super::window_authority::AUTHORITY && self.may_submit(id, uid, pid))
+            .then_some(pid)
+    }
+
+    /// The window that an app's layer is hung under, if it still is.
+    pub(super) fn app_window(&self, mut id: LayerId) -> Option<LayerId> {
+        for _ in 0..=MAX_APP_LAYERS {
+            let layer = self.layers.get(&id)?;
+            if layer.app_uid.is_none() {
+                return Some(id);
+            }
+            id = layer.placement.parent?;
+        }
+        None
+    }
+
+    /// Whether the app has hung a layer of its own under this window.
+    pub(super) fn has_children(&self, window: LayerId) -> bool {
+        self.layers.values().any(|layer| {
+            layer.app_uid.is_some()
+                && (layer.placement.parent == Some(window)
+                    || layer.placement.relative_to == Some(window))
+        })
+    }
+
+    /// The window and the app's layers on it, back to front, in the window's
+    /// own pixels. r1 LayerHierarchy: a relative layer takes its place from
+    /// the layer it names, and its geometry and visibility from its parent.
+    pub(super) fn app_tree(&self, window: LayerId) -> Vec<Drawn> {
+        let mut out = Vec::new();
+        self.visit(window, window, &mut out, 0);
+        out
+    }
+
+    fn visit(&self, id: LayerId, window: LayerId, out: &mut Vec<Drawn>, depth: usize) {
+        if depth > MAX_APP_LAYERS {
+            return;
+        }
+        let mut children: Vec<(i32, LayerId)> = self
+            .layers
+            .iter()
+            .filter(|(_, layer)| {
+                let p = &layer.placement;
+                layer.app_uid.is_some() && p.relative_to.or(p.parent) == Some(id)
+            })
+            .map(|(&child, layer)| (layer.placement.z, child))
+            .collect();
+        children.sort_unstable();
+        let above = children.partition_point(|&(z, _)| z < 0);
+        for &(_, child) in &children[..above] {
+            self.visit(child, window, out, depth + 1);
+        }
+        out.extend(self.drawn(id, window));
+        for &(_, child) in &children[above..] {
+            self.visit(child, window, out, depth + 1);
+        }
+    }
+
+    // LayerSnapshotBuilder: a hidden ancestor hides, alpha multiplies and a
+    // crop applies in the space of the layer that has it.
+    fn drawn(&self, id: LayerId, window: LayerId) -> Option<Drawn> {
+        let mut drawn = Drawn {
+            id,
+            scale: [1.; 2],
+            offset: [0.; 2],
+            clip: [
+                f32::NEG_INFINITY,
+                f32::NEG_INFINITY,
+                f32::INFINITY,
+                f32::INFINITY,
+            ],
+            alpha: 1.,
+        };
+        let mut cursor = id;
+        while cursor != window {
+            let p = &self.layers.get(&cursor)?.placement;
+            if p.hidden {
+                return None;
+            }
+            let ([sx, sy], [x, y]) = ([p.matrix[0], p.matrix[3]], p.position);
+            let [left, top, right, bottom] = p.crop.map(|edge| edge as f32);
+            if right > left && bottom > top {
+                drawn.clip = [
+                    drawn.clip[0].max(left),
+                    drawn.clip[1].max(top),
+                    drawn.clip[2].min(right),
+                    drawn.clip[3].min(bottom),
+                ];
+            }
+            drawn.clip = [
+                drawn.clip[0] * sx + x,
+                drawn.clip[1] * sy + y,
+                drawn.clip[2] * sx + x,
+                drawn.clip[3] * sy + y,
+            ];
+            drawn.scale = [drawn.scale[0] * sx, drawn.scale[1] * sy];
+            drawn.offset = [drawn.offset[0] * sx + x, drawn.offset[1] * sy + y];
+            drawn.alpha *= p.alpha;
+            cursor = p.parent?;
+        }
+        Some(drawn)
+    }
+
     // WindowSurfaceController sets OWNER_UID and OWNER_PID at creation.
     // Producer rights never include control of the WindowManager hierarchy.
     // Losing the drawing endpoint does not destroy WMS's SurfaceControl.
@@ -632,13 +790,40 @@ impl Scene {
         })
     }
 
+    /// A layer the app hangs under its own window, as a SurfaceView does, or
+    /// under another of its layers. The app owns it, so the window's place
+    /// stays with the window manager. Without a parent it is never on screen:
+    /// r1 lets only privileged callers add roots.
+    pub(super) fn create_child(
+        &mut self,
+        uid: u32,
+        pid: u32,
+        create: Creation,
+    ) -> Result<LayerId, Error> {
+        if let Some(parent) = create.parent
+            && !self.may_submit(parent, uid, pid)
+        {
+            self.owned(pid, parent)?;
+        }
+        let flags = create.flags;
+        if !matches!(flags & TYPE_MASK, CONTAINER | BUFFER_STATE | EFFECT)
+            || flags & !(TYPE_MASK | HIDDEN | OPAQUE | NO_COLOR_FILL) != 0
+        {
+            return Err(Error::Unsupported);
+        }
+        if self.layers.values().filter(|l| l.owner == pid).count() >= MAX_APP_LAYERS {
+            return Err(Error::Capacity);
+        }
+        let id = self.insert(pid, create)?;
+        if let Some(layer) = self.layers.get_mut(&id) {
+            layer.app_uid = Some(uid);
+            layer.placement.attached_to_display = false;
+        }
+        Ok(id)
+    }
+
     pub(super) fn create(&mut self, owner: u32, create: Creation) -> Result<LayerId, Error> {
-        let Creation {
-            name,
-            flags,
-            parent,
-            metadata,
-        } = create;
+        let flags = create.flags;
         // SurfaceFlinger creates a buffer-state layer before the producer
         // connects. No pixel storage exists until a buffer is submitted.
         if (!matches!(flags & TYPE_MASK, CONTAINER | BUFFER_STATE)
@@ -647,6 +832,19 @@ impl Scene {
         {
             return Err(Error::Unsupported);
         }
+        if let Some(parent) = create.parent {
+            self.owned(owner, parent)?;
+        }
+        self.insert(owner, create)
+    }
+
+    fn insert(&mut self, owner: u32, create: Creation) -> Result<LayerId, Error> {
+        let Creation {
+            name,
+            flags,
+            parent,
+            metadata,
+        } = create;
         let flags = if flags & TYPE_MASK == BUFFER_STATE {
             flags | NO_COLOR_FILL
         } else {
@@ -655,15 +853,13 @@ impl Scene {
         if self.layers.len() >= MAX_LAYERS {
             return Err(Error::Capacity);
         }
-        if let Some(parent) = parent {
-            self.owned(owner, parent)?;
-        }
         self.next = self.next.checked_add(1).ok_or(Error::Capacity)?;
         let id = LayerId(self.next);
         self.layers.insert(
             id,
             Layer {
                 owner,
+                app_uid: None,
                 name: format!("{name}#{}", id.0),
                 metadata,
                 flags,
@@ -1255,14 +1451,14 @@ impl Scene {
             }
             if let Some(parent) = update.parent {
                 if let Some(parent) = parent {
-                    self.owned(owner, parent)?;
+                    self.anchor(owner, parent)?;
                 }
                 next.parent = parent;
                 next.attached_to_display = false;
             }
             if let Some((z, relative_to)) = update.z {
                 if let Some(relative) = relative_to {
-                    self.owned(owner, relative)?;
+                    self.anchor(owner, relative)?;
                 }
                 next.z = z;
                 next.relative_to = relative_to;
@@ -2356,5 +2552,114 @@ mod tests {
         assert_ne!(create(&mut scene, 1, None), parent);
         let other = Scene::default();
         assert_eq!(other.name(1, child), Err(Error::Missing));
+    }
+
+    fn hang(
+        scene: &mut Scene,
+        pid: u32,
+        parent: Option<LayerId>,
+        flags: u32,
+    ) -> Result<LayerId, Error> {
+        scene.create_child(
+            10009,
+            pid,
+            Creation {
+                name: "child".into(),
+                flags,
+                parent,
+                metadata: BTreeMap::new(),
+            },
+        )
+    }
+
+    #[test]
+    fn an_app_hangs_layers_only_under_its_own_window() {
+        let display = super::super::DisplayConfiguration::new(1080, 2400, 420).unwrap();
+        let mut scene = Scene::default();
+        let root = create(&mut scene, 0, None);
+        let mut window = |uid: u32, pid: u32| {
+            scene
+                .create(
+                    0,
+                    Creation {
+                        name: "window".into(),
+                        flags: BUFFER_STATE,
+                        parent: Some(root),
+                        metadata: BTreeMap::from([
+                            (1, uid.to_le_bytes().to_vec()),
+                            (6, pid.to_le_bytes().to_vec()),
+                        ]),
+                    },
+                )
+                .unwrap()
+        };
+        let (mine, other) = (window(10009, 84), window(10010, 85));
+        let bounds = hang(&mut scene, 84, Some(mine), CONTAINER).unwrap();
+        let view = hang(&mut scene, 84, Some(bounds), BUFFER_STATE).unwrap();
+        for stranger in [other, root] {
+            assert!(hang(&mut scene, 84, Some(stranger), CONTAINER).is_err());
+        }
+        assert!(hang(&mut scene, 85, Some(view), CONTAINER).is_err());
+        assert_eq!(
+            hang(&mut scene, 84, Some(mine), CONTAINER | 0x80),
+            Err(Error::Unsupported)
+        );
+        let relative = |to| Update {
+            z: Some((-2, Some(to))),
+            ..Update::default()
+        };
+        scene
+            .apply(84, vec![(view, relative(mine))], display)
+            .unwrap();
+        assert!(
+            scene
+                .apply(84, vec![(view, relative(other))], display)
+                .is_err()
+        );
+        let under = |to| Update {
+            parent: Some(Some(to)),
+            ..Update::default()
+        };
+        assert!(
+            scene
+                .apply(84, vec![(view, under(other))], display)
+                .is_err()
+        );
+        assert!(
+            scene
+                .apply(85, vec![(view, relative(mine))], display)
+                .is_err()
+        );
+        // A refusal changed nothing: the view is still below its window.
+        let order: Vec<_> = scene.app_tree(mine).iter().map(|d| d.id).collect();
+        assert_eq!(order, [view, mine, bounds]);
+        assert_eq!(scene.app_window(view), Some(mine));
+        assert!(scene.has_children(mine) && !scene.has_children(other));
+        assert_eq!(scene.app_tree(other).len(), 1);
+        assert!(scene.app_layer(view, 10009).is_some());
+        assert!(scene.app_layer(view, 10010).is_none() && scene.app_layer(mine, 10009).is_none());
+    }
+
+    #[test]
+    fn an_app_has_a_limit_of_layers_and_a_hidden_parent_hides_them() {
+        let display = super::super::DisplayConfiguration::new(1080, 2400, 420).unwrap();
+        let mut scene = app_window([1., 0., 0., 1.], [1080, 2400]).unwrap();
+        let loose = hang(&mut scene, 84, None, CONTAINER).unwrap();
+        let mut last = loose;
+        for _ in 1..MAX_APP_LAYERS {
+            last = hang(&mut scene, 84, Some(last), CONTAINER).unwrap();
+        }
+        assert_eq!(hang(&mut scene, 84, None, CONTAINER), Err(Error::Capacity));
+        assert!(hang(&mut scene, 86, None, CONTAINER).is_ok());
+        // A tree that hangs on nothing belongs to no window.
+        assert_eq!(scene.app_window(last), None);
+        assert!(scene.drawn(last, loose).is_some());
+        let hide = Update {
+            hidden: Some(true),
+            ..Update::default()
+        };
+        let middle = scene.layers[&last].placement.parent.unwrap();
+        scene.apply(84, vec![(middle, hide)], display).unwrap();
+        assert!(scene.drawn(last, loose).is_none());
     }
 }

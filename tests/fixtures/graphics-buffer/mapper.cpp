@@ -139,16 +139,51 @@ AIMapper_Error unlock(buffer_handle_t h, int *fence) {
 #define FIELD(n) {{standard, n}, nullptr, true, false, {}}
 constexpr AIMapper_MetadataTypeDescription descriptions[] = {
     FIELD(1), FIELD(3), FIELD(4), FIELD(5), FIELD(6), FIELD(7),
-    FIELD(8), FIELD(9), FIELD(10), FIELD(11), FIELD(23)
+    FIELD(8), FIELD(9), FIELD(10), FIELD(11), FIELD(15), FIELD(23)
 };
 #undef FIELD
+
+// MetadataWriter: counts everything and writes only what fits.
+struct Writer {
+    uint8_t *out;
+    size_t capacity, size;
+    void bytes(const void *p, size_t n) {
+        if (out && size + n <= capacity) memcpy(out + size, p, n);
+        size += n;
+    }
+    void word(int64_t v) { bytes(&v, sizeof v); }
+    void type(const char *name, int64_t value) {
+        const size_t n = strlen(name);
+        word(n);
+        bytes(name, n);
+        word(value);
+    }
+};
+
+// One plane of 8-bit channels in RGBA byte order. AHardwareBuffer_lock reads
+// it to answer bytes per pixel and per stride.
+void plane(Writer &o, const int *w, size_t size) {
+    constexpr char channel[] = "android.hardware.graphics.common.PlaneLayoutComponentType";
+    constexpr int64_t rgba[] = {1 << 10, 1 << 11, 1 << 12, 1 << 30};
+    const int channels = w[FORMAT] == 1 ? 4 : 3; // RGBX has no alpha component
+    o.word(1);
+    o.word(channels);
+    for (int c = 0; c < channels; ++c) {
+        o.type(channel, rgba[c]);
+        o.word(c * 8);
+        o.word(8);
+    }
+    // Offset, sample bits, stride, width, height, size and subsampling.
+    const int64_t layout[] = {0, 32, int64_t(w[STRIDE]) * 4, w[WIDTH], w[HEIGHT], int64_t(size), 1, 1};
+    o.bytes(layout, sizeof layout);
+}
 
 int32_t metadata(buffer_handle_t h, int64_t type, void *out, size_t capacity) {
     Guard guard;
     auto *i = lookup(h);
     if (!i) return -bad;
     const int *w = i->words;
-    uint64_t value;
+    uint64_t value = 0;
     size_t bytes = 8;
     switch (type) {
         case 1: value = uint32_t(w[ID_LO]) | (uint64_t(uint32_t(w[ID_HI])) << 32); break;
@@ -164,19 +199,15 @@ int32_t metadata(buffer_handle_t h, int64_t type, void *out, size_t capacity) {
         case 9: value = w[USAGE]; break;
         case 10: value = i->size; break;
         case 11: value = 0; break; // protected usage rejected at import
+        case 15: bytes = 0; break;
         case 23: value = w[STRIDE]; bytes = 4; break;
         default: return -unavailable;
     }
-    constexpr int64_t length = sizeof(standard) - 1;
-    size_t size = 16 + length + bytes;
-    if (out && capacity >= size) {
-        auto *p = static_cast<uint8_t *>(out);
-        memcpy(p, &length, 8);
-        memcpy(p + 8, standard, length);
-        memcpy(p + 8 + length, &type, 8);
-        memcpy(p + 16 + length, &value, bytes);
-    }
-    return size;
+    Writer o{static_cast<uint8_t *>(out), capacity, 0};
+    o.type(standard, type);
+    if (type == 15) plane(o, w, i->size);
+    else o.bytes(&value, bytes);
+    return o.size;
 }
 
 AIMapper_Error coherent(buffer_handle_t h) {

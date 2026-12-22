@@ -20,6 +20,7 @@ pub(crate) enum Binder {
 }
 
 /// Reads the bytes a caller sent. Nothing here trusts a length or a count.
+#[derive(Clone)]
 pub(crate) struct Reader<'a> {
     bytes: &'a [u8],
     // Where the broker translated objects, and how far this has read.

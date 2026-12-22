@@ -3,7 +3,9 @@ from contextlib import ExitStack
 import hashlib
 import json
 import os
+import re
 import socket
+import struct
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import runpy
@@ -117,14 +119,14 @@ class Readiness(unittest.TestCase):
                 self.assertEqual(domain["angle_requested"](gpu), bool(request))
                 self.assertEqual(gpu.recv(8), request)
 
-    @unittest.skipUnless((domain["ROOT"] / "target/m05-egl/angle_display").exists(), "requires ANGLE provider")
+    @unittest.skipUnless((domain["ROOT"] / "target/m05-gles/angle_display").exists(), "requires ANGLE provider")
     def test_angle_handoff_and_release(self):
         with ExitStack() as scope:
             gpu, client = socket.socketpair()
             scope.enter_context(gpu)
             scope.callback(client.close)
             client.settimeout(10)
-            wire = (domain["ROOT"] / "target/m05-egl/gen/ops.h").read_text()
+            wire = (domain["ROOT"] / "target/m05-gles/gen/ops.h").read_text()
             hello = struct.pack("<7I", 12, 0, 0, 0, 1, 4, int(re.search(r"0x(\w+)u", wire)[1], 16))
             client.sendall(b"D" + hello)
             self.assertTrue(domain["angle_requested"](gpu))

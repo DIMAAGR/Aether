@@ -1354,11 +1354,11 @@ fn publish_mapper(
     artifacts: &std::path::Path,
     guest: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    const DIGEST: &str = "0ef4141e8649d66ec8ada9d21ed44472c2e61970f220cb61c49c031ad0a523f0";
+    const DIGEST: &str = "2fd385346d825baab95b419c31e5a46695ab4f0102d3b9b8d2a0ffe8c48e44e9";
     let file = Artifact::Library.open_with(
-        &artifacts.join("graphics-mapper/mapper.aether.so"),
+        &artifacts.join("../m05-mapper/mapper.aether.so"),
         &[DIGEST],
-        12720..=12720,
+        13416..=13416,
     )?;
     aether::linux::publish_readonly_file(guest.as_bytes(), file)?;
     aether::linux::publish_filesystem(
@@ -1565,7 +1565,14 @@ fn publish_mainline(
             continue; // The verified projection already published its own JAR.
         }
         let name = guest.rsplit('/').next().ok_or("nome de JAR ausente")?;
-        let host = staged.join(name);
+        // Assets captured before AET-183 have no SdkExtensions module.
+        let host = if guest.starts_with("/apex/com.android.sdkext/") {
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("target/m05-ndk")
+                .join(name)
+        } else {
+            staged.join(name)
+        };
         let file = verified_classpath_file(&host, digest)?;
         aether::linux::publish_readonly_file(guest.as_bytes(), file)?;
     }
@@ -3023,8 +3030,8 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         )
                         .map_err(|e| format!("app data: {e}"))?;
                     }
-                    let driver = root.join("target/m05-egl/libGLES.so");
-                    let hash = "54dc21026ae6237a5fe5e1529e79e31b4397eeb67b6bbb7fbb9d29e48b9da267";
+                    let driver = root.join("target/m05-gles/libGLES.so");
+                    let hash = "caf366aeef9310dd29662190af5f9564060e2cdecb965f8e261d2c37004310ea";
                     let library = Artifact::Library.open(&driver, hash)?;
                     let path = b"/vendor/lib64/egl/libGLES.so";
                     aether::linux::publish_readonly_file(path, library)?;
@@ -4187,7 +4194,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             publish_mapper(&artifacts, MAPPER)?;
             (
                 ENTRY,
-                artifacts.join("graphics-mapper/probe"),
+                artifacts.join("../m05-mapper/probe"),
                 &[ENTRY, MAPPER][..],
                 &[][..],
             )

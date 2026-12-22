@@ -1,5 +1,6 @@
 //! Logical scene subset of the Android 15 r1 native ISurfaceComposer transaction.
 //! The AOSP client writes every layer-state field, even if its bit is clear.
+pub(super) mod app_layers;
 pub(super) mod drawing;
 use super::scene::{
     Channel, Endpoint, InputSink, InputWindow, LayerId, ManagedPopup, Update,

@@ -1092,21 +1092,30 @@ EGLBoolean eglMakeCurrent(EGLDisplay display, EGLSurface draw_handle, EGLSurface
     return EGL_TRUE;
 }
 
+static int window_failed(const char *step, int status) {
+    fprintf(stderr, "EGL: window %s failed %d\n", step, status);
+    error = EGL_BAD_NATIVE_WINDOW;
+    return 0;
+}
 // Copies the frame to the next window buffer. Only this thread uses it.
 static int present(struct context *c, struct surface *s) {
     ANativeWindowBuffer *buffer = NULL;
     int fence = -1;
-    if (ANativeWindow_dequeueBuffer(s->window, &buffer, &fence) || !buffer) { error = EGL_BAD_NATIVE_WINDOW; return 0; }
+    int result = ANativeWindow_dequeueBuffer(s->window, &buffer, &fence);
+    if (result || !buffer) return window_failed("dequeue", result);
     AHardwareBuffer *hardware = ANativeWindowBuffer_getHardwareBuffer(buffer);
     AHardwareBuffer_Desc d = {0};
     AHardwareBuffer_describe(hardware, &d);
     unsigned char *out = NULL;
     // The lock takes ownership of the fence.
-    if ((d.format != AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM && d.format != AHARDWAREBUFFER_FORMAT_R8G8B8X8_UNORM)
-        || AHardwareBuffer_lock(hardware, AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN, fence, NULL, (void **)&out) || !out) {
+    if (d.format != AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM && d.format != AHARDWAREBUFFER_FORMAT_R8G8B8X8_UNORM) {
+        ANativeWindow_cancelBuffer(s->window, buffer, fence);
+        return window_failed("format", (int)d.format);
+    }
+    result = AHardwareBuffer_lock(hardware, AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN, fence, NULL, (void **)&out);
+    if (result || !out) {
         ANativeWindow_cancelBuffer(s->window, buffer, -1);
-        error = EGL_BAD_NATIVE_WINDOW;
-        return 0;
+        return window_failed("lock", result);
     }
     unsigned int width = (int)d.width < s->width ? (int)d.width : s->width;
     unsigned int height = (int)d.height < s->height ? (int)d.height : s->height;
@@ -1130,7 +1139,8 @@ static int present(struct context *c, struct surface *s) {
         error = status;
         return 0;
     }
-    if (ANativeWindow_queueBuffer(s->window, buffer, -1)) { error = EGL_BAD_NATIVE_WINDOW; return 0; }
+    result = ANativeWindow_queueBuffer(s->window, buffer, -1);
+    if (result) return window_failed("queue", result);
     // The next frame follows the size the window has now.
     int w = 0, h = 0;
     if (!ANativeWindow_query(s->window, QUERY_DEFAULT_WIDTH, &w) && !ANativeWindow_query(s->window, QUERY_DEFAULT_HEIGHT, &h)

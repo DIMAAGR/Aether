@@ -2,7 +2,8 @@
 //! initial display request. All EGL operations remain with angle_display.
 use super::*;
 use crate::platforms::unix_stream;
-use std::os::unix::fs::OpenOptionsExt;
+use std::ffi::OsString;
+use std::os::unix::{ffi::OsStringExt, fs::OpenOptionsExt};
 
 const LIBRARIES: [(&str, &str); 2] = [
     (
@@ -23,7 +24,23 @@ fn requested(socket: &UnixStream) -> io::Result<bool> {
     }
 }
 
-pub(super) fn acquire(socket: UnixStream, logs: &Path) -> io::Result<Option<Running>> {
+/// The linked programs of one installed app, beside its volume and out of its
+/// reach. They outlive the opening and go away with the installation.
+fn programs(store: &Path) -> io::Result<OsString> {
+    let store = File::open(store)?;
+    match private_files::make_directory(&store, b"graphics-programs") {
+        Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Err(e),
+        _ => {}
+    }
+    let directory = private_files::open_directory(&store, b"graphics-programs")?;
+    private_files::path_of(&directory).map(OsString::from_vec)
+}
+
+pub(super) fn acquire(
+    socket: UnixStream,
+    logs: &Path,
+    store: &Path,
+) -> io::Result<Option<Running>> {
     if !requested(&socket)? {
         return Ok(None);
     }
@@ -48,9 +65,10 @@ pub(super) fn acquire(socket: UnixStream, logs: &Path) -> io::Result<Option<Runn
         private_files::same_version(&before, &path.symlink_metadata()?)?;
     }
     let mut command =
-        Command::new(Path::new(env!("CARGO_MANIFEST_DIR")).join("target/m05-egl/angle_display"));
+        Command::new(Path::new(env!("CARGO_MANIFEST_DIR")).join("target/m05-gles/angle_display"));
     command.env_clear().current_dir(angle).stdin(Stdio::null());
     process::inherit_adapter_endpoint(&mut command, socket);
+    command.arg(programs(store)?);
     app_worker::start_service(command, logs, "angle-display").map(Some)
 }
 
@@ -61,13 +79,27 @@ mod tests {
     fn withdrawal_and_invalid_requests_never_start_angle() -> io::Result<()> {
         let (client, server) = UnixStream::pair()?;
         drop(client);
-        assert!(acquire(server, Path::new("/absent"))?.is_none());
+        assert!(acquire(server, Path::new("/absent"), Path::new("/absent"))?.is_none());
         let (mut client, server) = UnixStream::pair()?;
         client.write_all(b"X")?;
         assert!(
-            matches!(acquire(server,Path::new("/absent")),Err(e) if e.kind()==io::ErrorKind::InvalidData)
+            matches!(acquire(server, Path::new("/absent"), Path::new("/absent")),Err(e) if e.kind()==io::ErrorKind::InvalidData)
         );
         Ok(())
+    }
+
+    #[test]
+    fn programs_stay_in_the_store_and_never_follow_a_link() -> io::Result<()> {
+        let store = std::env::temp_dir().join(format!("aether-programs-{}", std::process::id()));
+        std::fs::create_dir(&store)?;
+        let store = store.canonicalize()?;
+        let place = store.join("graphics-programs");
+        assert_eq!(Path::new(&programs(&store)?), place);
+        assert_eq!(Path::new(&programs(&store)?), place);
+        std::fs::remove_dir(&place)?;
+        std::os::unix::fs::symlink("/tmp", &place)?;
+        assert!(programs(&store).is_err());
+        std::fs::remove_dir_all(&store)
     }
 
     #[test]

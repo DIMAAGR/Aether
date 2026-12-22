@@ -1,5 +1,6 @@
 #!/bin/sh
-# Original NDK libraries that no framework closure already projects (AET-183).
+# Original NDK libraries that no framework closure already projects, and the
+# boot JAR of the SdkExtensions module (AET-183).
 set -eu
 cd "$(dirname "$0")/../.."
 
@@ -23,3 +24,15 @@ while IFS= read -r guest; do
     printf '%s  %s\n' "$digest" "$scratch/$name" | shasum -a 256 -c -
     mv -f "$scratch/$name" "$work/$name"
 done < tests/differential/ndk-libraries.lock
+
+# The module image inside the uncompressed APEX is a plain ext4 filesystem.
+jar=framework-sdkextensions.jar
+digest=$(awk -v path="/apex/com.android.sdkext/javalib/$jar" '$2 == path { print $1 }' \
+    tests/differential/activity-system-server-classpath.lock)
+test -n "$digest"
+"$debugfs" -R "dump /system/apex/com.google.android.sdkext.apex $scratch/sdkext.apex" \
+    "$image?offset=3145728"
+unzip -q -d "$scratch" "$scratch/sdkext.apex" apex_payload.img
+"$debugfs" -R "dump /javalib/$jar $scratch/$jar" "$scratch/apex_payload.img"
+printf '%s  %s\n' "$digest" "$scratch/$jar" | shasum -a 256 -c -
+mv -f "$scratch/$jar" "$work/$jar"

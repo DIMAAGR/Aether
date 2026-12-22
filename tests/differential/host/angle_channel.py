@@ -9,7 +9,7 @@ import subprocess
 
 root = Path(__file__).resolve().parents[3]
 sdk = Path(os.environ.get("ANDROID_HOME", Path.home() / "Library/Android/sdk"))
-wire = (root / "target/m05-egl/gen/ops.h").read_text()
+wire = (root / "target/m05-gles/gen/ops.h").read_text()
 revision = int(re.search(r"0x(\w+)u", wire)[1], 16)
 gl = {name: 65 + i for i, name in enumerate(re.findall(r"OP_(gl\w+)", wire))}
 
@@ -60,7 +60,7 @@ for name, requests, expected in cases:
     with ExitStack() as stack:
         client, service = (stack.enter_context(end) for end in socket.socketpair())
         client.settimeout(45)
-        child = subprocess.Popen([root / "target/m05-egl/angle_display", str(service.fileno())],
+        child = subprocess.Popen([root / "target/m05-gles/angle_display", str(service.fileno())],
                                  pass_fds=(service.fileno(),), env={}, stderr=subprocess.DEVNULL,
                                  cwd=sdk / "emulator/lib64/gles_angle")
         stack.callback(child.wait)

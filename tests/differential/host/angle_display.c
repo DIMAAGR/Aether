@@ -5,14 +5,17 @@
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 #include <GLES3/gl3.h>
+#include <dirent.h>
 #include <dlfcn.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <pwd.h>
 #include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include "../../fixtures/egl_probe/wire.h"
 #include "ops.h"
@@ -78,18 +81,81 @@ static int load(void) {
     return 0;
 }
 
+// Linked programs of this app, kept between runs. ANGLE writes the Metal source
+// of a program in a different order in each process, so the system's compiler
+// cache only recognises a source that comes back from here. The directory is
+// private to one installed app and the app cannot reach it. A damaged entry
+// fails ANGLE's own check, and the program is linked again.
+enum { CACHE_KEY = 64, CACHE_ENTRY = 4 << 20, CACHE_TOTAL = 32 << 20 };
+static const char *cache_directory;
+static size_t cache_used;
+
+static int cache_path(char *out, size_t capacity, const void *key, EGLsizeiANDROID size) {
+    int used = snprintf(out, capacity, "%s/", cache_directory);
+    if (used < 0 || size < 1 || size > CACHE_KEY || (size_t)used + 2 * (size_t)size >= capacity) return 0;
+    for (EGLsizeiANDROID i = 0; i < size; ++i, used += 2) snprintf(out + used, 3, "%02x", ((const unsigned char *)key)[i]);
+    return 1;
+}
+static void cache_set(const void *key, EGLsizeiANDROID key_size, const void *value, EGLsizeiANDROID size) {
+    char path[2048], next[2048];
+    if (size < 1 || size > CACHE_ENTRY || cache_used + size > CACHE_TOTAL || !cache_path(path, sizeof(path), key, key_size)) return;
+    if (snprintf(next, sizeof(next), "%s/next", cache_directory) >= (int)sizeof(next)) return;
+    int file = open(next, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW | O_CLOEXEC, 0600);
+    if (file < 0) return;
+    int whole = write(file, value, size) == size;
+    close(file);
+    // The rename keeps a process killed here from leaving half an entry.
+    if (whole && !rename(next, path)) cache_used += size;
+    else unlink(next);
+}
+static EGLsizeiANDROID cache_get(const void *key, EGLsizeiANDROID key_size, void *value, EGLsizeiANDROID size) {
+    char path[2048];
+    struct stat status;
+    if (!cache_path(path, sizeof(path), key, key_size)) return 0;
+    int file = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+    if (file < 0) return 0;
+    EGLsizeiANDROID found = 0;
+    if (!fstat(file, &status) && S_ISREG(status.st_mode) && status.st_size > 0 && status.st_size <= CACHE_ENTRY
+        && (status.st_size > size || read(file, value, status.st_size) == status.st_size)) found = status.st_size;
+    close(file);
+    return found;
+}
+static void open_cache(void) {
+    PFNEGLSETBLOBCACHEFUNCSANDROIDPROC functions =
+        (PFNEGLSETBLOBCACHEFUNCSANDROIDPROC)p_eglGetProcAddress("eglSetBlobCacheFuncsANDROID");
+    DIR *entries = functions ? opendir(cache_directory) : NULL;
+    if (!entries) return;
+    struct stat status;
+    for (struct dirent *entry; (entry = readdir(entries));)
+        if (!fstatat(dirfd(entries), entry->d_name, &status, AT_SYMLINK_NOFOLLOW) && S_ISREG(status.st_mode))
+            cache_used += status.st_size;
+    // A full cache starts over: old programs of an updated app never come back.
+    if (cache_used > CACHE_TOTAL / 4 * 3) {
+        rewinddir(entries);
+        for (struct dirent *entry; (entry = readdir(entries));)
+            if (entry->d_name[0] != '.') unlinkat(dirfd(entries), entry->d_name, 0);
+        cache_used = 0;
+    }
+    closedir(entries);
+    functions(display, cache_set, cache_get);
+}
+
 // The libraries and the device are open. What remains is the shader compiler
-// service and its cache, not the user's files, the network or new programs.
+// service, its cache and the app's programs, not the user's files, the network
+// or new programs.
 static int confine(void) {
     char cache[1024];
     struct passwd *user = getpwuid(getuid());
     if (!user || !confstr(_CS_DARWIN_USER_CACHE_DIR, cache, sizeof(cache))) return 0;
     char real[1024], profile[4096];
     if (!realpath(cache, real) || strpbrk(real, "\"\\") || strpbrk(user->pw_dir, "\"\\")) return 0;
-    snprintf(profile, sizeof(profile),
+    int used = snprintf(profile, sizeof(profile),
              "(version 1)(allow default)(deny network*)(deny process-fork)(deny process-exec*)"
              "(deny file-write* (require-not (subpath \"%s\")))(allow file-write-data (literal \"/dev/null\"))"
              "(deny file-read-data (subpath \"%s\"))", real, user->pw_dir);
+    if (cache_directory)
+        used += snprintf(profile + used, sizeof(profile) - used, "(allow file-read-data file-write* (subpath \"%s\"))", cache_directory);
+    if (used >= (int)sizeof(profile)) return 0;
     char *error = NULL;
     if (sandbox_init(profile, 0, &error)) {
         fprintf(stderr, "ANGLE: confinement: %s\n", error ? error : "unknown");
@@ -780,10 +846,14 @@ done:
 }
 
 int main(int argc, char **argv) {
-    int channel = argc == 2 ? atoi(argv[1]) : -1;
+    // channel [directory of this app's linked programs]
+    int channel = argc > 1 ? atoi(argv[1]) : -1;
     if (argc > 1) {
         char request = 0;
-        if (argc != 2 || channel < 3) return 7;
+        if (argc > 3 || channel < 3) return 7;
+        char real[1024];
+        if (argc == 3 && (!realpath(argv[2], real) || strcmp(real, argv[2]) || strpbrk(real, "\"\\"))) return 7;
+        if (argc == 3) cache_directory = argv[2];
         signal(SIGPIPE, SIG_IGN);
         int got = transfer(channel, &request, 1, 0);
         if (!got) return 0;
@@ -792,6 +862,7 @@ int main(int argc, char **argv) {
     int status = load();
     if (status) return status;
     if (channel < 0) return self_test();
+    if (cache_directory) open_cache();
     if (!confine()) return 8;
     return serve(channel);
 }

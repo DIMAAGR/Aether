@@ -75,6 +75,25 @@ int main(int argc, char **argv) {
     CHECK(m.getStandardMetadata(b, 1, nullptr, 0) == expected);
     CHECK(m.getStandardMetadata(b, 1, blob, expected) == expected);
     CHECK(!memcmp(blob + 8, name, sizeof(name)-1) && !memcmp(blob + expected - 8, &id, 8));
+    // One RGBA plane, 32 bits per sample, with the real stride.
+    const char channel[] = "android.hardware.graphics.common.PlaneLayoutComponentType";
+    const size_t component = 8 + sizeof(channel) - 1 + 8 + 16, head = 16 + sizeof(name) - 1;
+    const size_t whole = head + 16 + 4 * component + 64;
+    uint8_t planes[1024];
+    memset(planes, 0xaa, sizeof planes);
+    CHECK(m.getStandardMetadata(b, 15, nullptr, 0) == int32_t(whole));
+    CHECK(m.getStandardMetadata(b, 15, planes, sizeof planes) == int32_t(whole) && planes[whole] == 0xaa);
+    int64_t counts[2], tail[8], alpha[3];
+    memcpy(counts, planes + head, sizeof counts);
+    memcpy(alpha, planes + head + 16 + 4 * component - 24, sizeof alpha);
+    memcpy(tail, planes + whole - 64, sizeof tail);
+    CHECK(counts[0] == 1 && counts[1] == 4 && alpha[0] == 1 << 30 && alpha[1] == 24 && alpha[2] == 8);
+    CHECK(tail[0] == 0 && tail[1] == 32 && tail[2] == stride * 4 && tail[3] == width && tail[4] == height &&
+          tail[5] == stride * height * 4 && tail[6] == 1 && tail[7] == 1);
+    // A short buffer is never overrun, and an unknown field stays refused.
+    memset(planes, 0xaa, sizeof planes);
+    CHECK(m.getStandardMetadata(b, 15, planes, whole - 1) == int32_t(whole) && planes[whole - 1] == 0xaa);
+    CHECK(m.getStandardMetadata(b, 17, nullptr, 0) == -AIMAPPER_ERROR_UNSUPPORTED);
     CHECK(!m.freeBuffer(b));
     puts("mapper v5 RGBA 67x13 stride=68 protected+cpu=denied id=stable pixels=ok");
     return dlclose(lib);

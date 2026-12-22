@@ -1,4 +1,5 @@
 //! Session-owned control plane for Android 15 r1's native compositor clients.
+mod app_layers;
 mod presentation;
 use super::window_manager::HostedWindows;
 use super::{DisplayConfiguration, DisplayView, scene, scene_wire};
@@ -59,6 +60,7 @@ const UPDATE_PUBLISHER: u64 = 2;
 const LEGACY_ROOT: u64 = 3;
 pub(super) const DISPLAY_TOKEN: u64 = LEGACY_ROOT + 1;
 const MAX_LISTENERS: usize = 32;
+const FIRST_APPLICATION_UID: u32 = 10000;
 const PRODUCER_DEATH: u64 = 2 << 32;
 const TUNNEL_DEATH: u64 = 1 << 32;
 
@@ -108,6 +110,7 @@ pub(crate) fn serve(
     binder.run(&mut SurfaceFlinger {
         binder: &binder,
         panel: Default::default(),
+        app_layers: Default::default(),
         interactive_schedule: matches!(preview, Some((_, _, Some(_)))),
         preview,
         offered: None,
@@ -199,6 +202,7 @@ struct SurfaceFlinger<'a> {
     last_serial: u32,
     announced: bool,
     panel: presentation::Panel,
+    app_layers: app_layers::AppLayers,
     // Only the reader. This cannot keep a grant or its writer alive.
     disconnect: Option<std::sync::Arc<std::fs::File>>,
     retry_update: bool,
@@ -383,6 +387,7 @@ impl Service for SurfaceFlinger<'_> {
                 self.retire(id, false);
             }
             self.windows.released_reference(id);
+            self.app_layers.touch();
         }
     }
 
@@ -640,6 +645,11 @@ impl SurfaceFlinger<'_> {
             self.preview = None;
             self.offered = None;
         }
+        if let Some(listener) = self.app_layers.remove(id) {
+            let _ = self
+                .binder
+                .forget(listener, PRODUCER_DEATH | id.sequence() as u64, died);
+        }
         if let Some(frame) = self.pending.remove(&id) {
             let _ = self
                 .binder
@@ -695,6 +705,9 @@ impl SurfaceFlinger<'_> {
         {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
+        if self.names_app_layer(call) {
+            return self.app_transaction(call, source, credit);
+        }
         let mut r = Reader::with_objects(call.parcel, call.objects);
         r.interface(LEGACY)?;
         let (id, mask) = scene_wire::drawing_target(&mut r)?;
@@ -735,6 +748,19 @@ impl SurfaceFlinger<'_> {
         .inspect_err(|_| {
             eprintln!("surfaceflinger: drawing refused at offset {}", r.position());
         })?;
+        self.accept_frame(id, call.uid, frame, reader, credit)
+    }
+
+    /// Queues one validated frame of a window its producer may draw.
+    fn accept_frame(
+        &mut self,
+        id: scene::LayerId,
+        uid: u32,
+        frame: scene_wire::drawing::Frame,
+        reader: Option<&std::fs::File>,
+        credit: Option<std::sync::Arc<std::fs::File>>,
+    ) -> io::Result<()> {
+        let producer = (frame.buffer >> 32) as u32;
         let (number, buffer) = (frame.number, frame.buffer);
         let generation = frame.generation;
         let (format, stride) = (frame.format, frame.stride);
@@ -759,7 +785,7 @@ impl SurfaceFlinger<'_> {
             }
             dropped
         } else {
-            let mut queue = Queue::new(&frame, self.managed.is_some(), call.uid);
+            let mut queue = Queue::new(&frame, self.managed.is_some(), uid);
             if frame.format == 1
                 && self.managed.is_none()
                 && self
@@ -800,7 +826,180 @@ impl SurfaceFlinger<'_> {
         Ok(())
     }
 
+    /// Whether the transaction concerns the app's own layers, alone or
+    /// together with its window.
+    fn names_app_layer(&self, call: &Call<'_>) -> bool {
+        let mut r = Reader::with_objects(call.parcel, call.objects);
+        r.interface(LEGACY).is_ok()
+            && matches!(
+                scene_wire::app_layers::first_target(&mut r),
+                Ok((count, Some(id)))
+                    if count > 1 || self.windows.scene().app_layer(id, call.uid).is_some()
+            )
+    }
+
+    fn app_transaction(
+        &mut self,
+        call: &Call<'_>,
+        source: Option<(u32, u64, &std::fs::File)>,
+        mut credit: Option<std::sync::Arc<std::fs::File>>,
+    ) -> io::Result<()> {
+        use scene_wire::app_layers::{Target, app_transaction};
+        let display = self
+            .display
+            .configuration()
+            .ok_or(io::ErrorKind::NotConnected)?;
+        if call.node != LEGACY_ROOT || call.code != SET_TRANSACTION_STATE {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        // A synchronous caller is named by Binder and a buffer by the broker.
+        // A one-way call has only the layer handles and the UID.
+        let named = source
+            .map(|(pid, ..)| pid)
+            .or((call.pid != 0).then_some(call.pid));
+        let scene = self.windows.scene();
+        let target = |id| {
+            let target = match scene.app_layer(id, call.uid) {
+                Some((pid, _)) => Target::App(pid),
+                None => Target::Window(scene.window_producer(id, call.uid)?),
+            };
+            let (Target::App(pid) | Target::Window(pid)) = target;
+            named.is_none_or(|named| named == pid).then_some(target)
+        };
+        let mut r = Reader::with_objects(call.parcel, call.objects);
+        r.interface(LEGACY)?;
+        let transaction = app_transaction(
+            &mut r,
+            source.map(|(_, size, _)| size),
+            target,
+            |id, buffer| match self.pending.get(&id) {
+                Some(queue) => queue.cached(buffer),
+                None => self.app_layers.cached(id, buffer),
+            },
+        )
+        .inspect_err(|_| {
+            eprintln!(
+                "surfaceflinger: app layers refused at offset {} of {}",
+                r.position(),
+                call.parcel.len()
+            );
+        })?;
+        // One caller, one process: the first layer names it for all of them.
+        let mut owner = None;
+        let mut updates = Vec::new();
+        let mut kinds = BTreeMap::new();
+        for state in &transaction.states {
+            let pid = match target(state.id).ok_or(io::ErrorKind::PermissionDenied)? {
+                Target::App(pid) | Target::Window(pid) => pid,
+            };
+            if *owner.get_or_insert(pid) != pid {
+                return Err(io::ErrorKind::PermissionDenied.into());
+            }
+            if let Some((_, kind)) = scene.app_layer(state.id, call.uid) {
+                if let Some(frame) = &state.frame {
+                    self.app_layers.check(state.id, kind, frame)?;
+                }
+                kinds.insert(state.id, kind);
+            } else if let (Some(frame), Some(queue)) = (&state.frame, self.pending.get(&state.id)) {
+                queue.check(frame)?;
+            }
+        }
+        let owner = owner.ok_or(io::ErrorKind::InvalidData)?;
+        let mut unlatched: Vec<(u32, i64, bool, Vec<scene::LayerId>)> = Vec::new();
+        let mut frames = Vec::new();
+        for state in transaction.states {
+            if let Some((listener, ids)) = state.callbacks {
+                for (callback, kind) in ids {
+                    match unlatched
+                        .iter_mut()
+                        .find(|(l, c, ..)| (*l, *c) == (listener, callback))
+                    {
+                        Some((.., surfaces)) => surfaces.push(state.id),
+                        None => unlatched.push((listener, callback, kind == 1, vec![state.id])),
+                    }
+                }
+            }
+            if !state.window {
+                updates.push((state.id, state.update));
+            }
+            frames.push((state.id, state.content, state.frame, state.inline));
+        }
+        self.windows
+            .apply(self.binder, owner, display, updates, None, false)
+            .map_err(|status| match status {
+                -1 | -2 => io::Error::from(io::ErrorKind::PermissionDenied),
+                -38 => io::ErrorKind::Unsupported.into(),
+                _ => io::ErrorKind::InvalidData.into(),
+            })?;
+        for (id, content, frame, inline) in frames {
+            // A callback that a frame carries completes with that frame.
+            if let Some(frame) = &frame {
+                unlatched.retain(|(listener, callback, ..)| {
+                    *listener != frame.listener
+                        || !frame.callbacks.iter().any(|(c, _)| c == callback)
+                });
+            }
+            let reader = source.filter(|_| inline).map(|(.., file)| file);
+            let credit = if inline { credit.take() } else { None };
+            let Some(&kind) = kinds.get(&id) else {
+                if let Some(frame) = frame {
+                    self.accept_frame(id, call.uid, frame, reader, credit)?;
+                }
+                continue;
+            };
+            self.app_layers.change(id, kind, content);
+            if let Some(frame) = frame {
+                presentation::timing("queued", id, ("frame", frame.number), None);
+                let first = self.app_layers.enqueue(id, kind, frame, reader, credit)?;
+                if let Some(listener) = first {
+                    self.binder
+                        .watch(listener, PRODUCER_DEATH | id.sequence() as u64)?;
+                }
+            }
+        }
+        for (listener, buffer) in transaction.uncached {
+            let window = self
+                .pending
+                .values_mut()
+                .any(|q| q.evict(call.uid, listener, buffer));
+            if !window {
+                self.app_layers.evict(listener, buffer);
+            }
+        }
+        let loose = transaction.loose.into_iter().flat_map(|(listener, ids)| {
+            ids.into_iter()
+                .map(move |(callback, kind)| (listener, callback, kind == 1, Vec::new()))
+        });
+        for (listener, callback, commit, surfaces) in unlatched.into_iter().chain(loose) {
+            let group = scene_wire::Completion {
+                listener,
+                callback,
+                surfaces,
+            };
+            self.binder
+                .notify_parcel(listener, 1, unlatched_stats(&group, commit))?;
+        }
+        Ok(())
+    }
+
     fn apply_transaction(&mut self, call: &Call<'_>) -> Result<(), i32> {
+        if call.uid >= FIRST_APPLICATION_UID
+            && super::super::graphics_allocator::authorized_producer(
+                call.uid,
+                call.security_context,
+            )
+            && self.names_app_layer(call)
+        {
+            return self.app_transaction(call, None, None).map_err(|error| {
+                eprintln!("surfaceflinger: app layer transaction refused {error:?}");
+                match error.kind() {
+                    io::ErrorKind::PermissionDenied => -1,
+                    io::ErrorKind::Unsupported => -38,
+                    io::ErrorKind::WouldBlock => -11,
+                    _ => -22,
+                }
+            });
+        }
         if call.node == LEGACY_ROOT
             && call.code == SET_TRANSACTION_STATE
             && call.pid != 0
@@ -851,8 +1050,13 @@ impl SurfaceFlinger<'_> {
                 Synchronous::Opacity(id, opaque)
                     if call.objects.len() == 2
                         && self.windows.scene().may_submit(id, call.uid, call.pid)
-                        && manager.opacity(id, call.uid, call.pid) == Some(opaque) =>
+                        // A base may give up its opacity, over black or
+                        // over its own layers. An overlay never gains it.
+                        && manager
+                            .opacity(id, call.uid, call.pid)
+                            .is_some_and(|base| base || !opaque) =>
                 {
+                    self.app_layers.window_opacity(id, opaque);
                     eprintln!(
                         "surfaceflinger: verified layer={} opaque={opaque}",
                         id.sequence()
@@ -908,7 +1112,14 @@ impl SurfaceFlinger<'_> {
                         || self.panel.holds_dialog(id)))
                 .then_some(id)
             });
-            let id = owners.next().ok_or(-1)?;
+            let Some(id) = owners.next() else {
+                drop(owners);
+                return if self.app_layers.evict(listener, buffer) {
+                    Ok(())
+                } else {
+                    Err(-1)
+                };
+            };
             if owners.next().is_some()
                 || !self
                     .pending
@@ -1740,7 +1951,9 @@ fn surface_client_call(call: &Call<'_>, windows: &WindowAuthority<'_>) -> bool {
     call.pid != 0
         && ((call.node == ROOT
             && matches!(call.code, CREATE_CONNECTION | GET_MAX_ACQUIRED_BUFFER_COUNT))
-            || (matches!(call.code, PING | INTERFACE)
+            || ((matches!(call.code, PING | INTERFACE)
+                // Only an application anchors layers below its own window.
+                || (call.code == CREATE_SURFACE && call.uid >= FIRST_APPLICATION_UID))
                 && windows.owns(call.node, call.pid, call.uid)))
 }
 
@@ -1903,6 +2116,30 @@ mod tests {
         assert!(!surface_client_call(&call, &owners));
         owners.disconnect(9);
         call.pid = 42;
+        assert!(!surface_client_call(&call, &owners));
+    }
+
+    #[test]
+    fn only_the_application_of_a_session_creates_layers_in_it() {
+        let mut owners = WindowAuthority::default();
+        assert!(owners.connect(9, 42, 10009));
+        let mut call = Call {
+            node: 9,
+            pid: 42,
+            code: CREATE_SURFACE,
+            uid: 10009,
+            security_context: b"u:r:untrusted_app:s0\0",
+            parcel: &[],
+            objects: &[],
+        };
+        assert!(surface_client_call(&call, &owners));
+        call.uid = 10010;
+        assert!(!surface_client_call(&call, &owners));
+        call.uid = 10009;
+        call.pid = 43;
+        assert!(!surface_client_call(&call, &owners));
+        call.pid = 42;
+        call.code = SET_GLOBAL_SHADOW_SETTINGS;
         assert!(!surface_client_call(&call, &owners));
     }
 
