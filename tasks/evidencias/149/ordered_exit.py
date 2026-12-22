@@ -1,12 +1,17 @@
 """AET-149: every service of a SystemServer session leaves in order, scripted close and refused scripts alike.
 
 ordered_exit.py [aether] [openings]   One environment in a disposable HOME. The app is our Counter: a third-party
-APK does not open in this regime. Prints one line per session.
+APK does not open in this regime. Prints one line per session. The `late` session freezes the app for 1.5 s right
+after the close request, past the 500 ms that ActivityManager waits for its pause.
 """
+import json
+import os
 from pathlib import Path
 import re
+import signal
 import subprocess
 import sys
+import threading
 import time
 
 root = Path(__file__).resolve().parents[3]
@@ -27,15 +32,36 @@ CONTROLS = {
 out = root / "target/differential" / f"ordered-exit-{time.strftime('%Y%m%d-%H%M%S')}"
 
 
-def session(user, name, script, reason=None):
+def freeze(log, done):
+    """Stop our own app process, named by the session record, once the window asked to close."""
+    while not done.is_set():
+        time.sleep(0.01)
+        found = re.findall(r"activity-[0-9a-f]{32}", log.read_text(errors="replace")) if log.exists() else []
+        logs = root / "target/differential" / found[-1] if found else None
+        if logs is None or not (logs / "preview.stdout").exists() or "close sent" not in (logs / "preview.stdout").read_text():
+            continue
+        rows = map(json.loads, (logs / "activation.jsonl").read_text().splitlines())
+        [pid] = [row["pid"] for row in rows if row["event"] == "activity.spawn"]
+        os.kill(pid, signal.SIGSTOP)
+        time.sleep(1.5)
+        os.kill(pid, signal.SIGCONT)
+        print(f"froze pid={pid}", flush=True)
+        return
+
+
+def session(user, name, script, reason=None, late=False):
     path = user.path / f"{name}.script"
     path.write_text(script)
     log = out / f"{name}.log"
+    done = threading.Event()
+    if late:
+        threading.Thread(target=freeze, args=(log, done)).start()
     with open(log, "w") as file:
         code = subprocess.run(
             [cli, "run", campaign.COUNTER, "--env", "lab", "--regime", "systemserver", "-l", "--hold", "60"], cwd=root,
             env=user.env | ({"AETHER_APP_SCRIPT": str(path)} if script else {}), stdin=subprocess.DEVNULL,
             stdout=file, stderr=subprocess.STDOUT, timeout=240).returncode
+    done.set()
     logs = root / "target/differential" / re.findall(r"activity-[0-9a-f]{32}", log.read_text(errors="replace"))[-1]
     preview = (logs / "preview.stdout").read_text(errors="replace")
     if reason:
@@ -52,6 +78,7 @@ def session(user, name, script, reason=None):
 
 
 with campaign.home(out) as user, window(3, 900):
+    session(user, "late", GOOD, late=True)
     for turn in range(times):
         session(user, f"open-{turn + 1}", GOOD)
     for name, (script, reason) in CONTROLS.items():
