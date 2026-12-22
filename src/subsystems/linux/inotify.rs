@@ -1,9 +1,10 @@
 //! Linux inotify for operations observed inside the worker's granted file namespace.
+mod outside;
 use super::{
     FILES, Pending, SPACE,
     errno::{EFAULT, EINVAL},
 };
-use crate::platforms::{fd_events as host, memory::copy};
+use crate::platforms::{directory_changes::DirectoryChanges, fd_events as host, memory::copy};
 use std::{
     collections::{BTreeMap, VecDeque},
     io,
@@ -13,6 +14,7 @@ use std::{
 
 pub(super) const ISDIR: u32 = 0x4000_0000;
 pub(super) const MODIFY: u32 = 0x2;
+pub(super) const ATTRIB: u32 = 0x4;
 pub(super) const CLOSE_WRITE: u32 = 0x8;
 pub(super) const MOVED_FROM: u32 = 0x40;
 pub(super) const MOVED_TO: u32 = 0x80;
@@ -22,6 +24,12 @@ pub(super) const DELETE: u32 = 0x200;
 // rename may remove a root. Child deletion and explicit watch removal must
 // never produce DELETE_SELF. Revisit before admitting guest rmdir of roots.
 const DELETE_SELF: u32 = 0x400;
+pub(super) const MOVE_SELF: u32 = 0x800;
+// Everything a watch may ask for. Reads of a volume are not reported: ACCESS
+// is accepted and never arrives.
+const ALL_EVENTS: u32 = 0xfff;
+const ONLYDIR: u32 = 0x0100_0000;
+const DONT_FOLLOW: u32 = 0x0200_0000;
 const FILE_EVENTS: u32 = OPEN | CLOSE_NOWRITE;
 const DIRECTORY_EVENTS: u32 =
     FILE_EVENTS | CREATE | MODIFY | CLOSE_WRITE | MOVED_FROM | MOVED_TO | DELETE | DELETE_SELF;
@@ -78,6 +86,9 @@ pub(super) struct Observer {
     ready: OwnedFd,
     signal: OwnedFd,
     state: Mutex<State>,
+    changes: DirectoryChanges,
+    // Taken before the state.
+    outside: Mutex<outside::Outside>,
     pub(super) wake: super::eventhub_wake::Queue,
 }
 
@@ -97,11 +108,30 @@ impl Observer {
         observer
     }
 
-    fn new() -> Result<Self, host::PipeError> {
+    /// The queued events, as `watch/mask/name` and a `/+` for a rename.
+    #[cfg(test)]
+    pub(super) fn taken(&self) -> Vec<String> {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if !state.events.is_empty() {
+            host::read_marker(self.ready.as_fd()).unwrap();
+        }
+        (state.events.drain(..))
+            .map(|event| {
+                let name = String::from_utf8(event.name).unwrap();
+                let moved = if event.cookie == 0 { "" } else { "/+" };
+                format!("{}/{:x}/{name}{moved}", event.wd, event.mask)
+            })
+            .collect()
+    }
+
+    pub(super) fn new() -> Result<Self, host::PipeError> {
         let [ready, signal] = host::pipe(true)?;
+        let changes = DirectoryChanges::new().map_err(|_| host::PipeError::PerProcessLimit)?;
         Ok(Self {
             ready,
             signal,
+            changes,
+            outside: Mutex::default(),
             wake: super::eventhub_wake::Queue::new(true),
             state: Mutex::new(State {
                 next_wd: 0,
@@ -112,9 +142,9 @@ impl Observer {
         })
     }
 
-    fn add(&self, inode: (u64, u64), mask: u32) -> i64 {
+    pub(super) fn add(&self, inode: (u64, u64), mask: u32) -> i64 {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        let events = mask & DIRECTORY_EVENTS;
+        let events = mask & ALL_EVENTS;
         if self.wake.attached()
             && (!state.watches.contains_key(&inode) || events != CREATE | DELETE)
         {
@@ -187,6 +217,13 @@ impl Observer {
     }
 
     pub(super) fn notify(&self, inode: (u64, u64), mask: u32, name: &[u8], cookie: u32) {
+        if mask & (CREATE | DELETE | MOVED_FROM | MOVED_TO) != 0 {
+            self.outside().own_change(inode, name);
+        }
+        self.enqueue_for(inode, mask, name, cookie);
+    }
+
+    fn enqueue_for(&self, inode: (u64, u64), mask: u32, name: &[u8], cookie: u32) {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(&(wd, selected)) = state.watches.get(&inode)
             && selected & mask != 0
@@ -200,6 +237,54 @@ impl Observer {
                     cookie,
                 },
             );
+        }
+    }
+
+    pub(super) fn watching(&self) -> bool {
+        let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        !state.watches.is_empty()
+    }
+
+    fn outside(&self) -> std::sync::MutexGuard<'_, outside::Outside> {
+        self.outside.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Also report what others change in this directory. Only a blocking read
+    /// notices it, which is how FileObserver waits.
+    pub(super) fn follow(&self, inode: (u64, u64), directory: std::fs::File) {
+        if let Err(error) = self.outside().follow(&self.changes, inode, directory) {
+            eprintln!("inotify: mudanças externas da pasta não observadas: {error}");
+        }
+    }
+
+    /// The caller holds FILES, so no own change is under way.
+    pub(super) fn collect_outside(&self) {
+        for change in self.outside().collect(&self.changes) {
+            // The cookies of this process count up from one.
+            let cookie = (change.moved).map_or(0, |file| file as u32 | 0x8000_0000);
+            self.enqueue_for(change.inode, change.mask, &change.name, cookie);
+        }
+    }
+
+    /// The watched file is gone, and its watch with it.
+    pub(super) fn forget(&self, inode: (u64, u64)) {
+        self.outside().forget(inode);
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let Some((wd, selected)) = state.watches.remove(&inode) else {
+            return;
+        };
+        for mask in [DELETE_SELF, IGNORED] {
+            if mask == IGNORED || selected & mask != 0 {
+                self.enqueue(
+                    &mut state,
+                    Event {
+                        wd,
+                        mask,
+                        name: Vec::new(),
+                        cookie: 0,
+                    },
+                );
+            }
         }
     }
 
@@ -222,6 +307,8 @@ impl Observer {
                 cookie: 0,
             },
         );
+        drop(state);
+        self.outside().forget(inode);
         0
     }
 
@@ -283,13 +370,21 @@ impl Observer {
             if nonblock {
                 return Ok(-11);
             }
-            let interest = host::Interest {
-                fd: self.as_fd(),
+            let interest = |fd| host::Interest {
+                fd,
                 read: true,
                 write: false,
             };
-            match host::poll(&[interest], None) {
-                Ok(_) => (),
+            match host::poll(
+                &[interest(self.as_fd()), interest(self.changes.as_fd())],
+                None,
+            ) {
+                Ok(ready) => {
+                    if ready[1].read {
+                        let _files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+                        self.collect_outside();
+                    }
+                }
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => return Ok(-4),
                 Err(_) => return Err(Pending("inotify: poll indisponível")),
             }
@@ -325,6 +420,23 @@ pub(super) fn add(args: [u64; 6]) -> Result<i64, Pending> {
             Ok(v) => v,
             Err(e) => return Ok(e),
         };
+        if let Some(watched) = files.volume_watch(path, mask & ONLYDIR != 0)? {
+            if mask & !(ALL_EVENTS | ONLYDIR | DONT_FOLLOW | MASK_ADD) != 0 {
+                return Err(Pending("inotify_add_watch: opções fora do volume"));
+            }
+            return Ok(match watched {
+                Ok(inode) => {
+                    let wd = observer.add(inode, mask);
+                    if wd > 0
+                        && let Some(directory) = files.volume_followed(path)
+                    {
+                        observer.follow(inode, directory);
+                    }
+                    wd
+                }
+                Err(errno) => errno,
+            });
+        }
         let Some(resource) = files.by_path(path) else {
             return Ok(-2);
         };

@@ -94,6 +94,17 @@ int register_android_database_SQLiteConnection(JNIEnv*);
 int register_android_database_SQLiteGlobal(JNIEnv*);
 int register_android_database_SQLiteDebug(JNIEnv*);
 int register_android_database_SQLiteRawStatement(JNIEnv*);
+int register_android_os_FileObserver(JNIEnv*);
+int register_android_os_MemoryFile(JNIEnv*);
+int register_android_os_Debug(JNIEnv*);
+int register_android_os_storage_StorageManager(JNIEnv*);
+int register_android_net_LocalSocketImpl(JNIEnv*);
+int register_android_text_AndroidCharacter(JNIEnv*);
+int register_android_util_CharsetUtils(JNIEnv*);
+int register_android_graphics_SurfaceTexture(JNIEnv*);
+int register_android_view_TextureView(JNIEnv*);
+int register_android_view_InputQueue(JNIEnv*);
+int register_android_app_NativeActivity(JNIEnv*);
 #endif
 } // namespace android
 
@@ -103,6 +114,7 @@ extern int register_android_hardware_SyncFence(JNIEnv*);
 extern int register_android_hardware_OverlayProperties(JNIEnv*);
 #ifdef AETHER_VISUAL
 extern int register_android_hardware_HardwareBuffer(JNIEnv*);
+extern int register_android_hardware_SensorManager(JNIEnv*);
 extern int register_com_google_android_gles_jni_EGLImpl(JNIEnv*);
 extern int register_com_google_android_gles_jni_GLImpl(JNIEnv*);
 extern int register_android_opengl_jni_EGL14(JNIEnv*);
@@ -226,6 +238,20 @@ extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void*) {
         android::register_android_database_SQLiteGlobal,
         android::register_android_database_SQLiteDebug,
         android::register_android_database_SQLiteRawStatement,
+        // Public API that any app may call and that costs little to register.
+        // The original startReg takes 130 ms, so it does not run here.
+        android::register_android_os_FileObserver,
+        android::register_android_os_MemoryFile,
+        android::register_android_os_Debug,
+        android::register_android_os_storage_StorageManager,
+        android::register_android_net_LocalSocketImpl,
+        android::register_android_text_AndroidCharacter,
+        android::register_android_util_CharsetUtils,
+        android::register_android_graphics_SurfaceTexture,
+        android::register_android_view_TextureView,
+        android::register_android_view_InputQueue,
+        android::register_android_app_NativeActivity,
+        register_android_hardware_SensorManager,
         // EGL and OpenGL ES from Java, as GLSurfaceView uses them.
         register_com_google_android_gles_jni_EGLImpl,
         register_com_google_android_gles_jni_GLImpl,

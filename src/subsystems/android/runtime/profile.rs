@@ -40,7 +40,7 @@ const ACTIVITY: Integration = Integration {
 const VISUAL: Integration = Integration {
     guest: BINDER,
     file: "libaether_runtime_visual.so",
-    sha256: "90765c078afc49a284ee63d01f886c35976cd126725f318d80962daa8be7a4ec",
+    sha256: "a21fd7ed0e2553e81d855fd9f08a043c886e944426105cb8c1abd1c5b72a555a",
 };
 /// android.os.MessageQueue.
 pub const QUEUE: Integration = Integration {

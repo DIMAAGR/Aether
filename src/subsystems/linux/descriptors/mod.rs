@@ -565,14 +565,17 @@ impl Descriptors {
             } else {
                 mask
             };
-            self.notify_observers(key, mask, &[], 0);
-            if self
+            // Linux tells the directory first.
+            if resource.in_volume() {
+                self.volume_notify_name(&fd.name, resource, key, mask);
+            } else if self
                 .exports
                 .get(&fd.name)
                 .is_some_and(|current| current.observed_inode == Some(key))
             {
                 self.notify_parent(&fd.name, mask, 0);
             }
+            self.notify_observers(key, mask, &[], 0);
         }
     }
 
@@ -1540,6 +1543,7 @@ impl Descriptors {
                 super::inotify::CLOSE_NOWRITE
             },
         );
+        self.volume_closed(&descriptor);
         if let Content::Epoll(epoll) = &descriptor.content {
             epoll.cancel_wakeups();
             self.epoll_count -= 1;

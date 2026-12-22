@@ -6,6 +6,7 @@ pub(crate) mod app_launcher;
 #[cfg(feature = "keystore")]
 pub(crate) mod confinement;
 pub(crate) mod core_foundation;
+pub(crate) mod directory_changes;
 pub(crate) mod fd_events;
 pub(crate) mod idle_sleep;
 #[cfg(feature = "keystore")]

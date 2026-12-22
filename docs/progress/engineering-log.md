@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-22 · [AET-188](../../tasks/188-armazenamento-compartilhado.md) · Apps notice when a folder changes.** `FileObserver` works on app files and on the shared storage. Local tests expect the event sequence that the reference Android 15 printed for the same steps, and changes made in the Finder are reported too. Markor used to crash here and now runs up to the locked screen without a fatal error. Twelve public API bindings were added with no measurable cost at startup. Full suite: 1192 passed, 0 failed.
+
 **2026-12-22 · [AET-189](../../tasks/189-descritores-herdados.md) · Children hold only what they are given.** On macOS a socket is born inheritable, so a process started by another thread could keep a channel that was not its own. Aether now closes everything that it does not hand over. This was also the main cause of the intermittent tests: 48 of 48 parallel runs of the library pass, where 3 of 8 failed before. Full suite: 1186 passed, 0 failed.
 
 **2026-12-22 · [AET-188](../../tasks/188-armazenamento-compartilhado.md) · Storage shared by the apps.** Apps now have `/storage/emulated/0`, one folder that Aether owns and all installed apps share. Each app reaches its own directories there. The rest needs the "All Files" access in Aether Settings, and the macOS sandbox enforces the same line. Contract and sandbox tests pass. Markor, Fossify Gallery and File Manager still have to be opened with it, because the Mac screen was locked.

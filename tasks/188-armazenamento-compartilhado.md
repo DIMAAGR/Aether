@@ -83,10 +83,31 @@ Com a tela do Mac bloqueada, a sessão vai até o primeiro quadro e é revogada.
 | --- | --- |
 | File Manager | Encerrava com NullPointerException: pedia o serviço `storagestats`, que não existia. Com o serviço, segue sem exceção |
 | Gallery | Sem exceção |
-| Markor | Encerra ao abrir a pasta: `FileObserver` não tem JNI registrado no processo do app |
+| Markor | Encerrava ao abrir a pasta: `FileObserver` não tinha JNI registrado no processo do app. Com o registro, segue sem exceção fatal |
 
 **Espaço do armazenamento.** `storagestats` responde total e livre, como o [StorageStatsService](https://android.googlesource.com/platform/frameworks/base/+/android-15.0.0_r1/services/usage/java/com/android/server/usage/StorageStatsService.java) do r1, sem permissão. O total usa o arredondamento de `FileUtils.roundStorageSize`. No Android de referência, `service call storagestats 3` deu 8.000.000.000. Quanto cada app ocupa ainda não é respondido.
 
 **Defeito corrigido.** O `statfs` do volume devolvia os números do emulador em que a imagem foi capturada. Agora devolve o espaço do disco do Mac.
 
 Suíte: 0 falhas (`run-20261222-194226.ZEHgB0Yp`).
+
+## Mudanças na pasta avisadas ao app
+
+`FileObserver` agora funciona nos arquivos do app e no armazenamento compartilhado.
+
+**Eventos do próprio app.** Criar, abrir, gravar, fechar, renomear, apagar e mudar atributos. A [probe](../tests/fixtures/file-observer/volume.c) rodou só no Android de referência. A [resposta em `/data`](evidencias/188/file-observer-android15.txt) é o esperado do teste local `a_watched_directory_reports_what_linux_reports`, que repete os passos, menos `futimens` e `utimensat`. Falta rodar a mesma probe dentro do Aether para contar como teste diferencial.
+
+**Mudanças do Finder e de outros apps.** O macOS só diz que a pasta mudou. O runtime compara os nomes com os últimos vistos e informa criação, remoção e renomeação. O próprio leitor do `FileObserver` faz isso enquanto espera, sem thread nova.
+
+**Acesso.** Observar exige o direito de ler. Pasta de passagem e pasta de outro app respondem `EACCES`.
+
+**Limites.**
+
+- Leituras (`ACCESS`) não são informadas.
+- Gravação feita no Mac dentro de um arquivo que já existe não é informada. Salvar trocando o arquivo é.
+- Mudanças externas valem para as 256 primeiras pastas observadas e para quem espera em `read`, não em `epoll`.
+- Em `/sdcard` o Android passa pelo FUSE e repete ou atrasa eventos. O Aether dá a sequência simples de `/data`.
+
+**Registros JNI.** Comparados com o `AndroidRuntime::startReg` do r1, faltavam cerca de 75. Entraram doze, de APIs públicas: `FileObserver`, `MemoryFile`, `Debug`, `StorageManager`, `LocalSocketImpl`, `AndroidCharacter`, `CharsetUtils`, `SurfaceTexture`, `TextureView`, `InputQueue`, `NativeActivity` e `SensorManager`. Registrar não prova que cada API funciona. Chamar o `startReg` inteiro custou de 123 a 136 ms, contra 45 a 49 ms da lista anterior. Com os doze, a abertura do OpenCalculator não mudou: até a primeira janela, mediana de 1523 ms contra 1534 ms, 28 aberturas de cada em ordem alternada.
+
+Suíte: 1192 aprovados, 0 falhas e 19 ignorados (`run-20261222-200437.wHSJqvXK`).

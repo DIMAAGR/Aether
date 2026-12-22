@@ -853,6 +853,10 @@ impl FileResource {
         matches!(self.volume, Some(Backing::Shared(_)))
     }
 
+    fn unlinked(&self) -> bool {
+        self.file.metadata().is_ok_and(|now| now.nlink() == 0)
+    }
+
     pub(super) fn volume_listing(&self) -> Option<&Listing> {
         match &self.volume {
             Some(Backing::Direct(listing) | Backing::Shared(listing)) => Some(listing),
@@ -1194,6 +1198,8 @@ impl Descriptors {
                 }),
             })
         };
+        let watched = self.watched();
+        let existed = watched && self.volume_key(path).is_some();
         let resource = match open() {
             Ok(resource) => resource,
             Err(errno) => return Ok(Some(errno)),
@@ -1214,6 +1220,15 @@ impl Descriptors {
                     | flags & !(O_CREAT | O_EXCL | O_TRUNC | O_CLOEXEC | O_LARGEFILE),
             },
         );
+        if watched {
+            if !existed {
+                self.volume_notify_parent(path, inotify::CREATE, 0);
+            }
+            self.notify_file(&self.opened[&fd], inotify::OPEN);
+            if existed && flags & O_TRUNC != 0 {
+                self.notify_file(&self.opened[&fd], inotify::MODIFY);
+            }
+        }
         Ok(Some(i64::from(fd)))
     }
 
@@ -1277,6 +1292,117 @@ impl Descriptors {
         resource.in_volume().then(|| volume.filesystem())
     }
 
+    /// The file that a watch follows, when it is on a volume. Watching needs
+    /// the right to read it.
+    pub(in crate::subsystems::linux) fn volume_watch(
+        &self,
+        path: &[u8],
+        only_directory: bool,
+    ) -> Result<Option<Outcome<(u64, u64)>>, Pending> {
+        const READ: u32 = 4;
+        let Some(volume) = self.volume_at(path)? else {
+            return Ok(None);
+        };
+        let watched = || {
+            volume.beyond_passage(path)?;
+            volume.access(path, READ)?;
+            let metadata = volume.status(path)?.metadata;
+            if only_directory && !metadata.is_dir() {
+                return Err(-20); // ENOTDIR
+            }
+            Ok((metadata.dev(), metadata.ino()))
+        };
+        Ok(Some(watched()))
+    }
+
+    fn watched(&self) -> bool {
+        (self.opened.values())
+            .any(|fd| matches!(&fd.content, Content::Observer(observer) if observer.watching()))
+    }
+
+    fn volume_key(&self, path: &[u8]) -> Option<((u64, u64), u32)> {
+        let metadata = self.volume_status(path).ok()??.ok()?.metadata;
+        let kind = if metadata.is_dir() { inotify::ISDIR } else { 0 };
+        Some(((metadata.dev(), metadata.ino()), kind))
+    }
+
+    /// Tell who watches the directory of `path` what happened to that name.
+    fn volume_notify_parent(&self, path: &[u8], mask: u32, cookie: u32) {
+        let path = path.strip_suffix(b"/").unwrap_or(path);
+        let Some(slash) = path.iter().rposition(|&byte| byte == b'/') else {
+            return;
+        };
+        if let Some((parent, _)) = self.volume_key(&path[..slash]) {
+            self.notify_observers(parent, mask, &path[slash + 1..], cookie);
+        }
+    }
+
+    /// The same for an open file, while the name is still its own or, as on
+    /// Linux, after the file lost it.
+    pub(super) fn volume_notify_name(
+        &self,
+        path: &[u8],
+        file: &FileResource,
+        key: (u64, u64),
+        mask: u32,
+    ) {
+        if self.watched()
+            && (self.volume_key(path).is_some_and(|(now, _)| now == key) || file.unlinked())
+        {
+            self.volume_notify_parent(path, mask, 0);
+        }
+    }
+
+    /// A removed file ends its watches when nobody has it open any more.
+    pub(super) fn volume_closed(&self, descriptor: &Descriptor) {
+        if let Content::File(resource) = &descriptor.content
+            && resource.in_volume()
+            && self.watched()
+            && resource.unlinked()
+            && let Some(key) = resource.observed_inode
+        {
+            self.volume_forget(key);
+        }
+    }
+
+    /// The directory of a watch that others may also change.
+    pub(in crate::subsystems::linux) fn volume_followed(&self, path: &[u8]) -> Option<File> {
+        let volume = self.volume_at(path).ok()??;
+        volume.shared.as_ref()?;
+        volume.open(path, O_DIRECTORY, 0).ok()
+    }
+
+    /// The name of this file is gone.
+    fn volume_unlinked(&self, key: (u64, u64), kind: u32) {
+        if kind == 0 {
+            self.notify_observers(key, inotify::ATTRIB, &[], 0);
+        }
+        self.volume_forget(key);
+    }
+
+    fn volume_forget(&self, key: (u64, u64)) {
+        if (self.opened.values()).any(|fd| {
+            matches!(&fd.content, Content::File(file)
+                if file.in_volume() && file.observed_inode == Some(key))
+        }) {
+            return;
+        }
+        for descriptor in self.opened.values() {
+            if let Content::Observer(observer) = &descriptor.content {
+                observer.forget(key);
+            }
+        }
+    }
+
+    fn volume_attributes_changed(&self, path: &[u8]) {
+        if self.watched()
+            && let Some((key, kind)) = self.volume_key(path)
+        {
+            self.volume_notify_parent(path, inotify::ATTRIB | kind, 0);
+            self.notify_observers(key, inotify::ATTRIB | kind, &[], 0);
+        }
+    }
+
     pub(in crate::subsystems::linux) fn volume_make_directory(
         &self,
         path: &[u8],
@@ -1316,9 +1442,11 @@ impl Descriptors {
         if path == b"/" {
             return Ok(Some(-17)); // EEXIST
         }
-        Ok(self
-            .volume_at(path)?
-            .map(|volume| settle(volume.make_directory(path, mode))))
+        let made = (self.volume_at(path)?).map(|volume| settle(volume.make_directory(path, mode)));
+        if made == Some(0) && self.watched() {
+            self.volume_notify_parent(path, inotify::CREATE | inotify::ISDIR, 0);
+        }
+        Ok(made)
     }
 
     // libselinux walks the renamed package using fts and fstatat. Use the
@@ -1470,7 +1598,11 @@ impl Descriptors {
         let volume = self
             .volume_at(path)?
             .ok_or(Pending("utimensat sem volume autorizado"))?;
-        Ok(settle(volume.set_times(path, times)))
+        let outcome = settle(volume.set_times(path, times));
+        if outcome == 0 {
+            self.volume_attributes_changed(path);
+        }
+        Ok(outcome)
     }
 
     pub(in crate::subsystems::linux) fn volume_set_mode(
@@ -1478,9 +1610,12 @@ impl Descriptors {
         path: &[u8],
         mode: u32,
     ) -> Result<Option<i64>, Pending> {
-        Ok(self
-            .volume_at(path)?
-            .map(|volume| settle(volume.set_mode(path, mode))))
+        let set = (self.volume_at(path)?).map(|volume| settle(volume.set_mode(path, mode)));
+        // The shared storage keeps the mode it computes.
+        if set == Some(0) && shared::resolve(path).is_none() {
+            self.volume_attributes_changed(path);
+        }
+        Ok(set)
     }
 
     pub(in crate::subsystems::linux) fn volume_remove(
@@ -1488,9 +1623,15 @@ impl Descriptors {
         path: &[u8],
         directory: bool,
     ) -> Result<Option<i64>, Pending> {
-        Ok(self
-            .volume_at(path)?
-            .map(|volume| settle(volume.remove(path, directory))))
+        let watched = (self.watched()).then(|| self.volume_key(path)).flatten();
+        let removed = (self.volume_at(path)?).map(|volume| settle(volume.remove(path, directory)));
+        if removed == Some(0)
+            && let Some((key, kind)) = watched
+        {
+            self.volume_unlinked(key, kind);
+            self.volume_notify_parent(path, inotify::DELETE | kind, 0);
+        }
+        Ok(removed)
     }
 
     pub(in crate::subsystems::linux) fn volume_rename(
@@ -1499,6 +1640,9 @@ impl Descriptors {
         new: &[u8],
         replace: bool,
     ) -> Result<Option<i64>, Pending> {
+        let watched = self.watched();
+        let kind = (watched.then(|| self.volume_key(old)).flatten()).map_or(0, |(_, kind)| kind);
+        let replaced = watched.then(|| self.volume_key(new)).flatten();
         let moved = match (self.volume_at(old)?, self.volume_at(new)?) {
             (None, None) => return Ok(None),
             (Some(from), Some(to)) if from.shared.is_some() != to.shared.is_some() => {
@@ -1519,6 +1663,19 @@ impl Descriptors {
                     if f.in_volume() && f.observed_inode == Some(moved))
             {
                 descriptor.name = new.to_vec();
+            }
+        }
+        if watched {
+            self.move_cookie = self.move_cookie.wrapping_add(1).max(1);
+            self.volume_notify_parent(&old, inotify::MOVED_FROM | kind, self.move_cookie);
+            self.volume_notify_parent(&new, inotify::MOVED_TO | kind, self.move_cookie);
+            let replaced = replaced.filter(|(key, _)| *key != moved);
+            if let Some((key, 0)) = replaced {
+                self.notify_observers(key, inotify::ATTRIB, &[], 0);
+            }
+            self.notify_observers(moved, inotify::MOVE_SELF, &[], 0);
+            if let Some((key, _)) = replaced {
+                self.volume_forget(key);
             }
         }
         Ok(Some(0))
@@ -1566,6 +1723,7 @@ impl Descriptors {
                 .may_set_attributes(&identity, class)?;
             identity.mode = mode & 0o7777;
             identity.record(&resource.file).map_err(host)?;
+            self.notify_file(&self.opened[&fd], inotify::ATTRIB);
             Ok(0)
         };
         Some(settle(change()))

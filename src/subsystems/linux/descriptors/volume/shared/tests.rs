@@ -241,3 +241,161 @@ fn the_policy_of_the_process_still_decides() {
     let alone = Descriptors::new().attach_shared_storage(root(), PACKAGE, true, [0; 120], policy());
     assert!(alone.is_err());
 }
+
+const ALL: u32 = 0xfff;
+
+fn watch(table: &Descriptors, observer: &inotify::Observer, path: &str, mask: u32) -> i64 {
+    match table.volume_watch(path.as_bytes(), false).unwrap().unwrap() {
+        Ok(inode) => {
+            let wd = observer.add(inode, mask);
+            if let Some(directory) = table.volume_followed(path.as_bytes()) {
+                observer.follow(inode, directory);
+            }
+            wd
+        }
+        Err(errno) => errno,
+    }
+}
+
+fn observed(table: &mut Descriptors) -> Arc<inotify::Observer> {
+    let Ok(observer) = inotify::Observer::new() else {
+        panic!("no observer")
+    };
+    let fd = table.publish_observer(observer, 0).unwrap();
+    table.observer(fd).unwrap()
+}
+
+// The expected lines are what tests/fixtures/file-observer/volume.c printed on
+// the reference Android 15 for the same steps below /data.
+#[test]
+fn a_watched_directory_reports_what_linux_reports() {
+    let storage = Storage::new();
+    let mut table = storage.session(false, u32::MAX);
+    let base = "/data/user/0/dev.aether.probes.isolation/w";
+    let at = |name: &str| format!("{base}/{name}");
+    let path = |name: &str| at(name).into_bytes();
+    let make = |table: &Descriptors, path: &[u8]| table.volume_make_directory(path, 0o700);
+    assert_eq!(make(&table, base.as_bytes()), Ok(Some(0)));
+    let observer = observed(&mut table);
+    let no_open = ALL & !inotify::OPEN;
+    assert_eq!(watch(&table, &observer, base, ALL), 1);
+    assert_eq!(watch(&table, &observer, &at("none"), ALL), ENOENT);
+    let expect = |step: &str, events: &str| {
+        assert_eq!(observer.taken().join(" "), events, "{step}");
+    };
+
+    let a = open(&mut table, &at("a"), 1 | O_CREAT) as i32;
+    assert_eq!(watch(&table, &observer, &at("a"), no_open), 2);
+    expect("create", "1/100/a 1/20/a");
+    assert_eq!(table.volume_write(a, b"one", None), Some(3));
+    expect("write", "1/2/a 2/2/");
+    assert_eq!(table.volume_truncate(a, 1), Some(0));
+    expect("truncate", "1/2/a 2/2/");
+    assert_eq!(table.volume_set_open_mode(a, 0o640), Some(0));
+    expect("fchmod", "1/4/a 2/4/");
+    table.close(a);
+    expect("close", "1/8/a 2/8/");
+    let a = open(&mut table, &at("a"), 1 | O_CREAT | O_TRUNC) as i32;
+    table.close(a);
+    expect("reopen-truncate", "1/20/a 1/2/a 2/2/ 1/8/a 2/8/");
+    let a = open(&mut table, &at("a"), 0) as i32;
+    table.close(a);
+    expect("read-only", "1/20/a 1/10/a 2/10/");
+    assert_eq!(table.volume_set_mode(&path("a"), 0o600), Ok(Some(0)));
+    expect("chmod", "1/4/a 2/4/");
+    let rename = |table: &mut Descriptors, old: &str, new: &str| {
+        assert_eq!(
+            table.volume_rename(&path(old), &path(new), true),
+            Ok(Some(0))
+        );
+    };
+    rename(&mut table, "a", "b");
+    expect("rename", "1/40/a/+ 1/80/b/+ 2/800/");
+    let c = open(&mut table, &at("c"), 1 | O_CREAT) as i32;
+    table.close(c);
+    assert_eq!(watch(&table, &observer, &at("c"), no_open), 3);
+    expect("second", "1/100/c 1/20/c 1/8/c");
+    rename(&mut table, "c", "b");
+    expect("replace", "1/40/c/+ 1/80/b/+ 2/4/ 3/800/ 2/400/ 2/8000/");
+    assert_eq!(make(&table, &path("d")), Ok(Some(0)));
+    expect("mkdir", "1/40000100/d");
+    rename(&mut table, "d", "e");
+    expect("rename-directory", "1/40000040/d/+ 1/40000080/e/+");
+    assert_eq!(table.volume_remove(&path("e"), true), Ok(Some(0)));
+    expect("rmdir", "1/40000200/e");
+    assert_eq!(table.volume_remove(&path("b"), false), Ok(Some(0)));
+    expect("unlink", "3/4/ 3/400/ 3/8000/ 1/200/b");
+    let f = open(&mut table, &at("f"), 1 | O_CREAT) as i32;
+    expect("before-unlink", "1/100/f 1/20/f");
+    assert_eq!(table.volume_remove(&path("f"), false), Ok(Some(0)));
+    expect("unlink-open", "1/200/f");
+    assert_eq!(table.volume_write(f, b"x", None), Some(1));
+    table.close(f);
+    expect("after-unlink", "1/2/f 1/8/f");
+    assert_eq!(table.volume_remove(base.as_bytes(), true), Ok(Some(0)));
+    expect("rmdir-watched", "1/400/ 1/8000/");
+}
+
+#[test]
+fn a_file_removed_while_open_ends_its_watch_at_the_last_close() {
+    let storage = Storage::new();
+    let mut table = storage.session(false, u32::MAX);
+    let observer = observed(&mut table);
+    let file = "/data/user/0/dev.aether.probes.isolation/open";
+    let fd = open(&mut table, file, 1 | O_CREAT) as i32;
+    assert_eq!(watch(&table, &observer, file, ALL), 1);
+    assert_eq!(table.volume_remove(file.as_bytes(), false), Ok(Some(0)));
+    assert_eq!(observer.taken(), ["1/4/"]);
+    table.close(fd);
+    assert_eq!(observer.taken(), ["1/8/", "1/400/", "1/8000/"]);
+}
+
+#[test]
+fn a_watch_also_reports_what_the_mac_changes_in_the_shared_storage() {
+    let storage = Storage::new();
+    let mut table = storage.session(true, u32::MAX);
+    let observer = observed(&mut table);
+    assert_eq!(watch(&table, &observer, "/sdcard/Download", ALL), 1);
+    let on_mac = storage.0.join("s/0/Download");
+    let changed = || {
+        observer.collect_outside();
+        observer.taken()
+    };
+    assert!(changed().is_empty());
+    fs::write(on_mac.join("new.txt"), b"1").unwrap();
+    fs::create_dir(on_mac.join("folder")).unwrap();
+    assert_eq!(changed(), ["1/40000100/folder", "1/100/new.txt"]);
+    fs::rename(on_mac.join("new.txt"), on_mac.join("other.txt")).unwrap();
+    assert_eq!(changed(), ["1/40/new.txt/+", "1/80/other.txt/+"]);
+    // How Mac apps save: a new file takes the name.
+    fs::write(storage.0.join("saved"), b"2").unwrap();
+    fs::rename(storage.0.join("saved"), on_mac.join("other.txt")).unwrap();
+    assert_eq!(changed(), ["1/80/other.txt/+"]);
+    fs::remove_file(on_mac.join("other.txt")).unwrap();
+    assert_eq!(changed(), ["1/200/other.txt"]);
+
+    // What this process does is reported once, by the operation itself.
+    let fd = open(&mut table, "/sdcard/Download/own", 1 | O_CREAT) as i32;
+    table.close(fd);
+    assert_eq!(changed(), ["1/100/own", "1/20/own", "1/8/own"]);
+    assert!(changed().is_empty());
+}
+
+#[test]
+fn a_watch_needs_the_right_to_read_the_directory() {
+    let storage = Storage::new();
+    let mut table = storage.session(false, u32::MAX);
+    let observer = observed(&mut table);
+    for path in [
+        "/sdcard",
+        "/sdcard/Download",
+        "/sdcard/Android/data/other.app",
+    ] {
+        assert_eq!(watch(&table, &observer, path, ALL), EACCES, "{path}");
+    }
+    let mut table = storage.session(true, u32::MAX);
+    let observer = observed(&mut table);
+    let other = "/sdcard/Android/data/other.app";
+    assert_eq!(watch(&table, &observer, other, ALL), EACCES);
+    assert_eq!(watch(&table, &observer, "/sdcard", ALL), 1);
+}

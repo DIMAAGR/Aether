@@ -1,0 +1,24 @@
+# tests/fixtures/file-observer/volume.c no emulador Android 15 (API 35, 16 KiB), 22/12/2026
+# Cada evento: marca/mascara/nome. "/+" indica cookie de movimento. Pasta: /data/local/tmp/vw
+watch: 1 -2 2
+create: 1/100/a 1/20/a
+write: 1/2/a 2/2/
+truncate: 1/2/a 2/2/
+fchmod: 1/4/a 2/4/
+futimens: 1/4/a 2/4/
+close: 1/8/a 2/8/
+reopen-truncate: 1/20/a 1/2/a 2/2/ 1/8/a 2/8/
+read-only: 1/20/a 1/10/a 2/10/
+chmod: 1/4/a 2/4/
+utimensat: 1/4/a 2/4/
+rename: 1/40/a/+ 1/80/b/+ 2/800/
+second: 1/100/c 1/20/c 1/8/c
+replace: 1/40/c/+ 1/80/b/+ 2/4/ 3/800/ 2/400/ 2/8000/
+mkdir: 1/40000100/d
+rename-directory: 1/40000040/d/+ 1/40000080/e/+
+rmdir: 1/40000200/e
+unlink: 3/4/ 3/400/ 3/8000/ 1/200/b
+before-unlink: 1/100/f 1/20/f
+unlink-open: 1/200/f
+after-unlink: 1/2/f 1/8/f
+rmdir-watched: 1/400/ 1/8000/
