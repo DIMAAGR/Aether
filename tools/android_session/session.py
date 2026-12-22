@@ -993,8 +993,10 @@ def check_connectivity_registration(transcript):
     for name in ("connectivity", "ipsec", "servicediscovery", "nearby"):
         cursor = section.index("ConnectivityServiceInitializer: Registering " + name + "\n", cursor)
     section.index("StartConnectivityService took to complete", cursor)
-    if ("SocketNetlinkMonitor] ERROR Failed to create rtnetlink socket: socket failed: EAFNOSUPPORT"
-            not in section or "SocketNetlinkMonitor.startMonitoring" not in section):
+    # The NsdService thread writes the refusal, before or after the main thread closes the section.
+    refusal = transcript.find("SocketNetlinkMonitor] ERROR Failed to create rtnetlink socket: "
+                              "socket failed: EAFNOSUPPORT", start)
+    if refusal < 0 or transcript.find("SocketNetlinkMonitor.startMonitoring", refusal) < 0:
         raise RuntimeError("missing NSD address monitor refusal")
     print("ConnectivityServiceInitializer registered services. Network feature gate is separate.")
     for line in section.splitlines():
