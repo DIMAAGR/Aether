@@ -81,6 +81,7 @@ mod documents;
 mod grants;
 mod handoff;
 mod language;
+mod processes;
 mod senders;
 mod services;
 mod shared_files;
@@ -98,6 +99,7 @@ const USER_MANAGER: &str = "android.os.IUserManager";
 // IUserManager.aidl r1, ContextImpl.getSharedPreferences.
 const IS_USER_UNLOCKING_OR_UNLOCKED: u32 = 77;
 const IS_USER_UNLOCKED: u32 = 88;
+const GET_PROFILE_IDS: u32 = 23;
 
 // IActivityManager.
 pub(crate) const PUBLISH_CONTENT_PROVIDERS: u32 = 31;
@@ -1367,6 +1369,9 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
                     .map_err(|_| Refusal::Exception(EX_SECURITY, "interface".into()))?;
                 reply.i32(self.send_sender(&mut request)?);
             }
+            (ACTIVITY_MANAGER_NODE, code) if processes::answers(code) => {
+                self.process_call(call, &mut request, &mut reply)?
+            }
             (ACTIVITY_MANAGER_NODE, code) if broadcasts::answers(code) => {
                 self.broadcast_call(call, &mut request, &mut reply)?;
             }
@@ -1375,6 +1380,19 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
             }
             (MOUNT_NODE, _) => self.storage_call(call, &mut request, &mut reply)?,
             (STORAGE_STATS_NODE, _) => self.storage_stats_call(call, &mut request, &mut reply)?,
+            (USER_NODE, GET_PROFILE_IDS) => {
+                request.interface(USER_MANAGER).map_err(malformed)?;
+                let user = request.i32().map_err(malformed)?;
+                request.i32().map_err(malformed)?; // only enabled ones
+                finish(&request)?;
+                if user != 0 {
+                    return Err(Refusal::Exception(
+                        EX_SECURITY,
+                        "user outside the admitted session".into(),
+                    ));
+                }
+                reply.i32(1).i32(0); // user 0 alone, without a work profile
+            }
             (USER_NODE, IS_USER_UNLOCKING_OR_UNLOCKED | IS_USER_UNLOCKED) => {
                 request
                     .interface(USER_MANAGER)
@@ -1992,7 +2010,11 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
             CONNECTION_NODE => false,
             MOUNT_NODE => storage::answers(code),
             STORAGE_STATS_NODE => storage_stats::answers(code),
-            USER_NODE => matches!(code, IS_USER_UNLOCKING_OR_UNLOCKED | IS_USER_UNLOCKED),
+            USER_NODE => matches!(
+                code,
+                IS_USER_UNLOCKING_OR_UNLOCKED | IS_USER_UNLOCKED | GET_PROFILE_IDS
+            ),
+            ACTIVITY_MANAGER_NODE if processes::answers(code) => true,
             ACTIVITY_MANAGER_NODE if services::answers(code) || broadcasts::answers(code) => true,
             ACTIVITY_MANAGER_NODE => matches!(
                 code,

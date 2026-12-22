@@ -246,7 +246,15 @@ fn what_the_display_manager_cannot_answer_is_refused() {
     assert_eq!(*app.forgotten.borrow(), [(CALLBACK, true)]);
 
     // Codes outside the facade are unknown transactions.
-    let reply = display.answer(&call(2, PID, &request.bytes, &[]));
+    let reply = display.answer(&call(3, PID, &request.bytes, &[]));
     assert_eq!(exception(&reply), UNKNOWN_TRANSACTION);
+    // The one display, without reading past the only argument.
+    let mut ids = Writer::default();
+    ids.interface(DESCRIPTOR).i32(0);
+    let reply = display.answer(&call(GET_DISPLAY_IDS, PID, &ids.bytes, &[]));
+    assert_eq!(reply.bytes, [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]);
+    ids.i32(0);
+    let reply = display.answer(&call(GET_DISPLAY_IDS, PID, &ids.bytes, &[]));
+    assert_eq!(exception(&reply), EX_BAD_PARCELABLE);
     assert_eq!(display.reply_flags(2, GET_DISPLAY_INFO), STATUS_CODE);
 }

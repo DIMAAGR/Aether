@@ -325,6 +325,7 @@ pub(super) fn quickcore(
             format!("quickcore · configurações de vínculo: {e}"),
         )
     })?;
+    session.provider.1.identify(&owner, app.package());
     // The first global and activity configurations have independent
     // sequences. The only record in this session owns its local identity.
     // A direct ART worker has no -Duser.locale override (libcore System).

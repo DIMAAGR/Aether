@@ -2166,6 +2166,57 @@ fn alarms_pass_the_r1_checks() {
 }
 
 #[test]
+fn services_of_absent_features_answer_what_r1_gives_without_them() {
+    let app = Recorder::default();
+    let mut owner = Facades::new(&app, DENSITY_DPI, Profile::default());
+    let node = |name: &str| {
+        let mut offers = Profile::default().offers();
+        offers.find(|(offered, _)| *offered == name).unwrap().1
+    };
+    let names: Vec<_> = Profile::default().offers().map(|(name, _)| name).collect();
+    let mut unique = names.clone();
+    unique.sort_unstable();
+    unique.dedup();
+    assert_eq!(unique.len(), names.len());
+    let mut words = |name, code| {
+        let reply = ask(&mut owner, node(name), code, &[], |w| {
+            w.i32(0);
+        });
+        let words = reply.chunks_exact(4);
+        words
+            .map(|word| i32::from_le_bytes(word.try_into().unwrap()))
+            .collect::<Vec<_>>()
+    };
+    // The replies of the reference to the same codes.
+    assert_eq!(words("trust", 11), [0, 0]);
+    assert_eq!(words("batteryproperties", 1), [0, 0, 1, 100, 0, -1]);
+    assert_eq!(words("device_policy", 65), [0, -1]);
+    assert_eq!(words("restrictions", 1), [0, 1, 0]);
+    assert_eq!(words("usb", 1), [0, 1, 0]);
+    assert_eq!(words("search", 1), [0, 0]);
+    // Both forms of the list of input methods, without any.
+    assert_eq!(words("input_method", 4), [0, 1, -1]);
+    assert_eq!(words("input_method", 6), [0, 0]);
+    // Its own answer: the reference has a sensor and no enrolled finger.
+    assert_eq!(words("auth", 6), [0, 12]);
+    // What is not in the table stays an unknown transaction.
+    assert_eq!(words("usb", 40), [UNKNOWN_TRANSACTION]);
+    assert_eq!(words("netstats", 1), [UNKNOWN_TRANSACTION]);
+    assert!(absent::descriptor(FIRST_ABSENT_NODE - 1).is_none());
+    assert!(absent::descriptor(FIRST_ABSENT_NODE + 14).is_none());
+    // No sensors: the native reply is the count alone.
+    for (code, device) in [(1, false), (4, false), (7, true)] {
+        let reply = ask(&mut owner, SENSOR_NODE, code, &[], |w| {
+            w.string(PACKAGE);
+            if device {
+                w.i32(0);
+            }
+        });
+        assert_eq!(reply, [0; 4]);
+    }
+}
+
+#[test]
 fn text_services_have_no_spell_checker() {
     let app = Recorder::default();
     let mut owner = Facades::new(&app, DENSITY_DPI, Profile::default());

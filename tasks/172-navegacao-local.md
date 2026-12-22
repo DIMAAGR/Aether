@@ -615,7 +615,7 @@ Os 14 apps do marco foram abertos com a tela do Mac bloqueada, só para colher o
 | `textservices` | Notes, Gallery, File Manager, Calendar, McSweepy, Converter NOW | Serviço ausente | Nenhum corretor ortográfico instalado, conforme a leitura do r1 |
 | Arquivo do toque de alarme em `settings` | Fossify Clock | `UnsupportedOperationException` | `FileNotFoundException`, que os apps já tratam |
 
-- `setNightMode` de um app sem a permissão é ignorado, como no r1 com o modo bloqueado. Modo carro, projeção e `setApplicationNightMode` continuam sem resposta e lançam `UnsupportedOperationException`.
-- Ainda ausentes, sem efeito visto na abertura: `netstats` (todos), `fingerprint` (Gallery e File Manager) e `usb` (File Manager).
+- `setNightMode` de um app sem a permissão é ignorado, como no r1 com o modo bloqueado. Modo carro, projeção e `setApplicationNightMode` não têm efeito, sem aviso ao app.
+- `netstats`, `fingerprint` e `usb`, também pedidos na abertura, entraram na [AET-190](190-servicos-pedidos-por-apps.md).
 - O alarme do Clock não tem som enquanto nenhum toque estiver instalado.
 - Suíte: 1195 aprovados, 0 falhas e 19 ignorados (`run-20261222-203509.oWjB7d7O`).

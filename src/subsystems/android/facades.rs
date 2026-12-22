@@ -43,6 +43,7 @@
         reason = "composed by the QuickCore regime (AET-169 G12); remove when it lands"
     )
 )]
+mod absent;
 mod alarm;
 mod app_ops;
 mod channels;
@@ -53,6 +54,7 @@ mod jobs;
 mod keyboard;
 mod notification;
 mod power;
+mod sensors;
 mod shortcuts;
 mod spelling;
 mod toast;
@@ -120,6 +122,9 @@ const ALARM_COMPLETE_NODE: u64 = ACCESSIBILITY_NODE + 19;
 /// Answered by the activity authority, which owns the configuration.
 pub(crate) const UI_MODE_NODE: u64 = ACCESSIBILITY_NODE + 25;
 const SPELLING_NODE: u64 = ACCESSIBILITY_NODE + 26;
+const SENSOR_NODE: u64 = ACCESSIBILITY_NODE + 27;
+/// One node for each service of `absent`.
+const FIRST_ABSENT_NODE: u64 = ACCESSIBILITY_NODE + 64;
 pub(crate) const UI_MODE: &str = "android.app.IUiModeManager";
 /// Answered by the permission requests of the activity authority.
 pub(crate) const PERMISSION_MANAGER_NODE: u64 = ACCESSIBILITY_NODE + 24;
@@ -203,8 +208,10 @@ impl Profile {
             ("permissionmgr", PERMISSION_MANAGER_NODE),
             ("uimode", UI_MODE_NODE),
             ("textservices", SPELLING_NODE),
+            ("sensorservice", SENSOR_NODE),
         ]
         .into_iter()
+        .chain(absent::offers())
         .filter(move |&(_, node)| self.supports(node))
     }
 
@@ -233,9 +240,10 @@ impl Profile {
             | LOCALE_NODE
             | UI_MODE_NODE
             | SPELLING_NODE
+            | SENSOR_NODE
             | PERMISSION_MANAGER_NODE => true,
             VOICE_INTERACTION_NODE => !self.voice_selected,
-            _ => false,
+            _ => absent::descriptor(node).is_some(),
         }
     }
 }
@@ -256,6 +264,9 @@ const ADD_INPUT_METHOD_CLIENT: u32 = 1;
 const START_INPUT_OR_WINDOW_GAINED_FOCUS_ASYNC: u32 = 13;
 const GET_IME_TRACKER_SERVICE: u32 = 36;
 const IS_IME_TRACE_ENABLED: u32 = 25;
+/// The current method, the lists of methods and subtypes in both forms, and
+/// the current and last subtypes. No method is installed.
+const INPUT_METHOD_LISTS: [u32; 8] = [2, 3, 4, 5, 6, 7, 8, 17];
 // IInputMethodClient.
 const ON_START_INPUT_RESULT: u32 = 2;
 // IConnectivityManager.
@@ -393,6 +404,8 @@ fn descriptor(node: u64) -> Option<&'static str> {
         PERMISSION_MANAGER_NODE => Some(PERMISSION_MANAGER),
         UI_MODE_NODE => Some(UI_MODE),
         SPELLING_NODE => Some(spelling::DESCRIPTOR),
+        SENSOR_NODE => Some(sensors::DESCRIPTOR),
+        _ if node >= FIRST_ABSENT_NODE => absent::descriptor(node),
         _ => None,
     }
 }
@@ -645,6 +658,8 @@ impl<'a, A: App> Facades<'a, A> {
             (APP_OPS_NODE, _) => {
                 app_ops::answer(call, package, self.all_files, &mut request, &mut reply)?
             }
+            (node, _) if node >= FIRST_ABSENT_NODE => absent::answer(call, &mut reply),
+            (SENSOR_NODE, _) => sensors::answer(call, &mut request)?,
             (SPELLING_NODE, _) => spelling::answer(call, &mut request, &mut reply)?,
             (SHORTCUT_NODE, _) => shortcuts::answer(call, package, &mut request, &mut reply)?,
             (APP_WIDGET_NODE, _) => widgets::answer(call, package, &mut request, &mut reply)?,
@@ -779,6 +794,14 @@ impl<'a, A: App> Facades<'a, A> {
                 // With no selected IME there is no tracking endpoint. The r1
                 // invoker owns its empty token and skips tracker notifications.
                 reply.null_binder();
+            }
+            // The arguments select among none: a null object, or no entries.
+            // An `InputMethodInfoSafeList` has to be there, with no contents.
+            (INPUT_METHOD_NODE, 3 | 4) => {
+                reply.i32(1).i32(-1);
+            }
+            (INPUT_METHOD_NODE, code) if INPUT_METHOD_LISTS.contains(&code) => {
+                reply.i32(0);
             }
             (INPUT_METHOD_NODE, IS_IME_TRACE_ENABLED) => {
                 finish(&request)?;
@@ -928,13 +951,15 @@ impl<'a, A: App> Facades<'a, A> {
                     | GET_FOCUS_STROKE_WIDTH
                     | GET_FOCUS_COLOR
             ),
-            INPUT_METHOD_NODE => matches!(
-                code,
-                ADD_INPUT_METHOD_CLIENT
-                    | START_INPUT_OR_WINDOW_GAINED_FOCUS_ASYNC
-                    | IS_IME_TRACE_ENABLED
-                    | GET_IME_TRACKER_SERVICE
-            ),
+            INPUT_METHOD_NODE => {
+                matches!(
+                    code,
+                    ADD_INPUT_METHOD_CLIENT
+                        | START_INPUT_OR_WINDOW_GAINED_FOCUS_ASYNC
+                        | IS_IME_TRACE_ENABLED
+                        | GET_IME_TRACKER_SERVICE
+                ) || INPUT_METHOD_LISTS.contains(&code)
+            }
             CONNECTIVITY_NODE => connectivity::known(code),
             NETWORK_MANAGEMENT_NODE => code == SET_UID_CLEARTEXT_NETWORK_POLICY,
             VOICE_INTERACTION_NODE => code == NOTIFY_ACTIVITY_EVENT_CHANGED,
@@ -965,6 +990,8 @@ impl<'a, A: App> Facades<'a, A> {
             PERMISSION_MANAGER_NODE => super::activity::authority::permission_call(code),
             UI_MODE_NODE => super::activity::authority::ui_mode_call(code),
             SPELLING_NODE => spelling::known(code),
+            SENSOR_NODE => sensors::known(code),
+            _ if node >= FIRST_ABSENT_NODE => absent::known(node, code),
             _ => false,
         };
         if self.profile.supports(node) && (known || matches!(code, PING | INTERFACE)) {

@@ -153,6 +153,12 @@ impl Store {
         }
     }
 
+    pub(super) fn set(&mut self, name: &str, value: &str) {
+        self.unmodelled.retain(|unmodelled| *unmodelled != name);
+        let value = value.encode_utf16().collect();
+        self.values.insert(name.into(), Some(value));
+    }
+
     pub(super) fn covers(&self, name: &str) -> bool {
         !self.partial && !self.unmodelled.contains(&name)
     }
@@ -220,65 +226,23 @@ fn settings_only_remove_incompatible_facades() {
             .collect::<Vec<_>>()
     };
     let all = names(&empty, &empty, false);
-    assert_eq!(all.len(), 24);
+    assert_eq!(all.len(), 39);
     let proxy = store(&[("global_http_proxy_host", Some("local"))]);
     let custom = store(&[
         ("accessibility_interactive_ui_timeout_ms", Some("100")),
         ("voice_interaction_service", Some("component")),
     ]);
-    assert_eq!(
-        names(&empty, &proxy, false),
-        [
-            "accessibility",
-            "input_method",
-            "network_management",
-            "voiceinteraction",
-            "audio",
-            "input",
-            "content",
-            "vibrator_manager",
-            "clipboard",
-            "notification",
-            "appops",
-            "jobscheduler",
-            "alarm",
-            "power",
-            "deviceidle",
-            "thermalservice",
-            "shortcut",
-            "appwidget",
-            "uri_grants",
-            "locale",
-            "permissionmgr",
-            "uimode",
-            "textservices"
-        ]
-    );
+    // Each setting takes away exactly the services that it makes wrong.
+    let without = |removed: &[&str]| {
+        assert!(removed.iter().all(|name| all.contains(name)));
+        let mut kept = all.clone();
+        kept.retain(|name| !removed.contains(name));
+        kept
+    };
+    assert_eq!(names(&empty, &proxy, false), without(&["connectivity"]));
     assert_eq!(
         names(&custom, &empty, true),
-        [
-            "connectivity",
-            "network_management",
-            "audio",
-            "input",
-            "content",
-            "vibrator_manager",
-            "clipboard",
-            "notification",
-            "appops",
-            "jobscheduler",
-            "alarm",
-            "power",
-            "deviceidle",
-            "thermalservice",
-            "shortcut",
-            "appwidget",
-            "uri_grants",
-            "locale",
-            "permissionmgr",
-            "uimode",
-            "textservices"
-        ]
+        without(&["accessibility", "input_method", "voiceinteraction"])
     );
 }
 

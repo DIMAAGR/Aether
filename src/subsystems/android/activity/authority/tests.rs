@@ -3708,6 +3708,21 @@ fn a_registered_receiver_gets_only_what_its_filter_accepts() {
         send(&mut owner, "tick", None, 1),
         (EX_UNSUPPORTED_OPERATION, vec![])
     );
+    // The battery answers the registration, and a receiver also gets it.
+    const BATTERY: &str = "android.intent.action.BATTERY_CHANGED";
+    for (receiver, delivered) in [(None, 0), (Some(74), 1)] {
+        let reply = register(&mut owner, receiver, BATTERY, None);
+        let mut r = Reader::new(&reply);
+        assert_eq!((r.i32().unwrap(), r.i32().unwrap()), (0, 1));
+        assert_eq!(r.string8().unwrap().as_deref(), Some(BATTERY));
+        let sent = std::mem::take(&mut *recorder.sent.borrow_mut());
+        assert_eq!(sent.len(), delivered);
+        for (_, code, parcel) in &sent {
+            let mut r = Reader::with_objects(&parcel.bytes, &parcel.offsets);
+            r.interface(bind::DESCRIPTOR).unwrap();
+            assert_eq!((*code, r.handle().unwrap()), (14, 74));
+        }
+    }
     manage(&mut owner, UNREGISTER, |w, objects| w.handle(objects, 71));
     assert_eq!(send(&mut owner, "tick", None, 0), (0, vec![]));
     assert_eq!(*recorder.forgotten.borrow(), [(71, false)]);
@@ -3974,6 +3989,47 @@ fn an_app_reads_and_changes_only_its_own_language() {
     assert_eq!(ask(&mut owner, 1, &own, Some("")), Ok(None));
     assert!(owner.language_due);
     assert_eq!(*saved.lock().unwrap(), ["pt-BR", ""]);
+
+    // The memory of the Mac, its own process and the only user.
+    let ask =
+        |owner: &mut ActivityAuthority<'_, Recorder>, node, interface, code, words: &[i32]| {
+            let mut request = Writer::default();
+            request.interface(interface);
+            for word in words {
+                request.i32(*word);
+            }
+            owner.answer(&Call {
+                node,
+                pid: PID,
+                uid: UID,
+                code,
+                security_context: b"u:r:untrusted_app:s0:c9,c256,c512,c768\0",
+                parcel: &request.bytes,
+                objects: &[],
+            })
+        };
+    let node = ACTIVITY_MANAGER_NODE;
+    let memory = ask(&mut owner, node, ACTIVITY_MANAGER, 78, &[]);
+    let mut r = Reader::new(&memory.bytes);
+    assert_eq!((r.i32().unwrap(), r.i32().unwrap()), (0, 1));
+    let sizes = [(); 4].map(|()| r.i64().unwrap());
+    assert!(0 < sizes[1] && sizes[1] <= sizes[2] && sizes[0] == sizes[2]);
+    assert_eq!(memory.bytes.len(), 8 + 4 * 8 + 4 + 4 * 8);
+    let processes = ask(&mut owner, node, ACTIVITY_MANAGER, 87, &[]);
+    let mut r = Reader::new(&processes.bytes);
+    assert_eq!([(); 3].map(|()| r.i32().unwrap()), [0, 1, 1]);
+    r.string().unwrap();
+    assert_eq!(
+        (r.i32().unwrap(), r.i32().unwrap()),
+        (PID as i32, UID as i32)
+    );
+    assert_eq!((r.i32().unwrap(), r.string().unwrap()), (1, own.clone()));
+    let bad = ask(&mut owner, node, ACTIVITY_MANAGER, 87, &[1]);
+    assert_eq!(Reader::new(&bad.bytes).i32().unwrap(), EX_BAD_PARCELABLE);
+    let ids = ask(&mut owner, USER_NODE, USER_MANAGER, 23, &[0, 1]);
+    assert_eq!(ids.bytes, [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]);
+    let other = ask(&mut owner, USER_NODE, USER_MANAGER, 23, &[10, 1]);
+    assert_eq!(Reader::new(&other.bytes).i32().unwrap(), EX_SECURITY);
 
     // UiModeManager reads the night state of the same configuration.
     let ask = |owner: &ActivityAuthority<'_, Recorder>, code, argument: Option<i32>| {

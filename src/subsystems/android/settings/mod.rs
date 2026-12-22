@@ -217,6 +217,16 @@ impl SettingsAuthority {
         self.global.covers(name) && self.enforce_readable(uid, Table::Global, name).is_ok()
     }
 
+    /// `ANDROID_ID` of the one app of this session. r1 derives it from a key
+    /// of the user and the signer of the app. Here the secret is the identity
+    /// of the data volume, so it lasts as long as the data of the app, and no
+    /// two installations share it.
+    pub(crate) fn identify(&mut self, volume: &[u8; 16], package: &str) {
+        let source = [b"aether android_id 1\0", &volume[..], package.as_bytes()].concat();
+        let digest = crate::shared::algorithms::digest::sha256_hex(&source);
+        self.secure.set(ANDROID_ID, &digest[..16]);
+    }
+
     fn keys(&self, table: Table) -> &Keys {
         self.keys[table as usize].get_or_init(|| match table {
             Table::Global => Keys::global(),
@@ -345,7 +355,7 @@ impl SettingsAuthority {
         let table = Table::of(&method).ok_or_else(|| unanswered(format!("method {method}")))?;
         let name = name.ok_or_else(|| unanswered("null name"))?;
         self.enforce_readable(call.uid, table, &name)?;
-        if table == Table::Secure && name == ANDROID_ID {
+        if table == Table::Secure && name == ANDROID_ID && self.secure.get(ANDROID_ID).is_none() {
             return Err(unanswered("android_id needs a per-app identity"));
         }
         // The caller chose the name, so only a declared key is logged.

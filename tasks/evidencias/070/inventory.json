@@ -1,0 +1,1133 @@
+[
+ {
+  "package": "org.fossify.math",
+  "file": "org.fossify.math.apk",
+  "version": "1.4.0",
+  "version_code": 10,
+  "sha256": "7c5443c22d6d62c67dfe80df33ea9161ff0fa440f92590bcb45d7008b57613ed",
+  "bytes": 7047681,
+  "signers": [
+   "affdb124d3f4720c2f98dbca9eacba0514fba4306e20a2786c861c3c0d6ff292"
+  ],
+  "origin": "F-Droid",
+  "signer_in_index": true,
+  "license": "GPL-3.0-only",
+  "source": "https://github.com/FossifyOrg/Calculator",
+  "min_sdk": 26,
+  "target_sdk": 36,
+  "abis": [
+   "arm64-v8a",
+   "armeabi-v7a",
+   "x86",
+   "x86_64"
+  ],
+  "native": {
+   "libandroidx.graphics.path.so": 16384
+  },
+  "pages_16k": true,
+  "dex": 1,
+  "toolkit": [
+   "Compose",
+   "Kotlin"
+  ],
+  "components": {
+   "activity": 14,
+   "service": 1,
+   "receiver": 4,
+   "provider": 1
+  },
+  "permissions": [
+   "org.fossify.android.permission.WRITE_GLOBAL_SETTINGS"
+  ],
+  "features": [],
+  "managers": [
+   "android.accounts.AccountManager",
+   "android.app.ActivityManager",
+   "android.app.AppOpsManager",
+   "android.app.FragmentManager",
+   "android.app.KeyguardManager",
+   "android.app.LocaleManager",
+   "android.app.NotificationManager",
+   "android.app.UiModeManager",
+   "android.app.role.RoleManager",
+   "android.appwidget.AppWidgetManager",
+   "android.content.ClipboardManager",
+   "android.content.pm.PackageManager",
+   "android.content.res.AssetManager",
+   "android.hardware.biometrics.BiometricManager",
+   "android.hardware.fingerprint.FingerprintManager",
+   "android.hardware.usb.UsbManager",
+   "android.location.LocationManager",
+   "android.media.AudioManager",
+   "android.net.ConnectivityManager",
+   "android.os.PowerManager",
+   "android.telecom.TelecomManager",
+   "android.view.ViewManager",
+   "android.view.WindowManager",
+   "android.view.accessibility.AccessibilityManager",
+   "android.view.autofill.AutofillManager",
+   "android.view.inputmethod.InputMethodManager",
+   "android.view.textclassifier.TextClassificationManager"
+  ]
+ },
+ {
+  "package": "net.youapps.calcyou",
+  "file": "net.youapps.calcyou.apk",
+  "version": "5.3",
+  "version_code": 11,
+  "sha256": "ca9e0a308c01d71af65380dbb18a7a760e86a5cb07f559c4326c541be5cf4af6",
+  "bytes": 2327276,
+  "signers": [
+   "b3bc73b117df5dfe38130c6c2b946852ae7088557fe8e433f0d9983a6b55cc95"
+  ],
+  "origin": "F-Droid",
+  "signer_in_index": true,
+  "license": "GPL-3.0-only",
+  "source": "https://github.com/you-apps/CalcYou",
+  "min_sdk": 23,
+  "target_sdk": 35,
+  "abis": [
+   "arm64-v8a",
+   "armeabi-v7a",
+   "x86",
+   "x86_64"
+  ],
+  "native": {
+   "libandroidx.graphics.path.so": 16384,
+   "libdatastore_shared_counter.so": 16384
+  },
+  "pages_16k": true,
+  "dex": 1,
+  "toolkit": [
+   "Compose"
+  ],
+  "components": {
+   "activity": 1,
+   "service": 0,
+   "receiver": 1,
+   "provider": 1
+  },
+  "permissions": [
+   "net.youapps.calcyou.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+  ],
+  "features": [
+   "android.hardware.faketouch"
+  ],
+  "managers": [
+   "android.app.FragmentManager",
+   "android.content.ClipboardManager",
+   "android.content.pm.PackageManager",
+   "android.content.res.AssetManager",
+   "android.view.ViewManager",
+   "android.view.WindowManager",
+   "android.view.accessibility.AccessibilityManager",
+   "android.view.autofill.AutofillManager",
+   "android.view.inputmethod.InputMethodManager",
+   "android.view.textclassifier.TextClassificationManager"
+  ]
+ },
+ {
+  "package": "com.sadellie.unitto",
+  "file": "com.sadellie.unitto.apk",
+  "version": "Titanium yellow",
+  "version_code": 76,
+  "sha256": "84867d992141704758dd24f6a89e1b9642aa4655c82ada5613ed562426fa936c",
+  "bytes": 5381355,
+  "signers": [
+   "3750d8f767c4deb8ce109444c673919cc0d28ba1069c9742d1d95f2a2119bf19"
+  ],
+  "origin": "F-Droid",
+  "signer_in_index": true,
+  "license": "GPL-3.0-only",
+  "source": "https://github.com/sadellie/unitto",
+  "min_sdk": 23,
+  "target_sdk": 36,
+  "abis": [
+   "arm64-v8a",
+   "armeabi-v7a",
+   "x86",
+   "x86_64"
+  ],
+  "native": {
+   "libandroidx.graphics.path.so": 16384,
+   "libdatastore_shared_counter.so": 16384
+  },
+  "pages_16k": true,
+  "dex": 2,
+  "toolkit": [
+   "Compose",
+   "Kotlin"
+  ],
+  "components": {
+   "activity": 5,
+   "service": 7,
+   "receiver": 9,
+   "provider": 2
+  },
+  "permissions": [
+   "android.permission.ACCESS_NETWORK_STATE",
+   "android.permission.FOREGROUND_SERVICE",
+   "android.permission.INTERNET",
+   "android.permission.RECEIVE_BOOT_COMPLETED",
+   "android.permission.VIBRATE",
+   "android.permission.WAKE_LOCK",
+   "com.sadellie.unitto.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+  ],
+  "features": [
+   "android.hardware.faketouch"
+  ],
+  "managers": [
+   "android.app.ActivityManager",
+   "android.app.AlarmManager",
+   "android.app.AppOpsManager",
+   "android.app.FragmentManager",
+   "android.app.LocaleManager",
+   "android.app.NotificationManager",
+   "android.app.UiModeManager",
+   "android.app.WallpaperManager",
+   "android.appwidget.AppWidgetManager",
+   "android.content.ClipboardManager",
+   "android.content.pm.PackageManager",
+   "android.content.pm.ShortcutManager",
+   "android.content.res.AssetManager",
+   "android.location.LocationManager",
+   "android.media.AudioManager",
+   "android.net.ConnectivityManager",
+   "android.os.PowerManager",
+   "android.os.UserManager",
+   "android.view.ViewManager",
+   "android.view.WindowManager",
+   "android.view.accessibility.AccessibilityManager",
+   "android.view.autofill.AutofillManager",
+   "android.view.inputmethod.InputMethodManager",
+   "android.view.textclassifier.TextClassificationManager"
+  ]
+ },
+ {
+  "package": "com.darkempire78.opencalculator",
+  "file": "com.darkempire78.opencalculator.apk",
+  "version": "3.2.0",
+  "version_code": 53,
+  "sha256": "2642613868a8a80f0ce963a4863bc153e7281b97b3bbdf36ca92a99dded7134a",
+  "bytes": 2359134,
+  "signers": [
+   "8c665588447d26aeb150e7f3fdc8417c0f44bfe30bc165dafd4c6176055dc54d"
+  ],
+  "origin": "F-Droid",
+  "signer_in_index": true,
+  "license": "GPL-3.0-only",
+  "source": "https://github.com/clementwzk/OpenCalc",
+  "min_sdk": 21,
+  "target_sdk": 34,
+  "abis": [],
+  "native": {},
+  "pages_16k": true,
+  "dex": 1,
+  "toolkit": [],
+  "components": {
+   "activity": 3,
+   "service": 1,
+   "receiver": 1,
+   "provider": 1
+  },
+  "permissions": [
+   "android.permission.SYSTEM_ALERT_WINDOW",
+   "android.permission.USE_FULL_SCREEN_INTENT",
+   "android.permission.VIBRATE",
+   "com.darkempire78.opencalculator.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+  ],
+  "features": [
+   "android.hardware.faketouch"
+  ],
+  "managers": [
+   "android.accounts.AccountManager",
+   "android.app.ActivityManager",
+   "android.app.AlarmManager",
+   "android.app.AppOpsManager",
+   "android.app.DownloadManager",
+   "android.app.FragmentManager",
+   "android.app.KeyguardManager",
+   "android.app.LocaleManager",
+   "android.app.NotificationManager",
+   "android.app.SearchManager",
+   "android.app.UiModeManager",
+   "android.app.WallpaperManager",
+   "android.app.admin.DevicePolicyManager",
+   "android.app.usage.UsageStatsManager",
+   "android.appwidget.AppWidgetManager",
+   "android.bluetooth.BluetoothManager",
+   "android.content.ClipboardManager",
+   "android.content.RestrictionsManager",
+   "android.content.pm.PackageManager",
+   "android.content.res.AssetManager",
+   "android.hardware.ConsumerIrManager",
+   "android.hardware.SensorManager",
+   "android.hardware.camera2.CameraManager",
+   "android.hardware.display.DisplayManager",
+   "android.hardware.input.InputManager",
+   "android.hardware.usb.UsbManager",
+   "android.location.LocationManager",
+   "android.media.AudioManager",
+   "android.media.projection.MediaProjectionManager",
+   "android.media.session.MediaSessionManager",
+   "android.media.tv.TvInputManager",
+   "android.net.ConnectivityManager",
+   "android.net.nsd.NsdManager",
+   "android.net.wifi.WifiManager",
+   "android.net.wifi.p2p.WifiP2pManager",
+   "android.nfc.NfcManager",
+   "android.os.BatteryManager",
+   "android.os.DropBoxManager",
+   "android.os.PowerManager",
+   "android.os.UserManager",
+   "android.os.storage.StorageManager",
+   "android.print.PrintManager",
+   "android.telecom.TelecomManager",
+   "android.telephony.SubscriptionManager",
+   "android.telephony.TelephonyManager",
+   "android.view.ViewManager",
+   "android.view.WindowManager",
+   "android.view.accessibility.AccessibilityManager",
+   "android.view.accessibility.CaptioningManager",
+   "android.view.autofill.AutofillManager",
+   "android.view.inputmethod.InputMethodManager",
+   "android.view.textclassifier.TextClassificationManager",
+   "android.view.textservice.TextServicesManager"
+  ]
+ },
+ {
+  "package": "org.solovyev.android.calculator",
+  "file": "org.solovyev.android.calculator.apk",
+  "version": "2.3.3",
+  "version_code": 161,
+  "sha256": "b11ac882806116f6c0628fab67bf5e47af162dde293e825b5fd0e307d281fc00",
+  "bytes": 3938473,
+  "signers": [
+   "62a8a14041ea1c7a7760617c3782ade651ddf4414f63e8fd4bd278df0e6ba210"
+  ],
+  "origin": "F-Droid",
+  "signer_in_index": true,
+  "license": "Apache-2.0",
+  "source": "https://git.bubu1.eu/Bubu/android-calculatorpp",
+  "min_sdk": 21,
+  "target_sdk": 33,
+  "abis": [],
+  "native": {},
+  "pages_16k": true,
+  "dex": 1,
+  "toolkit": [],
+  "components": {
+   "activity": 18,
+   "service": 1,
+   "receiver": 4,
+   "provider": 1
+  },
+  "permissions": [
+   "android.permission.SYSTEM_ALERT_WINDOW",
+   "android.permission.VIBRATE"
+  ],
+  "features": [
+   "android.hardware.faketouch"
+  ],
+  "managers": [
+   "android.accounts.AccountManager",
+   "android.app.ActivityManager",
+   "android.app.AlarmManager",
+   "android.app.AppOpsManager",
+   "android.app.DownloadManager",
+   "android.app.FragmentManager",
+   "android.app.KeyguardManager",
+   "android.app.NotificationManager",
+   "android.app.SearchManager",
+   "android.app.UiModeManager",
+   "android.app.WallpaperManager",
+   "android.app.admin.DevicePolicyManager",
+   "android.app.usage.UsageStatsManager",
+   "android.appwidget.AppWidgetManager",
+   "android.bluetooth.BluetoothManager",
+   "android.content.ClipboardManager",
+   "android.content.RestrictionsManager",
+   "android.content.pm.PackageManager",
+   "android.content.res.AssetManager",
+   "android.hardware.ConsumerIrManager",
+   "android.hardware.SensorManager",
+   "android.hardware.camera2.CameraManager",
+   "android.hardware.display.DisplayManager",
+   "android.hardware.input.InputManager",
+   "android.hardware.usb.UsbManager",
+   "android.location.LocationManager",
+   "android.media.AudioManager",
+   "android.media.projection.MediaProjectionManager",
+   "android.media.session.MediaSessionManager",
+   "android.media.tv.TvInputManager",
+   "android.net.ConnectivityManager",
+   "android.net.nsd.NsdManager",
+   "android.net.wifi.WifiManager",
+   "android.net.wifi.p2p.WifiP2pManager",
+   "android.nfc.NfcManager",
+   "android.os.BatteryManager",
+   "android.os.DropBoxManager",
+   "android.os.PowerManager",
+   "android.os.UserManager",
+   "android.os.storage.StorageManager",
+   "android.preference.PreferenceManager",
+   "android.print.PrintManager",
+   "android.telecom.TelecomManager",
+   "android.telephony.SubscriptionManager",
+   "android.telephony.TelephonyManager",
+   "android.text.ClipboardManager",
+   "android.transition.TransitionManager",
+   "android.view.ViewManager",
+   "android.view.WindowManager",
+   "android.view.accessibility.AccessibilityManager",
+   "android.view.accessibility.CaptioningManager",
+   "android.view.autofill.AutofillManager",
+   "android.view.inputmethod.InputMethodManager",
+   "android.view.textclassifier.TextClassificationManager",
+   "android.view.textservice.TextServicesManager"
+  ]
+ },
+ {
+  "package": "com.ferrarid.converterpro",
+  "file": "com.ferrarid.converterpro.apk",
+  "version": "4.7.0",
+  "version_code": 56,
+  "sha256": "db227b14a962a662d6463da1b2a5ed429142e6e493d7ca63a864b2770327fd56",
+  "bytes": 60188542,
+  "signers": [
+   "a89d743a067745830d8fbec0b949021b5e5fcc0a6bead32ca7a30e0fb62be9ec"
+  ],
+  "origin": "F-Droid",
+  "signer_in_index": true,
+  "license": "GPL-3.0-only",
+  "source": "https://github.com/ferraridamiano/ConverterNOW",
+  "min_sdk": 24,
+  "target_sdk": 36,
+  "abis": [
+   "arm64-v8a",
+   "armeabi-v7a",
+   "x86_64"
+  ],
+  "native": {
+   "libapp.so": 65536,
+   "libdartjni.so": 16384,
+   "libdatastore_shared_counter.so": 16384,
+   "libflutter.so": 65536
+  },
+  "pages_16k": true,
+  "dex": 1,
+  "toolkit": [
+   "Flutter",
+   "Kotlin"
+  ],
+  "components": {
+   "activity": 2,
+   "service": 0,
+   "receiver": 2,
+   "provider": 2
+  },
+  "permissions": [
+   "android.permission.INTERNET",
+   "android.permission.VIBRATE",
+   "com.ferrarid.converterpro.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+  ],
+  "features": [
+   "android.hardware.faketouch"
+  ],
+  "managers": [
+   "android.app.ActivityManager",
+   "android.app.FragmentManager",
+   "android.app.UiModeManager",
+   "android.content.ClipboardManager",
+   "android.content.pm.PackageManager",
+   "android.content.pm.ShortcutManager",
+   "android.content.res.AssetManager",
+   "android.hardware.display.DisplayManager",
+   "android.view.ViewManager",
+   "android.view.WindowManager",
+   "android.view.accessibility.AccessibilityManager",
+   "android.view.autofill.AutofillManager",
+   "android.view.inputmethod.InputMethodManager",
+   "android.view.textservice.TextServicesManager"
+  ]
+ },
+ {
+  "package": "org.fossify.notes",
+  "file": "org.fossify.notes.apk",
+  "version": "1.7.0",
+  "version_code": 13,
+  "sha256": "5a56e0e39cc488e1f3b947d3801006d3b7450ec73c67f03195c64c5fd3b6bced",
+  "bytes": 9528948,
+  "signers": [
+   "affdb124d3f4720c2f98dbca9eacba0514fba4306e20a2786c861c3c0d6ff292"
+  ],
+  "origin": "F-Droid",
+  "signer_in_index": true,
+  "license": "GPL-3.0-only",
+  "source": "https://github.com/FossifyOrg/Notes",
+  "min_sdk": 26,
+  "target_sdk": 36,
+  "abis": [
+   "arm64-v8a",
+   "armeabi-v7a",
+   "x86",
+   "x86_64"
+  ],
+  "native": {
+   "libandroidx.graphics.path.so": 16384
+  },
+  "pages_16k": true,
+  "dex": 1,
+  "toolkit": [
+   "Compose",
+   "Kotlin"
+  ],
+  "components": {
+   "activity": 12,
+   "service": 2,
+   "receiver": 5,
+   "provider": 1
+  },
+  "permissions": [
+   "android.permission.READ_EXTERNAL_STORAGE",
+   "android.permission.RECEIVE_BOOT_COMPLETED",
+   "android.permission.SCHEDULE_EXACT_ALARM",
+   "android.permission.USE_FINGERPRINT",
+   "android.permission.WAKE_LOCK",
+   "android.permission.WRITE_EXTERNAL_STORAGE",
+   "org.fossify.android.permission.WRITE_GLOBAL_SETTINGS"
+  ],
+  "features": [],
+  "managers": [
+   "android.accounts.AccountManager",
+   "android.app.ActivityManager",
+   "android.app.AlarmManager",
+   "android.app.AppOpsManager",
+   "android.app.FragmentManager",
+   "android.app.KeyguardManager",
+   "android.app.LocaleManager",
+   "android.app.NotificationManager",
+   "android.app.UiModeManager",
+   "android.app.role.RoleManager",
+   "android.appwidget.AppWidgetManager",
+   "android.content.ClipboardManager",
+   "android.content.pm.PackageManager",
+   "android.content.pm.ShortcutManager",
+   "android.content.res.AssetManager",
+   "android.hardware.biometrics.BiometricManager",
+   "android.hardware.fingerprint.FingerprintManager",
+   "android.hardware.usb.UsbManager",
+   "android.location.LocationManager",
+   "android.media.AudioManager",
+   "android.net.ConnectivityManager",
+   "android.os.PowerManager",
+   "android.print.PrintManager",
+   "android.telecom.TelecomManager",
+   "android.view.ViewManager",
+   "android.view.WindowManager",
+   "android.view.accessibility.AccessibilityManager",
+   "android.view.autofill.AutofillManager",
+   "android.view.inputmethod.InputMethodManager",
+   "android.view.textclassifier.TextClassificationManager"
+  ]
+ },
+ {
+  "package": "org.fossify.clock",
+  "file": "org.fossify.clock.apk",
+  "version": "1.6.0",
+  "version_code": 10,
+  "sha256": "43cf9f0ec45f1f1ff2df47286622e5b8f3acedaeb07b7f7641b5243dbedca079",
+  "bytes": 9110265,
+  "signers": [
+   "affdb124d3f4720c2f98dbca9eacba0514fba4306e20a2786c861c3c0d6ff292"
+  ],
+  "origin": "F-Droid",
+  "signer_in_index": true,
+  "license": "GPL-3.0-only",
+  "source": "https://github.com/FossifyOrg/Clock",
+  "min_sdk": 26,
+  "target_sdk": 36,
+  "abis": [
+   "arm64-v8a",
+   "armeabi-v7a",
+   "x86",
+   "x86_64"
+  ],
+  "native": {
+   "libandroidx.graphics.path.so": 16384
+  },
+  "pages_16k": true,
+  "dex": 1,
+  "toolkit": [
+   "Compose",
+   "Kotlin"
+  ],
+  "components": {
+   "activity": 16,
+   "service": 5,
+   "receiver": 11,
+   "provider": 1
+  },
+  "permissions": [
+   "android.permission.FOREGROUND_SERVICE",
+   "android.permission.FOREGROUND_SERVICE_SPECIAL_USE",
+   "android.permission.POST_NOTIFICATIONS",
+   "android.permission.RECEIVE_BOOT_COMPLETED",
+   "android.permission.SCHEDULE_EXACT_ALARM",
+   "android.permission.SYSTEM_ALERT_WINDOW",
+   "android.permission.USE_EXACT_ALARM",
+   "android.permission.USE_FULL_SCREEN_INTENT",
+   "android.permission.VIBRATE",
+   "android.permission.WAKE_LOCK",
+   "com.android.alarm.permission.SET_ALARM",
+   "org.fossify.android.permission.WRITE_GLOBAL_SETTINGS"
+  ],
+  "features": [],
+  "managers": [
+   "android.accounts.AccountManager",
+   "android.app.ActivityManager",
+   "android.app.AlarmManager",
+   "android.app.AppOpsManager",
+   "android.app.FragmentManager",
+   "android.app.KeyguardManager",
+   "android.app.LocaleManager",
+   "android.app.NotificationManager",
+   "android.app.UiModeManager",
+   "android.app.role.RoleManager",
+   "android.appwidget.AppWidgetManager",
+   "android.content.ClipboardManager",
+   "android.content.pm.PackageManager",
+   "android.content.pm.ShortcutManager",
+   "android.content.res.AssetManager",
+   "android.hardware.biometrics.BiometricManager",
+   "android.hardware.fingerprint.FingerprintManager",
+   "android.hardware.usb.UsbManager",
+   "android.location.LocationManager",
+   "android.media.AudioManager",
+   "android.media.RingtoneManager",
+   "android.net.ConnectivityManager",
+   "android.os.PowerManager",
+   "android.telecom.TelecomManager",
+   "android.view.ViewManager",
+   "android.view.WindowManager",
+   "android.view.accessibility.AccessibilityManager",
+   "android.view.autofill.AutofillManager",
+   "android.view.inputmethod.InputMethodManager",
+   "android.view.textclassifier.TextClassificationManager"
+  ]
+ },
+ {
+  "package": "com.bnyro.clock",
+  "file": "com.bnyro.clock.apk",
+  "version": "13.0",
+  "version_code": 26,
+  "sha256": "0f07bfefd186c33ee21cd0f43ae3fe4f3a57b643083979d68146be261a4adc23",
+  "bytes": 4345315,
+  "signers": [
+   "b3bc73b117df5dfe38130c6c2b946852ae7088557fe8e433f0d9983a6b55cc95"
+  ],
+  "origin": "F-Droid signer, version not in the index",
+  "signer_in_index": true,
+  "license": "GPL-3.0-only",
+  "source": "https://github.com/you-apps/ClockYou",
+  "min_sdk": 23,
+  "target_sdk": 37,
+  "abis": [
+   "arm64-v8a",
+   "armeabi-v7a",
+   "x86",
+   "x86_64"
+  ],
+  "native": {
+   "libandroidx.graphics.path.so": 16384
+  },
+  "pages_16k": true,
+  "dex": 2,
+  "toolkit": [
+   "Compose"
+  ],
+  "components": {
+   "activity": 6,
+   "service": 5,
+   "receiver": 11,
+   "provider": 1
+  },
+  "permissions": [
+   "android.permission.DISABLE_KEYGUARD",
+   "android.permission.FOREGROUND_SERVICE",
+   "android.permission.FOREGROUND_SERVICE_SPECIAL_USE",
+   "android.permission.POST_NOTIFICATIONS",
+   "android.permission.RECEIVE_BOOT_COMPLETED",
+   "android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS",
+   "android.permission.SCHEDULE_EXACT_ALARM",
+   "android.permission.USE_FULL_SCREEN_INTENT",
+   "android.permission.VIBRATE",
+   "android.permission.WAKE_LOCK",
+   "com.bnyro.clock.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+  ],
+  "features": [
+   "android.hardware.faketouch"
+  ],
+  "managers": [
+   "android.app.ActivityManager",
+   "android.app.AlarmManager",
+   "android.app.AppOpsManager",
+   "android.app.FragmentManager",
+   "android.app.KeyguardManager",
+   "android.app.LocaleManager",
+   "android.app.NotificationManager",
+   "android.app.UiModeManager",
+   "android.appwidget.AppWidgetManager",
+   "android.content.ClipboardManager",
+   "android.content.pm.PackageManager",
+   "android.content.res.AssetManager",
+   "android.hardware.SensorManager",
+   "android.location.LocationManager",
+   "android.media.AudioManager",
+   "android.media.RingtoneManager",
+   "android.os.PowerManager",
+   "android.os.UserManager",
+   "android.view.ViewManager",
+   "android.view.WindowManager",
+   "android.view.accessibility.AccessibilityManager",
+   "android.view.autofill.AutofillManager",
+   "android.view.inputmethod.InputMethodManager",
+   "android.view.textclassifier.TextClassificationManager"
+  ]
+ },
+ {
+  "package": "de.justquitstudios.fluttermcsweepy",
+  "file": "de.justquitstudios.fluttermcsweepy.apk",
+  "version": "1.1.0",
+  "version_code": 4,
+  "sha256": "c701af040deb2d3ae73c0cdc01a2dacbe637056e68f37e40dd1570c115258fde",
+  "bytes": 19700385,
+  "signers": [
+   "e43501a973d74c1a5c44bc26e69891eba08346b031f3c259e8585a43685f7eea"
+  ],
+  "origin": "F-Droid",
+  "signer_in_index": true,
+  "license": "GPL-3.0-or-later",
+  "source": "https://git.justquitstudios.de/JustQuitStudios/minesweeper-flutter/",
+  "min_sdk": 21,
+  "target_sdk": 35,
+  "abis": [
+   "arm64-v8a",
+   "armeabi-v7a",
+   "x86_64"
+  ],
+  "native": {
+   "libapp.so": 65536,
+   "libflutter.so": 65536
+  },
+  "pages_16k": true,
+  "dex": 1,
+  "toolkit": [
+   "Flutter"
+  ],
+  "components": {
+   "activity": 1,
+   "service": 0,
+   "receiver": 1,
+   "provider": 1
+  },
+  "permissions": [
+   "de.justquitstudios.fluttermcsweepy.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+  ],
+  "features": [
+   "android.hardware.faketouch"
+  ],
+  "managers": [
+   "android.app.ActivityManager",
+   "android.app.FragmentManager",
+   "android.content.ClipboardManager",
+   "android.content.pm.PackageManager",
+   "android.content.res.AssetManager",
+   "android.hardware.display.DisplayManager",
+   "android.view.WindowManager",
+   "android.view.accessibility.AccessibilityManager",
+   "android.view.autofill.AutofillManager",
+   "android.view.inputmethod.InputMethodManager",
+   "android.view.textservice.TextServicesManager"
+  ]
+ },
+ {
+  "package": "net.gsantner.markor",
+  "file": "net.gsantner.markor.apk",
+  "version": "2026.10.0",
+  "version_code": 164,
+  "sha256": "c29412e02d03e4f0511746a1bcef48c6b73fc1f70c1024fbf04903b0b3f4c485",
+  "bytes": 11849016,
+  "signers": [
+   "9c70033237dc46fe5052e420c665708de8b3105b89842843818981826b7eec9c"
+  ],
+  "origin": "F-Droid",
+  "signer_in_index": true,
+  "license": "Apache-2.0",
+  "source": "https://github.com/gsantner/markor",
+  "min_sdk": 21,
+  "target_sdk": 35,
+  "abis": [],
+  "native": {},
+  "pages_16k": true,
+  "dex": 2,
+  "toolkit": [
+   "Kotlin"
+  ],
+  "components": {
+   "activity": 11,
+   "service": 2,
+   "receiver": 3,
+   "provider": 2
+  },
+  "permissions": [
+   "android.permission.INTERNET",
+   "android.permission.MANAGE_EXTERNAL_STORAGE",
+   "android.permission.READ_EXTERNAL_STORAGE",
+   "android.permission.REQUEST_INSTALL_PACKAGES",
+   "android.permission.WRITE_EXTERNAL_STORAGE",
+   "com.android.launcher.permission.INSTALL_SHORTCUT",
+   "net.gsantner.markor.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+  ],
+  "features": [],
+  "managers": [
+   "android.accounts.AccountManager",
+   "android.app.ActivityManager",
+   "android.app.AlarmManager",
+   "android.app.AppOpsManager",
+   "android.app.DownloadManager",
+   "android.app.FragmentManager",
+   "android.app.GrammaticalInflectionManager",
+   "android.app.KeyguardManager",
+   "android.app.LocaleManager",
+   "android.app.NotificationManager",
+   "android.app.SearchManager",
+   "android.app.UiModeManager",
+   "android.app.WallpaperManager",
+   "android.app.admin.DevicePolicyManager",
+   "android.app.usage.UsageStatsManager",
+   "android.appwidget.AppWidgetManager",
+   "android.bluetooth.BluetoothManager",
+   "android.content.ClipboardManager",
+   "android.content.RestrictionsManager",
+   "android.content.pm.PackageManager",
+   "android.content.pm.ShortcutManager",
+   "android.content.res.AssetManager",
+   "android.hardware.ConsumerIrManager",
+   "android.hardware.SensorManager",
+   "android.hardware.camera2.CameraManager",
+   "android.hardware.display.DisplayManager",
+   "android.hardware.fingerprint.FingerprintManager",
+   "android.hardware.input.InputManager",
+   "android.hardware.usb.UsbManager",
+   "android.location.LocationManager",
+   "android.media.AudioManager",
+   "android.media.projection.MediaProjectionManager",
+   "android.media.session.MediaSessionManager",
+   "android.media.tv.TvInputManager",
+   "android.net.ConnectivityManager",
+   "android.net.nsd.NsdManager",
+   "android.net.wifi.WifiManager",
+   "android.net.wifi.p2p.WifiP2pManager",
+   "android.nfc.NfcManager",
+   "android.os.BatteryManager",
+   "android.os.DropBoxManager",
+   "android.os.PowerManager",
+   "android.os.UserManager",
+   "android.os.VibratorManager",
+   "android.os.storage.StorageManager",
+   "android.preference.PreferenceManager",
+   "android.print.PrintManager",
+   "android.telecom.TelecomManager",
+   "android.telephony.SubscriptionManager",
+   "android.telephony.TelephonyManager",
+   "android.transition.TransitionManager",
+   "android.view.ViewManager",
+   "android.view.WindowManager",
+   "android.view.accessibility.AccessibilityManager",
+   "android.view.accessibility.CaptioningManager",
+   "android.view.autofill.AutofillManager",
+   "android.view.inputmethod.InputMethodManager",
+   "android.view.textclassifier.TextClassificationManager",
+   "android.view.textservice.TextServicesManager"
+  ]
+ },
+ {
+  "package": "org.fossify.gallery",
+  "file": "org.fossify.gallery.apk",
+  "version": "1.14.3",
+  "version_code": 50,
+  "sha256": "2d330eda61579d2ae499bc2accab6e4d6bb77de96d2877ff90e481fac96e1b76",
+  "bytes": 38543199,
+  "signers": [
+   "affdb124d3f4720c2f98dbca9eacba0514fba4306e20a2786c861c3c0d6ff292"
+  ],
+  "origin": "F-Droid",
+  "signer_in_index": true,
+  "license": "GPL-3.0-only",
+  "source": "https://github.com/FossifyOrg/Gallery",
+  "min_sdk": 26,
+  "target_sdk": 36,
+  "abis": [
+   "arm64-v8a",
+   "armeabi-v7a",
+   "x86",
+   "x86_64"
+  ],
+  "native": {
+   "libNativeImageProcessor.so": 16384,
+   "libandroidx.graphics.path.so": 16384,
+   "libavif_android.so": 16384,
+   "libbrotlicommon.so": 16384,
+   "libbrotlidec.so": 16384,
+   "libbrotlienc.so": 16384,
+   "libglide-webp.so": 16384,
+   "libjxl.so": 16384,
+   "libjxl_cms.so": 16384,
+   "libjxl_threads.so": 16384,
+   "libjxlcoder.so": 16384,
+   "libpl_droidsonroids_gif.so": 16384
+  },
+  "pages_16k": true,
+  "dex": 1,
+  "toolkit": [
+   "Compose",
+   "Kotlin"
+  ],
+  "components": {
+   "activity": 25,
+   "service": 2,
+   "receiver": 5,
+   "provider": 4
+  },
+  "permissions": [
+   "android.permission.ACCESS_MEDIA_LOCATION",
+   "android.permission.MANAGE_EXTERNAL_STORAGE",
+   "android.permission.MANAGE_MEDIA",
+   "android.permission.POST_NOTIFICATIONS",
+   "android.permission.READ_EXTERNAL_STORAGE",
+   "android.permission.READ_MEDIA_IMAGES",
+   "android.permission.READ_MEDIA_VIDEO",
+   "android.permission.READ_MEDIA_VISUAL_USER_SELECTED",
+   "android.permission.RECEIVE_BOOT_COMPLETED",
+   "android.permission.SET_WALLPAPER",
+   "android.permission.USE_FINGERPRINT",
+   "android.permission.WAKE_LOCK",
+   "android.permission.WRITE_EXTERNAL_STORAGE",
+   "org.fossify.android.permission.WRITE_GLOBAL_SETTINGS"
+  ],
+  "features": [],
+  "managers": [
+   "android.accounts.AccountManager",
+   "android.app.ActivityManager",
+   "android.app.AppOpsManager",
+   "android.app.FragmentManager",
+   "android.app.KeyguardManager",
+   "android.app.LocaleManager",
+   "android.app.NotificationManager",
+   "android.app.UiModeManager",
+   "android.app.WallpaperManager",
+   "android.app.role.RoleManager",
+   "android.appwidget.AppWidgetManager",
+   "android.content.ClipboardManager",
+   "android.content.pm.PackageManager",
+   "android.content.pm.ShortcutManager",
+   "android.content.res.AssetManager",
+   "android.hardware.biometrics.BiometricManager",
+   "android.hardware.display.DisplayManager",
+   "android.hardware.fingerprint.FingerprintManager",
+   "android.hardware.usb.UsbManager",
+   "android.location.LocationManager",
+   "android.media.AudioManager",
+   "android.media.RingtoneManager",
+   "android.media.metrics.MediaMetricsManager",
+   "android.net.ConnectivityManager",
+   "android.os.PowerManager",
+   "android.os.UserManager",
+   "android.print.PrintManager",
+   "android.telecom.TelecomManager",
+   "android.telephony.TelephonyManager",
+   "android.transition.TransitionManager",
+   "android.view.ViewManager",
+   "android.view.WindowManager",
+   "android.view.accessibility.AccessibilityManager",
+   "android.view.accessibility.CaptioningManager",
+   "android.view.autofill.AutofillManager",
+   "android.view.inputmethod.InputMethodManager",
+   "android.view.textclassifier.TextClassificationManager"
+  ]
+ },
+ {
+  "package": "org.fossify.filemanager",
+  "file": "org.fossify.filemanager.apk",
+  "version": "1.6.5",
+  "version_code": 17,
+  "sha256": "ba653eade09420992b7d0168febf2bf2b7c0b5392c0c1199a5c2a752d20dc9f4",
+  "bytes": 10033818,
+  "signers": [
+   "affdb124d3f4720c2f98dbca9eacba0514fba4306e20a2786c861c3c0d6ff292"
+  ],
+  "origin": "F-Droid",
+  "signer_in_index": true,
+  "license": "GPL-3.0-only",
+  "source": "https://github.com/FossifyOrg/File-Manager",
+  "min_sdk": 26,
+  "target_sdk": 36,
+  "abis": [
+   "arm64-v8a",
+   "armeabi-v7a",
+   "x86",
+   "x86_64"
+  ],
+  "native": {
+   "libandroidx.graphics.path.so": 16384
+  },
+  "pages_16k": true,
+  "dex": 1,
+  "toolkit": [
+   "Compose",
+   "Kotlin"
+  ],
+  "components": {
+   "activity": 16,
+   "service": 1,
+   "receiver": 2,
+   "provider": 2
+  },
+  "permissions": [
+   "android.permission.MANAGE_EXTERNAL_STORAGE",
+   "android.permission.POST_NOTIFICATIONS",
+   "android.permission.READ_EXTERNAL_STORAGE",
+   "android.permission.REQUEST_INSTALL_PACKAGES",
+   "android.permission.USE_FINGERPRINT",
+   "android.permission.WRITE_EXTERNAL_STORAGE",
+   "org.fossify.android.permission.WRITE_GLOBAL_SETTINGS"
+  ],
+  "features": [],
+  "managers": [
+   "android.accounts.AccountManager",
+   "android.app.ActivityManager",
+   "android.app.AppOpsManager",
+   "android.app.FragmentManager",
+   "android.app.KeyguardManager",
+   "android.app.LocaleManager",
+   "android.app.NotificationManager",
+   "android.app.SearchManager",
+   "android.app.UiModeManager",
+   "android.app.role.RoleManager",
+   "android.app.usage.StorageStatsManager",
+   "android.content.ClipboardManager",
+   "android.content.pm.PackageManager",
+   "android.content.pm.ShortcutManager",
+   "android.content.res.AssetManager",
+   "android.hardware.biometrics.BiometricManager",
+   "android.hardware.fingerprint.FingerprintManager",
+   "android.hardware.usb.UsbManager",
+   "android.location.LocationManager",
+   "android.media.AudioManager",
+   "android.media.RingtoneManager",
+   "android.net.ConnectivityManager",
+   "android.os.PowerManager",
+   "android.os.UserManager",
+   "android.os.storage.StorageManager",
+   "android.print.PrintManager",
+   "android.telecom.TelecomManager",
+   "android.transition.TransitionManager",
+   "android.view.ViewManager",
+   "android.view.WindowManager",
+   "android.view.accessibility.AccessibilityManager",
+   "android.view.autofill.AutofillManager",
+   "android.view.inputmethod.InputMethodManager",
+   "android.view.textclassifier.TextClassificationManager"
+  ]
+ },
+ {
+  "package": "org.fossify.calendar",
+  "file": "org.fossify.calendar.apk",
+  "version": "1.12.2",
+  "version_code": 25,
+  "sha256": "2825816d0a972bd85eb289e556221293fadecfd3179a4a2531bde6f89c6f0238",
+  "bytes": 8228441,
+  "signers": [
+   "affdb124d3f4720c2f98dbca9eacba0514fba4306e20a2786c861c3c0d6ff292"
+  ],
+  "origin": "F-Droid",
+  "signer_in_index": true,
+  "license": "GPL-3.0-only",
+  "source": "https://github.com/FossifyOrg/Calendar",
+  "min_sdk": 26,
+  "target_sdk": 36,
+  "abis": [
+   "arm64-v8a",
+   "armeabi-v7a",
+   "x86",
+   "x86_64"
+  ],
+  "native": {
+   "libandroidx.graphics.path.so": 16384
+  },
+  "pages_16k": true,
+  "dex": 1,
+  "toolkit": [
+   "Compose",
+   "Kotlin"
+  ],
+  "components": {
+   "activity": 20,
+   "service": 8,
+   "receiver": 13,
+   "provider": 2
+  },
+  "permissions": [
+   "android.permission.FOREGROUND_SERVICE",
+   "android.permission.POST_NOTIFICATIONS",
+   "android.permission.READ_CALENDAR",
+   "android.permission.READ_CONTACTS",
+   "android.permission.READ_EXTERNAL_STORAGE",
+   "android.permission.RECEIVE_BOOT_COMPLETED",
+   "android.permission.SCHEDULE_EXACT_ALARM",
+   "android.permission.USE_EXACT_ALARM",
+   "android.permission.VIBRATE",
+   "android.permission.WAKE_LOCK",
+   "android.permission.WRITE_CALENDAR",
+   "android.permission.WRITE_EXTERNAL_STORAGE",
+   "org.fossify.android.permission.WRITE_GLOBAL_SETTINGS"
+  ],
+  "features": [],
+  "managers": [
+   "android.accounts.AccountManager",
+   "android.app.ActivityManager",
+   "android.app.AlarmManager",
+   "android.app.AppOpsManager",
+   "android.app.FragmentManager",
+   "android.app.KeyguardManager",
+   "android.app.LocaleManager",
+   "android.app.NotificationManager",
+   "android.app.SearchManager",
+   "android.app.UiModeManager",
+   "android.app.role.RoleManager",
+   "android.appwidget.AppWidgetManager",
+   "android.content.ClipboardManager",
+   "android.content.pm.PackageManager",
+   "android.content.pm.ShortcutManager",
+   "android.content.res.AssetManager",
+   "android.hardware.biometrics.BiometricManager",
+   "android.hardware.fingerprint.FingerprintManager",
+   "android.hardware.usb.UsbManager",
+   "android.location.LocationManager",
+   "android.media.AudioManager",
+   "android.media.RingtoneManager",
+   "android.net.ConnectivityManager",
+   "android.os.PowerManager",
+   "android.os.UserManager",
+   "android.print.PrintManager",
+   "android.telecom.TelecomManager",
+   "android.view.ViewManager",
+   "android.view.WindowManager",
+   "android.view.accessibility.AccessibilityManager",
+   "android.view.autofill.AutofillManager",
+   "android.view.inputmethod.InputMethodManager",
+   "android.view.textclassifier.TextClassificationManager"
+  ]
+ }
+]

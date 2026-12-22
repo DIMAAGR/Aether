@@ -512,3 +512,26 @@ fn config_reads_are_scoped_and_generation_is_optional() {
         reply_entries(&second.bytes)[GENERATION_INDEX]
     );
 }
+
+#[test]
+fn the_device_identity_lasts_as_long_as_the_data() {
+    let read = |volume: [u8; 16], package: &str| {
+        let mut owner = authority(&[], false);
+        owner.secure = table::store(&[]);
+        owner.identify(&volume, package);
+        let parcel = request(AUTHORITY, "GET_secure", ANDROID_ID, false);
+        let reply = owner.answer(&call(CALL, UID, &parcel, &[]));
+        assert_eq!(status(&reply), 0);
+        String::from_utf16(owner.secure.get(ANDROID_ID).unwrap()).unwrap()
+    };
+    let first = read([7; 16], "one.app");
+    assert_eq!(first.len(), 16);
+    assert!(
+        first
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    );
+    assert_eq!(read([7; 16], "one.app"), first);
+    assert_ne!(read([8; 16], "one.app"), first);
+    assert_ne!(read([7; 16], "other.app"), first);
+}

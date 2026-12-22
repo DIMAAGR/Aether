@@ -2,6 +2,7 @@
 //! gets what the app itself sends, and so does one its manifest declares.
 //! No other sender exists in the session.
 use super::*;
+use crate::android::binder::bundle::{self, PrivateExtras, Reply};
 
 const REGISTER: u32 = 19;
 const UNREGISTER: u32 = 20;
@@ -9,6 +10,38 @@ const SEND: u32 = 22;
 const SCHEDULE_RECEIVER: u32 = 1;
 const SCHEDULE_REGISTERED: u32 = 14;
 const MAX_RECEIVERS: usize = 1000;
+
+const BATTERY_CHANGED: &str = "android.intent.action.BATTERY_CHANGED";
+
+/// The one sticky broadcast that reaches an app here. It says the same as
+/// `BatteryManager` and `PowerManager`: a full battery on AC power.
+fn battery() -> io::Result<Intent> {
+    const FLAGS: i32 = 0x6000_0010; // as the reference sends it
+    let units: Vec<u16> = "Li-ion".encode_utf16().collect();
+    let mut extras = Writer::default();
+    bundle::write(
+        &mut extras,
+        vec![
+            ("status", Reply::Integer(5)), // BATTERY_STATUS_FULL
+            ("health", Reply::Integer(2)), // BATTERY_HEALTH_GOOD
+            ("present", Reply::Boolean(true)),
+            ("level", Reply::Integer(100)),
+            ("scale", Reply::Integer(100)),
+            ("battery_low", Reply::Boolean(false)),
+            ("plugged", Reply::Integer(1)), // BATTERY_PLUGGED_AC
+            ("voltage", Reply::Integer(5000)),
+            ("temperature", Reply::Integer(250)),
+            ("technology", Reply::String(Some(&units))),
+        ],
+    );
+    Ok(Intent {
+        action: Some(BATTERY_CHANGED.into()),
+        flags: FLAGS,
+        content_user_hint: -2,
+        extras: PrivateExtras::read(&mut Reader::new(&extras.bytes))?,
+        ..Default::default()
+    })
+}
 
 pub(super) fn answers(code: u32) -> bool {
     matches!(code, REGISTER | UNREGISTER | SEND)
@@ -146,6 +179,11 @@ impl<A: App> ActivityAuthority<'_, A> {
             return Err(invalid());
         }
         let filter = Filter::read(request, receiver.unwrap_or_default())?;
+        let sticky = !filter.data
+            && filter
+                .actions
+                .iter()
+                .any(|action| action == BATTERY_CHANGED);
         if receiver.is_some() {
             if self.broadcasts.0.len() >= MAX_RECEIVERS {
                 return Err(Refusal::Exception(
@@ -156,9 +194,37 @@ impl<A: App> ActivityAuthority<'_, A> {
             self.services.hold(self.app, filter.receiver)?;
             self.broadcasts.0.push(filter);
         }
-        // No sticky broadcast was ever sent in this session.
-        reply.i32(0);
-        Ok(())
+        if !sticky {
+            reply.i32(0);
+            return Ok(());
+        }
+        let battery = battery().map_err(malformed)?;
+        reply.i32(1);
+        battery.write(reply);
+        // A receiver also gets it, besides the answer of the registration.
+        match receiver {
+            Some(receiver) => self.send_registered(receiver, &battery, true),
+            None => Ok(()),
+        }
+    }
+
+    fn send_registered(
+        &mut self,
+        receiver: u32,
+        intent: &Intent,
+        sticky: bool,
+    ) -> Result<(), Refusal> {
+        let mut w = Writer::default();
+        let mut objects = Vec::new();
+        w.interface(bind::DESCRIPTOR);
+        w.handle(&mut objects, receiver);
+        w.i32(1);
+        intent.write(&mut w);
+        // Result code, data and extras. Not ordered, and the app does not
+        // confirm the delivery.
+        w.i32(0).i32(-1).i32(0).i32(0).i32(i32::from(sticky)).i32(1);
+        w.i32(0).i32(PROCESS_STATE_TOP).i32(-1).i32(-1);
+        self.send(SCHEDULE_REGISTERED, Parcel::new(w.bytes, objects))
     }
 
     fn send_broadcast(&mut self, request: &mut Reader<'_>) -> Result<(), Refusal> {
@@ -222,17 +288,7 @@ impl<A: App> ActivityAuthority<'_, A> {
             .map(|filter| filter.receiver)
             .collect();
         for receiver in receivers {
-            let mut w = Writer::default();
-            let mut objects = Vec::new();
-            w.interface(bind::DESCRIPTOR);
-            w.handle(&mut objects, receiver);
-            w.i32(1);
-            intent.write(&mut w);
-            // Result code, data and extras. Not ordered nor sticky, and the
-            // app does not confirm the delivery.
-            w.i32(0).i32(-1).i32(0).i32(0).i32(0).i32(1);
-            w.i32(0).i32(PROCESS_STATE_TOP).i32(-1).i32(-1);
-            self.send(SCHEDULE_REGISTERED, Parcel::new(w.bytes, objects))?;
+            self.send_registered(receiver, intent, false)?;
         }
         for info in declared {
             let class = info.component.item.name.clone().unwrap_or_default();

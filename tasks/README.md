@@ -408,6 +408,7 @@ Direção aprovada no [ADR 017](../docs/decisions/decisoes.md#adr-017--cinco-pil
 | AET-187 | [Compatibilidade com o ecossistema Google](187-ecossistema-google.md) | Planejada · depois do M07 | Encerramento do M07, AET-182 |
 | AET-188 | [Armazenamento compartilhado](188-armazenamento-compartilhado.md) | Em andamento | AET-172, AET-182 |
 | AET-189 | [Descritores que passam para o processo errado](189-descritores-herdados.md) | Concluída | AET-149 |
+| AET-190 | [Serviços do sistema que apps comuns pedem](190-servicos-pedidos-por-apps.md) | Concluída | AET-172 |
 
 ## Como fechar uma tarefa
 
