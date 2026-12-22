@@ -741,7 +741,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         }
         source = input
         input.resume()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self] in
             if let self, last == 0 { finish(false) }
         }
     }

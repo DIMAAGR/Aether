@@ -9,6 +9,7 @@
 #include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <pthread/qos.h>
 #include <pwd.h>
 #include <signal.h>
 #include <stdint.h>
@@ -16,6 +17,7 @@
 #include <stdlib.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 #include "../../fixtures/egl_probe/wire.h"
 #include "ops.h"
@@ -749,6 +751,8 @@ static int transfer(int fd, void *data, size_t left, int sending) {
 }
 
 static int serve(int channel) {
+    unsigned links = 0;
+    unsigned long long link_time = 0;
     int status = 7, size = 1 << 20;
     // Larger than the default 8 KiB of the system. A smaller value only
     // costs more switches.
@@ -790,7 +794,9 @@ static int serve(int channel) {
                 handled = op == OP_HELLO && in32() == WIRE_REVISION && in_done() && answer(WIRE_REVISION);
                 greeted = handled;
             } else {
+                uint64_t before = op == OP_glLinkProgram ? clock_gettime_nsec_np(CLOCK_UPTIME_RAW) : 0;
                 handled = batch.context ? context_command(op) : display_command(op);
+                if (before) link_time += clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - before, ++links;
             }
             if (!handled) goto malformed;
             at += 8 + head[1];
@@ -803,6 +809,7 @@ static int serve(int channel) {
         }
     }
 malformed:
+    fprintf(stderr, "ANGLE: linked %u programs in %llu ms\n", links, link_time / 1000000);
     if (status) fprintf(stderr, "ANGLE: rejected request %u, EGL %#x\n", op, p_eglGetError());
     free(bytes);
     if (!select_objects(0, 0, 0)) status = status ? status : 6;
@@ -859,6 +866,10 @@ int main(int argc, char **argv) {
         if (!got) return 0;
         if (got != 1 || request != 'D') return 7;
     }
+    // Every frame of the window in front waits for this thread, and so does the
+    // Metal compiler, which works at the priority of whoever asks. At the
+    // default one a busy Mac could hold the first frame for over 20 seconds.
+    if (pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0)) return 5;
     int status = load();
     if (status) return status;
     if (channel < 0) return self_test();

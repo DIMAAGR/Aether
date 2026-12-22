@@ -136,7 +136,10 @@ fn observe(
     // offset, so an idle worker never wakes this thread.
     queue.change(guest.file().as_fd(), Some(GUEST))?;
     let start = Instant::now();
-    let startup = Duration::from_secs(25);
+    // A GLES app links dozens of programs before its first frame, once per
+    // installation: 8 seconds, and over 20 on a busy Mac. The window gives up
+    // first, at 60.
+    let startup = Duration::from_secs(65);
     if process::watch_child(&queue, &mut view.0, start, startup)?.is_some() {
         return Err(io::ErrorKind::NotConnected.into());
     }
