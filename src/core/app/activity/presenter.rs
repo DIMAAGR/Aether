@@ -416,7 +416,11 @@ fn supervision_result(
         .as_ref()
         .err()
         .map(ToString::to_string)
-        .filter(|text| text.starts_with(diagnostics::GuestLog::UNCAUGHT));
+        .filter(|text| text.starts_with(diagnostics::GuestLog::UNCAUGHT))
+        .or_else(|| {
+            let text = domain.as_ref().err()?.to_string();
+            text.starts_with(app_worker::KILLED).then_some(text)
+        });
     let failure = match (domain, window) {
         (Ok(()), Ok(())) => return Ok(()),
         (Err(error), Ok(())) => io::Error::new(error.kind(), format!("domínio: {error}")),

@@ -378,6 +378,29 @@ impl InitialActivity {
     }
 }
 
+/// The footprint an app may reach, in megabytes: half of this Mac. Java alone
+/// is bounded by the runtime; this also bounds native code. A test can only
+/// ask for less.
+fn memory_limit() -> io::Result<u32> {
+    let limit = (crate::platforms::memory_pressure::physical_memory()? / 2).max(2048);
+    let asked = std::env::var("AETHER_APP_MEMORY_MB")
+        .ok()
+        .and_then(|value| value.parse().ok());
+    Ok(asked.map_or(limit, |asked: u32| asked.clamp(256, limit)))
+}
+
+/// The words a killed app is reported with. The kernel ends it at the limit, so
+/// a peak below that has another cause.
+pub(super) const KILLED: &str = "encerrado pelo macOS";
+fn killed(peak: u64, limit: Option<u32>) -> String {
+    match limit {
+        Some(limit) if peak + 16 >= u64::from(limit) => {
+            format!("{KILLED} ao passar do limite de {limit} MB de memória")
+        }
+        _ => format!("{KILLED} com SIGKILL, com pico de {peak} MB de memória"),
+    }
+}
+
 // Consumed on spawn. The identity and sequence come from the same spec as
 // the inherited channels and command environment.
 struct PreparedWorker {
@@ -393,6 +416,7 @@ impl PreparedWorker {
     }
     fn spawn_observed(mut self, record: Option<&Record>) -> io::Result<Worker> {
         let before = record.map(|_| uptime_ns()).transpose()?;
+        process::limit_memory(&mut self.command, memory_limit()?)?;
         let child = self.command.spawn().map_err(|error| {
             io::Error::new(
                 error.kind(),
@@ -737,8 +761,22 @@ impl Worker {
         let drained =
             start.serve_visual(connect, app, compositor_timeout, drain_timeout, |finish| {
                 self.release_activity(|input| ready(pid, finish, input))
-            })?;
-        self.stop_after_drain(drained)
+            });
+        match drained {
+            Ok(drained) => self.stop_after_drain(drained),
+            Err(error) => Err(self.explain(error)),
+        }
+    }
+
+    /// The channels close when the app dies. Say so when macOS killed it.
+    fn explain(&self, error: io::Error) -> io::Error {
+        if error.kind() != io::ErrorKind::NotConnected {
+            return error;
+        }
+        let Some(peak) = process::killed_peak(&self.child.0, Duration::from_secs(1)) else {
+            return error;
+        };
+        io::Error::new(error.kind(), killed(peak, memory_limit().ok()))
     }
 }
 
@@ -837,6 +875,59 @@ mod tests {
             sequence,
             app: VisualFixture::Counter.app(),
         }
+    }
+
+    #[test]
+    fn a_killed_app_is_explained_and_other_endings_are_not() -> io::Result<()> {
+        let lost = || io::Error::from(io::ErrorKind::NotConnected);
+        let plain = lost().to_string();
+        for (signal, explained) in [(None, false), (Some(libc::SIGTERM), false), (Some(9), true)] {
+            let worker = sleeper(12).spawn()?;
+            if let Some(signal) = signal {
+                // SAFETY: this test owns the child and has not reaped it.
+                assert_eq!(unsafe { libc::kill(worker.child.0.id() as i32, signal) }, 0);
+            }
+            let error = worker.explain(lost());
+            assert_eq!(error.kind(), io::ErrorKind::NotConnected);
+            if explained {
+                assert!(error.to_string().starts_with(KILLED), "{error}");
+                assert!(error.to_string().contains("com SIGKILL"), "{error}");
+            } else {
+                assert_eq!(error.to_string(), plain);
+            }
+        }
+        assert!(killed(2048, Some(2048)).contains("limite de 2048 MB"));
+        assert!(killed(100, Some(2048)).contains("pico de 100 MB"));
+        Ok(())
+    }
+
+    #[test]
+    fn the_memory_limit_ends_a_program_and_keeps_its_command() -> io::Result<()> {
+        // Doubles a string until macOS ends it, unless it stops at `most`.
+        let run = |most: u32| {
+            let mut command = Command::new("/usr/bin/perl");
+            command
+                .env_clear()
+                .env("WORD", "kept")
+                .current_dir("/usr")
+                .args(["-e", "use Cwd; print \"$ENV{WORD} \".getcwd; my @a; for my $i (1..$ARGV[0]) { push @a, chr(65+$i%26) x (1<<20) }"])
+                .arg(most.to_string())
+                .stdout(Stdio::piped());
+            process::limit_memory(&mut command, 256)?;
+            let output = command.spawn()?.wait_with_output()?;
+            Ok::<_, io::Error>((output.status, output.stdout))
+        };
+        let (status, text) = run(20)?;
+        assert!(status.success(), "{status}");
+        assert_eq!(text, b"kept /usr");
+        assert_eq!(run(600)?.0.signal(), Some(libc::SIGKILL));
+        let mut absent = Command::new("/nonexistent/program");
+        process::limit_memory(&mut absent, 256)?;
+        assert_eq!(
+            absent.spawn().err().map(|e| e.kind()),
+            Some(io::ErrorKind::NotFound)
+        );
+        Ok(())
     }
 
     #[test]
