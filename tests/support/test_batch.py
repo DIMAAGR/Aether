@@ -56,6 +56,20 @@ class Storage(unittest.TestCase):
             (paths[-1] / "results.jsonl").write_text('{"name":"v6-input","status":"APPROVED"}\n')
             self.assertEqual(store.failures(root), [])
 
+    def test_a_script_batch_rotates_when_it_ends(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            made = [root / "suites/aet-137" / f"20261222-1000{i:02}-clicks" for i in range(store.LIMIT + 3)]
+            for i, path in enumerate(made):
+                path.mkdir(parents=True)
+                (path / "one.log").write_text("x")
+                store.close(path)
+                self.assertTrue(store.finished(path))
+                self.assertLessEqual(len(store.runs(root)), store.LIMIT)
+            self.assertEqual(store.failures(root), [])
+            store.close(root / "suites/aet-137/20261222-120000-never-made")
+            self.assertEqual(len(store.runs(root)), store.LIMIT)
+
     def test_only_terminal_sessions_migrate(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder).resolve()

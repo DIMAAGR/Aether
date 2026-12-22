@@ -1,0 +1,337 @@
+# AET-187 — Compatibilidade com o ecossistema Google
+
+**Estado** · Planejada · começa depois do encerramento integral do M07. Pedido do mantenedor em 22/12/2026.
+
+**Relacionadas** · [AET-182](182-configuracoes-android.md), [ADR 092](../docs/decisions/decisoes.md), [quadro](README.md).
+
+## Início
+
+A investigação não começou. Nada desta campanha entra no M07 nem reduz os critérios dele. A distribuição entre um marco próprio e os marcos M08 a M16 é a primeira decisão da fase 2.
+
+Ordem ao iniciar:
+
+1. Levantamento técnico da seção 1, com fonte por afirmação.
+2. Comparação dos três caminhos da seção 2 e ADR com a escolha.
+3. Tarefas, dependências, riscos e critérios mensuráveis, conforme a seção 9.
+4. Linha de base da seção 7 antes de qualquer serviço Google.
+5. Implementação.
+
+Limites já dados pelo mantenedor: sem falsificar certificação, identidade, assinatura ou integridade. Sem distribuir componente proprietário sem autorização. Sem contas pessoais em teste sem autorização explícita. Sem credencial, token ou dado privado nas evidências.
+
+## Pedido do mantenedor, na íntegra
+
+Após a conclusão integral do M07, quero iniciar uma campanha estratégica de compatibilidade com o ecossistema Google no Aether.
+
+O objetivo de longo prazo é executar os aplicativos Android oficiais do Google e oferecer compatibilidade com os contratos do Google Play Services utilizados por aplicativos de terceiros, preservando a arquitetura QGK, o QuickCore e a execução nativa sobre o macOS.
+
+Não interrompa nem reduza os critérios de conclusão do M07 para antecipar essa campanha.
+
+### 1. Investigação e planejamento
+
+Antes de implementar qualquer coisa, investigue profundamente:
+
+- Google Mobile Services (GMS).
+- Google Play Services (GmsCore).
+- Google Services Framework (GSF).
+- Google Play Store.
+- Google Account Manager e AccountManager.
+- microG e seus componentes.
+- Firebase Cloud Messaging.
+- Google Identity Services.
+- Google Maps SDK.
+- Fused Location Provider.
+- Google Play Billing.
+- Google Play Games Services.
+- Google Cast.
+- ML Kit.
+- Google Play Integrity.
+- Atualização e carregamento de módulos Dynamite.
+- Dependências de WebView, Cronet e Chromium.
+- Dependências de Binder, ContentProviders, permissões, processos, serviços e armazenamento.
+- Dependências de hardware, certificação e serviços remotos.
+
+Consulte documentação oficial, código AOSP, projetos open source relevantes e evidências técnicas verificáveis.
+
+Separe claramente o que pode ser implementado localmente, o que exige infraestrutura externa, o que depende de licenciamento e o que exige certificação oficial.
+
+### 2. Estratégias de implementação
+
+Avalie tecnicamente três caminhos:
+
+1. Execução dos componentes originais do Google quando legalmente autorizada.
+2. Compatibilidade através do microG como provedor opcional.
+3. Implementação de contratos compatíveis diretamente em Rust, quando tecnicamente viável e justificável.
+
+Considere uma composição híbrida quando apresentar benefícios mensuráveis.
+
+Não assuma antecipadamente que uma dessas alternativas é a melhor. Compare cobertura, manutenção, desempenho, memória, segurança, privacidade e compatibilidade.
+
+Não implemente falsificação de certificação, identidade, assinaturas, resultados de integridade ou mecanismos para contornar verificações de segurança.
+
+Não distribua componentes proprietários sem autorização.
+
+### 3. Integração com o QGK
+
+Essa campanha deve servir também como uma prova real da arquitetura QGK em larga escala.
+
+Investigue e implemente, quando aplicável:
+
+- Ativação de capacidades sob demanda.
+- Compartilhamento de serviços entre aplicativos.
+- Uma única instância por ambiente quando o contrato permitir.
+- Concessões independentes por consumidor.
+- Inicialização concorrente sem duplicação de trabalho.
+- Cancelamento individual de solicitações.
+- Recuperação após falhas.
+- Revogação de capacidades.
+- Controle de gerações.
+- Liberação de recursos ociosos.
+- Execução direta após o acoplamento.
+- Isolamento de dados, contas, permissões e sessões.
+- Ausência de processos adicionais desnecessários.
+
+Um aplicativo que não utiliza serviços Google não deve pagar o custo de inicialização dessa infraestrutura.
+
+Um aplicativo que utiliza apenas uma capacidade Google não deve provocar automaticamente a inicialização de todos os demais serviços, salvo dependência real demonstrada.
+
+Não crie um segundo SystemServer monolítico dentro do Aether.
+
+Preserve o QuickCore como autoridade de composição, admissão e supervisão.
+
+### 4. Aplicativos oficiais Google
+
+Crie uma matriz de compatibilidade específica para o ecossistema Google.
+
+Comece pela seguinte lista, investigando também outros aplicativos oficiais disponíveis no Android.
+
+#### Grupo A — Aplicativos básicos
+
+- Google Calculator
+- Google Clock
+- Google Calendar
+- Google Contacts
+- Google Keep
+- Files by Google
+- Google Tasks
+- Google Translate
+- Google Authenticator
+- Gboard
+
+#### Grupo B — Produtividade e armazenamento
+
+- Gmail
+- Google Drive
+- Google Docs
+- Google Sheets
+- Google Slides
+- Google Photos
+- Google One
+- Google Classroom
+- Google Chat
+- Google News
+
+#### Grupo C — Multimídia
+
+- YouTube
+- YouTube Music
+- YouTube Studio
+- YouTube Kids
+- Google TV
+- Google Play Books
+- Google Arts & Culture
+
+#### Grupo D — Navegação e localização
+
+- Google Maps
+- Google Maps Go
+- Google Earth
+- Waze
+- Google Street View, quando aplicável
+
+#### Grupo E — Navegação web e inteligência artificial
+
+- Google Chrome
+- Google Search
+- Gemini
+- Google Lens
+- Google Assistant, quando disponível
+- NotebookLM
+
+#### Grupo F — Comunicação e dispositivos
+
+- Google Meet
+- Google Messages
+- Google Phone
+- Google Home
+- Google Find Hub
+- Google Fit
+- Fitbit
+- Android Auto
+
+#### Grupo G — Infraestrutura e serviços
+
+- Google Play Services
+- Google Services Framework
+- Google Play Store
+- Google Play Games
+- Google Wallet
+- Android System WebView
+
+Verifique disponibilidade, manutenção e existência atual de cada aplicativo antes de incluí-lo definitivamente.
+
+Classifique separadamente funcionalidades que dependem de hardware ausente, telefonia, NFC, certificação, DRM ou infraestrutura proprietária.
+
+A lista não é um limite. O objetivo é construir um inventário abrangente dos aplicativos Android oficiais do Google.
+
+### 5. Compatibilidade por contrato
+
+Não desenvolva soluções específicas para fazer um único APK funcionar.
+
+Cada aplicativo deve ser utilizado como instrumento para descobrir contratos Android ausentes ou incompletos.
+
+Para cada incompatibilidade:
+
+1. Identifique a causa raiz.
+2. Identifique o contrato Android ou Google envolvido.
+3. Determine o proprietário correto da implementação.
+4. Investigue o comportamento de referência.
+5. Implemente uma solução reutilizável.
+6. Crie fixtures independentes.
+7. Valide controles positivos e negativos.
+8. Verifique quais outros aplicativos foram beneficiados.
+9. Atualize a matriz de compatibilidade.
+
+Não utilize condições por nome de pacote para mascarar incompatibilidades.
+
+Não considere um aplicativo compatível apenas porque abriu sua primeira Activity.
+
+### 6. Aether Settings
+
+Integre as capacidades administrativas aplicáveis ao Aether Settings.
+
+Investigue a necessidade de uma seção Google Services contendo:
+
+- Provedor de serviços.
+- Ativação e desativação.
+- Gerenciamento de contas.
+- Aplicativos autorizados.
+- Sincronização.
+- Notificações push.
+- Localização.
+- Armazenamento e cache.
+- Serviços em execução.
+- Consumo de recursos.
+- Diagnóstico de compatibilidade.
+- Capacidades disponíveis e indisponíveis.
+- Remoção de contas e dados.
+
+Toda configuração deve possuir equivalência na CLI e utilizar o mesmo Core.
+
+Não duplique regras de negócio na interface.
+
+### 7. Desempenho e compartilhamento
+
+Estabeleça uma linha de base antes de introduzir os serviços Google.
+
+Meça:
+
+- Inicialização fria e quente.
+- Tempo até o primeiro quadro.
+- Latência de entrada p50, p95 e p99.
+- Memória privada e compartilhada.
+- Consumo incremental por aplicativo.
+- CPU em repouso.
+- Quantidade de processos e threads.
+- Tráfego IPC.
+- Tempo de ativação de cada serviço.
+- Tempo de recuperação após falhas.
+- Recursos mantidos após o encerramento.
+
+Execute cenários com 1, 2, 5 e 10 aplicativos simultâneos, conforme a capacidade do equipamento.
+
+Compare cenários com serviços Google ausentes, disponíveis, ativados e compartilhados.
+
+Demonstre com evidências que o compartilhamento realmente ocorre.
+
+Não aceite regressões silenciosas nos aplicativos que independem do ecossistema Google.
+
+Considere permanentemente as limitações do MacBook M3 com 8 GB de RAM.
+
+### 8. Segurança e privacidade
+
+Preserve:
+
+- Isolamento entre aplicativos.
+- Autorização explícita.
+- Proteção de credenciais.
+- Integridade dos componentes.
+- Separação entre contas.
+- Permissões por consumidor.
+- Revogação de acesso.
+- Proteção dos dados persistentes.
+- W^X e restrições do hospedeiro.
+
+Não utilize minhas contas pessoais para testes sem autorização explícita.
+
+Não registre credenciais, tokens ou informações privadas nas evidências.
+
+### 9. Roadmap e organização
+
+Investigue a criação de uma campanha transversal iniciada após o M07, provisoriamente chamada Google Ecosystem Compatibility.
+
+Avalie se deve existir um marco intermediário M07.5 ou se as entregas devem ser distribuídas entre M08 e M16, respeitando o ADR 092 e evitando duplicação de responsabilidades.
+
+Antes da implementação:
+
+- Revise todo o roadmap existente.
+- Identifique tarefas já planejadas que atendem ao ecossistema Google.
+- Crie as tarefas oficiais ausentes.
+- Defina dependências e ordem de implementação.
+- Atualize ADRs quando necessário.
+- Atualize o grafo de dependências.
+- Atualize a matriz de riscos.
+- Defina critérios de aceite mensuráveis.
+- Organize aplicativos por complexidade e dependências compartilhadas.
+
+Priorize contratos que desbloqueiem o maior número de aplicativos, incluindo aplicativos de terceiros.
+
+Não transforme a compatibilidade integral com todos os aplicativos Google em um bloqueio artificial para os demais marcos.
+
+### 10. Execução obrigatória
+
+Siga integralmente o AGENTS.md, RULES.md e os ADRs vigentes.
+
+É OBRIGATÓRIO utilizar RTK e Context Mode MCP durante toda a campanha, inclusive em subagentes e após compactações.
+
+- ctx_resume ao iniciar ou retomar.
+- ctx_search antes de investigações por leitura direta.
+- ctx_execute e ctx_batch para processamento de grandes volumes.
+- RTK em todos os comandos compatíveis.
+- evidence-run para builds, testes, auditorias e benchmarks.
+- Auditoria de utilização das ferramentas ao concluir cada lote.
+
+Se alguma dessas ferramentas falhar, investigue e restabeleça seu funcionamento antes de prosseguir com as operações dependentes.
+
+Respeite as cinco fases da campanha:
+
+1. Investigação profunda.
+2. Planejamento integral.
+3. Implementação integral.
+4. Validação em lote.
+5. Consolidação e continuidade.
+
+Não execute uma bateria completa a cada pequena alteração.
+
+Não enfraqueça testes existentes.
+
+Preserve a rastreabilidade das evidências, o versionamento por build e a continuidade entre sessões.
+
+### Objetivo final
+
+Quero que o Aether seja capaz de executar aplicativos Android que dependem do ecossistema Google mantendo sua própria arquitetura, independência do Android tradicional, baixo consumo de recursos e integração nativa com o macOS.
+
+A compatibilidade com aplicativos Google deve ampliar a compatibilidade geral do Aether.
+
+O Google Services deve ser uma infraestrutura opcional, modular, compartilhável, mensurável e orientada à demanda, respeitando os contratos reais e os limites de segurança de cada serviço.
+
+Comece pelo levantamento técnico e pelo planejamento completo. Não presuma compatibilidade sem evidências e não abandone os objetivos arquiteturais do Aether para fazer um aplicativo específico funcionar.

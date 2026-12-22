@@ -1,5 +1,6 @@
 """Storage for disposable test outputs only. Installations and caches live outside."""
 from datetime import datetime, timezone
+import atexit
 import errno
 import fcntl
 import json
@@ -129,6 +130,25 @@ def prune(root, completed=None):
         for old in trash.iterdir():
             if DATED.fullmatch(old.name) and old.is_dir() and not old.is_symlink():
                 discard(old)
+
+
+def close(directory):
+    """Mark the end of a batch made by a script, passed or not, and apply the limits."""
+    if not directory.is_dir():
+        return
+    (directory / "results.jsonl").touch()
+    (directory / "events.jsonl").write_text('{"done": true}\n')
+    root = directory.parents[2]
+    try:
+        prune(root)
+        prune_sessions(root)
+    except (OSError, ValueError) as exc:
+        print("Retenção pendente", exc, file=sys.stderr)
+
+
+def rotate(directory):
+    """Close this batch when the script that makes it exits."""
+    atexit.register(close, directory)
 
 
 def complete(directory):

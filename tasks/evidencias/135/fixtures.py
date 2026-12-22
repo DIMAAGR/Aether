@@ -10,6 +10,7 @@ import time
 root = Path(__file__).resolve().parents[3]
 sys.path[:0] = [str(root / p) for p in ("tests/differential", "tests/support", "tasks/evidencias/172")]
 import container_campaign as campaign
+import suite_store
 from compat_sources import checked
 from idle import window
 
@@ -17,6 +18,7 @@ if sys.argv[1:]:
     campaign.CLI = Path(sys.argv[1]).resolve()
 FATAL = re.compile(r"SIGABRT|Fatal signal|FATAL EXCEPTION|JNI DETECTED ERROR")
 out = root / "target/differential/suites/aet-135" / f"{time.strftime('%Y%m%d-%H%M%S')}-client-fixtures"
+suite_store.rotate(out)
 out.parent.mkdir(parents=True, exist_ok=True)
 with campaign.home(out) as user, window(3, 900):
     for app in ("hello", "input", "layout"):

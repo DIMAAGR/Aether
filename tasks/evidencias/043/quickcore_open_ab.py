@@ -15,6 +15,7 @@ import time
 root = Path(__file__).resolve().parents[3]
 sys.path[:0] = [str(root / p) for p in ("tests/differential", "tests/support", "tasks/evidencias/172")]
 import container_campaign as campaign
+import suite_store
 from compat_sources import checked
 from idle import wait_idle, window
 
@@ -23,6 +24,7 @@ pairs = int(sys.argv[3]) if sys.argv[3:] else 6
 campaign.CLI = builds["before"]
 NAMES = ("CLI → Metal", "serviços até spawn", "processo e ART até attach", "vínculo até finishAttach", "pico físico (MiB)")
 out = root / "target/differential/suites/aet-043" / f"{time.strftime('%Y%m%d-%H%M%S')}-quickcore-open-ab"
+suite_store.rotate(out)
 out.mkdir(parents=True)
 rows = {kind: {name: [] for name in NAMES} for kind in builds}
 

@@ -14,6 +14,7 @@ import time
 root = Path(__file__).resolve().parents[3]
 sys.path[:0] = [str(root / p) for p in ("tests/differential", "tests/support", "tasks/evidencias/172", "tasks/evidencias/134")]
 import container_campaign as campaign
+import suite_store
 import guest_profile as profile
 from compat_sources import checked
 from idle import window
@@ -21,6 +22,7 @@ from idle import window
 campaign.CLI = Path(sys.argv[1]).resolve()
 kinds = sys.argv[2:] or ["start", "click"]
 out = root / "target/differential/suites/aet-043" / f"{time.strftime('%Y%m%d-%H%M%S')}-quickcore-profile"
+suite_store.rotate(out)
 out.mkdir(parents=True)
 
 

@@ -13,6 +13,7 @@ import time
 root = Path(__file__).resolve().parents[3]
 sys.path[:0] = [str(root / p) for p in ("tests/differential", "tests/support", "tasks/evidencias/172")]
 import container_campaign as campaign
+import suite_store
 from compat_sources import checked
 from idle import window
 
@@ -21,6 +22,7 @@ if sys.argv[1:]:
 volumes = int(sys.argv[2]) if sys.argv[2:] else 3
 again = int(sys.argv[3]) if sys.argv[3:] else 5
 out = root / "target/differential/suites/aet-043" / f"{time.strftime('%Y%m%d-%H%M%S')}-quickcore-open"
+suite_store.rotate(out)
 out.parent.mkdir(parents=True, exist_ok=True)
 out.mkdir()
 

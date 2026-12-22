@@ -19,6 +19,7 @@ root = Path(__file__).resolve().parents[3]
 sys.path[:0] = [str(root / p) for p in ("tests/differential", "tests/support", "tasks/evidencias/172")]
 import builds
 import container_campaign as campaign
+import suite_store
 from compat_sources import checked
 from idle import window
 
@@ -27,6 +28,7 @@ pairs = int(sys.argv[3]) if sys.argv[3:] else 2
 regime = sys.argv[4] if sys.argv[4:] else "systemserver"
 FATAL = re.compile(r"SIGABRT|Fatal signal|FATAL EXCEPTION|JNI DETECTED ERROR")
 out = root / "target/differential/suites/aet-135" / f"{time.strftime('%Y%m%d-%H%M%S')}-client-pair"
+suite_store.rotate(out)
 out.parent.mkdir(parents=True, exist_ok=True)
 
 

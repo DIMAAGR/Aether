@@ -12,6 +12,7 @@ import time
 root = Path(__file__).resolve().parents[3]
 sys.path[:0] = [str(root / p) for p in ("tests/differential", "tests/support", "tasks/evidencias/172")]
 import container_campaign as campaign
+import suite_store
 from compat_sources import checked
 from idle import window
 
@@ -22,6 +23,7 @@ FAULTS = {"certificate": [169, 11, 114, 11, 169], "removed": [169, 11, 114, 11],
           "start": [169, 11, 114, 11, 169, 140]}
 DESCRIPTOR = 0x5F4E5446
 out = root / "target/differential/suites/aet-135" / f"{time.strftime('%Y%m%d-%H%M%S')}-launch-refusals"
+suite_store.rotate(out)
 out.parent.mkdir(parents=True, exist_ok=True)
 
 

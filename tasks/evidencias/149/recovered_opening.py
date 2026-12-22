@@ -12,6 +12,7 @@ import time
 root = Path(__file__).resolve().parents[3]
 sys.path[:0] = [str(root / p) for p in ("tests/differential", "tests/support", "tasks/evidencias/172")]
 import container_campaign as campaign
+import suite_store
 from compat_sources import checked
 from idle import window
 
@@ -20,6 +21,7 @@ if sys.argv[1:]:
 FATAL = re.compile(r"SIGABRT|Fatal signal|FATAL EXCEPTION|JNI DETECTED ERROR")
 RECOVERED = "package-cache: authenticated restrictions backup, original cold recovery"
 out = root / "target/differential/suites/aet-149" / f"{time.strftime('%Y%m%d-%H%M%S')}-recovered-opening"
+suite_store.rotate(out)
 out.parent.mkdir(parents=True, exist_ok=True)
 
 

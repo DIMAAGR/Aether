@@ -22,6 +22,7 @@ root = Path(__file__).resolve().parents[3]
 sys.path[:0] = [str(root / p) for p in ("tests/differential", "tests/support", "tasks/evidencias/172", "tasks/evidencias/135")]
 import builds
 import container_campaign as campaign
+import suite_store
 import counter_clicks
 from compat_sources import checked
 from idle import window
@@ -34,6 +35,7 @@ KINDS = {"spaced": ("300,700", clicks), "immediate": ("0,0", clicks), "rest": ("
 FATAL = re.compile(r"SIGABRT|Fatal signal|FATAL EXCEPTION|JNI DETECTED ERROR")
 lost = []
 out = root / "target/differential/suites/aet-137" / f"{time.strftime('%Y%m%d-%H%M%S')}-quickcore-clicks"
+suite_store.rotate(out)
 out.parent.mkdir(parents=True, exist_ok=True)
 
 

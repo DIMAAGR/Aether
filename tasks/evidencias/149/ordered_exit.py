@@ -17,6 +17,7 @@ import time
 root = Path(__file__).resolve().parents[3]
 sys.path[:0] = [str(root / p) for p in ("tests/differential", "tests/support", "tasks/evidencias/172")]
 import container_campaign as campaign
+import suite_store
 from compat_sources import checked
 from idle import window
 
@@ -30,6 +31,7 @@ CONTROLS = {
     "unmatched": ("wait 1000\nexpect 0 0 1080 600 zzzz\nclose\n", "script failure=timeout step=2"),
 }
 out = root / "target/differential/suites/aet-149" / f"{time.strftime('%Y%m%d-%H%M%S')}-ordered-exit"
+suite_store.rotate(out)
 out.parent.mkdir(parents=True, exist_ok=True)
 
 
