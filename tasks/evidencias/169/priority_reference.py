@@ -7,6 +7,9 @@ from probe_apk import ROOT, batch, instrument, suite_store
 
 SOURCE = ROOT / "tests/fixtures/quickcore/priority"
 PACKAGE = "dev.aether.probes.priority"
+LOWERED = (1, 9, 10, 13, 16, 19)
+# Nice that ART gives to Java priorities 1 to 4.
+JAVA = {1: 19, 2: 16, 3: 13, 4: 10}
 
 
 def add_library(run, tmp):
@@ -38,10 +41,15 @@ def validate(output):
         uid, tid, nice, java, groups = data.split(",", 4)
         states[key] = int(uid), int(tid), int(nice), int(java), groups
     if set(states) != {"creator", "before", "foreground", "child", "restored", "after",
-                       "managed", "managedChild", "managedRestored"}:
+                       "managed", "managedChild", "managedRestored",
+                       "raised", "raisedRestored", "javaRestored",
+                       *(f"lowered{nice}" for nice in LOWERED),
+                       *(f"loweredRestored{nice}" for nice in LOWERED),
+                       *(f"java{level}" for level in JAVA)}:
         raise ValueError("incomplete thread inventory")
     uid, worker, _, _, _ = states["before"]
-    expected = {"nativeForeground": -2, "nativeManaged": -2, "nativeRestored": 0}
+    expected = {"nativeForeground": -2, "nativeManaged": -2, "nativeRestored": 0,
+                **{f"nativeLowered{nice}": nice for nice in LOWERED}}
     if native.keys() != expected.keys():
         raise ValueError("incomplete native samples")
     for key, (child_uid, tid, nice, policy) in native.items():
@@ -58,6 +66,17 @@ def validate(output):
             or states["managedRestored"] != states["before"]
             or states["before"] != states["restored"] or states["creator"] != states["after"]):
         raise ValueError("unexpected priority or thread identity")
+    # The whole sample is compared: the request must not move the thread to
+    # another control group.
+    group = states["before"][4]
+    changes = {f"lowered{nice}": (nice, 5) for nice in LOWERED}
+    changes.update({f"java{level}": (nice, level) for level, nice in JAVA.items()}, raised=(-2, 5))
+    for key, (nice, java) in changes.items():
+        if states[key] != (uid, worker, nice, java, group):
+            raise ValueError(f"unexpected own-thread change: {key}")
+    for key in ("raisedRestored", "javaRestored", *(f"loweredRestored{nice}" for nice in LOWERED)):
+        if states[key] != states["before"]:
+            raise ValueError(f"own-thread change not restored: {key}")
 
 
 def collect(path):

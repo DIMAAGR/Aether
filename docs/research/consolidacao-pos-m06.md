@@ -129,17 +129,19 @@ As setas regulam aceite. A investigação e os testes isolados podem progredir e
 
 **Pré-requisito aberto da M00 (21/12/2026).** `tests/verify.sh` reprova na contagem, sem teste falhando: o `correctness.py` exige aprovados iguais aos planejados, e um `#[ignore]` no perfil padrão já basta. Medido pela frente do Studio: 776 aprovados de 776 executados, 796 planejados, 20 ignorados. O `owned_lookup_cost` já causava isso na `main` desde o build 44, pela leitura do código.
 
-Etapa 1, feita sem mudar a regra. Restam 6 dos 20:
+Resolvido sem mudar a regra e sem ADR. Nenhum dos 20 continua ignorado no perfil padrão:
 
 | Testes | Antes | Agora | O que mudou |
 | --- | --- | --- | --- |
 | `owned_lookup_cost` | 1 | 0 | A medição saiu do `cargo test`. A igualdade entre as buscas é teste comum |
 | `scene_wire`, `window_session`, `facades` | 13 | 0 | As linhas de captura usadas viraram fixtures em `tests/fixtures/quickcore/{scene,facades}`. Asserções iguais |
-| `activity/authority`, `package/authority` | 5 | 5 | Leem o manifesto do APK da calculadora, de terceiros |
-| `m03`, pinos do AppSearch | 1 | 1 | Bibliotecas da imagem provisionada |
+| `activity/authority`, `package/authority` | 5 | 0 | Manifesto sintético só com os componentes usados, lido pelo parser real. Linhas das duas capturas em `tests/fixtures/quickcore/activity`. Com `AETHER_LIST_APK`, os mesmos testes leem o APK real |
+| `m03`, pinos do AppSearch | 1 | 0 | Pinos, RELRO, recusa de bytes diferentes e recusa sem autoridade testados com uma biblioteca própria. Os bytes reais são conferidos pelo `prepare-appsearch.py` e a cada abertura gerenciada |
 
 Cada fixture guarda a origem e o SHA-256 do log completo, exceto as três de `facades`: duas são cópias do `captures.txt`, a terceira é um Parcel, e os testes conferem o digest delas. Nenhuma contém caminho ou usuário do Mac.
 
-Etapa 2, **proposta de ADR, ainda não aprovada**: lista nominal dos 6 testes que dependem de insumo local. O `correctness.py` relataria a lista à parte e recusaria qualquer ignorado fora dela. O encerramento exigiria os 6 aprovados com `--ignored` na máquina que tem os insumos. Até a decisão, a M00 continua reprovada na contagem. Descartado: aceitar qualquer ignorado ou esconder os testes atrás de uma feature.
+Resultado em 21/12, Mac ARM64: perfil padrão com 796 aprovados de 796 e nenhum ignorado (`103036.cm0CLWym`). Os cinco da calculadora também passam com o APK real, sha256 `7c5443c2…` (`103124.sog0jrGA`). Biblioteca com keystore: 892 aprovados e 16 ignorados, que não entram na contagem da M00 (`103058.dph89kux`). Clippy limpo nos dois perfis (`103025.udK7Yt5R`, `103042.SGu0ZrJk`). A M00 completa ainda precisa ser executada.
+
+O ADR com lista nominal deixou de ser necessário: seria uma exceção à regra para testes que não precisam dela.
 
 Para aceitar desempenho, intercalar controle e candidato no mesmo Mac em pelo menos dez sessões por regime. Publicar contagem, falhas, mediana, dispersão e p95. Separar provisionamento, frio, quente, clique imediato e janela estabilizada. Cronometrar até efeito visível confirmado, com e sem instrumentação. Relatar CPU exclusiva, GPU, memória, threads, FDs, wakeups e repouso por 30 s. Comparar comportamento no Android de referência e tempos somente em condições comparáveis. Exigir redução reproduzível do caminho pré-spawn e da latência interativa acima da variação do controle, sem regressão funcional, perda de entrada ou resíduo sem dono. Justificar cada dependência mantida com consumidor, custo e teste de retirada. 500 ms frio e 100 ms quente continuam aspiracionais. Resultados inconclusivos mantêm a frente aberta. Nenhuma pendência estrutural migra para o M07.

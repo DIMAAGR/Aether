@@ -1791,10 +1791,7 @@ fn private_extras_leave_the_authority_on_launch() {
 }
 
 fn calculator_plan() -> Start {
-    let path = std::env::var_os("AETHER_LIST_APK").unwrap();
-    let manifest = crate::android::package::inspect_file(std::path::Path::new(&path))
-        .unwrap()
-        .manifest;
+    let manifest = crate::android::package::inspection_for_tests::calculator();
     let mut plan = captured_start();
     let installed = &mut plan.packages.as_mut().unwrap().packages[0];
     installed.state.code_path = app_info::code_path(&manifest.package, &[1; 16], &[2; 16]);
@@ -1815,7 +1812,6 @@ fn calculator_plan() -> Start {
 }
 
 #[test]
-#[ignore = "requires the installed Calculator manifest"]
 fn private_extras_visit_only_the_same_app_after_draw() {
     let recorder = Recorder::default();
     let mut owner = ActivityAuthority::new(&recorder, calculator_plan());
@@ -1867,8 +1863,9 @@ fn private_extras_visit_only_the_same_app_after_draw() {
             request.interface(ACTIVITY_TASK_MANAGER).unwrap();
             owner.private_launch(call, &mut request)
         };
+        // An own Activity may cover its caller before the first frame.
         owner.window_drawn = false;
-        assert!(resolve(&owner, &call).is_err());
+        assert!(resolve(&owner, &call).is_ok());
         owner.window_drawn = true;
         let projected = resolve(&owner, &call)
             .unwrap_or_else(|Refusal::Exception(code, reason)| panic!("{class}: {code} {reason}"));
@@ -1919,7 +1916,6 @@ fn private_extras_visit_only_the_same_app_after_draw() {
 }
 
 #[test]
-#[ignore = "requires the installed Calculator manifest"]
 fn calculator_visits_restore_main_and_reject_late_callbacks_after_splash() {
     let recorder = Recorder::default();
     let mut owner = ActivityAuthority::new(&recorder, calculator_plan());
@@ -2058,11 +2054,9 @@ fn calculator_visits_restore_main_and_reject_late_callbacks_after_splash() {
 }
 
 #[test]
-#[ignore = "requires the G12.4am picker reference and installed Calculator"]
 fn calculator_resolves_a_second_private_launch_without_retiring_the_caller() {
-    let path = std::env::var_os("AETHER_PICKER_REFERENCE").expect("picker capture");
-    let raw = std::fs::read(path).unwrap();
-    let trace = String::from_utf8_lossy(&raw);
+    let trace =
+        include_str!("../../../../../tests/fixtures/quickcore/activity/calculator-picker.txt");
     let row = |id: &str| {
         let line = trace
             .lines()
@@ -2154,10 +2148,9 @@ fn calculator_resolves_a_second_private_launch_without_retiring_the_caller() {
 }
 
 #[test]
-#[ignore = "requires the G12.4ad Binder reference and installed Calculator"]
 fn calculator_handoff_uses_original_requests_and_separate_tokens() {
     let trace =
-        std::fs::read_to_string(std::env::var_os("AETHER_HANDOFF_REFERENCE").unwrap()).unwrap();
+        include_str!("../../../../../tests/fixtures/quickcore/activity/calculator-handoff.txt");
     let row = |id: u32| {
         let line = trace
             .lines()
@@ -2188,7 +2181,10 @@ fn calculator_handoff_uses_original_requests_and_separate_tokens() {
         parcel: &start.bytes,
         objects: &start.offsets,
     };
-    let rejected = |answer: Parcel| assert_ne!(Reader::new(&answer.bytes).i32().unwrap(), 0);
+    #[track_caller]
+    fn rejected(answer: Parcel) {
+        assert_ne!(Reader::new(&answer.bytes).i32().unwrap(), 0);
+    }
     let wrong = request(14, handoff::NEXT);
     let mut trailing = start.bytes.clone();
     trailing.extend_from_slice(&0i32.to_le_bytes());
@@ -2221,7 +2217,12 @@ fn calculator_handoff_uses_original_requests_and_separate_tokens() {
     owner.thread = Some(THREAD);
     assert!(recorder.sent.borrow().is_empty());
     assert_eq!(owner.answer(&call).bytes, [0; 8]);
-    rejected(owner.answer(&call));
+    // Another start waits for the first one. The capture has only one.
+    let sent = recorder.sent.borrow().len();
+    assert_eq!(owner.answer(&call).bytes, [0; 8]);
+    assert_eq!(recorder.sent.borrow().len(), sent);
+    assert_eq!(owner.task.deferred.len(), 1);
+    owner.task.deferred.clear();
     assert_eq!(owner.state, State::Pausing);
     for (id, code, token, oneway) in [
         (16, FINISH_ACTIVITY, ACTIVITY_TOKEN, false),
@@ -2256,7 +2257,10 @@ fn calculator_handoff_uses_original_requests_and_separate_tokens() {
                 }
             );
             if id == 16 {
-                rejected(owner.answer(&action));
+                let sent = recorder.sent.borrow().len();
+                // Repeating it is accepted and has no second effect.
+                assert_eq!(owner.answer(&action).bytes, answer.bytes);
+                assert_eq!(recorder.sent.borrow().len(), sent);
             }
         }
     }

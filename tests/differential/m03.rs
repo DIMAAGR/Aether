@@ -1293,34 +1293,42 @@ fn publish_appsearch() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+// The bytes of the three libraries are checked where they exist: by
+// prepare-appsearch.py when it stores them, and by `publish_appsearch` on each
+// managed launch. The pins, the admission and the authority need no Android image.
 #[test]
-#[ignore = "requires provisioned Android 15 AppSearch libraries"]
 fn appsearch_pins_match_the_native_namespace_and_require_managed_authority() {
-    let mut files = Vec::new();
+    let own = root().join("tests/fixtures/elf-abi/build/libaether_abi.so");
+    let size = std::fs::metadata(&own).unwrap().len();
+    let mut names = Vec::new();
     for row in include_str!("appsearch-native.lock").lines() {
         let fields = row.split_whitespace().collect::<Vec<_>>();
-        let [digest, size, guest] = fields.as_slice() else {
+        let [digest, pinned, guest] = fields.as_slice() else {
             panic!("invalid AppSearch manifest")
         };
-        let path = root()
-            .join("target/store/sha256")
-            .join(&digest[..2])
-            .join(digest);
-        let size = size.parse::<u64>().unwrap();
-        let file = Artifact::Library
-            .open_with(&path, &[digest], size..=size)
-            .unwrap();
-        assert!(file.metadata().unwrap().permissions().readonly());
         let span = process::art_file_relro(digest).unwrap();
+        assert!(!span.is_empty());
         assert_eq!((span.start | span.end) % 16384, 0);
-        assert!(Artifact::Library.open(&path, &"0".repeat(64)).is_err());
-        files.push(*guest);
+        assert!(span.end as u64 <= pinned.parse::<u64>().unwrap().next_multiple_of(16384));
+        assert!(!projected_role_path(guest));
+        let refused = Artifact::Library
+            .open_with(&own, &[digest], size..=size)
+            .unwrap_err();
+        assert_eq!(refused.kind(), std::io::ErrorKind::InvalidData);
+        let file = std::fs::File::open(&own).unwrap();
+        let denied =
+            aether::linux::publish_system_image_node(guest.as_bytes(), file, 1000, 1000, 0o644)
+                .unwrap_err();
+        assert_eq!(denied.kind(), std::io::ErrorKind::PermissionDenied);
+        names.push(
+            guest
+                .strip_prefix("/apex/com.android.appsearch/lib64/")
+                .unwrap(),
+        );
     }
-    assert_eq!(files.len(), 3);
-    let error = publish_appsearch().unwrap_err();
     assert_eq!(
-        error.downcast_ref::<std::io::Error>().unwrap().kind(),
-        std::io::ErrorKind::PermissionDenied
+        names,
+        ["libc++.so", "libicing.so", "libprotobuf-cpp-lite.so"]
     );
 }
 

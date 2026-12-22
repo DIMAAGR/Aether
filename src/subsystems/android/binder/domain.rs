@@ -637,23 +637,13 @@ impl Domain {
         }
     }
 
+    /// Every Linux reader waits outside the channel, whatever its process:
+    /// the thread that owes a reply shares that channel (ADR 051).
     pub(crate) fn receive_or_wait(&self, tid: i64, slot: u32) -> std::io::Result<Option<Delivery>> {
         let ContextOwner::Remote(remote) = &self.owner else {
             return Err(std::io::ErrorKind::NotConnected.into());
         };
-        remote.receive_parcel(
-            tid,
-            slot,
-            false,
-            matches!(
-                self.principal,
-                FixturePrincipal::SystemServer
-                    | FixturePrincipal::SystemUi
-                    | FixturePrincipal::ActivityProbe
-                    | FixturePrincipal::HomeProbe
-                    | FixturePrincipal::VisualProbe(_)
-            ),
-        )
+        remote.receive_parcel(tid, slot, false, true)
     }
 
     pub(crate) fn install_context(&self, node: ContextNode) -> Result<Lease, ContextError> {

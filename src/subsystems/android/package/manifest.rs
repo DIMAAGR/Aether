@@ -994,7 +994,7 @@ pub(super) fn is_package_name(name: &str) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
     #[test]
@@ -1189,7 +1189,7 @@ mod tests {
         );
     }
 
-    enum V {
+    pub(in super::super) enum V {
         S(&'static str),
         B(bool),
         R(u32),
@@ -1197,12 +1197,17 @@ mod tests {
     }
 
     // A tree element: name, android: attributes, children.
-    struct E(&'static str, Vec<(&'static str, V)>, Vec<E>);
+    pub(in super::super) struct E(
+        pub(in super::super) &'static str,
+        pub(in super::super) Vec<(&'static str, V)>,
+        pub(in super::super) Vec<E>,
+    );
 
-    const IDS: [(&str, u32); 18] = [
+    const IDS: [(&str, u32); 21] = [
         ("theme", 0x0101_0000),
         ("label", 0x0101_0001),
         ("launchMode", 0x0101_001d),
+        ("screenOrientation", 0x0101_001e),
         ("mimeType", 0x0101_0026),
         ("configChanges", 0x0101_001f),
         ("parentActivityName", 0x0101_03a7),
@@ -1217,12 +1222,14 @@ mod tests {
         ("authorities", 0x0101_0018),
         ("value", 0x0101_0024),
         ("resource", 0x0101_0025),
+        ("targetSdkVersion", 0x0101_0270),
+        ("directBootAware", 0x0101_0505),
         ("package", 0),
     ];
 
     // The attribute names of IDS lead the pool, so the resource map resolves
     // them by identifier, as aapt2 emits.
-    fn compile(root: &E, package: &str) -> Vec<u8> {
+    pub(in super::super) fn compile(root: &E, package: &str) -> Vec<u8> {
         fn chunk(kind: u16, header: u16, body: &[u8]) -> Vec<u8> {
             let mut out = kind.to_le_bytes().to_vec();
             out.extend(header.to_le_bytes());

@@ -791,6 +791,8 @@ A janela interativa tem outro contrato. O [ViewRootImpl](https://android.googles
 
 O perfil de execução 4b46e05d mostrou contenção em RemoteContext.receive_parcel. A espera de 5 ms no broker retinha a exclusão mútua do canal de todo o processo. O leitor Linux de SystemServer e da HOME agora solicita espera explícita. O broker registra o leitor sob o mesmo bloqueio da fila. O fechamento da ponta de escrita acorda todos os leitores dessa geração ao chegar trabalho, liberar a entrega assíncrona ou encerrar o domínio. A thread libera antes o slot e o transporte. Cada leitor volta a comprovar a elegibilidade da mensagem. A operação anterior continua disponível aos serviços com outras condições de espera. Revisar se houver contenção por acordar leitores sem trabalho elegível.
 
+**Extensão de 21/12/2026.** O leitor Linux de qualquer processo solicita a espera explícita. A lista por processo deixava o `artd` na consulta anterior, com a mesma contenção, e uma instalação chegou a passar de 60 s. Os serviços do host não mudam. [Evidência](../../tasks/evidencias/130/espera-artd.md)
+
 ## ADR 052 — Armazenamento de pixels da HOME headless
 
 **Decisão parcial sob o ADR 038.** Para o primeiro produtor por CPU, usar a primitiva Darwin de memória compartilhada já empregada por ashmem. Manter a cena independente do armazenamento. O proprietário lógico é a alocação do ambiente. O compositor recebe uma visão de leitura. Importações precisam de identidade estável vinculada à alocação e autorização da sessão. O número do descritor e os campos fornecidos pelo cliente não provam a propriedade. A retirada de permissões deve bloquear novas importações e o encerramento deve liberar os mapeamentos dos participantes.

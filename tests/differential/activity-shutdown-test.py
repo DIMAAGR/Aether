@@ -1,4 +1,5 @@
 """Exercise the session verdicts offline and the Darwin commit observer locally."""
+import hashlib
 import json
 from pathlib import Path
 import runpy
@@ -341,6 +342,39 @@ class ShutdownTest(unittest.TestCase):
                 with patch.dict(wait.__globals__, sealed_inventory=lambda _: state):
                     with self.assertRaises(RuntimeError):
                         wait(store, old, store, timeout=0.01)
+
+    def test_installation_waits_for_the_foreground_write_of_the_user(self):
+        wait = domain["await_user_commit"]
+        user = domain["USER_ZERO"]
+        with tempfile.TemporaryDirectory() as folder:
+            store = Path(folder)
+            (store / "anchor").mkdir()
+            (store / "anchor/head").touch()
+            (store / "objects").mkdir()
+
+            def record(entered):
+                data = b"ABX\0lastEnteredForeground" + entered.to_bytes(8, "big") + b"o"
+                digest = hashlib.sha256(data).hexdigest()
+                (store / "objects" / ("b-" + digest)).write_bytes(data)
+                return digest, entered + 1, 0o771
+
+            created, first, second = record(0), record(1797871183968), record(1797871190000)
+            sealed = lambda entry, **extra: {user: entry, user + ".reservecopy": entry, **extra}
+
+            def check(state, entered):
+                with patch.dict(wait.__globals__, sealed_inventory=lambda _: state, activation_event=lambda *_: None):
+                    wait(store, None, store, timeout=0.01, entered=entered)
+
+            check(sealed(first), 0)
+            check(sealed(second), 1797871183968)
+            # Not written yet, written by an earlier session, and in progress:
+            # the last one is what a fast installation left behind.
+            for state, entered in ((sealed(created), 0), (sealed(first), 1797871183968), ({}, 0),
+                                   ({user + ".backup": created, user + ".reservecopy": created}, 0),
+                                   (sealed(first, **{user + ".backup": created}), 0),
+                                   ({user: first, user + ".reservecopy": created}, 0)):
+                with self.assertRaises(RuntimeError):
+                    check(state, entered)
 
 
 if __name__ == "__main__":

@@ -53,6 +53,153 @@ pub(crate) mod inspection_for_tests {
             .unwrap()
             .manifest
     }
+
+    /// The components of the Calculator (org.fossify.math 1.4.0) that the
+    /// retained captures and the package queries name. The attributes were
+    /// read from the installed APK, sha256 7c5443c22d6d62c67dfe80df33ea9161
+    /// ff0fa440f92590bcb45d7008b57613ed. With `AETHER_LIST_APK`, the same tests
+    /// read that APK instead, which is how these attributes are checked.
+    pub(crate) fn calculator() -> super::Manifest {
+        use super::manifest::tests::{E, V, compile};
+        if let Some(path) = std::env::var_os("AETHER_LIST_APK") {
+            return super::inspection::inspect_file(std::path::Path::new(&path))
+                .unwrap()
+                .manifest;
+        }
+        const SPLASH: &str = "org.fossify.math.activities.SplashActivity";
+        const MAIN: &str = "org.fossify.math.activities.MainActivity";
+        let named = |tag, name| E(tag, vec![("name", V::S(name))], vec![]);
+        let filter = |action, category| {
+            E(
+                "intent-filter",
+                vec![],
+                vec![named("action", action), named("category", category)],
+            )
+        };
+        let child = |name, label, exported, filters| {
+            E(
+                "activity",
+                vec![
+                    ("label", V::R(label)),
+                    ("name", V::S(name)),
+                    ("exported", V::B(exported)),
+                    ("configChanges", V::I(0x80)),
+                    ("parentActivityName", V::S(MAIN)),
+                ],
+                filters,
+            )
+        };
+        let private = |name| {
+            E(
+                "activity",
+                vec![("name", V::S(name)), ("exported", V::B(false))],
+                vec![],
+            )
+        };
+        let startup = |name| {
+            E(
+                "meta-data",
+                vec![("name", V::S(name)), ("value", V::S("androidx.startup"))],
+                vec![],
+            )
+        };
+        let application = E(
+            "application",
+            vec![
+                ("theme", V::R(0x7f12_000d)),
+                ("label", V::R(0x7f11_004c)),
+                ("icon", V::R(0x7f0f_0000)),
+                ("name", V::S("org.fossify.commons.FossifyApp")),
+            ],
+            vec![
+                E(
+                    "activity",
+                    vec![
+                        ("theme", V::R(0x7f12_02ac)),
+                        ("name", V::S(SPLASH)),
+                        ("exported", V::B(false)),
+                    ],
+                    vec![],
+                ),
+                E(
+                    "activity-alias",
+                    vec![
+                        ("icon", V::R(0x7f0f_0000)),
+                        (
+                            "name",
+                            V::S("org.fossify.math.activities.SplashActivity.Green"),
+                        ),
+                        ("enabled", V::B(true)),
+                        ("exported", V::B(true)),
+                        ("targetActivity", V::S(SPLASH)),
+                    ],
+                    vec![filter(super::ACTION_MAIN, super::CATEGORY_LAUNCHER)],
+                ),
+                private(MAIN),
+                private("org.fossify.math.activities.UnitConverterPickerActivity"),
+                E(
+                    "activity",
+                    vec![
+                        ("theme", V::R(0x7f12_0221)),
+                        (
+                            "name",
+                            V::S("org.fossify.math.activities.WidgetConfigureActivity"),
+                        ),
+                        ("exported", V::B(true)),
+                        ("screenOrientation", V::I(1)),
+                    ],
+                    vec![],
+                ),
+                child(
+                    "org.fossify.math.activities.SettingsActivity",
+                    0x7f11_03f8,
+                    true,
+                    vec![filter(
+                        "android.intent.action.APPLICATION_PREFERENCES",
+                        "android.intent.category.DEFAULT",
+                    )],
+                ),
+                child(
+                    "org.fossify.commons.activities.AboutActivity",
+                    0x7f11_001c,
+                    false,
+                    vec![],
+                ),
+                E(
+                    "provider",
+                    vec![
+                        ("name", V::S("androidx.startup.InitializationProvider")),
+                        ("exported", V::B(false)),
+                        ("authorities", V::S("org.fossify.math.androidx-startup")),
+                    ],
+                    vec![
+                        startup("androidx.emoji2.text.EmojiCompatInitializer"),
+                        startup("androidx.lifecycle.ProcessLifecycleInitializer"),
+                        startup("androidx.profileinstaller.ProfileInstallerInitializer"),
+                    ],
+                ),
+                E(
+                    "service",
+                    vec![
+                        (
+                            "name",
+                            V::S("androidx.room.MultiInstanceInvalidationService"),
+                        ),
+                        ("exported", V::B(false)),
+                        ("directBootAware", V::B(true)),
+                    ],
+                    vec![],
+                ),
+            ],
+        );
+        let sdk = E("uses-sdk", vec![("targetSdkVersion", V::I(36))], vec![]);
+        let root = E(
+            "manifest",
+            vec![("versionCode", V::I(10))],
+            vec![sdk, application],
+        );
+        super::manifest::parse(&compile(&root, "org.fossify.math")).unwrap()
+    }
 }
 #[cfg(feature = "keystore")]
 pub(crate) mod settings;

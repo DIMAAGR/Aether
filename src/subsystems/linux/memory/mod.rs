@@ -287,6 +287,85 @@ impl AddressSpace {
                 .is_ok();
         Ok(at % 4 == 0 && anonymous && self.accessible(at, 4, write)?)
     }
+
+    /// A word of a writable private file view, such as the `.data` of a
+    /// library mapped by the linker. Linux waits on it as on private memory.
+    /// Without the wait, a contended lock there becomes a busy loop. A view
+    /// the guest cannot write has no waker in this process and stays refused.
+    pub(super) fn private_file_word(&self, at: usize) -> Result<bool, Pending> {
+        Ok(at % 4 == 0
+            && self
+                .mapping_at(at)
+                .is_some_and(|m| m.backing == Backing::PrivateFile)
+            && self.accessible(at, 4, true)?)
+    }
+}
+
+#[cfg(test)]
+mod private_file_tests {
+    use super::*;
+    use crate::platforms::memory::Protection;
+    use crate::subsystems::linux::{SPACE, threads::futex};
+    use std::os::fd::AsFd;
+
+    const WAIT: u64 = 128;
+    const WAKE: u64 = 129;
+    const REQUEUE: u64 = 131;
+
+    fn view(name: &str, protection: Protection) -> usize {
+        let path = std::env::temp_dir().join(format!("aether-{name}-{}", std::process::id()));
+        std::fs::write(&path, vec![0; PAGE_SIZE]).unwrap();
+        let file = std::fs::File::open(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        // SAFETY: no fixed address, so Darwin picks an unused range.
+        let at = unsafe {
+            crate::platforms::memory::file::map(file.as_fd(), None, PAGE_SIZE, 0, false, protection)
+        }
+        .unwrap();
+        SPACE.lock().unwrap_or_else(|e| e.into_inner()).insert(
+            at..at + PAGE_SIZE,
+            Backing::PrivateFile,
+            None,
+            None,
+        );
+        at
+    }
+
+    fn call(at: usize, op: u64, value: u64, time: u64, other: usize) -> i64 {
+        let Ok(result) = futex([at as u64, op, value, time, other as u64, 0]) else {
+            panic!("futex operation outside the profile");
+        };
+        result
+    }
+
+    #[test]
+    fn a_contended_word_in_a_library_data_page_sleeps_until_its_wake() {
+        let at = view("futex-data", Protection::ReadWrite);
+        assert_eq!(call(at, WAIT, 1, 0, 0), -11, "stale value");
+        assert_eq!(call(at + 2, WAIT, 0, 0, 0), -22, "misaligned word");
+        let waiter = std::thread::spawn(move || call(at, WAIT, 0, 0, 0));
+        while call(at, WAKE, 1, 0, 0) == 0 {
+            assert!(!waiter.is_finished(), "the wait returned without a wake");
+            std::thread::yield_now();
+        }
+        assert_eq!(waiter.join().unwrap(), 0);
+        // The same word can be the source and the target of a requeue.
+        let waiter = std::thread::spawn(move || call(at, WAIT, 0, 0, 0));
+        while call(at, REQUEUE, 0, 1, at + 64) == 0 {
+            assert!(!waiter.is_finished(), "the wait returned without a wake");
+            std::thread::yield_now();
+        }
+        assert_eq!(call(at, WAKE, 1, 0, 0), 0);
+        assert_eq!(call(at + 64, WAKE, 1, 0, 0), 1);
+        assert_eq!(waiter.join().unwrap(), 0);
+    }
+
+    #[test]
+    fn a_private_view_the_guest_cannot_write_is_still_refused() {
+        let at = view("futex-readonly", Protection::Read);
+        assert_eq!(call(at, WAIT, 0, 0, 0), -14);
+        assert_eq!(call(at, REQUEUE, 0, 1, at), -14);
+    }
 }
 
 #[cfg(test)]

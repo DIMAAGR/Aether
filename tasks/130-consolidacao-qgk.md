@@ -60,6 +60,8 @@ Para reproduzir, compilar o mesmo driver em cada revisão com cargo test --locke
 
 ## Checkpoint 2 · Espera compartilhada do Binder
 
+**21/12/2026.** A espera por evento passou a valer para todo leitor Linux. O `artd` tinha ficado na consulta de 5 ms, e isso travava instalações. [Causa, correções e medidas](evidencias/130/espera-artd.md).
+
 [Resultados](evidencias/130-binder.tsv) e [por processo](evidencias/130-binder-workers.tsv). Mesmo Mac, volume, cliente, APK e perfil window da [campanha](evidencias/119-ab.md), contadores ligados e métricas de mídia sem destino desativadas. Controle 69c66e8 e duas repetições com espera por evento. Reusar home_results.results e environment_identity.observe com activation.jsonl, saída original e hashes de settings_secure.xml antes e depois. O tempo session_ms começa em session.prepare e termina em activity.application.observed. Não inclui compilação. CPU somada somente nos intervalos dos processos instrumentados. A extração inicial tentou ler a última amostra incompleta e falhou em 120224.LIctTEV7. Reprocessamento após saída em 120239.7SYm5DjZ.
 
 O broker acordava a cada 5 ms por recepção ociosa. O [cliente nativo](../src/subsystems/android/binder/domain.rs) passa a esperar fora da trava do transporte pelo fechamento do escritor associado à fila. Cada entrega ou encerramento acorda os leitores para nova decisão do broker. Mesmo caminho de autorização e nenhum processo ou thread extra. Health e SurfaceFlinger mantiveram a consulta limitada neste ensaio por possuírem eventos próprios.

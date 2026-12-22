@@ -1370,13 +1370,9 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "requires installed Fossify Calculator APK"]
-    fn provider_query_from_installed_apk() {
+    fn provider_query_from_the_calculator_manifest() {
         let mut owner = authority(Arc::new(AtomicI64::new(42)));
-        let path = std::env::var_os("AETHER_LIST_APK").unwrap();
-        let manifest = inspection::inspect_file(std::path::Path::new(&path))
-            .unwrap()
-            .manifest;
+        let manifest = crate::android::package::inspection_for_tests::calculator();
         assert_eq!(manifest.package, "org.fossify.math");
         owner.packages[0].state.code_path =
             app_info::code_path(&manifest.package, &[1; 16], &[2; 16]);
