@@ -24,21 +24,21 @@ def invoke(*args, expected):
 with tempfile.TemporaryDirectory(prefix="aether-pending-") as tmp:
     home = Path(tmp).resolve()
     env = dict(os.environ, HOME=str(home), ANDROID_HOME=str(home / "missing-sdk"))
-    assert b"apksigner.jar" in invoke("install", apk, expected=3)
+    assert b"apksigner.jar" in invoke("install", "--yes", apk, expected=3)
     assert not (home / "Applications").exists()
     env["ANDROID_HOME"] = sdk
     def inventory():
         rows = invoke("list", "apps", "--json", expected=0).splitlines()
         return [json.loads(line) for line in rows]
 
-    invoke("install", apk, expected=0)
+    invoke("install", "--yes", apk, expected=0)
     root = home / "Library/Application Support/Aether/Applications"
     directory, = root.glob("*.aet")
     runtime = directory / "runtime"
     receipt = runtime / "launcher-v1"
     assert receipt.is_file() and not (runtime / "pending-install-v1").exists()
     original = receipt.read_bytes()
-    invoke("install", apk, expected=0)
+    invoke("install", "--yes", apk, expected=0)
     assert original == receipt.read_bytes()
     # An unrelated incomplete installation must not affect a targeted lookup.
     broken = root / "org.example.other.aet"

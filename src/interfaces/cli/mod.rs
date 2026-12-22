@@ -22,11 +22,14 @@ const USAGE: &str = "\
 uso: aether call [--timeout <segundos>] <biblioteca.so> <símbolo> [inteiro...]
      aether probe [--timeout <segundos>] <biblioteca.so | app.apk>
      aether inspect [--signature] <app.apk>
+     aether inspect <pasta.aet>
      aether doctor <app.apk>
      aether list apps [--json] (build keystore)
      aether resolve <nome|pacote|pasta.aet> (build keystore)
+     aether install [--yes] <caminho.apk> (build keystore)
      aether install [--check | --preflight | --prepare-stopped] <caminho.apk> (build keystore)
      aether install --verify <pacote> (build keystore)
+     aether uninstall [--yes] <pacote> (build keystore)
      aether run <nome|pacote|pasta.aet|caminho.apk> [--no-evidence] [-l [--only err,warn,policy | -e]] [--hold <segundos> | --bench [--repeat N]] [--regime systemserver|hybrid|quickcore] (build keystore)
      aether dashboard [--compact|--inline] [--run <id>] [--tab <aba>]
      aether task <start|progress|finish> AET-NNN [--stage etapa] [--message texto]
@@ -45,7 +48,7 @@ uma função exportada em um processo filho.
          ou de lib/arm64-v8a/libprobe.so dentro do APK
 
 `inspect` lista pacote, Activity inicial, DEX e bibliotecas nativas do APK sem
-executar nada.
+executar nada. Em uma pasta .aet, confere o manifest, os caminhos e o hash.
 `doctor` verifica as condições estáticas do APK e aponta as etapas que
 precisam de evidência de execução.
 
@@ -56,7 +59,7 @@ Códigos de saída:
   4  falha do host
   5  processo filho encerrado de forma anormal
   6  processo filho encerrado por timeout
-  7  compatibilidade indeterminada (doctor)";
+  7  resultado indeterminado (doctor, inspect de .aet)";
 
 pub(crate) fn run(#[cfg(feature = "keystore")] entry: std::io::Result<i64>) -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -103,6 +106,12 @@ pub(crate) fn run(#[cfg(feature = "keystore")] entry: std::io::Result<i64>) -> E
         Some("list") => match args.get(1).map(String::as_str) {
             Some("apps") => apps::run(&args[2..]),
             _ => usage_error("aether list apps [--json]"),
+        },
+        #[cfg(feature = "keystore")]
+        Some("uninstall") => match &args[1..] {
+            [package] if !package.starts_with('-') => installer::uninstall(package, false),
+            [flag, package] if flag == "--yes" => installer::uninstall(package, true),
+            _ => usage_error("aether uninstall [--yes] <pacote>"),
         },
         #[cfg(feature = "keystore")]
         Some("run" | "install" | "resolve") => visual(&args[0], &args[1..], entry),
@@ -154,7 +163,7 @@ pub(crate) fn run(#[cfg(feature = "keystore")] entry: std::io::Result<i64>) -> E
                 inspect::signature::run(std::path::Path::new(apk))
             }
             [apk] => inspect::run(std::path::Path::new(apk)),
-            _ => usage_error("informe somente o APK"),
+            _ => usage_error("informe somente o APK ou a pasta .aet"),
         },
         Some("doctor") => match &args[1..] {
             [apk] => doctor::run(std::path::Path::new(apk)),
@@ -189,7 +198,7 @@ fn usage_error(message: &str) -> i32 {
 
 #[cfg(feature = "keystore")]
 fn visual(action: &str, args: &[String], entry: std::io::Result<i64>) -> i32 {
-    const HELP: &str = "aether resolve <nome|pacote|pasta.aet>, aether run <nome|pacote|pasta.aet|caminho.apk> [--no-evidence] [-l [--only err,warn,policy | -e]] [--hold segundos | --bench [--repeat N]] [--regime systemserver|hybrid|quickcore] ou aether install [--check | --preflight | --prepare-stopped] <caminho.apk> ou aether install --verify <pacote>";
+    const HELP: &str = "aether resolve <nome|pacote|pasta.aet>, aether run <nome|pacote|pasta.aet|caminho.apk> [--no-evidence] [-l [--only err,warn,policy | -e]] [--hold segundos | --bench [--repeat N]] [--regime systemserver|hybrid|quickcore] ou aether install [--yes | --check | --preflight | --prepare-stopped] <caminho.apk> ou aether install --verify <pacote>";
     let from_launcher = action == "run"
         && std::env::var("AETHER_LAUNCHER_CONTROL").as_deref() == Ok("1")
         && args
@@ -223,7 +232,8 @@ fn visual(action: &str, args: &[String], entry: std::io::Result<i64>) -> i32 {
         ("install", [flag, apk]) if flag == "--prepare-stopped" => {
             aether::activity::prepare_stopped(std::path::Path::new(apk))
         }
-        ("install", [apk]) => aether::activity::install_visual(std::path::Path::new(apk)),
+        ("install", [flag, apk]) if flag == "--yes" => aether::activity::install_visual(std::path::Path::new(apk)),
+        ("install", [apk]) if !apk.starts_with('-') => installer::install(std::path::Path::new(apk)),
         ("run", args) => {
             let Some(Launch {
                 target,

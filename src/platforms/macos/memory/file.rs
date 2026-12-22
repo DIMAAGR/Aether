@@ -12,6 +12,15 @@ pub(crate) fn lock_exclusive(file: BorrowedFd<'_>) -> io::Result<()> {
     Ok(())
 }
 
+#[cfg(feature = "keystore")]
+pub(crate) fn lock_shared(file: BorrowedFd<'_>) -> io::Result<()> {
+    // SAFETY: the caller owns the live descriptor for the lifetime of the lock.
+    if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_SH | libc::LOCK_NB) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
 /// Exclusive ownership of a volume writer, shared with its live mappings.
 /// Closing an individual duplicate does not establish synchronous withdrawal.
 #[derive(Debug)]

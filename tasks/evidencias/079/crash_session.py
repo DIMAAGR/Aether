@@ -19,7 +19,7 @@ with tempfile.TemporaryDirectory(prefix="aether-crash-") as temp:
     home = Path(temp).resolve()
     env = dict(os.environ, HOME=str(home))
     env.setdefault("ANDROID_HOME", str(Path.home() / "Library/Android/sdk"))
-    subprocess.run([cli, "install", apk], env=env, check=True, capture_output=True, timeout=45)
+    subprocess.run([cli, "install", "--yes", apk], env=env, check=True, capture_output=True, timeout=45)
     [bundle] = home.glob("Applications/**/*.app")
     info = plistlib.loads((bundle / "Contents/Info.plist").read_bytes())
     executable = bundle / "Contents/MacOS" / info["CFBundleExecutable"]

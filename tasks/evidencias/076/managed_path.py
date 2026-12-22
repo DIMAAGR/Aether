@@ -25,7 +25,7 @@ def check(*args, denied=False):
 with tempfile.TemporaryDirectory(prefix="aether-path-") as tmp:
     home = Path(tmp).resolve()
     env = dict(os.environ, HOME=str(home))
-    check("install", apk)
+    check("install", "--yes", apk)
     directory = home / "Library/Application Support/Aether/Applications" / (package + ".aet")
     assert directory.is_dir()
     by_name = check("resolve", package)

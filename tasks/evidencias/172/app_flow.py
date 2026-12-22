@@ -46,7 +46,7 @@ with tempfile.TemporaryDirectory(prefix="aether-flow-") as tmp:
     env = {k: v for k, v in os.environ.items() if not k.startswith("AETHER_")}
     env["HOME"] = str(home)
     env.setdefault("ANDROID_HOME", str(Path.home() / "Library/Android/sdk"))
-    subprocess.run([args.cli.resolve(), "install", args.apk.resolve()], env=env, check=True, capture_output=True, timeout=60)
+    subprocess.run([args.cli.resolve(), "install", "--yes", args.apk.resolve()], env=env, check=True, capture_output=True, timeout=60)
     app, = (home / "Library/Application Support/Aether/Applications").glob("*.aet")
     env["AETHER_APP_SCRIPT"] = str(args.script.resolve())
     if args.language:

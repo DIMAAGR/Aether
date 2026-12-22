@@ -46,7 +46,7 @@ impl fmt::Display for Scheme {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct VerifiedSignature {
     pub scheme: Scheme,
     pub sha256: String,

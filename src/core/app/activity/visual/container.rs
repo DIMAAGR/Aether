@@ -5,7 +5,16 @@ use super::*;
 use crate::android::{admission::package_name, package};
 use crate::core::app::admission_check;
 use crate::platforms::{app_launcher, private_files as files};
+use crate::subsystems::environment::{
+    Details, FIRST_BASE, MANIFEST_LIMIT, MANIFEST_NAME, Manifest,
+};
+use files::Held;
 use std::io::ErrorKind;
+
+const PLACE: &str = "Library/Application Support/Aether/Applications";
+/// Work in progress inside the managed folder, never listed as an app.
+const INSTALLING: &str = ".install-";
+const REMOVING: &str = ".remove-";
 
 fn home() -> io::Result<PathBuf> {
     std::env::home_dir()
@@ -38,59 +47,261 @@ fn root(home: &Path, create: bool) -> io::Result<File> {
     Ok(parent)
 }
 
-fn manifest(name: &str, digest: &str) -> String {
-    // Both inputs are validated ASCII identifiers. No APK string is
-    // interpolated as a path or JSON value outside that grammar.
-    format!(
-        "{{\"schema\":\"1.0\",\"package\":\"{name}\",\"sha256\":\"{digest}\",\"base\":\"package/base.apk\"}}\n"
+fn folder(name: &str) -> String {
+    format!("{name}.aet")
+}
+
+fn invalid(reason: impl std::fmt::Display) -> io::Error {
+    io::Error::new(
+        ErrorKind::InvalidData,
+        format!("manifesto .aet inválido ou APK alterado: {reason}"),
     )
 }
 
-fn publish(parent: &File, name: &str, bytes: &[u8], digest: &str) -> io::Result<()> {
-    if !package_name(name) || name.len() > 230 || digest != sha256_hex(bytes) {
+/// The manifest of the container of `name`, which must name that package.
+fn receipt(dir: &File, name: &str) -> io::Result<Manifest> {
+    let (bytes, _) = files::read_object(dir, MANIFEST_NAME.as_bytes(), MANIFEST_LIMIT)?;
+    let manifest = Manifest::parse(&bytes).map_err(invalid)?;
+    if manifest.package != name {
+        return Err(invalid("pacote diferente do nome da pasta"));
+    }
+    Ok(manifest)
+}
+
+/// The active base APK, with the digest the manifest promises.
+fn base(dir: &File, manifest: &Manifest) -> io::Result<Vec<u8>> {
+    let mut parts = manifest.base.split('/').peekable();
+    let mut place = dir.try_clone()?;
+    while let Some(part) = parts.next() {
+        if parts.peek().is_some() {
+            place = files::open_directory(&place, part.as_bytes())?;
+            continue;
+        }
+        let (bytes, _) = files::read_object(&place, part.as_bytes(), SOURCE_LIMIT as usize)?;
+        if sha256_hex(&bytes) != manifest.sha256 {
+            return Err(invalid("o hash do APK não confere"));
+        }
+        return Ok(bytes);
+    }
+    Err(ErrorKind::InvalidData.into())
+}
+
+/// The points where an installation can be interrupted, in order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Step {
+    Reserved,
+    Apk,
+    Manifest,
+    Checked,
+    Published,
+}
+
+fn random() -> io::Result<u128> {
+    let mut nonce = [0; 16];
+    process::entropy(&mut nonce)?;
+    Ok(u128::from_ne_bytes(nonce))
+}
+
+/// Finishes what a dead installation or removal left behind. Its result
+/// never decides the operation that asked for it.
+fn recover(parent: &File) {
+    let mine =
+        |name: &[u8]| files::staged(name, INSTALLING, "") || files::staged(name, REMOVING, "");
+    if let Err(e) = files::reclaim(parent, mine) {
+        eprintln!("Restos de uma operação interrompida não foram apagados ({e})");
+    }
+}
+
+fn publish(
+    parent: &File,
+    inventory: &package::Inventory,
+    bytes: &[u8],
+    (signers, lineage): (Vec<String>, Vec<String>),
+    mut step: impl FnMut(Step) -> io::Result<()>,
+) -> io::Result<()> {
+    let (name, digest) = (inventory.manifest.package.as_str(), &inventory.sha256);
+    if !package_name(name) || name.len() > 230 || *digest != sha256_hex(bytes) {
         return Err(ErrorKind::InvalidInput.into());
     }
-    let filename = format!("{name}.aet");
-    let record = manifest(name, digest);
-    match files::open_directory(parent, filename.as_bytes()) {
+    recover(parent);
+    match files::open_directory(parent, folder(name).as_bytes()) {
         Ok(existing) => {
-            let (saved, _) = files::read_object(&existing, b"manifest.json", 1024)?;
-            if saved != record.as_bytes() {
-                return Err(ErrorKind::AlreadyExists.into());
+            let saved = receipt(&existing, name)?;
+            if saved.sha256 != *digest {
+                return Err(io::Error::new(
+                    ErrorKind::AlreadyExists,
+                    format!(
+                        "{name} já está instalado com outro APK. A atualização que preserva os dados ainda não existe (AET-075). aether uninstall {name} remove o app e os dados dele"
+                    ),
+                ));
             }
-            let code = files::open_directory(&existing, b"package")?;
-            let (apk, _) = files::read_object(&code, b"base.apk", bytes.len())?;
-            if apk != bytes {
-                return Err(ErrorKind::InvalidData.into());
-            }
+            base(&existing, &saved)?;
             return Ok(());
         }
         Err(e) if e.kind() == ErrorKind::NotFound => (),
         Err(e) => return Err(e),
     }
-    let mut nonce = [0; 16];
-    process::entropy(&mut nonce)?;
-    let stage = format!(".install-{:032x}", u128::from_ne_bytes(nonce));
+    let installed_at = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(io::Error::other)?
+        .as_secs();
+    let (_, record) = Manifest::installed(
+        name,
+        FIRST_BASE,
+        digest,
+        Details {
+            instance: format!("{:032x}", random()?),
+            generation: 1,
+            version_code: inventory.manifest.version_code.unwrap_or_default(),
+            version_name: inventory.manifest.version_name.clone(),
+            signers,
+            lineage,
+            abis: inventory.abis().into_iter().map(str::to_owned).collect(),
+            installed_at,
+        },
+    )
+    .map_err(|e| io::Error::new(ErrorKind::InvalidInput, e))?;
+    let stage = format!("{INSTALLING}{:032x}", random()?);
     files::make_directory(parent, stage.as_bytes())?;
-    let pinned = files::open_directory(parent, stage.as_bytes())?;
+    let pinned = Held::exclusive(files::open_directory(parent, stage.as_bytes())?)?;
     let result = (|| {
-        files::make_directory(&pinned, b"package")?;
-        let code = files::open_directory(&pinned, b"package")?;
+        step(Step::Reserved)?;
+        files::make_directory(&pinned.0, b"package")?;
+        let code = files::open_directory(&pinned.0, b"package")?;
         files::publish(&code, b"base.apk", bytes, false)?;
-        code.sync_all()?;
-        files::publish(&pinned, b"manifest.json", record.as_bytes(), false)?;
-        pinned.sync_all()?;
+        step(Step::Apk)?;
+        files::publish(
+            &pinned.0,
+            MANIFEST_NAME.as_bytes(),
+            record.as_bytes(),
+            false,
+        )?;
+        step(Step::Manifest)?;
+        // What becomes visible is what a session will read.
+        base(&pinned.0, &receipt(&pinned.0, name)?)?;
+        pinned.0.sync_all()?;
         let current = files::open_directory(parent, stage.as_bytes())?;
-        if !pending::same_directory(&pinned.metadata()?, &current.metadata()?) {
+        if !files::same_directory(&pinned.0.metadata()?, &current.metadata()?) {
             return Err(ErrorKind::PermissionDenied.into());
         }
-        files::rename(parent, stage.as_bytes(), parent, filename.as_bytes(), false)
+        step(Step::Checked)?;
+        files::rename(
+            parent,
+            stage.as_bytes(),
+            parent,
+            folder(name).as_bytes(),
+            false,
+        )
     })();
     if result.is_err() {
-        pending::remove_staging(parent, stage.as_bytes(), &pinned)?;
+        files::remove_tree(parent, stage.as_bytes(), &pinned.0)?;
     }
     result?;
+    parent.sync_all()?;
+    step(Step::Published)
+}
+
+/// The shared lease of a session or preparation. Removing the container
+/// needs the exclusive one.
+pub(super) fn share(app: AdmittedApp) -> io::Result<Held> {
+    let parent = root(&home()?, false)?;
+    let name = folder(app.package());
+    let held = Held::shared(files::open_directory(&parent, name.as_bytes())?).map_err(busy)?;
+    // It may have been removed between the open and the lock.
+    let current = files::open_directory(&parent, name.as_bytes())?;
+    if !files::same_directory(&held.0.metadata()?, &current.metadata()?) {
+        return Err(busy(ErrorKind::WouldBlock.into()));
+    }
+    Ok(held)
+}
+
+fn busy(error: io::Error) -> io::Error {
+    if error.kind() == ErrorKind::WouldBlock {
+        return io::Error::new(
+            error.kind(),
+            "aplicativo aberto ou em preparação. Feche-o e tente de novo",
+        );
+    }
+    error
+}
+
+/// Takes the container out of sight in one step and then deletes it. The
+/// launcher goes first: an interruption leaves an app that still opens by
+/// the CLI, or nothing, and never a launcher without an app.
+fn remove(
+    parent: &File,
+    applications: &Path,
+    name: &str,
+    mut step: impl FnMut(&str) -> io::Result<()>,
+) -> io::Result<()> {
+    if !package_name(name) || name.len() > 230 {
+        return Err(io::Error::new(
+            ErrorKind::InvalidInput,
+            "informe o nome do pacote instalado",
+        ));
+    }
+    recover(parent);
+    let dir = files::open_directory(parent, folder(name).as_bytes()).map_err(|e| {
+        if e.kind() == ErrorKind::NotFound {
+            return io::Error::new(e.kind(), format!("{name} não está instalado"));
+        }
+        e
+    })?;
+    let dir = Held::exclusive(dir).map_err(busy)?;
+    // The supervisor keeps the volume while it cleans up, even after the
+    // CLI that shared the container has died.
+    let mut held = Vec::new();
+    for path in [&["runtime"][..], &["runtime", "volume"]] {
+        let mut place = dir.0.try_clone()?;
+        let found = path.iter().try_for_each(|part| {
+            place = files::open_directory(&place, part.as_bytes())?;
+            Ok::<_, io::Error>(())
+        });
+        match found {
+            Ok(()) => held.push(Held::exclusive(place).map_err(busy)?),
+            Err(e) if e.kind() == ErrorKind::NotFound => (),
+            Err(e) => return Err(e),
+        }
+    }
+    step("held")?;
+    app_launcher::remove(applications, name)?;
+    step("launcher")?;
+    let gone = format!("{REMOVING}{:032x}", random()?);
+    files::rename(
+        parent,
+        folder(name).as_bytes(),
+        parent,
+        gone.as_bytes(),
+        false,
+    )?;
+    parent.sync_all()?;
+    step("hidden")?;
+    files::remove_tree(parent, gone.as_bytes(), &dir.0)?;
     parent.sync_all()
+}
+
+/// Removes an installed app with everything it stored.
+pub fn uninstall(name: &str) -> io::Result<bool> {
+    let home = home()?;
+    let parent = root(&home, false).map_err(|e| {
+        if e.kind() == ErrorKind::NotFound {
+            return io::Error::new(e.kind(), "nenhum aplicativo instalado");
+        }
+        e
+    })?;
+    remove(&parent, &home.join("Applications"), name, |_| Ok(()))?;
+    println!("{name} removido");
+    // ADR 093: a volume from before the container is never deleted here.
+    let legacy = workspace().map(|root| root.join(format!("installed-{name}")));
+    if let Ok(legacy) = legacy
+        && legacy.symlink_metadata().is_ok()
+    {
+        println!(
+            "Dados anteriores à pasta .aet preservados em {}",
+            legacy.display()
+        );
+    }
+    Ok(true)
 }
 
 pub(in crate::core::app::activity) fn launcher_name(app: AdmittedApp) -> Option<String> {
@@ -106,6 +317,10 @@ pub struct InstallPreview {
     pub icon: Option<Vec<u8>>,
     pub signature: Option<package::signature::VerifiedSignature>,
     pub permissions: Vec<String>,
+    /// This exact APK was reviewed by the maintainer.
+    pub registered: bool,
+    /// Known reasons why it cannot open. Empty is not a promise that it does.
+    pub incompatibilities: Vec<String>,
 }
 
 pub fn preview_install(path: &Path) -> io::Result<InstallPreview> {
@@ -116,12 +331,24 @@ pub fn preview_install(path: &Path) -> io::Result<InstallPreview> {
         .map(|(label, icon)| (label, icon.ok()))
         .unwrap_or_default();
     let permissions = inventory.manifest.declared_permission_names();
+    let (registered, incompatibilities) = match signature.clone() {
+        None => (
+            false,
+            vec!["somente assinatura v1: fica guardado, sem abrir".to_owned()],
+        ),
+        Some(signature) => match admission_check::verified_profile(&bytes, signature) {
+            Ok(report) => (report.registered, report.incompatibilities),
+            Err((_, reason)) => (false, vec![reason]),
+        },
+    };
     Ok(InstallPreview {
         inventory,
         label,
         icon,
         signature,
         permissions,
+        registered,
+        incompatibilities,
     })
 }
 
@@ -140,28 +367,43 @@ pub(super) fn install(path: &Path, confirmed: Option<&str>) -> io::Result<bool> 
     }
     let admitted = AdmittedApp::from_digest(&digest);
     let mut verified = None;
-    let name = if let Some(app) = admitted {
-        app.package().to_owned()
-    } else {
-        let inventory = package::inspect(&bytes).map_err(io::Error::other)?;
-        let name = inventory.manifest.package;
-        if inventory.sha256 != digest || admission_check::reserved_install_package(&name) {
+    let inventory = package::inspect(&bytes).map_err(io::Error::other)?;
+    let name = inventory.manifest.package.clone();
+    let identity = if let Some(app) = admitted {
+        if name != app.package() {
             return Err(ErrorKind::PermissionDenied.into());
+        }
+        (vec![app.signer().to_owned()], Vec::new())
+    } else {
+        if inventory.sha256 != digest || admission_check::reserved_install_package(&name) {
+            return Err(io::Error::new(
+                ErrorKind::PermissionDenied,
+                format!("{name} é um nome reservado"),
+            ));
         }
         verified = package::signature::verify_for_storage(&bytes).map_err(io::Error::other)?;
         if verified.is_none() {
             eprintln!("Assinatura v1 verificada somente para armazenamento");
         }
-        name
+        verified
+            .as_ref()
+            .map(|s| (s.signers.clone(), s.lineage.clone()))
+            .unwrap_or_default()
     };
     let home = home()?;
-    let parent = root(&home, true)?;
-    publish(&parent, &name, &bytes, &digest)?;
+    let undone = |e: io::Error| match e.kind() {
+        ErrorKind::StorageFull => io::Error::new(e.kind(), "disco cheio. Nada foi instalado"),
+        ErrorKind::PermissionDenied => io::Error::new(
+            e.kind(),
+            format!("sem permissão em ~/{PLACE} ({e}). Nada foi instalado"),
+        ),
+        _ => e,
+    };
+    let parent = root(&home, true).map_err(undone)?;
+    publish(&parent, &inventory, &bytes, identity, |_| Ok(())).map_err(undone)?;
     println!(
         "Pasta instalada · {}",
-        home.join("Library/Application Support/Aether/Applications")
-            .join(format!("{name}.aet"))
-            .display()
+        home.join(PLACE).join(folder(&name)).display()
     );
     let (label, icon) = package::launcher_metadata(&bytes).unwrap_or_else(|e| (None, Err(e)));
     let artwork = icon
@@ -175,9 +417,15 @@ pub(super) fn install(path: &Path, confirmed: Option<&str>) -> io::Result<bool> 
         &std::env::current_exe()?,
         artwork.as_deref(),
         label.as_deref(),
-    )?;
+    )
+    .map_err(|e| {
+        io::Error::new(
+            e.kind(),
+            format!("{name} instalado, sem o launcher ({e}). Repita aether install para criá-lo"),
+        )
+    })?;
     // A cosmetic hint only. Never use it to find executable code or authorize a session.
-    let dir = files::open_directory(&parent, format!("{name}.aet").as_bytes())?;
+    let dir = files::open_directory(&parent, folder(&name).as_bytes())?;
     let filename = launcher
         .file_name()
         .ok_or(ErrorKind::InvalidData)?
@@ -205,6 +453,7 @@ pub(super) fn install(path: &Path, confirmed: Option<&str>) -> io::Result<bool> 
     if let Some(app) = app {
         drop(bytes);
         let result = (|| -> io::Result<&str> {
+            let _shared = share(app)?;
             match installation(&installed(&workspace()?, app)?)? {
                 Installation::Installed => {
                     admitted_bytes(app)?;
@@ -241,9 +490,7 @@ pub(super) fn install(path: &Path, confirmed: Option<&str>) -> io::Result<bool> 
 // The registry decides which exact digest can enter the runtime. Never
 // take a digest supplied by a container as a launch grant.
 pub(super) fn path(app: AdmittedApp) -> io::Result<PathBuf> {
-    Ok(home()?
-        .join("Library/Application Support/Aether/Applications")
-        .join(format!("{}.aet", app.package())))
+    Ok(home()?.join(PLACE).join(folder(app.package())))
 }
 
 // The path selects a managed installation. It never becomes a new root
@@ -258,8 +505,8 @@ pub(super) fn from_path(request: &Path) -> io::Result<AdmittedApp> {
     let normalized: PathBuf = request.components().collect();
     let requested = package_cache::directory(&normalized)?;
     let parent = root(&home()?, false)?;
-    let managed = files::open_directory(&parent, format!("{name}.aet").as_bytes())?;
-    if !pending::same_directory(&requested.metadata()?, &managed.metadata()?) {
+    let managed = files::open_directory(&parent, folder(name).as_bytes())?;
+    if !files::same_directory(&requested.metadata()?, &managed.metadata()?) {
         return Err(io::Error::new(
             ErrorKind::PermissionDenied,
             "pasta .aet fora da instalação registrada",
@@ -272,15 +519,7 @@ pub(super) fn from_path(request: &Path) -> io::Result<AdmittedApp> {
 }
 
 fn external_app(dir: &File, name: &str) -> io::Result<AdmittedApp> {
-    let (record, _) = files::read_object(dir, b"manifest.json", 1024)?;
-    let code = files::open_directory(dir, b"package")?;
-    let (bytes, _) = files::read_object(&code, b"base.apk", SOURCE_LIMIT as usize)?;
-    if record != manifest(name, &sha256_hex(&bytes)).as_bytes() {
-        return Err(io::Error::new(
-            ErrorKind::InvalidData,
-            "manifesto .aet inválido ou APK alterado",
-        ));
-    }
+    let bytes = base(dir, &receipt(dir, name)?)?;
     let app = external::authenticate(&bytes)?;
     if app.package() != name {
         return Err(ErrorKind::PermissionDenied.into());
@@ -293,32 +532,17 @@ pub(super) fn external_by_name(name: &str) -> io::Result<Option<AdmittedApp>> {
         return Ok(None);
     }
     let folder = root(&home()?, false)
-        .and_then(|parent| files::open_directory(&parent, format!("{name}.aet").as_bytes()));
+        .and_then(|parent| files::open_directory(&parent, folder(name).as_bytes()));
     match folder {
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
         other => external_app(&other?, name).map(Some),
     }
 }
 
-fn has_manifest(dir: &File, name: &str) -> io::Result<bool> {
-    let (bytes, _) = files::read_object(dir, b"manifest.json", 1024)?;
-    let Some(hash) = std::str::from_utf8(&bytes)
-        .ok()
-        .and_then(|s| s.split("\"sha256\":\"").nth(1))
-        .and_then(|s| s.split('"').next())
-    else {
-        return Ok(false);
-    };
-    Ok(hash.len() == 64
-        && hash.bytes().all(|b| b.is_ascii_hexdigit())
-        && manifest(name, hash).as_bytes() == bytes)
-}
-
 pub(super) fn checked_directory(app: AdmittedApp) -> io::Result<File> {
     let parent = root(&home()?, false)?;
-    let dir = files::open_directory(&parent, format!("{}.aet", app.package()).as_bytes())?;
-    let (receipt, _) = files::read_object(&dir, b"manifest.json", 1024)?;
-    if receipt != manifest(app.package(), app.digest()).as_bytes() {
+    let dir = files::open_directory(&parent, folder(app.package()).as_bytes())?;
+    if receipt(&dir, app.package())?.sha256 != app.digest() {
         return Err(io::Error::new(
             ErrorKind::PermissionDenied,
             "manifesto .aet não corresponde ao APK admitido",
@@ -329,15 +553,11 @@ pub(super) fn checked_directory(app: AdmittedApp) -> io::Result<File> {
 
 pub(super) fn admitted_bytes(app: AdmittedApp) -> io::Result<Vec<u8>> {
     let dir = checked_directory(app)?;
-    let code = files::open_directory(&dir, b"package")?;
-    let (bytes, _) = files::read_object(&code, b"base.apk", SOURCE_LIMIT as usize)?;
-    if sha256_hex(&bytes) != app.digest() {
-        return Err(io::Error::new(
-            ErrorKind::InvalidData,
-            "integridade do APK em .aet não confere",
-        ));
+    let manifest = receipt(&dir, app.package())?;
+    if manifest.sha256 != app.digest() {
+        return Err(ErrorKind::PermissionDenied.into());
     }
-    Ok(bytes)
+    base(&dir, &manifest)
 }
 
 pub fn list_containers() -> io::Result<Vec<String>> {
@@ -367,9 +587,8 @@ pub fn container_states() -> io::Result<Vec<(String, Installation)>> {
             continue;
         };
         let dir = files::open_directory(&parent, &entry)?;
-        let state = match has_manifest(&dir, name) {
-            Ok(true) => Installation::Container,
-            Ok(false) => Installation::Incomplete,
+        let state = match receipt(&dir, name) {
+            Ok(_) => Installation::Container,
             Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::InvalidData) => {
                 Installation::Incomplete
             }
@@ -384,28 +603,279 @@ pub fn container_states() -> io::Result<Vec<(String, Installation)>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn temporary() -> io::Result<PathBuf> {
+        let temp = std::env::temp_dir().join(format!("aet-{:x}", random()?));
+        fs::DirBuilder::new().mode(0o700).create(&temp)?;
+        Ok(temp)
+    }
+
+    fn inventory(name: &str, bytes: &[u8]) -> package::Inventory {
+        let mut manifest = package::Manifest::default();
+        manifest.package = name.into();
+        manifest.version_code = Some(1);
+        package::Inventory {
+            size: bytes.len() as u64,
+            sha256: sha256_hex(bytes),
+            entries: 0,
+            manifest,
+            dex: Vec::new(),
+            native: Vec::new(),
+        }
+    }
+
+    fn put(
+        parent: &File,
+        name: &str,
+        bytes: &[u8],
+        step: impl FnMut(Step) -> io::Result<()>,
+    ) -> io::Result<()> {
+        publish(
+            parent,
+            &inventory(name, bytes),
+            bytes,
+            (vec!["a".repeat(64)], Vec::new()),
+            step,
+        )
+    }
+
+    fn names(folder: &Path) -> io::Result<Vec<String>> {
+        let mut names = fs::read_dir(folder)?
+            .map(|e| Ok(e?.file_name().into_string().unwrap()))
+            .collect::<io::Result<Vec<_>>>()?;
+        names.sort();
+        Ok(names)
+    }
+
     #[test]
     fn atomic_directory_install_rejects_substitution_and_never_grants_launch() -> io::Result<()> {
-        let mut nonce = [0; 16];
-        process::entropy(&mut nonce)?;
-        let temp = std::env::temp_dir().join(format!("aet-{:x}", u128::from_ne_bytes(nonce)));
-        fs::DirBuilder::new().mode(0o700).create(&temp)?;
+        let temp = temporary()?;
         let parent = root(&temp, true)?;
         let data = b"fixture";
-        let digest = sha256_hex(data);
-        assert!(publish(&parent, "../escape", data, &digest).is_err());
+        assert!(put(&parent, "../escape", data, |_| Ok(())).is_err());
         for _ in 0..2 {
-            publish(&parent, "org.example", data, &digest)?;
+            put(&parent, "org.example", data, |_| Ok(()))?;
         }
-        let path = temp.join("Library/Application Support/Aether/Applications/org.example.aet");
+        let path = temp.join(PLACE).join("org.example.aet");
         assert!(path.is_dir() && !path.join("launcher-v1").exists());
-        let base = path.join("package/base.apk");
-        assert_eq!(fs::read(&base)?, data);
-        assert!(publish(&parent, "org.example", b"new", &sha256_hex(b"new")).is_err());
-        fs::write(&base, b"changed")?;
-        assert!(publish(&parent, "org.example", data, &digest).is_err());
+        let file = path.join("package/base.apk");
+        assert_eq!(fs::read(&file)?, data);
+        let manifest = receipt(&File::open(&path)?, "org.example")?;
+        assert_eq!(manifest.generation(), 1);
+        assert_eq!(manifest.details.unwrap().signers, ["a".repeat(64)]);
+        let error = put(&parent, "org.example", b"new", |_| Ok(())).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::AlreadyExists);
+        assert!(error.to_string().contains("atualização"), "{error}");
+        fs::write(&file, b"changed")?;
+        assert!(put(&parent, "org.example", data, |_| Ok(())).is_err());
         std::os::unix::fs::symlink(&path, path.with_file_name("com.other.aet"))?;
-        assert!(publish(&parent, "com.other", data, &digest).is_err());
+        assert!(put(&parent, "com.other", data, |_| Ok(())).is_err());
+        fs::remove_dir_all(temp)
+    }
+
+    /// Containers of schema 1.0 stay installed and readable.
+    #[test]
+    fn the_first_manifest_is_still_an_installed_container() -> io::Result<()> {
+        let temp = temporary()?;
+        let parent = root(&temp, true)?;
+        put(&parent, "org.example", b"apk", |_| Ok(()))?;
+        let record = temp.join(PLACE).join("org.example.aet/manifest.json");
+        fs::write(
+            &record,
+            format!(
+                "{{\"schema\":\"1.0\",\"package\":\"org.example\",\"sha256\":\"{}\",\"base\":\"package/base.apk\"}}\n",
+                sha256_hex(b"apk")
+            ),
+        )?;
+        put(&parent, "org.example", b"apk", |_| Ok(()))?;
+        let dir = files::open_directory(&parent, b"org.example.aet")?;
+        assert_eq!(base(&dir, &receipt(&dir, "org.example")?)?, b"apk");
+        assert!(receipt(&dir, "org.other").is_err());
+        fs::remove_dir_all(temp)
+    }
+
+    const STEPS: [Step; 5] = [
+        Step::Reserved,
+        Step::Apk,
+        Step::Manifest,
+        Step::Checked,
+        Step::Published,
+    ];
+
+    #[test]
+    fn a_failure_at_any_step_leaves_nothing_visible() -> io::Result<()> {
+        for failing in STEPS {
+            let temp = temporary()?;
+            let folder = temp.join(PLACE);
+            let parent = root(&temp, true)?;
+            let result = put(&parent, "org.example", b"apk", |step| {
+                if step == failing {
+                    return Err(ErrorKind::StorageFull.into());
+                }
+                Ok(())
+            });
+            assert_eq!(result.unwrap_err().kind(), ErrorKind::StorageFull);
+            // Once published it is installed, whatever happens later.
+            let expected: &[&str] = match failing {
+                Step::Published => &["org.example.aet"],
+                _ => &[],
+            };
+            assert_eq!(names(&folder)?, expected, "{failing:?}");
+            fs::remove_dir_all(temp)?;
+        }
+        Ok(())
+    }
+
+    const KILL: &str = "AETHER_TEST_KILL";
+
+    fn die() -> io::Result<()> {
+        // SAFETY: a signal to this very process, which runs only this test.
+        unsafe { libc::kill(libc::getpid(), libc::SIGKILL) };
+        unreachable!("SIGKILL returned")
+    }
+
+    /// Runs this test again as a child that dies at `point`.
+    fn killed(test: &str, home: &Path, point: &str) -> io::Result<()> {
+        use std::os::unix::process::ExitStatusExt;
+        let status = Command::new(std::env::current_exe()?)
+            .args([
+                "--exact",
+                &format!("{}::{test}", module_path!()["aether::".len()..].to_owned()),
+            ])
+            .env(KILL, point)
+            .env("AETHER_TEST_HOME", home)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()?;
+        assert_eq!(status.signal(), Some(libc::SIGKILL), "{point}: {status}");
+        Ok(())
+    }
+
+    fn victim() -> Option<(PathBuf, String)> {
+        Some((
+            std::env::var_os("AETHER_TEST_HOME")?.into(),
+            std::env::var(KILL).ok()?,
+        ))
+    }
+
+    #[test]
+    fn a_killed_installation_is_cleaned_by_the_next_one() -> io::Result<()> {
+        if let Some((home, point)) = victim() {
+            return put(&root(&home, true)?, "org.example", b"apk", |step| {
+                if format!("{step:?}") == point {
+                    return die();
+                }
+                Ok(())
+            });
+        }
+        for step in STEPS {
+            let temp = temporary()?;
+            let folder = temp.join(PLACE);
+            killed(
+                "a_killed_installation_is_cleaned_by_the_next_one",
+                &temp,
+                &format!("{step:?}"),
+            )?;
+            let left = names(&folder)?;
+            assert_eq!(left.len(), 1, "{left:?}");
+            assert_eq!(left[0] == "org.example.aet", step == Step::Published);
+            // Another live installation is never taken for a dead one.
+            let parent = root(&temp, true)?;
+            let live = format!("{INSTALLING}{:032x}", 1);
+            files::make_directory(&parent, live.as_bytes())?;
+            let owner = Held::exclusive(files::open_directory(&parent, live.as_bytes())?)?;
+            put(&parent, "org.other", b"apk", |_| Ok(()))?;
+            let mut expected = vec![live, "org.other.aet".to_owned()];
+            if step == Step::Published {
+                expected.insert(1, "org.example.aet".into());
+            }
+            assert_eq!(names(&folder)?, expected, "{step:?}");
+            drop(owner);
+            fs::remove_dir_all(temp)?;
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_killed_removal_never_shows_half_an_app() -> io::Result<()> {
+        if let Some((home, point)) = victim() {
+            let parent = root(&home, false)?;
+            return remove(&parent, &home.join("Applications"), "org.example", |step| {
+                if step == point {
+                    return die();
+                }
+                Ok(())
+            });
+        }
+        for step in ["held", "launcher", "hidden"] {
+            let temp = temporary()?;
+            let folder = temp.join(PLACE);
+            let parent = root(&temp, true)?;
+            put(&parent, "org.example", b"apk", |_| Ok(()))?;
+            killed("a_killed_removal_never_shows_half_an_app", &temp, step)?;
+            let visible = folder.join("org.example.aet");
+            assert_eq!(visible.exists(), step != "hidden", "{step}");
+            if visible.exists() {
+                let dir = files::open_directory(&parent, b"org.example.aet")?;
+                base(&dir, &receipt(&dir, "org.example")?)?;
+                remove(&parent, &temp.join("Applications"), "org.example", |_| {
+                    Ok(())
+                })?;
+            } else {
+                put(&parent, "org.example", b"apk", |_| Ok(()))?;
+                assert_eq!(names(&folder)?, ["org.example.aet"]);
+                remove(&parent, &temp.join("Applications"), "org.example", |_| {
+                    Ok(())
+                })?;
+            }
+            assert!(names(&folder)?.is_empty(), "{step}");
+            fs::remove_dir_all(temp)?;
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn removal_waits_for_every_lease_and_reaches_closed_directories() -> io::Result<()> {
+        use std::os::unix::fs::PermissionsExt;
+        let temp = temporary()?;
+        let parent = root(&temp, true)?;
+        let applications = temp.join("Applications");
+        let gone = |name: &str| remove(&parent, &applications, name, |_| Ok(()));
+        for name in ["../org.example", "org", ""] {
+            assert_eq!(gone(name).unwrap_err().kind(), ErrorKind::InvalidInput);
+        }
+        assert_eq!(gone("org.example").unwrap_err().kind(), ErrorKind::NotFound);
+        put(&parent, "org.example", b"apk", |_| Ok(()))?;
+        let path = temp.join(PLACE).join("org.example.aet");
+        let data = path.join("runtime/volume/data");
+        for dir in ["runtime", "runtime/volume", "runtime/volume/data"] {
+            fs::DirBuilder::new().mode(0o700).create(path.join(dir))?;
+        }
+        fs::write(data.join("kept"), b"x")?;
+        fs::set_permissions(&data, fs::Permissions::from_mode(0o500))?;
+        // A session shares the container. Its supervisor keeps the volume.
+        for (place, exclusive) in [("", false), ("runtime", true), ("runtime/volume", true)] {
+            let file = File::open(path.join(place))?;
+            let lease = if exclusive {
+                Held::exclusive(file)?
+            } else {
+                Held::shared(file)?
+            };
+            assert_eq!(
+                gone("org.example").unwrap_err().kind(),
+                ErrorKind::WouldBlock,
+                "{place}"
+            );
+            assert!(data.join("kept").exists());
+            drop(lease);
+        }
+        volume::released(|| gone("org.example"))?;
+        assert!(names(&temp.join(PLACE))?.is_empty());
+        // A broken container can still be removed.
+        put(&parent, "org.example", b"apk", |_| Ok(()))?;
+        fs::write(path.join(MANIFEST_NAME), b"{}")?;
+        volume::released(|| gone("org.example"))?;
+        assert!(names(&temp.join(PLACE))?.is_empty());
         fs::remove_dir_all(temp)
     }
 }

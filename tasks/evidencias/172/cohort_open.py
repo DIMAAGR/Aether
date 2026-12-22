@@ -32,7 +32,7 @@ for apk in map(Path, sys.argv[2:]):
         home = Path(tmp).resolve()
         env = dict(os.environ, HOME=str(home))
         env.setdefault("ANDROID_HOME", str(Path.home() / "Library/Android/sdk"))
-        done = subprocess.run([cli, "install", apk.resolve()], env=env, capture_output=True, text=True, errors="replace")
+        done = subprocess.run([cli, "install", "--yes", apk.resolve()], env=env, capture_output=True, text=True, errors="replace")
         folders = list((home / "Library/Application Support/Aether/Applications").glob("*.aet"))
         if done.returncode or len(folders) != 1:
             print(json.dumps(row | {"stage": "install", "exit": done.returncode, "error": done.stderr[-400:]}, ensure_ascii=False), flush=True)

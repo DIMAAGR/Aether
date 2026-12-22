@@ -1,7 +1,6 @@
 //! A private PackageManager volume per installation or disposable launch.
 //! Never discover an environment by scanning unrelated differential runs.
 use super::*;
-use std::os::fd::AsFd;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::PathBuf;
 
@@ -12,6 +11,7 @@ mod container;
 pub(super) use container::launcher_name;
 pub use container::{
     InstallPreview, container_states, install_confirmed, list_containers, preview_install,
+    uninstall,
 };
 mod installation_identity;
 mod pending;
@@ -157,30 +157,21 @@ fn installation_requires_the_launcher_record_published_last() -> io::Result<()> 
     fs::remove_dir_all(&root)
 }
 
-#[derive(Debug)]
-struct Reservation(File);
-
-impl Drop for Reservation {
-    fn drop(&mut self) {
-        // A transient duplicate (e.g. across process creation) must not
-        // extend this CLI lease. The supervisor has its own volume lock.
-        crate::platforms::memory::file::unlock(self.0.as_fd());
-    }
-}
+/// The lease of this CLI on a volume. The supervisor has its own lock.
+use private_files::Held as Reservation;
 
 fn reserve(dir: &Path) -> io::Result<Reservation> {
     let file = File::options()
         .read(true)
         .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
         .open(dir)?;
-    crate::platforms::memory::file::lock_exclusive(file.as_fd()).map_err(|err| {
+    Reservation::exclusive(file).map_err(|err| {
         if err.kind() == io::ErrorKind::WouldBlock {
             io::Error::new(err.kind(), "aplicativo já aberto neste ambiente")
         } else {
             err
         }
-    })?;
-    Ok(Reservation(file))
+    })
 }
 
 fn resolve_locked(
@@ -331,6 +322,9 @@ pub(super) fn launch(
     if let Some(app) = selection(target)? {
         external::check_regime(app, regime)?;
         let root = workspace()?;
+        let _shared = has_container(app)?
+            .then(|| container::share(app))
+            .transpose()?;
         let dir = installed(&root, app)?;
         if installation(&dir)? == Installation::Absent {
             let bytes = container::admitted_bytes(app).map_err(|e| match e.kind() {
@@ -490,7 +484,7 @@ fn create(
     fs::DirBuilder::new().mode(0o700).create(&dir)?;
     let reservation = reserve(&dir)?;
     let result = create_admitted(app, bytes, temporary, logs, regime, &dir, &reservation);
-    pending::remove_staging(
+    private_files::remove_tree(
         &package_cache::directory(&root)?,
         dir.file_name().unwrap().as_encoded_bytes(),
         &reservation.0,
@@ -507,6 +501,7 @@ fn prepare_runtime(
     regime: Regime,
 ) -> io::Result<bool> {
     let parent = container::checked_directory(app)?;
+    private_files::reclaim(&parent, |name| private_files::staged(name, ".prepare-", ""))?;
     let mut nonce = [0; 16];
     process::entropy(&mut nonce)?;
     let name = format!(".prepare-{:032x}", u128::from_ne_bytes(nonce));
@@ -519,7 +514,7 @@ fn prepare_runtime(
             return Ok(false);
         }
         let current = private_files::open_directory(&parent, name.as_bytes())?;
-        if !pending::same_directory(&pinned.metadata()?, &current.metadata()?) {
+        if !private_files::same_directory(&pinned.metadata()?, &current.metadata()?) {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
         pinned.sync_all()?;
@@ -527,7 +522,7 @@ fn prepare_runtime(
         Ok(true)
     })();
     if !matches!(result, Ok(true)) {
-        pending::remove_staging(&parent, name.as_bytes(), pinned)?;
+        private_files::remove_tree(&parent, name.as_bytes(), pinned)?;
     } else {
         parent.sync_all()?;
     }

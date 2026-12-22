@@ -138,6 +138,9 @@ fn visual_commands_reject_invalid_requests_before_provisioning() {
     for args in [
         &["install"][..],
         &["install", "counter", "--hold", "1"],
+        &["install", "--yes"],
+        &["uninstall"],
+        &["uninstall", "--force", "org.example"],
         &["run", "counter", "--no-install"],
         &["run", "input", "--hold", "0"],
         &["run", "hello", "--hold", "301"],
