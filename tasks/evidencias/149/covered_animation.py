@@ -7,6 +7,8 @@ negative control: it must refuse those frames and, with no buffer
 left, time out waiting for the app. Whether the app draws between the
 returned frame and the hidden window is a race, so `late_frames` counts it, the corrected closings must reach it at
 least once, and the control repeats up to 8 times until it does. Prints one line per session.
+The environment is prepared by an ordinary opening first. A failed preparation is printed and repeated in a new
+environment, at most twice. No session after it is repeated.
 """
 from pathlib import Path
 import re
@@ -25,6 +27,7 @@ times = int(sys.argv[3]) if sys.argv[3:] else 5
 FATAL = re.compile(r"SIGABRT|Fatal signal|FATAL EXCEPTION|JNI DETECTED ERROR")
 SCRIPT = "wait 2500\ntap 540 1290\nwait 60\nclose\n"
 LIFE = ["observing", "paused", "stopped", "destroyed finishing"]
+environment = "lab"
 out = root / "target/differential" / f"covered-animation-{time.strftime('%Y%m%d-%H%M%S')}"
 
 
@@ -38,7 +41,7 @@ def session(user, lid_bin, name, cli, cover=True, stuck=False):
             checked(lid.stdout.readline() == "lid ready\n", "no covering window")
         with open(log, "w") as file:
             code = subprocess.run(
-                [cli, "run", campaign.COUNTER, "--env", "lab", "--regime", "systemserver", "-l", "--hold", "60"],
+                [cli, "run", campaign.COUNTER, "--env", environment, "--regime", "systemserver", "-l", "--hold", "60"],
                 cwd=root, env=user.env | {"AETHER_APP_SCRIPT": str(path)}, stdin=subprocess.DEVNULL, stdout=file,
                 stderr=subprocess.STDOUT, timeout=240).returncode
     finally:
@@ -72,6 +75,18 @@ with campaign.home(out) as user, window(3, 900):
     lid_bin = user.path / "lid"
     subprocess.run(["xcrun", "swiftc", "-parse-as-library", root / "tasks/evidencias/172/lid.swift", "-o", lid_bin],
                    check=True)
+    for turn in range(3):
+        environment = f"lab{turn}"
+        with open(out / f"prepare-{turn}.log", "w") as file:
+            code = subprocess.run(
+                [new, "run", campaign.COUNTER, "--env", environment, "--regime", "systemserver", "-l", "--hold", "1"],
+                cwd=root, env=user.env, stdin=subprocess.DEVNULL, stdout=file, stderr=subprocess.STDOUT,
+                timeout=240).returncode
+        reason = re.findall(r"^aether run: .{0,200}", (out / f"prepare-{turn}.log").read_text(errors="replace"), re.M)
+        print(f"prepare-{turn} exit={code} {reason[-1] if code and reason else ''}", flush=True)
+        if code == 0:
+            break
+    checked(code == 0, "no environment was prepared")
     session(user, lid_bin, "uncovered", new, cover=False)
     reached = [session(user, lid_bin, f"covered-{turn + 1}", new) for turn in range(times)]
     checked(any(reached), "no corrected closing drew in the interval")
