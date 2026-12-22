@@ -18,6 +18,7 @@ mod persistent;
 mod reader;
 mod readiness;
 mod service;
+#[cfg(feature = "keystore")]
 pub(crate) use area_add::with_property;
 pub(crate) use reader::{PropertyReader, parse_bool};
 #[cfg(feature = "keystore")]

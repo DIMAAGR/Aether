@@ -18,7 +18,6 @@ pub(crate) use icon::launcher_metadata;
 mod dex;
 mod inspection;
 mod inventory;
-#[cfg(any(feature = "keystore", test))]
 mod resource_table;
 pub mod signature;
 pub(crate) use inspection::inspect_with_native;

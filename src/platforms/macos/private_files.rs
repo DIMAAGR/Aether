@@ -392,7 +392,6 @@ impl Held {
         Ok(Self(file))
     }
 
-    #[cfg(feature = "keystore")]
     pub(crate) fn shared(file: File) -> io::Result<Self> {
         super::memory::file::lock_shared(file.as_fd())?;
         Ok(Self(file))

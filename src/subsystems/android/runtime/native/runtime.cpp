@@ -82,6 +82,7 @@ int register_android_app_ActivityThread(JNIEnv*);
 int register_android_os_GraphicsEnvironment(JNIEnv*);
 #endif
 #ifdef AETHER_VISUAL
+int register_android_app_Activity(JNIEnv*);
 int register_android_view_VelocityTracker(JNIEnv*);
 int register_android_view_MotionEvent(JNIEnv*);
 int register_android_view_KeyCharacterMap(JNIEnv*);
@@ -190,6 +191,8 @@ extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void*) {
     // Input events, and an installed app's SQLite and Room, as
     // AndroidRuntime::startReg registers them in every Zygote child.
     const Register visual[] = {
+        // Activity.getDlWarning, which r1 calls in every debuggable app.
+        android::register_android_app_Activity,
         android::register_android_view_MotionEvent,
         android::register_android_view_KeyCharacterMap,
         android::register_android_view_InputDevice,
