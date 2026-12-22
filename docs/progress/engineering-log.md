@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-22 · [AET-137](../../tasks/137-gestos.md), [AET-043](../../tasks/043-bench-sessao.md) · Clicks and opening on a quiet Mac.** In QuickCore the Counter shows a click in 37 to 42 ms (median, 240 clicks) and reopens in 2.33 s (median of 5). The first click of a session takes 59 to 97 ms, and the wait is before the new frame arrives. The 16 ms target is not met.
+
 **2026-12-22 · [AET-149](../../tasks/149-confinamento-hospedado.md) · Closing a covered window while the app draws.** Five covered closings ended in order. The same code without the correction refused the app's frames and blocked it before its pause on the third try (run-20261222-171436.kNnZnIBJ). The admission profile for third-party APKs is now written down in [AET-062](../../tasks/062-admissao-apks-terceiros.md#perfil-admitido).
 
 **2026-12-22 · [AET-050](../../tasks/050-flutter-apk-release.md) · Our own Flutter app runs in release.** A Dart AOT counter opens, counts taps, keeps its state in another window size and opens again. It exposed a drawing defect: large shapes came out inverted in the first frame after a resize. The graphics provider now clears the stencil of each new surface, and a host test covers it.

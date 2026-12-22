@@ -104,5 +104,18 @@ Criar a linha de base da sessão, da primeira janela e do serviço mínimo.
 
 Em repouso por 20,1 s, os 7 processos somaram 0,15% de um núcleo, todo na janela. Os valores são do Counter próprio e o físico é o footprint do macOS, não comparável ao PSS Android.
 
+**Repetição com o Mac parado, build 119.** Lote `20261222-172129-quickcore-open`, run-20261222-172129.yaJaRSMK, sem falha nas 8 aberturas. Mac no carregador, com cerca de 20% de bateria.
+
+| Medida | Primeira abertura (3) | Reabertura (5) |
+|---|---|---|
+| CLI até Metal, mediana | 2.396 ms (2.181 a 2.417) | 2.332 ms (2.266 a 2.523) |
+| Processo e ART até attach, mediana | 1.187 ms (989 a 1.202) | 1.048 ms (1.029 a 1.104) |
+| Vínculo até finishAttach, mediana | 365 ms (363 a 367) | 370 ms (365 a 382) |
+| Encerramento, mediana | 98 ms (87 a 110) | 96 ms (80 a 107) |
+| Pico físico, mediana | 220 MiB (214 a 221) | 224 MiB (210 a 226) |
+| Repouso de 10 s, mediana | 142 MiB (142 a 143) | 146 MiB (142 a 148) |
+
+Em repouso por 20,1 s, os 7 processos somaram 0,05% de um núcleo. As faixas se sobrepõem às da série anterior: não há ganho nem perda demonstrados entre os builds 116 e 119. O maior trecho continua sendo o processo e o ART até o attach, cerca de 45% da reabertura.
+
 - **Limites.** Com cinco amostras o p95 é o máximo. As faixas dos dois grupos se sobrepõem, então não há diferença demonstrada entre volume novo e reabertura. Os caches do framework e do macOS já estavam prontos: nenhuma das duas é partida com disco frio.
 - **Continua aberto.** Disco frio, reabertura com ambiente ativo, latência IPC, tempo por quadro, wakeups e I/O por processo, repouso longo e a comparação com o Android. Nenhum item acima foi fechado por esta medição.
