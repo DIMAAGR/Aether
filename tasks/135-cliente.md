@@ -255,7 +255,7 @@ O regime padrão não tem o cliente que esta tarefa queria retirar. O caso `proc
 | S5 | Não há PackageManager para confrontar. A identidade vem do APK verificado em cada abertura |
 | S6 | Sem objeto: não existe cliente nem identidade shell |
 | S7 | Avaliada: o processo deixou de existir e o UID 2000 não passou a ninguém |
-| S8 | Troca de certificado e APK alterado recusados ([AET-073](073-assinatura-apk.md), [AET-062](062-admissao-apks-terceiros.md)). Remoção com o app aberto coberta na [AET-074](074-ciclo-de-instalacao.md). UID incorreto e usuário bloqueado sem caso de sessão |
+| S8 | Troca de certificado e APK alterado recusados ([AET-073](073-assinatura-apk.md), [AET-062](062-admissao-apks-terceiros.md)). Remoção com o app aberto coberta na [AET-074](074-instalacao-aet.md). UID incorreto e usuário bloqueado sem caso de sessão |
 | S9 | Zero ART adicional e um só início comprovados. CPU por abertura não comparada |
 
 S5, S6, S8 e S9 continuam abertas para o regime SystemServer. Falta decidir se ele ainda precisa delas, já que o ADR 085 fez do QuickCore a base.
