@@ -44,7 +44,7 @@ def capture(user, kind):
     target = out / kind
     target.mkdir()
     logs_before = set((root / "target/differential").glob("activity-*"))
-    env = user.env | ({"AETHER_COUNTER_CLICKS": "1", "AETHER_COUNTER_TARGET": "2", "AETHER_COUNTER_GAP_MS": "2000,2000"}
+    env = user.env | ({"AETHER_COUNTER_CLICKS": "1", "AETHER_COUNTER_TARGET": "4", "AETHER_COUNTER_GAP_MS": "2000,2000"}
                       if kind == "click" else {})
     with open(target / "session.log", "w") as log:
         child = subprocess.Popen([campaign.CLI, "run", campaign.COUNTER_NAME, "--regime", "quickcore", "-l", "--hold", "25" if kind == "click" else "12"],
@@ -58,8 +58,8 @@ def capture(user, kind):
             while not (trace.is_file() and "counter value=0" in trace.read_text()):
                 checked(child.poll() is None, "session ended early")
                 time.sleep(0.01)
-            time.sleep(0.8)
-        sampler = subprocess.Popen(["sample", pid, "2" if kind == "click" else "5", "1", "-mayDie", "-file",
+            time.sleep(0.6)
+        sampler = subprocess.Popen(["sample", pid, "1" if kind == "click" else "5", "1", "-mayDie", "-file",
                                     str(target / "sample.txt")], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         if kind == "start":
             time.sleep(1.5)

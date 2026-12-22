@@ -69,6 +69,12 @@ int main(int argc, char **argv) {
     CHECK(static_cast<uint32_t *>(p)[0] == 0x12345678 &&
           static_cast<uint32_t *>(p)[last] == 0x90abcdef);
     CHECK(!m.unlock(b, &fence) && m.unlock(b, &fence) == AIMAPPER_ERROR_BAD_BUFFER);
+    // A buffer read first can be written later, and the pixels survive it.
+    CHECK(!m.lock(b, 0x33, {}, -1, &p) && p && static_cast<uint32_t *>(p)[0] == 0x12345678);
+    static_cast<uint32_t *>(p)[1] = 0x0badcafe;
+    CHECK(m.lock(b, 3, {}, -1, &second) == AIMAPPER_ERROR_NO_RESOURCES);
+    CHECK(m.freeBuffer(b) == AIMAPPER_ERROR_BAD_BUFFER && !m.unlock(b, &fence));
+    CHECK(!m.lock(b, 3, {}, -1, &p) && static_cast<uint32_t *>(p)[1] == 0x0badcafe && !m.unlock(b, &fence));
     const char name[] = "android.hardware.graphics.common.StandardMetadataType";
     const int expected = 16 + sizeof(name) - 1 + 8;
     uint8_t blob[expected] = {};

@@ -3,7 +3,7 @@ set -eu
 cd "$(dirname "$0")/../.."
 if [ "${1:-}" != --built ]; then sh tests/fixtures/graphics-buffer/build-mapper.sh; fi
 logs=target/m05-mapper
-cargo test --locked --no-default-features --release --test differential --no-run --message-format=json \
+cargo test --locked --features keystore --release --test differential --no-run --message-format=json \
     > "$logs/cargo.jsonl"
 driver=$(python3 -c 'import json, sys
 for line in sys.stdin:

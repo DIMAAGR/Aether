@@ -1366,11 +1366,11 @@ fn publish_mapper(
     artifacts: &std::path::Path,
     guest: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    const DIGEST: &str = "2fd385346d825baab95b419c31e5a46695ab4f0102d3b9b8d2a0ffe8c48e44e9";
+    const DIGEST: &str = "4886bd2e46e2c4e36c6092d89dd80220fe36e5a738bcdc2362bed86e1e289e9c";
     let file = Artifact::Library.open_with(
         &artifacts.join("../target/m05-mapper/mapper.aether.so"),
         &[DIGEST],
-        13416..=13416,
+        13480..=13480,
     )?;
     aether::linux::publish_readonly_file(guest.as_bytes(), file)?;
     aether::linux::publish_filesystem(

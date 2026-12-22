@@ -149,5 +149,20 @@ Pedido do mantenedor: o clique no Counter (e a digitação) demora a aparecer. P
 | depois de 2 s | 24 | 68,4 | 95,4 | 247,6 |
 
 - **Em aberto.** Em duas de dez sessões com a mudança, o primeiro clique levou 248 e 292 ms. Na de 248 ms, o toque chegou ao SurfaceFlinger em 3,5 ms e o quadro foi lido pela janela 0,3 ms depois de enviado: foi o app que levou 145 ms para enfileirar o primeiro quadro. Não há registro de coleta de memória. A causa não foi atribuída, e as cinco sessões de controle não mostraram o caso.
-- O primeiro clique continua custando cerca de 30 ms a mais dentro do app. Hipótese a provar: classes do framework carregadas e verificadas na hora, que no Android o Zygote já deixa prontas.
+- O primeiro clique continua custando cerca de 30 ms a mais dentro do app. A hipótese de classes carregadas na hora não se confirmou no perfil abaixo.
 - S8 continua aberta.
+
+### Buffers mapeados entre quadros · 22/12/2026
+
+**Perfil do primeiro clique** ([quickcore_profile.py](evidencias/043/quickcore_profile.py), lote `20261222-180505-quickcore-profile`, uma sessão). O app ficou ocupado em 65 amostras de 1 ms. Dessas, 32 estavam na cópia do quadro anterior feita por `Surface::lock`, e 2 em carga de classes.
+
+**Causa do custo da cópia (leitura de código).** O `mapper.aether.so` mapeava o buffer em cada `lock` e o desmapeava no `unlock`. Cada quadro de app desenhado por CPU voltava a pagar a entrada de cerca de 1.300 páginas de 16 KiB.
+
+**Mudança.** O primeiro `lock` mapeia e o mapeamento dura até `freeBuffer`. Um buffer mapeado só para leitura é remapeado quando alguém pede escrita. As recusas continuam iguais: escrita com leitor ativo, liberação de buffer travado e `unlock` sem `lock`. O app já tem o descritor da mesma memória, então isso não lhe dá acesso novo.
+
+**Resultado.**
+
+- [remap.c](evidencias/137/remap.c), 300 quadros, duas execuções: de 3,2 para 1,3 ms de CPU por quadro (mediana).
+- Prova no Mac com casos novos de leitura seguida de escrita: aprovada (run-20261222-181216.3hwu7bJt). O programa de prova estava com o resumo fixado desatualizado e o roteiro sem o recurso `keystore`. Os dois foram corrigidos. **Falta repetir a prova no Android de referência.**
+- **A latência do clique não mudou.** Duas sessões por tipo, antes (run-20261222-180615.Fw1htQSy) e depois (run-20261222-180920.YEhUGaco): espaçado 37,5 e 39,2 ms, imediato 43,1 e 41,7 ms, depois de 2 s 73,0 e 68,3 ms. O ganho é de CPU.
+- **Em aberto.** O primeiro clique imediato variou de 73 a 202 ms, antes e depois da mudança.

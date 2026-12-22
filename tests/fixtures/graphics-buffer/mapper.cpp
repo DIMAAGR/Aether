@@ -21,12 +21,15 @@ enum Word { FD, WIDTH, HEIGHT, STRIDE, FORMAT, USAGE, ID_LO, ID_HI, WORDS };
 
 // All imports own a duplicate. Only the public prefix travels over Binder.
 // Serialize list membership, lock counts and the last unmap. No fence waits
-// or callbacks while holding the mutex.
+// or callbacks while holding the mutex. The first lock maps the pixels and
+// the mapping lives until freeBuffer: mapping again for each frame would
+// fault every page of it back in.
 struct Import {
     native_handle_t handle;
     int words[WORDS];
     size_t size;
     void *mapping;
+    bool writable;
     unsigned readers;
     bool writer;
     Import *next;
@@ -82,7 +85,8 @@ AIMapper_Error release(buffer_handle_t h) {
     for (Import **p = &head; *p; p = &(*p)->next) {
         Import *i = *p;
         if (&i->handle != h) continue;
-        if (i->mapping) return bad;
+        if (i->writer || i->readers) return bad;
+        if (i->mapping && munmap(i->mapping, i->size)) return exhausted;
         *p = i->next;
         close(i->words[FD]);
         free(i);
@@ -107,11 +111,17 @@ AIMapper_Error lock(buffer_handle_t h, uint64_t usage, ARect r, int fence, void 
         (r.left < 0 || r.top < 0 || r.left >= r.right || r.top >= r.bottom ||
          r.right > i->words[WIDTH] || r.bottom > i->words[HEIGHT])) return invalid;
     if (i->writer || (write && i->readers) || i->readers == UINT32_MAX) return exhausted;
+    // Only a buffer nobody holds can gain write access: readers were refused.
+    if (i->mapping && write && !i->writable) {
+        if (munmap(i->mapping, i->size)) return exhausted;
+        i->mapping = nullptr;
+    }
     if (!i->mapping) {
         void *base = mmap(nullptr, i->size, PROT_READ | (write ? PROT_WRITE : 0),
                           MAP_SHARED, i->words[FD], 0);
         if (base == MAP_FAILED) return exhausted;
         i->mapping = base;
+        i->writable = write;
     }
     if (write) i->writer = true;
     else ++i->readers;
@@ -122,14 +132,9 @@ AIMapper_Error lock(buffer_handle_t h, uint64_t usage, ARect r, int fence, void 
 AIMapper_Error unlock(buffer_handle_t h, int *fence) {
     Guard guard;
     Import *i = lookup(h);
-    if (!i || !i->mapping) return bad;
-    if (i->readers > 1) --i->readers;
-    else {
-        if (munmap(i->mapping, i->size)) return exhausted;
-        i->mapping = nullptr;
-        i->readers = 0;
-        i->writer = false;
-    }
+    if (!i || !(i->writer || i->readers)) return bad;
+    if (i->writer) i->writer = false;
+    else --i->readers;
     *fence = -1; // synchronous CPU writes to coherent shared pages
     return ok;
 }
