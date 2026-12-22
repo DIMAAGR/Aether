@@ -21,11 +21,13 @@
 //! - `vibrator_manager`: virtual key feedback has no actuator on this profile.
 //! - `clipboard`: the clip of this session. The host clipboard is not granted.
 //! - `notification`: display or cancel a foreground text toast, and keep the
-//!   channels of the app. Its notifications are off.
+//!   channels of the app. `POST_NOTIFICATIONS` turns its notifications on,
+//!   and the Mac still shows none.
 //! - `appops`: the initial r1 mode of each op, for the app itself.
 //! - `alarm`: alarms fire while the app runs. None wakes the Mac.
 //! - `jobscheduler`: no job is accepted, pending or run.
 //! - `shortcut`: no launcher shows or pins a shortcut, so none is kept.
+//! - `appwidget`: no launcher shows a widget, so no provider has one.
 //! - `uri_grants`: the documents the user chose, kept by the activity
 //!   authority.
 //! - `voice_interaction`: no voice interaction service receives activity
@@ -52,6 +54,7 @@ mod keyboard;
 mod power;
 mod shortcuts;
 mod toast;
+mod widgets;
 pub(crate) use connectivity::NetworkGrants;
 pub(crate) use toast::ToastAction;
 mod virtual_keys;
@@ -98,16 +101,23 @@ pub(crate) const NOTIFICATION_NODE: u64 = ACCESSIBILITY_NODE + 10;
 const CLIPBOARD_NODE: u64 = ACCESSIBILITY_NODE + 9;
 const APP_OPS_NODE: u64 = ACCESSIBILITY_NODE + 11;
 const JOBS_NODE: u64 = ACCESSIBILITY_NODE + 12;
-const ALARM_NODE: u64 = ACCESSIBILITY_NODE + 13;
+pub(crate) const ALARM_NODE: u64 = ACCESSIBILITY_NODE + 13;
 const POWER_NODE: u64 = ACCESSIBILITY_NODE + 14;
 const DEVICE_IDLE_NODE: u64 = ACCESSIBILITY_NODE + 15;
 const THERMAL_NODE: u64 = ACCESSIBILITY_NODE + 16;
 const SHORTCUT_NODE: u64 = ACCESSIBILITY_NODE + 17;
 /// Answered by the documents of the activity authority.
 pub(crate) const URI_GRANTS_NODE: u64 = ACCESSIBILITY_NODE + 18;
+const APP_WIDGET_NODE: u64 = ACCESSIBILITY_NODE + 20;
+/// Answered by the activity authority, which owns the languages of the app.
+pub(crate) const LOCALE_NODE: u64 = ACCESSIBILITY_NODE + 21;
 /// `IAlarmCompleteListener`, named only to an alarm listener.
 const ALARM_COMPLETE_NODE: u64 = ACCESSIBILITY_NODE + 19;
+/// Answered by the permission requests of the activity authority.
+pub(crate) const PERMISSION_MANAGER_NODE: u64 = ACCESSIBILITY_NODE + 24;
+pub(crate) const PERMISSION_MANAGER: &str = "android.permission.IPermissionManager";
 pub(crate) const URI_GRANTS: &str = "android.app.IUriGrantsManager";
+pub(crate) const LOCALE: &str = "android.app.ILocaleManager";
 // All are local objects. Publication creates neither a network nor
 // an input method. Non-default settings remove only the affected offer.
 #[derive(Clone, Copy, Default)]
@@ -179,7 +189,10 @@ impl Profile {
             ("deviceidle", DEVICE_IDLE_NODE),
             ("thermalservice", THERMAL_NODE),
             ("shortcut", SHORTCUT_NODE),
+            ("appwidget", APP_WIDGET_NODE),
             ("uri_grants", URI_GRANTS_NODE),
+            ("locale", LOCALE_NODE),
+            ("permissionmgr", PERMISSION_MANAGER_NODE),
         ]
         .into_iter()
         .filter(move |&(_, node)| self.supports(node))
@@ -205,7 +218,10 @@ impl Profile {
             | THERMAL_NODE
             | SHORTCUT_NODE
             | URI_GRANTS_NODE
-            | ALARM_COMPLETE_NODE => true,
+            | ALARM_COMPLETE_NODE
+            | APP_WIDGET_NODE
+            | LOCALE_NODE
+            | PERMISSION_MANAGER_NODE => true,
             VOICE_INTERACTION_NODE => !self.voice_selected,
             _ => false,
         }
@@ -357,8 +373,11 @@ fn descriptor(node: u64) -> Option<&'static str> {
         DEVICE_IDLE_NODE => Some(power::IDLE_DESCRIPTOR),
         THERMAL_NODE => Some(power::THERMAL_DESCRIPTOR),
         SHORTCUT_NODE => Some(shortcuts::DESCRIPTOR),
+        APP_WIDGET_NODE => Some(widgets::DESCRIPTOR),
         URI_GRANTS_NODE => Some(URI_GRANTS),
+        LOCALE_NODE => Some(LOCALE),
         ALARM_COMPLETE_NODE => Some(alarm::COMPLETE),
+        PERMISSION_MANAGER_NODE => Some(PERMISSION_MANAGER),
         _ => None,
     }
 }
@@ -423,6 +442,16 @@ impl<'a, A: App> Facades<'a, A> {
 
     pub(crate) fn next_alarm(&self) -> io::Result<Option<std::time::Instant>> {
         Ok(self.alarms.next(alarm::Now::read()?))
+    }
+
+    /// `areNotificationsEnabled`, which follows a live permission.
+    pub(crate) fn allow_notifications(&mut self, allowed: bool) {
+        self.channels.allowed = allowed;
+    }
+
+    /// The user allowed `SCHEDULE_EXACT_ALARM`.
+    pub(crate) fn allow_exact_alarms(&mut self) {
+        self.alarms.exact.granted = true;
     }
 
     pub(crate) fn release(&mut self) -> io::Result<()> {
@@ -588,6 +617,7 @@ impl<'a, A: App> Facades<'a, A> {
             }
             (APP_OPS_NODE, _) => app_ops::answer(call, package, &mut request, &mut reply)?,
             (SHORTCUT_NODE, _) => shortcuts::answer(call, package, &mut request, &mut reply)?,
+            (APP_WIDGET_NODE, _) => widgets::answer(call, package, &mut request, &mut reply)?,
             (JOBS_NODE, _) => jobs::answer(call, package, &mut request, &mut reply)?,
             (ALARM_NODE, _) => {
                 let mut offsets = Vec::new();
@@ -897,8 +927,12 @@ impl<'a, A: App> Facades<'a, A> {
             POWER_NODE | DEVICE_IDLE_NODE | THERMAL_NODE => power::known(node, code),
             CLIPBOARD_NODE => clipboard::known(code),
             SHORTCUT_NODE => shortcuts::known(code),
+            APP_WIDGET_NODE => widgets::known(code),
             URI_GRANTS_NODE => (1..=7).contains(&code),
+            // An override of the declared languages is not kept.
+            LOCALE_NODE => matches!(code, 1..=3 | 5),
             ALARM_COMPLETE_NODE => code == alarm::ALARM_COMPLETE,
+            PERMISSION_MANAGER_NODE => super::activity::authority::permission_call(code),
             _ => false,
         };
         if self.profile.supports(node) && (known || matches!(code, PING | INTERFACE)) {

@@ -96,8 +96,6 @@ pub(crate) struct Process {
     pub(crate) activity_token: Binder,
     pub(crate) factor: f32,
     pub(crate) layout: Fullscreen,
-    /// The client is about to replace the base window of its Activity.
-    pub(crate) relaunching: bool,
 }
 
 impl Process {
@@ -131,7 +129,6 @@ impl Process {
             activity_token: Binder::Null,
             factor: compat.application_scale,
             layout,
-            relaunching: false,
         })
     }
 }
@@ -382,7 +379,19 @@ pub(super) struct WindowSessions<'a, A: App> {
     app: &'a A,
     processes: Vec<Process>,
     windows: Vec<Window>,
+    vacant: Vec<Vacant>,
     in_touch_mode: bool,
+}
+
+/// The place of a covered Activity that removed its window. It may add
+/// another one while covered, when it recreates itself, and that one stays
+/// hidden until the Activity returns.
+struct Vacant {
+    token: u32,
+    session: u64,
+    owner: (u32, u32),
+    /// The window that covers it.
+    above: u32,
 }
 
 impl<'a, A: App> WindowSessions<'a, A> {
@@ -391,6 +400,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
             app,
             processes: Vec::new(),
             windows: Vec::new(),
+            vacant: Vec::new(),
             // Initial state of the admitted display (r1 add reply 54).
             in_touch_mode: true,
         }
@@ -459,7 +469,6 @@ impl<'a, A: App> WindowSessions<'a, A> {
         locales: String,
         direction: i32,
         [global, sequence]: [i32; 2],
-        relaunch: bool,
     ) -> io::Result<()> {
         use crate::android::activity::configuration::LAYOUT_DIRECTION;
         let process = self
@@ -482,18 +491,16 @@ impl<'a, A: App> WindowSessions<'a, A> {
             config.screen_layout = (config.screen_layout & !LAYOUT_DIRECTION) | direction;
             config.seq = seq;
         }
-        process.relaunching = relaunch;
         Ok(())
     }
 
-    /// Whether the base that just went away belongs to an Activity that
-    /// relaunches. Its successor arrives in the same client transaction.
+    /// Whether the base that just went away belongs to a live process that
+    /// has no other. `Activity.recreate` removes it before adding the next.
     pub(super) fn replacing_base(&self) -> bool {
         self.processes.iter().any(|p| {
-            p.relaunching
-                && !self.windows.iter().any(|w| {
-                    (w.uid, w.pid) == (p.uid, p.pid) && w.background.is_none() && w.dialog.is_none()
-                })
+            !self.windows.iter().any(|w| {
+                (w.uid, w.pid) == (p.uid, p.pid) && w.background.is_none() && w.dialog.is_none()
+            })
         })
     }
 
@@ -691,6 +698,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
                 .windows
                 .iter()
                 .any(|w| w.client == handle || w.background == Some(handle))
+            || self.vacant.iter().any(|place| place.token == handle)
     }
 
     pub(super) fn revoke_process(&mut self, uid: u32, pid: u32, cookie: u64) {
@@ -811,7 +819,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
                     .iter()
                     .position(|window| (window.session, window.client) == (session, client))
                 {
-                    let window = self.windows.remove(at);
+                    let mut window = self.windows.remove(at);
                     // Only the dialog on top hands the focus over.
                     let restore = window.dialog.filter(|dialog| {
                         window.shown
@@ -828,7 +836,9 @@ impl<'a, A: App> WindowSessions<'a, A> {
                         parents.push(child.app.surface);
                         self.close(child, compositor.windows, false);
                     }
+                    self.vacate(&mut window, at);
                     self.close(window, compositor.windows, false);
+                    self.sweep_vacant();
                     if let Some(dialog) = restore
                         && compositor.presented_base == Some(dialog.base)
                         && compositor.windows.scene().latched == Some(dialog.base)
@@ -851,6 +861,40 @@ impl<'a, A: App> WindowSessions<'a, A> {
             code => return Err(refused(EX_UNSUPPORTED_OPERATION, format!("code {code}"))),
         };
         Ok(Answer { parcel, drawn })
+    }
+
+    /// Keep the place of a covered base, and with it the watch of its token.
+    fn vacate(&mut self, window: &mut Window, at: usize) {
+        let owner = (window.uid, window.pid);
+        let above = self.windows[at..]
+            .iter()
+            .find(|w| (w.uid, w.pid) == owner && w.dialog.is_none());
+        if window.dialog.is_none()
+            && self.vacant.len() < MAX_WINDOWS
+            && let Some(above) = above.map(|w| w.client)
+            && let Some(token) = window.background.take()
+        {
+            self.vacant.push(Vacant {
+                token,
+                session: window.session,
+                owner,
+                above,
+            });
+        }
+    }
+
+    /// Release the places that no longer have a window above them.
+    fn sweep_vacant(&mut self) {
+        let windows = &self.windows;
+        let (kept, gone) = std::mem::take(&mut self.vacant)
+            .into_iter()
+            .partition(|place| windows.iter().any(|w| w.client == place.above));
+        self.vacant = kept;
+        for place in gone {
+            if let Err(error) = self.app.forget(place.token, false) {
+                eprintln!("window-session: release inactive token failed: {error}");
+            }
+        }
     }
 
     fn add(
@@ -879,7 +923,13 @@ impl<'a, A: App> WindowSessions<'a, A> {
         }
         let overlay = dialog::is_overlay(&params);
         let attached = overlay || params.kind == dialog::TYPE_APPLICATION_SUB_PANEL;
-        if (!attached && params.token != process.activity_token)
+        let place = (self.vacant.iter()).position(|place| {
+            !attached
+                && params.kind == TYPE_BASE_APPLICATION
+                && params.token == Binder::Handle(place.token)
+                && (place.session, place.owner) == (session, (uid, pid))
+        });
+        if (!attached && place.is_none() && params.token != process.activity_token)
             || self.windows.iter().any(|w| w.background == Some(client))
             || self
                 .processes
@@ -1024,6 +1074,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
                 || (window.pid == pid
                     && !overlay
                     && !modal
+                    && place.is_none()
                     && window.background.is_none()
                     && window.dialog.is_none())
         }) {
@@ -1107,6 +1158,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
         };
         let insets = InsetsState::for_display(screen.width as i32, screen.height as i32, inverse);
         let (bytes, offsets) = add_to_display_reply(
+            // Stopping the Activity hides this window, not a message of its own.
             ADD_FLAG_APP_VISIBLE
                 | if self.in_touch_mode {
                     ADD_FLAG_IN_TOUCH_MODE
@@ -1118,7 +1170,20 @@ impl<'a, A: App> WindowSessions<'a, A> {
             attached_frame,
             1.0,
         );
-        if window.dialog.is_some() {
+        if let Some(at) = place {
+            let place = self.vacant.remove(at);
+            let at = (self.windows.iter())
+                .position(|w| w.client == place.above)
+                .unwrap_or(self.windows.len());
+            let background = Some(place.token);
+            self.windows.insert(
+                at,
+                Window {
+                    background,
+                    ..window
+                },
+            );
+        } else if window.dialog.is_some() {
             self.windows.push(window);
         } else {
             // Adopt a dialog that arrived first, and stay below it.
@@ -1133,13 +1198,6 @@ impl<'a, A: App> WindowSessions<'a, A> {
                 dialog.base = window.app.surface;
             }
             self.windows.insert(at, window);
-            if let Some(process) = self
-                .processes
-                .iter_mut()
-                .find(|p| (p.uid, p.pid) == (uid, pid))
-            {
-                process.relaunching = false;
-            }
         }
         let mut parcel = Parcel::new(bytes, offsets);
         parcel.file = Some(Arc::new(socket));
@@ -1219,10 +1277,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
             .ok_or_else(|| refused(EX_ILLEGAL_STATE, "process gone"))?;
         let stopped = window.background.is_some();
         let covered_dialog = stopped && window.dialog.is_some();
-        if stopped
-            && (!matches!(visibility, VISIBLE | 4 | 8)
-                || (window.layout.is_none() && !covered_dialog))
-        {
+        if stopped && !matches!(visibility, VISIBLE | 4 | 8) {
             return Err(refused(EX_ILLEGAL_STATE, "inactive Activity layout"));
         }
         let attached = overlay || window.is_popup();
@@ -1283,19 +1338,20 @@ impl<'a, A: App> WindowSessions<'a, A> {
                     .windows
                     .scene()
                     .may_submit(window.app.surface, window.uid, window.pid)
+            } else if window.layout.is_none() {
+                // Added while covered. It is measured and has no surface.
+                false
             } else {
                 // A size asked just before the pause can arrive here. It is
                 // checked, and applied by the first layout after the return.
                 window.frame_extent(params.as_ref(), requested, full)?;
-                if window.layout.is_none()
-                    || params.as_ref().is_some_and(|a| {
-                        // ViewRootImpl may release KEEP_SCREEN_ON while pausing.
-                        // No flag or power request is applied to the hidden base.
-                        const FLAG_KEEP_SCREEN_ON: i32 = 0x80;
-                        (a.flags != window.flags && a.flags != window.flags & !FLAG_KEEP_SCREEN_ON)
-                            || a.package_name.as_deref().unwrap_or_default() != window.package
-                    })
-                {
+                if params.as_ref().is_some_and(|a| {
+                    // ViewRootImpl may release KEEP_SCREEN_ON while pausing.
+                    // No flag or power request is applied to the hidden base.
+                    const FLAG_KEEP_SCREEN_ON: i32 = 0x80;
+                    (a.flags != window.flags && a.flags != window.flags & !FLAG_KEEP_SCREEN_ON)
+                        || a.package_name.as_deref().unwrap_or_default() != window.package
+                }) {
                     return Err(refused(EX_ILLEGAL_ARGUMENT, "inactive window changed"));
                 }
                 compositor
@@ -1306,7 +1362,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
         } else {
             true
         };
-        let result = if window.layout.is_some() {
+        let result = if window.layout.is_some() || !export {
             0
         } else {
             RELAYOUT_RES_FIRST_TIME | RELAYOUT_RES_SURFACE_CHANGED
@@ -1380,7 +1436,11 @@ impl<'a, A: App> WindowSessions<'a, A> {
                     }
                     (extent, whole(extent))
                 };
-                window.layout = Some(Layout { seq, extent, frame });
+                // A base added while covered has no surface yet. Its first
+                // layout is the one after the Activity returns.
+                if !stopped || covered_dialog {
+                    window.layout = Some(Layout { seq, extent, frame });
+                }
                 frame
             }
         };
@@ -1457,7 +1517,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
             .position(|w| (w.session, w.client) == (session, client))
             .ok_or_else(|| refused(EX_ILLEGAL_ARGUMENT, "unknown window"))?;
         let window = &self.windows[index];
-        if window.dialog.is_some() && window.background.is_some() {
+        if window.background.is_some() && (window.dialog.is_some() || !window.shown) {
             // It draws again when its Activity comes back.
             return Ok(None);
         }
@@ -1680,12 +1740,14 @@ impl<'a, A: App> WindowSessions<'a, A> {
         for window in gone {
             self.close(window, windows, false);
         }
+        self.sweep_vacant();
     }
 
     pub(super) fn revoke_all(&mut self, windows: &mut WindowAuthority<'_>) {
         while let Some(window) = self.windows.pop() {
             self.close(window, windows, false);
         }
+        self.sweep_vacant();
         while let Some(p) = self.processes.last() {
             self.revoke_process(p.uid, p.pid, 0);
         }
@@ -1729,6 +1791,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
             let died = window.client == handle;
             self.close(window, windows, died);
         }
+        self.sweep_vacant();
     }
 }
 

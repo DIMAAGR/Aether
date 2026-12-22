@@ -1,7 +1,7 @@
 //! On-demand base APK LocaleConfig, Android 15 r1. This reader accepts one
-//! unqualified XML file. It never guesses among configuration variants.
+//! XML file, and variants of it by SDK version only. It never guesses among configuration variants.
 use super::{
-    MAX_ENTRY_SIZE,
+    DEVICE_SDK, MAX_ENTRY_SIZE,
     axml::{self, Event, Value},
     manifest,
 };
@@ -62,12 +62,12 @@ fn parse(events: Vec<Event>) -> io::Result<Vec<String>> {
                 let Some(Value::Str(tag)) = manifest::find(&attributes, manifest::NAME) else {
                     return Err(InvalidData.into());
                 };
-                if !valid_tag(tag)
-                    || !matches!(events.next(), Some(Event::End { name }) if name == "locale")
-                {
+                if !matches!(events.next(), Some(Event::End { name }) if name == "locale") {
                     return Err(InvalidData.into());
                 }
-                if seen.insert(tag.to_ascii_lowercase()) {
+                // r1 reads `pt-rBR` as a language that no system offers. The
+                // picker leaves that one out and keeps the others.
+                if valid_tag(tag) && seen.insert(tag.to_ascii_lowercase()) {
                     result.push(tag.clone());
                 }
             }
@@ -98,15 +98,27 @@ fn valid_tag(tag: &str) -> bool {
 }
 
 fn xml_path(bytes: &[u8], resource: u32) -> io::Result<String> {
-    let mut index = None;
+    // ResTable_config::isBetterThan, for sdkVersion alone.
+    const SDK: std::ops::Range<usize> = 24..26;
+    let mut best: Option<(u16, u32)> = None;
     let pool = super::resource_table::lookup(bytes, resource, |config, kind, value| {
-        if kind != 3 || index.replace(value).is_some() || config[4..].iter().any(|b| *b != 0) {
+        let sdk = config
+            .get(SDK)
+            .map_or(0, |b| u16::from_le_bytes([b[0], b[1]]));
+        let other = |(at, b): (usize, &u8)| at >= 4 && !SDK.contains(&at) && *b != 0;
+        if kind != 3
+            || config.iter().enumerate().any(other)
+            || best.is_some_and(|(known, _)| known == sdk)
+        {
             return Err(InvalidData.into());
+        }
+        if i32::from(sdk) <= DEVICE_SDK && best.is_none_or(|(known, _)| known < sdk) {
+            best = Some((sdk, value));
         }
         Ok(())
     })?;
     let path = pool
-        .get(index.ok_or(InvalidData)?)
+        .get(best.ok_or(InvalidData)?.1)
         .map_err(|_| InvalidData)?;
     if !path.starts_with("res/") || !path.ends_with(".xml") {
         return Err(InvalidData.into());
@@ -178,8 +190,11 @@ mod tests {
             ["en-US", "pt-BR", "es-419", "zh-Hant-TW"]
         );
         assert!(parse(list(&["fr"])).is_err());
-        for invalid in ["", "../", "1a", "de_DE", "en-", "en,fr", "en-US-US", "pt\n"] {
-            assert!(parse(list(&["en-US", invalid])).is_err());
+        for invalid in [
+            "", "../", "1a", "de_DE", "en-", "en,fr", "en-US-US", "pt\n", "pt-rBR",
+        ] {
+            let tags = parse(list(&["en-US", invalid, "fr"])).unwrap();
+            assert_eq!(tags, ["en-US", "fr"]);
         }
         let mut incomplete = list(&["en-US"]);
         incomplete.pop();
@@ -228,16 +243,25 @@ mod tests {
         pool[17] = 1;
         pool[20] = 32;
         pool.extend(b"\x09\x09res/x.xml\0");
-        let mut ty = ty(0);
-        ty[8] = 4;
-        ty[40] = 0;
-        let ty = sized(ty, 0x201, 24);
-        let make = |copies| {
+        // A type of the given SDK version, whose entry names a string.
+        let variant = |sdk: u16, string: u8| {
+            let mut ty = ty(0);
+            ty[8] = 4;
+            ty[16] = 52;
+            ty[20] = 28;
+            ty[40] = string;
+            ty.splice(
+                24..24,
+                [[0; 20].as_slice(), &sdk.to_le_bytes(), &[0; 2]].concat(),
+            );
+            sized(ty, 0x201, 48)
+        };
+        let make = |types: &[(u16, u8)]| {
             let mut package = vec![0; 288];
             package[8] = 0x78;
             package[284] = 1;
-            for _ in 0..copies {
-                package.extend(&ty);
+            for &(sdk, string) in types {
+                package.extend(variant(sdk, string));
             }
             let mut table = vec![0; 12];
             table[8] = 1;
@@ -245,7 +269,7 @@ mod tests {
             table.extend(sized(package, 0x200, 288));
             sized(table, 2, 12)
         };
-        let table = make(1);
+        let table = make(&[(0, 0)]);
         let id = 0x7805_0000;
         assert_eq!(xml_path(&table, id).unwrap(), "res/x.xml");
         for wrong in [id + 1, id + (1 << 16), id + (1 << 24)] {
@@ -254,7 +278,24 @@ mod tests {
         for end in 0..table.len() {
             assert!(xml_path(&table[..end], id).is_err());
         }
-        assert!(xml_path(&make(2), id).is_err());
+        // Only string 0 exists. The newest version the system has wins.
+        for types in [
+            [(0, 9), (35, 0)],
+            [(35, 0), (0, 9)],
+            [(0, 0), (36, 9)],
+            [(36, 9), (24, 0)],
+        ] {
+            assert_eq!(xml_path(&make(&types), id).unwrap(), "res/x.xml");
+        }
+        for types in [[(0, 0), (0, 0)], [(0, 0), (35, 9)], [(36, 0), (37, 0)]] {
+            assert!(xml_path(&make(&types), id).is_err());
+        }
+        // Another qualifier is still refused: the last byte of the version.
+        let mut qualified = table.clone();
+        let at = qualified.len() - 24;
+        assert_eq!(qualified[at..at + 4], [0; 4]);
+        qualified[at + 2] = 1;
+        assert!(xml_path(&qualified, id).is_err());
     }
 
     #[test]

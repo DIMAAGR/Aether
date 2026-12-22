@@ -1,0 +1,23 @@
+wait 3000
+tap 1022 84
+wait 1000
+tap 700 212
+wait 1800
+tap 200 370
+wait 2500
+tap 200 405
+wait 1800
+snapshot step
+tap 840 1490
+wait 2000
+snapshot step2
+tap 300 1085
+wait 2000
+snapshot dark
+tap 1015 85
+wait 1800
+snapshot applied
+key back
+wait 1200
+snapshot main
+close

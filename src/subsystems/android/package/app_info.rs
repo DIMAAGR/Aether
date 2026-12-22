@@ -1027,11 +1027,14 @@ mod app_metadata;
 mod app_provider;
 #[path = "app_service.rs"]
 mod app_service;
+#[path = "component_state.rs"]
+mod component_state;
 #[path = "launcher.rs"]
 mod launcher;
 #[cfg(any(test, feature = "keystore"))]
 pub(crate) use app_provider::binding_providers;
 pub(crate) use app_provider::{GET_URI_PERMISSION_PATTERNS, provider_info};
+pub(super) use component_state::ComponentStates;
 
 #[path = "settings_provider.rs"]
 mod settings_provider;

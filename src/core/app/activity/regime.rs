@@ -9,7 +9,7 @@ use crate::android::{
         self,
         parcel_info::{ApplicationInfo, ProviderInfo},
     },
-    permissions::Permissions,
+    permissions::{Permissions, decisions::Decisions},
     settings::{SettingsAuthority, core_settings::BindingSettings},
 };
 use crate::platforms::session_control::SessionControl;
@@ -155,6 +155,8 @@ pub(super) struct Installed<'a> {
     pub(super) owner: [u8; 16],
     pub(super) store: &'a Path,
     pub(super) hold: super::Window<'a>,
+    /// What the user answered about the runtime permissions (AET-182).
+    pub(super) choices: (Decisions, crate::android::activity::authority::UserChoices),
     pub(super) control: SessionControl,
     /// The volume of the installed app, not of an environment.
     pub(super) container: bool,
@@ -206,6 +208,7 @@ pub(super) fn quickcore(
         store,
         hold,
         fresh,
+        choices,
         control,
         container,
     } = installed;
@@ -244,8 +247,11 @@ pub(super) fn quickcore(
     } else {
         None
     };
+    let mut manifest = apk.manifest;
+    let (kept, save_components) = super::app_components::prepare(lease, store, owner, app)?;
+    manifest.restore_component_states(&kept)?;
     let installed = package::authority::Installed {
-        manifest: apk.manifest,
+        manifest,
         state,
         libraries,
     };
@@ -279,25 +285,22 @@ pub(super) fn quickcore(
         || Ok(reader.get_int("ro.debuggable")? == Some(1)),
     )?;
     let mut rules = None;
+    let uid = u32::try_from(info.uid).map_err(|_| io::ErrorKind::InvalidData)?;
     // Neither a missing feature table nor a failed split lookup is an
     // implicit grant. No runtime grants are persisted by this projection.
     permissions
-        .install(
-            u32::try_from(info.uid).map_err(|_| io::ErrorKind::InvalidData)?,
-            &installed.manifest,
-            None,
-            || {
-                let mut platform = system_profile::platform_rules(low_ram)?;
-                let splits = platform.take_splits();
-                rules = Some(platform);
-                Ok(splits)
-            },
-        )
+        .install(uid, &installed.manifest, None, || {
+            let mut platform = system_profile::platform_rules(low_ram)?;
+            let splits = platform.take_splits();
+            rules = Some(platform);
+            Ok(splits)
+        })
         .map_err(|e| io::Error::new(e.kind(), format!("quickcore · permissões do pacote: {e}")))?;
+    let (choices, user_choices) = choices;
+    let allowed = permissions.apply(uid, &choices)?;
     if matches!(logs, LaunchLogs::Full | LaunchLogs::Terminal) {
         println!(
-            "quickcore · permissões preparadas em memória para UID {}",
-            info.uid
+            "quickcore · permissões preparadas em memória para UID {uid} · {allowed} de runtime permitidas pelo usuário"
         );
     }
     // The initial projection is a binding input. Keep Global in its sole
@@ -351,10 +354,7 @@ pub(super) fn quickcore(
         info.locale_config_res,
         (&inherited, session.binding.force_rtl),
     )?;
-    if let Some(tag) = languages
-        .as_ref()
-        .and_then(|languages| languages.selected.as_deref())
-    {
+    if let Some(tag) = languages.selected.as_deref() {
         // Restrict the overlay to this process's binding. The settings
         // provider and the host's global locale list remain untouched.
         session.binding.system_locales = Some(configuration::locale_overlay(tag, &inherited));
@@ -372,6 +372,7 @@ pub(super) fn quickcore(
             })),
             system: system_profile::packages,
             uptime_millis: Box::new(uptime_millis),
+            save_components,
         },
         info,
         changes,
@@ -379,7 +380,8 @@ pub(super) fn quickcore(
     )
     .map_err(|e| io::Error::new(e.kind(), format!("quickcore · vínculo e lançamento: {e}")))?;
     let mut launch = super::app_worker::DirectLaunch::new(initial, code, lease, owner, data)?;
-    launch.languages = languages;
+    launch.languages = Some(languages);
+    launch.user_choices = user_choices;
     launch.documents = super::app_documents::prepare(lease, store, owner, app)?;
     launch.record = hold.record();
     if matches!(logs, LaunchLogs::Full | LaunchLogs::Terminal) {

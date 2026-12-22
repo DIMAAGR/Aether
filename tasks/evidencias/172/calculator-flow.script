@@ -1,0 +1,30 @@
+wait 3000
+tap 130 1335
+wait 250
+tap 945 1945
+wait 250
+tap 400 1335
+wait 400
+tap 945 2245
+wait 800
+snapshot sum
+drag 950 630 951 631 900
+wait 1000
+snapshot copied
+tap 783 84
+wait 1200
+snapshot history
+key back
+wait 800
+tap 910 84
+wait 1800
+snapshot converter
+key back
+wait 1200
+snapshot main
+resize 1080 1640
+wait 1200
+snapshot small
+blur 1500
+wait 600
+close

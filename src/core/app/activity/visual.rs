@@ -24,9 +24,11 @@ mod environment;
 pub use environment::{Environment, environments, reset_environment};
 mod installation_identity;
 mod pending;
+mod permission_choices;
 pub(super) use installation_identity::NativeFreshSettingsProof;
 pub use installation_identity::PendingApp;
 pub use pending::{list_pending_apps, verify_pending_app};
+pub use permission_choices::{AppPermissions, decide_permissions, list_permissions};
 
 fn named(target: &str) -> Option<AdmittedApp> {
     AdmittedApp::all()
@@ -98,6 +100,11 @@ fn installed(root: &Path, app: AdmittedApp) -> io::Result<PathBuf> {
     let runtime = place.join("runtime");
     if app.external() || installation(&runtime)? != Installation::Absent || kept(&place)? {
         container::checked_directory(app)?;
+        return Ok(runtime);
+    }
+    // A test under another HOME never opens the volume of this checkout.
+    #[cfg(feature = "counter-audit")]
+    if std::env::var_os("AETHER_AUDIT_OWN_VOLUME").is_some() {
         return Ok(runtime);
     }
     if installation(&legacy)? != Installation::Absent {
@@ -314,6 +321,11 @@ fn open(
                 owner: entry.owner,
                 store,
                 hold,
+                choices: if container {
+                    permission_choices::session_choices(app)
+                } else {
+                    Default::default()
+                },
                 control: SessionControl::open(&reservation.0)?,
                 container,
             },

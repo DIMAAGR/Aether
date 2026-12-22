@@ -1,0 +1,23 @@
+wait 3000
+tap 130 1335
+wait 250
+tap 945 1945
+wait 250
+tap 400 1335
+wait 400
+tap 945 2245
+wait 600
+drag 950 630 951 631 900
+wait 300
+snapshot copied
+tap 1022 84
+wait 1000
+tap 700 336
+wait 1800
+tap 500 1500
+wait 1500
+snapshot link
+key back
+wait 1000
+snapshot back
+close

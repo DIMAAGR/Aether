@@ -15,6 +15,8 @@ mod exit;
 mod inspect;
 #[cfg(feature = "keystore")]
 mod installer;
+#[cfg(feature = "keystore")]
+mod permissions;
 #[path = "../../release.rs"]
 mod release;
 
@@ -27,6 +29,8 @@ uso: aether call [--timeout <segundos>] <biblioteca.so> <símbolo> [inteiro...]
      aether inspect <pasta.aet>
      aether doctor <app.apk>
      aether list <apps|installed> [--json] (build keystore)
+     aether list permissions [--json [--icons]] (build keystore)
+     aether permission <allow|deny|reset> <pacote> <permissão...> (build keystore)
      aether resolve <nome|pacote|pasta.aet> (build keystore)
      aether install [--yes] <caminho.apk> (build keystore)
      aether install [--check | --preflight | --prepare-stopped] <caminho.apk> (build keystore)
@@ -114,8 +118,11 @@ pub(crate) fn run(#[cfg(feature = "keystore")] entry: std::io::Result<i64>) -> E
         Some("list") => match args.get(1).map(String::as_str) {
             Some("apps") => apps::run(&args[2..]),
             Some("installed") => apps::installed(&args[2..]),
-            _ => usage_error("aether list <apps|installed> [--json]"),
+            Some("permissions") => permissions::list(&args[2..]),
+            _ => usage_error("aether list <apps|installed|permissions> [--json]"),
         },
+        #[cfg(feature = "keystore")]
+        Some("permission") => permissions::decide(&args[1..]),
         #[cfg(feature = "keystore")]
         Some("uninstall") => installer::lose(installer::Loss::Uninstall, &args[1..]),
         #[cfg(feature = "keystore")]

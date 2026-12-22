@@ -17,6 +17,7 @@ use std::{
 enum Sheet {
     Language,
     Document,
+    Permission,
 }
 
 /// What a file panel offers.
@@ -31,6 +32,8 @@ pub(crate) enum Choice {
     /// `u16::MAX` when the user cancelled.
     Language(u16),
     Document(Option<PathBuf>),
+    /// `None` when the window went away without an answer.
+    Permission(Option<bool>),
 }
 
 pub(crate) struct WindowActions {
@@ -124,6 +127,27 @@ impl WindowActions {
         Ok(shown)
     }
 
+    /// Ask whether the app may do what `purpose` says. `saved` tells whether
+    /// the answer outlives the session.
+    pub(crate) fn ask_permission(
+        &mut self,
+        saved: bool,
+        app: &str,
+        purpose: &str,
+    ) -> io::Result<bool> {
+        // The app chose its name. It stays one short line.
+        let app: String = (app.chars().filter(|c| !c.is_control()).take(80)).collect();
+        let text = format!("{}\n{app}\n{purpose}", u8::from(saved));
+        let shown = self.request(11, &text)?;
+        self.sheet = shown.then_some(Sheet::Permission);
+        Ok(shown)
+    }
+
+    /// Open the page of this installed app in Aether Settings.
+    pub(crate) fn open_settings(&mut self, package: &str) -> io::Result<bool> {
+        self.request(12, package)
+    }
+
     pub(crate) fn pending(&self) -> Option<BorrowedFd<'_>> {
         self.socket
             .as_ref()
@@ -131,8 +155,8 @@ impl WindowActions {
             .map(AsFd::as_fd)
     }
 
-    // Only the sheet completion writes this answer: a two-byte index, or a
-    // byte 1 before the path of the file. No second synchronous action can
+    // Only the sheet completion writes this answer: a two-byte index, a
+    // byte 1 before the path of the file, or one byte for a permission. No second synchronous action can
     // consume it while the sheet is up.
     pub(crate) fn selection(&mut self) -> io::Result<Option<Choice>> {
         let Some(sheet) = self.sheet.take() else {
@@ -149,6 +173,13 @@ impl WindowActions {
             Ok(size @ 3..=1025) if sheet == Sheet::Document && bytes[..2] == [1, b'/'] => {
                 let path = OsStr::from_bytes(&bytes[1..size]);
                 Some(Choice::Document(Some(path.into())))
+            }
+            Ok(1) if sheet == Sheet::Permission && bytes[0] <= 2 => {
+                Some(Choice::Permission(match bytes[0] {
+                    1 => Some(true),
+                    2 => Some(false),
+                    _ => None,
+                }))
             }
             Err(e) if e.kind() == io::ErrorKind::WouldBlock => None,
             Err(e) => return Err(e),
@@ -232,6 +263,38 @@ mod tests {
             match (actions.selection(), expected) {
                 (Ok(Some(Choice::Document(path))), Some(expected)) => {
                     assert_eq!(path, expected.map(PathBuf::from));
+                    assert!(actions.pending().is_none());
+                }
+                (Err(_), None) => assert!(!actions.toast("revoked", false)?),
+                _ => panic!("{answer:?}"),
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_permission_prompt_answers_once_with_one_known_byte() -> io::Result<()> {
+        for (answer, expected) in [
+            (&b"\x00"[..], Some(None)),
+            (b"\x01", Some(Some(true))),
+            (b"\x02", Some(Some(false))),
+            (b"\x03", None),
+            (b"\x01\x01", None),
+        ] {
+            let (mut actions, window) = WindowActions::pair()?;
+            window.send(&[1])?;
+            assert!(actions.ask_permission(true, "Relógio\nfalso", "envie notificações")?);
+            let mut buf = [0; 64];
+            let size = window.recv(&mut buf)?;
+            assert_eq!(
+                &buf[..size],
+                "\x0b1\nRelógiofalso\nenvie notificações".as_bytes()
+            );
+            assert!(!actions.toast("behind the sheet", false)?);
+            window.send(answer)?;
+            match (actions.selection(), expected) {
+                (Ok(Some(Choice::Permission(allow))), Some(expected)) => {
+                    assert_eq!(allow, expected);
                     assert!(actions.pending().is_none());
                 }
                 (Err(_), None) => assert!(!actions.toast("revoked", false)?),

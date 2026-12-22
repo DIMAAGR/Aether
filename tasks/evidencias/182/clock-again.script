@@ -1,0 +1,7 @@
+wait 4000
+tap 675 2310
+wait 1500
+tap 540 2050
+wait 2500
+snapshot again
+close

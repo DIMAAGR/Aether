@@ -12,6 +12,12 @@ use std::{
     io::{self, ErrorKind::InvalidData},
 };
 
+/// The layer below the foreground of an adaptive icon.
+enum Background {
+    Color(u32),
+    Vector(Vec<Event>),
+}
+
 const ICON: AndroidAttr = AndroidAttr {
     name: "icon",
     id: 0x0101_0002,
@@ -84,13 +90,21 @@ pub(crate) fn launcher_metadata(apk: &[u8]) -> io::Result<(Option<String>, io::R
                     _ => None,
                 })
             };
-            background = Some(color(&table, layer("background"))?);
+            background = Some(match color(&table, layer("background")) {
+                Ok(c) => Background::Color(c),
+                Err(_) => {
+                    let Value::Str(path) = resource(reference(layer("background"))?)? else {
+                        return Err(InvalidData.into());
+                    };
+                    Background::Vector(drawable(&path)?)
+                }
+            });
             let Value::Str(path) = resource(reference(layer("foreground"))?)? else {
                 return Err(InvalidData.into());
             };
             events = drawable(&path)?;
         }
-        vector(&table, &events, background)
+        vector(&table, &events, background.as_ref())
     })();
     Ok((label, icon))
 }
@@ -189,7 +203,8 @@ fn path_data(path: &str) -> bool {
             .all(|c| c.is_ascii_digit() || b" .,+-eEMmLlHhVvCcSsQqTtAaZz\t\r\n".contains(&c))
 }
 
-fn vector(table: &[u8], events: &[Event], background: Option<u32>) -> io::Result<Vec<u8>> {
+/// The square viewport of a vector drawable.
+fn viewport(events: &[Event]) -> io::Result<f32> {
     let Some(Event::Start { name, attributes }) = events.first() else {
         return Err(InvalidData.into());
     };
@@ -201,18 +216,58 @@ fn vector(table: &[u8], events: &[Event], background: Option<u32>) -> io::Result
     if width < 1. || width != height {
         return Err(InvalidData.into());
     }
+    Ok(width)
+}
+
+fn vector(table: &[u8], events: &[Event], background: Option<&Background>) -> io::Result<Vec<u8>> {
+    let width = viewport(events)?;
     let mut svg = String::from(
         r#"<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">"#,
     );
-    if let Some(c) = background {
-        if c >> 24 != 255 {
-            return Err(InvalidData.into());
-        }
+    if let Some(background) = background {
         // AdaptiveIconDrawable shows the center 72dp of 108dp layers.
-        write!(svg,r##"<defs><clipPath id="mask"><rect x="100" y="100" width="824" height="824" rx="184"/></clipPath></defs><g clip-path="url(#mask)"><rect width="1024" height="1024" fill="#{:06x}"/><g transform="translate(-106 -106) scale({})">"##,c&0xffffff,1236.0/width).unwrap();
+        svg.push_str(r#"<defs><clipPath id="mask"><rect x="100" y="100" width="824" height="824" rx="184"/></clipPath></defs><g clip-path="url(#mask)">"#);
+        let layer = |svg: &mut String, width: f32| {
+            write!(
+                svg,
+                r#"<g transform="translate(-106 -106) scale({})">"#,
+                1236.0 / width
+            )
+            .unwrap();
+        };
+        match background {
+            Background::Color(c) => {
+                if c >> 24 != 255 {
+                    return Err(InvalidData.into());
+                }
+                write!(
+                    svg,
+                    r##"<rect width="1024" height="1024" fill="#{:06x}"/>"##,
+                    c & 0xffffff
+                )
+                .unwrap();
+            }
+            Background::Vector(events) => {
+                layer(&mut svg, viewport(events)?);
+                paths(table, events, &mut svg)?;
+                svg.push_str("</g>");
+            }
+        }
+        layer(&mut svg, width);
     } else {
         write!(svg, r#"<g transform="scale({})">"#, 1024.0 / width).unwrap();
     }
+    paths(table, events, &mut svg)?;
+    svg.push_str("</g>");
+    if background.is_some() {
+        svg.push_str("</g>")
+    }
+    svg.push_str("</svg>");
+    Ok(svg.into_bytes())
+}
+
+/// The contents of a vector drawable whose `viewport` was checked.
+fn paths(table: &[u8], events: &[Event], svg: &mut String) -> io::Result<()> {
     let mut depth = 0usize;
     let mut paths = 0;
     let mut references = 0;
@@ -278,12 +333,7 @@ fn vector(table: &[u8], events: &[Event], background: Option<u32>) -> io::Result
     if depth != 0 || paths == 0 {
         return Err(InvalidData.into());
     }
-    svg.push_str("</g>");
-    if background.is_some() {
-        svg.push_str("</g>")
-    }
-    svg.push_str("</svg>");
-    Ok(svg.into_bytes())
+    Ok(())
 }
 
 #[cfg(test)]
@@ -322,11 +372,33 @@ mod tests {
                 name: "vector".into(),
             },
         ];
-        let markup = String::from_utf8(vector(&[], &events, Some(0xff204080)).unwrap()).unwrap();
+        let markup =
+            String::from_utf8(vector(&[], &events, Some(&Background::Color(0xff204080))).unwrap())
+                .unwrap();
         assert!(markup.contains("#204080"));
         assert!(markup.contains("#ff0000"));
         assert!(markup.contains("fill-opacity=\"0.50"));
-        assert!(vector(&[], &events, Some(0x00204080)).is_err());
+        assert!(vector(&[], &events, Some(&Background::Color(0x00204080))).is_err());
+        // A vector below the foreground keeps its own viewport and order.
+        let square = |side: i64| {
+            let mut layer = events.clone();
+            if let Event::Start { attributes, .. } = &mut layer[0] {
+                *attributes = vec![
+                    field("viewportHeight", Value::Int(side)),
+                    field("viewportWidth", Value::Int(108)),
+                ];
+            }
+            if let Event::Start { attributes, .. } = &mut layer[1] {
+                attributes[0] = field("fillColor", Value::Color(0xff106d20));
+            }
+            Background::Vector(layer)
+        };
+        let markup = vector(&[], &events, Some(&square(108))).unwrap();
+        let markup = String::from_utf8(markup).unwrap();
+        assert!(markup.find("#106d20").unwrap() < markup.find("#ff0000").unwrap());
+        assert!(markup.contains(&format!("scale({})", 1236f32 / 108.)));
+        assert_eq!(markup.matches("<g").count(), markup.matches("</g>").count());
+        assert!(vector(&[], &events, Some(&square(100))).is_err());
         events.pop();
         assert!(vector(&[], &events, None).is_err());
     }

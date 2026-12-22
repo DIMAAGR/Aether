@@ -469,6 +469,57 @@ Suíte: 1067 aprovados, nenhuma falha e 24 ignorados (`run-20261222-053531.1KiLA
 
 Limite: o disparo de alarme e o receptor de manifesto só têm prova em teste unitário. Dependem da AET-182 para um percurso real: `POST_NOTIFICATIONS` no Fossify Clock e acesso especial `SCHEDULE_EXACT_ALARM` no Clock You.
 
+### Quarta parte · build 115
+
+| Problema | Causa | Correção |
+| --- | --- | --- |
+| Calculator++ caía ao sair das configurações | Serviço `appwidget` ausente | Fachada sem launcher: nenhum widget, só para o próprio pacote |
+| Cores dinâmicas diferentes da referência | 97 das 221 cores `system_*` divergiam. No Android elas vêm de um overlay que o SystemUI gera | As 142 cores da paleta da referência são publicadas como overlay fabricado, com idmap v9 |
+| Unitto caía ao criar evento | Provedor inexistente recusado com exceção e `getMimeTypeFilterAsync` sem resposta | Provedor ausente responde nulo e o tipo responde vazio. Usuário diferente de 0 segue recusado |
+| Trocar o tema do OpenCalculator derrubava o app | `finish()` seguido de `startActivity()` retomava a tela de baixo. A tela coberta não podia recriar a própria janela. A superfície da tela do topo sumia na recriação e isso encerrava a sessão | A tela aberta por uma que está fechando toma o lugar dela. A coberta guarda o lugar e a janela nova fica oculta e sem foco até a volta. A última imagem fica até a próxima base, como já valia para o idioma |
+
+Uma Activity desconhecida continua recusada em `getDisplayId`, `setTaskDescription` e nos avisos de recriação. Uma janela só ocupa o lugar de uma coberta que retirou a sua, com o mesmo token, processo e sessão.
+
+Percursos desta parte, todos com saída 0:
+
+| App | Percurso | Evidência |
+| --- | --- | --- |
+| OpenCalculator | 7+8 = 15, menu, Settings, About, tema escuro ao vivo, volta à calculadora, conta, redimensionar e perda de foco | activity-225a054470ae7722a2ab56216ed90cc6, activity-6eb0821ba312d7fef76cdeecbabb44d3, activity-844fe5e73624ccdbb5e30cd3b7843dcf, activity-4ea3a63c01c9cbf1482dd660c7802488. Falha antes da correção: activity-766e9d7d3f8b5527e09c7e6e20097a63 |
+| Calculator++ | Settings, conversor, About, redimensionar e perda de foco | activity-ec57f4a975002319f2b2c25231278f9d |
+| CalcYou | Digitar, selecionar, copiar, colar, redimensionar, perda de foco e gráfico de x² | activity-bd50927a6ca4472dc2870b7c1b918aa8, activity-408d90a993807f55f70027b5684813b8, activity-17389a2011330a32db36d9e4f806f5d7 |
+| Unitto | Copiar e colar, datas, IMC, fusos, Create event e tema escuro que persiste | activity-967732ec7d8ac0f1186526e6b1e8f6a4, activity-3854f276f4653fc7c41b6b1bd5b14a74, activity-6237d9433b1bb9f46524ba149a68325c, activity-156949784a58c0217e4b1acfbefeb80e |
+| Currencies | Aviso de rede, menu, Settings, dígitos, redimensionar e perda de foco. As taxas dependem da rede (M11) | activity-f81a060035555da5849a986975ba358c, activity-d2f0ef6828070a716fecc76d36ad7cef |
+| Calendar | Abre com menu. Bateria por fazer | activity-9415647518c055e55f8a37e856ada45e |
+
+Suíte: 1073 aprovados, nenhuma falha e 24 ignorados (`run-20261222-064737.PFtLKXt3`). M00 não repetida.
+
+Limites: o plotter do Calculator++ pede `GLSurfaceView`, que está na branch da AET-183.
+
+### Quinta parte · build 116
+
+| Problema | Causa | Correção |
+| --- | --- | --- |
+| Escolher português no Unitto não fazia nada | Serviço `locale` ausente. O app muda o próprio idioma por `LocaleManager` | Leitura e escolha do idioma do próprio app, sobre a mesma troca ao vivo da folha de idiomas. Outro pacote é recusado com exceção de segurança. Só um idioma é guardado, e a substituição da lista declarada é recusada |
+| A escolha se perdia ao reabrir | O AppCompat grava um componente como habilitado para não repetir a própria migração. Sem esse registro, a cada abertura ele limpava o idioma | Estado de componente do próprio app guardado por pacote, fora dos dados do Android ([component_state.rs](../src/subsystems/android/package/component_state.rs)). Vale para serviços, receptores, provedores e Activities internas. Mudança que encerraria o app é recusada, e o ícone do launcher não muda |
+| Calendar, Gallery, File Manager e Music Player recusavam a lista de idiomas | Uma etiqueta fora do padrão ou uma variante por versão reprovava a lista inteira | A etiqueta inválida fica de fora e vale a variante da versão do dispositivo |
+
+Os testes da Calculator usam agora volume próprio, com `AETHER_AUDIT_OWN_VOLUME` no build de auditoria. A instalação pessoal foi conferida por data e tamanho antes e depois, sem mudança.
+
+**Selos.** Calculator, CalcYou, Unitto e OpenCalculator cumprem os oito itens da bateria e recebem Perfect no QuickCore. A tabela por item está na [AET-154](154-catalogo-de-compatibilidade.md#selos-no-quickcore). A validação integrada do marco ainda precisa reconfirmar os quatro.
+
+Calendar: novo evento, acentos, aviso de não salvo, ajustes, redimensionar, idioma e tema ao vivo e persistentes passaram (activity-cff4aeae05bfb05f44b2c43f93dfee53, activity-ea73b948cd1154cc09bbc1e08951de0c, activity-fa2484571992983835a8ad920b8ece40, activity-12251cce61a81796f0229ac6b73b6e0b). Salvar o evento pede a permissão de notificações, que está na branch da AET-182 (activity-b266c49986e6b7fa5558a0b5087b594b).
+
+Suíte: 1074 aprovados, nenhuma falha e 24 ignorados (`run-20261222-095828.h6iJr2iG`). Clippy limpo em `keystore` e `counter-audit`. M00 não repetida.
+
+| O que falta | Apps |
+| --- | --- |
+| Permissão de notificações e alarme exato, branch da AET-182 | Calendar, Fossify Clock, Clock You |
+| Flutter, `GLSurfaceView` e lupa, branch da AET-183 | Converter NOW, McSweepy, Calculator++, Notes |
+| Impressão | Notes |
+| Armazenamento compartilhado, sem plano aprovado | Markor, File Manager, Gallery |
+| Rede para obter taxas (M11) | Currencies |
+| Sessão de mídia e som (M08) | Music Player |
+
 ## Infraestrutura · fechamento coberto com diálogo e troca de Activity (22/12/2026)
 
 Fecha a parte que o plano de 21/12 deixou sem prova. O [roteiro](evidencias/172/covered_transitions.py) cobre a janela da calculadora Fossify 1.4.0 com outra opaca, que não toma o foco, e segue tocando por baixo: menu abre, menu fecha, menu já aberto, Activity começa, Activity termina e fechamento logo após a troca. Cada caso tem um controle descoberto.

@@ -1,16 +1,13 @@
 //! An initial, finishing handoff or a private, same-process visit
 //! with a bounded stack of stopped callers. No Activity token is recycled.
+use super::grants::{NAMES, REQUEST_PERMISSIONS};
 use super::*;
-use crate::android::binder::bundle::PrivateExtras;
 use crate::android::{activity::transaction::ActivityResult, package::app_info::FLAG_NO_HISTORY};
 
 pub(super) const NEXT: u64 = MOUNT_NODE + 1;
 const REQUEST_FINISH: &str = "android.app.IRequestFinishCallback";
 /// `Activity.REQUEST_PERMISSIONS_WHO_PREFIX`.
-const REQUEST_PERMISSIONS: &str = "android.content.pm.action.REQUEST_PERMISSIONS";
-const PERMISSION_NAMES: &str = "android.content.pm.extra.REQUEST_PERMISSIONS_NAMES";
 const PERMISSION_DEVICE: &str = "android.content.pm.extra.REQUEST_PERMISSIONS_DEVICE_ID";
-const PERMISSION_RESULTS: &str = "android.content.pm.extra.REQUEST_PERMISSIONS_RESULTS";
 const PERMISSIONS_WHO: &str = "@android:requestPermissions:";
 
 #[derive(PartialEq)]
@@ -148,6 +145,8 @@ enum Destination {
     Private(Box<LaunchActivity>, Option<i32>),
     Web(String),
     Languages,
+    /// The page of this app in Aether Settings.
+    Settings(Option<i32>),
     /// `Activity.requestPermissions`: the request code, `resultWho` and the
     /// permission names.
     Permissions(i32, String, Vec<String>),
@@ -175,48 +174,26 @@ impl<A: App> ActivityAuthority<'_, A> {
         if !matches!(self.state, State::Resumed | State::Pausing) {
             return Err(out_of_order(self.state));
         }
-        let destination = match self.destination(call, request)? {
-            // The session has no prompt and grants nothing at run time. That is
-            // a permission fixed by policy, which the r1 PermissionController
-            // answers at once with the current state. The Activity on top does
-            // not change, not even in a transition.
-            Destination::Permissions(request, who, names) => {
-                let uid = call.uid;
-                let states = names
-                    .iter()
-                    .map(|name| self.start.permissions.check(Some(name), uid, 0, uid))
-                    .collect::<io::Result<Vec<_>>>()
-                    .map_err(|_| unanswered("permission outside the admitted profile"))?;
-                eprintln!(
-                    "activity-authority: permission request without a prompt, granted {} of {}",
-                    states.iter().filter(|state| **state == 0).count(),
-                    names.len()
-                );
-                let answer = Intent {
-                    action: Some(REQUEST_PERMISSIONS.into()),
-                    content_user_hint: -2,
-                    extras: Some(PrivateExtras::answers(
-                        (PERMISSION_NAMES, &names),
-                        (PERMISSION_RESULTS, &states),
-                    )),
-                    ..Default::default()
-                };
-                let token = Token::Node(self.handoff.node());
-                self.schedule(&[Item::Result {
-                    token,
-                    result: ActivityResult {
-                        who: Some(who),
-                        request,
-                        code: -1, // RESULT_OK
-                        data: Some(Box::new(answer)),
-                    },
-                }])?;
-                return Ok(0);
+        let (launch, wanted) = match self.destination(call, request)? {
+            Destination::Permissions(code, who, names) => {
+                return self.request_permissions(code, who, names);
             }
-            destination => destination,
-        };
-        let (launch, wanted) = match destination {
-            Destination::Permissions(..) => return Err(denied()),
+            Destination::Settings(wanted) => {
+                let token = self.token();
+                let shown = (self.start.actions.as_mut())
+                    .map(|actions| actions.open_settings(&self.start.bind.package_name));
+                return Ok(match shown {
+                    Some(Ok(true)) => {
+                        if let Some(request) = wanted {
+                            // The settings of r1 end without a result.
+                            self.deliver(token, request, 0, None)?;
+                        }
+                        0
+                    }
+                    Some(Ok(false)) => START_ABORTED,
+                    _ => START_INTENT_NOT_RESOLVED,
+                });
+            }
             Destination::Unresolved(code) => {
                 eprintln!("activity-authority: no Activity for the intent, start={code}");
                 return Ok(code);
@@ -233,6 +210,9 @@ impl<A: App> ActivityAuthority<'_, A> {
                     return Ok(START_ABORTED);
                 }
                 let tags = (languages.choices)().map_err(malformed)?;
+                if tags.is_empty() {
+                    return Ok(START_INTENT_NOT_RESOLVED);
+                }
                 let selected = tags
                     .iter()
                     .position(|tag| Some(tag) == languages.selected.as_ref())
@@ -362,6 +342,11 @@ impl<A: App> ActivityAuthority<'_, A> {
         }
     }
 
+    /// On top or below it, and not on its way out.
+    pub(super) fn lives(&self, token: Token) -> bool {
+        matches!(token, Token::Node(node) if node == self.handoff.node() || self.covered(node))
+    }
+
     /// Whether `token` is a live Activity under the top one.
     pub(super) fn covered(&self, token: u64) -> bool {
         matches!(self.handoff, Handoff::Visiting { parent, .. } if parent == token)
@@ -450,6 +435,14 @@ impl<A: App> ActivityAuthority<'_, A> {
             .chain(below.map(|launch| &**launch))
             .chain(self.ancestors.iter().rev().map(|(_, launch, _)| &**launch))
             .filter_map(|launch| launch.info.component.item.name.as_deref())
+    }
+
+    /// The top Activity asked to finish and is the only one of the task.
+    fn top_is_finishing(&self) -> bool {
+        let top = self.handoff.node();
+        let asked = |item: &Deferred| matches!(item, Deferred::Finish(t, ..) if *t == top);
+        self.stack().count() == 1
+            && (self.task.leaving != Leaving::No || self.task.deferred.iter().any(asked))
     }
 
     fn launch_caller(&self, request: &mut Reader<'_>) -> Result<u64, Refusal> {
@@ -559,12 +552,17 @@ impl<A: App> ActivityAuthority<'_, A> {
                 Some(code) if data.is_none() && intent.component.is_none() && intent.flags == 0 => {
                     let names = (intent.extras.as_ref())
                         .ok_or_else(denied)?
-                        .strings(PERMISSION_NAMES, (PERMISSION_DEVICE, 0))
+                        .strings(NAMES, (PERMISSION_DEVICE, 0))
                         .map_err(malformed)?;
                     Ok(Destination::Permissions(code, who, names))
                 }
                 _ => Err(denied()),
             };
+        }
+        if intent.component.is_none()
+            && intent.asks_own_settings(data.as_deref(), &bind.package_name)
+        {
+            return Ok(Destination::Settings(wanted));
         }
         if let Some(url) = data {
             if wanted.is_some() {
@@ -627,8 +625,13 @@ impl<A: App> ActivityAuthority<'_, A> {
         const SINGLE_TOP: i32 = 0x2000_0000;
         const CLEAR_TOP: i32 = 0x0400_0000;
         const NO_ANIMATION: i32 = 0x0001_0000;
-        let reuses = intent.flags & (SINGLE_TOP | CLEAR_TOP) != 0;
-        if intent.flags & !(NEW_TASK | SINGLE_TOP | CLEAR_TOP | NO_ANIMATION) != 0
+        // The launcher adds it, so an app that starts its own intent again
+        // passes it on. It only rearranges an older task.
+        const RESET_TASK_IF_NEEDED: i32 = 0x0020_0000;
+        let reuses = intent.flags & (SINGLE_TOP | CLEAR_TOP) != 0
+            || (intent.flags & RESET_TASK_IF_NEEDED != 0 && !self.top_is_finishing());
+        if intent.flags & !(NEW_TASK | SINGLE_TOP | CLEAR_TOP | NO_ANIMATION | RESET_TASK_IF_NEEDED)
+            != 0
             || (reuses && self.stack().any(|live| live == class))
         {
             return Err(unanswered("private Activity launch flags"));
@@ -879,6 +882,31 @@ impl<A: App> ActivityAuthority<'_, A> {
         }
     }
 
+    /// The Activity that is leaving opened another one after it finished.
+    /// That one takes its place, and the caller below never resumes.
+    fn next_takes_over(&mut self) -> Result<bool, Refusal> {
+        if !matches!(self.task.deferred.front(), Some(Deferred::Start(..)))
+            || self.ancestors.len() + 2 >= crate::android::display::MAX_WINDOWS
+        {
+            return Ok(false);
+        }
+        self.free_token()?;
+        let Handoff::Visiting { child, phase, .. } = &mut self.handoff else {
+            return Ok(false);
+        };
+        let token = *child;
+        let (code, data) = match std::mem::replace(phase, Visit::Stopped) {
+            Visit::Returning(Some(result)) => (result.code, result.data),
+            _ => (0, None),
+        };
+        // A finishing caller receives no result.
+        if let Some(Deferred::Start(launch, _)) = self.task.deferred.pop_front() {
+            self.push_above(launch, None)?;
+        }
+        self.finish_covered(token, code, data);
+        Ok(true)
+    }
+
     fn push_activity(&mut self) -> Result<(), Refusal> {
         let Handoff::Pushing { parent, child, .. } = self.handoff else {
             unreachable!()
@@ -994,6 +1022,18 @@ impl<A: App> ActivityAuthority<'_, A> {
         }
         let token = (request.nullable_local_binder().map_err(malformed)?).ok_or_else(denied)?;
         Ok((token == self.handoff.node() || self.covered(token)).then_some(token))
+    }
+
+    /// The same, for calls that r1 only answers to an Activity it knows.
+    pub(super) fn live_activity(
+        &self,
+        call: &Call<'_>,
+        request: &mut Reader<'_>,
+    ) -> Result<(), Refusal> {
+        match self.task_member(call, request)? {
+            Some(_) => Ok(()),
+            None => Err(Refusal::Exception(EX_SECURITY, "unknown activity".into())),
+        }
     }
 
     /// Whether no other live Activity of the task is below this one.
@@ -1155,7 +1195,13 @@ impl<A: App> ActivityAuthority<'_, A> {
             Handoff::Visiting {
                 phase: Visit::Returning(_),
                 ..
-            } => return self.pop_activity(),
+            } => {
+                return if self.next_takes_over()? {
+                    self.push_activity()
+                } else {
+                    self.pop_activity()
+                };
+            }
             // Paused once already. Only the compositor moves it on.
             Handoff::Covering { .. } => return Err(out_of_order(self.state)),
             _ => {}

@@ -1699,6 +1699,12 @@ fn channels_follow_the_r1_rules_and_belong_to_the_package() {
         w.string(PACKAGE);
     });
     assert_eq!(enabled, [0; 8]);
+    // The user allows them in the middle of the session.
+    owner.allow_notifications(true);
+    let enabled = ask(&mut owner, NOTIFICATION_NODE, channels::ENABLED, &[], |w| {
+        w.string(PACKAGE);
+    });
+    assert_eq!(enabled, [0, 0, 0, 0, 1, 0, 0, 0]);
 }
 
 #[test]
@@ -2143,4 +2149,30 @@ fn an_alarm_is_replaced_removed_and_shown_as_the_next_clock() {
     assert!(app.forgotten.borrow().is_empty());
     owner.release().unwrap();
     assert_eq!(*app.forgotten.borrow(), [(9, false)]);
+}
+
+#[test]
+fn a_provider_has_no_widget_and_answers_only_for_itself() {
+    let app = Recorder::default();
+    let mut owner = Facades::new(&app, DENSITY_DPI, Profile::default());
+    let mut provider = |code, package: &str| {
+        ask(&mut owner, APP_WIDGET_NODE, code, &[], |w| {
+            w.i32(1).string(package).string("dev.app.Widget");
+        })
+    };
+    assert_eq!(provider(widgets::GET_IDS, PACKAGE), [0; 8]);
+    assert_eq!(
+        status(&provider(widgets::GET_IDS, "another.app")),
+        EX_SECURITY
+    );
+    let pin = ask(
+        &mut owner,
+        APP_WIDGET_NODE,
+        widgets::IS_REQUEST_PIN_SUPPORTED,
+        &[],
+        |_| {},
+    );
+    assert_eq!(pin, [0; 8]);
+    // Hosting one is not offered.
+    assert_eq!(owner.reply_flags(APP_WIDGET_NODE, 3), STATUS_CODE);
 }

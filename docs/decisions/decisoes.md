@@ -1396,6 +1396,16 @@ O custo de armazenar um pacote não exige iniciar Android, entregar chaves, prov
 
 Em 21/12/2026 o mantenedor pediu tentativa de execução independente do catálogo. Complementa o ADR 093. O QuickCore pode derivar a identidade do APK instalado verificado para uma sessão. Cada consumidor que recebe o descritor confere o código. Continuam obrigatórios assinatura, perfil, isolamento e autorização por operação. Sem privilégio de fixture, inclusão permanente no catálogo ou fallback. Aceita-se o custo da conferência na abertura. Rever ao admitir rotação, splits ou múltiplos pacotes no mesmo processo. A reversão desativa a seleção externa e preserva a pasta instalada.
 
+## ADR 095 — Configurações dos apps Android e registro de escolhas
+
+**Decisão do mantenedor em 21/12/2026.** O Aether tem um app de configurações próprio para os apps Android, em Rust e com aparência de app do Mac, porque o Ajustes do Sistema não conhece permissões Android por app. O detalhamento abaixo é da [AET-182](../../tasks/182-configuracoes-android.md) e aguarda revisão do mantenedor.
+
+A interface usa AppKit por `objc2`, para herdar controles, acessibilidade e temas do sistema. GPUI, egui, iced, Slint e WebView desenham controles próprios. O Studio continua em GPUI ([ADR 091](#adr-091--aether-studio-em-rust-com-gpui)).
+
+As escolhas ficam em um registro por app, dentro do `.aet`, com um único dono em `subsystems/android/permissions`. Um arquivo central foi descartado porque deixaria concessões órfãs para uma reinstalação do mesmo nome. O app e a automação gravam pela CLI, que confere se o APK pede a permissão. A sessão QuickCore lê o registro ao abrir e concede somente o que o APK pede e o usuário permitiu. Uma sessão aberta recebe o que o usuário permitir, no aviso do app ou no Settings, e mantém até reabrir o que for negado. O registro distingue a primeira negativa (`deny-once`) da definitiva (`deny`), como o Android 15. Um registro ilegível nega tudo ao abrir. A interface diz quando a escolha vale e o que o Aether ainda não oferece.
+
+Consequências: uma futura exportação do container precisa excluir o registro ou pedir confirmação na importação, e a atualização do APK preserva as escolhas somente com continuidade de signatário. Rever o local se o ambiente passar a ter mais de um usuário Android.
+
 ## ADR 096 — EGL e GLES do aplicativo sobre ANGLE
 
 **Estado: aprovada pelo mantenedor em 21/12/2026.** Amplia o [ADR 058](#adr-058--consulta-do-display-egl-pelo-pré-carregamento-da-activity), que só admite consulta, para o aplicativo que cria contexto e superfície GLES. Origem na [AET-183](../../tasks/183-apps-flutter.md).

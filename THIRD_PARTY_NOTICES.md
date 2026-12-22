@@ -55,6 +55,15 @@ Unicode-3.0, Unlicense or MPL-2.0 (`option-ext`, and `cbindgen` at build time
 only). A distributed bundle must carry their individual notices. That work
 belongs to [AET-167](tasks/167-distribuicao-studio.md).
 
+The Aether Settings application in `interfaces/settings` links the
+[objc2](https://github.com/madsmtm/objc2) bindings (`objc2`, `objc2-encode`,
+`objc2-foundation` and `block2` under MIT; `objc2-app-kit`,
+`objc2-core-foundation` and `dispatch2` under Zlib, Apache-2.0 or MIT) and
+`serde_json` with its dependencies (MIT, Apache-2.0 or Unlicense). Exact
+versions are in its [Cargo.lock](interfaces/settings/Cargo.lock). Its symbols
+are SF Symbols drawn by macOS at run time and are not redistributed. As with
+the Studio, a distributed bundle must carry the individual notices.
+
 ## Rust dependencies
 
 The following inventory corresponds to the checked-in [Cargo.lock](Cargo.lock).

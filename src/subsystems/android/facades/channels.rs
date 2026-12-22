@@ -1,6 +1,7 @@
 //! The notification channels of the app, kept for the session, with the
-//! rules of r1 `PreferencesHelper`. Notifications themselves are disabled, as
-//! for any app without `POST_NOTIFICATIONS`: none is posted or active.
+//! rules of r1 `PreferencesHelper`. The user decides whether the app may post
+//! (`POST_NOTIFICATIONS`). The Mac has no place to show one yet, so none is
+//! posted or active either way, and the log says which.
 use super::*;
 use std::{
     collections::BTreeMap,
@@ -36,6 +37,7 @@ const MAX_REPLY: usize = 128 * 1024;
 
 #[derive(Default)]
 pub(super) struct Channels {
+    pub(super) allowed: bool,
     channels: BTreeMap<String, Channel>,
     groups: BTreeMap<String, Group>,
 }
@@ -306,7 +308,12 @@ impl Channels {
             // The Notification is not read. r1 drops it too, without telling
             // the app, when the user has not granted its notifications.
             eprintln!(
-                "notification: not posted, notifications are off uid={}",
+                "notification: not posted, {} uid={}",
+                if self.allowed {
+                    "Aether shows none yet"
+                } else {
+                    "notifications are off"
+                },
                 call.uid
             );
             return Ok(());
@@ -336,10 +343,13 @@ impl Channels {
                 if u32::try_from(request.i32().map_err(malformed)?).ok() != Some(call.uid) {
                     return Err(outside());
                 }
-                reply.i32(0);
+                reply.i32(i32::from(self.allowed));
             }
-            // Notifications off, or an empty array of active ones.
-            ENABLED | ACTIVE => {
+            ENABLED => {
+                reply.i32(i32::from(self.allowed));
+            }
+            // An empty array.
+            ACTIVE => {
                 reply.i32(0);
             }
             CREATE | CREATE_GROUPS => {

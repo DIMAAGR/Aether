@@ -19,7 +19,7 @@ pub(crate) use super::search::SearchLookup;
 use super::{
     Manifest,
     app_info::{self, PackageState},
-    parcel_info,
+    dynamic_colors, parcel_info,
     system_config::{AbsentOptionalLibraries, SystemFeatures},
 };
 use crate::subsystems::android::binder::{
@@ -40,13 +40,17 @@ const RESOLVE_SERVICE: u32 = 33;
 const QUERY_INTENT_SERVICES: u32 = 34;
 const QUERY_INTENT_CONTENT_PROVIDERS: u32 = 35;
 const GET_PACKAGES_FOR_UID: u32 = 20;
+const SET_COMPONENT_ENABLED_SETTING: u32 = 86;
+const GET_COMPONENT_ENABLED_SETTING: u32 = 88;
 const HAS_SYSTEM_FEATURE: u32 = 104;
 const NOTIFY_DEX_LOAD: u32 = 110;
 const GET_SDK_SANDBOX_PACKAGE_NAME: u32 = 145;
 const QUERY_PROPERTY: u32 = 209;
 const PING: u32 = 0x5f50_4e47;
 const INTERFACE: u32 = 0x5f4e_5446;
-const ANSWERED: [u32; 14] = [
+const ANSWERED: [u32; 16] = [
+    SET_COMPONENT_ENABLED_SETTING,
+    GET_COMPONENT_ENABLED_SETTING,
     QUERY_INTENT_ACTIVITIES,
     RESOLVE_SERVICE,
     QUERY_INTENT_SERVICES,
@@ -65,8 +69,11 @@ const ANSWERED: [u32; 14] = [
 const UNKNOWN_TRANSACTION: i32 = -74;
 const EX_SECURITY: i32 = -1;
 const EX_BAD_PARCELABLE: i32 = -2;
+const EX_ILLEGAL_ARGUMENT: i32 = -3;
 const EX_NULL_POINTER: i32 = -4;
 const EX_UNSUPPORTED_OPERATION: i32 = -7;
+/// `PackageManager.DONT_KILL_APP`.
+const DONT_KILL_APP: i32 = 1;
 /// `Process.FIRST_APPLICATION_UID`.
 const FIRST_APPLICATION_UID: u32 = 10000;
 
@@ -88,6 +95,12 @@ pub(crate) const SYSTEM_PACKAGE_NAMES: &[&str] = &[
     "com.android.shell",
 ];
 
+/// With the overlays the framework has on every device.
+fn themed(mut app: parcel_info::ApplicationInfo) -> parcel_info::ApplicationInfo {
+    app.overlay_paths = Some(vec![dynamic_colors::OVERLAY.into()]);
+    app
+}
+
 /// A package this authority installed for user 0.
 pub(crate) struct Installed {
     pub(crate) manifest: Manifest,
@@ -108,6 +121,7 @@ impl Installed {
             now,
             self.libraries.as_ref(),
         )
+        .map(themed)
     }
 
     pub(crate) fn package_info(
@@ -115,7 +129,7 @@ impl Installed {
         flags: i64,
         now: i64,
     ) -> io::Result<parcel_info::PackageInfo> {
-        match self.libraries.as_ref() {
+        let mut info = match self.libraries.as_ref() {
             Some(proof) => app_info::package_info_with_libraries(
                 &self.manifest,
                 &self.state,
@@ -124,7 +138,9 @@ impl Installed {
                 Some(proof),
             ),
             None => app_info::package_info(&self.manifest, &self.state, flags, now),
-        }
+        }?;
+        info.application_info = info.application_info.map(themed);
+        Ok(info)
     }
 }
 
@@ -139,6 +155,7 @@ pub(crate) struct SystemPackages {
     pub(crate) provider_actions: &'static [&'static str],
     pub(crate) properties: &'static [&'static str],
 }
+pub(crate) type SaveComponents = Box<dyn Fn(&str) -> io::Result<()> + Send>;
 pub(crate) struct PackageAuthority {
     pub(crate) low_ram: bool,
     pub(crate) single_app_image: bool,
@@ -148,6 +165,8 @@ pub(crate) struct PackageAuthority {
     pub(crate) system: fn() -> Option<SystemPackages>,
     /// `SystemClock.uptimeMillis` of the guest.
     pub(crate) uptime_millis: Box<dyn Fn() -> io::Result<i64> + Send>,
+    /// Keeps the components the app turned on or off itself.
+    pub(crate) save_components: SaveComponents,
 }
 
 enum Refusal {
@@ -356,7 +375,7 @@ impl PackageAuthority {
         }
         app_info::activity_info(manifest, app, self.low_ram, class, 0)?
             .filter(|info| {
-                info.component.enabled
+                manifest.component_enabled(class, info.component.enabled)
                     && info.component.process_name == app.process_name
                     && info.target_activity.is_none()
                     && matches!(info.launch_mode, 0..=2)
@@ -471,6 +490,65 @@ impl PackageAuthority {
             }
         }
         Ok(reply.bytes)
+    }
+
+    /// `setComponentEnabledSetting` and its getter, for the caller's own
+    /// package.
+    fn component_setting(
+        &mut self,
+        call: &Call<'_>,
+        request: &mut Reader<'_>,
+        reply: &mut Writer,
+    ) -> Result<(), Refusal> {
+        if request.i32().map_err(malformed)? != 1 {
+            return Err(Refusal::Exception(EX_NULL_POINTER, "component".into()));
+        }
+        let name = request.string().map_err(malformed)?;
+        let class = request.string().map_err(malformed)?;
+        if call.code == GET_COMPONENT_ENABLED_SETTING {
+            let user = request.i32().map_err(malformed)?;
+            finish(request)?;
+            if user != 0 {
+                return Err(unanswered(format!("user {user}")));
+            }
+            let package = self.own(call.uid, &name)?;
+            reply.i32(package.manifest.component_state(&class));
+            return Ok(());
+        }
+        let state = request.i32().map_err(malformed)?;
+        let flags = request.i32().map_err(malformed)?;
+        let user = request.i32().map_err(malformed)?;
+        let _caller = request.nullable_string().map_err(malformed)?;
+        finish(request)?;
+        let illegal = |reason: String| Refusal::Exception(EX_ILLEGAL_ARGUMENT, reason);
+        if user != 0 {
+            return Err(unanswered(format!("user {user}")));
+        }
+        if !(0..=4).contains(&state) {
+            return Err(illegal(format!("Invalid new component state: {state}")));
+        }
+        let package = (self.packages.iter_mut())
+            .find(|p| p.manifest.package == name && p.state.app_id as u32 == call.uid)
+            .ok_or_else(|| {
+                let reason = "Attempt to change component state of another application";
+                Refusal::Exception(EX_SECURITY, reason.into())
+            })?;
+        if !package.manifest.declares_component(&class) {
+            return Err(illegal(format!(
+                "Component class {class} does not exist in {name}"
+            )));
+        }
+        if package.manifest.component_state(&class) == state {
+            return Ok(());
+        }
+        // r1 ends the application that does not ask to stay, which no
+        // session here can do and come back from.
+        if flags & DONT_KILL_APP == 0 {
+            return Err(unanswered("component state that ends the application"));
+        }
+        (package.manifest)
+            .set_component_state(&class, state, &self.save_components)
+            .map_err(|error| unanswered(format!("component state not kept: {error}")))
     }
 
     /// The activities of the session that match an intent: the two queries of
@@ -593,7 +671,7 @@ impl PackageAuthority {
         Ok(())
     }
 
-    fn dispatch(&self, call: &Call<'_>) -> Result<Vec<u8>, Refusal> {
+    fn dispatch(&mut self, call: &Call<'_>) -> Result<Vec<u8>, Refusal> {
         let mut request = Reader::new(call.parcel);
         request
             .interface(DESCRIPTOR)
@@ -610,6 +688,9 @@ impl PackageAuthority {
             }
             RESOLVE_SERVICE | QUERY_INTENT_SERVICES => {
                 self.own_services(call, &mut request, &mut reply)?;
+            }
+            SET_COMPONENT_ENABLED_SETTING | GET_COMPONENT_ENABLED_SETTING => {
+                self.component_setting(call, &mut request, &mut reply)?;
             }
             QUERY_INTENT_CONTENT_PROVIDERS => {
                 use crate::android::intent::Intent;
@@ -895,6 +976,7 @@ mod tests {
                 })
             },
             uptime_millis: Box::new(move || Ok(clock.load(Ordering::Relaxed))),
+            save_components: Box::new(|_| Err(io::ErrorKind::ReadOnlyFilesystem.into())),
         }
     }
 
@@ -931,6 +1013,22 @@ mod tests {
         }
     }
 
+    /// The captured session had no SystemUI to publish the overlay.
+    fn with_overlays(code: u32, reply: &[u8]) -> Vec<u8> {
+        match code {
+            GET_APPLICATION_INFO => {
+                let app = parcel_info::read_application_reply(reply).unwrap();
+                parcel_info::application_reply(app.map(themed).as_ref())
+            }
+            GET_PACKAGE_INFO => {
+                let mut info = parcel_info::read_package_reply(reply).unwrap().unwrap();
+                info.application_info = info.application_info.map(themed);
+                parcel_info::package_reply(Some(&info))
+            }
+            _ => reply.to_vec(),
+        }
+    }
+
     #[test]
     fn captured_requests_get_the_captured_replies() {
         let clock = Arc::new(AtomicI64::new(0));
@@ -944,7 +1042,7 @@ mod tests {
                     clock.store(timestamp(*code, expected), Ordering::Relaxed);
                     assert_eq!(authority.reply_flags(NODE, *code), 0);
                     let built = authority.answer(&call);
-                    assert_eq!(&built.bytes, expected, "code {code}");
+                    assert_eq!(built.bytes, with_overlays(*code, expected), "code {code}");
                     assert!(built.offsets.is_empty());
                     answered.insert(*code);
                 }
@@ -963,6 +1061,8 @@ mod tests {
                         | GET_ACTIVITY_INFO
                         | GET_SERVICE_INFO
                         | GET_PROVIDER_INFO
+                        | SET_COMPONENT_ENABLED_SETTING
+                        | GET_COMPONENT_ENABLED_SETTING
                         | QUERY_INTENT_CONTENT_PROVIDERS
                         | QUERY_INTENT_ACTIVITIES
                         | RESOLVE_SERVICE
@@ -1383,6 +1483,64 @@ mod tests {
         ] {
             assert!(metadata.contains(&(class.into(), "androidx.startup".into())));
         }
+    }
+
+    #[test]
+    fn an_app_turns_only_its_own_components_on_or_off() {
+        use std::sync::Mutex;
+        let mut owner = authority(Arc::new(AtomicI64::new(42)));
+        let saved = Arc::new(Mutex::new(String::new()));
+        let kept = saved.clone();
+        owner.save_components = Box::new(move |record| {
+            *kept.lock().unwrap() = record.to_owned();
+            Ok(())
+        });
+        let package = owner.packages[0].manifest.package.clone();
+        let class = owner.packages[0].manifest.launcher_activity.clone();
+        let class = class.unwrap();
+        let get = |owner: &mut PackageAuthority, name: &str, class: &str| {
+            let mut request = Writer::default();
+            (request.interface(DESCRIPTOR).i32(1)).string(name);
+            request.string(class).i32(0);
+            let request = call(GET_COMPONENT_ENABLED_SETTING, UID, &request.bytes);
+            owner.answer(&request).bytes.clone()
+        };
+        let set = |owner: &mut PackageAuthority, name: &str, class: &str, state, flags| {
+            let mut request = Writer::default();
+            (request.interface(DESCRIPTOR).i32(1)).string(name);
+            (request.string(class).i32(state).i32(flags).i32(0)).string(name);
+            let request = call(SET_COMPONENT_ENABLED_SETTING, UID, &request.bytes);
+            exception(&owner.answer(&request).bytes)
+        };
+        assert_eq!(get(&mut owner, &package, &class), [0; 8]);
+        assert_eq!(set(&mut owner, &package, &class, 1, DONT_KILL_APP), 0);
+        assert_eq!(*saved.lock().unwrap(), format!("{class} 1\n"));
+        assert_eq!(get(&mut owner, &package, &class), [0, 0, 0, 0, 1, 0, 0, 0]);
+        // The same state again ends nothing, a new one would.
+        assert_eq!(set(&mut owner, &package, &class, 1, 0), 0);
+        for (name, class, state, flags, refused) in [
+            (&*package, &*class, 2, 0, EX_UNSUPPORTED_OPERATION),
+            (&*package, &*class, 5, 1, EX_ILLEGAL_ARGUMENT),
+            (&*package, "dev.Missing", 1, 1, EX_ILLEGAL_ARGUMENT),
+            ("other.app", &*class, 1, 1, EX_SECURITY),
+        ] {
+            assert_eq!(set(&mut owner, name, class, state, flags), refused);
+        }
+        // The next session reads it back, and only a whole record.
+        let record = saved.lock().unwrap().clone();
+        let mut next = authority(Arc::new(AtomicI64::new(42)));
+        let manifest = &mut next.packages[0].manifest;
+        manifest.restore_component_states(&record).unwrap();
+        assert_eq!(manifest.component_state(&class), 1);
+        for damaged in ["A", "A 0\n", "A 9\n", "A 1\nA 2\n"] {
+            assert!(manifest.restore_component_states(damaged).is_err());
+        }
+        // One that cannot be kept does not change.
+        let refused = set(&mut next, &package, &class, 2, DONT_KILL_APP);
+        assert_eq!(refused, EX_UNSUPPORTED_OPERATION);
+        assert_eq!(get(&mut next, &package, &class)[4], 1);
+        assert_eq!(set(&mut owner, &package, &class, 0, DONT_KILL_APP), 0);
+        assert!(saved.lock().unwrap().is_empty());
     }
 
     #[test]

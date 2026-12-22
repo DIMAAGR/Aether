@@ -1,0 +1,21 @@
+wait 3000
+type 7+8
+wait 600
+key enter
+wait 1200
+snapshot result
+tap 80 84
+wait 1200
+tap 200 1055
+wait 1800
+tap 300 640
+wait 1800
+tap 640 565
+wait 2000
+snapshot dark
+key back
+wait 1200
+key back
+wait 1200
+snapshot calc
+close

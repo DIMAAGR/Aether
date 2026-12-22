@@ -32,6 +32,8 @@ parser.add_argument("script", type=Path)
 parser.add_argument("out", type=Path)
 parser.add_argument("--language")
 parser.add_argument("--open", type=Path, help="file that answers the open panel")
+parser.add_argument("--permission", choices=("allow", "deny"), help="answers every permission prompt")
+parser.add_argument("--decide", nargs=2, metavar=("ANSWER", "PERMISSION"), help="choice recorded before the first launch, as in Aether Settings")
 parser.add_argument("--save", type=Path, help="file that answers the save panel")
 parser.add_argument("--again", type=Path, help="script of every launch after the first")
 parser.add_argument("--launches", type=int, default=1)
@@ -45,12 +47,18 @@ with tempfile.TemporaryDirectory(prefix="aether-flow-") as tmp:
     home = Path(tmp).resolve()
     env = {k: v for k, v in os.environ.items() if not k.startswith("AETHER_")}
     env["HOME"] = str(home)
+    # Never the volume of a personal installation made from this checkout.
+    env["AETHER_AUDIT_OWN_VOLUME"] = "1"
     env.setdefault("ANDROID_HOME", str(Path.home() / "Library/Android/sdk"))
     subprocess.run([args.cli.resolve(), "install", "--yes", args.apk.resolve()], env=env, check=True, capture_output=True, timeout=60)
     app, = (home / "Library/Application Support/Aether/Applications").glob("*.aet")
+    if args.decide:
+        subprocess.run([args.cli.resolve(), "permission", args.decide[0], app.stem, args.decide[1]], env=env, check=True, capture_output=True, timeout=60)
     env["AETHER_APP_SCRIPT"] = str(args.script.resolve())
     if args.language:
         env["AETHER_AUDIT_LANGUAGE"] = args.language
+    if args.permission:
+        env["AETHER_AUDIT_PERMISSION"] = args.permission
     for name, path in (("OPEN", args.open), ("SAVE", args.save)):
         if path:
             env[f"AETHER_AUDIT_{name}"] = str(path.resolve())
@@ -78,7 +86,7 @@ with tempfile.TemporaryDirectory(prefix="aether-flow-") as tmp:
             # A launch that failed before its window has no presenter output.
             preview = logs / "preview.stdout"
             preview = preview.read_text(errors="replace").splitlines() if preview.exists() else []
-            steps = [l for l in preview if l.startswith(("script", "locale", "web", "revoked", "share", "document"))]
+            steps = [l for l in preview if l.startswith(("script", "locale", "web", "revoked", "share", "document", "permission", "settings"))]
             for image in sorted(logs.glob("*-*.png")):
                 shots.append(f"{launch}-{image.name}")
                 shutil.copy(image, args.out / shots[-1])

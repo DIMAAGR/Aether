@@ -220,7 +220,7 @@ fn settings_only_remove_incompatible_facades() {
             .collect::<Vec<_>>()
     };
     let all = names(&empty, &empty, false);
-    assert_eq!(all.len(), 19);
+    assert_eq!(all.len(), 22);
     let proxy = store(&[("global_http_proxy_host", Some("local"))]);
     let custom = store(&[
         ("accessibility_interactive_ui_timeout_ms", Some("100")),
@@ -246,7 +246,10 @@ fn settings_only_remove_incompatible_facades() {
             "deviceidle",
             "thermalservice",
             "shortcut",
-            "uri_grants"
+            "appwidget",
+            "uri_grants",
+            "locale",
+            "permissionmgr"
         ]
     );
     assert_eq!(
@@ -267,7 +270,10 @@ fn settings_only_remove_incompatible_facades() {
             "deviceidle",
             "thermalservice",
             "shortcut",
-            "uri_grants"
+            "appwidget",
+            "uri_grants",
+            "locale",
+            "permissionmgr"
         ]
     );
 }

@@ -77,12 +77,16 @@ const MOUNT_NODE: u64 = USER_NODE + 1;
 pub(crate) const FIRST_FACADE_NODE: u64 = 1 << 32;
 mod broadcasts;
 mod documents;
+mod grants;
 mod handoff;
 mod language;
 mod senders;
 mod services;
 mod storage;
 pub(crate) use documents::Documents;
+pub(crate) use grants::known as permission_call;
+#[cfg_attr(not(feature = "keystore"), expect(unused_imports))]
+pub(crate) use grants::{ChoiceStore, UserChoices};
 pub(crate) use senders::FIRST_SENDER_NODE;
 
 const USER_MANAGER: &str = "android.os.IUserManager";
@@ -95,6 +99,7 @@ pub(crate) const PUBLISH_CONTENT_PROVIDERS: u32 = 31;
 pub(crate) const ATTACH_APPLICATION: u32 = 25;
 pub(crate) const FINISH_ATTACH_APPLICATION: u32 = 26;
 const GET_CONTENT_PROVIDER: u32 = 30;
+const GET_MIME_TYPE_FILTER_ASYNC: u32 = 112;
 const CHECK_PERMISSION_FOR_DEVICE: u32 = 257;
 const GET_INTENT_SENDER_WITH_FEATURE: u32 = 64;
 const CANCEL_INTENT_SENDER: u32 = 65;
@@ -110,6 +115,8 @@ const ACTIVITY_TOP_RESUMED_STATE_LOST: u32 = 4;
 const ACTIVITY_PAUSED: u32 = 5;
 const ACTIVITY_STOPPED: u32 = 6;
 const ACTIVITY_DESTROYED: u32 = 7;
+const ACTIVITY_LOCAL_RELAUNCH: u32 = 8;
+const ACTIVITY_RELAUNCHED: u32 = 9;
 const REPORT_SIZE_CONFIGURATIONS: u32 = 10;
 const FINISH_ACTIVITY: u32 = 15;
 const FINISH_ACTIVITY_AFFINITY: u32 = 16;
@@ -168,7 +175,6 @@ pub(crate) trait App {
         _activity: u64,
         _global: &Configuration,
         _sequence: i32,
-        _relaunch: bool,
     ) -> io::Result<()> {
         Err(io::ErrorKind::Unsupported.into())
     }
@@ -210,7 +216,6 @@ impl App for HostService {
         activity: u64,
         global: &Configuration,
         sequence: i32,
-        relaunch: bool,
     ) -> io::Result<()> {
         use crate::android::{
             activity::configuration::LAYOUT_DIRECTION,
@@ -225,8 +230,7 @@ impl App for HostService {
             .string(&global.locales)
             .i32(global.screen_layout & LAYOUT_DIRECTION)
             .i32(global.seq)
-            .i32(sequence)
-            .i32(relaunch.into());
+            .i32(sequence);
         self.call_void(
             window,
             CHANGE_LANGUAGE,
@@ -309,6 +313,7 @@ pub(crate) struct Start {
     /// the sole owner of its table and generation region.
     pub(crate) settings: Option<(ProviderInfo, SettingsAuthority)>,
     permissions: Permissions,
+    pub(crate) user_choices: UserChoices,
 }
 
 /// The broker can own a display before installd authorizes a PID.
@@ -416,6 +421,7 @@ impl Start {
             compositor_registered: None,
             settings: Some(settings),
             permissions,
+            user_choices: UserChoices::default(),
         };
         start.host_principal(app)?;
         Ok(start)
@@ -683,6 +689,9 @@ pub(crate) struct ActivityAuthority<'a, A: App> {
     app: &'a A,
     start: Start,
     picker: Option<(Token, Vec<String>)>,
+    /// The app chose a language that its configuration does not have yet.
+    language_due: bool,
+    requests: grants::Requests,
     documents: Documents,
     state: State,
     thread: Option<u32>,
@@ -768,6 +777,8 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
             documents: std::mem::take(&mut start.documents),
             start,
             picker: None,
+            language_due: false,
+            requests: Default::default(),
             state: State::Starting,
             thread: None,
             handoff: Default::default(),
@@ -1089,6 +1100,26 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
         ])
     }
 
+    /// `getMimeTypeFilterAsync`, asked after no provider was found. The app
+    /// waits for the callback, so an absent provider answers no type.
+    fn mime_type(&mut self, request: &mut Reader<'_>) -> io::Result<()> {
+        if request.i32()? != 1 {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        documents::read_uri(request).map_err(|_| io::ErrorKind::InvalidData)?;
+        let user = request.i32()?;
+        if user != 0 || request.i32()? != 1 {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        let callback = request.handle()?;
+        if !request.is_empty() {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        let mut empty = Writer::default();
+        empty.interface("android.os.IRemoteCallback").i32(1).i32(0);
+        (self.app).send(callback, 1, Parcel::new(empty.bytes, Vec::new()))
+    }
+
     /// `getContentProvider` for the one provider this regime serves.
     fn content_provider(
         &mut self,
@@ -1119,7 +1150,13 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
             return Ok(());
         }
         if info.authority.as_deref() != Some(name.as_str()) || user != 0 {
-            return Err(unanswered(format!("provider {name} user {user}")));
+            if user != 0 {
+                return Err(unanswered(format!("provider {name} user {user}")));
+            }
+            // No package of this session has it. r1 answers no holder.
+            eprintln!("activity-authority: no provider for {name}");
+            reply.i32(0);
+            return Ok(());
         }
         reply.i32(1);
         info.write_to(reply);
@@ -1251,6 +1288,12 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
                 let device = request.i32().map_err(malformed)?;
                 finish(&request)?;
                 let uid = u32::try_from(uid).map_err(|_| unanswered("negative uid"))?;
+                if uid == self.start.uid
+                    && call.uid == uid
+                    && let Some(permission) = &permission
+                {
+                    self.refresh_for(permission);
+                }
                 let result = self
                     .start
                     .permissions
@@ -1394,8 +1437,9 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
                             }
                         }
                     }
+                    // A stopped one asks too, when it recreates itself.
                     GET_DISPLAY_ID => {
-                        self.activity(&mut request)?;
+                        self.live_activity(call, &mut request)?;
                         finish(&request)?;
                         reply.i32(0);
                     }
@@ -1416,7 +1460,7 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
                     }
                     // The task description only colours recents, which this
                     // runtime does not show.
-                    SET_TASK_DESCRIPTION => self.activity(&mut request)?,
+                    SET_TASK_DESCRIPTION => self.live_activity(call, &mut request)?,
                     ACTIVITY_TOP_RESUMED_STATE_LOST => finish(&request)?,
                     ACTIVITY_PAUSED => {
                         if call.objects != [request.position()] {
@@ -1489,6 +1533,8 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
         };
         if let Some(Choice::Document(path)) = choice {
             self.document_chosen(path)?;
+        } else if let Some(Choice::Permission(allow)) = choice {
+            self.permission_answered(allow)?;
         } else if let Some(Choice::Language(index)) = choice {
             let (token, tags) = self.picker.take().ok_or(io::ErrorKind::InvalidData)?;
             if index != u16::MAX
@@ -1515,7 +1561,12 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                 }
             }
         }
+        self.apply_language();
+        let retry = self.advance_requests();
         let mut deadline = self.drain.as_ref().and_then(|drain| drain.deadline);
+        if let Some(retry) = retry {
+            deadline = Some(deadline.map_or(retry, |limit| limit.min(retry)));
+        }
         if let Some(facades) = &mut self.facades
             && let Some(expiry) =
                 facades.toast_deadline(Instant::now(), || match &mut self.start.actions {
@@ -1598,9 +1649,24 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                     let package = &self.start.bind.package_name;
                     return self.documents.answer_grants(call, package);
                 }
+                if call.node == facades::LOCALE_NODE && !matches!(call.code, PING | INTERFACE) {
+                    return self.answer_locales(call);
+                }
+                if call.node == facades::PERMISSION_MANAGER_NODE
+                    && !matches!(call.code, PING | INTERFACE)
+                {
+                    return self.permission_manager(call);
+                }
+                let notifications =
+                    call.node == facades::NOTIFICATION_NODE && self.notifications_allowed();
+                let exact_alarms = call.node == facades::ALARM_NODE && self.exact_alarms_allowed();
                 if call.node >= FIRST_FACADE_NODE
                     && let Some(facades) = &mut self.facades
                 {
+                    facades.allow_notifications(notifications);
+                    if exact_alarms {
+                        facades.allow_exact_alarms();
+                    }
                     let settings = self.start.settings.as_ref().map(|(_, s)| s);
                     return facades.answer_with_toast(
                         &self.start.bind.package_name,
@@ -1763,11 +1829,27 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
         {
             return;
         }
+        if call.node == ACTIVITY_MANAGER_NODE
+            && call.code == GET_MIME_TYPE_FILTER_ASYNC
+            && self.session_notification(call)
+        {
+            let mut request = Reader::with_objects(call.parcel, call.objects);
+            if let Err(error) = request
+                .interface(ACTIVITY_MANAGER)
+                .and_then(|()| self.mime_type(&mut request))
+            {
+                eprintln!("activity-authority: type not answered: {error}");
+            }
+            return;
+        }
         let accepted = call.node == CONTROLLER_NODE
             && self.session_notification(call)
             && request.interface(CLIENT_CONTROLLER).is_ok()
             && match call.code {
-                ACTIVITY_IDLE | REPORT_SIZE_CONFIGURATIONS => self.activity(&mut request).is_ok(),
+                ACTIVITY_IDLE => self.activity(&mut request).is_ok(),
+                REPORT_SIZE_CONFIGURATIONS | ACTIVITY_LOCAL_RELAUNCH | ACTIVITY_RELAUNCHED => {
+                    self.live_activity(call, &mut request).is_ok()
+                }
                 ACTIVITY_STOPPED => self.stopped(call, &mut request),
                 ACTIVITY_RESUMED => self.resumed(call, &mut request),
                 ACTIVITY_DESTROYED => self.destroyed(call, &mut request),

@@ -332,18 +332,17 @@ impl<'a, A: App> WindowManager<'a, A> {
             let previous = request.handle().map_err(malformed)?;
             if call.code == CHANGE_LANGUAGE {
                 let locales = request.string().map_err(malformed)?;
-                let [direction, global, activity, relaunch] = [(); 4].map(|()| request.i32());
+                let [direction, global, activity] = [(); 3].map(|()| request.i32());
                 let (direction, sequences) = (
                     direction.map_err(malformed)?,
                     [global.map_err(malformed)?, activity.map_err(malformed)?],
                 );
-                let relaunch = relaunch.map_err(malformed)? != 0;
                 finish(&request)?;
                 if call.objects != [first] {
                     return Err(denied());
                 }
                 self.windows
-                    .change_language(previous, locales, direction, sequences, relaunch)
+                    .change_language(previous, locales, direction, sequences)
                     .map_err(|_| denied())?;
                 return Ok(Parcel::new(0i32.to_le_bytes().to_vec(), Vec::new()));
             }

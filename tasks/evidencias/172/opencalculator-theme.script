@@ -1,0 +1,19 @@
+wait 3000
+tap 1025 55
+wait 1000
+tap 685 297
+wait 1500
+tap 300 590
+wait 1500
+tap 440 1265
+wait 2000
+key back
+wait 1500
+snapshot calc
+type 7+8
+wait 800
+snapshot sum
+resize 700 2400
+wait 1200
+snapshot narrow
+close

@@ -1,0 +1,19 @@
+wait 3000
+tap 160 1475
+wait 300
+tap 940 2000
+wait 300
+tap 385 1475
+wait 400
+tap 940 2240
+wait 1000
+drag 540 300 540 900 300
+wait 1200
+snapshot result
+wheel 540 400 300
+wait 800
+snapshot scrolled
+tap 540 1100
+wait 800
+snapshot more
+close

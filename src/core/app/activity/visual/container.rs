@@ -630,6 +630,17 @@ pub(super) fn from_path(request: &Path) -> io::Result<AdmittedApp> {
     }
 }
 
+/// The container of a managed installation and its APK, checked against the
+/// manifest. Neither proves that the package may execute.
+pub(super) fn stored(name: &str) -> io::Result<(File, Vec<u8>)> {
+    if !package_name(name) || name.len() > 230 {
+        return Err(ErrorKind::InvalidInput.into());
+    }
+    let dir = locate(&root(&home()?, false)?, name)?;
+    let bytes = base(&dir, &receipt(&dir, name)?)?;
+    Ok((dir, bytes))
+}
+
 fn external_app(dir: &File, name: &str) -> io::Result<AdmittedApp> {
     let bytes = base(dir, &receipt(dir, name)?)?;
     let app = external::authenticate(&bytes)?;

@@ -80,6 +80,7 @@ fn command(
         "AETHER_AUDIT_LANGUAGE",
         "AETHER_AUDIT_OPEN",
         "AETHER_AUDIT_SAVE",
+        "AETHER_AUDIT_PERMISSION",
     ] {
         if let Some(value) = std::env::var_os(name) {
             cmd.env(name, value);

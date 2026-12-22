@@ -6,10 +6,10 @@
 //! Only what the reference decides for an admitted app is modelled: a
 //! package that is not on a system partition, not signed with the platform
 //! key and installed fresh for user 0. Runtime (`dangerous`) permissions are
-//! requested but never granted here: asking the user needs the
-//! PermissionController, a declared limitation of the regime (G7.6). A
-//! question the authority cannot answer faithfully is an error, never a
-//! guessed grant or denial.
+//! requested at install and granted only by the user, through a recorded
+//! choice or the answer to a prompt (`requests`, AET-182). A question the
+//! authority cannot answer faithfully is an error, never a guessed grant or
+//! denial.
 #![cfg_attr(
     not(any(test, feature = "keystore")),
     expect(
@@ -17,6 +17,7 @@
         reason = "composed by the QuickCore regime (AET-169 G12); remove when it lands"
     )
 )]
+use crate::subsystems::android::admission::package_name;
 use crate::subsystems::android::package::{
     Manifest, app_info,
     permission_decl::{
@@ -29,6 +30,9 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     io::{self, ErrorKind},
 };
+
+pub(crate) mod decisions;
+pub(crate) mod requests;
 
 pub(crate) const PERMISSION_GRANTED: i32 = 0;
 pub(crate) const PERMISSION_DENIED: i32 = -1;
@@ -64,8 +68,15 @@ fn isolated(app_id: u32) -> bool {
 struct AppState {
     package: String,
     granted: BTreeSet<String>,
-    /// Requested runtime permissions, all ungranted.
+    /// Requested runtime permissions. The ones the user allowed are also in
+    /// `granted`.
     runtime: BTreeSet<String>,
+    /// Refused by the user, and whether that is final (`USER_FIXED`).
+    denied: BTreeMap<String, bool>,
+    target_sdk: i32,
+    /// `SCHEDULE_EXACT_ALARM` as the user sees it: a special access, never a
+    /// granted permission. `None` when the app does not declare it.
+    exact_alarms: Option<bool>,
 }
 
 #[derive(Default)]
@@ -141,6 +152,7 @@ impl Permissions {
         let definitions = permission_decl::definitions(manifest)?;
         let mut state = AppState {
             package: manifest.package.clone(),
+            target_sdk,
             ..AppState::default()
         };
         for request in requested {
@@ -168,7 +180,11 @@ impl Permissions {
                     if definition.package == PLATFORM_PACKAGE =>
                 {
                     // The app is not platform signed and holds no role,
-                    // installer or other internal capacity.
+                    // installer or other internal capacity. The user can
+                    // still allow this one, which T made off by default.
+                    if request.name == requests::EXACT_ALARM && target_sdk >= requests::S {
+                        state.exact_alarms = Some(target_sdk < requests::T);
+                    }
                 }
                 PROTECTION_SIGNATURE if own && level & PROTECTION_FLAG_PRIVILEGED == 0 => {
                     state.granted.insert(request.name);
@@ -193,6 +209,16 @@ impl Permissions {
         self.apps
             .get(&uid)
             .is_some_and(|app| app.package == package)
+    }
+
+    /// What the user can decide for the installed app, granted or not: its
+    /// runtime permissions and its special access.
+    #[cfg(feature = "keystore")]
+    pub(crate) fn runtime_requests(&self, app_id: u32) -> impl Iterator<Item = &str> {
+        self.apps.get(&app_id).into_iter().flat_map(|app| {
+            let special = app.exact_alarms.map(|_| requests::EXACT_ALARM);
+            (app.runtime.iter().map(String::as_str)).chain(special)
+        })
     }
 
     /// `IActivityManager.checkPermission` and `checkPermissionForDevice`,

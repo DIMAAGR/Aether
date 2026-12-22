@@ -1,0 +1,19 @@
+wait 3000
+type 12*3
+wait 600
+tap 930 2240
+wait 1000
+tap 1000 180
+wait 1200
+snapshot select
+chord a
+wait 400
+chord c
+wait 400
+key delete
+wait 600
+snapshot erased
+chord v
+wait 900
+snapshot pasted
+close
