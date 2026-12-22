@@ -18,6 +18,7 @@ import suite_store
 from batch import Case, Group, identifiers, run, rust_results
 
 WORK = ROOT / "target/differential"
+ESSENTIALS = ROOT / "essentials"
 APK = WORK / "activity-installer-qgk-030"
 DIGEST = "6b9df64ce8e58022776e63863c0fb9346b14afe7104dad0e6a68c90548a46826"
 BOUNDARY = "D SystemServerTiming: UpdateWatchdogTimeout"
@@ -198,7 +199,7 @@ def install_visual(path, name, digest, key, *, flags=FLAGS):
     # Exclusive volumes. A failed session is evidence, never input for a retry.
     store = WORK / f"m06-{name}-{key}"
     output = command(path, ["sh", HERE / "session-companions.sh", store, BOUNDARY, "provision",
-                            WORK / "visual-probes/ref-m05-close4", digest], flags)
+                            ESSENTIALS / "probes/visual/ref-m05-close4", digest], flags)
     entry, = re.findall(r"^target/differential/aet-030-window-manager-verified-[0-9a-f]{8}$", output, re.M)
     logs = ROOT / entry
     package = "dev.aether.probes." + name
@@ -227,7 +228,7 @@ def matrix(groups, key, hold=0):
                               ("visual-client", "visual-pins"))])
             plan.append([Case("prepare-" + name, "M06 › Usuário", name.capitalize(),
                               lambda path, n=name, d=digest: prepare(path, WORK / f"m06-{n}-{key}",
-                                                                     WORK / "visual-probes/ref-m05-close4", d),
+                                                                     ESSENTIALS / "probes/visual/ref-m05-close4", d),
                               ("install-" + name,))])
     if "graphics" in groups:
         plan.append([Group("M06", (
@@ -258,7 +259,7 @@ def matrix(groups, key, hold=0):
             external("worker", "ART", "Build do worker", "cargo", "test", "--release", "--locked",
                      "--no-default-features", "--features", "keystore", "--test", "differential",
                      "--no-run", "--message-format=json")])
-    store = WORK / "m05-close-b"
+    store = ESSENTIALS / "volumes/m05-close-b"
     needs = ("worker", "apk")
     if groups & {"host", "reset"}:
         plan.extend([[Case("reset-denied", "IVold", "Reset sem suporte", lambda p: reset(p, store, False), needs)],

@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-22 · [AET-186](../../tasks/186-pasta-essentials.md) · Build inputs moved to `essentials/`.** Test results no longer share a folder with the framework, the ART and the laboratory apps. Workers read the new folder and macOS denies them the installed apps inside it. The six runtime libraries rebuild byte for byte. The suite passed 1169 tests with 18 ignored (run-20261222-161315.WuLdkTnK), the System UI campaign passed 4 of 4 and an installed laboratory app reopened. Only ten batches and ten loose sessions stay, with no exceptions. Launchers installed before the move need the release CLI rebuilt.
+
+**2026-12-22 · [AET-182](../../tasks/182-configuracoes-android.md) · Taking a permission back while the app is open.** Aether Settings asks whether to close the app. "Later" leaves it open and "Close App" ends the session with code 0. The management script passed with an installed Fossify Clock.
+
 **2026-12-22 · Branch `quickcore/aet-169-fmt` joined main.** The suite passed 1168 tests with 18 ignored (run-20261222-160203.5aNH3Xfp), and seven tests that used to be ignored now run. The System UI campaign passed 4 of 4 before the last test fixes. The M07 audit found five code fixes of 21 December that had never been merged: Binder readers wait outside the process channel, futexes wait on writable private file pages, an install waits for the user record, and two test fixes. Their original entries follow under 21 December. The refusal of nice 1 to 19 that they mention was lifted in build 108.
 
 ### Build 119 · Settings administration and System UI fixture (22 Dec 2026)

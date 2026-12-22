@@ -15,7 +15,7 @@ MANAGED = runpy.run_path(str(HERE / "managed-probes.py"))
 ROOT = HERE.parents[1]
 ARTIFACTS = runpy.run_path(str(ROOT / "tests/support/artifacts.py"))
 PROPERTY_LOCK = ROOT / "src/core/app/activity/framework_properties.lock"
-FIXTURE = ROOT / "target/differential/framework-probe"
+FIXTURE = ROOT / "essentials/framework"
 FRAMEWORK = "/system/framework/framework.jar"
 SERVICES = "/system/framework/services.jar"
 DEX = "99d04bbdb7afee83fb0768fcb6f36579d456b112fbeb908f1e0b60c33541b74d"
@@ -230,7 +230,7 @@ def main():
             command.append("asset-manager-hosted" if args.asset_manager_hosted else mode)
         env = None
         if mode in ("asset-manager", "manifest") and "AETHER_TEST_ANDROID_SNAPSHOT" not in os.environ:
-            source = ROOT / "target/differential/art/high-heap-apex/files"
+            source = ROOT / "essentials/art/high-heap-apex/files"
             projection = logs / "property-snapshot"
             pins = {guest: digest for digest, guest in map(str.split, PROPERTY_LOCK.read_text().splitlines())}
             changes = project_framework_properties(source, projection, pins, ARTIFACTS["Store"]())

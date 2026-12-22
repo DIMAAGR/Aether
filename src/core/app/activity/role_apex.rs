@@ -198,7 +198,7 @@ pub(super) fn stage(logs: &Path) -> io::Result<app_snapshot::Projection> {
         )?;
         pinned(
             &root,
-            "/target/differential/aet-030-alarm-upstream/assets-clock/classpaths.txt",
+            "/essentials/assets/assets-clock/classpaths.txt",
             classpaths,
         )
     };

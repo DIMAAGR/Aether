@@ -5,7 +5,7 @@ cd "$(dirname "$0")/../../.."
 tests/differential/reference.sh check
 serial=$(tests/differential/reference.sh serial)
 device() { "$sdk_root/platform-tools/adb" -s "$serial" "$@"; }
-out=target/differential/network-stats
+out=essentials/probes/network-stats
 mkdir -p "$out"
 "$ndk_bin/aarch64-linux-android35-clang" -O2 -Wall -Werror tests/fixtures/network-stats/cookie.c -landroid -o "$out/cookie"
 remote=$(device shell mktemp -d /data/local/tmp/aether-cookie.XXXXXXXX)

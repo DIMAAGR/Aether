@@ -7,7 +7,7 @@ from pathlib import Path
 import lldb
 
 
-ART = Path("target/differential/art/high-heap-apex/files/apex/com.android.art/lib64")
+ART = Path("essentials/art/high-heap-apex/files/apex/com.android.art/lib64")
 # Arquivos e segmentos RX auditados. Nesta build p_vaddr é igual a p_offset.
 IMAGES = {
     (0x200000, 0x79C000): ("libart.so", "ed263281cf9b0aad51e6d974aa15bfc2cbb9fce08e9e87d2def02a5e21b55a69"),

@@ -9,7 +9,7 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-LAB = ROOT / "target/differential/visual-probes"
+LAB = ROOT / "essentials/probes/visual"
 
 
 def main():

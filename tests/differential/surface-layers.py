@@ -12,7 +12,7 @@ import time
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 BINDER = runpy.run_path(str(HERE / "binder-domain.py"))
-PROBE = ROOT / "target/differential/aet-029/uapi/surface-probe"
+PROBE = ROOT / "essentials/android/uapi/surface-probe"
 GUEST = "/data/local/tmp/aether-scene-probe"
 PARENT = "AetherSceneProbeParent"
 CHILD = "AetherSceneProbeChild"

@@ -13,7 +13,7 @@ import time
 
 ROOT = Path(__file__).resolve().parents[3]
 BENCH = runpy.run_path(str(ROOT / "tests/differential/art-high-heap-bench.py"))
-ART = ROOT / "target/differential/art"
+ART = ROOT / "essentials/art"
 CASES = ("references", "barriers", "memory", "throughput")
 
 

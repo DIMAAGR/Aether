@@ -1,7 +1,7 @@
 //! Applications and the compatibility that recorded evidence supports.
 use crate::{
     board,
-    journal::{ROOT, clean, field, json},
+    journal::{APPS, ROOT, clean, field, json},
     sessions::{Session, app_name},
     workspace::unix,
 };
@@ -192,7 +192,7 @@ fn evidence(recent: &HashMap<String, String>) -> HashMap<String, String> {
 }
 
 fn installation(package: &str) -> Option<Installation> {
-    let path = Path::new(ROOT).join(format!("installed-{package}"));
+    let path = Path::new(APPS).join(format!("installed-{package}"));
     // The final record is published last, so it marks a committed install.
     let meta = path.join("launcher-v1").symlink_metadata().ok()?;
     Some(Installation {
@@ -421,8 +421,9 @@ pub struct Environment {
 }
 
 pub fn environments() -> Vec<Environment> {
-    let mut items: Vec<_> = fs::read_dir(ROOT)
+    let mut items: Vec<_> = [ROOT, APPS]
         .into_iter()
+        .filter_map(|folder| fs::read_dir(folder).ok())
         .flatten()
         .flatten()
         .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))

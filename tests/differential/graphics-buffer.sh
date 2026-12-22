@@ -3,7 +3,7 @@
 set -eu
 cd "$(dirname "$0")/../.."
 . tests/fixtures/ndk.sh
-out=target/differential/graphics-buffer
+out=essentials/probes/graphics-buffer
 "$ndk_bin/clang" --target=aarch64-linux-android35 -Wall -Wextra -Werror -O2 \
     -Wl,-z,now,-z,max-page-size=16384,--build-id=sha1 \
     tests/fixtures/graphics-buffer/probe.c -landroid -o "$out"

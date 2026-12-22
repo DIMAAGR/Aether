@@ -3,11 +3,11 @@ set -eu
 cd "$(dirname "$0")/../../.."
 . tests/fixtures/ndk.sh
 
-work=target/differential/framework-probe
+work=essentials/framework
 upstream="$work/upstream"
-headers=target/differential/aet-029/upstream
-base_archive=target/differential/art/high-heap/aosp/libbase-pin.tar.gz
-inputs=target/differential/art/high-heap-apex/files
+headers=essentials/android/upstream
+base_archive=essentials/art/high-heap/aosp/libbase-pin.tar.gz
+inputs=essentials/art/high-heap-apex/files
 mkdir -p "$upstream/include/nativehelper"
 mode=${1:-queue}
 visual=
@@ -339,7 +339,7 @@ if [ "$mode" = process ] || [ "$mode" = system-server ]; then
     if [ "$mode" = system-server ]; then
         launcher=aether-system-server-launch
     fi
-    toolchain=target/differential/art/high-heap/aosp
+    toolchain=essentials/art/high-heap/aosp
     art="$toolchain/art"
     nativehelper="$toolchain/libnativehelper"
     # A selective ART export contains only the two translation inputs.

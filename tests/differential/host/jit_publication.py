@@ -49,8 +49,8 @@ ARTIFACTS = (
     "tests/fixtures/elf-import/build/libaether_provider.so",
     "tests/fixtures/elf-scs/build/libaether_scs_control.so",
     "tests/fixtures/process-entry/build/bionic-entry",
-    "target/differential/bionic/linker64",
-    "target/differential/bionic/files",
+    "essentials/bionic/linker64",
+    "essentials/bionic/files",
 )
 F = "tests/fixtures/"
 # (caso, executável, argumentos, status, trechos exigidos)

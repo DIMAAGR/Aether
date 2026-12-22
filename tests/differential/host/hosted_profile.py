@@ -31,9 +31,9 @@ def prepare(stack, driver, framework, profile, clone_file):
         clone_file(source, target, allow_copy=False)
         return str(target)
 
-    for name in ("art/upstream/linker64", "bionic/files/manifest.txt", "framework-probe",
-                 "managed-probes/binder/files/manifest.txt", "network-stats/libservice-connectivity.so"):
-        path = Path("target/differential") / name
+    for name in ("art/upstream/linker64", "bionic/files/manifest.txt", "framework",
+                 "probes/managed/binder/files/manifest.txt", "probes/network-stats/libservice-connectivity.so"):
+        path = Path("essentials") / name
         clone(ROOT / path, path)
     for name in ("target/m05-gles/libGLES.so", "target/m05-mapper/mapper.aether.so"):
         clone(ROOT / name, name)

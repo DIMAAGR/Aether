@@ -1248,7 +1248,7 @@ fn publish_framework_jar(
 }
 
 fn publish_framework_probe(artifacts: &std::path::Path) -> Result<(), Box<dyn std::error::Error>> {
-    let probe = artifacts.join("framework-probe/classes.dex");
+    let probe = artifacts.join("framework/classes.dex");
     let probe = verified_classpath_file(
         &probe,
         "99d04bbdb7afee83fb0768fcb6f36579d456b112fbeb908f1e0b60c33541b74d",
@@ -1364,7 +1364,7 @@ fn publish_mapper(
 ) -> Result<(), Box<dyn std::error::Error>> {
     const DIGEST: &str = "2fd385346d825baab95b419c31e5a46695ab4f0102d3b9b8d2a0ffe8c48e44e9";
     let file = Artifact::Library.open_with(
-        &artifacts.join("../m05-mapper/mapper.aether.so"),
+        &artifacts.join("../target/m05-mapper/mapper.aether.so"),
         &[DIGEST],
         13416..=13416,
     )?;
@@ -1521,7 +1521,9 @@ fn publish_connectivity_native(
                 "libbase.so" | "libcutils.so" | "libc++.so" => {
                     snapshot.join("system/lib64").join(name)
                 }
-                "libservice-connectivity.so" if stats => artifacts.join("network-stats").join(name),
+                "libservice-connectivity.so" if stats => {
+                    artifacts.join("probes/network-stats").join(name)
+                }
                 "libandroid_net_connectivity_com_android_net_module_util_jni.so"
                 | "libframework-connectivity-tiramisu-jni.so"
                 | "libframework-connectivity-jni.so"
@@ -1818,7 +1820,8 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
         check_hosted_profile(std::path::Path::new(&outside))?;
     }
     let root = root();
-    let artifacts = root.join("target/differential");
+    let artifacts = root.join("essentials");
+    let outputs = root.join("target/differential");
     let transport_fd;
     let transport_argv;
     let binder_rpc_args;
@@ -2601,7 +2604,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
     let (entry, path, argv, env) = match profile {
         "namespace" if args.is_empty() => {
             bionic_resources::publish_snapshot(&artifacts.join("bionic/files"))?;
-            bionic_resources::publish_snapshot(&artifacts.join("namespace/files"))?;
+            bionic_resources::publish_snapshot(&outputs.join("namespace/files"))?;
             (
                 NAMESPACE_ENTRY,
                 root.join("tests/fixtures/linker-namespace/build/linker-namespace"),
@@ -2744,7 +2747,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     && std::env::var_os("AETHER_TEST_DISPLAY_STORAGE").is_some()
                 {
                     if std::env::var_os("AETHER_TEST_PACKAGE_STORAGE").is_some() {
-                        publish_selinuxfs(&artifacts.join("aet-029/uapi/selinux-projection"))?;
+                        publish_selinuxfs(&artifacts.join("android/uapi/selinux-projection"))?;
                         publish_file_contexts(std::path::Path::new(&args[1]))?;
                         aether::linux::grant_private_package_state()?;
                     } else {
@@ -2869,7 +2872,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     | "BinderProbe"
                     | "PropertiesProbe"
             ) {
-                let managed = artifacts.join("managed-probes");
+                let managed = artifacts.join("probes/managed");
                 let fixture = match class {
                     "JniProbe" => "jni",
                     "BinderProbe" => "binder",
@@ -2902,9 +2905,9 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 if direct_server {
                     let visual = std::env::var_os("AETHER_TEST_VISUAL_SERVER").is_some();
                     let path = artifacts.join(if visual {
-                        "framework-probe/visual-v2/classes.dex"
+                        "framework/visual-v2/classes.dex"
                     } else {
-                        "framework-probe/direct/classes.dex"
+                        "framework/direct/classes.dex"
                     });
                     const SERVER: &str =
                         "885eabbd20b3933baaf1fdfcce19761334ee6ea330cfdf305e33b3e283930e68";
@@ -2931,7 +2934,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     aether::linux::publish_readonly_file(FRAMEWORK_ENTRY.as_bytes(), probe)?;
                 } else if probe_app && visual.is_some() {
                     let probe = verified_classpath_file(
-                        &artifacts.join("framework-probe/visual-worker-v4/classes.dex"),
+                        &artifacts.join("framework/visual-worker-v4/classes.dex"),
                         "a95a61b9ba24f631e3894c3c4fbb5d6f1b9e4e98aa0b2a11d51de72f8758295d",
                     )?;
                     aether::linux::publish_readonly_file(FRAMEWORK_ENTRY.as_bytes(), probe)?;
@@ -2939,7 +2942,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     publish_framework_probe(&artifacts)?;
                     if historical_app {
                         let probe = verified_classpath_file(
-                            &artifacts.join("framework-probe/app-specialization/classes.dex"),
+                            &artifacts.join("framework/app-specialization/classes.dex"),
                             "5643b9f102c6aedfd2185120b877c21b43b34f23e084c70ff1a0d816435f9f56",
                         )?;
                         aether::linux::publish_readonly_file(
@@ -2953,7 +2956,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         runtime_integration(aether::android::runtime::CLASS_LOADER)
                     } else {
                         (
-                            artifacts.join("framework-probe/libaether_classloader.so"),
+                            artifacts.join("framework/libaether_classloader.so"),
                             "3b8deb8b2c8b19e73ce6dcecae9053e1dd5bc131921f8a823637f50088f6599f",
                         )
                     };
@@ -3021,7 +3024,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                                 Ok(open_private_device_root(path)?)
                             };
                         let data_fs = bionic_resources::filesystem(
-                            &root.join("target/differential/managed-probes/binder/files"),
+                            &root.join("essentials/probes/managed/binder/files"),
                             "/data/local/tmp/aether-diff/libaether_binder_probe.so",
                         )?;
                         aether::linux::grant_app_data(
@@ -3137,7 +3140,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                             "c11a786c1634bf3efb93e12f19c8f70ef634e7925aa949e98789543b1ed6e54e",
                         )
                     };
-                    let process_jni = artifacts.join("framework-probe").join(name);
+                    let process_jni = artifacts.join("framework").join(name);
                     let verified = Artifact::Library
                         .open(&process_jni, digest)
                         .map_err(|err| format!("JNI de nome do processo: {err}"))?;
@@ -3259,7 +3262,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                                 .ok_or("perfil WindowManager ausente")?
                                 .join(lock[1])
                         } else if visual_services {
-                            artifacts.join("framework-probe/libandroid_servers-visual.so")
+                            artifacts.join("framework/libandroid_servers-visual.so")
                         } else if let Some(profile) = &window_manager_profile {
                             profile.join(name)
                         } else {
@@ -3374,7 +3377,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                             let file = if name == "libalarm_jni.so"
                                 && std::env::var_os("AETHER_TEST_SESSION_ALARMS").is_some()
                             {
-                                artifacts.join("framework-probe/libaether_alarm_session.so")
+                                artifacts.join("framework/libaether_alarm_session.so")
                             } else {
                                 staged.join(name)
                             };
@@ -3430,7 +3433,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         runtime_integration(aether::android::runtime::QUEUE)
                     } else {
                         (
-                            artifacts.join("framework-probe/libaether_framework_queue.so"),
+                            artifacts.join("framework/libaether_framework_queue.so"),
                             "25a58c402572b5feb1c204b5603d5ee52fc08f4ea02da0201fd2eb86d320c153",
                         )
                     };
@@ -3479,21 +3482,20 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         // The installer receives its asynchronous result on this pool.
                         // SystemServer with the Binder thread pool Zygote starts (until I2b).
                         (
-                            artifacts
-                                .join("framework-probe/libaether_system_server_binder_pool.so"),
+                            artifacts.join("framework/libaether_system_server_binder_pool.so"),
                             "08dc07e0856b19678d5decd813b6dd136c6b06ce9e1da692394835204bf56f15",
                         )
                     } else if server_art_service {
                         // Laboratory SystemServer without the pool, built from the canonical
                         // source; it shares the I2b risk of the pinned servers JNI.
                         (
-                            artifacts.join("framework-probe/libaether_runtime_server_direct.so"),
+                            artifacts.join("framework/libaether_runtime_server_direct.so"),
                             "cbc39a81c76c00be8235d098424164ba85ec53865caf4dcfb0f8254a5aa55372",
                         )
                     } else {
                         // M03 probes without libandroid_runtime: the copied control.
                         (
-                            artifacts.join("framework-probe/libaether_framework_binder.so"),
+                            artifacts.join("framework/libaether_framework_binder.so"),
                             "2979bdd6be2e83eb875f89d5fa632d7019e6c093b2d6a06f3b441ea50ab1259a",
                         )
                     };
@@ -3573,7 +3575,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     }
                 }
                 if assets_probe {
-                    let native = artifacts.join("framework-probe");
+                    let native = artifacts.join("framework");
                     let staged = std::path::Path::new(&args[1]);
                     if asset_manager_probe {
                         let profile = aosp_profile.as_deref().filter(|_| platform_scan);
@@ -3750,7 +3752,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         components.extend([
                             (
                                 "/system/lib64/libvintf.so",
-                                artifacts.join("aet-029/uapi/service-manager/libvintf.so"),
+                                artifacts.join("android/uapi/service-manager/libvintf.so"),
                                 "d212fa25df59ac0bdae57d720f52d7195765bcb343a27d19fbe42cf2b9151abd",
                             ),
                             (
@@ -3781,7 +3783,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         bionic_resources::publish_snapshot(input)?;
                     }
                     let data_fs = bionic_resources::filesystem(
-                        &artifacts.join("managed-probes/binder/files"),
+                        &artifacts.join("probes/managed/binder/files"),
                         "/data/local/tmp/aether-diff/libaether_binder_probe.so",
                     )?;
                     if installer {
@@ -3834,7 +3836,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                             guest,
                             if visual.is_some() {
                                 verified_classpath_file(
-                                    &artifacts.join("framework-probe/visual-v2/client/classes.dex"),
+                                    &artifacts.join("framework/visual-v2/client/classes.dex"),
                                     VISUAL_CLIENT_SHA,
                                 )
                                 .map_err(Into::into)
@@ -3877,7 +3879,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         art_argv.extend([install_fd.as_str(), signed_digest.as_str(), mode]);
                     } else if r8_divergence_probe {
                         for (guest, name, digest) in R8_PROBE {
-                            let host = artifacts.join("r8-divergence-probe").join(name);
+                            let host = outputs.join("r8-divergence-probe").join(name);
                             if sha256(&fs::read(&host)?) != digest {
                                 return Err(
                                     format!("variante R8 fora da prova fixada: {guest}").into()
@@ -3931,7 +3933,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         "2a0d11e2a546f457c66d673c0236bf2c09b93c6a0286506d8ea9b3c3f38f07ec",
                     )
                 };
-                let file = artifacts.join("framework-probe").join(name);
+                let file = artifacts.join("framework").join(name);
                 if sha256(&fs::read(&file)?) != digest {
                     return Err("launcher de Activity fora da prova fixada".into());
                 }
@@ -3982,7 +3984,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             transport_argv = [ENTRY, transport_fd.as_str()];
             (
                 ENTRY,
-                artifacts.join("socketpair/probe"),
+                artifacts.join("probes/socketpair/probe"),
                 &transport_argv[..],
                 &[][..],
             )
@@ -3997,7 +3999,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             transport_argv = [UNIX_STREAM_ENTRY, transport_fd.as_str()];
             (
                 UNIX_STREAM_ENTRY,
-                artifacts.join("aet-029/unix-stream-probe"),
+                artifacts.join("android/unix-stream-probe"),
                 &transport_argv[..],
                 &[][..],
             )
@@ -4015,7 +4017,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             };
             let system_fs =
                 bionic_resources::filesystem(&system_snapshot, "/system/lib64/libbase.so")?;
-            let manager = artifacts.join("aet-029/uapi/service-manager");
+            let manager = artifacts.join("android/uapi/service-manager");
             for (name, digest, relro) in [
                 (
                     "libvintf.so",
@@ -4040,14 +4042,14 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         inherited_policy_stream(fd)?,
                         None,
                     )?;
-                    publish_selinux_projection(&artifacts.join("aet-029/uapi/selinux-projection"))?;
+                    publish_selinux_projection(&artifacts.join("android/uapi/selinux-projection"))?;
                 }
                 [flag, fd, notify] if flag == "remote" => {
                     aether::linux::admit_binder_service_manager_fixture(
                         inherited_policy_stream(fd)?,
                         Some(inherited_binder_fd(notify)?),
                     )?;
-                    publish_selinux_projection(&artifacts.join("aet-029/uapi/selinux-projection"))?;
+                    publish_selinux_projection(&artifacts.join("android/uapi/selinux-projection"))?;
                 }
                 [flag, fd, notify, property, control @ ..] if flag == "remote" => {
                     if let [fd] = control {
@@ -4062,7 +4064,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     aether::linux::attach_property_service_fixture(inherited_policy_stream(
                         property,
                     )?)?;
-                    publish_selinux_projection(&artifacts.join("aet-029/uapi/selinux-projection"))?;
+                    publish_selinux_projection(&artifacts.join("android/uapi/selinux-projection"))?;
                 }
                 [] => aether::linux::admit_binder_bootstrap_fixture(),
                 _ => return Err("modo de contexto Binder inválido".into()),
@@ -4150,7 +4152,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
         }
         "scheduler-probe" if args.len() == 2 => {
             const ENTRY: &str = "/data/local/tmp/aether-diff/scheduler-probe";
-            bionic_resources::publish_snapshot(&artifacts.join("aet-029/property-snapshot"))?;
+            bionic_resources::publish_snapshot(&artifacts.join("android/property-snapshot"))?;
             aether::linux::admit_binder_remote_fixture(
                 inherited_policy_stream(&args[0])?,
                 binder_fixture_principal(&args[1])?,
@@ -4158,7 +4160,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             property_argv = [ENTRY, args[1].as_str()];
             (
                 ENTRY,
-                artifacts.join("aet-030/scheduler-probe"),
+                artifacts.join("session-tools/scheduler-probe"),
                 &property_argv[..],
                 &[][..],
             )
@@ -4173,7 +4175,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             binder_rpc_argv = vec![ENTRY, args[2].as_str(), args[3].as_str()];
             (
                 ENTRY,
-                artifacts.join("aet-122/lmkd-probe"),
+                outputs.join("aet-122/lmkd-probe"),
                 binder_rpc_argv.as_slice(),
                 &[][..],
             )
@@ -4183,7 +4185,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             bionic_resources::publish_snapshot(&artifacts.join("bionic/files"))?;
             (
                 ENTRY,
-                artifacts.join("aet-030/wake-alarm-probe"),
+                artifacts.join("session-tools/wake-alarm-probe"),
                 &[ENTRY][..],
                 &[][..],
             )
@@ -4195,7 +4197,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             publish_mapper(&artifacts, MAPPER)?;
             (
                 ENTRY,
-                artifacts.join("../m05-mapper/probe"),
+                artifacts.join("../target/m05-mapper/probe"),
                 &[ENTRY, MAPPER][..],
                 &[][..],
             )
@@ -4206,7 +4208,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             aether::linux::grant_shared_memory(fs::File::open(&args[0])?)?;
             (
                 ENTRY,
-                artifacts.join("aet-030/ashmem-probe"),
+                artifacts.join("session-tools/ashmem-probe"),
                 &[ENTRY][..],
                 &[][..],
             )
@@ -4221,7 +4223,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             aether::linux::grant_private_device_root(open_private_device_root(&args[2])?)?;
             (
                 ENTRY,
-                artifacts.join("aet-030/device-root-probe"),
+                artifacts.join("session-tools/device-root-probe"),
                 &[ENTRY, "headless"][..],
                 &[][..],
             )
@@ -4235,7 +4237,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             )?;
             aether::linux::grant_private_device_root(open_private_device_root(&args[2])?)?;
             aether::linux::grant_eventhub_power()?;
-            let directory = artifacts.join("aet-030-input-upstream");
+            let directory = outputs.join("aet-030-input-upstream");
             let projection = directory.join("reader-projection");
             if fs::read_to_string(projection.join("manifest.txt"))?
                 != include_str!("eventhub-native.lock")
@@ -4263,17 +4265,17 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             aether::linux::grant_eventhub_power()?;
             (
                 ENTRY,
-                artifacts.join("aet-030/device-root-probe"),
+                artifacts.join("session-tools/device-root-probe"),
                 &[ENTRY, "power"][..],
                 &[][..],
             )
         }
         "hwui-memory-policy" if args.is_empty() => {
             const ENTRY: &str = "/data/local/tmp/aether-diff/hwui-policy-probe";
-            bionic_resources::publish_snapshot(&artifacts.join("aet-029/property-snapshot"))?;
+            bionic_resources::publish_snapshot(&artifacts.join("android/property-snapshot"))?;
             (
                 ENTRY,
-                artifacts.join("aet-030/hwui-policy-probe"),
+                artifacts.join("session-tools/hwui-policy-probe"),
                 &[ENTRY][..],
                 &[][..],
             )
@@ -4294,7 +4296,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             )?;
             (
                 ENTRY,
-                artifacts.join("aet-030/directory-observer"),
+                artifacts.join("session-tools/directory-observer"),
                 if args.len() == 4 {
                     &[ENTRY, DIR, "gated"][..]
                 } else {
@@ -4313,7 +4315,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             )?;
             (
                 ENTRY,
-                artifacts.join("aet-030/file-observer-probe"),
+                artifacts.join("session-tools/file-observer-probe"),
                 &[ENTRY, FILE][..],
                 &[][..],
             )
@@ -4323,7 +4325,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             bionic_resources::publish_snapshot(&artifacts.join("bionic/files"))?;
             (
                 ENTRY,
-                artifacts.join("aet-030/nanosleep-probe"),
+                artifacts.join("session-tools/nanosleep-probe"),
                 &[ENTRY][..],
                 &[][..],
             )
@@ -4338,7 +4340,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             const ENTRY: &str = "/data/local/tmp/aether-diff/session-power-denial-probe";
             (
                 ENTRY,
-                artifacts.join("aet-030/session-power-denial-probe"),
+                artifacts.join("session-tools/session-power-denial-probe"),
                 &[ENTRY, "power-denied"][..],
                 &[][..],
             )
@@ -4356,7 +4358,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             property_argv = [entry, args[1].as_str()];
             (
                 entry,
-                artifacts.join("aet-030/session-properties-probe"),
+                artifacts.join("session-tools/session-properties-probe"),
                 &property_argv[..],
                 &[][..],
             )
@@ -4371,7 +4373,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             )?;
             (
                 BINDER_PROVIDER_ENTRY,
-                artifacts.join("aet-029/uapi/service-provider"),
+                artifacts.join("android/uapi/service-provider"),
                 &[BINDER_PROVIDER_ENTRY][..],
                 ART_ENV,
             )
@@ -4388,7 +4390,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             property_argv = [entry, args[1].as_str()];
             (
                 entry,
-                artifacts.join("aet-030/power-query"),
+                artifacts.join("session-tools/power-query"),
                 &property_argv[..],
                 ART_ENV,
             )
@@ -4524,7 +4526,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             property_argv = [entry, args[2].as_str()];
             (
                 entry,
-                artifacts.join("aet-030/apex-service").join(profile),
+                artifacts.join("session-tools/apex-service").join(profile),
                 &property_argv[..],
                 ART_ENV,
             )
@@ -4534,7 +4536,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             aether::linux::admit_binder_bootstrap_fixture();
             (
                 BINDER_PROCESS_STATE_ENTRY,
-                artifacts.join("aet-029/uapi/process-state"),
+                artifacts.join("android/uapi/process-state"),
                 &[BINDER_PROCESS_STATE_ENTRY][..],
                 &[][..],
             )
@@ -4569,17 +4571,17 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             (
                 BINDER_UAPI_ENTRY,
                 if args[2].starts_with("surface-") {
-                    artifacts.join("aet-029/uapi/surface-probe")
+                    artifacts.join("android/uapi/surface-probe")
                 } else if args[2] == "readiness"
                     && std::env::var_os("AETHER_TEST_VISUAL_READER").is_some()
                 {
-                    artifacts.join("aet-029/uapi/visual-reader")
+                    artifacts.join("android/uapi/visual-reader")
                 } else if args[2] == "readiness"
                     && std::env::var_os("AETHER_TEST_PACKAGE_BOOT_READER").is_some()
                 {
-                    artifacts.join("aet-029/uapi/package-reader")
+                    artifacts.join("android/uapi/package-reader")
                 } else {
-                    artifacts.join("aet-029/uapi/probe")
+                    artifacts.join("android/uapi/probe")
                 },
                 binder_rpc_argv.as_slice(),
                 &[][..],
@@ -4589,7 +4591,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             bionic_resources::publish_snapshot(&artifacts.join("bionic/files"))?;
             (
                 BINDER_UAPI_ENTRY,
-                artifacts.join("aet-029/uapi/probe"),
+                artifacts.join("android/uapi/probe"),
                 &[BINDER_UAPI_ENTRY, "events"][..],
                 &[][..],
             )
@@ -4601,7 +4603,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             }
             (
                 BINDER_UAPI_ENTRY,
-                artifacts.join("aet-029/uapi/probe"),
+                artifacts.join("android/uapi/probe"),
                 &[BINDER_UAPI_ENTRY][..],
                 &[][..],
             )
@@ -4640,7 +4642,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 .collect::<Vec<_>>();
             (
                 BINDER_RPC_ENTRY,
-                artifacts.join("aet-029/upstream/binder-rpc"),
+                artifacts.join("android/upstream/binder-rpc"),
                 binder_rpc_argv.as_slice(),
                 &[][..],
             )
@@ -4656,7 +4658,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             };
             (
                 CLOCK_BENCH_ENTRY,
-                artifacts.join("aet-096/clock-bench"),
+                outputs.join("aet-096/clock-bench"),
                 argv,
                 &[][..],
             )
@@ -4665,11 +4667,11 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             bionic_resources::publish_snapshot(&artifacts.join("bionic/files"))?;
             (
                 ART_CLOCK_ENTRY,
-                artifacts.join(if profile == "art-clock" {
-                    "aet-019/clock-contract"
+                if profile == "art-clock" {
+                    artifacts.join("probes/clock/clock-contract")
                 } else {
-                    "clock-options/clock-contract"
-                }),
+                    outputs.join("clock-options/clock-contract")
+                },
                 &[ART_CLOCK_ENTRY][..],
                 &[][..],
             )
@@ -4689,7 +4691,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
     }
     let resolve = |name: &str| {
         if profile == "binder-service-manager" && name == process::BIONIC_BOOTSTRAP_INTERP {
-            return fs::read(artifacts.join("aet-029/uapi/service-manager/linker64")).map(Some);
+            return fs::read(artifacts.join("android/uapi/service-manager/linker64")).map(Some);
         }
         if name == process::BIONIC_INTERP {
             let file = if matches!(

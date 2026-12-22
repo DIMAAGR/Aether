@@ -4,12 +4,12 @@ cd "$(dirname "$0")/../../.."
 . tests/fixtures/ndk.sh
 
 out=target/differential/aet-030-vibrator-upstream
-work=target/differential/aet-030/native-server
+work=essentials/session-tools/native-server
 power=target/differential/aet-030-hint-upstream
-native=target/differential/aet-029/upstream/frameworks-native
-core=target/differential/aet-029/upstream/system-core
-framework=target/differential/framework-probe
-helper=target/differential/art/high-heap/aosp/libnativehelper
+native=essentials/android/upstream/frameworks-native
+core=essentials/android/upstream/system-core
+framework=essentials/framework
+helper=essentials/art/high-heap/aosp/libnativehelper
 tag=android-15.0.0_r1
 aosp=https://android.googlesource.com/platform
 vndk="$aosp/prebuilts/vndk/v30/+/68f677b4f959ebacdc4a4bc0d16d302b6c9de4d9/arm64/include/out/soong/.intermediates"
@@ -55,6 +55,6 @@ for unit in VibratorManagerService VibratorController; do
         -I"$core/libutils/include" -I"$core/libutils/binder/include" -I"$core/libcutils/include" \
         -I"$work/hwbinder-headers" -I"$work/power-stats-headers" \
         -I"$helper/include" -I"$helper/include_platform" -I"$helper/header_only_include" -I"$framework/upstream/include" \
-        -Itarget/differential/aet-029/upstream/system-logging/liblog/include \
+        -Iessentials/android/upstream/system-logging/liblog/include \
         "$out/$unit.cpp" -o "$out/$unit.o"
 done

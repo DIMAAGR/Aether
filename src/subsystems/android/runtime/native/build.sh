@@ -15,9 +15,9 @@ root=$(cd "$native/../../../../.." && pwd)
 cd "$root"
 role=${1:?role}
 framework=${AETHER_RUNTIME_FRAMEWORK:-target/m05-window-manager/profile-final/system/lib64}
-system=${AETHER_RUNTIME_SYSTEM:-target/differential/art/high-heap-apex/files}
-archive=${AETHER_RUNTIME_ARCHIVE:-target/differential/art/high-heap/aosp}
-headers=${AETHER_RUNTIME_HEADERS:-target/differential/aet-029/upstream}
+system=${AETHER_RUNTIME_SYSTEM:-essentials/art/high-heap-apex/files}
+archive=${AETHER_RUNTIME_ARCHIVE:-essentials/art/high-heap/aosp}
+headers=${AETHER_RUNTIME_HEADERS:-essentials/android/upstream}
 out=target/android-runtime
 lock="$native/inputs.lock"
 

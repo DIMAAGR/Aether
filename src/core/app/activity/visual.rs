@@ -96,8 +96,8 @@ fn admitted(bytes: &[u8]) -> io::Result<AdmittedApp> {
     }
 }
 
-fn installed(root: &Path, app: AdmittedApp) -> io::Result<PathBuf> {
-    let legacy = root.join(format!("installed-{}", app.package()));
+fn installed(app: AdmittedApp) -> io::Result<PathBuf> {
+    let legacy = laboratory().join(format!("installed-{}", app.package()));
     let place = container::path(app)?;
     let runtime = place.join("runtime");
     if app.external() || installation(&runtime)? != Installation::Absent || kept(&place)? {
@@ -179,9 +179,8 @@ pub enum Installation {
 /// Every admitted app, in registry order, with its installation state.
 /// Read only: no lock (an open app stays open), no Android, no user data.
 pub fn list_apps() -> io::Result<Vec<(AdmittedApp, Installation)>> {
-    let root = workspace()?;
     AdmittedApp::all()
-        .map(|app| Ok((app, installation(&installed(&root, app)?)?)))
+        .map(|app| Ok((app, installation(&installed(app)?)?)))
         .collect()
 }
 
@@ -265,7 +264,7 @@ pub fn resolve_visual(target: &str) -> io::Result<String> {
 }
 
 fn resolve_installed(app: AdmittedApp) -> io::Result<String> {
-    let dir = installed(&workspace()?, app)?;
+    let dir = installed(app)?;
     let room = Room::open(&dir)?;
     visual_request::verified_code(&room.lease.root, app)?;
     let (entry, _) = resolve_locked(&room.reservation, &room.lease, app)?;
@@ -614,7 +613,7 @@ pub fn open_or_show(
     let app = selection(target)?
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "aplicativo não instalado"))?;
     let shown = || -> io::Result<bool> {
-        let dir = installed(&workspace()?, app)?;
+        let dir = installed(app)?;
         match package_cache::directory(&dir) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
             other => session_control::ask(&other?, Request::Show),
@@ -645,7 +644,7 @@ pub fn stop(target: &str, environment: Option<&str>) -> io::Result<()> {
     let app = selection(target)?
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "informe um aplicativo instalado"));
     let (dir, _place) = match environment {
-        None => (installed(&workspace()?, app?)?, None),
+        None => (installed(app?)?, None),
         Some(name) => {
             let app = match app {
                 Ok(app) => app,
@@ -687,11 +686,10 @@ fn launch_installed(target: &str, opening: Opening<'_>) -> io::Result<bool> {
         )
     })?;
     external::check_regime(app, regime)?;
-    let root = workspace()?;
     let shared = has_container(app)?
         .then(|| container::share(app))
         .transpose()?;
-    let dir = installed(&root, app)?;
+    let dir = installed(app)?;
     let state = installation(&dir)?;
     let rebuild = state != Installation::Installed && kept(&container::path(app)?)?;
     if state == Installation::Absent || rebuild {
@@ -1060,13 +1058,12 @@ fn reservation_is_released_on_drop() -> io::Result<()> {
 #[test]
 #[ignore = "requires local admitted visual installations and exclusive leases"]
 fn sealed_app_data_matches_the_installed_directories() -> io::Result<()> {
-    let root = workspace()?;
     let mut count = 0;
     for (app, state) in list_apps()? {
         if !matches!(state, Installation::Installed) {
             continue;
         }
-        let dir = installed(&root, app)?;
+        let dir = installed(app)?;
         let Room {
             lease, reservation, ..
         } = Room::open(&dir)?;

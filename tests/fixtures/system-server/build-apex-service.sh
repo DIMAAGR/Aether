@@ -3,10 +3,10 @@ set -eu
 cd "$(dirname "$0")/../../.."
 . tests/fixtures/ndk.sh
 
-work=target/differential/aet-030/apex-service
+work=essentials/session-tools/apex-service
 source="$work/aidl/android/apex"
 upstream=https://android.googlesource.com/platform/system/apex/+/refs/tags/android-15.0.0_r1/apexd/aidl/android/apex
-native=target/differential/aet-029/upstream/frameworks-native
+native=essentials/android/upstream/frameworks-native
 test "$(git -C "$native" rev-parse HEAD)" = f7274fca5e36082674740bc6c976f73c4578d009
 test -z "$(git -C "$native" status --porcelain --untracked-files=all -- libs/binder/ndk)"
 binder="$native/libs/binder/ndk"

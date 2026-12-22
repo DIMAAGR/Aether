@@ -5,7 +5,7 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 src="$root/tests/fixtures/dex-probe/low_address.c"
-out="$root/target/differential/art/low-address"
+out="$root/essentials/art/low-address"
 guest=/data/local/tmp/aether-diff/m03-low-address
 sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}
 mkdir -p "$out"

@@ -1,5 +1,6 @@
 import suite_store as store
 import json
+import os
 from pathlib import Path
 import tempfile
 import threading
@@ -36,8 +37,18 @@ class Storage(unittest.TestCase):
             apex.chmod(0o555)
             (other.parent / "20261216-120000-eeeeeeeeee").symlink_to(other)
             store.prune(root)
-            self.assertTrue(paths[0].exists() and paths[1].exists() and other.exists())
-            self.assertEqual(len(store.runs(root)), 13)
+            # The mark no longer holds a batch, and an unfinished one may be running.
+            self.assertFalse(paths[0].exists())
+            self.assertTrue(paths[1].exists() and other.exists())
+            self.assertEqual(len(store.runs(root)), 12)
+            named = root / "suites/aet-168/20261219-104638-sample"
+            named.mkdir(parents=True)
+            self.assertIn(named, store.runs(root))
+            os.utime(named, (0, 0))
+            self.assertTrue(store.abandoned(named))
+            named.rmdir()
+            os.utime(paths[1], (0, 0))
+            self.assertTrue(store.abandoned(paths[1]) and not store.abandoned(other))
             self.assertFalse(paths[2].exists())  # oldest eligible AET-169 run
             self.assertTrue(paths[11].exists())
             self.assertEqual(store.failures(root), ["v6-counter"])
@@ -80,7 +91,7 @@ class Storage(unittest.TestCase):
 
 
 class Sessions(unittest.TestCase):
-    def test_only_the_newest_and_the_kept_stay(self):
+    def test_only_the_newest_stay(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder).resolve()
             made = []
@@ -89,12 +100,11 @@ class Sessions(unittest.TestCase):
                 path.mkdir()
                 made.append(path)
                 time.sleep(0.002)
-            (made[1] / ".keep").touch()
             (root / "art").mkdir()
-            (root / f"activity-{'f' * 32}").symlink_to(made[1])
-            self.assertEqual(store.prune_sessions(root), 3)
+            (root / f"activity-{'f' * 32}").symlink_to(made[-1])
+            self.assertEqual(store.prune_sessions(root), 4)
             left = {p.name for p in root.iterdir()}
-            self.assertEqual({p.name for p in made} - left, {made[i].name for i in (0, 2, 3)})
+            self.assertEqual({p.name for p in made} - left, {made[i].name for i in range(4)})
             self.assertIn("art", left)
 
 

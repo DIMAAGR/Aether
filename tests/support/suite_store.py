@@ -8,13 +8,15 @@ from pathlib import Path
 import re
 import shutil
 import sys
+import time
 
 LIMIT = 10
 GROUPS = ("m00", "m05", "m06", "aet073", "aet074", "aet082", "aet078", "aet062", "aet118", "aet142", "aet-169")
 ENDED = ("session.readiness.withdrawn", "worker.authority.already_exited.reaped",
          "worker.authority.kill_requested.reaped", "session.core.collected")
 LEGACY = re.compile(r"m05-suite-([0-9a-f]{10})")
-DATED = re.compile(r"[0-9]{8}-[0-9]{6}-([0-9a-f]{10})")
+# Batches made by hand carry a name in place of the run key. They rotate too.
+DATED = re.compile(r"[0-9]{8}-[0-9]{6}-([0-9A-Za-z][0-9A-Za-z._-]*)")
 ROOT = Path(__file__).resolve().parents[2] / "target/differential"
 
 
@@ -38,7 +40,9 @@ def destination(root, group, key, timestamp=None):
 
 def runs(root):
     entries = []
-    for parent in [root, *(root / "suites" / g for g in GROUPS)]:
+    suites = root / "suites"
+    groups = sorted(suites.iterdir()) if suites.is_dir() and not suites.is_symlink() else []
+    for parent in [root, *(g for g in groups if g.name != ".expired")]:
         if parent.is_symlink() or not parent.is_dir() or parent.resolve() != parent.absolute():
             continue
         pattern = LEGACY if parent == root else DATED
@@ -63,6 +67,13 @@ def last(path):
 
 def finished(path):
     return last(path / "events.jsonl").get("done") is True and (path / "results.jsonl").is_file()
+
+
+def abandoned(path):
+    """A batch without an end that nothing has written to for a day."""
+    events = path / "events.jsonl"
+    stamp = (events if events.is_file() else path).stat().st_mtime
+    return not finished(path) and time.time() - stamp > 86400
 
 
 def failures(root):
@@ -104,8 +115,7 @@ def prune(root, completed=None):
         fcntl.flock(lock, fcntl.LOCK_EX)
         if completed is not None:
             collect(root, completed)
-        done = [p for p in runs(root) if p.parent != root and finished(p)
-                and not os.path.lexists(p / ".keep")]
+        done = [p for p in runs(root) if p.parent != root and (finished(p) or abandoned(p))]
         # Interrupted deletes stay outside discovery and are retried under the same lock.
         trash = root / "suites/.expired"
         trash.mkdir(mode=0o700, exist_ok=True)
@@ -150,22 +160,20 @@ def collect(root, folder):
                         continue
                     src = root / name
                     dest = file.parent / name
-                    if (src.is_symlink() or not src.is_dir() or os.path.lexists(src / ".keep")
-                            or os.path.lexists(dest)):
+                    if src.is_symlink() or not src.is_dir() or os.path.lexists(dest):
                         continue
                     if last(src / "activation.jsonl").get("event") in ENDED:
                         src.rename(dest)
 
 
 def old_sessions(root):
-    """Loose sessions past the newest ones, finished or not. Only `.keep` holds one back."""
+    """Loose sessions past the newest ones, finished or not. No mark holds one back."""
     entries = []
     for path in root.iterdir():
         if re.fullmatch("activity-[0-9a-f]{32}", path.name) and path.is_dir() and not path.is_symlink():
             stat = path.stat()
             entries.append((getattr(stat, "st_birthtime", stat.st_ctime), path))
-    old = [path for _, path in sorted(entries, reverse=True)][LIMIT:]
-    return [p for p in old if not os.path.lexists(p / ".keep")]
+    return [path for _, path in sorted(entries, reverse=True)][LIMIT:]
 
 
 def prune_sessions(root):
@@ -184,7 +192,7 @@ def prune_sessions(root):
 
 def migrate(root):
     for path in runs(root):
-        if path.parent != root or not finished(path) or os.path.lexists(path / ".keep"):
+        if path.parent != root or not finished(path):
             continue
         with (path / "results.jsonl").open() as f:
             rows = list(map(json.loads, f))

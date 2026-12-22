@@ -22,7 +22,7 @@ pub(super) fn prepare(device: &Device, case: &Case, remote: &str) -> Result<(), 
     if case.id == "entry_missing" {
         device.shell(&format!("test ! -e {DEVICE_DIR}/absent-interp"))?;
     } else if case.id == "entry_bionic" {
-        let directory = root().join("target/differential/bionic");
+        let directory = root().join("essentials/bionic");
         fs::create_dir_all(&directory).map_err(|e| e.to_string())?;
         let alias = device.shell("readlink -f /system/bin/linker64")?;
         if String::from_utf8_lossy(&alias.stdout).trim() != "/apex/com.android.runtime/bin/linker64"
@@ -80,7 +80,7 @@ pub(super) fn child(args: &[String]) -> ExitCode {
                     locked(FIXTURES, "aether-interp"),
                 ),
                 process::BIONIC_INTERP => (
-                    root().join("target/differential/bionic/linker64"),
+                    root().join("essentials/bionic/linker64"),
                     locked(BIONIC, "linker64"),
                 ),
                 _ => return Ok(None),

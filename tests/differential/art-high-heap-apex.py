@@ -17,7 +17,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
 HERE = ROOT / "tests/differential"
-ART = ROOT / "target/differential/art"
+ART = ROOT / "essentials/art"
 OUT = ART / "high-heap-apex"
 PREFIX = "/apex/com.android.art/"
 PAGE = 16 * 1024

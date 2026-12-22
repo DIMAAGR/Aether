@@ -8,9 +8,9 @@ fi
 serial=$2
 . tests/fixtures/ndk.sh
 adb="$sdk_root/platform-tools/adb"
-snapshot=target/differential/art/high-heap-apex/files/apex/com.android.art
-runner=target/differential/art/upstream/dalvikvm64
-dex=target/differential/art/reference/references.dex
+snapshot=essentials/art/high-heap-apex/files/apex/com.android.art
+runner=essentials/art/upstream/dalvikvm64
+dex=essentials/art/reference/references.dex
 printf '%s  %s\n'     77b129f6262e42d0ff567f81fd32cb1bb9ce8971058d8a15f3bfbb6e27ed83ba     "$snapshot/lib64/libart.so" | shasum -a 256 -c -
 remote=$("$adb" -s "$serial" shell mktemp -d /data/local/tests/unrestricted/aether-0004.XXXXXXXX)
 case "$remote" in /data/local/tests/unrestricted/aether-0004.*) ;; *) exit 1 ;; esac

@@ -182,7 +182,7 @@ def build(root):
     request.write_text("import json, sys\n"
                        f"open({str(root / 'calls.jsonl')!r}, 'a').write(json.dumps(['request', *sys.argv[1:]]) + '\\n')\n"
                        "print('1234 target/dashboard/x.log')\n")
-    volume = root / f"target/differential/installed-{PACKAGE}"
+    volume = root / f"essentials/apps/installed-{PACKAGE}"
     (volume / "volume").mkdir(parents=True)
     (volume / "launcher-v1").write_text("fixture\n")
     batch(root, "20261201-100000-aaaaaaaaaa", [

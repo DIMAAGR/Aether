@@ -14,6 +14,10 @@ Valem para o agente principal e os subagentes, também depois de compactação. 
 
 **Context Mode consertado.** A troca de um arquivo varria o índice inteiro com o banco travado, e hooks e `ctx_stats` falhavam com `database is locked`. Três arquivos levaram 708 s. Um arquivo leva 1,2 s depois do índice por fonte ([ferramentas](../../tools/context/README.md)).
 
+## Infraestrutura do M07 · 22 dez. 2026
+
+Insumos agora em [`essentials/`](../../essentials/README.md) ([AET-186](../../tasks/186-pasta-essentials.md)). Falta recompilar `target/release/aether`, que os launchers instalados usam. Isso espera a autorização do mantenedor. Próximo: consulta de pacotes com objetos no Core, `Process.sendSignal` e as subtarefas abertas de 142, 149, 135, 137, 043, 185 e 062. Depois, os 14 aplicativos.
+
 ## Retomada da AET-172 · lote 9, build 118 · 22 dez. 2026
 
 M07 com 4 de 14 aplicativos em Perfect. Salvar arquivo voltou a funcionar nos apps que abrem só para escrita, o gráfico do Calculator++ desenha e o temporizador do Fossify Clock publica a notificação para o launcher. Próximo: ver o banner no Mac pelo launcher instalado ([AET-185](../../tasks/185-notificacoes-macos.md)), registrar `Process.sendSignal`, repetir a exportação do Converter NOW, completar as baterias de Converter NOW, McSweepy, Fossify Clock, Clock You, Calendar e Calculator++, e planejar o armazenamento compartilhado de Markor, Gallery e File Manager. O instalador espera o runtime relocável ([AET-184](../../tasks/184-instalador-publico.md)). Detalhes na [sétima parte da AET-172](../../tasks/172-navegacao-local.md#sétima-parte--build-118).

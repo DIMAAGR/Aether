@@ -19,7 +19,7 @@ from idle import window
 from batch import Case, run
 
 CLI = ROOT / "target/release/aether"
-COUNTER = ROOT / "target/differential/visual-probes/ref-m05-close4/counter.apk"
+COUNTER = ROOT / "essentials/probes/visual/ref-m05-close4/counter.apk"
 COUNTER_NAME = "dev.aether.probes.counter"
 NAME = "org.example.container"
 

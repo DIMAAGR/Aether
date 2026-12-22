@@ -9,7 +9,7 @@ test -n "$expected"
 test "$(shasum -a 256 "$image" | awk '{print $1}')" = "$expected"
 
 debugfs=${AETHER_DEBUGFS:-/opt/homebrew/opt/e2fsprogs/sbin/debugfs}
-work=target/differential/aet-029/uapi/service-manager
+work=essentials/android/uapi/service-manager
 mkdir -p "$work"
 scratch=$(mktemp -d "$work/scratch.XXXXXXXX")
 trap 'rm -rf -- "$scratch"' EXIT

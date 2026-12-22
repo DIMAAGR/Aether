@@ -41,10 +41,10 @@ def build(stage, assets):
     archive = STORE.object_path(recipe["input_sha256"])
     if sha256_file(archive) != recipe["input_sha256"]:
         raise ValueError("unverified nativehelper headers")
-    include = Path("target/differential/framework-probe/upstream/include")
+    include = Path("essentials/framework/upstream/include")
     with tarfile.open(archive) as bundle:
         for item in bundle:
-            if item.name.startswith(("target/differential/aet-030/native-server/platform-libcxx/", str(include / "nativehelper") + "/",
+            if item.name.startswith(("essentials/session-tools/native-server/platform-libcxx/", str(include / "nativehelper") + "/",
                                      str(include.parent / "header_only_include/nativehelper") + "/")):
                 bundle.extract(item, stage, filter="data")
     sources = {Path(p).name: source(p, h, stage) for p, h in SOURCES.items()}
@@ -86,10 +86,10 @@ class NetworkTraceHandler { public: static void InitPerfettoTracing(); };
     lib = assets / "libnetworkstats.so"
     if sha256_file(lib) != "8ce7fb83ffb775efc6a989d8d97a7332a493865a7274c470d98736dc67e4b6a5":
         raise ValueError("libnetworkstats.so")
-    art = ROOT / "target/differential/art/high-heap-apex/files"
+    art = ROOT / "essentials/art/high-heap-apex/files"
     subprocess.run([ndk / "clang++", "--target=aarch64-linux-android35", "-std=c++20", "-O2",
                     "-fPIC", "-shared", "-ffixed-x18", "-fno-exceptions", "-fno-rtti", "-nostdlib++",
-                    "-Itarget/differential/aet-030/native-server/platform-libcxx", "-I" + str(include), "-I" + str(include.parent / "header_only_include"), "-Wl,-z,defs,-z,now,-z,max-page-size=16384,--build-id=sha1,-soname," + LIBRARY,
+                    "-Iessentials/session-tools/native-server/platform-libcxx", "-I" + str(include), "-I" + str(include.parent / "header_only_include"), "-Wl,-z,defs,-z,now,-z,max-page-size=16384,--build-id=sha1,-soname," + LIBRARY,
                     HERE / "register.cpp", *units, lib, art / "apex/com.android.art/lib64/libnativehelper.so",
                     art / "system/lib64/libbinder_ndk.so", art / "system/lib64/libc++.so",
                     "-llog", "-o", LIBRARY], cwd=stage, check=True)
@@ -101,7 +101,7 @@ class NetworkTraceHandler { public: static void InitPerfettoTracing(); };
 
 
 if __name__ == "__main__":
-    output = ROOT / "target/differential/network-stats"
+    output = ROOT / "essentials/probes/network-stats"
     output.mkdir(exist_ok=True, parents=True)
     with tempfile.TemporaryDirectory(dir=output) as temp:
         build(Path(temp), Path(sys.argv[1]).resolve())

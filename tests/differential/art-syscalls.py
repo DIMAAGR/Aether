@@ -107,7 +107,7 @@ def main():
     root = Path(__file__).resolve().parents[2]
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("trace", type=Path, nargs="+")
-    parser.add_argument("--bionic", type=Path, default=root / "target/differential/bionic")
+    parser.add_argument("--bionic", type=Path, default=root / "essentials/bionic")
     parser.add_argument("--nm", type=Path, required=True, help="llvm-nm do NDK fixado")
     args = parser.parse_args()
     images = {}

@@ -42,7 +42,7 @@ def observe(debugger, through_tls=False):
         entry = frame.FindVariable("entry").GetValueAsUnsigned()
         sp = frame.FindVariable("sp").GetValueAsUnsigned()
         assert entry and sp and sp % 16 == 0
-        original = Path("target/differential/bionic/linker64").read_bytes()
+        original = Path("essentials/bionic/linker64").read_bytes()
         expected = Path("tests/differential/bionic.lock").read_text().split()[0]
         assert hashlib.sha256(original).hexdigest() == expected
         # Nesta revisão, p_offset == p_vaddr em todo o segmento RX.
@@ -101,7 +101,7 @@ def observe_adapted(debugger, count=False):
         cell = frame.FindVariable("cell").GetValueAsUnsigned()
         assert entry and sp and cell and sp % 16 == 0
         base = entry - 0x4c000
-        original = Path("target/differential/bionic/linker64").read_bytes()
+        original = Path("essentials/bionic/linker64").read_bytes()
         assert hashlib.sha256(original).hexdigest() == Path("tests/differential/bionic.lock").read_text().split()[0]
         error = lldb.SBError()
 
@@ -210,7 +210,7 @@ def observe_complete(debugger, strategy):
     entry = frame.FindVariable("entry").GetValueAsUnsigned()
     assert entry
     base = entry - 0x4c000
-    original = Path("target/differential/bionic/linker64").read_bytes()
+    original = Path("essentials/bionic/linker64").read_bytes()
     assert hashlib.sha256(original).hexdigest() == Path("tests/differential/bionic.lock").read_text().split()[0]
     counters = []
     inventory = bytearray()

@@ -15,7 +15,7 @@ import unittest
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-LAB = ROOT / "target/differential/visual-probes/ref-m05-close4"
+LAB = ROOT / "essentials/probes/visual/ref-m05-close4"
 DOMAIN = runpy.run_path(str(HERE / "binder-domain.py"))
 PINS = DOMAIN["FIXTURE_FILES"]  # the signed SDK fixtures, rebuilt from source
 

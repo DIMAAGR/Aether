@@ -2,7 +2,7 @@
 set -eu
 cd "$(dirname "$0")/../../.."
 . tests/fixtures/ndk.sh
-output=target/differential/aet-030
+output=essentials/session-tools
 mkdir -p "$output"
 for name in probe reference; do
     "$ndk_bin/clang" --target=aarch64-linux-android35 -O2 -fPIE -pie -Wall -Wextra -Werror \

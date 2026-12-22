@@ -416,6 +416,7 @@ Overall `████████░░░░░░░░░░░░` 40% (74/1
 | [AET-183](tasks/183-apps-flutter.md) | Run release Flutter apps on QuickCore | In progress |
 | [AET-184](tasks/184-instalador-publico.md) | Ship a signed macOS installer | In progress |
 | [AET-185](tasks/185-notificacoes-macos.md) | Show Android app notifications on the Mac | In progress |
+| [AET-186](tasks/186-pasta-essentials.md) | Keep build inputs apart from test results | In progress |
 
 </details>
 

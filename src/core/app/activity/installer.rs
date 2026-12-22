@@ -167,8 +167,8 @@ impl Plan {
         trace: bool,
     ) -> io::Result<Self> {
         let app = AdmittedApp::from_digest(digest).ok_or(io::ErrorKind::InvalidInput)?;
-        let mut input = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("target/differential/framework-probe/direct/client");
+        let mut input =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("essentials/framework/direct/client");
         let step = match phase {
             Phase::Install => {
                 input = client

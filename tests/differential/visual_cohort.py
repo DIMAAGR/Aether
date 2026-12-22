@@ -98,7 +98,7 @@ def exercise(path, name, volume, ready=None, lose=False, *, early_close=False, k
         env["AETHER_LAB_KEY_SEQUENCE"] = "input.apk" if keyboard else "selection"
     if name == "counter":
         env["AETHER_LAB_PAIR"] = "A" if ready else "B"
-    apk = WORK / "visual-probes/ref-m05-close4" / (name + ".apk")
+    apk = ROOT / "essentials/probes/visual/ref-m05-close4" / (name + ".apk")
     command = [ROOT / "target/release/aether", "activity", "run", volume, apk, "--hold", "150" if ready else "12" if name in ("layout", "input") else "7"]
     start = time.monotonic()
     shots = []

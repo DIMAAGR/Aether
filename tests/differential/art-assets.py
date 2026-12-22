@@ -14,7 +14,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 HERE = ROOT / "tests/differential"
 ARTIFACTS = runpy.run_path(str(ROOT / "tests/support/artifacts.py"))
-TARGET = ROOT / "target/differential/art"
+TARGET = ROOT / "essentials/art"
 REMOTE = "/data/local/tmp/aether-diff"
 ADB = Path(os.environ.get("ANDROID_HOME", Path.home() / "Library/Android/sdk")) / "platform-tools/adb"
 LOCK = HERE / "art.lock"

@@ -71,11 +71,14 @@ fn verify_receipt(
     Ok(VerifiedInstallation { identity, stopped })
 }
 
-/// Read only the installed-package directories. No scan of differential
+/// Read only the installed-package directories. No scan of test
 /// sessions, no resolution through the launch catalog, and no Android boot.
 pub fn list_pending_apps() -> io::Result<Vec<PendingApp>> {
-    let root = workspace()?;
-    let directory = package_cache::directory(&root)?;
+    let root = laboratory();
+    let directory = match package_cache::directory(&root) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        directory => directory?,
+    };
     let mut result = Vec::new();
     for (name, is_dir) in private_files::entries(&directory)? {
         let Ok(name) = std::str::from_utf8(&name) else {
@@ -129,7 +132,7 @@ pub fn verify_pending_app(package: &str) -> io::Result<PendingApp> {
     {
         return Err(io::ErrorKind::InvalidInput.into());
     }
-    let root = workspace()?;
+    let root = laboratory();
     let workspace_dir = package_cache::directory(&root)?;
     let name = format!("installed-{package}");
     let named = private_files::open_directory(&workspace_dir, name.as_bytes())?;
@@ -227,7 +230,7 @@ pub(super) fn install(bytes: &[u8]) -> io::Result<bool> {
         .map_err(|(_, message)| io::Error::other(message))?;
     admission_check::install_profile(&report)?;
     let app = PendingApp::from_inventory(&report.inventory)?;
-    let root = workspace()?;
+    let root = laboratory();
     let workspace_dir = package_cache::directory(&root)?;
     let name = format!("installed-{}", app.package);
     match private_files::entry(&workspace_dir, name.as_bytes()) {

@@ -2,11 +2,11 @@
 set -eu
 cd "$(dirname "$0")/../../.."
 . tests/fixtures/ndk.sh
-out=target/differential/aet-030/session-properties-probe
+out=essentials/session-tools/session-properties-probe
 case "${1:-ordinary}" in
     ordinary) set -- ;;
     power-denial)
-        out=target/differential/aet-030/session-power-denial-probe
+        out=essentials/session-tools/session-power-denial-probe
         set -- -DAETHER_POWER_DENIAL_CONTROL ;;
     *) exit 2 ;;
 esac

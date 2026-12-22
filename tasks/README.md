@@ -404,6 +404,7 @@ Direção aprovada no [ADR 017](../docs/decisions/decisoes.md#adr-017--cinco-pil
 | AET-183 | [Apps Flutter em release no QuickCore](183-apps-flutter.md) | Em andamento · M07 | Recorte da AET-050 e da AET-034. Gráficos dependem do [ADR 096](../docs/decisions/decisoes.md#adr-096--egl-e-gles-do-aplicativo-sobre-angle), proposto |
 | AET-184 | [Instalador público do Aether para macOS](184-instalador-publico.md) | Em andamento · trilha das interfaces. Empacotador e fluxo do GitHub escritos. Publicação travada até o runtime funcionar fora do checkout | AET-182 |
 | AET-185 | [Notificações dos apps Android no macOS](185-notificacoes-macos.md) | Em andamento · M07. Publicação ao launcher pronta, banner do macOS sem prova | AET-182, AET-079 |
+| AET-186 | [Separar os insumos essenciais dos resultados de teste](186-pasta-essentials.md) | Em andamento · M07 | AET-149, AET-163 |
 
 ## Como fechar uma tarefa
 

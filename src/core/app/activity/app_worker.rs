@@ -58,9 +58,10 @@ pub(super) fn hosted_base(root: &Path, logs: &Path) -> io::Result<confinement::P
     let mut profile = confinement::Profile::new();
     profile.read(&target)?;
     profile.deny_prefix(&differential.join("activity-"))?;
-    profile.deny_prefix(&differential.join("installed-"))?;
     profile.deny(&differential.join("suites"))?;
-    profile.deny(&differential.join("external"))?;
+    let essentials = root.join("essentials").canonicalize()?;
+    profile.read(&essentials)?;
+    profile.deny(&essentials.join("apps"))?;
     profile.read(&logs.canonicalize()?)?;
     profile.prefix(&crate::platforms::memory::file::temporary_directory()?.join("aether-vm."))?;
     Ok(profile)
@@ -1427,7 +1428,7 @@ mod tests {
             .canonicalize()?
             .join(format!("aether-grants-{:016x}", u64::from_le_bytes(id)));
         let logs = root.join("target/differential/activity-0123.scratch/session");
-        let store = root.join("target/differential/installed-dev.aether.probes.counter/volume");
+        let store = root.join("essentials/apps/installed-dev.aether.probes.counter/volume");
         fs::create_dir_all(&logs)?;
         fs::create_dir_all(&store)?;
         let text = profile(&root, &logs, &store, "dev.aether.probes.counter")?
@@ -1441,10 +1442,12 @@ mod tests {
         };
         let order = |a: &str, b: &str| text.find(a).unwrap() < text.find(b).unwrap();
         let read_target = line("allow file-read*", "subpath", &target);
+        let essentials = root.join("essentials");
+        let read_essentials = line("allow file-read*", "subpath", &essentials);
         let deny = line(
             "deny file-read* file-write*",
-            "prefix",
-            &differential.join("installed-"),
+            "subpath",
+            &essentials.join("apps"),
         );
         let own_data = line(
             "allow file-read* file-write*",
@@ -1453,20 +1456,14 @@ mod tests {
         );
         // Later SBPL rules win: the denial follows the broad read and the
         // app's own grants follow the denial.
-        assert!(order(&read_target, &deny) && order(&deny, &own_data));
-        for denied in ["activity-", "installed-"] {
-            assert!(text.contains(&line(
+        assert!(order(&read_essentials, &deny) && order(&deny, &own_data));
+        for (kind, denied) in [("prefix", "activity-"), ("subpath", "suites")] {
+            let deny = line(
                 "deny file-read* file-write*",
-                "prefix",
-                &differential.join(denied)
-            )));
-        }
-        for denied in ["suites", "external"] {
-            assert!(text.contains(&line(
-                "deny file-read* file-write*",
-                "subpath",
-                &differential.join(denied)
-            )));
+                kind,
+                &differential.join(denied),
+            );
+            assert!(order(&read_target, &deny));
         }
         assert!(text.contains(&line("allow file-read*", "subpath", &logs)));
         let writes: Vec<_> = text

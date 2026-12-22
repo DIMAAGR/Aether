@@ -14,7 +14,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 HERE = ROOT / "tests/differential"
 GUEST = "/data/local/tmp/aether-diff/unix-stream-probe"
-PROBE = ROOT / "target/differential/aet-029/unix-stream-probe"
+PROBE = ROOT / "essentials/android/unix-stream-probe"
 ORACLE = b"unix-stream: data=matched peek=preserved faults=matched close=eof+epipe timeout=ok cancel=hup rights=shared-offset"
 DENIED = b"unix-stream: ungranted-right=truncated"
 SHUTDOWN = b"unix-stream: shutdown=unconnected-state+write-half-close"

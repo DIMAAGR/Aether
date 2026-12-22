@@ -9,7 +9,7 @@ import subprocess
 ROOT = Path(__file__).resolve().parents[2]
 HERE = ROOT / "tests/differential"
 ART = runpy.run_path(str(HERE / "art-high-heap-bench.py"))
-PROBE = ROOT / "target/differential/socketpair/probe"
+PROBE = ROOT / "essentials/probes/socketpair/probe"
 GUEST = "/data/local/tmp/aether-diff/socketpair-probe"
 STREAM = b"socketpair: anonymous stream blocking partial reads reverse peek nonblock eof"
 ORACLE = b"socketpair: flags faults bidirectional boundaries peek truncate blocking ready rights half-close hup"

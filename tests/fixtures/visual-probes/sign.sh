@@ -25,7 +25,7 @@ fi
 label=${1:-isolation}
 case "$label" in isolation | media) ;; *) echo "usage: sign.sh [init | isolation | media]" >&2; exit 2 ;; esac
 test -f "$auth/fixture.p12"
-out="$root/target/differential/visual-probes/ref-m05-close4"
+out="$root/essentials/probes/visual/ref-m05-close4"
 mkdir -p "$out"
 work=$(mktemp -d "${TMPDIR:-/tmp}/aether-sign.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT

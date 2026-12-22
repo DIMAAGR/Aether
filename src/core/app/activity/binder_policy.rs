@@ -59,7 +59,7 @@ impl Running {
 
 fn policy_command() -> Command {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let source = root.join("target/differential/aet-029/uapi/source");
+    let source = root.join("essentials/android/uapi/source");
     let mut command = Command::new(source.join("check-policy"));
     command
         .current_dir(root)

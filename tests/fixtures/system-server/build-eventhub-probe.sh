@@ -4,11 +4,11 @@ cd "$(dirname "$0")/../../.."
 . tests/fixtures/ndk.sh
 
 work=target/differential/aet-030-input-upstream
-native=target/differential/aet-029/upstream/frameworks-native
-core=target/differential/aet-029/upstream/system-core
-logging=target/differential/aet-029/upstream/system-logging
-base=target/differential/art/high-heap/aosp/libbase-pin.tar.gz
-libcxx=target/differential/bionic/files/system/lib64/libc++.so
+native=essentials/android/upstream/frameworks-native
+core=essentials/android/upstream/system-core
+logging=essentials/android/upstream/system-logging
+base=essentials/art/high-heap/aosp/libbase-pin.tar.gz
+libcxx=essentials/bionic/files/system/lib64/libc++.so
 reader="$work/reader-projection/system/lib64/libinputreader.so"
 
 test "$(git -C "$native" rev-parse HEAD)" = f7274fca5e36082674740bc6c976f73c4578d009

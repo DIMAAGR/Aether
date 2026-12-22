@@ -4,7 +4,7 @@ set -eu
 cd "$(dirname "$0")/../.."
 
 src=tests/fixtures/dex-probe
-out=target/differential/art/high-heap
+out=essentials/art/high-heap
 mkdir -p "$out"
 test "$(uname -sm)" = 'Darwin arm64'
 sip=$(csrutil status)

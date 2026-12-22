@@ -360,10 +360,8 @@ pub fn uninstall(name: &str) -> io::Result<bool> {
     remove(&parent, &home.join("Applications"), name, |_| Ok(()))?;
     println!("{name} removido");
     // ADR 093: a volume from before the container is never deleted here.
-    let legacy = workspace().map(|root| root.join(format!("installed-{name}")));
-    if let Ok(legacy) = legacy
-        && legacy.symlink_metadata().is_ok()
-    {
+    let legacy = laboratory().join(format!("installed-{name}"));
+    if legacy.symlink_metadata().is_ok() {
         println!(
             "Dados anteriores à pasta .aet preservados em {}",
             legacy.display()
@@ -535,7 +533,7 @@ pub(super) fn install(path: &Path, confirmed: Option<&str>) -> io::Result<bool> 
         drop(bytes);
         let result = (|| -> io::Result<&str> {
             let _shared = share(app)?;
-            let state = installation(&installed(&workspace()?, app)?)?;
+            let state = installation(&installed(app)?)?;
             let kept = kept(&self::path(app)?)?;
             match state {
                 Installation::Installed => {

@@ -7,7 +7,7 @@ root=$(cd "$here/../.." && pwd)
 sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}
 adb_bin="$sdk/platform-tools/adb"
 fixture="$root/tests/fixtures/dex-probe"
-output="$root/target/differential/art/reference"
+output="$root/essentials/art/reference"
 guest=/data/local/tmp/aether-diff
 bootclasspath=/apex/com.android.art/javalib/core-oj.jar
 for name in core-libart okhttp bouncycastle apache-xml; do

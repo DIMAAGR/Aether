@@ -3,7 +3,7 @@ set -eu
 cd "$(dirname "$0")/../.."
 tests/differential/reference.sh check
 serial=$(tests/differential/reference.sh serial)
-out=target/differential/aet-029/uapi/selinux-projection
+out=essentials/android/uapi/selinux-projection
 mkdir -p "$out"
 paths="
 /sys/fs/selinux/enforce

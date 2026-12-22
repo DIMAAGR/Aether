@@ -6,7 +6,7 @@ cd "$(dirname "$0")/../.."
 tests/differential/reference.sh check
 serial=$(tests/differential/reference.sh serial)
 adb="$sdk_root/platform-tools/adb"
-out=target/differential/aet-030/utimensat
+out=essentials/session-tools/utimensat
 mkdir -p "$(dirname "$out")"
 "$ndk_bin/clang" --target=aarch64-linux-android35 -O2 -fPIE -pie -Wall -Wextra -Werror \
     -Wl,-z,now,-z,max-page-size=16384,--build-id=sha1 \

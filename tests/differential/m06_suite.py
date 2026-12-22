@@ -6,7 +6,7 @@ import re
 import sys
 import uuid
 
-from m05_suite import HERE, ROOT, WORK, Case, Group, command, external, identifiers, matrix, require, run
+from m05_suite import ESSENTIALS, HERE, ROOT, WORK, Case, Group, command, external, identifiers, matrix, require, run
 import suite_store
 from batch import Blocked, flatten
 from source_watch import affected
@@ -40,7 +40,7 @@ def volume(path, key):
     require(len(entries) == 1 and entries[0].resolve() == entries[0], "ambiguous or linked base APK")
     expected, = [line.split()[0] for line in (ROOT / "tests/fixtures/visual-probes/signed.lock").read_text().splitlines()
                  if line.split()[1] == app + ".apk"]
-    for apk in [entries[0], WORK / "visual-probes/ref-m05-close4" / (app + ".apk")]:
+    for apk in [entries[0], ESSENTIALS / "probes/visual/ref-m05-close4" / (app + ".apk")]:
         require(apk.is_file() and not apk.is_symlink() and apk.stat().st_size <= 16 * 1024**2
                 and hashlib.sha256(apk.read_bytes()).hexdigest() == expected, "fixture or installed hash changed")
     (path / "installed.json").write_text(json.dumps(dict(volume=name, package=package, digest=expected)))
@@ -88,7 +88,7 @@ def verify_setup_profile(session):
 
 
 def temporary_launch(path):
-    apk = WORK / "visual-probes/ref-m05-close4/counter.apk"
+    apk = ESSENTIALS / "probes/visual/ref-m05-close4/counter.apk"
     before = set(WORK.glob("temporary-*"))
     output = command(path, [CLI, "run", apk, "-l", "--hold", "1"])
     require(not set(WORK.glob("temporary-*")) - before, "temporary volume left after launch")
@@ -150,7 +150,7 @@ def verify_temporary(output, directory):
 
 
 def public_launch(path, *, hold=3):
-    installation = WORK / "installed-dev.aether.probes.counter"
+    installation = ESSENTIALS / "apps/installed-dev.aether.probes.counter"
     if not installation.is_dir():
         raise Blocked("Counter não instalado pela CLI")
     output = command(path, [CLI, "run", "dev.aether.probes.counter", "-l", "--hold", str(hold)])

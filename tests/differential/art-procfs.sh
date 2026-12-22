@@ -13,7 +13,7 @@ case "$#:${1:-}" in
         ;;
     *) echo "uso: $0 [memory]" >&2; exit 2 ;;
 esac
-out=target/differential/art/$profile
+out=essentials/art/$profile
 mkdir -p "$out"
 tests/fixtures/procfs/build.sh "$@"
 elf=tests/fixtures/procfs/build/$profile-probe
@@ -28,7 +28,7 @@ adb push "$elf" "$guest"
 remote=$(adb shell "sha256sum '$guest'")
 test "${remote%% *}" = "$expected"
 adb shell "chmod 755 '$guest' && timeout -k 2 30 '$guest'" > "$out/android.stdout" 2> "$out/android.stderr"
-if [ ! -f target/differential/bionic/files/manifest.txt ]; then
+if [ ! -f essentials/bionic/files/manifest.txt ]; then
     tests/differential/run.sh --no-start entry_bionic
 fi
 cargo test --release --locked --no-default-features --test differential --no-run --message-format=json > "$out/driver.jsonl"

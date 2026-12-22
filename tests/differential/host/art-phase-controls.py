@@ -12,7 +12,7 @@ import tempfile
 
 HOST = runpy.run_path(str(Path(__file__).with_name("art-runner-diagnostics.py")))
 ROOT = HOST["ROOT"]
-OUT = ROOT / "target/differential/art/phase-controls"
+OUT = ROOT / "essentials/art/phase-controls"
 EXPECTED = {"strings": -2126187184, "allocation": -49904, "synchronized": -2072239280}
 
 

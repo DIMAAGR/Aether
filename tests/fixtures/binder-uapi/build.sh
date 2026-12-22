@@ -2,7 +2,7 @@
 set -eu
 cd "$(dirname "$0")/../../.."
 . tests/fixtures/ndk.sh
-work=target/differential/aet-029/uapi
+work=essentials/android/uapi
 mkdir -p "$work"
 if [ "${1:-}" = --visual-reader ]; then
     "$ndk_bin/clang" --target=aarch64-linux-android35 -O2 -fPIE -pie -Wall -Wextra -Werror \

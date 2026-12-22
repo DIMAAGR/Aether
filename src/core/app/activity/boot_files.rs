@@ -25,8 +25,7 @@ fn empty_area() -> Vec<u8> {
 
 fn build_properties(root: &File, manifest: &mut File) -> io::Result<()> {
     let framework = package_cache::directory(
-        &Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("target/differential/aet-030-alarm-upstream/assets-clock"),
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("essentials/assets/assets-clock"),
     )?;
     let path = |name: &str| format!("/dev/__properties__/u:object_r:{name}:s0");
     for (name, digest) in [

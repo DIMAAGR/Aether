@@ -1,0 +1,20 @@
+# Essenciais
+
+Insumos locais que o Aether precisa para compilar, testar e abrir apps. Só este arquivo é versionado. O resto fica neste Mac, porque pesa muito e parte vem do AOSP ou de APKs de terceiros.
+
+| Pasta | O que guarda | Nome antigo em `target/differential` |
+| --- | --- | --- |
+| `android/` | Código do AOSP por tag, UAPI do Binder e propriedades capturadas | `aet-029` |
+| `apps/` | Apps instalados pelo laboratório (`installed-<pacote>`) e APKs externos | `installed-*`, `external` |
+| `art/` | ART, bibliotecas do sistema e o heap alto | `art` |
+| `assets/` | Assets do framework e relógio | `aet-030-alarm-upstream` |
+| `bionic/` | Bibliotecas Bionic de referência | `bionic` |
+| `host-tools/` | Ferramentas APEX compiladas para o Mac | `aet-030-apex-host-tools-clean` |
+| `framework/` | DEX e bibliotecas de integração com o framework | `framework-probe` |
+| `probes/` | Fixtures e provas compiladas: `visual`, `managed`, `clock`, `socketpair`, `network-stats`, `graphics-*` | `visual-probes`, `managed-probes`, `aet-019` e os demais |
+| `properties/` | Áreas de propriedades do Android | `aet-030-storage` |
+| `references/` | Capturas de referência, inclusive do Binder, e o volume danificado do Counter (`counter-recovery`) | `references`, `binder-reference`, `broken-20261218-*` |
+| `session-tools/` | Provas nativas da sessão | `aet-030` |
+| `volumes/` | Volume provisionado da suíte M05, com o mesmo nome | `m05-close-b` |
+
+Não apagar. `cargo clean` não alcança esta pasta. Nenhum worker lê `apps/`: o perfil de isolamento nega. Resultado de teste vai para `target/differential`, com limite de dez.

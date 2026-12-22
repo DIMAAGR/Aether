@@ -185,6 +185,17 @@ fn session_path(root: &Path) -> io::Result<(std::path::PathBuf, [u8; 16])> {
     ))
 }
 
+/// Inputs that no test batch rotates: the framework, the ART and own probes.
+fn essentials() -> std::path::PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("essentials")
+}
+
+/// Installations of the laboratory, from before the container. No worker reads
+/// this directory (`app_worker::hosted_base`).
+fn laboratory() -> std::path::PathBuf {
+    essentials().join("apps")
+}
+
 fn workspace() -> io::Result<std::path::PathBuf> {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("target/differential")
@@ -223,7 +234,7 @@ fn execute(
     let store = if visual {
         workspace.join(name)
     } else {
-        workspace.join(format!("m05-close-{name}"))
+        essentials().join(format!("volumes/m05-close-{name}"))
     };
     if !install {
         return session(

@@ -12,7 +12,7 @@ elif [ "$#" -ne 0 ]; then
 fi
 
 src=tests/fixtures/dex-probe/layout_macos.c
-out=target/differential/art/layout-macos
+out=essentials/art/layout-macos
 mkdir -p "$out"
 sw_vers
 sip=$(csrutil status)

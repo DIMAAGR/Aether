@@ -572,7 +572,7 @@ def supervise_ui(control, driver, framework, logs, peer, user, ready, serial, ar
                     controller.sendall(b"R")
                     child.stdin = running.enter_context(os.fdopen(broker_descriptor(controller), "wb", buffering=0))
             else:
-                ARTIFACTS["clone"](ROOT / "target/differential/aet-029/property-snapshot", snapshot)
+                ARTIFACTS["clone"](ROOT / "essentials/android/property-snapshot", snapshot)
                 project_icu_directory(snapshot)
                 project_ui_boot_jars(session, snapshot, role_env)
                 if app or own:
@@ -3185,7 +3185,7 @@ def prepare_installer(stack, driver, logs, framework, artifacts, peer, inputs, r
         activation_event(logs, "shell.spawn", client)
         return client
     snapshot = logs / "installer-session"
-    ARTIFACTS["clone"](ROOT / "target/differential/aet-029/property-snapshot", snapshot)
+    ARTIFACTS["clone"](ROOT / "essentials/android/property-snapshot", snapshot)
     areas = stage_readiness_areas(snapshot, artifacts)
     for area in (ready, serial):
         (areas / area.name).write_bytes(area.read_bytes())
@@ -3199,7 +3199,7 @@ def prepare_installer(stack, driver, logs, framework, artifacts, peer, inputs, r
     if visual and mode == "direct":
         env["AETHER_TEST_VISUAL_DIGEST"] = inputs[1]
     if mode == "direct":
-        env["AETHER_TEST_ACTIVITY_INPUT"] = str(ROOT / "target/differential/framework-probe/direct/client")
+        env["AETHER_TEST_ACTIVITY_INPUT"] = str(ROOT / "essentials/framework/direct/client")
     args = [driver, "linux-launch", "dex-high-heap", "--no-trace", "framework",
             str(framework.resolve()), "launch-activity" if launch else "install-activity"]
     client = stack.enter_context(process(args, [fd], logs, "installer", env))
@@ -3328,7 +3328,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
     activation_event(logs, "session.prepare")
     server = framework_mode in ("server-bootstrap", "server-rule-updates")
     if managed:
-        fixture = ROOT / "target/differential/managed-probes/binder"
+        fixture = ROOT / "essentials/probes/managed/binder"
         for name, digest in (
             ("classes.dex", "d80e3fa99a6cce70d9908b569d5c59092a7af8e7c186252d325505c8435f5331"),
             ("files/data/local/tmp/aether-diff/libaether_binder_probe.so",
@@ -3339,7 +3339,7 @@ def exercise_readiness(driver, logs, artifacts, managed=False, provider=False, f
             print(f"{digest} {Path(name).name}")
     snapshot = logs / "session"
     if LAB:
-        ARTIFACTS["clone"](ROOT / "target/differential/aet-029/property-snapshot", snapshot)
+        ARTIFACTS["clone"](ROOT / "essentials/android/property-snapshot", snapshot)
         areas = stage_readiness_areas(snapshot, artifacts)
     else:
         areas = snapshot / "dev/__properties__"

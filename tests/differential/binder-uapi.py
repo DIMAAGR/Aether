@@ -8,7 +8,7 @@ import subprocess
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-PROBE = ROOT / "target/differential/aet-029/uapi/probe"
+PROBE = ROOT / "essentials/android/uapi/probe"
 ORACLE = ("binder-uapi: protocol=8 flags=ok pointers=EINVAL closed=EBADF reopen=ok "
           "looper=ok partial=4 stream-fault=EFAULT receiver=protected duplicate=EBUSY")
 PROCESS_STATE_ORACLE = "binder-uapi: upstream ProcessState initialized and configured"

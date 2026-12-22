@@ -106,7 +106,7 @@ def materialize(tree, assets, classpaths):
         if not STORE.object_path(digest).exists():
             source = assets / dest.name
             if digest == JNI:
-                source = ROOT / "target/differential/network-stats" / dest.name
+                source = ROOT / "essentials/probes/network-stats" / dest.name
             if dest.name in CLASSPATHS:
                 source = classpaths / dest.name
             STORE.put(source, digest)

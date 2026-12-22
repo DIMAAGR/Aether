@@ -4,7 +4,7 @@ set -eu
 cd "$(dirname "$0")/../.."
 root=$(pwd)
 src="$root/tests/fixtures/dex-probe/art_high_heap"
-out="$root/target/differential/art/high-heap/variant"
+out="$root/essentials/art/high-heap/variant"
 cache="$out/archives"
 mkdir -p "$cache"
 work=$(mktemp -d "$out/build.XXXXXXXX")
@@ -80,7 +80,7 @@ guest_digest=$("$adb" -s "$serial" shell "sha256sum '$guest'")
 test "${guest_digest%% *}" = "$digest"
 "$adb" -s "$serial" shell "chmod 755 '$guest' && timeout -k 2 15 '$guest'" > "$out/android.stdout"
 
-if [ ! -f target/differential/bionic/files/manifest.txt ]; then
+if [ ! -f essentials/bionic/files/manifest.txt ]; then
     tests/differential/run.sh --no-start entry_bionic
 fi
 cargo test --locked --release --test differential --no-run --message-format=json > "$work/driver.json"

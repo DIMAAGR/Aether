@@ -32,9 +32,9 @@ NEUTRAL = {"JNI_OnLoad", "JNI_OnUnload", "_init", "_fini", "__bss_start", "_end"
 # so its self-contained Binder pool is the only owner in that process (I5).
 # Production roles after AET-156 lot B: the canonical integrations of
 # src/subsystems/android/runtime (target/android-runtime) plus the libraries
-# still built in the laboratory tree (target/differential/framework-probe).
+# still built in the laboratory tree (essentials/framework).
 RUNTIME = "target/android-runtime"
-PROBE = "target/differential/framework-probe"
+PROBE = "essentials/framework"
 ROLES = {
     # Public SystemServer after I2b: startReg in the Binder integration and a
     # libandroid_servers without runtime copies, shared by the visual server.

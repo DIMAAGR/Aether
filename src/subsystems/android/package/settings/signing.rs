@@ -321,7 +321,7 @@ mod tests {
     fn admitted_signing_records() -> io::Result<()> {
         let mut schemes = std::collections::BTreeSet::new();
         for app in AdmittedApp::all() {
-            let path = std::path::Path::new("target/differential")
+            let path = std::path::Path::new("essentials/apps")
                 .join(format!("installed-{}", app.package()))
                 .join(app.file());
             if !path.exists() {

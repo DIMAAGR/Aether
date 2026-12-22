@@ -4,10 +4,10 @@ cd "$(dirname "$0")/../../.."
 . tests/fixtures/ndk.sh
 
 out=target/differential/aet-030-hint-upstream
-work=target/differential/aet-030/native-server
-native=target/differential/aet-029/upstream/frameworks-native
-core=target/differential/aet-029/upstream/system-core
-framework=target/differential/framework-probe/upstream
+work=essentials/session-tools/native-server
+native=essentials/android/upstream/frameworks-native
+core=essentials/android/upstream/system-core
+framework=essentials/framework/upstream
 tag=android-15.0.0_r1
 aosp=https://android.googlesource.com/platform
 vndk="$aosp/prebuilts/vndk/v30/+/68f677b4f959ebacdc4a4bc0d16d302b6c9de4d9/arm64/include/out/soong/.intermediates"
@@ -56,7 +56,7 @@ generate() {
         -o "$out/gen" -h "$out/include" "$out/aidl/android/hardware/$1/"*.aidl
 }
 mkdir -p "$out/gen" "$out/include" "$out/libbase"
-libbase=target/differential/art/high-heap/aosp/libbase-pin.tar.gz
+libbase=essentials/art/high-heap/aosp/libbase-pin.tar.gz
 digest=$(awk '$1 == "libbase" { print $4 }' tests/fixtures/dex-probe/art_high_heap/sources.lock)
 printf '%s  %s\n' "$digest" "$libbase" | shasum -a 256 -c
 tar -xzf "$libbase" -C "$out/libbase" include
@@ -67,7 +67,7 @@ generate power 5 power
 # The translation unit does not use IHintManager. The AIDL for its lower
 # boundary is generated above, and the implementation comes from libpowermanager.
 sed '/^#include <aidl\/android\/os\/IHintManager.h>$/d' "$out/$jni" > "$out/hint-jni.cpp"
-helper=target/differential/art/high-heap/aosp/libnativehelper
+helper=essentials/art/high-heap/aosp/libnativehelper
 "$ndk_bin/clang++" --target=aarch64-linux-android35 -std=c++20 -O2 -fPIC -c \
     -ffixed-x18 -fno-rtti -fno-exceptions \
     -I"$work/platform-libcxx" -I"$out/include" -I"$out/hidl" \
@@ -77,5 +77,5 @@ helper=target/differential/art/high-heap/aosp/libnativehelper
     -I"$core/libvendorsupport/include_llndk" \
     -I"$work/power-hal-headers" -I"$work/hwbinder-headers" -I"$helper/include" \
     -I"$helper/header_only_include" -I"$framework/include" -I"$work/power-stats-headers" \
-    -Itarget/differential/aet-029/upstream/system-logging/liblog/include \
+    -Iessentials/android/upstream/system-logging/liblog/include \
     "$out/hint-jni.cpp" -o "$out/hint-jni.o"

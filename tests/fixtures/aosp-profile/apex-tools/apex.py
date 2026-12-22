@@ -46,7 +46,7 @@ ROOT = HERE.parents[3]
 ARTIFACTS = runpy.run_path(str(ROOT / "tests/support/artifacts.py"))
 STORE = ARTIFACTS["Store"]()
 SDK = Path(os.environ.get("ANDROID_HOME", Path.home() / "Library/Android/sdk"))
-HOST_TOOLS = ROOT / "target/differential/aet-030-apex-host-tools-clean/out/bin"
+HOST_TOOLS = ROOT / "essentials/host-tools/out/bin"
 
 # (project, path, sha256) at the revision resolved.xml pins for the project.
 SOURCES = (

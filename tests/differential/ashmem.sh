@@ -5,9 +5,9 @@ cd "$(dirname "$0")/../.."
 
 [ "$#" -eq 1 ] || { echo "usage: $0 NEW_LOG_DIRECTORY" >&2; exit 2; }
 logs=$1
-mkdir -p target/differential/aet-030
+mkdir -p essentials/session-tools
 mkdir "$logs"
-probe=target/differential/aet-030/ashmem-probe
+probe=essentials/session-tools/ashmem-probe
 "$ndk_bin/clang" --target=aarch64-linux-android35 -O2 -fPIE -pie -Wall -Wextra -Werror \
     -Wl,-z,now,-z,max-page-size=16384,--build-id=sha1 \
     tests/fixtures/system-server/ashmem_probe.c -o "$probe"

@@ -20,7 +20,7 @@ from container_campaign import home
 from idle import window
 
 CLI = ROOT / "target/release/aether"
-APKS = ROOT / "target/differential/visual-probes/ref-m05-close4"
+APKS = ROOT / "essentials/probes/visual/ref-m05-close4"
 FATAL = re.compile(r"SIGABRT|Fatal signal|FATAL EXCEPTION|JNI DETECTED ERROR|Exception in thread")
 
 

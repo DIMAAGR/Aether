@@ -119,7 +119,7 @@ pub(super) fn verified_xml(root: &File, path: &str, digest: &str) -> io::Result<
 /// readiness and serial are replaced for the app (snapshot::create).
 pub(super) fn visual_properties() -> io::Result<crate::android::properties::PropertyReader> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("target/differential/aet-029/property-snapshot/dev/__properties__");
+        .join("essentials/android/property-snapshot/dev/__properties__");
     crate::android::properties::PropertyReader::open(root)
 }
 
@@ -237,7 +237,8 @@ pub(super) fn resolve_optional_libraries(
         return Ok(None);
     }
     let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("target");
-    let snapshot = package_cache::directory(&base.join("differential/aet-029/property-snapshot"))?;
+    let snapshot =
+        package_cache::directory(&super::essentials().join("android/property-snapshot"))?;
     check_library_config(&snapshot)?;
     packages().ok_or(BAD)?;
     let mut rules = platform_rules(false)?;

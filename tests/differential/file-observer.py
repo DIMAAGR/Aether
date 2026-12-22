@@ -11,7 +11,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 HERE = ROOT / "tests/differential"
-PROBE = ROOT / "target/differential/aet-030/file-observer-probe"
+PROBE = ROOT / "essentials/session-tools/file-observer-probe"
 EXPECTED = "file-observer: open close_nowrite ignored ordered poll epoll cloexec nonblock"
 DIR_PROBE = PROBE.with_name("directory-observer")
 DIR_EXPECTED = "directory-observer: create modify move-pair close-renamed delete ignored names poll-queue threaded-cancel"

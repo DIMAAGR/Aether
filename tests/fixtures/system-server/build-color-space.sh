@@ -3,7 +3,7 @@
 set -eu
 . tests/fixtures/ndk.sh
 work=$1
-src=target/differential/aet-030/skia-color
+src=essentials/session-tools/skia-color
 revision=0fe593a9a878f410a1d6a09a434b29a26d3eb853
 if [ ! -d "$src/.git" ]; then
     mkdir -p "$src"

@@ -2,7 +2,7 @@
 set -eu
 cd "$(dirname "$0")/../../.."
 . tests/fixtures/java-toolchain.sh
-out=target/differential/framework-probe
+out=essentials/framework
 classes=$(mktemp -d "${TMPDIR:-/tmp}/aether-framework.XXXXXXXX")
 trap 'rm -rf "$classes"' EXIT
 mkdir -p "$out"

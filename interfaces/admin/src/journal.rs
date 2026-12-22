@@ -7,6 +7,8 @@ use std::{
 };
 
 pub const ROOT: &str = "target/differential";
+/// Laboratory installations and external APK copies.
+pub const APPS: &str = "essentials/apps";
 pub const TASKS: &str = "target/dashboard/tasks.jsonl";
 pub fn clean(s: &str) -> String {
     s.chars()

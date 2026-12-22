@@ -4,3 +4,5 @@ tests/fixtures/**/build/
 tests/differential/**/build/
 tasks/evidencias/094-testes-instaveis/
 __pycache__/
+/essentials/*
+!/essentials/README.md

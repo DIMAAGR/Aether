@@ -98,8 +98,8 @@ pub(super) fn create(logs: &Path, role: Role) -> io::Result<()> {
     if role == Role::System {
         fs::DirBuilder::new().mode(0o700).create(logs)?;
     }
-    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/differential");
-    let artifacts = File::open(base.join("aet-030-storage/property-areas"))?;
+    let base = super::essentials();
+    let artifacts = File::open(base.join("properties/property-areas"))?;
     let parent = File::options()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_DIRECTORY)
@@ -109,7 +109,7 @@ pub(super) fn create(logs: &Path, role: Role) -> io::Result<()> {
         Role::Installer => b"installer-session",
         Role::App => b"app-session",
     };
-    let source = File::open(base.join("aet-029"))?;
+    let source = File::open(base.join("android"))?;
     private_files::clone_directory(&source, b"property-snapshot", &parent, name)?;
     let snapshot = private_files::open_directory(&parent, name)?;
     let target = areas(&snapshot)?;

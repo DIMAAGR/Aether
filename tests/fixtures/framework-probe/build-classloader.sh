@@ -2,7 +2,7 @@
 set -eu
 cd "$(dirname "$0")/../../.."
 . tests/fixtures/ndk.sh
-out=target/differential/framework-probe
+out=essentials/framework
 mkdir -p "$out"
 stage=$(mktemp -d "$out/.classloader.XXXXXXXX")
 trap 'rm -rf "$stage"' EXIT

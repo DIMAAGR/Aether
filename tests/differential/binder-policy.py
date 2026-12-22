@@ -11,7 +11,7 @@ import threading
 import time
 
 ROOT = Path(__file__).resolve().parents[2]
-WORK = ROOT / "target/differential/aet-029/uapi/source"
+WORK = ROOT / "essentials/android/uapi/source"
 ACTIVITY = next(line.split()[1] for line in (WORK / "policy/plat_service_contexts").read_text().splitlines()
                 if line.split()[:1] == ["activity"])
 

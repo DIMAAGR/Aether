@@ -184,6 +184,8 @@ mod tests {
     fn layout(dir: &Path) {
         for path in [
             "target/x",
+            "essentials/art/x",
+            "essentials/apps/installed-p/x",
             "logs/l",
             "store/data/app/p/base.apk",
             "store/data/data/a/f",
@@ -311,6 +313,16 @@ mod tests {
                 let error = result.err().unwrap_or_else(|| panic!("{what} allowed"));
                 assert_eq!(error.raw_os_error(), Some(libc::EPERM), "{what}");
             };
+            let essentials = dir.join("essentials");
+            assert_eq!(std::fs::read(essentials.join("art/x")).unwrap(), b"A");
+            denied(
+                std::fs::write(essentials.join("art/x"), b"B"),
+                "write input",
+            );
+            denied(
+                std::fs::read(essentials.join("apps/installed-p/x")).map(drop),
+                "installed app",
+            );
             denied(
                 std::fs::read(data.join("data/a/f")).map(drop),
                 "private data",

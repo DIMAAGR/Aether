@@ -472,8 +472,8 @@ fn catalog_signed_install_reopen_and_retirement() -> io::Result<()> {
             let dir = File::open(&root)?;
             let volume = File::open(&volume_path)?;
             let bytes = fs::read(
-                workspace()?
-                    .join("visual-probes/ref-m05-close4")
+                essentials()
+                    .join("probes/visual/ref-m05-close4")
                     .join(format!("{}.apk", app.stem())),
             )?;
             private_files::publish(&dir, b"identity", &owner, false)?;

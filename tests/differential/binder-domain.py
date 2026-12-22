@@ -346,7 +346,7 @@ def surface_compositor(driver, logs, artifacts, layers=False, revoke_layers=Fals
     logs = logs.resolve()
     logs.mkdir(parents=True)
     snapshot = logs / "session"
-    ARTIFACTS["clone"](ROOT / "target/differential/aet-029/property-snapshot", snapshot)
+    ARTIFACTS["clone"](ROOT / "essentials/android/property-snapshot", snapshot)
     areas = stage_readiness_areas(snapshot, artifacts)
     ready_area = areas / "u:object_r:servicemanager_prop:s0"
     serial_area = areas / "properties_serial"
@@ -441,7 +441,7 @@ def property_power_denial(driver, logs, artifacts):
     logs = logs.resolve()
     logs.mkdir(parents=True)
     snapshot = logs / "session"
-    ARTIFACTS["clone"](ROOT / "target/differential/aet-029/property-snapshot", snapshot)
+    ARTIFACTS["clone"](ROOT / "essentials/android/property-snapshot", snapshot)
     areas = stage_readiness_areas(snapshot, artifacts)
     ready_area = areas / "u:object_r:servicemanager_prop:s0"
     serial_area = areas / "properties_serial"
@@ -497,7 +497,7 @@ def reference_properties(logs):
     sdk = Path(os.environ.get("ANDROID_HOME", os.environ.get(
         "ANDROID_SDK_ROOT", str(Path.home() / "Library/Android/sdk"))))
     adb = [sdk / "platform-tools/adb", "-s", serial]
-    local = ROOT / "target/differential/aet-030/session-properties-probe"
+    local = ROOT / "essentials/session-tools/session-properties-probe"
     remote = "/data/local/tmp/aether-diff-session-properties-probe"
     subprocess.run([*adb, "push", local, remote], check=True)
     source = subprocess.check_output([*adb, "shell", "sha256sum", remote], text=True).split()[0]

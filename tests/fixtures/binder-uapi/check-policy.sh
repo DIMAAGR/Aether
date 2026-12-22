@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/../../.."
-work=target/differential/aet-029/uapi/source
+work=essentials/android/uapi/source
 selinux="$work/selinux"
 policy="$work/policy/precompiled_sepolicy"
 contexts="$work/policy/plat_service_contexts"

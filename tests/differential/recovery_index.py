@@ -12,7 +12,7 @@ import tempfile
 import uuid
 from contextlib import closing, contextmanager
 
-from m05_suite import FLAGS, ROOT, WORK, command, custody, install_visual, prepare, prepare_args, require
+from m05_suite import ESSENTIALS, FLAGS, ROOT, WORK, command, custody, install_visual, prepare, prepare_args, require
 
 PROFILE = (*FLAGS, "RECOVERY_INDEX")
 # SQLite v7 UserMetadataEntry column order from RecoverableKeyStoreDbHelper.
@@ -87,7 +87,7 @@ def main():
 def interrupt(case, store, digest, owner, serial):
     with offline(store, owner) as db:
         committed = Path(str(db) + "-wal").read_bytes()
-    command(case, prepare_args(case, store, WORK / "visual-probes/ref-m05-close4", digest),
+    command(case, prepare_args(case, store, ESSENTIALS / "probes/visual/ref-m05-close4", digest),
             (*PROFILE, "RECOVERY_FAULT"), expected=1)
     logs = case / "logs"
     check_logs(logs)
@@ -132,7 +132,7 @@ def exercise(batch, store, digest):
         if stage == "replace":
             interrupt(batch / "interrupt", store, digest, owner, serial)
         path = batch / stage
-        prepare(path, store, WORK / "visual-probes/ref-m05-close4", digest, flags=PROFILE)
+        prepare(path, store, ESSENTIALS / "probes/visual/ref-m05-close4", digest, flags=PROFILE)
         for case in path.iterdir():
             check_logs(case / "logs")
         with offline(store, owner) as db:

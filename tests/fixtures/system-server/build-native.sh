@@ -16,10 +16,10 @@ if [ "$aether_variant" = package-signature ] || [ "$aether_variant" = package-ab
 fi
 case "$aether_variant" in suspend-blocker|power-init|power-bootstrap|private-display|display-color|display-events|display-device|display-xml|user-verity) aether_profile=incremental ;; esac
 case "$aether_profile" in meminfo|memory-pressure|incremental) aether_mode=memtrack ;; esac
-aether_work=target/differential/aet-030/native-server
-aether_upstream=target/differential/framework-probe/upstream
-aether_bionic=target/differential/art/high-heap/aosp/bionic/libc/platform
-aether_images=target/differential/art/high-heap-apex/files
+aether_work=essentials/session-tools/native-server
+aether_upstream=essentials/framework/upstream
+aether_bionic=essentials/art/high-heap/aosp/bionic/libc/platform
+aether_images=essentials/art/high-heap-apex/files
 mkdir -p "$aether_work" "$aether_upstream"
 aether_source="$aether_upstream/com_android_server_SystemServer.cpp"
 if [ ! -s "$aether_source" ]; then
@@ -67,8 +67,8 @@ stage_frozen_aidl() (
 set -- tests/fixtures/system-server/register_native.cpp
 if [ "$aether_mode" = hwui-policy ] || [ "$aether_mode" = power-stats ] || [ "$aether_mode" = istats ] || [ "$aether_mode" = memtrack ]; then
     aether_out="${aether_out%selective.so}$aether_requested.so"
-    aether_core=target/differential/aet-029/upstream/system-core
-    aether_base=target/differential/art/high-heap/aosp/libbase-pin.tar.gz
+    aether_core=essentials/android/upstream/system-core
+    aether_base=essentials/art/high-heap/aosp/libbase-pin.tar.gz
     test "$(git -C "$aether_core" rev-parse HEAD)" = fc7bc8c4bfb4c6095e34ea784509dae56f25b486
     test -z "$(git -C "$aether_core" status --porcelain --untracked-files=no)"
     aether_pin=$(awk '$1 == "libbase" { print $4 }' tests/fixtures/dex-probe/art_high_heap/sources.lock)
@@ -122,13 +122,13 @@ SOURCES
         test "$(shasum -a 256 "$aether_platform_lib/android.hardware.power.stats@1.0.so" | cut -d ' ' -f1)" = 293567567cb8bc443176958c6e63a42a203ea962f609b27c22f17b9840e9d926
         set -- "$@" -DAETHER_POWER_STATS -I"$aether_work/power-stats-headers" \
             -I"$aether_core/libutils/binder/include" \
-            -I target/differential/aet-029/upstream/system-logging/liblog/include \
+            -I essentials/android/upstream/system-logging/liblog/include \
             "$aether_upstream/$aether_power_source" "$aether_platform_lib/android.hardware.power.stats@1.0.so" \
             "$aether_platform_lib/libhidlbase.so" "$aether_images/system/lib64/libutils.so"
     fi
     if [ "$aether_mode" = istats ] || [ "$aether_mode" = memtrack ]; then
         aether_istats="$aether_work/istats-source"
-        aether_native=target/differential/aet-029/upstream/frameworks-native
+        aether_native=essentials/android/upstream/frameworks-native
         test "$(git -C "$aether_native" rev-parse HEAD)" = f7274fca5e36082674740bc6c976f73c4578d009
         test -z "$(git -C "$aether_native" status --porcelain --untracked-files=all -- libs/binder/ndk)"
         stage_frozen_aidl "$aether_istats" 2 android/frameworks/stats tests/fixtures/system-server/istats-sources.lock
@@ -325,10 +325,10 @@ SOURCES
                                                 stage_pressure_source 0747ca4b21aa119feee3a820efaf62898876cbc3f4b9a40ec0a40885fa23564f frameworks/base core/jni/hwbinder/EphemeralStorage.cpp hwbinder-jni/hwbinder/EphemeralStorage.cpp
                                                 stage_pressure_source 9becb5db0a48cc037f5c4a460fadcd881347b1e55b4a50df923fdf0de815a8b9 frameworks/base core/jni/hwbinder/EphemeralStorage.h hwbinder-jni/hwbinder/EphemeralStorage.h
                                                 sh tests/fixtures/system-server/fetch-power-stats-headers.sh "$aether_work/hwbinder-headers" tests/fixtures/system-server/hwbinder-headers.lock
-                                                binder_jni=target/differential/framework-probe/libaether_system_server_binder_pool.so
+                                                binder_jni=essentials/framework/libaether_system_server_binder_pool.so
                                                 printf '%s  %s\n' 08dc07e0856b19678d5decd813b6dd136c6b06ce9e1da692394835204bf56f15 "$binder_jni" | shasum -a 256 -c
                                                 mkdir -p "$aether_work/hwbinder-jni"
-                                                set -- "$@" -I"$aether_upstream/hwbinder-jni" -I"$aether_work/hwbinder-headers" -Itarget/differential/aet-029/upstream/frameworks-native/libs/binder/include "$binder_jni" "$aether_upstream/hwbinder-jni/hwbinder/EphemeralStorage.cpp"
+                                                set -- "$@" -I"$aether_upstream/hwbinder-jni" -I"$aether_work/hwbinder-headers" -Iessentials/android/upstream/frameworks-native/libs/binder/include "$binder_jni" "$aether_upstream/hwbinder-jni/hwbinder/EphemeralStorage.cpp"
                                                 for hw_unit in HwBinder HwBlob HwParcel HwRemoteBinder NativeHandle HidlMemory; do
                                                     sed -e 's|^#include "core_jni_helpers.h"|#include "jni_wrappers.h"\n#include <nativehelper/ScopedUtfChars.h>|' \
                                                         -e 's|^#include "android_util_Binder.h".*|#include <binder/IBinder.h>\nnamespace android { void binder_report_exception(JNIEnv*, jthrowable, const char*); }|' \
@@ -406,7 +406,7 @@ SOURCES
                             fi
                             set -- "$@" -DAETHER_DISPLAY_DEVICE tests/fixtures/system-server/display_device.cpp
                         fi
-                        queue=target/differential/framework-probe/libaether_framework_queue.so
+                        queue=essentials/framework/libaether_framework_queue.so
                         printf '%s  %s\n' 25a58c402572b5feb1c204b5603d5ee52fc08f4ea02da0201fd2eb86d320c153 "$queue" | shasum -a 256 -c
                         printf '%s  %s\n' 64d3ba4847e7ea6b82bacd6d626e3e920e540c1026bcae6da10858f1efb89ce1 "$aether_upstream/android_os_MessageQueue.h" | shasum -a 256 -c
                         git -C "$aether_core" archive HEAD libsystem/include/system > "$aether_headers/libsystem.tar"
@@ -420,7 +420,7 @@ SOURCES
                         fi
                     fi
                     sh tests/fixtures/system-server/build-color-space.sh "$aether_work"
-                    set -- "$@" -DAETHER_COLOR_SPACE -DNDEBUG -Itarget/differential/aet-030/skia-color -Itarget/differential/aet-030/skia-color/android -Itarget/differential/aet-030/skia-color/include/config \
+                    set -- "$@" -DAETHER_COLOR_SPACE -DNDEBUG -Iessentials/session-tools/skia-color -Iessentials/session-tools/skia-color/android -Iessentials/session-tools/skia-color/include/config \
                         tests/fixtures/system-server/register_color_space.cpp "$aether_work/color-space/SkChecksum.o" "$aether_work/color-space/SkColorSpace.o" "$aether_work/color-space/skcms.o" -Wl,--gc-sections
                 fi
                 sh tests/fixtures/system-server/fetch-power-stats-headers.sh "$aether_work/power-hal-headers" tests/fixtures/system-server/power-init-headers.lock
@@ -449,13 +449,13 @@ SOURCES
                 if [ "$aether_requested" = package-clock ]; then
                     clock=com_android_server_SystemClockTime.cpp
                     stage_pressure_source ce25ec6e328988ef6bc27e28d94162308fb411af9d0ca9a31bc07d9e4750cf5b frameworks/base "services/core/jni/$clock" "$clock"
-                    helper=target/differential/art/high-heap/aosp/libnativehelper
+                    helper=essentials/art/high-heap/aosp/libnativehelper
                     "$ndk_bin/clang++" --target=aarch64-linux-android35 -std=c++20 -O2 -fPIC -c \
                         -ffixed-x18 -fno-rtti -fno-exceptions -include limits \
                         -I"$aether_work/platform-libcxx" -I"$aether_headers/include" \
                         -I"$aether_core/libutils/include" -I"$aether_core/libutils/binder/include" \
                         -I"$helper/include" -I"$helper/header_only_include" \
-                        -Itarget/differential/aet-029/upstream/system-logging/liblog/include \
+                        -Iessentials/android/upstream/system-logging/liblog/include \
                         "$aether_upstream/$clock" -o "$aether_work/SystemClockTime.o"
                     set -- "$@" -DAETHER_SYSTEM_CLOCK "$aether_work/SystemClockTime.o"
                 fi
@@ -479,7 +479,7 @@ fi
 shasum -a 256 "$aether_out"
 
 if [ "$aether_mode" = hwui-policy ]; then
-    aether_probe=target/differential/aet-030/hwui-policy-probe
+    aether_probe=essentials/session-tools/hwui-policy-probe
     "$ndk_bin/clang++" --target=aarch64-linux-android35 -std=c++20 -O2 -fPIE -pie \
         -ffixed-x18 -fno-rtti -fno-exceptions -nostdlib++ -D__ANDROID_VNDK__ \
         -I"$aether_work/platform-libcxx" -I"$aether_upstream" -I"$aether_work" -I"$aether_headers/include" \

@@ -11,7 +11,7 @@ Pré-requisitos: `art-high-heap-apex.py --run` preparou o snapshot e
 `art-reference.sh references|barriers|memory` publicou os DEX no emulador.
 As rodadas intercalam os dois modos de trace do Aether com os perfis Android.
 Amostras brutas e resumo ficam em
-target/differential/art/high-heap-bench.
+essentials/art/high-heap-bench.
 """
 
 import argparse
@@ -29,7 +29,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 HERE = ROOT / "tests/differential"
-ART = ROOT / "target/differential/art"
+ART = ROOT / "essentials/art"
 SNAPSHOT = ART / "high-heap-apex/files"
 OUT = ART / "high-heap-bench"
 GUEST = "/data/local/tmp/aether-diff"

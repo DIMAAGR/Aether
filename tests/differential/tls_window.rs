@@ -95,7 +95,7 @@ pub(super) fn run() -> ExitCode {
         strategies = Strategy::ALL.to_vec();
     }
     let fixture = Fixture::load();
-    let linker = std::fs::read(root().join("target/differential/bionic/linker64")).ok();
+    let linker = std::fs::read(root().join("essentials/bionic/linker64")).ok();
     let mut ok = true;
 
     // Prova de correção: duas threads, callback, suspensão e retomada.

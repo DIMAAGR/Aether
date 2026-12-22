@@ -27,7 +27,7 @@ pub(super) fn resources() -> impl Iterator<Item = (&'static str, &'static str)> 
 }
 
 pub(super) fn directory() -> std::path::PathBuf {
-    root().join("target/differential/bionic/files")
+    root().join("essentials/bionic/files")
 }
 
 pub(super) fn publish(pie: &Path) -> Result<(), Box<dyn std::error::Error>> {

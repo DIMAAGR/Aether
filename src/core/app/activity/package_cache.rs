@@ -953,7 +953,7 @@ mod tests {
     fn archived_counter_recovery_is_authentic_and_admitted() -> io::Result<()> {
         use std::os::fd::AsFd;
         let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("target/differential/broken-20261218-installed-dev.aether.probes.counter/volume");
+            .join("essentials/references/counter-recovery/volume");
         assert_eq!(root.canonicalize()?, root);
         let volume = directory(&root)?;
         crate::platforms::memory::file::lock_exclusive(volume.as_fd())?;

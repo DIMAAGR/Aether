@@ -3,10 +3,10 @@
 set -eu
 cd "$(dirname "$0")/../.."
 . tests/fixtures/ndk.sh
-out=target/differential/aet-019
+out=essentials/probes/clock
 mkdir -p "$out"
 tests/differential/art-reference.sh clock
-python3 - target/differential/art/reference/clock.trace <<'PY'
+python3 - essentials/art/reference/clock.trace <<'PY'
 import ast
 from collections import defaultdict
 from pathlib import Path
@@ -48,10 +48,10 @@ guest_digest=$("$adb" -s "$serial" shell "sha256sum '$guest'")
 test "${guest_digest%% *}" = "$digest"
 "$adb" -s "$serial" shell "chmod 755 '$guest' && timeout -k 2 15 '$guest'" > "$out/android.stdout"
 
-if [ ! -f target/differential/bionic/files/manifest.txt ]; then
+if [ ! -f essentials/bionic/files/manifest.txt ]; then
     tests/differential/run.sh --no-start entry_bionic
 fi
-libc=target/differential/bionic/libc.so
+libc=essentials/bionic/libc.so
 libc_digest=$(awk '$2 ~ /\/libc\.so$/ { print $1 }' tests/differential/bionic.lock)
 printf '%s  %s\n' "$libc_digest" "$libc" | shasum -a 256 -c -
 "$ndk_bin/llvm-objdump" -d --disassemble-symbols=__clock_gettime "$libc" > "$out/bionic-clock.asm"

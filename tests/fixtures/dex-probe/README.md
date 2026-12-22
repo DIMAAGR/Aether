@@ -17,6 +17,6 @@ tests/fixtures/dex-probe/verify.sh
 tests/differential/art-reference.sh
 ```
 
-A reprodução grava saídas, status e traces em `target/differential/art/reference/`.
+A reprodução grava saídas, status e traces em `essentials/art/reference/`.
 
 A prova isolada `tests/differential/art-low4g.sh` compara o mapeamento abaixo de 4 GiB no Android com a mesma capacidade no macOS ARM64. [Evidência](../../../tasks/evidencias/024-low4g.txt)

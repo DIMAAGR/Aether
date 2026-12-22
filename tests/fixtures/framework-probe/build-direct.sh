@@ -3,8 +3,8 @@ set -eu
 cd "$(dirname "$0")/../../.."
 . tests/fixtures/java-toolchain.sh
 case ${1:-direct} in
-    direct) out=target/differential/framework-probe/direct ;;
-    visual) out=target/differential/framework-probe/visual-v2 ;;
+    direct) out=essentials/framework/direct ;;
+    visual) out=essentials/framework/visual-v2 ;;
     *) exit 2 ;;
 esac
 work=$(mktemp -d "${TMPDIR:-/tmp}/aether-direct.XXXXXXXX")
@@ -16,7 +16,7 @@ src=tests/fixtures/framework-probe
 "$d8" --debug --min-api 35 --lib "$android_jar" --output "$work/server" \
     "$work/FrameworkProbe.class" "$work/HeadlessServer.class"
 "$d8" --min-api 35 --output "$work/client" "$work/InstallActivityProbe.class"
-mkdir -p "$work/app-specialization" target/differential/framework-probe/app-specialization
+mkdir -p "$work/app-specialization" essentials/framework/app-specialization
 "$d8" --debug --min-api 35 --lib "$android_jar" --classpath "$work" \
     --output "$work/app-specialization" "$work/HistoricalAppProbe.class"
 test "$(shasum -a 256 "$work/app-specialization/classes.dex" | cut -d' ' -f1)" = 5643b9f102c6aedfd2185120b877c21b43b34f23e084c70ff1a0d816435f9f56
@@ -33,12 +33,12 @@ if [ "${1:-direct}" = visual ]; then
         test "$(shasum -a 256 "$work/$file/classes.dex" | cut -d' ' -f1)" = "$expected"
     done
     # Installed builds pin the earlier worker by path and digest.
-    zone=target/differential/framework-probe/visual-worker-v4
+    zone=essentials/framework/visual-worker-v4
     mkdir -p "$zone"
     mv "$work/worker/classes.dex" "$zone/classes.dex"
 fi
 mv "$work/server/classes.dex" "$out/classes.dex"
 mv "$work/client/classes.dex" "$out/client/classes.dex"
-mv "$work/app-specialization/classes.dex" target/differential/framework-probe/app-specialization/classes.dex
+mv "$work/app-specialization/classes.dex" essentials/framework/app-specialization/classes.dex
 shasum -a 256 "$out/classes.dex" "$out/client/classes.dex"
-shasum -a 256 target/differential/framework-probe/app-specialization/classes.dex
+shasum -a 256 essentials/framework/app-specialization/classes.dex

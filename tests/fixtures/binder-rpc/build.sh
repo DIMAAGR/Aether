@@ -3,18 +3,18 @@ set -eu
 cd "$(dirname "$0")/../../.."
 . tests/fixtures/ndk.sh
 
-work=target/differential/aet-029/upstream
+work=essentials/android/upstream
 case "${1:-rpc}" in
     rpc) source=tests/fixtures/binder-rpc/probe.cpp; binary="$work/binder-rpc" ;;
     process-state)
         source=tests/fixtures/binder-uapi/process_state.cpp
-        binary=target/differential/aet-029/uapi/process-state
+        binary=essentials/android/uapi/process-state
         mkdir -p "$(dirname "$binary")"
         ;;
     *) echo "usage: $0 [rpc|process-state]" >&2; exit 2 ;;
 esac
-base_archive=target/differential/art/high-heap/aosp/libbase-pin.tar.gz
-libs=target/differential/art/high-heap-apex/files/system/lib64
+base_archive=essentials/art/high-heap/aosp/libbase-pin.tar.gz
+libs=essentials/art/high-heap-apex/files/system/lib64
 
 verify_checkout() {
     actual=$(git -C "$1" rev-parse HEAD)

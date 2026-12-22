@@ -19,7 +19,7 @@ import re
 import subprocess
 import sys
 
-base = Path("target/differential/art")
+base = Path("essentials/art")
 reference = base / "reference"
 lock = dict((path, digest) for digest, path in
             (line.split() for line in Path("tests/differential/art.lock").read_text().splitlines()))

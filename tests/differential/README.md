@@ -4,9 +4,9 @@
 
 [M06](../../tasks/evidencias/118/lote-m06.md) · Preparar o observador gráfico com `sh tests/fixtures/binder-uapi/build.sh --visual-reader` e o DEX com `sh tests/fixtures/framework-probe/build-direct.sh visual`. `aether test m06 --list` descobre os casos. `aether test m06` usa as instalações e referências locais. `--only v6-counter` seleciona o ramo e as dependências. `--failed` seleciona falhas e bloqueios do último lote concluído que contém casos v6. Sem ocorrências, informa a ausência e sai sem abrir Android. `--list` combina com ambas as opções. Depois do aceite específico repetir o M06 integral, M05 e M00. Consulte `aether dashboard --tab Tests`.
 
-As referências locais do Activity Probe ficam em `target/differential/references/m05/`. O README local identifica o volume CE, a instalação anterior e a captura inicial no Android. Preserve cada árvore privada com seus metadados. Os dois diretórios `activity-installer-{unlock,qgk}-030` continuam na raiz por serem entradas dos scripts.
+As referências locais do Activity Probe ficam em `essentials/references/m05/`. O README local identifica o volume CE, a instalação anterior e a captura inicial no Android. Preserve cada árvore privada com seus metadados. Os dois diretórios `activity-installer-{unlock,qgk}-030` continuam na raiz por serem entradas dos scripts.
 
-Os lotes ficam em `target/differential/suites/{m00,m05,m06,aet073,aet074,aet082,aet118,aet142,aet-169}/AAAAMMDD-HHMMSS-id` (UTC). A retenção global mantém os dez lotes concluídos mais recentes entre todos os grupos, além dos incompletos e dos fixados com um arquivo `.keep` na raiz do lote. Ao terminar, os logs de sessões com retirada confirmada ficam no diretório do caso, ao lado de `stdout.log`. Os caminhos brutos do stdout registram a localização no momento da execução. O replay visual procura antes a cópia arquivada. Instalações, credenciais, referências e caches ficam fora da rotação. Para importar resultados antigos com o laboratório parado, executar `python3 tests/support/suite_store.py --migrate`.
+Os lotes ficam em `target/differential/suites/{m00,m05,m06,aet073,aet074,aet082,aet118,aet142,aet-169}/AAAAMMDD-HHMMSS-id` (UTC). A retenção global mantém os dez lotes concluídos mais recentes entre todos os grupos e as dez sessões avulsas mais novas. Um lote sem fim registrado sai depois de um dia parado. Ao terminar, os logs de sessões com retirada confirmada ficam no diretório do caso, ao lado de `stdout.log`. Os caminhos brutos do stdout registram a localização no momento da execução. O replay visual procura antes a cópia arquivada. Insumos, instalações do laboratório e referências ficam em [essentials](../../essentials/README.md). Para importar resultados antigos com o laboratório parado, executar `python3 tests/support/suite_store.py --migrate`.
 
 [Janelas em QuickCore](../../tasks/142-janelas.md#janelas-em-quickcore--22122026) · `python3 tests/differential/window_campaign.py [scroll|text|pair|burst]` dirige janelas reais de Input e Layout pelo roteiro do apresentador, num HOME descartável. Exige o binário com `counter-audit`, a tela desbloqueada e o Mac parado. Não é comparação com o Android.
 
@@ -39,13 +39,13 @@ O resultado estruturado fica em `target/differential/resultado.json`, e `--save 
 
 `art-macos.sh` compara a fronteira do ART original no runner convencional com o DEX interpretado na referência. `art-low4g.sh` compara o pedido isolado de endereço baixo. `art-layout-macos.sh` executa os controles locais do layout de 8 GiB e oferece uma execução separada com provisionamento Apple. Os resultados do ART e do layout são registrados separadamente dos indicadores da suíte de ELF. [AET-023](../../tasks/023-dex-interpretado.md) · [Layout e provisionamento](../../docs/research/art-layout-macos.md)
 
-`art-high-heap.sh` executa a baseline de CPU e memória da arena alta no Mac e guarda `macos.tsv` e `timings.tsv` em `target/differential/art/high-heap`. `art-reference.sh memory` mede memória e GC com o ART original no Android de referência. São provas distintas da suite de compatibilidade ELF e da execução do DEX no Mac. [Baseline da arena alta](../../docs/engineering/baseline-heap-art.md)
+`art-high-heap.sh` executa a baseline de CPU e memória da arena alta no Mac e guarda `macos.tsv` e `timings.tsv` em `essentials/art/high-heap`. `art-reference.sh memory` mede memória e GC com o ART original no Android de referência. São provas distintas da suite de compatibilidade ELF e da execução do DEX no Mac. [Baseline da arena alta](../../docs/engineering/baseline-heap-art.md)
 
 `art-reference-component.sh` aplica os patches do ART em fontes pinadas, testa o mesmo ELF de arena e referências no Aether e na referência e arquiva a desmontagem do decoder. O segundo ELF instancia os bitmaps do LOS com `SpaceBitmap` e `MemMap` reais na base da arena, exercita os consumidores do GC e roda nos dois ambientes pelo perfil `art-bitmap`. `art-reference.sh references` produz o oráculo DEX do ART original para campos, arrays, primitivas, CAS e raízes após GC. [AET-023](../../tasks/023-dex-interpretado.md)
 
 `art-high-heap-apex.py` verifica o export Colab, extrai e audita a APEX e prepara um snapshot experimental. Aceita os exports cujos hashes estão registrados. Com `--run`, executa as cinco fixtures com o loader padrão e repete `references`, `barriers` e `memory` com `-Xgc:SS,preverify,postverify`. `--compare` valida DexProbe, a saída gerenciada, as coletas explícitas, a recuperação do LOS e o heap verificado contra `art-reference.sh`. `art-reference.sh barriers` produz o oráculo de barreiras em cinco coletas. `art-high-heap-bench.py` mede CPU, memória e GC no Aether, na mesma variante no emulador com SemiSpace e no ART original com CMC. Registra as métricas sem equivalência direta separadamente. [Resultado](resultados/aet-023-apex-0004.json) `art-procfs.sh` executa o mesmo ELF Bionic nos dois ambientes para comparar ProcFS, TLS e threads. `art-procfs.sh memory` verifica separadamente RSS convidado, pico amostrado, páginas privadas, recuperação e os contratos de descritores usados pelo DEX. [Memória convidada](../../tasks/023-dex-interpretado.md#procfs-de-memória) [Procedimento da AET-023](../../tasks/023-dex-interpretado.md#reproduzir-o-recorte)
 
-`art-clock.sh` correlaciona o `svc` observado no DEX Probe com o mapa do vDSO e compara a consulta de CPU com o fallback do Bionic no Aether. O oráculo exige retorno, `EFAULT`, avanço do relógio, sentinelas e SIGSEGV retomado entre chamadas. Os resultados ficam em `target/differential/aet-019`, separados dos contadores de ELF. [AET-019](../../tasks/019-syscall-direta.md)
+`art-clock.sh` correlaciona o `svc` observado no DEX Probe com o mapa do vDSO e compara a consulta de CPU com o fallback do Bionic no Aether. O oráculo exige retorno, `EFAULT`, avanço do relógio, sentinelas e SIGSEGV retomado entre chamadas. Os resultados ficam em `essentials/probes/clock`, separados dos contadores de ELF. [AET-019](../../tasks/019-syscall-direta.md)
 
 `tests/differential/clock-bench.sh` confere o SHA-256 da fixture de relógios nos dois ambientes, mede o mesmo laço de chamadas com um controle sem consultas e verifica os resultados gravados para os relógios Linux 0, 1, 2, 3, 6 e 7. A consulta a identificadores inválidos exige `EINVAL` nos dois ambientes. Uma syscall fora do contrato confirma o diagnóstico do Aether. `--host-only` executa o controle no Aether com o emulador encerrado. Os dados ficam em `target/differential/aet-096`. [AET-096](../../tasks/096-clock-gettime.md)
 
@@ -105,7 +105,7 @@ Para disponibilizar um checkout AOSP verificado a partir do armazém:
 ```sh
 python3 tests/support/artifacts.py checkout --branch android-15.0.0_r1 \
   --url https://android.googlesource.com/platform/system/core --rev "$revisao" \
-  target/differential/aet-029/upstream/system-core
+  essentials/android/upstream/system-core
 ```
 
 Os comandos `measure`, `dedup` e `compress` medem e compactam o armazenamento sem mudar caminhos nem bytes. [Auditoria e execução](../../docs/research/armazenamento/README.md)
@@ -145,21 +145,21 @@ Para inventariar as chamadas do Activity Probe no Android de 16 KiB, use `tests/
 
 `python3 -B tests/differential/managed-probes.py hidden-api --logs <pasta nova>` compara o acesso de um DEX de aplicação às listas de API oculta, com a política e o target SDK em cinco combinações. O caso `target-36` tem divergência conhecida e declarada no Aether. [AET-170](../../tasks/evidencias/170/api-oculta.md)
 
-Para repetir o Binder Probe, use `python3 tests/differential/managed-probes.py binder --trace-android --trace-aether --host-timeout 8 --logs target/differential/managed-probes/binder-check`. `--trace-android` usa o `strace` da imagem de referência. O harness usa o namespace da fixture para expor o SONAME público confirmado no Android e conserva os logs se um processo atingir o timeout.
+Para repetir o Binder Probe, use `python3 tests/differential/managed-probes.py binder --trace-android --trace-aether --host-timeout 8 --logs essentials/probes/managed/binder-check`. `--trace-android` usa o `strace` da imagem de referência. O harness usa o namespace da fixture para expor o SONAME público confirmado no Android e conserva os logs se um processo atingir o timeout.
 
 Depois de preparar os artefatos na referência, `--host-only` permite repetir a prova com o emulador encerrado. Use `--trace-aether` e outro diretório de saída. O harness confere os hashes do DEX e do ELF já preparados. Durante a espera, amostre o PID indicado pelo `nativeloader` com `/usr/bin/sample PID 1 10 -file worker.sample.txt`. Correlacione os PCs da amostra com os mapeamentos `mmap RX` do mesmo trace, o deslocamento no arquivo e o `p_vaddr` do segmento executável obtido com `llvm-readelf -lW`. [Diagnóstico](../../tasks/029-binder-transacao.md#localização-do-timeout)
 
-Com a referência ainda ativa, use `python3 tests/differential/art-assets.py --project-properties target/differential/aet-029/properties-copy` para capturar bytes e posse das áreas de leitura numa cópia separada da APEX 0004. Execute `python3 tests/differential/managed-probes.py properties --android-snapshot target/differential/aet-029/properties-copy --logs target/differential/aet-029/properties-check` para comparar a leitura pelo callback do Bionic. O mesmo `--android-snapshot` também pode ser usado na repetição do Binder. A captura preserva o snapshot original e não inclui o contexto de prontidão do Service Manager.
+Com a referência ainda ativa, use `python3 tests/differential/art-assets.py --project-properties essentials/android/properties-copy` para capturar bytes e posse das áreas de leitura numa cópia separada da APEX 0004. Execute `python3 tests/differential/managed-probes.py properties --android-snapshot essentials/android/properties-copy --logs essentials/android/properties-check` para comparar a leitura pelo callback do Bionic. O mesmo `--android-snapshot` também pode ser usado na repetição do Binder. A captura preserva o snapshot original e não inclui o contexto de prontidão do Service Manager.
 
 Para a prova de publicação, prepare `debug.aether.publication=before` no emulador de referência antes da captura e execute o Properties Probe com `--publication`. O harness usa `adb shell setprop` só no caso Android e limpa a chave temporária ao final. No Aether, cria uma cópia privada dos recursos no diretório de evidências, usa o publicador host e exige o despertar da espera da propriedade e da espera global. Para repetições com o emulador desligado, use a mesma base com `--host-only --publication` e um diretório novo de evidências.
 
 ```sh
 serial=$(tests/differential/reference.sh serial)
 "$HOME/Library/Android/sdk/platform-tools/adb" -s "$serial" shell setprop debug.aether.publication before
-python3 tests/differential/art-assets.py --project-properties target/differential/aet-029/publication-base
+python3 tests/differential/art-assets.py --project-properties essentials/android/publication-base
 python3 tests/differential/managed-probes.py properties --publication \
-  --android-snapshot target/differential/aet-029/publication-base \
-  --logs target/differential/aet-029/publication-check
+  --android-snapshot essentials/android/publication-base \
+  --logs essentials/android/publication-check
 ```
 
 Execute `tests/fixtures/binder-uapi/build.sh --surface` e `python3 tests/differential/binder-domain.py --surface-compositor <áreas-de-propriedades> --logs <diretório>` para provar o compositor Binder privado. O mesmo ELF aceita `surface-connection` no Android de referência. No Aether a prova verifica também a atualização real após revogação, o encerramento do listener e a recusa de uma conexão para o papel shell. [AET-030](../../tasks/030-inicializacao-sessao.md#compositor-binder-headless)
@@ -170,21 +170,21 @@ O controle do compositor abre dois receptores de VSync, mede o tempo até o puls
 
 `python3 tests/differential/socketpair.py --logs target/differential/socketpair-run` compila a mesma sonda ELF com o NDK r28c, confere seu hash no AVD e executa a sonda nos dois ambientes. Prepare os insumos ART e Bionic da [prova M03](#jni-nativo-do-systemserver) e use um diretório novo de logs. A sonda grava stdout, stderr e código de saída para cada lado e exige o mesmo oráculo. O Aether também precisa negar a transferência do descritor de saída do processo.
 
-Execute `python3 tests/differential/unix-stream.py --logs target/differential/aet-029/unix-check` para comparar o contrato de dados e espera cancelável de um socket Unix de stream com o mesmo ELF de 16 KiB. A prova host usa um servidor nativo e concede um descritor conectado ao worker. Outra thread fecha a ponta de escrita do pipe e o leitor recebe `POLLHUP` numa espera sem prazo. O mesmo ELF confere o estado de um socket desconectado após `shutdown`, os erros de descritor e direção, e o fechamento de escrita de um stream conectado com resposta ainda legível. `--host-only` repete esse cenário com o emulador encerrado. [Resultados](../../tasks/029-binder-transacao.md#espera-cancelável-do-transporte)
+Execute `python3 tests/differential/unix-stream.py --logs essentials/android/unix-check` para comparar o contrato de dados e espera cancelável de um socket Unix de stream com o mesmo ELF de 16 KiB. A prova host usa um servidor nativo e concede um descritor conectado ao worker. Outra thread fecha a ponta de escrita do pipe e o leitor recebe `POLLHUP` numa espera sem prazo. O mesmo ELF confere o estado de um socket desconectado após `shutdown`, os erros de descritor e direção, e o fechamento de escrita de um stream conectado com resposta ainda legível. `--host-only` repete esse cenário com o emulador encerrado. [Resultados](../../tasks/029-binder-transacao.md#espera-cancelável-do-transporte)
 
-Para testar Hello, Counter, Input e Layout, use `python3 tests/differential/visual-probes.py --output target/differential/visual-probes/reference-check`. O harness gera e assina os APKs de teste, guarda imagens e hierarquias da UI e remove os pacotes que instalou. A troca entre tarefas do mesmo Counter na referência Android fornece o oráculo de estado. O isolamento entre workers e janelas no Aether tem uma prova separada no M06. [Evidências](../../tasks/evidencias/069-visual.tsv)
+Para testar Hello, Counter, Input e Layout, use `python3 tests/differential/visual-probes.py --output essentials/probes/visual/reference-check`. O harness gera e assina os APKs de teste, guarda imagens e hierarquias da UI e remove os pacotes que instalou. A troca entre tarefas do mesmo Counter na referência Android fornece o oráculo de estado. O isolamento entre workers e janelas no Aether tem uma prova separada no M06. [Evidências](../../tasks/evidencias/069-visual.tsv)
 
 ### Bootstrap Binder RPC
 
-Prepare o snapshot de bibliotecas do Android de referência usado pela APEX 0004 e o arquivo `libbase-pin.tar.gz` da receita de ART existente. A prova reutiliza a APEX e não recompila o ART. Em `target/differential/aet-029/upstream`, disponibilize os checkouts AOSP da tag `android-15.0.0_r1` dos projetos `platform/frameworks/native`, `platform/system/core` e `platform/system/logging` nos diretórios `frameworks-native`, `system-core` e `system-logging`, respectivamente. O script confere as revisões e os hashes das bibliotecas de link, compila o ELF com o NDK r28c e imprime seu SHA-256.
+Prepare o snapshot de bibliotecas do Android de referência usado pela APEX 0004 e o arquivo `libbase-pin.tar.gz` da receita de ART existente. A prova reutiliza a APEX e não recompila o ART. Em `essentials/android/upstream`, disponibilize os checkouts AOSP da tag `android-15.0.0_r1` dos projetos `platform/frameworks/native`, `platform/system/core` e `platform/system/logging` nos diretórios `frameworks-native`, `system-core` e `system-logging`, respectivamente. O script confere as revisões e os hashes das bibliotecas de link, compila o ELF com o NDK r28c e imprime seu SHA-256.
 
 ```sh
 sh tests/fixtures/binder-rpc/build.sh
 tests/differential/reference.sh start
 tests/differential/reference.sh check
-python3 tests/differential/binder-rpc.py --side android --logs target/differential/aet-029/rpc-android
+python3 tests/differential/binder-rpc.py --side android --logs essentials/android/rpc-android
 tests/differential/reference.sh stop
-python3 tests/differential/binder-rpc.py --side aether --logs target/differential/aet-029/rpc-host
+python3 tests/differential/binder-rpc.py --side aether --logs essentials/android/rpc-host
 ```
 
 Os dois lados conferem a descoberta da raiz, o ping, a resposta da transação, o callback reentrante e a recusa de escrever um handle de uma sessão na outra. Após a chamada one-way e o encerramento remoto, o cliente exige que o `DeathRecipient` upstream seja notificado e que `pingBinder` devolva `DEAD_OBJECT`. A prova host também exige a recusa do PID não admitido no listener. Ambos preservam stdout e stderr brutos de cliente e servidor no diretório de logs. Use um diretório novo a cada execução. [Resultados e limites](../../tasks/029-binder-transacao.md#bootstrap-binder-rpc-entre-dois-workers)
@@ -197,9 +197,9 @@ Com o NDK r28c e o snapshot Bionic do Android de referência já preparados, com
 sh tests/fixtures/binder-uapi/build.sh
 tests/differential/reference.sh start
 tests/differential/reference.sh check
-python3 tests/differential/binder-uapi.py --side android --logs target/differential/aet-029/uapi-android
+python3 tests/differential/binder-uapi.py --side android --logs essentials/android/uapi-android
 tests/differential/reference.sh stop
-python3 tests/differential/binder-uapi.py --side aether --logs target/differential/aet-029/uapi-aether
+python3 tests/differential/binder-uapi.py --side aether --logs essentials/android/uapi-aether
 ```
 
 [Resultados e limites](../../tasks/029-binder-transacao.md#bootstrap-da-uapi-binder)
@@ -212,13 +212,13 @@ Prepare os checkouts do AOSP descritos no [bootstrap RPC](#bootstrap-binder-rpc)
 sh tests/fixtures/binder-rpc/build.sh process-state
 ```
 
-Para a prova de política offline, com o emulador de referência ativo e conferido, capture os dois arquivos nos caminhos abaixo. Use um checkout de `platform/external/selinux` na tag `android-15.0.0_r1`, em `target/differential/aet-029/uapi/source/selinux`. O script confere o pin do código e os hashes dos dois arquivos.
+Para a prova de política offline, com o emulador de referência ativo e conferido, capture os dois arquivos nos caminhos abaixo. Use um checkout de `platform/external/selinux` na tag `android-15.0.0_r1`, em `essentials/android/uapi/source/selinux`. O script confere o pin do código e os hashes dos dois arquivos.
 
 ```sh
-mkdir -p target/differential/aet-029/uapi/source/policy
+mkdir -p essentials/android/uapi/source/policy
 serial=$(tests/differential/reference.sh serial)
-adb -s "$serial" pull /vendor/etc/selinux/precompiled_sepolicy target/differential/aet-029/uapi/source/policy/
-adb -s "$serial" pull /system/etc/selinux/plat_service_contexts target/differential/aet-029/uapi/source/policy/
+adb -s "$serial" pull /vendor/etc/selinux/precompiled_sepolicy essentials/android/uapi/source/policy/
+adb -s "$serial" pull /system/etc/selinux/plat_service_contexts essentials/android/uapi/source/policy/
 adb -s "$serial" shell -T 'getenforce; id -Z; service check activity'
 tests/differential/reference.sh stop
 sh tests/fixtures/binder-uapi/check-policy.sh
@@ -234,7 +234,7 @@ Use a imagem Linux Android de 16 KiB conferida por `reference.lock`, o snapshot 
 
 ```sh
 sh tests/differential/extract-service-manager.sh
-python3 tests/differential/binder-uapi.py --side aether --service-manager --logs target/differential/aet-029/manager-startup
+python3 tests/differential/binder-uapi.py --side aether --service-manager --logs essentials/android/manager-startup
 ```
 
 ### Service Manager com política ativa
@@ -246,7 +246,7 @@ sh tests/differential/capture-binder-selinux.sh
 tests/differential/reference.sh stop
 sh tests/fixtures/binder-uapi/check-policy.sh
 python3 tests/differential/binder-policy.py
-python3 tests/differential/binder-policy.py --service-manager --observe-loop target/differential/aet-029/manager-loop
+python3 tests/differential/binder-policy.py --service-manager --observe-loop essentials/android/manager-loop
 ```
 
 A primeira prova passa por `BINDER_SET_CONTEXT_MGR_EXT` com a política ativa, permissões diferentes e revogação. A segunda acompanha o binário original até o primeiro evento do temporizador e preserva os logs brutos no diretório escolhido. O controle exige que o endpoint de propriedades continue ausente. A variante `--events` de `binder-uapi.py` compara os descritores do Looper, e `--context-busy` confere no Android a recusa de registrar outro gerenciador de contexto.
@@ -257,7 +257,7 @@ Prepare o Service Manager, a projeção SELinux e o avaliador conforme a seção
 
 ```sh
 sh tests/fixtures/binder-uapi/build.sh
-python3 tests/differential/binder-domain.py --logs target/differential/aet-029/shared-context
+python3 tests/differential/binder-domain.py --logs essentials/android/shared-context
 ```
 
 ### Transações e referências Binder
@@ -265,26 +265,26 @@ python3 tests/differential/binder-domain.py --logs target/differential/aet-029/s
 Com os pré-requisitos do contexto compartilhado, use um diretório de logs novo para cada execução. Os controles do Aether usam somente workers locais. O controle do Android usa o mesmo ELF no dispositivo de referência de 16 KiB.
 
 ```sh
-python3 tests/differential/binder-domain.py --manager-lookup --logs target/differential/aet-029/manager-lookup
-python3 tests/differential/binder-domain.py --transfer --logs target/differential/aet-029/three-workers
-python3 tests/differential/binder-domain.py --parcels --logs target/differential/aet-029/parcel-and-death
-python3 tests/differential/binder-domain.py --oneway --logs target/differential/aet-029/oneway
-python3 tests/differential/binder-domain.py --callback --logs target/differential/aet-029/callback
-python3 tests/differential/binder-domain.py --registered-service --logs target/differential/aet-029/registered-service
-python3 tests/differential/binder-domain.py --files --logs target/differential/aet-029/descriptors
-python3 tests/differential/binder-uapi.py --side android --manager-lookup --logs target/differential/aet-029/lookup-reference
+python3 tests/differential/binder-domain.py --manager-lookup --logs essentials/android/manager-lookup
+python3 tests/differential/binder-domain.py --transfer --logs essentials/android/three-workers
+python3 tests/differential/binder-domain.py --parcels --logs essentials/android/parcel-and-death
+python3 tests/differential/binder-domain.py --oneway --logs essentials/android/oneway
+python3 tests/differential/binder-domain.py --callback --logs essentials/android/callback
+python3 tests/differential/binder-domain.py --registered-service --logs essentials/android/registered-service
+python3 tests/differential/binder-domain.py --files --logs essentials/android/descriptors
+python3 tests/differential/binder-uapi.py --side android --manager-lookup --logs essentials/android/lookup-reference
 ```
 
 ### Prontidão e Binder Probe gerenciado
 
-Prepare a projeção de propriedades Android descrita em [AET-029](../../tasks/029-binder-transacao.md#projeção-das-propriedades-android). O harness usa `target/differential/aet-029/property-snapshot` como base somente leitura. Colete, em arquivos separados, as áreas `/dev/__properties__/u:object_r:servicemanager_prop:s0` e `/dev/__properties__/u:object_r:property_service_version_prop:s0` do emulador de referência. Nomeie os arquivos `servicemanager_prop` e `property_service_version_prop`. O harness confere seus hashes e cria duas áreas mutáveis privadas por execução.
+Prepare a projeção de propriedades Android descrita em [AET-029](../../tasks/029-binder-transacao.md#projeção-das-propriedades-android). O harness usa `essentials/android/property-snapshot` como base somente leitura. Colete, em arquivos separados, as áreas `/dev/__properties__/u:object_r:servicemanager_prop:s0` e `/dev/__properties__/u:object_r:property_service_version_prop:s0` do emulador de referência. Nomeie os arquivos `servicemanager_prop` e `property_service_version_prop`. O harness confere seus hashes e cria duas áreas mutáveis privadas por execução.
 
 ```sh
 sh tests/fixtures/binder-uapi/build.sh
-python3 tests/differential/managed-probes.py binder --android-only --trace-android --logs target/differential/binder-reference
-python3 tests/differential/binder-domain.py --readiness "$AETHER_PROPERTY_AREAS" --logs target/differential/aet-029/readiness
-python3 tests/differential/binder-domain.py --managed "$AETHER_PROPERTY_AREAS" --logs target/differential/aet-029/absent-provider
-python3 tests/differential/binder-domain.py --managed-with-provider "$AETHER_PROPERTY_AREAS" --logs target/differential/aet-029/managed-provider
+python3 tests/differential/managed-probes.py binder --android-only --trace-android --logs essentials/references/binder
+python3 tests/differential/binder-domain.py --readiness "$AETHER_PROPERTY_AREAS" --logs essentials/android/readiness
+python3 tests/differential/binder-domain.py --managed "$AETHER_PROPERTY_AREAS" --logs essentials/android/absent-provider
+python3 tests/differential/binder-domain.py --managed-with-provider "$AETHER_PROPERTY_AREAS" --logs essentials/android/managed-provider
 ```
 
 O oráculo positivo coincide com o Android. O provedor local usa a implementação de ping do Binder upstream, em um processo separado e admitido pela política. O controle negativo executa o mesmo cliente sem registrar o provedor. O emulador pode ficar desligado durante a execução dos domínios Aether.
@@ -431,7 +431,7 @@ Para o registro Java original do SystemServer, `activity-runtime-assets.sh` capt
 
 Execute `sh tests/fixtures/system-server/build-native.sh "$AETHER_FRAMEWORK_ASSETS"` depois de preparar os insumos de framework e ART. O controle da captura original usa `--system-server-native stock` junto a `--property-service`; ele verifica o primeiro erro de dependência nativa. O controle `--system-server-native selective` compila e registra a primeira função realmente chamada e verifica o sucesso de carregamento no namespace de plataforma. O processo convidado registra seu próprio resultado do bootstrap.
 
-`sh tests/fixtures/system-server/build-native.sh "$AETHER_FRAMEWORK_ASSETS" hwui-policy` também gera o ELF `target/differential/aet-030/hwui-policy-probe`. Execute-o por ADB na imagem 16 KiB e no driver diferencial com `linux-launch hwui-memory-policy`. O oráculo é `hwui-policy: persistent retention and reversible process policy`. A opção `--system-server-native hwui-policy` registra o setter real e inclui o JAR `service-art.jar` fixado. O controle histórico `--expect-ui-thread-timeout` exige a falha JNI de `android.ui` anterior ao mediador de escalonamento.
+`sh tests/fixtures/system-server/build-native.sh "$AETHER_FRAMEWORK_ASSETS" hwui-policy` também gera o ELF `essentials/session-tools/hwui-policy-probe`. Execute-o por ADB na imagem 16 KiB e no driver diferencial com `linux-launch hwui-memory-policy`. O oráculo é `hwui-policy: persistent retention and reversible process policy`. A opção `--system-server-native hwui-policy` registra o setter real e inclui o JAR `service-art.jar` fixado. O controle histórico `--expect-ui-thread-timeout` exige a falha JNI de `android.ui` anterior ao mediador de escalonamento.
 
 ### Perfil verificado do WindowManager
 
@@ -758,7 +758,7 @@ Compare `framework-probe.py --server-classes` nas duas plataformas. Ao perfil pe
 
 ### NetworkStats seletivo
 
-Com o material do perfil standalone, execute `python3 tests/fixtures/network-stats/build.py "$AETHER_FRAMEWORK_ASSETS"`. A receita usa NDK r28c, o arquivo de headers do WindowManager e cinco fontes do Android 15 r1 conferidos por hash no CAS. Recompila somente o JNI da prova em target/differential/network-stats. A entrada integral permanece no diretório de assets. A opção `--network-stats` exige `--connectivity-service`. Com `--netd`, os observadores verificam o controle privado e a visibilidade Binder no shell, no SystemServer e após a morte do serviço. O preparo inclui o ELF original libframework-connectivity-tiramisu-jni.so do APEX tethering. Use `--window-manager-boundary 'D SystemServerTiming: StartConnectivityService'` para conferir a inicialização de NetworkStats e NetworkPolicy. O harness exige o registro de netstats, o carregamento do JNI pelo namespace do APEX e o término dos dois estágios. Recusa falhas de abertura em nativeBpfFdGet e erros capturados na inicialização de NetworkPolicy. O marcador delimita a entrada em ConnectivityService. Para reproduzir a exceção posterior use `--window-manager-boundary 'DnsResolverServiceManager.getService()'`. Remover apenas `--network-stats` restaura o controle integral com a fronteira da syscall 9.
+Com o material do perfil standalone, execute `python3 tests/fixtures/network-stats/build.py "$AETHER_FRAMEWORK_ASSETS"`. A receita usa NDK r28c, o arquivo de headers do WindowManager e cinco fontes do Android 15 r1 conferidos por hash no CAS. Recompila somente o JNI da prova em essentials/probes/network-stats. A entrada integral permanece no diretório de assets. A opção `--network-stats` exige `--connectivity-service`. Com `--netd`, os observadores verificam o controle privado e a visibilidade Binder no shell, no SystemServer e após a morte do serviço. O preparo inclui o ELF original libframework-connectivity-tiramisu-jni.so do APEX tethering. Use `--window-manager-boundary 'D SystemServerTiming: StartConnectivityService'` para conferir a inicialização de NetworkStats e NetworkPolicy. O harness exige o registro de netstats, o carregamento do JNI pelo namespace do APEX e o término dos dois estágios. Recusa falhas de abertura em nativeBpfFdGet e erros capturados na inicialização de NetworkPolicy. O marcador delimita a entrada em ConnectivityService. Para reproduzir a exceção posterior use `--window-manager-boundary 'DnsResolverServiceManager.getService()'`. Remover apenas `--network-stats` restaura o controle integral com a fronteira da syscall 9.
 
 Com o mesmo perfil de NetworkStats e `--netd`, acrescente `--dnsresolver` e use `--window-manager-boundary 'No connectivity resource package found'`. O diagnóstico exige que o construtor alcance DeviceConfigUtils sem falha na descoberta do resolvedor. O observador system_server verifica o descritor e isAlive. Shell e o observador após a morte de netd não devem encontrar o nó. Sem `--dnsresolver` mantenha o marcador de falha em getService para o controle negativo.
 
@@ -938,7 +938,7 @@ Na instalação do Activity Probe o usuário ainda está bloqueado. Confira o pe
 
 ### Processo da HOME no M05
 
-O perfil de lançamento em sessão reaberta usa o mesmo APK e o cliente Binder da prova de instalação. Para gerar a biblioteca do filho com os insumos da prova de framework e do ART 0004, execute `sh tests/fixtures/framework-probe/build-queue.sh binder-activity target/differential/aet-030-alarm-upstream/assets-clock`. O resultado em `target/differential/framework-probe/libaether_activity_binder_pool.so` inclui o registro original de SharedMemory. O teste em m03 verifica o digest antes da execução. As bibliotecas de SystemServer e do instalador mantêm seus próprios digests.
+O perfil de lançamento em sessão reaberta usa o mesmo APK e o cliente Binder da prova de instalação. Para gerar a biblioteca do filho com os insumos da prova de framework e do ART 0004, execute `sh tests/fixtures/framework-probe/build-queue.sh binder-activity essentials/assets/assets-clock`. O resultado em `essentials/framework/libaether_activity_binder_pool.so` inclui o registro original de SharedMemory. O teste em m03 verifica o digest antes da execução. As bibliotecas de SystemServer e do instalador mantêm seus próprios digests.
 
 Recompile o cliente de shell com `sh tests/differential/activity-probe.sh --installer DIRETORIO SHA256_DO_APK` em um diretório de prova que contenha o APK próprio assinado e o AVD verificado em execução. O cliente confere o certificado antes de consultar a Activity. Quando ela depende do desbloqueio, o cliente exige WaitResult da HOME sem timeout e com tempo válido. Consulta o estado do usuário com intervalo crescente até 1 s por até 45 s mais a última consulta e espera, sem renovar o prazo externo de 60 s. O contador e a duração dessa sondagem são custo do teste. A opção de diagnóstico `AETHER_TEST_OBSERVE_LATE_HOME=1` observa a HOME por até 50 s após a falha do cliente e preserva a reprovação.
 
@@ -950,7 +950,7 @@ O perfil binder-activity também chama o registro original de classes do HWUI qu
 . tests/fixtures/ndk.sh
 python3 tests/fixtures/framework-probe/hwui.py "$ndk_bin/llvm-readelf" \
   target/m05-window-manager/layer-profile \
-  target/differential/aet-030-alarm-upstream/assets-clock |
+  essentials/assets/assets-clock |
   diff -u tests/differential/activity-hwui.lock -
 ```
 
@@ -1040,7 +1040,7 @@ Com o ambiente CE e a fixture assinada já provisionados conforme a receita ante
 ```sh
 AETHER_TEST_MEDIA_JNI=1 AETHER_TEST_ACTIVATION_TRACE=1 \
   sh tests/differential/session-companions.sh \
-  target/differential/references/m05/activity_probe_credential_encrypted \
+  essentials/references/m05/activity_probe_credential_encrypted \
   'D SystemServerTiming: UpdateWatchdogTimeout' reopen \
   target/differential/activity-installer-unlock-030 \
   6b9df64ce8e58022776e63863c0fb9346b14afe7104dad0e6a68c90548a46826 launch
@@ -1074,7 +1074,7 @@ cmp "$ref/activity-probe.apk" "$out/activity-probe.apk"
 "$d8" --min-api 35 --output "$out" "$out/InstallActivityProbe.class"
 shasum -a 256 "$out/classes.dex" "$out/activity-probe.apk"
 export AETHER_TEST_MEDIA_JNI=1 AETHER_TEST_ACTIVATION_TRACE=1
-sh tests/differential/session-companions.sh target/differential/references/m05/activity_probe_credential_encrypted \
+sh tests/differential/session-companions.sh essentials/references/m05/activity_probe_credential_encrypted \
   'D SystemServerTiming: UpdateWatchdogTimeout' reopen "$out" \
   6b9df64ce8e58022776e63863c0fb9346b14afe7104dad0e6a68c90548a46826 launch-app
 ```
@@ -1216,13 +1216,13 @@ PYTHONPATH=target/bench/stage2/elf-tools python3 tests/fixtures/system-server/lo
 cargo test --release --locked --features keystore --test differential --no-run
 caffeinate -i env AETHER_TEST_FIRST_USE=1 AETHER_TEST_LOCAL_CODECS=1 \
   python3 tests/differential/startup_lab.py target/direct-local.jsonl --pairs 2 \
-  --direct target/differential/references/m05/activity_probe_credential_encrypted target/differential/activity-installer-qgk-030
+  --direct essentials/references/m05/activity_probe_credential_encrypted target/differential/activity-installer-qgk-030
 ```
 
 Em modo direto cada repetição executa um comando. Para a referência remota retirar AETHER_TEST_LOCAL_CODECS e mudar o nome de saída. Retirar AETHER_TEST_FIRST_USE para medir sem o observador Binder. Conservar os resultados com falha. Uma sessão sem retirada de prontidão não tem intervalo final para startup_breakdown.py. Comparar os controles originais de HOME no volume próprio. Não misturar tempos com instalação, recompilação ou restauração de outro volume.
 
 Após a inclusão de SyncFence no perfil de Activity, reconstruir o filho com
-`sh tests/fixtures/framework-probe/build-queue.sh binder-activity target/differential/aet-030-alarm-upstream/assets-clock`.
+`sh tests/fixtures/framework-probe/build-queue.sh binder-activity essentials/assets/assets-clock`.
 O SHA-256 esperado é `b575847fa013759248ab77b179deaa6a97f3e4e8b8f79b0d619fe81f173d624e`.
 O veredicto direto também exige ausência de falha de entrega da conclusão, morte de android.anim e exceção de layout. [Transações sem buffer](../../tasks/119-substituicao-seletiva-componentes.md#conclusão-sem-buffer).
 
@@ -1235,7 +1235,7 @@ Após compilar o DEX direto e o driver release, usar o comando do laboratório a
 ```sh
 export AETHER_TEST_MEDIA_JNI=1 AETHER_TEST_ACTIVATION_TRACE=1 AETHER_TEST_NO_WALLPAPER=1
 export AETHER_TEST_PREPARE_AUDIO=1 AETHER_TEST_NO_MEDIA_METRICS=1 AETHER_TEST_LOCAL_CODECS=1
-sh tests/differential/session-companions.sh target/differential/m05-close-b \
+sh tests/differential/session-companions.sh essentials/volumes/m05-close-b \
   'D SystemServerTiming: UpdateWatchdogTimeout' reopen target/differential/activity-installer-qgk-030 \
   6b9df64ce8e58022776e63863c0fb9346b14afe7104dad0e6a68c90548a46826 direct
 ```
@@ -1253,11 +1253,11 @@ Com `aether run ./counter.apk`, a mesma cadeia de admissão usa um volume tempor
 No laboratório provisionado da [prévia](../../tasks/evidencias/069-hello-host.md), preparar também os registros JNI do perfil visual. O servidor usa a receita do WindowManager com o registro original de VelocityTracker após o carregamento do runtime. O worker tem seus próprios IDs de MotionEvent e KeyEvent. Preservar os artefatos headless.
 
 ```sh
-libs=target/differential/aet-030-alarm-upstream/assets-clock
+libs=essentials/assets/assets-clock
 sh tests/fixtures/framework-probe/build-queue.sh binder-visual-worker "$libs"
-python3 tests/differential/link-window-manager.py target/differential/framework-probe/libandroid_servers-visual.so --audio-policy "$libs" --visual
+python3 tests/differential/link-window-manager.py essentials/framework/libandroid_servers-visual.so --audio-policy "$libs" --visual
 sh tests/fixtures/framework-probe/build-direct.sh visual
-target/release/aether activity run m06-counter-ba0a56b8ac target/differential/visual-probes/ref-m05-close4/counter.apk --hold 20
+target/release/aether activity run m06-counter-ba0a56b8ac essentials/probes/visual/ref-m05-close4/counter.apk --hold 20
 ```
 
 Conferir [origem dos quadros e entrada](../../tasks/evidencias/033-counter-host.md) nos logs de cada sessão. A confirmação de finish e a sobrevivência do WindowAnimator são verificações distintas.

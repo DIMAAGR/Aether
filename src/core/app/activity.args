@@ -1,5 +1,5 @@
---system-server-bootstrap target/differential/aet-030-storage/property-areas
---framework-assets target/differential/aet-030-alarm-upstream/assets-clock
+--system-server-bootstrap essentials/properties/property-areas
+--framework-assets essentials/assets/assets-clock
 --property-service
 --system-server-native package-abi
 --system-server-no-trace

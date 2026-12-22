@@ -10,7 +10,7 @@ import sys
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[2]
-REF = ROOT / "target/differential/visual-probes/ref-m05-close5"
+REF = ROOT / "essentials/probes/visual/ref-m05-close5"
 
 
 def reference(name):

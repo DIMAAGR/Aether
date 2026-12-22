@@ -5,13 +5,13 @@ cd "$(dirname "$0")/../../.."
 . tests/fixtures/ndk.sh
 
 work=target/differential/aet-030-input-upstream
-native=target/differential/aet-029/upstream/frameworks-native
-core=target/differential/aet-029/upstream/system-core
-log=target/differential/aet-029/upstream/system-logging
+native=essentials/android/upstream/frameworks-native
+core=essentials/android/upstream/system-core
+log=essentials/android/upstream/system-logging
 base=target/differential/aet-030-hint-upstream/libbase
-images=target/differential/art/high-heap-apex/files/system/lib64
+images=essentials/art/high-heap-apex/files/system/lib64
 gui=target/differential/aet-030-sensor-upstream/assets/libgui.so
-libcxx=target/differential/bionic/files/system/lib64/libc++.so
+libcxx=essentials/bionic/files/system/lib64/libc++.so
 
 test "$(git -C "$native" rev-parse HEAD)" = f7274fca5e36082674740bc6c976f73c4578d009
 printf '%s  %s\n' \
@@ -28,7 +28,7 @@ printf '%s  %s\n' \
     -I"$native/libs/binder/ndk/include_cpp" -I"$core/libutils/include" \
     -I"$core/libutils/binder/include" -I"$core/libcutils/include" -I"$core/libsystem/include" \
     -I"$log/liblog/include" -I"$base/include" \
-    -Itarget/differential/aet-030/native-server/power-stats-headers \
+    -Iessentials/session-tools/native-server/power-stats-headers \
     -c tests/fixtures/system-server/vsync_reference.cpp -o "$work/vsync_reference.o"
 "$ndk_bin/clang++" --target=aarch64-linux-android35 -nostdlib++ -pie \
     -Wl,-z,now,-z,max-page-size=16384,--build-id=sha1 \
