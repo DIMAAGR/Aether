@@ -140,6 +140,7 @@ struct Orders {
     window: Option<File>,
     /// The launcher waits for the first frame to be told on standard output.
     announce: bool,
+    presented: bool,
 }
 
 impl Orders {
@@ -161,6 +162,7 @@ impl Orders {
             notices,
             window: Some(write.into()),
             announce,
+            presented: false,
         };
         Ok((orders, read.into()))
     }
@@ -365,6 +367,7 @@ fn observe(
         match control(&packet, pid, presented)? {
             Control::Presented => {
                 presented = true;
+                orders.presented = true;
                 if orders.announce {
                     // Presentation is already confirmed. The Dock hint is advisory.
                     let mut pipe = io::stdout().lock();
@@ -442,7 +445,18 @@ pub(in super::super::super) fn show(
                         hold.seconds(),
                         guest,
                         orders,
-                    )?;
+                    )
+                    .map_err(|error| match error.kind() {
+                        // The app was on screen and its channels closed.
+                        io::ErrorKind::NotConnected
+                        | io::ErrorKind::UnexpectedEof
+                        | io::ErrorKind::BrokenPipe
+                            if orders.presented =>
+                        {
+                            io::Error::new(io::ErrorKind::NotConnected, GONE)
+                        }
+                        _ => error,
+                    })?;
                     if let Some(record) = hold.record() {
                         record.idle();
                     }
@@ -463,7 +477,7 @@ pub(in super::super::super) fn show(
         };
         supervision_result(logs, result, presented)
     })
-    .and_then(|()| diagnostics::check_direct(logs));
+    .and_then(|end| diagnostics::check_direct(logs, end));
     if result.is_err() {
         // Advisory only. Never replace a supervision or ADR 084 failure.
         let _ = diagnostics::report_stack(logs, app.package());
@@ -474,13 +488,27 @@ pub(in super::super::super) fn show(
     result
 }
 
+/// The window lost an app that it had already shown.
+const GONE: &str = "o app saiu com a janela aberta";
+
 // Both supervisors have joined. Preserve both errors when withdrawal
 // propagates across their channel; either one alone can hide its cause.
 fn supervision_result(
     logs: &Path,
     domain: io::Result<()>,
     window: io::Result<()>,
-) -> io::Result<()> {
+) -> io::Result<diagnostics::End> {
+    // Android closes the window of a process that ends itself, without a
+    // notice. An uncaught exception ends the process the same way, but the
+    // window reports it, and `check_direct` still reads the logs. An app that
+    // leaves before its first frame has not opened: that stays a failure.
+    if let (Err(domain), Err(window)) = (&domain, &window)
+        && domain.to_string() == app_worker::ENDED
+        && window.to_string() == GONE
+    {
+        eprintln!("supervisor: {}", app_worker::ENDED);
+        return Ok(diagnostics::End::Departed);
+    }
     // A crash of the app explains the closed channels. The log keeps both.
     let crash = window
         .as_ref()
@@ -492,7 +520,7 @@ fn supervision_result(
             text.starts_with(app_worker::KILLED).then_some(text)
         });
     let failure = match (domain, window) {
-        (Ok(()), Ok(())) => return Ok(()),
+        (Ok(()), Ok(())) => return Ok(diagnostics::End::Drained),
         (Err(error), Ok(())) => io::Error::new(error.kind(), format!("domínio: {error}")),
         (Ok(()), Err(error)) => io::Error::new(error.kind(), format!("apresentador: {error}")),
         (Err(domain), Err(window)) => io::Error::new(
@@ -525,7 +553,19 @@ mod tests {
         let temp = &scratch.work;
         std::fs::create_dir(temp)?;
         assert!(supervision_result(temp, Ok(()), Ok(())).is_ok());
+        let lost = |text: &str| Err(io::Error::new(io::ErrorKind::NotConnected, text));
+        assert!(supervision_result(temp, lost(app_worker::ENDED), lost(GONE)).is_ok());
         assert!(!temp.join("supervision.stderr").exists());
+        for (domain, window) in [
+            (app_worker::ENDED, "antes do primeiro quadro"),
+            ("canal fechado", GONE),
+            (app_worker::KILLED, GONE),
+        ] {
+            assert!(supervision_result(temp, lost(domain), lost(window)).is_err());
+        }
+        let failed = Err(io::Error::other(diagnostics::GuestLog::UNCAUGHT));
+        assert!(supervision_result(temp, lost(app_worker::ENDED), failed).is_err());
+        std::fs::remove_file(temp.join("supervision.stderr"))?;
         let failure = supervision_result(
             temp,
             Err(io::Error::new(io::ErrorKind::ResourceBusy, "transfer")),

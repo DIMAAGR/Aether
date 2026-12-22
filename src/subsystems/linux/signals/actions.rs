@@ -196,6 +196,28 @@ pub(in crate::subsystems::linux) fn tgkill(args: [u64; 6]) -> Result<i64, Pendin
 /// kill(2) of an app process. Linux refuses a signal to a process of
 /// another uid without CAP_KILL, which no app holds. The session hides
 /// whether such a process exists. Signal 0 to itself only probes.
+/// What a signal an app sends to its own process does.
+#[derive(Debug, PartialEq)]
+enum OwnSignal {
+    End,
+    Ignored,
+    Unsupported,
+}
+
+fn own_signal(signal: u64, handler: u64) -> OwnSignal {
+    const DEFAULT: u64 = 0;
+    const IGNORE: u64 = 1;
+    match (signal, handler) {
+        // SIGKILL has no handler. Process.killProcess sends it.
+        (9, _) | (1 | 2 | 13 | 14 | 15, DEFAULT) => OwnSignal::End,
+        (19, _) => OwnSignal::Unsupported,
+        (17 | 18 | 23 | 28, DEFAULT) | (1..=31, IGNORE) => OwnSignal::Ignored,
+        // A handler needs the choice of a guest thread that accepts it, and
+        // the default of the others is a crash with a core dump or a stop.
+        _ => OwnSignal::Unsupported,
+    }
+}
+
 pub(in crate::subsystems::linux) fn kill(args: [u64; 6], app: bool) -> Result<i64, Pending> {
     let [pid, signal, ..] = args;
     let pid = pid as i32;
@@ -207,6 +229,17 @@ pub(in crate::subsystems::linux) fn kill(args: [u64; 6], app: bool) -> Result<i6
     }
     if app && pid > 0 && pid != crate::platforms::process::pid() {
         return Ok(-1); // EPERM
+    }
+    if app && pid == crate::platforms::process::pid() {
+        match own_signal(signal, ACTIONS[signal as usize - 1].load().handler) {
+            OwnSignal::Ignored => return Ok(0),
+            OwnSignal::Unsupported => {}
+            OwnSignal::End => {
+                eprintln!("linux: the app ended its own process, signal={signal}");
+                // The supervisor reads 0 as an end that the app asked for.
+                crate::platforms::process::exit_worker(0);
+            }
+        }
     }
     // SystemServer and the other workers: every process is its own worker,
     // and the supervisor owns its lifetime. No worker holds CAP_KILL over
@@ -261,7 +294,7 @@ pub(in crate::subsystems::linux) fn sigtimedwait(args: [u64; 6]) -> Result<i64, 
 
 #[cfg(test)]
 mod kill_tests {
-    use super::{kill, tgkill};
+    use super::{OwnSignal, kill, own_signal, tgkill};
 
     #[test]
     fn a_real_time_signal_without_darwin_equivalent_is_refused_like_a_full_queue() {
@@ -279,9 +312,24 @@ mod kill_tests {
         assert_eq!(kill([own + 1, 0, 0, 0, 0, 0], true), Ok(-1));
         assert_eq!(kill([1, 9, 0, 0, 0, 0], true), Ok(-1));
         assert_eq!(kill([1, 65, 0, 0, 0, 0], true), Ok(-22));
-        // Process groups, own signals and system processes stay outside the profile.
+        // Process groups and system processes stay outside the profile.
         assert!(kill([0, 9, 0, 0, 0, 0], true).is_err());
-        assert!(kill([own, 9, 0, 0, 0, 0], true).is_err());
+        assert!(kill([own, 6, 0, 0, 0, 0], true).is_err());
+        assert_eq!(kill([own, 17, 0, 0, 0, 0], true), Ok(0));
+    }
+
+    #[test]
+    fn an_app_ends_itself_only_by_a_signal_that_is_no_crash() {
+        for handler in [0, 1, 0x7000] {
+            assert_eq!(own_signal(9, handler), OwnSignal::End);
+            assert_eq!(own_signal(19, handler), OwnSignal::Unsupported);
+        }
+        assert_eq!(own_signal(15, 0), OwnSignal::End);
+        assert_eq!(own_signal(15, 1), OwnSignal::Ignored);
+        assert_eq!(own_signal(15, 0x7000), OwnSignal::Unsupported);
+        for crash in [3, 4, 5, 6, 7, 8, 11, 31] {
+            assert_eq!(own_signal(crash, 0), OwnSignal::Unsupported);
+        }
     }
 
     #[test]

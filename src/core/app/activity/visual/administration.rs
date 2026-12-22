@@ -88,6 +88,13 @@ fn data(dir: &File) -> io::Result<Usage> {
     Ok(usage)
 }
 
+fn listening_at(place: &Path) -> io::Result<bool> {
+    match package_cache::directory(place) {
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(false),
+        other => session_control::listening(&other?),
+    }
+}
+
 fn describe(parent: &File, name: &str) -> io::Result<InstalledApp> {
     let dir = locate(parent, name)?;
     let mut all = Usage::default();
@@ -101,10 +108,15 @@ fn describe(parent: &File, name: &str) -> io::Result<InstalledApp> {
         }
         Err(e) => return Err(e),
     };
-    let open = match files::open_directory(&dir, b"runtime") {
+    let mut open = match files::open_directory(&dir, b"runtime") {
         Err(e) if e.kind() == ErrorKind::NotFound => false,
         other => session_control::listening(&other?)?,
     };
+    // Without data of its own, the container opens the volume from before it,
+    // as `installed` decides.
+    if state == Installation::Container {
+        open |= listening_at(&super::super::laboratory().join(format!("installed-{name}")))?;
+    }
     let opened_at = files::attribute(&dir, OPENED)?
         .and_then(|value| String::from_utf8(value).ok()?.parse().ok());
     Ok(InstalledApp {

@@ -12,6 +12,7 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.os.Bundle;
+import android.os.Process;
 import android.view.MotionEvent;
 import android.view.View;
 import android.widget.Toast;
@@ -20,7 +21,8 @@ import android.widget.Toast;
  * Shows where its own picture ends and asks for the two messages a user sees outside the app's views.
  *
  * <p>Four colored marks touch the corners, a one pixel ruler crosses the picture and the text says the size and
- * density Android gave. The three bands below are the controls: toast, notification, cancel.
+ * density Android gave. The three bands below are the controls: toast, notification, cancel. The text above them is
+ * four more, from left to right: kill the own process, exit, throw, abort.
  */
 public final class SystemUiActivity extends Activity {
     private static final int MARK = 60;
@@ -46,6 +48,18 @@ public final class SystemUiActivity extends Activity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         say(intent.getStringExtra("from"));
+    }
+
+    private void leave(int way) {
+        if (way == 0) {
+            Process.killProcess(Process.myPid());
+        } else if (way == 1) {
+            System.exit(0);
+        } else if (way == 2) {
+            throw new IllegalStateException("asked by the fixture");
+        } else {
+            Process.sendSignal(Process.myPid(), 6);
+        }
     }
 
     private void say(String what) {
@@ -132,6 +146,9 @@ public final class SystemUiActivity extends Activity {
         @Override
         public boolean onTouchEvent(MotionEvent touch) {
             if (touch.getActionMasked() == MotionEvent.ACTION_UP) {
+                if (touch.getY() < getHeight() * 0.35f) {
+                    leave((int) (touch.getX() * 4 / getWidth()));
+                }
                 for (int i = 0; i < 3; i++) {
                     if (touch.getY() >= band(i) && touch.getY() < band(i) + getHeight() * 0.15f) {
                         press(i);

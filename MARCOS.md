@@ -6,7 +6,7 @@ O percentual de um marco é a fração das tarefas listadas para ele no [roadmap
 
 **Marco atual: M07 · Instalação e navegação local** — 17% (5 de 29 tarefas)
 
-Desenvolvimento do marco atual: 206 de 262 subtarefas marcadas (79%). Uma tarefa só conta como concluída depois da validação em lote e do aceite dos critérios, por isso os dois números diferem.
+Desenvolvimento do marco atual: 207 de 262 subtarefas marcadas (79%). Uma tarefa só conta como concluída depois da validação em lote e do aceite dos critérios, por isso os dois números diferem.
 
 | Marco | Progresso | Concluídas |
 | --- | --- | --- |
@@ -102,7 +102,7 @@ Desenvolvimento do marco atual: 206 de 262 subtarefas marcadas (79%). Uma tarefa
 
 ## M07 · Instalação e navegação local · 17%
 
-Subtarefas marcadas: 206 de 262 (79%).
+Subtarefas marcadas: 207 de 262 (79%).
 
 [ADR 092](docs/decisions/decisoes.md#adr-092--compatibilidade-e-otimização-por-coorte) · Otimizações e compatibilidade por [coorte](docs/roadmap/coortes-pos-m06.md). Acompanhar o contrato e a validação de cada [sucessora da AET-169](docs/roadmap/decomposicao-169.md).
 
@@ -138,7 +138,7 @@ O encerramento do M07 exige as tarefas e validações do marco e pelo menos [14 
 | [AET-182](tasks/182-configuracoes-android.md) · Aplicativo de configurações dos apps Android no macOS | Em andamento · M07. Janela, registro, CLI e aplicação na abertura entregues. Aviso de permitir ou negar pendente · 12/15 subtarefas | [AET-172](tasks/172-navegacao-local.md) |
 | [AET-183](tasks/183-apps-flutter.md) · Apps Flutter em release no QuickCore | Em andamento · M07 · 0/6 subtarefas | [AET-050](tasks/050-flutter-apk-release.md), [AET-034](tasks/034-graficos-gles.md) |
 | [AET-185](tasks/185-notificacoes-macos.md) · Notificações dos apps Android no macOS | Em andamento · M07. Publicação ao launcher pronta, banner do macOS sem prova · 0/6 subtarefas | [AET-182](tasks/182-configuracoes-android.md), [AET-079](tasks/079-launcher-macos.md) |
-| [AET-186](tasks/186-pasta-essentials.md) · Separar os insumos essenciais dos resultados de teste | Em andamento · M07 · 5/6 subtarefas | [AET-149](tasks/149-confinamento-hospedado.md), [AET-163](tasks/163-contrato-instalacoes.md) |
+| [AET-186](tasks/186-pasta-essentials.md) · Separar os insumos essenciais dos resultados de teste | Em andamento · M07 · 6/6 subtarefas | [AET-149](tasks/149-confinamento-hospedado.md), [AET-163](tasks/163-contrato-instalacoes.md) |
 
 ## M08 · Áudio e reprodução · 0%
 

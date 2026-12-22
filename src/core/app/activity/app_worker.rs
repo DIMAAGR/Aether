@@ -393,6 +393,9 @@ fn memory_limit() -> io::Result<u32> {
 /// The words a killed app is reported with. The kernel ends it at the limit, so
 /// a peak below that has another cause.
 pub(super) const KILLED: &str = "encerrado pelo macOS";
+
+/// `System.exit(0)` or `Process.killProcess` of its own process.
+pub(super) const ENDED: &str = "encerrado pelo próprio aplicativo";
 fn killed(peak: u64, limit: Option<u32>) -> String {
     match limit {
         Some(limit) if peak + 16 >= u64::from(limit) => {
@@ -772,15 +775,19 @@ impl Worker {
         }
     }
 
-    /// The channels close when the app dies. Say so when macOS killed it.
+    /// The channels close when the app dies. Say so when macOS killed it, or
+    /// when the app itself asked to end.
     fn explain(&self, error: io::Error) -> io::Error {
         if error.kind() != io::ErrorKind::NotConnected {
             return error;
         }
-        let Some(peak) = process::killed_peak(&self.child.0, Duration::from_secs(1)) else {
-            return error;
-        };
-        io::Error::new(error.kind(), killed(peak, memory_limit().ok()))
+        match process::ending(&self.child.0, Duration::from_secs(1)) {
+            Some(process::Ending::Killed(Some(peak))) => {
+                io::Error::new(error.kind(), killed(peak, memory_limit().ok()))
+            }
+            Some(process::Ending::Exited(0)) => io::Error::new(error.kind(), ENDED),
+            _ => error,
+        }
     }
 }
 
@@ -899,6 +906,13 @@ mod tests {
             } else {
                 assert_eq!(error.to_string(), plain);
             }
+        }
+        for (code, ended) in [("0", true), ("3", false)] {
+            let mut own = sleeper(12);
+            own.command = Command::new("/bin/sh");
+            own.command.args(["-c", &format!("exit {code}")]);
+            let error = own.spawn()?.explain(lost());
+            assert_eq!(error.to_string() == ENDED, ended, "{code}: {error}");
         }
         assert!(killed(2048, Some(2048)).contains("limite de 2048 MB"));
         assert!(killed(100, Some(2048)).contains("pico de 100 MB"));

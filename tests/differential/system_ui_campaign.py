@@ -83,6 +83,31 @@ def notify(out):
     checked("toast shown" not in preview, "the app answered with a toast")
 
 
+def leave(out):
+    """An app that ends its own process closes in order and opens again. A crash stays a failure."""
+    ways = [("kill", 135, 0), ("exit", 405, 0), ("throw", 675, None), ("abort", 945, None), ("kill-again", 135, 0)]
+    with container_campaign.home(out) as user:
+        subprocess.run([ROOT / "tests/fixtures/system-ui-probe/build.sh", out], check=True, capture_output=True)
+        user("install", "--yes", out / "systemui.apk")
+        for name, x, wanted in ways:
+            place = out / name
+            place.mkdir()
+            with window(3, 900):
+                child, log = window_campaign.start(user, "systemui", place, ["wait 1500", f"tap {x} 400", "wait 9000"], NAME)
+                code = child.wait(60)
+            log.seek(0)
+            text = log.read()
+            logs = ROOT / "target/differential" / re.search(r"activity-[0-9a-f]{32}", text)[0]
+            guest = (logs / "activity-probe.stderr").read_text(errors="replace")
+            ordered = "supervisor: encerrado pelo próprio aplicativo" in text
+            print(name, "code", code, "ordered", ordered, logs.name)
+            if wanted == 0:
+                checked(code == 0 and ordered, f"{name}: exit {code}: {text[-600:]}")
+                checked(not window_campaign.FATAL.search(guest), f"{name}: fatal line in {logs.name}")
+            else:
+                checked(code != 0 and not ordered, f"{name}: a crash passed as an ordinary end")
+
+
 if __name__ == "__main__":
     cli = Path(sys.argv[1]).resolve()
     container_campaign.CLI = window_campaign.CLI = cli
@@ -91,6 +116,7 @@ if __name__ == "__main__":
         ("full", "AET-142", "Tela cheia nativa e retorno", full),
         ("shapes", "AET-142", "Proporções alta, quadrada, larga e estreita", shapes),
         ("toast", "AET-185", "Toast dentro da janela", toast),
-        ("notify", "AET-185", "Notificação publicada e retirada", notify))
+        ("notify", "AET-185", "Notificação publicada e retirada", notify),
+        ("leave", "AET-172", "App que encerra o próprio processo", leave))
         if not sys.argv[2:] or label in sys.argv[2:]]
     sys.exit(run(plan, root, workers=1))

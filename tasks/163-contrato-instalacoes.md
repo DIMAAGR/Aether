@@ -23,6 +23,8 @@ As interfaces trocam a descoberta por diretório e habilitam Uninstall, Reset e 
 - `aether reset --preview <pacote>` e `aether uninstall --preview <pacote>` escrevem `operation`, `open` e `loses` (`app` e `data`), sem alterar nada.
 - `aether reset` e `aether uninstall` mostram a perda e perguntam. Sem terminal, exigem `--yes`. Com o app aberto, recusam com código 3.
 
+**Correção de 22/12/2026.** `open` saía `false` para um app sem dados no container, que ainda usa o volume de antes do `.aet`. O Aether Settings lia o app aberto como fechado. A descrição agora olha o mesmo volume que a abertura usa. Conferido no Calculator pelo ícone: `false`, `true` e `false` antes, durante e depois.
+
 **Decisões**
 
 - `aether list apps --json` não muda. Ele lista o registro de admissão, inclusive o que não está instalado.

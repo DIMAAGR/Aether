@@ -592,10 +592,15 @@ Duas rodadas anteriores do roteiro não contam: a janela de teste procurava só 
 
 **Consulta do seletor com objetos.** O seletor que o próprio app monta leva um `IntentSender` nos extras, e o Package Manager recusava qualquer pedido com objetos. `queryIntentActivities` agora lê esse Intent e responde lista vazia quando nenhum filtro do app o atende. As outras consultas continuam recusando objetos. O teste usa um parcel próprio com extras opacos e três controles negativos. Falta repetir a exportação do Converter NOW no app. Entregar o arquivo ao Mac depende da [AET-174](174-documentos-grants.md).
 
-**App que encerra o próprio processo (planejado).** `Process.killProcess(myPid())` chega a `sendSignal`, que não tem registro nativo no worker visual, e `kill` do próprio pid sai como syscall pendente.
+**App que encerra o próprio processo.** `Process.killProcess(myPid())` não tinha registro nativo no worker visual, e `kill` do próprio pid saía como syscall pendente. Agora `sendSignal`, `sendSignalQuiet` e `sendSignalThrows` usam os originais da `libandroid_runtime.so`.
 
-- Esperado no Android: o processo morre sem aviso de falha e a janela some. `SIGTERM` e os demais seguem a ação registrada.
-- Arquivos: `runtime.cpp` (registro original de `sendSignal`, `sendSignalQuiet` e `sendSignalThrows`), `signals/actions.rs::kill`, `app_worker.rs::require_live` e a classificação do fim em `presenter.rs`.
-- O supervisor precisa separar três fins: pedido pelo app (sessão termina em ordem, código 0), morto pelo macOS por memória e queda. O marcador vem do Core, nunca de texto que o app escreve.
-- Negativos: sinal a outro pid devolve `EPERM`, grupo 0 e -1 continuam recusados, `SIGABRT` do app continua sendo falha.
-- Fixture própria com três botões: `killProcess`, `System.exit(0)` e `abort`.
+| Pedido do app | Resultado |
+| --- | --- |
+| `killProcess(myPid())`, `System.exit(0)` ou sinal de término sem tratador | A janela fecha sem aviso e a sessão termina com código 0 |
+| Exceção não capturada ou `SIGABRT` | Continua sendo falha |
+| Sinal a outro pid | `EPERM` |
+
+- O fim só conta como pedido pelo app se o worker saiu com 0, a janela já tinha aparecido e os logs não têm falha fatal. Sair antes do primeiro quadro continua sendo falha de abertura.
+- Prova: caso `leave` de [system_ui_campaign.py](../tests/differential/system_ui_campaign.py), cinco aberturas seguidas da mesma instalação (`20261222-193032-acc8233ef6`, run-20261222-163032.Ym3yOogh). A última abre depois de uma queda.
+- Limites: `System.exit` com valor diferente de 0 ainda aparece como falha. Sinal próprio com tratador do app continua fora do perfil.
+- `libaether_runtime_visual.so` mudou. Refazer com `build.sh visual` em cada worktree que receber este commit.

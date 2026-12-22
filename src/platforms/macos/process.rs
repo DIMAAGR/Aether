@@ -677,11 +677,20 @@ pub(crate) fn limit_memory(command: &mut std::process::Command, megabytes: u32) 
     Ok(())
 }
 
-/// The highest footprint, in megabytes, of a child that SIGKILL ended, or None
-/// when it is alive or ended in another way. The child is not reaped, so the
-/// kernel still answers for this PID and its owner still collects the status.
+/// How a child ended.
 #[cfg(feature = "keystore")]
-pub(crate) fn killed_peak(child: &Child, patience: Duration) -> Option<u64> {
+#[derive(Debug, PartialEq)]
+pub(crate) enum Ending {
+    Exited(i32),
+    /// SIGKILL, with the highest footprint in megabytes when it is known.
+    Killed(Option<u64>),
+}
+
+/// None when the child is alive or another signal ended it. The child is not
+/// reaped, so the kernel still answers for this PID and its owner still
+/// collects the status.
+#[cfg(feature = "keystore")]
+pub(crate) fn ending(child: &Child, patience: Duration) -> Option<Ending> {
     let limit = Instant::now() + patience;
     loop {
         // SAFETY: a zeroed siginfo_t is valid, and waitid writes only into it.
@@ -699,10 +708,11 @@ pub(crate) fn killed_peak(child: &Child, patience: Duration) -> Option<u64> {
             return None;
         }
         if info.si_pid != 0 {
-            if info.si_code != libc::CLD_KILLED || info.si_status != libc::SIGKILL {
-                return None;
+            match info.si_code {
+                libc::CLD_EXITED => return Some(Ending::Exited(info.si_status)),
+                libc::CLD_KILLED if info.si_status == libc::SIGKILL => break,
+                _ => return None,
             }
-            break;
         }
         if Instant::now() >= limit {
             return None;
@@ -711,11 +721,12 @@ pub(crate) fn killed_peak(child: &Child, patience: Duration) -> Option<u64> {
     }
     let mut usage = std::mem::MaybeUninit::<libc::rusage_info_v4>::zeroed();
     // SAFETY: the flavor matches the buffer, which is read only on success.
-    unsafe {
+    let peak = unsafe {
         let pid = child.id() as libc::pid_t;
         (libc::proc_pid_rusage(pid, libc::RUSAGE_INFO_V4, usage.as_mut_ptr().cast()) == 0)
             .then(|| usage.assume_init().ri_lifetime_max_phys_footprint >> 20)
-    }
+    };
+    Some(Ending::Killed(peak))
 }
 
 #[cfg(feature = "keystore")]

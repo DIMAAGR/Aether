@@ -27,7 +27,7 @@ Depois da validação sai o que não é insumo nem lote: volumes das séries `ae
 ## Critérios de conclusão
 
 - [x] Suíte, Clippy e `cargo fmt` limpos com os insumos só no lugar novo. 1169 testes, 0 falhas, 18 ignorados (run-20261222-161315.WuLdkTnK)
-- [ ] Launchers instalados antes da mudança voltam a abrir, com a CLI de `target/release` recompilada
+- [x] Launchers instalados antes da mudança voltam a abrir, com a CLI de `target/release` recompilada por autorização do mantenedor. Calculator e Notes abrem pelo ícone. O Music (`com.ishacker.android.music`) é recusado pelo `targetSdkVersion`, regra que o build 107 já tinha
 - [x] Build da CLI e sessão real abrem app com os caminhos novos. Campanha System UI 4 de 4 (`suites/aet142/20261222-190725-f00a4d75bb`)
 - [x] Bibliotecas de integração do Android recompilam a partir de `essentials/`. As seis saem idênticas byte a byte
 - [x] App com dados do laboratório reabre depois da mudança. Counter, código 0

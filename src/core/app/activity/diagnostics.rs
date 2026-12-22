@@ -535,7 +535,21 @@ fn crash_report_preserves_frames_and_causes_but_not_private_messages() {
     assert!(stack_trace(&b"nonfatal\n"[..]).unwrap().is_empty());
 }
 
-fn check_stream(mut input: impl BufRead, preview: bool) -> io::Result<()> {
+/// How a direct session without an error ended.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum End {
+    Drained,
+    /// The app ended its own process with its window on screen. The session
+    /// stops the window with it, before the window can record its withdrawal.
+    Departed,
+}
+
+#[cfg(test)]
+fn check_stream(input: impl BufRead, preview: bool) -> io::Result<()> {
+    check_ended(input, preview, End::Drained)
+}
+
+fn check_ended(mut input: impl BufRead, preview: bool, end: End) -> io::Result<()> {
     let mut line = Vec::new();
     let mut last = 0u64;
     let mut revoked = false;
@@ -560,6 +574,9 @@ fn check_stream(mut input: impl BufRead, preview: bool) -> io::Result<()> {
         if !preview {
             continue;
         }
+        if end == End::Departed && line.last() != Some(&b'\n') {
+            break; // Stopped while it wrote.
+        }
         if line.starts_with(b"presented=") {
             let (number, time) = std::str::from_utf8(&line[10..])
                 .ok()
@@ -576,28 +593,29 @@ fn check_stream(mut input: impl BufRead, preview: bool) -> io::Result<()> {
         }
         revoked = line == b"revoked\n";
     }
-    if preview && (!revoked || last == 0) {
+    if preview && ((!revoked && end == End::Drained) || last == 0) {
         return Err(io::ErrorKind::UnexpectedEof.into());
     }
     Ok(())
 }
 
-pub(super) fn check_direct(logs: &Path) -> io::Result<()> {
-    check_workers(logs, &["activity-probe.stderr", "preview.stderr"])
+pub(super) fn check_direct(logs: &Path, end: End) -> io::Result<()> {
+    check_workers(logs, &["activity-probe.stderr", "preview.stderr"], end)
 }
 
 pub(super) fn check_managed(logs: &Path) -> io::Result<()> {
     check_workers(
         logs,
         &["activity-probe.stderr", "preview.stderr", "managed.stderr"],
+        End::Drained,
     )
 }
 
 pub(super) fn check_installation(logs: &Path) -> io::Result<()> {
-    check_workers(logs, &[])
+    check_workers(logs, &[], End::Drained)
 }
 
-fn check_workers(logs: &Path, required: &[&str]) -> io::Result<()> {
+fn check_workers(logs: &Path, required: &[&str], end: End) -> io::Result<()> {
     let check = |name: &str, preview| {
         let file = File::options()
             .read(true)
@@ -606,7 +624,7 @@ fn check_workers(logs: &Path, required: &[&str]) -> io::Result<()> {
         if !file.metadata()?.is_file() {
             return Err(io::ErrorKind::InvalidData.into());
         }
-        check_stream(BufReader::new(file), preview)
+        check_ended(BufReader::new(file), preview, end)
             .map_err(|e| io::Error::new(e.kind(), format!("{name} · {e}")))
     };
     for name in required {
@@ -646,6 +664,13 @@ fn first_fatal_diagnostic_keeps_the_category_without_copying_app_messages() {
 #[cfg(test)]
 #[test]
 fn direct_receipts_require_order_and_terminal_revocation() {
+    let departed = |text: &str| check_ended(text.as_bytes(), true, End::Departed);
+    assert!(departed("presented=1 time=2.5\npresented=2 ti").is_ok());
+    assert!(departed("presented=1 time=2.5\nrevoked\n").is_ok());
+    assert!(departed("panel receipt=1\n").is_err());
+    assert!(departed("presented=2 time=2.5\npresented=1 time=3\n").is_err());
+    let fatal = "presented=1 time=2.5\nException in thread \"main\" java.lang.Error: x\n";
+    assert!(departed(fatal).is_err());
     let check = |text: &str| check_stream(text.as_bytes(), true);
     assert!(check("presented=1 time=2.5\npanel receipt=1\npresented=4 time=3\nrevoked\n").is_ok());
     for bad in [
@@ -727,11 +752,11 @@ mod tests {
         let logs = &scratch.work;
         fs::create_dir(logs)?;
         fs::write(logs.join("preview.stdout"), "presented=1 time=1\nrevoked\n")?;
-        assert!(check_direct(logs).is_err());
+        assert!(check_direct(logs, End::Drained).is_err());
         fs::write(logs.join("activity-probe.stderr"), "")?;
-        assert!(check_direct(logs).is_err());
+        assert!(check_direct(logs, End::Drained).is_err());
         fs::write(logs.join("preview.stderr"), "")?;
-        check_direct(logs)?;
+        check_direct(logs, End::Drained)?;
         assert!(check_managed(logs).is_err());
         fs::write(logs.join("managed.stderr"), "ready\n")?;
         check_managed(logs)?;

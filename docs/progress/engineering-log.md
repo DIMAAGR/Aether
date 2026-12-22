@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-22 · [AET-172](../../tasks/172-navegacao-local.md) · Apps can end their own process.** `Process.killProcess` and `System.exit(0)` close the window without a notice and the session ends with code 0. An uncaught exception or `SIGABRT` is still a failure. The new `leave` case passed five openings in a row. The suite passed 1170 tests with 18 ignored (run-20261222-163143.2RJYguW2). `aether list installed` now reports an app as open when it still uses a volume from before the `.aet` folder.
+
 **2026-12-22 · [AET-186](../../tasks/186-pasta-essentials.md) · Build inputs moved to `essentials/`.** Test results no longer share a folder with the framework, the ART and the laboratory apps. Workers read the new folder and macOS denies them the installed apps inside it. The six runtime libraries rebuild byte for byte. The suite passed 1169 tests with 18 ignored (run-20261222-161315.WuLdkTnK), the System UI campaign passed 4 of 4 and an installed laboratory app reopened. Only ten batches and ten loose sessions stay, with no exceptions. Launchers installed before the move need the release CLI rebuilt.
 
 **2026-12-22 · [AET-182](../../tasks/182-configuracoes-android.md) · Taking a permission back while the app is open.** Aether Settings asks whether to close the app. "Later" leaves it open and "Close App" ends the session with code 0. The management script passed with an installed Fossify Clock.

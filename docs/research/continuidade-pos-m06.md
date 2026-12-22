@@ -16,7 +16,7 @@ Valem para o agente principal e os subagentes, também depois de compactação. 
 
 ## Infraestrutura do M07 · 22 dez. 2026
 
-Insumos agora em [`essentials/`](../../essentials/README.md) ([AET-186](../../tasks/186-pasta-essentials.md)). Falta recompilar `target/release/aether`, que os launchers instalados usam. Isso espera a autorização do mantenedor. Próximo: consulta de pacotes com objetos no Core, `Process.sendSignal` e as subtarefas abertas de 142, 149, 135, 137, 043, 185 e 062. Depois, os 14 aplicativos.
+Insumos agora em [`essentials/`](../../essentials/README.md) ([AET-186](../../tasks/186-pasta-essentials.md)). A CLI de `target/release` foi recompilada e os launchers instalados abrem. Prontos: consulta do seletor com objetos e app que encerra o próprio processo ([AET-172](../../tasks/172-navegacao-local.md)). Próximo: 185 (banner com launcher real), 149 (animação coberta), 135 (Hybrid), 137, 043 e 062. Depois, os 14 aplicativos.
 
 ## Retomada da AET-172 · lote 9, build 118 · 22 dez. 2026
 

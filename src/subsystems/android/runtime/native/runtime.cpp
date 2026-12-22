@@ -131,6 +131,9 @@ extern int register_android_media_MicrophoneInfo(JNIEnv*);
 extern int register_android_media_ToneGenerator(JNIEnv*);
 #endif
 extern void android_os_Process_setCallingThreadPriority(JNIEnv*, jobject, jint);
+extern void android_os_Process_sendSignal(JNIEnv*, jobject, jint, jint);
+extern void android_os_Process_sendSignalQuiet(JNIEnv*, jobject, jint, jint);
+extern void android_os_Process_sendSignalThrows(JNIEnv*, jobject, jint, jint);
 #endif
 
 #ifdef AETHER_LEGACY_SERVERS_JNI
@@ -168,10 +171,16 @@ extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void*) {
 #endif
 #ifdef AETHER_ACTIVITY
     // HandlerThread.run in SurfaceSyncGroup adjusts only the calling thread.
-    const JNINativeMethod priority = {"setThreadPriority", "(I)V",
-            reinterpret_cast<void*>(android_os_Process_setCallingThreadPriority)};
+    // Process.killProcess sends a signal to the app itself.
+    const JNINativeMethod own[] = {
+        {"setThreadPriority", "(I)V",
+            reinterpret_cast<void*>(android_os_Process_setCallingThreadPriority)},
+        {"sendSignal", "(II)V", reinterpret_cast<void*>(android_os_Process_sendSignal)},
+        {"sendSignalQuiet", "(II)V", reinterpret_cast<void*>(android_os_Process_sendSignalQuiet)},
+        {"sendSignalThrows", "(II)V", reinterpret_cast<void*>(android_os_Process_sendSignalThrows)},
+    };
     jclass process = env->FindClass("android/os/Process");
-    if (!process || env->RegisterNatives(process, &priority, 1) != JNI_OK) return JNI_ERR;
+    if (!process || env->RegisterNatives(process, own, std::size(own)) != JNI_OK) return JNI_ERR;
     env->DeleteLocalRef(process);
     // Original bindings used by ActivityThread.handleBindApplication and by
     // ViewRootImpl: transaction, surface, display callbacks and input.
