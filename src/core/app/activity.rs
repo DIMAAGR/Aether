@@ -161,6 +161,8 @@ use startup::{Record, Window};
 pub(super) mod visual;
 mod visual_request;
 mod volume;
+#[doc(hidden)]
+pub use app_snapshot::{INSTALLED_LIBRARIES, PUBLIC_LIBRARIES};
 pub use regime::Regime;
 pub use visual::{
     InstallPreview, Installation, LaunchLogs, PendingApp, bind_installed_worker,

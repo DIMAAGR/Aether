@@ -80,7 +80,7 @@ pub(super) struct InstalledCode {
     installed: File,
 }
 
-fn installed_file(volume: &File, package: &str) -> io::Result<File> {
+fn installed_directory(volume: &File, package: &str) -> io::Result<File> {
     let data = private_files::open_directory(volume, b"data")?;
     let apps = private_files::open_directory(&data, b"app")?;
     let prefix = format!("{package}-");
@@ -100,17 +100,49 @@ fn installed_file(volume: &File, package: &str) -> io::Result<File> {
             if !directory || found.is_some() {
                 return Err(DENIED.into());
             }
-            let package = private_files::open_directory(&bucket, &name)?;
-            found = Some(private_files::open(
-                &package,
-                b"base.apk",
-                true,
-                false,
-                false,
-            )?);
+            found = Some(private_files::open_directory(&bucket, &name)?);
         }
     }
     found.ok_or_else(|| DENIED.into())
+}
+
+fn installed_file(volume: &File, package: &str) -> io::Result<File> {
+    let directory = installed_directory(volume, package)?;
+    private_files::open(&directory, b"base.apk", true, false, false)
+}
+
+/// Copies made by the installer. The worker compares each one with the entry
+/// of the admitted APK before it becomes visible to the guest.
+pub(super) fn installed_libraries(
+    volume: &File,
+    package: &str,
+) -> io::Result<Vec<(Vec<u8>, File)>> {
+    let mut directory = installed_directory(volume, package)?;
+    for name in [b"lib".as_slice(), b"arm64"] {
+        directory = match private_files::open_directory(&directory, name) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+            other => other?,
+        };
+    }
+    let owner = volume.metadata()?;
+    private_files::entries(&directory)?
+        .into_iter()
+        .map(|(name, folder)| {
+            let file = private_files::open(&directory, &name, true, false, false)?;
+            let meta = file.metadata()?;
+            if folder
+                || !meta.is_file()
+                || meta.nlink() != 1
+                || meta.dev() != owner.dev()
+                || meta.uid() != owner.uid()
+                || private_files::attribute(&file, INODE)?.as_deref()
+                    != Some(b"1000 1000 755 u:object_r:apk_data_file:s0")
+            {
+                return Err(DENIED.into());
+            }
+            Ok((name, file))
+        })
+        .collect()
 }
 
 fn verify_apk(file: &File, volume: &File, digest: &str) -> io::Result<fs::Metadata> {
@@ -512,7 +544,12 @@ impl VisualRequest {
             channel.read_exact(&mut stage)?;
             self.check_dispatch(&stage, b'J')?;
             reuse::measure(host.decisions.trace, host.logs, "app", || {
-                app_snapshot::create(host.logs, &self.code.installed, host.projection)
+                app_snapshot::create(
+                    host.logs,
+                    &self.code.installed,
+                    &installed_libraries(volume, self.code.app.package())?,
+                    host.projection,
+                )
             })?;
             // AMS can ask for a worker while the shell is still returning
             // from Binder. Overlap projection only. Require a successful exit

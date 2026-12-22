@@ -505,34 +505,52 @@ pub fn observe_visual_files(closure: &str) {
 /// digest admitido, antes de qualquer código do convidado. Só as faixas
 /// executáveis lidas dos ELF do pacote passam a poder ser mapeadas RX, e
 /// continuam sujeitas à reescrita de SVC e do registrador de thread.
-/// Devolve o número de arquivos admitidos.
-pub fn admit_package_code(apk: &std::fs::File, digest: &str) -> std::io::Result<usize> {
+/// Devolve cada arquivo admitido, pela entrada do ZIP e SHA-256.
+pub fn admit_package_code(
+    apk: &std::fs::File,
+    digest: &str,
+) -> std::io::Result<Vec<(Option<String>, String)>> {
+    use crate::platforms::thread_pointer::{CodeImage, CodeSegment};
     use std::os::unix::fs::FileExt;
     let mut bytes = vec![0; usize::try_from(apk.metadata()?.len()).map_err(std::io::Error::other)?];
     apk.read_exact_at(&mut bytes, 0)?;
     let images = crate::android::package::native_code_images(&bytes)
         .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e.message))?;
-    let count = images.len();
-    if count == 0 {
-        return Ok(0);
+    if images.is_empty() {
+        return Ok(Vec::new());
     }
     // The bytes parsed are the admitted package, not a later replacement.
     if crate::shared::algorithms::digest::sha256_hex(&bytes) != digest {
         return Err(std::io::ErrorKind::PermissionDenied.into());
     }
+    let admitted = images
+        .iter()
+        .map(|image| (image.entry.clone(), image.digest.clone()))
+        .collect();
     let images = images
         .into_iter()
-        .map(|(hash, ranges)| {
-            let ranges = ranges
+        .map(|image| {
+            let segments = image
+                .ranges
                 .into_iter()
-                .map(|(start, size)| Ok((usize::try_from(start)?, usize::try_from(size)?)))
+                .map(|range| {
+                    Ok(CodeSegment {
+                        offset: usize::try_from(range.offset)?,
+                        size: usize::try_from(range.size)?,
+                        data: usize::try_from(range.data)?,
+                    })
+                })
                 .collect::<Result<Vec<_>, std::num::TryFromIntError>>()
                 .map_err(std::io::Error::other)?;
-            Ok((hash, ranges))
+            Ok(CodeImage {
+                digest: image.digest,
+                len: image.len,
+                segments,
+            })
         })
         .collect::<std::io::Result<Vec<_>>>()?;
     crate::platforms::thread_pointer::admit_package_code(images)?;
-    Ok(count)
+    Ok(admitted)
 }
 
 /// Publica um arquivo ou diretório já aberto sob um caminho explícito do convidado.

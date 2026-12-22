@@ -158,6 +158,69 @@ fn select_only_guest_abi() {
     assert!(app_abi(&["x86_64", "armeabi-v7a"]).is_err());
 }
 
+/// NativeLibrariesIterator only copies `lib*.so` of a release package.
+fn copied_libraries<'a>(
+    native: &'a [crate::android::package::NativeLibrary],
+    abi: &str,
+    extract: bool,
+) -> io::Result<Vec<&'a crate::android::package::NativeLibrary>> {
+    let mut native = native.iter().filter(|lib| lib.abi == abi);
+    if extract {
+        return Ok(native
+            .filter(|lib| {
+                lib.path
+                    .rsplit('/')
+                    .next()
+                    .is_some_and(|name| name.starts_with("lib") && name.ends_with(".so"))
+            })
+            .collect());
+    }
+    if native.any(|lib| !lib.page_aligned()) {
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "APK opts out of native library extraction with compressed or unaligned libraries",
+        ));
+    }
+    Ok(Vec::new())
+}
+
+#[test]
+fn copies_only_the_requested_libraries() {
+    use crate::android::package::NativeLibrary;
+    let lib = |abi: &str, name: &str, stored, data_offset| NativeLibrary {
+        abi: abi.into(),
+        known_abi: true,
+        path: format!("lib/{abi}/{name}"),
+        size: 1,
+        stored,
+        data_offset,
+        sha256: String::new(),
+    };
+    let packed = [
+        lib("arm64-v8a", "liba.so", false, 10),
+        lib("arm64-v8a", "b.so", false, 20),
+        lib("x86_64", "liba.so", false, 30),
+    ];
+    let copied = copied_libraries(&packed, "arm64-v8a", true).unwrap();
+    assert_eq!(copied, [&packed[0]]);
+    assert!(copied_libraries(&packed, "arm64-v8a", false).is_err());
+    let direct = [
+        lib("arm64-v8a", "liba.so", true, 0x4000),
+        // Another ABI never decides for the guest.
+        lib("x86_64", "liba.so", false, 30),
+    ];
+    assert!(
+        copied_libraries(&direct, "arm64-v8a", false)
+            .unwrap()
+            .is_empty()
+    );
+    // An explicit request also copies what could be loaded in place.
+    assert_eq!(
+        copied_libraries(&direct, "arm64-v8a", true).unwrap().len(),
+        1
+    );
+}
+
 struct Scan<'a> {
     ids: Allocation,
     registry: Permissions,
@@ -373,27 +436,23 @@ impl<'a> Application<'a> {
         self.apk
     }
 
-    /// NativeLibraryHelper creates lib/<isa> even for direct loads.
-    /// Never claim direct loading for an extraction request or unaligned data.
-    pub(crate) fn direct_libraries(&self) -> io::Result<bool> {
+    /// Libraries that NativeLibraryHelper copies into lib/<isa>, a directory
+    /// it creates even for direct loads. None without code for the guest.
+    /// A package that opts out of the copy must be loadable from the APK.
+    pub(crate) fn extracted_libraries(
+        &self,
+    ) -> io::Result<Option<Vec<&'a crate::android::package::NativeLibrary>>> {
         let Some(abi) = app_abi(&self.inventory.abis())? else {
-            return Ok(false);
+            return Ok(None);
         };
         let info =
             app_info::scan_info_with_libraries(&self.inventory.manifest, self.libraries.as_ref())?;
-        if info.flags & app_info::FLAG_EXTRACT_NATIVE_LIBS != 0
-            || self
-                .inventory
-                .native
-                .iter()
-                .any(|lib| lib.abi == abi && !lib.page_aligned())
-        {
-            return Err(io::Error::new(
-                io::ErrorKind::Unsupported,
-                "APK requires native library extraction or realignment",
-            ));
-        }
-        Ok(true)
+        copied_libraries(
+            &self.inventory.native,
+            &abi,
+            info.flags & app_info::FLAG_EXTRACT_NATIVE_LIBS != 0,
+        )
+        .map(Some)
     }
 
     pub(crate) fn code_path(&self) -> &str {

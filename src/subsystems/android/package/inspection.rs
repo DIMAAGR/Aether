@@ -5,6 +5,7 @@ use super::{
 };
 use crate::shared::algorithms::digest::sha256_hex;
 use crate::shared::codecs::zip::{Entry, Method, ZipArchive};
+use crate::subsystems::execution::elf::CodeRange;
 use std::{fs::File, io::Read, path::Path};
 
 const MANIFEST: &str = "AndroidManifest.xml";
@@ -65,9 +66,16 @@ pub fn extract_native_library<'a>(
     Ok(archive.read(entry, MAX_ENTRY_SIZE)?)
 }
 
-/// SHA-256 de um arquivo mapeável e as faixas (offset, tamanho) dos seus
-/// `PT_LOAD` executáveis.
-pub type NativeCodeImage = (String, Vec<(u64, u64)>);
+/// Arquivo mapeável do pacote, pelo SHA-256 e tamanho inteiros, e as faixas
+/// dos seus `PT_LOAD` executáveis.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NativeCodeImage {
+    /// ZIP entry, or none for the package file itself.
+    pub entry: Option<String>,
+    pub digest: String,
+    pub len: u64,
+    pub ranges: Vec<CodeRange>,
+}
 
 /// Imagens executáveis de um APK já admitido por digest, por SHA-256 do
 /// arquivo mapeado: cada `lib/arm64-v8a/*.so` com faixas relativas (cópia
@@ -87,16 +95,25 @@ pub fn native_code_images(apk: &[u8]) -> Result<Vec<NativeCodeImage>, ApkError> 
         let ranges = elf::executable_ranges(&library)
             .map_err(|e| ApkError::new(ErrorKind::Library, format!("`{}`: {e}", entry.name)))?;
         if matches!(entry.method, Method::Stored) && entry.data_offset % LIBRARY_ALIGNMENT == 0 {
-            whole.extend(
-                ranges
-                    .iter()
-                    .map(|(offset, size)| (entry.data_offset + offset, *size)),
-            );
+            whole.extend(ranges.iter().map(|range| CodeRange {
+                offset: entry.data_offset + range.offset,
+                ..*range
+            }));
         }
-        images.push((sha256_hex(&library), ranges));
+        images.push(NativeCodeImage {
+            entry: Some(entry.name.clone()),
+            digest: sha256_hex(&library),
+            len: library.len() as u64,
+            ranges,
+        });
     }
     if !whole.is_empty() {
-        images.push((sha256_hex(apk), whole));
+        images.push(NativeCodeImage {
+            entry: None,
+            digest: sha256_hex(apk),
+            len: apk.len() as u64,
+            ranges: whole,
+        });
     }
     Ok(images)
 }

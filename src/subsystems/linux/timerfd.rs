@@ -36,6 +36,9 @@ struct State {
     changes: Option<Notification>,
     deadline: i64,
     interval: i64,
+    // kqueue repeats with the delay of the first expiration only. Any other
+    // period is a chain of single expirations armed by each read.
+    chained: bool,
 }
 
 impl AsFd for Timer {
@@ -63,6 +66,7 @@ impl Timer {
             Err(e) if e.kind() == ErrorKind::WouldBlock => return Ok(-11),
             Err(_) => return Err(Pending("leitura do temporizador recusada pelo host")),
         };
+        let count = self.advance(count)?;
         let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
         let bytes = count.to_le_bytes();
         if !space.accessible(address, bytes.len(), true)? {
@@ -139,11 +143,6 @@ pub(super) fn set_time(args: [u64; 6]) -> Result<i64, Pending> {
     else {
         return Ok(-EINVAL);
     };
-    if first > 0 && interval != 0 && interval != first {
-        return Err(Pending(
-            "intervalo e primeira expiração do timerfd divergem",
-        ));
-    }
     drop(space);
     timer.program(flags, first, interval)
 }
@@ -178,8 +177,10 @@ impl Timer {
         } else {
             (first - now).max(1)
         };
-        if interval != 0 && delay != 0 && interval != delay {
-            return Err(Pending("asymmetric timer period"));
+        let chained = interval != 0 && delay != 0 && interval != delay;
+        // The chain follows this clock, and the civil one can jump.
+        if chained && self.clock == CLOCK_REALTIME {
+            return Err(Pending("asymmetric realtime timer period"));
         }
         let changes = if flags == 3 && state.changes.is_none() {
             Some(
@@ -190,7 +191,11 @@ impl Timer {
             None
         };
         self.queue
-            .arm_timer(delay, interval != 0, self.clock != CLOCK_MONOTONIC)
+            .arm_timer(
+                delay,
+                interval != 0 && !chained,
+                self.clock != CLOCK_MONOTONIC,
+            )
             .map_err(|_| Pending("kqueue recusou programação do temporizador"))?;
         if flags != 3 {
             if let Some(previous) = state.changes.take() {
@@ -205,8 +210,35 @@ impl Timer {
             now.saturating_add(first)
         };
         state.interval = interval;
+        state.chained = chained;
         Ok(0)
     }
+
+    /// Expirations since the last read of a chained timer, as hrtimer_forward
+    /// counts them, with the next one armed. A timer programmed again in the
+    /// meantime has a later deadline and keeps it.
+    fn advance(&self, count: u64) -> Result<u64, Pending> {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if !state.chained {
+            return Ok(count);
+        }
+        let now = self.now()?;
+        let Some((expired, deadline)) = elapsed(state.deadline, state.interval, now) else {
+            return Ok(count);
+        };
+        self.queue
+            .arm_timer(deadline - now, false, self.clock != CLOCK_MONOTONIC)
+            .map_err(|_| Pending("kqueue recusou programação do temporizador"))?;
+        state.deadline = deadline;
+        Ok(expired)
+    }
+}
+
+/// Expired periods and the next deadline of a repeating timer.
+fn elapsed(deadline: i64, interval: i64, now: i64) -> Option<(u64, i64)> {
+    let periods = now.checked_sub(deadline).filter(|late| *late >= 0)? / interval + 1;
+    let next = deadline.saturating_add(interval.saturating_mul(periods));
+    Some((periods as u64, next))
 }
 
 pub(super) fn get_time(args: [u64; 6]) -> Result<i64, Pending> {
@@ -244,4 +276,62 @@ pub(super) fn get_time(args: [u64; 6]) -> Result<i64, Pending> {
     } else {
         -EFAULT
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn timer() -> Timer {
+        Timer {
+            queue: ReadQueue::new().unwrap(),
+            clock: CLOCK_MONOTONIC,
+            state: Mutex::default(),
+            nonblocking: false,
+        }
+    }
+
+    fn expire(timer: &Timer) -> u64 {
+        let count = timer.queue.read_timer(false).unwrap().unwrap();
+        timer.advance(count).unwrap()
+    }
+
+    #[test]
+    fn a_late_read_counts_every_period_and_keeps_the_phase() {
+        assert_eq!(elapsed(100, 30, 99), None);
+        assert_eq!(elapsed(100, 30, 100), Some((1, 130)));
+        assert_eq!(elapsed(100, 30, 129), Some((1, 130)));
+        assert_eq!(elapsed(100, 30, 161), Some((3, 190)));
+        // Flutter uses the absolute deadline as the interval: once in practice.
+        assert_eq!(
+            elapsed(i64::MAX - 1, i64::MAX - 1, i64::MAX),
+            Some((1, i64::MAX))
+        );
+    }
+
+    #[test]
+    fn the_period_may_differ_from_the_first_expiration() {
+        let timer = timer();
+        timer.program(0, 1_000_000, 40_000_000).unwrap();
+        assert_eq!(expire(&timer), 1);
+        assert!(timer.state.lock().unwrap().chained);
+        // The second one is a whole period later, not 1 ms.
+        assert!(!matches!(timer.queue.read_timer(true), Ok(Some(_))));
+        assert_eq!(expire(&timer), 1);
+        // An absolute deadline in the past expires at once.
+        let now = timer.now().unwrap();
+        timer.program(1, now - 5_000_000_000, now).unwrap();
+        assert_eq!(expire(&timer), 1);
+        assert!(!matches!(timer.queue.read_timer(true), Ok(Some(_))));
+    }
+
+    #[test]
+    fn the_civil_clock_never_drives_a_chain() {
+        let timer = Timer {
+            clock: CLOCK_REALTIME,
+            ..timer()
+        };
+        assert!(timer.program(0, 1_000_000, 2_000_000).is_err());
+        timer.program(0, 1_000_000, 1_000_000).unwrap();
+    }
 }

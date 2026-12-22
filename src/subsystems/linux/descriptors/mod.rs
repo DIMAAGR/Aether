@@ -1238,6 +1238,51 @@ impl Descriptors {
         }
     }
 
+    /// Path of `name` below an open directory. Access is decided later, by the
+    /// same rules as for the absolute path. The descriptor keeps the name it
+    /// was opened with, so a directory moved meanwhile no longer resolves.
+    pub(super) fn directory_child(
+        &self,
+        number: i32,
+        name: &[u8],
+    ) -> Result<Result<Vec<u8>, i64>, super::Pending> {
+        let Some(descriptor) = self.opened.get(&number) else {
+            return Ok(Err(-super::errno::EBADF));
+        };
+        let directory = match &descriptor.content {
+            Content::File(resource) => resource
+                .file
+                .metadata()
+                .map_err(|_| super::Pending("directory metadata unavailable"))?
+                .is_dir(),
+            _ => false,
+        };
+        if !directory {
+            return Ok(Err(-20)); // ENOTDIR
+        }
+        // Walking out of the directory would need the kernel's own walk.
+        if name.split(|byte| *byte == b'/').any(|part| part == b"..") {
+            return Err(super::Pending("parent component below a directory"));
+        }
+        let mut path = descriptor.name.clone();
+        for part in name.split(|byte| *byte == b'/') {
+            if !matches!(part, b"" | b".") {
+                if path.last() != Some(&b'/') {
+                    path.push(b'/');
+                }
+                path.extend_from_slice(part);
+            }
+        }
+        Ok(Ok(path))
+    }
+
+    /// Whether the package manager listing rules apply to this directory.
+    pub(super) fn in_apk_stage(&self, number: i32) -> bool {
+        self.opened
+            .get(&number)
+            .is_some_and(|descriptor| descriptor.name.starts_with(b"/data/app/"))
+    }
+
     pub(super) fn resource(&self, number: i32) -> Option<&FileResource> {
         match &self.opened.get(&number)?.content {
             Content::File(file) => Some(file),

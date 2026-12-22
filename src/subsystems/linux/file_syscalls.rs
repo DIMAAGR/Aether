@@ -31,12 +31,17 @@ pub(super) fn with_path(
         }
         if let Some(n) = block.iter().position(|&b| b == 0) {
             name.extend_from_slice(&block[..n]);
-            if !name.is_empty() && name.first() != Some(&b'/') && dir != -100 {
-                return Err(Pending(
-                    "caminho relativo a descritor de diretório fora do perfil",
-                ));
-            }
             drop(space);
+            if !name.is_empty() && name.first() != Some(&b'/') && dir != -100 {
+                let child = FILES
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .directory_child(dir, &name)?;
+                return match child {
+                    Ok(path) => use_path(&path),
+                    Err(errno) => Ok(errno),
+                };
+            }
             return use_path(&name);
         }
         name.extend_from_slice(block);
@@ -474,14 +479,19 @@ pub(super) fn fstatat(args: [u64; 6]) -> Result<i64, Pending> {
             return fstat(args[0] as i32, args[2] as usize);
         }
         let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+        let mut child = None;
         if args[0] as i32 != -100 && !name.is_empty() && !name.starts_with(b"/") {
-            if flags != 0x100 {
-                return Err(Pending("fstatat relative without AT_SYMLINK_NOFOLLOW"));
+            if flags == 0x100 && files.in_apk_stage(args[0] as i32) {
+                let status = files.apk_child_status(args[0] as i32, name)?;
+                drop(files);
+                return write_status(status, args[2] as usize);
             }
-            let status = files.apk_child_status(args[0] as i32, name)?;
-            drop(files);
-            return write_status(status, args[2] as usize);
+            match files.directory_child(args[0] as i32, name)? {
+                Ok(path) => child = Some(path),
+                Err(errno) => return Ok(errno),
+            }
         }
+        let name = child.as_deref().unwrap_or(name);
         let resolved = files.data_lookup(name);
         let name = resolved.as_ref();
         if let Some(device) = CharacterDevice::at(name) {

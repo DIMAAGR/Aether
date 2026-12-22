@@ -133,13 +133,14 @@ impl WorkerSpec<'_> {
         command
             .current_dir(root)
             .env_clear()
-            .args([
-                "__hosted",
-                "linux-launch",
-                "dex-high-heap",
-                "--no-trace",
-                "framework",
-            ])
+            .args(["__hosted", "linux-launch", "dex-high-heap"])
+            // Audit builds can record every guest call of the app.
+            .args(
+                (!cfg!(feature = "counter-audit")
+                    || std::env::var_os("AETHER_TRACE_APP").is_none())
+                .then_some("--no-trace"),
+            )
+            .arg("framework")
             .arg(option("--framework-assets ")?)
             .arg("activity-thread")
             .env("AETHER_TEST_ANDROID_SNAPSHOT", logs.join("app-session"))
@@ -634,7 +635,9 @@ impl ReservedLaunch<'_> {
             |installed| {
                 host.check()?;
                 reuse::measure(trace, logs, "app", || {
-                    app_snapshot::create(logs, installed, projection)?;
+                    let libraries =
+                        visual_request::installed_libraries(&launch.lease.root, app.package())?;
+                    app_snapshot::create(logs, installed, &libraries, projection)?;
                     snapshot::set_time_zone(logs)
                 })?;
                 WorkerSpec {

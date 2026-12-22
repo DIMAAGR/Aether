@@ -280,7 +280,7 @@ pub(super) fn install(bytes: &[u8]) -> io::Result<bool> {
         system_profile::resolve_optional_libraries(&report.inventory.manifest, &system)?;
     let application =
         Application::authenticated(&report.inventory, bytes, &report.signature, libraries)?;
-    application.direct_libraries()?;
+    application.extracted_libraries()?;
     // The final install name is only published by an exclusive atomic
     // rename. Until then no listing, resolver or concurrent installer can
     // mistake this staging tree for a committed installation.
