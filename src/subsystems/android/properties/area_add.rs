@@ -1,6 +1,8 @@
 //! Bionic prop_area insertion, with unpublished offsets staged before commit.
 
-use super::{AREA_SIZE, Area, HEADER_SIZE, NODE_SIZE, VALUE_CAPACITY, data, invalid, word};
+use super::{
+    AREA_SIZE, Area, HEADER_SIZE, NODE_SIZE, VALUE_CAPACITY, data, find_property, invalid, word,
+};
 use std::{cmp::Ordering, io, sync::atomic::Ordering::Release};
 
 const RECORD_SIZE: usize = 4 + VALUE_CAPACITY;
@@ -119,10 +121,36 @@ impl Area {
     }
 }
 
+/// A copy of `area` where `name` is `value`, for a snapshot nobody maps yet.
+pub(crate) fn with_property(area: &[u8], name: &str, value: &str) -> io::Result<Vec<u8>> {
+    use crate::platforms::memory::{self, Protection};
+    if area.len() != AREA_SIZE {
+        return Err(invalid());
+    }
+    // SAFETY: a new anonymous mapping, never executable and owned by the Area.
+    let copy = Area(unsafe { memory::anonymous::map(None, AREA_SIZE, Protection::ReadWrite) }?);
+    // SAFETY: both ranges hold AREA_SIZE bytes and the mapping is not shared.
+    unsafe {
+        std::ptr::copy_nonoverlapping(area.as_ptr(), copy.0 as *mut u8, AREA_SIZE);
+    }
+    let Some(record) = find_property(area, name) else {
+        copy.add(area, name, value)?;
+        return Ok(copy.snapshot());
+    };
+    let mut bytes = copy.snapshot();
+    if value.len() >= VALUE_CAPACITY {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    put(&mut bytes, record, (value.len() as u32) << 24);
+    let slot = &mut bytes[record + 4..record + 4 + VALUE_CAPACITY];
+    slot.fill(0);
+    slot[..value.len()].copy_from_slice(value.as_bytes());
+    Ok(bytes)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::subsystems::android::properties::find_property;
 
     #[test]
     fn create_long_read_only_record_without_rewriting_reachable_data() {
@@ -147,6 +175,15 @@ mod tests {
             value.as_bytes()
         );
         assert_eq!(snapshot[value_offset + value.len()], 0);
+        let copy = with_property(&snapshot, "persist.sys.timezone", "America/Bahia").unwrap();
+        let record = find_property(&copy, "persist.sys.timezone").unwrap();
+        assert_eq!(&copy[record + 4..record + 18], b"America/Bahia\0");
+        assert!(find_property(&copy, name).is_some());
+        let copy = with_property(&copy, "persist.sys.timezone", "UTC").unwrap();
+        assert_eq!(find_property(&copy, "persist.sys.timezone"), Some(record));
+        assert_eq!(word(&copy, record), Some(3 << 24));
+        assert_eq!(&copy[record + 4..record + 18], b"UTC\0\0\0\0\0\0\0\0\0\0\0");
+        assert!(with_property(&snapshot[1..], "a.b", "c").is_err());
         assert!(area.add(&snapshot, name, "replace").is_err());
         assert_eq!(snapshot, area.snapshot());
     }

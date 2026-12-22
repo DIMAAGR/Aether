@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-172](../../tasks/172-navegacao-local.md#resultado-do-lote-5--build-109) · Build 109, QuickCore. `alarm` sem disparo, `power`, `deviceidle` e `thermalservice`, identidade de PendingIntent sem envio, pedido de permissão respondido sem conceder, fuso do Mac, observação das tabelas `system` e `secure` e tecla física em campo de texto. Nenhum processo filho. Gallery, Calendar, Clock You e File Manager abrem. Fluxos não percorridos, sem promoção de compatibilidade.
+
 [AET-172](../../tasks/172-navegacao-local.md#resultado-do-lote-4--build-108) · Build 108. Resultado entre Activities, abertura sem `finish()` antes do primeiro quadro, `appops`, `jobscheduler` sem execução de jobs, canais de notificação da sessão e nice da própria thread. Calculator++, Markor e Unitto abrem. Fluxos não percorridos, sem promoção de compatibilidade.
 
 [AET-172](../../tasks/172-navegacao-local.md#resultado-do-lote-3--build-107) · Build 107. Troca de idioma do aplicativo com relançamento da Activity, diálogos que chegam antes da base, metadados tipados, ServiceInfo próprio e leitura inicial das tabelas system e secure. Currencies e Unit Converter Ultimate abrem. Fluxos não percorridos, sem promoção de compatibilidade.

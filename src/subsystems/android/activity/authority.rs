@@ -76,7 +76,9 @@ const MOUNT_NODE: u64 = USER_NODE + 1;
 pub(crate) const FIRST_FACADE_NODE: u64 = 1 << 32;
 mod handoff;
 mod language;
+mod senders;
 mod storage;
+pub(crate) use senders::FIRST_SENDER_NODE;
 
 const USER_MANAGER: &str = "android.os.IUserManager";
 // IUserManager.aidl r1, ContextImpl.getSharedPreferences.
@@ -89,6 +91,8 @@ pub(crate) const ATTACH_APPLICATION: u32 = 25;
 pub(crate) const FINISH_ATTACH_APPLICATION: u32 = 26;
 const GET_CONTENT_PROVIDER: u32 = 30;
 const CHECK_PERMISSION_FOR_DEVICE: u32 = 257;
+const GET_INTENT_SENDER_WITH_FEATURE: u32 = 64;
+const CANCEL_INTENT_SENDER: u32 = 65;
 // IActivityTaskManager.
 const START_ACTIVITY: u32 = 1;
 const GET_ACTIVITY_CLIENT_CONTROLLER: u32 = 17;
@@ -678,6 +682,7 @@ pub(crate) struct ActivityAuthority<'a, A: App> {
     drain: Option<Drain>,
     // The app receives the translated node in bindApplication.
     facades: Option<Facades<'a, A>>,
+    senders: senders::Senders,
     display: Option<DisplayManager<'a, A>>,
     window: Option<HeldHandle<'a>>,
 }
@@ -755,6 +760,7 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
             storage: None,
             display: None,
             facades: None,
+            senders: Default::default(),
             window: None,
         }
     }
@@ -780,7 +786,21 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
             .and_then(|(view, _)| view.configuration())
             .ok_or(io::ErrorKind::NotConnected)?;
         if let Some(profile) = self.start.profile {
-            self.facades = Some(Facades::new(self.app, config.density_dpi(), profile));
+            let (uid, target) = (self.start.uid, self.start.bind.info.target_sdk_version);
+            let holds = |name| {
+                (self.start.permissions)
+                    .check(Some(name), uid, 0, uid)
+                    .is_ok_and(|answer| answer == crate::android::permissions::PERMISSION_GRANTED)
+            };
+            // AlarmManager's changes start at S and, for USE_EXACT_ALARM, T.
+            let exact = facades::ExactAlarms {
+                restricted: target >= 31,
+                granted: target >= 33 && holds("android.permission.USE_EXACT_ALARM"),
+            };
+            let wake_lock = holds("android.permission.WAKE_LOCK");
+            self.facades = Some(
+                Facades::new(self.app, config.density_dpi(), profile).with_grants(exact, wake_lock),
+            );
         }
         self.display = Some(DisplayManager::new(self.app, config));
         self.start
@@ -1127,6 +1147,28 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
         }
         let own = call.uid == self.start.uid && call.pid == self.start.pid;
         match (call.node, call.code) {
+            (ACTIVITY_MANAGER_NODE, GET_INTENT_SENDER_WITH_FEATURE | CANCEL_INTENT_SENDER) => {
+                request
+                    .interface(ACTIVITY_MANAGER)
+                    .map_err(|_| Refusal::Exception(EX_SECURITY, "interface".into()))?;
+                if !self.session_client(call) {
+                    return Err(Refusal::Exception(
+                        EX_SECURITY,
+                        "PendingIntent outside the admitted session".into(),
+                    ));
+                }
+                if call.code == CANCEL_INTENT_SENDER {
+                    self.senders.cancel(&mut request)?;
+                    return Ok(Parcel::new(reply.bytes, offsets));
+                }
+                let bind = &self.start.bind;
+                let target = bind.info.target_sdk_version;
+                match (self.senders).get(&bind.package_name, target, &mut request)? {
+                    Some(node) => push_binder(&mut reply, &mut offsets, node),
+                    None => reply.null_binder(),
+                }
+                return Ok(Parcel::new(reply.bytes, offsets));
+            }
             (ACTIVITY_MANAGER_NODE, CHECK_PERMISSION_FOR_DEVICE) => {
                 request
                     .interface(ACTIVITY_MANAGER)
@@ -1510,6 +1552,10 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
     }
 
     fn oneway(&mut self, call: &Call<'_>) {
+        if call.node >= FIRST_SENDER_NODE {
+            eprintln!("activity-authority: PendingIntent not sent, no component receives it");
+            return;
+        }
         if call.node >= FIRST_FACADE_NODE {
             if self.session_notification(call)
                 && let Some(facades) = &mut self.facades
@@ -1575,6 +1621,13 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
     }
 
     fn reply_flags(&self, node: u64, code: u32) -> u32 {
+        if node >= FIRST_SENDER_NODE {
+            return if self.senders.issued(node) && matches!(code, PING | INTERFACE) {
+                0
+            } else {
+                STATUS_CODE
+            };
+        }
         if node >= FIRST_FACADE_NODE {
             return self
                 .facades
@@ -1614,6 +1667,8 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                     | FINISH_ATTACH_APPLICATION
                     | GET_CONTENT_PROVIDER
                     | CHECK_PERMISSION_FOR_DEVICE
+                    | GET_INTENT_SENDER_WITH_FEATURE
+                    | CANCEL_INTENT_SENDER
             ),
             ACTIVITY_TASK_MANAGER_NODE => {
                 matches!(code, START_ACTIVITY | GET_ACTIVITY_CLIENT_CONTROLLER)

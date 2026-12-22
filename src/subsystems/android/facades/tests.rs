@@ -600,6 +600,14 @@ fn config_observation_cannot_authorize_other_content_or_notify_writes() {
         ("content://settings/config/content_capture/extra", 0, 35),
         ("content://settings/config/content_capture?key=other", 0, 35),
         ("content://settings/config/device_config_overrides", 0, 35),
+        ("content://settings", 0, 35),
+        ("content://settings/", 0, 35),
+        ("content://settings/system/", 0, 35),
+        ("content://settings/system/a/b", 0, 35),
+        ("content://settings/system?key=other", 0, 35),
+        ("content://settings/other", 0, 35),
+        ("content://other/system", 0, 35),
+        ("content://settings/system", 1, 35),
     ] {
         let (bytes, offsets) = request(uri, user, sdk);
         let query = call(CONTENT_NODE, 2, UID, &bytes, &offsets);
@@ -652,6 +660,37 @@ fn config_observation_cannot_authorize_other_content_or_notify_writes() {
     );
     assert_eq!(owner.reply_flags(CONTENT_NODE, 3), STATUS_CODE);
     assert!(app.watched.borrow().is_empty());
+}
+
+#[test]
+fn an_app_observes_the_settings_tables() {
+    let app = Recorder::default();
+    let settings = crate::android::settings::captured_provider();
+    let mut owner = Facades::new(&app, DENSITY_DPI, Profile::default());
+    for (handle, kind, uri, descendants) in [
+        // What TextKeyListener registers on the first key.
+        (20, 1, "content://settings/system", 1),
+        (21, 3, "content://settings/secure/accessibility_enabled", 0),
+        (22, 3, "content://settings/system/font_scale", 1),
+    ] {
+        let mut writer = Writer::default();
+        let mut offsets = vec![];
+        writer
+            .interface(content::DESCRIPTOR)
+            .i32(1)
+            .i32(kind)
+            .string8(Some(uri))
+            .i32(descendants);
+        writer.handle(&mut offsets, handle);
+        writer.i32(0).i32(35);
+        let query = call(CONTENT_NODE, 2, UID, &writer.bytes, &offsets);
+        assert_eq!(
+            exception(&owner.answer(PACKAGE, Some(&settings), &query)),
+            0,
+            "{uri}"
+        );
+    }
+    assert_eq!(*app.watched.borrow(), [20, 21, 22]);
 }
 
 #[test]
@@ -1825,4 +1864,143 @@ fn no_job_is_accepted_or_pending() {
         w.i32(0);
     });
     assert_ne!(status(&trailing), 0);
+}
+
+#[test]
+fn alarms_pass_the_r1_checks_and_none_is_armed() {
+    use crate::android::activity::authority::FIRST_SENDER_NODE;
+    let app = Recorder::default();
+    let restricted = ExactAlarms {
+        restricted: true,
+        granted: false,
+    };
+    let owner =
+        |exact| Facades::new(&app, DENSITY_DPI, Profile::default()).with_grants(exact, false);
+    // type, window, interval, flags, operation, listener
+    let set =
+        |exact, package: &str, kind, window, interval, flags, node: Option<u64>, tail: i32| {
+            let mut w = Writer::default();
+            let mut objects = Vec::new();
+            w.interface(alarm::DESCRIPTOR);
+            w.string(package).i32(kind).i64(1).i64(window).i64(interval);
+            w.i32(flags).i32(i32::from(node.is_some()));
+            if let Some(node) = node {
+                crate::android::binder::host_service::push_binder(&mut w, &mut objects, node);
+            } else {
+                w.handle(&mut objects, 9);
+            }
+            if node.is_some() {
+                w.null_binder();
+            }
+            w.i32(-1).i32(tail).i32(0);
+            let query = call(ALARM_NODE, alarm::SET, UID, &w.bytes, &objects);
+            status(&owner(exact).answer(PACKAGE, None, &query).bytes)
+        };
+    let own = Some(FIRST_SENDER_NODE);
+    let free = ExactAlarms::default();
+    let granted = ExactAlarms {
+        granted: true,
+        ..restricted
+    };
+    assert_eq!(set(restricted, PACKAGE, 0, -1, 0, 0, own, 0), 0);
+    assert_eq!(set(restricted, PACKAGE, 0, 0, 0, 0, own, 0), EX_SECURITY);
+    assert_eq!(set(granted, PACKAGE, 0, 0, 0, 0, own, 0), 0);
+    assert_eq!(set(free, PACKAGE, 0, 0, 0, 0, own, 0), 0);
+    // An exact alarm to a listener needs no permission, but cannot repeat.
+    assert_eq!(set(restricted, PACKAGE, 3, 0, 0, 0, None, 0), 0);
+    assert_eq!(
+        set(free, PACKAGE, 3, 0, 60_000, 0, None, 0),
+        EX_ILLEGAL_ARGUMENT
+    );
+    assert_eq!(set(free, "another.app", 0, -1, 0, 0, own, 0), EX_SECURITY);
+    assert_eq!(set(free, PACKAGE, 4, -1, 0, 0, own, 0), EX_ILLEGAL_ARGUMENT);
+    assert_eq!(set(free, PACKAGE, 0, -1, 0, 64, own, 0), EX_SECURITY);
+    assert_eq!(set(free, PACKAGE, 0, -1, 0, 0, own, 1), EX_SECURITY);
+    // Only the session creates the target of a PendingIntent.
+    assert_eq!(
+        set(free, PACKAGE, 0, -1, 0, 0, Some(ALARM_NODE), 0),
+        EX_BAD_PARCELABLE
+    );
+    for (exact, expected) in [(free, 1), (restricted, 0), (granted, 1)] {
+        let reply = ask(
+            &mut owner(exact),
+            ALARM_NODE,
+            alarm::CAN_SCHEDULE_EXACT,
+            &[],
+            |w| {
+                w.string(PACKAGE);
+            },
+        );
+        assert_eq!(reply, [0, 0, 0, 0, expected, 0, 0, 0]);
+    }
+    let mut owner = owner(free);
+    let mut query = |code, value: i32| {
+        ask(&mut owner, ALARM_NODE, code, &[], |w| {
+            w.i32(value);
+        })
+    };
+    assert_eq!(query(alarm::GET_NEXT_ALARM_CLOCK, 0), [0; 8]);
+    assert_eq!(status(&query(alarm::GET_NEXT_ALARM_CLOCK, 10)), EX_SECURITY);
+    assert_eq!(status(&query(3, 0)), EX_SECURITY);
+    assert_eq!(status(&query(alarm::REMOVE, 0)), EX_BAD_PARCELABLE);
+    assert_eq!(owner.reply_flags(ALARM_NODE, 10), STATUS_CODE);
+}
+
+#[test]
+fn power_reports_an_interactive_session_and_checks_wake_locks() {
+    let app = Recorder::default();
+    let ask_with = |wake_lock, node, code, objects: &[u64], bytes: &dyn Fn(&mut Writer)| {
+        let mut owner = Facades::new(&app, DENSITY_DPI, Profile::default())
+            .with_grants(ExactAlarms::default(), wake_lock);
+        ask(&mut owner, node, code, objects, |w| bytes(w))
+    };
+    let value = |node, code, argument: Option<i32>| {
+        let reply = ask_with(false, node, code, &[], &|w| {
+            if let Some(argument) = argument {
+                w.i32(argument);
+            }
+        });
+        let mut r = Reader::new(&reply);
+        assert_eq!(r.i32().unwrap(), 0);
+        r.i32().unwrap()
+    };
+    assert_eq!(value(POWER_NODE, power::IS_INTERACTIVE, None), 1);
+    assert_eq!(value(POWER_NODE, power::IS_POWER_SAVE_MODE, None), 0);
+    let level = power::IS_WAKE_LOCK_LEVEL_SUPPORTED;
+    assert_eq!(value(POWER_NODE, level, Some(1)), 1);
+    assert_eq!(value(POWER_NODE, level, Some(32)), 0);
+    assert_eq!(value(THERMAL_NODE, power::GET_THERMAL_STATUS, None), 0);
+    let exempt = ask_with(false, DEVICE_IDLE_NODE, power::IS_WHITELISTED, &[], &|w| {
+        w.string(PACKAGE);
+    });
+    assert_eq!(exempt, [0; 8]);
+
+    let start = {
+        let mut w = Writer::default();
+        w.interface(power::DESCRIPTOR);
+        w.bytes.len() as u64
+    };
+    let acquire = |allowed, name: &str, source| {
+        status(&ask_with(
+            allowed,
+            POWER_NODE,
+            power::ACQUIRE_WAKE_LOCK,
+            &[start],
+            &|w| {
+                w.handle(&mut Vec::new(), 9);
+                w.i32(1).string("tag").string(name).i32(source);
+                w.i32(-1).i32(-1);
+                w.null_binder();
+            },
+        ))
+    };
+    assert_eq!(acquire(true, PACKAGE, 0), 0);
+    assert_eq!(acquire(false, PACKAGE, 0), EX_SECURITY);
+    assert_eq!(acquire(true, "another.app", 0), EX_SECURITY);
+    assert_eq!(acquire(true, PACKAGE, 1), EX_SECURITY);
+    let owner = Facades::new(&app, DENSITY_DPI, Profile::default());
+    // reboot and shutdown are not offered.
+    for code in [48, 50] {
+        assert_eq!(owner.reply_flags(POWER_NODE, code), STATUS_CODE);
+    }
 }

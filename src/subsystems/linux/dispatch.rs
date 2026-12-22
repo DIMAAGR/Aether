@@ -238,6 +238,7 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
         22 => super::epoll::wait(args),
         17 => runtime::getcwd(args[0] as usize, args[1]),
         98 => threads::futex(args),
+        220 => threads::clone_process(args),
         101 => nanosleep(args),
         113 => clock_gettime(args),
         131 => signals::tgkill(args),

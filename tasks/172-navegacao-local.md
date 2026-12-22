@@ -208,7 +208,7 @@ Os seis contratos do plano estão implementados. As primeiras aberturas mostrara
 | Unitto | recusado | abre, 10 quadros, teclado conferido na imagem |
 | Gallery | prioridade de thread | a MainActivity abre outra tela antes do primeiro quadro e a segunda transição é recusada (activity-61772ed47ae1079813d3e02fb0856565) |
 | Calendar, Clock You | serviços nulos | falta `alarm`, não publicado (activity-ce8ca1d14a7e99700bfc4027d5010634, activity-8fb8e0f55a5808153b5a5ffe7406b6ef) |
-| File Manager | `appops` | `sigaction` de SIGSEGV fora do perfil encerra a sessão, causa não identificada (activity-d72f358e3d4307e58d0fe037f0bf98db) |
+| File Manager | `appops` | `sigaction` de SIGCHLD com SA_NOCLDSTOP fora do perfil encerra a sessão, na preparação de `Runtime.exec` (activity-d72f358e3d4307e58d0fe037f0bf98db). A primeira leitura tomou o argumento hexadecimal 11 por SIGSEGV |
 
 Abrir não é aceite. Nenhum fluxo foi percorrido e nenhuma nota mudou.
 
@@ -217,6 +217,59 @@ Abrir não é aceite. Nenhum fluxo foi percorrido e nenhuma nota mudou.
 **Desvios conhecidos do r1.** `willActivityBeVisible` responde verdadeiro enquanto a tela nova espera o primeiro quadro. `appops` recusa qualquer outro UID ou pacote. `schedule` sempre devolve falha. Nice positivo vira a classe utility do macOS, sem granularidade. Uma Activity `noHistory` pode abrir outra só antes do primeiro quadro. O Calculator++ ainda registra um parcel de transação recusado no SurfaceFlinger (`drawing.rs:171`), sem efeito visto na primeira tela.
 
 Lote seguinte, por alcance: `alarm`, cadeia de transições antes do primeiro quadro, o sinal do File Manager e o parcel recusado do Calculator++. Depois, Flutter (Converter NOW, McSweepy) com `libandroid.so`, EGL e extração de bibliotecas. `SdkExtensions` no boot classpath. Mídia fica no M08.
+
+### Lote 5 · primeira tela de Gallery, Calendar, Clock You e File Manager — plano de 21/12/2026
+
+Leitura da imagem r1 fixada e das sessões do build 108.
+
+| Contrato | Hoje | Esperado (r1) | Dono |
+| --- | --- | --- | --- |
+| `Activity.requestPermissions` | recusado, derruba o app no `onCreate` do Gallery | o pedido é aceito e respondido na hora com o estado atual de cada permissão, como o PermissionController faz com uma permissão fixada por política. Nenhuma é concedida | `activity/authority/handoff.rs`, `activity/transaction.rs` |
+| `alarm` | não publicado, gerenciador nulo no app | validações de `set`, `canScheduleExactAlarms` pela permissão concedida, cancelamento e próximo despertador vazio. Nenhum alarme dispara, e cada pedido fica registrado | novo `facades/alarm.rs` |
+| `Runtime.exec` | `sigaction` de SIGCHLD com SA_NOCLDSTOP encerra a sessão | a disposição é aceita. O fork responde EAGAIN, o erro do Linux no limite de processos, e o app recebe IOException | `linux/signals/actions.rs`, `linux/threads/clone.rs` |
+| Callback ON_COMMIT sem camada | transação recusada com -1 | resposta com o tipo pedido | `display/scene_wire/drawing.rs`, `display/surface_flinger.rs` |
+| `PendingIntent` | `getIntentSender` recusado | emissor igual para a mesma chave r1, retirado por `cancel`. O envio só é registrado | novo `activity/authority/senders.rs` |
+| `power`, `thermalservice`, `deviceidle` | não publicados, `PowerManager` nulo no app | tela interativa, sem economia nem pressão térmica, wake lock conferido pela permissão. O Mac não é mantido acordado | novo `facades/power.rs` |
+| Fuso horário | apps Java em GMT | nome do fuso do Mac em `persist.sys.timezone` e regras em `etc/tz/versioned/8/tzdata` | `core/app/activity/snapshot.rs` |
+
+Controles negativos: pedido de permissão de outro pacote, com componente ou URI, alarme de outro pacote, tipo inválido, alarme exato sem permissão, repetição com listener, parcel truncado, flags de `sigaction` fora de SIGCHLD, clone de thread com outras flags e tipo de callback desconhecido.
+
+Desvios a registrar na ficha: sem prompt real de permissão, alarmes que não disparam, PendingIntent que não envia, wake lock sem efeito no Mac e nenhum processo filho.
+
+### Resultado do lote 5 · build 109
+
+Gallery, Calendar, Clock You e File Manager abrem e mostram a primeira tela, conferida em imagem. Nenhum fluxo foi percorrido e nenhuma ficha muda por isto.
+
+| App | Primeira tela | Evidência |
+| --- | --- | --- |
+| Calendar | mês de dezembro, com o dia marcado em GMT | activity-2ce2928270730f43903edf1153f74c7d |
+| File Manager | pedido de acesso a todos os arquivos sobre as abas | activity-383bf291fe2b2baa45e36a6bffe48806 |
+| Clock You | tela de permissão de alarmes | activity-8eb893d891575c1dd84d8ec3baf5f72a |
+| Gallery | busca de pastas, sem mídia. Saída 3 ao encerrar, corrigida abaixo | activity-c98dc92a7f47dcadb71cb0f3b6ee655e |
+
+Essas sessões expuseram dois defeitos, corrigidos depois delas:
+
+- O Gallery repete `requestPermissions` no `onResume` durante o encerramento e recebia uma exceção. O início agora responde START_ABORTED enquanto a sessão fecha, e o pedido de permissão traz a resposta em vez de cancelar, o que evita a repetição.
+- O Calendar marcava 22/12 às 22h de 21/12. A propriedade de fuso existia, congelada da referência, mas o framework r1 lê as regras em `etc/tz/versioned/8/tzdata`, que a sessão não publicava, e o lançador não executava a parte de `RuntimeInit.commonInit` que entrega o fuso ao Java. Vale para todo app Java. O `http.agent` e os tratadores de exceção da mesma função seguem fora do lançador. Os regimes Híbrido e SystemServer não receberam a correção.
+
+Regressão com o binário anterior às duas correções: Calculator++, Markor, Unitto, Notes, CalcYou, Currencies, Unit Converter Ultimate e Calculator com saída 0. Suíte local 941/941 e 22 ignorados (`run-20261221-222456.oWlYsuHe`), Clippy `222506.ebG5xLTm` e `222456.g4OwRA1y`. Counter, Híbrido, SystemServer e M00 não repetidos.
+
+**Quedas do Notes, encontradas com a captura do Aether Crash.** O bench tinha registrado duas quedas raras. As duas exceções foram reproduzidas, e nenhuma depende do Notes:
+
+- Tecla física. A primeira tecla em um campo de texto faz o `TextKeyListener` observar `content://settings/system`, pedido que o provedor recusava com SecurityException. O app caía em `main`. As tabelas `system` e `secure` podem ser observadas, como no r1, e `auto_caps`, `auto_replace` e `auto_punctuate` respondem sem valor, porque nenhum padrão do r1 as grava. A tabela `global` mantém a regra estreita da AET-169. O bench não registrou se houve tecla. A recusa no log é a mesma.
+- Prioridade reduzida no host. Com `nice 5`, situação de um trabalho em segundo plano do zsh, o app era proibido de escolher a prioridade da própria thread e caía em `queued-work-looper`, 5 em 5. O valor do host continua valendo por cima da classe e deixou de aparecer para o app, 3 em 3.
+
+**Saída do Gallery.** `No such process` vinha da espera pelo fim do filho, que desistia em cerca de 3 ms enquanto o Darwin ainda desmontava um processo grande. A espera agora usa o prazo que já existia.
+
+**Bench 108 e 109.** `aether run --bench` no QuickCore, cinco pares alternados, com um binário anterior às correções de fuso e destes três itens. Da CLI até o Metal, mediana: Currencies 3592 e 3574 ms, Markor 3763 e 3685 ms, faixas sobrepostas. Pico de memória 324 e 318 MiB, 352 e 330 MiB. Repouso 154 e 153 MiB, 168 e 171 MiB. A fase dos serviços até o spawn no Markor subiu de 437 para 476 ms, sem causa identificada.
+
+**Permissões.** O maintainer decidiu que o aviso de permitir ou negar e as permissões por app ficam em um app de configurações do Aether, e não nos Ajustes do macOS. O app está em desenvolvimento separado. Até a ligação, o pedido continua respondido sem aviso.
+
+**Binário final.** Saída 0, sem linha fatal: Gallery 3/3 (activity-68b501af714e2e8ec11c756c73d7272b, e8d84625af1330b63915690984ec74ea e 23c858c545a8fecca1e33e56dee33e4f), Calendar com o dia 21 marcado (0585a85da9bfba48474cfde5205e10a5), Clock You (5ac0c76d8b8542fe519fc0663278de06), File Manager (22a51f648dd891fa6911541e615b66e1), Markor, Calculator++, Unitto, CalcYou, Currencies e Unit Converter Ultimate. No Notes a tecla física escreve o texto (64a7febfe6f3fe9d2eb0cb0c7f89ab2b). Suíte 945/945 e 22 ignorados (`run-20261221-232004.7ztV3SPq`), Clippy `232004.hCRCRUvj` e `232040.GFzCjSdV`.
+
+**Falha aberta.** Tocar em um campo que já tem texto derruba o Notes (activity-f2af0e13458d0970cac24fd0f2c7922f). O marcador do cursor é uma janela do tipo 1002, sem foco e sem captura dos toques de fora, e a sessão só admite uma janela modal sobre a base. Alcança todo campo de texto do framework e abre o lote 6.
+
+Pendências vistas: serviços `textservices`, `shortcut`, `netstats`, `usb`, `fingerprint` e `locale` ausentes, armazenamento compartilhado no File Manager e provedor de mídia no Gallery. OpenCalculator depende do módulo `com.android.sdkext` no boot classpath. Converter NOW e McSweepy usam 20 funções EGL e cerca de 120 GLES em uma janela, além de `libandroid` e `libjnigraphics`. O [ADR 058](../docs/decisions/decisoes.md#adr-058--consulta-do-display-egl-pelo-pré-carregamento-da-activity) só admite consultas, então essa ponte gráfica pede decisão e lote próprios.
 
 ## Evidência para aceite
 

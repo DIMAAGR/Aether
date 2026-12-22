@@ -63,6 +63,9 @@ pub(crate) fn envelope<'a>(request: &mut Reader<'a>) -> io::Result<Option<&'a [u
     Ok(Some(data))
 }
 
+const VAL_STRINGARRAY: i32 = 14;
+const VAL_INTARRAY: i32 = 18;
+
 /// Marshalled data travelling back to the very same app process. Never
 /// resolve its class names, log its contents or propagate object offsets.
 #[derive(Clone, PartialEq, Eq)]
@@ -83,6 +86,60 @@ impl PrivateExtras {
             return Err(invalid());
         }
         Ok(Some(Self(data.into())))
+    }
+
+    /// The String[] under `key`, when the Bundle holds nothing else but,
+    /// optionally, the integer `pinned` with that same value.
+    pub(crate) fn strings(&self, key: &str, pinned: (&str, i32)) -> io::Result<Vec<String>> {
+        let mut body = Reader::new(&self.0);
+        let entries = body.i32()?;
+        if !(1..=2).contains(&entries) {
+            return Err(ErrorKind::Unsupported.into());
+        }
+        let (mut strings, mut seen) = (None, false);
+        for _ in 0..entries {
+            let name = body.string()?;
+            match body.i32()? {
+                VAL_STRINGARRAY if name == key && strings.is_none() => {
+                    let count = body.i32()?;
+                    if !(0..=MAX_ENTRIES).contains(&count) {
+                        return Err(invalid());
+                    }
+                    let list = (0..count).map(|_| body.string());
+                    strings = Some(list.collect::<io::Result<Vec<_>>>()?);
+                }
+                VAL_INTEGER if name == pinned.0 && !seen && body.i32()? == pinned.1 => seen = true,
+                _ => return Err(ErrorKind::Unsupported.into()),
+            }
+        }
+        if !body.is_empty() {
+            return Err(invalid());
+        }
+        strings.ok_or_else(|| ErrorKind::Unsupported.into())
+    }
+
+    /// A Bundle with a String[] and an int[], in the order of `ArrayMap`.
+    pub(crate) fn answers(strings: (&str, &[String]), numbers: (&str, &[i32])) -> Self {
+        let mut entries = [
+            (strings.0, VAL_STRINGARRAY, strings.1.len()),
+            (numbers.0, VAL_INTARRAY, numbers.1.len()),
+        ];
+        entries.sort_by_key(|(key, ..)| java_hash(key));
+        let mut w = Writer::default();
+        w.i32(2);
+        for (key, kind, count) in entries {
+            w.string(key).i32(kind).i32(count as i32);
+            if kind == VAL_STRINGARRAY {
+                for string in strings.1 {
+                    w.string(string);
+                }
+            } else {
+                for &number in numbers.1 {
+                    w.i32(number);
+                }
+            }
+        }
+        Self(w.bytes.into())
     }
 
     pub(crate) fn write(&self, writer: &mut Writer) {

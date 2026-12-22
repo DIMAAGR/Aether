@@ -43,6 +43,19 @@ O encerramento do M07 exige as tarefas e validações do marco e pelo menos [18 
 
 A classificação final usa a escala do README: Perfect, Usable, Partial, Boots, Broken ou Untested.
 
+**Bateria exigida para Perfect.** Decisão do maintainer em 21/12/2026. Todo aplicativo passa por uma bateria completa antes de receber Perfect. Abrir não basta. No QuickCore, com evidência por item:
+
+1. Primeira abertura após instalar, abertura seguinte e reabertura após fechar.
+2. Fluxos principais do aplicativo, inclusive menus, diálogos, configurações e troca de tela.
+3. Clique, rolagem e gestos usados pelo aplicativo.
+4. Digitação com teclado físico, acentos, seleção, copiar e colar, quando houver texto.
+5. Dados e preferências preservados depois de fechar e reabrir.
+6. Idioma, tema, redimensionamento e perda de foco.
+7. Abertura, latência de interação e memória medidas.
+8. Encerramento normal e nenhuma falha fatal nos logs ([ADR 084](../docs/decisions/decisoes.md#adr-084--falha-fatal-nos-logs-reprova-o-caso-positivo)).
+
+Um item que não se aplica é declarado com o motivo. Um item não executado ou reprovado impede Perfect.
+
 ## Catálogo
 
 | # | Aplicativo | Pacote | Origem | No cache local | Estado |

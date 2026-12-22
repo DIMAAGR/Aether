@@ -210,6 +210,11 @@ impl Store {
                 ("time_12_24", None),
                 ("date_format", None),
                 ("show_password", None),
+                // TextKeyListener reads these on the first physical key. No
+                // r1 default or upgrade step writes them.
+                ("auto_caps", None),
+                ("auto_replace", None),
+                ("auto_punctuate", None),
             ])
         }
     }
@@ -238,7 +243,7 @@ fn settings_only_remove_incompatible_facades() {
             .collect::<Vec<_>>()
     };
     let all = names(&empty, &empty, false);
-    assert_eq!(all.len(), 13);
+    assert_eq!(all.len(), 17);
     let proxy = store(&[("global_http_proxy_host", Some("local"))]);
     let custom = store(&[
         ("accessibility_interactive_ui_timeout_ms", Some("100")),
@@ -258,7 +263,11 @@ fn settings_only_remove_incompatible_facades() {
             "clipboard",
             "notification",
             "appops",
-            "jobscheduler"
+            "jobscheduler",
+            "alarm",
+            "power",
+            "deviceidle",
+            "thermalservice"
         ]
     );
     assert_eq!(
@@ -273,7 +282,11 @@ fn settings_only_remove_incompatible_facades() {
             "clipboard",
             "notification",
             "appops",
-            "jobscheduler"
+            "jobscheduler",
+            "alarm",
+            "power",
+            "deviceidle",
+            "thermalservice"
         ]
     );
 }

@@ -450,6 +450,7 @@ mod tests {
                 VisualFixture::Counter.app().package()
             )))?;
             app_snapshot::create(&logs, &apk, &projection)?;
+            snapshot::set_time_zone(&logs)?;
             let areas = logs.join("app-session/dev/__properties__");
             let reader = crate::android::properties::PropertyReader::open(areas)?;
             assert_eq!(
@@ -457,6 +458,8 @@ mod tests {
                 Some("true")
             );
             assert!(reader.checked_value("media.metrics.enabled")?.is_none());
+            let zone = reader.checked_value("persist.sys.timezone")?;
+            assert!(fs::read_link("/etc/localtime")?.ends_with(zone.unwrap()));
             Ok(())
         })
     }

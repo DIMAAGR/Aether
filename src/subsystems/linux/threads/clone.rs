@@ -12,6 +12,19 @@ thread_local! {
     pub(super) static TEARDOWN: Cell<Option<(usize, usize)>> = const { Cell::new(None) };
 }
 
+/// fork e vfork da libc. A sessão tem um processo por aplicativo, então a
+/// resposta é a do Linux no limite de processos do usuário, EAGAIN.
+pub(in crate::subsystems::linux) fn clone_process(args: [u64; 6]) -> Result<i64, Pending> {
+    const SIGCHLD: u64 = 17;
+    const FORK: u64 = 0x0120_0000 | SIGCHLD; // CHILD_CLEARTID e CHILD_SETTID
+    const VFORK: u64 = 0x4100 | SIGCHLD; // VM e VFORK
+    if !matches!(args[0], FORK | VFORK) || args[1] != 0 {
+        return Err(Pending("clone fora do contrato de fork Bionic"));
+    }
+    eprintln!("linux: novo processo recusado com EAGAIN");
+    Ok(-11)
+}
+
 // O gate vem do único SVC admitido no __bionic_clone da libc pinada.
 // Sua continuação usa x0=0 e SP, e o próprio Bionic prepara __start_thread.
 pub(in crate::subsystems::linux) fn clone_bionic(
@@ -113,4 +126,16 @@ unsafe extern "C" fn aether_linux_exit_thread_frame(regs: *const [u64; 9]) -> us
         process::exit_worker(3);
     }
     frame
+}
+
+#[cfg(test)]
+#[test]
+fn fork_and_vfork_meet_the_process_limit() {
+    for flags in [0x0120_0011, 0x4111] {
+        assert_eq!(clone_process([flags, 0, 0, 0, 0, 0]), Ok(-11));
+    }
+    // A thread, a new stack or another namespace is not a libc fork.
+    for (flags, stack) in [(0x003d_0f00, 0), (0x0120_0011, 16), (0x2000_0011, 0)] {
+        assert!(clone_process([flags, stack, 0, 0, 0, 0]).is_err());
+    }
 }

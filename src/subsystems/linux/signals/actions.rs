@@ -8,6 +8,8 @@ const SA_UNSUPPORTED: u64 = 0x400;
 const SA_EXPOSE_TAGBITS: u64 = 0x800;
 pub(super) const SA_ONSTACK: u64 = 0x08000000;
 const SA_RESTART: u64 = 0x10000000;
+const SA_NOCLDSTOP: u64 = 1;
+const SIGCHLD: u64 = 17;
 pub(super) const UNCATCHABLE: u64 = (1 << 8) | (1 << 18);
 
 #[derive(Clone, Copy, Default)]
@@ -108,9 +110,21 @@ pub(in crate::subsystems::linux) fn sigaction(args: [u64; 6]) -> Result<i64, Pen
             flags: u64::from_le_bytes(data[8..16].try_into().unwrap()) & !SA_UNSUPPORTED,
             mask: u64::from_le_bytes(data[24..32].try_into().unwrap()) & !UNCATCHABLE,
         };
-        if action.flags & !(SA_SIGINFO | SA_EXPOSE_TAGBITS | SA_ONSTACK | SA_RESTART) != 0
+        // A guest has no child process (clone answers EAGAIN), so none stops.
+        let childless = if signal == SIGCHLD { SA_NOCLDSTOP } else { 0 };
+        if action.flags & !(SA_SIGINFO | SA_EXPOSE_TAGBITS | SA_ONSTACK | SA_RESTART | childless)
+            != 0
             || data[16..24] != [0; 8]
         {
+            #[cfg(feature = "counter-audit")]
+            eprintln!(
+                "signals: refused sigaction signal={signal} handler={:#x} flags={:#x} restorer={:#x} previous={:#x}/{:#x}",
+                action.handler,
+                action.flags,
+                u64::from_le_bytes(data[16..24].try_into().unwrap()),
+                previous.handler,
+                previous.flags
+            );
             return Err(Pending("sigaction: flags ou restorer fora do perfil"));
         }
         if action.handler > 1

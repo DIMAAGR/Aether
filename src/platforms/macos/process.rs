@@ -68,7 +68,6 @@ pub(crate) fn watch_child(
         data: 0,
         udata: std::ptr::null_mut(),
     };
-    let mut registration_retries = 3;
     loop {
         // SAFETY: a live private kqueue and one initialized change, no output
         // slots. Closing the owned queue removes the subscription on all paths.
@@ -93,8 +92,8 @@ pub(crate) fn watch_child(
         // During exit Darwin can reject EVFILT_PROC before waitpid(WNOHANG)
         // can reap our child. No PID lookup grants ownership. Retry only
         // this registration race, with bounded backoff and the same deadline.
-        if error.raw_os_error() == Some(libc::ESRCH) && registration_retries > 0 {
-            registration_retries -= 1;
+        // A large process takes far longer than a few tries to finish exiting.
+        if error.raw_os_error() == Some(libc::ESRCH) {
             let left = timeout.saturating_sub(start.elapsed());
             if left.is_zero() {
                 return Err(io::ErrorKind::TimedOut.into());

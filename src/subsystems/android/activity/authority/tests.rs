@@ -2399,6 +2399,15 @@ fn additional_launch_requires_session_identity_before_lifecycle_policy() {
     assert_eq!(status(owner.answer(&call)), EX_UNSUPPORTED_OPERATION);
     assert_eq!(owner.state, State::Resumed);
     assert!(recorder.sent.borrow().is_empty());
+    // While the session ends, r1 aborts the start instead of failing the app.
+    owner.state = State::Pausing;
+    assert_eq!(status(owner.answer(&call)), EX_ILLEGAL_STATE);
+    owner.drain = Some(Drain {
+        reader: std::fs::File::open("/dev/null").unwrap().into(),
+        timeout: Duration::ZERO,
+        deadline: Some(Instant::now()),
+    });
+    assert_eq!(owner.answer(&call).bytes, [0, 0, 0, 0, 102, 0, 0, 0]);
 }
 
 fn control(owner: &mut ActivityAuthority<'_, Recorder>, code: u32, node: u64, tail: &[i32]) -> i32 {
@@ -2793,6 +2802,7 @@ fn a_requested_result_reaches_the_caller_before_it_resumes() {
             items.push(Item::Result {
                 token,
                 result: transaction::ActivityResult {
+                    who: None,
                     request,
                     code,
                     data: data.then(|| Box::new(intent.clone())),
@@ -2869,5 +2879,213 @@ fn an_undrawn_caller_is_covered_only_after_it_is_on_screen() {
         // A late notice of the covered caller changes nothing.
         notice(&mut owner, ACTIVITY_TOKEN, 1000, PID);
         assert_eq!(recorder.transfers.borrow().len(), 1);
+    }
+}
+
+#[test]
+fn equal_pending_intents_share_a_sender_that_cancel_retires() {
+    let recorder = Recorder::default();
+    let mut owner = ActivityAuthority::new(&recorder, captured_start());
+    owner.state = State::Resumed;
+    let package = owner.start.bind.package_name.clone();
+    const NO_CREATE: i32 = 1 << 29;
+    const CANCEL: i32 = 1 << 28;
+    const UPDATE: i32 = 1 << 27;
+    const IMMUTABLE: i32 = 1 << 26;
+    let own = (
+        Some((package.clone(), "Receiver".to_owned())),
+        package.clone(),
+    );
+    // The reply: an exception, or the node, zero for null.
+    let ask = |owner: &mut ActivityAuthority<'_, Recorder>,
+               name: &str,
+               kind: i32,
+               request: i32,
+               intent: &Intent,
+               flags: i32,
+               pid: u32| {
+        let mut w = Writer::default();
+        w.interface(ACTIVITY_MANAGER);
+        w.i32(kind).string(name).i32(-1);
+        w.null_binder();
+        w.i32(-1).i32(request).i32(1).i32(1);
+        intent.write(&mut w);
+        w.i32(-1).i32(flags).i32(0).i32(0);
+        let reply = owner.answer(&Call {
+            node: ACTIVITY_MANAGER_NODE,
+            code: GET_INTENT_SENDER_WITH_FEATURE,
+            uid: UID,
+            pid,
+            security_context: b"u:r:untrusted_app:s0:c9,c256,c512,c768\0",
+            parcel: &w.bytes,
+            objects: &[],
+        });
+        let mut r = Reader::with_objects(&reply.bytes, &reply.offsets);
+        match r.i32().unwrap() {
+            0 => Ok(r.nullable_local_binder().unwrap().unwrap_or(0)),
+            exception => Err(exception),
+        }
+    };
+    let explicit = Intent {
+        action: Some("dev.RING".into()),
+        component: own.0.clone(),
+        content_user_hint: -2,
+        ..Default::default()
+    };
+    let mut get =
+        |request, intent: &Intent, flags| ask(&mut owner, &package, 1, request, intent, flags, PID);
+    assert_eq!(get(1, &explicit, NO_CREATE | IMMUTABLE), Ok(0));
+    let first = get(1, &explicit, IMMUTABLE).unwrap();
+    assert_eq!(first, FIRST_SENDER_NODE);
+    // filterEquals: neither the flags nor a repeated package matter.
+    let same = Intent {
+        flags: 4,
+        package: Some(own.1.clone()),
+        ..explicit.clone()
+    };
+    assert_eq!(get(1, &same, UPDATE | IMMUTABLE), Ok(first));
+    assert_eq!(get(1, &same, NO_CREATE | IMMUTABLE), Ok(first));
+    assert_eq!(get(2, &explicit, IMMUTABLE), Ok(first + 1));
+    let other = Intent {
+        action: Some("dev.STOP".into()),
+        ..explicit.clone()
+    };
+    assert_eq!(get(1, &other, IMMUTABLE), Ok(first + 2));
+    assert_eq!(get(1, &explicit, CANCEL | IMMUTABLE), Ok(first + 3));
+
+    assert_eq!(
+        ask(&mut owner, "another.app", 1, 1, &explicit, 0, PID),
+        Err(EX_SECURITY)
+    );
+    assert_eq!(
+        ask(&mut owner, &package, 1, 1, &explicit, 0, PID + 1),
+        Err(EX_SECURITY)
+    );
+    assert_eq!(
+        ask(&mut owner, &package, 3, 1, &explicit, 0, PID),
+        Err(EX_UNSUPPORTED_OPERATION)
+    );
+    assert_eq!(owner.reply_flags(first, PING), 0);
+    assert_eq!(owner.reply_flags(first, 1), STATUS_CODE);
+    assert_eq!(owner.reply_flags(first + 4, PING), STATUS_CODE);
+
+    let mut w = Writer::default();
+    let mut objects = Vec::new();
+    w.interface(ACTIVITY_MANAGER);
+    push_binder(&mut w, &mut objects, first + 3);
+    let reply = owner.answer(&Call {
+        node: ACTIVITY_MANAGER_NODE,
+        code: CANCEL_INTENT_SENDER,
+        uid: UID,
+        pid: PID,
+        security_context: b"u:r:untrusted_app:s0:c9,c256,c512,c768\0",
+        parcel: &w.bytes,
+        objects: &objects,
+    });
+    assert_eq!(reply.bytes, [0; 4]);
+    assert_eq!(
+        ask(
+            &mut owner,
+            &package,
+            1,
+            1,
+            &explicit,
+            NO_CREATE | IMMUTABLE,
+            PID
+        ),
+        Ok(0)
+    );
+}
+
+#[test]
+fn a_permission_request_answers_the_current_state_and_grants_nothing() {
+    let who = "@android:requestPermissions:";
+    let device = std::cell::Cell::new(0);
+    let request = |package: Option<&str>, component: Option<(String, String)>, who: &str, code| {
+        let recorder = Recorder::default();
+        let mut owner = ActivityAuthority::new(&recorder, captured_start());
+        owner.thread = Some(THREAD);
+        owner.state = State::Resumed;
+        // The second Activity asks while it is created, before a frame.
+        owner.handoff = handoff::Handoff::AwaitingResume;
+        let token = owner.handoff.node();
+        let mut w = Writer::default();
+        let mut objects = Vec::new();
+        w.interface(ACTIVITY_TASK_MANAGER);
+        w.handle(&mut objects, THREAD);
+        w.string(&owner.start.bind.package_name).i32(-1).i32(1);
+        let intent = Intent {
+            action: Some("android.content.pm.action.REQUEST_PERMISSIONS".into()),
+            package: package.map(Into::into),
+            component,
+            content_user_hint: -2,
+            ..Default::default()
+        };
+        intent.write(&mut w);
+        w.bytes.truncate(w.bytes.len() - 8);
+        let names = "android.content.pm.extra.REQUEST_PERMISSIONS_NAMES";
+        let results = "android.content.pm.extra.REQUEST_PERMISSIONS_RESULTS";
+        let asked = "android.permission.READ_MEDIA_IMAGES".to_owned();
+        let mut extra = Writer::default();
+        // Both extras as a real app sends them.
+        extra.i32(2).string(names).i32(14).i32(1).string(&asked);
+        extra
+            .string("android.content.pm.extra.REQUEST_PERMISSIONS_DEVICE_ID")
+            .i32(1)
+            .i32(device.get());
+        w.i32(extra.bytes.len() as i32).i32(0x4c44_4e42);
+        w.bytes.extend(extra.bytes);
+        w.i32(0).i32(-1);
+        push_binder(&mut w, &mut objects, token);
+        w.string(who).i32(code).i32(0).i32(0).i32(0);
+        let reply = owner.answer(&Call {
+            node: ACTIVITY_TASK_MANAGER_NODE,
+            code: START_ACTIVITY,
+            uid: UID,
+            pid: PID,
+            security_context: b"u:r:untrusted_app:s0:c9,c256,c512,c768\0",
+            parcel: &w.bytes,
+            objects: &objects,
+        });
+        assert_eq!(owner.state, State::Resumed);
+        assert!(matches!(owner.handoff, handoff::Handoff::AwaitingResume));
+        let sent: Vec<_> = (recorder.sent.borrow().iter())
+            .map(|(_, _, parcel)| parcel.bytes.clone())
+            .collect();
+        let expected = transaction::schedule(&[Item::Result {
+            token: Token::Node(token),
+            result: transaction::ActivityResult {
+                who: Some(who.into()),
+                request: code,
+                code: -1,
+                data: Some(Box::new(Intent {
+                    action: intent.action.clone(),
+                    content_user_hint: -2,
+                    extras: Some(crate::android::binder::bundle::PrivateExtras::answers(
+                        (names, &[asked]),
+                        (results, &[-1]),
+                    )),
+                    ..Default::default()
+                })),
+            },
+        }]);
+        let status = Reader::new(&reply.bytes).i32().unwrap();
+        (status, sent == [expected.0])
+    };
+    let controller = Some("com.android.permissioncontroller");
+    assert_eq!(request(controller, None, who, 7), (0, true));
+    assert_eq!(request(None, None, who, 7), (0, true));
+    device.set(1);
+    let (status, delivered) = request(None, None, who, 7);
+    assert!(status != 0 && !delivered, "another device");
+    device.set(0);
+    let class = Some(("dev.app".to_owned(), "Main".to_owned()));
+    for (status, delivered) in [
+        request(controller, class, who, 7),
+        request(controller, None, who, -1),
+        request(controller, None, "@android:view:", 7),
+    ] {
+        assert_ne!(status, 0);
+        assert!(!delivered);
     }
 }

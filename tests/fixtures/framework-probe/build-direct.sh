@@ -21,18 +21,21 @@ mkdir -p "$work/app-specialization" target/differential/framework-probe/app-spec
     --output "$work/app-specialization" "$work/HistoricalAppProbe.class"
 test "$(shasum -a 256 "$work/app-specialization/classes.dex" | cut -d' ' -f1)" = 5643b9f102c6aedfd2185120b877c21b43b34f23e084c70ff1a0d816435f9f56
 if [ "${1:-direct}" = visual ]; then
-    mkdir -p "$work/worker" "$out/worker"
+    mkdir -p "$work/worker"
     "$javac" --release 11 -cp "$android_jar" -d "$work/worker" "$src/visual/FrameworkProbe.java"
     "$d8" --debug --min-api 35 --lib "$android_jar" --output "$work/worker" "$work/worker/FrameworkProbe.class"
     for file in server client worker; do
         case $file in
-            worker) expected=01af4a4de6d50219b0c0d234a9a98edb392439bd8e0a18ba0ee3fa5dcd6640b0 ;;
+            worker) expected=3f2c77acafaa40c689e86b9b06cc00f3a9da10597018a88bce2f7b12203fb611 ;;
             server) expected=885eabbd20b3933baaf1fdfcce19761334ee6ea330cfdf305e33b3e283930e68 ;;
             client) expected=9c0cfcf6ac736a097e678008a931e1162f04f2bb25dbc68c4e007a7b948d7ec9 ;;
         esac
         test "$(shasum -a 256 "$work/$file/classes.dex" | cut -d' ' -f1)" = "$expected"
     done
-    mv "$work/worker/classes.dex" "$out/worker/classes.dex"
+    # Installed builds pin the earlier worker by path and digest.
+    zone=target/differential/framework-probe/visual-worker-v3
+    mkdir -p "$zone"
+    mv "$work/worker/classes.dex" "$zone/classes.dex"
 fi
 mv "$work/server/classes.dex" "$out/classes.dex"
 mv "$work/client/classes.dex" "$out/client/classes.dex"

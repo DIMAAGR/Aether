@@ -130,6 +130,24 @@ public final class FrameworkProbe implements android.app.Application.ActivityLif
                 + " disabled=" + java.util.Arrays.toString(changes));
     }
 
+    // The part of RuntimeInit.commonInit that decides the default time zone.
+    // Without it TimeZone.getDefault() ends in GMT. The supervisor applies the
+    // rule of the uncaught exception handlers that commonInit also installs.
+    private static void timeZone() throws ReflectiveOperationException {
+        java.lang.reflect.Method get = Class.forName("android.os.SystemProperties")
+                .getMethod("get", String.class);
+        java.util.function.Supplier<String> zone = () -> {
+            try {
+                return (String) get.invoke(null, "persist.sys.timezone");
+            } catch (ReflectiveOperationException failure) {
+                throw new IllegalStateException(failure);
+            }
+        };
+        Class.forName("dalvik.system.RuntimeHooks")
+                .getMethod("setTimeZoneIdSupplier", java.util.function.Supplier.class)
+                .invoke(null, zone);
+    }
+
     public static void main(String[] args) throws Exception {
         if (args.length != 6 || !"hello-app".equals(args[0])
                 || android.os.Process.myUid() != 10009 || !args[3].matches("seq=[1-9][0-9]*")
@@ -147,6 +165,7 @@ public final class FrameworkProbe implements android.app.Application.ActivityLif
         }
         specialize(Integer.parseInt(args[4].substring("target-sdk=".length())),
                 args[5].substring("art-disabled=".length()));
+        timeZone();
         new Thread(FrameworkProbe::observeClose, "visual-close-observer").start();
         System.out.println("framework: entering ActivityThread with software Canvas");
         Class.forName("android.app.ActivityThread").getMethod("main", String[].class)

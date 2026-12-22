@@ -103,7 +103,12 @@ pub(in crate::subsystems::android::display) fn control(r: &mut Reader<'_>) -> io
 pub(in crate::subsystems::android::display) enum Synchronous {
     Empty,
     Opacity(LayerId, bool),
-    Complete { listener: u32, callback: i64 },
+    /// A callback with no layer, `ON_COMMIT` or `ON_COMPLETE`.
+    Callback {
+        listener: u32,
+        callback: i64,
+        commit: bool,
+    },
 }
 
 // r1 ISurfaceComposer::setTransactionState. No display, input, wakeup,
@@ -167,10 +172,16 @@ pub(in crate::subsystems::android::display) fn synchronous(
             expect(r, 1)?;
             expect(r, 1)?;
             let callback = r.i64()?;
-            if listener == 0 || callback <= 0 || r.i32()? != 0 {
+            // CallbackId::Type. ON_COMPLETE with jank data (2) is not offered.
+            let kind = r.i32()?;
+            if listener == 0 || callback <= 0 || !matches!(kind, 0 | 1) {
                 return Err(unsupported());
             }
-            Synchronous::Complete { listener, callback }
+            Synchronous::Callback {
+                listener,
+                callback,
+                commit: kind == 1,
+            }
         }
         _ => return Err(unsupported()),
     };
@@ -454,16 +465,23 @@ mod tests {
         let parse = |bytes: &[u8]| synchronous(&mut Reader::with_objects(bytes, &offsets));
         assert_eq!(
             parse(&w.bytes).unwrap(),
-            Synchronous::Complete {
+            Synchronous::Callback {
                 listener: 5,
-                callback: 73
+                callback: 73,
+                commit: false
             }
         );
+        let mut commit = w.bytes.clone();
+        commit[160..164].copy_from_slice(&1i32.to_le_bytes());
+        assert!(matches!(
+            parse(&commit).unwrap(),
+            Synchronous::Callback { commit: true, .. }
+        ));
         assert!(synchronous(&mut Reader::with_objects(&w.bytes, &offsets[..1])).is_err());
         for n in 0..w.bytes.len() {
             assert!(parse(&w.bytes[..n]).is_err());
         }
-        for (offset, value) in [(124, 0i32), (144, 2), (152, 0), (160, 1)] {
+        for (offset, value) in [(124, 0i32), (144, 2), (152, 0), (160, 2)] {
             let mut invalid = w.bytes.clone();
             invalid[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
             assert!(parse(&invalid).is_err());

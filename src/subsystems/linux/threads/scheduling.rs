@@ -203,16 +203,16 @@ pub(crate) fn priority(target: i32, new: Option<i32>) -> Result<i64, Pending> {
             }
             return Err(Pending("prioridade fora da thread admitida"));
         }
-        let nice =
-            process::process_nice().map_err(|_| Pending("prioridade do worker indisponível"))?;
         if !probe {
+            let nice = process::process_nice()
+                .map_err(|_| Pending("prioridade do worker indisponível"))?;
             return Ok(new.map_or(i64::from(20 - nice.clamp(-20, 19)), |_| -EACCES));
         }
         let mut threads = THREADS.lock().unwrap_or_else(|e| e.into_inner());
         let Some(entry) = threads.attached.get_mut(&caller) else {
             return Ok(-ESRCH);
         };
-        return Ok(own_priority(entry, new, nice, caller).unwrap_or_else(|errno| errno));
+        return Ok(own_priority(entry, new, caller).unwrap_or_else(|errno| errno));
     }
     let mut threads = THREADS.lock().unwrap_or_else(|e| e.into_inner());
     let Some(entry) = threads.attached.get_mut(&target) else {
@@ -239,20 +239,17 @@ pub(crate) fn priority(target: i32, new: Option<i32>) -> Result<i64, Pending> {
 /// Only the authenticated visual caller's live entry may reach this path.
 /// r1 lets an app thread choose any nice value for itself (RLIMIT_NICE 40).
 /// The host has fewer steps: the value is kept, and its sign picks a class.
-/// The process nice and the Android group policy do not change.
-fn own_priority(
-    entry: &mut Attached,
-    requested: Option<i32>,
-    nice: i32,
-    caller: i32,
-) -> Result<i64, i64> {
+/// The process nice and the Android group policy do not change. A host that
+/// started the worker with a lower priority keeps it on top of the class. The
+/// app does not see it, because r1 starts its threads at zero and never refuses.
+fn own_priority(entry: &mut Attached, requested: Option<i32>, caller: i32) -> Result<i64, i64> {
     let Some(requested) = requested.map(|value| value.clamp(-20, 19)) else {
         return match &entry.own_qos {
             Some((grant, own)) => {
                 grant.confirm().map_err(error)?;
                 Ok(i64::from(20 - own))
             }
-            None => Ok(i64::from(20 - nice.clamp(-20, 19))),
+            None => Ok(20),
         };
     };
     if requested == 0
@@ -261,10 +258,6 @@ fn own_priority(
         grant.revoke().map_err(error)?;
         entry.own_qos = None;
         eprintln!("scheduler: activity self QoS revoked tid={caller}");
-    }
-    // A worker the host already demoted cannot give the default back.
-    if nice != 0 {
-        return Err(-EACCES);
     }
     if requested == 0 {
         return Ok(0);
@@ -487,6 +480,35 @@ mod priority_tests {
                 let (channel, _authority) = UnixStream::pair().unwrap();
                 admit_binder_context_fixture(channel, BinderFixturePrincipal::Shell).unwrap();
                 deny();
+            },
+        );
+    }
+
+    #[test]
+    fn an_app_thread_picks_its_priority_in_a_worker_the_host_lowered() {
+        crate::shared::testing::isolated(
+            module_path!(),
+            "an_app_thread_picks_its_priority_in_a_worker_the_host_lowered",
+            || {
+                let (channel, _authority) = UnixStream::pair().unwrap();
+                admit_binder_context_fixture(channel, BinderFixturePrincipal::ActivityProbe)
+                    .unwrap();
+                // SAFETY: lowers only this isolated test process, by value.
+                assert_eq!(unsafe { libc::setpriority(libc::PRIO_PROCESS, 0, 5) }, 0);
+                std::thread::spawn(|| {
+                    threads::run(|| {
+                        assert_eq!(priority(0, None).unwrap(), 20);
+                        for nice in [-2, 10, 0, -10] {
+                            assert_eq!(priority(0, Some(nice)).unwrap(), 0);
+                            assert_eq!(priority(0, None).unwrap(), i64::from(20 - nice));
+                        }
+                        assert_eq!(priority(i32::MAX, Some(0)).unwrap(), -EACCES);
+                        assert_eq!(process::process_nice().unwrap(), 5);
+                    })
+                    .unwrap();
+                })
+                .join()
+                .unwrap();
             },
         );
     }

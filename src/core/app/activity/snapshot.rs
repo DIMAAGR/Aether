@@ -20,6 +20,51 @@ pub(super) fn read_area(dir: &File, name: &[u8]) -> io::Result<Vec<u8>> {
     Ok(data)
 }
 
+const ZONE: &str = "u:object_r:timezone_prop:s0";
+
+/// The zone name that `/etc/localtime` links to on the host.
+fn host_zone(target: &Path) -> Option<String> {
+    let (_, zone) = target.to_str()?.rsplit_once("/zoneinfo/")?;
+    let plain = |b: u8| b.is_ascii_alphanumeric() || b"/_+-".contains(&b);
+    (!zone.is_empty() && zone.len() < 92 && zone.bytes().all(plain)).then(|| zone.to_owned())
+}
+
+/// Give the app the host's time zone. `RuntimeInit` reads its name from
+/// `persist.sys.timezone` and `ZoneInfoDb` its rules from the versioned path of
+/// the r1 module, which holds the same file that Bionic opens one level above.
+/// Without either, Java falls back to GMT. The manifest follows the new contents.
+pub(super) fn set_time_zone(logs: &Path) -> io::Result<()> {
+    let Some(zone) = fs::read_link("/etc/localtime")
+        .ok()
+        .and_then(|target| host_zone(&target))
+    else {
+        eprintln!("activity: host time zone unknown, the app stays in GMT");
+        return Ok(());
+    };
+    let root = private_files::open_directory(&package_cache::directory(logs)?, b"app-session")?;
+    let dir = areas(&root)?;
+    let area = read_area(&dir, ZONE.as_bytes())?;
+    let area = crate::android::properties::with_property(&area, "persist.sys.timezone", &zone)?;
+    let mut manifest = String::new();
+    app_snapshot::source(&root, "/manifest.txt")?.read_to_string(&mut manifest)?;
+    let prefix = format!("file /dev/__properties__/{ZONE} ");
+    if manifest.lines().filter(|r| r.starts_with(&prefix)).count() != 1 {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    let mut rows: String = manifest
+        .lines()
+        .map(|row| match row.starts_with(&prefix) {
+            true => format!("{prefix}{} 0 0\n", sha256_hex(&area)),
+            false => format!("{row}\n"),
+        })
+        .collect();
+    let data = "/apex/com.android.tzdata/etc/tz";
+    rows.push_str(&format!("alias {data}/versioned/8/tzdata {data}/tzdata\n"));
+    private_files::publish(&dir, ZONE.as_bytes(), &area, true)?;
+    private_files::publish(&root, b"manifest.txt", rows.as_bytes(), true)?;
+    Ok(())
+}
+
 fn areas(snapshot: &File) -> io::Result<File> {
     let dev = private_files::open_directory(snapshot, b"dev")?;
     private_files::open_directory(&dev, b"__properties__")
@@ -106,6 +151,25 @@ pub(super) fn create(logs: &Path, role: Role) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn host_zone_comes_from_the_localtime_link() {
+        let zone = |target: &str| host_zone(Path::new(target));
+        assert_eq!(
+            zone("/var/db/timezone/zoneinfo/America/Bahia").as_deref(),
+            Some("America/Bahia")
+        );
+        assert_eq!(zone("/usr/share/zoneinfo/UTC").as_deref(), Some("UTC"));
+        for target in [
+            "/etc/custom",
+            "/a/zoneinfo/",
+            "/a/zoneinfo/A\nB",
+            "/a/zoneinfo/../x",
+        ] {
+            assert_eq!(zone(target), None, "{target}");
+        }
+    }
+
     #[test]
     fn refuses_partial_and_trailing_property_bytes() -> io::Result<()> {
         let dir = std::env::temp_dir();

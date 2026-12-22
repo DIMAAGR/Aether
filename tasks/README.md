@@ -2,7 +2,7 @@
 
 O encerramento do M07 exige as tarefas e validações do marco e pelo menos [18 aplicativos distintos com Perfect no QuickCore](../docs/roadmap/coortes-pos-m06.md#m07--instalação-e-navegação-local).
 
-M07 · [AET-062](062-admissao-apks-terceiros.md), [079](079-launcher-macos.md) e [172](172-navegacao-local.md) em andamento. [Build 108](172-navegacao-local.md#resultado-do-lote-4--build-108) abre Calculator++, Markor e Unitto, sem fluxos percorridos. Build 104 · QuickCore abriu Notes 13 fora do catálogo. Uma sessão apresentou 34 quadros e encerrou normalmente. Outras perderam a conexão no encerramento. Abertura demonstrada, estabilidade pendente. Fechamento com a janela coberta [corrigido](172-navegacao-local.md#fechamento-com-a-janela-coberta--plano-de-21122026), 3/3 em sessão real. Aether Crash local integrado ao launcher.
+M07 · [AET-062](062-admissao-apks-terceiros.md), [079](079-launcher-macos.md) e [172](172-navegacao-local.md) em andamento. [Build 109](172-navegacao-local.md#resultado-do-lote-5--build-109) abre também Gallery, Calendar, Clock You e File Manager, sem fluxos percorridos. Perfect exige a [bateria completa por aplicativo](154-catalogo-de-compatibilidade.md). Build 104 · QuickCore abriu Notes 13 fora do catálogo. Uma sessão apresentou 34 quadros e encerrou normalmente. Outras perderam a conexão no encerramento. Abertura demonstrada, estabilidade pendente. Fechamento com a janela coberta [corrigido](172-navegacao-local.md#fechamento-com-a-janela-coberta--plano-de-21122026), 3/3 em sessão real. Aether Crash local integrado ao launcher.
 
 [Issues](https://github.com/DIMAAGR/Aether/issues) · [Kanban](https://github.com/users/DIMAAGR/projects/1/views/2) · [Roadmap](https://github.com/users/DIMAAGR/projects/1/views/3)
 

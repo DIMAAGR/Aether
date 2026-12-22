@@ -1,9 +1,16 @@
 //! An initial, finishing handoff or a private, same-process visit
 //! with a bounded stack of stopped callers. No Activity token is recycled.
 use super::*;
+use crate::android::binder::bundle::PrivateExtras;
 use crate::android::{activity::transaction::ActivityResult, package::app_info::FLAG_NO_HISTORY};
 
 pub(super) const NEXT: u64 = MOUNT_NODE + 1;
+/// `Activity.REQUEST_PERMISSIONS_WHO_PREFIX`.
+const REQUEST_PERMISSIONS: &str = "android.content.pm.action.REQUEST_PERMISSIONS";
+const PERMISSION_NAMES: &str = "android.content.pm.extra.REQUEST_PERMISSIONS_NAMES";
+const PERMISSION_DEVICE: &str = "android.content.pm.extra.REQUEST_PERMISSIONS_DEVICE_ID";
+const PERMISSION_RESULTS: &str = "android.content.pm.extra.REQUEST_PERMISSIONS_RESULTS";
+const PERMISSIONS_WHO: &str = "@android:requestPermissions:";
 
 #[derive(PartialEq)]
 pub(super) enum Visit {
@@ -85,6 +92,9 @@ enum Destination {
     Private(Box<LaunchActivity>, Option<i32>),
     Web(String),
     Languages,
+    /// `Activity.requestPermissions`: the request code, `resultWho` and the
+    /// permission names.
+    Permissions(i32, String, Vec<String>),
 }
 
 impl<A: App> ActivityAuthority<'_, A> {
@@ -98,12 +108,16 @@ impl<A: App> ActivityAuthority<'_, A> {
         {
             return Err(denied());
         }
+        const START_ABORTED: i32 = 102;
+        if self.closing() {
+            // The app may still resume once more while the session ends.
+            return Ok(START_ABORTED);
+        }
         if self.state != State::Resumed {
             return Err(out_of_order(self.state));
         }
-        const START_ABORTED: i32 = 102;
-        if self.window_drawn {
-            if !matches!(
+        let blocked = if self.window_drawn {
+            (!matches!(
                 self.handoff,
                 Handoff::Initial
                     | Handoff::Complete
@@ -111,13 +125,55 @@ impl<A: App> ActivityAuthority<'_, A> {
                         phase: Visit::Stopped,
                         ..
                     }
-            ) {
-                return Err(unanswered("Activity transition in progress"));
+            ))
+            .then_some("Activity transition in progress")
+        } else {
+            (!matches!(self.handoff, Handoff::Initial))
+                .then_some("initial Activity handoff already consumed")
+        };
+        let destination = match (self.destination(call, request), blocked) {
+            // The session has no prompt and grants nothing at run time. That is
+            // a permission fixed by policy, which the r1 PermissionController
+            // answers at once with the current state. The Activity on top does
+            // not change, not even in a transition.
+            (Ok(Destination::Permissions(request, who, names)), _) => {
+                let uid = call.uid;
+                let states = names
+                    .iter()
+                    .map(|name| self.start.permissions.check(Some(name), uid, 0, uid))
+                    .collect::<io::Result<Vec<_>>>()
+                    .map_err(|_| unanswered("permission outside the admitted profile"))?;
+                eprintln!(
+                    "activity-authority: permission request without a prompt, granted {} of {}",
+                    states.iter().filter(|state| **state == 0).count(),
+                    names.len()
+                );
+                let answer = Intent {
+                    action: Some(REQUEST_PERMISSIONS.into()),
+                    content_user_hint: -2,
+                    extras: Some(PrivateExtras::answers(
+                        (PERMISSION_NAMES, &names),
+                        (PERMISSION_RESULTS, &states),
+                    )),
+                    ..Default::default()
+                };
+                let token = Token::Node(self.handoff.node());
+                self.schedule(&[Item::Result {
+                    token,
+                    result: ActivityResult {
+                        who: Some(who),
+                        request,
+                        code: -1, // RESULT_OK
+                        data: Some(Box::new(answer)),
+                    },
+                }])?;
+                return Ok(0);
             }
-        } else if !matches!(self.handoff, Handoff::Initial) {
-            return Err(unanswered("initial Activity handoff already consumed"));
-        }
-        let (launch, wanted) = match self.destination(call, request)? {
+            (_, Some(reason)) => return Err(unanswered(reason)),
+            (destination, None) => destination?,
+        };
+        let (launch, wanted) = match destination {
+            Destination::Permissions(..) => return Err(denied()),
             Destination::Private(launch, wanted) => (launch, wanted),
             Destination::Languages => {
                 let (Some(languages), Some(actions)) =
@@ -199,6 +255,12 @@ impl<A: App> ActivityAuthority<'_, A> {
         Ok(0)
     }
 
+    /// The host asked the session to end and the last Activity is leaving.
+    fn closing(&self) -> bool {
+        self.state != State::Resumed
+            && (self.drain.as_ref()).is_some_and(|drain| drain.deadline.is_some())
+    }
+
     fn leaves_no_history(&self) -> bool {
         self.start.launch.info.flags & FLAG_NO_HISTORY != 0
     }
@@ -245,7 +307,7 @@ impl<A: App> ActivityAuthority<'_, A> {
     ) -> Result<Box<LaunchActivity>, Refusal> {
         match self.destination(call, request)? {
             Destination::Private(launch, _) => Ok(launch),
-            Destination::Web(_) | Destination::Languages => Err(denied()),
+            _ => Err(denied()),
         }
     }
 
@@ -281,9 +343,12 @@ impl<A: App> ActivityAuthority<'_, A> {
         }
         let result_to = request.position();
         self.activity(request)?;
-        if call.objects != [caller, result_to]
-            || request.nullable_string().map_err(malformed)?.is_some()
-        {
+        let who = request.nullable_string().map_err(malformed)?;
+        let asks = intent.action.as_deref() == Some(REQUEST_PERMISSIONS)
+            && who
+                .as_ref()
+                .is_some_and(|who| who.starts_with(PERMISSIONS_WHO));
+        if call.objects != [caller, result_to] || (who.is_some() && !asks) {
             return Err(denied());
         }
         let wanted = request.i32().map_err(malformed)?;
@@ -295,6 +360,20 @@ impl<A: App> ActivityAuthority<'_, A> {
         }
         finish(request)?;
         let wanted = (wanted >= 0).then_some(wanted);
+        if let (true, Some(who)) = (asks, who) {
+            // PackageManager.buildRequestPermissionsIntent. The package is null
+            // without a PermissionController in the session.
+            return match wanted {
+                Some(code) if data.is_none() && intent.component.is_none() && intent.flags == 0 => {
+                    let names = (intent.extras.as_ref())
+                        .ok_or_else(denied)?
+                        .strings(PERMISSION_NAMES, (PERMISSION_DEVICE, 0))
+                        .map_err(malformed)?;
+                    Ok(Destination::Permissions(code, who, names))
+                }
+                _ => Err(denied()),
+            };
+        }
         if let Some(url) = data {
             if wanted.is_some() {
                 return Err(unanswered("result from another application"));
@@ -425,6 +504,7 @@ impl<A: App> ActivityAuthority<'_, A> {
             // ActivityRecord.finishActivityResults. Without a request there
             // is no resultTo and the result is dropped.
             *phase = Visit::Returning(request.map(|request| ActivityResult {
+                who: None,
                 request,
                 code,
                 data,

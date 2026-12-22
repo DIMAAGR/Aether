@@ -790,14 +790,19 @@ impl SurfaceFlinger<'_> {
             })?;
             return match request {
                 Synchronous::Empty if call.objects.len() == 1 => Ok(()),
-                Synchronous::Complete { listener, callback } if call.objects.len() == 2 => {
+                Synchronous::Callback {
+                    listener,
+                    callback,
+                    commit,
+                } if call.objects.len() == 2 => {
                     // r1 TransactionCallbackInvoker::addEmptyTransaction.
                     // No layer was latched, so this supplies no present fence.
-                    let stats = unlatched_stats(&scene_wire::Completion {
+                    let group = scene_wire::Completion {
                         listener,
                         callback,
                         surfaces: Vec::new(),
-                    });
+                    };
+                    let stats = unlatched_stats(&group, commit);
                     self.binder
                         .notify_parcel(listener, 1, stats)
                         .map_err(|error| {
@@ -970,7 +975,7 @@ impl SurfaceFlinger<'_> {
         if let Some(group) = completion {
             if let Err(error) =
                 self.binder
-                    .notify_parcel(group.listener, 1, unlatched_stats(&group))
+                    .notify_parcel(group.listener, 1, unlatched_stats(&group, false))
             {
                 eprintln!("surfaceflinger: completion delivery failed {error}");
             } else {
@@ -1469,7 +1474,7 @@ fn display_query(node: u64, code: u32, pid: u32) -> bool {
 // (willPresent=false). These are CallbackHandle defaults for a transaction
 // without a buffer, latch, release or present fence. The pinned libgui
 // serializes both frame numbers (frametimestamps_previousrelease).
-fn unlatched_stats(group: &scene_wire::Completion) -> Parcel {
+fn unlatched_stats(group: &scene_wire::Completion, commit: bool) -> Parcel {
     let mut w = Writer::default();
     let mut offsets = Vec::new();
     w.interface("android.gui.ITransactionComposerListener");
@@ -1479,7 +1484,7 @@ fn unlatched_stats(group: &scene_wire::Completion) -> Parcel {
         .i32(1)
         .i32(1)
         .i64(group.callback)
-        .i32(0) // one ON_COMPLETE
+        .i32(i32::from(commit)) // one ON_COMPLETE or ON_COMMIT
         .i64(-1)
         .i32(0) // no latch or present fence
         .i32(group.surfaces.len() as i32);
@@ -1510,24 +1515,29 @@ fn unlatched_stats(group: &scene_wire::Completion) -> Parcel {
 
 #[test]
 fn empty_completion_names_no_layer_or_fence() {
-    let parcel = unlatched_stats(&scene_wire::Completion {
-        listener: 4,
-        callback: 73,
-        surfaces: Vec::new(),
-    });
-    assert!(parcel.offsets.is_empty());
-    let mut r = Reader::new(&parcel.bytes);
-    r.interface("android.gui.ITransactionComposerListener")
-        .unwrap();
-    for _ in 0..5 {
-        assert_eq!(r.i32().unwrap(), 1);
+    for commit in [false, true] {
+        let parcel = unlatched_stats(
+            &scene_wire::Completion {
+                listener: 4,
+                callback: 73,
+                surfaces: Vec::new(),
+            },
+            commit,
+        );
+        assert!(parcel.offsets.is_empty());
+        let mut r = Reader::new(&parcel.bytes);
+        r.interface("android.gui.ITransactionComposerListener")
+            .unwrap();
+        for _ in 0..5 {
+            assert_eq!(r.i32().unwrap(), 1);
+        }
+        assert_eq!(r.i64().unwrap(), 73);
+        assert_eq!(r.i32().unwrap(), i32::from(commit));
+        assert_eq!(r.i64().unwrap(), -1);
+        assert_eq!(r.i32().unwrap(), 0);
+        assert_eq!(r.i32().unwrap(), 0);
+        assert!(r.is_empty());
     }
-    assert_eq!(r.i64().unwrap(), 73);
-    assert_eq!(r.i32().unwrap(), 0);
-    assert_eq!(r.i64().unwrap(), -1);
-    assert_eq!(r.i32().unwrap(), 0);
-    assert_eq!(r.i32().unwrap(), 0);
-    assert!(r.is_empty());
 }
 
 #[test]
@@ -1539,7 +1549,7 @@ fn completion_reports_no_latch_or_fences_and_preserves_layer_identity() {
             .map(|n| scene::LayerId::from_binder((1u64 << 32) + n).unwrap())
             .to_vec(),
     };
-    let parcel = unlatched_stats(&group);
+    let parcel = unlatched_stats(&group, false);
     assert_eq!(parcel.offsets.len(), 2);
     let mut r = Reader::with_objects(&parcel.bytes, &parcel.offsets);
     r.interface("android.gui.ITransactionComposerListener")

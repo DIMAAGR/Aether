@@ -3,6 +3,21 @@
 //! change beneath this session, so only Binder lifetime needs to be retained.
 use super::*;
 
+/// The system or secure table of the settings provider, or one key of it. That provider is
+/// exported and readable, so r1 lets any app observe it. TextKeyListener
+/// does, on the first physical key. The global table keeps its narrower rule. Reading a value keeps its own check.
+fn settings_table(uri: &str) -> bool {
+    let Some(path) = uri.strip_prefix("content://settings/") else {
+        return false;
+    };
+    let (table, key) = path.split_once('/').unwrap_or((path, "all"));
+    matches!(table, "system" | "secure")
+        && !key.is_empty()
+        && key
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"_.:-".contains(&byte))
+}
+
 pub(super) const DESCRIPTOR: &str = "android.content.IContentService";
 pub(super) const UNREGISTER: u32 = 1;
 pub(super) const REGISTER: u32 = 2;
@@ -47,7 +62,7 @@ impl<A: App> Facades<'_, A> {
             let duration = uri == "content://settings/global/animator_duration_scale"
                 && descendants == 0
                 && settings.can_observe_global(call.uid, "animator_duration_scale");
-            if !(config || duration) {
+            if !(config || duration || settings_table(&uri)) {
                 return Err(denied());
             }
         }

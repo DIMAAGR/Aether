@@ -69,9 +69,10 @@ pub(crate) struct LaunchActivity {
     pub(crate) window: ActivityWindowInfo,
 }
 
-/// `ResultInfo` of a private request: no `resultWho` and no caller token.
+/// `ResultInfo` of a private request, with no caller token.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct ActivityResult {
+    pub(crate) who: Option<String>,
     pub(crate) request: i32,
     pub(crate) code: i32,
     pub(crate) data: Option<Box<Intent>>,
@@ -200,7 +201,11 @@ impl Item {
             Item::Result { token, result } => {
                 token.write(writer, offsets);
                 // A typed list with one non-null ResultInfo.
-                writer.i32(1).i32(1).i32(-1);
+                writer.i32(1).i32(1);
+                match &result.who {
+                    Some(who) => writer.string(who),
+                    None => writer.i32(-1),
+                };
                 writer.i32(result.request).i32(result.code);
                 match &result.data {
                     Some(intent) => {

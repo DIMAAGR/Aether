@@ -37,11 +37,13 @@
         reason = "composed by the QuickCore regime (AET-169 G12); remove when it lands"
     )
 )]
+mod alarm;
 mod app_ops;
 mod channels;
 mod content;
 mod jobs;
 mod keyboard;
+mod power;
 mod toast;
 pub(crate) use toast::ToastAction;
 mod virtual_keys;
@@ -54,6 +56,7 @@ use super::{
     },
     settings::SettingsAuthority,
 };
+pub(crate) use alarm::ExactAlarms;
 use std::io;
 
 pub(crate) const ACCESSIBILITY: &str = "android.view.accessibility.IAccessibilityManager";
@@ -86,6 +89,10 @@ pub(crate) const NOTIFICATION_NODE: u64 = ACCESSIBILITY_NODE + 10;
 const CLIPBOARD_NODE: u64 = ACCESSIBILITY_NODE + 9;
 const APP_OPS_NODE: u64 = ACCESSIBILITY_NODE + 11;
 const JOBS_NODE: u64 = ACCESSIBILITY_NODE + 12;
+const ALARM_NODE: u64 = ACCESSIBILITY_NODE + 13;
+const POWER_NODE: u64 = ACCESSIBILITY_NODE + 14;
+const DEVICE_IDLE_NODE: u64 = ACCESSIBILITY_NODE + 15;
+const THERMAL_NODE: u64 = ACCESSIBILITY_NODE + 16;
 const CLIPBOARD: &str = "android.content.IClipboard";
 // IClipboard.aidl, Android 15 r1.
 const GET_PRIMARY_CLIP: u32 = 4;
@@ -157,6 +164,10 @@ impl Profile {
             ("notification", NOTIFICATION_NODE),
             ("appops", APP_OPS_NODE),
             ("jobscheduler", JOBS_NODE),
+            ("alarm", ALARM_NODE),
+            ("power", POWER_NODE),
+            ("deviceidle", DEVICE_IDLE_NODE),
+            ("thermalservice", THERMAL_NODE),
         ]
         .into_iter()
         .filter(move |&(_, node)| self.supports(node))
@@ -175,7 +186,11 @@ impl Profile {
             | CLIPBOARD_NODE
             | NOTIFICATION_NODE
             | APP_OPS_NODE
-            | JOBS_NODE => true,
+            | JOBS_NODE
+            | ALARM_NODE
+            | POWER_NODE
+            | DEVICE_IDLE_NODE
+            | THERMAL_NODE => true,
             VOICE_INTERACTION_NODE => !self.voice_selected,
             _ => false,
         }
@@ -260,6 +275,8 @@ pub(crate) struct Facades<'a, A: App> {
     device_listener: Option<u32>,
     toast: Option<toast::Visible>,
     channels: channels::Channels,
+    exact_alarms: ExactAlarms,
+    wake_lock: bool,
     observers: std::collections::BTreeSet<u32>,
 }
 
@@ -318,6 +335,10 @@ fn descriptor(node: u64) -> Option<&'static str> {
         NOTIFICATION_NODE => Some(toast::DESCRIPTOR),
         APP_OPS_NODE => Some(app_ops::DESCRIPTOR),
         JOBS_NODE => Some(jobs::DESCRIPTOR),
+        ALARM_NODE => Some(alarm::DESCRIPTOR),
+        POWER_NODE => Some(power::DESCRIPTOR),
+        DEVICE_IDLE_NODE => Some(power::IDLE_DESCRIPTOR),
+        THERMAL_NODE => Some(power::THERMAL_DESCRIPTOR),
         _ => None,
     }
 }
@@ -348,8 +369,17 @@ impl<'a, A: App> Facades<'a, A> {
             device_listener: None,
             toast: None,
             channels: Default::default(),
+            exact_alarms: Default::default(),
+            wake_lock: false,
             observers: Default::default(),
         }
+    }
+
+    /// What the installed permissions let the package ask for.
+    pub(crate) fn with_grants(mut self, exact_alarms: ExactAlarms, wake_lock: bool) -> Self {
+        self.exact_alarms = exact_alarms;
+        self.wake_lock = wake_lock;
+        self
     }
 
     pub(crate) fn release(&mut self) -> io::Result<()> {
@@ -513,6 +543,12 @@ impl<'a, A: App> Facades<'a, A> {
             }
             (APP_OPS_NODE, _) => app_ops::answer(call, package, &mut request, &mut reply)?,
             (JOBS_NODE, _) => jobs::answer(call, package, &mut request, &mut reply)?,
+            (ALARM_NODE, _) => {
+                alarm::answer(self.exact_alarms, call, package, &mut request, &mut reply)?
+            }
+            (POWER_NODE | DEVICE_IDLE_NODE | THERMAL_NODE, _) => {
+                power::answer(self.wake_lock, call, package, &mut request, &mut reply)?
+            }
             (NOTIFICATION_NODE, _) => {
                 self.text_toast(call, package, &mut request, &mut reply, present)?
             }
@@ -804,6 +840,8 @@ impl<'a, A: App> Facades<'a, A> {
             }
             APP_OPS_NODE => app_ops::known(code),
             JOBS_NODE => jobs::known(code),
+            ALARM_NODE => alarm::known(code),
+            POWER_NODE | DEVICE_IDLE_NODE | THERMAL_NODE => power::known(node, code),
             CLIPBOARD_NODE => matches!(code, GET_PRIMARY_CLIP | GET_PRIMARY_CLIP_DESCRIPTION),
             _ => false,
         };

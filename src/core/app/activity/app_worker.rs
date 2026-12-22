@@ -623,7 +623,8 @@ impl ReservedLaunch<'_> {
             |installed| {
                 host.check()?;
                 reuse::measure(trace, logs, "app", || {
-                    app_snapshot::create(logs, installed, projection)
+                    app_snapshot::create(logs, installed, projection)?;
+                    snapshot::set_time_zone(logs)
                 })?;
                 WorkerSpec {
                     logs,

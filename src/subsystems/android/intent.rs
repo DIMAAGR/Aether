@@ -94,6 +94,21 @@ impl Intent {
         Ok((intent, data))
     }
 
+    /// The Intent of a `PendingIntent`, only compared. The URI, in any form,
+    /// stays apart and is never relayed.
+    pub(crate) fn read_pending(reader: &mut Reader<'_>) -> io::Result<(Self, Option<String>)> {
+        let action = reader.string8()?;
+        let data = match reader.i32()? {
+            0 => None,
+            1..=3 => Some(reader.string8()?.ok_or_else(unsupported)?),
+            _ => return Err(ErrorKind::InvalidData.into()),
+        };
+        let mut intent = Self::read_tail(reader, action)?;
+        intent.extras = bundle::PrivateExtras::read(reader)?;
+        none(reader, 0)?;
+        Ok((intent, data))
+    }
+
     fn read_fields(reader: &mut Reader<'_>) -> io::Result<Self> {
         let action = reader.string8()?;
         none(reader, 0)?;

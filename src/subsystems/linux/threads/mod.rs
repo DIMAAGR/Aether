@@ -5,7 +5,7 @@ pub(super) use scheduling::{
     SET_THREAD_CPUSET, SET_THREAD_GROUP, policy, priority, set_cpuset, set_group, settle,
 };
 mod futex;
-pub(super) use clone::clone_bionic;
+pub(super) use clone::{clone_bionic, clone_process};
 pub(super) use futex::futex;
 use futex::wake;
 

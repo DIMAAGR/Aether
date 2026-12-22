@@ -51,6 +51,8 @@ for apk in map(Path, sys.argv[2:]):
         for path in set(logs.glob("activity-*")) - before:
             guest = text(path / "activity-probe.stderr").splitlines()
             row["evidence"] = path.name
+            if run:  # the session broker reports here, not in the guest log
+                (path / "session.stderr").write_text(run.stderr)
             row["frames"] = len(re.findall("^presented=", text(path / "preview.stdout"), re.M))
             hit = next((i for i, line in enumerate(guest) if FATAL.search(line)), None)
             if hit is not None:
