@@ -1874,7 +1874,7 @@ fn no_job_is_accepted_or_pending() {
 }
 
 #[test]
-fn alarms_pass_the_r1_checks_and_none_is_armed() {
+fn alarms_pass_the_r1_checks() {
     use crate::android::activity::authority::FIRST_SENDER_NODE;
     let app = Recorder::default();
     let restricted = ExactAlarms {
@@ -2081,4 +2081,66 @@ fn a_copied_clip_can_be_pasted_described_and_cleared() {
     assert_eq!(app.sent.borrow().len(), 2);
     owner.died(77);
     owner.release().unwrap();
+}
+
+#[test]
+fn an_alarm_is_replaced_removed_and_shown_as_the_next_clock() {
+    use crate::android::{
+        activity::authority::FIRST_SENDER_NODE, binder::host_service::push_binder,
+    };
+    let app = Recorder::default();
+    let mut owner = Facades::new(&app, DENSITY_DPI, Profile::default());
+    let mut send = |code, write: &dyn Fn(&mut Writer, &mut Vec<u64>)| {
+        let mut w = Writer::default();
+        let mut objects = Vec::new();
+        w.interface(alarm::DESCRIPTOR);
+        write(&mut w, &mut objects);
+        let query = call(ALARM_NODE, code, UID, &w.bytes, &objects);
+        owner.answer(PACKAGE, None, &query)
+    };
+    let listen = |w: &mut Writer, objects: &mut Vec<u64>| {
+        w.string(PACKAGE).i32(3).i64(1).i64(0).i64(0).i32(0).i32(0);
+        w.handle(objects, 9);
+        w.i32(-1).i32(0).i32(0);
+    };
+    for _ in 0..2 {
+        assert_eq!(status(&send(alarm::SET, &listen).bytes), 0);
+    }
+    assert_eq!(*app.watched.borrow(), [9]);
+    let wake = |time: i64| {
+        move |w: &mut Writer, objects: &mut Vec<u64>| {
+            w.string(PACKAGE).i32(0).i64(time).i64(0).i64(0).i32(0);
+            w.i32(1);
+            push_binder(w, objects, FIRST_SENDER_NODE);
+            w.null_binder();
+            w.i32(-1).i32(0).i32(1).i64(time);
+            w.string("android.app.PendingIntent");
+            push_binder(w, objects, FIRST_SENDER_NODE + 1);
+        }
+    };
+    for time in [i64::MAX - 1, i64::MAX] {
+        assert_eq!(status(&send(alarm::SET, &wake(time)).bytes), 0);
+    }
+    let user = |w: &mut Writer, _: &mut Vec<u64>| {
+        w.i32(0);
+    };
+    let next = send(alarm::GET_NEXT_ALARM_CLOCK, &user);
+    let mut r = Reader::with_objects(&next.bytes, &next.offsets);
+    assert_eq!((r.i32().unwrap(), r.i32().unwrap()), (0, 1));
+    assert_eq!(r.i64().unwrap(), i64::MAX);
+    assert_eq!(r.string().unwrap(), "android.app.PendingIntent");
+    assert_eq!(
+        r.nullable_local_binder().unwrap(),
+        Some(FIRST_SENDER_NODE + 1)
+    );
+    let stop = |w: &mut Writer, objects: &mut Vec<u64>| {
+        w.i32(1);
+        push_binder(w, objects, FIRST_SENDER_NODE);
+        w.null_binder();
+    };
+    assert_eq!(status(&send(alarm::REMOVE, &stop).bytes), 0);
+    assert_eq!(send(alarm::GET_NEXT_ALARM_CLOCK, &user).bytes, [0; 8]);
+    assert!(app.forgotten.borrow().is_empty());
+    owner.release().unwrap();
+    assert_eq!(*app.forgotten.borrow(), [(9, false)]);
 }

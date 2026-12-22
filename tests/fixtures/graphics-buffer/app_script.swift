@@ -83,6 +83,7 @@ private func parse(_ text: String, width: Int, height: Int) -> [Step]? {
             case "tab": steps.append(.key("\t", 48))
             case "enter": steps.append(.key("\r", 36))
             case "delete": steps.append(.key("\u{7f}", 51))
+            case "back": steps.append(.key("\u{1b}", 53))
             default: return nil
             }
         case ("tap", 3):

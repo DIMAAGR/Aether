@@ -1046,6 +1046,26 @@ impl ServiceInfo {
         w.int(self.flags);
         w.int(self.foreground_service_type);
     }
+
+    pub(crate) fn write_to(&self, writer: &mut Writer) {
+        self.write(&mut Out(writer));
+    }
+
+    /// `ResolveInfo` of a service, without its filter.
+    pub(crate) fn resolve_info(&self, matched: i32, writer: &mut Writer) {
+        writer.i32(2);
+        self.write_to(writer);
+        // No filter, priority or preferred order, then no specific index.
+        writer.i32(0).i32(0).i32(0).i32(matched).i32(-1);
+        // Label resource and a null CharSequence, icon and package.
+        writer.i32(0).i32(1).string8(None).i32(0).string8(None);
+        // UserHandle.USER_CURRENT, system, noResourceId, iconResourceId,
+        // handleAllWebDataURI, auto resolution, instant app and the user.
+        writer.i32(-2);
+        for _ in 0..7 {
+            writer.i32(0);
+        }
+    }
 }
 
 pub(crate) fn service_reply(info: Option<&ServiceInfo>) -> Vec<u8> {

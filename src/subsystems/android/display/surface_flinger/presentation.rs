@@ -1500,6 +1500,8 @@ fn keyboard(message: i64, pid: u32, held: &mut Keys, time: i64) -> Option<Event>
         127 => 67,
         13 => 66,
         9 => 61,
+        // Escape goes back, as in the reference emulator.
+        27 => 4,
         0xf700 => 19,
         0xf701 => 20,
         0xf702 => 21,
@@ -1548,6 +1550,7 @@ fn punctuation_uses_the_virtual_key_map() {
         (58, 74, 1),
         (63, 76, 1),
         (64, 9, 1),
+        (27, 4, 0),
     ] {
         let packet = keyboard(i64::MIN | (4 << 32) | scalar, 1, &mut Keys::Remote(0), 0)
             .unwrap()

@@ -3183,6 +3183,75 @@ fn an_activity_finishes_from_any_place_of_the_task() {
     assert_eq!(sent(&recorder).len(), before);
 }
 
+/// Back finishes what the app opened, never the root of its task.
+#[test]
+fn back_asks_only_a_covering_activity_to_finish() {
+    let recorder = Recorder::default();
+    let mut owner = ActivityAuthority::new(&recorder, captured_start());
+    owner.thread = Some(THREAD);
+    owner.state = State::Resumed;
+    let back = |owner: &mut ActivityAuthority<'_, Recorder>, node: u64, callback: bool| {
+        let mut w = Writer::default();
+        w.interface(CLIENT_CONTROLLER);
+        let mut objects = Vec::new();
+        push_binder(&mut w, &mut objects, node);
+        if callback {
+            w.handle(&mut objects, 77);
+        }
+        owner.oneway(&Call {
+            node: CONTROLLER_NODE,
+            code: ON_BACK_PRESSED,
+            uid: UID,
+            pid: 0,
+            security_context: b"u:r:untrusted_app:s0:c9,c256,c512,c768\0",
+            parcel: &w.bytes,
+            objects: &objects,
+        });
+        std::mem::take(&mut *recorder.sent.borrow_mut())
+    };
+    let task = |owner: &mut ActivityAuthority<'_, Recorder>, node, root| {
+        let mut w = Writer::default();
+        w.interface(CLIENT_CONTROLLER);
+        let mut objects = Vec::new();
+        push_binder(&mut w, &mut objects, node);
+        w.i32(root);
+        let reply = owner.answer(&Call {
+            node: CONTROLLER_NODE,
+            code: GET_TASK_FOR_ACTIVITY,
+            uid: UID,
+            pid: PID,
+            security_context: b"u:r:untrusted_app:s0:c9,c256,c512,c768\0",
+            parcel: &w.bytes,
+            objects: &objects,
+        });
+        let mut r = Reader::new(&reply.bytes);
+        assert_eq!(r.i32().unwrap(), 0);
+        r.i32().unwrap()
+    };
+    assert!(back(&mut owner, ACTIVITY_TOKEN, true).is_empty());
+    assert_eq!(task(&mut owner, ACTIVITY_TOKEN, 1), TASK_ID);
+    let top = handoff::NEXT + 4;
+    owner.handoff = handoff::Handoff::Visiting {
+        parent: ACTIVITY_TOKEN,
+        child: top,
+        launch: Box::new(captured_start().launch),
+        phase: handoff::Visit::Stopped,
+        request: None,
+    };
+    assert_eq!(task(&mut owner, top, 1), -1);
+    assert_eq!(task(&mut owner, top, 0), TASK_ID);
+    assert_eq!(task(&mut owner, ACTIVITY_TOKEN, 1), TASK_ID);
+    assert_eq!(task(&mut owner, 9999, 0), -1);
+    assert!(back(&mut owner, top, false).is_empty());
+    assert!(back(&mut owner, 9999, true).is_empty());
+    let sent = back(&mut owner, top, true);
+    let mut expected = Writer::default();
+    expected.interface("android.app.IRequestFinishCallback");
+    assert_eq!(sent.len(), 1);
+    assert_eq!((sent[0].0, sent[0].1), (77, 1));
+    assert_eq!(sent[0].2.bytes, expected.bytes);
+}
+
 #[cfg(feature = "keystore")]
 #[test]
 fn a_chosen_document_reaches_only_the_activity_that_asked() {
@@ -3265,4 +3334,374 @@ fn a_chosen_document_reaches_only_the_activity_that_asked() {
         );
     }
     std::fs::remove_file(path).unwrap();
+}
+
+/// One call of the app to IActivityManager. `fill` writes the arguments.
+fn manage(
+    owner: &mut ActivityAuthority<'_, Recorder>,
+    code: u32,
+    fill: impl FnOnce(&mut Writer, &mut Vec<u64>),
+) -> Vec<u8> {
+    let mut w = Writer::default();
+    let mut objects = Vec::new();
+    w.interface(ACTIVITY_MANAGER);
+    fill(&mut w, &mut objects);
+    owner
+        .answer(&Call {
+            node: ACTIVITY_MANAGER_NODE,
+            code,
+            uid: UID,
+            pid: PID,
+            security_context: b"u:r:untrusted_app:s0:c9,c256,c512,c768\0",
+            parcel: &w.bytes,
+            objects: &objects,
+        })
+        .bytes
+        .clone()
+}
+
+/// Status and first result of a reply.
+fn result(reply: &[u8]) -> (i32, i32) {
+    let mut r = Reader::new(reply);
+    let status = r.i32().unwrap();
+    (status, r.i32().unwrap_or_default())
+}
+
+#[test]
+fn a_service_of_the_app_starts_binds_and_stops_like_active_services() {
+    const START: u32 = 34;
+    const STOP: u32 = 35;
+    const BIND: u32 = 37;
+    const UNBIND: u32 = 39;
+    const PUBLISH: u32 = 40;
+    const STOP_TOKEN: u32 = 50;
+    const FOREGROUND: u32 = 75;
+    const CLASS: &str = "dev.app.Clock";
+    const TOKEN: u64 = services::FIRST_SERVICE_NODE;
+
+    let recorder = Recorder::default();
+    let mut plan = captured_start();
+    let package = plan.bind.package_name.clone();
+    let installed = &mut plan.packages.as_mut().unwrap().packages[0];
+    crate::android::package::permission_decl::test_service(&mut installed.manifest, CLASS, "tick");
+    let mut owner = ActivityAuthority::new(&recorder, plan);
+    owner.thread = Some(THREAD);
+    owner.state = State::Resumed;
+    let codes = |recorder: &Recorder| -> Vec<(u32, u32)> {
+        (recorder.sent.borrow_mut().drain(..))
+            .map(|(handle, code, _)| (handle, code))
+            .collect()
+    };
+    let intent = |w: &mut Writer, package: &str, class: Option<&str>, action: Option<&str>| {
+        w.i32(1);
+        Intent {
+            action: action.map(Into::into),
+            package: class.is_none().then(|| package.into()),
+            component: class.map(|class| (package.into(), class.into())),
+            content_user_hint: -2,
+            ..Default::default()
+        }
+        .write(w);
+    };
+    let start = |owner: &mut ActivityAuthority<'_, Recorder>, target: &str, class: &str| {
+        manage(owner, START, |w, objects| {
+            w.handle(objects, THREAD);
+            intent(w, target, Some(class), None);
+            w.i32(-1).i32(0).string(&package).i32(-1).i32(0);
+        })
+    };
+    let bind = |owner: &mut ActivityAuthority<'_, Recorder>, connection: u32, flags: i64| {
+        manage(owner, BIND, |w, objects| {
+            w.handle(objects, THREAD);
+            push_binder(w, objects, ACTIVITY_TOKEN);
+            intent(w, &package, None, Some("tick"));
+            w.i32(-1);
+            w.handle(objects, connection);
+            w.i64(flags).i32(-1).string(&package).i32(0);
+        })
+    };
+    let unbind = |owner: &mut ActivityAuthority<'_, Recorder>, connection: u32| {
+        manage(owner, UNBIND, |w, objects| w.handle(objects, connection))
+    };
+
+    // A service that is not in the package has no name to answer.
+    assert_eq!(result(&start(&mut owner, "dev.other", CLASS)), (0, 0));
+    assert_eq!(result(&start(&mut owner, &package, "dev.app.Gone")), (0, 0));
+    assert!(codes(&recorder).is_empty());
+
+    // Started twice: one creation, each Intent delivered with its own id.
+    assert_eq!(result(&start(&mut owner, &package, CLASS)), (0, 1));
+    assert_eq!(codes(&recorder), [(THREAD, 3), (THREAD, 8)]);
+    assert_eq!(result(&start(&mut owner, &package, CLASS)), (0, 1));
+    assert_eq!(codes(&recorder), [(THREAD, 8)]);
+
+    // Bound by action. The connection hears of it once onBind returned.
+    assert_eq!(result(&bind(&mut owner, 81, 1)), (0, 1));
+    assert_eq!(codes(&recorder), [(THREAD, 11)]);
+    let publish = manage(&mut owner, PUBLISH, |w, objects| {
+        push_binder(w, objects, TOKEN);
+        intent(w, &package, None, Some("tick"));
+        w.handle(objects, 90);
+    });
+    assert_eq!(result(&publish), (0, 0));
+    let sent = std::mem::take(&mut *recorder.sent.borrow_mut());
+    assert_eq!((sent.len(), sent[0].0, sent[0].1), (1, 81, 1));
+    let mut r = Reader::with_objects(&sent[0].2.bytes, &sent[0].2.offsets);
+    r.interface("android.app.IServiceConnection").unwrap();
+    assert_eq!(r.i32().unwrap(), 1);
+    assert_eq!(
+        (r.string().unwrap(), r.string().unwrap()),
+        (package.clone(), CLASS.into())
+    );
+    assert_eq!((r.handle().unwrap(), r.i32().unwrap()), (90, 0));
+    // The next one gets the same binder without another onBind.
+    assert_eq!(result(&bind(&mut owner, 82, 1)), (0, 1));
+    assert_eq!(codes(&recorder), [(82, 1)]);
+    assert_eq!(*recorder.watched.borrow(), [81, 90, 82]);
+
+    // An old start id does not stop it, and a connection keeps it alive.
+    let stop = |owner: &mut ActivityAuthority<'_, Recorder>, id: i32| {
+        manage(owner, STOP_TOKEN, |w, objects| {
+            w.i32(1).string(&package).string(CLASS);
+            push_binder(w, objects, TOKEN);
+            w.i32(id);
+        })
+    };
+    assert_eq!(result(&stop(&mut owner, 1)), (0, 0));
+    assert_eq!(result(&stop(&mut owner, 2)), (0, 1));
+    assert!(codes(&recorder).is_empty());
+
+    // Without FOREGROUND_SERVICE, and without a notification.
+    let foreground = |owner: &mut ActivityAuthority<'_, Recorder>, notification: i32| {
+        manage(owner, FOREGROUND, |w, objects| {
+            w.i32(1).string(&package).string(CLASS);
+            push_binder(w, objects, TOKEN);
+            w.i32(7).i32(notification).i32(0).i32(-1);
+        })
+    };
+    assert_eq!(result(&foreground(&mut owner, 1)).0, EX_SECURITY);
+    assert_eq!(result(&foreground(&mut owner, 0)).0, -3);
+
+    // onUnbind and onDestroy follow the last connection.
+    assert_eq!(result(&unbind(&mut owner, 81)), (0, 1));
+    assert!(codes(&recorder).is_empty());
+    assert_eq!(result(&unbind(&mut owner, 82)), (0, 1));
+    assert_eq!(codes(&recorder), [(THREAD, 12), (THREAD, 4)]);
+    assert_eq!(result(&unbind(&mut owner, 82)), (0, 0));
+    assert_eq!(
+        *recorder.forgotten.borrow(),
+        [(81, false), (82, false), (90, false)]
+    );
+
+    // Without BIND_AUTO_CREATE it waits for somebody to start it, and a
+    // stop reports the end to who is still connected.
+    assert_eq!(result(&bind(&mut owner, 83, 0)), (0, 1));
+    assert!(codes(&recorder).is_empty());
+    assert_eq!(result(&start(&mut owner, &package, CLASS)), (0, 1));
+    assert_eq!(codes(&recorder), [(THREAD, 3), (THREAD, 11), (THREAD, 8)]);
+    let stopped = manage(&mut owner, STOP, |w, objects| {
+        w.handle(objects, THREAD);
+        intent(w, &package, Some(CLASS), None);
+        w.i32(-1).i32(0);
+    });
+    assert_eq!(result(&stopped), (0, 1));
+    assert_eq!(codes(&recorder), [(THREAD, 12), (83, 1), (THREAD, 4)]);
+    // Another thread handle is not the app.
+    let foreign = manage(&mut owner, START, |w, objects| {
+        w.handle(objects, THREAD + 1);
+    });
+    assert_eq!(result(&foreign).0, EX_SECURITY);
+}
+
+#[test]
+fn a_registered_receiver_gets_only_what_its_filter_accepts() {
+    const REGISTER: u32 = 19;
+    const UNREGISTER: u32 = 20;
+    const SEND: u32 = 22;
+    let recorder = Recorder::default();
+    let mut owner = ActivityAuthority::new(&recorder, captured_start());
+    owner.thread = Some(THREAD);
+    owner.state = State::Resumed;
+    let package = owner.start.bind.package_name.clone();
+    let register = |owner: &mut ActivityAuthority<'_, Recorder>,
+                    receiver: Option<u32>,
+                    action: &str,
+                    permission: Option<&str>| {
+        manage(owner, REGISTER, |w, objects| {
+            w.handle(objects, THREAD);
+            w.string(&package).i32(-1).i32(-1);
+            match receiver {
+                Some(handle) => w.handle(objects, handle),
+                None => w.null_binder(),
+            }
+            w.i32(1).i32(1).string(action);
+            for _ in 0..8 + 6 + 2 {
+                w.i32(0);
+            }
+            match permission {
+                Some(name) => w.string(name),
+                None => w.i32(-1),
+            };
+            w.i32(0).i32(4);
+        })
+    };
+    let send = |owner: &mut ActivityAuthority<'_, Recorder>,
+                action: &str,
+                to: Option<&str>,
+                ordered: i32| {
+        let reply = manage(owner, SEND, |w, objects| {
+            w.handle(objects, THREAD);
+            w.i32(-1).i32(1);
+            Intent {
+                action: Some(action.into()),
+                package: to.map(Into::into),
+                content_user_hint: -2,
+                ..Default::default()
+            }
+            .write(w);
+            w.i32(-1);
+            w.null_binder();
+            w.i32(-1).i32(-1).i32(0).i32(-1).i32(-1).i32(-1);
+            w.i32(-1).i32(0).i32(ordered).i32(0).i32(0);
+        });
+        let sent: Vec<(u32, u32)> = (recorder.sent.borrow_mut().drain(..))
+            .map(|(_, code, parcel)| {
+                let mut r = Reader::with_objects(&parcel.bytes, &parcel.offsets);
+                r.interface(bind::DESCRIPTOR).unwrap();
+                (code, r.handle().unwrap())
+            })
+            .collect();
+        (result(&reply).0, sent)
+    };
+    // A sticky query has no receiver and no answer.
+    assert_eq!(result(&register(&mut owner, None, "battery", None)), (0, 0));
+    assert_eq!(
+        result(&register(&mut owner, Some(71), "tick", None)),
+        (0, 0)
+    );
+    assert_eq!(
+        result(&register(&mut owner, Some(72), "tock", None)),
+        (0, 0)
+    );
+    let foreign = Some("dev.app.NOBODY_HOLDS_THIS");
+    assert_eq!(
+        result(&register(&mut owner, Some(73), "tick", foreign)),
+        (0, 0)
+    );
+    assert_eq!(send(&mut owner, "tick", None, 0), (0, vec![(14, 71)]));
+    assert_eq!(
+        send(&mut owner, "tock", Some(&package), 0),
+        (0, vec![(14, 72)])
+    );
+    assert_eq!(send(&mut owner, "tick", Some("dev.other"), 0), (0, vec![]));
+    assert_eq!(send(&mut owner, "silence", None, 0), (0, vec![]));
+    assert_eq!(
+        send(&mut owner, "tick", None, 1),
+        (EX_UNSUPPORTED_OPERATION, vec![])
+    );
+    manage(&mut owner, UNREGISTER, |w, objects| w.handle(objects, 71));
+    assert_eq!(send(&mut owner, "tick", None, 0), (0, vec![]));
+    assert_eq!(*recorder.forgotten.borrow(), [(71, false)]);
+}
+
+#[test]
+fn a_pending_intent_describes_its_creator_until_it_is_canceled() {
+    const IMMUTABLE: i32 = 1 << 26;
+    let recorder = Recorder::default();
+    let mut owner = ActivityAuthority::new(&recorder, captured_start());
+    owner.thread = Some(THREAD);
+    owner.state = State::Resumed;
+    let package = owner.start.bind.package_name.clone();
+    let made = manage(&mut owner, GET_INTENT_SENDER_WITH_FEATURE, |w, _| {
+        w.i32(1).string(&package).i32(-1);
+        w.null_binder();
+        w.i32(-1).i32(9).i32(1).i32(1);
+        Intent {
+            action: Some("tick".into()),
+            package: Some(package.clone()),
+            content_user_hint: -2,
+            ..Default::default()
+        }
+        .write(w);
+        w.i32(1).i32(-1).i32(IMMUTABLE).i32(0).i32(0);
+    });
+    assert_eq!(result(&made).0, 0);
+    let node = |w: &mut Writer, objects: &mut Vec<u64>| {
+        push_binder(w, objects, FIRST_SENDER_NODE);
+    };
+    let info = manage(&mut owner, GET_INFO_FOR_INTENT_SENDER, node);
+    let mut r = Reader::new(&info);
+    assert_eq!((r.i32().unwrap(), r.i32().unwrap()), (0, 1));
+    assert_eq!(r.string().unwrap(), package);
+    assert_eq!([(); 3].map(|()| r.i32().unwrap()), [UID as i32, 1, 1]);
+    assert!(r.is_empty());
+    assert_eq!(result(&manage(&mut owner, CANCEL_INTENT_SENDER, node)).0, 0);
+    let info = manage(&mut owner, GET_INFO_FOR_INTENT_SENDER, node);
+    assert_eq!(result(&info), (0, 0));
+}
+
+#[test]
+fn a_pending_intent_reaches_the_receiver_or_service_it_names() {
+    const RECEIVER: &str = "dev.app.AlarmReceiver";
+    const SERVICE: &str = "dev.app.Ringer";
+    const ONE_SHOT: i32 = 1 << 30;
+    let recorder = Recorder::default();
+    let mut plan = captured_start();
+    let package = plan.bind.package_name.clone();
+    let manifest = &mut plan.packages.as_mut().unwrap().packages[0].manifest;
+    crate::android::package::permission_decl::test_receiver(manifest, RECEIVER, "ring");
+    crate::android::package::permission_decl::test_service(manifest, SERVICE, "play");
+    let mut owner = ActivityAuthority::new(&recorder, plan);
+    owner.thread = Some(THREAD);
+    owner.state = State::Resumed;
+    let make = |owner: &mut ActivityAuthority<'_, Recorder>, kind, class: &str, flags| {
+        let made = manage(owner, GET_INTENT_SENDER_WITH_FEATURE, |w, _| {
+            w.i32(kind).string(&package).i32(-1);
+            w.null_binder();
+            w.i32(-1).i32(9).i32(1).i32(1);
+            Intent {
+                component: Some((package.clone(), class.into())),
+                uri: Some((1, "alarm:7".into())),
+                content_user_hint: -2,
+                ..Default::default()
+            }
+            .write(w);
+            w.i32(1).i32(-1).i32(flags).i32(0).i32(0);
+        });
+        assert_eq!(result(&made).0, 0);
+    };
+    let send = |owner: &mut ActivityAuthority<'_, Recorder>, node: u64| {
+        let reply = manage(owner, SEND_INTENT_SENDER, |w, objects| {
+            w.handle(objects, THREAD);
+            push_binder(w, objects, node);
+            w.null_binder();
+            w.i32(0).i32(0).i32(-1);
+            w.null_binder();
+            w.i32(-1).i32(0);
+        });
+        let sent = std::mem::take(&mut *recorder.sent.borrow_mut());
+        (result(&reply), sent)
+    };
+    make(&mut owner, 1, RECEIVER, ONE_SHOT);
+    make(&mut owner, 5, SERVICE, 0);
+    make(&mut owner, 2, "dev.app.Main", 0);
+    let (reply, sent) = send(&mut owner, FIRST_SENDER_NODE);
+    assert_eq!((reply, sent.len()), ((0, 0), 1));
+    assert_eq!((sent[0].0, sent[0].1), (THREAD, 1));
+    let mut r = Reader::new(&sent[0].2.bytes);
+    r.interface(bind::DESCRIPTOR).unwrap();
+    assert_eq!(r.i32().unwrap(), 1);
+    let intent = Intent::read_activity(&mut r).unwrap();
+    assert_eq!(intent.component, Some((package.clone(), RECEIVER.into())));
+    assert_eq!(intent.uri, Some((1, "alarm:7".into())));
+    assert_eq!(r.i32().unwrap(), 1);
+    let info = ActivityInfo::read_from(&mut r).unwrap();
+    assert_eq!(info.component.item.name.as_deref(), Some(RECEIVER));
+    // It was good for a single use.
+    assert_eq!(send(&mut owner, FIRST_SENDER_NODE).0, (0, -96));
+    let (reply, sent) = send(&mut owner, FIRST_SENDER_NODE + 1);
+    let codes: Vec<u32> = sent.iter().map(|(_, code, _)| *code).collect();
+    assert_eq!((reply, codes), ((0, 0), vec![3, 8]));
+    let (reply, sent) = send(&mut owner, FIRST_SENDER_NODE + 2);
+    assert_eq!((reply.0, sent.len()), (EX_UNSUPPORTED_OPERATION, 0));
 }

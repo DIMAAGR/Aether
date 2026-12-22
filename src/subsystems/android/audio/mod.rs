@@ -3,6 +3,7 @@
 mod dose;
 mod identity;
 mod parameters;
+mod player;
 mod strategies;
 
 use super::binder::{
@@ -222,10 +223,25 @@ fn system_server(call: &Call<'_>) -> bool {
     call.pid != 0 && call.uid == 1000 && call.security_context == b"u:r:system_server:s0\0"
 }
 
+/// An ordinary app. r1 lets it register for notices and allocate session ids.
+fn app(call: &Call<'_>) -> bool {
+    call.pid != 0
+        && (10_000..20_000).contains(&call.uid)
+        && FixturePrincipal::matches_visual_context(call.security_context)
+}
+
 fn request(call: &Call<'_>) -> Result<Request, i32> {
     let system = system_server(call);
     let shell = call.uid == 2000 && call.security_context == b"u:r:shell:s0\0";
-    if call.pid == 0 || !(system || shell && call.code == STRATEGY_LIST) {
+    // The same registration has another number on each service.
+    let own = if call.node == parameters::NODE {
+        parameters::REGISTER
+    } else {
+        REGISTER
+    };
+    if call.pid == 0
+        || !(system || shell && call.code == STRATEGY_LIST || app(call) && call.code == own)
+    {
         return Err(EX_SECURITY);
     }
     let mut reader = Reader::with_objects(call.parcel, call.objects);
@@ -244,7 +260,7 @@ fn request(call: &Call<'_>) -> Result<Request, i32> {
             Err(EX_BAD_PARCELABLE)
         };
     }
-    if flinger && (!system || call.code != parameters::REGISTER) {
+    if flinger && call.code != parameters::REGISTER {
         return Err(EX_UNSUPPORTED_OPERATION);
     }
     let code = if flinger { REGISTER } else { call.code };
@@ -1007,8 +1023,29 @@ impl Service for Policy<'_> {
     }
 }
 
+/// The native audio names of a session without SystemServer, one channel per
+/// Android process. There is no output: nothing here reaches a host device.
+pub(crate) fn serve_silent(audio: UnixStream, media: UnixStream) -> io::Result<()> {
+    std::thread::scope(|scope| {
+        let player = scope.spawn(|| player::serve(media));
+        serve_policy(audio, true, || ()).and(
+            player
+                .join()
+                .unwrap_or_else(|_| Err(io::Error::other("media player service"))),
+        )
+    })
+}
+
 #[doc(hidden)]
 pub fn serve(channel: UnixStream, parameters: bool) -> io::Result<()> {
+    serve_policy(channel, parameters, || println!("audio: registered"))
+}
+
+fn serve_policy(
+    channel: UnixStream,
+    parameters: bool,
+    registered: impl FnOnce(),
+) -> io::Result<()> {
     let unique_ids = if parameters {
         use crate::platforms::process::{self, Clock};
         let (seconds, _) = process::clock_time(Clock::Monotonic)?;
@@ -1048,7 +1085,7 @@ pub fn serve(channel: UnixStream, parameters: bool) -> io::Result<()> {
         memory: None,
         unique_ids,
     };
-    println!("audio: registered");
+    registered();
     service.run(&mut policy)?;
     if policy.failed {
         return Err(io::Error::other("audio listener release failed"));

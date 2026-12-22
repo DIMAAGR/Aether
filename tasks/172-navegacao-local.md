@@ -418,14 +418,53 @@ Counter redimensionado nos três regimes com saída 0: SystemServer activity-7c0
 
 Evidências: Fossify Clock activity-6e64135a1250eb2d0f4cc74e27bce716, OpenCalculator activity-51e3e4430b88619780141c0e1a3aa079, menu do Currencies activity-7f7d03eab4a53870a00241db73838dd8 e aviso sem rede activity-9bed67f16aa71dc4350acd16fc8c4cf9.
 
-**Pendente no lote.** A versão ainda não subiu para 113 e nenhuma bateria destes apps está completa.
+**Segunda parte do lote.** Contratos gerais, sem regra por aplicativo.
+
+| Falha vista | Causa | Mudança |
+| --- | --- | --- |
+| Conversor do Unitto encerrava em `NetworkCallback was not registered` | O ConnectivityManager do app não registrava pedidos | Consultas de quem não tem rede padrão e registro de pedidos com limite de 100, por permissão ([connectivity.rs](../src/subsystems/android/facades/connectivity.rs)) |
+| Novo alarme e novo temporizador do Fossify Clock prendiam a thread principal | O cliente do Android espera sem limite por `media.audio_flinger` | `media.audio_flinger`, `media.audio_policy` e `media.player` atendidos sem saída de som. Um player falha ao preparar. Som real é da AET-173, no M08 |
+| Não havia como voltar | Nenhuma tecla do Mac chegava como `KEYCODE_BACK` | Esc e Command-[ voltam. `onBackPressed` pede à Activity de cima que termine. A raiz da tarefa fica viva e a janela continua no lugar, como numa tarefa fixada |
+| Cronômetro do Clock You não andava | O Activity Manager não atendia serviços do próprio app | Criar, iniciar, vincular, publicar, desvincular e parar, com as regras de `ActiveServices` ([services.rs](../src/subsystems/android/activity/authority/services.rs)) |
+| Music Player não achava o próprio serviço | `queryIntentServices`, `resolveService` e `getInfoForIntentSender` sem resposta, e `AudioSystem` sem nativos no processo do app | Consulta pelos filtros do próprio manifesto, descrição do PendingIntent e registros de áudio originais da `libandroid_runtime.so`. Exige refazer `libaether_runtime_visual.so` com `build.sh visual` |
+| Avisos internos se perdiam | `registerReceiver` e `sendBroadcast` sem resposta | Entrega a receptores registrados pelo app ([broadcasts.rs](../src/subsystems/android/activity/authority/broadcasts.rs)) |
+
+Limites declarados: serviço em outro processo, instância isolada, broadcast ordenado ou fixo e receptor só do manifesto são recusados ou relatados. A notificação de um serviço em primeiro plano não aparece em lugar nenhum. O processo termina com a janela, e os serviços junto.
+
+Evidências: conversor do Unitto activity-799a7f0d1f5e036e2511a06f78836510, diálogos do Fossify Clock activity-01bd029c9594241abef3fb685b5d1d53 e activity-a50a36bf57d54c83c0d19abda72a255b, voltar no OpenCalculator activity-06afffdabe85d3a26f767d5e8b3b81e8 e no Unitto activity-83be59f1da7d91042c3b731499203306, cronômetro do Clock You iniciado e pausado em 0:04,22 activity-46aa1dd8379c629732989ef4603bb303.
+
+**Pendente no lote.** Nenhuma bateria destes apps está completa.
 
 | App | O que falta | Evidência |
 | --- | --- | --- |
-| Unitto | O conversor encerra em `NetworkCallback was not registered`, pois o ConnectivityManager do app não registra o callback | activity do roteiro un3 |
-| Fossify Clock | Novo alarme e novo temporizador encerram a sessão. Antes do fim, o log repete a espera por `media.audio_flinger`. Causa não confirmada | activity-ee849bf3b3be3289cc98fb16a10b874c e activity-f845bba0ec19ef81e2d61891f3860dae |
-| Fossify Clock | O cronômetro pede a permissão de notificações (AET-182, em outra branch) | activity-5e2c9d2e1af3a792a3b9b284bbb7179a |
+| Fossify Clock | Cronômetro, temporizador e alarme pedem antes a permissão de notificações (AET-182, em outra branch) | activity-c87b4fad5f1e4db2f7c59b12b6024dfa |
+| Clock You | Temporizador, alarme que dispara e cronômetro depois de minimizar | |
 | Currencies | Sem taxas guardadas não há conversão a conferir. Rede é do M11 | activity-9bed67f16aa71dc4350acd16fc8c4cf9 |
-| Music Player | `queryIntentServices` (código 34) sem resposta para o próprio pacote | |
+| Music Player | Já acha e cria o próprio serviço de reprodução. Para em `media_session` ausente. Tocar exige som real (AET-173, M08) e provedor de mídia | activity-fe0ff65e8ad68dc159c716c049caa14c |
 
-Suíte 1056 aprovados, nenhuma falha e 24 ignorados (`run-20261222-021443.UhOs3YFm`). Clippy com `keystore` limpo. O perfil `counter-audit` compila, sem Clippy neste lote. M00 não repetida.
+Segunda parte: suíte com 1064 aprovados, nenhuma falha e 24 ignorados (`run-20261222-051419.lRQpWLUf`). Uma execução anterior, com o Clippy rodando ao mesmo tempo, reprovou `removed_primary_storage_is_not_a_path_grant` e `a_closed_or_misbehaving_app_breaks_or_is_refused` (`run-20261222-051152.96BRjCgR`). Os dois esperam eventos do sistema e entram na investigação dos testes intermitentes. Clippy limpo em `keystore` e em `counter-audit`. M00 não repetida.
+
+Primeira parte, no commit d189a445: Suíte 1056 aprovados, nenhuma falha e 24 ignorados (`run-20261222-021443.UhOs3YFm`). Clippy com `keystore` limpo. O perfil `counter-audit` compila, sem Clippy neste lote. M00 não repetida.
+
+### Terceira parte · build 114
+
+| Problema | Causa | Correção |
+| --- | --- | --- |
+| Fossify Clock não fechava depois de um aviso sobre o diálogo do alarme (saída 3) | `cached_layers` só aceitava o diálogo do topo. O de baixo segue visível e animando, tinha os quadros recusados com `PermissionDenied`, ficava sem buffers e travava a thread principal | Todos os diálogos da pilha podem reapresentar os próprios buffers |
+| PendingIntent não chegava a componente algum | `sendIntentSender` (207) e o disparo não existiam | Entrega a serviço ou receptor do próprio app, com `FLAG_ONE_SHOT`, `FLAG_UPDATE_CURRENT` e `fillIn`. Extras dos dois lados, Activity e callback de conclusão são recusados |
+| Receptor de manifesto só era relatado | `scheduleReceiver` ausente | Receptores habilitados do próprio pacote, por nome ou filtro |
+| Alarmes aceitos e descartados | Nenhuma fila | Fila por relógio de parede ou tempo decorrido, mínimo de 5 s e intervalo mínimo de 60 s como no r1, repetição, listener, cancelamento e `getNextAlarmClock`. Só enquanto o app roda. Não acorda o Mac |
+
+Percursos desta parte, todos com saída 0:
+
+| App | Percurso | Evidência |
+| --- | --- | --- |
+| Calculator++ | Assistente completo, `(7+8)*3` = 45, histórico, voltar, menu e reabertura com o valor | activity-efc2987989329a319e31259d82b9ea02, activity-816f045893131aeff043dad2dc3c2b68 |
+| CalcYou | `7+8×3` = 31, dígito corrigido para 34, gaveta, conversor e 100 °C = 212 °F = 373,15 K | activity-e91e0e930bc5d44e279e0f56f8a48427, activity-c58c582c911a70b72048a99b1855064e |
+| Unitto | Entrada mantida ao ir ao conversor e voltar, 100 °C = 212 °F, inversão para 37,778 °C | activity-ab1f19466772c5de3c20478c5bf59557, activity-567336d27775c20f73af8488307b6b24 |
+| Clock You | Cronômetro segue contando com a janela sem foco. Minimizar não foi exercitado. Temporizador conta. Alarme salvo, mas não agendado pelo app | activity-8b5145e07183967c5250f093228ebbf4, activity-b337b297d4ac319d393754fcd74ccad6, activity-71b11e19dd23091e52d4b56969ada1a8 |
+| Fossify Clock | Novo alarme e aviso empilhado, três repetições. Ligar o alarme pede a permissão de notificações | activity-b8335b0022fa101f8ec9bb19ce98ade9, activity-6b10c5e5e7df2647a62649546b6a9d9a, activity-58880fddeda3e0b89adbe3d506c5702a, activity-1baa6846ef6aa0e523fcb4fe41e2ac72. Falha antes da correção: activity-3fc3b9a98985edd1d264b6793a6aea59 |
+
+Suíte: 1067 aprovados, nenhuma falha e 24 ignorados (`run-20261222-053531.1KiLATgx`). M00 não repetida.
+
+Limite: o disparo de alarme e o receptor de manifesto só têm prova em teste unitário. Dependem da AET-182 para um percurso real: `POST_NOTIFICATIONS` no Fossify Clock e acesso especial `SCHEDULE_EXACT_ALARM` no Clock You.

@@ -101,11 +101,12 @@ private final class AndroidContent: NSView {
               event.type == .keyDown,
               event.modifierFlags.intersection([.command,.control,.shift,.option]) == .command,
               let key = event.charactersIgnoringModifiers?.lowercased(),
-              ["a","c","v","x"].contains(key), let scalar = key.utf8.first else {
+              ["a","c","v","x","["].contains(key), let scalar = key.utf8.first else {
             return super.performKeyEquivalent(with: event)
         }
         if !event.isARepeat {
-            let chord = UInt64(scalar) | (2 << 16)
+            // Command-[ goes back on the Mac. Escape is Android's back key here.
+            let chord = key == "[" ? 27 : UInt64(scalar) | (2 << 16)
             deliver?((4 << 32) | chord)
             deliver?((5 << 32) | chord)
         }

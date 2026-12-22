@@ -9,8 +9,8 @@
 //! - `input_method`: no input method is selected, so a start from a
 //!   registered client gets `InputBindResult.NO_IME` through the client's
 //!   `onStartInputResult`. IME tracing is off.
-//! - `connectivity`: no global proxy and no network, so every network has a
-//!   null proxy.
+//! - `connectivity`: no global proxy and no network. Callbacks are registered
+//!   and have nothing to report.
 //! - `network_management`: an app may restate its own default cleartext
 //!   policy, which changes nothing.
 //! - `content`: observers of public immutable DeviceConfig and modeled settings.
@@ -23,6 +23,7 @@
 //! - `notification`: display or cancel a foreground text toast, and keep the
 //!   channels of the app. Its notifications are off.
 //! - `appops`: the initial r1 mode of each op, for the app itself.
+//! - `alarm`: alarms fire while the app runs. None wakes the Mac.
 //! - `jobscheduler`: no job is accepted, pending or run.
 //! - `shortcut`: no launcher shows or pins a shortcut, so none is kept.
 //! - `uri_grants`: the documents the user chose, kept by the activity
@@ -44,19 +45,21 @@ mod alarm;
 mod app_ops;
 mod channels;
 mod clipboard;
+mod connectivity;
 mod content;
 mod jobs;
 mod keyboard;
 mod power;
 mod shortcuts;
 mod toast;
+pub(crate) use connectivity::NetworkGrants;
 pub(crate) use toast::ToastAction;
 mod virtual_keys;
 use super::{
     activity::authority::App,
     binder::{
         Parcel, STATUS_CODE, bundle,
-        host_service::Call,
+        host_service::{Call, push_binder},
         wire::{Reader, Writer},
     },
     settings::SettingsAuthority,
@@ -102,6 +105,8 @@ const THERMAL_NODE: u64 = ACCESSIBILITY_NODE + 16;
 const SHORTCUT_NODE: u64 = ACCESSIBILITY_NODE + 17;
 /// Answered by the documents of the activity authority.
 pub(crate) const URI_GRANTS_NODE: u64 = ACCESSIBILITY_NODE + 18;
+/// `IAlarmCompleteListener`, named only to an alarm listener.
+const ALARM_COMPLETE_NODE: u64 = ACCESSIBILITY_NODE + 19;
 pub(crate) const URI_GRANTS: &str = "android.app.IUriGrantsManager";
 // All are local objects. Publication creates neither a network nor
 // an input method. Non-default settings remove only the affected offer.
@@ -199,7 +204,8 @@ impl Profile {
             | DEVICE_IDLE_NODE
             | THERMAL_NODE
             | SHORTCUT_NODE
-            | URI_GRANTS_NODE => true,
+            | URI_GRANTS_NODE
+            | ALARM_COMPLETE_NODE => true,
             VOICE_INTERACTION_NODE => !self.voice_selected,
             _ => false,
         }
@@ -284,10 +290,11 @@ pub(crate) struct Facades<'a, A: App> {
     device_listener: Option<u32>,
     toast: Option<toast::Visible>,
     channels: channels::Channels,
-    exact_alarms: ExactAlarms,
+    alarms: alarm::Alarms,
     wake_lock: bool,
     observers: std::collections::BTreeSet<u32>,
     clipboard: clipboard::Clipboard,
+    networks: connectivity::Networks,
 }
 
 enum Refusal {
@@ -351,6 +358,7 @@ fn descriptor(node: u64) -> Option<&'static str> {
         THERMAL_NODE => Some(power::THERMAL_DESCRIPTOR),
         SHORTCUT_NODE => Some(shortcuts::DESCRIPTOR),
         URI_GRANTS_NODE => Some(URI_GRANTS),
+        ALARM_COMPLETE_NODE => Some(alarm::COMPLETE),
         _ => None,
     }
 }
@@ -381,18 +389,40 @@ impl<'a, A: App> Facades<'a, A> {
             device_listener: None,
             toast: None,
             channels: Default::default(),
-            exact_alarms: Default::default(),
+            alarms: Default::default(),
             wake_lock: false,
             observers: Default::default(),
             clipboard: Default::default(),
+            networks: Default::default(),
         }
     }
 
     /// What the installed permissions let the package ask for.
     pub(crate) fn with_grants(mut self, exact_alarms: ExactAlarms, wake_lock: bool) -> Self {
-        self.exact_alarms = exact_alarms;
+        self.alarms.exact = exact_alarms;
         self.wake_lock = wake_lock;
         self
+    }
+
+    pub(crate) fn with_network(mut self, grants: NetworkGrants) -> Self {
+        self.networks.grants = grants;
+        self
+    }
+
+    /// Tell the listeners whose alarm is due and return the PendingIntents.
+    pub(crate) fn due_alarms(&mut self) -> io::Result<Vec<u64>> {
+        let mut senders = Vec::new();
+        for target in self.alarms.due(alarm::Now::read()?) {
+            match target {
+                alarm::Target::Sender(node) => senders.push(node),
+                alarm::Target::Listener(handle) => alarm::notify(self.app, handle),
+            }
+        }
+        Ok(senders)
+    }
+
+    pub(crate) fn next_alarm(&self) -> io::Result<Option<std::time::Instant>> {
+        Ok(self.alarms.next(alarm::Now::read()?))
     }
 
     pub(crate) fn release(&mut self) -> io::Result<()> {
@@ -404,6 +434,7 @@ impl<'a, A: App> Facades<'a, A> {
             result = result.and(toast.release(self.app));
         }
         result = result.and(self.clipboard.release(self.app));
+        self.alarms.clear(self.app);
         for handle in std::mem::take(&mut self.observers) {
             result = result.and(self.app.forget(handle, false));
         }
@@ -559,8 +590,20 @@ impl<'a, A: App> Facades<'a, A> {
             (SHORTCUT_NODE, _) => shortcuts::answer(call, package, &mut request, &mut reply)?,
             (JOBS_NODE, _) => jobs::answer(call, package, &mut request, &mut reply)?,
             (ALARM_NODE, _) => {
-                alarm::answer(self.exact_alarms, call, package, &mut request, &mut reply)?
+                let mut offsets = Vec::new();
+                alarm::answer(
+                    &mut self.alarms,
+                    self.app,
+                    call,
+                    package,
+                    &mut request,
+                    &mut reply,
+                    &mut offsets,
+                )?;
+                return Ok(Parcel::new(reply.bytes, offsets));
             }
+            // The listener ran. No wake lock waits for it.
+            (ALARM_COMPLETE_NODE, _) => {}
             (POWER_NODE | DEVICE_IDLE_NODE | THERMAL_NODE, _) => {
                 power::answer(self.wake_lock, call, package, &mut request, &mut reply)?
             }
@@ -681,13 +724,9 @@ impl<'a, A: App> Facades<'a, A> {
                 finish(&request)?;
                 reply.i32(0);
             }
-            (CONNECTIVITY_NODE, GET_PROXY_FOR_NETWORK) => {
-                // A null `Network`, or its net id.
-                if request.i32().map_err(malformed)? != 0 {
-                    let _net_id = request.i32().map_err(malformed)?;
-                }
-                finish(&request)?;
-                reply.i32(0);
+            (CONNECTIVITY_NODE, _) => {
+                self.networks
+                    .answer(call, package, &mut request, &mut reply)?;
             }
             (NETWORK_MANAGEMENT_NODE, SET_UID_CLEARTEXT_NETWORK_POLICY) => {
                 let uid = request.i32().map_err(malformed)?;
@@ -789,6 +828,12 @@ impl<'a, A: App> Facades<'a, A> {
             }
             return;
         }
+        if let Some(handle) = self.alarms.died(cookie) {
+            if let Err(error) = self.app.forget(handle, true) {
+                eprintln!("facades: release dead alarm listener failed: {error}");
+            }
+            return;
+        }
         if let Some(handle) = self.clipboard.died(cookie) {
             if let Err(error) = self.app.forget(handle, true) {
                 eprintln!("facades: release dead clipboard listener failed: {error}");
@@ -830,7 +875,7 @@ impl<'a, A: App> Facades<'a, A> {
                     | IS_IME_TRACE_ENABLED
                     | GET_IME_TRACKER_SERVICE
             ),
-            CONNECTIVITY_NODE => code == GET_PROXY_FOR_NETWORK,
+            CONNECTIVITY_NODE => connectivity::known(code),
             NETWORK_MANAGEMENT_NODE => code == SET_UID_CLEARTEXT_NETWORK_POLICY,
             VOICE_INTERACTION_NODE => code == NOTIFY_ACTIVITY_EVENT_CHANGED,
             INPUT_NODE => matches!(
@@ -853,6 +898,7 @@ impl<'a, A: App> Facades<'a, A> {
             CLIPBOARD_NODE => clipboard::known(code),
             SHORTCUT_NODE => shortcuts::known(code),
             URI_GRANTS_NODE => (1..=7).contains(&code),
+            ALARM_COMPLETE_NODE => code == alarm::ALARM_COMPLETE,
             _ => false,
         };
         if self.profile.supports(node) && (known || matches!(code, PING | INTERFACE)) {

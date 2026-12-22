@@ -150,19 +150,41 @@ impl Intent {
         }
     }
 
-    /// The Intent of a `PendingIntent`, only compared. The URI, in any form,
-    /// stays apart and is never relayed.
-    pub(crate) fn read_pending(reader: &mut Reader<'_>) -> io::Result<(Self, Option<String>)> {
+    /// The Intent of a `PendingIntent`. Only a component of the app that
+    /// created it receives it, with its data URI.
+    pub(crate) fn read_pending(reader: &mut Reader<'_>) -> io::Result<Self> {
         let action = reader.string8()?;
         let data = match reader.i32()? {
             0 => None,
-            1..=3 => Some(reader.string8()?.ok_or_else(unsupported)?),
+            tag @ 1..=3 => Some((tag, reader.string8()?.ok_or_else(unsupported)?)),
             _ => return Err(ErrorKind::InvalidData.into()),
         };
         let mut intent = Self::read_tail(reader, action)?;
+        intent.uri = data;
         intent.extras = bundle::PrivateExtras::read(reader)?;
         none(reader, 0)?;
-        Ok((intent, data))
+        Ok(intent)
+    }
+
+    /// `Intent.fillIn` without override flags. `None` when both carry extras,
+    /// which stay opaque here.
+    pub(crate) fn filled(mut self, other: Self) -> Option<Self> {
+        self.action = self.action.or(other.action);
+        if self.uri.is_none() && self.mime_type.is_none() {
+            (self.uri, self.mime_type) = (other.uri, other.mime_type);
+        }
+        self.identifier = self.identifier.or(other.identifier);
+        if self.categories.is_empty() {
+            self.categories = other.categories;
+        }
+        self.package = self.package.or(other.package);
+        self.flags |= other.flags;
+        self.extended_flags |= other.extended_flags;
+        self.extras = match (self.extras, other.extras) {
+            (Some(_), Some(_)) => return None,
+            (own, filled) => own.or(filled),
+        };
+        Some(self)
     }
 
     fn read_fields(reader: &mut Reader<'_>) -> io::Result<Self> {

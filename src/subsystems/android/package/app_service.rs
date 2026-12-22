@@ -1,6 +1,7 @@
 //! `PackageInfoUtils.generateServiceInfo` for a service of the caller's own
-//! package. This neither starts nor binds the service.
-use super::super::parcel_info::{ComponentInfo, ServiceInfo};
+//! package, and the `ActivityInfo` of a receiver. Nothing runs from here.
+use super::super::manifest::ServiceDeclaration;
+use super::super::parcel_info::{ActivityInfo, ComponentInfo, ServiceInfo};
 use super::launcher::{check_attributes, label};
 use super::*;
 
@@ -9,6 +10,81 @@ const FOREGROUND_SERVICE_TYPE: AndroidAttr = attr("foregroundServiceType", 0x010
 const STOP_WITH_TASK: AndroidAttr = attr("stopWithTask", 0x0101_036a);
 const DIRECT_BOOT_AWARE: AndroidAttr = attr("directBootAware", 0x0101_0505);
 const FLAG_STOP_WITH_TASK: i32 = 1;
+
+fn declared<'a>(
+    manifest: &Manifest,
+    tag: &'static str,
+    list: &'a [ServiceDeclaration],
+    class: &str,
+) -> io::Result<Option<(&'a ServiceDeclaration, Element<'a>)>> {
+    let mut found = None;
+    for declaration in list {
+        let element = Element {
+            tag,
+            attributes: &declaration.attributes,
+        };
+        let name = class_name(&manifest.package, element.string(NAME)?)
+            .ok_or_else(|| invalid("component name"))?;
+        if name == class && found.replace((declaration, element)).is_some() {
+            return Err(unsupported("component declared twice"));
+        }
+    }
+    Ok(found)
+}
+
+/// An enabled receiver of the package, for user 0, which is unlocked.
+pub(crate) fn receiver_info(
+    manifest: &Manifest,
+    app: ApplicationInfo,
+    class: &str,
+) -> io::Result<Option<ActivityInfo>> {
+    let list = &manifest.declared.private_receivers;
+    let Some((declaration, receiver)) = declared(manifest, "receiver", list, class)? else {
+        return Ok(None);
+    };
+    check_attributes(
+        &receiver,
+        &[
+            NAME,
+            ENABLED,
+            EXPORTED,
+            LABEL,
+            ICON,
+            ROUND_ICON,
+            PERMISSION,
+            DIRECT_BOOT_AWARE,
+        ],
+    )?;
+    if !app.enabled || !receiver.bool(true, ENABLED)? {
+        return Ok(None);
+    }
+    let (label_res, non_localized_label) = label(&receiver)?;
+    Ok(Some(ActivityInfo {
+        permission: receiver
+            .string(PERMISSION)?
+            .or_else(|| app.permission.clone()),
+        component: ComponentInfo {
+            item: ItemInfo {
+                name: Some(class.to_owned()),
+                package_name: app.item.package_name.clone(),
+                icon: receiver.resource(ICON)?,
+                label_res,
+                non_localized_label,
+                show_user_icon: USER_NULL,
+                ..Default::default()
+            },
+            process_name: app.process_name.clone(),
+            attribution_tags: Some(Vec::new()),
+            enabled: true,
+            exported: receiver.bool(!declaration.filters.is_empty(), EXPORTED)?,
+            direct_boot_aware: receiver.bool(false, DIRECT_BOOT_AWARE)?,
+            application: app,
+            ..Default::default()
+        },
+        known_embedding_certs: Some(Vec::new()),
+        ..Default::default()
+    }))
+}
 
 /// `None` is the answer of r1 for a component that does not match `flags`.
 /// An undeclared class is also `None` once the inventory is complete.
@@ -22,19 +98,7 @@ pub(crate) fn service_info(
     if services.len() != manifest.services {
         return Err(unsupported("incomplete service inventory"));
     }
-    let mut found = None;
-    for declaration in services {
-        let element = Element {
-            tag: "service",
-            attributes: &declaration.attributes,
-        };
-        let name = class_name(&manifest.package, element.string(NAME)?)
-            .ok_or_else(|| invalid("service name"))?;
-        if name == class && found.replace((declaration, element)).is_some() {
-            return Err(unsupported("service declared twice"));
-        }
-    }
-    let Some((declaration, service)) = found else {
+    let Some((declaration, service)) = declared(manifest, "service", services, class)? else {
         return Ok(None);
     };
     check_attributes(
@@ -91,10 +155,51 @@ pub(crate) fn service_info(
             attribution_tags: Some(Vec::new()),
             enabled,
             // Without the attribute, a filter exports the service.
-            exported: service.bool(declaration.filters, EXPORTED)?,
+            exported: service.bool(!declaration.filters.is_empty(), EXPORTED)?,
             direct_boot_aware,
             application: app,
             ..Default::default()
         },
     }))
+}
+
+/// The classes whose filters accept the Intent, in manifest order.
+pub(crate) fn accepting_services(
+    manifest: &Manifest,
+    action: Option<&str>,
+    categories: &[String],
+) -> io::Result<Vec<String>> {
+    (manifest.declared.private_services.iter())
+        .filter(|declaration| declaration.accepts(action, categories))
+        .map(|declaration| {
+            if declaration.filters.iter().any(|filter| filter.described) {
+                return Err(unsupported("service filter with its own attributes"));
+            }
+            let element = Element {
+                tag: "service",
+                attributes: &declaration.attributes,
+            };
+            class_name(&manifest.package, element.string(NAME)?)
+                .ok_or_else(|| invalid("service name"))
+        })
+        .collect()
+}
+
+/// The receivers whose filters accept a broadcast, in manifest order.
+pub(crate) fn accepting_receivers(
+    manifest: &Manifest,
+    action: &str,
+    categories: &[String],
+) -> io::Result<Vec<String>> {
+    (manifest.declared.private_receivers.iter())
+        .filter(|declaration| declaration.accepts(Some(action), categories))
+        .map(|declaration| {
+            let element = Element {
+                tag: "receiver",
+                attributes: &declaration.attributes,
+            };
+            class_name(&manifest.package, element.string(NAME)?)
+                .ok_or_else(|| invalid("receiver name"))
+        })
+        .collect()
 }

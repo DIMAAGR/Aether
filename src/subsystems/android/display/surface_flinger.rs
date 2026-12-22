@@ -662,10 +662,6 @@ impl SurfaceFlinger<'_> {
     // authenticated attached windows. Unrelated panels supply a fresh fd.
     fn cached_layers(&self) -> Vec<scene::LayerId> {
         let scene = self.windows.scene();
-        let dialog = self.offered.and_then(|id| {
-            let base = scene.windows.iter().find(|w| w.layer == id)?;
-            Some(scene.dialog(base)?.0)
-        });
         // A returning, visible base may reuse its own cached buffer
         // before its first new offer. It has no input grant from that cache.
         let base = self.offered.or_else(|| {
@@ -679,13 +675,21 @@ impl SurfaceFlinger<'_> {
                 .presentation_target(app.package(), |id| self.pending.contains_key(&id))
                 .map(|w| w.layer)
         });
-        let top = dialog.or_else(|| scene.windows.iter().find(|w| Some(w.layer) == base));
-        base.into_iter()
-            .chain(dialog.map(|w| w.layer))
-            .chain(
-                top.into_iter()
-                    .flat_map(|w| scene.overlays(w).map(|(w, _)| w.layer)),
-            )
+        let Some(window) = scene.windows.iter().find(|w| Some(w.layer) == base) else {
+            return base.into_iter().collect();
+        };
+        // A dialog under another one is still on screen and still animates.
+        // Refusing its buffer would leave its producer without any.
+        let dialogs = match self.offered {
+            Some(_) => scene.dialogs(window),
+            None => Vec::new(),
+        };
+        (std::iter::once(window))
+            .chain(dialogs.iter().map(|(w, _)| *w))
+            .flat_map(|w| {
+                let over = scene.overlays(w).map(|(w, _)| w.layer);
+                std::iter::once(w.layer).chain(over)
+            })
             .collect()
     }
 

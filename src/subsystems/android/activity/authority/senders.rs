@@ -1,6 +1,6 @@
 //! `PendingIntentController` for the single process of the session: equal
-//! requests get the same `IIntentSender`. Sending one reaches no component,
-//! and it is reported.
+//! requests get the same `IIntentSender`. Sending one starts a service of the
+//! app or reaches its receivers. An Activity is not opened yet.
 use super::*;
 
 /// The nodes of `IIntentSender`, never recycled.
@@ -10,11 +10,17 @@ const MAX_SENDERS: usize = 512;
 
 const ACTIVITY_RESULT: i32 = 3;
 const FOREGROUND_SERVICE: i32 = 5;
+const BROADCAST: i32 = 1;
+const ACTIVITY: i32 = 2;
+const START_SUCCESS: i32 = 0;
+const START_CANCELED: i32 = -96;
 const FLAG_ALLOW_UNSAFE_IMPLICIT_INTENT: i32 = 1 << 24;
 const FLAG_MUTABLE: i32 = 1 << 25;
+const FLAG_IMMUTABLE: i32 = 1 << 26;
 const FLAG_UPDATE_CURRENT: i32 = 1 << 27;
 const FLAG_CANCEL_CURRENT: i32 = 1 << 28;
 const FLAG_NO_CREATE: i32 = 1 << 29;
+const FLAG_ONE_SHOT: i32 = 1 << 30;
 const UPSIDE_DOWN_CAKE: i32 = 34;
 
 /// `PendingIntentRecord.Key`, with the Intent as `filterEquals` sees it.
@@ -24,14 +30,21 @@ struct Key {
     feature: Option<String>,
     who: Option<String>,
     request: i32,
-    intent: Option<(Intent, Option<String>)>,
+    intent: Option<Intent>,
     resolved: Option<String>,
     flags: i32,
 }
 
+struct Sender {
+    key: Key,
+    node: u64,
+    /// What it sends: extras and flags are not part of the key.
+    intent: Intent,
+}
+
 #[derive(Default)]
 pub(super) struct Senders {
-    live: Vec<(Key, u64)>,
+    live: Vec<Sender>,
     issued: u64,
 }
 
@@ -110,7 +123,7 @@ impl Senders {
         let implicit = intents
             .iter()
             .flatten()
-            .any(|(intent, _)| intent.component.is_none() && intent.package.is_none());
+            .any(|intent| intent.component.is_none() && intent.package.is_none());
         if implicit
             && target_sdk >= UPSIDE_DOWN_CAKE
             && flags & (FLAG_MUTABLE | FLAG_NO_CREATE | FLAG_ALLOW_UNSAFE_IMPLICIT_INTENT)
@@ -121,8 +134,9 @@ impl Senders {
             ));
         }
         let mut intent = intents.pop().flatten();
-        if let Some((intent, _)) = &mut intent {
-            // filterEquals ignores flags and extras, and a package that only
+        let sent = intent.clone().unwrap_or_default();
+        if let Some(intent) = &mut intent {
+            // The parcelled form of the same URI may differ. filterEquals ignores flags and extras, and a package that only
             // repeats the one of the component.
             (
                 intent.flags,
@@ -130,6 +144,9 @@ impl Senders {
                 intent.content_user_hint,
             ) = (0, 0, 0);
             intent.extras = None;
+            if let Some((tag, _)) = &mut intent.uri {
+                *tag = 0;
+            }
             if intent.component.as_ref().map(|(package, _)| package) == intent.package.as_ref() {
                 intent.package = None;
             }
@@ -143,11 +160,15 @@ impl Senders {
             resolved,
             flags: flags & !(FLAG_NO_CREATE | FLAG_CANCEL_CURRENT | FLAG_UPDATE_CURRENT),
         };
-        if let Some(index) = self.live.iter().position(|(live, _)| *live == key) {
+        if let Some(index) = self.live.iter().position(|live| live.key == key) {
             if flags & FLAG_CANCEL_CURRENT == 0 {
-                return Ok(Some(self.live[index].1));
+                let live = &mut self.live[index];
+                if flags & FLAG_UPDATE_CURRENT != 0 {
+                    live.intent = sent;
+                }
+                return Ok(Some(live.node));
             }
-            let (_, canceled) = self.live.swap_remove(index);
+            let canceled = self.live.swap_remove(index).node;
             if flags & FLAG_NO_CREATE != 0 {
                 return Ok(Some(canceled));
             }
@@ -160,7 +181,11 @@ impl Senders {
         }
         let node = FIRST_SENDER_NODE + self.issued;
         self.issued += 1;
-        self.live.push((key, node));
+        self.live.push(Sender {
+            key,
+            node,
+            intent: sent,
+        });
         Ok(Some(node))
     }
 
@@ -168,11 +193,99 @@ impl Senders {
     pub(super) fn cancel(&mut self, request: &mut Reader<'_>) -> Result<(), Refusal> {
         let node = request.nullable_local_binder().map_err(malformed)?;
         finish(request)?;
-        self.live.retain(|(_, live)| Some(*live) != node);
+        self.live.retain(|live| Some(live.node) != node);
+        Ok(())
+    }
+
+    /// `getInfoForIntentSender`, a `PendingIntentInfo`. Null for a sender
+    /// that was canceled or never issued.
+    pub(super) fn describe(
+        &self,
+        package: &str,
+        uid: u32,
+        request: &mut Reader<'_>,
+        reply: &mut Writer,
+    ) -> Result<(), Refusal> {
+        let node = request.nullable_local_binder().map_err(malformed)?;
+        finish(request)?;
+        match self.live.iter().find(|live| Some(live.node) == node) {
+            Some(Sender { key, .. }) => {
+                reply.i32(1).string(package).i32(uid as i32);
+                reply.i32(i32::from(key.flags & FLAG_IMMUTABLE != 0));
+                reply.i32(key.kind);
+            }
+            None => {
+                reply.i32(0);
+            }
+        }
         Ok(())
     }
 
     pub(super) fn issued(&self, node: u64) -> bool {
         (FIRST_SENDER_NODE..FIRST_SENDER_NODE + self.issued).contains(&node)
+    }
+}
+
+impl<A: App> ActivityAuthority<'_, A> {
+    /// `sendIntentSender`, from the app itself.
+    pub(super) fn send_sender(&mut self, request: &mut Reader<'_>) -> Result<i32, Refusal> {
+        if Some(request.handle().map_err(malformed)?) != self.thread {
+            return Err(Refusal::Exception(
+                EX_SECURITY,
+                "unknown application thread".into(),
+            ));
+        }
+        let node = request.nullable_local_binder().map_err(malformed)?;
+        let _allowlist = request.nullable_local_binder().map_err(malformed)?;
+        let _code = request.i32().map_err(malformed)?;
+        let fill = match request.i32().map_err(malformed)? {
+            0 => None,
+            1 => Some(Intent::read_pending(request).map_err(malformed)?),
+            _ => return Err(malformed(io::ErrorKind::InvalidData.into())),
+        };
+        let _type = request.nullable_string().map_err(malformed)?;
+        let finished = request.nullable_handle().map_err(malformed)?;
+        let required = request.nullable_string().map_err(malformed)?;
+        if request.i32().map_err(malformed)? != 0 {
+            crate::android::binder::bundle::envelope(request).map_err(malformed)?;
+        }
+        finish(request)?;
+        if finished.is_some() {
+            return Err(unanswered("PendingIntent with a completion callback"));
+        }
+        self.send_pending(node, fill, required)
+    }
+
+    /// `PendingIntentRecord.sendInner`.
+    pub(super) fn send_pending(
+        &mut self,
+        node: Option<u64>,
+        fill: Option<Intent>,
+        required: Option<String>,
+    ) -> Result<i32, Refusal> {
+        let live = &mut self.senders.live;
+        let Some(at) = live.iter().position(|live| Some(live.node) == node) else {
+            return Ok(START_CANCELED);
+        };
+        let (kind, flags) = (live[at].key.kind, live[at].key.flags);
+        let mut intent = live[at].intent.clone();
+        if let Some(fill) = fill
+            && flags & FLAG_IMMUTABLE == 0
+        {
+            intent = (intent.filled(fill))
+                .ok_or_else(|| unanswered("extras on both sides of a PendingIntent"))?;
+        }
+        if kind == ACTIVITY {
+            return Err(unanswered("Activity from a PendingIntent"));
+        }
+        if flags & FLAG_ONE_SHOT != 0 {
+            live.swap_remove(at);
+        }
+        if kind == BROADCAST {
+            self.deliver_broadcast(&intent, &Vec::from_iter(required), &[])?;
+        } else {
+            self.start_own_service(intent)?;
+        }
+        Ok(START_SUCCESS)
     }
 }
