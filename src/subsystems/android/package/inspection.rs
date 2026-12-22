@@ -136,8 +136,14 @@ pub(crate) fn inspect_with_native(
         .find(MANIFEST)
         .ok_or_else(|| ApkError::new(ErrorKind::Manifest, "AndroidManifest.xml ausente"))?;
     let manifest_bytes = budget.read(&archive, manifest_entry, MAX_MANIFEST_SIZE)?;
-    let manifest =
+    let mut manifest =
         manifest::parse(&manifest_bytes).map_err(|e| ApkError::new(ErrorKind::Manifest, e))?;
+    if manifest.declared.has_service_references()
+        && let Some(entry) = archive.find("resources.arsc")
+    {
+        let table = budget.read(&archive, entry, MAX_ENTRY_SIZE)?;
+        manifest.declared.resolve_services(&table);
+    }
 
     let mut dex = Vec::new();
     let mut native = Vec::new();

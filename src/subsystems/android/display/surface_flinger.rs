@@ -543,6 +543,20 @@ impl Service for SurfaceFlinger<'_> {
                     self.retry_update = true;
                 }
             }
+            if let Some(WindowSlot::Ready(manager)) = &mut self.managed
+                && manager.unannounced()
+                && self.panel.idle_for_switch()
+            {
+                let presented_base = self
+                    .offered
+                    .filter(|id| self.pending.get(id).is_some_and(Queue::can_switch));
+                manager.announce(&Compositor {
+                    presented_base,
+                    windows: &mut self.windows,
+                    display,
+                    next_node: &mut self.next_connection,
+                });
+            }
             // A local window may be removed before the last Binder reference
             // to its SurfaceControl. Wait for the overlay receipt, including
             // removal, before returning the last queue credits.

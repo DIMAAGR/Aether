@@ -1377,9 +1377,13 @@ fn user_unlock_query_requires_the_admitted_process_and_a_live_ce_grant() -> io::
         ),
         EX_BAD_PARCELABLE
     );
-    assert_eq!(owner.reply_flags(USER_NODE, 88), STATUS_CODE);
+    // isUserUnlocked has the same answer and the same checks.
+    let unlocked = Call { code: 88, ..call };
+    assert_eq!(status(&mut owner, &unlocked), 0);
+    assert_eq!(owner.reply_flags(USER_NODE, 89), STATUS_CODE);
     drop(peer);
     assert_ne!(status(&mut owner, &call), 0);
+    assert_ne!(status(&mut owner, &unlocked), 0);
     Ok(())
 }
 
@@ -1725,6 +1729,7 @@ fn activity_transfer_cannot_outlive_the_old_token_or_skip_finish() {
     owner.state = State::Pausing;
     owner.thread = Some(THREAD);
     owner.handoff = handoff::Handoff::Requested {
+        request: None,
         launch: Box::new(owner.start.launch.clone()),
         finishing: false,
     };
@@ -1747,9 +1752,15 @@ fn activity_transfer_cannot_outlive_the_old_token_or_skip_finish() {
         ..call
     }));
     assert_eq!(owner.state, State::Pausing);
-    rejected(owner.answer(&call));
-    assert_eq!(owner.state, State::Lost);
+    // Without finish() the caller stays below, and nothing replaces it
+    // before its own window is on screen.
+    let reply = owner.answer(&call);
+    assert_eq!(Reader::new(&reply.bytes).i32().unwrap(), 0);
+    assert_eq!(owner.state, State::Pausing);
+    assert!(matches!(owner.handoff, handoff::Handoff::Covering { .. }));
     assert!(recorder.sent.borrow().is_empty());
+    assert!(recorder.transfers.borrow().is_empty());
+    rejected(owner.answer(&call));
     assert!(owner.drained().is_err());
 }
 
@@ -2433,6 +2444,7 @@ fn a_visit_waits_for_stop_and_resumes_the_live_instance_without_relaunching_it()
         let ident = launch.ident;
         launch.ident += 1;
         owner.handoff = handoff::Handoff::Pushing {
+            request: None,
             parent,
             child,
             launch: Box::new(launch),
@@ -2522,6 +2534,7 @@ fn web_view_requires_the_active_token_and_never_pushes_a_private_activity() {
     let package = owner.start.bind.package_name.clone();
     let token = handoff::NEXT;
     owner.handoff = handoff::Handoff::Visiting {
+        request: None,
         parent: ACTIVITY_TOKEN,
         child: token,
         launch: Box::new(owner.start.launch.clone()),
@@ -2719,4 +2732,142 @@ fn a_stopped_caller_reaches_the_new_language_when_it_returns() {
     assert_eq!((changes, config.seq), (0x2004, 9));
     assert_eq!(config.locales, "en-GB,en-US");
     assert!(owner.reconfigure(9).is_none());
+}
+
+#[test]
+fn a_requested_result_reaches_the_caller_before_it_resumes() {
+    let (parent, child) = (ACTIVITY_TOKEN, handoff::NEXT + 4);
+    let intent = Intent {
+        action: Some("picked".into()),
+        content_user_hint: -2,
+        ..Default::default()
+    };
+    for (wanted, code, data) in [
+        (Some(7), -1, true),
+        (Some(0), 0, false),
+        // Nobody asked: finishActivityResults has no resultTo.
+        (None, -1, true),
+    ] {
+        let recorder = Recorder::default();
+        let mut owner = ActivityAuthority::new(&recorder, captured_start());
+        owner.thread = Some(THREAD);
+        owner.state = State::Resumed;
+        owner.window_drawn = true;
+        owner.handoff = handoff::Handoff::Visiting {
+            parent,
+            child,
+            launch: Box::new(owner.start.launch.clone()),
+            phase: handoff::Visit::Stopped,
+            request: wanted,
+        };
+        let caller = |owner: &ActivityAuthority<'_, Recorder>| owner.result_caller().is_some();
+        assert_eq!(caller(&owner), wanted.is_some());
+        let finish = |owner: &mut ActivityAuthority<'_, Recorder>, tail: i32| {
+            let mut w = Writer::default();
+            let mut objects = Vec::new();
+            w.interface(CLIENT_CONTROLLER);
+            push_binder(&mut w, &mut objects, child);
+            w.i32(code).i32(i32::from(data));
+            if data {
+                intent.write(&mut w);
+            }
+            w.i32(tail);
+            let reply = owner.answer(&Call {
+                node: CONTROLLER_NODE,
+                code: FINISH_ACTIVITY,
+                uid: UID,
+                pid: PID,
+                security_context: b"u:r:untrusted_app:s0:c9,c256,c512,c768\0",
+                parcel: &w.bytes,
+                objects: &objects,
+            });
+            Reader::new(&reply.bytes).i32().unwrap()
+        };
+        assert_ne!(finish(&mut owner, 1), 0, "another finishTask mode");
+        assert_eq!(owner.state, State::Resumed);
+        assert_eq!(finish(&mut owner, 0), 0);
+        assert_eq!(control(&mut owner, ACTIVITY_PAUSED, child, &[]), 0);
+        let token = Token::Node(parent);
+        let mut items = Vec::new();
+        if let Some(request) = wanted {
+            items.push(Item::Result {
+                token,
+                result: transaction::ActivityResult {
+                    request,
+                    code,
+                    data: data.then(|| Box::new(intent.clone())),
+                },
+            });
+        }
+        items.push(Item::Resume {
+            token,
+            proc_state: -1,
+            update_proc_state: false,
+            forward: false,
+            send_compat_fake_focus: false,
+        });
+        let (bytes, offsets) = transaction::schedule(&items);
+        let sent = recorder.sent.borrow();
+        let returned = &sent[sent.len() - 2].2;
+        assert_eq!((&returned.bytes, &returned.offsets), (&bytes, &offsets));
+    }
+}
+
+#[test]
+fn an_undrawn_caller_is_covered_only_after_it_is_on_screen() {
+    let notice = |owner: &mut ActivityAuthority<'_, Recorder>, node, uid, pid: u32| {
+        owner.oneway(&Call {
+            node,
+            code: WINDOW_PRESENTED,
+            uid,
+            pid: 0,
+            security_context: b"u:r:surfaceflinger:s0\0",
+            parcel: &pid.to_le_bytes(),
+            objects: &[],
+        });
+    };
+    for fail in [false, true] {
+        let recorder = Recorder {
+            reject_change: fail,
+            ..Default::default()
+        };
+        let mut owner = ActivityAuthority::new(&recorder, captured_start());
+        owner.thread = Some(THREAD);
+        owner.state = State::Pausing;
+        let mut launch = owner.start.launch.clone();
+        launch.ident += 1;
+        owner.handoff = handoff::Handoff::Requested {
+            launch: Box::new(launch),
+            finishing: false,
+            request: Some(3),
+        };
+        assert!(owner.will_be_visible());
+        assert_eq!(control(&mut owner, ACTIVITY_PAUSED, ACTIVITY_TOKEN, &[]), 0);
+        assert!(matches!(owner.handoff, handoff::Handoff::Covering { .. }));
+        // Another token, identity or process is not the presenter's word.
+        notice(&mut owner, handoff::NEXT, 1000, PID);
+        notice(&mut owner, ACTIVITY_TOKEN, UID, PID);
+        notice(&mut owner, ACTIVITY_TOKEN, 1000, PID + 1);
+        assert!(recorder.transfers.borrow().is_empty() && recorder.sent.borrow().is_empty());
+        if fail {
+            for attempt in 1..=8 {
+                assert_eq!(owner.state, State::Pausing, "{attempt}");
+                notice(&mut owner, ACTIVITY_TOKEN, 1000, PID);
+            }
+            assert_eq!(owner.state, State::Lost);
+            continue;
+        }
+        notice(&mut owner, ACTIVITY_TOKEN, 1000, PID);
+        let child = handoff::NEXT + 4;
+        assert_eq!(
+            recorder.transfers.borrow().as_slice(),
+            &[(WindowChange::Push, ACTIVITY_TOKEN, child)]
+        );
+        assert_eq!(owner.state, State::Resumed);
+        assert_eq!(owner.handoff.node(), child);
+        assert!(owner.result_caller().is_some());
+        // A late notice of the covered caller changes nothing.
+        notice(&mut owner, ACTIVITY_TOKEN, 1000, PID);
+        assert_eq!(recorder.transfers.borrow().len(), 1);
+    }
 }

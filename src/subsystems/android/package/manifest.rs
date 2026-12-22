@@ -233,6 +233,43 @@ impl Manifest {
     }
 }
 
+impl Declared {
+    fn service_references(&mut self) -> impl Iterator<Item = &mut Value> {
+        self.private_services
+            .iter_mut()
+            .flat_map(|service| &mut service.attributes)
+            .filter(|attribute| attribute.resource_id == Some(ENABLED.id))
+            .map(|attribute| &mut attribute.value)
+            .filter(|value| matches!(value, Value::Reference(_)))
+    }
+
+    pub(super) fn has_service_references(&mut self) -> bool {
+        self.service_references().next().is_some()
+    }
+
+    /// Give each `android:enabled` boolean resource its value when the
+    /// package has a single, unqualified one, which no configuration
+    /// changes. Any other stays a reference, refused when it is needed.
+    pub(super) fn resolve_services(&mut self, table: &[u8]) {
+        const TYPE_INT_BOOLEAN: u8 = 0x12;
+        for value in self.service_references() {
+            let Value::Reference(id) = *value else {
+                continue;
+            };
+            let mut found = Vec::new();
+            let read = super::resource_table::lookup(table, id, |config, kind, data| {
+                found.push((config[4..].iter().all(|b| *b == 0), kind, data));
+                Ok(())
+            });
+            if read.is_ok()
+                && let [(true, TYPE_INT_BOOLEAN, data)] = found[..]
+            {
+                *value = Value::Bool(data != 0);
+            }
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct ServiceDeclaration {
     pub(super) attributes: Vec<Attribute>,
@@ -332,6 +369,7 @@ fn parse_as(
     let mut activity_is_launcher = false;
     let mut launcher_attrs = None;
     let mut explicit_attrs = None;
+    let mut filtered = false;
     // Borrow candidates from the parsed AXML only until launcher selection.
     let mut targets: Vec<&[Attribute]> = Vec::new();
     let mut explicit_action = false;
@@ -598,11 +636,13 @@ fn parse_as(
                         activity_is_launcher = false;
                         launcher_attrs = Some(attributes);
                         explicit_attrs = Some(attributes);
+                        filtered = false;
                     }
                     (Some("activity" | "activity-alias"), "meta-data") if stack.len() == 3 => {
                         activity_search.observe(attributes);
                     }
                     (Some("activity" | "activity-alias"), "intent-filter") if stack.len() == 3 => {
+                        filtered = true;
                         let auto = AndroidAttr {
                             name: "autoVerify",
                             id: 0x0101_04ee,
@@ -660,7 +700,12 @@ fn parse_as(
                             if !declaration.is_alias
                                 && !selected
                                 && let Some(attrs) = explicit_attrs
-                                && matches!(find(attrs, EXPORTED), Some(Value::Bool(_)))
+                                // Without filters it is private by default.
+                                && match find(attrs, EXPORTED) {
+                                    Some(Value::Bool(_)) => true,
+                                    None => !filtered,
+                                    _ => false,
+                                }
                             {
                                 manifest
                                     .declared
@@ -1235,6 +1280,142 @@ mod tests {
         let first = manifest.declared.launcher.as_ref().unwrap();
         assert_eq!(string(first, NAME).as_deref(), Some(".Main"));
         assert_eq!(manifest.declared.explicit_activities[0].0, 1);
+    }
+
+    #[test]
+    fn activity_attributes_override_the_defaults_of_the_application() {
+        use crate::android::package::{app_info::launcher_info, parcel_info::ApplicationInfo};
+        let mut app = ApplicationInfo {
+            enabled: true,
+            private_flags: 1 << 12,
+            ..Default::default()
+        };
+        app.item.package_name = Some("dev.app".into());
+        let read = |extra: Vec<(&'static str, V)>| {
+            let mut attributes = vec![("name", V::S(".Main")), ("exported", V::B(true))];
+            attributes.extend(extra);
+            let main = launcher("activity", attributes);
+            let root = E(
+                "manifest",
+                vec![],
+                vec![E("application", vec![], vec![main])],
+            );
+            let manifest = parse(&compile(&root, "dev.app")).unwrap();
+            launcher_info(&manifest, &app, false).unwrap()
+        };
+        let plain = read(vec![]);
+        assert_eq!((plain.resize_mode, plain.private_flags), (1, 2));
+        assert_eq!((plain.flags & 0x82, plain.max_recents), (0, 8));
+        let set = read(vec![
+            ("resizeableActivity", V::B(true)),
+            ("enableOnBackInvokedCallback", V::B(true)),
+            ("noHistory", V::B(true)),
+            ("finishOnTaskLaunch", V::B(true)),
+            ("maxRecents", V::I(3)),
+            ("directBootAware", V::B(true)),
+            ("permission", V::S("dev.app.P")),
+        ]);
+        assert_eq!((set.resize_mode, set.private_flags), (2, 6));
+        assert_eq!((set.flags & 0x82, set.max_recents), (0x82, 3));
+        assert!(set.component.direct_boot_aware);
+        assert_eq!(set.permission.as_deref(), Some("dev.app.P"));
+        let off = read(vec![
+            ("resizeableActivity", V::B(false)),
+            ("enableOnBackInvokedCallback", V::B(false)),
+        ]);
+        assert_eq!((off.resize_mode, off.private_flags), (0, 10));
+    }
+
+    #[test]
+    fn an_activity_without_exported_or_filters_is_a_private_component() {
+        let action = E("action", vec![("name", V::S("dev.app.OPEN"))], vec![]);
+        let children = vec![
+            launcher(
+                "activity",
+                vec![("name", V::S(".Main")), ("exported", V::B(true))],
+            ),
+            E("activity", vec![("name", V::S(".Intro"))], vec![]),
+            E(
+                "activity",
+                vec![("name", V::S(".Filtered"))],
+                vec![E("intent-filter", vec![], vec![action])],
+            ),
+            E(
+                "activity",
+                vec![("name", V::S(".Odd")), ("exported", V::R(9))],
+                vec![],
+            ),
+        ];
+        let root = E("manifest", vec![], vec![E("application", vec![], children)]);
+        let manifest = parse(&compile(&root, "dev.app")).unwrap();
+        let admitted: Vec<usize> = (manifest.declared.explicit_activities.iter())
+            .map(|(index, _)| *index)
+            .collect();
+        assert_eq!(admitted, [1]);
+    }
+
+    #[test]
+    fn a_service_flag_resolves_only_to_a_single_unqualified_boolean() {
+        fn chunk(kind: u16, header: u16, body: &[u8]) -> Vec<u8> {
+            let size = 8 + body.len() as u32;
+            let mut bytes = [kind.to_le_bytes(), header.to_le_bytes()].concat();
+            bytes.extend(size.to_le_bytes());
+            bytes.extend(body);
+            bytes
+        }
+        // One entry of type 1 and a config of 28 bytes.
+        fn typed(density: u16, kind: u8, value: u32) -> Vec<u8> {
+            let mut body = vec![1, 0, 0, 0];
+            body.extend(1u32.to_le_bytes());
+            body.extend(52u32.to_le_bytes());
+            let mut config = [0u8; 28];
+            config[0] = 28;
+            config[14..16].copy_from_slice(&density.to_le_bytes());
+            body.extend(config);
+            body.extend(0u32.to_le_bytes());
+            body.extend([8, 0, 0, 0, 0, 0, 0, 0, 8, 0, 0, kind]);
+            body.extend(value.to_le_bytes());
+            chunk(0x0201, 48, &body)
+        }
+        let table = |types: &[Vec<u8>]| {
+            let mut package = vec![0u8; 280];
+            package[0] = 0x7f;
+            package.extend(types.concat());
+            let mut body = 1u32.to_le_bytes().to_vec();
+            body.extend(chunk(1, 28, &[0; 20]));
+            body.extend(chunk(0x0200, 288, &package));
+            chunk(2, 12, &body)
+        };
+        let resolved = |types: &[Vec<u8>]| {
+            let service = E(
+                "service",
+                vec![("name", V::S(".S")), ("enabled", V::R(0x7f01_0000))],
+                vec![],
+            );
+            let root = E(
+                "manifest",
+                vec![],
+                vec![E("application", vec![], vec![service])],
+            );
+            let mut manifest = parse(&compile(&root, "dev.app")).unwrap();
+            assert!(manifest.declared.has_service_references());
+            manifest.declared.resolve_services(&table(types));
+            find(&manifest.declared.private_services[0].attributes, ENABLED).cloned()
+        };
+        assert_eq!(
+            resolved(&[typed(0, 0x12, u32::MAX)]),
+            Some(Value::Bool(true))
+        );
+        assert_eq!(resolved(&[typed(0, 0x12, 0)]), Some(Value::Bool(false)));
+        let reference = Some(Value::Reference(0x7f01_0000));
+        for types in [
+            vec![],
+            vec![typed(0, 0x10, 1)],
+            vec![typed(320, 0x12, 1)],
+            vec![typed(0, 0x12, 1), typed(320, 0x12, 0)],
+        ] {
+            assert_eq!(resolved(&types), reference);
+        }
     }
 
     #[test]

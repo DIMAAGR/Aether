@@ -186,16 +186,6 @@ impl PackageAuthority {
             }))
     }
 
-    pub(crate) fn initial_destination(
-        &self,
-        app: &parcel_info::ApplicationInfo,
-        class: &str,
-    ) -> io::Result<parcel_info::ActivityInfo> {
-        // checkComponentPermission admits the owner before exported. The
-        // caller has the identical package and UID and no live target.
-        self.direct_activity(app, class)
-    }
-
     // ActivityManager.checkComponentPermission r1 checks ownership before
     // exported. This is an explicit same-process visit, never a public lookup.
     pub(crate) fn own_activity(
@@ -203,11 +193,7 @@ impl PackageAuthority {
         app: &parcel_info::ApplicationInfo,
         class: &str,
     ) -> io::Result<parcel_info::ActivityInfo> {
-        let info = self.direct_activity(app, class)?;
-        if info.launch_mode != 0 {
-            return Err(io::ErrorKind::PermissionDenied.into());
-        }
-        Ok(info)
+        self.direct_activity(app, class)
     }
 
     fn direct_activity(
@@ -236,7 +222,7 @@ impl PackageAuthority {
                 info.component.enabled
                     && info.component.process_name == app.process_name
                     && info.target_activity.is_none()
-                    && matches!(info.launch_mode, 0 | 2)
+                    && matches!(info.launch_mode, 0..=2)
                     && info.document_launch_mode == 0
             })
             .ok_or_else(denied)
@@ -1033,10 +1019,8 @@ mod tests {
                 assert_eq!(child.component.item.label_res, label);
                 assert_eq!(child.parent_activity_name.as_deref(), Some(main));
                 assert_eq!(child.config_changes, 0x83);
-                assert_eq!(owner.initial_destination(app, class).unwrap(), child);
                 let mut foreign = app.clone();
                 foreign.uid += 1;
-                assert!(owner.initial_destination(&foreign, class).is_err());
                 assert!(owner.own_activity(&foreign, class).is_err());
             }
             let widget = owner

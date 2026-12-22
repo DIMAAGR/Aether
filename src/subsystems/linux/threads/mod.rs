@@ -39,7 +39,8 @@ struct Attached {
     key: usize,
     scheduling: scheduling::Scheduling,
     disk: Arc<DiskRequest>,
-    own_qos: Option<OwnQos>,
+    /// The nice value a thread of the app chose for itself, when not 0.
+    own_qos: Option<(OwnQos, i32)>,
 }
 
 struct Threads {

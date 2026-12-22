@@ -20,7 +20,10 @@
 //!   one-way. The visual profile has no authorized playback device (ADR 071).
 //! - `vibrator_manager`: virtual key feedback has no actuator on this profile.
 //! - `clipboard`: the session has no clipboard content or host clipboard grant.
-//! - `notification`: display or cancel a foreground text toast.
+//! - `notification`: display or cancel a foreground text toast, and keep the
+//!   channels of the app. Its notifications are off.
+//! - `appops`: the initial r1 mode of each op, for the app itself.
+//! - `jobscheduler`: no job is accepted, pending or run.
 //! - `voice_interaction`: no voice interaction service receives activity
 //!   events.
 //!
@@ -34,7 +37,10 @@
         reason = "composed by the QuickCore regime (AET-169 G12); remove when it lands"
     )
 )]
+mod app_ops;
+mod channels;
 mod content;
+mod jobs;
 mod keyboard;
 mod toast;
 pub(crate) use toast::ToastAction;
@@ -78,6 +84,8 @@ const INPUT_NODE: u64 = ACCESSIBILITY_NODE + 6;
 const AUDIO_NODE: u64 = ACCESSIBILITY_NODE + 5;
 pub(crate) const NOTIFICATION_NODE: u64 = ACCESSIBILITY_NODE + 10;
 const CLIPBOARD_NODE: u64 = ACCESSIBILITY_NODE + 9;
+const APP_OPS_NODE: u64 = ACCESSIBILITY_NODE + 11;
+const JOBS_NODE: u64 = ACCESSIBILITY_NODE + 12;
 const CLIPBOARD: &str = "android.content.IClipboard";
 // IClipboard.aidl, Android 15 r1.
 const GET_PRIMARY_CLIP: u32 = 4;
@@ -147,6 +155,8 @@ impl Profile {
             ("vibrator_manager", VIBRATOR_MANAGER_NODE),
             ("clipboard", CLIPBOARD_NODE),
             ("notification", NOTIFICATION_NODE),
+            ("appops", APP_OPS_NODE),
+            ("jobscheduler", JOBS_NODE),
         ]
         .into_iter()
         .filter(move |&(_, node)| self.supports(node))
@@ -163,7 +173,9 @@ impl Profile {
             | CONTENT_NODE
             | VIBRATOR_MANAGER_NODE
             | CLIPBOARD_NODE
-            | NOTIFICATION_NODE => true,
+            | NOTIFICATION_NODE
+            | APP_OPS_NODE
+            | JOBS_NODE => true,
             VOICE_INTERACTION_NODE => !self.voice_selected,
             _ => false,
         }
@@ -218,7 +230,9 @@ const INTERFACE: u32 = 0x5f4e_5446;
 const UNKNOWN_TRANSACTION: i32 = -74;
 const EX_SECURITY: i32 = -1;
 const EX_BAD_PARCELABLE: i32 = -2;
+const EX_ILLEGAL_ARGUMENT: i32 = -3;
 const EX_NULL_POINTER: i32 = -4;
+const EX_ILLEGAL_STATE: i32 = -5;
 const EX_UNSUPPORTED_OPERATION: i32 = -7;
 
 /// `TypedValue.complexToDimensionPixelSize` for a dimension in dp.
@@ -245,6 +259,7 @@ pub(crate) struct Facades<'a, A: App> {
     // process, with no hotplug in the visual profile.
     device_listener: Option<u32>,
     toast: Option<toast::Visible>,
+    channels: channels::Channels,
     observers: std::collections::BTreeSet<u32>,
 }
 
@@ -301,6 +316,8 @@ fn descriptor(node: u64) -> Option<&'static str> {
         VIBRATOR_MANAGER_NODE => Some(VIBRATOR_MANAGER),
         CLIPBOARD_NODE => Some(CLIPBOARD),
         NOTIFICATION_NODE => Some(toast::DESCRIPTOR),
+        APP_OPS_NODE => Some(app_ops::DESCRIPTOR),
+        JOBS_NODE => Some(jobs::DESCRIPTOR),
         _ => None,
     }
 }
@@ -330,6 +347,7 @@ impl<'a, A: App> Facades<'a, A> {
             clients: Vec::new(),
             device_listener: None,
             toast: None,
+            channels: Default::default(),
             observers: Default::default(),
         }
     }
@@ -489,6 +507,12 @@ impl<'a, A: App> Facades<'a, A> {
             .map_err(|_| Refusal::Exception(EX_SECURITY, "interface".into()))?;
         reply.i32(0);
         match (call.node, call.code) {
+            (NOTIFICATION_NODE, code) if channels::known(code) => {
+                self.channels
+                    .answer(call, package, &mut request, &mut reply)?;
+            }
+            (APP_OPS_NODE, _) => app_ops::answer(call, package, &mut request, &mut reply)?,
+            (JOBS_NODE, _) => jobs::answer(call, package, &mut request, &mut reply)?,
             (NOTIFICATION_NODE, _) => {
                 self.text_toast(call, package, &mut request, &mut reply, present)?
             }
@@ -775,7 +799,11 @@ impl<'a, A: App> Facades<'a, A> {
             ),
             CONTENT_NODE => matches!(code, content::REGISTER | content::UNREGISTER),
             AUDIO_NODE => code == NAVIGATION_REPEAT_ENABLED,
-            NOTIFICATION_NODE => matches!(code, toast::ENQUEUE | toast::CANCEL),
+            NOTIFICATION_NODE => {
+                matches!(code, toast::ENQUEUE | toast::CANCEL) || channels::known(code)
+            }
+            APP_OPS_NODE => app_ops::known(code),
+            JOBS_NODE => jobs::known(code),
             CLIPBOARD_NODE => matches!(code, GET_PRIMARY_CLIP | GET_PRIMARY_CLIP_DESCRIPTION),
             _ => false,
         };

@@ -3,7 +3,7 @@ use super::{Attached, THREADS, tid};
 use crate::platforms::{process, thread_policy};
 use crate::subsystems::linux::{FILES, Pending, errno::EACCES};
 use std::{cell::OnceCell, sync::Arc};
-use thread_policy::{DiskPolicy, DiskRequest, LatencyPolicy, OwnQos, Policy};
+use thread_policy::{DiskPolicy, DiskRequest, LatencyPolicy, OwnClass, OwnQos, Policy};
 
 thread_local! {
     static DISK: OnceCell<Arc<DiskRequest>> = const { OnceCell::new() };
@@ -147,7 +147,7 @@ pub(super) fn inherit(state: Scheduling, independent_default: bool) -> Result<()
 }
 
 pub(super) fn retire(entry: &mut Attached) {
-    if let Some(grant) = entry.own_qos.take()
+    if let Some((grant, _)) = entry.own_qos.take()
         && grant.revoke().is_err()
     {
         eprintln!("thread policy: own QoS retirement failed, discarding the worker");
@@ -237,48 +237,50 @@ pub(crate) fn priority(target: i32, new: Option<i32>) -> Result<i64, Pending> {
 }
 
 /// Only the authenticated visual caller's live entry may reach this path.
-/// The initial experimental range follows the observed default and -2
-/// transitions, without changing the process nice or Android group policy.
+/// r1 lets an app thread choose any nice value for itself (RLIMIT_NICE 40).
+/// The host has fewer steps: the value is kept, and its sign picks a class.
+/// The process nice and the Android group policy do not change.
 fn own_priority(
     entry: &mut Attached,
     requested: Option<i32>,
     nice: i32,
     caller: i32,
 ) -> Result<i64, i64> {
-    match requested {
-        None => {
-            if let Some(grant) = &entry.own_qos {
+    let Some(requested) = requested.map(|value| value.clamp(-20, 19)) else {
+        return match &entry.own_qos {
+            Some((grant, own)) => {
                 grant.confirm().map_err(error)?;
-                return Ok(22);
+                Ok(i64::from(20 - own))
             }
-            return Ok(i64::from(20 - nice.clamp(-20, 19)));
-        }
-        Some(-2) if nice == 0 => {
-            if let Some(grant) = &entry.own_qos {
-                grant.confirm().map_err(error)?;
-            } else {
-                entry.own_qos = Some(OwnQos::acquire().map_err(error)?);
-                eprintln!("scheduler: activity self QoS acquired tid={caller} nice=-2");
-            }
-        }
-        Some(0) if entry.own_qos.is_some() => {
-            entry
-                .own_qos
-                .as_ref()
-                .expect("active request")
-                .revoke()
-                .map_err(error)?;
-            entry.own_qos = None;
-            eprintln!("scheduler: activity self QoS revoked tid={caller}");
-            if nice != 0 {
-                return Err(-EACCES);
-            }
-        }
-        Some(0) if nice == 0 => {
-            eprintln!("scheduler: activity self default already applied tid={caller}");
-        }
-        _ => return Err(-EACCES),
+            None => Ok(i64::from(20 - nice.clamp(-20, 19))),
+        };
+    };
+    if requested == 0
+        && let Some((grant, _)) = &entry.own_qos
+    {
+        grant.revoke().map_err(error)?;
+        entry.own_qos = None;
+        eprintln!("scheduler: activity self QoS revoked tid={caller}");
     }
+    // A worker the host already demoted cannot give the default back.
+    if nice != 0 {
+        return Err(-EACCES);
+    }
+    if requested == 0 {
+        return Ok(0);
+    }
+    let class = if requested < 0 {
+        OwnClass::Raised
+    } else {
+        OwnClass::Lowered
+    };
+    if let Some((grant, own)) = &mut entry.own_qos {
+        grant.change(class).map_err(error)?;
+        *own = requested;
+    } else {
+        entry.own_qos = Some((OwnQos::acquire(class).map_err(error)?, requested));
+    }
+    eprintln!("scheduler: activity self QoS tid={caller} nice={requested}");
     Ok(0)
 }
 
@@ -505,9 +507,14 @@ mod priority_tests {
                         let parent = tid().unwrap() as i32;
                         assert_eq!(priority(0, Some(0)).unwrap(), 0);
                         assert_eq!(priority(parent, None).unwrap(), 20);
-                        for value in [i32::MIN, -3, -1, 1, 19, i32::MAX] {
-                            assert_eq!(priority(0, Some(value)).unwrap(), -EACCES);
+                        for (value, nice) in
+                            [(10, 10), (i32::MAX, 19), (-3, -3), (i32::MIN, -20), (1, 1)]
+                        {
+                            assert_eq!(priority(0, Some(value)).unwrap(), 0);
+                            assert_eq!(priority(0, None).unwrap(), i64::from(20 - nice));
                         }
+                        assert_eq!(priority(0, Some(0)).unwrap(), 0);
+                        OwnQos::require_independent_default().unwrap();
                         assert_eq!(priority(0, Some(-2)).unwrap(), 0);
                         assert_eq!(priority(parent, Some(-2)).unwrap(), 0);
                         assert_eq!(priority(0, None).unwrap(), 22);

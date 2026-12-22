@@ -176,7 +176,47 @@ Abrir não é aceite. Nenhum destes tem os fluxos percorridos. Evidência de abe
 
 **Regressão.** Suíte local em série 924/924 (212736.9e8APvLF), Clippy nos dois perfis (212824.kdjiJQTv, 212824.NI11xVCl). Notes 30 quadros, CalcYou 3 e Calculator 5, saída 0 no release 107. Counter, Híbrido, SystemServer e M00 não repetidos neste lote. McSweepy ainda exige extração de bibliotecas.
 
+**Correção após o build 107.** O provider passou a responder `GET_system` e `GET_secure` com a região de gerações, mas o broker só admitia a região para `GET_global` no QuickCore. A resposta era negada e a sessão inteira caía. Foi essa a causa do Calculator++ e do File Manager. O broker agora admite as três leituras. PUT, LIST de outras tabelas e outros nós seguem recusados em teste. Testes de binder e settings 167/167 (213300.68T5XqqM), Clippy 213409.qcZ8PUXm, build de auditoria 213300.mgQCJJf9. Calculator++ para agora em uma requisição malformada de `startActivity` (activity-e596833f70c9c27a9820200ae5431171) e File Manager em `appops`, não publicado (activity-64cfce0d8956563e40a637458f47ca3a). Notes abre com 28 quadros.
+
 **Downloads.** Os oito APKs da coorte vieram do F-Droid, com SHA-256 igual ao índice registrado e assinante conferido.
+
+### Lote 4 · contratos da primeira tela — plano de 21/12/2026
+
+Objetivo: passar do primeiro `onCreate`/`onResume` em Calculator++, Markor, Unitto, Calendar, Clock You, Gallery e File Manager. Correções por contrato r1, sem ramo por aplicativo.
+
+| Contrato | Hoje | Esperado (r1) | Dono |
+| --- | --- | --- | --- |
+| Resultado entre Activities | `requestCode` diferente de -1 recusado | pilha guarda quem pediu e o código. `finishActivity` entrega `ActivityResultItem` antes do resume, com resultado e Intent limitados | `activity/authority/handoff.rs`, `activity/transaction.rs` |
+| Abertura sem `finish()` antes do primeiro quadro | sessão perdida | a Activity de origem fica parada embaixo e volta depois | os mesmos e `display/window_session.rs` |
+| `appops` | não publicado, objeto nulo no app | modo padrão de cada operação, só para o próprio UID e pacote. Outro UID recebe SecurityException. Sem concessão nova | novo `facades/app_ops.rs` |
+| `jobscheduler` | não publicado | consultas vazias, cancelamento sem efeito. `schedule` devolve `RESULT_FAILURE` com registro, porque nenhum job é executado | novo `facades/jobs.rs` |
+| Canais de notificação | código recusado, lista nula | criar, listar e apagar canais do próprio pacote na sessão. Notificações seguem desativadas, como em um app sem POST_NOTIFICATIONS | `facades/toast.rs` e novo `facades/channels.rs` |
+| Prioridade da própria thread | só 0 e -2 | qualquer nice de -20 a 19 na própria thread. Threads de outro processo recusadas | `linux/threads/scheduling.rs`, `platforms/macos/thread_policy.rs` |
+
+Controles negativos: pacote ou UID de outro, objeto Binder extra, parcel truncado, resultado para token morto, resultado acima do limite Binder, thread alheia. Regressão: Notes, CalcYou, Calculator, Counter e as aberturas novas do lote 3.
+
+Riscos: publicar `appops` muda caminhos em todos os apps, porque o gerenciador deixa de ser nulo. A regressão roda com os três apps do lote 3 que já abrem. Persistência de canais e execução de jobs ficam fora e aparecem na ficha do app.
+
+#### Resultado do lote 4 · build 108
+
+Os seis contratos do plano estão implementados. As primeiras aberturas mostraram outras lacunas, corrigidas no mesmo lote: `PATH` e demais variáveis do init no processo do app, statfs de diretório publicado, Uri hierárquica no canal, `airplane_mode_on`, `isUserUnlocked`, Activity explícita sem `exported` tratada como privada, `enabled` de serviço em recurso booleano e sete atributos de Activity (`noHistory`, `finishOnTaskLaunch`, `maxRecents`, `directBootAware`, `permission`, `resizeableActivity`, `enableOnBackInvokedCallback`).
+
+| App | Antes | Agora |
+| --- | --- | --- |
+| Calculator++ | recusado | abre, 26 quadros, assistente inicial conferido na imagem |
+| Markor | recusado | abre, 11 quadros, introdução conferida na imagem |
+| Unitto | recusado | abre, 10 quadros, teclado conferido na imagem |
+| Gallery | prioridade de thread | a MainActivity abre outra tela antes do primeiro quadro e a segunda transição é recusada (activity-61772ed47ae1079813d3e02fb0856565) |
+| Calendar, Clock You | serviços nulos | falta `alarm`, não publicado (activity-ce8ca1d14a7e99700bfc4027d5010634, activity-8fb8e0f55a5808153b5a5ffe7406b6ef) |
+| File Manager | `appops` | `sigaction` de SIGSEGV fora do perfil encerra a sessão, causa não identificada (activity-d72f358e3d4307e58d0fe037f0bf98db) |
+
+Abrir não é aceite. Nenhum fluxo foi percorrido e nenhuma nota mudou.
+
+**Regressão.** Suíte local 935/935, 22 ignorados (215736.apcNG0S7). Clippy nos dois perfis (215626.anYQ1Ui3, 215608.iUmQoUBP). Saída 0 com Notes (30 quadros), CalcYou (3), Currencies (29), Unit Converter Ultimate (11) e Calculator (6), no binário de auditoria. Counter, Híbrido, SystemServer e M00 não repetidos neste lote.
+
+**Desvios conhecidos do r1.** `willActivityBeVisible` responde verdadeiro enquanto a tela nova espera o primeiro quadro. `appops` recusa qualquer outro UID ou pacote. `schedule` sempre devolve falha. Nice positivo vira a classe utility do macOS, sem granularidade. Uma Activity `noHistory` pode abrir outra só antes do primeiro quadro. O Calculator++ ainda registra um parcel de transação recusado no SurfaceFlinger (`drawing.rs:171`), sem efeito visto na primeira tela.
+
+Lote seguinte, por alcance: `alarm`, cadeia de transições antes do primeiro quadro, o sinal do File Manager e o parcel recusado do Calculator++. Depois, Flutter (Converter NOW, McSweepy) com `libandroid.so`, EGL e extração de bibliotecas. `SdkExtensions` no boot classpath. Mídia fica no M08.
 
 ## Evidência para aceite
 

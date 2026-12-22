@@ -281,6 +281,8 @@ const ART_ENV: &[&str] = &[
 /// EXTERNAL_STORAGE, so without it every getExternalStorageDirectory call
 /// fails in SystemServer (AET-149, build 41).
 const INIT_ENVIRON: &[&str] = &[
+    // init sets _PATH_DEFPATH, read from the pinned libc, before the exports.
+    "PATH=/product/bin:/apex/com.android.runtime/bin:/apex/com.android.art/bin:/system_ext/bin:/system/bin:/system/xbin:/odm/bin:/vendor/bin:/vendor/xbin",
     "ANDROID_BOOTLOGO=1",
     "ANDROID_ASSETS=/system/app",
     "ANDROID_STORAGE=/storage",
@@ -2507,6 +2509,10 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             standalone_path = format!("STANDALONE_SYSTEMSERVER_JARS={standalone_jars}");
             binder_env.extend([system_path.as_str(), standalone_path.as_str()]);
         }
+        binder_env.as_slice()
+    } else if activity_probe {
+        // An app inherits the environment of init through the zygote.
+        binder_env = [ART_ENV, INIT_ENVIRON].concat();
         binder_env.as_slice()
     } else {
         ART_ENV

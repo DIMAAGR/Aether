@@ -14,6 +14,10 @@ const ALLOW_TASK_REPARENTING: AndroidAttr = attr("allowTaskReparenting", 0x0101_
 const CLEAR_TASK_ON_LAUNCH: AndroidAttr = attr("clearTaskOnLaunch", 0x0101_0015);
 const EXCLUDE_FROM_RECENTS: AndroidAttr = attr("excludeFromRecents", 0x0101_0017);
 const DOCUMENT_MODE: AndroidAttr = attr("documentLaunchMode", 0x0101_0445);
+const NO_HISTORY: AndroidAttr = attr("noHistory", 0x0101_022d);
+const FINISH_ON_TASK_LAUNCH: AndroidAttr = attr("finishOnTaskLaunch", 0x0101_0014);
+const MAX_RECENTS: AndroidAttr = attr("maxRecents", 0x0101_0446);
+const DIRECT_BOOT_AWARE: AndroidAttr = attr("directBootAware", 0x0101_0505);
 
 /// Attributes of a direct activity, whether launcher or explicit target.
 const ACTIVITY: &[AndroidAttr] = &[
@@ -37,7 +41,16 @@ const ACTIVITY: &[AndroidAttr] = &[
     ALLOW_TASK_REPARENTING,
     CLEAR_TASK_ON_LAUNCH,
     EXCLUDE_FROM_RECENTS,
+    NO_HISTORY,
+    FINISH_ON_TASK_LAUNCH,
+    MAX_RECENTS,
+    DIRECT_BOOT_AWARE,
+    PERMISSION,
+    RESIZEABLE_ACTIVITY,
+    ON_BACK_INVOKED,
 ];
+/// `ActivityInfo.FLAG_NO_HISTORY`.
+pub(crate) const FLAG_NO_HISTORY: i32 = 0x0080;
 /// Keys that change ActivityInfo itself, not only its Bundle.
 const PARSER_METADATA: [&str; 5] = [
     "android.can_display_on_remote_devices",
@@ -257,7 +270,10 @@ fn project(
     if !(0..=3).contains(&document_launch_mode) {
         return Err(invalid("documentLaunchMode"));
     }
-    let resize_mode = if app.private_flags & PRIVATE_FLAG_RESIZEABLE_VIA_SDK_VERSION != 0 {
+    // getActivityResizeMode: the attribute comes before the application.
+    let resize_mode = if element.value(RESIZEABLE_ACTIVITY).is_some() {
+        2 * i32::from(element.bool(false, RESIZEABLE_ACTIVITY)?)
+    } else if app.private_flags & PRIVATE_FLAG_RESIZEABLE_VIA_SDK_VERSION != 0 {
         1
     } else if app.private_flags & PRIVATE_FLAG_RESIZEABLE != 0 {
         2
@@ -285,11 +301,26 @@ fn project(
     if element.bool(false, EXCLUDE_FROM_RECENTS)? {
         flags |= 0x0020;
     }
+    if element.bool(false, NO_HISTORY)? {
+        flags |= FLAG_NO_HISTORY;
+    }
+    if element.bool(false, FINISH_ON_TASK_LAUNCH)? {
+        flags |= 0x0002;
+    }
     if element.bool(false, SHOW_ON_LOCK_SCREEN)? {
         flags |= 0x0400; // FLAG_SHOW_FOR_ALL_USERS
     }
     if element.bool(false, TURN_SCREEN_ON)? {
         flags |= 0x0100_0000;
+    }
+    let mut private_flags = 1 << 1; // PRIVATE_FLAG_HOME_TRANSITION_SOUND
+    if element.value(ON_BACK_INVOKED).is_some() {
+        // PRIVATE_FLAG_ENABLE and DISABLE_ON_BACK_INVOKED_CALLBACK.
+        private_flags |= if element.bool(false, ON_BACK_INVOKED)? {
+            1 << 2
+        } else {
+            1 << 3
+        };
     }
     Ok(ActivityInfo {
         component: ComponentInfo {
@@ -308,26 +339,29 @@ fn project(
             attribution_tags: Some(Vec::new()),
             enabled: true,
             exported,
+            direct_boot_aware: element.bool(false, DIRECT_BOOT_AWARE)?,
             ..ComponentInfo::default()
         },
         theme: element.resource(THEME)?,
         launch_mode,
         document_launch_mode,
         permission: if target_activity.is_none() {
-            app.permission.clone()
+            element
+                .string(PERMISSION)?
+                .or_else(|| app.permission.clone())
         } else {
             None
         },
         target_activity,
         task_affinity,
         flags,
-        private_flags: 1 << 1, // PRIVATE_FLAG_HOME_TRANSITION_SOUND
+        private_flags,
         screen_orientation,
         parent_activity_name: class_name(&manifest.package, element.string(PARENT_ACTIVITY)?),
         soft_input_mode: element.int(0, SOFT_INPUT_MODE)?,
         config_changes: element.int(0, CONFIG_CHANGES)? | 1 | 2, // CONFIG_MCC | CONFIG_MNC
         ui_options: app.ui_options,
-        max_recents: (if low_ram { 36 } else { 48 }) / 6,
+        max_recents: element.int((if low_ram { 36 } else { 48 }) / 6, MAX_RECENTS)?,
         resize_mode,
         rotation_animation: -1,
         known_embedding_certs: Some(Vec::new()),

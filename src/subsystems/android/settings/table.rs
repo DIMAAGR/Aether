@@ -172,6 +172,8 @@ impl Store {
                 // The fresh table has no explicit value yet. Both the
                 // framework and the window owner use the default scale.
                 ("animator_duration_scale", None),
+                // DatabaseHelper.loadGlobalSettings, def_airplane_mode_on.
+                ("airplane_mode_on", Some("0")),
                 // DatabaseHelper.loadGlobalSettings, def_window_transition_scale.
                 ("transition_animation_scale", Some("1.0")),
             ])
@@ -236,7 +238,7 @@ fn settings_only_remove_incompatible_facades() {
             .collect::<Vec<_>>()
     };
     let all = names(&empty, &empty, false);
-    assert_eq!(all.len(), 11);
+    assert_eq!(all.len(), 13);
     let proxy = store(&[("global_http_proxy_host", Some("local"))]);
     let custom = store(&[
         ("accessibility_interactive_ui_timeout_ms", Some("100")),
@@ -254,7 +256,9 @@ fn settings_only_remove_incompatible_facades() {
             "content",
             "vibrator_manager",
             "clipboard",
-            "notification"
+            "notification",
+            "appops",
+            "jobscheduler"
         ]
     );
     assert_eq!(
@@ -267,7 +271,9 @@ fn settings_only_remove_incompatible_facades() {
             "content",
             "vibrator_manager",
             "clipboard",
-            "notification"
+            "notification",
+            "appops",
+            "jobscheduler"
         ]
     );
 }

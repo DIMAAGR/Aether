@@ -1128,8 +1128,10 @@ impl Descriptors {
         &self,
         path: &[u8],
     ) -> Result<Option<Result<[u8; 120], i64>>, Pending> {
-        // The mount point, which other grants may list, is on the volume too.
-        if is_root(path)
+        // The mount point, which other grants may list, is on the volume too,
+        // and so is a directory below it that the session published itself,
+        // such as the cache of the app.
+        if (is_root(path) || path.starts_with(ROOT) && self.has_path(path))
             && let Some(volume) = &self.volume
         {
             return Ok(Some(Ok(volume.filesystem)));

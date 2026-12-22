@@ -284,6 +284,23 @@ impl<'a, A: App> WindowManager<'a, A> {
         self.windows.waits()
     }
 
+    pub(super) fn unannounced(&self) -> bool {
+        self.windows.unannounced()
+    }
+
+    /// Tell the activity owner that its base window can be covered.
+    pub(super) fn announce(&mut self, compositor: &Compositor<'_, '_>) {
+        if let Some((token, pid)) = self.windows.announce(compositor)
+            && let Err(error) = self.app.send(
+                token,
+                crate::android::activity::authority::WINDOW_PRESENTED,
+                Parcel::new(pid.to_le_bytes().to_vec(), Vec::new()),
+            )
+        {
+            eprintln!("window-manager: presentation notice failed: {error}");
+        }
+    }
+
     pub(super) fn reveal_waiting(&mut self, compositor: &mut Compositor<'_, '_>) -> bool {
         self.windows.reveal_waiting(compositor)
     }

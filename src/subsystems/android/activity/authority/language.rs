@@ -69,6 +69,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         };
         if matches!(item, Item::Relaunch { .. }) {
             self.window_drawn = false;
+            self.window_presented = false;
             let token = self.token();
             self.schedule(&[
                 item,

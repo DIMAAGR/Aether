@@ -6,7 +6,6 @@ use super::*;
 pub(super) const DESCRIPTOR: &str = "android.content.IContentService";
 pub(super) const UNREGISTER: u32 = 1;
 pub(super) const REGISTER: u32 = 2;
-const EX_ILLEGAL_ARGUMENT: i32 = -3;
 
 impl<A: App> Facades<'_, A> {
     pub(super) fn observer(

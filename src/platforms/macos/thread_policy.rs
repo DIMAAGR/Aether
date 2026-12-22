@@ -79,21 +79,45 @@ struct Native {
 
 const QOS_DEFAULT: u32 = 0x15; // sys/qos.h
 const QOS_USER_INITIATED: u32 = 0x19;
+const QOS_UTILITY: u32 = 0x11;
+
+/// The class of a thread above or below the default. Both can be undone,
+/// unlike a Mach precedence, which takes a pthread out of QoS for good.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum OwnClass {
+    Raised,
+    Lowered,
+}
 
 /// A reversible request for the current pthread. The live guest thread
 /// registry owns this value and releases it on that same pthread.
 pub(crate) struct OwnQos {
     key: usize,
     original: Native,
+    class: OwnClass,
 }
 
 impl OwnQos {
-    pub(crate) fn acquire() -> Result<Self, Error> {
+    pub(crate) fn acquire(class: OwnClass) -> Result<Self, Error> {
         let key = process::thread_key();
         let original = default_qos()?;
-        let grant = Self { key, original };
+        let grant = Self {
+            key,
+            original,
+            class,
+        };
         request_qos(original, grant.requested())?;
         Ok(grant)
+    }
+
+    pub(crate) fn change(&mut self, class: OwnClass) -> Result<(), Error> {
+        self.confirm()?;
+        if class != self.class {
+            let after = Self { class, ..*self }.requested();
+            request_qos(self.requested(), after)?;
+            self.class = class;
+        }
+        Ok(())
     }
 
     /// Check a child created while its parent held the request. The child
@@ -121,7 +145,10 @@ impl OwnQos {
 
     fn requested(&self) -> Native {
         Native {
-            qos: QOS_USER_INITIATED,
+            qos: match self.class {
+                OwnClass::Raised => QOS_USER_INITIATED,
+                OwnClass::Lowered => QOS_UTILITY,
+            },
             ..self.original
         }
     }
@@ -479,9 +506,14 @@ mod tests {
         std::thread::spawn(move || {
             let before = own();
             assert_eq!((before.qos, before.relative), (QOS_DEFAULT, 0));
-            let grant = OwnQos::acquire().unwrap();
+            let mut grant = OwnQos::acquire(OwnClass::Lowered).unwrap();
+            assert_eq!(own().qos, QOS_UTILITY);
+            grant.change(OwnClass::Raised).unwrap();
             assert_eq!(own(), grant.requested());
-            assert!(matches!(OwnQos::acquire(), Err(Error::Denied)));
+            assert!(matches!(
+                OwnQos::acquire(OwnClass::Raised),
+                Err(Error::Denied)
+            ));
             std::thread::scope(|scope| {
                 scope
                     .spawn(|| {

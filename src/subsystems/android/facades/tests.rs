@@ -1528,3 +1528,301 @@ fn toast_releases_the_two_exported_objects_on_drain_or_lost_receipt() {
         assert_eq!(*app.forgotten.borrow(), [(31, false), (32, false)]);
     }
 }
+
+/// `NotificationChannel.writeToParcel` with a sound, a vibration pattern and
+/// the effect r1 derives from it.
+fn channel(w: &mut Writer, id: &str, name: &str, importance: i32, group: Option<&str>) {
+    w.i32(1).string(id).i32(1).string(name).i32(0);
+    w.i32(importance).i32(1).i32(1);
+    w.i32(1)
+        .i32(1)
+        .string8(Some("content://settings/system/notification_sound"));
+    w.i32(1).i32(1).i64(250);
+    w.i32(1).i32(1).i32(4).i32(8).i32(7).i32(9).i32(-1);
+    w.i32(4).i32(0).i32(1).i32(1).i32(0);
+    w.i32(i32::from(group.is_some()));
+    if let Some(group) = group {
+        w.string(group);
+    }
+    w.i32(1).i32(5).i32(4).i32(0).i32(0).i32(0);
+    w.i32(1).string("tag").i32(-1977).i32(0);
+    w.i32(0).i32(-1).i32(-1000).i32(-1).i32(-1);
+    w.i32(0).i32(0).i64(-1).i32(0);
+}
+
+fn ask(
+    owner: &mut Facades<'_, Recorder>,
+    node: u64,
+    code: u32,
+    objects: &[u64],
+    fields: impl FnOnce(&mut Writer),
+) -> Vec<u8> {
+    let mut w = Writer::default();
+    w.interface(descriptor(node).unwrap());
+    fields(&mut w);
+    let query = call(node, code, UID, &w.bytes, objects);
+    let reply = owner.answer(PACKAGE, None, &query);
+    reply.bytes.clone()
+}
+
+fn status(reply: &[u8]) -> i32 {
+    Reader::new(reply).i32().unwrap()
+}
+
+#[test]
+fn channels_follow_the_r1_rules_and_belong_to_the_package() {
+    let app = Recorder::default();
+    let mut owner = Facades::new(&app, DENSITY_DPI, Profile::default());
+    let create =
+        |owner: &mut Facades<'_, Recorder>, id: &str, name: &str, level, group: Option<&str>| {
+            status(&ask(owner, NOTIFICATION_NODE, channels::CREATE, &[], |w| {
+                w.string(PACKAGE).i32(1).i32(1);
+                w.string("android.app.NotificationChannel").i32(1);
+                channel(w, id, name, level, group);
+            }))
+        };
+    let list = |owner: &mut Facades<'_, Recorder>, package: &str| {
+        ask(owner, NOTIFICATION_NODE, channels::LIST, &[], |w| {
+            w.string(PACKAGE).string(package).i32(0);
+        })
+    };
+    let count = |reply: &[u8]| {
+        let mut r = Reader::new(reply);
+        assert_eq!((r.i32().unwrap(), r.i32().unwrap()), (0, 1));
+        r.i32().unwrap()
+    };
+    assert_eq!(
+        list(&mut owner, PACKAGE),
+        [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]
+    );
+    assert_eq!(status(&list(&mut owner, "another.app")), EX_SECURITY);
+    for (id, name, level, group) in [
+        ("a", "", 3, None),
+        ("a", "A", 6, None),
+        ("a", "A", -1, None),
+        ("a", "A", 3, Some("missing")),
+        ("miscellaneous", "A", 3, None),
+    ] {
+        assert_eq!(
+            create(&mut owner, id, name, level, group),
+            EX_ILLEGAL_ARGUMENT
+        );
+    }
+    assert_eq!(count(&list(&mut owner, PACKAGE)), 0);
+    assert_eq!(create(&mut owner, "a", "A", 3, None), 0);
+    let get = |owner: &mut Facades<'_, Recorder>| {
+        ask(owner, NOTIFICATION_NODE, channels::GET, &[], |w| {
+            w.string(PACKAGE).i32(0).string(PACKAGE).string("a");
+        })
+    };
+    // The answer is what r1 stores: no DND bypass, the package's lock screen
+    // visibility, the original importance and no field locked by the user.
+    let mut stored = Writer::default();
+    channel(&mut stored, "a", "A", 3, None);
+    let reply = get(&mut owner);
+    assert_eq!(status(&reply), 0);
+    assert_eq!(reply.len(), stored.bytes.len() + 8);
+    let changed: Vec<(i32, i32)> = reply[8..]
+        .chunks_exact(4)
+        .zip(stored.bytes.chunks_exact(4))
+        .filter(|(a, b)| a != b)
+        .map(|(a, b)| (status(b), status(a)))
+        .collect();
+    assert_eq!(changed, [(1, 0), (1, -1000), (4, 0), (-1000, 3)]);
+    // An app can rename and lower its channel, not raise it.
+    assert_eq!(create(&mut owner, "a", "B", 5, None), 0);
+    let raised = get(&mut owner);
+    assert_ne!(raised, reply);
+    assert_eq!(create(&mut owner, "a", "B", 3, None), 0);
+    assert_eq!(get(&mut owner), raised);
+    assert_eq!(count(&list(&mut owner, PACKAGE)), 1);
+    let delete = |owner: &mut Facades<'_, Recorder>, id: &str| {
+        status(&ask(owner, NOTIFICATION_NODE, channels::DELETE, &[], |w| {
+            w.string(PACKAGE).string(id);
+        }))
+    };
+    assert_eq!(delete(&mut owner, "miscellaneous"), EX_ILLEGAL_ARGUMENT);
+    assert_eq!(delete(&mut owner, "a"), 0);
+    assert_eq!(get(&mut owner), [0; 8]);
+    assert_eq!(count(&list(&mut owner, PACKAGE)), 0);
+    // Recreating it brings back what it was.
+    assert_eq!(create(&mut owner, "a", "B", 5, None), 0);
+    assert_eq!(get(&mut owner), raised);
+    // Notifications are off and nothing is active.
+    let enabled = ask(&mut owner, NOTIFICATION_NODE, channels::ENABLED, &[], |w| {
+        w.string(PACKAGE);
+    });
+    assert_eq!(enabled, [0; 8]);
+}
+
+#[test]
+fn channel_groups_carry_their_live_channels() {
+    let app = Recorder::default();
+    let mut owner = Facades::new(&app, DENSITY_DPI, Profile::default());
+    let reply = ask(&mut owner, NOTIFICATION_NODE, 30, &[], |w| {
+        w.string(PACKAGE).i32(1).i32(1);
+        w.string("android.app.NotificationChannelGroup").i32(1);
+        w.i32(1).string("g").i32(1).string("G").i32(0);
+        w.i32(1)
+            .string("android.content.pm.ParceledListSlice")
+            .i32(0);
+        w.i32(0).i32(0);
+    });
+    assert_eq!(status(&reply), 0);
+    let reply = ask(&mut owner, NOTIFICATION_NODE, channels::CREATE, &[], |w| {
+        w.string(PACKAGE).i32(1).i32(1);
+        w.string("android.app.NotificationChannel").i32(1);
+        channel(w, "a", "A", 3, Some("g"));
+    });
+    assert_eq!(status(&reply), 0);
+    let groups = |owner: &mut Facades<'_, Recorder>| {
+        ask(owner, NOTIFICATION_NODE, channels::LIST_GROUPS, &[], |w| {
+            w.string(PACKAGE);
+        })
+    };
+    let reply = groups(&mut owner);
+    let mut r = Reader::new(&reply);
+    assert_eq!(
+        [r.i32().unwrap(), r.i32().unwrap(), r.i32().unwrap()],
+        [0, 1, 1]
+    );
+    assert_eq!(r.string().unwrap(), "android.app.NotificationChannelGroup");
+    assert_eq!([r.i32().unwrap(), r.i32().unwrap()], [1, 1]);
+    assert_eq!(r.string().unwrap(), "g");
+    assert_eq!(r.i32().unwrap(), 1);
+    assert_eq!(r.string().unwrap(), "G");
+    assert_eq!([r.i32().unwrap(), r.i32().unwrap()], [0, 1]);
+    assert_eq!(r.string().unwrap(), "android.content.pm.ParceledListSlice");
+    assert_eq!(r.i32().unwrap(), 1);
+    // Deleting the group deletes its channels.
+    let reply = ask(&mut owner, NOTIFICATION_NODE, 53, &[], |w| {
+        w.string(PACKAGE).string("g");
+    });
+    assert_eq!(status(&reply), 0);
+    assert_eq!(groups(&mut owner).len(), 12);
+    let reply = ask(&mut owner, NOTIFICATION_NODE, channels::LIST, &[], |w| {
+        w.string(PACKAGE).string(PACKAGE).i32(0);
+    });
+    assert_eq!(reply.len(), 12);
+}
+
+#[test]
+fn channel_requests_are_bounded_and_stay_in_the_session() {
+    let app = Recorder::default();
+    let mut owner = Facades::new(&app, DENSITY_DPI, Profile::default());
+    let mut w = Writer::default();
+    w.interface(toast::DESCRIPTOR);
+    let body = w.bytes.len();
+    w.string(PACKAGE).i32(1).i32(1);
+    w.string("android.app.NotificationChannel").i32(1);
+    channel(&mut w, "a", "A", 3, None);
+    for end in (body..w.bytes.len()).step_by(4) {
+        let query = call(
+            NOTIFICATION_NODE,
+            channels::CREATE,
+            UID,
+            &w.bytes[..end],
+            &[],
+        );
+        assert_ne!(
+            status(&owner.answer(PACKAGE, None, &query).bytes),
+            0,
+            "{end}"
+        );
+    }
+    let query = call(NOTIFICATION_NODE, channels::CREATE, UID, &w.bytes, &[8]);
+    assert_ne!(status(&owner.answer(PACKAGE, None, &query).bytes), 0);
+    let query = call(NOTIFICATION_NODE, channels::CREATE, UID, &w.bytes, &[]);
+    assert_eq!(
+        status(&owner.answer("another.app", None, &query).bytes),
+        EX_SECURITY
+    );
+    let reply = ask(&mut owner, NOTIFICATION_NODE, channels::LIST, &[], |w| {
+        w.string(PACKAGE).string(PACKAGE).i32(0);
+    });
+    assert_eq!(reply.len(), 12);
+}
+
+#[test]
+fn app_ops_answer_the_initial_modes_of_the_caller_only() {
+    let app = Recorder::default();
+    let mut owner = Facades::new(&app, DENSITY_DPI, Profile::default());
+    let check = |owner: &mut Facades<'_, Recorder>, op, uid: u32, package: &str| {
+        ask(owner, APP_OPS_NODE, app_ops::CHECK, &[], |w| {
+            w.i32(op).i32(uid as i32).string(package);
+        })
+    };
+    // MANAGE_EXTERNAL_STORAGE is MODE_DEFAULT, CAMERA is not granted.
+    for (op, mode) in [(92, 3), (26, 1), (3, 0)] {
+        let reply = check(&mut owner, op, UID, PACKAGE);
+        assert_eq!((status(&reply), status(&reply[4..])), (0, mode));
+    }
+    for (op, uid, package, expected) in [
+        (3, UID + 1, PACKAGE, EX_SECURITY),
+        (3, UID, "another.app", EX_SECURITY),
+        (149, UID, PACKAGE, EX_ILLEGAL_ARGUMENT),
+        (-1, UID, PACKAGE, EX_ILLEGAL_ARGUMENT),
+    ] {
+        assert_eq!(status(&check(&mut owner, op, uid, package)), expected);
+    }
+    // SyncNotedAppOp with a package and no attribution tag.
+    let reply = ask(&mut owner, APP_OPS_NODE, 2, &[], |w| {
+        w.i32(3).i32(UID as i32).string(PACKAGE).i32(-1);
+        w.i32(0).i32(-1).i32(0);
+    });
+    let mut r = Reader::new(&reply);
+    let head: Vec<i32> = (0..5).map(|_| r.i32().unwrap()).collect();
+    assert_eq!(head, [0, 1, 8, 0, 3]);
+    assert_eq!(r.string().unwrap(), PACKAGE);
+    assert!(r.is_empty());
+    for (package, mode) in [(PACKAGE, 0), ("another.app", 2)] {
+        let reply = ask(&mut owner, APP_OPS_NODE, 15, &[], |w| {
+            w.i32(UID as i32).string(package);
+        });
+        assert_eq!(status(&reply[4..]), mode);
+    }
+    // A watcher is accepted and not kept.
+    let mut w = Writer::default();
+    let mut offsets = Vec::new();
+    w.interface(app_ops::DESCRIPTOR).i32(3).string(PACKAGE);
+    w.handle(&mut offsets, FIRST_HANDLE);
+    let query = call(APP_OPS_NODE, 5, UID, &w.bytes, &offsets);
+    assert_eq!(status(&owner.answer(PACKAGE, None, &query).bytes), 0);
+    let query = call(APP_OPS_NODE, 5, UID, &w.bytes, &[]);
+    assert_ne!(status(&owner.answer(PACKAGE, None, &query).bytes), 0);
+    assert!(app.watched.borrow().is_empty() && app.sent.borrow().is_empty());
+    // Changing a mode is not offered.
+    assert_eq!(owner.reply_flags(APP_OPS_NODE, 17), STATUS_CODE);
+}
+
+#[test]
+fn no_job_is_accepted_or_pending() {
+    let app = Recorder::default();
+    let mut owner = Facades::new(&app, DENSITY_DPI, Profile::default());
+    let schedule = ask(&mut owner, JOBS_NODE, jobs::SCHEDULE, &[], |w| {
+        w.i32(-1).i32(1).i32(77);
+    });
+    assert_eq!(schedule, [0; 8]);
+    let null = ask(&mut owner, JOBS_NODE, jobs::SCHEDULE, &[], |w| {
+        w.i32(-1).i32(0);
+    });
+    assert_eq!(status(&null), EX_NULL_POINTER);
+    let pending = ask(&mut owner, JOBS_NODE, 8, &[], |w| {
+        w.string("androidx.work.systemjobscheduler");
+    });
+    assert_eq!(pending, [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]);
+    assert_eq!(ask(&mut owner, JOBS_NODE, 7, &[], |_| {}), [0; 8]);
+    assert_eq!(ask(&mut owner, JOBS_NODE, 5, &[], |_| {}), [0; 4]);
+    let cancel = ask(&mut owner, JOBS_NODE, 4, &[], |w| {
+        w.i32(-1).i32(1);
+    });
+    assert_eq!(cancel, [0; 4]);
+    let foreign = ask(&mut owner, JOBS_NODE, 11, &[], |w| {
+        w.string("another.app");
+    });
+    assert_eq!(status(&foreign), EX_SECURITY);
+    let trailing = ask(&mut owner, JOBS_NODE, 5, &[], |w| {
+        w.i32(0);
+    });
+    assert_ne!(status(&trailing), 0);
+}

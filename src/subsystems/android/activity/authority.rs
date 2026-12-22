@@ -56,6 +56,8 @@ pub(crate) const CONTROLLER_NODE: u64 = 3;
 pub(crate) const ACTIVITY_TOKEN: u64 = 4;
 // Private notification on the activity token, never on IActivityManager.
 pub(crate) const WINDOW_DRAWN: u32 = u32::from_be_bytes(*b"_AWD");
+/// The base window of the Activity is on screen and can be covered.
+pub(crate) const WINDOW_PRESENTED: u32 = u32::from_be_bytes(*b"_AWO");
 const ASSIST_TOKEN: u64 = 5;
 const SHAREABLE_TOKEN: u64 = 6;
 const CALLER_INFO_TOKEN: u64 = 7;
@@ -79,6 +81,7 @@ mod storage;
 const USER_MANAGER: &str = "android.os.IUserManager";
 // IUserManager.aidl r1, ContextImpl.getSharedPreferences.
 const IS_USER_UNLOCKING_OR_UNLOCKED: u32 = 77;
+const IS_USER_UNLOCKED: u32 = 88;
 
 // IActivityManager.
 pub(crate) const PUBLISH_CONTENT_PROVIDERS: u32 = 31;
@@ -98,6 +101,9 @@ const ACTIVITY_STOPPED: u32 = 6;
 const ACTIVITY_DESTROYED: u32 = 7;
 const REPORT_SIZE_CONFIGURATIONS: u32 = 10;
 const FINISH_ACTIVITY: u32 = 15;
+const WILL_ACTIVITY_BE_VISIBLE: u32 = 20;
+const GET_CALLING_ACTIVITY: u32 = 25;
+const GET_CALLING_PACKAGE: u32 = 26;
 const GET_DISPLAY_ID: u32 = 21;
 const SET_TASK_DESCRIPTION: u32 = 46;
 // IApplicationThread.
@@ -660,9 +666,11 @@ pub(crate) struct ActivityAuthority<'a, A: App> {
     state: State,
     thread: Option<u32>,
     handoff: handoff::Handoff,
-    ancestors: Vec<(u64, Box<LaunchActivity>)>,
+    ancestors: Vec<handoff::Ancestor>,
     next_token: u64,
     window_drawn: bool,
+    /// The compositor reported that window on screen.
+    window_presented: bool,
     // Only the attached process can acquire this noReleaseNeeded holder.
     settings_issued: bool,
     providers_published: bool,
@@ -740,6 +748,7 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
             ancestors: Vec::new(),
             next_token: handoff::NEXT + 4,
             window_drawn: false,
+            window_presented: false,
             settings_issued: false,
             providers_published: false,
             drain: None,
@@ -1146,7 +1155,7 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
                 ));
             }
             (MOUNT_NODE, _) => self.storage_call(call, &mut request, &mut reply)?,
-            (USER_NODE, IS_USER_UNLOCKING_OR_UNLOCKED) => {
+            (USER_NODE, IS_USER_UNLOCKING_OR_UNLOCKED | IS_USER_UNLOCKED) => {
                 request
                     .interface(USER_MANAGER)
                     .map_err(|_| Refusal::Exception(EX_SECURITY, "interface".into()))?;
@@ -1228,6 +1237,34 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
                     FINISH_ACTIVITY => {
                         self.finish_activity(call, &mut request)?;
                         reply.i32(1);
+                    }
+                    WILL_ACTIVITY_BE_VISIBLE => {
+                        self.activity(&mut request)?;
+                        finish(&request)?;
+                        reply.i32(i32::from(self.will_be_visible()));
+                    }
+                    GET_CALLING_ACTIVITY | GET_CALLING_PACKAGE => {
+                        self.activity(&mut request)?;
+                        finish(&request)?;
+                        let caller = self
+                            .result_caller()
+                            .map(|launch| &launch.info.component.item);
+                        let package = caller.and_then(|item| item.package_name.as_deref());
+                        let class = caller.and_then(|item| item.name.as_deref());
+                        match (code, package, class) {
+                            (GET_CALLING_PACKAGE, Some(package), _) => {
+                                reply.string(package);
+                            }
+                            (GET_CALLING_PACKAGE, None, _) => {
+                                reply.i32(-1);
+                            }
+                            (_, Some(package), Some(class)) => {
+                                reply.i32(1).string(package).string(class);
+                            }
+                            _ => {
+                                reply.i32(0);
+                            }
+                        }
                     }
                     GET_DISPLAY_ID => {
                         self.activity(&mut request)?;
@@ -1496,14 +1533,23 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
             }
             return;
         }
-        if call.node == self.handoff.node() && call.code == WINDOW_DRAWN {
+        if call.node == self.handoff.node() && matches!(call.code, WINDOW_DRAWN | WINDOW_PRESENTED)
+        {
             if call.uid == 1000
                 && call.pid == 0
                 && call.security_context == b"u:r:surfaceflinger:s0\0"
                 && call.objects.is_empty()
                 && let Ok(bytes) = call.parcel.try_into()
             {
-                self.window_drawn(u32::from_le_bytes(bytes));
+                let pid = u32::from_le_bytes(bytes);
+                if call.code == WINDOW_DRAWN {
+                    self.window_drawn(pid);
+                } else if pid == self.start.pid {
+                    self.window_presented = true;
+                    if let Err(Refusal::Exception(_, reason)) = self.cover() {
+                        eprintln!("activity-authority: {reason}");
+                    }
+                }
             } else {
                 eprintln!("activity-authority: rejected window draw notification");
             }
@@ -1560,7 +1606,7 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
         let known = match node {
             CONNECTION_NODE => false,
             MOUNT_NODE => matches!(code, storage::GET_VOLUME_LIST | storage::MKDIRS),
-            USER_NODE => code == IS_USER_UNLOCKING_OR_UNLOCKED,
+            USER_NODE => matches!(code, IS_USER_UNLOCKING_OR_UNLOCKED | IS_USER_UNLOCKED),
             ACTIVITY_MANAGER_NODE => matches!(
                 code,
                 ATTACH_APPLICATION
@@ -1575,6 +1621,9 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
             CONTROLLER_NODE => matches!(
                 code,
                 GET_DISPLAY_ID
+                    | GET_CALLING_ACTIVITY
+                    | GET_CALLING_PACKAGE
+                    | WILL_ACTIVITY_BE_VISIBLE
                     | FINISH_ACTIVITY
                     | SET_TASK_DESCRIPTION
                     | ACTIVITY_TOP_RESUMED_STATE_LOST

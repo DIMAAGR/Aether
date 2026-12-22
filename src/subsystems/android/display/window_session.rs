@@ -191,6 +191,8 @@ struct Window {
     /// A dialog drawn before its base was on screen. r1 orders both by
     /// layer, so it only becomes visible above the presented base.
     waiting: bool,
+    /// The activity authority knows that this base is on screen.
+    announced: bool,
     returning: bool,
     back: Option<BackCallback>,
 }
@@ -538,6 +540,8 @@ impl<'a, A: App> WindowSessions<'a, A> {
                 .iter()
                 .any(|w| w.layer == layer && compositor.windows.permits_input(w))
         {
+            // The owner may be waiting to cover it. Report it once more.
+            source.announced = false;
             return Err(ResourceBusy.into());
         }
         if !returning {
@@ -561,6 +565,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
             parent.layout = None;
             parent.returning = true;
             parent.shown = false;
+            parent.announced = false;
         }
         source.connection.focus(false)
     }
@@ -1008,6 +1013,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
             shown: false,
             background: None,
             waiting: false,
+            announced: false,
             returning: false,
             back: None,
         };
@@ -1345,6 +1351,28 @@ impl<'a, A: App> WindowSessions<'a, A> {
             eprintln!("window-session: early dialog not shown: {}", error.reason);
         }
         true
+    }
+
+    /// The Activity token and process of a base that just got on screen
+    /// and can be covered from now on. Each one is returned once.
+    pub(super) fn announce(&mut self, compositor: &Compositor<'_, '_>) -> Option<(u32, u32)> {
+        let index = self
+            .windows
+            .iter()
+            .position(|w| !w.announced && self.on_screen(w.app.surface, compositor))?;
+        let window = &mut self.windows[index];
+        window.announced = true;
+        let (uid, pid) = (window.uid, window.pid);
+        match self.process(uid, pid)?.activity_token {
+            Binder::Handle(token) => Some((token, pid)),
+            _ => None,
+        }
+    }
+
+    pub(super) fn unannounced(&self) -> bool {
+        self.windows
+            .iter()
+            .any(|w| w.shown && !w.announced && w.dialog.is_none() && w.background.is_none())
     }
 
     pub(super) fn waits(&self) -> bool {

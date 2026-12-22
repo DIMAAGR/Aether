@@ -69,6 +69,14 @@ pub(crate) struct LaunchActivity {
     pub(crate) window: ActivityWindowInfo,
 }
 
+/// `ResultInfo` of a private request: no `resultWho` and no caller token.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct ActivityResult {
+    pub(crate) request: i32,
+    pub(crate) code: i32,
+    pub(crate) data: Option<Box<Intent>>,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Item {
     Launch(Box<LaunchActivity>),
@@ -90,6 +98,11 @@ pub(crate) enum Item {
         global: Box<Configuration>,
         config: Box<Configuration>,
         window: ActivityWindowInfo,
+    },
+    /// `ActivityResultItem` with one result.
+    Result {
+        token: Token,
+        result: ActivityResult,
     },
     Resume {
         token: Token,
@@ -137,6 +150,7 @@ impl Item {
             Item::Configuration { .. } => "ConfigurationChangeItem",
             Item::ActivityConfiguration { .. } => "ActivityConfigurationChangeItem",
             Item::Relaunch { .. } => "ActivityRelaunchItem",
+            Item::Result { .. } => "ActivityResultItem",
             Item::Resume { .. } => "ResumeActivityItem",
             Item::TopResumedChange { .. } => "TopResumedActivityChangeItem",
             Item::Pause { .. } => "PauseActivityItem",
@@ -182,6 +196,22 @@ impl Item {
                 flag(writer, false); // preserveWindow
                 writer.i32(1);
                 window.write(writer);
+            }
+            Item::Result { token, result } => {
+                token.write(writer, offsets);
+                // A typed list with one non-null ResultInfo.
+                writer.i32(1).i32(1).i32(-1);
+                writer.i32(result.request).i32(result.code);
+                match &result.data {
+                    Some(intent) => {
+                        writer.i32(1);
+                        intent.write(writer);
+                    }
+                    None => {
+                        writer.i32(0);
+                    }
+                }
+                Token::Null.write(writer, offsets);
             }
             Item::Resume {
                 token,
