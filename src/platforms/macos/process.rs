@@ -329,6 +329,13 @@ pub(crate) fn is_initial_thread() -> bool {
     unsafe { libc::pthread_main_np() != 0 }
 }
 
+/// Whether the process that started this worker has died. The kernel then
+/// hands the worker to launchd.
+pub(crate) fn supervisor_gone() -> bool {
+    // SAFETY: getppid only reads the identity of the parent.
+    unsafe { libc::getppid() == 1 }
+}
+
 pub(crate) fn exit_worker(status: i32) -> ! {
     // SAFETY: modo explícito de execução em um processo filho dedicado.
     unsafe { libc::_exit(status) }

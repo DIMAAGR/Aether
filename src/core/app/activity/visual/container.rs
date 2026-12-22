@@ -16,13 +16,13 @@ const PLACE: &str = "Library/Application Support/Aether/Applications";
 const INSTALLING: &str = ".install-";
 const REMOVING: &str = ".remove-";
 
-fn home() -> io::Result<PathBuf> {
+pub(super) fn home() -> io::Result<PathBuf> {
     std::env::home_dir()
         .filter(|p| p.is_absolute())
         .ok_or_else(|| ErrorKind::NotFound.into())
 }
 
-fn root(home: &Path, create: bool) -> io::Result<File> {
+pub(super) fn root(home: &Path, create: bool) -> io::Result<File> {
     let mut parent = package_cache::directory(home)?;
     let owner = parent.metadata()?.uid();
     for name in [
@@ -248,21 +248,7 @@ fn remove(
         e
     })?;
     let dir = Held::exclusive(dir).map_err(busy)?;
-    // The supervisor keeps the volume while it cleans up, even after the
-    // CLI that shared the container has died.
-    let mut held = Vec::new();
-    for path in [&["runtime"][..], &["runtime", "volume"]] {
-        let mut place = dir.0.try_clone()?;
-        let found = path.iter().try_for_each(|part| {
-            place = files::open_directory(&place, part.as_bytes())?;
-            Ok::<_, io::Error>(())
-        });
-        match found {
-            Ok(()) => held.push(Held::exclusive(place).map_err(busy)?),
-            Err(e) if e.kind() == ErrorKind::NotFound => (),
-            Err(e) => return Err(e),
-        }
-    }
+    let _volume = environment::hold_app(&dir.0).map_err(busy)?;
     step("held")?;
     app_launcher::remove(applications, name)?;
     step("launcher")?;
@@ -369,6 +355,16 @@ pub(super) fn install(path: &Path, confirmed: Option<&str>) -> io::Result<bool> 
     let mut verified = None;
     let inventory = package::inspect(&bytes).map_err(io::Error::other)?;
     let name = inventory.manifest.package.clone();
+    policy::decide(&policy::Request {
+        mode: Mode::Consumer,
+        origin: admitted.map_or(Origin::Unadmitted, |app| origin(Some(&app))),
+        // Every branch below refuses a signature that does not match.
+        signature: Signature::Verified,
+        debuggable: package::app_info::debuggable(&inventory.manifest)?,
+        operation: Operation::Install,
+        place: Place::Container,
+        declared: false,
+    })?;
     let identity = if let Some(app) = admitted {
         if name != app.package() {
             return Err(ErrorKind::PermissionDenied.into());
@@ -454,14 +450,16 @@ pub(super) fn install(path: &Path, confirmed: Option<&str>) -> io::Result<bool> 
         drop(bytes);
         let result = (|| -> io::Result<&str> {
             let _shared = share(app)?;
-            match installation(&installed(&workspace()?, app)?)? {
+            let state = installation(&installed(&workspace()?, app)?)?;
+            let kept = kept(&self::path(app)?)?;
+            match state {
                 Installation::Installed => {
                     admitted_bytes(app)?;
                     resolve_installed(app)?;
                     Ok("volume de execução existente conferido")
                 }
-                Installation::Absent => {
-                    if prepare_runtime(
+                state if state == Installation::Absent || kept => {
+                    if prepare_installed(
                         app,
                         admitted_bytes(app)?,
                         LaunchLogs::Off,
@@ -848,13 +846,24 @@ mod tests {
         put(&parent, "org.example", b"apk", |_| Ok(()))?;
         let path = temp.join(PLACE).join("org.example.aet");
         let data = path.join("runtime/volume/data");
-        for dir in ["runtime", "runtime/volume", "runtime/volume/data"] {
+        for dir in [
+            "runtime",
+            "runtime/volume",
+            "runtime/volume/data",
+            "data",
+            "data/volume",
+        ] {
             fs::DirBuilder::new().mode(0o700).create(path.join(dir))?;
         }
         fs::write(data.join("kept"), b"x")?;
         fs::set_permissions(&data, fs::Permissions::from_mode(0o500))?;
         // A session shares the container. Its supervisor keeps the volume.
-        for (place, exclusive) in [("", false), ("runtime", true), ("runtime/volume", true)] {
+        for (place, exclusive) in [
+            ("", false),
+            ("runtime", true),
+            ("runtime/volume", true),
+            ("data/volume", true),
+        ] {
             let file = File::open(path.join(place))?;
             let lease = if exclusive {
                 Held::exclusive(file)?

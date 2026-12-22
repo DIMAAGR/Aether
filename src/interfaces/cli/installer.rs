@@ -50,7 +50,7 @@ pub(super) fn preview(path: &Path) -> io::Result<bool> {
 
 /// Only a person at a terminal can answer. A script states its decision with
 /// `--yes`, so an installation is never silent.
-fn confirm(question: &str) -> io::Result<bool> {
+pub(super) fn confirm(question: &str) -> io::Result<bool> {
     if !io::stdin().is_terminal() {
         return Err(io::Error::new(
             io::ErrorKind::PermissionDenied,

@@ -19,6 +19,18 @@ fn denied(reason: &str) -> io::Error {
 // seinfo carries the app's target SDK: `SELINUX_LATEST_CHANGES` is disabled
 // in the platform compat config the image ships (AET-170).
 pub(super) fn check(bytes: &[u8], package: &str, version: i64, target_sdk: u16) -> io::Result<()> {
+    check_build(bytes, package, version, target_sdk, false)
+}
+
+/// `debuggable`: the policy allowed a debug build of this app. The row must
+/// then say so, and no other package may.
+pub(super) fn check_build(
+    bytes: &[u8],
+    package: &str,
+    version: i64,
+    target_sdk: u16,
+    debuggable: bool,
+) -> io::Result<()> {
     if bytes.len() > LIMIT {
         return Err(denied("oversized"));
     }
@@ -33,7 +45,7 @@ pub(super) fn check(bytes: &[u8], package: &str, version: i64, target_sdk: u16) 
     let expected = [
         package,
         "10009",
-        "0",
+        if debuggable { "1" } else { "0" },
         path.as_str(),
         seinfo.as_str(),
         "none",
@@ -52,7 +64,7 @@ pub(super) fn check(bytes: &[u8], package: &str, version: i64, target_sdk: u16) 
         if !seen.insert(fields[0]) {
             return Err(denied("duplicate package"));
         }
-        if fields[2] != "0" {
+        if fields[2] != "0" && !(debuggable && fields[0] == package) {
             return Err(denied("debuggable package"));
         }
         if fields[0] == package {
@@ -168,6 +180,13 @@ mod tests {
         for text in cases {
             assert!(check(text.as_bytes(), APP, 1, 35).is_err(), "{text}");
         }
+        // A debug build is accepted only when declared, and only for the app.
+        let debug = app(Some((2, "1")));
+        assert!(check(debug.as_bytes(), APP, 1, 35).is_err());
+        assert!(check_build(debug.as_bytes(), APP, 1, 35, true).is_ok());
+        assert!(check_build(app(None).as_bytes(), APP, 1, 35, true).is_err());
+        let system = debug.clone() + &SYSTEM.replacen(" 0 ", " 1 ", 1);
+        assert!(check_build(system.as_bytes(), APP, 1, 35, true).is_err());
         assert!(check(b"\xff\n", APP, 1, 35).is_err());
         assert!(check(&vec![b'a'; LIMIT + 1], APP, 1, 35).is_err());
         assert!(check(good.as_bytes(), "dev.aether.probes.hello", 1, 35).is_err());

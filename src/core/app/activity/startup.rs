@@ -249,8 +249,16 @@ pub fn measure(start: i64, target: &str, logs: LaunchLogs, regime: Regime) -> io
         .map(|p| format!("{p:?}"))
         .unwrap_or_else(|_| "n/d".into());
     let before = HostMemoryObservation::current();
-    let (observer, end) =
-        Observer::launch(|| visual::launch(target, Window::Measure(&record), logs, regime))?;
+    let (observer, end) = Observer::launch(|| {
+        visual::launch(
+            target,
+            visual::Environment::implied(target)?,
+            crate::core::app::policy::Mode::Consumer,
+            Window::Measure(&record),
+            logs,
+            regime,
+        )
+    })?;
     let after = HostMemoryObservation::current();
     record.finish(start, end, pressure, observer, [before, after])
 }

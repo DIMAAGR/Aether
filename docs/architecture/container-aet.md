@@ -10,9 +10,10 @@ O container guarda um app instalado. Ele não é uma sandbox, não autoriza exec
 | --- | --- | --- | --- |
 | `manifest.json` | Sim | Só uma transação | Identidade e geração ativa |
 | `package/` | Sim | Imutável por geração | APK original, sem alteração |
-| `runtime/` | Não | A sessão | Estado privado do app e volume de execução. Contém os dados do usuário na v1 |
+| `data/` | Não | A sessão | Volume Android do app e a prova de origem das configurações. Contém os dados do usuário |
+| `runtime/` | Não | A sessão | Cópia do APK e recibos, refeitos a partir de `package/` e `data/`. Em containers anteriores à AET-076, contém também o volume |
 | `launcher-name` | Não | Instalação | Nome do `.app` publicado. Dica visual, nunca usada para autorizar |
-| `native/`, `data/`, `metadata/`, `resources/` | Não | Reservadas | Sem uso na v1. Precisam ser diretórios, nunca links |
+| `native/`, `metadata/`, `resources/` | Não | Reservadas | Sem uso na v1. Precisam ser diretórios, nunca links |
 | `.prepare-*` | Não | Preparação em andamento | Descartável. Quem prepara segura a trava |
 
 Outros nomes na raiz são ignorados, porque o Finder cria arquivos próprios.

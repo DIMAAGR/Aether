@@ -550,6 +550,7 @@ pub(super) struct PackageIdentity<'a> {
     pub(super) version: i64,
     pub(super) target: u16,
     pub(super) uid: u32,
+    pub(super) debuggable: bool,
 }
 
 impl From<AdmittedApp> for PackageIdentity<'_> {
@@ -560,6 +561,7 @@ impl From<AdmittedApp> for PackageIdentity<'_> {
             version: app.version(),
             target: app.target_sdk(),
             uid: crate::android::binder::FixturePrincipal::VisualProbe(app).uid(),
+            debuggable: false,
         }
     }
 }
@@ -588,7 +590,13 @@ pub(super) fn publish_checked(
         Err(e) => return Err(e),
         Ok(_) => return Err(io::ErrorKind::AlreadyExists.into()),
     }
-    package_list::check(files.list.as_bytes(), app.package, app.version, app.target)?;
+    package_list::check_build(
+        files.list.as_bytes(),
+        app.package,
+        app.version,
+        app.target,
+        app.debuggable,
+    )?;
     let state = settings::package_state(
         &files.packages,
         &files.restrictions,

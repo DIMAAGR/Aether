@@ -6,6 +6,8 @@ pub mod activity;
 pub mod admission_check;
 pub mod display;
 pub mod doctor;
+#[cfg(feature = "keystore")]
+pub mod policy;
 pub mod probe;
 pub mod supervisor;
 pub(crate) mod worker;

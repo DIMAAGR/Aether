@@ -12,6 +12,7 @@ use crate::android::{
     permissions::Permissions,
     settings::{SettingsAuthority, core_settings::BindingSettings},
 };
+use crate::platforms::session_control::SessionControl;
 use std::{
     io::{self, Write},
     path::Path,
@@ -154,6 +155,9 @@ pub(super) struct Installed<'a> {
     pub(super) owner: [u8; 16],
     pub(super) store: &'a Path,
     pub(super) hold: super::Window<'a>,
+    pub(super) control: SessionControl,
+    /// The volume of the installed app, not of an environment.
+    pub(super) container: bool,
 }
 
 /// A launch plan is not a first use. Only the authorized release of the
@@ -202,7 +206,12 @@ pub(super) fn quickcore(
         store,
         hold,
         fresh,
+        control,
+        container,
     } = installed;
+    if container {
+        super::visual::authorize_installed(app, &apk.manifest)?;
+    }
     let (code, record) = installed_state(lease, owner, app).map_err(|e| {
         io::Error::new(e.kind(), format!("quickcore · registro da instalação: {e}"))
     })?;
@@ -403,6 +412,7 @@ pub(super) fn quickcore(
             drain_timeout: Duration::from_secs(12),
         },
         hold,
+        control,
     );
     // show has joined the scoped broker and presenter and dropped all
     // worker guards, including on error. Only now may the suite move logs.

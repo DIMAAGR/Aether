@@ -1,6 +1,6 @@
 # AET-076 — Executar um app instalado a partir do container
 
-**Estado** — Em andamento.
+**Estado** — Concluída em 22/12/2026.  
 **Dependências** — [AET-074](074-instalacao-aet.md), [AET-082](082-ambientes-de-execucao.md), [AET-083](083-politica-de-modos.md), [AET-031](031-activity-headless.md).  
 **Marco** — [M07 · Instalação e navegação local](../docs/roadmap/roadmap.md#provas-incrementais)
 
@@ -27,12 +27,12 @@ Janela (M06), duplo clique ([AET-078](078-abertura-aet.md)) e isolamento entre c
 
 ## Critérios de aceitação
 
-- [ ] Duas execuções seguidas da fixture: o dado gravado na primeira é lido na segunda.
-- [ ] Apagar `runtime/` não muda o resultado.
-- [ ] `stop`, saída normal e crash do app liberam a trava, e a próxima execução funciona.
-- [ ] Um APK adulterado dentro do container é recusado antes de qualquer código do app.
-- [ ] Um container de terceiro é recusado até a admissão, com diagnóstico.
-- [ ] A mesma fixture também roda sem container, em ambiente descartável, com o mesmo resultado funcional.
+- [x] Duas execuções seguidas da fixture: o dado gravado na primeira é lido na segunda.
+- [x] Apagar `runtime/` não muda o resultado.
+- [x] `stop`, saída normal e crash do app liberam a trava, e a próxima execução funciona.
+- [x] Um APK adulterado dentro do container é recusado antes de qualquer código do app.
+- [x] Um container de terceiro é recusado até a admissão, com diagnóstico.
+- [x] A mesma fixture também roda sem container, em ambiente descartável, com o mesmo resultado funcional.
 
 ### Caminho da pasta no M07
 
@@ -63,3 +63,28 @@ Headless até o M06.
 ### Build 103 · consistência da recusa
 
 Em 21/12/2026, [Notes 13](evidencias/076/pending.py) em HOME temporário, CLI release 132307.MmVm1MHn. Pasta e pacote passam pela mesma verificação de manifesto para aplicativos sem admissão. Recibo íntegro manteve a recusa de admissão nos três regimes. Com o recibo substituído por `{}`, os quatro pares de comando e seletor indicaram manifesto inválido. Nenhum runtime criado. [Inventário](074-instalacao-aet.md) permaneceu consultável. A recusa antecede o lançamento e não demonstra execução do Notes.
+
+## Entrega · 22/12/2026
+
+**Decisões**
+
+- **Separação.** `data/` guarda o volume Android e a prova de origem das configurações. `runtime/` guarda só o que deriva do APK e do volume, e é refeito quando falta. O volume decide a qual APK pertence.
+- **Caches do app.** `cache` e `code_cache` continuam dentro do volume, onde o Android os espera.
+- **Instalações anteriores.** Um container com o volume em `runtime/` continua como está. Nada é movido. Apagar `runtime/` nele ainda apaga os dados.
+- **Terceiros.** Vale o ADR 094. O que está fora do perfil é recusado com o motivo.
+- **`stop`.** Pede o fechamento normal e só responde depois que as travas são devolvidas.
+
+**Provas.** Casos `installed` e `refused` da campanha da [AET-082](082-ambientes-de-execucao.md), lote 20261222-082957-d8976ae6f9.
+
+| Caso | Observado |
+|---|---|
+| Aberturas seguidas, por pacote e por pasta | Contagem contínua |
+| `runtime/` apagado e `runtime/` incompleto | Contagem contínua |
+| `stop`, saída normal, crash do app e SIGKILL na CLI | Travas devolvidas, a abertura seguinte continua a contagem |
+| Segunda sessão e remoção com o app aberto | Recusadas |
+| Container com o volume em `runtime/` | Continua funcionando, sem alteração |
+| APK adulterado, na base e na cópia de `runtime/`, e APK de outro signatário | Recusados sem criar sessão |
+| App só com v1 | Instalado e recusado na execução, com o motivo |
+| Mesmo APK em ambiente descartável | Mesmo resultado, contagem 1 |
+
+O Counter, fixture registrada, abriu duas vezes com `runtime/` apagado entre elas, saída 0 e sem falha fatal.
