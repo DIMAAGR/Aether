@@ -2,6 +2,21 @@
 
 **Marco de aceite** · [M07](../docs/roadmap/roadmap.md#provas-incrementais)
 
+### Séries exploratórias de 21/12 · QuickCore
+
+Releitura das saídas temporárias da sessão anterior (`ab.json`, `ab/*.txt`, `ab-notes/*.txt`). Os binários intermediários 108 e 109 precedem as alterações de diagnóstico. Nenhum resultado aqui qualifica o release final nem confere Perfect. Foram cinco aberturas por combinação com ordem alternada entre builds. As 20 saídas de Currencies e Markor registraram CLI até Metal, sem gestos registrados. Tempos em ms.
+
+| Aplicativo | CLI → Metal 108, mediana [mín–máx] | CLI → Metal 109, mediana [mín–máx] | Serviços até spawn, mediana 108 → 109 |
+| --- | --- | --- | --- |
+| Currencies | 3592 [3376–3972] | 3574 [3332–3702] | 412 → 413 |
+| Markor | 3763 [3483–3803] | 3685 [3511–3812] | 437 → 476 |
+
+As faixas totais se sobrepõem. Investigar os 39 ms adicionais na fase de serviços do Markor com o mesmo APK e a mesma revisão dos componentes. O intervalo inclui preparação do ambiente até disparar o processo.
+
+Na série separada de Notes e CalcYou, 5 das 24 saídas disponíveis registraram CLI → Metal. Houve 18 recusas de domínio nos dois builds e uma exceção do Notes no 109. Em `notes-109-0.txt` o quadro 9 já estava apresentado quando chegaram dois pares de eventos de teclado, com uma recusa de registro de observador entre eles. A pilha encadeada não foi preservada. Não atribuir a exceção ao observador ou à prioridade sem essa prova. Em duas outras execuções de Notes (`notes.out`), a pilha mostrou `SecurityException` em `queued-work-looper` ao chamar `Process.setThreadPriority`. Manter esses diagnósticos separados.
+
+**Supervisão QuickCore · 21/12.** Em `presenter::observe`, uma desconexão no mesmo lote de eventos que uma exceção Java pode ocultar a falha já escrita. Conferir o log na retirada antes de retornar a perda de conexão. Preservar a recusa se houver apenas texto comum ou linha incompleta, sem esperar pelo processo em sessão saudável. Reproduzir com canal já fechado e log já escrito. Esse controle não atribui a queda do Notes à desconexão.
+
 **M07 · Falha de abertura em 21/12.** Na série exploratória do Notes, o build 109 registrou apenas `InvocationTargetException` na thread principal. Essa classe pode envolver outra exceção. Antes de remover os logs temporários de uma medição QuickCore que falhou, reaproveitar em `activity/diagnostics.rs` a leitura limitada do Aether Crash. Depois da saída dos processos, `presenter.rs` poderá acrescentar a classe da causa mais interna observada na primeira pilha. Preservar o erro original e a reprovação da amostra. Controlar mensagens privadas, segunda falha, arquivo ausente e pilha incompleta. Sem retenção adicional ou leitura no caminho de sucesso. Reverter retirando esse enriquecimento do erro.
 
 G12.2am · O tempo mínimo de dez segundos não basta para demonstrar repouso. No apresentador real emitir a confirmação do temporizador e detectar interação entregue, resize ao vivo e mudança de tela cheia, sem registrar o conteúdo da entrada. Preservar a geometria inicial de AppKit e animações do app. No supervisor, conferir a ordem até revogação e excluir sessão alterada. Controles de fechamento manual, inversão de eventos, recebimento de quadros durante espera e variação do layout inicial.

@@ -150,13 +150,12 @@ fn observe(
         if ready.is_empty() {
             return Err(io::ErrorKind::TimedOut.into());
         }
-        if ready
+        let disconnected = ready
             .iter()
-            .any(|event| !matches!(event.token, 1 | GUEST) || event.error || event.hangup)
-        {
-            return Err(io::ErrorKind::NotConnected.into());
-        }
-        if ready.iter().any(|event| event.token == GUEST)
+            .any(|event| !matches!(event.token, 1 | GUEST) || event.error || event.hangup);
+        // The presenter can disconnect before the queue delivers the last
+        // file notification. Consume already written bytes before reporting EOF.
+        if (disconnected || ready.iter().any(|event| event.token == GUEST))
             && let Some(failure) = guest.read()?.map(str::to_owned)
         {
             // The trace is written line by line. Let it settle for the report.
@@ -171,6 +170,9 @@ fn observe(
                 std::thread::sleep(Duration::from_millis(100));
             }
             return Err(io::Error::other(failure));
+        }
+        if disconnected {
+            return Err(io::ErrorKind::NotConnected.into());
         }
         if !ready.iter().any(|event| event.token == 1) {
             continue;
@@ -408,6 +410,32 @@ mod tests {
         let output = File::create(scratch.work.join("activity-probe.stderr"))?;
         let guest = diagnostics::GuestLog::open(&scratch.work)?;
         Ok((scratch, host, output, guest))
+    }
+
+    #[test]
+    fn disconnect_preserves_a_complete_guest_failure_only() -> io::Result<()> {
+        for complete in [true, false] {
+            let mut child = Running(Command::new("/bin/sleep").arg("30").spawn()?);
+            let (tx, rx) = UnixStream::pair()?;
+            let [_read, write] = fd_events::pipe(false).map_err(io::Error::from)?;
+            let (_scratch, _host, mut log, guest) = guest_log()?;
+            log.write_all(b"Exception in thread \"main\" java.lang.Error")?;
+            if complete {
+                log.write_all(b"\n")?;
+            }
+            drop(tx);
+            let error =
+                observe(&mut child, rx, 41, File::from(write), 0, false, guest).unwrap_err();
+            if complete {
+                assert!(
+                    error.to_string().ends_with("java.lang.Error em main"),
+                    "{error}"
+                );
+            } else {
+                assert_eq!(error.kind(), io::ErrorKind::NotConnected);
+            }
+        }
+        Ok(())
     }
 
     #[test]

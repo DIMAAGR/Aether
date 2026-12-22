@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+21/12 · [AET-043](../../tasks/043-bench-sessao.md) sobre a82fdd26. O supervisor preserva a exceção completa já gravada quando a janela desconecta. Teste negativo para linha parcial. As séries anteriores separam 18 recusas de domínio, uma queda do Notes após entrada de teclado e duas ocorrências de prioridade em outras sessões. Retomar por causa e por execução, sem alterar a autorização de threads. Investigar os 39 ms de serviços no Markor na próxima série controlada.
+
 21/12 · [AET-043](../../tasks/043-bench-sessao.md) em paralelo à AET-172, build 109 local. Diagnóstico de causa Java no bench coberto em testes unitários. Na série exploratória anterior, separar a exceção do Notes 109 das recusas de domínio também vistas no CalcYou. Reproduzir com evidência completa em instalação descartável, sem sobreposição com os testes da AET-172. Nenhum selo alterado.
 
 21/12 · [AET-172](../../tasks/172-navegacao-local.md#resultado-do-lote-4--build-108), build 108. Calculator++, Markor e Unitto abrem. Próximo lote: `alarm` (Calendar, Clock You), cadeia de transições antes do primeiro quadro (Gallery), `sigaction` de SIGSEGV no File Manager e o parcel recusado do Calculator++. Depois Flutter, SdkExtensions e os fluxos por app. Reproduzir com `python3 tasks/evidencias/172/cohort_open.py <aether> <apk>...` e `app_flow.py`.
