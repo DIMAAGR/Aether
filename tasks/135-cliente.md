@@ -26,7 +26,7 @@ Checklist derivado em 19/12/2026 dos critérios desta tarefa e dos resultados j�
 - [x] S6. Portar o cliente com contratos AIDL e identidade shell isolada.
 - [x] S7. Avaliar a eliminação do processo sem transferir o UID 2000 ao servidor.
 - [x] S8. Matriz de recusas: troca de certificado, remoção durante resolução, UID incorreto, usuário bloqueado, recusa de AMS.
-- [ ] S9. Aceite: zero ART de lançamento adicional, nenhum start indevido, menos CPU por abertura.
+- [x] S9. Aceite: zero ART de lançamento adicional, nenhum start indevido, menos CPU por abertura.
 
 ## Fronteira Binder em 16/12/2026
 
@@ -307,4 +307,13 @@ O UID trocado fica no teste unitário: o PackageManager real não devolve outro 
 | ART original | 8,23 / 8,34 / 8,64 s | 8,43 / 8,95 / 10,47 s |
 | Rust | 7,86 / 8,01 / 8,08 s | 8,28 / 8,99 / 9,52 s |
 
-O cliente Rust gastou menos CPU nos cinco pares, de 0,16 a 0,69 s, e as faixas não se cruzam. O tempo de abertura não mudou de forma demonstrável. Os dois pares contaminados apontam o mesmo sentido. Três séries anteriores de 22/12 não contam: uma somava o `ps`, duas tiveram compilação ao lado sem marcação. Uma quarta parou no defeito de janela coberta corrigido na [AET-149](149-confinamento-hospedado.md). Só SystemServer foi medido. **Hybrid pendente.**
+O cliente Rust gastou menos CPU nos cinco pares, de 0,16 a 0,69 s, e as faixas não se cruzam. O tempo de abertura não mudou de forma demonstrável. Os dois pares contaminados apontam o mesmo sentido. Três séries anteriores de 22/12 não contam: uma somava o `ps`, duas tiveram compilação ao lado sem marcação. Uma quarta parou no defeito de janela coberta corrigido na [AET-149](149-confinamento-hospedado.md). Só SystemServer foi medido nesse lote.
+
+**Hybrid.** Mesmo script, cinco pares, Mac sem compilação ao lado (run-20261222-163933.YRiegH3L).
+
+| Cliente | CPU, mín. / mediana / máx. | Tempo, mín. / mediana / máx. |
+| --- | --- | --- |
+| ART original | 7,73 / 7,88 / 7,94 s | 7,67 / 7,88 / 8,04 s |
+| Rust | 7,42 / 7,55 / 7,59 s | 7,69 / 7,83 / 8,01 s |
+
+O cliente Rust gastou menos CPU nos cinco pares, de 0,18 a 0,52 s, com um único início do app em cada abertura. O tempo não mudou de forma demonstrável.

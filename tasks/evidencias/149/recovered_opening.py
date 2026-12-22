@@ -19,7 +19,8 @@ if sys.argv[1:]:
     campaign.CLI = Path(sys.argv[1]).resolve()
 FATAL = re.compile(r"SIGABRT|Fatal signal|FATAL EXCEPTION|JNI DETECTED ERROR")
 RECOVERED = "package-cache: authenticated restrictions backup, original cold recovery"
-out = root / "target/differential" / f"recovered-opening-{time.strftime('%Y%m%d-%H%M%S')}"
+out = root / "target/differential/suites/aet-149" / f"{time.strftime('%Y%m%d-%H%M%S')}-recovered-opening"
+out.parent.mkdir(parents=True, exist_ok=True)
 
 
 def opened(user, recovering):

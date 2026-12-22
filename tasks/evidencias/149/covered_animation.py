@@ -28,7 +28,8 @@ FATAL = re.compile(r"SIGABRT|Fatal signal|FATAL EXCEPTION|JNI DETECTED ERROR")
 SCRIPT = "wait 2500\ntap 540 1290\nwait 60\nclose\n"
 LIFE = ["observing", "paused", "stopped", "destroyed finishing"]
 environment = "lab"
-out = root / "target/differential" / f"covered-animation-{time.strftime('%Y%m%d-%H%M%S')}"
+out = root / "target/differential/suites/aet-149" / f"{time.strftime('%Y%m%d-%H%M%S')}-covered-animation"
+out.parent.mkdir(parents=True, exist_ok=True)
 
 
 def session(user, lid_bin, name, cli, cover=True, stuck=False):

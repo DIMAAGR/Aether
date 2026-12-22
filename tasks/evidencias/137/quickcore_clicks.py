@@ -32,7 +32,8 @@ clicks = int(sys.argv[3]) if sys.argv[3:] else 20
 KINDS = {"spaced": "300,700", "immediate": "0,0"}
 FATAL = re.compile(r"SIGABRT|Fatal signal|FATAL EXCEPTION|JNI DETECTED ERROR")
 lost = []
-out = root / "target/differential" / f"quickcore-clicks-{time.strftime('%Y%m%d-%H%M%S')}"
+out = root / "target/differential/suites/aet-137" / f"{time.strftime('%Y%m%d-%H%M%S')}-quickcore-clicks"
+out.parent.mkdir(parents=True, exist_ok=True)
 
 
 def session(user, kind, turn):

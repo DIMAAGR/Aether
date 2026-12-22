@@ -6,7 +6,7 @@ O percentual de um marco é a fração das tarefas listadas para ele no [roadmap
 
 **Marco atual: M07 · Instalação e navegação local** — 17% (5 de 29 tarefas)
 
-Desenvolvimento do marco atual: 207 de 262 subtarefas marcadas (79%). Uma tarefa só conta como concluída depois da validação em lote e do aceite dos critérios, por isso os dois números diferem.
+Desenvolvimento do marco atual: 208 de 262 subtarefas marcadas (79%). Uma tarefa só conta como concluída depois da validação em lote e do aceite dos critérios, por isso os dois números diferem.
 
 | Marco | Progresso | Concluídas |
 | --- | --- | --- |
@@ -102,7 +102,7 @@ Desenvolvimento do marco atual: 207 de 262 subtarefas marcadas (79%). Uma tarefa
 
 ## M07 · Instalação e navegação local · 17%
 
-Subtarefas marcadas: 207 de 262 (79%).
+Subtarefas marcadas: 208 de 262 (79%).
 
 [ADR 092](docs/decisions/decisoes.md#adr-092--compatibilidade-e-otimização-por-coorte) · Otimizações e compatibilidade por [coorte](docs/roadmap/coortes-pos-m06.md). Acompanhar o contrato e a validação de cada [sucessora da AET-169](docs/roadmap/decomposicao-169.md).
 
@@ -131,7 +131,7 @@ O encerramento do M07 exige as tarefas e validações do marco e pelo menos [14 
 | [AET-050](tasks/050-flutter-apk-release.md) · Executar o primeiro APK Flutter próprio em release | Condicional · 0/2 subtarefas | [AET-130](tasks/130-consolidacao-qgk.md), [AET-118](tasks/118-android-native-stabilization.md) |
 | [AET-043](tasks/043-bench-sessao.md) · Medir startup, memória, CPU, IPC e frames | Em andamento · [CLI no build 99](tasks/evidencias/043/cli.md), validação em lote pendente · 3/10 subtarefas | — |
 | [AET-133](tasks/133-correlacao-counter.md) · Correlacionar o Counter instalado, dois gestos e apresentação | Concluída · 5/5 subtarefas | — |
-| [AET-135](tasks/135-cliente.md) · Retirar o ART auxiliar do lançamento | Em andamento · 8/9 subtarefas | — |
+| [AET-135](tasks/135-cliente.md) · Retirar o ART auxiliar do lançamento | Em andamento · 9/9 subtarefas | — |
 | [AET-148](tasks/148-sessao-rust.md) · Migrar a sessão para Rust | Em andamento · 36/36 subtarefas | [AET-135](tasks/135-cliente.md) |
 | [AET-149](tasks/149-confinamento-hospedado.md) · Confinar o worker hospedado | Em andamento [Recuperação PM](tasks/evidencias/149/recuperacao-pm.md) own original 1/1, fallback cache frio autenticado e controle read-only do Counter preservado; visual/M00 pendentes. · 70/73 subtarefas | [AET-148](tasks/148-sessao-rust.md) |
 | [AET-171](tasks/171-volume-apos-reinicio.md) · Instalações que sobrevivem à renumeração do volume do host | Em andamento desde 19/12, encontrada pela AET-169. Depois de uma reinicialização, o APFS deu outro `st_dev` ao volume, e o registro do lançador e o cabeçalho do armazém de integridade, que gravam esse número, passaram a recusar todo app instalado. Os dois passam a vincular pelo inode, com a exigência de mesmo sistema de arquivos do diretório pai. O formato não muda, e as instalações voltam a abrir sem migração. Em 19/12, Counter e calculadora voltaram a abrir (exit 0). O passo 3 foi reaberto em 21/12, porque as sessões têm exceções não capturadas (ADR 084). Faltam uma sessão aprovada e a M00 no encerramento do lote. · 4/5 subtarefas | [AET-169](tasks/169-quickcore-autoridade.md) |

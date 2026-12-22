@@ -29,7 +29,8 @@ CONTROLS = {
     "mismatch": (f"wait 1000\nmatch 0 0 1080 600 {'0' * 64}\nclose\n", "script failure=timeout step=2"),
     "unmatched": ("wait 1000\nexpect 0 0 1080 600 zzzz\nclose\n", "script failure=timeout step=2"),
 }
-out = root / "target/differential" / f"ordered-exit-{time.strftime('%Y%m%d-%H%M%S')}"
+out = root / "target/differential/suites/aet-149" / f"{time.strftime('%Y%m%d-%H%M%S')}-ordered-exit"
+out.parent.mkdir(parents=True, exist_ok=True)
 
 
 def freeze(log, done):

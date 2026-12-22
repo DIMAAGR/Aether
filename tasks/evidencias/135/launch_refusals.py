@@ -21,7 +21,8 @@ FATAL = re.compile(r"SIGABRT|Fatal signal|FATAL EXCEPTION|JNI DETECTED ERROR")
 FAULTS = {"certificate": [169, 11, 114, 11, 169], "removed": [169, 11, 114, 11], "user": [169, 11, 114],
           "start": [169, 11, 114, 11, 169, 140]}
 DESCRIPTOR = 0x5F4E5446
-out = root / "target/differential" / f"launch-refusals-{time.strftime('%Y%m%d-%H%M%S')}"
+out = root / "target/differential/suites/aet-135" / f"{time.strftime('%Y%m%d-%H%M%S')}-launch-refusals"
+out.parent.mkdir(parents=True, exist_ok=True)
 
 
 def opened(user, fault=None):

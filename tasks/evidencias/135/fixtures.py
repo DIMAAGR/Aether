@@ -16,7 +16,8 @@ from idle import window
 if sys.argv[1:]:
     campaign.CLI = Path(sys.argv[1]).resolve()
 FATAL = re.compile(r"SIGABRT|Fatal signal|FATAL EXCEPTION|JNI DETECTED ERROR")
-out = root / "target/differential" / f"client-fixtures-{time.strftime('%Y%m%d-%H%M%S')}"
+out = root / "target/differential/suites/aet-135" / f"{time.strftime('%Y%m%d-%H%M%S')}-client-fixtures"
+out.parent.mkdir(parents=True, exist_ok=True)
 with campaign.home(out) as user, window(3, 900):
     for app in ("hello", "input", "layout"):
         before = len(user.log)

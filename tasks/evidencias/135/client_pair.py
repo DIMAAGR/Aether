@@ -26,7 +26,8 @@ binaries = {"art": Path(sys.argv[1]).resolve(), "rust": Path(sys.argv[2]).resolv
 pairs = int(sys.argv[3]) if sys.argv[3:] else 2
 regime = sys.argv[4] if sys.argv[4:] else "systemserver"
 FATAL = re.compile(r"SIGABRT|Fatal signal|FATAL EXCEPTION|JNI DETECTED ERROR")
-out = root / "target/differential" / f"client-pair-{time.strftime('%Y%m%d-%H%M%S')}"
+out = root / "target/differential/suites/aet-135" / f"{time.strftime('%Y%m%d-%H%M%S')}-client-pair"
+out.parent.mkdir(parents=True, exist_ok=True)
 
 
 def cpu():

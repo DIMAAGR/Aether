@@ -20,7 +20,8 @@ if sys.argv[1:]:
     campaign.CLI = Path(sys.argv[1]).resolve()
 volumes = int(sys.argv[2]) if sys.argv[2:] else 3
 again = int(sys.argv[3]) if sys.argv[3:] else 5
-out = root / "target/differential" / f"quickcore-open-{time.strftime('%Y%m%d-%H%M%S')}"
+out = root / "target/differential/suites/aet-043" / f"{time.strftime('%Y%m%d-%H%M%S')}-quickcore-open"
+out.parent.mkdir(parents=True, exist_ok=True)
 out.mkdir()
 
 
