@@ -409,7 +409,7 @@ impl<A: App> ActivityAuthority<'_, A> {
     }
 
     /// The host asked the session to end and the last Activity is leaving.
-    fn closing(&self) -> bool {
+    pub(super) fn closing(&self) -> bool {
         self.state != State::Resumed
             && (self.drain.as_ref()).is_some_and(|drain| drain.deadline.is_some())
     }

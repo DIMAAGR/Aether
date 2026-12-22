@@ -1707,6 +1707,208 @@ fn channels_follow_the_r1_rules_and_belong_to_the_package() {
     assert_eq!(enabled, [0, 0, 0, 0, 1, 0, 0, 0]);
 }
 
+/// What reaches the Mac: `+number alert title|text` or `-number`.
+fn post(
+    owner: &mut Facades<'_, Recorder>,
+    code: u32,
+    fields: impl FnOnce(&mut Writer, &mut Vec<u64>),
+) -> (i32, Vec<String>) {
+    let (mut w, mut offsets, mut told) = (Writer::default(), Vec::new(), Vec::new());
+    w.interface(toast::DESCRIPTOR);
+    fields(&mut w, &mut offsets);
+    let query = call(NOTIFICATION_NODE, code, UID, &w.bytes, &offsets);
+    let reply = owner.answer_with_toast(PACKAGE, None, &query, |action| {
+        told.push(match action {
+            ToastAction::Notify(number, notice, alert) => {
+                format!("+{number} {alert} {}|{}", notice.title, notice.text)
+            }
+            ToastAction::Withdraw(number) => format!("-{number}"),
+            _ => panic!("no toast"),
+        });
+        Ok(true)
+    });
+    (status(&reply.bytes), told)
+}
+
+fn own_sender(w: &mut Writer, offsets: &mut Vec<u64>, node: i64) {
+    w.i32(1);
+    offsets.push(w.bytes.len() as u64);
+    w.i32(0x7362_2a85).i32(0).i64(node).i64(node).i32(0);
+}
+
+/// The timer of the Fossify Clock: icon, two senders, extras, one button.
+fn timer(w: &mut Writer, offsets: &mut Vec<u64>, flags: i32, channel: &str, text: &str) {
+    w.i32(1).null_binder();
+    w.i64(5).i64(5);
+    let icon = |w: &mut Writer| {
+        w.i32(1).i32(2).string(PACKAGE).i32(7).i32(0).i32(0);
+        w.i32(0).i32(5);
+    };
+    icon(w);
+    w.i32(0);
+    own_sender(w, offsets, 900);
+    own_sender(w, offsets, 901);
+    w.i32(0).i32(0).i32(0).i32(0);
+    w.i32(4).i32(flags).i32(0).i32(-1);
+    w.i32(1)
+        .i32(4)
+        .i32(4)
+        .i32(0)
+        .i32(0)
+        .i32(0)
+        .i32(0)
+        .i32(-1977);
+    w.i32(2).i64(500).i64(500);
+    w.i32(0).i32(0).i32(0).i32(0).i32(0).i32(1);
+    w.string8(None).string8(None).string8(None);
+    let mut extras = Writer::default();
+    extras.i32(4);
+    extras.string("android.title").i32(0).string("Timer");
+    extras.string("android.appInfo").i32(4).i32(8).i64(-1);
+    extras
+        .string("android.text")
+        .i32(10)
+        .i32(1)
+        .string8(Some(text));
+    extras
+        .string("spans")
+        .i32(10)
+        .i32(0)
+        .string8(Some("x"))
+        .i32(9);
+    w.i32(extras.bytes.len() as i32).i32(0x4C44_4E42);
+    w.bytes.extend(extras.bytes);
+    w.i32(1).i32(1);
+    icon(w);
+    w.i32(1).string8(Some("Dismiss"));
+    own_sender(w, offsets, 902);
+    w.i32(-1).i32(-1).i32(1).i32(0).i32(0).i32(0);
+    w.i32(0).i32(0).i32(1).i32(0).i32(0);
+    w.i32(1).string8(Some(channel));
+    w.i64(0);
+}
+
+#[test]
+fn a_notification_reaches_the_mac_once_and_leaves_with_its_cancel() {
+    let app = Recorder::default();
+    let mut owner = Facades::new(&app, DENSITY_DPI, Profile::default());
+    for (id, level) in [("loud", 4), ("quiet", 2), ("off", 0)] {
+        ask(&mut owner, NOTIFICATION_NODE, channels::CREATE, &[], |w| {
+            w.string(PACKAGE).i32(1).i32(1);
+            w.string("android.app.NotificationChannel").i32(1);
+            channel(w, id, id, level, None);
+        });
+    }
+    let enqueue = |owner: &mut Facades<'_, Recorder>, id: i32, flags, channel: &str, text: &str| {
+        post(owner, channels::ENQUEUE, |w, offsets| {
+            w.string(PACKAGE).string(PACKAGE).i32(-1).i32(id).i32(1);
+            timer(w, offsets, flags, channel, text);
+            w.i32(0);
+        })
+    };
+    let nothing = (0, Vec::new());
+    assert_eq!(
+        enqueue(&mut owner, 1, 0, "loud", "a"),
+        nothing,
+        "not allowed"
+    );
+    owner.allow_notifications(true);
+    let told = |line: &str| (0, vec![line.to_owned()]);
+    assert_eq!(
+        enqueue(&mut owner, 1, 0, "loud", "a\u{1b}b"),
+        told("+1 true Timer|a b")
+    );
+    assert_eq!(
+        enqueue(&mut owner, 1, 0x2, "loud", "c"),
+        told("+1 false Timer|c")
+    );
+    assert_eq!(
+        enqueue(&mut owner, 1, 0x2, "loud", "c"),
+        nothing,
+        "unchanged"
+    );
+    assert_eq!(
+        enqueue(&mut owner, 2, 0, "quiet", "d"),
+        told("+2 false Timer|d")
+    );
+    assert_eq!(enqueue(&mut owner, 3, 0, "off", "e"), nothing);
+    assert_eq!(enqueue(&mut owner, 3, 0, "missing", "e"), nothing);
+    let long = "é".repeat(5000);
+    let (_, lines) = enqueue(&mut owner, 4, 0x40, "loud", &long);
+    assert!(lines[0].len() < 2100 && lines[0].ends_with('…'));
+    let cancel = |owner: &mut Facades<'_, Recorder>, package: &str, id: i32| {
+        post(owner, 8, |w, _| {
+            w.string(PACKAGE).string(package).i32(-1).i32(id).i32(0);
+        })
+    };
+    assert_eq!(cancel(&mut owner, "another.app", 1).0, EX_SECURITY);
+    use crate::platforms::window_actions::Reply;
+    assert_eq!(owner.notice_answered(Reply::Tapped(1)), Some(900));
+    assert_eq!(owner.notice_answered(Reply::Button(1, 0)), Some(902));
+    assert_eq!(owner.notice_answered(Reply::Button(1, 1)), None);
+    assert_eq!(owner.notice_answered(Reply::Tapped(77)), None);
+    assert_eq!(enqueue(&mut owner, 9, 0x10, "loud", "auto").0, 0);
+    assert_eq!(owner.notice_answered(Reply::Tapped(4)), Some(900));
+    assert_eq!(owner.notice_answered(Reply::Tapped(4)), None, "auto cancel");
+    assert_eq!(enqueue(&mut owner, 9, 0, "loud", "x").0, 0);
+    assert_eq!(owner.notice_answered(Reply::Dismissed(5)), Some(901));
+    assert_eq!(cancel(&mut owner, PACKAGE, 9), nothing, "dismissed");
+    assert_eq!(cancel(&mut owner, PACKAGE, 1), told("-1"));
+    assert_eq!(cancel(&mut owner, PACKAGE, 1), nothing);
+    // The one of a foreground service stays.
+    let all = post(&mut owner, 1, |w, _| {
+        w.string(PACKAGE).i32(0);
+    });
+    assert_eq!(all, told("-2"));
+    assert_eq!(
+        enqueue(&mut owner, 1, 0, "loud", "f"),
+        told("+6 true Timer|f")
+    );
+}
+
+#[test]
+fn a_notification_is_bounded_and_an_unknown_form_does_not_reach_the_app() {
+    let app = Recorder::default();
+    let mut owner = Facades::new(&app, DENSITY_DPI, Profile::default());
+    owner.allow_notifications(true);
+    let start = |w: &mut Writer, caller: &str| {
+        w.string(PACKAGE).string(caller).i32(-1).i32(1);
+    };
+    for (caller, user) in [("another.app", 0), (PACKAGE, 10)] {
+        let refused = post(&mut owner, channels::ENQUEUE, |w, offsets| {
+            start(w, caller);
+            w.i32(1);
+            timer(w, offsets, 0, "a", "b");
+            w.i32(user);
+        });
+        assert_eq!(refused, (EX_SECURITY, Vec::new()));
+    }
+    let null = post(&mut owner, channels::ENQUEUE, |w, _| {
+        start(w, PACKAGE);
+        w.i32(0).i32(0);
+    });
+    assert_eq!(null.0, EX_ILLEGAL_ARGUMENT);
+    // Cut anywhere, it is shown or not, and never fails the app.
+    let (mut whole, mut offsets) = (Writer::default(), Vec::new());
+    timer(&mut whole, &mut offsets, 0, "a", "b");
+    for end in (0..whole.bytes.len()).step_by(4) {
+        let (code, _) = post(&mut owner, channels::ENQUEUE, |w, objects| {
+            start(w, PACKAGE);
+            w.i32(1);
+            let base = w.bytes.len() as u64;
+            w.bytes.extend_from_slice(&whole.bytes[..end]);
+            w.i32(0);
+            objects.extend(
+                offsets
+                    .iter()
+                    .filter(|at| **at + 24 <= end as u64)
+                    .map(|at| at + base),
+            );
+        });
+        assert_eq!(code, 0, "{end}");
+    }
+}
+
 #[test]
 fn channel_groups_carry_their_live_channels() {
     let app = Recorder::default();

@@ -13,6 +13,10 @@ const HIDDEN: u32 = 2;
 pub(crate) enum ToastAction<'a> {
     Show(&'a str, bool),
     Hide,
+    /// Show a notification, or change the one with this number. The flag
+    /// asks for a banner and its sound.
+    Notify(u64, &'a notification::Notice, bool),
+    Withdraw(u64),
 }
 
 pub(super) struct Visible {

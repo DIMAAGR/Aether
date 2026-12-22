@@ -51,10 +51,12 @@ mod connectivity;
 mod content;
 mod jobs;
 mod keyboard;
+mod notification;
 mod power;
 mod shortcuts;
 mod toast;
 mod widgets;
+pub(crate) use channels::ENQUEUE as ENQUEUE_NOTIFICATION;
 pub(crate) use connectivity::NetworkGrants;
 pub(crate) use toast::ToastAction;
 mod virtual_keys;
@@ -67,6 +69,7 @@ use super::{
     },
     settings::SettingsAuthority,
 };
+use crate::platforms::window_actions::Reply;
 pub(crate) use alarm::ExactAlarms;
 use std::io;
 
@@ -449,6 +452,11 @@ impl<'a, A: App> Facades<'a, A> {
         self.channels.allowed = allowed;
     }
 
+    /// The sender behind what the user did with a notification.
+    pub(crate) fn notice_answered(&mut self, reply: Reply) -> Option<u64> {
+        self.channels.answered(reply)
+    }
+
     /// The user allowed `SCHEDULE_EXACT_ALARM`.
     pub(crate) fn allow_exact_alarms(&mut self) {
         self.alarms.exact.granted = true;
@@ -600,7 +608,7 @@ impl<'a, A: App> Facades<'a, A> {
         settings: Option<&SettingsAuthority>,
         call: &Call<'_>,
         package: &str,
-        present: impl FnOnce(ToastAction<'_>) -> io::Result<bool>,
+        present: impl FnMut(ToastAction<'_>) -> io::Result<bool>,
     ) -> Result<Parcel, Refusal> {
         let mut request = Reader::with_objects(call.parcel, call.objects);
         let mut reply = Writer::default();
@@ -613,7 +621,7 @@ impl<'a, A: App> Facades<'a, A> {
         match (call.node, call.code) {
             (NOTIFICATION_NODE, code) if channels::known(code) => {
                 self.channels
-                    .answer(call, package, &mut request, &mut reply)?;
+                    .answer(call, package, &mut request, &mut reply, present)?;
             }
             (APP_OPS_NODE, _) => app_ops::answer(call, package, &mut request, &mut reply)?,
             (SHORTCUT_NODE, _) => shortcuts::answer(call, package, &mut request, &mut reply)?,
@@ -788,7 +796,7 @@ impl<'a, A: App> Facades<'a, A> {
         package: &str,
         settings: Option<&SettingsAuthority>,
         call: &Call<'_>,
-        present: impl FnOnce(ToastAction<'_>) -> io::Result<bool>,
+        present: impl FnMut(ToastAction<'_>) -> io::Result<bool>,
     ) -> Parcel {
         if self.reply_flags(call.node, call.code) == STATUS_CODE {
             eprintln!(

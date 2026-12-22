@@ -1527,6 +1527,12 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                 Err(error) => return Err(error),
             }
         }
+        while let Some(reply) = match &mut self.start.actions {
+            Some(actions) => actions.reply()?,
+            None => None,
+        } {
+            self.notice_answered(reply);
+        }
         let choice = match &mut self.start.actions {
             Some(actions) => actions.selection()?,
             None => None,
@@ -1595,6 +1601,7 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                     finish: drain.reader.as_fd(),
                     deadline,
                     choice: self.start.actions.as_ref().and_then(|a| a.pending()),
+                    notices: self.start.actions.as_ref().and_then(|a| a.notices()),
                     storage: self.storage.map(|lease| lease.signal()),
                 },
                 (None, Some(limit)) => HostEvent::DisconnectUntil(drain.reader.as_fd(), limit),
@@ -1679,6 +1686,14 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                                 actions.toast(text, long)
                             }
                             (Some(actions), facades::ToastAction::Hide) => actions.hide_toast(),
+                            (Some(actions), facades::ToastAction::Notify(id, notice, alert)) => {
+                                let buttons = notice.actions.iter().map(|(title, _)| title);
+                                let texts = [&notice.title, &notice.text];
+                                actions.notify(id, alert, notice.sticky(), texts, buttons)
+                            }
+                            (Some(actions), facades::ToastAction::Withdraw(id)) => {
+                                actions.withdraw(id)
+                            }
                             _ => Ok(false),
                         },
                     );

@@ -864,7 +864,7 @@ fn receive_parcel(
                         FILES
                             .lock()
                             .unwrap_or_else(|e| e.into_inner())
-                            .publish_document(native)
+                            .publish_document(native, parcel.parcel.write_only)
                             .map_err(|_| Pending("invalid document descriptor"))?
                     } else if let Some(kind) = parcel.parcel.region {
                         let region = match kind {

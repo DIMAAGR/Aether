@@ -36,6 +36,7 @@ parser.add_argument("--permission", choices=("allow", "deny"), help="answers eve
 parser.add_argument("--decide", nargs=2, metavar=("ANSWER", "PERMISSION"), help="choice recorded before the first launch, as in Aether Settings")
 parser.add_argument("--save", type=Path, help="file that answers the save panel")
 parser.add_argument("--again", type=Path, help="script of every launch after the first")
+parser.add_argument("--launcher", action="store_true", help="speak to the Core as the launcher of the app, so the log has its lines")
 parser.add_argument("--launches", type=int, default=1)
 parser.add_argument("--idle", type=float, default=20)
 parser.add_argument("--patience", type=float, default=1800, help="seconds to wait for an idle Mac")
@@ -55,6 +56,8 @@ with tempfile.TemporaryDirectory(prefix="aether-flow-") as tmp:
     if args.decide:
         subprocess.run([args.cli.resolve(), "permission", args.decide[0], app.stem, args.decide[1]], env=env, check=True, capture_output=True, timeout=60)
     env["AETHER_APP_SCRIPT"] = str(args.script.resolve())
+    if args.launcher:
+        env["AETHER_LAUNCHER_PACKAGE"] = app.stem
     if args.language:
         env["AETHER_AUDIT_LANGUAGE"] = args.language
     if args.permission:

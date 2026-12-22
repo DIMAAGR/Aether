@@ -1,15 +1,17 @@
 //! The notification channels of the app, kept for the session, with the
 //! rules of r1 `PreferencesHelper`. The user decides whether the app may post
-//! (`POST_NOTIFICATIONS`). The Mac has no place to show one yet, so none is
-//! posted or active either way, and the log says which.
-use super::*;
+//! (`POST_NOTIFICATIONS`). What it posts goes to the Notification Center of
+//! the Mac through the launcher of the app. The app is not told what is
+//! active: that needs the whole `Notification` back.
+use super::{notification::Notice, *};
+use crate::platforms::window_actions::Reply;
 use std::{
     collections::BTreeMap,
     time::{SystemTime, UNIX_EPOCH},
 };
 
 const CANCEL_ALL: u32 = 1;
-const ENQUEUE: u32 = 7;
+pub(crate) const ENQUEUE: u32 = 7;
 const CANCEL_WITH_TAG: u32 = 8;
 const ENABLED_FOR_PACKAGE: u32 = 19;
 pub(super) const ENABLED: u32 = 20;
@@ -34,12 +36,19 @@ const MAX_CHANNELS: usize = 5000;
 const MAX_GROUPS: usize = 6000;
 /// r1 hands a longer list over through a binder, which is not modelled.
 const MAX_REPLY: usize = 128 * 1024;
+/// `NotificationManagerService.MAX_PACKAGE_NOTIFICATIONS`.
+const MAX_ACTIVE: usize = 50;
+/// `IMPORTANCE_DEFAULT`: from here on a notification makes itself noticed.
+const NOTICEABLE: i32 = 3;
 
 #[derive(Default)]
 pub(super) struct Channels {
     pub(super) allowed: bool,
     channels: BTreeMap<String, Channel>,
     groups: BTreeMap<String, Group>,
+    /// By tag and id. The number names it to the Mac and is never reused.
+    active: BTreeMap<(Option<String>, i32), (u64, Notice)>,
+    numbered: u64,
 }
 
 /// `NotificationChannel.writeToParcel`, in its order. The session neither
@@ -117,16 +126,18 @@ fn size(request: &mut Reader<'_>) -> io::Result<usize> {
     usize::try_from(request.i32()?).map_err(|_| invalid())
 }
 
-fn skip_alerts(request: &mut Reader<'_>) -> io::Result<()> {
+pub(super) fn skip_sound(request: &mut Reader<'_>) -> io::Result<()> {
     match request.i32()? {
-        0 => {}
+        0 => Ok(()),
         // A string, opaque or hierarchical Uri. r1 writes each as its kind
         // and its text.
-        1 if (1..=3).contains(&request.i32()?) => {
-            request.string8()?.ok_or_else(invalid)?;
-        }
-        _ => return Err(io::ErrorKind::Unsupported.into()),
+        1 if (1..=3).contains(&request.i32()?) => request.string8()?.ok_or_else(invalid).map(drop),
+        _ => Err(io::ErrorKind::Unsupported.into()),
     }
+}
+
+fn skip_alerts(request: &mut Reader<'_>) -> io::Result<()> {
+    skip_sound(request)?;
     request.i32()?; // lights
     let pattern = request.i32()?;
     if pattern != -1 {
@@ -152,7 +163,7 @@ fn skip_alerts(request: &mut Reader<'_>) -> io::Result<()> {
     Ok(())
 }
 
-fn skip_audio(request: &mut Reader<'_>) -> io::Result<()> {
+pub(super) fn skip_attributes(request: &mut Reader<'_>) -> io::Result<()> {
     if request.i32()? != 0 {
         // Usage, content type, source, flags and how the tags are written.
         for _ in 0..4 {
@@ -168,6 +179,11 @@ fn skip_audio(request: &mut Reader<'_>) -> io::Result<()> {
             return Err(io::ErrorKind::Unsupported.into());
         }
     }
+    Ok(())
+}
+
+fn skip_audio(request: &mut Reader<'_>) -> io::Result<()> {
+    skip_attributes(request)?;
     request.i32().map(drop) // light color
 }
 
@@ -299,24 +315,14 @@ impl Channels {
         package: &str,
         request: &mut Reader<'_>,
         reply: &mut Writer,
+        mut present: impl FnMut(ToastAction<'_>) -> io::Result<bool>,
     ) -> Result<(), Refusal> {
         let outside = || Refusal::Exception(EX_SECURITY, "notification outside session".into());
         if request.string().map_err(malformed)? != package {
             return Err(outside());
         }
         if call.code == ENQUEUE {
-            // The Notification is not read. r1 drops it too, without telling
-            // the app, when the user has not granted its notifications.
-            eprintln!(
-                "notification: not posted, {} uid={}",
-                if self.allowed {
-                    "Aether shows none yet"
-                } else {
-                    "notifications are off"
-                },
-                call.uid
-            );
-            return Ok(());
+            return self.enqueue(call, package, request, present);
         }
         if !call.objects.is_empty() {
             return Err(malformed(invalid()));
@@ -332,12 +338,24 @@ impl Channels {
             Err(error) => Err(malformed(error)),
         };
         match call.code {
-            CANCEL_ALL => user(request)?,
+            CANCEL_ALL => {
+                user(request)?;
+                self.active.retain(|_, (number, notice)| {
+                    let kept = notice.flags & notification::FOREGROUND_SERVICE != 0;
+                    if !kept {
+                        withdraw(&mut present, *number);
+                    }
+                    kept
+                });
+            }
             CANCEL_WITH_TAG => {
                 other(request)?;
-                request.nullable_string().map_err(malformed)?; // tag
-                request.i32().map_err(malformed)?; // id
+                let tag = request.nullable_string().map_err(malformed)?;
+                let id = request.i32().map_err(malformed)?;
                 user(request)?;
+                if let Some((number, _)) = self.active.remove(&(tag, id)) {
+                    withdraw(&mut present, number);
+                }
             }
             ENABLED_FOR_PACKAGE => {
                 if u32::try_from(request.i32().map_err(malformed)?).ok() != Some(call.uid) {
@@ -430,6 +448,114 @@ impl Channels {
             return Err(unanswered("notification channel list too long"));
         }
         Ok(())
+    }
+
+    /// `NotificationManagerService.enqueueNotificationInternal`. As in r1, a
+    /// notification that is not shown is no error for the app.
+    fn enqueue(
+        &mut self,
+        call: &Call<'_>,
+        package: &str,
+        request: &mut Reader<'_>,
+        mut present: impl FnMut(ToastAction<'_>) -> io::Result<bool>,
+    ) -> Result<(), Refusal> {
+        let outside = || Refusal::Exception(EX_SECURITY, "notification outside session".into());
+        // The calling package may differ from the one it posts for.
+        let caller = request.nullable_string().map_err(malformed)?;
+        let user = call
+            .parcel
+            .last_chunk()
+            .map(|word| i32::from_le_bytes(*word));
+        if caller.as_deref() != Some(package) || !matches!(user, Some(0 | -2)) {
+            return Err(outside());
+        }
+        let tag = request.nullable_string().map_err(malformed)?;
+        let id = request.i32().map_err(malformed)?;
+        if request.i32().map_err(malformed)? != 1 {
+            return Err(illegal("null notification"));
+        }
+        if !self.allowed {
+            eprintln!("notification: not posted, notifications are off");
+            return Ok(());
+        }
+        let notice = match notification::read(request) {
+            Ok((notice, rest)) => {
+                if let Some(reason) = rest {
+                    eprintln!("notification: id={id} read in part: {reason}");
+                }
+                notice
+            }
+            Err(reason) => {
+                eprintln!("notification: id={id} not shown, unknown form: {reason}");
+                return Ok(());
+            }
+        };
+        let channel = notice.channel.as_ref().map(|id| {
+            self.channels
+                .get(id)
+                .filter(|channel| channel.deleted == 0)
+                .map(|channel| channel.importance)
+        });
+        let importance = match channel {
+            Some(Some(importance)) => importance,
+            // The app named a channel it never created.
+            Some(None) => {
+                eprintln!("notification: id={id} not posted, no such channel");
+                return Ok(());
+            }
+            None => NOTICEABLE - 1,
+        };
+        if importance <= 0 {
+            return Ok(());
+        }
+        let key = (tag, id);
+        let old = self.active.get(&key);
+        if old.is_none() && self.active.len() >= MAX_ACTIVE {
+            eprintln!("notification: id={id} not posted, {MAX_ACTIVE} are active");
+            return Ok(());
+        }
+        let alert = importance >= NOTICEABLE && (old.is_none() || !notice.alerts_once());
+        let same = old.is_some_and(|(_, old)| *old == notice);
+        let number = old.map(|(number, _)| *number).unwrap_or_else(|| {
+            self.numbered += 1;
+            self.numbered
+        });
+        // A notification without a text has nothing to say on the Mac.
+        if (alert || !same) && !(notice.title.is_empty() && notice.text.is_empty()) {
+            match present(ToastAction::Notify(number, &notice, alert)) {
+                Ok(true) => eprintln!("notification: posted id={id} number={number} alert={alert}"),
+                Ok(false) => eprintln!("notification: id={id} not shown, no launcher of the app"),
+                Err(error) => eprintln!("notification: id={id} not shown: {error}"),
+            }
+        }
+        self.active.insert(key, (number, notice));
+        Ok(())
+    }
+
+    /// `NotificationManagerService.onNotificationClick`, `onNotificationClear`
+    /// and `onNotificationActionClick`. The Mac has already taken away the
+    /// one that was tapped or dismissed.
+    pub(super) fn answered(&mut self, reply: Reply) -> Option<u64> {
+        let (Reply::Tapped(number) | Reply::Dismissed(number) | Reply::Button(number, _)) = reply;
+        let key = (self.active.iter())
+            .find(|(_, (live, _))| *live == number)
+            .map(|(key, _)| key.clone())?;
+        let (_, notice) = &self.active[&key];
+        let (node, gone) = match reply {
+            Reply::Tapped(_) => (
+                notice.content,
+                notice.flags & notification::AUTO_CANCEL != 0,
+            ),
+            Reply::Dismissed(_) => (notice.delete, true),
+            Reply::Button(_, at) => (
+                notice.actions.get(usize::from(at)).map(|(_, node)| *node),
+                false,
+            ),
+        };
+        if gone {
+            self.active.remove(&key);
+        }
+        node
     }
 
     fn live(&self) -> impl Iterator<Item = &Channel> {
@@ -531,6 +657,12 @@ impl Channels {
         writer.i32(1).string(SLICE);
         write_slice(writer, CHANNEL, &members, |channel, w| channel.write(w));
         writer.i32(group.blocked).i32(group.locked_fields);
+    }
+}
+
+fn withdraw(present: &mut impl FnMut(ToastAction<'_>) -> io::Result<bool>, number: u64) {
+    if let Err(error) = present(ToastAction::Withdraw(number)) {
+        eprintln!("notification: number={number} not withdrawn: {error}");
     }
 }
 

@@ -1116,15 +1116,20 @@ impl Descriptors {
     }
 
     /// A file of the host that the user chose. The guest sees the access of
-    /// that open, which the kernel of the host enforces as well.
-    pub(super) fn publish_document(&mut self, file: File) -> std::io::Result<Option<i32>> {
+    /// that open, which the kernel of the host enforces as well, or writing
+    /// alone.
+    pub(super) fn publish_document(
+        &mut self,
+        file: File,
+        write_only: bool,
+    ) -> std::io::Result<Option<i32>> {
         let flags = crate::platforms::fd_events::status_flags(file.as_fd())?;
         let fd = self
             .publish_transferred(vec![file], true)
             .and_then(|fds| fds.first().copied());
         if let Some(entry) = fd.and_then(|fd| self.opened.get_mut(&fd)) {
             const O_APPEND: u32 = 0o2000;
-            entry.status_flags |= flags.access;
+            entry.status_flags |= if write_only { 1 } else { flags.access };
             if flags.append {
                 entry.status_flags |= O_APPEND;
             }
@@ -2041,6 +2046,22 @@ mod tests {
         assert_eq!(ds.read(fd, &mut data, None, |_| true), Ok(0));
         assert_eq!(ds.open(b"/dev/null", 2), Ok(-13));
         assert_eq!(ds.close(fd), 0);
+    }
+
+    #[test]
+    fn a_document_open_for_writing_alone_does_not_read() {
+        let path = std::env::temp_dir().join(format!("write-only-{}", std::process::id()));
+        std::fs::write(&path, b"text").unwrap();
+        for (write_only, expected) in [(true, -EBADF), (false, 4)] {
+            let file = File::options().read(true).write(true).open(&path).unwrap();
+            let mut ds = Descriptors::new();
+            let fd = ds.publish_document(file, write_only).unwrap().unwrap();
+            assert_eq!(ds.opened[&fd].status_flags & 3, 2 - u32::from(write_only));
+            assert!(ds.writable_document(fd).is_some());
+            let read = ds.read(fd, &mut [0; 8], None, |_| true).unwrap();
+            assert_eq!(read, expected);
+        }
+        std::fs::remove_file(path).unwrap();
     }
 
     #[test]

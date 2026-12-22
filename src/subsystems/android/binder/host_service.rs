@@ -27,6 +27,8 @@ pub(crate) enum HostEvent<'a> {
         display: std::os::fd::BorrowedFd<'a>,
         finish: std::os::fd::BorrowedFd<'a>,
         choice: Option<std::os::fd::BorrowedFd<'a>>,
+        /// What the user did with a notification of the app.
+        notices: Option<std::os::fd::BorrowedFd<'a>>,
         storage: Option<std::os::fd::BorrowedFd<'a>>,
         deadline: Option<Instant>,
     },

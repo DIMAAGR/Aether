@@ -2,6 +2,7 @@ use super::*;
 use std::{
     fs,
     io::{Read as _, Write as _},
+    os::fd::AsFd,
     sync::Mutex,
 };
 
@@ -108,7 +109,11 @@ fn only_the_chosen_file_opens_and_only_with_the_granted_access() {
     for (mode, expected) in [("wt", "new"), ("wa", "newnew"), ("rw", "newnew")] {
         let (status, reply) = open(&mut documents, &both, mode);
         assert_eq!(status, 0);
-        (&**reply.file.as_ref().unwrap()).write_all(b"new").unwrap();
+        assert_eq!(reply.write_only, mode != "rw", "{mode}");
+        let file = &**reply.file.as_ref().unwrap();
+        let flags = crate::platforms::fd_events::status_flags(file.as_fd()).unwrap();
+        assert_eq!(flags.access, 2, "{mode}");
+        { file }.write_all(b"new").unwrap();
         assert_eq!(
             fs::read_to_string(folder.0.join("b.json")).unwrap(),
             expected

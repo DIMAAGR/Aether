@@ -51,11 +51,13 @@ fn host_ready(signal: std::os::fd::BorrowedFd<'_>, host: HostEvent<'_>) -> std::
             finish,
             storage,
             choice,
+            notices,
             deadline,
         } => {
             extra[0] = Some(finish);
             extra[1] = storage;
             extra[2] = choice;
+            extra[3] = notices;
             (display, true, deadline)
         }
     };
@@ -115,6 +117,7 @@ fn native_event_and_broker_close_remain_observable_together() {
         finish: host.as_fd(),
         storage: Some(grant.as_fd()),
         choice: None,
+        notices: None,
         deadline,
     };
     assert!(host_ready(signal.as_fd(), event(Some(std::time::Instant::now()))).unwrap());
@@ -1027,10 +1030,16 @@ impl Authority {
         }
         if matches!(target.principal, FixturePrincipal::HostedActivity(_))
             // Notification tokens and callbacks must originate at the
-            // calling endpoint, before transfer turns both into handles.
+            // calling endpoint, before transfer turns both into handles. A
+            // Notification also brings back the PendingIntents of the target.
             && ((node.binder == ACTIVITY_MANAGER_NODE && code == PUBLISH_CONTENT_PROVIDERS)
                 || node.binder == crate::android::facades::NOTIFICATION_NODE)
-            && !parcel.exports_only_local_binders()
+            && !parcel.offsets.iter().all(|&offset| {
+                parcel.local_export(offset)
+                    || (node.binder == crate::android::facades::NOTIFICATION_NODE
+                        && code == crate::android::facades::ENQUEUE_NOTIFICATION
+                        && parcel.returns(offset, endpoint, &target))
+            })
         {
             return Err(ErrorKind::PermissionDenied.into());
         }

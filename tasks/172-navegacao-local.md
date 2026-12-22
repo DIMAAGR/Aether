@@ -542,6 +542,31 @@ O teste do driver contra o provedor real cobre a escolha padrão do `GLSurfaceVi
 
 Suíte: 1144 aprovados, 1 falha e 24 ignorados (`run-20261222-114413.qltqurXr`). A falha, `the_counter_adds_lays_out_draws_and_removes_its_window`, espera o fim de um canal e recebeu `WouldBlock`. Repetida, passou em 100 de 100 isolada e em 4 de 4 na biblioteca inteira. Hipótese: um processo criado por outro teste em paralelo herda o descritor. Vai para a tarefa dos testes intermitentes. Clippy limpo em `keystore` e `counter-audit`. M00 não repetida.
 
+### Sétima parte · build 118
+
+| Problema | Causa | Correção |
+| --- | --- | --- |
+| Exportar ou fazer backup derrubava Unitto, Calendar, Fossify Clock e Clock You, com o arquivo vazio | O app abre o arquivo só para escrita. O macOS nega `fstat` a um processo confinado que segura um descritor assim, e o canal Binder caía. O Notes abre para leitura e escrita e não sofria | O anfitrião abre o documento para leitura e escrita, e o convidado continua vendo só escrita. Ler devolve `EBADF` |
+| Gráfico do Calculator++ caía depois do primeiro quadro | Limite de 64 MiB para superfícies gráficas de uma sessão | Limite de 160 MiB |
+| Clock You e File Manager fechavam ao abrir telas de acesso especial | `ActivityNotFoundException` para ações dos Ajustes sem tela no Aether | Mais ações levam ao Aether Settings ou são aceitas, com o pacote conferido |
+| `FileProvider` não achava os próprios metadados no Converter NOW | `resolveContentProvider` sem resposta | Respondido para os provedores do próprio app. Outras autoridades seguem recusadas |
+
+| App | Conferido em sessão real | Evidência |
+| --- | --- | --- |
+| Calculator++ | O gráfico desenha os eixos, move e muda a escala. Nenhuma curva foi traçada neste roteiro | activity-da3a007ec4ef436fde3f9541e66dda3c |
+| Unitto | Backup com ajustes e banco, zip íntegro | activity-1c9da6c77fded6a1cac0e6fdd3554ba2 |
+| Calendar | Exporta eventos em `.ics` | activity-73da2bf8c4c67d4c91a94ef4f7773afe |
+| Clock You | Passa pela introdução de permissões com tela cheia e bateria | activity-520814b2a93bafe75c7bcf37a1f61aa7 |
+| Fossify Clock | Temporizador publica a notificação ao zerar ([AET-185](185-notificacoes-macos.md)) | activity-dd44c843a6fc4fec5eb35bf673177692 |
+| Fossify Clock | Exporta alarmes e temporizadores | activity-5fb3f872e0bbe6ee2be32d646ddabb08 |
+
+**Clock You sem prova da exportação.** A sessão caiu no segundo toque da introdução, antes de chegar à exportação, com `domínio: not connected` e nenhuma causa no log (activity-1b8bc36db2e312f8011fed2e17ff03e3, Mac em swap). O mesmo caminho tinha passado em activity-520814b2a93bafe75c7bcf37a1f61aa7. Repetição pendente.
+**O Unitto já tinha Perfect quando o backup dele falhava.** A bateria do build 116 não cobria esse fluxo. O erro foi achado na conferência por função para o site e está corrigido.
+
+**Em aberto.** File Manager aceita o pedido de acesso, mas o armazenamento compartilhado não existe. A exportação do Converter NOW ainda não foi repetida. O gráfico usa `Process.sendSignal`, sem registro nativo no worker.
+
+Suíte: 1151 aprovados, 2 falhas e 24 ignorados (`run-20261222-150125.Q59F8WhY`). As falhas, `failed_handoff_preserves_the_committed_component_use_boundary` e `requests_reach_only_a_live_session_and_leave_nothing`, passaram 40 de 40 isoladas. A biblioteca inteira, repetida, falhou num teste em 4 de 6 rodadas, cada vez entre três testes diferentes. Alternando no mesmo binário, passou 7 de 7 com os testes novos e 4 de 7 sem eles, logo não vêm deles. Hipótese, a mesma do build 117: um processo criado por outro teste herda o descritor. A taxa subiu com o Mac carregado e a correção segue na tarefa dos testes intermitentes. A primeira tentativa da suíte parou com o disco cheio e não conta. Clippy limpo em `keystore` e `counter-audit`, compilação sem recursos e `cargo fmt` sem erros. MSRV, M00 e regressão integral não rodaram.
+
 ## Infraestrutura · fechamento coberto com diálogo e troca de Activity (22/12/2026)
 
 Fecha a parte que o plano de 21/12 deixou sem prova. O [roteiro](evidencias/172/covered_transitions.py) cobre a janela da calculadora Fossify 1.4.0 com outra opaca, que não toma o foco, e segue tocando por baixo: menu abre, menu fecha, menu já aberto, Activity começa, Activity termina e fechamento logo após a troca. Cada caso tem um controle descoberto.

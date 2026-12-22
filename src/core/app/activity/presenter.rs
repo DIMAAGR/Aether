@@ -4,7 +4,10 @@ use super::*;
 use crate::platforms::session_control::{Request, SessionControl};
 #[cfg(feature = "counter-audit")]
 use std::os::unix::fs::DirBuilderExt;
-use std::{os::fd::AsFd, time::Instant};
+use std::{
+    os::{fd::AsFd, unix::net::UnixDatagram},
+    time::Instant,
+};
 
 fn title(app: AdmittedApp) -> String {
     if let Some(fixture) = app.fixture() {
@@ -18,7 +21,7 @@ fn title(app: AdmittedApp) -> String {
 
 fn command(
     frames: UnixStream,
-    actions: std::os::unix::net::UnixDatagram,
+    actions: UnixDatagram,
     pid: u32,
     app: AdmittedApp,
     hold: Window<'_>,
@@ -131,6 +134,9 @@ fn control(packet: &[u8; 13], pid: u32, presented: bool) -> io::Result<Control> 
 struct Orders {
     session: SessionControl,
     launcher: Option<File>,
+    /// An answer to a notification that has not arrived whole.
+    partial: Vec<u8>,
+    notices: Option<UnixDatagram>,
     window: Option<File>,
     /// The launcher waits for the first frame to be told on standard output.
     announce: bool,
@@ -143,6 +149,7 @@ impl Orders {
     fn new(
         session: SessionControl,
         launcher: Option<File>,
+        notices: Option<UnixDatagram>,
         announce: bool,
     ) -> io::Result<(Self, File)> {
         let [read, write] = fd_events::pipe(true).map_err(io::Error::from)?;
@@ -150,6 +157,8 @@ impl Orders {
         let orders = Self {
             session,
             launcher,
+            partial: Vec::new(),
+            notices,
             window: Some(write.into()),
             announce,
         };
@@ -170,12 +179,17 @@ impl Orders {
             self.session.request()?
         } else if let Some(launcher) = &mut self.launcher {
             let mut bytes = [0; 64];
-            match launcher.read(&mut bytes) {
-                Err(e) if e.kind() == io::ErrorKind::Interrupted => None,
-                Ok(count) if count > 0 && bytes[..count].iter().all(|b| *b == 1) => {
-                    Some(Request::Show)
+            let shows = match launcher.read(&mut bytes) {
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => return Ok(false),
+                Ok(count) if count > 0 => {
+                    self.partial.extend_from_slice(&bytes[..count]);
+                    answers(&mut self.partial, self.notices.as_ref())
                 }
-                _ => {
+                _ => None,
+            };
+            match shows {
+                Some(show) => show.then_some(Request::Show),
+                None => {
                     queue.forget(launcher.as_fd());
                     self.launcher = None;
                     Some(Request::Close)
@@ -200,6 +214,56 @@ impl Orders {
         }
         Ok(false)
     }
+}
+
+/// Take the whole requests of the launcher out of `bytes`: 1 asks for the
+/// window, 2 comes before the answer to a notification. Tells whether the
+/// window was asked for, or `None` for anything else.
+fn answers(bytes: &mut Vec<u8>, notices: Option<&UnixDatagram>) -> Option<bool> {
+    use crate::platforms::window_actions::Reply;
+    let (mut show, mut at) = (false, 0);
+    while let Some(kind) = bytes.get(at) {
+        at += match kind {
+            1 => {
+                show = true;
+                1
+            }
+            2 => {
+                let Some(answer) = bytes.get(at + 1..at + 1 + Reply::SIZE) else {
+                    break;
+                };
+                Reply::decode(answer)?;
+                // The activity may be leaving. Nothing waits for this.
+                if let Some(notices) = notices {
+                    let _ = notices.send(answer);
+                }
+                1 + Reply::SIZE
+            }
+            _ => return None,
+        };
+    }
+    bytes.drain(..at);
+    Some(show)
+}
+
+#[test]
+fn launcher_requests_are_whole_and_known() -> io::Result<()> {
+    let (window, activity) = UnixDatagram::pair()?;
+    activity.set_nonblocking(true)?;
+    let mut bytes = vec![1, 2, 0, 0, 0];
+    assert_eq!(answers(&mut bytes, Some(&window)), Some(true));
+    assert_eq!(bytes, [2, 0, 0, 0], "the rest is still to come");
+    let mut answer = [0; 16];
+    assert!(activity.recv(&mut answer).is_err());
+    bytes.extend([0, 0, 0, 0, 7, 2]);
+    assert_eq!(answers(&mut bytes, Some(&window)), Some(false));
+    assert!(bytes.is_empty());
+    assert_eq!(activity.recv(&mut answer)?, 9);
+    assert_eq!(answer[..9], [0, 0, 0, 0, 0, 0, 0, 7, 2]);
+    for wrong in [vec![3], vec![1, 0], vec![2, 0, 0, 0, 0, 0, 0, 0, 7, 9]] {
+        assert_eq!(answers(&mut wrong.clone(), None), None, "{wrong:?}");
+    }
+    Ok(())
 }
 
 fn observe(
@@ -335,14 +399,15 @@ pub(in super::super::super) fn show(
     let timeout = session.drain_timeout;
     #[cfg(feature = "counter-audit")]
     let evidence = session.trace.then_some(logs);
-    let (actions, window_actions) = crate::platforms::window_actions::WindowActions::pair()?;
-    launch.actions = Some(actions);
+    let (mut actions, window_actions) = crate::platforms::window_actions::WindowActions::pair()?;
     let launcher = std::env::var("AETHER_LAUNCHER_PACKAGE").as_deref() == Ok(app.package());
+    let notices = launcher.then(|| actions.launched()).transpose()?;
+    launch.actions = Some(actions);
     // Only the launcher of this app hands over its private pipe.
     let pipe = (launcher && std::env::var("AETHER_LAUNCHER_CONTROL").as_deref() == Ok("1"))
         .then(|| io::stdin().as_fd().try_clone_to_owned().map(File::from))
         .transpose()?;
-    let (mut orders, window_orders) = Orders::new(control, pipe, launcher)?;
+    let (mut orders, window_orders) = Orders::new(control, pipe, notices, launcher)?;
     let (frames, endpoint) = UnixStream::pair()?;
     let (events, control) = UnixStream::pair()?;
     let result = std::thread::scope(|scope| {
@@ -527,7 +592,7 @@ mod tests {
         let path = std::env::temp_dir().join(format!("orders-{:x}", u128::from_ne_bytes(id)));
         std::fs::create_dir(&path)?;
         let session = SessionControl::open(&File::open(&path)?)?;
-        Ok(Orders::new(session, None, false)?.0)
+        Ok(Orders::new(session, None, None, false)?.0)
     }
 
     fn guest_log() -> io::Result<(diagnostics::Scratch, File, File, diagnostics::GuestLog)> {
@@ -643,6 +708,7 @@ mod tests {
             let (mut orders, window) = Orders::new(
                 SessionControl::open(&directory)?,
                 Some(File::from(read)),
+                None,
                 false,
             )?;
             let queue = fd_events::ReadQueue::new()?;

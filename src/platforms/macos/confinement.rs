@@ -292,8 +292,26 @@ mod tests {
             use crate::platforms::memory::file;
             let backing = file::temporary_directory().unwrap().join("aether-vm.");
             profile.prefix(&backing).unwrap();
+            let documents = [(true, false), (true, true), (false, true)].map(|(read, write)| {
+                (std::fs::File::options().read(read).write(write))
+                    .open(dir.join("outside"))
+                    .unwrap()
+            });
             let spent = apply(profile.text()).unwrap();
             assert!(spent < Duration::from_secs(2));
+            // A document the user chose arrives already open.
+            for document in documents {
+                use crate::platforms::{fd_events, unix_rights};
+                use std::os::fd::AsFd;
+                let access = fd_events::status_flags(document.as_fd()).unwrap().access;
+                let (sender, receiver) = std::os::unix::net::UnixStream::pair().unwrap();
+                unix_rights::send_marked_file(sender.as_fd(), &document).unwrap();
+                let received = unix_rights::receive_marked_descriptor(receiver.as_fd())
+                    .unwrap_or_else(|e| panic!("access {access}: {e}"));
+                // Why a document never travels open for writing alone.
+                let stat = received.metadata().map(|stat| stat.is_file());
+                assert_eq!(stat.is_ok_and(|file| file), access != 1, "access {access}");
+            }
             // No named object of the host, only an anonymous file.
             let named = file::shared_memory(16384, false).unwrap_err();
             assert_eq!(named.raw_os_error(), Some(libc::EPERM));

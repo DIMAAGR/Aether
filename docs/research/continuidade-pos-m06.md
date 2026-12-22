@@ -3,6 +3,10 @@
 Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](consolidacao-pos-m06.md), AGENTS.md e o estado local do Git. Última revisão em 21/12/2026, Mac ARM64, Android 15, 8 GB. M07 em andamento. O nome do arquivo preserva os links históricos.
 
 
+## Retomada da AET-172 · lote 9, build 118 · 22 dez. 2026
+
+M07 com 4 de 16 aplicativos em Perfect. Salvar arquivo voltou a funcionar nos apps que abrem só para escrita, o gráfico do Calculator++ desenha e o temporizador do Fossify Clock publica a notificação para o launcher. Próximo: ver o banner no Mac pelo launcher instalado ([AET-185](../../tasks/185-notificacoes-macos.md)), registrar `Process.sendSignal`, repetir a exportação do Converter NOW, completar as baterias de Converter NOW, McSweepy, Fossify Clock, Clock You, Calendar e Calculator++, e planejar o armazenamento compartilhado de Markor, Gallery e File Manager. O instalador espera o runtime relocável ([AET-184](../../tasks/184-instalador-publico.md)). Detalhes na [sétima parte da AET-172](../../tasks/172-navegacao-local.md#sétima-parte--build-118).
+
 ## Retomada da AET-172 · lote 9, build 117 · 22 dez. 2026
 
 M07 exige agora 16 aplicativos com Perfect, 4 prontos. Currencies vai para o M11 e Music Player para o M08. Converter NOW e McSweepy passam nos percursos e faltam os demais itens da bateria. Em aberto: ver o gráfico do Calculator++ no app, [notificações no Mac](../../tasks/185-notificacoes-macos.md) (Fossify Clock, Clock You, Calendar), impressão (Notes) e armazenamento compartilhado (Markor, Gallery, File Manager). File Manager encerra ao pedir `MANAGE_ALL_FILES_ACCESS_PERMISSION` (activity-2c7a42f68ceac164c3b33bacd7e92d38). O [instalador público](../../tasks/184-instalador-publico.md) espera o runtime relocável. Detalhes na [sexta parte da AET-172](../../tasks/172-navegacao-local.md#sexta-parte--build-117).

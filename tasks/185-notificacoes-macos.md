@@ -23,7 +23,7 @@ Um app que avisa algo ao usuário precisa aparecer na Central de Notificações 
 ## Decisões propostas
 
 - **Quem publica é o launcher do app**, com `UNUserNotificationCenter`. O macOS mostra o nome e o ícone certos e lista cada app em Ajustes, Notificações. O worker Android não fala com o macOS.
-- **Uma pergunta só.** Quando o app pede `POST_NOTIFICATIONS`, quem pergunta é o macOS. A resposta é gravada no registro da AET-182 e o Aether Settings mostra o estado e leva aos Ajustes do Mac.
+- **Permissão.** A folha do Aether responde ao pedido do app e grava a escolha na AET-182. O macOS pergunta uma vez por app, na primeira notificação. A pergunta única do macOS foi adiada: a resposta dele pode nunca chegar e deixaria o app esperando.
 - **O canal manda.** Importância do canal define se há banner, só a lista ou nada. Notificação contínua de serviço, como a do cronômetro, não gera banner a cada atualização.
 - **Toast continua na janela.** É um aviso curto do próprio app, sem permissão nem histórico. Levá-lo à Central mudaria o contrato. O erro que ele mostra hoje some com a causa corrigida.
 - **Sem launcher**, pela CLI, a notificação não aparece e o log diz isso.
@@ -35,9 +35,9 @@ Um app que avisa algo ao usuário precisa aparecer na Central de Notificações 
 | 1. Entrega ao serviço | política do Binder | `enqueueNotification` com os objetos que o AOSP envia. Outros continuam recusados |
 | 2. Leitura | `facades` | Título, texto, canal, marcas e ações da `Notification`, com limites. Forma desconhecida não derruba o app |
 | 3. Estado | `facades/channels.rs` | Notificações ativas, troca pelo mesmo identificador, cancelamento e limite por pacote |
-| 4. Canal com o launcher | `presenter.rs`, `app_launcher.swift` | Publicar, trocar e retirar. Texto limitado e codificado, sem quebra de linha crua |
+| 4. Canal com o launcher | `window_actions.rs`, `presenter.rs`, `launcher_notices.swift` | Publicar, trocar e retirar. Texto limitado e codificado, sem quebra de linha crua |
 | 5. Toque | launcher e `authority/senders.rs` | Trazer a janela e enviar o `contentIntent`. Ação e dispensa enviam os respectivos intents |
-| 6. Permissão | launcher, `permissions`, Settings | Pergunta única do macOS e estado coerente |
+| 6. Permissão | launcher, `permissions`, Settings | Pergunta do macOS na primeira notificação. Pergunta única adiada |
 
 ## Controles negativos
 
@@ -58,3 +58,15 @@ Um app que avisa algo ao usuário precisa aparecer na Central de Notificações 
 - [ ] Testes, `cargo fmt` e Clippy limpos.
 
 ## Resultados
+
+### Build 118 · 22/12/2026
+
+| Caso | Resultado | Evidência |
+| --- | --- | --- |
+| Temporizador do Fossify Clock chega a zero | Saída 0, sem toast de erro. O Core publicou "Timer", "Time expired" e o botão "Dismiss" para o launcher | activity-dd44c843a6fc4fec5eb35bf673177692 |
+| Resposta do launcher | Toque, dispensa e até três botões voltam ao app. Resposta inválida, repetida ou de notificação retirada não envia nada | testes unitários |
+| App de teste publica pelo macOS | Aceito fora de `/private/tmp`, à espera da permissão. Em `/private/tmp` o macOS recusa (`UNErrorDomain Code=1`) | prova manual |
+
+**Ainda não visto:** o banner de um app Android no Mac, com nome e ícone, e o clique nele. Falta abrir pelo launcher instalado e permitir as notificações. Clock You e Calendar também não publicaram ainda.
+
+**Limites:** a notificação de serviço em primeiro plano (`setServiceForeground`) não vai ao Mac. Imagem, progresso e resposta digitada não aparecem. O som é o do macOS.

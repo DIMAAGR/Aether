@@ -22,6 +22,10 @@ const BAD_PARCEL: i32 = -2;
 const UNSUPPORTED: i32 = -7;
 const SERVICE_SPECIFIC: i32 = -8;
 const NO_RESOURCES: i32 = 1;
+/// r1 has no such limit. Two Activities, a dialog and a SurfaceView of a
+/// full screen, with the three buffers of a queue each, take 124 MiB. Pages
+/// are only taken from the Mac once something draws on them.
+const BUDGET: u64 = 160 << 20;
 const UNSUPPORTED_DESCRIPTOR: i32 = 2;
 
 #[doc(hidden)]
@@ -41,7 +45,7 @@ pub fn serve_with_registration(
     // HOME remains cumulative. Visual applications retain credit until the
     // last producer mapping and compositor reference are both gone.
     binder.run(&mut Allocator {
-        remaining: 64 << 20,
+        remaining: BUDGET,
         outstanding: Vec::new(),
     })
 }

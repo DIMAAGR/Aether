@@ -39,6 +39,7 @@ const QUERY_INTENT_ACTIVITIES: u32 = 30;
 const RESOLVE_SERVICE: u32 = 33;
 const QUERY_INTENT_SERVICES: u32 = 34;
 const QUERY_INTENT_CONTENT_PROVIDERS: u32 = 35;
+const RESOLVE_CONTENT_PROVIDER: u32 = 41;
 const GET_PACKAGES_FOR_UID: u32 = 20;
 const SET_COMPONENT_ENABLED_SETTING: u32 = 86;
 const GET_COMPONENT_ENABLED_SETTING: u32 = 88;
@@ -48,7 +49,8 @@ const GET_SDK_SANDBOX_PACKAGE_NAME: u32 = 145;
 const QUERY_PROPERTY: u32 = 209;
 const PING: u32 = 0x5f50_4e47;
 const INTERFACE: u32 = 0x5f4e_5446;
-const ANSWERED: [u32; 16] = [
+const ANSWERED: [u32; 17] = [
+    RESOLVE_CONTENT_PROVIDER,
     SET_COMPONENT_ENABLED_SETTING,
     GET_COMPONENT_ENABLED_SETTING,
     QUERY_INTENT_ACTIVITIES,
@@ -492,6 +494,38 @@ impl PackageAuthority {
         Ok(reply.bytes)
     }
 
+    /// `resolveContentProvider`, for the providers of the caller's package.
+    /// The absence of any other authority is not proven here.
+    fn own_provider(
+        &self,
+        call: &Call<'_>,
+        request: &mut Reader<'_>,
+        reply: &mut Writer,
+    ) -> Result<(), Refusal> {
+        let authority = request.string().map_err(malformed)?;
+        let flags = request.i64().map_err(malformed)?;
+        let user = request.i32().map_err(malformed)?;
+        finish(request)?;
+        let refused = |error: io::Error| unanswered(error.to_string());
+        let package = (self.packages.iter())
+            .find(|package| package.state.app_id as u32 == call.uid)
+            .filter(|_| user == 0)
+            .ok_or_else(|| unanswered(format!("provider query of uid {}", call.uid)))?;
+        let class = app_info::provider_class(&package.manifest, &authority)
+            .map_err(refused)?
+            .ok_or_else(|| unanswered(format!("authority {authority}")))?;
+        let now = (self.uptime_millis)().map_err(refused)?;
+        let app = (package.application_info(flags & !app_info::GET_URI_PERMISSION_PATTERNS, now))
+            .map_err(refused)?;
+        let provider =
+            app_info::provider_info(&package.manifest, app, &class, flags).map_err(refused)?;
+        reply.i32(i32::from(provider.is_some()));
+        if let Some(provider) = provider {
+            provider.write_to(reply);
+        }
+        Ok(())
+    }
+
     /// `setComponentEnabledSetting` and its getter, for the caller's own
     /// package.
     fn component_setting(
@@ -685,6 +719,9 @@ impl PackageAuthority {
             GET_PACKAGE_INFO | GET_APPLICATION_INFO | GET_ACTIVITY_INFO | GET_SERVICE_INFO
             | GET_PROVIDER_INFO => {
                 return self.info(call, &mut request);
+            }
+            RESOLVE_CONTENT_PROVIDER => {
+                self.own_provider(call, &mut request, &mut reply)?;
             }
             RESOLVE_SERVICE | QUERY_INTENT_SERVICES => {
                 self.own_services(call, &mut request, &mut reply)?;
@@ -1061,6 +1098,7 @@ mod tests {
                         | GET_ACTIVITY_INFO
                         | GET_SERVICE_INFO
                         | GET_PROVIDER_INFO
+                        | RESOLVE_CONTENT_PROVIDER
                         | SET_COMPONENT_ENABLED_SETTING
                         | GET_COMPONENT_ENABLED_SETTING
                         | QUERY_INTENT_CONTENT_PROVIDERS
@@ -1465,6 +1503,27 @@ mod tests {
             Some("org.fossify.math.androidx-startup")
         );
         assert!(!info.component.exported);
+        let mut resolve = |authority: &str, uid| {
+            let mut query = Writer::default();
+            query.interface(DESCRIPTOR).string(authority);
+            query.i64(app_info::GET_META_DATA).i32(0);
+            let reply = owner.answer(&call(RESOLVE_CONTENT_PROVIDER, uid, &query.bytes));
+            reply.bytes.clone()
+        };
+        // The same component, by its authority.
+        assert_eq!(
+            resolve("org.fossify.math.androidx-startup", UID),
+            reply.bytes
+        );
+        for (authority, uid) in [
+            ("org.fossify.math.androidx-startup", UID + 1),
+            ("settings", UID),
+        ] {
+            assert_eq!(
+                exception(&resolve(authority, uid)),
+                EX_UNSUPPORTED_OPERATION
+            );
+        }
         let offered =
             app_info::binding_providers(&owner.packages[0].manifest, &info.component.application)
                 .unwrap()

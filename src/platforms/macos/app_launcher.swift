@@ -1,6 +1,7 @@
 // The launcher owns its Dock presence. Only the existing CLI chooses which
 // installed identities may run and owns the lifetime of Android workers.
 import AppKit
+import UserNotifications
 
 @main
 @MainActor
@@ -15,6 +16,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
     private var quitting = false
     private var outputTask: Task<Void, Never>?
     private var report = CrashReport(package: "Aether")
+    private let notices = Notices()
 
     static func main() {
         let app = NSApplication.shared
@@ -25,6 +27,11 @@ final class Launcher: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        notices.opened = { [weak self] in self?.reopen() }
+        notices.answered = { [weak self] number, action in
+            self?.request([2] + withUnsafeBytes(of: number.bigEndian, Array.init) + [action])
+        }
+        UNUserNotificationCenter.current().delegate = notices
         launch()
     }
 
@@ -75,6 +82,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 await self.outputTask?.value
+                await self.notices.end()
                 self.finish(success ? nil : self.report.message ?? "\(package) encerrou com código \(status).")
             }
         }
@@ -84,6 +92,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
             outputTask = Task { [weak self] in
                 do {
                     for try await line in output.bytes.lines {
+                        if self?.notices.receive(line) == true { continue }
                         self?.report.receive(line)
                         if line == "AETHER_FIRST_FRAME" {
                             self?.loading.end()
@@ -99,12 +108,19 @@ final class Launcher: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
-        guard !quitting, !closing, session.isRunning else { return false }
-        var reopen: UInt8 = 1
+        reopen()
+        return false
+    }
+
+    private func reopen() {
+        request([1])
+    }
+
+    private func request(_ bytes: [UInt8]) {
+        guard !quitting, !closing, session.isRunning else { return }
         let fd = commands.fileHandleForWriting.fileDescriptor
         // A full pipe already contains at least one identical request.
-        while Darwin.write(fd, &reopen, 1) == -1 && errno == EINTR {}
-        return false
+        while Darwin.write(fd, bytes, bytes.count) == -1 && errno == EINTR {}
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {

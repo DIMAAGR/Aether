@@ -95,6 +95,10 @@ pub(crate) struct Parcel {
     pub(crate) input_channel: bool,
     /// A file of the host that the user chose, with the access of its open.
     pub(crate) document: bool,
+    /// The guest opened that document for writing alone. The host opens it for
+    /// reading too, because macOS denies fstat to a confined process that
+    /// holds a write-only descriptor.
+    pub(crate) write_only: bool,
     /// Bitmaps of the sender were left out. Only a facade, which does not
     /// look at pixels, may receive the rest of the request.
     pub(crate) withheld: bool,
@@ -223,6 +227,7 @@ impl Parcel {
             graphics_credit: None,
             input_channel: false,
             document: false,
+            write_only: false,
             withheld: false,
             tube: None,
         }
@@ -321,14 +326,30 @@ impl Parcel {
         self.withheld |= offsets.len() != before;
     }
 
-    pub(super) fn exports_only_local_binders(&self) -> bool {
-        self.offsets.iter().all(|&offset| self.local_export(offset))
-    }
-
     pub(super) fn local_export(&self, offset: u64) -> bool {
         self.bytes
             .get(offset as usize..)
             .is_some_and(|bytes| bytes.starts_with(&TYPE_BINDER.to_le_bytes()))
+    }
+
+    /// A reference of the sender to an object of `recipient`, which gets its
+    /// own object back.
+    pub(super) fn returns(
+        &self,
+        offset: u64,
+        sender: &Endpoint,
+        recipient: &Arc<Endpoint>,
+    ) -> bool {
+        let word = |at: usize| {
+            let at = (offset as usize).checked_add(at)?;
+            let bytes = self.bytes.get(at..at.checked_add(4)?)?;
+            Some(u32::from_le_bytes(bytes.try_into().unwrap()))
+        };
+        word(0) == Some(TYPE_HANDLE)
+            && word(8)
+                .and_then(|handle| sender.object(handle).ok())
+                .and_then(|object| object.owner.upgrade())
+                .is_some_and(|owner| Arc::ptr_eq(&owner, recipient))
     }
 
     pub(crate) fn file_offset(&self) -> io::Result<Option<usize>> {
@@ -1088,12 +1109,13 @@ pub(super) fn read_parcel(mut stream: &UnixStream, flags: u32) -> io::Result<Par
             parcel.input_channel = true;
             Some(Arc::new(file))
         }
-        12 => {
+        12 | 14 => {
             let file = unix_rights::receive_marked_descriptor(stream.as_fd())?;
             if !file.metadata()?.is_file() || parcel.file_offset()?.is_none() {
                 return Err(io::ErrorKind::InvalidData.into());
             }
             parcel.document = true;
+            parcel.write_only = header[1] == 14;
             Some(Arc::new(file))
         }
         13 if parcel.file_offset()?.is_none() => {
@@ -1172,7 +1194,7 @@ pub(super) fn write_parcel(mut stream: impl Write, parcel: &Parcel) -> io::Resul
         if parcel.file.is_none() || parcel.region.is_some() || parcel.tube.is_some() {
             return Err(io::ErrorKind::InvalidInput.into());
         }
-        12
+        if parcel.write_only { 14 } else { 12 }
     } else if parcel.withheld {
         if parcel.file.is_some() || parcel.region.is_some() || parcel.tube.is_some() {
             return Err(io::ErrorKind::InvalidInput.into());
@@ -1381,6 +1403,29 @@ mod tests {
         ));
         assert!(file::readonly_shm(delivered.file.as_deref().unwrap(), 16384).unwrap());
         assert!(delivered.graphics_reader.is_none());
+    }
+
+    /// A guest may ask for writing alone, as `openOutputStream(uri)` does.
+    #[test]
+    fn a_document_travels_in_every_access_mode() {
+        let path = std::env::temp_dir().join(format!("document-{}", std::process::id()));
+        std::fs::write(&path, b"").unwrap();
+        for (write, write_only) in [(false, false), (true, true), (true, false)] {
+            let file = File::options().read(true).write(write).open(&path).unwrap();
+            let mut bytes = vec![0; 12 + OBJECT_SIZE];
+            bytes[4] = 1;
+            bytes[12..16].copy_from_slice(&TYPE_FD.to_le_bytes());
+            let mut msg = Parcel::new(bytes, vec![12]);
+            msg.file = Some(Arc::new(file));
+            msg.document = true;
+            msg.write_only = write_only;
+            let (sender, receiver) = UnixStream::pair().unwrap();
+            write_parcel(&sender, &msg).unwrap();
+            unix_rights::send_marked_file(sender.as_fd(), msg.file.as_ref().unwrap()).unwrap();
+            let delivered = read_parcel(&receiver, 0);
+            assert!(delivered.is_ok_and(|p| p.document && p.write_only == write_only));
+        }
+        std::fs::remove_file(path).unwrap();
     }
 
     #[test]
@@ -1843,6 +1888,23 @@ mod tests {
         assert_eq!(transitions(&owner), Some((0, WEAK)));
     }
     #[test]
+    fn a_forwarded_handle_returns_only_to_its_owner() {
+        let owner = Endpoint::new(1, FixturePrincipal::SystemServer, None);
+        let peer = Endpoint::new(2, FixturePrincipal::Shell, None);
+        let mut parcel = parcel_with(TYPE_BINDER, 64, 128);
+        parcel.transfer(&owner, 5, &peer, |_| Ok(true)).unwrap();
+        assert!(parcel.returns(0, &peer, &owner));
+        assert!(!parcel.returns(0, &peer, &peer));
+        assert!(
+            !parcel.returns(0, &owner, &owner),
+            "a handle of someone else"
+        );
+        assert!(!parcel.returns(4, &peer, &owner) && !parcel.returns(u64::MAX, &peer, &owner));
+        assert!(!parcel_with(TYPE_BINDER, 64, 128).returns(0, &owner, &owner));
+        assert!(!parcel_with(TYPE_FD, 0, 0).returns(0, &peer, &owner));
+    }
+
+    #[test]
     fn local_exports_exclude_forwarded_handles_and_descriptors() {
         let mut parcel = Parcel::new(vec![0; 48], vec![0, 24]);
         parcel.bytes[..4].copy_from_slice(&TYPE_BINDER.to_le_bytes());
@@ -1850,9 +1912,7 @@ mod tests {
             parcel.bytes[24..28].copy_from_slice(&kind.to_le_bytes());
             assert!(parcel.local_export(parcel.offsets[0]));
             assert_eq!(parcel.local_export(parcel.offsets[1]), kind == TYPE_BINDER);
-            assert_eq!(parcel.exports_only_local_binders(), kind == TYPE_BINDER);
         }
-        parcel.offsets[1] = u64::MAX;
-        assert!(!parcel.exports_only_local_binders());
+        assert!(!parcel.local_export(u64::MAX));
     }
 }

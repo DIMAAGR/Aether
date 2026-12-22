@@ -24,6 +24,20 @@ pub(crate) fn provider_info(
     }
 }
 
+/// The class of the provider that declares `authority`.
+pub(crate) fn provider_class(manifest: &Manifest, authority: &str) -> io::Result<Option<String>> {
+    for declaration in declarations(manifest)? {
+        let provider = Element {
+            tag: "provider",
+            attributes: &declaration.attributes,
+        };
+        if provider.string(AUTHORITIES)?.as_deref() == Some(authority) {
+            return Ok(declared_name(manifest, declaration));
+        }
+    }
+    Ok(None)
+}
+
 /// The process receives its own providers, without GET_META_DATA. Only
 /// query flags can request metadata separately after installation. One
 /// declaration outside the profile refuses the binding, never the entry.

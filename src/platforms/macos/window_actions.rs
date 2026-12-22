@@ -39,6 +39,35 @@ pub(crate) enum Choice {
 pub(crate) struct WindowActions {
     socket: Option<UnixDatagram>,
     sheet: Option<Sheet>,
+    /// The launcher of the app reads the standard output of the Core. What
+    /// the user did with a notification comes back here.
+    launcher: Option<UnixDatagram>,
+}
+
+/// What the user did with the notification of this number.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Reply {
+    Tapped(u64),
+    Dismissed(u64),
+    Button(u64, u8),
+}
+
+impl Reply {
+    /// The number, most significant byte first, and the kind.
+    pub(crate) const SIZE: usize = 9;
+
+    pub(crate) fn decode(bytes: &[u8]) -> Option<Self> {
+        let (number, [kind]) = bytes.split_first_chunk::<8>()? else {
+            return None;
+        };
+        let number = u64::from_be_bytes(*number);
+        match kind {
+            0 => Some(Self::Tapped(number)),
+            1 => Some(Self::Dismissed(number)),
+            2..=4 => Some(Self::Button(number, kind - 2)),
+            _ => None,
+        }
+    }
 }
 
 const MAX_TEXT: usize = 4095;
@@ -57,9 +86,64 @@ impl WindowActions {
             Self {
                 socket: Some(owner),
                 sheet: None,
+                launcher: None,
             },
             window,
         ))
+    }
+
+    #[cfg(feature = "keystore")]
+    pub(crate) fn launched(&mut self) -> io::Result<UnixDatagram> {
+        let (owner, launcher) = UnixDatagram::pair()?;
+        owner.set_nonblocking(true)?;
+        launcher.set_nonblocking(true)?;
+        self.launcher = Some(owner);
+        Ok(launcher)
+    }
+
+    pub(crate) fn notices(&self) -> Option<BorrowedFd<'_>> {
+        self.launcher.as_ref().map(AsFd::as_fd)
+    }
+
+    /// The next answer to a notification, if there is one.
+    pub(crate) fn reply(&mut self) -> io::Result<Option<Reply>> {
+        if let Some(launcher) = &self.launcher {
+            let mut bytes = [0; Reply::SIZE + 1];
+            return match launcher.recv(&mut bytes) {
+                Ok(size) => (Reply::decode(&bytes[..size]).map(Some))
+                    .ok_or(io::ErrorKind::InvalidData.into()),
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => Ok(None),
+                Err(e) => Err(e),
+            };
+        }
+        Ok(None)
+    }
+
+    /// Hand a notification to the launcher, which owns the name and the icon
+    /// that the Mac shows. `false` without one.
+    pub(crate) fn notify<'a>(
+        &mut self,
+        id: u64,
+        alert: bool,
+        sticky: bool,
+        texts: [&'a String; 2],
+        buttons: impl Iterator<Item = &'a String>,
+    ) -> io::Result<bool> {
+        self.tell(notice_line(id, alert, sticky, texts, buttons))
+    }
+
+    pub(crate) fn withdraw(&mut self, id: u64) -> io::Result<bool> {
+        self.tell(format!("AETHER_NOTICE_END {id}\n"))
+    }
+
+    fn tell(&self, line: String) -> io::Result<bool> {
+        use io::Write;
+        if self.launcher.is_some() {
+            let mut pipe = io::stdout().lock();
+            pipe.write_all(line.as_bytes())?;
+            pipe.flush()?;
+        }
+        Ok(self.launcher.is_some())
     }
 
     pub(crate) fn open_web(&mut self, url: &str) -> io::Result<bool> {
@@ -220,9 +304,62 @@ impl WindowActions {
     }
 }
 
+/// The app wrote the texts. In hexadecimal none can end the line or start
+/// another one.
+fn notice_line<'a>(
+    id: u64,
+    alert: bool,
+    sticky: bool,
+    texts: [&'a String; 2],
+    buttons: impl Iterator<Item = &'a String>,
+) -> String {
+    use std::fmt::Write;
+    let (alert, sticky) = (u8::from(alert), u8::from(sticky));
+    let mut line = format!("AETHER_NOTICE {id} {alert} {sticky}");
+    for text in texts.into_iter().chain(buttons) {
+        line.push_str(" -");
+        for byte in text.bytes() {
+            let _ = write!(line, "{byte:02x}");
+        }
+    }
+    line.push('\n');
+    line
+}
+
 #[cfg(all(test, feature = "keystore"))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_notice_is_one_line_whatever_the_app_wrote() {
+        let texts = [&"a\nAETHER_NOTICE_END 1".to_owned(), &String::new()];
+        let line = notice_line(7, true, false, texts, ["é".to_owned()].iter());
+        assert_eq!(line.matches('\n').count(), 1);
+        assert!(line.starts_with("AETHER_NOTICE 7 1 0 -610a4145"));
+        assert!(line.ends_with(" - -c3a9\n"));
+        assert!(!WindowActions::pair().unwrap().0.withdraw(1).unwrap());
+    }
+
+    #[test]
+    fn an_answer_to_a_notice_is_nine_known_bytes() -> io::Result<()> {
+        let (mut actions, _window) = WindowActions::pair()?;
+        assert!(actions.reply()?.is_none() && actions.notices().is_none());
+        let launcher = actions.launched()?;
+        assert!(actions.reply()?.is_none() && actions.notices().is_some());
+        for (kind, expected) in [
+            (0, Reply::Tapped(258)),
+            (1, Reply::Dismissed(258)),
+            (4, Reply::Button(258, 2)),
+        ] {
+            launcher.send(&[0, 0, 0, 0, 0, 0, 1, 2, kind])?;
+            assert_eq!(actions.reply()?, Some(expected));
+        }
+        for wrong in [&[0; 8][..], &[0; 10], &[0, 0, 0, 0, 0, 0, 1, 2, 5]] {
+            launcher.send(wrong)?;
+            assert!(actions.reply().is_err(), "{wrong:?}");
+        }
+        Ok(())
+    }
 
     #[test]
     fn sheet_receipts_are_exclusive_and_cancellation_releases_the_channel() -> io::Result<()> {

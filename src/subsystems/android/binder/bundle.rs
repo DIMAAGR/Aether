@@ -87,6 +87,60 @@ pub(crate) fn envelope<'a>(request: &mut Reader<'a>) -> io::Result<Option<&'a [u
     Ok(Some(data))
 }
 
+/// The texts at the start of a Bundle body, up to the first value of a type
+/// without a known length. Never an error: the rest is only not told.
+pub(crate) fn legible(data: &[u8]) -> Vec<(String, String)> {
+    let mut texts = Vec::new();
+    let mut body = Reader::new(data.get(4..).unwrap_or_default());
+    let mut entry = |texts: &mut Vec<(String, String)>| -> io::Result<()> {
+        let key = body.string()?;
+        let words = match body.i32()? {
+            VAL_NULL => 0,
+            VAL_STRING => {
+                texts.extend(body.nullable_string()?.map(|text| (key, text)));
+                0
+            }
+            VAL_CHARSEQUENCE => {
+                let kind = body.i32()?;
+                if !matches!(kind, 0 | 1) {
+                    return Err(invalid());
+                }
+                let text = body.string8()?;
+                let written = text.is_some();
+                texts.extend(text.map(|text| (key, text)));
+                // The spans of a styled text have no length.
+                if kind == 0 && written && body.i32()? != 0 {
+                    return Err(ErrorKind::Unsupported.into());
+                }
+                0
+            }
+            // Integer, short, float, boolean, byte and char.
+            1 | 5 | 7 | 9 | 20 | 29 => 1,
+            // Long and double.
+            6 | 8 => 2,
+            // `Parcel.isLengthPrefixed`.
+            2 | 4 | 11 | 12 | 16 | 17 | 21 => {
+                let length = usize::try_from(body.i32()?).map_err(|_| invalid())?;
+                body.take(length)?;
+                0
+            }
+            _ => return Err(ErrorKind::Unsupported.into()),
+        };
+        body.take(words * 4).map(drop)
+    };
+    let mut count = [0; 4];
+    if let Some(head) = data.get(..4) {
+        count.copy_from_slice(head);
+    }
+    // The count is the first word of the body.
+    for _ in 0..i32::from_le_bytes(count).clamp(0, MAX_ENTRIES) {
+        if entry(&mut texts).is_err() {
+            break;
+        }
+    }
+    texts
+}
+
 const VAL_STRINGARRAY: i32 = 14;
 const VAL_INTARRAY: i32 = 18;
 

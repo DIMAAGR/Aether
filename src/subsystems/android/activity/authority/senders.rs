@@ -256,6 +256,29 @@ impl<A: App> ActivityAuthority<'_, A> {
         self.send_pending(node, fill, required)
     }
 
+    /// The user tapped, dismissed or answered a notification on the Mac. The
+    /// launcher has already brought the window forward for a tap, which is
+    /// all an Activity of this session needs. A late answer finds nothing.
+    pub(super) fn notice_answered(&mut self, reply: crate::platforms::window_actions::Reply) {
+        if self.closing() || !self.active() {
+            return;
+        }
+        let node = (self.facades.as_mut()).and_then(|facades| facades.notice_answered(reply));
+        let Some(live) = (self.senders.live.iter()).find(|live| Some(live.node) == node) else {
+            return;
+        };
+        if live.key.kind == ACTIVITY {
+            eprintln!("notification: tapped, the window of the app is in front");
+            return;
+        }
+        match self.send_pending(node, None, None) {
+            Ok(result) => eprintln!("notification: answered, sent={result}"),
+            Err(Refusal::Exception(_, reason)) => {
+                eprintln!("notification: answer not delivered: {reason}");
+            }
+        }
+    }
+
     /// `PendingIntentRecord.sendInner`.
     pub(super) fn send_pending(
         &mut self,

@@ -251,7 +251,8 @@ impl Documents {
         let entry = self.granted(uri, needs)?;
         let missing = |_| Refusal::Exception(DB_FILE_NOT_FOUND, "document unavailable".into());
         let file = OpenOptions::new()
-            .read(needs & READ != 0)
+            // Even when the guest writes alone. See `Parcel::write_only`.
+            .read(true)
             .write(needs & WRITE != 0)
             .custom_flags((flags & !libc::O_ACCMODE) | libc::O_NOFOLLOW | libc::O_NONBLOCK)
             .open(&entry.path)
@@ -418,6 +419,7 @@ impl Documents {
                 let mut parcel = Parcel::new(reply.bytes, offsets);
                 parcel.file = Some(Arc::new(file));
                 parcel.document = true;
+                parcel.write_only = mode.starts_with('w');
                 return Ok(parcel);
             }
             CHECK_URI_PERMISSION => {

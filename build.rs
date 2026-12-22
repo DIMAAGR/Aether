@@ -18,6 +18,8 @@ fn main() {
     println!("cargo:rerun-if-changed={crash}");
     let launcher = format!("{mac}/app_launcher.swift");
     println!("cargo:rerun-if-changed={launcher}");
+    let notices = format!("{mac}/launcher_notices.swift");
+    println!("cargo:rerun-if-changed={notices}");
     let status = Command::new("xcrun")
         .args([
             "--sdk",
@@ -29,6 +31,7 @@ fn main() {
         ])
         .arg(launcher)
         .arg(crash)
+        .arg(notices)
         .arg(&dock)
         .arg("-o")
         .arg(out.join("aether-launcher"))
