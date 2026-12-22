@@ -468,3 +468,20 @@ Percursos desta parte, todos com saída 0:
 Suíte: 1067 aprovados, nenhuma falha e 24 ignorados (`run-20261222-053531.1KiLATgx`). M00 não repetida.
 
 Limite: o disparo de alarme e o receptor de manifesto só têm prova em teste unitário. Dependem da AET-182 para um percurso real: `POST_NOTIFICATIONS` no Fossify Clock e acesso especial `SCHEDULE_EXACT_ALARM` no Clock You.
+
+## Infraestrutura · fechamento coberto com diálogo e troca de Activity (22/12/2026)
+
+Fecha a parte que o plano de 21/12 deixou sem prova. O [roteiro](evidencias/172/covered_transitions.py) cobre a janela da calculadora Fossify 1.4.0 com outra opaca, que não toma o foco, e segue tocando por baixo: menu abre, menu fecha, menu já aberto, Activity começa, Activity termina e fechamento logo após a troca. Cada caso tem um controle descoberto.
+
+Na primeira rodada válida, cinco casos passaram e **voltar de uma Activity com a janela coberta derrubava a sessão** (saída 3, 2 em 2: activity-d7481fbbaf23dadee06d038b6feed714, activity-b79dd9a226371830d8f008366d42b5f9). Eram duas causas:
+
+| Causa | Correção |
+| --- | --- |
+| A Activity que volta ganha uma camada nova. O compositor só aceitava o fechamento se essa camada já tivesse exibido um quadro, e recusava o pedido com `PermissionDenied`. Pela leitura, também alcança uma janela descoberta fechada no instante da troca, o que não foi reproduzido | O fechamento vale quando a sessão já exibiu alguma tela. Antes da primeira, segue recusado |
+| Devolver os buffers de duas telas de uma vez passava de 8 mensagens na caixa Binder do app, e a sessão caía com `WouldBlock` (activity-82c29aec7fcd97fe6c87045dc9ba2621) | Chamadas sem resposta passam a ter espaço próprio, como na metade assíncrona do buffer do Android, com teto de 256 chamadas e 8 descritores. Não recusam mais respostas nem chamadas que alguém espera |
+
+Depois: 10 em 10 no caso que falhava e 18 em 18 na matriz completa (`run-20261222-071412.hmNEf2cc`), sempre com um quadro devolvido e nenhuma linha fatal. Testes locais cobrem fechamento repetido, fechamento antes de qualquer tela, espaço esgotado, teto de descritores e resposta com a fila cheia. 1023 unitários aprovados, 22 ignorados, Clippy limpo.
+
+Regressão no mesmo binário: admissão 1/1 (`20261222-101735-eec0c9e3fc`), Launch Services 4/4 (`20261222-101829-5e7719a5dc`), container 11/11 (`20261222-102607-49a9737689`) e ambientes 9/10 (`20261222-102109-0aff5d8ff7`, falta `Activity.getDlWarning`). Regime SystemServer e M00 não executados.
+
+Duas rodadas anteriores do roteiro não contam: a janela de teste procurava só `aether-window`, mas a sessão com roteiro usa o executável `app-script`, e nada era coberto. O roteiro reprova a sessão quando a cobertura não acontece.

@@ -290,6 +290,13 @@ impl Queue {
         self.release_hidden(id, send)
     }
 
+    /// The presenter closes a window that has shown something. After a switch
+    /// that was the preceding base, and this one may still wait for its first
+    /// receipt, for as long as the window is covered.
+    fn accepts_close(&self, announced: bool) -> bool {
+        !self.closing && (announced || self.previous.is_some())
+    }
+
     fn ready_to_finish(&self) -> bool {
         self.closing && !self.finish_sent && self.frames.is_empty() && self.in_flight.is_none()
     }
@@ -961,7 +968,7 @@ impl SurfaceFlinger<'_> {
                 if queue.closing {
                     return Err(io::ErrorKind::PermissionDenied.into());
                 }
-                if message == CLOSE && queue.previous.is_some() {
+                if message == CLOSE && queue.accepts_close(self.announced) {
                     queue.closing = true;
                     // Let the outstanding drawable finish before WMS can
                     // revoke its window. A later receipt resumes this turn.
@@ -2172,6 +2179,31 @@ mod tests {
         })
         .unwrap();
         assert_eq!(returned, 1);
+    }
+
+    #[test]
+    fn a_new_base_closes_before_its_first_receipt_only_after_another_was_shown() {
+        let layer = scene::LayerId::from_binder((1 << 32) + 1).unwrap();
+        let file = File::open("/dev/null").unwrap();
+        let mut q = Queue::new(&frame(1, 1), true, UID);
+        for n in 1..=2 {
+            q.enqueue(frame(n, n as i64), Some(&file)).unwrap();
+        }
+        q.in_flight = Some(12);
+        q.serial = 42;
+        assert!(!q.accepts_close(false), "nothing was ever on screen");
+        assert!(q.accepts_close(true));
+        q.closing = true;
+        assert!(!q.accepts_close(true), "a second close");
+        assert!(q.holds_offer(42, false) && !q.ready_to_finish());
+        let mut returned = 0;
+        q.discard(layer, |_, code, _| {
+            returned += u32::from(code == 2);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!((returned, q.previous), (2, None));
+        assert!(q.ready_to_finish());
     }
 
     #[test]

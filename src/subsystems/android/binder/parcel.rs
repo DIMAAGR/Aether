@@ -23,6 +23,12 @@ use std::{
 
 pub(crate) const MAX_PARCEL: usize = 28 * 1024;
 pub(crate) const MAX_OFFSETS: usize = 64;
+// binder_alloc.c gives one-way calls half of the buffer a process maps, and
+// ProcessState r1 maps 1 MiB less two pages of 16 KiB. The numbers bound our own work
+// and descriptors, which the kernel charges elsewhere.
+const ASYNC_SPACE: usize = (1024 * 1024 - 2 * 16384) / 2;
+const MAX_ASYNC: usize = 256;
+const MAX_ASYNC_FILES: usize = 8;
 const OBJECT_SIZE: usize = 24;
 const TYPE_BINDER: u32 = 0x73622a85;
 const TYPE_HANDLE: u32 = 0x73682a85;
@@ -500,6 +506,48 @@ struct Inbox {
     messages: VecDeque<Message>,
 }
 
+impl Inbox {
+    /// One-way calls have their own space, so a burst of them never refuses a
+    /// reply or a call that somebody waits for.
+    fn admits(&self, message: &Message) -> bool {
+        let oneway = |item: &&Incoming| item.flags & ONE_WAY != 0;
+        let control = |item: &Message| {
+            matches!(
+                item,
+                Message::Death(_) | Message::DeathCleared(_) | Message::NodeWork(_, _)
+            )
+        };
+        let nested = match message {
+            _ if control(message) => return true,
+            Message::Call(call) if oneway(&call) => {
+                let size = |parcel: &Parcel| parcel.bytes.len() + 8 * parcel.offsets.len();
+                let (mut count, mut files, mut bytes) = (1, 0, size(&call.parcel));
+                files += usize::from(call.parcel.file.is_some());
+                for item in &self.messages {
+                    if let Message::Call(item) = item
+                        && oneway(&item)
+                    {
+                        count += 1;
+                        files += usize::from(item.parcel.file.is_some());
+                        bytes += size(&item.parcel);
+                    }
+                }
+                return count <= MAX_ASYNC
+                    && bytes <= ASYNC_SPACE
+                    && (call.parcel.file.is_none() || files <= MAX_ASYNC_FILES);
+            }
+            Message::Call(call) => call.return_to.is_some(),
+            _ => true,
+        };
+        let waiting = self
+            .messages
+            .iter()
+            .filter(|item| !control(item) && !matches!(item, Message::Call(call) if oneway(&call)))
+            .count();
+        waiting < if nested { 24 } else { 8 }
+    }
+}
+
 pub(super) struct Endpoint {
     pub pid: u32,
     pub principal: FixturePrincipal,
@@ -805,22 +853,7 @@ impl Endpoint {
             }
             return Err(io::ErrorKind::NotConnected.into());
         }
-        let ordinary = matches!(&message, Message::Call(call) if call.return_to.is_none());
-        let queued = inbox
-            .messages
-            .iter()
-            .filter(|item| {
-                !matches!(
-                    item,
-                    Message::Death(_) | Message::DeathCleared(_) | Message::NodeWork(_, _)
-                )
-            })
-            .count();
-        if !matches!(
-            message,
-            Message::Death(_) | Message::DeathCleared(_) | Message::NodeWork(_, _)
-        ) && queued >= if ordinary { 8 } else { 24 }
-        {
+        if !inbox.admits(&message) {
             return Err(io::ErrorKind::WouldBlock.into());
         }
         if inbox.messages.is_empty()
@@ -1607,6 +1640,66 @@ mod tests {
         );
         drop(message);
         assert_eq!(live_fd.read(&mut [0]).unwrap(), 0);
+    }
+
+    #[test]
+    fn one_way_calls_are_bounded_by_space_and_never_refuse_a_reply() {
+        let client = Endpoint::new(1, FixturePrincipal::Shell, None);
+        let call = |flags, bytes: usize, file: bool| {
+            let mut parcel = Parcel::new(vec![0; bytes], vec![]);
+            parcel.file = file.then(|| Arc::new(File::open("/dev/null").unwrap()));
+            Message::Call(Incoming {
+                code: 1,
+                flags,
+                parcel,
+                target: ContextNode {
+                    binder: 1,
+                    cookie: 1,
+                    flags: 0,
+                },
+                reply: Caller {
+                    endpoint: client.clone(),
+                    tid: 1,
+                    transaction: Weak::new(),
+                    profile_request: false,
+                    settings_read: false,
+                    window_add: false,
+                    allocate_graphics: false,
+                    lookup: None,
+                    capture: None,
+                },
+                return_to: None,
+                queued: std::time::Instant::now(),
+            })
+        };
+        let filled = |flags, bytes, file| {
+            let target = Endpoint::new(2, FixturePrincipal::SystemServer, None);
+            let count = (0..2000)
+                .take_while(|_| target.post(call(flags, bytes, file)).is_ok())
+                .count();
+            (target, count)
+        };
+        assert_eq!(filled(ONE_WAY, 100, false).1, MAX_ASYNC);
+        assert_eq!(filled(ONE_WAY, 100, true).1, MAX_ASYNC_FILES);
+        let (target, count) = filled(ONE_WAY, MAX_PARCEL, false);
+        assert_eq!(count, ASYNC_SPACE / MAX_PARCEL);
+        // Somebody waits for these, and the burst does not count against them.
+        for _ in 0..8 {
+            target.post(call(0, 0, false)).unwrap();
+        }
+        assert!(target.post(call(0, 0, false)).is_err());
+        let live = Arc::new(());
+        let reply = Message::Reply {
+            sender: client.clone(),
+            destination: Arc::downgrade(&live),
+            flags: 0,
+            parcel: Parcel::new(vec![], vec![]),
+        };
+        target.post(reply).unwrap();
+        // Room returns when the process takes one.
+        drop(target.take(false, |_| true).unwrap());
+        target.post(call(ONE_WAY, MAX_PARCEL, false)).unwrap();
+        assert!(target.post(call(ONE_WAY, MAX_PARCEL, false)).is_err());
     }
 
     #[test]
