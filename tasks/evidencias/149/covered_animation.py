@@ -3,7 +3,10 @@
 covered_animation.py <aether> <aether before the correction> [covered closings]
 Our Counter under SystemServer, one environment in a disposable HOME. The covering window takes no focus. The
 script taps right before the close, so the ripple draws beyond the returned frame. The previous binary is the
-negative control: it must refuse those frames and time out waiting for the app. Prints one line per session.
+negative control: it must refuse those frames and, with no buffer
+left, time out waiting for the app. Whether the app draws between the
+returned frame and the hidden window is a race, so `late_frames` counts it, the corrected closings must reach it at
+least once, and the control repeats up to 8 times until it does. Prints one line per session.
 """
 from pathlib import Path
 import re
@@ -46,17 +49,23 @@ def session(user, lid_bin, name, cli, cover=True, stuck=False):
     read = lambda n: (logs / n).read_text(errors="replace")
     compositor = read("authority.stderr")
     returned, refused = compositor.count("covered layer="), compositor.count("cached drawing rejected")
-    hidden = compositor.partition("covered layer=")[2].count("released hidden")
+    interval = re.split(r"hidden_by_policy=true", compositor.partition("covered layer=")[2])[0]
+    late = interval.count(": drawing layer=") + interval.count("cached drawing rejected")
     life = re.findall(r"^visual: (\w+(?: finishing)?) ", read("activity-probe.stdout"), re.M)
-    print(f"{name} exit={code} covered={covered} returned={returned} late_frames={hidden} refused={refused} "
+    print(f"{name} exit={code} covered={covered} returned={returned} late_frames={late} refused={refused} "
           f"life={'/'.join(life)} evidence={logs.name}", flush=True)
     checked(covered == cover, f"{name}: the desktop did not allow the cover")
     checked(not any(FATAL.search(p.read_text(errors="replace")) for p in logs.glob("*.stderr")), f"{name}: fatal line")
     checked(returned == int(cover), f"{name}: returned {returned}")
+    if stuck and code == 0:
+        # One or two refused frames still leave the app a buffer to go on with.
+        checked(life == LIFE, f"{name}: {life}")
+        return 0
     if stuck:
-        checked(code != 0 and refused and LIFE[-1] not in life, f"{name}: the control did not fail as declared")
+        checked(refused and LIFE[-1] not in life, f"{name}: failed for another reason")
     else:
         checked(code == 0 and not refused and life == LIFE, f"{name}: {log.read_text(errors='replace')[-400:]}")
+    return late
 
 
 with campaign.home(out) as user, window(3, 900):
@@ -64,7 +73,8 @@ with campaign.home(out) as user, window(3, 900):
     subprocess.run(["xcrun", "swiftc", "-parse-as-library", root / "tasks/evidencias/172/lid.swift", "-o", lid_bin],
                    check=True)
     session(user, lid_bin, "uncovered", new, cover=False)
-    for turn in range(times):
-        session(user, lid_bin, f"covered-{turn + 1}", new)
-    session(user, lid_bin, "before", old, stuck=True)
+    reached = [session(user, lid_bin, f"covered-{turn + 1}", new) for turn in range(times)]
+    checked(any(reached), "no corrected closing drew in the interval")
+    checked(any(session(user, lid_bin, f"before-{turn + 1}", old, stuck=True) for turn in range(8)),
+            "the control never blocked")
 print("approved", out)
