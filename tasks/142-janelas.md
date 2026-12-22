@@ -55,12 +55,12 @@ A rodada eea5477955 teve uma [perda de foco antes do terceiro clique](evidencias
 | Caso | O que prova | Resultado |
 | --- | --- | --- |
 | `scroll` | A lista rolada mantém o lugar em 1080×1080, 1080×680 e na volta a 1080×2400, com o mesmo quadro, e retorna ao início | Aprovado, `20261222-140445-b61e6fd357` |
-| `text` | `abc` sobrevive a três tamanhos. Depois de esconder e reabrir a janela, `def` entra uma vez, igual ao controle `abcdef` | Aprovado, mesmo lote |
+| `text` | `abc` sobrevive a três tamanhos. Depois de esconder o app e de minimizar a janela no Dock, `def` entra uma vez, igual ao controle `abcdef` | Aprovado, `20261222-141819-602dfa711c` |
 | `pair` | Dois apps abertos, foco alternado três vezes. Digitar em Input não muda nenhum pixel de Layout, e a rolagem de Layout não muda o texto | Aprovado, mesmo lote |
 | `burst` | Dez tamanhos seguidos com o app ocupado. Só o mais novo espera, e a janela volta ao primeiro quadro, pixel a pixel | Aprovado. Pedidos ao Android: 2000 e 2390 de dez alturas |
 
 **S4.** A consolidação já estava no apresentador: `windowDidResize` envia o primeiro tamanho na hora e, com um pedido em andamento, troca apenas o que está em espera. O recibo envia o mais novo. Faltava a prova.
 
-**Limites.** Minimizar pelo Dock e a escala 2× não foram exercitados. O p95 depende da AET-137 e de Mac sem compilação.
+**Limites.** A S5 fica aberta só pela escala 2×: o único monitor ligado é 1×. O p95 depende da AET-137 e de Mac sem compilação.
 
 **Instrumento.** O roteiro calculava a escala pela janela já reduzida e encolhia a cada passo, até a largura mínima. Agora usa a escala inicial. O passo novo `front` devolve o foco a uma janela sem esconder a outra.
