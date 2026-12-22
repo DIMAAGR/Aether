@@ -106,6 +106,8 @@ Subtarefas marcadas: 136 de 225 (60%).
 
 [ADR 092](docs/decisions/decisoes.md#adr-092--compatibilidade-e-otimização-por-coorte) · Otimizações e compatibilidade por [coorte](docs/roadmap/coortes-pos-m06.md). Acompanhar o contrato e a validação de cada [sucessora da AET-169](docs/roadmap/decomposicao-169.md).
 
+O encerramento do M07 exige as tarefas e validações do marco e pelo menos [18 aplicativos distintos com Perfect no QuickCore](docs/roadmap/coortes-pos-m06.md#m07--instalação-e-navegação-local).
+
 | Tarefa | Estado | Dependências ainda abertas |
 | --- | --- | --- |
 | [AET-172](tasks/172-navegacao-local.md) · Navegação local e ciclo da sessão | Em andamento · M07 · 0/5 subtarefas | [AET-169](tasks/169-quickcore-autoridade.md) |
@@ -159,7 +161,7 @@ Subtarefas marcadas: 9 de 45 (20%).
 | --- | --- | --- |
 | [AET-174](tasks/174-documentos-grants.md) · Provedores de documentos e concessões de URI | Planejada · M09 · 0/5 subtarefas | [AET-169](tasks/169-quickcore-autoridade.md) |
 | [AET-075](tasks/075-atualizacao-aet.md) · Atualizar um app instalado de forma atômica | Planejada · 0/5 subtarefas | [AET-074](tasks/074-instalacao-aet.md) |
-| [AET-077](tasks/077-tipos-e-instalador-macos.md) · Associar .apk e .aet ao Aether no macOS e confirmar instalações | Planejada · 0/5 subtarefas | [AET-072](tasks/072-especificacao-aet.md), [AET-073](tasks/073-assinatura-apk.md), [AET-074](tasks/074-instalacao-aet.md) |
+| [AET-077](tasks/077-tipos-e-instalador-macos.md) · Associar .apk e .aet ao Aether no macOS e confirmar instalações | Em andamento · 0/5 subtarefas | [AET-072](tasks/072-especificacao-aet.md), [AET-073](tasks/073-assinatura-apk.md), [AET-074](tasks/074-instalacao-aet.md) |
 | [AET-080](tasks/080-exportacao-importacao-aet.md) · Exportar e importar um container AET | Planejada · 0/4 subtarefas | [AET-074](tasks/074-instalacao-aet.md) |
 | [AET-141](tasks/141-reuso.md) · Eliminar consultas e cargas repetidas | Em andamento · 4/8 subtarefas | — |
 | [AET-071](tasks/071-reuso-analise-apk.md) · Analisar o APK uma vez entre inventário e extração | Planejada · 0/3 subtarefas | — |

@@ -25,6 +25,10 @@ Integrar os casos de cada coorte à matriz cumulativa. Após implementar o conju
 
 ## M07 · Instalação e navegação local
 
+**Aceite adicional do M07.** Além de concluir as tarefas e validações do marco, demonstrar **Perfect em pelo menos 18 aplicativos distintos** pelo caminho de produção `aether run <pacote> --regime quickcore`. Contar uma vez por `packageName`, mesmo com várias versões, builds ou execuções. Preservar os dez percursos abaixo e ampliar a prova com aplicativos adicionais, sem deslocar as 100 vagas do roadmap.
+
+Registrar na [matriz da AET-154](../../tasks/evidencias/154/plano-catalogo.md) a versão e o hash do APK, build do Aether, regime, fluxo esperado, resultado e evidência. Exigir que todos os fluxos definidos para o aplicativo passem, incluindo interação, retorno, estado e encerramento quando aplicáveis. Instalação, primeiro quadro ou benchmark isolados não dão o selo. Falha fatal, regressão aberta ou caso obrigatório bloqueado ou sem execução impedem a contagem até nova prova. Reconfirmar os resultados na validação integrada do marco.
+
 Começar por resultados determinísticos e janelas curtas. Conferir primeiro edição e seleção no Notes como cliente IME. Comparar entrada, recomposição, retorno e preservação do estado antes de introduzir serviços residentes. Preparar o Flutter Probe próprio e, depois da estabilização nativa, usar a dupla Flutter para exercitar o carregamento da engine e a apresentação da primeira superfície, sem inferir que os plugins de outros apps funcionem.
 
 Recusar destino externo sem gesto, remover o foco no meio de uma visita e revogar a janela durante uma animação. Exigir resultado correto, histórico coerente e processo coletado.

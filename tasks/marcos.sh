@@ -111,6 +111,10 @@ generate() {
                 print "[ADR 092](docs/decisions/decisoes.md#adr-092--compatibilidade-e-otimização-por-coorte) · Otimizações e compatibilidade por [coorte](docs/roadmap/coortes-pos-m06.md). Acompanhar o contrato e a validação de cada [sucessora da AET-169](docs/roadmap/decomposicao-169.md)."
                 print ""
             }
+            if (ms_name[m] ~ /^M07 /) {
+                print "O encerramento do M07 exige as tarefas e validações do marco e pelo menos [18 aplicativos distintos com Perfect no QuickCore](docs/roadmap/coortes-pos-m06.md#m07--instalação-e-navegação-local)."
+                print ""
+            }
             print "| Tarefa | Estado | Dependências ainda abertas |"
             print "| --- | --- | --- |"
             k = split(ms_tasks[m], t, " ")

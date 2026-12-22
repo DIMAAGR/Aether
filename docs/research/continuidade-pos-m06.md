@@ -4,6 +4,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 ## Ponto de retomada
 
+**21/12/2026 · Critério adicional do M07 sobre 09d2f411.** Exigir [18 pacotes distintos com Perfect no QuickCore](../roadmap/coortes-pos-m06.md#m07--instalação-e-navegação-local) além das tarefas e validações. A lista de trabalho da AET-172 soma 16 se Clock for o Fossify Clock da vaga 7. Aos dez da coorte somam-se Markor, Gallery, File Manager, OpenCalculator, Calendar e Music Player. Confirmar os IDs e completar a lista antes do lote. Candidaturas não contam como aceites. Preservar o trabalho em curso da AET-172.
+
 21/12 · [AET-154](../../tasks/154-catalogo-de-compatibilidade.md). Dez trocas aprovadas e aplicadas às [coortes](../roadmap/coortes-pos-m06.md). Notes é o cliente de edição do M07 e AnySoftKeyboard entra no M10. Manter os [controles](../roadmap/controles-regressao-coortes.md) separados. As métricas do build 106 são estáticas. A seleção não concede autorização nem aceite funcional.
 
 21/12 · [AET-172](../../tasks/172-navegacao-local.md#resultado-de-21122026), sobre o build 106. Providers múltiplos, prova de bibliotecas opcionais, filtros do launcher e encerramento imediato na queda do app. Próximos contratos, por alcance: metadados de Application em getApplicationInfo (Markor, Gallery), GET_system no provider de Settings (File Manager, Clock), SdkExtensions no boot classpath (OpenCalculator) e a causa do NullPointerException do Calendar. Obter os APKs da coorte do M07 que faltam. Reproduzir com `python3 tasks/evidencias/172/cohort_open.py target/release/aether <apk>...`.
