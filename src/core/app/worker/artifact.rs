@@ -8,7 +8,8 @@ use std::{
     io::{self, Read, Seek},
     ops::RangeInclusive,
     os::unix::fs::OpenOptionsExt,
-    path::Path,
+    path::{Path, PathBuf},
+    sync::atomic::{AtomicUsize, Ordering},
 };
 
 /// Consumer of a pinned file, for attribution of worker diagnostics only.
@@ -23,11 +24,45 @@ pub enum Artifact {
 }
 
 const BAD: io::ErrorKind = io::ErrorKind::InvalidData;
+/// Files verified at once. Most of the wait is the first read of each file.
+const PARALLEL: usize = 4;
 
 impl Artifact {
     /// Verify through EOF and hand off the same open file at offset zero.
     pub fn open(self, path: &Path, digest: &str) -> io::Result<File> {
         self.open_with(path, &[digest], 0..=u64::MAX)
+    }
+
+    /// Verify every file as `open` does, a few at a time, and answer in the caller's order.
+    ///
+    /// Nothing is published here: the caller takes one result at a time, so the first bad file
+    /// still stops it before any later one. Every helper thread has ended when this returns.
+    /// The CPU of an `artifact-io` line covers the whole process, so in a group it overlaps.
+    pub fn open_all(self, files: &[(PathBuf, &str)]) -> Vec<io::Result<File>> {
+        let next = AtomicUsize::new(0);
+        let work = || {
+            let mut done = Vec::new();
+            while let Some((index, (path, digest))) = {
+                let index = next.fetch_add(1, Ordering::Relaxed);
+                files.get(index).map(|file| (index, file))
+            } {
+                done.push((index, self.open(path, digest)));
+            }
+            done
+        };
+        let mut all = std::thread::scope(|scope| {
+            // The caller works too: a refused thread only makes this slower.
+            let helpers: Vec<_> = (1..PARALLEL.min(files.len()))
+                .filter_map(|_| std::thread::Builder::new().spawn_scoped(scope, work).ok())
+                .collect();
+            let mut all = work();
+            for helper in helpers {
+                all.extend(helper.join().expect("artifact verification panicked"));
+            }
+            all
+        });
+        all.sort_unstable_by_key(|(index, _)| *index);
+        all.into_iter().map(|(_, file)| file).collect()
     }
 
     /// Accept only the caller's explicit digest alternatives and size range.
@@ -160,6 +195,42 @@ mod tests {
                 if size > 0 {
                     fs::write(path, &bytes[..size - 1])?;
                     assert!(Artifact::Apex.open(path, &digest).is_err());
+                }
+            }
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn a_group_keeps_the_order_and_refuses_only_the_bad_files() -> io::Result<()> {
+        fixture(|path| {
+            assert!(Artifact::Library.open_all(&[]).is_empty());
+            let contents: Vec<_> = (0..23usize).map(|n| vec![n as u8; n * 9001]).collect();
+            let digests: Vec<_> = contents.iter().map(|bytes| sha256_hex(bytes)).collect();
+            let files: Vec<_> = digests
+                .iter()
+                .enumerate()
+                .map(|(n, digest)| (path.with_extension(n.to_string()), digest.as_str()))
+                .collect();
+            for ((path, _), bytes) in files.iter().zip(&contents) {
+                fs::write(path, bytes)?;
+            }
+            fs::write(&files[7].0, b"changed")?;
+            fs::remove_file(&files[11].0)?;
+            fs::remove_file(&files[13].0)?;
+            symlink(&files[12].0, &files[13].0)?;
+            let opened = Artifact::Library.open_all(&files);
+            assert_eq!(opened.len(), files.len());
+            for (n, file) in opened.into_iter().enumerate() {
+                match n {
+                    7 => assert_eq!(file.unwrap_err().kind(), BAD),
+                    11 => assert_eq!(file.unwrap_err().kind(), io::ErrorKind::NotFound),
+                    13 => assert!(file.is_err()),
+                    _ => {
+                        let mut bytes = Vec::new();
+                        file?.read_to_end(&mut bytes)?;
+                        assert_eq!(bytes, contents[n], "{n}");
+                    }
                 }
             }
             Ok(())

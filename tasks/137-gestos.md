@@ -124,3 +124,30 @@ Pedido do mantenedor: o clique no Counter (e a digitação) demora a aparecer. P
 - O primeiro clique é o mais lento, ou quase, em todas as sessões. A demora está na fila, entre soltar o dedo e a chegada do quadro novo, e não na tela.
 - A submissão até a tela fica em cerca de 10 ms de mediana.
 - **S8 continua aberta.** O p95 está acima da meta de 16 ms, falta uma série no SystemServer e a comparação de antes e depois. Próximo passo: separar, no primeiro clique, o que é código Java rodando pela primeira vez e o que é espera do quadro da animação.
+
+### Clique depois de um repouso · 22/12/2026
+
+**Fato medido.** Com 2 s entre os cliques, a mediana sobe para 82 ms, contra 36 ms com pausa de 300 a 700 ms na mesma rodada (run-20261222-174353.rkBBGaZx, 8 cliques por tipo). O app entrega o quadro no tempo normal, mas o macOS descarta (`presentedTime` zero) de uma a três apresentações seguidas, e o apresentador repete a cada período da tela.
+
+**Tentativas sem ganho, retiradas do código.** Uma ou duas sessões de 6 cliques por variante, contra 84 e 100 ms do controle:
+
+| Variante | Medianas (ms) |
+|---|---|
+| Manter um temporizador da tela ativo desde o toque | 90 e 77 |
+| Repetir na hora a apresentação descartada | 97 |
+| Ligar o vsync da camada só depois do repouso | 132 e 124 |
+
+**Adotado.** Depois de 100 ms sem quadro novo, a entrada é enviada ao app e, em seguida, o apresentador mostra de novo a imagem atual, no máximo seis vezes e duas simultâneas, até o macOS aceitar uma ou chegar o quadro do app. Essas apresentações não têm número nem recibo e não mudam pixels.
+
+- Mesmo binário, sessões alternadas de 6 cliques: controle com medianas de 84 a 105 ms (5 sessões), com a mudança de 69 a 81 ms (5 sessões). Repetir na hora junto com ela deu 68 a 83 ms, sem ganho separável, e ficou de fora.
+- Versão final, que envia a entrada antes de desenhar (run-20261222-175616.LxPMStJL, carga de 8 a 11 no Mac):
+
+| Tipo | Cliques | Mediana | p95 | Máximo |
+|---|---:|---:|---:|---:|
+| espaçado | 60 | 39,3 | 80,1 | 108,0 |
+| imediato | 60 | 42,0 | 106,3 | 130,2 |
+| depois de 2 s | 24 | 68,4 | 95,4 | 247,6 |
+
+- **Em aberto.** Em duas de dez sessões com a mudança, o primeiro clique levou 248 e 292 ms. Na de 248 ms, o toque chegou ao SurfaceFlinger em 3,5 ms e o quadro foi lido pela janela 0,3 ms depois de enviado: foi o app que levou 145 ms para enfileirar o primeiro quadro. Não há registro de coleta de memória. A causa não foi atribuída, e as cinco sessões de controle não mostraram o caso.
+- O primeiro clique continua custando cerca de 30 ms a mais dentro do app. Hipótese a provar: classes do framework carregadas e verificadas na hora, que no Android o Zygote já deixa prontas.
+- S8 continua aberta.

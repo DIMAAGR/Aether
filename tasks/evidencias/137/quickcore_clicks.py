@@ -29,7 +29,8 @@ from idle import window
 cli = Path(sys.argv[1]).resolve() if sys.argv[1:] else campaign.CLI
 sessions = int(sys.argv[2]) if sys.argv[2:] else 3
 clicks = int(sys.argv[3]) if sys.argv[3:] else 20
-KINDS = {"spaced": "300,700", "immediate": "0,0"}
+# "rest" is a person who looks at the screen before the next click: fewer clicks, to fit the session.
+KINDS = {"spaced": ("300,700", clicks), "immediate": ("0,0", clicks), "rest": ("2000,2000", min(clicks, 8))}
 FATAL = re.compile(r"SIGABRT|Fatal signal|FATAL EXCEPTION|JNI DETECTED ERROR")
 lost = []
 out = root / "target/differential/suites/aet-137" / f"{time.strftime('%Y%m%d-%H%M%S')}-quickcore-clicks"
@@ -37,12 +38,13 @@ out.parent.mkdir(parents=True, exist_ok=True)
 
 
 def session(user, kind, turn):
+    gap, clicks = KINDS[kind]
     log = out / f"{kind}-{turn}.log"
     with open(log, "w") as file:
         code = subprocess.run(
             [cli, "run", campaign.COUNTER_NAME, "--regime", "quickcore", "-l", "--hold", "25"], cwd=root,
             env=user.env | {"AETHER_COUNTER_CLICKS": "1", "AETHER_COUNTER_TARGET": str(clicks),
-                            "AETHER_COUNTER_GAP_MS": KINDS[kind]},
+                            "AETHER_COUNTER_GAP_MS": gap},
             stdin=subprocess.DEVNULL, stdout=file, stderr=subprocess.STDOUT, timeout=120).returncode
     text = log.read_text(errors="replace")
     logs = root / "target/differential" / re.findall(r"activity-[0-9a-f]{32}", text)[-1]

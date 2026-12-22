@@ -1221,15 +1221,19 @@ fn publish_art_service(
 // The staging owner keeps the files immutable during the session. Publish
 // the descriptor that was hashed, even if the directory entry later changes.
 fn verified_classpath_file(path: &std::path::Path, digest: &str) -> std::io::Result<fs::File> {
-    Artifact::Classpath.open(path, digest).map_err(|err| {
-        std::io::Error::new(
-            err.kind(),
-            format!(
-                "classpath fora da referência fixada: {}: {err}",
-                path.display()
-            ),
-        )
-    })
+    Artifact::Classpath
+        .open(path, digest)
+        .map_err(|err| unpinned_classpath(path, err))
+}
+
+fn unpinned_classpath(path: &std::path::Path, err: std::io::Error) -> std::io::Error {
+    std::io::Error::new(
+        err.kind(),
+        format!(
+            "classpath fora da referência fixada: {}: {err}",
+            path.display()
+        ),
+    )
 }
 
 fn publish_framework_jar(
@@ -1393,6 +1397,8 @@ fn publish_activity_hwui(
     let system = bionic_resources::filesystem(snapshot, "/system/lib64/libbase.so")?;
     let i18n = bionic_resources::filesystem(snapshot, "/apex/com.android.i18n/lib64/libicu.so")?;
     // Only the DT_NEEDED closure, never the server JNI or the whole profile.
+    let mut guests = Vec::new();
+    let mut wanted = Vec::new();
     for (guest, digest, from_window) in hwui_catalog::selected()? {
         let (file, mount) = if guest == "/apex/com.android.i18n/lib64/libandroidicu.so" {
             (staged.join("libandroidicu.so"), i18n)
@@ -1407,9 +1413,12 @@ fn publish_activity_hwui(
             };
             (path, system)
         };
-        let file = Artifact::Library
-            .open(&file, digest)
-            .map_err(|err| format!("HWUI divergente: {guest}: {err}"))?;
+        guests.push((guest, mount));
+        wanted.push((file, digest));
+    }
+    let files = Artifact::Library.open_all(&wanted);
+    for (((guest, mount), file), (_, digest)) in guests.into_iter().zip(files).zip(&wanted) {
+        let file = file.map_err(|err| format!("HWUI divergente: {guest}: {err}"))?;
         let relro = process::art_file_relro(digest).ok_or("RELRO de HWUI ausente")?;
         aether::linux::publish_readonly_file(guest.as_bytes(), file)?;
         aether::linux::publish_filesystem(guest.as_bytes(), mount)?;
@@ -1566,6 +1575,8 @@ fn publish_mainline(
     staged: &std::path::Path,
     manifest: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    let mut guests = Vec::new();
+    let mut wanted = Vec::new();
     for entry in manifest.lines() {
         let (digest, guest) = entry.split_once(' ').ok_or("entrada Mainline inválida")?;
         if digest == "-" {
@@ -1575,8 +1586,12 @@ fn publish_mainline(
             continue; // The verified projection already published its own JAR.
         }
         let name = guest.rsplit('/').next().ok_or("nome de JAR ausente")?;
-        let host = staged.join(name);
-        let file = verified_classpath_file(&host, digest)?;
+        guests.push(guest);
+        wanted.push((staged.join(name), digest));
+    }
+    let files = Artifact::Classpath.open_all(&wanted);
+    for ((guest, file), (path, _)) in guests.into_iter().zip(files).zip(&wanted) {
+        let file = file.map_err(|err| unpinned_classpath(path, err))?;
         aether::linux::publish_readonly_file(guest.as_bytes(), file)?;
     }
     Ok(())

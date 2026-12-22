@@ -119,3 +119,19 @@ Em repouso por 20,1 s, os 7 processos somaram 0,05% de um núcleo. As faixas se 
 
 - **Limites.** Com cinco amostras o p95 é o máximo. As faixas dos dois grupos se sobrepõem, então não há diferença demonstrada entre volume novo e reabertura. Os caches do framework e do macOS já estavam prontos: nenhuma das duas é partida com disco frio.
 - **Continua aberto.** Disco frio, reabertura com ambiente ativo, latência IPC, tempo por quadro, wakeups e I/O por processo, repouso longo e a comparação com o Android. Nenhum item acima foi fechado por esta medição.
+
+### Conferência dos arquivos em paralelo · 22/12/2026
+
+**Fato medido.** O worker do app confere o SHA-256 de cerca de 242 MB por abertura, um arquivo por vez. Em uma sessão, bibliotecas e classpath (167 MB) tomaram 245 ms de relógio e só 95 ms de CPU: a maior parte é espera de leitura. O `sample` sugeria 45% da CPU, mas exagera este trecho. Os tempos `artifact-io` valem mais.
+
+**Mudança.** `Artifact::open_all` aplica a mesma prova de `open` a até quatro arquivos ao mesmo tempo e devolve os resultados na ordem pedida. A publicação continua um a um, e o primeiro arquivo ruim ainda interrompe. Usado no snapshot da sessão, nos JARs Mainline e no fecho do HWUI.
+
+**Resultado.** Mesmo código e mesmo apresentador, com 1 e com 4 arquivos por vez, seis pares alternados (run-20261222-175848.6hJ3eIDO, [quickcore_open_ab.py](evidencias/043/quickcore_open_ab.py)):
+
+| Medida, mediana | Um por vez | Quatro por vez | Ganho pareado |
+|---|---:|---:|---:|
+| CLI até Metal | 2.102 ms | 2.044 ms | 71 ms, 6 de 6 pares |
+| Processo e ART até attach | 930 ms | 885 ms | 63 ms, 6 de 6 pares |
+| Pico físico | 227 MiB | 223 MiB | sem diferença demonstrada |
+
+O restante até o attach é interpretação, verificação de métodos e abertura dos DEX, sem imagem de boot. [quickcore_profile.py](evidencias/043/quickcore_profile.py) amostra esse trecho.

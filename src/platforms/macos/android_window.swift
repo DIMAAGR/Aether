@@ -404,6 +404,54 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
     private var retryLink: CADisplayLink?
     private var remaining = 0
 
+    // After about two seconds without a new image macOS drops what the window
+    // presents for the next two or three refreshes. The app needs that long to
+    // answer an input, so the input itself presents the image on screen again.
+    // It carries no frame number, sends no receipt and changes no pixel.
+    private var warmLink: CADisplayLink?
+    private var warmLeft = 0
+    private var warmFlying = 0
+    private var shownAt = 0.0
+    private static let restAfter = 0.1
+
+    private func warm() {
+        guard warmLink == nil, pending == nil, last > 0, !ending, !closing,
+              CACurrentMediaTime() - shownAt > Self.restAfter,
+              window?.occlusionState.contains(.visible) == true,
+              let view = window?.contentView else { return }
+        warmLeft = 6
+        let link = view.displayLink(target: self, selector: #selector(presentAgain))
+        warmLink = link
+        link.add(to: .main, forMode: .common)
+        presentAgain()
+    }
+
+    @objc private func presentAgain() {
+        // Never hold the drawable that the next frame of the app needs.
+        guard warmFlying < 2 else { return }
+        guard warmLeft > 0, pending == nil, !ending, !closing, let frame = retained,
+              let command = queue?.makeCommandBuffer(), let drawable = layer?.nextDrawable(),
+              encode(frame, command, drawable) else { coolDown(); return }
+        warmLeft -= 1
+        warmFlying += 1
+        drawable.addPresentedHandler { [weak self] result in
+            let shown = result.presentedTime > 0
+            RunLoop.main.perform(inModes: [.common]) { [weak self] in
+                MainActor.assumeIsolated {
+                    self?.warmFlying -= 1
+                    if shown { self?.coolDown() }
+                }
+            }
+        }
+        command.present(drawable)
+        command.commit()
+    }
+
+    private func coolDown() {
+        warmLink?.invalidate()
+        warmLink = nil
+    }
+
     @objc private func retryFrame() {
         retryLink?.invalidate()
         retryLink = nil
@@ -1112,12 +1160,9 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         return buffer
     }
 
-    private func draw(_ frame: MTLBuffer, _ current: Int64, attempts: Int) {
-        guard !ending, pending == current, let layer, let renderer,
-              let command = queue?.makeCommandBuffer(),
-              let drawable = layer.nextDrawable() else { finish(false); return }
-        guard let encoder = command.makeComputeCommandEncoder(),
-              drawable.texture.width == width, drawable.texture.height == height else { finish(false); return }
+    private func encode(_ frame: MTLBuffer, _ command: MTLCommandBuffer, _ drawable: CAMetalDrawable) -> Bool {
+        guard let renderer, let encoder = command.makeComputeCommandEncoder(),
+              drawable.texture.width == width, drawable.texture.height == height else { return false }
         encoder.setComputePipelineState(renderer)
         encoder.setBuffer(frame, offset: 0, index: 0)
         encoder.setBuffer(panel ?? frame, offset: 0, index: 1)
@@ -1133,6 +1178,21 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         encoder.dispatchThreads(MTLSize(width: width, height: height, depth: 1),
                                 threadsPerThreadgroup: MTLSize(width: renderer.threadExecutionWidth, height: 4, depth: 1))
         encoder.endEncoding()
+        return true
+    }
+
+    private func draw(_ frame: MTLBuffer, _ current: Int64, attempts: Int) {
+        #if AETHER_COUNTER_CLICKS
+        let drawing = CACurrentMediaTime()
+        #endif
+        guard !ending, pending == current, let layer,
+              let command = queue?.makeCommandBuffer(),
+              let drawable = layer.nextDrawable() else { finish(false); return }
+        #if AETHER_COUNTER_CLICKS
+        // Where a frame waits before its submission: mapping, or the drawable.
+        print("draw id=\(current) mapped_us=\(Int((drawing - receivedAt) * 1e6)) drawable_us=\(Int((CACurrentMediaTime() - drawing) * 1e6))")
+        #endif
+        guard encode(frame, command, drawable) else { finish(false); return }
         #if AETHER_DRAWABLE_EVIDENCE
         guard evidence.encode(command, drawable.texture) else { finish(false); return }
         #endif
@@ -1222,6 +1282,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
             #endif
             return
         }
+        shownAt = when
         #if AETHER_COUNTER_CLICKS
         let acknowledged = CACurrentMediaTime()
         print("frame id=\(number) received_ns=\(UInt64(receivedAt * 1e9)) submit_ns=\(UInt64(submitTime * 1e9)) presented_ns=\(UInt64(when * 1e9)) receipt_ns=\(UInt64(acknowledged * 1e9))")
@@ -1279,7 +1340,9 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
                 // Mark real input without retaining its value or filtering it.
                 if hold == -1 && message >> 32 != 8 { interacted = true }
                 var packet = (message | (1 << 63)).littleEndian
-                if write(channel, &packet, 8) != 8 { finish(false) }
+                guard write(channel, &packet, 8) == 8 else { finish(false); return }
+                // Only after the input left: a drawable can make this wait.
+                if message >> 32 != 8 { warm() }
             }
         }
         last = number
@@ -1424,6 +1487,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         #endif
         retryLink?.invalidate()
         retryLink = nil
+        coolDown()
         source?.cancel()
         actionSource?.cancel()
         if let view = window?.contentView as? AndroidContent {

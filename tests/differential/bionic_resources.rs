@@ -92,8 +92,26 @@ pub(super) fn publish_selected(
     use aether::linux::{
         publish_file_alias, publish_readonly_file, publish_readonly_file_with_owner,
     };
-    for line in fs::read_to_string(directory.join("manifest.txt"))?.lines() {
-        let words: Vec<_> = line.split_whitespace().collect();
+    let host = |name: &str| directory.join(name.trim_start_matches('/'));
+    let manifest = fs::read_to_string(directory.join("manifest.txt"))?;
+    let rows: Vec<Vec<_>> = manifest
+        .lines()
+        .map(|line| line.split_whitespace().collect())
+        .collect();
+    let wanted: Vec<_> = rows
+        .iter()
+        .filter_map(|words| match words.as_slice() {
+            ["file", name, digest, ..] if !mutable_areas.contains(name) && include(name) => {
+                Some((host(name), *digest))
+            }
+            _ => None,
+        })
+        .collect();
+    // Same selection as the row that takes each result below.
+    let mut verified = aether::execution::process::Artifact::Snapshot
+        .open_all(&wanted)
+        .into_iter();
+    for words in &rows {
         match words.as_slice() {
             ["dir", name] => publish_readonly_file(
                 name.as_bytes(),
@@ -131,9 +149,9 @@ pub(super) fn publish_selected(
                 return Err("alias fora da projeção nativa".into());
             }
             ["file", name, digest, ownership @ ..] => {
-                let path = directory.join(name.trim_start_matches('/'));
-                let file = aether::execution::process::Artifact::Snapshot
-                    .open(&path, digest)
+                let file = verified
+                    .next()
+                    .ok_or("arquivo sem verificação no snapshot Bionic")?
                     .map_err(|err| format!("snapshot local divergente: {name}: {err}"))?;
                 let size = usize::try_from(file.metadata()?.len())?;
                 counts.files += 1;
