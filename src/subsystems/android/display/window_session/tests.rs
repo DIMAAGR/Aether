@@ -1605,3 +1605,95 @@ fn three_presented_bases_return_only_to_the_immediate_caller() {
     bench.sessions.revoke_all(&mut bench.windows);
     assert_eq!(app.forgotten.borrow().len(), 6);
 }
+
+/// The insertion handle of a text field (activity-f2af0e13).
+fn handle(id: &str, client: u32, parent: u32, [x, y]: [i32; 2]) -> (Vec<u8>, Vec<u64>) {
+    let (mut bytes, offsets) = dropdown(id, parent);
+    let at = offsets[0] as usize + 8;
+    bytes[at..at + 4].copy_from_slice(&client.to_le_bytes());
+    let start = offsets[1] as usize - 76;
+    for (delta, value) in [
+        (0, -2i32),
+        (4, -2),
+        (8, x),
+        (12, y),
+        (20, 0x41800208),
+        (36, 0x0080_0033),
+    ] {
+        bytes[start + delta..start + delta + 4].copy_from_slice(&value.to_le_bytes());
+    }
+    if id == "61" {
+        let end = bytes.len() - 24;
+        bytes[end..end + 4].copy_from_slice(&132i32.to_le_bytes());
+        bytes[end + 4..end + 8].copy_from_slice(&132i32.to_le_bytes());
+    }
+    (bytes, offsets)
+}
+
+#[test]
+fn cursor_handles_follow_the_text_without_taking_the_focus() {
+    let app = Recorder::default();
+    let mut b = Bench::new(&app);
+    b.sessions.processes[0].factor = 1.;
+    // Each reply owns the client end of an input channel.
+    let _base = b.call(ADD_TO_DISPLAY_AS_USER, &received("54"));
+    let mut channels = Vec::new();
+    b.call(RELAYOUT, &received("61"));
+    // Its parent has to be on screen, and be a window of this session.
+    let early = b.call(
+        ADD_TO_DISPLAY_AS_USER,
+        &handle("54", WINDOW + 100, WINDOW, [0, 0]),
+    );
+    assert_ne!(exception(&early), 0);
+    b.call(FINISH_DRAWING, &received("64"));
+    let base = b.sessions.windows[0].app.surface;
+    b.windows.latch(base, display()).unwrap();
+    b.presented = true;
+    let foreign = b.call(
+        ADD_TO_DISPLAY_AS_USER,
+        &handle("54", WINDOW + 100, WINDOW + 7, [0, 0]),
+    );
+    assert_ne!(exception(&foreign), 0);
+    for client in [WINDOW + 100, WINDOW + 101] {
+        let added = b.call(
+            ADD_TO_DISPLAY_AS_USER,
+            &handle("54", client, WINDOW, [40, 260]),
+        );
+        assert_eq!(exception(&added), 0);
+        channels.push(added);
+        let laid = b.call(RELAYOUT, &handle("61", client, WINDOW, [40, 260]));
+        assert_eq!(exception(&laid), 0);
+        let (mut drawn, offsets) = modal_request("64");
+        let at = offsets[0] as usize + 8;
+        drawn[at..at + 4].copy_from_slice(&client.to_le_bytes());
+        assert_eq!(b.call(FINISH_DRAWING, &(drawn, offsets)).drawn, None);
+    }
+    let main = |b: &Bench<'_>| {
+        let windows = &b.windows.scene().windows;
+        windows.iter().find(|w| w.layer == base).unwrap().clone()
+    };
+    let window = main(&b);
+    assert!(b.windows.permits_input(&window));
+    assert!(b.windows.scene().dialog(&window).is_none());
+    assert_eq!(b.windows.scene().overlays(&window).count(), 2);
+    // Dragged past the left edge of the display.
+    let moved = b.call(RELAYOUT, &handle("61", WINDOW + 100, WINDOW, [-50, 300]));
+    assert_eq!(exception(&moved), 0);
+    let layer = b.sessions.windows[1].app.surface;
+    let scene = b.windows.scene();
+    let (overlay, dialog) = scene
+        .overlays(&window)
+        .find(|(w, _)| w.layer == layer)
+        .unwrap();
+    assert_eq!(dialog.frame_origin, [-50, 300]);
+    assert_eq!(dialog.overlay, Some([132, 132]));
+    assert!(!b.windows.permits_input(overlay));
+    let overlay = overlay.clone();
+    assert!(b.sessions.target_connection(&overlay).is_ok());
+    assert_eq!(exception(&b.call(REMOVE, &modal_request("80"))), 0);
+    let window = main(&b);
+    assert!(b.windows.permits_input(&window));
+    assert_eq!(b.windows.scene().overlays(&window).count(), 1);
+    assert_eq!(exception(&b.call(REMOVE, &received("80"))), 0);
+    assert!(b.sessions.windows.is_empty());
+}

@@ -19,7 +19,7 @@
 //! - `audio`: r1 starts with navigation repeat disabled. UI feedback is
 //!   one-way. The visual profile has no authorized playback device (ADR 071).
 //! - `vibrator_manager`: virtual key feedback has no actuator on this profile.
-//! - `clipboard`: the session has no clipboard content or host clipboard grant.
+//! - `clipboard`: the clip of this session. The host clipboard is not granted.
 //! - `notification`: display or cancel a foreground text toast, and keep the
 //!   channels of the app. Its notifications are off.
 //! - `appops`: the initial r1 mode of each op, for the app itself.
@@ -40,6 +40,7 @@
 mod alarm;
 mod app_ops;
 mod channels;
+mod clipboard;
 mod content;
 mod jobs;
 mod keyboard;
@@ -67,6 +68,7 @@ pub(crate) const VOICE_INTERACTION: &str =
     "com.android.internal.app.IVoiceInteractionManagerService";
 const INPUT: &str = "android.hardware.input.IInputManager";
 const GET_VELOCITY_TRACKER_STRATEGY: u32 = 1;
+const SET_POINTER_ICON: u32 = 36;
 const REGISTER_INPUT_DEVICES_CHANGED_LISTENER: u32 = 24;
 const AUDIO: &str = "android.media.IAudioService";
 const INPUT_METHOD_CLIENT: &str = "com.android.internal.inputmethod.IInputMethodClient";
@@ -93,11 +95,6 @@ const ALARM_NODE: u64 = ACCESSIBILITY_NODE + 13;
 const POWER_NODE: u64 = ACCESSIBILITY_NODE + 14;
 const DEVICE_IDLE_NODE: u64 = ACCESSIBILITY_NODE + 15;
 const THERMAL_NODE: u64 = ACCESSIBILITY_NODE + 16;
-const CLIPBOARD: &str = "android.content.IClipboard";
-// IClipboard.aidl, Android 15 r1.
-const GET_PRIMARY_CLIP: u32 = 4;
-const GET_PRIMARY_CLIP_DESCRIPTION: u32 = 5;
-
 // All are local objects. Publication creates neither a network nor
 // an input method. Non-default settings remove only the affected offer.
 #[derive(Clone, Copy, Default)]
@@ -278,6 +275,7 @@ pub(crate) struct Facades<'a, A: App> {
     exact_alarms: ExactAlarms,
     wake_lock: bool,
     observers: std::collections::BTreeSet<u32>,
+    clipboard: clipboard::Clipboard,
 }
 
 enum Refusal {
@@ -331,7 +329,7 @@ fn descriptor(node: u64) -> Option<&'static str> {
         INPUT_NODE => Some(INPUT),
         CONTENT_NODE => Some(content::DESCRIPTOR),
         VIBRATOR_MANAGER_NODE => Some(VIBRATOR_MANAGER),
-        CLIPBOARD_NODE => Some(CLIPBOARD),
+        CLIPBOARD_NODE => Some(clipboard::DESCRIPTOR),
         NOTIFICATION_NODE => Some(toast::DESCRIPTOR),
         APP_OPS_NODE => Some(app_ops::DESCRIPTOR),
         JOBS_NODE => Some(jobs::DESCRIPTOR),
@@ -372,6 +370,7 @@ impl<'a, A: App> Facades<'a, A> {
             exact_alarms: Default::default(),
             wake_lock: false,
             observers: Default::default(),
+            clipboard: Default::default(),
         }
     }
 
@@ -390,6 +389,7 @@ impl<'a, A: App> Facades<'a, A> {
         if let Some(toast) = self.toast.take() {
             result = result.and(toast.release(self.app));
         }
+        result = result.and(self.clipboard.release(self.app));
         for handle in std::mem::take(&mut self.observers) {
             result = result.and(self.app.forget(handle, false));
         }
@@ -552,31 +552,9 @@ impl<'a, A: App> Facades<'a, A> {
             (NOTIFICATION_NODE, _) => {
                 self.text_toast(call, package, &mut request, &mut reply, present)?
             }
-            (CLIPBOARD_NODE, GET_PRIMARY_CLIP | GET_PRIMARY_CLIP_DESCRIPTION) => {
-                if !call.objects.is_empty() {
-                    return Err(malformed(io::ErrorKind::InvalidData.into()));
-                }
-                let calling_package = request.nullable_string().map_err(malformed)?;
-                let attribution = request.nullable_string().map_err(malformed)?;
-                let user = request.i32().map_err(malformed)?;
-                let device = request.i32().map_err(malformed)?;
-                finish(&request)?;
-                if !crate::android::binder::FixturePrincipal::matches_visual_context(
-                    call.security_context,
-                ) || calling_package.as_deref() != Some(package)
-                    || attribution.is_some()
-                    || user != 0
-                    || device != 0
-                {
-                    return Err(Refusal::Exception(
-                        EX_SECURITY,
-                        "clipboard outside session".into(),
-                    ));
-                }
-                // The r1 result is null for both an empty clipboard and a
-                // read denied by focus, device lock or AppOps. No clip is
-                // retained by this profile and no host clipboard is granted.
-                reply.i32(0);
+            (CLIPBOARD_NODE, _) => {
+                self.clipboard
+                    .answer(self.app, call, package, &mut request, &mut reply)?;
             }
             (CONTENT_NODE, content::REGISTER | content::UNREGISTER) => {
                 self.observer(settings, call, &mut request)?
@@ -586,6 +564,14 @@ impl<'a, A: App> Facades<'a, A> {
             }
             (INPUT_NODE, keyboard::DEVICE | keyboard::IDS) => {
                 keyboard::query(call, &mut request, &mut reply)?;
+            }
+            (INPUT_NODE, SET_POINTER_ICON) => {
+                // The Mac owns the pointer. False: no icon was applied. The only
+                // object is the token of the window that asked.
+                if call.objects.len() > 1 {
+                    return Err(malformed(io::ErrorKind::InvalidData.into()));
+                }
+                reply.i32(0);
             }
             (INPUT_NODE, GET_VELOCITY_TRACKER_STRATEGY) => {
                 finish(&request)?;
@@ -788,6 +774,12 @@ impl<'a, A: App> Facades<'a, A> {
             }
             return;
         }
+        if let Some(handle) = self.clipboard.died(cookie) {
+            if let Err(error) = self.app.forget(handle, true) {
+                eprintln!("facades: release dead clipboard listener failed: {error}");
+            }
+            return;
+        }
         if let Some(handle) = self.device_listener.take_if(|h| u64::from(*h) == cookie) {
             if let Err(error) = self.app.forget(handle, true) {
                 eprintln!("facades: release dead device listener failed: {error}");
@@ -829,6 +821,7 @@ impl<'a, A: App> Facades<'a, A> {
             INPUT_NODE => matches!(
                 code,
                 GET_VELOCITY_TRACKER_STRATEGY
+                    | SET_POINTER_ICON
                     | keyboard::DEVICE
                     | keyboard::IDS
                     | REGISTER_INPUT_DEVICES_CHANGED_LISTENER
@@ -842,7 +835,7 @@ impl<'a, A: App> Facades<'a, A> {
             JOBS_NODE => jobs::known(code),
             ALARM_NODE => alarm::known(code),
             POWER_NODE | DEVICE_IDLE_NODE | THERMAL_NODE => power::known(node, code),
-            CLIPBOARD_NODE => matches!(code, GET_PRIMARY_CLIP | GET_PRIMARY_CLIP_DESCRIPTION),
+            CLIPBOARD_NODE => clipboard::known(code),
             _ => false,
         };
         if self.profile.supports(node) && (known || matches!(code, PING | INTERFACE)) {

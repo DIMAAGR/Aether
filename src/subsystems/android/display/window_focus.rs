@@ -52,13 +52,15 @@ impl Target {
                             && base.sink.managed_parent_of(&modal.sink)
                     });
             }
-            let Some((top, rest)) = windows.split_first() else {
+            // Windows without focus can stay above the modal.
+            let mut rest = windows.iter().skip_while(|w| w.is_overlay());
+            let Some(top) = rest.next() else {
                 return false;
             };
             return self.matches(top)
                 && !top.hidden
                 && top.alpha == 1.
-                && rest.iter().any(|w| {
+                && rest.any(|w| {
                     w.layer == parent
                         && !w.hidden
                         && w.sink.pid == self.pid
@@ -458,6 +460,7 @@ mod tests {
             panic!()
         };
         c.dialog = Some(super::super::scene::Dialog {
+            overlay: None,
             base: base.layer,
             origin: [0; 2],
             frame_origin: [21; 2],
@@ -490,6 +493,7 @@ mod tests {
         };
         channel.panel = true;
         channel.dialog = Some(super::super::scene::Dialog {
+            overlay: None,
             base: id(1),
             origin: [0; 2],
             frame_origin: [0; 2],

@@ -21,7 +21,7 @@ import sys
 import tempfile
 import time
 
-from idle import wait_idle
+from idle import window
 
 FATAL = re.compile(r"SIGABRT|Fatal signal|FATAL EXCEPTION|JNI DETECTED ERROR|Exception in thread|^Caused by:")
 REFUSED = re.compile(r"unanswered|refused|unknown node=|unknown code=")
@@ -34,6 +34,7 @@ parser.add_argument("--language")
 parser.add_argument("--launches", type=int, default=1)
 parser.add_argument("--idle", type=float, default=20)
 parser.add_argument("--patience", type=float, default=1800, help="seconds to wait for an idle Mac")
+parser.add_argument("--hold", type=int, default=25, help="seconds the window may stay open")
 args = parser.parse_args()
 args.out.mkdir(parents=True, exist_ok=True)
 failed = False
@@ -49,14 +50,14 @@ with tempfile.TemporaryDirectory(prefix="aether-flow-") as tmp:
         env["AETHER_AUDIT_LANGUAGE"] = args.language
     launch = attempts = 0
     while launch < max(args.launches, 2 if args.language else 1):
-        wait_idle(args.idle, args.patience)
-        start = time.monotonic()
-        try:
-            done = subprocess.run([args.cli.resolve(), "run", app, "--regime", "quickcore", "-l", "--hold", "25"], env=env,
-                                  capture_output=True, text=True, errors="replace", timeout=55)
-            code, text = done.returncode, done.stdout + done.stderr
-        except subprocess.TimeoutExpired as error:
-            code, text = "timeout", (error.stdout or b"").decode(errors="replace")
+        with window(args.idle, args.patience):
+            start = time.monotonic()
+            try:
+                done = subprocess.run([args.cli.resolve(), "run", app, "--regime", "quickcore", "-l", "--hold", str(args.hold)], env=env,
+                                      capture_output=True, text=True, errors="replace", timeout=args.hold + 30)
+                code, text = done.returncode, done.stdout + done.stderr
+            except subprocess.TimeoutExpired as error:
+                code, text = "timeout", (error.stdout or b"").decode(errors="replace")
         found = re.search(r"activity-[0-9a-f]{32}", text)
         logs = Path("target/differential") / found[0] if found else None
         lines, steps, shots = [], [], []
@@ -64,7 +65,9 @@ with tempfile.TemporaryDirectory(prefix="aether-flow-") as tmp:
             for name in ("activity-probe.stderr", "authority.stderr"):
                 if (logs / name).exists():
                     lines += (logs / name).read_text(errors="replace").splitlines()
-            preview = (logs / "preview.stdout").read_text(errors="replace").splitlines()
+            # A launch that failed before its window has no presenter output.
+            preview = logs / "preview.stdout"
+            preview = preview.read_text(errors="replace").splitlines() if preview.exists() else []
             steps = [l for l in preview if l.startswith(("script", "locale", "web", "revoked"))]
             for image in sorted(logs.glob("*-*.png")):
                 shots.append(f"{launch}-{image.name}")
@@ -80,7 +83,7 @@ with tempfile.TemporaryDirectory(prefix="aether-flow-") as tmp:
         failed |= code != 0 or bool(fatal) or not complete
         print(json.dumps(dict(apk=args.apk.name, launch=launch, exit=code, complete=complete, seconds=round(time.monotonic() - start, 1),
                               evidence=logs and logs.name, fatal=fatal[:6],
-                              error=[l for l in text.splitlines() if l.startswith("run:")][-1:],
+                              error=[l for l in text.splitlines() if l.startswith("run:")][-1:] or (text.splitlines()[-4:] if code else []),
                               refused=sorted({l.strip()[:220] for l in lines if REFUSED.search(l)})[:12],
                               steps=steps[-14:], snapshots=shots), indent=1, ensure_ascii=False))
         launch += 1

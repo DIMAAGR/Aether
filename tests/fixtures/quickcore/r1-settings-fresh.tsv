@@ -1,0 +1,230 @@
+# Settings of a fresh user as the r1 SettingsProvider of the pinned image wrote them
+# (63 SystemServer sessions, AET-172). table, name, value. No third field is a null value.
+# A "!" row differs between boots or devices and stays unmodelled.
+# device_provisioned and user_setup_complete are 1: the values that the AOSP Provision
+# app writes on first use. Aether has no setup step.
+global	adb_enabled	0
+global	adb_wifi_enabled	0
+global	add_users_when_locked	0
+global	airplane_mode_on	0
+global	airplane_mode_radios	cell,bluetooth,uwb,wifi,wimax
+global	airplane_mode_toggleable_radios	bluetooth,wifi
+global	alt_bypass_wifi_requirement_time_millis	0
+global	ambient_enabled	1
+global	ambient_force_when_docked	0
+global	ambient_low_bit_enabled	0
+global	ambient_low_bit_enabled_dev	0
+global	ambient_plugged_timeout_min	-1
+global	ambient_tilt_to_bright	0
+global	ambient_tilt_to_wake	1
+global	ambient_touch_to_wake	1
+global	android_wear_system_edition	1
+global	android_wear_version	4
+global	assisted_gps_enabled	1
+global	audio_safe_volume_state	3
+global	auto_time	1
+global	auto_time_zone	1
+global	auto_wifi	1
+global	battery_charging_state_enforce_level	-1
+global	battery_charging_state_update_delay	-1
+global	bluetooth_disabled_profiles	0
+global	bluetooth_on	1
+!global	boot_count
+global	bug_report	1
+global	burn_in_protection	0
+global	call_auto_retry	0
+global	car_dock_sound	/product/media/audio/ui/Dock.ogg
+global	car_undock_sound	/product/media/audio/ui/Undock.ogg
+global	cdma_cell_broadcast_sms	1
+global	cell_on	1
+global	charging_started_sound	/product/media/audio/ui/ChargingStarted.ogg
+global	clockwork_24hr_time	0
+global	clockwork_auto_time	0
+global	clockwork_auto_time_zone	0
+global	clockwork_sysui_main_activity	
+global	clockwork_sysui_package	
+global	current_watchface_decomposable	0
+global	data_roaming	0
+global	database_creation_buildid	AE3A.240806.043
+global	default_install_location	0
+global	default_restrict_background_data	0
+global	desk_dock_sound	/product/media/audio/ui/Dock.ogg
+global	desk_undock_sound	/product/media/audio/ui/Undock.ogg
+global	device_name	sdk_gphone16k_arm64
+global	device_provisioned	1
+global	dock_audio_media_enabled	1
+global	dock_sounds_enabled	0
+global	dock_sounds_enabled_when_accessbility	0
+global	emergency_tone	0
+global	enable_back_animation	0
+global	enable_non_resizable_multi_window	0
+global	gms_checkin_timeout_min	6
+global	has_pay_tokens	0
+global	heads_up_notifications_enabled	1
+global	hotword_detection_enabled	0
+global	last_call_forward_action	-1
+global	lid_behavior	0
+global	lock_sound	/product/media/audio/ui/Lock.ogg
+global	low_battery_sound	/product/media/audio/ui/LowBattery.ogg
+global	low_battery_sound_timeout	0
+global	low_power	0
+global	max_sound_trigger_detection_service_ops_per_day	1000
+global	mobile_data	1
+global	mobile_data_always_on	1
+global	mobile_signal_detector	1
+global	mode_ringer	2
+global	netstats_enabled	1
+global	network_recommendations_enabled	0
+!global	network_watchlist_last_report_time
+global	obtain_mute_when_off_body	1
+global	obtain_paired_device_location	1
+global	paired_device_os_type	0
+global	phone_play_store_availability	0
+global	power_sounds_enabled	1
+global	preferred_network_mode	0
+global	satellite_mode_enabled	0
+global	satellite_mode_radios	
+global	set_install_location	0
+global	setup_skipped	0
+global	side_button	1
+global	smart_illuminate_enabled	1
+global	smart_replies_enabled	1
+global	sound_trigger_detection_service_op_timeout	15000
+global	stay_on_while_plugged_in	0
+global	subscription_mode	0
+global	system_capabilities	83
+global	tethered_config_state	0
+global	theater_mode_on	0
+global	transition_animation_scale	1.0
+global	trusted_sound	/product/media/audio/ui/Trusted.ogg
+global	unlock_sound	/product/media/audio/ui/Unlock.ogg
+global	usb_mass_storage_enabled	1
+global	user_disabled_hdr_formats	
+global	user_hfp_client_setting	0
+global	wear_companion_os_version	-1
+global	wear_media_controls_package	
+global	wear_media_sessions_package	
+global	wear_os_version_string	
+global	wear_platform_mr_number	0
+global	wifi_always_requested	0
+global	wifi_display_on	0
+global	wifi_max_dhcp_retry_count	9
+global	wifi_networks_available_notification_on	1
+global	wifi_on	0
+global	wifi_power_save	120
+global	wifi_scan_always_enabled	0
+global	wifi_sleep_policy	2
+global	wifi_wakeup_enabled	1
+global	window_animation_scale	1.0
+global	wireless_charging_started_sound	/product/media/audio/ui/WirelessChargingStarted.ogg
+global	zen_duration
+global	zen_mode	0
+!global	zen_mode_config_etag
+global	zen_mode_ringer_level	2
+secure	accessibility_button_mode	1
+secure	accessibility_display_magnification_enabled	0
+secure	accessibility_display_magnification_scale	2.0
+secure	accessibility_enabled	0
+secure	accessibility_magnification_capability	3
+secure	adaptive_sleep
+!secure	android_id
+secure	autofill_service	
+secure	aware_enabled	0
+secure	aware_lock_enabled	0
+secure	backup_enabled	0
+secure	backup_transport	com.android.localtransport/.LocalTransport
+secure	charging_sounds_enabled	1
+secure	charging_vibration_enabled	1
+secure	default_device_input_method
+secure	default_input_method	
+secure	dnd_settings_migrated	1
+secure	double_tap_to_wake	1
+secure	hush_gesture_used	0
+secure	immersive_mode_confirmations	
+secure	input_methods_subtype_history
+secure	install_non_market_apps	1
+secure	known_trust_agents_initialized	1
+secure	location_mode	3
+secure	lock_screen_allow_private_notifications	1
+secure	lock_screen_show_notifications	1
+secure	lock_screen_show_only_unseen_notifications	0
+secure	lock_screen_show_qr_code_scanner	1
+secure	lockscreen.disabled	0
+secure	lockscreen_show_controls	1
+secure	lockscreen_show_wallet	1
+secure	long_press_timeout	400
+secure	manual_ringer_toggle_count	0
+secure	mock_location	0
+secure	mount_play_not_snd	1
+secure	mount_ums_autostart	0
+secure	mount_ums_notify_enabled	1
+secure	mount_ums_prompt	1
+secure	multi_press_timeout	300
+secure	nas_settings_updated	1
+secure	notification_badging	1
+secure	notification_bubbles	1
+secure	one_handed_mode_activated	0
+secure	one_handed_mode_enabled	0
+secure	power_menu_locked_show_content	1
+secure	screensaver_activate_on_dock	1
+secure	screensaver_activate_on_sleep	0
+secure	screensaver_default_component	com.android.deskclock/com.android.deskclock.Screensaver
+secure	screensaver_enabled	1
+secure	selected_input_method_subtype	-1
+secure	selected_spell_checker	
+secure	selected_spell_checker_subtype	0
+secure	show_ime_with_hard_keyboard	0
+secure	show_zen_settings_suggestion	1
+secure	silence_gesture	0
+secure	skip_gesture	0
+secure	sleep_timeout	-1
+secure	snoozed_schedule_condition_provider	
+secure	speak_password	1
+secure	status_bar_show_vibrate_icon	0
+secure	swipe_bottom_to_notification_enabled	0
+secure	sync_parent_sounds	1
+secure	touch_exploration_enabled	0
+secure	trust_agents_initialized	1
+secure	unknown_sources_default_reversed	1
+secure	user_setup_complete	1
+secure	voice_interaction_service	
+secure	volume_hush_gesture	1
+secure	wake_gesture_enabled	1
+secure	zen_duration
+secure	zen_settings_suggestion_viewed	0
+!secure	zen_settings_updated
+system	accelerometer_rotation	0
+system	apply_ramping_ringer	0
+system	device_font_scale	1.0
+system	dim_screen	1
+system	dtmf_tone	1
+system	dtmf_tone_type	0
+system	end_button_behavior	2
+system	font_scale	1.0
+system	haptic_feedback_enabled	1
+system	hearing_aid	0
+system	keyboard_vibration_enabled	1
+system	lockscreen_sounds_enabled	1
+system	mode_ringer_streams_affected	422
+system	mute_streams_affected	111
+system	notification_light_pulse	1
+system	pointer_speed	0
+system	screen_brightness	102
+system	screen_brightness_mode	0
+system	screen_off_timeout	60000
+system	sound_effects_enabled	1
+system	tty_mode	0
+system	user_rotation	0
+system	vibrate_when_ringing	0
+system	volume_alarm	6
+system	volume_bluetooth_sco	7
+system	volume_music	5
+system	volume_music_ble_broadcast	2
+system	volume_music_ble_headset	2
+system	volume_music_bt_a2dp	2
+system	volume_music_bt_a2dp_hp	2
+!system	volume_music_usb_headset
+system	volume_notification	5
+system	volume_ring	5
+system	volume_system	7
+system	volume_voice	4

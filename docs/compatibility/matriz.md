@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-172](../../tasks/172-navegacao-local.md#resultado-do-lote-6--build-110) · Build 110, QuickCore. Subjanelas sem foco (tipos 1000, 1002 e 1005), área de transferência de texto por sessão, acentos por tecla morta do `Virtual.kcm`, repetição de tecla e `ACTION_SCROLL`. Demonstrado no Notes 13. Arrastar um marcador de texto ainda derruba o app.
+
 [AET-172](../../tasks/172-navegacao-local.md#resultado-do-lote-5--build-109) · Build 109, QuickCore. `alarm` sem disparo, `power`, `deviceidle` e `thermalservice`, identidade de PendingIntent sem envio, pedido de permissão respondido sem conceder, fuso do Mac, observação das tabelas `system` e `secure` e tecla física em campo de texto. Nenhum processo filho. Gallery, Calendar, Clock You e File Manager abrem. Fluxos não percorridos, sem promoção de compatibilidade.
 
 [AET-172](../../tasks/172-navegacao-local.md#resultado-do-lote-4--build-108) · Build 108. Resultado entre Activities, abertura sem `finish()` antes do primeiro quadro, `appops`, `jobscheduler` sem execução de jobs, canais de notificação da sessão e nice da própria thread. Calculator++, Markor e Unitto abrem. Fluxos não percorridos, sem promoção de compatibilidade.

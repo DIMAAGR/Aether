@@ -1812,6 +1812,7 @@ mod tests {
         );
 
         channel.dialog = Some(super::super::scene::Dialog {
+            overlay: None,
             base: LayerId::from_binder((1 << 32) + 4).unwrap(),
             origin: [518, 104],
             frame_origin: [539, 125],

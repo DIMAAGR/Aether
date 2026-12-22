@@ -271,6 +271,57 @@ Regressão com o binário anterior às duas correções: Calculator++, Markor, U
 
 Pendências vistas: serviços `textservices`, `shortcut`, `netstats`, `usb`, `fingerprint` e `locale` ausentes, armazenamento compartilhado no File Manager e provedor de mídia no Gallery. OpenCalculator depende do módulo `com.android.sdkext` no boot classpath. Converter NOW e McSweepy usam 20 funções EGL e cerca de 120 GLES em uma janela, além de `libandroid` e `libjnigraphics`. O [ADR 058](../docs/decisions/decisoes.md#adr-058--consulta-do-display-egl-pelo-pré-carregamento-da-activity) só admite consultas, então essa ponte gráfica pede decisão e lote próprios.
 
+### Lote 6 · janelas sem foco sobre a principal
+
+Leitura do r1 fixado e da sessão activity-f2af0e13458d0970cac24fd0f2c7922f. `Editor.HandleView` abre um `PopupWindow` do tipo 1002 (SUB_PANEL), gravidade `TOP \| START`, `WRAP_CONTENT` e flags `0x41800208`, com NOT_FOCUSABLE. A sessão hoje trata toda subjanela como modal.
+
+| Contrato | Hoje | Esperado (r1) | Dono |
+| --- | --- | --- | --- |
+| Admissão | recusada, derruba o app | subjanela com NOT_FOCUSABLE aceita sobre a base do mesmo processo, várias ao mesmo tempo, dentro do limite da sessão | `display/window_session.rs`, `window_session/dialog.rs` |
+| Foco | a subjanela toma o foco | a base mantém o foco e o teclado | `display/window_session.rs`, `window_focus.rs` |
+| Posição | fixa depois de exibida | muda a cada `relayout`, inclusive parcialmente fora da base | `display/window_session.rs`, `scene.rs` |
+| Toque | a subjanela recebe tudo | recebe o gesto iniciado dentro dela. O restante vai para a base | `display/surface_flinger/presentation.rs` |
+| Apresentação | uma camada modal | etapa 1, uma camada sem escurecimento. Etapa 2, dois marcadores e a barra de seleção juntos | `surface_flinger/presentation/panel.rs`, `platforms/macos/android_window.swift` |
+
+Controles negativos: token de outra sessão ou de outro processo, subjanela sem base exibida, janela com NOT_FOCUSABLE que pede teclado, flags fora do perfil, excesso de janelas, base retirada com subjanela aberta e gesto que começa fora e entra no marcador.
+
+A leitura da janela do Mac mostrou três lacunas de entrada que a bateria de Perfect exige. Entram no mesmo lote:
+
+| Contrato | Hoje | Esperado | Dono |
+| --- | --- | --- | --- |
+| Acentos | caractere fora do ASCII descartado | tecla morta do layout do Mac resolvida na janela e enviada como tecla morta do `Virtual.kcm` (`Alt+e`, `Alt+i`, `Alt+n`, `Alt+u`, `Alt+crase`, `Alt+c`), seguida da letra | `platforms/macos/android_window.swift`, `surface_flinger/presentation.rs` |
+| Tecla mantida | só o primeiro toque | `ACTION_DOWN` com `repeatCount` crescente, mesmo `downTime` e `FLAG_LONG_PRESS` na primeira repetição | idem, `presentation/input.rs` |
+| Rolagem | roda e trackpad ignorados | `ACTION_SCROLL` de mouse com `AXIS_VSCROLL` e `AXIS_HSCROLL`, 64 dp por passo | idem |
+
+Controles negativos da entrada: acento pelo despachante remoto, `Alt` com letra sem tecla morta, repetição sem tecla pressionada, rolagem sem distância e rolagem com bits reservados.
+
+Prova: Notes com texto salvo, toque no campo, digitação, arraste do marcador, seleção, copiar e colar, fechar e reabrir. Repetir menu e diálogo do lote 3.
+
+### Resultado do lote 6 · build 110
+
+Tocar em texto salvo não derruba mais o app. No Notes, em sessões gráficas roteirizadas e conferidas em imagem: digitação com acentos, texto preservado entre aberturas, marcador do cursor, seleção com dois marcadores e barra de ações, copiar, recortar, colar, tecla de apagar mantida e rolagem por arraste e por roda na tela de ajustes.
+
+| Prova no binário final | Evidência |
+| --- | --- |
+| `text-edit.script` | activity-85e683cbd7db08e41e8eb59f2b47c358 |
+| `clipboard.script` | activity-05b7033e2792b20b0968b445315f3541 |
+| `notes-settings.script` | activity-caeed3adebbd9cb67a4d9139996a6c88 |
+| CalcYou e Unitto, primeira tela | activity-38bb572f659726d2a229f17247753766 e activity-f4e6f5e19a54002f920d98c320f6d6b0 |
+
+Contratos que a prova acrescentou ao plano:
+
+- **Área de transferência.** Copiar era recusado e colar respondia vazio. O clipe agora vive na memória da sessão, sem chegar ao clipboard do Mac, com descrição, limpeza e ouvintes. Clipe com objeto Binder, ícone ou rótulo com estilo é recusado. O r1 apaga o clipe após um prazo, e a sessão ainda não.
+- **Roda.** O r1 procura a view sob um evento de mouse pela posição do cursor. Sem ela, nenhuma view recebia a rolagem. O pedido de ícone do ponteiro que vem em seguida é respondido como não aplicado.
+- **Tabelas de ajustes.** Uma chave não modelada derrubava o toque longo. As tabelas de usuário novo do r1, colhidas das sessões SystemServer, agora são lidas inteiras de `r1-settings-fresh.tsv`.
+
+Suíte 949/949 e 22 ignorados (`run-20261222-000614.27svCwhB`), Clippy `000548.SyKSQ7f5` e `000548.sYtYWNm0`. Uma execução anterior da suíte (`000548.alOEE2ch`) reprovou `visual_own_priority_does_not_grant_a_child_or_peer`. O teste exige prioridade normal, e o zsh rebaixa trabalhos em segundo plano. Com `nice -n 5` a falha se repete.
+
+Antes dos dois ajustes da roda, Currencies, Calculator++, Unit Converter Ultimate, Gallery, Calendar e File Manager abriram com saída 0. Não foram repetidos no binário final. Counter, Híbrido, SystemServer e M00 não repetidos.
+
+**Falha aberta.** Arrastar um marcador derruba o app (activity-f961af405d19d07351af2ceba7dd463d). A lupa do editor cria duas superfícies filhas da janela e um renderizador do HWUI, que exige GLES. O roteiro `handle-drag.script` reproduz. Depende da ponte EGL e GLES da AET-183 e das superfícies filhas de apps, abaixo.
+
+Sem prova: tecla morta no teclado físico. Os acentos vieram de eventos roteirizados.
+
 ## Evidência para aceite
 
 Vincular os casos por pacote, versão, regime e operação no [catálogo](154-catalogo-de-compatibilidade.md). Registrar a primeira divergência, os controles negativos e a medição antes e depois. Aplicar os [critérios comuns](../docs/roadmap/decomposicao-169.md#critérios-comuns) no lote de M07. A prova desta tarefa cobre somente seus contratos.

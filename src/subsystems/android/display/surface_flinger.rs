@@ -626,12 +626,12 @@ impl SurfaceFlinger<'_> {
     }
 
     // A descriptorless transaction must belong to the offered base or its
-    // authenticated attached modal. Unrelated panels supply a fresh fd.
-    fn cached_layers(&self) -> [Option<scene::LayerId>; 2] {
+    // authenticated attached windows. Unrelated panels supply a fresh fd.
+    fn cached_layers(&self) -> Vec<scene::LayerId> {
         let scene = self.windows.scene();
         let dialog = self.offered.and_then(|id| {
             let base = scene.windows.iter().find(|w| w.layer == id)?;
-            Some(scene.dialog(base)?.0.layer)
+            Some(scene.dialog(base)?.0)
         });
         // A returning, visible base may reuse its own cached buffer
         // before its first new offer. It has no input grant from that cache.
@@ -646,7 +646,14 @@ impl SurfaceFlinger<'_> {
                 .presentation_target(app.package(), |id| self.pending.contains_key(&id))
                 .map(|w| w.layer)
         });
-        [base, dialog]
+        let top = dialog.or_else(|| scene.windows.iter().find(|w| Some(w.layer) == base));
+        base.into_iter()
+            .chain(dialog.map(|w| w.layer))
+            .chain(
+                top.into_iter()
+                    .flat_map(|w| scene.overlays(w).map(|(w, _)| w.layer)),
+            )
+            .collect()
     }
 
     fn submit(
@@ -672,7 +679,7 @@ impl SurfaceFlinger<'_> {
             Some((pid, size, file)) if call.objects.len() == 7 => (pid, Some(size), Some(file)),
             None if call.objects.len() == 6 => {
                 let withdrawn = self.pending.get(&id).is_some_and(Queue::withdrawn);
-                if !withdrawn && !self.cached_layers().contains(&Some(id)) {
+                if !withdrawn && !self.cached_layers().contains(&id) {
                     return Err(io::ErrorKind::PermissionDenied.into());
                 }
                 let window = self

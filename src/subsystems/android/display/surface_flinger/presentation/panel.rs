@@ -4,7 +4,11 @@ use super::*;
 
 pub(super) const TAG: i64 = 1 << 62;
 const MODAL_BIT: i64 = 1 << 61;
-type Geometry = (scene::LayerId, [f32; 4]);
+pub(super) type Geometry = (scene::LayerId, [f32; 4]);
+/// Windows without focus drawn over the base and its modal: two selection
+/// handles, their toolbar and one more. The wire names each slot from one.
+pub(super) const SLOTS: usize = 4;
+const SLOT_SHIFT: u32 = 56;
 
 pub(super) struct Overlay {
     pub geometry: Option<Geometry>,
@@ -52,6 +56,11 @@ pub(in crate::subsystems::android::display::surface_flinger) struct Panel {
     // The base supplying the actual composition, until its removal receipt.
     modal_base: Option<scene::LayerId>,
     displayed: Option<Geometry>,
+    overlays: [Option<Geometry>; SLOTS],
+    /// Withdrawn from its slot, still drawn until the receipt.
+    leaving: Option<scene::LayerId>,
+    /// The last turn went to an overlay. A waiting base frame goes next.
+    yielded: bool,
 }
 
 impl Panel {
@@ -60,6 +69,12 @@ impl Panel {
         id: scene::LayerId,
     ) -> bool {
         self.displayed_modal() == Some(id)
+            || self.leaving == Some(id)
+            || self
+                .overlays
+                .iter()
+                .flatten()
+                .any(|(layer, _)| *layer == id)
             || self
                 .flight
                 .is_some_and(|(wire, change)| wire & MODAL_BIT != 0 && change == Some(id))
@@ -105,6 +120,102 @@ impl Panel {
         self.flight = None;
         self.modal_base = None;
         self.displayed = None;
+        self.overlays = Default::default();
+        self.leaving = None;
+    }
+
+    /// One step towards the wanted overlays, back to front: withdraw one,
+    /// submit the next buffer of one or move one. One receipt per step.
+    pub(super) fn update_overlays(
+        &mut self,
+        (wanted, bounds): (&[Geometry], [i32; 2]),
+        producer: u32,
+        queues: &mut BTreeMap<scene::LayerId, Queue>,
+        endpoint: &mut UnixStream,
+        mut send: impl FnMut(u32, u32, Parcel) -> io::Result<()>,
+        idle: bool,
+    ) -> io::Result<bool> {
+        if self.busy() || self.serial >= (1 << SLOT_SHIFT) - 1 {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        if std::mem::take(&mut self.yielded) && !idle {
+            return Ok(false);
+        }
+        let kept = |id| wanted.iter().any(|(layer, _)| *layer == id);
+        let gone = |slot: &Option<Geometry>| {
+            slot.is_some_and(|(id, _)| !kept(id) || !queues.contains_key(&id))
+        };
+        let (slot, geometry, submitted, dims) = if let Some(slot) =
+            self.overlays.iter().position(gone)
+        {
+            self.leaving = self.overlays[slot].take().map(|(id, _)| id);
+            (slot, None, None, [0; 2])
+        } else {
+            let mut step = None;
+            for &(id, pose) in wanted {
+                let Some(q) = queues.get_mut(&id) else {
+                    continue;
+                };
+                let held = self
+                    .overlays
+                    .iter()
+                    .position(|slot| slot.is_some_and(|(layer, _)| layer == id));
+                if let Some((f, file)) = q.frames.front() {
+                    let Some(slot) = held.or(self.overlays.iter().position(Option::is_none)) else {
+                        continue;
+                    };
+                    let (w, h) = (f.width, f.height);
+                    if f.buffer >> 32 != u64::from(producer)
+                        || f.format != 1
+                        || f.dataspace != 0
+                        || !(1..=bounds[0]).contains(&w)
+                        || !(1..=bounds[1]).contains(&h)
+                        || f.stride != (w + 3) & !3
+                        || f.crop != [0; 4]
+                        || f.destination != [0, 0, w, h]
+                        || !readonly_shm(file, ((f.stride * h * 4) as u64).next_multiple_of(16384))?
+                    {
+                        eprintln!("surfaceflinger: rejected overlay {f:?}");
+                        return Err(io::ErrorKind::InvalidData.into());
+                    }
+                    unix_rights::send_marked_file(endpoint.as_fd(), file)?;
+                    let latch = now()?;
+                    q.in_flight = Some(latch);
+                    if let Some(parcel) = stats(id, f, q.previous, true, latch, true) {
+                        send(f.listener, 1, parcel)?;
+                    }
+                    step = Some((slot, Some((id, pose)), Some(id), [w, h]));
+                    break;
+                }
+                if let Some(slot) = held
+                    && self.overlays[slot] != Some((id, pose))
+                {
+                    step = Some((slot, Some((id, pose)), None, [0; 2]));
+                    break;
+                }
+            }
+            let Some(step) = step else {
+                return Ok(false);
+            };
+            step
+        };
+        if submitted.is_none() {
+            endpoint.write_all(&[2])?;
+        }
+        self.serial += 1;
+        let wire = TAG | ((slot as i64 + 1) << SLOT_SHIFT) | self.serial;
+        endpoint.write_all(&producer.to_le_bytes())?;
+        endpoint.write_all(&wire.to_le_bytes())?;
+        for n in dims {
+            endpoint.write_all(&n.to_le_bytes())?;
+        }
+        for value in geometry.map_or([0.; 4], |g: Geometry| g.1) {
+            endpoint.write_all(&value.to_le_bytes())?;
+        }
+        self.overlays[slot] = geometry;
+        self.flight = Some((wire, submitted));
+        self.yielded = true;
+        Ok(true)
     }
 
     fn take_receipt(&mut self, receipt: i64) -> io::Result<Option<scene::LayerId>> {
@@ -153,7 +264,9 @@ impl Panel {
                 q.previous = Some((frame.buffer, frame.number));
             }
         }
-        Ok(displayed.filter(|_| receipt & MODAL_BIT != 0 && self.displayed.is_none()))
+        Ok(displayed
+            .filter(|_| receipt & MODAL_BIT != 0 && self.displayed.is_none())
+            .or(self.leaving.take()))
     }
 
     pub(super) fn update(
@@ -480,6 +593,7 @@ fn retired_modal_and_queued_buffers_drain_before_the_next_base() {
             flight: in_flight.then_some((wire, Some(dialog))),
             modal_base: Some(base),
             displayed: Some((dialog, [0., 0., 1., 1.])),
+            ..Default::default()
         };
         let mut queues = BTreeMap::from([(base, base_queue), (dialog, popup)]);
         assert!(!panel.idle_for_switch());
@@ -584,4 +698,59 @@ fn retired_modal_and_queued_buffers_drain_before_the_next_base() {
             release(&frame(buffer(1), 37)).bytes
         );
     }
+}
+
+#[test]
+fn overlays_take_one_step_per_receipt_and_leave_only_after_theirs() {
+    use super::tests::{UID, frame};
+    let id = |n: u64| scene::LayerId::from_binder((1 << 32) + n).unwrap();
+    let producer = 84u32;
+    let buffer = u64::from(producer) << 32;
+    let queue = |n: u64| {
+        let mut q = Queue::new(&frame(buffer | n, 5), false, UID);
+        q.previous = Some((buffer | n, 5));
+        q
+    };
+    let mut queues = BTreeMap::from([(id(2), queue(2)), (id(3), queue(3))]);
+    let old = (id(2), [10., 20., 1., 1.]);
+    let moved = (id(2), [-30., 24., 1., 1.]);
+    let mut panel = Panel {
+        overlays: [None, Some(old), None, None],
+        ..Default::default()
+    };
+    let (mut endpoint, mut peer) = UnixStream::pair().unwrap();
+    let mut step = |panel: &mut Panel, wanted: &[Geometry], idle| {
+        panel
+            .update_overlays(
+                (wanted, [1080, 2400]),
+                producer,
+                &mut queues,
+                &mut endpoint,
+                |_, _, _| panic!("unexpected callback"),
+                idle,
+            )
+            .unwrap()
+    };
+    assert!(!step(&mut panel, &[old], true));
+    assert!(step(&mut panel, &[moved], true));
+    let mut packet = [0; 37];
+    peer.read_exact(&mut packet).unwrap();
+    let wire = i64::from_le_bytes(packet[5..13].try_into().unwrap());
+    assert_eq!(wire, TAG | (2 << SLOT_SHIFT) | 1);
+    assert_eq!(packet[21..25], (-30f32).to_le_bytes());
+    assert!(panel.busy());
+    assert!(panel.take_receipt(wire).unwrap().is_none());
+    // A waiting base frame goes before the next step.
+    assert!(!step(&mut panel, &[], false));
+    assert!(panel.holds_dialog(id(2)));
+    assert!(step(&mut panel, &[], true));
+    peer.read_exact(&mut packet).unwrap();
+    assert_eq!(packet[13..], [0; 24]);
+    assert!(panel.holds_dialog(id(2)));
+    let wire = i64::from_le_bytes(packet[5..13].try_into().unwrap());
+    let removed = panel
+        .confirm(wire, &mut BTreeMap::new(), |_, _, _| Ok(()))
+        .unwrap();
+    assert_eq!(removed, Some(id(2)));
+    assert!(!panel.holds_dialog(id(2)));
 }

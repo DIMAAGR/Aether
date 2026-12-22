@@ -122,6 +122,8 @@ pub(super) struct Queue {
     receipt: [u8; 8],
     filled: usize,
     gesture: Option<i64>,
+    /// The window without focus that owns the current gesture.
+    captured: Option<scene::LayerId>,
     keys: Keys,
     closing: bool,
     covered: bool,
@@ -279,6 +281,7 @@ impl Queue {
             receipt: [0; 8],
             filled: 0,
             gesture: None,
+            captured: None,
             keys: if local {
                 Keys::Local(BTreeMap::new())
             } else {
@@ -615,6 +618,11 @@ fn drain_offer(
         }
         return Ok(DrainProgress::Waiting);
     }
+    let (producer, bounds) = (queue.owner.1, queue.full);
+    if panel.update_overlays((&[], bounds), producer, queues, endpoint, &mut send, true)? {
+        return Ok(DrainProgress::Waiting);
+    }
+    let queue = queues.get_mut(&id).ok_or(io::ErrorKind::NotFound)?;
     queue.release_hidden(id, &mut send)?;
     Ok(DrainProgress::Complete)
 }
@@ -869,6 +877,38 @@ impl SurfaceFlinger<'_> {
                     return Ok(());
                 }
                 let target = dialog.map_or(window, |(w, _)| w);
+                // r1 gives a gesture to the topmost window under its first
+                // touch, wherever it goes next. Keys follow the focus.
+                let code = (message as u64 >> 32) as u8;
+                let pointer = self.managed.is_some() && code <= 3;
+                if pointer && code == 0 && queue.gesture.is_none() {
+                    let at = [0, 16].map(|shift| ((message >> shift) & 65535) as i32);
+                    let point: [i64; 2] = std::array::from_fn(|i| {
+                        let screen = [display.width, display.height][i];
+                        (i64::from(at[i]) * i64::from(queue.displayed[i]) / i64::from(full[i])
+                            * i64::from(screen))
+                            >> 16
+                    });
+                    queue.captured = scene
+                        .overlays(target)
+                        .find(|(w, d)| {
+                            w.sink
+                                .endpoint
+                                .channel()
+                                .is_some_and(|c| c.flags & FLAG_NOT_TOUCHABLE == 0)
+                                && d.overlay.is_some_and(|size| {
+                                    (0..2).all(|i| {
+                                        let start = i64::from(d.frame_origin[i]);
+                                        (start..start + i64::from(size[i])).contains(&point[i])
+                                    })
+                                })
+                        })
+                        .map(|(w, _)| w.layer);
+                }
+                let captured = queue.captured.filter(|_| pointer);
+                let over =
+                    captured.and_then(|id| scene.overlays(target).find(|(w, _)| w.layer == id));
+                let receiver = over.map_or(target, |(w, _)| w);
                 let focused = self.windows.permits_input(target);
                 let expired = waiting.is_some_and(|event| std::time::Instant::now() >= event.until);
                 if !focused || self.offered != Some(id) || queue.previous.is_none() || expired {
@@ -877,7 +917,7 @@ impl SurfaceFlinger<'_> {
                 }
                 let local = match &mut self.managed {
                     Some(WindowSlot::Ready(manager)) if waiting.is_none() => {
-                        Some(manager.target_connection(target)?)
+                        Some(manager.target_connection(receiver)?)
                     }
                     Some(_) => return Err(io::ErrorKind::PermissionDenied.into()),
                     None => None,
@@ -931,10 +971,21 @@ impl SurfaceFlinger<'_> {
                 }
                 let time = if local.is_some() { now()? } else { 0 };
                 let event = match (message as u64 >> 32) as u8 {
-                    4 | 5 => keyboard(message, producer, &mut queue.keys, time),
+                    7 if local.is_some()
+                        && queue.requested.is_none()
+                        && queue.gesture.is_none()
+                        && target
+                            .sink
+                            .endpoint
+                            .channel()
+                            .is_some_and(|c| c.flags & FLAG_NOT_TOUCHABLE == 0) =>
+                    {
+                        wheel(message, display, full, queue.displayed, time)
+                    }
+                    4..=6 => keyboard(message, producer, &mut queue.keys, time),
                     _ if queue.requested.is_none()
                         && (local.is_none()
-                            || target
+                            || receiver
                                 .sink
                                 .endpoint
                                 .channel()
@@ -962,10 +1013,17 @@ impl SurfaceFlinger<'_> {
                     eprintln!("surfaceflinger: invalid gesture");
                     return Ok(());
                 };
+                if pointer && matches!(code, 1 | 3) {
+                    queue.captured = None;
+                }
+                if captured.is_some() && over.is_none() {
+                    // The window that owned this gesture is gone.
+                    return Ok(());
+                }
                 if let Some(channel) = local {
                     // Modal windows own outside taps as well. Preserve raw display
                     // coordinates and translate by the frame, not the shadow.
-                    let offset = dialog.map_or([0; 2], |(_, d)| d.frame_origin);
+                    let offset = over.or(dialog).map_or([0; 2], |(_, d)| d.frame_origin);
                     channel.publish_local(event.local(target.inverse_scale, offset)?)?;
                 } else {
                     input.write_all(&event.packet(producer))?;
@@ -1079,6 +1137,25 @@ impl SurfaceFlinger<'_> {
             {
                 return Ok(());
             }
+            if self.managed.is_some() {
+                let top = scene.dialog(window).map_or(window, |(w, _)| w);
+                let mut wanted: Vec<_> = scene
+                    .overlays(top)
+                    .take(panel::SLOTS)
+                    .map(|(w, dialog)| panel::Overlay::pose(w, dialog, factor))
+                    .collect();
+                wanted.reverse();
+                if self.panel.update_overlays(
+                    (&wanted, full),
+                    producer,
+                    &mut self.pending,
+                    endpoint,
+                    |listener, code, parcel| self.binder.notify_parcel(listener, code, parcel),
+                    idle,
+                )? {
+                    return Ok(());
+                }
+            }
         }
         let queue = self.pending.get_mut(&id).ok_or(io::ErrorKind::NotFound)?;
         let Some((frame, file)) = queue.frames.front() else {
@@ -1162,19 +1239,60 @@ impl SurfaceFlinger<'_> {
     }
 }
 
+/// The host wheel or trackpad at a point, in Canvas pixels: eleven signed bits
+/// each for the vertical and horizontal distance, above the usual position.
+/// An app multiplies a notch by 64 dp (config_verticalScrollFactor).
+fn wheel(
+    message: i64,
+    display: DisplayConfiguration,
+    full: [i32; 2],
+    displayed: [i32; 2],
+    time: i64,
+) -> Option<Event> {
+    let bits = message as u64;
+    if bits >> 62 != 2 {
+        return None;
+    }
+    let distance = |shift: u32| (((bits >> shift) as i64) << 53 >> 53) as f32;
+    let notch = 64. * display.density_dpi as f32 / 160.;
+    let scroll = [distance(40) / notch, distance(51) / notch];
+    if scroll == [0.; 2] {
+        return None;
+    }
+    let [x, y] = [0, 1].map(|i| {
+        let screen = [display.width, display.height][i];
+        let at = ((bits >> (16 * i)) & 65535) as i64;
+        ((at * i64::from(displayed[i]) / i64::from(full[i]) * i64::from(screen)) >> 16) as u32
+    });
+    Some(Event {
+        action: 8,
+        x,
+        y,
+        down_time: time,
+        time,
+        repeat: 0,
+        scroll: Some(scroll),
+    })
+}
+
 // A small hardware keyboard contract. Preserve OS shortcuts on the Mac.
 // Translate scalar values and AppKit function keys only after focus validation.
 fn keyboard(message: i64, pid: u32, held: &mut Keys, time: i64) -> Option<Event> {
     let bits = message as u64;
     let action = (bits >> 32) as u8;
-    if pid == 0 || bits >> 40 != 1 << 23 || !matches!(action, 4 | 5) || bits & 0xfffc0000 != 0 {
+    if pid == 0 || bits >> 40 != 1 << 23 || !matches!(action, 4..=6) || bits & 0xfffc0000 != 0 {
         return None;
     }
     let scalar = (bits & 0xffff) as u32;
     // Punctuation on the verified Android Virtual.kcm. Resolve the actual
     // AppKit character so shifted symbols follow the active host layout.
     let mut shift = ((bits >> 16) & 3) as u8;
-    if shift > 1 && !(shift == 2 && matches!(scalar, 97 | 99 | 118 | 120)) {
+    // Alt on Virtual.kcm: the dead keys of e, i, n, u and `, and c or s with
+    // their own letter. The window sends the accent, then the plain letter.
+    let alt = shift == 3
+        && held.is_local()
+        && matches!(scalar, 67 | 96 | 99 | 101 | 105 | 110 | 115 | 117);
+    if shift > 1 && !alt && !(shift == 2 && matches!(scalar, 97 | 99 | 118 | 120)) {
         return None;
     }
     let shifted = b")!@#$%^&*(";
@@ -1221,13 +1339,22 @@ fn keyboard(message: i64, pid: u32, held: &mut Keys, time: i64) -> Option<Event>
         }
         _ => return None,
     };
-    let down_time = held.transition(code, action == 4, time)?;
+    if alt {
+        shift = if scalar == 67 { 4 } else { 3 };
+    }
+    let (down_time, repeat) = if action == 6 {
+        held.repeat(code)?
+    } else {
+        (held.transition(code, action == 4, time)?, 0)
+    };
     Some(Event {
-        action,
+        action: if action == 6 { 4 } else { action },
         x: code,
         y: u32::from(shift),
         down_time,
         time,
+        repeat,
+        scroll: None,
     })
 }
 
@@ -1298,6 +1425,8 @@ fn gesture(
         y: y as u32,
         down_time,
         time,
+        repeat: 0,
+        scroll: None,
     })
 }
 
@@ -1998,4 +2127,47 @@ mod tests {
             io::ErrorKind::UnexpectedEof
         );
     }
+}
+
+#[test]
+fn accents_repeats_and_the_wheel_use_android_events() {
+    use crate::android::display::input_message::Outgoing;
+    let mut held = Keys::Local(BTreeMap::new());
+    let message = |action: i64, bits: i64| i64::MIN | (action << 32) | bits;
+    let key = |event: Event| match event.local(1., [0; 2]).unwrap() {
+        Outgoing::Key(key) => key,
+        other => panic!("{other:?}"),
+    };
+    // Alt and e is the dead acute accent. Alt, Shift and c is \u{c7}.
+    for (bits, code, meta) in [(101 | (3 << 16), 33, 2), (67 | (3 << 16), 31, 3)] {
+        let down = key(keyboard(message(4, bits), 1, &mut held, 5).unwrap());
+        assert_eq!((down.key_code, down.meta_state), (code, meta));
+        assert!(keyboard(message(5, bits), 1, &mut held, 6).is_some());
+        assert!(keyboard(message(4, bits), 1, &mut Keys::Remote(0), 5).is_none());
+    }
+    assert!(keyboard(message(4, 98 | (3 << 16)), 1, &mut held, 5).is_none());
+    // A repeat needs a held key and keeps its down time.
+    assert!(keyboard(message(6, 127), 1, &mut held, 7).is_none());
+    keyboard(message(4, 127), 1, &mut held, 7).unwrap();
+    for (count, flags) in [(1, 0x80), (2, 0)] {
+        let again = key(keyboard(message(6, 127), 1, &mut held, 9).unwrap());
+        assert_eq!((again.action, again.repeat_count), (0, count));
+        assert_eq!((again.flags, again.down_time), (flags, 7));
+    }
+    let display = DisplayConfiguration::new(1080, 2400, 420).unwrap();
+    let full = [1080, 2400];
+    // 168 pixels are 64 dp at 420 dpi: one notch down.
+    let down = message(7, 0x80008000) | ((-168i64 & 0x7ff) << 40);
+    let event = wheel(down, display, full, full, 3).unwrap();
+    let Outgoing::Motion(motion) = event.local(1., [0; 2]).unwrap() else {
+        panic!()
+    };
+    assert_eq!((motion.action, motion.origin.source), (8, 0x2002));
+    // Without a cursor position r1 dispatches a mouse event to no child view.
+    assert_eq!(motion.cursor, (540., 1200.));
+    let coords = &motion.pointers[0].coords;
+    assert_eq!((coords.get(0), coords.get(1)), (Some(540.), Some(1200.)));
+    assert_eq!((coords.get(9), coords.get(10)), (Some(-1.), Some(0.)));
+    assert!(wheel(message(7, 0x80008000), display, full, full, 3).is_none());
+    assert!(wheel(down | (1 << 62), display, full, full, 3).is_none());
 }

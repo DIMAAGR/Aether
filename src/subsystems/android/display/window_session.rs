@@ -206,9 +206,15 @@ struct Layout {
 
 impl Window {
     fn is_popup(&self) -> bool {
-        self.dialog_params
-            .as_ref()
-            .is_some_and(|attrs| attrs.kind == dialog::TYPE_APPLICATION_SUB_PANEL)
+        !self.is_overlay()
+            && self
+                .dialog_params
+                .as_ref()
+                .is_some_and(|attrs| attrs.kind == dialog::TYPE_APPLICATION_SUB_PANEL)
+    }
+
+    fn is_overlay(&self) -> bool {
+        self.dialog.is_some_and(|dialog| dialog.overlay.is_some())
     }
 
     fn dialog_parent_frame(&self) -> Option<Rect> {
@@ -510,7 +516,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
             .windows
             .iter_mut()
             .rev()
-            .filter(|w| (w.pid, w.uid) == (process.pid, process.uid));
+            .filter(|w| (w.pid, w.uid) == (process.pid, process.uid) && !w.is_overlay());
         let source = owned.next().ok_or(ResourceBusy)?;
         let target = if returning {
             let parent = owned.next().ok_or(ResourceBusy)?;
@@ -768,13 +774,17 @@ impl<'a, A: App> WindowSessions<'a, A> {
                     .position(|window| (window.session, window.client) == (session, client))
                 {
                     let window = self.windows.remove(at);
-                    let restore = window.dialog.filter(|_| window.shown);
+                    let restore = window
+                        .dialog
+                        .filter(|_| window.shown && !window.is_overlay());
+                    let mut parents = vec![window.app.surface];
                     while let Some(i) = self
                         .windows
                         .iter()
-                        .position(|w| w.dialog.is_some_and(|d| d.base == window.app.surface))
+                        .position(|w| w.dialog.is_some_and(|d| parents.contains(&d.base)))
                     {
                         let child = self.windows.remove(i);
+                        parents.push(child.app.surface);
                         self.close(child, compositor.windows, false);
                     }
                     self.close(window, compositor.windows, false);
@@ -826,7 +836,8 @@ impl<'a, A: App> WindowSessions<'a, A> {
         if display != 0 || user as u32 != uid / PER_USER_RANGE || scales != 1 {
             return Err(refused(EX_ILLEGAL_ARGUMENT, "display, user or out array"));
         }
-        let attached = params.kind == dialog::TYPE_APPLICATION_SUB_PANEL;
+        let overlay = dialog::is_overlay(&params);
+        let attached = overlay || params.kind == dialog::TYPE_APPLICATION_SUB_PANEL;
         if (!attached && params.token != process.activity_token)
             || self.windows.iter().any(|w| w.background == Some(client))
             || self
@@ -880,7 +891,8 @@ impl<'a, A: App> WindowSessions<'a, A> {
             .windows
             .iter()
             .find(|w| {
-                (w.session, w.uid, w.pid) == (session, uid, pid)
+                !overlay
+                    && (w.session, w.uid, w.pid) == (session, uid, pid)
                     && w.shown
                     && w.background.is_none()
                     && w.dialog.is_none()
@@ -908,6 +920,30 @@ impl<'a, A: App> WindowSessions<'a, A> {
                     None,
                 )?;
                 Some((geometry.projection(base.app.surface), parent))
+            })
+            .or_else(|| {
+                let parent = self.windows.iter().find(|w| {
+                    overlay
+                        && params.token == Binder::Handle(w.client)
+                        && (w.session, w.uid, w.pid) == (session, uid, pid)
+                        && w.shown
+                        && w.background.is_none()
+                        && !w.is_overlay()
+                        && params.package_name.as_deref() == Some(&w.package)
+                        && !w.package.is_empty()
+                })?;
+                let frame = parent.layout?.frame;
+                if !dialog::supported(&params) {
+                    return None;
+                }
+                let geometry = dialog::overlay_geometry(
+                    &params,
+                    compositor.display,
+                    process.factor,
+                    frame,
+                    None,
+                )?;
+                Some((geometry.projection(parent.app.surface), frame))
             });
         if params.kind != TYPE_BASE_APPLICATION && dialog.is_none() && early.is_none() {
             // Only numeric policy inputs. Never echo a window title, app
@@ -938,6 +974,8 @@ impl<'a, A: App> WindowSessions<'a, A> {
         if self.windows.iter().any(|window| {
             window.client == client
                 || (window.pid == pid
+                    && !overlay
+                    && !window.is_overlay()
                     && window.background.is_none()
                     && modal == window.dialog.is_some()
                     // The popup closes on its own. The dialog waits for it.
@@ -1091,6 +1129,14 @@ impl<'a, A: App> WindowSessions<'a, A> {
         let parent_frame = window
             .dialog
             .map(|dialog| {
+                if window.is_overlay() {
+                    return self
+                        .windows
+                        .iter()
+                        .find(|parent| parent.app.surface == dialog.base)
+                        .and_then(|parent| Some(parent.layout?.frame))
+                        .ok_or_else(|| refused(EX_ILLEGAL_STATE, "overlay without parent"));
+                }
                 let base = self.windows.iter().find(|base| {
                     base.app.surface == dialog.base
                         && (base.session, base.uid, base.pid)
@@ -1111,6 +1157,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
             })
             .transpose()?;
         let window = &mut self.windows[index];
+        let overlay = window.is_overlay();
         let process = self
             .processes
             .iter()
@@ -1120,10 +1167,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
         if stopped && (!matches!(visibility, VISIBLE | 4 | 8) || window.layout.is_none()) {
             return Err(refused(EX_ILLEGAL_STATE, "inactive Activity layout"));
         }
-        let attached = window
-            .dialog_params
-            .as_ref()
-            .is_some_and(|a| a.kind == dialog::TYPE_APPLICATION_SUB_PANEL);
+        let attached = overlay || window.is_popup();
         if let Some(attrs) = &params {
             if !attached
                 && attrs.token
@@ -1138,7 +1182,8 @@ impl<'a, A: App> WindowSessions<'a, A> {
                     || attrs.kind != initial.kind
                     || attrs.token != initial.token
                     || attrs.package_name != initial.package_name
-                    || attrs.flags != initial.flags
+                    || dialog::is_overlay(attrs) != overlay
+                    || (attrs.flags != initial.flags && !overlay)
                     || attrs.format != initial.format
                 {
                     return Err(refused(EX_UNSUPPORTED_OPERATION, "dialog policy change"));
@@ -1202,13 +1247,23 @@ impl<'a, A: App> WindowSessions<'a, A> {
                         .as_ref()
                         .or(window.dialog_params.as_deref())
                         .ok_or_else(|| refused(EX_ILLEGAL_STATE, "missing dialog parameters"))?;
-                    let geometry = dialog::geometry(
-                        attrs,
-                        screen,
-                        window.factor,
-                        parent_frame,
-                        Some(requested),
-                    )
+                    let geometry = if let (true, Some(parent)) = (overlay, parent_frame) {
+                        dialog::overlay_geometry(
+                            attrs,
+                            screen,
+                            window.factor,
+                            parent,
+                            Some(requested),
+                        )
+                    } else {
+                        dialog::geometry(
+                            attrs,
+                            screen,
+                            window.factor,
+                            parent_frame,
+                            Some(requested),
+                        )
+                    }
                     .ok_or_else(|| refused(EX_UNSUPPORTED_OPERATION, "dialog bounds"))?;
                     let projected = geometry.projection(dialog.base);
                     let [w, h] = geometry.buffer_size;
@@ -1216,6 +1271,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
                         || !(1..=16384).contains(&h)
                         || i64::from((w + 3) & !3) * i64::from(h) * 4 > scene::MAX_MODAL_BYTES
                         || (window.shown
+                            && !overlay
                             && (projected != dialog
                                 || previous.is_none_or(|old| {
                                     old.extent != geometry.buffer_size
@@ -1226,7 +1282,12 @@ impl<'a, A: App> WindowSessions<'a, A> {
                     }
                     window.dialog = Some(projected);
                     if let Some(attrs) = params {
+                        window.flags = attrs.flags;
                         window.dialog_params = Some(Box::new(attrs));
+                    }
+                    // A shown overlay moves with every layout.
+                    if overlay && window.shown {
+                        window.show(geometry.buffer_size, compositor)?;
                     }
                     (geometry.buffer_size, geometry.client_frame)
                 } else {
@@ -1308,6 +1369,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
         let window = &self.windows[index];
         if let Some(dialog) = window.dialog
             && !window.shown
+            && !window.is_overlay()
             && !self
                 .windows
                 .iter()
@@ -1390,6 +1452,12 @@ impl<'a, A: App> WindowSessions<'a, A> {
             .layout
             .ok_or_else(|| refused(EX_ILLEGAL_STATE, "drawn before its surface"))?;
         if window.shown {
+            return Ok(None);
+        }
+        if window.is_overlay() {
+            // Its parent keeps the focus and the keyboard.
+            window.show(layout.extent, compositor)?;
+            window.shown = true;
             return Ok(None);
         }
         let parent = if let Some(dialog) = window.dialog {

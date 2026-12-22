@@ -83,6 +83,9 @@ pub(super) struct Dialog {
     pub(super) frame_origin: [i32; 2],
     pub(super) dim: f32,
     pub(super) managed_pose: Option<ManagedPose>,
+    /// Size of a window that never takes focus and only owns the touches
+    /// inside its frame, in display pixels. A modal has none.
+    pub(super) overlay: Option<[i32; 2]>,
 }
 
 /// Exact display transform of an authenticated managed modal. The optional
@@ -423,7 +426,39 @@ pub(super) struct Scene {
     layers: BTreeMap<LayerId, Layer>,
 }
 
+impl InputWindow {
+    pub(super) fn is_overlay(&self) -> bool {
+        self.sink
+            .endpoint
+            .channel()
+            .and_then(|channel| channel.dialog)
+            .is_some_and(|dialog| dialog.overlay.is_some())
+    }
+}
+
 impl Scene {
+    /// The windows without focus attached to `parent`, front to back.
+    pub(super) fn overlays<'a>(
+        &'a self,
+        parent: &'a InputWindow,
+    ) -> impl Iterator<Item = (&'a InputWindow, Dialog)> + 'a {
+        let owner = parent.sink.endpoint.channel();
+        self.windows.iter().filter_map(move |w| {
+            let channel = w.sink.endpoint.channel()?;
+            let dialog = channel.dialog.filter(|d| d.overlay.is_some())?;
+            (!w.hidden
+                && w.alpha > 0.
+                && dialog.base == parent.layer
+                && channel.handles == [0; 3]
+                && owner?.handles == [0; 3]
+                && channel.package == owner?.package
+                && (w.sink.uid, w.sink.pid) == (parent.sink.uid, parent.sink.pid)
+                && w.inverse_scale == parent.inverse_scale
+                && self.may_submit(w.layer, w.sink.uid, w.sink.pid))
+            .then_some((w, dialog))
+        })
+    }
+
     pub(super) fn dialog(&self, main: &InputWindow) -> Option<(&InputWindow, Dialog)> {
         if self.windows.len() < 2 {
             return None;
@@ -439,7 +474,7 @@ impl Scene {
             .windows
             .iter()
             .take_while(|w| w.layer != main.layer)
-            .find(|w| !w.hidden && w.alpha > 0.)?;
+            .find(|w| !w.hidden && w.alpha > 0. && !w.is_overlay())?;
         let channel = top.sink.endpoint.channel()?;
         let dialog = channel.dialog?;
         let same_parent = if base.handles == [0; 3] {
@@ -1089,6 +1124,7 @@ impl Scene {
                 return Err(Error::Unsupported);
             }
             let dialog = Dialog {
+                overlay: None,
                 base: base.layer,
                 origin: pose.origin.map(|v| (v + 0.5) as i32),
                 frame_origin: frame_origin.map(|v| (v + 0.5) as i32),

@@ -12,6 +12,11 @@ private enum Step {
     case tap(Int, Int)
     case resize(Int, Int)
     case key(String, UInt16)
+    case type(String)
+    case chord(String)
+    case drag(CGPoint, CGPoint, Int)
+    case hold(Int)
+    case wheel(CGPoint, Int)
     case expect(CGRect, String)
     case match(CGRect, String)
     case snapshot(String, panel: Bool)
@@ -31,7 +36,11 @@ private func number(_ text: String, below limit: Int) -> Int? {
 /// One step per line: `tap X Y`, `expect X Y W H TEXT[,TEXT...]` (the region's
 /// reading, whitespace removed, contains one of the comma-separated texts),
 /// `match X Y W H SHA256` (the region's sRGB RGBA8 pixels, without OCR),
-/// `key a` or `key tab` (local down/up pair), `snapshot NAME`,
+/// `key a|tab|enter|delete` (local down/up pair), `type TEXT` (one pair per
+/// character), `chord a|c|v|x` (Command shortcut), `snapshot NAME`,
+/// `drag X1 Y1 X2 Y2 MS` (press, hold for MS, move in steps, release; equal
+/// points are a long press), `hold N` (delete held for N repeats),
+/// `wheel X Y [-]POINTS` (trackpad distance in ten steps, negative scrolls on),
 /// `panel NAME` (a new, visibly changed modal presentation),
 /// `resize W H` (inside the original drawable, one full axis),
 /// `wait MS` (up to 10000), `close`.
@@ -42,11 +51,34 @@ private func parse(_ text: String, width: Int, height: Int) -> [Step]? {
     for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
         if line.isEmpty || line.hasPrefix("#") { continue }
         let f = line.split(separator: " ", omittingEmptySubsequences: false).map(String.init)
+        if f[0] == "type" {
+            let text = String(line.dropFirst(5))
+            guard (1...64).contains(text.count), text.allSatisfy({ !$0.isNewline }) else { return nil }
+            steps.append(.type(text))
+            continue
+        }
         switch (f[0], f.count) {
+        case ("chord", 2):
+            guard ["a", "c", "v", "x"].contains(f[1]) else { return nil }
+            steps.append(.chord(f[1]))
+        case ("hold", 2):
+            guard let count = number(f[1], below: 101), count > 0 else { return nil }
+            steps.append(.hold(count))
+        case ("wheel", 4):
+            guard let x = number(f[1], below: viewportWidth), let y = number(f[2], below: viewportHeight),
+                  let points = number(f[3].hasPrefix("-") ? String(f[3].dropFirst()) : f[3], below: 5000) else { return nil }
+            steps.append(.wheel(CGPoint(x: x, y: y), f[3].hasPrefix("-") ? -points : points))
+        case ("drag", 6):
+            guard let x = number(f[1], below: viewportWidth), let y = number(f[2], below: viewportHeight),
+                  let u = number(f[3], below: viewportWidth), let v = number(f[4], below: viewportHeight),
+                  let ms = number(f[5], below: 3001) else { return nil }
+            steps.append(.drag(CGPoint(x: x, y: y), CGPoint(x: u, y: v), ms))
         case ("key", 2):
             switch f[1] {
             case "a": steps.append(.key("a", 0))
             case "tab": steps.append(.key("\t", 48))
+            case "enter": steps.append(.key("\r", 36))
+            case "delete": steps.append(.key("\u{7f}", 51))
             default: return nil
             }
         case ("tap", 3):
@@ -248,21 +280,62 @@ final class AppScript {
         while ocrReady, !finished, !reading, index < steps.count, let (image, frame) = latest {
             let step = index + 1
             switch steps[index] {
-            case .key(let text, let code):
-                for kind: NSEvent.EventType in [.keyDown, .keyUp] {
-                    guard NSApp.isActive, window.isVisible, window.isKeyWindow,
-                          let view = window.contentView, window.firstResponder === view,
-                          let event = NSEvent.keyEvent(with: kind, location: .zero, modifierFlags: [],
-                              timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-                              context: nil, characters: text, charactersIgnoringModifiers: text,
-                              isARepeat: false, keyCode: code)
-                    else { fail(window, "key focus step=\(step)"); return }
-                    window.sendFixtureEvent(event)
+            case .wheel(let at, let points):
+                guard let location = point(window, at) else { fail(window, "focus step=\(step)"); return }
+                reading = true
+                for n in 1...10 {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(n * 16)) { [weak self, weak window] in
+                        guard let self, let window, !self.finished else { return }
+                        window.sendFixtureScroll(location, CGFloat(points) / 10)
+                        guard n == 10 else { return }
+                        self.reading = false
+                        print("script step=\(step) wheel frame=\(frame) at_ms=\(self.ms())")
+                        self.advance(window)
+                        self.run(window)
+                    }
                 }
-                print("script step=\(step) key=\(code) frame=\(frame) at_ms=\(ms())")
+                return
+            case .hold(let count):
+                guard press(window, "\u{7f}", 51, repeats: count) else { fail(window, "key focus step=\(step)"); return }
+                print("script step=\(step) hold=\(count) frame=\(frame) at_ms=\(ms())")
                 unread = false
                 advance(window)
                 if index < steps.count, case .wait = steps[index] { continue }
+                return
+            case .key, .type, .chord:
+                let sent: Bool
+                switch steps[index] {
+                case .key(let text, let code): sent = press(window, text, code)
+                case .type(let text): sent = text.allSatisfy { press(window, String($0), 0) }
+                case .chord(let text): sent = press(window, text, 0, chord: true)
+                default: sent = false
+                }
+                guard sent else { fail(window, "key focus step=\(step)"); return }
+                print("script step=\(step) keys frame=\(frame) at_ms=\(ms())")
+                unread = false
+                advance(window)
+                if index < steps.count, case .wait = steps[index] { continue }
+                return
+            case .drag(let from, let to, let hold):
+                guard let begin = point(window, from), let end = point(window, to),
+                      mouse(window, .leftMouseDown, begin, id: step) else { fail(window, "focus step=\(step)"); return }
+                reading = true
+                let moves = from == to ? 0 : 12
+                for n in 0...moves {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(hold + n * 16)) { [weak self, weak window] in
+                        guard let self, let window, !self.finished else { return }
+                        let part = moves == 0 ? 1 : CGFloat(n) / CGFloat(moves)
+                        let at = NSPoint(x: begin.x + (end.x - begin.x) * part, y: begin.y + (end.y - begin.y) * part)
+                        guard moves == 0 || self.mouse(window, .leftMouseDragged, at, id: step),
+                              n < moves || self.mouse(window, .leftMouseUp, at, id: step)
+                        else { self.fail(window, "focus step=\(step)"); return }
+                        guard n == moves else { return }
+                        self.reading = false
+                        print("script step=\(step) drag frame=\(frame) at_ms=\(self.ms())")
+                        self.advance(window)
+                        self.run(window)
+                    }
+                }
                 return
             case .tap(let x, let y):
                 if steps[index...].contains(where: { if case .snapshot(_, true) = $0 { return true }; return false }) {
@@ -381,22 +454,44 @@ final class AppScript {
         arm()
     }
 
-    private func tap(_ window: NSWindow, _ x: Int, _ y: Int, id: Int) -> Bool {
-        guard NSApp.isActive, window.isVisible, window.isKeyWindow, let view = window.contentView,
-              let area = PresentationArea(bounds: view.bounds, size: CGSize(width: size.width, height: size.height))
-        else { return false }
-        let local = NSPoint(x: area.rect.minX + (CGFloat(x) + 0.5) / CGFloat(size.width) * area.rect.width,
-                            y: area.rect.maxY - (CGFloat(y) + 0.5) / CGFloat(size.height) * area.rect.height)
-        let point = view.convert(local, to: nil)
-        for kind: NSEvent.EventType in [.leftMouseDown, .leftMouseUp] {
-            guard window.isKeyWindow,
-                  let event = NSEvent.mouseEvent(with: kind, location: point, modifierFlags: [],
-                           timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-                           context: nil, eventNumber: id, clickCount: 1, pressure: 1)
+    private func press(_ window: NSWindow, _ text: String, _ code: UInt16, chord: Bool = false, repeats: Int = 0) -> Bool {
+        let flags: NSEvent.ModifierFlags = chord ? .command : text != text.lowercased() ? .shift : []
+        let kinds = Array(repeating: NSEvent.EventType.keyDown, count: repeats + 1) + (chord ? [] : [.keyUp])
+        for (index, kind) in kinds.enumerated() {
+            guard NSApp.isActive, window.isVisible, window.isKeyWindow,
+                  let view = window.contentView, window.firstResponder === view,
+                  let event = NSEvent.keyEvent(with: kind, location: .zero, modifierFlags: flags,
+                      timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                      context: nil, characters: text, charactersIgnoringModifiers: text,
+                      isARepeat: index > 0 && kind == .keyDown, keyCode: code)
             else { return false }
-            window.sendFixtureEvent(event)
+            window.sendFixtureEvent(event, shortcut: chord)
         }
         return true
+    }
+
+    /// A drawable pixel in window coordinates.
+    private func point(_ window: NSWindow, _ pixel: CGPoint) -> NSPoint? {
+        guard let view = window.contentView,
+              let area = PresentationArea(bounds: view.bounds, size: CGSize(width: size.width, height: size.height))
+        else { return nil }
+        return view.convert(NSPoint(x: area.rect.minX + (pixel.x + 0.5) / CGFloat(size.width) * area.rect.width,
+                                    y: area.rect.maxY - (pixel.y + 0.5) / CGFloat(size.height) * area.rect.height), to: nil)
+    }
+
+    private func mouse(_ window: NSWindow, _ kind: NSEvent.EventType, _ at: NSPoint, id: Int) -> Bool {
+        guard NSApp.isActive, window.isVisible, window.isKeyWindow,
+              let event = NSEvent.mouseEvent(with: kind, location: at, modifierFlags: [],
+                       timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                       context: nil, eventNumber: id, clickCount: 1, pressure: 1)
+        else { return false }
+        window.sendFixtureEvent(event)
+        return true
+    }
+
+    private func tap(_ window: NSWindow, _ x: Int, _ y: Int, id: Int) -> Bool {
+        guard let at = point(window, CGPoint(x: x, y: y)) else { return false }
+        return mouse(window, .leftMouseDown, at, id: id) && mouse(window, .leftMouseUp, at, id: id)
     }
 
     private func save(_ image: CGImage, _ name: String) -> String? {
