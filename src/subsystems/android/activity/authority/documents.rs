@@ -48,7 +48,6 @@ const TAKE_PERSISTABLE: u32 = 1;
 const RELEASE_PERSISTABLE: u32 = 2;
 const GET_PERMISSIONS: u32 = 6;
 
-const EX_ILLEGAL_ARGUMENT: i32 = -3;
 const READ: i32 = 1;
 const WRITE: i32 = 2;
 const PERSISTABLE: i32 = 0x40;

@@ -362,6 +362,9 @@ fn what_cannot_be_answered_is_refused() {
     trailing.extend([0; 4]);
     assert_eq!(status(&answer(CALL, &trailing)), DB_ILLEGAL_ARGUMENT);
     assert_eq!(status(&answer(1, &[])), DB_UNSUPPORTED_OPERATION);
+    for open in [OPEN_FILE, OPEN_ASSET_FILE, OPEN_TYPED_ASSET_FILE] {
+        assert_eq!(status(&answer(open, &[])), DB_FILE_NOT_FOUND);
+    }
     assert_eq!(status(&answer(99, &[])), UNKNOWN_TRANSACTION);
     let other_user = request(AUTHORITY, "GET_global", "x", false);
     assert_eq!(

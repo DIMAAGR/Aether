@@ -8,7 +8,6 @@ use std::collections::VecDeque;
 pub(crate) const FIRST_SERVICE_NODE: u64 = 1 << 34;
 const MAX_SERVICES: usize = 64;
 const MAX_CONNECTIONS: usize = 512;
-const EX_ILLEGAL_ARGUMENT: i32 = -3;
 
 // IActivityManager.
 const START_SERVICE: u32 = 34;

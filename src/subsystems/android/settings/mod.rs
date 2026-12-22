@@ -34,6 +34,9 @@ pub(crate) const DESCRIPTOR: &str = "android.content.IContentProvider";
 const AUTHORITY: &str = "settings";
 /// `IContentProvider.CALL_TRANSACTION`.
 const CALL: u32 = 21;
+const OPEN_FILE: u32 = 14;
+const OPEN_ASSET_FILE: u32 = 15;
+const OPEN_TYPED_ASSET_FILE: u32 = 23;
 /// Two-way `IContentProvider` codes r1 `ContentProviderNative` dispatches.
 const PROVIDER_CODES: [u32; 17] = [
     1, 2, 3, 4, 10, 13, 14, 15, 20, 21, 22, 23, 24, 25, 26, 27, 28,
@@ -45,6 +48,7 @@ const INTERFACE: u32 = 0x5f4e_5446;
 const UNKNOWN_TRANSACTION: i32 = -74;
 const EX_SECURITY: i32 = -1;
 /// `DatabaseUtils.writeExceptionToParcel` codes.
+const DB_FILE_NOT_FOUND: i32 = 1;
 const DB_ILLEGAL_ARGUMENT: i32 = 2;
 const DB_UNSUPPORTED_OPERATION: i32 = 3;
 /// `Settings.Secure.ANDROID_ID` is a value per app signing key, not a row.
@@ -409,6 +413,13 @@ impl Service for SettingsAuthority {
                 Ok(parcel) => return parcel,
                 Err(refusal) => Some(refusal),
             },
+            // r1 opens only the ringtone caches, and no ringtone is cached.
+            OPEN_FILE | OPEN_ASSET_FILE | OPEN_TYPED_ASSET_FILE => Some(Refusal::Database(
+                DB_FILE_NOT_FOUND,
+                "Direct file access no longer supported; ringtone playback is available \
+                 through android.media.Ringtone"
+                    .into(),
+            )),
             code => Some(unanswered(format!("code {code}"))),
         };
         match refusal {

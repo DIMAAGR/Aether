@@ -5,7 +5,6 @@ use super::*;
 
 /// The nodes of `IIntentSender`, never recycled.
 pub(crate) const FIRST_SENDER_NODE: u64 = 1 << 33;
-const EX_ILLEGAL_ARGUMENT: i32 = -3;
 const MAX_SENDERS: usize = 512;
 
 const ACTIVITY_RESULT: i32 = 3;

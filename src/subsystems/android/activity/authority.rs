@@ -86,11 +86,13 @@ mod services;
 mod shared_files;
 mod storage;
 mod storage_stats;
+mod ui_mode;
 pub(crate) use documents::Documents;
 pub(crate) use grants::known as permission_call;
 #[cfg_attr(not(feature = "keystore"), expect(unused_imports))]
 pub(crate) use grants::{ChoiceStore, UserChoices};
 pub(crate) use senders::FIRST_SENDER_NODE;
+pub(crate) use ui_mode::known as ui_mode_call;
 
 const USER_MANAGER: &str = "android.os.IUserManager";
 // IUserManager.aidl r1, ContextImpl.getSharedPreferences.
@@ -145,6 +147,7 @@ const INTERFACE: u32 = 0x5f4e_5446;
 const UNKNOWN_TRANSACTION: i32 = -74;
 const EX_SECURITY: i32 = -1;
 const EX_BAD_PARCELABLE: i32 = -2;
+const EX_ILLEGAL_ARGUMENT: i32 = -3;
 const EX_ILLEGAL_STATE: i32 = -5;
 const EX_UNSUPPORTED_OPERATION: i32 = -7;
 
@@ -1715,6 +1718,9 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                 }
                 if call.node == facades::LOCALE_NODE && !matches!(call.code, PING | INTERFACE) {
                     return self.answer_locales(call);
+                }
+                if call.node == facades::UI_MODE_NODE && !matches!(call.code, PING | INTERFACE) {
+                    return self.answer_ui_mode(call);
                 }
                 if call.node == facades::PERMISSION_MANAGER_NODE
                     && !matches!(call.code, PING | INTERFACE)

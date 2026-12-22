@@ -3974,6 +3974,41 @@ fn an_app_reads_and_changes_only_its_own_language() {
     assert_eq!(ask(&mut owner, 1, &own, Some("")), Ok(None));
     assert!(owner.language_due);
     assert_eq!(*saved.lock().unwrap(), ["pt-BR", ""]);
+
+    // UiModeManager reads the night state of the same configuration.
+    let ask = |owner: &ActivityAuthority<'_, Recorder>, code, argument: Option<i32>| {
+        let mut request = Writer::default();
+        request.interface(facades::UI_MODE);
+        if let Some(argument) = argument {
+            request.i32(argument);
+        }
+        let reply = owner.answer_ui_mode(&Call {
+            node: facades::UI_MODE_NODE,
+            pid: PID,
+            uid: UID,
+            code,
+            security_context: b"u:r:untrusted_app:s0:c9,c256,c512,c768\0",
+            parcel: &request.bytes,
+            objects: &[],
+        });
+        let mut reader = Reader::new(&reply.bytes);
+        match reader.i32().unwrap() {
+            0 if reader.is_empty() => Ok(None),
+            0 => Ok(Some(reader.i32().unwrap())),
+            status => Err(status),
+        }
+    };
+    for (ui_mode, night) in [(0x11, 1), (0x21, 2)] {
+        owner.start.bind.config.ui_mode = ui_mode;
+        assert_eq!(ask(&owner, 7, None), Ok(Some(night)));
+    }
+    assert_eq!(ask(&owner, 5, None), Ok(Some(1)));
+    // An app without the permission is ignored, not refused.
+    assert_eq!(ask(&owner, 6, Some(1)), Ok(None));
+    assert_eq!(ask(&owner, 7, None), Ok(Some(2)));
+    assert_eq!(ask(&owner, 6, Some(9)), Err(EX_ILLEGAL_ARGUMENT));
+    assert_eq!(ask(&owner, 7, Some(0)), Err(EX_BAD_PARCELABLE));
+    assert_eq!(ask(&owner, 12, Some(1)), Err(EX_UNSUPPORTED_OPERATION));
 }
 
 #[cfg(feature = "keystore")]

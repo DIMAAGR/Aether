@@ -54,6 +54,7 @@ mod keyboard;
 mod notification;
 mod power;
 mod shortcuts;
+mod spelling;
 mod toast;
 mod widgets;
 pub(crate) use channels::ENQUEUE as ENQUEUE_NOTIFICATION;
@@ -116,6 +117,10 @@ const APP_WIDGET_NODE: u64 = ACCESSIBILITY_NODE + 20;
 pub(crate) const LOCALE_NODE: u64 = ACCESSIBILITY_NODE + 21;
 /// `IAlarmCompleteListener`, named only to an alarm listener.
 const ALARM_COMPLETE_NODE: u64 = ACCESSIBILITY_NODE + 19;
+/// Answered by the activity authority, which owns the configuration.
+pub(crate) const UI_MODE_NODE: u64 = ACCESSIBILITY_NODE + 25;
+const SPELLING_NODE: u64 = ACCESSIBILITY_NODE + 26;
+pub(crate) const UI_MODE: &str = "android.app.IUiModeManager";
 /// Answered by the permission requests of the activity authority.
 pub(crate) const PERMISSION_MANAGER_NODE: u64 = ACCESSIBILITY_NODE + 24;
 pub(crate) const PERMISSION_MANAGER: &str = "android.permission.IPermissionManager";
@@ -196,6 +201,8 @@ impl Profile {
             ("uri_grants", URI_GRANTS_NODE),
             ("locale", LOCALE_NODE),
             ("permissionmgr", PERMISSION_MANAGER_NODE),
+            ("uimode", UI_MODE_NODE),
+            ("textservices", SPELLING_NODE),
         ]
         .into_iter()
         .filter(move |&(_, node)| self.supports(node))
@@ -224,6 +231,8 @@ impl Profile {
             | ALARM_COMPLETE_NODE
             | APP_WIDGET_NODE
             | LOCALE_NODE
+            | UI_MODE_NODE
+            | SPELLING_NODE
             | PERMISSION_MANAGER_NODE => true,
             VOICE_INTERACTION_NODE => !self.voice_selected,
             _ => false,
@@ -382,6 +391,8 @@ fn descriptor(node: u64) -> Option<&'static str> {
         LOCALE_NODE => Some(LOCALE),
         ALARM_COMPLETE_NODE => Some(alarm::COMPLETE),
         PERMISSION_MANAGER_NODE => Some(PERMISSION_MANAGER),
+        UI_MODE_NODE => Some(UI_MODE),
+        SPELLING_NODE => Some(spelling::DESCRIPTOR),
         _ => None,
     }
 }
@@ -634,6 +645,7 @@ impl<'a, A: App> Facades<'a, A> {
             (APP_OPS_NODE, _) => {
                 app_ops::answer(call, package, self.all_files, &mut request, &mut reply)?
             }
+            (SPELLING_NODE, _) => spelling::answer(call, &mut request, &mut reply)?,
             (SHORTCUT_NODE, _) => shortcuts::answer(call, package, &mut request, &mut reply)?,
             (APP_WIDGET_NODE, _) => widgets::answer(call, package, &mut request, &mut reply)?,
             (JOBS_NODE, _) => jobs::answer(call, package, &mut request, &mut reply)?,
@@ -951,6 +963,8 @@ impl<'a, A: App> Facades<'a, A> {
             LOCALE_NODE => matches!(code, 1..=3 | 5),
             ALARM_COMPLETE_NODE => code == alarm::ALARM_COMPLETE,
             PERMISSION_MANAGER_NODE => super::activity::authority::permission_call(code),
+            UI_MODE_NODE => super::activity::authority::ui_mode_call(code),
+            SPELLING_NODE => spelling::known(code),
             _ => false,
         };
         if self.profile.supports(node) && (known || matches!(code, PING | INTERFACE)) {

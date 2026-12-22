@@ -2166,6 +2166,38 @@ fn alarms_pass_the_r1_checks() {
 }
 
 #[test]
+fn text_services_have_no_spell_checker() {
+    let app = Recorder::default();
+    let mut owner = Facades::new(&app, DENSITY_DPI, Profile::default());
+    let mut value = |code, user, locale: bool, flag: bool| {
+        let reply = ask(&mut owner, SPELLING_NODE, code, &[], |w| {
+            w.i32(user);
+            if locale {
+                w.i32(-1);
+            }
+            if flag {
+                w.i32(1);
+            }
+        });
+        let mut r = Reader::new(&reply);
+        match r.i32().unwrap() {
+            0 => Ok(r.i32().unwrap()),
+            status => Err(status),
+        }
+    };
+    let current = spelling::GET_CURRENT_SPELL_CHECKER;
+    assert_eq!(value(current, 0, true, false), Ok(0));
+    let subtype = spelling::GET_CURRENT_SPELL_CHECKER_SUBTYPE;
+    assert_eq!(value(subtype, 0, false, true), Ok(0));
+    let list = spelling::GET_ENABLED_SPELL_CHECKERS;
+    assert_eq!(value(list, 0, false, false), Ok(0));
+    let enabled = spelling::IS_SPELL_CHECKER_ENABLED;
+    assert_eq!(value(enabled, 0, false, false), Ok(1));
+    assert!(value(enabled, 10, false, false).is_err());
+    assert!(value(enabled, 0, false, true).is_err());
+}
+
+#[test]
 fn power_reports_an_interactive_session_and_checks_wake_locks() {
     let app = Recorder::default();
     let ask_with = |wake_lock, node, code, objects: &[u64], bytes: &dyn Fn(&mut Writer)| {

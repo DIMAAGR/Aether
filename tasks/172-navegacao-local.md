@@ -604,3 +604,18 @@ Duas rodadas anteriores do roteiro não contam: a janela de teste procurava só 
 - Prova: caso `leave` de [system_ui_campaign.py](../tests/differential/system_ui_campaign.py), cinco aberturas seguidas da mesma instalação (`20261222-193032-acc8233ef6`, run-20261222-163032.Ym3yOogh). A última abre depois de uma queda.
 - Limites: `System.exit` com valor diferente de 0 ainda aparece como falha. Sinal próprio com tratador do app continua fora do perfil.
 - `libaether_runtime_visual.so` mudou. Refazer com `build.sh visual` em cada worktree que receber este commit.
+
+## Serviços que os apps pedem ao abrir (22/12/2026)
+
+Os 14 apps do marco foram abertos com a tela do Mac bloqueada, só para colher o que cada um pede e não recebe. Nenhum teve erro fatal. Isso não vale como aprovação, porque nenhum quadro foi visto.
+
+| Pedido | Quem pede | Antes | Agora |
+| --- | --- | --- | --- |
+| `uimode` | Converter NOW | Serviço ausente | Modo noturno da configuração do processo. As outras respostas são as capturadas no Android de referência |
+| `textservices` | Notes, Gallery, File Manager, Calendar, McSweepy, Converter NOW | Serviço ausente | Nenhum corretor ortográfico instalado, conforme a leitura do r1 |
+| Arquivo do toque de alarme em `settings` | Fossify Clock | `UnsupportedOperationException` | `FileNotFoundException`, que os apps já tratam |
+
+- `setNightMode` de um app sem a permissão é ignorado, como no r1 com o modo bloqueado. Modo carro, projeção e `setApplicationNightMode` continuam sem resposta e lançam `UnsupportedOperationException`.
+- Ainda ausentes, sem efeito visto na abertura: `netstats` (todos), `fingerprint` (Gallery e File Manager) e `usb` (File Manager).
+- O alarme do Clock não tem som enquanto nenhum toque estiver instalado.
+- Suíte: 1195 aprovados, 0 falhas e 19 ignorados (`run-20261222-203509.oWjB7d7O`).
