@@ -329,6 +329,21 @@ pub(super) fn readonly_system_directory(args: [u64; 6], mkdir: bool) -> Result<i
 pub(super) fn openat(args: [u64; 6]) -> Result<i64, Pending> {
     with_path(args[1] as usize, args[0] as i32, |name| {
         let mut files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(pending) = files.unverified(name) {
+            // A large font takes tens of milliseconds: other threads keep their files.
+            // Two first opens at once only repeat the check.
+            drop(files);
+            let outcome = pending.check();
+            files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+            match outcome {
+                Ok(true) => files.verified(name),
+                Ok(false) | Err(_) => eprintln!(
+                    "linux: refused {:?}, content differs from its pin: {:?}",
+                    String::from_utf8_lossy(name),
+                    outcome.err()
+                ),
+            }
+        }
         let result = match procfs::Node::at(name, &files) {
             Some(node) => files.open_proc(node, args[2] as u32),
             None => match files.volume_open(name, args[2] as u32, args[3] as u32) {

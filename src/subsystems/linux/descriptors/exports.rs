@@ -1,6 +1,40 @@
 use super::{Descriptors, FileResource};
 use crate::subsystems::linux::{PAGE_SIZE, Pending};
-use std::{fs::File, sync::Arc};
+use std::{
+    fs::{File, Metadata},
+    os::unix::fs::FileExt,
+    sync::Arc,
+};
+
+/// A pinned file that is checked when the guest first opens it.
+#[derive(Clone)]
+pub(in crate::subsystems::linux) struct Unverified {
+    file: Arc<File>,
+    digest: String,
+    version: Arc<Metadata>,
+}
+
+impl Unverified {
+    /// Reads the whole published object through the handle the guest will use.
+    pub(in crate::subsystems::linux) fn check(&self) -> std::io::Result<bool> {
+        struct Whole<'a>(&'a File, u64);
+        impl std::io::Read for Whole<'_> {
+            fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+                let count = self.0.read_at(out, self.1)?;
+                self.1 += count as u64;
+                Ok(count)
+            }
+        }
+        let size = self.version.len();
+        let matches = crate::shared::algorithms::digest::sha256_matches_any(
+            Whole(&self.file, 0),
+            size..=size,
+            &[&self.digest],
+        )?;
+        crate::platforms::private_files::same_version(&self.version, &self.file.metadata()?)?;
+        Ok(matches)
+    }
+}
 
 pub(super) fn absolute(path: &[u8]) -> bool {
     path.first() == Some(&b'/')
@@ -161,6 +195,39 @@ impl Descriptors {
             .expect("published system node")
             .system_mode = Some(kind | mode);
         Ok(())
+    }
+
+    /// `publish_system` for a pinned regular file that many processes never open.
+    /// Its size is checked now, and its content before the first guest open.
+    pub(in crate::subsystems::linux) fn publish_system_unverified(
+        &mut self,
+        path: &[u8],
+        file: File,
+        digest: &str,
+        size: u64,
+    ) -> std::io::Result<()> {
+        let version = file.metadata()?;
+        if !version.is_file() || version.len() != size {
+            return Err(std::io::ErrorKind::InvalidData.into());
+        }
+        self.publish_system(path, file, (0, 0), 0o644)?;
+        let pending = Unverified {
+            file: self.exports[path].file.clone(),
+            digest: digest.to_owned(),
+            version: Arc::new(version),
+        };
+        self.unverified.insert(path.to_vec(), pending);
+        Ok(())
+    }
+
+    pub(in crate::subsystems::linux) fn unverified(&self, path: &[u8]) -> Option<Unverified> {
+        let canonical = self.aliases.get(path).map_or(path, Vec::as_slice);
+        self.unverified.get(canonical).cloned()
+    }
+
+    pub(in crate::subsystems::linux) fn verified(&mut self, path: &[u8]) {
+        let canonical = self.aliases.get(path).map_or(path, Vec::as_slice);
+        self.unverified.remove(canonical);
     }
 
     /// Lets the admitted SystemServer list the directories of the published
@@ -359,5 +426,51 @@ mod framework_tests {
         assert!(framework_snapshot(&directory, writable, &digest, true).is_err());
         fs::remove_file(path)?;
         fs::remove_dir(root)
+    }
+}
+
+#[cfg(test)]
+mod unverified_tests {
+    use super::*;
+    use crate::subsystems::linux::descriptors::O_PATH;
+    use std::fs;
+
+    #[test]
+    fn a_pinned_file_opens_only_after_its_own_content_matches() -> std::io::Result<()> {
+        let mut nonce = [0; 8];
+        crate::platforms::process::entropy(&mut nonce)?;
+        let host =
+            std::env::temp_dir().join(format!("aether-font-{:x}", u64::from_ne_bytes(nonce)));
+        let guest = b"/system/fonts/Own.ttf";
+        let digest = crate::shared::algorithms::digest::sha256_hex(b"own font");
+        let publish = |size| -> std::io::Result<Descriptors> {
+            let mut files = Descriptors::new();
+            files.publish_system_unverified(guest, File::open(&host)?, &digest, size)?;
+            files.alias(b"/fonts/Link.ttf", guest)?;
+            Ok(files)
+        };
+        fs::write(&host, b"own font")?;
+        assert!(publish(7).is_err() && publish(9).is_err());
+        let mut files = publish(8)?;
+        // Its size is visible, its content is not, by any name or by O_PATH.
+        assert_eq!(files.by_path(guest).unwrap().file.metadata()?.len(), 8);
+        for path in [guest.as_slice(), b"/fonts/Link.ttf"] {
+            assert_eq!(files.open(path, 0), Ok(-5));
+            assert_eq!(files.open(path, O_PATH), Ok(-5));
+        }
+        assert!(files.unverified(b"/fonts/Link.ttf").unwrap().check()?);
+        files.verified(b"/fonts/Link.ttf");
+        assert!(files.unverified(guest).is_none());
+        assert!(files.open(guest, 0).unwrap() > 2);
+
+        fs::write(&host, b"bad font")?;
+        let mut files = publish(8)?;
+        assert!(!files.unverified(guest).unwrap().check()?);
+        assert_eq!(files.open(guest, 0), Ok(-5));
+        // The right bytes written after the publication are another version.
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        fs::write(&host, b"own font")?;
+        assert!(files.unverified(guest).unwrap().check().is_err());
+        fs::remove_file(host)
     }
 }

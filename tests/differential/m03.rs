@@ -207,6 +207,8 @@ const FRAMEWORK_QUEUE: &str = "/system/lib64/libaether_framework_queue.so";
 const FRAMEWORK_ASSETS: &str = "/system/lib64/libaether_framework_assets.so";
 const FRAMEWORK_ASSET_MANAGER: &str = "/system/lib64/libaether_framework_asset_manager.so";
 const FRAMEWORK_RESOURCES: &str = "/system/framework/framework-res.apk";
+const FRAMEWORK_RESOURCES_PIN: &str =
+    "301aa36a99e84c1c9e18f3c4bb460a4d45a275472796d3746a8f2778db9dd746";
 const FRAMEWORK_LAUNCHER: &str = "/apex/com.android.art/bin/aether-framework-launch";
 const SYSTEM_SERVER_LAUNCHER: &str = "/apex/com.android.art/bin/aether-system-server-launch";
 const SYSTEM_SERVER_PROCESS: &str =
@@ -1337,6 +1339,19 @@ fn appsearch_pins_match_the_native_namespace_and_require_managed_authority() {
 }
 
 fn publish_system_assets(manifest: &str) -> Result<(), Box<dyn std::error::Error>> {
+    publish_system_assets_with(manifest, None, false).map(drop)
+}
+
+/// Publish the manifest and verify one more pinned file in the same group, for the caller.
+/// With `on_demand` a font is only checked when the guest first opens it (AET-043).
+fn publish_system_assets_with(
+    manifest: &str,
+    also: Option<(std::path::PathBuf, &str)>,
+    on_demand: bool,
+) -> Result<Option<fs::File>, Box<dyn std::error::Error>> {
+    let mut rows = Vec::new();
+    let mut wanted = Vec::from_iter(also);
+    let extra = wanted.len();
     for row in manifest.lines() {
         let mut fields = row.split_whitespace();
         let (Some(digest), Some(size), Some(guest), None) =
@@ -1352,13 +1367,28 @@ fn publish_system_assets(manifest: &str) -> Result<(), Box<dyn std::error::Error
             .join(&digest[..2])
             .join(digest);
         let size = size.parse::<u64>()?;
-        let file = Artifact::Asset.open_with(&path, &[digest], size..=size)?;
-        if !file.metadata()?.permissions().readonly() {
+        if on_demand && guest.starts_with("/system/fonts/") {
+            let file = Artifact::open_unread(&path)?;
+            if !file.metadata()?.permissions().readonly() {
+                return Err(format!("invalid system asset {guest}").into());
+            }
+            aether::linux::publish_system_image_unverified(guest.as_bytes(), file, digest, size)?;
+            continue;
+        }
+        wanted.push((path, digest));
+        rows.push((guest, size));
+    }
+    let mut files = Artifact::Asset.open_all(&wanted).into_iter();
+    let first = files.by_ref().take(extra).next().transpose()?;
+    for ((guest, size), file) in rows.into_iter().zip(files) {
+        let file = file?;
+        let found = file.metadata()?;
+        if found.len() != size || !found.permissions().readonly() {
             return Err(format!("invalid system asset {guest}").into());
         }
         aether::linux::publish_system_image_node(guest.as_bytes(), file, 0, 0, 0o644)?;
     }
-    Ok(())
+    Ok(first)
 }
 
 const MAPPER: &str = "/system/lib64/mapper.aether.so";
@@ -3461,6 +3491,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     aether::linux::publish_filesystem(queue, system_fs)?;
                     aether::linux::publish_file_relro(queue, relro)?;
                 }
+                let mut framework_resources = None;
                 if binder_probe || dispatch_probe || asset_manager_probe || manifest_probe {
                     if !(activity_thread_probe || server_bootstrap_probe)
                         || std::env::var_os("AETHER_TEST_MANAGED_BINDER_CONTEXT_FD").is_none()
@@ -3480,8 +3511,15 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         publish_connectivity_native(&artifacts, staged, &snapshot, true)
                             .map_err(|err| format!("connectivity: {err}"))?;
                         // Typeface preloads files by path before consuming the shared map.
-                        publish_system_assets(include_str!("font-assets.lock"))
-                            .map_err(|err| format!("fonts: {err}"))?;
+                        let archive = (assets_probe && asset_manager_probe && !platform_scan)
+                            .then(|| (staged.join("framework-res.apk"), FRAMEWORK_RESOURCES_PIN));
+                        // These apps receive the system font map and open few of its files.
+                        framework_resources = publish_system_assets_with(
+                            include_str!("font-assets.lock"),
+                            archive,
+                            probe_app && visual.is_some(),
+                        )
+                        .map_err(|err| format!("fonts: {err}"))?;
                         runtime_integration(
                             if probe_app && visual.is_some() {
                                 Role::VisualApp
@@ -3607,7 +3645,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         } else if profile.is_some() {
                             "1facfaf91ee8d4653309139c0f8751b1076232f17123a11faebc842e8f2a16cb"
                         } else {
-                            "301aa36a99e84c1c9e18f3c4bb460a4d45a275472796d3746a8f2778db9dd746"
+                            FRAMEWORK_RESOURCES_PIN
                         };
                         let guest = FRAMEWORK_RESOURCES.as_bytes();
                         if platform_scan {
@@ -3647,7 +3685,10 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         } else {
                             aether::linux::publish_readonly_file(
                                 guest,
-                                verified_classpath_file(&archive, expected)?,
+                                match framework_resources.take() {
+                                    Some(file) => file,
+                                    None => verified_classpath_file(&archive, expected)?,
+                                },
                             )?;
                             aether::linux::publish_filesystem(guest, system_fs)?;
                         }

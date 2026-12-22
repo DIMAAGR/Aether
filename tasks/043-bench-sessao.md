@@ -135,3 +135,51 @@ Em repouso por 20,1 s, os 7 processos somaram 0,05% de um núcleo. As faixas se 
 | Pico físico | 227 MiB | 223 MiB | sem diferença demonstrada |
 
 O restante até o attach é interpretação, verificação de métodos e abertura dos DEX, sem imagem de boot. [quickcore_profile.py](evidencias/043/quickcore_profile.py) amostra esse trecho.
+
+### Fontes sob demanda no QuickCore · plano de 22/12/2026
+
+**Fatos medidos.** Linha do tempo do log do app, observada de fora a cada 1 ms, três aberturas do Counter:
+
+| Trecho | Custo | Origem |
+|---|---:|---|
+| Conferência das 208 fontes, 85 MB, uma por vez | 127 ms | worker |
+| Conferência do `framework-res.apk`, 35 MB | 44 ms | worker |
+| Abertura e verificação dos DEX do classpath | 118 a 131 ms | ART |
+| Inicialização estática de `Typeface` (`fonts.xml`) | 130 ms | framework interpretado |
+| Montagem do mapa de fontes (`font_fallback.xml`) | 65 ms | framework interpretado |
+
+O cálculo não é o limite. Com os 120 MB em memória, quatro leitores levam 19 ms. Lidos do disco, 139 ms. Numa série de duas aberturas, as fontes caíram de 100% para 11% residentes ainda durante a primeira, com o Mac de 8 GB sem página livre.
+
+**Causa.** O worker confere toda fonte antes de o app existir, e `Typeface.setSystemFontMap(null)` abre todas para montar o mapa. No Android 15 r1, o `FontManagerService` monta o mapa uma vez, e cada app recebe a memória pronta em `bindApplication`. As fontes só são abertas no primeiro uso.
+
+**Plano.**
+
+1. Conferir fontes e `framework-res.apk` em grupo, para os perfis que ainda precisam de todas.
+2. Guardar o mapa serializado pelo `FontManagerService` original sobre as mesmas 208 fontes, com SHA-256 fixado. O Core entrega esse mapa somente para leitura pelo transporte que já existe.
+3. No worker visual, publicar cada fonte com o SHA-256 e o tamanho esperados e conferir na primeira abertura pelo app. Arquivo divergente não é entregue.
+
+**Recusado.** Guardar o mapa feito por um app: um app escreveria um dado que outros leem. Reduzir a lista de fontes: mudaria o contrato. Deixar de conferir: perderia a integridade.
+
+**Aceite.** Mesmo desenho de texto em latim, chinês, árabe e emoji com e sem o mapa. Fonte alterada recusada. Mapa alterado recusado. Escrita no mapa pelo app recusada. Ganho pareado na abertura e no volume lido. Modo SystemServer sem mudança.
+
+**Resultado · 22/12/2026.** Entregue como planejado.
+
+- **Mapa.** 554.962 bytes, SHA-256 `9dd7c9a0…`. Três capturas do `FontManagerService` original, em dois ambientes criados do zero, saíram idênticas. Cita 204 fontes, todas da lista fixada, e nenhum caminho de `/data`. Fica em `target/store/sha256`. Para refazer: aplicar [font-map-capture.patch](evidencias/043/font-map-capture.patch), compilar com `counter-audit`, abrir o Counter em `--regime systemserver -l` e ler a linha `font-map` de `activity-probe.stderr`.
+- **Fontes.** O Counter abre 2 das 208. A primeira abertura confere tamanho, SHA-256 e versão do arquivo. Até lá, `open` responde `EIO`, também por link e por `O_PATH`.
+- **Texto.** 13 escritas, emoji, 7 famílias e estilos na fixture própria [text-probe](../tests/fixtures/text-probe), pixel a pixel iguais antes e depois ([font_map_pixels.py](evidencias/043/font_map_pixels.py), run-20261222-183639.vUBK2b7Z). A primeira versão da prova digitava o texto, e o teclado simulado só aceitou o latim: foi substituída.
+- **Recusas.** Testes unitários: mapa ou fonte alterados, tamanho errado, arquivo trocado depois da publicação e mapa aberto para escrita.
+- **SystemServer.** Counter abre com saída 0 e sem falha. Só o SystemServer monta o mapa.
+- **Suíte.** 1173 testes, 0 falhas, 18 ignorados (run-20261222-183515.G7VyVUnF).
+
+| Medida, mediana de 6 pares | Antes | Depois | Ganho pareado |
+|---|---:|---:|---:|
+| CLI até Metal, série 1 | 1.891 ms | 1.798 ms | 57 ms, 4 de 6 |
+| CLI até Metal, série 2 | 2.113 ms | 1.985 ms | 110 ms, 6 de 6 |
+| Processo e ART até attach, série 1 | 768 ms | 682 ms | 97 ms, 5 de 6 |
+| Processo e ART até attach, série 2 | 903 ms | 780 ms | 117 ms, 6 de 6 |
+| Vínculo até finishAttach, série 1 | 372 ms | 309 ms | 65 ms, 6 de 6 |
+| Vínculo até finishAttach, série 2 | 372 ms | 311 ms | 60 ms, 6 de 6 |
+
+Séries run-20261222-183008.4VDoBZef e run-20261222-183757.HJsnv2Sm. Pico físico sem diferença demonstrada: melhor em 6 de 6 na primeira e em 2 de 6 na segunda.
+
+**Ainda aberto no trecho.** Os DEX do classpath (cerca de 120 ms), a inicialização estática de `Typeface` (130 ms) e o registro do framework (cerca de 110 ms). No Android, o Zygote faz os três uma vez.

@@ -156,6 +156,7 @@ mod reuse;
 mod role_apex;
 mod snapshot;
 pub mod startup;
+mod system_fonts;
 mod system_profile;
 mod trace_match;
 use startup::{Record, Window};

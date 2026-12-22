@@ -164,6 +164,8 @@ pub(super) struct Descriptors {
     property_endpoint: Option<Endpoint>,
     property_client: Option<Arc<Mutex<crate::subsystems::android::properties::PropertyClient>>>,
     exports: BTreeMap<Vec<u8>, FileResource>,
+    /// Published files whose content nobody has checked yet. They do not open.
+    unverified: BTreeMap<Vec<u8>, exports::Unverified>,
     opened: BTreeMap<i32, Descriptor>,
     aliases: BTreeMap<Vec<u8>, Vec<u8>>,
     filesystems: BTreeMap<Vec<u8>, [u8; 120]>,
@@ -204,6 +206,7 @@ impl Descriptors {
             property_endpoint: None,
             property_client: None,
             exports: BTreeMap::new(),
+            unverified: BTreeMap::new(),
             opened: BTreeMap::new(),
             aliases: BTreeMap::new(),
             filesystems: BTreeMap::new(),
@@ -938,6 +941,9 @@ impl Descriptors {
             };
         }
         let canonical = self.aliases.get(path).map_or(path, Vec::as_slice);
+        if self.unverified.contains_key(canonical) {
+            return Ok(-5); // EIO
+        }
         let content = if let Some(content) = virtual_file {
             content
         } else if let Some(file) = self.exports.get(canonical) {

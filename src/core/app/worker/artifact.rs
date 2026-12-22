@@ -65,6 +65,16 @@ impl Artifact {
         all.into_iter().map(|(_, file)| file).collect()
     }
 
+    /// Open without reading. Only for a publication that checks the content before any use.
+    pub fn open_unread(path: &Path) -> io::Result<File> {
+        let file = File::options()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(path)?;
+        let version = file.metadata()?;
+        finish(path, file, &version)
+    }
+
     /// Accept only the caller's explicit digest alternatives and size range.
     pub fn open_with(
         self,

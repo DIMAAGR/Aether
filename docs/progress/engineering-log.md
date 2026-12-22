@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-22 · [AET-043](../../tasks/043-bench-sessao.md) · Shared font map and fonts on demand.** An app used to verify and open all 208 system fonts, 85 MB, before its first frame. QuickCore now hands it the font map the original FontManagerService made, and each font is verified when it is first opened. The Counter opens 2 of them and starts 110 ms sooner (2.11 to 1.98 s, 6 of 6 pairs; 57 ms, 4 of 6, in the first series). Thirteen scripts, emoji and seven families draw the same pixels. 1173 Rust tests pass.
+
 **2026-12-22 · [AET-137](../../tasks/137-gestos.md) · Frame buffers stay mapped.** The graphics mapper mapped and unmapped the whole buffer for every frame. It now keeps the mapping until the buffer is freed: copying a 1080x2400 frame costs 1.3 ms of CPU instead of 3.2. Click latency did not change. The host proof and 1171 Rust tests pass. The Android reference run is pending.
 
 **2026-12-22 · [AET-137](../../tasks/137-gestos.md), [AET-043](../../tasks/043-bench-sessao.md) · Clicks after a rest and parallel file checks.** After two idle seconds macOS dropped the first frames of a click. The window now presents its current image again on input: session medians went from 84–105 ms to 69–81 ms. The app worker checks its pinned files four at a time, and the Counter opens 71 ms sooner (2.10 to 2.04 s, better in 6 of 6 pairs). 1171 Rust tests pass.

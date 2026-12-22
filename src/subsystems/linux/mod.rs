@@ -867,6 +867,20 @@ pub fn publish_system_image_node(
         .publish_system(path, file, (uid, gid), mode)
 }
 
+/// The same for a pinned file whose content is checked at its first guest open.
+#[doc(hidden)]
+pub fn publish_system_image_unverified(
+    path: &[u8],
+    file: std::fs::File,
+    digest: &str,
+    size: u64,
+) -> std::io::Result<()> {
+    FILES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .publish_system_unverified(path, file, digest, size)
+}
+
 /// Let the admitted SystemServer list the directories of the verified system
 /// images published to this session.
 #[doc(hidden)]

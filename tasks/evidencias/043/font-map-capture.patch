@@ -1,0 +1,50 @@
+diff --git a/src/subsystems/linux/ashmem.rs b/src/subsystems/linux/ashmem.rs
+index 635d5fb0..eb6b4ae3 100644
+--- a/src/subsystems/linux/ashmem.rs
++++ b/src/subsystems/linux/ashmem.rs
+@@ -636,3 +636,32 @@ mod tests {
+         }
+     }
+ }
++
++/// Capture only: prints the font map that FontManagerService sent to this app.
++#[cfg(feature = "counter-audit")]
++pub(super) fn record_font_map(memory: &File, size: u64) {
++    use std::{fmt::Write, os::fd::AsRawFd};
++    let length = size as usize;
++    // SAFETY: a new read-only view of this live object, never unmapped.
++    let base = unsafe {
++        libc::mmap(
++            std::ptr::null_mut(),
++            pages(size) as usize,
++            libc::PROT_READ,
++            libc::MAP_SHARED,
++            memory.as_raw_fd(),
++            0,
++        )
++    };
++    if base == libc::MAP_FAILED {
++        eprintln!("font-map failed {}", std::io::Error::last_os_error());
++        return;
++    }
++    // SAFETY: the view covers the rounded size.
++    let bytes = unsafe { std::slice::from_raw_parts(base.cast::<u8>(), length) };
++    let mut text = String::with_capacity(length * 2 + 64);
++    for byte in bytes {
++        let _ = write!(text, "{byte:02x}");
++    }
++    eprintln!("font-map {length} {text}");
++}
+diff --git a/src/subsystems/linux/binder.rs b/src/subsystems/linux/binder.rs
+index b8b72460..de357435 100644
+--- a/src/subsystems/linux/binder.rs
++++ b/src/subsystems/linux/binder.rs
+@@ -885,6 +885,8 @@ fn receive_parcel(
+                                 return Err(Pending("drawing delivered to guest"));
+                             }
+                             SharedRegion::Fonts(size) => {
++                                #[cfg(feature = "counter-audit")]
++                                super::ashmem::record_font_map(&native, size);
+                                 super::ashmem::Region::received_fonts(size, native)
+                             }
+                             SharedRegion::Profile(pid) => {

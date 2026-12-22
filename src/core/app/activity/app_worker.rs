@@ -693,6 +693,7 @@ impl ReservedLaunch<'_> {
         let (worker, mut start) = launch.initial.spawn_observed(command, launch.record)?;
         // The hosted product currently has no animation disable policy.
         // Running reaps the child if the compositor disappeared meanwhile.
+        start.font_map = Some(super::system_fonts::map()?);
         start.actions = launch.actions;
         start.languages = launch.languages;
         start.user_choices = launch.user_choices;
