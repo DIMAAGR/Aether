@@ -75,10 +75,12 @@ const USER_NODE: u64 = PACKAGE_NODE + 1;
 const MOUNT_NODE: u64 = USER_NODE + 1;
 // Each new Activity gets four fresh nodes below the service range.
 pub(crate) const FIRST_FACADE_NODE: u64 = 1 << 32;
+mod broadcasts;
 mod documents;
 mod handoff;
 mod language;
 mod senders;
+mod services;
 mod storage;
 pub(crate) use documents::Documents;
 pub(crate) use senders::FIRST_SENDER_NODE;
@@ -96,6 +98,7 @@ const GET_CONTENT_PROVIDER: u32 = 30;
 const CHECK_PERMISSION_FOR_DEVICE: u32 = 257;
 const GET_INTENT_SENDER_WITH_FEATURE: u32 = 64;
 const CANCEL_INTENT_SENDER: u32 = 65;
+const GET_INFO_FOR_INTENT_SENDER: u32 = 66;
 // IActivityTaskManager.
 const START_ACTIVITY: u32 = 1;
 const GET_ACTIVITY_CLIENT_CONTROLLER: u32 = 17;
@@ -113,9 +116,14 @@ const WILL_ACTIVITY_BE_VISIBLE: u32 = 20;
 const GET_CALLING_ACTIVITY: u32 = 25;
 const GET_CALLING_PACKAGE: u32 = 26;
 const GET_DISPLAY_ID: u32 = 21;
+const GET_TASK_FOR_ACTIVITY: u32 = 22;
+const MOVE_ACTIVITY_TASK_TO_BACK: u32 = 11;
+const ON_BACK_PRESSED: u32 = 65;
 const SET_TASK_DESCRIPTION: u32 = 46;
 // IApplicationThread.
 const SET_PROCESS_STATE: u32 = 41;
+/// The only task of the session.
+const TASK_ID: i32 = 1;
 const SCHEDULE_ENTER_ANIMATION_COMPLETE: u32 = 44;
 /// `ActivityManager.PROCESS_STATE_*`.
 const PROCESS_STATE_TOP: i32 = 2;
@@ -692,6 +700,8 @@ pub(crate) struct ActivityAuthority<'a, A: App> {
     // The app receives the translated node in bindApplication.
     facades: Option<Facades<'a, A>>,
     senders: senders::Senders,
+    services: services::Services,
+    broadcasts: broadcasts::Broadcasts,
     display: Option<DisplayManager<'a, A>>,
     window: Option<HeldHandle<'a>>,
 }
@@ -772,6 +782,8 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
             display: None,
             facades: None,
             senders: Default::default(),
+            services: Default::default(),
+            broadcasts: Default::default(),
             window: None,
         }
     }
@@ -810,7 +822,12 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
             };
             let wake_lock = holds("android.permission.WAKE_LOCK");
             self.facades = Some(
-                Facades::new(self.app, config.density_dpi(), profile).with_grants(exact, wake_lock),
+                Facades::new(self.app, config.density_dpi(), profile)
+                    .with_grants(exact, wake_lock)
+                    .with_network(facades::NetworkGrants {
+                        access: holds("android.permission.ACCESS_NETWORK_STATE"),
+                        change: holds("android.permission.CHANGE_NETWORK_STATE"),
+                    }),
             );
         }
         self.display = Some(DisplayManager::new(self.app, config));
@@ -874,6 +891,7 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
             .map(DisplayManager::release)
             .transpose();
         let clients = self.facades.as_mut().map(Facades::release).transpose();
+        self.services.close(self.app);
         self.release_thread(false)?;
         callbacks?;
         clients?;
@@ -1186,7 +1204,10 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
         }
         let own = call.uid == self.start.uid && call.pid == self.start.pid;
         match (call.node, call.code) {
-            (ACTIVITY_MANAGER_NODE, GET_INTENT_SENDER_WITH_FEATURE | CANCEL_INTENT_SENDER) => {
+            (
+                ACTIVITY_MANAGER_NODE,
+                GET_INTENT_SENDER_WITH_FEATURE | CANCEL_INTENT_SENDER | GET_INFO_FOR_INTENT_SENDER,
+            ) => {
                 request
                     .interface(ACTIVITY_MANAGER)
                     .map_err(|_| Refusal::Exception(EX_SECURITY, "interface".into()))?;
@@ -1201,6 +1222,15 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
                     return Ok(Parcel::new(reply.bytes, offsets));
                 }
                 let bind = &self.start.bind;
+                if call.code == GET_INFO_FOR_INTENT_SENDER {
+                    (self.senders).describe(
+                        &bind.package_name,
+                        call.uid,
+                        &mut request,
+                        &mut reply,
+                    )?;
+                    return Ok(Parcel::new(reply.bytes, offsets));
+                }
                 let target = bind.info.target_sdk_version;
                 match (self.senders).get(&bind.package_name, target, &mut request)? {
                     Some(node) => push_binder(&mut reply, &mut offsets, node),
@@ -1234,6 +1264,12 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
                     EX_SECURITY,
                     "not the started app".into(),
                 ));
+            }
+            (ACTIVITY_MANAGER_NODE, code) if broadcasts::answers(code) => {
+                self.broadcast_call(call, &mut request, &mut reply)?;
+            }
+            (ACTIVITY_MANAGER_NODE, code) if services::answers(code) => {
+                self.service_call(call, &mut request, &mut reply, &mut offsets)?;
             }
             (MOUNT_NODE, _) => self.storage_call(call, &mut request, &mut reply)?,
             (USER_NODE, IS_USER_UNLOCKING_OR_UNLOCKED | IS_USER_UNLOCKED) => {
@@ -1353,6 +1389,21 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
                     }
                     GET_DISPLAY_ID => {
                         self.activity(&mut request)?;
+                        finish(&request)?;
+                        reply.i32(0);
+                    }
+                    GET_TASK_FOR_ACTIVITY => {
+                        let token = self.task_member(call, &mut request)?;
+                        let only_root = request.i32().map_err(malformed)? != 0;
+                        finish(&request)?;
+                        let id = token.filter(|token| !only_root || self.is_root(*token));
+                        reply.i32(id.map_or(-1, |_| TASK_ID));
+                    }
+                    // The host owns the window of the task. It stays in
+                    // front, which r1 answers for a pinned task.
+                    MOVE_ACTIVITY_TASK_TO_BACK => {
+                        self.task_member(call, &mut request)?;
+                        request.i32().map_err(malformed)?;
                         finish(&request)?;
                         reply.i32(0);
                     }
@@ -1606,7 +1657,7 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
     }
 
     fn oneway(&mut self, call: &Call<'_>) {
-        if call.node >= FIRST_SENDER_NODE {
+        if (FIRST_SENDER_NODE..services::FIRST_SERVICE_NODE).contains(&call.node) {
             eprintln!("activity-authority: PendingIntent not sent, no component receives it");
             return;
         }
@@ -1667,6 +1718,14 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
             return;
         }
         let mut request = Reader::with_objects(call.parcel, call.objects);
+        if call.node == ACTIVITY_MANAGER_NODE
+            && call.code == services::SERVICE_DONE_EXECUTING
+            && self.session_notification(call)
+            && request.interface(ACTIVITY_MANAGER).is_ok()
+            && self.service_done(&mut request)
+        {
+            return;
+        }
         let accepted = call.node == CONTROLLER_NODE
             && self.session_notification(call)
             && request.interface(CLIENT_CONTROLLER).is_ok()
@@ -1675,6 +1734,7 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                 ACTIVITY_STOPPED => self.stopped(call, &mut request),
                 ACTIVITY_RESUMED => self.resumed(call, &mut request),
                 ACTIVITY_DESTROYED => self.destroyed(call, &mut request),
+                ON_BACK_PRESSED => self.back_pressed(call, &mut request).is_ok(),
                 _ => false,
             };
         if !accepted {
@@ -1732,6 +1792,7 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
             CONNECTION_NODE => false,
             MOUNT_NODE => matches!(code, storage::GET_VOLUME_LIST | storage::MKDIRS),
             USER_NODE => matches!(code, IS_USER_UNLOCKING_OR_UNLOCKED | IS_USER_UNLOCKED),
+            ACTIVITY_MANAGER_NODE if services::answers(code) || broadcasts::answers(code) => true,
             ACTIVITY_MANAGER_NODE => matches!(
                 code,
                 ATTACH_APPLICATION
@@ -1741,6 +1802,7 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                     | CHECK_PERMISSION_FOR_DEVICE
                     | GET_INTENT_SENDER_WITH_FEATURE
                     | CANCEL_INTENT_SENDER
+                    | GET_INFO_FOR_INTENT_SENDER
             ),
             ACTIVITY_TASK_MANAGER_NODE => {
                 matches!(code, START_ACTIVITY | GET_ACTIVITY_CLIENT_CONTROLLER)
@@ -1748,6 +1810,9 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
             CONTROLLER_NODE => matches!(
                 code,
                 GET_DISPLAY_ID
+                    | GET_TASK_FOR_ACTIVITY
+                    | MOVE_ACTIVITY_TASK_TO_BACK
+                    | ON_BACK_PRESSED
                     | GET_CALLING_ACTIVITY
                     | GET_CALLING_PACKAGE
                     | WILL_ACTIVITY_BE_VISIBLE

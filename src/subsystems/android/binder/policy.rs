@@ -30,6 +30,7 @@ pub enum FixturePrincipal {
     Storaged,
     Netd,
     AudioServer,
+    MediaServer,
     Gatekeeper,
     Keystore,
     SurfaceFlinger,
@@ -57,6 +58,7 @@ impl FixturePrincipal {
             Self::Keystore => "u:r:keystore:s0",
             Self::Gatekeeper => "u:r:gatekeeperd:s0",
             Self::AudioServer => "u:r:audioserver:s0",
+            Self::MediaServer => "u:r:mediaserver:s0",
             Self::Vold => "u:r:vold:s0",
             Self::Storaged => "u:r:storaged:s0",
             Self::GraphicsAllocator => "u:r:hal_graphics_allocator_default:s0",
@@ -80,6 +82,7 @@ impl FixturePrincipal {
             Self::Artd => 1082,
             Self::Lmkd => 1069,
             Self::AudioServer => 1041,
+            Self::MediaServer => 1013,
             Self::Keystore => 1017,
             Self::SurfaceFlinger | Self::Gatekeeper => 1000,
         }
@@ -104,6 +107,7 @@ impl FixturePrincipal {
             Self::Gatekeeper => "gatekeeperd",
             Self::Keystore => "keystore",
             Self::AudioServer => "audioserver",
+            Self::MediaServer => "mediaserver",
             Self::Vold => "vold",
             Self::Storaged => "storaged",
             Self::GraphicsAllocator => "hal_graphics_allocator_default",
@@ -121,6 +125,7 @@ impl FixturePrincipal {
                 | Self::Gatekeeper
                 | Self::Keystore
                 | Self::AudioServer
+                | Self::MediaServer
                 | Self::Vold
                 | Self::Storaged
                 | Self::Installd

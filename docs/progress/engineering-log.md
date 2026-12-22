@@ -95,7 +95,9 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
-### AET-172 batch 9, partial (22 Dec 2026)
+### AET-172 batch 9, build 113 (22 Dec 2026)
+
+Build 113 answers the services an app runs for itself. Services of the app start, bind, publish and stop inside its own process, and a receiver it registers gets the broadcasts it sends. Clock You runs and pauses its stopwatch, the converter of Unitto opens, and the new alarm and new timer dialogs of Fossify Clock no longer hang. Escape and Command-[ go back. The clock dialogs waited forever for the audio services, which now answer without any sound output. Fossify Clock still asks for the notification permission before it starts anything, and Music Player stops at the missing `media_session` service. No app is Perfect yet. The suite passed 1064 tests with none failing and 24 ignored. An earlier run beside Clippy failed two tests that wait for system events. M00 was not repeated. Evidence and limits: [AET-172, batch 9](../../tasks/172-navegacao-local.md#lote-9--apps-que-não-abriam-e-baterias-seguintes--build-113).
 
 Fossify Clock and OpenCalculator now open in QuickCore, and Currencies survives closing its menu and reports a missing connection instead of a missing permission. The suite passed 1056 tests with 24 ignored. Unitto's converter and the new alarm and timer screens of Fossify Clock still end the session. [Task and evidence](../../tasks/172-navegacao-local.md)
 

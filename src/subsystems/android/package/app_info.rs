@@ -1022,7 +1022,7 @@ pub(crate) use app_provider::{GET_URI_PERMISSION_PATTERNS, provider_info};
 
 #[path = "settings_provider.rs"]
 mod settings_provider;
-pub(crate) use app_service::service_info;
+pub(crate) use app_service::{accepting_services, service_info};
 pub(crate) use launcher::{FLAG_NO_HISTORY, activity_info, launcher_info};
 #[cfg(feature = "keystore")]
 pub(crate) use settings_provider::{SETTINGS_APK, settings_provider};

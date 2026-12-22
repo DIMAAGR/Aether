@@ -1,0 +1,775 @@
+//! `ActiveServices` for the services of the admitted app, in its own
+//! process. A service of another package or process does not exist here.
+use super::*;
+use crate::android::package::parcel_info::ServiceInfo;
+use std::collections::VecDeque;
+
+/// The tokens of `ServiceRecord`, never recycled.
+pub(crate) const FIRST_SERVICE_NODE: u64 = 1 << 34;
+const MAX_SERVICES: usize = 64;
+const MAX_CONNECTIONS: usize = 512;
+const EX_ILLEGAL_ARGUMENT: i32 = -3;
+
+// IActivityManager.
+const START_SERVICE: u32 = 34;
+const STOP_SERVICE: u32 = 35;
+const BIND_SERVICE: u32 = 36;
+const BIND_SERVICE_INSTANCE: u32 = 37;
+const UNBIND_SERVICE: u32 = 39;
+const PUBLISH_SERVICE: u32 = 40;
+const STOP_SERVICE_TOKEN: u32 = 50;
+pub(super) const SERVICE_DONE_EXECUTING: u32 = 62;
+const UNBIND_FINISHED: u32 = 73;
+const SET_SERVICE_FOREGROUND: u32 = 75;
+const GET_FOREGROUND_SERVICE_TYPE: u32 = 76;
+const PEEK_SERVICE: u32 = 88;
+
+// IApplicationThread.
+const SCHEDULE_CREATE_SERVICE: u32 = 3;
+const SCHEDULE_STOP_SERVICE: u32 = 4;
+const SCHEDULE_SERVICE_ARGS: u32 = 8;
+const SCHEDULE_BIND_SERVICE: u32 = 11;
+const SCHEDULE_UNBIND_SERVICE: u32 = 12;
+
+const CONNECTION: &str = "android.app.IServiceConnection";
+const START_ARGS: &str = "android.app.ServiceStartArgs";
+const BIND_AUTO_CREATE: i64 = 1;
+const TYPE_MANIFEST: i32 = -1;
+/// `ActivityThread.SERVICE_DONE_EXECUTING_*`.
+const DONE_START: i32 = 1;
+const UPSIDE_DOWN_CAKE: i32 = 34;
+
+pub(super) fn answers(code: u32) -> bool {
+    matches!(
+        code,
+        START_SERVICE
+            | STOP_SERVICE
+            | BIND_SERVICE
+            | BIND_SERVICE_INSTANCE
+            | UNBIND_SERVICE
+            | PUBLISH_SERVICE
+            | STOP_SERVICE_TOKEN
+            | UNBIND_FINISHED
+            | SET_SERVICE_FOREGROUND
+            | GET_FOREGROUND_SERVICE_TYPE
+            | PEEK_SERVICE
+    )
+}
+
+struct Connection {
+    handle: u32,
+    auto_create: bool,
+}
+
+/// `IntentBindRecord`: one `onBind` for every equal Intent.
+struct Binding {
+    intent: Intent,
+    requested: bool,
+    /// What `onBind` returned, once the app published it.
+    published: Option<Option<u32>>,
+    bound: bool,
+    rebind: bool,
+    connections: Vec<Connection>,
+}
+
+struct Record {
+    token: u64,
+    class: String,
+    info: ServiceInfo,
+    running: bool,
+    started: bool,
+    last_start: i32,
+    pending: VecDeque<(i32, Intent)>,
+    delivered: Vec<i32>,
+    foreground: i32,
+    bindings: Vec<Binding>,
+}
+
+#[derive(Default)]
+pub(super) struct Services {
+    live: Vec<Record>,
+    issued: u64,
+    /// Binders of the app held past the call that brought them.
+    held: Vec<(u32, usize)>,
+}
+
+fn denied(reason: &str) -> Refusal {
+    Refusal::Exception(EX_SECURITY, reason.into())
+}
+
+/// `Intent.filterEquals`.
+fn same_filter(a: &Intent, b: &Intent) -> bool {
+    a.action == b.action
+        && a.uri.as_ref().map(|(_, uri)| uri) == b.uri.as_ref().map(|(_, uri)| uri)
+        && a.mime_type == b.mime_type
+        && a.identifier == b.identifier
+        && a.package == b.package
+        && a.component == b.component
+        && a.categories.len() == b.categories.len()
+        && a.categories.iter().all(|c| b.categories.contains(c))
+}
+
+fn put_intent(writer: &mut Writer, intent: &Intent) {
+    writer.i32(1);
+    intent.write(writer);
+}
+
+impl Services {
+    fn find(&mut self, token: u64) -> Option<&mut Record> {
+        self.live.iter_mut().find(|record| record.token == token)
+    }
+
+    pub(super) fn hold<A: App>(&mut self, app: &A, handle: u32) -> Result<(), Refusal> {
+        if let Some((_, count)) = self.held.iter_mut().find(|(held, _)| *held == handle) {
+            *count += 1;
+            return Ok(());
+        }
+        app.watch(handle)
+            .map_err(|_| Refusal::Exception(EX_ILLEGAL_STATE, "dead service binder".into()))?;
+        self.held.push((handle, 1));
+        Ok(())
+    }
+
+    pub(super) fn release<A: App>(&mut self, app: &A, handle: u32) {
+        let Some(at) = self.held.iter().position(|(held, _)| *held == handle) else {
+            return;
+        };
+        self.held[at].1 -= 1;
+        if self.held[at].1 == 0 {
+            self.held.swap_remove(at);
+            if let Err(error) = app.forget(handle, false) {
+                eprintln!("services: release binder: {error}");
+            }
+        }
+    }
+
+    /// The session ends and the process goes with its services.
+    pub(super) fn close<A: App>(&mut self, app: &A) {
+        self.live.clear();
+        for (handle, _) in std::mem::take(&mut self.held) {
+            let _ = app.forget(handle, false);
+        }
+    }
+}
+
+impl<A: App> ActivityAuthority<'_, A> {
+    pub(super) fn service_call(
+        &mut self,
+        call: &Call<'_>,
+        request: &mut Reader<'_>,
+        reply: &mut Writer,
+        offsets: &mut Vec<u64>,
+    ) -> Result<(), Refusal> {
+        request
+            .interface(ACTIVITY_MANAGER)
+            .map_err(|_| denied("interface"))?;
+        if !self.session_client(call)
+            || !FixturePrincipal::matches_visual_context(call.security_context)
+        {
+            return Err(denied("service outside the admitted session"));
+        }
+        match call.code {
+            START_SERVICE => {
+                self.service_caller(request)?;
+                let intent = self.service_intent(request)?;
+                let _foreground = request.i32().map_err(malformed)?;
+                self.own_name(request)?;
+                let _feature = request.nullable_string().map_err(malformed)?;
+                self.own_user(request)?;
+                match self.retrieve(&intent)? {
+                    Some(at) => {
+                        let class = self.start_service(at, intent)?;
+                        reply.i32(1).string(&self.start.bind.package_name);
+                        reply.string(&class);
+                    }
+                    None => {
+                        reply.i32(0);
+                    }
+                }
+            }
+            STOP_SERVICE => {
+                self.service_caller(request)?;
+                let intent = self.service_intent(request)?;
+                self.own_user(request)?;
+                let class = self.service_info(&intent)?.map(|(class, _)| class);
+                let found = self
+                    .services
+                    .live
+                    .iter()
+                    .position(|r| Some(&r.class) == class.as_ref());
+                reply.i32(i32::from(found.is_some()));
+                if let Some(at) = found {
+                    self.services.live[at].started = false;
+                    self.bring_down_if_unused(at)?;
+                }
+            }
+            BIND_SERVICE | BIND_SERVICE_INSTANCE => {
+                self.service_caller(request)?;
+                if let Some(token) = request.nullable_local_binder().map_err(malformed)?
+                    && token != self.handoff.node()
+                    && !self.covered(token)
+                {
+                    return Err(denied("unknown activity"));
+                }
+                let intent = self.service_intent(request)?;
+                let connection = request.handle().map_err(malformed)?;
+                let flags = request.i64().map_err(malformed)?;
+                if call.code == BIND_SERVICE_INSTANCE
+                    && request.nullable_string().map_err(malformed)?.is_some()
+                {
+                    return Err(unanswered("isolated service instance"));
+                }
+                self.own_name(request)?;
+                self.own_user(request)?;
+                let found = self.retrieve(&intent)?;
+                if let Some(at) = found {
+                    self.bind_service(at, intent, connection, flags & BIND_AUTO_CREATE != 0)?;
+                }
+                reply.i32(i32::from(found.is_some()));
+            }
+            UNBIND_SERVICE => {
+                let connection = request.handle().map_err(malformed)?;
+                finish(request)?;
+                reply.i32(i32::from(self.unbind_service(connection)?));
+            }
+            PUBLISH_SERVICE => {
+                let token = self.service_token(request)?;
+                let intent = Self::intent(request)?;
+                let binder = request.nullable_handle().map_err(malformed)?;
+                finish(request)?;
+                self.publish_service(token, &intent, binder)?;
+            }
+            UNBIND_FINISHED => {
+                let token = self.service_token(request)?;
+                let intent = Self::intent(request)?;
+                let rebind = request.i32().map_err(malformed)? != 0;
+                finish(request)?;
+                self.unbind_finished(token, &intent, rebind)?;
+            }
+            STOP_SERVICE_TOKEN => {
+                let class = self.service_name(request)?;
+                let token = self.service_token(request)?;
+                let start = request.i32().map_err(malformed)?;
+                finish(request)?;
+                reply.i32(i32::from(self.stop_token(&class, token, start)?));
+            }
+            SET_SERVICE_FOREGROUND => {
+                let class = self.service_name(request)?;
+                let token = self.service_token(request)?;
+                let id = request.i32().map_err(malformed)?;
+                let notification = request.i32().map_err(malformed)? != 0;
+                // The type is the last word. The notification has no place
+                // to appear, so nothing reads it.
+                let wanted = (call.parcel.last_chunk::<4>())
+                    .map(|bytes| i32::from_le_bytes(*bytes))
+                    .ok_or_else(|| malformed(io::ErrorKind::InvalidData.into()))?;
+                self.set_foreground(&class, token, id, notification, wanted)?;
+            }
+            GET_FOREGROUND_SERVICE_TYPE => {
+                self.service_name(request)?;
+                let token = self.service_token(request)?;
+                finish(request)?;
+                reply.i32(self.services.find(token).map_or(0, |r| r.foreground));
+            }
+            PEEK_SERVICE => {
+                let intent = self.service_intent(request)?;
+                self.own_name(request)?;
+                finish(request)?;
+                let class = self.service_info(&intent)?.map(|(class, _)| class);
+                let binder = (self.services.live.iter())
+                    .find(|record| Some(&record.class) == class.as_ref())
+                    .and_then(|record| record.bindings.iter().find(|b| b.published.is_some()))
+                    .and_then(|binding| binding.published.flatten());
+                match binder {
+                    Some(handle) => reply.handle(offsets, handle),
+                    None => reply.null_binder(),
+                }
+            }
+            code => return Err(unanswered(format!("service code {code}"))),
+        }
+        Ok(())
+    }
+
+    fn service_caller(&self, request: &mut Reader<'_>) -> Result<(), Refusal> {
+        if Some(request.handle().map_err(malformed)?) == self.thread {
+            Ok(())
+        } else {
+            Err(denied("unknown application thread"))
+        }
+    }
+
+    fn own_name(&self, request: &mut Reader<'_>) -> Result<(), Refusal> {
+        let name = request.nullable_string().map_err(malformed)?;
+        if name.as_ref() == Some(&self.start.bind.package_name) {
+            Ok(())
+        } else {
+            Err(denied("another calling package"))
+        }
+    }
+
+    fn own_user(&self, request: &mut Reader<'_>) -> Result<(), Refusal> {
+        let user = request.i32().map_err(malformed)?;
+        finish(request)?;
+        if matches!(user, 0 | -2) {
+            Ok(())
+        } else {
+            Err(denied("another user"))
+        }
+    }
+
+    fn service_token(&self, request: &mut Reader<'_>) -> Result<u64, Refusal> {
+        (request.nullable_local_binder().map_err(malformed)?)
+            .filter(|token| *token >= FIRST_SERVICE_NODE)
+            .ok_or_else(|| denied("unknown service token"))
+    }
+
+    fn service_name(&self, request: &mut Reader<'_>) -> Result<String, Refusal> {
+        if request.i32().map_err(malformed)? != 1
+            || request.string().map_err(malformed)? != self.start.bind.package_name
+        {
+            return Err(denied("another package"));
+        }
+        request.string().map_err(malformed)
+    }
+
+    pub(super) fn intent(request: &mut Reader<'_>) -> Result<Intent, Refusal> {
+        if request.i32().map_err(malformed)? != 1 {
+            return Err(malformed(io::ErrorKind::InvalidData.into()));
+        }
+        let intent = Intent::read_activity(request).map_err(|error| match error.kind() {
+            io::ErrorKind::Unsupported => unanswered("service Intent fields"),
+            _ => malformed(error),
+        })?;
+        if intent.clip.is_some() {
+            return Err(unanswered("service Intent with clip data"));
+        }
+        Ok(intent)
+    }
+
+    /// An Intent and the type its data resolves to.
+    fn service_intent(&self, request: &mut Reader<'_>) -> Result<Intent, Refusal> {
+        let intent = Self::intent(request)?;
+        request.nullable_string().map_err(malformed)?;
+        Ok(intent)
+    }
+
+    fn service_info(&self, intent: &Intent) -> Result<Option<(String, ServiceInfo)>, Refusal> {
+        let bind = &self.start.bind;
+        let own = |package: &String| *package == bind.package_name;
+        if !intent.component.as_ref().is_none_or(|(p, _)| own(p))
+            || !intent.package.as_ref().is_none_or(own)
+        {
+            return Ok(None);
+        }
+        let packages = (self.start.packages.as_ref()).ok_or_else(|| unanswered("no packages"))?;
+        let info = packages
+            .own_service(&bind.info, intent)
+            .map_err(|error| unanswered(error.to_string()))?;
+        let Some(info) = info else {
+            return Ok(None);
+        };
+        if info.component.process_name != bind.info.process_name {
+            return Err(unanswered("service in another process"));
+        }
+        let class = info.component.item.name.clone();
+        Ok(class.map(|class| (class, info)))
+    }
+
+    /// `ActiveServices.retrieveServiceLocked`.
+    fn retrieve(&mut self, intent: &Intent) -> Result<Option<usize>, Refusal> {
+        let Some((class, info)) = self.service_info(intent)? else {
+            eprintln!("services: no service of the app matches the Intent");
+            return Ok(None);
+        };
+        let services = &mut self.services;
+        if let Some(at) = services.live.iter().position(|r| r.class == class) {
+            return Ok(Some(at));
+        }
+        if services.live.len() >= MAX_SERVICES {
+            return Err(unanswered("too many services"));
+        }
+        services.live.push(Record {
+            token: FIRST_SERVICE_NODE + services.issued,
+            class,
+            info,
+            running: false,
+            started: false,
+            last_start: 0,
+            pending: VecDeque::new(),
+            delivered: Vec::new(),
+            foreground: 0,
+            bindings: Vec::new(),
+        });
+        services.issued += 1;
+        Ok(Some(services.live.len() - 1))
+    }
+
+    fn start_service(&mut self, at: usize, intent: Intent) -> Result<String, Refusal> {
+        let record = &mut self.services.live[at];
+        record.started = true;
+        record.last_start = record.last_start.checked_add(1).unwrap_or(1);
+        record.pending.push_back((record.last_start, intent));
+        let class = record.class.clone();
+        self.bring_up(at)?;
+        Ok(class)
+    }
+
+    /// `realStartServiceLocked`, or only the new arguments when it runs.
+    fn bring_up(&mut self, at: usize) -> Result<(), Refusal> {
+        let record = &mut self.services.live[at];
+        if !record.running {
+            record.running = true;
+            let mut w = Writer::default();
+            let mut objects = Vec::new();
+            w.interface(bind::DESCRIPTOR);
+            push_binder(&mut w, &mut objects, record.token);
+            w.i32(1);
+            record.info.write_to(&mut w);
+            w.i32(1);
+            self.start.bind.compat.write(&mut w);
+            w.i32(PROCESS_STATE_TOP);
+            #[cfg(feature = "counter-audit")]
+            eprintln!("services: create {}", record.class);
+            self.send(SCHEDULE_CREATE_SERVICE, Parcel::new(w.bytes, objects))?;
+            for index in 0..self.services.live[at].bindings.len() {
+                self.request_binding(at, index, false)?;
+            }
+        }
+        self.send_arguments(at)
+    }
+
+    fn send_arguments(&mut self, at: usize) -> Result<(), Refusal> {
+        let record = &mut self.services.live[at];
+        if record.pending.is_empty() {
+            return Ok(());
+        }
+        let mut w = Writer::default();
+        let mut objects = Vec::new();
+        w.interface(bind::DESCRIPTOR);
+        push_binder(&mut w, &mut objects, record.token);
+        // ParceledListSlice<ServiceStartArgs>.
+        w.i32(1).i32(record.pending.len() as i32).string(START_ARGS);
+        for (id, intent) in record.pending.drain(..) {
+            w.i32(1).i32(0).i32(id).i32(0);
+            put_intent(&mut w, &intent);
+            record.delivered.push(id);
+        }
+        self.send(SCHEDULE_SERVICE_ARGS, Parcel::new(w.bytes, objects))
+    }
+
+    fn request_binding(&mut self, at: usize, index: usize, again: bool) -> Result<(), Refusal> {
+        let record = &mut self.services.live[at];
+        let binding = &mut record.bindings[index];
+        if binding.connections.is_empty() || binding.requested && !again {
+            return Ok(());
+        }
+        binding.requested = true;
+        binding.bound = true;
+        binding.rebind = false;
+        let mut w = Writer::default();
+        let mut objects = Vec::new();
+        w.interface(bind::DESCRIPTOR);
+        push_binder(&mut w, &mut objects, record.token);
+        put_intent(&mut w, &binding.intent);
+        w.i32(again.into()).i32(PROCESS_STATE_TOP).i64(0);
+        self.send(SCHEDULE_BIND_SERVICE, Parcel::new(w.bytes, objects))
+    }
+
+    /// `IServiceConnection.connected`. A dead one is only reported.
+    fn connected(&self, class: &str, connection: u32, binder: Option<u32>, dead: bool) {
+        let mut w = Writer::default();
+        let mut objects = Vec::new();
+        w.interface(CONNECTION).i32(1);
+        w.string(&self.start.bind.package_name).string(class);
+        match binder {
+            Some(handle) => w.handle(&mut objects, handle),
+            None => w.null_binder(),
+        }
+        w.i32(dead.into());
+        if let Err(error) = (self.app).send(connection, 1, Parcel::new(w.bytes, objects)) {
+            eprintln!("services: connection: {error}");
+        }
+    }
+
+    fn bind_service(
+        &mut self,
+        at: usize,
+        intent: Intent,
+        connection: u32,
+        auto_create: bool,
+    ) -> Result<(), Refusal> {
+        let all = self.services.live.iter().flat_map(|r| &r.bindings);
+        if all.map(|b| b.connections.len()).sum::<usize>() >= MAX_CONNECTIONS {
+            return Err(unanswered("too many service connections"));
+        }
+        self.services.hold(self.app, connection)?;
+        let record = &mut self.services.live[at];
+        let index = match (record.bindings.iter()).position(|b| same_filter(&b.intent, &intent)) {
+            Some(index) => index,
+            None => {
+                record.bindings.push(Binding {
+                    intent,
+                    requested: false,
+                    published: None,
+                    bound: false,
+                    rebind: false,
+                    connections: Vec::new(),
+                });
+                record.bindings.len() - 1
+            }
+        };
+        let binding = &mut record.bindings[index];
+        binding.connections.push(Connection {
+            handle: connection,
+            auto_create,
+        });
+        let first = binding.connections.len() == 1;
+        let (published, rebind) = (binding.published, binding.rebind);
+        let class = record.class.clone();
+        if auto_create {
+            self.bring_up(at)?;
+        }
+        if !self.services.live[at].running {
+            return Ok(());
+        }
+        match published {
+            Some(binder) => {
+                self.connected(&class, connection, binder, false);
+                if first && rebind {
+                    self.request_binding(at, index, true)?;
+                }
+                Ok(())
+            }
+            None => self.request_binding(at, index, false),
+        }
+    }
+
+    fn publish_service(
+        &mut self,
+        token: u64,
+        intent: &Intent,
+        binder: Option<u32>,
+    ) -> Result<(), Refusal> {
+        let Some(record) = self.services.find(token) else {
+            return Ok(());
+        };
+        let Some(index) = (record.bindings.iter())
+            .position(|b| same_filter(&b.intent, intent) && b.published.is_none())
+        else {
+            return Ok(());
+        };
+        if let Some(handle) = binder {
+            self.services.hold(self.app, handle)?;
+        }
+        let record = self.services.find(token).expect("checked above");
+        let binding = &mut record.bindings[index];
+        binding.requested = true;
+        binding.published = Some(binder);
+        let class = record.class.clone();
+        let waiting: Vec<u32> = (record.bindings[index].connections.iter())
+            .map(|connection| connection.handle)
+            .collect();
+        for connection in waiting {
+            self.connected(&class, connection, binder, false);
+        }
+        Ok(())
+    }
+
+    fn unbind_service(&mut self, connection: u32) -> Result<bool, Refusal> {
+        let mut found = false;
+        // Each pass can drop a record, so the positions are read again.
+        while let Some((at, index, place)) = self.locate(connection) {
+            found = true;
+            let binding = &mut self.services.live[at].bindings[index];
+            let auto_create = binding.connections.remove(place).auto_create;
+            self.services.release(self.app, connection);
+            let record = &mut self.services.live[at];
+            let binding = &mut record.bindings[index];
+            if record.running && binding.connections.is_empty() && binding.bound {
+                self.unbind(at, index)?;
+            }
+            if auto_create {
+                self.bring_down_if_unused(at)?;
+            }
+        }
+        Ok(found)
+    }
+
+    fn locate(&self, connection: u32) -> Option<(usize, usize, usize)> {
+        for (at, record) in self.services.live.iter().enumerate() {
+            for (index, binding) in record.bindings.iter().enumerate() {
+                let mut handles = binding.connections.iter().map(|c| c.handle);
+                if let Some(place) = handles.position(|handle| handle == connection) {
+                    return Some((at, index, place));
+                }
+            }
+        }
+        None
+    }
+
+    fn unbind(&mut self, at: usize, index: usize) -> Result<(), Refusal> {
+        let record = &mut self.services.live[at];
+        let binding = &mut record.bindings[index];
+        binding.bound = false;
+        binding.rebind = false;
+        let mut w = Writer::default();
+        let mut objects = Vec::new();
+        w.interface(bind::DESCRIPTOR);
+        push_binder(&mut w, &mut objects, record.token);
+        put_intent(&mut w, &binding.intent);
+        self.send(SCHEDULE_UNBIND_SERVICE, Parcel::new(w.bytes, objects))
+    }
+
+    fn unbind_finished(
+        &mut self,
+        token: u64,
+        intent: &Intent,
+        rebind: bool,
+    ) -> Result<(), Refusal> {
+        let services = &mut self.services.live;
+        let Some(at) = services.iter().position(|r| r.token == token) else {
+            return Ok(());
+        };
+        let bindings = &mut services[at].bindings;
+        let Some(index) = (bindings.iter()).position(|b| same_filter(&b.intent, intent)) else {
+            return Ok(());
+        };
+        if !rebind {
+            return Ok(());
+        }
+        // Somebody bound again while the app was unbinding.
+        if bindings[index].connections.is_empty() {
+            bindings[index].rebind = true;
+            Ok(())
+        } else {
+            self.request_binding(at, index, true)
+        }
+    }
+
+    fn stop_token(&mut self, class: &str, token: u64, start: i32) -> Result<bool, Refusal> {
+        let Some(at) = (self.services.live.iter())
+            .position(|record| record.token == token && record.class == class)
+        else {
+            return Ok(false);
+        };
+        let record = &mut self.services.live[at];
+        if start >= 0 {
+            if let Some(until) = record.delivered.iter().position(|id| *id == start) {
+                record.delivered.drain(..=until);
+            }
+            if record.last_start != start {
+                return Ok(false);
+            }
+        }
+        record.started = false;
+        self.bring_down_if_unused(at)?;
+        Ok(true)
+    }
+
+    fn bring_down_if_unused(&mut self, at: usize) -> Result<(), Refusal> {
+        let record = &self.services.live[at];
+        let mut connections = record.bindings.iter().flat_map(|b| &b.connections);
+        if record.started || connections.any(|connection| connection.auto_create) {
+            return Ok(());
+        }
+        for index in 0..record.bindings.len() {
+            if self.services.live[at].running && self.services.live[at].bindings[index].bound {
+                self.unbind(at, index)?;
+            }
+        }
+        let record = self.services.live.remove(at);
+        for binding in &record.bindings {
+            for connection in &binding.connections {
+                self.connected(&record.class, connection.handle, None, true);
+                self.services.release(self.app, connection.handle);
+            }
+            if let Some(Some(binder)) = binding.published {
+                self.services.release(self.app, binder);
+            }
+        }
+        if !record.running {
+            return Ok(());
+        }
+        #[cfg(feature = "counter-audit")]
+        eprintln!("services: stop {}", record.class);
+        let mut w = Writer::default();
+        let mut objects = Vec::new();
+        w.interface(bind::DESCRIPTOR);
+        push_binder(&mut w, &mut objects, record.token);
+        self.send(SCHEDULE_STOP_SERVICE, Parcel::new(w.bytes, objects))
+    }
+
+    /// `setServiceForegroundInnerLocked`. The Mac keeps the process alive
+    /// by itself, so only what the caller can observe is applied.
+    fn set_foreground(
+        &mut self,
+        class: &str,
+        token: u64,
+        id: i32,
+        notification: bool,
+        wanted: i32,
+    ) -> Result<(), Refusal> {
+        const PERMISSION: &str = "android.permission.FOREGROUND_SERVICE";
+        let uid = self.start.uid;
+        let target = self.start.bind.info.target_sdk_version;
+        let permitted = (self.start.permissions)
+            .check(Some(PERMISSION), uid, 0, uid)
+            .is_ok_and(|result| result == 0);
+        let Some(record) = (self.services.find(token)).filter(|record| record.class == class)
+        else {
+            return Ok(());
+        };
+        if id == 0 {
+            record.foreground = 0;
+            return Ok(());
+        }
+        if !notification {
+            return Err(Refusal::Exception(
+                EX_ILLEGAL_ARGUMENT,
+                "null notification".into(),
+            ));
+        }
+        if !permitted {
+            return Err(denied("startForeground requires FOREGROUND_SERVICE"));
+        }
+        let declared = record.info.foreground_service_type;
+        if wanted != TYPE_MANIFEST && wanted & !declared != 0 {
+            return Err(Refusal::Exception(
+                EX_ILLEGAL_ARGUMENT,
+                format!("foregroundServiceType {wanted:#x} is not a subset of {declared:#x}"),
+            ));
+        }
+        let kind = if wanted == TYPE_MANIFEST {
+            declared
+        } else {
+            wanted
+        };
+        if kind == 0 && target >= UPSIDE_DOWN_CAKE {
+            return Err(Refusal::Exception(
+                EX_ILLEGAL_STATE,
+                "a foreground service without a type from target 34".into(),
+            ));
+        }
+        record.foreground = kind;
+        Ok(())
+    }
+
+    /// `serviceDoneExecuting`, one-way.
+    pub(super) fn service_done(&mut self, request: &mut Reader<'_>) -> bool {
+        let Ok(token) = self.service_token(request) else {
+            return false;
+        };
+        let (Ok(kind), Ok(start), Ok(result)) = (request.i32(), request.i32(), request.i32())
+        else {
+            return false;
+        };
+        const REDELIVER_INTENT: i32 = 3;
+        if kind == DONE_START
+            && result != REDELIVER_INTENT
+            && let Some(record) = self.services.find(token)
+        {
+            record.delivered.retain(|id| *id != start);
+        }
+        token < FIRST_SERVICE_NODE + self.services.issued
+    }
+}

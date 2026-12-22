@@ -3,9 +3,9 @@
 Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](consolidacao-pos-m06.md), AGENTS.md e o estado local do Git. Última revisão em 21/12/2026, Mac ARM64, Android 15, 8 GB. M07 em andamento. O nome do arquivo preserva os links históricos.
 
 
-## Retomada da AET-172 · lote 9 parcial · 22 dez. 2026
+## Retomada da AET-172 · lote 9, build 113 · 22 dez. 2026
 
-Implementado e com a suíte aprovada, sem subir a versão. Retomar pela tabela de pendências do lote 9 na [AET-172](../../tasks/172-navegacao-local.md), começando pelo registro de NetworkCallback (Unitto) e pelo encerramento em novo alarme (Fossify Clock). Depois, as baterias completas por aplicativo. Nenhum aplicativo é Perfect.
+Serviços e avisos do próprio app, tecla de voltar, conectividade sem rede e áudio sem saída no QuickCore. Retomar pelas pendências do lote 9 na [AET-172](../../tasks/172-navegacao-local.md): permissão de notificações (AET-182, branch própria), temporizador e alarme que dispara, e as baterias completas por aplicativo. A branch da AET-183 (Flutter) e a da AET-182 entram na main sem conflito de texto, mas ainda não foram integradas nem testadas em conjunto. Refazer `libaether_runtime_visual.so` com `src/subsystems/android/runtime/native/build.sh visual` em cada worktree que receber este build. Nenhum aplicativo é Perfect.
 
 ## Ponto de retomada
 

@@ -99,6 +99,21 @@ int register_android_database_SQLiteRawStatement(JNIEnv*);
 extern "C" int register_android_graphics_classes(JNIEnv*);
 extern int register_android_hardware_SyncFence(JNIEnv*);
 extern int register_android_hardware_OverlayProperties(JNIEnv*);
+#ifdef AETHER_VISUAL
+extern int register_android_hardware_HardwareBuffer(JNIEnv*);
+extern int register_android_media_audio_common_AidlConversion(JNIEnv*);
+extern int register_android_media_AudioAttributes(JNIEnv*);
+extern int register_android_media_AudioDeviceAttributes(JNIEnv*);
+extern int register_android_media_AudioEffectDescriptor(JNIEnv*);
+extern int register_android_media_AudioProductStrategies(JNIEnv*);
+extern int register_android_media_AudioRecord(JNIEnv*);
+extern int register_android_media_AudioSystem(JNIEnv*);
+extern int register_android_media_AudioTrack(JNIEnv*);
+extern int register_android_media_AudioVolumeGroups(JNIEnv*);
+extern int register_android_media_AudioVolumeGroupChangeHandler(JNIEnv*);
+extern int register_android_media_MicrophoneInfo(JNIEnv*);
+extern int register_android_media_ToneGenerator(JNIEnv*);
+#endif
 extern void android_os_Process_setCallingThreadPriority(JNIEnv*, jobject, jint);
 #endif
 
@@ -184,6 +199,20 @@ extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void*) {
         android::register_android_database_SQLiteGlobal,
         android::register_android_database_SQLiteDebug,
         android::register_android_database_SQLiteRawStatement,
+        // A player asks for these before it plays anything.
+        register_android_hardware_HardwareBuffer,
+        register_android_media_audio_common_AidlConversion,
+        register_android_media_AudioAttributes,
+        register_android_media_AudioDeviceAttributes,
+        register_android_media_AudioEffectDescriptor,
+        register_android_media_AudioProductStrategies,
+        register_android_media_AudioRecord,
+        register_android_media_AudioSystem,
+        register_android_media_AudioTrack,
+        register_android_media_AudioVolumeGroups,
+        register_android_media_AudioVolumeGroupChangeHandler,
+        register_android_media_MicrophoneInfo,
+        register_android_media_ToneGenerator,
     };
     if (!registerAll(env, std::begin(visual), std::end(visual))) return JNI_ERR;
 #endif

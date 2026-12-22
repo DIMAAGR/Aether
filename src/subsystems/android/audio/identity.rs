@@ -1,7 +1,7 @@
 //! Logical player and session identities of the device-free AudioFlinger.
 //! Android 15 r1 allocates these independently of tracks and hardware ports.
 
-use super::{Call, Clients, Reader, Writer, parameters, system_server};
+use super::{Call, Clients, Reader, Writer, app, parameters, system_server};
 use std::{collections::BTreeMap, collections::btree_map::Entry, num::NonZeroU32};
 
 pub(super) const ALLOCATE: u32 = 35;
@@ -124,7 +124,7 @@ enum Request {
 }
 
 fn request(call: &Call<'_>) -> Result<Request, i32> {
-    if call.node != parameters::NODE || !system_server(call) {
+    if call.node != parameters::NODE || !(system_server(call) || app(call)) {
         return Err(PERMISSION_DENIED);
     }
     let mut input = Reader::new(call.parcel);

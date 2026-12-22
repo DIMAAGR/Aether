@@ -172,6 +172,31 @@ impl Senders {
         Ok(())
     }
 
+    /// `getInfoForIntentSender`, a `PendingIntentInfo`. Null for a sender
+    /// that was canceled or never issued.
+    pub(super) fn describe(
+        &self,
+        package: &str,
+        uid: u32,
+        request: &mut Reader<'_>,
+        reply: &mut Writer,
+    ) -> Result<(), Refusal> {
+        const FLAG_IMMUTABLE: i32 = 1 << 26;
+        let node = request.nullable_local_binder().map_err(malformed)?;
+        finish(request)?;
+        match self.live.iter().find(|(_, live)| Some(*live) == node) {
+            Some((key, _)) => {
+                reply.i32(1).string(package).i32(uid as i32);
+                reply.i32(i32::from(key.flags & FLAG_IMMUTABLE != 0));
+                reply.i32(key.kind);
+            }
+            None => {
+                reply.i32(0);
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn issued(&self, node: u64) -> bool {
         (FIRST_SENDER_NODE..FIRST_SENDER_NODE + self.issued).contains(&node)
     }

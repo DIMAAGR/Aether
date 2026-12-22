@@ -91,10 +91,32 @@ pub(crate) fn service_info(
             attribution_tags: Some(Vec::new()),
             enabled,
             // Without the attribute, a filter exports the service.
-            exported: service.bool(declaration.filters, EXPORTED)?,
+            exported: service.bool(!declaration.filters.is_empty(), EXPORTED)?,
             direct_boot_aware,
             application: app,
             ..Default::default()
         },
     }))
+}
+
+/// The classes whose filters accept the Intent, in manifest order.
+pub(crate) fn accepting_services(
+    manifest: &Manifest,
+    action: Option<&str>,
+    categories: &[String],
+) -> io::Result<Vec<String>> {
+    (manifest.declared.private_services.iter())
+        .filter(|declaration| declaration.accepts(action, categories))
+        .map(|declaration| {
+            if declaration.filters.iter().any(|filter| filter.described) {
+                return Err(unsupported("service filter with its own attributes"));
+            }
+            let element = Element {
+                tag: "service",
+                attributes: &declaration.attributes,
+            };
+            class_name(&manifest.package, element.string(NAME)?)
+                .ok_or_else(|| invalid("service name"))
+        })
+        .collect()
 }

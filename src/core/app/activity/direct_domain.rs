@@ -36,6 +36,7 @@ struct Clients {
     opening: app_worker::OpeningChannels,
     ready: Receiver<()>,
     manager: Command,
+    silent: [UnixStream; 2],
 }
 
 /// Own the private snapshots until all readers and the broker have joined.
@@ -68,11 +69,14 @@ fn run(
             manager,
             ready,
             opening,
+            silent: [audio, media],
         },
     ) = Direct::prepare(display, logs)?;
     let open = move || {
         std::thread::scope(|scope| {
             let mut provider = None;
+            let stop = [audio.try_clone()?, media.try_clone()?];
+            let silent = scope.spawn(move || crate::android::audio::serve_silent(audio, media));
             let activity = launch.open(
                 session.store,
                 logs,
@@ -110,6 +114,15 @@ fn run(
                         None => Ok(()),
                     }),
             };
+            for channel in stop {
+                let _ = channel.shutdown(std::net::Shutdown::Both);
+            }
+            let silent = silent
+                .join()
+                .map_err(|_| io::Error::other("silent audio services"))?;
+            if let Err(error) = silent {
+                eprintln!("audio: silent services ended: {error}");
+            }
             operation.and(release)
         })
     };
@@ -209,6 +222,8 @@ impl Direct {
         let (_, installd) = pair(Principal::Installd, None)?;
         let (_, vold) = pair(Principal::Vold, None)?;
         let (_, allocator) = pair(Principal::GraphicsAllocator, None)?;
+        let (_, audio) = pair(Principal::AudioServer, None)?;
+        let (_, media) = pair(Principal::MediaServer, None)?;
         let (server, address) = UnixStream::pair()?;
         let (property, properties) = UnixStream::pair()?;
         let mut channel = ManagerChannel::new(server);
@@ -238,6 +253,7 @@ impl Direct {
                 },
                 manager: command,
                 ready,
+                silent: [audio, media],
             },
         ))
     }
@@ -322,7 +338,10 @@ mod tests {
             .iter()
             .map(|p| p.2.is_some())
             .collect::<Vec<_>>();
-        assert_eq!(properties, [true, false, false, false, false, false]);
+        assert_eq!(
+            properties,
+            [true, false, false, false, false, false, false, false]
+        );
         let Clients {
             manager: command,
             ready,
@@ -334,6 +353,7 @@ mod tests {
                     worker,
                     allocator,
                 },
+            silent: [audio, media],
         } = clients;
         let args = command
             .get_args()
@@ -355,8 +375,16 @@ mod tests {
             .collect::<std::collections::BTreeSet<_>>();
         assert_eq!(descriptors.len(), 4);
         assert_eq!(args.len(), 9);
-        let [manager, host, visual, install, storage, graphics] =
-            domain.participants.as_mut_slice()
+        let [
+            manager,
+            host,
+            visual,
+            install,
+            storage,
+            graphics,
+            sound,
+            player,
+        ] = domain.participants.as_mut_slice()
         else {
             panic!("unexpected topology")
         };
@@ -366,12 +394,16 @@ mod tests {
         assert!(matches!(install.1, Principal::Installd));
         assert!(matches!(storage.1, Principal::Vold));
         assert!(matches!(graphics.1, Principal::GraphicsAllocator));
+        assert!(matches!(sound.1, Principal::AudioServer));
+        assert!(matches!(player.1, Principal::MediaServer));
         for (mut client, server) in [
             (activity, host),
             (worker, visual),
             (installd, install),
             (vold, storage),
             (allocator, graphics),
+            (audio, sound),
+            (media, player),
         ] {
             server.0.set_read_timeout(Some(Duration::from_secs(1)))?;
             client.write_all(b"x")?;

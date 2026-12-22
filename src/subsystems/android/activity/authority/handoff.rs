@@ -5,6 +5,7 @@ use crate::android::binder::bundle::PrivateExtras;
 use crate::android::{activity::transaction::ActivityResult, package::app_info::FLAG_NO_HISTORY};
 
 pub(super) const NEXT: u64 = MOUNT_NODE + 1;
+const REQUEST_FINISH: &str = "android.app.IRequestFinishCallback";
 /// `Activity.REQUEST_PERMISSIONS_WHO_PREFIX`.
 const REQUEST_PERMISSIONS: &str = "android.content.pm.action.REQUEST_PERMISSIONS";
 const PERMISSION_NAMES: &str = "android.content.pm.extra.REQUEST_PERMISSIONS_NAMES";
@@ -362,7 +363,7 @@ impl<A: App> ActivityAuthority<'_, A> {
     }
 
     /// Whether `token` is a live Activity under the top one.
-    fn covered(&self, token: u64) -> bool {
+    pub(super) fn covered(&self, token: u64) -> bool {
         matches!(self.handoff, Handoff::Visiting { parent, .. } if parent == token)
             || self.ancestors.iter().any(|(live, ..)| *live == token)
     }
@@ -980,6 +981,55 @@ impl<A: App> ActivityAuthority<'_, A> {
             request,
         };
         self.launch()
+    }
+
+    /// A live Activity of this task, on top or covered.
+    pub(super) fn task_member(
+        &self,
+        call: &Call<'_>,
+        request: &mut Reader<'_>,
+    ) -> Result<Option<u64>, Refusal> {
+        if call.objects.first() != Some(&request.position()) {
+            return Err(denied());
+        }
+        let token = (request.nullable_local_binder().map_err(malformed)?).ok_or_else(denied)?;
+        Ok((token == self.handoff.node() || self.covered(token)).then_some(token))
+    }
+
+    /// Whether no other live Activity of the task is below this one.
+    pub(super) fn is_root(&self, token: u64) -> bool {
+        let below = match self.handoff {
+            Handoff::Visiting { parent, .. } => Some(parent),
+            _ => None,
+        };
+        let lowest = (self.ancestors.first().map(|(live, ..)| *live)).or(below);
+        lowest.unwrap_or(self.handoff.node()) == token
+    }
+
+    /// `ActivityClientController.onBackPressed`. The root was opened from
+    /// the launcher, so r1 keeps it alive and moves its task to the back. The
+    /// host window stays where it is. Any other one is asked to finish.
+    pub(super) fn back_pressed(
+        &mut self,
+        call: &Call<'_>,
+        request: &mut Reader<'_>,
+    ) -> Result<(), Refusal> {
+        let Some(token) = self.task_member(call, request)? else {
+            return Ok(());
+        };
+        if call.objects.get(1) != Some(&request.position()) || call.objects.len() != 2 {
+            return Err(denied());
+        }
+        let callback = request.handle().map_err(malformed)?;
+        finish(request)?;
+        if self.is_root(token) {
+            return Ok(());
+        }
+        let mut writer = Writer::default();
+        writer.interface(REQUEST_FINISH);
+        (self.app)
+            .send(callback, 1, Parcel::new(writer.bytes, Vec::new()))
+            .map_err(|_| unanswered("finish callback unavailable"))
     }
 
     /// Task.willActivityBeVisible. The Activity on top stays visible until

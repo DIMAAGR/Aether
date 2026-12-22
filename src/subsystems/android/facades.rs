@@ -9,8 +9,8 @@
 //! - `input_method`: no input method is selected, so a start from a
 //!   registered client gets `InputBindResult.NO_IME` through the client's
 //!   `onStartInputResult`. IME tracing is off.
-//! - `connectivity`: no global proxy and no network, so every network has a
-//!   null proxy.
+//! - `connectivity`: no global proxy and no network. Callbacks are registered
+//!   and have nothing to report.
 //! - `network_management`: an app may restate its own default cleartext
 //!   policy, which changes nothing.
 //! - `content`: observers of public immutable DeviceConfig and modeled settings.
@@ -44,12 +44,14 @@ mod alarm;
 mod app_ops;
 mod channels;
 mod clipboard;
+mod connectivity;
 mod content;
 mod jobs;
 mod keyboard;
 mod power;
 mod shortcuts;
 mod toast;
+pub(crate) use connectivity::NetworkGrants;
 pub(crate) use toast::ToastAction;
 mod virtual_keys;
 use super::{
@@ -288,6 +290,7 @@ pub(crate) struct Facades<'a, A: App> {
     wake_lock: bool,
     observers: std::collections::BTreeSet<u32>,
     clipboard: clipboard::Clipboard,
+    networks: connectivity::Networks,
 }
 
 enum Refusal {
@@ -385,6 +388,7 @@ impl<'a, A: App> Facades<'a, A> {
             wake_lock: false,
             observers: Default::default(),
             clipboard: Default::default(),
+            networks: Default::default(),
         }
     }
 
@@ -392,6 +396,11 @@ impl<'a, A: App> Facades<'a, A> {
     pub(crate) fn with_grants(mut self, exact_alarms: ExactAlarms, wake_lock: bool) -> Self {
         self.exact_alarms = exact_alarms;
         self.wake_lock = wake_lock;
+        self
+    }
+
+    pub(crate) fn with_network(mut self, grants: NetworkGrants) -> Self {
+        self.networks.grants = grants;
         self
     }
 
@@ -681,13 +690,9 @@ impl<'a, A: App> Facades<'a, A> {
                 finish(&request)?;
                 reply.i32(0);
             }
-            (CONNECTIVITY_NODE, GET_PROXY_FOR_NETWORK) => {
-                // A null `Network`, or its net id.
-                if request.i32().map_err(malformed)? != 0 {
-                    let _net_id = request.i32().map_err(malformed)?;
-                }
-                finish(&request)?;
-                reply.i32(0);
+            (CONNECTIVITY_NODE, _) => {
+                self.networks
+                    .answer(call, package, &mut request, &mut reply)?;
             }
             (NETWORK_MANAGEMENT_NODE, SET_UID_CLEARTEXT_NETWORK_POLICY) => {
                 let uid = request.i32().map_err(malformed)?;
@@ -830,7 +835,7 @@ impl<'a, A: App> Facades<'a, A> {
                     | IS_IME_TRACE_ENABLED
                     | GET_IME_TRACKER_SERVICE
             ),
-            CONNECTIVITY_NODE => code == GET_PROXY_FOR_NETWORK,
+            CONNECTIVITY_NODE => connectivity::known(code),
             NETWORK_MANAGEMENT_NODE => code == SET_UID_CLEARTEXT_NETWORK_POLICY,
             VOICE_INTERACTION_NODE => code == NOTIFY_ACTIVITY_EVENT_CHANGED,
             INPUT_NODE => matches!(

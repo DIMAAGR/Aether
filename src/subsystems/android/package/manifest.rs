@@ -275,7 +275,30 @@ pub(super) struct ServiceDeclaration {
     pub(super) attributes: Vec<Attribute>,
     pub(super) metadata: Vec<Vec<Attribute>>,
     /// An intent filter exports a service that does not say otherwise.
-    pub(super) filters: bool,
+    pub(super) filters: Vec<ServiceFilter>,
+}
+
+/// One `<intent-filter>` of a service.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct ServiceFilter {
+    pub(super) actions: Vec<String>,
+    pub(super) categories: Vec<String>,
+    /// Data or a type, which no Intent is compared with yet.
+    pub(super) data: bool,
+    /// A label, icon, priority or any other attribute that `ResolveInfo`
+    /// copies from the filter.
+    pub(super) described: bool,
+}
+
+impl ServiceDeclaration {
+    /// `IntentFilter.match` for an Intent without data or type.
+    pub(super) fn accepts(&self, action: Option<&str>, categories: &[String]) -> bool {
+        self.filters.iter().any(|filter| {
+            !filter.data
+                && action.is_none_or(|action| filter.actions.iter().any(|a| a == action))
+                && categories.iter().all(|c| filter.categories.contains(c))
+        })
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -424,8 +447,23 @@ fn parse_as(
                 {
                     match name.as_str() {
                         "meta-data" => service.metadata.push(attributes.clone()),
-                        "intent-filter" => service.filters = true,
+                        "intent-filter" => service.filters.push(ServiceFilter {
+                            described: !attributes.is_empty(),
+                            ..Default::default()
+                        }),
                         _ => {}
+                    }
+                }
+                if stack.len() == 4
+                    && parent == Some("intent-filter")
+                    && stack[2] == "service"
+                    && let Some(filter) = (manifest.declared.private_services.last_mut())
+                        .and_then(|service| service.filters.last_mut())
+                {
+                    match name.as_str() {
+                        "action" => filter.actions.extend(string(attributes, NAME)),
+                        "category" => filter.categories.extend(string(attributes, NAME)),
+                        _ => filter.data = true,
                     }
                 }
                 if activity.is_some() {

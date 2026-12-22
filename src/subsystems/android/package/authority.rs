@@ -35,6 +35,8 @@ const GET_APPLICATION_INFO: u32 = 9;
 const GET_ACTIVITY_INFO: u32 = 11;
 const GET_SERVICE_INFO: u32 = 14;
 const GET_PROVIDER_INFO: u32 = 15;
+const RESOLVE_SERVICE: u32 = 33;
+const QUERY_INTENT_SERVICES: u32 = 34;
 const QUERY_INTENT_CONTENT_PROVIDERS: u32 = 35;
 const GET_PACKAGES_FOR_UID: u32 = 20;
 const HAS_SYSTEM_FEATURE: u32 = 104;
@@ -43,7 +45,9 @@ const GET_SDK_SANDBOX_PACKAGE_NAME: u32 = 145;
 const QUERY_PROPERTY: u32 = 209;
 const PING: u32 = 0x5f50_4e47;
 const INTERFACE: u32 = 0x5f4e_5446;
-const ANSWERED: [u32; 11] = [
+const ANSWERED: [u32; 13] = [
+    RESOLVE_SERVICE,
+    QUERY_INTENT_SERVICES,
     QUERY_INTENT_CONTENT_PROVIDERS,
     GET_SERVICE_INFO,
     GET_PROVIDER_INFO,
@@ -194,6 +198,111 @@ impl PackageAuthority {
         class: &str,
     ) -> io::Result<parcel_info::ActivityInfo> {
         self.direct_activity(app, class)
+    }
+
+    /// The service of the caller's own package an Intent names, or the
+    /// first whose filter accepts it.
+    pub(crate) fn own_service(
+        &self,
+        app: &parcel_info::ApplicationInfo,
+        intent: &crate::android::intent::Intent,
+    ) -> io::Result<Option<parcel_info::ServiceInfo>> {
+        let denied = || io::Error::from(io::ErrorKind::PermissionDenied);
+        let uid = u32::try_from(app.uid).map_err(|_| denied())?;
+        let name = app.item.package_name.as_deref().ok_or_else(denied)?;
+        let manifest = &self.own(uid, name).map_err(|_| denied())?.manifest;
+        if let Some((_, class)) = &intent.component {
+            return app_info::service_info(manifest, app.clone(), class, 0);
+        }
+        if intent.uri.is_some() || intent.mime_type.is_some() {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "service Intent with data and no component",
+            ));
+        }
+        let action = intent.action.as_deref();
+        for class in app_info::accepting_services(manifest, action, &intent.categories)? {
+            if let Some(info) = app_info::service_info(manifest, app.clone(), &class, 0)? {
+                return Ok(Some(info));
+            }
+        }
+        Ok(None)
+    }
+
+    /// `resolveService` and `queryIntentServices` over the caller's own
+    /// package, the only one with services an app can see here.
+    fn own_services(
+        &self,
+        call: &Call<'_>,
+        request: &mut Reader<'_>,
+        reply: &mut Writer,
+    ) -> Result<(), Refusal> {
+        use crate::android::intent::Intent;
+        let refused = |error: io::Error| unanswered(error.to_string());
+        if request.i32().map_err(malformed)? != 1 {
+            return Err(unanswered("missing service intent"));
+        }
+        let intent = Intent::read(request).map_err(|error| match error.kind() {
+            io::ErrorKind::Unsupported => unanswered("service intent shape"),
+            _ => malformed(error),
+        })?;
+        let resolved = request.nullable_string().map_err(malformed)?;
+        let flags = request.i64().map_err(malformed)?;
+        let user = request.i32().map_err(malformed)?;
+        finish(request)?;
+        // A filter in the answer and defaults only are not modelled.
+        if user != 0 || resolved.is_some() || flags & !app_info::ANSWERED_FLAGS != 0 {
+            return Err(unanswered("service query shape"));
+        }
+        let package = (self.packages.iter())
+            .find(|p| p.state.app_id as u32 == call.uid)
+            .ok_or_else(|| unanswered("no package of the caller"))?;
+        let manifest = &package.manifest;
+        let own = |name: &String| *name == manifest.package;
+        let explicit = intent.component.as_ref();
+        let visible =
+            explicit.is_none_or(|(name, _)| own(name)) && intent.package.as_ref().is_none_or(own);
+        let mut found = Vec::new();
+        if visible {
+            let classes = match explicit {
+                Some((_, class)) => vec![class.clone()],
+                None => app_info::accepting_services(
+                    manifest,
+                    intent.action.as_deref(),
+                    &intent.categories,
+                )
+                .map_err(refused)?,
+            };
+            let now = (self.uptime_millis)().map_err(refused)?;
+            let app = package.application_info(flags, now).map_err(refused)?;
+            for class in classes {
+                found.extend(
+                    app_info::service_info(manifest, app.clone(), &class, flags)
+                        .map_err(refused)?,
+                );
+            }
+        }
+        // MATCH_CATEGORY_EMPTY with the normal adjustment, or none when the
+        // Intent names its component.
+        let matched = if explicit.is_some() { 0 } else { 0x0010_8000 };
+        if call.code == RESOLVE_SERVICE {
+            // The first of equal ones, as chooseBestActivity never runs here.
+            reply.i32(i32::from(!found.is_empty()));
+            if let Some(service) = found.first() {
+                service.resolve_info(matched, reply);
+            }
+            return Ok(());
+        }
+        // ParceledListSlice<ResolveInfo>.
+        reply.i32(1).i32(found.len() as i32);
+        if !found.is_empty() {
+            reply.string("android.content.pm.ResolveInfo");
+        }
+        for service in &found {
+            reply.i32(1);
+            service.resolve_info(matched, reply);
+        }
+        Ok(())
     }
 
     fn direct_activity(
@@ -350,6 +459,9 @@ impl PackageAuthority {
             GET_PACKAGE_INFO | GET_APPLICATION_INFO | GET_ACTIVITY_INFO | GET_SERVICE_INFO
             | GET_PROVIDER_INFO => {
                 return self.info(call, &mut request);
+            }
+            RESOLVE_SERVICE | QUERY_INTENT_SERVICES => {
+                self.own_services(call, &mut request, &mut reply)?;
             }
             QUERY_INTENT_CONTENT_PROVIDERS => {
                 use crate::android::intent::Intent;
@@ -703,6 +815,8 @@ mod tests {
                         | GET_SERVICE_INFO
                         | GET_PROVIDER_INFO
                         | QUERY_INTENT_CONTENT_PROVIDERS
+                        | RESOLVE_SERVICE
+                        | QUERY_INTENT_SERVICES
                 )
             })
             .collect();
@@ -1118,6 +1232,61 @@ mod tests {
             "androidx.profileinstaller.ProfileInstallerInitializer",
         ] {
             assert!(metadata.contains(&(class.into(), "androidx.startup".into())));
+        }
+    }
+
+    #[test]
+    fn an_app_finds_its_own_services_by_action_or_name() {
+        use crate::android::intent::Intent;
+        const APP: &str = "dev.aether.probes.counter";
+        let mut owner = authority(Arc::new(AtomicI64::new(7)));
+        let manifest = &mut owner.packages[0].manifest;
+        super::super::permission_decl::test_service(manifest, "dev.app.Media", "browse");
+        let query = |action: &str, package: Option<&str>, class: Option<&str>, user| {
+            let mut w = Writer::default();
+            w.interface(DESCRIPTOR).i32(1);
+            Intent {
+                action: Some(action.into()),
+                package: package.map(Into::into),
+                component: class.map(|class| (APP.into(), class.into())),
+                content_user_hint: -2,
+                ..Default::default()
+            }
+            .write(&mut w);
+            w.i32(-1).i64(0).i32(user);
+            w.bytes
+        };
+        let found = query("browse", Some(APP), None, 0);
+        let reply = owner.answer(&call(QUERY_INTENT_SERVICES, UID, &found));
+        let mut r = Reader::new(&reply.bytes);
+        assert_eq!([(); 3].map(|()| r.i32().unwrap()), [0, 1, 1]);
+        assert_eq!(r.string().unwrap(), "android.content.pm.ResolveInfo");
+        // One element, and a service in it.
+        assert_eq!([(); 2].map(|()| r.i32().unwrap()), [1, 2]);
+        let one = owner.answer(&call(RESOLVE_SERVICE, UID, &found));
+        let mut o = Reader::new(&one.bytes);
+        assert_eq!([(); 3].map(|()| o.i32().unwrap()), [0, 1, 2]);
+        let rest = r.position() as usize;
+        assert_eq!(reply.bytes[rest..], one.bytes[o.position() as usize..]);
+        let named = query("other", None, Some("dev.app.Media"), 0);
+        let named = owner.answer(&call(RESOLVE_SERVICE, UID, &named));
+        assert_eq!(named.bytes[..8], [0, 0, 0, 0, 1, 0, 0, 0]);
+        for data in [
+            query("other", Some(APP), None, 0),
+            query("browse", Some("dev.other"), None, 0),
+            query("browse", None, Some("dev.app.Gone"), 0),
+        ] {
+            let none = owner.answer(&call(RESOLVE_SERVICE, UID, &data));
+            assert_eq!(none.bytes, [0; 8]);
+        }
+        for (uid, data) in [
+            (UID + 1, found),
+            (UID, query("browse", Some(APP), None, 10)),
+        ] {
+            assert_eq!(
+                exception(&owner.answer(&call(QUERY_INTENT_SERVICES, uid, &data)).bytes),
+                EX_UNSUPPORTED_OPERATION
+            );
         }
     }
 
