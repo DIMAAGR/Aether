@@ -111,7 +111,7 @@ Pedido do mantenedor: o clique no Counter (e a digitação) demora a aparecer. P
 - **Primeiro clique.** Na segunda série é o mais lento em cinco das seis sessões, de 69 a 185 ms.
 - **Em aberto.** A primeira sessão espaçada da segunda série teve mediana de 72 ms e cauda até 563 ms, logo depois de outra prova e com carga 7 no Mac. A causa não foi atribuída. A S8 não fecha com esse p95. A próxima série registra carga e programas mais ativos por sessão.
 
-**Mac parado, 22/12/2026.** Duas séries seguidas, 60 cliques por tipo em cada uma, sem compilação. A primeira começou na bateria e terminou no carregador, a segunda foi toda no carregador. Modo de pouca energia desligado. Tempos em ms.
+**Mac parado, 22/12/2026.** Duas séries seguidas, 60 cliques por tipo em cada uma, sem compilação. A primeira começou na bateria e terminou no carregador, a segunda foi toda no carregador. Modo de pouca energia desligado. Na segunda, o macOS indexava Fotos e Spotlight ao lado (carga de 4,8 a 5,6, contra 3 na primeira). Tempos em ms.
 
 | Evidência | Tipo | Mediana | p95 | Máximo | Primeiro clique da sessão |
 |---|---|---:|---:|---:|---|
@@ -120,7 +120,7 @@ Pedido do mantenedor: o clique no Counter (e a digitação) demora a aparecer. P
 | run-20261222-172357.leQmfyyi | espaçado | 38,8 | 51,6 | 62,9 | 59 a 63 |
 |  | imediato | 42,5 | 92,1 | 98,4 | 85 a 97 |
 
-- A cauda de 563 ms não voltou em 240 cliques. Fica como efeito da carga daquela sessão, sem causa provada.
+- A cauda de 563 ms não voltou em 240 cliques, nem com a carga da segunda série. A causa continua sem atribuição.
 - O primeiro clique é o mais lento, ou quase, em todas as sessões. A demora está na fila, entre soltar o dedo e a chegada do quadro novo, e não na tela.
 - A submissão até a tela fica em cerca de 10 ms de mediana.
 - **S8 continua aberta.** O p95 está acima da meta de 16 ms, falta uma série no SystemServer e a comparação de antes e depois. Próximo passo: separar, no primeiro clique, o que é código Java rodando pela primeira vez e o que é espera do quadro da animação.
