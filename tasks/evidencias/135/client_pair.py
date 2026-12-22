@@ -2,7 +2,8 @@
 
 client_pair.py <aether with art-launch-client> <aether> [pairs] [regime]
 One sampled pair counts the processes, then the pairs run without the sampler, whose ps would enter
-the CPU time. Alternates the order. Prints one JSON line per opening. Uses a disposable HOME.
+the CPU time. Alternates the order. Prints one JSON line per opening.
+A pair with a compiler running beside it is printed and repeated. Uses a disposable HOME.
 cpu_s is the whole session: every process the CLI collected.
 """
 import json
@@ -16,6 +17,7 @@ import time
 
 root = Path(__file__).resolve().parents[3]
 sys.path[:0] = [str(root / p) for p in ("tests/differential", "tests/support", "tasks/evidencias/172")]
+import builds
 import container_campaign as campaign
 from compat_sources import checked
 from idle import window
@@ -65,7 +67,7 @@ def opened(user, kind, counted=False):
             "starts": sum(e["event"] == "activity.spawn" for e in events)}
 
 
-with campaign.home(out) as user, window(3, 900):
+with campaign.home(out) as user, window(3, 900), builds.watch(out / "builds.txt") as compilers:
     # The first opening also lets SystemServer prepare the environment.
     opened(user, "art")
     for kind, expected in (("art", (3, 0)), ("rust", (2, 1))):
@@ -74,9 +76,15 @@ with campaign.home(out) as user, window(3, 900):
         checked((row["art"], row["rust_client"]) == expected, row)
     rows = []
     for turn in range(pairs):
-        for kind in ("art", "rust") if turn % 2 == 0 else ("rust", "art"):
-            rows.append(opened(user, kind))
-            print(json.dumps(rows[-1]), flush=True)
+        while True:
+            start = compilers.quiet()
+            pair = [opened(user, kind) for kind in (("art", "rust") if turn % 2 == 0 else ("rust", "art"))]
+            beside = compilers.beside(start)
+            for row in pair:
+                print(json.dumps(row | {"compiler": beside}), flush=True)
+            if not beside:
+                break
+        rows += pair
 (out / "rows.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
 for row in rows:
     checked(row["starts"] == 1, row)

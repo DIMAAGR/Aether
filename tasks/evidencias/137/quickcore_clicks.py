@@ -5,7 +5,7 @@ Every session must pass counter_clicks.replay: 0 to N in order, one window, a po
 The queue is from the finger going up to the arrival of the frame with the new number, the display from its
 submission to the time on screen. Only the presenter's clock is used. Uses a disposable HOME.
 A session that loses the focus to another app before its first click measured nothing: it is printed and repeated,
-at most twice in the whole run. Any other failure ends the run.
+at most twice in the whole run. So is a session with a compiler running beside it. Any other failure ends the run.
 """
 import json
 import math
@@ -17,7 +17,8 @@ import sys
 import time
 
 root = Path(__file__).resolve().parents[3]
-sys.path[:0] = [str(root / p) for p in ("tests/differential", "tests/support", "tasks/evidencias/172")]
+sys.path[:0] = [str(root / p) for p in ("tests/differential", "tests/support", "tasks/evidencias/172", "tasks/evidencias/135")]
+import builds
 import container_campaign as campaign
 import counter_clicks
 from compat_sources import checked
@@ -66,11 +67,17 @@ def at(values, share):
 
 
 taken = {kind: [] for kind in KINDS}
-with campaign.home(out) as user, window(20, 900):
+with campaign.home(out) as user, window(20, 900), builds.watch(out / "builds.txt") as compilers:
     user("install", "--yes", campaign.COUNTER)
     for turn in range(sessions):
         for kind in KINDS if turn % 2 == 0 else reversed(KINDS):
-            taken[kind] += session(user, kind, turn)
+            while True:
+                start = compilers.quiet()
+                rows = session(user, kind, turn)
+                if not compilers.beside(start):
+                    break
+                print(kind, turn, "repeated: a compiler ran beside it", flush=True)
+            taken[kind] += rows
 (out / "clicks.json").write_text(json.dumps(taken))
 for kind, rows in taken.items():
     for part in rows[0]:
