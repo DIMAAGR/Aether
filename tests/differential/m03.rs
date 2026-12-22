@@ -3024,7 +3024,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         .map_err(|e| format!("app data: {e}"))?;
                     }
                     let driver = root.join("target/m05-gles/libGLES.so");
-                    let hash = "caf366aeef9310dd29662190af5f9564060e2cdecb965f8e261d2c37004310ea";
+                    let hash = "f2cbc36fb09bf4bff1aab83cf613d985780645412db871b13016cca3777feb5a";
                     let library = Artifact::Library.open(&driver, hash)?;
                     let path = b"/vendor/lib64/egl/libGLES.so";
                     aether::linux::publish_readonly_file(path, library)?;

@@ -1,5 +1,9 @@
 # Matriz de compatibilidade
 
+[AET-172](../../tasks/172-navegacao-local.md#sexta-parte--build-117) · Build 117, QuickCore. GLES 1.1 e registros nativos das classes Java de EGL e GLES, com configurações sem alfa, provados no driver contra o provedor real e ainda não vistos em aplicativo. Converter NOW e McSweepy nos percursos da coorte. Notificação com PendingIntent ainda é recusada pelo Binder ([AET-185](../../tasks/185-notificacoes-macos.md)). Sem promoção de compatibilidade.
+
+[AET-062](../../tasks/062-admissao-apks-terceiros.md) · Execução de APK de terceiros · QuickCore · por perfil. Exige APK único, assinatura v2 ou superior e perfil visual estático compatível, conferidos em cada abertura. Processo confinado pelo sandbox do macOS, sem acesso a arquivos do usuário, a outros apps ou à criação de processos, e com teto de memória. Chamadas fora do contrato podem encerrar o app. Sem teto de CPU ou disco. Abrir não equivale a compatibilidade: a situação de cada app fica na própria linha.
+
 [AET-172](../../tasks/172-navegacao-local.md#quinta-parte--build-116) · Build 116, QuickCore. `ILocaleManager` 1, 2, 3 e 5 para o próprio pacote, com um idioma guardado. `setComponentEnabledSetting` e `getComponentEnabledSetting` do próprio pacote, persistidos. Mudança de componente que encerra o app e `setOverrideLocaleConfig` recusadas. Quatro aplicativos com [bateria completa](../../tasks/154-catalogo-de-compatibilidade.md#selos-no-quickcore).
 
 [AET-172](../../tasks/172-navegacao-local.md#quarta-parte--build-115) · Build 115, QuickCore. `Activity.recreate()` da tela do topo e da coberta, `finish()` seguido de `startActivity()`, overlay da paleta dinâmica, `appwidget` sem launcher, provedor ausente e tipo de URI desconhecido. Demonstrado em OpenCalculator, Calculator++ e Unitto com entrada roteirizada. Os valores da paleta vêm do Android de referência. O restante não foi comparado com ele.

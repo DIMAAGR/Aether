@@ -1,0 +1,1 @@
+**This package is not signed with an Apple Developer ID.** macOS blocks it the first time. Check the file against `SHA256SUMS`, try to open it once, then go to System Settings, Privacy & Security, and choose Open Anyway. Do this only for a file you downloaded from this page.

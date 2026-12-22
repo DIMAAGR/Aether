@@ -1,8 +1,8 @@
 # Tarefas do Aether
 
-O encerramento do M07 exige as tarefas e validações do marco e pelo menos [18 aplicativos distintos com Perfect no QuickCore](../docs/roadmap/coortes-pos-m06.md#m07--instalação-e-navegação-local).
+O encerramento do M07 exige as tarefas e validações do marco e pelo menos [16 aplicativos distintos com Perfect no QuickCore](../docs/roadmap/coortes-pos-m06.md#m07--instalação-e-navegação-local).
 
-M07 · [AET-062](062-admissao-apks-terceiros.md), [079](079-launcher-macos.md) e [172](172-navegacao-local.md) em andamento. [Build 116](154-catalogo-de-compatibilidade.md#selos-no-quickcore) dá Perfect a Calculator, CalcYou, Unitto e OpenCalculator, 4 dos 18 exigidos. [Build 111](172-navegacao-local.md#resultado-do-lote-7--build-111) compartilha texto e abre ou salva arquivos do Mac. [Build 110](172-navegacao-local.md#resultado-do-lote-6--build-110) edita, copia e cola texto no Notes. [Build 109](172-navegacao-local.md#resultado-do-lote-5--build-109) abre também Gallery, Calendar, Clock You e File Manager, sem fluxos percorridos. Perfect exige a [bateria completa por aplicativo](154-catalogo-de-compatibilidade.md). Build 104 · QuickCore abriu Notes 13 fora do catálogo. Uma sessão apresentou 34 quadros e encerrou normalmente. Outras perderam a conexão no encerramento. Abertura demonstrada, estabilidade pendente. Fechamento com a janela coberta [corrigido](172-navegacao-local.md#fechamento-com-a-janela-coberta--plano-de-21122026), 3/3 em sessão real. Aether Crash local integrado ao launcher.
+M07 · [AET-062](062-admissao-apks-terceiros.md), [079](079-launcher-macos.md) e [172](172-navegacao-local.md) em andamento. [Build 116](154-catalogo-de-compatibilidade.md#selos-no-quickcore) dá Perfect a Calculator, CalcYou, Unitto e OpenCalculator, 4 dos 16 exigidos. [Build 111](172-navegacao-local.md#resultado-do-lote-7--build-111) compartilha texto e abre ou salva arquivos do Mac. [Build 110](172-navegacao-local.md#resultado-do-lote-6--build-110) edita, copia e cola texto no Notes. [Build 109](172-navegacao-local.md#resultado-do-lote-5--build-109) abre também Gallery, Calendar, Clock You e File Manager, sem fluxos percorridos. Perfect exige a [bateria completa por aplicativo](154-catalogo-de-compatibilidade.md). Build 104 · QuickCore abriu Notes 13 fora do catálogo. Uma sessão apresentou 34 quadros e encerrou normalmente. Outras perderam a conexão no encerramento. Abertura demonstrada, estabilidade pendente. Fechamento com a janela coberta [corrigido](172-navegacao-local.md#fechamento-com-a-janela-coberta--plano-de-21122026), 3/3 em sessão real. Aether Crash local integrado ao launcher.
 
 [Issues](https://github.com/DIMAAGR/Aether/issues) · [Kanban](https://github.com/users/DIMAAGR/projects/1/views/2) · [Roadmap](https://github.com/users/DIMAAGR/projects/1/views/3)
 
@@ -243,7 +243,7 @@ O M05 e o M06 registram a divisão entre contrato Android, componente upstream e
 | AET-103 | [Comparar publicação de código ARM64 com Android 15/16 KiB](103-publicacao-codigo-arm64.md) | Concluída (investigação; sem promoção do MAP_JIT) | [AET-092](092-publicacao-codigo-hardened-runtime.md), [AET-093](093-publicacao-jit-experimental.md), [AET-042](042-bench-arm64.md) |
 | AET-094 | [Estabilizar os testes unitários dependentes de intervalo](094-testes-instaveis-intervalo.md) | Concluída | — |
 | AET-039 | [Validar identidade e isolamento entre duas sessões](039-identidade-e-isolamento-ipc.md) | Concluída | AET-029 e AET-038 para a etapa headless. AET-032 e AET-033 para a gráfica |
-| AET-040 | [Validar limites de recursos e revogação de sessão](040-perfis-e-limites.md) | Planejada | [AET-039](039-identidade-e-isolamento-ipc.md) |
+| AET-040 | [Validar limites de recursos e revogação de sessão](040-perfis-e-limites.md) | Concluída. Em 22/12/2026 | [AET-039](039-identidade-e-isolamento-ipc.md) |
 | AET-041 | [Selecionar testes diferenciais de ART, Bionic e CTS](041-conformance-upstream.md) | Planejada | [AET-005](005-suite-diferencial.md), [AET-012](012-bionic-e-linker.md), [AET-023](023-dex-interpretado.md) |
 | AET-042 | [Medir a execução ARM64 direta no Mac](042-bench-arm64.md) | Concluída | [AET-005](005-suite-diferencial.md), [AET-009](009-abi-arm64.md) |
 | AET-043 | [Medir startup, memória, CPU, IPC e frames](043-bench-sessao.md) | Em andamento · [CLI no build 99](evidencias/043/cli.md), validação em lote pendente | M06 gráfico validado e controles M05 da AET-031. A medição headless existente permanece disponível. |
@@ -293,14 +293,14 @@ Trilha do [M09 · Application Management](../docs/roadmap/roadmap.md#provas-incr
 | AET-073 | [Verificar a assinatura de um APK e extrair a identidade do signatário](073-assinatura-apk.md) | Em andamento | [AET-020](020-inventario-apk.md) · [Evidência](evidencias/073-assinatura.md) |
 | AET-074 | [Instalar, listar e remover um APK próprio em container AET](074-instalacao-aet.md) | Em andamento | [AET-072](072-especificacao-aet.md), [AET-073](073-assinatura-apk.md) |
 | AET-075 | [Atualizar um app instalado de forma atômica](075-atualizacao-aet.md) | Planejada | [AET-074](074-instalacao-aet.md) |
-| AET-076 | [Executar um app instalado a partir do container](076-execucao-instalada.md) | Em andamento | [AET-074](074-instalacao-aet.md), [AET-082](082-ambientes-de-execucao.md), [AET-083](083-politica-de-modos.md), [AET-031](031-activity-headless.md) |
+| AET-076 | [Executar um app instalado a partir do container](076-execucao-instalada.md) | Concluída. Em 22/12/2026 | [AET-074](074-instalacao-aet.md), [AET-082](082-ambientes-de-execucao.md), [AET-083](083-politica-de-modos.md), [AET-031](031-activity-headless.md) |
 | AET-077 | [Associar .apk e .aet ao Aether no macOS e confirmar instalações](077-tipos-e-instalador-macos.md) | Em andamento | [AET-072](072-especificacao-aet.md), [AET-073](073-assinatura-apk.md), [AET-074](074-instalacao-aet.md) |
-| AET-078 | [Executar um .aet por duplo clique](078-abertura-aet.md) | Planejada | [AET-076](076-execucao-instalada.md), [AET-077](077-tipos-e-instalador-macos.md) |
+| AET-078 | [Executar um .aet por duplo clique](078-abertura-aet.md) | Concluída. Em 22/12/2026 | [AET-076](076-execucao-instalada.md), [AET-077](077-tipos-e-instalador-macos.md) |
 | AET-079 | [Gerar um launcher .app para um app instalado](079-launcher-macos.md) | Em andamento | [AET-078](078-abertura-aet.md), [AET-033](033-entrada-e-foco.md) |
 | AET-080 | [Exportar e importar um container AET](080-exportacao-importacao-aet.md) | Planejada | [AET-074](074-instalacao-aet.md) |
 | AET-081 | [Migrar containers entre versões do schema](081-migracao-aet.md) | Condicional | [AET-072](072-especificacao-aet.md), [AET-074](074-instalacao-aet.md) |
 | AET-082 | [Compor ambientes descartáveis, reutilizáveis e persistentes](082-ambientes-de-execucao.md) | Planejada | [AET-030](030-inicializacao-sessao.md) |
-| AET-083 | [Definir a política de autorização por modo de uso](083-politica-de-modos.md) | Planejada | [AET-073](073-assinatura-apk.md) |
+| AET-083 | [Definir a política de autorização por modo de uso](083-politica-de-modos.md) | Concluída. Em 22/12/2026 | [AET-073](073-assinatura-apk.md) |
 
 ## Modos de desenvolvimento e automação
 
@@ -402,6 +402,8 @@ Direção aprovada no [ADR 017](../docs/decisions/decisoes.md#adr-017--cinco-pil
 | AET-180 | [Trabalho em segundo plano e notificações](180-segundo-plano.md) | Planejada · M15 | AET-169 por operação, conforme [decomposição](../docs/roadmap/decomposicao-169.md) |
 | AET-181 | [Integração web e validação entre regimes](181-web-integracao.md) | Planejada · M16 | AET-169 por operação, conforme [decomposição](../docs/roadmap/decomposicao-169.md) |
 | AET-183 | [Apps Flutter em release no QuickCore](183-apps-flutter.md) | Em andamento · M07 | Recorte da AET-050 e da AET-034. Gráficos dependem do [ADR 096](../docs/decisions/decisoes.md#adr-096--egl-e-gles-do-aplicativo-sobre-angle), proposto |
+| AET-184 | [Instalador público do Aether para macOS](184-instalador-publico.md) | Em andamento · trilha das interfaces. Empacotador e fluxo do GitHub escritos. Publicação travada até o runtime funcionar fora do checkout | AET-182 |
+| AET-185 | [Notificações dos apps Android no macOS](185-notificacoes-macos.md) | Em andamento · M07. Plano registrado | AET-182, AET-079 |
 
 ## Como fechar uma tarefa
 

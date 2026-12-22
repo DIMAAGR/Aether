@@ -16,7 +16,7 @@ int ANativeWindow_dequeueBuffer(ANativeWindow *w, ANativeWindowBuffer **b, int *
     AHardwareBuffer *h = &w->buffer;
     if ((int)h->width != w->width || (int)h->height != w->height) {
         free(h->bytes);
-        *h = (AHardwareBuffer){w->width, w->height, w->width + 3, 1, NULL};
+        *h = (AHardwareBuffer){w->width, w->height, w->width + 3, w->format ? w->format : 1, NULL};
         h->bytes = malloc((size_t)h->stride * h->height * 4);
     }
     memset(h->bytes, 0xee, (size_t)h->stride * h->height * 4);
@@ -27,6 +27,7 @@ int ANativeWindow_dequeueBuffer(ANativeWindow *w, ANativeWindowBuffer **b, int *
 int ANativeWindow_queueBuffer(ANativeWindow *w, ANativeWindowBuffer *b, int f) { (void)b; (void)f; ++w->queued; return 0; }
 int ANativeWindow_cancelBuffer(ANativeWindow *w, ANativeWindowBuffer *b, int f) { (void)b; (void)f; ++w->cancelled; return 0; }
 int ANativeWindow_setUsage(ANativeWindow *w, uint64_t usage) { (void)w; return usage == 0x33 ? 0 : -1; }
+int ANativeWindow_setBuffersFormat(ANativeWindow *w, int32_t format) { w->format = format; return 0; }
 int ANativeWindow_query(const ANativeWindow *w, int what, int *value) { *value = what == 6 ? w->width : w->height; return 0; }
 AHardwareBuffer *ANativeWindowBuffer_getHardwareBuffer(ANativeWindowBuffer *b) { return (AHardwareBuffer *)b; }
 
@@ -72,6 +73,46 @@ static void open_display(void) {
     CHECK(eglGetConfigAttrib(d, config, EGL_STENCIL_SIZE, &value) && value == 8);
     CHECK(!eglGetConfigAttrib(d, config, 0x9999, &value) && eglGetError() == EGL_BAD_ATTRIBUTE);
     CHECK(!eglGetConfigAttrib(d, (EGLConfig)77, EGL_RED_SIZE, &value) && eglGetError() == EGL_BAD_CONFIG);
+}
+// The choices of GLSurfaceView by default, and of apps that ask for 565.
+static void check_configurations(void) {
+    EGLConfig found[CONFIG_LIMIT];
+    EGLint n, red, alpha, visual, depth, samples;
+    EGLint plain[] = {EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 0, EGL_DEPTH_SIZE, 16,
+        EGL_STENCIL_SIZE, 0, EGL_NONE};
+    CHECK(eglChooseConfig(d, plain, found, CONFIG_LIMIT, &n) && n > 0);
+    CHECK(eglGetConfigAttrib(d, found[0], EGL_ALPHA_SIZE, &alpha) && eglGetConfigAttrib(d, found[0], EGL_DEPTH_SIZE, &depth)
+        && eglGetConfigAttrib(d, found[0], EGL_NATIVE_VISUAL_ID, &visual) && eglGetConfigAttrib(d, found[0], EGL_SAMPLES, &samples));
+    CHECK(alpha == 0 && depth >= 16 && visual == 2 && samples == 0);
+    EGLint small[] = {EGL_RED_SIZE, 5, EGL_GREEN_SIZE, 6, EGL_BLUE_SIZE, 5, EGL_DEPTH_SIZE, 16, EGL_SAMPLE_BUFFERS, 1,
+        EGL_SAMPLES, 2, EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT, EGL_NONE};
+    CHECK(eglChooseConfig(d, small, NULL, 0, &n) && n > 0 && eglChooseConfig(d, small, found, CONFIG_LIMIT, &n));
+    CHECK(eglGetConfigAttrib(d, found[0], EGL_RED_SIZE, &red) && red == 8); // more bits first
+    CHECK(eglGetConfigAttrib(d, found[n - 1], EGL_RED_SIZE, &red) && red == 5);
+    CHECK(eglGetConfigAttrib(d, found[n - 1], EGL_SAMPLES, &samples) && samples >= 2);
+    EGLint one[] = {EGL_CONFIG_ID, 3, EGL_RED_SIZE, 99, EGL_NONE}, none[] = {EGL_RED_SIZE, 9, EGL_NONE},
+        wrong[] = {0x9999, 1, EGL_NONE};
+    CHECK(eglChooseConfig(d, one, found, 1, &n) && n == 1 && eglGetConfigAttrib(d, found[0], EGL_CONFIG_ID, &red) && red == 3);
+    CHECK(eglChooseConfig(d, none, found, 1, &n) && n == 0);
+    CHECK(!eglChooseConfig(d, wrong, found, 1, &n) && eglGetError() == EGL_BAD_ATTRIBUTE);
+}
+// A surface without alpha is opaque even where the app wrote a clear pixel.
+static void check_opaque(void) {
+    EGLint small[] = {EGL_RED_SIZE, 5, EGL_GREEN_SIZE, 6, EGL_BLUE_SIZE, 5, EGL_NONE}, n, version[] = {EGL_NONE};
+    EGLConfig found[CONFIG_LIMIT];
+    CHECK(eglChooseConfig(d, small, found, CONFIG_LIMIT, &n) && n);
+    ANativeWindow window = {.width = 8, .height = 4, .format = 4};
+    EGLSurface s = eglCreateWindowSurface(d, found[n - 1], &window, NULL);
+    EGLContext c = eglCreateContext(d, found[n - 1], EGL_NO_CONTEXT, version); // 1.1, without a version
+    CHECK(s && c && window.format == 2 && eglMakeCurrent(d, s, s, c));
+    glClearColor(1, 0, 0, 0);
+    glClear(GL_COLOR_BUFFER_BIT);
+    unsigned int pixel;
+    CHECK(eglSwapBuffers(d, s));
+    memcpy(&pixel, window.buffer.bytes, 4);
+    CHECK(pixel == 0xff0000ffu);
+    CHECK(eglMakeCurrent(d, NULL, NULL, NULL) && eglDestroySurface(d, s) && eglDestroyContext(d, c));
+    free(window.buffer.bytes);
 }
 static EGLContext context(int version, EGLContext share) {
     EGLint attributes[] = {EGL_CONTEXT_CLIENT_VERSION, version, EGL_NONE};
@@ -374,6 +415,115 @@ static void check_layers(EGLSurface surface, ANativeWindow *window) {
     NO_ERROR();
 }
 
+// OpenGL ES 1.1: matrices, named arrays, one texture and the state queries.
+static void check_fixed_function(EGLSurface surface, ANativeWindow *window) {
+    enum { MODELVIEW = 0x1700, PROJECTION, MODELVIEW_MATRIX = 0x0BA6, VERTEX_ARRAY = 0x8074, COLOR_ARRAY = 0x8076,
+           TEXCOORD_ARRAY = 0x8078, LIGHT0 = 0x4000, LIGHT_POSITION = 0x1203, FRONT = 0x0404, CLIENT_TEXTURE = 0x84E1 };
+    EGLContext c = context(1, EGL_NO_CONTEXT);
+    CHECK(eglMakeCurrent(d, surface, surface, c));
+    CHECK(strstr((char *)glGetString(GL_VERSION), "OpenGL ES-CM 1.1") && glGetString(GL_EXTENSIONS));
+    int w = window->width, h = window->height;
+    glViewport(0, 0, w, h);
+    glMatrixMode(PROJECTION);
+    glLoadIdentity();
+    glOrthof(0, w, 0, h, -1, 1);
+    glMatrixMode(MODELVIEW);
+    glLoadIdentity();
+    glClearColor(0, 0, 1, 1);
+    glClear(GL_COLOR_BUFFER_BIT);
+    NO_ERROR();
+
+    // Left half red, from memory of the app with a stride, bottom to top.
+    struct { GLfloat x, y; GLubyte color[4]; } corners[] = {
+        {0, 0, {255, 0, 0, 255}}, {w / 2, 0, {255, 0, 0, 255}}, {0, h, {255, 0, 0, 255}}, {w / 2, h, {255, 0, 0, 255}}};
+    glEnableClientState(VERTEX_ARRAY);
+    glEnableClientState(COLOR_ARRAY);
+    glVertexPointer(2, GL_FLOAT, sizeof(corners[0]), &corners[0].x);
+    glColorPointer(4, GL_UNSIGNED_BYTE, sizeof(corners[0]), corners[0].color);
+    void *pointer = NULL;
+    glGetPointerv(0x8090, &pointer);
+    CHECK(pointer == corners[0].color);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    glDisableClientState(COLOR_ARRAY);
+    NO_ERROR();
+    CHECK(eglSwapBuffers(d, surface) && at(window, 2, 2) == RED && at(window, w - 2, 2) == BLUE);
+
+    // Indexed, textured and moved to the right half. The unit of the app stays.
+    GLuint texture, names[2];
+    unsigned int texel = GREEN;
+    glGenTextures(1, &texture);
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, &texel);
+    glEnable(GL_TEXTURE_2D);
+    GLfloat coordinates[] = {0, 0, 1, 0, 0, 1, 1, 1};
+    GLushort order[] = {0, 1, 2, 2, 1, 3};
+    glEnableClientState(TEXCOORD_ARRAY);
+    glTexCoordPointer(2, GL_FLOAT, 0, coordinates);
+    glClientActiveTexture(GL_TEXTURE1);
+    glColor4f(1, 1, 1, 1);
+    glPushMatrix();
+    glTranslatef(w / 2, 0, 0);
+    GLfloat matrix[16] = {0};
+    GLfixed fixed[16] = {0};
+    glGetFloatv(MODELVIEW_MATRIX, matrix);
+    glGetFixedv(MODELVIEW_MATRIX, fixed);
+    CHECK(matrix[0] == 1 && matrix[12] == w / 2 && fixed[0] == 65536 && fixed[12] == w / 2 * 65536);
+    glClear(GL_COLOR_BUFFER_BIT);
+    glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_SHORT, order);
+    glPopMatrix();
+    GLint unit = 0;
+    glGetIntegerv(CLIENT_TEXTURE, &unit);
+    CHECK(unit == GL_TEXTURE1);
+    glClientActiveTexture(GL_TEXTURE0);
+    glDisableClientState(TEXCOORD_ARRAY);
+    glDisable(GL_TEXTURE_2D);
+    NO_ERROR();
+    CHECK(eglSwapBuffers(d, surface) && at(window, 2, 2) == BLUE && at(window, w - 2, 2) == GREEN);
+
+    // The same corners in buffers, after eight bytes that are not a corner.
+    glGenBuffers(2, names);
+    glBindBuffer(GL_ARRAY_BUFFER, names[0]);
+    glBufferData(GL_ARRAY_BUFFER, 8 + sizeof(corners), NULL, GL_STATIC_DRAW);
+    glBufferSubData(GL_ARRAY_BUFFER, 8, sizeof(corners), corners);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, names[1]);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(order), order, GL_STATIC_DRAW);
+    glVertexPointer(2, GL_FLOAT, sizeof(corners[0]), (void *)8);
+    glGetPointerv(0x808E, &pointer);
+    CHECK(pointer == (void *)8);
+    glColor4f(0, 1, 0, 1);
+    glClear(GL_COLOR_BUFFER_BIT);
+    glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_SHORT, NULL);
+    NO_ERROR();
+    CHECK(eglSwapBuffers(d, surface) && at(window, 2, 2) == GREEN && at(window, w - 2, 2) == BLUE);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+
+    // Parameters with more than one value, in both directions.
+    GLfloat position[] = {1, 2, 3, 1}, found[5] = {0, 0, 0, 0, 9}, plane[] = {0, 1, 0, -2};
+    glLightfv(LIGHT0, LIGHT_POSITION, position);
+    glGetLightfv(LIGHT0, LIGHT_POSITION, found);
+    CHECK(!memcmp(found, position, sizeof(position)) && found[4] == 9);
+    glClipPlanef(0x3000, plane);
+    glGetClipPlanef(0x3000, found);
+    CHECK(!memcmp(found, plane, sizeof(plane)) && found[4] == 9);
+    glMaterialfv(0x0408, 0x1602, position);
+    glGetMaterialfv(FRONT, 0x1201, found);
+    CHECK(!memcmp(found, position, sizeof(position)) && found[4] == 9);
+    glShadeModel(0x1D00);
+    glFogf(0x0B62, 0.5f);
+    NO_ERROR();
+    // Refused by name, and more units than there are arrays.
+    glMatrixMode(0x1234);
+    CHECK(glGetError() == GL_INVALID_ENUM);
+    glLightfv(LIGHT0, 0x1234, position);
+    CHECK(glGetError() == GL_INVALID_ENUM);
+    glClientActiveTexture(GL_TEXTURE0 + ARRAY_UNITS);
+    CHECK(glGetError() == GL_INVALID_ENUM);
+    CHECK(glGetError() == GL_NO_ERROR);
+    CHECK(eglMakeCurrent(d, NULL, NULL, NULL) && eglDestroyContext(d, c));
+}
+
 static double now(void) {
     struct timespec t;
     clock_gettime(CLOCK_MONOTONIC, &t);
@@ -403,6 +553,8 @@ int main(int argc, char **argv) {
     CHECK(argc >= 3);
     start(argv[1], argv[2]);
     open_display();
+    check_configurations();
+    check_opaque();
     int frames = argc > 3 ? atoi(argv[3]) : 0;
     ANativeWindow window = {.width = frames ? 1080 : 40, .height = frames ? 2400 : 30};
     EGLContext c = context(3, EGL_NO_CONTEXT);
@@ -456,7 +608,11 @@ int main(int argc, char **argv) {
     glGetIntegerv(GL_FRAMEBUFFER_BINDING, &still);
     CHECK(still == (GLint)framebuffer);
     NO_ERROR();
+    check_fixed_function(s, &window);
     CHECK(eglMakeCurrent(d, s, s, c));
+    // A context of ES 3 has no matrices.
+    glMatrixMode(0x1700);
+    CHECK(glGetError() == GL_INVALID_OPERATION);
 
     // Provider killed: the frame fails, errors end and nothing crashes.
     kill(provider, SIGKILL);

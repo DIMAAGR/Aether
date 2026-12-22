@@ -1406,7 +1406,9 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         var close = (Int64.min | (9 << 32)).littleEndian
         guard write(channel, &close, 8) == 8 else { finish(false); return false }
         print("close sent")
-        DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in self?.finish(false) }
+        // ActivityRecord in r1 gives an app 500 ms to pause and 11 s to stop. One
+        // that is still linking its programs needs more than a few of them.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 12) { [weak self] in self?.finish(false) }
         withdrawCovered()
         return false
     }

@@ -11,8 +11,11 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("output", type=Path, help="New .app path (existing apps are never overwritten)")
 parser.add_argument("--check-ui", action="store_true", help="Build only the isolated UI test executable")
 parser.add_argument("--identifier", default="dev.aether.installer", help="Bundle identifier, for tests")
+parser.add_argument("--installed-cli", help="Path of the CLI on the target Mac, for a package")
 args = parser.parse_args()
 app = args.output.absolute()
+if args.installed_cli and not args.installed_cli.startswith("/"):
+    parser.error("The installed CLI needs an absolute path")
 if app.suffix != ".app" or app.is_symlink() or app.exists():
     parser.error("Choose a new .app path")
 cli = (ROOT / "target/release/aether").resolve(strict=True)
@@ -23,7 +26,7 @@ files.append(ROOT / "tasks/evidencias/077/check.swift" if args.check_ui else sou
 info = dict(CFBundleIdentifier="dev.aether.installer.check" if args.check_ui else args.identifier,
             CFBundleName="Aether Installer", CFBundleDisplayName="Aether Installer",
             CFBundleExecutable="Installer", CFBundlePackageType="APPL",
-            CFBundleShortVersionString=version, CFBundleVersion=build, AetherCLI=str(cli),
+            CFBundleShortVersionString=version, CFBundleVersion=build, AetherCLI=args.installed_cli or str(cli),
             NSHighResolutionCapable=True, CFBundleIconFile="Installer.icns",
             LSMinimumSystemVersion="13.0", NSPrincipalClass="NSApplication")
 if not args.check_ui:

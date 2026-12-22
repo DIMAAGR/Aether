@@ -1,0 +1,60 @@
+# AET-185 — Notificações dos apps Android no macOS
+
+**Estado** · Em andamento no M07, a pedido do mantenedor em 22/12/2026. Antecipa da [AET-180](180-segundo-plano.md) a notificação local com o app aberto. Trabalho em segundo plano e notificação com o app fechado continuam no M15.
+
+**Relacionadas** · [AET-182](182-configuracoes-android.md) guarda as escolhas de permissão. [AET-079](079-launcher-macos.md) cria o launcher de cada app.
+
+## Necessidade
+
+Um app que avisa algo ao usuário precisa aparecer na Central de Notificações do Mac, com seu nome e ícone. Hoje nada aparece, e uma notificação com ação faz o app mostrar um erro.
+
+## Fatos levantados em 22/12/2026
+
+| Fato | Fonte |
+| --- | --- |
+| `enqueueNotification` é aceita e descartada | `facades/channels.rs` |
+| Com vários objetos Binder a chamada nem chega ao serviço: `broker denied code=7 bytes=3208 offsets=[300, 2540, 3084, 3176]`. O app recebe exceção e mostra um toast | Fossify Clock, activity-557d486de67b0b0f6a19301a0438d916 |
+| Depois da recusa a libbinder avisa que a conexão da thread deixou de funcionar | mesmo log |
+| O toast é desenhado na janela, como no Android | `facades/toast.rs`, `android_window.swift` |
+| Cada app instalado tem um bundle próprio, com nome, ícone e identificador únicos | `app_launcher.rs` |
+| O launcher já lê linhas do Core e escreve pedidos de um byte | `app_launcher.swift` |
+| Pela CLI, sem launcher, o processo da janela não tem bundle | `presenter.rs` |
+
+## Decisões propostas
+
+- **Quem publica é o launcher do app**, com `UNUserNotificationCenter`. O macOS mostra o nome e o ícone certos e lista cada app em Ajustes, Notificações. O worker Android não fala com o macOS.
+- **Uma pergunta só.** Quando o app pede `POST_NOTIFICATIONS`, quem pergunta é o macOS. A resposta é gravada no registro da AET-182 e o Aether Settings mostra o estado e leva aos Ajustes do Mac.
+- **O canal manda.** Importância do canal define se há banner, só a lista ou nada. Notificação contínua de serviço, como a do cronômetro, não gera banner a cada atualização.
+- **Toast continua na janela.** É um aviso curto do próprio app, sem permissão nem histórico. Levá-lo à Central mudaria o contrato. O erro que ele mostra hoje some com a causa corrigida.
+- **Sem launcher**, pela CLI, a notificação não aparece e o log diz isso.
+
+## Partes
+
+| Parte | Dono | Entrega |
+| --- | --- | --- |
+| 1. Entrega ao serviço | política do Binder | `enqueueNotification` com os objetos que o AOSP envia. Outros continuam recusados |
+| 2. Leitura | `facades` | Título, texto, canal, marcas e ações da `Notification`, com limites. Forma desconhecida não derruba o app |
+| 3. Estado | `facades/channels.rs` | Notificações ativas, troca pelo mesmo identificador, cancelamento e limite por pacote |
+| 4. Canal com o launcher | `presenter.rs`, `app_launcher.swift` | Publicar, trocar e retirar. Texto limitado e codificado, sem quebra de linha crua |
+| 5. Toque | launcher e `authority/senders.rs` | Trazer a janela e enviar o `contentIntent`. Ação e dispensa enviam os respectivos intents |
+| 6. Permissão | launcher, `permissions`, Settings | Pergunta única do macOS e estado coerente |
+
+## Controles negativos
+
+- Permissão negada no Mac ou no Aether: nada aparece, e o app não recebe erro.
+- Outro pacote ou usuário não publica nem cancela.
+- Objeto Binder fora dos campos conhecidos é recusado.
+- Texto enorme, controle ou quebra de linha não cria comando no canal do launcher.
+- Resposta de notificação já cancelada não dispara intent.
+- Encerrar o app retira as contínuas e deixa a janela fechar no prazo.
+
+## Critérios de conclusão
+
+- [ ] Temporizador do Fossify Clock avisa ao zerar, sem toast de erro.
+- [ ] Clock You e Calendar publicam, e o toque volta ao app.
+- [ ] Nome e ícone do app Android no banner do macOS.
+- [ ] Permitir e negar pelo macOS refletem no app e no Aether Settings.
+- [ ] Controles negativos cobertos por testes.
+- [ ] Testes, `cargo fmt` e Clippy limpos.
+
+## Resultados

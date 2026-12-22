@@ -17,7 +17,7 @@ static inline int test_socket(void) { int fd = test_socket_fd; test_socket_fd = 
 
 typedef struct AHardwareBuffer { uint32_t width, height, stride, format; unsigned char *bytes; } AHardwareBuffer;
 typedef struct { uint32_t width, height, layers, format; uint64_t usage; uint32_t stride; } AHardwareBuffer_Desc;
-typedef struct ANativeWindow { int width, height, queued, cancelled, references; AHardwareBuffer buffer; } ANativeWindow;
+typedef struct ANativeWindow { int width, height, format, queued, cancelled, references; AHardwareBuffer buffer; } ANativeWindow;
 enum { AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM = 1, AHARDWAREBUFFER_FORMAT_R8G8B8X8_UNORM = 2,
        AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN = 3, AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN = 0x30 };
 static inline void ANativeWindow_acquire(ANativeWindow *w) { ++w->references; }

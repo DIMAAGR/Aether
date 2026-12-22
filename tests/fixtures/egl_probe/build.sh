@@ -8,9 +8,11 @@ here=tests/fixtures/egl_probe
 gen=target/m05-gles/gen
 out=target/m05-gles/libGLES.so
 mkdir -p "$gen"
-python3 "$here/generate.py" "$toolchain/sysroot/usr/include/GLES3/gl3.h" "$gen"
+python3 "$here/generate.py" "$toolchain/sysroot/usr/include/GLES3/gl3.h" \
+    "$toolchain/sysroot/usr/include/GLES/gl.h" "$gen"
 # Link stub with the vendor interface that the NDK library omits.
 for name in ANativeWindow_dequeueBuffer ANativeWindow_queueBuffer ANativeWindow_cancelBuffer ANativeWindow_setUsage \
+    ANativeWindow_setBuffersFormat \
     ANativeWindow_query ANativeWindowBuffer_getHardwareBuffer ANativeWindow_acquire ANativeWindow_release \
     AHardwareBuffer_describe AHardwareBuffer_lock AHardwareBuffer_unlock; do
     echo "void $name(void) {}"

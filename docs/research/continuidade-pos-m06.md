@@ -3,6 +3,10 @@
 Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](consolidacao-pos-m06.md), AGENTS.md e o estado local do Git. Última revisão em 21/12/2026, Mac ARM64, Android 15, 8 GB. M07 em andamento. O nome do arquivo preserva os links históricos.
 
 
+## Retomada da AET-172 · lote 9, build 117 · 22 dez. 2026
+
+M07 exige agora 16 aplicativos com Perfect, 4 prontos. Currencies vai para o M11 e Music Player para o M08. Converter NOW e McSweepy passam nos percursos e faltam os demais itens da bateria. Em aberto: ver o gráfico do Calculator++ no app, [notificações no Mac](../../tasks/185-notificacoes-macos.md) (Fossify Clock, Clock You, Calendar), impressão (Notes) e armazenamento compartilhado (Markor, Gallery, File Manager). File Manager encerra ao pedir `MANAGE_ALL_FILES_ACCESS_PERMISSION` (activity-2c7a42f68ceac164c3b33bacd7e92d38). O [instalador público](../../tasks/184-instalador-publico.md) espera o runtime relocável. Detalhes na [sexta parte da AET-172](../../tasks/172-navegacao-local.md#sexta-parte--build-117).
+
 ## Retomada da AET-172 · lote 9, build 116 · 22 dez. 2026
 
 Quatro aplicativos com Perfect no QuickCore: Calculator, CalcYou, Unitto e OpenCalculator ([selos](../../tasks/154-catalogo-de-compatibilidade.md#selos-no-quickcore)). Faltam 14 dos 18. O que cada um dos outros espera está na [quinta parte da AET-172](../../tasks/172-navegacao-local.md#quinta-parte--build-116). Quase tudo depende de juntar na main as branches da AET-182 (permissões) e da AET-183 (Flutter e superfícies), decisão do mantenedor. As duas ainda não foram testadas em conjunto com este build. Próximo sem depender delas: planejar o armazenamento compartilhado de Markor, File Manager e Gallery. Refazer `libaether_runtime_visual.so` com `src/subsystems/android/runtime/native/build.sh visual` em cada worktree que receber o build 115 ou posterior. Reproduzir com `python3 tasks/evidencias/172/app_flow.py <aether de auditoria> <apk> <roteiro> <saída>`.

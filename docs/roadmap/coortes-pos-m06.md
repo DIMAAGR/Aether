@@ -25,7 +25,7 @@ Integrar os casos de cada coorte à matriz cumulativa. Após implementar o conju
 
 ## M07 · Instalação e navegação local
 
-**Aceite adicional do M07.** Além de concluir as tarefas e validações do marco, demonstrar **Perfect em pelo menos 18 aplicativos distintos** pelo caminho de produção `aether run <pacote> --regime quickcore`. Contar uma vez por `packageName`, mesmo com várias versões, builds ou execuções. Preservar os dez percursos abaixo e ampliar a prova com aplicativos adicionais, sem deslocar as 100 vagas do roadmap.
+**Aceite adicional do M07.** Além de concluir as tarefas e validações do marco, demonstrar **Perfect em pelo menos 16 aplicativos distintos** pelo caminho de produção `aether run <pacote> --regime quickcore`. Contar uma vez por `packageName`, mesmo com várias versões, builds ou execuções. Preservar os percursos abaixo e ampliar a prova com aplicativos adicionais, sem deslocar as 100 vagas do roadmap. Em 22/12/2026 o mantenedor retirou desta exigência o Currencies, cujo Perfect passa a ser cobrado no M11 com a rede, e o Fossify Music Player, cobrado no M08 com o áudio.
 
 Registrar na [matriz da AET-154](../../tasks/evidencias/154/plano-catalogo.md) a versão e o hash do APK, build do Aether, regime, fluxo esperado, resultado e evidência. Exigir que todos os fluxos definidos para o aplicativo passem, incluindo interação, retorno, estado e encerramento quando aplicáveis. Instalação, primeiro quadro ou benchmark isolados não dão o selo. Falha fatal, regressão aberta ou caso obrigatório bloqueado ou sem execução impedem a contagem até nova prova. Reconfirmar os resultados na validação integrada do marco.
 
@@ -43,7 +43,7 @@ Recusar destino externo sem gesto, remover o foco no meio de uma visita e revoga
 | 6 | [Fossify Notes Beta](https://f-droid.org/packages/org.fossify.notes/) | `org.fossify.notes` | 1.7.0 (13) | ARM64 | Editar nota multilinha, selecionar, desfazer e reabrir sem perder o texto |
 | 7 | [Fossify Clock Beta](https://f-droid.org/packages/org.fossify.clock/) | `org.fossify.clock` | 1.6.0 (10) | ARM64 | Criar um temporizador curto, pausar e cancelar |
 | 8 | [Clock You](https://f-droid.org/packages/com.bnyro.clock/) | `com.bnyro.clock` | 13.0 (26) | ARM64 | Comparar cronômetro antes e depois de minimizar |
-| 9 | [Currencies: Exchange Rate Calculator](https://f-droid.org/packages/de.salomax.currencies/) | `de.salomax.currencies` | 1.23.0 (12300) | Sem indicação | Consultar taxa com cache e rede indisponível |
+| 9 | [Currencies: Exchange Rate Calculator](https://f-droid.org/packages/de.salomax.currencies/) | `de.salomax.currencies` | 1.23.0 (12300) | Sem indicação | Consultar taxa com cache e rede indisponível. Perfect exigido no M11 |
 | 10 | [Flutter McSweepy](https://f-droid.org/packages/de.justquitstudios.fluttermcsweepy/) · [Flutter](https://gitlab.com/fdroid/fdroiddata/-/blob/master/metadata/de.justquitstudios.fluttermcsweepy.yml) | `de.justquitstudios.fluttermcsweepy` | 1.1.0 (4) | ARM64 | Abrir uma rodada e verificar toque e redimensionamento |
 
 ## M08 · Áudio e reprodução

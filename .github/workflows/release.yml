@@ -1,0 +1,113 @@
+name: macOS release
+
+# A tag vX.Y.Z builds the installer and opens a draft release. With the
+# Developer ID secrets the package is signed and notarized. Without them it goes
+# out unsigned, and the release notes say so. Run by hand, it only builds an
+# unsigned package to check the script.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  package:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal
+      - run: cargo build --release --locked --features keystore
+      - run: tools/release/package.sh dist
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: unsigned-package
+          path: dist/*.pkg
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v') && github.repository == 'DIMAAGR/Aether'
+    needs: package
+    runs-on: macos-15
+    timeout-minutes: 90
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: The tag has the version of Cargo.toml
+        run: test "$GITHUB_REF_NAME" = "v$(sed -n 's/^version = "\([^+"]*\).*/\1/p' Cargo.toml | head -1)"
+      - run: rustup toolchain install stable --profile minimal
+      - run: cargo build --release --locked --features keystore
+      - name: Choose the signature
+        id: signing
+        env:
+          CERTIFICATES: ${{ secrets.MACOS_CERTIFICATES_P12 }}
+          NOTARY_KEY: ${{ secrets.NOTARY_KEY_P8 }}
+        run: |
+          if [ -n "$CERTIFICATES" ] && [ -n "$NOTARY_KEY" ]; then signed=true
+          elif [ -z "$CERTIFICATES" ] && [ -z "$NOTARY_KEY" ]; then signed=false
+          else echo "only part of the signing secrets is set" >&2; exit 1; fi
+          echo "signed=$signed" >> "$GITHUB_OUTPUT"
+      - name: Import the Developer ID certificates
+        if: steps.signing.outputs.signed == 'true'
+        env:
+          CERTIFICATES: ${{ secrets.MACOS_CERTIFICATES_P12 }}
+          CERTIFICATES_PASSWORD: ${{ secrets.MACOS_CERTIFICATES_PASSWORD }}
+          NOTARY_KEY: ${{ secrets.NOTARY_KEY_P8 }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER: ${{ secrets.NOTARY_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          umask 077
+          keychain="$RUNNER_TEMP/release.keychain-db"
+          secret=$(openssl rand -hex 24)
+          printf '%s' "$CERTIFICATES" | base64 --decode > "$RUNNER_TEMP/certificates.p12"
+          printf '%s' "$NOTARY_KEY" > "$RUNNER_TEMP/notary.p8"
+          security create-keychain -p "$secret" "$keychain"
+          security set-keychain-settings -lut 5400 "$keychain"
+          security unlock-keychain -p "$secret" "$keychain"
+          security import "$RUNNER_TEMP/certificates.p12" -k "$keychain" -P "$CERTIFICATES_PASSWORD" \
+            -T /usr/bin/codesign -T /usr/bin/productbuild
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$secret" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          xcrun notarytool store-credentials aether-release --keychain "$keychain" \
+            --key "$RUNNER_TEMP/notary.p8" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER"
+          rm -f "$RUNNER_TEMP/certificates.p12" "$RUNNER_TEMP/notary.p8"
+      - name: Unsigned package
+        if: steps.signing.outputs.signed == 'false'
+        run: tools/release/package.sh dist
+        env:
+          AETHER_RELEASE: '1'
+          AETHER_UNSIGNED: '1'
+      - name: Signed and notarized package
+        if: steps.signing.outputs.signed == 'true'
+        run: tools/release/package.sh dist
+        env:
+          AETHER_RELEASE: '1'
+          AETHER_SIGN_APP: Developer ID Application
+          AETHER_SIGN_PACKAGE: Developer ID Installer
+          AETHER_NOTARY: aether-release
+          AETHER_NOTARY_KEYCHAIN: ${{ runner.temp }}/release.keychain-db
+      - name: Open the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGNED: ${{ steps.signing.outputs.signed }}
+        run: |
+          set -euo pipefail
+          notes=()
+          if [ "$SIGNED" = false ]; then notes=(--prerelease --notes-file tools/release/unsigned.md); fi
+          (cd dist && shasum -a 256 *.pkg > SHA256SUMS)
+          gh release create "$GITHUB_REF_NAME" dist/*.pkg dist/SHA256SUMS --draft --verify-tag \
+            --title "Aether $GITHUB_REF_NAME" --generate-notes ${notes[@]+"${notes[@]}"}
+      - if: always() && steps.signing.outputs.signed == 'true'
+        run: security delete-keychain "$RUNNER_TEMP/release.keychain-db" || true

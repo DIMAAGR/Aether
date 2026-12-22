@@ -520,6 +520,28 @@ Suíte: 1074 aprovados, nenhuma falha e 24 ignorados (`run-20261222-095828.h6iJr
 | Rede para obter taxas (M11) | Currencies |
 | Sessão de mídia e som (M08) | Music Player |
 
+### Sexta parte · build 117
+
+| Problema | Causa | Correção |
+| --- | --- | --- |
+| Converter NOW saía com erro ao fechar, 3 de 8 | Prazo menor que o encerramento do engine com o Mac em swap | Janela espera 12 s e o apresentador 16 s. 6 de 6 com saída 0 |
+| Gráfico do Calculator++ derrubava o app | `GLSurfaceView` usa EGL e GLES 1.1 pelas classes Java, sem registro nativo no worker visual | Registros do AOSP para EGL e GLES, funções exclusivas do ES 1.1 no driver e no provedor |
+| `No supported configuration found` no mesmo gráfico | A ANGLE no Metal só oferece RGBA 8888. O `GLSurfaceView` padrão exige configuração sem alfa | Configurações RGBX 8888 e RGB 565 sobre a mesma superfície. A escolha segue a tabela 3.4 do EGL 1.4 e fica no driver |
+
+O teste do driver contra o provedor real cobre a escolha padrão do `GLSurfaceView`, o quadro opaco e a função fixa. **O gráfico ainda não foi visto no aplicativo.**
+
+| App | Conferido em sessão real | Evidência |
+| --- | --- | --- |
+| Converter NOW | Distância nos dois sentidos, limpar, menu lateral e reabertura | activity-a929586bc37c336df44ee78cbfa460eb, activity-04611de22063b56f6b72c18e672bbdad |
+| McSweepy | Bandeira, jogada e nova rodada | activity-023abf9889fb04afac225570ad2e694c |
+| Clock You | Cronômetro antes e depois de perder o foco | activity-26d5b0807bcc8213aa1991ca72656dd9 |
+| Fossify Clock | Cronômetro. Criar, iniciar e pausar um temporizador, que conta certo até zero | activity-45272d6989d6bea371d842edcd25bd98, activity-b1e43c00527f607d57866f142e964e86, activity-557d486de67b0b0f6a19301a0438d916 |
+| Notes | Exportar uma nota | activity-edd260997d2f7e8e4b7b511ad109b1c1 |
+
+**Defeito aberto.** Ao zerar o temporizador, o Fossify Clock mostra um toast de erro e não avisa. O broker do Binder recusa `enqueueNotification` com vários objetos. Segue na [AET-185](185-notificacoes-macos.md).
+
+Suíte: 1144 aprovados, 1 falha e 24 ignorados (`run-20261222-114413.qltqurXr`). A falha, `the_counter_adds_lays_out_draws_and_removes_its_window`, espera o fim de um canal e recebeu `WouldBlock`. Repetida, passou em 100 de 100 isolada e em 4 de 4 na biblioteca inteira. Hipótese: um processo criado por outro teste em paralelo herda o descritor. Vai para a tarefa dos testes intermitentes. Clippy limpo em `keystore` e `counter-audit`. M00 não repetida.
+
 ## Infraestrutura · fechamento coberto com diálogo e troca de Activity (22/12/2026)
 
 Fecha a parte que o plano de 21/12 deixou sem prova. O [roteiro](evidencias/172/covered_transitions.py) cobre a janela da calculadora Fossify 1.4.0 com outra opaca, que não toma o foco, e segue tocando por baixo: menu abre, menu fecha, menu já aberto, Activity começa, Activity termina e fechamento logo após a troca. Cada caso tem um controle descoberto.

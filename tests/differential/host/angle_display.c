@@ -21,6 +21,7 @@
 #include <unistd.h>
 #include "../../fixtures/egl_probe/wire.h"
 #include "ops.h"
+#include "legacy.h"
 
 int sandbox_init(const char *profile, uint64_t flags, char **error);
 
@@ -418,6 +419,21 @@ typedef void (*sub_call)(GLenum, GLint, GLint, GLint, GLsizei, GLsizei, GLenum, 
 typedef void (*sub3_call)(GLenum, GLint, GLint, GLint, GLint, GLsizei, GLsizei, GLsizei, GLenum, GLenum, GLsizei, const void *);
 typedef void (*read_call)(GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, GLsizei, GLsizei *, GLsizei *, GLsizei *, void *);
 
+// OpenGL ES 1.1 arrays. The unit of the texture coordinates is a state of the app.
+static void array_pointer(GLuint slot, GLint size, GLenum type, GLsizei stride, const void *offset) {
+    enum { CLIENT_ACTIVE_TEXTURE = 0x84E1 };
+    switch (slot) {
+        case ARRAY_VERTEX: return gl.glVertexPointer(size, type, stride, offset);
+        case ARRAY_NORMAL: return gl.glNormalPointer(type, stride, offset);
+        case ARRAY_COLOR: return gl.glColorPointer(size, type, stride, offset);
+        case ARRAY_POINT_SIZE: return gl.glPointSizePointerOES(type, stride, offset);
+    }
+    GLint unit = integer(CLIENT_ACTIVE_TEXTURE);
+    gl.glClientActiveTexture(GL_TEXTURE0 + slot - ARRAY_TEXTURE);
+    gl.glTexCoordPointer(size, type, stride, offset);
+    gl.glClientActiveTexture(unit);
+}
+
 static int draw_client(void) {
     GLint elements = in32();
     GLenum mode = in32();
@@ -428,9 +444,12 @@ static int draw_client(void) {
     size_t size;
     const void *indices = in_field(&size);
     unsigned int attributes = in32();
-    if (in_bad || attributes > SCRATCH - 1 || integer(GL_VERTEX_ARRAY_BINDING)) return refuse();
+    int legacy = current->version == 1;
+    if (in_bad || attributes > SCRATCH - 1 || (!legacy && integer(GL_VERTEX_ARRAY_BINDING))) return refuse();
     if (!current->scratch[0]) gl.glGenBuffers(SCRATCH, current->scratch);
     // ANGLE keeps vertices in GPU buffers: nothing here is read by address.
+    // ES 1.1 has no stream usage.
+    GLenum usage = legacy ? GL_DYNAMIC_DRAW : GL_STREAM_DRAW;
     GLint array = integer(GL_ARRAY_BUFFER_BINDING), element = integer(GL_ELEMENT_ARRAY_BUFFER_BINDING);
     for (unsigned int i = 0; i < attributes; ++i) {
         GLuint index = in32();
@@ -440,17 +459,18 @@ static int draw_client(void) {
         GLsizei stride = in32();
         size_t bytes;
         const void *vertices = in_field(&bytes);
-        if (in_bad || index >= SCRATCH - 1) return refuse();
+        if (in_bad || index >= (legacy ? ARRAY_SLOTS : SCRATCH - 1)) return refuse();
         gl.glBindBuffer(GL_ARRAY_BUFFER, current->scratch[index]);
-        gl.glBufferData(GL_ARRAY_BUFFER, bytes, vertices, GL_STREAM_DRAW);
-        if (flags & 2) gl.glVertexAttribIPointer(index, components, kind, stride, NULL);
+        gl.glBufferData(GL_ARRAY_BUFFER, bytes, vertices, usage);
+        if (legacy) array_pointer(index, components, kind, stride, NULL);
+        else if (flags & 2) gl.glVertexAttribIPointer(index, components, kind, stride, NULL);
         else gl.glVertexAttribPointer(index, components, kind, flags & 1, stride, NULL);
     }
     if (!in_done()) return refuse();
     gl.glBindBuffer(GL_ARRAY_BUFFER, array);
     if (elements) {
         gl.glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, current->scratch[SCRATCH - 1]);
-        gl.glBufferData(GL_ELEMENT_ARRAY_BUFFER, size, indices, GL_STREAM_DRAW);
+        gl.glBufferData(GL_ELEMENT_ARRAY_BUFFER, size, indices, usage);
         if (instances == 1) gl.glDrawElements(mode, n, type, NULL);
         else gl.glDrawElementsInstanced(mode, n, type, NULL, instances);
         gl.glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, element);
@@ -495,16 +515,17 @@ static int swap(void) {
     }
     // ES 2 has one framebuffer target, no pack buffer and only the alignment.
     static const GLenum names[] = {GL_PACK_ALIGNMENT, GL_PACK_ROW_LENGTH, GL_PACK_SKIP_PIXELS, GL_PACK_SKIP_ROWS};
-    int full = current->version > 2, stores = full ? 4 : 1;
+    // ES 1.1 has only the surface, since no framebuffer extension is offered.
+    int full = current->version > 2, plain = current->version == 1, stores = full ? 4 : 1;
     GLenum target = full ? GL_READ_FRAMEBUFFER : GL_FRAMEBUFFER;
     GLenum pending = gl.glGetError();
-    GLint framebuffer = integer(full ? GL_READ_FRAMEBUFFER_BINDING : GL_FRAMEBUFFER_BINDING), store[4];
+    GLint framebuffer = plain ? 0 : integer(full ? GL_READ_FRAMEBUFFER_BINDING : GL_FRAMEBUFFER_BINDING), store[4];
     GLint buffer = full ? integer(GL_PIXEL_PACK_BUFFER_BINDING) : 0, source = GL_BACK;
     for (int i = 0; i < stores; ++i) {
         store[i] = integer(names[i]);
         gl.glPixelStorei(names[i], i ? 0 : 4);
     }
-    gl.glBindFramebuffer(target, 0);
+    if (!plain) gl.glBindFramebuffer(target, 0);
     if (full) {
         source = integer(GL_READ_BUFFER);
         if (source != GL_BACK) gl.glReadBuffer(GL_BACK);
@@ -515,7 +536,7 @@ static int swap(void) {
     gl.glReadPixels(0, s->height - height, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
     GLenum status = gl.glGetError();
     if (source != GL_BACK) gl.glReadBuffer(source);
-    gl.glBindFramebuffer(target, framebuffer);
+    if (!plain) gl.glBindFramebuffer(target, framebuffer);
     if (full) gl.glBindBuffer(GL_PIXEL_PACK_BUFFER, buffer);
     for (int i = 0; i < stores; ++i) gl.glPixelStorei(names[i], store[i]);
     if (pending && !current->error) current->error = pending;
@@ -591,7 +612,7 @@ static int context_command(unsigned int op) {
             else gl.glDrawElementsInstanced(mode, n, type, offset, instances);
             return 1;
         }
-        case OP_glVertexAttribPointer: case OP_glVertexAttribIPointer: {
+        case OP_ARRAY_POINTER: case OP_glVertexAttribPointer: case OP_glVertexAttribIPointer: {
             GLuint index = in32();
             GLint size = in32();
             GLenum type = in32();
@@ -600,16 +621,20 @@ static int context_command(unsigned int op) {
             const void *offset = (const void *)(uintptr_t)in64();
             if (!in_done()) return refuse();
             if (offset && !integer(GL_ARRAY_BUFFER_BINDING)) return reject();
-            if (op == OP_glVertexAttribIPointer) gl.glVertexAttribIPointer(index, size, type, stride, offset);
+            if (op == OP_ARRAY_POINTER) {
+                if (current->version != 1 || index >= ARRAY_SLOTS) return refuse();
+                array_pointer(index, size, type, stride, offset);
+            } else if (op == OP_glVertexAttribIPointer) gl.glVertexAttribIPointer(index, size, type, stride, offset);
             else gl.glVertexAttribPointer(index, size, type, normalized, stride, offset);
             return 1;
         }
-        case OP_glGetVertexAttribPointerv: {
+        case OP_glGetPointerv: case OP_glGetVertexAttribPointerv: {
             GLuint index = in32();
             GLenum name = in32();
             void *value = NULL;
             if (!in_done()) return refuse();
-            gl.glGetVertexAttribPointerv(index, name, &value);
+            if (op == OP_glGetPointerv) gl.glGetPointerv(name, &value);
+            else gl.glGetVertexAttribPointerv(index, name, &value);
             unsigned char *o = out_reserve(8);
             if (!o) return refuse();
             memcpy(o, &value, 8);
@@ -749,6 +774,18 @@ static int two(unsigned int first, unsigned int second) {
     return 1;
 }
 
+// ES 1.1 has no shading language, and its version starts with the profile
+// (OpenGL ES 1.1.12, section 6.1.4), which ANGLE leaves out.
+static const char *context_string(GLenum name) {
+    static char version[256];
+    if (current->version != 1) return (const char *)gl.glGetString(name);
+    if (name == GL_SHADING_LANGUAGE_VERSION) return "";
+    const char *value = (const char *)gl.glGetString(name), *build = value ? strchr(value, '(') : NULL;
+    if (name != GL_VERSION || !value) return value;
+    snprintf(version, sizeof(version), "OpenGL ES-CM 1.1 %s", build ? build : "");
+    return version;
+}
+
 static int make_current(void) {
     unsigned int context = in32(), draw = in32(), read = in32(), strings = in32();
     if (!in_done() || !context || context > CONTEXTS || !contexts[context - 1].handle) return refuse();
@@ -762,7 +799,7 @@ static int make_current(void) {
     static const GLenum names[] = {GL_VENDOR, GL_RENDERER, GL_VERSION, GL_SHADING_LANGUAGE_VERSION, GL_EXTENSIONS};
     size_t total = 4;
     for (int i = 0; i < 5; ++i) {
-        const char *value = (const char *)gl.glGetString(names[i]);
+        const char *value = context_string(names[i]);
         if (!value || strlen(value) > 65536) return refuse();
         total += 4 + padded(strlen(value));
     }
@@ -772,7 +809,7 @@ static int make_current(void) {
     memcpy(o, &success, 4);
     o += 4;
     for (int i = 0; i < 5; ++i) {
-        const char *value = (const char *)gl.glGetString(names[i]);
+        const char *value = context_string(names[i]);
         unsigned int size = strlen(value);
         memcpy(o, &size, 4);
         memcpy(o + 4, value, size);
@@ -799,39 +836,17 @@ static int display_command(unsigned int op) {
             }
             return 1;
         }
-        case OP_CHOOSE: {
-            size_t size;
-            const EGLint *wanted = in_field(&size);
-            EGLint attributes[257], found = 0;
-            if (!in_done() || size > 256 * 4 || size % 8) return refuse();
-            if (size) memcpy(attributes, wanted, size);
-            attributes[size / 4] = EGL_NONE;
-            EGLConfig chosen[CONFIG_LIMIT];
-            if (!p_eglChooseConfig(display, attributes, chosen, CONFIG_LIMIT, &found))
-                return two(p_eglGetError(), 0);
-            unsigned char *o = out_reserve(8 + found * 4);
-            if (!o) return refuse();
-            unsigned int success = EGL_SUCCESS;
-            memcpy(o, &success, 4);
-            memcpy(o + 4, &found, 4);
-            for (int i = 0; i < found; ++i) {
-                int index = 0;
-                while (index < config_count && configs[index] != chosen[i]) ++index;
-                if (index == config_count) return refuse();
-                memcpy(o + 8 + i * 4, &index, 4);
-            }
-            return 1;
-        }
         case OP_CREATE_CONTEXT: {
             int config = in32();
             unsigned int share = in32(), version = in32(), id = 0;
-            if (!in_done() || config < -1 || config >= config_count || share > CONTEXTS || version < 2 || version > 3 ||
+            if (!in_done() || config < -1 || config >= config_count || share > CONTEXTS || version < 1 || version > 3 ||
                 (share && !contexts[share - 1].handle)) return refuse();
             while (id < CONTEXTS && contexts[id].handle) ++id;
             if (id == CONTEXTS) return two(EGL_BAD_ALLOC, 0);
             // No upgrade of ES 2 to ES 3, no vertices by address, and no
             // uninitialized memory visible to the app.
-            EGLint attributes[] = {EGL_CONTEXT_CLIENT_VERSION, version, 0x3483, EGL_FALSE, 0x3452, EGL_FALSE,
+            // Version 1 means 1.1, as in Android.
+            EGLint attributes[] = {EGL_CONTEXT_CLIENT_VERSION, version, 0x30FB, version == 1, 0x3483, EGL_FALSE, 0x3452, EGL_FALSE,
                                    0x3453, EGL_TRUE, EGL_NONE};
             EGLContext c = p_eglCreateContext(display, config < 0 ? NULL : configs[config],
                                               share ? contexts[share - 1].handle : EGL_NO_CONTEXT, attributes);

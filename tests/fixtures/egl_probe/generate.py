@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Generate both ends of the private GLES 3.0 command stream from the NDK header.
+"""Generate both ends of the private GLES 3.0 and 1.1 command stream from the NDK headers.
 
-usage: generate.py GLES3/gl3.h OUTPUT_DIR
+usage: generate.py GLES3/gl3.h GLES/gl.h OUTPUT_DIR
 
 Every scalar function is encoded from its prototype. A function with pointers
 must have a rule below, or be written by hand on both ends (MANUAL). A
@@ -13,7 +13,8 @@ import sys
 from pathlib import Path
 
 WIDE = {"GLintptr", "GLsizeiptr", "GLuint64"}
-SCALAR = {"GLenum", "GLuint", "GLint", "GLsizei", "GLbitfield", "GLboolean", "GLfloat"} | WIDE
+SCALAR = {"GLenum", "GLuint", "GLint", "GLsizei", "GLbitfield", "GLboolean", "GLfloat", "GLfixed", "GLclampx",
+          "GLubyte"} | WIDE
 
 # Guest side state or variable payloads. Both ends are hand written.
 MANUAL = """glDrawElements glDrawRangeElements glDrawElementsInstanced glDrawArrays glDrawArraysInstanced
@@ -21,12 +22,14 @@ glTexImage2D glTexSubImage2D glTexImage3D glTexSubImage3D glCompressedTexImage2D
 glCompressedTexImage3D glCompressedTexSubImage3D glReadPixels glVertexAttribPointer glVertexAttribIPointer
 glMapBufferRange glUnmapBuffer glFlushMappedBufferRange glGetBufferPointerv glGetVertexAttribPointerv
 glGetString glGetStringi glGetError glFenceSync glIsSync glDeleteSync glClientWaitSync glWaitSync glGetSynciv
-glGetProgramBinary glProgramBinary glShaderBinary glFlush glFinish glCheckFramebufferStatus""".split()
+glGetProgramBinary glProgramBinary glShaderBinary glFlush glFinish glCheckFramebufferStatus
+glVertexPointer glNormalPointer glColorPointer glTexCoordPointer glPointSizePointerOES glGetPointerv glGetFixedv""".split()
 
 # The guest also keeps shadow state, so the public entry point is hand written
 # over the generated send_* function.
 HOOKED = """glBindBuffer glDeleteBuffers glBindVertexArray glDeleteVertexArrays glPixelStorei glEnableVertexAttribArray
-glDisableVertexAttribArray glVertexAttribDivisor glGetIntegerv""".split()
+glDisableVertexAttribArray glVertexAttribDivisor glGetIntegerv glEnableClientState glDisableClientState
+glClientActiveTexture""".split()
 
 IN = {}   # name -> {param: byte size expression}
 OUT = {}  # name -> {param: byte size expression}
@@ -50,7 +53,7 @@ for name, param in {"Buffers": "buffers", "Framebuffers": "framebuffers", "Rende
 IN["glDrawBuffers"] = {"bufs": "items(n) * 4"}
 IN["glInvalidateFramebuffer"] = IN["glInvalidateSubFramebuffer"] = {"attachments": "items(numAttachments) * 4"}
 for kind in ("fv", "iv"):
-    IN[f"glTexParameter{kind}"] = {"params": "4"}
+    IN[f"glTexParameter{kind}"] = {"params": "values(pname) * 4"}
     IN[f"glSamplerParameter{kind}"] = {"param": "4"}
 IN["glBufferData"] = {"data": "items(size)"}
 IN["glBufferSubData"] = {"data": "items(size)"}
@@ -78,25 +81,51 @@ glGetVertexAttribIiv glGetVertexAttribIuiv glGetQueryiv glGetQueryObjectuiv glGe
 glGetActiveUniformBlockiv glGetSamplerParameteriv glGetSamplerParameterfv""".split()
 OUT["glGetInternalformativ"] = {"params": "items(bufSize) * 4"}
 
+# OpenGL ES 1.1
+for kind in "fx":
+    for name in ("LoadMatrix", "MultMatrix"):
+        IN[f"gl{name}{kind}"] = {"m": "64"}
+    OUT[f"glGetClipPlane{kind}"] = {"equation": "16"}
+    for name in ("Light", "Material", "TexEnv"):
+        IN[f"gl{name}{kind}v"] = {"params": "values(pname) * 4"}
+        OUT[f"glGet{name}{kind}v"] = {"params": "values(pname) * 4"}
+    IN[f"glPointParameter{kind}v"] = {"params": "values(pname) * 4"}
+IN["glClipPlanef"], IN["glClipPlanex"] = {"eqn": "16"}, {"equation": "16"}
+for name in ("glFogfv", "glLightModelfv", "glTexEnviv", "glTexParameterxv"):
+    IN[name] = {"params": "values(pname) * 4"}
+for name in ("glFogxv", "glLightModelxv", "glMaterialxv"):
+    IN[name] = {"param": "values(pname) * 4"}
+OUT["glGetTexEnviv"] = OUT["glGetTexParameterxv"] = {"params": "values(pname) * 4"}
+
 
 def parse(header):
     result = []
-    for ret, name, args in re.findall(r"GL_APICALL\s+(.*?)\s*GL_APIENTRY\s+(\w+)\s*\((.*?)\);", header, re.S):
+    for ret, name, args in re.findall(r"GL_API(?:CALL)?\s+(.*?)\s*GL_APIENTRY\s+(\w+)\s*\((.*?)\);", header, re.S):
         params = []
         if args.strip() != "void":
             for arg in args.split(","):
                 match = re.fullmatch(r"\s*(.*?)\s*(\w+)\s*", arg.replace("*const*", "*const* ").replace("**", "** "), re.S)
-                params.append((match[1].strip(), match[2]))
+                # Both ends keep their cursor in p.
+                params.append((match[1].strip(), "plane" if match[2] == "p" else match[2]))
         result.append((ret.strip(), name, params))
     return result
 
 
 def main():
-    header = Path(sys.argv[1]).read_text()
-    out = Path(sys.argv[2])
-    functions = parse(header)
-    if len(functions) != 246:
-        raise SystemExit(f"unexpected GLES 3.0 header: {len(functions)} functions")
+    out = Path(sys.argv[3])
+    functions = parse(Path(sys.argv[1]).read_text())
+    legacy = parse(Path(sys.argv[2]).read_text())
+    if len(functions) != 246 or len(legacy) != 145:
+        raise SystemExit(f"unexpected GLES headers: {len(functions)} and {len(legacy)} functions")
+    known = {name: (ret, [t for t, _ in params]) for ret, name, params in functions}
+    for ret, name, params in legacy:
+        if known.get(name, (ret, [t for t, _ in params])) != (ret, [t for t, _ in params]):
+            raise SystemExit(f"{name}: the two headers disagree")
+    # The rest of ES 1.1 has the name and the contract of ES 3.0.
+    legacy = [function for function in legacy if function[1] not in known]
+    (out / "legacy.h").write_text("typedef int GLfixed;\ntypedef int GLclampx;\n" + "".join(
+        f"{ret} {name}({', '.join(f'{t} {p}' for t, p in params) or 'void'});\n" for ret, name, params in legacy))
+    functions += legacy
     names = [name for _, name, _ in functions]
     stale = (set(MANUAL) | set(HOOKED) | set(IN) | set(OUT) | set(STRINGS) | set(ROBUST)) - set(names)
     if stale:

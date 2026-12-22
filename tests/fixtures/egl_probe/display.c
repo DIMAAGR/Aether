@@ -1,4 +1,4 @@
-// EGL 1.4 and OpenGL ES 2.0/3.0 driver of the hosted app. Commands are
+// EGL 1.4 and OpenGL ES 1.1/2.0/3.0 driver of the hosted app. Commands are
 // batched per context and executed by an ANGLE provider in another process.
 // Handles are guest-local. No pointer crosses the channel.
 #include <EGL/egl.h>
@@ -16,6 +16,7 @@
 #include <unistd.h>
 #include "wire.h"
 #include "ops.h"
+#include "legacy.h"
 
 // Vendor interface of libnativewindow, absent from the NDK headers.
 typedef struct ANativeWindowBuffer ANativeWindowBuffer;
@@ -23,6 +24,7 @@ int ANativeWindow_dequeueBuffer(ANativeWindow *, ANativeWindowBuffer **, int *);
 int ANativeWindow_queueBuffer(ANativeWindow *, ANativeWindowBuffer *, int);
 int ANativeWindow_cancelBuffer(ANativeWindow *, ANativeWindowBuffer *, int);
 int ANativeWindow_setUsage(ANativeWindow *, uint64_t);
+int ANativeWindow_setBuffersFormat(ANativeWindow *, int32_t);
 int ANativeWindow_query(const ANativeWindow *, int, int *);
 AHardwareBuffer *ANativeWindowBuffer_getHardwareBuffer(ANativeWindowBuffer *);
 enum { QUERY_DEFAULT_WIDTH = 6, QUERY_DEFAULT_HEIGHT = 7 };
@@ -76,7 +78,7 @@ struct context {
     char **extensions;
     int extension_count;
     // Only what is needed to know if a pointer argument is an offset.
-    GLuint array, element, unpack_buffer, pack_buffer, vao;
+    GLuint array, element, unpack_buffer, pack_buffer, vao, client_texture;
     struct pixels unpack, pack;
     struct attribute attributes[ATTRIBUTES];
     struct mapping mappings[MAPPINGS];
@@ -86,7 +88,7 @@ static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static int channel = -1, lost;
 static size_t reply_left;
 static char display_token;
-static int config_count, configs[CONFIG_LIMIT][CONFIG_FIELDS];
+static int config_count, provider_configs, configs[CONFIG_LIMIT][CONFIG_FIELDS];
 static _Thread_local EGLint error = EGL_SUCCESS;
 static _Thread_local struct context *tls;
 
@@ -223,10 +225,12 @@ static void take(void *data, size_t size) {
     receive(data, size);
     receive(NULL, padded(size) - size);
 }
-static void take_values(void *data) {
+static size_t take_values(void *data) {
     unsigned int size = 0;
     receive(&size, 4);
-    if (size <= VALUES_LIMIT) receive(data, size);
+    if (size > VALUES_LIMIT) return 0;
+    receive(data, size);
+    return size;
 }
 static void sync_end(void) {
     receive(NULL, reply_left);
@@ -475,17 +479,72 @@ void glVertexAttribPointer(GLuint index, GLint size, GLenum type, GLboolean norm
 void glVertexAttribIPointer(GLuint index, GLint size, GLenum type, GLsizei stride, const void *pointer) {
     attribute_pointer(OP_glVertexAttribIPointer, index, size, type, 0, stride, pointer);
 }
-void glGetVertexAttribPointerv(GLuint index, GLenum name, void **out) {
-    struct context *c = active();
-    if (!c) return;
-    struct attribute *a = attribute(c, index);
-    if (a && a->client && name == GL_VERTEX_ATTRIB_ARRAY_POINTER) { *out = (void *)a->pointer; return; }
-    unsigned char *p = put(c, OP_glGetVertexAttribPointerv, 8);
+static void ask_pointer(struct context *c, unsigned int op, GLuint index, GLenum name, void **out) {
+    unsigned char *p = put(c, op, 8);
     if (!p) return;
     put32(put32(p, index), name);
     if (!sync_begin(c)) return;
     if (reply_left == 8) receive(out, 8);
     sync_end();
+}
+void glGetVertexAttribPointerv(GLuint index, GLenum name, void **out) {
+    struct context *c = active();
+    if (!c) return;
+    struct attribute *a = attribute(c, index);
+    if (a && a->client && name == GL_VERTEX_ATTRIB_ARRAY_POINTER) { *out = (void *)a->pointer; return; }
+    ask_pointer(c, OP_glGetVertexAttribPointerv, index, name, out);
+}
+
+// OpenGL ES 1.1 arrays, in the slots of wire.h.
+static int array_slot(struct context *c, GLenum array) {
+    switch (array) {
+        case 0x8074: case 0x808E: return ARRAY_VERTEX;
+        case 0x8075: case 0x808F: return ARRAY_NORMAL;
+        case 0x8076: case 0x8090: return ARRAY_COLOR;
+        case 0x8078: case 0x8092: return ARRAY_TEXTURE + c->client_texture;
+        case 0x8B9C: case 0x898C: return ARRAY_POINT_SIZE;
+        default: return -1;
+    }
+}
+static void client_state(GLenum array, int enabled) {
+    struct context *c = active();
+    if (!c) return;
+    if (enabled) send_glEnableClientState(array);
+    else send_glDisableClientState(array);
+    int slot = array_slot(c, array);
+    if (slot >= 0) c->attributes[slot].enabled = enabled;
+}
+void glEnableClientState(GLenum array) { client_state(array, 1); }
+void glDisableClientState(GLenum array) { client_state(array, 0); }
+void glClientActiveTexture(GLenum texture) {
+    struct context *c = active();
+    if (!c) return;
+    // More units than the ones offered would share an array.
+    if (texture < GL_TEXTURE0 || texture >= GL_TEXTURE0 + ARRAY_UNITS) return set_error(c, GL_INVALID_ENUM);
+    send_glClientActiveTexture(texture);
+    c->client_texture = texture - GL_TEXTURE0;
+}
+void glVertexPointer(GLint size, GLenum type, GLsizei stride, const void *pointer) {
+    attribute_pointer(OP_ARRAY_POINTER, ARRAY_VERTEX, size, type, 0, stride, pointer);
+}
+void glNormalPointer(GLenum type, GLsizei stride, const void *pointer) {
+    attribute_pointer(OP_ARRAY_POINTER, ARRAY_NORMAL, 3, type, 0, stride, pointer);
+}
+void glColorPointer(GLint size, GLenum type, GLsizei stride, const void *pointer) {
+    attribute_pointer(OP_ARRAY_POINTER, ARRAY_COLOR, size, type, 0, stride, pointer);
+}
+void glTexCoordPointer(GLint size, GLenum type, GLsizei stride, const void *pointer) {
+    if (tls) attribute_pointer(OP_ARRAY_POINTER, ARRAY_TEXTURE + tls->client_texture, size, type, 0, stride, pointer);
+}
+void glPointSizePointerOES(GLenum type, GLsizei stride, const void *pointer) {
+    attribute_pointer(OP_ARRAY_POINTER, ARRAY_POINT_SIZE, 1, type, 0, stride, pointer);
+}
+void glGetPointerv(GLenum name, void **out) {
+    struct context *c = active();
+    if (!c) return;
+    int slot = array_slot(c, name);
+    if (slot >= 0 && c->attributes[slot].client) { *out = (void *)c->attributes[slot].pointer; return; }
+    ask_pointer(c, OP_glGetPointerv, 0, name, out);
 }
 
 static size_t type_size(GLenum type) {
@@ -722,6 +781,21 @@ void glGetIntegerv(GLenum name, GLint *out) {
         default: send_glGetIntegerv(name, out);
     }
 }
+void glGetFixedv(GLenum name, GLfixed *out) {
+    struct context *c = active();
+    unsigned char *p = c ? put(c, OP_glGetFloatv, 4) : NULL;
+    if (!p) return;
+    put32(p, name);
+    if (!sync_begin(c)) return;
+    float found[VALUES_LIMIT / 4];
+    size_t count = take_values(found) / 4;
+    sync_end();
+    for (size_t i = 0; i < count; ++i) {
+        // 16.16, held at the ends of the range.
+        double fixed = (double)found[i] * 65536;
+        out[i] = fixed > 2147483647.0 ? 2147483647 : fixed < -2147483648.0 ? -2147483647 - 1 : (GLfixed)fixed;
+    }
+}
 const GLubyte *glGetString(GLenum name) {
     if (!tls) return NULL;
     switch (name) {
@@ -829,6 +903,30 @@ EGLDisplay eglGetDisplay(EGLNativeDisplayType native) {
     return ready ? (EGLDisplay)&display_token : EGL_NO_DISPLAY;
 }
 
+// ANGLE on Metal draws only in RGBA 8888. Android devices also have the two
+// formats without alpha, and GLSurfaceView accepts no other by default. They
+// are drawn in the same way, and the frame reaches the window without alpha.
+enum { FORMATS = 3 };
+static void describe_config(int *config, const int *source, int index, int format) {
+    static const struct { int red, green, blue, alpha, visual; } formats[FORMATS] = {
+        {8, 8, 8, 8, 1}, {8, 8, 8, 0, 2}, {5, 6, 5, 0, 4}}; // HAL_PIXEL_FORMAT
+    int red = formats[format].red, green = formats[format].green, blue = formats[format].blue, alpha = formats[format].alpha;
+    for (int j = 0; j < CONFIG_FIELDS; ++j) {
+        int value = source[j];
+        switch (config_fields[j]) {
+            case EGL_RED_SIZE: value = red; break;
+            case EGL_GREEN_SIZE: value = green; break;
+            case EGL_BLUE_SIZE: value = blue; break;
+            case EGL_ALPHA_SIZE: value = alpha; break;
+            case EGL_BUFFER_SIZE: value = red + green + blue + alpha; break;
+            case EGL_NATIVE_VISUAL_ID: value = formats[format].visual; break;
+            case EGL_CONFIG_ID: value = index + 1; break;
+        }
+        config[j] = value;
+    }
+}
+static int provider_config(int config) { return config < 0 ? config : config % provider_configs; }
+
 EGLBoolean eglInitialize(EGLDisplay display, EGLint *major, EGLint *minor) {
     if (display != (EGLDisplay)&display_token) { error = EGL_BAD_DISPLAY; return EGL_FALSE; }
     if (!config_count) {
@@ -836,16 +934,11 @@ EGLBoolean eglInitialize(EGLDisplay display, EGLint *major, EGLint *minor) {
         unsigned int n;
         request(&r, OP_CONFIGS, 0);
         if (!submit(&r, &n)) { error = EGL_NOT_INITIALIZED; return EGL_FALSE; }
-        if (n && n <= CONFIG_LIMIT) {
+        if (n && n <= CONFIG_LIMIT / FORMATS) {
             receive(configs, n * sizeof(configs[0]));
-            for (unsigned int i = 0; i < n; ++i) {
-                for (int j = 0; j < CONFIG_FIELDS; ++j) {
-                    // Android visuals: HAL_PIXEL_FORMAT_RGBA_8888.
-                    if (config_fields[j] == EGL_NATIVE_VISUAL_ID) configs[i][j] = 1;
-                    if (config_fields[j] == EGL_CONFIG_ID) configs[i][j] = i + 1;
-                }
-            }
-            config_count = n;
+            for (unsigned int i = n * FORMATS; i--;) describe_config(configs[i], configs[i % n], i, i / n);
+            provider_configs = n;
+            config_count = n * FORMATS;
         }
         sync_end();
         if (!config_count) { error = EGL_NOT_INITIALIZED; return EGL_FALSE; }
@@ -874,28 +967,6 @@ EGLBoolean eglGetConfigs(EGLDisplay display, EGLConfig *out, EGLint capacity, EG
     return EGL_TRUE;
 }
 
-EGLBoolean eglChooseConfig(EGLDisplay display, const EGLint *attributes, EGLConfig *out, EGLint capacity, EGLint *n) {
-    if (!valid(display)) return EGL_FALSE;
-    if (!n) { error = EGL_BAD_PARAMETER; return EGL_FALSE; }
-    size_t length = 0;
-    while (attributes && attributes[length] != EGL_NONE && length < 256) length += 2;
-    struct context r;
-    unsigned char *p = request(&r, OP_CHOOSE, 4 + length * 4);
-    if (!p) { error = EGL_BAD_ALLOC; return EGL_FALSE; }
-    put_field(p, attributes, length * 4);
-    unsigned int status, indices[CONFIG_LIMIT], found = 0;
-    if (!submit(&r, &status)) return EGL_FALSE;
-    receive(&found, 4);
-    if (found > CONFIG_LIMIT) found = 0;
-    receive(indices, found * 4);
-    sync_end();
-    if (status != EGL_SUCCESS) { error = status; return EGL_FALSE; }
-    if (out && (size_t)found > items(capacity)) found = items(capacity);
-    for (unsigned int i = 0; out && i < found; ++i) out[i] = config_handle(indices[i]);
-    *n = found;
-    return EGL_TRUE;
-}
-
 static int config_value(int config, EGLint name, EGLint *out) {
     for (int i = 0; i < CONFIG_FIELDS; ++i) {
         if (config_fields[i] == name) { *out = configs[config][i]; return 1; }
@@ -903,6 +974,91 @@ static int config_value(int config, EGLint name, EGLint *out) {
     error = EGL_BAD_ATTRIBUTE;
     return 0;
 }
+
+// EGL 1.4, table 3.4: how eglChooseConfig compares each attribute, and with
+// what when the app does not name it.
+enum rule { AT_LEAST, EXACT, MASK, IGNORED };
+static const struct criterion { EGLint name, standard; enum rule rule; } criteria[] = {
+    {EGL_BUFFER_SIZE, 0, AT_LEAST}, {EGL_RED_SIZE, 0, AT_LEAST}, {EGL_GREEN_SIZE, 0, AT_LEAST},
+    {EGL_BLUE_SIZE, 0, AT_LEAST}, {EGL_ALPHA_SIZE, 0, AT_LEAST}, {EGL_DEPTH_SIZE, 0, AT_LEAST},
+    {EGL_STENCIL_SIZE, 0, AT_LEAST}, {EGL_SAMPLES, 0, AT_LEAST}, {EGL_SAMPLE_BUFFERS, 0, AT_LEAST},
+    {EGL_LUMINANCE_SIZE, 0, AT_LEAST}, {EGL_ALPHA_MASK_SIZE, 0, AT_LEAST},
+    {EGL_CONFIG_CAVEAT, EGL_DONT_CARE, EXACT}, {EGL_LEVEL, 0, EXACT}, {EGL_NATIVE_RENDERABLE, EGL_DONT_CARE, EXACT},
+    {EGL_NATIVE_VISUAL_TYPE, EGL_DONT_CARE, EXACT}, {EGL_TRANSPARENT_TYPE, EGL_NONE, EXACT},
+    {EGL_BIND_TO_TEXTURE_RGB, EGL_DONT_CARE, EXACT}, {EGL_BIND_TO_TEXTURE_RGBA, EGL_DONT_CARE, EXACT},
+    {EGL_MIN_SWAP_INTERVAL, EGL_DONT_CARE, EXACT}, {EGL_MAX_SWAP_INTERVAL, EGL_DONT_CARE, EXACT},
+    {EGL_COLOR_BUFFER_TYPE, EGL_RGB_BUFFER, EXACT}, {0x3142 /* RECORDABLE_ANDROID */, EGL_DONT_CARE, EXACT},
+    {0x3339 /* COLOR_COMPONENT_TYPE_EXT */, 0x333A, EXACT},
+    {EGL_SURFACE_TYPE, EGL_WINDOW_BIT, MASK}, {EGL_RENDERABLE_TYPE, EGL_OPENGL_ES_BIT, MASK}, {EGL_CONFORMANT, 0, MASK},
+    {EGL_CONFIG_ID, EGL_DONT_CARE, EXACT}, {EGL_NATIVE_VISUAL_ID, 0, IGNORED}, {EGL_MAX_PBUFFER_WIDTH, 0, IGNORED},
+    {EGL_MAX_PBUFFER_HEIGHT, 0, IGNORED}, {EGL_MAX_PBUFFER_PIXELS, 0, IGNORED}, {EGL_TRANSPARENT_RED_VALUE, 0, IGNORED},
+    {EGL_TRANSPARENT_GREEN_VALUE, 0, IGNORED}, {EGL_TRANSPARENT_BLUE_VALUE, 0, IGNORED}};
+enum { CRITERIA = sizeof(criteria) / sizeof(criteria[0]) };
+
+static EGLint value_of(int config, EGLint name) {
+    EGLint value = 0;
+    for (int i = 0; i < CONFIG_FIELDS; ++i) if (config_fields[i] == name) value = configs[config][i];
+    return value;
+}
+static EGLint wanted(const EGLint *values, EGLint name) {
+    for (int i = 0; i < CRITERIA; ++i) if (criteria[i].name == name) return values[i];
+    return 0;
+}
+static int matches(int config, const EGLint *values) {
+    EGLint id = wanted(values, EGL_CONFIG_ID);
+    if (id != EGL_DONT_CARE) return value_of(config, EGL_CONFIG_ID) == id; // the others are ignored
+    for (int i = 0; i < CRITERIA; ++i) {
+        EGLint has = value_of(config, criteria[i].name), asked = values[i];
+        if (asked == EGL_DONT_CARE || criteria[i].rule == IGNORED) continue;
+        if (criteria[i].rule == AT_LEAST ? has < asked : criteria[i].rule == MASK ? (has & asked) != asked : has != asked)
+            return 0;
+    }
+    return 1;
+}
+// Section 3.4.1.2: more bits of the colors asked for, then less of the rest.
+static int before(int a, int b, const EGLint *values) {
+    static const EGLint colors[] = {EGL_RED_SIZE, EGL_GREEN_SIZE, EGL_BLUE_SIZE, EGL_ALPHA_SIZE};
+    static const EGLint smaller[] = {EGL_BUFFER_SIZE, EGL_SAMPLE_BUFFERS, EGL_SAMPLES, EGL_DEPTH_SIZE, EGL_STENCIL_SIZE,
+        EGL_ALPHA_MASK_SIZE, EGL_NATIVE_VISUAL_TYPE, EGL_CONFIG_ID};
+    // EGL_NONE, EGL_SLOW_CONFIG and EGL_NON_CONFORMANT_CONFIG are in this order.
+    EGLint caveat = value_of(a, EGL_CONFIG_CAVEAT) - value_of(b, EGL_CONFIG_CAVEAT), bits = 0;
+    if (caveat) return caveat < 0;
+    for (int i = 0; i < 4; ++i) {
+        EGLint asked = wanted(values, colors[i]);
+        if (asked && asked != EGL_DONT_CARE) bits += value_of(a, colors[i]) - value_of(b, colors[i]);
+    }
+    if (bits) return bits > 0;
+    for (size_t i = 0; i < sizeof(smaller) / sizeof(smaller[0]); ++i) {
+        EGLint difference = value_of(a, smaller[i]) - value_of(b, smaller[i]);
+        if (difference) return difference < 0;
+    }
+    return 0;
+}
+
+EGLBoolean eglChooseConfig(EGLDisplay display, const EGLint *attributes, EGLConfig *out, EGLint capacity, EGLint *n) {
+    if (!valid(display)) return EGL_FALSE;
+    if (!n) { error = EGL_BAD_PARAMETER; return EGL_FALSE; }
+    EGLint values[CRITERIA];
+    for (int i = 0; i < CRITERIA; ++i) values[i] = criteria[i].standard;
+    for (const EGLint *a = attributes; a && *a != EGL_NONE; a += 2) {
+        int i = 0;
+        while (i < CRITERIA && criteria[i].name != a[0]) ++i;
+        if (i == CRITERIA) { error = EGL_BAD_ATTRIBUTE; return EGL_FALSE; }
+        values[i] = a[1];
+    }
+    int found[CONFIG_LIMIT], count = 0;
+    for (int config = 0; config < config_count; ++config) {
+        if (!matches(config, values)) continue;
+        int at = count++;
+        for (; at && before(config, found[at - 1], values); --at) found[at] = found[at - 1];
+        found[at] = config;
+    }
+    if (out && count > (int)items(capacity)) count = items(capacity);
+    for (int i = 0; out && i < count; ++i) out[i] = config_handle(found[i]);
+    *n = count;
+    return EGL_TRUE;
+}
+
 EGLBoolean eglGetConfigAttrib(EGLDisplay display, EGLConfig config, EGLint name, EGLint *out) {
     if (!valid(display)) return EGL_FALSE;
     int index = config_index(config);
@@ -920,11 +1076,11 @@ EGLContext eglCreateContext(EGLDisplay display, EGLConfig config, EGLContext sha
         else if ((a[0] == 0x30FB /* minor version */ || a[0] == 0x30FC /* flags */) && a[1] == 0) continue;
         else { error = a[0] == 0x30FB ? EGL_BAD_MATCH : EGL_BAD_ATTRIBUTE; return EGL_NO_CONTEXT; }
     }
-    if (version != 2 && version != 3) { error = EGL_BAD_CONFIG; return EGL_NO_CONTEXT; }
+    if (version < 1 || version > 3) { error = EGL_BAD_CONFIG; return EGL_NO_CONTEXT; }
     struct context *c = calloc(1, sizeof(*c)), r;
     unsigned char *bytes = malloc(BATCH_START), *p = request(&r, OP_CREATE_CONTEXT, 12);
     if (!c || !bytes || !p) { free(c); free(bytes); free(r.bytes); error = EGL_BAD_ALLOC; return EGL_NO_CONTEXT; }
-    put32(put32(put32(p, index), share ? ((struct context *)share)->id : 0), version);
+    put32(put32(put32(p, provider_config(index)), share ? ((struct context *)share)->id : 0), version);
     unsigned int status = EGL_CONTEXT_LOST, id = 0;
     if (submit(&r, &status)) {
         receive(&id, 4);
@@ -946,7 +1102,7 @@ static struct surface *create_surface(int config, int width, int height, ANative
     struct context r;
     unsigned char *p = request(&r, OP_CREATE_SURFACE, 12);
     if (!s || !p) { free(s); free(r.bytes); error = EGL_BAD_ALLOC; return NULL; }
-    put32(put32(put32(p, config), width), height);
+    put32(put32(put32(p, provider_config(config)), width), height);
     unsigned int status = EGL_CONTEXT_LOST, id = 0;
     if (submit(&r, &status)) {
         receive(&id, 4);
@@ -987,6 +1143,11 @@ EGLSurface eglCreateWindowSurface(EGLDisplay display, EGLConfig config, EGLNativ
     if (ANativeWindow_query(window, QUERY_DEFAULT_WIDTH, &width) || ANativeWindow_query(window, QUERY_DEFAULT_HEIGHT, &height)
         || width <= 0 || height <= 0
         || ANativeWindow_setUsage(window, AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN | AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN)) {
+        error = EGL_BAD_NATIVE_WINDOW;
+        return EGL_NO_SURFACE;
+    }
+    // EGL chose a 565 window for a 565 configuration. The frames have 8 bits.
+    if (!value_of(index, EGL_ALPHA_SIZE) && ANativeWindow_setBuffersFormat(window, AHARDWAREBUFFER_FORMAT_R8G8B8X8_UNORM)) {
         error = EGL_BAD_NATIVE_WINDOW;
         return EGL_NO_SURFACE;
     }
@@ -1128,6 +1289,9 @@ static int present(struct context *c, struct surface *s) {
             if (status == EGL_SUCCESS && reply_left == (size_t)width * height * 4) {
                 if (d.stride == width) receive(out, reply_left);
                 else for (unsigned int y = 0; y < height; ++y) receive(out + (size_t)y * d.stride * 4, width * 4);
+                // Blending leaves values in the alpha that this surface does not have.
+                for (unsigned int y = 0; !value_of(s->config, EGL_ALPHA_SIZE) && y < height; ++y)
+                    for (unsigned int x = 0; x < width; ++x) out[((size_t)y * d.stride + x) * 4 + 3] = 0xff;
             }
             sync_end();
             if (lost) status = EGL_CONTEXT_LOST;

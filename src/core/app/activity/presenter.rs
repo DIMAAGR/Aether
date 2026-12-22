@@ -212,8 +212,8 @@ fn observe(
     orders: &mut Orders,
 ) -> io::Result<()> {
     const GUEST: usize = 7;
-    // The window waits for the app to leave for at most 6 seconds.
-    const CLOSING: Duration = Duration::from_secs(10);
+    // The window waits for the app to leave for at most 12 seconds.
+    const CLOSING: Duration = Duration::from_secs(16);
     let queue = fd_events::ReadQueue::new()?;
     events.set_nonblocking(true)?;
     queue.change(events.as_fd(), Some(1))?;

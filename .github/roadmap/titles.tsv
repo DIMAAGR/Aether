@@ -177,3 +177,7 @@
 179	Location and map sessions
 180	Background work and notifications
 181	Web integration and cross-regime validation
+182	Manage Android app permissions in Aether Settings
+183	Run release Flutter apps on QuickCore
+184	Ship a signed macOS installer
+185	Show Android app notifications on the Mac

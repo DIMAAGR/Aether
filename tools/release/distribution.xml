@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<installer-gui-script minSpecVersion="2">
+    <title>Aether @VERSION@</title>
+    <options customize="never" require-scripts="false" hostArchitectures="arm64"/>
+    <volume-check>
+        <allowed-os-versions><os-version min="13.0"/></allowed-os-versions>
+    </volume-check>
+    <domains enable_localSystem="true"/>
+    <choices-outline><line choice="aether"/></choices-outline>
+    <choice id="aether" title="Aether"><pkg-ref id="dev.aether.pkg"/></choice>
+    <pkg-ref id="dev.aether.pkg">aether.pkg</pkg-ref>
+</installer-gui-script>

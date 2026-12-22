@@ -25,7 +25,6 @@ struct batch {
 enum {
     OP_HELLO = 1, // revision -> major, minor
     OP_CONFIGS, // -> count, count * CONFIG_FIELDS
-    OP_CHOOSE, // attribute pairs -> error, count, indices
     OP_CREATE_CONTEXT, // config or -1, share, client version -> error, id
     OP_CREATE_SURFACE, // config, width, height -> error, id
     OP_MAKE_CURRENT, // context, draw, read -> error, then the strings
@@ -35,6 +34,7 @@ enum {
     OP_SWAP, // surface, width, height -> error, rows from top to bottom
     OP_DRAW_CLIENT, // draw with vertices in guest memory
     OP_READ_BUFFER, // target, offset, length -> ok, bytes
+    OP_ARRAY_POINTER, // ES 1: one of the slots below, as glVertexAttribPointer
 };
 
 // Attributes answered without a round trip. Values are EGL names.
@@ -43,6 +43,23 @@ static const int config_fields[] = {
     0x302D, 0x302E, 0x302F, 0x3031, 0x3032, 0x3033, 0x3034, 0x3035, 0x3036, 0x3037, 0x3039, 0x303A, 0x303B,
     0x303C, 0x303D, 0x303E, 0x303F, 0x3040, 0x3042, 0x3142, 0x3339};
 enum { CONFIG_FIELDS = sizeof(config_fields) / sizeof(config_fields[0]) };
+
+// OpenGL ES 1.1 has named arrays instead of numbered attributes. Texture
+// coordinates have one array per unit.
+enum { ARRAY_VERTEX, ARRAY_NORMAL, ARRAY_COLOR, ARRAY_POINT_SIZE, ARRAY_TEXTURE, ARRAY_UNITS = 8,
+       ARRAY_SLOTS = ARRAY_TEXTURE + ARRAY_UNITS };
+
+// Values of a parameter, OpenGL ES 1.1.12 tables 6.9 to 6.16. ANGLE refuses a
+// name that is not here before it reads the first one.
+static inline size_t values(unsigned int name) {
+    switch (name) {
+        case 0x1200: case 0x1201: case 0x1202: case 0x1203: // ambient, diffuse, specular, position
+        case 0x1600: case 0x1602: case 0x0B53: case 0x0B66: // emission, both, light model, fog color
+        case 0x2201: case 0x8B9D: return 4; // environment color, crop rectangle
+        case 0x1204: case 0x8129: return 3; // spot direction, point attenuation
+        default: return 1;
+    }
+}
 
 static inline size_t items(long long n) { return n > 0 ? (size_t)n : 0; }
 static inline size_t padded(size_t n) { return (n + 3) & ~(size_t)3; }

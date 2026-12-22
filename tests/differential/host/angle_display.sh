@@ -7,7 +7,7 @@ inc=$sdk/ndk/29.0.14033849/toolchains/llvm/prebuilt/darwin-x86_64/sysroot/usr/in
 work=$(mktemp -d "${TMPDIR:-/tmp}/aether-angle.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
 for headers in EGL GLES2 GLES3 KHR; do ln -s "$inc/$headers" "$work/$headers"; done
-python3 tests/fixtures/egl_probe/generate.py "$inc/GLES3/gl3.h" "$work"
+python3 tests/fixtures/egl_probe/generate.py "$inc/GLES3/gl3.h" "$inc/GLES/gl.h" "$work"
 xcrun clang -O2 -Wall -Wextra -Werror -Wno-deprecated-declarations -I"$work" tests/differential/host/angle_display.c -o "$work/test"
 if [ "${1:-}" = build ]; then
     mkdir -p target/m05-gles

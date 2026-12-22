@@ -1380,6 +1380,8 @@ A coleta segue o QGK. A página aberta é o consumidor, adquire suas fontes e as
 
 **Complemento do mantenedor em 21/12/2026.** O M07 exige também [18 aplicativos distintos com Perfect no QuickCore](../roadmap/coortes-pos-m06.md#m07--instalação-e-navegação-local). A coorte orienta a seleção inicial. O aceite adicional mede a execução funcional e pode incluir pacotes de outros marcos sem antecipar o aceite dos respectivos contratos.
 
+**Complemento do mantenedor em 22/12/2026.** O M07 passa a exigir 16 aplicativos, não 18. Currencies depende de rede para obter taxas (M11) e Fossify Music Player de sessão de mídia e áudio (M08). Cobrá-los agora prenderia o M07 a marcos posteriores. A alternativa de manter 18 com outros dois aplicativos foi descartada. Os dois continuam obrigatórios, cada um no marco que entrega a capacidade. Rever se outro aplicativo da lista depender de capacidade de marco posterior.
+
 A alternativa anterior adiava a descoberta de operações até o fim da campanha. Cada um dos dez marcos incorpora dez [candidatos](../roadmap/coortes-pos-m06.md). Uma linha de catálogo, a presença no F-Droid ou uma instalação não demonstram compatibilidade. Usar cenários reproduzíveis, separar bloqueios de reprovações e comparar custo antes e depois nas mesmas condições. Reavaliar a distribuição quando um candidato se tornar indisponível ou uma dependência exigir outra ordem. Registrar substituições sem apagar os resultados anteriores.
 
 A [AET-169](../../tasks/169-quickcore-autoridade.md) conserva a integração, o diferencial e o aceite dos três regimes. As [AET-172 a 181](../roadmap/decomposicao-169.md) repartem o trabalho por consumidor. Manter as fases dos ADRs 075, 084 e 085. Repetir seletivamente a falha e seus dependentes, executar a matriz acumulada no fechamento de cada lote e reservar M00 à consolidação autorizada. Nenhum marco dispensa as provas de isolamento do host. O histórico M00–M06 permanece inalterado.
@@ -1433,5 +1435,7 @@ Consequências: uma futura exportação do container precisa excluir o registro 
 **Critérios.** Primeiro quadro correto, fechamento sem processo restante, p50, p95 e p99 do toque ao quadro e do `eglSwapBuffers`, memória do provedor.
 
 **Complemento de 22/12/2026.** Ligar os programas do Impeller leva de 7 a 20 s, por isso o binário de cada programa ligado fica guardado por instalação em `<store>/graphics-programs`. Um arquivo danificado é ignorado e o programa é ligado de novo. A reabertura leva de 22 a 28 ms. A ANGLE no Metal troca o armazenamento de uma textura quando os níveis de mipmap mudam, e o provedor reanexa a textura aos framebuffers. O contexto GLES 2 continua GLES 2, inclusive na leitura do quadro.
+
+**Complemento de 22/12/2026, build 117.** O driver oferece também GLES 1.1, com contexto ES 1.1 da ANGLE, e configurações sem alfa (RGBX 8888 e RGB 565), que a ANGLE no Metal não tem. As três desenham em RGBA 8888. Sem alfa, o quadro chega opaco à janela, e a 565 tem 8 bits por cor. A escolha de configuração passou do provedor para o driver.
 
 **Revisão.** Rever quando houver memória gráfica compartilhada entre provedor e compositor, Vulkan, vários processos GLES por app ou distribuição da ANGLE pelo Aether.

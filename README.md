@@ -11,12 +11,12 @@
 *Between worlds. Beyond platforms.*
 
 ![Status](https://img.shields.io/badge/status-experimental-orange?style=flat-square)
-![Version](https://img.shields.io/badge/0.15.0-build%20116-2a1e5c?style=flat-square)
+![Version](https://img.shields.io/badge/0.15.0-build%20117-2a1e5c?style=flat-square)
 ![Platform](https://img.shields.io/badge/macOS-Apple%20Silicon-black?style=flat-square&logo=apple)
 ![Rust](https://img.shields.io/badge/Rust-2024-orange?style=flat-square&logo=rust)
 [![License](https://img.shields.io/badge/license-Apache--2.0-3321d6?style=flat-square)](LICENSE)
 
-[How it works](#how-it-works) · [QGK](#qgk-the-quickgate-model) · [Status](#status) · [Numbers](#numbers) · [Try it](#try-it) · [Roadmap](#roadmap) · [Docs](#documentation)
+[How it works](#how-it-works) · [QGK](#qgk-the-quickgate-model) · [Status](#status) · [Apps](#app-compatibility) · [Numbers](#numbers) · [Try it](#try-it) · [Roadmap](#roadmap) · [Docs](#documentation)
 
 </div>
 
@@ -167,7 +167,22 @@ After `release(self)`, the compiler rejects any further use of `loaded`, at zero
 | ⏳ | **M15** | Background work and communication |
 | ⏳ | **M16** | Web and integration |
 
-**Current focus.** Install APKs, restore Calculator navigation and measure the startup path. [Ten cohorts](docs/roadmap/coortes-pos-m06.md) pair application workflows with optimization. Candidate apps still require admission and functional evidence.
+**Current focus.** Closing M07, which needs 16 apps rated Perfect. [Ten cohorts](docs/roadmap/coortes-pos-m06.md) pair application workflows with optimization.
+
+### App compatibility
+
+Unmodified third-party APKs, opened with `aether run <package> --regime quickcore`. **4 of 16** needed for M07 are Perfect.
+
+| Rating | Meaning | Apps |
+| :--- | :--- | :--- |
+| ✅ Perfect | Passed the full battery: flows, input, saved data, language, theme, resizing, measured startup and a clean exit | Fossify Calculator, CalcYou, Unitto, OpenCalculator |
+| 🟢 Usable | The main use works, the battery is not complete | Fossify Calendar, Fossify Notes, Fossify Clock, Clock You, Calculator++, McSweepy |
+| 🟡 Partial | Opens, but an important function is missing | Converter NOW, Currencies, Fossify Music Player, Markor, Fossify Gallery, Fossify File Manager |
+| 🟠 Boots | Shows a first screen and little else | None |
+| 🔴 Broken | Does not open | None |
+| ⚪ Untested | No result yet | Everything else |
+
+Only Perfect is a final rating. The others are provisional until the battery closes. [Results per item](tasks/154-catalogo-de-compatibilidade.md#selos-no-quickcore)
 
 ## Numbers
 
@@ -178,6 +193,7 @@ After `release(self)`, the compiler rejects any further use of `loaded`, at zero
 | Tap to screen, Counter | 182–198 ms (build 45) → **44.5 ms** median over 180 taps (build 49) | [AET-152](tasks/152-latencia-de-interacao.md#build-49--lote-1-apresentação) |
 | Interpreted ART, sustained load | **2.48 s** on Aether, 2.10 s on Android with the same ART | [AET-097](tasks/097-throughput-art.md) |
 | Installed Counter, command to first frame | **8.56 s**. Target: under 500 ms cold, 100 ms warm | [AET-135](tasks/135-cliente.md#abertura-temporária-e-instalada) |
+| Installed third-party app, command to first frame | **3.4–3.9 s** median for four apps, on an 8 GB Mac under memory pressure (build 116) | [AET-154](tasks/154-catalogo-de-compatibilidade.md#selos-no-quickcore) |
 | Regression | 52/52 matrix cases, 11/11 audits (build 49) | [AET-152](tasks/152-latencia-de-interacao.md#build-49--lote-1-apresentação) |
 
 Once an app is running, its code is close to native speed. Startup is the weak spot, and it is what the current campaign works on. These are microbenchmarks and single-host measurements. Aether makes no performance claim against other solutions until a comparative benchmark backs it. [Every build result](docs/progress/engineering-log.md#performance-and-build-results)
@@ -255,9 +271,9 @@ Percentages show the share of tracked roadmap tasks completed. They measure the 
 
 | Total | Completed | In progress | Investigating | Planned | Conditional | Blocked | Deferred |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 179 | 70 | 40 | 5 | 24 | 33 | 0 | 7 |
+| 183 | 74 | 43 | 5 | 21 | 33 | 0 | 7 |
 
-Overall `████████░░░░░░░░░░░░` 39% (70/179)
+Overall `████████░░░░░░░░░░░░` 40% (74/183)
 
 [GitHub Issues](https://github.com/DIMAAGR/Aether/issues) · [GitHub Projects](https://github.com/users/DIMAAGR/projects/1) · [Contributing](CONTRIBUTING.md)
 
@@ -270,7 +286,7 @@ Overall `████████░░░░░░░░░░░░` 39% (70/1
 | M04 · JNI Integration | `████████████████████` 100% (1/1) |
 | M05 · Android Application Lifecycle | `████████████████████` 100% (12/12) |
 | M06 · Graphical Application | `████████████████████` 100% (5/5) |
-| M07 · Instalação e navegação local | `█░░░░░░░░░░░░░░░░░░░` 4% (1/25) |
+| M07 · Instalação e navegação local | `███░░░░░░░░░░░░░░░░░` 14% (4/28) |
 | M08 · Áudio e reprodução | `░░░░░░░░░░░░░░░░░░░░` 0% (0/6) |
 | M09 · Arquivos e documentos | `░░░░░░░░░░░░░░░░░░░░` 0% (0/8) |
 | M10 · Edição e produtividade | `░░░░░░░░░░░░░░░░░░░░` 0% (0/10) |
@@ -282,11 +298,11 @@ Overall `████████░░░░░░░░░░░░` 39% (70/1
 | M16 · Web e integração final | `░░░░░░░░░░░░░░░░░░░░` 0% (0/6) |
 | Android Runtime | `█████████████░░░░░░░` 67% (20/30) |
 | Architecture | `███████████░░░░░░░░░` 55% (11/20) |
-| Compatibility | `██████████████░░░░░░` 68% (25/37) |
-| Desktop Integration | `█░░░░░░░░░░░░░░░░░░░` 5% (1/20) |
+| Compatibility | `████████████░░░░░░░░` 61% (25/41) |
+| Desktop Integration | `████░░░░░░░░░░░░░░░░` 20% (4/20) |
 | Developer Tools | `░░░░░░░░░░░░░░░░░░░░` 0% (0/25) |
 | Performance | `████░░░░░░░░░░░░░░░░` 19% (6/32) |
-| Security | `█████████░░░░░░░░░░░` 47% (7/15) |
+| Security | `███████████░░░░░░░░░` 53% (8/15) |
 
 <details>
 <summary>Android Runtime · 30 tasks</summary>
@@ -355,7 +371,7 @@ Overall `████████░░░░░░░░░░░░` 39% (70/1
 </details>
 
 <details>
-<summary>Compatibility · 37 tasks</summary>
+<summary>Compatibility · 41 tasks</summary>
 
 | AET | Scope | Status |
 | --- | --- | --- |
@@ -396,6 +412,10 @@ Overall `████████░░░░░░░░░░░░` 39% (70/1
 | [AET-179](tasks/179-localizacao-mapas.md) · [#182](https://github.com/DIMAAGR/Aether/issues/182) | Location and map sessions | Planned |
 | [AET-180](tasks/180-segundo-plano.md) · [#183](https://github.com/DIMAAGR/Aether/issues/183) | Background work and notifications | Planned |
 | [AET-181](tasks/181-web-integracao.md) · [#184](https://github.com/DIMAAGR/Aether/issues/184) | Web integration and cross-regime validation | Planned |
+| [AET-182](tasks/182-configuracoes-android.md) | Manage Android app permissions in Aether Settings | In progress |
+| [AET-183](tasks/183-apps-flutter.md) | Run release Flutter apps on QuickCore | In progress |
+| [AET-184](tasks/184-instalador-publico.md) | Ship a signed macOS installer | In progress |
+| [AET-185](tasks/185-notificacoes-macos.md) | Show Android app notifications on the Mac | In progress |
 
 </details>
 
@@ -416,14 +436,14 @@ Overall `████████░░░░░░░░░░░░` 39% (70/1
 | [AET-073](tasks/073-assinatura-apk.md) · [#76](https://github.com/DIMAAGR/Aether/issues/76) | Verify APK signatures and extract signer identity | In progress |
 | [AET-074](tasks/074-instalacao-aet.md) · [#77](https://github.com/DIMAAGR/Aether/issues/77) | Install, list and remove an owned APK in an AET container | In progress |
 | [AET-075](tasks/075-atualizacao-aet.md) · [#78](https://github.com/DIMAAGR/Aether/issues/78) | Update an installed application atomically | Planned |
-| [AET-076](tasks/076-execucao-instalada.md) · [#79](https://github.com/DIMAAGR/Aether/issues/79) | Run an installed application from its container | In progress |
+| [AET-076](tasks/076-execucao-instalada.md) · [#79](https://github.com/DIMAAGR/Aether/issues/79) | Run an installed application from its container | Completed |
 | [AET-077](tasks/077-tipos-e-instalador-macos.md) · [#80](https://github.com/DIMAAGR/Aether/issues/80) | Associate APK and AET files on macOS and confirm installs | In progress |
-| [AET-078](tasks/078-abertura-aet.md) · [#81](https://github.com/DIMAAGR/Aether/issues/81) | Run an AET container by double-clicking | Planned |
+| [AET-078](tasks/078-abertura-aet.md) · [#81](https://github.com/DIMAAGR/Aether/issues/81) | Run an AET container by double-clicking | Completed |
 | [AET-079](tasks/079-launcher-macos.md) · [#82](https://github.com/DIMAAGR/Aether/issues/82) | Generate an optional macOS app launcher | In progress |
 | [AET-080](tasks/080-exportacao-importacao-aet.md) · [#83](https://github.com/DIMAAGR/Aether/issues/83) | Export and import AET containers | Planned |
 | [AET-081](tasks/081-migracao-aet.md) · [#84](https://github.com/DIMAAGR/Aether/issues/84) | Migrate containers between schema versions | Conditional |
 | [AET-082](tasks/082-ambientes-de-execucao.md) · [#85](https://github.com/DIMAAGR/Aether/issues/85) | Compose disposable, reusable and persistent environments | Planned |
-| [AET-083](tasks/083-politica-de-modos.md) · [#86](https://github.com/DIMAAGR/Aether/issues/86) | Define authorization by usage mode | Planned |
+| [AET-083](tasks/083-politica-de-modos.md) · [#86](https://github.com/DIMAAGR/Aether/issues/86) | Define authorization by usage mode | Completed |
 
 </details>
 
@@ -508,7 +528,7 @@ Overall `████████░░░░░░░░░░░░` 39% (70/1
 | [AET-037](tasks/037-perfil-runner-macos.md) · [#40](https://github.com/DIMAAGR/Aether/issues/40) | Define and test the runner isolation profile | Completed |
 | [AET-038](tasks/038-isolamento-arquivos-e-rede.md) · [#41](https://github.com/DIMAAGR/Aether/issues/41) | Verify file and network isolation | Completed |
 | [AET-039](tasks/039-identidade-e-isolamento-ipc.md) · [#42](https://github.com/DIMAAGR/Aether/issues/42) | Verify identity and isolation between sessions | Completed |
-| [AET-040](tasks/040-perfis-e-limites.md) · [#43](https://github.com/DIMAAGR/Aether/issues/43) | Verify resource limits and session revocation | Planned |
+| [AET-040](tasks/040-perfis-e-limites.md) · [#43](https://github.com/DIMAAGR/Aether/issues/43) | Verify resource limits and session revocation | Completed |
 | [AET-041](tasks/041-conformance-upstream.md) · [#44](https://github.com/DIMAAGR/Aether/issues/44) | Select differential cases from ART, Bionic and CTS | Planned |
 | [AET-045](tasks/045-expansao-apks-proprios.md) · [#48](https://github.com/DIMAAGR/Aether/issues/48) | Expand the reference APK set | Conditional |
 | [AET-092](tasks/092-publicacao-codigo-hardened-runtime.md) · [#95](https://github.com/DIMAAGR/Aether/issues/95) | Investigate code publication under Hardened Runtime | Completed |

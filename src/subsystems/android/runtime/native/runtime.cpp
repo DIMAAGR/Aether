@@ -84,6 +84,7 @@ int register_android_os_GraphicsEnvironment(JNIEnv*);
 #ifdef AETHER_VISUAL
 int register_android_app_Activity(JNIEnv*);
 int register_android_view_VelocityTracker(JNIEnv*);
+int register_android_opengl_classes(JNIEnv*);
 int register_android_view_MotionEvent(JNIEnv*);
 int register_android_view_KeyCharacterMap(JNIEnv*);
 int register_android_view_InputDevice(JNIEnv*);
@@ -102,6 +103,20 @@ extern int register_android_hardware_SyncFence(JNIEnv*);
 extern int register_android_hardware_OverlayProperties(JNIEnv*);
 #ifdef AETHER_VISUAL
 extern int register_android_hardware_HardwareBuffer(JNIEnv*);
+extern int register_com_google_android_gles_jni_EGLImpl(JNIEnv*);
+extern int register_com_google_android_gles_jni_GLImpl(JNIEnv*);
+extern int register_android_opengl_jni_EGL14(JNIEnv*);
+extern int register_android_opengl_jni_EGL15(JNIEnv*);
+extern int register_android_opengl_jni_EGLExt(JNIEnv*);
+extern int register_android_opengl_jni_GLES10(JNIEnv*);
+extern int register_android_opengl_jni_GLES10Ext(JNIEnv*);
+extern int register_android_opengl_jni_GLES11(JNIEnv*);
+extern int register_android_opengl_jni_GLES11Ext(JNIEnv*);
+extern int register_android_opengl_jni_GLES20(JNIEnv*);
+extern int register_android_opengl_jni_GLES30(JNIEnv*);
+extern int register_android_opengl_jni_GLES31(JNIEnv*);
+extern int register_android_opengl_jni_GLES31Ext(JNIEnv*);
+extern int register_android_opengl_jni_GLES32(JNIEnv*);
 extern int register_android_media_audio_common_AidlConversion(JNIEnv*);
 extern int register_android_media_AudioAttributes(JNIEnv*);
 extern int register_android_media_AudioDeviceAttributes(JNIEnv*);
@@ -202,6 +217,22 @@ extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void*) {
         android::register_android_database_SQLiteGlobal,
         android::register_android_database_SQLiteDebug,
         android::register_android_database_SQLiteRawStatement,
+        // EGL and OpenGL ES from Java, as GLSurfaceView uses them.
+        register_com_google_android_gles_jni_EGLImpl,
+        register_com_google_android_gles_jni_GLImpl,
+        register_android_opengl_jni_EGL14,
+        register_android_opengl_jni_EGL15,
+        register_android_opengl_jni_EGLExt,
+        register_android_opengl_jni_GLES10,
+        register_android_opengl_jni_GLES10Ext,
+        register_android_opengl_jni_GLES11,
+        register_android_opengl_jni_GLES11Ext,
+        register_android_opengl_jni_GLES20,
+        register_android_opengl_jni_GLES30,
+        register_android_opengl_jni_GLES31,
+        register_android_opengl_jni_GLES31Ext,
+        register_android_opengl_jni_GLES32,
+        android::register_android_opengl_classes,
         // A player asks for these before it plays anything.
         register_android_hardware_HardwareBuffer,
         register_android_media_audio_common_AidlConversion,
