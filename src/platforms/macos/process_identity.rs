@@ -156,13 +156,13 @@ mod tests {
     use std::{
         io::Read,
         os::{fd::AsFd, unix::net::UnixStream, unix::process::ExitStatusExt},
-        process::{Child, Command, Stdio},
+        process::{Child, Stdio},
     };
 
     /// A child that identifies itself on the socket it got as standard output.
     fn child() -> (Child, UnixStream) {
         let (mut owner, peer) = UnixStream::pair().unwrap();
-        let child = Command::new("/bin/sh")
+        let child = crate::platforms::process::sealed("/bin/sh")
             .args(["-c", "printf x; read line"])
             .stdin(Stdio::piped())
             .stdout(Stdio::from(std::os::fd::OwnedFd::from(peer)))
@@ -194,7 +194,10 @@ mod tests {
     fn kills_only_the_identified_process() {
         let (owner, mut peer) = UnixStream::pair().unwrap();
         std::io::Write::write_all(&mut peer, b"x").unwrap();
-        let mut spawned = Command::new("/bin/sleep").arg("30").spawn().unwrap();
+        let mut spawned = crate::platforms::process::sealed("/bin/sleep")
+            .arg("30")
+            .spawn()
+            .unwrap();
         // Take the version of another process with the PID of the child.
         let mut forged = ProcessIdentity::of_peer(owner.as_fd()).unwrap();
         forged.0[PID] = spawned.id();

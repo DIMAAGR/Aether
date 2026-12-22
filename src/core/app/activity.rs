@@ -480,7 +480,7 @@ fn session(
             "QuickCore não usa o adaptador do SystemServer",
         ));
     }
-    let mut command = Command::new("python3");
+    let mut command = crate::platforms::process::sealed("python3");
     #[cfg(feature = "counter-audit")]
     let audit = matches!(
         phase,

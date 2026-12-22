@@ -147,7 +147,7 @@ mod tests {
     fn interrupted_import_preserves_previous_generation() -> io::Result<()> {
         use super::super::{BACKEND, Call, Store};
         use crate::platforms::{private_files, process};
-        use std::{env, fs, os::unix::fs::DirBuilderExt, process::Command};
+        use std::{env, fs, os::unix::fs::DirBuilderExt};
         const CHILD: &str = "AETHER_TEST_IMPORT_INTERRUPTION";
         let alias = "synthetic_password_abc";
         let bytes = request(alias, LOCKSETTINGS, &POLICY);
@@ -181,7 +181,7 @@ mod tests {
         import(&mut store);
         let previous = store.read(alias)?;
         drop(store);
-        let status = Command::new(env::current_exe()?)
+        let status = crate::platforms::process::sealed(env::current_exe()?)
             .arg("interrupted_import_preserves_previous_generation")
             .env(CHILD, &path)
             .status()?;

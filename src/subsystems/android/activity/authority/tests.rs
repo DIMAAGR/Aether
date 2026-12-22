@@ -989,7 +989,12 @@ fn cancellation_out_of_order_finish_and_expiry_do_not_drain_an_activity() {
                 }
             }
         };
-        assert_eq!(owner.event_source().err().unwrap().kind(), expected);
+        let mut ended = None;
+        crate::shared::testing::eventually(|| {
+            ended = owner.event_source().err();
+            ended.is_some()
+        });
+        assert_eq!(ended.unwrap().kind(), expected);
         assert!(owner.drained().is_err());
     }
 }
@@ -1384,7 +1389,7 @@ fn user_unlock_query_requires_the_admitted_process_and_a_live_ce_grant() -> io::
     assert_eq!(status(&mut owner, &unlocked), 0);
     assert_eq!(owner.reply_flags(USER_NODE, 89), STATUS_CODE);
     drop(peer);
-    assert_ne!(status(&mut owner, &call), 0);
+    crate::shared::testing::eventually(|| status(&mut owner, &call) != 0);
     assert_ne!(status(&mut owner, &unlocked), 0);
     Ok(())
 }
@@ -1686,7 +1691,7 @@ fn removed_primary_storage_is_not_a_path_grant() -> io::Result<()> {
     }
     std::fs::remove_dir_all(root)?;
     drop(peer);
-    assert_eq!(status(&mut owner, &call), EX_ILLEGAL_STATE);
+    crate::shared::testing::eventually(|| status(&mut owner, &call) == EX_ILLEGAL_STATE);
     assert_eq!(status(&mut owner, &mkdir), EX_ILLEGAL_STATE);
     Ok(())
 }

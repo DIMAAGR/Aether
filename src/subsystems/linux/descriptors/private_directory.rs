@@ -1497,7 +1497,7 @@ mod module_state_tests {
             io::{BufRead, BufReader, Write},
             os::{fd::OwnedFd, unix::net::UnixStream},
             path::PathBuf,
-            process::{Child, Command, Stdio},
+            process::{Child, Stdio},
             time::Duration,
         };
 
@@ -1545,7 +1545,7 @@ mod module_state_tests {
             input
                 .set_read_timeout(Some(Duration::from_secs(5)))
                 .unwrap();
-            let child = Command::new("/usr/bin/sqlite3")
+            let child = crate::platforms::process::sealed("/usr/bin/sqlite3")
                 .args(["-batch", "-bail", "-init", "/dev/null"])
                 .arg(dir.0.join("system/recoverablekeystore.db"))
                 .stdin(Stdio::piped())
@@ -2849,7 +2849,7 @@ mod module_state_tests {
         }
         let (root, mut table, fd) = recovery_volume();
         let query = |expected: bool| {
-            let result = std::process::Command::new(std::env::current_exe().unwrap())
+            let result = crate::platforms::process::sealed(std::env::current_exe().unwrap())
                 .arg("recovery_index_close_releases_posix_locks_across_processes")
                 .env(CHILD, root.join("system/recoverablekeystore.db-shm"))
                 .env("AETHER_TEST_LOCK_EXPECTED", expected.to_string())
@@ -3423,7 +3423,6 @@ mod recovery_tests {
         fs,
         os::unix::{fs::DirBuilderExt, process::ExitStatusExt},
         path::Path,
-        process::Command,
     };
 
     const USERS: &[u8] = b"/data/system/users";
@@ -3524,7 +3523,7 @@ mod recovery_tests {
             .unwrap();
             fs::write(root.join("id"), env.identity()).unwrap();
             drop(env);
-            let mut child = Command::new(std::env::current_exe().unwrap());
+            let mut child = crate::platforms::process::sealed(std::env::current_exe().unwrap());
             let name = "subsystems::linux::descriptors::private_directory::recovery_tests::interruption_between_backup_removal_and_seal_recovers_one_generation";
             child
                 .args(["--exact", name])

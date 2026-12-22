@@ -1574,7 +1574,11 @@ mod tests {
             io::ErrorKind::WouldBlock
         );
         drop(received);
-        assert!(server.receive(&mut [0; 8], false).unwrap().is_none());
+        crate::shared::testing::eventually(|| match server.receive(&mut [0; 8], false) {
+            Ok(None) => true,
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => false,
+            other => panic!("{other:?}"),
+        });
     }
 
     #[test]

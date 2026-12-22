@@ -137,7 +137,7 @@ pub(crate) fn watch_power() -> io::Result<super::fd_events::Notification> {
 
 #[cfg(feature = "keystore")]
 pub(crate) fn live_mode() -> Option<String> {
-    let output = std::process::Command::new("/usr/bin/pmset")
+    let output = crate::platforms::process::sealed("/usr/bin/pmset")
         .args(["-g", "live"])
         .output()
         .ok()?;
@@ -197,8 +197,10 @@ mod tests {
         // The real name would wake every program that watches the battery.
         use super::super::fd_events::{Interest, Notification, poll};
         use std::os::fd::AsFd;
-        let name = c"dev.aether.test.power-changes";
-        let changes = Notification::subscribe(name).unwrap();
+        // The name is of the whole Mac: another run of this test posts too.
+        let name = format!("dev.aether.test.power-changes.{}", std::process::id());
+        let name = std::ffi::CString::new(name).unwrap();
+        let changes = Notification::subscribe(&name).unwrap();
         assert_eq!(
             changes.consume().unwrap_err().kind(),
             io::ErrorKind::WouldBlock

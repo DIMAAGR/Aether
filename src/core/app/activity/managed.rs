@@ -86,7 +86,7 @@ impl Plan {
                 .map(|p| root.join(p))
                 .ok_or(io::ErrorKind::InvalidData)
         };
-        let mut command = Command::new(parent.get_program());
+        let mut command = crate::platforms::process::sealed(parent.get_program());
         for (key, value) in parent.get_envs() {
             if let Some(value) = value {
                 command.env(key, value);
@@ -484,7 +484,7 @@ mod tests {
                     file.write_all(b"\n")?;
                 }
             }
-            let mut child = Command::new("/usr/bin/true").spawn()?;
+            let mut child = crate::platforms::process::sealed("/usr/bin/true").spawn()?;
             let mut seen = vec![];
             let result = wait_for_user(&mut File::open(&path)?, child.id(), &control, |event| {
                 seen.push(event);
@@ -509,7 +509,11 @@ mod tests {
         let path = std::env::temp_dir().join(format!("cancel-{:032x}", u128::from_ne_bytes(nonce)));
         let mut file = File::create_new(&path)?;
         let (control, owner) = UnixStream::pair()?;
-        let mut child = Running(Command::new("/bin/sleep").arg("3").spawn()?);
+        let mut child = Running(
+            crate::platforms::process::sealed("/bin/sleep")
+                .arg("3")
+                .spawn()?,
+        );
         let close = std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(30));
             drop(owner)

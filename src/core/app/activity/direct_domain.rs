@@ -516,7 +516,12 @@ mod tests {
     #[test]
     fn manager_must_publish_and_survive_until_release() -> io::Result<()> {
         use std::sync::mpsc::channel;
-        let child = || Command::new("/bin/sleep").arg("30").spawn().map(Running);
+        let child = || {
+            crate::platforms::process::sealed("/bin/sleep")
+                .arg("30")
+                .spawn()
+                .map(Running)
+        };
         let (tx, rx) = channel();
         let err = with_manager(child()?, rx, Duration::ZERO, || panic!()).unwrap_err();
         assert_eq!(err.kind(), io::ErrorKind::TimedOut);
@@ -527,7 +532,7 @@ mod tests {
         let err = with_manager(child()?, rx, Duration::from_secs(1), || panic!()).unwrap_err();
         assert_eq!(err.kind(), io::ErrorKind::NotConnected);
         assert!(err.to_string().contains("canal encerrado"));
-        let mut dead = Running(Command::new("/usr/bin/true").spawn()?);
+        let mut dead = Running(crate::platforms::process::sealed("/usr/bin/true").spawn()?);
         dead.0.wait()?;
         let published = || {
             let (tx, rx) = channel();

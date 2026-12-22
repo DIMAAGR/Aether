@@ -537,6 +537,52 @@ pub(crate) unsafe fn thread_precedence(key: usize, update: Option<i32>) -> Resul
     Ok(importance)
 }
 
+/// A command whose child keeps the standard streams and what
+/// `inherit_private_fd` hands over, and nothing else.
+///
+/// Darwin has no `SOCK_CLOEXEC`: a socket is born inheritable and marked by a
+/// second call. A process started by another thread in between would hold a
+/// channel that belongs to somebody else for as long as it lives.
+pub(crate) fn sealed(program: impl AsRef<std::ffi::OsStr>) -> std::process::Command {
+    use std::os::unix::process::CommandExt;
+    const RECORD: usize = size_of::<libc::proc_fdinfo>();
+    const MOST: usize = 65_536;
+    let mut command = std::process::Command::new(program);
+    // Whole records, zeroed on demand. Allocated here because the child of a
+    // process with threads must not allocate.
+    let mut open = vec![0_u64; MOST * RECORD / size_of::<u64>()];
+    // SAFETY: after fork the closure makes only system calls, over memory that
+    // was reserved before it. This runs first, so later closures can still
+    // make their own descriptors inheritable.
+    unsafe {
+        command.pre_exec(move || {
+            let capacity = size_of_val(open.as_slice()) as libc::c_int;
+            let list = open.as_mut_ptr();
+            let bytes = libc::proc_pidinfo(
+                libc::getpid(),
+                libc::PROC_PIDLISTFDS,
+                0,
+                list.cast(),
+                capacity,
+            );
+            if bytes <= 0 {
+                return Err(io::Error::last_os_error());
+            }
+            if bytes >= capacity {
+                return Err(io::Error::from_raw_os_error(libc::EMFILE));
+            }
+            for index in 0..bytes as usize / RECORD {
+                let fd = (*list.cast::<libc::proc_fdinfo>().add(index)).proc_fd;
+                if fd > 2 && libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) == -1 {
+                    return Err(io::Error::last_os_error());
+                }
+            }
+            Ok(())
+        });
+    }
+    command
+}
+
 /// Transfer one private control endpoint only to the immediate child.
 #[cfg(feature = "keystore")]
 pub(crate) fn inherit_adapter_endpoint(
@@ -873,7 +919,7 @@ mod tests {
         }
         let name = std::thread::current();
         for cap in ["inherited", "512"] {
-            let result = std::process::Command::new(std::env::current_exe()?)
+            let result = super::sealed(std::env::current_exe()?)
                 .args(["--exact", name.name().unwrap()])
                 .env("AETHER_TEST_FD_LIMIT_CHILD", cap)
                 .status()?;
@@ -885,26 +931,67 @@ mod tests {
 
     #[test]
     fn thread_cpu_reports_the_running_caller() {
+        // The Mac may give this thread less than the time that passes.
         let spin = std::time::Instant::now();
-        while spin.elapsed() < std::time::Duration::from_millis(20) {
-            std::hint::spin_loop();
+        loop {
+            // SAFETY: the calling thread keeps its own pthread alive.
+            let (user, system, running) = unsafe { thread_cpu(thread_key()) }.unwrap();
+            assert!(running);
+            let elapsed = spin.elapsed();
+            if user + system >= std::time::Duration::from_millis(10) {
+                break;
+            }
+            assert!(elapsed < std::time::Duration::from_secs(5));
         }
-        // SAFETY: the calling thread keeps its own pthread alive.
-        let (user, system, running) = unsafe { thread_cpu(thread_key()) }.unwrap();
-        assert!(running);
-        assert!(user + system >= std::time::Duration::from_millis(10));
+    }
+
+    /// The leak is made on purpose: an endpoint that is still inheritable, as
+    /// one that another thread has just created.
+    #[cfg(feature = "keystore")]
+    #[test]
+    fn a_child_holds_only_what_it_was_given() -> io::Result<()> {
+        use std::{io::Read, os::unix::net::UnixStream};
+        let eof = |socket: &mut UnixStream| match socket.read(&mut [0]) {
+            Ok(0) => true,
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => false,
+            other => panic!("{other:?}"),
+        };
+        for sealed in [false, true] {
+            let (leaked, mut mine) = UnixStream::pair()?;
+            let (given, mut kept) = UnixStream::pair()?;
+            mine.set_nonblocking(true)?;
+            kept.set_nonblocking(true)?;
+            // SAFETY: the flags of a live descriptor of this test.
+            let inheritable = unsafe { libc::fcntl(leaked.as_raw_fd(), libc::F_SETFD, 0) };
+            assert_eq!(inheritable, 0);
+            let mut command = match sealed {
+                true => super::sealed("/bin/sleep"),
+                false => std::process::Command::new("/bin/sleep"),
+            };
+            command.arg("30");
+            super::inherit_private_fd(&mut command, given.into());
+            let mut child = command.spawn()?;
+            drop((command, leaked));
+            if sealed {
+                crate::shared::testing::eventually(|| eof(&mut mine));
+            }
+            let observed = (eof(&mut mine), eof(&mut kept));
+            child.kill()?;
+            child.wait()?;
+            assert_eq!(observed, (sealed, false));
+        }
+        Ok(())
     }
 
     #[cfg(feature = "keystore")]
     #[test]
     fn terminate_owned_child_preserves_status() -> io::Result<()> {
-        use std::process::Command;
         let limit = Duration::from_secs(3);
-        let mut done = Command::new("/usr/bin/true").spawn()?;
+        let mut done = super::sealed("/usr/bin/true").spawn()?;
         let status = done.wait()?;
         assert_eq!(terminate_and_wait(&mut done, limit)?, Some(status));
         for _ in 0..24 {
-            let mut child = Command::new("/bin/sleep").arg("3").spawn()?;
+            let mut child = super::sealed("/bin/sleep").arg("3").spawn()?;
             assert!(terminate_and_wait(&mut child, Duration::ZERO)?.is_none());
             let result = terminate_and_wait(&mut child, limit);
             if !matches!(result, Ok(Some(_))) {

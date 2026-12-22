@@ -291,13 +291,17 @@ mod tests {
             assert_eq!(session.request()?, Some(Request::Close));
             assert_eq!(session.request()?, None);
         }
-        assert!(!path.join("control").exists() && !listening(&directory)?);
+        let ends = |mut heard: Box<dyn FnMut() -> io::Result<bool> + '_>| {
+            crate::shared::testing::eventually(|| !heard().unwrap())
+        };
+        assert!(!path.join("control").exists());
+        ends(Box::new(|| listening(&directory)));
         // A killed session leaves the FIFO, without a reader.
         let mut dead = std::mem::ManuallyDrop::new(SessionControl::open(&directory)?);
         dead.fifo = File::open("/dev/null")?;
         dead.signals = None;
         assert!(path.join("control").exists());
-        assert!(!ask(&directory, Request::Close)?);
+        ends(Box::new(|| ask(&directory, Request::Close)));
         drop(SessionControl::open(&directory)?);
         assert!(!path.join("control").exists());
         // Anything else under that name is not a session.

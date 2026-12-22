@@ -60,7 +60,7 @@ impl Running {
 fn policy_command() -> Command {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let source = root.join("essentials/android/uapi/source");
-    let mut command = Command::new(source.join("check-policy"));
+    let mut command = crate::platforms::process::sealed(source.join("check-policy"));
     command
         .current_dir(root)
         .arg(source.join("policy/precompiled_sepolicy"))
@@ -195,8 +195,14 @@ mod tests {
 
     #[test]
     fn evaluator_exit_failure_and_timeout_are_distinct() {
-        let launch =
-            |code: &str| Running(Command::new("/bin/sh").args(["-c", code]).spawn().unwrap());
+        let launch = |code: &str| {
+            Running(
+                crate::platforms::process::sealed("/bin/sh")
+                    .args(["-c", code])
+                    .spawn()
+                    .unwrap(),
+            )
+        };
         launch("exit 0").finish(Duration::from_secs(2)).unwrap();
         assert_eq!(
             launch("exit 9")

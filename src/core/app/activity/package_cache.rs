@@ -909,8 +909,9 @@ mod tests {
             }
             assert_eq!(fs::read(root.join("anchor/head"))?, before);
             drop(store);
-            assert!(verified_store(&volume, [0; 16]).is_err());
-            assert_eq!(verified_store(&volume, owner).is_ok(), fault == "stable");
+            let reopen = |id| volume::released(|| verified_store(&volume, id));
+            assert!(reopen([0; 16]).is_err());
+            assert_eq!(reopen(owner).is_ok(), fault == "stable");
             assert_eq!(fs::read(root.join("anchor/head"))?, before);
             fs::remove_dir_all(root)?;
         }

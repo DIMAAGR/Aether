@@ -67,7 +67,7 @@ Implementado do volume ao Settings. Falta abrir os três apps com janela: a tela
 | `getVolumeList` | Mesmos campos do Android de referência, capturados com `service call mount 30` |
 | Suíte `keystore` | 1183 aprovados, 2 falhas e 19 ignorados (`run-20261222-191617.JHoGug7v`) |
 
-As duas falhas: um teste novo dependia da `umask`, que outro teste muda em paralelo, e foi corrigido. `only_a_complete_matching_receipt_can_advance_the_display` espera o fim de um canal e é da família intermitente conhecida. A suíte inteira não foi repetida depois da correção.
+As duas falhas: um teste novo dependia da `umask`, que outro teste muda em paralelo, e foi corrigido. `only_a_complete_matching_receipt_can_advance_the_display` espera o fim de um canal e é da família intermitente conhecida. Repetida depois da correção, a suíte passou inteira: 1185 aprovados, 0 falhas e 19 ignorados (`run-20261222-191916.bRYQXGPT`).
 
 **Passagem sem leitura.** Abrir uma pasta com `O_RDONLY` exigiria deixar o app listar os nomes dela. As pastas de passagem são abertas com `O_SEARCH`, que o sandbox aceita só com a regra de metadados.
 

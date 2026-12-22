@@ -7,7 +7,7 @@
 use std::io::{self, Read};
 use std::os::fd::{AsFd, BorrowedFd};
 use std::path::Path;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 use std::time::Duration;
 
 use crate::core::constants::units::MIB;
@@ -21,7 +21,7 @@ pub const OUTPUT_LIMIT: u64 = MIB;
 
 /// Executa `program args` como filho e espera até `timeout`.
 pub fn run(program: &Path, args: &[String], timeout: Duration) -> io::Result<Outcome> {
-    let mut child = Command::new(program)
+    let mut child = crate::platforms::process::sealed(program)
         .args(args)
         .env_clear()
         .stdin(Stdio::null())

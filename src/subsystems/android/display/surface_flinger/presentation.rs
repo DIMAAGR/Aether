@@ -2412,10 +2412,11 @@ mod tests {
         sender.write_all(&[0; 7]).unwrap();
         assert_eq!(q.receipt(&mut socket).unwrap(), Some(4));
         drop(sender);
-        assert_eq!(
-            q.receipt(&mut socket).unwrap_err().kind(),
-            io::ErrorKind::UnexpectedEof
-        );
+        crate::shared::testing::eventually(|| match q.receipt(&mut socket) {
+            Ok(None) => false,
+            Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => true,
+            other => panic!("{other:?}"),
+        });
     }
 }
 

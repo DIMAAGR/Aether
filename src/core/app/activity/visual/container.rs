@@ -981,7 +981,7 @@ mod tests {
     /// Runs this test again as a child that dies at `point`.
     fn killed(test: &str, home: &Path, point: &str) -> io::Result<()> {
         use std::os::unix::process::ExitStatusExt;
-        let status = Command::new(std::env::current_exe()?)
+        let status = crate::platforms::process::sealed(std::env::current_exe()?)
             .args([
                 "--exact",
                 &format!("{}::{test}", module_path!()["aether::".len()..].to_owned()),

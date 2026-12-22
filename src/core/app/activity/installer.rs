@@ -203,7 +203,7 @@ impl Plan {
             .lines()
             .find_map(|line| line.strip_prefix("--framework-assets "))
             .ok_or(io::ErrorKind::InvalidData)?;
-        let mut command = Command::new(std::env::current_exe()?);
+        let mut command = crate::platforms::process::sealed(std::env::current_exe()?);
         let fd = process::inherit_private_fd(&mut command, endpoint.into());
         let native = self.step == Step::Launch && !cfg!(feature = "art-launch-client");
         command.current_dir(root).env_clear().stdin(Stdio::piped());
@@ -398,7 +398,7 @@ mod tests {
             let logs = std::env::temp_dir().join(format!("shell-{:032x}", u128::from_ne_bytes(id)));
             fs::DirBuilder::new().mode(0o700).create(&logs)?;
             let (control, mut adapter) = UnixStream::pair()?;
-            let mut command = Command::new("/bin/dd");
+            let mut command = crate::platforms::process::sealed("/bin/dd");
             command
                 .args(["bs=1", "count=2"])
                 .env_clear()
@@ -454,7 +454,7 @@ mod tests {
             adapter.set_read_timeout(Some(Duration::from_secs(5)))?;
             let dispatch = DispatchGate::default();
             let marker = "PackageManager resolved pkg/Activity uid=10009";
-            let mut command = Command::new("/bin/sh");
+            let mut command = crate::platforms::process::sealed("/bin/sh");
             command
                 .current_dir(&logs)
                 .env_clear()

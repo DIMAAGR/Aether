@@ -100,8 +100,13 @@ mod tests {
         let pending = fd_events::read_marker(member.ended.as_fd()).unwrap_err();
         assert_eq!(pending.kind(), io::ErrorKind::WouldBlock);
         drop(membership);
-        let ended = fd_events::read_marker(member.ended.as_fd()).unwrap_err();
-        assert_eq!(ended.kind(), io::ErrorKind::UnexpectedEof);
+        crate::shared::testing::eventually(|| {
+            match fd_events::read_marker(member.ended.as_fd()).map_err(|e| e.kind()) {
+                Err(io::ErrorKind::UnexpectedEof) => true,
+                Err(io::ErrorKind::WouldBlock) => false,
+                other => panic!("{other:?}"),
+            }
+        });
         for pid in [pid, 0, -1, i32::MIN] {
             assert!(members.find(pid).is_none());
         }

@@ -331,7 +331,11 @@ fn the_counter_adds_lays_out_draws_and_removes_its_window() {
     assert!(!bench.windows.owns(composer, PID, UID));
     assert_eq!(bench.windows.scene().owner(app_window.surface), None);
     // The app sees its channel close.
-    assert!(client.receive(&mut buffer, false).unwrap().is_none());
+    crate::shared::testing::eventually(|| match client.receive(&mut buffer, false) {
+        Ok(None) => true,
+        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => false,
+        other => panic!("{other:?}"),
+    });
     // Removing an unknown window is not an error, as in r1.
     assert_eq!(
         bench.call(REMOVE, &received("80")).parcel.bytes,
@@ -617,13 +621,12 @@ fn only_focus_can_change_the_display_mode_and_the_next_add_inherits_it() {
     assert_eq!(bench.sessions.windows[0].connection.waiting(), 2);
     drop(added);
     drop(client);
-    assert!(
-        bench.sessions.windows[0]
-            .connection
-            .receive(std::time::Instant::now())
-            .unwrap()
-            .is_none()
-    );
+    let connection = &mut bench.sessions.windows[0].connection;
+    crate::shared::testing::eventually(|| match connection.receive(std::time::Instant::now()) {
+        Ok(None) => true,
+        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => false,
+        other => panic!("{:?}", other.map(|_| ())),
+    });
     assert!(
         bench
             .sessions

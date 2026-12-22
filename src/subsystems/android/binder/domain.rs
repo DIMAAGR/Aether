@@ -204,7 +204,7 @@ fn native_event_and_broker_close_remain_observable_together() {
         std::io::ErrorKind::ConnectionAborted
     );
     drop(writer);
-    assert!(ready().is_err());
+    crate::shared::testing::eventually(|| ready().is_err());
     assert!(host_ready(signal.as_fd(), HostEvent::Disconnect(host.as_fd())).unwrap());
 }
 

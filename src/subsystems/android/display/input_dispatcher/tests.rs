@@ -106,7 +106,11 @@ fn a_closed_or_misbehaving_app_breaks_or_is_refused() {
     assert!(connection.receive(now).is_err());
     assert!(!connection.broken());
     drop(app);
-    assert_eq!(connection.receive(now).unwrap(), None);
+    crate::shared::testing::eventually(|| match connection.receive(now) {
+        Ok(None) => true,
+        Err(e) if e.kind() == io::ErrorKind::WouldBlock => false,
+        other => panic!("{:?}", other.map(|_| ())),
+    });
     assert!(connection.broken());
     assert_eq!(
         connection.publish(&focus(2), now).unwrap_err().kind(),

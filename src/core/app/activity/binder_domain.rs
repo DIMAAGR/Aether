@@ -97,7 +97,7 @@ impl Domain {
             _ => return Err(io::ErrorKind::InvalidInput.into()),
         };
         roles.extend(["shell", "netd", "vold", "installd"].map(String::from));
-        let mut command = Command::new(std::env::current_exe()?);
+        let mut command = crate::platforms::process::sealed(std::env::current_exe()?);
         command
             .current_dir(env!("CARGO_MANIFEST_DIR"))
             .args(["__hosted", "binder-domain"]);
@@ -384,7 +384,11 @@ mod tests {
 
     fn broker(program: &str) -> io::Result<(Broker, UnixStream)> {
         let (control, client) = UnixStream::pair()?;
-        let child = Running(Command::new("/bin/sh").args(["-c", program]).spawn()?);
+        let child = Running(
+            crate::platforms::process::sealed("/bin/sh")
+                .args(["-c", program])
+                .spawn()?,
+        );
         Ok((
             Broker {
                 artd: None,

@@ -3,7 +3,7 @@ use std::{
     fs::{self, File},
     io::{self, ErrorKind::InvalidData, Write},
     path::Path,
-    process::{Command, Stdio},
+    process::Stdio,
 };
 
 /// Called only in the launcher's private, unpublished Resources directory.
@@ -16,7 +16,7 @@ pub(super) fn write(artwork: &[u8], output: &Path) -> io::Result<()> {
     let png = output.with_extension("raster.png");
     File::create_new(&source)?.write_all(artwork)?;
     let result = (|| {
-        let status = Command::new("/usr/bin/sips")
+        let status = crate::platforms::process::sealed("/usr/bin/sips")
             .env_clear()
             .args(["-s", "format", "png", "-z", "1024", "1024"])
             .arg(&source)

@@ -1,5 +1,5 @@
 //! Apoio aos testes unitários que exigem um processo próprio.
-use std::process::{Command, Output};
+use std::process::Output;
 
 const CHILD: &str = "AETHER_ISOLATED_TEST";
 
@@ -37,10 +37,25 @@ pub(crate) fn isolated_output(module: &str, name: &str, body: impl FnOnce()) -> 
         body();
         return None;
     }
-    let output = Command::new(std::env::current_exe().unwrap())
+    let output = crate::platforms::process::sealed(std::env::current_exe().unwrap())
         .args([test.as_str(), "--exact", "--test-threads=1"])
         .env(CHILD, &test)
         .output()
         .unwrap_or_else(|error| panic!("falha ao executar ou recolher {test}: {error}"));
     Some(output)
+}
+
+/// Waits for what the end of a channel or lock causes. A process that another
+/// test starts holds the descriptors of this one between fork and exec, so
+/// that end may come after the `drop`. A real leak lasts as long as the child
+/// and still fails.
+pub(crate) fn eventually(mut reached: impl FnMut() -> bool) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while !reached() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "o descritor continua aberto em outro processo"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
 }

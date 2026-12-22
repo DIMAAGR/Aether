@@ -56,7 +56,7 @@ fn command(
     if fs::read(binary)? != expected {
         return Err(io::ErrorKind::InvalidData.into());
     }
-    let mut cmd = Command::new(binary);
+    let mut cmd = crate::platforms::process::sealed(binary);
     cmd.env_clear()
         .stdin(orders)
         .env("AETHER_DOCK_CONTROL", "1");
@@ -649,7 +649,11 @@ mod tests {
     #[test]
     fn disconnect_preserves_a_complete_guest_failure_only() -> io::Result<()> {
         for complete in [true, false] {
-            let mut child = Running(Command::new("/bin/sleep").arg("30").spawn()?);
+            let mut child = Running(
+                crate::platforms::process::sealed("/bin/sleep")
+                    .arg("30")
+                    .spawn()?,
+            );
             let (tx, rx) = UnixStream::pair()?;
             let [_read, write] = fd_events::pipe(false).map_err(io::Error::from)?;
             let (_scratch, _host, mut log, guest) = guest_log()?;
@@ -682,7 +686,11 @@ mod tests {
 
     #[test]
     fn an_uncaught_exception_ends_the_session_before_the_first_frame() -> io::Result<()> {
-        let mut child = Running(Command::new("/bin/sleep").arg("30").spawn()?);
+        let mut child = Running(
+            crate::platforms::process::sealed("/bin/sleep")
+                .arg("30")
+                .spawn()?,
+        );
         let (_tx, rx) = UnixStream::pair()?;
         let [_read, write] = fd_events::pipe(false).map_err(io::Error::from)?;
         let (_scratch, _host, mut log, guest) = guest_log()?;
@@ -709,7 +717,11 @@ mod tests {
 
     #[test]
     fn control_transfers_only_presentation_and_resize_to_stdin() -> io::Result<()> {
-        let mut child = Running(Command::new("/bin/sleep").arg("30").spawn()?);
+        let mut child = Running(
+            crate::platforms::process::sealed("/bin/sleep")
+                .arg("30")
+                .spawn()?,
+        );
         let (mut tx, rx) = UnixStream::pair()?;
         let [read, write] = fd_events::pipe(false).map_err(io::Error::from)?;
         let presented = packet(7, 41, 0, 0);

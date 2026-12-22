@@ -110,7 +110,7 @@ impl Supervisor {
             .find_map(|line| line.strip_prefix("--framework-assets "))
             .ok_or(io::ErrorKind::InvalidData)?;
         let profile = confinement(root, &self.logs, &self.store)?;
-        let mut command = Command::new(&self.program);
+        let mut command = crate::platforms::process::sealed(&self.program);
         for (key, value) in &self.env {
             if let Some(value) = value {
                 command.env(key, value);
@@ -345,14 +345,18 @@ mod tests {
                 std::net::TcpStream::connect(("127.0.0.1", 9)).map(drop),
                 "network",
             );
-            assert!(Command::new("/bin/echo").status().is_err());
+            assert!(
+                crate::platforms::process::sealed("/bin/echo")
+                    .status()
+                    .is_err()
+            );
             println!("confined artd ok");
             return;
         }
         let dir = std::env::temp_dir().join(format!("aether-artd-confine-{}", std::process::id()));
         layout(&dir);
         let dir = dir.canonicalize().unwrap();
-        let output = Command::new(std::env::current_exe().unwrap())
+        let output = crate::platforms::process::sealed(std::env::current_exe().unwrap())
             .args([
                 "--exact",
                 "core::app::activity::binder_domain::artd::tests::confined_artd_denies_private_data_and_writes",
@@ -381,7 +385,11 @@ mod tests {
             Path::new("."),
             Default::default(),
         );
-        let mut child = Running(Command::new("/bin/sleep").arg("30").spawn()?);
+        let mut child = Running(
+            crate::platforms::process::sealed("/bin/sleep")
+                .arg("30")
+                .spawn()?,
+        );
         assert!(process::child_usage(&mut child.0, false)?.timebase[1] > 0);
         supervisor.current = Some(child);
         let worker = std::thread::spawn(move || supervisor.serve());

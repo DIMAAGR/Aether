@@ -64,8 +64,9 @@ pub(super) fn acquire(
         }
         private_files::same_version(&before, &path.symlink_metadata()?)?;
     }
-    let mut command =
-        Command::new(Path::new(env!("CARGO_MANIFEST_DIR")).join("target/m05-gles/angle_display"));
+    let mut command = crate::platforms::process::sealed(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("target/m05-gles/angle_display"),
+    );
     command.env_clear().current_dir(angle).stdin(Stdio::null());
     process::inherit_adapter_endpoint(&mut command, socket);
     command.arg(programs(store)?);

@@ -130,7 +130,7 @@ fn verifier() -> io::Result<(VerifierDirectory, Command)> {
         include_bytes!("../../../interfaces/cli/inspect/VerifyApk.java"),
         false,
     )?;
-    let mut command = Command::new("/usr/bin/java");
+    let mut command = crate::platforms::process::sealed("/usr/bin/java");
     command.env_clear().current_dir(&scratch.0).args([
         "-Xmx768m",
         "--class-path",

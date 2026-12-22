@@ -11,13 +11,12 @@ use std::{
         fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt},
     },
     path::{Path, PathBuf},
-    process::Command,
 };
 
 const STUB: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/aether-launcher"));
 
 fn codesign(path: &Path, args: &[&str]) -> io::Result<()> {
-    let output = Command::new("/usr/bin/codesign")
+    let output = crate::platforms::process::sealed("/usr/bin/codesign")
         .env_clear()
         .args(args)
         .arg(path)
@@ -421,7 +420,7 @@ mod tests {
             assert_eq!(remove(&temp.join("absent"), "org.example.tea")?, 0);
             let info = first.join("Contents/Info.plist");
             let value = |name: &str| -> io::Result<String> {
-                let out = Command::new("/usr/bin/plutil")
+                let out = crate::platforms::process::sealed("/usr/bin/plutil")
                     .args(["-extract", name, "raw", "-o", "-"])
                     .arg(&info)
                     .output()?;

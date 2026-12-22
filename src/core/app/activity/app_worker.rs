@@ -158,7 +158,7 @@ impl WorkerSpec<'_> {
         }
         let profile = profile(root, logs, store, app.package(), storage)?;
         let (binder, egl, owner) = endpoints()?;
-        let mut command = Command::new(std::env::current_exe()?);
+        let mut command = crate::platforms::process::sealed(std::env::current_exe()?);
         let fd = process::inherit_private_fd(&mut command, binder.into());
         let gpu = process::inherit_private_fd(&mut command, egl.into());
         command
@@ -648,7 +648,7 @@ impl ReservedLaunch<'_> {
         launch
             .code
             .verify_dispatch_target(store, &launch.lease.root, &launch.owner)?;
-        let mut command = Command::new(std::env::current_exe()?);
+        let mut command = crate::platforms::process::sealed(std::env::current_exe()?);
         command
             .env_clear()
             .current_dir(env!("CARGO_MANIFEST_DIR"))
@@ -923,7 +923,7 @@ mod tests {
     use super::*;
 
     fn sleeper(sequence: u64) -> PreparedWorker {
-        let mut command = Command::new("/bin/sleep");
+        let mut command = crate::platforms::process::sealed("/bin/sleep");
         command.arg("15");
         PreparedWorker {
             command,
@@ -953,7 +953,7 @@ mod tests {
         }
         for (code, ended) in [("0", true), ("3", false)] {
             let mut own = sleeper(12);
-            own.command = Command::new("/bin/sh");
+            own.command = crate::platforms::process::sealed("/bin/sh");
             own.command.args(["-c", &format!("exit {code}")]);
             let error = own.spawn()?.explain(lost());
             assert_eq!(error.to_string() == ENDED, ended, "{code}: {error}");
@@ -967,7 +967,7 @@ mod tests {
     fn the_memory_limit_ends_a_program_and_keeps_its_command() -> io::Result<()> {
         // Doubles a string until macOS ends it, unless it stops at `most`.
         let run = |most: u32| {
-            let mut command = Command::new("/usr/bin/perl");
+            let mut command = crate::platforms::process::sealed("/usr/bin/perl");
             command
                 .env_clear()
                 .env("WORD", "kept")
@@ -983,7 +983,7 @@ mod tests {
         assert!(status.success(), "{status}");
         assert_eq!(text, b"kept /usr");
         assert_eq!(run(600)?.0.signal(), Some(libc::SIGKILL));
-        let mut absent = Command::new("/nonexistent/program");
+        let mut absent = crate::platforms::process::sealed("/nonexistent/program");
         process::limit_memory(&mut absent, 256)?;
         assert_eq!(
             absent.spawn().err().map(|e| e.kind()),
@@ -1244,7 +1244,7 @@ mod tests {
             io::ErrorKind::InvalidData
         );
         for accept in [false, true] {
-            let mut command = Command::new("/bin/cat");
+            let mut command = crate::platforms::process::sealed("/bin/cat");
             command.stdin(Stdio::piped()).stdout(Stdio::piped());
             let mut worker = PreparedWorker {
                 command,
@@ -1310,7 +1310,7 @@ mod tests {
             for commit in [false, true] {
                 // The child closes the only reading end before acknowledging
                 // readiness, but stays alive during the supervisor handoff.
-                let mut command = Command::new("/bin/sh");
+                let mut command = crate::platforms::process::sealed("/bin/sh");
                 command.args(["-c", "exec 0<&-; printf R; exec /bin/sleep 15"]);
                 command.stdin(Stdio::piped()).stdout(Stdio::piped());
                 let mut worker = PreparedWorker {
@@ -1356,7 +1356,7 @@ mod tests {
             }
             // A lost marker does not roll back or authorize reuse of first use.
             assert_eq!(
-                package_cache::component_used(lease, owner, app, &initial)
+                volume::released(|| package_cache::component_used(lease, owner, app, &initial))
                     .unwrap_err()
                     .kind(),
                 io::ErrorKind::PermissionDenied
@@ -1622,7 +1622,7 @@ mod tests {
             ] {
                 fs::write(root.join("Storage/0").join(file), b"x").unwrap();
             }
-            let mut child = Command::new(std::env::current_exe().unwrap());
+            let mut child = crate::platforms::process::sealed(std::env::current_exe().unwrap());
             child
                 .args(["--include-ignored", "--nocapture"])
                 .arg("a_confined_worker_reaches_only_its_part_of_the_shared_storage")

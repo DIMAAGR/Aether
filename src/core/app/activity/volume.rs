@@ -82,7 +82,7 @@ impl Lease {
         let data = self.data(store)?;
         let (policy, channel) = binder_policy::installation(logs)?;
         let (client, server) = UnixStream::pair()?;
-        let mut command = Command::new(std::env::current_exe()?);
+        let mut command = crate::platforms::process::sealed(std::env::current_exe()?);
         command
             .env_clear()
             .current_dir(env!("CARGO_MANIFEST_DIR"))
@@ -326,7 +326,7 @@ mod tests {
         for part in ["anchor", "objects", "data"] {
             assert_eq!(store.join(part).metadata()?.mode() & 0o7777, 0o700);
         }
-        let mut bad = Command::new(dir.0.join("missing"));
+        let mut bad = crate::platforms::process::sealed(dir.0.join("missing"));
         lease.inherit(&mut bad)?;
         assert!(bad.spawn().is_err());
         drop(bad);
@@ -371,7 +371,7 @@ mod tests {
     fn last_owner_releases_lock_across_exec() -> io::Result<()> {
         for parent_first in [false, true] {
             let (_dir, parent, lease) = fixture()?;
-            let mut cmd = Command::new("/bin/sh");
+            let mut cmd = crate::platforms::process::sealed("/bin/sh");
             cmd.args(["-c", "exec /bin/cat", "keeper"])
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped());

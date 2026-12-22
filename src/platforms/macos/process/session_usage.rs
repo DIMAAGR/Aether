@@ -276,8 +276,8 @@ mod tests {
 
     #[test]
     fn live_tree_contains_its_child_and_rejects_a_reused_pid() -> io::Result<()> {
-        use std::process::{Command, Stdio};
-        let mut child = Command::new("/bin/cat")
+        use std::process::Stdio;
+        let mut child = crate::platforms::process::sealed("/bin/cat")
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .spawn()?;

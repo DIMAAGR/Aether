@@ -135,7 +135,7 @@ pub(in super::super) fn internal_vold(
 ) -> io::Result<(Command, UnixStream)> {
     directory_boot(store, binding, &logs.join("session"))?;
     let (signal, owner) = UnixStream::pair()?;
-    let mut command = Command::new(std::env::current_exe()?);
+    let mut command = crate::platforms::process::sealed(std::env::current_exe()?);
     command
         .env_clear()
         .current_dir(env!("CARGO_MANIFEST_DIR"))

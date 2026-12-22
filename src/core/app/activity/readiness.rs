@@ -194,7 +194,6 @@ pub(super) fn serve(mut channel: UnixStream) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::process::Command;
 
     #[test]
     fn drains_complete_lines_and_observes_producer_exit() -> io::Result<()> {
@@ -202,7 +201,7 @@ mod tests {
         process::entropy(&mut id)?;
         let path = std::env::temp_dir().join(format!("trace-{:x}", u128::from_ne_bytes(id)));
         let writer = File::create_new(&path)?;
-        let mut child = Command::new("/bin/sh")
+        let mut child = crate::platforms::process::sealed("/bin/sh")
             .args(["-c", "sleep 0.03; printf 'ready later\\nend\\nready'"])
             .stdout(writer)
             .spawn()?;

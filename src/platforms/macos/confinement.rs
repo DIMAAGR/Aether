@@ -283,7 +283,6 @@ mod tests {
     #[test]
     #[ignore = "spawns a confined copy of the test binary"]
     fn confined_child_denies_outside_access() {
-        use std::process::Command;
         if let Some(dir) = std::env::var_os("AETHER_CONFINEMENT_CHILD") {
             let dir = Path::new(&dir);
             let mut profile = Profile::new();
@@ -333,7 +332,11 @@ mod tests {
                 unsafe { libc::_exit(0) };
             }
             assert_eq!(pid, -1);
-            assert!(Command::new("/bin/echo").status().is_err());
+            assert!(
+                crate::platforms::process::sealed("/bin/echo")
+                    .status()
+                    .is_err()
+            );
             println!("confined child ok");
             return;
         }
@@ -345,7 +348,7 @@ mod tests {
         std::fs::write(dir.join("inside/a"), b"A").unwrap();
         std::fs::write(dir.join("outside"), b"B").unwrap();
         std::os::unix::fs::symlink(dir.join("outside"), dir.join("inside/link")).unwrap();
-        let output = Command::new(std::env::current_exe().unwrap())
+        let output = crate::platforms::process::sealed(std::env::current_exe().unwrap())
             .args([
                 "--exact",
                 "platforms::macos::confinement::tests::confined_child_denies_outside_access",

@@ -53,8 +53,8 @@ impl Service {
         client: UnixStream,
     ) -> io::Result<Command> {
         let mut command = match parent {
-            Some(parent) => Command::new(parent.get_program()),
-            None => Command::new(std::env::current_exe()?),
+            Some(parent) => crate::platforms::process::sealed(parent.get_program()),
+            None => crate::platforms::process::sealed(std::env::current_exe()?),
         };
 
         command
@@ -312,7 +312,11 @@ mod tests {
     fn service_is_started_once_and_collected_by_its_owner() -> io::Result<()> {
         for marker in *b"HT" {
             let (control, mut peer) = UnixStream::pair()?;
-            let child = Running(Command::new("/bin/sleep").arg("30").spawn()?);
+            let child = Running(
+                crate::platforms::process::sealed("/bin/sleep")
+                    .arg("30")
+                    .spawn()?,
+            );
             let mut service = Service {
                 control,
                 state: State::Active(child, None),
@@ -343,7 +347,11 @@ mod tests {
         // pipe writers past the exit of either child and delay or reorder EOF.
         let queue = fd_events::ReadQueue::new()?;
         let watched_child = || -> io::Result<Running> {
-            let mut child = Running(Command::new("/bin/sleep").arg("30").spawn()?);
+            let mut child = Running(
+                crate::platforms::process::sealed("/bin/sleep")
+                    .arg("30")
+                    .spawn()?,
+            );
             let early = process::watch_child(
                 &queue,
                 &mut child.0,
@@ -394,7 +402,11 @@ mod tests {
                 File::create_new(&path)?;
             }
             let (control, mut peer) = UnixStream::pair()?;
-            let child = Running(Command::new("/bin/sleep").arg("30").spawn()?);
+            let child = Running(
+                crate::platforms::process::sealed("/bin/sleep")
+                    .arg("30")
+                    .spawn()?,
+            );
             let pid = child.0.id();
             let mut s = Service {
                 control,
