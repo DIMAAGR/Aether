@@ -94,11 +94,13 @@ android.permission.READ_MEDIA_VIDEO deny
 | Resposta | `authority/grants.rs` | `onRequestPermissionsResult` na Activity que pediu, depois da última resposta. Sem resposta, vale o estado atual e nada é gravado |
 | Sessão viva | `authority/grants.rs` | `checkPermission` relê o registro quando a permissão de runtime ainda não vale. Permitir no Settings vale com o app aberto. Negar só vale na próxima abertura, porque o Android encerraria o processo |
 | `permissionmgr` | `authority/grants.rs` | `shouldShowRequestPermissionRationale` e `checkPermission` do próprio pacote. O resto é recusado |
-| Notificações | `facades/channels.rs` | `areNotificationsEnabled` segue `POST_NOTIFICATIONS`. A publicação é aceita e **não aparece no Mac** |
+| Notificações | `facades/channels.rs` | `areNotificationsEnabled` segue `POST_NOTIFICATIONS`. A publicação segue para o launcher do app desde o build 118 ([AET-185](185-notificacoes-macos.md)) |
 | Alarme exato | `permissions/requests.rs`, `facades/alarm.rs` | `SCHEDULE_EXACT_ALARM` é acesso especial: `checkPermission` continua negando e nunca há aviso. No alvo 33 ou acima começa desligado, no 31 e 32 ligado, como em `AlarmManagerService.hasScheduleExactAlarmInternal`. A escolha fica em "Alarms and Reminders". O broadcast de mudança de estado não é enviado |
 | "Go to Settings" | `handoff.rs`, `android_window.swift` | `APPLICATION_DETAILS_SETTINGS` e `APP_NOTIFICATION_SETTINGS` do próprio app abrem `aether-settings://app/<pacote>` |
 
 Controles negativos: permissão que o APK não pede, grupo negado em definitivo, janela que recusa, resposta malformada, Activity que saiu antes da resposta, registro danificado, pacote alheio em Settings e em `permissionmgr`.
+
+**Conferido em sessão real, build 117.** Negar duas vezes e reabrir: saída 0 nas duas aberturas e nenhum aviso na segunda (activity-4ba46fa79a4803da125256c6f143657d, activity-6595317b970aabd98eddd71e638cb74f). Com o alarme exato permitido, o Clock You pula a tela que o pedia. No build 118, a notificação chega ao launcher ([AET-185](185-notificacoes-macos.md)).
 
 **Falta.**
 

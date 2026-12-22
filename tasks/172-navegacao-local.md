@@ -559,11 +559,12 @@ Suíte: 1144 aprovados, 1 falha e 24 ignorados (`run-20261222-114413.qltqurXr`).
 | Clock You | Passa pela introdução de permissões com tela cheia e bateria | activity-520814b2a93bafe75c7bcf37a1f61aa7 |
 | Fossify Clock | Temporizador publica a notificação ao zerar ([AET-185](185-notificacoes-macos.md)) | activity-dd44c843a6fc4fec5eb35bf673177692 |
 | Fossify Clock | Exporta alarmes e temporizadores | activity-5fb3f872e0bbe6ee2be32d646ddabb08 |
+| Clock You | Exporta o backup | activity-be3de952a367f31baf0af2db80a08463 |
 
-**Clock You sem prova da exportação.** A sessão caiu no segundo toque da introdução, antes de chegar à exportação, com `domínio: not connected` e nenhuma causa no log (activity-1b8bc36db2e312f8011fed2e17ff03e3, Mac em swap). O mesmo caminho tinha passado em activity-520814b2a93bafe75c7bcf37a1f61aa7. Repetição pendente.
+**Queda sem causa.** Antes disso, uma sessão do Clock You caiu no segundo toque da introdução, com `domínio: not connected` e nenhuma causa no log (activity-1b8bc36db2e312f8011fed2e17ff03e3, Mac em swap). A repetição passou. 1 em 3 no mesmo trecho, sem explicação.
 **O Unitto já tinha Perfect quando o backup dele falhava.** A bateria do build 116 não cobria esse fluxo. O erro foi achado na conferência por função para o site e está corrigido.
 
-**Em aberto.** File Manager aceita o pedido de acesso, mas o armazenamento compartilhado não existe. A exportação do Converter NOW ainda não foi repetida. O gráfico usa `Process.sendSignal`, sem registro nativo no worker.
+**Em aberto.** File Manager aceita o pedido de acesso, mas o armazenamento compartilhado não existe. A exportação do Converter NOW passou a achar o provedor e agora para na consulta de apps que recebem o arquivo, `objects in a request` (activity-f986ea88dba89903ad244e97c15e3243). O gráfico usa `Process.sendSignal`, sem registro nativo no worker.
 
 Suíte: 1151 aprovados, 2 falhas e 24 ignorados (`run-20261222-150125.Q59F8WhY`). As falhas, `failed_handoff_preserves_the_committed_component_use_boundary` e `requests_reach_only_a_live_session_and_leave_nothing`, passaram 40 de 40 isoladas. A biblioteca inteira, repetida, falhou num teste em 4 de 6 rodadas, cada vez entre três testes diferentes. Alternando no mesmo binário, passou 7 de 7 com os testes novos e 4 de 7 sem eles, logo não vêm deles. Hipótese, a mesma do build 117: um processo criado por outro teste herda o descritor. A taxa subiu com o Mac carregado e a correção segue na tarefa dos testes intermitentes. A primeira tentativa da suíte parou com o disco cheio e não conta. Clippy limpo em `keystore` e `counter-audit`, compilação sem recursos e `cargo fmt` sem erros. MSRV, M00 e regressão integral não rodaram.
 

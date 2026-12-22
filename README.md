@@ -177,9 +177,9 @@ Unmodified third-party APKs, opened with `aether run <package> --regime quickcor
 | :--- | :--- | :--- |
 | ✅ Perfect | Passed the full battery: flows, input, saved data, language, theme, resizing, measured startup and a clean exit | Fossify Calculator, CalcYou, Unitto, OpenCalculator |
 | 🟢 Usable | The main use works, the battery is not complete | Fossify Calendar, Fossify Notes, Fossify Clock, Clock You, Calculator++, McSweepy |
-| 🟡 Partial | Opens, but an important function is missing | Converter NOW, Currencies, Fossify Music Player, Markor, Fossify Gallery, Fossify File Manager |
+| 🟡 Partial | Opens, but an important function is missing | Converter NOW, Currencies, Markor, Fossify Gallery, Fossify File Manager |
 | 🟠 Boots | Shows a first screen and little else | None |
-| 🔴 Broken | Does not open | None |
+| 🔴 Broken | Does not open | Fossify Music Player (needs audio, M08) |
 | ⚪ Untested | No result yet | Everything else |
 
 Only Perfect is a final rating. The others are provisional until the battery closes. [Results per item](tasks/154-catalogo-de-compatibilidade.md#selos-no-quickcore)
