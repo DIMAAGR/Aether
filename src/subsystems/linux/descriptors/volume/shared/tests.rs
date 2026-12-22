@@ -115,7 +115,16 @@ fn all_files_reach_the_storage_but_not_the_directories_of_other_apps() {
     let resource = table.resource(fd).unwrap();
     let seen = resource.volume_status().unwrap();
     assert_eq!((seen.owner, seen.mode & 0o7777), ((1023, 1023), 0o660));
-    assert_eq!(table.filesystem_of(resource), Some([7; 120]));
+    // The kind of the reference, over the room of this Mac.
+    let info = table.filesystem_of(resource).unwrap();
+    let word = |at: usize| u64::from_le_bytes(info[at..at + 8].try_into().unwrap());
+    let space = crate::platforms::private_files::space(&File::open(&storage.0).unwrap()).unwrap();
+    assert_eq!((&info[..8], &info[80..]), (&[7; 8][..], &[7; 40][..]));
+    assert_eq!(
+        [word(8), word(16), word(72)],
+        [space.block, space.blocks, space.block]
+    );
+    assert!(word(32) > 0 && word(32) <= word(24) && word(24) < word(16));
     assert_eq!(table.volume_write(fd, b"HELLO!", Some(0)), Some(6));
     assert_eq!(table.volume_truncate(fd, 5), Some(0));
     // The mode is what FUSE says, whatever is asked.

@@ -154,6 +154,35 @@ pub(super) struct Volume {
     vectors: RefCell<BTreeMap<(String, u16), u32>>,
 }
 
+impl Volume {
+    /// `struct statfs` of arm64: the type and flags of the reference, over the
+    /// room that this Mac has now.
+    fn filesystem(&self) -> [u8; 120] {
+        let mut info = self.filesystem;
+        match private_files::space(&self.root) {
+            Ok(space) => {
+                for (at, value) in [
+                    (8, space.block),
+                    (16, space.blocks),
+                    (24, space.free),
+                    (32, space.available),
+                    (40, space.files),
+                    (48, space.free_files),
+                    (72, space.block),
+                ] {
+                    info[at..at + 8].copy_from_slice(&value.to_le_bytes());
+                }
+            }
+            // No room, rather than the room of another machine.
+            Err(error) => {
+                eprintln!("linux: statfs do volume: {error}");
+                info[16..56].fill(0);
+            }
+        }
+        info
+    }
+}
+
 struct Directory {
     file: File,
     identity: Identity,
@@ -1227,11 +1256,11 @@ impl Descriptors {
         if (is_root(path) || path.starts_with(ROOT) && self.has_path(path))
             && let Some(volume) = &self.volume
         {
-            return Ok(Some(Ok(volume.filesystem)));
+            return Ok(Some(Ok(volume.filesystem())));
         }
         Ok(self
             .volume_at(path)?
-            .map(|volume| volume.status(path).map(|_| volume.filesystem)))
+            .map(|volume| volume.status(path).map(|_| volume.filesystem())))
     }
 
     fn volume_of(&self, resource: &FileResource) -> Option<&Volume> {
@@ -1245,7 +1274,7 @@ impl Descriptors {
     /// statfs of an open file of the volume.
     pub(super) fn filesystem_of(&self, resource: &FileResource) -> Option<[u8; 120]> {
         let volume = self.volume_of(resource)?;
-        resource.in_volume().then_some(volume.filesystem)
+        resource.in_volume().then(|| volume.filesystem())
     }
 
     pub(in crate::subsystems::linux) fn volume_make_directory(

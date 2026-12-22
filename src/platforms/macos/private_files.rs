@@ -314,6 +314,34 @@ impl Entry {
     }
 }
 
+/// The volume of the Mac that holds an open file, in blocks of `block` bytes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Space {
+    pub(crate) block: u64,
+    pub(crate) blocks: u64,
+    pub(crate) free: u64,
+    pub(crate) available: u64,
+    pub(crate) files: u64,
+    pub(crate) free_files: u64,
+}
+
+pub(crate) fn space(file: &File) -> io::Result<Space> {
+    // SAFETY: a zeroed statfs is valid, and fstatfs writes only into it.
+    let mut info: libc::statfs = unsafe { std::mem::zeroed() };
+    // SAFETY: the borrowed descriptor and the local live through the call.
+    if unsafe { libc::fstatfs(file.as_raw_fd(), &mut info) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(Space {
+        block: info.f_bsize.into(),
+        blocks: info.f_blocks,
+        free: info.f_bfree,
+        available: info.f_bavail,
+        files: info.f_files,
+        free_files: info.f_ffree,
+    })
+}
+
 /// The root of a tree that this process may go through and not list.
 pub(crate) fn open_search_root(path: &std::path::Path) -> io::Result<File> {
     use std::os::unix::ffi::OsStrExt;

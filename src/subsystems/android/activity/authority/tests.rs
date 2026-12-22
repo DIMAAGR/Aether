@@ -1689,6 +1689,63 @@ fn removed_primary_storage_is_not_a_path_grant() -> io::Result<()> {
         let below = path.strip_prefix("/storage/emulated/").unwrap();
         assert_eq!(root.join(below).is_dir(), made);
     }
+    // The room of the same storage, which needs no permission.
+    let ask = |volume: Option<&str>, rest: usize| {
+        let mut w = Writer::default();
+        w.interface(storage_stats::DESCRIPTOR);
+        match volume {
+            Some(volume) => w.string(volume),
+            None => w.i32(-1),
+        };
+        w.string(&package);
+        w.bytes.resize(w.bytes.len() + rest, 0);
+        w.bytes
+    };
+    let internal = ask(None, 0);
+    let stats = |code| Call {
+        node: STORAGE_STATS_NODE,
+        code,
+        parcel: &internal,
+        ..call
+    };
+    let amount = |owner: &mut ActivityAuthority<'_, Recorder>, code| {
+        let reply = owner.answer(&stats(code));
+        let mut r = Reader::new(&reply.bytes);
+        (r.i32().unwrap(), r.i64().unwrap(), r.is_empty())
+    };
+    let (total, free) = (amount(&mut owner, 3), amount(&mut owner, 4));
+    assert_eq!((total.0, total.2, free.0, free.2), (0, true, 0, true));
+    assert!(0 < free.1 && free.1 < total.1);
+    for code in [1, 2] {
+        assert_eq!(owner.answer(&stats(code)).bytes, [0; 8]);
+    }
+    for (bad, expected) in [
+        (
+            Call {
+                uid: UID + 1,
+                ..stats(3)
+            },
+            EX_SECURITY,
+        ),
+        (
+            Call {
+                parcel: &ask(None, 4),
+                ..stats(3)
+            },
+            EX_BAD_PARCELABLE,
+        ),
+        (
+            Call {
+                parcel: &ask(Some("1234-5678"), 0),
+                ..stats(3)
+            },
+            EX_UNSUPPORTED_OPERATION,
+        ),
+        // The bytes of an app are not answered.
+        (stats(7), UNKNOWN_TRANSACTION),
+    ] {
+        assert_eq!(status(&mut owner, &bad), expected);
+    }
     std::fs::remove_dir_all(root)?;
     drop(peer);
     crate::shared::testing::eventually(|| status(&mut owner, &call) == EX_ILLEGAL_STATE);

@@ -74,3 +74,19 @@ As duas falhas: um teste novo dependia da `umask`, que outro teste muda em paral
 **Settings.** "All Files" é uma categoria separada de "Files". Liberar uma não libera a outra.
 
 **Pendente.** Efeito nos apps que hoje recebem o volume removido, porque todos passam a ver o volume montado. Repetir os quatro apps Perfect.
+
+## Primeira abertura dos três apps
+
+Com a tela do Mac bloqueada, a sessão vai até o primeiro quadro e é revogada. Isso não aprova nenhum app, mas mostra o que eles pedem. O armazenamento foi semeado com uma foto, uma nota e um texto, e o acesso a todos os arquivos foi liberado antes de abrir (`app_flow.py --storage --decide allow`).
+
+| App | Observado |
+| --- | --- |
+| File Manager | Encerrava com NullPointerException: pedia o serviço `storagestats`, que não existia. Com o serviço, segue sem exceção |
+| Gallery | Sem exceção |
+| Markor | Encerra ao abrir a pasta: `FileObserver` não tem JNI registrado no processo do app |
+
+**Espaço do armazenamento.** `storagestats` responde total e livre, como o [StorageStatsService](https://android.googlesource.com/platform/frameworks/base/+/android-15.0.0_r1/services/usage/java/com/android/server/usage/StorageStatsService.java) do r1, sem permissão. O total usa o arredondamento de `FileUtils.roundStorageSize`. No Android de referência, `service call storagestats 3` deu 8.000.000.000. Quanto cada app ocupa ainda não é respondido.
+
+**Defeito corrigido.** O `statfs` do volume devolvia os números do emulador em que a imagem foi capturada. Agora devolve o espaço do disco do Mac.
+
+Suíte: 0 falhas (`run-20261222-194226.ZEHgB0Yp`).

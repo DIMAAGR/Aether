@@ -73,6 +73,7 @@ const DISPLAY_NODE: u64 = STORAGE_LISTENER_NODE + 1;
 const PACKAGE_NODE: u64 = DISPLAY_NODE + 1;
 const USER_NODE: u64 = PACKAGE_NODE + 1;
 const MOUNT_NODE: u64 = USER_NODE + 1;
+const STORAGE_STATS_NODE: u64 = MOUNT_NODE + 1;
 // Each new Activity gets four fresh nodes below the service range.
 pub(crate) const FIRST_FACADE_NODE: u64 = 1 << 32;
 mod broadcasts;
@@ -84,6 +85,7 @@ mod senders;
 mod services;
 mod shared_files;
 mod storage;
+mod storage_stats;
 pub(crate) use documents::Documents;
 pub(crate) use grants::known as permission_call;
 #[cfg_attr(not(feature = "keystore"), expect(unused_imports))]
@@ -596,6 +598,14 @@ impl Start {
                 .bind
                 .services
                 .push((name.into(), Binder::Local(node)));
+        }
+        if owner.start.shared_storage.is_some() {
+            host.service.add_service(
+                "storagestats",
+                STORAGE_STATS_NODE,
+                Stability::System,
+                0x1000,
+            )?;
         }
         // StorageManager uses the bound process cache. The private node
         // needs neither a global registration nor another storage owner.
@@ -1361,6 +1371,7 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
                 self.service_call(call, &mut request, &mut reply, &mut offsets)?;
             }
             (MOUNT_NODE, _) => self.storage_call(call, &mut request, &mut reply)?,
+            (STORAGE_STATS_NODE, _) => self.storage_stats_call(call, &mut request, &mut reply)?,
             (USER_NODE, IS_USER_UNLOCKING_OR_UNLOCKED | IS_USER_UNLOCKED) => {
                 request
                     .interface(USER_MANAGER)
@@ -1684,7 +1695,8 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
             );
             return Parcel::new(UNKNOWN_TRANSACTION.to_le_bytes().to_vec(), Vec::new());
         }
-        if matches!(call.node, USER_NODE | MOUNT_NODE) && !self.session_client(call) {
+        let session = matches!(call.node, USER_NODE | MOUNT_NODE | STORAGE_STATS_NODE);
+        if session && !self.session_client(call) {
             let mut reply = Writer::default();
             reply
                 .i32(EX_SECURITY)
@@ -1692,7 +1704,7 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                 .i32(0);
             return Parcel::new(reply.bytes, Vec::new());
         }
-        if call.node >= DISPLAY_NODE && !matches!(call.node, USER_NODE | MOUNT_NODE) {
+        if call.node >= DISPLAY_NODE && !session {
             if self.session_client(call) {
                 if matches!(call.node, documents::PROVIDER_NODE | documents::CURSOR_NODE) {
                     return self.documents.answer(call);
@@ -1787,6 +1799,9 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
             INTERFACE => match call.node {
                 MOUNT_NODE => {
                     reply.string(storage::DESCRIPTOR);
+                }
+                STORAGE_STATS_NODE => {
+                    reply.string(storage_stats::DESCRIPTOR);
                 }
                 USER_NODE => {
                     reply.string(USER_MANAGER);
@@ -1970,6 +1985,7 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
         let known = match node {
             CONNECTION_NODE => false,
             MOUNT_NODE => matches!(code, storage::GET_VOLUME_LIST | storage::MKDIRS),
+            STORAGE_STATS_NODE => storage_stats::answers(code),
             USER_NODE => matches!(code, IS_USER_UNLOCKING_OR_UNLOCKED | IS_USER_UNLOCKED),
             ACTIVITY_MANAGER_NODE if services::answers(code) || broadcasts::answers(code) => true,
             ACTIVITY_MANAGER_NODE => matches!(

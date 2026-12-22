@@ -4,7 +4,7 @@ use super::grants::{NAMES, REQUEST_PERMISSIONS};
 use super::*;
 use crate::android::{activity::transaction::ActivityResult, package::app_info::FLAG_NO_HISTORY};
 
-pub(super) const NEXT: u64 = MOUNT_NODE + 1;
+pub(super) const NEXT: u64 = STORAGE_STATS_NODE + 1;
 const REQUEST_FINISH: &str = "android.app.IRequestFinishCallback";
 /// `Activity.REQUEST_PERMISSIONS_WHO_PREFIX`.
 const PERMISSION_DEVICE: &str = "android.content.pm.extra.REQUEST_PERMISSIONS_DEVICE_ID";
