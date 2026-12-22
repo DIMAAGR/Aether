@@ -23,3 +23,19 @@ O APK de controle permaneceu com SHA-256 `f919a1b7e6ec7fbe6dbcf73ba92749a355613a
 Regressão 013627.ngs0Vsr1, lote 3d667315b2, 23/23 incluindo Clippy, sandbox e M00. A suíte padrão mantém inspect sem a opção de SDK.
 
 A repetição 014614.xDSU9QIE, lote 3bfe11d44f, aprovou 38/38 com `target/release/aether test signatures`. O aapt2 criou um APK adicional sem código, mínimo 24 e alvo 28. O SDK aceitou exclusivamente v1 e confirmou o certificado da primeira chave temporária. O Aether recusou pelo perfil de assinatura. A negativa anterior do Probe de alvo recente continua obrigatória.
+
+## Blocos malformados com assinatura correta · 22/12/2026
+
+`python3 tests/differential/signature_campaign.py`, execução 044628, lote 6ae2fb34de, 24/24 (21 fixtures de assinatura e recusa, preparação, controle `resigned` e o Notes 13). O [gerador](../../tests/differential/signing_block.py) remonta o bloco v2 e assina de novo com a mesma chave. O controle `resigned` é aceito pelos dois lados, então cada recusa vem da parte malformada.
+
+| Caso | Motivo relatado |
+|---|---|
+| DER com bytes inválidos, com tamanho falso, cortado ou vazio | `V2_SIG_MALFORMED_CERTIFICATE` |
+| Lista de certificados vazia | `V2_SIG_NO_CERTIFICATES` |
+| Nenhum signatário | `V2_SIG_NO_SIGNERS` |
+| Tamanho do signatário maior que o bloco | `V2_SIG_MALFORMED_SIGNER` |
+| Tamanho negativo | `IllegalArgumentException` tratada, APK inválido |
+| Bloco cortado dentro do signatário | `V2_SIG_MALFORMED_SIGNERS` |
+| Tamanhos do início e do fim divergentes, par maior que o bloco | `JAR_SIG_NO_MANIFEST`, o bloco v2 não é reconhecido |
+
+Em todos, `apksigner` saiu com 1 e o Aether com 3, com diagnóstico, sem pânico e sem publicar signatário. O corpus completo de APKs não estava neste checkout.
