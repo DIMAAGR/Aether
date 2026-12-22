@@ -14,12 +14,12 @@ Aplicar o [protocolo comum e reversão](../docs/research/consolidacao-pos-m06.md
 
 ## Subtarefas
 
-Checklist derivado em 19/12/2026 dos critérios desta tarefa e dos resultados já registrados abaixo. Marcado só o que tem evidência no próprio arquivo. O texto original foi preservado. 2/6 concluídas.
+Checklist derivado em 19/12/2026 dos critérios desta tarefa e dos resultados já registrados abaixo. Marcado só o que tem evidência no próprio arquivo. O texto original foi preservado. 3/6 concluídas.
 
 - [x] S1. Arraste e retorno ao tamanho (16/12).
 - [x] S2. Publicação da cena e entrada concorrente, foco da automação e reanálise sem janela (M06 44/44).
 - [ ] S3. Medir teclado, composição, scroll, foco, arraste e resize contínuo com travessias AppKit, Rust, Binder, Java e ART.
-- [ ] S4. Consolidar só a geometria superada antes do envio.
+- [x] S4. Consolidar só a geometria superada antes do envio.
 - [ ] S5. Matriz Input e Layout lado a lado: foco, minimizar, escalas 1× e 2×, quadrado e paisagem.
 - [ ] S6. Aceite: zero evento para janela incorreta, zero perda de texto ou scroll, menor p95 até atualização.
 
@@ -47,3 +47,20 @@ A rodada eea5477955 teve uma [perda de foco antes do terceiro clique](evidencias
 ## Reanálise sem janela
 
 [M06 integral fee3d7114d](evidencias/142/m06-fee3d7114d.jsonl) em 363,029 s, 44/44. Depois da execução ao vivo, [reanálise dos cinco cenários individuais](evidencias/142/replay-fee3d7114d.jsonl) sobre a mesma gravação. Comandos `python3 tests/differential/visual_replay.py --batch 20261217-002057-fee3d7114d --jobs 2` e depois `--jobs 1`. Uma tentativa por configuração, 2,618 s e 3,588 s incluindo duas compilações. Os 15 resultados de quadros, texto e regiões foram idênticos byte a byte. Os dois testes de seleção negativa e independência passaram. Não comparar com o tempo de execução ao vivo como se a cobertura fosse igual. Sem nova janela, gesto, processo Android ou medição de abertura.
+
+## Janelas em QuickCore · 22/12/2026
+
+[window_campaign.py](../tests/differential/window_campaign.py) dirige as janelas reais pelo roteiro do próprio apresentador, sem eventos globais nem captura da área de trabalho. As fixtures são Input e Layout, em HOME descartável, janela a 1×. O texto é comparado com um controle por pixels, com tolerância só para a barra do cursor. O OCR saiu porque o modelo do macOS chegou a gastar os 50 s da sessão carregando.
+
+| Caso | O que prova | Resultado |
+| --- | --- | --- |
+| `scroll` | A lista rolada mantém o lugar em 1080×1080, 1080×680 e na volta a 1080×2400, com o mesmo quadro, e retorna ao início | Aprovado, `20261222-140445-b61e6fd357` |
+| `text` | `abc` sobrevive a três tamanhos. Depois de esconder e reabrir a janela, `def` entra uma vez, igual ao controle `abcdef` | Aprovado, mesmo lote |
+| `pair` | Dois apps abertos, foco alternado três vezes. Digitar em Input não muda nenhum pixel de Layout, e a rolagem de Layout não muda o texto | Aprovado, mesmo lote |
+| `burst` | Dez tamanhos seguidos com o app ocupado. Só o mais novo espera, e a janela volta ao primeiro quadro, pixel a pixel | Aprovado. Pedidos ao Android: 2000 e 2390 de dez alturas |
+
+**S4.** A consolidação já estava no apresentador: `windowDidResize` envia o primeiro tamanho na hora e, com um pedido em andamento, troca apenas o que está em espera. O recibo envia o mais novo. Faltava a prova.
+
+**Limites.** Minimizar pelo Dock e a escala 2× não foram exercitados. O p95 depende da AET-137 e de Mac sem compilação.
+
+**Instrumento.** O roteiro calculava a escala pela janela já reduzida e encolhia a cada passo, até a largura mínima. Agora usa a escala inicial. O passo novo `front` devolve o foco a uma janela sem esconder a outra.
