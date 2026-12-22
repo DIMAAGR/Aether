@@ -49,8 +49,27 @@ pub(crate) enum Extra<'a> {
     Text(String),
     Strings(Vec<String>),
     Parcelable(&'a [u8]),
+    /// A list of nothing but parcelables.
+    Parcelables(Vec<&'a [u8]>),
     /// Skipped, but known to be there.
     Other,
+}
+
+fn parcelables(list: &[u8]) -> Option<Vec<&[u8]>> {
+    let mut list = Reader::new(list);
+    let count = list.i32().ok()?;
+    if !(0..=MAX_ENTRIES).contains(&count) {
+        return None;
+    }
+    (0..count)
+        .map(|_| {
+            if list.i32().ok()? != VAL_PARCELABLE {
+                return None;
+            }
+            let length = usize::try_from(list.i32().ok()?).ok()?;
+            list.take(length).ok()
+        })
+        .collect()
 }
 
 /// `TextUtils.writeToParcel` without spans.
@@ -141,6 +160,7 @@ pub(crate) fn legible(data: &[u8]) -> Vec<(String, String)> {
     texts
 }
 
+const VAL_LIST: i32 = 11;
 const VAL_STRINGARRAY: i32 = 14;
 const VAL_INTARRAY: i32 = 18;
 
@@ -203,6 +223,10 @@ impl PrivateExtras {
                     VAL_PARCELABLE => {
                         let length = usize::try_from(body.i32()?).map_err(|_| invalid())?;
                         Extra::Parcelable(body.take(length)?)
+                    }
+                    VAL_LIST => {
+                        let length = usize::try_from(body.i32()?).map_err(|_| invalid())?;
+                        parcelables(body.take(length)?).map_or(Extra::Other, Extra::Parcelables)
                     }
                     _ => return Err(ErrorKind::Unsupported.into()),
                 };

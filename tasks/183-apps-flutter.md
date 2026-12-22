@@ -47,6 +47,45 @@ Leitura dos APKs, do engine nas tags exatas e do código do Aether. Nada aqui é
 - Tamanho, contagem ou identificador inválido no protocolo encerra só o canal daquele processo.
 - Notes, CalcYou e Calculator preservados, sem iniciar o provedor gráfico.
 
+## Compartilhar arquivo · plano de 22/12/2026
+
+**Fatos.** Exportar no Converter NOW abre, no [Android de referência](evidencias/172/referencia/converter-export.png), o seletor com um arquivo `.json`. O pedido é `ACTION_CHOOSER` sobre `ACTION_SEND` com `EXTRA_STREAM` de um provedor do próprio app. Aqui `host_request` recusa qualquer `STREAM` e só texto chega ao Mac. Galeria, File Manager e Calendar usam o mesmo contrato.
+
+**Leitura do r1.** `Intent.migrateExtraStreamToClipData` acrescenta `FLAG_GRANT_READ_URI_PERMISSION`. O receptor chama `IContentProvider.openFile` (14) no processo do app. O provedor não exportado pergunta `checkUriPermission` (53) ao Activity Manager antes de abrir.
+
+**Desenho.** O receptor é a autoridade da sessão, em nome do Mac.
+
+| Parte | Mudança | Dono |
+| --- | --- | --- |
+| Pedido | `SEND` e `SEND_MULTIPLE` com URIs e o bit de leitura | `android/intent.rs`, `binder/bundle.rs` |
+| Provedores | Guardar o binder que o app publica no vínculo, hoje conferido e descartado | `activity/authority.rs` |
+| Leitura | `openFile` em modo `r`. Durante essa chamada a única pergunta aceita é `checkUriPermission` da mesma URI, para leitura | `binder/host_service.rs`, `authority/documents.rs` |
+| Descritor | Resposta marcada com um arquivo regular do app, aberto só para leitura. O broker só a entrega à autoridade do mesmo app e só como resposta a esse `openFile` | `linux/binder.rs`, `binder/domain.rs`, `binder/parcel.rs` |
+| Mac | Cópia em pasta temporária 0700 e seletor nativo com os arquivos | `macos/window_actions.rs`, `android_window.swift` |
+
+**Recusados.** Ler o XML de caminhos do `FileProvider` para achar o arquivo no volume: vale para uma biblioteca, não para o contrato. Liberar descritores privados em qualquer resposta Binder.
+
+**Controles negativos.** URI de provedor alheio, URI sem o bit de leitura, `file://`, descritor de escrita, descritor em resposta a outra chamada ou a outro destinatário, pergunta sobre outra URI ou para escrita, nome com barra ou ponto inicial, mais de 32 arquivos ou 1 GiB, sem clique recente.
+
+**Settings.** Nada a configurar: cada envio depende do clique e do seletor do Mac.
+
+**Estado em 22/12/2026.** Implementado, com os controles negativos em testes locais. Suíte: 1072 aprovados na biblioteca, 1 falha e 18 ignorados (`run-20261222-190213.iewWHnEH`). A falha, `input_channel_requires_client_fd_and_connection_token`, recebeu `WouldBlock` ao esperar o fim de um canal. Isolada passou em 200 de 200. Em 8 suítes paralelas, 3 falharam, com um teste por vez, da família intermitente já registrada na [AET-172](172-navegacao-local.md). Clippy limpo com `keystore`.
+
+**Pendente.** Exportar pelo Converter NOW com janela. A tela do Mac estava bloqueada (`screen_locked=1`, activity-286108f244693b382a98e6ea307d2167) e o caso fica bloqueado, não aprovado.
+
+## McSweepy · 22/12/2026
+
+| Caso | Resultado | Evidência |
+| --- | --- | --- |
+| Partida real até a vitória e próxima fase | Passou | `run-20261222-184708.1d1dNEY8`, activity-1729184a1baf00d2d386b8b3d38ce130 |
+| Derrota, bandeira por toque longo, novo jogo, redimensionar, perder foco e minimizar | Passou, saída 0 sem falha fatal | activity-23a53b4316d4ebcb4d49a270abb6ef12, activity-cfda6a637a13c69f0738d9068fd678c2 |
+| Reabrir duas vezes | Passou | activity-8e6689abb85fb17051fe71d2ad3309d4, activity-249b66831a778b59c8696dbafa3e4645 |
+| Bandeira some ao redimensionar | Igual ao [Android de referência](evidencias/172/referencia/sweepy-flag-resize.png), mesmo processo | Referência |
+| Bandeira depois de perder o foco e minimizar | Falta. O roteiro atual redimensiona antes | |
+| Abertura, memória e entrada medidas | Falta | |
+
+O [jogador](evidencias/183/sweepy_player.py) lê a janela, compara com as imagens do APK e escolhe as casas seguras. Ele usa o passo `more` do roteiro, que espera novos passos sem fechar a janela.
+
 ## Critérios de conclusão
 
 - [ ] Os dois apps abrem no QuickCore com quadro real do engine e sem falha fatal nos logs ([ADR 084](../docs/decisions/decisoes.md#adr-084--falha-fatal-nos-logs-reprova-o-caso-positivo)).

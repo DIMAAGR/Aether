@@ -158,6 +158,9 @@ Pedido do mantenedor: o clique no Counter (e a digitação) demora a aparecer. P
 
 **Causa do custo da cópia (leitura de código).** O `mapper.aether.so` mapeava o buffer em cada `lock` e o desmapeava no `unlock`. Cada quadro de app desenhado por CPU voltava a pagar a entrada de cerca de 1.300 páginas de 16 KiB.
 
+**Mapper no Android de referência.** `graphics-mapper.sh` passou no emulador de 16 KiB com o mesmo resultado do Mac: `mapper v5 RGBA 67x13 stride=68 protected+cpu=denied id=stable pixels=ok` (`run-20261222-185047.QHNUaISO`).
+
+
 **Mudança.** O primeiro `lock` mapeia e o mapeamento dura até `freeBuffer`. Um buffer mapeado só para leitura é remapeado quando alguém pede escrita. As recusas continuam iguais: escrita com leitor ativo, liberação de buffer travado e `unlock` sem `lock`. O app já tem o descritor da mesma memória, então isso não lhe dá acesso novo.
 
 **Resultado.**

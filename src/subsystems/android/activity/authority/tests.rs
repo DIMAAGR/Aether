@@ -1529,7 +1529,11 @@ fn private_publication_precedes_finish_attach_and_grants_no_remote_handle() {
     }
     assert_eq!(status(&mut owner, &call), 0);
     assert_ne!(status(&mut owner, &call), 0);
-    assert_eq!(recorder.watched.borrow().as_slice(), [THREAD]);
+    assert_eq!(recorder.watched.borrow().as_slice(), [THREAD, 12, 13]);
+    assert_eq!(owner.providers, [(0, 12), (1, 13)]);
+    owner.died(12);
+    assert_eq!(owner.providers, [(1, 13)]);
+    assert_eq!(recorder.forgotten.borrow().as_slice(), [(12, true)]);
     assert_eq!(status(&mut owner, &done), 0);
     assert_ne!(status(&mut owner, &call), 0);
     owner.died(THREAD.into());

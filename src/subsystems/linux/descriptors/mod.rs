@@ -1143,6 +1143,19 @@ impl Descriptors {
         Ok(fd)
     }
 
+    /// A regular file of the app's own data, when neither the guest nor the
+    /// host opened it for writing.
+    pub(super) fn private_reader(&self, number: i32) -> Option<Arc<File>> {
+        if self.opened.get(&number)?.status_flags & 3 != 0 {
+            return None;
+        }
+        let resource = self.resource(number)?;
+        (resource.private_regular()
+            && !resource.is_sealed()
+            && crate::platforms::unix_rights::read_only_regular(&resource.file).ok()?)
+        .then(|| Arc::clone(&resource.file))
+    }
+
     /// Whether `number` is a document open for writing.
     pub(super) fn writable_document(&self, number: i32) -> Option<Arc<File>> {
         let writes = self.opened.get(&number)?.status_flags & 3 != 0;

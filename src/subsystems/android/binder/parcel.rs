@@ -99,6 +99,9 @@ pub(crate) struct Parcel {
     /// reading too, because macOS denies fstat to a confined process that
     /// holds a write-only descriptor.
     pub(crate) write_only: bool,
+    /// A file of the app itself, open for reading alone, which its provider
+    /// returned. Only the authority of that app may receive it.
+    pub(crate) provided: bool,
     /// Bitmaps of the sender were left out. Only a facade, which does not
     /// look at pixels, may receive the rest of the request.
     pub(crate) withheld: bool,
@@ -228,6 +231,7 @@ impl Parcel {
             input_channel: false,
             document: false,
             write_only: false,
+            provided: false,
             withheld: false,
             tube: None,
         }
@@ -477,6 +481,7 @@ pub(super) struct Caller {
     pub profile_request: bool,
     pub settings_read: bool,
     pub window_add: bool,
+    pub provider_file: bool,
     pub allocate_graphics: bool,
     // A Service Manager lookup observed by the on-demand count (AET-169).
     pub lookup: Option<String>,
@@ -1118,6 +1123,14 @@ pub(super) fn read_parcel(mut stream: &UnixStream, flags: u32) -> io::Result<Par
             parcel.write_only = header[1] == 14;
             Some(Arc::new(file))
         }
+        15 => {
+            let file = unix_rights::receive_marked_file(stream.as_fd())?;
+            if parcel.file_offset()?.is_none() {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+            parcel.provided = true;
+            Some(Arc::new(file))
+        }
         13 if parcel.file_offset()?.is_none() => {
             parcel.withheld = true;
             None
@@ -1195,6 +1208,11 @@ pub(super) fn write_parcel(mut stream: impl Write, parcel: &Parcel) -> io::Resul
             return Err(io::ErrorKind::InvalidInput.into());
         }
         if parcel.write_only { 14 } else { 12 }
+    } else if parcel.provided {
+        if parcel.file.is_none() || parcel.region.is_some() || parcel.tube.is_some() {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        15
     } else if parcel.withheld {
         if parcel.file.is_some() || parcel.region.is_some() || parcel.tube.is_some() {
             return Err(io::ErrorKind::InvalidInput.into());
@@ -1426,6 +1444,37 @@ mod tests {
             assert!(delivered.is_ok_and(|p| p.document && p.write_only == write_only));
         }
         std::fs::remove_file(path).unwrap();
+    }
+
+    /// What the provider of the app opened arrives marked, and only for
+    /// reading.
+    #[test]
+    fn a_provided_file_travels_marked_and_read_only() {
+        let path = std::env::temp_dir().join(format!("provided-{}", std::process::id()));
+        std::fs::write(&path, b"").unwrap();
+        for (write, descriptor) in [(false, true), (true, true), (false, false)] {
+            let file = File::options().read(true).write(write).open(&path).unwrap();
+            let mut bytes = vec![0; 12 + OBJECT_SIZE];
+            bytes[4] = 1;
+            let mut offsets = Vec::new();
+            if descriptor {
+                bytes[12..16].copy_from_slice(&TYPE_FD.to_le_bytes());
+                offsets.push(12);
+            }
+            let mut msg = Parcel::new(bytes, offsets);
+            msg.file = Some(Arc::new(file));
+            msg.provided = true;
+            let (sender, receiver) = UnixStream::pair().unwrap();
+            write_parcel(&sender, &msg).unwrap();
+            unix_rights::send_marked_file(sender.as_fd(), msg.file.as_ref().unwrap()).unwrap();
+            let delivered = read_parcel(&receiver, 0).is_ok_and(|p| p.provided && !p.document);
+            assert_eq!(delivered, !write && descriptor);
+        }
+        std::fs::remove_file(path).unwrap();
+        let mut empty = Parcel::new(vec![0; 12], Vec::new());
+        empty.provided = true;
+        let (sender, _receiver) = UnixStream::pair().unwrap();
+        assert!(write_parcel(&sender, &empty).is_err());
     }
 
     #[test]
@@ -1709,6 +1758,7 @@ mod tests {
                     profile_request: false,
                     settings_read: false,
                     window_add: false,
+                    provider_file: false,
                     allocate_graphics: false,
                     lookup: None,
                     capture: None,

@@ -9,7 +9,7 @@ use std::{
         fd::{AsFd, BorrowedFd},
         unix::{ffi::OsStrExt, net::UnixDatagram},
     },
-    path::PathBuf,
+    path::{Path, PathBuf},
 };
 
 /// The panel that is up. Its answer is the only thing left to read.
@@ -186,6 +186,37 @@ impl WindowActions {
         if text.is_empty() || text.len() > MAX_SHARE || text.contains('\0') {
             return Ok(false);
         }
+        let Some(rest) = self.send_pieces(text)? else {
+            return Ok(false);
+        };
+        self.request(7, rest)
+    }
+
+    /// Take the click that the share of this many files needs. The files are
+    /// copied only after it.
+    pub(crate) fn claim_share(&mut self, files: usize) -> io::Result<bool> {
+        self.request(13, &files.to_string())
+    }
+
+    /// Offer the files of `folder`, and the text beside them, to the Mac.
+    pub(crate) fn share_files(&mut self, text: Option<&str>, folder: &Path) -> io::Result<bool> {
+        let folder = folder.to_str().ok_or(io::ErrorKind::InvalidInput)?;
+        let text = text.unwrap_or_default();
+        if text.len() > MAX_SHARE || text.contains('\0') {
+            return Ok(false);
+        }
+        let last = match self.send_pieces(text)? {
+            None => return Ok(false),
+            Some(last) => last,
+        };
+        if !last.is_empty() && !self.request(10, last)? {
+            return Ok(false);
+        }
+        self.request(14, folder)
+    }
+
+    /// All but the last piece, which is returned.
+    fn send_pieces<'a>(&mut self, text: &'a str) -> io::Result<Option<&'a str>> {
         let mut rest = text;
         while rest.len() > MAX_PIECE {
             let at = (0..=MAX_PIECE)
@@ -193,11 +224,11 @@ impl WindowActions {
                 .find(|at| rest.is_char_boundary(*at))
                 .unwrap_or(0);
             if !self.request(10, &rest[..at])? {
-                return Ok(false);
+                return Ok(None);
             }
             rest = &rest[at..];
         }
-        self.request(7, rest)
+        Ok(Some(rest))
     }
 
     /// Put a file panel over the window. The answer comes as a selection.

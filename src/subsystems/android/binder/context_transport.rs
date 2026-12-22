@@ -1492,6 +1492,7 @@ fn serve_endpoint(
                                         profile_request: false,
                                         settings_read: false,
                                         window_add: false,
+                                        provider_file: false,
                                         allocate_graphics: false,
                                         lookup: None,
                                         capture: None,

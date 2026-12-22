@@ -33,7 +33,8 @@ pub(crate) struct Intent {
 /// What another application of the system would do with the intent.
 #[derive(Debug, PartialEq)]
 pub(crate) enum HostRequest {
-    Share(String),
+    /// A text, content URIs of files, or both.
+    Share(Option<String>, Vec<String>),
     /// `ACTION_OPEN_DOCUMENT` and the accepted types.
     Open(Vec<String>),
     Content(Vec<String>),
@@ -43,6 +44,17 @@ pub(crate) enum HostRequest {
 
 fn unsupported() -> io::Error {
     ErrorKind::Unsupported.into()
+}
+
+/// A `Uri` that `writeParcelable` wrote, of a content provider.
+fn content_uri(value: &[u8]) -> Option<String> {
+    let mut value = Reader::new(value);
+    if !value.string().ok()?.starts_with("android.net.Uri$") || !matches!(value.i32().ok()?, 1..=3)
+    {
+        return None;
+    }
+    let uri = value.string8().ok()??;
+    (uri.starts_with("content://") && uri.len() <= 4095).then_some(uri)
 }
 
 fn none(reader: &mut Reader<'_>, absent: i32) -> io::Result<()> {
@@ -125,7 +137,7 @@ impl Intent {
     }
 
     /// The operation of the system this implicit intent asks for, when the
-    /// Mac has one. A target application, a file or a styled text has none.
+    /// Mac has one. A target application or a styled text has none.
     pub(crate) fn host_request(&self) -> Option<HostRequest> {
         if self.component.is_some() || self.package.is_some() || self.uri.is_some() {
             return None;
@@ -157,18 +169,31 @@ impl Intent {
                     return None;
                 }
                 let target = Self::read_activity(&mut nested).ok()?;
-                (target.action.as_deref() == Some("android.intent.action.SEND"))
-                    .then(|| target.host_request())?
+                matches!(
+                    target.action.as_deref(),
+                    Some("android.intent.action.SEND" | "android.intent.action.SEND_MULTIPLE")
+                )
+                .then(|| target.host_request())?
             }
-            "SEND" => {
-                if !self.mime_type.as_ref()?.starts_with("text/")
-                    || self.clip == Some(false)
-                    || find("android.intent.extra.STREAM").is_some()
-                {
-                    return None;
+            "SEND" | "SEND_MULTIPLE" => {
+                let text = text("android.intent.extra.TEXT").filter(|text| !text.is_empty());
+                let files = match find("android.intent.extra.STREAM") {
+                    Some(bundle::Extra::Parcelable(uri)) => vec![content_uri(uri)?],
+                    Some(bundle::Extra::Parcelables(uris)) => {
+                        (uris.iter().map(|uri| content_uri(uri))).collect::<Option<_>>()?
+                    }
+                    Some(_) => return None,
+                    None => Vec::new(),
+                };
+                if files.is_empty() {
+                    if !self.mime_type.as_ref()?.starts_with("text/") || self.clip == Some(false) {
+                        return None;
+                    }
+                    return Some(HostRequest::Share(Some(text?), files));
                 }
-                let text = text("android.intent.extra.TEXT").filter(|text| !text.is_empty())?;
-                Some(HostRequest::Share(text))
+                // The sender grants the reading. `migrateExtraStreamToClipData`
+                // does it for an app that names the stream alone.
+                (self.flags & 1 != 0).then_some(HostRequest::Share(text, files))
             }
             "OPEN_DOCUMENT" => Some(HostRequest::Open(types())),
             "GET_CONTENT" => Some(HostRequest::Content(types())),
@@ -508,7 +533,7 @@ mod tests {
             extras: Some(bundle(entries)),
             ..Default::default()
         };
-        let shared = Some(HostRequest::Share("olá".into()));
+        let shared = Some(HostRequest::Share(Some("olá".into()), Vec::new()));
         let intent = send(&[(TEXT, 10, &plain("olá"))]);
         assert_eq!(intent.host_request(), shared);
         assert_eq!(send(&[(TEXT, 0, &string("olá"))]).host_request(), shared);
@@ -557,6 +582,63 @@ mod tests {
         ]);
         assert_eq!(stream.host_request(), None);
         assert_eq!(send(&[(TEXT, 10, &plain(""))]).host_request(), None);
+        // Files that the sender grants, one or many, with or without a text.
+        const STREAM: &str = "android.intent.extra.STREAM";
+        let sized = |body: &[u8]| {
+            let mut w = Writer::default();
+            w.i32(body.len() as i32).bytes.extend_from_slice(body);
+            w.bytes
+        };
+        let uri = |uri: &str| {
+            let mut w = Writer::default();
+            w.string("android.net.Uri$StringUri").i32(1);
+            w.string8(Some(uri));
+            w.bytes
+        };
+        let many = |uris: &[&str], kind: i32| {
+            let mut w = Writer::default();
+            w.i32(uris.len() as i32);
+            for one in uris {
+                w.i32(kind).bytes.extend_from_slice(&sized(&uri(one)));
+            }
+            sized(&w.bytes)
+        };
+        let files = |action: &str, entries: &[(&str, i32, &[u8])], flags| Intent {
+            action: Some(action.into()),
+            mime_type: Some("application/json".into()),
+            clip: Some(false),
+            flags,
+            ..send(entries)
+        };
+        const MULTIPLE: &str = "android.intent.action.SEND_MULTIPLE";
+        let (a, b) = ("content://app.files/a.json", "content://app.files/b.json");
+        let one = sized(&uri(a));
+        assert_eq!(
+            files(SEND, &[(STREAM, 4, &one)], 1).host_request(),
+            Some(HostRequest::Share(None, vec![a.into()]))
+        );
+        assert_eq!(
+            files(
+                MULTIPLE,
+                &[(TEXT, 10, &plain("olá")), (STREAM, 11, &many(&[a, b], 4))],
+                1
+            )
+            .host_request(),
+            Some(HostRequest::Share(
+                Some("olá".into()),
+                vec![a.into(), b.into()]
+            ))
+        );
+        for refused in [
+            files(SEND, &[(STREAM, 4, &one)], 0),
+            files(SEND, &[(STREAM, 4, &one)], 2),
+            files(SEND, &[(STREAM, 4, &sized(&uri("file:///etc/passwd")))], 1),
+            files(MULTIPLE, &[(STREAM, 11, &many(&[a, "file:///b"], 4))], 1),
+            files(MULTIPLE, &[(STREAM, 11, &many(&[a], 0))], 1),
+            files(MULTIPLE, &[(STREAM, 11, &many(&[], 4))], 1),
+        ] {
+            assert_eq!(refused.host_request(), None);
+        }
         let create = Intent {
             action: Some("android.intent.action.CREATE_DOCUMENT".into()),
             mime_type: Some("text/plain".into()),

@@ -166,6 +166,18 @@ impl HostClient {
         code: u32,
         parcel: &Parcel,
     ) -> io::Result<Parcel> {
+        self.transact_answering(slot, handle, code, parcel, &mut |_| None)
+    }
+
+    /// `expected` answers the questions that this call leads to.
+    fn transact_answering(
+        &self,
+        slot: u32,
+        handle: u32,
+        code: u32,
+        parcel: &Parcel,
+        expected: &mut dyn FnMut(&Call<'_>) -> Option<Parcel>,
+    ) -> io::Result<Parcel> {
         let flags = if parcel.clear {
             ACCEPT_FDS | super::CLEAR_BUF
         } else {
@@ -181,6 +193,26 @@ impl HostClient {
                     // from this very callee while its outbound ticket is live.
                     // Never re-enter an authority with a borrowed outer call.
                     let oneway = nested.flags & ONE_WAY != 0;
+                    let answer = (!oneway)
+                        .then(|| {
+                            expected(&Call {
+                                node: nested.binder,
+                                pid: nested.pid,
+                                security_context: &nested.security_context,
+                                code: nested.code,
+                                uid: nested.uid,
+                                parcel: &nested.parcel.bytes,
+                                objects: &nested.parcel.offsets,
+                            })
+                        })
+                        .flatten();
+                    if let Some(answer) = answer {
+                        drop(nested.parcel);
+                        self.domain.free_buffer(slot)?;
+                        self.domain
+                            .submit_parcel(self.tid, true, 0, 0, 0, &answer)?;
+                        continue;
+                    }
                     eprintln!(
                         "binder: refused reentrant call code={} oneway={oneway}",
                         nested.code
@@ -345,6 +377,22 @@ impl HostService {
         let client = HostClient::new(domain);
         client.domain.transport_looper_entered()?;
         Ok(Self(client))
+    }
+
+    /// Call a watched binder and wait. `expected` answers the questions that
+    /// the callee asks before it returns; any other is refused.
+    pub(crate) fn ask(
+        &self,
+        handle: u32,
+        code: u32,
+        request: &Parcel,
+        expected: &mut dyn FnMut(&Call<'_>) -> Option<Parcel>,
+    ) -> io::Result<Parcel> {
+        let mut reply = (self.0).transact_answering(HELD_SLOT, handle, code, request, expected)?;
+        // No reference in the reply outlives its buffer.
+        reply.offsets.clear();
+        self.domain().free_buffer(HELD_SLOT)?;
+        Ok(reply)
     }
 
     /// Synchronous void method with an AIDL status and no return objects.

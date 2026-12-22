@@ -245,6 +245,12 @@ impl Documents {
             })
     }
 
+    /// A document of this session that the app shares again.
+    pub(super) fn shared(&mut self, uri: &str) -> io::Result<File> {
+        self.open(uri, "r")
+            .map_err(|_| io::ErrorKind::PermissionDenied.into())
+    }
+
     fn open(&mut self, uri: &str, mode: &str) -> Result<File, Refusal> {
         let (needs, flags) =
             open_mode(mode).ok_or_else(|| Refusal::Exception(2, format!("Bad mode: {mode}")))?;
@@ -645,8 +651,13 @@ impl<A: App> ActivityAuthority<'_, A> {
             START_INTENT_NOT_RESOLVED
         };
         let (panel, kind) = match &asked {
-            HostRequest::Share(text) => {
-                return Ok(match actions.share(text) {
+            HostRequest::Share(text, files) => {
+                let shared = if files.is_empty() {
+                    actions.share(text.as_deref().unwrap_or_default())
+                } else {
+                    self.share_files(text.as_deref(), files)
+                };
+                return Ok(match shared {
                     Ok(true) => {
                         if let Some(request) = wanted {
                             // ChooserActivity ends without a result.
@@ -676,6 +687,25 @@ impl<A: App> ActivityAuthority<'_, A> {
             Ok(false) => START_ABORTED,
             Err(error) => failed(error),
         })
+    }
+
+    /// The window claims the click before anything is copied.
+    fn share_files(&mut self, text: Option<&str>, files: &[String]) -> io::Result<bool> {
+        let Some(actions) = &mut self.start.actions else {
+            return Ok(false);
+        };
+        if !actions.claim_share(files.len())? {
+            return Ok(false);
+        }
+        let folder = self.receive_files(files)?;
+        let Some(actions) = &mut self.start.actions else {
+            return Ok(false);
+        };
+        let shown = actions.share_files(text, folder.path())?;
+        if shown {
+            folder.keep();
+        }
+        Ok(shown)
     }
 
     /// The panel closed. `path` is what the user chose.

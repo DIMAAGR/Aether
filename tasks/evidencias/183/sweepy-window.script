@@ -1,0 +1,27 @@
+# A long press sets and clears the flag. It must survive every window change until the new game.
+wait 2500
+drag 90 260 90 260 700
+wait 600
+snapshot flag
+drag 90 260 90 260 700
+wait 600
+snapshot unflagged
+drag 90 260 90 260 700
+wait 600
+snapshot flag-again
+resize 1080 1200
+wait 800
+snapshot short
+resize 1080 2400
+wait 800
+snapshot back
+blur 1500
+wait 500
+snapshot focus
+minimize 1500
+wait 500
+snapshot docked
+tap 1016 75
+wait 700
+snapshot new-game
+close

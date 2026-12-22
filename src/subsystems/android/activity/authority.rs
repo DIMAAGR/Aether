@@ -82,6 +82,7 @@ mod handoff;
 mod language;
 mod senders;
 mod services;
+mod shared_files;
 mod storage;
 pub(crate) use documents::Documents;
 pub(crate) use grants::known as permission_call;
@@ -180,6 +181,16 @@ pub(crate) trait App {
     }
     /// Call it without waiting.
     fn send(&self, handle: u32, code: u32, parcel: Parcel) -> io::Result<()>;
+    /// Call it and wait, answering only what `expected` knows.
+    fn ask(
+        &self,
+        _handle: u32,
+        _code: u32,
+        _parcel: &Parcel,
+        _expected: &mut dyn FnMut(&Call<'_>) -> Option<Parcel>,
+    ) -> io::Result<Parcel> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
 }
 
 impl App for HostService {
@@ -248,6 +259,16 @@ impl App for HostService {
 
     fn send(&self, handle: u32, code: u32, parcel: Parcel) -> io::Result<()> {
         self.notify_parcel(handle, code, parcel)
+    }
+
+    fn ask(
+        &self,
+        handle: u32,
+        code: u32,
+        parcel: &Parcel,
+        expected: &mut dyn FnMut(&Call<'_>) -> Option<Parcel>,
+    ) -> io::Result<Parcel> {
+        HostService::ask(self, handle, code, parcel, expected)
     }
 }
 
@@ -705,6 +726,9 @@ pub(crate) struct ActivityAuthority<'a, A: App> {
     // Only the attached process can acquire this noReleaseNeeded holder.
     settings_issued: bool,
     providers_published: bool,
+    /// The place in the binding and the binder of each provider the app
+    /// published, to open a file it shares.
+    providers: Vec<(usize, u32)>,
     storage: Option<&'a crate::android::vold::InternalStorage>,
     drain: Option<Drain>,
     // The app receives the translated node in bindApplication.
@@ -789,6 +813,7 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
             window_presented: false,
             settings_issued: false,
             providers_published: false,
+            providers: Vec::new(),
             drain: None,
             storage: None,
             display: None,
@@ -904,6 +929,9 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
             .transpose();
         let clients = self.facades.as_mut().map(Facades::release).transpose();
         self.services.close(self.app);
+        for (_, provider) in std::mem::take(&mut self.providers) {
+            self.app.forget(provider, false)?;
+        }
         self.release_thread(false)?;
         callbacks?;
         clients?;
@@ -1228,6 +1256,12 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
             return Err(denied());
         }
         finish(request)?;
+        for (place, handle) in handles.into_iter().skip(2).enumerate() {
+            self.app
+                .watch(handle)
+                .map_err(|_| Refusal::Exception(EX_ILLEGAL_STATE, "provider unavailable".into()))?;
+            self.providers.push((place, handle));
+        }
         self.providers_published = true;
         Ok(())
     }
@@ -1619,6 +1653,12 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
         }
         if let Some(display) = &mut self.display {
             display.died(cookie);
+        }
+        if let Some(at) = (self.providers.iter()).position(|known| u64::from(known.1) == cookie) {
+            let (_, provider) = self.providers.swap_remove(at);
+            if let Err(error) = self.app.forget(provider, true) {
+                eprintln!("activity-authority: release dead provider failed: {error}");
+            }
         }
         if self
             .thread

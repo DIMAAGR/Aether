@@ -1006,7 +1006,7 @@ impl Authority {
             )
         };
         let mut policy = self.policy.lock().map_err(|_| ErrorKind::Other)?;
-        if parcel.tube.is_some() || parcel.input_channel || parcel.document {
+        if parcel.tube.is_some() || parcel.input_channel || parcel.document || parcel.provided {
             return Err(ErrorKind::PermissionDenied.into());
         }
         use crate::android::activity::authority::{
@@ -1058,6 +1058,13 @@ impl Authority {
         {
             return Err(ErrorKind::PermissionDenied.into());
         }
+        source.provider_file = provider_file(
+            endpoint.principal,
+            target.principal,
+            code,
+            flags,
+            &parcel.bytes,
+        );
         source.window_add = window_add(
             self.hosted_windows,
             endpoint.principal,
@@ -1320,6 +1327,11 @@ impl Authority {
         {
             return Err(std::io::ErrorKind::PermissionDenied.into());
         }
+        // The app hands over a file of its own, and only because the authority
+        // asked its provider to open it.
+        if parcel.provided && (status_reply || !allows_files || !caller.provider_file) {
+            return Err(std::io::ErrorKind::PermissionDenied.into());
+        }
         if parcel.input_channel
             && (status_reply
                 || !allows_files
@@ -1506,6 +1518,57 @@ fn window_peers(
                     SystemUi | ActivityProbe | HomeProbe | VisualProbe(_)
                 )
         }
+    }
+}
+
+/// `IContentProvider.openFile`, from the authority to the app it hosts.
+fn provider_file(
+    sender: FixturePrincipal,
+    receiver: FixturePrincipal,
+    code: u32,
+    flags: u32,
+    bytes: &[u8],
+) -> bool {
+    matches!(sender, FixturePrincipal::HostedActivity(_))
+        && activity_region_peers(receiver, sender)
+        && code == 14
+        && flags & super::parcel::ONE_WAY == 0
+        && super::wire::Reader::new(bytes)
+            .interface("android.content.IContentProvider")
+            .is_ok()
+}
+
+#[test]
+fn only_the_authority_asks_its_own_app_for_a_file() {
+    use FixturePrincipal::*;
+    let mut apps = AdmittedApp::all();
+    let (app, other) = (apps.next().unwrap(), apps.next().unwrap());
+    let named = |name: &str| {
+        let mut w = super::wire::Writer::default();
+        w.interface(name);
+        w.bytes
+    };
+    let ask = named("android.content.IContentProvider");
+    let (host, client) = (HostedActivity(app), VisualProbe(app));
+    assert!(provider_file(host, client, 14, 0x10, &ask));
+    for (sender, receiver, code, flags, bytes) in [
+        (HostedActivity(other), client, 14, 0x10, &ask),
+        (SystemServer, client, 14, 0x10, &ask),
+        (client, host, 14, 0x10, &ask),
+        (client, client, 14, 0x10, &ask),
+        (host, SurfaceFlinger, 14, 0x10, &ask),
+        (host, client, 15, 0x10, &ask),
+        (host, client, 14, 0x11, &ask),
+        (
+            host,
+            client,
+            14,
+            0x10,
+            &named("android.app.IActivityManager"),
+        ),
+        (host, client, 14, 0x10, &Vec::new()),
+    ] {
+        assert!(!provider_file(sender, receiver, code, flags, bytes));
     }
 }
 
@@ -1988,6 +2051,7 @@ fn hosted_generation_reaches_only_the_live_reader_after_fd_policy() {
         ),
         profile_request: false,
         window_add: false,
+        provider_file: false,
         allocate_graphics: false,
         lookup: None,
         capture: None,

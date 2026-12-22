@@ -585,6 +585,8 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
     private var actionSource: DispatchSourceRead?
     /// The first pieces of a text that does not fit in one message.
     private var sharing = ""
+    /// Files that the last click may still share.
+    private var filesDue = 0
     private var toast: NSTextField?
 
     private func observeActions() {
@@ -632,24 +634,28 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         guard !closing, last > 0, !text.isEmpty, let window, window.isKeyWindow,
               NSApp.isActive, window.occlusionState.contains(.visible),
               let view = window.contentView as? AndroidContent else { return false }
-        if kind != 7 && kind != 10 { sharing = "" }
+        if ![7, 10, 14].contains(kind) {
+            sharing = ""
+            filesDue = 0
+        }
         switch kind {
         case 7, 10:
-            guard !sharing.isEmpty || view.consumeClick(), window.attachedSheet == nil else { return false }
+            guard filesDue > 0 || !sharing.isEmpty || view.consumeClick(), window.attachedSheet == nil else { return false }
             sharing += text
             if kind == 10 { return true }
-            let whole = sharing
-            sharing = ""
-            #if AETHER_APP_SCRIPT || AETHER_COUNTER_CLICKS || AETHER_DRAWABLE_EVIDENCE
-            print("share resolved, automation denied characters=\(whole.count)")
-            #else
-            let mouse = view.convert(window.mouseLocationOutsideOfEventStream, from: nil)
-            let place = view.bounds.contains(mouse) ? mouse : NSPoint(x: view.bounds.midX, y: view.bounds.midY)
-            NSSharingServicePicker(items: [whole])
-                .show(relativeTo: NSRect(origin: place, size: NSSize(width: 1, height: 1)), of: view, preferredEdge: .minY)
-            print("share picker shown")
-            #endif
+            filesDue = 0
+            return share([sharing], over: view)
+        case 13:
+            guard let count = Int(text), count > 0, view.consumeClick(), window.attachedSheet == nil else { return false }
+            filesDue = count
             return true
+        case 14:
+            let folder = URL(fileURLWithPath: text, isDirectory: true)
+            guard filesDue > 0, window.attachedSheet == nil, let files = try? FileManager.default
+                .contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+                .sorted(by: { $0.lastPathComponent < $1.lastPathComponent }), files.count == filesDue else { return false }
+            filesDue = 0
+            return share(sharing.isEmpty ? files : [sharing] + files, over: view)
         case 12:
             guard view.consumeClick(), let url = URL(string: "aether-settings://app/" + text),
                   NSWorkspace.shared.urlForApplication(toOpen: url) != nil else { return false }
@@ -738,6 +744,23 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
             return true
         default: return false
         }
+    }
+
+    private func share(_ items: [Any], over view: NSView) -> Bool {
+        sharing = ""
+        #if AETHER_APP_SCRIPT || AETHER_COUNTER_CLICKS || AETHER_DRAWABLE_EVIDENCE
+        let files = items.compactMap { $0 as? URL }
+        let characters = items.compactMap { ($0 as? String)?.count }.reduce(0, +)
+        print("share resolved, automation denied characters=\(characters) files=\(files.map(\.lastPathComponent))")
+        #else
+        guard let window = view.window else { return false }
+        let mouse = view.convert(window.mouseLocationOutsideOfEventStream, from: nil)
+        let place = view.bounds.contains(mouse) ? mouse : NSPoint(x: view.bounds.midX, y: view.bounds.midY)
+        NSSharingServicePicker(items: items)
+            .show(relativeTo: NSRect(origin: place, size: NSSize(width: 1, height: 1)), of: view, preferredEdge: .minY)
+        print("share picker shown")
+        #endif
+        return true
     }
 
     /// The answer goes back to the authority alone: 1 allows and 2 denies.

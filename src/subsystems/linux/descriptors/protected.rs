@@ -615,11 +615,17 @@ mod tests {
                 status_flags: 2,
             },
         );
+        // An app may answer with its reader, never with a writer.
+        assert!(table.private_reader(3).is_some());
+        assert!(table.private_reader(alias).is_some());
+        assert!(table.private_reader(4).is_none());
+        assert!(table.private_reader(42).is_none());
         assert_eq!(table.enable_verity(42), -9);
         assert_eq!(table.enable_verity(alias), -26);
         assert_eq!(table.close(4), 0);
         assert_eq!(table.enable_verity(alias), 0);
         assert_eq!(table.enable_verity(3), -17);
+        assert!(table.private_reader(3).is_none());
         assert!(table.transferable_file(3).is_none());
         assert!(table.mapping_source(alias).is_none());
         assert_eq!(table.private_write(3, b"evil"), -9);

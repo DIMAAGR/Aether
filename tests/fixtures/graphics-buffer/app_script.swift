@@ -26,6 +26,7 @@ private enum Step {
     case front(Int)
     case minimize(Int)
     case fullscreen(Bool)
+    case more
     case close
 }
 
@@ -54,7 +55,9 @@ private func number(_ text: String, below limit: Int) -> Int? {
 /// `minimize MS` (send the window to the Dock and bring it back),
 /// `fullscreen on|off` (the native full screen of the Mac; prints the geometry it reached),
 /// `front MS` (after MS, take the keyboard back from another window, which stays open).
-/// Lines starting with `#` are comments. The last step closes.
+/// `more` (only as the last step: go on with the file named after this script plus `.1`, `.2`...,
+/// which a player writes after looking at a snapshot; it has 20 s, and a missing file fails the script).
+/// Lines starting with `#` are comments. The last step closes or asks for more.
 private func parse(_ text: String, width: Int, height: Int) -> [Step]? {
     var steps: [Step] = []
     var viewportWidth = width, viewportHeight = height
@@ -137,12 +140,18 @@ private func parse(_ text: String, width: Int, height: Int) -> [Step]? {
             steps.append(f[0] == "wait" ? .wait(ms) : .blur(ms))
         case ("close", 1):
             steps.append(.close)
+        case ("more", 1):
+            steps.append(.more)
         default:
             return nil
         }
     }
-    guard (1...256).contains(steps.count), case .close = steps.last! else { return nil }
-    return steps
+    guard (1...256).contains(steps.count) else { return nil }
+    if steps.dropLast().contains(where: { if case .more = $0 { return true }; return false }) { return nil }
+    switch steps.last! {
+    case .close, .more: return steps
+    default: return nil
+    }
 }
 
 // Each recognition level reads on its own. On this host the accurate
@@ -189,6 +198,7 @@ private func read(_ image: CGImage) throws -> String {
 final class AppScript {
     private var steps: [Step] = []
     private var index = 0
+    private var part = 0
     private var started = 0.0
     private var finished = false
     private var buffer: MTLBuffer?
@@ -536,6 +546,10 @@ final class AppScript {
                     }
                 }
                 return
+            case .more:
+                reading = true
+                follow(window, step: step)
+                return
             case .close:
                 finished = true
                 print("script complete steps=\(steps.count) at_ms=\(ms())")
@@ -544,6 +558,26 @@ final class AppScript {
                 return
             }
         }
+    }
+
+    /// The next part of the script, once its author has written it. The step
+    /// deadline still applies.
+    private func follow(_ window: NSWindow, step: Int) {
+        guard !finished else { return }
+        guard let text = try? String(contentsOfFile: "\(CommandLine.arguments[5]).\(part + 1)", encoding: .utf8) else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self, weak window] in
+                guard let self, let window else { return }
+                self.follow(window, step: step)
+            }
+            return
+        }
+        part += 1
+        reading = false
+        guard let next = parse(text, width: size.width, height: size.height) else { fail(window, "malformed part=\(part)"); return }
+        steps += next
+        print("script step=\(step) part=\(part) steps=\(next.count) at_ms=\(ms())")
+        advance(window)
+        run(window)
     }
 
     private func checked(_ window: NSWindow, _ crop: CGImage, _ seen: String, step: Int, text: String, frame: Int64) {

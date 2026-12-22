@@ -587,6 +587,12 @@ fn submit_parcel(
                 parcel.file = Some(std::sync::Arc::new(channel));
             } else {
                 parcel.file = files.binder_file(fd);
+                if parcel.file.is_none() && reply && !domain.is_system_server() {
+                    // The broker lets it through only as the answer to
+                    // `openFile` that the authority of this app asked.
+                    parcel.file = files.private_reader(fd);
+                    parcel.provided = parcel.file.is_some();
+                }
                 if parcel.file.is_none() {
                     eprintln!(
                         "binder: refused descriptor code={code} index={index} reply={reply} bytes={data_size} fd={fd}"
