@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-22 · [AET-149](../../tasks/149-confinamento-hospedado.md) · Closing a covered window while the app draws.** Five covered closings ended in order. The same code without the correction refused the app's frames and blocked it before its pause on the third try (run-20261222-171436.kNnZnIBJ). The admission profile for third-party APKs is now written down in [AET-062](../../tasks/062-admissao-apks-terceiros.md#perfil-admitido).
+
 **2026-12-22 · [AET-050](../../tasks/050-flutter-apk-release.md) · Our own Flutter app runs in release.** A Dart AOT counter opens, counts taps, keeps its state in another window size and opens again. It exposed a drawing defect: large shapes came out inverted in the first frame after a resize. The graphics provider now clears the stencil of each new surface, and a host test covers it.
 
 **2026-12-22 · [AET-135](../../tasks/135-cliente.md) · The Rust launch client also saves CPU in Hybrid.** Five pairs, median 7.55 s of CPU against 7.88 s with the original ART client, and the ranges do not cross. Opening time did not change.

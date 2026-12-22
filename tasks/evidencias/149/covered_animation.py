@@ -8,7 +8,8 @@ left, time out waiting for the app. Whether the app draws between the
 returned frame and the hidden window is a race, so `late_frames` counts it, the corrected closings must reach it at
 least once, and the control repeats up to 8 times until it does. Prints one line per session.
 The environment is prepared by an ordinary opening first. A failed preparation is printed and repeated in a new
-environment, at most twice. No session after it is repeated.
+environment, at most twice. After it only a session that lost the focus to someone using the Mac is printed and
+repeated, at most twice.
 """
 from pathlib import Path
 import re
@@ -33,6 +34,15 @@ out.parent.mkdir(parents=True, exist_ok=True)
 
 
 def session(user, lid_bin, name, cli, cover=True, stuck=False):
+    for turn in range(3):
+        with window(3, 900):
+            late = attempt(user, lid_bin, name + "b" * turn, cli, cover, stuck)
+        if late is not None:
+            return late
+    raise SystemExit(f"{name}: the Mac stayed in use")
+
+
+def attempt(user, lid_bin, name, cli, cover, stuck):
     path = user.path / "covered.script"
     path.write_text(SCRIPT)
     log = out / f"{name}.log"
@@ -51,6 +61,9 @@ def session(user, lid_bin, name, cli, cover=True, stuck=False):
     covered = lid is not None and "covered window=" in lid.stdout.read()
     logs = root / "target/differential" / re.findall(r"activity-[0-9a-f]{32}", log.read_text(errors="replace"))[-1]
     read = lambda n: (logs / n).read_text(errors="replace")
+    if "script failure=focus" in read("preview.stdout"):
+        print(f"{name} exit={code} someone used the Mac, repeated evidence={logs.name}", flush=True)
+        return None
     compositor = read("authority.stderr")
     returned, refused = compositor.count("covered layer="), compositor.count("cached drawing rejected")
     interval = re.split(r"hidden_by_policy=true", compositor.partition("covered layer=")[2])[0]
@@ -72,13 +85,13 @@ def session(user, lid_bin, name, cli, cover=True, stuck=False):
     return late
 
 
-with campaign.home(out) as user, window(3, 900):
+with campaign.home(out) as user:
     lid_bin = user.path / "lid"
     subprocess.run(["xcrun", "swiftc", "-parse-as-library", root / "tasks/evidencias/172/lid.swift", "-o", lid_bin],
                    check=True)
     for turn in range(3):
         environment = f"lab{turn}"
-        with open(out / f"prepare-{turn}.log", "w") as file:
+        with window(3, 900), open(out / f"prepare-{turn}.log", "w") as file:
             code = subprocess.run(
                 [new, "run", campaign.COUNTER, "--env", environment, "--regime", "systemserver", "-l", "--hold", "1"],
                 cwd=root, env=user.env, stdin=subprocess.DEVNULL, stdout=file, stderr=subprocess.STDOUT,

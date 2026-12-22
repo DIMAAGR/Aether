@@ -17,7 +17,22 @@ Avaliar a abertura do recorte público depois de demonstrar isolamento efetivo n
 
 - [x] Verificar integridade dos artefatos, perfil de recursos, diagnóstico de incompatibilidade e isolamento efetivo nas fixtures de segurança.
 - [x] Containers AET de terceiros instalados antes desta tarefa continuam com a execução bloqueada até a admissão ([ADR 009](../docs/decisions/decisoes.md#adr-009--container-de-aplicativo-aet-e-integração-com-o-host)).
-- [ ] Documentar o perfil admitido, evidência e restrições de suporte na matriz antes de declarar a capacidade.
+- [x] Documentar o perfil admitido, evidência e restrições de suporte na matriz antes de declarar a capacidade. [Perfil admitido](#perfil-admitido)
+
+## Perfil admitido
+
+Regras de `static_profile`, `install_profile` e `visual_profile`, lidas do código em 22/12/2026. Valem para instalar e são conferidas de novo ao abrir.
+
+| Item | Aceito | Recusado |
+| --- | --- | --- |
+| Pacote | Um APK, `versionCode` positivo, nome de até 230 caracteres | Nomes `android.*`, `com.android.*` e `dev.aether.*` |
+| Assinatura | v2 ou v3, um signatário, sem rotação de chave | Só v1, vários signatários, chave rotacionada |
+| SDK | `minSdk` até 35 e `targetSdk` a partir de 28 | `targetSdk` 27 ou menor, como o Music `com.ishacker.android.music` |
+| Entrada | Activity `MAIN`/`LAUNCHER` habilitada, direta ou por alias | Launcher ausente, desabilitado ou alias sem alvo |
+| Processos | Tudo no processo principal | `android:process` próprio e `sharedUserId` |
+| Código nativo | Nenhum ou `arm64-v8a` | Só ABIs de 32 bits ou x86 |
+
+Passar no perfil permite tentar abrir. Não significa que o app funciona: a situação de cada um fica na própria linha da [matriz](../docs/compatibility/matriz.md).
 
 ## Ampliação da instalação (20/12/2026)
 
