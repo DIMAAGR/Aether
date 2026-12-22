@@ -94,6 +94,24 @@ impl Intent {
         Ok(intent)
     }
 
+    /// A page of the system settings about the calling app itself.
+    pub(crate) fn asks_own_settings(&self, data: Option<&str>, package: &str) -> bool {
+        match self.action.as_deref() {
+            Some("android.settings.APPLICATION_DETAILS_SETTINGS") => {
+                data.and_then(|uri| uri.strip_prefix("package:")) == Some(package)
+            }
+            Some("android.settings.APP_NOTIFICATION_SETTINGS") => (self.extras.as_ref())
+                .and_then(|extras| extras.entries().ok())
+                .is_some_and(|extras| {
+                    extras.iter().any(|(key, value)| {
+                        key == "android.provider.extra.APP_PACKAGE"
+                            && matches!(value, bundle::Extra::Text(text) if text == package)
+                    })
+                }),
+            _ => false,
+        }
+    }
+
     /// The operation of the system this implicit intent asks for, when the
     /// Mac has one. A target application, a file or a styled text has none.
     pub(crate) fn host_request(&self) -> Option<HostRequest> {
@@ -301,6 +319,41 @@ impl Intent {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_page_of_the_calling_app_opens_the_settings() {
+        let own = |action: &str, data: Option<&str>, extra: Option<&str>| {
+            let intent = Intent {
+                action: Some(format!("android.settings.{action}")),
+                extras: extra.map(|package| {
+                    let key = "android.provider.extra.APP_PACKAGE";
+                    let mut w = Writer::default();
+                    w.i32(1).string(key).i32(0).string(package);
+                    let mut whole = Writer::default();
+                    whole.i32(w.bytes.len() as i32).i32(0x4c44_4e42);
+                    whole.bytes.extend(w.bytes);
+                    bundle::PrivateExtras::read(&mut Reader::new(&whole.bytes))
+                        .unwrap()
+                        .unwrap()
+                }),
+                ..Default::default()
+            };
+            intent.asks_own_settings(data, "dev.app")
+        };
+        let details = "APPLICATION_DETAILS_SETTINGS";
+        assert!(own(details, Some("package:dev.app"), None));
+        assert!(own("APP_NOTIFICATION_SETTINGS", None, Some("dev.app")));
+        for (action, data, extra) in [
+            (details, Some("package:dev.other"), None),
+            (details, Some("dev.app"), None),
+            (details, None, None),
+            ("APP_NOTIFICATION_SETTINGS", None, Some("dev.other")),
+            ("APP_NOTIFICATION_SETTINGS", None, None),
+            ("WIFI_SETTINGS", Some("package:dev.app"), None),
+        ] {
+            assert!(!own(action, data, extra), "{action} {data:?} {extra:?}");
+        }
+    }
 
     #[test]
     fn private_extras_preserve_the_bundle_only_on_the_relay_path() {

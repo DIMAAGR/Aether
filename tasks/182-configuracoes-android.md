@@ -51,7 +51,7 @@ Diferenças deliberadas em relação ao desenho:
 - "Limited access" aparece no menu de Photos and Videos, desabilitado. Depende de seletor e de concessão por item ([AET-174](174-documentos-grants.md)). "Edit Selection…" fica fora.
 - "Ask the first time an app requests access" aparece desligada e desabilitada, porque o Aether não mostra pedidos.
 - "Android 15 runtime", pela referência do projeto.
-- "Applies the next time an app opens" aparece em toda tela com escolha, com o que ainda não existe por trás dela.
+- "Open apps keep what they already have" aparece em toda tela com escolha, com o que ainda não existe por trás dela.
 
 As categorias seguem o `PermissionMapping.kt` do PermissionController, já que o manifesto da plataforma deixa o grupo indefinido. A tabela foi escrita por leitura e conhecimento do contrato, sem teste diferencial. Permissão fora da tabela aparece com o nome completo em Other Permissions.
 
@@ -84,14 +84,30 @@ android.permission.READ_MEDIA_VIDEO deny
 - Permitir só parte de um grupo é possível pela CLI, não pela janela, que grava a categoria inteira. Com `READ_MEDIA_*` permitidas e `ACCESS_MEDIA_LOCATION` não, o Gallery repete o pedido sem parar. O Android concede em silêncio o restante de um grupo já permitido, por contrato conhecido e sem teste diferencial. Resolver junto do aviso.
 - Vale somente no QuickCore, único regime dos APKs externos. No SystemServer e no Hybrid quem decide é o PackageManager do convidado, e o registro não é lido.
 
-**Falta.** Os itens abaixo mudam `display/*`, em edição na AET-172, ou dependem de decisão.
+**Plano da segunda parte (22 dez 2026).** O aviso não precisa de `display/*`: usa o canal privado entre o Core e a janela (`window_actions`), que já serve o idioma e os painéis de arquivo. Regras lidas no AOSP `android-15.0.0_r1` (`GrantPermissionsViewModel`, `PermissionMapping`, `*GrantBehavior`, `PermissionService`).
 
-1. **Mostrar o aviso** quando a permissão nunca foi decidida, no processo do host dono da janela, com nome e ícone do APK. O worker convidado não desenha, não responde e não grava. Gravar com `Decisions::update`. Fechar sem escolher responde negado e não grava. Hoje a resposta é negada, sem aviso.
-2. **"Go to Settings".** Reconhecer `android.settings.APPLICATION_DETAILS_SETTINGS` com `package:` do próprio app, e `APP_NOTIFICATION_SETTINGS`. O host abre `aether-settings://app/<pacote>`, que o app já entende. O endereço só navega e não altera escolha.
-3. **Mudança com o app aberto.** Observar o registro por kqueue no Core. No Android, revogar encerra o processo do app. Definir e provar o equivalente. Hoje a sessão mantém o acesso com que abriu, e o app de configurações diz isso.
-4. **Garantia real.** Uma concessão só vale para capacidade que o Aether oferece. Câmera, microfone e localização continuam dependendo de AET-178 e AET-179, e também da permissão do macOS. Fotos, vídeos e contatos dependem de um provider que a sessão não tem.
+| Parte | Dono | Comportamento |
+| --- | --- | --- |
+| Pedido | `permissions/requests.rs` | Um aviso por grupo. Grupo já permitido concede o resto sem perguntar. Negada em definitivo, já concedida ou não pedida pelo APK não gera aviso |
+| Duas negativas | `permissions/decisions.rs` | A primeira grava `deny-once` e o app pode pedir de novo. A segunda grava `deny`. "Não permitir" no Settings grava `deny` |
+| Aviso | `window_actions.rs`, `android_window.swift` | Folha sobre a janela, com nome e ícone do app, "Permitir" e "Não permitir", sem botão padrão no Return. Espera a Activity que pediu aparecer. O worker convidado não desenha, não responde e não grava |
+| Resposta | `authority/grants.rs` | `onRequestPermissionsResult` na Activity que pediu, depois da última resposta. Sem resposta, vale o estado atual e nada é gravado |
+| Sessão viva | `authority/grants.rs` | `checkPermission` relê o registro quando a permissão de runtime ainda não vale. Permitir no Settings vale com o app aberto. Negar só vale na próxima abertura, porque o Android encerraria o processo |
+| `permissionmgr` | `authority/grants.rs` | `shouldShowRequestPermissionRationale` e `checkPermission` do próprio pacote. O resto é recusado |
+| Notificações | `facades/channels.rs` | `areNotificationsEnabled` segue `POST_NOTIFICATIONS`. A publicação é aceita e **não aparece no Mac** |
+| "Go to Settings" | `handoff.rs`, `android_window.swift` | `APPLICATION_DETAILS_SETTINGS` e `APP_NOTIFICATION_SETTINGS` do próprio app abrem `aether-settings://app/<pacote>` |
 
-**Questões abertas.** `shouldShowRequestPermissionRationale` depende de distinguir a primeira negação da definitiva, e o registro v1 guarda só a resposta. A chave "Ask the first time" precisa de semântica própria, pois o Android não tem equivalente global.
+Controles negativos: permissão que o APK não pede, grupo negado em definitivo, janela que recusa, resposta malformada, Activity que saiu antes da resposta, registro danificado, pacote alheio em Settings e em `permissionmgr`.
+
+**Falta.**
+
+1. **Revogar com o app aberto.** Definir e provar o equivalente ao encerramento do processo.
+2. **Segundo plano.** `ACCESS_BACKGROUND_LOCATION` e equivalentes não geram aviso. O Android manda o usuário para as configurações.
+3. **Garantia real.** Uma concessão só vale para capacidade que o Aether oferece. Câmera, microfone e localização dependem de AET-178 e AET-179 e da permissão do macOS. Fotos, vídeos e contatos dependem de um provider, e notificações, de uma apresentação no Mac. O aviso diz isso.
+4. **Voltar do Settings não refaz `onResume`.** O app só percebe a mudança quando consulta de novo.
+5. **Alvo abaixo de 33.** O Android pergunta sobre notificações quando o app cria um canal. O Aether não pergunta.
+
+**Questão aberta.** A chave "Ask the first time" precisa de semântica própria, pois o Android não tem equivalente global.
 
 ## Subtarefas
 
@@ -100,7 +116,9 @@ android.permission.READ_MEDIA_VIDEO deny
 - [x] Janela com barra lateral, busca, voltar e avançar, claro e escuro
 - [x] Privacy & Security por categoria e por app, com escolha persistida
 - [x] Escolhas aplicadas na abertura do app no QuickCore
-- [ ] Aviso de permitir ou negar, "Go to Settings" e mudança com o app aberto
+- [x] Aviso de permitir ou negar e resposta ao app, provados com o Fossify Clock
+- [ ] Negar duas vezes, reabertura e "Go to Settings" em app real
+- [ ] Revogação com o app aberto
 - [ ] Limited access com seleção de itens
 - [ ] Distribuição do app fora do checkout
 
@@ -130,6 +148,15 @@ python3 tasks/evidencias/182/link.py target/release/aether <gallery.apk> 3 <perm
 ```
 
 ## Resultado
+
+**22/12/2026, aviso dentro do app, sobre d189a445 (build 112).**
+
+- Fossify Clock real, em HOME temporário, com a CLI de auditoria e [roteiro](evidencias/182/clock.script): iniciar o cronômetro pede `POST_NOTIFICATIONS`, a folha aparece, a resposta "Permitir" volta ao app como 1 de 1 e o [cronômetro anda](evidencias/182/telas/clock-running.png) (1,7 s e depois 3,3 s). Sem falha fatal. [Saída](evidencias/182/clock-allow.txt).
+- Biblioteca com `keystore`: 971 aprovados e 22 ignorados. Clippy com `-D warnings` limpo com `keystore`, incluindo testes. Os controles negativos do plano estão em testes unitários.
+- **Bloqueado, sem resultado:** negar duas vezes ([roteiro](evidencias/182/clock-deny.script)) e reabrir sem novo aviso ([roteiro](evidencias/182/clock-again.script)) no app real. Um diálogo do próprio macOS ficou na frente e tirou o foco em oito tentativas, antes de qualquer aviso.
+- **Não verificado:** a folha vista por uma pessoa (a auditoria responde sozinha em 0,25 s), "Go to Settings" em app real, temporizador, alarme e os outros apps da coorte.
+- O build sem `keystore` não compila em d189a445, por `package/manifest.rs` e `properties/mod.rs`, que esta entrega não altera.
+- M00 e regressão integral não rodaram (ADR 075).
 
 **21/12/2026, ligação com a sessão, sobre 1674d9b0 (build 109).**
 

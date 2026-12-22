@@ -12,7 +12,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 TARGET = ROOT / "target"
-EFFECT = "Applies the next time an app opens"
+EFFECT = "Open apps keep what they already have"
 
 
 class Window:

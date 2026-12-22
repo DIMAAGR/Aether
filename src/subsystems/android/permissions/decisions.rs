@@ -27,7 +27,10 @@ const LOCK_PAUSE: Duration = Duration::from_millis(25);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Decision {
     Allow,
+    /// Final: the app no longer gets to ask.
     Deny,
+    /// Refused in a prompt for the first time. The app may ask once more.
+    DenyOnce,
 }
 
 impl Decision {
@@ -35,11 +38,20 @@ impl Decision {
         match self {
             Self::Allow => "allow",
             Self::Deny => "deny",
+            Self::DenyOnce => "deny-once",
+        }
+    }
+
+    /// What the user answered, without how many times.
+    pub fn answer(self) -> &'static str {
+        match self {
+            Self::DenyOnce => Self::Deny.name(),
+            other => other.name(),
         }
     }
 
     fn parse(name: &str) -> Option<Self> {
-        [Self::Allow, Self::Deny]
+        [Self::Allow, Self::Deny, Self::DenyOnce]
             .into_iter()
             .find(|decision| decision.name() == name)
     }
@@ -94,7 +106,7 @@ impl Decisions {
     }
 
     #[cfg(test)]
-    pub(super) fn of(choices: &[(&str, Decision)]) -> Self {
+    pub(crate) fn of(choices: &[(&str, Decision)]) -> Self {
         Self(
             choices
                 .iter()
@@ -254,6 +266,7 @@ mod tests {
             format!("{head}{CAMERA} allow\n\n"),
             format!("{head}{CAMERA} granted\n"),
             format!("{head}{CAMERA} Allow\n"),
+            format!("{head}{CAMERA} deny-twice\n"),
             format!("{head}{CAMERA}  allow\n"),
             format!("{head}{CAMERA} allow\r\n"),
             format!("{head}{CAMERA} deny\n{CAMERA} allow\n"),

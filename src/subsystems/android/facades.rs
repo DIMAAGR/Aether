@@ -21,7 +21,8 @@
 //! - `vibrator_manager`: virtual key feedback has no actuator on this profile.
 //! - `clipboard`: the clip of this session. The host clipboard is not granted.
 //! - `notification`: display or cancel a foreground text toast, and keep the
-//!   channels of the app. Its notifications are off.
+//!   channels of the app. `POST_NOTIFICATIONS` turns its notifications on,
+//!   and the Mac still shows none.
 //! - `appops`: the initial r1 mode of each op, for the app itself.
 //! - `jobscheduler`: no job is accepted, pending or run.
 //! - `shortcut`: no launcher shows or pins a shortcut, so none is kept.
@@ -102,6 +103,9 @@ const THERMAL_NODE: u64 = ACCESSIBILITY_NODE + 16;
 const SHORTCUT_NODE: u64 = ACCESSIBILITY_NODE + 17;
 /// Answered by the documents of the activity authority.
 pub(crate) const URI_GRANTS_NODE: u64 = ACCESSIBILITY_NODE + 18;
+/// Answered by the permission requests of the activity authority.
+pub(crate) const PERMISSION_MANAGER_NODE: u64 = ACCESSIBILITY_NODE + 24;
+pub(crate) const PERMISSION_MANAGER: &str = "android.permission.IPermissionManager";
 pub(crate) const URI_GRANTS: &str = "android.app.IUriGrantsManager";
 // All are local objects. Publication creates neither a network nor
 // an input method. Non-default settings remove only the affected offer.
@@ -175,6 +179,7 @@ impl Profile {
             ("thermalservice", THERMAL_NODE),
             ("shortcut", SHORTCUT_NODE),
             ("uri_grants", URI_GRANTS_NODE),
+            ("permissionmgr", PERMISSION_MANAGER_NODE),
         ]
         .into_iter()
         .filter(move |&(_, node)| self.supports(node))
@@ -199,7 +204,8 @@ impl Profile {
             | DEVICE_IDLE_NODE
             | THERMAL_NODE
             | SHORTCUT_NODE
-            | URI_GRANTS_NODE => true,
+            | URI_GRANTS_NODE
+            | PERMISSION_MANAGER_NODE => true,
             VOICE_INTERACTION_NODE => !self.voice_selected,
             _ => false,
         }
@@ -351,6 +357,7 @@ fn descriptor(node: u64) -> Option<&'static str> {
         THERMAL_NODE => Some(power::THERMAL_DESCRIPTOR),
         SHORTCUT_NODE => Some(shortcuts::DESCRIPTOR),
         URI_GRANTS_NODE => Some(URI_GRANTS),
+        PERMISSION_MANAGER_NODE => Some(PERMISSION_MANAGER),
         _ => None,
     }
 }
@@ -393,6 +400,11 @@ impl<'a, A: App> Facades<'a, A> {
         self.exact_alarms = exact_alarms;
         self.wake_lock = wake_lock;
         self
+    }
+
+    /// `areNotificationsEnabled`, which follows a live permission.
+    pub(crate) fn allow_notifications(&mut self, allowed: bool) {
+        self.channels.allowed = allowed;
     }
 
     pub(crate) fn release(&mut self) -> io::Result<()> {
@@ -853,6 +865,7 @@ impl<'a, A: App> Facades<'a, A> {
             CLIPBOARD_NODE => clipboard::known(code),
             SHORTCUT_NODE => shortcuts::known(code),
             URI_GRANTS_NODE => (1..=7).contains(&code),
+            PERMISSION_MANAGER_NODE => super::activity::authority::permission_call(code),
             _ => false,
         };
         if self.profile.supports(node) && (known || matches!(code, PING | INTERFACE)) {

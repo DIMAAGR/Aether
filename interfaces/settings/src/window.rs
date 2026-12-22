@@ -21,7 +21,7 @@ use std::{
 };
 
 const MARK: &[u8] = include_bytes!("../../../assets/brand/aether-mark.png");
-const EFFECT: &str = "An open app keeps the access it started with. Allowing access doesn't connect your Mac's photos, contacts, camera, microphone or location yet.";
+const EFFECT: &str = "An open app gets new access as soon as it asks again, and loses access when you reopen it. Allowing access doesn't connect your Mac's photos, contacts, camera, microphone, location or notifications yet.";
 
 const SEPARATE: &str = "This copy of Aether Settings saves your choices, but the apps installed on this Mac open with another Aether build. They follow the choices once that build is updated.";
 
@@ -716,7 +716,7 @@ impl Controller {
             (
                 "info.circle.fill",
                 0x007AFF,
-                "Applies the next time an app opens",
+                "Open apps keep what they already have",
                 EFFECT,
             )
         };

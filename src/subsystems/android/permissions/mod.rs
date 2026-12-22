@@ -6,10 +6,10 @@
 //! Only what the reference decides for an admitted app is modelled: a
 //! package that is not on a system partition, not signed with the platform
 //! key and installed fresh for user 0. Runtime (`dangerous`) permissions are
-//! requested at install and granted only by `apply`, from the choices the
-//! user recorded (AET-182). There is no prompt inside a session (G7.6). A
-//! question the authority cannot answer faithfully is an error, never a
-//! guessed grant or denial.
+//! requested at install and granted only by the user, through a recorded
+//! choice or the answer to a prompt (`requests`, AET-182). A question the
+//! authority cannot answer faithfully is an error, never a guessed grant or
+//! denial.
 #![cfg_attr(
     not(any(test, feature = "keystore")),
     expect(
@@ -17,6 +17,7 @@
         reason = "composed by the QuickCore regime (AET-169 G12); remove when it lands"
     )
 )]
+use crate::subsystems::android::admission::package_name;
 use crate::subsystems::android::package::{
     Manifest, app_info,
     permission_decl::{
@@ -30,8 +31,8 @@ use std::{
     io::{self, ErrorKind},
 };
 
-#[cfg(any(test, feature = "keystore"))]
 pub(crate) mod decisions;
+pub(crate) mod requests;
 
 pub(crate) const PERMISSION_GRANTED: i32 = 0;
 pub(crate) const PERMISSION_DENIED: i32 = -1;
@@ -70,6 +71,9 @@ struct AppState {
     /// Requested runtime permissions. The ones the user allowed are also in
     /// `granted`.
     runtime: BTreeSet<String>,
+    /// Refused by the user, and whether that is final (`USER_FIXED`).
+    denied: BTreeMap<String, bool>,
+    target_sdk: i32,
 }
 
 #[derive(Default)]
@@ -145,6 +149,7 @@ impl Permissions {
         let definitions = permission_decl::definitions(manifest)?;
         let mut state = AppState {
             package: manifest.package.clone(),
+            target_sdk,
             ..AppState::default()
         };
         for request in requested {
@@ -206,30 +211,6 @@ impl Permissions {
             .get(&app_id)
             .into_iter()
             .flat_map(|app| app.runtime.iter().map(String::as_str))
-    }
-
-    /// Grant what the user allowed, among the runtime permissions the
-    /// installed app requests. A denial and a permission never decided both
-    /// stay ungranted. A choice never reaches another kind of permission.
-    /// Returns how many permissions it granted.
-    #[cfg(any(test, feature = "keystore"))]
-    pub(crate) fn apply(
-        &mut self,
-        app_id: u32,
-        choices: &decisions::Decisions,
-    ) -> io::Result<usize> {
-        let Some(app) = self.apps.get_mut(&app_id) else {
-            return Err(unsupported(format!("choices for app id {app_id}")));
-        };
-        let allowed: Vec<_> = app
-            .runtime
-            .iter()
-            .filter(|name| choices.get(name) == Some(decisions::Decision::Allow))
-            .cloned()
-            .collect();
-        let count = allowed.len();
-        app.granted.extend(allowed);
-        Ok(count)
     }
 
     /// `IActivityManager.checkPermission` and `checkPermissionForDevice`,

@@ -155,7 +155,7 @@ pub(super) struct Installed<'a> {
     pub(super) store: &'a Path,
     pub(super) hold: super::Window<'a>,
     /// What the user answered about the runtime permissions (AET-182).
-    pub(super) choices: Decisions,
+    pub(super) choices: (Decisions, crate::android::activity::authority::UserChoices),
 }
 
 /// A launch plan is not a first use. Only the authorized release of the
@@ -284,7 +284,7 @@ pub(super) fn quickcore(
             Ok(splits)
         })
         .map_err(|e| io::Error::new(e.kind(), format!("quickcore · permissões do pacote: {e}")))?;
-    // Fixed for the whole session: a choice made later waits for the next one.
+    let (choices, user_choices) = choices;
     let allowed = permissions.apply(uid, &choices)?;
     if matches!(logs, LaunchLogs::Full | LaunchLogs::Terminal) {
         println!(
@@ -371,6 +371,7 @@ pub(super) fn quickcore(
     .map_err(|e| io::Error::new(e.kind(), format!("quickcore · vínculo e lançamento: {e}")))?;
     let mut launch = super::app_worker::DirectLaunch::new(initial, code, lease, owner, data)?;
     launch.languages = languages;
+    launch.user_choices = user_choices;
     launch.documents = super::app_documents::prepare(lease, store, owner, app)?;
     launch.record = hold.record();
     if matches!(logs, LaunchLogs::Full | LaunchLogs::Terminal) {

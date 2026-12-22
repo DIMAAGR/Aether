@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-22 · [AET-182](../../tasks/182-configuracoes-android.md#resultado) · Apps can ask for permission.** `requestPermissions` now shows a Mac sheet, records the answer and returns it to the Activity that asked, and the live session follows it. With it allowed, the Fossify Clock stopwatch starts and runs. The library suite passed 971 tests with 22 ignored. The double refusal and reopening flows were blocked by a macOS dialog that held the focus, and "Go to Settings" was not tried in a real app. Android notifications are accepted but not shown on the Mac. M00 and the full regression did not run.
+
 ### AET-172 batch 9, partial (22 Dec 2026)
 
 Fossify Clock and OpenCalculator now open in QuickCore, and Currencies survives closing its menu and reports a missing connection instead of a missing permission. The suite passed 1056 tests with 24 ignored. Unitto's converter and the new alarm and timer screens of Fossify Clock still end the session. [Task and evidence](../../tasks/172-navegacao-local.md)

@@ -1,15 +1,18 @@
 //! What each installed app asks of the user and what the user answered
 //! (AET-182). The requests come from the stored APK, through the same registry
-//! and platform rules a QuickCore session composes. The next QuickCore opening
-//! reads the recorded answers. Recording one changes no running session.
+//! and platform rules a QuickCore session composes. A QuickCore opening reads the
+//! recorded answers, and so does a running one when the app asks again.
 use super::*;
 use crate::android::{
+    activity::authority::{ChoiceStore, UserChoices},
     package::{self, Inventory},
     permissions::{
         Permissions,
         decisions::{Decision, Decisions},
     },
 };
+
+use std::sync::Arc;
 
 /// Any ordinary app ID: the registry lives for one query and holds one app.
 const QUERY_APP_ID: u32 = 10_000;
@@ -63,23 +66,40 @@ fn describe(name: &str, icons: bool) -> io::Result<AppPermissions> {
     })
 }
 
-/// The recorded answers a new session of an installed app starts with. A record
-/// that cannot be read leaves every runtime permission denied, and the opening
-/// says so. Closing the app over a damaged file would help nobody.
-pub(super) fn session_choices(app: AdmittedApp) -> Decisions {
-    let choices = has_container(app).and_then(|container| {
+/// The recorded answers a new session of an installed app starts with, and the
+/// record itself for what the user answers later. A record that cannot be read
+/// leaves every runtime permission denied, and the opening says so. The answers
+/// of that session are not saved. Closing the app over a damaged file would
+/// help nobody.
+pub(in crate::core::app::activity) fn session_choices(
+    app: AdmittedApp,
+) -> (Decisions, UserChoices) {
+    let name = container::launcher_name(app)
+        .and_then(|name| name.strip_suffix(".app").map(str::to_owned))
+        .unwrap_or_else(|| app.package().to_owned());
+    let opened = has_container(app).and_then(|container| {
         if !container {
-            return Ok(Decisions::default());
+            return Ok((Decisions::default(), None));
         }
-        Decisions::load(&container::checked_directory(app)?, app.package())
+        let dir = Arc::new(container::checked_directory(app)?);
+        let choices = Decisions::load(&dir, app.package())?;
+        let record = dir.clone();
+        let store = ChoiceStore {
+            load: Box::new(move || Decisions::load(&dir, app.package())),
+            save: Box::new(move |names, decision| {
+                Decisions::update(&record, app.package(), names, Some(decision)).map(drop)
+            }),
+        };
+        Ok((choices, Some(store)))
     });
-    choices.unwrap_or_else(|error| {
+    let (choices, store) = opened.unwrap_or_else(|error| {
         eprintln!(
             "{} · escolhas de permissão ilegíveis, tudo negado nesta sessão: {error}",
             app.package()
         );
-        Decisions::default()
-    })
+        (Decisions::default(), None)
+    });
+    (choices, UserChoices { name, store })
 }
 
 /// Every `.aet` installation by package name. A damaged one reports its error

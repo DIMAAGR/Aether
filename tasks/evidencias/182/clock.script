@@ -1,0 +1,11 @@
+wait 4000
+snapshot first
+tap 675 2310
+wait 1500
+snapshot stopwatch
+tap 540 2050
+wait 2500
+snapshot started
+wait 1500
+snapshot running
+close

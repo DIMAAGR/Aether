@@ -1,15 +1,12 @@
 //! An initial, finishing handoff or a private, same-process visit
 //! with a bounded stack of stopped callers. No Activity token is recycled.
+use super::grants::{NAMES, REQUEST_PERMISSIONS};
 use super::*;
-use crate::android::binder::bundle::PrivateExtras;
 use crate::android::{activity::transaction::ActivityResult, package::app_info::FLAG_NO_HISTORY};
 
 pub(super) const NEXT: u64 = MOUNT_NODE + 1;
 /// `Activity.REQUEST_PERMISSIONS_WHO_PREFIX`.
-const REQUEST_PERMISSIONS: &str = "android.content.pm.action.REQUEST_PERMISSIONS";
-const PERMISSION_NAMES: &str = "android.content.pm.extra.REQUEST_PERMISSIONS_NAMES";
 const PERMISSION_DEVICE: &str = "android.content.pm.extra.REQUEST_PERMISSIONS_DEVICE_ID";
-const PERMISSION_RESULTS: &str = "android.content.pm.extra.REQUEST_PERMISSIONS_RESULTS";
 const PERMISSIONS_WHO: &str = "@android:requestPermissions:";
 
 #[derive(PartialEq)]
@@ -147,6 +144,8 @@ enum Destination {
     Private(Box<LaunchActivity>, Option<i32>),
     Web(String),
     Languages,
+    /// The page of this app in Aether Settings.
+    Settings(Option<i32>),
     /// `Activity.requestPermissions`: the request code, `resultWho` and the
     /// permission names.
     Permissions(i32, String, Vec<String>),
@@ -174,48 +173,26 @@ impl<A: App> ActivityAuthority<'_, A> {
         if !matches!(self.state, State::Resumed | State::Pausing) {
             return Err(out_of_order(self.state));
         }
-        let destination = match self.destination(call, request)? {
-            // The session has no prompt and grants nothing at run time. That is
-            // a permission fixed by policy, which the r1 PermissionController
-            // answers at once with the current state. The Activity on top does
-            // not change, not even in a transition.
-            Destination::Permissions(request, who, names) => {
-                let uid = call.uid;
-                let states = names
-                    .iter()
-                    .map(|name| self.start.permissions.check(Some(name), uid, 0, uid))
-                    .collect::<io::Result<Vec<_>>>()
-                    .map_err(|_| unanswered("permission outside the admitted profile"))?;
-                eprintln!(
-                    "activity-authority: permission request without a prompt, granted {} of {}",
-                    states.iter().filter(|state| **state == 0).count(),
-                    names.len()
-                );
-                let answer = Intent {
-                    action: Some(REQUEST_PERMISSIONS.into()),
-                    content_user_hint: -2,
-                    extras: Some(PrivateExtras::answers(
-                        (PERMISSION_NAMES, &names),
-                        (PERMISSION_RESULTS, &states),
-                    )),
-                    ..Default::default()
-                };
-                let token = Token::Node(self.handoff.node());
-                self.schedule(&[Item::Result {
-                    token,
-                    result: ActivityResult {
-                        who: Some(who),
-                        request,
-                        code: -1, // RESULT_OK
-                        data: Some(Box::new(answer)),
-                    },
-                }])?;
-                return Ok(0);
+        let (launch, wanted) = match self.destination(call, request)? {
+            Destination::Permissions(code, who, names) => {
+                return self.request_permissions(code, who, names);
             }
-            destination => destination,
-        };
-        let (launch, wanted) = match destination {
-            Destination::Permissions(..) => return Err(denied()),
+            Destination::Settings(wanted) => {
+                let token = self.token();
+                let shown = (self.start.actions.as_mut())
+                    .map(|actions| actions.open_settings(&self.start.bind.package_name));
+                return Ok(match shown {
+                    Some(Ok(true)) => {
+                        if let Some(request) = wanted {
+                            // The settings of r1 end without a result.
+                            self.deliver(token, request, 0, None)?;
+                        }
+                        0
+                    }
+                    Some(Ok(false)) => START_ABORTED,
+                    _ => START_INTENT_NOT_RESOLVED,
+                });
+            }
             Destination::Unresolved(code) => {
                 eprintln!("activity-authority: no Activity for the intent, start={code}");
                 return Ok(code);
@@ -362,6 +339,11 @@ impl<A: App> ActivityAuthority<'_, A> {
     }
 
     /// Whether `token` is a live Activity under the top one.
+    /// On top or below it, and not on its way out.
+    pub(super) fn lives(&self, token: Token) -> bool {
+        matches!(token, Token::Node(node) if node == self.handoff.node() || self.covered(node))
+    }
+
     fn covered(&self, token: u64) -> bool {
         matches!(self.handoff, Handoff::Visiting { parent, .. } if parent == token)
             || self.ancestors.iter().any(|(live, ..)| *live == token)
@@ -558,12 +540,17 @@ impl<A: App> ActivityAuthority<'_, A> {
                 Some(code) if data.is_none() && intent.component.is_none() && intent.flags == 0 => {
                     let names = (intent.extras.as_ref())
                         .ok_or_else(denied)?
-                        .strings(PERMISSION_NAMES, (PERMISSION_DEVICE, 0))
+                        .strings(NAMES, (PERMISSION_DEVICE, 0))
                         .map_err(malformed)?;
                     Ok(Destination::Permissions(code, who, names))
                 }
                 _ => Err(denied()),
             };
+        }
+        if intent.component.is_none()
+            && intent.asks_own_settings(data.as_deref(), &bind.package_name)
+        {
+            return Ok(Destination::Settings(wanted));
         }
         if let Some(url) = data {
             if wanted.is_some() {

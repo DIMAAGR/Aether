@@ -1,0 +1,247 @@
+//! What `requestPermissions` asks the user, as the Android 15 r1
+//! PermissionController decides it: `PermissionMapping` for the groups,
+//! `GrantPermissionsViewModel` and the `GrantBehavior` of each group for what
+//! needs a prompt. One prompt covers one group.
+use super::{AppState, Permissions, decisions::Decision, decisions::Decisions, package_name};
+
+const S: i32 = 31;
+const T: i32 = 33;
+const U: i32 = 34;
+const COARSE: &str = "android.permission.ACCESS_COARSE_LOCATION";
+const FINE: &str = "android.permission.ACCESS_FINE_LOCATION";
+
+/// One question to the user and the permissions its answer covers.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Prompt {
+    /// Completes "Permitir que o app …?".
+    pub(crate) purpose: String,
+    pub(crate) permissions: Vec<String>,
+}
+
+/// The group of a platform permission and what it lets the app do.
+fn group(permission: &str) -> Option<(&'static str, &'static str)> {
+    let Some(name) = permission.strip_prefix("android.permission.") else {
+        return (permission == "com.android.voicemail.permission.ADD_VOICEMAIL")
+            .then_some(("phone", "faça e gerencie chamadas"));
+    };
+    Some(match name {
+        "READ_CONTACTS" | "WRITE_CONTACTS" | "GET_ACCOUNTS" => ("contacts", "acesse seus contatos"),
+        "READ_CALENDAR" | "WRITE_CALENDAR" => ("calendar", "acesse sua agenda"),
+        "SEND_SMS"
+        | "RECEIVE_SMS"
+        | "READ_SMS"
+        | "RECEIVE_MMS"
+        | "RECEIVE_WAP_PUSH"
+        | "READ_CELL_BROADCASTS" => ("sms", "envie e veja mensagens SMS"),
+        "READ_EXTERNAL_STORAGE" | "WRITE_EXTERNAL_STORAGE" => ("storage", "acesse arquivos"),
+        "READ_MEDIA_AUDIO" => ("aural", "acesse músicas e áudio"),
+        "READ_MEDIA_IMAGES"
+        | "READ_MEDIA_VIDEO"
+        | "ACCESS_MEDIA_LOCATION"
+        | "READ_MEDIA_VISUAL_USER_SELECTED" => ("visual", "acesse fotos e vídeos"),
+        "ACCESS_FINE_LOCATION" | "ACCESS_COARSE_LOCATION" | "ACCESS_BACKGROUND_LOCATION" => {
+            ("location", "acesse a localização deste Mac")
+        }
+        "BLUETOOTH_ADVERTISE"
+        | "BLUETOOTH_CONNECT"
+        | "BLUETOOTH_SCAN"
+        | "UWB_RANGING"
+        | "NEARBY_WIFI_DEVICES" => (
+            "nearby",
+            "encontre dispositivos próximos e se conecte a eles",
+        ),
+        "READ_CALL_LOG" | "WRITE_CALL_LOG" | "PROCESS_OUTGOING_CALLS" => {
+            ("calls", "acesse o registro de chamadas")
+        }
+        "READ_PHONE_STATE" | "READ_PHONE_NUMBERS" | "CALL_PHONE" | "USE_SIP"
+        | "ANSWER_PHONE_CALLS" | "ACCEPT_HANDOVER" => ("phone", "faça e gerencie chamadas"),
+        "RECORD_AUDIO" | "RECORD_BACKGROUND_AUDIO" => ("microphone", "grave áudio"),
+        "ACTIVITY_RECOGNITION" => ("activity", "acesse sua atividade física"),
+        "CAMERA" | "BACKGROUND_CAMERA" => ("camera", "tire fotos e grave vídeos"),
+        "BODY_SENSORS" | "BODY_SENSORS_BACKGROUND" => ("sensors", "acesse sensores corporais"),
+        "POST_NOTIFICATIONS" => ("notifications", "envie notificações"),
+        _ => return None,
+    })
+}
+
+/// Granted apart from the rest of its group. r1 sends the user to the
+/// settings for these, and never asks for them in a prompt of the app.
+fn background(permission: &str) -> bool {
+    matches!(
+        permission,
+        "android.permission.ACCESS_BACKGROUND_LOCATION"
+            | "android.permission.BODY_SENSORS_BACKGROUND"
+            | "android.permission.BACKGROUND_CAMERA"
+            | "android.permission.RECORD_BACKGROUND_AUDIO"
+    )
+}
+
+/// Access to chosen items, or to more about items already allowed. Neither
+/// one means that the group is allowed.
+fn partial(permission: &str) -> bool {
+    matches!(
+        permission,
+        "android.permission.READ_MEDIA_VISUAL_USER_SELECTED"
+            | "android.permission.ACCESS_MEDIA_LOCATION"
+    )
+}
+
+impl AppState {
+    /// A permission of no platform group is a group of its own. Below T the
+    /// storage and the media groups are one.
+    fn group<'a>(&self, permission: &'a str) -> &'a str {
+        match group(permission) {
+            Some(("aural" | "visual", _)) if self.target_sdk < T => "storage",
+            Some((key, _)) => key,
+            None => permission,
+        }
+    }
+
+    fn members(&self, key: &str) -> Vec<String> {
+        (self.runtime.iter())
+            .filter(|name| self.group(name) == key && !background(name))
+            .cloned()
+            .collect()
+    }
+
+    fn group_granted(&self, key: &str, names: &[&String]) -> bool {
+        if key == "location" && self.target_sdk >= S && names.iter().any(|name| *name == FINE) {
+            return self.granted.contains(FINE);
+        }
+        (self.members(key).iter()).any(|name| self.granted.contains(name) && !partial(name))
+    }
+}
+
+impl Permissions {
+    /// The prompts a request needs, in the order the app named the groups.
+    /// What a granted group already covers is granted here, as r1 does, and
+    /// returned to be recorded.
+    pub(crate) fn plan(&mut self, app_id: u32, names: &[String]) -> (Vec<Prompt>, Vec<String>) {
+        let (mut prompts, mut extended) = (Vec::new(), Vec::new());
+        let Some(app) = self.apps.get_mut(&app_id) else {
+            return (prompts, extended);
+        };
+        // Neither granted already, nor outside the requests of the APK.
+        let open: Vec<&String> = (names.iter())
+            .filter(|name| app.runtime.contains(*name) && !app.granted.contains(*name))
+            .filter(|name| !background(name))
+            .collect();
+        let mut seen: Vec<&str> = Vec::new();
+        for name in &open {
+            let key = app.group(name);
+            if seen.contains(&key) {
+                continue;
+            }
+            seen.push(key);
+            let asked: Vec<&String> = (open.iter().copied())
+                .filter(|other| app.group(other) == key)
+                .collect();
+            let members = app.members(key);
+            if (members.iter()).any(|member| app.denied.get(member) == Some(&true)) {
+                continue; // Fixed by the user.
+            }
+            if app.group_granted(key, &asked) {
+                app.granted.extend(asked.iter().map(|name| (*name).clone()));
+                for name in asked {
+                    app.denied.remove(name);
+                    extended.push(name.clone());
+                }
+                continue;
+            }
+            let refused = match key {
+                // Media permissions replace it from T on.
+                "storage" => app.target_sdk >= T,
+                "visual" => {
+                    let selected = "android.permission.READ_MEDIA_VISUAL_USER_SELECTED";
+                    let picker = app.target_sdk >= U || app.runtime.contains(selected);
+                    asked.iter().all(|name| partial(name)) && picker
+                }
+                "location" => {
+                    app.target_sdk >= S
+                        && asked.iter().any(|name| *name == FINE)
+                        && !names.iter().any(|name| name == COARSE)
+                }
+                _ => false,
+            };
+            if refused || !package_name(name) {
+                continue;
+            }
+            prompts.push(Prompt {
+                purpose: group(name).map_or_else(
+                    || format!("use a permissão {name}"),
+                    |(_, purpose)| purpose.to_owned(),
+                ),
+                // Below T the media permissions come from splitting this one.
+                permissions: if key == "storage" {
+                    members
+                } else {
+                    asked.into_iter().cloned().collect()
+                },
+            });
+        }
+        (prompts, extended)
+    }
+
+    /// The user answered a prompt. A second refusal is final.
+    pub(crate) fn answer(&mut self, app_id: u32, prompt: &Prompt, allow: bool) -> Decision {
+        let Some(app) = self.apps.get_mut(&app_id) else {
+            return Decision::Deny;
+        };
+        if allow {
+            for name in &prompt.permissions {
+                app.denied.remove(name);
+                app.granted.insert(name.clone());
+            }
+            return Decision::Allow;
+        }
+        let again = (prompt.permissions.iter()).any(|name| app.denied.contains_key(name));
+        for name in &prompt.permissions {
+            app.denied.insert(name.clone(), again);
+        }
+        if again {
+            Decision::Deny
+        } else {
+            Decision::DenyOnce
+        }
+    }
+
+    /// `PermissionService.shouldShowRequestPermissionRationale`: refused once
+    /// and still open to another request.
+    pub(crate) fn rationale(&self, app_id: u32, permission: &str) -> bool {
+        self.apps.get(&app_id).is_some_and(|app| {
+            !app.granted.contains(permission) && app.denied.get(permission) == Some(&false)
+        })
+    }
+
+    /// Whether a recorded choice could still change the answer.
+    pub(crate) fn undecided(&self, app_id: u32, permission: &str) -> bool {
+        self.apps.get(&app_id).is_some_and(|app| {
+            app.runtime.contains(permission) && !app.granted.contains(permission)
+        })
+    }
+
+    /// Take the choices recorded so far, among the runtime permissions the
+    /// app requests. A choice never reaches another kind of permission, and a
+    /// grant of this session stays: r1 ends the process to take one away.
+    /// Returns how many of them are allowed.
+    pub(crate) fn apply(&mut self, app_id: u32, choices: &Decisions) -> std::io::Result<usize> {
+        let Some(app) = self.apps.get_mut(&app_id) else {
+            return Err(super::unsupported(format!("choices for app id {app_id}")));
+        };
+        app.denied.clear();
+        let mut allowed = 0;
+        for name in &app.runtime {
+            match choices.get(name) {
+                Some(Decision::Allow) => {
+                    allowed += 1;
+                    app.granted.insert(name.clone());
+                }
+                Some(refused) if !app.granted.contains(name) => {
+                    app.denied.insert(name.clone(), refused == Decision::Deny);
+                }
+                _ => {}
+            }
+        }
+        Ok(allowed)
+    }
+}

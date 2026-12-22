@@ -40,7 +40,7 @@ fn json(name: &str, app: &io::Result<AppPermissions>) -> String {
                     format!(
                         "{{\"name\":{},\"decision\":{}}}",
                         quoted(name),
-                        optional(decision.map(Decision::name))
+                        optional(decision.map(Decision::answer))
                     )
                 })
                 .collect();
@@ -60,6 +60,7 @@ fn text(name: &str, app: &io::Result<AppPermissions>) -> String {
                 None => "sem escolha",
                 Some(Decision::Allow) => "permitir",
                 Some(Decision::Deny) => "negar",
+                Some(Decision::DenyOnce) => "negar 1×",
             };
             out + &format!("  {decision:11}  {}\n", row.0)
         }),
@@ -108,7 +109,9 @@ pub(super) fn decide(args: &[String]) -> i32 {
     }
     match aether::activity::decide_permissions(package, permissions, decision) {
         Ok(()) => {
-            println!("{package} · escolha gravada, vale na próxima abertura");
+            println!(
+                "{package} · escolha gravada. Um app aberto recebe o que foi permitido quando pedir de novo, e perde o que foi negado ao reabrir"
+            );
             super::exit::OK
         }
         Err(error) => {
