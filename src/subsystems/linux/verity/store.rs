@@ -545,11 +545,34 @@ mod tests {
             .find_map(|line| line.strip_suffix(" signed"))
             .ok_or_else(invalid)?;
         assert_eq!(hex(&Sha256::digest(&apk)), pin.as_bytes());
-        let (identity, _) = read_object(&root, b"identity", 16)?;
+        interrupt_restrictions(&root)
+    }
+
+    /// The same control on the environment of a disposable HOME, so the app can be opened afterwards.
+    #[cfg(feature = "keystore")]
+    #[test]
+    #[ignore = "volume inside the temporary HOME of a campaign only"]
+    fn stage_disposable_restrictions_recovery() -> io::Result<()> {
+        let path = std::env::var_os("AETHER_TEST_DISPOSABLE_VOLUME").ok_or_else(invalid)?;
+        let path = std::path::PathBuf::from(path);
+        assert_eq!(path.canonicalize()?, path);
+        let inside = path
+            .strip_prefix(std::env::temp_dir().canonicalize()?)
+            .map_err(|_| invalid())?;
+        let home = inside.iter().next().ok_or_else(invalid)?;
+        assert!(home.as_encoded_bytes().starts_with(b"aether-aet-"));
+        let root = File::open(&path)?;
+        memory::file::lock_exclusive(root.as_fd())?;
+        interrupt_restrictions(&root)
+    }
+
+    #[cfg(feature = "keystore")]
+    fn interrupt_restrictions(root: &File) -> io::Result<()> {
+        let (identity, _) = read_object(root, b"identity", 16)?;
         let id = identity.try_into().map_err(|_| invalid())?;
         let mut store = IntegrityEnvironment::open(
-            native::open_directory(&root, b"anchor")?,
-            native::open_directory(&root, b"objects")?,
+            native::open_directory(root, b"anchor")?,
+            native::open_directory(root, b"objects")?,
             id,
         )?;
         const PACKAGES: &[u8] = b"/data/system/packages.xml";
