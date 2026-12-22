@@ -32,6 +32,19 @@ if args[1] == "type" {
           NSWorkspace.shared.urlForApplication(toOpen: URL(fileURLWithPath: args[2]))?.path ?? "-")
 } else if args[1] == "front" {
     print(NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0)
+} else if args[1] == "icon" {
+    // What the Dock draws for the process, and what the bundle carries.
+    func drawn(_ image: NSImage?) -> Data? {
+        guard let image, let map = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 64, pixelsHigh: 64,
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+            bytesPerRow: 0, bitsPerPixel: 0) else { return nil }
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: map)
+        image.draw(in: NSRect(x: 0, y: 0, width: 64, height: 64))
+        return map.representation(using: .png, properties: [:])
+    }
+    let shown = drawn(NSRunningApplication(processIdentifier: Int32(args[2])!)?.icon)
+    print(shown != nil && shown == drawn(NSWorkspace.shared.icon(forFile: args[3])),
+          shown != drawn(NSWorkspace.shared.icon(forFile: args[4])))
 } else if args[1] == "dock" {
     let app = NSRunningApplication(processIdentifier: Int32(args[2])!)
     print(app?.activationPolicy == .regular, app?.localizedName ?? "-")
@@ -227,6 +240,8 @@ def launcher(out, keys):
         settled()
         dock = [space.ask("dock", p) for p in stubs() + shown()]
         checked(dock[0] == "true State Probe" and dock[1].startswith("false"), f"Dock: {dock}")
+        # Its icon is the one in the bundle, and not the one of Aether.
+        checked(space.ask("icon", stubs()[0], icon, space.handler) == "true true", "Dock icon")
         # A .aet opened meanwhile brings the same window forward.
         space.open(app)
         time.sleep(1.5)
