@@ -16,16 +16,16 @@ Aplicar o [protocolo comum e reversão](../docs/research/consolidacao-pos-m06.md
 
 ## Subtarefas
 
-Checklist derivado em 19/12/2026 dos critérios desta tarefa e dos resultados já registrados abaixo. Marcado só o que tem evidência no próprio arquivo. O texto original foi preservado. 4/9 concluídas.
+Checklist derivado em 19/12/2026 dos critérios desta tarefa e dos resultados já registrados abaixo. Marcado só o que tem evidência no próprio arquivo. O texto original foi preservado. 8/9 concluídas.
 
 - [x] S1. Inventariar as seis primeiras transações do shell (fronteira Binder e proxies).
 - [x] S2. Medir o custo da espera da VM auxiliar.
 - [x] S3. Resolução por operação no catálogo e cliente visual síncrono.
 - [x] S4. Separar esperas de áudio e armazenamento, consulta imediata e vínculo direto do despacho (builds 15, 21 e 22).
-- [ ] S5. Confrontar catálogo assinado, versão, usuário, componente e UID com o PackageManager.
-- [ ] S6. Portar o cliente com contratos AIDL e identidade shell isolada.
+- [x] S5. Confrontar catálogo assinado, versão, usuário, componente e UID com o PackageManager.
+- [x] S6. Portar o cliente com contratos AIDL e identidade shell isolada.
 - [x] S7. Avaliar a eliminação do processo sem transferir o UID 2000 ao servidor.
-- [ ] S8. Matriz de recusas: troca de certificado, remoção durante resolução, UID incorreto, usuário bloqueado, recusa de AMS.
+- [x] S8. Matriz de recusas: troca de certificado, remoção durante resolução, UID incorreto, usuário bloqueado, recusa de AMS.
 - [ ] S9. Aceite: zero ART de lançamento adicional, nenhum start indevido, menos CPU por abertura.
 
 ## Fronteira Binder em 16/12/2026
@@ -258,4 +258,44 @@ O regime padrão não tem o cliente que esta tarefa queria retirar. O caso `proc
 | S8 | Troca de certificado e APK alterado recusados ([AET-073](073-assinatura-apk.md), [AET-062](062-admissao-apks-terceiros.md)). Remoção com o app aberto coberta na [AET-074](074-instalacao-aet.md). UID incorreto e usuário bloqueado sem caso de sessão |
 | S9 | Zero ART adicional e um só início comprovados. CPU por abertura não comparada |
 
-S5, S6, S8 e S9 continuam abertas para o regime SystemServer. Falta decidir se ele ainda precisa delas, já que o ADR 085 fez do QuickCore a base.
+**Decisão do mantenedor (22/12/2026):** S5, S6, S8 e S9 continuam valendo enquanto os regimes SystemServer e Hybrid forem suportados. Só é dispensado o que comprovadamente perdeu seu consumidor, sem retirar controle de segurança.
+
+## Reavaliação por consumidor · 22/12/2026
+
+Quem ainda usa o cliente de lançamento, por leitura do código: só `Phase::Preview` nos regimes SystemServer e Hybrid. O QuickCore não passa por `installer.rs`. APK externo é recusado nesses dois regimes (`check_regime`), então os únicos apps que chegam ao cliente são as fixtures próprias do registro.
+
+| Item | QuickCore | SystemServer e Hybrid |
+| --- | --- | --- |
+| S5 | Dispensado: não há PackageManager na sessão | Mantido. O cliente confere assinatura, componente e UID com o PackageManager antes e depois do desbloqueio |
+| S6 | Dispensado: não há cliente | Concluído. O cliente Rust é o padrão para abrir. O original em ART volta com `art-launch-client`. Instalar e preparar continuam no ART |
+| S7 | Concluído | Concluído para a abertura: o papel shell continua num processo próprio, sem UID 2000 no servidor |
+| S8 | Coberto por AET-062, 073 e 074 | Mantido. O teste `requires_both_authorizations_and_rechecks_before_dispatch` recusa cada uma das seis respostas (certificado, componente ou UID trocado, usuário bloqueado, AMS) e cada sinal fora de ordem, sempre sem despachar. [Quatro recusas em sessão real](#cliente-rust-como-padrão--22122026) |
+| S9 | Um ART por abertura | Mantido e medido [abaixo](#cliente-rust-como-padrão--22122026) |
+
+**Defeito corrigido.** Um app instalado tem o volume preparado pelo QuickCore, sem as tabelas de Settings que só o Android grava. Abrir com `--regime systemserver`, que é o padrão da CLI, iniciava a autoridade, o Service Manager e o SurfaceFlinger e caía com "No such file or directory". Agora a recusa vem antes de qualquer processo, diz o motivo e não toca nos dados. Teste `only_a_volume_with_android_settings_reaches_system_server` e caso `regime` da campanha de container.
+
+**Preparo em SystemServer.** `run counter.apk --ephemeral --regime systemserver` instalou pelo PackageInstaller e concluiu três sessões. Em uma tentativa a terceira parou em "missing system audio policy configuration": o aviso de UIDs de acessibilidade do AudioService apareceu uma, duas e nenhuma vez nas três passadas (`activity-184ef063abdb446084568793d93eb5bf`), com o Mac em carga 13. Fica como intermitente, sem afrouxar a conferência: ali o aviso realmente não chegou.
+
+**Conferência corrigida.** Outro preparo parou em "missing NSD address monitor refusal" com a recusa presente no log. `check_connectivity_registration` a exigia antes de um marco da thread principal, mas quem a escreve é a thread do `NsdService`. A mesma linha continua obrigatória, depois do início do ConnectivityService e em qualquer ordem entre as threads. [Teste](../tests/differential/connectivity_order_test.py) com as duas ordens, ausência, erro trocado e pilha incompleta. As duas sessões reais foram reprocessadas.
+
+**Instrumento.** O amostrador de processos lia a saída só no fim. As linhas de política enchiam o cano, o avaliador parava de responder e o Service Manager recusava o serviço `user` após 2 s. As duas sessões com "SELinux denied" (`activity-18700a31…` e `activity-4f4cf2b1…`) são falha do instrumento, não do produto. A saída agora vai para arquivo.
+
+## Cliente Rust como padrão · 22/12/2026
+
+**Motivo.** Faltavam as recusas integradas que o build 21 pediu antes de promover. **Alternativas:** manter o ART (um processo com VM a mais por abertura) ou fundir o papel shell no servidor (transferiria o UID 2000, recusado na S7). **Consequência:** abrir em SystemServer e Hybrid não cria a VM auxiliar. O processo shell continua isolado, com as mesmas credenciais e os mesmos sinais do Core. **Reversão:** `--features art-launch-client`. **Rever** se o perfil do framework mudar, porque o cliente recusa qualquer campo desconhecido.
+
+[launch_refusals.py](evidencias/135/launch_refusals.py) troca um pedido do cliente por sessão. O recurso só existe com `counter-audit`. Quem recusa são o PackageManager e o ActivityManager originais. Lote `launch-refusals-20261222-111655`, evidência `run-20261222-111655.3Fi4aTKq`:
+
+| Mudança durante a espera | Última chamada respondida | App criado | Saída |
+| --- | --- | --- | --- |
+| Certificado trocado na segunda conferência | `hasSigningCertificate` | não | 3 |
+| Componente removido na segunda resolução | `getActivityInfo` | não | 3 |
+| Usuário parado | `isUserRunning` | não | 3 |
+| Componente ausente no pedido final | `startActivityAsUserWithFeature` | não | 3 |
+| Sem mudança, antes e depois das quatro | `startActivityAsUserWithFeature` | sim | 0 |
+
+O UID trocado fica no teste unitário: o PackageManager real não devolve outro UID para o mesmo pacote. A mudança é no pedido, não uma remoção concorrente de verdade.
+
+[fixtures.py](evidencias/135/fixtures.py) preparou e abriu Hello, Input e Layout em ambientes descartáveis de SystemServer (`client-fixtures-20261222-112126`). O Counter abriu nas demais provas.
+
+**Processos e CPU.** Contagem por amostragem: 3 processos com ART no original, 2 com o cliente Rust, um único início do app em cada abertura. No build 21 o cliente ART gastou 495 a 776 ms de CPU até o despacho e o Rust, 5,8 a 6,8 ms. A CPU da sessão inteira ainda precisa de uma série com o Mac parado: o primeiro ensaio de 22/12 somou o próprio `ps` da amostragem e foi descartado. [client_pair.py](evidencias/135/client_pair.py) agora separa as duas coisas.

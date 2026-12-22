@@ -24,11 +24,11 @@ step check-keystore cargo check --locked --features keystore --test differential
 step artifact cargo test --locked --lib core::app::worker::artifact
 step bitten cargo test --locked --features keystore --lib only_long_work_is_bitten
 step hosted-keystore cargo test --locked --features keystore --bin aether -- hosted:: apps::
-step hosted-native cargo test --locked --features native-launch-client --bin aether hosted::
-step lib-native cargo test --locked --features native-launch-client --lib -- --include-ignored installd::tests scan_io projected_owner_belongs_to_the_export_across_aliases_and_fd_reuse framework_is_private_and_exact seal_excludes_writers host_service binder::offers core::app::activity core::app::worker::artifact platforms::macos::confinement platforms::macos::memory::file
+step hosted-native cargo test --locked --features art-launch-client --bin aether hosted::
+step lib-native cargo test --locked --features art-launch-client --lib -- --include-ignored installd::tests scan_io projected_owner_belongs_to_the_export_across_aliases_and_fd_reuse framework_is_private_and_exact seal_excludes_writers host_service binder::offers core::app::activity core::app::worker::artifact platforms::macos::confinement platforms::macos::memory::file
 step lib-keystore cargo test --locked --features keystore --lib -- --include-ignored installd::tests scan_io projected_owner_belongs_to_the_export_across_aliases_and_fd_reuse framework_is_private_and_exact seal_excludes_writers shared::algorithms::digest core::app::activity core::app::worker::artifact binder::offers binder::policy::visual_tests binary_xml user_settings package::settings terminate_owned_child_preserves_status platforms::macos::confinement platforms::macos::memory::file android::admission package::manifest readiness::classifier visual_product app_volume null_device kill_tests installation_requires only_a_non_linux apk_tree external_storage install_receipt subsystems::android::zygote native_code_images elf:: binder_domain::artd
 step recovery cargo test --locked --features recovery-fault --lib -- subsystems::linux::descriptors subsystems::linux::memory
-step clippy-native cargo clippy --locked --features native-launch-client --lib --bin aether -- -D warnings
+step clippy-native cargo clippy --locked --features art-launch-client --lib --bin aether -- -D warnings
 step clippy-keystore cargo clippy --locked --features keystore --lib -- -D warnings
 step py-hosted python3 tests/differential/hosted_launch_test.py
 step py-shutdown python3 tests/differential/activity-shutdown-test.py
@@ -48,7 +48,7 @@ step lease-build rustc --edition 2024 -D warnings tasks/evidencias/148/lease.rs 
 step session-snapshot-build rustc --edition 2024 -D warnings tasks/evidencias/141/session_snapshot.rs -o target/session_snapshot32
 step native-snapshot-build rustc --edition 2024 -D warnings tasks/evidencias/141/native_snapshot.rs -o target/native_snapshot32
 # Native client, then restore the default CLI
-step native-build cargo build --release --locked --features native-launch-client
+step native-build cargo build --release --locked --features art-launch-client
 cp target/release/aether "target/release/aether-native-$TAG"
 step native-counter python3 -c 'import runpy,uuid,sys; m=runpy.run_path("tests/differential/m05_suite.py"); s=m["suite_store"]; case=m["Case"]("native-counter","Pós-M06","native-counter",lambda path:m["command"](path,sys.argv[1:])); sys.exit(m["run"]([[case]],s.destination(s.ROOT,"m06",uuid.uuid4().hex[:10])))' "target/release/aether-native-$TAG" run dev.aether.probes.counter -l --hold 1
 step keystore-build cargo build --release --locked --features keystore

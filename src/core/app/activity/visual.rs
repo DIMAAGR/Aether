@@ -1083,6 +1083,7 @@ fn sealed_app_data_matches_the_installed_directories() -> io::Result<()> {
 
 #[test]
 fn only_a_volume_with_android_settings_reaches_system_server() -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
     let path = std::env::temp_dir().join(format!("aether-regime-{}", std::process::id()));
     fs::create_dir(&path)?;
     fs::set_permissions(&path, fs::Permissions::from_mode(0o700))?;

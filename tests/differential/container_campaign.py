@@ -264,7 +264,7 @@ def regime(out, apk):
     with home(out) as user:
         user("install", "--yes", apk)
         for other in ("systemserver", "hybrid"):
-            text = user("run", COUNTER_NAME, "--regime", other, code=1)
+            text = user("run", COUNTER_NAME, "--regime", other, code=3)
             checked("preparados pelo QuickCore" in text and "Binder" not in text, f"{other}: {text[-400:]}")
         with window(3, 900):
             user("run", COUNTER_NAME, "--regime", "quickcore", "--hold", "1")
