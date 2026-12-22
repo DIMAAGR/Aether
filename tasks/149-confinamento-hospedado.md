@@ -215,3 +215,10 @@ Continua. Os workers das autoridades novas recebem o mesmo confinamento e conces
 - **Launchers.** Entregues nas AET-077, 078 e 079.
 - **Aberto.** Matrizes da série AET-148 e M00 no encerramento, roteiro de entrada 10/10 com os três controles, dex2oat fora do recorte e leitura do inventário pelo Studio.
 - **Volume recuperado.** O Counter abriu com só o backup de `package-restrictions.xml`, pela recuperação do próprio PackageManager, e abriu de novo com o par refeito ([prova](evidencias/149/recuperacao-pm.md#abertura-visual-do-volume-recuperado--22122026)).
+
+### Quadro coberto depois do término · 22/12/2026
+
+Na quinta abertura de `ordered-exit-20261222-112834` o Mac estava em uso e carregado (o app levou 18,7 s para aparecer). A janela foi coberta ao fechar. O término já tinha saído para o app, que ainda desenhou um quadro. O apresentador o devolveu e o SurfaceFlinger recusou a devolução, derrubou o canal e não devolveu o buffer.
+
+- **Correção.** O quadro oferecido é aceito de volta também depois do término. Uma segunda devolução continua recusada, porque nada mais está em posse do apresentador, e o término não é enviado de novo. Teste `a_frame_drawn_after_the_finish_is_returned_without_another_finish`.
+- **Em aberto.** A mesma sessão registrou "Activity pause timeout" no ActivityManager e o app não foi destruído nos 6 s que o adaptador espera. A ligação entre os dois fatos não está provada. O prazo não foi alterado.

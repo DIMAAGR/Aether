@@ -258,6 +258,13 @@ impl Queue {
         }
     }
 
+    /// The app may still draw between the finish and its last pause, so an
+    /// offer can come back after the finish was sent. A repeated one holds
+    /// nothing and is refused.
+    fn accepts_covered(&self, serial: u32, panel: bool, finishing: bool) -> bool {
+        (self.closing || finishing) && self.holds_offer(serial, panel)
+    }
+
     fn offers_image(&self) -> bool {
         self.redraw || !self.frames.is_empty()
     }
@@ -946,15 +953,12 @@ impl SurfaceFlinger<'_> {
         {
             if let Some(serial) = covered(message) {
                 // A close accepted from the preceding base covers its successor.
-                if !(queue.closing || self.finishing)
-                    || queue.finish_sent
-                    || !queue.holds_offer(serial, self.panel.busy())
-                {
+                if !queue.accepts_covered(serial, self.panel.busy(), self.finishing) {
                     return Err(io::ErrorKind::PermissionDenied.into());
                 }
                 queue.closing = true;
                 queue.covered = true;
-                queue.finish_sent = self.finishing;
+                queue.finish_sent |= self.finishing;
                 discard_producer(
                     producer,
                     &mut self.pending,
@@ -2204,6 +2208,32 @@ mod tests {
         .unwrap();
         assert_eq!((returned, q.previous), (2, None));
         assert!(q.ready_to_finish());
+    }
+
+    #[test]
+    fn a_frame_drawn_after_the_finish_is_returned_without_another_finish() {
+        let layer = scene::LayerId::from_binder((1 << 32) + 1).unwrap();
+        let mut q = Queue::new(&frame(1, 1), true, UID);
+        q.previous = Some((1, 1));
+        q.released = true;
+        assert!(!q.accepts_covered(42, false, false));
+        q.closing = true;
+        assert!(q.ready_to_finish());
+        q.finish_sent = true;
+        q.enqueue(frame(2, 2), Some(&File::open("/dev/null").unwrap()))
+            .unwrap();
+        q.in_flight = Some(12);
+        q.serial = 42;
+        assert!(q.accepts_covered(42, false, false) && !q.accepts_covered(41, false, false));
+        let mut returned = 0;
+        q.discard(layer, |_, code, _| {
+            returned += u32::from(code == 2);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(returned, 1);
+        assert!(!q.accepts_covered(42, false, false), "returned twice");
+        assert!(!q.ready_to_finish(), "a second finish");
     }
 
     #[test]
