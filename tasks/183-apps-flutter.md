@@ -64,9 +64,16 @@ Ainda não há.
 
 Esta seção reúne o que a sessão principal deve copiar para o diário, a AET-172, a continuidade e a matriz. Vazia até haver resultado.
 
-## Estado em 2026-12-22 (interrompida antes do fechamento)
+## Estado em 2026-12-22, sobre o build 112
 
-**Regressão aberta, bloqueia a integração.** O Notes (`org.fossify.notes`, sem Flutter) cai ao abrir: SIGSEGV na thread principal, endereço 0x78, em 7 de 7 aberturas. A bisseção aponta `6dfe55fb` (consulta das próprias atividades e serviço `shortcut`): `5b00e026` abre, `6dfe55fb` cai. Nenhuma chamada ao serviço `shortcut` chega antes da queda. Hipótese não verificada: com o serviço presente, o app passa a montar o ícone do atalho e cai nesse caminho. O release local ficou compilado em `6dfe55fb`. Recompilar antes de qualquer prova.
+**Entrega para a frente dos apps.** Converter NOW e McSweepy seguem com quem cuida dos apps da coorte. Esta tarefa fica aberta pelo que falta na tabela e pela imagem EGL.
+
+Duas regressões minhas no Notes, corrigidas ao juntar a `main`:
+
+- Queda ao abrir. Com o serviço `shortcut` presente, o app monta o ícone, `Bitmap.asShared` recebia nulo do ashmem e o libhwui lia o endereço 0x78. O serviço e a região anônima do build 112 resolvem os dois lados. O meu serviço de atalhos saiu.
+- Queda ao selecionar texto. A barra de seleção consulta `PROCESS_TEXT` sem pacote, e eu respondia com exceção. Agora a consulta procura nos pacotes da sessão. Sem filtro com a ação, a lista é vazia. Com filtro que o recorte não sabe comparar, a lista também é vazia e o log registra `activity query not matched`.
+
+**Lupa do editor (`handle-drag.script`).** Não derruba mais o app. O HWUI pede contexto GLES 2, e a leitura do quadro no `eglSwapBuffers` usava alvos do GLES 3 (`GL_INVALID_ENUM`), então nenhum quadro saía. Corrigido no provedor, com caso em `gles_stream.c`. As camadas recebem os quadros, a posição e `setLayer(5)`, e saem no fim do arrasto. **Falta o conteúdo ampliado:** o `PixelCopy` importa o `AHardwareBuffer` da janela com `eglCreateImageKHR` e uma textura externa, que o driver não oferece (`Could not create EGL image`). A imagem mostrada durante o arrasto não foi conferida.
 
 Corrigido e provado nos APKs reais:
 
@@ -82,6 +89,6 @@ Corrigido e provado nos APKs reais:
 
 Sem falha fatal nos logs dos dois apps. Nenhum foi classificado como Perfect. Latência da entrega da entrada até o recibo da janela, em build de auditoria: teclas p50 29,6, p95 43,5 e p99 66,5 ms (59 amostras). Toques p50 50,5, p95 100,9 e p99 212,0 ms (39 amostras). Acima da meta de 16 ms.
 
-Não executados depois das últimas mudanças: Clippy, `host_readiness_test.py`, testes fora da lib. M00 e regressão integral ficam para o encerramento do marco.
+Depois de juntar a `main`: Notes abre e seleciona, Converter NOW (seleção e calculadora) e McSweepy (partida), todos com saída 0 e sem falha fatal. Clippy com `keystore` sem avisos. Suíte da lib com 984 testes: uma falha em nove rodadas, `a_closed_or_misbehaving_app_breaks_or_is_refused` (EAGAIN depois de fechar o par), em arquivo que esta branch não altera. Fica com os testes intermitentes. M00 e regressão integral ficam para o encerramento do marco.
 
-Para integrar: rodar `extract-ndk.sh`, `egl_probe/build.sh`, `angle_display.sh build` e `build-mapper.sh`. Mudanças em áreas compartilhadas: `facades.rs`, `facades/{content,shortcuts,channels,tests}.rs` e `settings/table.rs`. Complementar o ADR 096 com o cache de programas por instalação. `samplerExternalOES` segue sem suporte.
+Para integrar: rodar `extract-ndk.sh`, `egl_probe/build.sh`, `angle_display.sh build` e `build-mapper.sh`. `target/m07-modules` e `visual-worker-v4` vêm da `main`. O `samplerExternalOES` segue sem suporte.

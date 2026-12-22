@@ -1422,4 +1422,6 @@ Em 21/12/2026 o mantenedor pediu tentativa de execução independente do catálo
 
 **Critérios.** Primeiro quadro correto, fechamento sem processo restante, p50, p95 e p99 do toque ao quadro e do `eglSwapBuffers`, memória do provedor.
 
+**Complemento de 22/12/2026.** Ligar os programas do Impeller leva de 7 a 20 s, por isso o binário de cada programa ligado fica guardado por instalação em `<store>/graphics-programs`. Um arquivo danificado é ignorado e o programa é ligado de novo. A reabertura leva de 22 a 28 ms. A ANGLE no Metal troca o armazenamento de uma textura quando os níveis de mipmap mudam, e o provedor reanexa a textura aos framebuffers. O contexto GLES 2 continua GLES 2, inclusive na leitura do quadro.
+
 **Revisão.** Rever quando houver memória gráfica compartilhada entre provedor e compositor, Vulkan, vários processos GLES por app ou distribuição da ANGLE pelo Aether.

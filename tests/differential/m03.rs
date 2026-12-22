@@ -1565,14 +1565,7 @@ fn publish_mainline(
             continue; // The verified projection already published its own JAR.
         }
         let name = guest.rsplit('/').next().ok_or("nome de JAR ausente")?;
-        // Assets captured before AET-183 have no SdkExtensions module.
-        let host = if guest.starts_with("/apex/com.android.sdkext/") {
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("target/m05-ndk")
-                .join(name)
-        } else {
-            staged.join(name)
-        };
+        let host = staged.join(name);
         let file = verified_classpath_file(&host, digest)?;
         aether::linux::publish_readonly_file(guest.as_bytes(), file)?;
     }

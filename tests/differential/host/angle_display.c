@@ -44,6 +44,7 @@ struct context {
     GLenum error; // refused before reaching ANGLE
     GLuint scratch[SCRATCH]; // vertices per attribute, then indices
     unsigned int group; // contexts that share their textures
+    unsigned int version;
 };
 struct surface {
     EGLSurface handle;
@@ -492,25 +493,31 @@ static int swap(void) {
         line_size = line ? row : 0;
         if (!line) return refuse();
     }
+    // ES 2 has one framebuffer target, no pack buffer and only the alignment.
     static const GLenum names[] = {GL_PACK_ALIGNMENT, GL_PACK_ROW_LENGTH, GL_PACK_SKIP_PIXELS, GL_PACK_SKIP_ROWS};
-    GLint framebuffer = integer(GL_READ_FRAMEBUFFER_BINDING), buffer = integer(GL_PIXEL_PACK_BUFFER_BINDING), store[4];
+    int full = current->version > 2, stores = full ? 4 : 1;
+    GLenum target = full ? GL_READ_FRAMEBUFFER : GL_FRAMEBUFFER;
     GLenum pending = gl.glGetError();
-    for (int i = 0; i < 4; ++i) {
+    GLint framebuffer = integer(full ? GL_READ_FRAMEBUFFER_BINDING : GL_FRAMEBUFFER_BINDING), store[4];
+    GLint buffer = full ? integer(GL_PIXEL_PACK_BUFFER_BINDING) : 0, source = GL_BACK;
+    for (int i = 0; i < stores; ++i) {
         store[i] = integer(names[i]);
         gl.glPixelStorei(names[i], i ? 0 : 4);
     }
-    gl.glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
-    GLint source = integer(GL_READ_BUFFER);
-    if (source != GL_BACK) gl.glReadBuffer(GL_BACK);
-    gl.glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+    gl.glBindFramebuffer(target, 0);
+    if (full) {
+        source = integer(GL_READ_BUFFER);
+        if (source != GL_BACK) gl.glReadBuffer(GL_BACK);
+        gl.glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+    }
     unsigned char *pixels = o + 4;
     // The visible part of a surface larger than the window is its top.
     gl.glReadPixels(0, s->height - height, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
     GLenum status = gl.glGetError();
     if (source != GL_BACK) gl.glReadBuffer(source);
-    gl.glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer);
-    gl.glBindBuffer(GL_PIXEL_PACK_BUFFER, buffer);
-    for (int i = 0; i < 4; ++i) gl.glPixelStorei(names[i], store[i]);
+    gl.glBindFramebuffer(target, framebuffer);
+    if (full) gl.glBindBuffer(GL_PIXEL_PACK_BUFFER, buffer);
+    for (int i = 0; i < stores; ++i) gl.glPixelStorei(names[i], store[i]);
     if (pending && !current->error) current->error = pending;
     if (status) {
         fprintf(stderr, "ANGLE: frame read back %#x\n", status);
@@ -830,7 +837,8 @@ static int display_command(unsigned int op) {
                                               share ? contexts[share - 1].handle : EGL_NO_CONTEXT, attributes);
             if (!c) return two(p_eglGetError(), 0);
             static unsigned int groups;
-            contexts[id] = (struct context){.handle = c, .group = share ? contexts[share - 1].group : ++groups};
+            contexts[id] = (struct context){.handle = c, .group = share ? contexts[share - 1].group : ++groups,
+                                            .version = version};
             return two(EGL_SUCCESS, id + 1);
         }
         case OP_CREATE_SURFACE: {

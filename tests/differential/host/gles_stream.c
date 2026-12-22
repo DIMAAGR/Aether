@@ -446,6 +446,16 @@ int main(int argc, char **argv) {
     EGLContext old = context(2, EGL_NO_CONTEXT);
     CHECK(eglMakeCurrent(d, EGL_NO_SURFACE, EGL_NO_SURFACE, old));
     CHECK(strstr((char *)glGetString(GL_VERSION), "OpenGL ES 2.0"));
+    // Its frames reach the window too, with its own framebuffer still bound.
+    CHECK(eglMakeCurrent(d, s, s, old));
+    glClearColor(0, 1, 0, 1);
+    glClear(GL_COLOR_BUFFER_BIT);
+    glGenFramebuffers(1, &framebuffer);
+    glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+    CHECK(eglSwapBuffers(d, s) && at(&window, 5, 5) == GREEN);
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &still);
+    CHECK(still == (GLint)framebuffer);
+    NO_ERROR();
     CHECK(eglMakeCurrent(d, s, s, c));
 
     // Provider killed: the frame fails, errors end and nothing crashes.

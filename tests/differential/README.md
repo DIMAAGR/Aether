@@ -1011,6 +1011,10 @@ O bootstrap do processo do APK usa a API pública de testes headless do Android.
 
 Para recuperar os intervalos do processo da Activity, execute `python3 tests/differential/activation-report.py tasks/evidencias/030-activation-e55ddd43.jsonl --activity`. Cada linha termina em uma observação de log e inclui memória no fim do intervalo, variações de CPU, pageins e wakeups quando disponíveis. Eventos capturados na mesma leitura podem ter amostras muito próximas. Rode `python3 tests/differential/activation-report-test.py` para conferir as rejeições de identidade, base de tempo e contadores. No canal Metal, os pedidos 4 a 7 consultam os atributos da configuração correspondente. A associação M devolve também os limites e as precisões de shader do contexto ES 2.
 
+### GLES do aplicativo instalado
+
+Para o recorte do [ADR 096](../../docs/decisions/decisoes.md#adr-096--egl-e-gles-do-aplicativo-sobre-angle), `sh tests/differential/extract-ndk.sh` copia da imagem as bibliotecas NDK de `ndk-libraries.lock`. `sh tests/differential/host/angle_display.sh stream` executa o driver do convidado contra o provedor, sem Android. Confere pixels de contextos GLES 2 e 3, camadas reaproveitadas, recusas, programas guardados e a morte do provedor. A linha `EGL: provider lost` é o controle dessa morte. A saída esperada termina em `gles stream: ok` e na contagem de programas.
+
 ### Encerramento do processo da Activity
 
 Repetir a abertura com `AETHER_TEST_ACTIVATION_TRACE=1` e o argumento final `launch` de session-companions.sh. Usar o ambiente instalado da fixture, uma sessão de cada vez. Para o caso normal omitir AETHER_TEST_ACTIVITY_SHUTDOWN. Para os controles acrescentar `AETHER_TEST_ACTIVITY_SHUTDOWN=partial` ou `AETHER_TEST_ACTIVITY_SHUTDOWN=timeout`. O primeiro interrompe o processo admitido e aguarda a observação pelo ActivityManager. O segundo verifica a expiração real de 1 ms de espera pelo processo. Os controles não aprovam callbacks.

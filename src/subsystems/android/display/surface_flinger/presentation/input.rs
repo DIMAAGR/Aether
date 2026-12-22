@@ -63,7 +63,7 @@ impl Event {
     /// The Control key of a shortcut, pressed before and released after its
     /// letter. An app may follow the keys rather than the state of a letter.
     pub(super) fn control(&self) -> Option<Self> {
-        (matches!(self.action, 4 | 5) && self.y == 2).then(|| Self {
+        (matches!(self.action, 4 | 5) && self.y == 2).then_some(Self {
             x: CONTROL,
             y: if self.action == 4 { 2 } else { 0 },
             ..*self

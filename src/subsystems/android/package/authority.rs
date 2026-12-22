@@ -338,9 +338,11 @@ impl PackageAuthority {
         Ok(reply.bytes)
     }
 
-    /// The activities of the caller itself that match an intent: the two
-    /// queries of `getLaunchIntentForPackage`, and none when no filter has the
-    /// action. Any other needs a filter match, or the other packages.
+    /// The activities of the session that match an intent: the two queries of
+    /// `getLaunchIntentForPackage`, and none when no filter of an installed
+    /// package has the action or the named package is not installed. Any other
+    /// needs a filter match. It finds none, as it did before this call was
+    /// answered, and the log says so: r1 has no error an app would expect here.
     fn own_activities(
         &self,
         call: &Call<'_>,
@@ -361,41 +363,56 @@ impl PackageAuthority {
         let flags = request.i64().map_err(malformed)?;
         let user = request.i32().map_err(malformed)?;
         finish(request)?;
-        let name = intent.package.take().unwrap_or_default();
-        const DESCRIBE_FLAGS: i64 = 0x1_00c0; // metadata, filter, default only
-        if user == 0 && flags & !DESCRIBE_FLAGS == 0 && intent.component.is_none() {
-            let actions = &self
-                .own(call.uid, &name)?
-                .manifest
-                .declared
-                .activity_actions;
-            if intent.action.is_some()
-                && !actions.contains(&intent.action)
-                && !actions.contains(&None)
-            {
-                reply.i32(1).i32(0);
-                return Ok(());
-            }
+        if user != 0 {
+            return Err(unanswered("activities of another user"));
         }
+        let name = intent.package.take();
+        let mut searched = self
+            .packages
+            .iter()
+            .filter(|p| name.as_ref().is_none_or(|n| *n == p.manifest.package));
+        const DESCRIBE_FLAGS: i64 = 0x1_00c0; // metadata, filter, default only
+        if flags & !DESCRIBE_FLAGS == 0
+            && intent.component.is_none()
+            && intent.action.is_some()
+            && !searched.any(|p| {
+                let actions = &p.manifest.declared.activity_actions;
+                actions.contains(&intent.action) || actions.contains(&None)
+            })
+        {
+            reply.i32(1).i32(0);
+            return Ok(());
+        }
+        let mut unmatched = |reason: &str| {
+            eprintln!(
+                "package-authority: activity query not matched uid={} reason={reason}",
+                call.uid
+            );
+            reply.i32(1).i32(0);
+            Ok(())
+        };
         let categories = std::mem::take(&mut intent.categories);
         let launcher = match categories.as_slice() {
             [category] if category == CATEGORY_LAUNCHER => true,
             [category] if category == CATEGORY_INFO => false,
-            _ => return Err(unanswered("activity query outside the launch profile")),
+            _ => return unmatched("categories"),
         };
         let plain = Intent {
             action: Some(ACTION_MAIN.into()),
             content_user_hint: intent.content_user_hint,
             ..Default::default()
         };
-        if user != 0 || flags != 0 || resolved.is_some() || intent != plain {
-            return Err(unanswered("activity query outside the launch profile"));
+        let Some(name) = name else {
+            return unmatched("every package");
+        };
+        if flags != 0 || resolved.is_some() || intent != plain {
+            return unmatched("shape");
         }
         let package = self.own(call.uid, &name)?;
         let declared = &package.manifest.declared;
         if !launcher {
             if declared.info_category {
-                return Err(unanswered("an activity in the INFO category"));
+                return unmatched("INFO category");
             }
             reply.i32(1).i32(0);
             return Ok(());
@@ -406,7 +423,7 @@ impl PackageAuthority {
                 return Ok(());
             }
             (1, Some(class)) if !declared.launcher_filter_described => class,
-            _ => return Err(unanswered("several or described launcher entries")),
+            _ => return unmatched("several or described launcher entries"),
         };
         let now = (self.uptime_millis)().map_err(refused)?;
         let info = package.application_info(0, now).map_err(refused)?;
@@ -1254,12 +1271,12 @@ mod tests {
         assert_eq!(owner.answer(&call(code, UID, &info)).bytes, empty);
 
         // No filter of the app has this action, whatever else is asked.
-        let listener = |package: &str| {
+        let listener = |package: Option<&str>| {
             let mut w = Writer::default();
             w.interface(DESCRIPTOR).i32(1);
             Intent {
-                action: Some("androidx.core.content.pm.SHORTCUT_LISTENER".into()),
-                package: Some(package.into()),
+                action: Some("android.intent.action.PROCESS_TEXT".into()),
+                package: package.map(Into::into),
                 content_user_hint: -2,
                 ..Default::default()
             }
@@ -1267,11 +1284,10 @@ mod tests {
             w.i32(-1).i64(app_info::GET_META_DATA).i32(0);
             w.bytes
         };
-        assert_eq!(owner.answer(&call(code, UID, &listener(APP))).bytes, empty);
-        assert_eq!(
-            exception(&owner.answer(&call(code, UID, &listener("other"))).bytes),
-            EX_UNSUPPORTED_OPERATION
-        );
+        for package in [Some(APP), Some("com.android.vending"), None] {
+            let reply = owner.answer(&call(code, UID, &listener(package)));
+            assert_eq!(reply.bytes, empty);
+        }
 
         let main = query(CATEGORY_LAUNCHER, Some(APP), 0, 0);
         let reply = owner.answer(&call(code, UID, &main)).bytes.clone();
@@ -1297,19 +1313,21 @@ mod tests {
 
         for (uid, data) in [
             (UID + 1, main.clone()),
-            (UID, query(CATEGORY_LAUNCHER, None, 0, 0)),
-            (
-                UID,
-                query(CATEGORY_LAUNCHER, Some("com.android.settings"), 0, 0),
-            ),
-            (UID, query(CATEGORY_LAUNCHER, Some(APP), 0x40, 0)),
             (UID, query(CATEGORY_LAUNCHER, Some(APP), 0, 10)),
-            (UID, query("android.intent.category.HOME", Some(APP), 0, 0)),
         ] {
             assert_eq!(
                 exception(&owner.answer(&call(code, uid, &data)).bytes),
                 EX_UNSUPPORTED_OPERATION
             );
+        }
+        // Queries that need a filter match find none.
+        for data in [
+            query(CATEGORY_LAUNCHER, None, 0, 0),
+            query(CATEGORY_LAUNCHER, Some("com.android.settings"), 0, 0),
+            query(CATEGORY_LAUNCHER, Some(APP), 0x40, 0),
+            query("android.intent.category.HOME", Some(APP), 0, 0),
+        ] {
+            assert_eq!(owner.answer(&call(code, UID, &data)).bytes, empty);
         }
         let cut = &main[..main.len() - 1];
         assert_eq!(
@@ -1317,7 +1335,7 @@ mod tests {
             EX_BAD_PARCELABLE
         );
         type Change = fn(&mut super::super::manifest::Declared);
-        let listener = listener(APP);
+        let listener = listener(Some(APP));
         let changes: [(&[u8], Change); 4] = [
             (&listener, |d| d.activity_actions.push(None)),
             (&main, |d| d.launchers = 2),
@@ -1327,10 +1345,7 @@ mod tests {
         for (data, change) in changes {
             let declared = owner.packages[0].manifest.declared.clone();
             change(&mut owner.packages[0].manifest.declared);
-            assert_eq!(
-                exception(&owner.answer(&call(code, UID, data)).bytes),
-                EX_UNSUPPORTED_OPERATION
-            );
+            assert_eq!(owner.answer(&call(code, UID, data)).bytes, empty);
             owner.packages[0].manifest.declared = declared;
         }
         owner.packages[0].manifest.declared.launchers = 0;
