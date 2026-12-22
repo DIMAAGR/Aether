@@ -8,10 +8,10 @@ O Studio e a TUI descobrem instalações pela forma dos diretórios `installed-<
 
 ## Critérios de aceite
 
-- `aether` lista instalações em JSON versionado, com pacote, versão, assinatura, estado, tamanho e última abertura.
-- Desinstalar e redefinir pelo dono do volume, com sessão ativa recusada, chaves revogadas e retomada após interrupção.
-- Pré-visualização do que será perdido, para a confirmação da interface.
-- Testes de concorrência, interrupção e pacote inexistente.
+- [x] `aether` lista instalações em JSON versionado, com pacote, versão, assinatura, estado, tamanho e última abertura.
+- [x] Desinstalar e redefinir pelo dono do volume, com sessão ativa recusada, chaves revogadas e retomada após interrupção.
+- [x] Pré-visualização do que será perdido, para a confirmação da interface.
+- [x] Testes de concorrência, interrupção e pacote inexistente.
 
 As interfaces trocam a descoberta por diretório e habilitam Uninstall, Reset e Delete quando o contrato existir.
 
@@ -33,4 +33,4 @@ As interfaces trocam a descoberta por diretório e habilitam Uninstall, Reset e 
 
 **Provas.** Caso `reset` da campanha da [AET-082](082-ambientes-de-execucao.md), lote 20261222-091334-e5633e60e1. Conteúdo e estado do JSON, recusa com o app aberto, pré-visualização sem perda, dados zerados com o app preservado, dois resets simultâneos e pacote inexistente. Em 12 de 12 rodadas o SIGKILL deixou o reset pela metade, e o app abriu em seguida. Testes unitários interrompem cada etapa, nos dois formatos de container.
 
-Falta às interfaces trocar a descoberta por diretório por estes comandos, no branch do Studio.
+O [Aether Settings](182-configuracoes-android.md) usa estes comandos. O campo `launcher`, caminho do `.app` ou `null`, foi acrescentado para abrir o app. Falta ao Studio trocar a descoberta por diretório, no branch dele.

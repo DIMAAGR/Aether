@@ -14,6 +14,23 @@ fn finish(command: &str, result: io::Result<()>) -> i32 {
     }
 }
 
+/// The contract for interfaces. A field is only ever added in version 1.
+pub(super) fn list_json() -> i32 {
+    finish(
+        "env",
+        aether::activity::environment_usage().map(|all| {
+            for (name, usage) in all {
+                println!(
+                    r#"{{"schema":"1.0","name":{},"files":{},"bytes":{}}}"#,
+                    super::apps::quoted(&name),
+                    usage.files,
+                    usage.bytes
+                );
+            }
+        }),
+    )
+}
+
 pub(super) fn list() -> i32 {
     finish(
         "env",

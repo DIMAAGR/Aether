@@ -6,7 +6,10 @@ use crate::shared::algorithms::digest::sha256_hex;
 use std::{
     fs::{self, File},
     io::{self, ErrorKind},
-    os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt},
+    os::unix::{
+        ffi::OsStringExt,
+        fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt},
+    },
     path::{Path, PathBuf},
     process::Command,
 };
@@ -186,33 +189,63 @@ fn ours(bundle: &File, package: &str) -> io::Result<bool> {
     )))
 }
 
-/// Removes the launchers of one package, under any name the user gave them.
-/// A bundle that is not a private directory of this user is left.
-pub(crate) fn remove(applications: &Path, package: &str) -> io::Result<usize> {
-    let parent = match File::options()
+fn folder(applications: &Path) -> io::Result<Option<File>> {
+    match File::options()
         .read(true)
         .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
         .open(applications)
     {
-        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(0),
-        other => other?,
-    };
-    private_files::reclaim(&parent, staging)?;
-    let mut removed = 0;
-    for (name, is_directory) in private_files::entries(&parent)? {
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+        other => other.map(Some),
+    }
+}
+
+/// The launchers of one package, under any name the user gave them. A bundle
+/// that is not a private directory of this user is left out.
+fn bundles(parent: &File, package: &str) -> io::Result<Vec<(Vec<u8>, File)>> {
+    let mut found = Vec::new();
+    for (name, is_directory) in private_files::entries(parent)? {
         if !is_directory || !name.ends_with(b".app") {
             continue;
         }
         // Another application's bundle may be unreadable, and is not ours.
-        let Ok(bundle) = private_files::open_directory(&parent, &name) else {
+        let Ok(bundle) = private_files::open_directory(parent, &name) else {
             continue;
         };
-        if ours(&bundle, package).unwrap_or(false) {
-            private_files::remove_tree(&parent, &name, &bundle)?;
-            removed += 1;
+        if !staging(&name) && ours(&bundle, package).unwrap_or(false) {
+            found.push((name, bundle));
         }
     }
-    Ok(removed)
+    Ok(found)
+}
+
+/// Where the launcher of a package is, for an interface that opens the app.
+pub(crate) fn find(applications: &Path, package: &str) -> io::Result<Option<PathBuf>> {
+    let Some(parent) = folder(applications)? else {
+        return Ok(None);
+    };
+    let mut names: Vec<_> = bundles(&parent, package)?
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect();
+    names.sort_unstable();
+    Ok(names
+        .into_iter()
+        .next()
+        .map(|name| applications.join(std::ffi::OsString::from_vec(name))))
+}
+
+/// Removes every launcher of one package.
+pub(crate) fn remove(applications: &Path, package: &str) -> io::Result<usize> {
+    let Some(parent) = folder(applications)? else {
+        return Ok(0);
+    };
+    private_files::reclaim(&parent, staging)?;
+    let found = bundles(&parent, package)?;
+    for (name, bundle) in &found {
+        private_files::remove_tree(&parent, name, bundle)?;
+    }
+    Ok(found.len())
 }
 
 pub(crate) fn publish(
@@ -378,7 +411,10 @@ mod tests {
             let dead = folder.join(format!(".aether-{:032x}.app", 7));
             fs::create_dir_all(dead.join("Contents"))?;
             fs::create_dir(folder.join(".aether-7.app"))?;
+            assert!(find(&folder, "org.example.tea")?.is_some_and(|path| path.is_dir()));
             assert_eq!(remove(&folder, "org.example.tea")?, 1);
+            assert_eq!(find(&folder, "org.example.tea")?, None);
+            assert_eq!(find(&temp.join("absent"), "org.example.tea")?, None);
             assert!(!renamed.exists() && !dead.exists() && other.exists());
             assert!(folder.join(".aether-7.app").exists());
             assert_eq!(remove(&folder, "org.example.tea")?, 0);

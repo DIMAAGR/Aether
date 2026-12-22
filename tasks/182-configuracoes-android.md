@@ -39,10 +39,10 @@ Custo aceito: `define_class!` e chamadas de AppKit exigem `unsafe` pontual, com 
 | Notifications | Sim, quem pede `POST_NOTIFICATIONS` e a escolha gravada | Lista de apps com escolha |
 | General | Não. Idioma, data e teclado vêm do Mac | Indisponível, com o motivo |
 | Apps | Sim. Nome, ícone, pacote, versão, SDK alvo, tamanho e permissões | Lista e página por app |
-| Storage | Parcial. Tamanho do APK. O volume de dados não é medido | Tamanho do pacote, com a lacuna escrita |
+| Storage | Sim, desde a terceira parte. App e dados por `list installed` | App, dados e total |
 | Privacy & Security | Sim. Permissões de runtime pedidas e escolhas gravadas | 15 categorias, mais Other Permissions quando houver |
 | Accounts | Não. Sem AccountManager | Indisponível, com o motivo |
-| Developer Options | Não. Os recursos são da CLI | Indisponível, com o motivo |
+| Developer Options | Parcial. Ambientes de desenvolvimento | Lista e apaga ambientes, sem chave global de modo |
 | About | Sim. Versão da CLI, referência Android 15 r1, macOS e número de apps | Fatos somente para leitura |
 
 Diferenças deliberadas em relação ao desenho:
@@ -112,6 +112,46 @@ Controles negativos: permissão que o APK não pede, grupo negado em definitivo,
 
 **Questão aberta.** A chave "Ask the first time" precisa de semântica própria, pois o Android não tem equivalente global.
 
+## Terceira parte · administração e matriz completa (22 dez. 2026)
+
+Pedido do mantenedor em 22/12/2026. O Settings cobre o que o Core já oferece e a CLI continua equivalente. A janela só chama comandos, sem regra própria. Referências conferidas: as onze seções acima, os comandos de `aether`, os contratos do [Studio](163-contrato-instalacoes.md), as telas Apps, Storage, Notifications e Developer Options do Android 15 e os Ajustes do Sistema do macOS.
+
+| Funcionalidade | Dono do contrato | Estado do contrato | No Settings antes | Persistência | Marco e aceite |
+| --- | --- | --- | --- | --- | --- |
+| Permissões por categoria e app | `permissions/decisions.rs`, `aether permission` | Pronto | Funcional | `permissions-v1` do app | M07, feito |
+| Alarme exato | `permissions/requests.rs` | Pronto | Funcional | `permissions-v1` | M07, feito |
+| Desinstalar | `visual/container.rs`, `aether uninstall` | Pronto, AET-163 | Ausente | Remoção transacional | M07, esta parte |
+| Apagar dados do app | `visual/administration.rs`, `aether reset` | Pronto, AET-163 | Ausente | Volume novo | M07, esta parte |
+| Tamanho real do app e dos dados | `aether list installed --json` | Pronto, AET-163 | Parcial, só o APK | Medido na leitura | M07, esta parte |
+| Estado aberto e encerrar | `session_control`, `aether stop` | Pronto | Ausente | Não se aplica | M07, esta parte |
+| Abrir o app | Launcher, AET-079 | Falta publicar o caminho | Ausente | Não se aplica | M07, campo `launcher` |
+| Assinatura, instalação e última abertura | Manifesto do container | Pronto | Ausente | Manifesto e atributo | M07, esta parte |
+| Ambientes de desenvolvimento: listar e apagar | `visual/environment.rs`, `aether env` | Pronto, falta JSON | Ausente | Pasta do ambiente | M07, `env list --json` |
+| Modos Consumer, Developer e Automation | `core/app/policy.rs`, [AET-083](083-politica-de-modos.md) | Pronto, por operação | Só texto | `policy.json` do usuário | M07 mostra o que vale. Não há chave global: o modo vem do comando |
+| Chaves de ferramentas e depuração | [AET-084](084-inventario-adb-flutter.md) | Falta autenticar a chave | Ausente | `policy.json` | Marco da AET-084. Aceite: revogar no Settings recusa a ferramenta na próxima conexão |
+| Notificação do app no Mac | [AET-185](185-notificacoes-macos.md) | Pronto, banner sem prova | Só a permissão | macOS e `permissions-v1` | M07, com a AET-185 |
+| Categorias de notificação | `facades/channels.rs` | Só na sessão | Ausente | Falta registro | M15, [AET-180](180-segundo-plano.md). Aceite: desligar um canal vale na próxima publicação e ao reabrir |
+| Idioma por app | Mac, por processo | Idioma do Mac chega ao app | Indisponível | Falta registro | M07, avaliar depois desta parte. Aceite: o app reabre no idioma escolhido e o Mac não muda |
+| Tamanho, densidade e tema | [AET-142](142-janelas.md) | Seguem a janela e o Mac | Indisponível | Não se aplica | Sem ajuste separado, por decisão |
+| Volume e saída de som | [AET-173](173-reproducao-audio.md) | Inexistente | Indisponível | A definir | M08. Aceite: volume por app muda a sessão aberta |
+| Fotos com seleção, documentos | [AET-174](174-documentos-grants.md) | Inexistente | Item desligado | Concessão por item | M09 |
+| Rede por app | [AET-176](176-catalogos-rede.md) | Inexistente | Indisponível | A definir | M11. Aceite: bloquear um app impede conexão nova só dele |
+| Câmera, microfone e sensores | [AET-178](178-captura-sensores.md) | Só a permissão | Escolha gravada, sem recurso | `permissions-v1` | Marco da AET-178 |
+| Localização | [AET-179](179-localizacao-mapas.md) | Só a permissão | Escolha gravada, sem recurso | `permissions-v1` | Marco da AET-179 |
+| Segundo plano | [AET-180](180-segundo-plano.md) | Inexistente | Ausente | A definir | M15 |
+| Contas | Sem AccountManager | Inexistente | Indisponível | Não se aplica | Sem marco. Entra com o primeiro app que exigir |
+
+**Regras desta parte**
+
+- Toda perda de dados passa por prévia da CLI e por uma folha de confirmação com os tamanhos lidos naquele momento. Return não confirma e Esc cancela.
+- Com o app aberto, apagar e desinstalar ficam desligados, e a CLI recusa do mesmo jeito se ele abrir no intervalo.
+- Instalação incompleta aparece na lista e pode ser removida.
+- `aether list installed --json` ganha `launcher`, caminho do `.app` ou `null`. Só acréscimo, versão 1.
+- `aether env list --json` escreve `schema`, `name`, `files` e `bytes` por linha.
+- Developer Options não liga nenhum modo. Mostra os ambientes e onde a autorização é declarada.
+
+**Controles negativos.** App aberto, pacote que sumiu, resposta desconhecida da CLI, cancelamento sem mudança em disco, launcher de outro pacote, ambiente em uso, comando que falha.
+
 ## Subtarefas
 
 - [x] Registro de escolhas em módulo próprio, com controles negativos
@@ -122,6 +162,10 @@ Controles negativos: permissão que o APK não pede, grupo negado em definitivo,
 - [x] Aviso de permitir ou negar e resposta ao app, provados com o Fossify Clock
 - [x] Negar duas vezes, reabertura e "Go to Settings" em app real
 - [x] Alarme exato como acesso especial
+- [x] Desinstalar, apagar dados e encerrar pela janela
+- [ ] Abrir o app pelo botão da janela, com o launcher real
+- [x] Armazenamento real por app
+- [x] Ambientes em Developer Options
 - [ ] Revogação com o app aberto
 - [ ] Limited access com seleção de itens
 - [ ] Distribuição do app fora do checkout
@@ -152,6 +196,22 @@ python3 tasks/evidencias/182/link.py target/release/aether <gallery.apk> 3 <perm
 ```
 
 ## Resultado
+
+### Administração pela janela · 22 dez. 2026
+
+[manage.py](../interfaces/settings/tests/manage.py) dirige a janela real contra a CLI real e o Fossify Clock instalado em HOME privado. Saída 0.
+
+| Caso | Observado |
+| --- | --- |
+| Pedir para apagar e cancelar | Os dados continuam iguais, arquivo por arquivo contado |
+| App aberto | Apagar e desinstalar desligados. `aether uninstall --yes` também recusa, código 3 |
+| Encerrar pela janela | A sessão termina com código 0 e a tela volta a "Not open" |
+| Apagar dados | O volume muda e o app continua instalado |
+| Apagar o ambiente `bench` | Some da lista, e os apps instalados ficam |
+| Desinstalar | O pacote sai do contrato e o launcher sai do disco |
+
+Telas: [gerenciar](evidencias/182/telas/manage.png), [confirmação](evidencias/182/telas/clear.png), [aberto](evidencias/182/telas/open.png), [ambientes](evidencias/182/telas/developer.png), [armazenamento](evidencias/182/telas/storage.png). A folha de confirmação não aparece na foto, que é só da janela principal. O texto dela foi lido pelo roteiro. O botão Open não foi clicado: falta a prova com o launcher real. 11 testes unitários do Settings e Clippy limpos.
+
 
 **22/12/2026, aviso dentro do app, sobre d189a445 (build 112).**
 

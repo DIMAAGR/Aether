@@ -39,8 +39,16 @@ static NSString *texts(void) {
             [all addObject:[NSString stringWithFormat:@"[switch %@%@]",
                             ((NSSwitch *)view).state ? @"on" : @"off",
                             ((NSControl *)view).enabled ? @"" : @" disabled"]];
+        else if ([view isKindOfClass:NSButton.class] && !((NSButton *)view).transparent && ((NSButton *)view).title.length)
+            [all addObject:[NSString stringWithFormat:@"<%@%@>", view.accessibilityLabel,
+                            ((NSControl *)view).enabled ? @"" : @" disabled"]];
         else if ([view isKindOfClass:NSTextField.class] && ((NSTextField *)view).stringValue.length)
             [all addObject:((NSTextField *)view).stringValue];
+    });
+    // A question or an error waits over the window.
+    walk(window().attachedSheet.contentView, ^(NSView *view) {
+        if ([view isKindOfClass:NSTextField.class] && ((NSTextField *)view).stringValue.length)
+            [all addObject:[@"sheet: " stringByAppendingString:((NSTextField *)view).stringValue]];
     });
     return [all componentsJoinedByString:@"\n"];
 }
@@ -73,6 +81,28 @@ static NSString *run(NSString *line) {
             return v.transparent && [v.accessibilityLabel hasPrefix:rest];
         });
         if (!button) return @"error no such row";
+        [button performClick:nil];
+        return @"ok";
+    }
+    if ([verb isEqual:@"reload"]) {  // What coming back to the window does.
+        [NSNotificationCenter.defaultCenter postNotificationName:NSApplicationDidBecomeActiveNotification object:NSApp];
+        return @"ok";
+    }
+    if ([verb isEqual:@"press"]) {  // press LABEL OF THE BUTTON
+        NSButton *button = (id)find(NSButton.class, ^BOOL(NSButton *v) {
+            return !v.transparent && [v.accessibilityLabel isEqual:rest];
+        });
+        if (!button) return @"error no such button";
+        if (!button.enabled) return @"refused disabled";
+        [button performClick:nil];
+        return @"ok";
+    }
+    if ([verb isEqual:@"answer"]) {  // answer TITLE OF THE SHEET BUTTON
+        __block NSButton *button = nil;
+        walk(w.attachedSheet.contentView, ^(NSView *v) {
+            if ([v isKindOfClass:NSButton.class] && [((NSButton *)v).title isEqual:rest]) button = (id)v;
+        });
+        if (!button) return @"error no such answer";
         [button performClick:nil];
         return @"ok";
     }

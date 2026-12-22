@@ -61,6 +61,17 @@ A rodada eea5477955 teve uma [perda de foco antes do terceiro clique](evidencias
 
 **S4.** A consolidação já estava no apresentador: `windowDidResize` envia o primeiro tamanho na hora e, com um pedido em andamento, troca apenas o que está em espera. O recibo envia o mais novo. Faltava a prova.
 
-**Limites.** A S5 fica aberta só pela escala 2×: o único monitor ligado é 1×. O p95 depende da AET-137 e de Mac sem compilação.
+### Tela cheia e proporções · build 119
+
+[system_ui_campaign.py](../tests/differential/system_ui_campaign.py) com a fixture [System UI Probe](../tests/fixtures/system-ui-probe), instalada como app comum. Quatro marcas coloridas encostam nos cantos, e o teste lê os pixels delas.
+
+| Caso | O que prova | Resultado |
+| --- | --- | --- |
+| `full` | Tela cheia nativa do macOS e volta. Os quatro cantos aparecem inteiros, o app se redesenha e a janela volta ao primeiro quadro, pixel a pixel | Aprovado, `20261222-184735-f250aff9ea` |
+| `shapes` | 1080×1080, 1080×680, 1080×480, 600×2400 e retorno, sem corte nem borda | Aprovado, mesmo lote |
+
+**Limite estrutural.** A tela Android vai até 1080×2400 a 420 dpi. Em tela cheia de 2048×1286 o app desenhou 1080×680, e a imagem foi ampliada 1,9 vez. O app não ganha área nem nitidez.
+
+**Limites.** A S5 fica aberta só pela escala 2×: o monitor está no modo 2048×1332 sem HiDPI, lido por `NSScreen`. O p95 depende da AET-137 e de Mac sem compilação.
 
 **Instrumento.** O roteiro calculava a escala pela janela já reduzida e encolhia a cada passo, até a largura mínima. Agora usa a escala inicial. O passo novo `front` devolve o foco a uma janela sem esconder a outra.

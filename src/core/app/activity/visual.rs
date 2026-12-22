@@ -10,7 +10,9 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 mod administration;
-pub use administration::{InstalledApp, Usage, installed_app, installed_apps, reset_app};
+pub use administration::{
+    InstalledApp, Usage, environment_usage, installed_app, installed_apps, reset_app,
+};
 mod binding_check;
 mod external;
 pub use external::bind_installed_worker;

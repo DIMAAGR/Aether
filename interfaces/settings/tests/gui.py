@@ -136,12 +136,13 @@ def main():
         window.do("search zzzz")
         window.until("No Results")
         window.do("search ")
-        for section in ("Network", "Display", "Sound", "General", "Accounts", "Developer Options"):
+        for section in ("Network", "Display", "Sound", "General", "Accounts"):
             window.do(f"side {section}")
             window.until("Not available yet")
         window.do("theme light")
         window.shot(output / "unavailable.png")
-        for section, expected in (("Apps", "org.fossify.gallery"), ("Storage", " MB"),
+        for section, expected in (("Apps", "org.fossify.gallery"), ("Storage", "Installed apps and their data take"),
+                                  ("Developer Options", "No environment exists"),
                                   ("Notifications", "[Notifications for Gallery: Not set]"),
                                   ("About", "android-15.0.0_r1")):
             window.do(f"side {section}")
@@ -162,4 +163,5 @@ def main():
         shutil.rmtree(home)
 
 
-main()
+if __name__ == "__main__":
+    main()

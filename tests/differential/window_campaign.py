@@ -24,11 +24,11 @@ APKS = ROOT / "target/differential/visual-probes/ref-m05-close4"
 FATAL = re.compile(r"SIGABRT|Fatal signal|FATAL EXCEPTION|JNI DETECTED ERROR|Exception in thread")
 
 
-def start(user, app, out, steps):
+def start(user, app, out, steps, package=None):
     script = out / f"{app}.script"
     script.write_text("\n".join([*steps, "close"]) + "\n")
     log = open(out / f"{app}.log", "w+", errors="replace")
-    child = subprocess.Popen([CLI, "run", f"dev.aether.probes.{app}", "--regime", "quickcore", "--hold", "50", "-l"],
+    child = subprocess.Popen([CLI, "run", package or f"dev.aether.probes.{app}", "--regime", "quickcore", "--hold", "50", "-l"],
                              env=user.env | {"AETHER_APP_SCRIPT": str(script)}, stdin=subprocess.DEVNULL, stdout=log,
                              stderr=subprocess.STDOUT, cwd=ROOT)
     return child, log

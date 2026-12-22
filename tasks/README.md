@@ -289,9 +289,9 @@ Trilha do [M09 · Application Management](../docs/roadmap/roadmap.md#provas-incr
 
 | ID | Tarefa | Estado | Depende de |
 | --- | --- | --- | --- |
-| AET-072 | [Especificar o container AET v1](072-especificacao-aet.md) | Em andamento | [AET-020](020-inventario-apk.md) |
-| AET-073 | [Verificar a assinatura de um APK e extrair a identidade do signatário](073-assinatura-apk.md) | Em andamento | [AET-020](020-inventario-apk.md) · [Evidência](evidencias/073-assinatura.md) |
-| AET-074 | [Instalar, listar e remover um APK próprio em container AET](074-instalacao-aet.md) | Em andamento | [AET-072](072-especificacao-aet.md), [AET-073](073-assinatura-apk.md) |
+| AET-072 | [Especificar o container AET v1](072-especificacao-aet.md) | Em andamento. Critérios demonstrados, conclusão com a M00 do marco | [AET-020](020-inventario-apk.md) |
+| AET-073 | [Verificar a assinatura de um APK e extrair a identidade do signatário](073-assinatura-apk.md) | Em andamento. Critérios demonstrados, conclusão com a M00 do marco | [AET-020](020-inventario-apk.md) · [Evidência](evidencias/073-assinatura.md) |
+| AET-074 | [Instalar, listar e remover um APK próprio em container AET](074-instalacao-aet.md) | Em andamento. Critérios demonstrados, conclusão com a M00 do marco | [AET-072](072-especificacao-aet.md), [AET-073](073-assinatura-apk.md) |
 | AET-075 | [Atualizar um app instalado de forma atômica](075-atualizacao-aet.md) | Planejada | [AET-074](074-instalacao-aet.md) |
 | AET-076 | [Executar um app instalado a partir do container](076-execucao-instalada.md) | Concluída. Em 22/12/2026 | [AET-074](074-instalacao-aet.md), [AET-082](082-ambientes-de-execucao.md), [AET-083](083-politica-de-modos.md), [AET-031](031-activity-headless.md) |
 | AET-077 | [Associar .apk e .aet ao Aether no macOS e confirmar instalações](077-tipos-e-instalador-macos.md) | Em andamento | [AET-072](072-especificacao-aet.md), [AET-073](073-assinatura-apk.md), [AET-074](074-instalacao-aet.md) |
@@ -299,7 +299,7 @@ Trilha do [M09 · Application Management](../docs/roadmap/roadmap.md#provas-incr
 | AET-079 | [Gerar um launcher .app para um app instalado](079-launcher-macos.md) | Em andamento | [AET-078](078-abertura-aet.md), [AET-033](033-entrada-e-foco.md) |
 | AET-080 | [Exportar e importar um container AET](080-exportacao-importacao-aet.md) | Planejada | [AET-074](074-instalacao-aet.md) |
 | AET-081 | [Migrar containers entre versões do schema](081-migracao-aet.md) | Condicional | [AET-072](072-especificacao-aet.md), [AET-074](074-instalacao-aet.md) |
-| AET-082 | [Compor ambientes descartáveis, reutilizáveis e persistentes](082-ambientes-de-execucao.md) | Planejada | [AET-030](030-inicializacao-sessao.md) |
+| AET-082 | [Compor ambientes descartáveis, reutilizáveis e persistentes](082-ambientes-de-execucao.md) | Concluída. Em 22/12/2026 | [AET-030](030-inicializacao-sessao.md) |
 | AET-083 | [Definir a política de autorização por modo de uso](083-politica-de-modos.md) | Concluída. Em 22/12/2026 | [AET-073](073-assinatura-apk.md) |
 
 ## Modos de desenvolvimento e automação
@@ -324,7 +324,7 @@ Cada entrega administrativa acompanha o marco indicado no roadmap. CLI, TUI e St
 | AET-160 | [Compartilhar o modelo administrativo entre TUI e Studio](160-modelo-administrativo.md) | Em andamento | AET-131 |
 | AET-161 | [Criar o Aether Studio.app](161-aether-studio.md) | Em andamento | AET-160 |
 | AET-162 | [Evoluir a TUI sobre o modelo compartilhado](162-evolucao-tui.md) | Em andamento | AET-131, AET-147, AET-160 |
-| AET-163 | [Contrato administrativo de instalações](163-contrato-instalacoes.md) | Planejada | AET-074 |
+| AET-163 | [Contrato administrativo de instalações](163-contrato-instalacoes.md) | Em andamento. Critérios demonstrados, conclusão com a M00 do marco | AET-074 |
 | AET-164 | [Contrato administrativo de sessões](164-contrato-sessoes.md) | Planejada | AET-046, AET-148 |
 | AET-165 | [Contrato de inspeção de gates](165-contrato-gates.md) | Planejada | AET-125 |
 | AET-166 | [Executar uma série de benchmark pela CLI](166-contrato-benchmarks.md) | Em andamento | AET-043, AET-146 |
@@ -403,7 +403,7 @@ Direção aprovada no [ADR 017](../docs/decisions/decisoes.md#adr-017--cinco-pil
 | AET-181 | [Integração web e validação entre regimes](181-web-integracao.md) | Planejada · M16 | AET-169 por operação, conforme [decomposição](../docs/roadmap/decomposicao-169.md) |
 | AET-183 | [Apps Flutter em release no QuickCore](183-apps-flutter.md) | Em andamento · M07 | Recorte da AET-050 e da AET-034. Gráficos dependem do [ADR 096](../docs/decisions/decisoes.md#adr-096--egl-e-gles-do-aplicativo-sobre-angle), proposto |
 | AET-184 | [Instalador público do Aether para macOS](184-instalador-publico.md) | Em andamento · trilha das interfaces. Empacotador e fluxo do GitHub escritos. Publicação travada até o runtime funcionar fora do checkout | AET-182 |
-| AET-185 | [Notificações dos apps Android no macOS](185-notificacoes-macos.md) | Em andamento · M07. Plano registrado | AET-182, AET-079 |
+| AET-185 | [Notificações dos apps Android no macOS](185-notificacoes-macos.md) | Em andamento · M07. Publicação ao launcher pronta, banner do macOS sem prova | AET-182, AET-079 |
 
 ## Como fechar uma tarefa
 

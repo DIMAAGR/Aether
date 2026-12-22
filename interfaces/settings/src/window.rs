@@ -6,6 +6,7 @@ use crate::{
     model::*,
     views::*,
 };
+use block2::RcBlock;
 use dispatch2::DispatchQueue;
 use objc2::{
     DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send,
@@ -38,11 +39,30 @@ enum Job {
         permissions: Vec<String>,
         decision: Option<Decision>,
     },
+    /// Read what would go, to ask before it goes.
+    Preview {
+        loss: Loss,
+        package: String,
+    },
+    Lose {
+        loss: Loss,
+        package: String,
+    },
+    Stop(String),
+    ResetEnvironment(String),
 }
 
 enum Answer {
     Loaded(Result<Snapshot, String>),
-    Refused(String),
+    Preview {
+        loss: Loss,
+        package: String,
+        preview: Preview,
+    },
+    Refused {
+        what: String,
+        why: String,
+    },
 }
 
 enum Content {
@@ -55,6 +75,10 @@ enum Content {
 enum Target {
     Open(Page),
     Choice { package: String, category: Category },
+    Launch(String),
+    Stop(String),
+    Lose { loss: Loss, package: String },
+    ResetEnvironment(Environment),
 }
 
 /// Views created once, when the application finishes launching.
@@ -246,6 +270,11 @@ define_class!(
             self.visit(page);
         }
 
+        #[unsafe(method(act:))]
+        fn act(&self, sender: &NSButton) {
+            self.perform(sender);
+        }
+
         #[unsafe(method(choose:))]
         fn choose(&self, sender: &NSPopUpButton) {
             self.record(sender);
@@ -260,7 +289,27 @@ fn toolbar_items() -> Retained<NSArray<NSToolbarItemIdentifier>> {
 }
 
 fn size_text(bytes: u64) -> String {
-    format!("{:.1} MB", bytes as f64 / 1e6)
+    match bytes {
+        0..1_000 => format!("{bytes} bytes"),
+        1_000..1_000_000 => format!("{:.1} kB", bytes as f64 / 1e3),
+        1_000_000..1_000_000_000 => format!("{:.1} MB", bytes as f64 / 1e6),
+        _ => format!("{:.1} GB", bytes as f64 / 1e9),
+    }
+}
+
+fn usage_text(usage: Usage) -> String {
+    let files = if usage.files == 1 { "file" } else { "files" };
+    format!("{} in {} {files}", size_text(usage.bytes), usage.files)
+}
+
+fn date_text(seconds: u64) -> String {
+    let date = NSDate::dateWithTimeIntervalSince1970(seconds as f64);
+    NSDateFormatter::localizedStringFromDate_dateStyle_timeStyle(
+        &date,
+        NSDateFormatterStyle::MediumStyle,
+        NSDateFormatterStyle::ShortStyle,
+    )
+    .to_string()
 }
 
 fn choice_text(choice: Choice, category: Category) -> &'static str {
@@ -671,6 +720,7 @@ impl Controller {
             Page::Category(category) => self.category_page(*category, apps),
             Page::Section(Section::Apps) => self.apps_page(apps),
             Page::Section(Section::Storage) => self.storage_page(apps),
+            Page::Section(Section::Developer) => self.developer_page(&snapshot.environments),
             Page::Section(Section::About) => self.about_page(snapshot),
             Page::Section(_) => self.privacy_page(apps),
             Page::App(package) => match apps.iter().find(|app| app.package == *package) {
@@ -919,6 +969,181 @@ impl Controller {
         self.request(job);
     }
 
+    fn button(&self, title: &str, name: &str, target: Option<Target>) -> Retained<NSView> {
+        // SAFETY: the controller implements the action and outlives the button.
+        let button = unsafe {
+            NSButton::buttonWithTitle_target_action(
+                &NSString::from_str(title),
+                Some(self),
+                Some(sel!(act:)),
+                self.mtm(),
+            )
+        };
+        button.setAccessibilityLabel(Some(&NSString::from_str(name)));
+        button.setEnabled(target.is_some());
+        if let Some(target) = target {
+            button.setTag(self.target(target));
+        }
+        Retained::into_super(Retained::into_super(button))
+    }
+
+    fn perform(&self, sender: &NSButton) {
+        let targets = self.ivars().targets.borrow();
+        match targets.get(sender.tag() as usize) {
+            Some(Target::Launch(path)) => {
+                let url = NSURL::fileURLWithPath(&NSString::from_str(path));
+                if !NSWorkspace::sharedWorkspace().openURL(&url) {
+                    self.refused("The app did not open", path);
+                }
+            }
+            Some(Target::Stop(package)) => {
+                sender.setEnabled(false);
+                self.request(Job::Stop(package.clone()));
+            }
+            Some(Target::Lose { loss, package }) => self.request(Job::Preview {
+                loss: *loss,
+                package: package.clone(),
+            }),
+            Some(Target::ResetEnvironment(environment)) => {
+                let name = environment.name.clone();
+                self.ask(
+                    &format!("Delete the environment “{name}”?"),
+                    &format!(
+                        "The data of every app in it is deleted: {}. Installed apps are not touched. This cannot be undone.",
+                        usage_text(environment.usage)
+                    ),
+                    "Delete",
+                    Job::ResetEnvironment(name),
+                );
+            }
+            _ => (),
+        }
+    }
+
+    /// Return never confirms. Escape cancels.
+    fn ask(&self, question: &str, details: &str, verb: &str, job: Job) {
+        let alert = NSAlert::new(self.mtm());
+        alert.setAlertStyle(NSAlertStyle::Warning);
+        alert.setMessageText(&NSString::from_str(question));
+        alert.setInformativeText(&NSString::from_str(details));
+        let confirm = alert.addButtonWithTitle(&NSString::from_str(verb));
+        confirm.setHasDestructiveAction(true);
+        confirm.setKeyEquivalent(ns_string!(""));
+        alert.addButtonWithTitle(ns_string!("Cancel"));
+        let jobs = self.ivars().jobs.clone();
+        let job = Cell::new(Some(job));
+        let answered = RcBlock::new(move |answer: NSModalResponse| {
+            if answer == NSAlertFirstButtonReturn
+                && let Some(job) = job.take()
+            {
+                let _ = jobs.send(job);
+            }
+        });
+        alert.beginSheetModalForWindow_completionHandler(&self.parts().window, Some(&answered));
+    }
+
+    fn refused(&self, what: &str, why: &str) {
+        let alert = NSAlert::new(self.mtm());
+        alert.setMessageText(&NSString::from_str(what));
+        alert.setInformativeText(&NSString::from_str(why));
+        alert.beginSheetModalForWindow_completionHandler(&self.parts().window, None);
+    }
+
+    /// Open or close, clear and uninstall, over what the CLI last answered.
+    fn manage(&self, app: &App, installation: &Installation) -> Retained<NSView> {
+        let mtm = self.mtm();
+        let package = &app.package;
+        let run = if installation.open {
+            let target = Target::Stop(package.clone());
+            let button = self.button("Close App", &format!("Close {}", app.name()), Some(target));
+            row(None, "Open now", &[], Some(&button), mtm)
+        } else {
+            let target = installation
+                .launcher
+                .clone()
+                .filter(|_| installation.complete)
+                .map(Target::Launch);
+            let last = match installation.opened_at {
+                Some(at) => format!("Last opened {}", date_text(at)),
+                None => "Never opened".into(),
+            };
+            let button = self.button("Open", &format!("Open {}", app.name()), target);
+            row(None, "Not open", &[last], Some(&button), mtm)
+        };
+        let lose = |loss: Loss, title: &str, used: Usage, possible: bool| {
+            let details = if installation.open {
+                "Close the app first".into()
+            } else {
+                usage_text(used)
+            };
+            let target = (possible && !installation.open).then(|| Target::Lose {
+                loss,
+                package: package.clone(),
+            });
+            let button = self.button(
+                &format!("{}…", loss.verb()),
+                &format!("{} {}", loss.verb(), app.name()),
+                target,
+            );
+            row(None, title, &[details], Some(&button), mtm)
+        };
+        let rows = [
+            run,
+            lose(
+                Loss::ClearData,
+                "App data",
+                installation.data,
+                installation.complete && installation.data.files > 0,
+            ),
+            lose(Loss::Uninstall, "App", installation.app, true),
+        ];
+        card(&rows, mtm)
+    }
+
+    fn developer_page(&self, environments: &[Environment]) -> Vec<(Retained<NSView>, f64)> {
+        let mtm = self.mtm();
+        let mut views = self.header(
+            &Section::Developer.look(),
+            "Development environments keep app data apart from the installed apps.",
+        );
+        let rows: Vec<_> = environments
+            .iter()
+            .map(|environment| {
+                let button = self.button(
+                    "Delete…",
+                    &format!("Delete the environment {}", environment.name),
+                    Some(Target::ResetEnvironment(environment.clone())),
+                );
+                row(
+                    None,
+                    &environment.name,
+                    &[usage_text(environment.usage)],
+                    Some(&button),
+                    mtm,
+                )
+            })
+            .collect();
+        views.push(if rows.is_empty() {
+            (
+                self.text(
+                    "No environment exists. “aether run --env <name>” creates one.",
+                    13.0,
+                ),
+                20.0,
+            )
+        } else {
+            (card(&rows, mtm), 20.0)
+        });
+        views.push((
+            self.text(
+                "There is no developer mode to switch on. Installed apps always open with the full checks. Automation runs only where policy.json allows it, and “aether policy” explains each answer. Debugging tools are not available yet.",
+                11.0,
+            ),
+            0.0,
+        ));
+        views
+    }
+
     fn apps_page(&self, apps: &[App]) -> Vec<(Retained<NSView>, f64)> {
         let mtm = self.mtm();
         let mut views = self.header(
@@ -954,6 +1179,14 @@ impl Controller {
             (Retained::into_super(Retained::into_super(title)), 4.0),
             (self.text(&app.package, 12.0), 20.0),
         ];
+        if let Some(installation) = &app.installation {
+            if !installation.complete {
+                let text =
+                    "This installation is not complete. Uninstall it, or install the app again.";
+                views.push((self.text(text, 12.0), 12.0));
+            }
+            views.push((self.manage(app, installation), 20.0));
+        }
         match &app.permissions {
             Err(error) => views.push((
                 self.text(&format!("Permissions unavailable: {error}"), 12.0),
@@ -990,6 +1223,23 @@ impl Controller {
                     .map(|sdk| format!("Android API {sdk}")),
             ),
             ("App package", app.apk_size.map(size_text)),
+            (
+                "Installed",
+                app.installation
+                    .as_ref()
+                    .and_then(|i| i.installed_at)
+                    .map(date_text),
+            ),
+            (
+                "Signed by",
+                app.installation
+                    .as_ref()
+                    .filter(|i| !i.signers.is_empty())
+                    .map(|i| {
+                        let short = |s: &String| s.chars().take(16).collect::<String>();
+                        i.signers.iter().map(short).collect::<Vec<_>>().join(", ")
+                    }),
+            ),
         ];
         views.push((self.facts(facts), 0.0));
         views
@@ -1011,23 +1261,38 @@ impl Controller {
 
     fn storage_page(&self, apps: &[App]) -> Vec<(Retained<NSView>, f64)> {
         let mtm = self.mtm();
+        let mut apps: Vec<_> = apps.iter().collect();
+        let parts = |app: &App| {
+            app.installation
+                .as_ref()
+                .map(|i| (i.app.bytes, i.data.bytes))
+        };
+        let total = |app: &App| parts(app).map(|(app, data)| app + data);
+        apps.sort_by_key(|app| std::cmp::Reverse(total(app)));
+        let all: u64 = apps.iter().filter_map(|app| total(app)).sum();
         let mut views = self.header(
             &Section::Storage.look(),
-            "Size of each installed app package. The space used by app data is not available yet.",
+            &format!(
+                "Installed apps and their data take {} on this Mac.",
+                size_text(all)
+            ),
         );
-        let mut apps: Vec<_> = apps.iter().collect();
-        apps.sort_by_key(|app| std::cmp::Reverse(app.apk_size));
         let rows: Vec<_> = apps
             .into_iter()
             .map(|app| {
-                let size = app.apk_size.map_or("Unknown".into(), size_text);
-                row(
+                let size = total(app).map_or("Unknown".into(), size_text);
+                let details: Vec<_> = parts(app)
+                    .map(|(app, data)| format!("App {}, data {}", size_text(app), size_text(data)))
+                    .into_iter()
+                    .collect();
+                let line = row(
                     Some(&picture(app.icon.as_deref(), 28.0, mtm)),
                     app.name(),
-                    &[],
-                    Some(&label(&size, 13.0, false, Tone::Secondary, mtm)),
+                    &details,
+                    Some(&chevron(&size, mtm)),
                     mtm,
-                )
+                );
+                self.open(line, app.name(), Page::App(app.package.clone()))
             })
             .collect();
         views.push(if rows.is_empty() {
@@ -1070,11 +1335,37 @@ impl Controller {
                 self.fill_sidebar();
                 self.show();
             }
-            Answer::Refused(error) => {
-                let alert = NSAlert::new(self.mtm());
-                alert.setMessageText(ns_string!("The choice was not saved"));
-                alert.setInformativeText(&NSString::from_str(&error));
-                alert.beginSheetModalForWindow_completionHandler(&self.parts().window, None);
+            Answer::Refused { what, why } => self.refused(&what, &why),
+            Answer::Preview {
+                loss,
+                package,
+                preview,
+            } => {
+                let content = self.ivars().content.borrow();
+                let name = content.app(&package).map_or(&*package, App::name);
+                if preview.open {
+                    return self.refused(&format!("{name} is open"), "Close the app first.");
+                }
+                let data = usage_text(preview.data);
+                let (question, details) = match loss {
+                    Loss::Uninstall => (
+                        format!("Uninstall “{name}”?"),
+                        format!(
+                            "The app and its data are deleted: {data} of data. This cannot be undone."
+                        ),
+                    ),
+                    Loss::ClearData => (
+                        format!("Clear the data of “{name}”?"),
+                        format!(
+                            "Its files, settings and accounts are deleted: {data}. The app stays installed. This cannot be undone."
+                        ),
+                    ),
+                };
+                let job = Job::Lose {
+                    loss,
+                    package: package.clone(),
+                };
+                self.ask(&question, &details, loss.verb(), job);
             }
         }
     }
@@ -1097,16 +1388,47 @@ impl Content {
 /// was refused, so the window always returns to what is recorded.
 fn work(cli: &Cli, jobs: &mpsc::Receiver<Job>) {
     for job in jobs {
-        if let Job::Decide {
-            package,
-            permissions,
-            decision,
-        } = job
-            && let Err(error) = cli.decide(&package, &permissions, decision)
-        {
-            deliver(Answer::Refused(error));
-        }
+        let (what, result) = match job {
+            Job::Load => ("", Ok(())),
+            Job::Decide {
+                package,
+                permissions,
+                decision,
+            } => (
+                "The choice was not saved",
+                cli.decide(&package, &permissions, decision),
+            ),
+            Job::Preview { loss, package } => match cli.preview(loss, &package) {
+                Ok(preview) => {
+                    deliver(Answer::Preview {
+                        loss,
+                        package,
+                        preview,
+                    });
+                    continue;
+                }
+                Err(why) => ("Nothing was deleted", Err(why)),
+            },
+            Job::Lose { loss, package } => (
+                match loss {
+                    Loss::Uninstall => "The app was not uninstalled",
+                    Loss::ClearData => "The data was not cleared",
+                },
+                cli.lose(loss, &package),
+            ),
+            Job::Stop(package) => ("The app did not close", cli.stop(&package)),
+            Job::ResetEnvironment(name) => (
+                "The environment was not deleted",
+                cli.reset_environment(&name),
+            ),
+        };
         deliver(Answer::Loaded(cli.load()));
+        if let Err(why) = result {
+            deliver(Answer::Refused {
+                what: what.into(),
+                why,
+            });
+        }
     }
 }
 

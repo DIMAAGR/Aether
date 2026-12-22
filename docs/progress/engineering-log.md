@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### Build 119 · Settings administration and System UI fixture (22 Dec 2026)
+
+[Aether Settings](../../tasks/182-configuracoes-android.md#resultado) now closes, clears and uninstalls apps, shows real storage and lists development environments, all through the CLI. The real window passed the management script with an installed Fossify Clock. Opening an app from its button still needs a check with the real launcher. The new [System UI Probe](../../tasks/142-janelas.md) passed native full screen, four window shapes, the toast and the notification (4 of 4 cases). In full screen the picture is magnified 1.9 times, because the Android screen stops at 1080×2400. The suite passed 1159 tests with 25 ignored (run-20261222-154943.lKJ44GyH). M00 did not run.
+
 **2026-12-22 · [Context Mode tools](../../tools/context/README.md) · Replacing one file no longer scans the whole index.** The server deleted rows by an unindexed column while it held the write lock, so three files took 708 s and other processes failed with `database is locked`. With an index by source, one file takes 1.2 s. `status` and `stats` no longer wait for a running sync. The isolated validator passed (run-20261222-153321.LZ3l2Qwy).
 
 **2026-12-22 · [AET-182](../../tasks/182-configuracoes-android.md#resultado) · Apps can ask for permission.** `requestPermissions` now shows a Mac sheet, records the answer and returns it to the Activity that asked, and the live session follows it. With it allowed, the Fossify Clock stopwatch starts and runs. The library suite passed 972 tests with 22 ignored. A second refusal is final and reopening asks nothing. Exact alarms are now a choice in Aether Settings, and Clock You stops asking for them once allowed. The sheet was answered by the audit, not by a person. Android notifications are accepted but not shown on the Mac. M00 and the full regression did not run.

@@ -1,6 +1,6 @@
-//! The only door to Aether: `aether list permissions` to read and `aether
-//! permission` to write. The CLI owns the record, its validation and its lock.
-use crate::model::{App, Decision};
+//! The only door to Aether. Every reading and every change is a command of the
+//! CLI, which owns the records, their validation and their locks.
+use crate::model::{App, Decision, Environment, Installation, Loss, Preview, Usage};
 use serde_json::Value;
 use std::{
     ffi::OsStr,
@@ -16,6 +16,7 @@ pub struct Cli(pub PathBuf);
 pub struct Snapshot {
     pub version: String,
     pub apps: Vec<App>,
+    pub environments: Vec<Environment>,
 }
 
 impl Cli {
@@ -39,8 +40,49 @@ impl Cli {
     pub fn load(&self) -> Result<Snapshot, String> {
         let version = self.run(["--version"])?.trim().to_owned();
         let mut apps = parse(&self.run(["list", "permissions", "--json", "--icons"])?)?;
+        for (package, installation) in
+            parse_with(&self.run(["list", "installed", "--json"])?, installation)?
+        {
+            match apps.iter_mut().find(|app| app.package == package) {
+                Some(app) => app.installation = Some(installation),
+                None => apps.push(App {
+                    package,
+                    label: None,
+                    version: None,
+                    target_sdk: None,
+                    apk_size: None,
+                    icon: None,
+                    permissions: Err("the installation is not complete".into()),
+                    installation: Some(installation),
+                }),
+            }
+        }
         apps.sort_by_key(|app| (app.name().to_lowercase(), app.package.clone()));
-        Ok(Snapshot { version, apps })
+        let environments = parse_with(&self.run(["env", "list", "--json"])?, environment)?;
+        Ok(Snapshot {
+            version,
+            apps,
+            environments,
+        })
+    }
+
+    /// What an operation deletes. It changes nothing.
+    pub fn preview(&self, loss: Loss, package: &str) -> Result<Preview, String> {
+        let text = self.run([loss.command(), "--preview", package])?;
+        preview(&text, loss, package).ok_or_else(|| UNEXPECTED.to_owned())
+    }
+
+    /// The question was answered in the window, so the command does not ask.
+    pub fn lose(&self, loss: Loss, package: &str) -> Result<(), String> {
+        self.run([loss.command(), "--yes", package]).map(drop)
+    }
+
+    pub fn stop(&self, package: &str) -> Result<(), String> {
+        self.run(["stop", package]).map(drop)
+    }
+
+    pub fn reset_environment(&self, name: &str) -> Result<(), String> {
+        self.run(["env", "reset", "--yes", name]).map(drop)
     }
 
     pub fn decide(
@@ -60,16 +102,93 @@ impl Cli {
     }
 }
 
-fn parse(text: &str) -> Result<Vec<App>, String> {
+const UNEXPECTED: &str = "unexpected answer from aether";
+
+fn parse_with<T>(text: &str, read: fn(&Value) -> Option<T>) -> Result<Vec<T>, String> {
     text.lines()
-        .map(|line| app(line).ok_or_else(|| "unexpected answer from aether".to_owned()))
+        .map(|line| {
+            serde_json::from_str(line)
+                .ok()
+                .and_then(|value| read(&value))
+                .ok_or_else(|| UNEXPECTED.to_owned())
+        })
         .collect()
+}
+
+fn parse(text: &str) -> Result<Vec<App>, String> {
+    parse_with(text, app)
+}
+
+/// Version 1 of the contract only gains fields.
+fn version_1(value: &Value) -> Option<()> {
+    (value.get("schema")?.as_str()? == "1.0").then_some(())
+}
+
+fn usage(value: &Value) -> Option<Usage> {
+    Some(Usage {
+        files: value.get("files")?.as_u64()?,
+        bytes: value.get("bytes")?.as_u64()?,
+    })
+}
+
+fn installation(value: &Value) -> Option<(String, Installation)> {
+    version_1(value)?;
+    let complete = match value.get("state")?.as_str()? {
+        "ready" | "unprepared" => true,
+        "incomplete" => false,
+        _ => return None,
+    };
+    let signers = value.get("signers")?.as_array()?;
+    Some((
+        value.get("package")?.as_str()?.to_owned(),
+        Installation {
+            complete,
+            open: value.get("open")?.as_bool()?,
+            app: usage(value.get("app")?)?,
+            data: usage(value.get("data")?)?,
+            installed_at: value.get("installed_at")?.as_u64(),
+            opened_at: value.get("opened_at")?.as_u64(),
+            signers: signers
+                .iter()
+                .map(|signer| signer.as_str().map(str::to_owned))
+                .collect::<Option<_>>()?,
+            launcher: value
+                .get("launcher")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+        },
+    ))
+}
+
+fn environment(value: &Value) -> Option<Environment> {
+    version_1(value)?;
+    Some(Environment {
+        name: value.get("name")?.as_str()?.to_owned(),
+        usage: usage(value)?,
+    })
+}
+
+/// An answer about another package or operation is refused.
+fn preview(text: &str, loss: Loss, package: &str) -> Option<Preview> {
+    let value: Value = serde_json::from_str(text).ok()?;
+    version_1(&value)?;
+    let same = value.get("package")?.as_str()? == package
+        && value.get("operation")?.as_str()? == loss.command();
+    let loses = value.get("loses")?;
+    let app = match loses.get("app")? {
+        Value::Null => None,
+        app => Some(usage(app)?),
+    };
+    (same && app.is_some() == (loss == Loss::Uninstall)).then_some(Preview {
+        open: value.get("open")?.as_bool()?,
+        app,
+        data: usage(loses.get("data")?)?,
+    })
 }
 
 /// `None` for a line this version does not understand. An unknown decision is
 /// never read as "not decided".
-fn app(line: &str) -> Option<App> {
-    let value: Value = serde_json::from_str(line).ok()?;
+fn app(value: &Value) -> Option<App> {
     let text = |key: &str| value.get(key).and_then(Value::as_str).map(str::to_owned);
     let permissions = match (value.get("error"), value.get("permissions")) {
         (Some(error), None) => Err(error.as_str()?.to_owned()),
@@ -96,6 +215,7 @@ fn app(line: &str) -> Option<App> {
         apk_size: value.get("apk_size").and_then(Value::as_u64),
         icon: text("icon").and_then(|hex| bytes(&hex)),
         permissions,
+        installation: None,
     })
 }
 
@@ -145,6 +265,41 @@ mod tests {
         }
         assert_eq!(bytes("8"), None);
         assert_eq!(bytes("zz"), None);
+    }
+
+    #[test]
+    fn an_installation_is_read_whole_or_refused() {
+        let line = r#"{"schema":"1.0","package":"a.b","state":"ready","open":true,"version_code":1,"version_name":null,"sha256":"00","signers":["ab"],"path":"/x","app":{"files":2,"bytes":30},"data":{"files":1,"bytes":4},"installed_at":7,"opened_at":null,"launcher":"/A/B.app"}"#;
+        let (package, found) = parse_with(line, installation).unwrap().remove(0);
+        assert_eq!(package, "a.b");
+        assert!(found.complete && found.open);
+        assert_eq!((found.app.bytes, found.data.bytes), (30, 4));
+        assert_eq!((found.installed_at, found.opened_at), (Some(7), None));
+        assert_eq!(found.launcher.as_deref(), Some("/A/B.app"));
+        for (from, to) in [
+            (r#""schema":"1.0""#, r#""schema":"2.0""#),
+            (r#""state":"ready""#, r#""state":"new""#),
+            (r#""open":true"#, r#""open":"yes""#),
+            (r#""bytes":4"#, r#""bytes":-4"#),
+        ] {
+            let changed = line.replace(from, to);
+            assert_ne!(changed, line);
+            assert!(parse_with(&changed, installation).is_err(), "{to}");
+        }
+    }
+
+    #[test]
+    fn a_preview_answers_only_what_was_asked() {
+        let line = r#"{"schema":"1.0","operation":"uninstall","package":"a.b","open":false,"loses":{"app":{"files":2,"bytes":30},"data":{"files":1,"bytes":4}}}"#;
+        let found = preview(line, Loss::Uninstall, "a.b").unwrap();
+        assert_eq!((found.app.unwrap().bytes, found.data.bytes), (30, 4));
+        assert_eq!(preview(line, Loss::Uninstall, "a.c"), None);
+        assert_eq!(preview(line, Loss::ClearData, "a.b"), None);
+        let clear = line
+            .replace("uninstall", "reset")
+            .replace(r#"{"files":2,"bytes":30}"#, "null");
+        assert_eq!(preview(&clear, Loss::ClearData, "a.b").unwrap().app, None);
+        assert_eq!(preview(&clear, Loss::Uninstall, "a.b"), None);
     }
 
     #[test]

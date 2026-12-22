@@ -25,6 +25,7 @@ private enum Step {
     case blur(Int)
     case front(Int)
     case minimize(Int)
+    case fullscreen(Bool)
     case close
 }
 
@@ -51,6 +52,7 @@ private func number(_ text: String, below limit: Int) -> Int? {
 /// `wait MS` (up to 10000), `close`,
 /// `blur MS` (hide the Mac app, bring it back and take the keyboard again),
 /// `minimize MS` (send the window to the Dock and bring it back),
+/// `fullscreen on|off` (the native full screen of the Mac; prints the geometry it reached),
 /// `front MS` (after MS, take the keyboard back from another window, which stays open).
 /// Lines starting with `#` are comments. The last step closes.
 private func parse(_ text: String, width: Int, height: Int) -> [Step]? {
@@ -127,6 +129,9 @@ private func parse(_ text: String, width: Int, height: Int) -> [Step]? {
         case ("minimize", 2):
             guard let ms = number(f[1], below: 10001), ms > 0 else { return nil }
             steps.append(.minimize(ms))
+        case ("fullscreen", 2):
+            guard ["on", "off"].contains(f[1]) else { return nil }
+            steps.append(.fullscreen(f[1] == "on"))
         case ("wait", 2), ("blur", 2):
             guard let ms = number(f[1], below: 10001), ms > 0 else { return nil }
             steps.append(f[0] == "wait" ? .wait(ms) : .blur(ms))
@@ -491,6 +496,27 @@ final class AppScript {
                         self.advance(window)
                         self.run(window)
                     }
+                }
+                return
+            case .fullscreen(let on):
+                guard window.isKeyWindow, window.styleMask.contains(.fullScreen) != on else {
+                    fail(window, "fullscreen step=\(step)"); return
+                }
+                reading = true
+                window.toggleFullScreen(nil)
+                // The space animation and the drawable of the new size.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self, weak window] in
+                    guard let self, let window, !self.finished else { return }
+                    self.reading = false
+                    guard window.styleMask.contains(.fullScreen) == on, window.isKeyWindow,
+                          let view = window.contentView else {
+                        self.fail(window, "fullscreen step=\(step) reached=\(!on)"); return
+                    }
+                    let points = view.bounds.size
+                    print("script step=\(step) fullscreen=\(on) points=\(Int(points.width))x\(Int(points.height)) " +
+                          "backing=\(window.backingScaleFactor) drawable=\(self.size.width)x\(self.size.height) at_ms=\(self.ms())")
+                    self.advance(window)
+                    self.run(window)
                 }
                 return
             case .front(let ms):

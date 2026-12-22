@@ -190,6 +190,12 @@ pub fn environments() -> io::Result<Vec<String>> {
     Ok(names)
 }
 
+/// The folder of an environment that exists, only to read it.
+pub(super) fn open(name: &str) -> io::Result<File> {
+    let (parent, _) = root(false)?;
+    files::open_directory(&parent, valid(name)?.as_bytes())
+}
+
 /// Deletes an environment and the data of every app in it.
 pub fn reset_environment(name: &str) -> io::Result<()> {
     let name = valid(name)?;

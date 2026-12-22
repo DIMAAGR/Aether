@@ -41,7 +41,7 @@ uso: aether call [--timeout <segundos>] <biblioteca.so> <símbolo> [inteiro...]
      aether open <nome|pacote|pasta.aet> [-l] [--hold <segundos>] [--regime systemserver|hybrid|quickcore] (build keystore)
      aether stop <nome|pacote> [--env <nome>] (build keystore)
      aether policy <install|run|debug> [--env <nome> | --ephemeral] [--automation] [--tool <sha256>] <caminho.apk> (build keystore)
-     aether env list (build keystore)
+     aether env list [--json] (build keystore)
      aether env reset [--yes] <nome> (build keystore)
      aether dashboard [--compact|--inline] [--run <id>] [--tab <aba>]
      aether task <start|progress|finish> AET-NNN [--stage etapa] [--message texto]
@@ -143,13 +143,14 @@ pub(crate) fn run(#[cfg(feature = "keystore")] entry: std::io::Result<i64>) -> E
         #[cfg(feature = "keystore")]
         Some("env") => match &args[1..] {
             [action] if action == "list" => environments::list(),
+            [action, flag] if action == "list" && flag == "--json" => environments::list_json(),
             [action, name] if action == "reset" && !name.starts_with('-') => {
                 environments::reset(name, false)
             }
             [action, flag, name] if action == "reset" && flag == "--yes" => {
                 environments::reset(name, true)
             }
-            _ => usage_error("aether env list ou aether env reset [--yes] <nome>"),
+            _ => usage_error("aether env list [--json] ou aether env reset [--yes] <nome>"),
         },
         #[cfg(feature = "keystore")]
         Some("run" | "open" | "install" | "resolve") => visual(&args[0], &args[1..], entry),

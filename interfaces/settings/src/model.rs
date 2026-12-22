@@ -78,12 +78,12 @@ impl Section {
                 "Language, date and keyboard come from the Mac. Aether has no separate values to change."
             }
             Self::Accounts => "Aether does not have an Android account service.",
-            Self::Developer => {
-                "Developer features are used from the aether command line. None can be switched on here."
-            }
-            Self::Notifications | Self::Apps | Self::Storage | Self::Privacy | Self::About => {
-                return None;
-            }
+            Self::Developer
+            | Self::Notifications
+            | Self::Apps
+            | Self::Storage
+            | Self::Privacy
+            | Self::About => return None,
         })
     }
 }
@@ -259,6 +259,65 @@ pub enum Choice {
     Mixed,
 }
 
+/// What a part of an installation takes on disk.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Usage {
+    pub files: u64,
+    pub bytes: u64,
+}
+
+/// The installation as `aether list installed` describes it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Installation {
+    pub complete: bool,
+    pub open: bool,
+    pub app: Usage,
+    pub data: Usage,
+    /// Seconds since 1970.
+    pub installed_at: Option<u64>,
+    pub opened_at: Option<u64>,
+    pub signers: Vec<String>,
+    pub launcher: Option<String>,
+}
+
+/// A development environment, apart from the installed apps.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Environment {
+    pub name: String,
+    pub usage: Usage,
+}
+
+/// The operations that delete data. Each one shows what goes before it runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Loss {
+    Uninstall,
+    ClearData,
+}
+
+impl Loss {
+    pub fn command(self) -> &'static str {
+        match self {
+            Self::Uninstall => "uninstall",
+            Self::ClearData => "reset",
+        }
+    }
+
+    pub fn verb(self) -> &'static str {
+        match self {
+            Self::Uninstall => "Uninstall",
+            Self::ClearData => "Clear Data",
+        }
+    }
+}
+
+/// The answer of `--preview`, read right before the question.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Preview {
+    pub open: bool,
+    pub app: Option<Usage>,
+    pub data: Usage,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct App {
     pub package: String,
@@ -269,6 +328,7 @@ pub struct App {
     pub icon: Option<Vec<u8>>,
     /// The runtime permissions, or why Aether could not work them out.
     pub permissions: Result<BTreeMap<String, Option<Decision>>, String>,
+    pub installation: Option<Installation>,
 }
 
 impl App {
@@ -487,6 +547,7 @@ pub fn sample(package: &str, label: &str, permissions: &[(&str, Option<Decision>
             .iter()
             .map(|(name, decision)| (format!("android.permission.{name}"), *decision))
             .collect()),
+        installation: None,
     }
 }
 

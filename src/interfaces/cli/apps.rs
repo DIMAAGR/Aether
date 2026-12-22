@@ -191,7 +191,7 @@ fn installation(app: &InstalledApp) -> String {
         .map(|d| d.signers.iter().map(|s| quoted(s)).collect())
         .unwrap_or_default();
     format!(
-        r#"{{"schema":"1.0","package":{},"state":{},"open":{},"version_code":{},"version_name":{},"sha256":{},"signers":[{}],"path":{},"app":{},"data":{},"installed_at":{},"opened_at":{}}}"#,
+        r#"{{"schema":"1.0","package":{},"state":{},"open":{},"version_code":{},"version_name":{},"sha256":{},"signers":[{}],"path":{},"app":{},"data":{},"installed_at":{},"opened_at":{},"launcher":{}}}"#,
         quoted(&app.package),
         quoted(match app.state {
             Installation::Installed => "ready",
@@ -208,6 +208,7 @@ fn installation(app: &InstalledApp) -> String {
         usage(app.data),
         number(details.map(|d| d.installed_at.to_string())),
         number(app.opened_at.map(|t| t.to_string())),
+        text(app.launcher.as_deref().and_then(|p| p.to_str())),
     )
 }
 

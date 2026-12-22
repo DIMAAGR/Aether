@@ -67,6 +67,15 @@ Um app que avisa algo ao usuário precisa aparecer na Central de Notificações 
 | Resposta do launcher | Toque, dispensa e até três botões voltam ao app. Resposta inválida, repetida ou de notificação retirada não envia nada | testes unitários |
 | App de teste publica pelo macOS | Aceito fora de `/private/tmp`, à espera da permissão. Em `/private/tmp` o macOS recusa (`UNErrorDomain Code=1`) | prova manual |
 
+### Build 119 · fixture
+
+[system_ui_campaign.py](../tests/differential/system_ui_campaign.py), lote `20261222-184536-00ca2a8619`, com a [System UI Probe](../tests/fixtures/system-ui-probe).
+
+| Caso | Resultado |
+| --- | --- |
+| Toast | Aparece e some dentro da janela, uma vez. Não vira notificação |
+| Notificação permitida | Publicada e retirada pelo app, sem toast e sem erro. Sessão pela CLI, sem launcher |
+
 **Ainda não visto:** o banner de um app Android no Mac, com nome e ícone, e o clique nele. Falta abrir pelo launcher instalado e permitir as notificações. Clock You e Calendar também não publicaram ainda.
 
 **Limites:** a notificação de serviço em primeiro plano (`setServiceForeground`) não vai ao Mac. Imagem, progresso e resposta digitada não aparecem. O som é o do macOS.

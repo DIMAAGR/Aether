@@ -29,6 +29,8 @@ pub struct InstalledApp {
     pub app: Usage,
     pub data: Usage,
     pub opened_at: Option<u64>,
+    /// The launcher in the Applications folder of this user.
+    pub launcher: Option<PathBuf>,
 }
 
 /// An open app may delete its files meanwhile. The result is an estimate.
@@ -49,6 +51,20 @@ fn measure(dir: &File, usage: &mut Usage) -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+/// What the environments of this user hold, by name.
+pub fn environment_usage() -> io::Result<Vec<(String, Usage)>> {
+    let mut all = Vec::new();
+    for name in environments()? {
+        let mut usage = Usage::default();
+        match environment::open(&name).and_then(|dir| measure(&dir, &mut usage)) {
+            Err(e) if e.kind() == ErrorKind::NotFound => continue,
+            other => other?,
+        }
+        all.push((name, usage));
+    }
+    Ok(all)
 }
 
 fn part(dir: &File, path: &[&str], usage: &mut Usage) -> io::Result<bool> {
@@ -104,12 +120,16 @@ fn describe(parent: &File, name: &str) -> io::Result<InstalledApp> {
         },
         data,
         opened_at,
+        launcher: None,
     })
 }
 
 pub fn installed_app(name: &str) -> io::Result<InstalledApp> {
-    let parent = root(&container::home()?, false).map_err(|e| missing(e, name))?;
-    describe(&parent, checked(name)?)
+    let home = container::home()?;
+    let parent = root(&home, false).map_err(|e| missing(e, name))?;
+    let mut app = describe(&parent, checked(name)?)?;
+    app.launcher = crate::platforms::app_launcher::find(&home.join("Applications"), name)?;
+    Ok(app)
 }
 
 /// Every container of this Mac, by package. One that disappears meanwhile

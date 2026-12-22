@@ -4,9 +4,9 @@
 
 O percentual de um marco é a fração das tarefas listadas para ele no [roadmap](docs/roadmap/roadmap.md#provas-incrementais) que estão concluídas ou encerradas no [quadro](tasks/README.md). Tarefas condicionais contam como as demais. O marco atual é o primeiro que ainda tem tarefas abertas.
 
-**Marco atual: M07 · Instalação e navegação local** — 14% (4 de 28 tarefas)
+**Marco atual: M07 · Instalação e navegação local** — 18% (5 de 28 tarefas)
 
-Desenvolvimento do marco atual: 185 de 248 subtarefas marcadas (75%). Uma tarefa só conta como concluída depois da validação em lote e do aceite dos critérios, por isso os dois números diferem.
+Desenvolvimento do marco atual: 197 de 255 subtarefas marcadas (77%). Uma tarefa só conta como concluída depois da validação em lote e do aceite dos critérios, por isso os dois números diferem.
 
 | Marco | Progresso | Concluídas |
 | --- | --- | --- |
@@ -17,7 +17,7 @@ Desenvolvimento do marco atual: 185 de 248 subtarefas marcadas (75%). Uma tarefa
 | M04 · JNI Integration | `████████████████████` 100% | 1 de 1 |
 | M05 · Android Application Lifecycle | `████████████████████` 100% | 12 de 12 |
 | M06 · Graphical Application | `████████████████████` 100% | 5 de 5 |
-| **M07 · Instalação e navegação local** ← atual | `███░░░░░░░░░░░░░░░░░` 14% | 4 de 28 |
+| **M07 · Instalação e navegação local** ← atual | `████░░░░░░░░░░░░░░░░` 18% | 5 de 28 |
 | M08 · Áudio e reprodução | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 6 |
 | M09 · Arquivos e documentos | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 8 |
 | M10 · Edição e produtividade | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 10 |
@@ -100,9 +100,9 @@ Desenvolvimento do marco atual: 185 de 248 subtarefas marcadas (75%). Uma tarefa
 | [AET-069](tasks/069-fixture-visual-probe.md) · Preparar os APKs Android nativos do Visual Probe | Concluída · 6/6 critérios | — |
 | [AET-039](tasks/039-identidade-e-isolamento-ipc.md) · Validar identidade e isolamento entre duas sessões | Concluída · 6/6 critérios | — |
 
-## M07 · Instalação e navegação local · 14%
+## M07 · Instalação e navegação local · 18%
 
-Subtarefas marcadas: 185 de 248 (75%).
+Subtarefas marcadas: 197 de 255 (77%).
 
 [ADR 092](docs/decisions/decisoes.md#adr-092--compatibilidade-e-otimização-por-coorte) · Otimizações e compatibilidade por [coorte](docs/roadmap/coortes-pos-m06.md). Acompanhar o contrato e a validação de cada [sucessora da AET-169](docs/roadmap/decomposicao-169.md).
 
@@ -116,28 +116,28 @@ O encerramento do M07 exige as tarefas e validações do marco e pelo menos [14 
 | [AET-070](tasks/070-compatibilidade-apps-reais.md) · Validar fluxos de aplicativos Android reais | Condicional · 0/3 subtarefas | [AET-045](tasks/045-expansao-apks-proprios.md), [AET-050](tasks/050-flutter-apk-release.md), [AET-062](tasks/062-admissao-apks-terceiros.md) |
 | [AET-118](tasks/118-android-native-stabilization.md) · Validar e estabilizar aplicações Android nativas antes do Flutter | Em andamento nos controles próprios. Ampliação bloqueada · 0/4 subtarefas | [AET-130](tasks/130-consolidacao-qgk.md), [AET-062](tasks/062-admissao-apks-terceiros.md) |
 | [AET-154](tasks/154-catalogo-de-compatibilidade.md) · Catálogo progressivo de compatibilidade | Em andamento. Aberta. [Nove APKs na A6, cinco inspecionados](tasks/evidencias/154/catalogo.md), catálogo de 21 apps. [Plano de operações e admissão D/F](tasks/evidencias/154/plano-catalogo.md). Frente paralela, fora dos critérios de saída · 5/8 subtarefas | [AET-062](tasks/062-admissao-apks-terceiros.md), [AET-118](tasks/118-android-native-stabilization.md), [AET-149](tasks/149-confinamento-hospedado.md), [AET-153](tasks/153-mediaplayer-system-server.md) |
-| [AET-137](tasks/137-gestos.md) · Localizar a latência do Counter | Em andamento · 5/8 subtarefas | — |
-| [AET-142](tasks/142-janelas.md) · Reduzir latência de entrada e geometria | Em andamento · 2/6 subtarefas | [AET-137](tasks/137-gestos.md) |
+| [AET-137](tasks/137-gestos.md) · Localizar a latência do Counter | Em andamento · 6/8 subtarefas | — |
+| [AET-142](tasks/142-janelas.md) · Reduzir latência de entrada e geometria | Em andamento · 3/6 subtarefas | [AET-137](tasks/137-gestos.md) |
 | [AET-152](tasks/152-latencia-de-interacao.md) · Latência de interação: cliques e digitação | Adiada. Pausada pelo mantenedor depois do build 49 (C11 adotado). Restante na AET-155 · 7/9 subtarefas | [AET-137](tasks/137-gestos.md), [AET-143](tasks/143-quadros.md) |
-| [AET-072](tasks/072-especificacao-aet.md) · Especificar o container AET v1 | Em andamento · 4/4 subtarefas | — |
-| [AET-073](tasks/073-assinatura-apk.md) · Verificar a assinatura de um APK e extrair a identidade do signatário | Em andamento · 4/4 subtarefas | — |
-| [AET-074](tasks/074-instalacao-aet.md) · Instalar, listar e remover um APK próprio em container AET | Em andamento · 5/5 subtarefas | [AET-072](tasks/072-especificacao-aet.md), [AET-073](tasks/073-assinatura-apk.md) |
-| [AET-082](tasks/082-ambientes-de-execucao.md) · Compor ambientes descartáveis, reutilizáveis e persistentes | Planejada · 3/3 subtarefas | — |
+| [AET-072](tasks/072-especificacao-aet.md) · Especificar o container AET v1 | Em andamento. Critérios demonstrados, conclusão com a M00 do marco · 4/4 subtarefas | — |
+| [AET-073](tasks/073-assinatura-apk.md) · Verificar a assinatura de um APK e extrair a identidade do signatário | Em andamento. Critérios demonstrados, conclusão com a M00 do marco · 4/4 subtarefas | — |
+| [AET-074](tasks/074-instalacao-aet.md) · Instalar, listar e remover um APK próprio em container AET | Em andamento. Critérios demonstrados, conclusão com a M00 do marco · 5/5 subtarefas | [AET-072](tasks/072-especificacao-aet.md), [AET-073](tasks/073-assinatura-apk.md) |
+| [AET-082](tasks/082-ambientes-de-execucao.md) · Compor ambientes descartáveis, reutilizáveis e persistentes | Concluída. Em 22/12/2026 · 3/3 subtarefas | — |
 | [AET-083](tasks/083-politica-de-modos.md) · Definir a política de autorização por modo de uso | Concluída. Em 22/12/2026 · 4/4 subtarefas | — |
 | [AET-076](tasks/076-execucao-instalada.md) · Executar um app instalado a partir do container | Concluída. Em 22/12/2026 · 6/6 subtarefas | — |
-| [AET-163](tasks/163-contrato-instalacoes.md) · Contrato administrativo de instalações | Planejada | [AET-074](tasks/074-instalacao-aet.md) |
+| [AET-163](tasks/163-contrato-instalacoes.md) · Contrato administrativo de instalações | Em andamento. Critérios demonstrados, conclusão com a M00 do marco · 4/4 subtarefas | [AET-074](tasks/074-instalacao-aet.md) |
 | [AET-078](tasks/078-abertura-aet.md) · Executar um .aet por duplo clique | Concluída. Em 22/12/2026 · 4/4 subtarefas | — |
-| [AET-079](tasks/079-launcher-macos.md) · Gerar um launcher .app para um app instalado | Em andamento · 4/5 subtarefas | — |
+| [AET-079](tasks/079-launcher-macos.md) · Gerar um launcher .app para um app instalado | Em andamento · 5/5 subtarefas | — |
 | [AET-050](tasks/050-flutter-apk-release.md) · Executar o primeiro APK Flutter próprio em release | Condicional · 0/2 subtarefas | [AET-130](tasks/130-consolidacao-qgk.md), [AET-118](tasks/118-android-native-stabilization.md) |
 | [AET-043](tasks/043-bench-sessao.md) · Medir startup, memória, CPU, IPC e frames | Em andamento · [CLI no build 99](tasks/evidencias/043/cli.md), validação em lote pendente · 3/10 subtarefas | — |
 | [AET-133](tasks/133-correlacao-counter.md) · Correlacionar o Counter instalado, dois gestos e apresentação | Concluída · 5/5 subtarefas | — |
-| [AET-135](tasks/135-cliente.md) · Retirar o ART auxiliar do lançamento | Em andamento · 5/9 subtarefas | — |
+| [AET-135](tasks/135-cliente.md) · Retirar o ART auxiliar do lançamento | Em andamento · 8/9 subtarefas | — |
 | [AET-148](tasks/148-sessao-rust.md) · Migrar a sessão para Rust | Em andamento · 36/36 subtarefas | [AET-135](tasks/135-cliente.md) |
-| [AET-149](tasks/149-confinamento-hospedado.md) · Confinar o worker hospedado | Em andamento [Recuperação PM](tasks/evidencias/149/recuperacao-pm.md) own original 1/1, fallback cache frio autenticado e controle read-only do Counter preservado; visual/M00 pendentes. · 68/73 subtarefas | [AET-148](tasks/148-sessao-rust.md) |
+| [AET-149](tasks/149-confinamento-hospedado.md) · Confinar o worker hospedado | Em andamento [Recuperação PM](tasks/evidencias/149/recuperacao-pm.md) own original 1/1, fallback cache frio autenticado e controle read-only do Counter preservado; visual/M00 pendentes. · 70/73 subtarefas | [AET-148](tasks/148-sessao-rust.md) |
 | [AET-171](tasks/171-volume-apos-reinicio.md) · Instalações que sobrevivem à renumeração do volume do host | Em andamento desde 19/12, encontrada pela AET-169. Depois de uma reinicialização, o APFS deu outro `st_dev` ao volume, e o registro do lançador e o cabeçalho do armazém de integridade, que gravam esse número, passaram a recusar todo app instalado. Os dois passam a vincular pelo inode, com a exigência de mesmo sistema de arquivos do diretório pai. O formato não muda, e as instalações voltam a abrir sem migração. Em 19/12, Counter e calculadora voltaram a abrir (exit 0). O passo 3 foi reaberto em 21/12, porque as sessões têm exceções não capturadas (ADR 084). Faltam uma sessão aprovada e a M00 no encerramento do lote. · 4/5 subtarefas | [AET-169](tasks/169-quickcore-autoridade.md) |
-| [AET-182](tasks/182-configuracoes-android.md) · Aplicativo de configurações dos apps Android no macOS | Em andamento · M07. Janela, registro, CLI e aplicação na abertura entregues. Aviso de permitir ou negar pendente · 8/11 subtarefas | [AET-172](tasks/172-navegacao-local.md) |
+| [AET-182](tasks/182-configuracoes-android.md) · Aplicativo de configurações dos apps Android no macOS | Em andamento · M07. Janela, registro, CLI e aplicação na abertura entregues. Aviso de permitir ou negar pendente · 8/14 subtarefas | [AET-172](tasks/172-navegacao-local.md) |
 | [AET-183](tasks/183-apps-flutter.md) · Apps Flutter em release no QuickCore | Em andamento · M07 · 0/6 subtarefas | [AET-050](tasks/050-flutter-apk-release.md), [AET-034](tasks/034-graficos-gles.md) |
-| [AET-185](tasks/185-notificacoes-macos.md) · Notificações dos apps Android no macOS | Em andamento · M07. Plano registrado · 0/6 subtarefas | [AET-182](tasks/182-configuracoes-android.md), [AET-079](tasks/079-launcher-macos.md) |
+| [AET-185](tasks/185-notificacoes-macos.md) · Notificações dos apps Android no macOS | Em andamento · M07. Publicação ao launcher pronta, banner do macOS sem prova · 0/6 subtarefas | [AET-182](tasks/182-configuracoes-android.md), [AET-079](tasks/079-launcher-macos.md) |
 
 ## M08 · Áudio e reprodução · 0%
 
@@ -232,7 +232,7 @@ Subtarefas marcadas: 10 de 40 (25%).
 | [AET-084](tasks/084-inventario-adb-flutter.md) · Inventariar o protocolo ADB e os comandos usados pelo flutter run | Planejada · 0/3 subtarefas | — |
 | [AET-047](tasks/047-descoberta-adb.md) · Provar descoberta ADB e autorização | Condicional · 0/4 subtarefas | [AET-046](tasks/046-logs-reset-e-estados.md), [AET-084](tasks/084-inventario-adb-flutter.md) |
 | [AET-085](tasks/085-comandos-de-shell.md) · Atender aos comandos de shell exigidos pelas ferramentas | Condicional · 0/3 subtarefas | [AET-084](tasks/084-inventario-adb-flutter.md), [AET-047](tasks/047-descoberta-adb.md) |
-| [AET-048](tasks/048-instalacao-adb.md) · Instalar e iniciar a fixture por ADB | Condicional · 0/3 subtarefas | [AET-047](tasks/047-descoberta-adb.md), [AET-082](tasks/082-ambientes-de-execucao.md), [AET-085](tasks/085-comandos-de-shell.md) |
+| [AET-048](tasks/048-instalacao-adb.md) · Instalar e iniciar a fixture por ADB | Condicional · 0/3 subtarefas | [AET-047](tasks/047-descoberta-adb.md), [AET-085](tasks/085-comandos-de-shell.md) |
 | [AET-049](tasks/049-logcat-e-portas.md) · Provar Logcat e encaminhamento com autorização | Condicional · 0/2 subtarefas | [AET-048](tasks/048-instalacao-adb.md) |
 | [AET-156](tasks/156-binder-jni-canonico.md) · Uma implementação canônica de JNI do framework por processo | Em andamento. Build 52: SystemServer canônico (`startReg` original e `libandroid_servers` religado sem as 48 cópias). [Oráculo de dono único](tasks/156-binder-jni-canonico.md#recorte-c-de-2112--oráculo-estático-entre-integrações-do-mesmo-papel) atualizado, 4/4 controles ELF, três papéis 0 duplicados/pendentes, 28 linhas idênticas.  `host` 8/8 em 3 baterias e M06 com janela 16/16, sob a varredura fatal do ADR 084. A/B contra o build 50: −252 ms em `InitBeforeStartServices` e −15 MiB no app, mas uma regressão aberta de cerca de +380 ms depois do desbloqueio. Pendentes: I4–I6 [Registro JNI próprio](156-binder-jni-canonico.md#recorte-c-de-2112--inventário-observado-de-tentativas-registernatives-no-art-próprio) 1/1, app2644 únicos/0 repetições, managed7655 tentativas/5478 métodos, 1245 múltiplos contextos; investigação startReg, visual pendente. [Retirada canônica C](156-binder-jni-canonico.md#recorte-c-de-2112--retirar-registros-originais-redundantes-no-perfil-canônico-planejamento) 7655→5557 tentativas, mesmos 5478/2644 métodos únicos, 42/fatal0, queue/Binder/Resources legados aprovados. [Onze originais restantes](156-binder-jni-canonico.md#recorte-c-de-2112--registrars-process-e-overlayproperties-restantes-planejamento): 5546 tentativas/68 repetições, 2109 retiradas. [I4 launcher explícito](156-binder-jni-canonico.md#recorte-c-de-2112--i4-ordem-explícita-do-launcher-e-namespaces-planejamento): 5539/61, 2116 retiradas e sete Process após OnLoad, 1/1 próprio e 3/3 legados. [Debug original](156-binder-jni-canonico.md#recorte-c-de-2112--debuggetmeminfo-e-getmemoryinfo-originais-planejamento): 5537/59, 2118 tentativas retiradas, par Debug preservado (getMemoryInfo false/sem medir PSS), 1/1 42/fatal0/drain; visual/M00 pendentes. · 10/20 subtarefas | [AET-153](tasks/153-mediaplayer-system-server.md), [AET-148](tasks/148-sessao-rust.md) |
 
