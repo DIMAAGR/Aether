@@ -3078,6 +3078,17 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                             data_fs,
                         )
                         .map_err(|e| format!("app data: {e}"))?;
+                        if let Some(storage) = std::env::var_os("AETHER_APP_STORAGE") {
+                            // FUSE_SUPER_MAGIC, over the space of the volume.
+                            let mut fuse = data_fs;
+                            fuse[..8].copy_from_slice(&0x6573_5546_u64.to_le_bytes());
+                            aether::linux::grant_shared_storage(
+                                std::path::Path::new(&storage),
+                                std::env::var_os("AETHER_APP_ALL_FILES").is_some(),
+                                fuse,
+                            )
+                            .map_err(|e| format!("shared storage: {e}"))?;
+                        }
                     }
                     let driver = root.join("target/m05-gles/libGLES.so");
                     let hash = "f2cbc36fb09bf4bff1aab83cf613d985780645412db871b13016cca3777feb5a";

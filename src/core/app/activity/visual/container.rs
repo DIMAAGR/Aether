@@ -24,13 +24,87 @@ pub(super) fn home() -> io::Result<PathBuf> {
 }
 
 pub(super) fn root(home: &Path, create: bool) -> io::Result<File> {
+    managed(home, b"Applications", create)
+}
+
+/// ADR 097: the directories r1 makes for a new user, and the ones it makes
+/// for the package when its process starts.
+fn storage_of(home: &Path, package: &str) -> io::Result<PathBuf> {
+    let root = managed(home, b"Storage", true)?;
+    let make = |parent: &File, name: &str| -> io::Result<File> {
+        match files::make_directory(parent, name.as_bytes()) {
+            Err(e) if e.kind() != ErrorKind::AlreadyExists => Err(e),
+            _ => files::open_directory(parent, name.as_bytes()),
+        }
+    };
+    let new = files::open_directory(&root, b"0").is_err();
+    let user = make(&root, "0")?;
+    if new {
+        for name in STANDARD_DIRECTORIES {
+            make(&user, name)?;
+        }
+    }
+    let android = make(&user, "Android")?;
+    make(&android, "media")?;
+    for name in ["data", "obb"] {
+        make(&make(&android, name)?, package)?;
+    }
+    Ok(home.join("Library/Application Support/Aether/Storage"))
+}
+
+pub(crate) fn shared_storage(package: &str) -> io::Result<PathBuf> {
+    storage_of(&home()?, package)
+}
+
+/// What r1 deletes with the package: its own directories, never the files
+/// that it left in the rest of the storage.
+pub(super) fn forget_storage(home: &Path, package: &str) -> io::Result<()> {
+    let absent = |e: &io::Error| e.kind() == ErrorKind::NotFound;
+    let android = managed(home, b"Storage", false)
+        .and_then(|root| files::open_directory(&root, b"0"))
+        .and_then(|user| files::open_directory(&user, b"Android"));
+    let android = match android {
+        Err(e) if absent(&e) => return Ok(()),
+        other => other?,
+    };
+    for name in ["data", "obb", "media"] {
+        let gone = files::open_directory(&android, name.as_bytes()).and_then(|parent| {
+            let own = files::open_directory(&parent, package.as_bytes())?;
+            files::remove_tree(&parent, package.as_bytes(), &own)
+        });
+        match gone {
+            Err(e) if absent(&e) => (),
+            other => other?,
+        }
+    }
+    Ok(())
+}
+
+/// `Environment.STANDARD_DIRECTORIES`, which MediaProvider makes once. One
+/// that the user deletes stays deleted.
+const STANDARD_DIRECTORIES: [&str; 12] = [
+    "Alarms",
+    "Audiobooks",
+    "DCIM",
+    "Documents",
+    "Download",
+    "Movies",
+    "Music",
+    "Notifications",
+    "Pictures",
+    "Podcasts",
+    "Recordings",
+    "Ringtones",
+];
+
+fn managed(home: &Path, leaf: &[u8], create: bool) -> io::Result<File> {
     let mut parent = package_cache::directory(home)?;
     let owner = parent.metadata()?.uid();
     for name in [
         b"Library".as_slice(),
         b"Application Support",
         b"Aether",
-        b"Applications",
+        leaf,
     ] {
         if create {
             match files::make_directory(&parent, name) {
@@ -358,6 +432,9 @@ pub fn uninstall(name: &str) -> io::Result<bool> {
         e
     })?;
     remove(&parent, &home.join("Applications"), name, |_| Ok(()))?;
+    if let Err(e) = forget_storage(&home, name) {
+        eprintln!("As pastas de {name} no armazenamento compartilhado ficaram: {e}");
+    }
     println!("{name} removido");
     // ADR 093: a volume from before the container is never deleted here.
     let legacy = laboratory().join(format!("installed-{name}"));
@@ -810,6 +887,33 @@ mod tests {
         assert!(put(&parent, "org.example", data, |_| Ok(())).is_err());
         std::os::unix::fs::symlink(&path, path.with_file_name("com.other.aet"))?;
         assert!(put(&parent, "com.other", data, |_| Ok(())).is_err());
+        fs::remove_dir_all(temp)
+    }
+
+    #[test]
+    fn the_shared_storage_outlives_the_app_that_wrote_to_it() -> io::Result<()> {
+        use std::os::unix::fs::PermissionsExt;
+        let temp = temporary()?;
+        forget_storage(&temp, "org.example")?;
+        let place = storage_of(&temp, "org.example")?;
+        assert_eq!(fs::metadata(&place)?.permissions().mode() & 0o777, 0o700);
+        let user = place.join("0");
+        fs::write(user.join("Documents/kept.txt"), b"kept")?;
+        fs::write(user.join("Android/data/org.example/gone"), b"gone")?;
+        fs::create_dir(user.join("Android/media/org.example"))?;
+        // A standard directory that the user deleted is not made again.
+        fs::remove_dir(user.join("Alarms"))?;
+        storage_of(&temp, "org.other")?;
+        assert!(!user.join("Alarms").exists() && user.join("DCIM").is_dir());
+        forget_storage(&temp, "org.example")?;
+        for base in ["data", "obb", "media"] {
+            assert!(!user.join("Android").join(base).join("org.example").exists());
+        }
+        assert!(user.join("Android/data/org.other").is_dir());
+        assert_eq!(fs::read(user.join("Documents/kept.txt"))?, b"kept");
+        // Nobody else may write where the apps read.
+        fs::set_permissions(&place, fs::Permissions::from_mode(0o770))?;
+        assert!(storage_of(&temp, "org.other").is_err());
         fs::remove_dir_all(temp)
     }
 

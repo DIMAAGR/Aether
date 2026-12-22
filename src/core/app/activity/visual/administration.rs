@@ -180,8 +180,10 @@ fn missing(error: io::Error, name: &str) -> io::Error {
 /// The app opens again as if just installed. Its container, launcher and
 /// position stay.
 pub fn reset_app(name: &str) -> io::Result<()> {
-    let parent = root(&container::home()?, false).map_err(|e| missing(e, name))?;
-    reset(&parent, checked(name)?, |_| Ok(()))
+    let home = container::home()?;
+    let parent = root(&home, false).map_err(|e| missing(e, name))?;
+    reset(&parent, checked(name)?, |_| Ok(()))?;
+    container::forget_storage(&home, name)
 }
 
 /// Receipts first, data second. Stopped in between, the receipts are rebuilt

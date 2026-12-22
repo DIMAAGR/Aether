@@ -406,6 +406,7 @@ Direção aprovada no [ADR 017](../docs/decisions/decisoes.md#adr-017--cinco-pil
 | AET-185 | [Notificações dos apps Android no macOS](185-notificacoes-macos.md) | Em andamento · M07. Publicação ao launcher pronta, banner do macOS sem prova | AET-182, AET-079 |
 | AET-186 | [Separar os insumos essenciais dos resultados de teste](186-pasta-essentials.md) | Em andamento · M07 | AET-149, AET-163 |
 | AET-187 | [Compatibilidade com o ecossistema Google](187-ecossistema-google.md) | Planejada · depois do M07 | Encerramento do M07, AET-182 |
+| AET-188 | [Armazenamento compartilhado](188-armazenamento-compartilhado.md) | Em andamento | AET-172, AET-182 |
 
 ## Como fechar uma tarefa
 

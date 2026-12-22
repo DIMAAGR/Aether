@@ -166,6 +166,6 @@ Pedido do mantenedor: o clique no Counter (e a digitação) demora a aparecer. P
 **Resultado.**
 
 - [remap.c](evidencias/137/remap.c), 300 quadros, duas execuções: de 3,2 para 1,3 ms de CPU por quadro (mediana).
-- Prova no Mac com casos novos de leitura seguida de escrita: aprovada (run-20261222-181216.3hwu7bJt). O programa de prova estava com o resumo fixado desatualizado e o roteiro sem o recurso `keystore`. Os dois foram corrigidos. **Falta repetir a prova no Android de referência.**
+- Prova no Mac com casos novos de leitura seguida de escrita: aprovada (run-20261222-181216.3hwu7bJt). O programa de prova estava com o resumo fixado desatualizado e o roteiro sem o recurso `keystore`. Os dois foram corrigidos.
 - **A latência do clique não mudou.** Duas sessões por tipo, antes (run-20261222-180615.Fw1htQSy) e depois (run-20261222-180920.YEhUGaco): espaçado 37,5 e 39,2 ms, imediato 43,1 e 41,7 ms, depois de 2 s 73,0 e 68,3 ms. O ganho é de CPU.
 - **Em aberto.** O primeiro clique imediato variou de 73 a 202 ms, antes e depois da mudança.

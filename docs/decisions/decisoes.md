@@ -1443,3 +1443,21 @@ Consequências: uma futura exportação do container precisa excluir o registro 
 **Complemento de 22/12/2026, build 117.** O driver oferece também GLES 1.1, com contexto ES 1.1 da ANGLE, e configurações sem alfa (RGBX 8888 e RGB 565), que a ANGLE no Metal não tem. As três desenham em RGBA 8888. Sem alfa, o quadro chega opaco à janela, e a 565 tem 8 bits por cor. A escolha de configuração passou do provedor para o driver.
 
 **Revisão.** Rever quando houver memória gráfica compartilhada entre provedor e compositor, Vulkan, vários processos GLES por app ou distribuição da ANGLE pelo Aether.
+
+## ADR 097 — Armazenamento compartilhado em pasta do Aether
+
+**Estado: proposta em 22/12/2026, aguarda revisão do mantenedor.** Origem na [AET-188](../../tasks/188-armazenamento-compartilhado.md).
+
+**Necessidade.** Markor, Gallery e File Manager trabalham em `/storage/emulated/0`. O Android dá esse espaço a todos os apps do usuário, e o Aether guarda cada app em um `.aet` separado.
+
+**Decisão proposta.** Uma pasta só do Aether, `~/Library/Application Support/Aether/Storage/0`, é o armazenamento compartilhado de todos os apps. Cada app alcança as próprias pastas em `Android/`. O resto exige "Todos os arquivos", concedido no Aether Settings. O sandbox do Mac aplica a mesma regra ao processo do app.
+
+| Alternativa | Motivo |
+| --- | --- |
+| `media/0` dentro de cada `.aet` | Isola os apps entre si. Um arquivo salvo por um não aparece no outro |
+| Documentos, Imagens e Downloads do Mac | Um app Android com o acesso leria os arquivos pessoais do usuário. Pode voltar como escolha por pasta |
+| Só o seletor de arquivos do Mac | Já existe e continua. Não atende apps que percorrem pastas por caminho |
+
+**Consequências.** Os arquivos sobrevivem à desinstalação do app, como no Android. A concessão vale ao reabrir. O usuário leva arquivos à pasta pelo Finder.
+
+**Revisão.** Rever com vários usuários Android, provedor de mídia ou pastas do Mac escolhidas pelo usuário.

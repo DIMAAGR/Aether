@@ -1,0 +1,76 @@
+# AET-188 — Armazenamento compartilhado
+
+**Marco:** M07 · **Estado:** Em andamento · **Depende de:** AET-172, AET-182 · **Destrava:** Markor, Fossify Gallery e File Manager na [AET-154](154-catalogo-de-compatibilidade.md)
+
+## Problema
+
+O Aether diz a todo app que o armazenamento principal foi removido. Markor não acha a pasta de notas, o File Manager não tem o que listar e o Gallery não tem fotos. `mkdir` em `/sdcard` responde `ENOENT`.
+
+## Fatos
+
+| Fato | Fonte |
+| --- | --- |
+| Os três apps pedem `MANAGE_EXTERNAL_STORAGE` | `aapt2 dump badging` dos APKs em `target/compat` |
+| No r1 o volume é `emulated;0`, montado em `/storage/emulated/0`. `/sdcard` leva a `/storage/self/primary` | Emulador de 16 KiB, `dumpsys mount`, 22/12/2026 |
+| É FUSE. O modo é fixo, 2770 nas pastas, com grupo `media_rw` e rótulo `u:object_r:fuse:s0`. `chmod` não muda nada | `ls -laZ`, `stat -f` tipo `65735546` |
+| `Android/data`, `Android/media` e `Android/obb` têm modo 2771, uma pasta por app | Idem |
+| Cada `.aet` tem o próprio volume. O `media/0` dele não é compartilhado, e `prepared_ce` exige que esteja vazio | `installd/layout.rs`, `visual/container.rs` |
+| O worker só grava nas pastas privadas do app. O confinamento é fixado na partida | `app_worker.rs`, `profile` |
+| O app-op 92 responde sempre `MODE_DEFAULT` | `facades/app_ops.rs` |
+
+## Desenho
+
+Decisão no [ADR 097](../docs/decisions/decisoes.md#adr-097--armazenamento-compartilhado-em-pasta-do-aether).
+
+| Parte | Mudança | Dono |
+| --- | --- | --- |
+| Pasta | `Aether/Storage/0`, modo 0700, com as pastas padrão do Android. Criada na primeira abertura | `core/app/activity` |
+| Volume | Segunda raiz do volume do convidado, com identidade calculada em vez de gravada. Um arquivo posto pelo Finder aparece sem preparo | `linux/descriptors/volume.rs` |
+| Caminhos | `/storage/emulated/0`, `/sdcard` e `/storage/self/primary` | Idem |
+| Sem o acesso | Só `Android/{data,media,obb}/<pacote>` | Volume e confinamento |
+| Com o acesso | A pasta inteira, menos `Android/{data,obb}` de outros apps | Volume e confinamento |
+| Acesso especial | `MANAGE_EXTERNAL_STORAGE` como o alarme exato: nunca há aviso, `checkPermission` nega, o app-op 92 responde | `permissions/requests.rs`, `facades/app_ops.rs` |
+| Serviço | `getVolumeList` devolve o volume montado e `mkdirs` cria as pastas do próprio app | `activity/authority/storage.rs` |
+| Settings e CLI | Interruptor "Todos os arquivos", com o aviso de que vale ao reabrir | AET-182 |
+
+A concessão vale na próxima abertura, porque o sandbox do Mac é fixado na partida do processo. Até lá `isExternalStorageManager` continua falso, então o app não recebe uma promessa que o arquivo nega.
+
+## Fora deste recorte
+
+- `MediaStore` e os acessos `READ_MEDIA_*`. O Gallery lista pastas com o acesso a todos os arquivos. Conferir se isso basta antes de abrir uma tarefa para o provedor de mídia.
+- Criar arquivos em `Download` ou `Documents` sem o acesso. No r1 o provedor de mídia registra o dono de cada arquivo.
+- `ACTION_OPEN_DOCUMENT_TREE` e cartão removível.
+
+## Controles negativos
+
+Pasta de outro app, `..`, link simbólico para fora, app sem o acesso, `chmod` sem efeito, escrita com o processo confinado fora da pasta e desinstalação que apaga só `Android/*/<pacote>`.
+
+## Critérios de conclusão
+
+- [x] Volume com identidade calculada, com testes locais dos controles negativos.
+- [x] Confinamento do worker por acesso concedido, com teste de leitura e escrita negadas.
+- [x] `getVolumeList`, `mkdirs` e o app-op 92 conforme o r1.
+- [ ] Acesso concedido e negado pela CLI e pelo Aether Settings.
+- [ ] Fixture própria comparada com o Android de referência.
+- [x] Desinstalação remove as pastas do app e preserva o resto.
+- [ ] Markor, Fossify Gallery e File Manager leem e gravam na pasta, com janela.
+- [ ] M00 no encerramento do marco.
+
+## Resultado em 22/12/2026
+
+Implementado do volume ao Settings. Falta abrir os três apps com janela: a tela do Mac estava bloqueada.
+
+| Prova | Resultado |
+| --- | --- |
+| Volume com identidade calculada, apelidos, `..`, link, pasta alheia, `chmod`, `rename` entre volumes | Testes locais aprovados |
+| Processo confinado, com e sem o acesso, lendo e gravando pelo caminho do Mac | `a_confined_worker_reaches_only_its_part_of_the_shared_storage` aprovado. É um teste `ignored`, porque cria cópias confinadas do binário |
+| `getVolumeList` | Mesmos campos do Android de referência, capturados com `service call mount 30` |
+| Suíte `keystore` | 1183 aprovados, 2 falhas e 19 ignorados (`run-20261222-191617.JHoGug7v`) |
+
+As duas falhas: um teste novo dependia da `umask`, que outro teste muda em paralelo, e foi corrigido. `only_a_complete_matching_receipt_can_advance_the_display` espera o fim de um canal e é da família intermitente conhecida. A suíte inteira não foi repetida depois da correção.
+
+**Passagem sem leitura.** Abrir uma pasta com `O_RDONLY` exigiria deixar o app listar os nomes dela. As pastas de passagem são abertas com `O_SEARCH`, que o sandbox aceita só com a regra de metadados.
+
+**Settings.** "All Files" é uma categoria separada de "Files". Liberar uma não libera a outra.
+
+**Pendente.** Efeito nos apps que hoje recebem o volume removido, porque todos passam a ver o volume montado. Repetir os quatro apps Perfect.

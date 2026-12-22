@@ -762,6 +762,20 @@ pub fn grant_app_data(
         .grant_app_data(credential, device, filesystem)
 }
 
+/// The storage that the apps share, or only the app's own directories there.
+#[doc(hidden)]
+pub fn grant_shared_storage(
+    root: &std::path::Path,
+    everything: bool,
+    filesystem: [u8; 120],
+) -> std::io::Result<()> {
+    let root = crate::platforms::private_files::open_search_root(root)?;
+    FILES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .grant_shared_storage(root, everything, filesystem)
+}
+
 #[doc(hidden)]
 pub fn publish_probe_cache(dir: std::fs::File, path: &[u8]) -> std::io::Result<()> {
     FILES

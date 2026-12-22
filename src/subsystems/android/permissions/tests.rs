@@ -445,3 +445,40 @@ fn exact_alarms_follow_the_user_and_never_become_a_permission() {
         .unwrap();
     assert_eq!(live.exact_alarms(APP), Some(true));
 }
+
+#[test]
+fn all_files_wait_for_the_next_session() {
+    use decisions::{Decision, Decisions};
+    const FILES: &str = "android.permission.MANAGE_EXTERNAL_STORAGE";
+    // signature|appop|preinstalled, as in framework-res of r1.
+    let platform = test_manifest("android", 35, &[], &[(FILES, 0x442)]);
+    let choice = |decision| Decisions::of(&[(FILES, decision)]);
+    for (requested, first, expected) in [
+        (&[FILES][..], Some(Decision::Allow), true),
+        (&[FILES], Some(Decision::Deny), false),
+        (&[FILES], None, false),
+        (&[], Some(Decision::Allow), false),
+    ] {
+        let mut permissions = Permissions::new(&platform).unwrap();
+        let app = test_manifest("dev.app", 35, requested, &[]);
+        permissions.install(APP, &app, None, || Ok(vec![])).unwrap();
+        assert!(!permissions.all_files(APP));
+        let first = first.map(choice).unwrap_or_else(|| Decisions::of(&[]));
+        assert_eq!(permissions.apply(APP, &first).unwrap(), 0);
+        for later in [Decision::Allow, Decision::Deny] {
+            assert_eq!(permissions.all_files(APP), expected);
+            permissions.apply(APP, &choice(later)).unwrap();
+        }
+        assert_eq!(permissions.all_files(APP), expected);
+        assert_eq!(
+            permissions.runtime_requests(APP).any(|name| name == FILES),
+            !requested.is_empty()
+        );
+        // It is neither a permission of the process nor a prompt.
+        assert_eq!(
+            permissions.check(Some(FILES), APP, 0, APP).unwrap(),
+            PERMISSION_DENIED
+        );
+        assert!(permissions.plan(APP, &[FILES.into()]).0.is_empty());
+    }
+}

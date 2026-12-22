@@ -2011,6 +2011,10 @@ fn app_ops_answer_the_initial_modes_of_the_caller_only() {
         let reply = check(&mut owner, op, UID, PACKAGE);
         assert_eq!((status(&reply), status(&reply[4..])), (0, mode));
     }
+    let mut manager = Facades::new(&app, DENSITY_DPI, Profile::default()).with_all_files(true);
+    for (op, mode) in [(92, 0), (26, 1)] {
+        assert_eq!(status(&check(&mut manager, op, UID, PACKAGE)[4..]), mode);
+    }
     for (op, uid, package, expected) in [
         (3, UID + 1, PACKAGE, EX_SECURITY),
         (3, UID, "another.app", EX_SECURITY),

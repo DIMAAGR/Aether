@@ -4,6 +4,7 @@
 //! the way Linux does: permission bits first, then the session's SELinux
 //! policy. The paths other grants own keep their own rules and come first.
 mod recovery;
+mod shared;
 use super::{
     Content, Descriptor, Descriptors, FileResource, O_CLOEXEC, O_DIRECTORY, O_LARGEFILE,
     O_NOFOLLOW, O_PATH,
@@ -16,6 +17,7 @@ use crate::{
     },
 };
 use std::{
+    borrow::Cow,
     cell::RefCell,
     collections::BTreeMap,
     fs::{File, Metadata},
@@ -130,6 +132,8 @@ pub(super) type Listing = Arc<Mutex<Option<Vec<(Vec<u8>, bool)>>>>;
 #[derive(Clone)]
 pub(super) enum Backing {
     Direct(Listing),
+    // A file of the storage that the apps share.
+    Shared(Listing),
     // The exported directory owns selected names. SQLite journals live in
     // the volume. Pin the other directory for sync only, never for getdents,
     // fchmod, transfer, or relative path resolution.
@@ -141,6 +145,8 @@ pub(super) struct Volume {
     credentials: Credentials,
     // Some for an app: only its own private directories are reachable.
     scope: Option<Scope>,
+    // Some for the storage that the apps share.
+    shared: Option<shared::Access>,
     recovery: RefCell<recovery::Index>,
     apk_reader: bool,
     filesystem: [u8; 120],
@@ -233,6 +239,10 @@ impl Volume {
 
     /// `wanted` in the rwx bits of the caller's class of the owner.
     fn permit(&self, identity: &Identity, wanted: u32) -> Outcome<()> {
+        // The FUSE daemon of r1 decides by path, not by the mode it reports.
+        if self.shared.is_some() {
+            return Ok(());
+        }
         // No DAC_OVERRIDE for artd. Require traversal/read as other.
         let shift = if self.apk_reader {
             0
@@ -250,15 +260,50 @@ impl Volume {
         }
     }
 
+    /// What Android sees of an open inode: what it recorded, or what FUSE
+    /// reports for everything.
+    fn identity(&self, file: &File) -> Outcome<Identity> {
+        if self.shared.is_some() {
+            return Ok(shared::identity(file.metadata().map_err(host)?.is_dir()));
+        }
+        Identity::of(file).map_err(host)
+    }
+
     fn enter(&self, file: File) -> Outcome<Directory> {
-        let identity = Identity::of(&file).map_err(host)?;
+        let identity = self.identity(&file)?;
         self.permit(&identity, 1)?;
         self.require(&identity.label, DIRECTORY, SEARCH)?;
         Ok(Directory { file, identity })
     }
 
     /// The directory that holds the last component of a path, and that name.
-    fn parent<'a>(&self, path: &'a [u8]) -> Outcome<(Directory, &'a [u8])> {
+    fn parent<'a>(&self, path: &'a [u8]) -> Outcome<(Directory, Cow<'a, [u8]>)> {
+        if let Some(access) = &self.shared {
+            let path = shared::resolve(path).ok_or(ENOENT)?;
+            if access.reach(&path) == shared::Reach::Nothing {
+                return Err(EACCES);
+            }
+            let (directory, name) = self.parent_below(&path)?;
+            return Ok((directory, name.to_vec().into()));
+        }
+        let (directory, name) = self.parent_below(path)?;
+        Ok((directory, name.into()))
+    }
+
+    /// Refuse a change of a shared directory that the app only goes through.
+    fn beyond_passage(&self, path: &[u8]) -> Outcome<()> {
+        match &self.shared {
+            Some(access)
+                if shared::resolve(path).map(|path| access.reach(&path))
+                    != Some(shared::Reach::Everything) =>
+            {
+                Err(EACCES)
+            }
+            _ => Ok(()),
+        }
+    }
+
+    fn parent_below<'a>(&self, path: &'a [u8]) -> Outcome<(Directory, &'a [u8])> {
         let (root, mut rest) = match &self.scope {
             Some(scope) => scope
                 .iter()
@@ -309,7 +354,11 @@ impl Volume {
         if entry.metadata.is_symlink() {
             return Err(ELOOP);
         }
-        let identity = Identity::of_entry(&entry).map_err(host)?;
+        let identity = if self.shared.is_some() {
+            shared::identity(entry.metadata.is_dir())
+        } else {
+            Identity::of_entry(&entry).map_err(host)?
+        };
         if self.apk_reader
             && (!entry.metadata.is_file()
                 || entry.metadata.nlink() != 1
@@ -342,6 +391,9 @@ impl Volume {
     /// The identity of a new inode. SELinux keeps the type of the directory
     /// and takes the level of the process.
     fn newborn(&self, parent: &Directory, mode: u32, directory: bool) -> Identity {
+        if self.shared.is_some() {
+            return shared::identity(directory);
+        }
         let inherited = parent.identity.mode & SETGID;
         let credentials = &self.credentials;
         let kind = parent.identity.label.splitn(4, ':').take(3);
@@ -373,7 +425,9 @@ impl Volume {
         let staging = staging.as_bytes();
         let publish = || {
             let file = make(staging)?;
-            identity.record(&file)?;
+            if self.shared.is_none() {
+                identity.record(&file)?;
+            }
             private_files::rename(&parent.file, staging, &parent.file, name, false)?;
             Ok(file)
         };
@@ -385,11 +439,13 @@ impl Volume {
 
     fn make_directory(&self, path: &[u8], mode: u32) -> Outcome<i64> {
         let (parent, name) = self.parent(path)?;
+        let name = &*name;
         match self.find(&parent, name) {
             Ok(_) => return Err(EEXIST),
             Err(ENOENT) => {}
             Err(errno) => return Err(errno),
         }
+        self.beyond_passage(path)?;
         self.change(&parent, ADD_NAME)?;
         let identity = self.newborn(&parent, mode, true);
         self.require(&identity.label, DIRECTORY, CREATE)?;
@@ -466,6 +522,10 @@ impl Volume {
 
     fn open(&self, path: &[u8], flags: u32, mode: u32) -> Outcome<File> {
         let (parent, name) = self.parent(path)?;
+        let name = &*name;
+        if flags & O_PATH == 0 {
+            self.beyond_passage(path)?;
+        }
         match self.find(&parent, name) {
             Err(ENOENT) if flags & O_CREAT != 0 && path.ends_with(b"/") => Err(EISDIR),
             Err(ENOENT) if flags & O_CREAT != 0 => self.create_file(&parent, name, flags, mode),
@@ -477,14 +537,17 @@ impl Volume {
 
     fn status(&self, path: &[u8]) -> Outcome<Status> {
         let (parent, name) = self.parent(path)?;
-        let found = self.find(&parent, name)?;
+        let found = self.find(&parent, &name)?;
         self.require(&found.identity.label, found.class(), GETATTR)?;
         Ok(status(found.entry.metadata, &found.identity))
     }
 
     fn access(&self, path: &[u8], wanted: u32) -> Outcome<i64> {
         let (parent, name) = self.parent(path)?;
-        let found = self.find(&parent, name)?;
+        let found = self.find(&parent, &name)?;
+        if wanted & 6 != 0 {
+            self.beyond_passage(path)?;
+        }
         self.permit(&found.identity, wanted)?;
         let mut access = 0;
         if wanted & 4 != 0 {
@@ -509,7 +572,7 @@ impl Volume {
     fn user_serial(&self, path: &[u8], create: Option<&[u8]>) -> Outcome<Vec<u8>> {
         const SERIAL: &std::ffi::CStr = c"aether.android.user.serial";
         let (parent, name) = self.parent(path)?;
-        let file = private_files::open_directory(&parent.file, name).map_err(host)?;
+        let file = private_files::open_directory(&parent.file, &name).map_err(host)?;
         let identity = Identity::of(&file).map_err(host)?;
         if let Some(value) = create {
             self.permit(&identity, 2)?;
@@ -527,7 +590,7 @@ impl Volume {
 
     fn set_times(&self, path: &[u8], times: std::fs::FileTimes) -> Outcome<i64> {
         let (parent, name) = self.parent(path)?;
-        let found = self.find(&parent, name)?;
+        let found = self.find(&parent, &name)?;
         let expected = &found.entry.metadata;
         // JobStore timestamps its directory after committing split job files.
         // Keep the type tied to the exact grant, including after a rename.
@@ -535,25 +598,30 @@ impl Volume {
             if !expected.is_dir() {
                 return Err(ENOTDIR);
             }
-            private_files::open_directory(&parent.file, name).map_err(host)?
+            private_files::open_directory(&parent.file, &name).map_err(host)?
         } else {
             if !expected.is_file() || expected.nlink() != 1 {
                 return Err(EACCES);
             }
-            private_files::open(&parent.file, name, true, false, false).map_err(host)?
+            private_files::open(&parent.file, &name, true, false, false).map_err(host)?
         };
         // Pin the exact inode before authorizing and updating its metadata.
         if inode(&file)? != (expected.dev(), expected.ino()) {
             return Err(EACCES);
         }
-        self.may_set_attributes(&Identity::of(&file).map_err(host)?, found.class())?;
+        self.beyond_passage(path)?;
+        self.may_set_attributes(&self.identity(&file)?, found.class())?;
         file.set_times(times).map_err(host)?;
         Ok(0)
     }
 
     fn set_mode(&self, path: &[u8], mode: u32) -> Outcome<i64> {
         let (parent, name) = self.parent(path)?;
-        let mut found = self.find(&parent, name)?;
+        let mut found = self.find(&parent, &name)?;
+        if self.shared.is_some() {
+            // r1 answers and changes nothing.
+            return Ok(0);
+        }
         self.may_set_attributes(&found.identity, found.class())?;
         found.identity.mode = mode & 0o7777;
         found.identity.record_entry(&found.entry).map_err(host)?;
@@ -561,7 +629,7 @@ impl Volume {
     }
 
     fn may_set_attributes(&self, identity: &Identity, class: u16) -> Outcome<()> {
-        if identity.uid != self.credentials.uid {
+        if identity.uid != self.credentials.uid && self.shared.is_none() {
             return Err(EPERM);
         }
         self.require(&identity.label, class, SETATTR)
@@ -569,16 +637,17 @@ impl Volume {
 
     fn remove(&self, path: &[u8], directory: bool) -> Outcome<i64> {
         let (parent, name) = self.parent(path)?;
-        let found = self.find(&parent, name)?;
+        let found = self.find(&parent, &name)?;
+        self.beyond_passage(path)?;
         self.release(&parent, &found)?;
         match (found.is_directory(), directory) {
             (true, true) => {
                 self.require(&found.identity.label, DIRECTORY, RMDIR)?;
-                private_files::remove_directory(&parent.file, name).map_err(host)?;
+                private_files::remove_directory(&parent.file, &name).map_err(host)?;
             }
             (false, false) => {
                 self.require(&found.identity.label, FILE, UNLINK)?;
-                private_files::remove(&parent.file, name).map_err(host)?;
+                private_files::remove(&parent.file, &name).map_err(host)?;
             }
             (true, false) => return Err(EISDIR),
             (false, true) => return Err(ENOTDIR),
@@ -590,7 +659,9 @@ impl Volume {
     fn rename(&self, old: &[u8], new: &[u8], replace: bool) -> Outcome<(u64, u64)> {
         let (from, old_name) = self.parent(old)?;
         let (to, new_name) = self.parent(new)?;
-        let found = self.find(&from, old_name)?;
+        self.beyond_passage(old)?;
+        self.beyond_passage(new)?;
+        let found = self.find(&from, &old_name)?;
         let moved = (found.entry.metadata.dev(), found.entry.metadata.ino());
         self.release(&from, &found)?;
         let same_parent = inode(&from.file)? == inode(&to.file)?;
@@ -600,7 +671,7 @@ impl Volume {
             0
         };
         self.require(&found.identity.label, found.class(), RENAME | reparent)?;
-        match self.find(&to, new_name) {
+        match self.find(&to, &new_name) {
             Err(ENOENT) => self.change(&to, ADD_NAME)?,
             Err(errno) => return Err(errno),
             Ok(_) if !replace => return Err(EEXIST),
@@ -614,7 +685,7 @@ impl Volume {
                 }
             }
         }
-        private_files::rename(&from.file, old_name, &to.file, new_name, replace).map_err(host)?;
+        private_files::rename(&from.file, &old_name, &to.file, &new_name, replace).map_err(host)?;
         Ok(moved)
     }
 }
@@ -675,8 +746,8 @@ fn split_last(path: &[u8]) -> Option<(&[u8], &[u8])> {
 // The ABI directories NativeLibraryHelper may create under lib/.
 const ABIS: [&[u8]; 4] = [b"arm64", b"arm", b"x86_64", b"x86"];
 
-// The external storage mount points of Android 15 init.rc. The guest mounts
-// no external volume (vold lists none), so nothing exists below them.
+// The external storage mount points of Android 15 init.rc. Without the grant
+// of the shared storage nothing exists below them.
 fn external_storage(path: &[u8]) -> bool {
     [b"/sdcard".as_slice(), b"/storage", b"/mnt/user"]
         .iter()
@@ -749,17 +820,26 @@ impl FileResource {
         self.volume_listing().is_some()
     }
 
+    fn in_shared_storage(&self) -> bool {
+        matches!(self.volume, Some(Backing::Shared(_)))
+    }
+
     pub(super) fn volume_listing(&self) -> Option<&Listing> {
         match &self.volume {
-            Some(Backing::Direct(listing)) => Some(listing),
+            Some(Backing::Direct(listing) | Backing::Shared(listing)) => Some(listing),
             _ => None,
         }
     }
 
     /// What fstat reports, as any process of the session left it.
     pub(in crate::subsystems::linux) fn volume_status(&self) -> Result<Status, i64> {
-        let identity = Identity::of(&self.file).map_err(host)?;
-        Ok(status(self.file.metadata().map_err(host)?, &identity))
+        let metadata = self.file.metadata().map_err(host)?;
+        let identity = if self.in_shared_storage() {
+            shared::identity(metadata.is_dir())
+        } else {
+            Identity::of(&self.file).map_err(host)?
+        };
+        Ok(status(metadata, &identity))
     }
 }
 
@@ -959,6 +1039,7 @@ impl Descriptors {
             root,
             credentials: Credentials::system(),
             scope: None,
+            shared: None,
             recovery: RefCell::default(),
             apk_reader,
             filesystem,
@@ -990,6 +1071,12 @@ impl Descriptors {
 
     /// The volume, for a path that no other grant owns.
     fn volume_at(&self, path: &[u8]) -> Result<Option<&Volume>, Pending> {
+        if let Some(volume) = &self.shared
+            && !path.contains(&0)
+            && shared::resolve(path).is_some()
+        {
+            return Ok(Some(volume));
+        }
         if !path.starts_with(ROOT) || path.contains(&0) {
             return Ok(None);
         }
@@ -1061,7 +1148,7 @@ impl Descriptors {
         let open = || -> Outcome<FileResource> {
             let file = volume.open(path, flags, mode)?;
             let metadata = file.metadata().map_err(host)?;
-            let identity = Identity::of(&file).map_err(host)?;
+            let identity = volume.identity(&file)?;
             let status = status(metadata, &identity);
             Ok(FileResource {
                 observed_inode: Some((status.metadata.dev(), status.metadata.ino())),
@@ -1071,18 +1158,27 @@ impl Descriptors {
                 system_mode: None,
                 sealed: None,
                 transferable: false,
-                volume: Some(Backing::Direct(Listing::default())),
+                volume: Some(if volume.shared.is_some() {
+                    Backing::Shared(Listing::default())
+                } else {
+                    Backing::Direct(Listing::default())
+                }),
             })
         };
         let resource = match open() {
             Ok(resource) => resource,
             Err(errno) => return Ok(Some(errno)),
         };
+        // /proc/self/fd names the file by the path of the mount.
+        let name = match volume.shared {
+            Some(_) => shared::resolve(path).unwrap_or_default(),
+            None => path.to_vec(),
+        };
         self.opened.insert(
             fd,
             Descriptor {
                 content: Content::File(resource),
-                name: path.to_vec(),
+                name,
                 offset: 0,
                 cloexec: flags & O_CLOEXEC != 0,
                 status_flags: O_LARGEFILE
@@ -1094,10 +1190,7 @@ impl Descriptors {
 
     // PackageManagerServiceUtils checks each relative prefix before mkdir.
     // Resolve only metadata queries at the guest root, never at the host cwd.
-    pub(in crate::subsystems::linux) fn data_lookup<'a>(
-        &self,
-        path: &'a [u8],
-    ) -> std::borrow::Cow<'a, [u8]> {
+    pub(in crate::subsystems::linux) fn data_lookup<'a>(&self, path: &'a [u8]) -> Cow<'a, [u8]> {
         if self.volume.is_some()
             && (path == b"data" || path.starts_with(b"data/"))
             && super::super::runtime::child_of_cwd(b"data").as_deref() == Some(b"/data")
@@ -1141,9 +1234,17 @@ impl Descriptors {
             .map(|volume| volume.status(path).map(|_| volume.filesystem)))
     }
 
+    fn volume_of(&self, resource: &FileResource) -> Option<&Volume> {
+        if resource.in_shared_storage() {
+            self.shared.as_ref()
+        } else {
+            self.volume.as_ref()
+        }
+    }
+
     /// statfs of an open file of the volume.
     pub(super) fn filesystem_of(&self, resource: &FileResource) -> Option<[u8; 120]> {
-        let volume = self.volume.as_ref()?;
+        let volume = self.volume_of(resource)?;
         resource.in_volume().then_some(volume.filesystem)
     }
 
@@ -1177,7 +1278,8 @@ impl Descriptors {
         // ContextImpl.ensureExternalDirsExistOrFilter then reports the app's
         // external directory as unavailable, as on a device without that
         // volume. No host path is consulted.
-        if external_storage(path) && !self.has_path(path) {
+        let mounted = self.shared.is_some() && shared::resolve(path).is_some();
+        if external_storage(path) && !mounted && !self.has_path(path) {
             return Ok(Some(-errno::ENOENT));
         }
         // File.mkdirs climbs to the root after that failure; the root
@@ -1252,7 +1354,7 @@ impl Descriptors {
         };
         Ok(settle((|| {
             let (parent, name) = volume.parent(path)?;
-            let found = volume.find(&parent, name)?;
+            let found = volume.find(&parent, &name)?;
             let observed = &found.entry.metadata;
             if found.class() != class
                 || parent.identity.uid != UID
@@ -1261,12 +1363,12 @@ impl Descriptors {
                 return Err(EACCES);
             }
             let file = if class == DIRECTORY {
-                private_files::open_directory(&parent.file, name).map_err(host)?
+                private_files::open_directory(&parent.file, &name).map_err(host)?
             } else {
                 if !observed.is_file() || observed.nlink() != 1 {
                     return Err(EACCES);
                 }
-                private_files::open(&parent.file, name, true, false, false).map_err(host)?
+                private_files::open(&parent.file, &name, true, false, false).map_err(host)?
             };
             if inode(&file)? != (observed.dev(), observed.ino()) {
                 return Err(EACCES);
@@ -1295,7 +1397,7 @@ impl Descriptors {
             .ok_or(Pending("no private APK volume"))?;
         Ok((|| {
             let (parent, name) = volume.parent(path)?;
-            let found = volume.find(&parent, name)?;
+            let found = volume.find(&parent, &name)?;
             volume.require(&found.identity.label, found.class(), GETATTR)?;
             let mut bytes = found.identity.label.into_bytes();
             bytes.push(0);
@@ -1329,7 +1431,9 @@ impl Descriptors {
         path: &[u8],
         times: std::fs::FileTimes,
     ) -> Result<i64, Pending> {
-        if !matches!(path, b"/data/system/last-fstrim" | b"/data/system/job") {
+        if shared::resolve(path).is_none()
+            && !matches!(path, b"/data/system/last-fstrim" | b"/data/system/job")
+        {
             return Err(Pending(
                 "utimensat fora dos registros de manutenção e JobStore",
             ));
@@ -1368,6 +1472,9 @@ impl Descriptors {
     ) -> Result<Option<i64>, Pending> {
         let moved = match (self.volume_at(old)?, self.volume_at(new)?) {
             (None, None) => return Ok(None),
+            (Some(from), Some(to)) if from.shared.is_some() != to.shared.is_some() => {
+                return Ok(Some(-18)); // EXDEV
+            }
             (Some(volume), Some(_)) => match volume.rename(old, new, replace) {
                 Ok(moved) => moved,
                 Err(errno) => return Ok(Some(errno)),
@@ -1375,8 +1482,10 @@ impl Descriptors {
             // What another grant owns never leaves it.
             _ => return Ok(Some(-18)), // EXDEV
         };
+        let old = shared::resolve(old).map_or(Cow::Borrowed(old), Cow::Owned);
+        let new = shared::resolve(new).map_or(Cow::Borrowed(new), Cow::Owned);
         for descriptor in self.opened.values_mut() {
-            if descriptor.name == old
+            if descriptor.name == *old
                 && matches!(&descriptor.content, Content::File(f)
                     if f.in_volume() && f.observed_inode == Some(moved))
             {
@@ -1412,6 +1521,9 @@ impl Descriptors {
             Ok(resource) => resource,
             Err(errno) => return Some(errno),
         };
+        if resource.in_shared_storage() {
+            return Some(0);
+        }
         let change = || {
             let mut identity = Identity::of(&resource.file).map_err(host)?;
             let class = if resource.private_regular() {
@@ -1597,8 +1709,7 @@ impl Descriptors {
             if length > MAX_FILE_SIZE {
                 return Err(EFBIG);
             }
-            self.volume
-                .as_ref()
+            self.volume_of(resource)
                 .ok_or(EIO)?
                 .recovery
                 .borrow()
@@ -1634,8 +1745,8 @@ impl Descriptors {
             if refused && !ask {
                 return Err(EBADF);
             }
-            let identity = Identity::of(&resource.file).map_err(host)?;
-            let volume = self.volume.as_ref().ok_or(EIO)?;
+            let volume = self.volume_of(resource).ok_or(EIO)?;
+            let identity = volume.identity(&resource.file)?;
             volume.require(&identity.label, FILE, LOCK)?;
             if ask {
                 return lock.conflict(&resource.file).map_err(host);

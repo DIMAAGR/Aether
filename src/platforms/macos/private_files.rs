@@ -314,10 +314,31 @@ impl Entry {
     }
 }
 
+/// The root of a tree that this process may go through and not list.
+pub(crate) fn open_search_root(path: &std::path::Path) -> io::Result<File> {
+    use std::os::unix::ffi::OsStrExt;
+    let path = CString::new(path.as_os_str().as_bytes())?;
+    let flags = libc::O_SEARCH | libc::O_NOFOLLOW | libc::O_CLOEXEC;
+    // SAFETY: the terminated path lives through the call.
+    let fd = unsafe { libc::open(path.as_ptr(), flags) };
+    if fd < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: a successful open transferred sole ownership of fd.
+    Ok(unsafe { File::from_raw_fd(fd) })
+}
+
 fn directory_at(dir: &File, name: &CStr) -> io::Result<File> {
-    let flags = libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
-    // SAFETY: the directory and NUL-terminated component live through openat.
-    let fd = unsafe { libc::openat(dir.as_raw_fd(), name.as_ptr(), flags) };
+    let open = |access| {
+        let flags = access | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
+        // SAFETY: the directory and NUL-terminated component live through openat.
+        unsafe { libc::openat(dir.as_raw_fd(), name.as_ptr(), flags) }
+    };
+    let mut fd = open(libc::O_RDONLY);
+    if fd < 0 && io::Error::last_os_error().raw_os_error() == Some(libc::EPERM) {
+        // A sandbox that lets this process go through and not list.
+        fd = open(libc::O_SEARCH);
+    }
     if fd < 0 {
         return Err(io::Error::last_os_error());
     }

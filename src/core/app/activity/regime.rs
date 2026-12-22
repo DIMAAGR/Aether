@@ -298,6 +298,14 @@ pub(super) fn quickcore(
         .map_err(|e| io::Error::new(e.kind(), format!("quickcore · permissões do pacote: {e}")))?;
     let (choices, user_choices) = choices;
     let allowed = permissions.apply(uid, &choices)?;
+    let storage = container
+        .then(|| {
+            let root = super::visual::shared_storage(app.package())?;
+            let all_files = permissions.all_files(uid);
+            io::Result::Ok(super::app_worker::SharedStorage { root, all_files })
+        })
+        .transpose()
+        .map_err(|e| io::Error::new(e.kind(), format!("armazenamento compartilhado: {e}")))?;
     if matches!(logs, LaunchLogs::Full | LaunchLogs::Terminal) {
         println!(
             "quickcore · permissões preparadas em memória para UID {uid} · {allowed} de runtime permitidas pelo usuário"
@@ -382,6 +390,7 @@ pub(super) fn quickcore(
     let mut launch = super::app_worker::DirectLaunch::new(initial, code, lease, owner, data)?;
     launch.languages = Some(languages);
     launch.user_choices = user_choices;
+    launch.storage = storage;
     launch.documents = super::app_documents::prepare(lease, store, owner, app)?;
     launch.record = hold.record();
     if matches!(logs, LaunchLogs::Full | LaunchLogs::Terminal) {

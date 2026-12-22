@@ -213,6 +213,7 @@ fn start(conversation: &[Captured]) -> Start {
         actions: None,
         languages: None,
         user_choices: UserChoices::default(),
+        shared_storage: None,
         compositor_registered: None,
         settings: Some((info, crate::android::settings::captured_provider())),
         uid: UID,
@@ -1645,6 +1646,45 @@ fn removed_primary_storage_is_not_a_path_grant() -> io::Result<()> {
     );
     assert_eq!(r.i32()?, 0);
     assert!(r.is_empty());
+    // With the storage of ADR 097, as the reference answers.
+    let mut nonce = [0; 16];
+    crate::platforms::process::entropy(&mut nonce)?;
+    let root = std::env::temp_dir().join(format!("volume-{:x}", u128::from_ne_bytes(nonce)));
+    std::fs::create_dir_all(root.join("0/Android/data"))?;
+    owner.start.shared_storage = Some(File::open(&root)?);
+    let reply = owner.answer(&call);
+    let mut r = Reader::new(&reply.bytes);
+    assert_eq!([r.i32()?, r.i32()?, r.i32()?], [0, 1, 1]);
+    let path = "/storage/emulated/0";
+    for field in ["emulated;0", path, path, "Internal shared storage"] {
+        assert_eq!(r.string8()?.as_deref(), Some(field));
+    }
+    assert_eq!(
+        [r.i32()?, r.i32()?, r.i32()?, r.i32()?, r.i32()?],
+        [1, 0, 1, 0, 0]
+    );
+    assert_eq!(r.i64()?, 0);
+    assert_eq!(r.string()?, "android.os.UserHandle");
+    assert_eq!([r.i32()?, r.i32()?], [0, 1]);
+    assert_eq!((r.string8()?, r.string8()?), (None, None));
+    assert_eq!(r.string8()?.as_deref(), Some("mounted"));
+    assert!(r.is_empty());
+    for (path, made) in [
+        (format!("{path}/Android/data/{package}/files/a"), true),
+        (format!("{path}/Android/data/other/files"), false),
+    ] {
+        let mut create = Writer::default();
+        create.interface(storage::DESCRIPTOR);
+        create.string(&package).string(&path);
+        let reply = owner.answer(&Call {
+            parcel: &create.bytes,
+            ..mkdir
+        });
+        assert_eq!(Reader::new(&reply.bytes).i32()? == 0, made);
+        let below = path.strip_prefix("/storage/emulated/").unwrap();
+        assert_eq!(root.join(below).is_dir(), made);
+    }
+    std::fs::remove_dir_all(root)?;
     drop(peer);
     assert_eq!(status(&mut owner, &call), EX_ILLEGAL_STATE);
     assert_eq!(status(&mut owner, &mkdir), EX_ILLEGAL_STATE);

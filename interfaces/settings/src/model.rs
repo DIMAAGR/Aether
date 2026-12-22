@@ -99,6 +99,7 @@ pub enum Category {
     Photos,
     Audio,
     Files,
+    AllFiles,
     Camera,
     Microphone,
     Nearby,
@@ -114,13 +115,14 @@ pub enum Category {
 }
 
 impl Category {
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 18] = [
         Self::Location,
         Self::Calendar,
         Self::Contacts,
         Self::Photos,
         Self::Audio,
         Self::Files,
+        Self::AllFiles,
         Self::Camera,
         Self::Microphone,
         Self::Nearby,
@@ -154,6 +156,7 @@ impl Category {
             | "ACCESS_MEDIA_LOCATION" => Self::Photos,
             "READ_MEDIA_AUDIO" => Self::Audio,
             "READ_EXTERNAL_STORAGE" | "WRITE_EXTERNAL_STORAGE" => Self::Files,
+            "MANAGE_EXTERNAL_STORAGE" => Self::AllFiles,
             "CAMERA" | "BACKGROUND_CAMERA" => Self::Camera,
             "RECORD_AUDIO" | "RECORD_BACKGROUND_AUDIO" => Self::Microphone,
             "BLUETOOTH_ADVERTISE"
@@ -186,6 +189,7 @@ impl Category {
             Self::Photos => ("Photos and Videos", "photo.on.rectangle.fill", BLUE),
             Self::Audio => ("Music and Audio", "music.note", 0xFF2D55),
             Self::Files => ("Files", "folder.fill", BLUE),
+            Self::AllFiles => ("All Files", "externaldrive.fill", BLUE),
             Self::Camera => ("Camera", "camera.fill", 0x636366),
             Self::Microphone => ("Microphone", "mic.fill", 0xFF9500),
             Self::Nearby => ("Nearby Devices", "dot.radiowaves.left.and.right", BLUE),
@@ -214,6 +218,7 @@ impl Category {
             Self::Photos => "see photos and videos in Aether's shared media",
             Self::Audio => "hear music and audio in Aether's shared media",
             Self::Files => "use files in Aether's shared storage",
+            Self::AllFiles => "read and change every shared file, from the next time it opens",
             Self::Camera => "take pictures and record video",
             Self::Microphone => "record audio",
             Self::Nearby => "find and connect to nearby devices",
@@ -415,6 +420,7 @@ fn plain(name: &str) -> String {
         "ACCESS_MEDIA_LOCATION" => "location stored in photos",
         "READ_EXTERNAL_STORAGE" => "read shared storage",
         "WRITE_EXTERNAL_STORAGE" => "write to shared storage",
+        "MANAGE_EXTERNAL_STORAGE" => "all files",
         "POST_NOTIFICATIONS" => "send notifications",
         "SCHEDULE_EXACT_ALARM" => "exact alarms",
         "GET_ACCOUNTS" => "account names",

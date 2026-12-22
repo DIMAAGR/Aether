@@ -174,6 +174,8 @@ pub(super) struct Descriptors {
     private_directories: BTreeMap<Vec<u8>, private_directory::PrivateDirectory>,
     integrity: Option<super::verity::IntegrityEnvironment>,
     volume: Option<volume::Volume>,
+    /// `/storage/emulated`, which the apps of the Mac user share.
+    shared: Option<volume::Volume>,
     /// Where the shared memory device is.
     shared_memory: Option<Vec<u8>>,
     move_cookie: u32,
@@ -215,6 +217,7 @@ impl Descriptors {
             private_directories: BTreeMap::new(),
             integrity: None,
             volume: None,
+            shared: None,
             shared_memory: None,
             move_cookie: 0,
             relro: BTreeMap::new(),

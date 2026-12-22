@@ -8,6 +8,7 @@ pub(super) const S: i32 = 31;
 pub(super) const T: i32 = 33;
 const U: i32 = 34;
 pub(super) const EXACT_ALARM: &str = "android.permission.SCHEDULE_EXACT_ALARM";
+pub(super) const ALL_FILES: &str = "android.permission.MANAGE_EXTERNAL_STORAGE";
 const COARSE: &str = "android.permission.ACCESS_COARSE_LOCATION";
 const FINE: &str = "android.permission.ACCESS_FINE_LOCATION";
 
@@ -226,6 +227,12 @@ impl Permissions {
         self.apps.get(&app_id)?.exact_alarms
     }
 
+    /// `Environment.isExternalStorageManager`, as the session began. The
+    /// sandbox of the process is fixed then, so a later choice waits.
+    pub(crate) fn all_files(&self, app_id: u32) -> bool {
+        (self.apps.get(&app_id)).is_some_and(|app| app.all_files == Some(Some(true)))
+    }
+
     /// Take the choices recorded so far, among the runtime permissions the
     /// app requests. A choice never reaches another kind of permission, and a
     /// grant of this session stays: r1 ends the process to take one away.
@@ -255,6 +262,9 @@ impl Permissions {
                 Some(_) if app.target_sdk < T => *exact = false,
                 _ => {}
             }
+        }
+        if let Some(all) = &mut app.all_files {
+            all.get_or_insert(choices.get(ALL_FILES) == Some(Decision::Allow));
         }
         Ok(allowed)
     }

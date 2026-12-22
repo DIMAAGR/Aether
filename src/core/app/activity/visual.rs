@@ -17,11 +17,11 @@ mod binding_check;
 mod external;
 pub use external::bind_installed_worker;
 mod container;
-pub(super) use container::launcher_name;
 pub use container::{
     InstallPreview, container_states, has_app, install_confirmed, list_containers, preview_install,
     uninstall,
 };
+pub(super) use container::{launcher_name, shared_storage};
 mod environment;
 pub use environment::{Environment, environments, reset_environment};
 mod installation_identity;

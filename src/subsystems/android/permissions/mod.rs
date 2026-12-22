@@ -77,6 +77,9 @@ struct AppState {
     /// `SCHEDULE_EXACT_ALARM` as the user sees it: a special access, never a
     /// granted permission. `None` when the app does not declare it.
     exact_alarms: Option<bool>,
+    /// `MANAGE_EXTERNAL_STORAGE`, the other special access: whether the app
+    /// asks for it and, once the session began, whether the user allows it.
+    all_files: Option<Option<bool>>,
 }
 
 #[derive(Default)]
@@ -185,6 +188,9 @@ impl Permissions {
                     if request.name == requests::EXACT_ALARM && target_sdk >= requests::S {
                         state.exact_alarms = Some(target_sdk < requests::T);
                     }
+                    if request.name == requests::ALL_FILES {
+                        state.all_files = Some(None);
+                    }
                 }
                 PROTECTION_SIGNATURE if own && level & PROTECTION_FLAG_PRIVILEGED == 0 => {
                     state.granted.insert(request.name);
@@ -216,8 +222,11 @@ impl Permissions {
     #[cfg(feature = "keystore")]
     pub(crate) fn runtime_requests(&self, app_id: u32) -> impl Iterator<Item = &str> {
         self.apps.get(&app_id).into_iter().flat_map(|app| {
-            let special = app.exact_alarms.map(|_| requests::EXACT_ALARM);
-            (app.runtime.iter().map(String::as_str)).chain(special)
+            let alarms = app.exact_alarms.map(|_| requests::EXACT_ALARM);
+            let files = app.all_files.map(|_| requests::ALL_FILES);
+            (app.runtime.iter().map(String::as_str))
+                .chain(alarms)
+                .chain(files)
         })
     }
 

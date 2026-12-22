@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-22 · [AET-188](../../tasks/188-armazenamento-compartilhado.md) · Storage shared by the apps.** Apps now have `/storage/emulated/0`, one folder that Aether owns and all installed apps share. Each app reaches its own directories there. The rest needs the "All Files" access in Aether Settings, and the macOS sandbox enforces the same line. Contract and sandbox tests pass. Markor, Fossify Gallery and File Manager still have to be opened with it, because the Mac screen was locked.
+
 **2026-12-22 · [AET-183](../../tasks/183-apps-flutter.md) · Files shared from apps to the Mac.** An app can now share files of its own, not only text. The session asks the app's provider to open each file, answers that provider's permission question and nothing else, and hands private copies to the macOS share picker after a click. Contract tests and refusals pass. The run with a real app is still pending because the Mac screen was locked. The same day, McSweepy was played to a win and into its next stage.
 
 **2026-12-22 · [AET-043](../../tasks/043-bench-sessao.md) · Shared font map and fonts on demand.** An app used to verify and open all 208 system fonts, 85 MB, before its first frame. QuickCore now hands it the font map the original FontManagerService made, and each font is verified when it is first opened. The Counter opens 2 of them and starts 110 ms sooner (2.11 to 1.98 s, 6 of 6 pairs; 57 ms, 4 of 6, in the first series). Thirteen scripts, emoji and seven families draw the same pixels. 1173 Rust tests pass.

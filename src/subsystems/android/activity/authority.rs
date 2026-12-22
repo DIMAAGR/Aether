@@ -335,6 +335,9 @@ pub(crate) struct Start {
     pub(crate) settings: Option<(ProviderInfo, SettingsAuthority)>,
     permissions: Permissions,
     pub(crate) user_choices: UserChoices,
+    /// Holds user 0 of the storage that the apps share. Without it the app
+    /// sees the volume removed.
+    pub(crate) shared_storage: Option<File>,
 }
 
 /// The broker can own a display before installd authorizes a PID.
@@ -443,6 +446,7 @@ impl Start {
             settings: Some(settings),
             permissions,
             user_choices: UserChoices::default(),
+            shared_storage: None,
         };
         start.host_principal(app)?;
         Ok(start)
@@ -861,6 +865,7 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
             self.facades = Some(
                 Facades::new(self.app, config.density_dpi(), profile)
                     .with_grants(exact, wake_lock)
+                    .with_all_files(self.start.permissions.all_files(uid))
                     .with_network(facades::NetworkGrants {
                         access: holds("android.permission.ACCESS_NETWORK_STATE"),
                         change: holds("android.permission.CHANGE_NETWORK_STATE"),

@@ -74,12 +74,40 @@ fn profile(
     logs: &Path,
     store: &Path,
     package: &str,
+    storage: Option<&SharedStorage>,
 ) -> io::Result<confinement::Profile> {
     let mut profile = hosted_base(root, logs)?;
     let store = store.canonicalize()?;
     profile.write(&store.join("data/data").join(package))?;
     profile.write(&store.join("data/user_de/0").join(package))?;
+    if let Some(storage) = storage {
+        let root = storage.root.canonicalize()?;
+        let user = root.join("0");
+        let android = user.join("Android");
+        profile.open_entry(&root)?;
+        if storage.all_files {
+            profile.write(&user)?;
+        } else {
+            profile.open_entry(&user)?;
+            profile.open_entry(&android)?;
+            profile.open_entry(&android.join("media"))?;
+        }
+        for name in ["data", "obb"] {
+            let shared = android.join(name);
+            profile.deny(&shared)?;
+            profile.open_entry(&shared)?;
+        }
+        for name in ["data", "obb", "media"] {
+            profile.write(&android.join(name).join(package))?;
+        }
+    }
     Ok(profile)
+}
+
+/// The storage that the apps share, and whether this one reaches all of it.
+pub(super) struct SharedStorage {
+    pub(super) root: std::path::PathBuf,
+    pub(super) all_files: bool,
 }
 
 // The admitted launch inputs are independent of who supplies the endpoints.
@@ -91,6 +119,7 @@ struct WorkerSpec<'a> {
     sequence: u64,
     counter_text: bool,
     trace: bool,
+    storage: Option<&'a SharedStorage>,
 }
 
 impl WorkerSpec<'_> {
@@ -106,6 +135,7 @@ impl WorkerSpec<'_> {
             sequence,
             counter_text,
             trace,
+            storage,
         } = self;
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));
         let option = |prefix: &str| {
@@ -126,7 +156,7 @@ impl WorkerSpec<'_> {
         {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
-        let profile = profile(root, logs, store, app.package())?;
+        let profile = profile(root, logs, store, app.package(), storage)?;
         let (binder, egl, owner) = endpoints()?;
         let mut command = Command::new(std::env::current_exe()?);
         let fd = process::inherit_private_fd(&mut command, binder.into());
@@ -175,6 +205,12 @@ impl WorkerSpec<'_> {
         }
         if app.is(VisualFixture::Counter) && counter_text {
             command.env("AETHER_TEST_COUNTER_TEXT", "1");
+        }
+        if let Some(storage) = storage {
+            command.env("AETHER_APP_STORAGE", &storage.root);
+            if storage.all_files {
+                command.env("AETHER_APP_ALL_FILES", "1");
+            }
         }
         if trace {
             command.env("AETHER_TEST_ARTIFACT_IO", "1");
@@ -481,6 +517,7 @@ pub(super) struct DirectLaunch<'a> {
     pub(super) languages: Option<AppLanguages>,
     pub(super) user_choices: crate::android::activity::authority::UserChoices,
     pub(super) documents: Documents,
+    pub(super) storage: Option<SharedStorage>,
     pub(crate) actions: Option<crate::platforms::window_actions::WindowActions>,
     pub(super) record: Option<&'a Record>,
     initial: InitialActivity,
@@ -506,6 +543,7 @@ impl<'a> DirectLaunch<'a> {
             actions: None,
             languages: None,
             user_choices: Default::default(),
+            storage: None,
             documents: Documents::default(),
             record: None,
             initial,
@@ -679,6 +717,7 @@ impl ReservedLaunch<'_> {
                     sequence: 1,
                     counter_text: false,
                     trace,
+                    storage: launch.storage.as_ref(),
                 }
                 .command(|| {
                     windows.configuration()?;
@@ -698,6 +737,9 @@ impl ReservedLaunch<'_> {
         start.languages = launch.languages;
         start.user_choices = launch.user_choices;
         start.documents = launch.documents;
+        start.shared_storage = (launch.storage.as_ref())
+            .map(|storage| File::open(&storage.root))
+            .transpose()?;
         start.bind_windows(windows, false)?;
         Ok(RunningActivity {
             worker,
@@ -817,6 +859,7 @@ impl ManagedWorker {
             sequence,
             counter_text: host.counter_text,
             trace: host.decisions.trace,
+            storage: None,
         }
         .command(|| Ok((stream(channel)?, stream(channel)?, ())))?;
         let (mut control, client) = UnixStream::pair()?;
@@ -1446,7 +1489,7 @@ mod tests {
         let store = root.join("essentials/apps/installed-dev.aether.probes.counter/volume");
         fs::create_dir_all(&logs)?;
         fs::create_dir_all(&store)?;
-        let text = profile(&root, &logs, &store, "dev.aether.probes.counter")?
+        let text = profile(&root, &logs, &store, "dev.aether.probes.counter", None)?
             .text()
             .to_owned();
         fs::remove_dir_all(&root)?;
@@ -1500,5 +1543,101 @@ mod tests {
         assert!(text.contains("(allow file-read* file-write-data (literal \"/dev/null\"))"));
         assert!(!text.contains(&store.join("data/system").display().to_string()));
         Ok(())
+    }
+
+    /// The sandbox of the Mac draws the same line as the guest volume, for a
+    /// process that forgets the volume and names the paths itself.
+    #[test]
+    #[ignore = "spawns confined copies of the test binary"]
+    fn a_confined_worker_reaches_only_its_part_of_the_shared_storage() {
+        use crate::platforms::private_files;
+        const CHILD: &str = "AETHER_STORAGE_CONFINEMENT_CHILD";
+        const APP: &str = "org.example";
+        if let Some(root) = std::env::var_os(CHILD) {
+            let root = std::path::PathBuf::from(root);
+            let all_files = std::env::var_os("AETHER_APP_ALL_FILES").is_some();
+            let storage = SharedStorage {
+                root: root.join("Storage"),
+                all_files,
+            };
+            let logs = root.join("target/differential/logs");
+            let store = root.join("essentials/apps/own/volume");
+            let text = profile(&root, &logs, &store, APP, Some(&storage)).unwrap();
+            confinement::apply(text.text()).unwrap();
+            let user = storage.root.join("0");
+            let refused = |result: io::Result<()>| {
+                result.is_err_and(|error| error.raw_os_error() == Some(libc::EPERM))
+            };
+            let write = |path: &str| fs::write(user.join(path), b"x");
+            let read = |path: &str| fs::read(user.join(path)).map(drop);
+            // As the guest volume goes down, one directory at a time.
+            assert!(refused(File::open(&storage.root).map(drop)));
+            let mut place = private_files::open_search_root(&storage.root).unwrap();
+            for part in ["0", "Android", "data", APP] {
+                private_files::entry(&place, part.as_bytes()).unwrap();
+                place = private_files::open_directory(&place, part.as_bytes()).unwrap();
+            }
+            for base in ["data", "obb"] {
+                write(&format!("Android/{base}/{APP}/own")).unwrap();
+                assert!(refused(read(&format!("Android/{base}/org.other/secret"))));
+                assert!(refused(write(&format!("Android/{base}/org.other/new"))));
+                assert!(refused(
+                    fs::read_dir(user.join("Android").join(base)).map(drop)
+                ));
+            }
+            fs::create_dir(user.join("Android/media").join(APP)).unwrap();
+            write(&format!("Android/media/{APP}/own")).unwrap();
+            for shared in [read("Download/file"), write("Download/new")] {
+                assert_eq!(shared.is_ok(), all_files);
+            }
+            assert_eq!(fs::read_dir(&user).is_ok(), all_files);
+            assert_eq!(read("Android/media/org.other/file").is_ok(), all_files);
+            assert!(refused(fs::write(storage.root.join("beside"), b"x")));
+            assert!(refused(fs::read_dir(&root).map(drop)));
+            println!("confined storage ok");
+            return;
+        }
+        let mut id = [0; 16];
+        process::entropy(&mut id).unwrap();
+        let name = format!("confined-storage-{:032x}", u128::from_ne_bytes(id));
+        let root = std::env::temp_dir().canonicalize().unwrap().join(name);
+        for all_files in [false, true] {
+            for directory in [
+                "target/differential/logs",
+                "essentials/apps/own/volume",
+                "Storage/0/Download",
+                "Storage/0/Android/data/org.example",
+                "Storage/0/Android/data/org.other",
+                "Storage/0/Android/obb/org.example",
+                "Storage/0/Android/obb/org.other",
+                "Storage/0/Android/media/org.other",
+            ] {
+                fs::create_dir_all(root.join(directory)).unwrap();
+            }
+            for file in [
+                "Download/file",
+                "Android/media/org.other/file",
+                "Android/data/org.other/secret",
+                "Android/obb/org.other/secret",
+            ] {
+                fs::write(root.join("Storage/0").join(file), b"x").unwrap();
+            }
+            let mut child = Command::new(std::env::current_exe().unwrap());
+            child
+                .args(["--include-ignored", "--nocapture"])
+                .arg("a_confined_worker_reaches_only_its_part_of_the_shared_storage")
+                .env(CHILD, &root);
+            if all_files {
+                child.env("AETHER_APP_ALL_FILES", "1");
+            }
+            let output = child.output().unwrap();
+            fs::remove_dir_all(&root).unwrap();
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            assert!(
+                output.status.success() && stdout.contains("confined storage ok"),
+                "all={all_files}\n{stdout}\n{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
     }
 }

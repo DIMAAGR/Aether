@@ -311,6 +311,7 @@ pub(crate) struct Facades<'a, A: App> {
     channels: channels::Channels,
     alarms: alarm::Alarms,
     wake_lock: bool,
+    all_files: bool,
     observers: std::collections::BTreeSet<u32>,
     clipboard: clipboard::Clipboard,
     networks: connectivity::Networks,
@@ -413,6 +414,7 @@ impl<'a, A: App> Facades<'a, A> {
             channels: Default::default(),
             alarms: Default::default(),
             wake_lock: false,
+            all_files: false,
             observers: Default::default(),
             clipboard: Default::default(),
             networks: Default::default(),
@@ -423,6 +425,12 @@ impl<'a, A: App> Facades<'a, A> {
     pub(crate) fn with_grants(mut self, exact_alarms: ExactAlarms, wake_lock: bool) -> Self {
         self.alarms.exact = exact_alarms;
         self.wake_lock = wake_lock;
+        self
+    }
+
+    /// The user allowed `MANAGE_EXTERNAL_STORAGE` before the session.
+    pub(crate) fn with_all_files(mut self, allowed: bool) -> Self {
+        self.all_files = allowed;
         self
     }
 
@@ -623,7 +631,9 @@ impl<'a, A: App> Facades<'a, A> {
                 self.channels
                     .answer(call, package, &mut request, &mut reply, present)?;
             }
-            (APP_OPS_NODE, _) => app_ops::answer(call, package, &mut request, &mut reply)?,
+            (APP_OPS_NODE, _) => {
+                app_ops::answer(call, package, self.all_files, &mut request, &mut reply)?
+            }
             (SHORTCUT_NODE, _) => shortcuts::answer(call, package, &mut request, &mut reply)?,
             (APP_WIDGET_NODE, _) => widgets::answer(call, package, &mut request, &mut reply)?,
             (JOBS_NODE, _) => jobs::answer(call, package, &mut request, &mut reply)?,
