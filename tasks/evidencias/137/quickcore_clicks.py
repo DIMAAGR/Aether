@@ -4,6 +4,8 @@ quickcore_clicks.py [aether with counter-audit] [sessions per kind] [clicks]
 Every session must pass counter_clicks.replay: 0 to N in order, one window, a positive receipt per number.
 The queue is from the finger going up to the arrival of the frame with the new number, the display from its
 submission to the time on screen. Only the presenter's clock is used. Uses a disposable HOME.
+A session that loses the focus to another app before its first click measured nothing: it is printed and repeated,
+at most twice in the whole run. Any other failure ends the run.
 """
 import json
 import math
@@ -26,6 +28,7 @@ sessions = int(sys.argv[2]) if sys.argv[2:] else 3
 clicks = int(sys.argv[3]) if sys.argv[3:] else 20
 KINDS = {"spaced": "300,700", "immediate": "0,0"}
 FATAL = re.compile(r"SIGABRT|Fatal signal|FATAL EXCEPTION|JNI DETECTED ERROR")
+lost = []
 out = root / "target/differential" / f"quickcore-clicks-{time.strftime('%Y%m%d-%H%M%S')}"
 
 
@@ -40,6 +43,10 @@ def session(user, kind, turn):
     text = log.read_text(errors="replace")
     logs = root / "target/differential" / re.findall(r"activity-[0-9a-f]{32}", text)[-1]
     trace = (logs / "preview.stdout").read_text()
+    if code and "counter failure=focus" in trace and "counter value=1 " not in trace and len(lost) < 2:
+        lost.append(logs.name)
+        print(kind, turn, f"repeated: focus lost before the first click, evidence={logs.name}", flush=True)
+        return session(user, kind, turn)
     checked(code == 0, f"{kind}: exit {code} {trace[-300:]}")
     checked(not any(FATAL.search(p.read_text(errors="replace")) for p in logs.glob("*.stderr")), f"{kind}: fatal line")
     seen = counter_clicks.replay(logs, trace, counter_clicks.calibration(trace)["target"])
