@@ -731,7 +731,8 @@ impl SurfaceFlinger<'_> {
         let (producer, size, reader) = match source {
             Some((pid, size, file)) if call.objects.len() == 7 => (pid, Some(size), Some(file)),
             None if call.objects.len() == 6 => {
-                let withdrawn = self.pending.get(&id).is_some_and(Queue::withdrawn);
+                let queue = self.pending.get(&id);
+                let withdrawn = queue.is_some_and(Queue::withdrawn);
                 if !withdrawn && !self.cached_layers().contains(&id) {
                     return Err(io::ErrorKind::PermissionDenied.into());
                 }
@@ -740,7 +741,11 @@ impl SurfaceFlinger<'_> {
                     .scene()
                     .windows
                     .iter()
-                    .find(|w| w.layer == id && w.hidden == withdrawn && w.sink.uid == call.uid)
+                    .find(|w| {
+                        w.layer == id
+                            && queue.map_or(!w.hidden, |q| q.draws_while(w.hidden))
+                            && w.sink.uid == call.uid
+                    })
                     .ok_or(io::ErrorKind::PermissionDenied)?;
                 (window.sink.pid, None, None)
             }
