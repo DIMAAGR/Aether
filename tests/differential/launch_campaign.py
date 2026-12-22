@@ -162,6 +162,9 @@ def container(out, keys):
         checked(all(space.ask("windows", p) == "0" for p in space.handlers()), "the handler shows a window")
         dock = [space.ask("dock", p) for p in space.handlers() + first]
         checked(dock[0].startswith("false") and dock[1].startswith("true"), f"Dock: {dock}")
+        # Reading a title needs the permission to record the screen. This is what the window shows.
+        given = subprocess.run(["ps", "-Ewwo", "command=", "-p", str(first[0])], capture_output=True, text=True).stdout
+        checked("AETHER_PRESENTER_NAME=State Probe" in given, "the window does not get the name of the app")
         (out / "dock.txt").write_text(repr(dock))
         space.open(app)
         space.open(app)

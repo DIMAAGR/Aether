@@ -59,12 +59,16 @@ fn command(
         .env("AETHER_DOCK_CONTROL", "1");
     // A Finder launcher already owns the Dock entry. This hint carries
     // no authority and is never forwarded to the Android worker.
+    let launcher = crate::core::app::activity::visual::launcher_name(app);
+    if app.fixture().is_none()
+        && let Some(name) = launcher.as_deref().and_then(|n| n.strip_suffix(".app"))
+    {
+        cmd.env("AETHER_PRESENTER_NAME", name);
+    }
     if std::env::var("AETHER_LAUNCHER_PACKAGE").as_deref() != Ok(app.package()) {
         cmd.env("AETHER_PRESENTER_DOCK", "1");
-        if let Some(icon) = crate::platforms::app_launcher::installed_icon(
-            app.package(),
-            crate::core::app::activity::visual::launcher_name(app),
-        ) {
+        if let Some(icon) = crate::platforms::app_launcher::installed_icon(app.package(), launcher)
+        {
             cmd.env("AETHER_PRESENTER_ICON", icon);
         }
     }

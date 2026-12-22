@@ -14,6 +14,8 @@ import uuid
 from compat_sources import ROOT, SDK, TOOLS, checked, digest
 sys.path.insert(0, str(ROOT / "tests/support"))
 import suite_store
+sys.path.insert(0, str(ROOT / "tasks/evidencias/172"))
+from idle import window
 from batch import Case, run
 
 CLI = ROOT / "target/release/aether"
@@ -235,25 +237,37 @@ def pair(out, first, second):
             user("uninstall", "--yes", NAME)
 
 
+def sampled(user, *args):
+    """What ran below one command, by PID, sampled without pause."""
+    child = subprocess.Popen([CLI, *args], env=user.env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                             stderr=subprocess.STDOUT, text=True)
+    seen, samples = {}, 0
+    while child.poll() is None:
+        rows = [r.split(None, 2) for r in subprocess.run(["ps", "-axo", "pid=,ppid=,command="], capture_output=True,
+                                                         text=True).stdout.splitlines()]
+        family = {str(child.pid)}
+        for _ in range(6):
+            family |= {r[0] for r in rows if r[1] in family}
+        seen |= {(r[0], r[2]): None for r in rows if r[0] in family and len(r) == 3}
+        samples += 1
+    text = child.stdout.read()
+    user.log += text
+    checked(child.returncode == 0, f"{args}: {text[-600:]}")
+    return {"samples": samples, "commands": sorted(seen)}
+
+
 def processes(out, apk):
-    """The commands that ran below the installer, sampled without pause."""
+    """Installing runs no guest. Opening runs one ART, which is the app."""
     with home(out) as user:
-        child = subprocess.Popen([CLI, "install", "--yes", apk], env=user.env, stdin=subprocess.DEVNULL,
-                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-        commands, samples = set(), 0
-        while child.poll() is None:
-            rows = [r.split(None, 2) for r in subprocess.run(["ps", "-axo", "pid=,ppid=,command="], capture_output=True,
-                                                            text=True).stdout.splitlines()]
-            family = {str(child.pid)}
-            for _ in range(6):
-                family |= {r[0] for r in rows if r[1] in family}
-            commands |= {r[2] for r in rows if r[0] in family and len(r) == 3}
-            samples += 1
-        user.log += child.stdout.read()
-        checked(child.returncode == 0, "installation")
-        (out / "commands.json").write_text(json.dumps({"samples": samples, "commands": sorted(commands)}, indent=1))
-        guests = [c for c in commands if "__hosted" in c and "installd" not in c or "__runner" in c or "__worker" in c]
+        install = sampled(user, "install", "--yes", apk)
+        with window(3, 900):
+            launch = sampled(user, "run", COUNTER_NAME, "--regime", "quickcore", "--hold", "1")
+        (out / "commands.json").write_text(json.dumps({"install": install, "launch": launch}, indent=1))
+        guests = [c for _, c in install["commands"]
+                  if "__hosted" in c and "installd" not in c or "__runner" in c or "__worker" in c]
         checked(not guests, f"guest process {guests}")
+        art = [(p, c) for p, c in launch["commands"] if "dex-high-heap" in c]
+        checked(len({p for p, _ in art}) == 1 and "activity-thread" in art[0][1], f"ART processes: {art}")
 
 
 if __name__ == "__main__":
@@ -270,6 +284,8 @@ if __name__ == "__main__":
             ("busy", "Trava ocupada recusa a remoção", lambda p: busy(p, one)),
             ("pair", "Dois instaladores ao mesmo tempo", lambda p: pair(p, one, two)),
             ("killed", "SIGKILL durante a instalação", lambda p: killed(p, one)),
-            ("processes", "Nenhum processo do app", lambda p: processes(p, COUNTER))):
+            ("processes", "Instalar não executa o app e abrir usa um só ART", lambda p: processes(p, COUNTER))):
         plan.append([Case(label, "Container", title, action, ("keys",))])
+    if len(sys.argv) > 1:
+        plan = [stage for stage in plan if stage[0].name in ("keys", *sys.argv[1:])]
     sys.exit(run(plan, root, workers=1))

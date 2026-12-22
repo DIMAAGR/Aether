@@ -488,7 +488,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         #if AETHER_HOSTED_PRESENTATION && !AETHER_APP_SCRIPT && !AETHER_COUNTER_CLICKS && !AETHER_DRAWABLE_EVIDENCE
         app.delegate = owner
         if ProcessInfo.processInfo.environment["AETHER_PRESENTER_DOCK"] == "1" {
-            ProcessInfo.processInfo.processName = CommandLine.arguments[3]
+            ProcessInfo.processInfo.processName = Self.shownName
             app.setActivationPolicy(.regular)
             if let path = ProcessInfo.processInfo.environment["AETHER_PRESENTER_ICON"],
                let icon = NSImage(contentsOfFile: path) {
@@ -809,12 +809,18 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         return true
     }
 
+    /// The name the installation shows in the Finder. Argument 3 identifies the
+    /// app to this program and is never replaced by it.
+    static var shownName: String {
+        ProcessInfo.processInfo.environment["AETHER_PRESENTER_NAME"] ?? CommandLine.arguments[3]
+    }
+
     private func prepareWindow() -> Bool {
         guard let gpu = queue?.device, renderer != nil else { return false }
         let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 667),
                          styleMask: [.titled,.closable,.resizable,.miniaturizable], backing: .buffered, defer: false)
         w.isReleasedWhenClosed = false
-        w.title = "Aether · " + CommandLine.arguments[3] + " (APK)"
+        w.title = "Aether · " + Self.shownName + " (APK)"
         #if AETHER_KEY_SEQUENCE || AETHER_DRAWABLE_EVIDENCE || AETHER_PAIR || AETHER_COUNTER_CLICKS
         w.showAutomationWarning()
         w.title = "AUTOMÁTICO · NÃO CLICAR · " + CommandLine.arguments[3]

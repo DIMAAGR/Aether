@@ -91,3 +91,5 @@ Em 21/12 o alerta genérico confundia recusa, crash Java e perda do apresentador
 Prova no caso `launcher` da campanha da [AET-078](078-abertura-aet.md), lote 20261222-090003-c81e4ca6d8. O processo no Dock é o launcher, com o nome do app, e a janela do app não ocupa outro lugar. Com a CLI ausente e o instalador em outra pasta, abriu. Com o container no Lixo, mostrou o motivo e não abriu. Sem launcher, o `.aet` abriu. `codesign --verify --strict` passou. A presença no Spotlight foi verificada no build 105.
 
 **Pendente.** Primeiro critério, com duplo clique físico e conferência visual do nome e do ícone no Dock. O botão Reinstalar… compila e não foi clicado.
+
+**Nome no Dock ao abrir pelo `.aet` (22/12/2026).** Pelo launcher, o Dock mostra o nome do app. Ao abrir pela pasta `.aet` ou pela CLI, a janela já usa o nome e o ícone do app, mas o item do Dock ainda se chama `aether-window`, porque o macOS tira esse nome do executável e não do processo (lote `20261222-103023-8e0753ff83`). Corrigir exige abrir pelo launcher ou dar um bundle ao apresentador.
