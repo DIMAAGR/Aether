@@ -124,13 +124,15 @@ class Readiness(unittest.TestCase):
             scope.enter_context(gpu)
             scope.callback(client.close)
             client.settimeout(10)
-            client.sendall(b"D")
+            wire = (domain["ROOT"] / "target/m05-egl/gen/ops.h").read_text()
+            hello = struct.pack("<7I", 12, 0, 0, 0, 1, 4, int(re.search(r"0x(\w+)u", wire)[1], 16))
+            client.sendall(b"D" + hello)
             self.assertTrue(domain["angle_requested"](gpu))
             with ExitStack() as provider:
                 domain["acquire_angle"](provider, gpu, self.path.parent)
                 with client:
                     self.assertEqual(gpu.fileno(), -1)
-                    self.assertEqual(client.recv(1), b"D")
+                    self.assertEqual(client.recv(8, socket.MSG_WAITALL), hello[20:21] + b"\0\0\0" + hello[24:])
 
     def test_append_and_shared_wait(self):
         child = self.writer(r"time.sleep(.03);os.write(1,b're');time.sleep(.02);os.write(1,b'ady\n');time.sleep(1)")

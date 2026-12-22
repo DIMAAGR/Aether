@@ -1398,7 +1398,7 @@ Em 21/12/2026 o mantenedor pediu tentativa de execução independente do catálo
 
 ## ADR 096 — EGL e GLES do aplicativo sobre ANGLE
 
-**Estado: proposta de 21/12/2026, aguarda o mantenedor.** Amplia o [ADR 058](#adr-058--consulta-do-display-egl-pelo-pré-carregamento-da-activity), que só admite consulta, para o aplicativo que cria contexto e superfície GLES. Origem na [AET-183](../../tasks/183-apps-flutter.md).
+**Estado: aprovada pelo mantenedor em 21/12/2026.** Amplia o [ADR 058](#adr-058--consulta-do-display-egl-pelo-pré-carregamento-da-activity), que só admite consulta, para o aplicativo que cria contexto e superfície GLES. Origem na [AET-183](../../tasks/183-apps-flutter.md).
 
 **Necessidade.** Os dois apps Flutter da coorte M07 desenham com o Impeller. Sem Vulkan ele usa GLES em um `SurfaceView`. No engine 3.50.0 o modo por software não é permitido em release. Os apps que desenham por Canvas não chamam EGL e continuam como estão.
 
