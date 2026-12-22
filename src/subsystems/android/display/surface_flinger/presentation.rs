@@ -27,12 +27,16 @@ fn resize(message: i64, producer: u32, full: [i32; 2]) -> Option<([i32; 2], [u8;
     {
         return None;
     }
+    Some(([w, h], resize_packet(producer, [w, h])))
+}
+
+fn resize_packet(producer: u32, [w, h]: [i32; 2]) -> [u8; 13] {
     let mut packet = [0; 13];
     packet[0] = 8;
     packet[1..5].copy_from_slice(&producer.to_be_bytes());
     packet[5..9].copy_from_slice(&w.to_be_bytes());
     packet[9..].copy_from_slice(&h.to_be_bytes());
-    Some(([w, h], packet))
+    packet
 }
 
 const CLOSE: i64 = i64::MIN | (9 << 32);
@@ -105,6 +109,9 @@ pub(super) struct Queue {
     // compatibility scale before anything is presented.
     full: [i32; 2],
     requested: Option<[i32; 2]>,
+    /// A dialog changes size with its content, at the word of its window.
+    /// The panel bounds each of its frames before the presenter maps it.
+    pub(super) dialog: bool,
     pub(super) listener: u32,
     pub(super) generation: i32,
     cache: BTreeMap<u64, Cached>,
@@ -190,11 +197,33 @@ impl Queue {
         self.in_flight.is_some()
     }
 
+    /// An Activity that returns draws its first frame with the size it had.
+    /// The window authority bounded that size, so the whole extent is known.
+    fn admit_extent(&mut self, shown: [i32; 2], whole: [i32; 2]) {
+        if self.previous.is_none()
+            && self.in_flight.is_none()
+            && self.full == shown
+            && (0..2).all(|i| shown[i] <= whole[i])
+        {
+            self.full = whole;
+        }
+    }
+
+    /// Whether the app may start drawing with another size.
+    fn can_resize(&self) -> bool {
+        self.presented_base()
+            && self.requested.is_none()
+            && self.gesture.is_none()
+            && self.waiting.is_none()
+            && !self.closing
+    }
+
     pub(super) fn can_switch(&self) -> bool {
         self.presented_base()
             && self.filled == 0
             && self.waiting.is_none()
-            && self.requested.is_none()
+            // A requested size does not hold the switch: a paused Activity
+            // may never draw it, and nothing latches its frames any more.
             && self.gesture.is_none()
             && matches!(&self.keys, Keys::Local(keys) if keys.is_empty())
     }
@@ -267,6 +296,7 @@ impl Queue {
             displayed: [frame.width, frame.height],
             full: [frame.width, frame.height],
             requested: None,
+            dialog: false,
             listener: frame.listener,
             generation: frame.generation,
             cache: BTreeMap::new(),
@@ -412,7 +442,7 @@ impl Queue {
         self.check(&frame)?;
         let size = [frame.width, frame.height];
         let file = if frame.format == 2 || (frame.format == 1 && self.cache_rgba) {
-            if size != self.displayed && self.requested != Some(size) {
+            if size != self.displayed && self.requested != Some(size) && !self.dialog {
                 return Err(io::ErrorKind::PermissionDenied.into());
             }
             let file = if let Some(reader) = source {
@@ -817,6 +847,12 @@ impl SurfaceFlinger<'_> {
         let id = window.layer;
         let producer = window.sink.pid;
         let queue = self.pending.get_mut(&id).ok_or(io::ErrorKind::NotFound)?;
+        if self.managed.is_some()
+            && let Some(whole) = scene::app_extent(display, window.sink.scale)
+            && let Some(channel) = window.sink.endpoint.channel()
+        {
+            queue.admit_extent(channel.extent, whole);
+        }
         if scene::app_extent(display, window.sink.scale) != Some(queue.full) {
             eprintln!(
                 "surfaceflinger: extent {:?} does not match scale {}",
@@ -862,6 +898,14 @@ impl SurfaceFlinger<'_> {
                     queue.closing = true;
                     // Let the outstanding drawable finish before WMS can
                     // revoke its window. A later receipt resumes this turn.
+                    self.retry_update = true;
+                    return Ok(());
+                }
+                // The size of the window grants no input: keep it whatever is open.
+                if self.managed.is_some()
+                    && let Some((extent, _)) = resize(message, producer, full)
+                {
+                    self.wanted = Some(extent);
                     self.retry_update = true;
                     return Ok(());
                 }
@@ -1085,6 +1129,22 @@ impl SurfaceFlinger<'_> {
         }
         if queue.covered {
             return Ok(());
+        }
+        // The size belongs to the window of the Mac. Every Activity starts
+        // with the whole extent and takes that size once nothing is open over
+        // it and no gesture is under way.
+        if let Some(extent) = self.wanted
+            && self.managed.is_some()
+            && extent != queue.displayed
+            && queue.can_resize()
+            && scene.dialog(window).is_none()
+            && !self.panel.busy()
+            && !self.panel.modal()
+            && let Some(input) = events
+        {
+            input.write_all(&resize_packet(producer, extent))?;
+            queue.requested = Some(extent);
+            eprintln!("surfaceflinger: resize producer={producer} extent={extent:?}");
         }
         if events.is_some() && queue.previous.is_some() {
             let idle = queue.frames.is_empty();
@@ -1727,6 +1787,11 @@ mod tests {
         };
         q.enqueue(frame(1, 1), Some(&file)).unwrap();
         assert!(q.enqueue(landscape(), Some(&file)).is_err());
+        q.dialog = true;
+        q.enqueue(landscape(), Some(&file)).unwrap();
+        assert!(q.cached(2).is_some());
+        let mut q = Queue::new(&frame(1, 1), false, UID);
+        q.enqueue(frame(1, 1), Some(&file)).unwrap();
         q.requested = Some(size);
         q.enqueue(landscape(), Some(&file)).unwrap();
         assert_eq!(q.full, full, "the first frame is the whole extent");
@@ -2074,8 +2139,30 @@ mod tests {
         q.gesture = Some(1);
         assert!(!q.can_switch());
         q.gesture = None;
+        // The app may pause before it draws the size it was asked for.
+        q.requested = Some([1080, 1640]);
+        assert!(q.can_switch() && !q.can_resize());
+        q.requested = None;
+        assert!(q.can_resize());
         q.filled = 1;
         assert!(!q.can_switch());
+    }
+
+    #[test]
+    fn only_the_first_frame_of_a_returning_base_may_be_smaller() {
+        let whole = [1200, 2800];
+        let mut q = Queue::new(&frame(1, 1), true, UID);
+        let first = q.full;
+        q.admit_extent([first[0] - 1, first[1]], whole);
+        assert_eq!(q.full, first, "not the size the authority recorded");
+        q.admit_extent(first, [first[0] - 1, first[1]]);
+        assert_eq!(q.full, first, "larger than the whole extent");
+        q.previous = Some((1, 1));
+        q.admit_extent(first, whole);
+        assert_eq!(q.full, first, "already presented");
+        q.previous = None;
+        q.admit_extent(first, whole);
+        assert_eq!((q.full, q.displayed), (whole, first));
     }
 
     #[test]

@@ -113,6 +113,7 @@ pub(crate) fn serve(
         offered: None,
         draining: None,
         finishing: false,
+        wanted: None,
         last_serial: 0,
         announced: false,
         disconnect: display.disconnection.upgrade(),
@@ -193,6 +194,8 @@ struct SurfaceFlinger<'a> {
     draining: Option<scene::LayerId>,
     // The finish request was already sent for a preceding base.
     finishing: bool,
+    /// The size the window of the Mac asked for last.
+    wanted: Option<[i32; 2]>,
     last_serial: u32,
     announced: bool,
     panel: presentation::Panel,
@@ -741,7 +744,13 @@ impl SurfaceFlinger<'_> {
             frame.width,
             frame.height
         );
+        let dialog = self.managed.is_some()
+            && (self.windows.scene().windows.iter())
+                .find(|w| w.layer == id)
+                .and_then(|w| w.sink.endpoint.channel())
+                .is_some_and(|c| c.dialog.is_some());
         let dropped = if let Some(queue) = self.pending.get_mut(&id) {
+            queue.dialog = dialog;
             let dropped = queue.enqueue_charged(frame, reader, credit)?;
             if queue.withdrawn() && self.draining != Some(id) {
                 queue.release_hidden(id, |listener, code, parcel| {

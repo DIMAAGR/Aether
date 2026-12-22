@@ -11,6 +11,7 @@ import Vision
 private enum Step {
     case tap(Int, Int)
     case resize(Int, Int)
+    case stretch(Int, Int)
     case key(String, UInt16)
     case type(String)
     case chord(String)
@@ -21,6 +22,7 @@ private enum Step {
     case match(CGRect, String)
     case snapshot(String, panel: Bool)
     case wait(Int)
+    case blur(Int)
     case close
 }
 
@@ -43,7 +45,9 @@ private func number(_ text: String, below limit: Int) -> Int? {
 /// `wheel X Y [-]POINTS` (trackpad distance in ten steps, negative scrolls on),
 /// `panel NAME` (a new, visibly changed modal presentation),
 /// `resize W H` (inside the original drawable, one full axis),
-/// `wait MS` (up to 10000), `close`.
+/// `stretch W H` (the same change of the window, without waiting for the app),
+/// `wait MS` (up to 10000), `close`,
+/// `blur MS` (hide the Mac app, bring it back and take the keyboard again).
 /// Lines starting with `#` are comments. The last step closes.
 private func parse(_ text: String, width: Int, height: Int) -> [Step]? {
     var steps: [Step] = []
@@ -84,11 +88,12 @@ private func parse(_ text: String, width: Int, height: Int) -> [Step]? {
         case ("tap", 3):
             guard let x = number(f[1], below: viewportWidth), let y = number(f[2], below: viewportHeight) else { return nil }
             steps.append(.tap(x, y))
-        case ("resize", 3):
+        case ("resize", 3), ("stretch", 3):
             guard let w = number(f[1], below: width + 1), let h = number(f[2], below: height + 1),
                   w >= 240, h >= 240, w == width || h == height,
                   w == width || w % 10 == 0, h == height || h % 10 == 0,
                   w != viewportWidth || h != viewportHeight else { return nil }
+            if f[0] == "stretch" { steps.append(.stretch(w, h)); break }
             steps.append(.resize(w, h))
             viewportWidth = w
             viewportHeight = h
@@ -111,9 +116,9 @@ private func parse(_ text: String, width: Int, height: Int) -> [Step]? {
                   f[1].unicodeScalars.allSatisfy({ CharacterSet.lowercaseLetters.contains($0) && $0.isASCII
                       || ("0"..."9").contains(Character($0)) || $0 == "-" }) else { return nil }
             steps.append(.snapshot(f[1], panel: f[0] == "panel"))
-        case ("wait", 2):
+        case ("wait", 2), ("blur", 2):
             guard let ms = number(f[1], below: 10001), ms > 0 else { return nil }
-            steps.append(.wait(ms))
+            steps.append(f[0] == "wait" ? .wait(ms) : .blur(ms))
         case ("close", 1):
             steps.append(.close)
         default:
@@ -349,6 +354,12 @@ final class AppScript {
                 advance(window)
                 if index < steps.count, case .wait = steps[index] { continue }
                 return
+            case .stretch(let w, let h):
+                guard let view = window.contentView else { fail(window, "stretch step=\(step)"); return }
+                let scale = min(view.bounds.width / CGFloat(w), view.bounds.height / CGFloat(h))
+                window.setContentSize(CGSize(width: CGFloat(w) * scale, height: CGFloat(h) * scale))
+                print("script step=\(step) stretch=\(w)x\(h) frame=\(frame) at_ms=\(ms())")
+                advance(window)
             case .resize(let w, let h):
                 if resizePending {
                     guard unread, frame < 1 << 62, image.width == w, image.height == h else { return }
@@ -414,6 +425,28 @@ final class AppScript {
                     print("script step=\(step) wait=\(ms) at_ms=\(self.ms())")
                     self.advance(window)
                     self.run(window)
+                }
+                return
+            case .blur(let ms):
+                guard NSApp.isActive, window.isKeyWindow else { fail(window, "blur step=\(step)"); return }
+                reading = true
+                NSApp.hide(nil)
+                DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(ms)) { [weak self, weak window] in
+                    guard let self, let window, !self.finished else { return }
+                    let lost = !window.isKeyWindow
+                    NSApp.unhide(nil)
+                    NSApp.activate(ignoringOtherApps: true)
+                    window.makeKeyAndOrderFront(nil)
+                    // Activation takes a turn of the run loop. The next step
+                    // checks the focus again.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { [weak self, weak window] in
+                        guard let self, let window, !self.finished else { return }
+                        self.reading = false
+                        guard lost, window.isKeyWindow else { self.fail(window, "blur step=\(step) lost=\(lost)"); return }
+                        print("script step=\(step) blur=\(ms) at_ms=\(self.ms())")
+                        self.advance(window)
+                        self.run(window)
+                    }
                 }
                 return
             case .close:

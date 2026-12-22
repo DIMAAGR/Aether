@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-172](../../tasks/172-navegacao-local.md#lote-8--tamanho-da-janela-e-bateria-do-notes--build-112) · Build 112, QuickCore. O tamanho da janela do Mac vale para toda Activity da pilha, aplicado quando não há diálogo aberto. Relayout de Activity coberta com tamanho novo e retorno no tamanho que ela tinha. Diálogo que muda de tamanho com o conteúdo. Demonstrado em Notes com entrada roteirizada. Redimensionamento do Counter conferido em SystemServer, Híbrido e QuickCore.
+
 [AET-172](../../tasks/172-navegacao-local.md#resultado-do-lote-7--build-111) · Build 111, QuickCore. `ACTION_SEND` de texto, `OPEN_DOCUMENT`, `GET_CONTENT` e `CREATE_DOCUMENT` pelos painéis do Mac, provedor `aether.documents`, `uri_grants` persistido, `shortcut` sem launcher, diálogos empilhados e bitmap em ashmem criado pelo app. Demonstrado em Notes, Markor e Calculator++ com respostas roteirizadas. Compartilhar arquivo e árvore de documentos não são atendidos.
 
 [AET-172](../../tasks/172-navegacao-local.md#resultado-do-lote-6--build-110) · Build 110, QuickCore. Subjanelas sem foco (tipos 1000, 1002 e 1005), área de transferência de texto por sessão, acentos por tecla morta do `Virtual.kcm`, repetição de tecla e `ACTION_SCROLL`. Demonstrado no Notes 13. Arrastar um marcador de texto ainda derruba o app.

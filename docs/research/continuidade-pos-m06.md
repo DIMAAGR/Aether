@@ -8,6 +8,8 @@ Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](
 
 21/12 · [AET-043](../../tasks/043-bench-sessao.md) em paralelo à AET-172, build 109 local. Diagnóstico de causa Java no bench coberto em testes unitários. Na série exploratória anterior, separar a exceção do Notes 109 das recusas de domínio também vistas no CalcYou. Reproduzir com evidência completa em instalação descartável, sem sobreposição com os testes da AET-172. Nenhum selo alterado.
 
+22/12 · [AET-172](../../tasks/172-navegacao-local.md#lote-8--tamanho-da-janela-e-bateria-do-notes--build-112), build 112. Bateria do Notes completa, menos imprimir (WebView). `app_flow.py` agora mede a latência de entrada e aceita `blur MS` e `stretch W H`. Próximo: `com.android.sdkext` para o OpenCalculator, armazenamento compartilhado, provedor de mídia, INTERNET do Currencies e a bateria dos demais apps.
+
 22/12 · [AET-172](../../tasks/172-navegacao-local.md#resultado-do-lote-7--build-111), build 111. Compartilhar texto, abrir e salvar documentos, diálogos empilhados e atalhos sem launcher. Próximo: bateria completa do Notes, depois `com.android.sdkext` para o OpenCalculator, armazenamento compartilhado, provedor de mídia e INTERNET do Currencies. Reproduzir com `app_flow.py --open --save --again` e os roteiros de `tasks/evidencias/172/`.
 
 22/12 · [AET-172](../../tasks/172-navegacao-local.md#resultado-do-lote-6--build-110), build 110. Edição de texto, copiar e colar e rolagem no Notes. Arrastar um marcador ainda derruba o app. Próximo: superfícies filhas de apps (lupa e `SurfaceView`), em conjunto com a ponte GLES da AET-183, e o restante da bateria do Notes. Reproduzir com `app_flow.py` e os roteiros de `tasks/evidencias/172/`.

@@ -470,6 +470,8 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
     private var full = SIMD2<Int>.zero
     private var resizing: SIMD2<Int>?
     private var requested: SIMD2<Int>?
+    /// The last size sent, which the compositor gives to every Activity.
+    private var asked: SIMD2<Int>?
 
     static func main() {
         #if AETHER_APP_SCRIPT
@@ -909,18 +911,23 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         // Send the first live size immediately. While WMS/Metal is busy,
         // replace only the waiting size. The receipt drains the newest one.
         requestLayout()
+        if modal { publishGeometry() }
     }
 
     private func requestLayout() {
-        guard last > 0, !ending, !closing, !closeDeferred, resizing == nil, let size = requested,
+        guard last > 0, !ending, !closing, !closeDeferred, resizing == nil || modal, let size = requested,
               let view = window?.contentView as? AndroidContent, window?.isKeyWindow == true else { return }
         requested = nil
         if size == SIMD2(width, height) {
             if let layer { PresentationArea.layout(layer, in: view.bounds, waiting: false) }
             view.presentedSize = CGSize(width: width, height: height)
-            return
+            resizing = nil
+            // Another Activity may still be about to take the size asked before.
+            guard let asked, asked != size else { return }
+        } else {
+            resizing = size
         }
-        resizing = size
+        asked = size
         print("resize requested=\(size.x)x\(size.y)")
         view.deliver?((8 << 32) | (UInt64(size.y) << 16) | UInt64(size.x))
     }
@@ -1008,12 +1015,13 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         let start = CACurrentMediaTime()
         let size = SIMD2(Int(meta.width), Int(meta.height))
         if size != SIMD2(width, height) {
-            // The first frame states the app's whole extent; later ones
-            // change it only as a requested resize.
+            // The first frame states the app's whole extent. Another Activity
+            // keeps its own size until the compositor hands it the one of the
+            // window, and none leaves that extent.
             if last == 0 && resizing == nil {
                 full = size
             } else {
-                guard resizing == size else { finish(false); return }
+                guard (240...full.x).contains(size.x), (240...full.y).contains(size.y) else { finish(false); return }
             }
             width = size.x
             height = size.y
@@ -1150,6 +1158,9 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
             print("panel receipt=\(number - (1 << 62)) alpha=\(geometry.w) time=\(when)")
             pending = nil
             if revoked { finish(true); return }
+            // A dialog holds the size of the Activity. Keep it usable.
+            if modal { publishGeometry() }
+            requestLayout()
             #if AETHER_APP_SCRIPT
             if !closing, let window {
                 clicks.presented(window, frame: number, time: when, panel: modal && geometry.w > 0)
@@ -1235,7 +1246,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
     }
 
     private func publishGeometry() {
-        guard last > 0, !ending, !closing, resizing == nil, requested == nil,
+        guard last > 0, !ending, !closing, modal || (resizing == nil && requested == nil),
               let window, let view = window.contentView as? AndroidContent else { return }
         if let layer, layer.contentsGravity != .resizeAspect {
             PresentationArea.layout(layer, in: view.bounds, waiting: false)

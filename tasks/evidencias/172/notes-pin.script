@@ -1,0 +1,37 @@
+# Notes 13: a note locked with a PIN. 1080x2400.
+wait 2500
+tap 540 1200
+wait 500
+type segredo
+wait 600
+tap 1022 84
+wait 900
+tap 800 463
+wait 1500
+tap 840 1341
+wait 6000
+tap 760 467
+wait 1500
+tap 232 1107
+wait 250
+tap 540 1107
+wait 250
+tap 845 1107
+wait 250
+tap 232 1305
+wait 400
+tap 845 1700
+wait 1500
+snapshot repeat
+tap 232 1107
+wait 250
+tap 540 1107
+wait 250
+tap 845 1107
+wait 250
+tap 232 1305
+wait 400
+tap 845 1700
+wait 2500
+snapshot locked
+close

@@ -1,0 +1,22 @@
+# Notes 13: the window resized under an open menu, then Settings and back. 1080x2400.
+wait 2500
+tap 540 1200
+wait 500
+type janela
+wait 600
+tap 1022 84
+wait 1200
+stretch 1080 1640
+wait 1500
+tap 800 1092
+wait 4000
+snapshot held
+tap 75 84
+wait 2500
+snapshot back
+tap 400 700
+wait 400
+type +ok
+wait 600
+snapshot typed
+close

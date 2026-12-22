@@ -1018,6 +1018,86 @@ fn attached_dropdown_uses_the_resized_base_frame() {
 }
 
 #[test]
+fn a_resized_activity_returns_with_its_size() {
+    let app = Recorder::default();
+    let mut b = Bench::new(&app);
+    b.sessions.processes.clear();
+    let mut process = counter();
+    process.activity_token = Binder::Handle(17);
+    process.factor = 1.;
+    b.sessions.admit(process).unwrap();
+    let main = |id| translated(id, Some(17));
+    let sized = |id, height: i32| {
+        let (mut bytes, objects) = main(id);
+        let attrs = objects[0] as usize + 28 + 4;
+        let requested = bytes.len() - 24;
+        for (at, value) in [
+            (attrs, 1080),
+            (attrs + 4, height),
+            (attrs + 36, 0x33),
+            (requested, 1080),
+            (requested + 4, height),
+        ] {
+            bytes[at..at + 4].copy_from_slice(&value.to_le_bytes());
+        }
+        if id == "70" {
+            let seq = bytes.len() - 8;
+            bytes[seq..seq + 4].copy_from_slice(&3i32.to_le_bytes());
+        }
+        (bytes, objects)
+    };
+    let switch = |b: &mut Bench<'_>, from, to, returning| {
+        b.sessions.switch_activity(
+            from,
+            to,
+            returning,
+            &mut Compositor {
+                presented_base: b.windows.scene().latched,
+                windows: &mut b.windows,
+                display: display(),
+                next_node: &mut b.next_node,
+            },
+        )
+    };
+    let base_channel = b.call(ADD_TO_DISPLAY_AS_USER, &main("54"));
+    assert_eq!(exception(&base_channel), 0);
+    // A first layout cannot choose its size.
+    assert_eq!(
+        exception(&b.call(RELAYOUT, &sized("61", 1640))),
+        EX_UNSUPPORTED_OPERATION
+    );
+    assert_eq!(exception(&b.call(RELAYOUT, &main("61"))), 0);
+    assert_eq!(b.call(FINISH_DRAWING, &main("64")).drawn, Some(PID));
+    let base = b.sessions.windows[0].app.surface;
+    b.windows.latch(base, display()).unwrap();
+    b.presented = true;
+    switch(&mut b, 17, 18, false).unwrap();
+    // The size was asked for before the pause and arrives after it.
+    b.call(RELAYOUT_ASYNC, &sized("70", 1640));
+    let covered = b.sessions.windows[0].layout.unwrap();
+    assert_eq!(covered.extent, [1080, 2400]);
+
+    let child = |id| translate(line(id, "request"), Some(18), |_| WINDOW + 1);
+    let child_channel = b.call(ADD_TO_DISPLAY_AS_USER, &child("54"));
+    assert_eq!(exception(&child_channel), 0);
+    assert_eq!(exception(&b.call(RELAYOUT, &child("61"))), 0);
+    assert_eq!(b.call(FINISH_DRAWING, &child("64")).drawn, Some(PID));
+    let top = b.sessions.windows[1].app.surface;
+    b.windows.latch(top, display()).unwrap();
+    switch(&mut b, 18, 17, true).unwrap();
+    assert_eq!(
+        exception(&b.call(RELAYOUT, &sized("61", 2410))),
+        EX_UNSUPPORTED_OPERATION
+    );
+    assert_eq!(exception(&b.call(RELAYOUT, &sized("61", 1640))), 0);
+    let layout = b.sessions.windows[0].layout.unwrap();
+    assert_eq!(layout.extent, [1080, 1640]);
+    assert_eq!(layout.frame, whole([1080, 1640]));
+    assert_eq!(b.call(FINISH_DRAWING, &main("64")).drawn, Some(PID));
+    b.sessions.revoke_all(&mut b.windows);
+}
+
+#[test]
 fn a_covered_activity_hides_its_menu_and_recovers_it() {
     let app = Recorder::default();
     let mut b = Bench::new(&app);

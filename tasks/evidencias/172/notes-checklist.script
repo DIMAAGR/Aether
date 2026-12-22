@@ -1,0 +1,25 @@
+# Notes 13: a checklist with two items, one of them checked. 1080x2400.
+wait 2500
+tap 909 84
+wait 1500
+type compras
+wait 500
+tap 176 1378
+wait 500
+tap 840 1536
+wait 2000
+tap 963 2283
+wait 2500
+type pão
+wait 700
+tap 207 1227
+wait 1200
+type café
+wait 700
+tap 840 1458
+wait 2000
+snapshot list
+tap 300 330
+wait 1500
+snapshot checked
+close

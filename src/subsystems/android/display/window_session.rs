@@ -298,7 +298,8 @@ impl Window {
         }
         const TOP_LEFT: i32 = 0x30 | 0x03;
         const FLAG_SCALED: i32 = 0x4000;
-        if self.layout.is_none()
+        // A returning window keeps the size it had when it was covered.
+        if (self.layout.is_none() && !self.returning)
             || attrs.gravity != TOP_LEFT
             || attrs.x != 0
             || attrs.y != 0
@@ -1275,8 +1276,10 @@ impl<'a, A: App> WindowSessions<'a, A> {
                     .scene()
                     .may_submit(window.app.surface, window.uid, window.pid)
             } else {
-                let extent = window.frame_extent(params.as_ref(), requested, full)?;
-                if window.layout.is_none_or(|layout| layout.extent != extent)
+                // A size asked just before the pause can arrive here. It is
+                // checked, and applied by the first layout after the return.
+                window.frame_extent(params.as_ref(), requested, full)?;
+                if window.layout.is_none()
                     || params.as_ref().is_some_and(|a| {
                         // ViewRootImpl may release KEEP_SCREEN_ON while pausing.
                         // No flag or power request is applied to the hidden base.

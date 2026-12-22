@@ -24,8 +24,9 @@ public final class FrameworkProbe implements android.app.Application.ActivityLif
     }
 
     // Arm the observer only after the supervisor has received a close request.
-    // Resize only the single live window of this signed worker. WMS owns
-    // relayout, ViewRootImpl redraws and Android retains the Activity state.
+    // Resize only the window of the resumed Activity of this signed worker,
+    // whatever it covers. WMS owns relayout, ViewRootImpl redraws and Android
+    // retains the Activity state.
     private static void configure(boolean presented, int width, int height) {
         try {
             Class<?> type = Class.forName("android.app.ActivityThread");
@@ -33,10 +34,17 @@ public final class FrameworkProbe implements android.app.Application.ActivityLif
             java.lang.reflect.Field records = type.getDeclaredField("mActivities");
             records.setAccessible(true);
             java.util.Map<?, ?> activities = (java.util.Map<?, ?>) records.get(thread);
-            if (activities.size() != 1) throw new SecurityException("ambiguous window");
-            android.app.Activity activity = (android.app.Activity) type
-                .getMethod("getActivity", android.os.IBinder.class)
-                .invoke(thread, activities.keySet().iterator().next());
+            android.app.Activity activity = null;
+            for (java.util.Map.Entry<?, ?> entry : activities.entrySet()) {
+                // ActivityLifecycleItem.ON_RESUME. r1 resumes one at a time here.
+                Object state = entry.getValue().getClass().getMethod("getLifecycleState")
+                        .invoke(entry.getValue());
+                if (!Integer.valueOf(3).equals(state)) continue;
+                if (activity != null) throw new SecurityException("ambiguous window");
+                activity = (android.app.Activity) type
+                    .getMethod("getActivity", android.os.IBinder.class)
+                    .invoke(thread, entry.getKey());
+            }
             if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
             android.view.Window window = activity.getWindow();
             if (!window.getDecorView().isAttachedToWindow()) return;
@@ -57,7 +65,6 @@ public final class FrameworkProbe implements android.app.Application.ActivityLif
                 System.out.println("window: requested keep-screen-on for presented Activity");
                 return;
             }
-            if (!activity.hasWindowFocus()) return;
             android.view.WindowManager.LayoutParams params = window.getAttributes();
             params.gravity = android.view.Gravity.TOP | android.view.Gravity.LEFT;
             window.setLayout(width, height);

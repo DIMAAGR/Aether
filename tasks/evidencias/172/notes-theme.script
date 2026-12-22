@@ -1,0 +1,25 @@
+# Notes 13: the dark theme, saved. 1080x2400.
+wait 2500
+tap 540 1200
+wait 500
+type nota
+wait 600
+tap 1022 84
+wait 1200
+tap 800 1092
+wait 3000
+tap 300 384
+wait 3500
+tap 300 405
+wait 2000
+tap 840 1491
+wait 2500
+tap 175 1086
+wait 3000
+tap 1005 84
+wait 3000
+snapshot saved
+tap 75 84
+wait 3000
+snapshot main
+close

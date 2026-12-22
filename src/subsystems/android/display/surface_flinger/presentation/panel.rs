@@ -285,6 +285,9 @@ impl Panel {
             // back into a retired generation.
             if let Some(q) = queues.get_mut(&id) {
                 let latch = q.in_flight.take().ok_or(io::ErrorKind::InvalidData)?;
+                if let Some((frame, _)) = q.frames.front() {
+                    timing("receipt", id, ("frame", frame.number), None);
+                }
                 let (frame, _) = q.frames.pop_front().ok_or(io::ErrorKind::InvalidData)?;
                 if let Some(parcel) = stats(id, &frame, q.previous, true, latch, false) {
                     send(frame.listener, 1, parcel)?;
@@ -299,6 +302,7 @@ impl Panel {
                 );
                 q.held = q.charges.remove(&frame.buffer).flatten();
                 q.previous = Some((frame.buffer, frame.number));
+                q.displayed = [frame.width, frame.height];
             }
         }
         Ok(displayed

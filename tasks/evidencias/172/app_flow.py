@@ -82,6 +82,19 @@ with tempfile.TemporaryDirectory(prefix="aether-flow-") as tmp:
             for image in sorted(logs.glob("*-*.png")):
                 shots.append(f"{launch}-{image.name}")
                 shutil.copy(image, args.out / shots[-1])
+        # From an input at the session to the first frame drawn after it on screen.
+        queued, waiting, latency = {}, [], []
+        for stage, layer, value, ns in re.findall(r"timing (gesture|queued|receipt) layer=(\d+) \w+=(\d+) ns=(\d+)", text):
+            ns = int(ns)
+            if stage == "gesture":
+                waiting.append(ns)
+            elif stage == "queued":
+                queued[layer, value] = ns
+            elif (layer, value) in queued:
+                drawn = queued.pop((layer, value))
+                latency += [(ns - at) / 1e6 for at in waiting if at < drawn]
+                waiting = [at for at in waiting if at >= drawn]
+        latency.sort()
         complete = any(l.startswith("script complete ") for l in steps)
         if not complete and any("script failure=focus" in l for l in steps):
             attempts += 1
@@ -94,6 +107,7 @@ with tempfile.TemporaryDirectory(prefix="aether-flow-") as tmp:
         print(json.dumps(dict(apk=args.apk.name, launch=launch, exit=code, complete=complete, seconds=round(time.monotonic() - start, 1),
                               evidence=logs and logs.name, fatal=fatal[:6],
                               error=[l for l in text.splitlines() if l.startswith("run:")][-1:] or (text.splitlines()[-4:] if code else []),
+                              input_ms={p: round(latency[min(len(latency) - 1, len(latency) * p // 100)], 1) for p in (50, 95)} | {"count": len(latency)} if latency else None,
                               refused=sorted({l.strip()[:220] for l in lines if REFUSED.search(l)})[:12],
                               steps=steps[-14:], snapshots=shots), indent=1, ensure_ascii=False))
         launch += 1

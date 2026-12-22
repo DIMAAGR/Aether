@@ -370,3 +370,38 @@ Controles negativos em teste: escrita com permissão só de leitura, URI não em
 Suíte 1054 aprovados, nenhuma falha e 24 ignorados (`run-20261222-011252.bDadcmhU`). Clippy `011720.h2av17m3` e `011720.fTOe9dS7`. Counter, Híbrido, SystemServer e M00 não repetidos.
 
 Sem prova: os painéis nativos e o seletor de compartilhamento abertos por uma pessoa. Em auditoria a resposta vem do roteiro. Digitar rápido na busca do Notes levou letras para a nota. Falta comparar com o Android de referência.
+
+## Lote 8 · tamanho da janela e bateria do Notes · build 112
+
+| Falha vista | Causa | Mudança |
+| --- | --- | --- |
+| Redimensionar com menu ou diálogo aberto travava a janela | O compositor descartava o pedido em silêncio | O tamanho passa a ser da janela do Mac. O compositor guarda o último e o aplica quando não há diálogo nem gesto |
+| Abrir outra tela com a janela menor encerrava a sessão | O Mac só aceitava quadro do tamanho pedido, e a tela nova nasce inteira | Cada Activity recebe o tamanho da janela depois do primeiro quadro |
+| Voltar a uma tela já redimensionada derrubava o app | O relayout recusava o tamanho que a janela já tinha, pois a superfície é renovada na volta | A janela que retorna mantém o tamanho, e o primeiro quadro dela pode ser menor que a tela |
+| Abrir outra tela logo após o pedido travava a troca | A troca esperava um quadro que um app pausado não desenha | O pedido pendente não segura mais a troca |
+| Segundo item do checklist congelava o diálogo | A fila de quadros exigia o tamanho antigo do diálogo | Diálogo muda de tamanho. O painel continua limitando os bytes de cada quadro |
+
+A entrada do convidado agora escolhe a Activity em `ON_RESUME`, e não a única viva. O arquivo novo é `visual-worker-v4`. As versões instaladas seguem com o anterior.
+
+**Limite.** Com menu ou diálogo aberto, o tamanho novo só chega ao app quando ele fecha. O r1 reposiciona as janelas ao vivo.
+
+### Bateria do Notes
+
+| Item | Resultado | Evidência |
+| --- | --- | --- |
+| Menu aberto, redimensionar, Settings e volta | Passou | activity-800222c4d2c977dc33ad18d6f908299e |
+| Settings redimensionada duas vezes e volta | Passou | activity-69bf34599bd034c023ee008094d719c2 |
+| Checklist com dois itens, um marcado, e reabertura | Passou | activity-6a9a8b5c945c9a04352ae277290e8fec e activity-0f1175866d4450ab692deb2991657ef8 |
+| Tema escuro salvo e reaberto | Passou | activity-7a56a43bb59a2a63213c4b5b634d1086 e activity-44e67227abf5dd7b1ef626231818177b |
+| PIN criado e nota aberta com ele após reabrir | Passou | activity-4a67b931faa22668deb1245c1111577f e activity-be0c2a92b73035c51a38798d514499c4 |
+| Renomear com acento e reabrir | Passou | activity-2f2148fc459b8aa6a0ca71c179fb6339 e activity-7dffac6363d3879da94c05a0cd9e56be |
+| Idioma pt-BR e reabertura | Passou | activity-a6825dc1e67a8ff6a3d7e648185f0310 e activity-0cb8502e5549b8ed3c513cfe693f20b4 |
+| Perda de foco, com texto e com menu | Passou | activity-e4ca620babbf0328df1c7953a05b7969 |
+| Imprimir | **Não atendido**, exige WebView | |
+| Lupa ao arrastar o marcador | **Não atendido**, depende da AET-183 | |
+
+Medidas no binário de auditoria, com o Mac usando swap: abertura mediana de 3,00 s em três execuções, pico de 243 MiB e repouso de 204 MiB (medianas). Da entrada ao quadro na tela, 45,6 ms (p50) e 47,9 ms (p95) em 36 eventos, com texto digitado em rajada pelo roteiro.
+
+O Notes não é Perfect enquanto imprimir e a lupa faltarem.
+
+Counter redimensionado nos três regimes com saída 0: SystemServer activity-7c04fd64bc1542d4dcbba85bc661cec0, Híbrido activity-cada9ed07d7a76d03af59e84bbd41ecf, QuickCore activity-c0b625e7b2500a56fb5be8757f8b47be. Diálogos do Markor repetidos (activity-6307d9b610d079cb29a0e27247f11ef4). Suíte 1055 aprovados, nenhuma falha e 24 ignorados (`run-20261222-015337.novYsecn`). Clippy dos dois perfis limpo. M00 não repetida.

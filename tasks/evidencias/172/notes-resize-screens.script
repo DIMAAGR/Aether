@@ -1,0 +1,20 @@
+# Notes 13: a resized window that opens Settings, shrinks again and returns. 1080x2400.
+wait 2500
+tap 540 1200
+wait 500
+type janela
+wait 600
+resize 1080 1640
+wait 800
+tap 1022 84
+wait 1200
+tap 800 1092
+wait 3000
+snapshot small
+resize 1080 1200
+wait 800
+snapshot smaller
+tap 75 84
+wait 2500
+snapshot returned
+close
