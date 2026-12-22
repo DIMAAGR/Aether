@@ -108,9 +108,12 @@ const SHORTCUT_NODE: u64 = ACCESSIBILITY_NODE + 17;
 /// Answered by the documents of the activity authority.
 pub(crate) const URI_GRANTS_NODE: u64 = ACCESSIBILITY_NODE + 18;
 const APP_WIDGET_NODE: u64 = ACCESSIBILITY_NODE + 20;
+/// Answered by the activity authority, which owns the languages of the app.
+pub(crate) const LOCALE_NODE: u64 = ACCESSIBILITY_NODE + 21;
 /// `IAlarmCompleteListener`, named only to an alarm listener.
 const ALARM_COMPLETE_NODE: u64 = ACCESSIBILITY_NODE + 19;
 pub(crate) const URI_GRANTS: &str = "android.app.IUriGrantsManager";
+pub(crate) const LOCALE: &str = "android.app.ILocaleManager";
 // All are local objects. Publication creates neither a network nor
 // an input method. Non-default settings remove only the affected offer.
 #[derive(Clone, Copy, Default)]
@@ -184,6 +187,7 @@ impl Profile {
             ("shortcut", SHORTCUT_NODE),
             ("appwidget", APP_WIDGET_NODE),
             ("uri_grants", URI_GRANTS_NODE),
+            ("locale", LOCALE_NODE),
         ]
         .into_iter()
         .filter(move |&(_, node)| self.supports(node))
@@ -210,7 +214,8 @@ impl Profile {
             | SHORTCUT_NODE
             | URI_GRANTS_NODE
             | ALARM_COMPLETE_NODE
-            | APP_WIDGET_NODE => true,
+            | APP_WIDGET_NODE
+            | LOCALE_NODE => true,
             VOICE_INTERACTION_NODE => !self.voice_selected,
             _ => false,
         }
@@ -364,6 +369,7 @@ fn descriptor(node: u64) -> Option<&'static str> {
         SHORTCUT_NODE => Some(shortcuts::DESCRIPTOR),
         APP_WIDGET_NODE => Some(widgets::DESCRIPTOR),
         URI_GRANTS_NODE => Some(URI_GRANTS),
+        LOCALE_NODE => Some(LOCALE),
         ALARM_COMPLETE_NODE => Some(alarm::COMPLETE),
         _ => None,
     }
@@ -906,6 +912,8 @@ impl<'a, A: App> Facades<'a, A> {
             SHORTCUT_NODE => shortcuts::known(code),
             APP_WIDGET_NODE => widgets::known(code),
             URI_GRANTS_NODE => (1..=7).contains(&code),
+            // An override of the declared languages is not kept.
+            LOCALE_NODE => matches!(code, 1..=3 | 5),
             ALARM_COMPLETE_NODE => code == alarm::ALARM_COMPLETE,
             _ => false,
         };

@@ -235,8 +235,11 @@ pub(super) fn quickcore(
     } else {
         None
     };
+    let mut manifest = apk.manifest;
+    let (kept, save_components) = super::app_components::prepare(lease, store, owner, app)?;
+    manifest.restore_component_states(&kept)?;
     let installed = package::authority::Installed {
-        manifest: apk.manifest,
+        manifest,
         state,
         libraries,
     };
@@ -342,10 +345,7 @@ pub(super) fn quickcore(
         info.locale_config_res,
         (&inherited, session.binding.force_rtl),
     )?;
-    if let Some(tag) = languages
-        .as_ref()
-        .and_then(|languages| languages.selected.as_deref())
-    {
+    if let Some(tag) = languages.selected.as_deref() {
         // Restrict the overlay to this process's binding. The settings
         // provider and the host's global locale list remain untouched.
         session.binding.system_locales = Some(configuration::locale_overlay(tag, &inherited));
@@ -363,6 +363,7 @@ pub(super) fn quickcore(
             })),
             system: system_profile::packages,
             uptime_millis: Box::new(uptime_millis),
+            save_components,
         },
         info,
         changes,
@@ -370,7 +371,7 @@ pub(super) fn quickcore(
     )
     .map_err(|e| io::Error::new(e.kind(), format!("quickcore · vínculo e lançamento: {e}")))?;
     let mut launch = super::app_worker::DirectLaunch::new(initial, code, lease, owner, data)?;
-    launch.languages = languages;
+    launch.languages = Some(languages);
     launch.documents = super::app_documents::prepare(lease, store, owner, app)?;
     launch.record = hold.record();
     if matches!(logs, LaunchLogs::Full | LaunchLogs::Terminal) {

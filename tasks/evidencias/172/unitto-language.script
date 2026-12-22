@@ -1,0 +1,16 @@
+wait 3500
+tap 80 84
+wait 1000
+tap 200 1054
+wait 2000
+tap 300 640
+wait 2000
+tap 300 1650
+wait 3500
+tap 300 2143
+wait 3000
+snapshot language
+key back
+wait 1500
+snapshot settings
+close

@@ -683,6 +683,8 @@ pub(crate) struct ActivityAuthority<'a, A: App> {
     app: &'a A,
     start: Start,
     picker: Option<(Token, Vec<String>)>,
+    /// The app chose a language that its configuration does not have yet.
+    language_due: bool,
     documents: Documents,
     state: State,
     thread: Option<u32>,
@@ -768,6 +770,7 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
             documents: std::mem::take(&mut start.documents),
             start,
             picker: None,
+            language_due: false,
             state: State::Starting,
             thread: None,
             handoff: Default::default(),
@@ -1542,6 +1545,7 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                 }
             }
         }
+        self.apply_language();
         let mut deadline = self.drain.as_ref().and_then(|drain| drain.deadline);
         if let Some(facades) = &mut self.facades
             && let Some(expiry) =
@@ -1624,6 +1628,9 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                 if call.node == facades::URI_GRANTS_NODE && !matches!(call.code, PING | INTERFACE) {
                     let package = &self.start.bind.package_name;
                     return self.documents.answer_grants(call, package);
+                }
+                if call.node == facades::LOCALE_NODE && !matches!(call.code, PING | INTERFACE) {
+                    return self.answer_locales(call);
                 }
                 if call.node >= FIRST_FACADE_NODE
                     && let Some(facades) = &mut self.facades

@@ -16,10 +16,7 @@ pub(super) fn prepare(
     app: AdmittedApp,
     resource: i32,
     (inherited, force_rtl): (&str, bool),
-) -> io::Result<Option<AppLanguages>> {
-    if resource == 0 {
-        return Ok(None);
-    }
+) -> io::Result<AppLanguages> {
     let binding = lease.binding;
     let path = store.to_owned();
     let checked = move || {
@@ -29,11 +26,15 @@ pub(super) fn prepare(
     };
     let selected = read(&checked()?, app)?;
     let directory = checked.clone();
-    Ok(Some(AppLanguages {
+    Ok(AppLanguages {
         selected,
         inherited: inherited.to_owned(),
         force_rtl,
         choices: Box::new(move || {
+            // It can still choose one by itself, with `LocaleManager`.
+            if resource == 0 {
+                return Ok(Vec::new());
+            }
             // No retained APK buffer or extra descriptor between requests.
             // verified_code binds the admitted digest and bounds the size.
             let (file, version) = visual_request::verified_code(&directory()?, app)?;
@@ -45,7 +46,7 @@ pub(super) fn prepare(
             Ok(choices)
         }),
         save: Box::new(move |tag| save(&checked()?, app, tag)),
-    }))
+    })
 }
 
 // The picker must not offer a tag the application cannot bind.
@@ -112,8 +113,9 @@ mod tests {
             private_files::publish(&lease.root, b"identity", &id, false)?;
             let mut apps = AdmittedApp::all();
             let app = apps.next().unwrap();
-            let open = || prepare(&lease, &root, id, app, 1, ("en-US", false)).map(Option::unwrap);
-            assert!(prepare(&lease, &root, id, app, 0, ("en-US", false))?.is_none());
+            let open = || prepare(&lease, &root, id, app, 1, ("en-US", false));
+            let undeclared = prepare(&lease, &root, id, app, 0, ("en-US", false))?;
+            assert!((undeclared.choices)()?.is_empty());
             let picker = open()?;
             assert_eq!(picker.selected, None);
             assert!((picker.choices)().is_err()); // APK required only at click.

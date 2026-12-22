@@ -56,6 +56,30 @@ A classificação final usa a escala do README: Perfect, Usable, Partial, Boots,
 
 Um item que não se aplica é declarado com o motivo. Um item não executado ou reprovado impede Perfect.
 
+## Selos no QuickCore
+
+Mac ARM64, macOS 27, build 116 em 22/12/2026. Sessões gráficas roteirizadas, com cada imagem conferida. Faltam a reconfirmação integrada do M07 e uma volta completa feita por uma pessoa. Tempos medidos com o Mac de 8 GB em swap: mediana e faixa da CLI até a primeira imagem, memória em repouso, e p50 e p95 da entrada em um percurso.
+
+| Item | Calculator 1.4.0 | CalcYou 5.3 | Unitto Titanium yellow | OpenCalculator 3.2.0 |
+| --- | --- | --- | --- | --- |
+| SHA-256 do APK | 7c5443c22d6d… | ca9e0a308c01… | 84867d992141… | 2642613868a8… |
+| 1. Abrir e reabrir | cb3e1ee1 | 5ea77004 | b6851513 | 249995a2 |
+| 2. Fluxos e telas | 933abca3, 410f86a3, d88c56db | 82db2dd8, da96a20b, 17389a20 | 192785d9, e6d6ff8c | 225a0544, 6eb0821b |
+| 3. Clique, rolagem e gestos | 410f86a3 | 5ea77004 | b6851513 | 633ea3c9 |
+| 4. Texto | Sem campo de texto. O toque longo no resultado chama a área de transferência, f61a2c3f | 60f85816 | 530b7839 | 249995a2 |
+| 5. Dados preservados | Histórico, cb3e1ee1 | O app não guarda conta nem ajuste | Histórico e tema, b6851513 | Histórico, 249995a2 |
+| 6. Idioma | eb2258c1, 479524f9 | O app não declara idiomas nem tem ajuste | d1d4f2a7 | aa9676cc |
+| 6. Tema | 4eeda33c, f4ffda69 | O app não tem ajuste | b6851513 | 2cfcadb1 |
+| 6. Redimensionar e perder o foco | 933abca3 | 60f85816 | 530b7839 | 2cfcadb1 |
+| 7. Abertura (ms) | 3419 (3061 a 3753) | 3913 (3301 a 8013) | 3560 (3417 a 3893) | 3790 (3612 a 4730) |
+| 7. Memória em repouso (MiB) | 154 | 148 | 203 | 184 |
+| 7. Entrada p50 e p95 (ms) | 65,5 e 1301 | 53,4 e 600 | 71,9 e 150 | 56,3 e 483 |
+| 8. Saída 0 sem falha fatal | todos os casos | todos os casos | todos os casos | todos os casos |
+
+Os números são prefixos de `activity-` em `target/differential`. O percurso do M07 também passou: 7+8 com visita a Settings e About, 15 na volta e link sem abrir nada fora (f61a2c3f). O p95 inclui a abertura de telas e está longe da meta de latência, que é trabalho à parte.
+
+A Calculator deixa os números quase invisíveis ao voltar do tema escuro, até reabrir. O [Android de referência](evidencias/172/referencia/calculator-dark-return.png) mostra a mesma tela com o mesmo APK. É do aplicativo e não conta contra o selo.
+
 ## Catálogo
 
 | # | Aplicativo | Pacote | Origem | No cache local | Estado |
@@ -69,7 +93,7 @@ Um item que não se aplica é declarado com o motivo. Um item não executado ou 
 | 7 | AOSP Music | com.android.music | imagem de referência arm64-v8a-35_r02 (1ae9e773…) | sim (`Music.apk`) | Stub sem launcher (ver procedência abaixo). Variante a decidir |
 | 8 | Fossify Gallery | org.fossify.gallery | F-Droid 1.14.3 (2d330eda…) | sim | Inspeção de 16/12: limite de 16 MiB |
 | 9 | Fossify Calendar | org.fossify.calendar | F-Droid 1.12.2 (2825816d…) | sim | Inspeção estática de 16/12 |
-| 10 | Unitto | (a confirmar) | F-Droid | não | Não testado |
+| 10 | Unitto | com.sadellie.unitto | F-Droid Titanium yellow (76) | sim | [Perfect no QuickCore, build 116](#selos-no-quickcore) |
 | 11 | Material Files | me.zhanghai.android.files | F-Droid 1.7.5 (2fe900bf…) | sim | Inspeção estática de 16/12 |
 | 12 | Fossify File Manager | org.fossify.filemanager | F-Droid 1.6.5 (ba653ead…) | sim | Inspeção estática de 16/12 |
 | 13 | Audio Recorder (Axet) | (a confirmar) | F-Droid | não | Não testado |
@@ -127,7 +151,7 @@ Bateria estática (`tasks/evidencias/118/external_battery.sh`), sem executar có
 - [x] Fossify Calculator: investigação das janelas secundárias (só leitura), [origem e evidências](evidencias/169/vinculo-g12.md), menu/Settings/About, transferência e resize.
 - [ ] Fossify Calculator: plano e implementação genérica das janelas secundárias.
 - [ ] Fossify Calculator: recuperação do `packages.xml` (matriz da AET-125).
-- [ ] Fossify Calculator: bateria funcional completa e classificação.
+- [x] Fossify Calculator: bateria funcional completa e classificação. [Perfect no QuickCore, build 116](#selos-no-quickcore).
 - [x] Procedência dos APKs de multimídia (18/12): Fossify Music Player da F-Droid conferido. O arquivo da Uptodown foi descartado, e a variante do AOSP Music fica em aberto.
 - [x] [Análise prévia](evidencias/154/catalogo.md) de Fossify Notes, Music.apk do Android 15 e OpenCalc. O stub é referência por intenção VIEW; a variante navegável permanece a decidir.
 - [ ] Fixture mínima de `MediaPlayer` e leitura do AOSP para a AET-153.

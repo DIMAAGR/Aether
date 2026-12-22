@@ -3,9 +3,9 @@
 Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](consolidacao-pos-m06.md), AGENTS.md e o estado local do Git. Última revisão em 21/12/2026, Mac ARM64, Android 15, 8 GB. M07 em andamento. O nome do arquivo preserva os links históricos.
 
 
-## Retomada da AET-172 · lote 9, build 115 · 22 dez. 2026
+## Retomada da AET-172 · lote 9, build 116 · 22 dez. 2026
 
-Troca de tema ao vivo, paleta dinâmica da referência, `appwidget` e provedor ausente. Próximo: fechar as baterias de OpenCalculator, CalcYou, Unitto, Calendar e Calculator, depois o armazenamento compartilhado de Markor, Gallery e File Manager. Serviços e avisos do próprio app, tecla de voltar, conectividade sem rede e áudio sem saída no QuickCore. Retomar pelas pendências do lote 9 na [AET-172](../../tasks/172-navegacao-local.md): permissão de notificações (AET-182, branch própria), temporizador e alarme que dispara, e as baterias completas por aplicativo. A branch da AET-183 (Flutter) e a da AET-182 entram na main sem conflito de texto, mas ainda não foram integradas nem testadas em conjunto. Refazer `libaether_runtime_visual.so` com `src/subsystems/android/runtime/native/build.sh visual` em cada worktree que receber este build. Nenhum aplicativo é Perfect.
+Quatro aplicativos com Perfect no QuickCore: Calculator, CalcYou, Unitto e OpenCalculator ([selos](../../tasks/154-catalogo-de-compatibilidade.md#selos-no-quickcore)). Faltam 14 dos 18. O que cada um dos outros espera está na [quinta parte da AET-172](../../tasks/172-navegacao-local.md#quinta-parte--build-116). Quase tudo depende de juntar na main as branches da AET-182 (permissões) e da AET-183 (Flutter e superfícies), decisão do mantenedor. As duas ainda não foram testadas em conjunto com este build. Próximo sem depender delas: planejar o armazenamento compartilhado de Markor, File Manager e Gallery. Refazer `libaether_runtime_visual.so` com `src/subsystems/android/runtime/native/build.sh visual` em cada worktree que receber o build 115 ou posterior. Reproduzir com `python3 tasks/evidencias/172/app_flow.py <aether de auditoria> <apk> <roteiro> <saída>`.
 
 ## Ponto de retomada
 

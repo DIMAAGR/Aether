@@ -119,7 +119,8 @@ fn project(
         )));
     }
     if flags & (MATCH_DIRECT_BOOT_AWARE | MATCH_DIRECT_BOOT_UNAWARE) == MATCH_DIRECT_BOOT_AWARE
-        || (!enabled && flags & MATCH_DISABLED_COMPONENTS == 0)
+        || (!manifest.component_enabled(name.as_deref().unwrap_or_default(), enabled)
+            && flags & MATCH_DISABLED_COMPONENTS == 0)
     {
         return Ok(None);
     }

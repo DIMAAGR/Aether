@@ -493,4 +493,29 @@ Percursos desta parte, todos com saída 0:
 
 Suíte: 1073 aprovados, nenhuma falha e 24 ignorados (`run-20261222-064737.PFtLKXt3`). M00 não repetida.
 
-Limites: o plotter do Calculator++ pede `GLSurfaceView`, que está na branch da AET-183. Trocar o idioma por `--language` deixou Unitto e OpenCalculator em inglês, a verificar. Nenhum aplicativo é Perfect.
+Limites: o plotter do Calculator++ pede `GLSurfaceView`, que está na branch da AET-183.
+
+### Quinta parte · build 116
+
+| Problema | Causa | Correção |
+| --- | --- | --- |
+| Escolher português no Unitto não fazia nada | Serviço `locale` ausente. O app muda o próprio idioma por `LocaleManager` | Leitura e escolha do idioma do próprio app, sobre a mesma troca ao vivo da folha de idiomas. Outro pacote é recusado com exceção de segurança. Só um idioma é guardado, e a substituição da lista declarada é recusada |
+| A escolha se perdia ao reabrir | O AppCompat grava um componente como habilitado para não repetir a própria migração. Sem esse registro, a cada abertura ele limpava o idioma | Estado de componente do próprio app guardado por pacote, fora dos dados do Android ([component_state.rs](../src/subsystems/android/package/component_state.rs)). Vale para serviços, receptores, provedores e Activities internas. Mudança que encerraria o app é recusada, e o ícone do launcher não muda |
+| Calendar, Gallery, File Manager e Music Player recusavam a lista de idiomas | Uma etiqueta fora do padrão ou uma variante por versão reprovava a lista inteira | A etiqueta inválida fica de fora e vale a variante da versão do dispositivo |
+
+Os testes da Calculator usam agora volume próprio, com `AETHER_AUDIT_OWN_VOLUME` no build de auditoria. A instalação pessoal foi conferida por data e tamanho antes e depois, sem mudança.
+
+**Selos.** Calculator, CalcYou, Unitto e OpenCalculator cumprem os oito itens da bateria e recebem Perfect no QuickCore. A tabela por item está na [AET-154](154-catalogo-de-compatibilidade.md#selos-no-quickcore). A validação integrada do marco ainda precisa reconfirmar os quatro.
+
+Calendar: novo evento, acentos, aviso de não salvo, ajustes, redimensionar, idioma e tema ao vivo e persistentes passaram (activity-cff4aeae05bfb05f44b2c43f93dfee53, activity-ea73b948cd1154cc09bbc1e08951de0c, activity-fa2484571992983835a8ad920b8ece40, activity-12251cce61a81796f0229ac6b73b6e0b). Salvar o evento pede a permissão de notificações, que está na branch da AET-182 (activity-b266c49986e6b7fa5558a0b5087b594b).
+
+Suíte: 1074 aprovados, nenhuma falha e 24 ignorados (`run-20261222-095828.h6iJr2iG`). Clippy limpo em `keystore` e `counter-audit`. M00 não repetida.
+
+| O que falta | Apps |
+| --- | --- |
+| Permissão de notificações e alarme exato, branch da AET-182 | Calendar, Fossify Clock, Clock You |
+| Flutter, `GLSurfaceView` e lupa, branch da AET-183 | Converter NOW, McSweepy, Calculator++, Notes |
+| Impressão | Notes |
+| Armazenamento compartilhado, sem plano aprovado | Markor, File Manager, Gallery |
+| Rede para obter taxas (M11) | Currencies |
+| Sessão de mídia e som (M08) | Music Player |

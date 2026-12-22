@@ -3788,3 +3788,79 @@ fn what_a_finishing_activity_opens_takes_its_place() {
         [(ACTIVITY_TOKEN, result)] if (result.request, result.code) == (7, 3)
     ));
 }
+
+/// `LocaleManager`, as an app with its own list of languages uses it.
+#[test]
+fn an_app_reads_and_changes_only_its_own_language() {
+    use std::sync::{Arc, Mutex};
+    let recorder = Recorder::default();
+    let mut owner = ActivityAuthority::new(&recorder, captured_start());
+    owner.state = State::Resumed;
+    owner.window_drawn = true;
+    owner.thread = Some(THREAD);
+    let saved = Arc::new(Mutex::new(Vec::new()));
+    let kept = saved.clone();
+    owner.start.languages = Some(AppLanguages {
+        selected: None,
+        inherited: "en-US".into(),
+        force_rtl: false,
+        choices: Box::new(|| panic!("the app has its own list")),
+        save: Box::new(move |tag| {
+            kept.lock().unwrap().push(tag.to_owned());
+            Ok(())
+        }),
+    });
+    let own = owner.start.bind.package_name.clone();
+    let ask = |owner: &mut ActivityAuthority<'_, Recorder>, code, package: &str, tags| {
+        let mut request = Writer::default();
+        request.interface(facades::LOCALE);
+        if code != 3 {
+            request.string(package).i32(0);
+        }
+        if let Some(tags) = tags {
+            request.i32(1).string8(Some(tags)).i32(1);
+        }
+        let reply = owner.answer_locales(&Call {
+            node: facades::LOCALE_NODE,
+            pid: PID,
+            uid: UID,
+            code,
+            security_context: b"u:r:untrusted_app:s0:c9,c256,c512,c768\0",
+            parcel: &request.bytes,
+            objects: &[],
+        });
+        let mut reader = Reader::new(&reply.bytes);
+        match reader.i32().unwrap() {
+            0 if reader.is_empty() => Ok(None),
+            0 => Ok((reader.i32().unwrap() == 1).then(|| reader.string8().unwrap().unwrap())),
+            status => Err(status),
+        }
+    };
+    let tags = |tags: &str| Ok(Some(tags.to_owned()));
+    assert_eq!(ask(&mut owner, 3, &own, None), tags("en-US"));
+    assert_eq!(ask(&mut owner, 2, &own, None), tags(""));
+    assert_eq!(ask(&mut owner, 5, &own, None), Ok(None));
+    assert_eq!(ask(&mut owner, 2, "other.app", None), Err(EX_SECURITY));
+    let foreign = ask(&mut owner, 1, "other.app", Some("pt-BR"));
+    assert_eq!(foreign, Err(EX_SECURITY));
+    // It is applied after the call, and only to an Activity on screen.
+    assert_eq!(ask(&mut owner, 1, &own, Some("pt-BR")), Ok(None));
+    assert!(recorder.languages.borrow().is_empty());
+    owner.state = State::Pausing;
+    owner.apply_language();
+    assert!(recorder.languages.borrow().is_empty());
+    owner.state = State::Resumed;
+    owner.apply_language();
+    owner.apply_language();
+    assert_eq!(recorder.languages.borrow().len(), 1);
+    assert_eq!(recorder.languages.borrow()[0].1, "pt-BR,en-US");
+    assert_eq!(ask(&mut owner, 2, &own, None), tags("pt-BR"));
+    // The same one again, and one the runtime cannot bind, change nothing.
+    for same in ["pt-BR", "xx"] {
+        assert_eq!(ask(&mut owner, 1, &own, Some(same)), Ok(None));
+        assert!(!owner.language_due);
+    }
+    assert_eq!(ask(&mut owner, 1, &own, Some("")), Ok(None));
+    assert!(owner.language_due);
+    assert_eq!(*saved.lock().unwrap(), ["pt-BR", ""]);
+}

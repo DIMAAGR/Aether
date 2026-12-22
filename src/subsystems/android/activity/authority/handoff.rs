@@ -233,6 +233,9 @@ impl<A: App> ActivityAuthority<'_, A> {
                     return Ok(START_ABORTED);
                 }
                 let tags = (languages.choices)().map_err(malformed)?;
+                if tags.is_empty() {
+                    return Ok(START_INTENT_NOT_RESOLVED);
+                }
                 let selected = tags
                     .iter()
                     .position(|tag| Some(tag) == languages.selected.as_ref())

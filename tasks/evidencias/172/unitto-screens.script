@@ -1,0 +1,22 @@
+wait 3000
+tap 80 84
+wait 1200
+tap 200 562
+wait 1800
+snapshot date
+tap 80 84
+wait 1200
+tap 200 712
+wait 1800
+snapshot zones
+tap 80 84
+wait 1200
+tap 200 860
+wait 1800
+snapshot mass
+tap 300 400
+wait 800
+type 180
+wait 800
+snapshot mass2
+close

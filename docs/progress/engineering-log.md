@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-172 batch 9, build 116 (22 Dec 2026)
+
+Fossify Calculator, CalcYou, Unitto and OpenCalculator are the first four apps to pass the whole battery and earn Perfect on QuickCore, out of the 18 that M07 needs. Apps can now change their own language through `LocaleManager`, live, and keep it. Keeping it needed the state of components an app turns on by itself, which is now stored per package. One odd tag no longer rejects the whole language list of four Fossify apps. Opening takes a median of 3.4 to 3.9 s on an 8 GB Mac that was swapping, and idle memory is 148 to 203 MiB. The suite passed 1074 tests with none failing and 24 ignored. M00 was not repeated, and the integrated M07 validation still has to confirm the four. Evidence per item: [AET-154](../../tasks/154-catalogo-de-compatibilidade.md#selos-no-quickcore). What the other apps wait for: [AET-172](../../tasks/172-navegacao-local.md#quinta-parte--build-116).
+
 ### AET-172 batch 9, build 115 (22 Dec 2026)
 
 Changing the theme of OpenCalculator now works live. The app closes its settings, opens them again and recreates the calculator underneath, and each of the three used to end the session. A screen opened by one that is closing takes its place, a covered screen can replace its own hidden window, and the last frame stays up while any screen recreates itself. The dynamic colors now match the reference device: 97 of 221 had differed. Calculator++ leaves its settings without crashing and Unitto can offer to create an event. No app is Perfect yet. The suite passed 1073 tests with none failing and 24 ignored. M00 was not repeated. Evidence and limits: [AET-172, batch 9](../../tasks/172-navegacao-local.md#quarta-parte--build-115).

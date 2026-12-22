@@ -147,6 +147,8 @@ pub(super) struct Declared {
     pub(super) private_receivers: Vec<ServiceDeclaration>,
     /// Every declared provider, in manifest order.
     pub(super) private_providers: Vec<ProviderDeclaration>,
+    /// What the app turned on or off itself. No manifest declares it.
+    pub(super) states: super::app_info::ComponentStates,
     /// `<uses-permission>`, `<uses-permission-sdk-23>` and
     /// `<uses-permission-sdk-m>`, in manifest order, with the tag.
     pub(super) uses_permissions: Vec<(String, Vec<Attribute>)>,

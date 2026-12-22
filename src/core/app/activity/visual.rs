@@ -92,6 +92,11 @@ fn installed(root: &Path, app: AdmittedApp) -> io::Result<PathBuf> {
         container::checked_directory(app)?;
         return Ok(runtime);
     }
+    // A test under another HOME never opens the volume of this checkout.
+    #[cfg(feature = "counter-audit")]
+    if std::env::var_os("AETHER_AUDIT_OWN_VOLUME").is_some() {
+        return Ok(runtime);
+    }
     if installation(&legacy)? != Installation::Absent {
         return Ok(legacy);
     }
