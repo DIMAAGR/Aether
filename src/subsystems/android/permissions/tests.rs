@@ -222,3 +222,226 @@ fn failed_install_publishes_neither_definitions_nor_grants() {
     );
     assert_eq!(permissions.registry.len(), before);
 }
+
+#[test]
+fn only_an_allowed_runtime_request_becomes_a_grant() {
+    use decisions::{Decision, Decisions};
+    const CAMERA: &str = "android.permission.CAMERA";
+    const FINE: &str = "android.permission.ACCESS_FINE_LOCATION";
+    const COARSE: &str = "android.permission.ACCESS_COARSE_LOCATION";
+    const STATUS_BAR: &str = "android.permission.STATUS_BAR_SERVICE";
+    let app = test_manifest("dev.app", 35, &[CAMERA, FINE, STATUS_BAR], &[]);
+    let answers = |choices: &[(&str, Decision)]| {
+        let mut permissions = platform();
+        permissions
+            .install(10010, &app, None, || Ok(vec![]))
+            .unwrap();
+        let granted = permissions.apply(10010, &Decisions::of(choices)).unwrap();
+        // The request list the settings window shows does not shrink.
+        assert_eq!(permissions.runtime_requests(10010).count(), 2);
+        let check = |name| permissions.check(Some(name), 10010, 0, 10010).unwrap() == 0;
+        (granted, [CAMERA, FINE, COARSE, STATUS_BAR].map(check))
+    };
+    let (allow, deny) = (Decision::Allow, Decision::Deny);
+    assert_eq!(answers(&[]), (0, [false; 4]));
+    assert_eq!(answers(&[(CAMERA, deny)]), (0, [false; 4]));
+    assert_eq!(
+        answers(&[(CAMERA, allow), (FINE, deny)]),
+        (1, [true, false, false, false])
+    );
+    // FULLER_PERMISSION_MAP: precise location answers for the approximate one.
+    assert_eq!(answers(&[(FINE, allow)]), (1, [false, true, true, false]));
+    // A signature permission, one the app does not request and an unknown one.
+    assert_eq!(
+        answers(&[
+            (STATUS_BAR, allow),
+            ("android.permission.INTERNET", allow),
+            ("unknown.PERMISSION", allow),
+        ]),
+        (0, [false; 4])
+    );
+    let mut other = platform();
+    assert!(
+        other
+            .apply(10010, &Decisions::of(&[(CAMERA, allow)]))
+            .is_err()
+    );
+}
+
+#[test]
+fn a_request_asks_once_per_group_and_the_second_refusal_is_final() {
+    use decisions::{Decision, Decisions};
+    let full = |name: &str| format!("android.permission.{name}");
+    let runtime = [
+        "POST_NOTIFICATIONS",
+        "CAMERA",
+        "READ_CONTACTS",
+        "WRITE_CONTACTS",
+        "READ_EXTERNAL_STORAGE",
+        "READ_MEDIA_IMAGES",
+        "READ_MEDIA_VIDEO",
+        "READ_MEDIA_VISUAL_USER_SELECTED",
+        "ACCESS_MEDIA_LOCATION",
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_BACKGROUND_LOCATION",
+    ]
+    .map(full);
+    let session = |sdk: i32, choices: &[(&str, Decision)]| {
+        let definitions: Vec<_> = runtime.iter().map(|name| (name.as_str(), 1)).collect();
+        let mut permissions =
+            Permissions::new(&test_manifest("android", 35, &[], &definitions)).unwrap();
+        let mut requested: Vec<_> = runtime.iter().map(String::as_str).collect();
+        requested.retain(|name| !name.ends_with("WRITE_CONTACTS"));
+        let app = test_manifest("dev.app", sdk, &requested, &[]);
+        permissions.install(APP, &app, None, || Ok(vec![])).unwrap();
+        permissions.apply(APP, &Decisions::of(choices)).unwrap();
+        permissions
+    };
+    let ask = |permissions: &mut Permissions, names: &[&str]| {
+        let names: Vec<_> = names.iter().map(|name| full(name)).collect();
+        let (prompts, extended) = permissions.plan(APP, &names);
+        let short = |name: &String| name.rsplit('.').next().unwrap().to_owned();
+        (
+            prompts,
+            extended.iter().map(short).collect::<Vec<_>>().join(" "),
+        )
+    };
+    let granted = |permissions: &Permissions, name: &str| {
+        permissions.check(Some(&full(name)), APP, 0, APP).unwrap() == PERMISSION_GRANTED
+    };
+
+    let mut app = session(35, &[]);
+    let (prompts, extended) = ask(
+        &mut app,
+        &[
+            "POST_NOTIFICATIONS",
+            "READ_MEDIA_IMAGES",
+            "WRITE_CONTACTS", // Not requested by the APK.
+            "ACCESS_MEDIA_LOCATION",
+            "UNKNOWN",
+        ],
+    );
+    assert!(extended.is_empty());
+    let covered: Vec<_> = prompts
+        .iter()
+        .map(|prompt| &prompt.permissions[..])
+        .collect();
+    assert_eq!(
+        covered,
+        [
+            &[full("POST_NOTIFICATIONS")][..],
+            &[full("READ_MEDIA_IMAGES"), full("ACCESS_MEDIA_LOCATION")]
+        ]
+    );
+    assert_eq!(prompts[0].purpose, "envie notificações");
+
+    // The first refusal leaves room for an explanation and one more try.
+    let notifications = &prompts[0];
+    let post = full("POST_NOTIFICATIONS");
+    assert!(!app.rationale(APP, &post));
+    assert_eq!(app.answer(APP, notifications, false), Decision::DenyOnce);
+    assert!(app.rationale(APP, &post));
+    assert_eq!(ask(&mut app, &["POST_NOTIFICATIONS"]).0.len(), 1);
+    assert_eq!(app.answer(APP, notifications, false), Decision::Deny);
+    assert!(!app.rationale(APP, &post));
+    assert!(ask(&mut app, &["POST_NOTIFICATIONS"]).0.is_empty());
+    assert!(!granted(&app, "POST_NOTIFICATIONS"));
+    // The same two steps across sessions, and a choice made in the settings.
+    let mut again = session(35, &[(&post, Decision::DenyOnce)]);
+    assert!(again.rationale(APP, &post));
+    assert_eq!(again.answer(APP, notifications, false), Decision::Deny);
+    let mut fixed = session(35, &[(&post, Decision::Deny)]);
+    assert!(ask(&mut fixed, &["POST_NOTIFICATIONS"]).0.is_empty());
+    assert!(fixed.undecided(APP, &post));
+    let allowed = Decisions::of(&[(&post, Decision::Allow)]);
+    assert_eq!(fixed.apply(APP, &allowed).unwrap(), 1);
+    assert!(granted(&fixed, "POST_NOTIFICATIONS") && !fixed.undecided(APP, &post));
+    // Taking it away needs a new process.
+    fixed
+        .apply(APP, &Decisions::of(&[(&post, Decision::Deny)]))
+        .unwrap();
+    assert!(granted(&fixed, "POST_NOTIFICATIONS"));
+
+    // An allowed group extends to the rest without a prompt.
+    assert_eq!(app.answer(APP, &prompts[1], true), Decision::Allow);
+    assert_eq!(
+        ask(&mut app, &["READ_MEDIA_VIDEO", "READ_MEDIA_IMAGES"]),
+        (vec![], "READ_MEDIA_VIDEO".into())
+    );
+    assert!(granted(&app, "READ_MEDIA_VIDEO"));
+    // Selected items alone are neither the group nor something to ask for.
+    let selected = full("READ_MEDIA_VISUAL_USER_SELECTED");
+    let mut partial = session(35, &[(&selected, Decision::Allow)]);
+    assert_eq!(ask(&mut partial, &["READ_MEDIA_IMAGES"]).0.len(), 1);
+    assert_eq!(
+        ask(&mut partial, &["ACCESS_MEDIA_LOCATION"]),
+        (vec![], String::new())
+    );
+
+    // Storage gave way to the media permissions in T.
+    assert!(ask(&mut app, &["READ_EXTERNAL_STORAGE"]).0.is_empty());
+    let old = ask(&mut session(32, &[]), &["READ_EXTERNAL_STORAGE"]).0;
+    assert_eq!(old.len(), 1);
+    assert!(old[0].permissions.contains(&full("READ_MEDIA_IMAGES")));
+
+    // Precise location needs the approximate one in the same request from S
+    // on, may be asked for later, and background access is never a prompt.
+    assert!(ask(&mut app, &["ACCESS_FINE_LOCATION"]).0.is_empty());
+    assert!(ask(&mut app, &["ACCESS_BACKGROUND_LOCATION"]).0.is_empty());
+    let coarse = full("ACCESS_COARSE_LOCATION");
+    let mut near = session(35, &[(&coarse, Decision::Allow)]);
+    let both = ["ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION"];
+    assert_eq!(ask(&mut near, &both).0.len(), 1);
+    assert!(!granted(&near, "ACCESS_FINE_LOCATION"));
+    // Another app.
+    assert_eq!(app.plan(APP + 1, &[full("CAMERA")]), (vec![], vec![]));
+}
+
+#[test]
+fn exact_alarms_follow_the_user_and_never_become_a_permission() {
+    use decisions::{Decision, Decisions};
+    const EXACT: &str = "android.permission.SCHEDULE_EXACT_ALARM";
+    let session = |sdk, requested: &[&str], choice: Option<Decision>| {
+        // signature|privileged|appop, as in framework-res of r1.
+        let platform = test_manifest("android", 35, &[], &[(EXACT, 0x52)]);
+        let mut permissions = Permissions::new(&platform).unwrap();
+        let app = test_manifest("dev.app", sdk, requested, &[]);
+        permissions.install(APP, &app, None, || Ok(vec![])).unwrap();
+        let choices: Vec<_> = choice.map(|c| (EXACT, c)).into_iter().collect();
+        assert_eq!(permissions.apply(APP, &Decisions::of(&choices)).unwrap(), 0);
+        permissions
+    };
+    let (allow, deny) = (Some(Decision::Allow), Some(Decision::Deny));
+    for (sdk, requested, choice, expected) in [
+        (35, &[EXACT][..], None, Some(false)),
+        (35, &[EXACT], allow, Some(true)),
+        (35, &[EXACT], deny, Some(false)),
+        // On by default until T.
+        (32, &[EXACT], None, Some(true)),
+        (32, &[EXACT], deny, Some(false)),
+        // Before S there is nothing to allow, nor without declaring it.
+        (30, &[EXACT], allow, None),
+        (35, &[], allow, None),
+    ] {
+        let mut permissions = session(sdk, requested, choice);
+        assert_eq!(permissions.exact_alarms(APP), expected, "{sdk} {choice:?}");
+        assert_eq!(
+            permissions.runtime_requests(APP).any(|name| name == EXACT),
+            expected.is_some()
+        );
+        assert_eq!(
+            permissions.check(Some(EXACT), APP, 0, APP).unwrap(),
+            PERMISSION_DENIED
+        );
+        // It is not a prompt of requestPermissions either.
+        assert!(permissions.plan(APP, &[EXACT.into()]).0.is_empty());
+    }
+    // Allowed with the app open, and kept until it opens again.
+    let mut live = session(35, &[EXACT], None);
+    live.apply(APP, &Decisions::of(&[(EXACT, Decision::Allow)]))
+        .unwrap();
+    live.apply(APP, &Decisions::of(&[(EXACT, Decision::Deny)]))
+        .unwrap();
+    assert_eq!(live.exact_alarms(APP), Some(true));
+}

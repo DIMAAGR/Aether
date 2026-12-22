@@ -1,0 +1,319 @@
+//! `Activity.requestPermissions` in a live session: the host window asks the
+//! user, the answer is recorded for the next sessions and the Activity that
+//! asked receives the result. Also the calls of `IPermissionManager` an app
+//! makes about itself. The rules are those of `permissions::requests`.
+use super::*;
+use crate::android::{
+    activity::transaction::ActivityResult,
+    binder::bundle::PrivateExtras,
+    intent::Intent,
+    permissions::{
+        PERMISSION_DENIED, PERMISSION_GRANTED,
+        decisions::{Decision, Decisions},
+        requests::Prompt,
+    },
+};
+use std::collections::VecDeque;
+
+pub(super) const REQUEST_PERMISSIONS: &str = "android.content.pm.action.REQUEST_PERMISSIONS";
+pub(super) const NAMES: &str = "android.content.pm.extra.REQUEST_PERMISSIONS_NAMES";
+const RESULTS: &str = "android.content.pm.extra.REQUEST_PERMISSIONS_RESULTS";
+const POST_NOTIFICATIONS: &str = "android.permission.POST_NOTIFICATIONS";
+const RESULT_OK: i32 = -1;
+// IPermissionManager.aidl, android-15.0.0_r1.
+const SHOULD_SHOW_RATIONALE: u32 = 18;
+const CHECK_PERMISSION: u32 = 30;
+/// `VirtualDeviceManager.PERSISTENT_DEVICE_ID_DEFAULT`.
+const DEFAULT_DEVICE: &str = "default:0";
+/// r1 keeps one request per Activity.
+const MAX_REQUESTS: usize = 8;
+/// An Activity that never draws still gets its answer.
+const PATIENCE: Duration = Duration::from_secs(5);
+
+type Load = Box<dyn Fn() -> io::Result<Decisions> + Send>;
+type Save = Box<dyn Fn(&[&str], Decision) -> io::Result<()> + Send>;
+
+/// The recorded choices of an installed app. A disposable session has none.
+pub(crate) struct ChoiceStore {
+    pub(crate) load: Load,
+    pub(crate) save: Save,
+}
+
+#[derive(Default)]
+pub(crate) struct UserChoices {
+    /// The name of the app, as its launcher shows it.
+    pub(crate) name: String,
+    pub(crate) store: Option<ChoiceStore>,
+}
+
+struct Request {
+    token: Token,
+    who: String,
+    code: i32,
+    names: Vec<String>,
+    prompts: VecDeque<Prompt>,
+    since: Instant,
+}
+
+#[derive(Default)]
+pub(super) struct Requests {
+    waiting: VecDeque<Request>,
+    /// The request whose first prompt is on screen.
+    asking: Option<Request>,
+}
+
+#[cfg(test)]
+impl Requests {
+    /// As if every request had waited for its Activity long enough.
+    pub(super) fn expire(&mut self) {
+        for request in &mut self.waiting {
+            request.since -= PATIENCE;
+        }
+    }
+}
+
+pub(crate) fn known(code: u32) -> bool {
+    matches!(code, SHOULD_SHOW_RATIONALE | CHECK_PERMISSION)
+}
+
+fn failed(what: &str, Refusal::Exception(_, reason): Refusal) {
+    eprintln!("activity-authority: {what}: {reason}");
+}
+
+impl<A: App> ActivityAuthority<'_, A> {
+    pub(super) fn request_permissions(
+        &mut self,
+        code: i32,
+        who: String,
+        names: Vec<String>,
+    ) -> Result<i32, Refusal> {
+        self.refresh_choices();
+        let (prompts, extended) = self.start.permissions.plan(self.start.uid, &names);
+        self.record(&extended, Decision::Allow);
+        let request = Request {
+            token: self.token(),
+            who,
+            code,
+            names,
+            prompts: prompts.into(),
+            since: Instant::now(),
+        };
+        if request.prompts.is_empty()
+            || self.start.actions.is_none()
+            || self.requests.waiting.len() == MAX_REQUESTS
+        {
+            // Answered at once with the current state, as the r1
+            // PermissionController does when there is nothing to ask. The
+            // Activity on top does not change, not even in a transition.
+            let token = request.token;
+            let result = self.permission_result(request)?;
+            self.schedule(&[Item::Result { token, result }])?;
+        } else {
+            self.requests.waiting.push_back(request);
+        }
+        Ok(0)
+    }
+
+    fn permission_result(&self, request: Request) -> Result<ActivityResult, Refusal> {
+        let uid = self.start.uid;
+        let states = (request.names.iter())
+            .map(|name| self.start.permissions.check(Some(name), uid, 0, uid))
+            .collect::<io::Result<Vec<_>>>()
+            .map_err(|_| unanswered("permission outside the admitted profile"))?;
+        eprintln!(
+            "activity-authority: permission request answered, granted {} of {}",
+            (states.iter())
+                .filter(|state| **state == PERMISSION_GRANTED)
+                .count(),
+            states.len()
+        );
+        Ok(ActivityResult {
+            who: Some(request.who),
+            request: request.code,
+            code: RESULT_OK,
+            data: Some(Box::new(Intent {
+                action: Some(REQUEST_PERMISSIONS.into()),
+                content_user_hint: -2,
+                extras: Some(PrivateExtras::answers(
+                    (NAMES, &request.names),
+                    (RESULTS, &states),
+                )),
+                ..Default::default()
+            })),
+        })
+    }
+
+    fn conclude(&mut self, request: Request) {
+        let token = request.token;
+        if !self.lives(token) {
+            return; // It left without waiting for the answer.
+        }
+        if let Err(refusal) = self
+            .permission_result(request)
+            .and_then(|result| self.deliver_result(token, result))
+        {
+            failed("permission result not delivered", refusal);
+        }
+    }
+
+    /// Put the next prompt on screen, once the Activity that asked is there.
+    /// Returns when to look again without another event.
+    pub(super) fn advance_requests(&mut self) -> Option<Instant> {
+        if self.requests.waiting.is_empty() || self.requests.asking.is_some() {
+            return None;
+        }
+        if !self.active() || self.drain.as_ref().is_some_and(|d| d.deadline.is_some()) {
+            self.requests.waiting.clear();
+            return None;
+        }
+        while self.state == State::Resumed {
+            let top = self.token();
+            let at = (self.requests.waiting.iter()).position(|request| request.token == top)?;
+            if !self.window_presented {
+                let limit = self.requests.waiting[at].since + PATIENCE;
+                if Instant::now() < limit {
+                    return Some(limit);
+                }
+            } else if let Some(actions) = &mut self.start.actions {
+                if actions.pending().is_some() {
+                    return None; // Another panel is up. Its answer is an event.
+                }
+                let prompt = self.requests.waiting[at].prompts.front()?;
+                let user = &self.start.user_choices;
+                match actions.ask_permission(user.store.is_some(), &user.name, &prompt.purpose) {
+                    Ok(true) => {
+                        self.requests.asking = self.requests.waiting.remove(at);
+                        return None;
+                    }
+                    Ok(false) => eprintln!("activity-authority: the window refused the prompt"),
+                    Err(error) => eprintln!("activity-authority: permission prompt: {error}"),
+                }
+            }
+            // Nobody was asked, so nothing is recorded.
+            let request = self.requests.waiting.remove(at)?;
+            self.conclude(request);
+        }
+        None
+    }
+
+    /// The user answered the prompt on screen, or it went away.
+    pub(super) fn permission_answered(&mut self, allow: Option<bool>) -> io::Result<()> {
+        let mut request = (self.requests.asking.take()).ok_or(io::ErrorKind::InvalidData)?;
+        let prompt = (request.prompts.pop_front()).ok_or(io::ErrorKind::InvalidData)?;
+        match allow {
+            Some(allow) => {
+                let decision = (self.start.permissions).answer(self.start.uid, &prompt, allow);
+                self.record(&prompt.permissions, decision);
+            }
+            None => request.prompts.clear(),
+        }
+        if request.prompts.is_empty() {
+            self.conclude(request);
+        } else if self.lives(request.token) {
+            self.requests.waiting.push_front(request);
+        }
+        Ok(())
+    }
+
+    /// An answer that cannot be saved still holds in this session.
+    fn record(&self, names: &[String], decision: Decision) {
+        if let (false, Some(store)) = (names.is_empty(), &self.start.user_choices.store) {
+            let names: Vec<_> = names.iter().map(String::as_str).collect();
+            if let Err(error) = (store.save)(&names, decision) {
+                eprintln!("activity-authority: permission choice not saved: {error}");
+            }
+        }
+    }
+
+    /// What the user allowed in Aether Settings since the session opened.
+    fn refresh_choices(&mut self) {
+        let Some(store) = &self.start.user_choices.store else {
+            return;
+        };
+        let applied = (store.load)()
+            .and_then(|choices| self.start.permissions.apply(self.start.uid, &choices));
+        if let Err(error) = applied {
+            eprintln!("activity-authority: permission choices kept as they were: {error}");
+            self.start.user_choices.store = None;
+        }
+    }
+
+    /// Read the record again only for an answer it could change.
+    pub(super) fn refresh_for(&mut self, permission: &str) {
+        if self.start.permissions.undecided(self.start.uid, permission) {
+            self.refresh_choices();
+        }
+    }
+
+    pub(super) fn notifications_allowed(&mut self) -> bool {
+        self.refresh_for(POST_NOTIFICATIONS);
+        let uid = self.start.uid;
+        (self.start.permissions)
+            .check(Some(POST_NOTIFICATIONS), uid, 0, uid)
+            .is_ok_and(|state| state == PERMISSION_GRANTED)
+    }
+
+    pub(super) fn exact_alarms_allowed(&mut self) -> bool {
+        let uid = self.start.uid;
+        if self.start.permissions.exact_alarms(uid) == Some(false) {
+            self.refresh_choices();
+        }
+        self.start.permissions.exact_alarms(uid) == Some(true)
+    }
+
+    pub(super) fn permission_manager(&mut self, call: &Call<'_>) -> Parcel {
+        let mut reply = Writer::default();
+        match self.own_permission(call) {
+            Ok(answer) => {
+                reply.i32(0).i32(answer);
+            }
+            Err(Refusal::Exception(exception, reason)) => {
+                eprintln!(
+                    "activity-authority: unanswered permissionmgr code={} exception={exception} reason={reason:?}",
+                    call.code
+                );
+                reply.i32(exception).string(&reason).i32(0);
+            }
+        }
+        Parcel::new(reply.bytes, Vec::new())
+    }
+
+    fn own_permission(&mut self, call: &Call<'_>) -> Result<i32, Refusal> {
+        let mut request = Reader::with_objects(call.parcel, call.objects);
+        request
+            .interface(facades::PERMISSION_MANAGER)
+            .map_err(|_| Refusal::Exception(EX_SECURITY, "interface".into()))?;
+        let package = request.nullable_string().map_err(malformed)?;
+        let permission = request.nullable_string().map_err(malformed)?;
+        let default_device = if call.code == CHECK_PERMISSION {
+            let device = request.nullable_string().map_err(malformed)?;
+            device.is_none_or(|device| device == DEFAULT_DEVICE)
+        } else {
+            request.i32().map_err(malformed)? == 0
+        };
+        let user = request.i32().map_err(malformed)?;
+        finish(&request)?;
+        if !default_device || user != 0 || !call.objects.is_empty() {
+            return Err(unanswered("another device or user"));
+        }
+        if package.as_deref() != Some(self.start.bind.package_name.as_str()) {
+            return Err(unanswered("permission of another package"));
+        }
+        let Some(permission) = permission else {
+            return match call.code {
+                CHECK_PERMISSION => Ok(PERMISSION_DENIED),
+                _ => Ok(0),
+            };
+        };
+        self.refresh_for(&permission);
+        let uid = self.start.uid;
+        if call.code == CHECK_PERMISSION {
+            return (self.start.permissions)
+                .check(Some(&permission), uid, 0, uid)
+                .map_err(|_| unanswered("permission check outside the admitted profile"));
+        }
+        Ok(i32::from(
+            self.start.permissions.rationale(uid, &permission),
+        ))
+    }
+}

@@ -271,7 +271,9 @@ pub(super) fn from_path(request: &Path) -> io::Result<AdmittedApp> {
     }
 }
 
-fn external_app(dir: &File, name: &str) -> io::Result<AdmittedApp> {
+/// The APK of a managed installation, checked against its receipt. Neither
+/// proves that the package may execute.
+fn stored_bytes(dir: &File, name: &str) -> io::Result<Vec<u8>> {
     let (record, _) = files::read_object(dir, b"manifest.json", 1024)?;
     let code = files::open_directory(dir, b"package")?;
     let (bytes, _) = files::read_object(&code, b"base.apk", SOURCE_LIMIT as usize)?;
@@ -281,7 +283,20 @@ fn external_app(dir: &File, name: &str) -> io::Result<AdmittedApp> {
             "manifesto .aet inválido ou APK alterado",
         ));
     }
-    let app = external::authenticate(&bytes)?;
+    Ok(bytes)
+}
+
+pub(super) fn stored(name: &str) -> io::Result<(File, Vec<u8>)> {
+    if !package_name(name) || name.len() > 230 {
+        return Err(ErrorKind::InvalidInput.into());
+    }
+    let dir = files::open_directory(&root(&home()?, false)?, format!("{name}.aet").as_bytes())?;
+    let bytes = stored_bytes(&dir, name)?;
+    Ok((dir, bytes))
+}
+
+fn external_app(dir: &File, name: &str) -> io::Result<AdmittedApp> {
+    let app = external::authenticate(&stored_bytes(dir, name)?)?;
     if app.package() != name {
         return Err(ErrorKind::PermissionDenied.into());
     }

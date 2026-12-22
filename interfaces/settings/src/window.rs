@@ -1,0 +1,1195 @@
+//! The window and its controller: sidebar, history, pages and the actions the
+//! user takes in them. All state lives on the main thread. One worker thread
+//! talks to the CLI, so requests are applied in the order they were made.
+use crate::{
+    cli::{Cli, Snapshot},
+    model::*,
+    views::*,
+};
+use dispatch2::DispatchQueue;
+use objc2::{
+    DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send,
+    rc::Retained,
+    runtime::{AnyObject, NSObject, ProtocolObject},
+    sel,
+};
+use objc2_app_kit::*;
+use objc2_foundation::*;
+use std::{
+    cell::{Cell, OnceCell, RefCell},
+    sync::mpsc,
+};
+
+const MARK: &[u8] = include_bytes!("../../../assets/brand/aether-mark.png");
+const EFFECT: &str = "An open app gets new access as soon as it asks again, and loses access when you reopen it. Allowing access doesn't connect your Mac's photos, contacts, camera, microphone, location or notifications yet.";
+
+const SEPARATE: &str = "This copy of Aether Settings saves your choices, but the apps installed on this Mac open with another Aether build. They follow the choices once that build is updated.";
+
+/// Tags of the choice menu.
+const UNSET: isize = 0;
+const ALLOW: isize = 1;
+const DENY: isize = 2;
+const DISPLAY_ONLY: isize = -1;
+
+enum Job {
+    Load,
+    Decide {
+        package: String,
+        permissions: Vec<String>,
+        decision: Option<Decision>,
+    },
+}
+
+enum Answer {
+    Loaded(Result<Snapshot, String>),
+    Refused(String),
+}
+
+enum Content {
+    Loading,
+    Failed(String),
+    Ready(Snapshot),
+}
+
+/// What a control on the current page refers to, by tag.
+enum Target {
+    Open(Page),
+    Choice { package: String, category: Category },
+}
+
+/// Views created once, when the application finishes launching.
+struct Parts {
+    window: Retained<NSWindow>,
+    sidebar: Retained<NSTableView>,
+    search: Retained<NSSearchField>,
+    scroll: Retained<NSScrollView>,
+    arrows: [Retained<NSToolbarItem>; 2],
+}
+
+pub struct State {
+    jobs: mpsc::Sender<Job>,
+    parts: OnceCell<Parts>,
+    content: RefCell<Content>,
+    history: RefCell<History>,
+    rows: RefCell<Vec<Row>>,
+    targets: RefCell<Vec<Target>>,
+    /// The page on screen, to keep its scroll position when it is redrawn.
+    shown: RefCell<Option<Page>>,
+    /// Set while the code, not the user, moves the sidebar selection.
+    syncing: Cell<bool>,
+}
+
+thread_local! {
+    static CONTROLLER: OnceCell<Retained<Controller>> = const { OnceCell::new() };
+}
+
+const BACK: &str = "back";
+const FORWARD: &str = "forward";
+
+define_class!(
+    // SAFETY: NSObject has no subclassing requirements. Controller has no Drop.
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = State]
+    pub struct Controller;
+
+    // SAFETY: NSObjectProtocol has no safety requirements.
+    unsafe impl NSObjectProtocol for Controller {}
+
+    // SAFETY: every signature below matches its declaration in AppKit.
+    unsafe impl NSApplicationDelegate for Controller {
+        #[unsafe(method(applicationDidFinishLaunching:))]
+        fn finished_launching(&self, _: &NSNotification) {
+            self.launch();
+        }
+
+        #[unsafe(method(applicationDidBecomeActive:))]
+        fn became_active(&self, _: &NSNotification) {
+            // The record or the installed apps may have changed meanwhile. The
+            // first reading is already under way.
+            if !matches!(*self.ivars().content.borrow(), Content::Loading) {
+                self.request(Job::Load);
+            }
+        }
+
+        #[unsafe(method(applicationShouldTerminateAfterLastWindowClosed:))]
+        fn quits_with_window(&self, _: &NSApplication) -> bool {
+            true
+        }
+
+        #[unsafe(method(application:openURLs:))]
+        fn open_urls(&self, _: &NSApplication, urls: &NSArray<NSURL>) {
+            let page = urls
+                .iter()
+                .filter_map(|url| link(&url.absoluteString()?.to_string()))
+                .last();
+            if let Some(page) = page {
+                self.visit(page);
+            }
+        }
+    }
+
+    // SAFETY: as above.
+    unsafe impl NSControlTextEditingDelegate for Controller {
+        #[unsafe(method(controlTextDidChange:))]
+        fn search_changed(&self, _: &NSNotification) {
+            self.fill_sidebar();
+        }
+    }
+
+    // SAFETY: as above.
+    unsafe impl NSTextFieldDelegate for Controller {}
+    // SAFETY: as above.
+    unsafe impl NSSearchFieldDelegate for Controller {}
+
+    // SAFETY: as above.
+    unsafe impl NSTableViewDataSource for Controller {
+        #[unsafe(method(numberOfRowsInTableView:))]
+        fn row_count(&self, _: &NSTableView) -> isize {
+            self.ivars().rows.borrow().len() as isize
+        }
+    }
+
+    // SAFETY: as above.
+    unsafe impl NSTableViewDelegate for Controller {
+        #[unsafe(method_id(tableView:viewForTableColumn:row:))]
+        fn row_view(
+            &self,
+            _: &NSTableView,
+            _: Option<&NSTableColumn>,
+            row: isize,
+        ) -> Option<Retained<NSView>> {
+            self.row(row).and_then(|row| self.sidebar_cell(row))
+        }
+
+        #[unsafe(method_id(tableView:rowViewForRow:))]
+        fn row_background(&self, _: &NSTableView, _: isize) -> Option<Retained<NSTableRowView>> {
+            Some(Retained::into_super(SidebarRow::new(self.mtm())))
+        }
+
+        #[unsafe(method(tableView:heightOfRow:))]
+        fn row_height(&self, _: &NSTableView, row: isize) -> f64 {
+            match self.row(row) {
+                Some(Row::Identity) => 44.0,
+                Some(Row::Gap) => 11.0,
+                _ => 29.0,
+            }
+        }
+
+        #[unsafe(method(tableView:shouldSelectRow:))]
+        fn row_selectable(&self, _: &NSTableView, row: isize) -> bool {
+            matches!(self.row(row), Some(Row::Page(_)))
+        }
+
+        #[unsafe(method(tableViewSelectionDidChange:))]
+        fn selection_changed(&self, _: &NSNotification) {
+            if self.ivars().syncing.get() {
+                return;
+            }
+            let selected = self.parts().sidebar.selectedRow();
+            if let Some(Row::Page(page)) = self.row(selected) {
+                self.visit(page);
+            }
+        }
+    }
+
+    // SAFETY: as above.
+    unsafe impl NSToolbarDelegate for Controller {
+        #[unsafe(method_id(toolbar:itemForItemIdentifier:willBeInsertedIntoToolbar:))]
+        fn toolbar_item(
+            &self,
+            _: &NSToolbar,
+            identifier: &NSToolbarItemIdentifier,
+            _: bool,
+        ) -> Option<Retained<NSToolbarItem>> {
+            let arrows = &self.parts().arrows;
+            arrows
+                .iter()
+                .find(|item| &*item.itemIdentifier() == identifier)
+                .cloned()
+        }
+
+        #[unsafe(method_id(toolbarDefaultItemIdentifiers:))]
+        fn default_items(&self, _: &NSToolbar) -> Retained<NSArray<NSToolbarItemIdentifier>> {
+            toolbar_items()
+        }
+
+        #[unsafe(method_id(toolbarAllowedItemIdentifiers:))]
+        fn allowed_items(&self, _: &NSToolbar) -> Retained<NSArray<NSToolbarItemIdentifier>> {
+            toolbar_items()
+        }
+    }
+
+    impl Controller {
+        #[unsafe(method(goBack:))]
+        fn go_back(&self, _: Option<&AnyObject>) {
+            self.go(false);
+        }
+
+        #[unsafe(method(goForward:))]
+        fn go_forward(&self, _: Option<&AnyObject>) {
+            self.go(true);
+        }
+
+        #[unsafe(method(find:))]
+        fn find(&self, _: Option<&AnyObject>) {
+            let parts = self.parts();
+            parts.window.makeFirstResponder(Some(&parts.search));
+        }
+
+        #[unsafe(method(openRow:))]
+        fn open_row(&self, sender: &NSButton) {
+            let page = match self.ivars().targets.borrow().get(sender.tag() as usize) {
+                Some(Target::Open(page)) => page.clone(),
+                _ => return,
+            };
+            self.visit(page);
+        }
+
+        #[unsafe(method(choose:))]
+        fn choose(&self, sender: &NSPopUpButton) {
+            self.record(sender);
+        }
+    }
+);
+
+fn toolbar_items() -> Retained<NSArray<NSToolbarItemIdentifier>> {
+    // SAFETY: a constant exported by AppKit.
+    let separator = unsafe { NSToolbarSidebarTrackingSeparatorItemIdentifier };
+    NSArray::from_slice(&[separator, ns_string!(BACK), ns_string!(FORWARD)])
+}
+
+fn size_text(bytes: u64) -> String {
+    format!("{:.1} MB", bytes as f64 / 1e6)
+}
+
+fn choice_text(choice: Choice, category: Category) -> &'static str {
+    match choice {
+        Choice::Unset => "Not set",
+        Choice::Allow if category == Category::Photos => "Allow all",
+        Choice::Allow => "Allow",
+        Choice::Deny => "Don't allow",
+        Choice::Mixed => "Mixed",
+    }
+}
+
+impl Controller {
+    fn new(cli: Cli, mtm: MainThreadMarker) -> Retained<Self> {
+        let (jobs, queue) = mpsc::channel();
+        std::thread::spawn(move || work(&cli, &queue));
+        let this = Self::alloc(mtm).set_ivars(State {
+            jobs,
+            parts: OnceCell::new(),
+            content: RefCell::new(Content::Loading),
+            history: RefCell::new(History::new(Page::Section(Section::Privacy))),
+            rows: RefCell::default(),
+            targets: RefCell::default(),
+            shown: RefCell::default(),
+            syncing: Cell::new(false),
+        });
+        // SAFETY: NSObject's initializer.
+        unsafe { msg_send![super(this), init] }
+    }
+
+    fn parts(&self) -> &Parts {
+        self.ivars().parts.get().expect("the window exists")
+    }
+
+    fn request(&self, job: Job) {
+        // The worker only ends with the process.
+        let _ = self.ivars().jobs.send(job);
+    }
+
+    fn launch(&self) {
+        let mtm = self.mtm();
+        // SAFETY: the window is not released by closing, it is owned here.
+        let window = unsafe {
+            let window = NSWindow::initWithContentRect_styleMask_backing_defer(
+                NSWindow::alloc(mtm),
+                frame(920.0, 640.0),
+                NSWindowStyleMask::Titled
+                    | NSWindowStyleMask::Closable
+                    | NSWindowStyleMask::Miniaturizable
+                    | NSWindowStyleMask::Resizable
+                    | NSWindowStyleMask::FullSizeContentView,
+                NSBackingStoreType::Buffered,
+                false,
+            );
+            window.setReleasedWhenClosed(false);
+            window
+        };
+        window.setToolbarStyle(NSWindowToolbarStyle::Unified);
+        window.setBackgroundColor(Some(&page_color()));
+
+        let search = NSSearchField::new(mtm);
+        search.setPlaceholderString(Some(ns_string!("Search")));
+        // SAFETY: the controller outlives the field, which refers to it weakly.
+        unsafe { search.setDelegate(Some(ProtocolObject::from_ref(self))) };
+        let sidebar = self.sidebar_table();
+        let scroll = NSScrollView::new(mtm);
+        scroll.setHasVerticalScroller(true);
+        scroll.setAutohidesScrollers(true);
+        scroll.setDrawsBackground(false);
+
+        let split = NSSplitViewController::new(mtm);
+        let side = NSViewController::new(mtm);
+        side.setView(&self.sidebar_pane(&search, &sidebar));
+        let side = NSSplitViewItem::sidebarWithViewController(&side);
+        side.setMinimumThickness(228.0);
+        side.setMaximumThickness(228.0);
+        side.setCanCollapse(false);
+        split.addSplitViewItem(&side);
+        let detail = NSViewController::new(mtm);
+        detail.setView(&scroll);
+        let detail = NSSplitViewItem::splitViewItemWithViewController(&detail);
+        detail.setMinimumThickness(PAGE_WIDTH + 60.0);
+        split.addSplitViewItem(&detail);
+
+        let arrow = |identifier: &'static str, image, title, action| {
+            let item = NSToolbarItem::initWithItemIdentifier(
+                NSToolbarItem::alloc(mtm),
+                &NSString::from_str(identifier),
+            );
+            item.setImage(symbol(image, 13.0).as_deref());
+            item.setLabel(&NSString::from_str(title));
+            item.setToolTip(Some(&NSString::from_str(title)));
+            item.setNavigational(true);
+            item.setBordered(true);
+            item.setAutovalidates(false);
+            // SAFETY: the controller implements both actions and outlives the
+            // item.
+            unsafe {
+                item.setTarget(Some(self));
+                item.setAction(Some(action));
+            }
+            item
+        };
+        let arrows = [
+            arrow(BACK, "chevron.left", "Back", sel!(goBack:)),
+            arrow(FORWARD, "chevron.right", "Forward", sel!(goForward:)),
+        ];
+        let set = self.ivars().parts.set(Parts {
+            window: window.clone(),
+            sidebar,
+            search,
+            scroll,
+            arrows,
+        });
+        assert!(set.is_ok(), "launched once");
+
+        let toolbar = NSToolbar::initWithIdentifier(NSToolbar::alloc(mtm), ns_string!("main"));
+        toolbar.setDelegate(Some(ProtocolObject::from_ref(self)));
+        toolbar.setDisplayMode(NSToolbarDisplayMode::IconOnly);
+        window.setToolbar(Some(&toolbar));
+        window.setContentViewController(Some(&split));
+        window.setContentSize(NSSize::new(920.0, 640.0));
+        window.setContentMinSize(NSSize::new(900.0, 420.0));
+        window.center();
+        self.fill_sidebar();
+        self.show();
+        self.request(Job::Load);
+        window.makeKeyAndOrderFront(None);
+    }
+
+    fn sidebar_table(&self) -> Retained<NSTableView> {
+        let mtm = self.mtm();
+        let table = NSTableView::new(mtm);
+        let column =
+            NSTableColumn::initWithIdentifier(NSTableColumn::alloc(mtm), ns_string!("page"));
+        table.addTableColumn(&column);
+        table.setHeaderView(None);
+        table.setStyle(NSTableViewStyle::FullWidth);
+        table.setBackgroundColor(&NSColor::clearColor());
+        table.setIntercellSpacing(NSSize::ZERO);
+        table.setColumnAutoresizingStyle(
+            NSTableViewColumnAutoresizingStyle::LastColumnOnlyAutoresizingStyle,
+        );
+        table.setAllowsEmptySelection(true);
+        table.setAccessibilityLabel(Some(ns_string!("Sections")));
+        // SAFETY: the controller outlives the table, which refers to it weakly.
+        unsafe {
+            table.setDataSource(Some(ProtocolObject::from_ref(self)));
+            table.setDelegate(Some(ProtocolObject::from_ref(self)));
+        }
+        table
+    }
+
+    fn sidebar_pane(&self, search: &NSSearchField, table: &NSTableView) -> Retained<NSView> {
+        let mtm = self.mtm();
+        let pane = NSView::new(mtm);
+        let scroll = NSScrollView::new(mtm);
+        scroll.setDocumentView(Some(table));
+        scroll.setDrawsBackground(false);
+        scroll.setHasVerticalScroller(true);
+        scroll.setAutohidesScrollers(true);
+        scroll.setAutomaticallyAdjustsContentInsets(false);
+        for view in [search as &NSView, &scroll] {
+            view.setTranslatesAutoresizingMaskIntoConstraints(false);
+            pane.addSubview(view);
+        }
+        let top = pane.safeAreaLayoutGuide().topAnchor();
+        activate(&[
+            search
+                .leadingAnchor()
+                .constraintEqualToAnchor_constant(&pane.leadingAnchor(), 12.0),
+            search
+                .trailingAnchor()
+                .constraintEqualToAnchor_constant(&pane.trailingAnchor(), -12.0),
+            search
+                .topAnchor()
+                .constraintEqualToAnchor_constant(&top, 2.0),
+            scroll
+                .topAnchor()
+                .constraintEqualToAnchor_constant(&search.bottomAnchor(), 10.0),
+            scroll
+                .leadingAnchor()
+                .constraintEqualToAnchor(&pane.leadingAnchor()),
+            scroll
+                .trailingAnchor()
+                .constraintEqualToAnchor(&pane.trailingAnchor()),
+            scroll
+                .bottomAnchor()
+                .constraintEqualToAnchor(&pane.bottomAnchor()),
+        ]);
+        pane
+    }
+
+    fn row(&self, row: isize) -> Option<Row> {
+        let row = usize::try_from(row).ok()?;
+        self.ivars().rows.borrow().get(row).cloned()
+    }
+
+    fn sidebar_cell(&self, row: Row) -> Option<Retained<NSView>> {
+        let mtm = self.mtm();
+        let cell = NSTableCellView::new(mtm);
+        let line = stack(false, 8.0, mtm);
+        match row {
+            Row::Gap => return None,
+            Row::NoResults => {
+                line.addArrangedSubview(&label("No Results", 13.0, false, Tone::Secondary, mtm));
+            }
+            Row::Identity => {
+                line.setSpacing(10.0);
+                line.addArrangedSubview(&picture(Some(MARK), 32.0, mtm));
+                let text = stack(true, 0.0, mtm);
+                text.addArrangedSubview(&label("Aether", 13.0, true, Tone::Primary, mtm));
+                text.addArrangedSubview(&label(
+                    "Android 15 runtime",
+                    11.0,
+                    false,
+                    Tone::Secondary,
+                    mtm,
+                ));
+                line.addArrangedSubview(&text);
+            }
+            Row::Page(page) => {
+                let title = self.title(&page);
+                let mut dimmed = false;
+                match &page {
+                    Page::App(package) => {
+                        let content = self.ivars().content.borrow();
+                        let icon = content.app(package).and_then(|app| app.icon.as_deref());
+                        line.addArrangedSubview(&picture(icon, 20.0, mtm));
+                    }
+                    Page::Section(section) => {
+                        line.addArrangedSubview(&tile(&section.look(), 20.0, mtm));
+                        dimmed = section.unavailable().is_some();
+                    }
+                    Page::Category(category) => {
+                        line.addArrangedSubview(&tile(&category.look(), 20.0, mtm));
+                    }
+                }
+                let text = label(&title, 13.0, false, Tone::Primary, mtm);
+                if dimmed {
+                    // Not a color: AppKit replaces it as the selection moves.
+                    text.setAlphaValue(0.5);
+                }
+                line.addArrangedSubview(&text);
+                // SAFETY: the cell and the field share the same lifetime. The
+                // outlet lets AppKit turn the text white when selected.
+                unsafe { cell.setTextField(Some(&text)) };
+            }
+        }
+        fill(&cell, &line, 18.0, 0.0);
+        Some(Retained::into_super(cell))
+    }
+
+    fn title(&self, page: &Page) -> String {
+        match page {
+            Page::Section(section) => section.look().title.into(),
+            Page::Category(category) => category.look().title.into(),
+            Page::App(package) => {
+                let content = self.ivars().content.borrow();
+                content
+                    .app(package)
+                    .map_or(package.as_str(), App::name)
+                    .into()
+            }
+        }
+    }
+
+    fn fill_sidebar(&self) {
+        let parts = self.parts();
+        let query = parts.search.stringValue().to_string();
+        let rows = sidebar(&query, self.ivars().content.borrow().apps());
+        self.ivars().rows.replace(rows);
+        self.ivars().syncing.set(true);
+        parts.sidebar.reloadData();
+        self.ivars().syncing.set(false);
+        self.sync_selection();
+    }
+
+    /// Select the entry of the page on screen, if the sidebar has it.
+    fn sync_selection(&self) {
+        let ivars = self.ivars();
+        let page = ivars.history.borrow().current().clone();
+        let find = |wanted: Page| {
+            let wanted = Row::Page(wanted);
+            ivars.rows.borrow().iter().position(|row| *row == wanted)
+        };
+        let section = Page::Section(page.section());
+        let found = find(page).or_else(|| find(section));
+        ivars.syncing.set(true);
+        let table = &self.parts().sidebar;
+        match found {
+            Some(row) => {
+                table.selectRowIndexes_byExtendingSelection(
+                    &NSIndexSet::indexSetWithIndex(row),
+                    false,
+                );
+            }
+            // SAFETY: no sender is needed.
+            None => unsafe { table.deselectAll(None) },
+        }
+        ivars.syncing.set(false);
+    }
+
+    fn visit(&self, page: Page) {
+        // A link can arrive before the window exists.
+        self.ivars().history.borrow_mut().visit(page);
+        if self.ivars().parts.get().is_some() {
+            self.show();
+        }
+    }
+
+    fn go(&self, forward: bool) {
+        if self.ivars().history.borrow_mut().go(forward) {
+            self.show();
+        }
+    }
+
+    /// Build the current page again.
+    fn show(&self) {
+        let ivars = self.ivars();
+        let parts = self.parts();
+        let page = ivars.history.borrow().current().clone();
+        parts
+            .window
+            .setTitle(&NSString::from_str(&self.title(&page)));
+        for (item, forward) in parts.arrows.iter().zip([false, true]) {
+            item.setEnabled(ivars.history.borrow().can_go(forward));
+        }
+        self.sync_selection();
+
+        ivars.targets.borrow_mut().clear();
+        let mtm = self.mtm();
+        let body = stack(true, 0.0, mtm);
+        body.setAlignment(NSLayoutAttribute::CenterX);
+        for (view, space) in self.page(&page) {
+            body.addArrangedSubview(&view);
+            body.setCustomSpacing_afterView(space, &view);
+        }
+        let document = Flipped::new(mtm);
+        document.setTranslatesAutoresizingMaskIntoConstraints(false);
+        body.setTranslatesAutoresizingMaskIntoConstraints(false);
+        document.addSubview(&body);
+        let clip = parts.scroll.contentView();
+        let position = clip.bounds().origin;
+        parts.scroll.setDocumentView(Some(&document));
+        activate(&[
+            document
+                .widthAnchor()
+                .constraintEqualToAnchor(&clip.widthAnchor()),
+            document
+                .leadingAnchor()
+                .constraintEqualToAnchor(&clip.leadingAnchor()),
+            document
+                .topAnchor()
+                .constraintEqualToAnchor(&clip.topAnchor()),
+            body.centerXAnchor()
+                .constraintEqualToAnchor(&document.centerXAnchor()),
+            body.widthAnchor().constraintEqualToConstant(PAGE_WIDTH),
+            body.topAnchor()
+                .constraintEqualToAnchor_constant(&document.topAnchor(), 24.0),
+            body.bottomAnchor()
+                .constraintEqualToAnchor_constant(&document.bottomAnchor(), -24.0),
+        ]);
+        parts.scroll.layoutSubtreeIfNeeded();
+        let same = ivars.shown.replace(Some(page.clone())) == Some(page);
+        let top = NSPoint::new(0.0, -parts.scroll.contentInsets().top);
+        clip.scrollToPoint(if same { position } else { top });
+        parts.scroll.reflectScrolledClipView(&clip);
+    }
+
+    /// The views of a page, each with the space below it.
+    fn page(&self, page: &Page) -> Vec<(Retained<NSView>, f64)> {
+        let mtm = self.mtm();
+        if let Page::Section(section) = page
+            && let Some(reason) = section.unavailable()
+        {
+            let mut views = self.header(&section.look(), "Not available yet");
+            views.push((self.text(reason, 12.0), 0.0));
+            return views;
+        }
+        let content = self.ivars().content.borrow();
+        let snapshot = match &*content {
+            Content::Ready(snapshot) => snapshot,
+            Content::Loading => {
+                return vec![(self.text("Reading installed apps…", 13.0), 0.0)];
+            }
+            Content::Failed(error) => {
+                return vec![
+                    (
+                        Retained::into_super(Retained::into_super(label(
+                            "Aether could not read the installed apps",
+                            15.0,
+                            true,
+                            Tone::Primary,
+                            mtm,
+                        ))),
+                        6.0,
+                    ),
+                    (self.text(error, 12.0), 0.0),
+                ];
+            }
+        };
+        let apps = &snapshot.apps;
+        match page {
+            Page::Section(Section::Notifications) => {
+                self.category_page(Category::Notifications, apps)
+            }
+            Page::Category(category) => self.category_page(*category, apps),
+            Page::Section(Section::Apps) => self.apps_page(apps),
+            Page::Section(Section::Storage) => self.storage_page(apps),
+            Page::Section(Section::About) => self.about_page(snapshot),
+            Page::Section(_) => self.privacy_page(apps),
+            Page::App(package) => match apps.iter().find(|app| app.package == *package) {
+                Some(app) => self.app_page(app),
+                None => vec![(
+                    self.text(&format!("{package} is not installed in Aether."), 13.0),
+                    0.0,
+                )],
+            },
+        }
+    }
+
+    fn text(&self, text: &str, points: f64) -> Retained<NSView> {
+        let view = paragraph(text, points, 460.0, true, self.mtm());
+        Retained::into_super(Retained::into_super(view))
+    }
+
+    fn header(&self, look: &Look, description: &str) -> Vec<(Retained<NSView>, f64)> {
+        let mtm = self.mtm();
+        let title = label(look.title, 15.0, true, Tone::Primary, mtm);
+        vec![
+            (tile(look, 48.0, mtm), 12.0),
+            (Retained::into_super(Retained::into_super(title)), 6.0),
+            (self.text(description, 12.0), 20.0),
+        ]
+    }
+
+    fn effect(&self) -> (Retained<NSView>, f64) {
+        let mtm = self.mtm();
+        // `bundle.sh` marks a bundle of a linked worktree. The launchers of the
+        // installed apps run the command of the main checkout instead.
+        let separate = NSBundle::mainBundle()
+            .objectForInfoDictionaryKey(ns_string!("AetherSeparateBuild"))
+            .is_some();
+        let (symbol, color, title, text) = if separate {
+            (
+                "exclamationmark.triangle.fill",
+                0xFF9500,
+                "Not in effect yet",
+                SEPARATE,
+            )
+        } else {
+            (
+                "info.circle.fill",
+                0x007AFF,
+                "Open apps keep what they already have",
+                EFFECT,
+            )
+        };
+        let look = Look {
+            title: "",
+            symbol,
+            color,
+        };
+        let details = [text.to_owned()];
+        let row = row(Some(&tile(&look, 28.0, mtm)), title, &details, None, mtm);
+        (card(&[row], mtm), 20.0)
+    }
+
+    fn target(&self, target: Target) -> isize {
+        let mut targets = self.ivars().targets.borrow_mut();
+        targets.push(target);
+        targets.len() as isize - 1
+    }
+
+    fn open(&self, row: Retained<NSView>, title: &str, page: Page) -> Retained<NSView> {
+        let tag = self.target(Target::Open(page));
+        pressable(row, title, self, sel!(openRow:), tag, self.mtm())
+    }
+
+    fn privacy_page(&self, apps: &[App]) -> Vec<(Retained<NSView>, f64)> {
+        let mtm = self.mtm();
+        let mut views = self.header(
+            &Section::Privacy.look(),
+            "What the Android apps installed in Aether ask for, by kind of data.",
+        );
+        views.push(self.effect());
+        let rows: Vec<_> = Category::ALL
+            .into_iter()
+            .filter_map(|category| {
+                let count = apps
+                    .iter()
+                    .filter(|app| app.choice(category).is_some())
+                    .count();
+                let value = match count {
+                    0 if category == Category::Other => return None,
+                    0 => "None".to_owned(),
+                    1 => "1 app".to_owned(),
+                    count => format!("{count} apps"),
+                };
+                let look = category.look();
+                let line = row(
+                    Some(&tile(&look, 24.0, mtm)),
+                    look.title,
+                    &[],
+                    Some(&chevron(&value, mtm)),
+                    mtm,
+                );
+                let title = format!("{}, {value}", look.title);
+                Some(self.open(line, &title, Page::Category(category)))
+            })
+            .collect();
+        views.push((card(&rows, mtm), 20.0));
+        views.extend(self.unreadable(apps));
+        views
+    }
+
+    /// An app that could not be examined is not one that asks for nothing.
+    fn unreadable(&self, apps: &[App]) -> Option<(Retained<NSView>, f64)> {
+        let rows: Vec<_> = apps
+            .iter()
+            .filter_map(|app| {
+                let error = app.permissions.as_ref().err()?;
+                Some(row(
+                    Some(&picture(app.icon.as_deref(), 28.0, self.mtm())),
+                    app.name(),
+                    &[format!("Permissions unavailable: {error}")],
+                    None,
+                    self.mtm(),
+                ))
+            })
+            .collect();
+        (!rows.is_empty()).then(|| (card(&rows, self.mtm()), 0.0))
+    }
+
+    fn category_page(&self, category: Category, apps: &[App]) -> Vec<(Retained<NSView>, f64)> {
+        let mtm = self.mtm();
+        let description = format!(
+            "Android apps that ask to {}. Choose what each app can do.",
+            category.purpose()
+        );
+        let mut views = self.header(&category.look(), &description);
+        let rows: Vec<_> = apps
+            .iter()
+            .filter_map(|app| {
+                let choice = app.choice(category)?;
+                Some(row(
+                    Some(&picture(app.icon.as_deref(), 28.0, mtm)),
+                    app.name(),
+                    &[app.summary(category)],
+                    Some(&self.menu(app, category, choice)),
+                    mtm,
+                ))
+            })
+            .collect();
+        if rows.is_empty() {
+            views.push((self.text("No installed app asks for this.", 13.0), 20.0));
+        } else {
+            views.push(self.effect());
+            views.push((card(&rows, mtm), 20.0));
+        }
+        let switch = NSSwitch::new(mtm);
+        switch.setEnabled(false);
+        switch.setAccessibilityLabel(Some(ns_string!(
+            "Ask the first time an app requests access"
+        )));
+        let ask = row(
+            None,
+            "Ask the first time an app requests access",
+            &["Not available yet. Aether does not show permission requests.".into()],
+            Some(&switch),
+            mtm,
+        );
+        views.push((card(&[ask], mtm), 20.0));
+        views.extend(self.unreadable(apps));
+        views
+    }
+
+    fn menu(&self, app: &App, category: Category, choice: Choice) -> Retained<NSView> {
+        let mtm = self.mtm();
+        let button = NSPopUpButton::initWithFrame_pullsDown(
+            NSPopUpButton::alloc(mtm),
+            frame(130.0, 24.0),
+            false,
+        );
+        button.setBordered(false);
+        button.setAutoenablesItems(false);
+        let add = |title: &str, tag: isize, enabled: bool| {
+            button.addItemWithTitle(&NSString::from_str(title));
+            if let Some(item) = button.lastItem() {
+                item.setTag(tag);
+                item.setEnabled(enabled);
+            }
+        };
+        if choice == Choice::Mixed {
+            add(choice_text(choice, category), DISPLAY_ONLY, false);
+        }
+        add(choice_text(Choice::Unset, category), UNSET, true);
+        add(choice_text(Choice::Allow, category), ALLOW, true);
+        if category == Category::Photos {
+            add("Limited access (not available yet)", DISPLAY_ONLY, false);
+        }
+        add(choice_text(Choice::Deny, category), DENY, true);
+        button.selectItemWithTag(match choice {
+            Choice::Unset => UNSET,
+            Choice::Allow => ALLOW,
+            Choice::Deny => DENY,
+            Choice::Mixed => DISPLAY_ONLY,
+        });
+        button.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
+        button.setAccessibilityLabel(Some(&NSString::from_str(&format!(
+            "{} for {}",
+            category.look().title,
+            app.name()
+        ))));
+        button.setTag(self.target(Target::Choice {
+            package: app.package.clone(),
+            category,
+        }));
+        // SAFETY: the controller implements the action and outlives the button.
+        unsafe {
+            button.setTarget(Some(self));
+            button.setAction(Some(sel!(choose:)));
+        }
+        size(&button, 130.0, 24.0);
+        Retained::into_super(Retained::into_super(Retained::into_super(button)))
+    }
+
+    fn record(&self, sender: &NSPopUpButton) {
+        let decision = match sender.selectedTag() {
+            UNSET => None,
+            ALLOW => Some(Decision::Allow),
+            DENY => Some(Decision::Deny),
+            _ => return,
+        };
+        let ivars = self.ivars();
+        let job = {
+            let targets = ivars.targets.borrow();
+            let Some(Target::Choice { package, category }) = targets.get(sender.tag() as usize)
+            else {
+                return;
+            };
+            let content = ivars.content.borrow();
+            let Some(app) = content.app(package) else {
+                return;
+            };
+            Job::Decide {
+                package: package.clone(),
+                permissions: app.affected(*category, decision),
+                decision,
+            }
+        };
+        // The page is drawn again from what the CLI reads back, never from
+        // what was asked.
+        sender.setEnabled(false);
+        self.request(job);
+    }
+
+    fn apps_page(&self, apps: &[App]) -> Vec<(Retained<NSView>, f64)> {
+        let mtm = self.mtm();
+        let mut views = self.header(
+            &Section::Apps.look(),
+            "Android apps installed on this Mac with Aether.",
+        );
+        let rows: Vec<_> = apps
+            .iter()
+            .map(|app| {
+                let line = row(
+                    Some(&picture(app.icon.as_deref(), 28.0, mtm)),
+                    app.name(),
+                    std::slice::from_ref(&app.package),
+                    Some(&chevron(app.version.as_deref().unwrap_or(""), mtm)),
+                    mtm,
+                );
+                self.open(line, app.name(), Page::App(app.package.clone()))
+            })
+            .collect();
+        views.push(if rows.is_empty() {
+            (self.text("No app is installed.", 13.0), 0.0)
+        } else {
+            (card(&rows, mtm), 0.0)
+        });
+        views
+    }
+
+    fn app_page(&self, app: &App) -> Vec<(Retained<NSView>, f64)> {
+        let mtm = self.mtm();
+        let title = label(app.name(), 15.0, true, Tone::Primary, mtm);
+        let mut views = vec![
+            (picture(app.icon.as_deref(), 64.0, mtm), 10.0),
+            (Retained::into_super(Retained::into_super(title)), 4.0),
+            (self.text(&app.package, 12.0), 20.0),
+        ];
+        match &app.permissions {
+            Err(error) => views.push((
+                self.text(&format!("Permissions unavailable: {error}"), 12.0),
+                20.0,
+            )),
+            Ok(permissions) if permissions.is_empty() => views.push((
+                self.text("This app does not ask for any permission.", 12.0),
+                20.0,
+            )),
+            Ok(_) => {
+                let rows: Vec<_> = app
+                    .categories()
+                    .into_iter()
+                    .filter_map(|category| {
+                        Some(row(
+                            Some(&tile(&category.look(), 24.0, mtm)),
+                            category.look().title,
+                            &[app.summary(category)],
+                            Some(&self.menu(app, category, app.choice(category)?)),
+                            mtm,
+                        ))
+                    })
+                    .collect();
+                views.push(self.effect());
+                views.push((card(&rows, mtm), 20.0));
+            }
+        }
+        let facts = [
+            ("Version", app.version.clone()),
+            (
+                "Built for",
+                app.target_sdk
+                    .as_ref()
+                    .map(|sdk| format!("Android API {sdk}")),
+            ),
+            ("App package", app.apk_size.map(size_text)),
+        ];
+        views.push((self.facts(facts), 0.0));
+        views
+    }
+
+    fn facts<const N: usize>(&self, facts: [(&str, Option<String>); N]) -> Retained<NSView> {
+        let mtm = self.mtm();
+        let rows: Vec<_> = facts
+            .into_iter()
+            .map(|(name, value)| {
+                let value = value.as_deref().unwrap_or("Unknown");
+                let value = label(value, 13.0, false, Tone::Secondary, mtm);
+                value.setSelectable(true);
+                row(None, name, &[], Some(&value), mtm)
+            })
+            .collect();
+        card(&rows, mtm)
+    }
+
+    fn storage_page(&self, apps: &[App]) -> Vec<(Retained<NSView>, f64)> {
+        let mtm = self.mtm();
+        let mut views = self.header(
+            &Section::Storage.look(),
+            "Size of each installed app package. The space used by app data is not available yet.",
+        );
+        let mut apps: Vec<_> = apps.iter().collect();
+        apps.sort_by_key(|app| std::cmp::Reverse(app.apk_size));
+        let rows: Vec<_> = apps
+            .into_iter()
+            .map(|app| {
+                let size = app.apk_size.map_or("Unknown".into(), size_text);
+                row(
+                    Some(&picture(app.icon.as_deref(), 28.0, mtm)),
+                    app.name(),
+                    &[],
+                    Some(&label(&size, 13.0, false, Tone::Secondary, mtm)),
+                    mtm,
+                )
+            })
+            .collect();
+        views.push(if rows.is_empty() {
+            (self.text("No app is installed.", 13.0), 0.0)
+        } else {
+            (card(&rows, mtm), 0.0)
+        });
+        views
+    }
+
+    fn about_page(&self, snapshot: &Snapshot) -> Vec<(Retained<NSView>, f64)> {
+        let mtm = self.mtm();
+        let title = label("Aether", 15.0, true, Tone::Primary, mtm);
+        let mac = NSProcessInfo::processInfo().operatingSystemVersionString();
+        let facts = [
+            ("Aether", Some(snapshot.version.clone())),
+            (
+                "Android reference",
+                Some("15 (API 35, android-15.0.0_r1)".into()),
+            ),
+            ("macOS", Some(mac.to_string())),
+            ("Installed apps", Some(snapshot.apps.len().to_string())),
+        ];
+        vec![
+            (picture(Some(MARK), 64.0, mtm), 10.0),
+            (Retained::into_super(Retained::into_super(title)), 4.0),
+            (self.text("Runs Android apps on the Mac.", 12.0), 20.0),
+            (self.facts(facts), 0.0),
+        ]
+    }
+
+    fn answered(&self, answer: Answer) {
+        match answer {
+            Answer::Loaded(result) => {
+                let content = match result {
+                    Ok(snapshot) => Content::Ready(snapshot),
+                    Err(error) => Content::Failed(error),
+                };
+                self.ivars().content.replace(content);
+                self.fill_sidebar();
+                self.show();
+            }
+            Answer::Refused(error) => {
+                let alert = NSAlert::new(self.mtm());
+                alert.setMessageText(ns_string!("The choice was not saved"));
+                alert.setInformativeText(&NSString::from_str(&error));
+                alert.beginSheetModalForWindow_completionHandler(&self.parts().window, None);
+            }
+        }
+    }
+}
+
+impl Content {
+    fn apps(&self) -> &[App] {
+        match self {
+            Self::Ready(snapshot) => &snapshot.apps,
+            _ => &[],
+        }
+    }
+
+    fn app(&self, package: &str) -> Option<&App> {
+        self.apps().iter().find(|app| app.package == package)
+    }
+}
+
+/// The worker thread. Every change is followed by a fresh reading, also when it
+/// was refused, so the window always returns to what is recorded.
+fn work(cli: &Cli, jobs: &mpsc::Receiver<Job>) {
+    for job in jobs {
+        if let Job::Decide {
+            package,
+            permissions,
+            decision,
+        } = job
+            && let Err(error) = cli.decide(&package, &permissions, decision)
+        {
+            deliver(Answer::Refused(error));
+        }
+        deliver(Answer::Loaded(cli.load()));
+    }
+}
+
+fn deliver(answer: Answer) {
+    DispatchQueue::main().exec_async(move || {
+        CONTROLLER.with(|controller| {
+            if let Some(controller) = controller.get() {
+                controller.answered(answer);
+            }
+        });
+    });
+}
+
+fn menu_bar(mtm: MainThreadMarker) -> Retained<NSMenu> {
+    let bar = NSMenu::new(mtm);
+    let menu = |title: &str, items: &[(&str, objc2::runtime::Sel, &str)]| {
+        let menu = NSMenu::initWithTitle(NSMenu::alloc(mtm), &NSString::from_str(title));
+        for (title, action, key) in items {
+            // SAFETY: standard actions, and those the application delegate
+            // implements, resolved through the responder chain.
+            unsafe {
+                menu.addItemWithTitle_action_keyEquivalent(
+                    &NSString::from_str(title),
+                    Some(*action),
+                    &NSString::from_str(key),
+                );
+            }
+        }
+        let item = NSMenuItem::new(mtm);
+        item.setSubmenu(Some(&menu));
+        bar.addItem(&item);
+    };
+    menu(
+        "Aether Settings",
+        &[
+            (
+                "About Aether Settings",
+                sel!(orderFrontStandardAboutPanel:),
+                "",
+            ),
+            ("Hide Aether Settings", sel!(hide:), "h"),
+            ("Quit Aether Settings", sel!(terminate:), "q"),
+        ],
+    );
+    menu(
+        "Edit",
+        &[
+            ("Undo", sel!(undo:), "z"),
+            ("Cut", sel!(cut:), "x"),
+            ("Copy", sel!(copy:), "c"),
+            ("Paste", sel!(paste:), "v"),
+            ("Select All", sel!(selectAll:), "a"),
+            ("Find", sel!(find:), "f"),
+        ],
+    );
+    menu(
+        "Go",
+        &[
+            ("Back", sel!(goBack:), "["),
+            ("Forward", sel!(goForward:), "]"),
+        ],
+    );
+    menu(
+        "Window",
+        &[
+            ("Minimize", sel!(performMiniaturize:), "m"),
+            ("Close", sel!(performClose:), "w"),
+        ],
+    );
+    bar
+}
+
+pub fn run(cli: Cli, page: Option<Page>, mtm: MainThreadMarker) {
+    let app = NSApplication::sharedApplication(mtm);
+    app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
+    app.setMainMenu(Some(&menu_bar(mtm)));
+    let controller = Controller::new(cli, mtm);
+    if let Some(page) = page {
+        controller.visit(page);
+    }
+    app.setDelegate(Some(ProtocolObject::from_ref(&*controller)));
+    CONTROLLER.with(|cell| {
+        let _ = cell.set(controller);
+    });
+    app.run();
+}

@@ -1,0 +1,38 @@
+{
+ "apk": "org.fossify.clock.apk",
+ "launch": 0,
+ "exit": 0,
+ "complete": true,
+ "seconds": 13.9,
+ "evidence": "activity-9de2420ee300354329f1eb38a74c5e6f",
+ "fatal": [],
+ "error": [],
+ "input_ms": {
+  "50": 1108.2,
+  "95": 1108.3,
+  "count": 4
+ },
+ "refused": [],
+ "steps": [
+  "script step=1 wait=4000 at_ms=4102",
+  "script step=2 snapshot=first frame=9 sha256=b1028aea293e19ea97644238724aaeba972429c9664490310aa3fcc7d34d637b at_ms=4130",
+  "script step=3 tap x=675 y=2310 frame=9 at_ms=4131",
+  "script step=4 wait=1500 at_ms=5702",
+  "script step=5 snapshot=stopwatch frame=25 sha256=4fd4f7c99f536c187f643eed936d562160232b1a7051915c93ae411fd9b14bcd at_ms=5717",
+  "script step=6 tap x=540 y=2050 frame=25 at_ms=5718",
+  "permission prompt shown",
+  "permission prompt answered 1",
+  "script step=7 wait=2500 at_ms=8342",
+  "script step=8 snapshot=started frame=60 sha256=10260c69a9e808232b3bc054f9ae0fa3b2d2c180a566d766315ba875243306f4 at_ms=8358",
+  "script step=9 wait=1500 at_ms=9868",
+  "script step=10 snapshot=running frame=75 sha256=f6ef3666b896b9a01aee458b0e6c24f80d27358d6a50a7d08f0c42e5dfacabf0 at_ms=9883",
+  "script complete steps=11 at_ms=9883",
+  "revoked"
+ ],
+ "snapshots": [
+  "0-10-running.png",
+  "0-2-first.png",
+  "0-5-stopwatch.png",
+  "0-8-started.png"
+ ]
+}

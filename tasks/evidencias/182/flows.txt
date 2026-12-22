@@ -1,0 +1,252 @@
+# permitir-e-reabrir
+{
+ "apk": "org.fossify.clock.apk",
+ "launch": 0,
+ "exit": 0,
+ "complete": true,
+ "seconds": 15.0,
+ "evidence": "activity-b715d9d328e6022768f5abd88922742b",
+ "fatal": [],
+ "error": [],
+ "input_ms": {
+  "50": 972.9,
+  "95": 973.0,
+  "count": 4
+ },
+ "refused": [],
+ "steps": [
+  "script step=1 wait=4000 at_ms=4100",
+  "script step=2 snapshot=first frame=9 sha256=1d730bfb7e123965644b000cbc40a5312d08e184cd88ea57c55e3bf37add5f68 at_ms=4121",
+  "script step=3 tap x=675 y=2310 frame=9 at_ms=4122",
+  "script step=4 wait=1500 at_ms=5696",
+  "script step=5 snapshot=stopwatch frame=25 sha256=4fd4f7c99f536c187f643eed936d562160232b1a7051915c93ae411fd9b14bcd at_ms=5729",
+  "script step=6 tap x=540 y=2050 frame=25 at_ms=5730",
+  "permission prompt shown",
+  "permission prompt answered 1",
+  "script step=7 wait=2500 at_ms=8351",
+  "script step=8 snapshot=started frame=60 sha256=e7ff3e2425ebdff15666d3bb1f1d4c0f4981af255c14c415d1739e454b66c912 at_ms=8376",
+  "script step=9 wait=1500 at_ms=9951",
+  "script step=10 snapshot=running frame=76 sha256=83447ecb916fdb31e9006e0230797eb02eb24349a0558cff8a3da921ac0f1ab9 at_ms=9975",
+  "script complete steps=11 at_ms=9975",
+  "revoked"
+ ],
+ "snapshots": [
+  "0-10-running.png",
+  "0-2-first.png",
+  "0-5-stopwatch.png",
+  "0-8-started.png"
+ ]
+}
+{
+ "apk": "org.fossify.clock.apk",
+ "launch": 1,
+ "exit": 0,
+ "complete": true,
+ "seconds": 16.1,
+ "evidence": "activity-660afe6328ed8115c109f5f4b0d37b35",
+ "fatal": [],
+ "error": [],
+ "input_ms": {
+  "50": 95.5,
+  "95": 96.0,
+  "count": 4
+ },
+ "refused": [],
+ "steps": [
+  "script steps=7 drawable=1080x2400",
+  "script step=1 wait=4000 at_ms=4284",
+  "script step=2 tap x=675 y=2310 frame=1 at_ms=4286",
+  "script step=3 wait=1500 at_ms=5861",
+  "script step=4 tap x=540 y=2050 frame=1 at_ms=5861",
+  "script step=5 wait=2500 at_ms=8483",
+  "script step=6 snapshot=again frame=47 sha256=73d5c68aeb74ce595de50a63a3ab57829a84535c3ca81972fdb65f4e4e4b3258 at_ms=8524",
+  "script complete steps=7 at_ms=8524",
+  "revoked"
+ ],
+ "snapshots": [
+  "1-6-again.png"
+ ]
+}
+quickcore · permissões preparadas em memória para UID 10009 · 0 de runtime permitidas pelo usuário
+intent: action=Some("android.content.pm.action.REQUEST_PERMISSIONS") URI tag=0
+activity-authority: permission request answered, granted 1 of 1
+quickcore · permissões preparadas em memória para UID 10009 · 1 de runtime permitidas pelo usuário
+# negar-duas-vezes-e-reabrir
+{
+ "apk": "org.fossify.clock.apk",
+ "launch": 0,
+ "exit": 0,
+ "complete": true,
+ "seconds": 15.8,
+ "evidence": "activity-918fb5618890476549c842ffed07ccbb",
+ "fatal": [],
+ "error": [],
+ "input_ms": {
+  "50": 858.4,
+  "95": 941.3,
+  "count": 8
+ },
+ "refused": [],
+ "steps": [
+  "permission prompt answered 2",
+  "script step=5 wait=2000 at_ms=7774",
+  "script step=6 snapshot=denied1 frame=6917529027641081857 sha256=2b782474a4f11bdef3703d44452b32357a33e549d2871af9a0ffc8893120d00c at_ms=7789",
+  "script step=7 tap x=540 y=2050 frame=6917529027641081857 at_ms=7789",
+  "script step=8 wait=2000 at_ms=9876",
+  "script step=9 snapshot=denied2 frame=6917529027641081862 sha256=4fd4f7c99f536c187f643eed936d562160232b1a7051915c93ae411fd9b14bcd at_ms=9890",
+  "script step=10 tap x=540 y=2050 frame=6917529027641081862 at_ms=9890",
+  "permission prompt shown",
+  "permission prompt answered 2",
+  "script step=11 wait=2000 at_ms=11983",
+  "script step=12 snapshot=denied3 frame=6917529027641081863 sha256=2b782474a4f11bdef3703d44452b32357a33e549d2871af9a0ffc8893120d00c at_ms=11998",
+  "script complete steps=13 at_ms=11998",
+  "revoked with frame=6917529027641081868 in flight",
+  "revoked"
+ ],
+ "snapshots": [
+  "0-12-denied3.png",
+  "0-6-denied1.png",
+  "0-9-denied2.png"
+ ]
+}
+{
+ "apk": "org.fossify.clock.apk",
+ "launch": 1,
+ "exit": 0,
+ "complete": true,
+ "seconds": 11.9,
+ "evidence": "activity-f1a53fd7cc85d3b83ed019b5314efabb",
+ "fatal": [],
+ "error": [],
+ "input_ms": {
+  "50": 120.8,
+  "95": 121.2,
+  "count": 4
+ },
+ "refused": [],
+ "steps": [
+  "script steps=7 drawable=1080x2400",
+  "script step=1 wait=4000 at_ms=4201",
+  "script step=2 tap x=675 y=2310 frame=1 at_ms=4203",
+  "script step=3 wait=1500 at_ms=5775",
+  "script step=4 tap x=540 y=2050 frame=1 at_ms=5776",
+  "script step=5 wait=2500 at_ms=8393",
+  "script step=6 snapshot=again frame=6917529027641081866 sha256=ec704dd8785155b00da5f8c4bba7b705e57f794fb427059a64129fe08c745644 at_ms=8425",
+  "script complete steps=7 at_ms=8425",
+  "revoked with frame=6917529027641081880 in flight",
+  "revoked"
+ ],
+ "snapshots": [
+  "1-6-again.png"
+ ]
+}
+quickcore · permissões preparadas em memória para UID 10009 · 0 de runtime permitidas pelo usuário
+intent: action=Some("android.content.pm.action.REQUEST_PERMISSIONS") URI tag=0
+activity-authority: permission request answered, granted 0 of 1
+intent: action=Some("android.content.pm.action.REQUEST_PERMISSIONS") URI tag=0
+activity-authority: permission request answered, granted 0 of 1
+quickcore · permissões preparadas em memória para UID 10009 · 0 de runtime permitidas pelo usuário
+intent: action=Some("android.content.pm.action.REQUEST_PERMISSIONS") URI tag=0
+activity-authority: permission request answered, granted 0 of 1
+# clock-you-pede-alarme
+{
+ "apk": "com.bnyro.clock.apk",
+ "launch": 0,
+ "exit": 0,
+ "complete": true,
+ "seconds": 13.8,
+ "evidence": "activity-a258710e23887b1902dae158f9517e4e",
+ "fatal": [],
+ "error": [],
+ "input_ms": {
+  "50": 608.2,
+  "95": 608.2,
+  "count": 2
+ },
+ "refused": [],
+ "steps": [
+  "script steps=6 drawable=1080x2400",
+  "script step=1 wait=4000 at_ms=4300",
+  "script step=2 snapshot=first frame=1 sha256=e09f7c9da2ce14139c040c2f40056db5f7139e0d03f8eff5193e6374b0024af2 at_ms=4359",
+  "script step=3 tap x=540 y=2137 frame=1 at_ms=4382",
+  "settings resolved, automation denied",
+  "script step=4 wait=1500 at_ms=5944",
+  "script step=5 snapshot=after frame=6 sha256=ac3895392f4f06bca7f3b6cf8ced62bdc6c8b3ccd2e9948b3a1105423e5d6c7d at_ms=5970",
+  "script complete steps=6 at_ms=5970",
+  "revoked"
+ ],
+ "snapshots": [
+  "0-2-first.png",
+  "0-5-after.png"
+ ]
+}
+quickcore · permissões preparadas em memória para UID 10009 · 0 de runtime permitidas pelo usuário
+intent: action=Some("android.settings.REQUEST_SCHEDULE_EXACT_ALARM") URI tag=1
+# clock-you-alarme-permitido
+{
+ "apk": "com.bnyro.clock.apk",
+ "launch": 0,
+ "exit": 0,
+ "complete": true,
+ "seconds": 16.2,
+ "evidence": "activity-cdf9fb3496b79fe8575f56bcce410260",
+ "fatal": [],
+ "error": [],
+ "input_ms": null,
+ "refused": [],
+ "steps": [
+  "script steps=6 drawable=1080x2400",
+  "script step=1 wait=4000 at_ms=4295",
+  "script step=2 snapshot=first frame=1 sha256=ac3895392f4f06bca7f3b6cf8ced62bdc6c8b3ccd2e9948b3a1105423e5d6c7d at_ms=4343",
+  "script step=3 tap x=540 y=2050 frame=1 at_ms=4361",
+  "script step=4 wait=1500 at_ms=5929",
+  "script step=5 snapshot=after frame=1 sha256=ac3895392f4f06bca7f3b6cf8ced62bdc6c8b3ccd2e9948b3a1105423e5d6c7d at_ms=5945",
+  "script complete steps=6 at_ms=5945",
+  "revoked"
+ ],
+ "snapshots": [
+  "0-2-first.png",
+  "0-5-after.png"
+ ]
+}
+quickcore · permissões preparadas em memória para UID 10009 · 0 de runtime permitidas pelo usuário
+# clock-grant-permission
+{
+ "apk": "org.fossify.clock.apk",
+ "launch": 0,
+ "exit": 0,
+ "complete": true,
+ "seconds": 14.4,
+ "evidence": "activity-abbcfb648a5aa46bf9166c82033dd3af",
+ "fatal": [],
+ "error": [],
+ "input_ms": {
+  "50": 40.6,
+  "95": 1109.7,
+  "count": 6
+ },
+ "refused": [],
+ "steps": [
+  "script steps=9 drawable=1080x2400",
+  "script step=1 wait=4000 at_ms=4114",
+  "script step=2 tap x=675 y=2310 frame=10 at_ms=4117",
+  "script step=3 wait=1500 at_ms=5689",
+  "script step=4 tap x=540 y=2050 frame=26 at_ms=5690",
+  "permission prompt shown",
+  "permission prompt answered 2",
+  "script step=5 wait=2000 at_ms=7768",
+  "script step=6 tap x=750 y=1406 frame=6917529027641081857 at_ms=7769",
+  "settings resolved, automation denied",
+  "script step=7 wait=1500 at_ms=9337",
+  "script step=8 snapshot=settings frame=6917529027641081864 sha256=4fd4f7c99f536c187f643eed936d562160232b1a7051915c93ae411fd9b14bcd at_ms=9408",
+  "script complete steps=9 at_ms=9408",
+  "revoked"
+ ],
+ "snapshots": [
+  "0-8-settings.png"
+ ]
+}
+quickcore · permissões preparadas em memória para UID 10009 · 0 de runtime permitidas pelo usuário
+intent: action=Some("android.content.pm.action.REQUEST_PERMISSIONS") URI tag=0
+activity-authority: permission request answered, granted 0 of 1
+intent: action=Some("android.settings.APP_NOTIFICATION_SETTINGS") URI tag=0

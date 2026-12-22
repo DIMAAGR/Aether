@@ -1,0 +1,71 @@
+{
+ "case": "undecided",
+ "exit": 0,
+ "applied": 0,
+ "frames": 10,
+ "answers": [
+  "granted 0 of 3"
+ ],
+ "said_damaged": false,
+ "fatal": [],
+ "refused": [],
+ "error": [],
+ "evidence": [
+  "activity-854831561993d6b29f77eadabf7bdba0"
+ ],
+ "result": "pass"
+}
+{
+ "case": "deny",
+ "exit": 0,
+ "applied": 0,
+ "frames": 12,
+ "answers": [
+  "granted 0 of 3"
+ ],
+ "said_damaged": false,
+ "fatal": [],
+ "refused": [],
+ "error": [],
+ "evidence": [
+  "activity-60e2c11aabc4363a6b26de4c0b400125"
+ ],
+ "result": "pass"
+}
+{
+ "case": "damaged allow",
+ "exit": 0,
+ "applied": 0,
+ "frames": 4,
+ "answers": [
+  "granted 0 of 3"
+ ],
+ "said_damaged": true,
+ "fatal": [],
+ "refused": [],
+ "error": [],
+ "evidence": [
+  "activity-71caf69401cb63409e56bc94ef6c9339"
+ ],
+ "result": "pass"
+}
+{
+ "case": "allow",
+ "exit": 0,
+ "applied": 4,
+ "frames": 9,
+ "answers": [],
+ "said_damaged": false,
+ "fatal": [],
+ "refused": [
+  "activity-authority: unanswered node=1 code=30 uid=10009 exception=-7 reason=\"provider media user 0\"",
+  "activity-authority: unanswered node=1 code=30 uid=10009 exception=-7 reason=\"provider media user 0\"",
+  "activity-authority: unanswered node=1 code=30 uid=10009 exception=-7 reason=\"provider media user 0\""
+ ],
+ "error": [],
+ "evidence": [
+  "activity-e21fd3ac426e5e869bcec519ed78796a"
+ ],
+ "result": "pass"
+}
+link: ok

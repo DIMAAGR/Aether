@@ -4,9 +4,9 @@
 
 O percentual de um marco é a fração das tarefas listadas para ele no [roadmap](docs/roadmap/roadmap.md#provas-incrementais) que estão concluídas ou encerradas no [quadro](tasks/README.md). Tarefas condicionais contam como as demais. O marco atual é o primeiro que ainda tem tarefas abertas.
 
-**Marco atual: M07 · Instalação e navegação local** — 4% (1 de 25 tarefas)
+**Marco atual: M07 · Instalação e navegação local** — 4% (1 de 26 tarefas)
 
-Desenvolvimento do marco atual: 136 de 225 subtarefas marcadas (60%). Uma tarefa só conta como concluída depois da validação em lote e do aceite dos critérios, por isso os dois números diferem.
+Desenvolvimento do marco atual: 144 de 236 subtarefas marcadas (61%). Uma tarefa só conta como concluída depois da validação em lote e do aceite dos critérios, por isso os dois números diferem.
 
 | Marco | Progresso | Concluídas |
 | --- | --- | --- |
@@ -17,7 +17,7 @@ Desenvolvimento do marco atual: 136 de 225 subtarefas marcadas (60%). Uma tarefa
 | M04 · JNI Integration | `████████████████████` 100% | 1 de 1 |
 | M05 · Android Application Lifecycle | `████████████████████` 100% | 12 de 12 |
 | M06 · Graphical Application | `████████████████████` 100% | 5 de 5 |
-| **M07 · Instalação e navegação local** ← atual | `█░░░░░░░░░░░░░░░░░░░` 4% | 1 de 25 |
+| **M07 · Instalação e navegação local** ← atual | `█░░░░░░░░░░░░░░░░░░░` 4% | 1 de 26 |
 | M08 · Áudio e reprodução | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 6 |
 | M09 · Arquivos e documentos | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 8 |
 | M10 · Edição e produtividade | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 10 |
@@ -102,7 +102,7 @@ Desenvolvimento do marco atual: 136 de 225 subtarefas marcadas (60%). Uma tarefa
 
 ## M07 · Instalação e navegação local · 4%
 
-Subtarefas marcadas: 136 de 225 (60%).
+Subtarefas marcadas: 144 de 236 (61%).
 
 [ADR 092](docs/decisions/decisoes.md#adr-092--compatibilidade-e-otimização-por-coorte) · Otimizações e compatibilidade por [coorte](docs/roadmap/coortes-pos-m06.md). Acompanhar o contrato e a validação de cada [sucessora da AET-169](docs/roadmap/decomposicao-169.md).
 
@@ -135,6 +135,7 @@ O encerramento do M07 exige as tarefas e validações do marco e pelo menos [18 
 | [AET-148](tasks/148-sessao-rust.md) · Migrar a sessão para Rust | Em andamento · 36/36 subtarefas | [AET-135](tasks/135-cliente.md) |
 | [AET-149](tasks/149-confinamento-hospedado.md) · Confinar o worker hospedado | Em andamento [Recuperação PM](tasks/evidencias/149/recuperacao-pm.md) own original 1/1, fallback cache frio autenticado e controle read-only do Counter preservado; visual/M00 pendentes. · 63/73 subtarefas | [AET-148](tasks/148-sessao-rust.md) |
 | [AET-171](tasks/171-volume-apos-reinicio.md) · Instalações que sobrevivem à renumeração do volume do host | Em andamento desde 19/12, encontrada pela AET-169. Depois de uma reinicialização, o APFS deu outro `st_dev` ao volume, e o registro do lançador e o cabeçalho do armazém de integridade, que gravam esse número, passaram a recusar todo app instalado. Os dois passam a vincular pelo inode, com a exigência de mesmo sistema de arquivos do diretório pai. O formato não muda, e as instalações voltam a abrir sem migração. Em 19/12, Counter e calculadora voltaram a abrir (exit 0). O passo 3 foi reaberto em 21/12, porque as sessões têm exceções não capturadas (ADR 084). Faltam uma sessão aprovada e a M00 no encerramento do lote. · 3/5 subtarefas | [AET-169](tasks/169-quickcore-autoridade.md) |
+| [AET-182](tasks/182-configuracoes-android.md) · Aplicativo de configurações dos apps Android no macOS | Em andamento · M07. Janela, registro, CLI e aplicação na abertura entregues. Aviso de permitir ou negar pendente · 8/11 subtarefas | [AET-172](tasks/172-navegacao-local.md) |
 
 ## M08 · Áudio e reprodução · 0%
 

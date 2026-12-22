@@ -578,6 +578,9 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
             _ = windowShouldClose(window)
             return true
         }
+        // The app asks when it wants to, as on Android, and the sheet waits for
+        // the user even if another application is in front.
+        if kind == 11 { return askPermission(text.components(separatedBy: "\n")) }
         guard !closing, last > 0, !text.isEmpty, let window, window.isKeyWindow,
               NSApp.isActive, window.occlusionState.contains(.visible),
               let view = window.contentView as? AndroidContent else { return false }
@@ -599,6 +602,15 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
             print("share picker shown")
             #endif
             return true
+        case 12:
+            guard view.consumeClick(), let url = URL(string: "aether-settings://app/" + text),
+                  NSWorkspace.shared.urlForApplication(toOpen: url) != nil else { return false }
+            #if AETHER_APP_SCRIPT || AETHER_COUNTER_CLICKS || AETHER_DRAWABLE_EVIDENCE
+            print("settings resolved, automation denied")
+            return true
+            #else
+            return NSWorkspace.shared.open(url)
+            #endif
         case 8, 9:
             guard view.consumeClick(), window.attachedSheet == nil, toast == nil,
                   let source = actionSource, !source.isCancelled else { return false }
@@ -678,6 +690,41 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
             return true
         default: return false
         }
+    }
+
+    /// The answer goes back to the authority alone: 1 allows and 2 denies.
+    private func askPermission(_ fields: [String]) -> Bool {
+        guard !closing, last > 0, fields.count == 3, let window, window.attachedSheet == nil,
+              let source = actionSource, !source.isCancelled else { return false }
+        toast?.removeFromSuperview()
+        toast = nil
+        let alert = NSAlert()
+        alert.messageText = "Permitir que “\(fields[1])” \(fields[2])?"
+        alert.informativeText = "O Aether ainda não entrega este recurso aos apps. "
+            + (fields[0] == "1" ? "A resposta fica salva e pode ser mudada no Aether Settings."
+                                : "A resposta vale só enquanto o app estiver aberto.")
+        // A key typed for the app must not answer.
+        alert.addButton(withTitle: "Permitir").keyEquivalent = ""
+        alert.addButton(withTitle: "Não permitir").keyEquivalent = ""
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard let self, !self.ending, let channel = self.actionSource, !channel.isCancelled else { return }
+            var answer: UInt8 = response == .alertFirstButtonReturn ? 1 : response == .alertSecondButtonReturn ? 2 : 0
+            if send(Int32(channel.handle), &answer, 1, MSG_DONTWAIT) != 1 { channel.cancel() }
+            print("permission prompt answered \(answer)")
+        }
+        print("permission prompt shown")
+        #if AETHER_APP_SCRIPT || AETHER_COUNTER_CLICKS || AETHER_DRAWABLE_EVIDENCE
+        // The audit answers only what its caller names, and otherwise leaves.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+            guard window.attachedSheet === alert.window else { return }
+            switch ProcessInfo.processInfo.environment["AETHER_AUDIT_PERMISSION"] {
+            case "allow": window.endSheet(alert.window, returnCode: .alertFirstButtonReturn)
+            case "deny": window.endSheet(alert.window, returnCode: .alertSecondButtonReturn)
+            default: window.endSheet(alert.window, returnCode: .cancel)
+            }
+        }
+        #endif
+        return true
     }
 
     /// The user chooses the file. Its path goes back to the authority alone.

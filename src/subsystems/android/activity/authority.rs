@@ -77,12 +77,16 @@ const MOUNT_NODE: u64 = USER_NODE + 1;
 pub(crate) const FIRST_FACADE_NODE: u64 = 1 << 32;
 mod broadcasts;
 mod documents;
+mod grants;
 mod handoff;
 mod language;
 mod senders;
 mod services;
 mod storage;
 pub(crate) use documents::Documents;
+pub(crate) use grants::known as permission_call;
+#[cfg_attr(not(feature = "keystore"), expect(unused_imports))]
+pub(crate) use grants::{ChoiceStore, UserChoices};
 pub(crate) use senders::FIRST_SENDER_NODE;
 
 const USER_MANAGER: &str = "android.os.IUserManager";
@@ -309,6 +313,7 @@ pub(crate) struct Start {
     /// the sole owner of its table and generation region.
     pub(crate) settings: Option<(ProviderInfo, SettingsAuthority)>,
     permissions: Permissions,
+    pub(crate) user_choices: UserChoices,
 }
 
 /// The broker can own a display before installd authorizes a PID.
@@ -416,6 +421,7 @@ impl Start {
             compositor_registered: None,
             settings: Some(settings),
             permissions,
+            user_choices: UserChoices::default(),
         };
         start.host_principal(app)?;
         Ok(start)
@@ -685,6 +691,7 @@ pub(crate) struct ActivityAuthority<'a, A: App> {
     picker: Option<(Token, Vec<String>)>,
     /// The app chose a language that its configuration does not have yet.
     language_due: bool,
+    requests: grants::Requests,
     documents: Documents,
     state: State,
     thread: Option<u32>,
@@ -771,6 +778,7 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
             start,
             picker: None,
             language_due: false,
+            requests: Default::default(),
             state: State::Starting,
             thread: None,
             handoff: Default::default(),
@@ -1280,6 +1288,12 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
                 let device = request.i32().map_err(malformed)?;
                 finish(&request)?;
                 let uid = u32::try_from(uid).map_err(|_| unanswered("negative uid"))?;
+                if uid == self.start.uid
+                    && call.uid == uid
+                    && let Some(permission) = &permission
+                {
+                    self.refresh_for(permission);
+                }
                 let result = self
                     .start
                     .permissions
@@ -1519,6 +1533,8 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
         };
         if let Some(Choice::Document(path)) = choice {
             self.document_chosen(path)?;
+        } else if let Some(Choice::Permission(allow)) = choice {
+            self.permission_answered(allow)?;
         } else if let Some(Choice::Language(index)) = choice {
             let (token, tags) = self.picker.take().ok_or(io::ErrorKind::InvalidData)?;
             if index != u16::MAX
@@ -1546,7 +1562,11 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
             }
         }
         self.apply_language();
+        let retry = self.advance_requests();
         let mut deadline = self.drain.as_ref().and_then(|drain| drain.deadline);
+        if let Some(retry) = retry {
+            deadline = Some(deadline.map_or(retry, |limit| limit.min(retry)));
+        }
         if let Some(facades) = &mut self.facades
             && let Some(expiry) =
                 facades.toast_deadline(Instant::now(), || match &mut self.start.actions {
@@ -1632,9 +1652,21 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                 if call.node == facades::LOCALE_NODE && !matches!(call.code, PING | INTERFACE) {
                     return self.answer_locales(call);
                 }
+                if call.node == facades::PERMISSION_MANAGER_NODE
+                    && !matches!(call.code, PING | INTERFACE)
+                {
+                    return self.permission_manager(call);
+                }
+                let notifications =
+                    call.node == facades::NOTIFICATION_NODE && self.notifications_allowed();
+                let exact_alarms = call.node == facades::ALARM_NODE && self.exact_alarms_allowed();
                 if call.node >= FIRST_FACADE_NODE
                     && let Some(facades) = &mut self.facades
                 {
+                    facades.allow_notifications(notifications);
+                    if exact_alarms {
+                        facades.allow_exact_alarms();
+                    }
                     let settings = self.start.settings.as_ref().map(|(_, s)| s);
                     return facades.answer_with_toast(
                         &self.start.bind.package_name,

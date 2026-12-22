@@ -1700,6 +1700,12 @@ fn channels_follow_the_r1_rules_and_belong_to_the_package() {
         w.string(PACKAGE);
     });
     assert_eq!(enabled, [0; 8]);
+    // The user allows them in the middle of the session.
+    owner.allow_notifications(true);
+    let enabled = ask(&mut owner, NOTIFICATION_NODE, channels::ENABLED, &[], |w| {
+        w.string(PACKAGE);
+    });
+    assert_eq!(enabled, [0, 0, 0, 0, 1, 0, 0, 0]);
 }
 
 #[test]

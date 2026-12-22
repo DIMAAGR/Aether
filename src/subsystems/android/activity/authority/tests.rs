@@ -212,6 +212,7 @@ fn start(conversation: &[Captured]) -> Start {
         display: None,
         actions: None,
         languages: None,
+        user_choices: UserChoices::default(),
         compositor_registered: None,
         settings: Some((info, crate::android::settings::captured_provider())),
         uid: UID,
@@ -3863,4 +3864,181 @@ fn an_app_reads_and_changes_only_its_own_language() {
     assert_eq!(ask(&mut owner, 1, &own, Some("")), Ok(None));
     assert!(owner.language_due);
     assert_eq!(*saved.lock().unwrap(), ["pt-BR", ""]);
+}
+
+#[cfg(feature = "keystore")]
+#[test]
+fn a_permission_prompt_answers_the_activity_that_asked_and_the_live_session() {
+    use crate::{
+        android::{
+            package::permission_decl::test_manifest,
+            permissions::decisions::{Decision, Decisions},
+        },
+        platforms::window_actions::WindowActions,
+    };
+    use std::sync::{Arc, Mutex};
+    const POST: &str = "android.permission.POST_NOTIFICATIONS";
+
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Case {
+        Answer(u8),
+        /// The window cannot show it.
+        Refused,
+        /// The Activity never draws.
+        Invisible,
+        /// The Activity leaves before the user answers.
+        Gone,
+        /// The record cannot be written.
+        Unsaved,
+    }
+    use Case::*;
+    for (case, granted, saved) in [
+        (Answer(1), true, Some(Decision::Allow)),
+        (Answer(2), false, Some(Decision::DenyOnce)),
+        (Answer(0), false, None),
+        (Refused, false, None),
+        (Invisible, false, None),
+        (Gone, true, Some(Decision::Allow)),
+        (Unsaved, true, None),
+    ] {
+        let recorder = Recorder::default();
+        let mut owner = ActivityAuthority::new(&recorder, captured_start());
+        let _drain = owner.arm_finish(Duration::from_secs(9)).unwrap();
+        owner.state = State::Resumed;
+        owner.thread = Some(THREAD);
+        let package = owner.start.bind.package_name.clone();
+        let mut permissions =
+            Permissions::new(&test_manifest("android", 35, &[], &[(POST, 1)])).unwrap();
+        permissions
+            .install(
+                UID,
+                &test_manifest(&package, 35, &[POST], &[]),
+                None,
+                || Ok(vec![]),
+            )
+            .unwrap();
+        owner.start.permissions = permissions;
+        let record = Arc::new(Mutex::new(None));
+        let (read, write) = (record.clone(), record.clone());
+        owner.start.user_choices = UserChoices {
+            name: "Clock".into(),
+            store: Some(ChoiceStore {
+                load: Box::new(move || {
+                    let recorded = *read.lock().unwrap();
+                    Ok(Decisions::of(
+                        &recorded.map(|d| (POST, d)).into_iter().collect::<Vec<_>>(),
+                    ))
+                }),
+                save: Box::new(move |names, decision| {
+                    if case == Unsaved {
+                        return Err(io::ErrorKind::PermissionDenied.into());
+                    }
+                    assert_eq!(names, [POST]);
+                    *write.lock().unwrap() = Some(decision);
+                    Ok(())
+                }),
+            }),
+        };
+        let (actions, window) = WindowActions::pair().unwrap();
+        owner.start.actions = Some(actions);
+        let who = "@android:requestPermissions:";
+        let asked = owner.request_permissions(7, who.into(), vec![POST.into()]);
+        assert_eq!(asked.ok(), Some(0));
+
+        // Nothing is on screen yet, so the request waits and wakes later.
+        let event = owner.event_source().unwrap();
+        assert!(matches!(
+            event,
+            Some(HostEvent::DisconnectUntil(..) | HostEvent::Activity { .. })
+        ));
+        assert!(recorder.sent.borrow().is_empty(), "{case:?}");
+        if case == Invisible {
+            owner.requests.expire();
+        } else {
+            owner.window_presented = true;
+            window.send(&[u8::from(case != Refused)]).unwrap();
+        }
+        owner.event_source().unwrap();
+        if !matches!(case, Invisible | Refused) {
+            let mut shown = [0; 64];
+            let size = window.recv(&mut shown).unwrap();
+            assert_eq!(
+                &shown[..size],
+                "\x0b1\nClock\nenvie notificações".as_bytes()
+            );
+            assert!(recorder.sent.borrow().is_empty(), "{case:?}");
+            if case == Gone {
+                owner.handoff = handoff::Handoff::Complete(handoff::NEXT + 8);
+            }
+            let answer = if let Answer(answer) = case { answer } else { 1 };
+            window.send(&[answer]).unwrap();
+            owner.event_source().unwrap();
+        }
+
+        assert_eq!(*record.lock().unwrap(), saved, "{case:?}");
+        let sent = recorder.sent.borrow();
+        assert_eq!(sent.len(), usize::from(case != Gone), "{case:?}");
+        if let Some((_, _, parcel)) = sent.last() {
+            let result = transaction::ActivityResult {
+                who: Some(who.into()),
+                request: 7,
+                code: -1,
+                data: Some(Box::new(Intent {
+                    action: Some("android.content.pm.action.REQUEST_PERMISSIONS".into()),
+                    content_user_hint: -2,
+                    extras: Some(crate::android::binder::bundle::PrivateExtras::answers(
+                        (
+                            "android.content.pm.extra.REQUEST_PERMISSIONS_NAMES",
+                            &[POST.to_owned()],
+                        ),
+                        (
+                            "android.content.pm.extra.REQUEST_PERMISSIONS_RESULTS",
+                            &[if granted { 0 } else { -1 }],
+                        ),
+                    )),
+                    ..Default::default()
+                })),
+            };
+            let token = owner.token();
+            let (expected, _) = transaction::schedule(&[Item::Result { token, result }]);
+            assert_eq!(parcel.bytes, expected, "{case:?}");
+        }
+        drop(sent);
+
+        // The rest of the session sees the same answer.
+        assert_eq!(owner.notifications_allowed(), granted, "{case:?}");
+        let ask = |owner: &mut ActivityAuthority<'_, Recorder>, code, package: &str| {
+            let mut w = Writer::default();
+            w.interface(facades::PERMISSION_MANAGER);
+            w.string(package).string(POST);
+            if code == 30 {
+                w.string("default:0");
+            } else {
+                w.i32(0);
+            }
+            w.i32(0);
+            let reply = owner.permission_manager(&Call {
+                node: facades::PERMISSION_MANAGER_NODE,
+                code,
+                uid: UID,
+                pid: PID,
+                security_context: b"u:r:untrusted_app:s0:c9,c256,c512,c768\0",
+                parcel: &w.bytes,
+                objects: &[],
+            });
+            let mut reply = Reader::new(&reply.bytes);
+            (reply.i32().unwrap() == 0).then(|| reply.i32().unwrap())
+        };
+        let state = if granted { 0 } else { -1 };
+        assert_eq!(ask(&mut owner, 30, &package), Some(state));
+        // shouldShowRequestPermissionRationale.
+        let explain = i32::from(case == Answer(2));
+        assert_eq!(ask(&mut owner, 18, &package), Some(explain), "{case:?}");
+        assert_eq!(ask(&mut owner, 30, "org.example.other"), None);
+        if case == Answer(0) {
+            // The user allows it in Aether Settings with the app open.
+            *record.lock().unwrap() = Some(Decision::Allow);
+            assert!(owner.notifications_allowed());
+        }
+    }
 }

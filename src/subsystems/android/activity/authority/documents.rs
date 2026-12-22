@@ -720,7 +720,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         })
     }
 
-    fn deliver(
+    pub(super) fn deliver(
         &mut self,
         token: Token,
         request: i32,
@@ -733,6 +733,14 @@ impl<A: App> ActivityAuthority<'_, A> {
             code,
             data: data.map(Box::new),
         };
+        self.deliver_result(token, result)
+    }
+
+    pub(super) fn deliver_result(
+        &mut self,
+        token: Token,
+        result: ActivityResult,
+    ) -> Result<(), Refusal> {
         if self.token() == token && self.state == State::Resumed {
             return self.schedule(&[Item::Result { token, result }]);
         }

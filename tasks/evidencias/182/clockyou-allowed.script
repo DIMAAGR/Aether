@@ -1,0 +1,6 @@
+wait 4000
+snapshot first
+tap 540 2050
+wait 1500
+snapshot after
+close

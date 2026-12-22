@@ -1,0 +1,13 @@
+wait 4000
+tap 675 2310
+wait 1500
+tap 540 2050
+wait 2000
+snapshot denied1
+tap 540 2050
+wait 2000
+snapshot denied2
+tap 540 2050
+wait 2000
+snapshot denied3
+close

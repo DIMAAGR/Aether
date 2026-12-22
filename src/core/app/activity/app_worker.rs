@@ -450,6 +450,7 @@ impl Worker {
 /// supervisor supplies the endpoints only after installd has attested data.
 pub(super) struct DirectLaunch<'a> {
     pub(super) languages: Option<AppLanguages>,
+    pub(super) user_choices: crate::android::activity::authority::UserChoices,
     pub(super) documents: Documents,
     pub(crate) actions: Option<crate::platforms::window_actions::WindowActions>,
     pub(super) record: Option<&'a Record>,
@@ -475,6 +476,7 @@ impl<'a> DirectLaunch<'a> {
         Ok(Self {
             actions: None,
             languages: None,
+            user_choices: Default::default(),
             documents: Documents::default(),
             record: None,
             initial,
@@ -662,6 +664,7 @@ impl ReservedLaunch<'_> {
         // Running reaps the child if the compositor disappeared meanwhile.
         start.actions = launch.actions;
         start.languages = launch.languages;
+        start.user_choices = launch.user_choices;
         start.documents = launch.documents;
         start.bind_windows(windows, false)?;
         Ok(RunningActivity {
