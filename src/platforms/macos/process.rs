@@ -329,6 +329,13 @@ pub(crate) fn is_initial_thread() -> bool {
     unsafe { libc::pthread_main_np() != 0 }
 }
 
+/// Whether the process that started this worker has died. The kernel then
+/// hands the worker to launchd.
+pub(crate) fn supervisor_gone() -> bool {
+    // SAFETY: getppid only reads the identity of the parent.
+    unsafe { libc::getppid() == 1 }
+}
+
 pub(crate) fn exit_worker(status: i32) -> ! {
     // SAFETY: modo explícito de execução em um processo filho dedicado.
     unsafe { libc::_exit(status) }
@@ -559,6 +566,156 @@ pub(crate) fn inherit_private_fd(
         });
     }
     fd
+}
+
+#[cfg(feature = "keystore")]
+unsafe extern "C" {
+    // libsystem_kernel, declared in spawn_private.h of the public XNU source.
+    fn posix_spawnattr_setjetsam_ext(
+        attributes: *mut libc::posix_spawnattr_t,
+        flags: libc::c_short,
+        priority: libc::c_int,
+        active: libc::c_int,
+        inactive: libc::c_int,
+    ) -> libc::c_int;
+}
+
+/// macOS ends the process when its footprint passes `megabytes`, before it
+/// starves the Mac. The kernel applies this at exec, so nothing of the program
+/// runs without it, and a refusal fails the spawn.
+///
+/// Call it last: the command must be complete and start from an empty
+/// environment, because the program is started here and not by `Command`.
+#[cfg(feature = "keystore")]
+pub(crate) fn limit_memory(command: &mut std::process::Command, megabytes: u32) -> io::Result<()> {
+    use std::{
+        ffi::{CString, OsStr},
+        os::unix::{ffi::OsStrExt, process::CommandExt},
+    };
+    struct Attributes(libc::posix_spawnattr_t);
+    // SAFETY: an opaque heap object, used by one thread of the child only.
+    unsafe impl Send for Attributes {}
+    // SAFETY: as above. The closure takes no other reference to it.
+    unsafe impl Sync for Attributes {}
+    impl Drop for Attributes {
+        fn drop(&mut self) {
+            // SAFETY: initialized below and destroyed once.
+            unsafe { libc::posix_spawnattr_destroy(&mut self.0) };
+        }
+    }
+    struct Pointers(Vec<*mut libc::c_char>);
+    // SAFETY: they point into the strings the same closure owns.
+    unsafe impl Send for Pointers {}
+    // SAFETY: as above, and nothing writes through them.
+    unsafe impl Sync for Pointers {}
+
+    let limit = libc::c_int::try_from(megabytes).map_err(|_| io::ErrorKind::InvalidInput)?;
+    let failed = |code: libc::c_int| match code {
+        0 => Ok(()),
+        code => Err(io::Error::from_raw_os_error(code)),
+    };
+    let mut attributes = Attributes(std::ptr::null_mut());
+    // SAFETY: attributes is initialized first and outlives each call.
+    unsafe {
+        failed(libc::posix_spawnattr_init(&mut attributes.0))?;
+        failed(libc::posix_spawnattr_setflags(
+            &mut attributes.0,
+            libc::POSIX_SPAWN_SETEXEC as libc::c_short,
+        ))?;
+        // Fatal when active and inactive. Priority -1 is the default one.
+        failed(posix_spawnattr_setjetsam_ext(
+            &mut attributes.0,
+            0x04 | 0x08,
+            -1,
+            limit,
+            limit,
+        ))?;
+    }
+    let text = |value: &OsStr| CString::new(value.as_bytes()).map_err(io::Error::from);
+    let program = text(command.get_program())?;
+    let arguments = std::iter::once(command.get_program())
+        .chain(command.get_args())
+        .map(text)
+        .collect::<io::Result<Vec<_>>>()?;
+    let mut variables = Vec::new();
+    for (name, value) in command.get_envs() {
+        if let Some(value) = value {
+            let mut entry = name.as_bytes().to_vec();
+            entry.push(b'=');
+            entry.extend_from_slice(value.as_bytes());
+            variables.push(CString::new(entry)?);
+        }
+    }
+    let pointers = |list: &[CString]| {
+        Pointers(
+            list.iter()
+                .map(|s| s.as_ptr().cast_mut())
+                .chain([std::ptr::null_mut()])
+                .collect(),
+        )
+    };
+    let (argv, envp) = (pointers(&arguments), pointers(&variables));
+    // SAFETY: after fork the closure makes one system call with memory that was
+    // built before it. POSIX_SPAWN_SETEXEC replaces the child in place, with
+    // the descriptors and directory Command has already set.
+    unsafe {
+        command.pre_exec(move || {
+            let (attributes, argv, envp) = (&attributes, &argv, &envp);
+            let (_arguments, _variables) = (&arguments, &variables);
+            let mut pid = 0;
+            let code = libc::posix_spawn(
+                &mut pid,
+                program.as_ptr(),
+                std::ptr::null(),
+                &attributes.0,
+                argv.0.as_ptr(),
+                envp.0.as_ptr(),
+            );
+            Err(io::Error::from_raw_os_error(code))
+        });
+    }
+    Ok(())
+}
+
+/// The highest footprint, in megabytes, of a child that SIGKILL ended, or None
+/// when it is alive or ended in another way. The child is not reaped, so the
+/// kernel still answers for this PID and its owner still collects the status.
+#[cfg(feature = "keystore")]
+pub(crate) fn killed_peak(child: &Child, patience: Duration) -> Option<u64> {
+    let limit = Instant::now() + patience;
+    loop {
+        // SAFETY: a zeroed siginfo_t is valid, and waitid writes only into it.
+        let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+        // SAFETY: WNOWAIT leaves this child to its only reaper.
+        let status = unsafe {
+            libc::waitid(
+                libc::P_PID,
+                child.id(),
+                &mut info,
+                libc::WEXITED | libc::WNOWAIT | libc::WNOHANG,
+            )
+        };
+        if status != 0 {
+            return None;
+        }
+        if info.si_pid != 0 {
+            if info.si_code != libc::CLD_KILLED || info.si_status != libc::SIGKILL {
+                return None;
+            }
+            break;
+        }
+        if Instant::now() >= limit {
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let mut usage = std::mem::MaybeUninit::<libc::rusage_info_v4>::zeroed();
+    // SAFETY: the flavor matches the buffer, which is read only on success.
+    unsafe {
+        let pid = child.id() as libc::pid_t;
+        (libc::proc_pid_rusage(pid, libc::RUSAGE_INFO_V4, usage.as_mut_ptr().cast()) == 0)
+            .then(|| usage.assume_init().ri_lifetime_max_phys_footprint >> 20)
+    }
 }
 
 #[cfg(feature = "keystore")]

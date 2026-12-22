@@ -136,7 +136,7 @@ pub fn verify_pending_app(package: &str) -> io::Result<PendingApp> {
     let dir = root.join(name);
     let reservation = reserve(&dir)?;
     let pinned = &reservation.0;
-    if !same_directory(&named.metadata()?, &pinned.metadata()?) {
+    if !private_files::same_directory(&named.metadata()?, &pinned.metadata()?) {
         return Err(DENIED.into());
     }
     let store = dir.join("volume");
@@ -219,44 +219,6 @@ pub fn verify_pending_app(package: &str) -> io::Result<PendingApp> {
     Ok(app)
 }
 
-// Retire only the private staging directory created for this call. Check
-// each directory against its named entry before traversing, and unlink
-// through pinned descriptors. No path-based recursive deletion can reach
-// an existing installed-<package> or follow a link to another volume.
-pub(super) fn same_directory(a: &fs::Metadata, b: &fs::Metadata) -> bool {
-    a.is_dir() && b.is_dir() && (a.dev(), a.ino(), a.uid()) == (b.dev(), b.ino(), b.uid())
-}
-
-pub(super) fn remove_staging(parent: &File, name: &[u8], directory: &File) -> io::Result<()> {
-    let before = directory.metadata()?;
-    let check_named = || -> io::Result<()> {
-        let named = private_files::open_directory(parent, name)?;
-        if !same_directory(&before, &named.metadata()?) {
-            return Err(DENIED.into());
-        }
-        Ok(())
-    };
-    check_named()?;
-    for (child, is_directory) in private_files::entries(directory)? {
-        check_named()?;
-        let entry = private_files::entry(directory, &child)?;
-        if entry.metadata.dev() != before.dev() || entry.metadata.uid() != before.uid() {
-            return Err(DENIED.into());
-        }
-        if is_directory {
-            let nested = private_files::open_directory(directory, &child)?;
-            if !same_directory(&entry.metadata, &nested.metadata()?) {
-                return Err(DENIED.into());
-            }
-            remove_staging(directory, &child, &nested)?;
-        } else {
-            private_files::remove(directory, &child)?;
-        }
-    }
-    check_named()?;
-    private_files::remove_directory(parent, name)
-}
-
 /// The only external installation operation. Authenticate first, then create
 /// a private stopped package using the native package-state path. The
 /// terminal receipt is published after the code, data and owner are bound.
@@ -280,7 +242,7 @@ pub(super) fn install(bytes: &[u8]) -> io::Result<bool> {
         system_profile::resolve_optional_libraries(&report.inventory.manifest, &system)?;
     let application =
         Application::authenticated(&report.inventory, bytes, &report.signature, libraries)?;
-    application.direct_libraries()?;
+    application.extracted_libraries()?;
     // The final install name is only published by an exclusive atomic
     // rename. Until then no listing, resolver or concurrent installer can
     // mistake this staging tree for a committed installation.
@@ -291,7 +253,7 @@ pub(super) fn install(bytes: &[u8]) -> io::Result<bool> {
     let dir = root.join(&stage);
     let reservation = reserve(&dir)?;
     let pinned = &reservation.0;
-    if !same_directory(
+    if !private_files::same_directory(
         &private_files::open_directory(&workspace_dir, stage.as_bytes())?.metadata()?,
         &pinned.metadata()?,
     ) {
@@ -353,7 +315,7 @@ pub(super) fn install(bytes: &[u8]) -> io::Result<bool> {
     })();
     if result.is_err()
         && !published
-        && let Err(cleanup) = remove_staging(&workspace_dir, stage.as_bytes(), pinned)
+        && let Err(cleanup) = private_files::remove_tree(&workspace_dir, stage.as_bytes(), pinned)
     {
         // Preserve any tree whose identity has changed. Do not try the
         // installed name as a fallback, or remove unrelated contents.
@@ -392,7 +354,7 @@ mod tests {
             private_files::rename(&root, b"staging", &root, b"original", false)?;
             private_files::rename(&root, b"unrelated", &root, b"staging", false)?;
             assert_eq!(
-                remove_staging(&root, b"staging", &pinned)
+                private_files::remove_tree(&root, b"staging", &pinned)
                     .unwrap_err()
                     .kind(),
                 DENIED
@@ -407,7 +369,7 @@ mod tests {
             let nested = private_files::open_directory(&pinned, b"nested")?;
             private_files::publish(&nested, b"file", b"remove", false)?;
             symlink(path.join("unrelated"), path.join("staging/link"))?;
-            remove_staging(&root, b"staging", &pinned)?;
+            private_files::remove_tree(&root, b"staging", &pinned)?;
             assert!(!path.join("staging").exists());
             assert_eq!(
                 private_files::read_object(&unrelated, b"sentinel", 32)?.0,

@@ -1,0 +1,12 @@
+# NDK libraries an installed app may link against (AET-183). Each one is the
+# original file of the pinned image. A library that is not listed does not
+# exist for the app. nopreload keeps the load with its first consumer.
+libc.so
+libdl.so
+libm.so
+liblog.so
+libz.so
+libandroid.so nopreload
+libEGL.so nopreload
+libGLESv2.so nopreload
+libjnigraphics.so nopreload

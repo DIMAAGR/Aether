@@ -1354,11 +1354,11 @@ fn publish_mapper(
     artifacts: &std::path::Path,
     guest: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    const DIGEST: &str = "0ef4141e8649d66ec8ada9d21ed44472c2e61970f220cb61c49c031ad0a523f0";
+    const DIGEST: &str = "2fd385346d825baab95b419c31e5a46695ab4f0102d3b9b8d2a0ffe8c48e44e9";
     let file = Artifact::Library.open_with(
-        &artifacts.join("graphics-mapper/mapper.aether.so"),
+        &artifacts.join("../m05-mapper/mapper.aether.so"),
         &[DIGEST],
-        12720..=12720,
+        13416..=13416,
     )?;
     aether::linux::publish_readonly_file(guest.as_bytes(), file)?;
     aether::linux::publish_filesystem(
@@ -1405,6 +1405,42 @@ fn publish_activity_hwui(
         let relro = process::art_file_relro(digest).ok_or("RELRO de HWUI ausente")?;
         aether::linux::publish_readonly_file(guest.as_bytes(), file)?;
         aether::linux::publish_filesystem(guest.as_bytes(), mount)?;
+        aether::linux::publish_file_relro(guest.as_bytes(), relro)?;
+    }
+    Ok(())
+}
+
+/// What an installed app may link against: the public list the Core wrote into
+/// its snapshot, and the NDK libraries that no framework closure projects.
+fn publish_ndk_libraries(
+    root: &std::path::Path,
+    snapshot: &std::path::Path,
+) -> Result<(), Box<dyn std::error::Error>> {
+    const ART: &str = include_str!("../../src/subsystems/linux/arch/aarch64_darwin/art-images.tsv");
+    const LIST: &str = "/system/etc/public.libraries.txt";
+    let system = bionic_resources::filesystem(snapshot, "/system/lib64/libbase.so")?;
+    let expected = aether::activity::PUBLIC_LIBRARIES;
+    let list = Artifact::Asset.open_with(
+        &snapshot.join(&LIST[1..]),
+        &[sha256(expected.as_bytes()).as_str()],
+        0..=expected.len() as u64,
+    )?;
+    // nativeloader opens it with O_NOFOLLOW.
+    aether::linux::publish_readonly_file_with_owner(LIST.as_bytes(), list, 0, 0)?;
+    aether::linux::publish_filesystem(LIST.as_bytes(), system)?;
+    for guest in include_str!("ndk-libraries.lock").lines() {
+        let digest = ART
+            .lines()
+            .find(|row| row.split_ascii_whitespace().next_back() == Some(guest))
+            .and_then(|row| row.split_ascii_whitespace().next())
+            .ok_or("NDK library without a digest")?;
+        let name = guest.rsplit('/').next().ok_or("NDK library path")?;
+        let file = Artifact::Library
+            .open(&root.join("target/m05-ndk").join(name), digest)
+            .map_err(|err| format!("{guest}: {err} (tests/differential/extract-ndk.sh)"))?;
+        let relro = process::art_file_relro(digest).ok_or("NDK library without RELRO")?;
+        aether::linux::publish_readonly_file(guest.as_bytes(), file)?;
+        aether::linux::publish_filesystem(guest.as_bytes(), system)?;
         aether::linux::publish_file_relro(guest.as_bytes(), relro)?;
     }
     Ok(())
@@ -2538,8 +2574,14 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
         }
         binder_env.as_slice()
     } else if activity_probe {
-        // An app inherits the environment of init through the zygote.
+        // An app inherits the environment of init through the zygote. Its
+        // nativeloader reads the public library list under ANDROID_ROOT.
         binder_env = [ART_ENV, INIT_ENVIRON].concat();
+        for env in &mut binder_env {
+            if visual.is_some() && env.starts_with("ANDROID_ROOT=") {
+                *env = "ANDROID_ROOT=/system";
+            }
+        }
         binder_env.as_slice()
     } else {
         ART_ENV
@@ -2981,8 +3023,8 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         )
                         .map_err(|e| format!("app data: {e}"))?;
                     }
-                    let driver = root.join("target/m05-egl/libGLES.so");
-                    let hash = "3a2248e320aba69fca7d6a57ad9b04d292bc081cef56a58f312d06d92fff1b67";
+                    let driver = root.join("target/m05-gles/libGLES.so");
+                    let hash = "caf366aeef9310dd29662190af5f9564060e2cdecb965f8e261d2c37004310ea";
                     let library = Artifact::Library.open(&driver, hash)?;
                     let path = b"/vendor/lib64/egl/libGLES.so";
                     aether::linux::publish_readonly_file(path, library)?;
@@ -3010,11 +3052,51 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     // Native code of the admitted APK, before the linker or any guest code.
                     let admission = std::time::Instant::now();
                     let images = aether::linux::admit_package_code(&apk, hash)?;
-                    if images > 0 {
+                    if !images.is_empty() {
                         eprintln!(
-                            "native code: {images} images admitted in {} us",
+                            "native code: {} images admitted in {} us",
+                            images.len(),
                             admission.elapsed().as_micros()
                         );
+                    }
+                    // The installer copies must still be the entries of that APK.
+                    let copies = snapshot.join(aether::activity::INSTALLED_LIBRARIES);
+                    if !images.is_empty() {
+                        let directory = guest
+                            .strip_suffix("base.apk")
+                            .ok_or("unexpected installed APK")?;
+                        // The linker drops a search path it cannot open.
+                        for name in ["lib", "lib/arm64"] {
+                            let path = format!("{directory}{name}");
+                            aether::linux::publish_system_image_node(
+                                path.as_bytes(),
+                                fs::File::open(&copies)?,
+                                1000,
+                                1000,
+                                0o755,
+                            )?;
+                            aether::linux::publish_filesystem(path.as_bytes(), system_fs)?;
+                        }
+                        for entry in fs::read_dir(&copies)? {
+                            let name = entry?.file_name();
+                            let name = name.to_str().ok_or("installed library name")?;
+                            let path = format!("lib/arm64-v8a/{name}");
+                            let digest = images
+                                .iter()
+                                .find(|(entry, _)| entry.as_deref() == Some(&path))
+                                .map(|(_, digest)| digest)
+                                .ok_or("installed library outside the APK")?;
+                            let file = Artifact::Library.open(&copies.join(name), digest)?;
+                            let path = format!("{directory}lib/arm64/{name}");
+                            aether::linux::publish_system_image_node(
+                                path.as_bytes(),
+                                file,
+                                1000,
+                                1000,
+                                0o755,
+                            )?;
+                            aether::linux::publish_filesystem(path.as_bytes(), system_fs)?;
+                        }
                     }
                     aether::linux::publish_system_image_node(
                         guest.as_bytes(),
@@ -3365,6 +3447,10 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                             .map_err(|err| format!("mapper: {err}"))?;
                         publish_activity_hwui(staged, &snapshot)
                             .map_err(|err| format!("HWUI: {err}"))?;
+                        if probe_app && visual.is_some() {
+                            publish_ndk_libraries(root, &snapshot)
+                                .map_err(|err| format!("NDK: {err}"))?;
+                        }
                         publish_connectivity_native(&artifacts, staged, &snapshot, true)
                             .map_err(|err| format!("connectivity: {err}"))?;
                         // Typeface preloads files by path before consuming the shared map.
@@ -4101,7 +4187,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             publish_mapper(&artifacts, MAPPER)?;
             (
                 ENTRY,
-                artifacts.join("graphics-mapper/probe"),
+                artifacts.join("../m05-mapper/probe"),
                 &[ENTRY, MAPPER][..],
                 &[][..],
             )

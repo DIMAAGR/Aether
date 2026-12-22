@@ -15,6 +15,10 @@ const JNI: [&str; 2] = [
     "/apex/com.android.tethering/lib64/libframework-connectivity-tiramisu-jni.so",
 ];
 
+/// The NDK list nativeloader reads in the process of an installed app. The
+/// worker accepts only these bytes.
+pub const PUBLIC_LIBRARIES: &str = include_str!("public_libraries.txt");
+
 pub(super) fn relative(root: &File, guest: &str, create: bool) -> io::Result<(File, String)> {
     let mut parent = root.try_clone()?;
     let mut parts = guest
@@ -133,7 +137,15 @@ fn native_pin(guest: &str) -> io::Result<&'static str> {
     Ok(pin)
 }
 
-pub(super) fn create(logs: &Path, installed: &File, projection: &Projection) -> io::Result<()> {
+/// Copies of the installer, next to `installed.apk` in the snapshot.
+pub const INSTALLED_LIBRARIES: &str = "installed-lib";
+
+pub(super) fn create(
+    logs: &Path,
+    installed: &File,
+    libraries: &[(Vec<u8>, File)],
+    projection: &Projection,
+) -> io::Result<()> {
     snapshot::create(logs, snapshot::Role::App)?;
     let parent = File::open(logs)?;
     let session = private_files::open_directory(&parent, b"session")?;
@@ -163,6 +175,14 @@ pub(super) fn create(logs: &Path, installed: &File, projection: &Projection) -> 
         writeln!(file, "fs {path} {}", DATA_STATFS.trim())?;
     }
     private_files::clone_file(installed, &out, b"installed.apk")?;
+    private_files::make_directory(&out, INSTALLED_LIBRARIES.as_bytes())?;
+    let copies = private_files::open_directory(&out, INSTALLED_LIBRARIES.as_bytes())?;
+    for (name, file) in libraries {
+        private_files::clone_file(file, &copies, name)?;
+    }
+    let (etc, name) = relative(&out, "/system/etc/public.libraries.txt", true)?;
+    private_files::open(&etc, name.as_bytes(), false, true, true)?
+        .write_all(PUBLIC_LIBRARIES.as_bytes())?;
     for guest in JNI {
         project(&session, &out, guest, native_pin(guest)?)?
     }

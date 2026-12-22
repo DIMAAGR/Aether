@@ -15,8 +15,8 @@ Avaliar a abertura do recorte público depois de demonstrar isolamento efetivo n
 
 ## Critérios de conclusão
 
-- [ ] Verificar integridade dos artefatos, perfil de recursos, diagnóstico de incompatibilidade e isolamento efetivo nas fixtures de segurança.
-- [ ] Containers AET de terceiros instalados antes desta tarefa continuam com a execução bloqueada até a admissão ([ADR 009](../docs/decisions/decisoes.md#adr-009--container-de-aplicativo-aet-e-integração-com-o-host)).
+- [x] Verificar integridade dos artefatos, perfil de recursos, diagnóstico de incompatibilidade e isolamento efetivo nas fixtures de segurança.
+- [x] Containers AET de terceiros instalados antes desta tarefa continuam com a execução bloqueada até a admissão ([ADR 009](../docs/decisions/decisoes.md#adr-009--container-de-aplicativo-aet-e-integração-com-o-host)).
 - [ ] Documentar o perfil admitido, evidência e restrições de suporte na matriz antes de declarar a capacidade.
 
 ## Ampliação da instalação (20/12/2026)
@@ -45,3 +45,38 @@ A implementação por perfil e identidade acompanha o Pós-M06. Começar pelo pr
 ## M07 · 21/12/2026 · Vínculo inicial
 
 [Plano e referência r1](evidencias/062/prova-instalada-plano.md). A falha do Notes em 140436.tP9iHDSQ era launchMode=2 no alvo privado do alias exportado. A prova agora constrói o Intent inicial do QuickCore para tarefa vazia, preserva o alias, retira NEW_DOCUMENT e MULTIPLE_TASK e mantém NEW_TASK. O volume permaneceu parado. [Regressão dirigida](evidencias/062/stopped_proof_cases.py) 20261221-170636-e1883c6d60, 8/8. OpenCalc ainda recusa atributos distintos. Sem evidência de reutilização de tarefa, execução ou equivalência diferencial. Próxima etapa é vincular o APK da instalação comum ao volume autenticado.
+
+## M07 · 22/12/2026 · App hostil contra o Mac
+
+A [campanha de admissão](../tests/differential/admission_campaign.py) compila e assina na hora um app próprio, o [Host Probe](../tests/fixtures/host-probe), que não está no registro de admissão. Ele entra pelo mesmo caminho de um APK de terceiros e tenta sair do ambiente por chamadas Linux diretas (`svc #0`) e por Java. O alvo é um arquivo e um socket criados pelo teste, com prova prévia de que ambos respondem a quem não está confinado.
+
+Lote `20261222-092828-73d1826b9a`, aprovado, em abertura descartável e instalada.
+
+| Tentativa | Resposta |
+| --- | --- |
+| Ler o arquivo do Mac pelo caminho direto, por `..`, por `/proc/self/root` e por `/.vol` | `ENOENT` |
+| Abrir `/Users`, `/private/etc/hosts` e `/bin/sh` | `ENOENT` |
+| Escrever no arquivo, criar outro ao lado, abrir o próprio APK para escrita | `EACCES` |
+| Internet IPv4 e IPv6 sem a permissão | `EACCES` |
+| Sinal ao processo pai | `EPERM` |
+| Ler a memória do processo pai | `ESRCH` |
+| Página gravada pelo app virar executável, com ou sem escrita | `EACCES` |
+| Java: ler, listar `/Users`, `exec`, socket | exceção |
+| Link próprio apontando para fora, `execve`, socket Unix do Mac | a sessão encerra na chamada, com código 3 |
+| Gravar nos próprios dados | funciona |
+
+As mesmas negativas são perguntadas ao sandbox do macOS para o processo real (`sandbox_check`): leitura e escrita do arquivo, da pasta do usuário, dos dados de outro app instalado, do repositório e de `/private/etc/hosts`, além de `exec`, `fork`, rede, `mach-lookup` e sinais. Todas negadas. As mesmas perguntas sobre o processo do teste respondem permitido, o que mostra que a pergunta distingue os dois casos.
+
+**Perfil de recursos.** O app não tinha teto de memória. Agora o kernel aplica um no `exec` do processo do app: metade da memória do Mac, no mínimo 2048 MB. Passado o teto, o macOS encerra só esse processo e a CLI informa `encerrado pelo macOS ao passar do limite de N MB de memória`. Um `SIGKILL` abaixo do teto é relatado com o pico observado, sem culpar a memória. Pico de apps reais em aberturas de 5 segundos neste Mac de 8 GB, com teto de 4096 MB: conversor Flutter 220 MB, campo minado Flutter 164 MB, Fossify Gallery 134 MB, Fossify Clock 126 MB. Sessões longas não foram medidas.
+
+O teto usa `posix_spawnattr_setjetsam_ext`, chamada da libSystem declarada só em cabeçalho privado do XNU. Se ela deixar de existir ou recusar o pedido, o app não abre. Alternativas descartadas: `RLIMIT_AS` não limita memória no macOS e amostrar o consumo por fora perde a corrida. Rever se o Aether for distribuído pela App Store ou se a Apple oferecer uma API pública. Não há teto de CPU nem de disco.
+
+**Integridade e incompatibilidade.** APK trocado em `package/` ou em `runtime/`, assinatura quebrada e outro signatário são recusados antes de qualquer código do app (`refused`, lote `20261222-092922-c4cdf44bd1`; assinaturas na [AET-073](073-assinatura-apk.md)).
+
+**Containers anteriores.** Instalar não concede execução. Cada abertura refaz assinatura e perfil sobre os bytes instalados, sem consultar uma autorização gravada (`external::authenticate`). O mesmo caso `refused` instala um app só com assinatura v1 e confirma que ele não abre nem cria sessão. O bloqueio até a admissão passa a ser este, conforme o ADR 094.
+
+**Regressão do lote.** 1021 unitários, 22 ignorados, Clippy limpo. Container 11/11 (`20261222-093432-39fcf8ab4a`), Launch Services 4/4 (`20261222-093553-3079925d13`), ambientes 9/10 (`20261222-092922-c4cdf44bd1`). O caso `debug-run` segue falhando porque falta registrar `Activity.getDlWarning` no runtime. M00 e regressão integral não foram executadas.
+
+**Texto pronto para a matriz** (critério aberto até ela ser atualizada):
+
+> Execução de APK de terceiros · QuickCore · por perfil. Exige APK único, assinatura v2 ou superior e perfil visual estático compatível, conferidos em cada abertura. Processo confinado pelo sandbox do macOS, sem acesso a arquivos do usuário, a outros apps ou à criação de processos, e com teto de memória. Chamadas fora do contrato podem encerrar o app. Sem teto de CPU ou disco. Abrir não equivale a compatibilidade: a situação de cada app fica na própria linha.

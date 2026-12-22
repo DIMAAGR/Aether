@@ -58,6 +58,7 @@ fn info(package: &str, label: &str, cli: &Path, identifier: &str) -> io::Result<
 <key>CFBundleVersion</key><string>1</string>
 <key>AetherPackage</key><string>{package}</string>
 <key>AetherCLI</key><string>{executable}</string>
+<key>AetherInstaller</key><string>dev.aether.installer</string>
 </dict></plist>
 "#
     ))
@@ -159,6 +160,61 @@ pub(crate) fn installed_icon(package: &str, hint: Option<String>) -> Option<Path
     (metadata.is_file() && metadata.len() <= (8 << 20) + 16).then_some(file)
 }
 
+fn identifier(package: &str) -> String {
+    format!("dev.aether.launcher.{}", sha256_hex(package.as_bytes()))
+}
+
+fn staging(name: &[u8]) -> bool {
+    private_files::staged(name, ".aether-", ".app")
+}
+
+/// Only the identifier and the package that `publish` wrote make a bundle ours.
+fn ours(bundle: &File, package: &str) -> io::Result<bool> {
+    use io::Read;
+    let contents = private_files::open_directory(bundle, b"Contents")?;
+    let file = private_files::open(&contents, b"Info.plist", true, false, false)?;
+    if !file.metadata()?.is_file() {
+        return Err(ErrorKind::InvalidData.into());
+    }
+    let mut text = String::new();
+    file.take(64 * 1024).read_to_string(&mut text)?;
+    Ok(text.contains(&format!(
+        "<key>CFBundleIdentifier</key><string>{}</string>",
+        identifier(package)
+    )) && text.contains(&format!(
+        "<key>AetherPackage</key><string>{package}</string>"
+    )))
+}
+
+/// Removes the launchers of one package, under any name the user gave them.
+/// A bundle that is not a private directory of this user is left.
+pub(crate) fn remove(applications: &Path, package: &str) -> io::Result<usize> {
+    let parent = match File::options()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+        .open(applications)
+    {
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(0),
+        other => other?,
+    };
+    private_files::reclaim(&parent, staging)?;
+    let mut removed = 0;
+    for (name, is_directory) in private_files::entries(&parent)? {
+        if !is_directory || !name.ends_with(b".app") {
+            continue;
+        }
+        // Another application's bundle may be unreadable, and is not ours.
+        let Ok(bundle) = private_files::open_directory(&parent, &name) else {
+            continue;
+        };
+        if ours(&bundle, package).unwrap_or(false) {
+            private_files::remove_tree(&parent, &name, &bundle)?;
+            removed += 1;
+        }
+    }
+    Ok(removed)
+}
+
 pub(crate) fn publish(
     applications: &Path,
     package: &str,
@@ -188,7 +244,7 @@ pub(crate) fn publish(
         || bundle_name(package, &digest),
         |s| format!("{s} ({}).app", &digest[..12]),
     );
-    let identifier = format!("dev.aether.launcher.{digest}");
+    let identifier = identifier(package);
     let plist = info(package, label.unwrap_or(package), &cli, &identifier)?;
     match fs::DirBuilder::new().mode(0o700).create(applications) {
         Err(e) if e.kind() == ErrorKind::AlreadyExists => (),
@@ -214,8 +270,13 @@ pub(crate) fn publish(
     } else {
         preferred.unwrap_or_else(|| fallback.clone())
     };
+    if let Err(error) = private_files::reclaim(&parent, staging) {
+        eprintln!("Launcher incompleto de outra instalação não foi apagado ({error})");
+    }
     private_files::make_directory(&parent, stage.as_bytes())?;
-    let staging = private_files::open_directory(&parent, stage.as_bytes())?;
+    let held =
+        private_files::Held::exclusive(private_files::open_directory(&parent, stage.as_bytes())?)?;
+    let staging = &held.0;
     let pinned = staging.metadata()?;
     let check_stage = || {
         let current = temp.symlink_metadata()?;
@@ -234,9 +295,14 @@ pub(crate) fn publish(
                 Err(e) if e.kind() == ErrorKind::AlreadyExists => {
                     let existing = private_files::open_directory(&parent, name.as_bytes());
                     if let Ok(dir) = existing {
-                        if same_launcher(&dir, &staging).unwrap_or(false) {
+                        if same_launcher(&dir, staging).unwrap_or(false) {
                             codesign(&applications.join(&name), &["--verify", "--strict"])?;
                             return Ok(false);
+                        }
+                        // An earlier version, or a CLI that has moved.
+                        if ours(&dir, package).unwrap_or(false) {
+                            private_files::remove_tree(&parent, name.as_bytes(), &dir)?;
+                            continue;
                         }
                     }
                     if name == fallback {
@@ -275,6 +341,12 @@ mod tests {
             let package = "org.example.aet_062";
             let first = publish(&folder, package, &cli, None, None)?;
             assert_eq!(publish(&folder, package, &cli, None, None)?, first);
+            // The CLI moved: the launcher is replaced, never duplicated.
+            let moved = temp.join("moved");
+            fs::copy(&cli, &moved)?;
+            assert_eq!(publish(&folder, package, &moved, None, None)?, first);
+            assert_eq!(fs::read_dir(&folder)?.count(), 1);
+            assert_eq!(publish(&folder, package, &cli, None, None)?, first);
             assert_ne!(
                 first,
                 publish(&folder, "org.example.AET_062", &cli, None, None)?
@@ -300,6 +372,17 @@ mod tests {
             ] {
                 assert_eq!(safe_label(bad), None);
             }
+            let renamed = folder.join("Renamed by the user.app");
+            fs::rename(&named, &renamed)?;
+            // Work a dead installation left, and a name this program never uses.
+            let dead = folder.join(format!(".aether-{:032x}.app", 7));
+            fs::create_dir_all(dead.join("Contents"))?;
+            fs::create_dir(folder.join(".aether-7.app"))?;
+            assert_eq!(remove(&folder, "org.example.tea")?, 1);
+            assert!(!renamed.exists() && !dead.exists() && other.exists());
+            assert!(folder.join(".aether-7.app").exists());
+            assert_eq!(remove(&folder, "org.example.tea")?, 0);
+            assert_eq!(remove(&temp.join("absent"), "org.example.tea")?, 0);
             let info = first.join("Contents/Info.plist");
             let value = |name: &str| -> io::Result<String> {
                 let out = Command::new("/usr/bin/plutil")
@@ -316,6 +399,7 @@ mod tests {
             fs::write(&info, b"another application")?;
             assert!(publish(&folder, package, &cli, None, None).is_err());
             assert_eq!(fs::read(&info)?, b"another application");
+            assert_eq!(remove(&folder, package)?, 0);
             let alias = temp.join("alias");
             symlink(&folder, &alias)?;
             assert!(publish(&alias, package, &cli, None, None).is_err());

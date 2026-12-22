@@ -1,8 +1,9 @@
-//! Local installer protocol: one JSON line, then optional bounded PNG or
+//! Installation and removal confirmed on the terminal, and the local
+//! installer protocol: one JSON line, then optional bounded PNG or
 //! locally generated vector bytes. No file names from the APK are opened.
 use super::apps::quoted;
 use std::{
-    io::{self, Write},
+    io::{self, IsTerminal, Write},
     path::Path,
 };
 
@@ -45,4 +46,156 @@ pub(super) fn preview(path: &Path) -> io::Result<bool> {
         output.write_all(&icon)?;
     }
     Ok(true)
+}
+
+/// Only a person at a terminal can answer. A script states its decision with
+/// `--yes`, so an installation is never silent.
+pub(super) fn confirm(question: &str) -> io::Result<bool> {
+    if !io::stdin().is_terminal() {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "sem terminal para confirmar. Use --yes para autorizar esta operação",
+        ));
+    }
+    print!("{question} [s/N] ");
+    io::stdout().flush()?;
+    let mut answer = String::new();
+    io::stdin().read_line(&mut answer)?;
+    Ok(matches!(
+        answer.trim().to_lowercase().as_str(),
+        "s" | "sim" | "y" | "yes"
+    ))
+}
+
+/// The answer is bound to the bytes that were shown.
+pub(super) fn install(path: &Path) -> io::Result<bool> {
+    let preview = aether::activity::preview_install(path)?;
+    let (apk, m) = (&preview.inventory, &preview.inventory.manifest);
+    let text = |s: &str| s.escape_debug().to_string();
+    let abis = apk.abis().join(", ");
+    println!(
+        "aplicativo: {}",
+        text(preview.label.as_deref().unwrap_or(&m.package))
+    );
+    println!("pacote: {}", text(&m.package));
+    println!(
+        "versão: {} ({})",
+        text(m.version_name.as_deref().unwrap_or("ausente")),
+        m.version_code.unwrap_or_default()
+    );
+    println!(
+        "ABIs: {}",
+        if abis.is_empty() {
+            "nenhuma".into()
+        } else {
+            text(&abis)
+        }
+    );
+    match &preview.signature {
+        Some(s) => println!(
+            "assinatura: {} · signatário {}",
+            s.scheme,
+            s.signers.join(", ")
+        ),
+        None => println!("assinatura: v1, sem signatário para execução"),
+    }
+    if preview.incompatibilities.is_empty() {
+        println!(
+            "compatibilidade: {}",
+            if preview.registered {
+                "verificada"
+            } else {
+                "indeterminada"
+            }
+        );
+    } else {
+        println!("compatibilidade: incompatível");
+        for reason in &preview.incompatibilities {
+            println!("  {}", text(reason));
+        }
+    }
+    if !confirm("Instalar?")? {
+        println!("nada foi instalado");
+        return Ok(true);
+    }
+    aether::activity::install_confirmed(path, &apk.sha256)
+}
+
+/// The two operations that lose data. Both show what goes before asking.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Loss {
+    Uninstall,
+    Reset,
+}
+
+impl Loss {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Uninstall => "uninstall",
+            Self::Reset => "reset",
+        }
+    }
+}
+
+pub(super) fn lose(loss: Loss, args: &[String]) -> i32 {
+    let name = loss.name();
+    let (package, flag) = match args {
+        [package] if !package.starts_with('-') => (package, None),
+        [flag, package] if matches!(flag.as_str(), "--yes" | "--preview") => {
+            (package, Some(flag.as_str()))
+        }
+        _ => {
+            return super::usage_error(&format!("aether {name} [--yes | --preview] <pacote>"));
+        }
+    };
+    let run = || -> io::Result<()> {
+        if flag == Some("--preview") {
+            let app = aether::activity::installed_app(package)?;
+            println!(
+                r#"{{"schema":"1.0","operation":{},"package":{},"open":{},"loses":{{"app":{},"data":{}}}}}"#,
+                quoted(name),
+                quoted(package),
+                app.open,
+                match loss {
+                    Loss::Uninstall => super::apps::usage(app.app),
+                    Loss::Reset => "null".into(),
+                },
+                super::apps::usage(app.data)
+            );
+            return Ok(());
+        }
+        if flag.is_none() {
+            let app = aether::activity::installed_app(package)?;
+            let data = format!(
+                "{} arquivos, {}",
+                app.data.files,
+                super::apps::size(app.data.bytes)
+            );
+            let question = match loss {
+                Loss::Uninstall => format!("Remover {package} e apagar os dados dele ({data})?"),
+                Loss::Reset => {
+                    format!("Apagar os dados de {package} ({data})? O app continua instalado.")
+                }
+            };
+            if !confirm(&question)? {
+                println!("nada foi removido");
+                return Ok(());
+            }
+        }
+        match loss {
+            Loss::Uninstall => aether::activity::uninstall(package).map(drop),
+            Loss::Reset => {
+                aether::activity::reset_app(package)?;
+                println!("{package} redefinido");
+                Ok(())
+            }
+        }
+    };
+    match run() {
+        Ok(()) => super::exit::OK,
+        Err(error) => {
+            eprintln!("{name}: {error}");
+            super::exit::REJECTED
+        }
+    }
 }

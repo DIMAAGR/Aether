@@ -1,6 +1,6 @@
 # AET-073 — Verificar a assinatura de um APK e extrair a identidade do signatário
 
-**Estado** — Em andamento no checkout. [Lote de assinatura com SDK fixado](evidencias/073-assinatura.md).
+**Estado** — Critérios demonstrados em 22/12/2026. Conclusão no encerramento do M07, com a M00. [Lote de assinatura com SDK fixado](evidencias/073-assinatura.md).
 **Dependências** — [AET-020](020-inventario-apk.md).  
 **Marco** — [M07 · Instalação e navegação local](../docs/roadmap/roadmap.md#provas-incrementais)
 
@@ -31,7 +31,7 @@ v4 e instalação incremental, v1 completa (JAR) além do diagnóstico e decisõ
 
 - [x] Fixtures assinadas com chaves de teste: v2, v3, v3 com linhagem rotacionada, e v2 com um byte alterado depois da assinatura.
 - [x] O resultado de cada fixture coincide com `apksigner verify --print-certs`, inclusive na recusa da adulterada e do `probe.apk` sem assinatura.
-- [ ] Bloco truncado, tamanhos inconsistentes e certificados malformados são recusados com diagnóstico, sem pânico.
+- [x] Bloco truncado, tamanhos inconsistentes e certificados malformados são recusados com diagnóstico, sem pânico.
 - [x] O APK de teste do M00 continua com o mesmo hash. As fixtures assinadas são artefatos novos.
 
 ## Estratégia de testes

@@ -9,6 +9,8 @@ mod args;
 mod bench;
 mod call;
 mod doctor;
+#[cfg(feature = "keystore")]
+mod environments;
 mod exit;
 mod inspect;
 #[cfg(feature = "keystore")]
@@ -24,14 +26,23 @@ const USAGE: &str = "\
 uso: aether call [--timeout <segundos>] <biblioteca.so> <símbolo> [inteiro...]
      aether probe [--timeout <segundos>] <biblioteca.so | app.apk>
      aether inspect [--signature] <app.apk>
+     aether inspect <pasta.aet>
      aether doctor <app.apk>
-     aether list apps [--json] (build keystore)
+     aether list <apps|installed> [--json] (build keystore)
      aether list permissions [--json [--icons]] (build keystore)
      aether permission <allow|deny|reset> <pacote> <permissão...> (build keystore)
      aether resolve <nome|pacote|pasta.aet> (build keystore)
+     aether install [--yes] <caminho.apk> (build keystore)
      aether install [--check | --preflight | --prepare-stopped] <caminho.apk> (build keystore)
      aether install --verify <pacote> (build keystore)
-     aether run <nome|pacote|pasta.aet|caminho.apk> [--no-evidence] [-l [--only err,warn,policy | -e]] [--hold <segundos> | --bench [--repeat N]] [--regime systemserver|hybrid|quickcore] (build keystore)
+     aether uninstall [--yes | --preview] <pacote> (build keystore)
+     aether reset [--yes | --preview] <pacote> (build keystore)
+     aether run <nome|pacote|pasta.aet|caminho.apk> [--env <nome> | --ephemeral] [--automation] [--no-evidence] [-l [--only err,warn,policy | -e]] [--hold <segundos> | --bench [--repeat N]] [--regime systemserver|hybrid|quickcore] (build keystore)
+     aether open <nome|pacote|pasta.aet> [-l] [--hold <segundos>] [--regime systemserver|hybrid|quickcore] (build keystore)
+     aether stop <nome|pacote> [--env <nome>] (build keystore)
+     aether policy <install|run|debug> [--env <nome> | --ephemeral] [--automation] [--tool <sha256>] <caminho.apk> (build keystore)
+     aether env list (build keystore)
+     aether env reset [--yes] <nome> (build keystore)
      aether dashboard [--compact|--inline] [--run <id>] [--tab <aba>]
      aether task <start|progress|finish> AET-NNN [--stage etapa] [--message texto]
      aether test graphics [--hold <segundos>]
@@ -49,7 +60,7 @@ uma função exportada em um processo filho.
          ou de lib/arm64-v8a/libprobe.so dentro do APK
 
 `inspect` lista pacote, Activity inicial, DEX e bibliotecas nativas do APK sem
-executar nada.
+executar nada. Em uma pasta .aet, confere o manifest, os caminhos e o hash.
 `doctor` verifica as condições estáticas do APK e aponta as etapas que
 precisam de evidência de execução.
 
@@ -60,7 +71,7 @@ Códigos de saída:
   4  falha do host
   5  processo filho encerrado de forma anormal
   6  processo filho encerrado por timeout
-  7  compatibilidade indeterminada (doctor)";
+  7  resultado indeterminado (doctor, inspect de .aet)";
 
 pub(crate) fn run(#[cfg(feature = "keystore")] entry: std::io::Result<i64>) -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -106,13 +117,42 @@ pub(crate) fn run(#[cfg(feature = "keystore")] entry: std::io::Result<i64>) -> E
         #[cfg(feature = "keystore")]
         Some("list") => match args.get(1).map(String::as_str) {
             Some("apps") => apps::run(&args[2..]),
+            Some("installed") => apps::installed(&args[2..]),
             Some("permissions") => permissions::list(&args[2..]),
-            _ => usage_error("aether list <apps | permissions> [--json]"),
+            _ => usage_error("aether list <apps|installed|permissions> [--json]"),
         },
         #[cfg(feature = "keystore")]
         Some("permission") => permissions::decide(&args[1..]),
         #[cfg(feature = "keystore")]
-        Some("run" | "install" | "resolve") => visual(&args[0], &args[1..], entry),
+        Some("uninstall") => installer::lose(installer::Loss::Uninstall, &args[1..]),
+        #[cfg(feature = "keystore")]
+        Some("reset") => installer::lose(installer::Loss::Reset, &args[1..]),
+        #[cfg(feature = "keystore")]
+        Some("stop") => match &args[1..] {
+            [target] if !target.starts_with('-') => environments::stop(target, None),
+            [target, flag, name] if !target.starts_with('-') && flag == "--env" => {
+                environments::stop(target, Some(name))
+            }
+            _ => usage_error("aether stop <nome|pacote> [--env <nome>]"),
+        },
+        #[cfg(feature = "keystore")]
+        Some("policy") => match environments::parse_review(&args[1..]) {
+            Some(request) => environments::review(&request),
+            None => usage_error(environments::REVIEW),
+        },
+        #[cfg(feature = "keystore")]
+        Some("env") => match &args[1..] {
+            [action] if action == "list" => environments::list(),
+            [action, name] if action == "reset" && !name.starts_with('-') => {
+                environments::reset(name, false)
+            }
+            [action, flag, name] if action == "reset" && flag == "--yes" => {
+                environments::reset(name, true)
+            }
+            _ => usage_error("aether env list ou aether env reset [--yes] <nome>"),
+        },
+        #[cfg(feature = "keystore")]
+        Some("run" | "open" | "install" | "resolve") => visual(&args[0], &args[1..], entry),
         #[cfg(feature = "keystore")]
         Some("activity") => match &args[1..] {
             [action, environment, apk, options @ ..]
@@ -161,7 +201,7 @@ pub(crate) fn run(#[cfg(feature = "keystore")] entry: std::io::Result<i64>) -> E
                 inspect::signature::run(std::path::Path::new(apk))
             }
             [apk] => inspect::run(std::path::Path::new(apk)),
-            _ => usage_error("informe somente o APK"),
+            _ => usage_error("informe somente o APK ou a pasta .aet"),
         },
         Some("doctor") => match &args[1..] {
             [apk] => doctor::run(std::path::Path::new(apk)),
@@ -196,8 +236,8 @@ fn usage_error(message: &str) -> i32 {
 
 #[cfg(feature = "keystore")]
 fn visual(action: &str, args: &[String], entry: std::io::Result<i64>) -> i32 {
-    const HELP: &str = "aether resolve <nome|pacote|pasta.aet>, aether run <nome|pacote|pasta.aet|caminho.apk> [--no-evidence] [-l [--only err,warn,policy | -e]] [--hold segundos | --bench [--repeat N]] [--regime systemserver|hybrid|quickcore] ou aether install [--check | --preflight | --prepare-stopped] <caminho.apk> ou aether install --verify <pacote>";
-    let from_launcher = action == "run"
+    const HELP: &str = "aether resolve <nome|pacote|pasta.aet>, aether run <nome|pacote|pasta.aet|caminho.apk> [--env <nome> | --ephemeral] [--automation] [--no-evidence] [-l [--only err,warn,policy | -e]] [--hold segundos | --bench [--repeat N]] [--regime systemserver|hybrid|quickcore], aether open <nome|pacote|pasta.aet> [-l] [--hold segundos] [--regime systemserver|hybrid|quickcore] ou aether install [--yes | --check | --preflight | --prepare-stopped] <caminho.apk> ou aether install --verify <pacote>";
+    let from_launcher = action == "open"
         && std::env::var("AETHER_LAUNCHER_CONTROL").as_deref() == Ok("1")
         && args
             .first()
@@ -230,7 +270,21 @@ fn visual(action: &str, args: &[String], entry: std::io::Result<i64>) -> i32 {
         ("install", [flag, apk]) if flag == "--prepare-stopped" => {
             aether::activity::prepare_stopped(std::path::Path::new(apk))
         }
-        ("install", [apk]) => aether::activity::install_visual(std::path::Path::new(apk)),
+        ("install", [flag, apk]) if flag == "--yes" => aether::activity::install_visual(std::path::Path::new(apk)),
+        ("install", [apk]) if !apk.starts_with('-') => installer::install(std::path::Path::new(apk)),
+        ("open", args) => match parse_launch(args) {
+            Some(Launch {
+                target,
+                hold,
+                logging,
+                regime,
+                bench: false,
+                repeat: None,
+                environment: None,
+                automation: false,
+            }) => aether::activity::open_or_show(target, hold, logging, regime),
+            _ => return usage_error(HELP),
+        },
         ("run", args) => {
             let Some(Launch {
                 target,
@@ -239,6 +293,8 @@ fn visual(action: &str, args: &[String], entry: std::io::Result<i64>) -> i32 {
                 regime,
                 bench,
                 repeat,
+                environment,
+                automation,
             }) = parse_launch(args)
             else {
                 return usage_error(HELP);
@@ -248,7 +304,13 @@ fn visual(action: &str, args: &[String], entry: std::io::Result<i64>) -> i32 {
             } else if bench {
                 entry.and_then(|start| bench::single(start, target, logging, regime))
             } else {
-                aether::activity::launch_visual_with_logs(target, hold, logging, regime)
+                match environment {
+                    Some(environment) => Ok(environment),
+                    None => aether::activity::Environment::implied(target),
+                }
+                .and_then(|environment| {
+                    aether::activity::launch_in(target, environment, automation, hold, logging, regime)
+                })
             }
         }
         _ => return usage_error(HELP),
@@ -261,7 +323,11 @@ fn visual(action: &str, args: &[String], entry: std::io::Result<i64>) -> i32 {
             .filter(|c| !c.is_control())
             .take(512)
             .collect();
-        let _ = writeln!(std::io::stdout().lock(), "AETHER_LAUNCH_ERROR {message}");
+        let mut out = std::io::stdout().lock();
+        if matches!(aether::activity::has_app(&args[0]), Ok(false)) {
+            let _ = writeln!(out, "AETHER_LAUNCH_ABSENT");
+        }
+        let _ = writeln!(out, "AETHER_LAUNCH_ERROR {message}");
     }
     match result {
         Ok(true) => exit::OK,
@@ -324,13 +390,16 @@ struct Launch<'a> {
     regime: aether::activity::Regime,
     bench: bool,
     repeat: Option<u16>,
+    environment: Option<aether::activity::Environment<'a>>,
+    automation: bool,
 }
 
 #[cfg(feature = "keystore")]
 fn parse_launch(mut args: &[String]) -> Option<Launch<'_>> {
     let mut discard = false;
     let (mut bench, mut repeat) = (false, None);
-    use aether::activity::{LaunchLogs, Regime};
+    use aether::activity::{Environment, LaunchLogs, Regime};
+    let (mut environment, mut automation) = (None, false);
     let (mut target, mut hold, mut log, mut filter) = (None, 0, false, None);
     let mut regime = None;
     while !args.is_empty() {
@@ -363,6 +432,18 @@ fn parse_launch(mut args: &[String]) -> Option<Launch<'_>> {
             }
             [flag, value, rest @ ..] if flag == "--regime" && regime.is_none() => {
                 regime = Some(Regime::parse(value)?);
+                args = rest
+            }
+            [flag, name, rest @ ..] if flag == "--env" && environment.is_none() => {
+                environment = Some(Environment::Named(name));
+                args = rest
+            }
+            [flag, rest @ ..] if flag == "--automation" && !automation => {
+                automation = true;
+                args = rest
+            }
+            [flag, rest @ ..] if flag == "--ephemeral" && environment.is_none() => {
+                environment = Some(Environment::Disposable);
                 args = rest
             }
             [flag, value, rest @ ..] if flag == "--hold" && hold == 0 => {
@@ -398,7 +479,9 @@ fn parse_launch(mut args: &[String]) -> Option<Launch<'_>> {
         (false, None) => LaunchLogs::Off,
         _ => return None,
     };
-    if (bench && hold != 0) || (!bench && repeat.is_some()) {
+    // A benchmark measures the installed app, prepared before the first run.
+    if (bench && (hold != 0 || environment.is_some() || automation)) || (!bench && repeat.is_some())
+    {
         return None;
     }
     Some(Launch {
@@ -408,6 +491,8 @@ fn parse_launch(mut args: &[String]) -> Option<Launch<'_>> {
         regime: regime.unwrap_or_default(),
         bench,
         repeat,
+        environment,
+        automation,
     })
 }
 

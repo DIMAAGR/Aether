@@ -57,12 +57,16 @@ impl<A: App> Facades<'_, A> {
             let config = uri
                 .strip_prefix("content://settings/config/")
                 .is_some_and(crate::android::settings::public_namespace);
-            // Compose's animation duration flow observes one public global
-            // key directly, then reads the same immutable provider table.
-            let duration = uri == "content://settings/global/animator_duration_scale"
-                && descendants == 0
-                && settings.can_observe_global(call.uid, "animator_duration_scale");
-            if !(config || duration || settings_table(&uri)) {
+            // One global key that the caller may read and the session knows,
+            // such as the animation scales watched by Compose and Flutter.
+            let global = uri
+                .strip_prefix("content://settings/global/")
+                .is_some_and(|key| {
+                    descendants == 0
+                        && !key.contains(['/', '?', '#'])
+                        && settings.can_observe_global(call.uid, key)
+                });
+            if !(config || global || settings_table(&uri)) {
                 return Err(denied());
             }
         }

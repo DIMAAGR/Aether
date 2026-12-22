@@ -216,7 +216,7 @@ unsafe fn probe_impl(
             | "f54081dbeded73002044c13f365863bf7e7d07191fea78f91b59c63a9a9c9720" // Private device root observer
             | "cb4c5f48b68beda273db644527b1e55b6531e47f5f1c40a2c5b5c50ecf7903a4" // Original EventHub probe
             | "934a7805358a4b683ab33558b9692460abf7962e5b62d1121a439779ef9c3241" // HWUI MemoryPolicy probe
-            | "29e351e4cf2e3abebb7a35fada822b605464bfc307844fa91678e6e04dbc2070" // Stable-C graphics mapper probe
+            | "37d4f4cd2a01f9016b0c8397fd9a66ab9ec926ca1065ad4f814a17e8bdb65bc3" // Stable-C graphics mapper probe
             | "9995a28a3c935ad1bf8082d2cc9f3c05b0e1bf39f7289c74467c73ef73213a60" // SettingsProvider ashmem probe
             | "93644d6b4cade89d4e2b65306a8a73edf1f4fa5a6b7f9f402d40c9e9a7f8e1a5" // Wake alarm permission probe
             | "ddceb215140714d370190b922bed0d326ece842a6e8331acaa582f994c98f7cd" // Session clock and wake alarm probe

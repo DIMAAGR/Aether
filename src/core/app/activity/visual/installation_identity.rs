@@ -29,6 +29,7 @@ impl PendingApp {
             version: self.version,
             target: self.target_sdk,
             uid: 10009,
+            debuggable: false,
         }
     }
 
@@ -121,6 +122,14 @@ impl NativeFreshSettingsProof {
         let (_, record) = Self::launcher_record(entry, volume)?;
         private_files::publish(dir, Self::ORIGIN, record.as_bytes(), false)?;
         Ok(())
+    }
+
+    /// Moves the record of a new volume to the directory that will keep it.
+    pub(super) fn keep(from: &File, to: &File) -> io::Result<()> {
+        match private_files::rename(from, Self::ORIGIN, to, Self::ORIGIN, true) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+            other => other,
+        }
     }
 
     pub(super) fn reopen(

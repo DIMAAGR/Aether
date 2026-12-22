@@ -19,6 +19,8 @@ pub(crate) mod power_source;
 pub(crate) mod private_files;
 pub(crate) mod process;
 pub(crate) mod process_identity;
+#[cfg(feature = "keystore")]
+pub(crate) mod session_control;
 pub(crate) mod signals;
 pub(crate) mod thread_pointer;
 pub(crate) mod thread_policy;

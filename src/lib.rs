@@ -17,7 +17,7 @@ pub use core::app::activity;
 pub use core::app::admission_check;
 pub use core::app::{display, doctor, probe, supervisor};
 pub use core::foundation::FailureClass;
-pub use subsystems::android;
+pub use subsystems::{android, environment};
 /// Capacidades de execução e entradas públicas do processo convidado.
 pub mod execution {
     pub use crate::subsystems::execution::{abi, runner, tls};

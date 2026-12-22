@@ -1,0 +1,309 @@
+//! How a user's own tool asks something of a session that is already open.
+//!
+//! A FIFO inside the private directory the session has locked. Opening it for
+//! writing fails while nobody reads, so there is no process id to record, to
+//! go stale or to search for. Signals that ask a process to end arrive at the
+//! same place, and only the second one is allowed to cut the session short.
+use super::{fd_events, private_files};
+use std::{
+    fs::File,
+    io,
+    os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd},
+    os::unix::fs::{FileTypeExt, MetadataExt},
+    sync::atomic::{AtomicBool, Ordering},
+};
+
+const NAME: &[u8] = b"control";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Request {
+    Show,
+    Close,
+}
+
+impl Request {
+    fn byte(self) -> u8 {
+        match self {
+            Self::Show => b's',
+            Self::Close => b'c',
+        }
+    }
+}
+
+pub(crate) struct SessionControl {
+    directory: File,
+    fifo: File,
+    queue: OwnedFd,
+    closing: bool,
+    signals: Option<Signals>,
+}
+
+/// The dispositions this session replaced. One session per process.
+struct Signals([libc::sighandler_t; 3]);
+
+static TAKEN: AtomicBool = AtomicBool::new(false);
+const ENDING: [libc::c_int; 3] = [libc::SIGINT, libc::SIGHUP, libc::SIGTERM];
+
+extern "C" fn noted(_: libc::c_int) {}
+
+impl Signals {
+    /// A terminal sends SIGINT and SIGHUP to every process of the session.
+    /// Ignoring them is inherited, so the workers leave in order with the
+    /// supervisor. SIGTERM keeps its meaning for them: a handler does not
+    /// survive exec. The queue sees the signals under both dispositions.
+    fn take(queue: &OwnedFd) -> io::Result<Option<Self>> {
+        if TAKEN.swap(true, Ordering::AcqRel) {
+            return Ok(None);
+        }
+        let mut before = [libc::SIG_DFL; 3];
+        for (signal, before) in ENDING.into_iter().zip(&mut before) {
+            let change = libc::kevent {
+                ident: signal as _,
+                filter: libc::EVFILT_SIGNAL,
+                flags: libc::EV_ADD | libc::EV_CLEAR,
+                fflags: 0,
+                data: 0,
+                udata: std::ptr::null_mut(),
+            };
+            let action = match signal {
+                libc::SIGTERM => noted as extern "C" fn(libc::c_int) as libc::sighandler_t,
+                _ => libc::SIG_IGN,
+            };
+            // SAFETY: one initialized change on a live queue, then a
+            // disposition whose handler does nothing.
+            unsafe {
+                if libc::kevent(
+                    queue.as_raw_fd(),
+                    &change,
+                    1,
+                    std::ptr::null_mut(),
+                    0,
+                    std::ptr::null(),
+                ) < 0
+                {
+                    return Err(io::Error::last_os_error());
+                }
+                *before = libc::signal(signal, action);
+            }
+        }
+        Ok(Some(Self(before)))
+    }
+}
+
+impl Drop for Signals {
+    fn drop(&mut self) {
+        for (signal, before) in ENDING.into_iter().zip(self.0) {
+            // SAFETY: restores the value signal returned for this process.
+            unsafe { libc::signal(signal, before) };
+        }
+        TAKEN.store(false, Ordering::Release);
+    }
+}
+
+fn checked(directory: &File, file: File) -> io::Result<File> {
+    let metadata = file.metadata()?;
+    if !metadata.file_type().is_fifo()
+        || metadata.uid() != directory.metadata()?.uid()
+        || metadata.mode() & 0o077 != 0
+    {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    Ok(file)
+}
+
+impl SessionControl {
+    /// The caller holds the exclusive lock of `directory`, so a FIFO found
+    /// there belongs to a session that has ended.
+    pub(crate) fn open(directory: &File) -> io::Result<Self> {
+        match private_files::remove(directory, NAME) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => (),
+            other => other?,
+        }
+        // SAFETY: a live directory and a terminated single component.
+        if unsafe { libc::mkfifoat(directory.as_raw_fd(), c"control".as_ptr(), 0o600) } < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // Reading and writing: the last client leaving is not an end of file.
+        let fifo = checked(
+            directory,
+            private_files::open(directory, NAME, true, true, false)?,
+        )?;
+        let queue = fd_events::new_queue()?;
+        let change = libc::kevent {
+            ident: fifo.as_raw_fd() as _,
+            filter: libc::EVFILT_READ,
+            flags: libc::EV_ADD,
+            fflags: 0,
+            data: 0,
+            udata: std::ptr::null_mut(),
+        };
+        // SAFETY: both descriptors are live and the change is initialized.
+        if unsafe {
+            libc::kevent(
+                queue.as_raw_fd(),
+                &change,
+                1,
+                std::ptr::null_mut(),
+                0,
+                std::ptr::null(),
+            )
+        } < 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        let signals = Signals::take(&queue)?;
+        Ok(Self {
+            directory: directory.try_clone()?,
+            fifo,
+            queue,
+            closing: false,
+            signals,
+        })
+    }
+
+    /// What was asked since the last call. Closing prevails over the rest.
+    pub(crate) fn request(&mut self) -> io::Result<Option<Request>> {
+        use std::io::Read;
+        let mut asked = None;
+        let mut signalled = None;
+        loop {
+            let mut event = std::mem::MaybeUninit::<libc::kevent>::uninit();
+            let now = libc::timespec {
+                tv_sec: 0,
+                tv_nsec: 0,
+            };
+            // SAFETY: one output slot, initialized when the count is one.
+            let count = unsafe {
+                libc::kevent(
+                    self.queue.as_raw_fd(),
+                    std::ptr::null(),
+                    0,
+                    event.as_mut_ptr(),
+                    1,
+                    &now,
+                )
+            };
+            if count < 0 {
+                let error = io::Error::last_os_error();
+                if error.kind() == io::ErrorKind::Interrupted {
+                    continue;
+                }
+                return Err(error);
+            }
+            if count == 0 {
+                break;
+            }
+            // SAFETY: kevent reported one event.
+            let event = unsafe { event.assume_init() };
+            if event.filter == libc::EVFILT_SIGNAL {
+                signalled = Some(event.ident as libc::c_int);
+                asked = Some(Request::Close);
+                continue;
+            }
+            let mut bytes = [0; 64];
+            let count = match self.fifo.read(&mut bytes) {
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => continue,
+                other => other?,
+            };
+            for byte in &bytes[..count] {
+                match *byte {
+                    b'c' => asked = Some(Request::Close),
+                    b's' if asked.is_none() => asked = Some(Request::Show),
+                    _ => (),
+                }
+            }
+        }
+        if self.closing
+            && let Some(signal) = signalled
+        {
+            // The person insists. The next session collects what remains.
+            self.signals = None;
+            // SAFETY: the default disposition ends this process.
+            unsafe {
+                libc::signal(signal, libc::SIG_DFL);
+                libc::raise(signal);
+            }
+        }
+        self.closing |= asked == Some(Request::Close);
+        Ok(asked)
+    }
+}
+
+impl AsFd for SessionControl {
+    fn as_fd(&self) -> BorrowedFd<'_> {
+        self.queue.as_fd()
+    }
+}
+
+impl Drop for SessionControl {
+    fn drop(&mut self) {
+        let _ = private_files::remove(&self.directory, NAME);
+    }
+}
+
+/// Whether a session has this directory open.
+pub(crate) fn listening(directory: &File) -> io::Result<bool> {
+    Ok(connect(directory)?.is_some())
+}
+
+fn connect(directory: &File) -> io::Result<Option<File>> {
+    match private_files::open(directory, NAME, false, true, false) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound || e.raw_os_error() == Some(libc::ENXIO) => {
+            Ok(None)
+        }
+        other => checked(directory, other?).map(Some),
+    }
+}
+
+/// Whether a session received the request. None is listening otherwise.
+pub(crate) fn ask(directory: &File, request: Request) -> io::Result<bool> {
+    let Some(fifo) = connect(directory)? else {
+        return Ok(false);
+    };
+    match fd_events::write_pipe(fifo.as_fd(), &[request.byte()]) {
+        Ok(_) => Ok(true),
+        // A full pipe holds unread requests. One of them is enough to wake it.
+        Err(e) if e.kind() == io::ErrorKind::WouldBlock => Ok(true),
+        Err(e) if e.kind() == io::ErrorKind::BrokenPipe => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn requests_reach_only_a_live_session_and_leave_nothing() -> io::Result<()> {
+        let path = std::env::temp_dir().join(format!("aet-control-{}", std::process::id()));
+        std::fs::create_dir(&path)?;
+        let directory = File::open(&path)?;
+        assert!(!ask(&directory, Request::Show)?);
+        for _ in 0..2 {
+            let mut session = SessionControl::open(&directory)?;
+            assert_eq!(session.request()?, None);
+            assert!(listening(&directory)?);
+            assert_eq!(session.request()?, None);
+            assert!(ask(&directory, Request::Show)? && ask(&directory, Request::Show)?);
+            assert_eq!(session.request()?, Some(Request::Show));
+            assert!(ask(&directory, Request::Close)? && ask(&directory, Request::Show)?);
+            assert_eq!(session.request()?, Some(Request::Close));
+            assert_eq!(session.request()?, None);
+        }
+        assert!(!path.join("control").exists() && !listening(&directory)?);
+        // A killed session leaves the FIFO, without a reader.
+        let mut dead = std::mem::ManuallyDrop::new(SessionControl::open(&directory)?);
+        dead.fifo = File::open("/dev/null")?;
+        dead.signals = None;
+        assert!(path.join("control").exists());
+        assert!(!ask(&directory, Request::Close)?);
+        drop(SessionControl::open(&directory)?);
+        assert!(!path.join("control").exists());
+        // Anything else under that name is not a session.
+        std::fs::write(path.join("control"), b"")?;
+        std::fs::set_permissions(path.join("control"), PermissionsExt::from_mode(0o600))?;
+        assert!(ask(&directory, Request::Close).is_err());
+        std::fs::remove_dir_all(path)
+    }
+}

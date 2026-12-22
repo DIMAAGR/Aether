@@ -475,7 +475,7 @@ pub(super) fn stage_application<'a>(
     use crate::android::inode::Identity;
     let apk = application.apk();
     let inventory = application.inventory();
-    let native = application.direct_libraries()?;
+    let native = application.extracted_libraries()?;
     let (bucket, leaf) = application
         .code_path()
         .strip_prefix("/data/app/")
@@ -501,9 +501,26 @@ pub(super) fn stage_application<'a>(
     };
     let bucket = create(&apps, bucket, 0o771)?;
     let package = create(&bucket, leaf, 0o775)?;
-    if native {
+    if let Some(copies) = native {
         let lib = create(&package, "lib", 0o755)?;
-        create(&lib, "arm64", 0o755)?;
+        let lib = create(&lib, "arm64", 0o755)?;
+        for library in copies {
+            let bytes = crate::android::package::extract_native_library(apk, &library.path)
+                .map_err(|error| io::Error::new(INVALID, error.message))?;
+            let name = library.path.rsplit('/').next().ok_or(INVALID)?;
+            if sha256_hex(&bytes) != library.sha256 {
+                return Err(INVALID.into());
+            }
+            private_files::publish(&lib, name.as_bytes(), &bytes, false)?;
+            // copyFileIfChanged leaves each copy as 0755.
+            identity(0o755).record(&private_files::open(
+                &lib,
+                name.as_bytes(),
+                true,
+                false,
+                false,
+            )?)?;
+        }
     }
     let inode = private_files::publish(&package, b"base.apk", apk, false)?;
     let base = private_files::open(&package, b"base.apk", true, false, false)?;
@@ -533,6 +550,7 @@ pub(super) struct PackageIdentity<'a> {
     pub(super) version: i64,
     pub(super) target: u16,
     pub(super) uid: u32,
+    pub(super) debuggable: bool,
 }
 
 impl From<AdmittedApp> for PackageIdentity<'_> {
@@ -543,6 +561,7 @@ impl From<AdmittedApp> for PackageIdentity<'_> {
             version: app.version(),
             target: app.target_sdk(),
             uid: crate::android::binder::FixturePrincipal::VisualProbe(app).uid(),
+            debuggable: false,
         }
     }
 }
@@ -571,7 +590,13 @@ pub(super) fn publish_checked(
         Err(e) => return Err(e),
         Ok(_) => return Err(io::ErrorKind::AlreadyExists.into()),
     }
-    package_list::check(files.list.as_bytes(), app.package, app.version, app.target)?;
+    package_list::check_build(
+        files.list.as_bytes(),
+        app.package,
+        app.version,
+        app.target,
+        app.debuggable,
+    )?;
     let state = settings::package_state(
         &files.packages,
         &files.restrictions,

@@ -162,6 +162,12 @@ impl HostMemory {
     }
 }
 
+/// The memory of this Mac, in megabytes.
+pub(crate) fn physical_memory() -> io::Result<u32> {
+    let bytes: u64 = sysctl(c"hw.memsize")?;
+    u32::try_from(bytes >> 20).map_err(|_| io::ErrorKind::InvalidData.into())
+}
+
 /// `T` is a plain C value for which any bit pattern is valid.
 fn sysctl<T: Copy>(name: &CStr) -> io::Result<T> {
     let mut value = mem::MaybeUninit::<T>::zeroed();

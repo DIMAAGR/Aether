@@ -28,7 +28,7 @@ def main():
         packages = set()
         for n, apk in enumerate(args.apks, 1):
             original = digest(apk)
-            result = subprocess.run([args.cli, "install", apk], env=env, capture_output=True)
+            result = subprocess.run([args.cli, "install", "--yes", apk], env=env, capture_output=True)
             if result.returncode:
                 print(result.stdout.decode(), result.stderr.decode())
                 raise RuntimeError(f"case {n} failed ({result.returncode})")

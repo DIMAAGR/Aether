@@ -1,0 +1,412 @@
+//! `manifest.json` of an AET container.
+//! Specification: `docs/architecture/container-aet.md`.
+use super::container::{Failure, Rule};
+use crate::shared::codecs::json::{Json, quoted};
+use crate::subsystems::android::admission::package_name;
+
+pub const MANIFEST_NAME: &str = "manifest.json";
+pub const MANIFEST_LIMIT: usize = 16 * 1024;
+/// The only major this reader understands, and the newest minor it knows.
+const MAJOR: u32 = 1;
+const MINOR: u32 = 1;
+/// The base APK of the first generation, and the only one schema 1.0 had.
+pub(crate) const FIRST_BASE: &str = "package/base.apk";
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Manifest {
+    pub schema: (u32, u32),
+    pub package: String,
+    /// Path of the active base APK, relative to the container.
+    pub base: String,
+    pub sha256: String,
+    /// Absent in schema 1.0.
+    pub details: Option<Details>,
+    /// Names a newer minor added. They are reported, never interpreted.
+    pub unknown: Vec<String>,
+}
+
+/// What schema 1.1 added.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Details {
+    /// Stable across updates. Two containers with the same value are copies.
+    pub instance: String,
+    pub generation: u32,
+    pub version_code: i64,
+    pub version_name: Option<String>,
+    /// SHA-256 of the signing certificates. Empty for a package that only
+    /// has a v1 signature, which can be stored and never executed.
+    pub signers: Vec<String>,
+    pub lineage: Vec<String>,
+    pub abis: Vec<String>,
+    /// Seconds since the Unix epoch.
+    pub installed_at: u64,
+}
+
+fn field(name: &str, reason: &str) -> Failure {
+    Failure::new(Rule::Field, format!("{name}: {reason}"))
+}
+
+fn hex(value: &str, length: usize) -> bool {
+    value.len() == length
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+/// Relative, below `package/`, without a component another system could
+/// read differently. The grammar leaves nothing to normalize.
+pub(super) fn base_path(path: &str) -> bool {
+    let parts: Vec<_> = path.split('/').collect();
+    (2..=3).contains(&parts.len())
+        && parts[0] == "package"
+        && parts[parts.len() - 1].ends_with(".apk")
+        && parts.iter().all(|part| {
+            (1..=64).contains(&part.len())
+                && !part.starts_with('.')
+                && !part.ends_with('.')
+                && part
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"._-".contains(&b))
+        })
+}
+
+fn schema(text: &str) -> Option<(u32, u32)> {
+    let number = |s: &str| {
+        (s.len() <= 5
+            && !s.is_empty()
+            && (s == "0" || !s.starts_with('0'))
+            && s.bytes().all(|b| b.is_ascii_digit()))
+        .then(|| s.parse().ok())
+        .flatten()
+    };
+    let (major, minor) = text.split_once('.')?;
+    Some((number(major)?, number(minor)?))
+}
+
+impl Manifest {
+    /// The schema decides first: no other field of an unknown major is read.
+    pub fn parse(bytes: &[u8]) -> Result<Self, Failure> {
+        if bytes.len() > MANIFEST_LIMIT {
+            return Err(Failure::new(
+                Rule::ManifestSize,
+                format!("{} bytes, limite de {MANIFEST_LIMIT}", bytes.len()),
+            ));
+        }
+        let Some(Json::Object(mut fields)) = Json::parse(bytes) else {
+            return Err(Failure::new(
+                Rule::ManifestSyntax,
+                "esperado um objeto JSON sem nomes repetidos",
+            ));
+        };
+        let mut take = |name: &str| {
+            fields
+                .iter()
+                .position(|(known, _)| known == name)
+                .map(|at| fields.swap_remove(at).1)
+        };
+        let version = take("schema").ok_or_else(|| field("schema", "ausente"))?;
+        let schema = version
+            .text()
+            .and_then(schema)
+            .ok_or_else(|| field("schema", "esperado \"maior.menor\""))?;
+        if schema.0 != MAJOR {
+            return Err(Failure::new(
+                Rule::Schema,
+                format!(
+                    "versão {}.{}, este Aether lê a {MAJOR}.x",
+                    schema.0, schema.1
+                ),
+            ));
+        }
+        let mut text = |name: &str| match take(name) {
+            None => Err(field(name, "ausente")),
+            Some(Json::String(value)) => Ok(value),
+            Some(_) => Err(field(name, "esperado texto")),
+        };
+        let package = text("package")?;
+        if !package_name(&package) || package.len() > 230 {
+            return Err(field("package", "nome de pacote inválido"));
+        }
+        let base = text("base")?;
+        if !base_path(&base) {
+            return Err(Failure::new(
+                Rule::Path,
+                format!("base {base:?} fora de package/ ou com componente não permitido"),
+            ));
+        }
+        let sha256 = text("sha256")?;
+        if !hex(&sha256, 64) {
+            return Err(field(
+                "sha256",
+                "esperados 64 dígitos hexadecimais minúsculos",
+            ));
+        }
+        let details = if schema.1 == 0 {
+            if base != FIRST_BASE {
+                return Err(Failure::new(
+                    Rule::Path,
+                    format!("schema 1.0 só admite {FIRST_BASE}"),
+                ));
+            }
+            None
+        } else {
+            Some(Details::take(&mut take)?)
+        };
+        let mut unknown: Vec<_> = fields.into_iter().map(|(name, _)| name).collect();
+        unknown.sort_unstable();
+        if schema.1 <= MINOR && !unknown.is_empty() {
+            return Err(field(&unknown[0], "campo inexistente nesta versão"));
+        }
+        Ok(Self {
+            schema,
+            package,
+            base,
+            sha256,
+            details,
+            unknown,
+        })
+    }
+
+    /// Generation 1 is the installation. Every update creates the next one.
+    pub fn generation(&self) -> u32 {
+        self.details.as_ref().map_or(1, |d| d.generation)
+    }
+
+    #[cfg(feature = "keystore")]
+    pub(crate) fn installed(
+        package: &str,
+        base: &str,
+        sha256: &str,
+        details: Details,
+    ) -> Result<(Self, String), Failure> {
+        let list = |values: &[String]| {
+            let values: Vec<_> = values.iter().map(|v| quoted(v)).collect();
+            format!("[{}]", values.join(","))
+        };
+        let name = details
+            .version_name
+            .as_deref()
+            .map_or("null".into(), quoted);
+        let record = format!(
+            "{{\"schema\":\"{MAJOR}.{MINOR}\",\"package\":{},\"base\":{},\"sha256\":{},\"instance_id\":{},\"generation\":{},\"version_code\":{},\"version_name\":{name},\"signers\":{},\"lineage\":{},\"abis\":{},\"installed_at\":{}}}\n",
+            quoted(package),
+            quoted(base),
+            quoted(sha256),
+            quoted(&details.instance),
+            details.generation,
+            details.version_code,
+            list(&details.signers),
+            list(&details.lineage),
+            list(&details.abis),
+            details.installed_at,
+        );
+        // What is written must satisfy the reader of the next session.
+        Ok((Self::parse(record.as_bytes())?, record))
+    }
+}
+
+impl Details {
+    fn take(take: &mut impl FnMut(&str) -> Option<Json>) -> Result<Self, Failure> {
+        let mut need = |name: &str| take(name).ok_or_else(|| field(name, "ausente"));
+        fn number<T: std::str::FromStr>(name: &str, value: Json) -> Result<T, Failure> {
+            match value {
+                Json::Number(text) => text.parse().ok(),
+                _ => None,
+            }
+            .ok_or_else(|| field(name, "esperado inteiro no intervalo"))
+        }
+        fn list(
+            name: &str,
+            value: Json,
+            valid: impl Fn(&str) -> bool,
+        ) -> Result<Vec<String>, Failure> {
+            let Json::Array(items) = value else {
+                return Err(field(name, "esperada uma lista"));
+            };
+            if items.len() > 32 {
+                return Err(field(name, "mais de 32 itens"));
+            }
+            items
+                .into_iter()
+                .map(|item| match item {
+                    Json::String(text) if valid(&text) => Ok(text),
+                    _ => Err(field(name, "item inválido")),
+                })
+                .collect()
+        }
+        let instance = match need("instance_id")? {
+            Json::String(value) if hex(&value, 32) => value,
+            _ => {
+                return Err(field(
+                    "instance_id",
+                    "esperados 32 dígitos hexadecimais minúsculos",
+                ));
+            }
+        };
+        let generation = number("generation", need("generation")?)?;
+        if generation == 0 {
+            return Err(field("generation", "começa em 1"));
+        }
+        let version_name = match need("version_name")? {
+            Json::Null => None,
+            Json::String(value) => Some(value),
+            _ => return Err(field("version_name", "esperado texto ou null")),
+        };
+        let digest = |s: &str| hex(s, 64);
+        Ok(Self {
+            instance,
+            generation,
+            version_code: number("version_code", need("version_code")?)?,
+            version_name,
+            signers: list("signers", need("signers")?, digest)?,
+            lineage: list("lineage", need("lineage")?, digest)?,
+            abis: list("abis", need("abis")?, |s| {
+                // Any directory name below lib/ is an ABI to Android.
+                !s.is_empty() && s.len() <= 255 && !s.chars().any(|c| c.is_control() || c == '/')
+            })?,
+            installed_at: number("installed_at", need("installed_at")?)?,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const HASH: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+
+    fn first() -> String {
+        format!(
+            r#"{{"schema":"1.0","package":"org.example","sha256":"{HASH}","base":"package/base.apk"}}"#
+        )
+    }
+
+    fn second() -> String {
+        format!(
+            r#"{{"schema":"1.1","package":"org.example","base":"package/2/base.apk","sha256":"{HASH}","instance_id":"00112233445566778899aabbccddeeff","generation":2,"version_code":-7,"version_name":"1.0 \"β\"","signers":["{HASH}"],"lineage":[],"abis":["arm64-v8a","x86_64"],"installed_at":1798000000}}"#
+        )
+    }
+
+    fn refused(text: &str) -> Rule {
+        Manifest::parse(text.as_bytes()).unwrap_err().rule
+    }
+
+    #[test]
+    fn both_minors_and_a_newer_one_are_read() {
+        let old = Manifest::parse(first().as_bytes()).unwrap();
+        assert_eq!((old.generation(), old.details), (1, None));
+        let new = Manifest::parse(second().as_bytes()).unwrap();
+        assert_eq!(new.generation(), 2);
+        assert_eq!(
+            new.details.unwrap().version_name.as_deref(),
+            Some("1.0 \"β\"")
+        );
+        let newer = second()
+            .replace("\"1.1\"", "\"1.9\"")
+            .replace("\"lineage\"", "\"future\":{\"a\":[1]},\"lineage\"");
+        assert_eq!(
+            Manifest::parse(newer.as_bytes()).unwrap().unknown,
+            ["future"]
+        );
+        // The same field in a version that never had it is an error.
+        assert_eq!(refused(&newer.replace("1.9", "1.1")), Rule::Field);
+    }
+
+    #[test]
+    fn an_unknown_major_is_refused_before_the_other_fields() {
+        for version in ["2.0", "0.9"] {
+            assert_eq!(
+                refused(&format!("{{\"schema\":\"{version}\",\"package\":3}}")),
+                Rule::Schema
+            );
+        }
+        for version in ["1", "1.", ".1", "01.0", "1.00", "1.0.0", "1.-1", "999999.0"] {
+            assert_eq!(
+                refused(&first().replace("\"1.0\"", &format!("\"{version}\""))),
+                Rule::Field,
+                "{version}"
+            );
+        }
+    }
+
+    #[test]
+    fn size_syntax_and_every_field_are_checked() {
+        assert_eq!(
+            refused(&format!("{}{}", first(), " ".repeat(MANIFEST_LIMIT))),
+            Rule::ManifestSize
+        );
+        for text in ["", "{}x", "[]", "{\"schema\":\"1.0\",\"schema\":\"1.0\"}"] {
+            assert_eq!(refused(text), Rule::ManifestSyntax, "{text}");
+        }
+        for (from, to) in [
+            ("org.example", "../org"),
+            ("\"org.example\"", "null"),
+            (HASH, "0011"),
+            ("0011223344", "0011223344AA"),
+            ("\"generation\":2", "\"generation\":0"),
+            ("\"generation\":2", "\"generation\":4294967296"),
+            ("\"generation\":2,", ""),
+            ("-7", "1.5"),
+            ("\"signers\":[", "\"signers\":[1,"),
+            ("arm64-v8a", "arm64/v8a"),
+            ("1798000000", "-1"),
+            (
+                "\"instance_id\":\"00112233445566778899aabbccddeeff\"",
+                "\"instance_id\":\"x\"",
+            ),
+        ] {
+            let text = second().replacen(from, to, 1);
+            assert_ne!(text, second(), "{from}");
+            assert_eq!(refused(&text), Rule::Field, "{from} -> {to}");
+        }
+    }
+
+    #[test]
+    fn the_base_path_never_leaves_the_package_area() {
+        for bad in [
+            "../base.apk",
+            "package/../base.apk",
+            "package/../../base.apk",
+            "/package/base.apk",
+            "package//base.apk",
+            "./package/base.apk",
+            "package/./base.apk",
+            "package\\\\base.apk",
+            "package/a/b/base.apk",
+            "package/.hidden.apk",
+            "package/Base.apk",
+            "package/base.dex",
+            "package",
+            "data/base.apk",
+            "package/base.apk/",
+            "package/con:x.apk",
+            "",
+        ] {
+            assert_eq!(
+                refused(&second().replace("package/2/base.apk", bad)),
+                Rule::Path,
+                "{bad}"
+            );
+        }
+        // Schema 1.0 had one generation and one place.
+        assert_eq!(
+            refused(&first().replace("package/base.apk", "package/2/base.apk")),
+            Rule::Path
+        );
+    }
+
+    #[cfg(feature = "keystore")]
+    #[test]
+    fn a_written_manifest_reads_back() {
+        let read = Manifest::parse(second().as_bytes()).unwrap();
+        let (again, record) = Manifest::installed(
+            &read.package,
+            &read.base,
+            &read.sha256,
+            read.details.clone().unwrap(),
+        )
+        .unwrap();
+        assert_eq!(again, read);
+        assert_eq!(record.trim_end(), second());
+    }
+}

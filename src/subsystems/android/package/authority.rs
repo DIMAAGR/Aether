@@ -35,6 +35,7 @@ const GET_APPLICATION_INFO: u32 = 9;
 const GET_ACTIVITY_INFO: u32 = 11;
 const GET_SERVICE_INFO: u32 = 14;
 const GET_PROVIDER_INFO: u32 = 15;
+const QUERY_INTENT_ACTIVITIES: u32 = 30;
 const RESOLVE_SERVICE: u32 = 33;
 const QUERY_INTENT_SERVICES: u32 = 34;
 const QUERY_INTENT_CONTENT_PROVIDERS: u32 = 35;
@@ -47,9 +48,10 @@ const GET_SDK_SANDBOX_PACKAGE_NAME: u32 = 145;
 const QUERY_PROPERTY: u32 = 209;
 const PING: u32 = 0x5f50_4e47;
 const INTERFACE: u32 = 0x5f4e_5446;
-const ANSWERED: [u32; 15] = [
+const ANSWERED: [u32; 16] = [
     SET_COMPONENT_ENABLED_SETTING,
     GET_COMPONENT_ENABLED_SETTING,
+    QUERY_INTENT_ACTIVITIES,
     RESOLVE_SERVICE,
     QUERY_INTENT_SERVICES,
     QUERY_INTENT_CONTENT_PROVIDERS,
@@ -549,6 +551,126 @@ impl PackageAuthority {
             .map_err(|error| unanswered(format!("component state not kept: {error}")))
     }
 
+    /// The activities of the session that match an intent: the two queries of
+    /// `getLaunchIntentForPackage`, and none when no filter of an installed
+    /// package has the action or the named package is not installed. Any other
+    /// needs a filter match. It finds none, as it did before this call was
+    /// answered, and the log says so: r1 has no error an app would expect here.
+    fn own_activities(
+        &self,
+        call: &Call<'_>,
+        request: &mut Reader<'_>,
+        reply: &mut Writer,
+    ) -> Result<(), Refusal> {
+        use super::{ACTION_MAIN, CATEGORY_INFO, CATEGORY_LAUNCHER};
+        use crate::android::intent::Intent;
+        let refused = |error: io::Error| unanswered(error.to_string());
+        if request.i32().map_err(malformed)? != 1 {
+            return Err(unanswered("missing activity intent"));
+        }
+        let mut intent = Intent::read(request).map_err(|error| match error.kind() {
+            io::ErrorKind::Unsupported => unanswered("activity intent shape"),
+            _ => malformed(error),
+        })?;
+        let resolved = request.nullable_string().map_err(malformed)?;
+        let flags = request.i64().map_err(malformed)?;
+        let user = request.i32().map_err(malformed)?;
+        finish(request)?;
+        if user != 0 {
+            return Err(unanswered("activities of another user"));
+        }
+        let name = intent.package.take();
+        let mut searched = self
+            .packages
+            .iter()
+            .filter(|p| name.as_ref().is_none_or(|n| *n == p.manifest.package));
+        const DESCRIBE_FLAGS: i64 = 0x1_00c0; // metadata, filter, default only
+        if flags & !DESCRIBE_FLAGS == 0
+            && intent.component.is_none()
+            && intent.action.is_some()
+            && !searched.any(|p| {
+                let actions = &p.manifest.declared.activity_actions;
+                actions.contains(&intent.action) || actions.contains(&None)
+            })
+        {
+            reply.i32(1).i32(0);
+            return Ok(());
+        }
+        let mut unmatched = |reason: &str| {
+            eprintln!(
+                "package-authority: activity query not matched uid={} reason={reason}",
+                call.uid
+            );
+            reply.i32(1).i32(0);
+            Ok(())
+        };
+        let categories = std::mem::take(&mut intent.categories);
+        let launcher = match categories.as_slice() {
+            [category] if category == CATEGORY_LAUNCHER => true,
+            [category] if category == CATEGORY_INFO => false,
+            _ => return unmatched("categories"),
+        };
+        let plain = Intent {
+            action: Some(ACTION_MAIN.into()),
+            content_user_hint: intent.content_user_hint,
+            ..Default::default()
+        };
+        let Some(name) = name else {
+            return unmatched("every package");
+        };
+        if flags != 0 || resolved.is_some() || intent != plain {
+            return unmatched("shape");
+        }
+        let package = self.own(call.uid, &name)?;
+        let declared = &package.manifest.declared;
+        if !launcher {
+            if declared.info_category {
+                return unmatched("INFO category");
+            }
+            reply.i32(1).i32(0);
+            return Ok(());
+        }
+        let class = match (declared.launchers, &package.manifest.launcher_activity) {
+            (0, _) => {
+                reply.i32(1).i32(0);
+                return Ok(());
+            }
+            (1, Some(class)) if !declared.launcher_filter_described => class,
+            _ => return unmatched("several or described launcher entries"),
+        };
+        let now = (self.uptime_millis)().map_err(refused)?;
+        let info = package.application_info(0, now).map_err(refused)?;
+        let activity = app_info::activity_info(&package.manifest, &info, self.low_ram, class, 0)
+            .map_err(refused)?
+            .ok_or_else(|| unanswered("launcher activity"))?;
+        // A ParceledListSlice of one ResolveInfo.
+        reply
+            .i32(1)
+            .i32(1)
+            .string("android.content.pm.ResolveInfo")
+            .i32(1);
+        reply.i32(1);
+        activity.write_to(reply);
+        // IntentFilter.MATCH_CATEGORY_EMPTY + MATCH_ADJUSTMENT_NORMAL.
+        const MATCH: i32 = 0x0010_8000;
+        // No filter, priority and preferred order 0, no specific index.
+        reply.i32(0).i32(0).i32(0).i32(MATCH).i32(-1);
+        // Label resource and a null CharSequence, icon and package.
+        reply
+            .i32(0)
+            .i32(1)
+            .string8(None)
+            .i32(0)
+            .string8(None)
+            .i32(-2); // UserHandle.USER_CURRENT
+        // System, noResourceId, iconResourceId, handleAllWebDataURI,
+        // auto resolution, instant app and the user.
+        for _ in 0..7 {
+            reply.i32(0);
+        }
+        Ok(())
+    }
+
     fn dispatch(&mut self, call: &Call<'_>) -> Result<Vec<u8>, Refusal> {
         let mut request = Reader::new(call.parcel);
         request
@@ -619,6 +741,7 @@ impl PackageAuthority {
                 // A complete inventory excludes a match. No provider acquisition.
                 reply.i32(1).i32(0);
             }
+            QUERY_INTENT_ACTIVITIES => self.own_activities(call, &mut request, &mut reply)?,
             GET_PACKAGES_FOR_UID => {
                 let uid = request.i32().map_err(malformed)? as u32;
                 finish(&mut request)?;
@@ -941,6 +1064,7 @@ mod tests {
                         | SET_COMPONENT_ENABLED_SETTING
                         | GET_COMPONENT_ENABLED_SETTING
                         | QUERY_INTENT_CONTENT_PROVIDERS
+                        | QUERY_INTENT_ACTIVITIES
                         | RESOLVE_SERVICE
                         | QUERY_INTENT_SERVICES
                 )
@@ -1417,6 +1541,113 @@ mod tests {
         assert_eq!(get(&mut next, &package, &class)[4], 1);
         assert_eq!(set(&mut owner, &package, &class, 0, DONT_KILL_APP), 0);
         assert!(saved.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn an_app_finds_its_own_launch_entry_and_nothing_else() {
+        use super::super::{ACTION_MAIN, CATEGORY_INFO, CATEGORY_LAUNCHER};
+        use crate::android::intent::Intent;
+        const APP: &str = "dev.aether.probes.counter";
+        let mut owner = authority(Arc::new(AtomicI64::new(7)));
+        let query = |category: &str, package: Option<&str>, flags, user| {
+            let mut w = Writer::default();
+            w.interface(DESCRIPTOR).i32(1);
+            Intent {
+                action: Some(ACTION_MAIN.into()),
+                package: package.map(Into::into),
+                categories: vec![category.into()],
+                content_user_hint: -2,
+                ..Default::default()
+            }
+            .write(&mut w);
+            w.i32(-1).i64(flags).i32(user);
+            w.bytes
+        };
+        let code = QUERY_INTENT_ACTIVITIES;
+        let empty = [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0];
+        let info = query(CATEGORY_INFO, Some(APP), 0, 0);
+        assert_eq!(owner.answer(&call(code, UID, &info)).bytes, empty);
+
+        // No filter of the app has this action, whatever else is asked.
+        let listener = |package: Option<&str>| {
+            let mut w = Writer::default();
+            w.interface(DESCRIPTOR).i32(1);
+            Intent {
+                action: Some("android.intent.action.PROCESS_TEXT".into()),
+                package: package.map(Into::into),
+                content_user_hint: -2,
+                ..Default::default()
+            }
+            .write(&mut w);
+            w.i32(-1).i64(app_info::GET_META_DATA).i32(0);
+            w.bytes
+        };
+        for package in [Some(APP), Some("com.android.vending"), None] {
+            let reply = owner.answer(&call(code, UID, &listener(package)));
+            assert_eq!(reply.bytes, empty);
+        }
+
+        let main = query(CATEGORY_LAUNCHER, Some(APP), 0, 0);
+        let reply = owner.answer(&call(code, UID, &main)).bytes.clone();
+        let mut r = Reader::new(&reply);
+        assert_eq!([(); 3].map(|()| r.i32().unwrap()), [0, 1, 1]);
+        assert_eq!(r.string().unwrap(), "android.content.pm.ResolveInfo");
+        assert_eq!([(); 2].map(|()| r.i32().unwrap()), [1, 1]);
+        let activity = parcel_info::ActivityInfo::read_from(&mut r).unwrap();
+        let item = &activity.component.item;
+        assert_eq!(item.package_name.as_deref(), Some(APP));
+        assert_eq!(item.name, owner.packages[0].manifest.launcher_activity);
+        assert_eq!(
+            [(); 6].map(|()| r.i32().unwrap()),
+            [0, 0, 0, 0x108000, -1, 0]
+        );
+        assert_eq!((r.i32().unwrap(), r.string8().unwrap()), (1, None));
+        assert_eq!((r.i32().unwrap(), r.string8().unwrap()), (0, None));
+        assert_eq!(
+            [(); 8].map(|()| r.i32().unwrap()),
+            [-2, 0, 0, 0, 0, 0, 0, 0]
+        );
+        assert!(r.is_empty());
+
+        for (uid, data) in [
+            (UID + 1, main.clone()),
+            (UID, query(CATEGORY_LAUNCHER, Some(APP), 0, 10)),
+        ] {
+            assert_eq!(
+                exception(&owner.answer(&call(code, uid, &data)).bytes),
+                EX_UNSUPPORTED_OPERATION
+            );
+        }
+        // Queries that need a filter match find none.
+        for data in [
+            query(CATEGORY_LAUNCHER, None, 0, 0),
+            query(CATEGORY_LAUNCHER, Some("com.android.settings"), 0, 0),
+            query(CATEGORY_LAUNCHER, Some(APP), 0x40, 0),
+            query("android.intent.category.HOME", Some(APP), 0, 0),
+        ] {
+            assert_eq!(owner.answer(&call(code, UID, &data)).bytes, empty);
+        }
+        let cut = &main[..main.len() - 1];
+        assert_eq!(
+            exception(&owner.answer(&call(code, UID, cut)).bytes),
+            EX_BAD_PARCELABLE
+        );
+        type Change = fn(&mut super::super::manifest::Declared);
+        let listener = listener(Some(APP));
+        let changes: [(&[u8], Change); 4] = [
+            (&listener, |d| d.activity_actions.push(None)),
+            (&main, |d| d.launchers = 2),
+            (&main, |d| d.launcher_filter_described = true),
+            (&info, |d| d.info_category = true),
+        ];
+        for (data, change) in changes {
+            let declared = owner.packages[0].manifest.declared.clone();
+            change(&mut owner.packages[0].manifest.declared);
+            assert_eq!(owner.answer(&call(code, UID, data)).bytes, empty);
+            owner.packages[0].manifest.declared = declared;
+        }
+        owner.packages[0].manifest.declared.launchers = 0;
+        assert_eq!(owner.answer(&call(code, UID, &main)).bytes, empty);
     }
 
     #[test]

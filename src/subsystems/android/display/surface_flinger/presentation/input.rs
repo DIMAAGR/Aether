@@ -56,7 +56,20 @@ pub(super) struct Event {
     pub(super) scroll: Option<[f32; 2]>,
 }
 
+/// `KeyEvent.KEYCODE_CTRL_LEFT`.
+const CONTROL: u32 = 113;
+
 impl Event {
+    /// The Control key of a shortcut, pressed before and released after its
+    /// letter. An app may follow the keys rather than the state of a letter.
+    pub(super) fn control(&self) -> Option<Self> {
+        (matches!(self.action, 4 | 5) && self.y == 2).then_some(Self {
+            x: CONTROL,
+            y: if self.action == 4 { 2 } else { 0 },
+            ..*self
+        })
+    }
+
     pub(super) fn packet(&self, pid: u32) -> [u8; 13] {
         let mut packet = [0; 13];
         packet[0] = self.action;
@@ -88,7 +101,7 @@ impl Event {
             let meta_state = match self.y {
                 0 => 0,
                 1 => 1,
-                2 => 0x1000,
+                2 => 0x3000, // Control, by its left key
                 3 => 2,
                 4 => 3,
                 _ => return Err(io::ErrorKind::InvalidData.into()),
@@ -236,11 +249,21 @@ mod tests {
                 time,
             )
             .unwrap();
+            let control = event.control().map(|event| event.local(1., [0; 2]));
             let Outgoing::Key(key) = event.local(1., [0; 2])? else {
                 panic!()
             };
+            assert_eq!(control.is_some(), modifier == 2);
+            if let Some(control) = control {
+                let Outgoing::Key(control) = control? else {
+                    panic!()
+                };
+                assert_eq!((control.key_code, control.down_time), (113, down));
+                assert_eq!(control.action, (action - 4) as i32);
+                assert_eq!(control.meta_state, if action == 4 { 0x3000 } else { 0 });
+            }
             assert_eq!(key.down_time, down);
-            assert_eq!(key.meta_state, if modifier == 2 { 0x1000 } else { 1 });
+            assert_eq!(key.meta_state, if modifier == 2 { 0x3000 } else { 1 });
             assert_eq!(key.origin.source, 0x101);
             assert_eq!(key.key_code, if scalar == 97 { 29 } else { 30 });
             assert_eq!(key.action, (action - 4) as i32);

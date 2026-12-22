@@ -1,18 +1,27 @@
 //! A private PackageManager volume per installation or disposable launch.
 //! Never discover an environment by scanning unrelated differential runs.
 use super::*;
-use std::os::fd::AsFd;
+use crate::android::package::{self, signature};
+use crate::core::app::policy::{self, Mode, Operation, Origin, Place, Signature};
+use crate::platforms::session_control::{self, Request, SessionControl};
+use std::os::unix::ffi::OsStringExt;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::PathBuf;
+use std::rc::Rc;
 
+mod administration;
+pub use administration::{InstalledApp, Usage, installed_app, installed_apps, reset_app};
 mod binding_check;
 mod external;
 pub use external::bind_installed_worker;
 mod container;
 pub(super) use container::launcher_name;
 pub use container::{
-    InstallPreview, container_states, install_confirmed, list_containers, preview_install,
+    InstallPreview, container_states, has_app, install_confirmed, list_containers, preview_install,
+    uninstall,
 };
+mod environment;
+pub use environment::{Environment, environments, reset_environment};
 mod installation_identity;
 mod pending;
 mod permission_choices;
@@ -78,19 +87,18 @@ fn read_bounded(path: &Path, limit: u64) -> io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
-fn source(path: &Path) -> io::Result<(AdmittedApp, Vec<u8>)> {
-    let bytes = read_source(path)?;
-    let app = match AdmittedApp::from_digest(&sha256_hex(&bytes)) {
-        Some(app) => app,
-        None => external::authenticate(&bytes)?,
-    };
-    Ok((app, bytes))
+fn admitted(bytes: &[u8]) -> io::Result<AdmittedApp> {
+    match AdmittedApp::from_digest(&sha256_hex(bytes)) {
+        Some(app) => Ok(app),
+        None => external::authenticate(bytes),
+    }
 }
 
 fn installed(root: &Path, app: AdmittedApp) -> io::Result<PathBuf> {
     let legacy = root.join(format!("installed-{}", app.package()));
-    let runtime = container::path(app)?.join("runtime");
-    if app.external() || installation(&runtime)? != Installation::Absent {
+    let place = container::path(app)?;
+    let runtime = place.join("runtime");
+    if app.external() || installation(&runtime)? != Installation::Absent || kept(&place)? {
         container::checked_directory(app)?;
         return Ok(runtime);
     }
@@ -103,6 +111,56 @@ fn installed(root: &Path, app: AdmittedApp) -> io::Result<PathBuf> {
         return Ok(legacy);
     }
     Ok(runtime)
+}
+
+/// The data of the app outlives `runtime`, which is rebuilt from the APK.
+/// Containers prepared before AET-076 keep both in `runtime`.
+fn kept(place: &Path) -> io::Result<bool> {
+    match place.join("data/volume").symlink_metadata() {
+        Ok(m) => Ok(m.is_dir()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
+/// The exclusive use of one prepared app: the directory of its receipts and
+/// the one that keeps the volume, which are the same outside a container.
+struct Room {
+    lease: volume::Lease,
+    keep: File,
+    store: PathBuf,
+    dir: PathBuf,
+    // Shared with the caller that deletes a disposable room afterwards.
+    reservation: Rc<Reservation>,
+}
+
+impl Room {
+    fn open(dir: &Path) -> io::Result<Self> {
+        let reservation = reserve(dir)?;
+        let (keep, path) = match private_files::open_directory(&reservation.0, b"volume") {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                let path = dir
+                    .parent()
+                    .ok_or(io::ErrorKind::InvalidInput)?
+                    .join("data");
+                (package_cache::directory(&path)?, path)
+            }
+            other => {
+                other?;
+                (reservation.0.try_clone()?, dir.to_owned())
+            }
+        };
+        let lease = volume::Lease::acquire(&keep, false)?;
+        let store = path.join("volume");
+        lease.binding.checked(&store)?;
+        Ok(Self {
+            lease,
+            keep,
+            store,
+            dir: dir.to_owned(),
+            reservation: Rc::new(reservation),
+        })
+    }
 }
 
 /// Installation state of one admitted app, as `aether list apps` reports it.
@@ -164,30 +222,21 @@ fn installation_requires_the_launcher_record_published_last() -> io::Result<()> 
     fs::remove_dir_all(&root)
 }
 
-#[derive(Debug)]
-struct Reservation(File);
-
-impl Drop for Reservation {
-    fn drop(&mut self) {
-        // A transient duplicate (e.g. across process creation) must not
-        // extend this CLI lease. The supervisor has its own volume lock.
-        crate::platforms::memory::file::unlock(self.0.as_fd());
-    }
-}
+/// The lease of this CLI on a volume. The supervisor has its own lock.
+use private_files::Held as Reservation;
 
 fn reserve(dir: &Path) -> io::Result<Reservation> {
     let file = File::options()
         .read(true)
         .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
         .open(dir)?;
-    crate::platforms::memory::file::lock_exclusive(file.as_fd()).map_err(|err| {
+    Reservation::exclusive(file).map_err(|err| {
         if err.kind() == io::ErrorKind::WouldBlock {
             io::Error::new(err.kind(), "aplicativo já aberto neste ambiente")
         } else {
             err
         }
-    })?;
-    Ok(Reservation(file))
+    })
 }
 
 fn resolve_locked(
@@ -215,51 +264,51 @@ pub fn resolve_visual(target: &str) -> io::Result<String> {
 
 fn resolve_installed(app: AdmittedApp) -> io::Result<String> {
     let dir = installed(&workspace()?, app)?;
-    let reservation = reserve(&dir)?;
-    let store = dir.join("volume");
-    let lease = volume::Lease::acquire(&reservation.0, false)?;
-    lease.binding.checked(&store)?;
-    visual_request::verified_code(&lease.root, app)?;
-    let (entry, _) = resolve_locked(&reservation, &lease, app)?;
+    let room = Room::open(&dir)?;
+    visual_request::verified_code(&room.lease.root, app)?;
+    let (entry, _) = resolve_locked(&room.reservation, &room.lease, app)?;
     Ok(format!("{}/{}", app.package(), entry.component))
 }
 
 /// What the caller asked of one opening of an installed app.
+#[derive(Clone, Copy)]
 struct Opening<'a> {
-    fresh: Option<volume::SettingsTables>,
     hold: Window<'a>,
     logs: LaunchLogs,
     start: Option<i64>,
     regime: super::Regime,
-    /// A disposable opening of an APK file never borrows the choices made for
-    /// an installation of the same app.
-    disposable: bool,
+    /// The volume of the installed app, not of an environment.
+    container: bool,
 }
 
 fn open(
-    dir: &Path,
-    reservation: &Reservation,
-    lease: &volume::Lease,
+    room: &Room,
     app: AdmittedApp,
+    fresh: Option<volume::SettingsTables>,
     opening: Opening,
 ) -> io::Result<bool> {
     let Opening {
-        fresh,
         hold,
         logs,
         start,
         regime,
-        disposable,
+        container,
     } = opening;
-    let store = dir.join("volume");
-    lease.binding.checked(&store)?;
+    let Room {
+        lease,
+        keep,
+        store,
+        dir,
+        reservation,
+    } = room;
+    lease.binding.checked(store)?;
     let client = dir.join(format!("{}.apk", app.stem()));
     let (entry, bytes) = resolve_locked(reservation, lease, app)?;
     if !regime.uses_system_server() {
         let fresh = match fresh {
             Some(tables) => Some(tables),
-            None => NativeFreshSettingsProof::reopen(&reservation.0, &lease.root, entry)?
-                .map(|proof| lease.native_fresh_settings(&store, &proof))
+            None => NativeFreshSettingsProof::reopen(keep, &lease.root, entry)?
+                .map(|proof| lease.native_fresh_settings(store, &proof))
                 .transpose()?,
         };
         return regime::quickcore(
@@ -270,13 +319,15 @@ fn open(
                 fresh,
                 lease,
                 owner: entry.owner,
-                store: &store,
+                store,
                 hold,
-                choices: if disposable {
-                    Default::default()
-                } else {
+                choices: if container {
                     permission_choices::session_choices(app)
+                } else {
+                    Default::default()
                 },
+                control: SessionControl::open(&reservation.0)?,
+                container,
             },
         );
     }
@@ -287,7 +338,7 @@ fn open(
     };
     session(
         &workspace()?,
-        &store,
+        store,
         &client,
         app.digest(),
         Phase::Preview(
@@ -322,11 +373,28 @@ pub fn launch_visual_with_logs(
     logs: LaunchLogs,
     regime: super::Regime,
 ) -> io::Result<bool> {
-    launch(target, Window::Interactive(hold), logs, regime)
+    let environment = Environment::implied(target)?;
+    launch_in(target, environment, false, hold, logs, regime)
+}
+
+/// `automation`: a script asks, under the declaration of this user.
+pub fn launch_in(
+    target: &str,
+    environment: Environment<'_>,
+    automation: bool,
+    hold: u16,
+    logs: LaunchLogs,
+    regime: super::Regime,
+) -> io::Result<bool> {
+    let mode = environment.mode(automation);
+    let hold = Window::Interactive(hold);
+    launch(target, environment, mode, hold, logs, regime)
 }
 
 pub(super) fn launch(
     target: &str,
+    environment: Environment<'_>,
+    mode: Mode,
     hold: Window<'_>,
     logs: LaunchLogs,
     regime: super::Regime,
@@ -344,40 +412,294 @@ pub(super) fn launch(
     if matches!(hold, Window::Interactive(301..)) {
         return Err(io::ErrorKind::InvalidInput.into());
     }
-    if let Some(app) = selection(target)? {
+    let opening = Opening {
+        hold,
+        logs,
+        start,
+        regime,
+        container: environment == Environment::Installed,
+    };
+    let result = if opening.container {
+        // The volume check repeats this with the facts of the APK.
+        policy::decide(&policy::Request {
+            mode,
+            origin: Origin::Registered,
+            signature: Signature::Verified,
+            debuggable: false,
+            operation: Operation::Run,
+            place: Place::Container,
+            declared: false,
+        })?;
+        launch_installed(target, opening)
+    } else {
+        environment::recover(&workspace()?);
+        let (app, bytes) = subject(target, environment, mode)?;
         external::check_regime(app, regime)?;
-        let root = workspace()?;
-        let dir = installed(&root, app)?;
-        if installation(&dir)? == Installation::Absent {
-            let bytes = container::admitted_bytes(app).map_err(|e| match e.kind() {
-                io::ErrorKind::NotFound => io::Error::new(
-                    e.kind(),
-                    format!(
-                        "{} não instalado. Use aether install <caminho.apk>",
-                        app.package()
-                    ),
-                ),
-                _ => e,
-            })?;
-            if !prepare_runtime(app, bytes, logs, regime)? {
-                return Ok(false);
-            }
-        } else if named(target).is_none() || has_container(app)? {
-            container::admitted_bytes(app)?;
-        }
-        let reservation = reserve(&dir)?;
-        let lease = volume::Lease::acquire(&reservation.0, false)?;
-        let opening = Opening {
-            fresh: None,
-            hold,
-            logs,
-            start,
-            regime,
-            disposable: false,
+        return match environment {
+            Environment::Named(name) => launch_named(app, bytes, name, opening),
+            _ => create(app, bytes, opening),
         };
-        return open(&dir, &reservation, &lease, app, opening);
+    };
+    environment::recover(&workspace()?);
+    result
+}
+
+/// The app and the bytes to open outside the installation, an APK file or
+/// what is already installed, once the policy has allowed it.
+fn subject(
+    target: &str,
+    environment: Environment<'_>,
+    mode: Mode,
+) -> io::Result<(AdmittedApp, Vec<u8>)> {
+    let (app, bytes) = match selection(target)? {
+        Some(app) => (Ok(app), container::admitted_bytes(app)?),
+        None => {
+            let bytes = read_source(Path::new(target))?;
+            (admitted(&bytes), bytes)
+        }
+    };
+    authorize(&app, &bytes, Operation::Run, environment, mode)?;
+    Ok((app?, bytes))
+}
+
+/// Gathers the facts about these bytes and asks the policy. The reason they
+/// did not enter the profile goes along with the refusal.
+fn authorize(
+    app: &io::Result<AdmittedApp>,
+    bytes: &[u8],
+    operation: Operation,
+    environment: Environment<'_>,
+    mode: Mode,
+) -> io::Result<()> {
+    let signature = match app {
+        Ok(_) => Signature::Verified,
+        Err(_) => match signature::verify_for_storage(bytes) {
+            Ok(Some(_)) => Signature::Verified,
+            Ok(None) => Signature::Legacy,
+            Err(signature::SignatureError::Rejected(_)) => Signature::Invalid,
+            Err(error) => return Err(io::Error::other(error)),
+        },
+    };
+    let (name, place) = match environment {
+        Environment::Installed => (None, Place::Container),
+        Environment::Named(name) => (Some(name), Place::Named),
+        Environment::Disposable => (None, Place::Disposable),
+    };
+    let declared = match app {
+        Ok(app) if mode == Mode::Automation => {
+            environment::declaration()?.automation(name, app.signer())
+        }
+        _ => false,
+    };
+    // Bytes nobody signed say nothing about the build.
+    let debuggable = signature != Signature::Invalid && {
+        let inventory = package::inspect(bytes).map_err(io::Error::other)?;
+        package::app_info::debuggable(&inventory.manifest)?
+    };
+    let decision = policy::decide(&policy::Request {
+        mode,
+        origin: origin(app.as_ref().ok()),
+        signature,
+        debuggable,
+        operation,
+        place,
+        declared,
+    });
+    decision.map_err(|denial| match app {
+        Err(cause) if operation != Operation::Install => io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            format!("{denial} ({cause})"),
+        ),
+        _ => denial.into(),
+    })
+}
+
+/// The answer of the policy for an APK file. Nothing is written or started.
+/// `tool` is the SHA-256 of the key a debugging tool presents.
+pub fn review(
+    path: &Path,
+    operation: &str,
+    environment: Environment<'_>,
+    automation: bool,
+    tool: Option<&str>,
+) -> io::Result<()> {
+    let operation = match operation {
+        "install" => Operation::Install,
+        "run" => Operation::Run,
+        "debug" => Operation::Debug {
+            authorized: match (environment, tool) {
+                (Environment::Named(name), Some(key)) => {
+                    environment::declaration()?.tool(name, key)
+                }
+                _ => false,
+            },
+        },
+        _ => return Err(io::ErrorKind::InvalidInput.into()),
+    };
+    let bytes = read_source(path)?;
+    let app = admitted(&bytes);
+    authorize(
+        &app,
+        &bytes,
+        operation,
+        environment,
+        environment.mode(automation),
+    )
+}
+
+fn origin(app: Option<&AdmittedApp>) -> Origin {
+    match app {
+        None => Origin::Unadmitted,
+        Some(app) if app.external() => Origin::External,
+        Some(_) => Origin::Registered,
     }
-    create(Path::new(target), Some(hold), logs, regime)
+}
+
+/// Every opening of the installed app decides again, from its own bytes.
+pub(super) fn authorize_installed(
+    app: AdmittedApp,
+    manifest: &package::Manifest,
+) -> io::Result<()> {
+    policy::decide(&policy::Request {
+        mode: Mode::Consumer,
+        origin: origin(Some(&app)),
+        signature: Signature::Verified,
+        debuggable: package::app_info::debuggable(manifest)?,
+        operation: Operation::Run,
+        place: Place::Container,
+        declared: false,
+    })?;
+    Ok(())
+}
+
+fn launch_named(
+    app: AdmittedApp,
+    bytes: Vec<u8>,
+    name: &str,
+    opening: Opening<'_>,
+) -> io::Result<bool> {
+    let place = environment::Area::open(name, app, true)?;
+    let dir = place.path.join("runtime");
+    let Opening { logs, regime, .. } = opening;
+    if installation(&dir)? == Installation::Installed {
+        place.check(app)?;
+    } else if !prepare(app, bytes, logs, regime, &place.parent, &place.path)? {
+        return Ok(false);
+    }
+    open(&Room::open(&dir)?, app, None, opening)
+}
+
+/// Opens an installed app, or brings forward the window it already has.
+pub fn open_or_show(
+    target: &str,
+    hold: u16,
+    logs: LaunchLogs,
+    regime: super::Regime,
+) -> io::Result<bool> {
+    let app = selection(target)?
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "aplicativo não instalado"))?;
+    let shown = || -> io::Result<bool> {
+        let dir = installed(&workspace()?, app)?;
+        match package_cache::directory(&dir) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+            other => session_control::ask(&other?, Request::Show),
+        }
+    };
+    if shown()? {
+        return Ok(true);
+    }
+    match launch_in(target, Environment::Installed, false, hold, logs, regime) {
+        // Another opening won. It listens once its own checks are over.
+        Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+            let limit = std::time::Instant::now() + Duration::from_secs(10);
+            while std::time::Instant::now() < limit {
+                if shown()? {
+                    return Ok(true);
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            Err(e)
+        }
+        other => other,
+    }
+}
+
+/// Asks the open session of an app to close and waits until it has given its
+/// data back. The user of the app sees an ordinary close.
+pub fn stop(target: &str, environment: Option<&str>) -> io::Result<()> {
+    let app = selection(target)?
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "informe um aplicativo instalado"));
+    let (dir, _place) = match environment {
+        None => (installed(&workspace()?, app?)?, None),
+        Some(name) => {
+            let app = match app {
+                Ok(app) => app,
+                Err(_) => admitted(&read_source(Path::new(target))?)?,
+            };
+            let place = environment::Area::open(name, app, false)?;
+            (place.path.join("runtime"), Some(place))
+        }
+    };
+    let closed = || io::Error::new(io::ErrorKind::NotConnected, "o aplicativo não está aberto");
+    let directory = package_cache::directory(&dir).map_err(|_| closed())?;
+    if !session_control::ask(&directory, Request::Close)? {
+        return Err(closed());
+    }
+    // The window and the app have 10 and 12 seconds to leave.
+    let limit = std::time::Instant::now() + Duration::from_secs(40);
+    loop {
+        match Room::open(&dir).map(drop) {
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                if std::time::Instant::now() > limit {
+                    return Err(io::Error::new(
+                        io::ErrorKind::TimedOut,
+                        "o aplicativo não encerrou a tempo",
+                    ));
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            other => return other,
+        }
+    }
+}
+
+fn launch_installed(target: &str, opening: Opening<'_>) -> io::Result<bool> {
+    let Opening { logs, regime, .. } = opening;
+    let app = selection(target)?.ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::NotFound,
+            "aplicativo não instalado e nenhum APK com esse nome",
+        )
+    })?;
+    external::check_regime(app, regime)?;
+    let root = workspace()?;
+    let shared = has_container(app)?
+        .then(|| container::share(app))
+        .transpose()?;
+    let dir = installed(&root, app)?;
+    let state = installation(&dir)?;
+    let rebuild = state != Installation::Installed && kept(&container::path(app)?)?;
+    if state == Installation::Absent || rebuild {
+        let bytes = container::admitted_bytes(app).map_err(|e| match e.kind() {
+            io::ErrorKind::NotFound => io::Error::new(
+                e.kind(),
+                format!(
+                    "{} não instalado. Use aether install <caminho.apk>",
+                    app.package()
+                ),
+            ),
+            _ => e,
+        })?;
+        if !prepare_installed(app, bytes, logs, regime)? {
+            return Ok(false);
+        }
+    } else if named(target).is_none() || has_container(app)? {
+        container::admitted_bytes(app)?;
+    }
+    if let Some(container) = &shared {
+        administration::opened(&container.0);
+    }
+    open(&Room::open(&dir)?, app, None, opening)
 }
 
 /// Registry lookup only. Absence is not a rejection by the stopped installer.
@@ -412,13 +734,17 @@ fn provision_quickcore(
     bytes: &[u8],
     logs: LaunchLogs,
 ) -> io::Result<volume::SettingsTables> {
-    use crate::android::package;
     let inventory = package::inspect(bytes).map_err(io::Error::other)?;
     // The same pinned image proves the absent libraries and seals the state.
     let system = system_profile::installation_image()?;
     let libraries = system_profile::resolve_optional_libraries(&inventory.manifest, &system)?;
     let staged = package_cache::stage_code(lease, store, app, &inventory, bytes, libraries)?;
-    provision_native(root, store, lease, app.into(), staged, logs, &system)
+    // Only an environment gets here with a debug build: see the policy.
+    let identity = package_cache::PackageIdentity {
+        debuggable: package::app_info::debuggable(&inventory.manifest)?,
+        ..app.into()
+    };
+    provision_native(root, store, lease, identity, staged, logs, &system)
 }
 
 fn provision_native(
@@ -492,27 +818,94 @@ fn provision_native(
     result.map_err(|e| io::Error::new(e.kind(), format!("quickcore · instalação: {e}")))
 }
 
-fn create(
-    path: &Path,
-    temporary: Option<Window<'_>>,
-    logs: LaunchLogs,
-    regime: super::Regime,
-) -> io::Result<bool> {
-    let (app, bytes) = source(path)?;
-    external::check_regime(app, regime)?;
+fn create(app: AdmittedApp, bytes: Vec<u8>, opening: Opening<'_>) -> io::Result<bool> {
     let root = workspace()?;
     let mut nonce = [0; 16];
     process::entropy(&mut nonce)?;
     let dir = root.join(format!("temporary-{:032x}", u128::from_ne_bytes(nonce)));
     fs::DirBuilder::new().mode(0o700).create(&dir)?;
-    let reservation = reserve(&dir)?;
-    let result = create_admitted(app, bytes, temporary, logs, regime, &dir, &reservation);
-    pending::remove_staging(
+    let reservation = Rc::new(reserve(&dir)?);
+    let result = create_admitted(app, bytes, opening, true, &dir, &reservation);
+    private_files::remove_tree(
         &package_cache::directory(&root)?,
         dir.file_name().unwrap().as_encoded_bytes(),
         &reservation.0,
     )?;
     result
+}
+
+fn prepare_installed(
+    app: AdmittedApp,
+    bytes: Vec<u8>,
+    logs: LaunchLogs,
+    regime: Regime,
+) -> io::Result<bool> {
+    let parent = container::checked_directory(app)?;
+    prepare(app, bytes, logs, regime, &parent, &container::path(app)?)
+}
+
+/// Makes `runtime` ready to open: around the data that already exists, or
+/// with new data.
+fn prepare(
+    app: AdmittedApp,
+    bytes: Vec<u8>,
+    logs: LaunchLogs,
+    regime: Regime,
+    parent: &File,
+    path: &Path,
+) -> io::Result<bool> {
+    private_files::reclaim(parent, |name| private_files::staged(name, ".prepare-", ""))?;
+    administration::collect(parent)?;
+    if kept(path)? {
+        return restore_runtime(app, &bytes, parent).map(|()| true);
+    }
+    prepare_runtime(app, bytes, logs, regime, parent, path)
+}
+
+fn stage(parent: &File) -> io::Result<String> {
+    let mut nonce = [0; 16];
+    process::entropy(&mut nonce)?;
+    let name = format!(".prepare-{:032x}", u128::from_ne_bytes(nonce));
+    private_files::make_directory(parent, name.as_bytes())?;
+    Ok(name)
+}
+
+/// Every file of `runtime` derives from the APK and from the volume that
+/// `data` keeps. The volume decides which APK it belongs to.
+fn restore_runtime(app: AdmittedApp, bytes: &[u8], parent: &File) -> io::Result<()> {
+    let data = private_files::open_directory(parent, b"data")?;
+    let lease = volume::Lease::acquire(&data, false)?;
+    let owner = identity(&lease.root)?;
+    visual_request::verified_code(&lease.root, app)
+        .and_then(|_| package_cache::installed_state(&lease.root, owner, app))
+        .map_err(|e| {
+            io::Error::new(
+                e.kind(),
+                format!("os dados guardados não pertencem a este APK ({e})"),
+            )
+        })?;
+    let name = stage(parent)?;
+    let held = Reservation::exclusive(private_files::open_directory(parent, name.as_bytes())?)?;
+    let result = (|| {
+        let filename = format!("{}.apk", app.stem());
+        private_files::publish(&held.0, filename.as_bytes(), bytes, false)?;
+        private_files::publish(&held.0, b"identity", &owner, false)?;
+        catalog::Entry::resolve(&held.0, &lease.root, app, bytes)?;
+        held.0.sync_all()?;
+        match private_files::open_directory(parent, b"runtime") {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => (),
+            other => {
+                let old = Reservation::exclusive(other?)?;
+                private_files::remove_tree(parent, b"runtime", &old.0)?;
+            }
+        }
+        private_files::rename(parent, name.as_bytes(), parent, b"runtime", false)
+    })();
+    if result.is_err() {
+        private_files::remove_tree(parent, name.as_bytes(), &held.0)?;
+    }
+    result?;
+    parent.sync_all()
 }
 
 // New durable volumes only become visible once all receipts are sealed.
@@ -522,29 +915,45 @@ fn prepare_runtime(
     bytes: Vec<u8>,
     logs: LaunchLogs,
     regime: Regime,
+    parent: &File,
+    path: &Path,
 ) -> io::Result<bool> {
-    let parent = container::checked_directory(app)?;
-    let mut nonce = [0; 16];
-    process::entropy(&mut nonce)?;
-    let name = format!(".prepare-{:032x}", u128::from_ne_bytes(nonce));
-    let dir = container::path(app)?.join(&name);
-    private_files::make_directory(&parent, name.as_bytes())?;
-    let reservation = reserve(&dir)?;
+    // Preparing opens no window. Only the logs and the regime are used.
+    let opening = Opening {
+        hold: Window::Interactive(0),
+        logs,
+        start: None,
+        regime,
+        container: false,
+    };
+    let name = stage(parent)?;
+    let dir = path.join(&name);
+    let reservation = Rc::new(reserve(&dir)?);
     let pinned = &reservation.0;
     let result = (|| {
-        if !create_admitted(app, bytes, None, logs, regime, &dir, &reservation)? {
+        if !create_admitted(app, bytes, opening, false, &dir, &reservation)? {
             return Ok(false);
         }
-        let current = private_files::open_directory(&parent, name.as_bytes())?;
-        if !pending::same_directory(&pinned.metadata()?, &current.metadata()?) {
+        let current = private_files::open_directory(parent, name.as_bytes())?;
+        if !private_files::same_directory(&pinned.metadata()?, &current.metadata()?) {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
+        // The volume is the commit. Before it, an orphan proof binds nothing.
+        // After it, a lost runtime is rebuilt around the volume.
+        match private_files::make_directory(parent, b"data") {
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => (),
+            other => other?,
+        }
+        let data = private_files::open_directory(parent, b"data")?;
+        NativeFreshSettingsProof::keep(pinned, &data)?;
+        private_files::rename(pinned, b"volume", &data, b"volume", false)?;
+        data.sync_all()?;
         pinned.sync_all()?;
-        private_files::rename(&parent, name.as_bytes(), &parent, b"runtime", false)?;
+        private_files::rename(parent, name.as_bytes(), parent, b"runtime", false)?;
         Ok(true)
     })();
     if !matches!(result, Ok(true)) {
-        pending::remove_staging(&parent, name.as_bytes(), pinned)?;
+        private_files::remove_tree(parent, name.as_bytes(), pinned)?;
     } else {
         parent.sync_all()?;
     }
@@ -554,13 +963,13 @@ fn prepare_runtime(
 fn create_admitted(
     app: AdmittedApp,
     bytes: Vec<u8>,
-    temporary: Option<Window<'_>>,
-    logs: LaunchLogs,
-    regime: super::Regime,
+    opening: Opening<'_>,
+    temporary: bool,
     dir: &Path,
-    reservation: &Reservation,
+    reservation: &Rc<Reservation>,
 ) -> io::Result<bool> {
     let root = workspace()?;
+    let Opening { logs, regime, .. } = opening;
     let pinned = &reservation.0;
     let filename = format!("{}.apk", app.stem());
     private_files::publish(pinned, filename.as_bytes(), &bytes, false)?;
@@ -588,19 +997,18 @@ fn create_admitted(
     let owner = identity(&volume)?;
     private_files::publish(pinned, b"identity", &owner, false)?;
     let entry = catalog::Entry::resolve(pinned, &volume, app, &bytes)?;
-    if temporary.is_none() && fresh.is_some() {
+    if !temporary && fresh.is_some() {
         NativeFreshSettingsProof::publish(pinned, &volume, entry)?;
     }
-    if let Some(hold) = temporary {
-        let opening = Opening {
-            fresh,
-            hold,
-            logs,
-            start: None,
-            regime,
-            disposable: true,
+    if temporary {
+        let room = Room {
+            keep: pinned.try_clone()?,
+            lease,
+            store,
+            dir: dir.to_owned(),
+            reservation: Rc::clone(reservation),
         };
-        open(dir, reservation, &lease, app, opening)
+        open(&room, app, fresh, opening)
     } else {
         if logs == LaunchLogs::Full {
             println!("{} · volume de execução preparado", app.package());
@@ -644,9 +1052,9 @@ fn sealed_app_data_matches_the_installed_directories() -> io::Result<()> {
             continue;
         }
         let dir = installed(&root, app)?;
-        let reservation = reserve(&dir)?;
-        let lease = volume::Lease::acquire(&reservation.0, false)?;
-        lease.binding.checked(&dir.join("volume"))?;
+        let Room {
+            lease, reservation, ..
+        } = Room::open(&dir)?;
         let (entry, _) = resolve_locked(&reservation, &lease, app)?;
         let code = visual_request::InstalledCode::acquire(&lease.root, app)?;
         let sealed = package_cache::installed_state(&lease.root, entry.owner, app)?;

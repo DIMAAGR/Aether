@@ -44,16 +44,40 @@ pub(crate) fn check_library_headers(bytes: &[u8]) -> Result<usize, ElfError> {
     headers::parse(bytes, false).map(|headers| headers.segments.len())
 }
 
-/// Faixas de arquivo (offset, tamanho) dos `PT_LOAD` executáveis de uma
-/// biblioteca, com os cabeçalhos validados como em [`check_library_headers`]:
-/// 16 KiB e W^X. O código continua sujeito à reescrita do host ao mapear.
-pub(crate) fn executable_ranges(bytes: &[u8]) -> Result<Vec<(u64, u64)>, ElfError> {
+/// Faixa de arquivo de um `PT_LOAD` executável. Um linker pode juntar tabelas
+/// e `.rodata` ao código no mesmo segmento. `data` são os bytes iniciais, em
+/// páginas inteiras, sem nenhuma seção executável. O host só os publica para
+/// leitura: um cabeçalho de seção errado retira execução e nunca acrescenta.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CodeRange {
+    pub offset: u64,
+    pub size: u64,
+    pub data: u64,
+}
+
+/// `PT_LOAD` executáveis de uma biblioteca, com os cabeçalhos validados como
+/// em [`check_library_headers`]: 16 KiB e W^X. O código continua sujeito à
+/// reescrita do host ao mapear.
+pub(crate) fn executable_ranges(bytes: &[u8]) -> Result<Vec<CodeRange>, ElfError> {
     let headers = headers::parse(bytes, false)?;
+    let sections = headers::executable_sections(bytes);
     Ok(headers
         .segments
         .iter()
         .filter(|segment| segment.flags.execute)
-        .map(|segment| (segment.offset, segment.filesz))
+        .map(|segment| {
+            let (offset, size) = (segment.offset, segment.filesz);
+            // Without a usable section inside the segment, all of it is code.
+            let data = sections
+                .iter()
+                .filter(|section| section.start >= offset && section.start < offset + size)
+                .map(|section| section.start)
+                .min()
+                .map_or(0, |first| {
+                    (first / PAGE_SIZE * PAGE_SIZE).saturating_sub(offset)
+                });
+            CodeRange { offset, size, data }
+        })
         .collect())
 }
 

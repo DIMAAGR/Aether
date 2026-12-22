@@ -1192,7 +1192,7 @@ fn clipboard_does_not_accept_another_identity_or_malformed_request() {
 }
 
 #[test]
-fn only_the_modeled_animation_scale_can_be_observed_in_global_settings() {
+fn only_a_known_readable_key_can_be_observed_in_global_settings() {
     let app = Recorder::default();
     let settings = crate::android::settings::captured_provider();
     let mut owner = Facades::new(&app, DENSITY_DPI, Profile::default());
@@ -1219,12 +1219,6 @@ fn only_the_modeled_animation_scale_can_be_observed_in_global_settings() {
         ),
         (
             "content://settings/global/animator_duration_scale?other=1",
-            false,
-            0,
-            35,
-        ),
-        (
-            "content://settings/global/window_animation_scale",
             false,
             0,
             35,
@@ -1262,6 +1256,11 @@ fn only_the_modeled_animation_scale_can_be_observed_in_global_settings() {
     }
     assert_eq!(owner.answer(PACKAGE, Some(&settings), &query).bytes, [0; 4]);
     assert_eq!(*app.watched.borrow(), [FIRST_HANDLE]);
+    // Flutter watches another animation scale, with the same observer here.
+    let other = "content://settings/global/transition_animation_scale";
+    let (bytes, offsets) = request(other, false, 0, 35);
+    let query = call(CONTENT_NODE, content::REGISTER, UID, &bytes, &offsets);
+    assert_eq!(owner.answer(PACKAGE, Some(&settings), &query).bytes, [0; 4]);
     owner.release().unwrap();
     assert_eq!(*app.forgotten.borrow(), [(FIRST_HANDLE, false)]);
 }

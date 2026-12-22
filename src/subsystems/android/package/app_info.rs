@@ -934,6 +934,19 @@ pub(super) fn scan_info_with_libraries(
     Ok(parse_with_libraries(manifest, libraries)?.info)
 }
 
+/// `android:debuggable` as the parser reads it.
+#[cfg(feature = "keystore")]
+pub(crate) fn debuggable(manifest: &Manifest) -> io::Result<bool> {
+    let Some(attributes) = &manifest.declared.application else {
+        return Ok(false);
+    };
+    let app = Element {
+        tag: "application",
+        attributes,
+    };
+    app.bool(false, DEBUGGABLE)
+}
+
 /// The effective `targetSdkVersion` of a manifest, as the parser reads it.
 pub(crate) fn target_sdk(manifest: &Manifest) -> io::Result<i32> {
     let min_sdk = sdk_level(manifest.min_sdk.as_deref(), 1, "minSdkVersion")?;

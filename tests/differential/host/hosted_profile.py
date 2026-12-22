@@ -31,11 +31,12 @@ def prepare(stack, driver, framework, profile, clone_file):
         clone_file(source, target, allow_copy=False)
         return str(target)
 
-    for name in ("art/upstream/linker64", "bionic/files/manifest.txt", "framework-probe", "graphics-mapper/mapper.aether.so",
+    for name in ("art/upstream/linker64", "bionic/files/manifest.txt", "framework-probe",
                  "managed-probes/binder/files/manifest.txt", "network-stats/libservice-connectivity.so"):
         path = Path("target/differential") / name
         clone(ROOT / path, path)
-    clone(ROOT / "target/m05-egl/libGLES.so", "target/m05-egl/libGLES.so")
+    for name in ("target/m05-gles/libGLES.so", "target/m05-mapper/mapper.aether.so"):
+        clone(ROOT / name, name)
     # Canonical framework JNI integrations (android::runtime::HOST_DIRECTORY, AET-156).
     clone(ROOT / "target/android-runtime", "target/android-runtime")
     fonts = ROOT / "tests/differential/font-assets.lock"

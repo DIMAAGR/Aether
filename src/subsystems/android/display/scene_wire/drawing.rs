@@ -20,7 +20,7 @@ pub(in crate::subsystems::android::display) struct Frame {
     pub(in crate::subsystems::android::display) destination: [i32; 4],
 }
 
-fn expect(r: &mut Reader<'_>, expected: i32) -> io::Result<()> {
+pub(super) fn expect(r: &mut Reader<'_>, expected: i32) -> io::Result<()> {
     let actual = r.i32()?;
     if actual != expected {
         eprintln!(
@@ -32,7 +32,7 @@ fn expect(r: &mut Reader<'_>, expected: i32) -> io::Result<()> {
     Ok(())
 }
 
-fn rect(r: &mut Reader<'_>) -> io::Result<[i32; 4]> {
+pub(super) fn rect(r: &mut Reader<'_>) -> io::Result<[i32; 4]> {
     Ok([r.i32()?, r.i32()?, r.i32()?, r.i32()?])
 }
 
@@ -301,7 +301,7 @@ pub(in crate::subsystems::android::display) fn parse(
     }
     r.take(56)?; // unchanged position, z, stack, flags, matrix and crop
     let (dataspace, api) = drawing_fields(r)?;
-    if what & 0x4000000 != 0 && api != 2 {
+    if what & 0x4000000 != 0 && !matches!(api, 1 | 2) {
         return Err(unsupported());
     }
     expect(r, 1)?;
@@ -326,6 +326,58 @@ pub(in crate::subsystems::android::display) fn parse(
     }
     let (crop, destination) = frame_rects(r)?;
     expect(r, 1)?; // hasBufferData
+    let buffer = buffer_data(r, pid, size, listener, cached)?;
+    transaction_end(r, End::Frame)?;
+    Ok(buffer.frame(listener, callbacks, dataspace, crop, destination))
+}
+
+/// BufferData as its producer sent it, checked against the issued region.
+pub(super) struct Submitted {
+    width: i32,
+    height: i32,
+    stride: i32,
+    format: i32,
+    buffer: u64,
+    generation: i32,
+    producer_id: i32,
+    number: i64,
+}
+
+impl Submitted {
+    pub(super) fn frame(
+        self,
+        listener: u32,
+        callbacks: Vec<(i64, i32)>,
+        dataspace: i32,
+        crop: [i32; 4],
+        destination: [i32; 4],
+    ) -> Frame {
+        Frame {
+            listener,
+            callbacks,
+            width: self.width,
+            height: self.height,
+            stride: self.stride,
+            format: self.format,
+            dataspace,
+            buffer: self.buffer,
+            generation: self.generation,
+            producer_id: self.producer_id,
+            number: self.number,
+            crop,
+            destination,
+        }
+    }
+}
+
+/// The parcelable that follows `hasBufferData`.
+pub(super) fn buffer_data(
+    r: &mut Reader<'_>,
+    pid: u32,
+    size: Option<u64>,
+    listener: u32,
+    cached: impl FnOnce(u64) -> Option<(i32, [i32; 2], i32)>,
+) -> io::Result<Submitted> {
     expect(r, 1)?; // BufferData
     expect(r, 7)?;
     let allocation = if let Some(size) = size {
@@ -391,21 +443,15 @@ pub(in crate::subsystems::android::display) fn parse(
     r.i64()?; // no barrier
     let producer_id = r.i32()?;
     r.i64()?; // dequeue timestamp
-    transaction_end(r, End::Frame)?;
-    Ok(Frame {
-        listener,
-        callbacks,
+    Ok(Submitted {
         width,
         height,
         stride,
         format,
-        dataspace,
         buffer,
         generation,
         producer_id,
         number,
-        crop,
-        destination,
     })
 }
 

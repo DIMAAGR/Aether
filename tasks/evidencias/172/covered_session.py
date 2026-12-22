@@ -25,7 +25,7 @@ with tempfile.TemporaryDirectory(prefix="aether-covered-") as tmp:
     env.setdefault("ANDROID_HOME", str(Path.home() / "Library/Android/sdk"))
     lid_bin = Path(tmp) / "lid"
     subprocess.run(["xcrun", "swiftc", "-parse-as-library", Path(__file__).with_name("lid.swift"), "-o", lid_bin], check=True)
-    subprocess.run([cli, "install", apk], env=env, check=True)
+    subprocess.run([cli, "install", "--yes", apk], env=env, check=True)
     folder, = (Path(tmp) / "Library/Application Support/Aether/Applications").glob("*.aet")
 
     def session(cover):

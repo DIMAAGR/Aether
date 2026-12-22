@@ -24,7 +24,7 @@ Checklist derivado em 19/12/2026 dos critérios desta tarefa e dos resultados j�
 - [x] S4. Separar esperas de áudio e armazenamento, consulta imediata e vínculo direto do despacho (builds 15, 21 e 22).
 - [ ] S5. Confrontar catálogo assinado, versão, usuário, componente e UID com o PackageManager.
 - [ ] S6. Portar o cliente com contratos AIDL e identidade shell isolada.
-- [ ] S7. Avaliar a eliminação do processo sem transferir o UID 2000 ao servidor.
+- [x] S7. Avaliar a eliminação do processo sem transferir o UID 2000 ao servidor.
 - [ ] S8. Matriz de recusas: troca de certificado, remoção durante resolução, UID incorreto, usuário bloqueado, recusa de AMS.
 - [ ] S9. Aceite: zero ART de lançamento adicional, nenhum start indevido, menos CPU por abertura.
 
@@ -245,3 +245,17 @@ Para novas tentativas, usar os dois diretórios emitidos pela CLI. Restam recusa
 [Plano do build 24](134-prontidao.md#sequência-observada-no-build-24) · observação da prontidão do SystemServer pelo Core e confirmação de persistência após saída.
 
 [Resultado do build 24](134-prontidao.md#resultado-do-build-24) · Core observa armazenamento, idle e desbloqueio e acorda o cliente. O adaptador conserva a coordenação geral.
+
+## QuickCore · 22/12/2026
+
+O regime padrão não tem o cliente que esta tarefa queria retirar. O caso `processes` da [campanha de container](../tests/differential/container_campaign.py) amostrou a abertura do Counter sem pausa (405 amostras, lote `20261222-125547-1f718ce6c1`): sete processos ao todo e um único com ART, o do próprio app. Instalar não executa nenhum.
+
+| Item | Situação em QuickCore |
+| --- | --- |
+| S5 | Não há PackageManager para confrontar. A identidade vem do APK verificado em cada abertura |
+| S6 | Sem objeto: não existe cliente nem identidade shell |
+| S7 | Avaliada: o processo deixou de existir e o UID 2000 não passou a ninguém |
+| S8 | Troca de certificado e APK alterado recusados ([AET-073](073-assinatura-apk.md), [AET-062](062-admissao-apks-terceiros.md)). Remoção com o app aberto coberta na [AET-074](074-instalacao-aet.md). UID incorreto e usuário bloqueado sem caso de sessão |
+| S9 | Zero ART adicional e um só início comprovados. CPU por abertura não comparada |
+
+S5, S6, S8 e S9 continuam abertas para o regime SystemServer. Falta decidir se ele ainda precisa delas, já que o ADR 085 fez do QuickCore a base.

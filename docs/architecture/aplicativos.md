@@ -85,7 +85,7 @@ Segue o [QGK no Aether](qgk.md) e o [ADR 008](../decisions/decisoes.md#adr-008--
 
 ## 4. Container AET
 
-**Proposta.** O container é um diretório com extensão `.aet`, independente de plataforma, com o layout abaixo. A especificação definitiva é a entrega da [AET-072](../../tasks/072-especificacao-aet.md).
+**Proposta.** O container é um diretório com extensão `.aet`, independente de plataforma, com o layout abaixo. A versão implementada é a [especificação v1](container-aet.md). Esta seção guarda a proposta de origem.
 
 ```text
 Application.aet/
@@ -297,7 +297,7 @@ A AET-084, que inventaria o protocolo e os comandos usados pelo `flutter run`, d
 
 ## 11. Comandos previstos
 
-Nenhum destes comandos está implementado:
+`inspect` para `.aet`, `install`, `list apps`, `run` e `uninstall` existem. Os demais são previstos:
 
 - `inspect`, já existente para APK, também para `.aet`;
 - `install`, `list`, `run` (pacote, `.aet` ou `.apk` em ambiente descartável) e `stop`;

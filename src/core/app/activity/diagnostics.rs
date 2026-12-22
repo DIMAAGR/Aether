@@ -6,6 +6,8 @@ use std::path::PathBuf;
 
 pub(super) struct Scratch {
     root: PathBuf,
+    // Whoever finds the directory unlocked may delete it.
+    _owner: Option<private_files::Held>,
     pub(super) work: PathBuf,
 }
 
@@ -120,10 +122,16 @@ impl Scratch {
     pub(super) fn new(dest: &Path) -> io::Result<(Self, File)> {
         let root = dest.with_extension("scratch");
         fs::DirBuilder::new().mode(0o700).create(&root)?;
-        let scratch = Self {
+        let mut scratch = Self {
             work: root.join("session"),
             root,
+            _owner: None,
         };
+        let directory = File::options()
+            .read(true)
+            .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+            .open(&scratch.root)?;
+        scratch._owner = Some(private_files::Held::exclusive(directory)?);
         let stderr = File::options()
             .append(true)
             .create_new(true)

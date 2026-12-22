@@ -50,7 +50,7 @@ with tempfile.TemporaryDirectory(prefix="aether-flow-") as tmp:
     # Never the volume of a personal installation made from this checkout.
     env["AETHER_AUDIT_OWN_VOLUME"] = "1"
     env.setdefault("ANDROID_HOME", str(Path.home() / "Library/Android/sdk"))
-    subprocess.run([args.cli.resolve(), "install", args.apk.resolve()], env=env, check=True, capture_output=True, timeout=60)
+    subprocess.run([args.cli.resolve(), "install", "--yes", args.apk.resolve()], env=env, check=True, capture_output=True, timeout=60)
     app, = (home / "Library/Application Support/Aether/Applications").glob("*.aet")
     if args.decide:
         subprocess.run([args.cli.resolve(), "permission", args.decide[0], app.stem, args.decide[1]], env=env, check=True, capture_output=True, timeout=60)

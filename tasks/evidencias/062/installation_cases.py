@@ -133,7 +133,7 @@ def duplicate(path, cli, directory, source):
 def refusal_controls(path, cli, fixture_path, destination):
     source = fixture_path / "signed.apk"
     assert not destination.exists()
-    command(path / "unsigned", [cli, "install", fixture_path / "version-one/unsigned.apk"], 3)
+    command(path / "unsigned", [cli, "install", "--yes", fixture_path / "version-one/unsigned.apk"], 3)
     assert not destination.exists()
     path.mkdir(parents=True, exist_ok=True)
     damaged = path / "damaged.apk"
@@ -142,7 +142,7 @@ def refusal_controls(path, cli, fixture_path, destination):
         first = archive.infolist()[0]
     data[first.header_offset + 10] ^= 1
     damaged.write_bytes(data)
-    command(path / "damaged", [cli, "install", damaged], 3)
+    command(path / "damaged", [cli, "install", "--yes", damaged], 3)
     assert not destination.exists()
     unavailable = dict(os.environ, ANDROID_HOME=str(path / "sdk-ausente"))
     command(path / "missing-sdk", [cli, "install", "--prepare-stopped", source], 3, env=unavailable)

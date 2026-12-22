@@ -9,7 +9,7 @@ use super::{
     },
 };
 use crate::{
-    platforms::{process_identity::ProcessIdentity, unix_rights},
+    platforms::{process, process_identity::ProcessIdentity, unix_rights},
     subsystems::android::properties::{Readiness, serve_participant, serve_readiness},
 };
 use std::{
@@ -485,6 +485,12 @@ impl RemoteContext {
         {
             // Revokes any lease on the broker side if delivery is ambiguous.
             let _ = channel.shutdown(Shutdown::Both);
+            // The real driver outlives its clients, so r1 servicemanager
+            // retries a failed read forever. Without a supervisor nobody
+            // would ever stop it.
+            if process::supervisor_gone() {
+                process::exit_worker(3);
+            }
             return Err(error);
         }
         let response = read_response(&mut channel, result[0]);

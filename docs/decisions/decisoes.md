@@ -1405,3 +1405,33 @@ A interface usa AppKit por `objc2`, para herdar controles, acessibilidade e tema
 As escolhas ficam em um registro por app, dentro do `.aet`, com um único dono em `subsystems/android/permissions`. Um arquivo central foi descartado porque deixaria concessões órfãs para uma reinstalação do mesmo nome. O app e a automação gravam pela CLI, que confere se o APK pede a permissão. A sessão QuickCore lê o registro ao abrir e concede somente o que o APK pede e o usuário permitiu. Uma sessão aberta recebe o que o usuário permitir, no aviso do app ou no Settings, e mantém até reabrir o que for negado. O registro distingue a primeira negativa (`deny-once`) da definitiva (`deny`), como o Android 15. Um registro ilegível nega tudo ao abrir. A interface diz quando a escolha vale e o que o Aether ainda não oferece.
 
 Consequências: uma futura exportação do container precisa excluir o registro ou pedir confirmação na importação, e a atualização do APK preserva as escolhas somente com continuidade de signatário. Rever o local se o ambiente passar a ter mais de um usuário Android.
+
+## ADR 096 — EGL e GLES do aplicativo sobre ANGLE
+
+**Estado: aprovada pelo mantenedor em 21/12/2026.** Amplia o [ADR 058](#adr-058--consulta-do-display-egl-pelo-pré-carregamento-da-activity), que só admite consulta, para o aplicativo que cria contexto e superfície GLES. Origem na [AET-183](../../tasks/183-apps-flutter.md).
+
+**Necessidade.** Os dois apps Flutter da coorte M07 desenham com o Impeller. Sem Vulkan ele usa GLES em um `SurfaceView`. No engine 3.50.0 o modo por software não é permitido em release. Os apps que desenham por Canvas não chamam EGL e continuam como estão.
+
+**Decisão proposta.** Manter a `libEGL` e a `libGLESv2` originais do Android no processo do app. O driver do convidado implementa as funções EGL e GLES 2.0 e 3.0 e envia os comandos em lotes pelo canal privado que já existe. O provedor, em processo próprio e confinado, executa os comandos na ANGLE com Metal que o ADR 058 já fixou por digest. Nenhum ponteiro cruza a fronteira. Identificadores, tamanhos e contagens são validados no provedor. Cada contexto do app tem um contexto no provedor. O provedor só inicia quando o app chama EGL. No `eglSwapBuffers` o provedor devolve os pixels, o driver os grava no buffer da superfície do app e a apresentação segue o compositor atual.
+
+**Alternativas**
+
+| Caminho | Motivo |
+| --- | --- |
+| Ligar o modo por software do Flutter | Proibido em release no 3.50.0. Exigiria opções próprias do Flutter no Intent, uma regra por framework |
+| gfxstream do vendor com o provedor do emulador | Reaproveita mais código, mas pede o transporte goldfish e buffers do alocador dele, que o Aether não usa. ABI interna sem versão estável |
+| ANGLE dentro do processo do app | Menos cópias. Mistura bibliotecas do Mac com código convidado e amplia o perfil de confinamento do app |
+| SwiftShader | Sem GPU e com JIT, a validar com W^X |
+| MoltenVK para o caminho Vulkan do Impeller | Exige loader, HAL e memória externa. Fica para a [AET-035](../../tasks/035-graficos-vulkan.md) |
+
+**Custos.** Nenhum download e nenhuma dependência nova. A ANGLE vem do emulador no SDK do usuário, licença BSD, 15 MB, e continua exigindo os mesmos digests. A cópia de um quadro de 1080 × 2400 tem 10 MB. Medir antes de otimizar com memória compartilhada.
+
+**Riscos.** Latência da ida e volta nas consultas síncronas. Divergência de extensões, por isso só se anuncia o que está implementado. Atualização do SDK muda o digest e retira o GLES até nova revisão. Falha do provedor vira perda de contexto EGL, sem encerrar a sessão.
+
+**Controles negativos.** Comando desconhecido, tamanho excedido, contexto alheio, objeto sem superfície e canal encerrado. App por Canvas sem processo ANGLE. Provedor morto durante um quadro. Pixels comparados ponta a ponta com uma cena conhecida.
+
+**Critérios.** Primeiro quadro correto, fechamento sem processo restante, p50, p95 e p99 do toque ao quadro e do `eglSwapBuffers`, memória do provedor.
+
+**Complemento de 22/12/2026.** Ligar os programas do Impeller leva de 7 a 20 s, por isso o binário de cada programa ligado fica guardado por instalação em `<store>/graphics-programs`. Um arquivo danificado é ignorado e o programa é ligado de novo. A reabertura leva de 22 a 28 ms. A ANGLE no Metal troca o armazenamento de uma textura quando os níveis de mipmap mudam, e o provedor reanexa a textura aos framebuffers. O contexto GLES 2 continua GLES 2, inclusive na leitura do quadro.
+
+**Revisão.** Rever quando houver memória gráfica compartilhada entre provedor e compositor, Vulkan, vários processos GLES por app ou distribuição da ANGLE pelo Aether.

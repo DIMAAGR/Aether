@@ -3,7 +3,7 @@ use std::{
     ffi::{CStr, CString},
     fs::File,
     io,
-    os::fd::{AsRawFd, FromRawFd},
+    os::fd::{AsFd, AsRawFd, FromRawFd},
 };
 
 pub(crate) fn same_version(
@@ -198,6 +198,34 @@ pub(crate) fn path_of(file: &File) -> io::Result<Vec<u8>> {
     Ok(path)
 }
 
+/// Writes a short text that appears whole or not at all, with no staged file
+/// for a dead process to leave. It is the target of a link nobody follows.
+pub(crate) fn create_note(dir: &File, name: &[u8], text: &str) -> io::Result<()> {
+    let (name, text) = (component(name)?, CString::new(text)?);
+    // SAFETY: a live directory and two terminated strings.
+    if unsafe { libc::symlinkat(text.as_ptr(), dir.as_raw_fd(), name.as_ptr()) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+pub(crate) fn read_note(dir: &File, name: &[u8]) -> io::Result<String> {
+    let name = component(name)?;
+    let mut text = vec![0_u8; 128];
+    // SAFETY: a live directory, a terminated name and a buffer of that length.
+    let length = unsafe {
+        libc::readlinkat(
+            dir.as_raw_fd(),
+            name.as_ptr(),
+            text.as_mut_ptr().cast(),
+            text.len(),
+        )
+    };
+    let length = usize::try_from(length).map_err(|_| io::Error::last_os_error())?;
+    text.truncate(length);
+    String::from_utf8(text).map_err(|_| io::ErrorKind::InvalidData.into())
+}
+
 /// A name inside a private directory, examined without opening it. Closing any
 /// descriptor of a regular file would release the record locks this process
 /// holds on it.
@@ -304,6 +332,114 @@ pub(crate) fn make_directory(dir: &File, name: &[u8]) -> io::Result<()> {
         return Err(io::Error::last_os_error());
     }
     Ok(())
+}
+
+pub(crate) fn same_directory(a: &std::fs::Metadata, b: &std::fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    a.is_dir() && b.is_dir() && (a.dev(), a.ino(), a.uid()) == (b.dev(), b.ino(), b.uid())
+}
+
+/// Removes a directory the caller holds open. Each directory is checked
+/// against its named entry before it is traversed, and names are unlinked
+/// through pinned descriptors: no link and no other volume is reached.
+pub(crate) fn remove_tree(parent: &File, name: &[u8], directory: &File) -> io::Result<()> {
+    use std::os::unix::fs::MetadataExt;
+    const DENIED: io::ErrorKind = io::ErrorKind::PermissionDenied;
+    let before = directory.metadata()?;
+    let check_named = || -> io::Result<()> {
+        if !same_directory(&before, &open_directory(parent, name)?.metadata()?) {
+            return Err(DENIED.into());
+        }
+        Ok(())
+    };
+    check_named()?;
+    if before.mode() & 0o700 != 0o700 {
+        // An app may close a directory of its own data to itself.
+        // SAFETY: the descriptor is live and names a directory of this user.
+        if unsafe { libc::fchmod(directory.as_raw_fd(), 0o700) } < 0 {
+            return Err(io::Error::last_os_error());
+        }
+    }
+    for (child, is_directory) in entries(directory)? {
+        check_named()?;
+        let entry = entry(directory, &child)?;
+        if entry.metadata.dev() != before.dev() || entry.metadata.uid() != before.uid() {
+            return Err(DENIED.into());
+        }
+        if is_directory {
+            let nested = open_directory(directory, &child)?;
+            if !same_directory(&entry.metadata, &nested.metadata()?) {
+                return Err(DENIED.into());
+            }
+            remove_tree(directory, &child, &nested)?;
+        } else {
+            remove(directory, &child)?;
+        }
+    }
+    check_named()?;
+    remove_directory(parent, name)
+}
+
+/// A lock on an open directory, given back when dropped. The explicit unlock
+/// keeps a duplicate that is alive for a moment during process creation from
+/// extending it. The kernel gives it back when the process dies.
+#[derive(Debug)]
+pub(crate) struct Held(pub(crate) File);
+
+impl Held {
+    pub(crate) fn exclusive(file: File) -> io::Result<Self> {
+        super::memory::file::lock_exclusive(file.as_fd())?;
+        Ok(Self(file))
+    }
+
+    #[cfg(feature = "keystore")]
+    pub(crate) fn shared(file: File) -> io::Result<Self> {
+        super::memory::file::lock_shared(file.as_fd())?;
+        Ok(Self(file))
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        super::memory::file::unlock(self.0.as_fd());
+    }
+}
+
+/// Removes the directories a dead operation left. Whoever works in one holds
+/// its lock, so a directory that can be locked has no owner. `mine` must
+/// accept only names that this program creates.
+#[cfg(feature = "keystore")]
+pub(crate) fn reclaim(parent: &File, mine: impl Fn(&[u8]) -> bool) -> io::Result<usize> {
+    let mut removed = 0;
+    for (name, is_directory) in entries(parent)? {
+        if !is_directory || !mine(&name) {
+            continue;
+        }
+        let held = match open_directory(parent, &name).and_then(Held::exclusive) {
+            Ok(held) => held,
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::NotFound
+                ) =>
+            {
+                continue;
+            }
+            Err(e) => return Err(e),
+        };
+        remove_tree(parent, &name, &held.0)?;
+        removed += 1;
+    }
+    Ok(removed)
+}
+
+/// `prefix`, 32 hexadecimal digits and `suffix`: the names given to work in
+/// progress, each with its own nonce.
+#[cfg(feature = "keystore")]
+pub(crate) fn staged(name: &[u8], prefix: &str, suffix: &str) -> bool {
+    name.strip_prefix(prefix.as_bytes())
+        .and_then(|rest| rest.strip_suffix(suffix.as_bytes()))
+        .is_some_and(|nonce| nonce.len() == 32 && nonce.iter().all(u8::is_ascii_hexdigit))
 }
 
 pub(crate) fn remove_directory(dir: &File, name: &[u8]) -> io::Result<()> {

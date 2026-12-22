@@ -19,7 +19,7 @@ with tempfile.TemporaryDirectory(prefix="aether-cost-") as tmp:
     env = dict(os.environ, HOME=str(home))
     env.setdefault("ANDROID_HOME", str(Path.home() / "Library/Android/sdk"))
     for apk in sys.argv[2:4]:
-        subprocess.run([cli, "install", Path(apk).resolve()], env=env, check=True, capture_output=True)
+        subprocess.run([cli, "install", "--yes", Path(apk).resolve()], env=env, check=True, capture_output=True)
     samples = {p.stem: [] for p in (home / "Library/Application Support/Aether/Applications").glob("*.aet")}
     for _ in range(6):
         for package, times in samples.items():

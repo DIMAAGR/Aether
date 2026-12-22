@@ -1,0 +1,474 @@
+// End to end check of the GLES driver against the ANGLE provider, without
+// Android: the driver source is compiled for the host with a window in memory.
+#include "window/shim.h"
+#include "../../fixtures/egl_probe/display.c"
+#include <math.h>
+#include <signal.h>
+#include <spawn.h>
+#include <sys/wait.h>
+#include <time.h>
+#undef socket
+#undef connect
+
+int test_socket_fd = -1;
+static ANativeWindowBuffer *as_buffer(AHardwareBuffer *b) { return (ANativeWindowBuffer *)b; }
+int ANativeWindow_dequeueBuffer(ANativeWindow *w, ANativeWindowBuffer **b, int *fence) {
+    AHardwareBuffer *h = &w->buffer;
+    if ((int)h->width != w->width || (int)h->height != w->height) {
+        free(h->bytes);
+        *h = (AHardwareBuffer){w->width, w->height, w->width + 3, 1, NULL};
+        h->bytes = malloc((size_t)h->stride * h->height * 4);
+    }
+    memset(h->bytes, 0xee, (size_t)h->stride * h->height * 4);
+    *b = as_buffer(h);
+    *fence = -1;
+    return 0;
+}
+int ANativeWindow_queueBuffer(ANativeWindow *w, ANativeWindowBuffer *b, int f) { (void)b; (void)f; ++w->queued; return 0; }
+int ANativeWindow_cancelBuffer(ANativeWindow *w, ANativeWindowBuffer *b, int f) { (void)b; (void)f; ++w->cancelled; return 0; }
+int ANativeWindow_setUsage(ANativeWindow *w, uint64_t usage) { (void)w; return usage == 0x33 ? 0 : -1; }
+int ANativeWindow_query(const ANativeWindow *w, int what, int *value) { *value = what == 6 ? w->width : w->height; return 0; }
+AHardwareBuffer *ANativeWindowBuffer_getHardwareBuffer(ANativeWindowBuffer *b) { return (AHardwareBuffer *)b; }
+
+#define CHECK(e) do { if (!(e)) { fprintf(stderr, "%s:%d: %s (egl %#x, gl %#x)\n", __FILE__, __LINE__, #e, \
+    eglGetError(), glGetError()); exit(1); } } while (0)
+#define NO_ERROR() do { GLenum e_ = glGetError(); if (e_) { fprintf(stderr, "%s:%d: gl %#x\n", __FILE__, __LINE__, e_); exit(1); } } while (0)
+
+extern char **environ;
+static pid_t provider;
+static void start(const char *path, const char *libraries) {
+    int pair[2];
+    CHECK(!socketpair(AF_UNIX, SOCK_STREAM, 0, pair));
+    fcntl(pair[0], F_SETFD, FD_CLOEXEC);
+    test_socket_fd = pair[0];
+    posix_spawn_file_actions_t actions;
+    posix_spawn_file_actions_init(&actions);
+    posix_spawn_file_actions_addchdir(&actions, libraries);
+    posix_spawn_file_actions_adddup2(&actions, pair[1], 3 + pair[1]);
+    char fd[16];
+    snprintf(fd, sizeof(fd), "%d", 3 + pair[1]);
+    char *arguments[] = {(char *)path, fd, getenv("PROGRAMS"), NULL}, *empty[] = {NULL};
+    CHECK(!posix_spawn(&provider, path, &actions, NULL, arguments, empty));
+    close(pair[1]);
+}
+static int finish(void) {
+    int status = 0;
+    CHECK(waitpid(provider, &status, 0) == provider);
+    return WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
+}
+
+static EGLDisplay d;
+static EGLConfig config;
+static void open_display(void) {
+    EGLint major, minor, n;
+    CHECK((d = eglGetDisplay(EGL_DEFAULT_DISPLAY)));
+    CHECK(eglInitialize(d, &major, &minor) && major == 1 && minor == 4);
+    // The attributes Impeller asks for.
+    EGLint wanted[] = {EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT, EGL_SURFACE_TYPE, EGL_WINDOW_BIT, EGL_RED_SIZE, 8,
+        EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8, EGL_DEPTH_SIZE, 24, EGL_STENCIL_SIZE, 8, EGL_NONE};
+    CHECK(eglChooseConfig(d, wanted, &config, 1, &n) && n == 1);
+    EGLint value;
+    CHECK(eglGetConfigAttrib(d, config, EGL_NATIVE_VISUAL_ID, &value) && value == 1);
+    CHECK(eglGetConfigAttrib(d, config, EGL_STENCIL_SIZE, &value) && value == 8);
+    CHECK(!eglGetConfigAttrib(d, config, 0x9999, &value) && eglGetError() == EGL_BAD_ATTRIBUTE);
+    CHECK(!eglGetConfigAttrib(d, (EGLConfig)77, EGL_RED_SIZE, &value) && eglGetError() == EGL_BAD_CONFIG);
+}
+static EGLContext context(int version, EGLContext share) {
+    EGLint attributes[] = {EGL_CONTEXT_CLIENT_VERSION, version, EGL_NONE};
+    EGLContext c = eglCreateContext(d, config, share, attributes);
+    CHECK(c);
+    return c;
+}
+static GLuint shader(GLenum kind, const char *source) {
+    GLuint s = glCreateShader(kind);
+    // In two pieces, one with an explicit length.
+    const char *parts[] = {source, source + 10};
+    GLint lengths[] = {10, -1}, ok = 0;
+    glShaderSource(s, 2, parts, lengths);
+    glCompileShader(s);
+    glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
+    char log[512] = "";
+    if (!ok) { glGetShaderInfoLog(s, sizeof(log), NULL, log); fprintf(stderr, "%s\n", log); exit(1); }
+    return s;
+}
+static GLuint program(const char *vertex, const char *fragment) {
+    GLuint p = glCreateProgram();
+    GLint ok = 0;
+    glAttachShader(p, shader(GL_VERTEX_SHADER, vertex));
+    glAttachShader(p, shader(GL_FRAGMENT_SHADER, fragment));
+    glBindAttribLocation(p, 0, "position");
+    glLinkProgram(p);
+    glGetProgramiv(p, GL_LINK_STATUS, &ok);
+    CHECK(ok);
+    return p;
+}
+static unsigned int at(const ANativeWindow *w, int x, int y) {
+    unsigned int value;
+    memcpy(&value, w->buffer.bytes + 4 * ((size_t)y * w->buffer.stride + x), 4);
+    return value;
+}
+#define RED 0xff0000ffu
+#define GREEN 0xff00ff00u
+#define BLUE 0xffff0000u
+
+static void check_drawing(ANativeWindow *window) {
+    CHECK(strstr((char *)glGetString(GL_VERSION), "OpenGL ES 3.0"));
+    GLint value = 0, extensions = 0;
+    glGetIntegerv(GL_NUM_EXTENSIONS, &extensions);
+    CHECK(extensions > 5 && glGetStringi(GL_EXTENSIONS, extensions - 1));
+    CHECK(!strstr((char *)glGetString(GL_EXTENSIONS), "EGL_image") && !strstr((char *)glGetString(GL_EXTENSIONS), "ANGLE"));
+    glGetIntegerv(GL_MAX_TEXTURE_SIZE, &value);
+    CHECK(value >= 4096);
+    float range[2] = {0};
+    glGetFloatv(GL_DEPTH_RANGE, range);
+    CHECK(range[1] == 1);
+    int precision[2], bits;
+    glGetShaderPrecisionFormat(GL_FRAGMENT_SHADER, GL_HIGH_FLOAT, precision, &bits);
+    CHECK(bits >= 16);
+
+    GLuint p = program("attribute vec2 position; uniform vec2 offset; varying vec2 uv;\n"
+                       "void main() { uv = position * .5 + .5; gl_Position = vec4(position + offset, 0, 1); }",
+                       "precision mediump float; varying vec2 uv; uniform sampler2D image; uniform vec4 tint;\n"
+                       "void main() { gl_FragColor = texture2D(image, uv) * tint; }");
+    glUseProgram(p);
+    char name[32];
+    GLint size;
+    GLenum type;
+    GLsizei length;
+    glGetActiveAttrib(p, 0, sizeof(name), &length, &size, &type, name);
+    CHECK(!strcmp(name, "position") && length == 8 && type == GL_FLOAT_VEC2);
+    glUniform4fv(glGetUniformLocation(p, "tint"), 1, (float[]){1, 1, 1, 1});
+    glUniform1i(glGetUniformLocation(p, "image"), 0);
+    float tint[4] = {0};
+    glGetUniformfv(p, glGetUniformLocation(p, "tint"), tint);
+    CHECK(tint[3] == 1);
+
+    // Upload with a row length and skipped pixels: only the 2x2 middle counts.
+    unsigned int pixels[4 * 4];
+    for (int i = 0; i < 16; ++i) pixels[i] = 0xff777777;
+    pixels[5] = RED; pixels[6] = GREEN; pixels[9] = BLUE; pixels[10] = 0xffffffff;
+    GLuint texture;
+    glGenTextures(1, &texture);
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glPixelStorei(GL_UNPACK_ROW_LENGTH, 4);
+    glPixelStorei(GL_UNPACK_SKIP_PIXELS, 1);
+    glPixelStorei(GL_UNPACK_SKIP_ROWS, 1);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 2, 2, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+    glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+    glPixelStorei(GL_UNPACK_SKIP_PIXELS, 0);
+    glPixelStorei(GL_UNPACK_SKIP_ROWS, 0);
+    NO_ERROR();
+
+    const float quad[] = {-1, -1, 1, -1, -1, 1, 1, 1};
+    const GLushort strip[] = {0, 1, 2, 3};
+    glViewport(0, 0, window->width, window->height);
+    // Buffers, then vertices and indices in guest memory. Same picture.
+    for (int client = 0; client < 3; ++client) {
+        GLuint buffers[2], vao = 0;
+        glClearColor(0, 0, 0, 0);
+        glClear(GL_COLOR_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+        if (client == 0) {
+            glGenVertexArrays(1, &vao);
+            glBindVertexArray(vao);
+            glGenBuffers(2, buffers);
+            glBindBuffer(GL_ARRAY_BUFFER, buffers[0]);
+            glBufferData(GL_ARRAY_BUFFER, sizeof(quad), NULL, GL_STATIC_DRAW);
+            glBufferSubData(GL_ARRAY_BUFFER, 0, 16, quad);
+            void *map = glMapBufferRange(GL_ARRAY_BUFFER, 16, 16, GL_MAP_WRITE_BIT);
+            CHECK(map);
+            memcpy(map, quad + 4, 16);
+            CHECK(glUnmapBuffer(GL_ARRAY_BUFFER));
+            float *back = glMapBufferRange(GL_ARRAY_BUFFER, 0, 32, GL_MAP_READ_BIT);
+            CHECK(back && !memcmp(back, quad, 32));
+            CHECK(glUnmapBuffer(GL_ARRAY_BUFFER) && !glUnmapBuffer(GL_ARRAY_BUFFER));
+            CHECK(glGetError() == GL_INVALID_OPERATION);
+            glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, buffers[1]);
+            glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(strip), strip, GL_STATIC_DRAW);
+            glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, NULL);
+        } else {
+            glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 8, quad);
+            void *pointer = NULL;
+            glGetVertexAttribPointerv(0, GL_VERTEX_ATTRIB_ARRAY_POINTER, &pointer);
+            CHECK(pointer == quad);
+        }
+        glEnableVertexAttribArray(0);
+        if (client == 2) glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        else glDrawElements(GL_TRIANGLE_STRIP, 4, GL_UNSIGNED_SHORT, client ? strip : NULL);
+        glBindVertexArray(0);
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+        NO_ERROR();
+        CHECK(eglSwapBuffers(d, eglGetCurrentSurface(EGL_DRAW)));
+        // GL rows go up and Android rows go down.
+        int right = window->width - 2, bottom = window->height - 2;
+        CHECK(at(window, 1, bottom) == RED && at(window, right, bottom) == GREEN);
+        CHECK(at(window, 1, 1) == BLUE && at(window, right, 1) == 0xffffffff);
+        CHECK(at(window, window->width, 1) == 0xeeeeeeee); // stride padding untouched
+    }
+    unsigned char padded_rows[2 * 8];
+    memset(padded_rows, 0xab, sizeof(padded_rows));
+    glClearColor(1, 0, 0, 1);
+    glClear(GL_COLOR_BUFFER_BIT);
+    glReadPixels(0, 0, 1, 2, GL_RGB, GL_UNSIGNED_BYTE, padded_rows);
+    glReadPixels(0, 0, 1, 2, GL_RGBA, GL_UNSIGNED_BYTE, padded_rows + 8);
+    glGetError();
+    CHECK(padded_rows[8] == 255 && padded_rows[11] == 255);
+    CHECK(padded_rows[3] == 0xab);
+
+    GLsync fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+    CHECK(fence && glIsSync(fence));
+    GLenum waited = glClientWaitSync(fence, GL_SYNC_FLUSH_COMMANDS_BIT, 1000000000);
+    CHECK(waited == GL_ALREADY_SIGNALED || waited == GL_CONDITION_SATISFIED);
+    glDeleteSync(fence);
+    CHECK(!glIsSync(fence));
+    NO_ERROR();
+}
+
+static void check_refusals(void) {
+    // An address is never forwarded: without a buffer the draw fails here.
+    glBindVertexArray(0);
+    GLuint vao;
+    glGenVertexArrays(1, &vao);
+    glBindVertexArray(vao);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, (void *)0x1234);
+    CHECK(glGetError() == GL_INVALID_OPERATION);
+    glDrawElements(GL_TRIANGLES, 3, GL_UNSIGNED_SHORT, (void *)0x1234);
+    CHECK(glGetError() == GL_INVALID_OPERATION);
+    glBindVertexArray(0);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, -1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, "xxxx");
+    CHECK(glGetError() == GL_INVALID_VALUE);
+    glEnable(0x1234);
+    CHECK(glGetError() == GL_INVALID_ENUM);
+    GLint untouched = 42;
+    glGetIntegerv(0x1234, &untouched);
+    CHECK(untouched == 42 && glGetError() == GL_INVALID_ENUM);
+    CHECK(!eglGetProcAddress("glUnknownEXT") && eglGetProcAddress("glDiscardFramebufferEXT"));
+}
+
+static void *upload_thread(void *share) {
+    EGLint one[] = {EGL_WIDTH, 1, EGL_HEIGHT, 1, EGL_NONE};
+    EGLContext c = context(3, share);
+    EGLSurface s = eglCreatePbufferSurface(d, config, one);
+    CHECK(s && eglMakeCurrent(d, s, s, c));
+    static GLuint texture;
+    unsigned int green = GREEN;
+    glGenTextures(1, &texture);
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, &green);
+    glFinish();
+    // Destroyed while current: released with the thread.
+    CHECK(eglDestroyContext(d, c) && eglDestroySurface(d, s));
+    NO_ERROR();
+    eglReleaseThread();
+    return &texture;
+}
+
+// The offscreen layers of Impeller: a multisampled target, resolved into a
+// texture with a blit, discarded, and sampled by the window. The same objects
+// serve every frame, so each one must show the new content.
+static void check_layers(EGLSurface surface, ANativeWindow *window) {
+    static const float quad[] = {-1, -1, 1, -1, -1, 1, 1, 1};
+    enum { LAYERS = 3, SIDE = 16 };
+    GLuint p = program("attribute vec2 position; varying vec2 uv;\n"
+                       "void main() { uv = position * .5 + .5; gl_Position = vec4(position, 0, 1); }",
+                       "precision mediump float; varying vec2 uv; uniform sampler2D image;\n"
+                       "void main() { gl_FragColor = texture2D(image, uv); }");
+    GLuint q = program("attribute vec2 position;\nvoid main() { gl_Position = vec4(position, 0, 1); }",
+                       "precision mediump float; uniform vec4 tint;\nvoid main() { gl_FragColor = tint; }");
+    GLuint color[LAYERS], depth[LAYERS], texture[LAYERS], from[LAYERS], to[LAYERS], vertices;
+    glGenBuffers(1, &vertices);
+    glBindBuffer(GL_ARRAY_BUFFER, vertices);
+    glBufferData(GL_ARRAY_BUFFER, sizeof(quad), quad, GL_STATIC_DRAW);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, NULL);
+    glEnableVertexAttribArray(0);
+    glGenRenderbuffers(LAYERS, color);
+    glGenRenderbuffers(LAYERS, depth);
+    glGenTextures(LAYERS, texture);
+    glGenFramebuffers(LAYERS, from);
+    glGenFramebuffers(LAYERS, to);
+    for (int i = 0; i < LAYERS; ++i) {
+        glBindRenderbuffer(GL_RENDERBUFFER, color[i]);
+        glRenderbufferStorageMultisample(GL_RENDERBUFFER, 4, GL_RGBA8, SIDE, SIDE);
+        glBindRenderbuffer(GL_RENDERBUFFER, depth[i]);
+        glRenderbufferStorageMultisample(GL_RENDERBUFFER, 4, GL_DEPTH24_STENCIL8, SIDE, SIDE);
+        glBindTexture(GL_TEXTURE_2D, texture[i]);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, SIDE, SIDE, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glBindFramebuffer(GL_FRAMEBUFFER, from[i]);
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, color[i]);
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depth[i]);
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_STENCIL_ATTACHMENT, GL_RENDERBUFFER, depth[i]);
+        CHECK(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
+        glBindFramebuffer(GL_FRAMEBUFFER, to[i]);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture[i], 0);
+        CHECK(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
+    }
+    static const unsigned int colors[] = {RED, GREEN, BLUE};
+    for (int frame = 0; frame < 6; ++frame) {
+        for (int i = 0; i < LAYERS; ++i) {
+            int c = (frame + i) % 3;
+            glBindFramebuffer(GL_FRAMEBUFFER, from[i]);
+            glViewport(0, 0, SIDE, SIDE);
+            glClearColor(0, 0, 0, 0);
+            glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+            glUseProgram(q);
+            glUniform4f(glGetUniformLocation(q, "tint"), c == 0, c == 1, c == 2, 1);
+            glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, from[i]);
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, to[i]);
+            glBlitFramebuffer(0, 0, SIDE, SIDE, 0, 0, SIDE, SIDE, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+            glBindFramebuffer(GL_FRAMEBUFFER, from[i]);
+            GLenum gone[] = {GL_COLOR_ATTACHMENT0, GL_DEPTH_ATTACHMENT, GL_STENCIL_ATTACHMENT};
+            glInvalidateFramebuffer(GL_FRAMEBUFFER, 3, gone);
+        }
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glClear(GL_COLOR_BUFFER_BIT);
+        glUseProgram(p);
+        for (int i = 0; i < LAYERS; ++i) {
+            glViewport(i * SIDE, 0, SIDE, SIDE);
+            glBindTexture(GL_TEXTURE_2D, texture[i]);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
+            glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        }
+        CHECK(eglSwapBuffers(d, surface));
+        for (int i = 0; i < LAYERS; ++i) {
+            unsigned int got = at(window, i * SIDE + 8, window->height - 8), want = colors[(frame + i) % 3];
+            if (got == want) continue;
+            fprintf(stderr, "frame %d layer %d: %#x, not %#x\n", frame, i, got, want);
+            exit(1);
+        }
+    }
+    // The same with the framebuffer bound during the change, with a name used
+    // again after its texture is gone, and with an array layer.
+    for (int round = 0; round < 3; ++round) {
+        GLenum kind = round == 2 ? GL_TEXTURE_2D_ARRAY : GL_TEXTURE_2D;
+        unsigned int pixel = 0;
+        glDeleteTextures(1, texture);
+        glGenTextures(1, texture);
+        glBindTexture(kind, texture[0]);
+        if (round == 2) glTexImage3D(kind, 0, GL_RGBA8, SIDE, SIDE, 2, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+        else glTexImage2D(kind, 0, GL_RGBA, SIDE, SIDE, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+        glBindFramebuffer(GL_FRAMEBUFFER, to[0]);
+        if (round == 2) glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, texture[0], 0, 1);
+        else glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, kind, texture[0], 0);
+        for (int step = 0; step < 3; ++step) {
+            glClearColor(step == 0, step == 1, step == 2, 1);
+            glClear(GL_COLOR_BUFFER_BIT);
+            glReadPixels(3, 3, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, &pixel);
+            CHECK(pixel == colors[step]);
+            glTexParameteri(kind, GL_TEXTURE_MAX_LEVEL, step);
+            NO_ERROR();
+        }
+        GLint level = 0;
+        glGetTexParameteriv(kind, GL_TEXTURE_MAX_LEVEL, &level);
+        CHECK(level == 2);
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glClearColor(0, 0, 1, 1);
+    glClear(GL_COLOR_BUFFER_BIT);
+    CHECK(eglSwapBuffers(d, surface));
+    NO_ERROR();
+}
+
+static double now(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return t.tv_sec * 1e3 + t.tv_nsec / 1e6;
+}
+static int ascending(const void *a, const void *b) { double x = *(double *)a - *(double *)b; return (x > 0) - (x < 0); }
+static void measure(EGLSurface surface, int frames) {
+    double *times = malloc(frames * sizeof(double)), begin = now();
+    GLint value;
+    for (int i = 0; i < 1000; ++i) glGetIntegerv(GL_MAX_TEXTURE_SIZE, &value);
+    double query = now() - begin;
+    for (int i = 0; i < frames; ++i) {
+        glClearColor(i % 7 / 7.f, 0, 0, 1);
+        glClear(GL_COLOR_BUFFER_BIT);
+        begin = now();
+        CHECK(eglSwapBuffers(d, surface));
+        times[i] = now() - begin;
+    }
+    qsort(times, frames, sizeof(double), ascending);
+    printf("swap ms p50=%.2f p95=%.2f p99=%.2f, query us=%.1f\n", times[frames / 2], times[frames * 95 / 100],
+           times[frames * 99 / 100], query);
+    free(times);
+}
+
+// usage: gles_stream PROVIDER LIBRARIES [frames]
+int main(int argc, char **argv) {
+    CHECK(argc >= 3);
+    start(argv[1], argv[2]);
+    open_display();
+    int frames = argc > 3 ? atoi(argv[3]) : 0;
+    ANativeWindow window = {.width = frames ? 1080 : 40, .height = frames ? 2400 : 30};
+    EGLContext c = context(3, EGL_NO_CONTEXT);
+    EGLSurface s = eglCreateWindowSurface(d, config, &window, NULL);
+    CHECK(s && window.references == 1 && eglMakeCurrent(d, s, s, c));
+    if (frames) {
+        measure(s, frames);
+        return 0;
+    }
+    check_drawing(&window);
+    check_refusals();
+    // The next frame has the new size of the window.
+    window.width = 64;
+    window.height = 20;
+    glClearColor(0, 0, 1, 1);
+    glClear(GL_COLOR_BUFFER_BIT);
+    CHECK(eglSwapBuffers(d, s));
+    glClear(GL_COLOR_BUFFER_BIT);
+    CHECK(eglSwapBuffers(d, s) && at(&window, 63, 19) == BLUE && at(&window, 0, 0) == BLUE);
+
+    check_layers(s, &window);
+    pthread_t thread;
+    void *texture;
+    CHECK(!pthread_create(&thread, NULL, upload_thread, c) && !pthread_join(thread, &texture));
+    GLuint framebuffer;
+    unsigned int pixel = 0;
+    glGenFramebuffers(1, &framebuffer);
+    glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, *(GLuint *)texture, 0);
+    CHECK(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
+    glReadPixels(0, 0, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, &pixel);
+    CHECK(pixel == GREEN);
+    // A swap shows the window surface even with another framebuffer bound.
+    CHECK(eglSwapBuffers(d, s) && at(&window, 5, 5) == BLUE);
+    GLint still = 0;
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &still);
+    CHECK(still == (GLint)framebuffer);
+    NO_ERROR();
+
+    // ES 2 stays ES 2.
+    EGLContext old = context(2, EGL_NO_CONTEXT);
+    CHECK(eglMakeCurrent(d, EGL_NO_SURFACE, EGL_NO_SURFACE, old));
+    CHECK(strstr((char *)glGetString(GL_VERSION), "OpenGL ES 2.0"));
+    // Its frames reach the window too, with its own framebuffer still bound.
+    CHECK(eglMakeCurrent(d, s, s, old));
+    glClearColor(0, 1, 0, 1);
+    glClear(GL_COLOR_BUFFER_BIT);
+    glGenFramebuffers(1, &framebuffer);
+    glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+    CHECK(eglSwapBuffers(d, s) && at(&window, 5, 5) == GREEN);
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &still);
+    CHECK(still == (GLint)framebuffer);
+    NO_ERROR();
+    CHECK(eglMakeCurrent(d, s, s, c));
+
+    // Provider killed: the frame fails, errors end and nothing crashes.
+    kill(provider, SIGKILL);
+    CHECK(finish() == 128 + SIGKILL);
+    int queued = window.queued;
+    glClear(GL_COLOR_BUFFER_BIT);
+    CHECK(!eglSwapBuffers(d, s) && eglGetError() == EGL_CONTEXT_LOST);
+    CHECK(window.queued == queued);
+    CHECK(glGetError() == CONTEXT_LOST && glGetError() == GL_NO_ERROR);
+    CHECK(eglMakeCurrent(d, NULL, NULL, NULL) && eglDestroySurface(d, s) && eglDestroyContext(d, c));
+    CHECK(window.references == 0);
+    CHECK(!eglGetDisplay(EGL_DEFAULT_DISPLAY));
+    puts("gles stream: ok");
+    return 0;
+}

@@ -61,7 +61,7 @@ pub(crate) mod system_config;
 pub use inventory::{DexFile, Inventory, NativeLibrary};
 
 pub use dex::DexHeader;
-pub(crate) use manifest::{ACTION_MAIN, CATEGORY_LAUNCHER};
+pub(crate) use manifest::{ACTION_MAIN, CATEGORY_INFO, CATEGORY_LAUNCHER};
 pub use manifest::{ActivityDeclaration, Manifest};
 
 /// Maior APK lido.
@@ -180,28 +180,31 @@ mod tests {
     #[test]
     fn native_code_images_cover_extracted_and_stored_aligned_libraries() {
         use crate::shared::algorithms::digest::sha256_hex;
+        use crate::subsystems::execution::elf::CodeRange;
+        use inspection::NativeCodeImage;
         let elf = library();
         let name = "lib/arm64-v8a/libprobe.so";
         // A filler entry puts the library data at the 16 KiB boundary.
         let filler = vec![0; 0x4000 - 30 - 1 - 30 - name.len()];
         let aligned = build(&[("f", &filler, false), (name, &elf, false)]);
+        let image = |bytes: &[u8], offset| NativeCodeImage {
+            entry: (offset == 0).then(|| name.to_owned()),
+            digest: sha256_hex(bytes),
+            len: bytes.len() as u64,
+            ranges: vec![CodeRange {
+                offset,
+                size: 0x4000,
+                data: 0,
+            }],
+        };
         let images = native_code_images(&aligned).unwrap();
-        assert_eq!(
-            images,
-            [
-                (sha256_hex(&elf), vec![(0, 0x4000)]),
-                (sha256_hex(&aligned), vec![(0x4000, 0x4000)]),
-            ]
-        );
+        assert_eq!(images, [image(&elf, 0), image(&aligned, 0x4000)]);
         // Unaligned or compressed: only the extracted copy may run.
         for apk in [
             build(&[(name, &elf, false)]),
             build(&[("f", &filler, false), (name, &elf, true)]),
         ] {
-            assert_eq!(
-                native_code_images(&apk).unwrap(),
-                [(sha256_hex(&elf), vec![(0, 0x4000)])]
-            );
+            assert_eq!(native_code_images(&apk).unwrap(), [image(&elf, 0)]);
         }
         // Other ABIs never enter the inventory, and a broken library fails it.
         let other = build(&[("lib/x86_64/libprobe.so", &elf, false)]);
@@ -211,6 +214,43 @@ mod tests {
             native_code_images(&broken).unwrap_err().kind,
             ErrorKind::Library
         );
+    }
+
+    // The same library with its last page as the only executable section.
+    fn merged_library(first_code: u64) -> Vec<u8> {
+        let mut elf = library();
+        elf.resize(0xc000, 0);
+        for field in [96, 104] {
+            elf[field..field + 8].copy_from_slice(&0xc000u64.to_le_bytes());
+        }
+        let table = 0x100u64;
+        elf[40..48].copy_from_slice(&table.to_le_bytes());
+        elf[58..60].copy_from_slice(&64u16.to_le_bytes());
+        elf[60..62].copy_from_slice(&2u16.to_le_bytes());
+        for (row, flags, start) in [(0, 2u64, 0x200u64), (1, 6, first_code)] {
+            let at = table as usize + row * 64;
+            elf[at + 4..at + 8].copy_from_slice(&1u32.to_le_bytes());
+            elf[at + 8..at + 16].copy_from_slice(&flags.to_le_bytes());
+            elf[at + 24..at + 32].copy_from_slice(&start.to_le_bytes());
+            elf[at + 32..at + 40].copy_from_slice(&0x40u64.to_le_bytes());
+        }
+        elf
+    }
+
+    #[test]
+    fn only_whole_pages_before_the_first_code_section_are_data() {
+        use crate::subsystems::execution::elf::executable_ranges;
+        let data = |elf: &[u8]| executable_ranges(elf).unwrap()[0].data;
+        assert_eq!(data(&merged_library(0x8000)), 0x8000);
+        assert_eq!(data(&merged_library(0x8010)), 0x8000);
+        assert_eq!(data(&merged_library(0x7ff0)), 0x4000);
+        assert_eq!(data(&merged_library(0x3000)), 0);
+        // No usable table: the whole segment stays under the code rules.
+        assert_eq!(data(&merged_library(0xc000)), 0);
+        let mut truncated = merged_library(0x8000);
+        truncated[40..48].copy_from_slice(&0xbff0u64.to_le_bytes());
+        assert_eq!(data(&truncated), 0);
+        assert_eq!(data(&library()), 0);
     }
 
     #[test]

@@ -1,6 +1,7 @@
 //! AppKit is the consumer of the frame grant. Lifecycle messages only
 //! come from the compositor after it has verified the drawable receipt.
 use super::*;
+use crate::platforms::session_control::{Request, SessionControl};
 #[cfg(feature = "counter-audit")]
 use std::os::unix::fs::DirBuilderExt;
 use std::{os::fd::AsFd, time::Instant};
@@ -21,6 +22,7 @@ fn command(
     pid: u32,
     app: AdmittedApp,
     hold: Window<'_>,
+    orders: File,
     #[cfg(feature = "counter-audit")] evidence: Option<&Path>,
 ) -> io::Result<Command> {
     #[cfg(feature = "counter-audit")]
@@ -52,20 +54,23 @@ fn command(
         return Err(io::ErrorKind::InvalidData.into());
     }
     let mut cmd = Command::new(binary);
-    cmd.env_clear().stdin(Stdio::null());
+    cmd.env_clear()
+        .stdin(orders)
+        .env("AETHER_DOCK_CONTROL", "1");
     // A Finder launcher already owns the Dock entry. This hint carries
     // no authority and is never forwarded to the Android worker.
+    let launcher = crate::core::app::activity::visual::launcher_name(app);
+    if app.fixture().is_none()
+        && let Some(name) = launcher.as_deref().and_then(|n| n.strip_suffix(".app"))
+    {
+        cmd.env("AETHER_PRESENTER_NAME", name);
+    }
     if std::env::var("AETHER_LAUNCHER_PACKAGE").as_deref() != Ok(app.package()) {
         cmd.env("AETHER_PRESENTER_DOCK", "1");
-        if let Some(icon) = crate::platforms::app_launcher::installed_icon(
-            app.package(),
-            crate::core::app::activity::visual::launcher_name(app),
-        ) {
+        if let Some(icon) = crate::platforms::app_launcher::installed_icon(app.package(), launcher)
+        {
             cmd.env("AETHER_PRESENTER_ICON", icon);
         }
-    } else if std::env::var("AETHER_LAUNCHER_CONTROL").as_deref() == Ok("1") {
-        // Only the verified host presenter reads the private Finder pipe.
-        cmd.stdin(Stdio::inherit()).env("AETHER_DOCK_CONTROL", "1");
     }
     process::inherit_adapter_endpoint(&mut cmd, frames);
     let actions_fd = process::inherit_private_fd(&mut cmd, actions.into());
@@ -120,24 +125,107 @@ fn control(packet: &[u8; 13], pid: u32, presented: bool) -> io::Result<Control> 
     }
 }
 
+/// What the window is asked to do, by the tools of this user, by a signal or
+/// by the launcher that opened the session. The window reads one pipe: a byte
+/// shows it and the end of the file closes it.
+struct Orders {
+    session: SessionControl,
+    launcher: Option<File>,
+    window: Option<File>,
+    /// The launcher waits for the first frame to be told on standard output.
+    announce: bool,
+}
+
+impl Orders {
+    const SESSION: usize = 8;
+    const LAUNCHER: usize = 9;
+
+    fn new(
+        session: SessionControl,
+        launcher: Option<File>,
+        announce: bool,
+    ) -> io::Result<(Self, File)> {
+        let [read, write] = fd_events::pipe(true).map_err(io::Error::from)?;
+        fd_events::set_nonblocking(read.as_fd(), false)?;
+        let orders = Self {
+            session,
+            launcher,
+            window: Some(write.into()),
+            announce,
+        };
+        Ok((orders, read.into()))
+    }
+
+    fn watch(&self, queue: &fd_events::ReadQueue) -> io::Result<()> {
+        queue.change(self.session.as_fd(), Some(Self::SESSION))?;
+        match &self.launcher {
+            Some(launcher) => queue.change(launcher.as_fd(), Some(Self::LAUNCHER)),
+            None => Ok(()),
+        }
+    }
+
+    /// Whether the window was asked to close.
+    fn relay(&mut self, queue: &fd_events::ReadQueue, token: usize) -> io::Result<bool> {
+        let request = if token == Self::SESSION {
+            self.session.request()?
+        } else if let Some(launcher) = &mut self.launcher {
+            let mut bytes = [0; 64];
+            match launcher.read(&mut bytes) {
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => None,
+                Ok(count) if count > 0 && bytes[..count].iter().all(|b| *b == 1) => {
+                    Some(Request::Show)
+                }
+                _ => {
+                    queue.forget(launcher.as_fd());
+                    self.launcher = None;
+                    Some(Request::Close)
+                }
+            }
+        } else {
+            None
+        };
+        match request {
+            Some(Request::Close) => {
+                self.window = None;
+                return Ok(true);
+            }
+            Some(Request::Show) => {
+                if let Some(window) = &mut self.window {
+                    // A full pipe already holds this request, and a window
+                    // that has left is reported by its own channel.
+                    let _ = window.write(&[1]);
+                }
+            }
+            None => (),
+        }
+        Ok(false)
+    }
+}
+
 fn observe(
     view: &mut Running,
     mut events: UnixStream,
     pid: u32,
     mut worker: File,
     hold: u16,
-    notify_launcher: bool,
     mut guest: diagnostics::GuestLog,
+    orders: &mut Orders,
 ) -> io::Result<()> {
     const GUEST: usize = 7;
+    // The window waits for the app to leave for at most 6 seconds.
+    const CLOSING: Duration = Duration::from_secs(10);
     let queue = fd_events::ReadQueue::new()?;
     events.set_nonblocking(true)?;
     queue.change(events.as_fd(), Some(1))?;
     // A regular file is readable only while there is something after the
     // offset, so an idle worker never wakes this thread.
     queue.change(guest.file().as_fd(), Some(GUEST))?;
+    orders.watch(&queue)?;
     let start = Instant::now();
-    let startup = Duration::from_secs(25);
+    // A GLES app links dozens of programs before its first frame, once per
+    // installation: 8 seconds, and over 20 on a busy Mac. The window gives up
+    // first, at 60.
+    let startup = Duration::from_secs(65);
     if process::watch_child(&queue, &mut view.0, start, startup)?.is_some() {
         return Err(io::ErrorKind::NotConnected.into());
     }
@@ -150,16 +238,26 @@ fn observe(
         if timeout == Some(Duration::ZERO) {
             return Err(io::ErrorKind::TimedOut.into());
         }
-        let ready = match queue.wait(3, timeout) {
+        let ready = match queue.wait(5, timeout) {
             Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
             other => other?,
         };
         if ready.is_empty() {
             return Err(io::ErrorKind::TimedOut.into());
         }
-        let disconnected = ready
-            .iter()
-            .any(|event| !matches!(event.token, 1 | GUEST) || event.error || event.hangup);
+        for event in &ready {
+            if matches!(event.token, Orders::SESSION | Orders::LAUNCHER)
+                && orders.relay(&queue, event.token)?
+            {
+                let limit = Instant::now() + CLOSING;
+                deadline = Some(deadline.map_or(limit, |deadline| deadline.min(limit)));
+            }
+        }
+        let disconnected = ready.iter().any(|event| match event.token {
+            Orders::SESSION | Orders::LAUNCHER => false,
+            1 | GUEST => event.error || event.hangup,
+            _ => true,
+        });
         // The presenter can disconnect before the queue delivers the last
         // file notification. Consume already written bytes before reporting EOF.
         if (disconnected || ready.iter().any(|event| event.token == GUEST))
@@ -203,13 +301,15 @@ fn observe(
         match control(&packet, pid, presented)? {
             Control::Presented => {
                 presented = true;
-                if notify_launcher {
+                if orders.announce {
                     // Presentation is already confirmed. The Dock hint is advisory.
                     let mut pipe = io::stdout().lock();
                     let _ = writeln!(pipe, "AETHER_FIRST_FRAME").and_then(|_| pipe.flush());
                 }
-                deadline = (hold != 0)
-                    .then(|| Instant::now() + Duration::from_secs(u64::from(hold)) + startup);
+                if orders.window.is_some() {
+                    deadline = (hold != 0)
+                        .then(|| Instant::now() + Duration::from_secs(u64::from(hold)) + startup);
+                }
                 // The first receipt necessarily follows the worker release byte.
                 fd_events::set_nonblocking(worker.as_fd(), true)?;
             }
@@ -228,6 +328,7 @@ pub(in super::super::super) fn show(
     mut launch: app_worker::DirectLaunch<'_>,
     session: Session<'_>,
     hold: Window<'_>,
+    control: SessionControl,
 ) -> io::Result<()> {
     let app = launch.app();
     let logs = session.logs;
@@ -236,6 +337,12 @@ pub(in super::super::super) fn show(
     let evidence = session.trace.then_some(logs);
     let (actions, window_actions) = crate::platforms::window_actions::WindowActions::pair()?;
     launch.actions = Some(actions);
+    let launcher = std::env::var("AETHER_LAUNCHER_PACKAGE").as_deref() == Ok(app.package());
+    // Only the launcher of this app hands over its private pipe.
+    let pipe = (launcher && std::env::var("AETHER_LAUNCHER_CONTROL").as_deref() == Ok("1"))
+        .then(|| io::stdin().as_fd().try_clone_to_owned().map(File::from))
+        .transpose()?;
+    let (mut orders, window_orders) = Orders::new(control, pipe, launcher)?;
     let (frames, endpoint) = UnixStream::pair()?;
     let (events, control) = UnixStream::pair()?;
     let result = std::thread::scope(|scope| {
@@ -246,6 +353,7 @@ pub(in super::super::super) fn show(
             Some((endpoint, Some(control))),
             |pid, mut finish, worker| {
                 let guest = diagnostics::GuestLog::open(logs)?;
+                let orders = &mut orders;
                 presenter = Some(scope.spawn(move || -> io::Result<FinishRequest> {
                     let mut view = app_worker::start_service(
                         command(
@@ -254,6 +362,7 @@ pub(in super::super::super) fn show(
                             pid,
                             app,
                             hold,
+                            window_orders,
                             #[cfg(feature = "counter-audit")]
                             evidence,
                         )?,
@@ -266,8 +375,8 @@ pub(in super::super::super) fn show(
                         pid,
                         worker,
                         hold.seconds(),
-                        std::env::var("AETHER_LAUNCHER_PACKAGE").as_deref() == Ok(app.package()),
                         guest,
+                        orders,
                     )?;
                     if let Some(record) = hold.record() {
                         record.idle();
@@ -312,7 +421,11 @@ fn supervision_result(
         .as_ref()
         .err()
         .map(ToString::to_string)
-        .filter(|text| text.starts_with(diagnostics::GuestLog::UNCAUGHT));
+        .filter(|text| text.starts_with(diagnostics::GuestLog::UNCAUGHT))
+        .or_else(|| {
+            let text = domain.as_ref().err()?.to_string();
+            text.starts_with(app_worker::KILLED).then_some(text)
+        });
     let failure = match (domain, window) {
         (Ok(()), Ok(())) => return Ok(()),
         (Err(error), Ok(())) => io::Error::new(error.kind(), format!("domínio: {error}")),
@@ -408,6 +521,15 @@ mod tests {
         }
     }
 
+    fn orders() -> io::Result<Orders> {
+        let mut id = [0; 16];
+        process::entropy(&mut id)?;
+        let path = std::env::temp_dir().join(format!("orders-{:x}", u128::from_ne_bytes(id)));
+        std::fs::create_dir(&path)?;
+        let session = SessionControl::open(&File::open(&path)?)?;
+        Ok(Orders::new(session, None, false)?.0)
+    }
+
     fn guest_log() -> io::Result<(diagnostics::Scratch, File, File, diagnostics::GuestLog)> {
         let mut id = [0; 16];
         process::entropy(&mut id)?;
@@ -431,8 +553,16 @@ mod tests {
                 log.write_all(b"\n")?;
             }
             drop(tx);
-            let error =
-                observe(&mut child, rx, 41, File::from(write), 0, false, guest).unwrap_err();
+            let error = observe(
+                &mut child,
+                rx,
+                41,
+                File::from(write),
+                0,
+                guest,
+                &mut orders()?,
+            )
+            .unwrap_err();
             if complete {
                 assert!(
                     error.to_string().ends_with("java.lang.Error em main"),
@@ -456,7 +586,16 @@ mod tests {
             std::thread::sleep(Duration::from_millis(200));
             log.write_all(b"Exception in thread \"main\" java.lang.Error\n\tat a.B.c(B.java:1)\n")
         });
-        let error = observe(&mut child, rx, 41, File::from(write), 0, false, guest).unwrap_err();
+        let error = observe(
+            &mut child,
+            rx,
+            41,
+            File::from(write),
+            0,
+            guest,
+            &mut orders()?,
+        )
+        .unwrap_err();
         writer.join().unwrap()?;
         assert!(error.to_string().ends_with("java.lang.Error em main"));
         assert!(start.elapsed() < Duration::from_secs(5));
@@ -476,10 +615,60 @@ mod tests {
         let (_scratch, _host, mut log, guest) = guest_log()?;
         // Ordinary output is consumed without ending the session.
         log.write_all(b"I app: started\n")?;
-        observe(&mut child, rx, 41, File::from(write), 0, false, guest)?;
+        observe(
+            &mut child,
+            rx,
+            41,
+            File::from(write),
+            0,
+            guest,
+            &mut orders()?,
+        )?;
         let mut output = Vec::new();
         File::from(read).read_to_end(&mut output)?;
         assert_eq!(output, [presented, resize].concat());
+        Ok(())
+    }
+
+    #[test]
+    fn every_origin_shows_and_closes_the_window_the_same_way() -> io::Result<()> {
+        for origin in [Orders::SESSION, Orders::LAUNCHER] {
+            let mut id = [0; 16];
+            process::entropy(&mut id)?;
+            let path = std::env::temp_dir().join(format!("orders-{:x}", u128::from_ne_bytes(id)));
+            std::fs::create_dir(&path)?;
+            let directory = File::open(&path)?;
+            let [read, write] = fd_events::pipe(false).map_err(io::Error::from)?;
+            let mut launcher = Some(File::from(write));
+            let (mut orders, window) = Orders::new(
+                SessionControl::open(&directory)?,
+                Some(File::from(read)),
+                false,
+            )?;
+            let queue = fd_events::ReadQueue::new()?;
+            orders.watch(&queue)?;
+            let ask = |request| crate::platforms::session_control::ask(&directory, request);
+            if origin == Orders::SESSION {
+                assert!(ask(Request::Show)?);
+            } else {
+                launcher.as_mut().unwrap().write_all(&[1])?;
+            }
+            let wait = || queue.wait(5, Some(Duration::from_secs(5)));
+            assert_eq!(wait()?[0].token, origin);
+            assert!(!orders.relay(&queue, origin)?);
+            if origin == Orders::SESSION {
+                assert!(ask(Request::Close)?);
+            } else {
+                launcher = None;
+            }
+            assert_eq!(wait()?[0].token, origin);
+            assert!(orders.relay(&queue, origin)?);
+            let mut seen = Vec::new();
+            (&window).read_to_end(&mut seen)?;
+            assert_eq!(seen, [1]);
+            drop((orders, launcher));
+            std::fs::remove_dir(path)?;
+        }
         Ok(())
     }
 }

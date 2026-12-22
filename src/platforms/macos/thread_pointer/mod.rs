@@ -211,5 +211,7 @@ mod tests;
 
 mod library;
 mod x18;
-pub(crate) use library::{admit_package_code, art_relro, inspect_fixed_code, publish_fixed_code};
+pub(crate) use library::{
+    CodeImage, CodeSegment, admit_package_code, art_relro, inspect_fixed_code, publish_fixed_code,
+};
 pub(crate) use x18::{read as read_x18, reset as reset_x18, write as write_x18};

@@ -37,7 +37,9 @@ enum Lid {
     static func presenters() -> [(id: Int, bounds: CGRect)] {
         let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
         return all.compactMap { info in
-            guard info[kCGWindowOwnerName as String] as? String == "aether-window",
+            guard let owner = info[kCGWindowOwnerName as String] as? String,
+                  // The presenter, and the one that runs a script in audit builds.
+                  ["aether-window", "app-script"].contains(owner),
                   info[kCGWindowLayer as String] as? Int == 0,
                   let id = info[kCGWindowNumber as String] as? Int,
                   let raw = info[kCGWindowBounds as String] as? NSDictionary,

@@ -112,6 +112,9 @@ impl<'a> WindowAuthority<'a> {
         if !self.owns(node, pid, uid) {
             return Err(scene::Error::Owner);
         }
+        if uid >= 10000 {
+            return self.scene.create_child(uid, pid, creation);
+        }
         self.scene.create(pid, creation)
     }
 

@@ -1,178 +1,968 @@
-// Independent macOS provider check. No Android client or presentation.
+// ANGLE provider of one hosted app, and an independent self test without
+// arguments. Everything read from the channel is untrusted: sizes, counts and
+// handles are checked here, and any malformed batch ends the process.
 // ANGLE platform constants from android-15.0.0_r1 include/EGL/eglext_angle.h.
 #include <EGL/egl.h>
-#include "../../fixtures/egl_probe/profile.h"
 #include <EGL/eglext.h>
-#include <GLES2/gl2.h>
+#include <GLES3/gl3.h>
+#include <dirent.h>
 #include <dlfcn.h>
 #include <errno.h>
-#include <stdio.h>
-#include <unistd.h>
-#include <stdlib.h>
+#include <fcntl.h>
+#include <pthread/qos.h>
+#include <pwd.h>
 #include <signal.h>
-#include <string.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
+#include "../../fixtures/egl_probe/wire.h"
+#include "ops.h"
 
-#define LOAD(lib, name) __typeof__(&name) p_##name = dlsym(lib, #name); if (!p_##name) return 2
-// A worker may die after requesting a display and before reading the
-// response. Distinguish withdrawal from a malformed request or host error.
-static int deliver(int fd, const void *data, size_t length) {
-    const unsigned char *bytes = data;
-    while (length) {
-        ssize_t n = write(fd, bytes, length);
-        if (n < 0 && errno == EINTR) continue;
-        if (n < 0 && (errno == EPIPE || errno == ECONNRESET)) {
-            fprintf(stderr, "ANGLE: client withdrew during response\n");
-            return 0;
-        }
-        if (n <= 0) return -1;
-        length -= n;
-        bytes += n;
-    }
-    return 1;
-}
+int sandbox_init(const char *profile, uint64_t flags, char **error);
 
-int main(int argc, char **argv) {
-    int channel = argc == 2 ? atoi(argv[1]) : -1;
-    char request = 0;
-    if (argc > 1) {
-        if (argc != 2 || channel < 3) return 7;
-        signal(SIGPIPE, SIG_IGN);
-        ssize_t n = read(channel, &request, 1);
-        if (!n) return 0;
-        if (n != 1 || request != 'D') return 7;
-    }
-    void *gles = dlopen("./libGLESv2.dylib", RTLD_NOW | RTLD_LOCAL);
-    void *egl = dlopen("./libEGL.dylib", RTLD_NOW | RTLD_LOCAL);
-    if (!gles || !egl) { fprintf(stderr, "ANGLE: %s\n", dlerror()); return 1; }
-    LOAD(egl, eglGetProcAddress);
-    LOAD(egl, eglGetError);
-    LOAD(egl, eglInitialize);
-    LOAD(egl, eglChooseConfig);
-    LOAD(egl, eglGetConfigAttrib);
-    LOAD(egl, eglCreatePbufferSurface);
-    LOAD(egl, eglCreateContext);
-    LOAD(egl, eglQueryContext);
-    LOAD(gles, glFlush);
-    LOAD(gles, glFinish);
-    LOAD(egl, eglMakeCurrent);
-    LOAD(egl, eglDestroySurface);
-    LOAD(egl, eglDestroyContext);
-    LOAD(egl, eglTerminate);
-    LOAD(egl, eglReleaseThread);
-    LOAD(gles, glGetIntegerv);
-    LOAD(gles, glGetShaderPrecisionFormat);
-    LOAD(gles, glGetString);
-    LOAD(gles, glClearColor);
-    LOAD(gles, glClear);
-    LOAD(gles, glReadPixels);
-    LOAD(gles, glGetError);
+enum { CONTEXTS = 64, SURFACES = 64, SYNCS = 1024, SCRATCH = 33, STRINGS = 4096 };
+enum { WITHDRAWN = -1, REFUSED = 0 };
+
+static struct {
+#define GL_FUNCTION(name) __typeof__(&name) name;
+#include "functions.inc"
+#undef GL_FUNCTION
+} gl;
+
+#define EGL_FUNCTIONS(X) X(eglGetProcAddress) X(eglGetError) X(eglInitialize) X(eglChooseConfig) X(eglGetConfigs) \
+    X(eglGetConfigAttrib) X(eglCreatePbufferSurface) X(eglCreateContext) X(eglMakeCurrent) X(eglDestroySurface) \
+    X(eglDestroyContext) X(eglTerminate) X(eglReleaseThread)
+#define EGL_FUNCTION(name) static __typeof__(&name) p_##name;
+EGL_FUNCTIONS(EGL_FUNCTION)
+
+struct context {
+    EGLContext handle;
+    GLenum error; // refused before reaching ANGLE
+    GLuint scratch[SCRATCH]; // vertices per attribute, then indices
+    unsigned int group; // contexts that share their textures
+    unsigned int version;
+};
+struct surface {
+    EGLSurface handle;
+    int config, width, height;
+};
+
+static void *gles_library, *egl_library;
+static EGLDisplay display;
+static EGLConfig configs[CONFIG_LIMIT];
+static int config_count;
+static struct context contexts[CONTEXTS];
+static struct surface surfaces[SURFACES];
+static GLsync syncs[SYNCS];
+static struct batch bound;
+static struct context *current;
+
+static int load(void) {
+    gles_library = dlopen("./libGLESv2.dylib", RTLD_NOW | RTLD_LOCAL);
+    egl_library = dlopen("./libEGL.dylib", RTLD_NOW | RTLD_LOCAL);
+    if (!gles_library || !egl_library) { fprintf(stderr, "ANGLE: %s\n", dlerror()); return 1; }
+#define GL_FUNCTION(name) if (!(gl.name = dlsym(gles_library, #name))) return 2;
+#include "functions.inc"
+#undef GL_FUNCTION
+#undef EGL_FUNCTION
+#define EGL_FUNCTION(name) if (!(p_##name = dlsym(egl_library, #name))) return 2;
+    EGL_FUNCTIONS(EGL_FUNCTION)
     PFNEGLGETPLATFORMDISPLAYEXTPROC platform =
         (PFNEGLGETPLATFORMDISPLAYEXTPROC)p_eglGetProcAddress("eglGetPlatformDisplayEXT");
     if (!platform) return 3;
     EGLint options[] = {0x3203, 0x3489, EGL_NONE}; // ANGLE Metal
-    EGLDisplay display = platform(0x3202, NULL, options);
-    EGLint major, minor;
-    if (!display || !p_eglInitialize(display, &major, &minor)) {
+    display = platform(0x3202, NULL, options);
+    EGLint major = 0, minor = 0;
+    if (!display || !p_eglInitialize(display, &major, &minor) || major != 1 || minor < 4) {
         fprintf(stderr, "Metal EGL unavailable: %#x\n", p_eglGetError());
         return 4;
     }
-    if (channel >= 0) {
-        // One bounded set of objects per worker. No guest addresses or
-        // arbitrary GL arguments cross the socketpair.
-        EGLConfig configs[4] = {0};
-        EGLContext ctx = EGL_NO_CONTEXT;
-        EGLSurface pb = EGL_NO_SURFACE;
-        int initialized = 0, current = 0, result = 0;
-        int selected = -1, sent = 1;
-        do {
-            char reply = request;
-            if (request == 'D') {
-                if (platform(0x3202, NULL, options) != display) { result = 7; break; }
-                fprintf(stderr, "ANGLE: default Metal display acquired, EGL %d.%d\n", major, minor);
-            } else if (request == 'I' && major == 1 && minor >= 4) {
-                initialized = 1;
-            } else if (!initialized) { result = 7; break; }
-            else if (request >= '0' && request <= '3' && !ctx) {
-                EGLint attr[19], n = 0;
-                int index = request - '0';
-                profile_attributes(request, attr);
-                if (!p_eglChooseConfig(display, attr, &configs[index], 1, &n)) {
-                    result = 7; break;
-                }
-                if (!n) { configs[index] = NULL; reply = '-'; }
-            } else if (request >= '4' && request <= '7' && configs[request-'4']) {
-                EGLint values[FIELD_COUNT] = {0};
-                for (int i = 0; i < FIELD_COUNT; ++i) {
-                    if (!p_eglGetConfigAttrib(display, configs[request-'4'], config_fields[i], &values[i])) {
-                        result = 7; break;
-                    }
-                }
-                if (result || (sent = deliver(channel, values, sizeof(values))) <= 0) break;
-            } else if (request >= 'a' && request <= 'd' && !ctx && configs[request-'a']) {
-                selected = request - 'a';
-                // EGL_CONTEXT_OPENGL_BACKWARDS_COMPATIBLE_ANGLE disables automatic upgrades to ES3.
-                EGLint attr[] = {EGL_CONTEXT_CLIENT_VERSION, 2, 0x3483, EGL_FALSE, EGL_NONE};
-                ctx = p_eglCreateContext(display, configs[selected], EGL_NO_CONTEXT, attr);
-                if (!ctx) { result = 7; break; }
-            } else if (request == 'p' + selected && ctx && !pb) {
-                EGLint attr[] = {EGL_WIDTH, 1, EGL_HEIGHT, 1, EGL_NONE};
-                pb = p_eglCreatePbufferSurface(display, configs[selected], attr);
-                if (!pb) { result = 7; break; }
-            } else if (request == 'M' && ctx && pb) {
-                if (!p_eglMakeCurrent(display, pb, pb, ctx)) { result = 7; break; }
-                current = 1;
-                const GLenum fields[] = {GL_VENDOR, GL_RENDERER, GL_VERSION, GL_SHADING_LANGUAGE_VERSION};
-                char text[4][256] = {{0}};
-                for (int i = 0; i < 4; ++i) {
-                    const char *value = (const char *)p_glGetString(fields[i]);
-                    if (!value || strlen(value) >= sizeof(text[i])) { result = 7; break; }
-                    memcpy(text[i], value, strlen(value));
-                }
-                if (result || (sent = deliver(channel, text, sizeof(text))) <= 0) break;
-                struct capabilities caps = {0};
-                for (int i = 0; i < LIMIT_COUNT; ++i)
-                    p_glGetIntegerv(limits[i], &caps.values[i]);
-                for (int i = 0; i < 2; ++i) {
-                    for (int j = 0; j < 6; ++j) {
-                        GLint *q = caps.precision[i][j];
-                        p_glGetShaderPrecisionFormat(i ? GL_FRAGMENT_SHADER : GL_VERTEX_SHADER,
-                                                     GL_LOW_FLOAT + j, q, q + 2);
-                    }
-                }
-                if (p_glGetError() != GL_NO_ERROR) { result = 7; break; }
-                if ((sent = deliver(channel, &caps, sizeof(caps))) <= 0) break;
-                fprintf(stderr, "ANGLE: %s max texture size %d\n", text[2], caps.values[3]);
-            } else if (request == 'V' && ctx) {
-                EGLint version = 0;
-                if (!p_eglQueryContext(display, ctx, EGL_CONTEXT_CLIENT_VERSION, &version) ||
-                    version != 2) { result = 7; break; }
-            } else if ((request == 'F' || request == 'G') && current) {
-                if (request == 'F') p_glFlush();
-                else p_glFinish();
-                if (p_glGetError() != GL_NO_ERROR) { result = 7; break; }
-            } else if (request == 'U' && current) {
-                if (!p_eglMakeCurrent(display, NULL, NULL, NULL)) { result = 7; break; }
-                current = 0;
-            } else if (request == 'S' && pb) {
-                if (!p_eglDestroySurface(display, pb)) { result = 7; break; }
-                pb = NULL;
-            } else if (request == 'X' && ctx) {
-                if (!p_eglDestroyContext(display, ctx)) { result = 7; break; }
-                ctx = NULL;
-            } else { result = 7; break; }
-            fprintf(stderr, "ANGLE: %c -> %c\n", request, reply);
-            if ((sent = deliver(channel, &reply, 1)) <= 0) break;
-        } while (read(channel, &request, 1) == 1);
-        if (sent < 0) result = 7;
-        if (result) fprintf(stderr, "ANGLE: rejected %#x EGL %#x\n", (unsigned char)request, p_eglGetError());
-        if (current && !p_eglMakeCurrent(display, NULL, NULL, NULL)) result = 6;
-        if (pb && !p_eglDestroySurface(display, pb)) result = 6;
-        if (ctx && !p_eglDestroyContext(display, ctx)) result = 6;
-        if (!p_eglTerminate(display) || !p_eglReleaseThread()) result = 6;
-        close(channel);
-        return result;
+    fprintf(stderr, "ANGLE: default Metal display acquired, EGL %d.%d\n", major, minor);
+    return 0;
+}
+
+// Linked programs of this app, kept between runs. ANGLE writes the Metal source
+// of a program in a different order in each process, so the system's compiler
+// cache only recognises a source that comes back from here. The directory is
+// private to one installed app and the app cannot reach it. A damaged entry
+// fails ANGLE's own check, and the program is linked again.
+enum { CACHE_KEY = 64, CACHE_ENTRY = 4 << 20, CACHE_TOTAL = 32 << 20 };
+static const char *cache_directory;
+static size_t cache_used;
+
+static int cache_path(char *out, size_t capacity, const void *key, EGLsizeiANDROID size) {
+    int used = snprintf(out, capacity, "%s/", cache_directory);
+    if (used < 0 || size < 1 || size > CACHE_KEY || (size_t)used + 2 * (size_t)size >= capacity) return 0;
+    for (EGLsizeiANDROID i = 0; i < size; ++i, used += 2) snprintf(out + used, 3, "%02x", ((const unsigned char *)key)[i]);
+    return 1;
+}
+static void cache_set(const void *key, EGLsizeiANDROID key_size, const void *value, EGLsizeiANDROID size) {
+    char path[2048], next[2048];
+    if (size < 1 || size > CACHE_ENTRY || cache_used + size > CACHE_TOTAL || !cache_path(path, sizeof(path), key, key_size)) return;
+    if (snprintf(next, sizeof(next), "%s/next", cache_directory) >= (int)sizeof(next)) return;
+    int file = open(next, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW | O_CLOEXEC, 0600);
+    if (file < 0) return;
+    int whole = write(file, value, size) == size;
+    close(file);
+    // The rename keeps a process killed here from leaving half an entry.
+    if (whole && !rename(next, path)) cache_used += size;
+    else unlink(next);
+}
+static EGLsizeiANDROID cache_get(const void *key, EGLsizeiANDROID key_size, void *value, EGLsizeiANDROID size) {
+    char path[2048];
+    struct stat status;
+    if (!cache_path(path, sizeof(path), key, key_size)) return 0;
+    int file = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+    if (file < 0) return 0;
+    EGLsizeiANDROID found = 0;
+    if (!fstat(file, &status) && S_ISREG(status.st_mode) && status.st_size > 0 && status.st_size <= CACHE_ENTRY
+        && (status.st_size > size || read(file, value, status.st_size) == status.st_size)) found = status.st_size;
+    close(file);
+    return found;
+}
+static void open_cache(void) {
+    PFNEGLSETBLOBCACHEFUNCSANDROIDPROC functions =
+        (PFNEGLSETBLOBCACHEFUNCSANDROIDPROC)p_eglGetProcAddress("eglSetBlobCacheFuncsANDROID");
+    DIR *entries = functions ? opendir(cache_directory) : NULL;
+    if (!entries) return;
+    struct stat status;
+    for (struct dirent *entry; (entry = readdir(entries));)
+        if (!fstatat(dirfd(entries), entry->d_name, &status, AT_SYMLINK_NOFOLLOW) && S_ISREG(status.st_mode))
+            cache_used += status.st_size;
+    // A full cache starts over: old programs of an updated app never come back.
+    if (cache_used > CACHE_TOTAL / 4 * 3) {
+        rewinddir(entries);
+        for (struct dirent *entry; (entry = readdir(entries));)
+            if (entry->d_name[0] != '.') unlinkat(dirfd(entries), entry->d_name, 0);
+        cache_used = 0;
     }
-    EGLConfig config;
+    closedir(entries);
+    functions(display, cache_set, cache_get);
+}
+
+// The libraries and the device are open. What remains is the shader compiler
+// service, its cache and the app's programs, not the user's files, the network
+// or new programs.
+static int confine(void) {
+    char cache[1024];
+    struct passwd *user = getpwuid(getuid());
+    if (!user || !confstr(_CS_DARWIN_USER_CACHE_DIR, cache, sizeof(cache))) return 0;
+    char real[1024], profile[4096];
+    if (!realpath(cache, real) || strpbrk(real, "\"\\") || strpbrk(user->pw_dir, "\"\\")) return 0;
+    int used = snprintf(profile, sizeof(profile),
+             "(version 1)(allow default)(deny network*)(deny process-fork)(deny process-exec*)"
+             "(deny file-write* (require-not (subpath \"%s\")))(allow file-write-data (literal \"/dev/null\"))"
+             "(deny file-read-data (subpath \"%s\"))", real, user->pw_dir);
+    if (cache_directory)
+        used += snprintf(profile + used, sizeof(profile) - used, "(allow file-read-data file-write* (subpath \"%s\"))", cache_directory);
+    if (used >= (int)sizeof(profile)) return 0;
+    char *error = NULL;
+    if (sandbox_init(profile, 0, &error)) {
+        fprintf(stderr, "ANGLE: confinement: %s\n", error ? error : "unknown");
+        return 0;
+    }
+    return 1;
+}
+
+// Request cursor.
+static const unsigned char *in;
+static size_t in_left;
+static int in_bad;
+static unsigned int in32(void) {
+    unsigned int value = 0;
+    if (in_left < 4) { in_bad = 1; return 0; }
+    memcpy(&value, in, 4);
+    in += 4;
+    in_left -= 4;
+    return value;
+}
+static unsigned long long in64(void) {
+    unsigned long long low = in32();
+    return low | (unsigned long long)in32() << 32;
+}
+static float inf(void) {
+    unsigned int bits = in32();
+    float value;
+    memcpy(&value, &bits, 4);
+    return value;
+}
+static const void *in_field(size_t *size) {
+    static const long long empty;
+    size_t n = in32();
+    *size = 0;
+    if (in_bad || padded(n) > in_left) { in_bad = 1; return &empty; }
+    const void *data = in;
+    in += padded(n);
+    in_left -= padded(n);
+    *size = n;
+    return n ? data : NULL;
+}
+static int text_field(size_t size, const char *text) { return size && size <= STRINGS && !text[size - 1]; }
+static int in_done(void) { return !in_bad && !in_left; }
+
+static const GLchar **in_strings(GLsizei n) {
+    static char *arena;
+    static const GLchar **list;
+    free(arena);
+    free(list);
+    arena = NULL;
+    list = NULL;
+    // Each string has at least its size on the wire.
+    if (n < 0 || (size_t)n > in_left / 4) n = 0;
+    arena = malloc(in_left + n + 1);
+    list = malloc((n + 1) * sizeof(*list));
+    char *p = arena;
+    for (GLsizei i = 0; arena && list && i < n; ++i) {
+        size_t size;
+        const void *data = in_field(&size);
+        list[i] = p;
+        if (size) memcpy(p, data, size);
+        p[size] = 0;
+        p += size + 1;
+    }
+    return arena ? list : NULL;
+}
+
+// Reply. The first word is the size, filled when it is sent.
+static unsigned char *out;
+static size_t out_length, out_capacity;
+static int out_ready;
+static void *out_reserve(size_t size) {
+    if (size > REPLY_LIMIT) return NULL;
+    if (size + 4 > out_capacity) {
+        unsigned char *grown = realloc(out, size + 4);
+        if (!grown) return NULL;
+        out = grown;
+        out_capacity = size + 4;
+    }
+    memset(out + 4, 0, size);
+    out_length = size;
+    out_ready = 1;
+    return out + 4;
+}
+static void out_values(GLsizei written, size_t element) {
+    unsigned int size = written > 0 ? (unsigned int)(written * element) : 0;
+    if (size > VALUES_LIMIT) size = 0;
+    memcpy(out + 4, &size, 4);
+    out_length = 4 + padded(size);
+}
+static int answer(unsigned int value) {
+    unsigned char *o = out_reserve(4);
+    if (!o) return REFUSED;
+    memcpy(o, &value, 4);
+    return 1;
+}
+static int refuse(void) { return REFUSED; }
+static void *gl_symbol(const char *name) { return dlsym(gles_library, name); }
+static GLint integer(GLenum name) {
+    GLint value = 0;
+    gl.glGetIntegerv(name, &value);
+    return value;
+}
+// ANGLE on Metal moves a texture to new storage when its base or maximum level
+// changes, and a framebuffer it was already attached to keeps drawing on the old
+// one: the texture shows its first content for good. Impeller sets the level
+// whenever it samples a layer. Attaching the texture again, as the app did,
+// joins both. Kept per context, since framebuffers are not shared.
+struct attachment {
+    struct context *owner;
+    GLuint framebuffer, texture;
+    GLenum point, face; // face 0: a layer of a texture
+    GLint level, layer;
+    int moved;
+};
+static struct attachment *attachments;
+static __typeof__(gl) angle; // the functions of ANGLE, below the ones that follow
+static size_t attachment_count, attachment_capacity;
+static int attachments_moved;
+
+static void detach_if(const struct context *owner, GLuint framebuffer, GLenum point, GLuint texture) {
+    for (size_t i = attachment_count; i--;) {
+        const struct attachment *a = &attachments[i];
+        if (texture ? a->owner->group == owner->group && a->texture == texture
+                    : a->owner == owner && (!framebuffer || a->framebuffer == framebuffer) && (!point || a->point == point))
+            attachments[i] = attachments[--attachment_count];
+    }
+}
+static GLuint framebuffer_of(GLenum target) {
+    return integer(target == GL_READ_FRAMEBUFFER ? GL_READ_FRAMEBUFFER_BINDING : GL_DRAW_FRAMEBUFFER_BINDING);
+}
+static void attach(GLenum target, GLenum point, GLenum face, GLuint texture, GLint level, GLint layer) {
+    GLuint framebuffer = framebuffer_of(target);
+    if (!framebuffer) return;
+    if (point == GL_DEPTH_STENCIL_ATTACHMENT) {
+        attach(target, GL_DEPTH_ATTACHMENT, face, texture, level, layer);
+        attach(target, GL_STENCIL_ATTACHMENT, face, texture, level, layer);
+        return;
+    }
+    detach_if(current, framebuffer, point, 0);
+    if (!texture) return;
+    if (attachment_count == attachment_capacity) {
+        size_t capacity = attachment_capacity ? attachment_capacity * 2 : 64;
+        struct attachment *grown = realloc(attachments, capacity * sizeof(*grown));
+        if (!grown) return;
+        attachments = grown;
+        attachment_capacity = capacity;
+    }
+    attachments[attachment_count++] = (struct attachment){current, framebuffer, texture, point, face, level, layer, 0};
+}
+static void join_attachments(GLenum target) {
+    if (!attachments_moved) return;
+    GLuint framebuffer = framebuffer_of(target);
+    for (size_t i = 0; framebuffer && i < attachment_count; ++i) {
+        struct attachment *a = &attachments[i];
+        if (!a->moved || a->owner != current || a->framebuffer != framebuffer) continue;
+        GLint attached = 0, kind = 0;
+        gl.glGetFramebufferAttachmentParameteriv(target, a->point, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE, &kind);
+        if (kind == GL_TEXTURE)
+            gl.glGetFramebufferAttachmentParameteriv(target, a->point, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME, &attached);
+        a->moved = 0;
+        --attachments_moved;
+        if ((GLuint)attached != a->texture) continue; // the app's own call had failed
+        if (a->face) angle.glFramebufferTexture2D(target, a->point, a->face, a->texture, a->level);
+        else angle.glFramebufferTextureLayer(target, a->point, a->texture, a->level, a->layer);
+    }
+}
+static void count_moved(void) {
+    attachments_moved = 0;
+    for (size_t i = 0; i < attachment_count; ++i) attachments_moved += attachments[i].moved;
+}
+static GLint level_of(GLenum target, GLenum name) {
+    GLint value = 0;
+    if (name == GL_TEXTURE_BASE_LEVEL || name == GL_TEXTURE_MAX_LEVEL) gl.glGetTexParameteriv(target, name, &value);
+    return value;
+}
+static void levels_changed(GLenum target) {
+    GLuint texture = integer(target == GL_TEXTURE_2D ? GL_TEXTURE_BINDING_2D : target == GL_TEXTURE_3D ? GL_TEXTURE_BINDING_3D
+        : target == GL_TEXTURE_2D_ARRAY ? GL_TEXTURE_BINDING_2D_ARRAY : GL_TEXTURE_BINDING_CUBE_MAP);
+    for (size_t i = 0; texture && i < attachment_count; ++i)
+        if (attachments[i].owner->group == current->group && attachments[i].texture == texture) attachments[i].moved = 1;
+    count_moved();
+    join_attachments(GL_DRAW_FRAMEBUFFER);
+    join_attachments(GL_READ_FRAMEBUFFER);
+}
+
+// The generated commands reach ANGLE through these.
+#define PARAMETER(name, type) static void follow_##name(GLenum target, GLenum which, type value) { \
+    GLint before = level_of(target, which); \
+    angle.name(target, which, value); \
+    if (level_of(target, which) != before) levels_changed(target); }
+PARAMETER(glTexParameteri, GLint)
+PARAMETER(glTexParameterf, GLfloat)
+PARAMETER(glTexParameteriv, const GLint *)
+PARAMETER(glTexParameterfv, const GLfloat *)
+static void follow_glFramebufferTexture2D(GLenum target, GLenum point, GLenum face, GLuint texture, GLint level) {
+    angle.glFramebufferTexture2D(target, point, face, texture, level);
+    attach(target, point, face, texture, level, 0);
+}
+static void follow_glFramebufferTextureLayer(GLenum target, GLenum point, GLuint texture, GLint level, GLint layer) {
+    angle.glFramebufferTextureLayer(target, point, texture, level, layer);
+    attach(target, point, 0, texture, level, layer);
+}
+static void follow_glFramebufferRenderbuffer(GLenum target, GLenum point, GLenum kind, GLuint renderbuffer) {
+    angle.glFramebufferRenderbuffer(target, point, kind, renderbuffer);
+    attach(target, point, 0, 0, 0, 0);
+}
+static void follow_glBindFramebuffer(GLenum target, GLuint framebuffer) {
+    angle.glBindFramebuffer(target, framebuffer);
+    join_attachments(target);
+}
+static void follow_glDeleteFramebuffers(GLsizei n, const GLuint *names) {
+    angle.glDeleteFramebuffers(n, names);
+    for (GLsizei i = 0; i < n; ++i) if (names[i]) detach_if(current, names[i], 0, 0);
+    count_moved();
+}
+static void follow_glDeleteTextures(GLsizei n, const GLuint *names) {
+    angle.glDeleteTextures(n, names);
+    for (GLsizei i = 0; i < n; ++i) if (names[i]) detach_if(current, 0, 0, names[i]);
+    count_moved();
+}
+static void follow_attachments(void) {
+    angle = gl;
+#define FOLLOW(name) gl.name = follow_##name;
+    FOLLOW(glTexParameteri) FOLLOW(glTexParameterf) FOLLOW(glTexParameteriv) FOLLOW(glTexParameterfv)
+    FOLLOW(glFramebufferTexture2D) FOLLOW(glFramebufferTextureLayer) FOLLOW(glFramebufferRenderbuffer)
+    FOLLOW(glBindFramebuffer) FOLLOW(glDeleteFramebuffers) FOLLOW(glDeleteTextures)
+}
+static int reject(void) {
+    if (!current->error) current->error = GL_INVALID_OPERATION;
+    return 1;
+}
+
+// A pixel source is absent, inline, or an offset in a bound buffer. An offset
+// without a buffer would be an address of this process.
+static int in_source(const void **data, size_t *size) {
+    unsigned int kind = in32();
+    *data = NULL;
+    *size = 0;
+    if (kind == 2) {
+        *data = (const void *)(uintptr_t)in64();
+        return in_done() && (!*data || integer(GL_PIXEL_UNPACK_BUFFER_BINDING)) ? 1 : REFUSED;
+    }
+    *data = in_field(size);
+    // Without data the size is irrelevant, but a buffer must not be bound.
+    return kind <= 1 && in_done() && !integer(GL_PIXEL_UNPACK_BUFFER_BINDING) ? 1 : REFUSED;
+}
+#define ARGUMENTS(n) GLint a[n]; for (int i = 0; i < (n); ++i) a[i] = in32(); \
+    const void *data; size_t size; if (!in_source(&data, &size)) return refuse()
+#define ROBUST(type, name) static type name##_robust; \
+    if (!name##_robust && !(name##_robust = (type)gl_symbol(#name "RobustANGLE"))) return refuse()
+
+typedef void (*image_call)(GLenum, GLint, GLint, GLsizei, GLsizei, GLint, GLenum, GLenum, GLsizei, const void *);
+typedef void (*image3_call)(GLenum, GLint, GLint, GLsizei, GLsizei, GLsizei, GLint, GLenum, GLenum, GLsizei, const void *);
+typedef void (*sub_call)(GLenum, GLint, GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, GLsizei, const void *);
+typedef void (*sub3_call)(GLenum, GLint, GLint, GLint, GLint, GLsizei, GLsizei, GLsizei, GLenum, GLenum, GLsizei, const void *);
+typedef void (*read_call)(GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, GLsizei, GLsizei *, GLsizei *, GLsizei *, void *);
+
+static int draw_client(void) {
+    GLint elements = in32();
+    GLenum mode = in32();
+    GLint first = in32();
+    GLsizei n = in32();
+    GLenum type = in32();
+    GLsizei instances = in32();
+    size_t size;
+    const void *indices = in_field(&size);
+    unsigned int attributes = in32();
+    if (in_bad || attributes > SCRATCH - 1 || integer(GL_VERTEX_ARRAY_BINDING)) return refuse();
+    if (!current->scratch[0]) gl.glGenBuffers(SCRATCH, current->scratch);
+    // ANGLE keeps vertices in GPU buffers: nothing here is read by address.
+    GLint array = integer(GL_ARRAY_BUFFER_BINDING), element = integer(GL_ELEMENT_ARRAY_BUFFER_BINDING);
+    for (unsigned int i = 0; i < attributes; ++i) {
+        GLuint index = in32();
+        GLint components = in32();
+        GLenum kind = in32();
+        unsigned int flags = in32();
+        GLsizei stride = in32();
+        size_t bytes;
+        const void *vertices = in_field(&bytes);
+        if (in_bad || index >= SCRATCH - 1) return refuse();
+        gl.glBindBuffer(GL_ARRAY_BUFFER, current->scratch[index]);
+        gl.glBufferData(GL_ARRAY_BUFFER, bytes, vertices, GL_STREAM_DRAW);
+        if (flags & 2) gl.glVertexAttribIPointer(index, components, kind, stride, NULL);
+        else gl.glVertexAttribPointer(index, components, kind, flags & 1, stride, NULL);
+    }
+    if (!in_done()) return refuse();
+    gl.glBindBuffer(GL_ARRAY_BUFFER, array);
+    if (elements) {
+        gl.glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, current->scratch[SCRATCH - 1]);
+        gl.glBufferData(GL_ELEMENT_ARRAY_BUFFER, size, indices, GL_STREAM_DRAW);
+        if (instances == 1) gl.glDrawElements(mode, n, type, NULL);
+        else gl.glDrawElementsInstanced(mode, n, type, NULL, instances);
+        gl.glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, element);
+    } else if (instances == 1) gl.glDrawArrays(mode, first, n);
+    else gl.glDrawArraysInstanced(mode, first, n, instances);
+    return 1;
+}
+
+static int read_buffer(void) {
+    GLenum target = in32();
+    GLintptr offset = in64();
+    GLsizeiptr length = in64();
+    unsigned int fetch = in32();
+    if (!in_done() || length <= 0 || length > REPLY_LIMIT - 4) return refuse();
+    void *mapped = gl.glMapBufferRange(target, offset, length, GL_MAP_READ_BIT);
+    unsigned int ok = mapped != NULL;
+    unsigned char *o = out_reserve(4 + (ok && fetch ? padded(length) : 0));
+    if (!o) return refuse();
+    memcpy(o, &ok, 4);
+    if (ok && fetch) memcpy(o + 4, mapped, length);
+    if (ok) gl.glUnmapBuffer(target);
+    return 1;
+}
+
+// Rows are sent from top to bottom, as Android buffers store them.
+static int swap(void) {
+    unsigned int id = in32();
+    GLsizei width = in32(), height = in32();
+    if (!in_done() || !id || id != bound.draw || width <= 0 || height <= 0) return refuse();
+    const struct surface *s = &surfaces[id - 1];
+    if (width > s->width || height > s->height) return refuse();
+    size_t row = (size_t)width * 4;
+    unsigned char *o = out_reserve(4 + row * height);
+    static unsigned char *line;
+    static size_t line_size;
+    if (!o) return refuse();
+    if (row > line_size) {
+        free(line);
+        line = malloc(row);
+        line_size = line ? row : 0;
+        if (!line) return refuse();
+    }
+    // ES 2 has one framebuffer target, no pack buffer and only the alignment.
+    static const GLenum names[] = {GL_PACK_ALIGNMENT, GL_PACK_ROW_LENGTH, GL_PACK_SKIP_PIXELS, GL_PACK_SKIP_ROWS};
+    int full = current->version > 2, stores = full ? 4 : 1;
+    GLenum target = full ? GL_READ_FRAMEBUFFER : GL_FRAMEBUFFER;
+    GLenum pending = gl.glGetError();
+    GLint framebuffer = integer(full ? GL_READ_FRAMEBUFFER_BINDING : GL_FRAMEBUFFER_BINDING), store[4];
+    GLint buffer = full ? integer(GL_PIXEL_PACK_BUFFER_BINDING) : 0, source = GL_BACK;
+    for (int i = 0; i < stores; ++i) {
+        store[i] = integer(names[i]);
+        gl.glPixelStorei(names[i], i ? 0 : 4);
+    }
+    gl.glBindFramebuffer(target, 0);
+    if (full) {
+        source = integer(GL_READ_BUFFER);
+        if (source != GL_BACK) gl.glReadBuffer(GL_BACK);
+        gl.glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+    }
+    unsigned char *pixels = o + 4;
+    // The visible part of a surface larger than the window is its top.
+    gl.glReadPixels(0, s->height - height, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+    GLenum status = gl.glGetError();
+    if (source != GL_BACK) gl.glReadBuffer(source);
+    gl.glBindFramebuffer(target, framebuffer);
+    if (full) gl.glBindBuffer(GL_PIXEL_PACK_BUFFER, buffer);
+    for (int i = 0; i < stores; ++i) gl.glPixelStorei(names[i], store[i]);
+    if (pending && !current->error) current->error = pending;
+    if (status) {
+        fprintf(stderr, "ANGLE: frame read back %#x\n", status);
+        return answer(status == GL_OUT_OF_MEMORY ? EGL_BAD_ALLOC : EGL_BAD_SURFACE);
+    }
+    for (GLsizei top = 0, bottom = height - 1; top < bottom; ++top, --bottom) {
+        memcpy(line, pixels + top * row, row);
+        memcpy(pixels + top * row, pixels + bottom * row, row);
+        memcpy(pixels + bottom * row, line, row);
+    }
+    unsigned int success = EGL_SUCCESS;
+    memcpy(o, &success, 4);
+    return 1;
+}
+
+static int select_objects(unsigned int context, unsigned int draw, unsigned int read);
+
+static int resize(void) {
+    unsigned int id = in32();
+    GLsizei width = in32(), height = in32();
+    if (!in_done() || !id || id > SURFACES || !surfaces[id - 1].handle || width <= 0 || height <= 0 ||
+        width > SURFACE_LIMIT || height > SURFACE_LIMIT) return refuse();
+    struct surface *s = &surfaces[id - 1];
+    EGLint size[] = {EGL_WIDTH, width, EGL_HEIGHT, height, EGL_NONE};
+    EGLSurface next = p_eglCreatePbufferSurface(display, configs[s->config], size);
+    if (!next) return refuse();
+    EGLSurface old = s->handle;
+    s->handle = next;
+    s->width = width;
+    s->height = height;
+    struct batch again = bound;
+    bound = (struct batch){0};
+    if (again.context && !select_objects(again.context, again.draw, again.read)) return refuse();
+    p_eglDestroySurface(display, old);
+    return 1;
+}
+
+static int context_command(unsigned int op) {
+    switch (op) {
+#include "host.inc"
+        case OP_glGetError: {
+            if (!in_done()) return refuse();
+            GLenum value = current->error;
+            current->error = GL_NO_ERROR;
+            return answer(value ? value : gl.glGetError());
+        }
+        case OP_glCheckFramebufferStatus: {
+            GLenum target = in32();
+            return in_done() ? answer(gl.glCheckFramebufferStatus(target)) : refuse();
+        }
+        case OP_glFlush: gl.glFlush(); return in_done();
+        case OP_glFinish: gl.glFinish(); return in_done() ? answer(0) : refuse();
+        case OP_glDrawArraysInstanced: {
+            GLenum mode = in32();
+            GLint first = in32();
+            GLsizei n = in32(), instances = in32();
+            if (!in_done()) return refuse();
+            if (instances == 1) gl.glDrawArrays(mode, first, n);
+            else gl.glDrawArraysInstanced(mode, first, n, instances);
+            return 1;
+        }
+        case OP_glDrawElementsInstanced: {
+            GLenum mode = in32();
+            GLsizei n = in32();
+            GLenum type = in32();
+            const void *offset = (const void *)(uintptr_t)in64();
+            GLsizei instances = in32();
+            if (!in_done()) return refuse();
+            if (!integer(GL_ELEMENT_ARRAY_BUFFER_BINDING)) return reject();
+            if (instances == 1) gl.glDrawElements(mode, n, type, offset);
+            else gl.glDrawElementsInstanced(mode, n, type, offset, instances);
+            return 1;
+        }
+        case OP_glVertexAttribPointer: case OP_glVertexAttribIPointer: {
+            GLuint index = in32();
+            GLint size = in32();
+            GLenum type = in32();
+            GLboolean normalized = in32() != 0;
+            GLsizei stride = in32();
+            const void *offset = (const void *)(uintptr_t)in64();
+            if (!in_done()) return refuse();
+            if (offset && !integer(GL_ARRAY_BUFFER_BINDING)) return reject();
+            if (op == OP_glVertexAttribIPointer) gl.glVertexAttribIPointer(index, size, type, stride, offset);
+            else gl.glVertexAttribPointer(index, size, type, normalized, stride, offset);
+            return 1;
+        }
+        case OP_glGetVertexAttribPointerv: {
+            GLuint index = in32();
+            GLenum name = in32();
+            void *value = NULL;
+            if (!in_done()) return refuse();
+            gl.glGetVertexAttribPointerv(index, name, &value);
+            unsigned char *o = out_reserve(8);
+            if (!o) return refuse();
+            memcpy(o, &value, 8);
+            return 1;
+        }
+        case OP_glTexImage2D: {
+            ARGUMENTS(8);
+            ROBUST(image_call, glTexImage2D);
+            glTexImage2D_robust(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], size, data);
+            return 1;
+        }
+        case OP_glTexSubImage2D: {
+            ARGUMENTS(8);
+            ROBUST(sub_call, glTexSubImage2D);
+            glTexSubImage2D_robust(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], size, data);
+            return 1;
+        }
+        case OP_glTexImage3D: {
+            ARGUMENTS(9);
+            ROBUST(image3_call, glTexImage3D);
+            glTexImage3D_robust(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8], size, data);
+            return 1;
+        }
+        case OP_glTexSubImage3D: {
+            ARGUMENTS(10);
+            ROBUST(sub3_call, glTexSubImage3D);
+            glTexSubImage3D_robust(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8], a[9], size, data);
+            return 1;
+        }
+        // The declared image size is what ANGLE reads.
+#define COMPRESSED(n) ARGUMENTS(n); if (data && size && size != items(a[(n) - 1])) return refuse()
+        case OP_glCompressedTexImage2D: {
+            COMPRESSED(7);
+            gl.glCompressedTexImage2D(a[0], a[1], a[2], a[3], a[4], a[5], a[6], data);
+            return 1;
+        }
+        case OP_glCompressedTexSubImage2D: {
+            COMPRESSED(8);
+            gl.glCompressedTexSubImage2D(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], data);
+            return 1;
+        }
+        case OP_glCompressedTexImage3D: {
+            COMPRESSED(8);
+            gl.glCompressedTexImage3D(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], data);
+            return 1;
+        }
+        case OP_glCompressedTexSubImage3D: {
+            COMPRESSED(10);
+            gl.glCompressedTexSubImage3D(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8], a[9], data);
+            return 1;
+        }
+        case OP_glReadPixels: {
+            GLint a[7];
+            for (int i = 0; i < 7; ++i) a[i] = in32();
+            unsigned long long value = in64();
+            if (!in_done() || !a[6] != !integer(GL_PIXEL_PACK_BUFFER_BINDING)) return refuse();
+            unsigned char *o = out_reserve(a[6] ? 0 : value);
+            if (!o) return refuse();
+            GLsizei length, columns, rows;
+            ROBUST(read_call, glReadPixels);
+            glReadPixels_robust(a[0], a[1], a[2], a[3], a[4], a[5], a[6] ? REPLY_LIMIT : (GLsizei)value,
+                                &length, &columns, &rows, a[6] ? (void *)(uintptr_t)value : o);
+            return 1;
+        }
+        case OP_glFenceSync: {
+            GLenum condition = in32();
+            GLbitfield flags = in32();
+            if (!in_done()) return refuse();
+            for (unsigned int i = 0; i < SYNCS; ++i) {
+                if (syncs[i]) continue;
+                syncs[i] = gl.glFenceSync(condition, flags);
+                return answer(syncs[i] ? i + 1 : 0);
+            }
+            reject();
+            return answer(0);
+        }
+        case OP_glIsSync: case OP_glDeleteSync: case OP_glClientWaitSync: case OP_glWaitSync: case OP_glGetSynciv: {
+            unsigned int id = in32();
+            GLsync sync = id && id <= SYNCS ? syncs[id - 1] : NULL;
+            if (op == OP_glIsSync) return in_done() ? answer(sync && gl.glIsSync(sync)) : refuse();
+            if (op == OP_glDeleteSync) {
+                if (!in_done()) return refuse();
+                if (!sync) return reject();
+                gl.glDeleteSync(sync);
+                syncs[id - 1] = NULL;
+                return 1;
+            }
+            unsigned int argument = in32();
+            if (op == OP_glWaitSync) {
+                GLuint64 timeout = in64();
+                if (!in_done()) return refuse();
+                if (!sync) return reject();
+                gl.glWaitSync(sync, argument, timeout);
+                return 1;
+            }
+            unsigned int wait = op == OP_glClientWaitSync ? in32() : 0;
+            if (!in_done()) return refuse();
+            if (!sync) { reject(); return answer(op == OP_glClientWaitSync ? GL_WAIT_FAILED : 0); }
+            if (op == OP_glClientWaitSync)
+                return answer(gl.glClientWaitSync(sync, argument, wait < 10000000 ? wait : 10000000));
+            GLint value = 0;
+            GLsizei length = 0;
+            gl.glGetSynciv(sync, argument, 1, &length, &value);
+            return answer(value);
+        }
+        case OP_DRAW_CLIENT: return draw_client();
+        case OP_READ_BUFFER: return read_buffer();
+        case OP_SWAP: return swap();
+        case OP_RESIZE_SURFACE: return resize();
+        default: return refuse();
+    }
+}
+
+static int select_objects(unsigned int context, unsigned int draw, unsigned int read) {
+    if (context == bound.context && draw == bound.draw && read == bound.read) return 1;
+    if (context > CONTEXTS || draw > SURFACES || read > SURFACES || !draw != !read) return 0;
+    struct context *c = context ? &contexts[context - 1] : NULL;
+    EGLSurface d = draw ? surfaces[draw - 1].handle : EGL_NO_SURFACE;
+    EGLSurface r = read ? surfaces[read - 1].handle : EGL_NO_SURFACE;
+    if ((c && !c->handle) || (draw && !d) || (read && !r)) return 0;
+    if (!p_eglMakeCurrent(display, d, r, c ? c->handle : EGL_NO_CONTEXT)) return 0;
+    bound = (struct batch){0, context, draw, read};
+    current = c;
+    if (c) {
+        // Another context of the group may have moved a texture in use here.
+        join_attachments(GL_DRAW_FRAMEBUFFER);
+        join_attachments(GL_READ_FRAMEBUFFER);
+    }
+    return 1;
+}
+
+static int two(unsigned int first, unsigned int second) {
+    unsigned char *o = out_reserve(8);
+    if (!o) return REFUSED;
+    memcpy(o, &first, 4);
+    memcpy(o + 4, &second, 4);
+    return 1;
+}
+
+static int make_current(void) {
+    unsigned int context = in32(), draw = in32(), read = in32(), strings = in32();
+    if (!in_done() || !context || context > CONTEXTS || !contexts[context - 1].handle) return refuse();
+    struct batch before = bound;
+    if (!select_objects(context, draw, read)) {
+        EGLint status = p_eglGetError();
+        if (!select_objects(before.context, before.draw, before.read)) return refuse();
+        return answer(status == EGL_SUCCESS ? EGL_BAD_MATCH : status);
+    }
+    if (!strings) return answer(EGL_SUCCESS);
+    static const GLenum names[] = {GL_VENDOR, GL_RENDERER, GL_VERSION, GL_SHADING_LANGUAGE_VERSION, GL_EXTENSIONS};
+    size_t total = 4;
+    for (int i = 0; i < 5; ++i) {
+        const char *value = (const char *)gl.glGetString(names[i]);
+        if (!value || strlen(value) > 65536) return refuse();
+        total += 4 + padded(strlen(value));
+    }
+    unsigned char *o = out_reserve(total);
+    if (!o) return refuse();
+    unsigned int success = EGL_SUCCESS;
+    memcpy(o, &success, 4);
+    o += 4;
+    for (int i = 0; i < 5; ++i) {
+        const char *value = (const char *)gl.glGetString(names[i]);
+        unsigned int size = strlen(value);
+        memcpy(o, &size, 4);
+        memcpy(o + 4, value, size);
+        o += 4 + padded(size);
+    }
+    fprintf(stderr, "ANGLE: context %u %s\n", context, gl.glGetString(GL_VERSION));
+    return 1;
+}
+
+static int display_command(unsigned int op) {
+    switch (op) {
+        case OP_CONFIGS: {
+            if (!in_done()) return refuse();
+            unsigned char *o = out_reserve(4 + config_count * sizeof(int) * CONFIG_FIELDS);
+            if (!o) return refuse();
+            memcpy(o, &config_count, 4);
+            o += 4;
+            for (int i = 0; i < config_count; ++i) {
+                for (int j = 0; j < CONFIG_FIELDS; ++j, o += 4) {
+                    EGLint value = 0;
+                    if (!p_eglGetConfigAttrib(display, configs[i], config_fields[j], &value)) p_eglGetError();
+                    memcpy(o, &value, 4);
+                }
+            }
+            return 1;
+        }
+        case OP_CHOOSE: {
+            size_t size;
+            const EGLint *wanted = in_field(&size);
+            EGLint attributes[257], found = 0;
+            if (!in_done() || size > 256 * 4 || size % 8) return refuse();
+            if (size) memcpy(attributes, wanted, size);
+            attributes[size / 4] = EGL_NONE;
+            EGLConfig chosen[CONFIG_LIMIT];
+            if (!p_eglChooseConfig(display, attributes, chosen, CONFIG_LIMIT, &found))
+                return two(p_eglGetError(), 0);
+            unsigned char *o = out_reserve(8 + found * 4);
+            if (!o) return refuse();
+            unsigned int success = EGL_SUCCESS;
+            memcpy(o, &success, 4);
+            memcpy(o + 4, &found, 4);
+            for (int i = 0; i < found; ++i) {
+                int index = 0;
+                while (index < config_count && configs[index] != chosen[i]) ++index;
+                if (index == config_count) return refuse();
+                memcpy(o + 8 + i * 4, &index, 4);
+            }
+            return 1;
+        }
+        case OP_CREATE_CONTEXT: {
+            int config = in32();
+            unsigned int share = in32(), version = in32(), id = 0;
+            if (!in_done() || config < -1 || config >= config_count || share > CONTEXTS || version < 2 || version > 3 ||
+                (share && !contexts[share - 1].handle)) return refuse();
+            while (id < CONTEXTS && contexts[id].handle) ++id;
+            if (id == CONTEXTS) return two(EGL_BAD_ALLOC, 0);
+            // No upgrade of ES 2 to ES 3, no vertices by address, and no
+            // uninitialized memory visible to the app.
+            EGLint attributes[] = {EGL_CONTEXT_CLIENT_VERSION, version, 0x3483, EGL_FALSE, 0x3452, EGL_FALSE,
+                                   0x3453, EGL_TRUE, EGL_NONE};
+            EGLContext c = p_eglCreateContext(display, config < 0 ? NULL : configs[config],
+                                              share ? contexts[share - 1].handle : EGL_NO_CONTEXT, attributes);
+            if (!c) return two(p_eglGetError(), 0);
+            static unsigned int groups;
+            contexts[id] = (struct context){.handle = c, .group = share ? contexts[share - 1].group : ++groups,
+                                            .version = version};
+            return two(EGL_SUCCESS, id + 1);
+        }
+        case OP_CREATE_SURFACE: {
+            unsigned int config = in32(), id = 0;
+            int width = in32(), height = in32();
+            if (!in_done() || config >= (unsigned int)config_count) return refuse();
+            while (id < SURFACES && surfaces[id].handle) ++id;
+            if (id == SURFACES || width <= 0 || height <= 0 || width > SURFACE_LIMIT || height > SURFACE_LIMIT)
+                return two(EGL_BAD_ALLOC, 0);
+            EGLint size[] = {EGL_WIDTH, width, EGL_HEIGHT, height, EGL_NONE};
+            EGLSurface s = p_eglCreatePbufferSurface(display, configs[config], size);
+            if (!s) return two(p_eglGetError(), 0);
+            surfaces[id] = (struct surface){s, config, width, height};
+            return two(EGL_SUCCESS, id + 1);
+        }
+        case OP_MAKE_CURRENT: return make_current();
+        case OP_DESTROY_CONTEXT: {
+            unsigned int id = in32();
+            if (!in_done() || !id || id > CONTEXTS || !contexts[id - 1].handle) return refuse();
+            if (bound.context == id && !select_objects(0, 0, 0)) return refuse();
+            p_eglDestroyContext(display, contexts[id - 1].handle);
+            detach_if(&contexts[id - 1], 0, 0, 0);
+            count_moved();
+            contexts[id - 1] = (struct context){0};
+            return 1;
+        }
+        case OP_DESTROY_SURFACE: {
+            unsigned int id = in32();
+            if (!in_done() || !id || id > SURFACES || !surfaces[id - 1].handle) return refuse();
+            if ((bound.draw == id || bound.read == id) && !select_objects(0, 0, 0)) return refuse();
+            p_eglDestroySurface(display, surfaces[id - 1].handle);
+            surfaces[id - 1] = (struct surface){0};
+            return 1;
+        }
+        default: return refuse();
+    }
+}
+
+// 1 when complete, 0 at the end of the stream, -1 when it broke.
+static int transfer(int fd, void *data, size_t left, int sending) {
+    char *bytes = data;
+    size_t total = left;
+    while (left) {
+        ssize_t n = sending ? write(fd, bytes, left) : read(fd, bytes, left);
+        if (n < 0 && errno == EINTR) continue;
+        if (n == 0 || (n < 0 && (errno == EPIPE || errno == ECONNRESET))) return left == total && !sending ? 0 : -1;
+        if (n < 0) return -1;
+        bytes += n;
+        left -= n;
+    }
+    return 1;
+}
+
+static int serve(int channel) {
+    unsigned links = 0;
+    unsigned long long link_time = 0;
+    int status = 7, size = 1 << 20;
+    // Larger than the default 8 KiB of the system. A smaller value only
+    // costs more switches.
+    setsockopt(channel, SOL_SOCKET, SO_SNDBUF, &size, sizeof(size));
+    setsockopt(channel, SOL_SOCKET, SO_RCVBUF, &size, sizeof(size));
+    if (!p_eglGetConfigs(display, configs, CONFIG_LIMIT, &config_count)) return 7;
+    unsigned char *bytes = NULL;
+    size_t capacity = 0;
+    int greeted = 0;
+    unsigned int op = 0;
+    for (;;) {
+        struct batch batch;
+        int got = transfer(channel, &batch, sizeof(batch), 0);
+        // The app ends by closing, also with a request in progress.
+        if (got <= 0) { status = 0; break; }
+        if (batch.bytes < 8 || batch.bytes > BATCH_LIMIT || batch.bytes % 4) break;
+        if (batch.bytes > capacity) {
+            free(bytes);
+            bytes = malloc(batch.bytes);
+            capacity = bytes ? batch.bytes : 0;
+            if (!bytes) break;
+        }
+        if (transfer(channel, bytes, batch.bytes, 0) <= 0) { status = 0; break; }
+        if (batch.context && !select_objects(batch.context, batch.draw, batch.read)) break;
+        const unsigned char *at = bytes;
+        size_t left = batch.bytes;
+        out_ready = 0;
+        while (left) {
+            unsigned int head[2];
+            if (left < 8 || out_ready) goto malformed; // a reply ends the batch
+            memcpy(head, at, 8);
+            if (head[1] > left - 8 || head[1] % 4) goto malformed;
+            in = at + 8;
+            in_left = head[1];
+            in_bad = 0;
+            op = head[0];
+            int handled;
+            if (!greeted) {
+                handled = op == OP_HELLO && in32() == WIRE_REVISION && in_done() && answer(WIRE_REVISION);
+                greeted = handled;
+            } else {
+                uint64_t before = op == OP_glLinkProgram ? clock_gettime_nsec_np(CLOCK_UPTIME_RAW) : 0;
+                handled = batch.context ? context_command(op) : display_command(op);
+                if (before) link_time += clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - before, ++links;
+            }
+            if (!handled) goto malformed;
+            at += 8 + head[1];
+            left -= 8 + head[1];
+        }
+        if (out_ready) {
+            unsigned int length = out_length;
+            memcpy(out, &length, 4);
+            if (transfer(channel, out, out_length + 4, 1) <= 0) { status = 0; break; }
+        }
+    }
+malformed:
+    fprintf(stderr, "ANGLE: linked %u programs in %llu ms\n", links, link_time / 1000000);
+    if (status) fprintf(stderr, "ANGLE: rejected request %u, EGL %#x\n", op, p_eglGetError());
+    free(bytes);
+    if (!select_objects(0, 0, 0)) status = status ? status : 6;
+    for (int i = 0; i < CONTEXTS; ++i) if (contexts[i].handle) p_eglDestroyContext(display, contexts[i].handle);
+    for (int i = 0; i < SURFACES; ++i) if (surfaces[i].handle) p_eglDestroySurface(display, surfaces[i].handle);
+    if (!p_eglTerminate(display) || !p_eglReleaseThread()) status = status ? status : 6;
+    close(channel);
+    return status;
+}
+
+static int self_test(void) {
     EGLint count = 0;
     EGLint rgba[] = {EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT,
                     EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8, EGL_NONE};
@@ -181,19 +971,18 @@ int main(int argc, char **argv) {
     EGLSurface surface = EGL_NO_SURFACE;
     EGLContext context = EGL_NO_CONTEXT;
     int rc = 5;
-    if (!p_eglChooseConfig(display, rgba, &config, 1, &count) || count != 1) goto done;
-    surface = p_eglCreatePbufferSurface(display, config, size);
+    if (!p_eglChooseConfig(display, rgba, configs, 1, &count) || count != 1) goto done;
+    surface = p_eglCreatePbufferSurface(display, configs[0], size);
     if (!surface) goto done;
-    context = p_eglCreateContext(display, config, EGL_NO_CONTEXT, version);
+    context = p_eglCreateContext(display, configs[0], EGL_NO_CONTEXT, version);
     if (!context || !p_eglMakeCurrent(display, surface, surface, context)) goto done;
-    const char *renderer = (const char *)p_glGetString(GL_RENDERER);
+    const char *renderer = (const char *)gl.glGetString(GL_RENDERER);
     unsigned char pixel[4] = {0};
-    p_glClearColor(1, 0, 1, 1);
-    p_glClear(GL_COLOR_BUFFER_BIT);
-    p_glReadPixels(0, 0, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
-    printf("EGL %d.%d renderer=%s rgba=%u,%u,%u,%u\n", major, minor,
-           renderer ? renderer : "unknown", pixel[0], pixel[1], pixel[2], pixel[3]);
-    if (renderer && strstr(renderer, "Metal") && p_glGetError() == GL_NO_ERROR &&
+    gl.glClearColor(1, 0, 1, 1);
+    gl.glClear(GL_COLOR_BUFFER_BIT);
+    gl.glReadPixels(0, 0, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
+    printf("renderer=%s rgba=%u,%u,%u,%u\n", renderer ? renderer : "unknown", pixel[0], pixel[1], pixel[2], pixel[3]);
+    if (renderer && strstr(renderer, "Metal") && gl.glGetError() == GL_NO_ERROR &&
         !memcmp(pixel, (unsigned char[]){255, 0, 255, 255}, 4)) rc = 0;
     if (!p_eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT)) rc = 6;
 done:
@@ -203,4 +992,31 @@ done:
     if (!p_eglTerminate(display)) rc = 6;
     if (!p_eglReleaseThread()) rc = 6;
     return rc;
+}
+
+int main(int argc, char **argv) {
+    // channel [directory of this app's linked programs]
+    int channel = argc > 1 ? atoi(argv[1]) : -1;
+    if (argc > 1) {
+        char request = 0;
+        if (argc > 3 || channel < 3) return 7;
+        char real[1024];
+        if (argc == 3 && (!realpath(argv[2], real) || strcmp(real, argv[2]) || strpbrk(real, "\"\\"))) return 7;
+        if (argc == 3) cache_directory = argv[2];
+        signal(SIGPIPE, SIG_IGN);
+        int got = transfer(channel, &request, 1, 0);
+        if (!got) return 0;
+        if (got != 1 || request != 'D') return 7;
+    }
+    // Every frame of the window in front waits for this thread, and so does the
+    // Metal compiler, which works at the priority of whoever asks. At the
+    // default one a busy Mac could hold the first frame for over 20 seconds.
+    if (pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0)) return 5;
+    int status = load();
+    if (status) return status;
+    if (channel < 0) return self_test();
+    follow_attachments();
+    if (cache_directory) open_cache();
+    if (!confine()) return 8;
+    return serve(channel);
 }

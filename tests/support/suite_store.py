@@ -9,7 +9,7 @@ import shutil
 import sys
 
 LIMIT = 10
-GROUPS = ("m00", "m05", "m06", "aet073", "aet118", "aet-169")
+GROUPS = ("m00", "m05", "m06", "aet073", "aet074", "aet082", "aet078", "aet062", "aet118", "aet-169")
 LEGACY = re.compile(r"m05-suite-([0-9a-f]{10})")
 DATED = re.compile(r"[0-9]{8}-[0-9]{6}-([0-9a-f]{10})")
 ROOT = Path(__file__).resolve().parents[2] / "target/differential"

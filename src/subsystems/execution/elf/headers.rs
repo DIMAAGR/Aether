@@ -103,6 +103,33 @@ fn parse_header(bytes: &[u8]) -> Result<Header, ElfError> {
     Ok(Header { phoff, phnum })
 }
 
+/// Faixas de arquivo das seções marcadas como executáveis. A tabela é opcional
+/// em tempo de carga: ausente, truncada ou incoerente, não há seções.
+pub(super) fn executable_sections(bytes: &[u8]) -> Vec<std::ops::Range<u64>> {
+    const SHDR_SIZE: usize = 64;
+    const SHT_NOBITS: u32 = 8;
+    const SHF_EXECINSTR: u64 = 4;
+    if bytes.len() < EHDR_SIZE || u16_at(bytes, 58) as usize != SHDR_SIZE {
+        return Vec::new();
+    }
+    let count = u16_at(bytes, 60) as usize;
+    let Some(table) = usize::try_from(u64_at(bytes, 40))
+        .ok()
+        .and_then(|start| bytes.get(start..)?.get(..count * SHDR_SIZE))
+    else {
+        return Vec::new();
+    };
+    table
+        .chunks_exact(SHDR_SIZE)
+        .filter(|row| u32_at(row, 4) != SHT_NOBITS && u64_at(row, 8) & SHF_EXECINSTR != 0)
+        .filter_map(|row| {
+            let (start, size) = (u64_at(row, 24), u64_at(row, 32));
+            let end = start.checked_add(size)?;
+            (size != 0 && end <= bytes.len() as u64).then_some(start..end)
+        })
+        .collect()
+}
+
 /// Segmentos admitidos, `PT_DYNAMIC` e `PT_GNU_RELRO` (endereço e tamanho)
 /// e o pedido de pilha executável de `PT_GNU_STACK`.
 pub(super) struct ProgramHeaders {

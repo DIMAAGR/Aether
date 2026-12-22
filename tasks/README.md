@@ -401,6 +401,7 @@ Direção aprovada no [ADR 017](../docs/decisions/decisoes.md#adr-017--cinco-pil
 | AET-179 | [Localização e sessões de mapas](179-localizacao-mapas.md) | Planejada · M14 | AET-169 por operação, conforme [decomposição](../docs/roadmap/decomposicao-169.md) |
 | AET-180 | [Trabalho em segundo plano e notificações](180-segundo-plano.md) | Planejada · M15 | AET-169 por operação, conforme [decomposição](../docs/roadmap/decomposicao-169.md) |
 | AET-181 | [Integração web e validação entre regimes](181-web-integracao.md) | Planejada · M16 | AET-169 por operação, conforme [decomposição](../docs/roadmap/decomposicao-169.md) |
+| AET-183 | [Apps Flutter em release no QuickCore](183-apps-flutter.md) | Em andamento · M07 | Recorte da AET-050 e da AET-034. Gráficos dependem do [ADR 096](../docs/decisions/decisoes.md#adr-096--egl-e-gles-do-aplicativo-sobre-angle), proposto |
 
 ## Como fechar uma tarefa
 
