@@ -34,7 +34,7 @@ Distribuição do launcher, notarização e catálogo.
 
 ## Critérios de aceitação
 
-- [ ] O duplo clique no launcher abre a janela do app, e o Dock mostra o nome e o ícone do app, não os do Aether.
+- [x] O duplo clique no launcher abre a janela do app, e o Dock mostra o nome e o ícone do app, não os do Aether. O caso `launcher` de [launch_campaign.py](../tests/differential/launch_campaign.py) abre o bundle pelo Launch Services, o mesmo pedido do duplo clique. O macOS informa uma única entrada no Dock, com o nome do app e o ícone do bundle, diferente do ícone do Aether (`20261222-145843-1b52b0fb26`). O clique físico no Dock não foi automatizado.
 - [x] Apagar o launcher não afeta o container nem a execução por `.aet`.
 - [x] Um launcher com container ausente mostra o erro e a ação de reinstalar.
 - [x] O launcher continua funcionando depois que o Aether.app é movido de pasta (localização por identificador).
