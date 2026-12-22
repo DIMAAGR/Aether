@@ -1,0 +1,11 @@
+wait 2500
+tap 540 1200
+wait 500
+type texto para fora
+wait 600
+tap 1022 84
+wait 900
+tap 800 211
+wait 1500
+snapshot share
+close

@@ -327,6 +327,9 @@ impl Service for SurfaceFlinger<'_> {
                 queue.withdraw();
                 self.retry_update = true;
             }
+            // A refused change may still have hidden the dialogs of the base.
+            // Draw it without them, so that the caller can ask again.
+            self.retry_update |= transition;
             return answer.parcel;
         }
         if self.reply_flags(call.node, call.code) == STATUS_CODE {
@@ -568,6 +571,23 @@ impl Service for SurfaceFlinger<'_> {
                         && self.windows.scene().owner(id).is_none()
                 }) {
                     self.retire(id, false);
+                }
+            }
+            // The dialogs of a covered Activity draw until the app stops it.
+            // Nothing latches those frames, so they go back at once.
+            if let Some(WindowSlot::Ready(manager)) = &self.managed {
+                for (&id, queue) in &mut self.pending {
+                    if !queue.withdrawn()
+                        && manager.covered_dialog(id)
+                        && !self.panel.holds_dialog(id)
+                    {
+                        queue.withdraw();
+                        if let Err(error) = queue.release_hidden(id, |listener, code, parcel| {
+                            self.binder.notify_parcel(listener, code, parcel)
+                        }) {
+                            eprintln!("surfaceflinger: covered dialog not released: {error}");
+                        }
+                    }
                 }
             }
         }

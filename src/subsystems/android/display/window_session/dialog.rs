@@ -9,6 +9,7 @@ const TYPE_APPLICATION_PANEL: i32 = 1000;
 const TYPE_APPLICATION_ABOVE_SUB_PANEL: i32 = 1005;
 const FLAG_NOT_FOCUSABLE: i32 = 0x8;
 const TRANSPARENT: i32 = -2;
+const OPAQUE: i32 = -1;
 // Gravity.START | TOP | DISPLAY_CLIP_VERTICAL in the hosted LTR profile.
 const DROPDOWN: i32 = 0x0080_0003 | 0x30 | 0x1000_0000;
 const CENTER: i32 = 0x11;
@@ -111,6 +112,33 @@ pub(super) fn overlay_geometry(
         ],
         dim: 0.,
         overlay: Some([frame.right - frame.left, frame.bottom - frame.top]),
+    })
+}
+
+/// A menu that takes the focus, placed from the frame of the dialog that
+/// opened it. It has to fit the display, as the dropdown of a base window.
+pub(super) fn menu_geometry(
+    attrs: &LayoutParams,
+    display: DisplayConfiguration,
+    factor: f32,
+    parent: Rect,
+    measured: Option<[i32; 2]>,
+) -> Option<Geometry> {
+    let dim = if attrs.flags & FLAG_DIM_BEHIND != 0 {
+        attrs.dim_amount
+    } else {
+        0.
+    };
+    let geometry = overlay_geometry(attrs, display, factor, parent, measured)?;
+    let frame = geometry.frame;
+    let inside = frame.left >= 0
+        && frame.top >= 0
+        && frame.right <= display.width as i32
+        && frame.bottom <= display.height as i32;
+    (inside && (0.0..=1.0).contains(&dim)).then_some(Geometry {
+        dim,
+        overlay: None,
+        ..geometry
     })
 }
 
@@ -294,7 +322,7 @@ pub(super) fn supported(attrs: &LayoutParams) -> bool {
         // An accelerated window gets a translucent surface whatever it asks
         // (r1 WindowStateAnimator). The selection toolbar asks TRANSPARENT.
         && (matches!(attrs.format, super::TRANSLUCENT | 1)
-            || (attrs.format == TRANSPARENT
+            || (matches!(attrs.format, TRANSPARENT | OPAQUE)
                 && attrs.flags & super::FLAG_HARDWARE_ACCELERATED != 0))
 }
 

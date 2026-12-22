@@ -1,8 +1,9 @@
 //! r1 `Intent.writeToParcel` for launcher and provider queries:
 //! action, type, identifier, flags, package, component and categories.
 //! Only private Activity delivery may relay an opaque extras Bundle.
-//! Data URIs, source bounds, selectors, clip data and original
-//! intents are refused as unsupported rather than skipped.
+//! Source bounds, selectors and original intents are refused as unsupported
+//! rather than skipped, and so are data URIs and clip data outside the paths
+//! that decide what to do with them.
 use crate::subsystems::android::binder::{
     bundle,
     wire::{Reader, Writer},
@@ -23,6 +24,21 @@ pub(crate) struct Intent {
     pub(crate) categories: Vec<String>,
     pub(crate) content_user_hint: i32,
     pub(crate) extras: Option<bundle::PrivateExtras>,
+    /// The data URI with its parcelled type, on the Activity paths only.
+    pub(crate) uri: Option<(i32, String)>,
+    /// `mClipData`, reduced to whether all of it is text. Never written.
+    pub(crate) clip: Option<bool>,
+}
+
+/// What another application of the system would do with the intent.
+#[derive(Debug, PartialEq)]
+pub(crate) enum HostRequest {
+    Share(String),
+    /// `ACTION_OPEN_DOCUMENT` and the accepted types.
+    Open(Vec<String>),
+    Content(Vec<String>),
+    /// `ACTION_CREATE_DOCUMENT`: the type and the suggested name.
+    Create(String, String),
 }
 
 fn unsupported() -> io::Error {
@@ -53,45 +69,85 @@ impl Intent {
     }
 
     /// Only the Activity authority may distinguish external VIEW requests
-    /// from same-process delivery. Never relay a data URI as an empty intent.
-    pub(crate) fn read_activity(reader: &mut Reader<'_>) -> io::Result<(Self, Option<String>)> {
+    /// from same-process delivery. The data URI never leaves the intent.
+    pub(crate) fn read_activity(reader: &mut Reader<'_>) -> io::Result<Self> {
         let action = reader.string8()?;
         let tag = reader.i32()?;
+        // The action names an operation, never its data.
         #[cfg(feature = "counter-audit")]
-        if tag != 0 {
-            let operation = match action.as_deref() {
-                Some("android.intent.action.VIEW") => "view",
-                Some("android.settings.APP_LOCALE_SETTINGS") => "app locale",
-                Some("android.settings.APPLICATION_DETAILS_SETTINGS") => "app details",
-                _ => "other",
-            };
-            eprintln!("intent: action={operation} URI tag={tag}");
-        }
-        let data = match tag {
+        eprintln!("intent: action={action:?} URI tag={tag}");
+        let uri = match tag {
             0 => None,
-            2 if action.as_deref() == Some("android.settings.APP_LOCALE_SETTINGS") => Some(
-                reader
-                    .string8()?
-                    .filter(|uri| uri.starts_with("package:") && uri.len() <= 263)
-                    .ok_or_else(unsupported)?,
-            ),
-            1 | 3 if action.as_deref() == Some("android.intent.action.VIEW") => {
+            1..=3 => {
                 let value = reader.string8()?.ok_or_else(unsupported)?;
                 if value.len() > 4095 {
                     return Err(unsupported());
                 }
-                Some(value)
+                Some((tag, value))
             }
-            _ => return Err(unsupported()),
+            _ => return Err(ErrorKind::InvalidData.into()),
         };
-        let mut intent = Self::read_tail(reader, action)?;
-        if data.is_some() {
-            none(reader, -1)?; // no extras, grants or nested parcelables
-        } else {
-            intent.extras = bundle::PrivateExtras::read(reader)?;
-        }
+        let mut intent = Self::read_parts(reader, action, true)?;
+        intent.uri = uri;
+        intent.extras = bundle::PrivateExtras::read(reader)?;
         none(reader, 0)?;
-        Ok((intent, data))
+        Ok(intent)
+    }
+
+    /// The operation of the system this implicit intent asks for, when the
+    /// Mac has one. A target application, a file or a styled text has none.
+    pub(crate) fn host_request(&self) -> Option<HostRequest> {
+        if self.component.is_some() || self.package.is_some() || self.uri.is_some() {
+            return None;
+        }
+        let extras = match &self.extras {
+            Some(extras) => extras.entries().ok()?,
+            None => Vec::new(),
+        };
+        let find = |name: &str| (extras.iter()).find(|(key, _)| key == name).map(|(_, v)| v);
+        let text = |name| match find(name) {
+            Some(bundle::Extra::Text(text)) => Some(text.clone()),
+            _ => None,
+        };
+        let types = || match find("android.intent.extra.MIME_TYPES") {
+            Some(bundle::Extra::Strings(types)) => types.clone(),
+            _ => vec![self.mime_type.clone().unwrap_or_else(|| "*/*".into())],
+        };
+        match self
+            .action
+            .as_deref()?
+            .strip_prefix("android.intent.action.")?
+        {
+            "CHOOSER" => {
+                let bundle::Extra::Parcelable(bytes) = find("android.intent.extra.INTENT")? else {
+                    return None;
+                };
+                let mut nested = Reader::new(bytes);
+                if nested.string().ok()? != "android.content.Intent" {
+                    return None;
+                }
+                let target = Self::read_activity(&mut nested).ok()?;
+                (target.action.as_deref() == Some("android.intent.action.SEND"))
+                    .then(|| target.host_request())?
+            }
+            "SEND" => {
+                if !self.mime_type.as_ref()?.starts_with("text/")
+                    || self.clip == Some(false)
+                    || find("android.intent.extra.STREAM").is_some()
+                {
+                    return None;
+                }
+                let text = text("android.intent.extra.TEXT").filter(|text| !text.is_empty())?;
+                Some(HostRequest::Share(text))
+            }
+            "OPEN_DOCUMENT" => Some(HostRequest::Open(types())),
+            "GET_CONTENT" => Some(HostRequest::Content(types())),
+            "CREATE_DOCUMENT" => Some(HostRequest::Create(
+                self.mime_type.clone().unwrap_or_else(|| "*/*".into()),
+                text("android.intent.extra.TITLE").unwrap_or_default(),
+            )),
+            _ => None,
+        }
     }
 
     /// The Intent of a `PendingIntent`, only compared. The URI, in any form,
@@ -116,6 +172,49 @@ impl Intent {
     }
 
     fn read_tail(reader: &mut Reader<'_>, action: Option<String>) -> io::Result<Self> {
+        Self::read_parts(reader, action, false)
+    }
+
+    /// `ClipData.writeToParcel`. True when no item carries anything but text.
+    fn read_clip(reader: &mut Reader<'_>) -> io::Result<bool> {
+        bundle::text(reader)?; // label
+        for _ in 0..reader.i32()? {
+            reader.nullable_string()?;
+        }
+        bundle::envelope(reader)?;
+        reader.i64()?; // timestamp
+        reader.i32()?; // styled
+        reader.i32()?; // classification status
+        bundle::envelope(reader)?; // confidences
+        none(reader, 0)?; // icon
+        let count = reader.i32()?;
+        if !(0..=64).contains(&count) {
+            return Err(ErrorKind::InvalidData.into());
+        }
+        let mut plain = true;
+        for _ in 0..count {
+            bundle::text(reader)?;
+            reader.string8()?; // HTML
+            none(reader, 0)?; // intent
+            none(reader, 0)?; // intent sender
+            if reader.i32()? != 0 {
+                if !(1..=3).contains(&reader.i32()?) {
+                    return Err(ErrorKind::InvalidData.into());
+                }
+                reader.string8()?;
+                plain = false;
+            }
+            none(reader, 0)?; // activity info
+            none(reader, 0)?; // text links
+        }
+        Ok(plain)
+    }
+
+    fn read_parts(
+        reader: &mut Reader<'_>,
+        action: Option<String>,
+        clips: bool,
+    ) -> io::Result<Self> {
         let mime_type = reader.string8()?;
         let identifier = reader.string8()?;
         let flags = reader.i32()?;
@@ -138,10 +237,16 @@ impl Intent {
             })
             .collect::<io::Result<_>>()?;
         none(reader, 0)?; // selector
-        none(reader, 0)?; // clipData
+        let clip = match reader.i32()? {
+            0 => None,
+            1 if clips => Some(Self::read_clip(reader)?),
+            _ => return Err(unsupported()),
+        };
         let content_user_hint = reader.i32()?;
         Ok(Self {
             extras: None,
+            uri: None,
+            clip,
             action,
             mime_type,
             identifier,
@@ -156,7 +261,14 @@ impl Intent {
 
     pub(crate) fn write(&self, writer: &mut Writer) {
         writer.string8(self.action.as_deref());
-        writer.i32(0);
+        match &self.uri {
+            Some((kind, uri)) => {
+                writer.i32(*kind).string8(Some(uri));
+            }
+            None => {
+                writer.i32(0);
+            }
+        }
         writer.string8(self.mime_type.as_deref());
         writer.string8(self.identifier.as_deref());
         writer.i32(self.flags).i32(self.extended_flags);
@@ -259,5 +371,104 @@ mod tests {
                 ErrorKind::Unsupported
             );
         }
+    }
+
+    #[test]
+    fn only_plain_operations_of_the_system_become_host_requests() {
+        const SEND: &str = "android.intent.action.SEND";
+        const TEXT: &str = "android.intent.extra.TEXT";
+        // Bundle values: a String, a CharSequence and a Parcelable.
+        let bundle = |entries: &[(&str, i32, &[u8])]| {
+            let mut body = Writer::default();
+            body.i32(entries.len() as i32);
+            for (key, kind, value) in entries {
+                body.string(key).i32(*kind).bytes.extend_from_slice(value);
+            }
+            let mut w = Writer::default();
+            w.i32(body.bytes.len() as i32).i32(0x4c44_4e42);
+            w.bytes.extend_from_slice(&body.bytes);
+            bundle::PrivateExtras::read(&mut Reader::new(&w.bytes))
+                .unwrap()
+                .unwrap()
+        };
+        let plain = |text: &str| {
+            let mut w = Writer::default();
+            w.i32(1).string8(Some(text));
+            w.bytes
+        };
+        let string = |text: &str| {
+            let mut w = Writer::default();
+            w.string(text);
+            w.bytes
+        };
+        let send = |entries: &[(&str, i32, &[u8])]| Intent {
+            action: Some(SEND.into()),
+            mime_type: Some("text/plain".into()),
+            content_user_hint: -2,
+            extras: Some(bundle(entries)),
+            ..Default::default()
+        };
+        let shared = Some(HostRequest::Share("olá".into()));
+        let intent = send(&[(TEXT, 10, &plain("olá"))]);
+        assert_eq!(intent.host_request(), shared);
+        assert_eq!(send(&[(TEXT, 0, &string("olá"))]).host_request(), shared);
+        // The chooser carries the intent as a length-prefixed Parcelable, and
+        // the framework copies its text into the clip.
+        let nested = |clip: &[i32]| {
+            let mut w = Writer::default();
+            w.string("android.content.Intent");
+            let mut inner = Writer::default();
+            intent.write(&mut inner);
+            let mut body = Writer::default();
+            intent.extras.as_ref().unwrap().write(&mut body);
+            // clipData, content user hint, extras and original intent.
+            let at = inner.bytes.len() - body.bytes.len() - 12;
+            w.bytes.extend_from_slice(&inner.bytes[..at]);
+            for word in clip {
+                w.i32(*word);
+            }
+            w.bytes.extend_from_slice(&inner.bytes[at + 4..]);
+            let mut value = Writer::default();
+            value.i32(w.bytes.len() as i32);
+            value.bytes.extend_from_slice(&w.bytes);
+            Intent {
+                action: Some("android.intent.action.CHOOSER".into()),
+                extras: Some(bundle(&[("android.intent.extra.INTENT", 4, &value.bytes)])),
+                ..Default::default()
+            }
+        };
+        assert_eq!(nested(&[0]).host_request(), shared);
+        // No label, types or extras. One item, whose text is null.
+        let clip = |uri: &[i32]| {
+            let mut words = vec![1, 1, -1, 0, -1, 0, 0, 0, 0, -1, 0, 1, 1, -1, -1, 0, 0];
+            words.extend_from_slice(uri);
+            words.extend_from_slice(&[0, 0]);
+            words
+        };
+        assert_eq!(nested(&clip(&[0])).host_request(), shared);
+        assert_eq!(nested(&clip(&[1, 1, -1])).host_request(), None);
+        // A target, a file, an empty text and another operation.
+        let mut targeted = send(&[(TEXT, 10, &plain("olá"))]);
+        targeted.package = Some("other".into());
+        assert_eq!(targeted.host_request(), None);
+        let stream = send(&[
+            (TEXT, 10, &plain("olá")),
+            ("android.intent.extra.STREAM", -1, &[]),
+        ]);
+        assert_eq!(stream.host_request(), None);
+        assert_eq!(send(&[(TEXT, 10, &plain(""))]).host_request(), None);
+        let create = Intent {
+            action: Some("android.intent.action.CREATE_DOCUMENT".into()),
+            mime_type: Some("text/plain".into()),
+            extras: Some(bundle(&[(
+                "android.intent.extra.TITLE",
+                0,
+                &string("a.txt"),
+            )])),
+            ..Default::default()
+        };
+        let expected = HostRequest::Create("text/plain".into(), "a.txt".into());
+        assert_eq!(create.host_request(), Some(expected));
+        assert_eq!(Intent::default().host_request(), None);
     }
 }

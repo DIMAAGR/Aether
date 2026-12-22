@@ -24,6 +24,9 @@
 //!   channels of the app. Its notifications are off.
 //! - `appops`: the initial r1 mode of each op, for the app itself.
 //! - `jobscheduler`: no job is accepted, pending or run.
+//! - `shortcut`: no launcher shows or pins a shortcut, so none is kept.
+//! - `uri_grants`: the documents the user chose, kept by the activity
+//!   authority.
 //! - `voice_interaction`: no voice interaction service receives activity
 //!   events.
 //!
@@ -45,6 +48,7 @@ mod content;
 mod jobs;
 mod keyboard;
 mod power;
+mod shortcuts;
 mod toast;
 pub(crate) use toast::ToastAction;
 mod virtual_keys;
@@ -95,6 +99,10 @@ const ALARM_NODE: u64 = ACCESSIBILITY_NODE + 13;
 const POWER_NODE: u64 = ACCESSIBILITY_NODE + 14;
 const DEVICE_IDLE_NODE: u64 = ACCESSIBILITY_NODE + 15;
 const THERMAL_NODE: u64 = ACCESSIBILITY_NODE + 16;
+const SHORTCUT_NODE: u64 = ACCESSIBILITY_NODE + 17;
+/// Answered by the documents of the activity authority.
+pub(crate) const URI_GRANTS_NODE: u64 = ACCESSIBILITY_NODE + 18;
+pub(crate) const URI_GRANTS: &str = "android.app.IUriGrantsManager";
 // All are local objects. Publication creates neither a network nor
 // an input method. Non-default settings remove only the affected offer.
 #[derive(Clone, Copy, Default)]
@@ -165,6 +173,8 @@ impl Profile {
             ("power", POWER_NODE),
             ("deviceidle", DEVICE_IDLE_NODE),
             ("thermalservice", THERMAL_NODE),
+            ("shortcut", SHORTCUT_NODE),
+            ("uri_grants", URI_GRANTS_NODE),
         ]
         .into_iter()
         .filter(move |&(_, node)| self.supports(node))
@@ -187,7 +197,9 @@ impl Profile {
             | ALARM_NODE
             | POWER_NODE
             | DEVICE_IDLE_NODE
-            | THERMAL_NODE => true,
+            | THERMAL_NODE
+            | SHORTCUT_NODE
+            | URI_GRANTS_NODE => true,
             VOICE_INTERACTION_NODE => !self.voice_selected,
             _ => false,
         }
@@ -337,6 +349,8 @@ fn descriptor(node: u64) -> Option<&'static str> {
         POWER_NODE => Some(power::DESCRIPTOR),
         DEVICE_IDLE_NODE => Some(power::IDLE_DESCRIPTOR),
         THERMAL_NODE => Some(power::THERMAL_DESCRIPTOR),
+        SHORTCUT_NODE => Some(shortcuts::DESCRIPTOR),
+        URI_GRANTS_NODE => Some(URI_GRANTS),
         _ => None,
     }
 }
@@ -542,6 +556,7 @@ impl<'a, A: App> Facades<'a, A> {
                     .answer(call, package, &mut request, &mut reply)?;
             }
             (APP_OPS_NODE, _) => app_ops::answer(call, package, &mut request, &mut reply)?,
+            (SHORTCUT_NODE, _) => shortcuts::answer(call, package, &mut request, &mut reply)?,
             (JOBS_NODE, _) => jobs::answer(call, package, &mut request, &mut reply)?,
             (ALARM_NODE, _) => {
                 alarm::answer(self.exact_alarms, call, package, &mut request, &mut reply)?
@@ -836,6 +851,8 @@ impl<'a, A: App> Facades<'a, A> {
             ALARM_NODE => alarm::known(code),
             POWER_NODE | DEVICE_IDLE_NODE | THERMAL_NODE => power::known(node, code),
             CLIPBOARD_NODE => clipboard::known(code),
+            SHORTCUT_NODE => shortcuts::known(code),
+            URI_GRANTS_NODE => (1..=7).contains(&code),
             _ => false,
         };
         if self.profile.supports(node) && (known || matches!(code, PING | INTERFACE)) {

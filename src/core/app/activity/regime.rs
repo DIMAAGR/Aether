@@ -371,6 +371,7 @@ pub(super) fn quickcore(
     .map_err(|e| io::Error::new(e.kind(), format!("quickcore · vínculo e lançamento: {e}")))?;
     let mut launch = super::app_worker::DirectLaunch::new(initial, code, lease, owner, data)?;
     launch.languages = languages;
+    launch.documents = super::app_documents::prepare(lease, store, owner, app)?;
     launch.record = hold.record();
     if matches!(logs, LaunchLogs::Full | LaunchLogs::Terminal) {
         launch.log_plan();

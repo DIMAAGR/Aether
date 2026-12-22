@@ -288,8 +288,19 @@ mod tests {
             let dir = Path::new(&dir);
             let mut profile = Profile::new();
             profile.read(&dir.join("inside")).unwrap();
+            // Resolved before confinement, as every worker does.
+            use crate::platforms::memory::file;
+            let backing = file::temporary_directory().unwrap().join("aether-vm.");
+            profile.prefix(&backing).unwrap();
             let spent = apply(profile.text()).unwrap();
             assert!(spent < Duration::from_secs(2));
+            // No named object of the host, only an anonymous file.
+            let named = file::shared_memory(16384, false).unwrap_err();
+            assert_eq!(named.raw_os_error(), Some(libc::EPERM));
+            assert_eq!(
+                file::anonymous(16384).unwrap().metadata().unwrap().len(),
+                16384
+            );
             assert_eq!(std::fs::read(dir.join("inside/a")).unwrap(), b"A");
             for denied in [dir.join("outside"), dir.join("inside/link")] {
                 let error = std::fs::read(&denied).unwrap_err();

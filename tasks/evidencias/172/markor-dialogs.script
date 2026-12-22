@@ -1,0 +1,16 @@
+wait 3000
+tap 984 2307
+wait 900
+tap 984 2307
+wait 900
+tap 984 2307
+wait 900
+tap 984 2307
+wait 900
+tap 984 2307
+wait 5000
+snapshot main
+key enter
+wait 1500
+snapshot plus
+close

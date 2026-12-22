@@ -8,6 +8,7 @@ use super::{
 use crate::platforms::memory::{copy, file};
 use std::{
     fs::File,
+    io::ErrorKind,
     sync::{Arc, Mutex},
 };
 
@@ -134,11 +135,19 @@ impl Region {
                 if state.size > MAX_SIZE {
                     return Err(-ENOMEM);
                 }
-                let (memory, reader) = file::shared_memory(
-                    pages(state.size),
-                    state.name == b"fontMap" || settings_array(&state.name, state.size),
-                )
-                .map_err(|_| -ENOMEM)?;
+                let shared = state.name == b"fontMap" || settings_array(&state.name, state.size);
+                let (memory, reader) = match file::shared_memory(pages(state.size), shared) {
+                    // A confined app creates no object in the namespace of the
+                    // host. Its region stays its own, in an anonymous file.
+                    Err(error) if error.kind() == ErrorKind::PermissionDenied && !shared => {
+                        file::anonymous(pages(state.size)).map(|memory| (memory, None))
+                    }
+                    created => created,
+                }
+                .map_err(|error| {
+                    eprintln!("ashmem: region of {} bytes refused: {error}", state.size);
+                    -ENOMEM
+                })?;
                 state.reader = reader.map(Arc::new);
                 let memory = Arc::new(memory);
                 state.memory = Some(Arc::clone(&memory));
@@ -152,6 +161,12 @@ impl Region {
             name,
             may_write: state.allowed & PROT_WRITE != 0,
         })
+    }
+
+    /// `Bitmap::allocateAshmemBitmap`, always made by the app itself.
+    pub(super) fn is_bitmap(&self) -> bool {
+        let state = self.state();
+        state.name == b"bitmap" && state.graphics.is_none()
     }
 
     // android-15.0.0_r1 HWUI ProfileData, LP64. Only the service owns

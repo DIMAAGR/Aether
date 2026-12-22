@@ -1112,6 +1112,29 @@ impl Descriptors {
         Some(result)
     }
 
+    /// A file of the host that the user chose. The guest sees the access of
+    /// that open, which the kernel of the host enforces as well.
+    pub(super) fn publish_document(&mut self, file: File) -> std::io::Result<Option<i32>> {
+        let flags = crate::platforms::fd_events::status_flags(file.as_fd())?;
+        let fd = self
+            .publish_transferred(vec![file], true)
+            .and_then(|fds| fds.first().copied());
+        if let Some(entry) = fd.and_then(|fd| self.opened.get_mut(&fd)) {
+            const O_APPEND: u32 = 0o2000;
+            entry.status_flags |= flags.access;
+            if flags.append {
+                entry.status_flags |= O_APPEND;
+            }
+        }
+        Ok(fd)
+    }
+
+    /// Whether `number` is a document open for writing.
+    pub(super) fn writable_document(&self, number: i32) -> Option<Arc<File>> {
+        let writes = self.opened.get(&number)?.status_flags & 3 != 0;
+        self.transferable_file(number).filter(|_| writes)
+    }
+
     pub(super) fn publish_pipe(
         &mut self,
         [reader, writer]: [OwnedFd; 2],

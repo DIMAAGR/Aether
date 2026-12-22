@@ -39,7 +39,8 @@ pub(super) enum Handoff {
     },
     AwaitingResume,
     Retiring,
-    Complete,
+    /// The only live Activity, under a token other than the first one.
+    Complete(u64),
     Pushing {
         parent: u64,
         child: u64,
@@ -65,13 +66,63 @@ pub(super) enum Handoff {
 /// request the visit above it answers.
 pub(super) type Ancestor = (u64, Box<LaunchActivity>, Option<i32>);
 
+/// What the app asked for while the task was changing Activity. r1 accepts
+/// it at any time. Here it waits, in order, for the top one to draw.
+pub(super) enum Deferred {
+    Start(Box<LaunchActivity>, Option<i32>),
+    Finish(u64, i32, Option<Box<Intent>>),
+}
+
+/// The part of the task that does not depend on the current transition.
+#[derive(Default)]
+pub(super) struct Task {
+    pub(super) deferred: std::collections::VecDeque<Deferred>,
+    /// Covered callers that finished. They go once the top one covers them.
+    pub(super) finishing: Vec<u64>,
+    /// Destroy was scheduled and the app has not confirmed it.
+    retired: Vec<u64>,
+    /// Results that arrived for a covered caller, by its token.
+    pub(super) results: Vec<(u64, ActivityResult)>,
+    /// The last Activity finished by itself.
+    leaving: Leaving,
+    /// The window could not change yet: how many times it was asked. The
+    /// compositor reports when the paused Activity settles on screen.
+    waiting: u8,
+    /// The host closed the window in the middle of a transition.
+    pub(super) close: bool,
+}
+
+#[derive(Default, PartialEq)]
+enum Leaving {
+    #[default]
+    No,
+    Pausing,
+    /// Paused, until the host window closes.
+    Closing,
+}
+
 impl Handoff {
+    pub(super) fn name(&self) -> &'static str {
+        match self {
+            Self::Initial => "initial",
+            Self::Requested { .. } => "requested",
+            Self::Covering { .. } => "covering",
+            Self::AwaitingResume => "awaiting resume",
+            Self::Retiring => "retiring",
+            Self::Complete(_) => "complete",
+            Self::Pushing { .. } => "pushing",
+            Self::Visiting { .. } => "visiting",
+            Self::Restoring { .. } => "restoring",
+        }
+    }
+
     pub(super) fn node(&self) -> u64 {
         match self {
             Self::Initial | Self::Requested { .. } | Self::Covering { .. } => ACTIVITY_TOKEN,
             Self::Pushing { parent, .. } | Self::Restoring { parent, .. } => *parent,
             Self::Visiting { child, .. } => *child,
-            _ => NEXT,
+            Self::Complete(token) => *token,
+            Self::AwaitingResume | Self::Retiring => NEXT,
         }
     }
 }
@@ -80,7 +131,7 @@ fn root(parent: u64) -> Handoff {
     if parent == ACTIVITY_TOKEN {
         Handoff::Initial
     } else {
-        Handoff::Complete
+        Handoff::Complete(parent)
     }
 }
 
@@ -89,6 +140,10 @@ fn denied() -> Refusal {
 }
 
 enum Destination {
+    /// Nothing in the session answers it: the `ActivityManager` start code.
+    Unresolved(i32),
+    /// The Mac answers instead of another application.
+    Host(crate::android::intent::HostRequest, Option<i32>),
     Private(Box<LaunchActivity>, Option<i32>),
     Web(String),
     Languages,
@@ -96,6 +151,10 @@ enum Destination {
     /// permission names.
     Permissions(i32, String, Vec<String>),
 }
+
+pub(super) const START_INTENT_NOT_RESOLVED: i32 = -91;
+const START_CLASS_NOT_FOUND: i32 = -92;
+pub(super) const START_ABORTED: i32 = 102;
 
 impl<A: App> ActivityAuthority<'_, A> {
     pub(super) fn start_activity(
@@ -108,35 +167,19 @@ impl<A: App> ActivityAuthority<'_, A> {
         {
             return Err(denied());
         }
-        const START_ABORTED: i32 = 102;
-        if self.closing() {
+        if self.closing() || self.task.leaving == Leaving::Closing {
             // The app may still resume once more while the session ends.
             return Ok(START_ABORTED);
         }
-        if self.state != State::Resumed {
+        if !matches!(self.state, State::Resumed | State::Pausing) {
             return Err(out_of_order(self.state));
         }
-        let blocked = if self.window_drawn {
-            (!matches!(
-                self.handoff,
-                Handoff::Initial
-                    | Handoff::Complete
-                    | Handoff::Visiting {
-                        phase: Visit::Stopped,
-                        ..
-                    }
-            ))
-            .then_some("Activity transition in progress")
-        } else {
-            (!matches!(self.handoff, Handoff::Initial))
-                .then_some("initial Activity handoff already consumed")
-        };
-        let destination = match (self.destination(call, request), blocked) {
+        let destination = match self.destination(call, request)? {
             // The session has no prompt and grants nothing at run time. That is
             // a permission fixed by policy, which the r1 PermissionController
             // answers at once with the current state. The Activity on top does
             // not change, not even in a transition.
-            (Ok(Destination::Permissions(request, who, names)), _) => {
+            Destination::Permissions(request, who, names) => {
                 let uid = call.uid;
                 let states = names
                     .iter()
@@ -169,17 +212,21 @@ impl<A: App> ActivityAuthority<'_, A> {
                 }])?;
                 return Ok(0);
             }
-            (_, Some(reason)) => return Err(unanswered(reason)),
-            (destination, None) => destination?,
+            destination => destination,
         };
         let (launch, wanted) = match destination {
             Destination::Permissions(..) => return Err(denied()),
+            Destination::Unresolved(code) => {
+                eprintln!("activity-authority: no Activity for the intent, start={code}");
+                return Ok(code);
+            }
             Destination::Private(launch, wanted) => (launch, wanted),
+            Destination::Host(asked, wanted) => return self.ask_host(asked, wanted),
             Destination::Languages => {
                 let (Some(languages), Some(actions)) =
                     (&self.start.languages, &mut self.start.actions)
                 else {
-                    return Ok(-91);
+                    return Ok(START_INTENT_NOT_RESOLVED);
                 };
                 if self.picker.is_some() {
                     return Ok(START_ABORTED);
@@ -195,11 +242,10 @@ impl<A: App> ActivityAuthority<'_, A> {
                         0
                     }
                     Ok(false) => START_ABORTED,
-                    Err(_) => -91,
+                    Err(_) => START_INTENT_NOT_RESOLVED,
                 });
             }
             Destination::Web(url) => {
-                const START_INTENT_NOT_RESOLVED: i32 = -91;
                 let Some(actions) = &mut self.start.actions else {
                     return Ok(START_INTENT_NOT_RESOLVED);
                 };
@@ -211,48 +257,169 @@ impl<A: App> ActivityAuthority<'_, A> {
                 });
             }
         };
-        if self.window_drawn {
-            if self.start.packages.is_none() {
-                return Err(unanswered("no private Activity catalog"));
-            }
-            // Each ancestor retains a base window, as do the current
-            // Activity and its immediate parent. Never pause past the budget.
-            if matches!(self.handoff, Handoff::Visiting { .. })
-                && self.ancestors.len() + 2 >= crate::android::display::MAX_WINDOWS
-            {
-                return Ok(START_ABORTED);
-            }
-            if self.leaves_no_history() {
-                return Err(unanswered("covering a noHistory Activity"));
-            }
-            let parent = self.handoff.node();
-            let child = self.free_token()?;
+        let first = !self.window_drawn && matches!(self.handoff, Handoff::Initial);
+        if self.state == State::Resumed && first && self.task.deferred.is_empty() {
             self.pause(false)?;
-            if let Handoff::Visiting {
-                parent,
+            self.handoff = Handoff::Requested {
                 launch,
-                request,
-                ..
-            } = std::mem::take(&mut self.handoff)
-            {
-                self.ancestors.push((parent, launch, request));
-            }
-            self.next_token += 4;
-            self.handoff = Handoff::Pushing {
-                parent,
-                child,
-                launch,
+                finishing: false,
                 request: wanted,
             };
             return Ok(0);
         }
-        self.pause(false)?;
-        self.handoff = Handoff::Requested {
-            launch,
-            finishing: false,
-            request: wanted,
-        };
+        if self.start.packages.is_none() {
+            return Err(unanswered("no private Activity catalog"));
+        }
+        const MAX_DEFERRED: usize = 8;
+        if self.task.deferred.len() == MAX_DEFERRED {
+            return Ok(START_ABORTED);
+        }
+        if self.settled() && self.task.deferred.is_empty() {
+            return self.visit(launch, wanted);
+        }
+        (self.task.deferred).push_back(Deferred::Start(launch, wanted));
         Ok(0)
+    }
+
+    /// The top Activity is on screen and every one below it has stopped.
+    fn settled(&self) -> bool {
+        self.state == State::Resumed
+            && self.window_drawn
+            && matches!(
+                self.handoff,
+                Handoff::Initial
+                    | Handoff::Complete(_)
+                    | Handoff::Visiting {
+                        phase: Visit::Stopped,
+                        ..
+                    }
+            )
+    }
+
+    /// Pause the top Activity so that another one covers it.
+    fn visit(&mut self, launch: Box<LaunchActivity>, request: Option<i32>) -> Result<i32, Refusal> {
+        // Each ancestor retains a base window, as do the current
+        // Activity and its immediate parent. Never pause past the budget.
+        if matches!(self.handoff, Handoff::Visiting { .. })
+            && self.ancestors.len() + 2 >= crate::android::display::MAX_WINDOWS
+        {
+            return Ok(START_ABORTED);
+        }
+        self.free_token()?;
+        self.pause(false)?;
+        // r1 finishes a noHistory Activity once another one covers it.
+        let vanishes = self.leaves_no_history();
+        self.push_above(launch, request)?;
+        if vanishes {
+            self.finish_covered(self.handoff.node(), 0, None);
+        }
+        Ok(0)
+    }
+
+    fn push_above(
+        &mut self,
+        launch: Box<LaunchActivity>,
+        request: Option<i32>,
+    ) -> Result<(), Refusal> {
+        let parent = self.handoff.node();
+        let child = self.free_token()?;
+        if let Handoff::Visiting {
+            parent,
+            launch,
+            request,
+            ..
+        } = std::mem::take(&mut self.handoff)
+        {
+            self.ancestors.push((parent, launch, request));
+        }
+        self.next_token += 4;
+        self.handoff = Handoff::Pushing {
+            parent,
+            child,
+            launch,
+            request,
+        };
+        Ok(())
+    }
+
+    /// Apply what waited for the transition to end.
+    pub(super) fn settle(&mut self) {
+        self.close_if_asked();
+        self.sweep();
+        while self.settled()
+            && let Some(next) = self.task.deferred.pop_front()
+        {
+            #[cfg(feature = "counter-audit")]
+            eprintln!("activity-authority: applying a deferred request");
+            let applied = match next {
+                Deferred::Start(launch, request) => self.visit(launch, request).map(drop),
+                Deferred::Finish(token, code, data) => self.finish_token(token, code, data),
+            };
+            if let Err(Refusal::Exception(_, reason)) = applied {
+                eprintln!("activity-authority: deferred request refused: {reason}");
+            }
+        }
+    }
+
+    /// Whether `token` is a live Activity under the top one.
+    fn covered(&self, token: u64) -> bool {
+        matches!(self.handoff, Handoff::Visiting { parent, .. } if parent == token)
+            || self.ancestors.iter().any(|(live, ..)| *live == token)
+    }
+
+    /// `ActivityRecord.finishIfPossible` for one that is not on top. Its
+    /// result goes to whoever opened it, which receives it when it resumes.
+    fn finish_covered(&mut self, token: u64, code: i32, data: Option<Box<Intent>>) {
+        if self.task.finishing.contains(&token) {
+            return;
+        }
+        self.task.finishing.push(token);
+        let at = (self.ancestors.iter())
+            .position(|(live, ..)| *live == token)
+            .unwrap_or(self.ancestors.len());
+        if let Some((caller, _, request)) = at.checked_sub(1).map(|i| &mut self.ancestors[i])
+            && let Some(request) = request.take()
+        {
+            let result = ActivityResult {
+                who: None,
+                request,
+                code,
+                data,
+            };
+            self.task.results.push((*caller, result));
+        }
+    }
+
+    /// Destroy the covered callers that finished.
+    fn sweep(&mut self) {
+        while matches!(
+            self.handoff,
+            Handoff::Visiting {
+                phase: Visit::Stopped,
+                ..
+            }
+        ) && let Some(token) = self.task.finishing.pop()
+        {
+            if let Handoff::Visiting { parent, child, .. } = self.handoff
+                && parent == token
+            {
+                self.restore_caller(child);
+            } else if let Some(at) = self.ancestors.iter().position(|(live, ..)| *live == token) {
+                self.ancestors.remove(at);
+            } else {
+                continue;
+            }
+            self.task.retired.push(token);
+            let token = Token::Node(token);
+            if (self.schedule(&[Item::Destroy {
+                token,
+                finished: true,
+            }]))
+            .is_err()
+            {
+                return;
+            }
+        }
     }
 
     /// The host asked the session to end and the last Activity is leaving.
@@ -318,7 +485,19 @@ impl<A: App> ActivityAuthority<'_, A> {
     ) -> Result<Destination, Refusal> {
         let caller = self.launch_caller(request)?;
         let bind = &self.start.bind;
-        let (mut intent, data) = Intent::read_activity(request).map_err(malformed)?;
+        let mut intent = match Intent::read_activity(request) {
+            // Fields that only another application could consume.
+            Err(error) if error.kind() == io::ErrorKind::Unsupported => {
+                return Ok(Destination::Unresolved(START_INTENT_NOT_RESOLVED));
+            }
+            intent => intent.map_err(malformed)?,
+        };
+        // An own component receives the data like any other extra.
+        let data = if intent.component.is_none() {
+            intent.uri.take().map(|(_, uri)| uri)
+        } else {
+            None
+        };
         if data.is_some() && !self.window_drawn {
             // Nobody asked for another application before the first frame.
             return Err(unanswered("external Activity before the first frame"));
@@ -338,11 +517,23 @@ impl<A: App> ActivityAuthority<'_, A> {
                 call.objects.len()
             );
         }
-        if request.nullable_string().map_err(malformed)?.is_some() {
+        // Intent.resolveTypeIfNeeded: its own type, or what the provider of a
+        // content URI answered to the caller.
+        let resolved = request.nullable_string().map_err(malformed)?;
+        let content = |uri: &String| uri.starts_with("content:");
+        let provided = intent.component.is_none()
+            && intent.mime_type.is_none()
+            && data.as_ref().is_some_and(content);
+        if resolved != intent.mime_type && !provided {
             return Err(denied());
         }
         let result_to = request.position();
-        self.activity(request)?;
+        match request.nullable_local_binder().map_err(malformed)? {
+            Some(node) if node == self.handoff.node() || self.covered(node) => (),
+            _ => {
+                return Err(Refusal::Exception(EX_SECURITY, "unknown activity".into()));
+            }
+        }
         let who = request.nullable_string().map_err(malformed)?;
         let asks = intent.action.as_deref() == Some(REQUEST_PERMISSIONS)
             && who
@@ -376,7 +567,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         }
         if let Some(url) = data {
             if wanted.is_some() {
-                return Err(unanswered("result from another application"));
+                return Ok(Destination::Unresolved(START_INTENT_NOT_RESOLVED));
             }
             // FLAG_ACTIVITY_NEW_TASK is valid on an external VIEW. It
             // never changes the hosted task or grants access to URI data.
@@ -402,16 +593,26 @@ impl<A: App> ActivityAuthority<'_, A> {
                     ..Default::default()
                 })
             {
-                return Err(denied());
+                return Ok(Destination::Unresolved(START_INTENT_NOT_RESOLVED));
             }
             return Ok(Destination::Web(url));
         }
+        if let Some(asked) = intent.host_request() {
+            return Ok(Destination::Host(asked, wanted));
+        }
+        if intent.clip.is_some() {
+            // Relaying it would drop content without telling the app.
+            return Ok(Destination::Unresolved(START_INTENT_NOT_RESOLVED));
+        }
         let extras = intent.extras.take();
-        let (package, class) = intent.component.take().ok_or_else(denied)?;
+        let Some((package, class)) = intent.component.take() else {
+            return Ok(Destination::Unresolved(START_INTENT_NOT_RESOLVED));
+        };
+        if package != bind.package_name {
+            return Ok(Destination::Unresolved(START_CLASS_NOT_FOUND));
+        }
         let first = &self.start.launch;
-        if package != bind.package_name
-            || first.info.component.item.name.as_ref() == Some(&class)
-            || first.info.target_activity.as_ref() == Some(&class)
+        if first.info.target_activity.as_ref() == Some(&class)
             || intent.package.as_ref().is_some_and(|name| *name != package)
             || intent.extended_flags != 0
             || intent.content_user_hint != -2
@@ -482,14 +683,17 @@ impl<A: App> ActivityAuthority<'_, A> {
         if call.objects != [request.position()] {
             return Err(denied());
         }
-        self.activity(request)?;
+        let token = (request.nullable_local_binder().map_err(malformed)?).ok_or_else(denied)?;
         let code = request.i32().map_err(malformed)?;
         let data = match request.i32().map_err(malformed)? {
             0 => None,
-            1 => match Intent::read_activity(request).map_err(malformed)? {
-                (intent, None) => Some(Box::new(intent)),
-                _ => return Err(unanswered("result with a data URI")),
-            },
+            1 => {
+                let intent = Intent::read_activity(request).map_err(malformed)?;
+                if intent.clip.is_some() {
+                    return Err(unanswered("result with clip data"));
+                }
+                Some(Box::new(intent))
+            }
             _ => return Err(malformed(io::ErrorKind::InvalidData.into())),
         };
         // finishTask: DONT_FINISH_TASK_WITH_ACTIVITY.
@@ -497,57 +701,198 @@ impl<A: App> ActivityAuthority<'_, A> {
             return Err(denied());
         }
         finish(request)?;
-        if let Handoff::Visiting { phase, request, .. } = &mut self.handoff {
-            if self.state != State::Resumed || *phase != Visit::Stopped {
-                return Err(denied());
+        self.finish_token(token, code, data)
+    }
+
+    /// `ActivityClientController.finishActivityAffinity`: this Activity and
+    /// every one below it. The private task has a single affinity.
+    pub(super) fn finish_affinity(
+        &mut self,
+        call: &Call<'_>,
+        request: &mut Reader<'_>,
+    ) -> Result<(), Refusal> {
+        if call.objects != [request.position()] {
+            return Err(denied());
+        }
+        let token = (request.nullable_local_binder().map_err(malformed)?).ok_or_else(denied)?;
+        finish(request)?;
+        let mut below: Vec<u64> = self.ancestors.iter().map(|(live, ..)| *live).collect();
+        if let Handoff::Visiting { parent, .. } = self.handoff {
+            below.push(parent);
+        }
+        if let Some(at) = below.iter().position(|live| *live == token) {
+            below.truncate(at);
+        } else if token != self.handoff.node() {
+            return Ok(());
+        }
+        for live in below {
+            self.finish_covered(live, 0, None);
+        }
+        self.sweep();
+        self.finish_token(token, 0, None)
+    }
+
+    /// One that is gone, or already leaving, has nothing else to do. r1
+    /// answers that it finished.
+    fn finish_token(
+        &mut self,
+        token: u64,
+        code: i32,
+        data: Option<Box<Intent>>,
+    ) -> Result<(), Refusal> {
+        if self.closing() {
+            return Ok(());
+        }
+        let resumed = self.state == State::Resumed;
+        let idle = self.task.deferred.is_empty();
+        let top = self.handoff.node() == token;
+        let covered = self.covered(token);
+        match &mut self.handoff {
+            Handoff::Requested {
+                finishing, launch, ..
+            } if token == ACTIVITY_TOKEN => {
+                if !*finishing {
+                    launch.intent.inherit_reset(&self.start.launch.intent);
+                    *finishing = true;
+                }
             }
-            // ActivityRecord.finishActivityResults. Without a request there
-            // is no resultTo and the result is dropped.
-            *phase = Visit::Returning(request.map(|request| ActivityResult {
-                who: None,
+            Handoff::Pushing { parent, .. } if *parent == token => {
+                self.finish_covered(token, code, data);
+            }
+            Handoff::Covering { .. } if token == ACTIVITY_TOKEN => {
+                self.finish_covered(token, code, data);
+            }
+            Handoff::Visiting {
+                child,
+                phase,
                 request,
-                code,
-                data,
-            }));
-            return self.pause(true);
+                ..
+            } if *child == token && *phase == Visit::Stopped && resumed && idle => {
+                // ActivityRecord.finishActivityResults. Without a request there
+                // is no resultTo and the result is dropped.
+                *phase = Visit::Returning(request.map(|request| ActivityResult {
+                    who: None,
+                    request,
+                    code,
+                    data,
+                }));
+                return self.pause(true);
+            }
+            Handoff::Initial | Handoff::Complete(_) if top && resumed && idle => {
+                self.task.leaving = Leaving::Pausing;
+                return self.pause(true);
+            }
+            _ if covered => {
+                self.finish_covered(token, code, data);
+                self.sweep();
+            }
+            _ if top && resumed => {
+                let known =
+                    |item: &Deferred| matches!(item, Deferred::Finish(t, ..) if *t == token);
+                if !self.task.deferred.iter().any(known) {
+                    (self.task.deferred).push_back(Deferred::Finish(token, code, data));
+                }
+            }
+            _ => {}
         }
-        let Handoff::Requested {
-            finishing, launch, ..
-        } = &mut self.handoff
-        else {
-            return Err(denied());
-        };
-        if *finishing {
-            return Err(denied());
-        }
-        launch.intent.inherit_reset(&self.start.launch.intent);
-        *finishing = true;
         Ok(())
     }
 
-    fn transfer(&mut self, change: WindowChange, old: u64, new: u64) -> Result<(), Refusal> {
-        self.app
-            .change_activity(change, self.window.as_ref(), old, new)
-            .map_err(|e| {
-                self.state = State::Lost;
-                Refusal::Exception(EX_ILLEGAL_STATE, format!("window transfer: {e}"))
-            })?;
-        self.window_drawn = false;
+    /// The last Activity paused to finish. Either something it opened takes
+    /// its place or the session ends through the host window.
+    fn leave(&mut self) -> Result<(), Refusal> {
+        while let Some(next) = self.task.deferred.pop_front() {
+            let Deferred::Start(launch, _) = next else {
+                continue;
+            };
+            self.task.leaving = Leaving::No;
+            if !self.window_drawn && matches!(self.handoff, Handoff::Initial) {
+                self.handoff = Handoff::Requested {
+                    launch,
+                    finishing: true,
+                    request: None,
+                };
+                return self.paused();
+            }
+            let token = self.handoff.node();
+            self.push_above(launch, None)?;
+            self.finish_covered(token, 0, None);
+            return self.push_activity();
+        }
+        if !self.closing()
+            && let Some(actions) = &mut self.start.actions
+            && matches!(actions.close(), Ok(true))
+        {
+            self.task.leaving = Leaving::Closing;
+            return Ok(());
+        }
+        self.task.leaving = Leaving::No;
+        self.destroy_last()
+    }
+
+    fn destroy_last(&mut self) -> Result<(), Refusal> {
+        self.state = State::Destroying;
+        self.schedule(&[Item::Destroy {
+            token: self.token(),
+            finished: true,
+        }])
+    }
+
+    /// The host closed the window. The last Activity may be paused already.
+    pub(super) fn finish_paused(&mut self) -> Option<Result<(), Refusal>> {
+        match self.task.leaving {
+            Leaving::No => None,
+            Leaving::Pausing => Some(Ok(())),
+            Leaving::Closing => {
+                self.task.leaving = Leaving::No;
+                Some(self.destroy_last())
+            }
+        }
+    }
+
+    /// Whether the window changed. A dialog or a queued frame can hold it
+    /// for a moment, except when there is no window to wait for.
+    fn transfer(&mut self, change: WindowChange, old: u64, new: u64) -> Result<bool, Refusal> {
+        const ATTEMPTS: u8 = 8;
+        let changed = (self.app).change_activity(change, self.window.as_ref(), old, new);
         self.window_presented = false;
-        Ok(())
+        match changed {
+            Ok(()) => {
+                self.task.waiting = 0;
+                self.window_drawn = false;
+                Ok(true)
+            }
+            Err(error)
+                if error.kind() == io::ErrorKind::ResourceBusy
+                    && change != WindowChange::Replace
+                    && self.task.waiting < ATTEMPTS =>
+            {
+                self.task.waiting += 1;
+                Ok(false)
+            }
+            Err(error) => {
+                self.state = State::Lost;
+                let reason = format!("window transfer: {error}");
+                Err(Refusal::Exception(EX_ILLEGAL_STATE, reason))
+            }
+        }
     }
 
     fn push_activity(&mut self) -> Result<(), Refusal> {
+        let Handoff::Pushing { parent, child, .. } = self.handoff else {
+            unreachable!()
+        };
+        if !self.transfer(WindowChange::Push, parent, child)? {
+            return Ok(());
+        }
         let Handoff::Pushing {
-            parent,
-            child,
             mut launch,
             request,
+            ..
         } = std::mem::take(&mut self.handoff)
         else {
             unreachable!()
         };
-        self.transfer(WindowChange::Push, parent, child)?;
         std::mem::swap(&mut self.start.launch, &mut launch);
         self.handoff = Handoff::Visiting {
             parent,
@@ -559,6 +904,26 @@ impl<A: App> ActivityAuthority<'_, A> {
         self.launch()
     }
 
+    /// Close the last Activity that a transition was still changing when
+    /// the host closed the window.
+    pub(super) fn close_if_asked(&mut self) {
+        if self.task.close
+            && self.state == State::Resumed
+            && !self.in_between()
+            && self.finish().is_err()
+        {
+            self.state = State::Lost;
+        }
+    }
+
+    /// Two Activities change places and neither can be closed alone.
+    pub(super) fn in_between(&self) -> bool {
+        matches!(
+            self.handoff,
+            Handoff::Restoring { .. } | Handoff::AwaitingResume | Handoff::Retiring
+        )
+    }
+
     /// The compositor put the paused Activity on screen, so the one it
     /// opened can cover it. A frame queued meanwhile refuses the change and
     /// the compositor reports again when the window settles.
@@ -566,6 +931,12 @@ impl<A: App> ActivityAuthority<'_, A> {
         const ATTEMPTS: u8 = 8;
         if self.state != State::Pausing || !self.window_presented {
             return Ok(());
+        }
+        if self.task.waiting > 0 {
+            return match &self.handoff {
+                Handoff::Pushing { .. } => self.push_activity(),
+                _ => self.pop_activity(),
+            };
         }
         let child = self.free_token()?;
         let Handoff::Covering { attempts, .. } = &mut self.handoff else {
@@ -664,21 +1035,20 @@ impl<A: App> ActivityAuthority<'_, A> {
             return false;
         }
         *phase = Visit::Stopped;
+        self.settle();
         true
     }
 
     fn pop_activity(&mut self) -> Result<(), Refusal> {
-        let Handoff::Visiting {
-            parent,
-            child,
-            launch,
-            phase,
-            ..
-        } = std::mem::take(&mut self.handoff)
-        else {
+        let Handoff::Visiting { parent, child, .. } = self.handoff else {
             unreachable!()
         };
-        self.transfer(WindowChange::Pop, child, parent)?;
+        if !self.transfer(WindowChange::Pop, child, parent)? {
+            return Ok(());
+        }
+        let Handoff::Visiting { launch, phase, .. } = std::mem::take(&mut self.handoff) else {
+            unreachable!()
+        };
         let sequence = self.start.launch.override_config.seq;
         self.start.launch = *launch;
         self.handoff = Handoff::Restoring {
@@ -692,6 +1062,15 @@ impl<A: App> ActivityAuthority<'_, A> {
         let token = Token::Node(parent);
         let mut items = Vec::from_iter(self.reconfigure(sequence));
         // The result precedes the resume, as in resumeTopActivity.
+        let (due, kept) = std::mem::take(&mut self.task.results)
+            .into_iter()
+            .partition(|(caller, _)| *caller == parent);
+        self.task.results = kept;
+        let due: Vec<_> = due;
+        items.extend(
+            due.into_iter()
+                .map(|(_, result)| Item::Result { token, result }),
+        );
         if let Visit::Returning(Some(result)) = phase {
             items.push(Item::Result { token, result });
         }
@@ -712,6 +1091,12 @@ impl<A: App> ActivityAuthority<'_, A> {
     }
 
     pub(super) fn paused(&mut self) -> Result<(), Refusal> {
+        #[cfg(feature = "counter-audit")]
+        eprintln!(
+            "activity-authority: paused {:?}, {}",
+            self.state,
+            self.handoff.name()
+        );
         if self.state != State::Pausing {
             return Err(out_of_order(self.state));
         }
@@ -747,11 +1132,10 @@ impl<A: App> ActivityAuthority<'_, A> {
             self.start.launch = *launch;
             return self.launch();
         }
-        self.state = State::Destroying;
-        self.schedule(&[Item::Destroy {
-            token: self.token(),
-            finished: true,
-        }])
+        if self.task.leaving != Leaving::No {
+            return self.leave();
+        }
+        self.destroy_last()
     }
 
     pub(super) fn resumed(&mut self, call: &Call<'_>, request: &mut Reader<'_>) -> bool {
@@ -813,6 +1197,10 @@ impl<A: App> ActivityAuthority<'_, A> {
         if !request.is_empty() {
             return false;
         }
+        if let Some(at) = self.task.retired.iter().position(|gone| *gone == node) {
+            self.task.retired.swap_remove(at);
+            return true;
+        }
         if let Handoff::Restoring {
             parent,
             child,
@@ -821,6 +1209,7 @@ impl<A: App> ActivityAuthority<'_, A> {
             && node == child
         {
             self.restore_caller(parent);
+            self.settle();
             return true;
         }
         if let Handoff::Visiting { parent, child, .. } = self.handoff
@@ -836,11 +1225,12 @@ impl<A: App> ActivityAuthority<'_, A> {
                 .is_ok();
         }
         if matches!(self.handoff, Handoff::Retiring) && node == ACTIVITY_TOKEN {
-            self.handoff = Handoff::Complete;
+            self.handoff = Handoff::Complete(NEXT);
+            self.settle();
             return true;
         }
         if node != self.handoff.node()
-            || !matches!(self.handoff, Handoff::Initial | Handoff::Complete)
+            || !matches!(self.handoff, Handoff::Initial | Handoff::Complete(_))
             || self.state != State::Destroying
             || !self
                 .drain

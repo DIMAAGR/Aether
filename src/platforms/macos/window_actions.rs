@@ -3,17 +3,46 @@
 #[cfg(feature = "keystore")]
 use std::time::Duration;
 use std::{
+    ffi::OsStr,
     io,
     os::{
         fd::{AsFd, BorrowedFd},
-        unix::net::UnixDatagram,
+        unix::{ffi::OsStrExt, net::UnixDatagram},
     },
+    path::PathBuf,
 };
+
+/// The panel that is up. Its answer is the only thing left to read.
+#[derive(Clone, Copy, PartialEq)]
+enum Sheet {
+    Language,
+    Document,
+}
+
+/// What a file panel offers.
+pub(crate) enum Panel<'a> {
+    /// Choose an existing file of one of these MIME types.
+    Open(&'a [String]),
+    /// Choose where a file of this type goes, with a suggested name.
+    Save(&'a str, &'a str),
+}
+
+pub(crate) enum Choice {
+    /// `u16::MAX` when the user cancelled.
+    Language(u16),
+    Document(Option<PathBuf>),
+}
 
 pub(crate) struct WindowActions {
     socket: Option<UnixDatagram>,
-    choosing: bool,
+    sheet: Option<Sheet>,
 }
+
+const MAX_TEXT: usize = 4095;
+/// A piece of a share: `net.local.dgram.maxdgram` is 2048.
+const MAX_PIECE: usize = 2000;
+/// What fits in a share, sent in pieces.
+const MAX_SHARE: usize = 256 * 1024;
 
 impl WindowActions {
     #[cfg(feature = "keystore")]
@@ -24,7 +53,7 @@ impl WindowActions {
         Ok((
             Self {
                 socket: Some(owner),
-                choosing: false,
+                sheet: None,
             },
             window,
         ))
@@ -42,6 +71,11 @@ impl WindowActions {
         self.request(4, "")
     }
 
+    /// Ask the window to close as if the user had closed it.
+    pub(crate) fn close(&mut self) -> io::Result<bool> {
+        self.request(6, "")
+    }
+
     pub(crate) fn choose_language(
         &mut self,
         selected: usize,
@@ -55,44 +89,85 @@ impl WindowActions {
         {
             return Ok(false);
         }
-        self.choosing = self.request(5, &format!("{selected}\n{}", languages.join("\n")))?;
-        Ok(self.choosing)
+        let shown = self.request(5, &format!("{selected}\n{}", languages.join("\n")))?;
+        self.sheet = shown.then_some(Sheet::Language);
+        Ok(shown)
+    }
+
+    /// Offer `text` to the applications of the Mac. The user picks one, or none.
+    pub(crate) fn share(&mut self, text: &str) -> io::Result<bool> {
+        if text.is_empty() || text.len() > MAX_SHARE || text.contains('\0') {
+            return Ok(false);
+        }
+        let mut rest = text;
+        while rest.len() > MAX_PIECE {
+            let at = (0..=MAX_PIECE)
+                .rev()
+                .find(|at| rest.is_char_boundary(*at))
+                .unwrap_or(0);
+            if !self.request(10, &rest[..at])? {
+                return Ok(false);
+            }
+            rest = &rest[at..];
+        }
+        self.request(7, rest)
+    }
+
+    /// Put a file panel over the window. The answer comes as a selection.
+    pub(crate) fn choose_document(&mut self, panel: Panel<'_>) -> io::Result<bool> {
+        let (kind, text) = match panel {
+            Panel::Open(types) => (8, types.join("\n")),
+            Panel::Save(kind, name) => (9, format!("{kind}\n{}", name.replace(['\n', '/'], " "))),
+        };
+        let shown = self.request(kind, &text)?;
+        self.sheet = shown.then_some(Sheet::Document);
+        Ok(shown)
     }
 
     pub(crate) fn pending(&self) -> Option<BorrowedFd<'_>> {
         self.socket
             .as_ref()
-            .filter(|_| self.choosing)
+            .filter(|_| self.sheet.is_some())
             .map(AsFd::as_fd)
     }
 
-    // Only the sheet completion writes a two-byte index. No second
-    // synchronous action can consume this reply while the sheet is up.
-    pub(crate) fn selection(&mut self) -> io::Result<Option<u16>> {
-        if !self.choosing {
+    // Only the sheet completion writes this answer: a two-byte index, or a
+    // byte 1 before the path of the file. No second synchronous action can
+    // consume it while the sheet is up.
+    pub(crate) fn selection(&mut self) -> io::Result<Option<Choice>> {
+        let Some(sheet) = self.sheet.take() else {
             return Ok(None);
-        }
+        };
         let socket = self.socket.take().ok_or(io::ErrorKind::BrokenPipe)?;
-        self.choosing = false;
         socket.set_nonblocking(true)?;
-        let mut bytes = [0; 3];
+        let mut bytes = [0; 1026];
         let choice = match socket.recv(&mut bytes) {
-            Ok(2) => Some(u16::from_be_bytes([bytes[0], bytes[1]])),
+            Ok(2) if sheet == Sheet::Language => {
+                Some(Choice::Language(u16::from_be_bytes([bytes[0], bytes[1]])))
+            }
+            Ok(1) if sheet == Sheet::Document && bytes[0] == 0 => Some(Choice::Document(None)),
+            Ok(size @ 3..=1025) if sheet == Sheet::Document && bytes[..2] == [1, b'/'] => {
+                let path = OsStr::from_bytes(&bytes[1..size]);
+                Some(Choice::Document(Some(path.into())))
+            }
             Err(e) if e.kind() == io::ErrorKind::WouldBlock => None,
             Err(e) => return Err(e),
             _ => return Err(io::ErrorKind::InvalidData.into()),
         };
         socket.set_nonblocking(false)?;
-        self.choosing = choice.is_none();
+        self.sheet = choice.is_none().then_some(sheet);
         self.socket = Some(socket);
         Ok(choice)
     }
 
     fn request(&mut self, kind: u8, text: &str) -> io::Result<bool> {
-        if (kind != 4 && text.is_empty()) || text.len() > 4095 || text.contains('\0') {
+        if (!matches!(kind, 4 | 6) && text.is_empty())
+            || text.len() > MAX_TEXT
+            || text.contains('\0')
+        {
             return Ok(false);
         }
-        if self.choosing {
+        if self.sheet.is_some() {
             return Ok(false);
         }
         // Revoke on timeout or malformed reply. Never reuse a late receipt.
@@ -130,11 +205,66 @@ mod tests {
             assert_eq!(&buf[..size], b"\x051\npt-BR\nen");
             assert!(actions.pending().is_some());
             assert!(!actions.open_web("test")?);
-            assert_eq!(actions.selection()?, None);
+            assert!(actions.selection()?.is_none());
             window.send(&choice.to_be_bytes())?;
-            assert_eq!(actions.selection()?, Some(choice));
+            assert!(matches!(actions.selection()?, Some(Choice::Language(n)) if n == choice));
             assert!(actions.pending().is_none());
         }
+        Ok(())
+    }
+
+    #[test]
+    fn a_file_panel_answers_once_with_an_absolute_path_or_nothing() -> io::Result<()> {
+        let types = ["text/plain".into(), "image/*".into()];
+        for (answer, expected) in [
+            (&b"\x00"[..], Some(None)),
+            (b"\x01/tmp/a b.txt", Some(Some("/tmp/a b.txt"))),
+            (b"\x01relative", None),
+            (b"\x00\x01", None),
+        ] {
+            let (mut actions, window) = WindowActions::pair()?;
+            window.send(&[1])?;
+            assert!(actions.choose_document(Panel::Open(&types))?);
+            let mut buf = [0; 64];
+            let size = window.recv(&mut buf)?;
+            assert_eq!(&buf[..size], b"\x08text/plain\nimage/*");
+            window.send(answer)?;
+            match (actions.selection(), expected) {
+                (Ok(Some(Choice::Document(path))), Some(expected)) => {
+                    assert_eq!(path, expected.map(PathBuf::from));
+                    assert!(actions.pending().is_none());
+                }
+                (Err(_), None) => assert!(!actions.toast("revoked", false)?),
+                _ => panic!("{answer:?}"),
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_long_share_arrives_whole_and_in_order() -> io::Result<()> {
+        let (mut actions, window) = WindowActions::pair()?;
+        let text = "ação ".repeat(1500);
+        let mut whole = Vec::new();
+        std::thread::scope(|scope| -> io::Result<()> {
+            let peer = scope.spawn(|| -> io::Result<Vec<u8>> {
+                let mut bytes = [0; 4097];
+                loop {
+                    let size = window.recv(&mut bytes)?;
+                    whole.extend_from_slice(&bytes[1..size]);
+                    window.send(&[1])?;
+                    if bytes[0] == 7 {
+                        return Ok(whole);
+                    }
+                    assert_eq!(bytes[0], 10);
+                }
+            });
+            assert!(actions.share(&text)?);
+            assert_eq!(peer.join().unwrap()?, text.as_bytes());
+            Ok(())
+        })?;
+        assert!(!actions.share(&"x".repeat(MAX_SHARE + 1))?);
+        assert!(!actions.share("")?);
         Ok(())
     }
 

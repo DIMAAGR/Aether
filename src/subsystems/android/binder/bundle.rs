@@ -25,6 +25,7 @@ const VAL_PARCELABLE: i32 = 4;
 const VAL_LONG: i32 = 6;
 const VAL_FLOAT: i32 = 7;
 const VAL_BOOLEAN: i32 = 9;
+const VAL_CHARSEQUENCE: i32 = 10;
 pub(crate) const MAX_ENTRIES: i32 = 64;
 
 fn invalid() -> io::Error {
@@ -40,6 +41,29 @@ pub(crate) enum Value {
     Long(i64),
     Float(f32),
     Boolean(bool),
+}
+
+/// A value of the extras of an intent for the system.
+#[derive(Debug, PartialEq)]
+pub(crate) enum Extra<'a> {
+    Text(String),
+    Strings(Vec<String>),
+    Parcelable(&'a [u8]),
+    /// Skipped, but known to be there.
+    Other,
+}
+
+/// `TextUtils.writeToParcel` without spans.
+pub(crate) fn text(reader: &mut Reader<'_>) -> io::Result<Option<String>> {
+    let kind = reader.i32()?;
+    if !matches!(kind, 0 | 1) {
+        return Err(invalid());
+    }
+    let value = reader.string8()?;
+    if kind == 0 && value.is_some() && reader.i32()? != 0 {
+        return Err(ErrorKind::Unsupported.into());
+    }
+    Ok(value)
 }
 
 /// Bound the outer Java Bundle without instantiating its entries. Callers
@@ -86,6 +110,51 @@ impl PrivateExtras {
             return Err(invalid());
         }
         Ok(Some(Self(data.into())))
+    }
+
+    /// The entries that an intent for the system may carry. A value without a
+    /// known length ends the read with an error, never a guess.
+    pub(crate) fn entries(&self) -> io::Result<Vec<(String, Extra<'_>)>> {
+        if self.0.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut body = Reader::new(&self.0);
+        let count = body.i32()?;
+        if !(0..=MAX_ENTRIES).contains(&count) {
+            return Err(invalid());
+        }
+        (0..count)
+            .map(|_| {
+                let key = body.string()?;
+                let value = match body.i32()? {
+                    VAL_NULL => Extra::Other,
+                    VAL_STRING => body.nullable_string()?.map_or(Extra::Other, Extra::Text),
+                    VAL_CHARSEQUENCE => text(&mut body)?.map_or(Extra::Other, Extra::Text),
+                    VAL_INTEGER | VAL_FLOAT | VAL_BOOLEAN => {
+                        body.i32()?;
+                        Extra::Other
+                    }
+                    VAL_LONG => {
+                        body.i64()?;
+                        Extra::Other
+                    }
+                    VAL_STRINGARRAY => {
+                        let count = body.i32()?;
+                        if !(0..=MAX_ENTRIES).contains(&count) {
+                            return Err(invalid());
+                        }
+                        let strings = (0..count).map(|_| body.string());
+                        Extra::Strings(strings.collect::<io::Result<_>>()?)
+                    }
+                    VAL_PARCELABLE => {
+                        let length = usize::try_from(body.i32()?).map_err(|_| invalid())?;
+                        Extra::Parcelable(body.take(length)?)
+                    }
+                    _ => return Err(ErrorKind::Unsupported.into()),
+                };
+                Ok((key, value))
+            })
+            .collect()
     }
 
     /// The String[] under `key`, when the Bundle holds nothing else but,

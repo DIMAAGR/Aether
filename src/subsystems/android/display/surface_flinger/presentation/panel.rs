@@ -5,9 +5,11 @@ use super::*;
 pub(super) const TAG: i64 = 1 << 62;
 const MODAL_BIT: i64 = 1 << 61;
 pub(super) type Geometry = (scene::LayerId, [f32; 4]);
-/// Windows without focus drawn over the base and its modal: two selection
-/// handles, their toolbar and one more. The wire names each slot from one.
-pub(super) const SLOTS: usize = 4;
+/// Windows drawn over the base and its modal: two selection handles, their
+/// toolbar and one more, or dialogs opened over another dialog. The wire
+/// names each slot from one, and the scale of a slot carries one plus the
+/// amount by which it darkens what is below.
+pub(super) const SLOTS: usize = 6;
 const SLOT_SHIFT: u32 = 56;
 
 pub(super) struct Overlay {
@@ -59,6 +61,8 @@ pub(in crate::subsystems::android::display::surface_flinger) struct Panel {
     overlays: [Option<Geometry>; SLOTS],
     /// Withdrawn from its slot, still drawn until the receipt.
     leaving: Option<scene::LayerId>,
+    /// The overlays that a receipt confirmed on screen.
+    revealed: std::collections::BTreeSet<scene::LayerId>,
     /// The last turn went to an overlay. A waiting base frame goes next.
     yielded: bool,
 }
@@ -95,7 +99,25 @@ impl Panel {
         self.modal_base.is_some() && self.active.is_some()
     }
 
+    /// The dialog drawn as the modal, given all of them front to back. The
+    /// one already there stays. The others keep the slot they were given.
+    pub(super) fn anchor(&self, stack: &[scene::LayerId]) -> Option<scene::LayerId> {
+        if let Some((active, _)) = self.active
+            && stack.contains(&active)
+        {
+            return Some(active);
+        }
+        let slotted = |id: &scene::LayerId| self.overlays.iter().flatten().any(|(at, _)| at == id);
+        if self.active.is_none() && stack.iter().any(slotted) {
+            return None;
+        }
+        stack.iter().rfind(|id| !slotted(id)).copied()
+    }
+
     pub(super) fn accepts_input(&self, target: Option<scene::LayerId>) -> bool {
+        if target.is_some_and(|id| self.revealed.contains(&id)) {
+            return true;
+        }
         if !self.modal() {
             return target.is_none() && !self.flight.is_some_and(|(wire, _)| wire & MODAL_BIT != 0);
         }
@@ -121,6 +143,7 @@ impl Panel {
         self.modal_base = None;
         self.displayed = None;
         self.overlays = Default::default();
+        self.revealed.clear();
         self.leaving = None;
     }
 
@@ -149,6 +172,9 @@ impl Panel {
             self.overlays.iter().position(gone)
         {
             self.leaving = self.overlays[slot].take().map(|(id, _)| id);
+            if let Some(id) = &self.leaving {
+                self.revealed.remove(id);
+            }
             (slot, None, None, [0; 2])
         } else {
             let mut step = None;
@@ -166,10 +192,12 @@ impl Panel {
                     };
                     let (w, h) = (f.width, f.height);
                     if f.buffer >> 32 != u64::from(producer)
-                        || f.format != 1
+                        || !matches!(f.format, 1 | 2)
                         || f.dataspace != 0
-                        || !(1..=bounds[0]).contains(&w)
-                        || !(1..=bounds[1]).contains(&h)
+                        // The shadow of a dialog may reach past the display.
+                        || !(1..=bounds[0] * 2).contains(&w)
+                        || !(1..=bounds[1] * 2).contains(&h)
+                        || i64::from(f.stride) * i64::from(h) * 4 > scene::MAX_MODAL_BYTES
                         || f.stride != (w + 3) & !3
                         || f.crop != [0; 4]
                         || f.destination != [0, 0, w, h]
@@ -243,6 +271,15 @@ impl Panel {
     ) -> io::Result<Option<scene::LayerId>> {
         let displayed = self.displayed_modal();
         let change = self.take_receipt(receipt)?;
+        if let Some(id) = change
+            && self
+                .overlays
+                .iter()
+                .flatten()
+                .any(|(layer, _)| *layer == id)
+        {
+            self.revealed.insert(id);
+        }
         if let Some(id) = change {
             // A producer can die between submit and display. Never call
             // back into a retired generation.
@@ -290,6 +327,7 @@ impl Panel {
         let mut base_file = None;
         let mut base_frame = 0;
         let mut dim = 0.;
+        let mut limit = full;
         if let Some((base, darkness)) = modal {
             if self.modal_base.is_some_and(|old| old != base) {
                 return Err(io::ErrorKind::PermissionDenied.into());
@@ -302,6 +340,8 @@ impl Panel {
                 return Ok(false);
             }
             let q = queues.get(&base).ok_or(io::ErrorKind::NotFound)?;
+            // The shadow may reach past the display. Bytes are the limit.
+            limit = [16384; 2];
             let opening = geometry.is_some() && !self.modal();
             (base_frame, base_file) = q.modal_base(producer, opening)?;
             if geometry.is_some() {
@@ -317,12 +357,14 @@ impl Panel {
             let (w, h) = (f.width, f.height);
             if f.buffer >> 32 != u64::from(producer)
                 || (modal.is_some()
-                    && ([w, h] != full
+                    // A dialog that changes size can still owe a frame of the
+                    // one before. The next frame replaces it.
+                    && ((managed_pose && [w, h] != full)
                         || i64::from(f.stride) * i64::from(h) * 4 > scene::MAX_MODAL_BYTES))
-                || f.format != 1
+                || !matches!(f.format, 1 | 2)
                 || f.dataspace != 0
-                || !(1..=full[0]).contains(&w)
-                || !(1..=full[1]).contains(&h)
+                || !(1..=limit[0]).contains(&w)
+                || !(1..=limit[1]).contains(&h)
                 || f.stride != (w + 3) & !3
                 || f.crop != [0; 4]
                 || f.destination != [0, 0, w, h]
@@ -715,7 +757,7 @@ fn overlays_take_one_step_per_receipt_and_leave_only_after_theirs() {
     let old = (id(2), [10., 20., 1., 1.]);
     let moved = (id(2), [-30., 24., 1., 1.]);
     let mut panel = Panel {
-        overlays: [None, Some(old), None, None],
+        overlays: [None, Some(old), None, None, None, None],
         ..Default::default()
     };
     let (mut endpoint, mut peer) = UnixStream::pair().unwrap();

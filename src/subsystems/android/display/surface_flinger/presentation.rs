@@ -142,7 +142,8 @@ fn next_serial(last: u32, frame: i64) -> io::Result<u32> {
 
 impl Queue {
     pub(super) fn withdraw(&mut self) {
-        self.withdrawn_after = self.previous.map(|(_, number)| number);
+        // One that never got on screen has nothing older to keep.
+        self.withdrawn_after = Some(self.previous.map_or(0, |(_, number)| number));
     }
 
     pub(super) fn withdrawn(&self) -> bool {
@@ -1087,7 +1088,11 @@ impl SurfaceFlinger<'_> {
         }
         if events.is_some() && queue.previous.is_some() {
             let idle = queue.frames.is_empty();
-            let overlay = if let Some((top, dialog)) = scene.dialog(window) {
+            let stack = scene.dialogs(window);
+            let layers: Vec<_> = stack.iter().map(|(w, _)| w.layer).collect();
+            let anchor = self.panel.anchor(&layers);
+            let modal = stack.iter().find(|(w, _)| Some(w.layer) == anchor);
+            let overlay = if let Some(&(top, dialog)) = modal {
                 let channel = top
                     .sink
                     .endpoint
@@ -1144,6 +1149,13 @@ impl SurfaceFlinger<'_> {
                     .take(panel::SLOTS)
                     .map(|(w, dialog)| panel::Overlay::pose(w, dialog, factor))
                     .collect();
+                // Dialogs over the modal go under the overlays of the top one.
+                wanted.extend((stack.iter()).filter(|(w, _)| Some(w.layer) != anchor).map(
+                    |&(w, dialog)| {
+                        let (id, [x, y, scale, alpha]) = panel::Overlay::pose(w, dialog, factor);
+                        (id, [x, y, scale + dialog.dim, alpha])
+                    },
+                ));
                 wanted.reverse();
                 if self.panel.update_overlays(
                     (&wanted, full),

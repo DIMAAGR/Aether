@@ -52,11 +52,11 @@ static inline int aether_read_shm(int fd, struct stat *st) {
         !(st->st_mode & S_IFMT) && !st->st_nlink;
 }
 
-// Preserve the original per-buffer byte budget even with surface insets.
+// One full screen with the shadow insets of the highest Material elevation.
 static inline int aether_pixel_size(int w, int h, off_t bytes) {
     if (w <= 0 || h <= 0 || w > 16384 || h > 16384) return 0;
     int64_t count = (int64_t)((w+3)&~3)*h*4;
-    return count <= 12801600 && bytes == ((count + 16383) & ~INT64_C(16383));
+    return count <= INT64_C(16777216) && bytes == ((count + 16383) & ~INT64_C(16383));
 }
 
 static inline int aether_base_size(int fd, int w, int h) {
@@ -141,7 +141,6 @@ static inline int aether_packet(int channel, uint32_t producer, int64_t *number,
             }
             int w = panel->width, h = panel->height;
             if (fd >= 0) {
-                if (frame < AETHER_MODAL_TAG && (w > 1200 || h > 2667)) goto fail;
                 if (!aether_pixel_size(w,h,st.st_size)) goto fail;
             } else if (w || h) goto fail;
         }

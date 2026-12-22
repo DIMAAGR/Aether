@@ -72,7 +72,7 @@ pub(super) enum Error {
 }
 
 /// Mirrors the existing modal mapping limit in frame_reader.h.
-pub(super) const MAX_MODAL_BYTES: i64 = 12_801_600;
+pub(super) const MAX_MODAL_BYTES: i64 = 16 << 20;
 
 /// Projected by the window owner or from the scene's authenticated
 /// attachment. A remote WindowInfo never designates the backing layer.
@@ -459,38 +459,47 @@ impl Scene {
         })
     }
 
+    /// The dialog that owns the input over `main`.
     pub(super) fn dialog(&self, main: &InputWindow) -> Option<(&InputWindow, Dialog)> {
-        if self.windows.len() < 2 {
-            return None;
-        }
-        let base = main.sink.endpoint.channel()?;
-        if self.latched != Some(main.layer)
+        self.dialogs(main).first().copied()
+    }
+
+    /// Every dialog open over `main`, front to back. One that does not
+    /// belong to it hides those below.
+    pub(super) fn dialogs(&self, main: &InputWindow) -> Vec<(&InputWindow, Dialog)> {
+        let Some(base) = main.sink.endpoint.channel() else {
+            return Vec::new();
+        };
+        if self.windows.len() < 2
+            || self.latched != Some(main.layer)
             || base.panel
             || !self.may_submit(main.layer, main.sink.uid, main.sink.pid)
         {
-            return None;
+            return Vec::new();
         }
-        let top = self
-            .windows
+        self.windows
             .iter()
             .take_while(|w| w.layer != main.layer)
-            .find(|w| !w.hidden && w.alpha > 0. && !w.is_overlay())?;
-        let channel = top.sink.endpoint.channel()?;
-        let dialog = channel.dialog?;
-        let same_parent = if base.handles == [0; 3] {
-            channel.handles == [0; 3] && channel.managed_popup.is_none()
-        } else {
-            main.sink.managed_parent_of(&top.sink)
-        };
-        (channel.panel
-            && same_parent
-            && dialog.base == main.layer
-            && channel.package == base.package
-            && top.sink.uid == main.sink.uid
-            && top.sink.pid == main.sink.pid
-            && top.inverse_scale == main.inverse_scale
-            && self.may_submit(top.layer, top.sink.uid, top.sink.pid))
-        .then_some((top, dialog))
+            .filter(|w| !w.hidden && w.alpha > 0. && !w.is_overlay())
+            .map_while(|top| {
+                let channel = top.sink.endpoint.channel()?;
+                let dialog = channel.dialog?;
+                let same_parent = if base.handles == [0; 3] {
+                    channel.handles == [0; 3] && channel.managed_popup.is_none()
+                } else {
+                    main.sink.managed_parent_of(&top.sink)
+                };
+                (channel.panel
+                    && same_parent
+                    && dialog.base == main.layer
+                    && channel.package == base.package
+                    && top.sink.uid == main.sink.uid
+                    && top.sink.pid == main.sink.pid
+                    && top.inverse_scale == main.inverse_scale
+                    && self.may_submit(top.layer, top.sink.uid, top.sink.pid))
+                .then_some((top, dialog))
+            })
+            .collect()
     }
 
     // Window order is front to back. Only the admitted Input panel above

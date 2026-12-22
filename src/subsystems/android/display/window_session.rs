@@ -232,7 +232,9 @@ impl Window {
         let app = windows
             .open_app_window(
                 &self.title,
-                TYPE_BASE_APPLICATION,
+                self.dialog_params
+                    .as_ref()
+                    .map_or(TYPE_BASE_APPLICATION, |attrs| attrs.kind),
                 self.uid,
                 self.pid,
                 self.factor,
@@ -512,18 +514,22 @@ impl<'a, A: App> WindowSessions<'a, A> {
             .iter_mut()
             .find(|p| p.activity_token == Binder::Handle(previous))
             .ok_or(PermissionDenied)?;
-        let mut owned = self
-            .windows
-            .iter_mut()
+        let owner = (process.pid, process.uid);
+        let bases: Vec<usize> = (0..self.windows.len())
             .rev()
-            .filter(|w| (w.pid, w.uid) == (process.pid, process.uid) && !w.is_overlay());
-        let source = owned.next().ok_or(ResourceBusy)?;
+            .filter(|&at| {
+                let window = &self.windows[at];
+                (window.pid, window.uid) == owner && window.dialog.is_none()
+            })
+            .collect();
+        let &source = bases.first().ok_or(ResourceBusy)?;
+        let session = self.windows[source].session;
         let target = if returning {
-            let parent = owned.next().ok_or(ResourceBusy)?;
-            if parent.background != Some(next)
-                || parent.session != source.session
-                || parent.connection.broken()
-                || parent.dialog.is_some()
+            let &parent = bases.get(1).ok_or(ResourceBusy)?;
+            let window = &self.windows[parent];
+            if window.background != Some(next)
+                || window.session != session
+                || window.connection.broken()
             {
                 return Err(PermissionDenied.into());
             }
@@ -531,13 +537,37 @@ impl<'a, A: App> WindowSessions<'a, A> {
         } else {
             None
         };
-        let layer = source.app.surface;
-        if owned
-            .any(|w| w.background.is_none() || w.dialog.is_some() || w.session != source.session)
-            || source.background.is_some()
-            || !source.shown
-            || source.dialog.is_some()
-            || compositor.presented_base != Some(layer)
+        let below = &bases[1..];
+        if below
+            .iter()
+            .any(|&at| self.windows[at].background.is_none() || self.windows[at].session != session)
+            || self.windows[source].background.is_some()
+            || !self.windows[source].shown
+        {
+            self.windows[source].announced = false;
+            return Err(ResourceBusy.into());
+        }
+        let (layer, app) = (self.windows[source].app.surface, self.windows[source].app);
+        // r1 keeps the dialogs of a covered Activity and hides them with it.
+        // The presenter withdraws the modal first, so the caller asks again.
+        let belongs = |w: &Window, base| {
+            !w.is_overlay() && w.dialog.is_some_and(|dialog| dialog.base == base)
+        };
+        let covers =
+            |w: &Window| (w.pid, w.uid) == owner && w.background.is_none() && belongs(w, layer);
+        if self.windows.iter().any(covers) {
+            for window in self.windows.iter_mut().filter(|w| covers(w)) {
+                if window.shown {
+                    (compositor.windows).hide_base(window.app, compositor.display)?;
+                    window.connection.focus(false)?;
+                }
+                window.background = Some(previous);
+            }
+            // The base holds the focus of the scene until it is covered. Its
+            // Activity is paused, so the app is not told.
+            (compositor.windows).focus_app_window(app, || Ok(()))?;
+        }
+        if compositor.presented_base != Some(layer)
             || compositor.windows.scene().latched != Some(layer)
             || !compositor
                 .windows
@@ -547,13 +577,13 @@ impl<'a, A: App> WindowSessions<'a, A> {
                 .any(|w| w.layer == layer && compositor.windows.permits_input(w))
         {
             // The owner may be waiting to cover it. Report it once more.
-            source.announced = false;
+            self.windows[source].announced = false;
             return Err(ResourceBusy.into());
         }
         if !returning {
             self.app.watch(next)?;
         }
-        let switch = compositor.windows.hide_base(source.app, compositor.display);
+        let switch = compositor.windows.hide_base(app, compositor.display);
         if let Err(e) = switch {
             if !returning {
                 self.app.forget(next, false)?;
@@ -562,18 +592,25 @@ impl<'a, A: App> WindowSessions<'a, A> {
         }
         // After scene commit the watches must follow the committed owners,
         // including on a channel failure. No grant survives a failed focus send.
-        source.background = Some(previous);
+        self.windows[source].background = Some(previous);
         process.activity_token = Binder::Handle(next);
         if let Some(parent) = target {
-            parent.background = None;
-            // ViewRootImpl.setWindowStopped destroys its surface. Keep
-            // polling the same channel, and renew the producer on relayout.
-            parent.layout = None;
-            parent.returning = true;
-            parent.shown = false;
-            parent.announced = false;
+            let base = self.windows[parent].app.surface;
+            for (at, window) in self.windows.iter_mut().enumerate() {
+                if at != parent && !(window.background == Some(next) && belongs(window, base)) {
+                    continue;
+                }
+                window.background = None;
+                // ViewRootImpl.setWindowStopped destroys its surface. Keep
+                // polling the same channel, and renew the producer on relayout.
+                window.layout = None;
+                window.returning = true;
+                window.shown = false;
+                window.waiting = false;
+                window.announced = false;
+            }
         }
-        source.connection.focus(false)
+        self.windows[source].connection.focus(false)
     }
 
     pub(super) fn in_touch_mode(&self) -> bool {
@@ -774,9 +811,12 @@ impl<'a, A: App> WindowSessions<'a, A> {
                     .position(|window| (window.session, window.client) == (session, client))
                 {
                     let window = self.windows.remove(at);
-                    let restore = window
-                        .dialog
-                        .filter(|_| window.shown && !window.is_overlay());
+                    // Only the dialog on top hands the focus over.
+                    let restore = window.dialog.filter(|dialog| {
+                        window.shown
+                            && !window.is_overlay()
+                            && self.holder(dialog.base).is_none_or(|next| next < at)
+                    });
                     let mut parents = vec![window.app.surface];
                     while let Some(i) = self
                         .windows
@@ -789,15 +829,15 @@ impl<'a, A: App> WindowSessions<'a, A> {
                     }
                     self.close(window, compositor.windows, false);
                     if let Some(dialog) = restore
-                        && let Some(parent) = self.windows.iter_mut().find(|w| {
-                            w.app.surface == dialog.base
-                                && compositor.presented_base == Some(dialog.base)
-                                && compositor.windows.scene().latched == Some(dialog.base)
-                                && compositor
-                                    .windows
-                                    .scene()
-                                    .may_submit(dialog.base, w.uid, w.pid)
-                        })
+                        && compositor.presented_base == Some(dialog.base)
+                        && compositor.windows.scene().latched == Some(dialog.base)
+                        && let Some(next) = self.holder(dialog.base)
+                        && let parent = &mut self.windows[next]
+                        && (compositor.windows.scene()).may_submit(
+                            parent.app.surface,
+                            parent.uid,
+                            parent.pid,
+                        )
                     {
                         compositor
                             .windows
@@ -863,13 +903,9 @@ impl<'a, A: App> WindowSessions<'a, A> {
                     && w.background.is_none()
                     && w.dialog.is_none()
             });
-            let menu = |base: &Window| {
-                self.windows
-                    .iter()
-                    .any(|w| w.is_popup() && w.dialog.is_some_and(|d| d.base == base.app.surface))
-            };
             if base.is_some_and(|w| {
-                (w.shown && !menu(w)) || params.package_name.as_deref() != Some(&w.package)
+                params.package_name.as_deref() != Some(&w.package)
+                    || self.ready(w.app.surface, compositor)
             }) {
                 return None;
             }
@@ -898,19 +934,30 @@ impl<'a, A: App> WindowSessions<'a, A> {
                     && w.dialog.is_none()
                     && params.package_name.as_deref() == Some(&w.package)
                     && !w.package.is_empty()
-                    && compositor.presented_base == Some(w.app.surface)
-                    && compositor.windows.scene().latched == Some(w.app.surface)
-                    && compositor.windows.scene().windows.iter().any(|item| {
-                        item.layer == w.app.surface && compositor.windows.permits_input(item)
-                    })
+                    && self.ready(w.app.surface, compositor)
             })
             .and_then(|base| {
                 let parent = base.dialog_parent_frame()?;
-                if attached && params.token != Binder::Handle(base.client) {
-                    return None;
-                }
                 if !dialog::supported(&params) {
                     return None;
+                }
+                if attached && params.token != Binder::Handle(base.client) {
+                    // A menu of a dialog, placed from the frame of its owner.
+                    let owner = self.windows.iter().find(|w| {
+                        params.token == Binder::Handle(w.client)
+                            && w.shown
+                            && !w.is_overlay()
+                            && w.dialog.is_some_and(|d| d.base == base.app.surface)
+                    })?;
+                    let frame = owner.layout?.frame;
+                    let geometry = dialog::menu_geometry(
+                        &params,
+                        compositor.display,
+                        process.factor,
+                        frame,
+                        None,
+                    )?;
+                    return Some((geometry.projection(base.app.surface), frame));
                 }
                 let geometry = dialog::geometry(
                     &params,
@@ -975,11 +1022,9 @@ impl<'a, A: App> WindowSessions<'a, A> {
             window.client == client
                 || (window.pid == pid
                     && !overlay
-                    && !window.is_overlay()
+                    && !modal
                     && window.background.is_none()
-                    && modal == window.dialog.is_some()
-                    // The popup closes on its own. The dialog waits for it.
-                    && (attached || early.is_none() || !window.is_popup()))
+                    && window.dialog.is_none())
         }) {
             return Err(refused(EX_ILLEGAL_STATE, "duplicate add"));
         }
@@ -1137,6 +1182,10 @@ impl<'a, A: App> WindowSessions<'a, A> {
                         .and_then(|parent| Some(parent.layout?.frame))
                         .ok_or_else(|| refused(EX_ILLEGAL_STATE, "overlay without parent"));
                 }
+                if let Some(owner) = self.menu_owner(window) {
+                    return (owner.layout.map(|layout| layout.frame))
+                        .ok_or_else(|| refused(EX_ILLEGAL_STATE, "menu without its dialog"));
+                }
                 let base = self.windows.iter().find(|base| {
                     base.app.surface == dialog.base
                         && (base.session, base.uid, base.pid)
@@ -1144,6 +1193,9 @@ impl<'a, A: App> WindowSessions<'a, A> {
                 });
                 let frame = match base {
                     // A base starts with the whole display area.
+                    Some(_) if window.background.is_some() => {
+                        scene::app_extent(screen, 1. / window.factor).map(whole)
+                    }
                     Some(base)
                         if !window.shown
                             && (base.dialog.is_some()
@@ -1156,6 +1208,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
                 frame.ok_or_else(|| refused(EX_ILLEGAL_STATE, "inactive parent layout"))
             })
             .transpose()?;
+        let nested = self.menu_owner(&self.windows[index]).is_some();
         let window = &mut self.windows[index];
         let overlay = window.is_overlay();
         let process = self
@@ -1164,7 +1217,11 @@ impl<'a, A: App> WindowSessions<'a, A> {
             .find(|p| (p.uid, p.pid) == (window.uid, window.pid))
             .ok_or_else(|| refused(EX_ILLEGAL_STATE, "process gone"))?;
         let stopped = window.background.is_some();
-        if stopped && (!matches!(visibility, VISIBLE | 4 | 8) || window.layout.is_none()) {
+        let covered_dialog = stopped && window.dialog.is_some();
+        if stopped
+            && (!matches!(visibility, VISIBLE | 4 | 8)
+                || (window.layout.is_none() && !covered_dialog))
+        {
             return Err(refused(EX_ILLEGAL_STATE, "inactive Activity layout"));
         }
         let attached = overlay || window.is_popup();
@@ -1183,7 +1240,6 @@ impl<'a, A: App> WindowSessions<'a, A> {
                     || attrs.token != initial.token
                     || attrs.package_name != initial.package_name
                     || dialog::is_overlay(attrs) != overlay
-                    || (attrs.flags != initial.flags && !overlay)
                     || attrs.format != initial.format
                 {
                     return Err(refused(EX_UNSUPPORTED_OPERATION, "dialog policy change"));
@@ -1213,6 +1269,11 @@ impl<'a, A: App> WindowSessions<'a, A> {
             if visibility != VISIBLE {
                 compositor.windows.retire_producer(window.app.surface);
                 false
+            } else if covered_dialog {
+                compositor
+                    .windows
+                    .scene()
+                    .may_submit(window.app.surface, window.uid, window.pid)
             } else {
                 let extent = window.frame_extent(params.as_ref(), requested, full)?;
                 if window.layout.is_none_or(|layout| layout.extent != extent)
@@ -1239,6 +1300,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
         } else {
             RELAYOUT_RES_FIRST_TIME | RELAYOUT_RES_SURFACE_CHANGED
         };
+        let mut renewed = None;
         let frame = match window.layout {
             Some(previous) if stale || stopped => previous.frame,
             previous => {
@@ -1255,6 +1317,8 @@ impl<'a, A: App> WindowSessions<'a, A> {
                             parent,
                             Some(requested),
                         )
+                    } else if let (true, Some(parent)) = (nested, parent_frame) {
+                        dialog::menu_geometry(attrs, screen, window.factor, parent, Some(requested))
                     } else {
                         dialog::geometry(
                             attrs,
@@ -1270,30 +1334,34 @@ impl<'a, A: App> WindowSessions<'a, A> {
                     if !(1..=16384).contains(&w)
                         || !(1..=16384).contains(&h)
                         || i64::from((w + 3) & !3) * i64::from(h) * 4 > scene::MAX_MODAL_BYTES
-                        || (window.shown
-                            && !overlay
-                            && (projected != dialog
-                                || previous.is_none_or(|old| {
-                                    old.extent != geometry.buffer_size
-                                        || old.frame != geometry.client_frame
-                                })))
                     {
-                        return Err(refused(EX_UNSUPPORTED_OPERATION, "dialog surface change"));
+                        return Err(refused(
+                            EX_UNSUPPORTED_OPERATION,
+                            format!("dialog surface of {w}x{h}"),
+                        ));
                     }
                     window.dialog = Some(projected);
+                    if window.returning && previous.is_none() {
+                        window.renew_surface(compositor)?;
+                    }
                     if let Some(attrs) = params {
                         window.flags = attrs.flags;
                         window.dialog_params = Some(Box::new(attrs));
                     }
-                    // A shown overlay moves with every layout.
-                    if overlay && window.shown {
+                    // A shown overlay moves with every layout. A dialog
+                    // changes size with its content.
+                    let changed = projected != dialog
+                        || previous.is_none_or(|old| old.extent != geometry.buffer_size);
+                    if window.shown && (overlay || changed) {
                         window.show(geometry.buffer_size, compositor)?;
                     }
                     (geometry.buffer_size, geometry.client_frame)
                 } else {
                     let extent = window.frame_extent(params.as_ref(), requested, full)?;
                     if window.returning && previous.is_none() {
+                        let old = window.app.surface;
                         window.renew_surface(compositor)?;
+                        renewed = Some((old, window.app.surface));
                     }
                     if window.shown && previous.is_some_and(|old| old.extent != extent) {
                         window.show(extent, compositor)?;
@@ -1304,6 +1372,16 @@ impl<'a, A: App> WindowSessions<'a, A> {
                 frame
             }
         };
+        // A dialog added while its Activity was coming back still
+        // names the surface that this layout replaced.
+        if let Some((old, new)) = renewed {
+            for dialog in self.windows.iter_mut().filter_map(|w| w.dialog.as_mut()) {
+                if dialog.base == old {
+                    dialog.base = new;
+                }
+            }
+        }
+        let window = &mut self.windows[index];
         if asynchronous {
             return Ok(Parcel::new(Vec::new(), Vec::new()));
         }
@@ -1367,6 +1445,10 @@ impl<'a, A: App> WindowSessions<'a, A> {
             .position(|w| (w.session, w.client) == (session, client))
             .ok_or_else(|| refused(EX_ILLEGAL_ARGUMENT, "unknown window"))?;
         let window = &self.windows[index];
+        if window.dialog.is_some() && window.background.is_some() {
+            // It draws again when its Activity comes back.
+            return Ok(None);
+        }
         if let Some(dialog) = window.dialog
             && !window.shown
             && !window.is_overlay()
@@ -1374,7 +1456,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
                 .windows
                 .iter()
                 .any(|w| w.app.surface == dialog.base && w.background.is_some())
-            && !self.on_screen(dialog.base, compositor)
+            && !self.ready(dialog.base, compositor)
         {
             if window.layout.is_none() {
                 return Err(refused(EX_ILLEGAL_STATE, "drawn before its surface"));
@@ -1383,6 +1465,42 @@ impl<'a, A: App> WindowSessions<'a, A> {
             return Ok(None);
         }
         self.reveal(index, compositor)
+    }
+
+    /// The window over `base` that has the focus: the last dialog shown, or
+    /// the base itself.
+    fn holder(&self, base: scene::LayerId) -> Option<usize> {
+        let dialog = |w: &Window| {
+            w.shown
+                && w.background.is_none()
+                && !w.is_overlay()
+                && w.dialog.is_some_and(|dialog| dialog.base == base)
+        };
+        (self.windows.iter())
+            .rposition(dialog)
+            .or_else(|| self.windows.iter().position(|w| w.app.surface == base))
+    }
+
+    /// The dialog a menu was opened from, when it was not the base window.
+    fn menu_owner(&self, window: &Window) -> Option<&Window> {
+        let attrs = window.dialog_params.as_ref()?;
+        self.windows.iter().find(|w| {
+            window.is_popup() && w.dialog.is_some() && attrs.token == Binder::Handle(w.client)
+        })
+    }
+
+    /// `base` is on screen and it, or a dialog over it, takes the input.
+    fn ready(&self, base: scene::LayerId, compositor: &Compositor<'_, '_>) -> bool {
+        let scene = compositor.windows.scene();
+        compositor.presented_base == Some(base)
+            && scene.latched == Some(base)
+            && self.holder(base).is_some_and(|at| {
+                let layer = self.windows[at].app.surface;
+                (scene.windows.iter())
+                    .any(|item| item.layer == layer && compositor.windows.permits_input(item))
+            })
+            && (self.windows.iter())
+                .any(|w| w.app.surface == base && w.dialog_parent_frame().is_some())
     }
 
     fn on_screen(&self, base: scene::LayerId, compositor: &Compositor<'_, '_>) -> bool {
@@ -1404,7 +1522,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
         let Some(index) = self.windows.iter().position(|w| {
             w.waiting
                 && w.dialog
-                    .is_some_and(|dialog| self.on_screen(dialog.base, compositor))
+                    .is_some_and(|dialog| self.ready(dialog.base, compositor))
         }) else {
             return false;
         };
@@ -1431,6 +1549,11 @@ impl<'a, A: App> WindowSessions<'a, A> {
         }
     }
 
+    pub(super) fn covered_dialog(&self, layer: scene::LayerId) -> bool {
+        (self.windows.iter())
+            .any(|w| w.app.surface == layer && w.dialog.is_some() && w.background.is_some())
+    }
+
     pub(super) fn unannounced(&self) -> bool {
         self.windows
             .iter()
@@ -1446,8 +1569,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
         index: usize,
         compositor: &mut Compositor<'_, '_>,
     ) -> Result<Option<u32>, Refusal> {
-        let (earlier, current) = self.windows.split_at_mut(index);
-        let window = &mut current[0];
+        let window = &self.windows[index];
         let layout = window
             .layout
             .ok_or_else(|| refused(EX_ILLEGAL_STATE, "drawn before its surface"))?;
@@ -1457,38 +1579,50 @@ impl<'a, A: App> WindowSessions<'a, A> {
         if window.is_overlay() {
             // Its parent keeps the focus and the keyboard.
             window.show(layout.extent, compositor)?;
-            window.shown = true;
+            self.windows[index].shown = true;
             return Ok(None);
         }
-        let parent = if let Some(dialog) = window.dialog {
-            Some(
-                earlier
-                    .iter_mut()
-                    .find(|w| {
-                        w.app.surface == dialog.base
-                            && (w.session, w.uid, w.pid) == (window.session, window.uid, window.pid)
-                            && w.dialog_parent_frame().is_some_and(|parent| {
-                                layout.frame.left >= parent.left
-                                    && layout.frame.top >= parent.top
-                                    && layout.frame.right <= parent.right
-                                    && layout.frame.bottom <= parent.bottom
-                            })
-                            && compositor.presented_base == Some(dialog.base)
-                            && compositor.windows.scene().latched == Some(dialog.base)
-                            && compositor.windows.scene().windows.iter().any(|item| {
-                                item.layer == dialog.base && compositor.windows.permits_input(item)
-                            })
+        let holder = if let Some(dialog) = window.dialog {
+            let owner = (window.session, window.uid, window.pid);
+            let inside = self.windows.iter().any(|w| {
+                w.app.surface == dialog.base
+                    && (w.session, w.uid, w.pid) == owner
+                    && w.dialog_parent_frame().is_some_and(|parent| {
+                        layout.frame.left >= parent.left
+                            && layout.frame.top >= parent.top
+                            && layout.frame.right <= parent.right
+                            && layout.frame.bottom <= parent.bottom
                     })
-                    .ok_or_else(|| refused(EX_ILLEGAL_STATE, "inactive parent"))?,
-            )
+            });
+            if !inside || !self.ready(dialog.base, compositor) {
+                return Err(refused(EX_ILLEGAL_STATE, "inactive parent"));
+            }
+            self.holder(dialog.base)
         } else {
             None
+        };
+        let (window, parent) = match holder {
+            Some(at) if at < index => {
+                let (below, above) = self.windows.split_at_mut(index);
+                (&mut above[0], Some(&mut below[at]))
+            }
+            Some(at) if at > index => {
+                let (below, above) = self.windows.split_at_mut(at);
+                (&mut below[index], Some(&mut above[0]))
+            }
+            Some(_) => return Err(refused(EX_ILLEGAL_STATE, "inactive parent")),
+            None => (&mut self.windows[index], None),
         };
         window.show(layout.extent, compositor)?;
         if let Err(error) = compositor.windows.focus_app_window(window.app, || {
             if let Some(parent) = parent {
                 parent.connection.focus(false)?;
-                if let Err(error) = window.connection.initial_focus() {
+                let gained = if window.returning {
+                    window.connection.focus(true)
+                } else {
+                    window.connection.initial_focus()
+                };
+                if let Err(error) = gained {
                     parent.connection.focus(true)?;
                     return Err(error);
                 }
@@ -1509,7 +1643,9 @@ impl<'a, A: App> WindowSessions<'a, A> {
     }
 
     fn close(&self, window: Window, windows: &mut WindowAuthority<'_>, died: bool) {
+        // The base owns the watch of its covered Activity, not its dialogs.
         if let Some(handle) = window.background
+            && window.dialog.is_none()
             && let Err(error) = self.app.forget(handle, false)
         {
             eprintln!("window-session: release inactive token failed: {error}");
@@ -1572,7 +1708,9 @@ impl<'a, A: App> WindowSessions<'a, A> {
             let mut window = self.windows.remove(index);
             if window.background == Some(handle) {
                 window.background = None;
-                if let Err(error) = self.app.forget(handle, true) {
+                if window.dialog.is_none()
+                    && let Err(error) = self.app.forget(handle, true)
+                {
                     eprintln!("window-session: inactive token death: {error}");
                 }
             }

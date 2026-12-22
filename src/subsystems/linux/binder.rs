@@ -526,6 +526,12 @@ fn submit_parcel(
         .map(|offset| u64::from_le_bytes(offset.try_into().unwrap()))
         .collect();
     use std::io::ErrorKind;
+    if !reply && !domain.is_system_server() {
+        let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+        parcel.withhold(
+            |fd| matches!(files.shared_memory(fd), Some(Some(region)) if region.is_bitmap()),
+        );
+    }
     match parcel.file_offset() {
         Ok(Some(index)) => {
             let fd = i32::from_le_bytes(parcel.bytes[index + 8..index + 12].try_into().unwrap());
@@ -854,6 +860,12 @@ fn receive_parcel(
                             .lock()
                             .unwrap_or_else(|e| e.into_inner())
                             .publish_input_channel(channel)
+                    } else if parcel.parcel.document {
+                        FILES
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .publish_document(native)
+                            .map_err(|_| Pending("invalid document descriptor"))?
                     } else if let Some(kind) = parcel.parcel.region {
                         let region = match kind {
                             SharedRegion::Graphics(size) => {

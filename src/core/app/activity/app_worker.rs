@@ -8,7 +8,8 @@ use super::{
 use crate::android::{
     activity::{
         authority::{
-            AppLanguages, FinishRequest, Start, VisualHost, WindowReservation, initial_launch,
+            AppLanguages, Documents, FinishRequest, Start, VisualHost, WindowReservation,
+            initial_launch,
         },
         bind::BindApplication,
         configuration::{CompatibilityInfo, Configuration, GrammaticalGender},
@@ -441,6 +442,7 @@ impl Worker {
 /// supervisor supplies the endpoints only after installd has attested data.
 pub(super) struct DirectLaunch<'a> {
     pub(super) languages: Option<AppLanguages>,
+    pub(super) documents: Documents,
     pub(crate) actions: Option<crate::platforms::window_actions::WindowActions>,
     pub(super) record: Option<&'a Record>,
     initial: InitialActivity,
@@ -465,6 +467,7 @@ impl<'a> DirectLaunch<'a> {
         Ok(Self {
             actions: None,
             languages: None,
+            documents: Documents::default(),
             record: None,
             initial,
             code,
@@ -651,6 +654,7 @@ impl ReservedLaunch<'_> {
         // Running reaps the child if the compositor disappeared meanwhile.
         start.actions = launch.actions;
         start.languages = launch.languages;
+        start.documents = launch.documents;
         start.bind_windows(windows, false)?;
         Ok(RunningActivity {
             worker,

@@ -210,6 +210,7 @@ fn start(conversation: &[Captured]) -> Start {
         .install(UID, &manifest, None, || panic!("no splits for Counter"))
         .unwrap();
     Start {
+        documents: Documents::default(),
         profile: Some(Default::default()),
         packages: Some(crate::android::package::authority::captured_packages()),
         permissions,
@@ -1978,7 +1979,7 @@ fn calculator_visits_restore_main_and_reject_late_callbacks_after_splash() {
     assert_eq!(control(&mut owner, ACTIVITY_PAUSED, splash, &[]), 0);
     control(&mut owner, ACTIVITY_RESUMED, main, &[0]);
     control(&mut owner, ACTIVITY_DESTROYED, splash, &[]);
-    assert!(matches!(owner.handoff, handoff::Handoff::Complete));
+    assert!(matches!(owner.handoff, handoff::Handoff::Complete(_)));
     assert_eq!(owner.state, State::Resumed);
     draw(&mut owner, main);
     assert!(owner.window_drawn);
@@ -2003,10 +2004,8 @@ fn calculator_visits_restore_main_and_reject_late_callbacks_after_splash() {
         expected_transfers.push((WindowChange::Push, main, child));
         let sent = recorder.sent.borrow().len();
         for &old in &retired {
-            assert_eq!(
-                control(&mut owner, FINISH_ACTIVITY, old, &[0, 0, 0]),
-                EX_SECURITY
-            );
+            // r1 answers that an Activity already gone finished.
+            assert_eq!(control(&mut owner, FINISH_ACTIVITY, old, &[0, 0, 0]), 0);
             assert_eq!(control(&mut owner, ACTIVITY_PAUSED, old, &[]), EX_SECURITY);
             control(&mut owner, ACTIVITY_RESUMED, old, &[0]);
             control(&mut owner, ACTIVITY_STOPPED, old, &[0, 0, 0]);
@@ -2018,7 +2017,6 @@ fn calculator_visits_restore_main_and_reject_late_callbacks_after_splash() {
         assert_eq!(owner.handoff.node(), child);
         draw(&mut owner, child);
         assert!(owner.window_drawn);
-        assert_ne!(control(&mut owner, FINISH_ACTIVITY, child, &[0, 0, 0]), 0);
         control(&mut owner, ACTIVITY_STOPPED, main, &[0, 0, 0]);
         assert_eq!(control(&mut owner, FINISH_ACTIVITY, child, &[0, 0, 0]), 0);
         let sent = recorder.sent.borrow().len();
@@ -2048,7 +2046,7 @@ fn calculator_visits_restore_main_and_reject_late_callbacks_after_splash() {
         assert_eq!(recorder.sent.borrow().len(), sent);
         assert!(matches!(owner.handoff, handoff::Handoff::Restoring { .. }));
         control(&mut owner, ACTIVITY_DESTROYED, child, &[]);
-        assert!(matches!(owner.handoff, handoff::Handoff::Complete));
+        assert!(matches!(owner.handoff, handoff::Handoff::Complete(_)));
         assert_eq!(owner.start.launch, original);
         assert_eq!(owner.handoff.node(), main);
         assert_eq!(owner.state, State::Resumed);
@@ -2097,7 +2095,7 @@ fn calculator_resolves_a_second_private_launch_without_retiring_the_caller() {
         owner.private_launch(&call, &mut request)
     };
     owner.start.launch = *resolve(&owner, "14", ACTIVITY_TOKEN).ok().unwrap();
-    owner.handoff = handoff::Handoff::Complete;
+    owner.handoff = handoff::Handoff::Complete(handoff::NEXT);
     owner.window_drawn = true;
     assert!(resolve(&owner, "37", ACTIVITY_TOKEN).is_err());
     let projection = resolve(&owner, "37", handoff::NEXT)
@@ -2263,7 +2261,7 @@ fn calculator_handoff_uses_original_requests_and_separate_tokens() {
         }
     }
     assert_eq!(owner.state, State::Resumed);
-    assert!(matches!(owner.handoff, handoff::Handoff::Complete));
+    assert!(matches!(owner.handoff, handoff::Handoff::Complete(_)));
     let sent = recorder.sent.borrow();
     assert_eq!(sent.len(), 4);
     for (i, id) in [15, 20, 21, 29].into_iter().enumerate() {
@@ -2390,18 +2388,14 @@ fn additional_launch_requires_session_identity_before_lifecycle_policy() {
         EX_SECURITY
     );
     // After first draw a valid session can request a visit. An empty
-    // request is malformed, and an occupied slot still rejects the visit.
+    // request is malformed, also in the middle of a transition.
     assert_eq!(status(owner.answer(&call)), EX_BAD_PARCELABLE);
     owner.handoff = handoff::Handoff::Retiring;
-    assert_eq!(status(owner.answer(&call)), EX_UNSUPPORTED_OPERATION);
-    owner.window_drawn = false;
-    owner.handoff = handoff::Handoff::Complete;
-    assert_eq!(status(owner.answer(&call)), EX_UNSUPPORTED_OPERATION);
+    assert_eq!(status(owner.answer(&call)), EX_BAD_PARCELABLE);
     assert_eq!(owner.state, State::Resumed);
     assert!(recorder.sent.borrow().is_empty());
     // While the session ends, r1 aborts the start instead of failing the app.
     owner.state = State::Pausing;
-    assert_eq!(status(owner.answer(&call)), EX_ILLEGAL_STATE);
     owner.drain = Some(Drain {
         reader: std::fs::File::open("/dev/null").unwrap().into(),
         timeout: Duration::ZERO,
@@ -2490,7 +2484,7 @@ fn a_visit_waits_for_stop_and_resumes_the_live_instance_without_relaunching_it()
             (parent, &[1, 4, 0x4c444e42, 10, 0, 0]),
         ] {
             control(&mut owner, ACTIVITY_STOPPED, token, tail);
-            assert_ne!(control(&mut owner, FINISH_ACTIVITY, child, &[0, 0, 0]), 0);
+            assert_eq!(schedules().len(), 3);
         }
         control(&mut owner, ACTIVITY_STOPPED, parent, &[1, 0, 0, 0]);
         if close {
@@ -2506,7 +2500,10 @@ fn a_visit_waits_for_stop_and_resumes_the_live_instance_without_relaunching_it()
             continue;
         }
         assert_eq!(control(&mut owner, FINISH_ACTIVITY, child, &[0, 0, 0]), 0);
-        assert_ne!(control(&mut owner, FINISH_ACTIVITY, child, &[0, 0, 0]), 0);
+        // Finishing twice changes nothing.
+        let sent = schedules().len();
+        assert_eq!(control(&mut owner, FINISH_ACTIVITY, child, &[0, 0, 0]), 0);
+        assert_eq!(schedules().len(), sent);
         assert_eq!(control(&mut owner, ACTIVITY_PAUSED, child, &[]), 0);
         assert_eq!(owner.start.launch.ident, ident);
         assert_eq!(owner.handoff.node(), parent);
@@ -2583,14 +2580,15 @@ fn web_view_requires_the_active_token_and_never_pushes_a_private_activity() {
         owner.start_activity(&call, &mut Reader::with_objects(call.parcel, call.objects))
     };
     assert!(send(PID + 1, token, 0, false, None).is_err());
-    assert!(send(PID, ACTIVITY_TOKEN, 0, false, None).is_err());
-    assert!(send(PID, token, 1, false, None).is_err());
+    // A covered Activity is still a live caller. A foreign token is not.
+    assert_eq!(send(PID, ACTIVITY_TOKEN, 0, false, None).ok(), Some(-91));
+    assert!(send(PID, token + 4, 0, false, None).is_err());
+    assert_eq!(send(PID, token, 1, false, None).ok(), Some(-91));
     assert!(send(PID, token, 0, true, None).is_err());
     assert_eq!(send(PID, token, 0, false, None).ok(), Some(-91));
     assert_eq!(send(PID, token, 0x1000_0000, false, None).ok(), Some(-91));
     assert!(send(PID, token, 0, false, Some("other.package")).is_err());
-    assert!(send(PID, token, 1, false, Some(&package)).is_err());
-    assert!(send(PID, ACTIVITY_TOKEN, 0, false, Some(&package)).is_err());
+    assert_eq!(send(PID, token, 1, false, Some(&package)).ok(), Some(-91));
     assert_eq!(send(PID, token, 0, false, Some(&package)).ok(), Some(-91));
     assert_eq!(owner.handoff.node(), token);
     assert_eq!(owner.state, State::Resumed);
@@ -3088,4 +3086,183 @@ fn a_permission_request_answers_the_current_state_and_grants_nothing() {
         assert_ne!(status, 0);
         assert!(!delivered);
     }
+}
+
+/// The last Activity, and one the app finishes under the one it opened.
+#[test]
+fn an_activity_finishes_from_any_place_of_the_task() {
+    let sent = |recorder: &Recorder| -> Vec<Vec<u8>> {
+        (recorder.sent.borrow().iter())
+            .filter(|(_, code, _)| *code == transaction::SCHEDULE_TRANSACTION)
+            .map(|(_, _, p)| p.bytes.clone())
+            .collect()
+    };
+    let destroy = |node| {
+        let token = Token::Node(node);
+        let finished = true;
+        transaction::schedule(&[Item::Destroy { token, finished }]).0
+    };
+    // Without a host window to close, the last one goes at once.
+    let recorder = Recorder::default();
+    let mut owner = ActivityAuthority::new(&recorder, captured_start());
+    owner.thread = Some(THREAD);
+    owner.state = State::Resumed;
+    owner.window_drawn = true;
+    for _ in 0..2 {
+        assert_eq!(
+            control(&mut owner, FINISH_ACTIVITY, ACTIVITY_TOKEN, &[0, 0, 0]),
+            0
+        );
+        assert_eq!(sent(&recorder).len(), 1);
+    }
+    assert_eq!(control(&mut owner, ACTIVITY_PAUSED, ACTIVITY_TOKEN, &[]), 0);
+    assert_eq!(owner.state, State::Destroying);
+    assert_eq!(sent(&recorder)[1], destroy(ACTIVITY_TOKEN));
+
+    // Three in the task. The middle one finishes and owes the first a result.
+    let recorder = Recorder::default();
+    let mut owner = ActivityAuthority::new(&recorder, captured_start());
+    owner.thread = Some(THREAD);
+    owner.state = State::Resumed;
+    owner.window_drawn = true;
+    let (middle, top) = (handoff::NEXT + 4, handoff::NEXT + 8);
+    let launch = || Box::new(captured_start().launch);
+    owner.ancestors.push((ACTIVITY_TOKEN, launch(), Some(7)));
+    owner.handoff = handoff::Handoff::Visiting {
+        parent: middle,
+        child: top,
+        launch: launch(),
+        phase: handoff::Visit::Stopping,
+        request: Some(9),
+    };
+    assert_eq!(control(&mut owner, FINISH_ACTIVITY, middle, &[5, 0, 0]), 0);
+    // It still draws behind the one that covers it.
+    assert!(sent(&recorder).is_empty());
+    // The top one also asks, and waits for the same moment.
+    assert_eq!(control(&mut owner, FINISH_ACTIVITY, top, &[3, 0, 0]), 0);
+    assert!(sent(&recorder).is_empty());
+    control(&mut owner, ACTIVITY_STOPPED, middle, &[0, 0, 0]);
+    let items = sent(&recorder);
+    assert_eq!(items[0], destroy(middle));
+    let paused = transaction::read_schedule(&items[1]).unwrap();
+    assert!(matches!(
+        paused.last(),
+        Some(Item::Pause { finished: true, .. })
+    ));
+    assert!(owner.ancestors.is_empty());
+    control(&mut owner, ACTIVITY_DESTROYED, middle, &[]);
+    assert_eq!(control(&mut owner, ACTIVITY_PAUSED, top, &[]), 0);
+    // Only the result it asked for, with the code the middle one gave.
+    let token = Token::Node(ACTIVITY_TOKEN);
+    let expected = transaction::schedule(&[
+        Item::Result {
+            token,
+            result: transaction::ActivityResult {
+                who: None,
+                request: 7,
+                code: 5,
+                data: None,
+            },
+        },
+        Item::Resume {
+            token,
+            proc_state: -1,
+            update_proc_state: false,
+            forward: false,
+            send_compat_fake_focus: false,
+        },
+    ]);
+    assert_eq!(sent(&recorder)[2], expected.0);
+    assert_eq!(
+        recorder.transfers.borrow().as_slice(),
+        &[(WindowChange::Pop, top, ACTIVITY_TOKEN)]
+    );
+    // A foreign token has nothing to finish.
+    let before = sent(&recorder).len();
+    assert_eq!(control(&mut owner, FINISH_ACTIVITY, 9999, &[0, 0, 0]), 0);
+    assert_eq!(sent(&recorder).len(), before);
+}
+
+#[cfg(feature = "keystore")]
+#[test]
+fn a_chosen_document_reaches_only_the_activity_that_asked() {
+    use crate::{android::intent::HostRequest, platforms::window_actions::WindowActions};
+    let mut id = [0; 16];
+    crate::platforms::process::entropy(&mut id).unwrap();
+    let path = std::env::temp_dir().join(format!("chosen-{:032x}.txt", u128::from_ne_bytes(id)));
+    let target = path.to_str().unwrap();
+    let file = [&[1], target.as_bytes()].concat();
+    for (asked, answer, granted) in [
+        (HostRequest::Open(vec!["text/*".into()]), vec![0], None),
+        (HostRequest::Open(vec!["text/*".into()]), file.clone(), None), // no such file
+        (
+            HostRequest::Create("text/plain".into(), "a.txt".into()),
+            file.clone(),
+            Some(0x43),
+        ),
+        (
+            HostRequest::Open(vec!["text/*".into()]),
+            file.clone(),
+            Some(0x43),
+        ),
+        (HostRequest::Content(vec!["*/*".into()]), file, Some(1)),
+    ] {
+        let recorder = Recorder::default();
+        let mut owner = ActivityAuthority::new(&recorder, captured_start());
+        let _drain = owner.arm_finish(Duration::from_secs(1)).unwrap();
+        owner.state = State::Resumed;
+        owner.thread = Some(THREAD);
+        owner.window_drawn = true;
+        let (actions, window) = WindowActions::pair().unwrap();
+        owner.start.actions = Some(actions);
+        let label = format!("{asked:?}");
+        // Without a request there is nobody to answer, and no panel.
+        if let HostRequest::Open(types) = &asked {
+            let same = HostRequest::Open(types.clone());
+            assert_eq!(owner.ask_host(same, None).ok(), Some(-91));
+        }
+        window.send(&[1]).unwrap();
+        assert_eq!(owner.ask_host(asked, Some(9)).ok(), Some(0));
+        let second = HostRequest::Content(Vec::new());
+        assert_eq!(owner.ask_host(second, Some(9)).ok(), Some(102));
+        assert!(recorder.sent.borrow().is_empty());
+        window.send(&answer).unwrap();
+        owner.event_source().unwrap();
+        let sent = recorder.sent.borrow();
+        let (_, _, parcel) = sent.last().unwrap();
+        let bytes = String::from_utf8_lossy(&parcel.bytes);
+        assert_eq!(
+            bytes.contains("content://aether.documents/"),
+            granted.is_some(),
+            "{label}"
+        );
+        assert!(!bytes.contains(target));
+        let data = granted.map(|flags| {
+            let at = (parcel.bytes.windows(10))
+                .position(|w| w == b"content://")
+                .unwrap();
+            // Every document has the same length of URI.
+            let uri = String::from_utf8(parcel.bytes[at..at + 68].to_vec()).unwrap();
+            Box::new(Intent {
+                uri: Some((1, uri)),
+                flags,
+                content_user_hint: -2,
+                ..Default::default()
+            })
+        });
+        let result = crate::android::activity::transaction::ActivityResult {
+            who: None,
+            request: 9,
+            code: if granted.is_some() { -1 } else { 0 },
+            data,
+        };
+        let token = owner.token();
+        let (expected, _) = transaction::schedule(&[Item::Result { token, result }]);
+        assert!(
+            parcel
+                .bytes
+                .ends_with(&expected[expected.len() - 200.min(expected.len())..])
+        );
+    }
+    std::fs::remove_file(path).unwrap();
 }

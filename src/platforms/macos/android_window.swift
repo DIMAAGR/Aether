@@ -4,6 +4,7 @@ import AppKit
 import Carbon.HIToolbox
 import Metal
 import QuartzCore
+import UniformTypeIdentifiers
 
 
 // Only absolute web addresses with an unambiguous DNS authority may leave
@@ -393,9 +394,9 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
     private var geometry = SIMD4<Float>.zero
     private var dimensions = SIMD2<Int32>.zero
     // Windows without focus over the base and its modal, by wire slot.
-    private var overlays = [MTLBuffer?](repeating: nil, count: 4)
-    private var overlayPoses = [SIMD4<Float>](repeating: .zero, count: 4)
-    private var overlaySizes = [SIMD2<Int32>](repeating: .zero, count: 4)
+    private var overlays = [MTLBuffer?](repeating: nil, count: 6)
+    private var overlayPoses = [SIMD4<Float>](repeating: .zero, count: 6)
+    private var overlaySizes = [SIMD2<Int32>](repeating: .zero, count: 6)
     private var panelSequence: Int64 = 1 << 62
     private var modal = false
     private var dim: Float = 0
@@ -531,6 +532,8 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
     // This descriptor is inherited only by the verified AppKit adapter.
     // A datagram is one complete request, never a stream of guest parcels.
     private var actionSource: DispatchSourceRead?
+    /// The first pieces of a text that does not fit in one message.
+    private var sharing = ""
     private var toast: NSTextField?
 
     private func observeActions() {
@@ -566,10 +569,37 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
             print("toast hidden")
             return true
         }
+        // The last Activity finished on its own. Close as the user would.
+        if kind == 6 && text.isEmpty {
+            guard let window else { return false }
+            _ = windowShouldClose(window)
+            return true
+        }
         guard !closing, last > 0, !text.isEmpty, let window, window.isKeyWindow,
               NSApp.isActive, window.occlusionState.contains(.visible),
               let view = window.contentView as? AndroidContent else { return false }
+        if kind != 7 && kind != 10 { sharing = "" }
         switch kind {
+        case 7, 10:
+            guard !sharing.isEmpty || view.consumeClick(), window.attachedSheet == nil else { return false }
+            sharing += text
+            if kind == 10 { return true }
+            let whole = sharing
+            sharing = ""
+            #if AETHER_APP_SCRIPT || AETHER_COUNTER_CLICKS || AETHER_DRAWABLE_EVIDENCE
+            print("share resolved, automation denied characters=\(whole.count)")
+            #else
+            let mouse = view.convert(window.mouseLocationOutsideOfEventStream, from: nil)
+            let place = view.bounds.contains(mouse) ? mouse : NSPoint(x: view.bounds.midX, y: view.bounds.midY)
+            NSSharingServicePicker(items: [whole])
+                .show(relativeTo: NSRect(origin: place, size: NSSize(width: 1, height: 1)), of: view, preferredEdge: .minY)
+            print("share picker shown")
+            #endif
+            return true
+        case 8, 9:
+            guard view.consumeClick(), window.attachedSheet == nil, toast == nil,
+                  let source = actionSource, !source.isCancelled else { return false }
+            return chooseDocument(text.components(separatedBy: "\n"), saving: kind == 9, over: window)
         case 1:
             guard view.consumeClick(), let url = WebHandoff.destination(text) else { return false }
             #if AETHER_APP_SCRIPT || AETHER_COUNTER_CLICKS || AETHER_DRAWABLE_EVIDENCE
@@ -647,6 +677,54 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         }
     }
 
+    /// The user chooses the file. Its path goes back to the authority alone.
+    private func chooseDocument(_ fields: [String], saving: Bool, over window: NSWindow) -> Bool {
+        let reply = { [weak self] (path: String?) in
+            guard let self, !self.ending, let channel = self.actionSource, !channel.isCancelled else { return }
+            var answer: [UInt8] = [0]
+            if let bytes = path.map({ Array($0.utf8) }), bytes.count <= 1024 { answer = [1] + bytes }
+            if send(Int32(channel.handle), answer, answer.count, MSG_DONTWAIT) != answer.count { channel.cancel() }
+            print("document panel answered \(answer[0] == 1 ? "file" : "nothing")")
+        }
+        let kinds = (saving ? [fields[0]] : fields).compactMap { type -> UTType? in
+            switch type {
+            case "text/*": return .text
+            case "image/*": return .image
+            case "audio/*": return .audio
+            case "video/*": return .movie
+            default: return UTType(mimeType: type)
+            }
+        }
+        #if AETHER_APP_SCRIPT || AETHER_COUNTER_CLICKS || AETHER_DRAWABLE_EVIDENCE
+        // No panel opens in an audit. The caller names the file it answers.
+        let path = ProcessInfo.processInfo.environment[saving ? "AETHER_AUDIT_SAVE" : "AETHER_AUDIT_OPEN"]
+        print("document panel \(saving ? "save" : "open") types=\(kinds.count) name=\(saving && fields.count > 1)")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { reply(path) }
+        #else
+        let finish = { (response: NSApplication.ModalResponse, panel: NSSavePanel) in
+            reply(response == .OK ? panel.url?.path : nil)
+        }
+        if saving {
+            let panel = NSSavePanel()
+            if fields.count > 1, !fields[1].isEmpty { panel.nameFieldStringValue = fields[1] }
+            // The app chose the name. Only suggest the type.
+            panel.allowedContentTypes = kinds
+            panel.allowsOtherFileTypes = true
+            panel.isExtensionHidden = false
+            panel.beginSheetModal(for: window) { finish($0, panel) }
+        } else {
+            let panel = NSOpenPanel()
+            panel.canChooseDirectories = false
+            panel.allowsMultipleSelection = false
+            // An unknown type must not hide every file.
+            if kinds.count == fields.count { panel.allowedContentTypes = kinds }
+            panel.beginSheetModal(for: window) { finish($0, panel) }
+        }
+        print("document panel shown")
+        #endif
+        return true
+    }
+
     private func observe() {
         signal(SIGPIPE, SIG_IGN)
         // AppKit runs a nested tracking loop while the resize handle is held.
@@ -682,8 +760,10 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
                                  device const uchar4 *over1 [[buffer(6)]],
                                  device const uchar4 *over2 [[buffer(7)]],
                                  device const uchar4 *over3 [[buffer(8)]],
-                                 constant float4 *poses [[buffer(9)]],
-                                 constant int2 *sizes [[buffer(10)]],
+                                 device const uchar4 *over4 [[buffer(9)]],
+                                 device const uchar4 *over5 [[buffer(10)]],
+                                 constant float4 *poses [[buffer(11)]],
+                                 constant int2 *sizes [[buffer(12)]],
                                  texture2d<float, access::write> target [[texture(0)]],
                                  uint2 index [[thread_position_in_grid]]) {
             uint w = target.get_width();
@@ -699,11 +779,13 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
                     rgb = rgba.rgb * pose.w + rgb * (1.0f - rgba.a * pose.w);
                 }
             }
-            device const uchar4 *over[4] = {over0, over1, over2, over3};
-            for (int i = 0; i < 4; i++) {
+            // A slot has no scale. What exceeds one darkens everything below.
+            device const uchar4 *over[6] = {over0, over1, over2, over3, over4, over5};
+            for (int i = 0; i < 6; i++) {
                 if (poses[i].w <= 0) continue;
+                rgb *= 2.0f - poses[i].z;
                 float2 canvas = float2(index) + 0.5f;
-                int2 p = int2(floor((canvas - poses[i].xy) / poses[i].z));
+                int2 p = int2(floor(canvas - poses[i].xy));
                 if (all(p >= int2(0)) && all(p < sizes[i])) {
                     float4 rgba = float4(over[i][p.y * ((sizes[i].x+3)&~3) + p.x]) / 255.0f;
                     rgb = rgba.rgb * poses[i].w + rgb * (1.0f - rgba.a * poses[i].w);
@@ -876,7 +958,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
                     overlaySizes[at] = .zero
                 } else {
                     guard abs(meta.x) <= 32768, abs(meta.y) <= 32768,
-                          meta.scale == 1, meta.alpha > 0, meta.alpha <= 1 else { finish(false); return }
+                          (1...2).contains(meta.scale), meta.alpha > 0, meta.alpha <= 1 else { finish(false); return }
                     if fd >= 0 {
                         overlaySizes[at] = SIMD2(meta.width, meta.height)
                         overlays[at] = mapPixels(fd, bytes: Int(((meta.width + 3) & ~3) * meta.height * 4))
@@ -983,8 +1065,8 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         for (at, overlay) in overlays.enumerated() {
             encoder.setBuffer(overlay ?? frame, offset: 0, index: 5 + at)
         }
-        encoder.setBytes(overlayPoses, length: 64, index: 9)
-        encoder.setBytes(overlaySizes, length: 32, index: 10)
+        encoder.setBytes(overlayPoses, length: 16 * overlays.count, index: 5 + overlays.count)
+        encoder.setBytes(overlaySizes, length: 8 * overlays.count, index: 6 + overlays.count)
         encoder.setTexture(drawable.texture, index: 0)
         encoder.dispatchThreads(MTLSize(width: width, height: height, depth: 1),
                                 threadsPerThreadgroup: MTLSize(width: renderer.threadExecutionWidth, height: 4, depth: 1))
@@ -1290,7 +1372,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         layer = nil
         renderer = nil
         panel = nil
-        overlays = [nil, nil, nil, nil]
+        overlays = [MTLBuffer?](repeating: nil, count: overlays.count)
         retained = nil
         queue = nil
         if displayed > 0 {

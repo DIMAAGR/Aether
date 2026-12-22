@@ -48,6 +48,25 @@ pub(crate) fn pipe(nonblocking: bool) -> Result<[OwnedFd; 2], PipeError> {
     Ok(pair.map(|fd| unsafe { OwnedFd::from_raw_fd(fd) }))
 }
 
+/// The access mode, `O_RDONLY`, `O_WRONLY` or `O_RDWR`, and whether every
+/// write goes to the end. Both systems share the three numbers.
+pub(crate) struct StatusFlags {
+    pub(crate) access: u32,
+    pub(crate) append: bool,
+}
+
+pub(crate) fn status_flags(fd: BorrowedFd<'_>) -> io::Result<StatusFlags> {
+    // SAFETY: fd is live and F_GETFL takes no argument.
+    let flags = unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_GETFL) };
+    if flags < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(StatusFlags {
+        access: (flags & libc::O_ACCMODE) as u32,
+        append: flags & libc::O_APPEND != 0,
+    })
+}
+
 pub(crate) fn set_nonblocking(fd: BorrowedFd<'_>, nonblocking: bool) -> io::Result<()> {
     // SAFETY: the caller keeps the native pipe descriptor open and serializes flag changes.
     let flags = unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_GETFL) };

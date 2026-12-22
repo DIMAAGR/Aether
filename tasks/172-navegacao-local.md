@@ -325,3 +325,48 @@ Sem prova: tecla morta no teclado físico. Os acentos vieram de eventos roteiriz
 ## Evidência para aceite
 
 Vincular os casos por pacote, versão, regime e operação no [catálogo](154-catalogo-de-compatibilidade.md). Registrar a primeira divergência, os controles negativos e a medição antes e depois. Aplicar os [critérios comuns](../docs/roadmap/decomposicao-169.md#critérios-comuns) no lote de M07. A prova desta tarefa cobre somente seus contratos.
+
+## Lote 7 · pedidos ao Mac e pilha de telas · build 111
+
+Levantamento de 22/12/2026 com o build 110, um roteiro por fluxo. As quedas se agrupam por contrato, não por app.
+
+| Causa | Onde aparece | Contrato do r1 | Mudança |
+| --- | --- | --- | --- |
+| `finishActivity` recusado fora da visita já parada | Calculator++ ao confirmar a saída do assistente | `ActivityClientController.finishActivity` aceita qualquer Activity viva. A ausente responde `true` | Encerrar a raiz pede o fechamento da janela. Encerrar uma Activity coberta a destrói sem mexer na do topo, e o resultado vai para quem a abriu |
+| `startActivity` recusado durante uma transição | Markor ao terminar a introdução | `ActivityStarter` aceita durante qualquer transição | Fila ordenada, aplicada quando a janela do topo desenha e a coberta para |
+| Intent implícito vira `SecurityException` | Notes em Share, Open file e Export as file | `START_INTENT_NOT_RESOLVED` (-91) vira `ActivityNotFoundException`, que os apps tratam | -91 para o que a sessão não atende e -92 para componente ausente |
+| Compartilhar texto | Notes | Seletor do sistema | Seletor nativo do Mac, só texto, só depois de um clique |
+| Abrir e salvar documento | Notes, Calendar, Markor | DocumentsUI e provedor de documentos | Painéis nativos do Mac. O app recebe uma URI opaca e só alcança o arquivo escolhido |
+| Serviço `shortcut` ausente | Notes em Create shortcut | `isRequestPinItemSupported` devolve `false` sem launcher compatível | Fachada sem suporte a fixar e com listas vazias |
+| Menu com formato opaco recusado | Currencies | `WindowStateAnimator` dá superfície translúcida a toda janela acelerada | Aceitar `OPAQUE` quando a janela é acelerada |
+
+Controles negativos: token desconhecido, segundo encerramento, painel cancelado, URI não emitida, escrita em documento aberto só para leitura, pedido sem clique recente e texto acima do limite. Em auditoria nenhum painel nem outro app do Mac abre: a resposta vem do roteiro.
+
+Fora do lote: `print` (o Notes imprime por WebView, que não existe na sessão), compartilhar arquivo e a lupa (AET-183).
+
+### Resultado do lote 7 · build 111
+
+| Prova no Notes, Markor e Calculator++ | Evidência |
+| --- | --- |
+| Compartilhar texto (`notes-share.script`) | activity-4036ffb7069074e9f4fc0cf0404040d2 |
+| Importar arquivo com acentos (`notes-import.script`) | activity-9bf875003bb65654cdef123acd0618fa |
+| Exportar nota (`notes-export.script`) | activity-a8aeec898e4121110bfa80b819c7a685 |
+| Nota vinculada ao arquivo, editada, e editada de novo após reabrir (`notes-link.script`, `notes-link-again.script`) | activity-ef61583f6f2ceadf6b404571322e2755 e activity-80c2d9e7928209901b07649a8aedd30d |
+| Painel cancelado | activity-3268b7ac60c7af72b9250bc3dfc7998c |
+| Create shortcut sem launcher | activity-c19d0d0e633a45afa6b9451994e4915b |
+| Assistente do Calculator++ e conta (`calculatorpp-setup.script`) | activity-ceccbd862bbee59f1f3d22747c5082e9 |
+| Menu do Currencies | activity-5fbf9d025ac3752423c4e614ddfc5962 |
+| Diálogos do Markor (`markor-dialogs.script`) | activity-a5287dd04683c82e79aeef156b3b277c |
+
+Contratos que a prova acrescentou ao plano:
+
+- **Pilha de diálogos.** Diálogo sobre diálogo, sobre menu e sobre tela coberta. Diálogo aberto entre o desenho e a exibição da base espera. Os quadros de um diálogo escondido são devolvidos, o que antes travava o app. O foco volta para quem está logo abaixo.
+- **Bitmap do app.** O sandbox do Mac nega `shm_open` ao app, e a cópia de um ícone derrubava o processo dentro da `libhwui`. A região criada pelo app agora usa o arquivo anônimo que o sandbox já permitia. Nenhuma permissão nova. Ao chegar a uma fachada, a memória do bitmap é retida e só o resto do pedido passa. Outro destino continua negado.
+- **Tipo resolvido.** `startActivity` leva o tipo do próprio Intent. Exigir vazio recusava abrir e salvar.
+- **Permissão persistida.** `uri_grants` guarda por pacote o que o app pediu para manter. O registro fica fora dos dados do Android, e o app nunca vê o caminho do Mac.
+
+Controles negativos em teste: escrita com permissão só de leitura, URI não emitida, modo inválido, nome trocado por link simbólico, registro danificado, permissão de outro pacote, resposta malformada do painel, segundo painel, texto acima do limite, intent com destino, arquivo ou estilo.
+
+Suíte 1054 aprovados, nenhuma falha e 24 ignorados (`run-20261222-011252.bDadcmhU`). Clippy `011720.h2av17m3` e `011720.fTOe9dS7`. Counter, Híbrido, SystemServer e M00 não repetidos.
+
+Sem prova: os painéis nativos e o seletor de compartilhamento abertos por uma pessoa. Em auditoria a resposta vem do roteiro. Digitar rápido na busca do Notes levou letras para a nota. Falta comparar com o Android de referência.

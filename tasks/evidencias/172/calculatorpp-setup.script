@@ -1,0 +1,10 @@
+wait 3000
+tap 339 2256
+wait 1200
+tap 893 1333
+wait 2500
+snapshot main
+type 12+7
+wait 900
+snapshot typed
+close

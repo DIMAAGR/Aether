@@ -689,7 +689,7 @@ impl Descriptors {
         let super::Content::File(resource) = &desc.content else {
             return Ok(-22);
         };
-        if !resource.private_regular() {
+        if !resource.private_regular() && self.writable_document(fd).is_none() {
             return Err(crate::linux::Pending("fsync fora do arquivo privado"));
         }
         Ok(resource.file.sync_all().map_or_else(errno, |()| 0))

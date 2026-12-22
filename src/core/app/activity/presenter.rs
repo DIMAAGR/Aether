@@ -71,8 +71,14 @@ fn command(
     let actions_fd = process::inherit_private_fd(&mut cmd, actions.into());
     cmd.env("AETHER_WINDOW_ACTIONS_FD", actions_fd.to_string());
     #[cfg(feature = "counter-audit")]
-    if let Some(tag) = std::env::var_os("AETHER_AUDIT_LANGUAGE") {
-        cmd.env("AETHER_AUDIT_LANGUAGE", tag);
+    for name in [
+        "AETHER_AUDIT_LANGUAGE",
+        "AETHER_AUDIT_OPEN",
+        "AETHER_AUDIT_SAVE",
+    ] {
+        if let Some(value) = std::env::var_os(name) {
+            cmd.env(name, value);
+        }
     }
     cmd.arg(pid.to_string())
         .arg(title(app))

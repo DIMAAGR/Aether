@@ -371,13 +371,14 @@ impl HostService {
             return Err(ErrorKind::InvalidData.into());
         }
         let mut reader = Reader::new(&reply.bytes);
-        if reader.i32()? != 0 {
-            return Err(ErrorKind::PermissionDenied.into());
+        // EX_ILLEGAL_STATE: the target cannot do it now, but the caller may.
+        const EX_ILLEGAL_STATE: i32 = -5;
+        match reader.i32()? {
+            0 if reader.is_empty() => Ok(()),
+            0 => Err(ErrorKind::InvalidData.into()),
+            EX_ILLEGAL_STATE => Err(ErrorKind::ResourceBusy.into()),
+            _ => Err(ErrorKind::PermissionDenied.into()),
         }
-        if !reader.is_empty() {
-            return Err(ErrorKind::InvalidData.into());
-        }
-        Ok(())
     }
 
     pub(crate) fn add_service(
