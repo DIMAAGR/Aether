@@ -167,7 +167,7 @@ After `release(self)`, the compiler rejects any further use of `loaded`, at zero
 | ⏳ | **M15** | Background work and communication |
 | ⏳ | **M16** | Web and integration |
 
-**Current focus.** Closing M07, which needs 16 apps rated Perfect. [Ten cohorts](docs/roadmap/coortes-pos-m06.md) pair application workflows with optimization.
+**Current focus.** Closing M07, which needs 14 apps rated Perfect. [Ten cohorts](docs/roadmap/coortes-pos-m06.md) pair application workflows with optimization.
 
 ### App compatibility
 

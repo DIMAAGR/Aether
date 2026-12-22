@@ -2,6 +2,7 @@
 from pathlib import Path
 import argparse
 import os
+import runpy
 import shutil
 import subprocess
 import tempfile
@@ -30,6 +31,8 @@ for name in ([] if args.hooks_only else ["aether-context", "watch.mjs"]):
         temp.write(source.read_bytes())
     shutil.copymode(source, temp.name)
     os.replace(temp.name, base / "bin" / name)
+if not args.hooks_only:
+    runpy.run_path(str(Path(__file__).with_name("source_index.py")))["main"]("apply")
 for target in targets:
     # Checkout, merge and rewrite must finish before a short-lived caller exits.
     background = "</dev/null >/dev/null 2>&1 &" if target.name == "post-commit" else ""

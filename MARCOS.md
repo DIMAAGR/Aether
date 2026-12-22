@@ -106,7 +106,7 @@ Subtarefas marcadas: 185 de 248 (75%).
 
 [ADR 092](docs/decisions/decisoes.md#adr-092--compatibilidade-e-otimização-por-coorte) · Otimizações e compatibilidade por [coorte](docs/roadmap/coortes-pos-m06.md). Acompanhar o contrato e a validação de cada [sucessora da AET-169](docs/roadmap/decomposicao-169.md).
 
-O encerramento do M07 exige as tarefas e validações do marco e pelo menos [16 aplicativos distintos com Perfect no QuickCore](docs/roadmap/coortes-pos-m06.md#m07--instalação-e-navegação-local).
+O encerramento do M07 exige as tarefas e validações do marco e pelo menos [14 aplicativos distintos com Perfect no QuickCore](docs/roadmap/coortes-pos-m06.md#m07--instalação-e-navegação-local).
 
 | Tarefa | Estado | Dependências ainda abertas |
 | --- | --- | --- |

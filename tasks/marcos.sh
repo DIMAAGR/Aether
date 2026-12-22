@@ -112,7 +112,7 @@ generate() {
                 print ""
             }
             if (ms_name[m] ~ /^M07 /) {
-                print "O encerramento do M07 exige as tarefas e validações do marco e pelo menos [16 aplicativos distintos com Perfect no QuickCore](docs/roadmap/coortes-pos-m06.md#m07--instalação-e-navegação-local)."
+                print "O encerramento do M07 exige as tarefas e validações do marco e pelo menos [14 aplicativos distintos com Perfect no QuickCore](docs/roadmap/coortes-pos-m06.md#m07--instalação-e-navegação-local)."
                 print ""
             }
             print "| Tarefa | Estado | Dependências ainda abertas |"

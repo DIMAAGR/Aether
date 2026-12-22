@@ -191,6 +191,17 @@ def database(db, prefix, root):
         return result
 
 
+def index_sources(db):
+    """Index the rows by source once, so replacing a file does not scan every chunk."""
+    if not db.exists():
+        return
+    with contextlib.closing(sqlite3.connect(db, timeout=60)) as conn:
+        tables = {name for name, in conn.execute("SELECT name FROM sqlite_master")}
+        if "chunks_content" in tables and "idx_aether_chunks_source" not in tables:
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_aether_chunks_source ON chunks_content(c0)")
+            conn.commit()
+
+
 def exact_search(db, ident, label, queries):
     # Source-scoped FTS on the same MCP index. Never mutate the native schema.
     with contextlib.closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True)) as conn:
@@ -244,7 +255,15 @@ def main(run):
     if args.operation == "watch":
         os.execvp("node", ["node", str(Path(__file__).resolve().with_name("watch.mjs")), str(root)])
     with (state.parent / "sync.lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+        busy = False
+        if args.operation in {"status", "stats"}:
+            # Reports never wait for a writer. They say that one is running.
+            try:
+                fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            except BlockingIOError:
+                busy = True
+        else:
+            fcntl.flock(lock, fcntl.LOCK_EX)
         if args.aosp:
             tag, directory = args.aosp
             directory = Path(directory).resolve(strict=True)
@@ -274,6 +293,7 @@ def main(run):
             if changes and shutil.disk_usage(state).free < (1 << 30):
                 raise RuntimeError("less than 1 GiB available")
             if orphan or changes:
+                index_sources(db)
                 with Client() as client, journal.open("a") as checkpoint:
                     for removed in sorted(orphan | stale):
                         client.call("ctx_purge", source=prefix + removed)
@@ -333,7 +353,7 @@ def main(run):
         count = len(current) - len(stale) - len(pending)
         print(json.dumps(dict(prefix=prefix, revision=revision, worktree=str(root), eligible=len(current),
                               indexed=count, coverage=round(100 * count / max(1, len(current)), 2),
-                              stale=len(stale), pending=len(pending), orphan=len(orphan), skipped=skipped,
+                              stale=len(stale), pending=len(pending), orphan=len(orphan), skipped=skipped, sync_running=busy,
                               last_sync=previous.get("last_sync"), last_sync_metrics=previous.get("metrics"),
                               indexed_bytes=sum(item["bytes"] for item in current.values()),
                               database_bytes=db.stat().st_size if db.exists() else 0), indent=2))

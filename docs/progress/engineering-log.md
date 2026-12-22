@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-22 · [Context Mode tools](../../tools/context/README.md) · Replacing one file no longer scans the whole index.** The server deleted rows by an unindexed column while it held the write lock, so three files took 708 s and other processes failed with `database is locked`. With an index by source, one file takes 1.2 s. `status` and `stats` no longer wait for a running sync. The isolated validator passed (run-20261222-153321.LZ3l2Qwy).
+
 **2026-12-22 · [AET-182](../../tasks/182-configuracoes-android.md#resultado) · Apps can ask for permission.** `requestPermissions` now shows a Mac sheet, records the answer and returns it to the Activity that asked, and the live session follows it. With it allowed, the Fossify Clock stopwatch starts and runs. The library suite passed 972 tests with 22 ignored. A second refusal is final and reopening asks nothing. Exact alarms are now a choice in Aether Settings, and Clock You stops asking for them once allowed. The sheet was answered by the audit, not by a person. Android notifications are accepted but not shown on the Mac. M00 and the full regression did not run.
 
 ### AET-172 batch 9, build 118 (22 Dec 2026)

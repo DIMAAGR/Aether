@@ -31,6 +31,19 @@ A orientação vale para o agente principal e todos os subagentes. O [índice lo
 4. Para resumos Git curtos prefira `daily` e RTK. Para builds, CI, testes, auditorias, benchmarks e resultados exatos preserve a execução original, stdout, stderr e código com `evidence-run`. Não repita mutações para recuperar saída. Só depois da medição indexe material elegível. Não envie ao MCP saídas do RTK, segredos, credenciais, URLs ou dados privados. Use apenas o servidor local stdio.
 5. Ao concluir uma etapa registre decisões, hipóteses, divergências e bloqueios na documentação versionada. Sincronize e confira uma busca específica. Consulte periodicamente `aether-context stats`, `verify` e `ctx_stats`. Investigue leituras diretas volumosas, custo, redundância e desatualização. Diferencie compressão, cobertura de fontes e fração de leituras pelo MCP, esta última somente quando houver denominador confiável. Priorize menor volume absoluto e menos retrabalho.
 
+### Uso obrigatório de RTK e Context Mode
+
+Determinação permanente do mantenedor em 22/12/2026. Vale para o agente principal e todos os subagentes, inclusive após compactação. Não é preferência.
+
+- **Context Mode.** `ctx_resume` ao iniciar ou retomar. `ctx_search` antes de qualquer investigação por leitura direta, `grep`, `rg`, `cat` ou `sed`. `ctx_execute` e `ctx_batch` para arquivos, logs, inventários, resultados e diffs extensos. Leitura direta só depois da consulta, para edição precisa, conferência de exatidão ou limite técnico.
+- **RTK.** Obrigatório nos comandos compatíveis, sobretudo Git, listagens e consultas operacionais. `evidence-run` continua em builds, testes, benchmarks e auditorias. Saída do RTK não entra no Context Mode.
+- **Falha da ferramenta.** Investigar e restabelecer antes de seguir com o que depende dela. Banco ocupado, lentidão e erro interno não justificam continuar tudo pelo terminal. Preservar configurações, hooks e integrações personalizadas. Sem conserto possível, comunicar o bloqueio ao mantenedor.
+- **Auditoria.** Consultar `ctx_stats`, `aether-context stats` e `aether-context verify`. Ao concluir cada lote, apresentar a utilização de RTK e Context Mode, separando indexação, pesquisas, processamento, leituras diretas e economia real, com desvios, falhas e correções. Volume indexado não é utilização.
+
+## Aether Settings acompanha o runtime
+
+Determinação permanente do mantenedor em 22/12/2026. Toda capacidade configurável nova do runtime tem, entre os critérios de aceite, a avaliação da sua exposição no [Aether Settings](tasks/182-configuracoes-android.md) e a integração quando aplicável. O Settings é uma interface administrativa nativa sobre o mesmo Core da CLI. Não duplica regra de negócio, e a CLI permanece equivalente. O que depende de capacidade futura vira tarefa do marco responsável, com critério de aceite.
+
 ## Implementação integral e validação em lote
 
 [ADR 075](docs/decisions/decisoes.md#adr-075--implementação-integral-e-validação-por-lote) · Para uma entrega de marco, concluir a implementação e a matriz de **todas** as tarefas aplicáveis antes da primeira bateria. Aguardar o fim do lote antes de corrigir. A regressão integral, a preservação dos marcos anteriores e a M00 entram somente no encerramento após aprovação específica. Commits intermediários não iniciam baterias.

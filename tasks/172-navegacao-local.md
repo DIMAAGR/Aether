@@ -562,6 +562,7 @@ Suíte: 1144 aprovados, 1 falha e 24 ignorados (`run-20261222-114413.qltqurXr`).
 | Clock You | Exporta o backup | activity-be3de952a367f31baf0af2db80a08463 |
 
 **Queda sem causa.** Antes disso, uma sessão do Clock You caiu no segundo toque da introdução, com `domínio: not connected` e nenhuma causa no log (activity-1b8bc36db2e312f8011fed2e17ff03e3, Mac em swap). A repetição passou. 1 em 3 no mesmo trecho, sem explicação.
+
 **O Unitto já tinha Perfect quando o backup dele falhava.** A bateria do build 116 não cobria esse fluxo. O erro foi achado na conferência por função para o site e está corrigido.
 
 **Em aberto.** File Manager aceita o pedido de acesso, mas o armazenamento compartilhado não existe. A exportação do Converter NOW passou a achar o provedor e agora para na consulta de apps que recebem o arquivo, `objects in a request` (activity-f986ea88dba89903ad244e97c15e3243). O gráfico usa `Process.sendSignal`, sem registro nativo no worker.

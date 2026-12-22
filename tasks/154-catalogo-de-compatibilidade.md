@@ -39,7 +39,7 @@ Cada aplicativo tem uma ficha com:
 - **Recursos e desempenho:** consumo de CPU, GPU e memória; latência e desempenho comparados ao Android de referência.
 - **Lacunas:** contratos ausentes ou incompletos.
 
-O encerramento do M07 exige as tarefas e validações do marco e pelo menos [16 aplicativos distintos com Perfect no QuickCore](../docs/roadmap/coortes-pos-m06.md#m07--instalação-e-navegação-local). Registrar os percursos completos por pacote, com evidência de execução.
+O encerramento do M07 exige as tarefas e validações do marco e pelo menos [14 aplicativos distintos com Perfect no QuickCore](../docs/roadmap/coortes-pos-m06.md#m07--instalação-e-navegação-local). Registrar os percursos completos por pacote, com evidência de execução.
 
 A classificação final usa a escala do README: Perfect, Usable, Partial, Boots, Broken ou Untested.
 

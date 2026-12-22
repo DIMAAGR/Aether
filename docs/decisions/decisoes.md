@@ -1380,6 +1380,8 @@ A coleta segue o QGK. A página aberta é o consumidor, adquire suas fontes e as
 
 **Complemento do mantenedor em 21/12/2026.** O M07 exige também [18 aplicativos distintos com Perfect no QuickCore](../roadmap/coortes-pos-m06.md#m07--instalação-e-navegação-local). A coorte orienta a seleção inicial. O aceite adicional mede a execução funcional e pode incluir pacotes de outros marcos sem antecipar o aceite dos respectivos contratos.
 
+**Complemento do mantenedor em 22/12/2026.** A exigência passa de 18 para 14 aplicativos. Currencies fica no M11, com a rede, e Fossify Music Player no M08, com o áudio. A infraestrutura elegível do M07 vem antes da campanha dos aplicativos. Tarefas cujo aceite depende da campanha ficam abertas até ela terminar.
+
 **Complemento do mantenedor em 22/12/2026.** O M07 passa a exigir 16 aplicativos, não 18. Currencies depende de rede para obter taxas (M11) e Fossify Music Player de sessão de mídia e áudio (M08). Cobrá-los agora prenderia o M07 a marcos posteriores. A alternativa de manter 18 com outros dois aplicativos foi descartada. Os dois continuam obrigatórios, cada um no marco que entrega a capacidade. Rever se outro aplicativo da lista depender de capacidade de marco posterior.
 
 A alternativa anterior adiava a descoberta de operações até o fim da campanha. Cada um dos dez marcos incorpora dez [candidatos](../roadmap/coortes-pos-m06.md). Uma linha de catálogo, a presença no F-Droid ou uma instalação não demonstram compatibilidade. Usar cenários reproduzíveis, separar bloqueios de reprovações e comparar custo antes e depois nas mesmas condições. Reavaliar a distribuição quando um candidato se tornar indisponível ou uma dependência exigir outra ordem. Registrar substituições sem apagar os resultados anteriores.
