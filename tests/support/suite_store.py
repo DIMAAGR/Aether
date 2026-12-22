@@ -11,7 +11,7 @@ import sys
 import time
 
 LIMIT = 10
-GROUPS = ("m00", "m05", "m06", "aet073", "aet074", "aet082", "aet078", "aet062", "aet118", "aet142", "aet-169")
+GROUPS = ("m00", "m05", "m06", "aet073", "aet074", "aet082", "aet050", "aet078", "aet062", "aet118", "aet142", "aet-169")
 ENDED = ("session.readiness.withdrawn", "worker.authority.already_exited.reaped",
          "worker.authority.kill_requested.reaped", "session.core.collected")
 LEGACY = re.compile(r"m05-suite-([0-9a-f]{10})")

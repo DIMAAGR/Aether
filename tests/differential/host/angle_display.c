@@ -50,6 +50,7 @@ struct context {
 struct surface {
     EGLSurface handle;
     int config, width, height;
+    int cleared; // its depth and stencil had their first clear
 };
 
 static void *gles_library, *egl_library;
@@ -569,6 +570,7 @@ static int resize(void) {
     s->handle = next;
     s->width = width;
     s->height = height;
+    s->cleared = 0;
     struct batch again = bound;
     bound = (struct batch){0};
     if (again.context && !select_objects(again.context, again.draw, again.read)) return refuse();
@@ -748,6 +750,33 @@ static int context_command(unsigned int op) {
     }
 }
 
+// ANGLE on Metal loses the stencil clear of the first frame of a pbuffer: paths
+// that Impeller counts in the stencil come out inverted. Depth and stencil start
+// undefined for the app, so one clear before its first command changes nothing
+// it may rely on. Its own state stays.
+static void first_clear(struct surface *s) {
+    int full = current->version > 2, plain = current->version == 1;
+    GLboolean scissor = gl.glIsEnabled(GL_SCISSOR_TEST), discard = full && gl.glIsEnabled(GL_RASTERIZER_DISCARD), depth;
+    GLint framebuffer = plain ? 0 : integer(GL_FRAMEBUFFER_BINDING), front = integer(GL_STENCIL_WRITEMASK),
+        back = plain ? 0 : integer(GL_STENCIL_BACK_WRITEMASK);
+    gl.glGetBooleanv(GL_DEPTH_WRITEMASK, &depth);
+    if (framebuffer) gl.glBindFramebuffer(full ? GL_DRAW_FRAMEBUFFER : GL_FRAMEBUFFER, 0);
+    if (scissor) gl.glDisable(GL_SCISSOR_TEST);
+    if (discard) gl.glDisable(GL_RASTERIZER_DISCARD);
+    gl.glDepthMask(GL_TRUE);
+    gl.glStencilMask(~0u);
+    gl.glClear(GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+    if (plain) gl.glStencilMask(front);
+    else {
+        gl.glStencilMaskSeparate(GL_FRONT, front);
+        gl.glStencilMaskSeparate(GL_BACK, back);
+    }
+    gl.glDepthMask(depth);
+    if (discard) gl.glEnable(GL_RASTERIZER_DISCARD);
+    if (scissor) gl.glEnable(GL_SCISSOR_TEST);
+    if (framebuffer) gl.glBindFramebuffer(full ? GL_DRAW_FRAMEBUFFER : GL_FRAMEBUFFER, framebuffer);
+    s->cleared = 1;
+}
 static int select_objects(unsigned int context, unsigned int draw, unsigned int read) {
     if (context == bound.context && draw == bound.draw && read == bound.read) return 1;
     if (context > CONTEXTS || draw > SURFACES || read > SURFACES || !draw != !read) return 0;
@@ -762,6 +791,7 @@ static int select_objects(unsigned int context, unsigned int draw, unsigned int 
         // Another context of the group may have moved a texture in use here.
         join_attachments(GL_DRAW_FRAMEBUFFER);
         join_attachments(GL_READ_FRAMEBUFFER);
+        if (draw && !surfaces[draw - 1].cleared) first_clear(&surfaces[draw - 1]);
     }
     return 1;
 }
@@ -866,7 +896,7 @@ static int display_command(unsigned int op) {
             EGLint size[] = {EGL_WIDTH, width, EGL_HEIGHT, height, EGL_NONE};
             EGLSurface s = p_eglCreatePbufferSurface(display, configs[config], size);
             if (!s) return two(p_eglGetError(), 0);
-            surfaces[id] = (struct surface){s, config, width, height};
+            surfaces[id] = (struct surface){s, config, width, height, 0};
             return two(EGL_SUCCESS, id + 1);
         }
         case OP_MAKE_CURRENT: return make_current();

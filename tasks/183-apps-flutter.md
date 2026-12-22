@@ -91,4 +91,6 @@ Sem falha fatal nos logs dos dois apps. Nenhum foi classificado como Perfect. La
 
 Depois de juntar a `main`: Notes abre e seleciona, Converter NOW (seleção e calculadora) e McSweepy (partida), todos com saída 0 e sem falha fatal. Clippy com `keystore` sem avisos. Suíte da lib com 984 testes: uma falha em nove rodadas, `a_closed_or_misbehaving_app_breaks_or_is_refused` (EAGAIN depois de fechar o par), em arquivo que esta branch não altera. Fica com os testes intermitentes. M00 e regressão integral ficam para o encerramento do marco.
 
+**Correção de 22/12/2026.** Formas grandes podiam sair invertidas no primeiro quadro de uma superfície nova, ao abrir ou redimensionar. Corrigido no provedor pela [AET-050](050-flutter-apk-release.md). Refazer com `angle_display.sh build` em cada worktree.
+
 Para integrar: rodar `extract-ndk.sh`, `egl_probe/build.sh`, `angle_display.sh build` e `build-mapper.sh`. `target/m07-modules` e `visual-worker-v4` vêm da `main`. O `samplerExternalOES` segue sem suporte.

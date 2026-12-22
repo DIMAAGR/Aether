@@ -415,6 +415,107 @@ static void check_layers(EGLSurface surface, ANativeWindow *window) {
     NO_ERROR();
 }
 
+// A shape filled as Impeller fills a path: triangles that wind both ways count in
+// the stencil, then a box is drawn where the count is not zero. A left half that
+// was counted twice, once each way, stays empty.
+static void check_stencil(EGLSurface surface, ANativeWindow *window) {
+    static const GLfloat shape[] = {-1, -1, 1, -1, 1, 1, -1, 1, 0, -1, 0, 1};
+    static const unsigned short count[] = {0, 1, 2, 0, 2, 3, /* back */ 0, 5, 4, 0, 3, 5}, cover[] = {0, 1, 2, 0, 2, 3};
+    static const int sizes[][2] = {{1080, 2400}, {1080, 1400}, {1080, 2400}, {600, 2400}, {64, 20}};
+    GLuint p = program("#version 300 es\nin vec2 p;\nvoid main() { gl_Position = vec4(p, 0, 1); }\n",
+        "#version 300 es\nprecision mediump float;\nuniform vec4 tint;\nout vec4 color;\nvoid main() { color = tint; }\n");
+    GLuint vertices, indices;
+    int before[] = {window->width, window->height}, wrong = 0;
+    EGLContext c = eglGetCurrentContext();
+    EGLSurface first = surface;
+    ANativeWindow *original = window, other = {.width = 90, .height = 50};
+    glUseProgram(p);
+    glGenBuffers(1, &vertices);
+    glBindBuffer(GL_ARRAY_BUFFER, vertices);
+    glBufferData(GL_ARRAY_BUFFER, sizeof(shape), shape, GL_STATIC_DRAW);
+    glGenBuffers(1, &indices);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, indices);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(count) + sizeof(cover), NULL, GL_STATIC_DRAW);
+    glBufferSubData(GL_ELEMENT_ARRAY_BUFFER, 0, sizeof(count), count);
+    glBufferSubData(GL_ELEMENT_ARRAY_BUFFER, sizeof(count), sizeof(cover), cover);
+    GLint place = glGetAttribLocation(p, "p"), tint = glGetUniformLocation(p, "tint");
+    glVertexAttribPointer(place, 2, GL_FLOAT, GL_FALSE, 0, NULL);
+    glEnableVertexAttribArray(place);
+    for (int i = 0; i < 6; ++i) {
+        // Last, a new surface: its first frame counts too.
+        if (i == 5) {
+            CHECK((surface = eglCreateWindowSurface(d, config, window = &other, NULL)) && eglMakeCurrent(d, surface, surface, c));
+        } else window->width = sizes[i][0];
+        if (i < 5) window->height = sizes[i][1];
+        for (int frame = 0; frame < 4; ++frame) {
+            glBindFramebuffer(GL_FRAMEBUFFER, 0);
+            glDisable(GL_STENCIL_TEST);
+            glDepthMask(GL_TRUE);
+            glStencilMaskSeparate(GL_FRONT, 0xffffffff);
+            glStencilMaskSeparate(GL_BACK, 0xffffffff);
+            glClearColor(0, 0, 1, 1);
+            glClearDepthf(0);
+            glClearStencil(0);
+            glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+            glViewport(0, 0, window->width, window->height);
+            glEnable(GL_STENCIL_TEST);
+            glStencilOpSeparate(GL_FRONT, GL_KEEP, GL_KEEP, GL_INCR_WRAP);
+            glStencilOpSeparate(GL_BACK, GL_KEEP, GL_KEEP, GL_DECR_WRAP);
+            glStencilFuncSeparate(GL_FRONT, GL_ALWAYS, 0, 0xffffffff);
+            glStencilFuncSeparate(GL_BACK, GL_ALWAYS, 0, 0xffffffff);
+            glColorMask(0, 0, 0, 0);
+            glDrawElements(GL_TRIANGLES, 12, GL_UNSIGNED_SHORT, NULL);
+            glColorMask(1, 1, 1, 1);
+            glStencilOpSeparate(GL_FRONT_AND_BACK, GL_KEEP, GL_KEEP, GL_REPLACE);
+            glStencilFuncSeparate(GL_FRONT_AND_BACK, GL_NOTEQUAL, 0, 0xffffffff);
+            glUniform4f(tint, 0, 1, 0, 1);
+            glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_SHORT, (void *)sizeof(count));
+            NO_ERROR();
+            CHECK(eglSwapBuffers(d, surface));
+            if (i < 5 && !frame) continue; // drawn before the window's new size reached the surface
+            unsigned int left = at(window, 3, 9), right = at(window, window->buffer.width - 4, 9);
+            if (left != BLUE || right != GREEN) {
+                fprintf(stderr, "stencil %dx%d frame %d: left %#x right %#x\n", window->width, window->height, frame, left, right);
+                wrong = 1;
+            }
+        }
+    }
+    CHECK(!wrong);
+    glDisable(GL_STENCIL_TEST);
+    // The state of the app stays when its surface changes.
+    GLint value = 0;
+    GLboolean depth = 1;
+    GLuint framebuffer;
+    glGenFramebuffers(1, &framebuffer);
+    glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+    glStencilMaskSeparate(GL_FRONT, 3);
+    glStencilMaskSeparate(GL_BACK, 5);
+    glDepthMask(GL_FALSE);
+    glEnable(GL_SCISSOR_TEST);
+    glEnable(GL_RASTERIZER_DISCARD);
+    other.width = 70;
+    CHECK(eglSwapBuffers(d, surface) && eglSwapBuffers(d, surface) && other.buffer.width == 70);
+    glGetIntegerv(GL_STENCIL_WRITEMASK, &value);
+    CHECK(value == 3);
+    glGetIntegerv(GL_STENCIL_BACK_WRITEMASK, &value);
+    CHECK(value == 5);
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &value);
+    CHECK(value == (GLint)framebuffer);
+    glGetBooleanv(GL_DEPTH_WRITEMASK, &depth);
+    CHECK(!depth && glIsEnabled(GL_SCISSOR_TEST) && glIsEnabled(GL_RASTERIZER_DISCARD));
+    glStencilMask(~0u);
+    glDepthMask(GL_TRUE);
+    glDisable(GL_SCISSOR_TEST);
+    glDisable(GL_RASTERIZER_DISCARD);
+    glDeleteFramebuffers(1, &framebuffer);
+    NO_ERROR();
+    CHECK(eglMakeCurrent(d, first, first, c) && eglDestroySurface(d, surface));
+    free(other.buffer.bytes);
+    original->width = before[0];
+    original->height = before[1];
+    CHECK(eglSwapBuffers(d, first));
+}
+
 // OpenGL ES 1.1: matrices, named arrays, one texture and the state queries.
 static void check_fixed_function(EGLSurface surface, ANativeWindow *window) {
     enum { MODELVIEW = 0x1700, PROJECTION, MODELVIEW_MATRIX = 0x0BA6, VERTEX_ARRAY = 0x8074, COLOR_ARRAY = 0x8076,
@@ -576,6 +677,8 @@ int main(int argc, char **argv) {
     CHECK(eglSwapBuffers(d, s) && at(&window, 63, 19) == BLUE && at(&window, 0, 0) == BLUE);
 
     check_layers(s, &window);
+    check_stencil(s, &window);
+    glClear(GL_COLOR_BUFFER_BIT);
     pthread_t thread;
     void *texture;
     CHECK(!pthread_create(&thread, NULL, upload_thread, c) && !pthread_join(thread, &texture));

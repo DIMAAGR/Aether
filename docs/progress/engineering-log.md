@@ -64,7 +64,7 @@ Implemented capabilities are currently limited to controlled, audited artifacts 
 | Aether Probe APK | Android / Native C | ✅ Native ELF only |
 | ShadowCallStack Probe | ARM64 / SCS | ❌ Known failure |
 | Hello, Counter, Input and Layout | Java / Android SDK 35 | [Controlled graphical flows on macOS](../../tasks/evidencias/118/lote-m06.md) |
-| Flutter Counter App | Flutter / Dart | 📋 Planned |
+| Flutter Counter App | Flutter / Dart AOT | [✅ Working in QuickCore](../../tasks/050-flutter-apk-release.md) |
 | Minecraft | Android game | ⚪ Untested |
 | Genshin Impact | Android game | ⚪ Untested |
 | WhatsApp | Android application | ⚪ Untested |
@@ -94,6 +94,8 @@ Compatibility reports will include the Aether revision, application version, hos
 ---
 
 ## Performance and build results
+
+**2026-12-22 · [AET-050](../../tasks/050-flutter-apk-release.md) · Our own Flutter app runs in release.** A Dart AOT counter opens, counts taps, keeps its state in another window size and opens again. It exposed a drawing defect: large shapes came out inverted in the first frame after a resize. The graphics provider now clears the stencil of each new surface, and a host test covers it.
 
 **2026-12-22 · [AET-135](../../tasks/135-cliente.md) · The Rust launch client also saves CPU in Hybrid.** Five pairs, median 7.55 s of CPU against 7.88 s with the original ART client, and the ranges do not cross. Opening time did not change.
 

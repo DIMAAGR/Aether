@@ -1,0 +1,11 @@
+-keep class org.example.fluttercounter.MainActivity
+# The embedding names optional classes that this app does not ship.
+-dontwarn com.google.android.play.core.**
+-dontwarn androidx.fragment.**
+-dontwarn androidx.exifinterface.**
+-dontwarn androidx.window.extensions.**
+-dontwarn androidx.window.sidecar.**
+-dontwarn java.lang.instrument.**
+-dontwarn sun.misc.**
+-dontwarn org.codehaus.mojo.**
+-dontobfuscate

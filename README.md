@@ -457,7 +457,7 @@ Overall `████████░░░░░░░░░░░░` 40% (74/1
 | [AET-047](tasks/047-descoberta-adb.md) · [#50](https://github.com/DIMAAGR/Aether/issues/50) | Verify ADB discovery and authorization | Conditional |
 | [AET-048](tasks/048-instalacao-adb.md) · [#51](https://github.com/DIMAAGR/Aether/issues/51) | Install and launch the fixture via ADB | Conditional |
 | [AET-049](tasks/049-logcat-e-portas.md) · [#52](https://github.com/DIMAAGR/Aether/issues/52) | Verify Logcat and authorized forwarding | Conditional |
-| [AET-050](tasks/050-flutter-apk-release.md) · [#53](https://github.com/DIMAAGR/Aether/issues/53) | Run the first owned Flutter APK in release mode | Conditional |
+| [AET-050](tasks/050-flutter-apk-release.md) · [#53](https://github.com/DIMAAGR/Aether/issues/53) | Run the first owned Flutter APK in release mode | In progress |
 | [AET-051](tasks/051-flutter-debug.md) · [#54](https://github.com/DIMAAGR/Aether/issues/54) | Verify Flutter Tools, hot reload and DevTools | Conditional |
 | [AET-052](tasks/052-jdwp-e-debug-nativo.md) · [#55](https://github.com/DIMAAGR/Aether/issues/55) | Verify JDWP and native debugging | Conditional |
 | [AET-053](tasks/053-profiling-e-inspecao.md) · [#56](https://github.com/DIMAAGR/Aether/issues/56) | Evaluate profiling and Network Inspector | Conditional |

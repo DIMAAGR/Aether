@@ -6,7 +6,7 @@ O percentual de um marco é a fração das tarefas listadas para ele no [roadmap
 
 **Marco atual: M07 · Instalação e navegação local** — 17% (5 de 29 tarefas)
 
-Desenvolvimento do marco atual: 208 de 262 subtarefas marcadas (79%). Uma tarefa só conta como concluída depois da validação em lote e do aceite dos critérios, por isso os dois números diferem.
+Desenvolvimento do marco atual: 210 de 262 subtarefas marcadas (80%). Uma tarefa só conta como concluída depois da validação em lote e do aceite dos critérios, por isso os dois números diferem.
 
 | Marco | Progresso | Concluídas |
 | --- | --- | --- |
@@ -102,7 +102,7 @@ Desenvolvimento do marco atual: 208 de 262 subtarefas marcadas (79%). Uma tarefa
 
 ## M07 · Instalação e navegação local · 17%
 
-Subtarefas marcadas: 208 de 262 (79%).
+Subtarefas marcadas: 210 de 262 (80%).
 
 [ADR 092](docs/decisions/decisoes.md#adr-092--compatibilidade-e-otimização-por-coorte) · Otimizações e compatibilidade por [coorte](docs/roadmap/coortes-pos-m06.md). Acompanhar o contrato e a validação de cada [sucessora da AET-169](docs/roadmap/decomposicao-169.md).
 
@@ -128,7 +128,7 @@ O encerramento do M07 exige as tarefas e validações do marco e pelo menos [14 
 | [AET-163](tasks/163-contrato-instalacoes.md) · Contrato administrativo de instalações | Em andamento. Critérios demonstrados, conclusão com a M00 do marco · 4/4 subtarefas | [AET-074](tasks/074-instalacao-aet.md) |
 | [AET-078](tasks/078-abertura-aet.md) · Executar um .aet por duplo clique | Concluída. Em 22/12/2026 · 4/4 subtarefas | — |
 | [AET-079](tasks/079-launcher-macos.md) · Gerar um launcher .app para um app instalado | Em andamento · 5/5 subtarefas | — |
-| [AET-050](tasks/050-flutter-apk-release.md) · Executar o primeiro APK Flutter próprio em release | Condicional · 0/2 subtarefas | [AET-130](tasks/130-consolidacao-qgk.md), [AET-118](tasks/118-android-native-stabilization.md) |
+| [AET-050](tasks/050-flutter-apk-release.md) · Executar o primeiro APK Flutter próprio em release | Em andamento · M07. Critérios demonstrados, espera a M00 · 2/2 subtarefas | [AET-130](tasks/130-consolidacao-qgk.md), [AET-118](tasks/118-android-native-stabilization.md) |
 | [AET-043](tasks/043-bench-sessao.md) · Medir startup, memória, CPU, IPC e frames | Em andamento · [CLI no build 99](tasks/evidencias/043/cli.md), validação em lote pendente · 3/10 subtarefas | — |
 | [AET-133](tasks/133-correlacao-counter.md) · Correlacionar o Counter instalado, dois gestos e apresentação | Concluída · 5/5 subtarefas | — |
 | [AET-135](tasks/135-cliente.md) · Retirar o ART auxiliar do lançamento | Em andamento · 9/9 subtarefas | — |
