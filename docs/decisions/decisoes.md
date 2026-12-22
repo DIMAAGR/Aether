@@ -1395,3 +1395,13 @@ O custo de armazenar um pacote não exige iniciar Android, entregar chaves, prov
 ## ADR 094 — Tentativa de abertura por identidade da sessão
 
 Em 21/12/2026 o mantenedor pediu tentativa de execução independente do catálogo. Complementa o ADR 093. O QuickCore pode derivar a identidade do APK instalado verificado para uma sessão. Cada consumidor que recebe o descritor confere o código. Continuam obrigatórios assinatura, perfil, isolamento e autorização por operação. Sem privilégio de fixture, inclusão permanente no catálogo ou fallback. Aceita-se o custo da conferência na abertura. Rever ao admitir rotação, splits ou múltiplos pacotes no mesmo processo. A reversão desativa a seleção externa e preserva a pasta instalada.
+
+## ADR 095 — Configurações dos apps Android e registro de escolhas
+
+**Decisão do mantenedor em 21/12/2026.** O Aether tem um app de configurações próprio para os apps Android, em Rust e com aparência de app do Mac, porque o Ajustes do Sistema não conhece permissões Android por app. O detalhamento abaixo é da [AET-182](../../tasks/182-configuracoes-android.md) e aguarda revisão do mantenedor.
+
+A interface usa AppKit por `objc2`, para herdar controles, acessibilidade e temas do sistema. GPUI, egui, iced, Slint e WebView desenham controles próprios. O Studio continua em GPUI ([ADR 091](#adr-091--aether-studio-em-rust-com-gpui)).
+
+As escolhas ficam em um registro por app, dentro do `.aet`, com um único dono em `subsystems/android/permissions`. Um arquivo central foi descartado porque deixaria concessões órfãs para uma reinstalação do mesmo nome. O app e a automação gravam pela CLI, que confere se o APK pede a permissão. Gravar uma escolha não concede acesso. Enquanto o runtime não a consultar, a interface diz isso.
+
+Consequências: uma futura exportação do container precisa excluir o registro ou pedir confirmação na importação, e a atualização do APK preserva as escolhas somente com continuidade de signatário. Rever o local se o ambiente passar a ter mais de um usuário Android, e o formato quando a ligação exigir distinguir a primeira negação da definitiva.

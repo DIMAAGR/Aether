@@ -1,0 +1,150 @@
+# AET-182 — Aplicativo de configurações dos apps Android no macOS
+
+**Estado** · Em andamento · M07. Primeira versão da janela, do registro de escolhas e da CLI entregues. A ligação com o runtime é o passo seguinte e não foi implementada.
+
+**Origem** · Decisão do mantenedor em 21/12/2026. A sessão QuickCore responde a `Activity.requestPermissions` com o estado atual, sem perguntar e sem conceder. O Fossify Gallery mostra "Go to Settings" e não há destino. O Ajustes do Sistema do Mac não conhece permissões Android por app. O mantenedor escolheu app em Rust, com aparência próxima dos apps do Mac. [ADR 095](../docs/decisions/decisoes.md#adr-095--configurações-dos-apps-android-e-registro-de-escolhas)
+
+**Contratos relacionados** · [AET-169](169-quickcore-autoridade.md) (G7, permissões), [AET-172](172-navegacao-local.md), [AET-174](174-documentos-grants.md), [AET-178](178-captura-sensores.md), [AET-179](179-localizacao-mapas.md), [AET-180](180-segundo-plano.md), [AET-163](163-contrato-instalacoes.md).
+
+## Donos
+
+| Parte | Dono |
+| --- | --- |
+| Registro de escolhas, formato, trava e validação | [decisions.rs](../src/subsystems/android/permissions/decisions.rs) |
+| Quais permissões de runtime cada app instalado pede | `Permissions` existente, consultado por [permission_choices.rs](../src/core/app/activity/visual/permission_choices.rs) |
+| `aether list permissions` e `aether permission` | [permissions.rs](../src/interfaces/cli/permissions.rs) |
+| Janela, categorias, busca e navegação | [interfaces/settings](../interfaces/settings) |
+
+O app não lê nem grava arquivos do Aether. Tudo passa pela CLI, como em [Interfaces administrativas](../docs/architecture/interfaces.md). Assim a mesma operação existe em modo headless ([ADR 010](../docs/decisions/decisoes.md#adr-010--modos-de-uso-sobre-um-único-runtime)) e há um só validador.
+
+## Tecnologia da interface
+
+| Alternativa | Aparência nativa | Dependências e licença | Resultado |
+| --- | --- | --- | --- |
+| **AppKit por `objc2`** | Controles, barra lateral, menus, foco, VoiceOver e SF Symbols do próprio sistema | 13 crates externos, MIT, Apache-2.0, Zlib ou Unlicense. Binário de 0,7 MB | Escolhida |
+| GPUI, já usado no Studio | Desenha os próprios controles. Imita, não herda | 630 pacotes no Cargo.lock do Studio, contra 20 aqui | Recusada aqui. Continua adequada ao Studio, que tem visual próprio |
+| egui, iced ou Slint | Controles próprios | Pilha gráfica completa. Slint tem licença própria | Recusadas pela aparência |
+| Tauri ou WebView | HTML imitando AppKit | WebKit e ponte JavaScript | Recusada pela aparência e pelo processo web |
+| Swift, como o instalador | Nativa | Nenhuma | Fora da decisão do mantenedor |
+
+Custo aceito: `define_class!` e chamadas de AppKit exigem `unsafe` pontual, com a invariante escrita em cada bloco. Dependências diretas: `objc2`, `objc2-foundation`, `objc2-app-kit`, `block2` e `dispatch2` (bindings), `serde_json` (saída da CLI, já usada nas interfaces). [Avisos](../THIRD_PARTY_NOTICES.md)
+
+## Matriz de telas
+
+| Item | Dado real hoje | Na primeira versão |
+| --- | --- | --- |
+| Network | Não. Sem estado publicado nem controle por app | Indisponível, com o motivo |
+| Display | Não ajustável. Tamanho, densidade e tema seguem a janela do Mac | Indisponível, com o motivo |
+| Sound | Não. Sem controle de volume ou rota | Indisponível, com o motivo |
+| Notifications | Sim, quem pede `POST_NOTIFICATIONS` e a escolha gravada | Lista de apps com escolha |
+| General | Não. Idioma, data e teclado vêm do Mac | Indisponível, com o motivo |
+| Apps | Sim. Nome, ícone, pacote, versão, SDK alvo, tamanho e permissões | Lista e página por app |
+| Storage | Parcial. Tamanho do APK. O volume de dados não é medido | Tamanho do pacote, com a lacuna escrita |
+| Privacy & Security | Sim. Permissões de runtime pedidas e escolhas gravadas | 15 categorias, mais Other Permissions quando houver |
+| Accounts | Não. Sem AccountManager | Indisponível, com o motivo |
+| Developer Options | Não. Os recursos são da CLI | Indisponível, com o motivo |
+| About | Sim. Versão da CLI, referência Android 15 r1, macOS e número de apps | Fatos somente para leitura |
+
+Diferenças deliberadas em relação ao desenho:
+
+- "Last accessed" não aparece. O Aether não registra acessos. No lugar vão as permissões exatas que o app pede.
+- "Limited access" aparece no menu de Photos and Videos, desabilitado. Depende de seletor e de concessão por item ([AET-174](174-documentos-grants.md)). "Edit Selection…" fica fora.
+- "Ask the first time an app requests access" aparece desligada e desabilitada, porque o Aether não mostra pedidos.
+- "Android 15 runtime", pela referência do projeto.
+- "Not in effect yet" aparece em toda tela com escolha.
+
+As categorias seguem o `PermissionMapping.kt` do PermissionController, já que o manifesto da plataforma deixa o grupo indefinido. A tabela foi escrita por leitura e conhecimento do contrato, sem teste diferencial. Permissão fora da tabela aparece com o nome completo em Other Permissions.
+
+## Registro de escolhas
+
+Arquivo `permissions-v1` dentro de `~/Library/Application Support/Aether/Applications/<pacote>.aet/`, 0600, um por app:
+
+```text
+aether-permissions 1
+package org.fossify.gallery
+android.permission.READ_MEDIA_IMAGES allow
+android.permission.READ_MEDIA_VIDEO deny
+```
+
+- Fica no container para sair junto na desinstalação e nunca passar para outra instalação do mesmo nome.
+- Ausência é "nunca decidido", diferente de negado.
+- Só é aceita a forma exata que o módulo grava. Ordem trocada, duplicata, outro pacote, valor desconhecido, permissão de arquivo aberta, link ou tamanho excessivo são erro, e o arquivo fica preservado.
+- A gravação lê sob `flock` no diretório, muda todas as permissões pedidas ou nenhuma e troca o arquivo por renomeação.
+- A CLI só aceita permissões de runtime que o APK instalado pede, pelo mesmo cálculo da sessão, depois de conferir o APK com o recibo.
+- Permitir uma categoria não inclui acesso em segundo plano, que o Android pede à parte. Negar inclui.
+
+## Próximo passo: ligação com o runtime
+
+Interface proposta. Nada abaixo está implementado.
+
+1. **Ler ao compor a sessão.** Em `regime.rs`, depois de `permissions.install(uid, …)`, abrir o container do app e chamar `Decisions::load(&container, package)?`. Uma nova operação `Permissions::apply(app_id, &Decisions)` concede somente a interseção entre `runtime` e `Decision::Allow`. Erro de leitura interrompe a abertura ou mantém tudo negado, nunca concede.
+2. **Responder `requestPermissions`** por nome, com `Decisions::get`:
+
+   | Situação | Resposta |
+   | --- | --- |
+   | Não é permissão de runtime pedida pelo app | Estado atual, como hoje |
+   | `Some(Allow)` | `PERMISSION_GRANTED`, sem perguntar |
+   | `Some(Deny)` | `PERMISSION_DENIED`, sem perguntar |
+   | `None` | Perguntar uma vez por categoria, gravar com `Decisions::update` e responder |
+
+3. **Mostrar o aviso** no processo do host dono da janela, com nome e ícone do APK. O worker convidado não desenha, não responde e não grava. Fechar o aviso sem escolher responde negado e não grava.
+4. **"Go to Settings".** Reconhecer `android.settings.APPLICATION_DETAILS_SETTINGS` com `package:` do próprio app, e `APP_NOTIFICATION_SETTINGS`. O host abre `aether-settings://app/<pacote>`, que o app já entende. O endereço só navega e não altera escolha.
+5. **Mudança com o app aberto.** Observar o registro por kqueue no Core. No Android, revogar encerra o processo do app. Definir e provar o equivalente.
+6. **Garantia real.** Uma concessão só vale para capacidade que o Aether oferece. Câmera, microfone e localização continuam dependendo de AET-178 e AET-179, e também da permissão do macOS.
+
+Quando os passos 1 e 2 valerem, retirar o aviso "Not in effect yet" do app e a frase "ainda sem efeito nas sessões" da CLI no mesmo commit.
+
+**Questões abertas.** `shouldShowRequestPermissionRationale` depende de distinguir a primeira negação da definitiva, e o registro v1 guarda só a resposta. A chave "Ask the first time" precisa de semântica própria, pois o Android não tem equivalente global.
+
+## Subtarefas
+
+- [x] Registro de escolhas em módulo próprio, com controles negativos
+- [x] `aether list permissions [--json [--icons]]` e `aether permission <allow|deny|reset>`
+- [x] Janela com barra lateral, busca, voltar e avançar, claro e escuro
+- [x] Privacy & Security por categoria e por app, com escolha persistida
+- [ ] Ligação com o runtime e aviso de permitir ou negar
+- [ ] Limited access com seleção de itens
+- [ ] Distribuição do app fora do checkout
+
+## Critérios e controles negativos
+
+| Critério | Prova |
+| --- | --- |
+| Escolha persiste e volta igual | `decisions::tests`, `gui.py` com processo novo |
+| Registro alterado não vira concessão nem lista vazia | `altered_records_are_refused_and_preserved`, `gui.py` com o arquivo danificado |
+| Arquivo aberto a outros, link simbólico e hard link recusados | `a_record_the_user_does_not_own_alone_is_refused` |
+| Escritas concorrentes não perdem escolha | `concurrent_writers_lose_no_choice` |
+| Permissão não pedida, app ausente, APK alterado e nome com caminho recusados pela CLI | [Sessão da CLI](evidencias/182/cli.txt) |
+| CLI indisponível não mostra apps | `gui.py` com `/usr/bin/false` |
+| Resposta desconhecida da CLI é erro | `an_answer_it_does_not_understand_is_an_error` |
+
+## Uso
+
+```sh
+cargo build --release --locked --features keystore
+interfaces/settings/bundle.sh
+open "target/settings.noindex/Aether Settings.app"
+
+cargo test --manifest-path interfaces/settings/Cargo.toml --target-dir target
+cargo test --lib --features keystore -- permissions
+python3 interfaces/settings/tests/gui.py <saída> <apk>...
+```
+
+## Resultado
+
+**21/12/2026, sobre a1d2a3e4 e a82fdd26 (build 108), macOS 27.0, rustc 1.100.1.**
+
+- Biblioteca com `keystore`, filtro `permissions package::icon app_launcher container`: 18/18. App: 9/9. `cargo fmt --check` limpo e Clippy com `-D warnings` limpo no app e na biblioteca com `keystore`, incluindo testes.
+- [CLI](evidencias/182/cli.txt) em HOME privado: quatro pedidos inválidos, registro alterado e APK alterado recusados, sem mudar o registro.
+- [gui.py](../interfaces/settings/tests/gui.py) com a CLI real e cópias de nove APKs reais: escolher, gravar, reabrir em outro processo pelo endereço `aether-settings://`, registro danificado, voltar e avançar, busca, seis seções indisponíveis e CLI ausente. Aprovado em modo oculto.
+- Telas em [claro](evidencias/182/telas/photos-light.png) e [escuro](evidencias/182/telas/photos-dark.png), [categorias](evidencias/182/telas/privacy.png), [app](evidencias/182/telas/app-system.png), [notificações](evidencias/182/telas/notifications.png) e [lista de apps](evidencias/182/telas/apps.png), comparadas com o desenho do mantenedor. São desenhos do próprio AppKit sem janela visível, porque o Mac estava em uso. O material translúcido e o estado ativo da janela só existem na janela real.
+- Nenhuma instalação pessoal foi alterada. Os APKs instalados foram apenas lidos e copiados.
+
+O leitor de ícones passou a aceitar ícone adaptativo com fundo vetorial, usado pelo Gallery e pelo Calendar do Fossify, que antes ficavam sem ícone. Efeito colateral conhecido: reinstalar um desses apps cria um segundo launcher, com sufixo, porque o instalador não substitui um launcher de aparência diferente.
+
+O número global de build não foi incrementado. O `Cargo.toml` da raiz está em mudança na sessão do M07, que deve incrementá-lo ao integrar esta entrega (ADR 078). A M00 e a regressão integral não rodaram e ficam para o encerramento da tarefa (ADR 075).
+
+**Observações para outras tarefas**
+
+- O perfil publicado não contém o `platform.xml` da plataforma, e nenhum pedido implícito dele aparece. Hipótese, sem conferência na fonte: apps com alvo abaixo de 33 que pedem `READ_EXTERNAL_STORAGE`, como o Music (alvo 25), deveriam receber também as permissões `READ_MEDIA_*` na API 35. O app mostra o que a sessão calcula hoje. Dono provável: AET-169, G7.
+- `cargo build` sem a feature `keystore` não compila na base: `icon.rs` usa `resource_table`, que só existe com a feature ou em teste.

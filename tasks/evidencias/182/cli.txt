@@ -1,0 +1,39 @@
+$ aether permission reset org.fossify.gallery android.permission.READ_MEDIA_IMAGES android.permission.READ_MEDIA_VIDEO
+org.fossify.gallery · escolha gravada, ainda sem efeito nas sessões
+exit 0
+$ aether permission allow org.fossify.gallery android.permission.READ_MEDIA_IMAGES android.permission.READ_MEDIA_VIDEO
+org.fossify.gallery · escolha gravada, ainda sem efeito nas sessões
+exit 0
+aether-permissions 1
+package org.fossify.gallery
+android.permission.READ_MEDIA_IMAGES allow
+android.permission.READ_MEDIA_VIDEO allow
+# not requested, not a runtime permission, absent app, path as a name
+$ aether permission deny org.fossify.gallery android.permission.CAMERA
+permission: org.fossify.gallery não pede android.permission.CAMERA como permissão de runtime
+exit 3
+$ aether permission allow org.fossify.gallery android.permission.READ_MEDIA_IMAGES android.permission.INTERNET
+permission: org.fossify.gallery não pede android.permission.INTERNET como permissão de runtime
+exit 3
+$ aether permission allow org.absent.app android.permission.CAMERA
+permission: No such file or directory (os error 2)
+exit 3
+$ aether permission allow ../x android.permission.CAMERA
+permission: invalid input parameter
+exit 3
+# record altered outside Aether: refused and preserved
+{"package":"org.fossify.gallery","label":"Gallery","version":"1.14.3","target_sdk":"36","apk_size":38543199,"error":"registro de permissões inválido ou de outro pacote"}
+$ aether permission deny org.fossify.gallery android.permission.READ_MEDIA_IMAGES
+permission: registro de permissões inválido ou de outro pacote
+exit 3
+x
+# APK that no longer matches its receipt
+$ aether permission deny org.fossify.gallery android.permission.READ_MEDIA_IMAGES
+permission: manifesto .aet inválido ou APK alterado
+exit 3
+$ aether permission reset org.fossify.gallery android.permission.READ_MEDIA_IMAGES
+org.fossify.gallery · escolha gravada, ainda sem efeito nas sessões
+exit 0
+aether-permissions 1
+package org.fossify.gallery
+android.permission.READ_MEDIA_VIDEO allow
