@@ -602,7 +602,7 @@ impl PackageAuthority {
         if request.i32().map_err(malformed)? != 1 {
             return Err(unanswered("missing activity intent"));
         }
-        let mut intent = Intent::read(request).map_err(|error| match error.kind() {
+        let mut intent = Intent::read_activity(request).map_err(|error| match error.kind() {
             io::ErrorKind::Unsupported => unanswered("activity intent shape"),
             _ => malformed(error),
         })?;
@@ -710,7 +710,9 @@ impl PackageAuthority {
         request
             .interface(DESCRIPTOR)
             .map_err(|_| Refusal::Exception(EX_SECURITY, "interface token".into()))?;
-        if !call.objects.is_empty() {
+        // The chooser an app builds carries an IntentSender in its extras. The
+        // query reads past it: no reference outlives the call or is replied.
+        if !call.objects.is_empty() && call.code != QUERY_INTENT_ACTIVITIES {
             return Err(unanswered("objects in a request"));
         }
         let mut reply = Writer::default();
@@ -1640,6 +1642,40 @@ mod tests {
         for package in [Some(APP), Some("com.android.vending"), None] {
             let reply = owner.answer(&call(code, UID, &listener(package)));
             assert_eq!(reply.bytes, empty);
+        }
+
+        // Intent.createChooser with a result IntentSender: an object in the
+        // extras. Only this query may carry one.
+        let chooser = {
+            let mut w = Writer::default();
+            w.interface(DESCRIPTOR).i32(1);
+            let intent = Intent {
+                action: Some("android.intent.action.CHOOSER".into()),
+                content_user_hint: -2,
+                ..Default::default()
+            };
+            let mut fields = Writer::default();
+            intent.write(&mut fields);
+            // `write` ends with no extras (-1) and no original intent (0).
+            w.bytes.extend(&fields.bytes[..fields.bytes.len() - 8]);
+            // Bundle length, magic and an opaque body with the reference.
+            w.i32(32).i32(0x4c44_4e42).i32(1);
+            for _ in 0..7 {
+                w.i32(0x7368_2a85);
+            }
+            w.i32(0).i32(-1).i64(0x1_0000).i32(0);
+            w.bytes
+        };
+        let at = [chooser.len() as u64 - 48];
+        let with_object = |code, parcel| Call {
+            objects: &at,
+            ..call(code, UID, parcel)
+        };
+        let reply = owner.answer(&with_object(code, &chooser));
+        assert_eq!(reply.bytes, empty);
+        for other in [QUERY_INTENT_SERVICES, RESOLVE_SERVICE, GET_PACKAGE_INFO] {
+            let reply = owner.answer(&with_object(other, &chooser));
+            assert_eq!(exception(&reply.bytes), EX_UNSUPPORTED_OPERATION);
         }
 
         let main = query(CATEGORY_LAUNCHER, Some(APP), 0, 0);

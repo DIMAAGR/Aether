@@ -587,3 +587,15 @@ Regressão no mesmo binário: admissão 1/1 (`20261222-101735-eec0c9e3fc`), Laun
 Duas rodadas anteriores do roteiro não contam: a janela de teste procurava só `aether-window`, mas a sessão com roteiro usa o executável `app-script`, e nada era coberto. O roteiro reprova a sessão quando a cobertura não acontece.
 
 **Dock e painel de queda.** O caso `launcher` da campanha de abertura passou a cobrir os dois (`20261222-102745-df40c84f1c`). Com o app aberto atrás de outro, o evento que o Dock envia traz a mesma janela à frente, sem segunda sessão. Quando o macOS mata o app, a janela some, nenhum processo da sessão sobra e o launcher permanece com um painel que informa `encerrado pelo macOS`. O clique físico no Dock e a leitura visual do painel não foram feitos.
+
+### Lote seguinte da infraestrutura
+
+**Consulta do seletor com objetos.** O seletor que o próprio app monta leva um `IntentSender` nos extras, e o Package Manager recusava qualquer pedido com objetos. `queryIntentActivities` agora lê esse Intent e responde lista vazia quando nenhum filtro do app o atende. As outras consultas continuam recusando objetos. O teste usa um parcel próprio com extras opacos e três controles negativos. Falta repetir a exportação do Converter NOW no app. Entregar o arquivo ao Mac depende da [AET-174](174-documentos-grants.md).
+
+**App que encerra o próprio processo (planejado).** `Process.killProcess(myPid())` chega a `sendSignal`, que não tem registro nativo no worker visual, e `kill` do próprio pid sai como syscall pendente.
+
+- Esperado no Android: o processo morre sem aviso de falha e a janela some. `SIGTERM` e os demais seguem a ação registrada.
+- Arquivos: `runtime.cpp` (registro original de `sendSignal`, `sendSignalQuiet` e `sendSignalThrows`), `signals/actions.rs::kill`, `app_worker.rs::require_live` e a classificação do fim em `presenter.rs`.
+- O supervisor precisa separar três fins: pedido pelo app (sessão termina em ordem, código 0), morto pelo macOS por memória e queda. O marcador vem do Core, nunca de texto que o app escreve.
+- Negativos: sinal a outro pid devolve `EPERM`, grupo 0 e -1 continuam recusados, `SIGABRT` do app continua sendo falha.
+- Fixture própria com três botões: `killProcess`, `System.exit(0)` e `abort`.
