@@ -488,7 +488,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
                 else { return false }
             let alert = NSAlert()
             alert.messageText = "Idioma do aplicativo"
-            alert.informativeText = "A alteração será aplicada na próxima abertura do aplicativo."
+            alert.informativeText = "O aplicativo passa a usar o idioma escolhido."
             alert.addButton(withTitle: "Salvar")
             alert.addButton(withTitle: "Cancelar")
             let menu = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 300, height: 26))
@@ -514,7 +514,12 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
             #if AETHER_APP_SCRIPT || AETHER_COUNTER_CLICKS || AETHER_DRAWABLE_EVIDENCE
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
                 if window.attachedSheet === alert.window {
-                    window.endSheet(alert.window, returnCode: .alertSecondButtonReturn)
+                    // The audit only saves a language that its caller names.
+                    let tag = ProcessInfo.processInfo.environment["AETHER_AUDIT_LANGUAGE"]
+                    let choice = tag.flatMap { parts.dropFirst().firstIndex(of: Substring($0)) }
+                    if let choice { menu.selectItem(at: choice) }
+                    window.endSheet(alert.window, returnCode: choice == nil
+                        ? .alertSecondButtonReturn : .alertFirstButtonReturn)
                 }
             }
             #endif

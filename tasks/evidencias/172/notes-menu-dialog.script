@@ -1,0 +1,10 @@
+# Notes 13: the menu item that opens a dialog before its own popup closes. 1080x2400.
+wait 1800
+tap 1022 84
+wait 1300
+snapshot menu
+tap 640 456
+wait 2000
+snapshot dialog
+wait 300
+close

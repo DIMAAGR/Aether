@@ -92,7 +92,7 @@ fn request(authority: &str, method: &str, name: &str, tracking: bool) -> Vec<u8>
 }
 
 fn get(authority: &mut SettingsAuthority, uid: u32, name: &str, tracking: bool) -> Parcel {
-    let parcel = request(AUTHORITY, GET_GLOBAL, name, tracking);
+    let parcel = request(AUTHORITY, "GET_global", name, tracking);
     authority.answer(&call(CALL, uid, &parcel, &[]))
 }
 
@@ -148,6 +148,50 @@ fn captured_requests_get_the_captured_replies() {
         masked[204..212].copy_from_slice(&reply.bytes[204..212]);
         assert_eq!(reply.bytes, masked);
         assert_ne!(expected[204..212], [0; 8]);
+    }
+}
+
+#[cfg(feature = "keystore")]
+#[test]
+fn system_and_secure_answer_only_proven_initial_values() {
+    let mut owner = SettingsAuthority::new(Store::fresh_global(), Box::new(caller));
+    owner.system = Store::fresh_system();
+    owner.secure = Store::fresh_secure();
+    let mut ask = |method, name, tracking| {
+        owner.answer(&call(
+            CALL,
+            UID,
+            &request(AUTHORITY, method, name, tracking),
+            &[],
+        ))
+    };
+    let clock = ask("GET_system", "time_12_24", false);
+    assert_eq!(reply_entries(&clock.bytes).get("value"), Some(&-1));
+    let haptic = ask("GET_system", "haptic_feedback_enabled", false);
+    assert_eq!(reply_entries(&haptic.bytes).get("value"), Some(&-2));
+    // Each table tracks its generations in a region of its own.
+    let label = |parcel: &Parcel| match parcel.region {
+        Some(SharedRegion::Settings(label)) => label,
+        _ => panic!("no settings region"),
+    };
+    let system = label(&ask("GET_system", "date_format", true));
+    let secure = label(&ask("GET_secure", "long_press_timeout", true));
+    assert_ne!(system, secure);
+    assert_eq!(system, label(&ask("GET_system", "time_12_24", true)));
+    // The identity, an unproven row, a key of another table and one the
+    // app cannot read are refused, never answered as null.
+    for (method, name, expected) in [
+        ("GET_secure", "android_id", DB_UNSUPPORTED_OPERATION),
+        ("GET_system", "notification_sound", DB_UNSUPPORTED_OPERATION),
+        ("GET_secure", "time_12_24", DB_UNSUPPORTED_OPERATION),
+        ("PUT_system", "time_12_24", DB_UNSUPPORTED_OPERATION),
+        (
+            "GET_secure",
+            "accessibility_allow_diagonal_scrolling",
+            EX_SECURITY,
+        ),
+    ] {
+        assert_eq!(status(&ask(method, name, false)), expected, "{name}");
     }
 }
 
@@ -291,17 +335,17 @@ fn what_cannot_be_answered_is_refused() {
         let reply = answer(CALL, &request(AUTHORITY, method, "x", false));
         assert_eq!(status(&reply), DB_UNSUPPORTED_OPERATION, "{method}");
     }
-    let reply = answer(CALL, &request("media", GET_GLOBAL, "x", false));
+    let reply = answer(CALL, &request("media", "GET_global", "x", false));
     assert_eq!(status(&reply), EX_SECURITY);
-    let mut wrong = request(AUTHORITY, GET_GLOBAL, "x", false);
+    let mut wrong = request(AUTHORITY, "GET_global", "x", false);
     wrong[16] ^= 1;
     assert_eq!(status(&answer(CALL, &wrong)), EX_SECURITY);
-    let mut trailing = request(AUTHORITY, GET_GLOBAL, "x", false);
+    let mut trailing = request(AUTHORITY, "GET_global", "x", false);
     trailing.extend([0; 4]);
     assert_eq!(status(&answer(CALL, &trailing)), DB_ILLEGAL_ARGUMENT);
     assert_eq!(status(&answer(1, &[])), DB_UNSUPPORTED_OPERATION);
     assert_eq!(status(&answer(99, &[])), UNKNOWN_TRANSACTION);
-    let other_user = request(AUTHORITY, GET_GLOBAL, "x", false);
+    let other_user = request(AUTHORITY, "GET_global", "x", false);
     assert_eq!(
         status(&authority.answer(&call(CALL, PER_USER_RANGE + UID, &other_user, &[]))),
         DB_UNSUPPORTED_OPERATION
@@ -320,13 +364,17 @@ fn installed_settings_caller_is_bound_to_the_exact_uid_and_lazy_key_table() {
     assert!(!caller.privileged);
     assert!(
         owner
-            .enforce_readable(UID + PER_USER_RANGE, "plain")
+            .enforce_readable(UID + PER_USER_RANGE, Table::Global, "plain")
             .is_err()
     );
-    assert!(owner.enforce_readable(UID + 1, "plain").is_err());
-    assert!(owner.keys.get().is_none());
-    assert!(owner.enforce_readable(UID, "plain").is_ok());
-    assert!(owner.keys.get().is_some());
+    assert!(
+        owner
+            .enforce_readable(UID + 1, Table::Global, "plain")
+            .is_err()
+    );
+    assert!(owner.keys[0].get().is_none());
+    assert!(owner.enforce_readable(UID, Table::Global, "plain").is_ok());
+    assert!(owner.keys[0].get().is_some());
     for invalid in [-1, 1000, 20000, 99000, 100009] {
         info.uid = invalid;
         assert!(SettingsAuthority::for_application(table::store(&[]), &info).is_err());
@@ -336,7 +384,7 @@ fn installed_settings_caller_is_bound_to_the_exact_uid_and_lazy_key_table() {
 #[test]
 fn only_an_authorized_tracked_read_acquires_the_region() {
     let mut owner = authority(&[], true);
-    let allocated = |owner: &SettingsAuthority| owner.generations.as_ref().unwrap().allocated();
+    let allocated = |owner: &SettingsAuthority| owner.generations.as_ref().unwrap()[0].allocated();
     assert!(!allocated(&owner));
     assert_eq!(
         status(&get(

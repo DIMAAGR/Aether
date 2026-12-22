@@ -113,6 +113,71 @@ Execuções 203457.kH4ArhcX e 204020.D1byX0LX. **Nenhum aplicativo novo abriu.**
 
 **Regressão.** Suíte local em série 917/917 (204315.KEswZ1EE), CLI 21/21 (204148.BoDPl0J6, antes da última mudança de mensagem), Clippy nos dois perfis (204345.SpsQSGzB, 204352.aCpxIY4c). Counter em QuickCore e Híbrido (204437.VvoZuiAZ, 204443.NLeMpY4d), Calculator (204550.HakbYChd) e Notes coberto e descoberto (204455.06shqA1d) com saída 0 e sem falha fatal. SystemServer e M00 não executados.
 
+## Lote 3 · idioma ao vivo, diálogos e contratos por alcance
+
+Plano de 21/12/2026, antes da implementação dos contratos de pacote. O usuário autorizou compatibilidade até Perfect para os dez da coorte e para Markor, Gallery, File Manager, Clock, OpenCalculator, Calendar e Music Player.
+
+### Idioma do aplicativo
+
+**Causa da falha relatada.** A escolha era gravada, mas o serviço de armazenamento comparava o idioma do volume com o do aplicativo. Na abertura seguinte a sessão caía. Além disso, a troca só valia na próxima abertura.
+
+**Contrato r1.** `LocaleManagerService` muda a configuração do processo. `ActivityRecord` relança a Activity que não declara `locale` e `layoutDirection` em `configChanges`, ou entrega `onConfigurationChanged`. A Activity parada recebe a mudança ao voltar. O volume segue o idioma do sistema.
+
+**Mudança.** `authority/language.rs` agenda configuração, relançamento ou entrega. O compositor drena a última imagem da base que sai e segue para a próxima, sem encerrar a sessão.
+
+### Diálogos
+
+**Contrato r1.** `WindowManagerService.addWindow` não exige que a base esteja na tela. A ordem vem da camada, não da criação.
+
+**Mudança.** Um diálogo pode chegar antes da base, antes do primeiro quadro ou enquanto o menu que o abriu ainda está na tela. Ele só aparece sobre a base apresentada. Continua recusado o segundo diálogo e o pacote alheio.
+
+### Contratos de pacote
+
+| Contrato | Comportamento atual | Esperado em r1 | Alcance local |
+| --- | --- | --- | --- |
+| Metadados tipados de Application e Activity | recusa ou só texto | `parseMetaData`: recurso, texto, inteiro, booleano e ponto flutuante. A última chave repetida vale | Converter NOW, McSweepy, Markor, Gallery |
+| Atributos e filhos da Activity | recusa meta-data e `clearTaskOnLaunch`, `allowTaskReparenting`, `taskAffinity`, `configChanges` no launcher, `label` no alias | projetados em ActivityInfo | Calculator++, Unitto, Clock You, Flutter |
+| Dois launchers | recusa | `getLaunchIntentForPackage` usa o primeiro resolvido | Calculator++ |
+| `getServiceInfo` de serviço próprio | recusa | ServiceInfo. Desabilitado só com `MATCH_DISABLED_COMPONENTS` | Currencies, Unitto, Clock You |
+| Provider com `enabled` | recusa | habilitado é projetado, desabilitado não é publicado | Unitto |
+| Bibliotecas comprimidas | recusa | extraídas para `lib/arm64` na instalação | McSweepy |
+| `GET_system` e `GET_secure` | recusa | tabelas da imagem com a regra de leitura de `enforceSettingReadable` | File Manager, Clock |
+
+**Alternativas recusadas.** Regra por nome de aplicativo. Devolver metadados vazios. Tratar o serviço declarado como ausente.
+
+**Riscos.** O recurso de meta-data que o parser resolveria pela tabela continua recusado. `launchMode` singleTask e singleInstance em destino secundário continuam fora.
+
+**Controles.** Parcel lido de volta por tipo. Serviço alheio, desabilitado sem o sinal e atributo desconhecido recusados ou nulos conforme r1. Notes, Calculator e Counter preservados.
+
+### Resultado do lote 3 · build 107
+
+macOS ARM64, HOME descartável, uma sessão gráfica por vez. Release 212856.IKlIx66t.
+
+**Idioma.** No Notes, escolher pt-BR relança a tela na hora, o app volta traduzido e a escolha vale na abertura seguinte. As duas aberturas saíram com 0 e sem falha fatal ([roteiro](evidencias/172/notes-language.script), activity-ab65667b31ca10111b7d73059a62d431 e activity-ac27eb30553d99da4615e4d0a26e6c67). A Calculator com o idioma já salvo abre de novo. Gravar o idioma nela não foi exercitado, porque a preferência pessoal fica no mesmo volume.
+
+**Diálogos.** "Lock note" abre o aviso a partir do menu em duas aberturas ([roteiro](evidencias/172/notes-menu-dialog.script), activity-b87677c6621d1bedc43064b6ac954b7e e activity-1f03a31bcdbcef07e840a8f4fd7e9e91). Unit Converter Ultimate, cujo diálogo chega antes da base, passou a abrir.
+
+**Hipótese aberta.** Depois da troca para pt-BR o menu do Notes ganha "Apagar nota". Sem a troca ele não aparece em duas aberturas. O app pode comparar o título gravado com o texto traduzido. Conferir na referência.
+
+| APK | Antes | Agora |
+| --- | --- | --- |
+| Currencies | recusado | abre, 12 quadros, saída 0 |
+| Unit Converter Ultimate | recusado | abre, 11 quadros, saída 0 |
+| Converter NOW | recusado | executa. libflutter pede `libandroid.so` |
+| Unitto | recusado | executa. WorkManager pede `jobscheduler`, não publicado |
+| Calendar | NullPointerException sem causa | mesma pilha do WorkManager |
+| Clock You | recusado | executa. `getNotificationChannels` devolve lista nula |
+| Calculator++ | recusado | executa. Uma operação do domínio é negada antes do primeiro quadro |
+| Markor | recusado | executa. "invalid Activity handoff" no onResume |
+| Gallery | recusado | executa. Prioridade de thread recusada (Picasso-Stats) |
+| Clock | GET_system | falta `libmedia_jni.so` (M08) |
+
+Abrir não é aceite. Nenhum destes tem os fluxos percorridos. Evidência de abertura com o binário de auditoria anterior à mudança de versão, por [cohort_open.py](evidencias/172/cohort_open.py).
+
+**Regressão.** Suíte local em série 924/924 (212736.9e8APvLF), Clippy nos dois perfis (212824.kdjiJQTv, 212824.NI11xVCl). Notes 30 quadros, CalcYou 3 e Calculator 5, saída 0 no release 107. Counter, Híbrido, SystemServer e M00 não repetidos neste lote. McSweepy ainda exige extração de bibliotecas.
+
+**Downloads.** Os oito APKs da coorte vieram do F-Droid, com SHA-256 igual ao índice registrado e assinante conferido.
+
 ## Evidência para aceite
 
 Vincular os casos por pacote, versão, regime e operação no [catálogo](154-catalogo-de-compatibilidade.md). Registrar a primeira divergência, os controles negativos e a medição antes e depois. Aplicar os [critérios comuns](../docs/roadmap/decomposicao-169.md#critérios-comuns) no lote de M07. A prova desta tarefa cobre somente seus contratos.

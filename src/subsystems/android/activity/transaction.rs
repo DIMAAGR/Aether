@@ -72,6 +72,25 @@ pub(crate) struct LaunchActivity {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Item {
     Launch(Box<LaunchActivity>),
+    /// `ConfigurationChangeItem`: the process configuration, with no token.
+    Configuration {
+        config: Box<Configuration>,
+        device_id: i32,
+    },
+    ActivityConfiguration {
+        token: Token,
+        config: Box<Configuration>,
+        window: ActivityWindowInfo,
+    },
+    /// `ActivityRelaunchItem` with no pending results or intents, and a
+    /// window the client replaces.
+    Relaunch {
+        token: Token,
+        changes: i32,
+        global: Box<Configuration>,
+        config: Box<Configuration>,
+        window: ActivityWindowInfo,
+    },
     Resume {
         token: Token,
         proc_state: i32,
@@ -115,6 +134,9 @@ impl Item {
     fn class(&self) -> &'static str {
         match self {
             Item::Launch(_) => "LaunchActivityItem",
+            Item::Configuration { .. } => "ConfigurationChangeItem",
+            Item::ActivityConfiguration { .. } => "ActivityConfigurationChangeItem",
+            Item::Relaunch { .. } => "ActivityRelaunchItem",
             Item::Resume { .. } => "ResumeActivityItem",
             Item::TopResumedChange { .. } => "TopResumedActivityChangeItem",
             Item::Pause { .. } => "PauseActivityItem",
@@ -127,6 +149,40 @@ impl Item {
         writer.string(&format!("{PACKAGE}{}", self.class()));
         match self {
             Item::Launch(launch) => launch.write(writer, offsets),
+            Item::Configuration { config, device_id } => {
+                writer.i32(1);
+                config.write(writer);
+                writer.i32(*device_id);
+            }
+            Item::ActivityConfiguration {
+                token,
+                config,
+                window,
+            } => {
+                token.write(writer, offsets);
+                writer.i32(1);
+                config.write(writer);
+                writer.i32(1);
+                window.write(writer);
+            }
+            Item::Relaunch {
+                token,
+                changes,
+                global,
+                config,
+                window,
+            } => {
+                token.write(writer, offsets);
+                writer.i32(-1).i32(-1).i32(*changes).i32(1);
+                // MergedConfiguration: global, override and merged. The
+                // override of a fullscreen Activity is already complete.
+                for part in [global, config, config] {
+                    part.write(writer);
+                }
+                flag(writer, false); // preserveWindow
+                writer.i32(1);
+                window.write(writer);
+            }
             Item::Resume {
                 token,
                 proc_state,
@@ -246,6 +302,34 @@ pub(crate) fn read_schedule(bytes: &[u8]) -> io::Result<Vec<Item>> {
         let class = class.strip_prefix(PACKAGE).ok_or_else(bad)?;
         items.push(match class {
             "LaunchActivityItem" => Item::Launch(Box::new(read_launch(&mut r)?)),
+            "ConfigurationChangeItem" => Item::Configuration {
+                config: Box::new(read_config(&mut r)?),
+                device_id: r.i32()?,
+            },
+            "ActivityConfigurationChangeItem" => Item::ActivityConfiguration {
+                token: token(&mut r)?,
+                config: Box::new(read_config(&mut r)?),
+                window: read_window(&mut r)?,
+            },
+            "ActivityRelaunchItem" => {
+                let token = token(&mut r)?;
+                if (r.i32()?, r.i32()?) != (-1, -1) {
+                    return Err(ErrorKind::Unsupported.into());
+                }
+                let changes = r.i32()?;
+                let global = Box::new(read_config(&mut r)?);
+                let config = Box::new(Configuration::read(&mut r)?);
+                if *config != Configuration::read(&mut r)? || present(&mut r)? {
+                    return Err(ErrorKind::Unsupported.into());
+                }
+                Item::Relaunch {
+                    token,
+                    changes,
+                    global,
+                    config,
+                    window: read_window(&mut r)?,
+                }
+            }
             "ResumeActivityItem" => Item::Resume {
                 token: token(&mut r)?,
                 proc_state: r.i32()?,
@@ -290,6 +374,26 @@ fn token(r: &mut Reader<'_>) -> io::Result<Token> {
         Token::Null
     } else {
         Token::Node(0)
+    })
+}
+
+#[cfg(test)]
+fn read_config(r: &mut Reader<'_>) -> io::Result<Configuration> {
+    if !present(r)? {
+        return Err(ErrorKind::Unsupported.into());
+    }
+    Configuration::read(r)
+}
+
+#[cfg(test)]
+fn read_window(r: &mut Reader<'_>) -> io::Result<ActivityWindowInfo> {
+    if !present(r)? {
+        return Err(ErrorKind::Unsupported.into());
+    }
+    Ok(ActivityWindowInfo {
+        embedded: present(r)?,
+        task_bounds: rect(r)?,
+        task_fragment_bounds: rect(r)?,
     })
 }
 

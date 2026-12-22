@@ -157,7 +157,6 @@ fn element(
     resource_map: &[u8],
     budget: &mut Option<usize>,
 ) -> AxmlResult<Event> {
-    let drawable = budget.is_some();
     let mut string = |index| {
         let value = pool.get(index)?;
         if let Some(left) = budget.as_mut() {
@@ -204,8 +203,8 @@ fn element(
             TYPE_INT_DEC | TYPE_INT_HEX => Value::Int(data as i32 as i64),
             TYPE_INT_BOOLEAN => Value::Bool(data != 0),
             TYPE_REFERENCE => Value::Reference(data),
-            0x04 if drawable => Value::FloatBits(data),
-            0x1c..=0x1f if drawable => Value::Color(data),
+            0x04 => Value::FloatBits(data),
+            0x1c..=0x1f => Value::Color(data),
             _ if raw != NO_INDEX => Value::Str(string(raw)?),
             _ => Value::Other,
         };

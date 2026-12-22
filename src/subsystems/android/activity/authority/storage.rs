@@ -41,8 +41,15 @@ impl<A: App> ActivityAuthority<'_, A> {
                 if user != 0 || name != *package {
                     return Err(denied());
                 }
-                // The pinned framework-res unknownName is verified for en-US.
-                if !matches!(flags, 0 | FOR_WRITE) || self.start.bind.config.locales != "en-US" {
+                // r1 reads unknownName in system_server, in the language of the
+                // system and not of the calling app. The pinned framework-res
+                // text is verified for en-US.
+                let system = self
+                    .start
+                    .languages
+                    .as_ref()
+                    .map_or(&self.start.bind.config.locales, |l| &l.inherited);
+                if !matches!(flags, 0 | FOR_WRITE) || system != "en-US" {
                     return Err(unanswered("storage flags or locale outside profile"));
                 }
                 check()?;

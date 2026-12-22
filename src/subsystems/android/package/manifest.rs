@@ -122,9 +122,11 @@ pub(super) struct Declared {
     pub(super) supports_screens: Option<Vec<Attribute>>,
     /// Every `<profileable>` under `<application>`; r1 combines them.
     pub(super) profileable: Vec<Vec<Attribute>>,
-    /// Some `<meta-data>` under `<application>`: only `GET_META_DATA`
-    /// answers depend on it.
-    pub(super) application_metadata: bool,
+    /// `<meta-data>` under `<application>`: only `GET_META_DATA` answers
+    /// depend on it.
+    pub(super) application_metadata: Vec<Vec<Attribute>>,
+    /// `<meta-data>` of each activity or alias, by declaration index.
+    pub(super) activity_metadata: Vec<Vec<Vec<Attribute>>>,
     /// Exact search metadata, aligned with the parsed activity declarations.
     /// An absent projection cannot establish the absence of a searchable.
     pub(super) search: Option<SearchDeclarations>,
@@ -139,6 +141,8 @@ pub(super) struct Declared {
     pub(super) provider_filter: bool,
     /// Only unambiguous literal names. Missing entries prevent a negative lookup.
     pub(super) service_names: Vec<String>,
+    /// Every declared service, in manifest order.
+    pub(super) private_services: Vec<ServiceDeclaration>,
     /// Every declared provider, in manifest order.
     pub(super) private_providers: Vec<ProviderDeclaration>,
     /// `<uses-permission>`, `<uses-permission-sdk-23>` and
@@ -230,6 +234,14 @@ impl Manifest {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct ServiceDeclaration {
+    pub(super) attributes: Vec<Attribute>,
+    pub(super) metadata: Vec<Vec<Attribute>>,
+    /// An intent filter exports a service that does not say otherwise.
+    pub(super) filters: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct ProviderDeclaration {
     pub(super) attributes: Vec<Attribute>,
     pub(super) metadata: Vec<Vec<Attribute>>,
@@ -316,6 +328,7 @@ fn parse_as(
     let mut stack: Vec<String> = Vec::new();
     let mut activity: Option<ActivityDeclaration> = None;
     let mut activity_search = SearchMetadata::empty();
+    let mut activity_metadata = Vec::new();
     let mut activity_is_launcher = false;
     let mut launcher_attrs = None;
     let mut explicit_attrs = None;
@@ -367,6 +380,16 @@ fn parse_as(
                         }
                     }
                 }
+                if stack.len() == 3
+                    && parent == Some("service")
+                    && let Some(service) = manifest.declared.private_services.last_mut()
+                {
+                    match name.as_str() {
+                        "meta-data" => service.metadata.push(attributes.clone()),
+                        "intent-filter" => service.filters = true,
+                        _ => {}
+                    }
+                }
                 if activity.is_some() {
                     // Intent filters do not change ActivityInfo, and makeAlias
                     // does not inherit them. No URI matching or implicit routing.
@@ -374,7 +397,16 @@ fn parse_as(
                         (3, Some("activity" | "activity-alias"), "intent-filter") => {
                             explicit_action = false;
                             filter_data = false;
-                            attributes.is_empty()
+                            // A label or icon describes the match. Priority and
+                            // order would change which component is resolved.
+                            !attributes.iter().any(|a| {
+                                matches!(a.name.as_str(), "priority" | "order")
+                                    || matches!(a.resource_id, Some(0x0101_001c | 0x0101_0558))
+                            })
+                        }
+                        (3, Some("activity" | "activity-alias"), "meta-data") => {
+                            activity_metadata.push(attributes.clone());
+                            true
                         }
                         (4, Some("intent-filter"), "action" | "category") => {
                             explicit_action |= name == "action";
@@ -459,7 +491,10 @@ fn parse_as(
                         manifest.declared.supports_screens = Some(attributes.clone());
                     }
                     (Some("application"), "meta-data") if stack.len() == 2 => {
-                        manifest.declared.application_metadata = true;
+                        manifest
+                            .declared
+                            .application_metadata
+                            .push(attributes.clone());
                         manifest
                             .declared
                             .search
@@ -509,6 +544,10 @@ fn parse_as(
                         match name.as_str() {
                             "service" => {
                                 manifest.services += 1;
+                                manifest.declared.private_services.push(ServiceDeclaration {
+                                    attributes: attributes.clone(),
+                                    ..Default::default()
+                                });
                                 let mut names = attributes
                                     .iter()
                                     .filter_map(|a| find(std::slice::from_ref(a), NAME));
@@ -555,6 +594,7 @@ fn parse_as(
                             target_activity: string(attributes, TARGET_ACTIVITY),
                         });
                         activity_search = SearchMetadata::empty();
+                        activity_metadata = Vec::new();
                         activity_is_launcher = false;
                         launcher_attrs = Some(attributes);
                         explicit_attrs = Some(attributes);
@@ -600,25 +640,25 @@ fn parse_as(
                     }
                     "activity" | "activity-alias" if stack.len() == 2 => {
                         if let Some(declaration) = activity.take() {
-                            if activity_is_launcher && declaration.enabled {
-                                if manifest.launcher_activity.is_none() {
-                                    manifest.launcher_activity = Some(declaration.name.clone());
-                                    if declaration.is_alias {
-                                        manifest.declared.launcher_alias = alias_pair(
-                                            package.as_deref(),
-                                            launcher_attrs.map(Vec::as_slice),
-                                            &targets,
-                                        );
-                                    } else {
-                                        manifest.declared.launcher = launcher_attrs.cloned();
-                                    }
+                            // getLaunchIntentForPackage takes the first of equal
+                            // matches. Another entry is a component of its own.
+                            let selected = activity_is_launcher
+                                && declaration.enabled
+                                && manifest.launcher_activity.is_none();
+                            if selected {
+                                manifest.launcher_activity = Some(declaration.name.clone());
+                                if declaration.is_alias {
+                                    manifest.declared.launcher_alias = alias_pair(
+                                        package.as_deref(),
+                                        launcher_attrs.map(Vec::as_slice),
+                                        &targets,
+                                    );
                                 } else {
-                                    manifest.declared.launcher = None;
-                                    manifest.declared.launcher_alias = None;
+                                    manifest.declared.launcher = launcher_attrs.cloned();
                                 }
                             }
                             if !declaration.is_alias
-                                && !activity_is_launcher
+                                && !selected
                                 && let Some(attrs) = explicit_attrs
                                 && matches!(find(attrs, EXPORTED), Some(Value::Bool(_)))
                             {
@@ -634,6 +674,10 @@ fn parse_as(
                                 targets.push(attrs);
                             }
                             manifest.activity_declarations.push(declaration);
+                            manifest
+                                .declared
+                                .activity_metadata
+                                .push(std::mem::take(&mut activity_metadata));
                             manifest
                                 .declared
                                 .search
@@ -927,7 +971,7 @@ mod tests {
             )],
         );
         let manifest = parse(&compile(&root, "dev.search")).unwrap();
-        assert!(manifest.declared.application_metadata);
+        assert!(!manifest.declared.application_metadata.is_empty());
         assert_eq!(manifest.activities, 6);
         let declarations = manifest.declared.search.as_ref().unwrap();
         for (class, expected) in [
@@ -1001,7 +1045,7 @@ mod tests {
             )],
         );
         let manifest = parse(&compile(&root, "dev.search")).unwrap();
-        assert!(manifest.declared.application_metadata);
+        assert!(!manifest.declared.application_metadata.is_empty());
         let declarations = manifest.declared.search.as_ref().unwrap();
         assert_eq!(
             declarations.lookup(&manifest, "dev.search.Inherited"),
@@ -1174,15 +1218,23 @@ mod tests {
         };
         assert!(read(vec![main()]).declared.launcher.is_some());
         let mut custom = main();
-        custom.2.push(E("meta-data", vec![], vec![]));
-        for entries in [
-            vec![custom],
-            vec![main(), launcher("activity", vec![("name", V::S(".Other"))])],
-        ] {
-            let manifest = read(entries);
-            assert_eq!(manifest.launcher_activity.as_deref(), Some("dev.app.Main"));
-            assert!(manifest.declared.launcher.is_none());
-        }
+        custom.2.push(E("layout", vec![], vec![]));
+        let manifest = read(vec![custom]);
+        assert_eq!(manifest.launcher_activity.as_deref(), Some("dev.app.Main"));
+        assert!(manifest.declared.launcher.is_none());
+        // The first of two entries is the one getLaunchIntentForPackage
+        // answers. The other stays an activity of its own.
+        let manifest = read(vec![
+            main(),
+            launcher(
+                "activity",
+                vec![("name", V::S(".Other")), ("exported", V::B(true))],
+            ),
+        ]);
+        assert_eq!(manifest.launcher_activity.as_deref(), Some("dev.app.Main"));
+        let first = manifest.declared.launcher.as_ref().unwrap();
+        assert_eq!(string(first, NAME).as_deref(), Some(".Main"));
+        assert_eq!(manifest.declared.explicit_activities[0].0, 1);
     }
 
     #[test]
@@ -1318,7 +1370,8 @@ mod tests {
             vec![provider(true, vec![])],
             // Same class and authority twice.
             vec![provider(false, vec![]), provider(false, vec![])],
-            vec![provider(false, vec![item(), item()])],
+            // r1 rejects a declaration without a name.
+            vec![provider(false, vec![E("meta-data", vec![], vec![])])],
             vec![provider(
                 false,
                 vec![E("grant-uri-permission", vec![], vec![])],
@@ -1381,9 +1434,24 @@ mod tests {
         };
         assert_eq!(names(&list), ["dev.calc.C", "dev.calc.B", "dev.calc.A"]);
         assert!(list[2].grant_uri_permissions && !list[0].grant_uri_permissions);
-        // The metadata resource is not modelled, only its absence at bind.
+        // Metadata, here a resource, only answers a request for it.
         assert!(list[2].component.item.metadata.is_none());
-        assert!(provider_info(&declared, app.clone(), "dev.calc.A", 0x80).is_err());
+        let requested = provider_info(&declared, app.clone(), "dev.calc.A", 0x80)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            requested.component.item.metadata.as_deref().unwrap(),
+            [(
+                "paths".to_owned(),
+                crate::android::package::parcel_info::MetaValue::Integer(7)
+            )]
+        );
+        let mixed = manifest(vec![
+            provider(".A", "dev.calc.a", vec![("enabled", V::B(true))], vec![]),
+            provider(".B", "dev.calc.b", vec![("enabled", V::B(false))], vec![]),
+        ]);
+        let enabled = binding_providers(&mixed, &app).unwrap();
+        assert_eq!(names(&enabled), ["dev.calc.A"]);
         assert!(provider_info(&declared, app.clone(), "dev.calc.B", 0x80).is_ok());
         let mut writer = Writer::default();
         ProviderInfo::write_list(&list, &mut writer);
@@ -1528,7 +1596,7 @@ mod tests {
             .2
             .push(E("data", vec![("scheme", V::S("id"))], vec![]));
         let mut complex = target();
-        complex.2.push(E("meta-data", vec![], vec![]));
+        complex.2.push(E("layout", vec![], vec![]));
         for entries in [
             vec![target(), with_data],
             vec![alias(true)],
@@ -1582,7 +1650,7 @@ mod tests {
         let mut disabled = leaf();
         disabled.1.push(("enabled", V::B(false)));
         let mut complex = leaf();
-        complex.2.push(E("meta-data", vec![], vec![]));
+        complex.2.push(E("layout", vec![], vec![]));
         for entry in [disabled, complex] {
             assert!(project(vec![entry]).is_err());
         }
@@ -1648,7 +1716,7 @@ mod tests {
         let mut foreign_process = direct();
         foreign_process.1.push(("process", V::S(":other")));
         let mut custom = direct();
-        custom.2.push(E("meta-data", vec![], vec![]));
+        custom.2.push(E("layout", vec![], vec![]));
         let mut multi_filter = direct();
         multi_filter.2.push(E("intent-filter", vec![], vec![]));
         let mut uri = direct();
@@ -1656,6 +1724,89 @@ mod tests {
         for entry in [foreign_process, custom, multi_filter, uri] {
             assert!(project(vec![entry]).is_err());
         }
+    }
+
+    #[test]
+    fn a_flutter_launcher_and_its_services_keep_what_the_parser_reads() {
+        use crate::android::package::{
+            app_info::{GET_META_DATA, activity_info, launcher_info, service_info},
+            parcel_info::{self, ApplicationInfo, MetaValue},
+        };
+        let meta = |name, value| E("meta-data", vec![("name", V::S(name)), value], vec![]);
+        let mut main = launcher(
+            "activity",
+            vec![
+                ("name", V::S(".Main")),
+                ("exported", V::B(true)),
+                ("launchMode", V::I(1)),
+                ("taskAffinity", V::S("")),
+                ("clearTaskOnLaunch", V::B(true)),
+                ("allowTaskReparenting", V::B(true)),
+                ("label", V::S("Plain")),
+            ],
+        );
+        main.2.push(meta("theme", ("resource", V::R(9))));
+        let service = |attributes, children| E("service", attributes, children);
+        let holder = service(
+            vec![
+                ("name", V::S(".Holder")),
+                ("enabled", V::B(false)),
+                ("exported", V::B(false)),
+            ],
+            vec![meta("store", ("value", V::B(true)))],
+        );
+        let filtered = service(
+            vec![("name", V::S(".Filtered"))],
+            vec![E("intent-filter", vec![], vec![])],
+        );
+        let remote = service(
+            vec![("name", V::S(".Remote")), ("process", V::S(":remote"))],
+            vec![],
+        );
+        let children = vec![main, holder, filtered, remote];
+        let root = E("manifest", vec![], vec![E("application", vec![], children)]);
+        let manifest = parse(&compile(&root, "dev.calc")).unwrap();
+        let mut app = ApplicationInfo {
+            enabled: true,
+            private_flags: 1 << 12,
+            task_affinity: Some("dev.calc".into()),
+            ..Default::default()
+        };
+        app.item.package_name = Some("dev.calc".into());
+        let info = launcher_info(&manifest, &app, false).unwrap();
+        assert_eq!(info.component.item.metadata, None);
+        assert_eq!(info.task_affinity, None);
+        assert_eq!(info.flags & 0x44, 0x44);
+        let label = info.component.item.non_localized_label.as_deref();
+        assert_eq!(label, Some("Plain"));
+        let info = activity_info(&manifest, &app, false, "dev.calc.Main", GET_META_DATA)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            info.component.item.metadata.as_deref().unwrap(),
+            [("theme".to_owned(), MetaValue::Integer(9))]
+        );
+        let lookup = |class, flags| service_info(&manifest, app.clone(), class, flags);
+        assert_eq!(lookup("dev.calc.Holder", GET_META_DATA).unwrap(), None);
+        assert_eq!(lookup("dev.calc.Absent", 0).unwrap(), None);
+        let info = lookup("dev.calc.Holder", GET_META_DATA | 0x200)
+            .unwrap()
+            .unwrap();
+        assert!(!info.component.enabled && !info.component.exported);
+        assert_eq!(
+            info.component.item.metadata.as_deref().unwrap(),
+            [("store".to_owned(), MetaValue::Boolean(true))]
+        );
+        let reply = parcel_info::service_reply(Some(&info));
+        assert_eq!(parcel_info::read_service_reply(&reply).unwrap(), Some(info));
+        assert!(
+            lookup("dev.calc.Filtered", 0)
+                .unwrap()
+                .unwrap()
+                .component
+                .exported
+        );
+        assert!(lookup("dev.calc.Remote", 0).is_err());
     }
 
     #[test]

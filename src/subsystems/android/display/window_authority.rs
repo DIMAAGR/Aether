@@ -324,6 +324,9 @@ impl WindowAuthority<'_> {
                 scene::Update {
                     layer_stack: Some(0),
                     matrix: (factor != 1.).then_some([factor, 0., 0., factor]),
+                    // r1 WindowState assigns a child layer above its base.
+                    // Creation order alone would hide an early dialog.
+                    z: (kind != super::window_session::TYPE_BASE_APPLICATION).then_some((1, None)),
                     ..Default::default()
                 },
             )],

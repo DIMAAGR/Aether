@@ -1,0 +1,16 @@
+# Notes 13: Settings, Language, then the first screen again. 1080x2400.
+wait 1500
+tap 1022 84
+wait 1200
+tap 640 966
+wait 1800
+tap 200 848
+wait 3500
+snapshot settings
+tap 74 88
+wait 2500
+snapshot returned
+tap 1022 84
+wait 1500
+snapshot menu
+close

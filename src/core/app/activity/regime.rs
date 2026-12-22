@@ -327,20 +327,28 @@ pub(super) fn quickcore(
                 .unwrap_or(0),
         },
     };
-    let languages =
-        super::app_languages::prepare(lease, store, owner, app, info.locale_config_res)?;
+    // Languages of the system itself. The provider and the services that
+    // r1 runs in system_server never see the application override.
+    let inherited = session
+        .binding
+        .system_locales
+        .clone()
+        .unwrap_or_else(|| profile.inherited_locales.clone());
+    let languages = super::app_languages::prepare(
+        lease,
+        store,
+        owner,
+        app,
+        info.locale_config_res,
+        (&inherited, session.binding.force_rtl),
+    )?;
     if let Some(tag) = languages
         .as_ref()
         .and_then(|languages| languages.selected.as_deref())
     {
         // Restrict the overlay to this process's binding. The settings
         // provider and the host's global locale list remain untouched.
-        let base = session
-            .binding
-            .system_locales
-            .as_deref()
-            .unwrap_or(&profile.inherited_locales);
-        session.binding.system_locales = Some(super::app_languages::overlay(tag, base));
+        session.binding.system_locales = Some(configuration::locale_overlay(tag, &inherited));
     }
     code.check_path(&lease.root, &code_path)?;
     let initial = super::app_worker::InitialActivity::prepare(
@@ -444,13 +452,16 @@ impl SessionSettings {
         // This visual profile offers the pinned provider. No Binder call
         // opens its APK, and no generation region is needed to offer it.
         let provider = system_profile::settings_provider(uptime_millis()?)?;
+        let facades = crate::android::facades::Profile::read(
+            &tables.secure,
+            &settings.global,
+            &tables.system,
+            binding.has_soft_input,
+        );
+        settings.system = tables.system;
+        settings.secure = tables.secure;
         Ok(Self {
-            facades: crate::android::facades::Profile::read(
-                &tables.secure,
-                &settings.global,
-                &tables.system,
-                binding.has_soft_input,
-            ),
+            facades,
             binding,
             provider: (provider, settings),
         })

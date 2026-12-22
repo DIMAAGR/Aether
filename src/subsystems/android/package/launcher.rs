@@ -10,9 +10,52 @@ const LAUNCH_MODE: AndroidAttr = attr("launchMode", 0x0101_001d);
 const SOFT_INPUT_MODE: AndroidAttr = attr("windowSoftInputMode", 0x0101_022b);
 const SHOW_ON_LOCK_SCREEN: AndroidAttr = attr("showOnLockScreen", 0x0101_03c9);
 const TURN_SCREEN_ON: AndroidAttr = attr("turnScreenOn", 0x0101_056a);
+const ALLOW_TASK_REPARENTING: AndroidAttr = attr("allowTaskReparenting", 0x0101_0204);
+const CLEAR_TASK_ON_LAUNCH: AndroidAttr = attr("clearTaskOnLaunch", 0x0101_0015);
+const EXCLUDE_FROM_RECENTS: AndroidAttr = attr("excludeFromRecents", 0x0101_0017);
 const DOCUMENT_MODE: AndroidAttr = attr("documentLaunchMode", 0x0101_0445);
 
-fn check_attributes(element: &Element<'_>, supported: &[AndroidAttr]) -> io::Result<()> {
+/// Attributes of a direct activity, whether launcher or explicit target.
+const ACTIVITY: &[AndroidAttr] = &[
+    NAME,
+    ENABLED,
+    EXPORTED,
+    LABEL,
+    ICON,
+    ROUND_ICON,
+    LAUNCH_MODE,
+    DOCUMENT_MODE,
+    SOFT_INPUT_MODE,
+    SHOW_ON_LOCK_SCREEN,
+    TURN_SCREEN_ON,
+    THEME,
+    HARDWARE_ACCELERATED,
+    CONFIG_CHANGES,
+    PARENT_ACTIVITY,
+    SCREEN_ORIENTATION,
+    TASK_AFFINITY,
+    ALLOW_TASK_REPARENTING,
+    CLEAR_TASK_ON_LAUNCH,
+    EXCLUDE_FROM_RECENTS,
+];
+/// Keys that change ActivityInfo itself, not only its Bundle.
+const PARSER_METADATA: [&str; 5] = [
+    "android.can_display_on_remote_devices",
+    "android.supports_size_changes",
+    "android.max_aspect",
+    "android.min_aspect",
+    "android.activity_window_layout_affinity",
+];
+
+/// `ParsedComponentUtils.parseComponent`: a resource, or literal text.
+pub(super) fn label(element: &Element<'_>) -> io::Result<(i32, Option<String>)> {
+    match element.value(LABEL) {
+        Some(Value::Str(text)) => Ok((0, Some(text.clone()))),
+        _ => Ok((element.resource(LABEL)?, None)),
+    }
+}
+
+pub(super) fn check_attributes(element: &Element<'_>, supported: &[AndroidAttr]) -> io::Result<()> {
     if supported
         .iter()
         .filter(|&&a| element.value(a).is_some())
@@ -29,7 +72,7 @@ pub(crate) fn launcher_info(
     app: &ApplicationInfo,
     low_ram: bool,
 ) -> io::Result<ActivityInfo> {
-    project(manifest, app, low_ram, None)
+    project(manifest, app, low_ram, None, 0)
 }
 
 /// Launcher pair or an explicit direct activity. User 0 has CE access.
@@ -44,7 +87,7 @@ pub(crate) fn activity_info(
     if app.private_flags & PRIVATE_FLAG_DIRECT_BOOT_AWARE != 0 {
         return Err(unsupported("direct boot aware application"));
     }
-    let info = project(manifest, app, low_ram, Some(class))?;
+    let info = project(manifest, app, low_ram, Some(class), flags)?;
     let boot = flags & (MATCH_DIRECT_BOOT_UNAWARE | MATCH_DIRECT_BOOT_AWARE);
     Ok((boot != MATCH_DIRECT_BOOT_AWARE).then_some(info))
 }
@@ -54,6 +97,7 @@ fn project(
     app: &ApplicationInfo,
     low_ram: bool,
     requested: Option<&str>,
+    flags: i64,
 ) -> io::Result<ActivityInfo> {
     let name = manifest
         .launcher_activity
@@ -71,12 +115,13 @@ fn project(
         }
         Ok(entry)
     };
-    let (_, launcher) = unique(name)?;
-    let (attributes, target_activity, icon) = match (
+    let (launcher_index, launcher) = unique(name)?;
+    let mut component = launcher_index;
+    let (attributes, target_activity, alias) = match (
         &manifest.declared.launcher,
         &manifest.declared.launcher_alias,
     ) {
-        (Some(attrs), None) if !launcher.is_alias => (attrs, None, 0),
+        (Some(attrs), None) if !launcher.is_alias => (attrs, None, None),
         (None, Some((alias, target))) if launcher.is_alias => {
             use crate::android::package::manifest::TARGET_ACTIVITY;
             let entry = Element {
@@ -85,7 +130,15 @@ fn project(
             };
             check_attributes(
                 &entry,
-                &[NAME, ENABLED, EXPORTED, TARGET_ACTIVITY, ICON, ROUND_ICON],
+                &[
+                    NAME,
+                    ENABLED,
+                    EXPORTED,
+                    TARGET_ACTIVITY,
+                    ICON,
+                    ROUND_ICON,
+                    LABEL,
+                ],
             )?;
             let dest = class_name(&manifest.package, entry.string(TARGET_ACTIVITY)?)
                 .ok_or_else(|| invalid("missing alias target"))?;
@@ -97,11 +150,11 @@ fn project(
             {
                 return Err(invalid("unavailable launcher alias"));
             }
-            (target, Some(dest), entry.resource(ICON)?)
+            (target, Some(dest), Some(entry))
         }
         _ => {
             return Err(unsupported(
-                "requires one launcher with a supported filter and target",
+                "launcher with an unsupported filter, child or target",
             ));
         }
     };
@@ -109,22 +162,7 @@ fn project(
         tag: "activity",
         attributes,
     };
-    check_attributes(
-        &element,
-        &[
-            NAME,
-            ENABLED,
-            EXPORTED,
-            LABEL,
-            LAUNCH_MODE,
-            DOCUMENT_MODE,
-            SOFT_INPUT_MODE,
-            SHOW_ON_LOCK_SCREEN,
-            TURN_SCREEN_ON,
-            THEME,
-            HARDWARE_ACCELERATED,
-        ],
-    )?;
+    check_attributes(&element, ACTIVITY)?;
     // ParsedActivityImpl.makeAlias inherits launch policy, not exported,
     // enabled or permission. A private target remains private.
     if app.item.package_name.as_deref() != Some(manifest.package.as_str())
@@ -136,7 +174,12 @@ fn project(
     {
         return Err(invalid("unavailable launcher or mismatched application"));
     }
-    let (name, target_activity, icon, exported, element) = match requested {
+    // The alias overrides what it declares. The rest comes from its target.
+    let (alias_icon, alias_label) = match &alias {
+        Some(entry) => (entry.resource(ICON)?, label(entry)?),
+        None => (0, (0, None)),
+    };
+    let (name, target_activity, alias_icon, alias_label, exported, element) = match requested {
         Some(class) if class != name && target_activity.as_deref() != Some(class) => {
             let (index, entry) = unique(class)?;
             let (_, attributes) = manifest
@@ -149,31 +192,58 @@ fn project(
                 tag: "activity",
                 attributes,
             };
-            check_attributes(
-                &leaf,
-                &[
-                    NAME,
-                    EXPORTED,
-                    ENABLED,
-                    LABEL,
-                    LAUNCH_MODE,
-                    SOFT_INPUT_MODE,
-                    CONFIG_CHANGES,
-                    PARENT_ACTIVITY,
-                    THEME,
-                    SCREEN_ORIENTATION,
-                ],
-            )?;
+            check_attributes(&leaf, ACTIVITY)?;
+            component = index;
             if entry.is_alias
                 || !leaf.bool(true, ENABLED)?
                 || class_name(&manifest.package, leaf.string(NAME)?).as_deref() != Some(class)
             {
                 return Err(invalid("unavailable direct activity"));
             }
-            (class, None, 0, leaf.bool(false, EXPORTED)?, leaf)
+            (class, None, 0, (0, None), leaf.bool(false, EXPORTED)?, leaf)
         }
-        Some(class) if class != name => (class, None, 0, element.bool(false, EXPORTED)?, element),
-        _ => (name, target_activity, icon, true, element),
+        Some(class) if class != name => {
+            component = unique(class)?.0;
+            let exported = element.bool(false, EXPORTED)?;
+            (class, None, 0, (0, None), exported, element)
+        }
+        _ => (
+            name,
+            target_activity,
+            alias_icon,
+            alias_label,
+            true,
+            element,
+        ),
+    };
+    let icon = match alias_icon {
+        0 => element.resource(ICON)?,
+        icon => icon,
+    };
+    let (label_res, non_localized_label) = match alias_label {
+        (0, None) => label(&element)?,
+        label => label,
+    };
+    let declared_metadata = manifest
+        .declared
+        .activity_metadata
+        .get(component)
+        .ok_or_else(|| invalid("activity metadata inventory"))?;
+    if declared_metadata.iter().any(|attributes| {
+        matches!(find(attributes, NAME), Some(Value::Str(key)) if PARSER_METADATA.contains(&key.as_str()))
+    }) {
+        return Err(unsupported("metadata that changes the activity"));
+    }
+    let metadata = if flags & GET_META_DATA != 0 {
+        app_metadata::bundle(declared_metadata)?
+    } else {
+        None
+    };
+    // ComponentParseUtils.buildTaskAffinityName.
+    let task_affinity = match element.string(TASK_AFFINITY)? {
+        None => app.task_affinity.clone(),
+        Some(name) if name.is_empty() => None,
+        Some(name) => Some(compound_name(&manifest.package, &name, "taskAffinity")?),
     };
     let screen_orientation = element.int(-1, SCREEN_ORIENTATION)?;
     if !(-1..=14).contains(&screen_orientation) {
@@ -203,8 +273,17 @@ fn project(
     )? {
         flags |= 0x0200;
     }
-    if app.flags & FLAG_ALLOW_TASK_REPARENTING != 0 {
+    if element.bool(
+        app.flags & FLAG_ALLOW_TASK_REPARENTING != 0,
+        ALLOW_TASK_REPARENTING,
+    )? {
         flags |= 0x0040;
+    }
+    if element.bool(false, CLEAR_TASK_ON_LAUNCH)? {
+        flags |= 0x0004;
+    }
+    if element.bool(false, EXCLUDE_FROM_RECENTS)? {
+        flags |= 0x0020;
     }
     if element.bool(false, SHOW_ON_LOCK_SCREEN)? {
         flags |= 0x0400; // FLAG_SHOW_FOR_ALL_USERS
@@ -217,7 +296,9 @@ fn project(
             item: ItemInfo {
                 name: Some(name.to_owned()),
                 icon,
-                label_res: element.resource(LABEL)?,
+                label_res,
+                non_localized_label,
+                metadata,
                 package_name: Some(manifest.package.clone()),
                 show_user_icon: USER_NULL,
                 ..ItemInfo::default()
@@ -238,7 +319,7 @@ fn project(
             None
         },
         target_activity,
-        task_affinity: app.task_affinity.clone(),
+        task_affinity,
         flags,
         private_flags: 1 << 1, // PRIVATE_FLAG_HOME_TRANSITION_SOUND
         screen_orientation,

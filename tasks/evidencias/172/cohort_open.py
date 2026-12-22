@@ -2,7 +2,7 @@
 
 cohort_open.py <aether> <apk>...
 Survey only: a session that opens is not a compatibility claim. Graphical
-sessions run one at a time. The user's installation is never read or written.
+sessions run one at a time, each after the Mac has been idle. The user's installation is never read or written.
 """
 import json
 import os
@@ -12,6 +12,8 @@ import subprocess
 import sys
 import tempfile
 import time
+
+from idle import wait_idle
 
 cli = Path(sys.argv[1]).resolve()
 root = Path(__file__).resolve().parents[3]
@@ -35,6 +37,7 @@ for apk in map(Path, sys.argv[2:]):
         if done.returncode or len(folders) != 1:
             print(json.dumps(row | {"stage": "install", "exit": done.returncode, "error": done.stderr[-400:]}, ensure_ascii=False), flush=True)
             continue
+        wait_idle(15, 1800)
         before = set(logs.glob("activity-*"))
         start = time.monotonic()
         try:

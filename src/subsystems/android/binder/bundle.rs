@@ -137,6 +137,7 @@ pub(crate) enum Reply<'a> {
     StringMap(Vec<(&'a str, Option<&'a [u16]>)>),
     Integer(i32),
     Float(f32),
+    Boolean(bool),
     /// A `MemoryIntArray`: its `ParcelFileDescriptor`, without a comm fd.
     IntArray,
 }
@@ -202,6 +203,9 @@ pub(crate) fn write(writer: &mut Writer, mut entries: Vec<(&str, Reply<'_>)>) ->
             }
             Reply::Float(value) => {
                 writer.i32(VAL_FLOAT).i32(value.to_bits() as i32);
+            }
+            Reply::Boolean(value) => {
+                writer.i32(VAL_BOOLEAN).i32(value.into());
             }
             Reply::IntArray => {
                 writer.i32(VAL_PARCELABLE);

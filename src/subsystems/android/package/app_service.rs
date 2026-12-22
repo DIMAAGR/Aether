@@ -1,0 +1,100 @@
+//! `PackageInfoUtils.generateServiceInfo` for a service of the caller's own
+//! package. This neither starts nor binds the service.
+use super::super::parcel_info::{ComponentInfo, ServiceInfo};
+use super::launcher::{check_attributes, label};
+use super::*;
+
+use crate::android::package::manifest::EXPORTED;
+const FOREGROUND_SERVICE_TYPE: AndroidAttr = attr("foregroundServiceType", 0x0101_0599);
+const STOP_WITH_TASK: AndroidAttr = attr("stopWithTask", 0x0101_036a);
+const DIRECT_BOOT_AWARE: AndroidAttr = attr("directBootAware", 0x0101_0505);
+const FLAG_STOP_WITH_TASK: i32 = 1;
+
+/// `None` is the answer of r1 for a component that does not match `flags`.
+/// An undeclared class is also `None` once the inventory is complete.
+pub(crate) fn service_info(
+    manifest: &Manifest,
+    app: ApplicationInfo,
+    class: &str,
+    flags: i64,
+) -> io::Result<Option<ServiceInfo>> {
+    let services = &manifest.declared.private_services;
+    if services.len() != manifest.services {
+        return Err(unsupported("incomplete service inventory"));
+    }
+    let mut found = None;
+    for declaration in services {
+        let element = Element {
+            tag: "service",
+            attributes: &declaration.attributes,
+        };
+        let name = class_name(&manifest.package, element.string(NAME)?)
+            .ok_or_else(|| invalid("service name"))?;
+        if name == class && found.replace((declaration, element)).is_some() {
+            return Err(unsupported("service declared twice"));
+        }
+    }
+    let Some((declaration, service)) = found else {
+        return Ok(None);
+    };
+    check_attributes(
+        &service,
+        &[
+            NAME,
+            ENABLED,
+            EXPORTED,
+            LABEL,
+            ICON,
+            ROUND_ICON,
+            PERMISSION,
+            DIRECT_BOOT_AWARE,
+            FOREGROUND_SERVICE_TYPE,
+            STOP_WITH_TASK,
+        ],
+    )?;
+    let enabled = service.bool(true, ENABLED)?;
+    let direct_boot_aware = service.bool(false, DIRECT_BOOT_AWARE)?;
+    // PackageStateUtils.isMatch for user 0, which is unlocked.
+    let boot = flags & (MATCH_DIRECT_BOOT_UNAWARE | MATCH_DIRECT_BOOT_AWARE);
+    if !(app.enabled && enabled) && flags & MATCH_DISABLED_COMPONENTS == 0
+        || boot == MATCH_DIRECT_BOOT_AWARE && !direct_boot_aware
+        || boot == MATCH_DIRECT_BOOT_UNAWARE && direct_boot_aware
+    {
+        return Ok(None);
+    }
+    let (label_res, non_localized_label) = label(&service)?;
+    Ok(Some(ServiceInfo {
+        permission: service
+            .string(PERMISSION)?
+            .or_else(|| app.permission.clone()),
+        flags: if service.bool(false, STOP_WITH_TASK)? {
+            FLAG_STOP_WITH_TASK
+        } else {
+            0
+        },
+        foreground_service_type: service.int(0, FOREGROUND_SERVICE_TYPE)?,
+        component: ComponentInfo {
+            item: ItemInfo {
+                name: Some(class.to_owned()),
+                package_name: app.item.package_name.clone(),
+                icon: service.resource(ICON)?,
+                label_res,
+                non_localized_label,
+                show_user_icon: USER_NULL,
+                metadata: (flags & GET_META_DATA != 0)
+                    .then(|| app_metadata::bundle(&declaration.metadata))
+                    .transpose()?
+                    .flatten(),
+                ..Default::default()
+            },
+            process_name: app.process_name.clone(),
+            attribution_tags: Some(Vec::new()),
+            enabled,
+            // Without the attribute, a filter exports the service.
+            exported: service.bool(declaration.filters, EXPORTED)?,
+            direct_boot_aware,
+            application: app,
+            ..Default::default()
+        },
+    }))
+}

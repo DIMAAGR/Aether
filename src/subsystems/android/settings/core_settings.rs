@@ -507,8 +507,15 @@ mod tests {
             values["text__com.android.text.flags.icu_bidi_migration"],
             Integer(0)
         );
-        assert!(authority.keys.get().is_none());
-        assert!(!authority.generations.as_ref().unwrap().allocated());
+        assert!(authority.keys.iter().all(|keys| keys.get().is_none()));
+        assert!(
+            !authority
+                .generations
+                .as_ref()
+                .unwrap()
+                .iter()
+                .any(|table| table.allocated())
+        );
     }
 
     #[test]
@@ -548,7 +555,14 @@ mod tests {
         let map: BTreeMap<_, _> = rows.into_iter().collect();
         assert_eq!(map.len(), count);
         assert_eq!(count, 22);
-        assert!(!authority.generations.as_ref().unwrap().allocated());
+        assert!(
+            !authority
+                .generations
+                .as_ref()
+                .unwrap()
+                .iter()
+                .any(|table| table.allocated())
+        );
         for missing in ["long_press_timeout", "multi_press_timeout", "unrelated"] {
             assert!(!map.contains_key(missing));
         }

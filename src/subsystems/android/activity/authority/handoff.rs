@@ -436,6 +436,7 @@ impl<A: App> ActivityAuthority<'_, A> {
             unreachable!()
         };
         self.transfer(WindowChange::Pop, child, parent)?;
+        let sequence = self.start.launch.override_config.seq;
         self.start.launch = *launch;
         self.handoff = Handoff::Restoring {
             parent,
@@ -444,14 +445,17 @@ impl<A: App> ActivityAuthority<'_, A> {
         };
         // TransactionExecutor cycles the existing stopped record through
         // restart and start before executing ResumeActivityItem.
+        // A caller that missed a new language reaches it first.
         let token = Token::Node(parent);
-        self.schedule(&[Item::Resume {
+        let mut items = Vec::from_iter(self.reconfigure(sequence));
+        items.push(Item::Resume {
             token,
             proc_state: -1,
             update_proc_state: false,
             forward: false,
             send_compat_fake_focus: false,
-        }])?;
+        });
+        self.schedule(&items)?;
         self.schedule(&[Item::TopResumedChange {
             token,
             on_top: true,

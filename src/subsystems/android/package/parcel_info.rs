@@ -154,6 +154,26 @@ impl Out<'_> {
     }
 }
 
+/// A value `ParsingPackageUtils.parseMetaData` puts in the metadata Bundle.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum MetaValue {
+    String(String),
+    Integer(i32),
+    Boolean(bool),
+    /// The bits of a float.
+    Float(u32),
+}
+
+#[cfg(test)]
+impl From<&str> for MetaValue {
+    fn from(text: &str) -> Self {
+        Self::String(text.into())
+    }
+}
+
+/// The metadata Bundle, `None` when the parcel carries a null one.
+pub(crate) type MetaData = Option<Box<[(String, MetaValue)]>>;
+
 /// `PackageItemInfo` fields carried by every package item.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct ItemInfo {
@@ -167,7 +187,7 @@ pub(crate) struct ItemInfo {
     pub(crate) banner: i32,
     pub(crate) show_user_icon: i32,
     pub(crate) archived: bool,
-    pub(crate) metadata: Option<Box<[(String, String)]>>,
+    pub(crate) metadata: MetaData,
 }
 
 impl ItemInfo {
@@ -187,7 +207,10 @@ impl ItemInfo {
                 items
                     .into_iter()
                     .map(|(key, value)| match value {
-                        bundle::Value::String(s) => Ok((key, s)),
+                        bundle::Value::String(s) => Ok((key, MetaValue::String(s))),
+                        bundle::Value::Integer(n) => Ok((key, MetaValue::Integer(n))),
+                        bundle::Value::Boolean(b) => Ok((key, MetaValue::Boolean(b))),
+                        bundle::Value::Float(f) => Ok((key, MetaValue::Float(f.to_bits()))),
                         _ => Err(unsupported()),
                     })
                     .collect::<io::Result<Box<[_]>>>()
@@ -218,12 +241,23 @@ impl ItemInfo {
         if let Some(items) = &self.metadata {
             let values: Vec<Vec<u16>> = items
                 .iter()
-                .map(|(_, s)| s.encode_utf16().collect())
+                .map(|(_, value)| match value {
+                    MetaValue::String(s) => s.encode_utf16().collect(),
+                    _ => Vec::new(),
+                })
                 .collect();
             let entries = items
                 .iter()
                 .zip(&values)
-                .map(|((key, _), value)| (key.as_str(), bundle::Reply::String(Some(value))))
+                .map(|((key, value), text)| {
+                    let reply = match value {
+                        MetaValue::String(_) => bundle::Reply::String(Some(text)),
+                        MetaValue::Integer(n) => bundle::Reply::Integer(*n),
+                        MetaValue::Boolean(b) => bundle::Reply::Boolean(*b),
+                        MetaValue::Float(bits) => bundle::Reply::Float(f32::from_bits(*bits)),
+                    };
+                    (key.as_str(), reply)
+                })
                 .collect();
             bundle::write(w.0, entries);
         } else {
@@ -984,6 +1018,49 @@ impl ActivityInfo {
     pub(crate) fn write_to(&self, writer: &mut Writer) {
         self.write(&mut Out(writer));
     }
+}
+
+/// Android 15 r1 `ServiceInfo`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct ServiceInfo {
+    pub(crate) component: ComponentInfo,
+    pub(crate) permission: Option<String>,
+    pub(crate) flags: i32,
+    pub(crate) foreground_service_type: i32,
+}
+
+impl ServiceInfo {
+    #[cfg(test)]
+    fn read(r: &mut In<'_, '_>) -> io::Result<Self> {
+        Ok(Self {
+            component: ComponentInfo::read(r)?,
+            permission: r.s8()?,
+            flags: r.int()?,
+            foreground_service_type: r.int()?,
+        })
+    }
+
+    fn write(&self, w: &mut Out<'_>) {
+        self.component.write(w);
+        w.s8(self.permission.as_deref());
+        w.int(self.flags);
+        w.int(self.foreground_service_type);
+    }
+}
+
+pub(crate) fn service_reply(info: Option<&ServiceInfo>) -> Vec<u8> {
+    reply_with(|w| match info {
+        Some(info) => {
+            w.int(1);
+            info.write(w);
+        }
+        None => w.int(0),
+    })
+}
+
+#[cfg(test)]
+pub(crate) fn read_service_reply(bytes: &[u8]) -> io::Result<Option<ServiceInfo>> {
+    reply_of(bytes, ServiceInfo::read)
 }
 
 /// Android 15 r1 `ProviderInfo`. URI permission patterns and path

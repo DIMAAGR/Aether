@@ -70,7 +70,7 @@ const ADD_FLAG_APP_VISIBLE: i32 = 0x2;
 const RELAYOUT_RES_FIRST_TIME: i32 = 0x1;
 const RELAYOUT_RES_SURFACE_CHANGED: i32 = 0x2;
 // r1 `WindowManager.LayoutParams` and `View`.
-const TYPE_BASE_APPLICATION: i32 = 1;
+pub(super) const TYPE_BASE_APPLICATION: i32 = 1;
 const FLAG_HARDWARE_ACCELERATED: i32 = 0x0100_0000;
 const VISIBLE: i32 = 0;
 // r1 `PixelFormat.TRANSLUCENT`: what `WindowStateAnimator` asks for a
@@ -96,6 +96,8 @@ pub(crate) struct Process {
     pub(crate) activity_token: Binder,
     pub(crate) factor: f32,
     pub(crate) layout: Fullscreen,
+    /// The client is about to replace the base window of its Activity.
+    pub(crate) relaunching: bool,
 }
 
 impl Process {
@@ -129,6 +131,7 @@ impl Process {
             activity_token: Binder::Null,
             factor: compat.application_scale,
             layout,
+            relaunching: false,
         })
     }
 }
@@ -185,6 +188,9 @@ struct Window {
     shown: bool,
     /// The inactive base owns its original Activity watch until restored or removed.
     background: Option<u32>,
+    /// A dialog drawn before its base was on screen. r1 orders both by
+    /// layer, so it only becomes visible above the presented base.
+    waiting: bool,
     returning: bool,
     back: Option<BackCallback>,
 }
@@ -197,6 +203,12 @@ struct Layout {
 }
 
 impl Window {
+    fn is_popup(&self) -> bool {
+        self.dialog_params
+            .as_ref()
+            .is_some_and(|attrs| attrs.kind == dialog::TYPE_APPLICATION_SUB_PANEL)
+    }
+
     fn dialog_parent_frame(&self) -> Option<Rect> {
         let layout = self.layout?;
         (self.shown
@@ -426,6 +438,52 @@ impl<'a, A: App> WindowSessions<'a, A> {
         }
         process.activity_token = Binder::Handle(next);
         Ok(())
+    }
+
+    /// The next relayout reports the new configurations. Windows, channels
+    /// and surfaces stay as they are until the client replaces them.
+    pub(super) fn change_language(
+        &mut self,
+        activity: u32,
+        locales: String,
+        direction: i32,
+        [global, sequence]: [i32; 2],
+        relaunch: bool,
+    ) -> io::Result<()> {
+        use crate::android::activity::configuration::LAYOUT_DIRECTION;
+        let process = self
+            .processes
+            .iter_mut()
+            .find(|p| p.activity_token == Binder::Handle(activity))
+            .ok_or(io::ErrorKind::PermissionDenied)?;
+        let layout = &mut process.layout;
+        if direction & !LAYOUT_DIRECTION != 0
+            || global <= layout.global.seq
+            || sequence <= layout.activity.seq
+        {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        for (config, seq) in [
+            (&mut layout.global, global),
+            (&mut layout.activity, sequence),
+        ] {
+            config.locales.clone_from(&locales);
+            config.screen_layout = (config.screen_layout & !LAYOUT_DIRECTION) | direction;
+            config.seq = seq;
+        }
+        process.relaunching = relaunch;
+        Ok(())
+    }
+
+    /// Whether the base that just went away belongs to an Activity that
+    /// relaunches. Its successor arrives in the same client transaction.
+    pub(super) fn replacing_base(&self) -> bool {
+        self.processes.iter().any(|p| {
+            p.relaunching
+                && !self.windows.iter().any(|w| {
+                    (w.uid, w.pid) == (p.uid, p.pid) && w.background.is_none() && w.dialog.is_none()
+                })
+        })
     }
 
     /// Base windows are appended in launch order and removed without swapping.
@@ -706,7 +764,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
                 {
                     let window = self.windows.remove(at);
                     let restore = window.dialog.filter(|_| window.shown);
-                    if let Some(i) = self
+                    while let Some(i) = self
                         .windows
                         .iter()
                         .position(|w| w.dialog.is_some_and(|d| d.base == window.app.surface))
@@ -773,6 +831,46 @@ impl<'a, A: App> WindowSessions<'a, A> {
         {
             return Err(refused(EX_ILLEGAL_ARGUMENT, "bad app token"));
         }
+        // An Activity can show a dialog from onCreate or onResume, before its
+        // own window is added, laid out or on screen. A menu item can show
+        // one before its own popup is dismissed.
+        let early = (!attached
+            && params.kind != TYPE_BASE_APPLICATION
+            && params
+                .package_name
+                .as_deref()
+                .is_some_and(|name| !name.is_empty())
+            && dialog::supported(&params))
+        .then(|| {
+            let base = self.windows.iter().find(|w| {
+                (w.session, w.uid, w.pid) == (session, uid, pid)
+                    && w.background.is_none()
+                    && w.dialog.is_none()
+            });
+            let menu = |base: &Window| {
+                self.windows
+                    .iter()
+                    .any(|w| w.is_popup() && w.dialog.is_some_and(|d| d.base == base.app.surface))
+            };
+            if base.is_some_and(|w| {
+                (w.shown && !menu(w)) || params.package_name.as_deref() != Some(&w.package)
+            }) {
+                return None;
+            }
+            let full = match base.filter(|w| w.shown) {
+                Some(base) => base.dialog_parent_frame()?,
+                None => whole(scene::app_extent(compositor.display, 1. / process.factor)?),
+            };
+            let geometry = dialog::geometry(
+                &params,
+                compositor.display,
+                process.factor,
+                Some(full),
+                None,
+            )?;
+            Some((geometry, base.map(|w| w.app.surface)))
+        })
+        .flatten();
         let dialog = self
             .windows
             .iter()
@@ -806,7 +904,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
                 )?;
                 Some((geometry.projection(base.app.surface), parent))
             });
-        if params.kind != TYPE_BASE_APPLICATION && dialog.is_none() {
+        if params.kind != TYPE_BASE_APPLICATION && dialog.is_none() && early.is_none() {
             // Only numeric policy inputs. Never echo a window title, app
             // package, Binder handle or another session's window state.
             return Err(refused(
@@ -831,11 +929,14 @@ impl<'a, A: App> WindowSessions<'a, A> {
             None
         };
         let dialog = dialog.map(|(dialog, _)| dialog);
+        let modal = dialog.is_some() || early.is_some();
         if self.windows.iter().any(|window| {
             window.client == client
                 || (window.pid == pid
                     && window.background.is_none()
-                    && (dialog.is_none() || window.dialog.is_some()))
+                    && modal == window.dialog.is_some()
+                    // The popup closes on its own. The dialog waits for it.
+                    && (attached || early.is_none() || !window.is_popup()))
         }) {
             return Err(refused(EX_ILLEGAL_STATE, "duplicate add"));
         }
@@ -878,6 +979,11 @@ impl<'a, A: App> WindowSessions<'a, A> {
                 return Err(refusal);
             }
         };
+        // Until the base exists, the dialog names its own surface as base.
+        let dialog = dialog.or_else(|| {
+            let (geometry, base) = early?;
+            Some(geometry.projection(base.unwrap_or(app.surface)))
+        });
         let window = Window {
             session,
             client,
@@ -901,6 +1007,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
             layout: None,
             shown: false,
             background: None,
+            waiting: false,
             returning: false,
             back: None,
         };
@@ -921,7 +1028,29 @@ impl<'a, A: App> WindowSessions<'a, A> {
             attached_frame,
             1.0,
         );
-        self.windows.push(window);
+        if window.dialog.is_some() {
+            self.windows.push(window);
+        } else {
+            // Adopt a dialog that arrived first, and stay below it.
+            let orphan = self.windows.iter().position(|w| {
+                (w.session, w.uid, w.pid) == (session, uid, pid)
+                    && w.background.is_none()
+                    && w.dialog.is_some_and(|d| d.base == w.app.surface)
+                    && w.package == window.package
+            });
+            let at = orphan.unwrap_or(self.windows.len());
+            if let Some(dialog) = orphan.and_then(|i| self.windows[i].dialog.as_mut()) {
+                dialog.base = window.app.surface;
+            }
+            self.windows.insert(at, window);
+            if let Some(process) = self
+                .processes
+                .iter_mut()
+                .find(|p| (p.uid, p.pid) == (uid, pid))
+            {
+                process.relaunching = false;
+            }
+        }
         let mut parcel = Parcel::new(bytes, offsets);
         parcel.file = Some(Arc::new(socket));
         parcel.input_channel = true;
@@ -956,15 +1085,23 @@ impl<'a, A: App> WindowSessions<'a, A> {
         let parent_frame = window
             .dialog
             .map(|dialog| {
-                self.windows
-                    .iter()
-                    .find(|base| {
-                        base.app.surface == dialog.base
-                            && (base.session, base.uid, base.pid)
-                                == (window.session, window.uid, window.pid)
-                    })
-                    .and_then(Window::dialog_parent_frame)
-                    .ok_or_else(|| refused(EX_ILLEGAL_STATE, "inactive parent layout"))
+                let base = self.windows.iter().find(|base| {
+                    base.app.surface == dialog.base
+                        && (base.session, base.uid, base.pid)
+                            == (window.session, window.uid, window.pid)
+                });
+                let frame = match base {
+                    // A base starts with the whole display area.
+                    Some(base)
+                        if !window.shown
+                            && (base.dialog.is_some()
+                                || (!base.shown && base.background.is_none())) =>
+                    {
+                        scene::app_extent(screen, 1. / window.factor).map(whole)
+                    }
+                    base => base.and_then(Window::dialog_parent_frame),
+                };
+                frame.ok_or_else(|| refused(EX_ILLEGAL_STATE, "inactive parent layout"))
             })
             .transpose()?;
         let window = &mut self.windows[index];
@@ -1162,6 +1299,63 @@ impl<'a, A: App> WindowSessions<'a, A> {
             .iter()
             .position(|w| (w.session, w.client) == (session, client))
             .ok_or_else(|| refused(EX_ILLEGAL_ARGUMENT, "unknown window"))?;
+        let window = &self.windows[index];
+        if let Some(dialog) = window.dialog
+            && !window.shown
+            && !self
+                .windows
+                .iter()
+                .any(|w| w.app.surface == dialog.base && w.background.is_some())
+            && !self.on_screen(dialog.base, compositor)
+        {
+            if window.layout.is_none() {
+                return Err(refused(EX_ILLEGAL_STATE, "drawn before its surface"));
+            }
+            self.windows[index].waiting = true;
+            return Ok(None);
+        }
+        self.reveal(index, compositor)
+    }
+
+    fn on_screen(&self, base: scene::LayerId, compositor: &Compositor<'_, '_>) -> bool {
+        let scene = compositor.windows.scene();
+        compositor.presented_base == Some(base)
+            && scene.latched == Some(base)
+            && scene
+                .windows
+                .iter()
+                .any(|item| item.layer == base && compositor.windows.permits_input(item))
+            && self
+                .windows
+                .iter()
+                .any(|w| w.app.surface == base && w.dialog_parent_frame().is_some())
+    }
+
+    /// Show the dialog that was drawn first, once its base is presented.
+    pub(super) fn reveal_waiting(&mut self, compositor: &mut Compositor<'_, '_>) -> bool {
+        let Some(index) = self.windows.iter().position(|w| {
+            w.waiting
+                && w.dialog
+                    .is_some_and(|dialog| self.on_screen(dialog.base, compositor))
+        }) else {
+            return false;
+        };
+        self.windows[index].waiting = false;
+        if let Err(error) = self.reveal(index, compositor) {
+            eprintln!("window-session: early dialog not shown: {}", error.reason);
+        }
+        true
+    }
+
+    pub(super) fn waits(&self) -> bool {
+        self.windows.iter().any(|w| w.waiting)
+    }
+
+    fn reveal(
+        &mut self,
+        index: usize,
+        compositor: &mut Compositor<'_, '_>,
+    ) -> Result<Option<u32>, Refusal> {
         let (earlier, current) = self.windows.split_at_mut(index);
         let window = &mut current[0];
         let layout = window

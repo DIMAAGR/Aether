@@ -128,6 +128,7 @@ pub(in crate::subsystems::android::display) fn counter() -> Process {
         activity_token: Binder::Local(ACTIVITY_TOKEN),
         factor: 0.9,
         layout: display().fullscreen(base, 2).unwrap(),
+        relaunching: false,
     }
 }
 
@@ -1251,6 +1252,107 @@ fn a_dialog_only_borrows_focus_from_its_latched_activity() {
             assert!(bench.windows.scene().windows.is_empty());
         }
     }
+}
+
+impl Bench<'_> {
+    fn reveal(&mut self) -> bool {
+        let presented_base = self
+            .presented
+            .then_some(self.windows.scene().latched)
+            .flatten();
+        self.sessions.reveal_waiting(&mut Compositor {
+            presented_base,
+            windows: &mut self.windows,
+            display: display(),
+            next_node: &mut self.next_node,
+        })
+    }
+}
+
+#[test]
+fn a_dialog_that_precedes_its_base_appears_only_above_it() {
+    // Shown from onCreate (no base yet) or before the first frame.
+    for base_first in [false, true] {
+        let app = Recorder::default();
+        let mut bench = Bench::new(&app);
+        let mut channels = Vec::new();
+        let requests = [received("54"), modal_request("54")];
+        for at in if base_first { [0, 1] } else { [1, 0] } {
+            let add = bench.call(ADD_TO_DISPLAY_AS_USER, &requests[at]);
+            assert_eq!(exception(&add), 0, "{:?}", add.parcel.bytes);
+            channels.push(add);
+        }
+        // Neither a second dialog nor a second base.
+        for request in &requests {
+            assert_ne!(exception(&bench.call(ADD_TO_DISPLAY_AS_USER, request)), 0);
+        }
+        let [base, dialog] = [0, 1].map(|i| bench.sessions.windows[i].app.surface);
+        assert_eq!(bench.sessions.windows[1].dialog.unwrap().base, base);
+        assert_eq!(exception(&bench.call(RELAYOUT, &modal_request("61"))), 0);
+        assert_eq!(bench.call(FINISH_DRAWING, &modal_request("64")).drawn, None);
+        assert!(bench.sessions.waits() && !bench.reveal());
+        assert!(bench.windows.scene().windows.is_empty());
+        bench.call(RELAYOUT, &received("61"));
+        assert_eq!(bench.call(FINISH_DRAWING, &received("64")).drawn, Some(PID));
+        // Drawn is not on screen yet.
+        assert!(!bench.reveal());
+        bench.windows.latch(base, display()).unwrap();
+        assert!(!bench.reveal());
+        bench.presented = true;
+        assert!(bench.reveal() && !bench.sessions.waits() && !bench.reveal());
+        let scene = bench.windows.scene();
+        assert_eq!(scene.windows.len(), 2);
+        assert!(scene.windows.iter().any(|w| w.layer == dialog));
+        assert!(scene.dialog(&scene.windows[1]).is_some());
+        bench.call(REMOVE, &received("80"));
+        assert!(bench.sessions.windows.is_empty());
+    }
+}
+
+#[test]
+fn a_dialog_opened_by_a_menu_waits_for_the_menu_to_close() {
+    let app = Recorder::default();
+    let mut bench = Bench::new(&app);
+    bench.sessions.processes[0].factor = 1.;
+    let _base = bench.call(ADD_TO_DISPLAY_AS_USER, &received("54"));
+    bench.call(RELAYOUT, &received("61"));
+    bench.call(FINISH_DRAWING, &received("64"));
+    let base = bench.sessions.windows[0].app.surface;
+    bench.windows.latch(base, display()).unwrap();
+    bench.presented = true;
+    let menu = |(mut bytes, offsets): (Vec<u8>, Vec<u64>)| {
+        let at = offsets[0] as usize + 8;
+        bytes[at..at + 4].copy_from_slice(&(WINDOW + 200).to_le_bytes());
+        (bytes, offsets)
+    };
+    let popup = bench.call(ADD_TO_DISPLAY_AS_USER, &menu(dropdown("54", WINDOW)));
+    assert_eq!(exception(&popup), 0, "{:?}", popup.parcel.bytes);
+    let dialog = bench.call(ADD_TO_DISPLAY_AS_USER, &modal_request("54"));
+    assert_eq!(exception(&dialog), 0, "{:?}", dialog.parcel.bytes);
+    // One waiting dialog, never a stack that the user cannot see.
+    assert_ne!(
+        exception(&bench.call(ADD_TO_DISPLAY_AS_USER, &modal_request("54"))),
+        0
+    );
+    assert!(bench.sessions.windows[1].is_popup());
+    let layout = bench.call(RELAYOUT, &menu(dropdown("61", WINDOW)));
+    assert_eq!(exception(&layout), 0);
+    bench.call(FINISH_DRAWING, &menu(modal_request("64")));
+    assert_eq!(exception(&bench.call(RELAYOUT, &modal_request("61"))), 0);
+    bench.call(FINISH_DRAWING, &modal_request("64"));
+    assert!(bench.sessions.waits() && !bench.reveal());
+    assert_eq!(bench.windows.scene().windows.len(), 2);
+    // Its removal gives the base its focus back, and the dialog appears.
+    let removed = bench.call(REMOVE, &menu(modal_request("80")));
+    assert_eq!(exception(&removed), 0);
+    assert!(bench.reveal() && !bench.sessions.waits());
+    let scene = bench.windows.scene();
+    assert_eq!(scene.windows.len(), 2);
+    assert!(scene.dialog(&scene.windows[1]).is_some());
+    // The base goes with everything above it.
+    bench.call(REMOVE, &received("80"));
+    assert!(bench.sessions.windows.is_empty());
+    assert!(bench.windows.scene().windows.is_empty());
 }
 
 #[test]

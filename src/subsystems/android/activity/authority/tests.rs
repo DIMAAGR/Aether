@@ -13,9 +13,13 @@ const THREAD: u32 = 9;
 const TYPE_BINDER: u32 = 0x7362_2a85;
 const TYPE_HANDLE: u32 = 0x7368_2a85;
 
+/// Node, locales, global and activity sequences, and whether it relaunches.
+type LanguageChange = (u64, String, i32, i32, bool);
+
 #[derive(Default)]
 struct Recorder {
     transfers: RefCell<Vec<(WindowChange, u64, u64)>>,
+    languages: RefCell<Vec<LanguageChange>>,
     reject_change: bool,
     forgotten: RefCell<Vec<(u32, bool)>>,
     fail_code: Option<u32>,
@@ -38,6 +42,24 @@ impl App for Recorder {
         if change == WindowChange::Replace {
             assert_eq!((old, new), (ACTIVITY_TOKEN, handoff::NEXT));
         }
+        Ok(())
+    }
+
+    fn change_language(
+        &self,
+        _window: Option<&HeldHandle<'_>>,
+        activity: u64,
+        global: &Configuration,
+        sequence: i32,
+        relaunch: bool,
+    ) -> io::Result<()> {
+        self.languages.borrow_mut().push((
+            activity,
+            global.locales.clone(),
+            global.seq,
+            sequence,
+            relaunch,
+        ));
         Ok(())
     }
 
@@ -2573,6 +2595,8 @@ fn language_selection_is_bound_to_the_resumed_token_and_advertised_list() {
         let result = saved.clone();
         owner.start.languages = Some(AppLanguages {
             selected: None,
+            inherited: "en-US".into(),
+            force_rtl: false,
             choices: Box::new(|| panic!("must use the offered list")),
             save: Box::new(move |tag| {
                 *result.lock().unwrap() = Some(tag.to_owned());
@@ -2600,4 +2624,99 @@ fn language_selection_is_bound_to_the_resumed_token_and_advertised_list() {
         assert_eq!(saved.lock().unwrap().as_deref(), expected);
         assert!(owner.picker.is_none());
     }
+}
+
+#[test]
+fn a_new_language_relaunches_the_activity_or_reaches_the_one_that_handles_it() {
+    // locale and layoutDirection, as an app that swaps its own resources.
+    for (handled, relaunch) in [(0, true), (0x4, true), (0x2004, false)] {
+        let recorder = Recorder::default();
+        let mut owner = ActivityAuthority::new(&recorder, captured_start());
+        owner.state = State::Resumed;
+        owner.window_drawn = true;
+        owner.thread = Some(THREAD);
+        owner.start.launch.info.config_changes = handled;
+        assert!(owner.change_language("ar").is_err()); // No declared languages.
+        owner.start.languages = Some(AppLanguages {
+            selected: None,
+            inherited: "en-US".into(),
+            force_rtl: false,
+            choices: Box::new(|| Ok(Vec::new())),
+            save: Box::new(|_| Ok(())),
+        });
+        let before = owner.start.bind.config.clone();
+        let sequence = owner.start.launch.override_config.seq;
+        assert!(owner.change_language("").is_ok());
+        assert!(owner.change_language("pt_BR").is_err());
+        assert!(recorder.sent.borrow().is_empty() && recorder.languages.borrow().is_empty());
+
+        assert!(owner.change_language("ar").is_ok());
+        let global = &owner.start.bind.config;
+        assert_eq!(global.locales, "ar,en-US");
+        assert_eq!(global.screen_layout & 0xc0, 0x80);
+        assert_eq!(global.seq, before.seq + 1);
+        assert_eq!(&owner.start.launch.config, global);
+        let activity = &owner.start.launch.override_config;
+        assert_eq!(
+            (activity.locales.as_str(), activity.seq),
+            ("ar,en-US", sequence + 1)
+        );
+        assert_eq!(
+            recorder.languages.borrow().as_slice(),
+            &[(
+                owner.handoff.node(),
+                "ar,en-US".into(),
+                global.seq,
+                sequence + 1,
+                relaunch
+            )]
+        );
+        let sent = recorder.sent.borrow();
+        let items: Vec<_> = sent
+            .iter()
+            .flat_map(|(_, _, p)| transaction::read_schedule(&p.bytes).unwrap())
+            .collect();
+        assert!(matches!(&items[0], Item::Configuration { config, .. } if **config == *global));
+        if relaunch {
+            assert!(
+                matches!(&items[1], Item::Relaunch { changes: 0x2004, config, global: g, .. }
+                if **config == *activity && **g == *global)
+            );
+            assert!(matches!(items[2], Item::Resume { .. }));
+        } else {
+            assert!(
+                matches!(&items[1], Item::ActivityConfiguration { config, .. }
+                if **config == *activity)
+            );
+            assert_eq!(items.len(), 2);
+        }
+        assert_eq!(owner.window_drawn, !relaunch);
+        // Back to the languages of the system.
+        drop(sent);
+        assert!(owner.change_language("").is_ok());
+        assert_eq!(owner.start.bind.config.locales, "en-US");
+        assert_eq!(owner.start.bind.config.screen_layout, before.screen_layout);
+    }
+}
+
+#[test]
+fn a_stopped_caller_reaches_the_new_language_when_it_returns() {
+    let recorder = Recorder::default();
+    let mut owner = ActivityAuthority::new(&recorder, captured_start());
+    assert!(owner.reconfigure(9).is_none());
+    owner
+        .start
+        .bind
+        .config
+        .apply_locales(Some("en-GB,en-US"), false)
+        .unwrap();
+    let Some(Item::Relaunch {
+        changes, config, ..
+    }) = owner.reconfigure(9)
+    else {
+        panic!("a caller with the old language must relaunch");
+    };
+    assert_eq!((changes, config.seq), (0x2004, 9));
+    assert_eq!(config.locales, "en-GB,en-US");
+    assert!(owner.reconfigure(9).is_none());
 }

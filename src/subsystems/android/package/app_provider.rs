@@ -6,7 +6,6 @@ use crate::android::package::manifest::ProviderDeclaration;
 
 const AUTHORITIES: AndroidAttr = attr("authorities", 0x0101_0018);
 const EXPORTED: AndroidAttr = attr("exported", 0x0101_0010);
-const VALUE: AndroidAttr = attr("value", 0x0101_0024);
 const GRANT_URI_PERMISSIONS: AndroidAttr = attr("grantUriPermissions", 0x0101_001b);
 pub(crate) const GET_URI_PERMISSION_PATTERNS: i64 = 0x800;
 
@@ -99,8 +98,10 @@ fn project(
     // owner and publishes no endpoint to another process.
     let grants = provider.value(GRANT_URI_PERMISSIONS).is_some();
     let grant_uri_permissions = provider.bool(false, GRANT_URI_PERMISSIONS)?;
+    let enabled = provider.bool(true, ENABLED)?;
+    let states = provider.value(ENABLED).is_some();
     if declaration.other_children
-        || provider.attributes.len() != 3 + usize::from(grants)
+        || provider.attributes.len() != 3 + usize::from(grants) + usize::from(states)
         || provider.value(EXPORTED).is_none()
         || provider.bool(true, EXPORTED)?
         || name.is_none()
@@ -117,31 +118,14 @@ fn project(
             name.as_deref().unwrap_or("unnamed")
         )));
     }
-    if flags & (MATCH_DIRECT_BOOT_AWARE | MATCH_DIRECT_BOOT_UNAWARE) == MATCH_DIRECT_BOOT_AWARE {
+    if flags & (MATCH_DIRECT_BOOT_AWARE | MATCH_DIRECT_BOOT_UNAWARE) == MATCH_DIRECT_BOOT_AWARE
+        || (!enabled && flags & MATCH_DISABLED_COMPONENTS == 0)
+    {
         return Ok(None);
     }
-    let mut metadata = Vec::new();
+    let mut metadata = None;
     if flags & GET_META_DATA != 0 {
-        if declaration.metadata.len() > crate::android::binder::bundle::MAX_ENTRIES as usize {
-            return Err(unsupported("provider metadata limit"));
-        }
-        for attributes in &declaration.metadata {
-            let item = Element {
-                tag: "meta-data",
-                attributes,
-            };
-            let key = item.string(NAME)?.ok_or_else(|| invalid("metadata name"))?;
-            let value = item
-                .string(VALUE)?
-                .ok_or_else(|| unsupported("metadata value"))?;
-            if attributes.len() != 2
-                || key.is_empty()
-                || metadata.iter().any(|(other, _)| other == &key)
-            {
-                return Err(unsupported("provider metadata"));
-            }
-            metadata.push((key, value));
-        }
+        metadata = app_metadata::bundle(&declaration.metadata)?;
     }
     Ok(Some(ProviderInfo {
         component: ComponentInfo {
@@ -149,12 +133,12 @@ fn project(
                 name,
                 package_name: app.item.package_name.clone(),
                 show_user_icon: USER_NULL,
-                metadata: (!metadata.is_empty()).then(|| metadata.into_boxed_slice()),
+                metadata,
                 ..Default::default()
             },
             process_name: app.process_name.clone(),
             attribution_tags: Some(Vec::new()),
-            enabled: true,
+            enabled,
             application: app,
             ..Default::default()
         },

@@ -136,6 +136,26 @@ pub(crate) struct Configuration {
     pub(crate) grammatical_gender: i32,
 }
 
+/// `Configuration.SCREENLAYOUT_LAYOUTDIR_MASK`.
+pub(crate) const LAYOUT_DIRECTION: i32 = 0xc0;
+
+/// LocaleOverlayHelper places the override before the system languages.
+pub(crate) fn locale_overlay(selected: &str, base: &str) -> String {
+    let mut result = selected.to_owned();
+    let base = base.trim_end_matches(',');
+    if base.is_empty() {
+        return result;
+    }
+    for tag in base.split(',') {
+        // Preserve malformed inner entries so Configuration rejects them.
+        if tag != selected {
+            result.push(',');
+            result.push_str(tag);
+        }
+    }
+    result
+}
+
 /// Inputs from the admitted package record and the session image. Never
 /// allow an unfiltered global Configuration to supply an app's gender.
 pub(crate) struct GrammaticalGender {
@@ -243,7 +263,8 @@ impl Configuration {
                 }
             }
         }
-        self.screen_layout = (self.screen_layout & !0xc0) | if rtl { 0x80 } else { 0x40 };
+        self.screen_layout =
+            (self.screen_layout & !LAYOUT_DIRECTION) | if rtl { 0x80 } else { 0x40 };
         self.locales = locales;
         Ok(())
     }

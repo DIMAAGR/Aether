@@ -9,22 +9,42 @@ const GLOBAL_KEYS: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/tests/fixtures/quickcore/r1-settings-global.tsv"
 ));
+const SYSTEM_KEYS: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/fixtures/quickcore/r1-settings-system.tsv"
+));
+const SECURE_KEYS: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/fixtures/quickcore/r1-settings-secure.tsv"
+));
 
-/// A key r1 `SettingsProvider` reflects from `Settings.Global`.
+/// A key r1 `SettingsProvider` reflects from one of the `Settings` classes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Key {
     pub(super) readable: bool,
     pub(super) max_target_sdk: Option<i32>,
 }
 
-/// `sAllGlobalSettings` with `sReadableGlobalSettings` and the max target
+/// `sAll*Settings` with `sReadable*Settings` of one table and the max target
 /// SDK of each readable key.
 pub(super) struct Keys(BTreeMap<&'static str, Key>);
 
 impl Keys {
     pub(super) fn global() -> Self {
+        Self::parse(GLOBAL_KEYS)
+    }
+
+    pub(super) fn system() -> Self {
+        Self::parse(SYSTEM_KEYS)
+    }
+
+    pub(super) fn secure() -> Self {
+        Self::parse(SECURE_KEYS)
+    }
+
+    fn parse(table: &'static str) -> Self {
         let mut keys = BTreeMap::new();
-        for line in GLOBAL_KEYS.lines().filter(|line| !line.starts_with('#')) {
+        for line in table.lines().filter(|line| !line.starts_with('#')) {
             let mut fields = line.split('\t');
             let (Some(name), Some(readable), Some(max), None) =
                 (fields.next(), fields.next(), fields.next(), fields.next())
@@ -124,6 +144,14 @@ impl Store {
 }
 
 impl Store {
+    /// No row is known, so no name is answered as unset.
+    pub(super) fn unmodelled() -> Self {
+        Self {
+            partial: true,
+            ..Self::default()
+        }
+    }
+
     pub(super) fn covers(&self, name: &str) -> bool {
         !self.partial || self.values.contains_key(name)
     }
@@ -144,21 +172,44 @@ impl Store {
                 // The fresh table has no explicit value yet. Both the
                 // framework and the window owner use the default scale.
                 ("animator_duration_scale", None),
+                // DatabaseHelper.loadGlobalSettings, def_window_transition_scale.
+                ("transition_animation_scale", Some("1.0")),
             ])
         }
     }
 
     #[cfg(feature = "keystore")]
     pub(crate) fn fresh_secure() -> Self {
-        store(&[
-            ("long_press_timeout", Some("400")),
-            ("multi_press_timeout", Some("300")),
-        ])
+        Self {
+            partial: true,
+            ..store(&[
+                ("long_press_timeout", Some("400")),
+                ("multi_press_timeout", Some("300")),
+                // Neither DatabaseHelper nor UpgradeController writes these.
+                // No notification listener or accessibility service exists.
+                ("enabled_notification_listeners", None),
+                ("accessibility_display_inversion_enabled", None),
+            ])
+        }
     }
 
     #[cfg(feature = "keystore")]
     pub(crate) fn fresh_system() -> Self {
-        store(&[("sound_effects_enabled", Some("1"))])
+        Self {
+            partial: true,
+            ..store(&[
+                // DatabaseHelper.loadSystemSettings with the r1 defaults.
+                ("sound_effects_enabled", Some("1")),
+                ("haptic_feedback_enabled", Some("1")),
+                ("screen_off_timeout", Some("60000")),
+                ("screen_brightness", Some("102")),
+                ("screen_brightness_mode", Some("0")),
+                // Never written on a fresh user: the locale decides.
+                ("time_12_24", None),
+                ("date_format", None),
+                ("show_password", None),
+            ])
+        }
     }
 }
 
@@ -242,6 +293,9 @@ mod tests {
             assert_eq!(keys.get(name), Some(probed));
         }
         assert_eq!(keys.get("not_a_setting"), None);
+        assert_eq!(Keys::system().0.len(), 185);
+        assert_eq!(Keys::secure().0.len(), 502);
+        assert_eq!(Keys::system().get("time_12_24"), Some(probed));
     }
 
     #[test]

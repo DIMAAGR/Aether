@@ -1,12 +1,12 @@
 //! The QuickCore settings authority (AET-169 G8): the `settings` content
 //! provider as a host Binder service, read-only. It answers
-//! `IContentProvider.call` with `GET_global` and public `LIST_config` the way r1 `SettingsProvider`
-//! does, from the image's tables, with generation tracking.
+//! `IContentProvider.call` with `GET_global`, `GET_system`, `GET_secure` and public
+//! `LIST_config` the way r1 `SettingsProvider` does, from the image's tables, with generation tracking.
 //!
 //! What it cannot answer faithfully is refused with the
 //! `UnsupportedOperationException` `DatabaseUtils` writes, and logged as
 //! `unanswered` so the regime manifest and stage D count it: every write,
-//! the secure and system tables, private config namespaces and the other provider
+//! unmodelled initial values, private config namespaces and the other provider
 //! codes. Instant apps are not admitted, so their allowlist is not modelled.
 #![cfg_attr(
     not(any(test, feature = "keystore")),
@@ -47,7 +47,8 @@ const EX_SECURITY: i32 = -1;
 /// `DatabaseUtils.writeExceptionToParcel` codes.
 const DB_ILLEGAL_ARGUMENT: i32 = 2;
 const DB_UNSUPPORTED_OPERATION: i32 = 3;
-const GET_GLOBAL: &str = "GET_global";
+/// `Settings.Secure.ANDROID_ID` is a value per app signing key, not a row.
+const ANDROID_ID: &str = "android_id";
 const TRACK_GENERATION: &str = "_track_generation";
 const GENERATION_INDEX: &str = "_generation_index";
 const GENERATION: &str = "_generation";
@@ -70,15 +71,37 @@ pub(crate) struct Caller {
     pub(crate) privileged: bool,
 }
 
+/// `SETTINGS_TYPE_*` of the tables an app reads by name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Table {
+    Global,
+    System,
+    Secure,
+}
+
+impl Table {
+    fn of(method: &str) -> Option<Self> {
+        match method {
+            "GET_global" => Some(Self::Global),
+            "GET_system" => Some(Self::System),
+            "GET_secure" => Some(Self::Secure),
+            _ => None,
+        }
+    }
+}
+
 pub(crate) struct SettingsAuthority {
     pub(crate) global: Store,
+    pub(crate) system: Store,
+    pub(crate) secure: Store,
     pub(crate) config: Store,
     config_generations: Generations,
-    generations: Option<Generations>,
+    /// One region per table, as `GenerationRegistry` keys them.
+    generations: Option<[Generations; 3]>,
     /// The admitted app with this uid, as `getCallingApplicationInfoOrThrow`
     /// would find it.
     pub(crate) callers: Box<dyn Fn(u32) -> Option<Caller> + Send>,
-    keys: std::sync::OnceLock<Keys>,
+    keys: [std::sync::OnceLock<Keys>; 3],
 }
 
 enum Refusal {
@@ -151,9 +174,11 @@ impl SettingsAuthority {
     pub(crate) fn new(global: Store, callers: Box<dyn Fn(u32) -> Option<Caller> + Send>) -> Self {
         Self {
             global,
+            system: Store::unmodelled(),
+            secure: Store::unmodelled(),
             config: Store::default(),
             config_generations: Generations::default(),
-            generations: Some(Generations::default()),
+            generations: Some(Default::default()),
             callers,
             keys: Default::default(),
         }
@@ -185,11 +210,27 @@ impl SettingsAuthority {
     /// Observation can cover only a key already modeled and readable in
     /// this immutable session. This grants no mutation or notification.
     pub(crate) fn can_observe_global(&self, uid: u32, name: &str) -> bool {
-        self.global.covers(name) && self.enforce_readable(uid, name).is_ok()
+        self.global.covers(name) && self.enforce_readable(uid, Table::Global, name).is_ok()
     }
 
-    /// `enforceSettingReadable` for the global table.
-    fn enforce_readable(&self, uid: u32, name: &str) -> Result<(), Refusal> {
+    fn keys(&self, table: Table) -> &Keys {
+        self.keys[table as usize].get_or_init(|| match table {
+            Table::Global => Keys::global(),
+            Table::System => Keys::system(),
+            Table::Secure => Keys::secure(),
+        })
+    }
+
+    fn store(&self, table: Table) -> &Store {
+        match table {
+            Table::Global => &self.global,
+            Table::System => &self.system,
+            Table::Secure => &self.secure,
+        }
+    }
+
+    /// `enforceSettingReadable`.
+    fn enforce_readable(&self, uid: u32, table: Table, name: &str) -> Result<(), Refusal> {
         if uid % PER_USER_RANGE < FIRST_APPLICATION_UID {
             return Ok(());
         }
@@ -198,7 +239,7 @@ impl SettingsAuthority {
             return Ok(());
         }
         if !caller.test_only {
-            match self.keys.get_or_init(Keys::global).get(name) {
+            match self.keys(table).get(name) {
                 Some(Key {
                     readable: false, ..
                 }) => {
@@ -297,35 +338,34 @@ impl SettingsAuthority {
                     .flatten(),
             ));
         }
-        if method != GET_GLOBAL {
-            return Err(unanswered(format!("method {method}")));
-        }
+        let table = Table::of(&method).ok_or_else(|| unanswered(format!("method {method}")))?;
         let name = name.ok_or_else(|| unanswered("null name"))?;
-        self.enforce_readable(call.uid, &name)?;
-        if !self.global.covers(&name) {
-            return Err(unanswered("unmodelled initial global setting"));
+        self.enforce_readable(call.uid, table, &name)?;
+        if table == Table::Secure && name == ANDROID_ID {
+            return Err(unanswered("android_id needs a per-app identity"));
+        }
+        // The caller chose the name, so only a declared key is logged.
+        if !self.store(table).covers(&name) {
+            return Err(unanswered(match self.keys(table).get(&name) {
+                Some(_) => format!("unmodelled initial {table:?} setting {name}"),
+                None => format!("unmodelled initial {table:?} setting"),
+            }));
         }
         let tracking = extras
             .as_ref()
             .is_some_and(|extras| extras.iter().any(|(key, _)| key == TRACK_GENERATION));
-        Ok(self.global_reply(&name, tracking))
+        Ok(self.value_reply(table, &name, tracking))
     }
 
-    /// `packageValueForCallResult` for the global table.
-    fn global_reply(&mut self, name: &str, tracking: bool) -> Parcel {
-        let value = self.global.get(name);
+    /// `packageValueForCallResult`.
+    fn value_reply(&mut self, table: Table, name: &str, tracking: bool) -> Parcel {
+        let predefined = tracking
+            && (self.store(table).get(name).is_some() || self.keys(table).get(name).is_some());
+        let key = if predefined { name } else { UNSET };
         let tracker = tracking
-            .then(|| {
-                let key =
-                    if value.is_some() || self.keys.get_or_init(Keys::global).get(name).is_some() {
-                        name
-                    } else {
-                        UNSET
-                    };
-                self.generations.as_mut()?.track(key)
-            })
+            .then(|| self.generations.as_mut()?[table as usize].track(key))
             .flatten();
-        Self::reply(Reply::String(value), tracker)
+        Self::reply(Reply::String(self.store(table).get(name)), tracker)
     }
 
     fn reply(value: Reply<'_>, tracker: Option<(usize, i32, generation::Region)>) -> Parcel {

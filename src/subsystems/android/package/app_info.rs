@@ -267,10 +267,11 @@ const PRIVATE_FLAG_EXT_ON_BACK_INVOKED: i32 = 1 << 3;
 /// filters never hide an installed, enabled package of user 0; the others
 /// change nothing while the package declares no metadata or libraries.
 pub(crate) const GET_META_DATA: i64 = 0x80;
+const MATCH_DISABLED_COMPONENTS: i64 = 0x200;
 const MATCH_DIRECT_BOOT_UNAWARE: i64 = 0x4_0000;
 const MATCH_DIRECT_BOOT_AWARE: i64 = 0x8_0000;
 pub(super) const ANSWERED_FLAGS: i64 = GET_META_DATA
-    | 0x200 // MATCH_DISABLED_COMPONENTS
+    | MATCH_DISABLED_COMPONENTS
     | 0x400 // GET_SHARED_LIBRARY_FILES
     | 0x2000 // MATCH_UNINSTALLED_PACKAGES
     | 0x8000 // MATCH_DISABLED_UNTIL_USED_COMPONENTS
@@ -462,7 +463,7 @@ struct Parsed {
     compile_sdk: i32,
     compile_sdk_codename: Option<String>,
     install_location: i32,
-    application_metadata: bool,
+    application_metadata: Vec<Vec<Attribute>>,
 }
 
 fn parse_with_libraries(
@@ -644,7 +645,7 @@ fn parse_declarations_with_libraries(
         compile_sdk: info.compile_sdk_version,
         compile_sdk_codename: info.compile_sdk_version_codename.clone(),
         install_location: info.install_location,
-        application_metadata: declared.application_metadata,
+        application_metadata: declared.application_metadata.clone(),
         version_code,
         version_code_major,
         info: ApplicationInfo {
@@ -939,15 +940,12 @@ pub(crate) fn target_sdk(manifest: &Manifest) -> io::Result<i32> {
     sdk_level(manifest.target_sdk.as_deref(), min_sdk, "targetSdkVersion")
 }
 
-fn check_flags(parsed: &Parsed, flags: i64) -> io::Result<()> {
+fn check_flags(flags: i64) -> io::Result<()> {
     if flags & !ANSWERED_FLAGS != 0 {
         return Err(unsupported(format!(
             "request flags {:#x}",
             flags & !ANSWERED_FLAGS
         )));
-    }
-    if flags & GET_META_DATA != 0 && parsed.application_metadata {
-        return Err(unsupported("application metadata"));
     }
     Ok(())
 }
@@ -956,6 +954,7 @@ fn check_flags(parsed: &Parsed, flags: i64) -> io::Result<()> {
 fn application(
     parsed: &Parsed,
     state: &PackageState,
+    flags: i64,
     create_timestamp: i64,
 ) -> io::Result<ApplicationInfo> {
     let code = state.code_path.as_str();
@@ -963,6 +962,9 @@ fn application(
         return Err(invalid("code path outside /data/app"));
     }
     let mut info = parsed.info.clone();
+    if flags & GET_META_DATA != 0 {
+        info.item.metadata = app_metadata::bundle(&parsed.application_metadata)?;
+    }
     // updateApplicationInfo with an installed, enabled user state.
     if state.stopped {
         info.flags |= FLAG_STOPPED;
@@ -1006,8 +1008,12 @@ fn install(info: &mut ApplicationInfo, code: &str, apk: &str, uid: i32, create_t
     info.create_timestamp = create_timestamp;
 }
 
+#[path = "app_metadata.rs"]
+mod app_metadata;
 #[path = "app_provider.rs"]
 mod app_provider;
+#[path = "app_service.rs"]
+mod app_service;
 #[path = "launcher.rs"]
 mod launcher;
 #[cfg(any(test, feature = "keystore"))]
@@ -1016,6 +1022,7 @@ pub(crate) use app_provider::{GET_URI_PERMISSION_PATTERNS, provider_info};
 
 #[path = "settings_provider.rs"]
 mod settings_provider;
+pub(crate) use app_service::service_info;
 pub(crate) use launcher::{activity_info, launcher_info};
 #[cfg(feature = "keystore")]
 pub(crate) use settings_provider::{SETTINGS_APK, settings_provider};
@@ -1039,8 +1046,8 @@ pub(crate) fn application_info_with_libraries(
     libraries: Option<&AbsentOptionalLibraries>,
 ) -> io::Result<ApplicationInfo> {
     let parsed = parse_with_libraries(manifest, libraries)?;
-    check_flags(&parsed, flags)?;
-    application(&parsed, state, create_timestamp)
+    check_flags(flags)?;
+    application(&parsed, state, flags, create_timestamp)
 }
 
 /// `IPackageManager.getPackageInfo` for user 0
@@ -1062,8 +1069,8 @@ pub(crate) fn package_info_with_libraries(
     libraries: Option<&AbsentOptionalLibraries>,
 ) -> io::Result<PackageInfo> {
     let parsed = parse_with_libraries(manifest, libraries)?;
-    check_flags(&parsed, flags)?;
-    let info = application(&parsed, state, create_timestamp)?;
+    check_flags(flags)?;
+    let info = application(&parsed, state, flags, create_timestamp)?;
     Ok(PackageInfo {
         package_name: info.item.package_name.clone(),
         split_names: Some(Vec::new()),
@@ -1357,10 +1364,12 @@ mod tests {
             image_info(&manifest).unwrap().flags
         );
         let mut metadata = manifest.clone();
-        metadata.declared.application_metadata = true;
-        assert!(application_info(&metadata, &state, 0, 0).is_ok());
+        metadata.declared.application_metadata = vec![Vec::new()];
+        let plain = application_info(&metadata, &state, 0, 0).unwrap();
+        assert_eq!(plain.item.metadata, None);
+        // A declaration without a name is never answered as absent.
         let error = application_info(&metadata, &state, GET_META_DATA, 0).unwrap_err();
-        assert_eq!(error.kind(), ErrorKind::Unsupported);
+        assert_eq!(error.kind(), ErrorKind::InvalidData);
     }
 
     #[test]

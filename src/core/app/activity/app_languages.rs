@@ -15,6 +15,7 @@ pub(super) fn prepare(
     owner: [u8; 16],
     app: AdmittedApp,
     resource: i32,
+    (inherited, force_rtl): (&str, bool),
 ) -> io::Result<Option<AppLanguages>> {
     if resource == 0 {
         return Ok(None);
@@ -30,6 +31,8 @@ pub(super) fn prepare(
     let directory = checked.clone();
     Ok(Some(AppLanguages {
         selected,
+        inherited: inherited.to_owned(),
+        force_rtl,
         choices: Box::new(move || {
             // No retained APK buffer or extra descriptor between requests.
             // verified_code binds the admitted digest and bounds the size.
@@ -45,7 +48,7 @@ pub(super) fn prepare(
     }))
 }
 
-// The picker must not offer a tag the next launch cannot bind.
+// The picker must not offer a tag the application cannot bind.
 fn supported(tag: &str) -> bool {
     !tag.is_empty()
         && !tag.contains(',')
@@ -83,27 +86,10 @@ fn save(root: &File, app: AdmittedApp, tag: &str) -> io::Result<()> {
     private_files::publish(root, PREFERENCE, record.as_bytes(), true).map(drop)
 }
 
-// LocaleOverlayHelper places the override before the system languages.
-pub(super) fn overlay(selected: &str, base: &str) -> String {
-    let mut result = selected.to_owned();
-    let base = base.trim_end_matches(',');
-    if base.is_empty() {
-        return result;
-    }
-    for tag in base.split(',') {
-        // Preserve malformed inner entries so Configuration rejects them.
-        if tag != selected {
-            result.push(',');
-            result.push_str(tag);
-        }
-    }
-    result
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::platforms::process;
+    use crate::{android::activity::configuration::locale_overlay as overlay, platforms::process};
     use std::{fs, os::unix::fs::DirBuilderExt};
 
     #[test]
@@ -115,7 +101,7 @@ mod tests {
     }
 
     #[test]
-    fn selection_is_private_revocable_and_applies_on_next_bind() -> io::Result<()> {
+    fn selection_is_private_revocable_and_survives_the_session() -> io::Result<()> {
         let mut id = [0; 16];
         process::entropy(&mut id)?;
         let path = std::env::temp_dir().join(format!("languages-{:032x}", u128::from_ne_bytes(id)));
@@ -126,8 +112,8 @@ mod tests {
             private_files::publish(&lease.root, b"identity", &id, false)?;
             let mut apps = AdmittedApp::all();
             let app = apps.next().unwrap();
-            let open = || prepare(&lease, &root, id, app, 1).map(Option::unwrap);
-            assert!(prepare(&lease, &root, id, app, 0)?.is_none());
+            let open = || prepare(&lease, &root, id, app, 1, ("en-US", false)).map(Option::unwrap);
+            assert!(prepare(&lease, &root, id, app, 0, ("en-US", false))?.is_none());
             let picker = open()?;
             assert_eq!(picker.selected, None);
             assert!((picker.choices)().is_err()); // APK required only at click.

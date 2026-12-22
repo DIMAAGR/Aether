@@ -33,6 +33,7 @@ pub(super) const OFFER_WINDOW: u32 = u32::from_be_bytes(*b"_AWW");
 pub(crate) const REPLACE_ACTIVITY: u32 = u32::from_be_bytes(*b"_AWR");
 pub(crate) const PUSH_ACTIVITY: u32 = u32::from_be_bytes(*b"_AWP");
 pub(crate) const POP_ACTIVITY: u32 = u32::from_be_bytes(*b"_AWB");
+pub(crate) const CHANGE_LANGUAGE: u32 = u32::from_be_bytes(*b"_AWL");
 pub(crate) const OFFER_DESCRIPTOR: &str = "aether.private.WindowOffer";
 
 /// Called once by the authorized activity endpoint before attachment.
@@ -275,13 +276,28 @@ impl<'a, A: App> WindowManager<'a, A> {
         Ok(())
     }
 
+    pub(super) fn replacing_base(&self) -> bool {
+        self.windows.replacing_base()
+    }
+
+    pub(super) fn waits(&self) -> bool {
+        self.windows.waits()
+    }
+
+    pub(super) fn reveal_waiting(&mut self, compositor: &mut Compositor<'_, '_>) -> bool {
+        self.windows.reveal_waiting(compositor)
+    }
+
     fn dispatch(
         &mut self,
         call: &Call<'_>,
         compositor: &mut Compositor<'_, '_>,
     ) -> Result<Parcel, Refusal> {
         let mut request = Reader::with_objects(call.parcel, call.objects);
-        if matches!(call.code, REPLACE_ACTIVITY | PUSH_ACTIVITY | POP_ACTIVITY) {
+        if matches!(
+            call.code,
+            REPLACE_ACTIVITY | PUSH_ACTIVITY | POP_ACTIVITY | CHANGE_LANGUAGE
+        ) {
             let denied = || Refusal::Exception(EX_SECURITY, "invalid activity transfer".into());
             if call.node != self.root
                 || Some(call.pid) != self.publisher_pid
@@ -293,6 +309,23 @@ impl<'a, A: App> WindowManager<'a, A> {
             request.interface(OFFER_DESCRIPTOR).map_err(|_| denied())?;
             let first = request.position();
             let previous = request.handle().map_err(malformed)?;
+            if call.code == CHANGE_LANGUAGE {
+                let locales = request.string().map_err(malformed)?;
+                let [direction, global, activity, relaunch] = [(); 4].map(|()| request.i32());
+                let (direction, sequences) = (
+                    direction.map_err(malformed)?,
+                    [global.map_err(malformed)?, activity.map_err(malformed)?],
+                );
+                let relaunch = relaunch.map_err(malformed)? != 0;
+                finish(&request)?;
+                if call.objects != [first] {
+                    return Err(denied());
+                }
+                self.windows
+                    .change_language(previous, locales, direction, sequences, relaunch)
+                    .map_err(|_| denied())?;
+                return Ok(Parcel::new(0i32.to_le_bytes().to_vec(), Vec::new()));
+            }
             let second = request.position();
             let next = request.handle().map_err(malformed)?;
             finish(&request)?;
@@ -481,6 +514,7 @@ impl<'a, A: App> WindowManager<'a, A> {
                     | REPLACE_ACTIVITY
                     | PUSH_ACTIVITY
                     | POP_ACTIVITY
+                    | CHANGE_LANGUAGE
                     | GET_CURRENT_ANIMATOR_SCALE
                     | SET_IN_TOUCH_MODE
                     | IS_IN_TOUCH_MODE

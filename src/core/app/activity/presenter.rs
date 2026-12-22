@@ -70,6 +70,10 @@ fn command(
     process::inherit_adapter_endpoint(&mut cmd, frames);
     let actions_fd = process::inherit_private_fd(&mut cmd, actions.into());
     cmd.env("AETHER_WINDOW_ACTIONS_FD", actions_fd.to_string());
+    #[cfg(feature = "counter-audit")]
+    if let Some(tag) = std::env::var_os("AETHER_AUDIT_LANGUAGE") {
+        cmd.env("AETHER_AUDIT_LANGUAGE", tag);
+    }
     cmd.arg(pid.to_string())
         .arg(title(app))
         .arg(hold.argument());

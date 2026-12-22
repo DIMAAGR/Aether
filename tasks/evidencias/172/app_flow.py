@@ -1,0 +1,87 @@
+"""Run one presenter script against an app installed in a disposable HOME.
+
+app_flow.py <audit aether> <apk> <script> <output directory> [--language TAG]
+The audit presenter taps, waits and takes snapshots (see script steps in
+android_window.swift). Snapshots land in the output directory. A fatal line
+or an unfinished script fails the flow even when the exit code is 0 (ADR 084).
+Taps need the focused window: each launch waits until nobody has used the Mac
+for --idle seconds, and a flow the user interrupts is repeated, up to four
+times, and never counted as a result. --language saves TAG
+in the application language sheet instead of cancelling it, and then opens the
+app a second time to check that the choice survives.
+"""
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+from idle import wait_idle
+
+FATAL = re.compile(r"SIGABRT|Fatal signal|FATAL EXCEPTION|JNI DETECTED ERROR|Exception in thread|^Caused by:")
+REFUSED = re.compile(r"unanswered|refused|unknown node=|unknown code=")
+parser = argparse.ArgumentParser()
+parser.add_argument("cli", type=Path)
+parser.add_argument("apk", type=Path)
+parser.add_argument("script", type=Path)
+parser.add_argument("out", type=Path)
+parser.add_argument("--language")
+parser.add_argument("--launches", type=int, default=1)
+parser.add_argument("--idle", type=float, default=20)
+parser.add_argument("--patience", type=float, default=1800, help="seconds to wait for an idle Mac")
+args = parser.parse_args()
+args.out.mkdir(parents=True, exist_ok=True)
+failed = False
+with tempfile.TemporaryDirectory(prefix="aether-flow-") as tmp:
+    home = Path(tmp).resolve()
+    env = {k: v for k, v in os.environ.items() if not k.startswith("AETHER_")}
+    env["HOME"] = str(home)
+    env.setdefault("ANDROID_HOME", str(Path.home() / "Library/Android/sdk"))
+    subprocess.run([args.cli.resolve(), "install", args.apk.resolve()], env=env, check=True, capture_output=True, timeout=60)
+    app, = (home / "Library/Application Support/Aether/Applications").glob("*.aet")
+    env["AETHER_APP_SCRIPT"] = str(args.script.resolve())
+    if args.language:
+        env["AETHER_AUDIT_LANGUAGE"] = args.language
+    launch = attempts = 0
+    while launch < max(args.launches, 2 if args.language else 1):
+        wait_idle(args.idle, args.patience)
+        start = time.monotonic()
+        try:
+            done = subprocess.run([args.cli.resolve(), "run", app, "--regime", "quickcore", "-l", "--hold", "25"], env=env,
+                                  capture_output=True, text=True, errors="replace", timeout=55)
+            code, text = done.returncode, done.stdout + done.stderr
+        except subprocess.TimeoutExpired as error:
+            code, text = "timeout", (error.stdout or b"").decode(errors="replace")
+        found = re.search(r"activity-[0-9a-f]{32}", text)
+        logs = Path("target/differential") / found[0] if found else None
+        lines, steps, shots = [], [], []
+        if logs and logs.is_dir():
+            for name in ("activity-probe.stderr", "authority.stderr"):
+                if (logs / name).exists():
+                    lines += (logs / name).read_text(errors="replace").splitlines()
+            preview = (logs / "preview.stdout").read_text(errors="replace").splitlines()
+            steps = [l for l in preview if l.startswith(("script", "locale", "web", "revoked"))]
+            for image in sorted(logs.glob("*-*.png")):
+                shots.append(f"{launch}-{image.name}")
+                shutil.copy(image, args.out / shots[-1])
+        complete = any(l.startswith("script complete ") for l in steps)
+        if not complete and any("script failure=focus" in l for l in steps):
+            attempts += 1
+            print(f"focus lost, attempt {attempts}", flush=True)
+            if attempts == 4:
+                sys.exit(3)
+            continue
+        fatal = [l.strip()[:300] for l in lines if FATAL.search(l)]
+        failed |= code != 0 or bool(fatal) or not complete
+        print(json.dumps(dict(apk=args.apk.name, launch=launch, exit=code, complete=complete, seconds=round(time.monotonic() - start, 1),
+                              evidence=logs and logs.name, fatal=fatal[:6],
+                              error=[l for l in text.splitlines() if l.startswith("run:")][-1:],
+                              refused=sorted({l.strip()[:220] for l in lines if REFUSED.search(l)})[:12],
+                              steps=steps[-14:], snapshots=shots), indent=1, ensure_ascii=False))
+        launch += 1
+sys.exit(failed)

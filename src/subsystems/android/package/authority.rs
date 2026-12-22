@@ -297,9 +297,16 @@ impl PackageAuthority {
             let names = &manifest.declared.service_names;
             if flags & !app_info::ANSWERED_FLAGS != 0
                 || names.len() != manifest.services
-                || names.iter().any(|candidate| candidate == name)
+                || manifest.declared.private_services.len() != manifest.services
             {
-                return Err(unanswered("service present or inventory incomplete"));
+                return Err(unanswered("service flags or incomplete inventory"));
+            }
+            if names.iter().any(|candidate| candidate == name) {
+                let refused = |error: io::Error| unanswered(error.to_string());
+                let now = (self.uptime_millis)().map_err(refused)?;
+                let app = package.application_info(flags, now).map_err(refused)?;
+                let info = app_info::service_info(manifest, app, name, flags).map_err(refused)?;
+                return Ok(parcel_info::service_reply(info.as_ref()));
             }
             // ComputerEngine.getServiceInfo returns null before generating
             // ApplicationInfo. The client raises NameNotFoundException.

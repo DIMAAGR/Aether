@@ -303,6 +303,7 @@ impl Service for SurfaceFlinger<'_> {
                         || ((self.panel.idle_for_switch() || retiring_modal)
                             && self.pending.get(id).is_some_and(Queue::can_switch)))
             });
+            let before = self.offered;
             let answer = manager.answer(
                 call,
                 &mut Compositor {
@@ -314,8 +315,11 @@ impl Service for SurfaceFlinger<'_> {
             );
             // Only an authenticated, committed change can withdraw the
             // previous offer. Retain each queue with its own Android numbers.
-            if transition
-                && answer.parcel.bytes == 0i32.to_le_bytes()
+            // The base of an Activity that relaunches leaves the same way:
+            // its last frame drains and the next base takes its place.
+            let replaced = before.is_some_and(|id| self.windows.scene().owner(id).is_none())
+                && manager.replacing_base();
+            if (replaced || (transition && answer.parcel.bytes == 0i32.to_le_bytes()))
                 && let Some(id) = self.offered.take()
                 && let Some(queue) = self.pending.get_mut(&id)
             {
@@ -522,8 +526,23 @@ impl Service for SurfaceFlinger<'_> {
         // resize arriving with WINDOW_INFOS_CHANGED must bind to the new
         // update and await its acknowledgement. Never carry an input from
         // the previous scene over to its replacement.
-        if snapshot.is_some() {
+        if let Some(display) = snapshot {
             self.present_visible();
+            if let Some(WindowSlot::Ready(manager)) = &mut self.managed
+                && manager.waits()
+            {
+                let presented_base = self
+                    .offered
+                    .filter(|id| self.pending.get(id).is_some_and(Queue::presented_base));
+                if manager.reveal_waiting(&mut Compositor {
+                    presented_base,
+                    windows: &mut self.windows,
+                    display,
+                    next_node: &mut self.next_connection,
+                }) {
+                    self.retry_update = true;
+                }
+            }
             // A local window may be removed before the last Binder reference
             // to its SurfaceControl. Wait for the overlay receipt, including
             // removal, before returning the last queue credits.

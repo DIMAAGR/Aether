@@ -73,6 +73,7 @@ const MOUNT_NODE: u64 = USER_NODE + 1;
 // Each new Activity gets four fresh nodes below the service range.
 pub(crate) const FIRST_FACADE_NODE: u64 = 1 << 32;
 mod handoff;
+mod language;
 mod storage;
 
 const USER_MANAGER: &str = "android.os.IUserManager";
@@ -137,6 +138,17 @@ pub(crate) trait App {
     ) -> io::Result<()> {
         Err(io::ErrorKind::Unsupported.into())
     }
+    /// The process configuration the window reports from now on.
+    fn change_language(
+        &self,
+        _window: Option<&HeldHandle<'_>>,
+        _activity: u64,
+        _global: &Configuration,
+        _sequence: i32,
+        _relaunch: bool,
+    ) -> io::Result<()> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
     /// Call it without waiting.
     fn send(&self, handle: u32, code: u32, parcel: Parcel) -> io::Result<()>;
 }
@@ -165,6 +177,36 @@ impl App for HostService {
                 WindowChange::Push => PUSH_ACTIVITY,
                 WindowChange::Pop => POP_ACTIVITY,
             },
+            &Parcel::new(request.bytes, objects),
+        )
+    }
+
+    fn change_language(
+        &self,
+        window: Option<&HeldHandle<'_>>,
+        activity: u64,
+        global: &Configuration,
+        sequence: i32,
+        relaunch: bool,
+    ) -> io::Result<()> {
+        use crate::android::{
+            activity::configuration::LAYOUT_DIRECTION,
+            display::window_manager::{CHANGE_LANGUAGE, OFFER_DESCRIPTOR},
+        };
+        let window = window.ok_or(io::ErrorKind::NotConnected)?;
+        let mut request = Writer::default();
+        let mut objects = Vec::new();
+        request.interface(OFFER_DESCRIPTOR);
+        push_binder(&mut request, &mut objects, activity);
+        request
+            .string(&global.locales)
+            .i32(global.screen_layout & LAYOUT_DIRECTION)
+            .i32(global.seq)
+            .i32(sequence)
+            .i32(relaunch.into());
+        self.call_void(
+            window,
+            CHANGE_LANGUAGE,
             &Parcel::new(request.bytes, objects),
         )
     }
@@ -217,6 +259,9 @@ pub(crate) struct AppLanguages {
     pub(crate) choices: Box<dyn Fn() -> io::Result<Vec<String>> + Send>,
     pub(crate) save: SaveLanguage,
     pub(crate) selected: Option<String>,
+    /// The languages of the system, which the selection precedes.
+    pub(crate) inherited: String,
+    pub(crate) force_rtl: bool,
 }
 
 /// The process the composition asked the zygote for, and what it will run.
@@ -1257,6 +1302,13 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                 };
                 (languages.save)(tag)?;
                 languages.selected = (!tag.is_empty()).then(|| tag.to_owned());
+                // The choice is already saved. A session that cannot apply
+                // it now still opens with it the next time.
+                if self.window_drawn
+                    && let Err(Refusal::Exception(_, reason)) = self.change_language(tag)
+                {
+                    eprintln!("activity-authority: language kept for the next launch: {reason}");
+                }
             }
         }
         let mut deadline = self.drain.as_ref().and_then(|drain| drain.deadline);
