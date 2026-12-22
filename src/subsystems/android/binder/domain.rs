@@ -1711,7 +1711,9 @@ fn settings_request(
     let Ok((method, tail)) = settings_method(bytes) else {
         return false;
     };
-    if method == "GET_global" {
+    // One generation region per table. The provider itself refuses the keys
+    // the caller cannot read, on either side.
+    if matches!(method.as_str(), "GET_global" | "GET_secure" | "GET_system") {
         return true;
     }
     if hosted {
@@ -1719,11 +1721,10 @@ fn settings_request(
             && method == "LIST_config"
             && crate::android::settings::tracked_config_request(tail);
     }
-    matches!(method.as_str(), "GET_secure" | "GET_system")
-        || (method == "LIST_config"
-            && (matches!(client, FixturePrincipal::VisualProbe(_))
-                || (matches!(client, FixturePrincipal::ActivityProbe)
-                    && crate::android::settings::tracked_textclassifier_request(tail))))
+    method == "LIST_config"
+        && (matches!(client, FixturePrincipal::VisualProbe(_))
+            || (matches!(client, FixturePrincipal::ActivityProbe)
+                && crate::android::settings::tracked_textclassifier_request(tail)))
 }
 
 // IContentProvider.call writes AttributionSourceState as a sized Parcelable
@@ -1900,17 +1901,23 @@ fn generation_access_requires_the_provider_read_contract() {
             &valid
         ));
     }
-    for method in ["GET_secure", "GET_system", "LIST_config"] {
+    // The hosted provider answers all three tables, but a listing still
+    // needs a public prefix.
+    for (method, hosted) in [
+        ("GET_secure", true),
+        ("GET_system", true),
+        ("LIST_config", false),
+        ("PUT_secure", false),
+        ("PUT_system", false),
+        ("LIST_system", false),
+    ] {
         let bytes = request("settings", method, 8);
-        assert!(reference(&bytes, true));
-        assert!(!settings_request(
-            client,
-            owner,
-            SETTINGS_NODE,
-            21,
-            0,
-            &bytes
-        ));
+        assert_eq!(
+            settings_request(client, owner, SETTINGS_NODE, 21, 0, &bytes),
+            hosted,
+            "{method}"
+        );
+        assert_eq!(reference(&bytes, true), hosted || method == "LIST_config");
     }
     assert!(!activity_region_peers(client, SurfaceFlinger));
     assert!(owner.is_host_service());
