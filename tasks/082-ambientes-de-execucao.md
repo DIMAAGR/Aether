@@ -72,3 +72,7 @@ Isolamento real entre ambientes depende da [AET-039](039-identidade-e-isolamento
 | Dois ambientes ao mesmo tempo | 1 e 1, depois 3 e 2. Fechar um não fechou o outro |
 
 Suíte unitária 1004/1004, Clippy sem avisos. M00 não executada. Desempenho não medido.
+
+### Repetição com o build da AET-135 · 22/12/2026
+
+`environment_campaign.py` 11/11 (fixtures e dez casos), lote `suites/aet082/20261222-152913-864e126bab`, evidência `run-20261222-122912.TaoHGtpW`. O caso `debug-run` abre com a linha de `runtime.cpp` trazida da `main` em `618ef85a` e a biblioteca visual reconstruída com o mesmo resumo.
