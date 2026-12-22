@@ -26,6 +26,7 @@
 //! - `alarm`: alarms fire while the app runs. None wakes the Mac.
 //! - `jobscheduler`: no job is accepted, pending or run.
 //! - `shortcut`: no launcher shows or pins a shortcut, so none is kept.
+//! - `appwidget`: no launcher shows a widget, so no provider has one.
 //! - `uri_grants`: the documents the user chose, kept by the activity
 //!   authority.
 //! - `voice_interaction`: no voice interaction service receives activity
@@ -52,6 +53,7 @@ mod keyboard;
 mod power;
 mod shortcuts;
 mod toast;
+mod widgets;
 pub(crate) use connectivity::NetworkGrants;
 pub(crate) use toast::ToastAction;
 mod virtual_keys;
@@ -105,6 +107,7 @@ const THERMAL_NODE: u64 = ACCESSIBILITY_NODE + 16;
 const SHORTCUT_NODE: u64 = ACCESSIBILITY_NODE + 17;
 /// Answered by the documents of the activity authority.
 pub(crate) const URI_GRANTS_NODE: u64 = ACCESSIBILITY_NODE + 18;
+const APP_WIDGET_NODE: u64 = ACCESSIBILITY_NODE + 20;
 /// `IAlarmCompleteListener`, named only to an alarm listener.
 const ALARM_COMPLETE_NODE: u64 = ACCESSIBILITY_NODE + 19;
 pub(crate) const URI_GRANTS: &str = "android.app.IUriGrantsManager";
@@ -179,6 +182,7 @@ impl Profile {
             ("deviceidle", DEVICE_IDLE_NODE),
             ("thermalservice", THERMAL_NODE),
             ("shortcut", SHORTCUT_NODE),
+            ("appwidget", APP_WIDGET_NODE),
             ("uri_grants", URI_GRANTS_NODE),
         ]
         .into_iter()
@@ -205,7 +209,8 @@ impl Profile {
             | THERMAL_NODE
             | SHORTCUT_NODE
             | URI_GRANTS_NODE
-            | ALARM_COMPLETE_NODE => true,
+            | ALARM_COMPLETE_NODE
+            | APP_WIDGET_NODE => true,
             VOICE_INTERACTION_NODE => !self.voice_selected,
             _ => false,
         }
@@ -357,6 +362,7 @@ fn descriptor(node: u64) -> Option<&'static str> {
         DEVICE_IDLE_NODE => Some(power::IDLE_DESCRIPTOR),
         THERMAL_NODE => Some(power::THERMAL_DESCRIPTOR),
         SHORTCUT_NODE => Some(shortcuts::DESCRIPTOR),
+        APP_WIDGET_NODE => Some(widgets::DESCRIPTOR),
         URI_GRANTS_NODE => Some(URI_GRANTS),
         ALARM_COMPLETE_NODE => Some(alarm::COMPLETE),
         _ => None,
@@ -588,6 +594,7 @@ impl<'a, A: App> Facades<'a, A> {
             }
             (APP_OPS_NODE, _) => app_ops::answer(call, package, &mut request, &mut reply)?,
             (SHORTCUT_NODE, _) => shortcuts::answer(call, package, &mut request, &mut reply)?,
+            (APP_WIDGET_NODE, _) => widgets::answer(call, package, &mut request, &mut reply)?,
             (JOBS_NODE, _) => jobs::answer(call, package, &mut request, &mut reply)?,
             (ALARM_NODE, _) => {
                 let mut offsets = Vec::new();
@@ -897,6 +904,7 @@ impl<'a, A: App> Facades<'a, A> {
             POWER_NODE | DEVICE_IDLE_NODE | THERMAL_NODE => power::known(node, code),
             CLIPBOARD_NODE => clipboard::known(code),
             SHORTCUT_NODE => shortcuts::known(code),
+            APP_WIDGET_NODE => widgets::known(code),
             URI_GRANTS_NODE => (1..=7).contains(&code),
             ALARM_COMPLETE_NODE => code == alarm::ALARM_COMPLETE,
             _ => false,

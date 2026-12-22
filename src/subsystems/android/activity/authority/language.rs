@@ -48,16 +48,8 @@ impl<A: App> ActivityAuthority<'_, A> {
         let sequence = next(self.start.launch.override_config.seq)?;
         // The window answers every relayout with these configurations. It
         // must know them before the client can ask again.
-        let changes = changes(&self.start.launch.config.locales, &global.locales);
-        let relaunch = changes & !self.start.launch.info.config_changes != 0;
         self.app
-            .change_language(
-                self.window.as_ref(),
-                self.handoff.node(),
-                &global,
-                sequence,
-                relaunch,
-            )
+            .change_language(self.window.as_ref(), self.handoff.node(), &global, sequence)
             .map_err(|e| Refusal::Exception(EX_ILLEGAL_STATE, format!("language: {e}")))?;
         self.start.bind.config = global.clone();
         self.schedule(&[Item::Configuration {

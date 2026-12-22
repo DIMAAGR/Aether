@@ -1,12 +1,15 @@
 //! A separate process image for an admitted visual application. Paths come
 //! exclusively from the compiled classpath or fixed Android profile.
 use super::*;
+use crate::android::package::dynamic_colors;
 use std::collections::BTreeSet;
 
 const CLASSPATH: &str =
     include_str!("../../../../tests/differential/activity-system-server-classpath.lock");
 const NATIVE: &str =
     include_str!("../../../../tests/differential/activity-connectivity-native.lock");
+const DATA_STATFS: &str =
+    include_str!("../../../../tests/fixtures/system-server/data-system-statfs.android15");
 const JNI: [&str; 2] = [
     "/apex/com.android.tethering/lib64/libframework-connectivity-jni.so",
     "/apex/com.android.tethering/lib64/libframework-connectivity-tiramisu-jni.so",
@@ -152,6 +155,12 @@ pub(super) fn create(logs: &Path, installed: &File, projection: &Projection) -> 
             )?;
         }
         writeln!(file, "{row}")?;
+    }
+    for (path, bytes) in dynamic_colors::files() {
+        let (dir, name) = relative(&out, path, true)?;
+        private_files::open(&dir, name.as_bytes(), false, true, true)?.write_all(&bytes)?;
+        writeln!(file, "file {path} {} 1000 1000 0644", sha256_hex(&bytes))?;
+        writeln!(file, "fs {path} {}", DATA_STATFS.trim())?;
     }
     private_files::clone_file(installed, &out, b"installed.apk")?;
     for guest in JNI {

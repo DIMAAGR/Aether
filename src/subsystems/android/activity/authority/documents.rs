@@ -141,7 +141,7 @@ fn open_mode(mode: &str) -> Option<(i32, i32)> {
     Some((needs, access | extra))
 }
 
-fn read_uri(request: &mut Reader<'_>) -> Result<String, Refusal> {
+pub(super) fn read_uri(request: &mut Reader<'_>) -> Result<String, Refusal> {
     match request.i32().map_err(malformed)? {
         1..=3 => (request.string8().map_err(malformed)?)
             .ok_or_else(|| malformed(io::ErrorKind::InvalidData.into())),

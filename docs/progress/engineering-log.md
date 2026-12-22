@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+### AET-172 batch 9, build 115 (22 Dec 2026)
+
+Changing the theme of OpenCalculator now works live. The app closes its settings, opens them again and recreates the calculator underneath, and each of the three used to end the session. A screen opened by one that is closing takes its place, a covered screen can replace its own hidden window, and the last frame stays up while any screen recreates itself. The dynamic colors now match the reference device: 97 of 221 had differed. Calculator++ leaves its settings without crashing and Unitto can offer to create an event. No app is Perfect yet. The suite passed 1073 tests with none failing and 24 ignored. M00 was not repeated. Evidence and limits: [AET-172, batch 9](../../tasks/172-navegacao-local.md#quarta-parte--build-115).
+
 ### AET-172 batch 9, build 114 (22 Dec 2026)
 
 A dialog under another one could no longer return its buffers, so the app ran out of them and hung until the window gave up closing. Fossify Clock failed that way and now closes cleanly in three runs out of three. An app can now send its own PendingIntents to its services and receivers, including the receivers in its manifest, and its alarms fire while it runs. Unit tests cover the delivery. No real app has fired an alarm yet: Fossify Clock first wants the notification permission and Clock You the exact alarm access, both in AET-182. Clock You counts down a timer, Calculator++ keeps its history across launches, and Unitto and CalcYou agree on temperatures. No app is Perfect yet. The suite passed 1067 tests with none failing and 24 ignored. M00 was not repeated. Evidence and limits: [AET-172, batch 9](../../tasks/172-navegacao-local.md#terceira-parte--build-114).

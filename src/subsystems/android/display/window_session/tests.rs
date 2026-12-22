@@ -128,7 +128,6 @@ pub(in crate::subsystems::android::display) fn counter() -> Process {
         activity_token: Binder::Local(ACTIVITY_TOKEN),
         factor: 0.9,
         layout: display().fullscreen(base, 2).unwrap(),
-        relaunching: false,
     }
 }
 
@@ -1857,4 +1856,102 @@ fn a_dialog_that_changes_size_stays_centered_and_keeps_the_focus() {
         assert_eq!(same, layer);
         assert_eq!(origin, [small[0], small[1] + (320 - height) / 2]);
     }
+}
+
+/// `Activity.recreate()` of a covered Activity, as when the theme changes.
+#[test]
+fn a_covered_activity_replaces_its_window_and_shows_it_when_it_returns() {
+    let app = Recorder::default();
+    let mut b = Bench::new(&app);
+    b.sessions.processes.clear();
+    let mut process = counter();
+    process.activity_token = Binder::Handle(17);
+    b.sessions.admit(process).unwrap();
+    let msg = |id, token, client| translate(line(id, "request"), Some(token), |_| client);
+    let remove = |client| {
+        let mut request = Writer::default();
+        let mut objects = Vec::new();
+        request.interface("android.view.IWindowSession");
+        request.handle(&mut objects, client);
+        (request.bytes, objects)
+    };
+    let switch = |b: &mut Bench<'_>, from, to, back| {
+        b.sessions.switch_activity(
+            from,
+            to,
+            back,
+            &mut Compositor {
+                presented_base: b.windows.scene().latched,
+                windows: &mut b.windows,
+                display: display(),
+                next_node: &mut b.next_node,
+            },
+        )
+    };
+    // The app keeps its end of every input channel.
+    let mut channels = Vec::new();
+    let mut open = |b: &mut Bench<'_>, token, client| {
+        for (code, id) in [(ADD_TO_DISPLAY_AS_USER, "54"), (RELAYOUT, "61")] {
+            let answer = b.call(code, &msg(id, token, client));
+            assert_eq!(exception(&answer), 0);
+            channels.push(answer);
+        }
+        let drawn = b.call(FINISH_DRAWING, &msg("64", token, client));
+        assert_eq!(drawn.drawn, Some(PID));
+        let base = b.sessions.windows.iter().find(|w| w.client == client);
+        let layer = base.unwrap().app.surface;
+        b.windows.latch(layer, display()).unwrap();
+        layer
+    };
+    open(&mut b, 17, WINDOW);
+    switch(&mut b, 17, 18, false).unwrap();
+    let top = open(&mut b, 18, WINDOW + 1);
+    let again = msg("54", 17, WINDOW + 2);
+    // Only an Activity that removed its window can add another one.
+    assert_ne!(exception(&b.call(ADD_TO_DISPLAY_AS_USER, &again)), 0);
+    assert_eq!(exception(&b.call(REMOVE, &remove(WINDOW))), 0);
+    assert!(b.sessions.owns_handle(17));
+    let stranger = msg("54", 9999, WINDOW + 2);
+    assert_ne!(exception(&b.call(ADD_TO_DISPLAY_AS_USER, &stranger)), 0);
+    let added = b.call(ADD_TO_DISPLAY_AS_USER, &again);
+    assert_eq!(exception(&added), 0);
+    let twice = msg("54", 17, WINDOW + 3);
+    assert_ne!(exception(&b.call(ADD_TO_DISPLAY_AS_USER, &twice)), 0);
+    let (mut gone, objects) = msg("61", 17, WINDOW + 2);
+    let visibility = gone.len() - 16;
+    gone[visibility..visibility + 4].copy_from_slice(&8i32.to_le_bytes());
+    for request in [(gone, objects), msg("61", 17, WINDOW + 2)] {
+        let answer = b.call(RELAYOUT, &request);
+        assert_eq!(exception(&answer), 0);
+        assert!(answer.parcel.offsets.is_empty());
+    }
+    let drawn = b.call(FINISH_DRAWING, &msg("64", 17, WINDOW + 2));
+    assert_eq!(drawn.drawn, None);
+    let focused = |b: &Bench<'_>| -> Vec<_> {
+        (b.windows.scene().windows.iter())
+            .filter(|w| b.windows.permits_input(w))
+            .map(|w| w.layer)
+            .collect()
+    };
+    assert_eq!(focused(&b), [top]);
+    switch(&mut b, 18, 17, true).unwrap();
+    assert_eq!(exception(&b.call(REMOVE, &remove(WINDOW + 1))), 0);
+    let shown = b.call(RELAYOUT, &msg("61", 17, WINDOW + 2));
+    assert_eq!(exception(&shown), 0);
+    assert_eq!(shown.parcel.offsets.len(), 2);
+    let drawn = b.call(FINISH_DRAWING, &msg("64", 17, WINDOW + 2));
+    assert_eq!(drawn.drawn, Some(PID));
+    assert_eq!(focused(&b), [b.sessions.windows[0].app.surface]);
+
+    // A place that is not taken goes with the window that covered it.
+    let layer = b.sessions.windows[0].app.surface;
+    b.windows.latch(layer, display()).unwrap();
+    switch(&mut b, 17, 19, false).unwrap();
+    open(&mut b, 19, WINDOW + 4);
+    assert_eq!(exception(&b.call(REMOVE, &remove(WINDOW + 2))), 0);
+    assert_eq!(exception(&b.call(REMOVE, &remove(WINDOW + 4))), 0);
+    assert!(!b.sessions.owns_handle(17));
+    let watched = app.watched.borrow().len();
+    b.sessions.revoke_all(&mut b.windows);
+    assert_eq!(app.forgotten.borrow().len(), watched);
 }

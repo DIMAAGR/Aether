@@ -14,7 +14,7 @@ const TYPE_BINDER: u32 = 0x7362_2a85;
 const TYPE_HANDLE: u32 = 0x7368_2a85;
 
 /// Node, locales, global and activity sequences, and whether it relaunches.
-type LanguageChange = (u64, String, i32, i32, bool);
+type LanguageChange = (u64, String, i32, i32);
 
 #[derive(Default)]
 struct Recorder {
@@ -51,15 +51,10 @@ impl App for Recorder {
         activity: u64,
         global: &Configuration,
         sequence: i32,
-        relaunch: bool,
     ) -> io::Result<()> {
-        self.languages.borrow_mut().push((
-            activity,
-            global.locales.clone(),
-            global.seq,
-            sequence,
-            relaunch,
-        ));
+        self.languages
+            .borrow_mut()
+            .push((activity, global.locales.clone(), global.seq, sequence));
         Ok(())
     }
 
@@ -1074,13 +1069,17 @@ fn settings_generation_is_scoped_to_the_attached_activity_process() {
                     i32::from_le_bytes(reply.bytes[..4].try_into().unwrap()),
                     expected
                 );
-                assert_eq!(reply.offsets.len(), if expected == 0 { 2 } else { 0 });
-                assert_eq!(owner.settings_issued, expected == 0);
+                let issued = expected == 0 && name == "settings";
+                assert_eq!(reply.offsets.len(), if issued { 2 } else { 0 });
+                assert_eq!(owner.settings_issued, issued);
+                if expected == 0 && !issued {
+                    assert_eq!(reply.bytes, [0; 8]);
+                }
             };
             acquire(PID + 1, THREAD, &package, "settings", 0, EX_SECURITY);
             acquire(PID, THREAD + 1, &package, "settings", 0, EX_SECURITY);
             acquire(PID, THREAD, "dev.other", "settings", 0, EX_SECURITY);
-            acquire(PID, THREAD, &package, "other", 0, EX_UNSUPPORTED_OPERATION);
+            acquire(PID, THREAD, &package, "other", 0, 0);
             acquire(
                 PID,
                 THREAD,
@@ -2412,7 +2411,7 @@ fn control(owner: &mut ActivityAuthority<'_, Recorder>, code: u32, node: u64, ta
     for &n in tail {
         request.i32(n);
     }
-    let sync = matches!(code, ACTIVITY_PAUSED | FINISH_ACTIVITY);
+    let sync = matches!(code, ACTIVITY_PAUSED | FINISH_ACTIVITY | GET_DISPLAY_ID);
     let call = Call {
         node: CONTROLLER_NODE,
         pid: if sync { PID } else { 0 },
@@ -2688,7 +2687,6 @@ fn a_new_language_relaunches_the_activity_or_reaches_the_one_that_handles_it() {
                 "ar,en-US".into(),
                 global.seq,
                 sequence + 1,
-                relaunch
             )]
         );
         let sent = recorder.sent.borrow();
@@ -3704,4 +3702,89 @@ fn a_pending_intent_reaches_the_receiver_or_service_it_names() {
     assert_eq!((reply, codes), ((0, 0), vec![3, 8]));
     let (reply, sent) = send(&mut owner, FIRST_SENDER_NODE + 2);
     assert_eq!((reply.0, sent.len()), (EX_UNSUPPORTED_OPERATION, 0));
+}
+
+#[test]
+fn the_type_of_a_uri_without_a_provider_is_answered_as_unknown() {
+    const CALLBACK: u32 = 77;
+    let recorder = Recorder::default();
+    let mut owner = ActivityAuthority::new(&recorder, captured_start());
+    owner.thread = Some(THREAD);
+    owner.state = State::Resumed;
+    let mut ask = |uid, user| {
+        let mut request = Writer::default();
+        let mut objects = Vec::new();
+        request.interface(ACTIVITY_MANAGER).i32(1);
+        request
+            .i32(1)
+            .string8(Some("content://com.android.calendar/events"));
+        request.i32(user).i32(1).handle(&mut objects, CALLBACK);
+        owner.oneway(&Call {
+            node: ACTIVITY_MANAGER_NODE,
+            code: GET_MIME_TYPE_FILTER_ASYNC,
+            uid,
+            pid: 0,
+            security_context: b"u:r:untrusted_app:s0:c9,c256,c512,c768\0",
+            parcel: &request.bytes,
+            objects: &objects,
+        });
+        std::mem::take(&mut *recorder.sent.borrow_mut())
+    };
+    let sent = ask(UID, 0);
+    assert_eq!(sent.len(), 1);
+    assert_eq!((sent[0].0, sent[0].1), (CALLBACK, 1));
+    assert!(sent[0].2.bytes.ends_with(&[1, 0, 0, 0, 0, 0, 0, 0]));
+    assert!(ask(UID, 10).is_empty());
+    assert!(ask(UID + 1, 0).is_empty());
+}
+
+/// `finish()` and then `startActivity()`, as an app that applies a theme.
+#[test]
+fn what_a_finishing_activity_opens_takes_its_place() {
+    let recorder = Recorder::default();
+    let mut owner = ActivityAuthority::new(&recorder, captured_start());
+    owner.thread = Some(THREAD);
+    owner.state = State::Resumed;
+    owner.window_drawn = true;
+    let top = handoff::NEXT + 4;
+    owner.next_token = top + 4;
+    let launch = || Box::new(captured_start().launch);
+    owner.handoff = handoff::Handoff::Visiting {
+        parent: ACTIVITY_TOKEN,
+        child: top,
+        launch: launch(),
+        phase: handoff::Visit::Stopped,
+        request: Some(7),
+    };
+    assert_eq!(control(&mut owner, FINISH_ACTIVITY, top, &[3, 0, 0]), 0);
+    (owner.task.deferred).push_back(handoff::Deferred::Start(launch(), None));
+    recorder.sent.borrow_mut().clear();
+    assert_eq!(control(&mut owner, ACTIVITY_PAUSED, top, &[]), 0);
+    let next = owner.handoff.node();
+    assert_ne!(next, top);
+    assert_eq!(
+        recorder.transfers.borrow().as_slice(),
+        &[(WindowChange::Push, top, next)]
+    );
+    // The caller below keeps the result and does not resume.
+    let sent = recorder.sent.borrow();
+    let items = transaction::read_schedule(&sent.last().unwrap().2.bytes).unwrap();
+    assert!(!items.iter().any(
+        |item| matches!(item, Item::Resume { token, .. } if *token == Token::Node(ACTIVITY_TOKEN))
+    ));
+    drop(sent);
+    // Every live one may still recreate itself. Another token may not.
+    for (token, status) in [
+        (ACTIVITY_TOKEN, 0),
+        (top, 0),
+        (next, 0),
+        (9999, EX_SECURITY),
+    ] {
+        assert_eq!(control(&mut owner, GET_DISPLAY_ID, token, &[]), status);
+    }
+    assert_eq!(owner.task.finishing, [top]);
+    assert!(matches!(
+        owner.task.results.as_slice(),
+        [(ACTIVITY_TOKEN, result)] if (result.request, result.code) == (7, 3)
+    ));
 }

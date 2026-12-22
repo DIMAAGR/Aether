@@ -318,17 +318,12 @@ impl Service for SurfaceFlinger<'_> {
             );
             // Only an authenticated, committed change can withdraw the
             // previous offer. Retain each queue with its own Android numbers.
-            // The base of an Activity that relaunches leaves the same way:
+            // The base of an Activity that recreates itself leaves the same way:
             // its last frame drains and the next base takes its place.
             let replaced = before.is_some_and(|id| self.windows.scene().owner(id).is_none())
                 && manager.replacing_base();
-            if (replaced || (transition && answer.parcel.bytes == 0i32.to_le_bytes()))
-                && let Some(id) = self.offered.take()
-                && let Some(queue) = self.pending.get_mut(&id)
-            {
-                self.draining = Some(id);
-                queue.withdraw();
-                self.retry_update = true;
+            if replaced || (transition && answer.parcel.bytes == 0i32.to_le_bytes()) {
+                self.withdraw_offer();
             }
             // A refused change may still have hidden the dialogs of the base.
             // Draw it without them, so that the caller can ask again.
@@ -379,7 +374,14 @@ impl Service for SurfaceFlinger<'_> {
         self.events.remove(&node);
         self.windows.disconnect(node);
         if let Some(id) = scene::LayerId::from_binder(node) {
-            if self.draining != Some(id) && !self.panel.holds_dialog(id) {
+            // An Activity that recreates itself drops its surface before it
+            // removes the window. The process is alive and may add another.
+            if self.offered == Some(id)
+                && matches!(self.managed, Some(WindowSlot::Ready(_)))
+                && self.pending.get(&id).is_some_and(Queue::presented_base)
+            {
+                self.withdraw_offer();
+            } else if self.draining != Some(id) && !self.panel.holds_dialog(id) {
                 self.retire(id, false);
             }
             self.windows.released_reference(id);
@@ -628,6 +630,17 @@ impl Service for SurfaceFlinger<'_> {
 }
 
 impl SurfaceFlinger<'_> {
+    /// The last frame of the base stays on screen until the next one.
+    fn withdraw_offer(&mut self) {
+        if let Some(id) = self.offered.take()
+            && let Some(queue) = self.pending.get_mut(&id)
+        {
+            self.draining = Some(id);
+            queue.withdraw();
+            self.retry_update = true;
+        }
+    }
+
     fn retire(&mut self, id: scene::LayerId, died: bool) {
         if died && self.pending.contains_key(&id) {
             self.windows.retire_producer(id);

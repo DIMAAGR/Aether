@@ -468,3 +468,29 @@ Percursos desta parte, todos com saída 0:
 Suíte: 1067 aprovados, nenhuma falha e 24 ignorados (`run-20261222-053531.1KiLATgx`). M00 não repetida.
 
 Limite: o disparo de alarme e o receptor de manifesto só têm prova em teste unitário. Dependem da AET-182 para um percurso real: `POST_NOTIFICATIONS` no Fossify Clock e acesso especial `SCHEDULE_EXACT_ALARM` no Clock You.
+
+### Quarta parte · build 115
+
+| Problema | Causa | Correção |
+| --- | --- | --- |
+| Calculator++ caía ao sair das configurações | Serviço `appwidget` ausente | Fachada sem launcher: nenhum widget, só para o próprio pacote |
+| Cores dinâmicas diferentes da referência | 97 das 221 cores `system_*` divergiam. No Android elas vêm de um overlay que o SystemUI gera | As 142 cores da paleta da referência são publicadas como overlay fabricado, com idmap v9 |
+| Unitto caía ao criar evento | Provedor inexistente recusado com exceção e `getMimeTypeFilterAsync` sem resposta | Provedor ausente responde nulo e o tipo responde vazio. Usuário diferente de 0 segue recusado |
+| Trocar o tema do OpenCalculator derrubava o app | `finish()` seguido de `startActivity()` retomava a tela de baixo. A tela coberta não podia recriar a própria janela. A superfície da tela do topo sumia na recriação e isso encerrava a sessão | A tela aberta por uma que está fechando toma o lugar dela. A coberta guarda o lugar e a janela nova fica oculta e sem foco até a volta. A última imagem fica até a próxima base, como já valia para o idioma |
+
+Uma Activity desconhecida continua recusada em `getDisplayId`, `setTaskDescription` e nos avisos de recriação. Uma janela só ocupa o lugar de uma coberta que retirou a sua, com o mesmo token, processo e sessão.
+
+Percursos desta parte, todos com saída 0:
+
+| App | Percurso | Evidência |
+| --- | --- | --- |
+| OpenCalculator | 7+8 = 15, menu, Settings, About, tema escuro ao vivo, volta à calculadora, conta, redimensionar e perda de foco | activity-225a054470ae7722a2ab56216ed90cc6, activity-6eb0821ba312d7fef76cdeecbabb44d3, activity-844fe5e73624ccdbb5e30cd3b7843dcf, activity-4ea3a63c01c9cbf1482dd660c7802488. Falha antes da correção: activity-766e9d7d3f8b5527e09c7e6e20097a63 |
+| Calculator++ | Settings, conversor, About, redimensionar e perda de foco | activity-ec57f4a975002319f2b2c25231278f9d |
+| CalcYou | Digitar, selecionar, copiar, colar, redimensionar, perda de foco e gráfico de x² | activity-bd50927a6ca4472dc2870b7c1b918aa8, activity-408d90a993807f55f70027b5684813b8, activity-17389a2011330a32db36d9e4f806f5d7 |
+| Unitto | Copiar e colar, datas, IMC, fusos, Create event e tema escuro que persiste | activity-967732ec7d8ac0f1186526e6b1e8f6a4, activity-3854f276f4653fc7c41b6b1bd5b14a74, activity-6237d9433b1bb9f46524ba149a68325c, activity-156949784a58c0217e4b1acfbefeb80e |
+| Currencies | Aviso de rede, menu, Settings, dígitos, redimensionar e perda de foco. As taxas dependem da rede (M11) | activity-f81a060035555da5849a986975ba358c, activity-d2f0ef6828070a716fecc76d36ad7cef |
+| Calendar | Abre com menu. Bateria por fazer | activity-9415647518c055e55f8a37e856ada45e |
+
+Suíte: 1073 aprovados, nenhuma falha e 24 ignorados (`run-20261222-064737.PFtLKXt3`). M00 não repetida.
+
+Limites: o plotter do Calculator++ pede `GLSurfaceView`, que está na branch da AET-183. Trocar o idioma por `--language` deixou Unitto e OpenCalculator em inglês, a verificar. Nenhum aplicativo é Perfect.

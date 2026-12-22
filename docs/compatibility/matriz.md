@@ -1,5 +1,7 @@
 # Matriz de compatibilidade
 
+[AET-172](../../tasks/172-navegacao-local.md#quarta-parte--build-115) · Build 115, QuickCore. `Activity.recreate()` da tela do topo e da coberta, `finish()` seguido de `startActivity()`, overlay da paleta dinâmica, `appwidget` sem launcher, provedor ausente e tipo de URI desconhecido. Demonstrado em OpenCalculator, Calculator++ e Unitto com entrada roteirizada. Os valores da paleta vêm do Android de referência. O restante não foi comparado com ele.
+
 [AET-172](../../tasks/172-navegacao-local.md#lote-8--tamanho-da-janela-e-bateria-do-notes--build-112) · Build 112, QuickCore. O tamanho da janela do Mac vale para toda Activity da pilha, aplicado quando não há diálogo aberto. Relayout de Activity coberta com tamanho novo e retorno no tamanho que ela tinha. Diálogo que muda de tamanho com o conteúdo. Demonstrado em Notes com entrada roteirizada. Redimensionamento do Counter conferido em SystemServer, Híbrido e QuickCore.
 
 [AET-172](../../tasks/172-navegacao-local.md#lote-9--apps-que-não-abriam-e-baterias-seguintes--build-113) · Build 113, QuickCore. Serviços do próprio app iniciados e vinculados no mesmo processo, `registerReceiver` e `sendBroadcast` internos, `queryIntentServices` e `resolveService` do próprio pacote, `KEYCODE_BACK` por Esc, `ConnectivityManager` sem rede com registro de callbacks e `media.audio_flinger`, `media.audio_policy` e `media.player` sem saída. Recusados: serviço em outro processo, instância isolada e broadcast ordenado ou fixo. Não comparado com o Android de referência.

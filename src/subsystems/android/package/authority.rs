@@ -19,7 +19,7 @@ pub(crate) use super::search::SearchLookup;
 use super::{
     Manifest,
     app_info::{self, PackageState},
-    parcel_info,
+    dynamic_colors, parcel_info,
     system_config::{AbsentOptionalLibraries, SystemFeatures},
 };
 use crate::subsystems::android::binder::{
@@ -86,6 +86,12 @@ pub(crate) const SYSTEM_PACKAGE_NAMES: &[&str] = &[
     "com.android.shell",
 ];
 
+/// With the overlays the framework has on every device.
+fn themed(mut app: parcel_info::ApplicationInfo) -> parcel_info::ApplicationInfo {
+    app.overlay_paths = Some(vec![dynamic_colors::OVERLAY.into()]);
+    app
+}
+
 /// A package this authority installed for user 0.
 pub(crate) struct Installed {
     pub(crate) manifest: Manifest,
@@ -106,6 +112,7 @@ impl Installed {
             now,
             self.libraries.as_ref(),
         )
+        .map(themed)
     }
 
     pub(crate) fn package_info(
@@ -113,7 +120,7 @@ impl Installed {
         flags: i64,
         now: i64,
     ) -> io::Result<parcel_info::PackageInfo> {
-        match self.libraries.as_ref() {
+        let mut info = match self.libraries.as_ref() {
             Some(proof) => app_info::package_info_with_libraries(
                 &self.manifest,
                 &self.state,
@@ -122,7 +129,9 @@ impl Installed {
                 Some(proof),
             ),
             None => app_info::package_info(&self.manifest, &self.state, flags, now),
-        }
+        }?;
+        info.application_info = info.application_info.map(themed);
+        Ok(info)
     }
 }
 
@@ -808,6 +817,22 @@ mod tests {
         }
     }
 
+    /// The captured session had no SystemUI to publish the overlay.
+    fn with_overlays(code: u32, reply: &[u8]) -> Vec<u8> {
+        match code {
+            GET_APPLICATION_INFO => {
+                let app = parcel_info::read_application_reply(reply).unwrap();
+                parcel_info::application_reply(app.map(themed).as_ref())
+            }
+            GET_PACKAGE_INFO => {
+                let mut info = parcel_info::read_package_reply(reply).unwrap().unwrap();
+                info.application_info = info.application_info.map(themed);
+                parcel_info::package_reply(Some(&info))
+            }
+            _ => reply.to_vec(),
+        }
+    }
+
     #[test]
     fn captured_requests_get_the_captured_replies() {
         let clock = Arc::new(AtomicI64::new(0));
@@ -821,7 +846,7 @@ mod tests {
                     clock.store(timestamp(*code, expected), Ordering::Relaxed);
                     assert_eq!(authority.reply_flags(NODE, *code), 0);
                     let built = authority.answer(&call);
-                    assert_eq!(&built.bytes, expected, "code {code}");
+                    assert_eq!(built.bytes, with_overlays(*code, expected), "code {code}");
                     assert!(built.offsets.is_empty());
                     answered.insert(*code);
                 }

@@ -452,6 +452,14 @@ impl<A: App> ActivityAuthority<'_, A> {
             .filter_map(|launch| launch.info.component.item.name.as_deref())
     }
 
+    /// The top Activity asked to finish and is the only one of the task.
+    fn top_is_finishing(&self) -> bool {
+        let top = self.handoff.node();
+        let asked = |item: &Deferred| matches!(item, Deferred::Finish(t, ..) if *t == top);
+        self.stack().count() == 1
+            && (self.task.leaving != Leaving::No || self.task.deferred.iter().any(asked))
+    }
+
     fn launch_caller(&self, request: &mut Reader<'_>) -> Result<u64, Refusal> {
         let caller = request.position();
         let bind = &self.start.bind;
@@ -627,8 +635,13 @@ impl<A: App> ActivityAuthority<'_, A> {
         const SINGLE_TOP: i32 = 0x2000_0000;
         const CLEAR_TOP: i32 = 0x0400_0000;
         const NO_ANIMATION: i32 = 0x0001_0000;
-        let reuses = intent.flags & (SINGLE_TOP | CLEAR_TOP) != 0;
-        if intent.flags & !(NEW_TASK | SINGLE_TOP | CLEAR_TOP | NO_ANIMATION) != 0
+        // The launcher adds it, so an app that starts its own intent again
+        // passes it on. It only rearranges an older task.
+        const RESET_TASK_IF_NEEDED: i32 = 0x0020_0000;
+        let reuses = intent.flags & (SINGLE_TOP | CLEAR_TOP) != 0
+            || (intent.flags & RESET_TASK_IF_NEEDED != 0 && !self.top_is_finishing());
+        if intent.flags & !(NEW_TASK | SINGLE_TOP | CLEAR_TOP | NO_ANIMATION | RESET_TASK_IF_NEEDED)
+            != 0
             || (reuses && self.stack().any(|live| live == class))
         {
             return Err(unanswered("private Activity launch flags"));
@@ -879,6 +892,31 @@ impl<A: App> ActivityAuthority<'_, A> {
         }
     }
 
+    /// The Activity that is leaving opened another one after it finished.
+    /// That one takes its place, and the caller below never resumes.
+    fn next_takes_over(&mut self) -> Result<bool, Refusal> {
+        if !matches!(self.task.deferred.front(), Some(Deferred::Start(..)))
+            || self.ancestors.len() + 2 >= crate::android::display::MAX_WINDOWS
+        {
+            return Ok(false);
+        }
+        self.free_token()?;
+        let Handoff::Visiting { child, phase, .. } = &mut self.handoff else {
+            return Ok(false);
+        };
+        let token = *child;
+        let (code, data) = match std::mem::replace(phase, Visit::Stopped) {
+            Visit::Returning(Some(result)) => (result.code, result.data),
+            _ => (0, None),
+        };
+        // A finishing caller receives no result.
+        if let Some(Deferred::Start(launch, _)) = self.task.deferred.pop_front() {
+            self.push_above(launch, None)?;
+        }
+        self.finish_covered(token, code, data);
+        Ok(true)
+    }
+
     fn push_activity(&mut self) -> Result<(), Refusal> {
         let Handoff::Pushing { parent, child, .. } = self.handoff else {
             unreachable!()
@@ -994,6 +1032,18 @@ impl<A: App> ActivityAuthority<'_, A> {
         }
         let token = (request.nullable_local_binder().map_err(malformed)?).ok_or_else(denied)?;
         Ok((token == self.handoff.node() || self.covered(token)).then_some(token))
+    }
+
+    /// The same, for calls that r1 only answers to an Activity it knows.
+    pub(super) fn live_activity(
+        &self,
+        call: &Call<'_>,
+        request: &mut Reader<'_>,
+    ) -> Result<(), Refusal> {
+        match self.task_member(call, request)? {
+            Some(_) => Ok(()),
+            None => Err(Refusal::Exception(EX_SECURITY, "unknown activity".into())),
+        }
     }
 
     /// Whether no other live Activity of the task is below this one.
@@ -1155,7 +1205,13 @@ impl<A: App> ActivityAuthority<'_, A> {
             Handoff::Visiting {
                 phase: Visit::Returning(_),
                 ..
-            } => return self.pop_activity(),
+            } => {
+                return if self.next_takes_over()? {
+                    self.push_activity()
+                } else {
+                    self.pop_activity()
+                };
+            }
             // Paused once already. Only the compositor moves it on.
             Handoff::Covering { .. } => return Err(out_of_order(self.state)),
             _ => {}

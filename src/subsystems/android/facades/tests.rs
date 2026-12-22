@@ -2145,3 +2145,29 @@ fn an_alarm_is_replaced_removed_and_shown_as_the_next_clock() {
     owner.release().unwrap();
     assert_eq!(*app.forgotten.borrow(), [(9, false)]);
 }
+
+#[test]
+fn a_provider_has_no_widget_and_answers_only_for_itself() {
+    let app = Recorder::default();
+    let mut owner = Facades::new(&app, DENSITY_DPI, Profile::default());
+    let mut provider = |code, package: &str| {
+        ask(&mut owner, APP_WIDGET_NODE, code, &[], |w| {
+            w.i32(1).string(package).string("dev.app.Widget");
+        })
+    };
+    assert_eq!(provider(widgets::GET_IDS, PACKAGE), [0; 8]);
+    assert_eq!(
+        status(&provider(widgets::GET_IDS, "another.app")),
+        EX_SECURITY
+    );
+    let pin = ask(
+        &mut owner,
+        APP_WIDGET_NODE,
+        widgets::IS_REQUEST_PIN_SUPPORTED,
+        &[],
+        |_| {},
+    );
+    assert_eq!(pin, [0; 8]);
+    // Hosting one is not offered.
+    assert_eq!(owner.reply_flags(APP_WIDGET_NODE, 3), STATUS_CODE);
+}

@@ -95,6 +95,7 @@ pub(crate) const PUBLISH_CONTENT_PROVIDERS: u32 = 31;
 pub(crate) const ATTACH_APPLICATION: u32 = 25;
 pub(crate) const FINISH_ATTACH_APPLICATION: u32 = 26;
 const GET_CONTENT_PROVIDER: u32 = 30;
+const GET_MIME_TYPE_FILTER_ASYNC: u32 = 112;
 const CHECK_PERMISSION_FOR_DEVICE: u32 = 257;
 const GET_INTENT_SENDER_WITH_FEATURE: u32 = 64;
 const CANCEL_INTENT_SENDER: u32 = 65;
@@ -110,6 +111,8 @@ const ACTIVITY_TOP_RESUMED_STATE_LOST: u32 = 4;
 const ACTIVITY_PAUSED: u32 = 5;
 const ACTIVITY_STOPPED: u32 = 6;
 const ACTIVITY_DESTROYED: u32 = 7;
+const ACTIVITY_LOCAL_RELAUNCH: u32 = 8;
+const ACTIVITY_RELAUNCHED: u32 = 9;
 const REPORT_SIZE_CONFIGURATIONS: u32 = 10;
 const FINISH_ACTIVITY: u32 = 15;
 const FINISH_ACTIVITY_AFFINITY: u32 = 16;
@@ -168,7 +171,6 @@ pub(crate) trait App {
         _activity: u64,
         _global: &Configuration,
         _sequence: i32,
-        _relaunch: bool,
     ) -> io::Result<()> {
         Err(io::ErrorKind::Unsupported.into())
     }
@@ -210,7 +212,6 @@ impl App for HostService {
         activity: u64,
         global: &Configuration,
         sequence: i32,
-        relaunch: bool,
     ) -> io::Result<()> {
         use crate::android::{
             activity::configuration::LAYOUT_DIRECTION,
@@ -225,8 +226,7 @@ impl App for HostService {
             .string(&global.locales)
             .i32(global.screen_layout & LAYOUT_DIRECTION)
             .i32(global.seq)
-            .i32(sequence)
-            .i32(relaunch.into());
+            .i32(sequence);
         self.call_void(
             window,
             CHANGE_LANGUAGE,
@@ -1089,6 +1089,26 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
         ])
     }
 
+    /// `getMimeTypeFilterAsync`, asked after no provider was found. The app
+    /// waits for the callback, so an absent provider answers no type.
+    fn mime_type(&mut self, request: &mut Reader<'_>) -> io::Result<()> {
+        if request.i32()? != 1 {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        documents::read_uri(request).map_err(|_| io::ErrorKind::InvalidData)?;
+        let user = request.i32()?;
+        if user != 0 || request.i32()? != 1 {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        let callback = request.handle()?;
+        if !request.is_empty() {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        let mut empty = Writer::default();
+        empty.interface("android.os.IRemoteCallback").i32(1).i32(0);
+        (self.app).send(callback, 1, Parcel::new(empty.bytes, Vec::new()))
+    }
+
     /// `getContentProvider` for the one provider this regime serves.
     fn content_provider(
         &mut self,
@@ -1119,7 +1139,13 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
             return Ok(());
         }
         if info.authority.as_deref() != Some(name.as_str()) || user != 0 {
-            return Err(unanswered(format!("provider {name} user {user}")));
+            if user != 0 {
+                return Err(unanswered(format!("provider {name} user {user}")));
+            }
+            // No package of this session has it. r1 answers no holder.
+            eprintln!("activity-authority: no provider for {name}");
+            reply.i32(0);
+            return Ok(());
         }
         reply.i32(1);
         info.write_to(reply);
@@ -1394,8 +1420,9 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
                             }
                         }
                     }
+                    // A stopped one asks too, when it recreates itself.
                     GET_DISPLAY_ID => {
-                        self.activity(&mut request)?;
+                        self.live_activity(call, &mut request)?;
                         finish(&request)?;
                         reply.i32(0);
                     }
@@ -1416,7 +1443,7 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
                     }
                     // The task description only colours recents, which this
                     // runtime does not show.
-                    SET_TASK_DESCRIPTION => self.activity(&mut request)?,
+                    SET_TASK_DESCRIPTION => self.live_activity(call, &mut request)?,
                     ACTIVITY_TOP_RESUMED_STATE_LOST => finish(&request)?,
                     ACTIVITY_PAUSED => {
                         if call.objects != [request.position()] {
@@ -1763,11 +1790,27 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
         {
             return;
         }
+        if call.node == ACTIVITY_MANAGER_NODE
+            && call.code == GET_MIME_TYPE_FILTER_ASYNC
+            && self.session_notification(call)
+        {
+            let mut request = Reader::with_objects(call.parcel, call.objects);
+            if let Err(error) = request
+                .interface(ACTIVITY_MANAGER)
+                .and_then(|()| self.mime_type(&mut request))
+            {
+                eprintln!("activity-authority: type not answered: {error}");
+            }
+            return;
+        }
         let accepted = call.node == CONTROLLER_NODE
             && self.session_notification(call)
             && request.interface(CLIENT_CONTROLLER).is_ok()
             && match call.code {
-                ACTIVITY_IDLE | REPORT_SIZE_CONFIGURATIONS => self.activity(&mut request).is_ok(),
+                ACTIVITY_IDLE => self.activity(&mut request).is_ok(),
+                REPORT_SIZE_CONFIGURATIONS | ACTIVITY_LOCAL_RELAUNCH | ACTIVITY_RELAUNCHED => {
+                    self.live_activity(call, &mut request).is_ok()
+                }
                 ACTIVITY_STOPPED => self.stopped(call, &mut request),
                 ACTIVITY_RESUMED => self.resumed(call, &mut request),
                 ACTIVITY_DESTROYED => self.destroyed(call, &mut request),
