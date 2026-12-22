@@ -63,3 +63,25 @@ Ainda não há.
 ## Texto para integrar depois
 
 Esta seção reúne o que a sessão principal deve copiar para o diário, a AET-172, a continuidade e a matriz. Vazia até haver resultado.
+
+## Estado em 2026-12-22 (interrompida antes do fechamento)
+
+**Regressão aberta, bloqueia a integração.** O Notes (`org.fossify.notes`, sem Flutter) cai ao abrir: SIGSEGV na thread principal, endereço 0x78, em 7 de 7 aberturas. A bisseção aponta `6dfe55fb` (consulta das próprias atividades e serviço `shortcut`): `5b00e026` abre, `6dfe55fb` cai. Nenhuma chamada ao serviço `shortcut` chega antes da queda. Hipótese não verificada: com o serviço presente, o app passa a montar o ícone do atalho e cai nesse caminho. O release local ficou compilado em `6dfe55fb`. Recompilar antes de qualquer prova.
+
+Corrigido e provado nos APKs reais:
+
+- Atalhos com Command: a tecla Control desce antes e sobe depois da letra. Selecionar, copiar, colar e recortar funcionam no Converter NOW.
+- Primeiro quadro: ligar 56 programas levou 19,6 s com o Mac ocupado. A janela espera 60 s e o provedor compila com a prioridade da janela.
+- Camadas reaproveitadas: a ANGLE no Metal troca o armazenamento da textura quando `GL_TEXTURE_MAX_LEVEL` muda, e a camada ficava com o primeiro conteúdo. O provedor reanexa a textura. Caso mínimo em `gles_stream.c`.
+- Último quadro de uma animação preso na fila do compositor. Depois da correção, 7 de 7 transições terminaram com a mesma imagem.
+
+| App | Provado | Falta |
+|---|---|---|
+| Converter NOW | Conversões, busca, calculadora, menu, tema escuro, edição, redimensionar, configurações mantidas ao reabrir | Cotação pela rede (M11, AET-176), exportar e importar, links externos |
+| Flutter McSweepy | Abrir casas, bandeira, derrota, novo jogo, redimensionar | Vitória |
+
+Sem falha fatal nos logs dos dois apps. Nenhum foi classificado como Perfect. Latência da entrega da entrada até o recibo da janela, em build de auditoria: teclas p50 29,6, p95 43,5 e p99 66,5 ms (59 amostras). Toques p50 50,5, p95 100,9 e p99 212,0 ms (39 amostras). Acima da meta de 16 ms.
+
+Não executados depois das últimas mudanças: Clippy, `host_readiness_test.py`, testes fora da lib. M00 e regressão integral ficam para o encerramento do marco.
+
+Para integrar: rodar `extract-ndk.sh`, `egl_probe/build.sh`, `angle_display.sh build` e `build-mapper.sh`. Mudanças em áreas compartilhadas: `facades.rs`, `facades/{content,shortcuts,channels,tests}.rs` e `settings/table.rs`. Complementar o ADR 096 com o cache de programas por instalação. `samplerExternalOES` segue sem suporte.
