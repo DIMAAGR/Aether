@@ -1,5 +1,6 @@
 """Storage for disposable test outputs only. Installations and caches live outside."""
 from datetime import datetime, timezone
+import errno
 import fcntl
 import json
 import os
@@ -10,6 +11,8 @@ import sys
 
 LIMIT = 10
 GROUPS = ("m00", "m05", "m06", "aet073", "aet074", "aet082", "aet078", "aet062", "aet118", "aet142", "aet-169")
+ENDED = ("session.readiness.withdrawn", "worker.authority.already_exited.reaped",
+         "worker.authority.kill_requested.reaped", "session.core.collected")
 LEGACY = re.compile(r"m05-suite-([0-9a-f]{10})")
 DATED = re.compile(r"[0-9]{8}-[0-9]{6}-([0-9a-f]{10})")
 ROOT = Path(__file__).resolve().parents[2] / "target/differential"
@@ -120,6 +123,7 @@ def complete(directory):
         return
     try:
         prune(ROOT, directory)
+        prune_sessions(ROOT)
     except (OSError, ValueError) as exc:
         print("Retenção pendente", exc, file=sys.stderr)
 
@@ -149,10 +153,33 @@ def collect(root, folder):
                     if (src.is_symlink() or not src.is_dir() or os.path.lexists(src / ".keep")
                             or os.path.lexists(dest)):
                         continue
-                    if last(src / "activation.jsonl").get("event") in (
-                            "session.readiness.withdrawn", "worker.authority.already_exited.reaped",
-                            "worker.authority.kill_requested.reaped", "session.core.collected"):
+                    if last(src / "activation.jsonl").get("event") in ENDED:
                         src.rename(dest)
+
+
+def old_sessions(root):
+    """Loose sessions past the newest ones, finished or not. Only `.keep` holds one back."""
+    entries = []
+    for path in root.iterdir():
+        if re.fullmatch("activity-[0-9a-f]{32}", path.name) and path.is_dir() and not path.is_symlink():
+            stat = path.stat()
+            entries.append((getattr(stat, "st_birthtime", stat.st_ctime), path))
+    old = [path for _, path in sorted(entries, reverse=True)][LIMIT:]
+    return [p for p in old if not os.path.lexists(p / ".keep")]
+
+
+def prune_sessions(root):
+    if root.resolve() != root.absolute() or not shutil.rmtree.avoids_symlink_attacks:
+        raise ValueError("unsafe root")
+    old = old_sessions(root)
+    for path in old:
+        try:
+            discard(path)
+        except OSError as error:
+            if error.errno != errno.ENOTEMPTY:
+                raise
+            discard(path)  # An open Finder window writes .DS_Store meanwhile.
+    return len(old)
 
 
 def migrate(root):
@@ -181,6 +208,11 @@ def migrate(root):
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] != ["--migrate"]:
-        sys.exit("suite_store.py --migrate")
-    migrate(ROOT)
+    if sys.argv[1:] == ["--migrate"]:
+        migrate(ROOT)
+    elif sys.argv[1:] == ["--sessions"]:
+        print(prune_sessions(ROOT), "sessions removed")
+    elif sys.argv[1:] == ["--sessions", "--preview"]:
+        print(*(p.name for p in old_sessions(ROOT)), sep="\n")
+    else:
+        sys.exit("suite_store.py --migrate | --sessions [--preview]")

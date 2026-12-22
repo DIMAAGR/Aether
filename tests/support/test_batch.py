@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 import tempfile
 import threading
+import time
 import unittest
 
 from batch import Blocked, Case, Group, identifiers, run, rust_results
@@ -76,6 +77,25 @@ class Storage(unittest.TestCase):
             (root / "suites").symlink_to(root)
             with self.assertRaises(ValueError):
                 store.destination(root, "m06", "0123456789")
+
+
+class Sessions(unittest.TestCase):
+    def test_only_the_newest_and_the_kept_stay(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            made = []
+            for i in range(store.LIMIT + 4):
+                path = root / f"activity-{i:08x}{'0' * 24}"
+                path.mkdir()
+                made.append(path)
+                time.sleep(0.002)
+            (made[1] / ".keep").touch()
+            (root / "art").mkdir()
+            (root / f"activity-{'f' * 32}").symlink_to(made[1])
+            self.assertEqual(store.prune_sessions(root), 3)
+            left = {p.name for p in root.iterdir()}
+            self.assertEqual({p.name for p in made} - left, {made[i].name for i in (0, 2, 3)})
+            self.assertIn("art", left)
 
 
 class Batch(unittest.TestCase):
