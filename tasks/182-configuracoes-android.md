@@ -95,6 +95,7 @@ android.permission.READ_MEDIA_VIDEO deny
 | Sessão viva | `authority/grants.rs` | `checkPermission` relê o registro quando a permissão de runtime ainda não vale. Permitir no Settings vale com o app aberto. Negar só vale na próxima abertura, porque o Android encerraria o processo |
 | `permissionmgr` | `authority/grants.rs` | `shouldShowRequestPermissionRationale` e `checkPermission` do próprio pacote. O resto é recusado |
 | Notificações | `facades/channels.rs` | `areNotificationsEnabled` segue `POST_NOTIFICATIONS`. A publicação é aceita e **não aparece no Mac** |
+| Alarme exato | `permissions/requests.rs`, `facades/alarm.rs` | `SCHEDULE_EXACT_ALARM` é acesso especial: `checkPermission` continua negando e nunca há aviso. No alvo 33 ou acima começa desligado, no 31 e 32 ligado, como em `AlarmManagerService.hasScheduleExactAlarmInternal`. A escolha fica em "Alarms and Reminders". O broadcast de mudança de estado não é enviado |
 | "Go to Settings" | `handoff.rs`, `android_window.swift` | `APPLICATION_DETAILS_SETTINGS` e `APP_NOTIFICATION_SETTINGS` do próprio app abrem `aether-settings://app/<pacote>` |
 
 Controles negativos: permissão que o APK não pede, grupo negado em definitivo, janela que recusa, resposta malformada, Activity que saiu antes da resposta, registro danificado, pacote alheio em Settings e em `permissionmgr`.
@@ -117,7 +118,8 @@ Controles negativos: permissão que o APK não pede, grupo negado em definitivo,
 - [x] Privacy & Security por categoria e por app, com escolha persistida
 - [x] Escolhas aplicadas na abertura do app no QuickCore
 - [x] Aviso de permitir ou negar e resposta ao app, provados com o Fossify Clock
-- [ ] Negar duas vezes, reabertura e "Go to Settings" em app real
+- [x] Negar duas vezes, reabertura e "Go to Settings" em app real
+- [x] Alarme exato como acesso especial
 - [ ] Revogação com o app aberto
 - [ ] Limited access com seleção de itens
 - [ ] Distribuição do app fora do checkout
@@ -152,9 +154,18 @@ python3 tasks/evidencias/182/link.py target/release/aether <gallery.apk> 3 <perm
 **22/12/2026, aviso dentro do app, sobre d189a445 (build 112).**
 
 - Fossify Clock real, em HOME temporário, com a CLI de auditoria e [roteiro](evidencias/182/clock.script): iniciar o cronômetro pede `POST_NOTIFICATIONS`, a folha aparece, a resposta "Permitir" volta ao app como 1 de 1 e o [cronômetro anda](evidencias/182/telas/clock-running.png) (1,7 s e depois 3,3 s). Sem falha fatal. [Saída](evidencias/182/clock-allow.txt).
-- Biblioteca com `keystore`: 971 aprovados e 22 ignorados. Clippy com `-D warnings` limpo com `keystore`, incluindo testes. Os controles negativos do plano estão em testes unitários.
-- **Bloqueado, sem resultado:** negar duas vezes ([roteiro](evidencias/182/clock-deny.script)) e reabrir sem novo aviso ([roteiro](evidencias/182/clock-again.script)) no app real. Um diálogo do próprio macOS ficou na frente e tirou o foco em oito tentativas, antes de qualquer aviso.
-- **Não verificado:** a folha vista por uma pessoa (a auditoria responde sozinha em 0,25 s), "Go to Settings" em app real, temporizador, alarme e os outros apps da coorte.
+- Biblioteca com `keystore`: 972 aprovados e 22 ignorados. Clippy com `-D warnings` limpo com `keystore`, incluindo testes. Os controles negativos do plano estão em testes unitários.
+- Repetidos quando o diálogo do macOS que bloqueava o foco saiu da frente, todos sem falha fatal. [Saída](evidencias/182/flows.txt).
+
+  | Fluxo no app real | Observado |
+  | --- | --- |
+  | [Permitir e reabrir](evidencias/182/clock-again.script) | Um aviso na primeira abertura, nenhum na segunda, que começa com 1 permissão concedida |
+  | [Negar duas vezes e reabrir](evidencias/182/clock-deny.script) | Dois avisos na primeira abertura, nenhum na segunda. O app mostra o [diálogo dele](evidencias/182/telas/clock-denied.png) |
+  | ["Grant Permission" do Fossify](evidencias/182/clock-settings.script) | `APP_NOTIFICATION_SETTINGS` resolve para o Aether Settings |
+  | [Clock You pede alarme](evidencias/182/clockyou-alarm.script) | `REQUEST_SCHEDULE_EXACT_ALARM` resolve para o Aether Settings |
+  | [Clock You com alarme permitido](evidencias/182/clockyou-allowed.script) | Não [pede](evidencias/182/telas/clockyou-alarm-asks.png) mais o alarme e [segue para notificações](evidencias/182/telas/clockyou-alarm-allowed.png) |
+
+- **Não verificado:** a folha vista por uma pessoa (a auditoria responde sozinha em 0,25 s), a janela do Settings aberta a partir do app (a auditoria só resolve o endereço), permitir no Settings com um app real aberto e um alarme que dispara.
 - O build sem `keystore` não compila em d189a445, por `package/manifest.rs` e `properties/mod.rs`, que esta entrega não altera.
 - M00 e regressão integral não rodaram (ADR 075).
 

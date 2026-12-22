@@ -253,6 +253,14 @@ impl<A: App> ActivityAuthority<'_, A> {
             .is_ok_and(|state| state == PERMISSION_GRANTED)
     }
 
+    pub(super) fn exact_alarms_allowed(&mut self) -> bool {
+        let uid = self.start.uid;
+        if self.start.permissions.exact_alarms(uid) == Some(false) {
+            self.refresh_choices();
+        }
+        self.start.permissions.exact_alarms(uid) == Some(true)
+    }
+
     pub(super) fn permission_manager(&mut self, call: &Call<'_>) -> Parcel {
         let mut reply = Writer::default();
         match self.own_permission(call) {

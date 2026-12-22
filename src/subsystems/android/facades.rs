@@ -96,7 +96,7 @@ pub(crate) const NOTIFICATION_NODE: u64 = ACCESSIBILITY_NODE + 10;
 const CLIPBOARD_NODE: u64 = ACCESSIBILITY_NODE + 9;
 const APP_OPS_NODE: u64 = ACCESSIBILITY_NODE + 11;
 const JOBS_NODE: u64 = ACCESSIBILITY_NODE + 12;
-const ALARM_NODE: u64 = ACCESSIBILITY_NODE + 13;
+pub(crate) const ALARM_NODE: u64 = ACCESSIBILITY_NODE + 13;
 const POWER_NODE: u64 = ACCESSIBILITY_NODE + 14;
 const DEVICE_IDLE_NODE: u64 = ACCESSIBILITY_NODE + 15;
 const THERMAL_NODE: u64 = ACCESSIBILITY_NODE + 16;
@@ -405,6 +405,11 @@ impl<'a, A: App> Facades<'a, A> {
     /// `areNotificationsEnabled`, which follows a live permission.
     pub(crate) fn allow_notifications(&mut self, allowed: bool) {
         self.channels.allowed = allowed;
+    }
+
+    /// The user allowed `SCHEDULE_EXACT_ALARM`.
+    pub(crate) fn allow_exact_alarms(&mut self) {
+        self.exact_alarms.granted = true;
     }
 
     pub(crate) fn release(&mut self) -> io::Result<()> {

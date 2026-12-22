@@ -23,8 +23,8 @@ const FLAG_PRIORITIZE: i32 = 1 << 6;
 pub(crate) struct ExactAlarms {
     /// `isExactAlarmChangeEnabled`: apps before S need no permission.
     pub(crate) restricted: bool,
-    /// `hasUseExactAlarmInternal`. SCHEDULE_EXACT_ALARM needs the user's
-    /// consent in Settings, which the session does not offer.
+    /// `hasUseExactAlarmInternal`, or `hasScheduleExactAlarmInternal`, which
+    /// follows the consent of the user in Aether Settings.
     pub(crate) granted: bool,
 }
 

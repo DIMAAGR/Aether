@@ -33,6 +33,7 @@ parser.add_argument("out", type=Path)
 parser.add_argument("--language")
 parser.add_argument("--open", type=Path, help="file that answers the open panel")
 parser.add_argument("--permission", choices=("allow", "deny"), help="answers every permission prompt")
+parser.add_argument("--decide", nargs=2, metavar=("ANSWER", "PERMISSION"), help="choice recorded before the first launch, as in Aether Settings")
 parser.add_argument("--save", type=Path, help="file that answers the save panel")
 parser.add_argument("--again", type=Path, help="script of every launch after the first")
 parser.add_argument("--launches", type=int, default=1)
@@ -49,6 +50,8 @@ with tempfile.TemporaryDirectory(prefix="aether-flow-") as tmp:
     env.setdefault("ANDROID_HOME", str(Path.home() / "Library/Android/sdk"))
     subprocess.run([args.cli.resolve(), "install", args.apk.resolve()], env=env, check=True, capture_output=True, timeout=60)
     app, = (home / "Library/Application Support/Aether/Applications").glob("*.aet")
+    if args.decide:
+        subprocess.run([args.cli.resolve(), "permission", args.decide[0], app.stem, args.decide[1]], env=env, check=True, capture_output=True, timeout=60)
     env["AETHER_APP_SCRIPT"] = str(args.script.resolve())
     if args.language:
         env["AETHER_AUDIT_LANGUAGE"] = args.language

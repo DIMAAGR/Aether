@@ -1537,10 +1537,14 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                 }
                 let notifications =
                     call.node == facades::NOTIFICATION_NODE && self.notifications_allowed();
+                let exact_alarms = call.node == facades::ALARM_NODE && self.exact_alarms_allowed();
                 if call.node >= FIRST_FACADE_NODE
                     && let Some(facades) = &mut self.facades
                 {
                     facades.allow_notifications(notifications);
+                    if exact_alarms {
+                        facades.allow_exact_alarms();
+                    }
                     let settings = self.start.settings.as_ref().map(|(_, s)| s);
                     return facades.answer_with_toast(
                         &self.start.bind.package_name,

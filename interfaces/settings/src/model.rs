@@ -108,12 +108,13 @@ pub enum Category {
     Sensors,
     Activity,
     Notifications,
+    Alarms,
     /// Permissions that apps define themselves, or that the table misses.
     Other,
 }
 
 impl Category {
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 17] = [
         Self::Location,
         Self::Calendar,
         Self::Contacts,
@@ -129,6 +130,7 @@ impl Category {
         Self::Sensors,
         Self::Activity,
         Self::Notifications,
+        Self::Alarms,
         Self::Other,
     ];
 
@@ -171,6 +173,7 @@ impl Category {
             "BODY_SENSORS" | "BODY_SENSORS_BACKGROUND" => Self::Sensors,
             "ACTIVITY_RECOGNITION" => Self::Activity,
             "POST_NOTIFICATIONS" => Self::Notifications,
+            "SCHEDULE_EXACT_ALARM" => Self::Alarms,
             _ => Self::Other,
         }
     }
@@ -192,6 +195,7 @@ impl Category {
             Self::Sensors => ("Body Sensors", "heart.fill", 0xFF2D55),
             Self::Activity => ("Physical Activity", "figure.walk", 0xFF9500),
             Self::Notifications => ("Notifications", "bell.fill", 0xFF3B30),
+            Self::Alarms => ("Alarms and Reminders", "alarm.fill", 0xFF9500),
             Self::Other => ("Other Permissions", "ellipsis.circle.fill", GRAY),
         };
         Look {
@@ -219,6 +223,7 @@ impl Category {
             Self::Sensors => "read body sensors such as heart rate",
             Self::Activity => "recognize physical activity",
             Self::Notifications => "send notifications",
+            Self::Alarms => "set alarms for an exact time",
             Self::Other => "use permissions defined by another app",
         }
     }
@@ -343,6 +348,7 @@ fn plain(name: &str) -> String {
         "READ_EXTERNAL_STORAGE" => "read shared storage",
         "WRITE_EXTERNAL_STORAGE" => "write to shared storage",
         "POST_NOTIFICATIONS" => "send notifications",
+        "SCHEDULE_EXACT_ALARM" => "exact alarms",
         "GET_ACCOUNTS" => "account names",
         other => return other.to_lowercase().replace('_', " "),
     }

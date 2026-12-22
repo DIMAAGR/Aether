@@ -4,9 +4,10 @@
 //! needs a prompt. One prompt covers one group.
 use super::{AppState, Permissions, decisions::Decision, decisions::Decisions, package_name};
 
-const S: i32 = 31;
-const T: i32 = 33;
+pub(super) const S: i32 = 31;
+pub(super) const T: i32 = 33;
 const U: i32 = 34;
+pub(super) const EXACT_ALARM: &str = "android.permission.SCHEDULE_EXACT_ALARM";
 const COARSE: &str = "android.permission.ACCESS_COARSE_LOCATION";
 const FINE: &str = "android.permission.ACCESS_FINE_LOCATION";
 
@@ -220,10 +221,15 @@ impl Permissions {
         })
     }
 
+    /// `AlarmManagerService.hasScheduleExactAlarmInternal`.
+    pub(crate) fn exact_alarms(&self, app_id: u32) -> Option<bool> {
+        self.apps.get(&app_id)?.exact_alarms
+    }
+
     /// Take the choices recorded so far, among the runtime permissions the
     /// app requests. A choice never reaches another kind of permission, and a
     /// grant of this session stays: r1 ends the process to take one away.
-    /// Returns how many of them are allowed.
+    /// Returns how many runtime permissions are allowed.
     pub(crate) fn apply(&mut self, app_id: u32, choices: &Decisions) -> std::io::Result<usize> {
         let Some(app) = self.apps.get_mut(&app_id) else {
             return Err(super::unsupported(format!("choices for app id {app_id}")));
@@ -239,6 +245,14 @@ impl Permissions {
                 Some(refused) if !app.granted.contains(name) => {
                     app.denied.insert(name.clone(), refused == Decision::Deny);
                 }
+                _ => {}
+            }
+        }
+        if let Some(exact) = &mut app.exact_alarms {
+            match choices.get(EXACT_ALARM) {
+                Some(Decision::Allow) => *exact = true,
+                // On by default below T.
+                Some(_) if app.target_sdk < T => *exact = false,
                 _ => {}
             }
         }

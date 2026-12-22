@@ -397,3 +397,51 @@ fn a_request_asks_once_per_group_and_the_second_refusal_is_final() {
     // Another app.
     assert_eq!(app.plan(APP + 1, &[full("CAMERA")]), (vec![], vec![]));
 }
+
+#[test]
+fn exact_alarms_follow_the_user_and_never_become_a_permission() {
+    use decisions::{Decision, Decisions};
+    const EXACT: &str = "android.permission.SCHEDULE_EXACT_ALARM";
+    let session = |sdk, requested: &[&str], choice: Option<Decision>| {
+        // signature|privileged|appop, as in framework-res of r1.
+        let platform = test_manifest("android", 35, &[], &[(EXACT, 0x52)]);
+        let mut permissions = Permissions::new(&platform).unwrap();
+        let app = test_manifest("dev.app", sdk, requested, &[]);
+        permissions.install(APP, &app, None, || Ok(vec![])).unwrap();
+        let choices: Vec<_> = choice.map(|c| (EXACT, c)).into_iter().collect();
+        assert_eq!(permissions.apply(APP, &Decisions::of(&choices)).unwrap(), 0);
+        permissions
+    };
+    let (allow, deny) = (Some(Decision::Allow), Some(Decision::Deny));
+    for (sdk, requested, choice, expected) in [
+        (35, &[EXACT][..], None, Some(false)),
+        (35, &[EXACT], allow, Some(true)),
+        (35, &[EXACT], deny, Some(false)),
+        // On by default until T.
+        (32, &[EXACT], None, Some(true)),
+        (32, &[EXACT], deny, Some(false)),
+        // Before S there is nothing to allow, nor without declaring it.
+        (30, &[EXACT], allow, None),
+        (35, &[], allow, None),
+    ] {
+        let mut permissions = session(sdk, requested, choice);
+        assert_eq!(permissions.exact_alarms(APP), expected, "{sdk} {choice:?}");
+        assert_eq!(
+            permissions.runtime_requests(APP).any(|name| name == EXACT),
+            expected.is_some()
+        );
+        assert_eq!(
+            permissions.check(Some(EXACT), APP, 0, APP).unwrap(),
+            PERMISSION_DENIED
+        );
+        // It is not a prompt of requestPermissions either.
+        assert!(permissions.plan(APP, &[EXACT.into()]).0.is_empty());
+    }
+    // Allowed with the app open, and kept until it opens again.
+    let mut live = session(35, &[EXACT], None);
+    live.apply(APP, &Decisions::of(&[(EXACT, Decision::Allow)]))
+        .unwrap();
+    live.apply(APP, &Decisions::of(&[(EXACT, Decision::Deny)]))
+        .unwrap();
+    assert_eq!(live.exact_alarms(APP), Some(true));
+}

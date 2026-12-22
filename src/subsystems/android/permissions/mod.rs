@@ -74,6 +74,9 @@ struct AppState {
     /// Refused by the user, and whether that is final (`USER_FIXED`).
     denied: BTreeMap<String, bool>,
     target_sdk: i32,
+    /// `SCHEDULE_EXACT_ALARM` as the user sees it: a special access, never a
+    /// granted permission. `None` when the app does not declare it.
+    exact_alarms: Option<bool>,
 }
 
 #[derive(Default)]
@@ -177,7 +180,11 @@ impl Permissions {
                     if definition.package == PLATFORM_PACKAGE =>
                 {
                     // The app is not platform signed and holds no role,
-                    // installer or other internal capacity.
+                    // installer or other internal capacity. The user can
+                    // still allow this one, which T made off by default.
+                    if request.name == requests::EXACT_ALARM && target_sdk >= requests::S {
+                        state.exact_alarms = Some(target_sdk < requests::T);
+                    }
                 }
                 PROTECTION_SIGNATURE if own && level & PROTECTION_FLAG_PRIVILEGED == 0 => {
                     state.granted.insert(request.name);
@@ -204,13 +211,14 @@ impl Permissions {
             .is_some_and(|app| app.package == package)
     }
 
-    /// The runtime permissions the installed app requests, granted or not.
+    /// What the user can decide for the installed app, granted or not: its
+    /// runtime permissions and its special access.
     #[cfg(feature = "keystore")]
     pub(crate) fn runtime_requests(&self, app_id: u32) -> impl Iterator<Item = &str> {
-        self.apps
-            .get(&app_id)
-            .into_iter()
-            .flat_map(|app| app.runtime.iter().map(String::as_str))
+        self.apps.get(&app_id).into_iter().flat_map(|app| {
+            let special = app.exact_alarms.map(|_| requests::EXACT_ALARM);
+            (app.runtime.iter().map(String::as_str)).chain(special)
+        })
     }
 
     /// `IActivityManager.checkPermission` and `checkPermissionForDevice`,

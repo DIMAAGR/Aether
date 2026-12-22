@@ -100,6 +100,10 @@ impl Intent {
             Some("android.settings.APPLICATION_DETAILS_SETTINGS") => {
                 data.and_then(|uri| uri.strip_prefix("package:")) == Some(package)
             }
+            // Without a package r1 lists every app that declares the access.
+            Some("android.settings.REQUEST_SCHEDULE_EXACT_ALARM") => {
+                data.is_none_or(|uri| uri.strip_prefix("package:") == Some(package))
+            }
             Some("android.settings.APP_NOTIFICATION_SETTINGS") => (self.extras.as_ref())
                 .and_then(|extras| extras.entries().ok())
                 .is_some_and(|extras| {
@@ -343,10 +347,14 @@ mod tests {
         let details = "APPLICATION_DETAILS_SETTINGS";
         assert!(own(details, Some("package:dev.app"), None));
         assert!(own("APP_NOTIFICATION_SETTINGS", None, Some("dev.app")));
+        let alarms = "REQUEST_SCHEDULE_EXACT_ALARM";
+        assert!(own(alarms, Some("package:dev.app"), None));
+        assert!(own(alarms, None, None));
         for (action, data, extra) in [
             (details, Some("package:dev.other"), None),
             (details, Some("dev.app"), None),
             (details, None, None),
+            (alarms, Some("package:dev.other"), None),
             ("APP_NOTIFICATION_SETTINGS", None, Some("dev.other")),
             ("APP_NOTIFICATION_SETTINGS", None, None),
             ("WIFI_SETTINGS", Some("package:dev.app"), None),
