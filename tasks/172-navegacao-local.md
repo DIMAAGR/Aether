@@ -405,3 +405,27 @@ Medidas no binário de auditoria, com o Mac usando swap: abertura mediana de 3,0
 O Notes não é Perfect enquanto imprimir e a lupa faltarem.
 
 Counter redimensionado nos três regimes com saída 0: SystemServer activity-7c04fd64bc1542d4dcbba85bc661cec0, Híbrido activity-cada9ed07d7a76d03af59e84bbd41ecf, QuickCore activity-c0b625e7b2500a56fb5be8757f8b47be. Diálogos do Markor repetidos (activity-6307d9b610d079cb29a0e27247f11ef4). Suíte 1055 aprovados, nenhuma falha e 24 ignorados (`run-20261222-015337.novYsecn`). Clippy dos dois perfis limpo. M00 não repetida.
+
+## Lote 9 · apps que não abriam e baterias seguintes · build 113
+
+| Falha vista | Causa | Mudança |
+| --- | --- | --- |
+| OpenCalculator encerrava ao abrir | `SdkExtensions` fora do boot classpath | Módulo `com.android.sdkext` da imagem de referência, só para o app |
+| Fossify Clock sem regiões de fuso | Os quatro arquivos do ICU iam só para o SystemServer | Publicados também ao app |
+| Fossify Clock sem `libmedia_jni.so` | Biblioteca restrita ao SystemServer canônico | Fechamento original publicado ao app. Tocar som continua no M08 |
+| Currencies encerrava ao fechar o menu | O menu perde foco e toque enquanto some, e a mudança era recusada | A janela fica inerte até ser removida |
+| Currencies acusava falta da permissão INTERNET | Nenhum app recebia o grupo `inet` | O grupo segue a permissão. O resolvedor da sessão responde que não há rede. Nenhum tráfego sai do Mac |
+
+Evidências: Fossify Clock activity-6e64135a1250eb2d0f4cc74e27bce716, OpenCalculator activity-51e3e4430b88619780141c0e1a3aa079, menu do Currencies activity-7f7d03eab4a53870a00241db73838dd8 e aviso sem rede activity-9bed67f16aa71dc4350acd16fc8c4cf9.
+
+**Pendente no lote.** A versão ainda não subiu para 113 e nenhuma bateria destes apps está completa.
+
+| App | O que falta | Evidência |
+| --- | --- | --- |
+| Unitto | O conversor encerra em `NetworkCallback was not registered`, pois o ConnectivityManager do app não registra o callback | activity do roteiro un3 |
+| Fossify Clock | Novo alarme e novo temporizador encerram a sessão. Antes do fim, o log repete a espera por `media.audio_flinger`. Causa não confirmada | activity-ee849bf3b3be3289cc98fb16a10b874c e activity-f845bba0ec19ef81e2d61891f3860dae |
+| Fossify Clock | O cronômetro pede a permissão de notificações (AET-182, em outra branch) | activity-5e2c9d2e1af3a792a3b9b284bbb7179a |
+| Currencies | Sem taxas guardadas não há conversão a conferir. Rede é do M11 | activity-9bed67f16aa71dc4350acd16fc8c4cf9 |
+| Music Player | `queryIntentServices` (código 34) sem resposta para o próprio pacote | |
+
+Suíte 1056 aprovados, nenhuma falha e 24 ignorados (`run-20261222-021443.UhOs3YFm`). Clippy com `keystore` limpo. O perfil `counter-audit` compila, sem Clippy neste lote. M00 não repetida.

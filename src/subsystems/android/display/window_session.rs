@@ -1155,7 +1155,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
         asynchronous: bool,
     ) -> Result<Parcel, Refusal> {
         let client = client(request)?;
-        let params = layout_params(request)?;
+        let mut params = layout_params(request)?;
         let requested = [
             request.i32().map_err(malformed)?,
             request.i32().map_err(malformed)?,
@@ -1226,6 +1226,14 @@ impl<'a, A: App> WindowSessions<'a, A> {
             return Err(refused(EX_ILLEGAL_STATE, "inactive Activity layout"));
         }
         let attached = overlay || window.is_popup();
+        // r1 PopupWindow.dismiss gives up focus and touch while the window
+        // fades. It stays the modal, inert, until the app removes it.
+        let leaving = !overlay
+            && window.dialog_params.is_some()
+            && params.as_ref().is_some_and(dialog::is_leaving);
+        if leaving && let Some(attrs) = &mut params {
+            attrs.flags &= !dialog::INERT;
+        }
         if let Some(attrs) = &params {
             if !attached
                 && attrs.token
@@ -1348,12 +1356,13 @@ impl<'a, A: App> WindowSessions<'a, A> {
                         window.renew_surface(compositor)?;
                     }
                     if let Some(attrs) = params {
-                        window.flags = attrs.flags;
+                        window.flags = attrs.flags | if leaving { dialog::INERT } else { 0 };
                         window.dialog_params = Some(Box::new(attrs));
                     }
                     // A shown overlay moves with every layout. A dialog
                     // changes size with its content.
                     let changed = projected != dialog
+                        || leaving
                         || previous.is_none_or(|old| old.extent != geometry.buffer_size);
                     if window.shown && (overlay || changed) {
                         window.show(geometry.buffer_size, compositor)?;

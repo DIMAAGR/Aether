@@ -2,6 +2,11 @@
 
 Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](consolidacao-pos-m06.md), AGENTS.md e o estado local do Git. Última revisão em 21/12/2026, Mac ARM64, Android 15, 8 GB. M07 em andamento. O nome do arquivo preserva os links históricos.
 
+
+## Retomada da AET-172 · lote 9 parcial · 22 dez. 2026
+
+Implementado e com a suíte aprovada, sem subir a versão. Retomar pela tabela de pendências do lote 9 na [AET-172](../../tasks/172-navegacao-local.md), começando pelo registro de NetworkCallback (Unitto) e pelo encerramento em novo alarme (Fossify Clock). Depois, as baterias completas por aplicativo. Nenhum aplicativo é Perfect.
+
 ## Ponto de retomada
 
 21/12 · [AET-043](../../tasks/043-bench-sessao.md) sobre a82fdd26. O supervisor preserva a exceção completa já gravada quando a janela desconecta. Teste negativo para linha parcial. As séries anteriores separam 18 recusas de domínio, uma queda do Notes após entrada de teclado e duas ocorrências de prioridade em outras sessões. Retomar por causa e por execução, sem alterar a autorização de threads. Investigar os 39 ms de serviços no Markor na próxima série controlada.

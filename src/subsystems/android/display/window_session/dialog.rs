@@ -8,6 +8,8 @@ pub(super) const TYPE_APPLICATION_SUB_PANEL: i32 = 1002;
 const TYPE_APPLICATION_PANEL: i32 = 1000;
 const TYPE_APPLICATION_ABOVE_SUB_PANEL: i32 = 1005;
 const FLAG_NOT_FOCUSABLE: i32 = 0x8;
+/// FLAG_NOT_FOCUSABLE and FLAG_NOT_TOUCHABLE.
+pub(super) const INERT: i32 = FLAG_NOT_FOCUSABLE | 0x10;
 const TRANSPARENT: i32 = -2;
 const OPAQUE: i32 = -1;
 // Gravity.START | TOP | DISPLAY_CLIP_VERTICAL in the hosted LTR profile.
@@ -26,6 +28,11 @@ pub(super) fn is_overlay(attrs: &LayoutParams) -> bool {
         attrs.kind,
         TYPE_APPLICATION_PANEL | TYPE_APPLICATION_SUB_PANEL | TYPE_APPLICATION_ABOVE_SUB_PANEL
     ) && attrs.flags & FLAG_NOT_FOCUSABLE != 0
+}
+
+/// A window that keeps drawing but answers neither keys nor touches.
+pub(super) fn is_leaving(attrs: &LayoutParams) -> bool {
+    attrs.flags & INERT == INERT
 }
 
 #[derive(Debug, PartialEq)]

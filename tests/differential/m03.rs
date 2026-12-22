@@ -1169,6 +1169,20 @@ fn publish_role_apexes(system_fs: Option<[u8; 120]>) -> Result<String, Box<dyn s
 }
 
 const SYSTEM_SERVER_CLASSPATH: &str = include_str!("activity-system-server-classpath.lock");
+/// The module that answers `SdkExtensions`, in the place r1 gives it. The
+/// session sets no extension version, so an app reads zero: no extensions.
+const APP_SDKEXT: &str = include_str!("app-sdkext.lock");
+
+fn app_bcp() -> String {
+    let jar = APP_SDKEXT
+        .trim()
+        .split_once(' ')
+        .expect("digest and path")
+        .1;
+    let next = "/apex/com.android.tethering/javalib/framework-connectivity.jar";
+    server_bcp().replace(next, &format!("{jar}:{next}"))
+}
+
 fn server_bcp() -> String {
     let class_path = SYSTEM_SERVER_CLASSPATH
         .lines()
@@ -1518,6 +1532,17 @@ fn publish_mainline(
         let host = staged.join(name);
         let file = verified_classpath_file(&host, digest)?;
         aether::linux::publish_readonly_file(guest.as_bytes(), file)?;
+    }
+    Ok(())
+}
+
+/// ICU4J reads its zones only here. Without them `java.time` knows no region.
+fn publish_icu_zones(staged: &std::path::Path) -> Result<(), Box<dyn std::error::Error>> {
+    for row in include_str!("activity-icu-zoneinfo.lock").lines() {
+        let (digest, guest) = row.split_once("  ").ok_or("registro ICU inválido")?;
+        let path = staged.join(guest.rsplit('/').next().ok_or("nome ICU ausente")?);
+        let file = Artifact::Asset.open(&path, digest)?;
+        aether::linux::publish_readonly_file_with_owner(guest.as_bytes(), file, 1000, 1000)?;
     }
     Ok(())
 }
@@ -2210,6 +2235,8 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
         // in the child. This is the boot class path, without services.jar.
         framework_bcp = if historical_app {
             format!("-Xbootclasspath:{}:{HISTORICAL_APP_ENTRY}", server_bcp())
+        } else if probe_app && visual.is_some() {
+            format!("-Xbootclasspath:{}", app_bcp())
         } else if system_server_launcher || ui_start.is_some() {
             format!("-Xbootclasspath:{}", server_bcp())
         } else if activity_thread_probe || server_bootstrap_probe {
@@ -2967,6 +2994,9 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     aether::linux::grant_probe_display(inherited_policy_stream(&std::env::var(
                         "AETHER_TEST_EGL_FD",
                     )?)?)?;
+                    if std::env::var_os("AETHER_APP_INET").is_some() {
+                        aether::linux::grant_inet_group();
+                    }
                     let guest = std::env::var("AETHER_TEST_INSTALLED_PATH")?;
                     let hash = probe_digest.ok_or("missing installed APK digest")?;
                     if !guest.starts_with("/data/app/~~")
@@ -3036,6 +3066,10 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         ACTIVITY_MAINLINE
                     };
                     publish_mainline(staged, manifest)?;
+                    if probe_app && visual.is_some() {
+                        publish_mainline(&root.join("target/m07-modules"), APP_SDKEXT)?;
+                        publish_icu_zones(staged)?;
+                    }
                 }
                 if installer || server_classes_probe || server_bootstrap_probe {
                     let staged = std::path::Path::new(&args[1]);
@@ -3182,19 +3216,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         aether::linux::publish_file_relro(guest, relro)?;
                     }
                     if server_pressure {
-                        for row in include_str!("activity-icu-zoneinfo.lock").lines() {
-                            let (digest, guest) =
-                                row.split_once("  ").ok_or("registro ICU inválido")?;
-                            let path =
-                                staged.join(guest.rsplit('/').next().ok_or("nome ICU ausente")?);
-                            let file = Artifact::Asset.open(&path, digest)?;
-                            aether::linux::publish_readonly_file_with_owner(
-                                guest.as_bytes(),
-                                file,
-                                1000,
-                                1000,
-                            )?;
-                        }
+                        publish_icu_zones(staged)?;
                     }
                     let meminfo = include_str!("activity-runtime-native.lock")
                         .lines()
@@ -3622,9 +3644,10 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     let local = direct_server
                         && std::env::var_os("AETHER_TEST_LOCAL_CODECS").as_deref()
                             == Some(std::ffi::OsStr::new("1"));
+                    let app = probe_app && visual.is_some();
                     components.extend(reference_media_components(
-                        canonical_server,
-                        std::env::var_os("AETHER_TEST_MEDIA_JNI").is_some(),
+                        canonical_server || app,
+                        app || std::env::var_os("AETHER_TEST_MEDIA_JNI").is_some(),
                         local,
                     )?);
                     if canonical_server {

@@ -522,9 +522,15 @@ pub(crate) fn ip_available() -> bool {
 // The first app uid, Process.FIRST_APPLICATION_UID.
 const FIRST_APPLICATION_UID: u32 = 10000;
 
-fn app_without_inet() -> bool {
+/// What `socket` answers an app that asks for IP: no permission, or the
+/// permission with no network in the session. Neither reaches the host.
+fn app_inet_refusal() -> Option<i64> {
     let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
-    files.guest_uid() % 100_000 >= FIRST_APPLICATION_UID
+    (files.guest_uid() % 100_000 >= FIRST_APPLICATION_UID).then_some(if files.inet_group {
+        -EAFNOSUPPORT
+    } else {
+        -EACCES
+    })
 }
 
 pub(super) fn create(args: [u64; 6]) -> Result<i64, Pending> {
@@ -570,10 +576,12 @@ pub(super) fn create(args: [u64; 6]) -> Result<i64, Pending> {
         return Ok(-EAFNOSUPPORT);
     }
     // Android's paranoid networking: inet_create refuses an app process
-    // without the inet group (AID_INET 3003). The session grants that group
-    // to no app, so no app reaches a host socket this way.
-    if matches!(family, 2 | AF_INET6) && !admitted_family(family) && app_without_inet() {
-        return Ok(-EACCES);
+    // without the inet group (AID_INET 3003).
+    if matches!(family, 2 | AF_INET6)
+        && !admitted_family(family)
+        && let Some(refusal) = app_inet_refusal()
+    {
+        return Ok(refusal);
     }
     if !admitted_family(family) {
         return Err(Pending("família de socket fora do perfil"));
@@ -706,7 +714,7 @@ fn connect_endpoint(number: i32, endpoint: &[u8]) -> Result<i64, Pending> {
         return Err(Pending("endpoint Unix fora do namespace projetado"));
     };
     let expected = match name {
-        b"property_service" | b"zygote" | b"aether_egl" => SOCK_STREAM,
+        b"property_service" | b"zygote" | b"aether_egl" | b"dnsproxyd" => SOCK_STREAM,
         b"lmkd" => packets::SOCK_SEQPACKET,
         _ => return Ok(-ENOENT),
     };
@@ -738,6 +746,21 @@ fn connect_endpoint(number: i32, endpoint: &[u8]) -> Result<i64, Pending> {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .connect_packets(number, &token, connection);
+    }
+    if name == b"dnsproxyd" {
+        // Without the group Bionic falls back to its own resolver and gets
+        // EACCES from `socket`. With it, the resolver of a session without a
+        // network hangs up, which Bionic reports as EAI_NODATA.
+        let mut files = files;
+        if !files.inet_group {
+            return Ok(-ENOENT);
+        }
+        return match crate::platforms::unix_stream::Connected::pair() {
+            Ok([app, _resolver]) => {
+                files.connect_stream_endpoint(number, &token, Some(Endpoint::pair_end(app)))
+            }
+            Err(_) => Ok(-ECONNREFUSED),
+        };
     }
     if name == b"aether_egl" {
         let mut files = files;

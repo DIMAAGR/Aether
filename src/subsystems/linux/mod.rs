@@ -725,6 +725,12 @@ pub fn grant_probe_display(stream: std::os::unix::net::UnixStream) -> std::io::R
     Ok(())
 }
 
+/// The INTERNET permission of the app, as the group that r1 maps it to.
+#[doc(hidden)]
+pub fn grant_inet_group() {
+    FILES.lock().unwrap_or_else(|e| e.into_inner()).inet_group = true;
+}
+
 /// The admitted app's own credential and device private directories.
 #[doc(hidden)]
 pub fn grant_app_data(

@@ -159,6 +159,8 @@ pub(super) struct Descriptors {
     binder_notification: Option<Arc<OwnedFd>>,
     binder_file: Option<std::sync::Weak<File>>,
     pub(super) egl_display: Option<std::os::unix::net::UnixStream>,
+    /// The app holds AID_INET. The session still has no network to offer.
+    pub(super) inet_group: bool,
     property_endpoint: Option<Endpoint>,
     property_client: Option<Arc<Mutex<crate::subsystems::android::properties::PropertyClient>>>,
     exports: BTreeMap<Vec<u8>, FileResource>,
@@ -198,6 +200,7 @@ impl Descriptors {
             binder_notification: None,
             binder_file: None,
             egl_display: None,
+            inet_group: false,
             property_endpoint: None,
             property_client: None,
             exports: BTreeMap::new(),
