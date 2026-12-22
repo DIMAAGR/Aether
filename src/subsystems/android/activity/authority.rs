@@ -20,6 +20,7 @@ use super::{
     transaction::{self, ActivityWindowInfo, Item, LaunchActivity, Token},
 };
 use crate::platforms::fd_events::{pipe, read_marker, write_marker};
+use crate::platforms::window_actions::Choice;
 use crate::subsystems::android::{
     admission::AdmittedApp,
     binder::{
@@ -74,10 +75,12 @@ const USER_NODE: u64 = PACKAGE_NODE + 1;
 const MOUNT_NODE: u64 = USER_NODE + 1;
 // Each new Activity gets four fresh nodes below the service range.
 pub(crate) const FIRST_FACADE_NODE: u64 = 1 << 32;
+mod documents;
 mod handoff;
 mod language;
 mod senders;
 mod storage;
+pub(crate) use documents::Documents;
 pub(crate) use senders::FIRST_SENDER_NODE;
 
 const USER_MANAGER: &str = "android.os.IUserManager";
@@ -105,6 +108,7 @@ const ACTIVITY_STOPPED: u32 = 6;
 const ACTIVITY_DESTROYED: u32 = 7;
 const REPORT_SIZE_CONFIGURATIONS: u32 = 10;
 const FINISH_ACTIVITY: u32 = 15;
+const FINISH_ACTIVITY_AFFINITY: u32 = 16;
 const WILL_ACTIVITY_BE_VISIBLE: u32 = 20;
 const GET_CALLING_ACTIVITY: u32 = 25;
 const GET_CALLING_PACKAGE: u32 = 26;
@@ -277,6 +281,8 @@ pub(crate) struct AppLanguages {
 /// The process the composition asked the zygote for, and what it will run.
 pub(crate) struct Start {
     pub(crate) languages: Option<AppLanguages>,
+    /// What earlier sessions kept, taken when the authority starts.
+    pub(crate) documents: Documents,
     pub(crate) actions: Option<crate::platforms::window_actions::WindowActions>,
     pub(crate) profile: Option<facades::Profile>,
     pub(crate) packages: Option<crate::android::package::authority::PackageAuthority>,
@@ -397,6 +403,7 @@ impl Start {
             display: None,
             actions: None,
             languages: None,
+            documents: Documents::default(),
             compositor_registered: None,
             settings: Some(settings),
             permissions,
@@ -667,10 +674,12 @@ pub(crate) struct ActivityAuthority<'a, A: App> {
     app: &'a A,
     start: Start,
     picker: Option<(Token, Vec<String>)>,
+    documents: Documents,
     state: State,
     thread: Option<u32>,
     handoff: handoff::Handoff,
     ancestors: Vec<handoff::Ancestor>,
+    task: handoff::Task,
     next_token: u64,
     window_drawn: bool,
     /// The compositor reported that window on screen.
@@ -742,14 +751,16 @@ impl ActivityAuthority<'_, HostService> {
 }
 
 impl<'a, A: App> ActivityAuthority<'a, A> {
-    pub(crate) fn new(app: &'a A, start: Start) -> Self {
+    pub(crate) fn new(app: &'a A, mut start: Start) -> Self {
         Self {
             app,
+            documents: std::mem::take(&mut start.documents),
             start,
             picker: None,
             state: State::Starting,
             thread: None,
             handoff: Default::default(),
+            task: Default::default(),
             ancestors: Vec::new(),
             next_token: handoff::NEXT + 4,
             window_drawn: false,
@@ -981,6 +992,7 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
             self.set_process_state(PROCESS_STATE_TOP)?;
         }
         self.state = State::Resumed;
+        self.close_if_asked();
         Ok(())
     }
 
@@ -1012,11 +1024,28 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
                 return;
             }
         }
+        self.settle();
     }
 
     /// The session ends: the activity loses the top and pauses as finishing.
     pub(crate) fn finish(&mut self) -> io::Result<()> {
+        if self.state == State::Pausing
+            && let Some(done) = self.finish_paused()
+        {
+            self.window = None;
+            return done.map_err(|_| io::ErrorKind::BrokenPipe.into());
+        }
+        // The window goes once, after both Activities have their place.
+        if self.state == State::Pausing || (self.state == State::Resumed && self.in_between()) {
+            self.task.close = true;
+            return Ok(());
+        }
         if self.state != State::Resumed {
+            eprintln!(
+                "activity-authority: close asked while {:?}, {}",
+                self.state,
+                self.handoff.name()
+            );
             return Err(io::ErrorKind::InvalidInput.into());
         }
         self.window = None;
@@ -1060,6 +1089,16 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
         let Some((info, _)) = &self.start.settings else {
             return Err(unanswered("no settings provider"));
         };
+        if name == documents::AUTHORITY && user == 0 {
+            let mut info = info.clone();
+            info.authority = Some(name);
+            reply.i32(1);
+            info.write_to(reply);
+            push_binder(reply, offsets, documents::PROVIDER_NODE);
+            push_binder(reply, offsets, CONNECTION_NODE);
+            reply.i32(1).i32(0);
+            return Ok(());
+        }
         if info.authority.as_deref() != Some(name.as_str()) || user != 0 {
             return Err(unanswered(format!("provider {name} user {user}")));
         }
@@ -1280,6 +1319,10 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
                         self.finish_activity(call, &mut request)?;
                         reply.i32(1);
                     }
+                    FINISH_ACTIVITY_AFFINITY => {
+                        self.finish_affinity(call, &mut request)?;
+                        reply.i32(1);
+                    }
                     WILL_ACTIVITY_BE_VISIBLE => {
                         self.activity(&mut request)?;
                         finish(&request)?;
@@ -1362,9 +1405,13 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                 Err(error) => return Err(error),
             }
         }
-        if let Some(actions) = &mut self.start.actions
-            && let Some(index) = actions.selection()?
-        {
+        let choice = match &mut self.start.actions {
+            Some(actions) => actions.selection()?,
+            None => None,
+        };
+        if let Some(Choice::Document(path)) = choice {
+            self.document_chosen(path)?;
+        } else if let Some(Choice::Language(index)) = choice {
             let (token, tags) = self.picker.take().ok_or(io::ErrorKind::InvalidData)?;
             if index != u16::MAX
                 && self.state == State::Resumed
@@ -1456,6 +1503,13 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
         }
         if call.node >= DISPLAY_NODE && !matches!(call.node, USER_NODE | MOUNT_NODE) {
             if self.session_client(call) {
+                if matches!(call.node, documents::PROVIDER_NODE | documents::CURSOR_NODE) {
+                    return self.documents.answer(call);
+                }
+                if call.node == facades::URI_GRANTS_NODE && !matches!(call.code, PING | INTERFACE) {
+                    let package = &self.start.bind.package_name;
+                    return self.documents.answer_grants(call, package);
+                }
                 if call.node >= FIRST_FACADE_NODE
                     && let Some(facades) = &mut self.facades
                 {
@@ -1556,6 +1610,17 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
             eprintln!("activity-authority: PendingIntent not sent, no component receives it");
             return;
         }
+        if call.node == documents::PROVIDER_NODE {
+            let answered = if self.session_notification(call) {
+                self.documents.type_async(self.app, call)
+            } else {
+                Err(io::ErrorKind::PermissionDenied.into())
+            };
+            if let Err(error) = answered {
+                eprintln!("documents: unanswered oneway code={}: {error}", call.code);
+            }
+            return;
+        }
         if call.node >= FIRST_FACADE_NODE {
             if self.session_notification(call)
                 && let Some(facades) = &mut self.facades
@@ -1634,6 +1699,13 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                 .as_ref()
                 .map_or(STATUS_CODE, |f| f.reply_flags(node, code));
         }
+        if matches!(node, documents::PROVIDER_NODE | documents::CURSOR_NODE) {
+            return if Documents::known(node, code) {
+                0
+            } else {
+                STATUS_CODE
+            };
+        }
         if node == PACKAGE_NODE {
             return self
                 .start
@@ -1680,6 +1752,7 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                     | GET_CALLING_PACKAGE
                     | WILL_ACTIVITY_BE_VISIBLE
                     | FINISH_ACTIVITY
+                    | FINISH_ACTIVITY_AFFINITY
                     | SET_TASK_DESCRIPTION
                     | ACTIVITY_TOP_RESUMED_STATE_LOST
                     | ACTIVITY_PAUSED

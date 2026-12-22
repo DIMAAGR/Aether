@@ -1013,12 +1013,18 @@ impl Authority {
             )
         };
         let mut policy = self.policy.lock().map_err(|_| ErrorKind::Other)?;
-        if parcel.tube.is_some() || parcel.input_channel {
+        if parcel.tube.is_some() || parcel.input_channel || parcel.document {
             return Err(ErrorKind::PermissionDenied.into());
         }
         use crate::android::activity::authority::{
             ACTIVITY_MANAGER_NODE, PUBLISH_CONTENT_PROVIDERS,
         };
+        if parcel.withheld
+            && !(matches!(target.principal, FixturePrincipal::HostedActivity(_))
+                && node.binder >= crate::android::activity::authority::FIRST_FACADE_NODE)
+        {
+            return Err(ErrorKind::PermissionDenied.into());
+        }
         if matches!(target.principal, FixturePrincipal::HostedActivity(_))
             // Notification tokens and callbacks must originate at the
             // calling endpoint, before transfer turns both into handles.
@@ -1299,6 +1305,19 @@ impl Authority {
                         | FixturePrincipal::HomeProbe
                         | FixturePrincipal::VisualProbe(_)
                 ))
+        {
+            return Err(std::io::ErrorKind::PermissionDenied.into());
+        }
+        // Only the authority of the app hands over what the user chose, and
+        // only to that app.
+        if parcel.withheld {
+            return Err(std::io::ErrorKind::PermissionDenied.into());
+        }
+        if parcel.document
+            && (status_reply
+                || !allows_files
+                || !matches!(endpoint.principal, FixturePrincipal::HostedActivity(_))
+                || !activity_region_peers(caller.endpoint.principal, endpoint.principal))
         {
             return Err(std::io::ErrorKind::PermissionDenied.into());
         }

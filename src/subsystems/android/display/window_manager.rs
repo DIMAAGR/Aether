@@ -284,6 +284,10 @@ impl<'a, A: App> WindowManager<'a, A> {
         self.windows.waits()
     }
 
+    pub(super) fn covered_dialog(&self, layer: super::scene::LayerId) -> bool {
+        self.windows.covered_dialog(layer)
+    }
+
     pub(super) fn unannounced(&self) -> bool {
         self.windows.unannounced()
     }

@@ -198,6 +198,13 @@ fn resolve_temporary_directory() -> io::Result<std::path::PathBuf> {
     std::path::Path::new(std::ffi::OsStr::from_bytes(&path)).canonicalize()
 }
 
+/// Zeroed memory without a name, as far as a confined worker may create it.
+pub(crate) fn anonymous(length: u64) -> io::Result<File> {
+    let file = empty_backing()?;
+    file.set_len(length)?;
+    Ok(file)
+}
+
 /// A private empty object for views whose unpopulated pages must fault with SIGBUS.
 pub(crate) fn empty_backing() -> io::Result<File> {
     let mut path = temporary_directory()?.into_os_string().into_vec();

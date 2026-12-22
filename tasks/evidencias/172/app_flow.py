@@ -21,7 +21,7 @@ import sys
 import tempfile
 import time
 
-from idle import wait_idle
+from idle import window
 
 FATAL = re.compile(r"SIGABRT|Fatal signal|FATAL EXCEPTION|JNI DETECTED ERROR|Exception in thread|^Caused by:")
 REFUSED = re.compile(r"unanswered|refused|unknown node=|unknown code=")
@@ -31,9 +31,13 @@ parser.add_argument("apk", type=Path)
 parser.add_argument("script", type=Path)
 parser.add_argument("out", type=Path)
 parser.add_argument("--language")
+parser.add_argument("--open", type=Path, help="file that answers the open panel")
+parser.add_argument("--save", type=Path, help="file that answers the save panel")
+parser.add_argument("--again", type=Path, help="script of every launch after the first")
 parser.add_argument("--launches", type=int, default=1)
 parser.add_argument("--idle", type=float, default=20)
 parser.add_argument("--patience", type=float, default=1800, help="seconds to wait for an idle Mac")
+parser.add_argument("--hold", type=int, default=25, help="seconds the window may stay open")
 args = parser.parse_args()
 args.out.mkdir(parents=True, exist_ok=True)
 failed = False
@@ -47,16 +51,23 @@ with tempfile.TemporaryDirectory(prefix="aether-flow-") as tmp:
     env["AETHER_APP_SCRIPT"] = str(args.script.resolve())
     if args.language:
         env["AETHER_AUDIT_LANGUAGE"] = args.language
+    for name, path in (("OPEN", args.open), ("SAVE", args.save)):
+        if path:
+            env[f"AETHER_AUDIT_{name}"] = str(path.resolve())
     launch = attempts = 0
-    while launch < max(args.launches, 2 if args.language else 1):
-        wait_idle(args.idle, args.patience)
-        start = time.monotonic()
-        try:
-            done = subprocess.run([args.cli.resolve(), "run", app, "--regime", "quickcore", "-l", "--hold", "25"], env=env,
-                                  capture_output=True, text=True, errors="replace", timeout=55)
-            code, text = done.returncode, done.stdout + done.stderr
-        except subprocess.TimeoutExpired as error:
-            code, text = "timeout", (error.stdout or b"").decode(errors="replace")
+    while launch < max(args.launches, 2 if args.language or args.again else 1):
+        if launch and args.again:
+            env["AETHER_APP_SCRIPT"] = str(args.again.resolve())
+        with window(args.idle, args.patience):
+            start = time.monotonic()
+            try:
+                done = subprocess.run([args.cli.resolve(), "run", app, "--regime", "quickcore", "-l", "--hold", str(args.hold)], env=env,
+                                      capture_output=True, text=True, errors="replace", timeout=args.hold + 30)
+                code, text = done.returncode, done.stdout + done.stderr
+            except subprocess.TimeoutExpired as error:
+                code, text = "timeout", (error.stdout or b"").decode(errors="replace")
+        # The authorities of the session report here, not in the evidence folder.
+        (args.out / f"{launch}-cli.log").write_text(text)
         found = re.search(r"activity-[0-9a-f]{32}", text)
         logs = Path("target/differential") / found[0] if found else None
         lines, steps, shots = [], [], []
@@ -64,11 +75,26 @@ with tempfile.TemporaryDirectory(prefix="aether-flow-") as tmp:
             for name in ("activity-probe.stderr", "authority.stderr"):
                 if (logs / name).exists():
                     lines += (logs / name).read_text(errors="replace").splitlines()
-            preview = (logs / "preview.stdout").read_text(errors="replace").splitlines()
-            steps = [l for l in preview if l.startswith(("script", "locale", "web", "revoked"))]
+            # A launch that failed before its window has no presenter output.
+            preview = logs / "preview.stdout"
+            preview = preview.read_text(errors="replace").splitlines() if preview.exists() else []
+            steps = [l for l in preview if l.startswith(("script", "locale", "web", "revoked", "share", "document"))]
             for image in sorted(logs.glob("*-*.png")):
                 shots.append(f"{launch}-{image.name}")
                 shutil.copy(image, args.out / shots[-1])
+        # From an input at the session to the first frame drawn after it on screen.
+        queued, waiting, latency = {}, [], []
+        for stage, layer, value, ns in re.findall(r"timing (gesture|queued|receipt) layer=(\d+) \w+=(\d+) ns=(\d+)", text):
+            ns = int(ns)
+            if stage == "gesture":
+                waiting.append(ns)
+            elif stage == "queued":
+                queued[layer, value] = ns
+            elif (layer, value) in queued:
+                drawn = queued.pop((layer, value))
+                latency += [(ns - at) / 1e6 for at in waiting if at < drawn]
+                waiting = [at for at in waiting if at >= drawn]
+        latency.sort()
         complete = any(l.startswith("script complete ") for l in steps)
         if not complete and any("script failure=focus" in l for l in steps):
             attempts += 1
@@ -80,7 +106,8 @@ with tempfile.TemporaryDirectory(prefix="aether-flow-") as tmp:
         failed |= code != 0 or bool(fatal) or not complete
         print(json.dumps(dict(apk=args.apk.name, launch=launch, exit=code, complete=complete, seconds=round(time.monotonic() - start, 1),
                               evidence=logs and logs.name, fatal=fatal[:6],
-                              error=[l for l in text.splitlines() if l.startswith("run:")][-1:],
+                              error=[l for l in text.splitlines() if l.startswith("run:")][-1:] or (text.splitlines()[-4:] if code else []),
+                              input_ms={p: round(latency[min(len(latency) - 1, len(latency) * p // 100)], 1) for p in (50, 95)} | {"count": len(latency)} if latency else None,
                               refused=sorted({l.strip()[:220] for l in lines if REFUSED.search(l)})[:12],
                               steps=steps[-14:], snapshots=shots), indent=1, ensure_ascii=False))
         launch += 1

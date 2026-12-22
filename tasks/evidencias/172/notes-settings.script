@@ -1,0 +1,17 @@
+# Notes 13: the settings list dragged to its end, then back with the wheel. 1080x2400.
+wait 2500
+tap 1022 84
+wait 1000
+tap 800 967
+wait 2500
+drag 540 1800 540 800 20
+wait 1200
+snapshot dragged
+wheel 540 1500 -1000
+wait 900
+snapshot wheel
+wheel 540 1500 2500
+wait 900
+snapshot back
+wait 300
+close

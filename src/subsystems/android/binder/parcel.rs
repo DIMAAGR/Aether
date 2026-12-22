@@ -87,6 +87,11 @@ pub(crate) struct Parcel {
     // Private lifetime witness. Never flattened into an Android parcel.
     pub(crate) graphics_credit: Option<Arc<File>>,
     pub(crate) input_channel: bool,
+    /// A file of the host that the user chose, with the access of its open.
+    pub(crate) document: bool,
+    /// Bitmaps of the sender were left out. Only a facade, which does not
+    /// look at pixels, may receive the rest of the request.
+    pub(crate) withheld: bool,
     // Only the typed SurfaceFlinger stealReceiveChannel reply may hold a BitTube.
     pub(crate) tube: Option<[File; 2]>,
 }
@@ -211,6 +216,8 @@ impl Parcel {
             graphics_reader: None,
             graphics_credit: None,
             input_channel: false,
+            document: false,
+            withheld: false,
             tube: None,
         }
     }
@@ -286,6 +293,28 @@ impl Parcel {
 
     /// Before translation a local binder is exported by the sender.
     /// A forwarded handle could refer to a different domain.
+    /// Replace the descriptors that `chosen` accepts with zeros, so that they
+    /// are no object of the transaction any more. Every other object stays.
+    pub(crate) fn withhold(&mut self, mut chosen: impl FnMut(i32) -> bool) {
+        let Self { bytes, offsets, .. } = self;
+        let before = offsets.len();
+        offsets.retain(|&offset| {
+            let object = usize::try_from(offset)
+                .ok()
+                .and_then(|at| bytes.get_mut(at..at.checked_add(OBJECT_SIZE)?));
+            let Some(object) = object else {
+                return true;
+            };
+            let word = |at: usize| i32::from_le_bytes(object[at..at + 4].try_into().unwrap());
+            if word(0) as u32 != TYPE_FD || !chosen(word(8)) {
+                return true;
+            }
+            object.fill(0);
+            false
+        });
+        self.withheld |= offsets.len() != before;
+    }
+
     pub(super) fn exports_only_local_binders(&self) -> bool {
         self.offsets.iter().all(|&offset| self.local_export(offset))
     }
@@ -1026,6 +1055,18 @@ pub(super) fn read_parcel(mut stream: &UnixStream, flags: u32) -> io::Result<Par
             parcel.input_channel = true;
             Some(Arc::new(file))
         }
+        12 => {
+            let file = unix_rights::receive_marked_descriptor(stream.as_fd())?;
+            if !file.metadata()?.is_file() || parcel.file_offset()?.is_none() {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+            parcel.document = true;
+            Some(Arc::new(file))
+        }
+        13 if parcel.file_offset()?.is_none() => {
+            parcel.withheld = true;
+            None
+        }
         3 => {
             use std::os::unix::fs::FileTypeExt;
             parcel.check_tube()?;
@@ -1094,6 +1135,16 @@ pub(super) fn write_parcel(mut stream: impl Write, parcel: &Parcel) -> io::Resul
             return Err(io::ErrorKind::InvalidInput.into());
         }
         5
+    } else if parcel.document {
+        if parcel.file.is_none() || parcel.region.is_some() || parcel.tube.is_some() {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        12
+    } else if parcel.withheld {
+        if parcel.file.is_some() || parcel.region.is_some() || parcel.tube.is_some() {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        13
     } else if parcel.tube.is_some() {
         parcel.check_tube()?;
         3
@@ -1145,6 +1196,39 @@ pub(super) fn write_parcel(mut stream: impl Write, parcel: &Parcel) -> io::Resul
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_withheld_bitmap_leaves_no_object_behind() {
+        let object =
+            |kind: u32, value: u32| [kind, 0, value, 0, 0, 0].map(u32::to_le_bytes).concat();
+        let mut parcel = Parcel::new(
+            [
+                object(TYPE_BINDER, 7),
+                object(TYPE_FD, 4),
+                object(TYPE_FD, 5),
+                object(TYPE_FD, 4),
+            ]
+            .concat(),
+            vec![0, 24, 48, 72],
+        );
+        parcel.withhold(|fd| fd == 9);
+        assert!(!parcel.withheld && parcel.offsets.len() == 4);
+        parcel.withhold(|fd| fd == 4);
+        assert!(parcel.withheld);
+        assert_eq!(parcel.offsets, [0, 48]);
+        assert_eq!(parcel.bytes[24..48], [0; 24]);
+        assert_eq!(parcel.bytes[72..], [0; 24]);
+        assert_eq!(parcel.bytes[48..72], object(TYPE_FD, 5));
+        // Another descriptor cannot travel under the marker.
+        let (writer, reader) = UnixStream::pair().unwrap();
+        write_parcel(&writer, &parcel).unwrap();
+        assert!(read_parcel(&reader, 0).is_err());
+        parcel.withhold(|_| true);
+        let (writer, reader) = UnixStream::pair().unwrap();
+        write_parcel(&writer, &parcel).unwrap();
+        let received = read_parcel(&reader, 0).unwrap();
+        assert!(received.withheld && received.offsets == [0]);
+    }
 
     #[test]
     fn cancelled_readers_reuse_one_pipe_until_wake_or_close() {

@@ -799,9 +799,25 @@ pub(super) fn private_write(
     const MAX_WRITE: u64 = 1024 * 1024;
     let mut space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
     let mut files = FILES.lock().unwrap_or_else(|e| e.into_inner());
-    let Some(file) = files.resource(fd).filter(|f| f.private_regular()) else {
+    let document = files.writable_document(fd);
+    let Some(file) = files
+        .resource(fd)
+        .filter(|f| f.private_regular() || document.is_some())
+    else {
         return Ok(-EBADF);
     };
+    if let Some(document) = document {
+        if offset.is_some_and(|offset| offset > i64::MAX as u64) {
+            return Ok(-22);
+        }
+        let mut bytes = vec![0; count.min(MAX_WRITE) as usize];
+        if !bytes.is_empty()
+            && (!space.accessible(address, bytes.len(), false)? || !copy::read(address, &mut bytes))
+        {
+            return Ok(-EFAULT);
+        }
+        return write_document(&document, &bytes, offset);
+    }
     if offset.is_some() && !file.in_volume() {
         return Err(Pending("pwrite64 fora do volume de dados"));
     }
@@ -830,9 +846,45 @@ pub(super) fn private_write(
     Ok(written)
 }
 
+/// A document belongs to the user. The size is bounded by what a session
+/// may leave on the disk, not by the private storage of the app.
+const MAX_DOCUMENT: u64 = 1 << 30;
+
+fn write_document(file: &std::fs::File, bytes: &[u8], offset: Option<u64>) -> Result<i64, Pending> {
+    use std::{
+        io::{Seek, Write},
+        os::unix::fs::FileExt,
+    };
+    let failed = |error: std::io::Error| Ok(-crate::subsystems::linux::errno::of(&error));
+    let at = match offset {
+        Some(at) => at,
+        None => match (&*file).stream_position() {
+            Ok(at) => at,
+            Err(error) => return failed(error),
+        },
+    };
+    if at.saturating_add(bytes.len() as u64) > MAX_DOCUMENT {
+        return Ok(-27);
+    }
+    let written = match offset {
+        Some(at) => file.write_at(bytes, at),
+        None => (&*file).write(bytes),
+    };
+    written.map_or_else(failed, |n| Ok(n as i64))
+}
+
 pub(super) fn truncate(fd: i32, length: i64) -> Result<i64, Pending> {
     let mut space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
     let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(document) = files.writable_document(fd) {
+        return match u64::try_from(length) {
+            Ok(size) if size <= MAX_DOCUMENT => (document.set_len(size))
+                .map(|()| 0)
+                .map_err(|_| Pending("ftruncate de documento recusado pelo host")),
+            Ok(_) => Ok(-27),
+            Err(_) => Ok(-22),
+        };
+    }
     let result = files
         .volume_truncate(fd, length)
         .ok_or(Pending("ftruncate fora do volume de dados"))?;

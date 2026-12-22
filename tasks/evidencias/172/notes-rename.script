@@ -1,0 +1,24 @@
+# Notes 13: a second note, renamed. 1080x2400.
+wait 2500
+tap 540 1200
+wait 500
+type nota
+wait 600
+tap 783 84
+wait 1500
+type segunda
+wait 500
+tap 840 1536
+wait 2500
+tap 1022 84
+wait 1500
+tap 800 212
+wait 2000
+chord a
+wait 300
+type Renomeada é
+wait 500
+tap 840 1412
+wait 2000
+snapshot renamed
+close

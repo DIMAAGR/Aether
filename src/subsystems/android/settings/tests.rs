@@ -178,12 +178,19 @@ fn system_and_secure_answer_only_proven_initial_values() {
     let secure = label(&ask("GET_secure", "long_press_timeout", true));
     assert_ne!(system, secure);
     assert_eq!(system, label(&ask("GET_system", "time_12_24", true)));
-    // The identity, an unproven row, a key of another table and one the
-    // app cannot read are refused, never answered as null.
+    // Never written on a fresh user, and a name that another table owns.
+    for (method, name) in [
+        ("GET_system", "notification_sound"),
+        ("GET_secure", "time_12_24"),
+    ] {
+        let reply = ask(method, name, false);
+        assert_eq!(status(&reply), 0, "{name}");
+        assert_eq!(reply_entries(&reply.bytes).get("value"), Some(&-1));
+    }
+    // The identity, a write and a key the app cannot read are refused,
+    // never answered as null.
     for (method, name, expected) in [
         ("GET_secure", "android_id", DB_UNSUPPORTED_OPERATION),
-        ("GET_system", "notification_sound", DB_UNSUPPORTED_OPERATION),
-        ("GET_secure", "time_12_24", DB_UNSUPPORTED_OPERATION),
         ("PUT_system", "time_12_24", DB_UNSUPPORTED_OPERATION),
         (
             "GET_secure",
@@ -197,7 +204,7 @@ fn system_and_secure_answer_only_proven_initial_values() {
 
 #[cfg(feature = "keystore")]
 #[test]
-fn fresh_user_binds_defaults_and_refuses_unknown_global_values() {
+fn fresh_user_reads_the_provider_defaults_and_unset_names() {
     let mut owner = SettingsAuthority::new(Store::fresh_global(), Box::new(caller));
     for (request, objects, expected) in exchanges() {
         let reply = owner.answer(&call(CALL, UID, &request, &objects));
@@ -206,10 +213,21 @@ fn fresh_user_binds_defaults_and_refuses_unknown_global_values() {
         masked[204..212].copy_from_slice(&reply.bytes[204..212]);
         assert_eq!(reply.bytes, masked);
     }
+    // The caller names a key that differs between boots.
     assert_eq!(
-        status(&get(&mut owner, UID, "unmodelled", false)),
+        status(&get(&mut owner, UID, "boot_count", false)),
         DB_UNSUPPORTED_OPERATION
     );
+    assert_eq!(status(&get(&mut owner, UID, "never_written", false)), 0);
+    let read = |store: &Store, name: &str| store.get(name).map(String::from_utf16_lossy);
+    let global = Store::fresh_global();
+    assert_eq!(read(&global, "device_provisioned").as_deref(), Some("1"));
+    assert_eq!(
+        read(&global, "clockwork_sysui_package").as_deref(),
+        Some("")
+    );
+    assert_eq!(read(&global, "zen_duration"), None);
+    assert!(!Store::fresh_secure().covers("android_id"));
     let wal = "sqlite_compatibility_wal_flags";
     assert!(owner.can_observe_global(UID, wal));
     assert!(owner.global.get(wal).is_none());
@@ -217,7 +235,7 @@ fn fresh_user_binds_defaults_and_refuses_unknown_global_values() {
     assert_eq!(status(&reply), 0);
     assert!(reply.file.is_some());
     assert!(owner.can_observe_global(UID, "animator_duration_scale"));
-    assert!(!owner.can_observe_global(UID, "unmodelled"));
+    assert!(!owner.can_observe_global(UID, "boot_count"));
     assert!(owner.global.get("animator_duration_scale").is_none());
     assert_eq!(owner.animator_duration_scale().unwrap(), 1.0);
     assert_eq!(

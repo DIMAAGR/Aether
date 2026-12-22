@@ -1,0 +1,20 @@
+# Notes 13: the Mac app hidden with the text and with the menu open. 1080x2400.
+wait 2500
+tap 540 1200
+wait 500
+type antes
+wait 600
+blur 1500
+type +depois
+wait 600
+snapshot focus
+tap 1022 84
+wait 1200
+blur 1000
+snapshot menu
+tap 200 1200
+wait 800
+type fim
+wait 500
+snapshot end
+close

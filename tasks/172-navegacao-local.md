@@ -271,6 +271,161 @@ Regressão com o binário anterior às duas correções: Calculator++, Markor, U
 
 Pendências vistas: serviços `textservices`, `shortcut`, `netstats`, `usb`, `fingerprint` e `locale` ausentes, armazenamento compartilhado no File Manager e provedor de mídia no Gallery. OpenCalculator depende do módulo `com.android.sdkext` no boot classpath. Converter NOW e McSweepy usam 20 funções EGL e cerca de 120 GLES em uma janela, além de `libandroid` e `libjnigraphics`. O [ADR 058](../docs/decisions/decisoes.md#adr-058--consulta-do-display-egl-pelo-pré-carregamento-da-activity) só admite consultas, então essa ponte gráfica pede decisão e lote próprios.
 
+### Lote 6 · janelas sem foco sobre a principal
+
+Leitura do r1 fixado e da sessão activity-f2af0e13458d0970cac24fd0f2c7922f. `Editor.HandleView` abre um `PopupWindow` do tipo 1002 (SUB_PANEL), gravidade `TOP \| START`, `WRAP_CONTENT` e flags `0x41800208`, com NOT_FOCUSABLE. A sessão hoje trata toda subjanela como modal.
+
+| Contrato | Hoje | Esperado (r1) | Dono |
+| --- | --- | --- | --- |
+| Admissão | recusada, derruba o app | subjanela com NOT_FOCUSABLE aceita sobre a base do mesmo processo, várias ao mesmo tempo, dentro do limite da sessão | `display/window_session.rs`, `window_session/dialog.rs` |
+| Foco | a subjanela toma o foco | a base mantém o foco e o teclado | `display/window_session.rs`, `window_focus.rs` |
+| Posição | fixa depois de exibida | muda a cada `relayout`, inclusive parcialmente fora da base | `display/window_session.rs`, `scene.rs` |
+| Toque | a subjanela recebe tudo | recebe o gesto iniciado dentro dela. O restante vai para a base | `display/surface_flinger/presentation.rs` |
+| Apresentação | uma camada modal | etapa 1, uma camada sem escurecimento. Etapa 2, dois marcadores e a barra de seleção juntos | `surface_flinger/presentation/panel.rs`, `platforms/macos/android_window.swift` |
+
+Controles negativos: token de outra sessão ou de outro processo, subjanela sem base exibida, janela com NOT_FOCUSABLE que pede teclado, flags fora do perfil, excesso de janelas, base retirada com subjanela aberta e gesto que começa fora e entra no marcador.
+
+A leitura da janela do Mac mostrou três lacunas de entrada que a bateria de Perfect exige. Entram no mesmo lote:
+
+| Contrato | Hoje | Esperado | Dono |
+| --- | --- | --- | --- |
+| Acentos | caractere fora do ASCII descartado | tecla morta do layout do Mac resolvida na janela e enviada como tecla morta do `Virtual.kcm` (`Alt+e`, `Alt+i`, `Alt+n`, `Alt+u`, `Alt+crase`, `Alt+c`), seguida da letra | `platforms/macos/android_window.swift`, `surface_flinger/presentation.rs` |
+| Tecla mantida | só o primeiro toque | `ACTION_DOWN` com `repeatCount` crescente, mesmo `downTime` e `FLAG_LONG_PRESS` na primeira repetição | idem, `presentation/input.rs` |
+| Rolagem | roda e trackpad ignorados | `ACTION_SCROLL` de mouse com `AXIS_VSCROLL` e `AXIS_HSCROLL`, 64 dp por passo | idem |
+
+Controles negativos da entrada: acento pelo despachante remoto, `Alt` com letra sem tecla morta, repetição sem tecla pressionada, rolagem sem distância e rolagem com bits reservados.
+
+Prova: Notes com texto salvo, toque no campo, digitação, arraste do marcador, seleção, copiar e colar, fechar e reabrir. Repetir menu e diálogo do lote 3.
+
+### Resultado do lote 6 · build 110
+
+Tocar em texto salvo não derruba mais o app. No Notes, em sessões gráficas roteirizadas e conferidas em imagem: digitação com acentos, texto preservado entre aberturas, marcador do cursor, seleção com dois marcadores e barra de ações, copiar, recortar, colar, tecla de apagar mantida e rolagem por arraste e por roda na tela de ajustes.
+
+| Prova no binário final | Evidência |
+| --- | --- |
+| `text-edit.script` | activity-85e683cbd7db08e41e8eb59f2b47c358 |
+| `clipboard.script` | activity-05b7033e2792b20b0968b445315f3541 |
+| `notes-settings.script` | activity-caeed3adebbd9cb67a4d9139996a6c88 |
+| CalcYou e Unitto, primeira tela | activity-38bb572f659726d2a229f17247753766 e activity-f4e6f5e19a54002f920d98c320f6d6b0 |
+
+Contratos que a prova acrescentou ao plano:
+
+- **Área de transferência.** Copiar era recusado e colar respondia vazio. O clipe agora vive na memória da sessão, sem chegar ao clipboard do Mac, com descrição, limpeza e ouvintes. Clipe com objeto Binder, ícone ou rótulo com estilo é recusado. O r1 apaga o clipe após um prazo, e a sessão ainda não.
+- **Roda.** O r1 procura a view sob um evento de mouse pela posição do cursor. Sem ela, nenhuma view recebia a rolagem. O pedido de ícone do ponteiro que vem em seguida é respondido como não aplicado.
+- **Tabelas de ajustes.** Uma chave não modelada derrubava o toque longo. As tabelas de usuário novo do r1, colhidas das sessões SystemServer, agora são lidas inteiras de `r1-settings-fresh.tsv`.
+
+Suíte 949/949 e 22 ignorados (`run-20261222-000614.27svCwhB`), Clippy `000548.SyKSQ7f5` e `000548.sYtYWNm0`. Uma execução anterior da suíte (`000548.alOEE2ch`) reprovou `visual_own_priority_does_not_grant_a_child_or_peer`. O teste exige prioridade normal, e o zsh rebaixa trabalhos em segundo plano. Com `nice -n 5` a falha se repete.
+
+Antes dos dois ajustes da roda, Currencies, Calculator++, Unit Converter Ultimate, Gallery, Calendar e File Manager abriram com saída 0. Não foram repetidos no binário final. Counter, Híbrido, SystemServer e M00 não repetidos.
+
+**Falha aberta.** Arrastar um marcador derruba o app (activity-f961af405d19d07351af2ceba7dd463d). A lupa do editor cria duas superfícies filhas da janela e um renderizador do HWUI, que exige GLES. O roteiro `handle-drag.script` reproduz. Depende da ponte EGL e GLES da AET-183 e das superfícies filhas de apps, abaixo.
+
+Sem prova: tecla morta no teclado físico. Os acentos vieram de eventos roteirizados.
+
 ## Evidência para aceite
 
 Vincular os casos por pacote, versão, regime e operação no [catálogo](154-catalogo-de-compatibilidade.md). Registrar a primeira divergência, os controles negativos e a medição antes e depois. Aplicar os [critérios comuns](../docs/roadmap/decomposicao-169.md#critérios-comuns) no lote de M07. A prova desta tarefa cobre somente seus contratos.
+
+## Lote 7 · pedidos ao Mac e pilha de telas · build 111
+
+Levantamento de 22/12/2026 com o build 110, um roteiro por fluxo. As quedas se agrupam por contrato, não por app.
+
+| Causa | Onde aparece | Contrato do r1 | Mudança |
+| --- | --- | --- | --- |
+| `finishActivity` recusado fora da visita já parada | Calculator++ ao confirmar a saída do assistente | `ActivityClientController.finishActivity` aceita qualquer Activity viva. A ausente responde `true` | Encerrar a raiz pede o fechamento da janela. Encerrar uma Activity coberta a destrói sem mexer na do topo, e o resultado vai para quem a abriu |
+| `startActivity` recusado durante uma transição | Markor ao terminar a introdução | `ActivityStarter` aceita durante qualquer transição | Fila ordenada, aplicada quando a janela do topo desenha e a coberta para |
+| Intent implícito vira `SecurityException` | Notes em Share, Open file e Export as file | `START_INTENT_NOT_RESOLVED` (-91) vira `ActivityNotFoundException`, que os apps tratam | -91 para o que a sessão não atende e -92 para componente ausente |
+| Compartilhar texto | Notes | Seletor do sistema | Seletor nativo do Mac, só texto, só depois de um clique |
+| Abrir e salvar documento | Notes, Calendar, Markor | DocumentsUI e provedor de documentos | Painéis nativos do Mac. O app recebe uma URI opaca e só alcança o arquivo escolhido |
+| Serviço `shortcut` ausente | Notes em Create shortcut | `isRequestPinItemSupported` devolve `false` sem launcher compatível | Fachada sem suporte a fixar e com listas vazias |
+| Menu com formato opaco recusado | Currencies | `WindowStateAnimator` dá superfície translúcida a toda janela acelerada | Aceitar `OPAQUE` quando a janela é acelerada |
+
+Controles negativos: token desconhecido, segundo encerramento, painel cancelado, URI não emitida, escrita em documento aberto só para leitura, pedido sem clique recente e texto acima do limite. Em auditoria nenhum painel nem outro app do Mac abre: a resposta vem do roteiro.
+
+Fora do lote: `print` (o Notes imprime por WebView, que não existe na sessão), compartilhar arquivo e a lupa (AET-183).
+
+### Resultado do lote 7 · build 111
+
+| Prova no Notes, Markor e Calculator++ | Evidência |
+| --- | --- |
+| Compartilhar texto (`notes-share.script`) | activity-4036ffb7069074e9f4fc0cf0404040d2 |
+| Importar arquivo com acentos (`notes-import.script`) | activity-9bf875003bb65654cdef123acd0618fa |
+| Exportar nota (`notes-export.script`) | activity-a8aeec898e4121110bfa80b819c7a685 |
+| Nota vinculada ao arquivo, editada, e editada de novo após reabrir (`notes-link.script`, `notes-link-again.script`) | activity-ef61583f6f2ceadf6b404571322e2755 e activity-80c2d9e7928209901b07649a8aedd30d |
+| Painel cancelado | activity-3268b7ac60c7af72b9250bc3dfc7998c |
+| Create shortcut sem launcher | activity-c19d0d0e633a45afa6b9451994e4915b |
+| Assistente do Calculator++ e conta (`calculatorpp-setup.script`) | activity-ceccbd862bbee59f1f3d22747c5082e9 |
+| Menu do Currencies | activity-5fbf9d025ac3752423c4e614ddfc5962 |
+| Diálogos do Markor (`markor-dialogs.script`) | activity-a5287dd04683c82e79aeef156b3b277c |
+
+Contratos que a prova acrescentou ao plano:
+
+- **Pilha de diálogos.** Diálogo sobre diálogo, sobre menu e sobre tela coberta. Diálogo aberto entre o desenho e a exibição da base espera. Os quadros de um diálogo escondido são devolvidos, o que antes travava o app. O foco volta para quem está logo abaixo.
+- **Bitmap do app.** O sandbox do Mac nega `shm_open` ao app, e a cópia de um ícone derrubava o processo dentro da `libhwui`. A região criada pelo app agora usa o arquivo anônimo que o sandbox já permitia. Nenhuma permissão nova. Ao chegar a uma fachada, a memória do bitmap é retida e só o resto do pedido passa. Outro destino continua negado.
+- **Tipo resolvido.** `startActivity` leva o tipo do próprio Intent. Exigir vazio recusava abrir e salvar.
+- **Permissão persistida.** `uri_grants` guarda por pacote o que o app pediu para manter. O registro fica fora dos dados do Android, e o app nunca vê o caminho do Mac.
+
+Controles negativos em teste: escrita com permissão só de leitura, URI não emitida, modo inválido, nome trocado por link simbólico, registro danificado, permissão de outro pacote, resposta malformada do painel, segundo painel, texto acima do limite, intent com destino, arquivo ou estilo.
+
+Suíte 1054 aprovados, nenhuma falha e 24 ignorados (`run-20261222-011252.bDadcmhU`). Clippy `011720.h2av17m3` e `011720.fTOe9dS7`. Counter, Híbrido, SystemServer e M00 não repetidos.
+
+Sem prova: os painéis nativos e o seletor de compartilhamento abertos por uma pessoa. Em auditoria a resposta vem do roteiro. Digitar rápido na busca do Notes levou letras para a nota. Falta comparar com o Android de referência.
+
+## Lote 8 · tamanho da janela e bateria do Notes · build 112
+
+| Falha vista | Causa | Mudança |
+| --- | --- | --- |
+| Redimensionar com menu ou diálogo aberto travava a janela | O compositor descartava o pedido em silêncio | O tamanho passa a ser da janela do Mac. O compositor guarda o último e o aplica quando não há diálogo nem gesto |
+| Abrir outra tela com a janela menor encerrava a sessão | O Mac só aceitava quadro do tamanho pedido, e a tela nova nasce inteira | Cada Activity recebe o tamanho da janela depois do primeiro quadro |
+| Voltar a uma tela já redimensionada derrubava o app | O relayout recusava o tamanho que a janela já tinha, pois a superfície é renovada na volta | A janela que retorna mantém o tamanho, e o primeiro quadro dela pode ser menor que a tela |
+| Abrir outra tela logo após o pedido travava a troca | A troca esperava um quadro que um app pausado não desenha | O pedido pendente não segura mais a troca |
+| Segundo item do checklist congelava o diálogo | A fila de quadros exigia o tamanho antigo do diálogo | Diálogo muda de tamanho. O painel continua limitando os bytes de cada quadro |
+
+A entrada do convidado agora escolhe a Activity em `ON_RESUME`, e não a única viva. O arquivo novo é `visual-worker-v4`. As versões instaladas seguem com o anterior.
+
+**Limite.** Com menu ou diálogo aberto, o tamanho novo só chega ao app quando ele fecha. O r1 reposiciona as janelas ao vivo.
+
+### Bateria do Notes
+
+| Item | Resultado | Evidência |
+| --- | --- | --- |
+| Menu aberto, redimensionar, Settings e volta | Passou | activity-800222c4d2c977dc33ad18d6f908299e |
+| Settings redimensionada duas vezes e volta | Passou | activity-69bf34599bd034c023ee008094d719c2 |
+| Checklist com dois itens, um marcado, e reabertura | Passou | activity-6a9a8b5c945c9a04352ae277290e8fec e activity-0f1175866d4450ab692deb2991657ef8 |
+| Tema escuro salvo e reaberto | Passou | activity-7a56a43bb59a2a63213c4b5b634d1086 e activity-44e67227abf5dd7b1ef626231818177b |
+| PIN criado e nota aberta com ele após reabrir | Passou | activity-4a67b931faa22668deb1245c1111577f e activity-be0c2a92b73035c51a38798d514499c4 |
+| Renomear com acento e reabrir | Passou | activity-2f2148fc459b8aa6a0ca71c179fb6339 e activity-7dffac6363d3879da94c05a0cd9e56be |
+| Idioma pt-BR e reabertura | Passou | activity-a6825dc1e67a8ff6a3d7e648185f0310 e activity-0cb8502e5549b8ed3c513cfe693f20b4 |
+| Perda de foco, com texto e com menu | Passou | activity-e4ca620babbf0328df1c7953a05b7969 |
+| Imprimir | **Não atendido**, exige WebView | |
+| Lupa ao arrastar o marcador | **Não atendido**, depende da AET-183 | |
+
+Medidas no binário de auditoria, com o Mac usando swap: abertura mediana de 3,00 s em três execuções, pico de 243 MiB e repouso de 204 MiB (medianas). Da entrada ao quadro na tela, 45,6 ms (p50) e 47,9 ms (p95) em 36 eventos, com texto digitado em rajada pelo roteiro.
+
+O Notes não é Perfect enquanto imprimir e a lupa faltarem.
+
+Counter redimensionado nos três regimes com saída 0: SystemServer activity-7c04fd64bc1542d4dcbba85bc661cec0, Híbrido activity-cada9ed07d7a76d03af59e84bbd41ecf, QuickCore activity-c0b625e7b2500a56fb5be8757f8b47be. Diálogos do Markor repetidos (activity-6307d9b610d079cb29a0e27247f11ef4). Suíte 1055 aprovados, nenhuma falha e 24 ignorados (`run-20261222-015337.novYsecn`). Clippy dos dois perfis limpo. M00 não repetida.
+
+## Lote 9 · apps que não abriam e baterias seguintes · build 113
+
+| Falha vista | Causa | Mudança |
+| --- | --- | --- |
+| OpenCalculator encerrava ao abrir | `SdkExtensions` fora do boot classpath | Módulo `com.android.sdkext` da imagem de referência, só para o app |
+| Fossify Clock sem regiões de fuso | Os quatro arquivos do ICU iam só para o SystemServer | Publicados também ao app |
+| Fossify Clock sem `libmedia_jni.so` | Biblioteca restrita ao SystemServer canônico | Fechamento original publicado ao app. Tocar som continua no M08 |
+| Currencies encerrava ao fechar o menu | O menu perde foco e toque enquanto some, e a mudança era recusada | A janela fica inerte até ser removida |
+| Currencies acusava falta da permissão INTERNET | Nenhum app recebia o grupo `inet` | O grupo segue a permissão. O resolvedor da sessão responde que não há rede. Nenhum tráfego sai do Mac |
+
+Evidências: Fossify Clock activity-6e64135a1250eb2d0f4cc74e27bce716, OpenCalculator activity-51e3e4430b88619780141c0e1a3aa079, menu do Currencies activity-7f7d03eab4a53870a00241db73838dd8 e aviso sem rede activity-9bed67f16aa71dc4350acd16fc8c4cf9.
+
+**Pendente no lote.** A versão ainda não subiu para 113 e nenhuma bateria destes apps está completa.
+
+| App | O que falta | Evidência |
+| --- | --- | --- |
+| Unitto | O conversor encerra em `NetworkCallback was not registered`, pois o ConnectivityManager do app não registra o callback | activity do roteiro un3 |
+| Fossify Clock | Novo alarme e novo temporizador encerram a sessão. Antes do fim, o log repete a espera por `media.audio_flinger`. Causa não confirmada | activity-ee849bf3b3be3289cc98fb16a10b874c e activity-f845bba0ec19ef81e2d61891f3860dae |
+| Fossify Clock | O cronômetro pede a permissão de notificações (AET-182, em outra branch) | activity-5e2c9d2e1af3a792a3b9b284bbb7179a |
+| Currencies | Sem taxas guardadas não há conversão a conferir. Rede é do M11 | activity-9bed67f16aa71dc4350acd16fc8c4cf9 |
+| Music Player | `queryIntentServices` (código 34) sem resposta para o próprio pacote | |
+
+Suíte 1056 aprovados, nenhuma falha e 24 ignorados (`run-20261222-021443.UhOs3YFm`). Clippy com `keystore` limpo. O perfil `counter-audit` compila, sem Clippy neste lote. M00 não repetida.

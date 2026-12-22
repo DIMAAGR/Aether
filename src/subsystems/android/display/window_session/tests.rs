@@ -1018,7 +1018,87 @@ fn attached_dropdown_uses_the_resized_base_frame() {
 }
 
 #[test]
-fn activity_transfer_waits_for_logical_dropdown_removal_and_retains_the_base() {
+fn a_resized_activity_returns_with_its_size() {
+    let app = Recorder::default();
+    let mut b = Bench::new(&app);
+    b.sessions.processes.clear();
+    let mut process = counter();
+    process.activity_token = Binder::Handle(17);
+    process.factor = 1.;
+    b.sessions.admit(process).unwrap();
+    let main = |id| translated(id, Some(17));
+    let sized = |id, height: i32| {
+        let (mut bytes, objects) = main(id);
+        let attrs = objects[0] as usize + 28 + 4;
+        let requested = bytes.len() - 24;
+        for (at, value) in [
+            (attrs, 1080),
+            (attrs + 4, height),
+            (attrs + 36, 0x33),
+            (requested, 1080),
+            (requested + 4, height),
+        ] {
+            bytes[at..at + 4].copy_from_slice(&value.to_le_bytes());
+        }
+        if id == "70" {
+            let seq = bytes.len() - 8;
+            bytes[seq..seq + 4].copy_from_slice(&3i32.to_le_bytes());
+        }
+        (bytes, objects)
+    };
+    let switch = |b: &mut Bench<'_>, from, to, returning| {
+        b.sessions.switch_activity(
+            from,
+            to,
+            returning,
+            &mut Compositor {
+                presented_base: b.windows.scene().latched,
+                windows: &mut b.windows,
+                display: display(),
+                next_node: &mut b.next_node,
+            },
+        )
+    };
+    let base_channel = b.call(ADD_TO_DISPLAY_AS_USER, &main("54"));
+    assert_eq!(exception(&base_channel), 0);
+    // A first layout cannot choose its size.
+    assert_eq!(
+        exception(&b.call(RELAYOUT, &sized("61", 1640))),
+        EX_UNSUPPORTED_OPERATION
+    );
+    assert_eq!(exception(&b.call(RELAYOUT, &main("61"))), 0);
+    assert_eq!(b.call(FINISH_DRAWING, &main("64")).drawn, Some(PID));
+    let base = b.sessions.windows[0].app.surface;
+    b.windows.latch(base, display()).unwrap();
+    b.presented = true;
+    switch(&mut b, 17, 18, false).unwrap();
+    // The size was asked for before the pause and arrives after it.
+    b.call(RELAYOUT_ASYNC, &sized("70", 1640));
+    let covered = b.sessions.windows[0].layout.unwrap();
+    assert_eq!(covered.extent, [1080, 2400]);
+
+    let child = |id| translate(line(id, "request"), Some(18), |_| WINDOW + 1);
+    let child_channel = b.call(ADD_TO_DISPLAY_AS_USER, &child("54"));
+    assert_eq!(exception(&child_channel), 0);
+    assert_eq!(exception(&b.call(RELAYOUT, &child("61"))), 0);
+    assert_eq!(b.call(FINISH_DRAWING, &child("64")).drawn, Some(PID));
+    let top = b.sessions.windows[1].app.surface;
+    b.windows.latch(top, display()).unwrap();
+    switch(&mut b, 18, 17, true).unwrap();
+    assert_eq!(
+        exception(&b.call(RELAYOUT, &sized("61", 2410))),
+        EX_UNSUPPORTED_OPERATION
+    );
+    assert_eq!(exception(&b.call(RELAYOUT, &sized("61", 1640))), 0);
+    let layout = b.sessions.windows[0].layout.unwrap();
+    assert_eq!(layout.extent, [1080, 1640]);
+    assert_eq!(layout.frame, whole([1080, 1640]));
+    assert_eq!(b.call(FINISH_DRAWING, &main("64")).drawn, Some(PID));
+    b.sessions.revoke_all(&mut b.windows);
+}
+
+#[test]
+fn a_covered_activity_hides_its_menu_and_recovers_it() {
     let app = Recorder::default();
     let mut b = Bench::new(&app);
     b.sessions.processes.clear();
@@ -1054,14 +1134,26 @@ fn activity_transfer_waits_for_logical_dropdown_removal_and_retains_the_base() {
     let layer = b.sessions.windows[1].app.surface;
     b.call(FINISH_DRAWING, &modal_request("64"));
     assert!(b.windows.scene().may_submit(layer, UID, PID));
-    assert_eq!(
-        switch(&mut b, 17, 18, false).unwrap_err().kind(),
-        io::ErrorKind::ResourceBusy
+    // The presenter still shows the menu: it is hidden first, and the
+    // caller asks again.
+    let blocked = b.sessions.switch_activity(
+        17,
+        18,
+        false,
+        &mut Compositor {
+            presented_base: None,
+            windows: &mut b.windows,
+            display: display(),
+            next_node: &mut b.next_node,
+        },
     );
+    assert_eq!(blocked.unwrap_err().kind(), io::ErrorKind::ResourceBusy);
     assert_eq!(b.sessions.processes[0].activity_token, Binder::Handle(17));
-    assert_eq!(exception(&b.call(REMOVE, &modal_request("80"))), 0);
-    assert!(!b.windows.scene().may_submit(layer, UID, PID));
-    assert!(b.windows.permits_input(&b.windows.scene().windows[0]));
+    assert!(b.sessions.covered_dialog(layer));
+    let scene = b.windows.scene();
+    let main_window = scene.windows.iter().find(|w| w.layer == base).unwrap();
+    assert!(scene.dialogs(main_window).is_empty());
+    assert!(b.windows.permits_input(main_window));
     switch(&mut b, 17, 18, false).unwrap();
     assert!(
         b.windows
@@ -1076,7 +1168,7 @@ fn activity_transfer_waits_for_logical_dropdown_removal_and_retains_the_base() {
     assert_eq!(exception(&child_channel), 0);
     assert_eq!(exception(&b.call(RELAYOUT, &child("61"))), 0);
     assert_eq!(b.call(FINISH_DRAWING, &child("64")).drawn, Some(PID));
-    let top = b.sessions.windows[1].app.surface;
+    let top = b.sessions.windows[2].app.surface;
     b.windows.latch(top, display()).unwrap();
     switch(&mut b, 18, 17, true).unwrap();
     assert_eq!(exception(&b.call(RELAYOUT, &main("61"))), 0);
@@ -1086,8 +1178,23 @@ fn activity_transfer_waits_for_logical_dropdown_removal_and_retains_the_base() {
     assert_ne!(b.sessions.windows[0].app.surface, base);
     assert_eq!(b.sessions.processes[0].activity_token, Binder::Handle(17));
     assert_eq!(exception(&b.call(REMOVE, &child("80"))), 0);
-    assert_eq!(b.sessions.windows.len(), 1);
-    assert!(b.windows.permits_input(&b.windows.scene().windows[0]));
+    // The menu comes back over the renewed base, with the focus.
+    let base = b.sessions.windows[0].app.surface;
+    b.windows.latch(base, display()).unwrap();
+    assert_eq!(b.sessions.windows.len(), 2);
+    assert!(!b.sessions.covered_dialog(layer));
+    assert_eq!(b.sessions.windows[1].dialog.unwrap().base, base);
+    assert_eq!(exception(&b.call(RELAYOUT, &dropdown("61", WINDOW))), 0);
+    b.call(FINISH_DRAWING, &modal_request("64"));
+    let permitted = |b: &Bench<'_>| -> Vec<_> {
+        (b.windows.scene().windows.iter())
+            .filter(|w| b.windows.permits_input(w))
+            .map(|w| w.layer)
+            .collect()
+    };
+    assert_eq!(permitted(&b), [b.sessions.windows[1].app.surface]);
+    assert_eq!(exception(&b.call(REMOVE, &modal_request("80"))), 0);
+    assert_eq!(permitted(&b), [base]);
     b.sessions.revoke_all(&mut b.windows);
 }
 
@@ -1172,7 +1279,11 @@ fn anchored_geometry_limits_the_frame_and_offsets_the_shadow() {
     assert_eq!(g.buffer_size, [557, 336]);
     assert_eq!(g.surface_origin, [518, 104]);
     assert_eq!(g.dim, 0.);
-    for flag in [0x8, 0x10, 0x20, 0x2000, 0x4000] {
+    // Without focus it is an overlay, which has its own geometry.
+    a.flags |= 0x8;
+    assert!(dialog::is_overlay(&a) && dialog::supported(&a));
+    a.flags &= !0x8;
+    for flag in [0x10, 0x20, 0x2000, 0x4000] {
         a.flags |= flag;
         assert!(!dialog::supported(&a));
         a.flags &= !flag;
@@ -1192,16 +1303,21 @@ fn a_dialog_only_borrows_focus_from_its_latched_activity() {
         bench.call(RELAYOUT, &received("61"));
         assert_eq!(bench.call(FINISH_DRAWING, &received("64")).drawn, Some(PID));
         let add = modal_request("54");
-        assert_eq!(
-            exception(&bench.call(ADD_TO_DISPLAY_AS_USER, &add)),
-            EX_UNSUPPORTED_OPERATION
-        );
         let base = bench.sessions.windows[0].app.surface;
-        bench.windows.latch(base, display()).unwrap();
-        assert_eq!(
-            exception(&bench.call(ADD_TO_DISPLAY_AS_USER, &add)),
-            EX_UNSUPPORTED_OPERATION
-        );
+        // Drawn, then latched, but not on screen: a dialog waits.
+        for latched in [false, true] {
+            if latched {
+                bench.windows.latch(base, display()).unwrap();
+            }
+            let early = bench.call(ADD_TO_DISPLAY_AS_USER, &add);
+            assert_eq!(exception(&early), 0);
+            assert_eq!(exception(&bench.call(RELAYOUT, &modal_request("61"))), 0);
+            bench.call(FINISH_DRAWING, &modal_request("64"));
+            assert!(bench.sessions.waits() && !bench.reveal());
+            assert_eq!(bench.windows.scene().windows.len(), 1);
+            assert!(!bench.sessions.windows[1].shown);
+            assert_eq!(exception(&bench.call(REMOVE, &modal_request("80"))), 0);
+        }
         bench.presented = true;
         let mut modal = bench.call(ADD_TO_DISPLAY_AS_USER, &add);
         assert_eq!(exception(&modal), 0, "{:?}", modal.parcel.bytes);
@@ -1310,7 +1426,7 @@ fn a_dialog_that_precedes_its_base_appears_only_above_it() {
 }
 
 #[test]
-fn a_dialog_opened_by_a_menu_waits_for_the_menu_to_close() {
+fn a_dialog_opened_by_a_menu_goes_above_it() {
     let app = Recorder::default();
     let mut bench = Bench::new(&app);
     bench.sessions.processes[0].factor = 1.;
@@ -1329,7 +1445,7 @@ fn a_dialog_opened_by_a_menu_waits_for_the_menu_to_close() {
     assert_eq!(exception(&popup), 0, "{:?}", popup.parcel.bytes);
     let dialog = bench.call(ADD_TO_DISPLAY_AS_USER, &modal_request("54"));
     assert_eq!(exception(&dialog), 0, "{:?}", dialog.parcel.bytes);
-    // One waiting dialog, never a stack that the user cannot see.
+    // The same window cannot be added twice.
     assert_ne!(
         exception(&bench.call(ADD_TO_DISPLAY_AS_USER, &modal_request("54"))),
         0
@@ -1340,15 +1456,26 @@ fn a_dialog_opened_by_a_menu_waits_for_the_menu_to_close() {
     bench.call(FINISH_DRAWING, &menu(modal_request("64")));
     assert_eq!(exception(&bench.call(RELAYOUT, &modal_request("61"))), 0);
     bench.call(FINISH_DRAWING, &modal_request("64"));
-    assert!(bench.sessions.waits() && !bench.reveal());
-    assert_eq!(bench.windows.scene().windows.len(), 2);
-    // Its removal gives the base its focus back, and the dialog appears.
+    assert!(!bench.sessions.waits());
+    let top = |bench: &Bench<'_>| {
+        let scene = bench.windows.scene();
+        let base = scene.windows.last().unwrap();
+        let stack = scene.dialogs(base);
+        let (top, _) = stack[0];
+        assert!(bench.windows.permits_input(top));
+        for (below, _) in &stack[1..] {
+            assert!(!bench.windows.permits_input(below));
+        }
+        assert!(!bench.windows.permits_input(base));
+        (top.layer, stack.len())
+    };
+    let [popup, dialog] = [1, 2].map(|at| bench.sessions.windows[at].app.surface);
+    assert_eq!(top(&bench), (dialog, 2));
+    // The menu leaves from below and the dialog keeps the focus.
     let removed = bench.call(REMOVE, &menu(modal_request("80")));
     assert_eq!(exception(&removed), 0);
-    assert!(bench.reveal() && !bench.sessions.waits());
-    let scene = bench.windows.scene();
-    assert_eq!(scene.windows.len(), 2);
-    assert!(scene.dialog(&scene.windows[1]).is_some());
+    assert!(!bench.windows.scene().may_submit(popup, UID, PID));
+    assert_eq!(top(&bench), (dialog, 1));
     // The base goes with everything above it.
     bench.call(REMOVE, &received("80"));
     assert!(bench.sessions.windows.is_empty());
@@ -1604,4 +1731,130 @@ fn three_presented_bases_return_only_to_the_immediate_caller() {
     assert_eq!(bench.sessions.windows[2].background, Some(19));
     bench.sessions.revoke_all(&mut bench.windows);
     assert_eq!(app.forgotten.borrow().len(), 6);
+}
+
+/// The insertion handle of a text field (activity-f2af0e13).
+fn handle(id: &str, client: u32, parent: u32, [x, y]: [i32; 2]) -> (Vec<u8>, Vec<u64>) {
+    let (mut bytes, offsets) = dropdown(id, parent);
+    let at = offsets[0] as usize + 8;
+    bytes[at..at + 4].copy_from_slice(&client.to_le_bytes());
+    let start = offsets[1] as usize - 76;
+    for (delta, value) in [
+        (0, -2i32),
+        (4, -2),
+        (8, x),
+        (12, y),
+        (20, 0x41800208),
+        (36, 0x0080_0033),
+    ] {
+        bytes[start + delta..start + delta + 4].copy_from_slice(&value.to_le_bytes());
+    }
+    if id == "61" {
+        let end = bytes.len() - 24;
+        bytes[end..end + 4].copy_from_slice(&132i32.to_le_bytes());
+        bytes[end + 4..end + 8].copy_from_slice(&132i32.to_le_bytes());
+    }
+    (bytes, offsets)
+}
+
+#[test]
+fn cursor_handles_follow_the_text_without_taking_the_focus() {
+    let app = Recorder::default();
+    let mut b = Bench::new(&app);
+    b.sessions.processes[0].factor = 1.;
+    // Each reply owns the client end of an input channel.
+    let _base = b.call(ADD_TO_DISPLAY_AS_USER, &received("54"));
+    let mut channels = Vec::new();
+    b.call(RELAYOUT, &received("61"));
+    // Its parent has to be on screen, and be a window of this session.
+    let early = b.call(
+        ADD_TO_DISPLAY_AS_USER,
+        &handle("54", WINDOW + 100, WINDOW, [0, 0]),
+    );
+    assert_ne!(exception(&early), 0);
+    b.call(FINISH_DRAWING, &received("64"));
+    let base = b.sessions.windows[0].app.surface;
+    b.windows.latch(base, display()).unwrap();
+    b.presented = true;
+    let foreign = b.call(
+        ADD_TO_DISPLAY_AS_USER,
+        &handle("54", WINDOW + 100, WINDOW + 7, [0, 0]),
+    );
+    assert_ne!(exception(&foreign), 0);
+    for client in [WINDOW + 100, WINDOW + 101] {
+        let added = b.call(
+            ADD_TO_DISPLAY_AS_USER,
+            &handle("54", client, WINDOW, [40, 260]),
+        );
+        assert_eq!(exception(&added), 0);
+        channels.push(added);
+        let laid = b.call(RELAYOUT, &handle("61", client, WINDOW, [40, 260]));
+        assert_eq!(exception(&laid), 0);
+        let (mut drawn, offsets) = modal_request("64");
+        let at = offsets[0] as usize + 8;
+        drawn[at..at + 4].copy_from_slice(&client.to_le_bytes());
+        assert_eq!(b.call(FINISH_DRAWING, &(drawn, offsets)).drawn, None);
+    }
+    let main = |b: &Bench<'_>| {
+        let windows = &b.windows.scene().windows;
+        windows.iter().find(|w| w.layer == base).unwrap().clone()
+    };
+    let window = main(&b);
+    assert!(b.windows.permits_input(&window));
+    assert!(b.windows.scene().dialog(&window).is_none());
+    assert_eq!(b.windows.scene().overlays(&window).count(), 2);
+    // Dragged past the left edge of the display.
+    let moved = b.call(RELAYOUT, &handle("61", WINDOW + 100, WINDOW, [-50, 300]));
+    assert_eq!(exception(&moved), 0);
+    let layer = b.sessions.windows[1].app.surface;
+    let scene = b.windows.scene();
+    let (overlay, dialog) = scene
+        .overlays(&window)
+        .find(|(w, _)| w.layer == layer)
+        .unwrap();
+    assert_eq!(dialog.frame_origin, [-50, 300]);
+    assert_eq!(dialog.overlay, Some([132, 132]));
+    assert!(!b.windows.permits_input(overlay));
+    let overlay = overlay.clone();
+    assert!(b.sessions.target_connection(&overlay).is_ok());
+    assert_eq!(exception(&b.call(REMOVE, &modal_request("80"))), 0);
+    let window = main(&b);
+    assert!(b.windows.permits_input(&window));
+    assert_eq!(b.windows.scene().overlays(&window).count(), 1);
+    assert_eq!(exception(&b.call(REMOVE, &received("80"))), 0);
+    assert!(b.sessions.windows.is_empty());
+}
+
+#[test]
+fn a_dialog_that_changes_size_stays_centered_and_keeps_the_focus() {
+    let app = Recorder::default();
+    let mut bench = Bench::new(&app);
+    bench.sessions.processes[0].factor = 1.;
+    let _base = bench.call(ADD_TO_DISPLAY_AS_USER, &received("54"));
+    bench.call(RELAYOUT, &received("61"));
+    bench.call(FINISH_DRAWING, &received("64"));
+    let base = bench.sessions.windows[0].app.surface;
+    bench.windows.latch(base, display()).unwrap();
+    bench.presented = true;
+    let add = bench.call(ADD_TO_DISPLAY_AS_USER, &modal_request("54"));
+    assert_eq!(exception(&add), 0, "{:?}", add.parcel.bytes);
+    let layout = |bench: &mut Bench<'_>, height: i32| {
+        let (mut bytes, offsets) = modal_request("61");
+        let at = bytes.len() - 20;
+        bytes[at..at + 4].copy_from_slice(&height.to_le_bytes());
+        assert_eq!(exception(&bench.call(RELAYOUT, &(bytes, offsets))), 0);
+        bench.call(FINISH_DRAWING, &modal_request("64"));
+        let scene = bench.windows.scene();
+        let stack = scene.dialogs(scene.windows.last().unwrap());
+        assert_eq!(stack.len(), 1);
+        assert!(bench.windows.permits_input(stack[0].0));
+        (stack[0].0.layer, stack[0].1.frame_origin)
+    };
+    let (layer, small) = layout(&mut bench, 320);
+    for height in [640, 100, 320] {
+        let (same, origin) = layout(&mut bench, height);
+        // One window all along, centered by its new height.
+        assert_eq!(same, layer);
+        assert_eq!(origin, [small[0], small[1] + (320 - height) / 2]);
+    }
 }

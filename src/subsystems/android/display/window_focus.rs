@@ -52,13 +52,15 @@ impl Target {
                             && base.sink.managed_parent_of(&modal.sink)
                     });
             }
-            let Some((top, rest)) = windows.split_first() else {
+            // Windows without focus can stay above the modal.
+            let mut rest = windows.iter().skip_while(|w| w.is_overlay());
+            let Some(top) = rest.next() else {
                 return false;
             };
             return self.matches(top)
                 && !top.hidden
                 && top.alpha == 1.
-                && rest.iter().any(|w| {
+                && rest.any(|w| {
                     w.layer == parent
                         && !w.hidden
                         && w.sink.pid == self.pid
@@ -87,6 +89,9 @@ struct Pending {
 pub(super) struct WindowFocus {
     pending: Option<Pending>,
     active: Option<Target>,
+    /// The base whose dialog had the focus and left. Only another dialog over
+    /// the same base may take it from there.
+    yielded: Option<LayerId>,
 }
 
 fn matches(sink: &InputSink, token: u32) -> bool {
@@ -164,6 +169,7 @@ impl WindowFocus {
                     request,
                 }),
                 active: None,
+                yielded: None,
             });
         };
         if token == 0 || self.pending.is_some() {
@@ -203,6 +209,7 @@ impl WindowFocus {
                 request,
             }),
             active: None,
+            yielded: None,
         })
     }
 
@@ -231,6 +238,9 @@ impl WindowFocus {
         }
         match (&self.active, channel.dialog) {
             (None, None) => {}
+            (None, Some(dialog)) if self.yielded == Some(dialog.base) => {}
+            (Some(active), Some(dialog))
+                if active.handles == [0; 3] && active.parent == Some(dialog.base) => {}
             (Some(active), Some(dialog))
                 if active.layer == dialog.base && active.current(windows) => {}
             _ => return Err(PermissionDenied.into()),
@@ -251,6 +261,7 @@ impl WindowFocus {
             return Err(PermissionDenied.into());
         }
         submit()?;
+        self.yielded = None;
         self.active = Some(target);
         Ok(())
     }
@@ -269,8 +280,14 @@ impl WindowFocus {
             .as_ref()
             .is_some_and(|target| target.layer == layer)
         {
-            self.active = None;
+            self.withdraw();
         }
+    }
+
+    fn withdraw(&mut self) {
+        self.yielded = (self.active.take())
+            .filter(|target| target.handles == [0; 3])
+            .and_then(|target| target.parent);
     }
 
     pub(super) fn reconcile(&mut self, windows: &[InputWindow]) {
@@ -287,7 +304,7 @@ impl WindowFocus {
             .as_ref()
             .is_some_and(|target| !target.current(windows))
         {
-            self.active = None;
+            self.withdraw();
         }
     }
 
@@ -319,6 +336,7 @@ impl WindowFocus {
     // Actual dispatch still requires the listener's current scene and Android's
     // target checks. Never revive a grant by recycling a Binder handle.
     fn submitted(&mut self, pending: Pending) {
+        self.yielded = None;
         self.active = pending.target;
     }
 
@@ -458,6 +476,7 @@ mod tests {
             panic!()
         };
         c.dialog = Some(super::super::scene::Dialog {
+            overlay: None,
             base: base.layer,
             origin: [0; 2],
             frame_origin: [21; 2],
@@ -490,6 +509,7 @@ mod tests {
         };
         channel.panel = true;
         channel.dialog = Some(super::super::scene::Dialog {
+            overlay: None,
             base: id(1),
             origin: [0; 2],
             frame_origin: [0; 2],
@@ -511,6 +531,23 @@ mod tests {
         assert!(focus.permits(&scene[1]));
         focus.local(&scene, id(2), || Ok(())).unwrap();
         assert!(!focus.permits(&scene[1]));
+        assert!(focus.permits(&scene[0]));
+        // A second dialog takes the focus from the first and gives it back.
+        let mut second = scene[0].clone();
+        second.layer = id(3);
+        let stack = [second, scene[0].clone(), scene[1].clone()];
+        assert!(focus.local(&stack, id(2), || panic!()).is_err());
+        focus.local(&stack, id(3), || Ok(())).unwrap();
+        assert!(focus.permits(&stack[0]) && !focus.permits(&stack[1]));
+        focus.release(id(3));
+        assert!(!focus.permits(&stack[1]));
+        let mut elsewhere = stack[1..].to_vec();
+        let super::super::scene::Endpoint::Channel(c) = &mut elsewhere[0].sink.endpoint else {
+            panic!()
+        };
+        c.dialog.as_mut().unwrap().base = id(9);
+        assert!(focus.local(&elsewhere, id(2), || panic!()).is_err());
+        focus.local(&stack[1..], id(2), || Ok(())).unwrap();
         assert!(focus.permits(&scene[0]));
         focus.reconcile(&scene[..1]);
         assert!(!focus.permits(&scene[0]));

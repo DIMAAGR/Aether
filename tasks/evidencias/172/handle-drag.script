@@ -1,0 +1,13 @@
+# Notes 13: drag the end handle of a selection over the next word. r1 opens the text magnifier. 1080x2400.
+wait 3000
+tap 540 1200
+wait 700
+type um dois
+wait 300
+drag 60 245 60 245 700
+wait 900
+drag 128 300 230 300 200
+wait 900
+snapshot dragged
+wait 300
+close

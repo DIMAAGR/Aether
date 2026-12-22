@@ -1,8 +1,10 @@
 // One host window per authenticated display stream. The Android process
 // supplies every pixel. AppKit and Metal own presentation only.
 import AppKit
+import Carbon.HIToolbox
 import Metal
 import QuartzCore
+import UniformTypeIdentifiers
 
 
 // Only absolute web addresses with an unambiguous DNS authority may leave
@@ -109,23 +111,109 @@ private final class AndroidContent: NSView {
         }
         return true
     }
+    // The state of a dead key that still waits for its letter.
+    private var dead: UInt32 = 0
+
+    /// What a key types on the current host layout, dead keys included.
+    /// AppKit alone reports a dead key as empty text.
+    private func typed(_ event: NSEvent) -> String {
+        let text = event.characters ?? ""
+        guard text.isEmpty || dead != 0 else { return text }
+        guard let source = TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue(),
+              let raw = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData) else {
+            dead = 0
+            return text.isEmpty && event.keyCode == 39 ? "'" : text
+        }
+        let layout = Unmanaged<CFData>.fromOpaque(raw).takeUnretainedValue() as Data
+        var modifiers = 0
+        if event.modifierFlags.contains(.shift) { modifiers |= shiftKey }
+        if event.modifierFlags.contains(.option) { modifiers |= optionKey }
+        if event.modifierFlags.contains(.capsLock) { modifiers |= alphaLock }
+        var units = [UniChar](repeating: 0, count: 4), count = 0
+        let status = layout.withUnsafeBytes { bytes in
+            UCKeyTranslate(bytes.bindMemory(to: UCKeyboardLayout.self).baseAddress!, event.keyCode,
+                           UInt16(kUCKeyActionDown), UInt32(modifiers >> 8) & 0xff, UInt32(LMGetKbdType()),
+                           0, &dead, units.count, &count, &units)
+        }
+        guard status == noErr else { dead = 0; return text }
+        return String(utf16CodeUnits: units, count: count)
+    }
+
+    /// Android key presses for one character. Virtual.kcm has the accents as
+    /// dead keys under Alt (3 << 16), so a letter follows its accent.
+    private func strokes(_ character: Character, shift: Bool) -> [UInt64]? {
+        let alt: UInt64 = 3 << 16
+        if let scalar = character.unicodeScalars.first, character.unicodeScalars.count == 1 {
+            let key = UInt64(scalar.value)
+            if key <= 127 || (0xf700...0xf703).contains(key) { return [key | (shift ? 1 << 16 : 0)] }
+            switch character {
+            case "ç": return [99 | alt]
+            case "Ç": return [67 | alt]
+            case "ß": return [115 | alt]
+            case "´": return [101 | alt, 32]
+            case "¨": return [117 | alt, 32]
+            default: break
+            }
+        }
+        let parts = Array(String(character).decomposedStringWithCanonicalMapping.unicodeScalars)
+        let accents: [UInt32: UInt64] = [0x300: 96, 0x301: 101, 0x302: 105, 0x303: 110, 0x308: 117]
+        guard parts.count == 2, parts[0].isASCII, parts[0].properties.isAlphabetic,
+              let accent = accents[parts[1].value] else { return nil }
+        return [accent | alt, UInt64(parts[0].value)]
+    }
+
+    /// A key can be struck again before the finger that typed it is up.
+    private func release(_ bits: UInt64) {
+        func letter(_ bits: UInt64) -> UInt64 {
+            let key = bits & 0xffff
+            return (65...90).contains(key) ? key + 32 : key
+        }
+        for (code, held) in keys where letter(held) == letter(bits) {
+            keys[code] = nil
+            deliver?((5 << 32) | held)
+        }
+    }
+
+    private var wheel = CGPoint.zero
+    override func scrollWheel(with event: NSEvent) {
+        guard accepts(event) else { return }
+        scroll(event.locationInWindow, event.scrollingDeltaX, event.scrollingDeltaY, event.hasPreciseScrollingDeltas)
+    }
+    fileprivate func scroll(_ location: NSPoint, _ dx: CGFloat, _ dy: CGFloat, _ precise: Bool) {
+        guard !dragging, let area = viewport, area.rect.width > 0 else { return }
+        let point = convert(location, from: nil)
+        guard area.rect.contains(point), let size = presentedSize else { return }
+        // Points to Canvas pixels. A mouse without precise deltas counts lines.
+        let scale = size.width / area.rect.width * (precise ? 1 : 16)
+        // Android counts a horizontal scroll towards the right as positive.
+        wheel.x -= dx * scale
+        wheel.y += dy * scale
+        let x = max(-1023, min(1023, wheel.x.rounded(.towardZero)))
+        let y = max(-1023, min(1023, wheel.y.rounded(.towardZero)))
+        guard x != 0 || y != 0 else { return }
+        wheel = CGPoint(x: wheel.x - x, y: wheel.y - y)
+        if abs(wheel.x) > 1023 || abs(wheel.y) > 1023 { wheel = .zero }
+        let bits = { (value: CGFloat) in UInt64(bitPattern: Int64(value)) & 0x7ff }
+        deliver?((7 << 32) | area.position(point) | bits(y) << 40 | bits(x) << 51)
+    }
     override func keyDown(with event: NSEvent) {
         guard accepts(event) else { return }
 
         if event.modifierFlags.contains(.command), performKeyEquivalent(with: event) { return }
-        guard window?.isKeyWindow == true, !event.isARepeat, keys[event.keyCode] == nil,
-              event.modifierFlags.intersection([.command,.control,.option]).isEmpty else { return }
-        let text = event.characters ?? ""
-        let key: UInt64
-        if text.unicodeScalars.count == 1, let scalar = text.unicodeScalars.first {
-            key = UInt64(scalar.value)
-        } else if text.isEmpty && event.keyCode == 39 {
-            key = 39
-        } else { return }
-        guard key <= 127 || (0xf700...0xf703).contains(key) else { return }
-        let bits = key | (event.modifierFlags.contains(.shift) ? 1 << 16 : 0)
-        keys[event.keyCode] = bits
-        deliver?((4 << 32) | bits)
+        guard window?.isKeyWindow == true,
+              event.modifierFlags.intersection([.command,.control]).isEmpty else { return }
+        if event.isARepeat {
+            if let bits = keys[event.keyCode] { deliver?((6 << 32) | bits) }
+            return
+        }
+        guard keys[event.keyCode] == nil else { return }
+        let shift = event.modifierFlags.contains(.shift)
+        let presses = typed(event).compactMap { strokes($0, shift: shift) }.flatMap { $0 }
+        for (index, bits) in presses.enumerated() {
+            release(bits)
+            deliver?((4 << 32) | bits)
+            if index == presses.count - 1 { keys[event.keyCode] = bits } else { deliver?((5 << 32) | bits) }
+        }
     }
     override func keyUp(with event: NSEvent) {
         guard accepts(event) else { return }
@@ -172,6 +260,8 @@ private final class AndroidContent: NSView {
     }
     func cancel() {
         releasedAt = nil
+        dead = 0
+        wheel = .zero
         for bits in keys.values { deliver?((5 << 32) | bits) }
         keys.removeAll()
         if dragging { deliver?((3 << 32) | position); dragging = false }
@@ -221,6 +311,12 @@ extension NSWindow {
         accessory.view = strip
         addTitlebarAccessoryViewController(accessory)
         setContentSize(size)
+    }
+
+    /// NSEvent has no public scroll constructor bound to a window.
+    func sendFixtureScroll(_ location: NSPoint, _ dy: CGFloat) {
+        guard isKeyWindow, let view = contentView as? AndroidContent else { return }
+        view.scroll(location, 0, dy, true)
     }
 
     func sendFixtureEvent(_ event: NSEvent, shortcut: Bool = false) {
@@ -297,6 +393,10 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
     private var panel: MTLBuffer?
     private var geometry = SIMD4<Float>.zero
     private var dimensions = SIMD2<Int32>.zero
+    // Windows without focus over the base and its modal, by wire slot.
+    private var overlays = [MTLBuffer?](repeating: nil, count: 6)
+    private var overlayPoses = [SIMD4<Float>](repeating: .zero, count: 6)
+    private var overlaySizes = [SIMD2<Int32>](repeating: .zero, count: 6)
     private var panelSequence: Int64 = 1 << 62
     private var modal = false
     private var dim: Float = 0
@@ -370,6 +470,8 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
     private var full = SIMD2<Int>.zero
     private var resizing: SIMD2<Int>?
     private var requested: SIMD2<Int>?
+    /// The last size sent, which the compositor gives to every Activity.
+    private var asked: SIMD2<Int>?
 
     static func main() {
         #if AETHER_APP_SCRIPT
@@ -432,6 +534,8 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
     // This descriptor is inherited only by the verified AppKit adapter.
     // A datagram is one complete request, never a stream of guest parcels.
     private var actionSource: DispatchSourceRead?
+    /// The first pieces of a text that does not fit in one message.
+    private var sharing = ""
     private var toast: NSTextField?
 
     private func observeActions() {
@@ -467,10 +571,37 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
             print("toast hidden")
             return true
         }
+        // The last Activity finished on its own. Close as the user would.
+        if kind == 6 && text.isEmpty {
+            guard let window else { return false }
+            _ = windowShouldClose(window)
+            return true
+        }
         guard !closing, last > 0, !text.isEmpty, let window, window.isKeyWindow,
               NSApp.isActive, window.occlusionState.contains(.visible),
               let view = window.contentView as? AndroidContent else { return false }
+        if kind != 7 && kind != 10 { sharing = "" }
         switch kind {
+        case 7, 10:
+            guard !sharing.isEmpty || view.consumeClick(), window.attachedSheet == nil else { return false }
+            sharing += text
+            if kind == 10 { return true }
+            let whole = sharing
+            sharing = ""
+            #if AETHER_APP_SCRIPT || AETHER_COUNTER_CLICKS || AETHER_DRAWABLE_EVIDENCE
+            print("share resolved, automation denied characters=\(whole.count)")
+            #else
+            let mouse = view.convert(window.mouseLocationOutsideOfEventStream, from: nil)
+            let place = view.bounds.contains(mouse) ? mouse : NSPoint(x: view.bounds.midX, y: view.bounds.midY)
+            NSSharingServicePicker(items: [whole])
+                .show(relativeTo: NSRect(origin: place, size: NSSize(width: 1, height: 1)), of: view, preferredEdge: .minY)
+            print("share picker shown")
+            #endif
+            return true
+        case 8, 9:
+            guard view.consumeClick(), window.attachedSheet == nil, toast == nil,
+                  let source = actionSource, !source.isCancelled else { return false }
+            return chooseDocument(text.components(separatedBy: "\n"), saving: kind == 9, over: window)
         case 1:
             guard view.consumeClick(), let url = WebHandoff.destination(text) else { return false }
             #if AETHER_APP_SCRIPT || AETHER_COUNTER_CLICKS || AETHER_DRAWABLE_EVIDENCE
@@ -548,6 +679,54 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         }
     }
 
+    /// The user chooses the file. Its path goes back to the authority alone.
+    private func chooseDocument(_ fields: [String], saving: Bool, over window: NSWindow) -> Bool {
+        let reply = { [weak self] (path: String?) in
+            guard let self, !self.ending, let channel = self.actionSource, !channel.isCancelled else { return }
+            var answer: [UInt8] = [0]
+            if let bytes = path.map({ Array($0.utf8) }), bytes.count <= 1024 { answer = [1] + bytes }
+            if send(Int32(channel.handle), answer, answer.count, MSG_DONTWAIT) != answer.count { channel.cancel() }
+            print("document panel answered \(answer[0] == 1 ? "file" : "nothing")")
+        }
+        let kinds = (saving ? [fields[0]] : fields).compactMap { type -> UTType? in
+            switch type {
+            case "text/*": return .text
+            case "image/*": return .image
+            case "audio/*": return .audio
+            case "video/*": return .movie
+            default: return UTType(mimeType: type)
+            }
+        }
+        #if AETHER_APP_SCRIPT || AETHER_COUNTER_CLICKS || AETHER_DRAWABLE_EVIDENCE
+        // No panel opens in an audit. The caller names the file it answers.
+        let path = ProcessInfo.processInfo.environment[saving ? "AETHER_AUDIT_SAVE" : "AETHER_AUDIT_OPEN"]
+        print("document panel \(saving ? "save" : "open") types=\(kinds.count) name=\(saving && fields.count > 1)")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { reply(path) }
+        #else
+        let finish = { (response: NSApplication.ModalResponse, panel: NSSavePanel) in
+            reply(response == .OK ? panel.url?.path : nil)
+        }
+        if saving {
+            let panel = NSSavePanel()
+            if fields.count > 1, !fields[1].isEmpty { panel.nameFieldStringValue = fields[1] }
+            // The app chose the name. Only suggest the type.
+            panel.allowedContentTypes = kinds
+            panel.allowsOtherFileTypes = true
+            panel.isExtensionHidden = false
+            panel.beginSheetModal(for: window) { finish($0, panel) }
+        } else {
+            let panel = NSOpenPanel()
+            panel.canChooseDirectories = false
+            panel.allowsMultipleSelection = false
+            // An unknown type must not hide every file.
+            if kinds.count == fields.count { panel.allowedContentTypes = kinds }
+            panel.beginSheetModal(for: window) { finish($0, panel) }
+        }
+        print("document panel shown")
+        #endif
+        return true
+    }
+
     private func observe() {
         signal(SIGPIPE, SIG_IGN)
         // AppKit runs a nested tracking loop while the resize handle is held.
@@ -579,6 +758,14 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
                                  constant float4 &pose [[buffer(2)]],
                                  constant int2 &size [[buffer(3)]],
                                  constant float &dim [[buffer(4)]],
+                                 device const uchar4 *over0 [[buffer(5)]],
+                                 device const uchar4 *over1 [[buffer(6)]],
+                                 device const uchar4 *over2 [[buffer(7)]],
+                                 device const uchar4 *over3 [[buffer(8)]],
+                                 device const uchar4 *over4 [[buffer(9)]],
+                                 device const uchar4 *over5 [[buffer(10)]],
+                                 constant float4 *poses [[buffer(11)]],
+                                 constant int2 *sizes [[buffer(12)]],
                                  texture2d<float, access::write> target [[texture(0)]],
                                  uint2 index [[thread_position_in_grid]]) {
             uint w = target.get_width();
@@ -592,6 +779,18 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
                 if (all(p >= int2(0)) && all(p < size)) {
                     float4 rgba = float4(panel[p.y * ((size.x+3)&~3) + p.x]) / 255.0f;
                     rgb = rgba.rgb * pose.w + rgb * (1.0f - rgba.a * pose.w);
+                }
+            }
+            // A slot has no scale. What exceeds one darkens everything below.
+            device const uchar4 *over[6] = {over0, over1, over2, over3, over4, over5};
+            for (int i = 0; i < 6; i++) {
+                if (poses[i].w <= 0) continue;
+                rgb *= 2.0f - poses[i].z;
+                float2 canvas = float2(index) + 0.5f;
+                int2 p = int2(floor(canvas - poses[i].xy));
+                if (all(p >= int2(0)) && all(p < sizes[i])) {
+                    float4 rgba = float4(over[i][p.y * ((sizes[i].x+3)&~3) + p.x]) / 255.0f;
+                    rgb = rgba.rgb * poses[i].w + rgb * (1.0f - rgba.a * poses[i].w);
                 }
             }
             target.write(float4(rgb, 1.0f), index);
@@ -712,18 +911,23 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         // Send the first live size immediately. While WMS/Metal is busy,
         // replace only the waiting size. The receipt drains the newest one.
         requestLayout()
+        if modal { publishGeometry() }
     }
 
     private func requestLayout() {
-        guard last > 0, !ending, !closing, !closeDeferred, resizing == nil, let size = requested,
+        guard last > 0, !ending, !closing, !closeDeferred, resizing == nil || modal, let size = requested,
               let view = window?.contentView as? AndroidContent, window?.isKeyWindow == true else { return }
         requested = nil
         if size == SIMD2(width, height) {
             if let layer { PresentationArea.layout(layer, in: view.bounds, waiting: false) }
             view.presentedSize = CGSize(width: width, height: height)
-            return
+            resizing = nil
+            // Another Activity may still be about to take the size asked before.
+            guard let asked, asked != size else { return }
+        } else {
+            resizing = size
         }
-        resizing = size
+        asked = size
         print("resize requested=\(size.x)x\(size.y)")
         view.deliver?((8 << 32) | (UInt64(size.y) << 16) | UInt64(size.x))
     }
@@ -749,8 +953,31 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         receivedAt = CACurrentMediaTime()
         if number >= 1 << 62 {
             let isModal = meta.base_frame != 0
-            let serial = isModal ? number & ~(Int64(1) << 61) : number
+            let slot = isModal ? 0 : Int((number >> 56) & 31)
+            let serial = isModal ? number & ~(Int64(1) << 61) : number - Int64(slot) << 56
             guard pending == nil, last > 0, serial == panelSequence + 1 else { finish(false); return }
+            if slot > 0 {
+                guard slot <= overlays.count, let base = retained else { finish(false); return }
+                let at = slot - 1
+                if fd == -3 && meta.alpha == 0 {
+                    overlays[at] = nil
+                    overlayPoses[at] = .zero
+                    overlaySizes[at] = .zero
+                } else {
+                    guard abs(meta.x) <= 32768, abs(meta.y) <= 32768,
+                          (1...2).contains(meta.scale), meta.alpha > 0, meta.alpha <= 1 else { finish(false); return }
+                    if fd >= 0 {
+                        overlaySizes[at] = SIMD2(meta.width, meta.height)
+                        overlays[at] = mapPixels(fd, bytes: Int(((meta.width + 3) & ~3) * meta.height * 4))
+                    }
+                    guard overlays[at] != nil else { finish(false); return }
+                    overlayPoses[at] = SIMD4(meta.x, meta.y, meta.scale, meta.alpha)
+                }
+                panelSequence = serial
+                pending = number
+                draw(base, number, attempts: 8)
+                return
+            }
             if isModal {
                 guard Int64(meta.base_frame) == last else { finish(false); return }
                 if meta.base_fd >= 0 {
@@ -788,12 +1015,13 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         let start = CACurrentMediaTime()
         let size = SIMD2(Int(meta.width), Int(meta.height))
         if size != SIMD2(width, height) {
-            // The first frame states the app's whole extent; later ones
-            // change it only as a requested resize.
+            // The first frame states the app's whole extent. Another Activity
+            // keeps its own size until the compositor hands it the one of the
+            // window, and none leaves that extent.
             if last == 0 && resizing == nil {
                 full = size
             } else {
-                guard resizing == size else { finish(false); return }
+                guard (240...full.x).contains(size.x), (240...full.y).contains(size.y) else { finish(false); return }
             }
             width = size.x
             height = size.y
@@ -842,6 +1070,11 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         encoder.setBytes(&geometry, length: 16, index: 2)
         encoder.setBytes(&dimensions, length: 8, index: 3)
         encoder.setBytes(&dim, length: 4, index: 4)
+        for (at, overlay) in overlays.enumerated() {
+            encoder.setBuffer(overlay ?? frame, offset: 0, index: 5 + at)
+        }
+        encoder.setBytes(overlayPoses, length: 16 * overlays.count, index: 5 + overlays.count)
+        encoder.setBytes(overlaySizes, length: 8 * overlays.count, index: 6 + overlays.count)
         encoder.setTexture(drawable.texture, index: 0)
         encoder.dispatchThreads(MTLSize(width: width, height: height, depth: 1),
                                 threadsPerThreadgroup: MTLSize(width: renderer.threadExecutionWidth, height: 4, depth: 1))
@@ -924,8 +1157,10 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         if number >= 1 << 62 {
             print("panel receipt=\(number - (1 << 62)) alpha=\(geometry.w) time=\(when)")
             pending = nil
-            if !modal && CommandLine.arguments[3] != "Input" { retained = nil }
             if revoked { finish(true); return }
+            // A dialog holds the size of the Activity. Keep it usable.
+            if modal { publishGeometry() }
+            requestLayout()
             #if AETHER_APP_SCRIPT
             if !closing, let window {
                 clicks.presented(window, frame: number, time: when, panel: modal && geometry.w > 0)
@@ -996,7 +1231,6 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         last = number
         pending = nil
         if revoked { finish(true); return }
-        if !modal && CommandLine.arguments[3] != "Input" { retained = nil }
         if closeDeferred, let window {
             closeDeferred = false
             _ = windowShouldClose(window)
@@ -1012,7 +1246,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
     }
 
     private func publishGeometry() {
-        guard last > 0, !ending, !closing, resizing == nil, requested == nil,
+        guard last > 0, !ending, !closing, modal || (resizing == nil && requested == nil),
               let window, let view = window.contentView as? AndroidContent else { return }
         if let layer, layer.contentsGravity != .resizeAspect {
             PresentationArea.layout(layer, in: view.bounds, waiting: false)
@@ -1149,6 +1383,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         layer = nil
         renderer = nil
         panel = nil
+        overlays = [MTLBuffer?](repeating: nil, count: overlays.count)
         retained = nil
         queue = nil
         if displayed > 0 {

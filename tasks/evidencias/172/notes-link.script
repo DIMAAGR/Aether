@@ -1,0 +1,19 @@
+wait 2500
+tap 540 1200
+wait 500
+type texto para fora
+wait 600
+tap 1022 84
+wait 900
+tap 800 589
+wait 2500
+tap 300 1141
+wait 2500
+tap 840 1536
+wait 1500
+tap 540 1200
+wait 600
+type +fim
+wait 2500
+snapshot linked
+close

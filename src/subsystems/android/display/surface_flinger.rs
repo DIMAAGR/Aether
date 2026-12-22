@@ -113,6 +113,7 @@ pub(crate) fn serve(
         offered: None,
         draining: None,
         finishing: false,
+        wanted: None,
         last_serial: 0,
         announced: false,
         disconnect: display.disconnection.upgrade(),
@@ -193,6 +194,8 @@ struct SurfaceFlinger<'a> {
     draining: Option<scene::LayerId>,
     // The finish request was already sent for a preceding base.
     finishing: bool,
+    /// The size the window of the Mac asked for last.
+    wanted: Option<[i32; 2]>,
     last_serial: u32,
     announced: bool,
     panel: presentation::Panel,
@@ -327,6 +330,9 @@ impl Service for SurfaceFlinger<'_> {
                 queue.withdraw();
                 self.retry_update = true;
             }
+            // A refused change may still have hidden the dialogs of the base.
+            // Draw it without them, so that the caller can ask again.
+            self.retry_update |= transition;
             return answer.parcel;
         }
         if self.reply_flags(call.node, call.code) == STATUS_CODE {
@@ -570,6 +576,23 @@ impl Service for SurfaceFlinger<'_> {
                     self.retire(id, false);
                 }
             }
+            // The dialogs of a covered Activity draw until the app stops it.
+            // Nothing latches those frames, so they go back at once.
+            if let Some(WindowSlot::Ready(manager)) = &self.managed {
+                for (&id, queue) in &mut self.pending {
+                    if !queue.withdrawn()
+                        && manager.covered_dialog(id)
+                        && !self.panel.holds_dialog(id)
+                    {
+                        queue.withdraw();
+                        if let Err(error) = queue.release_hidden(id, |listener, code, parcel| {
+                            self.binder.notify_parcel(listener, code, parcel)
+                        }) {
+                            eprintln!("surfaceflinger: covered dialog not released: {error}");
+                        }
+                    }
+                }
+            }
         }
         if let Some(owner) = &mut self.input_owner {
             let peer = owner.pid;
@@ -626,12 +649,12 @@ impl SurfaceFlinger<'_> {
     }
 
     // A descriptorless transaction must belong to the offered base or its
-    // authenticated attached modal. Unrelated panels supply a fresh fd.
-    fn cached_layers(&self) -> [Option<scene::LayerId>; 2] {
+    // authenticated attached windows. Unrelated panels supply a fresh fd.
+    fn cached_layers(&self) -> Vec<scene::LayerId> {
         let scene = self.windows.scene();
         let dialog = self.offered.and_then(|id| {
             let base = scene.windows.iter().find(|w| w.layer == id)?;
-            Some(scene.dialog(base)?.0.layer)
+            Some(scene.dialog(base)?.0)
         });
         // A returning, visible base may reuse its own cached buffer
         // before its first new offer. It has no input grant from that cache.
@@ -646,7 +669,14 @@ impl SurfaceFlinger<'_> {
                 .presentation_target(app.package(), |id| self.pending.contains_key(&id))
                 .map(|w| w.layer)
         });
-        [base, dialog]
+        let top = dialog.or_else(|| scene.windows.iter().find(|w| Some(w.layer) == base));
+        base.into_iter()
+            .chain(dialog.map(|w| w.layer))
+            .chain(
+                top.into_iter()
+                    .flat_map(|w| scene.overlays(w).map(|(w, _)| w.layer)),
+            )
+            .collect()
     }
 
     fn submit(
@@ -672,7 +702,7 @@ impl SurfaceFlinger<'_> {
             Some((pid, size, file)) if call.objects.len() == 7 => (pid, Some(size), Some(file)),
             None if call.objects.len() == 6 => {
                 let withdrawn = self.pending.get(&id).is_some_and(Queue::withdrawn);
-                if !withdrawn && !self.cached_layers().contains(&Some(id)) {
+                if !withdrawn && !self.cached_layers().contains(&id) {
                     return Err(io::ErrorKind::PermissionDenied.into());
                 }
                 let window = self
@@ -714,7 +744,13 @@ impl SurfaceFlinger<'_> {
             frame.width,
             frame.height
         );
+        let dialog = self.managed.is_some()
+            && (self.windows.scene().windows.iter())
+                .find(|w| w.layer == id)
+                .and_then(|w| w.sink.endpoint.channel())
+                .is_some_and(|c| c.dialog.is_some());
         let dropped = if let Some(queue) = self.pending.get_mut(&id) {
+            queue.dialog = dialog;
             let dropped = queue.enqueue_charged(frame, reader, credit)?;
             if queue.withdrawn() && self.draining != Some(id) {
                 queue.release_hidden(id, |listener, code, parcel| {

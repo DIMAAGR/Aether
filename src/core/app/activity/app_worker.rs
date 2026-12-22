@@ -8,7 +8,8 @@ use super::{
 use crate::android::{
     activity::{
         authority::{
-            AppLanguages, FinishRequest, Start, VisualHost, WindowReservation, initial_launch,
+            AppLanguages, Documents, FinishRequest, Start, VisualHost, WindowReservation,
+            initial_launch,
         },
         bind::BindApplication,
         configuration::{CompatibilityInfo, Configuration, GrammaticalGender},
@@ -34,6 +35,7 @@ pub(super) const CONFINEMENT: &str = "AETHER_HOST_CONFINEMENT";
 
 pub(super) const WAIT_FOR_ACTIVITY: &str = "AETHER_HOST_WAIT_FOR_ACTIVITY";
 const RUN_ACTIVITY: u8 = b'R';
+const INTERNET: &str = "android.permission.INTERNET";
 
 // One byte on the existing private stdin pipe, before the linker. Never
 // buffer bytes intended for the guest or give it a second control channel.
@@ -351,6 +353,13 @@ impl InitialActivity {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
         prepared.command.env(WAIT_FOR_ACTIVITY, "1");
+        // r1 gives AID_INET to a process whose package holds INTERNET.
+        let uid = u32::try_from(self.bind.info.uid).map_err(|_| io::ErrorKind::InvalidData)?;
+        if self.permissions.check(Some(INTERNET), uid, 0, uid)?
+            == crate::android::permissions::PERMISSION_GRANTED
+        {
+            prepared.command.env("AETHER_APP_INET", "1");
+        }
         let mut worker = prepared.spawn_observed(record)?;
         worker.require_live()?;
         let mut start = Start::visual(
@@ -441,6 +450,7 @@ impl Worker {
 /// supervisor supplies the endpoints only after installd has attested data.
 pub(super) struct DirectLaunch<'a> {
     pub(super) languages: Option<AppLanguages>,
+    pub(super) documents: Documents,
     pub(crate) actions: Option<crate::platforms::window_actions::WindowActions>,
     pub(super) record: Option<&'a Record>,
     initial: InitialActivity,
@@ -465,6 +475,7 @@ impl<'a> DirectLaunch<'a> {
         Ok(Self {
             actions: None,
             languages: None,
+            documents: Documents::default(),
             record: None,
             initial,
             code,
@@ -651,6 +662,7 @@ impl ReservedLaunch<'_> {
         // Running reaps the child if the compositor disappeared meanwhile.
         start.actions = launch.actions;
         start.languages = launch.languages;
+        start.documents = launch.documents;
         start.bind_windows(windows, false)?;
         Ok(RunningActivity {
             worker,

@@ -1,0 +1,16 @@
+# Notes 13: accents, the cursor handle over saved text, and the selection toolbar. 1080x2400.
+# Run it twice: the second launch taps the text that the first one saved.
+wait 3000
+tap 540 1200
+wait 900
+type Olá, maçã não é ÇÕ
+wait 900
+snapshot typed
+tap 150 245
+wait 900
+snapshot handle
+drag 80 245 80 245 700
+wait 1200
+snapshot selected
+wait 300
+close

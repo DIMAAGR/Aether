@@ -432,6 +432,13 @@ fn velocity_strategy_requires_an_exact_query_and_a_session_snapshot() {
         )),
         EX_BAD_PARCELABLE
     );
+    // setPointerIcon carries the window token and applies nothing.
+    let mut icon = Writer::default();
+    icon.interface(INPUT).i32(1).i32(1000).i32(0).i32(-1).i32(0);
+    let mut token = Vec::new();
+    icon.handle(&mut token, 9);
+    let ask = call(INPUT_NODE, SET_POINTER_ICON, UID, &icon.bytes, &token);
+    assert_eq!(owner.answer(PACKAGE, None, &ask).bytes, [0; 8]);
     for code in [4, 5, 11, 12] {
         assert_eq!(owner.reply_flags(INPUT_NODE, code), STATUS_CODE);
         assert_eq!(
@@ -1055,18 +1062,19 @@ fn clipboard_reads_return_the_empty_session_without_acquiring_content() {
     let mut owner = Facades::new(&app, DENSITY_DPI, profile);
     let mut request = Writer::default();
     request
-        .interface(CLIPBOARD)
+        .interface(clipboard::DESCRIPTOR)
         .string(PACKAGE)
         .i32(-1)
         .i32(0)
         .i32(0);
-    for code in [GET_PRIMARY_CLIP, GET_PRIMARY_CLIP_DESCRIPTION] {
+    for code in [clipboard::GET, clipboard::DESCRIPTION] {
         let query = call(CLIPBOARD_NODE, code, UID, &request.bytes, &[]);
         let response = owner.answer(PACKAGE, None, &query);
         assert_eq!(response.bytes, [0; 8]);
         assert!(response.offsets.is_empty());
     }
-    for code in [1, 2, 3, 6, 7, 8, 9, 10, 11, 12] {
+    // Clip sources and access notifications belong to system callers.
+    for code in [2, 10, 11, 12] {
         assert_eq!(owner.reply_flags(CLIPBOARD_NODE, code), STATUS_CODE);
         let query = call(CLIPBOARD_NODE, code, UID, &request.bytes, &[]);
         assert_eq!(
@@ -1095,27 +1103,27 @@ fn clipboard_does_not_accept_another_identity_or_malformed_request() {
         (PACKAGE, None, 0, 1),
     ] {
         let mut request = Writer::default();
-        request.interface(CLIPBOARD).string(package);
+        request.interface(clipboard::DESCRIPTOR).string(package);
         match attribution {
             Some(tag) => request.string(tag),
             None => request.i32(-1),
         };
         request.i32(user).i32(device);
-        for code in [GET_PRIMARY_CLIP, GET_PRIMARY_CLIP_DESCRIPTION] {
+        for code in [clipboard::GET, clipboard::DESCRIPTION] {
             let query = call(CLIPBOARD_NODE, code, UID, &request.bytes, &[]);
             assert_eq!(exception(&owner.answer(PACKAGE, None, &query)), EX_SECURITY);
         }
     }
     let mut request = Writer::default();
     request
-        .interface(CLIPBOARD)
+        .interface(clipboard::DESCRIPTOR)
         .string(PACKAGE)
         .i32(-1)
         .i32(0)
         .i32(0);
     let query = call(
         CLIPBOARD_NODE,
-        GET_PRIMARY_CLIP_DESCRIPTION,
+        clipboard::DESCRIPTION,
         UID,
         &request.bytes,
         &[],
@@ -2003,4 +2011,75 @@ fn power_reports_an_interactive_session_and_checks_wake_locks() {
     for code in [48, 50] {
         assert_eq!(owner.reply_flags(POWER_NODE, code), STATUS_CODE);
     }
+}
+
+#[test]
+fn a_copied_clip_can_be_pasted_described_and_cleared() {
+    let app = Recorder::default();
+    let mut owner = Facades::new(&app, DENSITY_DPI, Profile::default());
+    let caller = |request: &mut Writer, package: &str| {
+        request.string(package).i32(-1).i32(0).i32(0);
+    };
+    let ask = |owner: &mut Facades<'_, Recorder>, code| {
+        let mut request = Writer::default();
+        request.interface(clipboard::DESCRIPTOR);
+        caller(&mut request, PACKAGE);
+        let query = call(CLIPBOARD_NODE, code, UID, &request.bytes, &[]);
+        owner.answer(PACKAGE, None, &query).bytes.clone()
+    };
+    // ClipData.newPlainText(null, "um") as writeToParcel leaves it.
+    let mut description = Writer::default();
+    description.i32(1).string8(None).i32(1).string("text/plain");
+    description.i32(-1).i64(0).i32(0).i32(1).i32(0);
+    let clip = |items: i32| {
+        let mut clip = Writer::default();
+        clip.bytes.clone_from(&description.bytes);
+        clip.i32(0).i32(items);
+        if items > 0 {
+            clip.i32(1).string8(Some("um")).string8(None);
+            clip.i32(0).i32(0).i32(0).i32(0).i32(0);
+        }
+        clip.bytes
+    };
+    let set = |owner: &mut Facades<'_, Recorder>, data: &[u8], package: &str| {
+        let mut request = Writer::default();
+        request.interface(clipboard::DESCRIPTOR).i32(1);
+        request.bytes.extend_from_slice(data);
+        caller(&mut request, package);
+        let query = call(CLIPBOARD_NODE, 1, UID, &request.bytes, &[]);
+        exception(&owner.answer(PACKAGE, None, &query))
+    };
+    // A listener hears each change once.
+    let mut listener = Writer::default();
+    listener.interface(clipboard::DESCRIPTOR);
+    let mut offsets = Vec::new();
+    listener.handle(&mut offsets, 77);
+    caller(&mut listener, PACKAGE);
+    let add = call(CLIPBOARD_NODE, 7, UID, &listener.bytes, &offsets);
+    assert_eq!(exception(&owner.answer(PACKAGE, None, &add)), 0);
+
+    assert_eq!(set(&mut owner, &clip(0), PACKAGE), EX_ILLEGAL_ARGUMENT);
+    assert_eq!(set(&mut owner, &clip(1), "org.other.app"), EX_SECURITY);
+    assert_eq!(ask(&mut owner, 6), [0; 8]);
+    assert!(app.sent.borrow().is_empty());
+
+    assert_eq!(set(&mut owner, &clip(1), PACKAGE), 0);
+    assert_eq!(app.sent.borrow().len(), 1);
+    assert_eq!(ask(&mut owner, 6), [0, 0, 0, 0, 1, 0, 0, 0]);
+    assert_eq!(ask(&mut owner, 9), [0, 0, 0, 0, 1, 0, 0, 0]);
+    let mut pasted = ask(&mut owner, clipboard::GET);
+    let stamp = 8 + description.bytes.len() - 20;
+    assert_ne!(pasted[stamp..stamp + 8], [0; 8]);
+    pasted[stamp..stamp + 8].fill(0);
+    assert_eq!(pasted[..8], [0, 0, 0, 0, 1, 0, 0, 0]);
+    assert_eq!(pasted[8..], clip(1));
+    let described = ask(&mut owner, clipboard::DESCRIPTION);
+    assert_eq!(described.len(), 8 + description.bytes.len());
+
+    assert_eq!(ask(&mut owner, 3), [0; 4]);
+    assert_eq!(ask(&mut owner, 6), [0; 8]);
+    assert_eq!(ask(&mut owner, 3), [0; 4]);
+    assert_eq!(app.sent.borrow().len(), 2);
+    owner.died(77);
+    owner.release().unwrap();
 }

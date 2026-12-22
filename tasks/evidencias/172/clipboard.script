@@ -1,0 +1,33 @@
+# Notes 13: the toolbar's own Copy button, shortcuts and a held key. 1080x2400.
+wait 3000
+tap 540 1200
+wait 700
+type um dois
+wait 300
+drag 60 245 60 245 700
+wait 900
+tap 240 128
+wait 700
+tap 540 1200
+wait 500
+key enter
+chord v
+wait 700
+snapshot pasted
+hold 5
+wait 600
+snapshot erased
+type a
+key enter
+type b
+key enter
+wait 200
+chord a
+chord x
+wait 600
+snapshot cut
+chord v
+wait 600
+snapshot restored
+wait 300
+close

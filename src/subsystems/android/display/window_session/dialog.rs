@@ -5,6 +5,13 @@ use super::{DisplayConfiguration, LayoutParams, Rect, scene};
 
 pub(super) const TYPE_APPLICATION: i32 = 2;
 pub(super) const TYPE_APPLICATION_SUB_PANEL: i32 = 1002;
+const TYPE_APPLICATION_PANEL: i32 = 1000;
+const TYPE_APPLICATION_ABOVE_SUB_PANEL: i32 = 1005;
+const FLAG_NOT_FOCUSABLE: i32 = 0x8;
+/// FLAG_NOT_FOCUSABLE and FLAG_NOT_TOUCHABLE.
+pub(super) const INERT: i32 = FLAG_NOT_FOCUSABLE | 0x10;
+const TRANSPARENT: i32 = -2;
+const OPAQUE: i32 = -1;
 // Gravity.START | TOP | DISPLAY_CLIP_VERTICAL in the hosted LTR profile.
 const DROPDOWN: i32 = 0x0080_0003 | 0x30 | 0x1000_0000;
 const CENTER: i32 = 0x11;
@@ -14,6 +21,20 @@ const FLAG_SCALED: i32 = 0x4000;
 const MATCH_PARENT: i32 = -1;
 const WRAP_CONTENT: i32 = -2;
 
+/// A sub-window that r1 never gives focus: cursor handles, the selection
+/// toolbar. It names the window it is attached to instead of the Activity.
+pub(super) fn is_overlay(attrs: &LayoutParams) -> bool {
+    matches!(
+        attrs.kind,
+        TYPE_APPLICATION_PANEL | TYPE_APPLICATION_SUB_PANEL | TYPE_APPLICATION_ABOVE_SUB_PANEL
+    ) && attrs.flags & FLAG_NOT_FOCUSABLE != 0
+}
+
+/// A window that keeps drawing but answers neither keys nor touches.
+pub(super) fn is_leaving(attrs: &LayoutParams) -> bool {
+    attrs.flags & INERT == INERT
+}
+
 #[derive(Debug, PartialEq)]
 pub(super) struct Geometry {
     pub frame: Rect,
@@ -21,6 +42,111 @@ pub(super) struct Geometry {
     pub surface_origin: [i32; 2],
     pub buffer_size: [i32; 2],
     pub dim: f32,
+    pub overlay: Option<[i32; 2]>,
+}
+
+/// r1 WindowLayout for an overlay over its parent's frame. FLAG_LAYOUT_NO_LIMITS
+/// lets it leave the display. Without it the frame is moved back inside.
+pub(super) fn overlay_geometry(
+    attrs: &LayoutParams,
+    display: DisplayConfiguration,
+    factor: f32,
+    parent: Rect,
+    measured: Option<[i32; 2]>,
+) -> Option<Geometry> {
+    const TOP_LEFT: i32 = 0x33;
+    const RELATIVE: i32 = 0x0080_0000;
+    const CLIP_VERTICAL: i32 = 0x1000_0000;
+    const LIMIT: i32 = 16384;
+    let full = scene::app_extent(display, 1. / factor)?;
+    if attrs.gravity & !(RELATIVE | CLIP_VERTICAL) != TOP_LEFT
+        || attrs.horizontal_margin != 0.
+        || attrs.vertical_margin != 0.
+    {
+        return None;
+    }
+    let axis = |parent: [i32; 2], attr: i32, asked: Option<i32>, offset: i32, limit: i32| {
+        let size = match attr {
+            MATCH_PARENT => parent[1] - parent[0],
+            WRAP_CONTENT => asked.unwrap_or(0),
+            fixed => fixed,
+        };
+        if !(0..=limit).contains(&size) || (size == 0 && asked.is_some()) {
+            return None;
+        }
+        let mut start = parent[0].checked_add(offset)?;
+        if attrs.flags & FLAG_LAYOUT_NO_LIMITS == 0 {
+            start = start.clamp(0, limit - size);
+        }
+        (-LIMIT..=LIMIT)
+            .contains(&start)
+            .then_some([start, start + size])
+    };
+    let [left, right] = axis(
+        [parent.left, parent.right],
+        attrs.width,
+        measured.map(|m| m[0]),
+        attrs.x,
+        full[0],
+    )?;
+    let [top, bottom] = axis(
+        [parent.top, parent.bottom],
+        attrs.height,
+        measured.map(|m| m[1]),
+        attrs.y,
+        full[1],
+    )?;
+    let client_frame = Rect {
+        left,
+        top,
+        right,
+        bottom,
+    };
+    let frame = scaled(client_frame, factor);
+    let pad = attrs.surface_insets;
+    let pads = [pad.left, pad.top, pad.right, pad.bottom];
+    if pads.iter().any(|edge| !(0..=LIMIT).contains(edge)) {
+        return None;
+    }
+    let origin = scaled(pad, factor);
+    Some(Geometry {
+        frame,
+        client_frame,
+        surface_origin: [frame.left - origin.left, frame.top - origin.top],
+        buffer_size: [
+            (right - left).max(1) + pad.left + pad.right,
+            (bottom - top).max(1) + pad.top + pad.bottom,
+        ],
+        dim: 0.,
+        overlay: Some([frame.right - frame.left, frame.bottom - frame.top]),
+    })
+}
+
+/// A menu that takes the focus, placed from the frame of the dialog that
+/// opened it. It has to fit the display, as the dropdown of a base window.
+pub(super) fn menu_geometry(
+    attrs: &LayoutParams,
+    display: DisplayConfiguration,
+    factor: f32,
+    parent: Rect,
+    measured: Option<[i32; 2]>,
+) -> Option<Geometry> {
+    let dim = if attrs.flags & FLAG_DIM_BEHIND != 0 {
+        attrs.dim_amount
+    } else {
+        0.
+    };
+    let geometry = overlay_geometry(attrs, display, factor, parent, measured)?;
+    let frame = geometry.frame;
+    let inside = frame.left >= 0
+        && frame.top >= 0
+        && frame.right <= display.width as i32
+        && frame.bottom <= display.height as i32;
+    (inside && (0.0..=1.0).contains(&dim)).then_some(Geometry {
+        dim,
+        overlay: None,
+        ..geometry
+    })
 }
 
 // Gravity.apply centers with integer division, shifts by the truncated
@@ -167,6 +293,7 @@ pub(super) fn geometry(
         surface_origin: [left - origin.left, top - origin.top],
         buffer_size,
         dim,
+        overlay: None,
     })
 }
 
@@ -187,7 +314,10 @@ pub(super) fn supported(attrs: &LayoutParams) -> bool {
         | SPLIT_TOUCH
         | super::FLAG_HARDWARE_ACCELERATED
         | LAYOUT_ATTACHED_IN_DECOR;
+    // LAYOUT_IN_SCREEN, LAYOUT_INSET_DECOR, NOT_TOUCH_MODAL and NOT_TOUCHABLE.
+    const OVERLAY_FLAGS: i32 = POPUP_FLAGS | FLAG_NOT_FOCUSABLE | 0x100 | 0x0001_0000 | 0x20 | 0x10;
     let allowed = match attrs.kind {
+        _ if is_overlay(attrs) => attrs.flags & !OVERLAY_FLAGS == 0,
         TYPE_APPLICATION => attrs.flags & UNSUPPORTED == 0,
         TYPE_APPLICATION_SUB_PANEL => attrs.flags & !POPUP_FLAGS == 0,
         _ => false,
@@ -196,7 +326,11 @@ pub(super) fn supported(attrs: &LayoutParams) -> bool {
         && attrs.alpha == 1.
         && attrs.input_features == 0
         && attrs.blur_behind_radius == 0
-        && matches!(attrs.format, super::TRANSLUCENT | 1)
+        // An accelerated window gets a translucent surface whatever it asks
+        // (r1 WindowStateAnimator). The selection toolbar asks TRANSPARENT.
+        && (matches!(attrs.format, super::TRANSLUCENT | 1)
+            || (matches!(attrs.format, TRANSPARENT | OPAQUE)
+                && attrs.flags & super::FLAG_HARDWARE_ACCELERATED != 0))
 }
 
 impl Geometry {
@@ -207,6 +341,7 @@ impl Geometry {
             frame_origin: [self.frame.left, self.frame.top],
             dim: self.dim,
             managed_pose: None,
+            overlay: self.overlay,
         }
     }
 }

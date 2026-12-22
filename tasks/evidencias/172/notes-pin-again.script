@@ -1,0 +1,17 @@
+# Notes 13: the locked note opened with its PIN. 1080x2400.
+wait 2500
+tap 540 600
+wait 3500
+snapshot ask
+tap 232 1107
+wait 250
+tap 540 1107
+wait 250
+tap 845 1107
+wait 250
+tap 232 1305
+wait 400
+tap 845 1700
+wait 2500
+snapshot open
+close

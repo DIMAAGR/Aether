@@ -100,6 +100,7 @@ fn utf16(bytes: &[u8]) -> io::Result<Vec<u16>> {
 pub(crate) struct Store {
     values: BTreeMap<String, Option<Vec<u16>>>,
     partial: bool,
+    unmodelled: Vec<&'static str>,
 }
 
 impl Store {
@@ -123,7 +124,7 @@ impl Store {
         }
         Ok(Self {
             values,
-            partial: false,
+            ..Self::default()
         })
     }
 
@@ -153,81 +154,57 @@ impl Store {
     }
 
     pub(super) fn covers(&self, name: &str) -> bool {
-        !self.partial || self.values.contains_key(name)
+        !self.partial && !self.unmodelled.contains(&name)
     }
 
-    // The pinned SettingsProvider product. Keep unmodelled public Global
-    // keys distinct from verified null answers on a fresh user.
+    /// The whole table of a fresh user. A name without a row reads as unset,
+    /// as in r1, and the few rows that change between boots stay unmodelled.
+    #[cfg(feature = "keystore")]
+    fn fresh(table: &str) -> Self {
+        const ROWS: &str = include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/quickcore/r1-settings-fresh.tsv"
+        ));
+        let mut store = Self::default();
+        for line in ROWS.lines().filter(|line| !line.starts_with('#')) {
+            let mut fields = line.split('\t');
+            let (Some(owner), Some(name)) = (fields.next(), fields.next()) else {
+                panic!("fresh settings: malformed row");
+            };
+            if owner.strip_prefix('!') == Some(table) {
+                store.unmodelled.push(name);
+            } else if owner == table {
+                let value = fields.next().map(|value| value.encode_utf16().collect());
+                store.values.insert(name.into(), value);
+            }
+        }
+        store
+    }
+
     #[cfg(feature = "keystore")]
     pub(crate) fn fresh_global() -> Self {
-        Self {
-            partial: true,
-            ..store(&[
-                ("render_shadows_in_compositor", None),
-                ("force_resizable_activities", None),
-                ("show_angle_in_use_dialog_box", None),
-                // SQLiteCompatibilityWalFlags reads this on first database
-                // open. The r1 product has no explicit WAL override.
-                ("sqlite_compatibility_wal_flags", None),
-                // The fresh table has no explicit value yet. Both the
-                // framework and the window owner use the default scale.
-                ("animator_duration_scale", None),
-                // DatabaseHelper.loadGlobalSettings, def_airplane_mode_on.
-                ("airplane_mode_on", Some("0")),
-                // DatabaseHelper.loadGlobalSettings, def_window_transition_scale.
-                ("transition_animation_scale", Some("1.0")),
-            ])
-        }
+        Self::fresh("global")
     }
 
     #[cfg(feature = "keystore")]
     pub(crate) fn fresh_secure() -> Self {
-        Self {
-            partial: true,
-            ..store(&[
-                ("long_press_timeout", Some("400")),
-                ("multi_press_timeout", Some("300")),
-                // Neither DatabaseHelper nor UpgradeController writes these.
-                // No notification listener or accessibility service exists.
-                ("enabled_notification_listeners", None),
-                ("accessibility_display_inversion_enabled", None),
-            ])
-        }
+        Self::fresh("secure")
     }
 
     #[cfg(feature = "keystore")]
     pub(crate) fn fresh_system() -> Self {
-        Self {
-            partial: true,
-            ..store(&[
-                // DatabaseHelper.loadSystemSettings with the r1 defaults.
-                ("sound_effects_enabled", Some("1")),
-                ("haptic_feedback_enabled", Some("1")),
-                ("screen_off_timeout", Some("60000")),
-                ("screen_brightness", Some("102")),
-                ("screen_brightness_mode", Some("0")),
-                // Never written on a fresh user: the locale decides.
-                ("time_12_24", None),
-                ("date_format", None),
-                ("show_password", None),
-                // TextKeyListener reads these on the first physical key. No
-                // r1 default or upgrade step writes them.
-                ("auto_caps", None),
-                ("auto_replace", None),
-                ("auto_punctuate", None),
-            ])
-        }
+        Self::fresh("system")
     }
 }
 
-#[cfg(any(test, feature = "keystore"))]
+#[cfg(test)]
 pub(super) fn store(rows: &[(&str, Option<&str>)]) -> Store {
     Store {
         values: rows
             .iter()
             .map(|(name, value)| ((*name).into(), value.map(|v| v.encode_utf16().collect())))
             .collect(),
-        partial: false,
+        ..Store::default()
     }
 }
 
@@ -243,7 +220,7 @@ fn settings_only_remove_incompatible_facades() {
             .collect::<Vec<_>>()
     };
     let all = names(&empty, &empty, false);
-    assert_eq!(all.len(), 17);
+    assert_eq!(all.len(), 19);
     let proxy = store(&[("global_http_proxy_host", Some("local"))]);
     let custom = store(&[
         ("accessibility_interactive_ui_timeout_ms", Some("100")),
@@ -267,7 +244,9 @@ fn settings_only_remove_incompatible_facades() {
             "alarm",
             "power",
             "deviceidle",
-            "thermalservice"
+            "thermalservice",
+            "shortcut",
+            "uri_grants"
         ]
     );
     assert_eq!(
@@ -286,7 +265,9 @@ fn settings_only_remove_incompatible_facades() {
             "alarm",
             "power",
             "deviceidle",
-            "thermalservice"
+            "thermalservice",
+            "shortcut",
+            "uri_grants"
         ]
     );
 }

@@ -518,6 +518,7 @@ mod tests {
             if let Some(layer) = parent {
                 c.panel = true;
                 c.dialog = Some(scene::Dialog {
+                    overlay: None,
                     base: layer,
                     origin: [5, 7],
                     frame_origin: [0; 2],

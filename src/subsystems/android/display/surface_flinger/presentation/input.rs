@@ -7,7 +7,7 @@ use crate::android::display::input_message::{Coords, Key, Motion, Origin, Outgoi
 // key order check there. Only a local window needs a time per depressed key.
 pub(super) enum Keys {
     Remote(u128),
-    Local(BTreeMap<u32, i64>),
+    Local(BTreeMap<u32, (i64, i32)>),
 }
 impl Keys {
     pub(super) fn transition(&mut self, code: u32, down: bool, time: i64) -> Option<i64> {
@@ -22,11 +22,25 @@ impl Keys {
                 Some(time)
             }
             Self::Local(held) => match (down, held.entry(code)) {
-                (true, Entry::Vacant(slot)) => Some(*slot.insert(time)),
-                (false, Entry::Occupied(slot)) => Some(slot.remove()),
+                (true, Entry::Vacant(slot)) => Some(slot.insert((time, 0)).0),
+                (false, Entry::Occupied(slot)) => Some(slot.remove().0),
                 _ => None,
             },
         }
+    }
+
+    /// The down time and new repeat count of a key that is still held.
+    pub(super) fn repeat(&mut self, code: u32) -> Option<(i64, i32)> {
+        let Self::Local(held) = self else {
+            return None;
+        };
+        let (time, count) = held.get_mut(&code)?;
+        *count = count.checked_add(1)?;
+        Some((*time, *count))
+    }
+
+    pub(super) fn is_local(&self) -> bool {
+        matches!(self, Self::Local(_))
     }
 }
 
@@ -36,6 +50,10 @@ pub(super) struct Event {
     pub(super) y: u32,
     pub(super) down_time: i64,
     pub(super) time: i64,
+    /// Zero for the first press of a key.
+    pub(super) repeat: i32,
+    /// Wheel notches, vertical then horizontal. Never sent remotely.
+    pub(super) scroll: Option<[f32; 2]>,
 }
 
 impl Event {
@@ -57,24 +75,33 @@ impl Event {
             event_id: i32::from_ne_bytes(bytes) | i32::MIN | (1 << 30),
             event_time: self.time,
             device_id: crate::android::display::VIRTUAL_KEYBOARD_ID,
-            source: if self.action >= 4 { 0x101 } else { 0x1002 },
+            source: if self.scroll.is_some() {
+                0x2002
+            } else if self.action >= 4 {
+                0x101
+            } else {
+                0x1002
+            },
             display_id: 0,
         };
-        if self.action >= 4 {
+        if self.scroll.is_none() && self.action >= 4 {
             let meta_state = match self.y {
                 0 => 0,
                 1 => 1,
                 2 => 0x1000,
+                3 => 2,
+                4 => 3,
                 _ => return Err(io::ErrorKind::InvalidData.into()),
             };
             return Ok(Outgoing::Key(Key {
                 origin,
                 action: i32::from(self.action - 4),
-                flags: 0,
+                // InputDispatcher marks the first repeat as a long press.
+                flags: if self.repeat == 1 { 0x80 } else { 0 },
                 key_code: self.x as i32,
                 scan_code: 0,
                 meta_state,
-                repeat_count: 0,
+                repeat_count: self.repeat,
                 down_time: self.down_time,
             }));
         }
@@ -82,6 +109,11 @@ impl Event {
         // X, Y, pressure and size from MotionEvent.obtain(..., x, y, 0).
         for (axis, value) in [(0, self.x as f32), (1, self.y as f32), (2, 1.), (3, 1.)] {
             coords.set(axis, value)?;
+        }
+        if let Some([vertical, horizontal]) = self.scroll {
+            for (axis, value) in [(2, 0.), (3, 0.), (9, vertical), (10, horizontal)] {
+                coords.set(axis, value)?;
+            }
         }
         Ok(Outgoing::Motion(Motion {
             origin,
@@ -102,11 +134,16 @@ impl Event {
                 -(top as f32) * inverse,
             ],
             precision: (1., 1.),
-            cursor: (f32::NAN, f32::NAN),
+            // ViewGroup finds the view under a mouse event by its cursor.
+            cursor: if self.scroll.is_some() {
+                (self.x as f32, self.y as f32)
+            } else {
+                (f32::NAN, f32::NAN)
+            },
             raw_transform: [1., 0., 0., 1., 0., 0.],
             pointers: vec![Pointer {
                 id: 0,
-                tool_type: 0,
+                tool_type: if self.scroll.is_some() { 3 } else { 0 },
                 coords,
             }],
         }))
@@ -159,6 +196,8 @@ mod tests {
             y: 60,
             down_time: 17,
             time: 17,
+            repeat: 0,
+            scroll: None,
         };
         let down = event.local(1.25, [40, 50])?;
         let Outgoing::Motion(motion) = &down else {
