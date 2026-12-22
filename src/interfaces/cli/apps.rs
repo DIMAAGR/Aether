@@ -1,7 +1,7 @@
 //! `aether list apps`: the admitted apps and whether each is installed.
 //! A view over the Core registry and install records, for people and for
 //! interfaces (Studio, launchers) that must not parse the locks themselves.
-use aether::activity::{Installation, PendingApp};
+use aether::activity::{Installation, InstalledApp, PendingApp, Usage};
 use aether::android::admission::AdmittedApp;
 
 fn state(installation: Installation) -> &'static str {
@@ -167,6 +167,86 @@ pub(super) fn run(args: &[String]) -> i32 {
             super::exit::REJECTED
         }
     }
+}
+
+pub(super) fn size(bytes: u64) -> String {
+    match bytes {
+        0..1_000 => format!("{bytes} B"),
+        1_000..1_000_000 => format!("{:.1} kB", bytes as f64 / 1e3),
+        1_000_000..1_000_000_000 => format!("{:.1} MB", bytes as f64 / 1e6),
+        _ => format!("{:.1} GB", bytes as f64 / 1e9),
+    }
+}
+
+pub(super) fn usage(usage: Usage) -> String {
+    format!(r#"{{"files":{},"bytes":{}}}"#, usage.files, usage.bytes)
+}
+
+/// The contract for interfaces. A field is only ever added in version 1.
+fn installation(app: &InstalledApp) -> String {
+    let text = |s: Option<&str>| s.map_or("null".into(), quoted);
+    let number = |n: Option<String>| n.unwrap_or_else(|| "null".into());
+    let details = app.details.as_ref();
+    let signers: Vec<_> = details
+        .map(|d| d.signers.iter().map(|s| quoted(s)).collect())
+        .unwrap_or_default();
+    format!(
+        r#"{{"schema":"1.0","package":{},"state":{},"open":{},"version_code":{},"version_name":{},"sha256":{},"signers":[{}],"path":{},"app":{},"data":{},"installed_at":{},"opened_at":{}}}"#,
+        quoted(&app.package),
+        quoted(match app.state {
+            Installation::Installed => "ready",
+            Installation::Container => "unprepared",
+            Installation::Incomplete | Installation::Absent => "incomplete",
+        }),
+        app.open,
+        number(details.map(|d| d.version_code.to_string())),
+        text(details.and_then(|d| d.version_name.as_deref())),
+        text(app.sha256.as_deref()),
+        signers.join(","),
+        quoted(&app.path.to_string_lossy()),
+        usage(app.app),
+        usage(app.data),
+        number(details.map(|d| d.installed_at.to_string())),
+        number(app.opened_at.map(|t| t.to_string())),
+    )
+}
+
+pub(super) fn installed(args: &[String]) -> i32 {
+    let as_json = match args {
+        [] => false,
+        [flag] if flag == "--json" => true,
+        _ => return super::usage_error("aether list installed [--json]"),
+    };
+    let apps = match aether::activity::installed_apps() {
+        Ok(apps) => apps,
+        Err(error) => {
+            eprintln!("list installed: {error}");
+            return super::exit::REJECTED;
+        }
+    };
+    for app in &apps {
+        if as_json {
+            println!("{}", installation(app));
+            continue;
+        }
+        println!(
+            "{}  {}  app {}  dados {}{}",
+            app.package,
+            app.details
+                .as_ref()
+                .and_then(|d| d.version_name.as_deref())
+                .unwrap_or("—")
+                .escape_debug(),
+            size(app.app.bytes),
+            size(app.data.bytes),
+            match (app.state, app.open) {
+                (Installation::Incomplete, _) => "  instalação incompleta",
+                (_, true) => "  aberto",
+                _ => "",
+            }
+        );
+    }
+    super::exit::OK
 }
 
 #[cfg(test)]

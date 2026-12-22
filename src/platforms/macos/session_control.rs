@@ -241,13 +241,24 @@ impl Drop for SessionControl {
     }
 }
 
+/// Whether a session has this directory open.
+pub(crate) fn listening(directory: &File) -> io::Result<bool> {
+    Ok(connect(directory)?.is_some())
+}
+
+fn connect(directory: &File) -> io::Result<Option<File>> {
+    match private_files::open(directory, NAME, false, true, false) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound || e.raw_os_error() == Some(libc::ENXIO) => {
+            Ok(None)
+        }
+        other => checked(directory, other?).map(Some),
+    }
+}
+
 /// Whether a session received the request. None is listening otherwise.
 pub(crate) fn ask(directory: &File, request: Request) -> io::Result<bool> {
-    let fifo = match private_files::open(directory, NAME, false, true, false) {
-        Err(e) if e.kind() == io::ErrorKind::NotFound || e.raw_os_error() == Some(libc::ENXIO) => {
-            return Ok(false);
-        }
-        other => checked(directory, other?)?,
+    let Some(fifo) = connect(directory)? else {
+        return Ok(false);
     };
     match fd_events::write_pipe(fifo.as_fd(), &[request.byte()]) {
         Ok(_) => Ok(true),
@@ -272,13 +283,15 @@ mod tests {
         for _ in 0..2 {
             let mut session = SessionControl::open(&directory)?;
             assert_eq!(session.request()?, None);
+            assert!(listening(&directory)?);
+            assert_eq!(session.request()?, None);
             assert!(ask(&directory, Request::Show)? && ask(&directory, Request::Show)?);
             assert_eq!(session.request()?, Some(Request::Show));
             assert!(ask(&directory, Request::Close)? && ask(&directory, Request::Show)?);
             assert_eq!(session.request()?, Some(Request::Close));
             assert_eq!(session.request()?, None);
         }
-        assert!(!path.join("control").exists());
+        assert!(!path.join("control").exists() && !listening(&directory)?);
         // A killed session leaves the FIFO, without a reader.
         let mut dead = std::mem::ManuallyDrop::new(SessionControl::open(&directory)?);
         dead.fifo = File::open("/dev/null")?;

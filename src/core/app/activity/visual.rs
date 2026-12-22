@@ -4,10 +4,13 @@ use super::*;
 use crate::android::package::{self, signature};
 use crate::core::app::policy::{self, Mode, Operation, Origin, Place, Signature};
 use crate::platforms::session_control::{self, Request, SessionControl};
+use std::os::unix::ffi::OsStringExt;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::PathBuf;
 use std::rc::Rc;
 
+mod administration;
+pub use administration::{InstalledApp, Usage, installed_app, installed_apps, reset_app};
 mod binding_check;
 mod external;
 pub use external::bind_installed_worker;
@@ -658,7 +661,7 @@ fn launch_installed(target: &str, opening: Opening<'_>) -> io::Result<bool> {
     })?;
     external::check_regime(app, regime)?;
     let root = workspace()?;
-    let _shared = has_container(app)?
+    let shared = has_container(app)?
         .then(|| container::share(app))
         .transpose()?;
     let dir = installed(&root, app)?;
@@ -680,6 +683,9 @@ fn launch_installed(target: &str, opening: Opening<'_>) -> io::Result<bool> {
         }
     } else if named(target).is_none() || has_container(app)? {
         container::admitted_bytes(app)?;
+    }
+    if let Some(container) = &shared {
+        administration::opened(&container.0);
     }
     open(&Room::open(&dir)?, app, None, opening)
 }
@@ -837,6 +843,7 @@ fn prepare(
     path: &Path,
 ) -> io::Result<bool> {
     private_files::reclaim(parent, |name| private_files::staged(name, ".prepare-", ""))?;
+    administration::collect(parent)?;
     if kept(path)? {
         return restore_runtime(app, &bytes, parent).map(|()| true);
     }

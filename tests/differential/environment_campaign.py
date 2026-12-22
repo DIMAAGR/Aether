@@ -1,5 +1,6 @@
 """AET-082 and AET-083: environments, endings and the policy of modes, in a disposable HOME."""
 import contextlib
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -242,6 +243,73 @@ def installed(out, apk):
         checked(user.left() == [], "removal")
 
 
+def reset(out, apk):
+    """AET-163: what an interface administers, without walking folders."""
+    with home(out) as user:
+        def app():
+            rows = [json.loads(r) for r in user("list", "installed", "--json").splitlines()]
+            checked(len(rows) == 1 and rows[0]["schema"] == "1.0", f"{rows}")
+            return rows[0]
+
+        user("install", "--yes", apk)
+        first = app()
+        digest = hashlib.sha256(apk.read_bytes()).hexdigest()
+        checked((first["package"], first["sha256"], first["open"], first["opened_at"]) ==
+                (probe.NAME, digest, False, None) and len(first["signers"]) == 1, f"{first}")
+        session = Session(user, probe.NAME)
+        checked(session.opened() == 1, "first opening")
+        checked(app()["open"] and abs(app()["opened_at"] - time.time()) < 60, "open state")
+        checked("aberto" in user("reset", "--yes", probe.NAME, code=3), "reset of an open app")
+        checked(json.loads(user("reset", "--preview", probe.NAME))["open"], "preview of an open app")
+        user("stop", probe.NAME)
+        session.ends()
+        checked("--yes" in user("reset", probe.NAME, code=3), "reset without an answer")
+        loses = json.loads(user("reset", "--preview", probe.NAME))["loses"]
+        checked(loses["app"] is None and loses["data"]["files"] > 0, f"{loses}")
+        whole = json.loads(user("uninstall", "--preview", probe.NAME))["loses"]
+        checked(whole["data"] == loses["data"] and whole["app"]["bytes"] >= apk.stat().st_size, f"{whole}")
+        session = Session(user, probe.NAME, hold=1)
+        checked(session.opened() == 2, "a preview or a refusal lost data")
+        session.ends()
+        user("reset", "--yes", probe.NAME)
+        checked(app()["data"]["files"] == 0 and app()["sha256"] == digest, "reset")
+        session = Session(user, probe.NAME, hold=1)
+        checked(session.opened() == 1, "data survived the reset")
+        session.ends()
+
+        # Two at once: each does all of it or refuses. None breaks the app.
+        pair = [subprocess.Popen([CLI, "reset", "--yes", probe.NAME], env=user.env, stdin=subprocess.DEVNULL,
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) for _ in range(2)]
+        codes = sorted(p.wait(30) for p in pair)
+        checked(codes in ([0, 0], [0, 3]), f"{codes}")
+        partial = 0
+        place = user.apps / (probe.NAME + ".aet")
+        for i in range(12):
+            session = Session(user, probe.NAME, hold=1)
+            session.opened()
+            session.ends()
+            child = subprocess.Popen([CLI, "reset", "--yes", probe.NAME], env=user.env, stdin=subprocess.DEVNULL,
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            # The first rename starts the clock.
+            while child.poll() is None and not any(n.startswith(".remove-") for n in os.listdir(place)):
+                pass
+            time.sleep(i * 0.0015)
+            child.kill()
+            child.wait()
+            partial += any(n.startswith(".remove-") for n in os.listdir(place))
+        session = Session(user, probe.NAME, hold=1)
+        session.opened()
+        session.ends()
+        checked(not any(n.startswith(".") for n in os.listdir(place)), f"left {os.listdir(place)}")
+        (out / "killed.json").write_text(json.dumps({"rounds": 12, "partial": partial}))
+        checked(partial > 0, "no reset was interrupted")
+        for operation in ("reset", "uninstall"):
+            for flag in ("--yes", "--preview"):
+                checked("não está instalado" in user(operation, flag, "org.example.gone", code=3), "absent")
+        user("uninstall", "--yes", probe.NAME)
+        checked(user("list", "installed", "--json").strip() == "" and user.left() == [], "removal")
+
+
 def refused(out, keys):
     """Neither a changed APK nor an unadmitted app reaches a guest process."""
     with home(out) as user:
@@ -374,6 +442,7 @@ if __name__ == "__main__":
             ("debug-run", "Build de debug abre no ambiente", lambda p: debug_run(p, keys / "debug.apk")),
             ("automation", "Automação declarada", lambda p: automation(p, keys)),
             ("installed", "Container guarda os dados, runtime é descartável", lambda p: installed(p, keys / "one.apk")),
+            ("reset", "Listar, prever perdas e redefinir", lambda p: reset(p, keys / "one.apk")),
             ("refused", "APK adulterado e app sem admissão", lambda p: refused(p, keys)),
             ("disposable", "Encerramentos do descartável", lambda p: disposable(p, keys / "one.apk"))):
         plan.append([Case(label, "Ambientes", title, action, ("keys",))])

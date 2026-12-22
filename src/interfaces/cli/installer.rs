@@ -121,23 +121,80 @@ pub(super) fn install(path: &Path) -> io::Result<bool> {
     aether::activity::install_confirmed(path, &apk.sha256)
 }
 
-pub(super) fn uninstall(package: &str, authorized: bool) -> i32 {
+/// The two operations that lose data. Both show what goes before asking.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Loss {
+    Uninstall,
+    Reset,
+}
+
+impl Loss {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Uninstall => "uninstall",
+            Self::Reset => "reset",
+        }
+    }
+}
+
+pub(super) fn lose(loss: Loss, args: &[String]) -> i32 {
+    let name = loss.name();
+    let (package, flag) = match args {
+        [package] if !package.starts_with('-') => (package, None),
+        [flag, package] if matches!(flag.as_str(), "--yes" | "--preview") => {
+            (package, Some(flag.as_str()))
+        }
+        _ => {
+            return super::usage_error(&format!("aether {name} [--yes | --preview] <pacote>"));
+        }
+    };
     let run = || -> io::Result<()> {
-        if !authorized
-            && !confirm(&format!(
-                "Remover {} e apagar os dados dele?",
-                package.escape_debug()
-            ))?
-        {
-            println!("nada foi removido");
+        if flag == Some("--preview") {
+            let app = aether::activity::installed_app(package)?;
+            println!(
+                r#"{{"schema":"1.0","operation":{},"package":{},"open":{},"loses":{{"app":{},"data":{}}}}}"#,
+                quoted(name),
+                quoted(package),
+                app.open,
+                match loss {
+                    Loss::Uninstall => super::apps::usage(app.app),
+                    Loss::Reset => "null".into(),
+                },
+                super::apps::usage(app.data)
+            );
             return Ok(());
         }
-        aether::activity::uninstall(package).map(|_| ())
+        if flag.is_none() {
+            let app = aether::activity::installed_app(package)?;
+            let data = format!(
+                "{} arquivos, {}",
+                app.data.files,
+                super::apps::size(app.data.bytes)
+            );
+            let question = match loss {
+                Loss::Uninstall => format!("Remover {package} e apagar os dados dele ({data})?"),
+                Loss::Reset => {
+                    format!("Apagar os dados de {package} ({data})? O app continua instalado.")
+                }
+            };
+            if !confirm(&question)? {
+                println!("nada foi removido");
+                return Ok(());
+            }
+        }
+        match loss {
+            Loss::Uninstall => aether::activity::uninstall(package).map(drop),
+            Loss::Reset => {
+                aether::activity::reset_app(package)?;
+                println!("{package} redefinido");
+                Ok(())
+            }
+        }
     };
     match run() {
         Ok(()) => super::exit::OK,
         Err(error) => {
-            eprintln!("uninstall: {error}");
+            eprintln!("{name}: {error}");
             super::exit::REJECTED
         }
     }

@@ -26,12 +26,13 @@ uso: aether call [--timeout <segundos>] <biblioteca.so> <símbolo> [inteiro...]
      aether inspect [--signature] <app.apk>
      aether inspect <pasta.aet>
      aether doctor <app.apk>
-     aether list apps [--json] (build keystore)
+     aether list <apps|installed> [--json] (build keystore)
      aether resolve <nome|pacote|pasta.aet> (build keystore)
      aether install [--yes] <caminho.apk> (build keystore)
      aether install [--check | --preflight | --prepare-stopped] <caminho.apk> (build keystore)
      aether install --verify <pacote> (build keystore)
-     aether uninstall [--yes] <pacote> (build keystore)
+     aether uninstall [--yes | --preview] <pacote> (build keystore)
+     aether reset [--yes | --preview] <pacote> (build keystore)
      aether run <nome|pacote|pasta.aet|caminho.apk> [--env <nome> | --ephemeral] [--automation] [--no-evidence] [-l [--only err,warn,policy | -e]] [--hold <segundos> | --bench [--repeat N]] [--regime systemserver|hybrid|quickcore] (build keystore)
      aether open <nome|pacote|pasta.aet> [-l] [--hold <segundos>] [--regime systemserver|hybrid|quickcore] (build keystore)
      aether stop <nome|pacote> [--env <nome>] (build keystore)
@@ -112,14 +113,13 @@ pub(crate) fn run(#[cfg(feature = "keystore")] entry: std::io::Result<i64>) -> E
         #[cfg(feature = "keystore")]
         Some("list") => match args.get(1).map(String::as_str) {
             Some("apps") => apps::run(&args[2..]),
-            _ => usage_error("aether list apps [--json]"),
+            Some("installed") => apps::installed(&args[2..]),
+            _ => usage_error("aether list <apps|installed> [--json]"),
         },
         #[cfg(feature = "keystore")]
-        Some("uninstall") => match &args[1..] {
-            [package] if !package.starts_with('-') => installer::uninstall(package, false),
-            [flag, package] if flag == "--yes" => installer::uninstall(package, true),
-            _ => usage_error("aether uninstall [--yes] <pacote>"),
-        },
+        Some("uninstall") => installer::lose(installer::Loss::Uninstall, &args[1..]),
+        #[cfg(feature = "keystore")]
+        Some("reset") => installer::lose(installer::Loss::Reset, &args[1..]),
         #[cfg(feature = "keystore")]
         Some("stop") => match &args[1..] {
             [target] if !target.starts_with('-') => environments::stop(target, None),

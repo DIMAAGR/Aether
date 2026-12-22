@@ -15,7 +15,7 @@ use std::os::unix::ffi::OsStringExt;
 const PLACE: &str = "Library/Application Support/Aether/Applications";
 /// Work in progress inside the managed folder, never listed as an app.
 const INSTALLING: &str = ".install-";
-const REMOVING: &str = ".remove-";
+pub(super) const REMOVING: &str = ".remove-";
 
 pub(super) fn home() -> io::Result<PathBuf> {
     std::env::home_dir()
@@ -60,7 +60,7 @@ fn invalid(reason: impl std::fmt::Display) -> io::Error {
 }
 
 /// The manifest of the container of `name`, which must name that package.
-fn receipt(dir: &File, name: &str) -> io::Result<Manifest> {
+pub(super) fn receipt(dir: &File, name: &str) -> io::Result<Manifest> {
     let (bytes, _) = files::read_object(dir, MANIFEST_NAME.as_bytes(), MANIFEST_LIMIT)?;
     let manifest = Manifest::parse(&bytes).map_err(invalid)?;
     if manifest.package != name {
@@ -91,7 +91,7 @@ fn base(dir: &File, manifest: &Manifest) -> io::Result<Vec<u8>> {
 /// wherever Finder moved it. APFS never reuses the number of a directory and
 /// gives a copy another one, so the number tells the two apart and also finds
 /// the directory. Its manifest and APK are still checked like any other.
-fn locate(parent: &File, name: &str) -> io::Result<File> {
+pub(super) fn locate(parent: &File, name: &str) -> io::Result<File> {
     match files::open_directory(parent, folder(name).as_bytes()) {
         Err(e) if e.kind() == ErrorKind::NotFound => (),
         other => return other,
@@ -170,7 +170,7 @@ enum Step {
     Published,
 }
 
-fn random() -> io::Result<u128> {
+pub(super) fn random() -> io::Result<u128> {
     let mut nonce = [0; 16];
     process::entropy(&mut nonce)?;
     Ok(u128::from_ne_bytes(nonce))
@@ -178,7 +178,7 @@ fn random() -> io::Result<u128> {
 
 /// Finishes what a dead installation or removal left behind. Its result
 /// never decides the operation that asked for it.
-fn recover(parent: &File) {
+pub(super) fn recover(parent: &File) {
     let mine =
         |name: &[u8]| files::staged(name, INSTALLING, "") || files::staged(name, REMOVING, "");
     if let Err(e) = files::reclaim(parent, mine) {
@@ -294,7 +294,7 @@ pub(super) fn share(app: AdmittedApp) -> io::Result<Held> {
     Ok(held)
 }
 
-fn busy(error: io::Error) -> io::Error {
+pub(super) fn busy(error: io::Error) -> io::Error {
     if error.kind() == ErrorKind::WouldBlock {
         return io::Error::new(
             error.kind(),
