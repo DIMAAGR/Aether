@@ -381,6 +381,14 @@ impl App {
             .collect()
     }
 
+    /// Whether the answer takes back an access. Android ends the process then.
+    pub fn revokes(&self, category: Category, decision: Option<Decision>) -> bool {
+        decision != Some(Decision::Allow)
+            && self
+                .requested(category)
+                .any(|(_, now)| now == Some(Decision::Allow))
+    }
+
     /// The exact requests, in place of an access history nobody records.
     pub fn summary(&self, category: Category) -> String {
         let names: Vec<_> = self

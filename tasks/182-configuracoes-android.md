@@ -166,7 +166,7 @@ Pedido do mantenedor em 22/12/2026. O Settings cobre o que o Core já oferece e 
 - [ ] Abrir o app pelo botão da janela, com o launcher real
 - [x] Armazenamento real por app
 - [x] Ambientes em Developer Options
-- [ ] Revogação com o app aberto
+- [x] Revogação com o app aberto. O Android encerra o processo. A janela pergunta antes, "Later" mantém o app aberto e "Close App" encerra a sessão com código 0. Provado em 22/12/2026 com o Fossify Clock por `interfaces/settings/tests/manage.py`
 - [ ] Limited access com seleção de itens
 - [ ] Distribuição do app fora do checkout
 

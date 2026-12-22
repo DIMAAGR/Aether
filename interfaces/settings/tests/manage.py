@@ -55,7 +55,22 @@ try:
     refused = subprocess.run([cli, "uninstall", "--yes", package], env=dict(os.environ, HOME=str(home)), capture_output=True, text=True)
     assert refused.returncode == 3, refused
     time.sleep(6)  # Let the first frame come before the orderly end.
-    window.do(f"press Close {name}")
+
+    # Taking an access back while the app is open offers to close it, as Android ends the process.
+    menu = f"Notifications for {name}"
+    window.do(f"choose Allow|{menu}")
+    time.sleep(2)
+    assert "sheet:" not in window.ask("text")
+    window.do(f"choose Don't allow|{menu}")
+    window.until(f"sheet: Close “{name}” now?")
+    window.do("answer Later")
+    time.sleep(1)
+    assert installed()[package]["open"] and session.poll() is None
+    window.do(f"choose Allow|{menu}")
+    time.sleep(2)
+    window.do(f"choose Don't allow|{menu}")
+    window.until(f"sheet: Close “{name}” now?")
+    window.do("answer Close App")
     assert session.wait(60) == 0, session.returncode
     wait(lambda: f"<Open {name}>" in window.ask("text"))
 

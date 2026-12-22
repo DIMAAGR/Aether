@@ -22,7 +22,7 @@ use std::{
 };
 
 const MARK: &[u8] = include_bytes!("../../../assets/brand/aether-mark.png");
-const EFFECT: &str = "An open app gets new access as soon as it asks again, and loses access when you reopen it. Allowing access doesn't connect your Mac's photos, contacts, camera, microphone, location or notifications yet.";
+const EFFECT: &str = "An open app gets new access as soon as it asks again. It loses access when it closes, and this window offers to close it. Allowing access doesn't connect your Mac's photos, contacts, camera, microphone, location or notifications yet.";
 
 const SEPARATE: &str = "This copy of Aether Settings saves your choices, but the apps installed on this Mac open with another Aether build. They follow the choices once that build is updated.";
 
@@ -38,6 +38,7 @@ enum Job {
         package: String,
         permissions: Vec<String>,
         decision: Option<Decision>,
+        revokes: bool,
     },
     /// Read what would go, to ask before it goes.
     Preview {
@@ -59,6 +60,8 @@ enum Answer {
         package: String,
         preview: Preview,
     },
+    /// An app lost an access it had.
+    Revoked(String),
     Refused {
         what: String,
         why: String,
@@ -961,6 +964,7 @@ impl Controller {
                 package: package.clone(),
                 permissions: app.affected(*category, decision),
                 decision,
+                revokes: app.revokes(*category, decision),
             }
         };
         // The page is drawn again from what the CLI reads back, never from
@@ -1012,7 +1016,7 @@ impl Controller {
                         "The data of every app in it is deleted: {}. Installed apps are not touched. This cannot be undone.",
                         usage_text(environment.usage)
                     ),
-                    "Delete",
+                    ("Delete", "Cancel"),
                     Job::ResetEnvironment(name),
                 );
             }
@@ -1021,7 +1025,7 @@ impl Controller {
     }
 
     /// Return never confirms. Escape cancels.
-    fn ask(&self, question: &str, details: &str, verb: &str, job: Job) {
+    fn ask(&self, question: &str, details: &str, (verb, leave): (&str, &str), job: Job) {
         let alert = NSAlert::new(self.mtm());
         alert.setAlertStyle(NSAlertStyle::Warning);
         alert.setMessageText(&NSString::from_str(question));
@@ -1029,7 +1033,8 @@ impl Controller {
         let confirm = alert.addButtonWithTitle(&NSString::from_str(verb));
         confirm.setHasDestructiveAction(true);
         confirm.setKeyEquivalent(ns_string!(""));
-        alert.addButtonWithTitle(ns_string!("Cancel"));
+        let leave = alert.addButtonWithTitle(&NSString::from_str(leave));
+        leave.setKeyEquivalent(ns_string!("\u{1b}"));
         let jobs = self.ivars().jobs.clone();
         let job = Cell::new(Some(job));
         let answered = RcBlock::new(move |answer: NSModalResponse| {
@@ -1336,6 +1341,21 @@ impl Controller {
                 self.show();
             }
             Answer::Refused { what, why } => self.refused(&what, &why),
+            Answer::Revoked(package) => {
+                let content = self.ivars().content.borrow();
+                let Some(app) = content.app(&package) else {
+                    return;
+                };
+                if !app.installation.as_ref().is_some_and(|i| i.open) {
+                    return;
+                }
+                self.ask(
+                    &format!("Close “{}” now?", app.name()),
+                    "It is open and keeps the access it already had until it closes. Anything not saved in it may be lost.",
+                    ("Close App", "Later"),
+                    Job::Stop(package.clone()),
+                );
+            }
             Answer::Preview {
                 loss,
                 package,
@@ -1365,7 +1385,7 @@ impl Controller {
                     loss,
                     package: package.clone(),
                 };
-                self.ask(&question, &details, loss.verb(), job);
+                self.ask(&question, &details, (loss.verb(), "Cancel"), job);
             }
         }
     }
@@ -1388,16 +1408,21 @@ impl Content {
 /// was refused, so the window always returns to what is recorded.
 fn work(cli: &Cli, jobs: &mpsc::Receiver<Job>) {
     for job in jobs {
+        let mut revoked = None;
         let (what, result) = match job {
             Job::Load => ("", Ok(())),
             Job::Decide {
                 package,
                 permissions,
                 decision,
-            } => (
-                "The choice was not saved",
-                cli.decide(&package, &permissions, decision),
-            ),
+                revokes,
+            } => {
+                let saved = cli.decide(&package, &permissions, decision);
+                if revokes && saved.is_ok() {
+                    revoked = Some(package);
+                }
+                ("The choice was not saved", saved)
+            }
             Job::Preview { loss, package } => match cli.preview(loss, &package) {
                 Ok(preview) => {
                     deliver(Answer::Preview {
@@ -1423,6 +1448,9 @@ fn work(cli: &Cli, jobs: &mpsc::Receiver<Job>) {
             ),
         };
         deliver(Answer::Loaded(cli.load()));
+        if let Some(package) = revoked {
+            deliver(Answer::Revoked(package));
+        }
         if let Err(why) = result {
             deliver(Answer::Refused {
                 what: what.into(),
