@@ -1707,6 +1707,33 @@ fn channels_follow_the_r1_rules_and_belong_to_the_package() {
     assert_eq!(enabled, [0, 0, 0, 0, 1, 0, 0, 0]);
 }
 
+#[test]
+fn full_screen_intents_follow_the_installed_permission_of_the_caller() {
+    let app = Recorder::default();
+    for allowed in [false, true] {
+        let mut owner =
+            Facades::new(&app, DENSITY_DPI, Profile::default()).with_full_screen_intents(allowed);
+        let mut asked = |uid: u32, package: &str| {
+            ask(
+                &mut owner,
+                NOTIFICATION_NODE,
+                channels::FULL_SCREEN,
+                &[],
+                |w| {
+                    w.i32(1).i32(64).i32(PID as i32).i32(uid as i32).i32(0);
+                    w.string(package).i32(-1);
+                },
+            )
+        };
+        assert_eq!(
+            asked(UID, PACKAGE),
+            [0, 0, 0, 0, u8::from(allowed), 0, 0, 0]
+        );
+        assert_eq!(status(&asked(UID + 1, PACKAGE)), EX_SECURITY);
+        assert_eq!(status(&asked(UID, "dev.other")), EX_SECURITY);
+    }
+}
+
 /// What reaches the Mac: `+number alert title|text` or `-number`.
 fn post(
     owner: &mut Facades<'_, Recorder>,
@@ -1856,15 +1883,71 @@ fn a_notification_reaches_the_mac_once_and_leaves_with_its_cancel() {
     assert_eq!(cancel(&mut owner, PACKAGE, 1), told("-1"));
     assert_eq!(cancel(&mut owner, PACKAGE, 1), nothing);
     assert_eq!(owner.notice_answered(Reply::Tapped(1)), None, "canceled");
-    // The one of a foreground service stays.
+    // Everything goes, even what claims to be of a service.
     let all = post(&mut owner, 1, |w, _| {
         w.string(PACKAGE).i32(0);
     });
-    assert_eq!(all, told("-2"));
+    assert_eq!(all, (0, vec!["-2".to_owned(), "-3".to_owned()]));
     assert_eq!(
         enqueue(&mut owner, 1, 0, "loud", "f"),
         told("+6 true Timer|f")
     );
+}
+
+#[test]
+fn the_notification_of_a_service_leaves_with_the_service() {
+    let app = Recorder::default();
+    let mut owner = Facades::new(&app, DENSITY_DPI, Profile::default());
+    owner.allow_notifications(true);
+    ask(&mut owner, NOTIFICATION_NODE, channels::CREATE, &[], |w| {
+        w.string(PACKAGE).i32(1).i32(1);
+        w.string("android.app.NotificationChannel").i32(1);
+        channel(w, "loud", "loud", 4, None);
+    });
+    let mut told = Vec::new();
+    let mut tell = |action: ToastAction<'_>| {
+        told.push(match action {
+            ToastAction::Notify(number, notice, alert) => {
+                format!("+{number} {alert} {} {}", notice.sticky(), notice.text)
+            }
+            ToastAction::Withdraw(number) => format!("-{number}"),
+            _ => panic!("no toast"),
+        });
+        Ok(true)
+    };
+    let (mut w, mut offsets) = (Writer::default(), Vec::new());
+    timer(&mut w, &mut offsets, 0, "loud", "alarm");
+    for id in [7, 8] {
+        let mut request = Reader::with_objects(&w.bytes, &offsets);
+        assert!(owner.post_service(id, &mut request, &mut tell).is_ok());
+    }
+    // One is let go and stays, the other leaves at once.
+    owner.end_service(7, false, &mut tell);
+    assert_eq!(told, ["+1 true true alarm", "+2 true true alarm"]);
+    let cancel = |owner: &mut Facades<'_, Recorder>, id: i32| {
+        post(owner, 8, |w, _| {
+            w.string(PACKAGE).string(PACKAGE).i32(-1).i32(id).i32(0);
+        })
+    };
+    // The app cannot take away what its service still holds.
+    assert_eq!(cancel(&mut owner, 8), (0, Vec::new()));
+    assert_eq!(cancel(&mut owner, 7), (0, vec!["-1".to_owned()]));
+    // An update by the app keeps it as the one of the service.
+    let update = post(&mut owner, channels::ENQUEUE, |w, offsets| {
+        w.string(PACKAGE).string(PACKAGE).i32(-1).i32(8).i32(1);
+        timer(w, offsets, 0, "loud", "ringing");
+        w.i32(0);
+    });
+    assert_eq!(update, (0, vec!["+2 false Timer|ringing".to_owned()]));
+    assert_eq!(cancel(&mut owner, 8), (0, Vec::new()));
+    let mut gone = Vec::new();
+    owner.end_service(8, true, |action| {
+        if let ToastAction::Withdraw(number) = action {
+            gone.push(number);
+        }
+        Ok(true)
+    });
+    assert_eq!(gone, [2]);
 }
 
 #[test]

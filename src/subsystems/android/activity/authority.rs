@@ -763,6 +763,30 @@ enum Refusal {
     Exception(i32, String),
 }
 
+/// What a facade asks of the Mac: a toast over the window, or a notification
+/// through the launcher of the app.
+fn tell_mac(
+    actions: &mut Option<crate::platforms::window_actions::WindowActions>,
+    resumed: bool,
+    action: facades::ToastAction<'_>,
+) -> io::Result<bool> {
+    use facades::ToastAction::{Hide, Notify, Show, Withdraw};
+    let Some(actions) = actions else {
+        return Ok(false);
+    };
+    match action {
+        Show(text, long) if resumed => actions.toast(text, long),
+        Show(..) => Ok(false),
+        Hide => actions.hide_toast(),
+        Notify(id, notice, alert) => {
+            let buttons = notice.actions.iter().map(|(title, _)| title);
+            let texts = [&notice.title, &notice.text];
+            actions.notify(id, alert, notice.sticky(), texts, buttons)
+        }
+        Withdraw(id) => actions.withdraw(id),
+    }
+}
+
 fn malformed(_: io::Error) -> Refusal {
     Refusal::Exception(EX_BAD_PARCELABLE, "malformed request".into())
 }
@@ -877,9 +901,12 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
                 granted: target >= 33 && holds("android.permission.USE_EXACT_ALARM"),
             };
             let wake_lock = holds("android.permission.WAKE_LOCK");
+            // Nobody needed the permission before Q.
+            let full_screen = target < 29 || holds("android.permission.USE_FULL_SCREEN_INTENT");
             self.facades = Some(
                 Facades::new(self.app, config.density_dpi(), profile)
                     .with_grants(exact, wake_lock)
+                    .with_full_screen_intents(full_screen)
                     .with_all_files(self.start.permissions.all_files(uid))
                     .with_network(facades::NetworkGrants {
                         access: holds("android.permission.ACCESS_NETWORK_STATE"),
@@ -1760,28 +1787,13 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                     if exact_alarms {
                         facades.allow_exact_alarms();
                     }
+                    let resumed = self.state == State::Resumed;
                     let settings = self.start.settings.as_ref().map(|(_, s)| s);
                     return facades.answer_with_toast(
                         &self.start.bind.package_name,
                         settings,
                         call,
-                        |action| match (&mut self.start.actions, action) {
-                            (Some(actions), facades::ToastAction::Show(text, long))
-                                if self.state == State::Resumed =>
-                            {
-                                actions.toast(text, long)
-                            }
-                            (Some(actions), facades::ToastAction::Hide) => actions.hide_toast(),
-                            (Some(actions), facades::ToastAction::Notify(id, notice, alert)) => {
-                                let buttons = notice.actions.iter().map(|(title, _)| title);
-                                let texts = [&notice.title, &notice.text];
-                                actions.notify(id, alert, notice.sticky(), texts, buttons)
-                            }
-                            (Some(actions), facades::ToastAction::Withdraw(id)) => {
-                                actions.withdraw(id)
-                            }
-                            _ => Ok(false),
-                        },
+                        |action| tell_mac(&mut self.start.actions, resumed, action),
                     );
                 }
                 let local = Call {

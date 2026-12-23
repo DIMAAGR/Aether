@@ -21,6 +21,9 @@ pub(super) const SERVICE_DONE_EXECUTING: u32 = 62;
 const UNBIND_FINISHED: u32 = 73;
 const SET_SERVICE_FOREGROUND: u32 = 75;
 const GET_FOREGROUND_SERVICE_TYPE: u32 = 76;
+/// `Service.stopForeground`.
+const STOP_FOREGROUND_REMOVE: i32 = 1;
+const STOP_FOREGROUND_DETACH: i32 = 2;
 const PEEK_SERVICE: u32 = 88;
 
 // IApplicationThread.
@@ -80,7 +83,10 @@ struct Record {
     last_start: i32,
     pending: VecDeque<(i32, Intent)>,
     delivered: Vec<i32>,
-    foreground: i32,
+    /// The type while it runs in the foreground.
+    foreground: Option<i32>,
+    /// The id of the notification it still holds, zero for none.
+    notice: i32,
     bindings: Vec<Binding>,
 }
 
@@ -256,18 +262,28 @@ impl<A: App> ActivityAuthority<'_, A> {
                 let token = self.service_token(request)?;
                 let id = request.i32().map_err(malformed)?;
                 let notification = request.i32().map_err(malformed)? != 0;
-                // The type is the last word. The notification has no place
-                // to appear, so nothing reads it.
-                let wanted = (call.parcel.last_chunk::<4>())
-                    .map(|bytes| i32::from_le_bytes(*bytes))
+                // The flags and the type are the last words, past a
+                // notification that may be read only in part.
+                let [flags, wanted] = (call.parcel.last_chunk::<8>())
+                    .map(|bytes| {
+                        let word = i64::from_le_bytes(*bytes);
+                        [word as i32, (word >> 32) as i32]
+                    })
                     .ok_or_else(|| malformed(io::ErrorKind::InvalidData.into()))?;
-                self.set_foreground(&class, token, id, notification, wanted)?;
+                if self.set_foreground(&class, token, id, notification, [flags, wanted])? {
+                    self.post_service(token, id, request)?;
+                }
             }
             GET_FOREGROUND_SERVICE_TYPE => {
                 self.service_name(request)?;
                 let token = self.service_token(request)?;
                 finish(request)?;
-                reply.i32(self.services.find(token).map_or(0, |r| r.foreground));
+                reply.i32(
+                    self.services
+                        .find(token)
+                        .and_then(|r| r.foreground)
+                        .unwrap_or(0),
+                );
             }
             PEEK_SERVICE => {
                 let intent = self.service_intent(request)?;
@@ -395,7 +411,8 @@ impl<A: App> ActivityAuthority<'_, A> {
             last_start: 0,
             pending: VecDeque::new(),
             delivered: Vec::new(),
-            foreground: 0,
+            foreground: None,
+            notice: 0,
             bindings: Vec::new(),
         });
         services.issued += 1;
@@ -683,6 +700,7 @@ impl<A: App> ActivityAuthority<'_, A> {
                 self.unbind(at, index)?;
             }
         }
+        self.end_service(at, true);
         let record = self.services.live.remove(at);
         for binding in &record.bindings {
             for connection in &binding.connections {
@@ -713,8 +731,8 @@ impl<A: App> ActivityAuthority<'_, A> {
         token: u64,
         id: i32,
         notification: bool,
-        wanted: i32,
-    ) -> Result<(), Refusal> {
+        [flags, wanted]: [i32; 2],
+    ) -> Result<bool, Refusal> {
         const PERMISSION: &str = "android.permission.FOREGROUND_SERVICE";
         let uid = self.start.uid;
         let target = self.start.bind.info.target_sdk_version;
@@ -723,11 +741,25 @@ impl<A: App> ActivityAuthority<'_, A> {
             .is_ok_and(|result| result == 0);
         let Some(record) = (self.services.find(token)).filter(|record| record.class == class)
         else {
-            return Ok(());
+            return Ok(false);
         };
         if id == 0 {
-            record.foreground = 0;
-            return Ok(());
+            if record.foreground.take().is_some() {
+                let at = (self.services.live.iter()).position(|r| r.token == token);
+                let at = at.expect("found above");
+                if flags & STOP_FOREGROUND_REMOVE != 0 {
+                    self.end_service(at, true);
+                } else {
+                    // Without a flag the notification still leaves with the
+                    // service, but no longer as the one of a running service.
+                    let notice = self.services.live[at].notice;
+                    self.end_service(at, false);
+                    if flags & STOP_FOREGROUND_DETACH == 0 {
+                        self.services.live[at].notice = notice;
+                    }
+                }
+            }
+            return Ok(false);
         }
         if !notification {
             return Err(Refusal::Exception(
@@ -756,8 +788,50 @@ impl<A: App> ActivityAuthority<'_, A> {
                 "a foreground service without a type from target 34".into(),
             ));
         }
-        record.foreground = kind;
-        Ok(())
+        record.foreground = Some(kind);
+        Ok(true)
+    }
+
+    fn post_service(
+        &mut self,
+        token: u64,
+        id: i32,
+        request: &mut Reader<'_>,
+    ) -> Result<(), Refusal> {
+        let Some(at) = (self.services.live.iter()).position(|r| r.token == token) else {
+            return Ok(());
+        };
+        if self.services.live[at].notice != id {
+            self.end_service(at, true);
+            self.services.live[at].notice = id;
+        }
+        let allowed = self.notifications_allowed();
+        let resumed = self.state == State::Resumed;
+        let Some(facades) = &mut self.facades else {
+            return Ok(());
+        };
+        facades.allow_notifications(allowed);
+        facades
+            .post_service(id, request, |action| {
+                tell_mac(&mut self.start.actions, resumed, action)
+            })
+            .map_err(|(code, reason)| Refusal::Exception(code, reason))
+    }
+
+    /// `cancelForegroundNotificationLocked`, unless another service shows the
+    /// same one.
+    fn end_service(&mut self, at: usize, remove: bool) {
+        let id = std::mem::take(&mut self.services.live[at].notice);
+        let shared = |r: &Record| r.foreground.is_some() && r.notice == id;
+        if id == 0 || self.services.live.iter().any(shared) {
+            return;
+        }
+        let resumed = self.state == State::Resumed;
+        if let Some(facades) = &mut self.facades {
+            facades.end_service(id, remove, |action| {
+                tell_mac(&mut self.start.actions, resumed, action)
+            });
+        }
     }
 
     /// `serviceDoneExecuting`, one-way.

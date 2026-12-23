@@ -34,6 +34,10 @@ impl Notice {
         self.flags & (ONGOING | FOREGROUND_SERVICE) != 0
     }
 
+    pub(super) fn of_service(&self) -> bool {
+        self.flags & FOREGROUND_SERVICE != 0
+    }
+
     pub(super) fn alerts_once(&self) -> bool {
         self.sticky() || self.flags & ONLY_ALERT_ONCE != 0
     }

@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-22 · [AET-185](../../tasks/185-notificacoes-macos.md) · Alarms of Fossify Clock now notify.** Its alarm is the notification of a foreground service, which Aether dropped, so it went off with no sign at all. The notification now goes to the launcher with an alert and leaves with the service. An app that declares `USE_FULL_SCREEN_INTENT` is no longer asked to grant it. The run imitated the launcher, so the alert on the Mac itself is still to be seen.
+
 **2026-12-22 · [AET-172](../../tasks/172-navegacao-local.md#fechar-com-um-diálogo-animando-22122026) · Closing a window while a dialog animates.** The compositor went back to sleep with frames of the dialog still queued, and the app waited for one of those buffers instead of pausing. The session timed out in 7 of 29 closes. With the fix the same script closed cleanly 32 times out of 32.
 
 **2026-12-22 · [AET-154](../../tasks/154-catalogo-de-compatibilidade.md#bateria-fechada-à-espera-do-som) · Clock You passes everything but sound, and two crashes fixed.** An alarm opens its screen on time but stays silent, because audio playback belongs to M08, so the app remains Usable. A service can now open a screen without an Activity behind it, which ended the session when a timer reached zero. A window that opens while the Mac display is off no longer runs out of attempts to show its first frame. That fix passed its unit control and was not repeated in a real session. Touch to image 20.3 ms (p50) and 57.2 ms (p95), median of five opens 3.20 s.

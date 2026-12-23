@@ -24,6 +24,7 @@ const DELETE_GROUP: u32 = 53;
 const GET_GROUP: u32 = 54;
 pub(super) const LIST_GROUPS: u32 = 55;
 const ACTIVE: u32 = 64;
+pub(super) const FULL_SCREEN: u32 = 147;
 
 const CHANNEL: &str = "android.app.NotificationChannel";
 const GROUP: &str = "android.app.NotificationChannelGroup";
@@ -44,6 +45,10 @@ const NOTICEABLE: i32 = 3;
 #[derive(Default)]
 pub(super) struct Channels {
     pub(super) allowed: bool,
+    /// `USE_FULL_SCREEN_INTENT`, which r1 grants when the app is installed.
+    /// The alert of the Mac stays the same: r1 only opens the screen by
+    /// itself while the device is locked or off.
+    pub(super) full_screen: bool,
     channels: BTreeMap<String, Channel>,
     groups: BTreeMap<String, Group>,
     /// By tag and id. The number names it to the Mac and is never reused.
@@ -305,6 +310,7 @@ pub(super) fn known(code: u32) -> bool {
             | GET_GROUP
             | LIST_GROUPS
             | ACTIVE
+            | FULL_SCREEN
     )
 }
 
@@ -318,6 +324,24 @@ impl Channels {
         mut present: impl FnMut(ToastAction<'_>) -> io::Result<bool>,
     ) -> Result<(), Refusal> {
         let outside = || Refusal::Exception(EX_SECURITY, "notification outside session".into());
+        if call.code == FULL_SCREEN {
+            // An `AttributionSource`: size, pid, uid, device, package. The
+            // rest names no other caller.
+            let present = request.i32().map_err(malformed)?;
+            let size = request.i32().map_err(malformed)?;
+            if present != 1 || size < 20 {
+                return Err(malformed(invalid()));
+            }
+            request.i32().map_err(malformed)?;
+            let uid = request.i32().map_err(malformed)?;
+            request.i32().map_err(malformed)?;
+            let name = request.nullable_string().map_err(malformed)?;
+            if u32::try_from(uid).ok() != Some(call.uid) || name.as_deref() != Some(package) {
+                return Err(outside());
+            }
+            reply.i32(i32::from(self.full_screen));
+            return Ok(());
+        }
         if request.string().map_err(malformed)? != package {
             return Err(outside());
         }
@@ -341,7 +365,7 @@ impl Channels {
             CANCEL_ALL => {
                 user(request)?;
                 self.active.retain(|_, (number, notice)| {
-                    let kept = notice.flags & notification::FOREGROUND_SERVICE != 0;
+                    let kept = notice.of_service();
                     if !kept {
                         withdraw(&mut present, *number);
                     }
@@ -353,7 +377,11 @@ impl Channels {
                 let tag = request.nullable_string().map_err(malformed)?;
                 let id = request.i32().map_err(malformed)?;
                 user(request)?;
-                if let Some((number, _)) = self.active.remove(&(tag, id)) {
+                let key = (tag, id);
+                // The one of a running service leaves with the service.
+                if !(self.active.get(&key)).is_some_and(|(_, notice)| notice.of_service())
+                    && let Some((number, _)) = self.active.remove(&key)
+                {
                     withdraw(&mut present, number);
                 }
             }
@@ -457,7 +485,7 @@ impl Channels {
         call: &Call<'_>,
         package: &str,
         request: &mut Reader<'_>,
-        mut present: impl FnMut(ToastAction<'_>) -> io::Result<bool>,
+        present: impl FnMut(ToastAction<'_>) -> io::Result<bool>,
     ) -> Result<(), Refusal> {
         let outside = || Refusal::Exception(EX_SECURITY, "notification outside session".into());
         // The calling package may differ from the one it posts for.
@@ -474,11 +502,52 @@ impl Channels {
         if request.i32().map_err(malformed)? != 1 {
             return Err(illegal("null notification"));
         }
+        self.post((tag, id), false, request, present)
+    }
+
+    /// `ServiceRecord.postNotification`: what a service shows while it runs in
+    /// the foreground, without a tag. r1 ends the app over a channel that does
+    /// not exist, and here it is only not shown.
+    pub(super) fn post_service(
+        &mut self,
+        id: i32,
+        request: &mut Reader<'_>,
+        present: impl FnMut(ToastAction<'_>) -> io::Result<bool>,
+    ) -> Result<(), Refusal> {
+        self.post((None, id), true, request, present)
+    }
+
+    /// The service no longer holds its notification. It leaves the Mac, or
+    /// stays as one that the app and the user can take away.
+    pub(super) fn end_service(
+        &mut self,
+        id: i32,
+        remove: bool,
+        mut present: impl FnMut(ToastAction<'_>) -> io::Result<bool>,
+    ) {
+        let key = (None, id);
+        if remove {
+            if let Some((number, _)) = self.active.remove(&key) {
+                withdraw(&mut present, number);
+            }
+        } else if let Some((_, notice)) = self.active.get_mut(&key) {
+            notice.flags &= !notification::FOREGROUND_SERVICE;
+        }
+    }
+
+    fn post(
+        &mut self,
+        key: (Option<String>, i32),
+        service: bool,
+        request: &mut Reader<'_>,
+        mut present: impl FnMut(ToastAction<'_>) -> io::Result<bool>,
+    ) -> Result<(), Refusal> {
+        let id = key.1;
         if !self.allowed {
             eprintln!("notification: not posted, notifications are off");
             return Ok(());
         }
-        let notice = match notification::read(request) {
+        let mut notice = match notification::read(request) {
             Ok((notice, rest)) => {
                 if let Some(reason) = rest {
                     eprintln!("notification: id={id} read in part: {reason}");
@@ -508,8 +577,13 @@ impl Channels {
         if importance <= 0 {
             return Ok(());
         }
-        let key = (tag, id);
         let old = self.active.get(&key);
+        // Only a service gives the flag, and an update keeps it.
+        if service || old.is_some_and(|(_, old)| old.of_service()) {
+            notice.flags |= notification::FOREGROUND_SERVICE;
+        } else {
+            notice.flags &= !notification::FOREGROUND_SERVICE;
+        }
         if old.is_none() && self.active.len() >= MAX_ACTIVE {
             eprintln!("notification: id={id} not posted, {MAX_ACTIVE} are active");
             return Ok(());

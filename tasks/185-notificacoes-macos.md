@@ -78,4 +78,8 @@ Um app que avisa algo ao usuário precisa aparecer na Central de Notificações 
 
 **Clique provado em 22/12/2026.** Com a permissão dada no Mac, a notificação da System UI Probe apareceu, foi clicada e o app recebeu o Intent ([AET-192](192-reabrir-telas-da-tarefa.md#resultado-parcial--22122026)). Falta conferir nome e ícone e repetir com os apps do marco. Em 22/12/2026 a fixture abriu pelo launcher num HOME descartável, com `ANDROID_HOME` definido. O roteiro de toques não vale nessa abertura, porque o launcher não usa `-l`, então o toque em NOTIFY também é manual. Clock You e Calendar também não publicaram ainda.
 
-**Limites:** a notificação de serviço em primeiro plano (`setServiceForeground`) não vai ao Mac. Imagem, progresso e resposta digitada não aparecem. O som é o do macOS.
+**Serviço em primeiro plano, 22/12/2026.** O alarme do Fossify Clock é a notificação de um serviço, que o Aether descartava: ele disparava sem aviso nenhum. Agora `startForeground` a publica, `stopForeground` com `REMOVE` e o fim do serviço a retiram, e `DETACH` a solta. O app não cancela a de um serviço ativo, e só um serviço recebe `FLAG_FOREGROUND_SERVICE`, como no r1. Em sessão real o alarme publicou com alerta (activity-59cb863d036e52ebefe01bca1bf56322). O roteiro imita o launcher: prova que o aviso saiu para ele, não que apareceu na Central. No r1 um canal inexistente derruba o app, e aqui o aviso só não aparece.
+
+`canUseFullScreenIntent` também não era atendida, e o app pedia uma permissão que já tinha. Agora segue `USE_FULL_SCREEN_INTENT`, que o r1 concede na instalação. A tela cheia não abre sozinha: o r1 só faz isso com o aparelho bloqueado ou apagado.
+
+**Limites:** Imagem, progresso e resposta digitada não aparecem. O som é o do macOS.

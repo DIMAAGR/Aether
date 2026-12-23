@@ -452,6 +452,11 @@ impl<'a, A: App> Facades<'a, A> {
         self
     }
 
+    pub(crate) fn with_full_screen_intents(mut self, allowed: bool) -> Self {
+        self.channels.full_screen = allowed;
+        self
+    }
+
     /// The user allowed `MANAGE_EXTERNAL_STORAGE` before the session.
     pub(crate) fn with_all_files(mut self, allowed: bool) -> Self {
         self.all_files = allowed;
@@ -482,6 +487,26 @@ impl<'a, A: App> Facades<'a, A> {
     /// `areNotificationsEnabled`, which follows a live permission.
     pub(crate) fn allow_notifications(&mut self, allowed: bool) {
         self.channels.allowed = allowed;
+    }
+
+    /// The notification of a service that runs in the foreground.
+    pub(crate) fn post_service(
+        &mut self,
+        id: i32,
+        request: &mut Reader<'_>,
+        present: impl FnMut(ToastAction<'_>) -> io::Result<bool>,
+    ) -> Result<(), (i32, String)> {
+        (self.channels.post_service(id, request, present))
+            .map_err(|Refusal::Exception(code, reason)| (code, reason))
+    }
+
+    pub(crate) fn end_service(
+        &mut self,
+        id: i32,
+        remove: bool,
+        present: impl FnMut(ToastAction<'_>) -> io::Result<bool>,
+    ) {
+        self.channels.end_service(id, remove, present);
     }
 
     /// The sender behind what the user did with a notification.
