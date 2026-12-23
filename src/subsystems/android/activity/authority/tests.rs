@@ -4060,6 +4060,88 @@ fn only_a_cleared_task_gets_another_root() {
     assert!(!open("third", CLEAR_TASK));
 }
 
+/// `Intent.createChooser` with the sender that learns what was chosen: the one
+/// other object a launch may carry.
+#[test]
+fn a_chooser_may_carry_only_a_live_pending_intent_of_the_app() {
+    let recorder = Recorder::default();
+    let mut owner = ActivityAuthority::new(&recorder, captured_start());
+    let package = owner.start.bind.package_name.clone();
+    let mut request = Writer::default();
+    request.i32(1).string(&package).i32(-1); // a broadcast, no feature
+    // A null token.
+    request.i32(0x7362_2a85).i32(0).i64(0).i64(0).i32(0);
+    request.i32(-1).i32(7).i32(1).i32(1);
+    Intent {
+        component: Some((package.clone(), "Chosen".into())),
+        content_user_hint: -2,
+        ..Default::default()
+    }
+    .write(&mut request);
+    request.i32(-1).i32(1 << 26).i32(0).i32(0);
+    let mut reader = Reader::new(&request.bytes);
+    let Ok(Some(live)) = owner.senders.get(&package, 35, &mut reader) else {
+        panic!("no sender");
+    };
+    let chooser = |action: &str, key: &str, class: &str, node: u64| {
+        let (mut value, mut at) = (Writer::default(), Vec::new());
+        value.string(class);
+        push_binder(&mut value, &mut at, node);
+        let mut w = Writer::default();
+        w.i32(1)
+            .string(&format!("android.intent.extra.{key}"))
+            .i32(4);
+        w.i32(value.bytes.len() as i32);
+        let object = w.bytes.len() as u64 + at[0];
+        w.bytes.extend(value.bytes);
+        let mut bundle = Writer::default();
+        bundle.i32(w.bytes.len() as i32).i32(0x4c44_4e42);
+        bundle.bytes.extend(&w.bytes);
+        let intent = Intent {
+            action: Some(format!("android.intent.action.{action}")),
+            extras: crate::android::binder::bundle::PrivateExtras::read(&mut Reader::new(
+                &bundle.bytes,
+            ))
+            .unwrap(),
+            ..Default::default()
+        };
+        (intent, bundle.bytes, object + 8)
+    };
+    let admitted = |(intent, bytes, object): &(Intent, Vec<u8>, u64), at: u64| {
+        let call = Call {
+            node: ACTIVITY_TASK_MANAGER_NODE,
+            code: START_ACTIVITY,
+            uid: UID,
+            pid: PID,
+            security_context: b"\0",
+            parcel: bytes,
+            objects: &[],
+        };
+        owner.chooser_sender(&call, intent, object + at)
+    };
+    let (new, old) = (
+        "CHOOSER_RESULT_INTENT_SENDER",
+        "CHOSEN_COMPONENT_INTENT_SENDER",
+    );
+    let class = "android.content.IntentSender";
+    for key in [new, old] {
+        assert!(admitted(&chooser("CHOOSER", key, class, live), 0));
+    }
+    for other in [
+        chooser("SEND", new, class, live),
+        chooser("CHOOSER", "STREAM", class, live),
+        chooser("CHOOSER", new, "android.os.Messenger", live),
+        chooser("CHOOSER", new, class, live + 1),
+        chooser("CHOOSER", new, class, ACTIVITY_TOKEN),
+    ] {
+        assert!(!admitted(&other, 0));
+    }
+    // An object anywhere else in the request.
+    for at in [4, 1 << 40, u64::MAX - 400] {
+        assert!(!admitted(&chooser("CHOOSER", new, class, live), at));
+    }
+}
+
 /// A notification that the user tapped, or the app itself.
 #[test]
 fn a_pending_intent_opens_an_activity_of_the_app() {

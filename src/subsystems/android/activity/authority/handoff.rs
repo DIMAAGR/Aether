@@ -679,6 +679,22 @@ impl<A: App> ActivityAuthority<'_, A> {
         }
     }
 
+    /// The only other object of a launch: a live `PendingIntent` of the app,
+    /// inside the extra that the chooser reads. The Mac does not name an
+    /// Android component, so it is never sent.
+    pub(super) fn chooser_sender(&self, call: &Call<'_>, intent: &Intent, object: u64) -> bool {
+        let Some((value, offset)) = intent.chosen_callback() else {
+            return false;
+        };
+        let place = usize::try_from(object).ok().and_then(|object| {
+            let start = object.checked_sub(offset)?;
+            call.parcel.get(start..start.checked_add(value.len())?)
+        });
+        let mut sender = Reader::with_objects(&value[offset..], &[0]);
+        place == Some(&value[..])
+            && (sender.nullable_local_binder()).is_ok_and(|node| self.senders.owns(node))
+    }
+
     fn destination(
         &self,
         call: &Call<'_>,
@@ -740,7 +756,13 @@ impl<A: App> ActivityAuthority<'_, A> {
             && who
                 .as_ref()
                 .is_some_and(|who| who.starts_with(PERMISSIONS_WHO));
-        if call.objects != [caller, result_to] || (who.is_some() && !asks) {
+        let expected = match *call.objects {
+            [first, sender, last] => {
+                (first, last) == (caller, result_to) && self.chooser_sender(call, &intent, sender)
+            }
+            _ => call.objects == [caller, result_to],
+        };
+        if !expected || (who.is_some() && !asks) {
             return Err(denied());
         }
         let wanted = request.i32().map_err(malformed)?;

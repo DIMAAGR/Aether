@@ -136,6 +136,34 @@ impl Intent {
         }
     }
 
+    /// The parcelled `IntentSender` of `Intent.createChooser`, which learns the
+    /// app that the user chose, and where its Binder object starts. r1 picks
+    /// the first name with `Flags.enableChooserResult`.
+    pub(crate) fn chosen_callback(&self) -> Option<(Vec<u8>, usize)> {
+        if self.action.as_deref() != Some("android.intent.action.CHOOSER") {
+            return None;
+        }
+        let entries = self.extras.as_ref()?.entries().ok()?;
+        let bytes = entries.iter().find_map(|(key, value)| match value {
+            bundle::Extra::Parcelable(bytes)
+                if matches!(
+                    key.strip_prefix("android.intent.extra."),
+                    Some("CHOOSER_RESULT_INTENT_SENDER" | "CHOSEN_COMPONENT_INTENT_SENDER")
+                ) =>
+            {
+                Some(*bytes)
+            }
+            _ => None,
+        })?;
+        let mut value = Reader::new(bytes);
+        if value.string().ok()? != "android.content.IntentSender" {
+            return None;
+        }
+        let at = usize::try_from(value.position()).ok()?;
+        // A flat object and its stability.
+        (bytes.len() == at + 28).then(|| (bytes.to_vec(), at))
+    }
+
     /// The operation of the system this implicit intent asks for, when the
     /// Mac has one. A target application or a styled text has none.
     pub(crate) fn host_request(&self) -> Option<HostRequest> {

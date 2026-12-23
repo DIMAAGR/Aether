@@ -71,7 +71,9 @@ Leitura dos APKs, do engine nas tags exatas e do código do Aether. Nada aqui é
 
 **Estado em 22/12/2026.** Implementado, com os controles negativos em testes locais. Suíte: 1072 aprovados na biblioteca, 1 falha e 18 ignorados (`run-20261222-190213.iewWHnEH`). A falha, `input_channel_requires_client_fd_and_connection_token`, recebeu `WouldBlock` ao esperar o fim de um canal. Isolada passou em 200 de 200. Em 8 suítes paralelas, 3 falharam, com um teste por vez, da família intermitente já registrada na [AET-172](172-navegacao-local.md). Clippy limpo com `keystore`.
 
-**Pendente.** Exportar pelo Converter NOW com janela. A tela do Mac estava bloqueada (`screen_locked=1`, activity-286108f244693b382a98e6ea307d2167) e o caso fica bloqueado, não aprovado.
+**Com janela, em 22/12/2026.** A primeira exportação foi recusada com `invalid Activity handoff` (activity-4ab41fa6890ea08d722c42d736117c8c). `Intent.createChooser` com `IntentSender` põe o remetente em `CHOOSER_RESULT_INTENT_SENDER`, ou em `CHOSEN_COMPONENT_INTENT_SENDER` sem a flag do r1, e a autoridade só aceitava pedidos sem outro objeto Binder. Agora ela aceita esse objeto se ele estiver exatamente nesse campo e for um `PendingIntent` vivo do próprio app. O Mac não informa um componente Android, então o remetente nunca é disparado. O pedido chega ao Mac com `20261222_converternow.json` (activity-43ee825eddd16dd7e4d1634c7a85b5d8). O modo automático recusa abrir o seletor.
+
+**Pendente.** Ver o seletor nativo aberto por uma pessoa e o arquivo entregue ao destino.
 
 ## McSweepy · 22/12/2026
 
@@ -81,7 +83,7 @@ Leitura dos APKs, do engine nas tags exatas e do código do Aether. Nada aqui é
 | Derrota, bandeira por toque longo, novo jogo, redimensionar, perder foco e minimizar | Passou, saída 0 sem falha fatal | activity-23a53b4316d4ebcb4d49a270abb6ef12, activity-cfda6a637a13c69f0738d9068fd678c2 |
 | Reabrir duas vezes | Passou | activity-8e6689abb85fb17051fe71d2ad3309d4, activity-249b66831a778b59c8696dbafa3e4645 |
 | Bandeira some ao redimensionar | Igual ao [Android de referência](evidencias/172/referencia/sweepy-flag-resize.png), mesmo processo | Referência |
-| Bandeira depois de perder o foco e minimizar | Falta. O roteiro atual redimensiona antes | |
+| Bandeira depois de perder o foco e minimizar | Passou, três imagens idênticas | activity-7d4f1fd05767557c4853362c664ab7ac |
 | Abertura, memória e entrada medidas | Falta | |
 
 O [jogador](evidencias/183/sweepy_player.py) lê a janela, compara com as imagens do APK e escolhe as casas seguras. Ele usa o passo `more` do roteiro, que espera novos passos sem fechar a janela.

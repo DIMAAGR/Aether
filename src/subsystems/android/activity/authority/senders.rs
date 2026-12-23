@@ -52,6 +52,10 @@ fn illegal(reason: &str) -> Refusal {
 }
 
 impl Senders {
+    pub(super) fn owns(&self, node: Option<u64>) -> bool {
+        self.live.iter().any(|live| Some(live.node) == node)
+    }
+
     /// `getIntentSenderWithFeature`: the node, or none for FLAG_NO_CREATE.
     pub(super) fn get(
         &mut self,
