@@ -4,9 +4,9 @@
 
 O percentual de um marco é a fração das tarefas listadas para ele no [roadmap](docs/roadmap/roadmap.md#provas-incrementais) que estão concluídas ou encerradas no [quadro](tasks/README.md). Tarefas condicionais contam como as demais. O marco atual é o primeiro que ainda tem tarefas abertas.
 
-**Marco atual: M07 · Instalação e navegação local** — 17% (5 de 29 tarefas)
+**Marco atual: M07 · Instalação e navegação local** — 21% (6 de 29 tarefas)
 
-Desenvolvimento do marco atual: 218 de 262 subtarefas marcadas (83%). Uma tarefa só conta como concluída depois da validação em lote e do aceite dos critérios, por isso os dois números diferem.
+Desenvolvimento do marco atual: 220 de 262 subtarefas marcadas (84%). Uma tarefa só conta como concluída depois da validação em lote e do aceite dos critérios, por isso os dois números diferem.
 
 | Marco | Progresso | Concluídas |
 | --- | --- | --- |
@@ -17,7 +17,7 @@ Desenvolvimento do marco atual: 218 de 262 subtarefas marcadas (83%). Uma tarefa
 | M04 · JNI Integration | `████████████████████` 100% | 1 de 1 |
 | M05 · Android Application Lifecycle | `████████████████████` 100% | 12 de 12 |
 | M06 · Graphical Application | `████████████████████` 100% | 5 de 5 |
-| **M07 · Instalação e navegação local** ← atual | `███░░░░░░░░░░░░░░░░░` 17% | 5 de 29 |
+| **M07 · Instalação e navegação local** ← atual | `████░░░░░░░░░░░░░░░░` 21% | 6 de 29 |
 | M08 · Áudio e reprodução | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 6 |
 | M09 · Arquivos e documentos | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 8 |
 | M10 · Edição e produtividade | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 10 |
@@ -100,9 +100,9 @@ Desenvolvimento do marco atual: 218 de 262 subtarefas marcadas (83%). Uma tarefa
 | [AET-069](tasks/069-fixture-visual-probe.md) · Preparar os APKs Android nativos do Visual Probe | Concluída · 6/6 critérios | — |
 | [AET-039](tasks/039-identidade-e-isolamento-ipc.md) · Validar identidade e isolamento entre duas sessões | Concluída · 6/6 critérios | — |
 
-## M07 · Instalação e navegação local · 17%
+## M07 · Instalação e navegação local · 21%
 
-Subtarefas marcadas: 218 de 262 (83%).
+Subtarefas marcadas: 220 de 262 (84%).
 
 [ADR 092](docs/decisions/decisoes.md#adr-092--compatibilidade-e-otimização-por-coorte) · Otimizações e compatibilidade por [coorte](docs/roadmap/coortes-pos-m06.md). Acompanhar o contrato e a validação de cada [sucessora da AET-169](docs/roadmap/decomposicao-169.md).
 
@@ -111,9 +111,9 @@ O encerramento do M07 exige as tarefas e validações do marco e pelo menos [14 
 | Tarefa | Estado | Dependências ainda abertas |
 | --- | --- | --- |
 | [AET-172](tasks/172-navegacao-local.md) · Navegação local e ciclo da sessão | Em andamento · M07 · 0/5 subtarefas | [AET-169](tasks/169-quickcore-autoridade.md) |
-| [AET-045](tasks/045-expansao-apks-proprios.md) · Ampliar o conjunto de APKs de referência | Condicional · 0/2 subtarefas | [AET-041](tasks/041-conformance-upstream.md) |
-| [AET-062](tasks/062-admissao-apks-terceiros.md) · Validar a admissão de APKs de terceiros | Em andamento. [Instalação inativa 7/7](tasks/evidencias/062/instalacao-persistente-c.md); [identidade AETP2/verify](tasks/evidencias/062/identidade-instalacao-c.md) em C; [seletor 3E.1](tasks/evidencias/062/prova-instalada-plano.md#recorte-independente-3e1--seleção-de-perfil-no-driver) 1/1; [metadata 3E.2](tasks/evidencias/062/prova-instalada-plano.md#recorte-independente-proposto-3e2--prova-da-metadata-nas-consultas-de-pacote) 8/8 CLI; [commit/handoff](tasks/evidencias/062/prova-instalada-plano.md#recorte-c--fronteira-entre-commit-de-uso-e-handoff-2112) 3/3 controle de falha e reabertura · 4/5 subtarefas | [AET-045](tasks/045-expansao-apks-proprios.md), [AET-073](tasks/073-assinatura-apk.md) |
-| [AET-070](tasks/070-compatibilidade-apps-reais.md) · Validar fluxos de aplicativos Android reais | Condicional · 1/3 subtarefas | [AET-045](tasks/045-expansao-apks-proprios.md), [AET-050](tasks/050-flutter-apk-release.md), [AET-062](tasks/062-admissao-apks-terceiros.md) |
+| [AET-045](tasks/045-expansao-apks-proprios.md) · Ampliar o conjunto de APKs de referência | Concluída. Storage Probe comparada com o Android 15 · 2/2 subtarefas | — |
+| [AET-062](tasks/062-admissao-apks-terceiros.md) · Validar a admissão de APKs de terceiros | Em andamento. [Instalação inativa 7/7](tasks/evidencias/062/instalacao-persistente-c.md); [identidade AETP2/verify](tasks/evidencias/062/identidade-instalacao-c.md) em C; [seletor 3E.1](tasks/evidencias/062/prova-instalada-plano.md#recorte-independente-3e1--seleção-de-perfil-no-driver) 1/1; [metadata 3E.2](tasks/evidencias/062/prova-instalada-plano.md#recorte-independente-proposto-3e2--prova-da-metadata-nas-consultas-de-pacote) 8/8 CLI; [commit/handoff](tasks/evidencias/062/prova-instalada-plano.md#recorte-c--fronteira-entre-commit-de-uso-e-handoff-2112) 3/3 controle de falha e reabertura · 4/5 subtarefas | [AET-073](tasks/073-assinatura-apk.md) |
+| [AET-070](tasks/070-compatibilidade-apps-reais.md) · Validar fluxos de aplicativos Android reais | Condicional · 1/3 subtarefas | [AET-050](tasks/050-flutter-apk-release.md), [AET-062](tasks/062-admissao-apks-terceiros.md) |
 | [AET-118](tasks/118-android-native-stabilization.md) · Validar e estabilizar aplicações Android nativas antes do Flutter | Em andamento nos controles próprios. Ampliação bloqueada · 0/4 subtarefas | [AET-130](tasks/130-consolidacao-qgk.md), [AET-062](tasks/062-admissao-apks-terceiros.md) |
 | [AET-154](tasks/154-catalogo-de-compatibilidade.md) · Catálogo progressivo de compatibilidade | Em andamento. Aberta. [Nove APKs na A6, cinco inspecionados](tasks/evidencias/154/catalogo.md), catálogo de 21 apps. [Plano de operações e admissão D/F](tasks/evidencias/154/plano-catalogo.md). Frente paralela, fora dos critérios de saída · 5/8 subtarefas | [AET-062](tasks/062-admissao-apks-terceiros.md), [AET-118](tasks/118-android-native-stabilization.md), [AET-149](tasks/149-confinamento-hospedado.md), [AET-153](tasks/153-mediaplayer-system-server.md) |
 | [AET-137](tasks/137-gestos.md) · Localizar a latência do Counter | Em andamento · 6/8 subtarefas | — |
@@ -149,7 +149,7 @@ Subtarefas marcadas: 20 de 54 (37%).
 | Tarefa | Estado | Dependências ainda abertas |
 | --- | --- | --- |
 | [AET-173](tasks/173-reproducao-audio.md) · Reprodução e foco de áudio | Planejada · M08 · 0/5 subtarefas | [AET-169](tasks/169-quickcore-autoridade.md) |
-| [AET-056](tasks/056-audio-dispositivos.md) · Avaliar áudio e acesso a dispositivos por demanda | Condicional · 0/8 subtarefas | [AET-045](tasks/045-expansao-apks-proprios.md) |
+| [AET-056](tasks/056-audio-dispositivos.md) · Avaliar áudio e acesso a dispositivos por demanda | Condicional · 0/8 subtarefas | — |
 | [AET-153](tasks/153-mediaplayer-system-server.md) · Queda do SystemServer em `MediaPlayer.native_setup` | Em investigação. Gatilho: carregador do Mac. Causa: Binder e Parcel em duas cópias, e a correção vai pela AET-156. Fixture `media` no build 50 achou o JNI de mídia ausente no app. [Sete amostras M4](tasks/evidencias/153/amostras.md) reproduzidas localmente, [referência de extração Vorbis](tasks/evidencias/153/extracao-pacotes.md#próximo-recorte--referência-sdk-por-fd-2112) 163/163 pacotes; [AudioConverter offline](tasks/evidencias/153/extracao-pacotes.md#fronteira-do-decoder-audioconverter--planejamento-2112) 7/7 e reset, serviço, integração e reprodução Android pendentes [MediaCodec SDK](tasks/evidencias/153/extracao-pacotes.md#fronteira-do-decoder-sdk-mediacodec--planejamento-2112) 7/7, EOS/flush, 129326 frames e max1 LSB em prefixos, trimming Android explícito. · 4/14 subtarefas | [AET-152](tasks/152-latencia-de-interacao.md), [AET-154](tasks/154-catalogo-de-compatibilidade.md), [AET-156](tasks/156-binder-jni-canonico.md) |
 | [AET-136](tasks/136-workers.md) · Reduzir workers por consumidor | Em andamento · 2/8 subtarefas | — |
 | [AET-143](tasks/143-quadros.md) · Controlar filas, sincronização e repouso | Em andamento · 11/11 subtarefas | [AET-137](tasks/137-gestos.md) |

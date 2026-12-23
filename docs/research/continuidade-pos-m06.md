@@ -21,7 +21,7 @@ Valem para o agente principal e os subagentes, também depois de compactação. 
 **Markor começou.** Abre, edita, salva e volta com o armazenamento compartilhado. Dois pontos abertos:
 
 - A prévia em HTML encerra o app: `DraggableScrollbarWebView` pede um WebView, previsto para o M16 (activity-d4024e3baa0de3333982b275acba0600).
-- Num documento novo, sem tocar no editor, a digitação vai para a barra de botões e o espaço abre "Table of contents" (activity-a35eb4b157bbfb5a18362d02c91881c7). No Android de referência vai para o editor. Hipótese, ainda sem prova: o modo toque era avisado só à janela com foco. O r1 avisa todas, e agora o Aether também.
+- Num documento novo, sem tocar no editor, a digitação vai para a barra de botões e o espaço abre "Table of contents" (activity-a35eb4b157bbfb5a18362d02c91881c7). No Android de referência a mesma digitação vai para o editor, já com foco (23/12/2026). Hipótese, ainda sem prova: o modo toque era avisado só à janela com foco. O r1 avisa todas, e agora o Aether também.
 
 **Para retomar.** A tela do Mac bloqueou às 00:53. Com ela liberada: repetir o documento novo do Markor (`type ola` sem tocar), terminar a bateria dele, depois Fossify Gallery, File Manager e a lupa do Notes. O aviso do alarme na Central de Notificações, com o launcher real do Fossify Clock, também espera.
 
