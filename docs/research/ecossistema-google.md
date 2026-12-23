@@ -40,7 +40,23 @@ Coluna do microG conforme a [página de estado do projeto](https://github.com/mi
 
 **Play Integrity.** O veredito é do servidor do Google. `MEETS_DEVICE_INTEGRITY` e `MEETS_STRONG_INTEGRITY` pressupõem aparelho certificado, e `MEETS_VIRTUAL_INTEGRITY` é do Google Play Games para PC ([documentação](https://developer.android.com/google/play/integrity/verdicts)). O Aether deve aceitar o veredito que vier. Apps que o exigem ficam declarados como incompatíveis.
 
-**Licença.** O microG usa Apache 2.0. Os apps do Google exigem acordo próprio, separado da compatibilidade com o Android ([AOSP](https://source.android.com/docs/compatibility/overview)). O Aether não os distribui. **Em aberto:** se os termos permitem que o usuário instale os APKs originais num ambiente não certificado. Não encontrei resposta nos textos lidos.
+**Licença.** O microG usa Apache 2.0. Os apps do Google exigem acordo próprio, separado da compatibilidade com o Android ([AOSP](https://source.android.com/docs/compatibility/overview)). O Aether não os distribui. Os [termos do Google Play](https://play.google.com/about/play-terms/), lidos em 23/12/2026, dizem que os serviços do sistema do Google são fornecidos em aparelhos Android certificados e pedem um dispositivo compatível. Não encontrei proibição expressa de outro ambiente, nem autorização. **Continua em aberto** e pede leitura jurídica antes de oferecer o recurso ao público.
+
+## Apps que existem hoje
+
+Página de cada app na loja dos Estados Unidos em 23/12/2026 ([lista](../../tasks/evidencias/187/disponibilidade.tsv), [programa](../../tasks/evidencias/187/disponibilidade.py)). Mostra que o app está publicado, não que roda no Aether.
+
+| Grupo | Publicados | Observação |
+| --- | ---: | --- |
+| A · Básicos | 10 de 10 | |
+| B · Produtividade | 10 de 10 | |
+| C · Multimídia | 7 de 7 | |
+| D · Navegação | 4 de 5 | Street View não tem página. Sai da lista |
+| E · Web e IA | 6 de 6 | Lens sem atualização desde 05/08/2025. O pacote do NotebookLM aparece como Gemini Notebook |
+| F · Comunicação | 8 de 8 | Fitbit aparece como Google Health |
+| G · Infraestrutura | 4 de 6 | Play Store e Services Framework não têm página, pois acompanham o aparelho |
+
+São 49 de 52 pacotes. Calculator, Clock e Tasks são bons primeiros candidatos por serem simples. É hipótese até conferir as dependências nos APKs.
 
 ## Os três caminhos
 
@@ -65,7 +81,7 @@ Coluna do microG conforme a [página de estado do projeto](https://github.com/mi
 
 ## Falta nesta fase
 
-- Conferir a disponibilidade atual de cada app dos grupos A a G.
-- Ler os termos de uso do Google Play e do Play Services sobre ambiente não certificado.
+- Obter APKs originais com autorização do mantenedor e ler as dependências de cada um.
+- Parecer sobre os termos em ambiente não certificado.
 - Mapear no Play Services original os serviços pedidos ao sistema.
 - Medir a linha de base.

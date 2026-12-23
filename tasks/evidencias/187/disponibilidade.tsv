@@ -1,0 +1,53 @@
+grupo	pacote	http	nome	atualizado
+A	com.google.android.calculator	200	Calculator	Dec 8, 2026
+A	com.google.android.deskclock	200	Clock	Dec 4, 2026
+A	com.google.android.calendar	200	Google Calendar	Dec 17, 2026
+A	com.google.android.contacts	200	Contacts	Dec 16, 2026
+A	com.google.android.keep	200	Google Keep - Notes and lists	Dec 17, 2026
+A	com.google.android.apps.nbu.files	200	Files by Google	Dec 17, 2026
+A	com.google.android.apps.tasks	200	Google Tasks	Dec 17, 2026
+A	com.google.android.apps.translate	200	Google Translate	Dec 15, 2026
+A	com.google.android.apps.authenticator2	200	Google Authenticator	Nov 11, 2026
+A	com.google.android.inputmethod.latin	200	Gboard - the Google Keyboard	Dec 13, 2026
+B	com.google.android.gm	200	Gmail	Dec 15, 2026
+B	com.google.android.apps.docs	200	Google Drive	Dec 9, 2026
+B	com.google.android.apps.docs.editors.docs	200	Google Docs	Dec 17, 2026
+B	com.google.android.apps.docs.editors.sheets	200	Google Sheets	Dec 17, 2026
+B	com.google.android.apps.docs.editors.slides	200	Google Slides	Dec 17, 2026
+B	com.google.android.apps.photos	200	Google Photos	Dec 8, 2026
+B	com.google.android.apps.subscriptions.red	200	Google One	Dec 7, 2026
+B	com.google.android.apps.classroom	200	Google Classroom	Dec 16, 2026
+B	com.google.android.apps.dynamite	200	Google Chat	Dec 15, 2026
+B	com.google.android.apps.magazines	200	Google News - Daily Headlines	Dec 17, 2026
+C	com.google.android.youtube	200	YouTube	Dec 19, 2026
+C	com.google.android.apps.youtube.music	200	YouTube Music	Dec 22, 2026
+C	com.google.android.apps.youtube.creator	200	YouTube Studio	Dec 21, 2026
+C	com.google.android.apps.youtube.kids	200	YouTube Kids	Dec 14, 2026
+C	com.google.android.videos	200	Google TV	Dec 14, 2026
+C	com.google.android.apps.books	200	Google Play Books & Audiobooks	Dec 13, 2026
+C	com.google.android.apps.cultural	200	Google Arts & Culture	Dec 7, 2026
+D	com.google.android.apps.maps	200	Google Maps	Dec 15, 2026
+D	com.google.android.apps.mapslite	200	Google Maps Go	Jun 29, 2026
+D	com.google.earth	200	Google Earth	Dec 14, 2026
+D	com.waze	200	Waze Navigation & Live Traffic	Dec 22, 2026
+D	com.google.android.street	404		
+E	com.android.chrome	200	Google Chrome	Dec 17, 2026
+E	com.google.android.googlequicksearchbox	200	Google	Dec 19, 2026
+E	com.google.android.apps.bard	200	Google Gemini	Dec 21, 2026
+E	com.google.ar.lens	200	Google Lens	Aug 5, 2025
+E	com.google.android.apps.googleassistant	200	Google Assistant	Mar 23, 2026
+E	com.google.android.apps.labs.language.tailwind	200	Gemini Notebook	Dec 12, 2026
+F	com.google.android.apps.tachyon	200	Google Meet	Dec 15, 2026
+F	com.google.android.apps.messaging	200	Google Messages	Dec 10, 2026
+F	com.google.android.dialer	200	Phone by Google	Dec 16, 2026
+F	com.google.android.apps.chromecast.app	200	Google Home	Dec 18, 2026
+F	com.google.android.apps.adm	200	Google’s Find Hub	Dec 17, 2026
+F	com.google.android.apps.fitness	200	Google Fit: Activity Tracking	Nov 13, 2026
+F	com.fitbit.FitbitMobile	200	Google Health (Fitbit)	Dec 7, 2026
+F	com.google.android.projection.gearhead	200	Android Auto	Dec 18, 2026
+G	com.google.android.gms	200	Google Play services	Dec 22, 2026
+G	com.android.vending	404		
+G	com.google.android.gsf	404		
+G	com.google.android.play.games	200	Google Play Games	Dec 7, 2026
+G	com.google.android.apps.walletnfcrel	200	Google Wallet	Dec 17, 2026
+G	com.google.android.webview	200	Android System WebView	Dec 17, 2026
