@@ -181,4 +181,6 @@ O clique vale agora 10 s para abrir os ajustes, e a janela registra o motivo qua
 
 **Percurso.** File Manager aberto sem o acesso, OK, acesso permitido pela CLI com o app aberto, volta à janela, pastas na tela e pasta nova criada. Sem permitir, o app fecha sozinho, como o código dele manda. Quinze roteiros de 14 apps repetidos sem erro fatal. Suíte: 1245 aprovados, 0 falhas e 20 ignorados (`run-20261223-110331.omreEf2c`).
 
+**Janela.** Controles do apresentador e 12 roteiros de janela repetidos depois da mudança, todos até o fim. O Installer, o Settings, o Studio e os oito launchers do mantenedor foram refeitos com a build 119, com a lista de apps e os tamanhos dos dados iguais.
+
 - [ ] Repetir com o clique físico no app instalado.
