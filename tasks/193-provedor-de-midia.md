@@ -39,5 +39,5 @@ Instrução que não é consulta, `ATTACH`, consulta sem fim, resposta grande de
 - [x] Pasta de 10 mil fotos consultada em menos de 50 ms (cerca de 37 ms).
 - [ ] Storage Probe com uma seção de mídia, comparada com o Android de referência.
 - [ ] Aviso aos observadores quando a pasta muda.
-- [ ] Bateria do Gallery completa na AET-154.
+- [x] Bateria do Gallery completa na [AET-154](154-catalogo-de-compatibilidade.md#perfect-com-um-limite-de-outro-marco).
 - [ ] M00 no encerramento do marco.

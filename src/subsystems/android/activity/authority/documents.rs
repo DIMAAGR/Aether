@@ -311,6 +311,11 @@ impl Documents {
         }
     }
 
+    pub(super) fn name(&mut self, uri: &str) -> Option<String> {
+        let name = self.find(uri)?.path.file_name()?;
+        Some(name.to_string_lossy().into_owned())
+    }
+
     pub(super) fn kind(&mut self, uri: &str) -> Option<&'static str> {
         self.find(uri).map(|entry| mime(&entry.path))
     }
@@ -459,6 +464,18 @@ impl<A: App> ActivityAuthority<'_, A> {
                     Err(error) => failed(error),
                 });
             }
+            HostRequest::View(uri, kind, choose) => {
+                return Ok(match self.view_file(uri, kind, *choose) {
+                    Ok(0) => {
+                        if let Some(request) = wanted {
+                            self.deliver(token, request, 0, None)?;
+                        }
+                        0
+                    }
+                    Ok(code) => code,
+                    Err(error) => failed(error),
+                });
+            }
             HostRequest::Open(types) => (Panel::Open(types), Asked::Open),
             HostRequest::Content(types) => (Panel::Open(types), Asked::Content),
             HostRequest::Create(kind, name) => (Panel::Save(kind, name), Asked::Create),
@@ -496,6 +513,26 @@ impl<A: App> ActivityAuthority<'_, A> {
             folder.keep();
         }
         Ok(shown)
+    }
+
+    /// A program of the Mac shows a copy of the file, after a click.
+    fn view_file(&mut self, uri: &str, kind: &str, choose: bool) -> io::Result<i32> {
+        let Some(actions) = &mut self.start.actions else {
+            return Ok(START_INTENT_NOT_RESOLVED);
+        };
+        if !actions.claim_share(1)? {
+            return Ok(START_ABORTED);
+        }
+        let folder = self.receive_files(&[uri.to_owned()])?;
+        folder.read_only()?;
+        let Some(actions) = &mut self.start.actions else {
+            return Ok(START_INTENT_NOT_RESOLVED);
+        };
+        if !actions.view_file(folder.path(), kind, choose)? {
+            return Ok(START_INTENT_NOT_RESOLVED);
+        }
+        folder.keep();
+        Ok(0)
     }
 
     /// The panel closed. `path` is what the user chose.

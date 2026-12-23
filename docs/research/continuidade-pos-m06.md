@@ -16,9 +16,9 @@ Valem para o agente principal e os subagentes, também depois de compactação. 
 
 ## Retomada dos aplicativos · 23 dez. 2026
 
-**Último ponto.** Onze de 14 em Perfect. Faltam Fossify Gallery, Fossify File Manager e Fossify Notes. Tabelas na [AET-154](../../tasks/154-catalogo-de-compatibilidade.md#selos-no-quickcore).
+**Último ponto.** Catorze de 14 em Perfect. Tabelas na [AET-154](../../tasks/154-catalogo-de-compatibilidade.md#selos-no-quickcore).
 
-**Para retomar.** Baterias do Gallery e do File Manager com o armazenamento compartilhado, a lupa do Notes e um arquivo criado por um app e aberto por outro. O aviso do alarme na Central de Notificações, com o launcher real do Fossify Clock, espera o mantenedor permitir as notificações.
+**Para retomar.** Critérios de infraestrutura ainda abertos do M07 (AET-043, 062, 070, 118, 142, 149, 185 e 193), depois a M00 e a regressão integral. O aviso do alarme na Central de Notificações, com o launcher real do Fossify Clock, espera o mantenedor permitir as notificações.
 
 **Decisões do mantenedor (23/12/2026).** Som dos relógios (M08), impressão em Calendar e Notes (M16) e prévia do Markor (M16) ficam anotados e não impedem o Perfect do M07. A M00 e a regressão integral estão aprovadas para o encerramento do M07. Cada commit vai para o GitHub. Depois do M07 vem o M07.5, a campanha Google ([AET-187](../../tasks/187-ecossistema-google.md)). Publicar o site e apagar `target/ab` e `target/lab062.Q8ZGPL` esperam autorização.
 

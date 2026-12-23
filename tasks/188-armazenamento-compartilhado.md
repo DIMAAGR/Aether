@@ -54,12 +54,12 @@ Pasta de outro app, `..`, link simbólico para fora, app sem o acesso, `chmod` s
 - [x] O mesmo pelo Aether Settings, com janela. Em 22/12/2026, "Allow" e "Don't allow" em All Files mudaram `isExternalStorageManager` e a listagem da raiz na abertura seguinte.
 - [x] Fixture própria comparada com o Android de referência. As divergências estão na [seção da Storage Probe](#storage-probe-no-android-e-no-aether).
 - [x] Desinstalação remove as pastas do app e preserva o resto.
-- [ ] Markor, Fossify Gallery e File Manager leem e gravam na pasta, com janela.
+- [x] Markor, Fossify Gallery e File Manager leem e gravam na pasta, com janela. Em 23/12/2026, o Markor abriu o texto editado no File Manager (activity-03cff386) e o File Manager mostrou a foto salva pelo Gallery (activity-45669e90).
 - [ ] M00 no encerramento do marco.
 
 ## Resultado em 22/12/2026
 
-Implementado do volume ao Settings. Falta abrir os três apps com janela: a tela do Mac estava bloqueada.
+Implementado do volume ao Settings, com os três apps provados em janela. Falta a M00.
 
 | Prova | Resultado |
 | --- | --- |

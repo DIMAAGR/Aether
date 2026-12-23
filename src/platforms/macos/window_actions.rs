@@ -215,6 +215,18 @@ impl WindowActions {
         self.request(14, folder)
     }
 
+    /// Show the only file of `folder` in a program of the Mac: the usual one,
+    /// or the one that the user chooses. `false` when none can show it.
+    pub(crate) fn view_file(
+        &mut self,
+        folder: &Path,
+        kind: &str,
+        choose: bool,
+    ) -> io::Result<bool> {
+        let folder = folder.to_str().ok_or(io::ErrorKind::InvalidInput)?;
+        self.request(15, &format!("{}\n{kind}\n{folder}", u8::from(choose)))
+    }
+
     /// All but the last piece, which is returned.
     fn send_pieces<'a>(&mut self, text: &'a str) -> io::Result<Option<&'a str>> {
         let mut rest = text;

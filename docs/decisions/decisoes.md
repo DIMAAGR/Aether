@@ -1521,3 +1521,26 @@ Consequências: uma futura exportação do container precisa excluir o registro 
 **Consequências.** Redimensionar pode recriar a tela, e o app precisa salvar o estado, como no Android. A espera soma 200 ms depois do último tamanho.
 
 **Revisão.** Rever com mais de um display, com várias tarefas visíveis ou se a espera atrapalhar o uso.
+
+## ADR 101 — Abrir um arquivo do convidado num programa do Mac
+
+**Estado: proposta em 23/12/2026, aguarda revisão do mantenedor.** Origem na [AET-172](../../tasks/172-navegacao-local.md#abrir-um-arquivo-num-programa-do-mac--23122026).
+
+**Necessidade.** No Android, tocar numa foto ou num PDF abre outro app. Aqui os apps ainda não enxergam uns aos outros, e o toque não fazia nada.
+
+**Decisão proposta.** O pedido vai para o Mac, com estes limites:
+
+- Só `ACTION_VIEW` de um arquivo que o próprio app pode ler, logo depois de um clique ou tecla do usuário.
+- Só conteúdo que se mostra: imagem, áudio, vídeo, PDF e texto simples. HTML, SVG, scripts e executáveis são recusados. A sessão confere o tipo, e a janela confere a extensão.
+- O programa do Mac recebe uma cópia somente leitura numa pasta da sessão, nunca o caminho do volume.
+- "Open with" mostra os programas do Mac que abrem aquele tipo.
+
+| Alternativa | Motivo |
+| --- | --- |
+| Continuar sem abrir | Metade das ações de um gerenciador de arquivos ficaria sem efeito |
+| Entregar o arquivo original | Um programa do Mac poderia alterar os dados do convidado |
+| Aceitar qualquer tipo | Um app poderia fazer o Mac executar código |
+
+**Consequências.** Editar a cópia no Mac não altera o arquivo do app.
+
+**Revisão.** Rever quando um app do Aether puder abrir outro, que passa a vir primeiro.

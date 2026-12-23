@@ -397,12 +397,12 @@ A entrada do convidado agora escolhe a Activity em `ON_RESUME`, e não a única 
 | Renomear com acento e reabrir | Passou | activity-2f2148fc459b8aa6a0ca71c179fb6339 e activity-7dffac6363d3879da94c05a0cd9e56be |
 | Idioma pt-BR e reabertura | Passou | activity-a6825dc1e67a8ff6a3d7e648185f0310 e activity-0cb8502e5549b8ed3c513cfe693f20b4 |
 | Perda de foco, com texto e com menu | Passou | activity-e4ca620babbf0328df1c7953a05b7969 |
-| Imprimir | **Não atendido**, exige WebView | |
-| Lupa ao arrastar o marcador | **Não atendido**, depende da AET-183 | |
+| Imprimir | Anotado para o M16, exige serviço de impressão e WebView | |
+| Lupa ao arrastar o marcador | Passou depois da AET-194 | activity-bfdc7a49 e activity-8371613b |
 
 Medidas no binário de auditoria, com o Mac usando swap: abertura mediana de 3,00 s em três execuções, pico de 243 MiB e repouso de 204 MiB (medianas). Da entrada ao quadro na tela, 45,6 ms (p50) e 47,9 ms (p95) em 36 eventos, com texto digitado em rajada pelo roteiro.
 
-O Notes não é Perfect enquanto imprimir e a lupa faltarem.
+Perfect em 23/12/2026, com a impressão anotada por decisão do mantenedor. Medidas novas na [AET-154](154-catalogo-de-compatibilidade.md#perfect-com-um-limite-de-outro-marco).
 
 Counter redimensionado nos três regimes com saída 0: SystemServer activity-7c04fd64bc1542d4dcbba85bc661cec0, Híbrido activity-cada9ed07d7a76d03af59e84bbd41ecf, QuickCore activity-c0b625e7b2500a56fb5be8757f8b47be. Diálogos do Markor repetidos (activity-6307d9b610d079cb29a0e27247f11ef4). Suíte 1055 aprovados, nenhuma falha e 24 ignorados (`run-20261222-015337.novYsecn`). Clippy dos dois perfis limpo. M00 não repetida.
 
@@ -660,3 +660,16 @@ Redimensionar a janela mudava o layout, mas o app não recebia a nova `Configura
 - O teste `a_new_window_size_relaunches_only_past_a_size_the_resources_tell_apart` cobre quem declara, quem não declara e quem não cruza limite.
 
 Limites: só há um display e uma Activity visível por vez. A Activity que volta ao topo com outro tamanho usa o mesmo caminho do idioma, sem prova com janela ainda.
+
+## Abrir um arquivo num programa do Mac · 23/12/2026
+
+`ACTION_VIEW` com um arquivo do próprio app não abria nada. Agora a sessão entrega uma cópia somente leitura ao programa padrão do Mac, e "Open with" mostra um menu com os programas instalados ([ADR 101](../docs/decisions/decisoes.md#adr-101--abrir-um-arquivo-do-convidado-num-programa-do-mac)).
+
+| Caso | Resultado |
+| --- | --- |
+| Foto pelo File Manager e pelo Gallery | Preview, com outros 12 programas no menu, 3b0029e9 e 270a46a9 |
+| Nome do arquivo | O nome real (`foto1.jpg`), também ao compartilhar. Antes era um número |
+| HTML, SVG, script, executável, extensão desconhecida | Recusados na sessão e de novo na janela, em teste |
+| Arquivo que o app não pode ler, ou pedido sem clique | Recusado |
+
+Nas sessões roteirizadas a janela registra o programa escolhido e não o abre. Falta o clique real, com o launcher.

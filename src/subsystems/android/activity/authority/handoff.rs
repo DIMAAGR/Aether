@@ -848,6 +848,14 @@ impl<A: App> ActivityAuthority<'_, A> {
             intent.uri = tag.zip(data);
             return self.own_destination(intent, wanted, call.uid);
         }
+        if data.as_ref().is_some_and(content) {
+            intent.uri = tag.zip(data);
+            intent.mime_type = resolved;
+            return Ok(match intent.host_request() {
+                Some(asked) => Destination::Host(asked, wanted),
+                None => Destination::Unresolved(START_INTENT_NOT_RESOLVED),
+            });
+        }
         if let Some(url) = data {
             if wanted.is_some() {
                 return Ok(Destination::Unresolved(START_INTENT_NOT_RESOLVED));

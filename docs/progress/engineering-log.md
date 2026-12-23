@@ -95,9 +95,25 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-23 · [AET-154](../../tasks/154-catalogo-de-compatibilidade.md#perfect-com-um-limite-de-outro-marco) · All 14 M07 apps are Perfect.** Fossify Gallery, Notes and File Manager closed their batteries. Medians of five launches, and touch to image over 42 taps:
+
+| App | First frame (ms) | Idle (MiB) | Touch p50 / p95 (ms) |
+| --- | --- | --- | --- |
+| Gallery | 4267 (4238 to 4494) | 268 | 12.5 / 73.6 |
+| Notes 1.7.0 | 3272 (3145 to 3393) | 296 | 17.0 / 58.9 |
+| File Manager | 3660 (3490 to 4244) | 235 | 17.0 / 50.4 |
+
+Storage is shared between apps: a text edited in File Manager opens in Markor with the same content, and a photo saved by Gallery shows up in File Manager. Notes does not print (M16), and Gallery shows no video image yet (M08).
+
+Playing a video closed Gallery. The codec service returned no list, and the Android library aborted while looking for hardware codecs by itself. The service now returns an empty list. Before: `activity-4f3de265`. After: `activity-8bd8b54d`.
+
+**2026-12-23 · [AET-172](../../tasks/172-navegacao-local.md#abrir-um-arquivo-num-programa-do-mac--23122026) · A file opens in a Mac program.** `ACTION_VIEW` now hands a read-only copy to the default program of the Mac, and "Open with" lists the installed ones. Only images, audio, video, PDF and plain text are accepted, and only right after a click ([ADR 101](../decisions/decisoes.md#adr-101--abrir-um-arquivo-do-convidado-num-programa-do-mac)). Scripted sessions record the chosen program without opening it, so a real click is still to be checked.
+
+Full suite: 1229 passed, no failures (`run-20261223-045952.WLHWR8Od`). M00 not run yet.
+
 **2026-12-23 · [AET-172](../../tasks/172-navegacao-local.md) · Resizing the window reaches the app as configuration.** The Activity now gets the size of the Mac window the way a floating task does on Android 15. It is told through `onConfigurationChanged`, or recreated when it does not handle the change and the size crosses a limit its resources use. In Fossify Gallery the photo stays centered in a short window and in full screen. The [decision](../decisions/decisoes.md#adr-100--tamanho-da-janela-na-configuração-da-activity) awaits review.
 
-Twelve window scripts from 10 apps passed again. The 428 activity and display tests pass and Clippy is clean. The full suite has not run on this change yet.
+Twelve window scripts from 10 apps passed again. The 428 activity and display tests pass and Clippy is clean. Full suite: 1227 passed, no failures (`run-20261223-041116.qiqq5FsY`).
 
 **2026-12-23 · [AET-194](../../tasks/194-renderizador-original.md) · Apps draw with the original GPU renderer.** The visual worker no longer turns off hardware rendering, so HWUI runs on ANGLE and Metal as it does on a phone. Animated GIFs, `Config.HARDWARE` bitmaps, blur, elevation shadows and the text magnifier now work. The Render Probe gives the same 18 results on Android 15 and on Aether. On CalcYou, touch to image went from p50 18.5 and 19.5 ms to 12.0 and 13.7 ms, and p95 from 65.9 and 53.5 ms to 37.9 and 37.7 ms. First frame stayed in the same range (3494 ms), and idle memory grew by about 22 MiB.
 

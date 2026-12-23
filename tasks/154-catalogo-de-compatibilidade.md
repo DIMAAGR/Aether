@@ -103,7 +103,8 @@ Mac ARM64, macOS 27, builds 116 e 119 em 22/12/2026. Sessões gráficas roteiriz
 | App | O que ainda não funciona | Marco |
 | --- | --- | --- |
 | Clock You, Fossify Clock | O alarme toca sem som | M08 |
-| Fossify Calendar | Imprimir não faz nada | M16 |
+| Fossify Calendar, Fossify Notes | Imprimir não faz nada | M16 |
+| Fossify Gallery | O vídeo abre e mostra a duração, mas sem imagem, som ou miniatura | M08 |
 | Markor | Abrir a prévia, ou compartilhar como imagem, PDF ou captura, **fecha o app**. Precisa de WebView | M16 |
 
 **Clock You 13.0.** Passou em todos os itens, menos o som: o alarme abre a tela na hora marcada e fica mudo, `Failed to play ringtone: setDataSource failed` (bad90599). A reprodução é da [AET-173](173-reproducao-audio.md), no M08.
@@ -179,6 +180,48 @@ A bateria achou duas faltas, corrigidas por contrato: o lembrete chegava sem ban
 O app declara uma lista de provedores com a consulta `queryContentProviders`, que o Aether não respondia. Compartilhar um arquivo não fazia nada (38f8936c). Agora responde com os provedores do próprio app. As outras faltas da bateria estão na [AET-172](172-navegacao-local.md) e no [diário](../docs/progress/engineering-log.md): digitação em nota nova, tema escuro e Voltar.
 
 Clicar abaixo do texto não desfaz a seleção (ace6047f). No Android de referência também não.
+
+**Fossify Gallery.**
+
+| Item | Fossify Gallery, SHA-256 2d330eda6157… |
+| --- | --- |
+| 1. Abrir e reabrir | 60d56754, 026537ba |
+| 2. Fluxos e telas | Cortar, filtrar e salvar 942abc94, 7ffb8384, 4fc489c6, girar d934bb13, redimensionar a foto 34b47fef, apresentação 46a845a6, ordenar e filtrar 1cc3198c, pasta nova 637c3ec0, renomear 7c964e58, copiar, mover, apagar e lixeira 18ce676c, 9e2a74d0, compartilhar 752eecfd, "Open with" 270a46a9, ajustes 7dab92d8 |
+| 3. Clique, rolagem e gestos | Seleção com toque longo c7862499, 9a30bc09 |
+| 4. Texto | "Viagem à praia" 637c3ec0, renomear 7c964e58 |
+| 5. Dados preservados | Fotos no armazenamento comum 4fc489c6, tema 026537ba, idioma 1226ba30 |
+| 6. Idioma, tema, redimensionar e perder o foco | Português 4dd4cd44, escuro 60d56754, janela 228bcf4a, c95d3427, 2b5255df |
+| 7. Abertura (ms) e memória em repouso (MiB) | 4267 (4238 a 4494), 268, 5 execuções no build local n55 |
+| 7. Toque até a imagem, p50 e p95 (ms) | 12,5 e 73,6, 42 toques, 9a30bc09 |
+| 8. Saída 0 sem falha fatal | todos os casos depois das correções |
+
+Tocar um vídeo derrubava o app (4f3de265). O `media.player` devolvia uma lista de codecs nula, e o r1 então os procurava no próprio processo, onde `Codec2Client` aborta sem o gerenciador de hardware. Agora a lista existe e está vazia. O app lê a duração, não mostra imagem e continua (8bd8b54d). A primeira busca pode vir vazia na primeira abertura, por uma corrida do próprio app.
+
+**Fossify File Manager.**
+
+| Item | Fossify File Manager, SHA-256 ba653eade094… |
+| --- | --- |
+| 1. Abrir e reabrir | a8aa3867, 3225db4b |
+| 2. Fluxos e telas | Criar pasta e arquivo ea8c817e, 4705874b, editar texto 58e97e57, renomear feb3d85b, copiar 774d591d, mover 6a8af588, apagar 07bc3897, compactar 23573149, abrir e extrair zip 0e4c76f0, propriedades 0e4c38de, busca, recentes, memória e ordenar 42198e1b, favorito df90ddc0, grade b6e1c0d7, foto no Mac, "Open with" e compartilhar 3b0029e9, ajustes 642e2bda |
+| 3. Clique, rolagem e gestos | 7d55c85f, 774d591d, 8bb32c18 |
+| 4. Texto | Nomes com acento ea8c817e, feb3d85b, conteúdo 58e97e57 |
+| 5. Dados preservados | Arquivos fe421f79, tema d9b57faf, idioma 3225db4b |
+| 6. Idioma, tema, redimensionar e perder o foco | Português a8aa3867, escuro 321fd3e1, estreita, baixa, tela cheia, minimizada e sem foco 138912b0 |
+| 7. Abertura (ms) e memória em repouso (MiB) | 3660 (3490 a 4244), 235, 5 execuções no build local n55 |
+| 7. Toque até a imagem, p50 e p95 (ms) | 17,0 e 50,4, 42 toques, 8bb32c18 |
+| 8. Saída 0 sem falha fatal | todos os casos |
+
+Depois de extrair um zip, a lista só mostra a pasta nova ao sair e voltar. O app não recarrega a lista nesse caminho. No Android de referência, tocar num texto pergunta com qual app abrir. No Aether abre direto no editor do próprio app, porque um app ainda não enxerga os outros.
+
+**Um armazenamento para todos.** O texto editado no File Manager abre no Markor com o mesmo conteúdo (fe421f79, 03cff386). A foto salva pelo Gallery aparece no File Manager com miniatura (4fc489c6, 45669e90).
+
+**Fossify Notes.** A bateria está na [AET-172](172-navegacao-local.md#bateria-do-notes). Os roteiros foram repetidos com o renderizador original: 8d4b5502, e8b5799d, 52cf92cb, 0421ba8e, af4e3a69, 11ad7a41 e d0308381. A lupa aparece ao arrastar o marcador (bfdc7a49, 8371613b).
+
+| Item | Fossify Notes 1.7.0, SHA-256 5a56e0e39cc4… |
+| --- | --- |
+| 7. Abertura (ms) e memória em repouso (MiB) | 3272 (3145 a 3393), 296, 5 execuções no build local n55 |
+| 7. Toque até a imagem, p50 e p95 (ms) | 17,0 e 58,9, 42 toques, ef4344d3 |
+| 8. Saída 0 sem falha fatal | todos os casos |
 
 Nestes apps a entrada é medida por [touch_latency.py](evidencias/183/touch_latency.py), do toque na janela à primeira imagem nova, com 40 toques por app.
 

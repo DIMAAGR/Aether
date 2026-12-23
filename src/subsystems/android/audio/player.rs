@@ -2,6 +2,10 @@
 //! wait for the service without a limit. It answers, and every player or
 //! retriever it gives out fails on its first use with UNKNOWN_ERROR, which
 //! `MediaPlayer` reports to the app as an IOException.
+//!
+//! The codec list it gives out is empty. A null list would make the client
+//! list the codecs in its own process, and r1 `Codec2Client` aborts there
+//! without a hardware service manager.
 use super::{Call, Domain, HostService, Parcel, Reader, Stability, UnixStream, Writer, io};
 use crate::android::binder::{
     FixturePrincipal, STATUS_CODE, host_service, host_service::push_binder,
@@ -11,16 +15,25 @@ const NAME: &str = "media.player";
 const SERVICE: &str = "android.media.IMediaPlayerService";
 const PLAYER: &str = "android.media.IMediaPlayer";
 const RETRIEVER: &str = "android.media.IMediaMetadataRetriever";
+const CODECS: &str = "android.media.IMediaCodecList";
 const PLAYER_NODE: u64 = 2;
 const RETRIEVER_NODE: u64 = 3;
+const CODECS_NODE: u64 = 4;
 const CREATE: u32 = 1;
 const CREATE_METADATA_RETRIEVER: u32 = 3;
 const GET_CODEC_LIST: u32 = 7;
 const PING: u32 = 0x5f50_4e47;
 const INTERFACE: u32 = 0x5f4e_5446;
 const DISCONNECT: u32 = 1;
+const COUNT_CODECS: u32 = 2;
+const GET_CODEC_INFO: u32 = 3;
+const GET_GLOBAL_SETTINGS: u32 = 4;
+const FIND_CODEC_BY_TYPE: u32 = 5;
+const FIND_CODEC_BY_NAME: u32 = 6;
 const UNKNOWN_TRANSACTION: i32 = -74;
 const PERMISSION_DENIED: i32 = -1;
+const NAME_NOT_FOUND: i32 = -2;
+const OUT_OF_RANGE: i32 = -34;
 const UNKNOWN_ERROR: i32 = i32::MIN;
 
 struct Silent;
@@ -30,6 +43,7 @@ impl host_service::Service for Silent {
         let descriptor = match call.node {
             PLAYER_NODE => PLAYER,
             RETRIEVER_NODE => RETRIEVER,
+            CODECS_NODE => CODECS,
             _ => SERVICE,
         };
         let mut reply = Writer::default();
@@ -45,12 +59,19 @@ impl host_service::Service for Silent {
             code if call.node == host_service::NODE => match code {
                 CREATE => push_binder(&mut reply, &mut offsets, PLAYER_NODE),
                 CREATE_METADATA_RETRIEVER => push_binder(&mut reply, &mut offsets, RETRIEVER_NODE),
-                // Null: the client lists the codecs in its own process.
-                GET_CODEC_LIST => reply.null_binder(),
+                GET_CODEC_LIST => push_binder(&mut reply, &mut offsets, CODECS_NODE),
                 _ => {
                     reply.i32(UNKNOWN_TRANSACTION);
                 }
             },
+            code if call.node == CODECS_NODE => {
+                reply.i32(match code {
+                    COUNT_CODECS => 0,
+                    GET_CODEC_INFO | GET_GLOBAL_SETTINGS => OUT_OF_RANGE,
+                    FIND_CODEC_BY_TYPE | FIND_CODEC_BY_NAME => NAME_NOT_FOUND,
+                    _ => UNKNOWN_TRANSACTION,
+                });
+            }
             DISCONNECT => {}
             code => {
                 eprintln!("media: no output, node={} code={code}", call.node);
@@ -65,7 +86,17 @@ impl host_service::Service for Silent {
             code,
             CREATE | CREATE_METADATA_RETRIEVER | GET_CODEC_LIST | PING | INTERFACE
         );
-        if node == host_service::NODE && !known {
+        let listed = matches!(
+            code,
+            COUNT_CODECS
+                | GET_CODEC_INFO
+                | GET_GLOBAL_SETTINGS
+                | FIND_CODEC_BY_TYPE
+                | FIND_CODEC_BY_NAME
+                | PING
+                | INTERFACE
+        );
+        if (node == host_service::NODE && !known) || (node == CODECS_NODE && !listed) {
             STATUS_CODE
         } else {
             0
@@ -113,5 +144,25 @@ mod tests {
         let (foreign, _) = ask(PLAYER_NODE, 2, SERVICE);
         assert_eq!(foreign.bytes, PERMISSION_DENIED.to_le_bytes());
         assert_eq!(ask(host_service::NODE, 2, SERVICE).1, STATUS_CODE);
+    }
+
+    #[test]
+    fn the_codec_list_is_empty() {
+        let (list, flags) = ask(host_service::NODE, GET_CODEC_LIST, SERVICE);
+        assert_eq!((list.offsets.as_slice(), flags), (&[0u64][..], 0));
+        for (code, expected) in [
+            (COUNT_CODECS, 0),
+            (GET_CODEC_INFO, OUT_OF_RANGE),
+            (GET_GLOBAL_SETTINGS, OUT_OF_RANGE),
+            (FIND_CODEC_BY_TYPE, NAME_NOT_FOUND),
+            (FIND_CODEC_BY_NAME, NAME_NOT_FOUND),
+        ] {
+            let (reply, flags) = ask(CODECS_NODE, code, CODECS);
+            assert_eq!(
+                (reply.bytes.as_slice(), flags),
+                (&expected.to_le_bytes()[..], 0)
+            );
+        }
+        assert_eq!(ask(CODECS_NODE, 1, CODECS).1, STATUS_CODE);
     }
 }

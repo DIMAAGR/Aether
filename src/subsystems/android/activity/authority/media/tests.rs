@@ -222,6 +222,8 @@ fn a_file_is_opened_changed_and_deleted_through_its_row() {
         format!("content://media/external_primary/images/media/{photo}")
     );
     assert_eq!(media.kind(&uri), Some("image/jpeg"));
+    assert!(media.name(&uri).is_some_and(|name| name.ends_with(".jpg")));
+    assert_eq!(media.name("content://org.example.files/1"), None);
     let mut text = String::new();
     media
         .open(&uri, "r")

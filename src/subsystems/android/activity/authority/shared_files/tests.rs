@@ -142,6 +142,11 @@ fn the_provider_of_the_app_opens_what_it_shares_after_asking_about_that_uri() {
         for name in ["20261222_confé.json", "20261222_confé 2.json"] {
             assert_eq!(std::fs::read(kept.join(name)).unwrap(), b"{\"a\":1}");
         }
+        folder.read_only().unwrap();
+        let copy = OpenOptions::new()
+            .write(true)
+            .open(kept.join("20261222_confé.json"));
+        assert_eq!(copy.unwrap_err().kind(), io::ErrorKind::PermissionDenied);
         drop(folder);
         assert!(!kept.exists());
     }
@@ -177,7 +182,7 @@ fn nothing_else_is_shared() {
     assert_eq!(std::fs::read_dir(&home).unwrap().count(), 0);
     let folder = Folder::create(&home).unwrap();
     let file = File::open(std::env::current_exe().unwrap()).unwrap();
-    let error = folder.add(URI, &file, 10).unwrap_err();
+    let error = folder.add("a.json", &file, 10).unwrap_err();
     assert_eq!(error.kind(), io::ErrorKind::FileTooLarge);
     drop(folder);
     std::fs::remove_dir_all(home).unwrap();
@@ -193,8 +198,11 @@ fn a_shared_name_stays_inside_the_folder_and_visible() {
         ("content://a/b/100%", "100%"),
         ("content://a/b/", "file"),
     ] {
-        assert_eq!(file_name(uri), name, "{uri}");
+        assert_eq!(visible(&last_segment(uri)), name, "{uri}");
     }
-    let long = file_name(&format!("content://a/{}.json", "é".repeat(200)));
+    let long = visible(&last_segment(&format!(
+        "content://a/{}.json",
+        "é".repeat(200)
+    )));
     assert!(long.len() <= 120 && long.ends_with(".json"));
 }

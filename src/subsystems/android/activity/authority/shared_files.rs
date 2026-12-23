@@ -3,12 +3,13 @@
 //! r1 grants the receiver the reading of each URI in `EXTRA_STREAM`, and the
 //! receiver calls `openFile` on the provider of the app. Here the authority is
 //! that receiver. It copies what the provider opens to a private folder, and
-//! only the picker of the Mac, which the user operates, takes it from there.
+//! only the picker of the Mac, which the user operates, or the program that
+//! shows the file takes it from there.
 use super::*;
 use std::{
-    fs::{DirBuilder, OpenOptions},
+    fs::{DirBuilder, OpenOptions, Permissions},
     io::Write,
-    os::unix::fs::{DirBuilderExt, FileExt, OpenOptionsExt},
+    os::unix::fs::{DirBuilderExt, FileExt, OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -50,9 +51,9 @@ impl Folder {
         Ok(Self { path, taken: false })
     }
 
-    /// Copy `file` under the name its URI ends with. Returns its size.
-    fn add(&self, uri: &str, file: &File, limit: u64) -> io::Result<u64> {
-        let name = file_name(uri);
+    /// Copy `file` under a visible `name`. Returns its size.
+    fn add(&self, name: &str, file: &File, limit: u64) -> io::Result<u64> {
+        let name = visible(name);
         let (stem, extension) = name.rsplit_once('.').unwrap_or((&name, ""));
         let mut target = (1..=MAX_FILES)
             .find_map(|copy| {
@@ -91,6 +92,14 @@ impl Folder {
         &self.path
     }
 
+    /// What a program of the Mac changes in a copy never reaches the app.
+    pub(super) fn read_only(&self) -> io::Result<()> {
+        for copy in std::fs::read_dir(&self.path)? {
+            std::fs::set_permissions(copy?.path(), Permissions::from_mode(0o400))?;
+        }
+        Ok(())
+    }
+
     pub(super) fn keep(mut self) {
         self.taken = true;
     }
@@ -104,8 +113,9 @@ impl Drop for Folder {
     }
 }
 
-/// The last segment of the URI as a visible file name of the Mac.
-fn file_name(uri: &str) -> String {
+/// The last segment of the URI. An encoded slash belongs to a path inside the
+/// provider.
+fn last_segment(uri: &str) -> String {
     let path = uri.split(['?', '#']).next().unwrap_or_default();
     let last = path.rsplit('/').next().unwrap_or_default().as_bytes();
     let (mut bytes, mut at) = (Vec::with_capacity(last.len()), 0);
@@ -117,9 +127,12 @@ fn file_name(uri: &str) -> String {
         bytes.push(code.unwrap_or(last[at]));
         at += if code.is_some() { 3 } else { 1 };
     }
-    // An encoded slash belongs to a path inside the provider.
     let decoded = String::from_utf8_lossy(&bytes);
-    let name = decoded.rsplit('/').next().unwrap_or_default();
+    decoded.rsplit('/').next().unwrap_or_default().into()
+}
+
+/// `name` as a visible file name of the Mac.
+fn visible(name: &str) -> String {
     let name: String = (name.chars())
         .filter(|c| !c.is_control() && *c != ':')
         .collect();
@@ -193,7 +206,11 @@ impl<A: App> ActivityAuthority<'_, A> {
         let mut left = MAX_BYTES;
         for uri in uris {
             let file = self.open_shared(uri)?;
-            left -= folder.add(uri, &file, left)?;
+            // An item of the system providers has a number for a segment.
+            let name = (self.media().name(uri))
+                .or_else(|| self.documents.name(uri))
+                .unwrap_or_else(|| last_segment(uri));
+            left -= folder.add(&name, &file, left)?;
         }
         Ok(folder)
     }

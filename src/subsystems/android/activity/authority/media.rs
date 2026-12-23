@@ -699,6 +699,10 @@ impl Media {
         Ok(rows.len() as i32)
     }
 
+    pub(super) fn name(&self, uri: &str) -> Option<String> {
+        self.item(uri).ok().map(|item| item.name().to_owned())
+    }
+
     pub(super) fn kind(&self, uri: &str) -> Option<&'static str> {
         let target = target(uri).ok()?;
         if target.id.is_none() {

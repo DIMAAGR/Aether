@@ -167,22 +167,22 @@ After `release(self)`, the compiler rejects any further use of `loaded`, at zero
 | ⏳ | **M15** | Background work and communication |
 | ⏳ | **M16** | Web and integration |
 
-**Current focus.** Closing M07, which needs 14 apps rated Perfect. [Ten cohorts](docs/roadmap/coortes-pos-m06.md) pair application workflows with optimization.
+**Current focus.** Closing M07, which has its 14 apps rated Perfect and still needs the final regression run. [Ten cohorts](docs/roadmap/coortes-pos-m06.md) pair application workflows with optimization.
 
 ### App compatibility
 
-Unmodified third-party APKs, opened with `aether run <package> --regime quickcore`. **11 of 14** needed for M07 are Perfect.
+Unmodified third-party APKs, opened with `aether run <package> --regime quickcore`. **14 of 14** needed for M07 are Perfect.
 
 | Rating | Meaning | Apps |
 | :--- | :--- | :--- |
-| ✅ Perfect | Passed the full battery: flows, input, saved data, language, theme, resizing, measured startup and a clean exit | Fossify Calculator, CalcYou, Unitto, OpenCalculator, Converter NOW, McSweepy, Calculator++, Clock You*, Fossify Clock*, Fossify Calendar*, Markor* |
-| 🟢 Usable | The main use works, the battery is not complete | Fossify Notes |
-| 🟡 Partial | Opens, but an important function is missing | Currencies, Fossify Gallery, Fossify File Manager |
+| ✅ Perfect | Passed the full battery: flows, input, saved data, language, theme, resizing, measured startup and a clean exit | Fossify Calculator, CalcYou, Unitto, OpenCalculator, Converter NOW, McSweepy, Calculator++, Clock You*, Fossify Clock*, Fossify Calendar*, Markor*, Fossify Gallery*, Fossify Notes*, Fossify File Manager |
+| 🟢 Usable | The main use works, the battery is not complete | None |
+| 🟡 Partial | Opens, but an important function is missing | Currencies |
 | 🟠 Boots | Shows a first screen and little else | None |
 | 🔴 Broken | Does not open | Fossify Music Player (needs audio, M08) |
 | ⚪ Untested | No result yet | Everything else |
 
-\* With a known limit from a later milestone: the clocks make no sound yet (M08), Calendar does not print, and opening the HTML preview closes Markor (both M16).
+\* With a known limit from a later milestone: the clocks make no sound and Gallery shows no video yet (M08), Calendar and Notes do not print, and opening the HTML preview closes Markor (both M16).
 
 Only Perfect is a final rating. The others are provisional until the battery closes. [Results per item](tasks/154-catalogo-de-compatibilidade.md#selos-no-quickcore)
 

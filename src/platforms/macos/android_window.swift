@@ -32,6 +32,15 @@ enum WebHandoff {
     }
 }
 
+/// Files that a program of the Mac opens to show, never to run.
+enum ShownFile {
+    static func allowed(_ type: UTType) -> Bool {
+        let runs: [UTType] = [.svg, .script, .sourceCode, .executable] + [UTType("com.adobe.postscript")].compactMap { $0 }
+        return [.image, .audiovisualContent, .pdf, .plainText].contains { type.conforms(to: $0) }
+            && !runs.contains { type.conforms(to: $0) }
+    }
+}
+
 // AppKit delivers points. Map the presented aspect-fit rectangle to the
 // display's Q16 coordinates independently of backing pixel density.
 struct PresentationArea {
@@ -661,7 +670,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         guard !closing, last > 0, !text.isEmpty, let window, window.isKeyWindow,
               NSApp.isActive, window.occlusionState.contains(.visible),
               let view = window.contentView as? AndroidContent else { return false }
-        if ![7, 10, 14].contains(kind) {
+        if ![7, 10, 14, 15].contains(kind) {
             sharing = ""
             filesDue = 0
         }
@@ -683,6 +692,12 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
                 .sorted(by: { $0.lastPathComponent < $1.lastPathComponent }), files.count == filesDue else { return false }
             filesDue = 0
             return share(sharing.isEmpty ? files : [sharing] + files, over: view)
+        case 15:
+            let parts = text.split(separator: "\n", maxSplits: 2).map(String.init)
+            guard filesDue == 1, parts.count == 3, window.attachedSheet == nil else { return false }
+            filesDue = 0
+            return show(URL(fileURLWithPath: parts[2], isDirectory: true), mime: parts[1],
+                        choosing: parts[0] == "1", over: view)
         case 12:
             guard view.click.consume(), let url = URL(string: "aether-settings://app/" + text),
                   NSWorkspace.shared.urlForApplication(toOpen: url) != nil else { return false }
@@ -771,6 +786,52 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
             return true
         default: return false
         }
+    }
+
+    /// A program of the Mac shows the file of the app. The Mac goes by the
+    /// extension, so that is what tells whether the file is only shown.
+    private func show(_ folder: URL, mime: String, choosing: Bool, over view: NSView) -> Bool {
+        guard let files = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil),
+              files.count == 1, var file = files.first else { return false }
+        if file.pathExtension.isEmpty, let own = UTType(mimeType: mime)?.preferredFilenameExtension {
+            let named = file.appendingPathExtension(own)
+            guard (try? FileManager.default.moveItem(at: file, to: named)) != nil else { return false }
+            file = named
+        }
+        guard let type = UTType(filenameExtension: file.pathExtension), ShownFile.allowed(type),
+              let usual = NSWorkspace.shared.urlForApplication(toOpen: file) else {
+            print("view refused type=\(file.pathExtension)")
+            return false
+        }
+        let others = choosing ? NSWorkspace.shared.urlsForApplications(toOpen: file).filter { $0 != usual } : []
+        #if AETHER_APP_SCRIPT || AETHER_COUNTER_CLICKS || AETHER_DRAWABLE_EVIDENCE
+        print("view resolved, automation denied file=\(file.lastPathComponent) bytes=\((try? Data(contentsOf: file))?.count ?? -1) app=\(usual.lastPathComponent) others=\(others.count)")
+        return true
+        #else
+        guard choosing else {
+            NSWorkspace.shared.open([file], withApplicationAt: usual, configuration: NSWorkspace.OpenConfiguration())
+            return true
+        }
+        let menu = NSMenu()
+        for program in [usual] + others.prefix(20) {
+            let item = NSMenuItem(title: FileManager.default.displayName(atPath: program.path),
+                                  action: #selector(openChosen(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = [file, program]
+            item.image = NSWorkspace.shared.icon(forFile: program.path)
+            item.image?.size = NSSize(width: 16, height: 16)
+            menu.addItem(item)
+        }
+        let place = view.convert(view.window?.mouseLocationOutsideOfEventStream ?? .zero, from: nil)
+        // The menu holds the main thread until it closes. Answer the app first.
+        DispatchQueue.main.async { menu.popUp(positioning: nil, at: place, in: view) }
+        return true
+        #endif
+    }
+
+    @objc private func openChosen(_ item: NSMenuItem) {
+        guard let pair = item.representedObject as? [URL], pair.count == 2 else { return }
+        NSWorkspace.shared.open([pair[0]], withApplicationAt: pair[1], configuration: NSWorkspace.OpenConfiguration())
     }
 
     private func share(_ items: [Any], over view: NSView) -> Bool {

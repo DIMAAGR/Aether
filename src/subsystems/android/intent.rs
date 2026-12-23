@@ -40,6 +40,16 @@ pub(crate) enum HostRequest {
     Content(Vec<String>),
     /// `ACTION_CREATE_DOCUMENT`: the type and the suggested name.
     Create(String, String),
+    /// `ACTION_VIEW` of a file: its content URI, its type and whether the user
+    /// chooses the program, as `Intent.createChooser` asks.
+    View(String, String, bool),
+}
+
+/// Types that a program of the Mac only shows. An SVG can carry a script.
+fn only_shown(kind: &str) -> bool {
+    kind != "image/svg+xml"
+        && (["image/", "audio/", "video/"].iter()).any(|prefix| kind.starts_with(prefix))
+        || matches!(kind, "application/pdf" | "text/plain" | "text/*")
 }
 
 fn unsupported() -> io::Error {
@@ -167,8 +177,19 @@ impl Intent {
     /// The operation of the system this implicit intent asks for, when the
     /// Mac has one. A target application or a styled text has none.
     pub(crate) fn host_request(&self) -> Option<HostRequest> {
-        if self.component.is_some() || self.package.is_some() || self.uri.is_some() {
+        if self.component.is_some() || self.package.is_some() {
             return None;
+        }
+        if let Some((_, uri)) = &self.uri {
+            let kind = self.mime_type.as_ref()?;
+            // The app grants the reading of its file with the flag.
+            return (self.action.as_deref() == Some("android.intent.action.VIEW")
+                && uri.starts_with("content://")
+                && uri.len() <= 4095
+                && self.flags & 1 != 0
+                && (self.categories.iter()).all(|c| c == "android.intent.category.DEFAULT")
+                && only_shown(kind))
+            .then(|| HostRequest::View(uri.clone(), kind.clone(), false));
         }
         let extras = match &self.extras {
             Some(extras) => extras.entries().ok()?,
@@ -197,11 +218,11 @@ impl Intent {
                     return None;
                 }
                 let target = Self::read_activity(&mut nested).ok()?;
-                matches!(
-                    target.action.as_deref(),
-                    Some("android.intent.action.SEND" | "android.intent.action.SEND_MULTIPLE")
-                )
-                .then(|| target.host_request())?
+                match target.host_request()? {
+                    HostRequest::View(uri, kind, _) => Some(HostRequest::View(uri, kind, true)),
+                    shared @ HostRequest::Share(..) => Some(shared),
+                    _ => None,
+                }
             }
             "SEND" | "SEND_MULTIPLE" => {
                 let text = text("android.intent.extra.TEXT").filter(|text| !text.is_empty());
@@ -523,6 +544,49 @@ mod tests {
                 Intent::read(&mut Reader::new(&bytes)).unwrap_err().kind(),
                 ErrorKind::Unsupported
             );
+        }
+    }
+
+    #[test]
+    fn only_a_granted_file_that_is_shown_goes_to_a_program_of_the_mac() {
+        let view = |kind: &str| Intent {
+            action: Some("android.intent.action.VIEW".into()),
+            uri: Some((1, "content://app.files/a".into())),
+            mime_type: Some(kind.into()),
+            flags: 0x1000_0001,
+            ..Default::default()
+        };
+        for kind in [
+            "image/jpeg",
+            "video/*",
+            "audio/mpeg",
+            "application/pdf",
+            "text/plain",
+        ] {
+            let expected = HostRequest::View("content://app.files/a".into(), kind.into(), false);
+            assert_eq!(view(kind).host_request(), Some(expected));
+        }
+        for kind in [
+            "image/svg+xml",
+            "text/html",
+            "text/x-shellscript",
+            "application/zip",
+            "application/vnd.android.package-archive",
+            "*/*",
+        ] {
+            assert_eq!(view(kind).host_request(), None, "{kind}");
+        }
+        for change in [
+            (|i| i.flags = 2) as fn(&mut Intent),
+            |i| i.mime_type = None,
+            |i| i.package = Some("other".into()),
+            |i| i.categories = vec!["android.intent.category.BROWSABLE".into()],
+            |i| i.action = Some("android.intent.action.EDIT".into()),
+            |i| i.uri = Some((1, "file:///etc/passwd".into())),
+        ] {
+            let mut intent = view("image/png");
+            change(&mut intent);
+            assert_eq!(intent.host_request(), None);
         }
     }
 

@@ -1,5 +1,6 @@
 // No app or Android boot. Only --composition requires a Metal device.
 import Foundation
+import UniformTypeIdentifiers
 import QuartzCore
 import Metal
 
@@ -68,6 +69,12 @@ struct WindowChecks {
                      "http://localhost", "http://127.0.0.1", "http://[::1]",
                      "https://example.local", "https://example.org" + String(repeating: "a", count: 4096)] {
             precondition(WebHandoff.destination(text) == nil)
+        }
+        // By extension, as the Mac chooses the program.
+        for (name, shown) in ["jpg": true, "png": true, "gif": true, "mp4": true, "mp3": true, "pdf": true, "txt": true,
+                              "svg": false, "eps": false, "sh": false, "command": false, "py": false, "html": false,
+                              "webloc": false, "app": false, "pkg": false, "dmg": false, "zip": false, "terminal": false] {
+            precondition((UTType(filenameExtension: name).map(ShownFile.allowed) ?? false) == shown, name)
         }
 
         if CommandLine.arguments.dropFirst().first == "--composition" {

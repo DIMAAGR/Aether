@@ -38,6 +38,7 @@ parser.add_argument("--save", type=Path, help="file that answers the save panel"
 parser.add_argument("--share", action="store_true", help="open the share picker of the Mac for three seconds, without sending anything")
 parser.add_argument("--storage", type=Path, help="directory copied into the shared storage before the first launch")
 parser.add_argument("--again", type=Path, help="script of every launch after the first")
+parser.add_argument("--then", type=Path, help="another APK of the same storage, opened with the --again script after the first app closes")
 parser.add_argument("--launcher", action="store_true", help="speak to the Core as the launcher of the app, so the log has its lines")
 parser.add_argument("--launches", type=int, default=1)
 parser.add_argument("--idle", type=float, default=20)
@@ -53,14 +54,21 @@ with tempfile.TemporaryDirectory(prefix="aether-flow-") as tmp:
     # Never the volume of a personal installation made from this checkout.
     env["AETHER_AUDIT_OWN_VOLUME"] = "1"
     env.setdefault("ANDROID_HOME", str(Path.home() / "Library/Android/sdk"))
-    subprocess.run([args.cli.resolve(), "install", "--yes", args.apk.resolve()], env=env, check=True, capture_output=True, timeout=60)
-    app, = (home / "Library/Application Support/Aether/Applications").glob("*.aet")
+    folder = home / "Library/Application Support/Aether/Applications"
+
+    def install(apk):
+        before = set(folder.glob("*.aet"))
+        subprocess.run([args.cli.resolve(), "install", "--yes", apk.resolve()], env=env, check=True, capture_output=True, timeout=60)
+        app, = set(folder.glob("*.aet")) - before
+        if args.decide:
+            subprocess.run([args.cli.resolve(), "permission", args.decide[0], app.stem, args.decide[1]], env=env, check=True, capture_output=True, timeout=60)
+        return app
+
+    apk, app = args.apk, install(args.apk)
     if args.storage:
         shared = home / "Library/Application Support/Aether/Storage"
         shared.mkdir(mode=0o700)
         shutil.copytree(args.storage, shared / "0")
-    if args.decide:
-        subprocess.run([args.cli.resolve(), "permission", args.decide[0], app.stem, args.decide[1]], env=env, check=True, capture_output=True, timeout=60)
     env["AETHER_APP_SCRIPT"] = str(args.script.resolve())
     if args.launcher:
         env["AETHER_LAUNCHER_PACKAGE"] = app.stem
@@ -77,6 +85,10 @@ with tempfile.TemporaryDirectory(prefix="aether-flow-") as tmp:
     while launch < max(args.launches, 2 if args.language or args.again else 1):
         if launch and args.again:
             env["AETHER_APP_SCRIPT"] = str(args.again.resolve())
+        if launch and args.then and apk is args.apk:
+            apk, app = args.then, install(args.then)
+            if args.launcher:
+                env["AETHER_LAUNCHER_PACKAGE"] = app.stem
         with window(args.idle, args.patience):
             start = time.monotonic()
             try:
@@ -123,7 +135,7 @@ with tempfile.TemporaryDirectory(prefix="aether-flow-") as tmp:
             continue
         fatal = [l.strip()[:300] for l in lines if FATAL.search(l)]
         failed |= code != 0 or bool(fatal) or not complete
-        print(json.dumps(dict(apk=args.apk.name, launch=launch, exit=code, complete=complete, seconds=round(time.monotonic() - start, 1),
+        print(json.dumps(dict(apk=apk.name, launch=launch, exit=code, complete=complete, seconds=round(time.monotonic() - start, 1),
                               evidence=logs and logs.name, fatal=fatal[:6],
                               error=[l for l in text.splitlines() if l.startswith("run:")][-1:] or (text.splitlines()[-4:] if code else []),
                               input_ms={p: round(latency[min(len(latency) - 1, len(latency) * p // 100)], 1) for p in (50, 95)} | {"count": len(latency)} if latency else None,
