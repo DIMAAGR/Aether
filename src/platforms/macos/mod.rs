@@ -2,8 +2,9 @@
 
 #[cfg(feature = "keystore")]
 pub(crate) mod app_launcher;
-// Only the Core's hosted workers compose and apply a profile.
-#[cfg(feature = "keystore")]
+// Only the Core's hosted workers compose and apply a profile. Without the
+// Core, only the guest side of a grant is used.
+#[cfg_attr(not(feature = "keystore"), allow(dead_code))]
 pub(crate) mod confinement;
 pub(crate) mod core_foundation;
 pub(crate) mod directory_changes;

@@ -46,6 +46,7 @@ impl Decision {
     }
 
     /// What the user answered, without how many times.
+    #[cfg(feature = "keystore")]
     pub fn answer(self) -> &'static str {
         match self {
             Self::DenyOnce => Self::Deny.name(),

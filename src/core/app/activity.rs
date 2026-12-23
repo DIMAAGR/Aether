@@ -166,8 +166,6 @@ pub(super) mod visual;
 mod visual_request;
 mod volume;
 pub use crate::android::permissions::decisions::Decision;
-#[doc(hidden)]
-pub use app_snapshot::{INSTALLED_LIBRARIES, PUBLIC_LIBRARIES};
 pub use regime::Regime;
 pub use visual::{
     AppPermissions, Environment, InstallPreview, Installation, InstalledApp, LaunchLogs,

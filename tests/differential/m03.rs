@@ -1479,7 +1479,7 @@ fn publish_ndk_libraries(
     const ART: &str = include_str!("../../src/subsystems/linux/arch/aarch64_darwin/art-images.tsv");
     const LIST: &str = "/system/etc/public.libraries.txt";
     let system = bionic_resources::filesystem(snapshot, "/system/lib64/libbase.so")?;
-    let expected = aether::activity::PUBLIC_LIBRARIES;
+    let expected = aether::PUBLIC_LIBRARIES;
     let list = Artifact::Asset.open_with(
         &snapshot.join(&LIST[1..]),
         &[sha256(expected.as_bytes()).as_str()],
@@ -3142,7 +3142,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         );
                     }
                     // The installer copies must still be the entries of that APK.
-                    let copies = snapshot.join(aether::activity::INSTALLED_LIBRARIES);
+                    let copies = snapshot.join(aether::INSTALLED_LIBRARIES);
                     if !images.is_empty() {
                         let directory = guest
                             .strip_suffix("base.apk")

@@ -2,6 +2,7 @@
 //! exclusively from the compiled classpath or fixed Android profile.
 use super::*;
 use crate::android::package::dynamic_colors;
+use crate::core::app::installed_app::{INSTALLED_LIBRARIES, PUBLIC_LIBRARIES};
 use std::collections::BTreeSet;
 
 const CLASSPATH: &str =
@@ -14,10 +15,6 @@ const JNI: [&str; 2] = [
     "/apex/com.android.tethering/lib64/libframework-connectivity-jni.so",
     "/apex/com.android.tethering/lib64/libframework-connectivity-tiramisu-jni.so",
 ];
-
-/// The NDK list nativeloader reads in the process of an installed app. The
-/// worker accepts only these bytes.
-pub const PUBLIC_LIBRARIES: &str = include_str!("public_libraries.txt");
 
 pub(super) fn relative(root: &File, guest: &str, create: bool) -> io::Result<(File, String)> {
     let mut parent = root.try_clone()?;
@@ -136,9 +133,6 @@ fn native_pin(guest: &str) -> io::Result<&'static str> {
     }
     Ok(pin)
 }
-
-/// Copies of the installer, next to `installed.apk` in the snapshot.
-pub const INSTALLED_LIBRARIES: &str = "installed-lib";
 
 pub(super) fn create(
     logs: &Path,

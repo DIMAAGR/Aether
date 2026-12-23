@@ -203,6 +203,7 @@ impl Reader<'_> {
 }
 
 /// The text as a JSON string literal.
+#[cfg(any(test, feature = "keystore"))]
 pub(crate) fn quoted(text: &str) -> String {
     let mut out = String::with_capacity(text.len() + 2);
     out.push('"');

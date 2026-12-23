@@ -68,6 +68,7 @@ pub(super) struct Requests {
 #[cfg(test)]
 impl Requests {
     /// As if every request had waited for its Activity long enough.
+    #[cfg(feature = "keystore")]
     pub(super) fn expire(&mut self) {
         for request in &mut self.waiting {
             request.since -= PATIENCE;

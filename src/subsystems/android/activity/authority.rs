@@ -96,7 +96,7 @@ mod storage_stats;
 mod ui_mode;
 pub(crate) use documents::Documents;
 pub(crate) use grants::known as permission_call;
-#[cfg_attr(not(feature = "keystore"), expect(unused_imports))]
+#[cfg_attr(not(feature = "keystore"), allow(unused_imports))]
 pub(crate) use grants::{ChoiceStore, OpenStorage, UserChoices};
 pub(crate) use senders::FIRST_SENDER_NODE;
 pub(crate) use ui_mode::known as ui_mode_call;

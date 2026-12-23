@@ -1,6 +1,6 @@
 //! Private datagrams between the foreground authority and its AppKit window.
 //! Neither endpoint enters the Android process. One request is outstanding.
-#[cfg(feature = "keystore")]
+#[cfg(any(test, feature = "keystore"))]
 use std::time::Duration;
 use std::{
     ffi::OsStr,
@@ -81,7 +81,7 @@ const MAX_PIECE: usize = 2000;
 const MAX_SHARE: usize = 256 * 1024;
 
 impl WindowActions {
-    #[cfg(feature = "keystore")]
+    #[cfg(any(test, feature = "keystore"))]
     pub(crate) fn pair() -> io::Result<(Self, UnixDatagram)> {
         let (owner, window) = UnixDatagram::pair()?;
         owner.set_write_timeout(Some(Duration::from_secs(1)))?;

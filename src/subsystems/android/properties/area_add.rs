@@ -1,8 +1,6 @@
 //! Bionic prop_area insertion, with unpublished offsets staged before commit.
 
-use super::{
-    AREA_SIZE, Area, HEADER_SIZE, NODE_SIZE, VALUE_CAPACITY, data, find_property, invalid, word,
-};
+use super::{AREA_SIZE, Area, HEADER_SIZE, NODE_SIZE, VALUE_CAPACITY, data, invalid, word};
 use std::{cmp::Ordering, io, sync::atomic::Ordering::Release};
 
 const RECORD_SIZE: usize = 4 + VALUE_CAPACITY;
@@ -122,6 +120,7 @@ impl Area {
 }
 
 /// A copy of `area` where `name` is `value`, for a snapshot nobody maps yet.
+#[cfg(any(test, feature = "keystore"))]
 pub(crate) fn with_property(area: &[u8], name: &str, value: &str) -> io::Result<Vec<u8>> {
     use crate::platforms::memory::{self, Protection};
     if area.len() != AREA_SIZE {
@@ -133,7 +132,7 @@ pub(crate) fn with_property(area: &[u8], name: &str, value: &str) -> io::Result<
     unsafe {
         std::ptr::copy_nonoverlapping(area.as_ptr(), copy.0 as *mut u8, AREA_SIZE);
     }
-    let Some(record) = find_property(area, name) else {
+    let Some(record) = super::find_property(area, name) else {
         copy.add(area, name, value)?;
         return Ok(copy.snapshot());
     };
@@ -167,7 +166,7 @@ mod tests {
         let value = "a".repeat(VALUE_CAPACITY + 1);
         area.add(&area.snapshot(), name, &value).unwrap();
         let snapshot = area.snapshot();
-        let record = find_property(&snapshot, name).unwrap();
+        let record = super::super::find_property(&snapshot, name).unwrap();
         assert_eq!(word(&snapshot, record).unwrap() & LONG_FLAG, LONG_FLAG);
         let value_offset = record + word(&snapshot, record + 4 + 56).unwrap() as usize;
         assert_eq!(
@@ -176,11 +175,14 @@ mod tests {
         );
         assert_eq!(snapshot[value_offset + value.len()], 0);
         let copy = with_property(&snapshot, "persist.sys.timezone", "America/Bahia").unwrap();
-        let record = find_property(&copy, "persist.sys.timezone").unwrap();
+        let record = super::super::find_property(&copy, "persist.sys.timezone").unwrap();
         assert_eq!(&copy[record + 4..record + 18], b"America/Bahia\0");
-        assert!(find_property(&copy, name).is_some());
+        assert!(super::super::find_property(&copy, name).is_some());
         let copy = with_property(&copy, "persist.sys.timezone", "UTC").unwrap();
-        assert_eq!(find_property(&copy, "persist.sys.timezone"), Some(record));
+        assert_eq!(
+            super::super::find_property(&copy, "persist.sys.timezone"),
+            Some(record)
+        );
         assert_eq!(word(&copy, record), Some(3 << 24));
         assert_eq!(&copy[record + 4..record + 18], b"UTC\0\0\0\0\0\0\0\0\0\0\0");
         assert!(with_property(&snapshot[1..], "a.b", "c").is_err());

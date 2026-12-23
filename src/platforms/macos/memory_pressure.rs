@@ -163,6 +163,7 @@ impl HostMemory {
 }
 
 /// The memory of this Mac, in megabytes.
+#[cfg(feature = "keystore")]
 pub(crate) fn physical_memory() -> io::Result<u32> {
     let bytes: u64 = sysctl(c"hw.memsize")?;
     u32::try_from(bytes >> 20).map_err(|_| io::ErrorKind::InvalidData.into())

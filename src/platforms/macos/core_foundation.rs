@@ -1,6 +1,6 @@
 //! Owned CoreFoundation values.
 use std::{
-    ffi::{CStr, CString, c_char, c_void},
+    ffi::{CStr, c_char, c_void},
     io, ptr,
 };
 
@@ -29,7 +29,9 @@ unsafe extern "C" {
     fn CFNumberGetValue(number: *const c_void, kind: isize, value: *mut c_void) -> u8;
     fn CFBooleanGetTypeID() -> usize;
     fn CFBooleanGetValue(boolean: *const c_void) -> u8;
+    #[cfg(feature = "keystore")]
     fn CFPreferencesAppSynchronize(application: *const c_void) -> u8;
+    #[cfg(feature = "keystore")]
     fn CFPreferencesCopyAppValue(key: *const c_void, application: *const c_void) -> *const c_void;
     fn CFDictionaryGetTypeID() -> usize;
     fn CFDictionaryGetValue(dictionary: *const c_void, key: *const c_void) -> *const c_void;
@@ -64,9 +66,10 @@ impl Text {
 }
 
 /// A boolean that the program `application` keeps in its preferences.
+#[cfg(feature = "keystore")]
 pub(crate) fn preference(key: &CStr, application: &str) -> Option<bool> {
     let key = Text::new(key).ok()?;
-    let application = Text::new(&CString::new(application).ok()?).ok()?;
+    let application = Text::new(&std::ffi::CString::new(application).ok()?).ok()?;
     // SAFETY: both texts are live. The copied value belongs to this function,
     // and is read as a boolean only when it has that type.
     unsafe {

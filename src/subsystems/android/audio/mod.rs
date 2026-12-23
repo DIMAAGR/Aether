@@ -3,6 +3,7 @@
 mod dose;
 mod identity;
 mod parameters;
+#[cfg(feature = "keystore")]
 mod player;
 mod strategies;
 
@@ -1025,6 +1026,7 @@ impl Service for Policy<'_> {
 
 /// The native audio names of a session without SystemServer, one channel per
 /// Android process. There is no output: nothing here reaches a host device.
+#[cfg(feature = "keystore")]
 pub(crate) fn serve_silent(audio: UnixStream, media: UnixStream) -> io::Result<()> {
     std::thread::scope(|scope| {
         let player = scope.spawn(|| player::serve(media));

@@ -200,6 +200,7 @@ pub(crate) fn path_of(file: &File) -> io::Result<Vec<u8>> {
 
 /// Writes a short text that appears whole or not at all, with no staged file
 /// for a dead process to leave. It is the target of a link nobody follows.
+#[cfg(feature = "keystore")]
 pub(crate) fn create_note(dir: &File, name: &[u8], text: &str) -> io::Result<()> {
     let (name, text) = (component(name)?, CString::new(text)?);
     // SAFETY: a live directory and two terminated strings.
@@ -209,6 +210,7 @@ pub(crate) fn create_note(dir: &File, name: &[u8], text: &str) -> io::Result<()>
     Ok(())
 }
 
+#[cfg(feature = "keystore")]
 pub(crate) fn read_note(dir: &File, name: &[u8]) -> io::Result<String> {
     let name = component(name)?;
     let mut text = vec![0_u8; 128];
@@ -383,6 +385,7 @@ pub(crate) fn make_directory(dir: &File, name: &[u8]) -> io::Result<()> {
     Ok(())
 }
 
+#[cfg(feature = "keystore")]
 pub(crate) fn same_directory(a: &std::fs::Metadata, b: &std::fs::Metadata) -> bool {
     use std::os::unix::fs::MetadataExt;
     a.is_dir() && b.is_dir() && (a.dev(), a.ino(), a.uid()) == (b.dev(), b.ino(), b.uid())
@@ -391,6 +394,7 @@ pub(crate) fn same_directory(a: &std::fs::Metadata, b: &std::fs::Metadata) -> bo
 /// Removes a directory the caller holds open. Each directory is checked
 /// against its named entry before it is traversed, and names are unlinked
 /// through pinned descriptors: no link and no other volume is reached.
+#[cfg(feature = "keystore")]
 pub(crate) fn remove_tree(parent: &File, name: &[u8], directory: &File) -> io::Result<()> {
     use std::os::unix::fs::MetadataExt;
     const DENIED: io::ErrorKind = io::ErrorKind::PermissionDenied;

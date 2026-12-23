@@ -15,6 +15,8 @@ mod subsystems;
 pub use core::app::activity;
 #[cfg(feature = "keystore")]
 pub use core::app::admission_check;
+#[doc(hidden)]
+pub use core::app::installed_app::{INSTALLED_LIBRARIES, PUBLIC_LIBRARIES};
 pub use core::app::{display, doctor, probe, supervisor};
 pub use core::foundation::FailureClass;
 pub use subsystems::{android, environment};

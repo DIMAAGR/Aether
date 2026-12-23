@@ -31,6 +31,7 @@ pub(crate) const DEVICE_SDK: i32 = 35;
 
 pub(crate) mod app_info;
 pub(crate) mod authority;
+#[cfg_attr(not(feature = "keystore"), allow(dead_code))]
 pub(crate) mod dynamic_colors;
 mod intent_filter;
 #[cfg(any(feature = "keystore", test))]

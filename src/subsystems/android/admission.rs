@@ -84,6 +84,7 @@ impl AdmittedApp {
         Ok(Self(LIMIT as u8))
     }
 
+    #[cfg(feature = "keystore")]
     pub(crate) fn external(self) -> bool {
         usize::from(self.0) == LIMIT
     }

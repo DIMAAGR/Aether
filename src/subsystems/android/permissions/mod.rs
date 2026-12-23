@@ -248,7 +248,7 @@ impl Permissions {
 
     /// What the user can decide for the installed app, granted or not: its
     /// runtime permissions and its special access.
-    #[cfg(feature = "keystore")]
+    #[cfg(any(test, feature = "keystore"))]
     pub(crate) fn runtime_requests(&self, app_id: u32) -> impl Iterator<Item = &str> {
         self.apps.get(&app_id).into_iter().flat_map(|app| {
             let alarms = app.exact_alarms.map(|_| requests::EXACT_ALARM);

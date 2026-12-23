@@ -62,9 +62,10 @@ step volume-off python3 -c 'import runpy,uuid,sys; m=runpy.run_path("tests/diffe
 step isolation python3 tasks/evidencias/149/isolation.py target/release/aether
 step isolation-pair python3 tasks/evidencias/149/isolation.py target/release/aether --with counter
 # AET-149 build 41: the first third-party APK opens, frames and closes (AET-118 calculator)
-step calculator target/release/aether run "$HOME/Downloads/calculator-10-foss-release.apk" -l --hold 1
-# Build 43: the listing names every admitted app; the installed calculator is installed.
-step list-apps sh -c 'target/release/aether list apps --json | tee /dev/stderr | grep -q "\"package\":\"org.fossify.math\".*\"state\":\"installed\"" && test "$(target/release/aether list apps --json | wc -l)" -eq 6'
+step calculator target/release/aether run essentials/apps/installed-org.fossify.math/org.fossify.math.apk -l --hold 1
+# Build 43: the listing names every admitted app; the calculator is installed. The
+# catalogue grew since, and the user's own apps are listed after it.
+step list-apps sh -c 'target/release/aether list apps --json | tee /dev/stderr | grep -q "\"package\":\"org.fossify.math\".*\"state\":\"installed\"" && test "$(target/release/aether list apps --json | grep -c "\"package\"")" -ge 8'
 # AET-149 build 42: functional battery on the installed calculator through the
 # instrumented presenter (counter-audit only), then restore the default CLI.
 step script-build cargo build --release --locked --features counter-audit
