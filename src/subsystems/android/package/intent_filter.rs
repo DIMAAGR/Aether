@@ -20,6 +20,7 @@ const CATEGORY_DEFAULT: &str = "android.intent.category.DEFAULT";
 pub(super) struct ActivityFilter {
     /// Its activity or alias, by declaration index.
     pub(super) activity: usize,
+    pub(super) exported: bool,
     pub(super) actions: Vec<String>,
     pub(super) categories: Vec<String>,
     pub(super) types: Vec<String>,
@@ -58,7 +59,7 @@ impl ActivityFilter {
     }
 
     /// `matchData` up to the authorities.
-    fn accepts_data(&self, wanted: &Wanted<'_>) -> bool {
+    pub(super) fn accepts_data(&self, wanted: &Wanted<'_>) -> bool {
         if self.types.is_empty() && self.schemes.is_empty() {
             return wanted.mime_type.is_none() && wanted.scheme.is_none();
         }

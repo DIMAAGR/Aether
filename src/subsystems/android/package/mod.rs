@@ -42,6 +42,11 @@ pub(crate) use manifest::review_product_apk;
 pub(crate) mod parcel_info;
 pub(crate) mod permission_decl;
 mod search;
+#[allow(
+    dead_code,
+    reason = "AET-200 part 1: no app sees another before the bridge that lets it call the other"
+)]
+mod visibility;
 
 /// The probe APK manifests the authority tests start from.
 #[cfg(test)]

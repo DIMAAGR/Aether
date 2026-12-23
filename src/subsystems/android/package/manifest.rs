@@ -171,6 +171,7 @@ pub(super) struct Declared {
     pub(super) uses_permissions: Vec<(String, Vec<Attribute>)>,
     /// `<permission>` declarations.
     pub(super) permissions: Vec<Vec<Attribute>>,
+    pub(super) queries: super::visibility::Queries,
     pub(super) unmodelled: Vec<String>,
 }
 
@@ -438,6 +439,7 @@ fn parse_as(
     let mut launcher_attrs = None;
     let mut explicit_attrs = None;
     let mut filtered = false;
+    let mut activity_exported = false;
     // Borrow candidates from the parsed AXML only until launcher selection.
     let mut targets: Vec<&[Attribute]> = Vec::new();
     let mut explicit_action = false;
@@ -544,6 +546,10 @@ fn parse_as(
                         explicit_attrs = None;
                         launcher_attrs = None;
                     }
+                }
+                if stack.get(1).is_some_and(|tag| tag == "queries") {
+                    let inside = &stack[2..];
+                    manifest.declared.queries.read(inside, name, attributes)?;
                 }
                 match (parent, name.as_str()) {
                     (None, "manifest") => {
@@ -725,6 +731,11 @@ fn parse_as(
                         launcher_attrs = Some(attributes);
                         explicit_attrs = Some(attributes);
                         filtered = false;
+                        // Read only for a filter, which exports by default.
+                        activity_exported = !matches!(
+                            find(attributes, EXPORTED),
+                            Some(Value::Bool(false) | Value::Int(0))
+                        );
                     }
                     (Some("activity" | "activity-alias"), "meta-data") if stack.len() == 3 => {
                         activity_search.observe(attributes);
@@ -744,6 +755,7 @@ fn parse_as(
                         manifest.declared.activity_filters.push(
                             super::intent_filter::ActivityFilter {
                                 activity: manifest.activity_declarations.len(),
+                                exported: activity_exported,
                                 narrowed: attributes.iter().any(|a| {
                                     a.resource_id.is_some_and(|id| PRIORITY.contains(&id))
                                 }),
@@ -1248,12 +1260,13 @@ pub(super) mod tests {
         pub(in super::super) Vec<E>,
     );
 
-    const IDS: [(&str, u32); 21] = [
+    const IDS: [(&str, u32); 22] = [
         ("theme", 0x0101_0000),
         ("label", 0x0101_0001),
         ("launchMode", 0x0101_001d),
         ("screenOrientation", 0x0101_001e),
         ("mimeType", 0x0101_0026),
+        ("scheme", 0x0101_0027),
         ("configChanges", 0x0101_001f),
         ("parentActivityName", 0x0101_03a7),
         ("icon", 0x0101_0002),
