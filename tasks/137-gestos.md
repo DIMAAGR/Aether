@@ -190,3 +190,16 @@ Pedido do mantenedor: o clique no Counter (e a digitação) demora a aparecer. P
 - **Contra 22/12.** A mediana espaçada do QuickCore era de 37 a 39 ms. Entre as duas datas entrou o [renderizador original](194-renderizador-original.md), e hoje havia outros programas usando a CPU. Não foi uma comparação A/B, então o aumento não tem causa atribuída.
 - **Primeiro clique.** Nos regimes com `system_server` ele passa de 400 ms em cinco das 18 sessões. No QuickCore, em nenhuma.
 - **Defeito encontrado.** Híbrido e SystemServer não abriam mais: a sessão deles ainda usava o provedor gráfico anterior ao renderizador original. Corrigido em [AET-194](194-renderizador-original.md).
+
+## Toque físico · preparado em 23/12/2026
+
+[physical_taps.py](evidencias/137/physical_taps.py) abre o [Latency Probe](../tests/fixtures/latency-probe) por 60 s, sem captura de tela, e uma pessoa clica pelo menos 20 vezes. O mesmo APK mede cada toque dentro do app, no Aether e no Android de referência: do evento ao app, ao clique e ao desenho. O tempo até a tela fica fora dos dois.
+
+- **Ensaio, sem valor de resultado.** No Android, 22 toques por `input tap` foram lidos em ordem. No Aether, a sessão abriu, ficou pronta e terminou com código 0, sem nenhum toque, e o roteiro a recusou como devia.
+- **Falta.** Uma sessão com toque físico em cada sistema. A S7 continua aberta.
+
+```bash
+bash tests/fixtures/latency-probe/build.sh "$TMPDIR/latency"
+python3 tasks/evidencias/137/physical_taps.py aether target/release/aether "$TMPDIR/latency/latency.apk"
+python3 tasks/evidencias/137/physical_taps.py android emulator-5576 "$TMPDIR/latency/latency.apk"
+```
