@@ -150,6 +150,8 @@ A bateria achou três faltas, corrigidas por contrato: o fechamento com um diál
 | 7. Toque até a imagem, p50 e p95 (ms) | 68,2 e 74,1, 40 trocas de mês, 7a592264 |
 | 8. Saída 0 sem falha fatal | todos os casos |
 
+Aniversários de contatos pedem a permissão e voltam ao mês sem importar nada: o Aether ainda não tem contatos do sistema (7a80300b). Uma abertura caiu com a tela do Mac bloqueada (a2a26289), e as duas repetições passaram.
+
 A bateria achou duas faltas, corrigidas por contrato: o lembrete chegava sem banner ([AET-185](185-notificacoes-macos.md)), e o painel de arquivos do Mac não abria quando o app perguntava uma permissão antes. O clique que autoriza o painel vale um segundo e vencia enquanto a pergunta era lida (96de7f15). Agora ele volta a valer quando o usuário toca em Permitir. Negar, ou uma pergunta sem clique, não libera painel nenhum.
 
 Nestes apps a entrada é medida por [touch_latency.py](evidencias/183/touch_latency.py), do toque na janela à primeira imagem nova, com 40 toques por app.
