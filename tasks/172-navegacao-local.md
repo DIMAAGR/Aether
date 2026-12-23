@@ -561,7 +561,7 @@ Suíte: 1144 aprovados, 1 falha e 24 ignorados (`run-20261222-114413.qltqurXr`).
 | Fossify Clock | Exporta alarmes e temporizadores | activity-5fb3f872e0bbe6ee2be32d646ddabb08 |
 | Clock You | Exporta o backup | activity-be3de952a367f31baf0af2db80a08463 |
 
-**Queda sem causa.** Antes disso, uma sessão do Clock You caiu no segundo toque da introdução, com `domínio: not connected` e nenhuma causa no log (activity-1b8bc36db2e312f8011fed2e17ff03e3, Mac em swap). A repetição passou. 1 em 3 no mesmo trecho, sem explicação.
+**Queda sem causa.** Antes disso, uma sessão do Clock You caiu no segundo toque da introdução, com `domínio: not connected` e nenhuma causa no log (activity-1b8bc36db2e312f8011fed2e17ff03e3, Mac em swap). A repetição passou. 1 em 3 no mesmo trecho, sem explicação. Hipótese de 22/12, 23h: a tela do Mac apagada, que derrubou outra sessão do mesmo app ([AET-154](154-catalogo-de-compatibilidade.md#bateria-fechada-à-espera-do-som)). A tela esteve apagada das 13:47 às 14:47, mas a evidência antiga não existe mais para confirmar.
 
 **O Unitto já tinha Perfect quando o backup dele falhava.** A bateria do build 116 não cobria esse fluxo. O erro foi achado na conferência por função para o site e está corrigido.
 

@@ -129,6 +129,9 @@ const CLEAR_TASK: i32 = 0x8000;
 /// There is no list of recent tasks.
 const EXCLUDE_FROM_RECENTS: i32 = 0x0080_0000;
 const REORDER_TO_FRONT: i32 = 0x0002_0000;
+/// Started by the app on its own: the paused Activity gets no
+/// `onUserLeaveHint`.
+const NO_USER_ACTION: i32 = 0x0004_0000;
 const START_DELIVERED_TO_TOP: i32 = 3;
 
 impl Handoff {
@@ -301,7 +304,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         }
         let first = !self.window_drawn && matches!(self.handoff, Handoff::Initial);
         if ready && first {
-            self.pause(false)?;
+            self.pause_for(false, launch.intent.flags & NO_USER_ACTION == 0)?;
             self.handoff = Handoff::Requested {
                 launch,
                 finishing: matches!(reuse, Reuse::Replace(_)),
@@ -475,7 +478,7 @@ impl<A: App> ActivityAuthority<'_, A> {
             return Ok(START_ABORTED);
         }
         self.free_token()?;
-        self.pause(false)?;
+        self.pause_for(false, launch.intent.flags & NO_USER_ACTION == 0)?;
         // r1 finishes a noHistory Activity once another one covers it.
         let vanishes = self.leaves_no_history();
         self.push_above(launch, request)?;
@@ -673,8 +676,17 @@ impl<A: App> ActivityAuthority<'_, A> {
         call: &Call<'_>,
         request: &mut Reader<'_>,
     ) -> Result<Box<LaunchActivity>, Refusal> {
+        self.private_start(call, request).map(|(launch, _)| launch)
+    }
+
+    #[cfg(test)]
+    pub(super) fn private_start(
+        &self,
+        call: &Call<'_>,
+        request: &mut Reader<'_>,
+    ) -> Result<(Box<LaunchActivity>, Option<i32>), Refusal> {
         match self.destination(call, request)? {
-            Destination::Private(launch, _) => Ok(launch),
+            Destination::Private(launch, wanted) => Ok((launch, wanted)),
             _ => Err(denied()),
         }
     }
@@ -745,22 +757,30 @@ impl<A: App> ActivityAuthority<'_, A> {
             return Err(denied());
         }
         let result_to = request.position();
-        match request.nullable_local_binder().map_err(malformed)? {
-            Some(node) if node == self.handoff.node() || self.covered(node) => (),
-            _ => {
-                return Err(Refusal::Exception(EX_SECURITY, "unknown activity".into()));
-            }
+        // A service, a receiver or the application itself names no Activity.
+        // r1 then opens it in a task, and there is nobody to get a result.
+        let source = request.nullable_local_binder().map_err(malformed)?;
+        if source.is_some_and(|node| node != self.handoff.node() && !self.covered(node)) {
+            return Err(Refusal::Exception(EX_SECURITY, "unknown activity".into()));
+        }
+        if source.is_none() {
+            intent.flags |= NEW_TASK;
         }
         let who = request.nullable_string().map_err(malformed)?;
-        let asks = intent.action.as_deref() == Some(REQUEST_PERMISSIONS)
+        let asks = source.is_some()
+            && intent.action.as_deref() == Some(REQUEST_PERMISSIONS)
             && who
                 .as_ref()
                 .is_some_and(|who| who.starts_with(PERMISSIONS_WHO));
+        let last = source.map(|_| result_to);
         let expected = match *call.objects {
-            [first, sender, last] => {
-                (first, last) == (caller, result_to) && self.chooser_sender(call, &intent, sender)
+            [first, sender, ref rest @ ..] if rest.len() == usize::from(last.is_some()) => {
+                first == caller
+                    && rest.first().copied() == last
+                    && self.chooser_sender(call, &intent, sender)
             }
-            _ => call.objects == [caller, result_to],
+            [first, ref rest @ ..] => first == caller && rest.first().copied() == last,
+            [] => false,
         };
         if !expected || (who.is_some() && !asks) {
             return Err(denied());
@@ -773,7 +793,7 @@ impl<A: App> ActivityAuthority<'_, A> {
             }
         }
         finish(request)?;
-        let wanted = (wanted >= 0).then_some(wanted);
+        let wanted = (wanted >= 0 && source.is_some()).then_some(wanted);
         if let (true, Some(who)) = (asks, who) {
             // PackageManager.buildRequestPermissionsIntent. The package is null
             // without a PermissionController in the session.
@@ -865,9 +885,13 @@ impl<A: App> ActivityAuthority<'_, A> {
             | RESET_TASK_IF_NEEDED
             | CLEAR_TASK
             | EXCLUDE_FROM_RECENTS
-            | REORDER_TO_FRONT;
+            | REORDER_TO_FRONT
+            | NO_USER_ACTION;
         if intent.flags & !PLACED != 0 {
-            return Err(unanswered("private Activity launch flags"));
+            return Err(unanswered(format!(
+                "private Activity launch flags={:#x}",
+                intent.flags
+            )));
         }
         if wanted.is_some() && intent.flags & NEW_TASK != 0 {
             return Err(unanswered("result from a new task"));

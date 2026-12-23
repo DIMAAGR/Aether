@@ -96,6 +96,29 @@ Mac ARM64, macOS 27, builds 116 e 119 em 22/12/2026. Sessões gráficas roteiriz
 
 **Converter NOW.** As taxas de câmbio usam a rede e ficam para o M11. Sem rede, o app avisa e usa as taxas embutidas. Na primeira abertura depois de instalar, o primeiro toque pode esperar os shaders, 907 ms em 7fb577a0. Nas seguintes eles vêm do cache. Voltar com o menu lateral aberto não fecha o menu. No [Android de referência](evidencias/172/referencia/converter-drawer-back.png) também não: o app sai para a tela inicial.
 
+### Bateria fechada, à espera do som
+
+**Clock You 13.0 continua Usable.** Passou em todos os itens, menos o som: o alarme abre a tela na hora marcada e fica mudo, `Failed to play ringtone: setDataSource failed` (bad90599). A reprodução é da [AET-173](173-reproducao-audio.md), no M08. **Questão ao mantenedor:** um relógio sem som conta como Perfect no M07?
+
+| Item | Clock You 13.0, SHA-256 0f07bfefd186… |
+| --- | --- |
+| 1. Abrir e reabrir | bad90599, 597e5c63 |
+| 2. Fluxos e telas | Alarme dispara bad90599, temporizador zera, abre a tela e é dispensado c521816e, cronômetro minimizado c521816e, relógio mundial 916e1dfa, exportar 54a477b7, importar em instalação nova d67cfd88 |
+| 3. Clique, rolagem e gestos | c4de78a4, 192745bf, c521816e |
+| 4. Texto | "Café às 8", bad90599 |
+| 5. Dados preservados | Alarme 597e5c63, tema cc2a4392, idioma b8e2e1b5 |
+| 6. Idioma, tema, redimensionar e perder o foco | Türkçe 9b94d2da, escuro 916e1dfa, b8e2e1b5 |
+| 7. Abertura (ms) e memória em repouso (MiB) | 3198 (2955 a 3691), 174 |
+| 7. Toque até a imagem, p50 e p95 (ms) | 20,3 e 57,2, 45 toques, c4de78a4 |
+| 8. Saída 0 sem falha fatal | todos os casos depois das correções |
+
+A bateria achou duas quedas, corrigidas por contrato:
+
+- **Temporizador ao zerar (784c586d).** Um serviço abre a tela sem Activity de origem e com `FLAG_ACTIVITY_NO_USER_ACTION`. A sessão recusava as duas coisas. Agora a tela abre numa tarefa, sem resultado, e a Activity pausada não recebe `onUserLeaveHint`, como no Android 15. Um token desconhecido continua recusado.
+- **Tela do Mac apagada (5eade2f0).** O macOS descarta os quadros de qualquer janela, e as oito tentativas do primeiro quadro acabavam quando a tela voltava. A janela agora não gasta tentativas com a tela apagada nem nos dois segundos seguintes. O controle em `window_checks.swift` passa. A sessão real com a tela apagada ainda não foi repetida.
+
+Um arrasto que começa em x=1060, na borda dos ajustes, não rola a lista. No meio rola (192745bf). Não foi comparado com o Android de referência.
+
 Nestes apps a entrada é medida por [touch_latency.py](evidencias/183/touch_latency.py), do toque na janela à primeira imagem nova, com 40 toques por app.
 
 Os números são prefixos de `activity-` em `target/differential`. O percurso do M07 também passou: 7+8 com visita a Settings e About, 15 na volta e link sem abrir nada fora (f61a2c3f). O p95 inclui a abertura de telas e está longe da meta de latência, que é trabalho à parte.

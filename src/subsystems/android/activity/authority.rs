@@ -1133,6 +1133,10 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
     }
 
     fn pause(&mut self, finishing: bool) -> Result<(), Refusal> {
+        self.pause_for(finishing, !finishing)
+    }
+
+    fn pause_for(&mut self, finishing: bool, user_leaving: bool) -> Result<(), Refusal> {
         self.state = State::Pausing;
         self.schedule(&[
             Item::TopResumedChange {
@@ -1142,7 +1146,7 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
             Item::Pause {
                 token: self.token(),
                 finished: finishing,
-                user_leaving: !finishing,
+                user_leaving,
                 dont_report: false,
                 auto_entering_pip: false,
             },

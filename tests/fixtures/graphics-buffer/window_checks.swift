@@ -103,7 +103,9 @@ struct WindowChecks {
         precondition(DropRetry.after(1, visible: false, presented: false) == .fail)
         precondition(DropRetry.after(1, visible: false, presented: true) == .awaitVisible)
         precondition(DropRetry.after(8, visible: false, presented: true) == .awaitVisible)
-        print("Drop retry: visible and first-frame drops spend the budget, later occluded drops wait")
+        precondition(DropRetry.after(1, visible: true, presented: false, dark: true) == .retry(1))
+        precondition(DropRetry.after(1, visible: false, presented: true, dark: true) == .awaitVisible)
+        print("Drop retry: visible and first-frame drops spend the budget, later occluded drops and a dark display wait")
         for scale in [1.0, 2.0] {
             let bounds = CGRect(x: 0, y: 0, width: 600 * scale, height: 400 * scale)
             let view = PresentationArea(bounds: bounds, size: CGSize(width: 1200, height: 1200))!

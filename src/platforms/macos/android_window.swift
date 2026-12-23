@@ -363,11 +363,14 @@ struct DisplayReceipt {
 /// presentation an occluded drop keeps it and waits for AppKit to report the
 /// window visible again. Before that, AppKit publishes the occlusion state of
 /// a newly shown window late, so the first frame keeps the vsync retry.
+/// A display that is off, or has just come back, drops frames of any window:
+/// those keep the budget too. The display link does not fire while it is off.
 enum DropRetry: Equatable {
     case retry(Int), awaitVisible, fail
 
-    static func after(_ attempts: Int, visible: Bool, presented: Bool) -> DropRetry {
+    static func after(_ attempts: Int, visible: Bool, presented: Bool, dark: Bool = false) -> DropRetry {
         if presented && !visible { return .awaitVisible }
+        if dark { return .retry(attempts) }
         return attempts > 1 ? .retry(attempts - 1) : .fail
     }
 }
@@ -455,6 +458,9 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
     @objc private func retryFrame() {
         retryLink?.invalidate()
         retryLink = nil
+        let now = CACurrentMediaTime()
+        // The link was held for that long because nothing was being shown.
+        if now - deferredAt > 1 { wakingUntil = now + 2 }
         guard let frame = retained, let number = pending, !ending else { return }
         draw(frame, number, attempts: remaining)
     }
@@ -487,9 +493,18 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         _ = write(channel, &packet, 8)
     }
 
+    private var deferredAt = 0.0
+    private var wakingUntil = 0.0
+
+    /// The display is off, or came back less than two seconds ago.
+    private var dark: Bool {
+        CGDisplayIsAsleep(CGMainDisplayID()) != 0 || CACurrentMediaTime() < wakingUntil
+    }
+
     private func deferFrame(_ attempts: Int) {
         guard !ending, let view = window?.contentView else { return }
         remaining = attempts
+        deferredAt = CACurrentMediaTime()
         let link = view.displayLink(target: self, selector: #selector(retryFrame))
         retryLink = link
         link.add(to: .main, forMode: .common)
@@ -1262,7 +1277,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         switch receipt.accept(signal) {
         case .wait: return
         case .dropped:
-            switch DropRetry.after(attempts, visible: window?.occlusionState.contains(.visible) == true, presented: last > 0) {
+            switch DropRetry.after(attempts, visible: window?.occlusionState.contains(.visible) == true, presented: last > 0, dark: dark) {
             case .retry(let left):
                 print("drawable dropped frame=\(number)")
                 deferFrame(left)

@@ -2023,6 +2023,84 @@ fn private_extras_visit_only_the_same_app_after_draw() {
     }
 }
 
+/// `ContextImpl.startActivity` from a service, a receiver or the application.
+#[test]
+fn a_start_without_an_activity_opens_in_a_task_and_has_no_result() {
+    let recorder = Recorder::default();
+    let mut owner = ActivityAuthority::new(&recorder, calculator_plan());
+    owner.state = State::Resumed;
+    owner.thread = Some(THREAD);
+    owner.window_drawn = true;
+    let package = owner.start.bind.package_name.clone();
+    let resolve = |source: Option<u64>, code: i32, extra: bool| {
+        let (mut w, mut objects) = (Writer::default(), Vec::new());
+        w.interface(ACTIVITY_TASK_MANAGER);
+        w.handle(&mut objects, THREAD);
+        w.string(&package).i32(-1).i32(1);
+        Intent {
+            component: Some((
+                package.clone(),
+                "org.fossify.math.activities.SettingsActivity".into(),
+            )),
+            content_user_hint: -2,
+            ..Default::default()
+        }
+        .write(&mut w);
+        w.i32(-1);
+        match source {
+            Some(token) => push_binder(&mut w, &mut objects, token),
+            None => {
+                w.i32(0x7362_2a85).i32(0).i64(0).i64(0).i32(0);
+            }
+        }
+        w.i32(-1).i32(code).i32(0).i32(0).i32(0);
+        if extra {
+            objects.push(objects[0] + 24);
+        }
+        let call = Call {
+            node: ACTIVITY_TASK_MANAGER_NODE,
+            code: START_ACTIVITY,
+            uid: UID,
+            pid: PID,
+            security_context: b"u:r:untrusted_app:s0:c9,c256,c512,c768\0",
+            parcel: &w.bytes,
+            objects: &objects,
+        };
+        let mut request = Reader::with_objects(call.parcel, call.objects);
+        request.interface(ACTIVITY_TASK_MANAGER).unwrap();
+        owner.private_start(&call, &mut request)
+    };
+    const NEW_TASK: i32 = 1 << 28;
+    let (launch, wanted) = resolve(Some(ACTIVITY_TOKEN), 7, false).ok().unwrap();
+    assert_eq!((launch.intent.flags & NEW_TASK, wanted), (0, Some(7)));
+    let (launch, wanted) = resolve(None, 7, false).ok().unwrap();
+    assert_eq!((launch.intent.flags & NEW_TASK, wanted), (NEW_TASK, None));
+    // A token that is not a live Activity is not the same as none.
+    assert!(resolve(Some(ACTIVITY_TOKEN + 9), -1, false).is_err());
+    assert!(resolve(None, -1, true).is_err());
+}
+
+#[test]
+fn a_start_without_user_action_pauses_without_the_leave_hint() {
+    const NO_USER_ACTION: i32 = 0x0004_0000;
+    for (flags, expected) in [(0, true), (NO_USER_ACTION, false)] {
+        let recorder = Recorder::default();
+        let mut owner = ActivityAuthority::new(&recorder, captured_start());
+        owner.thread = Some(THREAD);
+        owner.state = State::Resumed;
+        owner.window_drawn = true;
+        let mut launch = Box::new(captured_start().launch);
+        launch.intent.flags = flags;
+        assert_eq!(owner.open(launch, None).ok(), Some(0));
+        let items = recorder.sent.borrow();
+        let paused = transaction::read_schedule(&items.last().unwrap().2.bytes).unwrap();
+        assert!(matches!(
+            paused.last(),
+            Some(Item::Pause { finished: false, user_leaving, .. }) if *user_leaving == expected
+        ));
+    }
+}
+
 #[test]
 fn calculator_visits_restore_main_and_reject_late_callbacks_after_splash() {
     let recorder = Recorder::default();
