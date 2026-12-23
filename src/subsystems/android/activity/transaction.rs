@@ -105,6 +105,13 @@ pub(crate) enum Item {
         token: Token,
         result: ActivityResult,
     },
+    /// `NewIntentItem` with one `ReferrerIntent`, to an Activity that is
+    /// resumed or about to be.
+    NewIntent {
+        token: Token,
+        intent: Box<Intent>,
+        referrer: Option<String>,
+    },
     Resume {
         token: Token,
         proc_state: i32,
@@ -152,6 +159,7 @@ impl Item {
             Item::ActivityConfiguration { .. } => "ActivityConfigurationChangeItem",
             Item::Relaunch { .. } => "ActivityRelaunchItem",
             Item::Result { .. } => "ActivityResultItem",
+            Item::NewIntent { .. } => "NewIntentItem",
             Item::Resume { .. } => "ResumeActivityItem",
             Item::TopResumedChange { .. } => "TopResumedActivityChangeItem",
             Item::Pause { .. } => "PauseActivityItem",
@@ -217,6 +225,22 @@ impl Item {
                     }
                 }
                 Token::Null.write(writer, offsets);
+            }
+            Item::NewIntent {
+                token,
+                intent,
+                referrer,
+            } => {
+                token.write(writer, offsets);
+                writer.i32(1); // resumed after the transaction
+                // A typed list with one non-null ReferrerIntent.
+                writer.i32(1).i32(1);
+                intent.write(writer);
+                match referrer {
+                    Some(referrer) => writer.string(referrer),
+                    None => writer.i32(-1),
+                };
+                Token::Null.write(writer, offsets); // no caller token
             }
             Item::Resume {
                 token,
@@ -365,6 +389,42 @@ pub(crate) fn read_schedule(bytes: &[u8]) -> io::Result<Vec<Item>> {
                     window: read_window(&mut r)?,
                 }
             }
+            "ActivityResultItem" => {
+                let target = token(&mut r)?;
+                if (r.i32()?, r.i32()?) != (1, 1) {
+                    return Err(ErrorKind::Unsupported.into());
+                }
+                let result = ActivityResult {
+                    who: r.nullable_string()?,
+                    request: r.i32()?,
+                    code: r.i32()?,
+                    data: present(&mut r)?
+                        .then(|| Intent::read_activity(&mut r).map(Box::new))
+                        .transpose()?,
+                };
+                if token(&mut r)? != Token::Null {
+                    return Err(ErrorKind::Unsupported.into());
+                }
+                Item::Result {
+                    token: target,
+                    result,
+                }
+            }
+            "NewIntentItem" => {
+                let target = token(&mut r)?;
+                if (r.i32()?, r.i32()?, r.i32()?) != (1, 1, 1) {
+                    return Err(ErrorKind::Unsupported.into());
+                }
+                let item = Item::NewIntent {
+                    token: target,
+                    intent: Box::new(Intent::read_activity(&mut r)?),
+                    referrer: r.nullable_string()?,
+                };
+                if token(&mut r)? != Token::Null {
+                    return Err(ErrorKind::Unsupported.into());
+                }
+                item
+            }
             "ResumeActivityItem" => Item::Resume {
                 token: token(&mut r)?,
                 proc_state: r.i32()?,
@@ -408,7 +468,7 @@ fn token(r: &mut Reader<'_>) -> io::Result<Token> {
     Ok(if object[4..].iter().all(|&b| b == 0) {
         Token::Null
     } else {
-        Token::Node(0)
+        Token::Node(u64::from_le_bytes(object[8..16].try_into().unwrap()))
     })
 }
 

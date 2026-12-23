@@ -1,6 +1,6 @@
 //! `PendingIntentController` for the single process of the session: equal
 //! requests get the same `IIntentSender`. Sending one starts a service of the
-//! app or reaches its receivers. An Activity is not opened yet.
+//! app, reaches its receivers or opens an Activity in its task.
 use super::*;
 
 /// The nodes of `IIntentSender`, never recycled.
@@ -256,18 +256,14 @@ impl<A: App> ActivityAuthority<'_, A> {
     }
 
     /// The user tapped, dismissed or answered a notification on the Mac. The
-    /// launcher has already brought the window forward for a tap, which is
-    /// all an Activity of this session needs. A late answer finds nothing.
+    /// launcher has already brought the window forward for a tap. A late
+    /// answer finds nothing.
     pub(super) fn notice_answered(&mut self, reply: crate::platforms::window_actions::Reply) {
         if self.closing() || !self.active() {
             return;
         }
         let node = (self.facades.as_mut()).and_then(|facades| facades.notice_answered(reply));
-        let Some(live) = (self.senders.live.iter()).find(|live| Some(live.node) == node) else {
-            return;
-        };
-        if live.key.kind == ACTIVITY {
-            eprintln!("notification: tapped, the window of the app is in front");
+        if !self.senders.live.iter().any(|live| Some(live.node) == node) {
             return;
         }
         match self.send_pending(node, None, None) {
@@ -298,7 +294,11 @@ impl<A: App> ActivityAuthority<'_, A> {
                 .ok_or_else(|| unanswered("extras on both sides of a PendingIntent"))?;
         }
         if kind == ACTIVITY {
-            return Err(unanswered("Activity from a PendingIntent"));
+            let result = self.open_pending(intent)?;
+            if flags & FLAG_ONE_SHOT != 0 {
+                self.senders.live.swap_remove(at);
+            }
+            return Ok(result);
         }
         if flags & FLAG_ONE_SHOT != 0 {
             live.swap_remove(at);

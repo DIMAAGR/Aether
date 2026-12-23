@@ -1051,6 +1051,7 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
 
     /// `ActivityTaskSupervisor.realStartActivityLocked` for the one activity.
     fn launch(&mut self) -> Result<(), Refusal> {
+        self.opened();
         let offset = self.handoff.node() - ACTIVITY_TOKEN;
         let extras = self.start.launch.intent.extras.take();
         let mut launch = self.start.launch.clone();

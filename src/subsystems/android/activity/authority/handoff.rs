@@ -81,6 +81,11 @@ pub(super) struct Task {
     retired: Vec<u64>,
     /// Results that arrived for a covered caller, by its token.
     pub(super) results: Vec<(u64, ActivityResult)>,
+    /// The same for `onNewIntent`.
+    intents: Vec<(u64, Box<Intent>)>,
+    /// `Task.realActivity` and the Intent that opened the task. They outlive
+    /// the first Activity.
+    root: Option<(String, Intent)>,
     /// The last Activity finished by itself.
     leaving: Leaving,
     /// The window could not change yet: how many times it was asked. The
@@ -98,6 +103,33 @@ enum Leaving {
     /// Paused, until the host window closes.
     Closing,
 }
+
+/// What `ActivityStarter` does with a launch in the one task.
+#[derive(Debug, PartialEq)]
+enum Reuse {
+    /// Another instance on top.
+    New,
+    /// The task is already in front with what was asked.
+    Front,
+    /// `onNewIntent` to this one, after every one above it finishes.
+    Deliver(u64),
+    /// A new instance, after this one and every one above it finish.
+    Replace(u64),
+}
+
+const NEW_TASK: i32 = 0x1000_0000;
+const SINGLE_TOP: i32 = 0x2000_0000;
+const CLEAR_TOP: i32 = 0x0400_0000;
+const NO_ANIMATION: i32 = 0x0001_0000;
+/// The launcher adds it, so an app that starts its own intent again passes it
+/// on. It only rearranges an older task.
+const RESET_TASK_IF_NEEDED: i32 = 0x0020_0000;
+/// Without `NEW_TASK` r1 ignores it.
+const CLEAR_TASK: i32 = 0x8000;
+/// There is no list of recent tasks.
+const EXCLUDE_FROM_RECENTS: i32 = 0x0080_0000;
+const REORDER_TO_FRONT: i32 = 0x0002_0000;
+const START_DELIVERED_TO_TOP: i32 = 3;
 
 impl Handoff {
     pub(super) fn name(&self) -> &'static str {
@@ -131,6 +163,12 @@ fn root(parent: u64) -> Handoff {
     } else {
         Handoff::Complete(parent)
     }
+}
+
+/// `ActivityRecord.mActivityComponent`: an alias stands for its target.
+fn class(launch: &LaunchActivity) -> Option<&str> {
+    let alias = launch.info.component.item.name.as_deref();
+    launch.info.target_activity.as_deref().or(alias)
 }
 
 fn denied() -> Refusal {
@@ -238,12 +276,35 @@ impl<A: App> ActivityAuthority<'_, A> {
                 });
             }
         };
+        self.open(launch, wanted)
+    }
+
+    /// Place an admitted launch in the task, now or when it settles.
+    pub(super) fn open(
+        &mut self,
+        launch: Box<LaunchActivity>,
+        wanted: Option<i32>,
+    ) -> Result<i32, Refusal> {
+        let ready = self.state == State::Resumed && self.task.deferred.is_empty();
+        let reuse = if ready {
+            self.reuse(&launch)?
+        } else {
+            Reuse::New
+        };
+        // Neither of these moves a window, so none has to be drawn.
+        match reuse {
+            Reuse::Front => return Ok(START_DELIVERED_TO_TOP),
+            Reuse::Deliver(token) if token == self.handoff.node() => {
+                return self.deliver_to_top(launch, wanted);
+            }
+            _ => {}
+        }
         let first = !self.window_drawn && matches!(self.handoff, Handoff::Initial);
-        if self.state == State::Resumed && first && self.task.deferred.is_empty() {
+        if ready && first {
             self.pause(false)?;
             self.handoff = Handoff::Requested {
                 launch,
-                finishing: false,
+                finishing: matches!(reuse, Reuse::Replace(_)),
                 request: wanted,
             };
             return Ok(0);
@@ -260,6 +321,120 @@ impl<A: App> ActivityAuthority<'_, A> {
         }
         (self.task.deferred).push_back(Deferred::Start(launch, wanted));
         Ok(0)
+    }
+
+    /// The live Activities of the task, top first, without the ones that
+    /// already asked to finish.
+    fn live(&self) -> impl Iterator<Item = (u64, &LaunchActivity)> {
+        let top = (!self.top_leaves()).then_some((self.handoff.node(), &self.start.launch));
+        let below = match &self.handoff {
+            Handoff::Visiting { parent, launch, .. } => Some((*parent, &**launch)),
+            _ => None,
+        };
+        let ancestors = self.ancestors.iter().rev();
+        let covered = (below.into_iter()).chain(ancestors.map(|(t, launch, _)| (*t, &**launch)));
+        top.into_iter()
+            .chain(covered.filter(|(token, _)| !self.task.finishing.contains(token)))
+    }
+
+    /// `ActivityStarter.recycleTask` and `deliverToCurrentTopIfNeeded`.
+    fn reuse(&self, launch: &LaunchActivity) -> Result<Reuse, Refusal> {
+        let intent = &launch.intent;
+        let has = |flag: i32| intent.flags & flag != 0;
+        let wanted = class(launch);
+        let mode = launch.info.launch_mode;
+        let Some((lowest, _)) = self.live().last() else {
+            return Ok(Reuse::New);
+        };
+        if has(NEW_TASK) && has(CLEAR_TASK) {
+            return Ok(Reuse::Replace(lowest));
+        }
+        let found = (self.live().enumerate()).find(|(_, (_, live))| class(live) == wanted);
+        let found = found.map(|(depth, (token, _))| (depth == 0, token));
+        if has(CLEAR_TOP) || matches!(mode, 2 | 3) {
+            return Ok(match found {
+                Some((_, token)) if mode == 0 && !has(SINGLE_TOP) => Reuse::Replace(token),
+                Some((_, token)) => Reuse::Deliver(token),
+                None => Reuse::New,
+            });
+        }
+        if let (true, Some((top, token))) = (has(REORDER_TO_FRONT), found) {
+            return if top {
+                Ok(Reuse::Deliver(token))
+            } else {
+                Err(unanswered("an Activity moved to the front of the task"))
+            };
+        }
+        if let Some((true, token)) = found
+            && (has(SINGLE_TOP) || mode == 1)
+        {
+            return Ok(Reuse::Deliver(token));
+        }
+        // Task.isSameIntentFilter, with the component that opened the task.
+        let same = has(NEW_TASK)
+            && (self.task.root.as_ref()).is_some_and(|(root, first)| {
+                Some(root.as_str()) == wanted
+                    && first.action == intent.action
+                    && first.categories.len() == intent.categories.len()
+                    && (first.categories.iter()).all(|name| intent.categories.contains(name))
+                    && first.uri == intent.uri
+                    && first.mime_type == intent.mime_type
+                    && first.identifier == intent.identifier
+            });
+        Ok(if same { Reuse::Front } else { Reuse::New })
+    }
+
+    /// The Intent that opens the task, for `reuse`.
+    pub(super) fn opened(&mut self) {
+        let launch = &self.start.launch;
+        let alone = !matches!(self.handoff, Handoff::Visiting { .. });
+        let clears = launch.intent.flags & (NEW_TASK | CLEAR_TASK) == NEW_TASK | CLEAR_TASK;
+        if (alone && self.task.root.is_none()) || clears {
+            let class = class(launch).unwrap_or_default().to_owned();
+            let mut intent = launch.intent.clone();
+            intent.extras = None;
+            self.task.root = Some((class, intent));
+        }
+    }
+
+    fn deliver_to_top(
+        &mut self,
+        launch: Box<LaunchActivity>,
+        request: Option<i32>,
+    ) -> Result<i32, Refusal> {
+        let token = self.token();
+        if let Some(request) = request {
+            self.deliver(token, request, 0, None)?;
+        }
+        self.schedule(&[Item::NewIntent {
+            token,
+            intent: Box::new(launch.intent),
+            referrer: launch.referrer,
+        }])?;
+        Ok(START_DELIVERED_TO_TOP)
+    }
+
+    /// Finish every one above `target`, which gets the Intent and resumes.
+    fn deliver_below(&mut self, target: u64, intent: Intent) -> Result<i32, Refusal> {
+        self.task.intents.push((target, Box::new(intent)));
+        let above: Vec<u64> = (self.live().map(|(token, _)| token))
+            .take_while(|token| *token != target)
+            .filter(|token| *token != self.handoff.node())
+            .collect();
+        for token in above {
+            self.finish_covered(token, 0, None);
+        }
+        self.sweep();
+        if let Handoff::Visiting { phase, request, .. } = &mut self.handoff {
+            *phase = Visit::Returning(request.map(|request| ActivityResult {
+                who: None,
+                request,
+                code: 0,
+                data: None,
+            }));
+            self.pause(true)?;
+        }
+        Ok(START_DELIVERED_TO_TOP)
     }
 
     /// The top Activity is on screen and every one below it has stopped.
@@ -279,6 +454,19 @@ impl<A: App> ActivityAuthority<'_, A> {
 
     /// Pause the top Activity so that another one covers it.
     fn visit(&mut self, launch: Box<LaunchActivity>, request: Option<i32>) -> Result<i32, Refusal> {
+        let replaced: Vec<u64> = match self.reuse(&launch)? {
+            Reuse::Front => return Ok(START_DELIVERED_TO_TOP),
+            Reuse::Deliver(token) if token == self.handoff.node() => {
+                return self.deliver_to_top(launch, request);
+            }
+            Reuse::Deliver(token) => return self.deliver_below(token, launch.intent),
+            Reuse::New => Vec::new(),
+            Reuse::Replace(last) => {
+                let tokens: Vec<u64> = self.live().map(|(token, _)| token).collect();
+                let count = tokens.iter().position(|token| *token == last);
+                tokens[..=count.unwrap_or_default()].to_vec()
+            }
+        };
         // Each ancestor retains a base window, as do the current
         // Activity and its immediate parent. Never pause past the budget.
         if matches!(self.handoff, Handoff::Visiting { .. })
@@ -293,6 +481,9 @@ impl<A: App> ActivityAuthority<'_, A> {
         self.push_above(launch, request)?;
         if vanishes {
             self.finish_covered(self.handoff.node(), 0, None);
+        }
+        for token in replaced {
+            self.finish_covered(token, 0, None);
         }
         Ok(0)
     }
@@ -425,24 +616,22 @@ impl<A: App> ActivityAuthority<'_, A> {
         Ok(self.next_token)
     }
 
-    /// The class names of every live Activity of the task, top first.
-    fn stack(&self) -> impl Iterator<Item = &str> {
-        let below = match &self.handoff {
-            Handoff::Visiting { launch, .. } => Some(launch),
-            _ => None,
-        };
-        std::iter::once(&self.start.launch)
-            .chain(below.map(|launch| &**launch))
-            .chain(self.ancestors.iter().rev().map(|(_, launch, _)| &**launch))
-            .filter_map(|launch| launch.info.component.item.name.as_deref())
-    }
-
-    /// The top Activity asked to finish and is the only one of the task.
-    fn top_is_finishing(&self) -> bool {
+    /// The top Activity asked to finish.
+    fn top_leaves(&self) -> bool {
         let top = self.handoff.node();
         let asked = |item: &Deferred| matches!(item, Deferred::Finish(t, ..) if *t == top);
-        self.stack().count() == 1
-            && (self.task.leaving != Leaving::No || self.task.deferred.iter().any(asked))
+        self.task.leaving != Leaving::No
+            || self.task.deferred.iter().any(asked)
+            || matches!(
+                self.handoff,
+                Handoff::Visiting {
+                    phase: Visit::Returning(_),
+                    ..
+                } | Handoff::Requested {
+                    finishing: true,
+                    ..
+                }
+            )
     }
 
     fn launch_caller(&self, request: &mut Reader<'_>) -> Result<u64, Refusal> {
@@ -456,6 +645,24 @@ impl<A: App> ActivityAuthority<'_, A> {
             return Err(denied());
         }
         Ok(caller)
+    }
+
+    /// The Activity a `PendingIntent` names, with no Activity as its caller.
+    pub(super) fn open_pending(&mut self, mut intent: Intent) -> Result<i32, Refusal> {
+        if self.closing() || self.task.leaving == Leaving::Closing {
+            return Ok(START_ABORTED);
+        }
+        if !matches!(self.state, State::Resumed | State::Pausing) {
+            return Err(out_of_order(self.state));
+        }
+        intent.flags |= NEW_TASK;
+        // Whose the Intent is was settled when the sender was created.
+        intent.content_user_hint = -2;
+        intent.clip = None;
+        match self.own_destination(intent, None, self.start.uid)? {
+            Destination::Private(launch, _) => self.open(launch, None),
+            _ => Err(unanswered("Activity of another app from a PendingIntent")),
+        }
     }
 
     // Resolve the private component against the live caller. No lifecycle
@@ -570,7 +777,6 @@ impl<A: App> ActivityAuthority<'_, A> {
             }
             // FLAG_ACTIVITY_NEW_TASK is valid on an external VIEW. It
             // never changes the hosted task or grants access to URI data.
-            const NEW_TASK: i32 = 0x1000_0000;
             intent.flags &= !NEW_TASK;
             if intent
                 == (Intent {
@@ -603,6 +809,17 @@ impl<A: App> ActivityAuthority<'_, A> {
             // Relaying it would drop content without telling the app.
             return Ok(Destination::Unresolved(START_INTENT_NOT_RESOLVED));
         }
+        self.own_destination(intent, wanted, call.uid)
+    }
+
+    /// An Activity of this app that `intent` names.
+    fn own_destination(
+        &self,
+        mut intent: Intent,
+        wanted: Option<i32>,
+        uid: u32,
+    ) -> Result<Destination, Refusal> {
+        let bind = &self.start.bind;
         let extras = intent.extras.take();
         let Some((package, class)) = intent.component.take() else {
             return Ok(Destination::Unresolved(START_INTENT_NOT_RESOLVED));
@@ -611,29 +828,23 @@ impl<A: App> ActivityAuthority<'_, A> {
             return Ok(Destination::Unresolved(START_CLASS_NOT_FOUND));
         }
         let first = &self.start.launch;
-        if first.info.target_activity.as_ref() == Some(&class)
-            || intent.package.as_ref().is_some_and(|name| *name != package)
+        if intent.package.as_ref().is_some_and(|name| *name != package)
             || intent.extended_flags != 0
             || intent.content_user_hint != -2
         {
             return Err(denied());
         }
         // The component is explicit and private to the caller. Action, type
-        // and categories are only data for it. These flags place a standard
-        // Activity on top of the only task while it has no other instance.
-        const NEW_TASK: i32 = 0x1000_0000;
-        const SINGLE_TOP: i32 = 0x2000_0000;
-        const CLEAR_TOP: i32 = 0x0400_0000;
-        const NO_ANIMATION: i32 = 0x0001_0000;
-        // The launcher adds it, so an app that starts its own intent again
-        // passes it on. It only rearranges an older task.
-        const RESET_TASK_IF_NEEDED: i32 = 0x0020_0000;
-        let reuses = intent.flags & (SINGLE_TOP | CLEAR_TOP) != 0
-            || (intent.flags & RESET_TASK_IF_NEEDED != 0 && !self.top_is_finishing());
-        if intent.flags & !(NEW_TASK | SINGLE_TOP | CLEAR_TOP | NO_ANIMATION | RESET_TASK_IF_NEEDED)
-            != 0
-            || (reuses && self.stack().any(|live| live == class))
-        {
+        // and categories are only data for it. `reuse` reads the flags.
+        const PLACED: i32 = NEW_TASK
+            | SINGLE_TOP
+            | CLEAR_TOP
+            | NO_ANIMATION
+            | RESET_TASK_IF_NEEDED
+            | CLEAR_TASK
+            | EXCLUDE_FROM_RECENTS
+            | REORDER_TO_FRONT;
+        if intent.flags & !PLACED != 0 {
             return Err(unanswered("private Activity launch flags"));
         }
         if wanted.is_some() && intent.flags & NEW_TASK != 0 {
@@ -643,9 +854,6 @@ impl<A: App> ActivityAuthority<'_, A> {
         let mut info = packages
             .own_activity(&bind.info, &class)
             .map_err(|e| unanswered(e.to_string()))?;
-        if info.launch_mode != 0 && self.stack().any(|live| live == class) {
-            return Err(unanswered("private Activity already in the task"));
-        }
         // The session has one task, so singleInstance shares it too.
         if matches!(info.launch_mode, 2 | 3) {
             if wanted.is_some() {
@@ -663,7 +871,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         launch.referrer = Some(bind.package_name.clone());
         launch.ident = first.ident.checked_add(1).ok_or_else(denied)?;
         launch.proc_state = PROCESS_STATE_TOP;
-        if !valid_application(call.uid, bind, &launch) {
+        if !valid_application(uid, bind, &launch) {
             return Err(denied());
         }
         if let Some(extras) = extras {
@@ -1165,6 +1373,15 @@ impl<A: App> ActivityAuthority<'_, A> {
         if let Visit::Returning(Some(result)) = phase {
             items.push(Item::Result { token, result });
         }
+        let (due, kept): (Vec<_>, _) = std::mem::take(&mut self.task.intents)
+            .into_iter()
+            .partition(|(target, _)| *target == parent);
+        self.task.intents = kept;
+        items.extend(due.into_iter().map(|(_, intent)| Item::NewIntent {
+            token,
+            intent,
+            referrer: Some(self.start.bind.package_name.clone()),
+        }));
         items.push(Item::Resume {
             token,
             proc_state: -1,

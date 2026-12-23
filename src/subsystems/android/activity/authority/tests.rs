@@ -2229,8 +2229,8 @@ fn calculator_resolves_a_second_private_launch_without_retiring_the_caller() {
     assert_eq!(owner.answer(&start).bytes, [0; 8]);
     assert_eq!(owner.state, State::Pausing);
     assert_eq!(
-        transaction::read_schedule(&recorder.sent.borrow()[0].2.bytes).unwrap(),
-        transaction::read_schedule(&row("38").0).unwrap()
+        without_token(&recorder.sent.borrow()[0].2.bytes),
+        without_token(&row("38").0)
     );
     assert_eq!(control(&mut owner, ACTIVITY_PAUSED, handoff::NEXT, &[]), 0);
     let child = owner.handoff.node();
@@ -2377,8 +2377,8 @@ fn calculator_handoff_uses_original_requests_and_separate_tokens() {
     let sent = recorder.sent.borrow();
     assert_eq!(sent.len(), 4);
     for (i, id) in [15, 20, 21, 29].into_iter().enumerate() {
-        let actual = transaction::read_schedule(&sent[i].2.bytes).unwrap();
-        let reference = transaction::read_schedule(&row(id).0).unwrap();
+        let actual = without_token(&sent[i].2.bytes);
+        let reference = without_token(&row(id).0);
         if id == 20 {
             let (Item::Launch(a), Item::Launch(b)) = (&actual[0], &reference[0]) else {
                 panic!()
@@ -3915,6 +3915,189 @@ fn what_a_finishing_activity_opens_takes_its_place() {
         owner.task.results.as_slice(),
         [(ACTIVITY_TOKEN, result)] if (result.request, result.code) == (7, 3)
     ));
+}
+
+/// The items of a transaction, with every token as the same node: another
+/// process captured the reference.
+fn without_token(bytes: &[u8]) -> Vec<Item> {
+    let mut bytes = bytes.to_vec();
+    for at in (0..bytes.len().saturating_sub(24)).step_by(4) {
+        let word = u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
+        if matches!(word, 0x7362_2a85 | 0x7368_2a85) {
+            bytes[at + 8..at + 24].fill(0);
+        }
+    }
+    transaction::read_schedule(&bytes).unwrap()
+}
+
+/// `ActivityStarter` in the one task: which live Activity a launch reaches.
+#[test]
+fn a_launch_reuses_the_activities_of_the_task_as_the_reference_does() {
+    const NEW_TASK: i32 = 0x1000_0000;
+    const SINGLE_TOP: i32 = 0x2000_0000;
+    const CLEAR_TOP: i32 = 0x0400_0000;
+    const CLEAR_TASK: i32 = 0x8000;
+    const REORDER: i32 = 0x2_0000;
+    let named = |class: &str, mode, flags| {
+        let mut launch = Box::new(captured_start().launch);
+        launch.info.component.item.name = Some(class.into());
+        launch.info.launch_mode = mode;
+        launch.intent.component = Some(("dev.app".into(), class.into()));
+        launch.intent.action = Some("again".into());
+        launch.intent.categories.clear();
+        launch.intent.flags = flags;
+        launch
+    };
+    // A, B and C from the bottom, with C on top. B asked A for a result.
+    let (middle, top) = (handoff::NEXT + 4, handoff::NEXT + 8);
+    let run = |launch: Box<LaunchActivity>, request| {
+        let recorder = Recorder::default();
+        let mut owner = ActivityAuthority::new(&recorder, captured_start());
+        owner.thread = Some(THREAD);
+        owner.start.launch = *named("A", 0, NEW_TASK);
+        owner.opened();
+        owner.start.launch = *named("C", 0, 0);
+        owner.state = State::Resumed;
+        owner.window_drawn = true;
+        owner.next_token = top + 4;
+        owner.ancestors = vec![(ACTIVITY_TOKEN, named("A", 0, 0), Some(7))];
+        owner.handoff = handoff::Handoff::Visiting {
+            parent: middle,
+            child: top,
+            launch: named("B", 0, 0),
+            phase: handoff::Visit::Stopped,
+            request: None,
+        };
+        (owner.task.deferred).push_back(handoff::Deferred::Start(launch, request));
+        owner.settle();
+        if owner.state == State::Pausing {
+            assert_eq!(control(&mut owner, ACTIVITY_PAUSED, top, &[]), 0);
+        }
+        let mut seen = Vec::new();
+        for (_, code, parcel) in recorder.sent.borrow().iter() {
+            if *code != transaction::SCHEDULE_TRANSACTION {
+                continue;
+            }
+            for item in transaction::read_schedule(&parcel.bytes).unwrap_or_default() {
+                seen.push(match item {
+                    Item::Launch(launch) => {
+                        format!("open {}", launch.info.component.item.name.unwrap())
+                    }
+                    Item::NewIntent { token, intent, .. } => {
+                        assert_eq!(intent.action.as_deref(), Some("again"));
+                        format!("intent {}", token == Token::Node(top))
+                    }
+                    Item::Resume {
+                        token: Token::Node(ACTIVITY_TOKEN),
+                        ..
+                    } => "resume A".into(),
+                    _ => continue,
+                });
+            }
+        }
+        let mut finishing = owner.task.finishing.clone();
+        finishing.sort_unstable();
+        (seen.join(", "), finishing)
+    };
+    let all = vec![ACTIVITY_TOKEN, middle, top];
+    let none = Vec::new;
+    for (class, mode, flags, seen, finishing) in [
+        // Another instance: nothing asks for the one that lives.
+        ("C", 0, 0, "open C", none()),
+        ("C", 0, NEW_TASK, "open C", none()),
+        ("A", 1, 0, "open A", none()),
+        ("A", 0, SINGLE_TOP, "open A", none()),
+        ("D", 2, CLEAR_TOP, "open D", none()),
+        // The one on top gets the Intent where it is.
+        ("C", 0, SINGLE_TOP, "intent true", none()),
+        ("C", 1, 0, "intent true", none()),
+        ("C", 2, 0, "intent true", none()),
+        ("C", 0, CLEAR_TOP | SINGLE_TOP, "intent true", none()),
+        ("C", 0, REORDER, "intent true", none()),
+        // It is recreated in the standard mode.
+        ("C", 0, CLEAR_TOP, "open C", vec![top]),
+        ("B", 0, CLEAR_TOP, "open B", vec![middle, top]),
+        ("D", 0, NEW_TASK | CLEAR_TASK, "open D", all.clone()),
+        // Without NEW_TASK, r1 ignores CLEAR_TASK.
+        ("D", 0, CLEAR_TASK, "open D", none()),
+        // The Intent that opened the task only brings it to the front.
+        ("A", 0, NEW_TASK, "", none()),
+        // Moving one from the middle is refused, and changes nothing.
+        ("A", 0, REORDER, "", none()),
+    ] {
+        let label = format!("{class} mode={mode} flags={flags:#x}");
+        let got = run(named(class, mode, flags), None);
+        assert_eq!(got, (seen.to_owned(), finishing), "{label}");
+    }
+    // Everything above A finishes, and A gets the Intent before it resumes.
+    for launch in [named("A", 0, CLEAR_TOP | SINGLE_TOP), named("A", 3, 0)] {
+        let (seen, finishing) = run(launch, None);
+        assert_eq!(seen, "intent false, resume A");
+        assert!(finishing.is_empty());
+    }
+}
+
+/// The root of the task changes only when the task is cleared.
+#[test]
+fn only_a_cleared_task_gets_another_root() {
+    const NEW_TASK: i32 = 0x1000_0000;
+    const CLEAR_TASK: i32 = 0x8000;
+    let recorder = Recorder::default();
+    let mut owner = ActivityAuthority::new(&recorder, captured_start());
+    owner.thread = Some(THREAD);
+    owner.state = State::Resumed;
+    let mut open = |action: &str, flags| {
+        owner.start.launch.intent.action = Some(action.into());
+        owner.start.launch.intent.flags = flags;
+        owner.opened();
+        // Asking for the same again finds the root, and anything else does not.
+        let mut again = Box::new(owner.start.launch.clone());
+        again.intent.flags = NEW_TASK;
+        matches!(owner.open(again, None), Ok(3))
+    };
+    assert!(open("first", NEW_TASK));
+    assert!(open("second", NEW_TASK | CLEAR_TASK));
+    assert!(!open("third", CLEAR_TASK));
+}
+
+/// A notification that the user tapped, or the app itself.
+#[test]
+fn a_pending_intent_opens_an_activity_of_the_app() {
+    let recorder = Recorder::default();
+    let mut owner = ActivityAuthority::new(&recorder, calculator_plan());
+    owner.thread = Some(THREAD);
+    owner.window_drawn = true;
+    let own = owner.start.launch.intent.component.clone();
+    owner.opened();
+    let intent = |component: Option<(String, String)>, flags| Intent {
+        action: Some("note".into()),
+        component,
+        flags,
+        ..Default::default()
+    };
+    let foreign = Some(("dev.other".into(), "dev.other.Main".into()));
+    owner.state = State::Attached;
+    assert!(owner.open_pending(intent(own.clone(), 0)).is_err());
+    owner.state = State::Resumed;
+    assert!(owner.open_pending(intent(foreign, 0)).is_err());
+    assert!(owner.open_pending(intent(None, 0)).is_err());
+    assert!(recorder.sent.borrow().is_empty());
+    match owner.open_pending(intent(own.clone(), 0x2000_0000)) {
+        Ok(code) => assert_eq!(code, 3),
+        Err(Refusal::Exception(_, reason)) => panic!("{reason}"),
+    }
+    let sent = std::mem::take(&mut *recorder.sent.borrow_mut());
+    let items = transaction::read_schedule(&sent[0].2.bytes).unwrap();
+    let [Item::NewIntent { intent: got, .. }] = items.as_slice() else {
+        panic!("{items:?}");
+    };
+    assert_eq!(
+        (got.action.as_deref(), got.flags),
+        (Some("note"), 0x3000_0000)
+    );
+    // Without SINGLE_TOP it is another instance, above this one.
+    assert!(matches!(owner.open_pending(intent(own, 0)), Ok(0)));
+    assert_eq!(owner.state, State::Pausing);
 }
 
 /// `LocaleManager`, as an app with its own list of languages uses it.

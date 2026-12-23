@@ -394,20 +394,11 @@ impl PackageAuthority {
             )
             .map_err(|_| denied())?;
         let manifest = &package.manifest;
-        if manifest.launcher_activity.as_deref() == Some(class)
-            || manifest.activity_declarations.iter().any(|entry| {
-                Some(&entry.name) == manifest.launcher_activity.as_ref()
-                    && entry.target_activity.as_deref() == Some(class)
-            })
-        {
-            return Err(denied());
-        }
         app_info::activity_info(manifest, app, self.low_ram, class, 0)?
             .filter(|info| {
                 manifest.component_enabled(class, info.component.enabled)
                     && info.component.process_name == app.process_name
-                    && info.target_activity.is_none()
-                    && matches!(info.launch_mode, 0..=2)
+                    && matches!(info.launch_mode, 0..=3)
                     && info.document_launch_mode == 0
             })
             .ok_or_else(denied)
@@ -1560,7 +1551,9 @@ mod tests {
                 .launcher_activity
                 .as_deref()
                 .unwrap();
-            assert!(owner.own_activity(app, launcher).is_err());
+            // An app may open its own launcher entry, alias or not.
+            let entry = owner.own_activity(app, launcher).unwrap();
+            assert_eq!(entry.component.item.name.as_deref(), Some(launcher));
             assert_eq!(info.task_affinity, info.component.application.task_affinity);
             assert_eq!(
                 exception(

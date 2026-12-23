@@ -410,6 +410,7 @@ Direção aprovada no [ADR 017](../docs/decisions/decisoes.md#adr-017--cinco-pil
 | AET-189 | [Descritores que passam para o processo errado](189-descritores-herdados.md) | Concluída | AET-149 |
 | AET-190 | [Serviços do sistema que apps comuns pedem](190-servicos-pedidos-por-apps.md) | Concluída | AET-172 |
 | AET-191 | [O que o app pergunta sobre o próprio pacote](191-informacoes-do-proprio-pacote.md) | Concluída | AET-190 |
+| AET-192 | [Reabrir uma tela que já está na tarefa](192-reabrir-telas-da-tarefa.md) | Em andamento | AET-172, AET-186 |
 
 ## Como fechar uma tarefa
 

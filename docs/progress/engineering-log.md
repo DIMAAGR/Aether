@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-22 · [AET-192](../../tasks/192-reabrir-telas-da-tarefa.md) · Opening a screen that is already in the task (in progress).** `onNewIntent`, `CLEAR_TOP`, `SINGLE_TOP` and `CLEAR_TASK` used to be refused, and a tapped notification never sent its Activity intent. All of them are implemented and covered by unit tests. A probe recorded the callback order of 17 cases on Android. The same run on Aether is blocked: the Mac screen is locked, and the session ends before the first case. Full suite: 1202 passed, 0 failed.
+
 **2026-12-22 · [AET-191](../../tasks/191-informacoes-do-proprio-pacote.md) · What an app asks about its own package.** `getPackageInfo` now lists components, permissions with their current state, and the signing certificate, and eight short package questions have an answer. 22 of 24 lines match Android. All 14 apps of the milestone get the full answer. Four of them had screens that Aether refused because of `singleInstance` or a task affinity that starts with a dot; both are accepted now, still without a test in a window. Full suite: 1199 passed, 0 failed.
 
 **2026-12-22 · [AET-190](../../tasks/190-servicos-pedidos-por-apps.md) · System services that ordinary apps expect.** One APK asks 255 questions on Android and on Aether. Asking for the sensors used to block an app for up to six minutes. Fourteen missing services now answer as a device without the feature does, and apps get a stable device ID, the memory of the Mac, the display list and the battery state. 93 of 142 services and 88 of 113 calls match Android; the rest is documented. No cost was visible when opening an app. Full suite: 1197 passed, 0 failed.
