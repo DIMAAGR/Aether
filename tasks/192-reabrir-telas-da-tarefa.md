@@ -38,18 +38,18 @@
 ## Critérios de conclusão
 
 - [x] Cada linha da tabela coberta por teste, com os controles de outra Activity e outro pacote.
-- [ ] A mesma prova no Android de referência e no Aether, com a ordem dos callbacks igual.
+- [x] A mesma prova no Android de referência e no Aether, com a ordem dos callbacks igual.
 - [ ] Tocar numa notificação abre a tela do `PendingIntent` em um app do marco, com a janela na tela.
 - [x] Clippy e suíte limpos.
 
 ## Resultado parcial · 22/12/2026
 
-Implementado e coberto por testes locais. **A prova no Aether está bloqueada**: com a tela do Mac bloqueada, o apresentador encerra a sessão em cerca de 1,2 s, antes do primeiro passo.
+**Os 17 casos dão os mesmos callbacks, na mesma ordem, no Android 15 e no Aether**, com janela e sem erro fatal. Falta o toque na notificação em um app do marco.
 
 - **Referência.** A [Task Probe](../tests/fixtures/task-probe/src/org/example/task/Steps.java) abre as próprias telas de 17 maneiras e registra a ordem dos callbacks. No Android ela confirma a tabela acima ([callbacks-android.txt](evidencias/192/callbacks-android.txt)).
-- **Aether.** Os testes unitários conferem qual tela recebe o pedido, quais terminam e a ordem dos itens enviados ao app. Não conferem os callbacks do app.
+- **Aether.** Os testes unitários conferem qual tela recebe o pedido, quais terminam e a ordem dos itens enviados ao app. Os callbacks do app estão em [callbacks-aether.txt](evidencias/192/callbacks-aether.txt), igual ao arquivo do Android.
 - **Tela inicial.** Um app agora pode abrir a própria tela inicial, inclusive pelo alias. Antes era recusado.
 - **Raiz da tarefa.** Muda só com `NEW_TASK` e `CLEAR_TASK` juntos.
 - **Suíte.** 1202 aprovados, 0 falhas, 19 ignorados (`run-20261222-211617.ynbBznOe`).
-
-Com a tela desbloqueada, instalar a sonda, deixar a janela aberta por 40 s e comparar as linhas `TaskProbe` com a referência.
+- **Tentativas anteriores.** Encerraram no primeiro quadro por dois motivos: a tela do Mac estava bloqueada e o roteiro de entrada era inválido, sem `close` no fim. O roteiro inválido também foi usado nas aberturas sem janela da AET-172, da AET-188, da AET-190 e da AET-191. O que elas registram vem de antes do primeiro quadro e continua valendo.
+- **Os 14 apps do marco** abriram por 8 s com janela, desenharam e fecharam com código 0, sem erro fatal nem pedido recusado. Não substitui a bateria de cada um.
