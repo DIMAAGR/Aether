@@ -2188,7 +2188,8 @@ pub(super) mod tests {
                 .component
                 .exported
         );
-        assert!(lookup("dev.calc.Remote", 0).is_err());
+        let remote = lookup("dev.calc.Remote", 0).unwrap().unwrap().component;
+        assert_eq!(remote.process_name.as_deref(), Some("dev.calc:remote"));
     }
 
     #[test]

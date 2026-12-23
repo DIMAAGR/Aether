@@ -41,12 +41,13 @@ struct Clients {
 
 /// Own the private snapshots until all readers and the broker have joined.
 fn run(
-    launch: app_worker::DirectLaunch<'_>,
+    mut launch: app_worker::DirectLaunch<'_>,
     session: Session<'_>,
     preview: Option<(UnixStream, Option<UnixStream>)>,
     ready_worker: impl FnOnce(u32, FinishRequest, File) -> io::Result<()>,
 ) -> io::Result<()> {
     let profile = launch.facades();
+    let arrivals = launch.companions();
     let (launch, mut display) = launch.reserve()?;
     let vsync = display.collect_vsync_on_drop()?;
     let display = match preview {
@@ -71,7 +72,7 @@ fn run(
             opening,
             silent: [audio, media],
         },
-    ) = Direct::prepare(display, logs)?;
+    ) = Direct::prepare(display, logs, arrivals)?;
     let open = move || {
         std::thread::scope(|scope| {
             let mut provider = None;
@@ -199,7 +200,11 @@ fn with_manager(
 }
 
 impl Direct {
-    fn prepare(display: PrivateDisplay, logs: &Path) -> io::Result<(Self, Clients)> {
+    fn prepare(
+        display: PrivateDisplay,
+        logs: &Path,
+        companions: Option<Receiver<UnixStream>>,
+    ) -> io::Result<(Self, Clients)> {
         let app = display
             .windows
             .as_ref()
@@ -228,6 +233,7 @@ impl Direct {
         let (server, address) = UnixStream::pair()?;
         let (property, properties) = UnixStream::pair()?;
         let mut channel = ManagerChannel::new(server);
+        channel.companions = companions;
         let ready = channel.subscribe();
         let profile = Service::profile("servicemanager").ok_or(io::ErrorKind::InvalidInput)?;
         let mut command = Service::command(&profile, None, logs, manager)?;
@@ -327,10 +333,10 @@ mod tests {
         let display =
             || crate::display::private_display(DisplayConfiguration::new(1360, 768, 240)?);
         let logs = Path::new(env!("CARGO_MANIFEST_DIR")).join("target");
-        assert!(Direct::prepare(display()?, &logs).is_err());
+        assert!(Direct::prepare(display()?, &logs, None).is_err());
         let mut panel = display()?;
         let windows = WindowReservation::reserve(app, &mut panel)?;
-        let (mut domain, clients) = Direct::prepare(panel, &logs)?;
+        let (mut domain, clients) = Direct::prepare(panel, &logs, None)?;
         assert_eq!(
             binder::hosted_visual_app(
                 domain.participants.iter().map(|p| p.1),

@@ -432,6 +432,29 @@ fn valid_name(name: &str, require_separator: bool) -> bool {
 }
 
 /// `ComponentParseUtils.buildCompoundName`.
+/// `ComponentParseUtils.buildProcessName`: the process a component declares,
+/// or that of its application.
+fn component_process(
+    manifest: &Manifest,
+    app: &ApplicationInfo,
+    component: &Element<'_>,
+) -> io::Result<Option<String>> {
+    match component.string(PROCESS)?.filter(|name| !name.is_empty()) {
+        None => Ok(app.process_name.clone()),
+        Some(name) => compound_name(&manifest.package, &name, "process").map(Some),
+    }
+}
+
+/// Whether a component of the package runs outside the process of the app.
+pub(crate) fn has_other_process(manifest: &Manifest, app: &ApplicationInfo) -> bool {
+    (manifest.processes.iter()).any(|name| {
+        compound_name(&manifest.package, name, "process")
+            .ok()
+            .as_ref()
+            != app.process_name.as_ref()
+    })
+}
+
 fn compound_name(package: &str, name: &str, kind: &str) -> io::Result<String> {
     if let Some(sub) = name.strip_prefix(':') {
         if sub.is_empty() || !valid_name(sub, false) {
@@ -1034,10 +1057,10 @@ mod component_state;
 #[path = "launcher.rs"]
 mod launcher;
 pub(crate) use app_components::{PARTS, complete};
-#[cfg(any(test, feature = "keystore"))]
-pub(crate) use app_provider::binding_providers;
 pub(super) use app_provider::provider_classes;
 pub(crate) use app_provider::{GET_URI_PERMISSION_PATTERNS, provider_class, provider_info};
+#[cfg(any(test, feature = "keystore"))]
+pub(crate) use app_provider::{binding_providers, process_providers};
 pub(super) use component_state::ComponentStates;
 
 #[path = "settings_provider.rs"]

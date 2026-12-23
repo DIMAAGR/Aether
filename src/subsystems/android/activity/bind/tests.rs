@@ -74,6 +74,7 @@ pub(in crate::subsystems::android::activity) fn read(bytes: &[u8]) -> BindApplic
     assert!(r.is_empty());
     BindApplication {
         providers,
+        process_name: package_name.clone(),
         package_name,
         info,
         config,

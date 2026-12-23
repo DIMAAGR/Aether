@@ -724,6 +724,9 @@ impl Drop for RevokeDisplay {
 pub(crate) struct ManagerChannel {
     socket: UnixStream,
     listeners: Vec<std::sync::mpsc::Sender<()>>,
+    /// More processes of the hosted app, as the session starts them. It ends
+    /// when the session drops the other side.
+    pub(crate) companions: Option<std::sync::mpsc::Receiver<UnixStream>>,
 }
 
 impl ManagerChannel {
@@ -731,6 +734,7 @@ impl ManagerChannel {
         Self {
             socket,
             listeners: Vec::new(),
+            companions: None,
         }
     }
 
@@ -835,6 +839,7 @@ pub(crate) fn supervise(
         }
         None => (None, None),
     };
+    let companions = (property_channel.as_mut()).and_then(|manager| manager.companions.take());
     let compositor_ready = match (&mut property_channel, hosted) {
         (Some(manager), Some(_)) => Some(manager.subscribe()),
         _ => None,
@@ -959,6 +964,19 @@ pub(crate) fn supervise(
             });
             (endpoint, compositor)
         });
+        if let Some((app, arrivals)) = hosted.zip(companions) {
+            let authority = &authority;
+            scope.spawn(move || {
+                for channel in arrivals {
+                    scope.spawn(move || {
+                        let role = FixturePrincipal::VisualProbe(app);
+                        if let Err(error) = serve(authority, channel, role, None, None, None) {
+                            eprintln!("companion Binder: {error}");
+                        }
+                    });
+                }
+            });
+        }
         let property_workers: Vec<_> = property_participants
             .into_iter()
             .map(|(channel, identity)| {

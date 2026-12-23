@@ -8,8 +8,8 @@ use super::{
 use crate::android::{
     activity::{
         authority::{
-            AppLanguages, Documents, FinishRequest, Start, VisualHost, WindowReservation,
-            initial_launch,
+            AppLanguages, Documents, FinishRequest, Start, StartedProcess, VisualHost,
+            WindowReservation, initial_launch,
         },
         bind::BindApplication,
         configuration::{CompatibilityInfo, Configuration, GrammaticalGender},
@@ -133,6 +133,8 @@ impl SharedStorage {
 
 // The admitted launch inputs are independent of who supplies the endpoints.
 struct WorkerSpec<'a> {
+    /// The prefix of what the process prints.
+    log: &'a str,
     logs: &'a Path,
     store: &'a Path,
     installed: &'a File,
@@ -149,6 +151,7 @@ impl WorkerSpec<'_> {
         endpoints: impl FnOnce() -> io::Result<(UnixStream, UnixStream, T)>,
     ) -> io::Result<(PreparedWorker, T)> {
         let Self {
+            log: name,
             logs,
             store,
             installed,
@@ -224,8 +227,8 @@ impl WorkerSpec<'_> {
             )
             .env(CONFINEMENT, profile.text())
             .stdin(Stdio::piped())
-            .stdout(log(logs, "activity-probe.stdout")?)
-            .stderr(log(logs, "activity-probe.stderr")?);
+            .stdout(log(logs, &format!("{name}.stdout"))?)
+            .stderr(log(logs, &format!("{name}.stderr"))?);
         if app.external() {
             let code = process::inherit_private_fd(&mut command, installed.try_clone()?.into());
             command.env("AETHER_HOST_INSTALLED_CODE_FD", code.to_string());
@@ -329,14 +332,7 @@ impl InitialActivity {
             binding.night_mode,
             profile.night_mode_power_save,
         )?;
-        // Same pair and order as ProcessList.startProcessLocked and the
-        // guest clock_gettime paths. Presentation and wall time do not enter.
-        let millis = |clock| {
-            let (seconds, nanos) = process::clock_time(clock)?;
-            regime::clock_millis(seconds, nanos)
-        };
-        let start_uptime_millis = millis(process::Clock::Monotonic)?;
-        let start_elapsed_millis = millis(process::Clock::BootTime)?;
+        let (start_elapsed_millis, start_uptime_millis) = start_millis()?;
         let compat = CompatibilityInfo::for_device(profile.device_density, &info, &changes)?;
         let layout = profile
             .display
@@ -345,6 +341,9 @@ impl InitialActivity {
         let bind = BindApplication {
             providers: crate::android::package::app_info::binding_providers(manifest, &info)?,
             package_name: manifest.package.clone(),
+            process_name: (info.process_name.as_ref())
+                .unwrap_or(&manifest.package)
+                .clone(),
             info,
             changes,
             compat,
@@ -443,6 +442,74 @@ impl InitialActivity {
         start.profile = Some(self.facades);
         Ok((worker, start))
     }
+}
+
+/// What starts another process of an app that is already open. It has the
+/// code, data and limits of the first one, and no channel in common with it.
+struct Companions {
+    arrivals: std::sync::mpsc::Sender<UnixStream>,
+    logs: std::path::PathBuf,
+    store: std::path::PathBuf,
+    installed: File,
+    app: AdmittedApp,
+    storage: Option<SharedStorage>,
+    trace: bool,
+    network: bool,
+    /// They end with the session, or before it by themselves.
+    running: Vec<Worker>,
+}
+
+impl Companions {
+    fn start(&mut self, sequence: u64) -> io::Result<StartedProcess> {
+        // Reap the ones that ended.
+        self.running
+            .retain_mut(|worker| worker.require_live().is_ok());
+        let (server, client) = UnixStream::pair()?;
+        // It draws no window, so nothing answers on this one.
+        let (egl, _) = UnixStream::pair()?;
+        let (mut prepared, ()) = WorkerSpec {
+            log: &format!("companion-{sequence}"),
+            logs: &self.logs,
+            store: &self.store,
+            installed: &self.installed,
+            app: self.app,
+            sequence,
+            counter_text: false,
+            trace: self.trace,
+            storage: self.storage.as_ref(),
+        }
+        .command(|| Ok((client, egl, ())))?;
+        prepared.command.env(WAIT_FOR_ACTIVITY, "1");
+        if self.network {
+            prepared.command.env("AETHER_APP_INET", "1");
+        }
+        let (elapsed_millis, uptime_millis) = start_millis()?;
+        let mut worker = prepared.spawn_observed(None)?;
+        worker.require_live()?;
+        self.arrivals
+            .send(server)
+            .map_err(|_| io::ErrorKind::NotConnected)?;
+        // It loads the app only now that its channel has an owner.
+        worker.release_activity(|_| Ok(()))?;
+        let pid = worker.child.0.id();
+        self.running.push(worker);
+        Ok(StartedProcess {
+            pid,
+            elapsed_millis,
+            uptime_millis,
+        })
+    }
+}
+
+/// Same pair and order as ProcessList.startProcessLocked and the guest
+/// clock_gettime paths. Presentation and wall time do not enter.
+fn start_millis() -> io::Result<(i64, i64)> {
+    let millis = |clock| {
+        let (seconds, nanos) = process::clock_time(clock)?;
+        regime::clock_millis(seconds, nanos)
+    };
+    let uptime = millis(process::Clock::Monotonic)?;
+    Ok((millis(process::Clock::BootTime)?, uptime))
 }
 
 /// The footprint an app may reach, in megabytes: half of this Mac. Java alone
@@ -551,6 +618,8 @@ pub(super) struct DirectLaunch<'a> {
     pub(super) open_storage: crate::android::activity::authority::OpenStorage,
     pub(crate) actions: Option<crate::platforms::window_actions::WindowActions>,
     pub(super) record: Option<&'a Record>,
+    /// The way in for more processes of the app: each brings one channel.
+    companion: Option<std::sync::mpsc::Sender<UnixStream>>,
     initial: InitialActivity,
     code: visual_request::InstalledCode,
     data: [u64; 2],
@@ -578,6 +647,7 @@ impl<'a> DirectLaunch<'a> {
             storage: None,
             documents: Documents::default(),
             record: None,
+            companion: None,
             initial,
             code,
             data,
@@ -592,6 +662,21 @@ impl<'a> DirectLaunch<'a> {
 
     pub(super) fn app(&self) -> AdmittedApp {
         self.code.app()
+    }
+
+    /// What the broker serves for the other processes of the app, when it
+    /// declares any.
+    pub(super) fn companions(&mut self) -> Option<std::sync::mpsc::Receiver<UnixStream>> {
+        let info = &self.initial.bind.info;
+        let declares = (self.initial.packages.packages.iter()).any(|package| {
+            crate::android::package::app_info::has_other_process(&package.manifest, info)
+        });
+        if !declares {
+            return None;
+        }
+        let (sender, receiver) = std::sync::mpsc::channel();
+        self.companion = Some(sender);
+        Some(receiver)
     }
 
     pub(super) fn log_plan(&self) {
@@ -725,7 +810,7 @@ impl ReservedLaunch<'_> {
         let host = VisualHost::prepare(app, activity, storage)?;
         windows.configuration()?;
         launch.lease.binding.checked(store)?;
-        let (command, allocator) = launch.code.admit_direct(
+        let (command, (allocator, installed)) = launch.code.admit_direct(
             store,
             &launch.lease.root,
             &launch.owner,
@@ -740,6 +825,7 @@ impl ReservedLaunch<'_> {
                     snapshot::set_time_zone(logs)
                 })?;
                 WorkerSpec {
+                    log: "activity-probe",
                     logs,
                     store,
                     installed,
@@ -753,7 +839,9 @@ impl ReservedLaunch<'_> {
                 .command(|| {
                     windows.configuration()?;
                     host.check()?;
-                    endpoints()
+                    let (binder, egl, allocator) = endpoints()?;
+                    let installed = launch.companion.as_ref().map(|_| installed.try_clone());
+                    Ok((binder, egl, (allocator, installed.transpose()?)))
                 })
             },
         )?;
@@ -761,6 +849,27 @@ impl ReservedLaunch<'_> {
         windows.configuration()?;
         host.check()?;
         let (worker, mut start) = launch.initial.spawn_observed(command, launch.record)?;
+        if let Some((arrivals, installed)) = launch.companion.zip(installed) {
+            let uid = start.uid;
+            let mut companions = Companions {
+                arrivals,
+                logs: logs.to_owned(),
+                store: store.to_owned(),
+                installed,
+                app,
+                // Storage allowed while the app runs reaches only its first
+                // process. The others get it when the app opens again.
+                storage: (launch.storage.as_ref()).map(|storage| SharedStorage {
+                    root: storage.root.clone(),
+                    all_files: storage.all_files,
+                    later: None,
+                }),
+                trace,
+                network: start.holds(INTERNET, uid),
+                running: Vec::new(),
+            };
+            start.spawn = Some(Box::new(move |sequence| companions.start(sequence)));
+        }
         // The hosted product currently has no animation disable policy.
         // Running reaps the child if the compositor disappeared meanwhile.
         start.font_map = Some(super::system_fonts::map()?);
@@ -884,6 +993,7 @@ impl ManagedWorker {
         interactive: bool,
     ) -> io::Result<Self> {
         let (command, ()) = WorkerSpec {
+            log: "activity-probe",
             logs: host.logs,
             store,
             installed,

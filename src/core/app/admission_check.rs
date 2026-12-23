@@ -298,8 +298,8 @@ mod tests {
             "alias do launcher sem Activity alvo declarada"
         );
         assert_eq!(
-            refused(&|i, _| i.manifest.processes.push(":remote".into())),
-            "processo além do principal"
+            refused(&|i, _| i.manifest.processes.push("org.example.shared".into())),
+            "processo global"
         );
         assert_eq!(
             refused(&|i, _| i.manifest.shared_user_id = Some("android.uid.system".into())),

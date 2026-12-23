@@ -1,8 +1,11 @@
-//! `ActiveServices` for the services of the admitted app, in its own
-//! process. A service of another package or process does not exist here.
+//! `ActiveServices` for the services of the admitted app, in any of its
+//! processes. A service of another package does not exist here.
 use super::*;
 use crate::android::package::parcel_info::ServiceInfo;
-use std::collections::VecDeque;
+use std::{
+    collections::VecDeque,
+    time::{Duration, Instant},
+};
 
 /// The tokens of `ServiceRecord`, never recycled.
 pub(crate) const FIRST_SERVICE_NODE: u64 = 1 << 34;
@@ -39,6 +42,12 @@ const BIND_AUTO_CREATE: i64 = 1;
 const TYPE_MANIFEST: i32 = -1;
 /// `ActivityThread.SERVICE_DONE_EXECUTING_*`.
 const DONE_START: i32 = 1;
+/// `ActivityManagerConstants`: when a service whose process died returns.
+const RESTART_DELAY: Duration = Duration::from_secs(1);
+const RESTART_FACTOR: u32 = 4;
+const RESTART_RESET: Duration = Duration::from_secs(60);
+const MAX_CRASHES: u32 = 16;
+const MAX_DELIVERIES: u8 = 3;
 const UPSIDE_DOWN_CAKE: i32 = 34;
 
 pub(super) fn answers(code: u32) -> bool {
@@ -74,6 +83,14 @@ struct Binding {
     connections: Vec<Connection>,
 }
 
+/// `ServiceRecord.StartItem`. A restart without an Intent has none.
+#[derive(Clone)]
+struct StartItem {
+    id: i32,
+    intent: Option<Intent>,
+    deliveries: u8,
+}
+
 struct Record {
     token: u64,
     class: String,
@@ -81,8 +98,16 @@ struct Record {
     running: bool,
     started: bool,
     last_start: i32,
-    pending: VecDeque<(i32, Intent)>,
-    delivered: Vec<i32>,
+    pending: VecDeque<StartItem>,
+    delivered: Vec<StartItem>,
+    /// `onStartCommand` asked to run again without an Intent.
+    sticky: bool,
+    crashes: u32,
+    /// When it may run again, after its process died.
+    restart: Option<Instant>,
+    /// The last of these times, and the wait that led to it.
+    restarted: Option<Instant>,
+    delay: Duration,
     /// The type while it runs in the foreground.
     foreground: Option<i32>,
     /// The id of the notification it still holds, zero for none.
@@ -175,16 +200,20 @@ impl<A: App> ActivityAuthority<'_, A> {
         }
         match call.code {
             START_SERVICE => {
-                self.service_caller(request)?;
+                self.service_caller(call, request)?;
                 let intent = self.service_intent(request)?;
                 let _foreground = request.i32().map_err(malformed)?;
                 self.own_name(request)?;
                 let _feature = request.nullable_string().map_err(malformed)?;
                 self.own_user(request)?;
                 match self.start_own_service(intent)? {
-                    Some(class) => {
+                    Some(Ok(class)) => {
                         reply.i32(1).string(&self.start.bind.package_name);
                         reply.string(&class);
+                    }
+                    // What ContextImpl turns into its exception.
+                    Some(Err(reason)) => {
+                        reply.i32(1).string("!!").string(&reason);
                     }
                     None => {
                         reply.i32(0);
@@ -192,7 +221,7 @@ impl<A: App> ActivityAuthority<'_, A> {
                 }
             }
             STOP_SERVICE => {
-                self.service_caller(request)?;
+                self.service_caller(call, request)?;
                 let intent = self.service_intent(request)?;
                 self.own_user(request)?;
                 let class = self.service_info(&intent)?.map(|(class, _)| class);
@@ -208,7 +237,7 @@ impl<A: App> ActivityAuthority<'_, A> {
                 }
             }
             BIND_SERVICE | BIND_SERVICE_INSTANCE => {
-                self.service_caller(request)?;
+                self.service_caller(call, request)?;
                 if let Some(token) = request.nullable_local_binder().map_err(malformed)?
                     && token != self.handoff.node()
                     && !self.covered(token)
@@ -225,9 +254,16 @@ impl<A: App> ActivityAuthority<'_, A> {
                 }
                 self.own_name(request)?;
                 self.own_user(request)?;
-                let found = self.retrieve(&intent)?;
+                let auto_create = flags & BIND_AUTO_CREATE != 0;
+                let mut found = self.retrieve(&intent)?;
+                if let Some(at) = found.filter(|_| auto_create)
+                    && let Err(reason) = self.reach_process(at)
+                {
+                    eprintln!("services: {reason}");
+                    found = None;
+                }
                 if let Some(at) = found {
-                    self.bind_service(at, intent, connection, flags & BIND_AUTO_CREATE != 0)?;
+                    self.bind_service(at, intent, connection, auto_create)?;
                 }
                 reply.i32(i32::from(found.is_some()));
             }
@@ -304,8 +340,8 @@ impl<A: App> ActivityAuthority<'_, A> {
         Ok(())
     }
 
-    fn service_caller(&self, request: &mut Reader<'_>) -> Result<(), Refusal> {
-        if Some(request.handle().map_err(malformed)?) == self.thread {
+    fn service_caller(&self, call: &Call<'_>, request: &mut Reader<'_>) -> Result<(), Refusal> {
+        if Some(request.handle().map_err(malformed)?) == self.thread_of(call.pid) {
             Ok(())
         } else {
             Err(denied("unknown application thread"))
@@ -382,9 +418,6 @@ impl<A: App> ActivityAuthority<'_, A> {
         let Some(info) = info else {
             return Ok(None);
         };
-        if info.component.process_name != bind.info.process_name {
-            return Err(unanswered("service in another process"));
-        }
         let class = info.component.item.name.clone();
         Ok(class.map(|class| (class, info)))
     }
@@ -411,6 +444,11 @@ impl<A: App> ActivityAuthority<'_, A> {
             last_start: 0,
             pending: VecDeque::new(),
             delivered: Vec::new(),
+            sticky: false,
+            crashes: 0,
+            restart: None,
+            restarted: None,
+            delay: RESTART_DELAY,
             foreground: None,
             notice: 0,
             bindings: Vec::new(),
@@ -420,18 +458,49 @@ impl<A: App> ActivityAuthority<'_, A> {
     }
 
     /// `startServiceLocked`: the class it started, or none that matches.
-    pub(super) fn start_own_service(&mut self, intent: Intent) -> Result<Option<String>, Refusal> {
-        match self.retrieve(&intent)? {
-            Some(at) => self.start_service(at, intent).map(Some),
-            None => Ok(None),
+    pub(super) fn start_own_service(
+        &mut self,
+        intent: Intent,
+    ) -> Result<Option<Result<String, String>>, Refusal> {
+        let Some(at) = self.retrieve(&intent)? else {
+            return Ok(None);
+        };
+        if let Err(reason) = self.reach_process(at) {
+            return Ok(Some(Err(reason)));
         }
+        self.start_service(at, intent).map(|class| Some(Ok(class)))
+    }
+
+    fn process_of(&self, at: usize) -> String {
+        let process = &self.services.live[at].info.component.process_name;
+        (process.as_ref())
+            .unwrap_or(&self.start.bind.process_name)
+            .clone()
+    }
+
+    /// Have the process of a service, or forget a service nobody uses yet.
+    fn reach_process(&mut self, at: usize) -> Result<(), String> {
+        let process = self.process_of(at);
+        self.ensure_process(&process)
+            .map_err(|Refusal::Exception(_, reason)| {
+                let record = &self.services.live[at];
+                let used = |binding: &Binding| !binding.connections.is_empty();
+                if !record.started && !record.bindings.iter().any(used) {
+                    self.services.live.remove(at);
+                }
+                reason
+            })
     }
 
     fn start_service(&mut self, at: usize, intent: Intent) -> Result<String, Refusal> {
         let record = &mut self.services.live[at];
         record.started = true;
         record.last_start = record.last_start.checked_add(1).unwrap_or(1);
-        record.pending.push_back((record.last_start, intent));
+        record.pending.push_back(StartItem {
+            id: record.last_start,
+            intent: Some(intent),
+            deliveries: 0,
+        });
         let class = record.class.clone();
         self.bring_up(at)?;
         Ok(class)
@@ -439,7 +508,12 @@ impl<A: App> ActivityAuthority<'_, A> {
 
     /// `realStartServiceLocked`, or only the new arguments when it runs.
     fn bring_up(&mut self, at: usize) -> Result<(), Refusal> {
+        let process = self.process_of(at);
         let record = &mut self.services.live[at];
+        // It waits for its restart, whoever asks meanwhile.
+        if record.restart.is_some() {
+            return Ok(());
+        }
         if !record.running {
             record.running = true;
             let mut w = Writer::default();
@@ -453,7 +527,11 @@ impl<A: App> ActivityAuthority<'_, A> {
             w.i32(PROCESS_STATE_TOP);
             #[cfg(feature = "counter-audit")]
             eprintln!("services: create {}", record.class);
-            self.send(SCHEDULE_CREATE_SERVICE, Parcel::new(w.bytes, objects))?;
+            self.send_in(
+                &process,
+                SCHEDULE_CREATE_SERVICE,
+                Parcel::new(w.bytes, objects),
+            )?;
             for index in 0..self.services.live[at].bindings.len() {
                 self.request_binding(at, index, false)?;
             }
@@ -462,6 +540,7 @@ impl<A: App> ActivityAuthority<'_, A> {
     }
 
     fn send_arguments(&mut self, at: usize) -> Result<(), Refusal> {
+        let process = self.process_of(at);
         let record = &mut self.services.live[at];
         if record.pending.is_empty() {
             return Ok(());
@@ -472,15 +551,28 @@ impl<A: App> ActivityAuthority<'_, A> {
         push_binder(&mut w, &mut objects, record.token);
         // ParceledListSlice<ServiceStartArgs>.
         w.i32(1).i32(record.pending.len() as i32).string(START_ARGS);
-        for (id, intent) in record.pending.drain(..) {
-            w.i32(1).i32(0).i32(id).i32(0);
-            put_intent(&mut w, &intent);
-            record.delivered.push(id);
+        for mut item in record.pending.drain(..) {
+            // Service.START_FLAG_REDELIVERY.
+            w.i32(1).i32(0).i32(item.id);
+            w.i32(i32::from(item.deliveries > 0));
+            match &item.intent {
+                Some(intent) => put_intent(&mut w, intent),
+                None => {
+                    w.i32(0);
+                }
+            }
+            item.deliveries += 1;
+            record.delivered.push(item);
         }
-        self.send(SCHEDULE_SERVICE_ARGS, Parcel::new(w.bytes, objects))
+        self.send_in(
+            &process,
+            SCHEDULE_SERVICE_ARGS,
+            Parcel::new(w.bytes, objects),
+        )
     }
 
     fn request_binding(&mut self, at: usize, index: usize, again: bool) -> Result<(), Refusal> {
+        let process = self.process_of(at);
         let record = &mut self.services.live[at];
         let binding = &mut record.bindings[index];
         if binding.connections.is_empty() || binding.requested && !again {
@@ -495,7 +587,11 @@ impl<A: App> ActivityAuthority<'_, A> {
         push_binder(&mut w, &mut objects, record.token);
         put_intent(&mut w, &binding.intent);
         w.i32(again.into()).i32(PROCESS_STATE_TOP).i64(0);
-        self.send(SCHEDULE_BIND_SERVICE, Parcel::new(w.bytes, objects))
+        self.send_in(
+            &process,
+            SCHEDULE_BIND_SERVICE,
+            Parcel::new(w.bytes, objects),
+        )
     }
 
     /// `IServiceConnection.connected`. A dead one is only reported.
@@ -631,6 +727,7 @@ impl<A: App> ActivityAuthority<'_, A> {
     }
 
     fn unbind(&mut self, at: usize, index: usize) -> Result<(), Refusal> {
+        let process = self.process_of(at);
         let record = &mut self.services.live[at];
         let binding = &mut record.bindings[index];
         binding.bound = false;
@@ -640,7 +737,11 @@ impl<A: App> ActivityAuthority<'_, A> {
         w.interface(bind::DESCRIPTOR);
         push_binder(&mut w, &mut objects, record.token);
         put_intent(&mut w, &binding.intent);
-        self.send(SCHEDULE_UNBIND_SERVICE, Parcel::new(w.bytes, objects))
+        self.send_in(
+            &process,
+            SCHEDULE_UNBIND_SERVICE,
+            Parcel::new(w.bytes, objects),
+        )
     }
 
     fn unbind_finished(
@@ -677,7 +778,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         };
         let record = &mut self.services.live[at];
         if start >= 0 {
-            if let Some(until) = record.delivered.iter().position(|id| *id == start) {
+            if let Some(until) = record.delivered.iter().position(|item| item.id == start) {
                 record.delivered.drain(..=until);
             }
             if record.last_start != start {
@@ -701,6 +802,7 @@ impl<A: App> ActivityAuthority<'_, A> {
             }
         }
         self.end_service(at, true);
+        let process = self.process_of(at);
         let record = self.services.live.remove(at);
         for binding in &record.bindings {
             for connection in &binding.connections {
@@ -720,7 +822,11 @@ impl<A: App> ActivityAuthority<'_, A> {
         let mut objects = Vec::new();
         w.interface(bind::DESCRIPTOR);
         push_binder(&mut w, &mut objects, record.token);
-        self.send(SCHEDULE_STOP_SERVICE, Parcel::new(w.bytes, objects))
+        self.send_in(
+            &process,
+            SCHEDULE_STOP_SERVICE,
+            Parcel::new(w.bytes, objects),
+        )
     }
 
     /// `setServiceForegroundInnerLocked`. The Mac keeps the process alive
@@ -844,12 +950,153 @@ impl<A: App> ActivityAuthority<'_, A> {
             return false;
         };
         const REDELIVER_INTENT: i32 = 3;
+        const STICKY: [i32; 2] = [0, 1];
         if kind == DONE_START
-            && result != REDELIVER_INTENT
             && let Some(record) = self.services.find(token)
         {
-            record.delivered.retain(|id| *id != start);
+            if result != REDELIVER_INTENT {
+                record.delivered.retain(|item| item.id != start);
+            }
+            if record.last_start == start || STICKY.contains(&result) {
+                record.sticky = STICKY.contains(&result);
+            }
         }
         token < FIRST_SERVICE_NODE + self.services.issued
+    }
+
+    /// A binder a process gave to a service, a connection or a receiver died.
+    pub(super) fn service_binder_died(&mut self, handle: u32) {
+        let Some(at) = self
+            .services
+            .held
+            .iter()
+            .position(|(held, _)| *held == handle)
+        else {
+            return;
+        };
+        self.services.held.swap_remove(at);
+        self.broadcasts.died(handle);
+        for record in &mut self.services.live {
+            for binding in &mut record.bindings {
+                if binding.published == Some(Some(handle)) {
+                    binding.published = None;
+                    binding.requested = false;
+                }
+            }
+        }
+        // `serviceDisconnected`: who held it is gone, and unbinds.
+        while let Some((at, index, place)) = self.locate(handle) {
+            let record = &mut self.services.live[at];
+            let binding = &mut record.bindings[index];
+            let auto_create = binding.connections.remove(place).auto_create;
+            let idle = record.running && binding.connections.is_empty() && binding.bound;
+            let unbound = if idle { self.unbind(at, index) } else { Ok(()) };
+            let ended = unbound.and_then(|()| match auto_create {
+                true => self.bring_down_if_unused(at),
+                false => Ok(()),
+            });
+            if let Err(Refusal::Exception(_, reason)) = ended {
+                eprintln!("services: {reason}");
+            }
+        }
+        if let Err(error) = self.app.forget(handle, true) {
+            eprintln!("services: release a dead binder: {error}");
+        }
+    }
+
+    /// `killServicesLocked`: what ran in a process that ended is scheduled
+    /// again while somebody needs it.
+    pub(super) fn process_ended(&mut self, process: &str) {
+        let now = Instant::now();
+        let mut at = 0;
+        while at < self.services.live.len() {
+            if self.process_of(at) != process || !self.services.live[at].running {
+                at += 1;
+                continue;
+            }
+            self.end_service(at, true);
+            let mut stale = Vec::new();
+            let record = &mut self.services.live[at];
+            record.running = false;
+            record.foreground = None;
+            record.crashes += 1;
+            for binding in &mut record.bindings {
+                binding.requested = false;
+                binding.bound = false;
+                binding.rebind = false;
+                stale.extend(binding.published.take().flatten());
+            }
+            // The Intents it did not finish come first again.
+            for item in record.delivered.drain(..).rev() {
+                if item.intent.is_some() && item.deliveries < MAX_DELIVERIES {
+                    record.pending.push_front(item);
+                }
+            }
+            if !record.sticky && record.pending.is_empty() {
+                record.started = false;
+            }
+            let bound = (record.bindings.iter())
+                .flat_map(|binding| &binding.connections)
+                .any(|connection| connection.auto_create);
+            let returns = (record.started || bound) && record.crashes < MAX_CRASHES;
+            if returns {
+                if record.started && record.pending.is_empty() {
+                    record.last_start = record.last_start.checked_add(1).unwrap_or(1);
+                    record.pending.push_back(StartItem {
+                        id: record.last_start,
+                        intent: None,
+                        deliveries: 0,
+                    });
+                }
+                match record.restarted {
+                    None => {}
+                    Some(last) if now.duration_since(last) > RESTART_RESET => {
+                        record.crashes = 1;
+                        record.delay = RESTART_DELAY;
+                    }
+                    Some(_) => record.delay *= RESTART_FACTOR,
+                }
+                record.restart = Some(now + record.delay);
+                record.restarted = record.restart;
+                at += 1;
+            }
+            for handle in stale {
+                self.services.release(self.app, handle);
+            }
+            if !returns {
+                self.drop_service(at);
+            }
+        }
+    }
+
+    /// Nobody brings it back: who is connected hears that it is gone.
+    fn drop_service(&mut self, at: usize) {
+        let record = self.services.live.remove(at);
+        for connection in record.bindings.iter().flat_map(|b| &b.connections) {
+            self.connected(&record.class, connection.handle, None, true);
+            self.services.release(self.app, connection.handle);
+        }
+    }
+
+    /// Run the services whose wait is over. Answers when the next one is due.
+    pub(super) fn restart_services(&mut self) -> Option<Instant> {
+        let now = Instant::now();
+        let due = |record: &Record| record.restart.is_some_and(|at| at <= now);
+        while let Some(at) = self.services.live.iter().position(due) {
+            self.services.live[at].restart = None;
+            let brought = match self.reach_process(at) {
+                Ok(()) => (self.bring_up(at)).map_err(|Refusal::Exception(_, reason)| reason),
+                Err(reason) => Err(reason),
+            };
+            if let Err(reason) = brought {
+                eprintln!("services: no restart: {reason}");
+                if at < self.services.live.len() {
+                    self.drop_service(at);
+                }
+            }
+        }
+        (self.services.live.iter())
+            .filter_map(|record| record.restart)
+            .min()
     }
 }

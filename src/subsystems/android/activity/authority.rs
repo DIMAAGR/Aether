@@ -79,6 +79,7 @@ const STORAGE_STATS_NODE: u64 = MOUNT_NODE + 1;
 // Each new Activity gets four fresh nodes below the service range.
 pub(crate) const FIRST_FACADE_NODE: u64 = 1 << 32;
 mod broadcasts;
+mod companions;
 mod cursor;
 mod documents;
 mod grants;
@@ -94,9 +95,10 @@ mod sizes;
 mod storage;
 mod storage_stats;
 mod ui_mode;
+#[cfg_attr(not(feature = "keystore"), allow(unused_imports))]
+pub(crate) use companions::{SpawnProcess, StartedProcess};
 pub(crate) use documents::Documents;
 pub(crate) use grants::known as permission_call;
-#[cfg_attr(not(feature = "keystore"), allow(unused_imports))]
 pub(crate) use grants::{ChoiceStore, OpenStorage, UserChoices};
 pub(crate) use senders::FIRST_SENDER_NODE;
 pub(crate) use ui_mode::known as ui_mode_call;
@@ -379,6 +381,8 @@ pub(crate) struct Start {
     /// sees the volume removed.
     pub(crate) shared_storage: Option<File>,
     pub(crate) open_storage: OpenStorage,
+    /// Only for an app with a component in another process.
+    pub(crate) spawn: SpawnProcess,
 }
 
 /// The broker can own a display before installd authorizes a PID.
@@ -489,6 +493,7 @@ impl Start {
             user_choices: UserChoices::default(),
             shared_storage: None,
             open_storage: None,
+            spawn: None,
         };
         start.host_principal(app)?;
         Ok(start)
@@ -684,6 +689,12 @@ impl Start {
         Ok(host)
     }
 
+    pub(crate) fn holds(&self, permission: &str, uid: u32) -> bool {
+        (self.permissions)
+            .check(Some(permission), uid, 0, uid)
+            .is_ok_and(|answer| answer == crate::android::permissions::PERMISSION_GRANTED)
+    }
+
     pub(crate) fn valid_target(&self) -> bool {
         self.pid != 0 && valid_application(self.uid, &self.bind, &self.launch)
     }
@@ -795,6 +806,7 @@ pub(crate) struct ActivityAuthority<'a, A: App> {
     facades: Option<Facades<'a, A>>,
     senders: senders::Senders,
     services: services::Services,
+    companions: companions::Companions,
     broadcasts: broadcasts::Broadcasts,
     display: Option<DisplayManager<'a, A>>,
     window: Option<HeldHandle<'a>>,
@@ -847,6 +859,57 @@ fn finish(request: &Reader<'_>) -> Result<(), Refusal> {
     } else {
         Err(malformed(io::ErrorKind::InvalidData.into()))
     }
+}
+
+/// The binders a process published for exactly the providers it was bound to.
+fn published_providers(
+    bind: &BindApplication,
+    thread: u32,
+    call: &Call<'_>,
+    request: &mut Reader<'_>,
+) -> Result<Vec<u32>, Refusal> {
+    let providers = &bind.providers;
+    if providers.is_empty() {
+        return Err(unanswered("no provider selected for this process"));
+    }
+    let denied = || Refusal::Exception(EX_SECURITY, "unexpected provider publication".into());
+    if !FixturePrincipal::matches_visual_context(call.security_context) {
+        return Err(denied());
+    }
+    let caller_offset = request.position();
+    let caller = request.handle().map_err(malformed)?;
+    if caller != thread || request.i32().map_err(malformed)? as usize != providers.len() {
+        return Err(denied());
+    }
+    // ActivityThread.installContentProviders publishes every holder in
+    // binding order. ContentProviderHolder writes its ProviderInfo
+    // inline and unsquashed. Compare the entire canonical form before
+    // accepting any binder.
+    let mut offsets = vec![caller_offset];
+    let mut handles = vec![0, caller];
+    for provider in providers {
+        let mut expected = Writer::default();
+        expected.i32(1);
+        provider.write_to(&mut expected);
+        if request.take(expected.bytes.len()).map_err(malformed)? != expected.bytes {
+            return Err(denied());
+        }
+        offsets.push(request.position());
+        let handle = request.handle().map_err(malformed)?;
+        if handles.contains(&handle)
+            || request.nullable_handle().map_err(malformed)?.is_some()
+            || request.i32().map_err(malformed)? != 1
+            || request.i32().map_err(malformed)? != 0
+        {
+            return Err(denied());
+        }
+        handles.push(handle);
+    }
+    if call.objects != offsets {
+        return Err(denied());
+    }
+    finish(request)?;
+    Ok(handles.split_off(2))
 }
 
 impl ActivityAuthority<'_, HostService> {
@@ -909,6 +972,7 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
             facades: None,
             senders: Default::default(),
             services: Default::default(),
+            companions: Default::default(),
             broadcasts: Default::default(),
             window: None,
         }
@@ -989,11 +1053,14 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
         })
     }
 
+    /// The app itself, in the process of the Activity or in another.
+    fn own_process(&self, call: &Call<'_>) -> bool {
+        call.uid == self.start.uid
+            && (call.pid == self.start.pid || self.companions.contains(call.pid))
+    }
+
     fn session_client(&self, call: &Call<'_>) -> bool {
-        self.active()
-            && self.start.check_display().is_ok()
-            && call.pid == self.start.pid
-            && call.uid == self.start.uid
+        self.active() && self.start.check_display().is_ok() && self.own_process(call)
     }
 
     // Binder strips the sender PID on one-way transactions. These nodes
@@ -1022,6 +1089,7 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
             .transpose();
         let clients = self.facades.as_mut().map(Facades::release).transpose();
         self.services.close(self.app);
+        self.companions.close(self.app);
         for (_, provider) in std::mem::take(&mut self.providers) {
             self.app.forget(provider, false)?;
         }
@@ -1095,7 +1163,9 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
         self.thread = Some(thread);
         self.state = State::Attached;
         // The outbound parcel now owns the reference through delivery.
-        self.start.font_map = None;
+        if self.start.spawn.is_none() {
+            self.start.font_map = None;
+        }
         let sent = self.send(bind::BIND_APPLICATION, parcel);
         // Keep the published endpoint for the lifetime of this task.
         // A later name lookup could resolve a different publisher.
@@ -1280,6 +1350,7 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
     /// `getContentProvider` for the providers this regime serves.
     fn content_provider(
         &mut self,
+        call: &Call<'_>,
         request: &mut Reader<'_>,
         reply: &mut Writer,
         offsets: &mut Vec<u64>,
@@ -1290,7 +1361,7 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
         let user = request.i32().map_err(malformed)?;
         let _stable = request.i32().map_err(malformed)?;
         finish(request)?;
-        if Some(caller) != self.thread || package != self.start.bind.package_name {
+        if Some(caller) != self.thread_of(call.pid) || package != self.start.bind.package_name {
             return Err(Refusal::Exception(EX_SECURITY, "caller".into()));
         }
         let Some((info, _)) = &self.start.settings else {
@@ -1347,50 +1418,9 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
         if self.state != State::Attached || self.providers_published {
             return Err(out_of_order(self.state));
         }
-        let providers = &self.start.bind.providers;
-        if providers.is_empty() {
-            return Err(unanswered("no provider selected for this process"));
-        }
-        let denied = || Refusal::Exception(EX_SECURITY, "unexpected provider publication".into());
-        if !FixturePrincipal::matches_visual_context(call.security_context) {
-            return Err(denied());
-        }
-        let caller_offset = request.position();
-        let caller = request.handle().map_err(malformed)?;
-        if Some(caller) != self.thread
-            || request.i32().map_err(malformed)? as usize != providers.len()
-        {
-            return Err(denied());
-        }
-        // ActivityThread.installContentProviders publishes every holder in
-        // binding order. ContentProviderHolder writes its ProviderInfo
-        // inline and unsquashed. Compare the entire canonical form before
-        // accepting any binder.
-        let mut offsets = vec![caller_offset];
-        let mut handles = vec![0, caller];
-        for provider in providers {
-            let mut expected = Writer::default();
-            expected.i32(1);
-            provider.write_to(&mut expected);
-            if request.take(expected.bytes.len()).map_err(malformed)? != expected.bytes {
-                return Err(denied());
-            }
-            offsets.push(request.position());
-            let handle = request.handle().map_err(malformed)?;
-            if handles.contains(&handle)
-                || request.nullable_handle().map_err(malformed)?.is_some()
-                || request.i32().map_err(malformed)? != 1
-                || request.i32().map_err(malformed)? != 0
-            {
-                return Err(denied());
-            }
-            handles.push(handle);
-        }
-        if call.objects != offsets {
-            return Err(denied());
-        }
-        finish(request)?;
-        for (place, handle) in handles.into_iter().skip(2).enumerate() {
+        let thread = (self.thread).ok_or_else(|| out_of_order(self.state))?;
+        let handles = published_providers(&self.start.bind, thread, call, request)?;
+        for (place, handle) in handles.into_iter().enumerate() {
             self.app
                 .watch(handle)
                 .map_err(|_| Refusal::Exception(EX_ILLEGAL_STATE, "provider unavailable".into()))?;
@@ -1408,8 +1438,14 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
         if !self.active() {
             return Err(out_of_order(self.state));
         }
-        let own = call.uid == self.start.uid && call.pid == self.start.pid;
+        let own = self.own_process(call);
         match (call.node, call.code) {
+            (
+                ACTIVITY_MANAGER_NODE,
+                ATTACH_APPLICATION | PUBLISH_CONTENT_PROVIDERS | FINISH_ATTACH_APPLICATION,
+            ) if own && call.pid != self.start.pid => {
+                self.companion_call(call, &mut request)?;
+            }
             (
                 ACTIVITY_MANAGER_NODE,
                 GET_INTENT_SENDER_WITH_FEATURE | CANCEL_INTENT_SENDER | GET_INFO_FOR_INTENT_SENDER,
@@ -1558,7 +1594,7 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
                 request
                     .interface(ACTIVITY_MANAGER)
                     .map_err(|_| Refusal::Exception(EX_SECURITY, "interface".into()))?;
-                self.content_provider(&mut request, &mut reply, &mut offsets)?;
+                self.content_provider(call, &mut request, &mut reply, &mut offsets)?;
             }
             (ACTIVITY_TASK_MANAGER_NODE, START_ACTIVITY) => {
                 request
@@ -1806,6 +1842,9 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
         }
         self.fire_alarms()?;
         self.tell_media_observers();
+        if let Some(next) = self.restart_services() {
+            deadline = Some(deadline.map_or(next, |limit| limit.min(next)));
+        }
         if let Some(next) = self
             .facades
             .as_ref()
@@ -1838,6 +1877,10 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
     }
 
     fn died(&mut self, cookie: u64) {
+        if let Ok(handle) = u32::try_from(cookie) {
+            self.companion_died(handle);
+            self.service_binder_died(handle);
+        }
         if let Some(facades) = &mut self.facades {
             facades.died(cookie);
         }
@@ -1960,8 +2003,7 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
             if self.active()
                 && self.thread.is_some()
                 && self.settings_issued
-                && call.uid == self.start.uid
-                && call.pid == self.start.pid
+                && self.own_process(call)
                 && let Some((_, provider)) = &mut self.start.settings
             {
                 // The anonymous node is the provider's root in this endpoint.

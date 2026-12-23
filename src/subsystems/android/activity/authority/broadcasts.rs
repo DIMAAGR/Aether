@@ -49,6 +49,8 @@ pub(super) fn answers(code: u32) -> bool {
 
 struct Filter {
     receiver: u32,
+    /// The process that registered it.
+    pid: u32,
     actions: Vec<String>,
     categories: Vec<String>,
     /// Schemes, types or paths. No broadcast here carries them.
@@ -84,7 +86,7 @@ fn optional(request: &mut Reader<'_>) -> Result<Vec<String>, Refusal> {
 
 impl Filter {
     /// `IntentFilter.writeToParcel` and the permission that follows it.
-    fn read(request: &mut Reader<'_>, receiver: u32) -> Result<Self, Refusal> {
+    fn read(request: &mut Reader<'_>, receiver: u32, pid: u32) -> Result<Self, Refusal> {
         let actions = strings(request)?;
         let categories = optional(request)?;
         let mut data = false;
@@ -120,6 +122,7 @@ impl Filter {
         }
         Ok(Self {
             receiver,
+            pid,
             actions,
             categories,
             data,
@@ -131,6 +134,12 @@ impl Filter {
         !self.data
             && (intent.action.as_ref()).is_some_and(|action| self.actions.contains(action))
             && (intent.categories.iter()).all(|category| self.categories.contains(category))
+    }
+}
+
+impl Broadcasts {
+    pub(super) fn died(&mut self, receiver: u32) {
+        self.0.retain(|filter| filter.receiver != receiver);
     }
 }
 
@@ -160,7 +169,7 @@ impl<A: App> ActivityAuthority<'_, A> {
             }
             return Ok(());
         }
-        if Some(request.handle().map_err(malformed)?) != self.thread {
+        if Some(request.handle().map_err(malformed)?) != self.thread_of(call.pid) {
             return Err(denied("unknown application thread"));
         }
         if call.code == SEND {
@@ -178,7 +187,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         if request.i32().map_err(malformed)? != 1 {
             return Err(invalid());
         }
-        let filter = Filter::read(request, receiver.unwrap_or_default())?;
+        let filter = Filter::read(request, receiver.unwrap_or_default(), call.pid)?;
         let sticky = !filter.data
             && filter
                 .actions
@@ -203,7 +212,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         battery.write(reply);
         // A receiver also gets it, besides the answer of the registration.
         match receiver {
-            Some(receiver) => self.send_registered(receiver, &battery, true),
+            Some(receiver) => self.send_registered(receiver, call.pid, &battery, true),
             None => Ok(()),
         }
     }
@@ -211,6 +220,7 @@ impl<A: App> ActivityAuthority<'_, A> {
     fn send_registered(
         &mut self,
         receiver: u32,
+        pid: u32,
         intent: &Intent,
         sticky: bool,
     ) -> Result<(), Refusal> {
@@ -224,7 +234,15 @@ impl<A: App> ActivityAuthority<'_, A> {
         // confirm the delivery.
         w.i32(0).i32(-1).i32(0).i32(0).i32(i32::from(sticky)).i32(1);
         w.i32(0).i32(PROCESS_STATE_TOP).i32(-1).i32(-1);
-        self.send(SCHEDULE_REGISTERED, Parcel::new(w.bytes, objects))
+        let parcel = Parcel::new(w.bytes, objects);
+        if pid == self.start.pid {
+            return self.send(SCHEDULE_REGISTERED, parcel);
+        }
+        // A process that ended meanwhile receives nothing.
+        match self.companions.name(pid).map(str::to_owned) {
+            Some(process) => self.send_in(&process, SCHEDULE_REGISTERED, parcel),
+            None => Ok(()),
+        }
     }
 
     fn send_broadcast(&mut self, request: &mut Reader<'_>) -> Result<(), Refusal> {
@@ -282,20 +300,20 @@ impl<A: App> ActivityAuthority<'_, A> {
                 .map_err(|error| unanswered(error.to_string()))?,
             _ => Vec::new(),
         };
-        let receivers: Vec<u32> = (self.broadcasts.0.iter())
+        let receivers: Vec<(u32, u32)> = (self.broadcasts.0.iter())
             .filter(|_| intent.component.is_none())
             .filter(|f| f.accepts(intent) && f.permission.iter().all(granted))
-            .map(|filter| filter.receiver)
+            .map(|filter| (filter.receiver, filter.pid))
             .collect();
-        for receiver in receivers {
-            self.send_registered(receiver, intent, false)?;
+        for (receiver, pid) in receivers {
+            self.send_registered(receiver, pid, intent, false)?;
         }
         for info in declared {
             let class = info.component.item.name.clone().unwrap_or_default();
-            if info.component.process_name != self.start.bind.info.process_name {
-                eprintln!("broadcasts: receiver in another process");
-                continue;
-            }
+            let own = &self.start.bind.process_name;
+            let process = (info.component.process_name.as_ref())
+                .unwrap_or(own)
+                .clone();
             let mut intent = intent.clone();
             intent.component = Some((self.start.bind.package_name.clone(), class));
             let mut w = Writer::default();
@@ -308,7 +326,16 @@ impl<A: App> ActivityAuthority<'_, A> {
             // Result code, data and extras. Not ordered, no confirmation.
             w.i32(0).i32(-1).i32(0).i32(0).i32(1);
             w.i32(0).i32(PROCESS_STATE_TOP).i32(-1).i32(-1);
-            self.send(SCHEDULE_RECEIVER, Parcel::new(w.bytes, Vec::new()))?;
+            let sent = self.send_in(
+                &process,
+                SCHEDULE_RECEIVER,
+                Parcel::new(w.bytes, Vec::new()),
+            );
+            if self.is_main(&process) {
+                sent?;
+            } else if let Err(Refusal::Exception(_, reason)) = sent {
+                eprintln!("broadcasts: {reason}");
+            }
         }
         Ok(())
     }

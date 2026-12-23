@@ -255,6 +255,19 @@ pub(crate) fn test_service(manifest: &mut Manifest, class: &str, action: &str) {
     (manifest.declared.private_services).push(test_component(class, action));
 }
 
+/// Put the last service in a process of its own.
+#[cfg(test)]
+pub(crate) fn test_process(manifest: &mut Manifest, process: &str) {
+    manifest.processes.push(process.into());
+    let service = manifest.declared.private_services.last_mut().unwrap();
+    service.attributes.push(Attribute {
+        namespace: Some("http://schemas.android.com/apk/res/android".into()),
+        name: "process".into(),
+        resource_id: None,
+        value: Value::Str(process.into()),
+    });
+}
+
 /// The same for a receiver.
 #[cfg(test)]
 pub(crate) fn test_receiver(manifest: &mut Manifest, class: &str, action: &str) {

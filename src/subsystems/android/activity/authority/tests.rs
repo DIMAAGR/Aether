@@ -229,6 +229,7 @@ fn start(conversation: &[Captured]) -> Start {
         user_choices: UserChoices::default(),
         shared_storage: None,
         open_storage: None,
+        spawn: None,
         compositor_registered: None,
         settings: Some((info, crate::android::settings::captured_provider())),
         uid: UID,
@@ -4944,4 +4945,143 @@ fn a_permission_prompt_answers_the_activity_that_asked_and_the_live_session() {
             assert!(owner.notifications_allowed());
         }
     }
+}
+
+#[test]
+fn a_service_in_another_process_starts_it_waits_and_returns_after_its_death() {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    const BIND: u32 = 37;
+    const PUBLISH: u32 = 40;
+    const CLASS: &str = "dev.app.Clock";
+    const REMOTE: u32 = 500;
+    let recorder = Recorder::default();
+    let mut plan = captured_start();
+    let package = plan.bind.package_name.clone();
+    let installed = &mut plan.packages.as_mut().unwrap().packages[0];
+    crate::android::package::permission_decl::test_service(&mut installed.manifest, CLASS, "tick");
+    crate::android::package::permission_decl::test_process(&mut installed.manifest, ":remote");
+    let spawned = Arc::new(AtomicU32::new(0));
+    let count = spawned.clone();
+    plan.spawn = Some(Box::new(move |sequence| {
+        assert_eq!(sequence, 12 + u64::from(count.load(Ordering::Relaxed)));
+        Ok(companions::StartedProcess {
+            pid: REMOTE + count.fetch_add(1, Ordering::Relaxed),
+            elapsed_millis: 5,
+            uptime_millis: 4,
+        })
+    }));
+    let mut owner = ActivityAuthority::new(&recorder, plan);
+    owner.thread = Some(THREAD);
+    owner.state = State::Resumed;
+    let codes = |recorder: &Recorder| -> Vec<(u32, u32)> {
+        (recorder.sent.borrow_mut().drain(..))
+            .map(|(handle, code, _)| (handle, code))
+            .collect()
+    };
+    let intent = |w: &mut Writer| {
+        w.i32(1);
+        Intent {
+            component: Some((package.clone(), CLASS.into())),
+            content_user_hint: -2,
+            ..Default::default()
+        }
+        .write(w);
+    };
+    let from = |owner: &mut ActivityAuthority<'_, Recorder>,
+                pid: u32,
+                code: u32,
+                body: &dyn Fn(&mut Writer, &mut Vec<u64>)| {
+        let (mut w, mut objects) = (Writer::default(), Vec::new());
+        w.interface(ACTIVITY_MANAGER);
+        body(&mut w, &mut objects);
+        let reply = owner.answer(&Call {
+            node: ACTIVITY_MANAGER_NODE,
+            code,
+            uid: UID,
+            pid,
+            security_context: b"u:r:untrusted_app:s0:c9,c256,c512,c768\0",
+            parcel: &w.bytes,
+            objects: &objects,
+        });
+        result(&reply.bytes)
+    };
+    let bound = from(&mut owner, PID, BIND, &|w, objects| {
+        w.handle(objects, THREAD);
+        w.null_binder();
+        intent(w);
+        w.i32(-1);
+        w.handle(objects, 81);
+        w.i64(1).i32(-1).string(&package).i32(0);
+    });
+    assert_eq!((bound, spawned.load(Ordering::Relaxed)), ((0, 1), 1));
+    // Nothing reaches the service before its process is ready.
+    assert!(codes(&recorder).is_empty());
+
+    let attach = |owner: &mut ActivityAuthority<'_, Recorder>, pid, thread, sequence| {
+        from(owner, pid, ATTACH_APPLICATION, &|w, objects| {
+            w.handle(objects, thread);
+            w.i64(sequence);
+        })
+        .0
+    };
+    let ready = |owner: &mut ActivityAuthority<'_, Recorder>, pid, sequence| {
+        from(owner, pid, FINISH_ATTACH_APPLICATION, &|w, _| {
+            w.i64(sequence).i64(0);
+        })
+        .0
+    };
+    // Not a process of this session, another start, and out of order.
+    assert_eq!(attach(&mut owner, REMOTE + 9, 700, 12), EX_SECURITY);
+    assert_eq!(attach(&mut owner, REMOTE, 700, 11), EX_SECURITY);
+    assert_eq!(ready(&mut owner, REMOTE, 12), EX_ILLEGAL_STATE);
+    assert!(codes(&recorder).is_empty());
+    assert_eq!(attach(&mut owner, REMOTE, 700, 12), 0);
+    {
+        let sent = recorder.sent.borrow();
+        assert_eq!((sent[0].0, sent[0].1), (700, bind::BIND_APPLICATION));
+        let mut r = Reader::with_objects(&sent[0].2.bytes, &sent[0].2.offsets);
+        r.interface(bind::DESCRIPTOR).unwrap();
+        assert_eq!(r.string().unwrap(), format!("{package}:remote"));
+    }
+    codes(&recorder);
+    assert_eq!(attach(&mut owner, REMOTE, 700, 12), EX_ILLEGAL_STATE);
+    assert_eq!(ready(&mut owner, REMOTE, 12), 0);
+    assert_eq!(codes(&recorder), [(700, 3), (700, 11)]);
+    let publish = |owner: &mut ActivityAuthority<'_, Recorder>, pid, binder| {
+        from(owner, pid, PUBLISH, &|w, objects| {
+            push_binder(w, objects, services::FIRST_SERVICE_NODE);
+            intent(w);
+            w.handle(objects, binder);
+        })
+        .0
+    };
+    assert_eq!(publish(&mut owner, REMOTE, 90), 0);
+    assert_eq!(codes(&recorder), [(81, 1)]);
+    // The thread of one process does not speak for the other.
+    let borrowed = from(&mut owner, REMOTE, BIND, &|w, objects| {
+        w.handle(objects, THREAD);
+    });
+    assert_eq!(borrowed.0, EX_SECURITY);
+
+    // Its death leaves the app running, and the service returns later.
+    owner.died(90);
+    owner.died(700);
+    assert_eq!(owner.state, State::Resumed);
+    assert!(codes(&recorder).is_empty());
+    assert_eq!(attach(&mut owner, REMOTE, 700, 12), EX_SECURITY);
+    let due = owner.restart_services().unwrap();
+    assert_eq!(spawned.load(Ordering::Relaxed), 1);
+    std::thread::sleep(due.saturating_duration_since(Instant::now()));
+    assert_eq!(owner.restart_services(), None);
+    assert_eq!(spawned.load(Ordering::Relaxed), 2);
+    assert_eq!(attach(&mut owner, REMOTE + 1, 701, 13), 0);
+    codes(&recorder);
+    assert_eq!(ready(&mut owner, REMOTE + 1, 13), 0);
+    assert_eq!(codes(&recorder), [(701, 3), (701, 11)]);
+    assert_eq!(publish(&mut owner, REMOTE + 1, 91), 0);
+    assert_eq!(codes(&recorder), [(81, 1)]);
+    assert_eq!(*recorder.forgotten.borrow(), [(90, true), (700, true)]);
+    // Whoever was connected is gone: the service ends with it.
+    owner.died(81);
+    assert_eq!(codes(&recorder), [(701, 12), (701, 4)]);
 }

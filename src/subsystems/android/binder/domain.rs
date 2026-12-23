@@ -1438,7 +1438,14 @@ fn font_binding(
         && code == crate::android::activity::bind::BIND_APPLICATION
         && flags & super::parcel::ONE_WAY != 0
         && input.interface("android.app.IApplicationThread").is_ok()
-        && input.string().as_deref().ok() == Some(recipient.name())
+        && input.string().is_ok_and(|process| {
+            // An app also has the private processes named after its package.
+            process.strip_prefix(recipient.name()).is_some_and(|rest| {
+                rest.is_empty()
+                    || matches!(recipient, FixturePrincipal::VisualProbe(_))
+                        && rest.starts_with(':')
+            })
+        })
 }
 
 #[test]
@@ -1475,6 +1482,16 @@ fn hosted_font_binding_is_restricted_to_the_admitted_process() {
     assert!(!font_binding(client, owner, 5, ONE_WAY, bytes));
     assert!(!font_binding(owner, client, 5, 0, bytes));
     assert!(!font_binding(owner, client, 6, ONE_WAY, bytes));
+    let named = |process: String| {
+        let mut parcel = super::wire::Writer::default();
+        parcel
+            .interface("android.app.IApplicationThread")
+            .string(&process);
+        font_binding(owner, client, 5, ONE_WAY, &parcel.bytes)
+    };
+    assert!(named(format!("{}:remote", app.package())));
+    assert!(!named(format!("{}.remote", app.package())));
+    assert!(!named(format!("{}:remote", other.package())));
 }
 
 #[test]

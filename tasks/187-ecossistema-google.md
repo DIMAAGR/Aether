@@ -20,6 +20,18 @@ Ordem ao iniciar:
 
 Limites já dados pelo mantenedor: sem falsificar certificação, identidade, assinatura ou integridade. Sem distribuir componente proprietário sem autorização. Sem contas pessoais em teste sem autorização explícita. Sem credencial, token ou dado privado nas evidências.
 
+## Meta de aplicativos
+
+**23/12/2026.** O mantenedor confirmou a meta: todos os apps do Google em Perfect, menos os que não fazem sentido no Mac. O [levantamento](../docs/research/ecossistema-google.md) tem 52 pacotes, 49 publicados. Ainda não há lista final. Um app que exija dispositivo certificado fica registrado com esse motivo, sem contorno.
+
+| Fora da meta | Motivo | Decisão |
+| --- | --- | --- |
+| Carteira do Google (`com.google.android.apps.walletnfcrel`) | Pagamento por aproximação não faz sentido no Mac | Mantenedor, 23/12/2026 |
+
+Outro app só entra nesta tabela com o motivo escrito e a concordância do mantenedor.
+
+**Régua, 23/12/2026.** Pedido do mantenedor: o que funciona na imagem de emulador com Google Play deve funcionar no Aether. Cada app do Google é comparado com essa imagem. O que falhar também nela não conta como defeito do Aether. A imagem é feita e assinada pelo Google. O que o Google aceita fora dela é questão aberta, a investigar sem falsificar certificação.
+
 ## Critérios da fase de planejamento
 
 Os critérios da implementação entram com as tarefas criadas nesta fase.

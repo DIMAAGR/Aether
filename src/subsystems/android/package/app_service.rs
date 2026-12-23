@@ -62,6 +62,7 @@ pub(crate) fn receiver_info(
             ROUND_ICON,
             PERMISSION,
             DIRECT_BOOT_AWARE,
+            PROCESS,
         ],
     )?;
     let enabled = receiver.bool(true, ENABLED)?;
@@ -89,7 +90,7 @@ pub(crate) fn receiver_info(
                     .flatten(),
                 ..Default::default()
             },
-            process_name: app.process_name.clone(),
+            process_name: component_process(manifest, &app, &receiver)?,
             attribution_tags: Some(Vec::new()),
             enabled,
             exported: receiver.bool(!declaration.filters.is_empty(), EXPORTED)?,
@@ -130,6 +131,7 @@ pub(crate) fn service_info(
             DIRECT_BOOT_AWARE,
             FOREGROUND_SERVICE_TYPE,
             STOP_WITH_TASK,
+            PROCESS,
         ],
     )?;
     let enabled = service.bool(true, ENABLED)?;
@@ -163,7 +165,7 @@ pub(crate) fn service_info(
                     .flatten(),
                 ..Default::default()
             },
-            process_name: app.process_name.clone(),
+            process_name: component_process(manifest, &app, &service)?,
             attribution_tags: Some(Vec::new()),
             enabled,
             // Without the attribute, a filter exports the service.

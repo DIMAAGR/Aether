@@ -157,3 +157,5 @@ Mac ARM64, macOS 27.0, build 119. A falha da rodada anterior reunia causas difer
 - **Pacote local.** Gerado do commit `d2df9793`. Counter, Calculator e Notes instalaram, abriram e reabriram com HOME descartável, sem falha fatal. O PKG foi extraído, sem passar pelo Instalador do macOS. Está num rascunho de release. As etapas entraram depois e não mudam o programa.
 
 **O que falta.** Provar em outro Mac e pelo CI. A decisão de embutir a base está no [ADR 103](../docs/decisions/decisoes.md#adr-103--base-de-execução-embutida-no-instalador), proposta.
+
+**Beta publicado, 23/12/2026.** O mantenedor publicou o `v0.15.0-beta+119` como pré-lançamento, com o pacote feito no Mac dele. O CI ainda não provou o pacote: as execuções 51411850311 e 51415272177 terminaram sem uma máquina macOS arm64 disponível. Falta também outro Mac.

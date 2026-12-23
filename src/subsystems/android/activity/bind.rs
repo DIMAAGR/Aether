@@ -61,6 +61,8 @@ pub(crate) enum CoreSetting {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct BindApplication {
     pub(crate) package_name: String,
+    /// `ApplicationInfo` keeps the default one, also in another process.
+    pub(crate) process_name: String,
     pub(crate) info: ApplicationInfo,
     /// In the order the process installs and publishes them.
     pub(crate) providers: Vec<ProviderInfo>,
@@ -124,7 +126,7 @@ impl BindApplication {
         let mut offsets = Vec::new();
         writer
             .interface(DESCRIPTOR)
-            .string(&self.package_name)
+            .string(&self.process_name)
             .i32(1);
         self.info.write_to(&mut writer);
         // No sandbox client.
@@ -133,7 +135,7 @@ impl BindApplication {
             let component = &provider.component;
             if component.application != self.info
                 || component.item.package_name != self.info.item.package_name
-                || component.process_name != self.info.process_name
+                || component.process_name.as_ref() != Some(&self.process_name)
                 || component.exported
                 || !component.enabled
                 || component.item.name.is_none()

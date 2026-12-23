@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.example.processes">
+    <application android:name=".ProcessesApplication" android:label="Processes Probe"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <activity android:name=".ProcessesActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <service android:name=".RemoteService" android:process=":remote" android:exported="false" />
+        <receiver android:name=".RemoteReceiver" android:process=":remote" android:exported="false" />
+        <provider android:name=".RemoteProvider" android:process=":remote"
+            android:authorities="org.example.processes.remote" android:exported="false" />
+    </application>
+</manifest>

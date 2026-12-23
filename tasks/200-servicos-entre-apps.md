@@ -18,7 +18,7 @@ Com dois apps próprios de teste, assinados com chaves diferentes:
 - [ ] Um consumidor que sai ou cancela não afeta o outro. O provedor encerra após o último.
 - [ ] A morte do provedor chega como `onServiceDisconnected`, e a nova ligação funciona.
 - [ ] `ContentProvider` exportado de outro app responde, com concessão de URI revogável.
-- [ ] Serviço declarado em outro processo do mesmo app funciona.
+- [x] Serviço declarado em outro processo do mesmo app funciona.
 - [ ] Dados, permissões e armazenamento continuam separados, com controles negativos.
 - [ ] App que não usa o recurso abre sem processo nem custo adicional, medido antes e depois.
 - [ ] Settings e CLI mostram os apps em execução a pedido de outro.
@@ -46,5 +46,15 @@ Proposta no [ADR 105](../docs/decisions/decisoes.md#adr-105--serviço-entre-apps
 | 5. Autorização | `activity/authority/services` | Exportado, permissão e assinatura, no provedor |
 | 6. Provedor de conteúdo | `authority/provider`, `grants` | Consulta e concessão revogável |
 | 7. Administração | CLI e Settings | Apps em execução a pedido de outro |
+
+**Parte 1, 23/12/2026.** Concluída em `package/visibility.rs`.
+
+**Parte 2, 23/12/2026.** Concluída. `authority/companions.rs` abre o processo quando um serviço ou um aviso precisa dele, guarda os pedidos até ele ficar pronto e reinicia o serviço depois da morte com a espera do Android. App sem `android:process` não abre canal nem processo a mais.
+
+- Prova: [processes-probe](../tests/fixtures/processes-probe/), mesmo APK (SHA-256 7632322463ea…) no [Android 15](evidencias/200/processes-probe-android.txt) e no [Aether](evidencias/200/processes-probe-aether.txt). As 20 linhas são as mesmas. Muda só a ordem entre aviso e início do serviço, que o Android não garante. Cobre ligação, dados compartilhados, `RunningAppProcessInfo`, morte por sinal 9, reinício e encerramento.
+- Suíte: 1254 aprovados, 0 falhas, 20 ignorados. Clippy sem avisos.
+- Admissão: processo privado (`:nome`) entra. Processo global continua recusado, porque pode ser compartilhado com outro app.
+- Limites: atividade em outro processo, provedor próprio publicado em outro processo e armazenamento liberado com o app aberto, que só chega ao primeiro processo.
+- VLC passa desta trava e para na seguinte, o provedor exportado `TVSearchProvider` com `path-permission`, que é a parte 6.
 
 As partes 1 e 2 não dependem da ponte. Nenhuma parte lê outro app se o manifesto não pedir.

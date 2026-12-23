@@ -56,6 +56,15 @@ pub(crate) fn binding_providers(
     manifest: &Manifest,
     app: &ApplicationInfo,
 ) -> io::Result<Vec<ProviderInfo>> {
+    process_providers(manifest, app, app.process_name.as_deref())
+}
+
+/// The same for one of the processes of the app.
+pub(crate) fn process_providers(
+    manifest: &Manifest,
+    app: &ApplicationInfo,
+    process: Option<&str>,
+) -> io::Result<Vec<ProviderInfo>> {
     use crate::android::binder::bundle::java_hash;
     let mut providers = declarations(manifest)?
         .iter()
@@ -77,6 +86,7 @@ pub(crate) fn binding_providers(
             return Err(unsupported("repeated provider class or authority"));
         }
     }
+    providers.retain(|provider| provider.component.process_name.as_deref() == process);
     // ComponentResolverBase.queryProviders walks an ArrayMap keyed by
     // ComponentName from its last entry. initOrder is refused by the
     // profile, so sProviderInitOrderSorter keeps that order.
@@ -124,8 +134,10 @@ fn project(
     let grant_uri_permissions = provider.bool(false, GRANT_URI_PERMISSIONS)?;
     let enabled = provider.bool(true, ENABLED)?;
     let states = provider.value(ENABLED).is_some();
+    let placed = provider.value(PROCESS).is_some();
     if declaration.other_children
-        || provider.attributes.len() != 3 + usize::from(grants) + usize::from(states)
+        || provider.attributes.len()
+            != 3 + usize::from(grants) + usize::from(states) + usize::from(placed)
         || provider.value(EXPORTED).is_none()
         || provider.bool(true, EXPORTED)?
         || name.is_none()
@@ -161,7 +173,7 @@ fn project(
                 metadata,
                 ..Default::default()
             },
-            process_name: app.process_name.clone(),
+            process_name: component_process(manifest, &app, &provider)?,
             attribution_tags: Some(Vec::new()),
             enabled,
             application: app,

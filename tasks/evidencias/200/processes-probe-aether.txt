@@ -1,0 +1,20 @@
+org.example.processes application
+org.example.processes bound=true
+remote provider
+remote application
+remote bind
+remote create
+org.example.processes connected other=true caller=true uid=true data=kept listed=true again=false
+remote receiver sent
+remote start started
+org.example.processes disconnected
+remote provider
+remote application
+remote create
+remote bind
+remote start null
+org.example.processes connected other=true caller=true uid=true data=kept listed=true again=true
+remote unbind
+org.example.processes stopped=true
+remote destroy
+org.example.processes done

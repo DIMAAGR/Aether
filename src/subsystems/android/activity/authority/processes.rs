@@ -1,5 +1,5 @@
 //! What `ActivityManager` tells an app about the device memory and about its
-//! own process. An app sees no other process, as in r1 since API 22.
+//! own processes. It sees none of another app, as in r1 since API 22.
 use super::*;
 use crate::platforms::memory_pressure::{HostMemory, PressureLevel};
 
@@ -12,7 +12,9 @@ const VISIBLE_APP: i64 = 0x05a0_0000;
 const FOREGROUND_APP: i64 = 0x0480_0000;
 
 const IMPORTANCE_FOREGROUND: i32 = 100;
+const IMPORTANCE_SERVICE: i32 = 300;
 const PROCESS_STATE_TOP: i32 = 2;
+const PROCESS_STATE_SERVICE: i32 = 10;
 
 pub(super) fn answers(code: u32) -> bool {
     matches!(code, GET_MEMORY_INFO | GET_RUNNING_APP_PROCESSES)
@@ -47,27 +49,36 @@ impl<A: App> ActivityAuthority<'_, A> {
             return Ok(());
         }
         let bind = &self.start.bind;
-        let name = bind.info.process_name.as_ref();
-        reply
-            .i32(1)
-            .i32(1)
-            .string(name.unwrap_or(&bind.package_name));
-        reply.i32(self.start.pid as i32).i32(self.start.uid as i32);
-        reply.i32(1).string(&bind.package_name);
-        reply
-            .i32(-1) // no package dependencies
-            .i32(0) // flags
-            .i32(0) // last trim level
-            .i32(IMPORTANCE_FOREGROUND)
-            .i32(0) // LRU position, for background processes
-            .i32(0)
-            .i32(0); // no other process keeps it important
-        reply.i32(-1); // ComponentName.writeToParcel(null)
-        reply
-            .i32(0)
-            .i32(PROCESS_STATE_TOP)
-            .i32(1) // focused
-            .i64(0);
+        let own = (bind.process_name.as_str(), self.start.pid);
+        let processes: Vec<_> = std::iter::once(own)
+            .chain(self.companions.processes())
+            .collect();
+        reply.i32(processes.len() as i32);
+        for (name, pid) in processes {
+            let main = pid == self.start.pid;
+            let (importance, state) = if main {
+                (IMPORTANCE_FOREGROUND, PROCESS_STATE_TOP)
+            } else {
+                (IMPORTANCE_SERVICE, PROCESS_STATE_SERVICE)
+            };
+            reply.i32(1).string(name);
+            reply.i32(pid as i32).i32(self.start.uid as i32);
+            reply.i32(1).string(&bind.package_name);
+            reply
+                .i32(-1) // no package dependencies
+                .i32(0) // flags
+                .i32(0) // last trim level
+                .i32(importance)
+                .i32(0) // LRU position, for background processes
+                .i32(0)
+                .i32(0); // no other process keeps it important
+            reply.i32(-1); // ComponentName.writeToParcel(null)
+            reply
+                .i32(0)
+                .i32(state)
+                .i32(i32::from(main)) // focused
+                .i64(0);
+        }
         Ok(())
     }
 }
