@@ -1579,3 +1579,21 @@ Consequências: uma futura exportação do container precisa excluir o registro 
 **Consequências.** O DMG tem cerca de 528 MB. Um arquivo novo lido pelo runtime precisa entrar na base, e a falta só aparece ao abrir um app pelo pacote. A distribuição pública depende da conferência de licença por insumo.
 
 **Revisão.** Rever se algum insumo não puder ser redistribuído ou se a atualização completa pesar demais.
+
+## ADR 104 — Provedor dos serviços Google
+
+**Estado: proposta em 23/12/2026, aguarda decisão do mantenedor.** Origem na [AET-187](../../tasks/187-ecossistema-google.md), com fontes no [levantamento](../research/ecossistema-google.md).
+
+**Necessidade.** Apps que usam o Google Play Services falam com um app separado e conferem a assinatura dele.
+
+**Decisão proposta.** Aceitar os componentes originais do Google como provedor opcional, trazidos pelo usuário, verificados e executados como apps comuns, sem privilégio. Implementar em Rust apenas contratos do próprio Android. O Aether não distribui componentes do Google e não altera assinatura, identidade nem veredito de integridade.
+
+| Alternativa | Motivo |
+| --- | --- |
+| microG | Exige informar aos apps a assinatura do Google, o que o pedido da campanha proíbe |
+| Reescrever o Play Services em Rust | Teria o mesmo problema de assinatura e a maior manutenção |
+| Não oferecer provedor | Continua sendo o padrão. Apps que exigem o Google seguem incompatíveis |
+
+**Consequências.** Depende de serviços entre apps ([AET-200](../../tasks/200-servicos-entre-apps.md)). A memória no Mac de 8 GB precisa ser medida. Apps que exigem aparelho certificado continuam incompatíveis.
+
+**Revisão.** Rever se os termos do Google impedirem esse uso, se a memória inviabilizar ou se o mantenedor mudar o limite sobre assinatura.

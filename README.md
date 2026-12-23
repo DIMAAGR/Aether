@@ -274,9 +274,9 @@ Percentages show the share of tracked roadmap tasks completed. They measure the 
 
 | Total | Completed | In progress | Investigating | Planned | Conditional | Blocked | Deferred |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 197 | 80 | 50 | 5 | 25 | 30 | 0 | 7 |
+| 199 | 80 | 50 | 5 | 27 | 30 | 0 | 7 |
 
-Overall `████████░░░░░░░░░░░░` 41% (80/197)
+Overall `████████░░░░░░░░░░░░` 40% (80/199)
 
 [GitHub Issues](https://github.com/DIMAAGR/Aether/issues) · [GitHub Projects](https://github.com/users/DIMAAGR/projects/1) · [Contributing](CONTRIBUTING.md)
 
@@ -290,7 +290,7 @@ Overall `████████░░░░░░░░░░░░` 41% (80/1
 | M05 · Android Application Lifecycle | `████████████████████` 100% (12/12) |
 | M06 · Graphical Application | `████████████████████` 100% (5/5) |
 | M07 · Instalação e navegação local | `██████░░░░░░░░░░░░░░` 29% (10/34) |
-| M07.5 · Ecossistema Google | `░░░░░░░░░░░░░░░░░░░░` 0% (0/2) |
+| M07.5 · Ecossistema Google | `░░░░░░░░░░░░░░░░░░░░` 0% (0/4) |
 | M08 · Áudio e reprodução | `░░░░░░░░░░░░░░░░░░░░` 0% (0/9) |
 | M09 · Arquivos e documentos | `░░░░░░░░░░░░░░░░░░░░` 0% (0/10) |
 | M10 · Edição e produtividade | `░░░░░░░░░░░░░░░░░░░░` 0% (0/10) |
@@ -302,7 +302,7 @@ Overall `████████░░░░░░░░░░░░` 41% (80/1
 | M16 · Web e integração final | `░░░░░░░░░░░░░░░░░░░░` 0% (0/6) |
 | Android Runtime | `█████████████░░░░░░░` 67% (20/30) |
 | Architecture | `███████████░░░░░░░░░` 55% (11/20) |
-| Compatibility | `███████████░░░░░░░░░` 53% (29/55) |
+| Compatibility | `██████████░░░░░░░░░░` 51% (29/57) |
 | Desktop Integration | `█████░░░░░░░░░░░░░░░` 25% (5/20) |
 | Developer Tools | `░░░░░░░░░░░░░░░░░░░░` 0% (0/25) |
 | Performance | `████░░░░░░░░░░░░░░░░` 19% (6/32) |
@@ -375,7 +375,7 @@ Overall `████████░░░░░░░░░░░░` 41% (80/1
 </details>
 
 <details>
-<summary>Compatibility · 55 tasks</summary>
+<summary>Compatibility · 57 tasks</summary>
 
 | AET | Scope | Status |
 | --- | --- | --- |
@@ -434,6 +434,8 @@ Overall `████████░░░░░░░░░░░░` 41% (80/1
 | [AET-197](tasks/197-janela-que-cresce.md) · [#200](https://github.com/DIMAAGR/Aether/issues/200) | Give apps more room when the window grows | Planned |
 | [AET-198](tasks/198-pastas-do-mac.md) · [#201](https://github.com/DIMAAGR/Aether/issues/201) | Show Mac folders inside the shared app storage | Planned |
 | [AET-199](tasks/199-menu-em-tela-cheia.md) · [#202](https://github.com/DIMAAGR/Aether/issues/202) | Keep Fossify Notes open when its menu opens in full screen | Planned |
+| [AET-200](tasks/200-servicos-entre-apps.md) | Let apps use services and providers of other installed apps | Planned |
+| [AET-201](tasks/201-contas-locais.md) | Support Android accounts from an installed authenticator | Planned |
 
 </details>
 

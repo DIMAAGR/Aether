@@ -6,7 +6,9 @@
 
 ## Início
 
-A investigação não começou. Nada desta campanha entra no M07 nem reduz os critérios dele. O marco próprio é o M07.5. O que couber melhor nos marcos M08 a M16 se decide na fase 2.
+**23/12/2026.** Primeira parte do [levantamento](../docs/research/ecossistema-google.md) pronta, adiantada enquanto as provas do M07 esperavam a tela do Mac. Escolha do provedor proposta no [ADR 104](../docs/decisions/decisoes.md#adr-104--provedor-dos-serviços-google), sem decisão. Tarefas que não dependem dela: [AET-200](200-servicos-entre-apps.md) e [AET-201](201-contas-locais.md). A implementação não começou.
+
+Nada desta campanha entra no M07 nem reduz os critérios dele. O marco próprio é o M07.5. O que couber melhor nos marcos M08 a M16 se decide na fase 2.
 
 Ordem ao iniciar:
 

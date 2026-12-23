@@ -195,3 +195,5 @@
 197	Give apps more room when the window grows
 198	Show Mac folders inside the shared app storage
 199	Keep Fossify Notes open when its menu opens in full screen
+200	Let apps use services and providers of other installed apps
+201	Support Android accounts from an installed authenticator
