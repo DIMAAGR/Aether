@@ -10,7 +10,7 @@ use crate::android::{
     permissions::{
         PERMISSION_DENIED, PERMISSION_GRANTED,
         decisions::{Decision, Decisions},
-        requests::Prompt,
+        requests::{ALL_FILES, Prompt},
     },
 };
 use std::collections::VecDeque;
@@ -45,6 +45,9 @@ pub(crate) struct UserChoices {
     pub(crate) name: String,
     pub(crate) store: Option<ChoiceStore>,
 }
+
+/// Opens the whole shared storage to the process of the app.
+pub(crate) type OpenStorage = Option<Box<dyn FnMut() -> io::Result<()> + Send>>;
 
 struct Request {
     token: Token,
@@ -235,12 +238,59 @@ impl<A: App> ActivityAuthority<'_, A> {
         let Some(store) = &self.start.user_choices.store else {
             return;
         };
-        let applied = (store.load)()
-            .and_then(|choices| self.start.permissions.apply(self.start.uid, &choices));
+        let uid = self.start.uid;
+        let applied = (store.load)().and_then(|choices| {
+            self.start.permissions.apply(uid, &choices)?;
+            Ok(choices.get(ALL_FILES) == Some(Decision::Allow))
+        });
+        if matches!(applied, Ok(true)) && self.start.permissions.may_open_all_files(uid) {
+            self.open_all_files();
+        }
         if let Err(error) = applied {
             eprintln!("activity-authority: permission choices kept as they were: {error}");
             self.start.user_choices.store = None;
         }
+    }
+
+    /// r1 gives the access to a running app, and ends it to take it away.
+    fn open_all_files(&mut self) {
+        let Some(open) = &mut self.start.open_storage else {
+            return;
+        };
+        match open() {
+            Ok(()) => {
+                self.start.permissions.open_all_files(self.start.uid);
+                if let Some(facades) = &mut self.facades {
+                    facades.allow_all_files();
+                }
+            }
+            Err(error) => {
+                eprintln!("activity-authority: all files wait for the next launch: {error}");
+                self.start.open_storage = None;
+            }
+        }
+    }
+
+    pub(super) fn refresh_all_files(&mut self) {
+        if self.start.permissions.may_open_all_files(self.start.uid) {
+            self.refresh_choices();
+        }
+    }
+
+    /// The user is back from Aether Settings. r1 stopped the Activity
+    /// meanwhile: it hears `onResume` again, after the result it waits for.
+    pub(super) fn settings_left(&mut self) -> io::Result<()> {
+        let (token, wanted) = self.away.take().ok_or(io::ErrorKind::InvalidData)?;
+        self.refresh_choices();
+        let told = match wanted {
+            // The settings of r1 end without a result.
+            Some(request) => self.deliver(token, request, 0, None),
+            None if self.state == State::Resumed && self.token() == token => {
+                self.schedule(&[Item::NoResults { token }])
+            }
+            None => Ok(()),
+        };
+        told.map_err(|_| io::Error::other("return from the settings"))
     }
 
     /// Read the record again only for an answer it could change.

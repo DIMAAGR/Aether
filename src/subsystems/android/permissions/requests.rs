@@ -8,7 +8,7 @@ pub(super) const S: i32 = 31;
 pub(super) const T: i32 = 33;
 const U: i32 = 34;
 pub(super) const EXACT_ALARM: &str = "android.permission.SCHEDULE_EXACT_ALARM";
-pub(super) const ALL_FILES: &str = "android.permission.MANAGE_EXTERNAL_STORAGE";
+pub(crate) const ALL_FILES: &str = "android.permission.MANAGE_EXTERNAL_STORAGE";
 const COARSE: &str = "android.permission.ACCESS_COARSE_LOCATION";
 const FINE: &str = "android.permission.ACCESS_FINE_LOCATION";
 
@@ -235,10 +235,22 @@ impl Permissions {
         self.apps.get(&app_id)?.exact_alarms
     }
 
-    /// `Environment.isExternalStorageManager`, as the session began. The
-    /// sandbox of the process is fixed then, so a later choice waits.
+    /// `Environment.isExternalStorageManager`.
     pub(crate) fn all_files(&self, app_id: u32) -> bool {
         (self.apps.get(&app_id)).is_some_and(|app| app.all_files == Some(Some(true)))
+    }
+
+    /// Whether the app asks for all files and does not have them.
+    pub(crate) fn may_open_all_files(&self, app_id: u32) -> bool {
+        (self.apps.get(&app_id)).is_some_and(|app| app.all_files == Some(Some(false)))
+    }
+
+    /// The user allowed it with the app open, and the process already reaches
+    /// the storage.
+    pub(crate) fn open_all_files(&mut self, app_id: u32) {
+        if let Some(all) = (self.apps.get_mut(&app_id)).and_then(|app| app.all_files.as_mut()) {
+            *all = Some(true);
+        }
     }
 
     /// Take the choices recorded so far, among the runtime permissions the

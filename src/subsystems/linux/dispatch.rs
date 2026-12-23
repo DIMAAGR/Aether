@@ -1,4 +1,5 @@
 use super::clock::{clock_gettime, gettimeofday, nanosleep};
+use super::descriptors::Change;
 use super::file_syscalls::{
     available, faccessat, fstat, fstatat, fstatfs, openat, read, readlinkat,
     readonly_system_directory, statfs,
@@ -232,8 +233,10 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
             .unwrap_or_else(|e| e.into_inner())
             .chown_private(args[0] as i32, args[1] as u32, args[2] as u32),
         35 => super::file_syscalls::private_unlink(args),
-        36 => super::file_syscalls::new_link(args[2] as usize, args[1] as i32),
-        37 => super::file_syscalls::new_link(args[3] as usize, args[2] as i32),
+        36 => {
+            super::file_syscalls::new_link(args[2] as usize, args[1] as i32, Change::SymbolicLink)
+        }
+        37 => super::file_syscalls::new_link(args[3] as usize, args[2] as i32, Change::HardLink),
         38 => super::file_syscalls::private_rename(args, 0),
         276 => super::file_syscalls::private_rename(args, args[4] as u32),
         34 => readonly_system_directory(args, true),
@@ -441,7 +444,9 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
             let uid = FILES.lock().unwrap_or_else(|e| e.into_inner()).guest_uid();
             super::signals::kill(args, uid % 100_000 >= 10_000)
         }
-        174 | 175 => {
+        // getuid, geteuid, getgid and getegid: the primary group of an app and
+        // of the system is its uid.
+        174..=177 => {
             let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
             Ok(i64::from(files.guest_uid()))
         }

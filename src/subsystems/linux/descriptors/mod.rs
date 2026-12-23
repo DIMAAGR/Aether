@@ -8,8 +8,10 @@ mod exports;
 mod package_state;
 mod private_directory;
 mod protected;
+mod unowned;
 mod volume;
 pub(super) use directory::getdents;
+pub(super) use unowned::Change;
 pub(super) use volume::Status as VolumeStatus;
 
 use std::collections::BTreeMap;

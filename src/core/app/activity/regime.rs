@@ -301,11 +301,16 @@ pub(super) fn quickcore(
         .map_err(|e| io::Error::new(e.kind(), format!("quickcore · permissões do pacote: {e}")))?;
     let (choices, user_choices) = choices;
     let allowed = permissions.apply(uid, &choices)?;
-    let storage = container
+    let asks_all_files = permissions.may_open_all_files(uid);
+    let mut storage = container
         .then(|| {
             let root = super::visual::shared_storage(app.package())?;
             let all_files = permissions.all_files(uid);
-            io::Result::Ok(super::app_worker::SharedStorage { root, all_files })
+            io::Result::Ok(super::app_worker::SharedStorage {
+                root,
+                all_files,
+                later: None,
+            })
         })
         .transpose()
         .map_err(|e| io::Error::new(e.kind(), format!("armazenamento compartilhado: {e}")))?;
@@ -395,6 +400,10 @@ pub(super) fn quickcore(
     let mut launch = super::app_worker::DirectLaunch::new(initial, code, lease, owner, data)?;
     launch.languages = Some(languages);
     launch.user_choices = user_choices;
+    launch.open_storage = (storage.as_mut())
+        .filter(|storage| !storage.all_files && asks_all_files)
+        .map(super::app_worker::SharedStorage::opener)
+        .transpose()?;
     launch.storage = storage;
     launch.documents = super::app_documents::prepare(lease, store, owner, app)?;
     launch.record = hold.record();

@@ -21,7 +21,7 @@ O contrato sem evidência era o armazenamento compartilhado, pedido por Markor, 
 | Campo | Valor |
 | --- | --- |
 | Pacote e versão | `org.example.storage` 1.0 (1), SDK mínimo e alvo 35 |
-| APK antes da assinatura | SHA-256 `43fa231a6b9d0cc95d3c4495b14cb5a2855f744df42f0400f162055ed7d2493f` |
+| APK antes da assinatura | SHA-256 `7b294ec5b8494104ac8674d524bb12c3e2493a7049e213ac332f8ee7c5c1d85e` |
 | ABI | Só DEX, sem código nativo |
 | Dependências | Framework público do Android 15. Build Tools 36.1.0 e `javac --release 11` |
 | Permissão | `MANAGE_EXTERNAL_STORAGE` |

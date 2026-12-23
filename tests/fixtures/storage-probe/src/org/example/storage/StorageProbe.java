@@ -269,6 +269,7 @@ public final class StorageProbe extends Application {
             return !sockets.isAlive();
         });
         new MediaSteps(this).run();
+        ForeignSteps.run(getFilesDir());
         step("end", () -> "done");
     }
 }

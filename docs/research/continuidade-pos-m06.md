@@ -16,6 +16,8 @@ Valem para o agente principal e os subagentes, também depois de compactação. 
 
 ## Retomada dos aplicativos · 23 dez. 2026
 
+**File Manager sem o acesso (23/12/2026).** Corrigido na [AET-188](../../tasks/188-armazenamento-compartilhado.md#permissão-pedida-pelo-app-e-pasta-sem-dono--23122026). Falta o clique físico no app instalado. O espelho das pastas do Mac está planejado na [AET-198](../../tasks/198-pastas-do-mac.md) e espera a decisão do mantenedor.
+
 **Último ponto.** Catorze de 14 em Perfect. Tabelas na [AET-154](../../tasks/154-catalogo-de-compatibilidade.md#selos-no-quickcore).
 
 **Para retomar.** AET-043, 062, 070, 118 e 172 com os critérios demonstrados em 23/12. Continuam abertas: AET-142 (só a escala 2×), AET-137 (clique físico), AET-149 (matriz da AET-148), AET-185 (nome, ícone, permitir e negar com o launcher real) e AET-079 (conferir nome e ícone no Dock). AET-183 e AET-192 só esperam a M00. O toque no aviso travava a janela do Fossify Clock, corrigido na [AET-192](../../tasks/192-reabrir-telas-da-tarefa.md#tela-que-termina-sem-desenhar--23122026). Redimensionar sem parar também travava, corrigido na [AET-172](../../tasks/172-navegacao-local.md#redimensionar-sem-travar-nem-piscar--23122026). Depois, a M00 e a regressão integral.

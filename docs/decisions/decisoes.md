@@ -1458,9 +1458,9 @@ Consequências: uma futura exportação do container precisa excluir o registro 
 | Documentos, Imagens e Downloads do Mac | Um app Android com o acesso leria os arquivos pessoais do usuário. Pode voltar como escolha por pasta |
 | Só o seletor de arquivos do Mac | Já existe e continua. Não atende apps que percorrem pastas por caminho |
 
-**Consequências.** Os arquivos sobrevivem à desinstalação do app, como no Android. A concessão vale ao reabrir. O usuário leva arquivos à pasta pelo Finder.
+**Consequências.** Os arquivos sobrevivem à desinstalação do app, como no Android. A concessão vale com o app aberto, pelo [ADR 102](#adr-102--acesso-a-todos-os-arquivos-com-o-app-aberto). O usuário leva arquivos à pasta pelo Finder.
 
-**Revisão.** Rever com vários usuários Android, provedor de mídia ou pastas do Mac escolhidas pelo usuário.
+**Revisão.** Rever com vários usuários Android, provedor de mídia ou pastas do Mac escolhidas pelo usuário. Esta última foi pedida pelo mantenedor em 23/12/2026 e está na [AET-198](../../tasks/198-pastas-do-mac.md).
 
 ## ADR 098 — Consultas de apps no SQLite do macOS
 
@@ -1544,3 +1544,21 @@ Consequências: uma futura exportação do container precisa excluir o registro 
 **Consequências.** Editar a cópia no Mac não altera o arquivo do app.
 
 **Revisão.** Rever quando um app do Aether puder abrir outro, que passa a vir primeiro.
+
+## ADR 102 — Acesso a todos os arquivos com o app aberto
+
+**Estado: proposta em 23/12/2026, aguarda revisão do mantenedor.** Origem na [AET-188](../../tasks/188-armazenamento-compartilhado.md). Muda uma consequência do [ADR 097](#adr-097--armazenamento-compartilhado-em-pasta-do-aether).
+
+**Necessidade.** No Android, o acesso concedido vale para o app que já está aberto. No Aether o sandbox do Mac era fixado na partida, e o app voltava dos ajustes sem acesso.
+
+**Decisão proposta.** O perfil do app que pede o acesso prevê a pasta compartilhada com uma extensão de sandbox de classe própria. A regra sozinha não abre nada. Quando a escolha gravada muda para permitir, a autoridade emite o token do macOS para essa pasta e o entrega ao processo por um canal privado, antes de responder ao app. Retirar o acesso continua valendo na próxima abertura.
+
+| Alternativa | Motivo |
+| --- | --- |
+| Reabrir o app | O usuário perde o que estava fazendo |
+| Abrir a pasta no perfil e negar só no convidado | Deixa de haver a segunda barreira no Mac |
+| Passar cada arquivo por descritor | Um pedido ao Core por abertura, listagem e troca de nome |
+
+**Consequências.** `sandbox_extension_issue_file` e `sandbox_extension_consume` não são API pública. O mesmo vale para a linguagem do perfil ([ADR 079](#adr-079--confinamento-do-worker-hospedado-antes-de-apks-de-terceiros)). As pastas privadas de outros apps são negadas depois da regra e continuam fechadas. Testado: sem token, token alterado, token de outra pasta e tentativa de emissão pelo próprio app.
+
+**Revisão.** Rever se uma versão do macOS recusar a extensão. Nesse caso o acesso volta a valer na abertura seguinte, sem enganar o app.

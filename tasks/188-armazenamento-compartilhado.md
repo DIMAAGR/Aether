@@ -133,8 +133,8 @@ O mesmo [APK](../tests/fixtures/storage-probe/src/org/example/storage/StoragePro
 
 | Modo | Linhas iguais | Diferentes |
 | --- | ---: | ---: |
-| Com o acesso | 66 | 6 |
-| Sem o acesso | 45 | 27 |
+| Com o acesso | 92 | 11 |
+| Sem o acesso | 71 | 32 |
 
 Refeito em 23/12/2026 com uma seção de mídia de 13 linhas, da [AET-193](193-provedor-de-midia.md). Sem o acesso, dez das linhas diferentes são dela, porque o app não consegue criar a foto ([AET-195](195-gravar-em-pastas-publicas.md)).
 
@@ -162,3 +162,23 @@ Refeito em 23/12/2026 com uma seção de mídia de 13 linhas, da [AET-193](193-p
 Markor, Gallery e File Manager foram reabertos com a tela bloqueada e não tiveram erro fatal. Isso ainda não os aprova.
 
 Suíte: 1194 aprovados, 0 falhas e 19 ignorados (`run-20261222-202513.dXj9qdnv`).
+
+## Permissão pedida pelo app e pasta sem dono · 23/12/2026
+
+Relatado pelo mantenedor com o File Manager instalado: o OK do pedido de acesso não levou a lugar nenhum, e criar uma pasta sem o acesso derrubou o app.
+
+| Defeito | Causa | Correção |
+| --- | --- | --- |
+| Criar pasta derrubava o app | Sem o acesso, o app tenta `/pasta`, na raiz. O Aether encerrava em toda mudança de caminho sem dono | `descriptors/unowned.rs` responde o erro do Android: só leitura, acesso negado ou inexistente |
+| `Os.getgid` derrubava o app | Chamada sem resposta | O grupo principal é o do app |
+| `Os.chown` nos próprios arquivos derrubava o app | Só o SystemServer era atendido | Aceita o dono que o arquivo já tem e nega os outros |
+| O app recebia a resposta dos ajustes na hora e desistia | O r1 só responde quando o usuário volta | A resposta espera a janela do app voltar à frente, com `onPause` e `onResume` |
+| O acesso só valia ao reabrir | Sandbox fixado na partida | [ADR 102](../docs/decisions/decisoes.md#adr-102--acesso-a-todos-os-arquivos-com-o-app-aberto) |
+
+O clique vale agora 10 s para abrir os ajustes, e a janela registra o motivo quando recusa. A causa exata do OK sem efeito no Mac do mantenedor não ficou registrada: o app instalado não guardava esse log. Falta repetir com o clique físico.
+
+**Storage Probe.** Ganhou 31 linhas: 27 caminhos sem dono, com 13 operações cada, e identidade. No Aether, 5 diferem do Android: `/system/build.prop`, que o app não vê, `/storage`, `/storage/emulated`, `/cache` e o diretório corrente, que não é a raiz. Todas respondem erro e o app segue.
+
+**Percurso.** File Manager aberto sem o acesso, OK, acesso permitido pela CLI com o app aberto, volta à janela, pastas na tela e pasta nova criada. Sem permitir, o app fecha sozinho, como o código dele manda. Quinze roteiros de 14 apps repetidos sem erro fatal. Suíte: 1245 aprovados, 0 falhas e 20 ignorados (`run-20261223-110331.omreEf2c`).
+
+- [ ] Repetir com o clique físico no app instalado.

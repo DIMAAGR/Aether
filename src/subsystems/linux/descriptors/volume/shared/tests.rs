@@ -51,8 +51,7 @@ impl Storage {
         table
             .attach_shared_storage(
                 open("s"),
-                PACKAGE,
-                everything,
+                access(everything),
                 [7; 120],
                 // The policy lets an app create at its own level only.
                 Box::new(move |label, _| {
@@ -65,6 +64,14 @@ impl Storage {
             )
             .unwrap();
         table
+    }
+}
+
+fn access(everything: bool) -> Access {
+    Access {
+        package: PACKAGE.into(),
+        everything: Cell::new(everything),
+        later: None,
     }
 }
 
@@ -240,9 +247,9 @@ fn the_policy_of_the_process_still_decides() {
     // One storage per process, and only beside the volume of an app.
     let root = || File::open(storage.0.join("s")).unwrap();
     let policy = || -> Policy { Box::new(|_, _| Ok(u32::MAX)) };
-    let twice = table.attach_shared_storage(root(), PACKAGE, true, [0; 120], policy());
+    let twice = table.attach_shared_storage(root(), access(true), [0; 120], policy());
     assert!(twice.is_err());
-    let alone = Descriptors::new().attach_shared_storage(root(), PACKAGE, true, [0; 120], policy());
+    let alone = Descriptors::new().attach_shared_storage(root(), access(true), [0; 120], policy());
     assert!(alone.is_err());
 }
 

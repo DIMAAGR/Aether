@@ -1,6 +1,6 @@
 use super::{
     FILES, PAGE_SIZE, Pending, SPACE,
-    descriptors::{CharacterDevice, FileResource, VolumeStatus},
+    descriptors::{Change, CharacterDevice, FileResource, VolumeStatus},
     procfs,
 };
 use crate::platforms::{
@@ -84,9 +84,19 @@ pub(super) fn app_attributes(number: u64, args: [u64; 6]) -> Result<i64, Pending
         }
         with_path(args[0] as usize, -100, |path| {
             let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
-            let label = files
-                .volume_label(path)?
-                .ok_or(Pending("xattr fora do volume do app"))?;
+            let label = match files.volume_label(path)? {
+                Some(label) => label,
+                None => {
+                    let errno = files.unowned_change(path, Change::Attributes);
+                    return match errno {
+                        // Absent, or a change of what the app does not own.
+                        Some(errno) if matches!(number, 5..=7 | 14..=16) || errno == -2 => {
+                            Ok(errno)
+                        }
+                        _ => Err(Pending("xattr fora do volume do app")),
+                    };
+                }
+            };
             drop(files);
             answer(label, name)
         })
@@ -237,10 +247,13 @@ pub(super) fn utimensat(args: [u64; 6]) -> Result<i64, Pending> {
             .ok_or(Pending("futimens fora do volume de dados"));
     }
     with_path(args[1] as usize, -100, |path| {
-        FILES
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .volume_set_times(path, times)
+        let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+        if files.volume_status(path)?.is_none()
+            && let Some(errno) = files.unowned_change(path, Change::Attributes)
+        {
+            return Ok(errno);
+        }
+        files.volume_set_times(path, times)
     })
 }
 
@@ -295,6 +308,17 @@ pub(super) fn system_file_owner(args: [u64; 6]) -> Result<i64, Pending> {
     const PACKAGE_INFO: u32 = 1032;
     const UNCHANGED: u32 = u32::MAX;
     let (uid, gid, flags) = (args[2] as u32, args[3] as u32, args[4]);
+    if flags & !0x100 == 0 {
+        let mut answered = None;
+        let outcome = with_path(args[1] as usize, args[0] as i32, |name| {
+            let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+            answered = files.app_owner(name, uid, gid)?;
+            Ok(answered.unwrap_or_default())
+        })?;
+        if outcome != 0 || answered.is_some() {
+            return Ok(outcome);
+        }
+    }
     if args[0] as i32 != -100
         || flags != 0
         || ![SYSTEM, UNCHANGED].contains(&uid)
@@ -341,6 +365,14 @@ pub(super) fn readonly_system_directory(args: [u64; 6], mkdir: bool) -> Result<i
         };
         if let Some(outcome) = volume {
             return Ok(outcome);
+        }
+        let change = if mkdir {
+            Change::Directory
+        } else {
+            Change::Attributes
+        };
+        if let Some(errno) = files.unowned_change(name, change) {
+            return Ok(errno);
         }
         // Linux walks a relative path from the working directory. A first
         // component that no guest view knows fails there with ENOENT, as for
@@ -424,9 +456,12 @@ pub(super) fn openat(args: [u64; 6]) -> Result<i64, Pending> {
             Some(node) => files.open_proc(node, args[2] as u32),
             None => match files.volume_open(name, args[2] as u32, args[3] as u32) {
                 Ok(Some(outcome)) => Ok(outcome),
-                Ok(None) => files
-                    .private_open(name, args[2] as u32, args[3] as u32)
-                    .unwrap_or_else(|| files.open(name, args[2] as u32)),
+                Ok(None) => match files.unowned_change(name, Change::Open(args[2] as u32)) {
+                    Some(errno) => Ok(errno),
+                    None => files
+                        .private_open(name, args[2] as u32, args[3] as u32)
+                        .unwrap_or_else(|| files.open(name, args[2] as u32)),
+                },
                 Err(pending) => Err(pending),
             },
         };
@@ -864,6 +899,9 @@ pub(super) fn private_unlink(args: [u64; 6]) -> Result<i64, Pending> {
         if let Some(outcome) = files.volume_remove(name, flags != 0)? {
             return Ok(outcome);
         }
+        if let Some(errno) = files.unowned_change(name, Change::Remove) {
+            return Ok(errno);
+        }
         if flags != 0 {
             return Err(Pending("unlinkat: flags fora do perfil"));
         }
@@ -881,11 +919,12 @@ pub(super) fn private_unlink(args: [u64; 6]) -> Result<i64, Pending> {
 }
 
 /// symlinkat and linkat: the volumes hold no links.
-pub(super) fn new_link(name: usize, directory: i32) -> Result<i64, Pending> {
+pub(super) fn new_link(name: usize, directory: i32, change: Change) -> Result<i64, Pending> {
     with_path(name, directory, |name| {
         let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
         files
             .volume_link(name)?
+            .or_else(|| files.unowned_change(name, change))
             .ok_or(Pending("link fora do volume de dados"))
     })
 }
@@ -897,6 +936,9 @@ pub(super) fn private_rename(args: [u64; 6], flags: u32) -> Result<i64, Pending>
     with_path(args[1] as usize, args[0] as i32, |old| {
         with_path(args[3] as usize, args[2] as i32, |new| {
             let mut files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(errno) = files.unowned_rename(old, new)? {
+                return Ok(errno);
+            }
             if let Some(outcome) = files.volume_rename(old, new, flags == 0)? {
                 return Ok(outcome);
             }

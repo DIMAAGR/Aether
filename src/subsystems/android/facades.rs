@@ -105,7 +105,7 @@ const INPUT_NODE: u64 = ACCESSIBILITY_NODE + 6;
 const AUDIO_NODE: u64 = ACCESSIBILITY_NODE + 5;
 pub(crate) const NOTIFICATION_NODE: u64 = ACCESSIBILITY_NODE + 10;
 const CLIPBOARD_NODE: u64 = ACCESSIBILITY_NODE + 9;
-const APP_OPS_NODE: u64 = ACCESSIBILITY_NODE + 11;
+pub(crate) const APP_OPS_NODE: u64 = ACCESSIBILITY_NODE + 11;
 const JOBS_NODE: u64 = ACCESSIBILITY_NODE + 12;
 pub(crate) const ALARM_NODE: u64 = ACCESSIBILITY_NODE + 13;
 const POWER_NODE: u64 = ACCESSIBILITY_NODE + 14;
@@ -517,6 +517,10 @@ impl<'a, A: App> Facades<'a, A> {
     }
 
     /// The user allowed `SCHEDULE_EXACT_ALARM`.
+    pub(crate) fn allow_all_files(&mut self) {
+        self.all_files = true;
+    }
+
     pub(crate) fn allow_exact_alarms(&mut self) {
         self.alarms.exact.granted = true;
     }

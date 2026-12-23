@@ -228,6 +228,7 @@ fn start(conversation: &[Captured]) -> Start {
         languages: None,
         user_choices: UserChoices::default(),
         shared_storage: None,
+        open_storage: None,
         compositor_registered: None,
         settings: Some((info, crate::android::settings::captured_provider())),
         uid: UID,
@@ -2732,6 +2733,92 @@ fn a_visit_waits_for_stop_and_resumes_the_live_instance_without_relaunching_it()
         control(&mut owner, ACTIVITY_DESTROYED, child, &[]);
         assert!(matches!(owner.handoff, handoff::Handoff::Initial));
         assert_eq!(owner.state, State::Resumed);
+    }
+}
+
+/// r1 answers a request to the settings when the user leaves them, and the
+/// access to all files reaches an app that is open.
+#[test]
+fn the_settings_answer_when_the_user_is_back_with_what_was_allowed() {
+    use crate::android::package::permission_decl::test_manifest;
+    use crate::android::permissions::{
+        decisions::{Decision, Decisions},
+        requests::ALL_FILES,
+    };
+    use crate::platforms::window_actions::WindowActions;
+    use std::sync::Mutex;
+    for (wanted, choice, reachable) in [
+        (Some(9), Some(Decision::Allow), true),
+        (None, Some(Decision::Allow), true),
+        (Some(9), Some(Decision::Allow), false),
+        (Some(9), Some(Decision::Deny), true),
+        (Some(9), None, true),
+    ] {
+        let recorder = Recorder::default();
+        let mut owner = ActivityAuthority::new(&recorder, captured_start());
+        let _drain = owner.arm_finish(Duration::from_secs(9)).unwrap();
+        owner.state = State::Resumed;
+        owner.thread = Some(THREAD);
+        let package = owner.start.bind.package_name.clone();
+        let platform = test_manifest("android", 35, &[], &[(ALL_FILES, 0x442)]);
+        let app = test_manifest(&package, 35, &[ALL_FILES], &[]);
+        let mut permissions = Permissions::new(&platform).unwrap();
+        permissions.install(UID, &app, None, || Ok(vec![])).unwrap();
+        permissions.apply(UID, &Decisions::of(&[])).unwrap();
+        owner.start.permissions = permissions;
+        owner.start.user_choices.store = Some(ChoiceStore {
+            load: Box::new(move || {
+                Ok(Decisions::of(
+                    &choice
+                        .map(|d| (ALL_FILES, d))
+                        .into_iter()
+                        .collect::<Vec<_>>(),
+                ))
+            }),
+            save: Box::new(|_, _| panic!("nothing to save")),
+        });
+        let opened = Arc::new(Mutex::new(0));
+        let count = opened.clone();
+        owner.start.open_storage = Some(Box::new(move || {
+            *count.lock().unwrap() += 1;
+            reachable
+                .then_some(())
+                .ok_or(io::ErrorKind::PermissionDenied.into())
+        }));
+        let (mut actions, window) = WindowActions::pair().unwrap();
+        window.send(&[1]).unwrap();
+        assert!(actions.open_settings(&package).unwrap());
+        owner.start.actions = Some(actions);
+        let token = owner.token();
+        owner.away = Some((token, wanted));
+
+        // The user is still there: the app hears nothing and has nothing.
+        owner.event_source().unwrap();
+        assert!(recorder.sent.borrow().is_empty());
+        assert!(!owner.start.permissions.all_files(UID));
+
+        window.send(&[3]).unwrap();
+        owner.event_source().unwrap();
+        let allowed = choice == Some(Decision::Allow);
+        assert_eq!(*opened.lock().unwrap(), u32::from(allowed));
+        assert_eq!(owner.start.permissions.all_files(UID), allowed && reachable);
+        let sent = recorder.sent.borrow();
+        let item = match wanted {
+            Some(request) => Item::Result {
+                token,
+                result: transaction::ActivityResult {
+                    who: None,
+                    request,
+                    code: 0,
+                    data: None,
+                },
+            },
+            None => Item::NoResults { token },
+        };
+        let (expected, _) = transaction::schedule(std::slice::from_ref(&item));
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0].2.bytes, expected);
+        assert!(owner.away.is_none());
     }
 }
 

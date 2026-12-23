@@ -229,10 +229,7 @@ impl<A: App> ActivityAuthority<'_, A> {
                     .map(|actions| actions.open_settings(&self.start.bind.package_name));
                 return Ok(match shown {
                     Some(Ok(true)) => {
-                        if let Some(request) = wanted {
-                            // The settings of r1 end without a result.
-                            self.deliver(token, request, 0, None)?;
-                        }
+                        self.away = Some((token, wanted));
                         0
                     }
                     Some(Ok(false)) => START_ABORTED,

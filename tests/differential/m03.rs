@@ -3082,9 +3082,14 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                             // FUSE_SUPER_MAGIC, over the space of the volume.
                             let mut fuse = data_fs;
                             fuse[..8].copy_from_slice(&0x6573_5546_u64.to_le_bytes());
+                            let later = std::env::var("AETHER_APP_STORAGE_LATER_FD")
+                                .ok()
+                                .map(|fd| inherited_binder_fd(&fd))
+                                .transpose()?;
                             aether::linux::grant_shared_storage(
                                 std::path::Path::new(&storage),
                                 std::env::var_os("AETHER_APP_ALL_FILES").is_some(),
+                                later,
                                 fuse,
                             )
                             .map_err(|e| format!("shared storage: {e}"))?;

@@ -91,9 +91,9 @@ struct UserClick {
     /// holds again, however long the prompt was read.
     mutating func release(at now: CFTimeInterval = CACurrentMediaTime()) { releasedAt = now }
 
-    mutating func consume(at now: CFTimeInterval = CACurrentMediaTime()) -> Bool {
+    mutating func consume(at now: CFTimeInterval = CACurrentMediaTime(), within seconds: Double = 1) -> Bool {
         defer { releasedAt = nil }
-        return releasedAt.map { now - $0 <= 1 } ?? false
+        return releasedAt.map { now - $0 <= seconds } ?? false
     }
 }
 
@@ -624,6 +624,18 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
     /// Files that the last click may still share.
     private var filesDue = 0
     private var toast: NSTextField?
+    /// Aether Settings was opened, and the app waits for the user to be back.
+    private var away = false
+
+    /// The first thing the user does here again tells the authority, whether
+    /// the settings are still open or not.
+    private func settingsLeft() {
+        guard away, !ending, let channel = actionSource, !channel.isCancelled else { return }
+        away = false
+        var answer: UInt8 = 3
+        if send(Int32(channel.handle), &answer, 1, MSG_DONTWAIT) != 1 { channel.cancel() }
+        print("settings left")
+    }
 
     private func observeActions() {
         guard let argument = ProcessInfo.processInfo.environment["AETHER_WINDOW_ACTIONS_FD"],
@@ -699,14 +711,28 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
             return show(URL(fileURLWithPath: parts[2], isDirectory: true), mime: parts[1],
                         choosing: parts[0] == "1", over: view)
         case 12:
-            guard view.click.consume(), let url = URL(string: "aether-settings://app/" + text),
-                  NSWorkspace.shared.urlForApplication(toOpen: url) != nil else { return false }
+            // Its only effect is the page of this app, so a slow app may take
+            // longer to answer the click than for a panel.
+            guard !away, view.click.consume(within: 10) else {
+                print("settings refused without a click")
+                return false
+            }
+            guard let url = URL(string: "aether-settings://app/" + text),
+                  NSWorkspace.shared.urlForApplication(toOpen: url) != nil else {
+                print("settings not installed")
+                return false
+            }
             #if AETHER_APP_SCRIPT || AETHER_COUNTER_CLICKS || AETHER_DRAWABLE_EVIDENCE
             print("settings resolved, automation denied")
-            return true
+            away = true
+            let seconds = ProcessInfo.processInfo.environment["AETHER_AUDIT_SETTINGS_SECONDS"].flatMap(Double.init)
+            DispatchQueue.main.asyncAfter(deadline: .now() + (seconds ?? 0.5)) { [weak self] in self?.settingsLeft() }
             #else
-            return NSWorkspace.shared.open(url)
+            guard NSWorkspace.shared.open(url) else { return false }
+            print("settings opened")
+            away = true
             #endif
+            return true
         case 8, 9:
             guard view.click.consume(), window.attachedSheet == nil, toast == nil,
                   let source = actionSource, !source.isCancelled else { return false }
@@ -1520,6 +1546,9 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
     func windowDidBecomeKey(_ notification: Notification) {
         if let view = window?.contentView { window?.makeFirstResponder(view) }
         print("window focus acquired")
+        #if !(AETHER_APP_SCRIPT || AETHER_COUNTER_CLICKS || AETHER_DRAWABLE_EVIDENCE)
+        settingsLeft()
+        #endif
         requestLayout()
         publishGeometry()
     }

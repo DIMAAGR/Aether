@@ -21,6 +21,7 @@ for f in "$here"/assets/fonts/*.txt "$here"/assets/icons/LICENSE*; do
     [ -f "$f" ] && cp "$f" "$work/Contents/Resources/$(basename "$(dirname "$f")")-$(basename "$f")"
 done
 sed -e "s/@VERSION@/$version/" -e "s/@BUILD@/$build/" "$here/bundle/Info.plist" > "$work/Contents/Info.plist"
+bash "$root/interfaces/compile-icon.sh" "$root/assets/icons/AetherStudio.icon" "$work/Contents"
 plutil -lint -s "$work/Contents/Info.plist"
 codesign --force --sign - --options runtime --identifier dev.aether.studio "$work"
 codesign --verify --strict "$work"

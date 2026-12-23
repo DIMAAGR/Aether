@@ -105,6 +105,10 @@ pub(crate) enum Item {
         token: Token,
         result: ActivityResult,
     },
+    /// `ActivityResultItem` with none: pause and resume.
+    NoResults {
+        token: Token,
+    },
     /// `NewIntentItem` with one `ReferrerIntent`, to an Activity that is
     /// resumed or about to be.
     NewIntent {
@@ -158,7 +162,7 @@ impl Item {
             Item::Configuration { .. } => "ConfigurationChangeItem",
             Item::ActivityConfiguration { .. } => "ActivityConfigurationChangeItem",
             Item::Relaunch { .. } => "ActivityRelaunchItem",
-            Item::Result { .. } => "ActivityResultItem",
+            Item::Result { .. } | Item::NoResults { .. } => "ActivityResultItem",
             Item::NewIntent { .. } => "NewIntentItem",
             Item::Resume { .. } => "ResumeActivityItem",
             Item::TopResumedChange { .. } => "TopResumedActivityChangeItem",
@@ -205,6 +209,11 @@ impl Item {
                 flag(writer, false); // preserveWindow
                 writer.i32(1);
                 window.write(writer);
+            }
+            Item::NoResults { token } => {
+                token.write(writer, offsets);
+                writer.i32(0);
+                Token::Null.write(writer, offsets);
             }
             Item::Result { token, result } => {
                 token.write(writer, offsets);
@@ -391,23 +400,28 @@ pub(crate) fn read_schedule(bytes: &[u8]) -> io::Result<Vec<Item>> {
             }
             "ActivityResultItem" => {
                 let target = token(&mut r)?;
-                if (r.i32()?, r.i32()?) != (1, 1) {
-                    return Err(ErrorKind::Unsupported.into());
-                }
-                let result = ActivityResult {
-                    who: r.nullable_string()?,
-                    request: r.i32()?,
-                    code: r.i32()?,
-                    data: present(&mut r)?
-                        .then(|| Intent::read_activity(&mut r).map(Box::new))
-                        .transpose()?,
+                let count = r.i32()?;
+                let result = match count {
+                    0 => None,
+                    1 if r.i32()? == 1 => Some(ActivityResult {
+                        who: r.nullable_string()?,
+                        request: r.i32()?,
+                        code: r.i32()?,
+                        data: present(&mut r)?
+                            .then(|| Intent::read_activity(&mut r).map(Box::new))
+                            .transpose()?,
+                    }),
+                    _ => return Err(ErrorKind::Unsupported.into()),
                 };
                 if token(&mut r)? != Token::Null {
                     return Err(ErrorKind::Unsupported.into());
                 }
-                Item::Result {
-                    token: target,
-                    result,
+                match result {
+                    Some(result) => Item::Result {
+                        token: target,
+                        result,
+                    },
+                    None => Item::NoResults { token: target },
                 }
             }
             "NewIntentItem" => {

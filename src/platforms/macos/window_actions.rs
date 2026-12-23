@@ -18,6 +18,8 @@ enum Sheet {
     Language,
     Document,
     Permission,
+    /// Aether Settings, in front of the window until the user is back.
+    Settings,
 }
 
 /// What a file panel offers.
@@ -34,6 +36,8 @@ pub(crate) enum Choice {
     Document(Option<PathBuf>),
     /// `None` when the window went away without an answer.
     Permission(Option<bool>),
+    /// The user is back at the window.
+    Settings,
 }
 
 pub(crate) struct WindowActions {
@@ -160,6 +164,10 @@ impl WindowActions {
 
     /// Ask the window to close as if the user had closed it.
     pub(crate) fn close(&mut self) -> io::Result<bool> {
+        // An app may leave while the user is still in the settings.
+        if self.sheet == Some(Sheet::Settings) {
+            self.sheet = None;
+        }
         self.request(6, "")
     }
 
@@ -277,7 +285,9 @@ impl WindowActions {
 
     /// Open the page of this installed app in Aether Settings.
     pub(crate) fn open_settings(&mut self, package: &str) -> io::Result<bool> {
-        self.request(12, package)
+        let shown = self.request(12, package)?;
+        self.sheet = shown.then_some(Sheet::Settings);
+        Ok(shown)
     }
 
     pub(crate) fn pending(&self) -> Option<BorrowedFd<'_>> {
@@ -313,6 +323,7 @@ impl WindowActions {
                     _ => None,
                 }))
             }
+            Ok(1) if sheet == Sheet::Settings && bytes[0] == 3 => Some(Choice::Settings),
             Err(e) if e.kind() == io::ErrorKind::WouldBlock => None,
             Err(e) => return Err(e),
             _ => return Err(io::ErrorKind::InvalidData.into()),
@@ -426,6 +437,33 @@ mod tests {
             assert!(matches!(actions.selection()?, Some(Choice::Language(n)) if n == choice));
             assert!(actions.pending().is_none());
         }
+        Ok(())
+    }
+
+    #[test]
+    fn the_settings_hold_the_channel_until_the_user_is_back() -> io::Result<()> {
+        let (mut actions, window) = WindowActions::pair()?;
+        window.send(&[0])?;
+        assert!(!actions.open_settings("dev.app")?);
+        assert!(actions.pending().is_none());
+        window.send(&[1])?;
+        assert!(actions.open_settings("dev.app")?);
+        assert!(!actions.toast("behind", false)?);
+        assert!(actions.selection()?.is_none());
+        window.send(&[3])?;
+        assert!(matches!(actions.selection()?, Some(Choice::Settings)));
+        assert!(actions.pending().is_none());
+        // An app may still leave before that.
+        window.send(&[1])?;
+        assert!(actions.open_settings("dev.app")?);
+        window.send(&[1])?;
+        assert!(actions.close()?);
+        assert!(actions.pending().is_none());
+        // Any other answer revokes the channel.
+        window.send(&[1])?;
+        assert!(actions.open_settings("dev.app")?);
+        window.send(&[1])?;
+        assert!(actions.selection().is_err() && !actions.close()?);
         Ok(())
     }
 

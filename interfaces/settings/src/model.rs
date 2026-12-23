@@ -218,7 +218,7 @@ impl Category {
             Self::Photos => "see photos and videos in Aether's shared media",
             Self::Audio => "hear music and audio in Aether's shared media",
             Self::Files => "use files in Aether's shared storage",
-            Self::AllFiles => "read and change every shared file, from the next time it opens",
+            Self::AllFiles => "read and change every shared file",
             Self::Camera => "take pictures and record video",
             Self::Microphone => "record audio",
             Self::Nearby => "find and connect to nearby devices",

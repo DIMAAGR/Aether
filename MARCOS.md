@@ -6,7 +6,7 @@ O percentual de um marco é a fração das tarefas listadas para ele no [roadmap
 
 **Marco atual: M07 · Instalação e navegação local** — 18% (6 de 33 tarefas)
 
-Desenvolvimento do marco atual: 270 de 285 subtarefas marcadas (95%). Uma tarefa só conta como concluída depois da validação em lote e do aceite dos critérios, por isso os dois números diferem.
+Desenvolvimento do marco atual: 270 de 286 subtarefas marcadas (94%). Uma tarefa só conta como concluída depois da validação em lote e do aceite dos critérios, por isso os dois números diferem.
 
 | Marco | Progresso | Concluídas |
 | --- | --- | --- |
@@ -19,7 +19,7 @@ Desenvolvimento do marco atual: 270 de 285 subtarefas marcadas (95%). Uma tarefa
 | M06 · Graphical Application | `████████████████████` 100% | 5 de 5 |
 | **M07 · Instalação e navegação local** ← atual | `████░░░░░░░░░░░░░░░░` 18% | 6 de 33 |
 | M08 · Áudio e reprodução | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 7 |
-| M09 · Arquivos e documentos | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 9 |
+| M09 · Arquivos e documentos | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 10 |
 | M10 · Edição e produtividade | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 10 |
 | M11 · Conectividade e catálogos | `███░░░░░░░░░░░░░░░░░` 17% | 1 de 6 |
 | M12 · Gráficos, vídeo e Flutter | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 7 |
@@ -102,7 +102,7 @@ Desenvolvimento do marco atual: 270 de 285 subtarefas marcadas (95%). Uma tarefa
 
 ## M07 · Instalação e navegação local · 18%
 
-Subtarefas marcadas: 270 de 285 (95%).
+Subtarefas marcadas: 270 de 286 (94%).
 
 [ADR 092](docs/decisions/decisoes.md#adr-092--compatibilidade-e-otimização-por-coorte) · Otimizações e compatibilidade por [coorte](docs/roadmap/coortes-pos-m06.md). Acompanhar o contrato e a validação de cada [sucessora da AET-169](docs/roadmap/decomposicao-169.md).
 
@@ -139,7 +139,7 @@ O encerramento do M07 exige as tarefas e validações do marco e pelo menos [14 
 | [AET-183](tasks/183-apps-flutter.md) · Apps Flutter em release no QuickCore | Critérios demonstrados, espera a M00 do marco · 6/6 subtarefas | [AET-050](tasks/050-flutter-apk-release.md), [AET-034](tasks/034-graficos-gles.md) |
 | [AET-185](tasks/185-notificacoes-macos.md) · Notificações dos apps Android no macOS | Em andamento · M07. Banner e toque provados com o Fossify Clock. Faltam nome, ícone e permissão · 3/6 subtarefas | [AET-182](tasks/182-configuracoes-android.md), [AET-079](tasks/079-launcher-macos.md) |
 | [AET-186](tasks/186-pasta-essentials.md) · Separar os insumos essenciais dos resultados de teste | Em andamento · M07 · 6/6 subtarefas | [AET-149](tasks/149-confinamento-hospedado.md), [AET-163](tasks/163-contrato-instalacoes.md) |
-| [AET-188](tasks/188-armazenamento-compartilhado.md) · Armazenamento compartilhado | Em andamento · 8/9 subtarefas | [AET-172](tasks/172-navegacao-local.md), [AET-182](tasks/182-configuracoes-android.md) |
+| [AET-188](tasks/188-armazenamento-compartilhado.md) · Armazenamento compartilhado | Em andamento · 8/10 subtarefas | [AET-172](tasks/172-navegacao-local.md), [AET-182](tasks/182-configuracoes-android.md) |
 | [AET-192](tasks/192-reabrir-telas-da-tarefa.md) · Reabrir uma tela que já está na tarefa | Critérios demonstrados, espera a M00 do marco · 4/4 subtarefas | [AET-172](tasks/172-navegacao-local.md), [AET-186](tasks/186-pasta-essentials.md) |
 | [AET-193](tasks/193-provedor-de-midia.md) · Provedor de mídia | Em andamento · 6/7 subtarefas | [AET-188](tasks/188-armazenamento-compartilhado.md) |
 | [AET-194](tasks/194-renderizador-original.md) · Renderizador original em todas as janelas | Em andamento · 6/7 subtarefas | [AET-183](tasks/183-apps-flutter.md) |
@@ -162,13 +162,14 @@ Subtarefas marcadas: 20 de 60 (33%).
 
 ## M09 · Arquivos e documentos · 0%
 
-Subtarefas marcadas: 9 de 51 (18%).
+Subtarefas marcadas: 9 de 59 (15%).
 
 [ADR 092](docs/decisions/decisoes.md#adr-092--compatibilidade-e-otimização-por-coorte) · Otimizações e compatibilidade por [coorte](docs/roadmap/coortes-pos-m06.md). Acompanhar o contrato e a validação de cada [sucessora da AET-169](docs/roadmap/decomposicao-169.md).
 
 | Tarefa | Estado | Dependências ainda abertas |
 | --- | --- | --- |
 | [AET-174](tasks/174-documentos-grants.md) · Provedores de documentos e concessões de URI | Planejada · M09 · 0/6 subtarefas | [AET-169](tasks/169-quickcore-autoridade.md) |
+| [AET-198](tasks/198-pastas-do-mac.md) · Pastas do Mac dentro do armazenamento dos apps | Planejada · 0/8 subtarefas | [AET-182](tasks/182-configuracoes-android.md), [AET-188](tasks/188-armazenamento-compartilhado.md) |
 | [AET-075](tasks/075-atualizacao-aet.md) · Atualizar um app instalado de forma atômica | Planejada · 0/5 subtarefas | [AET-074](tasks/074-instalacao-aet.md) |
 | [AET-077](tasks/077-tipos-e-instalador-macos.md) · Associar .apk e .aet ao Aether no macOS e confirmar instalações | Em andamento · 0/5 subtarefas | [AET-072](tasks/072-especificacao-aet.md), [AET-073](tasks/073-assinatura-apk.md), [AET-074](tasks/074-instalacao-aet.md) |
 | [AET-080](tasks/080-exportacao-importacao-aet.md) · Exportar e importar um container AET | Planejada · 0/4 subtarefas | [AET-074](tasks/074-instalacao-aet.md) |

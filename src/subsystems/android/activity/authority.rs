@@ -97,7 +97,7 @@ mod ui_mode;
 pub(crate) use documents::Documents;
 pub(crate) use grants::known as permission_call;
 #[cfg_attr(not(feature = "keystore"), expect(unused_imports))]
-pub(crate) use grants::{ChoiceStore, UserChoices};
+pub(crate) use grants::{ChoiceStore, OpenStorage, UserChoices};
 pub(crate) use senders::FIRST_SENDER_NODE;
 pub(crate) use ui_mode::known as ui_mode_call;
 
@@ -378,6 +378,7 @@ pub(crate) struct Start {
     /// Holds user 0 of the storage that the apps share. Without it the app
     /// sees the volume removed.
     pub(crate) shared_storage: Option<File>,
+    pub(crate) open_storage: OpenStorage,
 }
 
 /// The broker can own a display before installd authorizes a PID.
@@ -487,6 +488,7 @@ impl Start {
             permissions,
             user_choices: UserChoices::default(),
             shared_storage: None,
+            open_storage: None,
         };
         start.host_principal(app)?;
         Ok(start)
@@ -762,6 +764,8 @@ pub(crate) struct ActivityAuthority<'a, A: App> {
     app: &'a A,
     start: Start,
     picker: Option<(Token, Vec<String>)>,
+    /// The Activity that opened Aether Settings, and the request it made.
+    away: Option<(Token, Option<i32>)>,
     /// The app chose a language that its configuration does not have yet.
     language_due: bool,
     sizes: sizes::Sizes,
@@ -884,6 +888,7 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
             observed: None,
             start,
             picker: None,
+            away: None,
             language_due: false,
             sizes: sizes::Sizes::default(),
             requests: Default::default(),
@@ -1756,6 +1761,8 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
             self.document_chosen(path)?;
         } else if let Some(Choice::Permission(allow)) = choice {
             self.permission_answered(allow)?;
+        } else if let Some(Choice::Settings) = choice {
+            self.settings_left()?;
         } else if let Some(Choice::Language(index)) = choice {
             let (token, tags) = self.picker.take().ok_or(io::ErrorKind::InvalidData)?;
             if index != u16::MAX
@@ -1899,6 +1906,9 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                     && !matches!(call.code, PING | INTERFACE)
                 {
                     return self.permission_manager(call);
+                }
+                if call.node == facades::APP_OPS_NODE {
+                    self.refresh_all_files();
                 }
                 let notifications =
                     call.node == facades::NOTIFICATION_NODE && self.notifications_allowed();

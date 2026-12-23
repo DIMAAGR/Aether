@@ -19,6 +19,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 from idle import window
@@ -33,6 +34,7 @@ parser.add_argument("out", type=Path)
 parser.add_argument("--language")
 parser.add_argument("--open", type=Path, help="file that answers the open panel")
 parser.add_argument("--permission", choices=("allow", "deny"), help="answers every permission prompt")
+parser.add_argument("--later", nargs=3, metavar=("SECONDS", "ANSWER", "PERMISSION"), help="choice recorded with the app open, as in Aether Settings")
 parser.add_argument("--decide", nargs=2, metavar=("ANSWER", "PERMISSION"), help="choice recorded before the first launch, as in Aether Settings")
 parser.add_argument("--save", type=Path, help="file that answers the save panel")
 parser.add_argument("--share", action="store_true", help="open the share picker of the Mac for three seconds, without sending anything")
@@ -91,6 +93,12 @@ with tempfile.TemporaryDirectory(prefix="aether-flow-") as tmp:
                 env["AETHER_LAUNCHER_PACKAGE"] = app.stem
         with window(args.idle, args.patience):
             start = time.monotonic()
+            if args.later:
+                seconds, answer, permission = args.later
+                command = [args.cli.resolve(), "permission", answer, app.stem, permission]
+                change = threading.Timer(float(seconds), subprocess.run, [command], {"env": env, "capture_output": True, "timeout": 60})
+                change.daemon = True
+                change.start()
             try:
                 done = subprocess.run([args.cli.resolve(), "run", app, "--regime", "quickcore", "-l", "--hold", str(args.hold)], env=env,
                                       capture_output=True, text=True, errors="replace", timeout=args.hold + 30)

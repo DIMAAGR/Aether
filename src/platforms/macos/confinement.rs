@@ -14,7 +14,16 @@ use std::time::{Duration, Instant};
 unsafe extern "C" {
     fn sandbox_init(profile: *const c_char, flags: u64, errorbuf: *mut *mut c_char) -> i32;
     fn sandbox_free_error(errorbuf: *mut c_char);
+    fn sandbox_extension_issue_file(
+        class: *const c_char,
+        path: *const c_char,
+        flags: u32,
+    ) -> *mut c_char;
+    fn sandbox_extension_consume(token: *const c_char) -> i64;
 }
+
+/// The class of the only extension that a profile here can name.
+const LATER: &CStr = c"dev.aether.storage";
 
 /// Profiles stay small. A larger one means an unexpected grant set.
 pub(crate) const LIMIT: usize = 64 * 1024;
@@ -127,6 +136,16 @@ impl Profile {
         self.rule("allow file-read* file-write*", "subpath", path)
     }
 
+    /// Read and write everything below `path` once `accept` took a token that
+    /// `offer` made for it. Until then the rule grants nothing.
+    pub(crate) fn later(&mut self, path: &Path) -> io::Result<&mut Self> {
+        let (path, class) = (literal(path)?, LATER.to_string_lossy());
+        self.0.push_str(&format!(
+            "(allow file-read* file-write* (require-all (subpath {path}) (extension \"{class}\")))\n"
+        ));
+        Ok(self)
+    }
+
     /// Deny everything below `path`, including what an earlier grant allowed.
     pub(crate) fn deny(&mut self, path: &Path) -> io::Result<&mut Self> {
         self.rule("deny file-read* file-write*", "subpath", path)
@@ -181,6 +200,35 @@ pub(crate) fn apply(profile: &str) -> io::Result<Duration> {
     }
     effective()?;
     Ok(spent)
+}
+
+/// A token that opens `path` for a process whose profile foresaw it with
+/// `later`. The kernel signs it, and a confined process cannot make one.
+pub(crate) fn offer(path: &Path) -> io::Result<CString> {
+    literal(path)?;
+    let path = CString::new(path.as_os_str().as_encoded_bytes())
+        .map_err(|_| io::ErrorKind::InvalidInput)?;
+    // SAFETY: both strings are live and NUL-terminated for the whole call.
+    let token = unsafe { sandbox_extension_issue_file(LATER.as_ptr(), path.as_ptr(), 0) };
+    if token.is_null() {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: a non-null result is a NUL-terminated allocation of the caller,
+    // copied here and freed once.
+    unsafe {
+        let copy = CStr::from_ptr(token).to_owned();
+        libc::free(token.cast());
+        Ok(copy)
+    }
+}
+
+/// Take what `offer` made. It holds until this process ends.
+pub(crate) fn accept(token: &CStr) -> io::Result<()> {
+    // SAFETY: the token is live and NUL-terminated for the whole call.
+    if unsafe { sandbox_extension_consume(token.as_ptr()) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
 }
 
 /// Every profile denies the network. If a loopback connection is not

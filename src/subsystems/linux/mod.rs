@@ -767,13 +767,14 @@ pub fn grant_app_data(
 pub fn grant_shared_storage(
     root: &std::path::Path,
     everything: bool,
+    later: Option<std::os::fd::OwnedFd>,
     filesystem: [u8; 120],
 ) -> std::io::Result<()> {
     let root = crate::platforms::private_files::open_search_root(root)?;
     FILES
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .grant_shared_storage(root, everything, filesystem)
+        .grant_shared_storage(root, everything, later.map(Into::into), filesystem)
 }
 
 #[doc(hidden)]

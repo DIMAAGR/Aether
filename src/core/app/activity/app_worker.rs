@@ -25,6 +25,7 @@ use crate::android::{
     settings::SettingsAuthority,
 };
 use crate::platforms::{confinement, unix_rights};
+use std::os::unix::net::UnixDatagram;
 use std::os::{
     fd::{AsFd, OwnedFd},
     unix::{ffi::OsStrExt, process::ExitStatusExt},
@@ -91,6 +92,9 @@ fn profile(
             profile.open_entry(&user)?;
             profile.open_entry(&android)?;
             profile.open_entry(&android.join("media"))?;
+            if storage.later.is_some() {
+                profile.later(&user)?;
+            }
         }
         for name in ["data", "obb"] {
             let shared = android.join(name);
@@ -108,6 +112,23 @@ fn profile(
 pub(super) struct SharedStorage {
     pub(super) root: std::path::PathBuf,
     pub(super) all_files: bool,
+    /// The end of the worker, when the user may still allow all of it.
+    pub(super) later: Option<UnixDatagram>,
+}
+
+impl SharedStorage {
+    /// Open the whole storage to the running worker. Nothing of it reaches
+    /// the directories that the profile denies after this grant.
+    pub(super) fn opener(&mut self) -> io::Result<Box<dyn FnMut() -> io::Result<()> + Send>> {
+        let user = self.root.canonicalize()?.join("0");
+        let (owner, worker) = UnixDatagram::pair()?;
+        owner.set_nonblocking(true)?;
+        self.later = Some(worker);
+        Ok(Box::new(move || {
+            let token = confinement::offer(&user)?;
+            owner.send(token.as_bytes_with_nul()).map(drop)
+        }))
+    }
 }
 
 // The admitted launch inputs are independent of who supplies the endpoints.
@@ -210,6 +231,9 @@ impl WorkerSpec<'_> {
             command.env("AETHER_APP_STORAGE", &storage.root);
             if storage.all_files {
                 command.env("AETHER_APP_ALL_FILES", "1");
+            } else if let Some(later) = &storage.later {
+                let fd = process::inherit_private_fd(&mut command, later.try_clone()?.into());
+                command.env("AETHER_APP_STORAGE_LATER_FD", fd.to_string());
             }
         }
         if trace {
@@ -518,6 +542,7 @@ pub(super) struct DirectLaunch<'a> {
     pub(super) user_choices: crate::android::activity::authority::UserChoices,
     pub(super) documents: Documents,
     pub(super) storage: Option<SharedStorage>,
+    pub(super) open_storage: crate::android::activity::authority::OpenStorage,
     pub(crate) actions: Option<crate::platforms::window_actions::WindowActions>,
     pub(super) record: Option<&'a Record>,
     initial: InitialActivity,
@@ -543,6 +568,7 @@ impl<'a> DirectLaunch<'a> {
             actions: None,
             languages: None,
             user_choices: Default::default(),
+            open_storage: None,
             storage: None,
             documents: Documents::default(),
             record: None,
@@ -737,6 +763,7 @@ impl ReservedLaunch<'_> {
         start.languages = launch.languages;
         start.user_choices = launch.user_choices;
         start.documents = launch.documents;
+        start.open_storage = launch.open_storage;
         start.shared_storage = (launch.storage.as_ref())
             .map(|storage| File::open(&storage.root))
             .transpose()?;
@@ -1556,9 +1583,11 @@ mod tests {
         if let Some(root) = std::env::var_os(CHILD) {
             let root = std::path::PathBuf::from(root);
             let all_files = std::env::var_os("AETHER_APP_ALL_FILES").is_some();
+            let token = std::env::var("AETHER_STORAGE_TOKEN").ok();
             let storage = SharedStorage {
                 root: root.join("Storage"),
                 all_files,
+                later: token.is_some().then(|| UnixDatagram::pair().unwrap().0),
             };
             let logs = root.join("target/differential/logs");
             let store = root.join("essentials/apps/own/volume");
@@ -1570,6 +1599,22 @@ mod tests {
             };
             let write = |path: &str| fs::write(user.join(path), b"x");
             let read = |path: &str| fs::read(user.join(path)).map(drop);
+            if let Some(token) = token {
+                // The rule alone opens nothing, and the process cannot make
+                // the token or change it for another folder.
+                assert!(refused(read("Download/file")));
+                assert!(confinement::offer(&user).is_err());
+                let other = if token.starts_with('0') { "1" } else { "0" };
+                let forged = format!("{other}{}", &token[1..]);
+                let elsewhere = token.replace("confined-", "confinee-");
+                assert_ne!(elsewhere, token);
+                let elsewhere = std::ffi::CString::new(elsewhere).unwrap();
+                assert!(confinement::accept(&elsewhere).is_err());
+                assert!(confinement::accept(&std::ffi::CString::new(forged).unwrap()).is_err());
+                assert!(refused(read("Download/file")));
+                confinement::accept(&std::ffi::CString::new(token).unwrap()).unwrap();
+            }
+            let all_files = all_files || storage.later.is_some();
             // As the guest volume goes down, one directory at a time.
             assert!(refused(File::open(&storage.root).map(drop)));
             let mut place = private_files::open_search_root(&storage.root).unwrap();
@@ -1601,7 +1646,7 @@ mod tests {
         process::entropy(&mut id).unwrap();
         let name = format!("confined-storage-{:032x}", u128::from_ne_bytes(id));
         let root = std::env::temp_dir().canonicalize().unwrap().join(name);
-        for all_files in [false, true] {
+        for (all_files, later) in [(false, false), (true, false), (false, true)] {
             for directory in [
                 "target/differential/logs",
                 "essentials/apps/own/volume",
@@ -1630,12 +1675,16 @@ mod tests {
             if all_files {
                 child.env("AETHER_APP_ALL_FILES", "1");
             }
+            if later {
+                let token = confinement::offer(&root.join("Storage/0")).unwrap();
+                child.env("AETHER_STORAGE_TOKEN", token.to_str().unwrap());
+            }
             let output = child.output().unwrap();
             fs::remove_dir_all(&root).unwrap();
             let stdout = String::from_utf8_lossy(&output.stdout);
             assert!(
                 output.status.success() && stdout.contains("confined storage ok"),
-                "all={all_files}\n{stdout}\n{}",
+                "all={all_files} later={later}\n{stdout}\n{}",
                 String::from_utf8_lossy(&output.stderr)
             );
         }

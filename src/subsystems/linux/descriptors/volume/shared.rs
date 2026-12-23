@@ -4,6 +4,8 @@
 //! owner, group and mode for everything. The Mac user may put files here with
 //! the Finder, so nothing is recorded with an inode.
 use super::*;
+use crate::platforms::confinement;
+use std::{cell::Cell, ffi::CStr, os::unix::net::UnixDatagram};
 
 const MOUNT: &[u8] = b"/storage/emulated";
 const USER: &[u8] = b"0";
@@ -13,8 +15,10 @@ const LABEL: &str = "u:object_r:fuse:s0";
 /// What one app may do here. The sandbox of its process says the same.
 pub(super) struct Access {
     pub(super) package: Vec<u8>,
-    /// `MANAGE_EXTERNAL_STORAGE`, as it was when the process started.
-    pub(super) everything: bool,
+    /// `MANAGE_EXTERNAL_STORAGE`.
+    pub(super) everything: Cell<bool>,
+    /// Where the Core says that the user allowed it with the app open.
+    pub(super) later: Option<UnixDatagram>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -69,6 +73,27 @@ pub(super) fn resolve(path: &[u8]) -> Option<Vec<u8>> {
 }
 
 impl Access {
+    /// The Core writes before it tells the app, so whoever knows of the
+    /// access already has it.
+    fn everything(&self) -> bool {
+        if let (false, Some(later)) = (self.everything.get(), &self.later) {
+            let mut token = [0; 2048];
+            let opened = match later.recv(&mut token) {
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => return false,
+                received => received.and_then(|size| {
+                    let token = CStr::from_bytes_with_nul(&token[..size])
+                        .map_err(|_| io::ErrorKind::InvalidData)?;
+                    confinement::accept(token)
+                }),
+            };
+            match opened {
+                Ok(()) => self.everything.set(true),
+                Err(error) => eprintln!("linux: shared storage stays closed: {error}"),
+            }
+        }
+        self.everything.get()
+    }
+
     /// `path` as `resolve` returns it. `private_files` refuses a name whose
     /// case differs from the stored one, so comparing bytes is enough.
     pub(super) fn reach(&self, path: &[u8]) -> Reach {
@@ -76,14 +101,15 @@ impl Access {
             .split(|byte| *byte == b'/')
             .skip(MOUNT.split(|byte| *byte == b'/').count() + 1)
             .collect();
-        let rest = if self.everything {
+        let everything = self.everything();
+        let rest = if everything {
             Reach::Everything
         } else {
             Reach::Nothing
         };
         match parts.as_slice() {
             [] | [b"Android"] | [b"Android", b"media"] => {
-                if self.everything {
+                if everything {
                     Reach::Everything
                 } else {
                     Reach::Passage
@@ -107,6 +133,7 @@ impl Descriptors {
         &mut self,
         root: File,
         everything: bool,
+        later: Option<UnixDatagram>,
         filesystem: [u8; 120],
     ) -> io::Result<()> {
         let denied = || io::Error::from(io::ErrorKind::PermissionDenied);
@@ -120,14 +147,21 @@ impl Descriptors {
                 .map_err(|_| io::ErrorKind::PermissionDenied)?;
             domain.access_vector(tid, label, class)
         });
-        self.attach_shared_storage(root, &package, everything, filesystem, policy)
+        if let Some(later) = &later {
+            later.set_nonblocking(true)?;
+        }
+        let access = Access {
+            package: package.into_bytes(),
+            everything: Cell::new(everything),
+            later,
+        };
+        self.attach_shared_storage(root, access, filesystem, policy)
     }
 
     pub(super) fn attach_shared_storage(
         &mut self,
         root: File,
-        package: &str,
-        everything: bool,
+        access: Access,
         filesystem: [u8; 120],
         policy: Policy,
     ) -> io::Result<()> {
@@ -143,10 +177,7 @@ impl Descriptors {
             scope: Some(vec![(MOUNT.to_vec(), root.try_clone()?)]),
             root,
             credentials,
-            shared: Some(Access {
-                package: package.as_bytes().to_vec(),
-                everything,
-            }),
+            shared: Some(access),
             recovery: RefCell::default(),
             apk_reader: false,
             filesystem,

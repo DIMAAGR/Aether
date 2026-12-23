@@ -447,7 +447,7 @@ fn exact_alarms_follow_the_user_and_never_become_a_permission() {
 }
 
 #[test]
-fn all_files_wait_for_the_next_session() {
+fn all_files_change_only_when_the_process_can_reach_them() {
     use decisions::{Decision, Decisions};
     const FILES: &str = "android.permission.MANAGE_EXTERNAL_STORAGE";
     // signature|appop|preinstalled, as in framework-res of r1.
@@ -470,6 +470,13 @@ fn all_files_wait_for_the_next_session() {
             permissions.apply(APP, &choice(later)).unwrap();
         }
         assert_eq!(permissions.all_files(APP), expected);
+        // The authority opens the storage first, and only to who may ask.
+        let may = permissions.may_open_all_files(APP);
+        assert_eq!(may, !requested.is_empty() && !expected);
+        if may {
+            permissions.open_all_files(APP);
+            assert!(permissions.all_files(APP) && !permissions.may_open_all_files(APP));
+        }
         assert_eq!(
             permissions.runtime_requests(APP).any(|name| name == FILES),
             !requested.is_empty()

@@ -76,6 +76,43 @@ private final class DiagnosticsState: ObservableObject {
     @Published var copied = false
 }
 
+private struct CrashPulse: Shape {
+    func path(in rect: CGRect) -> Path {
+        var result = Path()
+        let points: [(CGFloat, CGFloat)] = [
+            (0.16, 0.52), (0.32, 0.52), (0.42, 0.25),
+            (0.58, 0.75), (0.69, 0.52), (0.84, 0.52)
+        ]
+        for (index, point) in points.enumerated() {
+            let p = CGPoint(x: rect.minX + rect.width * point.0, y: rect.minY + rect.height * point.1)
+            if index == 0 { result.move(to: p) } else { result.addLine(to: p) }
+        }
+        return result
+    }
+}
+
+private struct CrashBadge: View {
+    private var pulse: some View {
+        CrashPulse()
+            .stroke(Color(red: 1, green: 0.30, blue: 0.17),
+                    style: StrokeStyle(lineWidth: 4.5, lineCap: .round, lineJoin: .round))
+            .frame(width: 48, height: 48)
+    }
+
+    var body: some View {
+        let tile = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *) {
+            pulse.glassEffect(.regular, in: tile)
+        } else {
+            pulse.background(.regularMaterial, in: tile)
+        }
+        #else
+        pulse.background(.regularMaterial, in: tile)
+        #endif
+    }
+}
+
 private struct CrashView: View {
     let report: CrashReport
     @ObservedObject private var state = DiagnosticsState()
@@ -84,11 +121,7 @@ private struct CrashView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 14) {
-                Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 48, height: 48)
-                    .overlay(alignment: .bottomTrailing) {
-                        Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.white, .red)
-                            .font(.title2).offset(x: 4, y: 3)
-                    }
+                CrashBadge().accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 6) {
                     Text(report.title).font(.headline)
                     Text(report.package).textSelection(.enabled)
