@@ -1,4 +1,5 @@
 use super::*;
+use crate::android::display::input_message::{Coords, Origin, Pointer};
 
 fn focus(event_id: i32) -> Outgoing {
     Outgoing::Focus {
@@ -164,12 +165,104 @@ fn unknown_response_does_not_extend_the_deadline() -> io::Result<()> {
     connection.publish(&focus(1), start)?;
     read(&app);
     app.send(&finished(2))?;
-    assert_eq!(
-        connection
-            .monitor(start + DISPATCHING_TIMEOUT + Duration::from_nanos(1))
-            .unwrap_err()
-            .kind(),
-        io::ErrorKind::TimedOut
-    );
+    let late = start + DISPATCHING_TIMEOUT + Duration::from_nanos(1);
+    assert!(connection.monitor(late)?.is_some());
+    assert!(!connection.responsive);
+    Ok(())
+}
+
+fn motion(action: i32) -> Outgoing {
+    let origin = Origin {
+        event_id: 3,
+        event_time: 7,
+        device_id: -1,
+        source: 0x1002,
+        display_id: 0,
+    };
+    let identity = [1., 0., 0., 1., 0., 0.];
+    Outgoing::Motion(Motion {
+        origin,
+        action,
+        action_button: 0,
+        flags: 0,
+        meta_state: 0,
+        button_state: 0,
+        classification: 0,
+        edge_flags: 0,
+        down_time: 7,
+        transform: identity,
+        precision: (1., 1.),
+        cursor: (f32::NAN, f32::NAN),
+        raw_transform: identity,
+        pointers: vec![Pointer {
+            id: 0,
+            tool_type: 0,
+            coords: Coords::default(),
+        }],
+    })
+}
+
+fn action(message: &[u8]) -> i32 {
+    i32::from_le_bytes(message[68..72].try_into().unwrap())
+}
+
+#[test]
+fn an_unresponsive_window_keeps_its_app_and_recovers() -> io::Result<()> {
+    let (mut connection, app) = connected();
+    connection.publish_local(motion(0))?;
+    assert_eq!(action(&read(&app)), 0);
+    let late = Instant::now() + DISPATCHING_TIMEOUT + Duration::from_millis(1);
+    // The gesture is canceled once, and nothing wakes the compositor again.
+    assert_eq!(connection.monitor(late)?.unwrap().1, None);
+    assert_eq!(connection.monitor(late)?.unwrap().1, None);
+    assert_eq!(action(&read(&app)), 3);
+    assert_eq!(connection.waiting(), 2);
+    // Neither the rest of that gesture nor a new one reaches the app.
+    for action in [2, 1, 0, 2] {
+        connection.publish_local(motion(action))?;
+    }
+    assert_eq!(connection.waiting(), 2);
+    app.send(&finished(1))?;
+    app.send(&finished(2))?;
+    connection.monitor(late)?;
+    assert!(connection.monitor(late)?.is_some() && connection.responsive);
+    // A gesture that started while the window was blocked stays dropped.
+    connection.publish_local(motion(1))?;
+    assert_eq!(connection.waiting(), 0);
+    connection.publish_local(motion(0))?;
+    assert_eq!(action(&read(&app)), 0);
+    Ok(())
+}
+
+#[test]
+fn a_full_queue_drops_moves_and_still_ends_the_gesture() -> io::Result<()> {
+    let (mut connection, app) = connected();
+    connection.publish_local(motion(0))?;
+    for _ in 0..2 * MAX_WAITING {
+        connection.publish_local(motion(2))?;
+    }
+    assert_eq!(connection.waiting(), MAX_WAITING);
+    connection.publish_local(motion(1))?;
+    assert_eq!(connection.waiting(), MAX_WAITING + 1);
+    assert!(connection.active_motion.is_none());
+    assert!(!connection.broken());
+    // The channel holds fewer than that. The rest leaves, in order, as the
+    // app catches up.
+    let last = MAX_WAITING as u32 + 1;
+    for seq in 1..=last {
+        let message = read(&app);
+        assert_eq!(u32::from_le_bytes(message[4..8].try_into().unwrap()), seq);
+        assert_eq!(
+            action(&message),
+            if seq == last {
+                1
+            } else {
+                i32::from(seq != 1) * 2
+            }
+        );
+        app.send(&finished(seq))?;
+        connection.receive(Instant::now())?;
+    }
+    assert_eq!(connection.waiting(), 0);
     Ok(())
 }
