@@ -76,6 +76,6 @@ Um app que avisa algo ao usuário precisa aparecer na Central de Notificações 
 | Toast | Aparece e some dentro da janela, uma vez. Não vira notificação |
 | Notificação permitida | Publicada e retirada pelo app, sem toast e sem erro. Sessão pela CLI, sem launcher |
 
-**Ainda não visto:** o banner de um app Android no Mac, com nome e ícone, e o clique nele. Falta permitir as notificações, o que só o usuário do Mac pode fazer. Em 22/12/2026 a fixture abriu pelo launcher num HOME descartável, com `ANDROID_HOME` definido. O roteiro de toques não vale nessa abertura, porque o launcher não usa `-l`, então o toque em NOTIFY também é manual. Clock You e Calendar também não publicaram ainda.
+**Clique provado em 22/12/2026.** Com a permissão dada no Mac, a notificação da System UI Probe apareceu, foi clicada e o app recebeu o Intent ([AET-192](192-reabrir-telas-da-tarefa.md#resultado-parcial--22122026)). Falta conferir nome e ícone e repetir com os apps do marco. Em 22/12/2026 a fixture abriu pelo launcher num HOME descartável, com `ANDROID_HOME` definido. O roteiro de toques não vale nessa abertura, porque o launcher não usa `-l`, então o toque em NOTIFY também é manual. Clock You e Calendar também não publicaram ainda.
 
 **Limites:** a notificação de serviço em primeiro plano (`setServiceForeground`) não vai ao Mac. Imagem, progresso e resposta digitada não aparecem. O som é o do macOS.
