@@ -14,7 +14,7 @@ class CatalogueTests(unittest.TestCase):
     def test_window_migration_follows_graphics(self):
         tasks, milestones = catalog.load()
         order = list(milestones)
-        self.assertEqual(order, [f"M{i:02}" for i in range(17)])
+        self.assertEqual(order, [f"M{i:02}" for i in range(8)] + ["M07.5"] + [f"M{i:02}" for i in range(8, 17)])
         for number in ("032", "033", "036", "039", "069"):
             task = tasks["AET-" + number]
             self.assertIn("M06", task["milestones"])
@@ -65,7 +65,7 @@ class CatalogueTests(unittest.TestCase):
         self.assertIn("/issues/27", rendered)
         for key, task in tasks.items():
             self.assertIn(f"[{key}]({task['path']})", rendered)
-            self.assertTrue(task["criteria"]["text"] or task["criteria"]["summary"])
+            self.assertTrue(task["criteria"]["text"] or task["criteria"]["summary"], key)
         self.assertEqual(tasks["AET-057"]["status"], "Deferred")
         self.assertEqual(tasks["AET-096"]["status"], "Deferred")
         self.assertEqual(tasks["AET-097"]["status"], "Deferred")

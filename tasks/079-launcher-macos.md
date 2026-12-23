@@ -6,7 +6,7 @@ Build 104 · Aether Crash sob demanda no launcher. [Prova local](evidencias/079/
 
 [Build 101 · pasta, ícone e lançamento pelo bundle](evidencias/062/cli-isolada-e-launcher.md) · [ADR 093](../docs/decisions/decisoes.md#adr-093--instalação-local-em-pasta-e-launcher-no-macos). Implementação parcial.
 
-**Estado** — Em andamento.
+**Estado** — Critérios demonstrados em 23/12/2026, conclusão com a M00 do marco.
 **Dependências** — [AET-078](078-abertura-aet.md), [AET-033](033-entrada-e-foco.md).  
 **Marco** — [M07 · Instalação e navegação local](../docs/roadmap/roadmap.md#provas-incrementais)
 

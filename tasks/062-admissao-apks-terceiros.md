@@ -6,7 +6,7 @@ Build 104 · QuickCore abriu Notes 13 fora do catálogo. Uma sessão apresentou 
 
 [Campanha de 16/12](evidencias/118/README.md) · [Matriz de admissão](evidencias/118/matrix.md). Critérios ainda abertos.
 
-**Estado** — Em andamento.
+**Estado** — Critérios demonstrados em 23/12/2026, conclusão com a M00 do marco.
 **Dependências** — [AET-020](020-inventario-apk.md), [AET-021](021-diagnostico-doctor.md), [AET-040](040-perfis-e-limites.md), [AET-045](045-expansao-apks-proprios.md), [AET-073](073-assinatura-apk.md), [AET-083](083-politica-de-modos.md).
 
 ## Entrega

@@ -77,7 +77,7 @@ def load():
     milestones = {}
     names = {}
     for line in (ROOT / "docs/roadmap/roadmap.md").read_text().splitlines():
-        match = re.match(r"^\| \*\*(M\d+) · ([^*]+)\*\*", line)
+        match = re.match(r"^\| \*\*(M\d+(?:\.\d+)?) · ([^*]+)\*\*", line)
         if match:
             milestone, name = match.groups()
             names[milestone] = name

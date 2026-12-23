@@ -18,6 +18,15 @@ Ordem ao iniciar:
 
 Limites já dados pelo mantenedor: sem falsificar certificação, identidade, assinatura ou integridade. Sem distribuir componente proprietário sem autorização. Sem contas pessoais em teste sem autorização explícita. Sem credencial, token ou dado privado nas evidências.
 
+## Critérios da fase de planejamento
+
+Os critérios da implementação entram com as tarefas criadas nesta fase.
+
+- [ ] Levantamento da seção 1, com fonte por afirmação.
+- [ ] ADR com a comparação dos três caminhos e a escolha.
+- [ ] Tarefas oficiais com dependências, riscos e critérios mensuráveis.
+- [ ] Linha de base medida antes de qualquer serviço Google.
+
 ## Pedido do mantenedor, na íntegra
 
 Após a conclusão integral do M07, quero iniciar uma campanha estratégica de compatibilidade com o ecossistema Google no Aether.

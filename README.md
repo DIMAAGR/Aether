@@ -157,6 +157,7 @@ After `release(self)`, the compiler rejects any further use of `loaded`, at zero
 | ✅ | **M05** App lifecycle | Install, Activity lifecycle, SystemServer on macOS |
 | ✅ | **M06** Graphical apps | [43/43 graphical checks](tasks/evidencias/118/lote-m06.md): windows, Metal, pointer, keyboard, resize |
 | 🔧 | **M07** | Installation and navigation |
+| ⏳ | **M07.5** | Google ecosystem |
 | ⏳ | **M08** | Audio playback |
 | ⏳ | **M09** | Files and documents |
 | ⏳ | **M10** | Editing and productivity |
@@ -167,7 +168,7 @@ After `release(self)`, the compiler rejects any further use of `loaded`, at zero
 | ⏳ | **M15** | Background work and communication |
 | ⏳ | **M16** | Web and integration |
 
-**Current focus.** Closing M07, which has its 14 apps rated Perfect and still needs the final regression run. [Ten cohorts](docs/roadmap/coortes-pos-m06.md) pair application workflows with optimization.
+**Current focus.** Closing M07. Its 14 apps are rated Perfect. Three checks are left: Mac notification settings, gestures compared with Android, and the final regression run. [Ten cohorts](docs/roadmap/coortes-pos-m06.md) pair application workflows with optimization.
 
 ### App compatibility
 
@@ -273,9 +274,9 @@ Percentages show the share of tracked roadmap tasks completed. They measure the 
 
 | Total | Completed | In progress | Investigating | Planned | Conditional | Blocked | Deferred |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 183 | 74 | 43 | 5 | 21 | 33 | 0 | 7 |
+| 197 | 80 | 50 | 5 | 25 | 30 | 0 | 7 |
 
-Overall `████████░░░░░░░░░░░░` 40% (74/183)
+Overall `████████░░░░░░░░░░░░` 41% (80/197)
 
 [GitHub Issues](https://github.com/DIMAAGR/Aether/issues) · [GitHub Projects](https://github.com/users/DIMAAGR/projects/1) · [Contributing](CONTRIBUTING.md)
 
@@ -288,23 +289,24 @@ Overall `████████░░░░░░░░░░░░` 40% (74/1
 | M04 · JNI Integration | `████████████████████` 100% (1/1) |
 | M05 · Android Application Lifecycle | `████████████████████` 100% (12/12) |
 | M06 · Graphical Application | `████████████████████` 100% (5/5) |
-| M07 · Instalação e navegação local | `███░░░░░░░░░░░░░░░░░` 14% (4/28) |
-| M08 · Áudio e reprodução | `░░░░░░░░░░░░░░░░░░░░` 0% (0/6) |
-| M09 · Arquivos e documentos | `░░░░░░░░░░░░░░░░░░░░` 0% (0/8) |
+| M07 · Instalação e navegação local | `██████░░░░░░░░░░░░░░` 28% (10/36) |
+| M07.5 · Ecossistema Google | `░░░░░░░░░░░░░░░░░░░░` 0% (0/2) |
+| M08 · Áudio e reprodução | `░░░░░░░░░░░░░░░░░░░░` 0% (0/7) |
+| M09 · Arquivos e documentos | `░░░░░░░░░░░░░░░░░░░░` 0% (0/10) |
 | M10 · Edição e produtividade | `░░░░░░░░░░░░░░░░░░░░` 0% (0/10) |
 | M11 · Conectividade e catálogos | `███░░░░░░░░░░░░░░░░░` 17% (1/6) |
-| M12 · Gráficos, vídeo e Flutter | `░░░░░░░░░░░░░░░░░░░░` 0% (0/6) |
+| M12 · Gráficos, vídeo e Flutter | `░░░░░░░░░░░░░░░░░░░░` 0% (0/7) |
 | M13 · Captura e sensores | `░░░░░░░░░░░░░░░░░░░░` 0% (0/7) |
 | M14 · Mapas e localização | `░░░░░░░░░░░░░░░░░░░░` 0% (0/5) |
 | M15 · Comunicação e segundo plano | `░░░░░░░░░░░░░░░░░░░░` 0% (0/6) |
 | M16 · Web e integração final | `░░░░░░░░░░░░░░░░░░░░` 0% (0/6) |
 | Android Runtime | `█████████████░░░░░░░` 67% (20/30) |
 | Architecture | `███████████░░░░░░░░░` 55% (11/20) |
-| Compatibility | `████████████░░░░░░░░` 61% (25/41) |
-| Desktop Integration | `████░░░░░░░░░░░░░░░░` 20% (4/20) |
+| Compatibility | `███████████░░░░░░░░░` 53% (29/55) |
+| Desktop Integration | `█████░░░░░░░░░░░░░░░` 25% (5/20) |
 | Developer Tools | `░░░░░░░░░░░░░░░░░░░░` 0% (0/25) |
 | Performance | `████░░░░░░░░░░░░░░░░` 19% (6/32) |
-| Security | `███████████░░░░░░░░░` 53% (8/15) |
+| Security | `████████████░░░░░░░░` 60% (9/15) |
 
 <details>
 <summary>Android Runtime · 30 tasks</summary>
@@ -373,7 +375,7 @@ Overall `████████░░░░░░░░░░░░` 40% (74/1
 </details>
 
 <details>
-<summary>Compatibility · 41 tasks</summary>
+<summary>Compatibility · 55 tasks</summary>
 
 | AET | Scope | Status |
 | --- | --- | --- |
@@ -401,7 +403,7 @@ Overall `████████░░░░░░░░░░░░` 40% (74/1
 | [AET-067](tasks/067-system-probe-recursos.md) · [#70](https://github.com/DIMAAGR/Aether/issues/70) | Compare resources and environment with the System Probe | Completed |
 | [AET-068](tasks/068-ciclo-de-bibliotecas-elf.md) · [#71](https://github.com/DIMAAGR/Aether/issues/71) | Verify ELF library initialization and finalization | Completed |
 | [AET-069](tasks/069-fixture-visual-probe.md) · [#72](https://github.com/DIMAAGR/Aether/issues/72) | Prepare the native Android APKs for Visual Probe | Completed |
-| [AET-070](tasks/070-compatibilidade-apps-reais.md) · [#73](https://github.com/DIMAAGR/Aether/issues/73) | Verify real Android application flows | Conditional |
+| [AET-070](tasks/070-compatibilidade-apps-reais.md) · [#73](https://github.com/DIMAAGR/Aether/issues/73) | Verify real Android application flows | In progress |
 | [AET-091](tasks/091-x18-e-shadow-call-stack.md) · [#94](https://github.com/DIMAAGR/Aether/issues/94) | Preserve guest x18 and ShadowCallStack behavior | Completed |
 | [AET-118](tasks/118-android-native-stabilization.md) · [#121](https://github.com/DIMAAGR/Aether/issues/121) | Stabilize native Android application compatibility before Flutter | In progress |
 | [AET-172](tasks/172-navegacao-local.md) · [#175](https://github.com/DIMAAGR/Aether/issues/175) | Local navigation and session lifecycle | In progress |
@@ -418,7 +420,20 @@ Overall `████████░░░░░░░░░░░░` 40% (74/1
 | [AET-183](tasks/183-apps-flutter.md) | Run release Flutter apps on QuickCore | In progress |
 | [AET-184](tasks/184-instalador-publico.md) | Ship a signed macOS installer | In progress |
 | [AET-185](tasks/185-notificacoes-macos.md) | Show Android app notifications on the Mac | In progress |
-| [AET-186](tasks/186-pasta-essentials.md) | Keep build inputs apart from test results | In progress |
+| [AET-186](tasks/186-pasta-essentials.md) | Separate essential inputs from test results | Completed |
+| [AET-187](tasks/187-ecossistema-google.md) | Plan compatibility with the Google ecosystem | Planned |
+| [AET-188](tasks/188-armazenamento-compartilhado.md) | Share one storage folder between Android apps | In progress |
+| [AET-189](tasks/189-descritores-herdados.md) | Keep file descriptors out of the wrong process | Completed |
+| [AET-190](tasks/190-servicos-pedidos-por-apps.md) | Answer the system services common apps ask for | Completed |
+| [AET-191](tasks/191-informacoes-do-proprio-pacote.md) | Answer what an app asks about its own package | Completed |
+| [AET-192](tasks/192-reabrir-telas-da-tarefa.md) | Bring back a screen that is already in the task | In progress |
+| [AET-193](tasks/193-provedor-de-midia.md) | Provide shared media to Android apps | In progress |
+| [AET-194](tasks/194-renderizador-original.md) | Use the original Android renderer in every window | In progress |
+| [AET-195](tasks/195-gravar-em-pastas-publicas.md) | Write to public folders without all-files access | Planned |
+| [AET-196](tasks/196-assinatura-em-rust.md) | Verify APK signatures in Rust | Planned |
+| [AET-197](tasks/197-janela-que-cresce.md) | Give apps more room when the window grows | Planned |
+| [AET-198](tasks/198-pastas-do-mac.md) | Show Mac folders inside the shared app storage | Planned |
+| [AET-199](tasks/199-menu-em-tela-cheia.md) | Keep Fossify Notes open when its menu opens in full screen | Planned |
 
 </details>
 
@@ -445,7 +460,7 @@ Overall `████████░░░░░░░░░░░░` 40% (74/1
 | [AET-079](tasks/079-launcher-macos.md) · [#82](https://github.com/DIMAAGR/Aether/issues/82) | Generate an optional macOS app launcher | In progress |
 | [AET-080](tasks/080-exportacao-importacao-aet.md) · [#83](https://github.com/DIMAAGR/Aether/issues/83) | Export and import AET containers | Planned |
 | [AET-081](tasks/081-migracao-aet.md) · [#84](https://github.com/DIMAAGR/Aether/issues/84) | Migrate containers between schema versions | Conditional |
-| [AET-082](tasks/082-ambientes-de-execucao.md) · [#85](https://github.com/DIMAAGR/Aether/issues/85) | Compose disposable, reusable and persistent environments | Planned |
+| [AET-082](tasks/082-ambientes-de-execucao.md) · [#85](https://github.com/DIMAAGR/Aether/issues/85) | Compose disposable, reusable and persistent environments | Completed |
 | [AET-083](tasks/083-politica-de-modos.md) · [#86](https://github.com/DIMAAGR/Aether/issues/86) | Define authorization by usage mode | Completed |
 
 </details>
@@ -475,7 +490,7 @@ Overall `████████░░░░░░░░░░░░` 40% (74/1
 | [AET-160](tasks/160-modelo-administrativo.md) · [#163](https://github.com/DIMAAGR/Aether/issues/163) | Share the administrative model across interfaces | In progress |
 | [AET-161](tasks/161-aether-studio.md) · [#164](https://github.com/DIMAAGR/Aether/issues/164) | Create Aether Studio | In progress |
 | [AET-162](tasks/162-evolucao-tui.md) · [#165](https://github.com/DIMAAGR/Aether/issues/165) | Evolve the terminal dashboard | In progress |
-| [AET-163](tasks/163-contrato-instalacoes.md) · [#166](https://github.com/DIMAAGR/Aether/issues/166) | Expose installed application operations | Planned |
+| [AET-163](tasks/163-contrato-instalacoes.md) · [#166](https://github.com/DIMAAGR/Aether/issues/166) | Expose installed application operations | In progress |
 | [AET-164](tasks/164-contrato-sessoes.md) · [#167](https://github.com/DIMAAGR/Aether/issues/167) | Expose session operations | Planned |
 | [AET-165](tasks/165-contrato-gates.md) · [#168](https://github.com/DIMAAGR/Aether/issues/168) | Inspect capability gates | Planned |
 | [AET-166](tasks/166-contrato-benchmarks.md) · [#169](https://github.com/DIMAAGR/Aether/issues/169) | Run benchmark series from the CLI | In progress |
@@ -533,7 +548,7 @@ Overall `████████░░░░░░░░░░░░` 40% (74/1
 | [AET-039](tasks/039-identidade-e-isolamento-ipc.md) · [#42](https://github.com/DIMAAGR/Aether/issues/42) | Verify identity and isolation between sessions | Completed |
 | [AET-040](tasks/040-perfis-e-limites.md) · [#43](https://github.com/DIMAAGR/Aether/issues/43) | Verify resource limits and session revocation | Completed |
 | [AET-041](tasks/041-conformance-upstream.md) · [#44](https://github.com/DIMAAGR/Aether/issues/44) | Select differential cases from ART, Bionic and CTS | Planned |
-| [AET-045](tasks/045-expansao-apks-proprios.md) · [#48](https://github.com/DIMAAGR/Aether/issues/48) | Expand the reference APK set | Conditional |
+| [AET-045](tasks/045-expansao-apks-proprios.md) · [#48](https://github.com/DIMAAGR/Aether/issues/48) | Expand the reference APK set | Completed |
 | [AET-092](tasks/092-publicacao-codigo-hardened-runtime.md) · [#95](https://github.com/DIMAAGR/Aether/issues/95) | Investigate code publication under Hardened Runtime | Completed |
 | [AET-093](tasks/093-publicacao-jit-experimental.md) · [#96](https://github.com/DIMAAGR/Aether/issues/96) | Publish code through experimental MAP_JIT | Completed |
 | [AET-094](tasks/094-testes-instaveis-intervalo.md) · [#97](https://github.com/DIMAAGR/Aether/issues/97) | Stabilize unit tests that depend on address ranges | Completed |

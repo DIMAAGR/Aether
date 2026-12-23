@@ -1,6 +1,6 @@
 # AET-186 — Separar os insumos essenciais dos resultados de teste
 
-**Estado** · Em andamento · M07. Pedido do mantenedor em 22/12/2026.
+**Estado** · Concluída em 23/12/2026 · M07. Pedido do mantenedor em 22/12/2026.
 
 **Relacionadas** · [Organização de target/differential](../RULES.md#organização-de-targetdifferential), [AET-149](149-confinamento-hospedado.md), [AET-163](163-contrato-instalacoes.md).
 

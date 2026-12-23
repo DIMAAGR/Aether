@@ -6,12 +6,10 @@
     "AET-041"
   ],
   "priorities": {
-    "AET-062": "Next",
-    "AET-074": "Next",
-    "AET-079": "Next",
+    "AET-137": "Next",
     "AET-149": "Next",
-    "AET-169": "Next",
-    "AET-172": "Next"
+    "AET-185": "Next",
+    "AET-187": "Next"
   },
   "views": {
     "Kanban": {
