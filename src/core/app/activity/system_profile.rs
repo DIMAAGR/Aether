@@ -256,6 +256,15 @@ pub(super) fn resolve_optional_libraries(
         .map(Some)
 }
 
+/// What a vendor partition would declare. The window delivers the pointer as
+/// `SOURCE_TOUCHSCREEN`, one finger at a time, so this is the content of
+/// `android.hardware.touchscreen.xml` of r1 and not of its multitouch ones.
+/// Toolbars read it to keep the keyboard focus out of them.
+const DEVICE_FEATURES: &str = r#"<permissions>
+    <feature name="android.hardware.touchscreen" />
+    <feature name="android.hardware.faketouch" />
+</permissions>"#;
+
 // Only the first hasSystemFeature needs the device state and APEX XML.
 // Reuse the platform rules if permission installation already needed them.
 pub(super) fn features(
@@ -271,6 +280,7 @@ pub(super) fn features(
     for doc in role_apex::documents(&base, "/etc/permissions/")? {
         collector.read(&doc, Partition::Device)?;
     }
+    collector.read(DEVICE_FEATURES, Partition::Device)?;
     let props = visual_properties()?;
     let adoptable = match props.checked_value("persist.sys.adoptable")?.as_deref() {
         Some("force_on") => true,
@@ -839,6 +849,10 @@ mod tests {
         assert_eq!(table, features(None, false)?);
         assert!(table.has("android.hardware.ram.normal", 0));
         assert!(!table.has("android.software.incremental_delivery", 0));
+        // The pointer arrives as one finger: a touchscreen, not multitouch.
+        assert!(table.has("android.hardware.touchscreen", 0));
+        assert!(table.has("android.hardware.faketouch", 0));
+        assert!(!table.has("android.hardware.touchscreen.multitouch", 0));
         let low = features(None, true)?;
         assert!(low.has("android.hardware.ram.low", 0));
         // SystemServer r1 gates ConsumerIrService on this feature.

@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-23 · [AET-154](../../tasks/154-catalogo-de-compatibilidade.md) · Typing in a new Markor note reaches the editor.** Apps got the pointer as touch events and were told there is no touchscreen, so toolbars took the keyboard focus. The answer is now `true`, as on Android 15. Before: `activity-ba6b8c02e74ce7b96b337ab3a3cb0605`, with the text lost. After: `activity-b80ce48d8ffc97bc9b754465e5716cf2`. Telling every window about the touch mode did not fix it.
+
 **2026-12-23 · [AET-154](../../tasks/154-catalogo-de-compatibilidade.md) · Full suite after the app fixes of the night: 1210 passed, 0 failed, 19 ignored** (`run-20261223-005611.dwLlFNem`). A window under a dialog now also learns when the app leaves touch mode, as on Android 15.
 
 **2026-12-23 · [AET-172](../../tasks/172-navegacao-local.md) · Back works in apps that remove their own task.** Markor closed with an error when leaving a document, because Aether refused `finishAndRemoveTask`. It now follows Android 15. Markor also opens, edits and saves notes in the shared storage. Its HTML preview still closes the app: it needs a WebView, planned for M16.
