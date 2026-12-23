@@ -1484,6 +1484,75 @@ fn a_dialog_opened_by_a_menu_goes_above_it() {
     assert!(bench.windows.scene().windows.is_empty());
 }
 
+/// A context menu: a centered dialog that names a window, not the Activity.
+fn context_menu(id: &str, client: u32, parent: u32) -> (Vec<u8>, Vec<u64>) {
+    let (mut bytes, offsets) = dropdown(id, parent);
+    let at = offsets[0] as usize + 8;
+    bytes[at..at + 4].copy_from_slice(&client.to_le_bytes());
+    let start = offsets[1] as usize - 76;
+    for (delta, value) in [
+        (0, -2i32),
+        (4, -2),
+        (8, 0),
+        (12, 0),
+        (16, 1003),
+        (20, 0x2_0002),
+        (36, 0x11),
+        (60, 0.5f32.to_bits() as i32),
+    ] {
+        bytes[start + delta..start + delta + 4].copy_from_slice(&value.to_le_bytes());
+    }
+    (bytes, offsets)
+}
+
+#[test]
+fn a_context_menu_is_a_dialog_of_the_window_it_names() {
+    let app = Recorder::default();
+    let mut b = Bench::new(&app);
+    b.sessions.processes[0].factor = 1.;
+    let _base = b.call(ADD_TO_DISPLAY_AS_USER, &received("54"));
+    b.call(RELAYOUT, &received("61"));
+    let menu = |id, parent| context_menu(id, WINDOW + 100, parent);
+    // Its parent has to be shown, and be a window of this process.
+    assert_ne!(
+        exception(&b.call(ADD_TO_DISPLAY_AS_USER, &menu("54", WINDOW))),
+        0
+    );
+    b.call(FINISH_DRAWING, &received("64"));
+    let base = b.sessions.windows[0].app.surface;
+    b.windows.latch(base, display()).unwrap();
+    b.presented = true;
+    assert_ne!(
+        exception(&b.call(ADD_TO_DISPLAY_AS_USER, &menu("54", WINDOW + 1))),
+        0
+    );
+    let added = b.call(ADD_TO_DISPLAY_AS_USER, &menu("54", WINDOW));
+    assert_eq!(exception(&added), 0, "{:?}", added.parcel.bytes);
+    assert!(!b.sessions.windows[1].is_popup());
+    // The token stays, and an Activity token does not replace it.
+    assert_ne!(exception(&b.call(RELAYOUT, &menu("61", WINDOW + 1))), 0);
+    assert_ne!(exception(&b.call(RELAYOUT, &modal_request("61"))), 0);
+    let laid = b.call(RELAYOUT, &menu("61", WINDOW));
+    assert_eq!(exception(&laid), 0, "{:?}", laid.parcel.bytes);
+    // Centered on the Activity, not placed from the corner of its parent.
+    let layout = b.sessions.windows[1].layout.unwrap();
+    assert_eq!(layout.frame.left, (1080 - 515) / 2);
+    b.call(FINISH_DRAWING, &modal_request("64"));
+    let (window, _) = b
+        .windows
+        .scene()
+        .dialogs(b.windows.scene().windows.last().unwrap())[0];
+    assert!(b.windows.permits_input(window));
+    // A sub-window is not a parent.
+    let nested = b.call(
+        ADD_TO_DISPLAY_AS_USER,
+        &context_menu("54", WINDOW + 101, WINDOW + 100),
+    );
+    assert_ne!(exception(&nested), 0);
+    assert_eq!(exception(&b.call(REMOVE, &modal_request("80"))), 0);
+    assert_eq!(b.sessions.windows.len(), 1);
+}
+
 #[test]
 fn only_the_presented_base_can_yield_and_recover_its_own_channel() {
     for dead in [None, Some(17), Some(18)] {

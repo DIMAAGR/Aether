@@ -5,6 +5,9 @@ use super::{DisplayConfiguration, LayoutParams, Rect, scene};
 
 pub(super) const TYPE_APPLICATION: i32 = 2;
 pub(super) const TYPE_APPLICATION_SUB_PANEL: i32 = 1002;
+/// Context menus. It names a window like a sub-window does, and is laid out
+/// like any dialog (r1 `WindowState.mLayoutAttached`).
+pub(super) const TYPE_APPLICATION_ATTACHED_DIALOG: i32 = 1003;
 const TYPE_APPLICATION_PANEL: i32 = 1000;
 const TYPE_APPLICATION_ABOVE_SUB_PANEL: i32 = 1005;
 const FLAG_NOT_FOCUSABLE: i32 = 0x8;
@@ -219,7 +222,9 @@ pub(super) fn geometry(
     let height = physical.bottom - i32::from(round_trip.bottom > parent.bottom);
     let anchored = attrs.kind == TYPE_APPLICATION_SUB_PANEL;
     let placement = match attrs.kind {
-        TYPE_APPLICATION => attrs.gravity == CENTER && attrs.flags & FLAG_LAYOUT_NO_LIMITS == 0,
+        TYPE_APPLICATION | TYPE_APPLICATION_ATTACHED_DIALOG => {
+            attrs.gravity == CENTER && attrs.flags & FLAG_LAYOUT_NO_LIMITS == 0
+        }
         TYPE_APPLICATION_SUB_PANEL => {
             attrs.gravity == DROPDOWN
                 && attrs.flags & FLAG_LAYOUT_NO_LIMITS != 0
@@ -318,7 +323,7 @@ pub(super) fn supported(attrs: &LayoutParams) -> bool {
     const OVERLAY_FLAGS: i32 = POPUP_FLAGS | FLAG_NOT_FOCUSABLE | 0x100 | 0x0001_0000 | 0x20 | 0x10;
     let allowed = match attrs.kind {
         _ if is_overlay(attrs) => attrs.flags & !OVERLAY_FLAGS == 0,
-        TYPE_APPLICATION => attrs.flags & UNSUPPORTED == 0,
+        TYPE_APPLICATION | TYPE_APPLICATION_ATTACHED_DIALOG => attrs.flags & UNSUPPORTED == 0,
         TYPE_APPLICATION_SUB_PANEL => attrs.flags & !POPUP_FLAGS == 0,
         _ => false,
     };

@@ -929,7 +929,21 @@ impl<'a, A: App> WindowSessions<'a, A> {
                 && params.token == Binder::Handle(place.token)
                 && (place.session, place.owner) == (session, (uid, pid))
         });
-        if (!attached && place.is_none() && params.token != process.activity_token)
+        // r1 refuses a sub-window as the parent of another.
+        let of_window = params.kind == dialog::TYPE_APPLICATION_ATTACHED_DIALOG;
+        let owned = of_window
+            && self.windows.iter().any(|w| {
+                params.token == Binder::Handle(w.client)
+                    && (w.session, w.uid, w.pid) == (session, uid, pid)
+                    && w.shown
+                    && w.background.is_none()
+                    && (w.dialog_params.as_ref())
+                        .is_none_or(|attrs| attrs.kind == dialog::TYPE_APPLICATION)
+            });
+        if (!attached
+            && place.is_none()
+            && !owned
+            && (of_window || params.token != process.activity_token))
             || self.windows.iter().any(|w| w.background == Some(client))
             || self
                 .processes
@@ -1290,7 +1304,11 @@ impl<'a, A: App> WindowSessions<'a, A> {
             attrs.flags &= !dialog::INERT;
         }
         if let Some(attrs) = &params {
+            // The token of a dialog of another window is compared below.
+            let of_window = (window.dialog_params.as_ref())
+                .is_some_and(|initial| initial.kind == dialog::TYPE_APPLICATION_ATTACHED_DIALOG);
             if !attached
+                && !of_window
                 && attrs.token
                     != window
                         .background

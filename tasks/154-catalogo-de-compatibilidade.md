@@ -76,25 +76,27 @@ Mac ARM64, macOS 27, builds 116 e 119 em 22/12/2026. Sessões gráficas roteiriz
 | 7. Entrada p50 e p95 (ms) | 65,5 e 1301 | 53,4 e 600 | 71,9 e 150 | 56,3 e 483 |
 | 8. Saída 0 sem falha fatal | todos os casos | todos os casos | todos os casos | todos os casos |
 
-| Item | Converter NOW 4.7.0 | Flutter McSweepy 1.1.0 |
-| --- | --- | --- |
-| SHA-256 do APK | db227b14a962… | c701af040deb… |
-| 1. Abrir e reabrir | 6adcba59, b8d867ba | 8e6689ab, 249b6683 |
-| 2. Fluxos e telas | Converter e mudar de unidade 7fb577a0, ajustes 6adcba59, importar 09e622ed, exportar 92804ec0 | Vitória e próxima fase 1729184a, derrota e novo jogo 23a53b43 |
-| 3. Clique, rolagem e gestos | defeb639, 7fb577a0 | 59bd8d1b, 7d4f1fd0 |
-| 4. Texto | f904b5a9 | Sem campo de texto |
-| 5. Dados preservados | Ajustes, tema e idioma, b8d867ba, 84013c2d | O jogo não guarda partidas |
-| 6. Idioma | Español, 14596e7a, 84013c2d | O app não declara idiomas nem tem ajuste |
-| 6. Tema | Escuro, 14596e7a, 84013c2d | O app não tem ajuste |
-| 6. Redimensionar e perder o foco | f904b5a9 | 23a53b43, 7d4f1fd0 |
-| 7. Abertura (ms) | 4768 (4625 a 5430) | 4749 (4516 a 11325) |
-| 7. Memória em repouso (MiB) | 480 | 361 |
-| 7. Toque até a imagem, p50 e p95 (ms) | 47,8 e 77,3, ce62c3a4 | 56,7 e 72,2, 59bd8d1b |
-| 8. Saída 0 sem falha fatal | todos os casos | todos os casos |
+| Item | Converter NOW 4.7.0 | Flutter McSweepy 1.1.0 | Calculator++ 2.3.3 |
+| --- | --- | --- | --- |
+| SHA-256 do APK | db227b14a962… | c701af040deb… | b11ac8828061… |
+| 1. Abrir e reabrir | 6adcba59, b8d867ba | 8e6689ab, 249b6683 | 30e5bf9c, 02341687 |
+| 2. Fluxos e telas | Converter e mudar de unidade 7fb577a0, ajustes 6adcba59, importar 09e622ed, exportar 92804ec0 | Vitória e próxima fase 1729184a, derrota e novo jogo 23a53b43 | Conta 9a2f9f25, ajustes e diálogos e7535921, menu de contexto e gráfico de `x^2` d22da26b, histórico 02341687 |
+| 3. Clique, rolagem e gestos | defeb639, 7fb577a0 | 59bd8d1b, 7d4f1fd0 | b0fc1150, d22da26b |
+| 4. Texto | f904b5a9 | Sem campo de texto | 9a2f9f25 |
+| 5. Dados preservados | Ajustes, tema e idioma, b8d867ba, 84013c2d | O jogo não guarda partidas | Conta, histórico, idioma e tema, 02341687 |
+| 6. Idioma | Español, 14596e7a, 84013c2d | O app não declara idiomas nem tem ajuste | Português, 30e5bf9c |
+| 6. Tema | Escuro, 14596e7a, 84013c2d | O app não tem ajuste | Metro Purple, 30e5bf9c, 02341687 |
+| 6. Redimensionar e perder o foco | f904b5a9 | 23a53b43, 7d4f1fd0 | 02341687 |
+| 7. Abertura (ms) | 4768 (4625 a 5430) | 4749 (4516 a 11325) | 2889 (2644 a 3093) |
+| 7. Memória em repouso (MiB) | 480 | 361 | 392 |
+| 7. Toque até a imagem, p50 e p95 (ms) | 47,8 e 77,3, ce62c3a4 | 56,7 e 72,2, 59bd8d1b | 16,4 e 38,0, b0fc1150 |
+| 8. Saída 0 sem falha fatal | todos os casos | todos os casos | todos depois da correção |
+
+**Calculator++.** A bateria encontrou uma queda ao tocar no resultado (fcc77a73). Todo menu de contexto do Android usa `TYPE_APPLICATION_ATTACHED_DIALOG`, que nomeia uma janela em vez da Activity, e a sessão recusava. Corrigido por contrato no build 120, com controles negativos em teste.
 
 **Converter NOW.** As taxas de câmbio usam a rede e ficam para o M11. Sem rede, o app avisa e usa as taxas embutidas. Na primeira abertura depois de instalar, o primeiro toque pode esperar os shaders, 907 ms em 7fb577a0. Nas seguintes eles vêm do cache. Voltar com o menu lateral aberto não fecha o menu. No [Android de referência](evidencias/172/referencia/converter-drawer-back.png) também não: o app sai para a tela inicial.
 
-Nos apps Flutter a entrada é medida por [touch_latency.py](evidencias/183/touch_latency.py), do toque na janela à primeira imagem nova, com 40 toques por app.
+Nestes apps a entrada é medida por [touch_latency.py](evidencias/183/touch_latency.py), do toque na janela à primeira imagem nova, com 40 toques por app.
 
 Os números são prefixos de `activity-` em `target/differential`. O percurso do M07 também passou: 7+8 com visita a Settings e About, 15 na volta e link sem abrir nada fora (f61a2c3f). O p95 inclui a abertura de telas e está longe da meta de latência, que é trabalho à parte.
 
