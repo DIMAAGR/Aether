@@ -1,6 +1,6 @@
 # AET-185 — Notificações dos apps Android no macOS
 
-**Estado** · Em andamento no M07, a pedido do mantenedor em 22/12/2026. Antecipa da [AET-180](180-segundo-plano.md) a notificação local com o app aberto. Trabalho em segundo plano e notificação com o app fechado continuam no M15.
+**Estado** · Concluída em 23/12/2026, no M07, a pedido do mantenedor. Antecipa da [AET-180](180-segundo-plano.md) a notificação local com o app aberto. Trabalho em segundo plano e notificação com o app fechado continuam no M15.
 
 **Relacionadas** · [AET-182](182-configuracoes-android.md) guarda as escolhas de permissão. [AET-079](079-launcher-macos.md) cria o launcher de cada app.
 
@@ -53,7 +53,7 @@ Um app que avisa algo ao usuário precisa aparecer na Central de Notificações 
 - [x] Temporizador do Fossify Clock avisa ao zerar, sem toast de erro. Em 23/12/2026, com o launcher instalado, o mantenedor viu o aviso do macOS e o toque nele trouxe o app. A janela travou em seguida, por um defeito da tarefa corrigido na [AET-192](192-reabrir-telas-da-tarefa.md#tela-que-termina-sem-desenhar--23122026).
 - [x] Clock You e Calendar publicam, e o toque volta ao app. Em 23/12/2026, com o protocolo do launcher ([resultado](#toque-nos-três-apps--23122026)).
 - [x] Nome e ícone do app Android no banner do macOS. Conferido pelo mantenedor em 23/12/2026, com o temporizador do Fossify Clock.
-- [ ] Permitir e negar pelo macOS refletem no app e no Aether Settings. Em 23/12/2026 o mantenedor negou e permitiu dos dois lados: o aviso some e volta. O Aether Settings e a CLI passaram a mostrar a recusa do macOS ([resultado](#recusa-do-macos-e-aviso-fixo--23122026)). Falta conferir com o launcher instalado atualizado.
+- [x] Permitir e negar pelo macOS refletem no app e no Aether Settings. Em 23/12/2026 o mantenedor negou e permitiu dos dois lados: o aviso some e volta. O Aether Settings e a CLI passaram a mostrar a recusa do macOS ([resultado](#recusa-do-macos-e-aviso-fixo--23122026)). O mantenedor encerrou a tarefa em 23/12/2026 sem a última conferência: ver a recusa no Settings com o launcher instalado atualizado.
 - [x] Controles negativos cobertos por testes. Em 22/12/2026 há teste para outro pacote e usuário, `Notification` cortada em qualquer ponto, texto longo ou com controle e resposta depois de cancelada ou com auto-cancelamento. Negar pelo macOS foi conferido em 23/12/2026. Encerrar com notificação contínua tem [prova local](evidencias/185/notices.swift).
 - [x] Testes, `cargo fmt` e Clippy limpos. Repetidos em 23/12/2026.
 

@@ -16,7 +16,7 @@ Valem para o agente principal e os subagentes, também depois de compactação. 
 
 ## Retomada dos aplicativos · 23 dez. 2026
 
-**Encerramento do M07 (23/12/2026).** M00 e [matriz](../../tasks/149-confinamento-hospedado.md#matriz-de-encerramento-do-m07--23122026) aprovadas, 23 tarefas concluídas. O adaptador em Python do regime SystemServer passou para o M08 ([AET-203](../../tasks/203-sessao-sem-python.md)), por decisão do mantenedor. Resta a AET-185: o mantenedor nega os avisos do Fossify Clock no macOS e confere a recusa no Settings. No M07.5 há [levantamento](ecossistema-google.md), ADR 104 proposto e AET-200, 201 e 202 planejadas. Próximo: disponibilidade dos apps do Google, termos de uso e linha de base com 1, 2, 5 e 10 apps.
+**Encerramento do M07 (23/12/2026).** M00 e [matriz](../../tasks/149-confinamento-hospedado.md#matriz-de-encerramento-do-m07--23122026) aprovadas, 23 tarefas concluídas. O adaptador em Python do regime SystemServer passou para o M08 ([AET-203](../../tasks/203-sessao-sem-python.md)), por decisão do mantenedor. AET-185 encerrada por decisão do mantenedor, sem conferir a recusa no Settings com o launcher atualizado. **M07 concluído, 34 de 34.** No M07.5 há [levantamento](ecossistema-google.md), ADR 104 proposto e AET-200, 201 e 202 planejadas. Próximo: disponibilidade dos apps do Google, termos de uso e linha de base com 1, 2, 5 e 10 apps.
 
 **File Manager sem o acesso (23/12/2026).** Corrigido na [AET-188](../../tasks/188-armazenamento-compartilhado.md#permissão-pedida-pelo-app-e-pasta-sem-dono--23122026). O clique físico no app instalado passou.
 

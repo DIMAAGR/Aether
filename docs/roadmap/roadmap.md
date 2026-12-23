@@ -2,7 +2,7 @@
 
 [Provisionamento visual](../../tasks/125-qgk-servicos-sob-demanda.md#provisionamento-visual-sem-consumidor-gráfico) · AET-133 → AET-125 com AET-135, AET-136 e AET-140 → validação de reabertura.
 
-[Plano vigente](../decisions/decisoes.md#adr-092--compatibilidade-e-otimização-por-coorte) · O M07 é o marco atual. Cada entrega de infraestrutura tem um único marco de aceite na [distribuição M07–M16](decomposicao-169.md#distribuição-da-infraestrutura). A saída técnica da [consolidação](../research/consolidacao-pos-m06.md) continua obrigatória para o aceite final.
+[Plano vigente](../decisions/decisoes.md#adr-092--compatibilidade-e-otimização-por-coorte) · O M07.5 é o marco atual. Cada entrega de infraestrutura tem um único marco de aceite na [distribuição M07–M16](decomposicao-169.md#distribuição-da-infraestrutura). A saída técnica da [consolidação](../research/consolidacao-pos-m06.md) continua obrigatória para o aceite final.
 
 [Campanha do Counter após M06](../../tasks/116-coordenacao-otimizacoes.md#ordem-da-campanha-do-counter) · AET-133 fornece a prova por gesto. AET-119, 125 e 130 conservam a responsabilidade sobre autoridade gráfica, identidade e serviços antes da expansão.
 
@@ -37,7 +37,7 @@ O [quadro de tarefas](../../tasks/README.md) detalha as entregas, os critérios 
 
 [ADR 077](../decisions/decisoes.md#adr-077--autoridade-do-quickcore-por-operação) · [Inventário de serviços](../../tasks/evidencias/125/README.md). AET-116 identifica efeitos e dependências. AET-125 separa prontidão por operação e AET-119 transfere a decisão de janelas por contrato. AET-130 integra e mede as mudanças.
 
-**M07 quase encerrado (23/12/2026).** A M00 e a matriz passaram. Resta a [AET-185](../../tasks/185-notificacoes-macos.md). O marco começa pela instalação, navegação e estabilidade da Calculator. Flutter release exige a estabilização nativa do seu recorte. M12 aprofunda a apresentação gráfica e M14 traz o fluxo de depuração.
+**M07 concluído em 23/12/2026.** A M00 e a matriz passaram. O próximo é o M07.5. O marco começa pela instalação, navegação e estabilidade da Calculator. Flutter release exige a estabilização nativa do seu recorte. M12 aprofunda a apresentação gráfica e M14 traz o fluxo de depuração.
 
 [Campanha de decoração headless](../../tasks/evidencias/130-wallpaper.md) · AET-130 mede a espera de 30 s no produto assinado sem WallpaperManagerService. Preservar a independência da HOME e a prontidão por consumidor no M06. Medir separadamente as esperas de teste, SystemServer, desenho, autorização do usuário e ART do aplicativo.
 

@@ -156,8 +156,8 @@ After `release(self)`, the compiler rejects any further use of `loaded`, at zero
 | ✅ | **M04** JNI | Java ↔ native calls |
 | ✅ | **M05** App lifecycle | Install, Activity lifecycle, SystemServer on macOS |
 | ✅ | **M06** Graphical apps | [43/43 graphical checks](tasks/evidencias/118/lote-m06.md): windows, Metal, pointer, keyboard, resize |
-| 🔧 | **M07** | Installation and navigation |
-| ⏳ | **M07.5** | Google ecosystem |
+| ✅ | **M07** Installation and navigation | [14 real apps](#app-compatibility) rated Perfect, Mac launchers, Aether Settings, notifications |
+| 🔧 | **M07.5** | Google ecosystem |
 | ⏳ | **M08** | Audio playback |
 | ⏳ | **M09** | Files and documents |
 | ⏳ | **M10** | Editing and productivity |
@@ -168,7 +168,7 @@ After `release(self)`, the compiler rejects any further use of `loaded`, at zero
 | ⏳ | **M15** | Background work and communication |
 | ⏳ | **M16** | Web and integration |
 
-**Current focus.** Closing M07. Its 14 apps are rated Perfect and the final regression run passed. One task is left: Mac notification settings. [Ten cohorts](docs/roadmap/coortes-pos-m06.md) pair application workflows with optimization.
+**Current focus.** M07 is complete. Its 14 apps are rated Perfect and the final regression run passed. M07.5 is next, with the Google ecosystem. [Ten cohorts](docs/roadmap/coortes-pos-m06.md) pair application workflows with optimization.
 
 ### App compatibility
 
@@ -274,9 +274,9 @@ Percentages show the share of tracked roadmap tasks completed. They measure the 
 
 | Total | Completed | In progress | Investigating | Planned | Conditional | Blocked | Deferred |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 201 | 103 | 27 | 5 | 29 | 30 | 0 | 7 |
+| 201 | 104 | 26 | 5 | 29 | 30 | 0 | 7 |
 
-Overall `██████████░░░░░░░░░░` 51% (103/201)
+Overall `██████████░░░░░░░░░░` 52% (104/201)
 
 [GitHub Issues](https://github.com/DIMAAGR/Aether/issues) · [GitHub Projects](https://github.com/users/DIMAAGR/projects/1) · [Contributing](CONTRIBUTING.md)
 
@@ -289,7 +289,7 @@ Overall `██████████░░░░░░░░░░` 51% (103/
 | M04 · JNI Integration | `████████████████████` 100% (1/1) |
 | M05 · Android Application Lifecycle | `████████████████████` 100% (12/12) |
 | M06 · Graphical Application | `████████████████████` 100% (5/5) |
-| M07 · Instalação e navegação local | `███████████████████░` 97% (33/34) |
+| M07 · Instalação e navegação local | `████████████████████` 100% (34/34) |
 | M07.5 · Ecossistema Google | `░░░░░░░░░░░░░░░░░░░░` 0% (0/5) |
 | M08 · Áudio e reprodução | `░░░░░░░░░░░░░░░░░░░░` 0% (0/10) |
 | M09 · Arquivos e documentos | `░░░░░░░░░░░░░░░░░░░░` 0% (0/10) |
@@ -302,7 +302,7 @@ Overall `██████████░░░░░░░░░░` 51% (103/
 | M16 · Web e integração final | `░░░░░░░░░░░░░░░░░░░░` 0% (0/6) |
 | Android Runtime | `█████████████░░░░░░░` 67% (20/30) |
 | Architecture | `█████████████░░░░░░░` 65% (13/20) |
-| Compatibility | `█████████████░░░░░░░` 64% (38/59) |
+| Compatibility | `█████████████░░░░░░░` 66% (39/59) |
 | Desktop Integration | `██████████░░░░░░░░░░` 50% (10/20) |
 | Developer Tools | `██░░░░░░░░░░░░░░░░░░` 8% (2/25) |
 | Performance | `██████░░░░░░░░░░░░░░` 28% (9/32) |
@@ -419,7 +419,7 @@ Overall `██████████░░░░░░░░░░` 51% (103/
 | [AET-182](tasks/182-configuracoes-android.md) · [#185](https://github.com/DIMAAGR/Aether/issues/185) | Manage Android app permissions in Aether Settings | Completed |
 | [AET-183](tasks/183-apps-flutter.md) · [#186](https://github.com/DIMAAGR/Aether/issues/186) | Run release Flutter apps on QuickCore | Completed |
 | [AET-184](tasks/184-instalador-publico.md) · [#187](https://github.com/DIMAAGR/Aether/issues/187) | Ship a signed macOS installer | In progress |
-| [AET-185](tasks/185-notificacoes-macos.md) · [#188](https://github.com/DIMAAGR/Aether/issues/188) | Show Android app notifications on the Mac | In progress |
+| [AET-185](tasks/185-notificacoes-macos.md) · [#188](https://github.com/DIMAAGR/Aether/issues/188) | Show Android app notifications on the Mac | Completed |
 | [AET-186](tasks/186-pasta-essentials.md) · [#189](https://github.com/DIMAAGR/Aether/issues/189) | Separate essential inputs from test results | Completed |
 | [AET-187](tasks/187-ecossistema-google.md) · [#190](https://github.com/DIMAAGR/Aether/issues/190) | Plan compatibility with the Google ecosystem | Planned |
 | [AET-188](tasks/188-armazenamento-compartilhado.md) · [#191](https://github.com/DIMAAGR/Aether/issues/191) | Share one storage folder between Android apps | Completed |

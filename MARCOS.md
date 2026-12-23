@@ -4,9 +4,9 @@
 
 O percentual de um marco é a fração das tarefas listadas para ele no [roadmap](docs/roadmap/roadmap.md#provas-incrementais) que estão concluídas ou encerradas no [quadro](tasks/README.md). Tarefas condicionais contam como as demais. O marco atual é o primeiro que ainda tem tarefas abertas.
 
-**Marco atual: M07 · Instalação e navegação local** — 97% (33 de 34 tarefas)
+**Marco atual: M07.5 · Ecossistema Google** — 0% (0 de 5 tarefas)
 
-Desenvolvimento do marco atual: 282 de 283 subtarefas marcadas (100%). Uma tarefa só conta como concluída depois da validação em lote e do aceite dos critérios, por isso os dois números diferem.
+Desenvolvimento do marco atual: 0 de 35 subtarefas marcadas (0%). Uma tarefa só conta como concluída depois da validação em lote e do aceite dos critérios, por isso os dois números diferem.
 
 | Marco | Progresso | Concluídas |
 | --- | --- | --- |
@@ -17,8 +17,8 @@ Desenvolvimento do marco atual: 282 de 283 subtarefas marcadas (100%). Uma taref
 | M04 · JNI Integration | `████████████████████` 100% | 1 de 1 |
 | M05 · Android Application Lifecycle | `████████████████████` 100% | 12 de 12 |
 | M06 · Graphical Application | `████████████████████` 100% | 5 de 5 |
-| **M07 · Instalação e navegação local** ← atual | `███████████████████░` 97% | 33 de 34 |
-| M07.5 · Ecossistema Google | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 5 |
+| M07 · Instalação e navegação local | `████████████████████` 100% | 34 de 34 |
+| **M07.5 · Ecossistema Google** ← atual | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 5 |
 | M08 · Áudio e reprodução | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 10 |
 | M09 · Arquivos e documentos | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 10 |
 | M10 · Edição e produtividade | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 10 |
@@ -101,9 +101,9 @@ Desenvolvimento do marco atual: 282 de 283 subtarefas marcadas (100%). Uma taref
 | [AET-069](tasks/069-fixture-visual-probe.md) · Preparar os APKs Android nativos do Visual Probe | Concluída · 6/6 critérios | — |
 | [AET-039](tasks/039-identidade-e-isolamento-ipc.md) · Validar identidade e isolamento entre duas sessões | Concluída · 6/6 critérios | — |
 
-## M07 · Instalação e navegação local · 97%
+## M07 · Instalação e navegação local · 100%
 
-Subtarefas marcadas: 282 de 283 (100%).
+Subtarefas marcadas: 283 de 283 (100%).
 
 [ADR 092](docs/decisions/decisoes.md#adr-092--compatibilidade-e-otimização-por-coorte) · Otimizações e compatibilidade por [coorte](docs/roadmap/coortes-pos-m06.md). Acompanhar o contrato e a validação de cada [sucessora da AET-169](docs/roadmap/decomposicao-169.md).
 
@@ -136,7 +136,7 @@ O encerramento do M07 exige as tarefas e validações do marco e pelo menos [14 
 | [AET-171](tasks/171-volume-apos-reinicio.md) · Instalações que sobrevivem à renumeração do volume do host | Concluída. Em 23/12/2026 · 5/5 subtarefas | — |
 | [AET-182](tasks/182-configuracoes-android.md) · Aplicativo de configurações dos apps Android no macOS | Concluída. Em 23/12/2026 · 13/13 subtarefas | — |
 | [AET-183](tasks/183-apps-flutter.md) · Apps Flutter em release no QuickCore | Concluída. Em 23/12/2026 · 6/6 subtarefas | — |
-| [AET-185](tasks/185-notificacoes-macos.md) · Notificações dos apps Android no macOS | Em andamento · M07. Banner e toque provados com o Fossify Clock. Nome, ícone e permissão conferidos. Falta conferir a recusa do macOS no Settings com o launcher instalado · 5/6 subtarefas | — |
+| [AET-185](tasks/185-notificacoes-macos.md) · Notificações dos apps Android no macOS | Concluída. Em 23/12/2026, por decisão do mantenedor. A recusa do macOS no Settings com o launcher atualizado não foi conferida · 6/6 subtarefas | — |
 | [AET-186](tasks/186-pasta-essentials.md) · Separar os insumos essenciais dos resultados de teste | Concluída. Em 23/12/2026 · 6/6 subtarefas | — |
 | [AET-188](tasks/188-armazenamento-compartilhado.md) · Armazenamento compartilhado | Concluída. Em 23/12/2026 · 10/10 subtarefas | — |
 | [AET-189](tasks/189-descritores-herdados.md) · Descritores que passam para o processo errado | Concluída · 5/5 subtarefas | — |
