@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-23 · [AET-154](../../tasks/154-catalogo-de-compatibilidade.md) · Fossify Calendar passes its battery except for printing.** Importing a file right after allowing a permission did nothing, because the click that opens the Mac file panel had expired while the question was read. It now holds again after Allow. Calendar opens in 3244 ms (3042 to 3445). Printing is planned for M16.
+
 **2026-12-23 · [AET-185](../../tasks/185-notificacoes-macos.md) · Calendar reminders ask for a banner.** A notification with a separate version for the locked screen was read only up to it, so its channel was missed and it came without an alert. It is now read to the end.
 
 **2026-12-23 · [AET-154](../../tasks/154-catalogo-de-compatibilidade.md) · Fossify Clock finished its battery except for sound.** Alarm, timer, world clocks, export, import, language and dark theme all pass. It opens in 3283 ms (3160 to 5353). It stays Usable, like Clock You, until audio arrives in M08.

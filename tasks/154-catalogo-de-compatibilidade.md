@@ -136,6 +136,22 @@ Um arrasto que começa em x=1060, na borda dos ajustes, não rola a lista. No me
 
 A bateria achou três faltas, corrigidas por contrato: o fechamento com um diálogo animando ([AET-172](172-navegacao-local.md)), o pedido de uma permissão de tela cheia que o app já tinha e a notificação perdida do serviço de alarme ([AET-185](185-notificacoes-macos.md)).
 
+**Fossify Calendar também continua Usable, por causa da impressão.** Tocar em Print não faz nada, porque o Aether não tem serviço de impressão, previsto para o M16. A mesma questão vale para o Notes.
+
+| Item | Fossify Calendar 1.12.2, SHA-256 2825816d0a97… |
+| --- | --- |
+| 1. Abrir e reabrir | 7f47a35c, 017f367c |
+| 2. Fluxos e telas | Evento com lembrete que dispara e notifica 7f47a35c, tarefa diária e visões 6d570dd2, feriados e busca e1f262f5, editar e apagar 48ac6002, exportar fa3df5f0, importar em instalação nova 9a670c30, compartilhar bf7e2bf8 |
+| 3. Clique, rolagem e gestos | 7a592264, 1bbb0032, trocar de mês arrastando 5c2571d8 |
+| 4. Texto | "Café com São João", 7f47a35c, 48ac6002 |
+| 5. Dados preservados | Evento 017f367c, tema 48696779, idioma 5c2571d8 |
+| 6. Idioma, tema, redimensionar e perder o foco | Português 6cbdb2de, escuro 5eefda4d, estreito e minimizado 48696779 |
+| 7. Abertura (ms) e memória em repouso (MiB) | 3244 (3042 a 3445), 293, 5 execuções no build local n40 |
+| 7. Toque até a imagem, p50 e p95 (ms) | 68,2 e 74,1, 40 trocas de mês, 7a592264 |
+| 8. Saída 0 sem falha fatal | todos os casos |
+
+A bateria achou duas faltas, corrigidas por contrato: o lembrete chegava sem banner ([AET-185](185-notificacoes-macos.md)), e o painel de arquivos do Mac não abria quando o app perguntava uma permissão antes. O clique que autoriza o painel vale um segundo e vencia enquanto a pergunta era lida (96de7f15). Agora ele volta a valer quando o usuário toca em Permitir. Negar, ou uma pergunta sem clique, não libera painel nenhum.
+
 Nestes apps a entrada é medida por [touch_latency.py](evidencias/183/touch_latency.py), do toque na janela à primeira imagem nova, com 40 toques por app.
 
 Os números são prefixos de `activity-` em `target/differential`. O percurso do M07 também passou: 7+8 com visita a Settings e About, 15 na volta e link sem abrir nada fora (f61a2c3f). O p95 inclui a abertura de telas e está longe da meta de latência, que é trabalho à parte.

@@ -51,6 +51,13 @@ struct WindowChecks {
 
     @MainActor
     static func main() throws {
+        // A click opens one Mac panel, soon after it.
+        var click = UserClick()
+        precondition(!click.consume(at: 1))
+        click.release(at: 1)
+        precondition(click.consume(at: 2) && !click.consume(at: 2))
+        click.release(at: 1)
+        precondition(!click.consume(at: 2.5) && !click.consume(at: 1))
         for scheme in ["https", "http"] {
             let text = scheme + "://example.org/path?a=b#part"
             precondition(WebHandoff.destination(text)?.absoluteString == text)

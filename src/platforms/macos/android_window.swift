@@ -74,6 +74,20 @@ struct PresentationArea {
     }
 }
 
+/// A click of the user opens one Mac panel, within a second.
+struct UserClick {
+    private var releasedAt: CFTimeInterval?
+
+    /// Also when the user allows a permission that a click led to: the click
+    /// holds again, however long the prompt was read.
+    mutating func release(at now: CFTimeInterval = CACurrentMediaTime()) { releasedAt = now }
+
+    mutating func consume(at now: CFTimeInterval = CACurrentMediaTime()) -> Bool {
+        defer { releasedAt = nil }
+        return releasedAt.map { now - $0 <= 1 } ?? false
+    }
+}
+
 @MainActor
 private final class AndroidContent: NSView {
     override var acceptsFirstResponder: Bool { true }
@@ -227,13 +241,7 @@ private final class AndroidContent: NSView {
     #if AETHER_COUNTER_CLICKS
     private var gesture = 0
     #endif
-    private var releasedAt: CFTimeInterval?
-
-    func consumeClick() -> Bool {
-        defer { releasedAt = nil }
-        guard let releasedAt else { return false }
-        return CACurrentMediaTime() - releasedAt <= 1
-    }
+    var click = UserClick()
 
     private var dragging = false
     private var position: UInt64 = 0
@@ -242,7 +250,7 @@ private final class AndroidContent: NSView {
         guard accepts(event) else { return }
 
         guard !dragging, let area = viewport, area.rect.contains(convert(event.locationInWindow, from: nil)) else { return }
-        releasedAt = nil
+        click = UserClick()
         dragging = true
         emit(0, event)
     }
@@ -254,13 +262,13 @@ private final class AndroidContent: NSView {
         guard accepts(event) else { return }
 
         if dragging {
-            releasedAt = CACurrentMediaTime()
+            click.release()
             emit(1, event)
             dragging = false
         }
     }
     func cancel() {
-        releasedAt = nil
+        click = UserClick()
         dead = 0
         wheel = .zero
         for bits in keys.values { deliver?((5 << 32) | bits) }
@@ -659,13 +667,13 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         }
         switch kind {
         case 7, 10:
-            guard filesDue > 0 || !sharing.isEmpty || view.consumeClick(), window.attachedSheet == nil else { return false }
+            guard filesDue > 0 || !sharing.isEmpty || view.click.consume(), window.attachedSheet == nil else { return false }
             sharing += text
             if kind == 10 { return true }
             filesDue = 0
             return share([sharing], over: view)
         case 13:
-            guard let count = Int(text), count > 0, view.consumeClick(), window.attachedSheet == nil else { return false }
+            guard let count = Int(text), count > 0, view.click.consume(), window.attachedSheet == nil else { return false }
             filesDue = count
             return true
         case 14:
@@ -676,7 +684,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
             filesDue = 0
             return share(sharing.isEmpty ? files : [sharing] + files, over: view)
         case 12:
-            guard view.consumeClick(), let url = URL(string: "aether-settings://app/" + text),
+            guard view.click.consume(), let url = URL(string: "aether-settings://app/" + text),
                   NSWorkspace.shared.urlForApplication(toOpen: url) != nil else { return false }
             #if AETHER_APP_SCRIPT || AETHER_COUNTER_CLICKS || AETHER_DRAWABLE_EVIDENCE
             print("settings resolved, automation denied")
@@ -685,11 +693,11 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
             return NSWorkspace.shared.open(url)
             #endif
         case 8, 9:
-            guard view.consumeClick(), window.attachedSheet == nil, toast == nil,
+            guard view.click.consume(), window.attachedSheet == nil, toast == nil,
                   let source = actionSource, !source.isCancelled else { return false }
             return chooseDocument(text.components(separatedBy: "\n"), saving: kind == 9, over: window)
         case 1:
-            guard view.consumeClick(), let url = WebHandoff.destination(text) else { return false }
+            guard view.click.consume(), let url = WebHandoff.destination(text) else { return false }
             #if AETHER_APP_SCRIPT || AETHER_COUNTER_CLICKS || AETHER_DRAWABLE_EVIDENCE
             guard NSWorkspace.shared.urlForApplication(toOpen: url) != nil else { return false }
             print("web handoff resolved, automation denied")
@@ -698,7 +706,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
             return NSWorkspace.shared.open(url)
             #endif
         case 5:
-            guard view.consumeClick(), window.attachedSheet == nil, toast == nil,
+            guard view.click.consume(), window.attachedSheet == nil, toast == nil,
                   let source = actionSource else { return false }
             let parts = text.split(separator: "\n", omittingEmptySubsequences: false)
             guard parts.count > 1, let selected = Int(parts[0]), parts.indices.contains(selected)
@@ -800,6 +808,8 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
               let source = actionSource, !source.isCancelled else { return false }
         toast?.removeFromSuperview()
         toast = nil
+        let view = window.contentView as? AndroidContent
+        let clicked = view?.click.consume() == true
         let alert = NSAlert()
         alert.messageText = "Permitir que “\(fields[1])” \(fields[2])?"
         alert.informativeText = (fields[3] == "1" ? "" : "O Aether ainda não entrega este recurso aos apps. ")
@@ -811,6 +821,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         alert.beginSheetModal(for: window) { [weak self] response in
             guard let self, !self.ending, let channel = self.actionSource, !channel.isCancelled else { return }
             var answer: UInt8 = response == .alertFirstButtonReturn ? 1 : response == .alertSecondButtonReturn ? 2 : 0
+            if clicked && answer == 1 { view?.click.release() }
             if send(Int32(channel.handle), &answer, 1, MSG_DONTWAIT) != 1 { channel.cancel() }
             print("permission prompt answered \(answer)")
         }
