@@ -18,6 +18,7 @@ Desenvolvimento do marco atual: 273 de 286 subtarefas marcadas (95%). Uma tarefa
 | M05 · Android Application Lifecycle | `████████████████████` 100% | 12 de 12 |
 | M06 · Graphical Application | `████████████████████` 100% | 5 de 5 |
 | **M07 · Instalação e navegação local** ← atual | `████░░░░░░░░░░░░░░░░` 18% | 6 de 33 |
+| M07.5 · Ecossistema Google | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 2 |
 | M08 · Áudio e reprodução | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 7 |
 | M09 · Arquivos e documentos | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 10 |
 | M10 · Edição e produtividade | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 10 |
@@ -143,6 +144,13 @@ O encerramento do M07 exige as tarefas e validações do marco e pelo menos [14 
 | [AET-192](tasks/192-reabrir-telas-da-tarefa.md) · Reabrir uma tela que já está na tarefa | Critérios demonstrados, espera a M00 do marco · 4/4 subtarefas | [AET-172](tasks/172-navegacao-local.md), [AET-186](tasks/186-pasta-essentials.md) |
 | [AET-193](tasks/193-provedor-de-midia.md) · Provedor de mídia | Em andamento · 6/7 subtarefas | [AET-188](tasks/188-armazenamento-compartilhado.md) |
 | [AET-194](tasks/194-renderizador-original.md) · Renderizador original em todas as janelas | Em andamento · 6/7 subtarefas | [AET-183](tasks/183-apps-flutter.md) |
+
+## M07.5 · Ecossistema Google · 0%
+
+| Tarefa | Estado | Dependências ainda abertas |
+| --- | --- | --- |
+| [AET-187](tasks/187-ecossistema-google.md) · Compatibilidade com o ecossistema Google | Planejada · depois do M07 | [AET-182](tasks/182-configuracoes-android.md) |
+| [AET-199](tasks/199-menu-em-tela-cheia.md) · Menu do Fossify Notes derruba o app em tela cheia | Planejada | [AET-172](tasks/172-navegacao-local.md), [AET-187](tasks/187-ecossistema-google.md) |
 
 ## M08 · Áudio e reprodução · 0%
 

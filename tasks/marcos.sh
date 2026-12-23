@@ -53,7 +53,7 @@ generate() {
     }
 
     # Roadmap: | **M00 · Nome** | Dependência | Evidência | Tarefas |
-    FILENAME == ARGV[2] && /^\| \*\*M[0-9]+ · / {
+    FILENAME == ARGV[2] && /^\| \*\*M[0-9.]+ · / {
         split($0, c, "|")
         name = trim(c[2]); gsub(/\*/, "", name)
         n_ms++

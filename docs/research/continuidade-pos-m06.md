@@ -20,6 +20,8 @@ Valem para o agente principal e os subagentes, também depois de compactação. 
 
 **Conferido pelo mantenedor (23/12/2026).** File Manager até os ajustes e de volta, foto no Preview, nome e ícone do Clock no Dock e no aviso, avisos negados e permitidos, e escala 2×. No M07 restam a AET-137 (S7, gestos comparados com o Android), a AET-185 (recusa do macOS no Settings e notificação contínua), a AET-149 (matriz) e o encerramento com a M00, que pede cerca de 10 GB livres.
 
+**Queda conhecida.** O menu do Fossify Notes derruba o app depois de maximizar ([AET-199](../../tasks/199-menu-em-tela-cheia.md)). O mantenedor marcou a investigação para o fim do M07.5.
+
 O espelho das pastas do Mac está planejado na [AET-198](../../tasks/198-pastas-do-mac.md) e espera a decisão do mantenedor.
 
 **Último ponto.** Catorze de 14 em Perfect. Tabelas na [AET-154](../../tasks/154-catalogo-de-compatibilidade.md#selos-no-quickcore).

@@ -91,16 +91,24 @@ private struct CrashPulse: Shape {
     }
 }
 
+/// The icon of the app, which the launcher carries, with the mark of a crash.
+private struct CrashIcon: View {
+    var body: some View {
+        Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 56, height: 56)
+            .overlay(alignment: .bottomTrailing) { CrashBadge().offset(x: 5, y: 5) }
+    }
+}
+
 private struct CrashBadge: View {
     private var pulse: some View {
         CrashPulse()
             .stroke(Color(red: 1, green: 0.30, blue: 0.17),
-                    style: StrokeStyle(lineWidth: 4.5, lineCap: .round, lineJoin: .round))
-            .frame(width: 48, height: 48)
+                    style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
+            .frame(width: 24, height: 24)
     }
 
     var body: some View {
-        let tile = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        let tile = RoundedRectangle(cornerRadius: 7, style: .continuous)
         #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
             pulse.glassEffect(.regular, in: tile)
@@ -121,7 +129,7 @@ private struct CrashView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 14) {
-                CrashBadge().accessibilityHidden(true)
+                CrashIcon().accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 6) {
                     Text(report.title).font(.headline)
                     Text(report.package).textSelection(.enabled)

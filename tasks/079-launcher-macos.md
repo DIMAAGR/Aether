@@ -93,3 +93,5 @@ Prova no caso `launcher` da campanha da [AET-078](078-abertura-aet.md), lote 202
 **Conferido pelo mantenedor em 23/12/2026.** Duplo clique no Clock, com nome e ícone dele no Dock e no aviso do macOS. O botão Reinstalar… compila e não foi clicado.
 
 **Nome no Dock ao abrir pelo `.aet` (22/12/2026).** Pelo launcher, o Dock mostra o nome do app. Ao abrir pela pasta `.aet` ou pela CLI, a janela já usa o nome e o ícone do app, mas o item do Dock ainda se chama `aether-window`, porque o macOS tira esse nome do executável e não do processo (lote `20261222-103023-8e0753ff83`). Corrigir exige abrir pelo launcher ou dar um bundle ao apresentador.
+
+**Painel de erro, 23/12/2026.** A pedido do mantenedor, o painel mostra o ícone do app, com uma marca pequena de erro no canto. A [prova local](evidencias/079/crash.swift) passou.
