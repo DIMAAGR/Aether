@@ -99,7 +99,7 @@ A Calculator deixa os números quase invisíveis ao voltar do tema escuro, até 
 | 13 | Audio Recorder (Axet) | (a confirmar) | F-Droid | não | Não testado |
 | 14 | Saber | (a confirmar) | F-Droid ou GitHub | não | Não testado (Flutter) |
 | 15 | AnkiDroid | (a confirmar) | F-Droid | não | Não testado |
-| 16 | AntennaPod | de.danoeh.antennapod | F-Droid 3.13.0 (61ebc5e7…) | sim | Não inicia (22/12): a instalação responde `invalid data`, causa a investigar |
+| 16 | AntennaPod | de.danoeh.antennapod | F-Droid 3.13.0 (61ebc5e7…) | sim | Não inicia (22/12): a instalação recusa `android:autoVerify`, a verificação de links. F-Droid e Wikipedia também o declaram |
 | 17 | Aalvated | (a confirmar com o mantenedor) | — | não | Não testado |
 | 18 | VLC | org.videolan.vlc | F-Droid 3.7.2 (e748c3e0…) | sim | Não inicia (22/12): pede um processo além do principal |
 | 19 | NewPipe | org.schabi.newpipe | F-Droid 0.29.3 (57622843…) | sim | Inspeção estática de 16/12 |

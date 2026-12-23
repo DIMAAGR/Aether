@@ -1855,6 +1855,7 @@ fn a_notification_reaches_the_mac_once_and_leaves_with_its_cancel() {
     assert_eq!(cancel(&mut owner, PACKAGE, 9), nothing, "dismissed");
     assert_eq!(cancel(&mut owner, PACKAGE, 1), told("-1"));
     assert_eq!(cancel(&mut owner, PACKAGE, 1), nothing);
+    assert_eq!(owner.notice_answered(Reply::Tapped(1)), None, "canceled");
     // The one of a foreground service stays.
     let all = post(&mut owner, 1, |w, _| {
         w.string(PACKAGE).i32(0);
