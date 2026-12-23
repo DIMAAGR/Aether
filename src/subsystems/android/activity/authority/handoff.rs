@@ -118,6 +118,7 @@ enum Reuse {
 }
 
 const NEW_TASK: i32 = 0x1000_0000;
+const NEW_DOCUMENT: i32 = 0x0008_0000;
 const SINGLE_TOP: i32 = 0x2000_0000;
 const CLEAR_TOP: i32 = 0x0400_0000;
 const NO_ANIMATION: i32 = 0x0001_0000;
@@ -541,6 +542,22 @@ impl<A: App> ActivityAuthority<'_, A> {
         matches!(token, Token::Node(node) if node == self.handoff.node() || self.covered(node))
     }
 
+    /// Whether this session gave `token` to an Activity, live or gone.
+    fn issued(&self, token: u64) -> bool {
+        let alone = matches!(self.handoff, Handoff::Initial | Handoff::Requested { .. });
+        token == ACTIVITY_TOKEN
+            || (!alone || token != NEXT)
+                && ((NEXT..self.next_token).contains(&token) && (token - NEXT) % 4 == 0)
+    }
+
+    /// Whether this Activity already asked to finish.
+    fn leaves(&self, token: u64) -> bool {
+        let asked = |item: &Deferred| matches!(item, Deferred::Finish(t, ..) if *t == token);
+        (token == self.handoff.node() && self.top_leaves())
+            || self.task.finishing.contains(&token)
+            || self.task.deferred.iter().any(asked)
+    }
+
     /// Whether `token` is a live Activity under the top one.
     pub(super) fn covered(&self, token: u64) -> bool {
         matches!(self.handoff, Handoff::Visiting { parent, .. } if parent == token)
@@ -759,11 +776,15 @@ impl<A: App> ActivityAuthority<'_, A> {
         let result_to = request.position();
         // A service, a receiver or the application itself names no Activity.
         // r1 then opens it in a task, and there is nobody to get a result.
-        let source = request.nullable_local_binder().map_err(malformed)?;
-        if source.is_some_and(|node| node != self.handoff.node() && !self.covered(node)) {
+        let named = request.nullable_local_binder().map_err(malformed)?;
+        // `ActivityStarter` finds no record for one that is already gone and
+        // goes on as if none was named. One that is finishing still counts,
+        // but both open in a task (`computeLaunchingTaskFlags`).
+        if named.is_some_and(|node| !self.issued(node)) {
             return Err(Refusal::Exception(EX_SECURITY, "unknown activity".into()));
         }
-        if source.is_none() {
+        let source = named.filter(|node| self.lives(Token::Node(*node)));
+        if source.is_none_or(|node| self.leaves(node)) {
             intent.flags |= NEW_TASK;
         }
         let who = request.nullable_string().map_err(malformed)?;
@@ -772,7 +793,7 @@ impl<A: App> ActivityAuthority<'_, A> {
             && who
                 .as_ref()
                 .is_some_and(|who| who.starts_with(PERMISSIONS_WHO));
-        let last = source.map(|_| result_to);
+        let last = named.map(|_| result_to);
         let expected = match *call.objects {
             [first, sender, ref rest @ ..] if rest.len() == usize::from(last.is_some()) => {
                 first == caller
@@ -887,7 +908,8 @@ impl<A: App> ActivityAuthority<'_, A> {
             | EXCLUDE_FROM_RECENTS
             | REORDER_TO_FRONT
             | NO_USER_ACTION;
-        if intent.flags & !PLACED != 0 {
+        let document = intent.flags & NEW_DOCUMENT != 0;
+        if intent.flags & !(PLACED | NEW_DOCUMENT) != 0 {
             return Err(unanswered(format!(
                 "private Activity launch flags={:#x}",
                 intent.flags
@@ -917,6 +939,15 @@ impl<A: App> ActivityAuthority<'_, A> {
         launch.referrer = Some(bind.package_name.clone());
         launch.ident = first.ident.checked_add(1).ok_or_else(denied)?;
         launch.proc_state = PROCESS_STATE_TOP;
+        // `RootWindowContainer.FindTaskResult`: a document with the component
+        // and the data of the one that opened the task is this same task.
+        let same = |(root, first): &(String, Intent)| {
+            Some(root.as_str()) == self::class(&launch) && first.uri == launch.intent.uri
+        };
+        let tasked = launch.intent.flags & NEW_TASK != 0;
+        if document && !(tasked && self.task.root.as_ref().is_some_and(same)) {
+            return Err(unanswered("a document in a task of its own"));
+        }
         if !valid_application(uid, bind, &launch) {
             return Err(denied());
         }
@@ -1322,9 +1353,23 @@ impl<A: App> ActivityAuthority<'_, A> {
         lowest.unwrap_or(self.handoff.node()) == token
     }
 
-    /// `ActivityClientController.onBackPressed`. The root was opened from
-    /// the launcher, so r1 keeps it alive and moves its task to the back. The
-    /// host window stays where it is. Any other one is asked to finish.
+    /// `ActivityClientController.shouldMoveTaskToBack`: the last Activity, if
+    /// it is the one that the launcher opened and not one that replaced it.
+    fn moves_to_back(&self, token: u64) -> bool {
+        let main = |intent: &Intent| {
+            intent.action.as_deref() == Some(crate::android::package::ACTION_MAIN)
+                && intent.categories == [crate::android::package::CATEGORY_LAUNCHER]
+                && intent.uri.is_none()
+                && intent.mime_type.is_none()
+        };
+        token == ACTIVITY_TOKEN
+            && self.is_root(token)
+            && (self.task.root.as_ref()).is_none_or(|(_, first)| main(first))
+    }
+
+    /// `ActivityClientController.onBackPressed`. r1 moves the task of the one
+    /// opened by the launcher to the back and keeps it alive. The host window
+    /// stays where it is. Any other one is asked to finish.
     pub(super) fn back_pressed(
         &mut self,
         call: &Call<'_>,
@@ -1338,7 +1383,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         }
         let callback = request.handle().map_err(malformed)?;
         finish(request)?;
-        if self.is_root(token) {
+        if self.moves_to_back(token) {
             return Ok(());
         }
         let mut writer = Writer::default();

@@ -1375,12 +1375,10 @@ impl<'a, A: App> WindowSessions<'a, A> {
                 // A size asked just before the pause can arrive here. It is
                 // checked, and applied by the first layout after the return.
                 window.frame_extent(params.as_ref(), requested, full)?;
+                // `relayoutWindowInner` refuses another type, checked above, and
+                // copies the rest. No flag has effect on the hidden base.
                 if params.as_ref().is_some_and(|a| {
-                    // ViewRootImpl may release KEEP_SCREEN_ON while pausing.
-                    // No flag or power request is applied to the hidden base.
-                    const FLAG_KEEP_SCREEN_ON: i32 = 0x80;
-                    (a.flags != window.flags && a.flags != window.flags & !FLAG_KEEP_SCREEN_ON)
-                        || a.package_name.as_deref().unwrap_or_default() != window.package
+                    a.package_name.as_deref().unwrap_or_default() != window.package
                 }) {
                     return Err(refused(EX_ILLEGAL_ARGUMENT, "inactive window changed"));
                 }

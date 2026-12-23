@@ -1755,7 +1755,8 @@ fn calculator_paused_base_releases_keep_screen_on_without_regaining_focus() {
     // ARM64 IWindow with stability, typed-object marker and five layout fields.
     let flags = objects[0] as usize + 28 + 4 + 5 * 4;
     bytes[flags] ^= 8;
-    assert_ne!(exception(&b.call(RELAYOUT, &(bytes, objects))), 0);
+    // r1 only keeps the new flags. Neither focus nor touch comes with them.
+    assert_eq!(exception(&b.call(RELAYOUT, &(bytes, objects))), 0);
     assert!(
         b.windows
             .scene()

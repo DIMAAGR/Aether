@@ -2075,7 +2075,7 @@ fn a_start_without_an_activity_opens_in_a_task_and_has_no_result() {
     assert_eq!((launch.intent.flags & NEW_TASK, wanted), (0, Some(7)));
     let (launch, wanted) = resolve(None, 7, false).ok().unwrap();
     assert_eq!((launch.intent.flags & NEW_TASK, wanted), (NEW_TASK, None));
-    // A token that is not a live Activity is not the same as none.
+    // A token this session never gave is not the same as none.
     assert!(resolve(Some(ACTIVITY_TOKEN + 9), -1, false).is_err());
     assert!(resolve(None, -1, true).is_err());
 }
@@ -2277,7 +2277,10 @@ fn calculator_resolves_a_second_private_launch_without_retiring_the_caller() {
     owner.start.launch = *resolve(&owner, "14", ACTIVITY_TOKEN).ok().unwrap();
     owner.handoff = handoff::Handoff::Complete(handoff::NEXT);
     owner.window_drawn = true;
-    assert!(resolve(&owner, "37", ACTIVITY_TOKEN).is_err());
+    // The one that is gone opens it from nowhere, as in Android 15.
+    let gone = resolve(&owner, "37", ACTIVITY_TOKEN).ok().unwrap();
+    assert_eq!(gone.intent.flags & (1 << 28), 1 << 28);
+    assert!(resolve(&owner, "37", handoff::NEXT + 4).is_err());
     let projection = resolve(&owner, "37", handoff::NEXT)
         .ok()
         .expect("private destination");
@@ -3487,6 +3490,9 @@ fn back_asks_only_a_covering_activity_to_finish() {
     assert_eq!(sent.len(), 1);
     assert_eq!((sent[0].0, sent[0].1), (77, 1));
     assert_eq!(sent[0].2.bytes, expected.bytes);
+    // The last one left, when it is not the one that the launcher opened.
+    owner.handoff = handoff::Handoff::Complete(top);
+    assert_eq!(back(&mut owner, top, true).len(), 1);
 }
 
 #[cfg(feature = "keystore")]
@@ -4303,6 +4309,18 @@ fn a_pending_intent_opens_an_activity_of_the_app() {
         (got.action.as_deref(), got.flags),
         (Some("note"), 0x3000_0000)
     );
+    // The Intent that opened the task leads back to it. Another document or
+    // a second copy would need a task that the session does not have.
+    let mut first = owner.start.launch.intent.clone();
+    first.flags = 0x0008_0000;
+    assert_eq!(owner.open_pending(first.clone()).ok(), Some(3));
+    let data = Some((1, "content://other/1".into()));
+    for (flags, uri) in [(0x0808_0000, first.uri.clone()), (0x0008_0000, data)] {
+        let mut other = first.clone();
+        (other.flags, other.uri) = (flags, uri);
+        assert!(owner.open_pending(other).is_err());
+    }
+    assert!(recorder.sent.borrow().is_empty());
     // Without SINGLE_TOP it is another instance, above this one.
     assert!(matches!(owner.open_pending(intent(own, 0)), Ok(0)));
     assert_eq!(owner.state, State::Pausing);

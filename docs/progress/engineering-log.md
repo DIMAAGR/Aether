@@ -95,6 +95,16 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-23 · [AET-154](../../tasks/154-catalogo-de-compatibilidade.md), [AET-172](../../tasks/172-navegacao-local.md) · Markor changes to the dark theme and keeps it.** Three contracts now follow Android 15, compared on the reference with the same steps:
+
+| Contract | Before | Now |
+| --- | --- | --- |
+| `startActivity` from an Activity that already finished | `SecurityException`, the app closed | Opens as if no Activity had asked, and leads back to the same task |
+| Back on the last Activity, when the launcher did not open that one | Nothing happened | The app closes |
+| New window flags on a covered window | `IllegalArgumentException`, the app closed | Kept, with no focus or touch |
+
+Before: `activity-677a0236fe78a6e2626da2735ff6d32c` and `activity-28879121aa3d03be55fbcd0e5124979c`. After: `activity-569ed374f9a590e3f950b7b45c2ea4dd` and `activity-e7ed53ae20c36059e426d6e4ceed99a4`.
+
 **2026-12-23 · [AET-154](../../tasks/154-catalogo-de-compatibilidade.md) · Typing in a new Markor note reaches the editor.** Apps got the pointer as touch events and were told there is no touchscreen, so toolbars took the keyboard focus. The answer is now `true`, as on Android 15. Before: `activity-ba6b8c02e74ce7b96b337ab3a3cb0605`, with the text lost. After: `activity-b80ce48d8ffc97bc9b754465e5716cf2`. Telling every window about the touch mode did not fix it.
 
 **2026-12-23 · [AET-154](../../tasks/154-catalogo-de-compatibilidade.md) · Full suite after the app fixes of the night: 1210 passed, 0 failed, 19 ignored** (`run-20261223-005611.dwLlFNem`). A window under a dialog now also learns when the app leaves touch mode, as on Android 15.
