@@ -1,0 +1,54 @@
+wait 3500
+tap 945 2330
+wait 1000
+tap 1000 2115
+wait 1800
+tap 300 863
+wait 1500
+tap 560 940
+wait 500
+tap 560 940
+wait 500
+tap 560 940
+wait 500
+tap 560 940
+wait 500
+tap 560 940
+wait 500
+tap 757 1255
+wait 500
+tap 757 1255
+wait 500
+tap 757 1255
+wait 500
+tap 757 1255
+wait 500
+tap 757 1255
+wait 500
+tap 757 1255
+wait 500
+snapshot six
+tap 839 1479
+wait 1200
+tap 842 1550
+wait 1800
+snapshot timers
+tap 960 535
+wait 9999
+snapshot after-tap
+tap 405 2350
+wait 1500
+snapshot alarm
+tap 945 2350
+wait 1500
+snapshot timer-again
+tap 960 535
+wait 1500
+snapshot replay
+wait 9999
+wait 4000
+snapshot after-second
+tap 405 2350
+wait 1500
+snapshot alarm-again
+close

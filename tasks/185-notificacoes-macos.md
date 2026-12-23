@@ -50,8 +50,8 @@ Um app que avisa algo ao usuário precisa aparecer na Central de Notificações 
 
 ## Critérios de conclusão
 
-- [ ] Temporizador do Fossify Clock avisa ao zerar, sem toast de erro.
-- [ ] Clock You e Calendar publicam, e o toque volta ao app.
+- [x] Temporizador do Fossify Clock avisa ao zerar, sem toast de erro. Em 23/12/2026, com o launcher instalado, o mantenedor viu o aviso do macOS e o toque nele trouxe o app. A janela travou em seguida, por um defeito da tarefa corrigido na [AET-192](192-reabrir-telas-da-tarefa.md#tela-que-termina-sem-desenhar--23122026).
+- [x] Clock You e Calendar publicam, e o toque volta ao app. Em 23/12/2026, com o protocolo do launcher ([resultado](#toque-nos-três-apps--23122026)).
 - [ ] Nome e ícone do app Android no banner do macOS.
 - [ ] Permitir e negar pelo macOS refletem no app e no Aether Settings.
 - [ ] Controles negativos cobertos por testes. Em 22/12/2026 há teste para outro pacote e usuário, `Notification` cortada em qualquer ponto, texto longo ou com controle e resposta depois de cancelada ou com auto-cancelamento. Faltam negar pelo macOS e encerrar com notificação contínua, que passam pelo launcher.
@@ -76,7 +76,7 @@ Um app que avisa algo ao usuário precisa aparecer na Central de Notificações 
 | Toast | Aparece e some dentro da janela, uma vez. Não vira notificação |
 | Notificação permitida | Publicada e retirada pelo app, sem toast e sem erro. Sessão pela CLI, sem launcher |
 
-**Clique provado em 22/12/2026.** Com a permissão dada no Mac, a notificação da System UI Probe apareceu, foi clicada e o app recebeu o Intent ([AET-192](192-reabrir-telas-da-tarefa.md#resultado-parcial--22122026)). Falta conferir nome e ícone e repetir com os apps do marco. Em 22/12/2026 a fixture abriu pelo launcher num HOME descartável, com `ANDROID_HOME` definido. O roteiro de toques não vale nessa abertura, porque o launcher não usa `-l`, então o toque em NOTIFY também é manual. Clock You e Calendar também não publicaram ainda.
+**Clique provado em 22/12/2026.** Com a permissão dada no Mac, a notificação da System UI Probe apareceu, foi clicada e o app recebeu o Intent ([AET-192](192-reabrir-telas-da-tarefa.md#resultado-parcial--22122026)). Falta conferir nome e ícone e repetir com os apps do marco. Em 22/12/2026 a fixture abriu pelo launcher num HOME descartável, com `ANDROID_HOME` definido. O roteiro de toques não vale nessa abertura, porque o launcher não usa `-l`, então o toque em NOTIFY também é manual.
 
 **Serviço em primeiro plano, 22/12/2026.** O alarme do Fossify Clock é a notificação de um serviço, que o Aether descartava: ele disparava sem aviso nenhum. Agora `startForeground` a publica, `stopForeground` com `REMOVE` e o fim do serviço a retiram, e `DETACH` a solta. O app não cancela a de um serviço ativo, e só um serviço recebe `FLAG_FOREGROUND_SERVICE`, como no r1. Em sessão real o alarme publicou com alerta (activity-59cb863d036e52ebefe01bca1bf56322). O roteiro imita o launcher: prova que o aviso saiu para ele, não que apareceu na Central. No r1 um canal inexistente derruba o app, e aqui o aviso só não aparece.
 
@@ -85,3 +85,14 @@ Um app que avisa algo ao usuário precisa aparecer na Central de Notificações 
 **Versão para a tela bloqueada, 23/12/2026.** O lembrete do Fossify Calendar chegava sem banner: a leitura parava na `publicVersion`, antes do canal. Agora ela é lida até o fim e descartada, só no primeiro nível. Uma dentro de outra não é lida, e o aviso sai sem alerta. Antes activity-8884cbc855f6b89f8c4f40a3d1095e48, depois activity-7f47a35c55d8b8a070c667aabcf8089a.
 
 **Limites:** Imagem, progresso e resposta digitada não aparecem. O som é o do macOS.
+
+### Toque nos três apps · 23/12/2026
+
+O [roteiro](evidencias/185/notice.py) abre o app como o launcher abre e responde ao aviso como ele responde. O banner do macOS e o clique físico ficam fora desta prova. Os três terminaram com saída 0.
+
+| App | Depois do toque | Sessão |
+| --- | --- | --- |
+| Fossify Clock | Volta ao temporizador. Dois toques seguidos, e o app aceita clique depois | activity-99785e1c16c1009c83f00be4f90a4778 |
+| Fossify Clock, alarme das 9:25 | Disparou às 9:25. O toque abre a tela do alarme, com Snooze e Dismiss | activity-3e29cb547696a215129114298befc12d |
+| Fossify Calendar | Abre o evento do lembrete. A seta volta ao mês, e a busca abre | activity-5396b6f6d3ffe47e02842b9864316478 |
+| Clock You | Abre uma tela nova, que aceita clique. Ela começa pelas páginas de permissão, como no Android sempre que a de alarme falta | activity-94780bf0c76f83e77888ad1e75dd56bf |

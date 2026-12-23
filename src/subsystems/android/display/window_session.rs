@@ -98,6 +98,8 @@ pub(crate) struct Process {
     pub(crate) layout: Fullscreen,
     /// The last size on screen that the activity owner heard of.
     pub(super) told: Option<[i32; 2]>,
+    /// This Activity had a base window at some point.
+    pub(super) opened: bool,
 }
 
 impl Process {
@@ -132,6 +134,7 @@ impl Process {
             factor: compat.application_scale,
             layout,
             told: None,
+            opened: false,
         })
     }
 }
@@ -461,6 +464,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
             return Err(error);
         }
         process.activity_token = Binder::Handle(next);
+        process.opened = false;
         Ok(())
     }
 
@@ -577,6 +581,31 @@ impl<'a, A: App> WindowSessions<'a, A> {
                 (window.pid, window.uid) == owner && window.dialog.is_none()
             })
             .collect();
+        // One that finishes in `onCreate` never adds a window. Nothing of it is
+        // on screen, so only the owner changes.
+        if !process.opened
+            && (bases.first()).is_some_and(|&at| self.windows[at].background.is_some())
+        {
+            if returning {
+                let parent = bases[0];
+                let window = &self.windows[parent];
+                if window.background != Some(next) || window.connection.broken() {
+                    return Err(PermissionDenied.into());
+                }
+                self.app.forget(previous, false)?;
+                process.activity_token = Binder::Handle(next);
+                process.opened = true;
+                self.uncover(parent, next);
+            } else {
+                self.app.watch(next)?;
+                if let Err(error) = self.app.forget(previous, false) {
+                    self.app.forget(next, false)?;
+                    return Err(error);
+                }
+                process.activity_token = Binder::Handle(next);
+            }
+            return Ok(());
+        }
         let &source = bases.first().ok_or(ResourceBusy)?;
         let session = self.windows[source].session;
         let target = if returning {
@@ -649,23 +678,32 @@ impl<'a, A: App> WindowSessions<'a, A> {
         // including on a channel failure. No grant survives a failed focus send.
         self.windows[source].background = Some(previous);
         process.activity_token = Binder::Handle(next);
+        process.opened = returning;
         if let Some(parent) = target {
-            let base = self.windows[parent].app.surface;
-            for (at, window) in self.windows.iter_mut().enumerate() {
-                if at != parent && !(window.background == Some(next) && belongs(window, base)) {
-                    continue;
-                }
-                window.background = None;
-                // ViewRootImpl.setWindowStopped destroys its surface. Keep
-                // polling the same channel, and renew the producer on relayout.
-                window.layout = None;
-                window.returning = true;
-                window.shown = false;
-                window.waiting = false;
-                window.announced = false;
-            }
+            self.uncover(parent, next);
         }
         self.windows[source].connection.focus(false)
+    }
+
+    /// The covered base and its dialogs belong to the Activity on top again.
+    fn uncover(&mut self, parent: usize, activity: u32) {
+        let base = self.windows[parent].app.surface;
+        for (at, window) in self.windows.iter_mut().enumerate() {
+            let belongs = !window.is_overlay()
+                && window.background == Some(activity)
+                && window.dialog.is_some_and(|dialog| dialog.base == base);
+            if at != parent && !belongs {
+                continue;
+            }
+            window.background = None;
+            // ViewRootImpl.setWindowStopped destroys its surface. Keep
+            // polling the same channel, and renew the producer on relayout.
+            window.layout = None;
+            window.returning = true;
+            window.shown = false;
+            window.waiting = false;
+            window.announced = false;
+        }
     }
 
     pub(super) fn in_touch_mode(&self) -> bool {
@@ -1273,6 +1311,13 @@ impl<'a, A: App> WindowSessions<'a, A> {
                 dialog.base = window.app.surface;
             }
             self.windows.insert(at, window);
+            if let Some(process) = self
+                .processes
+                .iter_mut()
+                .find(|p| (p.uid, p.pid) == (uid, pid))
+            {
+                process.opened = true;
+            }
         }
         let mut parcel = Parcel::new(bytes, offsets);
         parcel.file = Some(Arc::new(socket));

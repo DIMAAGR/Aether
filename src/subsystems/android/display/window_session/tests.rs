@@ -129,6 +129,7 @@ pub(in crate::subsystems::android::display) fn counter() -> Process {
         factor: 0.9,
         layout: display().fullscreen(base, 2).unwrap(),
         told: None,
+        opened: false,
     }
 }
 
@@ -1097,6 +1098,60 @@ fn a_resized_activity_returns_with_its_size() {
     assert_eq!(layout.extent, [1080, 1640]);
     assert_eq!(layout.frame, whole([1080, 1640]));
     assert_eq!(b.call(FINISH_DRAWING, &main("64")).drawn, Some(PID));
+    b.sessions.revoke_all(&mut b.windows);
+}
+
+/// One that finishes in `onCreate` has no window to hide or to wait for.
+#[test]
+fn an_activity_without_a_window_gives_its_place() {
+    let app = Recorder::default();
+    let mut b = Bench::new(&app);
+    b.sessions.processes.clear();
+    let mut process = counter();
+    process.activity_token = Binder::Handle(17);
+    process.factor = 1.;
+    b.sessions.admit(process).unwrap();
+    let main = |id| translated(id, Some(17));
+    let switch = |b: &mut Bench<'_>, from, to, returning| {
+        b.sessions.switch_activity(
+            from,
+            to,
+            returning,
+            &mut Compositor {
+                presented_base: b.windows.scene().latched,
+                windows: &mut b.windows,
+                display: display(),
+                next_node: &mut b.next_node,
+            },
+        )
+    };
+    let base_channel = b.call(ADD_TO_DISPLAY_AS_USER, &main("54"));
+    assert_eq!(exception(&base_channel), 0);
+    assert_eq!(exception(&b.call(RELAYOUT, &main("61"))), 0);
+    assert_eq!(b.call(FINISH_DRAWING, &main("64")).drawn, Some(PID));
+    let base = b.sessions.windows[0].app.surface;
+    b.windows.latch(base, display()).unwrap();
+    b.presented = true;
+    // Another that never draws takes the place of the first one.
+    switch(&mut b, 17, 18, false).unwrap();
+    switch(&mut b, 18, 19, false).unwrap();
+    assert!(b.sessions.owns_handle(19) && !b.sessions.owns_handle(18));
+    // Only the one that is below can come back.
+    assert_eq!(
+        switch(&mut b, 19, 18, true).unwrap_err().kind(),
+        io::ErrorKind::PermissionDenied
+    );
+    switch(&mut b, 19, 17, true).unwrap();
+    assert_eq!(b.sessions.processes[0].activity_token, Binder::Handle(17));
+    assert!(!b.sessions.owns_handle(19));
+    assert_eq!(exception(&b.call(RELAYOUT, &main("61"))), 0);
+    assert_eq!(b.call(FINISH_DRAWING, &main("64")).drawn, Some(PID));
+    // Its window went away while it lives: that is not one that never had it.
+    b.sessions.windows[0].background = Some(17);
+    assert_eq!(
+        switch(&mut b, 17, 18, false).unwrap_err().kind(),
+        io::ErrorKind::ResourceBusy
+    );
     b.sessions.revoke_all(&mut b.windows);
 }
 

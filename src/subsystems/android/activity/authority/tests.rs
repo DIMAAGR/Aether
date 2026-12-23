@@ -22,6 +22,8 @@ struct Recorder {
     languages: RefCell<Vec<LanguageChange>>,
     sizes: RefCell<Vec<(u64, [i32; 2], i32)>>,
     reject_change: bool,
+    /// More than the first Activity may be replaced.
+    chained: bool,
     forgotten: RefCell<Vec<(u32, bool)>>,
     fail_code: Option<u32>,
     watched: RefCell<Vec<u32>>,
@@ -40,7 +42,7 @@ impl App for Recorder {
         if self.reject_change {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
-        if change == WindowChange::Replace {
+        if change == WindowChange::Replace && !self.chained {
             assert_eq!((old, new), (ACTIVITY_TOKEN, handoff::NEXT));
         }
         Ok(())
@@ -4146,6 +4148,109 @@ fn what_a_finishing_activity_opens_takes_its_place() {
         owner.task.results.as_slice(),
         [(ACTIVITY_TOKEN, result)] if (result.request, result.code) == (7, 3)
     ));
+}
+
+/// A tapped notification opens an Activity that only opens the next one and
+/// finishes, all in `onCreate`. No frame of it will ever come.
+#[test]
+fn an_activity_that_never_draws_gives_its_place_at_once() {
+    const SINGLE_TOP: i32 = 0x2000_0000;
+    const CLEAR_TOP: i32 = 0x0400_0000;
+    let child = handoff::NEXT + 4;
+    // What it opens, whether it finishes first, and what is seen after it.
+    for (flags, first, opens) in [
+        (Some(CLEAR_TOP | SINGLE_TOP), false, false),
+        (Some(CLEAR_TOP | SINGLE_TOP), true, false),
+        (Some(0), false, true),
+        (Some(0), true, true),
+        (None, true, false),
+    ] {
+        let recorder = Recorder::default();
+        let mut owner = ActivityAuthority::new(&recorder, captured_start());
+        owner.thread = Some(THREAD);
+        owner.state = State::Resumed;
+        owner.next_token = child + 4;
+        let below = captured_start().launch;
+        owner.start.launch.info.component.item.name = Some("Passage".into());
+        owner.start.launch.info.target_activity = None;
+        owner.handoff = handoff::Handoff::Visiting {
+            parent: ACTIVITY_TOKEN,
+            child,
+            launch: Box::new(below.clone()),
+            phase: handoff::Visit::Drawing,
+            request: None,
+        };
+        if first {
+            assert_eq!(control(&mut owner, FINISH_ACTIVITY, child, &[0, 0, 0]), 0);
+        }
+        if let Some(flags) = flags {
+            let mut launch = Box::new(below);
+            launch.intent.flags = flags;
+            assert!(matches!(owner.open(launch, None), Ok(0)));
+        }
+        assert_eq!(control(&mut owner, FINISH_ACTIVITY, child, &[0, 0, 0]), 0);
+        // The one below was hidden, so it stops before anything else.
+        assert_eq!(owner.state, State::Resumed);
+        control(&mut owner, ACTIVITY_STOPPED, ACTIVITY_TOKEN, &[0, 0, 0]);
+        assert_eq!(owner.state, State::Pausing);
+        assert_eq!(control(&mut owner, ACTIVITY_PAUSED, child, &[]), 0);
+        assert_eq!(owner.state, State::Resumed);
+        let change = recorder.transfers.borrow()[0];
+        let sent = recorder.sent.borrow();
+        let items: Vec<Item> = (sent.iter())
+            .filter(|(_, code, _)| *code == transaction::SCHEDULE_TRANSACTION)
+            .flat_map(|(_, _, parcel)| transaction::read_schedule(&parcel.bytes).unwrap())
+            .collect();
+        let main = Token::Node(ACTIVITY_TOKEN);
+        assert!(matches!(&items[0], Item::Stop { token } if *token == main));
+        let resumed =
+            (items.iter()).any(|item| matches!(item, Item::Resume { token, .. } if *token == main));
+        let told = (items.iter())
+            .any(|item| matches!(item, Item::NewIntent { token, .. } if *token == main));
+        assert_eq!((resumed, told), (!opens, !opens && flags.is_some()));
+        if opens {
+            assert_eq!(change, (WindowChange::Push, child, owner.handoff.node()));
+        } else {
+            assert_eq!(change, (WindowChange::Pop, child, ACTIVITY_TOKEN));
+        }
+    }
+}
+
+/// The same with nothing below: the second of a chain that opens an app.
+#[test]
+fn the_only_activity_may_leave_without_a_window() {
+    for opens in [true, false] {
+        let recorder = Recorder {
+            chained: true,
+            ..Default::default()
+        };
+        let mut owner = ActivityAuthority::new(&recorder, captured_start());
+        owner.thread = Some(THREAD);
+        owner.state = State::Resumed;
+        // The first one is still going away.
+        owner.handoff = handoff::Handoff::Retiring;
+        let only = handoff::NEXT;
+        if opens {
+            let mut launch = Box::new(captured_start().launch);
+            launch.info.component.item.name = Some("Other".into());
+            launch.info.target_activity = None;
+            assert!(matches!(owner.open(launch, None), Ok(0)));
+        }
+        assert_eq!(control(&mut owner, FINISH_ACTIVITY, only, &[0, 0, 0]), 0);
+        assert_eq!(owner.state, State::Resumed);
+        control(&mut owner, ACTIVITY_DESTROYED, ACTIVITY_TOKEN, &[]);
+        assert_eq!(owner.state, State::Pausing);
+        assert_eq!(control(&mut owner, ACTIVITY_PAUSED, only, &[]), 0);
+        let changes = recorder.transfers.borrow().clone();
+        if opens {
+            let next = owner.handoff.node();
+            assert_eq!(changes, [(WindowChange::Replace, only, next)]);
+            assert_eq!(owner.state, State::Resumed);
+        } else {
+            assert!(changes.is_empty());
+            assert_eq!(owner.state, State::Destroying);
+        }
+    }
 }
 
 /// The items of a transaction, with every token as the same node: another

@@ -14,7 +14,7 @@ import java.util.List;
 import java.util.TreeSet;
 
 /**
- * Opens its own four Activities in every way that can reuse one of the task,
+ * Opens its own Activities in every way that can reuse one of the task,
  * and logs what each of them is told. Nothing has to be touched.
  */
 public class Steps {
@@ -81,6 +81,23 @@ public class Steps {
 
     public static class D extends Step { }
 
+    /** Opens the next one and finishes in onCreate, so it never draws. */
+    public static class E extends Activity {
+        @Override
+        protected void onCreate(Bundle state) {
+            super.onCreate(state);
+            SEEN.add("E.create(" + action(getIntent()) + ")");
+            Class<?> next = step == 21 ? B.class : D.class;
+            if (step >= 20) {
+                finish();
+            }
+            if (step != 22) {
+                startActivity(new Intent("from" + step, null, this, next));
+            }
+            finish();
+        }
+    }
+
     private static String action(Intent intent) {
         String action = intent.getAction();
         return action == null ? "-" : action.substring(action.lastIndexOf('.') + 1);
@@ -142,6 +159,17 @@ public class Steps {
                 old.finish();
                 old.startActivity(to(B.class, 0));
                 break;
+            // Through one that never draws: to a covered one, twice to the one
+            // right below, to a new one, and to nothing.
+            case 18: top.startActivity(to(E.class, 0)); break;
+            case 19:
+                PendingIntent.getActivity(top, 3, to(E.class, 0), PendingIntent.FLAG_IMMUTABLE)
+                        .send();
+                break;
+            case 20: top.startActivity(to(E.class, 0)); break;
+            case 21: top.startActivity(to(E.class, 0)); break;
+            case 22: top.startActivity(to(E.class, 0)); break;
+            case 23: top.startActivity(to(C.class, 0)); break;
             default: return false;
         }
         return true;

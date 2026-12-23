@@ -1,0 +1,30 @@
+wait 3000
+tap 540 2294
+wait 700
+tap 540 2294
+wait 700
+tap 540 2294
+wait 700
+tap 540 2294
+wait 700
+tap 540 2294
+wait 1900
+tap 680 2330
+wait 1500
+drag 540 600 540 810 500
+wait 900
+drag 818 700 818 280 600
+wait 900
+tap 540 1000
+wait 7500
+snapshot opened
+tap 540 2294
+wait 2500
+snapshot after
+tap 115 2330
+wait 2000
+snapshot alarm
+tap 680 2330
+wait 2000
+snapshot timer
+close

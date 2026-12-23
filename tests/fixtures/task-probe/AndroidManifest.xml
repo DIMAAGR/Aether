@@ -11,5 +11,6 @@
         <activity android:name=".Steps$B" android:exported="false" />
         <activity android:name=".Steps$C" android:exported="false" android:launchMode="singleTop" />
         <activity android:name=".Steps$D" android:exported="false" android:launchMode="singleTask" />
+        <activity android:name=".Steps$E" android:exported="false" />
     </application>
 </manifest>

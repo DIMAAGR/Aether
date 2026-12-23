@@ -16,4 +16,10 @@
 15 [C9.create(step15), C9.resume]
 16 [C9.new(step16 was step15), C9.resume]
 17 [B10.create(step17), B10.resume] gone [C9]
+18 [E.create(step18), D8.new(from18 was step14), D8.resume] gone [B10]
+19 [E.create(step19), D8.new(from19 was step14), D8.resume]
+20 [E.create(step20), D8.new(from20 was step14), D8.resume]
+21 [E.create(step21), B11.create(from21), B11.resume]
+22 [E.create(step22), B11.resume]
+23 [C12.create(step23), C12.resume]
 end

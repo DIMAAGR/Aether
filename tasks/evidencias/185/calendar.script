@@ -1,0 +1,40 @@
+wait 4000
+tap 967 2277
+wait 1800
+tap 967 2277
+wait 2500
+tap 400 270
+wait 500
+type Café com São João
+wait 600
+tap 400 1293
+wait 1800
+tap 844 1479
+wait 1500
+tap 400 910
+wait 1500
+snapshot atstart
+tap 930 960
+wait 1500
+tap 837 735
+wait 500
+tap 544 1067
+wait 900
+tap 799 1322
+wait 900
+snapshot picked
+tap 867 1792
+wait 1200
+snapshot form
+tap 1011 86
+wait 2500
+snapshot saved
+wait 9000
+snapshot opened
+tap 72 86
+wait 2500
+snapshot back
+tap 72 86
+wait 2000
+snapshot alive
+close

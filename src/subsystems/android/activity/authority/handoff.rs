@@ -450,10 +450,11 @@ impl<A: App> ActivityAuthority<'_, A> {
         Ok(START_DELIVERED_TO_TOP)
     }
 
-    /// The top Activity is on screen and every one below it has stopped.
+    /// The top Activity is on screen, or leaves without ever being, and every
+    /// one below it has stopped.
     fn settled(&self) -> bool {
         self.state == State::Resumed
-            && self.window_drawn
+            && (self.window_drawn || self.top_leaves())
             && matches!(
                 self.handoff,
                 Handoff::Initial
@@ -463,6 +464,17 @@ impl<A: App> ActivityAuthority<'_, A> {
                         ..
                     }
             )
+    }
+
+    /// One that finishes in `onCreate` never adds a window, so there is no
+    /// first frame to wait for. The one below was hidden when this one opened:
+    /// it stops before it can come back.
+    fn leave_undrawn(&mut self) -> Result<(), Refusal> {
+        if self.state == State::Resumed && !self.window_drawn && self.top_leaves() {
+            self.stop_covered()?;
+            self.settle();
+        }
+        Ok(())
     }
 
     /// Pause the top Activity so that another one covers it.
@@ -1056,9 +1068,11 @@ impl<A: App> ActivityAuthority<'_, A> {
         let known = token == top || below.contains(&token);
         if known && (task == WITH_ACTIVITY || task == WITH_ROOT && token == root) {
             // The whole task goes, without a result.
-            return self.finish_with(top, &below);
+            self.finish_with(top, &below)?;
+        } else {
+            self.finish_token(token, code, data)?;
         }
-        self.finish_token(token, code, data)
+        self.leave_undrawn()
     }
 
     /// Every Activity under the one on top, from the root up.
@@ -1096,7 +1110,8 @@ impl<A: App> ActivityAuthority<'_, A> {
         } else if token != self.handoff.node() {
             return Ok(());
         }
-        self.finish_with(token, &below)
+        self.finish_with(token, &below)?;
+        self.leave_undrawn()
     }
 
     /// One that is gone, or already leaving, has nothing else to do. r1
@@ -1231,7 +1246,8 @@ impl<A: App> ActivityAuthority<'_, A> {
             }
             Err(error)
                 if error.kind() == io::ErrorKind::ResourceBusy
-                    && change != WindowChange::Replace
+                    && (change != WindowChange::Replace
+                        || matches!(self.handoff, Handoff::Pushing { .. }))
                     && self.task.waiting < ATTEMPTS =>
             {
                 self.task.waiting += 1;
@@ -1246,11 +1262,34 @@ impl<A: App> ActivityAuthority<'_, A> {
     }
 
     /// The Activity that is leaving opened another one after it finished.
-    /// That one takes its place, and the caller below never resumes.
+    /// That one takes its place, and the caller below never resumes, unless
+    /// the launch is for the caller itself.
     fn next_takes_over(&mut self) -> Result<bool, Refusal> {
-        if !matches!(self.task.deferred.front(), Some(Deferred::Start(..)))
-            || self.ancestors.len() + 2 >= crate::android::display::MAX_WINDOWS
-        {
+        let Some(Deferred::Start(launch, _)) = self.task.deferred.front() else {
+            return Ok(false);
+        };
+        let below = matches!(self.handoff, Handoff::Visiting { parent, .. }
+            if !self.task.finishing.contains(&parent));
+        let replaced: Vec<u64> = match self.reuse(launch)? {
+            Reuse::Front if below => {
+                self.task.deferred.pop_front();
+                return Ok(false);
+            }
+            Reuse::Deliver(token) if below && self.covering(token) => {
+                if let Some(Deferred::Start(launch, _)) = self.task.deferred.pop_front() {
+                    self.task.intents.push((token, Box::new(launch.intent)));
+                }
+                return Ok(false);
+            }
+            Reuse::Replace(last) => {
+                let mut tokens: Vec<u64> = self.live().map(|(token, _)| token).collect();
+                let count = tokens.iter().position(|token| *token == last);
+                tokens.truncate(count.map_or(0, |at| at + 1));
+                tokens
+            }
+            _ => Vec::new(),
+        };
+        if self.ancestors.len() + 2 >= crate::android::display::MAX_WINDOWS {
             return Ok(false);
         }
         self.free_token()?;
@@ -1267,14 +1306,29 @@ impl<A: App> ActivityAuthority<'_, A> {
             self.push_above(launch, None)?;
         }
         self.finish_covered(token, code, data);
+        for token in replaced {
+            self.finish_covered(token, 0, None);
+        }
         Ok(true)
+    }
+
+    /// Whether the top Activity is directly above `token`.
+    fn covering(&self, token: u64) -> bool {
+        matches!(self.handoff, Handoff::Visiting { parent, .. } if parent == token)
     }
 
     fn push_activity(&mut self) -> Result<(), Refusal> {
         let Handoff::Pushing { parent, child, .. } = self.handoff else {
             unreachable!()
         };
-        if !self.transfer(WindowChange::Push, parent, child)? {
+        // The only one of the task left without a window of its own.
+        let bare = !self.window_drawn && !self.window_presented && self.ancestors.is_empty();
+        let change = if bare {
+            WindowChange::Replace
+        } else {
+            WindowChange::Push
+        };
+        if !self.transfer(change, parent, child)? {
             return Ok(());
         }
         let Handoff::Pushing {
