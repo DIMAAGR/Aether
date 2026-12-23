@@ -1,6 +1,6 @@
 name: macOS release
 
-# A new version in Cargo.toml, or its tag, builds the installer, installs it on
+# A new version or stage in Cargo.toml, or its tag, builds the installer, installs it on
 # the runner and opens a draft. Only a person publishes it. Nothing is built
 # while the repository variable AETHER_RELEASE is not "on". Run by hand, it
 # checks the package, and opens the draft only when asked. The offline base and
@@ -26,6 +26,8 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.version.outputs.tag }}
+      title: ${{ steps.version.outputs.title }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -154,9 +156,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SIGNED: ${{ steps.signing.outputs.signed }}
+          TITLE: ${{ needs.plan.outputs.title }}
+          PRERELEASE: ${{ needs.plan.outputs.prerelease }}
         run: |
           set -euo pipefail
-          args=(--draft --target "$GITHUB_SHA" --title "Aether $TAG" --generate-notes)
+          args=(--draft --target "$GITHUB_SHA" --title "$TITLE" "--prerelease=$PRERELEASE" --generate-notes)
           if [ "$SIGNED" = false ]; then
             args+=(--notes-file tools/release/unsigned.md)
           fi

@@ -80,7 +80,7 @@ A permissão é necessária e bastou para o Unitto. Apps com o provedor gráfico
 
 ## CI e imagem de disco · 23/12/2026
 
-- Em `main`, comparar `package.version` do Cargo.toml da raiz antes e depois de cada push. Usar o último commit do push. A mudança de versão ou só de build produz uma identidade como `v0.15.0+119`. As tags `v0.15.0` e `v0.15.0+119` convergem para a segunda. Recusar divergências e colisão com outro commit. Uma release já existente no mesmo commit é preservada.
+- Em `main`, comparar `package.version` do Cargo.toml da raiz antes e depois de cada push. Usar o último commit do push. A mudança de versão ou só de build produz uma identidade como `v0.15.0-beta+119`. As tags `v0.15.0-beta` e `v0.15.0-beta+119` convergem para a segunda. Recusar divergências e colisão com outro commit. Uma release já existente no mesmo commit é preservada.
 - O acionamento manual valida sem upload. A imagem UDZO contém o PKG, também oferecido separadamente. `SHA256SUMS` cobre os dois. A assinatura Developer ID inclui o DMG e o pacote, com notarização e validação de ambos. Na ausência de credenciais Apple, informar a falta de assinatura nas notas. Configuração parcial falha.
 - A CLI continua em `/Applications/Aether/Aether Installer.app/Contents/Helpers/aether`. Settings usa a mesma CLI. Studio (macOS 14+) e dashboard são ferramentas de desenvolvimento que usam um checkout. O painel de erros é compilado no launcher. Não há outro app de erros para instalar.
 - A inspeção do caminho via `tools/release/portable.sh` detecta a dependência atual. A ausência da string sozinha não prova portabilidade. Manter as partes 4 a 7 como critérios da distribuição independente.
@@ -144,5 +144,16 @@ Mac ARM64, macOS 27.0, build 119. A falha da rodada anterior reunia causas difer
 - **macOS mínimo.** O pacote aceitava o macOS 13, mas o apresentador, o instalador, `angle_display` e `check-policy` exigiam o 27, a versão do Mac que compilou. Agora são compilados para o macOS 14, o primeiro com `CADisplayLink`, e o empacotador recusa um binário que peça versão mais nova que a aceita. Falta abrir num macOS 14, 15 ou 26.
 - **CI.** A base e o Counter vêm do rascunho de release citado em [base.txt](../tools/release/base.txt), visível só para quem tem escrita no repositório. Não há segredos a cadastrar. A execução manual cria o rascunho da release quando pedida.
 - 1253 testes aprovados, 0 falhas e 20 ignorados (`run-20261223-154916.5ePICabb`).
+
+- **Etapas.** `package.metadata.aether.stage` no Cargo.toml diz até onde a versão foi provada. Mudar a etapa também gera uma release nova. Só `release` sai sem a marca de pré-lançamento do GitHub.
+
+  | Etapa | Tag | Título |
+  |---|---|---|
+  | `alpha` | `v0.15.0-alpha+119` | Aether 0.15.0 Alpha |
+  | `beta` | `v0.15.0-beta+119` | Aether 0.15.0 Beta |
+  | `pre-release` | `v0.15.0-rc+119` | Aether 0.15.0 Pre-release |
+  | `release` | `v0.15.0+119` | Aether 0.15.0 |
+
+- **Pacote local.** Gerado do commit `d2df9793`. Counter, Calculator e Notes instalaram, abriram e reabriram com HOME descartável, sem falha fatal. O PKG foi extraído, sem passar pelo Instalador do macOS. Está num rascunho de release. As etapas entraram depois e não mudam o programa.
 
 **O que falta.** Provar em outro Mac e pelo CI. A decisão de embutir a base está no [ADR 103](../docs/decisions/decisoes.md#adr-103--base-de-execução-embutida-no-instalador), proposta.

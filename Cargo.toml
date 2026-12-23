@@ -7,6 +7,11 @@ description = "Compatibilidade Android para desktop, começando pelo macOS com A
 license = "Apache-2.0"
 publish = false
 
+# alpha, beta, pre-release or release: how far this version was proven. It
+# names the release and does not change the program.
+[package.metadata.aether]
+stage = "beta"
+
 [dependencies]
 libc = "0.2.191"
 miniz_oxide = "0.9.1"
