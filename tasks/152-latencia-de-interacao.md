@@ -1,6 +1,6 @@
 # AET-152 — Latência de interação: cliques e digitação
 
-**Pausada por decisão do mantenedor (18/12/2026)** depois do build 49. Os itens restantes passaram para a [AET-155](155-latencia-continua.md). · M07 · apresentador macOS, SurfaceFlinger, entrada, Binder e ART · continua a [AET-137](137-gestos.md) e a [AET-143](143-quadros.md).
+**Pausada por decisão do mantenedor (18/12/2026)** depois do build 49. Os itens restantes passaram para a [AET-155](155-latencia-continua.md). · M08 desde 23/12/2026, por decisão do mantenedor · apresentador macOS, SurfaceFlinger, entrada, Binder e ART · continua a [AET-137](137-gestos.md) e a [AET-143](143-quadros.md).
 
 ## Pedido do mantenedor (18/12/2026)
 

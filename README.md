@@ -289,9 +289,9 @@ Overall `████████░░░░░░░░░░░░` 41% (80/1
 | M04 · JNI Integration | `████████████████████` 100% (1/1) |
 | M05 · Android Application Lifecycle | `████████████████████` 100% (12/12) |
 | M06 · Graphical Application | `████████████████████` 100% (5/5) |
-| M07 · Instalação e navegação local | `██████░░░░░░░░░░░░░░` 28% (10/36) |
+| M07 · Instalação e navegação local | `██████░░░░░░░░░░░░░░` 29% (10/34) |
 | M07.5 · Ecossistema Google | `░░░░░░░░░░░░░░░░░░░░` 0% (0/2) |
-| M08 · Áudio e reprodução | `░░░░░░░░░░░░░░░░░░░░` 0% (0/7) |
+| M08 · Áudio e reprodução | `░░░░░░░░░░░░░░░░░░░░` 0% (0/9) |
 | M09 · Arquivos e documentos | `░░░░░░░░░░░░░░░░░░░░` 0% (0/10) |
 | M10 · Edição e produtividade | `░░░░░░░░░░░░░░░░░░░░` 0% (0/10) |
 | M11 · Conectividade e catálogos | `███░░░░░░░░░░░░░░░░░` 17% (1/6) |

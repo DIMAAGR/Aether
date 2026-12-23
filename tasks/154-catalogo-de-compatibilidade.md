@@ -1,6 +1,6 @@
 # AET-154 — Catálogo progressivo de compatibilidade
 
-**Estado:** aberta (18/12/2026). O catálogo recebe evidências desde M07.
+**Estado:** aberta (18/12/2026). O catálogo recebe evidências desde M07. Em 23/12/2026 o mantenedor passou a tarefa para o M08, porque ela atravessa vários marcos.
 **Dependências:** [AET-062](062-admissao-apks-terceiros.md) (admissão), [AET-118](evidencias/118/README.md) (baterias), [AET-149](149-confinamento-hospedado.md) (worker confinado), [AET-152](152-latencia-de-interacao.md) (latência), [AET-153](153-mediaplayer-system-server.md) (multimídia).
 
 ## Seleção vigente em 21/12/2026

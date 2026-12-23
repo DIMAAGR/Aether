@@ -4,9 +4,9 @@
 
 O percentual de um marco é a fração das tarefas listadas para ele no [roadmap](docs/roadmap/roadmap.md#provas-incrementais) que estão concluídas ou encerradas no [quadro](tasks/README.md). Tarefas condicionais contam como as demais. O marco atual é o primeiro que ainda tem tarefas abertas.
 
-**Marco atual: M07 · Instalação e navegação local** — 28% (10 de 36 tarefas)
+**Marco atual: M07 · Instalação e navegação local** — 29% (10 de 34 tarefas)
 
-Desenvolvimento do marco atual: 287 de 300 subtarefas marcadas (96%). Uma tarefa só conta como concluída depois da validação em lote e do aceite dos critérios, por isso os dois números diferem.
+Desenvolvimento do marco atual: 275 de 283 subtarefas marcadas (97%). Uma tarefa só conta como concluída depois da validação em lote e do aceite dos critérios, por isso os dois números diferem.
 
 | Marco | Progresso | Concluídas |
 | --- | --- | --- |
@@ -17,9 +17,9 @@ Desenvolvimento do marco atual: 287 de 300 subtarefas marcadas (96%). Uma tarefa
 | M04 · JNI Integration | `████████████████████` 100% | 1 de 1 |
 | M05 · Android Application Lifecycle | `████████████████████` 100% | 12 de 12 |
 | M06 · Graphical Application | `████████████████████` 100% | 5 de 5 |
-| **M07 · Instalação e navegação local** ← atual | `██████░░░░░░░░░░░░░░` 28% | 10 de 36 |
+| **M07 · Instalação e navegação local** ← atual | `██████░░░░░░░░░░░░░░` 29% | 10 de 34 |
 | M07.5 · Ecossistema Google | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 2 |
-| M08 · Áudio e reprodução | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 7 |
+| M08 · Áudio e reprodução | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 9 |
 | M09 · Arquivos e documentos | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 10 |
 | M10 · Edição e produtividade | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 10 |
 | M11 · Conectividade e catálogos | `███░░░░░░░░░░░░░░░░░` 17% | 1 de 6 |
@@ -101,9 +101,9 @@ Desenvolvimento do marco atual: 287 de 300 subtarefas marcadas (96%). Uma tarefa
 | [AET-069](tasks/069-fixture-visual-probe.md) · Preparar os APKs Android nativos do Visual Probe | Concluída · 6/6 critérios | — |
 | [AET-039](tasks/039-identidade-e-isolamento-ipc.md) · Validar identidade e isolamento entre duas sessões | Concluída · 6/6 critérios | — |
 
-## M07 · Instalação e navegação local · 28%
+## M07 · Instalação e navegação local · 29%
 
-Subtarefas marcadas: 287 de 300 (96%).
+Subtarefas marcadas: 275 de 283 (97%).
 
 [ADR 092](docs/decisions/decisoes.md#adr-092--compatibilidade-e-otimização-por-coorte) · Otimizações e compatibilidade por [coorte](docs/roadmap/coortes-pos-m06.md). Acompanhar o contrato e a validação de cada [sucessora da AET-169](docs/roadmap/decomposicao-169.md).
 
@@ -116,10 +116,8 @@ O encerramento do M07 exige as tarefas e validações do marco e pelo menos [14 
 | [AET-062](tasks/062-admissao-apks-terceiros.md) · Validar a admissão de APKs de terceiros | Em andamento. Critérios demonstrados, espera a M00 do marco · 5/5 subtarefas | [AET-073](tasks/073-assinatura-apk.md) |
 | [AET-070](tasks/070-compatibilidade-apps-reais.md) · Validar fluxos de aplicativos Android reais | Em andamento. Critérios demonstrados, espera a M00 do marco · 3/3 subtarefas | [AET-050](tasks/050-flutter-apk-release.md), [AET-062](tasks/062-admissao-apks-terceiros.md) |
 | [AET-118](tasks/118-android-native-stabilization.md) · Validar e estabilizar aplicações Android nativas antes do Flutter | Em andamento. Critérios demonstrados, espera a M00 do marco · 4/4 subtarefas | [AET-130](tasks/130-consolidacao-qgk.md), [AET-062](tasks/062-admissao-apks-terceiros.md) |
-| [AET-154](tasks/154-catalogo-de-compatibilidade.md) · Catálogo progressivo de compatibilidade | Em andamento. Aberta. [Nove APKs na A6, cinco inspecionados](tasks/evidencias/154/catalogo.md), catálogo de 21 apps. [Plano de operações e admissão D/F](tasks/evidencias/154/plano-catalogo.md). Frente paralela, fora dos critérios de saída · 5/8 subtarefas | [AET-062](tasks/062-admissao-apks-terceiros.md), [AET-118](tasks/118-android-native-stabilization.md), [AET-149](tasks/149-confinamento-hospedado.md), [AET-153](tasks/153-mediaplayer-system-server.md) |
 | [AET-137](tasks/137-gestos.md) · Localizar a latência do Counter | Em andamento · 7/8 subtarefas | — |
 | [AET-142](tasks/142-janelas.md) · Reduzir latência de entrada e geometria | Em andamento. Critérios demonstrados, espera a M00 do marco · 6/6 subtarefas | [AET-137](tasks/137-gestos.md) |
-| [AET-152](tasks/152-latencia-de-interacao.md) · Latência de interação: cliques e digitação | Adiada. Pausada pelo mantenedor depois do build 49 (C11 adotado). Restante na AET-155 · 7/9 subtarefas | [AET-137](tasks/137-gestos.md), [AET-143](tasks/143-quadros.md) |
 | [AET-072](tasks/072-especificacao-aet.md) · Especificar o container AET v1 | Em andamento. Critérios demonstrados, conclusão com a M00 do marco · 4/4 subtarefas | — |
 | [AET-073](tasks/073-assinatura-apk.md) · Verificar a assinatura de um APK e extrair a identidade do signatário | Em andamento. Critérios demonstrados, conclusão com a M00 do marco · 4/4 subtarefas | — |
 | [AET-074](tasks/074-instalacao-aet.md) · Instalar, listar e remover um APK próprio em container AET | Em andamento. Critérios demonstrados, conclusão com a M00 do marco · 5/5 subtarefas | [AET-072](tasks/072-especificacao-aet.md), [AET-073](tasks/073-assinatura-apk.md) |
@@ -157,7 +155,7 @@ O encerramento do M07 exige as tarefas e validações do marco e pelo menos [14 
 
 ## M08 · Áudio e reprodução · 0%
 
-Subtarefas marcadas: 20 de 60 (33%).
+Subtarefas marcadas: 32 de 77 (42%).
 
 [ADR 092](docs/decisions/decisoes.md#adr-092--compatibilidade-e-otimização-por-coorte) · Otimizações e compatibilidade por [coorte](docs/roadmap/coortes-pos-m06.md). Acompanhar o contrato e a validação de cada [sucessora da AET-169](docs/roadmap/decomposicao-169.md).
 
@@ -170,6 +168,8 @@ Subtarefas marcadas: 20 de 60 (33%).
 | [AET-143](tasks/143-quadros.md) · Controlar filas, sincronização e repouso | Em andamento · 11/11 subtarefas | [AET-137](tasks/137-gestos.md) |
 | [AET-140](tasks/140-servicos.md) · Extrair serviços e subgates do SystemServer | Em andamento · 3/8 subtarefas | — |
 | [AET-196](tasks/196-assinatura-em-rust.md) · Conferir a assinatura do APK em Rust | Planejada · M08 · 0/6 subtarefas | [AET-073](tasks/073-assinatura-apk.md) |
+| [AET-152](tasks/152-latencia-de-interacao.md) · Latência de interação: cliques e digitação | Adiada. Pausada pelo mantenedor depois do build 49 (C11 adotado). Restante na AET-155 · 7/9 subtarefas | [AET-137](tasks/137-gestos.md), [AET-143](tasks/143-quadros.md) |
+| [AET-154](tasks/154-catalogo-de-compatibilidade.md) · Catálogo progressivo de compatibilidade | Em andamento. Aberta. [Nove APKs na A6, cinco inspecionados](tasks/evidencias/154/catalogo.md), catálogo de 21 apps. [Plano de operações e admissão D/F](tasks/evidencias/154/plano-catalogo.md). Frente paralela, fora dos critérios de saída · 5/8 subtarefas | [AET-062](tasks/062-admissao-apks-terceiros.md), [AET-118](tasks/118-android-native-stabilization.md), [AET-149](tasks/149-confinamento-hospedado.md), [AET-153](tasks/153-mediaplayer-system-server.md) |
 
 ## M09 · Arquivos e documentos · 0%
 
