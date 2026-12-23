@@ -1,6 +1,6 @@
 # AET-183 — Apps Flutter em release no QuickCore
 
-**Estado** · Em andamento no M07. Cobre o recorte da [AET-050](050-flutter-apk-release.md) e da [AET-034](034-graficos-gles.md) exigido por dois apps da [coorte M07](../docs/roadmap/coortes-pos-m06.md#m07--instalação-e-navegação-local). A abertura geral de APKs continua na [AET-172](172-navegacao-local.md).
+**Estado** · Critérios demonstrados, revisão em 23/12/2026. Espera a M00 do encerramento do M07. Cobre o recorte da [AET-050](050-flutter-apk-release.md) e da [AET-034](034-graficos-gles.md) exigido por dois apps da [coorte M07](../docs/roadmap/coortes-pos-m06.md#m07--instalação-e-navegação-local). A abertura geral de APKs continua na [AET-172](172-navegacao-local.md).
 
 **Apps** · Converter NOW 4.7.0 (`com.ferrarid.converterpro`) e Flutter McSweepy 1.1.0 (`de.justquitstudios.fluttermcsweepy`), ambos sem mudança no APK.
 

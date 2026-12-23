@@ -401,7 +401,7 @@ Direção aprovada no [ADR 017](../docs/decisions/decisoes.md#adr-017--cinco-pil
 | AET-179 | [Localização e sessões de mapas](179-localizacao-mapas.md) | Planejada · M14 | AET-169 por operação, conforme [decomposição](../docs/roadmap/decomposicao-169.md) |
 | AET-180 | [Trabalho em segundo plano e notificações](180-segundo-plano.md) | Planejada · M15 | AET-169 por operação, conforme [decomposição](../docs/roadmap/decomposicao-169.md) |
 | AET-181 | [Integração web e validação entre regimes](181-web-integracao.md) | Planejada · M16 | AET-169 por operação, conforme [decomposição](../docs/roadmap/decomposicao-169.md) |
-| AET-183 | [Apps Flutter em release no QuickCore](183-apps-flutter.md) | Em andamento · M07 | Recorte da AET-050 e da AET-034. Gráficos dependem do [ADR 096](../docs/decisions/decisoes.md#adr-096--egl-e-gles-do-aplicativo-sobre-angle), proposto |
+| AET-183 | [Apps Flutter em release no QuickCore](183-apps-flutter.md) | Critérios demonstrados, espera a M00 do marco | Recorte da AET-050 e da AET-034. Gráficos dependem do [ADR 096](../docs/decisions/decisoes.md#adr-096--egl-e-gles-do-aplicativo-sobre-angle), proposto |
 | AET-184 | [Instalador público do Aether para macOS](184-instalador-publico.md) | Em andamento · trilha das interfaces. Empacotador e fluxo do GitHub escritos. Publicação travada até o runtime funcionar fora do checkout | AET-182 |
 | AET-185 | [Notificações dos apps Android no macOS](185-notificacoes-macos.md) | Em andamento · M07. Banner e toque provados com o Fossify Clock. Faltam nome, ícone e permissão | AET-182, AET-079 |
 | AET-186 | [Separar os insumos essenciais dos resultados de teste](186-pasta-essentials.md) | Em andamento · M07 | AET-149, AET-163 |
@@ -410,7 +410,7 @@ Direção aprovada no [ADR 017](../docs/decisions/decisoes.md#adr-017--cinco-pil
 | AET-189 | [Descritores que passam para o processo errado](189-descritores-herdados.md) | Concluída | AET-149 |
 | AET-190 | [Serviços do sistema que apps comuns pedem](190-servicos-pedidos-por-apps.md) | Concluída | AET-172 |
 | AET-191 | [O que o app pergunta sobre o próprio pacote](191-informacoes-do-proprio-pacote.md) | Concluída | AET-190 |
-| AET-192 | [Reabrir uma tela que já está na tarefa](192-reabrir-telas-da-tarefa.md) | Em andamento | AET-172, AET-186 |
+| AET-192 | [Reabrir uma tela que já está na tarefa](192-reabrir-telas-da-tarefa.md) | Critérios demonstrados, espera a M00 do marco | AET-172, AET-186 |
 | AET-193 | [Provedor de mídia](193-provedor-de-midia.md) | Em andamento | AET-188 |
 | AET-194 | [Renderizador original em todas as janelas](194-renderizador-original.md) | Em andamento | AET-183 |
 | AET-197 | [Janela maior dá mais espaço ao app](197-janela-que-cresce.md) | Planejada | AET-142, AET-172 |
