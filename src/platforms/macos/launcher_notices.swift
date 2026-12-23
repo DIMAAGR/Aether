@@ -12,6 +12,12 @@ final class Notices: NSObject, UNUserNotificationCenterDelegate {
     private var last: Task<Void, Never>?
     private var sticky: Set<String> = []
     private var categories: [String: UNNotificationCategory] = [:]
+    /// Aether reads here what macOS lets this app show. Only its own launcher
+    /// can ask, and the answer is as old as the last time it ran.
+    private static let blocked = "AetherNoticesBlocked"
+    // The Mac's side, apart so that the order can be checked without it.
+    var post: @MainActor (Notice, Set<UNNotificationCategory>) async -> Void = Notices.show
+    var withdraw: @MainActor ([String]) -> Void = Notices.remove
     var opened: () -> Void = {}
     /// The number of the notification and 0 for a tap, 1 for a dismissal or
     /// 2 and up for its buttons.
@@ -62,7 +68,7 @@ final class Notices: NSObject, UNUserNotificationCenterDelegate {
                 },
                 intentIdentifiers: [], options: .customDismissAction)
             let known = Set(categories.values)
-            follow { await Self.show(notice, known) }
+            follow { [post] in await post(notice, known) }
             return true
         }
         let fields = line.split(separator: " ")
@@ -71,24 +77,38 @@ final class Notices: NSObject, UNUserNotificationCenterDelegate {
             let id = Self.session + "\(number)"
             sticky.remove(id)
             categories[id] = nil
-            follow { Self.remove([id]) }
+            follow { [withdraw] in withdraw([id]) }
         }
         return true
+    }
+
+    /// Notes whether the user turned the app off in the settings of macOS.
+    func check() {
+        follow { await Self.note() }
+    }
+
+    private static func note() async {
+        let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+        if status == .denied {
+            UserDefaults.standard.set(true, forKey: blocked)
+        } else {
+            UserDefaults.standard.removeObject(forKey: blocked)
+        }
     }
 
     /// What the app kept up leaves with it. The rest stays in the Mac.
     func end() async {
         let ids = Array(sticky)
         sticky = []
-        if !ids.isEmpty { follow { Self.remove(ids) } }
-        // An unanswered question of macOS does not hold the launcher.
+        if !ids.isEmpty { follow { [withdraw] in withdraw(ids) } }
+        // An unanswered question of macOS does not hold the launcher. A task
+        // group would wait for it, because waiting for a task has no cancel.
+        let (first, done) = AsyncStream<Void>.makeStream()
         let pending = last
-        await withTaskGroup(of: Void.self) { group in
-            group.addTask { await pending?.value }
-            group.addTask { try? await Task.sleep(for: .seconds(1)) }
-            await group.next()
-            group.cancelAll()
-        }
+        Task { await pending?.value; done.finish() }
+        let limit = Task { try? await Task.sleep(for: .seconds(1)); done.finish() }
+        for await _ in first {}
+        limit.cancel()
     }
 
     // One at a time, in the order of the Core.
@@ -109,7 +129,9 @@ final class Notices: NSObject, UNUserNotificationCenterDelegate {
     private static func show(_ notice: Notice, _ known: Set<UNNotificationCategory>) async {
         let center = UNUserNotificationCenter.current()
         do {
-            guard try await center.requestAuthorization(options: [.alert, .sound]) else { return }
+            let allowed = try await center.requestAuthorization(options: [.alert, .sound])
+            await note()
+            guard allowed else { return }
             center.setNotificationCategories(known)
             let content = UNMutableNotificationContent()
             content.title = notice.title

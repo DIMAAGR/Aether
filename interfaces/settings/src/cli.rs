@@ -52,6 +52,7 @@ impl Cli {
                     target_sdk: None,
                     apk_size: None,
                     icon: None,
+                    notices_blocked: false,
                     permissions: Err("the installation is not complete".into()),
                     installation: Some(installation),
                 }),
@@ -214,6 +215,7 @@ fn app(value: &Value) -> Option<App> {
         target_sdk: text("target_sdk"),
         apk_size: value.get("apk_size").and_then(Value::as_u64),
         icon: text("icon").and_then(|hex| bytes(&hex)),
+        notices_blocked: value.get("notices_blocked").and_then(Value::as_bool) == Some(true),
         permissions,
         installation: None,
     })
@@ -238,7 +240,7 @@ mod tests {
     #[test]
     fn reads_the_answer_of_the_cli() {
         let apps = parse(concat!(
-            r#"{"package":"a.b","label":"A","version":"1","target_sdk":"34","apk_size":7,"icon":"890a","permissions":[{"name":"android.permission.CAMERA","decision":"deny"}]}"#,
+            r#"{"package":"a.b","label":"A","version":"1","target_sdk":"34","apk_size":7,"icon":"890a","notices_blocked":true,"permissions":[{"name":"android.permission.CAMERA","decision":"deny"}]}"#,
             "\n",
             r#"{"package":"c.d","error":"damaged"}"#,
             "\n"
@@ -246,6 +248,7 @@ mod tests {
         .unwrap();
         assert_eq!(apps[0].icon.as_deref(), Some(&[0x89, 0x0a][..]));
         assert_eq!(apps[0].choice(Category::Camera), Some(Choice::Deny));
+        assert!(apps[0].notices_blocked && !apps[1].notices_blocked);
         assert_eq!(apps[1].name(), "c.d");
         assert_eq!(apps[1].permissions, Err("damaged".into()));
         assert!(parse("").unwrap().is_empty());

@@ -863,7 +863,7 @@ impl Controller {
                 Some(row(
                     Some(&picture(app.icon.as_deref(), 28.0, mtm)),
                     app.name(),
-                    &[app.summary(category)],
+                    &app.details(category),
                     Some(&self.menu(app, category, choice)),
                     mtm,
                 ))
@@ -1204,7 +1204,7 @@ impl Controller {
                         Some(row(
                             Some(&tile(&category.look(), 24.0, mtm)),
                             category.look().title,
-                            &[app.summary(category)],
+                            &app.details(category),
                             Some(&self.menu(app, category, app.choice(category)?)),
                             mtm,
                         ))

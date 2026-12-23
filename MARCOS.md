@@ -6,7 +6,7 @@ O percentual de um marco é a fração das tarefas listadas para ele no [roadmap
 
 **Marco atual: M07 · Instalação e navegação local** — 29% (10 de 34 tarefas)
 
-Desenvolvimento do marco atual: 275 de 283 subtarefas marcadas (97%). Uma tarefa só conta como concluída depois da validação em lote e do aceite dos critérios, por isso os dois números diferem.
+Desenvolvimento do marco atual: 276 de 283 subtarefas marcadas (98%). Uma tarefa só conta como concluída depois da validação em lote e do aceite dos critérios, por isso os dois números diferem.
 
 | Marco | Progresso | Concluídas |
 | --- | --- | --- |
@@ -103,7 +103,7 @@ Desenvolvimento do marco atual: 275 de 283 subtarefas marcadas (97%). Uma tarefa
 
 ## M07 · Instalação e navegação local · 29%
 
-Subtarefas marcadas: 275 de 283 (97%).
+Subtarefas marcadas: 276 de 283 (98%).
 
 [ADR 092](docs/decisions/decisoes.md#adr-092--compatibilidade-e-otimização-por-coorte) · Otimizações e compatibilidade por [coorte](docs/roadmap/coortes-pos-m06.md). Acompanhar o contrato e a validação de cada [sucessora da AET-169](docs/roadmap/decomposicao-169.md).
 
@@ -136,7 +136,7 @@ O encerramento do M07 exige as tarefas e validações do marco e pelo menos [14 
 | [AET-171](tasks/171-volume-apos-reinicio.md) · Instalações que sobrevivem à renumeração do volume do host | Em andamento. Critérios demonstrados, espera a M00 do marco · 4/5 subtarefas | [AET-169](tasks/169-quickcore-autoridade.md) |
 | [AET-182](tasks/182-configuracoes-android.md) · Aplicativo de configurações dos apps Android no macOS | Em andamento. Critérios demonstrados, espera a M00 do marco · 13/13 subtarefas | [AET-172](tasks/172-navegacao-local.md) |
 | [AET-183](tasks/183-apps-flutter.md) · Apps Flutter em release no QuickCore | Em andamento. Critérios demonstrados, espera a M00 do marco · 6/6 subtarefas | [AET-050](tasks/050-flutter-apk-release.md), [AET-034](tasks/034-graficos-gles.md) |
-| [AET-185](tasks/185-notificacoes-macos.md) · Notificações dos apps Android no macOS | Em andamento · M07. Banner e toque provados com o Fossify Clock. Nome, ícone e permissão conferidos. Faltam a recusa do macOS no Settings e a notificação contínua · 4/6 subtarefas | [AET-182](tasks/182-configuracoes-android.md), [AET-079](tasks/079-launcher-macos.md) |
+| [AET-185](tasks/185-notificacoes-macos.md) · Notificações dos apps Android no macOS | Em andamento · M07. Banner e toque provados com o Fossify Clock. Nome, ícone e permissão conferidos. Falta conferir a recusa do macOS no Settings com o launcher instalado · 5/6 subtarefas | [AET-182](tasks/182-configuracoes-android.md), [AET-079](tasks/079-launcher-macos.md) |
 | [AET-186](tasks/186-pasta-essentials.md) · Separar os insumos essenciais dos resultados de teste | Concluída. Em 23/12/2026 · 6/6 subtarefas | — |
 | [AET-188](tasks/188-armazenamento-compartilhado.md) · Armazenamento compartilhado | Em andamento. Critérios demonstrados, espera a M00 do marco · 9/10 subtarefas | [AET-172](tasks/172-navegacao-local.md), [AET-182](tasks/182-configuracoes-android.md) |
 | [AET-189](tasks/189-descritores-herdados.md) · Descritores que passam para o processo errado | Concluída · 5/5 subtarefas | — |

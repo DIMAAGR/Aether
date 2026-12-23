@@ -342,6 +342,8 @@ pub struct App {
     pub target_sdk: Option<String>,
     pub apk_size: Option<u64>,
     pub icon: Option<Vec<u8>>,
+    /// macOS refuses its notifications, as its launcher last saw.
+    pub notices_blocked: bool,
     /// The runtime permissions, or why Aether could not work them out.
     pub permissions: Result<BTreeMap<String, Option<Decision>>, String>,
     pub installation: Option<Installation>,
@@ -405,8 +407,20 @@ impl App {
                 .any(|(_, now)| now == Some(Decision::Allow))
     }
 
+    /// What the choice covers, and what overrides it.
+    pub fn details(&self, category: Category) -> Vec<String> {
+        let mut all = vec![self.summary(category)];
+        if category == Category::Notifications && self.notices_blocked {
+            all.push(
+                "Turned off for this app in System Settings, Notifications. Nothing appears until you allow it there and open the app again."
+                    .into(),
+            );
+        }
+        all
+    }
+
     /// The exact requests, in place of an access history nobody records.
-    pub fn summary(&self, category: Category) -> String {
+    fn summary(&self, category: Category) -> String {
         let names: Vec<_> = self
             .requested(category)
             .map(|(name, _)| match name.strip_prefix("android.permission.") {
@@ -568,6 +582,7 @@ pub fn sample(package: &str, label: &str, permissions: &[(&str, Option<Decision>
         target_sdk: None,
         apk_size: None,
         icon: None,
+        notices_blocked: false,
         permissions: Ok(permissions
             .iter()
             .map(|(name, decision)| (format!("android.permission.{name}"), *decision))
@@ -631,6 +646,15 @@ mod tests {
         app.permissions = Ok([("org.example.SHARE".to_owned(), None)].into());
         assert_eq!(app.categories(), [Category::Other]);
         assert_eq!(app.summary(Category::Other), "Asks for: org.example.SHARE");
+        let mut app = sample(
+            "a.b",
+            "A",
+            &[("POST_NOTIFICATIONS", None), ("CAMERA", None)],
+        );
+        assert_eq!(app.details(Category::Notifications).len(), 1);
+        app.notices_blocked = true;
+        assert_eq!(app.details(Category::Camera).len(), 1);
+        assert!(app.details(Category::Notifications)[1].contains("System Settings"));
         app.permissions = Err("sdk".into());
         assert!(app.categories().is_empty());
     }

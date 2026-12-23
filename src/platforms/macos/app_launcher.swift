@@ -35,6 +35,11 @@ final class Launcher: NSObject, NSApplicationDelegate {
         launch()
     }
 
+    // The user comes back from the settings of macOS through here too.
+    func applicationDidBecomeActive(_ notification: Notification) {
+        notices.check()
+    }
+
     // The path is a hint. After Aether moves, its bundle identifier finds it.
     private static func cli() -> String? {
         func usable(_ value: Any?) -> String? {

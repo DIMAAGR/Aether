@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-23 · [AET-185](../../tasks/185-notificacoes-macos.md#recusa-do-macos-e-aviso-fixo--23122026) · Aether Settings shows when macOS blocks an app's notifications.** The launcher keeps the answer of macOS, and `aether list permissions` and the Settings show it beside the choice. A check of the launcher also found that an unanswered question of macOS held it open after the app closed. It now leaves within a second. 1247 tests pass.
+
 **2026-12-23 · [AET-188](../../tasks/188-armazenamento-compartilhado.md#permissão-pedida-pelo-app-e-pasta-sem-dono--23122026) · Access to all files reaches an open app, and a refused folder no longer ends it.** Fossify File Manager crashed when it created a folder without the access, because any change of a path without an owner ended the process. Such calls now return the errno of Android 15, compared over 27 paths. A request to the settings is answered when the user comes back to the window, and what was allowed there applies at once through a macOS sandbox extension. Studio and Settings have new icons. 1245 tests pass.
 
 **2026-12-23 · [AET-172](../../tasks/172-navegacao-local.md#redimensionar-sem-travar-nem-piscar--23122026) · Resizing no longer freezes or flashes.** Dragging the edge of Fossify Clock without pause could stop the window for good. A frame that merged two transactions was refused, and so was a size that the previous Activity had been asked for, so the app ran out of buffers. An Activity recreated by the new size now draws its first frame at that size instead of the whole display, which took 190 to 300 ms to correct. Complete stress runs present 120 of 120 sizes. 1240 tests pass.

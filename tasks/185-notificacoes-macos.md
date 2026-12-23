@@ -53,8 +53,8 @@ Um app que avisa algo ao usuário precisa aparecer na Central de Notificações 
 - [x] Temporizador do Fossify Clock avisa ao zerar, sem toast de erro. Em 23/12/2026, com o launcher instalado, o mantenedor viu o aviso do macOS e o toque nele trouxe o app. A janela travou em seguida, por um defeito da tarefa corrigido na [AET-192](192-reabrir-telas-da-tarefa.md#tela-que-termina-sem-desenhar--23122026).
 - [x] Clock You e Calendar publicam, e o toque volta ao app. Em 23/12/2026, com o protocolo do launcher ([resultado](#toque-nos-três-apps--23122026)).
 - [x] Nome e ícone do app Android no banner do macOS. Conferido pelo mantenedor em 23/12/2026, com o temporizador do Fossify Clock.
-- [ ] Permitir e negar pelo macOS refletem no app e no Aether Settings. Em 23/12/2026 o mantenedor negou e permitiu dos dois lados: o aviso some e volta. Falta o Aether Settings mostrar quando a recusa está no macOS: o launcher recebe a resposta e não a repassa.
-- [ ] Controles negativos cobertos por testes. Em 22/12/2026 há teste para outro pacote e usuário, `Notification` cortada em qualquer ponto, texto longo ou com controle e resposta depois de cancelada ou com auto-cancelamento. Negar pelo macOS foi conferido em 23/12/2026. Falta encerrar com notificação contínua, que passa pelo launcher.
+- [ ] Permitir e negar pelo macOS refletem no app e no Aether Settings. Em 23/12/2026 o mantenedor negou e permitiu dos dois lados: o aviso some e volta. O Aether Settings e a CLI passaram a mostrar a recusa do macOS ([resultado](#recusa-do-macos-e-aviso-fixo--23122026)). Falta conferir com o launcher instalado atualizado.
+- [x] Controles negativos cobertos por testes. Em 22/12/2026 há teste para outro pacote e usuário, `Notification` cortada em qualquer ponto, texto longo ou com controle e resposta depois de cancelada ou com auto-cancelamento. Negar pelo macOS foi conferido em 23/12/2026. Encerrar com notificação contínua tem [prova local](evidencias/185/notices.swift).
 - [x] Testes, `cargo fmt` e Clippy limpos. Repetidos em 23/12/2026.
 
 ## Resultados
@@ -96,3 +96,19 @@ O [roteiro](evidencias/185/notice.py) abre o app como o launcher abre e responde
 | Fossify Clock, alarme das 9:25 | Disparou às 9:25. O toque abre a tela do alarme, com Snooze e Dismiss | activity-3e29cb547696a215129114298befc12d |
 | Fossify Calendar | Abre o evento do lembrete. A seta volta ao mês, e a busca abre | activity-5396b6f6d3ffe47e02842b9864316478 |
 | Clock You | Abre uma tela nova, que aceita clique. Ela começa pelas páginas de permissão, como no Android sempre que a de alarme falta | activity-94780bf0c76f83e77888ad1e75dd56bf |
+
+### Recusa do macOS e aviso fixo · 23/12/2026
+
+Só o launcher de um app pode perguntar ao macOS se os avisos dele estão permitidos. Ele guarda a recusa nas próprias preferências (`AetherNoticesBlocked`) ao abrir, ao voltar para a frente e depois de perguntar. O Core lê essa chave. `aether list permissions` mostra `bloqueado nos Ajustes do macOS`, o JSON ganha `notices_blocked`, e o Settings explica abaixo do app.
+
+- A resposta tem a idade da última vez em que o app foi usado. Mudar nos Ajustes com o app fechado só aparece ao abrir de novo.
+- A permissão do Android não muda: para o app, avisar continua permitido, e nada aparece.
+- Sem chave, ou com outro tipo, vale como não bloqueado. Provado com o Clock You num HOME descartável.
+
+A [prova do launcher](evidencias/185/notices.swift) cobre aviso fixo, comum, retirado, solto e sem resposta. Ela achou um defeito: com a pergunta do macOS sem resposta, fechar o app prendia o launcher, porque o grupo de tarefas esperava por ela apesar do limite de 1 s. Corrigido.
+
+```bash
+xcrun swiftc -parse-as-library -warnings-as-errors src/platforms/macos/launcher_notices.swift tasks/evidencias/185/notices.swift -o "$TMPDIR/notices" && "$TMPDIR/notices"
+```
+
+Suíte: 1247 aprovados, 0 falhas e 20 ignorados (`run-20261223-121815.nOTp8dYC`). Settings: 11 aprovados.

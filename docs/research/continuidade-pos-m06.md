@@ -18,7 +18,7 @@ Valem para o agente principal e os subagentes, também depois de compactação. 
 
 **File Manager sem o acesso (23/12/2026).** Corrigido na [AET-188](../../tasks/188-armazenamento-compartilhado.md#permissão-pedida-pelo-app-e-pasta-sem-dono--23122026). O clique físico no app instalado passou.
 
-**Conferido pelo mantenedor (23/12/2026).** File Manager até os ajustes e de volta, foto no Preview, nome e ícone do Clock no Dock e no aviso, avisos negados e permitidos, e escala 2×. No M07 restam a AET-137 (S7, gestos comparados com o Android), a AET-185 (recusa do macOS no Settings e notificação contínua), a AET-149 (matriz) e o encerramento com a M00, que pede cerca de 10 GB livres.
+**Conferido pelo mantenedor (23/12/2026).** File Manager até os ajustes e de volta, foto no Preview, nome e ícone do Clock no Dock e no aviso, avisos negados e permitidos, e escala 2×. No M07 restam a AET-137 (S7, gestos comparados com o Android), a AET-185 (conferir a recusa do macOS no Settings com o launcher atualizado), a AET-149 (matriz) e o encerramento com a M00, que pede cerca de 10 GB livres.
 
 **Queda conhecida.** O menu do Fossify Notes derruba o app depois de maximizar ([AET-199](../../tasks/199-menu-em-tela-cheia.md)). O mantenedor marcou a investigação para o fim do M07.5.
 

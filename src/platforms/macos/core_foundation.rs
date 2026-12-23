@@ -1,6 +1,6 @@
 //! Owned CoreFoundation values.
 use std::{
-    ffi::{CStr, c_char, c_void},
+    ffi::{CStr, CString, c_char, c_void},
     io, ptr,
 };
 
@@ -29,6 +29,8 @@ unsafe extern "C" {
     fn CFNumberGetValue(number: *const c_void, kind: isize, value: *mut c_void) -> u8;
     fn CFBooleanGetTypeID() -> usize;
     fn CFBooleanGetValue(boolean: *const c_void) -> u8;
+    fn CFPreferencesAppSynchronize(application: *const c_void) -> u8;
+    fn CFPreferencesCopyAppValue(key: *const c_void, application: *const c_void) -> *const c_void;
     fn CFDictionaryGetTypeID() -> usize;
     fn CFDictionaryGetValue(dictionary: *const c_void, key: *const c_void) -> *const c_void;
 }
@@ -58,6 +60,23 @@ impl Text {
 
     pub(crate) fn as_ptr(&self) -> *const c_void {
         self.0.0
+    }
+}
+
+/// A boolean that the program `application` keeps in its preferences.
+pub(crate) fn preference(key: &CStr, application: &str) -> Option<bool> {
+    let key = Text::new(key).ok()?;
+    let application = Text::new(&CString::new(application).ok()?).ok()?;
+    // SAFETY: both texts are live. The copied value belongs to this function,
+    // and is read as a boolean only when it has that type.
+    unsafe {
+        CFPreferencesAppSynchronize(application.as_ptr());
+        let value = CFPreferencesCopyAppValue(key.as_ptr(), application.as_ptr());
+        if value.is_null() {
+            return None;
+        }
+        let value = Owned(value);
+        (CFGetTypeID(value.0) == CFBooleanGetTypeID()).then(|| CFBooleanGetValue(value.0) != 0)
     }
 }
 

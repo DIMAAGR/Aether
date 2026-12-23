@@ -12,6 +12,7 @@ use crate::android::{
     },
 };
 
+use crate::platforms::app_launcher;
 use std::sync::Arc;
 
 /// Any ordinary app ID: the registry lives for one query and holds one app.
@@ -24,6 +25,8 @@ pub struct AppPermissions {
     pub version: Option<String>,
     pub target_sdk: Option<String>,
     pub apk_size: u64,
+    /// The user turned its notifications off in the settings of macOS.
+    pub notices_blocked: bool,
     /// Runtime permissions in name order. `None` is "never decided". An error
     /// here still leaves the identity of the app above usable.
     pub requests: io::Result<Vec<(String, Option<Decision>)>>,
@@ -62,6 +65,7 @@ fn describe(name: &str, icons: bool) -> io::Result<AppPermissions> {
         version: inventory.manifest.version_name,
         target_sdk: inventory.manifest.target_sdk,
         apk_size: inventory.size,
+        notices_blocked: app_launcher::notices_blocked(name),
         requests,
     })
 }

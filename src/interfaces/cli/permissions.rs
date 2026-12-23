@@ -7,6 +7,8 @@ use std::io;
 
 const DECIDE: &str = "aether permission <allow|deny|reset> <pacote> <permissão...>";
 
+const NOTICES: &str = "android.permission.POST_NOTIFICATIONS";
+
 fn optional(text: Option<&str>) -> String {
     text.map_or_else(|| "null".into(), quoted)
 }
@@ -27,6 +29,9 @@ fn json(name: &str, app: &io::Result<AppPermissions>) -> String {
         optional(app.target_sdk.as_deref()),
         app.apk_size,
     ));
+    if app.notices_blocked {
+        out.push_str(",\"notices_blocked\":true");
+    }
     if let Some(icon) = &app.icon {
         let hex: String = icon.iter().map(|byte| format!("{byte:02x}")).collect();
         out.push_str(&format!(",\"icon\":\"{hex}\""));
@@ -50,6 +55,7 @@ fn json(name: &str, app: &io::Result<AppPermissions>) -> String {
 }
 
 fn text(name: &str, app: &io::Result<AppPermissions>) -> String {
+    let blocked = app.as_ref().is_ok_and(|app| app.notices_blocked);
     match app.as_ref().map(|app| app.requests.as_ref()) {
         Err(error) | Ok(Err(error)) => format!("{name}  indisponível ({error})\n"),
         Ok(Ok(requests)) if requests.is_empty() => {
@@ -62,7 +68,12 @@ fn text(name: &str, app: &io::Result<AppPermissions>) -> String {
                 Some(Decision::Deny) => "negar",
                 Some(Decision::DenyOnce) => "negar 1×",
             };
-            out + &format!("  {decision:11}  {}\n", row.0)
+            let mac = if row.0 == NOTICES && blocked {
+                "  (bloqueado nos Ajustes do macOS)"
+            } else {
+                ""
+            };
+            out + &format!("  {decision:11}  {}{mac}\n", row.0)
         }),
     }
 }
@@ -132,6 +143,7 @@ mod tests {
             version: None,
             target_sdk: Some("34".into()),
             apk_size: 7,
+            notices_blocked: false,
             requests,
         })
     }
@@ -166,7 +178,23 @@ mod tests {
         for expected in ["sem escolha  a.X", "permitir     a.Y", "negar        a.Z"] {
             assert!(shown.contains(expected), "{shown}");
         }
+        assert!(!shown.contains("macOS"));
         assert!(text("o.e", &app(Ok(vec![]))).contains("nenhuma"));
         assert!(text("o.e", &app(Err(io::Error::other("x")))).contains("indisponível (x)"));
+    }
+
+    #[test]
+    fn a_refusal_of_macos_shows_beside_the_choice() {
+        let rows = vec![
+            (NOTICES.to_owned(), Some(Decision::Allow)),
+            ("a.X".into(), None),
+        ];
+        let mut blocked = app(Ok(rows)).unwrap();
+        blocked.notices_blocked = true;
+        let blocked = Ok(blocked);
+        assert!(json("o.e", &blocked).contains(r#""notices_blocked":true"#));
+        let shown = text("o.e", &blocked);
+        assert_eq!(shown.matches("Ajustes do macOS").count(), 1, "{shown}");
+        assert!(shown.contains("POST_NOTIFICATIONS  (bloqueado"), "{shown}");
     }
 }

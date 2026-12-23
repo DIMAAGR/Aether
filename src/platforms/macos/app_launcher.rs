@@ -1,7 +1,7 @@
 //! Optional local AppKit launcher. The bundle contains only host code and
 //! an invocation of the same CLI used from the terminal, never APK bytes.
 mod icon;
-use super::{private_files, process};
+use super::{core_foundation, private_files, process};
 use crate::shared::algorithms::digest::sha256_hex;
 use std::{
     fs::{self, File},
@@ -164,6 +164,11 @@ pub(crate) fn installed_icon(package: &str, hint: Option<String>) -> Option<Path
 
 fn identifier(package: &str) -> String {
     format!("dev.aether.launcher.{}", sha256_hex(package.as_bytes()))
+}
+
+/// Whether macOS refuses the notifications of an app, as its launcher last saw.
+pub(crate) fn notices_blocked(package: &str) -> bool {
+    core_foundation::preference(c"AetherNoticesBlocked", &identifier(package)).unwrap_or(false)
 }
 
 fn staging(name: &[u8]) -> bool {
