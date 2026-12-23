@@ -69,7 +69,8 @@ chmod -R go+rX,go-w "$apps"
 # Nothing may ask for a newer macOS than the one the installer accepts.
 oldest=$(sed -n 's/.*os-version min="\([0-9]*\).*/\1/p' "$here/distribution.xml")
 find "$apps" -type f \( -perm +111 -o -name '*.dylib' \) ! -path '*/Aether Studio.app/*' | while IFS= read -r file; do
-    needs=$(vtool -show-build "$file" 2>/dev/null | awk '$1 == "minos" { print int($2); exit }')
+    # The Android files are not Mach-O and have no answer.
+    needs=$({ vtool -show-build "$file" 2>/dev/null || true; } | awk '$1 == "minos" && !n { n = int($2) } END { if (n) print n }')
     if [ -n "$needs" ] && [ "$needs" -gt "$oldest" ]; then
         echo "${file#"$apps/"} needs macOS $needs, and the installer accepts $oldest" >&2
         exit 1
