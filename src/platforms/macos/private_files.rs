@@ -533,6 +533,26 @@ pub(crate) fn entries(dir: &File) -> io::Result<Vec<(Vec<u8>, bool)>> {
     result
 }
 
+/// A name inside a directory as the volume has it, never through a link.
+pub(crate) fn status_of(dir: &File, name: &[u8]) -> io::Result<libc::stat> {
+    let name = component(name)?;
+    let mut status = std::mem::MaybeUninit::uninit();
+    // SAFETY: the directory and the component live through the call, which
+    // fills the buffer when it succeeds.
+    unsafe {
+        let found = libc::fstatat(
+            dir.as_raw_fd(),
+            name.as_ptr(),
+            status.as_mut_ptr(),
+            libc::AT_SYMLINK_NOFOLLOW,
+        );
+        if found < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(status.assume_init())
+    }
+}
+
 /// An extended attribute of an open file, or None if it is absent.
 pub(crate) fn attribute(file: &File, name: &CStr) -> io::Result<Option<Vec<u8>>> {
     let mut value = vec![0; 1024];

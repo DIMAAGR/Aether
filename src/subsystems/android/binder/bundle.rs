@@ -27,6 +27,8 @@ const VAL_FLOAT: i32 = 7;
 const VAL_BOOLEAN: i32 = 9;
 const VAL_CHARSEQUENCE: i32 = 10;
 pub(crate) const MAX_ENTRIES: i32 = 64;
+/// The arguments one SQLite statement of the app may bind.
+const MAX_STRINGS: i32 = 999;
 
 fn invalid() -> io::Error {
     ErrorKind::InvalidData.into()
@@ -48,6 +50,7 @@ pub(crate) enum Value {
 pub(crate) enum Extra<'a> {
     Text(String),
     Strings(Vec<String>),
+    Integer(i32),
     Parcelable(&'a [u8]),
     /// A list of nothing but parcelables.
     Parcelables(Vec<&'a [u8]>),
@@ -204,7 +207,8 @@ impl PrivateExtras {
                     VAL_NULL => Extra::Other,
                     VAL_STRING => body.nullable_string()?.map_or(Extra::Other, Extra::Text),
                     VAL_CHARSEQUENCE => text(&mut body)?.map_or(Extra::Other, Extra::Text),
-                    VAL_INTEGER | VAL_FLOAT | VAL_BOOLEAN => {
+                    VAL_INTEGER => Extra::Integer(body.i32()?),
+                    VAL_FLOAT | VAL_BOOLEAN => {
                         body.i32()?;
                         Extra::Other
                     }
@@ -214,7 +218,7 @@ impl PrivateExtras {
                     }
                     VAL_STRINGARRAY => {
                         let count = body.i32()?;
-                        if !(0..=MAX_ENTRIES).contains(&count) {
+                        if !(0..=MAX_STRINGS).contains(&count) {
                             return Err(invalid());
                         }
                         let strings = (0..count).map(|_| body.string());
@@ -342,6 +346,8 @@ pub(crate) enum Reply<'a> {
     Integer(i32),
     Float(f32),
     Boolean(bool),
+    /// A `Uri`.
+    Uri(&'a str),
     /// A `MemoryIntArray`: its `ParcelFileDescriptor`, without a comm fd.
     IntArray,
 }
@@ -410,6 +416,13 @@ pub(crate) fn write(writer: &mut Writer, mut entries: Vec<(&str, Reply<'_>)>) ->
             }
             Reply::Boolean(value) => {
                 writer.i32(VAL_BOOLEAN).i32(value.into());
+            }
+            Reply::Uri(uri) => {
+                writer.i32(VAL_PARCELABLE);
+                let at = writer.bytes.len();
+                (writer.i32(0).string("android.net.Uri$StringUri").i32(1)).string8(Some(uri));
+                let size = (writer.bytes.len() - at - 4) as i32;
+                writer.bytes[at..at + 4].copy_from_slice(&size.to_le_bytes());
             }
             Reply::IntArray => {
                 writer.i32(VAL_PARCELABLE);

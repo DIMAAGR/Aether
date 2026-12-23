@@ -8,7 +8,8 @@ pub(super) fn clock_gettime(args: [u64; 6]) -> Result<i64, Pending> {
     let clock = clock as i32;
     let source = match clock {
         0 => process::Clock::Realtime,
-        1 | 6 => process::Clock::Monotonic,
+        // RAW (4) differs from MONOTONIC only by the slew of NTP.
+        1 | 4 | 6 => process::Clock::Monotonic,
         2 => process::Clock::ProcessCpuTime,
         3 => process::Clock::ThreadCpuTime,
         7 => process::Clock::BootTime,

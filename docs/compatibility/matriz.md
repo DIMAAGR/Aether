@@ -1,6 +1,6 @@
 # Matriz de compatibilidade
 
-[AET-045](../../tasks/045-expansao-apks-proprios.md) e [AET-188](../../tasks/188-armazenamento-compartilhado.md) · 23/12/2026, QuickCore. Armazenamento compartilhado pelo mesmo APK nos dois sistemas: 54 linhas iguais ao Android 15 e 5 diferentes com o acesso a todos os arquivos, 42 e 17 sem ele. Limites: sem provedor de mídia, sem link simbólico nos dados do app e sem socket local.
+[AET-045](../../tasks/045-expansao-apks-proprios.md) e [AET-188](../../tasks/188-armazenamento-compartilhado.md) · 23/12/2026, QuickCore. Armazenamento compartilhado pelo mesmo APK nos dois sistemas: 54 linhas iguais ao Android 15 e 5 diferentes com o acesso a todos os arquivos, 42 e 17 sem ele. Limites: provedor de mídia parcial ([AET-193](../../tasks/193-provedor-de-midia.md)), sem link simbólico nos dados do app e sem socket local.
 
 [AET-172](../../tasks/172-navegacao-local.md) e [AET-185](../../tasks/185-notificacoes-macos.md) · 23/12/2026, QuickCore. `finishAndRemoveTask` conforme o r1, demonstrado no Markor. Notificação de serviço em primeiro plano, `canUseFullScreenIntent` e `publicVersion`, demonstrados no Fossify Clock e no Calendar com o launcher imitado pelo roteiro. O aviso na Central de Notificações do Mac desses apps ainda não foi visto. Sem suporte: som, impressão, WebView e contatos do sistema.
 

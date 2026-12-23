@@ -6,54 +6,31 @@
 //! they chose. The app sees an opaque URI and never a path of the host.
 //! `UriGrantsManager` keeps the grants the app asked to persist.
 use super::{
+    cursor::{Cursors, Row},
     handoff::{START_ABORTED, START_INTENT_NOT_RESOLVED},
+    provider::*,
     *,
 };
 use crate::android::{activity::transaction::ActivityResult, intent::HostRequest};
-use crate::platforms::window_actions::Panel;
+use crate::platforms::{table_query::Value, window_actions::Panel};
 use std::{
     fs::OpenOptions,
     os::unix::fs::{MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
 };
 
-/// Both sit right below the facades, away from the Activity tokens.
+/// Right below the facades, away from the Activity tokens.
 pub(super) const PROVIDER_NODE: u64 = FIRST_FACADE_NODE - 2;
-/// `IBulkCursor` of any answer: the window already holds the only row.
-pub(super) const CURSOR_NODE: u64 = FIRST_FACADE_NODE - 1;
 pub(super) const AUTHORITY: &str = "aether.documents";
 const PREFIX: &str = "content://aether.documents/document/";
-const PROVIDER: &str = "android.content.IContentProvider";
-const CURSOR: &str = "android.content.IBulkCursor";
 const GRANTS: &str = facades::URI_GRANTS;
 
-// IContentProvider, Android 15 r1.
-const QUERY: u32 = 1;
-const GET_TYPE: u32 = 2;
-const OPEN_FILE: u32 = 14;
-const OPEN_ASSET_FILE: u32 = 15;
-const GET_STREAM_TYPES: u32 = 22;
-const OPEN_TYPED_ASSET_FILE: u32 = 23;
-const CREATE_CANCELLATION_SIGNAL: u32 = 24;
-const CANONICALIZE: u32 = 25;
-const UNCANONICALIZE: u32 = 26;
-const CHECK_URI_PERMISSION: u32 = 28;
-const GET_TYPE_ASYNC: u32 = 29;
-// IBulkCursor.
-const DEACTIVATE: u32 = 2;
-const GET_EXTRAS: u32 = 5;
-const CLOSE: u32 = 7;
 // IUriGrantsManager.
 const TAKE_PERSISTABLE: u32 = 1;
 const RELEASE_PERSISTABLE: u32 = 2;
 const GET_PERMISSIONS: u32 = 6;
 
-const READ: i32 = 1;
-const WRITE: i32 = 2;
 const PERSISTABLE: i32 = 0x40;
-/// `DatabaseUtils.writeExceptionToParcel` of a `FileNotFoundException`.
-const DB_FILE_NOT_FOUND: i32 = 1;
-const DB_UNSUPPORTED: i32 = 3;
 const RESULT_OK: i32 = -1;
 const MAX_DOCUMENTS: usize = 128;
 
@@ -90,62 +67,6 @@ fn millis() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |time| time.as_millis() as i64)
-}
-
-/// `MimeTypeMap` of the extensions that text and calendar apps ask about.
-fn mime(path: &Path) -> &'static str {
-    let extension = path
-        .extension()
-        .and_then(|e| e.to_str())
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-    match extension.as_str() {
-        "txt" | "text" | "log" | "conf" | "ini" => "text/plain",
-        "md" | "markdown" => "text/markdown",
-        "htm" | "html" => "text/html",
-        "csv" => "text/csv",
-        "ics" => "text/calendar",
-        "vcf" => "text/x-vcard",
-        "xml" => "text/xml",
-        "json" => "application/json",
-        "pdf" => "application/pdf",
-        "zip" => "application/zip",
-        "png" => "image/png",
-        "jpg" | "jpeg" => "image/jpeg",
-        "gif" => "image/gif",
-        "webp" => "image/webp",
-        "svg" => "image/svg+xml",
-        "mp3" => "audio/mpeg",
-        "m4a" => "audio/mp4",
-        "ogg" => "audio/ogg",
-        "wav" => "audio/x-wav",
-        "mp4" => "video/mp4",
-        _ => "application/octet-stream",
-    }
-}
-
-/// `FileUtils.translateModeStringToPosix`.
-fn open_mode(mode: &str) -> Option<(i32, i32)> {
-    let (needs, access) = match mode {
-        "r" => (READ, libc::O_RDONLY),
-        "w" | "wt" | "wa" => (WRITE, libc::O_WRONLY),
-        "rw" | "rwt" => (READ | WRITE, libc::O_RDWR),
-        _ => return None,
-    };
-    let extra = match mode.as_bytes().last() {
-        Some(b't') => libc::O_TRUNC,
-        Some(b'a') => libc::O_APPEND,
-        _ => 0,
-    };
-    Some((needs, access | extra))
-}
-
-pub(super) fn read_uri(request: &mut Reader<'_>) -> Result<String, Refusal> {
-    match request.i32().map_err(malformed)? {
-        1..=3 => (request.string8().map_err(malformed)?)
-            .ok_or_else(|| malformed(io::ErrorKind::InvalidData.into())),
-        _ => Err(malformed(io::ErrorKind::InvalidData.into())),
-    }
 }
 
 impl Documents {
@@ -269,7 +190,7 @@ impl Documents {
     }
 
     /// One `MatrixCursor` row, as `FileSystemProvider.includeFile`.
-    fn row(&mut self, uri: &str, projection: &[String]) -> Result<(Vec<String>, Vec<u8>), Refusal> {
+    fn row(&mut self, uri: &str, projection: &[String]) -> Result<(Vec<String>, Row), Refusal> {
         const DEFAULT: [&str; 6] = [
             "document_id",
             "mime_type",
@@ -288,43 +209,22 @@ impl Documents {
         } else {
             projection.to_vec()
         };
-        // CursorWindow.cpp: strings grow from the start and the 16-byte slots
-        // from the end, the first column last.
-        let (mut data, mut slots) = (Vec::new(), Vec::new());
-        for column in &columns {
-            let text = |data: &mut Vec<u8>, value: &str| {
-                let at = data.len() as u32;
-                data.extend_from_slice(value.as_bytes());
-                data.push(0);
-                let size = value.len() as u32 + 1;
-                (3, u64::from(at) | u64::from(size) << 32)
-            };
-            let (kind, value) = match column.as_str() {
-                "document_id" => text(&mut data, &entry.id),
-                "mime_type" => text(&mut data, mime(&entry.path)),
-                "_display_name" => text(&mut data, &name),
-                "last_modified" => (1, (metadata.mtime() * 1000) as u64),
-                "flags" => (
-                    1,
-                    if entry.modes & WRITE != 0 {
-                        SUPPORTS_WRITE as u64
-                    } else {
-                        0
-                    },
-                ),
-                "_size" => (1, metadata.len()),
-                _ => (0i32, 0),
-            };
-            let mut slot = [0u8; 16];
-            slot[..4].copy_from_slice(&kind.to_le_bytes());
-            slot[4..12].copy_from_slice(&value.to_le_bytes());
-            slots.push(slot);
-        }
-        data.resize(data.len().next_multiple_of(4), 0);
-        for slot in slots.iter().rev() {
-            data.extend_from_slice(slot);
-        }
-        Ok((columns, data))
+        let row = (columns.iter())
+            .map(|column| match column.as_str() {
+                "document_id" => Value::Text(entry.id.clone()),
+                "mime_type" => Value::Text(mime(&entry.path).into()),
+                "_display_name" => Value::Text(name.to_string()),
+                "last_modified" => Value::Integer(metadata.mtime() * 1000),
+                "flags" => Value::Integer(if entry.modes & WRITE != 0 {
+                    SUPPORTS_WRITE
+                } else {
+                    0
+                }),
+                "_size" => Value::Integer(metadata.len() as i64),
+                _ => Value::Null,
+            })
+            .collect();
+        Ok((columns, row))
     }
 
     fn serve(&mut self, call: &Call<'_>) -> Result<Parcel, Refusal> {
@@ -336,12 +236,7 @@ impl Documents {
             reply.null_binder();
             return Ok(Parcel::new(reply.bytes, Vec::new()));
         }
-        // AttributionSourceState. The session already named the caller.
-        let size = usize::try_from(request.i32().map_err(malformed)?)
-            .ok()
-            .and_then(|size| size.checked_sub(4))
-            .ok_or_else(|| malformed(io::ErrorKind::InvalidData.into()))?;
-        request.take(size).map_err(malformed)?;
+        skip_attribution(&mut request).map_err(malformed)?;
         if !matches!(
             call.code,
             QUERY
@@ -363,30 +258,9 @@ impl Documents {
         let mut offsets = Vec::new();
         match call.code {
             QUERY => {
-                let count = request.i32().map_err(malformed)?;
-                if !(0..=64).contains(&count) {
-                    return Err(malformed(io::ErrorKind::InvalidData.into()));
-                }
-                let projection = (0..count)
-                    .map(|_| request.string())
-                    .collect::<io::Result<Vec<_>>>()
-                    .map_err(malformed)?;
-                let (columns, window) = self.row(&uri, &projection)?;
-                // BulkCursorDescriptor and its CursorWindow, inline.
-                reply.i32(1);
-                push_binder(&mut reply, &mut offsets, CURSOR_NODE);
-                reply.i32(columns.len() as i32);
-                for column in &columns {
-                    reply.string(column);
-                }
-                reply.i32(0).i32(1).i32(1).i32(0);
-                reply.string8(Some("documents"));
-                reply
-                    .i32(1)
-                    .i32(columns.len() as i32)
-                    .i32(window.len() as i32)
-                    .i32(0);
-                reply.bytes.extend_from_slice(&window);
+                let projection = read_projection(&mut request)?;
+                let (columns, row) = self.row(&uri, &projection)?;
+                Cursors::default().describe(&columns, vec![row], &mut reply, &mut offsets)?;
             }
             GET_TYPE => {
                 reply.string(mime(&self.granted(&uri, 0)?.path));
@@ -394,38 +268,12 @@ impl Documents {
             OPEN_FILE | OPEN_ASSET_FILE | OPEN_TYPED_ASSET_FILE => {
                 let argument = request.string().map_err(malformed)?;
                 let mode = if call.code == OPEN_TYPED_ASSET_FILE {
-                    // ContentProvider.openTypedAssetFile of a matching type.
-                    let kind = mime(&self.granted(&uri, READ)?.path);
-                    let matches = argument == "*/*"
-                        || argument == kind
-                        || (argument.strip_suffix('*'))
-                            .is_some_and(|group| group.ends_with('/') && kind.starts_with(group));
-                    if !matches {
-                        return Err(Refusal::Exception(
-                            DB_FILE_NOT_FOUND,
-                            "document has another type".into(),
-                        ));
-                    }
+                    typed(mime(&self.granted(&uri, READ)?.path), &argument)?;
                     "r"
                 } else {
                     argument.as_str()
                 };
-                let file = self.open(&uri, mode)?;
-                reply.i32(1).i32(0);
-                offsets.push(reply.bytes.len() as u64);
-                (reply.i32(crate::android::binder::TYPE_FD as i32))
-                    .i32(0)
-                    .i64(0)
-                    .i64(1);
-                if call.code != OPEN_FILE {
-                    // The whole file, AssetFileDescriptor.UNKNOWN_LENGTH.
-                    reply.i64(0).i64(-1).i32(0);
-                }
-                let mut parcel = Parcel::new(reply.bytes, offsets);
-                parcel.file = Some(Arc::new(file));
-                parcel.document = true;
-                parcel.write_only = mode.starts_with('w');
-                return Ok(parcel);
+                return Ok(opened(self.open(&uri, mode)?, mode, call.code, reply));
             }
             CHECK_URI_PERMISSION => {
                 let _uid = request.i32().map_err(malformed)?;
@@ -448,34 +296,8 @@ impl Documents {
     }
 
     pub(super) fn answer(&mut self, call: &Call<'_>) -> Parcel {
-        let mut reply = Writer::default();
-        match call.code {
-            PING => return Parcel::new(Vec::new(), Vec::new()),
-            INTERFACE => {
-                reply.string(if call.node == CURSOR_NODE {
-                    CURSOR
-                } else {
-                    PROVIDER
-                });
-                return Parcel::new(reply.bytes, Vec::new());
-            }
-            _ => {}
-        }
-        if call.node == CURSOR_NODE {
-            let mut request = Reader::with_objects(call.parcel, call.objects);
-            let known = request.descriptor().is_ok_and(|name| {
-                name == CURSOR && matches!(call.code, DEACTIVATE | GET_EXTRAS | CLOSE)
-            });
-            if known {
-                reply.i32(0);
-                if call.code == GET_EXTRAS {
-                    reply.i32(0);
-                }
-            } else {
-                eprintln!("documents: unanswered cursor code={}", call.code);
-                reply.i32(EX_SECURITY).string("cursor operation").i32(0);
-            }
-            return Parcel::new(reply.bytes, Vec::new());
+        if let Some(reply) = greet(call.code) {
+            return reply;
         }
         match self.serve(call) {
             Ok(parcel) => parcel,
@@ -489,39 +311,8 @@ impl Documents {
         }
     }
 
-    pub(super) fn known(node: u64, code: u32) -> bool {
-        matches!(code, PING | INTERFACE)
-            || match node {
-                CURSOR_NODE => (1..=7).contains(&code),
-                _ => (1..=28).contains(&code),
-            }
-    }
-
-    /// `IContentProvider.getTypeAsync`, one-way.
-    pub(super) fn type_async<A: App>(&mut self, app: &A, call: &Call<'_>) -> io::Result<()> {
-        let mut request = Reader::with_objects(call.parcel, call.objects);
-        request.interface(PROVIDER)?;
-        if call.code != GET_TYPE_ASYNC {
-            return Err(io::ErrorKind::Unsupported.into());
-        }
-        let size = usize::try_from(request.i32()?)
-            .ok()
-            .and_then(|size| size.checked_sub(4))
-            .ok_or(io::ErrorKind::InvalidData)?;
-        request.take(size)?;
-        let uri = read_uri(&mut request).map_err(|_| io::ErrorKind::InvalidData)?;
-        let callback = request.handle()?;
-        let kind: Option<Vec<u16>> = self
-            .find(&uri)
-            .map(|entry| mime(&entry.path).encode_utf16().collect());
-        let mut answer = Writer::default();
-        answer.interface("android.os.IRemoteCallback").i32(1);
-        let entries = vec![(
-            "result",
-            crate::android::binder::bundle::Reply::String(kind.as_deref()),
-        )];
-        crate::android::binder::bundle::write(&mut answer, entries);
-        app.send(callback, 1, Parcel::new(answer.bytes, Vec::new()))
+    pub(super) fn kind(&mut self, uri: &str) -> Option<&'static str> {
+        self.find(uri).map(|entry| mime(&entry.path))
     }
 
     /// `UriGrantsManagerService` for the documents of this session.

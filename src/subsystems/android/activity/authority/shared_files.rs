@@ -166,7 +166,7 @@ fn asks_reading(call: &Call<'_>, uri: &str) -> bool {
         if request.i32()? != 1 {
             return Ok(false);
         }
-        let named = documents::read_uri(request).map_err(|_| io::ErrorKind::InvalidData)?;
+        let named = provider::read_uri(request).map_err(|_| io::ErrorKind::InvalidData)?;
         let (_pid, _uid) = (request.i32()?, request.i32()?);
         Ok(named == uri && request.i32()? == READ && request.i32()? == 0)
     };
@@ -204,6 +204,10 @@ impl<A: App> ActivityAuthority<'_, A> {
             .ok_or(io::ErrorKind::InvalidInput)?;
         if authority == documents::AUTHORITY {
             return (self.documents.shared(uri)).map(Arc::new);
+        }
+        if authority == media::AUTHORITY {
+            let file = self.media().open(uri, "r");
+            return (file.map(Arc::new)).map_err(|_| io::ErrorKind::PermissionDenied.into());
         }
         let (provider, handle) = (self.start.bind.providers.iter())
             .enumerate()

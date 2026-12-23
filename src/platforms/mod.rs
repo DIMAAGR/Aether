@@ -9,6 +9,6 @@ pub(crate) use macos::key_wrapping;
 pub(crate) use macos::{app_launcher, confinement, legacy_digest, session_control, trace};
 pub(crate) use macos::{
     directory_changes, fd_events, idle_sleep, memory, memory_pressure, packet_stream, power_source,
-    private_files, process, process_identity, signals, thread_pointer, thread_policy, unix_rights,
-    unix_stream, wait_address, window_actions,
+    private_files, process, process_identity, signals, table_query, thread_pointer, thread_policy,
+    unix_rights, unix_stream, wait_address, window_actions,
 };

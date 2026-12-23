@@ -1080,7 +1080,7 @@ mod tests {
         for id in [10, i32::MAX as u64, u64::from(u32::MAX), u64::MAX] {
             assert_eq!(syscall(113, [id, 1, 0, 0, 0, 0]), Ok(-super::errno::EINVAL));
         }
-        for id in [4, 5, 8, 9, 11, u64::from((-2_i32) as u32)] {
+        for id in [5, 8, 9, 11, u64::from((-2_i32) as u32)] {
             assert_eq!(
                 syscall(113, [id, 1, 0, 0, 0, 0]),
                 Err(Pending("clock_gettime fora dos relógios do perfil"))

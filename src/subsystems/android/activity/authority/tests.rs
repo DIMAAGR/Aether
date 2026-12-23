@@ -2281,9 +2281,7 @@ fn calculator_resolves_a_second_private_launch_without_retiring_the_caller() {
     let gone = resolve(&owner, "37", ACTIVITY_TOKEN).ok().unwrap();
     assert_eq!(gone.intent.flags & (1 << 28), 1 << 28);
     assert!(resolve(&owner, "37", handoff::NEXT + 4).is_err());
-    let projection = resolve(&owner, "37", handoff::NEXT)
-        .ok()
-        .expect("private destination");
+    let projection = resolve(&owner, "37", handoff::NEXT).expect("private destination");
     let reference = transaction::read_schedule(&row("42").0).unwrap();
     let Item::Launch(expected) = &reference[0] else {
         panic!()

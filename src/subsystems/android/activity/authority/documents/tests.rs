@@ -169,8 +169,8 @@ fn a_query_describes_the_file_in_an_inline_window() {
     assert_eq!(slot(1), (1, 5));
     assert_eq!(slot(2).0, 0); // null: the path stays on the host
     let mut close = Writer::default();
-    close.interface(CURSOR);
-    let reply = documents.answer(&call(CURSOR_NODE, CLOSE, &close.bytes));
+    close.interface("android.content.IBulkCursor");
+    let reply = Cursors::default().answer(&call(cursor::CURSOR_NODE, 7, &close.bytes));
     assert_eq!(reply.bytes, [0; 4]);
 }
 

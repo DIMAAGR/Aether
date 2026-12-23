@@ -77,11 +77,14 @@ const STORAGE_STATS_NODE: u64 = MOUNT_NODE + 1;
 // Each new Activity gets four fresh nodes below the service range.
 pub(crate) const FIRST_FACADE_NODE: u64 = 1 << 32;
 mod broadcasts;
+mod cursor;
 mod documents;
 mod grants;
 mod handoff;
 mod language;
+mod media;
 mod processes;
+mod provider;
 mod senders;
 mod services;
 mod shared_files;
@@ -733,6 +736,7 @@ pub(crate) struct ActivityAuthority<'a, A: App> {
     language_due: bool,
     requests: grants::Requests,
     documents: Documents,
+    cursors: cursor::Cursors,
     state: State,
     thread: Option<u32>,
     handoff: handoff::Handoff,
@@ -759,6 +763,7 @@ pub(crate) struct ActivityAuthority<'a, A: App> {
     window: Option<HeldHandle<'a>>,
 }
 
+#[derive(Debug)]
 enum Refusal {
     Exception(i32, String),
 }
@@ -842,6 +847,7 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
         Self {
             app,
             documents: std::mem::take(&mut start.documents),
+            cursors: cursor::Cursors::default(),
             start,
             picker: None,
             language_due: false,
@@ -1186,7 +1192,7 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
         if request.i32()? != 1 {
             return Err(io::ErrorKind::InvalidData.into());
         }
-        documents::read_uri(request).map_err(|_| io::ErrorKind::InvalidData)?;
+        let uri = provider::read_uri(request).map_err(|_| io::ErrorKind::InvalidData)?;
         let user = request.i32()?;
         if user != 0 || request.i32()? != 1 {
             return Err(io::ErrorKind::InvalidData.into());
@@ -1195,12 +1201,43 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
         if !request.is_empty() {
             return Err(io::ErrorKind::InvalidData.into());
         }
+        // No running provider has it, so only the storage of media may know.
+        if let Some(kind) = self.media().kind(&uri) {
+            return self
+                .app
+                .send(callback, 1, provider::type_answer(Some(kind)));
+        }
         let mut empty = Writer::default();
         empty.interface("android.os.IRemoteCallback").i32(1).i32(0);
         (self.app).send(callback, 1, Parcel::new(empty.bytes, Vec::new()))
     }
 
-    /// `getContentProvider` for the one provider this regime serves.
+    /// The media the app may read now.
+    fn media(&self) -> media::Media {
+        let (uid, target) = (self.start.uid, self.start.bind.info.target_sdk_version);
+        let holds = |name| {
+            (self.start.permissions)
+                .check(Some(name), uid, 0, uid)
+                .is_ok_and(|answer| answer == crate::android::permissions::PERMISSION_GRANTED)
+        };
+        // READ_MEDIA_* took its place in Tiramisu.
+        let old = target < 33 && holds("android.permission.READ_EXTERNAL_STORAGE");
+        media::Media {
+            root: (self.start.shared_storage.as_ref()).and_then(|storage| {
+                crate::platforms::private_files::open_directory(storage, b"0")
+                    .inspect_err(|error| eprintln!("media: no shared storage: {error}"))
+                    .ok()
+            }),
+            access: media::Access {
+                all: self.start.permissions.all_files(uid),
+                images: old || holds("android.permission.READ_MEDIA_IMAGES"),
+                video: old || holds("android.permission.READ_MEDIA_VIDEO"),
+                audio: old || holds("android.permission.READ_MEDIA_AUDIO"),
+            },
+        }
+    }
+
+    /// `getContentProvider` for the providers this regime serves.
     fn content_provider(
         &mut self,
         request: &mut Reader<'_>,
@@ -1219,12 +1256,17 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
         let Some((info, _)) = &self.start.settings else {
             return Err(unanswered("no settings provider"));
         };
-        if name == documents::AUTHORITY && user == 0 {
+        let own = match name.as_str() {
+            documents::AUTHORITY => Some(documents::PROVIDER_NODE),
+            media::AUTHORITY if self.start.shared_storage.is_some() => Some(media::PROVIDER_NODE),
+            _ => None,
+        };
+        if let Some(node) = own.filter(|_| user == 0) {
             let mut info = info.clone();
             info.authority = Some(name);
             reply.i32(1);
             info.write_to(reply);
-            push_binder(reply, offsets, documents::PROVIDER_NODE);
+            push_binder(reply, offsets, node);
             push_binder(reply, offsets, CONNECTION_NODE);
             reply.i32(1).i32(0);
             return Ok(());
@@ -1759,8 +1801,17 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
         }
         if call.node >= DISPLAY_NODE && !session {
             if self.session_client(call) {
-                if matches!(call.node, documents::PROVIDER_NODE | documents::CURSOR_NODE) {
+                if call.node == documents::PROVIDER_NODE {
                     return self.documents.answer(call);
+                }
+                if call.node == media::PROVIDER_NODE {
+                    let mut cursors = std::mem::take(&mut self.cursors);
+                    let reply = self.media().answer(call, &mut cursors);
+                    self.cursors = cursors;
+                    return reply;
+                }
+                if cursor::Cursors::owns(call.node) {
+                    return self.cursors.answer(call);
                 }
                 if call.node == facades::URI_GRANTS_NODE && !matches!(call.code, PING | INTERFACE) {
                     let package = &self.start.bind.package_name;
@@ -1884,14 +1935,21 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
             eprintln!("activity-authority: PendingIntent not sent, no component receives it");
             return;
         }
-        if call.node == documents::PROVIDER_NODE {
+        if matches!(call.node, documents::PROVIDER_NODE | media::PROVIDER_NODE) {
             let answered = if self.session_notification(call) {
-                self.documents.type_async(self.app, call)
+                provider::type_question(call).and_then(|(uri, callback)| {
+                    let kind = if call.node == media::PROVIDER_NODE {
+                        self.media().kind(&uri)
+                    } else {
+                        self.documents.kind(&uri)
+                    };
+                    self.app.send(callback, 1, provider::type_answer(kind))
+                })
             } else {
                 Err(io::ErrorKind::PermissionDenied.into())
             };
             if let Err(error) = answered {
-                eprintln!("documents: unanswered oneway code={}: {error}", call.code);
+                eprintln!("provider: unanswered oneway code={}: {error}", call.code);
             }
             return;
         }
@@ -1998,12 +2056,13 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                 .as_ref()
                 .map_or(STATUS_CODE, |f| f.reply_flags(node, code));
         }
-        if matches!(node, documents::PROVIDER_NODE | documents::CURSOR_NODE) {
-            return if Documents::known(node, code) {
-                0
-            } else {
-                STATUS_CODE
-            };
+        let served = match node {
+            documents::PROVIDER_NODE | media::PROVIDER_NODE => Some(provider::known(code)),
+            _ if cursor::Cursors::owns(node) => Some(cursor::Cursors::known(code)),
+            _ => None,
+        };
+        if let Some(known) = served {
+            return if known { 0 } else { STATUS_CODE };
         }
         if node == PACKAGE_NODE {
             return self

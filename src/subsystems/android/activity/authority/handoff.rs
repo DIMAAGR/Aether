@@ -630,7 +630,7 @@ impl<A: App> ActivityAuthority<'_, A> {
     }
 
     fn free_token(&self) -> Result<u64, Refusal> {
-        if self.next_token > FIRST_FACADE_NODE - 4 {
+        if self.next_token > cursor::FIRST_OPEN_NODE - 2 {
             return Err(unanswered("Activity tokens exhausted"));
         }
         Ok(self.next_token)

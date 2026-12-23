@@ -37,7 +37,7 @@ A concessão vale na próxima abertura, porque o sandbox do Mac é fixado na par
 
 ## Fora deste recorte
 
-- `MediaStore` e os acessos `READ_MEDIA_*`. O Gallery lista pastas com o acesso a todos os arquivos. Conferir se isso basta antes de abrir uma tarefa para o provedor de mídia.
+- `MediaStore` e os acessos `READ_MEDIA_*`. O Gallery precisa deles e a [AET-193](193-provedor-de-midia.md) os atende.
 - Criar arquivos em `Download` ou `Documents` sem o acesso. No r1 o provedor de mídia registra o dono de cada arquivo.
 - `ACTION_OPEN_DOCUMENT_TREE` e cartão removível.
 

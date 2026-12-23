@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-23 · [AET-193](../../tasks/193-provedor-de-midia.md) · Fossify Gallery lists photos.** The shared storage now answers `MediaStore`. The Gallery home screen matches Android 15 with the same photos, and opening, swiping and reading the properties of a photo work (`activity-1bedca0c`, `activity-445680d2`). Scanning and querying a folder of 10,000 photos takes about 37 ms. Raw clock 4 is also supported, because the GIF library closed the app without it. Full suite: 1220 passed, no failures (`run-20261223-021405.VNuU0MBF`). Still open: animated GIFs show a black screen, because they need `TextureView`.
+
 **2026-12-23 · [AET-154](../../tasks/154-catalogo-de-compatibilidade.md#perfect-com-um-limite-de-outro-marco) · Eleven of fourteen M07 apps are Perfect.** Markor closed its battery: first frame in 3224 ms (2917 to 3477, five runs), 414 MiB idle, touch to image p50 38.4 ms and p95 55.0 ms. The maintainer decided that limits owned by a later milestone do not block the rating, which also promotes Clock You, Fossify Clock and Fossify Calendar. Markor still closes when its HTML preview opens, because it needs a WebView (M16).
 
 `queryContentProviders` now lists the providers of the app itself. Without it, sharing a file from Markor did nothing. Before: `activity-38f8936ca76fcc5d738dcbb7f5391868`. After: `activity-af8c5b4efb2aa9754cbed2d849b2cee6`.

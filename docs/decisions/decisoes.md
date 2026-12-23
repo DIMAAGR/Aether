@@ -1461,3 +1461,21 @@ Consequências: uma futura exportação do container precisa excluir o registro 
 **Consequências.** Os arquivos sobrevivem à desinstalação do app, como no Android. A concessão vale ao reabrir. O usuário leva arquivos à pasta pelo Finder.
 
 **Revisão.** Rever com vários usuários Android, provedor de mídia ou pastas do Mac escolhidas pelo usuário.
+
+## ADR 098 — Consultas de apps no SQLite do macOS
+
+**Estado: proposta em 23/12/2026, aguarda revisão do mantenedor.** Origem na [AET-193](../../tasks/193-provedor-de-midia.md).
+
+**Necessidade.** No `MediaStore`, o app escreve a condição e a ordem em SQL. O Android entrega esse texto ao SQLite.
+
+**Decisão proposta.** O Aether monta uma tabela em memória com os arquivos que o app pode ver e executa a consulta na `libsqlite3` do macOS. Um autorizador só deixa passar leitura dessa tabela e funções. `ATTACH`, escrita e extensões são recusados, e há limite de passos e de tamanho da resposta. Linhas que o app não pode ver nunca entram na tabela.
+
+| Alternativa | Motivo |
+| --- | --- |
+| Interpretar o SQL em Rust | Uma parte do SQLite reescrita, com diferenças difíceis de ver |
+| Rodar o `MediaProvider` do Android | Mais um processo ART, com módulo Mainline, FUSE e banco próprio |
+| Reconhecer só as consultas dos apps testados | Solução por app, proibida no projeto |
+
+**Consequências.** Texto vindo do app chega a um analisador C no processo da autoridade. O autorizador e os limites reduzem o risco, mas não isolam uma falha de memória do SQLite.
+
+**Revisão.** Rever se surgir falha explorável no SQLite do sistema, se outro provedor precisar de escrita, ou se a consulta puder ir para um processo confinado.

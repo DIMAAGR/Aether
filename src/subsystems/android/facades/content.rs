@@ -66,7 +66,10 @@ impl<A: App> Facades<'_, A> {
                         && !key.contains(['/', '?', '#'])
                         && settings.can_observe_global(call.uid, key)
                 });
-            if !(config || global || settings_table(&uri)) {
+            // Any app may observe the media. The files of the Mac change
+            // without a notice, so nothing is announced here yet.
+            let media = uri == "content://media" || uri.starts_with("content://media/");
+            if !(config || global || media || settings_table(&uri)) {
                 return Err(denied());
             }
         }
