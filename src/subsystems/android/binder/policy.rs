@@ -34,6 +34,53 @@ pub enum FixturePrincipal {
     Gatekeeper,
     Keystore,
     SurfaceFlinger,
+    /// Another installed app, whose own session is on the other side of a
+    /// bridge. Never selected by a worker.
+    OtherApp(&'static PeerIdentity),
+}
+
+/// How a session sees another app. The UID follows from the package name.
+#[derive(Debug, PartialEq, Eq)]
+pub struct PeerIdentity {
+    pub(crate) package: String,
+    pub(crate) uid: u32,
+    context: String,
+}
+
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "AET-200: the session of the called app uses it")
+)]
+impl PeerIdentity {
+    /// Lives until the process ends, as every participant name does. Asking
+    /// again for the same app returns the same one.
+    pub(crate) fn new(package: &str, uid: u32) -> std::io::Result<&'static Self> {
+        static KNOWN: std::sync::Mutex<Vec<&'static PeerIdentity>> =
+            std::sync::Mutex::new(Vec::new());
+        let mut known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(peer) = known.iter().find(|p| p.uid == uid && p.package == package) {
+            return Ok(peer);
+        }
+        // 10009 is the app of the session and 10010 the home screen.
+        if !(10_011..20_000).contains(&uid) || known.len() >= 256 {
+            return Err(ErrorKind::InvalidInput.into());
+        }
+        let app = uid - 10_000;
+        // seapp_contexts gives an app levelFrom=all: two categories for the
+        // app and two for the user.
+        let context = format!(
+            "u:r:untrusted_app:s0:c{},c{},c512,c768",
+            app & 0xff,
+            256 + (app >> 8 & 0xff)
+        );
+        let peer = Box::leak(Box::new(Self {
+            package: package.into(),
+            uid,
+            context,
+        }));
+        known.push(peer);
+        Ok(peer)
+    }
 }
 
 impl FixturePrincipal {
@@ -64,6 +111,7 @@ impl FixturePrincipal {
             Self::GraphicsAllocator => "u:r:hal_graphics_allocator_default:s0",
             Self::Health => "u:r:hal_health_default:s0",
             Self::SurfaceFlinger => "u:r:surfaceflinger:s0",
+            Self::OtherApp(peer) => &peer.context,
         }
     }
 
@@ -85,6 +133,7 @@ impl FixturePrincipal {
             Self::MediaServer => 1013,
             Self::Keystore => 1017,
             Self::SurfaceFlinger | Self::Gatekeeper => 1000,
+            Self::OtherApp(peer) => peer.uid,
         }
     }
 
@@ -113,6 +162,7 @@ impl FixturePrincipal {
             Self::GraphicsAllocator => "hal_graphics_allocator_default",
             Self::Health => "hal_health_default",
             Self::SurfaceFlinger => "surfaceflinger",
+            Self::OtherApp(peer) => &peer.package,
         }
     }
 
@@ -133,6 +183,7 @@ impl FixturePrincipal {
                 | Self::GraphicsAllocator
                 | Self::Health
                 | Self::SurfaceFlinger
+                | Self::OtherApp(_)
         )
     }
 }

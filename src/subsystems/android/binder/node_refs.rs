@@ -23,7 +23,7 @@ impl NodeRefs {
     }
 
     pub(super) fn idle(&self) -> bool {
-        self.needed() == 0 && self.held == 0
+        self.needed() == 0 && self.held == 0 && !self.queued
     }
 
     fn schedule(&mut self, object: &Arc<Object>, tid: Option<i64>) -> io::Result<()> {

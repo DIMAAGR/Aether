@@ -1,5 +1,10 @@
 //! Binder Android. A descrição aberta pertence ao processo convidado.
 
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "AET-200: the session of the called app joins it")
+)]
+pub(crate) mod bridge;
 pub(crate) mod bundle;
 mod context_transport;
 mod domain;

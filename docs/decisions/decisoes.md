@@ -1582,15 +1582,27 @@ Consequências: uma futura exportação do container precisa excluir o registro 
 
 ## ADR 104 — Provedor dos serviços Google
 
-**Estado: proposta em 23/12/2026, aguarda decisão do mantenedor.** Origem na [AET-187](../../tasks/187-ecossistema-google.md), com fontes no [levantamento](../research/ecossistema-google.md).
+**Estado: aprovada pelo mantenedor em 23/12/2026.** Origem na [AET-187](../../tasks/187-ecossistema-google.md), com fontes no [levantamento](../research/ecossistema-google.md).
+
+**Escolha do mantenedor.** O provedor é o microG, na versão mais recente, integrado ao pacote completo do Aether. A Play Store só acompanha o pacote se a distribuição for permitida. Sem autorização do Google, vai só o microG, que é livre. O modelo do GrapheneOS, com os componentes originais sem privilégio, fica para o futuro.
+
+**Exceção de assinatura.** Muitos apps só aceitam o microG se o sistema informar a assinatura do Google no lugar da dele. O pedido da campanha proibia falsificar assinatura. O mantenedor abriu uma exceção, com estes limites:
+
+- É uma opção do Aether Settings, com equivalente na CLI, desligada por padrão.
+- Antes de ligar, um aviso grande explica o que muda, os riscos e por que não recomendamos.
+- Vale só para o microG oficial, conferido pela assinatura verdadeira dele. Nenhum outro app pode pedir.
+- Muda apenas a assinatura que os apps leem. A instalação, a atualização e as permissões por assinatura usam sempre a verdadeira.
+- Não altera certificação do aparelho nem veredito do Play Integrity. App que os exige pode continuar recusando.
+
+O texto do aviso precisa dizer que um app passa a confiar no microG como se fosse o Google, que dados e contas entregues a ele não passam pelo Google Play Services original, que alguns serviços podem recusar ou limitar a conta e que a opção pode ser desligada a qualquer momento.
 
 **Necessidade.** Apps que usam o Google Play Services falam com um app separado e conferem a assinatura dele.
 
-**Decisão proposta.** Aceitar os componentes originais do Google como provedor opcional, trazidos pelo usuário, verificados e executados como apps comuns, sem privilégio. Implementar em Rust apenas contratos do próprio Android. O Aether não distribui componentes do Google e não altera assinatura, identidade nem veredito de integridade.
+**Proposta anterior, não adotada.** Aceitar os componentes originais do Google como provedor opcional, trazidos pelo usuário, verificados e executados como apps comuns, sem privilégio. Implementar em Rust apenas contratos do próprio Android. O Aether não distribui componentes do Google e não altera assinatura, identidade nem veredito de integridade.
 
 | Alternativa | Motivo |
 | --- | --- |
-| microG | Exige informar aos apps a assinatura do Google, o que o pedido da campanha proíbe |
+| microG, escolhido | Livre e distribuível. Exige informar aos apps a assinatura do Google, com a exceção acima |
 | Reescrever o Play Services em Rust | Teria o mesmo problema de assinatura e a maior manutenção |
 | Não oferecer provedor | Continua sendo o padrão. Apps que exigem o Google seguem incompatíveis |
 
@@ -1600,7 +1612,7 @@ Consequências: uma futura exportação do container precisa excluir o registro 
 
 ## ADR 105 — Serviço entre apps por ponte entre sessões
 
-**Estado: proposta em 23/12/2026, aguarda revisão do mantenedor.** Origem na [AET-200](../../tasks/200-servicos-entre-apps.md).
+**Estado: aprovada pelo mantenedor em 23/12/2026.** Origem na [AET-200](../../tasks/200-servicos-entre-apps.md).
 
 **Necessidade.** Cada app aberto é um processo do Aether com o próprio domínio Binder, volume e confinamento. Um serviço usado por dois apps precisa atravessar sessões. Todos os apps têm hoje o UID 10009 (`FixturePrincipal::VisualProbe`), o que no Android significa ser o mesmo app.
 

@@ -70,6 +70,8 @@ São 49 de 52 pacotes. Calculator, Clock e Tasks são bons primeiros candidatos 
 | Licença | Termos do Google, em aberto | Apache 2.0 | Própria |
 | Respeita os limites do pedido | Sim, sem distribuição | Não, enquanto exigir a assinatura trocada | Sim nos contratos do Android. Não ao imitar o pacote do Google |
 
+**Decisão posterior, 23/12/2026.** O mantenedor escolheu o microG, com a exceção de assinatura no [ADR 104](../decisions/decisoes.md#adr-104--provedor-dos-serviços-google). O texto abaixo é a recomendação anterior.
+
 **Recomendação.** Caminho 1 como provedor opcional, sem privilégio, e caminho 3 só para contratos do próprio Android: contas, localização, notificações e serviços entre apps. O microG fica fora enquanto valer o limite de assinatura. Proposta no [ADR 104](../decisions/decisoes.md#adr-104--provedor-dos-serviços-google).
 
 ## Ordem

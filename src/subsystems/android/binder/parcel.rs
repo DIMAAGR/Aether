@@ -696,6 +696,31 @@ impl Endpoint {
             .ok_or(io::ErrorKind::InvalidInput.into())
     }
 
+    /// Remove an export. Without `force` only one that nobody holds or is
+    /// about to hold, so its owner can account for it. Its holders see it die.
+    pub(super) fn retire(&self, binder: u64, force: bool) -> bool {
+        let object = loop {
+            let mut objects = self.objects.lock().unwrap_or_else(|e| e.into_inner());
+            let Some(object) = objects.exported.get(&binder) else {
+                return true;
+            };
+            if !force && !object.refs.lock().unwrap_or_else(|e| e.into_inner()).idle() {
+                return false;
+            }
+            if force || Arc::strong_count(object) == 1 {
+                break objects.exported.remove(&binder);
+            }
+            // Another thread is between finding the node and holding it, or
+            // has just let it go. Neither lasts.
+            drop(objects);
+            std::thread::yield_now();
+        };
+        if let Some(object) = object {
+            object.mark_dead();
+        }
+        true
+    }
+
     pub(super) fn acknowledge(&self, binder: u64, cookie: u64, kind: u8) -> io::Result<()> {
         let objects = self.objects.lock().unwrap_or_else(|e| e.into_inner());
         objects

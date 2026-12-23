@@ -30,7 +30,7 @@ Um provedor compartilhado amplia o que um app alcança no Mac. Cada concessão v
 
 ## Desenho
 
-Proposta no [ADR 105](../docs/decisions/decisoes.md#adr-105--serviço-entre-apps-por-ponte-entre-sessões). Lido em 23/12/2026 sobre c862c2e5:
+Aprovado no [ADR 105](../docs/decisions/decisoes.md#adr-105--serviço-entre-apps-por-ponte-entre-sessões). Lido em 23/12/2026 sobre c862c2e5:
 
 - `core/app/activity/direct_domain.rs` monta um domínio Binder por app aberto, com um só processo de app.
 - `ActivityAuthority::session_client` aceita um PID e um UID. `services.rs` recusa outro pacote e outro processo.
@@ -56,5 +56,14 @@ Proposta no [ADR 105](../docs/decisions/decisoes.md#adr-105--serviço-entre-apps
 - Admissão: processo privado (`:nome`) entra. Processo global continua recusado, porque pode ser compartilhado com outro app.
 - Limites: atividade em outro processo, provedor próprio publicado em outro processo e armazenamento liberado com o app aberto, que só chega ao primeiro processo.
 - VLC passa desta trava e para na seguinte, o provedor exportado `TVSearchProvider` com `path-permission`, que é a parte 6.
+
+**Parte 4, base, 23/12/2026.** `binder/bridge.rs` liga dois brokers em memória. Os testes cobrem chamada de volta dentro da chamada, objeto que retorna ao dono, ordem de 200 avisos, soltura dos dois lados, fim da ponte com o último uso, morte da outra sessão e referência forjada. Foram 150 repetições sem falha. Ainda não há sessão usando a ponte.
+
+### Desenho das partes 3 a 5
+
+1. **Participante `Peer`.** Em cada sessão, o outro app é um participante do domínio Binder com UID e contexto SELinux próprios. O UID vem do nome do pacote e não muda entre aberturas.
+2. **Ponte.** `binder/bridge.rs`. Cada conversa usa um par de threads, uma por sessão, ligadas por um canal. Uma chamada de volta no meio de outra segue pelo mesmo par. Um objeto vira o nó `base + referência` no outro lado. O broker ganha a operação que retira um nó ocioso ou morto, para as duas contagens não divergirem.
+3. **Ligação.** O consumidor decide na hora, pelo manifesto do provedor, se o serviço existe, é exportado e permitido. Depois manda o pedido sem esperar, para duas sessões nunca travarem uma à outra. O provedor confere de novo com a identidade do canal. A conexão do app atravessa a ponte como objeto, então `connected`, morte e nova ligação seguem o caminho normal do Android.
+4. **Sessão sem janela.** O app chamado inicia o processo e publica provedores, sem lançar atividade. Se já estiver aberto, a mesma sessão atende. Sem consumidores, a sessão sem janela encerra.
 
 As partes 1 e 2 não dependem da ponte. Nenhuma parte lê outro app se o manifesto não pedir.

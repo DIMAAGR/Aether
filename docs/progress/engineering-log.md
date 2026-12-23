@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-23 · [AET-200](../../tasks/200-servicos-entre-apps.md#desenho) · Two Binder domains can talk through a bridge.** Each app sees the other as a participant with its own UID. Tests cover nested callbacks, objects that return home, the order of one-way calls, release on both sides, the death of a session and forged references. The bridge tests passed 150 times in a row. No session uses it yet.
+
 **2026-12-23 · [AET-200](../../tasks/200-servicos-entre-apps.md#desenho) · An app can use a second process of its own.** The session starts the process when a service or a broadcast needs it, and restarts the service after its process dies. The same test app printed the same 20 lines on Android 15 and on Aether. Suite: 1254 passed, 0 failed, 20 ignored. VLC gets past this limit and now stops at an exported provider.
 
 **2026-12-23 · [AET-149](../../tasks/149-confinamento-hospedado.md#matriz-de-encerramento-do-m07--23122026) · M07 closing battery, part two.** Every window case of the matrix passed. Three checks still described the old launch client, the software renderer and an old folder, and now follow the current decisions. Calculator, Notes, File Manager and Clock ran together on the 8 GB Mac without a fatal log line. Under that memory pressure the slowest Calculator responses reached 1.3 s. 22 tasks of M07 are complete. M07 is complete with 34 of 34 tasks. The maintainer closed AET-185 without the last check, which was seeing the macOS refusal in Settings with the updated launcher. The maintainer moved the remaining Python adapter of AET-148 to M08 as AET-203.

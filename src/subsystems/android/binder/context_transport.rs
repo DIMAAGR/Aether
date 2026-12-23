@@ -57,6 +57,7 @@ const NODE_COUNTS: u8 = 29;
 const NETWORK_CONTROL: u8 = 30;
 const CONNECT_ZYGOTE: u8 = 31;
 const RECEIVE_OR_WAIT: u8 = 32;
+const RETIRE_NODE: u8 = 33;
 
 pub(super) struct RemoteContext {
     channel: Mutex<UnixStream>,
@@ -74,6 +75,12 @@ impl RemoteContext {
         Ok(Self {
             channel: Mutex::new(channel),
         })
+    }
+
+    /// Leave the domain. Whoever holds something of this participant sees it die.
+    pub(super) fn disconnect(&self) {
+        let channel = self.channel.lock().unwrap_or_else(|e| e.into_inner());
+        let _ = channel.shutdown(Shutdown::Both);
     }
 
     pub(super) fn install(&self, node: ContextNode) -> Result<(), ContextError> {
@@ -409,6 +416,18 @@ impl RemoteContext {
         self.exchange(&frame, |_, status| match status {
             0 => Ok(()),
             5 => Err(io::ErrorKind::InvalidInput.into()),
+            _ => Err(io::ErrorKind::InvalidData.into()),
+        })
+    }
+
+    /// Whether the node is gone. `force` ends it for whoever holds it.
+    pub(super) fn retire(&self, binder: u64, force: bool) -> io::Result<bool> {
+        let mut frame = vec![RETIRE_NODE, u8::from(force)];
+        frame.extend_from_slice(&binder.to_le_bytes());
+        self.exchange(&frame, |_, status| match status {
+            0 => Ok(true),
+            7 => Ok(false),
+            2 => Err(io::ErrorKind::PermissionDenied.into()),
             _ => Err(io::ErrorKind::InvalidData.into()),
         })
     }
@@ -1109,7 +1128,9 @@ fn serve(
     let membership = match identity {
         // Both endpoints run inside this supervisor. Neither owns its PID
         // in the guest process table or needs a process-exit pipe.
-        FixturePrincipal::HostedActivity(_) | FixturePrincipal::SurfaceFlinger => {
+        FixturePrincipal::HostedActivity(_)
+        | FixturePrincipal::SurfaceFlinger
+        | FixturePrincipal::OtherApp(_) => {
             if peer.is_none() || pid != std::process::id() {
                 return Err(io::ErrorKind::PermissionDenied.into());
             }
@@ -1696,6 +1717,19 @@ fn serve_endpoint(
                         _ => 5,
                     }
                 }
+                RETIRE_NODE => {
+                    let mut data = [0; 9];
+                    channel.read_exact(&mut data)?;
+                    let binder = u64::from_le_bytes(data[1..].try_into().unwrap());
+                    // A guest process ends its nodes by dying, as on Linux.
+                    if !matches!(identity, FixturePrincipal::OtherApp(_)) {
+                        2
+                    } else if endpoint.retire(binder, data[0] != 0) {
+                        0
+                    } else {
+                        7
+                    }
+                }
                 NODE_COUNTS => {
                     let mut handle = [0; 4];
                     channel.read_exact(&mut handle)?;
@@ -2102,3 +2136,93 @@ pub(super) fn reentrant_peer(mut peer: UnixStream, slot: u32, dead: bool) -> io:
 
 #[cfg(test)]
 mod tests;
+
+/// A broker that allows every access, for tests of what runs over it.
+#[cfg(test)]
+pub(super) mod testing {
+    use super::*;
+    use std::{collections::HashMap, sync::Mutex};
+
+    pub(in super::super) struct Session {
+        authority: Arc<Authority>,
+        endpoints: Mutex<HashMap<u32, (Arc<Endpoint>, UnixStream)>>,
+    }
+
+    #[track_caller]
+    pub(in super::super) fn eventually_ok(condition: impl FnMut() -> bool) {
+        crate::shared::testing::eventually(condition);
+    }
+
+    impl Session {
+        pub(in super::super) fn new() -> io::Result<Self> {
+            let (channel, mut policy) = UnixStream::pair()?;
+            std::thread::spawn(move || {
+                while parcel_query(&mut policy).is_ok() && policy.write_all(&[1]).is_ok() {}
+            });
+            Ok(Self {
+                authority: Arc::new(Authority::direct(channel, None)?),
+                endpoints: Mutex::default(),
+            })
+        }
+
+        /// A participant with a process id of its own.
+        pub(in super::super) fn open<'scope>(
+            &self,
+            scope: &'scope std::thread::Scope<'scope, '_>,
+            role: FixturePrincipal,
+            pid: u32,
+        ) -> io::Result<super::super::Domain> {
+            let endpoint = Endpoint::new(pid, role, None);
+            let (mut server, client) = UnixStream::pair()?;
+            let domain = super::super::Domain::remote(client, role)?;
+            server.read_exact(&mut [0; 4])?;
+            let entry = (endpoint.clone(), server.try_clone()?);
+            self.endpoints.lock().unwrap().insert(pid, entry);
+            let authority = self.authority.clone();
+            scope.spawn(move || {
+                let _ = serve_endpoint(&authority, &endpoint, server, None, false);
+            });
+            Ok(domain)
+        }
+
+        /// Hand a node of one participant to another, outside any call.
+        pub(in super::super) fn give(&self, from: u32, node: u64, to: u32) -> io::Result<u32> {
+            let endpoints = self.endpoints.lock().unwrap();
+            let (mut writer, mut offsets) = (super::super::wire::Writer::default(), Vec::new());
+            super::super::host_service::push_binder(&mut writer, &mut offsets, node);
+            let mut parcel = Parcel::new(writer.bytes, offsets);
+            parcel.transfer(&endpoints[&from].0, 1, &endpoints[&to].0, |_| Ok(true))?;
+            let handle = super::super::wire::Reader::with_objects(&parcel.bytes, &parcel.offsets)
+                .handle()?;
+            // The receiver keeps one reference after the parcel is gone.
+            endpoints[&to].0.change_reference(handle, 2)?;
+            Ok(handle)
+        }
+
+        pub(in super::super) fn close(&self, pid: u32) {
+            let _ = self.endpoints.lock().unwrap()[&pid]
+                .1
+                .shutdown(Shutdown::Both);
+        }
+
+        /// Lets the scope end, whatever happened inside it.
+        pub(in super::super) fn guard(&self) -> impl Drop + '_ {
+            struct Guard<'a>(&'a Session);
+            impl Drop for Guard<'_> {
+                fn drop(&mut self) {
+                    let endpoints = self.0.endpoints.lock().unwrap_or_else(|e| e.into_inner());
+                    for (_, channel) in endpoints.values() {
+                        let _ = channel.shutdown(Shutdown::Both);
+                    }
+                }
+            }
+            Guard(self)
+        }
+    }
+
+    fn parcel_query(policy: &mut UnixStream) -> io::Result<()> {
+        let mut size = [0; 2];
+        policy.read_exact(&mut size)?;
+        policy.read_exact(&mut vec![0; usize::from(u16::from_le_bytes(size))])
+    }
+}

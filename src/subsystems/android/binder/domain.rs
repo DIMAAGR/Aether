@@ -552,6 +552,19 @@ impl Domain {
         remote.acknowledge(binder, cookie, kind)
     }
 
+    pub(super) fn disconnect(&self) {
+        if let ContextOwner::Remote(remote) = &self.owner {
+            remote.disconnect();
+        }
+    }
+
+    pub(crate) fn retire(&self, binder: u64, force: bool) -> std::io::Result<bool> {
+        match &self.owner {
+            ContextOwner::Remote(remote) => remote.retire(binder, force),
+            ContextOwner::Local(_) => Err(std::io::ErrorKind::NotConnected.into()),
+        }
+    }
+
     pub(crate) fn free_buffer(&self, slot: u32) -> std::io::Result<()> {
         match &self.owner {
             ContextOwner::Remote(remote) => remote.free_buffer(slot),
@@ -1777,7 +1790,12 @@ fn activity_peers(sender: FixturePrincipal, receiver: FixturePrincipal) -> bool 
         }
         (HostedActivity(_), ServiceManager | SurfaceFlinger)
         | (SurfaceFlinger, HostedActivity(_)) => true,
+        // The other app reaches what any app reaches: the activity service,
+        // the Service Manager that names it and what this app gives it.
+        (HostedActivity(_), OtherApp(_)) | (OtherApp(_), HostedActivity(_)) => true,
         (HostedActivity(_), _) | (_, HostedActivity(_)) => false,
+        (OtherApp(_), ServiceManager | VisualProbe(_)) | (VisualProbe(_), OtherApp(_)) => true,
+        (OtherApp(_), _) | (_, OtherApp(_)) => false,
         _ => true,
     }
 }

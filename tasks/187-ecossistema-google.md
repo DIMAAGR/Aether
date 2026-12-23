@@ -18,7 +18,7 @@ Ordem ao iniciar:
 4. Linha de base da seção 7 antes de qualquer serviço Google.
 5. Implementação.
 
-Limites já dados pelo mantenedor: sem falsificar certificação, identidade, assinatura ou integridade. Sem distribuir componente proprietário sem autorização. Sem contas pessoais em teste sem autorização explícita. Sem credencial, token ou dado privado nas evidências.
+Limites já dados pelo mantenedor: sem falsificar certificação, identidade, assinatura ou integridade, com a única exceção da assinatura para o microG no [ADR 104](../docs/decisions/decisoes.md#adr-104--provedor-dos-serviços-google). Sem distribuir componente proprietário sem autorização. Sem contas pessoais em teste sem autorização explícita. Sem credencial, token ou dado privado nas evidências.
 
 ## Meta de aplicativos
 
@@ -30,7 +30,26 @@ Limites já dados pelo mantenedor: sem falsificar certificação, identidade, as
 
 Outro app só entra nesta tabela com o motivo escrito e a concordância do mantenedor.
 
+**Dez apps de fora do Google, 23/12/2026.** Escolhidos a pedido do mantenedor. A versão é a sugerida pela fonte nesse dia. Nenhum deles está em Perfect. Os estados anteriores estão no [catálogo](154-catalogo-de-compatibilidade.md).
+
+| App | Pacote | Fonte e versão | Por que ajuda |
+| --- | --- | --- | --- |
+| VLC | org.videolan.vlc | F-Droid 3.7.2 | Segundo processo e provedor exportado |
+| Material Files | me.zhanghai.android.files | F-Droid 1.7.5 | Provedor exportado com permissão |
+| AntennaPod | de.danoeh.antennapod | F-Droid 3.13.0 | Verificação de links e mídia em segundo plano |
+| NewPipe | org.schabi.newpipe | F-Droid 0.29.3 | Rede e vídeo sem serviços do Google |
+| AnkiDroid | com.ichi2.anki | F-Droid 2.25.3 | Provedor de dados usado por outros apps |
+| Thunderbird | net.thunderbird.android | F-Droid 26.1 | Contas, sincronização e trabalho em segundo plano |
+| Saber | com.adilhanney.saber | F-Droid 1.37.1 | Flutter |
+| Wikipedia | org.wikipedia | F-Droid r/50625 | WebView e links |
+| F-Droid | org.fdroid.fdroid | F-Droid, código 2000053 | Instala e consulta outros apps |
+| Signal | org.thoughtcrime.securesms | site oficial 8.39.5 | Funciona com e sem o Play Services |
+
 **Régua, 23/12/2026.** Pedido do mantenedor: o que funciona na imagem de emulador com Google Play deve funcionar no Aether. Cada app do Google é comparado com essa imagem. O que falhar também nela não conta como defeito do Aether. A imagem é feita e assinada pelo Google. O que o Google aceita fora dela é questão aberta, a investigar sem falsificar certificação.
+
+**Provedor, 23/12/2026.** O mantenedor escolheu o microG, na versão mais recente, dentro do pacote completo. A Play Store entra só se a distribuição for permitida. A variação do GrapheneOS fica para o futuro. A assinatura do Google para o microG é uma opção desligada por padrão, com aviso grande no Aether Settings. Limites no [ADR 104](../docs/decisions/decisoes.md#adr-104--provedor-dos-serviços-google).
+
+**Nome, 23/12/2026.** O núcleo de segurança do Aether se chamará **Aether Zephyr**. O escopo dele ainda não está definido.
 
 ## Critérios da fase de planejamento
 

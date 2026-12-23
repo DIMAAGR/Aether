@@ -49,6 +49,7 @@ pub(crate) fn isolated_output(module: &str, name: &str, body: impl FnOnce()) -> 
 /// test starts holds the descriptors of this one between fork and exec, so
 /// that end may come after the `drop`. A real leak lasts as long as the child
 /// and still fails.
+#[track_caller]
 pub(crate) fn eventually(mut reached: impl FnMut() -> bool) {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     while !reached() {
