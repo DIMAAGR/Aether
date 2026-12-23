@@ -1597,3 +1597,21 @@ Consequências: uma futura exportação do container precisa excluir o registro 
 **Consequências.** Depende de serviços entre apps ([AET-200](../../tasks/200-servicos-entre-apps.md)). A memória no Mac de 8 GB precisa ser medida. Apps que exigem aparelho certificado continuam incompatíveis.
 
 **Revisão.** Rever se os termos do Google impedirem esse uso, se a memória inviabilizar ou se o mantenedor mudar o limite sobre assinatura.
+
+## ADR 105 — Serviço entre apps por ponte entre sessões
+
+**Estado: proposta em 23/12/2026, aguarda revisão do mantenedor.** Origem na [AET-200](../../tasks/200-servicos-entre-apps.md).
+
+**Necessidade.** Cada app aberto é um processo do Aether com o próprio domínio Binder, volume e confinamento. Um serviço usado por dois apps precisa atravessar sessões. Todos os apps têm hoje o UID 10009 (`FixturePrincipal::VisualProbe`), o que no Android significa ser o mesmo app.
+
+**Decisão proposta.** O provedor roda numa sessão própria, sem janela, com seu volume e confinamento. Uma ponte em Rust liga as duas sessões e traduz os objetos Binder de cada mensagem. Cada lado vê o outro com um UID de apresentação próprio, estável e diferente do seu. Nenhum app recebe o canal, o caminho ou o volume do outro.
+
+| Alternativa | Motivo |
+| --- | --- |
+| Os dois apps no mesmo domínio Binder | Dois consumidores são dois processos do Aether, e o provedor não pode pertencer a um deles |
+| Um daemon com todos os apps | Processo permanente, e a falha dele derruba todos |
+| Trocar o UID dos apps instalados | Exige migrar os volumes existentes e não resolve a travessia |
+
+**Consequências.** A ponte precisa cobrir referências, morte, arquivos e chamadas aninhadas, com limite por consumidor. O UID de apresentação aparece em `getCallingUid` e nas consultas de pacote. Um app que troque o próprio UID por mensagem continua mandando 10009, e o caso precisa de prova.
+
+**Revisão.** Rever se um provedor real depender do UID enviado na mensagem ou se o custo da ponte passar do orçamento de latência.

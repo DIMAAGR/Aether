@@ -151,7 +151,7 @@ O encerramento do M07 exige as tarefas e validações do marco e pelo menos [14 
 | Tarefa | Estado | Dependências ainda abertas |
 | --- | --- | --- |
 | [AET-187](tasks/187-ecossistema-google.md) · Compatibilidade com o ecossistema Google | Planejada · depois do M07 | — |
-| [AET-200](tasks/200-servicos-entre-apps.md) · Serviços e provedores entre apps instalados | Planejada | [AET-187](tasks/187-ecossistema-google.md) |
+| [AET-200](tasks/200-servicos-entre-apps.md) · Serviços e provedores entre apps instalados | Em andamento | [AET-187](tasks/187-ecossistema-google.md) |
 | [AET-201](tasks/201-contas-locais.md) · Contas do Android com autenticador instalado | Planejada | [AET-200](tasks/200-servicos-entre-apps.md) |
 | [AET-202](tasks/202-bateria-rapida.md) · Bateria rápida com apps próprios | Planejada | [AET-154](tasks/154-catalogo-de-compatibilidade.md) |
 | [AET-199](tasks/199-menu-em-tela-cheia.md) · Menu do Fossify Notes derruba o app em tela cheia | Planejada | [AET-187](tasks/187-ecossistema-google.md) |

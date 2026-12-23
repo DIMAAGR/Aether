@@ -416,7 +416,7 @@ Direção aprovada no [ADR 017](../docs/decisions/decisoes.md#adr-017--cinco-pil
 | AET-197 | [Janela maior dá mais espaço ao app](197-janela-que-cresce.md) | Planejada | AET-142, AET-172 |
 | AET-198 | [Pastas do Mac dentro do armazenamento dos apps](198-pastas-do-mac.md) | Planejada | AET-182, AET-188 |
 | AET-199 | [Menu do Fossify Notes derruba o app em tela cheia](199-menu-em-tela-cheia.md) | Planejada | AET-172, AET-187 |
-| AET-200 | [Serviços e provedores entre apps instalados](200-servicos-entre-apps.md) | Planejada | AET-187 |
+| AET-200 | [Serviços e provedores entre apps instalados](200-servicos-entre-apps.md) | Em andamento | AET-187 |
 | AET-201 | [Contas do Android com autenticador instalado](201-contas-locais.md) | Planejada | AET-182, AET-200 |
 | AET-202 | [Bateria rápida com apps próprios](202-bateria-rapida.md) | Planejada | AET-154 |
 | AET-203 | [Sessão do SystemServer e executor de testes sem Python](203-sessao-sem-python.md) | Planejada | AET-148 |

@@ -1,6 +1,6 @@
 # AET-200 — Serviços e provedores entre apps instalados
 
-**Marco:** M07.5 · **Estado:** Planejada · **Depende de:** AET-187 · **Relacionada:** AET-144 (M11)
+**Marco:** M07.5 · **Estado:** Em andamento · **Depende de:** AET-187 · **Relacionada:** AET-144 (M11)
 
 **Origem.** [Levantamento do ecossistema Google](../docs/research/ecossistema-google.md). Vale para qualquer app, não só para os do Google.
 
@@ -27,3 +27,24 @@ Com dois apps próprios de teste, assinados com chaves diferentes:
 ## Risco
 
 Um provedor compartilhado amplia o que um app alcança no Mac. Cada concessão vale para um consumidor e termina com ele. Risco [R22](../docs/research/registro.md).
+
+## Desenho
+
+Proposta no [ADR 105](../docs/decisions/decisoes.md#adr-105--serviço-entre-apps-por-ponte-entre-sessões). Lido em 23/12/2026 sobre c862c2e5:
+
+- `core/app/activity/direct_domain.rs` monta um domínio Binder por app aberto, com um só processo de app.
+- `ActivityAuthority::session_client` aceita um PID e um UID. `services.rs` recusa outro pacote e outro processo.
+- `binder/policy.rs` dá o UID 10009 a todo app instalado. Sem identidade de apresentação, dois apps passariam por `sharedUserId`.
+- `package/authority.rs` já guarda uma lista de pacotes, mas a sessão entrega só o próprio. O manifesto lido não guarda `<queries>`.
+
+| Parte | Dono | Entrega |
+| --- | --- | --- |
+| 1. Visibilidade | `subsystems/android/package` | `<queries>`, regra do `AppsFilter` e consulta do outro pacote sob demanda, com assinatura e UID de apresentação |
+| 2. Segundo processo do mesmo app | `activity/authority`, `direct_domain` | Autoridade por processo, serviço com `android:process` |
+| 3. Sessão sem janela | `core/app/activity` | Provedor abre só com serviço e encerra após o último consumidor |
+| 4. Ponte | `subsystems/android/binder` | Tradução de objetos, morte, arquivos e limites |
+| 5. Autorização | `activity/authority/services` | Exportado, permissão e assinatura, no provedor |
+| 6. Provedor de conteúdo | `authority/provider`, `grants` | Consulta e concessão revogável |
+| 7. Administração | CLI e Settings | Apps em execução a pedido de outro |
+
+As partes 1 e 2 não dependem da ponte. Nenhuma parte lê outro app se o manifesto não pedir.

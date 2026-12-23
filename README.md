@@ -274,7 +274,7 @@ Percentages show the share of tracked roadmap tasks completed. They measure the 
 
 | Total | Completed | In progress | Investigating | Planned | Conditional | Blocked | Deferred |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 201 | 104 | 26 | 5 | 29 | 30 | 0 | 7 |
+| 201 | 104 | 27 | 5 | 28 | 30 | 0 | 7 |
 
 Overall `██████████░░░░░░░░░░` 52% (104/201)
 
@@ -434,7 +434,7 @@ Overall `██████████░░░░░░░░░░` 52% (104/
 | [AET-197](tasks/197-janela-que-cresce.md) · [#200](https://github.com/DIMAAGR/Aether/issues/200) | Give apps more room when the window grows | Planned |
 | [AET-198](tasks/198-pastas-do-mac.md) · [#201](https://github.com/DIMAAGR/Aether/issues/201) | Show Mac folders inside the shared app storage | Planned |
 | [AET-199](tasks/199-menu-em-tela-cheia.md) · [#202](https://github.com/DIMAAGR/Aether/issues/202) | Keep Fossify Notes open when its menu opens in full screen | Planned |
-| [AET-200](tasks/200-servicos-entre-apps.md) | Let apps use services and providers of other installed apps | Planned |
+| [AET-200](tasks/200-servicos-entre-apps.md) | Let apps use services and providers of other installed apps | In progress |
 | [AET-201](tasks/201-contas-locais.md) | Support Android accounts from an installed authenticator | Planned |
 | [AET-202](tasks/202-bateria-rapida.md) | Run a quick battery with our own test apps | Planned |
 | [AET-203](tasks/203-sessao-sem-python.md) | Run SystemServer sessions and test campaigns without Python | Planned |
