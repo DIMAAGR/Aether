@@ -12,6 +12,10 @@ class ReleasePlan(unittest.TestCase):
         self.assertEqual(plan("1.0.0+2", "refs/heads/main", "1.0.0+2"), "")
         self.assertEqual(plan("1.0.0+2", "refs/heads/topic", ""), "")
 
+    def test_manual_draft(self):
+        self.assertEqual(plan("1.0.0+2", "refs/heads/main", "1.0.0+2", True), "v1.0.0+2")
+        self.assertEqual(plan("1.0.0+2", "refs/heads/topic", "1.0.0+2", True), "")
+
     def test_tag_aliases(self):
         for tag in ("v1.0.0", "v1.0.0+2"):
             self.assertEqual(plan("1.0.0+2", "refs/tags/" + tag, ""), "v1.0.0+2")

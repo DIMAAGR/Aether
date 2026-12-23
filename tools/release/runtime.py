@@ -28,7 +28,7 @@ REQUIRED = (
     "target/m05-media/libmediadrmmetrics_consumer.so", "target/m05-media/libmediadrmmetrics_full.so",
     "target/m05-media/libmtp.so", "target/m05-media/libprotobuf-cpp-full.so",
     "target/m05-media/libsonivox.so", "target/m05-media/libsoundpool.so",
-    "notices/build-tools.txt", "notices/emulator.txt",
+    "notices/build-tools.txt", "notices/emulator.txt", "notices/system-image.txt", "notices/SOURCES.txt",
 )
 
 

@@ -3,13 +3,19 @@ name: macOS release
 # A new version in Cargo.toml, or its tag, builds the installer, installs it on
 # the runner and opens a draft. Only a person publishes it. Nothing is built
 # while the repository variable AETHER_RELEASE is not "on". Run by hand, it
-# checks the package and leaves no release.
+# checks the package, and opens the draft only when asked. The offline base and
+# the Counter come from the draft named in tools/release/base.txt.
 on:
   push:
     branches: [main]
     paths: ['Cargo.toml']
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      draft:
+        description: Open a draft release after the checks
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -27,9 +33,10 @@ jobs:
           persist-credentials: false
       - run: python3 -m unittest discover -s tools/release
       - id: version
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' || inputs.draft
         env:
           BEFORE: ${{ github.event.before }}
+          DRAFT: ${{ inputs.draft }}
         run: python3 tools/release/plan.py >> "$GITHUB_OUTPUT"
 
   release:
@@ -53,7 +60,7 @@ jobs:
           fetch-depth: 0
       - name: Check release identity
         id: existing
-        if: github.event_name == 'push'
+        if: env.TAG != ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -68,14 +75,14 @@ jobs:
       - if: steps.existing.outputs.found != 'true'
         name: Prepare pinned offline runtime and release CLI
         env:
-          BASE: ${{ secrets.AETHER_RUNTIME_URL }}
-          COUNTER: ${{ secrets.AETHER_COUNTER_URL }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          : "${BASE:?missing AETHER_RUNTIME_URL}" "${COUNTER:?missing AETHER_COUNTER_URL}"
           mkdir -p "$(dirname "$AETHER_RUNTIME_ARCHIVE")"
-          curl --proto '=https' -fsSL --retry 3 "$BASE" -o "$AETHER_RUNTIME_ARCHIVE"
-          curl --proto '=https' -fsSL --retry 3 "$COUNTER" -o "$RUNNER_TEMP/counter.apk"
+          base=$(<tools/release/base.txt)
+          gh release download "$base" --pattern runtime.zip --output "$AETHER_RUNTIME_ARCHIVE"
+          gh release download "$base" --pattern counter.apk --output "$RUNNER_TEMP/counter.apk"
+          test "$(shasum -a 256 "$AETHER_RUNTIME_ARCHIVE" | cut -d' ' -f1)" = "$(<tools/release/runtime.sha256)"
           cargo build --release --locked --features bundled-runtime --message-format=json-render-diagnostics > "$RUNNER_TEMP/build.jsonl"
           window=$(jq -r 'select(.reason=="build-script-executed" and (.linked_libs | index("static=aether_keys"))) | .out_dir' "$RUNNER_TEMP/build.jsonl")/aether-window
           test -x "$window"
@@ -143,7 +150,7 @@ jobs:
         if: steps.existing.outputs.found != 'true'
         run: tools/release/verify_install.sh dist/*.dmg "$RUNNER_TEMP/counter.apk"
       - name: Open a draft of the verified release
-        if: github.event_name == 'push' && steps.existing.outputs.found != 'true'
+        if: env.TAG != '' && steps.existing.outputs.found != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           SIGNED: ${{ steps.signing.outputs.signed }}

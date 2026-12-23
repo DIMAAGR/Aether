@@ -1,4 +1,5 @@
-"""Select one release per pushed Cargo identity. Manual runs only test packaging."""
+"""Select one release per pushed Cargo identity. Manual runs only test packaging,
+unless asked for a draft."""
 import os
 from pathlib import Path
 import re
@@ -13,12 +14,12 @@ def version(manifest):
     return value
 
 
-def plan(current, ref, before):
+def plan(current, ref, before, draft=False):
     tag = "v" + current
     if ref.startswith("refs/tags/"):
         if ref not in {"refs/tags/" + tag, "refs/tags/" + tag.split("+")[0]}:
             raise ValueError("tag does not match Cargo.toml")
-    elif ref != "refs/heads/main" or current == before:
+    elif ref != "refs/heads/main" or (current == before and not draft):
         return ""
     return tag
 
@@ -27,7 +28,9 @@ if __name__ == "__main__":
     current = version(Path("Cargo.toml").read_text())
     before = os.environ.get("BEFORE", "")
     ref = os.environ["GITHUB_REF"]
-    if ref == "refs/heads/main" and before.strip("0"):
+    if os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch":
+        before = current
+    elif ref == "refs/heads/main" and before.strip("0"):
         before = version(subprocess.check_output(
             ["git", "show", before + ":Cargo.toml"], text=True))
-    print("tag=" + plan(current, ref, before))
+    print("tag=" + plan(current, ref, before, os.environ.get("DRAFT") == "true"))
