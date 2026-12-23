@@ -6,7 +6,7 @@ O percentual de um marco é a fração das tarefas listadas para ele no [roadmap
 
 **Marco atual: M07 · Instalação e navegação local** — 29% (10 de 34 tarefas)
 
-Desenvolvimento do marco atual: 276 de 283 subtarefas marcadas (98%). Uma tarefa só conta como concluída depois da validação em lote e do aceite dos critérios, por isso os dois números diferem.
+Desenvolvimento do marco atual: 277 de 283 subtarefas marcadas (98%). Uma tarefa só conta como concluída depois da validação em lote e do aceite dos critérios, por isso os dois números diferem.
 
 | Marco | Progresso | Concluídas |
 | --- | --- | --- |
@@ -103,7 +103,7 @@ Desenvolvimento do marco atual: 276 de 283 subtarefas marcadas (98%). Uma tarefa
 
 ## M07 · Instalação e navegação local · 29%
 
-Subtarefas marcadas: 276 de 283 (98%).
+Subtarefas marcadas: 277 de 283 (98%).
 
 [ADR 092](docs/decisions/decisoes.md#adr-092--compatibilidade-e-otimização-por-coorte) · Otimizações e compatibilidade por [coorte](docs/roadmap/coortes-pos-m06.md). Acompanhar o contrato e a validação de cada [sucessora da AET-169](docs/roadmap/decomposicao-169.md).
 
@@ -116,7 +116,7 @@ O encerramento do M07 exige as tarefas e validações do marco e pelo menos [14 
 | [AET-062](tasks/062-admissao-apks-terceiros.md) · Validar a admissão de APKs de terceiros | Em andamento. Critérios demonstrados, espera a M00 do marco · 5/5 subtarefas | [AET-073](tasks/073-assinatura-apk.md) |
 | [AET-070](tasks/070-compatibilidade-apps-reais.md) · Validar fluxos de aplicativos Android reais | Em andamento. Critérios demonstrados, espera a M00 do marco · 3/3 subtarefas | [AET-050](tasks/050-flutter-apk-release.md), [AET-062](tasks/062-admissao-apks-terceiros.md) |
 | [AET-118](tasks/118-android-native-stabilization.md) · Validar e estabilizar aplicações Android nativas antes do Flutter | Em andamento. Critérios demonstrados, espera a M00 do marco · 4/4 subtarefas | [AET-130](tasks/130-consolidacao-qgk.md), [AET-062](tasks/062-admissao-apks-terceiros.md) |
-| [AET-137](tasks/137-gestos.md) · Localizar a latência do Counter | Em andamento · 7/8 subtarefas | — |
+| [AET-137](tasks/137-gestos.md) · Localizar a latência do Counter | Em andamento. Critérios demonstrados, espera a M00 do marco · 8/8 subtarefas | — |
 | [AET-142](tasks/142-janelas.md) · Reduzir latência de entrada e geometria | Em andamento. Critérios demonstrados, espera a M00 do marco · 6/6 subtarefas | [AET-137](tasks/137-gestos.md) |
 | [AET-072](tasks/072-especificacao-aet.md) · Especificar o container AET v1 | Em andamento. Critérios demonstrados, conclusão com a M00 do marco · 4/4 subtarefas | — |
 | [AET-073](tasks/073-assinatura-apk.md) · Verificar a assinatura de um APK e extrair a identidade do signatário | Em andamento. Critérios demonstrados, conclusão com a M00 do marco · 4/4 subtarefas | — |

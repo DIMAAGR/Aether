@@ -1,6 +1,6 @@
 # AET-137 — Localizar a latência do Counter
 
-**Em andamento** · M07 · Entrada e apresentação · depende de AET-133.
+**Em andamento** · Critérios demonstrados, espera a M00 do marco · M07 · Entrada e apresentação · depende de AET-133.
 
 ## Implementação
 
@@ -14,7 +14,7 @@ Aplicar o [protocolo comum e reversão](../docs/research/consolidacao-pos-m06.md
 
 ## Subtarefas
 
-Checklist derivado em 19/12/2026 dos critérios desta tarefa e dos resultados já registrados abaixo. Marcado só o que tem evidência no próprio arquivo. O texto original foi preservado. 6/8 concluídas.
+Checklist derivado em 19/12/2026 dos critérios desta tarefa e dos resultados já registrados abaixo. Marcado só o que tem evidência no próprio arquivo. O texto original foi preservado. 8/8 concluídas.
 
 - [x] S1. Primeiro cruzamento de clique imediato e espaçado (16/12).
 - [x] S2. Atribuir os 190 ms por trecho.
@@ -22,7 +22,7 @@ Checklist derivado em 19/12/2026 dos critérios desta tarefa e dos resultados j�
 - [x] S4. Travar o mais recente: implementado na [AET-143](143-quadros.md) (build 46).
 - [x] S5. Recibo antes da apresentação: implementado como liberação do exibido na trava do sucessor ([AET-143](143-quadros.md), build 47).
 - [x] S6. Investigar os 32 ms de submissão até apresentação (`CAMetalLayer`): a espera era o vsync da layer. Sem ele em janela, a mediana caiu de 32–49 para 7,6 ms. A quantidade de drawables não teve efeito ([AET-152, build 49](152-latencia-de-interacao.md#build-49--lote-1-apresentação)).
-- [ ] S7. Repetir com interação física sem captura e com a referência Android.
+- [x] S7. Repetir com interação física sem captura e com a referência Android: [toque físico, 23/12](#toque-físico--23122026).
 - [x] S8. Aceite: 0 → 1 → 2 confirmado, mesma janela e PID, p50/p95 por trecho e menor p95 até o drawable em cada regime.
 
 ## Primeiro cruzamento em 16/12/2026
@@ -191,12 +191,23 @@ Pedido do mantenedor: o clique no Counter (e a digitação) demora a aparecer. P
 - **Primeiro clique.** Nos regimes com `system_server` ele passa de 400 ms em cinco das 18 sessões. No QuickCore, em nenhuma.
 - **Defeito encontrado.** Híbrido e SystemServer não abriam mais: a sessão deles ainda usava o provedor gráfico anterior ao renderizador original. Corrigido em [AET-194](194-renderizador-original.md).
 
-## Toque físico · preparado em 23/12/2026
+## Toque físico · 23/12/2026
 
-[physical_taps.py](evidencias/137/physical_taps.py) abre o [Latency Probe](../tests/fixtures/latency-probe) por 60 s, sem captura de tela, e uma pessoa clica pelo menos 20 vezes. O mesmo APK mede cada toque dentro do app, no Aether e no Android de referência: do evento ao app, ao clique e ao desenho. O tempo até a tela fica fora dos dois.
+[physical_taps.py](evidencias/137/physical_taps.py) abre o [Latency Probe](../tests/fixtures/latency-probe) sem captura de tela, e uma pessoa clica pelo menos 20 vezes. O mesmo APK mede cada toque dentro do app, no Aether e no Android de referência: do evento ao app, ao clique e ao desenho. O tempo até a tela fica fora dos dois.
 
-- **Ensaio, sem valor de resultado.** No Android, 22 toques por `input tap` foram lidos em ordem. No Aether, a sessão abriu, ficou pronta e terminou com código 0, sem nenhum toque, e o roteiro a recusou como devia.
-- **Falta.** Uma sessão com toque físico em cada sistema. A S7 continua aberta.
+O mantenedor clicou nos dois, uma sessão em cada, no mesmo Mac. Todos os toques em ordem, sem falha fatal. Medianas em ms, com o p95 entre parênteses.
+
+| Trecho | Aether, 22 toques | Android, 34 toques |
+|---|---:|---:|
+| Evento até o app | 0,6 (0,9) | 0,4 (0,6) |
+| App até o clique | 0,8 (1,4) | 0,2 (0,5) |
+| Clique até o começo do desenho | 18,1 (18,8) | 15,0 (17,0) |
+| Primeiro toque, os três trechos | 0,5 · 13,8 · 5,1 | 1,6 · 14,0 · 17,5 |
+
+- **Clique até o desenho.** No Aether há dois grupos. Em 9 dos 21 toques depois do primeiro, o desenho começa em 0,9 a 1,6 ms. Nos outros 12, em 17,9 a 18,9 ms, cerca de um quadro de 60 Hz depois. No Android, quase sempre em 13 a 18 ms. A causa dessa diferença de fase não foi investigada.
+- **Limites.** Uma sessão por sistema e ritmo livre. O emulador serve de escala, não de placar. O tempo até a tela segue medido só com cliques automáticos, nas seções acima.
+- **Tentativa sem valor.** Uma sessão anterior de 60 s no Aether terminou sem nenhum toque e foi recusada. Cinco toques automáticos confirmaram que o registro funciona.
+- **Evidência.** `run-20261223-124820.sQ7KCAps` (Aether, CLI de 479a058f) e `run-20261223-125014.3824SM3b` (Android). O código da janela e da entrada não mudou desde essa CLI.
 
 ```bash
 bash tests/fixtures/latency-probe/build.sh "$TMPDIR/latency"
