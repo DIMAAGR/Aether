@@ -171,16 +171,18 @@ After `release(self)`, the compiler rejects any further use of `loaded`, at zero
 
 ### App compatibility
 
-Unmodified third-party APKs, opened with `aether run <package> --regime quickcore`. **7 of 14** needed for M07 are Perfect.
+Unmodified third-party APKs, opened with `aether run <package> --regime quickcore`. **11 of 14** needed for M07 are Perfect.
 
 | Rating | Meaning | Apps |
 | :--- | :--- | :--- |
-| ✅ Perfect | Passed the full battery: flows, input, saved data, language, theme, resizing, measured startup and a clean exit | Fossify Calculator, CalcYou, Unitto, OpenCalculator, Converter NOW, McSweepy, Calculator++ |
-| 🟢 Usable | The main use works, the battery is not complete | Fossify Calendar, Fossify Notes, Fossify Clock, Clock You |
-| 🟡 Partial | Opens, but an important function is missing | Currencies, Markor, Fossify Gallery, Fossify File Manager |
+| ✅ Perfect | Passed the full battery: flows, input, saved data, language, theme, resizing, measured startup and a clean exit | Fossify Calculator, CalcYou, Unitto, OpenCalculator, Converter NOW, McSweepy, Calculator++, Clock You*, Fossify Clock*, Fossify Calendar*, Markor* |
+| 🟢 Usable | The main use works, the battery is not complete | Fossify Notes |
+| 🟡 Partial | Opens, but an important function is missing | Currencies, Fossify Gallery, Fossify File Manager |
 | 🟠 Boots | Shows a first screen and little else | None |
 | 🔴 Broken | Does not open | Fossify Music Player (needs audio, M08) |
 | ⚪ Untested | No result yet | Everything else |
+
+\* With a known limit from a later milestone: the clocks make no sound yet (M08), Calendar does not print, and opening the HTML preview closes Markor (both M16).
 
 Only Perfect is a final rating. The others are provisional until the battery closes. [Results per item](tasks/154-catalogo-de-compatibilidade.md#selos-no-quickcore)
 

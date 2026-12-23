@@ -96,9 +96,17 @@ Mac ARM64, macOS 27, builds 116 e 119 em 22/12/2026. Sessões gráficas roteiriz
 
 **Converter NOW.** As taxas de câmbio usam a rede e ficam para o M11. Sem rede, o app avisa e usa as taxas embutidas. Na primeira abertura depois de instalar, o primeiro toque pode esperar os shaders, 907 ms em 7fb577a0. Nas seguintes eles vêm do cache. Voltar com o menu lateral aberto não fecha o menu. No [Android de referência](evidencias/172/referencia/converter-drawer-back.png) também não: o app sai para a tela inicial.
 
-### Bateria fechada, à espera do som
+### Perfect com um limite de outro marco
 
-**Clock You 13.0 continua Usable.** Passou em todos os itens, menos o som: o alarme abre a tela na hora marcada e fica mudo, `Failed to play ringtone: setDataSource failed` (bad90599). A reprodução é da [AET-173](173-reproducao-audio.md), no M08. **Questão ao mantenedor:** um relógio sem som conta como Perfect no M07?
+**Decisão do mantenedor em 23/12/2026.** O que depende de outro marco fica anotado e não impede o Perfect do M07.
+
+| App | O que ainda não funciona | Marco |
+| --- | --- | --- |
+| Clock You, Fossify Clock | O alarme toca sem som | M08 |
+| Fossify Calendar | Imprimir não faz nada | M16 |
+| Markor | Abrir a prévia, ou compartilhar como imagem, PDF ou captura, **fecha o app**. Precisa de WebView | M16 |
+
+**Clock You 13.0.** Passou em todos os itens, menos o som: o alarme abre a tela na hora marcada e fica mudo, `Failed to play ringtone: setDataSource failed` (bad90599). A reprodução é da [AET-173](173-reproducao-audio.md), no M08.
 
 | Item | Clock You 13.0, SHA-256 0f07bfefd186… |
 | --- | --- |
@@ -119,7 +127,7 @@ A bateria achou duas quedas, corrigidas por contrato:
 
 Um arrasto que começa em x=1060, na borda dos ajustes, não rola a lista. No meio rola (192745bf). Não foi comparado com o Android de referência.
 
-**Fossify Clock também continua Usable, pela mesma razão.** O alarme dispara na hora e publica a notificação, mas sem som. O roteiro imita o launcher, então falta ver o aviso na Central de Notificações do Mac com o launcher real do app.
+**Fossify Clock.** O alarme dispara na hora e publica a notificação, mas sem som. O roteiro imita o launcher, então falta ver o aviso na Central de Notificações do Mac com o launcher real do app.
 
 | Item | Fossify Clock, SHA-256 43cf9f0ec45f… |
 | --- | --- |
@@ -136,7 +144,7 @@ Um arrasto que começa em x=1060, na borda dos ajustes, não rola a lista. No me
 
 A bateria achou três faltas, corrigidas por contrato: o fechamento com um diálogo animando ([AET-172](172-navegacao-local.md)), o pedido de uma permissão de tela cheia que o app já tinha e a notificação perdida do serviço de alarme ([AET-185](185-notificacoes-macos.md)).
 
-**Fossify Calendar também continua Usable, por causa da impressão.** Tocar em Print não faz nada, porque o Aether não tem serviço de impressão, previsto para o M16. A mesma questão vale para o Notes.
+**Fossify Calendar.** Tocar em Print não faz nada, porque o Aether não tem serviço de impressão, previsto para o M16. A mesma questão vale para o Notes.
 
 | Item | Fossify Calendar 1.12.2, SHA-256 2825816d0a97… |
 | --- | --- |
@@ -153,6 +161,24 @@ A bateria achou três faltas, corrigidas por contrato: o fechamento com um diál
 Aniversários de contatos pedem a permissão e voltam ao mês sem importar nada: o Aether ainda não tem contatos do sistema (7a80300b). Uma abertura caiu com a tela do Mac bloqueada (a2a26289), e as duas repetições passaram.
 
 A bateria achou duas faltas, corrigidas por contrato: o lembrete chegava sem banner ([AET-185](185-notificacoes-macos.md)), e o painel de arquivos do Mac não abria quando o app perguntava uma permissão antes. O clique que autoriza o painel vale um segundo e vencia enquanto a pergunta era lida (96de7f15). Agora ele volta a valer quando o usuário toca em Permitir. Negar, ou uma pergunta sem clique, não libera painel nenhum.
+
+**Markor.**
+
+| Item | Markor 2026.10.0, SHA-256 c29412e02d03… |
+| --- | --- |
+| 1. Abrir e reabrir | b22a5321, b6ab0c22, 9bd52996 |
+| 2. Fluxos e telas | Abas, menus e seleção 0c847fbd, To-Do, QuickNote e informações 1ac9762b, criar nota b80ce48d, renomear, criar pasta e buscar 3a2db8b8, ordenar 4f080ba6, apagar e ajustes 224314ff, importar 5d39b03c, compartilhar texto 38f8936c e arquivo af8c5b4e |
+| 3. Clique, rolagem e gestos | 0c847fbd, 78d111c5, a56ec82e |
+| 4. Texto | "Reunião às 9" b80ce48d, selecionar, copiar e colar d39f93e9 |
+| 5. Dados preservados | Arquivos b6ab0c22, tema e7ed53ae, idioma 9bd52996 |
+| 6. Idioma, tema, redimensionar e perder o foco | Português 7b18543a, escuro 569ed374, estreito, tela cheia, minimizado e sem foco 7a109e50 |
+| 7. Abertura (ms) e memória em repouso (MiB) | 3224 (2917 a 3477), 414, 5 execuções no build local n48 |
+| 7. Toque até a imagem, p50 e p95 (ms) | 38,4 e 55,0, 45 toques, a56ec82e |
+| 8. Saída 0 sem falha fatal | todos os casos depois das correções, menos a prévia, d4024e3b |
+
+O app declara uma lista de provedores com a consulta `queryContentProviders`, que o Aether não respondia. Compartilhar um arquivo não fazia nada (38f8936c). Agora responde com os provedores do próprio app. As outras faltas da bateria estão na [AET-172](172-navegacao-local.md) e no [diário](../docs/progress/engineering-log.md): digitação em nota nova, tema escuro e Voltar.
+
+Clicar abaixo do texto não desfaz a seleção (ace6047f). No Android de referência também não.
 
 Nestes apps a entrada é medida por [touch_latency.py](evidencias/183/touch_latency.py), do toque na janela à primeira imagem nova, com 40 toques por app.
 

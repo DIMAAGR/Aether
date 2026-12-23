@@ -62,6 +62,7 @@ const RESOLVE_SERVICE: u32 = 33;
 const QUERY_INTENT_SERVICES: u32 = 34;
 const QUERY_INTENT_CONTENT_PROVIDERS: u32 = 35;
 const RESOLVE_CONTENT_PROVIDER: u32 = 41;
+const QUERY_CONTENT_PROVIDERS: u32 = 43;
 const GET_PACKAGES_FOR_UID: u32 = 20;
 const SET_COMPONENT_ENABLED_SETTING: u32 = 86;
 const GET_COMPONENT_ENABLED_SETTING: u32 = 88;
@@ -71,7 +72,8 @@ const GET_SDK_SANDBOX_PACKAGE_NAME: u32 = 145;
 const QUERY_PROPERTY: u32 = 209;
 const PING: u32 = 0x5f50_4e47;
 const INTERFACE: u32 = 0x5f4e_5446;
-const ANSWERED: [u32; 18] = [
+const ANSWERED: [u32; 19] = [
+    QUERY_CONTENT_PROVIDERS,
     GET_RECEIVER_INFO,
     RESOLVE_CONTENT_PROVIDER,
     SET_COMPONENT_ENABLED_SETTING,
@@ -635,6 +637,52 @@ impl PackageAuthority {
         Ok(())
     }
 
+    /// `ComputerEngine.queryContentProviders`, over the caller's own package:
+    /// no other one is visible in this regime.
+    fn own_providers(
+        &self,
+        call: &Call<'_>,
+        request: &mut Reader<'_>,
+        reply: &mut Writer,
+    ) -> Result<(), Refusal> {
+        let process = request.nullable_string().map_err(malformed)?;
+        let uid = request.i32().map_err(malformed)?;
+        let flags = request.i64().map_err(malformed)?;
+        let metadata = request.nullable_string().map_err(malformed)?;
+        finish(request)?;
+        if metadata.is_some() {
+            return Err(unanswered("providers by metadata"));
+        }
+        let refused = |error: io::Error| unanswered(error.to_string());
+        let package = (self.packages.iter())
+            .find(|package| package.state.app_id as u32 == call.uid)
+            .ok_or_else(|| unanswered(format!("provider query of uid {}", call.uid)))?;
+        let now = (self.uptime_millis)().map_err(refused)?;
+        let app = (package.application_info(flags & !app_info::GET_URI_PERMISSION_PATTERNS, now))
+            .map_err(refused)?;
+        let mut found = Vec::new();
+        for class in app_info::provider_classes(&package.manifest).map_err(refused)? {
+            let info = app_info::provider_info(&package.manifest, app.clone(), &class, flags);
+            found.extend(info.map_err(refused)?);
+        }
+        if let Some(process) = process {
+            found.retain(|info| {
+                info.component.process_name.as_ref() == Some(&process) && uid as u32 == call.uid
+            });
+        }
+        found.sort_by_key(|info| std::cmp::Reverse(info.init_order));
+        // ParceledListSlice<ProviderInfo>.
+        reply.i32(1).i32(found.len() as i32);
+        if !found.is_empty() {
+            reply.string("android.content.pm.ProviderInfo");
+        }
+        for info in &found {
+            reply.i32(1);
+            info.write_to(reply);
+        }
+        Ok(())
+    }
+
     /// `setComponentEnabledSetting` and its getter, for the caller's own
     /// package.
     fn component_setting(
@@ -834,6 +882,9 @@ impl PackageAuthority {
             code if NAMED.contains(&code) => return self.named(call, &mut request),
             RESOLVE_CONTENT_PROVIDER => {
                 self.own_provider(call, &mut request, &mut reply)?;
+            }
+            QUERY_CONTENT_PROVIDERS => {
+                self.own_providers(call, &mut request, &mut reply)?;
             }
             RESOLVE_SERVICE | QUERY_INTENT_SERVICES => {
                 self.own_services(call, &mut request, &mut reply)?;
@@ -1218,6 +1269,7 @@ mod tests {
                         | GET_SERVICE_INFO
                         | GET_PROVIDER_INFO
                         | RESOLVE_CONTENT_PROVIDER
+                        | QUERY_CONTENT_PROVIDERS
                         | SET_COMPONENT_ENABLED_SETTING
                         | GET_COMPONENT_ENABLED_SETTING
                         | QUERY_INTENT_CONTENT_PROVIDERS
@@ -1641,6 +1693,36 @@ mod tests {
                 EX_UNSUPPORTED_OPERATION
             );
         }
+        // The same one again, in a list of the whole package or of its process.
+        let mut list = |process: Option<&str>, uid: u32| {
+            let mut query = Writer::default();
+            query.interface(DESCRIPTOR);
+            match process {
+                Some(name) => query.string(name),
+                None => query.i32(-1),
+            };
+            query.i32(uid as i32).i64(app_info::GET_META_DATA);
+            query.i32(-1);
+            let reply = owner.answer(&call(QUERY_CONTENT_PROVIDERS, UID, &query.bytes));
+            let mut reader = Reader::new(&reply.bytes);
+            assert_eq!((reader.i32().unwrap(), reader.i32().unwrap()), (0, 1));
+            let count = reader.i32().unwrap();
+            if count > 0 {
+                assert_eq!(reader.string().unwrap(), "android.content.pm.ProviderInfo");
+            }
+            let found: Vec<_> = (0..count)
+                .map(|_| {
+                    assert_eq!(reader.i32().unwrap(), 1);
+                    parcel_info::ProviderInfo::read_from(&mut reader).unwrap()
+                })
+                .collect();
+            assert!(reader.is_empty());
+            found
+        };
+        assert!(list(None, 0).contains(&info));
+        assert_eq!(list(Some("org.fossify.math"), UID), list(None, 0));
+        assert!(list(Some("org.fossify.math"), UID + 1).is_empty());
+        assert!(list(Some("other"), UID).is_empty());
         let offered =
             app_info::binding_providers(&owner.packages[0].manifest, &info.component.application)
                 .unwrap()

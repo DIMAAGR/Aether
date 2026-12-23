@@ -16,14 +16,9 @@ Valem para o agente principal e os subagentes, também depois de compactação. 
 
 ## Retomada dos aplicativos · 23 dez. 2026
 
-**Último ponto.** Sete de 14 em Perfect: Calculator, CalcYou, Unitto, OpenCalculator, Converter NOW, McSweepy e Calculator++. Três com a bateria fechada e uma falta cada, de outro marco: Clock You e Fossify Clock sem som (M08), Calendar sem impressão (M16). Tabelas na [AET-154](../../tasks/154-catalogo-de-compatibilidade.md#selos-no-quickcore).
+**Último ponto.** Onze de 14 em Perfect. Faltam Fossify Gallery, Fossify File Manager e Fossify Notes. Tabelas na [AET-154](../../tasks/154-catalogo-de-compatibilidade.md#selos-no-quickcore).
 
-**Markor começou.** Abre, edita, salva e volta com o armazenamento compartilhado. Dois pontos abertos:
-
-- A prévia em HTML encerra o app: `DraggableScrollbarWebView` pede um WebView, previsto para o M16 (activity-d4024e3baa0de3333982b275acba0600).
-- Resolvido: num documento novo, a digitação ia para a barra de cima. O Aether dizia não ter tela de toque e entregava toques. Agora declara `android.hardware.touchscreen`, sem multitoque (activity-b80ce48d8ffc97bc9b754465e5716cf2).
-
-**Para retomar.** Terminar a bateria dele, depois Fossify Gallery, File Manager e a lupa do Notes. O aviso do alarme na Central de Notificações, com o launcher real do Fossify Clock, também espera.
+**Para retomar.** Baterias do Gallery e do File Manager com o armazenamento compartilhado, a lupa do Notes e um arquivo criado por um app e aberto por outro. O aviso do alarme na Central de Notificações, com o launcher real do Fossify Clock, espera o mantenedor permitir as notificações.
 
 **Decisões do mantenedor (23/12/2026).** Som dos relógios (M08), impressão em Calendar e Notes (M16) e prévia do Markor (M16) ficam anotados e não impedem o Perfect do M07. A M00 e a regressão integral estão aprovadas para o encerramento do M07. Cada commit vai para o GitHub. Depois do M07 vem o M07.5, a campanha Google ([AET-187](../../tasks/187-ecossistema-google.md)). Publicar o site e apagar `target/ab` e `target/lab062.Q8ZGPL` esperam autorização.
 

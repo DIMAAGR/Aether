@@ -1036,7 +1036,7 @@ mod launcher;
 pub(crate) use app_components::{PARTS, complete};
 #[cfg(any(test, feature = "keystore"))]
 pub(crate) use app_provider::binding_providers;
-use app_provider::provider_classes;
+pub(super) use app_provider::provider_classes;
 pub(crate) use app_provider::{GET_URI_PERMISSION_PATTERNS, provider_class, provider_info};
 pub(super) use component_state::ComponentStates;
 

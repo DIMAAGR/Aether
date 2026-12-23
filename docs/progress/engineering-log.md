@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-23 · [AET-154](../../tasks/154-catalogo-de-compatibilidade.md#perfect-com-um-limite-de-outro-marco) · Eleven of fourteen M07 apps are Perfect.** Markor closed its battery: first frame in 3224 ms (2917 to 3477, five runs), 414 MiB idle, touch to image p50 38.4 ms and p95 55.0 ms. The maintainer decided that limits owned by a later milestone do not block the rating, which also promotes Clock You, Fossify Clock and Fossify Calendar. Markor still closes when its HTML preview opens, because it needs a WebView (M16).
+
+`queryContentProviders` now lists the providers of the app itself. Without it, sharing a file from Markor did nothing. Before: `activity-38f8936ca76fcc5d738dcbb7f5391868`. After: `activity-af8c5b4efb2aa9754cbed2d849b2cee6`.
+
 **2026-12-23 · [AET-154](../../tasks/154-catalogo-de-compatibilidade.md), [AET-172](../../tasks/172-navegacao-local.md) · Markor changes to the dark theme and keeps it.** Three contracts now follow Android 15, compared on the reference with the same steps:
 
 | Contract | Before | Now |

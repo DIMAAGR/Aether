@@ -25,7 +25,7 @@ pub(crate) fn provider_info(
 }
 
 /// Every declared provider class, in manifest order.
-pub(super) fn provider_classes(manifest: &Manifest) -> io::Result<Vec<String>> {
+pub(crate) fn provider_classes(manifest: &Manifest) -> io::Result<Vec<String>> {
     declarations(manifest)?
         .iter()
         .map(|declaration| {
