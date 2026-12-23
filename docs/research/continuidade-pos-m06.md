@@ -20,7 +20,7 @@ Valem para o agente principal e os subagentes, também depois de compactação. 
 
 **Para retomar.** AET-043, 062, 070, 118 e 172 com os critérios demonstrados em 23/12. Continuam abertas: AET-142 (só a escala 2×), AET-137 (clique físico), AET-149 (matriz da AET-148), AET-185 (nome, ícone, permitir e negar com o launcher real) e AET-079 (conferir nome e ícone no Dock). AET-183 e AET-192 só esperam a M00. O toque no aviso travava a janela do Fossify Clock, corrigido na [AET-192](../../tasks/192-reabrir-telas-da-tarefa.md#tela-que-termina-sem-desenhar--23122026). Redimensionar sem parar também travava, corrigido na [AET-172](../../tasks/172-navegacao-local.md#redimensionar-sem-travar-nem-piscar--23122026). Depois, a M00 e a regressão integral.
 
-**Decisões do mantenedor (23/12/2026).** Som dos relógios (M08), impressão em Calendar e Notes (M16) e prévia do Markor (M16) ficam anotados e não impedem o Perfect do M07. A M00 e a regressão integral estão aprovadas para o encerramento do M07. Cada commit vai para o GitHub. Depois do M07 vem o M07.5, a campanha Google ([AET-187](../../tasks/187-ecossistema-google.md)). Publicar o site e apagar `target/ab` e `target/lab062.Q8ZGPL` esperam autorização.
+**Decisões do mantenedor (23/12/2026).** Som dos relógios (M08), impressão em Calendar e Notes (M16) e prévia do Markor (M16) ficam anotados e não impedem o Perfect do M07. A M00 e a regressão integral estão aprovadas para o encerramento do M07. Cada commit vai para o GitHub. Depois do M07 vem o M07.5, a campanha Google ([AET-187](../../tasks/187-ecossistema-google.md)). Publicar o site espera autorização. `target/ab` e `target/lab062.Q8ZGPL` foram apagados em 23/12/2026 com autorização.
 
 ## Infraestrutura do M07 · 22 dez. 2026
 
