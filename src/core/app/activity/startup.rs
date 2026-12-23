@@ -11,6 +11,8 @@ use std::sync::OnceLock;
 pub(super) enum Window<'a> {
     Interactive(u16),
     Measure(&'a Record),
+    /// Another app uses it. There is no window and no time limit.
+    Background,
 }
 impl<'a> Window<'a> {
     pub(super) fn record(self) -> Option<&'a Record> {
@@ -23,12 +25,14 @@ impl<'a> Window<'a> {
         match self {
             Self::Interactive(t) => t,
             Self::Measure(_) => 10,
+            Self::Background => 0,
         }
     }
     pub(super) fn argument(self) -> String {
         match self {
             Self::Measure(_) => "-1".into(),
             Self::Interactive(t) => t.to_string(),
+            Self::Background => "0".into(),
         }
     }
 }

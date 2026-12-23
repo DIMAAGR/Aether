@@ -179,8 +179,8 @@ pub use visual::{
     decide_permissions, environment_usage, environments, has_app, install_confirmed,
     install_visual, installed_app, installed_apps, launch_in, launch_visual,
     launch_visual_with_logs, list_apps, list_containers, list_pending_apps, list_permissions,
-    open_or_show, prepare_stopped, preview_install, reset_app, reset_environment, resolve_visual,
-    review, stop, uninstall, verify_pending_app,
+    open_in_background, open_or_show, prepare_stopped, preview_install, reset_app,
+    reset_environment, resolve_visual, review, stop, uninstall, verify_pending_app,
 };
 
 fn session_path(root: &Path) -> io::Result<(std::path::PathBuf, [u8; 16])> {

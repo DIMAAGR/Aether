@@ -593,6 +593,11 @@ fn submit_parcel(
                     parcel.file = files.private_reader(fd);
                     parcel.provided = parcel.file.is_some();
                 }
+                if parcel.file.is_none() && !domain.is_system_server() {
+                    // The broker lets it through only to another app.
+                    parcel.file = files.shareable(fd);
+                    parcel.shared = parcel.file.is_some();
+                }
                 if parcel.file.is_none() {
                     eprintln!(
                         "binder: refused descriptor code={code} index={index} reply={reply} bytes={data_size} fd={fd}"
@@ -872,6 +877,12 @@ fn receive_parcel(
                             .unwrap_or_else(|e| e.into_inner())
                             .publish_document(native, parcel.parcel.write_only)
                             .map_err(|_| Pending("invalid document descriptor"))?
+                    } else if parcel.parcel.shared {
+                        FILES
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .publish_shared(native)
+                            .map_err(|_| Pending("invalid shared descriptor"))?
                     } else if let Some(kind) = parcel.parcel.region {
                         let region = match kind {
                             SharedRegion::Graphics(size) => {

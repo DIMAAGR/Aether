@@ -1,0 +1,551 @@
+//! The other installed apps, as one session knows them (AET-200, ADR 105).
+//!
+//! Each app has a session of its own. The one that calls finds the session of
+//! the other by the directory that session has locked, starts it without a
+//! window when it is not open, and gives it one stream for each thread of the
+//! bridge. What an app may use is decided from the stored APK of both, on
+//! both sides. A name that arrives in a greeting is only a name.
+use super::*;
+use crate::admission_check;
+use crate::android::{
+    activity::authority::{ARRIVED, LINK, Others},
+    binder::{
+        Arrival, Domain, FixturePrincipal, PeerIdentity,
+        bridge::{self, Bridge},
+        host_service::HostClient,
+    },
+    intent::Intent,
+    package::{app_info, permission_decl},
+    permissions::{PERMISSION_GRANTED, Permissions, decisions::Decisions},
+};
+use crate::platforms::{session_meeting, unix_rights};
+use std::{
+    collections::BTreeMap,
+    io::{Read, Write},
+    net::Shutdown,
+    os::fd::{AsFd, OwnedFd},
+    os::unix::net::UnixStream,
+    process::Stdio,
+    sync::{Arc, Mutex, MutexGuard, mpsc::Sender},
+    time::Instant,
+};
+
+/// The app of the session is 10009. Android gives each app its own number.
+const FIRST_UID: u32 = 10_100;
+const UIDS: u32 = 9_900;
+/// How long the caller looks for a session that is opening. The authority
+/// asks again after 60 seconds.
+const OPENING: Duration = Duration::from_secs(55);
+const POLL: Duration = Duration::from_millis(50);
+/// The other session attends this call.
+const ATTENDED: u8 = b'A';
+const WELCOME: u8 = b'Y';
+const NAME_LIMIT: usize = 230;
+
+/// Facts of another app. This process never takes its identity, which stays
+/// with the one session that runs it.
+struct Known {
+    package: String,
+    manifest: package::Manifest,
+    /// The digest of the certificate that signed it.
+    signer: String,
+    uid: u32,
+}
+
+#[derive(Default)]
+struct State {
+    known: BTreeMap<String, Option<Arc<Known>>>,
+    /// The way into the domain of this session, until it ends.
+    arrivals: Option<Sender<Arrival>>,
+    /// The channel of each participant that is another app.
+    channels: Vec<(u64, UnixStream)>,
+    issued: u64,
+}
+
+struct Shared {
+    own: AdmittedApp,
+    trace: bool,
+    state: Mutex<State>,
+}
+
+pub(in crate::core::app::activity) struct Neighbors {
+    shared: Arc<Shared>,
+    meeting: Option<session_meeting::Meeting>,
+    stop: Option<UnixStream>,
+    door: Option<std::thread::JoinHandle<()>>,
+}
+
+fn unavailable(what: &str) -> io::Error {
+    io::Error::new(io::ErrorKind::NotConnected, what.to_owned())
+}
+
+/// Stable for an app, so that what an app remembers of another holds in the
+/// next session. Two names that meet take the next number.
+fn number(package: &str, known: &BTreeMap<String, Option<Arc<Known>>>) -> u32 {
+    let hash = (package.bytes()).fold(0x811c_9dc5_u32, |hash, byte| {
+        (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193)
+    });
+    let taken = |uid| known.values().flatten().any(|other| other.uid == uid);
+    (0..UIDS)
+        .map(|step| FIRST_UID + (hash % UIDS + step) % UIDS)
+        .find(|uid| !taken(*uid))
+        .unwrap_or(FIRST_UID)
+}
+
+/// Where the session of an installed app has its lock.
+fn runtime(package: &str) -> io::Result<Option<PathBuf>> {
+    let path = container::path_of(package)?.join("runtime");
+    Ok((installation(&path)? == Installation::Installed).then_some(path))
+}
+
+/// Whether `caller` holds a permission that `owner` declares. The user has no
+/// way yet to allow a runtime permission of an app, so that one is denied.
+fn granted_by(caller: &Known, owner: &Known, permission: &str) -> io::Result<bool> {
+    let Some(definition) = (permission_decl::definitions(&owner.manifest)?.into_iter())
+        .find(|definition| definition.name == permission)
+    else {
+        return Ok(false);
+    };
+    Ok(caller.manifest.permissions.iter().any(|p| p == permission)
+        && match definition.base() {
+            permission_decl::PROTECTION_NORMAL => true,
+            permission_decl::PROTECTION_SIGNATURE => caller.signer == owner.signer,
+            _ => false,
+        })
+}
+
+/// Whether an app that is not of this session holds a platform permission.
+fn holds(app: &Known, permission: &str) -> io::Result<bool> {
+    let mut registry = Permissions::new(&system_profile::platform_manifest()?)?;
+    registry.install(app.uid, &app.manifest, None, || {
+        Ok(system_profile::platform_rules(false)?.take_splits())
+    })?;
+    let (directory, _) = container::stored(&app.package)?;
+    registry.apply(app.uid, &Decisions::load(&directory, &app.package)?)?;
+    Ok(registry.check(Some(permission), app.uid, 0, app.uid)? == PERMISSION_GRANTED)
+}
+
+impl Shared {
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The stored APK is read and verified once for each session.
+    fn app(&self, package: &str) -> io::Result<Option<Arc<Known>>> {
+        if let Some(known) = self.state().known.get(package) {
+            return Ok(known.clone());
+        }
+        let read = match runtime(package)? {
+            None => None,
+            Some(_) => {
+                let (_, bytes) = container::stored(package)?;
+                let report = admission_check::preflight_bytes(&bytes)
+                    .map_err(|(_, message)| io::Error::other(message))?;
+                let [signer] = report.signature.signers.as_slice() else {
+                    return Err(io::ErrorKind::Unsupported.into());
+                };
+                Some((report.inventory.manifest, signer.clone()))
+            }
+        };
+        let mut state = self.state();
+        let known = read.map(|(manifest, signer)| {
+            Arc::new(Known {
+                package: package.into(),
+                manifest,
+                signer,
+                uid: number(package, &state.known),
+            })
+        });
+        Ok((state.known.entry(package.into()).or_insert(known)).clone())
+    }
+
+    fn own(&self) -> io::Result<Arc<Known>> {
+        self.app(self.own.package())?
+            .ok_or_else(|| unavailable("this app has no container"))
+    }
+
+    /// Put the other app in the domain of this session.
+    fn enter(&self, other: &Known) -> io::Result<(u64, Domain, u32)> {
+        let role = FixturePrincipal::OtherApp(PeerIdentity::new(&other.package, other.uid)?);
+        let (server, client) = UnixStream::pair()?;
+        let FixturePrincipal::OtherApp(identity) = role else {
+            return Err(io::ErrorKind::InvalidInput.into());
+        };
+        let entry = {
+            let mut state = self.state();
+            let arrivals = (state.arrivals.as_ref()).ok_or_else(|| unavailable("session ended"))?;
+            (arrivals.send(Arrival::Neighbor(server, identity)))
+                .map_err(|_| unavailable("the domain ended"))?;
+            state.issued += 1;
+            let entry = state.issued;
+            state.channels.push((entry, client.try_clone()?));
+            entry
+        };
+        let entered = Domain::remote(client, role)
+            .and_then(|domain| HostClient::new(domain).into_service("activity"));
+        match entered {
+            Ok((domain, activity)) => Ok((entry, domain, activity)),
+            Err(error) => {
+                self.leave(entry);
+                Err(error)
+            }
+        }
+    }
+
+    fn leave(&self, entry: u64) {
+        let mut state = self.state();
+        if let Some(at) = state.channels.iter().position(|(known, _)| *known == entry) {
+            let _ = state.channels.swap_remove(at).1.shutdown(Shutdown::Both);
+        }
+    }
+
+    /// Bring `other` here, and stay until its bridge ends.
+    fn call(&self, other: &Known) -> io::Result<()> {
+        let directory =
+            package_cache::directory(&runtime(&other.package)?.ok_or(io::ErrorKind::NotFound)?)?;
+        let limit = Instant::now() + OPENING;
+        let mut child = None;
+        let streams = loop {
+            if self.state().arrivals.is_none() {
+                return Ok(());
+            }
+            let answer = match session_meeting::connect(&directory)? {
+                Some(session) => greet(session, self.own.package()),
+                None => {
+                    if child.is_none() {
+                        child = Some(open_without_window(&other.package, self.trace)?);
+                    }
+                    Err(io::ErrorKind::NotConnected.into())
+                }
+            };
+            match answer {
+                Ok(streams) => break streams,
+                // It was ending. The next one takes its place.
+                Err(error) if Instant::now() > limit => return Err(error),
+                Err(_) => std::thread::sleep(POLL),
+            }
+            if let Some(session) = &mut child
+                && session.try_wait()?.is_some()
+            {
+                child = None;
+                // Never faster than an app can open and end.
+                std::thread::sleep(Duration::from_secs(1));
+            }
+        };
+        let (entry, domain, activity) = self.enter(other)?;
+        let result = bridge::offer(&domain, activity, LINK, ARRIVED)
+            .and_then(|()| Bridge::new(domain, None, streams, true));
+        let result = result.map(|bridge| bridge.run());
+        self.leave(entry);
+        // It ends by itself when nobody uses it. Only then is it collected.
+        if let Some(mut session) = child {
+            session.wait()?;
+        }
+        result
+    }
+
+    /// Serve one app that called, until its bridge ends.
+    fn receive(&self, mut session: UnixStream) -> io::Result<()> {
+        let (package, streams) = greeting(&mut session)?;
+        let other = (self
+            .app(&package)?
+            .filter(|other| other.package != self.own.package()))
+        .ok_or_else(|| unavailable("the app that called is not installed"))?;
+        let (entry, domain, activity) = self.enter(&other)?;
+        let result = (session.write_all(&[WELCOME]))
+            .and_then(|()| Bridge::new(domain, Some(activity), streams, false))
+            .map(|bridge| bridge.run());
+        self.leave(entry);
+        result
+    }
+}
+
+/// Say who calls and give one end of each stream. The other session attends
+/// once the process of its app is ready, and nothing is sent before: macOS
+/// empties a socket that travels to a connection that nobody accepted yet.
+fn greet(mut session: UnixStream, own: &str) -> io::Result<Vec<UnixStream>> {
+    let length = u8::try_from(own.len()).map_err(|_| io::ErrorKind::InvalidInput)?;
+    session.set_read_timeout(Some(OPENING))?;
+    expect(&mut session, ATTENDED)?;
+    session.write_all(&[length])?;
+    session.write_all(own.as_bytes())?;
+    let mut streams = Vec::new();
+    for _ in 0..bridge::STREAMS {
+        let (mine, theirs) = UnixStream::pair()?;
+        unix_rights::send_marked_file(session.as_fd(), &File::from(OwnedFd::from(theirs)))?;
+        streams.push(mine);
+    }
+    expect(&mut session, WELCOME)?;
+    Ok(streams)
+}
+
+fn expect(session: &mut UnixStream, byte: u8) -> io::Result<()> {
+    let mut answer = [0];
+    session.read_exact(&mut answer)?;
+    if answer != [byte] {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    Ok(())
+}
+
+fn greeting(session: &mut UnixStream) -> io::Result<(String, Vec<UnixStream>)> {
+    session.write_all(&[ATTENDED])?;
+    let mut length = [0];
+    session.read_exact(&mut length)?;
+    let mut name = vec![0; usize::from(length[0])];
+    session.read_exact(&mut name)?;
+    let name = String::from_utf8(name)
+        .ok()
+        .filter(|name| !name.is_empty() && name.len() <= NAME_LIMIT)
+        .ok_or(io::ErrorKind::InvalidData)?;
+    let streams = (0..bridge::STREAMS)
+        .map(|_| {
+            let file = unix_rights::receive_marked_descriptor(session.as_fd())?;
+            let stream = UnixStream::from(OwnedFd::from(file));
+            // Anything that is not a connected socket ends here.
+            stream.peer_addr()?;
+            Ok(stream)
+        })
+        .collect::<io::Result<_>>()?;
+    Ok((name, streams))
+}
+
+/// It does not belong to the caller: others may be using it when this ends.
+fn open_without_window(package: &str, trace: bool) -> io::Result<std::process::Child> {
+    use std::os::unix::process::CommandExt;
+    let mut command = crate::platforms::process::sealed(std::env::current_exe()?);
+    command
+        .args(["__hosted", "background-session", package])
+        .args(trace.then_some("--trace"))
+        .env_remove("AETHER_LAUNCHER_PACKAGE")
+        .env_remove("AETHER_LAUNCHER_CONTROL")
+        .process_group(0)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null());
+    if !trace {
+        command.stderr(Stdio::null());
+    }
+    command.spawn()
+}
+
+/// Entry of the process above.
+pub fn open_in_background(package: &str, trace: bool) -> io::Result<bool> {
+    if runtime(package)?.is_none() {
+        return Err(io::ErrorKind::NotFound.into());
+    }
+    let logs = if trace {
+        LaunchLogs::Full
+    } else {
+        LaunchLogs::Off
+    };
+    launch(
+        package,
+        Environment::Installed,
+        Environment::Installed.mode(false),
+        Window::Background,
+        logs,
+        Regime::QuickCore,
+    )
+}
+
+impl Neighbors {
+    /// `directory` is the one that this session has locked.
+    pub(in crate::core::app::activity) fn open(
+        own: AdmittedApp,
+        directory: &File,
+        trace: bool,
+    ) -> io::Result<Self> {
+        Ok(Self {
+            shared: Arc::new(Shared {
+                own,
+                trace,
+                state: Mutex::default(),
+            }),
+            meeting: Some(session_meeting::Meeting::open(directory)?),
+            stop: None,
+            door: None,
+        })
+    }
+
+    pub(in crate::core::app::activity) fn attach(&mut self, arrivals: Sender<Arrival>) {
+        self.shared.state().arrivals = Some(arrivals);
+    }
+
+    fn visible(&self, package: &str) -> io::Result<Option<Arc<Known>>> {
+        let Some(other) = self.shared.app(package)? else {
+            return Ok(None);
+        };
+        let own = self.shared.own()?;
+        Ok(package::sees(&own.manifest, &other.manifest)?.then_some(other))
+    }
+}
+
+impl Others for Neighbors {
+    fn uid(&mut self, package: &str) -> io::Result<Option<u32>> {
+        Ok(self.visible(package)?.map(|other| other.uid))
+    }
+
+    fn service(
+        &mut self,
+        intent: &Intent,
+        platform: &dyn Fn(&str) -> bool,
+    ) -> io::Result<Option<Result<String, String>>> {
+        let package = (intent.component.as_ref().map(|(package, _)| package))
+            .or(intent.package.as_ref())
+            .ok_or(io::ErrorKind::InvalidInput)?;
+        let Some(other) = self.visible(package)? else {
+            return Ok(None);
+        };
+        let class = match &intent.component {
+            Some((_, class)) => Some(class.clone()),
+            None => {
+                let action = intent.action.as_deref();
+                app_info::accepting_services(&other.manifest, action, &intent.categories)?
+                    .into_iter()
+                    .next()
+            }
+        };
+        let Some(class) = class else { return Ok(None) };
+        let Some(offer) = app_info::offered(&other.manifest, &class)? else {
+            return Ok(None);
+        };
+        if !offer.exported {
+            return Ok(Some(Err(format!("{class} is not exported"))));
+        }
+        Ok(Some(match offer.permission {
+            Some(name) if !platform(&name) && !granted_by(&*self.shared.own()?, &other, &name)? => {
+                Err(format!("{class} asks for {name}"))
+            }
+            _ => Ok(class),
+        }))
+    }
+
+    fn reach(&mut self, package: &str) -> io::Result<()> {
+        let other = (self.shared.app(package)?).ok_or(io::ErrorKind::NotFound)?;
+        let shared = self.shared.clone();
+        std::thread::Builder::new()
+            .name("neighbor".into())
+            .spawn(move || {
+                if let Err(error) = shared.call(&other) {
+                    eprintln!("neighbors: {}: {error}", other.package);
+                }
+            })?;
+        Ok(())
+    }
+
+    fn ready(&mut self) {
+        let Some(meeting) = self.meeting.take() else {
+            return;
+        };
+        let open = || -> io::Result<_> {
+            let (stop, stopped) = UnixStream::pair()?;
+            let shared = self.shared.clone();
+            let door = std::thread::Builder::new()
+                .name("neighbors".into())
+                .spawn(move || attend(&meeting, &shared, &stopped))?;
+            Ok((stop, door))
+        };
+        match open() {
+            Ok((stop, door)) => (self.stop, self.door) = (Some(stop), Some(door)),
+            Err(error) => eprintln!("neighbors: {error}"),
+        }
+    }
+
+    fn admits(&mut self, uid: u32, permission: Option<&str>) -> bool {
+        let Some(permission) = permission else {
+            return true;
+        };
+        let caller = (self.shared.state().known.values().flatten())
+            .find(|other| other.uid == uid)
+            .cloned();
+        let Some(caller) = caller else { return false };
+        let allowed = (self.shared.own()).and_then(|own| {
+            Ok(granted_by(&caller, &own, permission)? || holds(&caller, permission)?)
+        });
+        allowed.unwrap_or_else(|error| {
+            eprintln!("neighbors: {}: {permission}: {error}", caller.package);
+            false
+        })
+    }
+}
+
+fn attend(meeting: &session_meeting::Meeting, shared: &Arc<Shared>, stopped: &UnixStream) {
+    loop {
+        match meeting.next(stopped) {
+            Ok(None) => return,
+            Ok(Some(session)) => {
+                let shared = shared.clone();
+                let served = std::thread::Builder::new()
+                    .name("neighbor".into())
+                    .spawn(move || {
+                        if let Err(error) = shared.receive(session) {
+                            eprintln!("neighbors: a call from another app: {error}");
+                        }
+                    });
+                if let Err(error) = served {
+                    eprintln!("neighbors: {error}");
+                }
+            }
+            Err(error) => {
+                eprintln!("neighbors: {error}");
+                // One that left early costs nothing. Any other error repeats.
+                std::thread::sleep(POLL);
+            }
+        }
+    }
+}
+
+impl Drop for Neighbors {
+    /// The domain ends once nobody can enter it and every participant left.
+    fn drop(&mut self) {
+        let (arrivals, channels) = {
+            let mut state = self.shared.state();
+            (state.arrivals.take(), std::mem::take(&mut state.channels))
+        };
+        drop(arrivals);
+        for (_, channel) in channels {
+            let _ = channel.shutdown(Shutdown::Both);
+        }
+        self.stop = None;
+        if let Some(door) = self.door.take() {
+            let _ = door.join();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_call_waits_for_a_session_that_is_still_opening() -> io::Result<()> {
+        let path = std::env::temp_dir().join(format!("aet-greet-{}", std::process::id()));
+        fs::create_dir(&path)?;
+        let directory = File::open(&path)?;
+        let (_stop, stopped) = UnixStream::pair()?;
+        let meeting = session_meeting::Meeting::open(&directory)?;
+        let session = session_meeting::connect(&directory)?.unwrap();
+        let call = std::thread::spawn(move || greet(session, "org.example.caller"));
+        // Sockets that close here make macOS look for what nobody holds.
+        for _ in 0..100 {
+            let (carrier, _far) = UnixStream::pair()?;
+            let (kept, sent) = UnixStream::pair()?;
+            unix_rights::send_marked_file(carrier.as_fd(), &File::from(OwnedFd::from(sent)))?;
+            drop((carrier, kept));
+        }
+        let mut session = meeting.next(&stopped)?.unwrap();
+        let (name, theirs) = greeting(&mut session)?;
+        session.write_all(&[WELCOME])?;
+        let ours = call.join().unwrap()?;
+        assert_eq!(
+            (name.as_str(), ours.len()),
+            ("org.example.caller", theirs.len())
+        );
+        for (mut one, mut other) in ours.into_iter().zip(theirs) {
+            one.write_all(b"x")?;
+            expect(&mut other, b'x')?;
+        }
+        drop(meeting);
+        fs::remove_dir(path)
+    }
+}

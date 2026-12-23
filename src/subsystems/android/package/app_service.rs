@@ -177,6 +177,32 @@ pub(crate) fn service_info(
     }))
 }
 
+/// What another app needs to know of a service before it binds it.
+pub(crate) struct Offer {
+    pub(crate) exported: bool,
+    pub(crate) permission: Option<String>,
+}
+
+/// `None` for a service that is not there or that the APK disables. The user
+/// of the other app may have changed that since: its own session decides.
+pub(crate) fn offered(manifest: &Manifest, class: &str) -> io::Result<Option<Offer>> {
+    // Nothing of the installation is in the answer.
+    let state = PackageState {
+        code_path: code_path(&manifest.package, &[0; 16], &[0; 16]),
+        app_id: 10_000,
+        se_info: "default".into(),
+        primary_cpu_abi: None,
+        first_install_time: 0,
+        last_update_time: 0,
+        stopped: false,
+    };
+    let app = application(&parse_with_libraries(manifest, None)?, &state, 0, 0)?;
+    Ok(service_info(manifest, app, class, 0)?.map(|info| Offer {
+        exported: info.component.exported,
+        permission: info.permission,
+    }))
+}
+
 /// The classes whose filters accept the Intent, in manifest order.
 pub(crate) fn accepting_services(
     manifest: &Manifest,

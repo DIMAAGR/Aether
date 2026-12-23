@@ -268,6 +268,24 @@ pub(crate) fn test_process(manifest: &mut Manifest, process: &str) {
     });
 }
 
+/// Whether the last service is for other apps, and the permission it asks.
+#[cfg(test)]
+pub(crate) fn test_exported(manifest: &mut Manifest, exported: bool, permission: Option<&str>) {
+    let service = manifest.declared.private_services.last_mut().unwrap();
+    let mut add = |name: &str, value| {
+        service.attributes.push(Attribute {
+            namespace: Some("http://schemas.android.com/apk/res/android".into()),
+            name: name.into(),
+            resource_id: None,
+            value,
+        });
+    };
+    add("exported", Value::Bool(exported));
+    if let Some(permission) = permission {
+        add("permission", Value::Str(permission.into()));
+    }
+}
+
 /// The same for a receiver.
 #[cfg(test)]
 pub(crate) fn test_receiver(manifest: &mut Manifest, class: &str, action: &str) {

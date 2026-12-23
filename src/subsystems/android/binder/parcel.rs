@@ -102,6 +102,9 @@ pub(crate) struct Parcel {
     /// A file of the app itself, open for reading alone, which its provider
     /// returned. Only the authority of that app may receive it.
     pub(crate) provided: bool,
+    /// An open file or pipe that one app gives to another, or to another
+    /// process of its own, with the access of its open.
+    pub(crate) shared: bool,
     /// Bitmaps of the sender were left out. Only a facade, which does not
     /// look at pixels, may receive the rest of the request.
     pub(crate) withheld: bool,
@@ -232,6 +235,7 @@ impl Parcel {
             document: false,
             write_only: false,
             provided: false,
+            shared: false,
             withheld: false,
             tube: None,
         }
@@ -1156,6 +1160,16 @@ pub(super) fn read_parcel(mut stream: &UnixStream, flags: u32) -> io::Result<Par
             parcel.provided = true;
             Some(Arc::new(file))
         }
+        16 => {
+            use std::os::unix::fs::FileTypeExt;
+            let file = unix_rights::receive_marked_descriptor(stream.as_fd())?;
+            let kind = file.metadata()?.file_type();
+            if !(kind.is_file() || kind.is_fifo()) || parcel.file_offset()?.is_none() {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+            parcel.shared = true;
+            Some(Arc::new(file))
+        }
         13 if parcel.file_offset()?.is_none() => {
             parcel.withheld = true;
             None
@@ -1238,6 +1252,11 @@ pub(super) fn write_parcel(mut stream: impl Write, parcel: &Parcel) -> io::Resul
             return Err(io::ErrorKind::InvalidInput.into());
         }
         15
+    } else if parcel.shared {
+        if parcel.file.is_none() || parcel.region.is_some() || parcel.tube.is_some() {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        16
     } else if parcel.withheld {
         if parcel.file.is_some() || parcel.region.is_some() || parcel.tube.is_some() {
             return Err(io::ErrorKind::InvalidInput.into());

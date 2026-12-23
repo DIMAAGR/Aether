@@ -1025,6 +1025,9 @@ impl Authority {
         if parcel.tube.is_some() || parcel.input_channel || parcel.document || parcel.provided {
             return Err(ErrorKind::PermissionDenied.into());
         }
+        if parcel.shared && !apps(endpoint.principal, target.principal) {
+            return Err(ErrorKind::PermissionDenied.into());
+        }
         use crate::android::activity::authority::{
             ACTIVITY_MANAGER_NODE, PUBLISH_CONTENT_PROVIDERS,
         };
@@ -1343,6 +1346,18 @@ impl Authority {
         {
             return Err(std::io::ErrorKind::PermissionDenied.into());
         }
+        // A file goes from app to app with the access of its open.
+        if parcel.provided && apps(endpoint.principal, caller.endpoint.principal) {
+            parcel.provided = false;
+            parcel.shared = true;
+        }
+        if parcel.shared
+            && (status_reply
+                || !allows_files
+                || !apps(endpoint.principal, caller.endpoint.principal))
+        {
+            return Err(std::io::ErrorKind::PermissionDenied.into());
+        }
         // The app hands over a file of its own, and only because the authority
         // asked its provider to open it.
         if parcel.provided && (status_reply || !allows_files || !caller.provider_file) {
@@ -1437,6 +1452,17 @@ impl Authority {
             parcel,
         })
     }
+}
+
+/// Two processes of apps: of the same one, or of another behind its bridge.
+fn apps(one: FixturePrincipal, other: FixturePrincipal) -> bool {
+    let app = |principal| {
+        matches!(
+            principal,
+            FixturePrincipal::VisualProbe(_) | FixturePrincipal::OtherApp(_)
+        )
+    };
+    app(one) && app(other)
 }
 
 fn font_binding(

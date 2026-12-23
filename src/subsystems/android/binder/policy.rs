@@ -47,10 +47,6 @@ pub struct PeerIdentity {
     context: String,
 }
 
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "AET-200: the session of the called app uses it")
-)]
 impl PeerIdentity {
     /// Lives until the process ends, as every participant name does. Asking
     /// again for the same app returns the same one.

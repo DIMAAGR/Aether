@@ -5,6 +5,7 @@ use super::{
     binder_policy::Running,
     *,
 };
+use crate::android::binder::Arrival;
 use crate::android::{
     activity::{
         authority::{
@@ -447,7 +448,7 @@ impl InitialActivity {
 /// What starts another process of an app that is already open. It has the
 /// code, data and limits of the first one, and no channel in common with it.
 struct Companions {
-    arrivals: std::sync::mpsc::Sender<UnixStream>,
+    arrivals: std::sync::mpsc::Sender<Arrival>,
     logs: std::path::PathBuf,
     store: std::path::PathBuf,
     installed: File,
@@ -487,7 +488,7 @@ impl Companions {
         let mut worker = prepared.spawn_observed(None)?;
         worker.require_live()?;
         self.arrivals
-            .send(server)
+            .send(Arrival::Process(server))
             .map_err(|_| io::ErrorKind::NotConnected)?;
         // It loads the app only now that its channel has an owner.
         worker.release_activity(|_| Ok(()))?;
@@ -619,7 +620,11 @@ pub(super) struct DirectLaunch<'a> {
     pub(crate) actions: Option<crate::platforms::window_actions::WindowActions>,
     pub(super) record: Option<&'a Record>,
     /// The way in for more processes of the app: each brings one channel.
-    companion: Option<std::sync::mpsc::Sender<UnixStream>>,
+    companion: Option<std::sync::mpsc::Sender<Arrival>>,
+    /// The other installed apps, for an app in its container.
+    pub(super) others: Option<super::visual::neighbors::Neighbors>,
+    /// Another app uses this session. It has no window.
+    pub(super) background: bool,
     initial: InitialActivity,
     code: visual_request::InstalledCode,
     data: [u64; 2],
@@ -648,6 +653,8 @@ impl<'a> DirectLaunch<'a> {
             documents: Documents::default(),
             record: None,
             companion: None,
+            others: None,
+            background: false,
             initial,
             code,
             data,
@@ -664,18 +671,21 @@ impl<'a> DirectLaunch<'a> {
         self.code.app()
     }
 
-    /// What the broker serves for the other processes of the app, when it
-    /// declares any.
-    pub(super) fn companions(&mut self) -> Option<std::sync::mpsc::Receiver<UnixStream>> {
+    /// What enters the domain once it is open: the other processes that the
+    /// app declares, and other apps.
+    pub(super) fn arrivals(&mut self) -> Option<std::sync::mpsc::Receiver<Arrival>> {
         let info = &self.initial.bind.info;
         let declares = (self.initial.packages.packages.iter()).any(|package| {
             crate::android::package::app_info::has_other_process(&package.manifest, info)
         });
-        if !declares {
+        if !declares && self.others.is_none() {
             return None;
         }
         let (sender, receiver) = std::sync::mpsc::channel();
-        self.companion = Some(sender);
+        if let Some(others) = &mut self.others {
+            others.attach(sender.clone());
+        }
+        self.companion = declares.then_some(sender);
         Some(receiver)
     }
 
@@ -878,6 +888,8 @@ impl ReservedLaunch<'_> {
         start.user_choices = launch.user_choices;
         start.documents = launch.documents;
         start.open_storage = launch.open_storage;
+        start.background = launch.background;
+        start.others = launch.others.map(|others| Box::new(others) as _);
         start.shared_storage = (launch.storage.as_ref())
             .map(|storage| File::open(&storage.root))
             .transpose()?;

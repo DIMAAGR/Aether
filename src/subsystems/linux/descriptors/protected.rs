@@ -272,6 +272,9 @@ impl Descriptors {
         let content = match &original.content {
             Content::UnixPackets(socket) => Content::UnixPackets(socket.clone()),
             Content::SharedMemory(region) => Content::SharedMemory(region.clone()),
+            // The host end closes with the last number that names it.
+            Content::Pipe(end, wake) => Content::Pipe(end.clone(), wake.clone()),
+            Content::UnixStream(end) => Content::UnixStream(end.clone()),
             Content::NetworkConfig(handle) => Content::NetworkConfig(handle.clone()),
             Content::File(resource)
                 if resource.in_volume()
@@ -519,6 +522,59 @@ mod tests {
         ));
         assert_eq!(table.close(copy), 0);
         assert!(weak.upgrade().is_none());
+    }
+
+    #[test]
+    fn a_pipe_ends_with_the_last_copy_of_its_writer() {
+        let mut table = Descriptors::new();
+        let (read, write) = std::io::pipe().unwrap();
+        let mut reader = File::from(std::os::fd::OwnedFd::from(read));
+        let writer = table.publish_pipe_end(write.into(), 0, 1).unwrap();
+        let copy = table.dup_record(writer, 0, true).unwrap() as i32;
+        assert_eq!(table.fcntl(copy, 3), Ok(1));
+        assert_eq!(table.close(writer), 0);
+        std::io::Write::write_all(
+            &mut File::from(table.pipe_end(copy).unwrap().0.try_clone().unwrap()),
+            b"x",
+        )
+        .unwrap();
+        assert_eq!(table.close(copy), 0);
+        let mut left = Vec::new();
+        std::io::Read::read_to_end(&mut reader, &mut left).unwrap();
+        assert_eq!(left, b"x");
+    }
+
+    #[test]
+    fn a_shared_file_keeps_its_access_and_place() {
+        let path = std::env::temp_dir().join(format!("aether-shared-{}", std::process::id()));
+        fs::write(&path, b"0123456789").unwrap();
+        let (mut giver, mut taker) = (Descriptors::new(), Descriptors::new());
+        let read = File::open(&path).unwrap();
+        let fd = giver.publish_transferred(vec![read], true).unwrap()[0];
+        let mut buffer = [0; 4];
+        assert_eq!(giver.read(fd, &mut buffer, None, |_| true), Ok(4));
+        let shared = Arc::try_unwrap(giver.shareable(fd).unwrap()).unwrap();
+        let taken = taker.publish_shared(shared).unwrap().unwrap();
+        assert_eq!(taker.read(taken, &mut buffer, None, |_| true), Ok(4));
+        assert_eq!(&buffer, b"4567");
+        assert_eq!(taker.fcntl(taken, 3).unwrap() & 3, 0);
+        // The guest reads alone, and the host could write.
+        let both = File::options().read(true).write(true).open(&path).unwrap();
+        let fd = giver.publish_transferred(vec![both], true).unwrap()[0];
+        assert!(giver.shareable(fd).is_none());
+        // Neither a folder nor a sealed file nor what is not open.
+        let folder = File::open(std::env::temp_dir()).unwrap();
+        let fd = giver.publish_transferred(vec![folder], true).unwrap()[0];
+        assert!(giver.shareable(fd).is_none() && giver.shareable(99).is_none());
+
+        let (read, write) = std::io::pipe().unwrap();
+        let write = giver.publish_pipe_end(write.into(), 0, 1).unwrap();
+        let shared = Arc::try_unwrap(giver.shareable(write).unwrap()).unwrap();
+        let taken = taker.publish_shared(shared).unwrap().unwrap();
+        assert_eq!(taker.fcntl(taken, 3), Ok(1));
+        assert!(taker.pipe_end(taken).is_some());
+        drop(read);
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

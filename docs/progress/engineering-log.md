@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-23 · [AET-200](../../tasks/200-servicos-entre-apps.md#desenho) · An app can use a service of another installed app.** The other app opens in a session of its own without a window, and closes by itself when nobody uses it. Refusals, callbacks, a file passed through a pipe, the death of the service and the new connection match Android 15 with the same test apps. The first connection takes 2.4 to 2.8 s with the other app closed. The proof found that macOS empties a socket sent over a connection that nobody accepted yet, which dropped every first bridge. Suite: 1266 passed, 0 failed, 20 ignored.
+
 **2026-12-23 · [AET-200](../../tasks/200-servicos-entre-apps.md#desenho) · Two Binder domains can talk through a bridge.** Each app sees the other as a participant with its own UID. Tests cover nested callbacks, objects that return home, the order of one-way calls, release on both sides, the death of a session and forged references. The bridge tests passed 150 times in a row. No session uses it yet.
 
 **2026-12-23 · [AET-200](../../tasks/200-servicos-entre-apps.md#desenho) · An app can use a second process of its own.** The session starts the process when a service or a broadcast needs it, and restarts the service after its process dies. The same test app printed the same 20 lines on Android 15 and on Aether. Suite: 1254 passed, 0 failed, 20 ignored. VLC gets past this limit and now stops at an exported provider.

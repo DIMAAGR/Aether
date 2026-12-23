@@ -656,12 +656,16 @@ pub(super) fn install(path: &Path, confirmed: Option<&str>) -> io::Result<bool> 
 // The registry decides which exact digest can enter the runtime. Never
 // take a digest supplied by a container as a launch grant.
 pub(super) fn path(app: AdmittedApp) -> io::Result<PathBuf> {
+    path_of(app.package())
+}
+
+pub(super) fn path_of(package: &str) -> io::Result<PathBuf> {
     let home = home()?;
-    let managed = home.join(PLACE).join(folder(app.package()));
+    let managed = home.join(PLACE).join(folder(package));
     if managed.symlink_metadata().is_ok() {
         return Ok(managed);
     }
-    match root(&home, false).and_then(|parent| locate(&parent, app.package())) {
+    match root(&home, false).and_then(|parent| locate(&parent, package)) {
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(managed),
         other => Ok(PathBuf::from(std::ffi::OsString::from_vec(files::path_of(
             &other?,

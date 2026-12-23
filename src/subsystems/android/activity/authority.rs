@@ -86,6 +86,7 @@ mod grants;
 mod handoff;
 mod language;
 mod media;
+mod neighbors;
 mod processes;
 mod provider;
 mod senders;
@@ -100,6 +101,7 @@ pub(crate) use companions::{SpawnProcess, StartedProcess};
 pub(crate) use documents::Documents;
 pub(crate) use grants::known as permission_call;
 pub(crate) use grants::{ChoiceStore, OpenStorage, UserChoices};
+pub(crate) use neighbors::{ARRIVED, LINK, Others};
 pub(crate) use senders::FIRST_SENDER_NODE;
 pub(crate) use ui_mode::known as ui_mode_call;
 
@@ -383,6 +385,10 @@ pub(crate) struct Start {
     pub(crate) open_storage: OpenStorage,
     /// Only for an app with a component in another process.
     pub(crate) spawn: SpawnProcess,
+    /// The other installed apps, only for a session that may meet one.
+    pub(crate) others: Option<Box<dyn Others>>,
+    /// Another app asked for this one: no Activity starts.
+    pub(crate) background: bool,
 }
 
 /// The broker can own a display before installd authorizes a PID.
@@ -494,6 +500,8 @@ impl Start {
             shared_storage: None,
             open_storage: None,
             spawn: None,
+            others: None,
+            background: false,
         };
         start.host_principal(app)?;
         Ok(start)
@@ -807,6 +815,7 @@ pub(crate) struct ActivityAuthority<'a, A: App> {
     senders: senders::Senders,
     services: services::Services,
     companions: companions::Companions,
+    neighbors: neighbors::Neighbors,
     broadcasts: broadcasts::Broadcasts,
     display: Option<DisplayManager<'a, A>>,
     window: Option<HeldHandle<'a>>,
@@ -973,6 +982,7 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
             senders: Default::default(),
             services: Default::default(),
             companions: Default::default(),
+            neighbors: Default::default(),
             broadcasts: Default::default(),
             window: None,
         }
@@ -1088,6 +1098,7 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
             .map(DisplayManager::release)
             .transpose();
         let clients = self.facades.as_mut().map(Facades::release).transpose();
+        self.neighbors.close(self.app);
         self.services.close(self.app);
         self.companions.close(self.app);
         for (_, provider) in std::mem::take(&mut self.providers) {
@@ -1251,6 +1262,12 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
 
     /// The session ends: the activity loses the top and pauses as finishing.
     pub(crate) fn finish(&mut self) -> io::Result<()> {
+        // Without an Activity there is nothing to pause.
+        if self.start.background && matches!(self.state, State::Starting | State::Attached) {
+            self.window = None;
+            self.state = State::Destroyed;
+            return Ok(());
+        }
         if self.state == State::Pausing
             && let Some(done) = self.finish_paused()
         {
@@ -1588,7 +1605,10 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
                 {
                     return Err(out_of_order(self.state));
                 }
-                self.launch()?;
+                if !self.start.background {
+                    self.launch()?;
+                }
+                self.admit_neighbors();
             }
             (ACTIVITY_MANAGER_NODE, GET_CONTENT_PROVIDER) => {
                 request
@@ -1842,7 +1862,10 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
         }
         self.fire_alarms()?;
         self.tell_media_observers();
-        if let Some(next) = self.restart_services() {
+        for next in [self.restart_services(), self.attend_neighbors()]
+            .into_iter()
+            .flatten()
+        {
             deadline = Some(deadline.map_or(next, |limit| limit.min(next)));
         }
         if let Some(next) = self
@@ -1879,6 +1902,7 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
     fn died(&mut self, cookie: u64) {
         if let Ok(handle) = u32::try_from(cookie) {
             self.companion_died(handle);
+            self.neighbor_died(handle);
             self.service_binder_died(handle);
         }
         if let Some(facades) = &mut self.facades {
@@ -2061,6 +2085,9 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
     }
 
     fn oneway(&mut self, call: &Call<'_>) {
+        if self.neighbor_call(call) {
+            return;
+        }
         if (FIRST_SENDER_NODE..services::FIRST_SERVICE_NODE).contains(&call.node) {
             eprintln!("activity-authority: PendingIntent not sent, no component receives it");
             return;

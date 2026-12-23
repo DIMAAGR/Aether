@@ -49,10 +49,12 @@ pub(crate) fn pipe(nonblocking: bool) -> Result<[OwnedFd; 2], PipeError> {
 }
 
 /// The access mode, `O_RDONLY`, `O_WRONLY` or `O_RDWR`, and whether every
-/// write goes to the end. Both systems share the three numbers.
+/// write goes to the end. Both systems share the three numbers. A pipe can
+/// also refuse to wait.
 pub(crate) struct StatusFlags {
     pub(crate) access: u32,
     pub(crate) append: bool,
+    pub(crate) nonblocking: bool,
 }
 
 pub(crate) fn status_flags(fd: BorrowedFd<'_>) -> io::Result<StatusFlags> {
@@ -64,6 +66,7 @@ pub(crate) fn status_flags(fd: BorrowedFd<'_>) -> io::Result<StatusFlags> {
     Ok(StatusFlags {
         access: (flags & libc::O_ACCMODE) as u32,
         append: flags & libc::O_APPEND != 0,
+        nonblocking: flags & libc::O_NONBLOCK != 0,
     })
 }
 

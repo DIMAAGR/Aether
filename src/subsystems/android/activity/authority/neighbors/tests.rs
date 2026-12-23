@@ -1,0 +1,325 @@
+use super::*;
+use crate::android::activity::authority::captured_start;
+use std::{cell::RefCell, sync::Mutex};
+
+const CLASS: &str = "dev.app.Clock";
+const THREAD: u32 = 9;
+const ROOT: u32 = 60;
+const OTHER_UID: u32 = 10_100;
+const BIND_CALL: u32 = 37;
+const UNBIND_CALL: u32 = 39;
+const PUBLISH: u32 = 40;
+
+#[derive(Default)]
+struct Recorder {
+    watched: RefCell<Vec<u32>>,
+    sent: RefCell<Vec<(u32, u32, Parcel)>>,
+}
+
+impl App for Recorder {
+    fn watch(&self, handle: u32) -> io::Result<()> {
+        // The broker takes one notice of death for each object.
+        assert!(!self.watched.borrow().contains(&handle));
+        self.watched.borrow_mut().push(handle);
+        Ok(())
+    }
+    fn forget(&self, handle: u32, _died: bool) -> io::Result<()> {
+        let mut watched = self.watched.borrow_mut();
+        let at = watched.iter().position(|known| *known == handle).unwrap();
+        watched.remove(at);
+        Ok(())
+    }
+    fn send(&self, handle: u32, code: u32, parcel: Parcel) -> io::Result<()> {
+        self.sent.borrow_mut().push((handle, code, parcel));
+        Ok(())
+    }
+}
+
+impl Recorder {
+    fn codes(&self) -> Vec<(u32, u32)> {
+        (self.sent.borrow_mut().drain(..))
+            .map(|(handle, code, _)| (handle, code))
+            .collect()
+    }
+}
+
+/// One other app, `dev.other`, that this one sees.
+#[derive(Default)]
+struct World {
+    reached: Arc<Mutex<Vec<String>>>,
+    closed: bool,
+}
+
+impl Others for World {
+    fn uid(&mut self, package: &str) -> io::Result<Option<u32>> {
+        Ok((package == "dev.other").then_some(OTHER_UID))
+    }
+    fn service(
+        &mut self,
+        intent: &Intent,
+        holds: &dyn Fn(&str) -> bool,
+    ) -> io::Result<Option<Result<String, String>>> {
+        let class = &intent.component.as_ref().unwrap().1;
+        Ok(match class.as_str() {
+            CLASS => Some(Ok(class.clone())),
+            "dev.app.Private" => Some(Err("not exported".into())),
+            "dev.app.Guarded" if !holds("dev.other.USE") => Some(Err("permission".into())),
+            _ => None,
+        })
+    }
+    fn reach(&mut self, package: &str) -> io::Result<()> {
+        self.reached.lock().unwrap().push(package.into());
+        if self.closed {
+            return Err(io::ErrorKind::NotFound.into());
+        }
+        Ok(())
+    }
+    fn ready(&mut self) {}
+    fn admits(&mut self, uid: u32, permission: Option<&str>) -> bool {
+        uid == OTHER_UID && permission.is_none()
+    }
+}
+
+fn session(recorder: &Recorder, world: World) -> ActivityAuthority<'_, Recorder> {
+    let mut plan = captured_start();
+    plan.others = Some(Box::new(world));
+    let mut owner = ActivityAuthority::new(recorder, plan);
+    owner.thread = Some(THREAD);
+    owner.state = State::Resumed;
+    owner.neighbors.ready = true;
+    owner
+}
+
+fn intent(package: &str, class: &str) -> Intent {
+    Intent {
+        component: Some((package.into(), class.into())),
+        content_user_hint: -2,
+        ..Default::default()
+    }
+}
+
+/// The word the app gets from `IActivityManager`.
+fn ask(
+    owner: &mut ActivityAuthority<'_, Recorder>,
+    code: u32,
+    body: impl FnOnce(&mut Writer, &mut Vec<u64>),
+) -> i32 {
+    let (mut w, mut objects) = (Writer::default(), Vec::new());
+    w.interface(ACTIVITY_MANAGER);
+    body(&mut w, &mut objects);
+    let reply = owner.answer(&Call {
+        node: ACTIVITY_MANAGER_NODE,
+        code,
+        uid: owner.start.uid,
+        pid: owner.start.pid,
+        security_context: b"u:r:untrusted_app:s0:c9,c256,c512,c768\0",
+        parcel: &w.bytes,
+        objects: &objects,
+    });
+    let mut reply = Reader::new(&reply.bytes);
+    assert_eq!(reply.i32().unwrap(), 0);
+    reply.i32().unwrap_or_default()
+}
+
+fn bind(owner: &mut ActivityAuthority<'_, Recorder>, target: Intent, connection: u32) -> i32 {
+    let package = owner.start.bind.package_name.clone();
+    ask(owner, BIND_CALL, |w, objects| {
+        w.handle(objects, THREAD);
+        w.null_binder();
+        put_intent(w, &target);
+        w.i32(-1).handle(objects, connection);
+        w.i64(1).i32(-1).string(&package).i32(0);
+    })
+}
+
+fn link(owner: &mut ActivityAuthority<'_, Recorder>, uid: u32, code: u32, parcel: &Parcel) {
+    owner.oneway(&Call {
+        node: ACTIVITY_MANAGER_NODE,
+        code,
+        uid,
+        pid: 0,
+        security_context: b"",
+        parcel: &parcel.bytes,
+        objects: &parcel.offsets,
+    });
+}
+
+fn arrive(owner: &mut ActivityAuthority<'_, Recorder>, uid: u32, root: u32) {
+    let (mut w, mut objects) = (Writer::default(), Vec::new());
+    w.interface(LINK).handle(&mut objects, root);
+    link(owner, uid, ARRIVED, &Parcel::new(w.bytes, objects));
+}
+
+#[test]
+fn another_app_is_asked_once_it_arrives_and_left_after_the_last_connection() {
+    let recorder = Recorder::default();
+    let world = World::default();
+    let reached = world.reached.clone();
+    let mut owner = session(&recorder, world);
+    // Not visible, not there, not exported and without the permission.
+    assert_eq!(bind(&mut owner, intent("dev.hidden", CLASS), 80), 0);
+    assert_eq!(bind(&mut owner, intent("dev.other", "dev.app.Gone"), 80), 0);
+    for class in ["dev.app.Private", "dev.app.Guarded"] {
+        assert_eq!(bind(&mut owner, intent("dev.other", class), 80), -1);
+    }
+    assert!(reached.lock().unwrap().is_empty() && recorder.watched.borrow().is_empty());
+
+    // Two connections and the same one twice bring the app in once.
+    for connection in [81, 82, 81] {
+        assert_eq!(bind(&mut owner, intent("dev.other", CLASS), connection), 1);
+    }
+    assert_eq!(*reached.lock().unwrap(), ["dev.other"]);
+    assert!(recorder.codes().is_empty());
+    // Only the app it waits for, and only once.
+    arrive(&mut owner, OTHER_UID + 1, 61);
+    assert!(recorder.codes().is_empty());
+    arrive(&mut owner, OTHER_UID, ROOT);
+    arrive(&mut owner, OTHER_UID, 62);
+    assert_eq!(recorder.codes(), [(ROOT, BIND); 3]);
+    assert_eq!(*recorder.watched.borrow(), [81, 82, ROOT]);
+
+    let unbind = |owner: &mut _, connection| {
+        ask(owner, UNBIND_CALL, |w, objects| {
+            w.handle(objects, connection)
+        })
+    };
+    assert_eq!(unbind(&mut owner, 83), 0);
+    assert_eq!(unbind(&mut owner, 81), 1);
+    assert_eq!(recorder.codes(), [(ROOT, UNBIND)]);
+    assert_eq!(*recorder.watched.borrow(), [82, ROOT]);
+    // The holder of the last one died. Its bridge ends with the root.
+    owner.died(82);
+    assert!(recorder.codes().is_empty() && recorder.watched.borrow().is_empty());
+    assert!(owner.neighbors.known.is_empty());
+    assert_eq!(owner.attend_neighbors(), None);
+}
+
+#[test]
+fn an_app_that_ends_returns_while_somebody_is_connected() {
+    let recorder = Recorder::default();
+    let world = World::default();
+    let reached = world.reached.clone();
+    let mut owner = session(&recorder, world);
+    assert_eq!(bind(&mut owner, intent("dev.other", CLASS), 81), 1);
+    arrive(&mut owner, OTHER_UID, ROOT);
+    recorder.codes();
+    owner.died(u64::from(ROOT));
+    assert_eq!(owner.state, State::Resumed);
+    assert_eq!(*recorder.watched.borrow(), [81]);
+    let due = owner.attend_neighbors().unwrap();
+    assert_eq!(reached.lock().unwrap().len(), 1);
+    std::thread::sleep(due.saturating_duration_since(Instant::now()));
+    owner.attend_neighbors();
+    assert_eq!(reached.lock().unwrap().len(), 2);
+    arrive(&mut owner, OTHER_UID, 63);
+    assert_eq!(recorder.codes(), [(63, BIND)]);
+
+    // One that never opens is given up after some tries.
+    let recorder = Recorder::default();
+    let world = World {
+        closed: true,
+        ..Default::default()
+    };
+    let reached = world.reached.clone();
+    let mut owner = session(&recorder, world);
+    assert_eq!(bind(&mut owner, intent("dev.other", CLASS), 81), 1);
+    for _ in 0..MAX_RETRIES + 2 {
+        for neighbor in &mut owner.neighbors.known {
+            neighbor.due = neighbor.due.map(|_| Instant::now());
+        }
+        owner.attend_neighbors();
+    }
+    assert_eq!(reached.lock().unwrap().len(), MAX_RETRIES as usize + 1);
+    assert_eq!(owner.attend_neighbors(), None);
+}
+
+/// `offered` is `None` for a service that is not exported.
+fn provider<'a>(
+    recorder: &'a Recorder,
+    offered: Option<Option<&str>>,
+) -> ActivityAuthority<'a, Recorder> {
+    use crate::android::package::permission_decl::{test_exported, test_service};
+    let mut owner = session(recorder, World::default());
+    let packages = owner.start.packages.as_mut().unwrap();
+    let manifest = &mut packages.packages[0].manifest;
+    test_service(manifest, CLASS, "tick");
+    test_exported(manifest, offered.is_some(), offered.flatten());
+    owner.start.background = true;
+    owner.state = State::Attached;
+    owner.neighbors.ready = false;
+    owner
+}
+
+fn request(owner: &ActivityAuthority<'_, Recorder>, connection: u32) -> Parcel {
+    let (mut w, mut objects) = (Writer::default(), Vec::new());
+    w.interface(LINK);
+    put_intent(&mut w, &intent(&owner.start.bind.package_name, CLASS));
+    w.handle(&mut objects, connection);
+    w.i64(1);
+    Parcel::new(w.bytes, objects)
+}
+
+#[test]
+fn a_session_without_a_window_serves_other_apps_and_ends_after_the_last() {
+    let recorder = Recorder::default();
+    let mut owner = provider(&recorder, Some(None));
+    let wanted = request(&owner, 70);
+    // An app of this session cannot speak for another, nor a stranger.
+    let own = owner.start.uid;
+    link(&mut owner, own, BIND, &wanted);
+    link(&mut owner, OTHER_UID + 1, BIND, &wanted);
+    assert!(recorder.codes().is_empty() && recorder.watched.borrow().is_empty());
+
+    // What arrives before the process is ready waits for it.
+    link(&mut owner, OTHER_UID, BIND, &wanted);
+    assert!(recorder.codes().is_empty());
+    owner.admit_neighbors();
+    assert_eq!(recorder.codes(), [(THREAD, 3), (THREAD, 11)]);
+    let target = intent(&owner.start.bind.package_name, CLASS);
+    ask(&mut owner, PUBLISH, |w, objects| {
+        push_binder(w, objects, services::FIRST_SERVICE_NODE);
+        put_intent(w, &target);
+        w.handle(objects, 90);
+    });
+    assert_eq!(recorder.codes(), [(70, 1)]);
+    // The next one gets the same binder.
+    let second = request(&owner, 71);
+    link(&mut owner, OTHER_UID, BIND, &second);
+    assert_eq!(recorder.codes(), [(71, 1)]);
+    assert_eq!(owner.attend_neighbors(), None);
+
+    // One app dies and the other goes on. The last one ends the service.
+    owner.died(70);
+    assert!(recorder.codes().is_empty());
+    let (mut w, mut objects) = (Writer::default(), Vec::new());
+    w.interface(LINK).handle(&mut objects, 71);
+    link(
+        &mut owner,
+        OTHER_UID,
+        UNBIND,
+        &Parcel::new(w.bytes, objects),
+    );
+    assert_eq!(recorder.codes(), [(THREAD, 12), (THREAD, 4)]);
+    assert!(recorder.watched.borrow().is_empty());
+    let due = owner.attend_neighbors().unwrap();
+    assert!(due <= Instant::now() + LINGER && owner.state == State::Attached);
+    owner.neighbors.unused = Some(Instant::now());
+    // The wait ends at once, so that the session sees its own end.
+    assert!(owner.attend_neighbors().unwrap() <= Instant::now());
+    assert_eq!(owner.state, State::Destroyed);
+}
+
+#[test]
+fn a_service_behind_a_permission_or_not_exported_is_refused_here_too() {
+    for offered in [None, Some(Some("dev.app.USE"))] {
+        let recorder = Recorder::default();
+        let mut owner = provider(&recorder, offered);
+        owner.admit_neighbors();
+        let wanted = request(&owner, 70);
+        link(&mut owner, OTHER_UID, BIND, &wanted);
+        assert!(
+            recorder.codes().is_empty() && recorder.watched.borrow().is_empty(),
+            "{offered:?}"
+        );
+    }
+}

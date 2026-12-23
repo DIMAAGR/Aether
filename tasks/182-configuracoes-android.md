@@ -152,6 +152,14 @@ Pedido do mantenedor em 22/12/2026. O Settings cobre o que o Core já oferece e 
 
 **Controles negativos.** App aberto, pacote que sumiu, resposta desconhecida da CLI, cancelamento sem mudança em disco, launcher de outro pacote, ambiente em uso, comando que falha.
 
+### Ordem de Developer Options · pedido do mantenedor em 23/12/2026
+
+1. **Android Developer Options.** Primeiro item da tela. Abre as opções de desenvolvedor do Android normal, para quem precisa testar. Aceite: cada opção mostrada muda o runtime de verdade. A que não tiver suporte aparece desligada, com o motivo.
+2. **Motor.** Primeira opção própria do Aether. Escolhe o motor dos apps, com o QuickCore como padrão. Aceite: a escolha persiste, vale na próxima abertura e tem comando equivalente na CLI.
+3. Ambientes e o que já existe na tela.
+
+A opção de assinatura do microG ([ADR 104](../docs/decisions/decisoes.md)) fica em aba própria, com o aviso grande, fora de Developer Options. Marco: M07.5, junto do microG.
+
 ## Subtarefas
 
 - [x] Registro de escolhas em módulo próprio, com controles negativos
@@ -167,6 +175,10 @@ Pedido do mantenedor em 22/12/2026. O Settings cobre o que o Core já oferece e 
 - [x] Armazenamento real por app
 - [x] Ambientes em Developer Options
 - [x] Revogação com o app aberto. O Android encerra o processo. A janela pergunta antes, "Later" mantém o app aberto e "Close App" encerra a sessão com código 0. Provado em 22/12/2026 com o Fossify Clock por `interfaces/settings/tests/manage.py`
+
+- [ ] Android Developer Options no topo de Developer Options (M07.5)
+- [ ] Escolha do motor, com o QuickCore como padrão (M07.5)
+- [ ] Aba própria da opção de assinatura do microG (M07.5, ADR 104)
 
 **Passaram ao marco responsável em 23/12/2026.** Limited access com seleção de itens depende do seletor e da concessão por item, na [AET-174](174-documentos-grants.md) (M09). A distribuição do app fora do checkout está na [AET-184](184-instalador-publico.md).
 

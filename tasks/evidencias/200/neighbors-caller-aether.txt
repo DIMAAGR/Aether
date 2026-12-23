@@ -1,0 +1,28 @@
+CallerProbe Open bind true
+CallerProbe Private refused
+CallerProbe Signed refused
+CallerProbe Missing bind false
+CallerProbe Unasked refused
+CallerProbe Absent bind false
+CallerProbe Hidden bind false
+CallerProbe Ordinary bind true
+CallerProbe Ordinary unbind
+CalleeProbe OpenService create
+CalleeProbe OpenService bind org.example.callee.OPEN hi
+CallerProbe Open connected org.example.callee/.OpenService
+CallerProbe who other_pid=true own=UID seen=true UID
+CallerProbe callback answer 41
+CallerProbe called back uid=true UID
+CallerProbe read 'through a pipe'
+CallerProbe kill
+CallerProbe Open disconnected
+CalleeProbe OpenService bind org.example.callee.OPEN hi
+CalleeProbe OpenService create
+CallerProbe Open connected org.example.callee/.OpenService
+CallerProbe who other_pid=true own=UID seen=true UID
+CallerProbe callback answer 41
+CallerProbe called back uid=true UID
+CallerProbe read 'through a pipe'
+CallerProbe unbind
+CalleeProbe OpenService unbind
+CalleeProbe OpenService destroy

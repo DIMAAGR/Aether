@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.example.caller">
+    <uses-permission android:name="org.example.callee.SIGNED" />
+    <uses-permission android:name="org.example.callee.ORDINARY" />
+    <queries>
+        <package android:name="org.example.callee" />
+        <package android:name="org.example.absent" />
+    </queries>
+    <application android:label="Caller Probe" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <activity android:name="org.example.caller.CallerActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

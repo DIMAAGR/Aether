@@ -27,10 +27,12 @@ pub(super) use container::{launcher_name, shared_storage};
 mod environment;
 pub use environment::{Environment, environments, reset_environment};
 mod installation_identity;
+pub(super) mod neighbors;
 mod pending;
 mod permission_choices;
 pub(super) use installation_identity::NativeFreshSettingsProof;
 pub use installation_identity::PendingApp;
+pub use neighbors::open_in_background;
 pub use pending::{list_pending_apps, verify_pending_app};
 pub use permission_choices::{AppPermissions, decide_permissions, list_permissions};
 
@@ -329,7 +331,11 @@ fn open(
                 } else {
                     Default::default()
                 },
-                control: SessionControl::open(&reservation.0)?,
+                control: match hold {
+                    Window::Background => SessionControl::open_background(&reservation.0)?,
+                    _ => SessionControl::open(&reservation.0)?,
+                },
+                directory: &reservation.0,
                 container,
             },
         );
@@ -632,6 +638,10 @@ pub fn open_or_show(
                 if shown()? {
                     return Ok(true);
                 }
+                // Or it was opening without a window, for another app.
+                if end_background(&installed(app)?)? {
+                    return launch_in(target, Environment::Installed, false, hold, logs, regime);
+                }
                 std::thread::sleep(Duration::from_millis(50));
             }
             Err(e)
@@ -658,13 +668,33 @@ pub fn stop(target: &str, environment: Option<&str>) -> io::Result<()> {
     };
     let closed = || io::Error::new(io::ErrorKind::NotConnected, "o aplicativo não está aberto");
     let directory = package_cache::directory(&dir).map_err(|_| closed())?;
-    if !session_control::ask(&directory, Request::Close)? {
+    if !session_control::ask(&directory, Request::Close)?
+        && !session_control::end_background(&directory)?
+    {
         return Err(closed());
     }
+    wait_closed(&dir)
+}
+
+/// Ends the session that another app opened without a window. The one that
+/// takes its place serves the same apps.
+fn end_background(dir: &Path) -> io::Result<bool> {
+    let directory = match package_cache::directory(dir) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
+        other => other?,
+    };
+    let ending = session_control::end_background(&directory)?;
+    if ending {
+        wait_closed(dir)?;
+    }
+    Ok(ending)
+}
+
+fn wait_closed(dir: &Path) -> io::Result<()> {
     // The window and the app have 10 and 12 seconds to leave.
     let limit = std::time::Instant::now() + Duration::from_secs(40);
     loop {
-        match Room::open(&dir).map(drop) {
+        match Room::open(dir).map(drop) {
             Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
                 if std::time::Instant::now() > limit {
                     return Err(io::Error::new(
@@ -680,7 +710,9 @@ pub fn stop(target: &str, environment: Option<&str>) -> io::Result<()> {
 }
 
 fn launch_installed(target: &str, opening: Opening<'_>) -> io::Result<bool> {
-    let Opening { logs, regime, .. } = opening;
+    let Opening {
+        hold, logs, regime, ..
+    } = opening;
     let app = selection(target)?.ok_or_else(|| {
         io::Error::new(
             io::ErrorKind::NotFound,
@@ -692,6 +724,9 @@ fn launch_installed(target: &str, opening: Opening<'_>) -> io::Result<bool> {
         .then(|| container::share(app))
         .transpose()?;
     let dir = installed(app)?;
+    if hold != Window::Background {
+        end_background(&dir)?;
+    }
     let state = installation(&dir)?;
     let rebuild = state != Installation::Installed && kept(&container::path(app)?)?;
     if state == Installation::Absent || rebuild {

@@ -14,9 +14,9 @@ Com dois apps próprios de teste, assinados com chaves diferentes:
 
 - [ ] O consumidor vê o outro pacote somente conforme `<queries>` e recebe a assinatura verdadeira dele.
 - [ ] `bindService` inicia o provedor uma vez para dois consumidores e entrega o Binder a cada um.
-- [ ] Serviço não exportado, permissão ausente e assinatura diferente são recusados como no Android 15 de referência.
+- [x] Serviço não exportado, permissão ausente e assinatura diferente são recusados como no Android 15 de referência.
 - [ ] Um consumidor que sai ou cancela não afeta o outro. O provedor encerra após o último.
-- [ ] A morte do provedor chega como `onServiceDisconnected`, e a nova ligação funciona.
+- [x] A morte do provedor chega como `onServiceDisconnected`, e a nova ligação funciona.
 - [ ] `ContentProvider` exportado de outro app responde, com concessão de URI revogável.
 - [x] Serviço declarado em outro processo do mesmo app funciona.
 - [ ] Dados, permissões e armazenamento continuam separados, com controles negativos.
@@ -58,6 +58,17 @@ Aprovado no [ADR 105](../docs/decisions/decisoes.md#adr-105--serviço-entre-apps
 - VLC passa desta trava e para na seguinte, o provedor exportado `TVSearchProvider` com `path-permission`, que é a parte 6.
 
 **Parte 4, base, 23/12/2026.** `binder/bridge.rs` liga dois brokers em memória. Os testes cobrem chamada de volta dentro da chamada, objeto que retorna ao dono, ordem de 200 avisos, soltura dos dois lados, fim da ponte com o último uso, morte da outra sessão e referência forjada. Foram 150 repetições sem falha. Ainda não há sessão usando a ponte.
+
+**Partes 3 a 5, 23/12/2026.** Concluídas para serviços. `bindService` acha o outro app instalado, abre a sessão dele sem janela quando preciso e devolve o serviço pela ponte. Exportação, permissão, assinatura e visibilidade são conferidas pelos APKs guardados, nas duas sessões. Um app também entrega a outro um arquivo aberto ou um pipe, com o acesso com que foi aberto.
+
+- Prova: [neighbors-probe](../tests/fixtures/neighbors-probe/), os mesmos APKs no Android 15 e no Aether. Consumidor com outra chave: [Android](evidencias/200/neighbors-caller-android.txt) e [Aether](evidencias/200/neighbors-caller-aether.txt). Consumidor com a chave do provedor: [Android](evidencias/200/neighbors-sibling-android.txt) e [Aether](evidencias/200/neighbors-sibling-aether.txt).
+- Iguais: recusa dos serviços privado, de outra assinatura e de permissão não pedida, serviço ausente, app ausente, app fora de `<queries>`, chamada de volta, leitura por pipe, queda do provedor, nova ligação e fim.
+- Diferenças: o serviço `Ordinary` é cancelado 2 s depois do pedido. No Aether o provedor ainda estava abrindo, então não chegou a ser criado. A captura do consumidor com a mesma chave no Android parou antes da nova ligação, que lá esperou mais por causa da queda anterior.
+- Tempo no Mac de 8 GB: primeira ligação em 2,4 a 2,8 s, com o provedor fechado. Nova ligação após a queda em 3,2 a 3,5 s, das quais 1 s é a espera do Android. No emulador, com o sistema já aberto, 1,1 s e 1,2 s.
+- Falha encontrada na prova: o macOS esvazia um soquete enviado a uma conexão que ninguém aceitou ainda. A primeira ponte caía sempre e só a segunda tentativa valia. Agora o provedor atende antes de receber os canais.
+- Suíte: 1266 aprovados, 0 falhas, 20 ignorados. Clippy sem avisos.
+- Falta provar: dois consumidores ao mesmo tempo, abrir com janela o app em uso, processo confinado sem acesso ao soquete e custo de quem não usa o recurso. `startService` de outro app ainda não existe.
+- Limite: cada app se vê com o UID 10009 e vê os outros com o número da sessão. Os dois lados não mostram o mesmo número.
 
 ### Desenho das partes 3 a 5
 

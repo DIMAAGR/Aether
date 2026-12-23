@@ -603,6 +603,11 @@ pub(super) fn check_direct(logs: &Path, end: End) -> io::Result<()> {
     check_workers(logs, &["activity-probe.stderr", "preview.stderr"], end)
 }
 
+/// The same for a session that has no window.
+pub(super) fn check_background(logs: &Path, end: End) -> io::Result<()> {
+    check_workers(logs, &["activity-probe.stderr"], end)
+}
+
 pub(super) fn check_managed(logs: &Path) -> io::Result<()> {
     check_workers(
         logs,
@@ -640,7 +645,7 @@ fn check_workers(logs: &Path, required: &[&str], end: End) -> io::Result<()> {
             check(name, false)?;
         }
     }
-    if !required.is_empty() {
+    if required.contains(&"preview.stderr") {
         check("preview.stdout", true)?;
     }
     Ok(())

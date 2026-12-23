@@ -6,6 +6,7 @@
 //! same place, and only the second one is allowed to cut the session short.
 use super::{fd_events, private_files};
 use std::{
+    ffi::CStr,
     fs::File,
     io,
     os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd},
@@ -13,7 +14,10 @@ use std::{
     sync::atomic::{AtomicBool, Ordering},
 };
 
-const NAME: &[u8] = b"control";
+const NAME: &CStr = c"control";
+/// A session without a window, which only other apps use. It is not the app
+/// that its user opened, so what asks that one never reaches it.
+const BACKGROUND: &CStr = c"background";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Request {
@@ -31,6 +35,7 @@ impl Request {
 }
 
 pub(crate) struct SessionControl {
+    name: &'static CStr,
     directory: File,
     fifo: File,
     queue: OwnedFd,
@@ -115,18 +120,26 @@ impl SessionControl {
     /// The caller holds the exclusive lock of `directory`, so a FIFO found
     /// there belongs to a session that has ended.
     pub(crate) fn open(directory: &File) -> io::Result<Self> {
-        match private_files::remove(directory, NAME) {
+        Self::named(directory, NAME)
+    }
+
+    pub(crate) fn open_background(directory: &File) -> io::Result<Self> {
+        Self::named(directory, BACKGROUND)
+    }
+
+    fn named(directory: &File, name: &'static CStr) -> io::Result<Self> {
+        match private_files::remove(directory, name.to_bytes()) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => (),
             other => other?,
         }
         // SAFETY: a live directory and a terminated single component.
-        if unsafe { libc::mkfifoat(directory.as_raw_fd(), c"control".as_ptr(), 0o600) } < 0 {
+        if unsafe { libc::mkfifoat(directory.as_raw_fd(), name.as_ptr(), 0o600) } < 0 {
             return Err(io::Error::last_os_error());
         }
         // Reading and writing: the last client leaving is not an end of file.
         let fifo = checked(
             directory,
-            private_files::open(directory, NAME, true, true, false)?,
+            private_files::open(directory, name.to_bytes(), true, true, false)?,
         )?;
         let queue = fd_events::new_queue()?;
         let change = libc::kevent {
@@ -153,6 +166,7 @@ impl SessionControl {
         }
         let signals = Signals::take(&queue)?;
         Ok(Self {
+            name,
             directory: directory.try_clone()?,
             fifo,
             queue,
@@ -237,17 +251,17 @@ impl AsFd for SessionControl {
 
 impl Drop for SessionControl {
     fn drop(&mut self) {
-        let _ = private_files::remove(&self.directory, NAME);
+        let _ = private_files::remove(&self.directory, self.name.to_bytes());
     }
 }
 
 /// Whether a session has this directory open.
 pub(crate) fn listening(directory: &File) -> io::Result<bool> {
-    Ok(connect(directory)?.is_some())
+    Ok(connect(directory, NAME)?.is_some())
 }
 
-fn connect(directory: &File) -> io::Result<Option<File>> {
-    match private_files::open(directory, NAME, false, true, false) {
+fn connect(directory: &File, name: &CStr) -> io::Result<Option<File>> {
+    match private_files::open(directory, name.to_bytes(), false, true, false) {
         Err(e) if e.kind() == io::ErrorKind::NotFound || e.raw_os_error() == Some(libc::ENXIO) => {
             Ok(None)
         }
@@ -257,7 +271,16 @@ fn connect(directory: &File) -> io::Result<Option<File>> {
 
 /// Whether a session received the request. None is listening otherwise.
 pub(crate) fn ask(directory: &File, request: Request) -> io::Result<bool> {
-    let Some(fifo) = connect(directory)? else {
+    write(directory, NAME, request)
+}
+
+/// Whether a session without a window was there and was told to end.
+pub(crate) fn end_background(directory: &File) -> io::Result<bool> {
+    write(directory, BACKGROUND, Request::Close)
+}
+
+fn write(directory: &File, name: &CStr, request: Request) -> io::Result<bool> {
+    let Some(fifo) = connect(directory, name)? else {
         return Ok(false);
     };
     match fd_events::write_pipe(fifo.as_fd(), &[request.byte()]) {

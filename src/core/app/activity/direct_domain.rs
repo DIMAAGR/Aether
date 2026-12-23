@@ -47,7 +47,7 @@ fn run(
     ready_worker: impl FnOnce(u32, FinishRequest, File) -> io::Result<()>,
 ) -> io::Result<()> {
     let profile = launch.facades();
-    let arrivals = launch.companions();
+    let arrivals = launch.arrivals();
     let (launch, mut display) = launch.reserve()?;
     let vsync = display.collect_vsync_on_drop()?;
     let display = match preview {
@@ -203,7 +203,7 @@ impl Direct {
     fn prepare(
         display: PrivateDisplay,
         logs: &Path,
-        companions: Option<Receiver<UnixStream>>,
+        arrivals: Option<Receiver<binder::Arrival>>,
     ) -> io::Result<(Self, Clients)> {
         let app = display
             .windows
@@ -233,7 +233,7 @@ impl Direct {
         let (server, address) = UnixStream::pair()?;
         let (property, properties) = UnixStream::pair()?;
         let mut channel = ManagerChannel::new(server);
-        channel.companions = companions;
+        channel.arrivals = arrivals;
         let ready = channel.subscribe();
         let profile = Service::profile("servicemanager").ok_or(io::ErrorKind::InvalidInput)?;
         let mut command = Service::command(&profile, None, logs, manager)?;

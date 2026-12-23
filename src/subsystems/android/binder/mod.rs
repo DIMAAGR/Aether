@@ -1,9 +1,5 @@
 //! Binder Android. A descrição aberta pertence ao processo convidado.
 
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "AET-200: the session of the called app joins it")
-)]
 pub(crate) mod bridge;
 pub(crate) mod bundle;
 mod context_transport;
@@ -24,7 +20,9 @@ mod transaction_count;
 pub(crate) use policy::visual_property_policy;
 pub(crate) mod wire;
 
-pub(crate) use context_transport::{ManagerChannel, SessionControl, hosted_visual_app, supervise};
+pub(crate) use context_transport::{
+    Arrival, ManagerChannel, SessionControl, hosted_visual_app, supervise,
+};
 use domain::Lease;
 pub(crate) use domain::{ContextError, ContextNode, Domain};
 pub(crate) use parcel::{
@@ -32,6 +30,7 @@ pub(crate) use parcel::{
     valid_transaction_flags,
 };
 pub use policy::FixturePrincipal;
+pub(crate) use policy::PeerIdentity;
 
 use std::{
     collections::{BTreeMap, VecDeque},

@@ -177,6 +177,35 @@ fn object(bytes: &mut [u8], offset: u64) -> io::Result<&mut [u8]> {
         .ok_or(ErrorKind::InvalidData.into())
 }
 
+/// The thread that speaks before the bridge runs.
+const FIRST_THREAD: i64 = 1;
+
+/// Give the root of the other side to a service of this one.
+pub(crate) fn offer(domain: &Domain, service: u32, interface: &str, code: u32) -> io::Result<()> {
+    let (mut writer, mut offsets) = (super::wire::Writer::default(), Vec::new());
+    writer.interface(interface);
+    super::host_service::push_binder(&mut writer, &mut offsets, ROOT_NODE);
+    let parcel = Parcel::new(writer.bytes, offsets);
+    domain.submit_parcel(FIRST_THREAD, false, service, code, ONE_WAY, &parcel)?;
+    // Only the thread that exported it hears of the first reference.
+    while let Some(delivery) = domain.receive_parcel(FIRST_THREAD, 0, true)? {
+        if let Delivery::Node {
+            binder,
+            cookie,
+            acquire,
+            ..
+        } = delivery
+        {
+            for kind in [WEAK, STRONG] {
+                if acquire & kind != 0 {
+                    domain.acknowledge(binder, cookie, kind)?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 impl Bridge {
     /// `domain` is the participant that stands for the other app here.
     /// `first` is the side whose streams start in the opening order.
@@ -317,7 +346,11 @@ impl Bridge {
 
     /// Write for the other side a parcel that arrived at this participant.
     fn outgoing(&self, mut frame: Frame, parcel: &Parcel) -> io::Result<Frame> {
-        if parcel.region.is_some() || parcel.tube.is_some() || parcel.input_channel {
+        if parcel.region.is_some()
+            || parcel.tube.is_some()
+            || parcel.input_channel
+            || parcel.file.is_some() != parcel.shared
+        {
             return Err(ErrorKind::PermissionDenied.into());
         }
         frame.bytes = parcel.bytes.clone();
@@ -404,6 +437,7 @@ impl Bridge {
             *table.arrived.entry(*node).or_default() += 1;
         }
         let mut parcel = Parcel::new(bytes, offsets);
+        parcel.shared = file.is_some();
         parcel.file = file;
         let allowed = if reply {
             STATUS_CODE

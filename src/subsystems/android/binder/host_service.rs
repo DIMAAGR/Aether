@@ -287,6 +287,15 @@ impl HostClient {
         Ok(Some(reply))
     }
 
+    /// A service that this participant keeps for as long as it lives.
+    pub(crate) fn into_service(self, name: &str) -> io::Result<(Domain, u32)> {
+        let service = HostService(self);
+        let held = service.lookup(name)?;
+        let handle = held.handle();
+        std::mem::forget(held);
+        Ok((service.0.domain, handle))
+    }
+
     /// The next delivery other than a transfer of references to the node.
     fn next(
         &self,

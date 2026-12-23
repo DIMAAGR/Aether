@@ -117,6 +117,22 @@ pub(crate) fn run() -> ExitCode {
                 }
             }
         }
+        // An app that another one uses. It outlives who asked for it.
+        #[cfg(feature = "keystore")]
+        "background-session" => {
+            let (package, trace) = match rest {
+                [package] => (package, false),
+                [package, option] if option == "--trace" => (package, true),
+                _ => return ExitCode::from(2),
+            };
+            match aether::activity::open_in_background(package, trace) {
+                Ok(_) => ExitCode::SUCCESS,
+                Err(error) => {
+                    eprintln!("background-session {package}: {error}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
         // Every service and the app leave with the domain.
         "binder-domain" => match aether::execution::process::follow_parent() {
             Ok(()) => m03::broker(rest),

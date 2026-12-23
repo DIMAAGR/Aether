@@ -158,6 +158,8 @@ pub(super) struct Installed<'a> {
     /// What the user answered about the runtime permissions (AET-182).
     pub(super) choices: (Decisions, crate::android::activity::authority::UserChoices),
     pub(super) control: SessionControl,
+    /// The directory that this session has locked.
+    pub(super) directory: &'a std::fs::File,
     /// The volume of the installed app, not of an environment.
     pub(super) container: bool,
 }
@@ -210,6 +212,7 @@ pub(super) fn quickcore(
         fresh,
         choices,
         control,
+        directory,
         container,
     } = installed;
     if container {
@@ -407,6 +410,13 @@ pub(super) fn quickcore(
     launch.storage = storage;
     launch.documents = super::app_documents::prepare(lease, store, owner, app)?;
     launch.record = hold.record();
+    launch.background = hold == super::Window::Background;
+    if container {
+        let trace = logs == LaunchLogs::Full;
+        let others = super::visual::neighbors::Neighbors::open(app, directory, trace)
+            .map_err(|e| io::Error::new(e.kind(), format!("quickcore · outros apps: {e}")))?;
+        launch.others = Some(others);
+    }
     if matches!(logs, LaunchLogs::Full | LaunchLogs::Terminal) {
         launch.log_plan();
     }
@@ -425,20 +435,19 @@ pub(super) fn quickcore(
     if let Some(r) = hold.record() {
         r.services()?;
     }
-    let result = presenter::show(
-        launch,
-        Session {
-            measure: hold.record().is_some(),
-            component_use,
-            store,
-            logs: work,
-            trace,
-            compositor_timeout: Duration::from_secs(12),
-            drain_timeout: Duration::from_secs(12),
-        },
-        hold,
-        control,
-    );
+    let session = Session {
+        measure: hold.record().is_some(),
+        component_use,
+        store,
+        logs: work,
+        trace,
+        compositor_timeout: Duration::from_secs(12),
+        drain_timeout: Duration::from_secs(12),
+    };
+    let result = match hold {
+        super::Window::Background => presenter::attend(launch, session, control),
+        _ => presenter::show(launch, session, hold, control),
+    };
     // show has joined the scoped broker and presenter and dropped all
     // worker guards, including on error. Only now may the suite move logs.
     if trace && work.is_dir() {

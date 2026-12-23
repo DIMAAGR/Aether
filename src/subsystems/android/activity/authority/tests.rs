@@ -230,6 +230,8 @@ fn start(conversation: &[Captured]) -> Start {
         shared_storage: None,
         open_storage: None,
         spawn: None,
+        others: None,
+        background: false,
         compositor_registered: None,
         settings: Some((info, crate::android::settings::captured_provider())),
         uid: UID,

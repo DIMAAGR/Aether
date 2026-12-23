@@ -218,7 +218,7 @@ fn offers(target: &Manifest, authorities: &[String]) -> Option<bool> {
 
 /// Whether an ordinary app may see another one that is installed. The apps
 /// that already called it are the responsibility of the session.
-pub(super) fn sees(caller: &Manifest, target: &Manifest) -> io::Result<bool> {
+pub(crate) fn sees(caller: &Manifest, target: &Manifest) -> io::Result<bool> {
     if caller.package == target.package
         || app_info::target_sdk(caller)? < FILTERED_SINCE
         || caller.permissions.iter().any(|p| p == QUERY_ALL_PACKAGES)

@@ -47,6 +47,7 @@ mod search;
     reason = "AET-200 part 1: no app sees another before the bridge that lets it call the other"
 )]
 mod visibility;
+pub(crate) use visibility::sees;
 
 /// The probe APK manifests the authority tests start from.
 #[cfg(test)]

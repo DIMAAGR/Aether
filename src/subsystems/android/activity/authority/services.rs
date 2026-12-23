@@ -1,5 +1,5 @@
 //! `ActiveServices` for the services of the admitted app, in any of its
-//! processes. A service of another package does not exist here.
+//! processes. Those of another package are in `neighbors`.
 use super::*;
 use crate::android::package::parcel_info::ServiceInfo;
 use std::{
@@ -139,7 +139,7 @@ fn same_filter(a: &Intent, b: &Intent) -> bool {
         && a.categories.iter().all(|c| b.categories.contains(c))
 }
 
-fn put_intent(writer: &mut Writer, intent: &Intent) {
+pub(super) fn put_intent(writer: &mut Writer, intent: &Intent) {
     writer.i32(1);
     intent.write(writer);
 }
@@ -147,6 +147,10 @@ fn put_intent(writer: &mut Writer, intent: &Intent) {
 impl Services {
     fn find(&mut self, token: u64) -> Option<&mut Record> {
         self.live.iter_mut().find(|record| record.token == token)
+    }
+
+    pub(super) fn in_use(&self) -> bool {
+        !self.live.is_empty()
     }
 
     pub(super) fn hold<A: App>(&mut self, app: &A, handle: u32) -> Result<(), Refusal> {
@@ -254,23 +258,18 @@ impl<A: App> ActivityAuthority<'_, A> {
                 }
                 self.own_name(request)?;
                 self.own_user(request)?;
-                let auto_create = flags & BIND_AUTO_CREATE != 0;
-                let mut found = self.retrieve(&intent)?;
-                if let Some(at) = found.filter(|_| auto_create)
-                    && let Err(reason) = self.reach_process(at)
-                {
-                    eprintln!("services: {reason}");
-                    found = None;
-                }
-                if let Some(at) = found {
-                    self.bind_service(at, intent, connection, auto_create)?;
-                }
-                reply.i32(i32::from(found.is_some()));
+                let own = &self.start.bind.package_name;
+                reply.i32(if neighbors::other_package(&intent, own).is_some() {
+                    self.bind_other(intent, connection, flags)?
+                } else {
+                    self.bind_own(intent, connection, flags)?.into()
+                });
             }
             UNBIND_SERVICE => {
                 let connection = request.handle().map_err(malformed)?;
                 finish(request)?;
-                reply.i32(i32::from(self.unbind_service(connection)?));
+                let other = self.unbind_other(connection);
+                reply.i32(i32::from(self.unbind_service(connection)? || other));
             }
             PUBLISH_SERVICE => {
                 let token = self.service_token(request)?;
@@ -403,7 +402,10 @@ impl<A: App> ActivityAuthority<'_, A> {
         Ok(intent)
     }
 
-    fn service_info(&self, intent: &Intent) -> Result<Option<(String, ServiceInfo)>, Refusal> {
+    pub(super) fn service_info(
+        &self,
+        intent: &Intent,
+    ) -> Result<Option<(String, ServiceInfo)>, Refusal> {
         let bind = &self.start.bind;
         let own = |package: &String| *package == bind.package_name;
         if !intent.component.as_ref().is_none_or(|(p, _)| own(p))
@@ -610,6 +612,25 @@ impl<A: App> ActivityAuthority<'_, A> {
         }
     }
 
+    /// Bind a service of this app. Whether there is one.
+    pub(super) fn bind_own(
+        &mut self,
+        intent: Intent,
+        connection: u32,
+        flags: i64,
+    ) -> Result<bool, Refusal> {
+        let auto_create = flags & BIND_AUTO_CREATE != 0;
+        let Some(at) = self.retrieve(&intent)? else {
+            return Ok(false);
+        };
+        if auto_create && let Err(reason) = self.reach_process(at) {
+            eprintln!("services: {reason}");
+            return Ok(false);
+        }
+        self.bind_service(at, intent, connection, auto_create)?;
+        Ok(true)
+    }
+
     fn bind_service(
         &mut self,
         at: usize,
@@ -694,7 +715,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         Ok(())
     }
 
-    fn unbind_service(&mut self, connection: u32) -> Result<bool, Refusal> {
+    pub(super) fn unbind_service(&mut self, connection: u32) -> Result<bool, Refusal> {
         let mut found = false;
         // Each pass can drop a record, so the positions are read again.
         while let Some((at, index, place)) = self.locate(connection) {

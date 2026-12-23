@@ -25,6 +25,7 @@ pub(crate) mod process_identity;
 pub(crate) mod runtime;
 #[cfg(feature = "keystore")]
 pub(crate) mod session_control;
+pub(crate) mod session_meeting;
 pub(crate) mod signals;
 pub(crate) mod table_query;
 pub(crate) mod thread_pointer;

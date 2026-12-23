@@ -1066,7 +1066,7 @@ pub(super) use component_state::ComponentStates;
 #[path = "settings_provider.rs"]
 mod settings_provider;
 pub(crate) use app_service::{
-    accepting_receivers, accepting_services, receiver_info, service_info,
+    accepting_receivers, accepting_services, offered, receiver_info, service_info,
 };
 pub(crate) use launcher::{FLAG_NO_HISTORY, activity_info, launcher_info};
 #[cfg(feature = "keystore")]

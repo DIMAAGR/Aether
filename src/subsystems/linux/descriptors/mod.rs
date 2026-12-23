@@ -1170,6 +1170,57 @@ impl Descriptors {
         .then(|| Arc::clone(&resource.file))
     }
 
+    /// What the app may give to another one: the end of a pipe, or a regular
+    /// file that the host opened with the same access as the guest.
+    pub(super) fn shareable(&self, number: i32) -> Option<Arc<File>> {
+        use std::io::{Seek, SeekFrom};
+        let entry = self.opened.get(&number)?;
+        let access = entry.status_flags & 3;
+        let file = match &entry.content {
+            Content::Pipe(end, None) => File::from(end.try_clone().ok()?),
+            Content::File(resource)
+                if !resource.is_sealed()
+                    && (resource.transferable
+                        || resource.private_regular()
+                        || resource.in_volume()) =>
+            {
+                let host = crate::platforms::fd_events::status_flags(resource.file.as_fd());
+                if entry.status_flags & O_PATH != 0
+                    || host.ok()?.access != access
+                    || !resource.file.metadata().ok()?.is_file()
+                {
+                    return None;
+                }
+                // Both sides start where the guest is now.
+                let mut file = resource.file.try_clone().ok()?;
+                file.seek(SeekFrom::Start(entry.offset)).ok()?;
+                file
+            }
+            _ => return None,
+        };
+        Some(Arc::new(file))
+    }
+
+    /// The other side of `shareable`.
+    pub(super) fn publish_shared(&mut self, file: File) -> std::io::Result<Option<i32>> {
+        use std::{io::Seek, os::unix::fs::FileTypeExt};
+        if file.metadata()?.file_type().is_fifo() {
+            let flags = crate::platforms::fd_events::status_flags(file.as_fd())?;
+            let blocking = if flags.nonblocking {
+                super::fd_events::O_NONBLOCK
+            } else {
+                0
+            };
+            return Ok(self.publish_pipe_end(file.into(), O_CLOEXEC | blocking, flags.access));
+        }
+        let offset = (&file).stream_position()?;
+        let number = self.publish_document(file, false)?;
+        if let Some(entry) = number.and_then(|number| self.opened.get_mut(&number)) {
+            entry.offset = offset;
+        }
+        Ok(number)
+    }
+
     /// Whether `number` is a document open for writing.
     pub(super) fn writable_document(&self, number: i32) -> Option<Arc<File>> {
         let writes = self.opened.get(&number)?.status_flags & 3 != 0;

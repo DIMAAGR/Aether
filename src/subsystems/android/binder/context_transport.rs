@@ -738,14 +738,22 @@ impl Drop for RevokeDisplay {
     }
 }
 
+/// A participant that enters a domain already open.
+pub(crate) enum Arrival {
+    /// One more process of the hosted app.
+    Process(UnixStream),
+    /// Another app, whose session is on the other side of a bridge.
+    Neighbor(UnixStream, &'static super::policy::PeerIdentity),
+}
+
 /// Subscribers are local to one launch. A missing handshake or a failed
 /// publication drops every sender without announcing readiness.
 pub(crate) struct ManagerChannel {
     socket: UnixStream,
     listeners: Vec<std::sync::mpsc::Sender<()>>,
-    /// More processes of the hosted app, as the session starts them. It ends
-    /// when the session drops the other side.
-    pub(crate) companions: Option<std::sync::mpsc::Receiver<UnixStream>>,
+    /// More participants, as the session brings them. It ends when the
+    /// session drops the other side.
+    pub(crate) arrivals: Option<std::sync::mpsc::Receiver<Arrival>>,
 }
 
 impl ManagerChannel {
@@ -753,7 +761,7 @@ impl ManagerChannel {
         Self {
             socket,
             listeners: Vec::new(),
-            companions: None,
+            arrivals: None,
         }
     }
 
@@ -858,7 +866,7 @@ pub(crate) fn supervise(
         }
         None => (None, None),
     };
-    let companions = (property_channel.as_mut()).and_then(|manager| manager.companions.take());
+    let arrivals = (property_channel.as_mut()).and_then(|manager| manager.arrivals.take());
     let compositor_ready = match (&mut property_channel, hosted) {
         (Some(manager), Some(_)) => Some(manager.subscribe()),
         _ => None,
@@ -983,14 +991,19 @@ pub(crate) fn supervise(
             });
             (endpoint, compositor)
         });
-        if let Some((app, arrivals)) = hosted.zip(companions) {
+        if let Some((app, arrivals)) = hosted.zip(arrivals) {
             let authority = &authority;
             scope.spawn(move || {
-                for channel in arrivals {
+                for arrival in arrivals {
+                    let (channel, role) = match arrival {
+                        Arrival::Process(channel) => (channel, FixturePrincipal::VisualProbe(app)),
+                        Arrival::Neighbor(channel, other) => {
+                            (channel, FixturePrincipal::OtherApp(other))
+                        }
+                    };
                     scope.spawn(move || {
-                        let role = FixturePrincipal::VisualProbe(app);
                         if let Err(error) = serve(authority, channel, role, None, None, None) {
-                            eprintln!("companion Binder: {error}");
+                            eprintln!("later participant {}: {error}", role.name());
                         }
                     });
                 }

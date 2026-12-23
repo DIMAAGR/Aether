@@ -497,6 +497,80 @@ pub(in super::super::super) fn show(
     result
 }
 
+/// A session for other apps. It ends when the authority sees no more use for
+/// it, or when the app is opened with a window.
+pub(in super::super::super) fn attend(
+    launch: app_worker::DirectLaunch<'_>,
+    session: Session<'_>,
+    control: SessionControl,
+) -> io::Result<()> {
+    let logs = session.logs;
+    let (stop, stopped) = UnixStream::pair()?;
+    let result = std::thread::scope(|scope| {
+        let mut watcher = None;
+        let result = run(launch, session, None, |pid, finish, _| {
+            let guest = diagnostics::GuestLog::open(logs)?;
+            watcher = Some(scope.spawn(move || watch(control, guest, pid, finish, &stopped)));
+            Ok(())
+        });
+        drop(stop);
+        let watched = match watcher {
+            Some(thread) => (thread.join()).map_err(|_| io::Error::other("session watcher"))?,
+            None => Ok(()),
+        };
+        match result {
+            // The app ended its own process, as a service may.
+            Err(error) if error.to_string() == app_worker::ENDED && watched.is_ok() => {
+                Ok(diagnostics::End::Departed)
+            }
+            other => watched.and(other).map(|()| diagnostics::End::Drained),
+        }
+    })
+    .and_then(|end| diagnostics::check_background(logs, end));
+    if let Err(error) = &result {
+        let _ = log(logs, "supervision.stderr").and_then(|mut file| writeln!(file, "{error}"));
+    }
+    result
+}
+
+fn watch(
+    mut control: SessionControl,
+    mut guest: diagnostics::GuestLog,
+    pid: u32,
+    mut finish: FinishRequest,
+    stopped: &UnixStream,
+) -> io::Result<()> {
+    const STOPPED: usize = 1;
+    const GUEST: usize = 2;
+    const CONTROL: usize = 3;
+    let queue = fd_events::ReadQueue::new()?;
+    queue.change(stopped.as_fd(), Some(STOPPED))?;
+    queue.change(guest.file().as_fd(), Some(GUEST))?;
+    queue.change(control.as_fd(), Some(CONTROL))?;
+    let mut asked = false;
+    loop {
+        let ready = match queue.wait(3, None) {
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            other => other?,
+        };
+        let has = |token| ready.iter().any(|event| event.token == token);
+        // Dropping the request of a crashed app ends its session.
+        if has(GUEST)
+            && let Some(failure) = guest.read()?
+        {
+            return Err(io::Error::other(failure.to_owned()));
+        }
+        // The writer stays until the authority has drained.
+        if has(STOPPED) {
+            return Ok(());
+        }
+        if has(CONTROL) && control.request()?.is_some() && !asked {
+            asked = true;
+            finish.request(pid)?;
+        }
+    }
+}
+
 /// The window lost an app that it had already shown.
 const GONE: &str = "o app saiu com a janela aberta";
 
