@@ -59,6 +59,10 @@ pub(super) const EXPORTED: AndroidAttr = AndroidAttr {
     name: "exported",
     id: 0x0101_0010,
 };
+const AUTHORITIES: AndroidAttr = AndroidAttr {
+    name: "authorities",
+    id: 0x0101_0018,
+};
 const ENABLED: AndroidAttr = AndroidAttr {
     name: "enabled",
     id: 0x0101_000e,
@@ -258,27 +262,33 @@ impl Declared {
         }
     }
 
-    fn service_references(&mut self) -> impl Iterator<Item = &mut Value> {
-        self.private_services
-            .iter_mut()
+    /// `android:enabled` of a component and `android:authorities` of a
+    /// provider, when the manifest names a resource.
+    fn component_references(&mut self) -> impl Iterator<Item = &mut Attribute> {
+        let services = (self.private_services.iter_mut())
             .chain(&mut self.private_receivers)
-            .flat_map(|service| &mut service.attributes)
-            .filter(|attribute| attribute.resource_id == Some(ENABLED.id))
-            .map(|attribute| &mut attribute.value)
-            .filter(|value| matches!(value, Value::Reference(_)))
+            .flat_map(|service| &mut service.attributes);
+        let providers =
+            (self.private_providers.iter_mut()).flat_map(|provider| &mut provider.attributes);
+        services.chain(providers).filter(|attribute| {
+            matches!(attribute.value, Value::Reference(_))
+                && (attribute.resource_id == Some(ENABLED.id)
+                    || attribute.resource_id == Some(AUTHORITIES.id))
+        })
     }
 
-    pub(super) fn has_service_references(&mut self) -> bool {
-        self.service_references().next().is_some()
+    pub(super) fn has_component_references(&mut self) -> bool {
+        self.component_references().next().is_some()
     }
 
-    /// Give each `android:enabled` boolean resource its value when the
-    /// package has a single, unqualified one, which no configuration
-    /// changes. Any other stays a reference, refused when it is needed.
-    pub(super) fn resolve_services(&mut self, table: &[u8]) {
+    /// Give each of them its value when the package has a single, unqualified
+    /// one, which no configuration changes: `getNonConfigurationString`. Any
+    /// other stays a reference, refused when it is needed.
+    pub(super) fn resolve_components(&mut self, table: &[u8]) {
+        const TYPE_STRING: u8 = 0x03;
         const TYPE_INT_BOOLEAN: u8 = 0x12;
-        for value in self.service_references() {
-            let Value::Reference(id) = *value else {
+        for attribute in self.component_references() {
+            let Value::Reference(id) = attribute.value else {
                 continue;
             };
             let mut found = Vec::new();
@@ -286,10 +296,18 @@ impl Declared {
                 found.push((config[4..].iter().all(|b| *b == 0), kind, data));
                 Ok(())
             });
-            if read.is_ok()
-                && let [(true, TYPE_INT_BOOLEAN, data)] = found[..]
-            {
-                *value = Value::Bool(data != 0);
+            let (Ok(strings), [(true, kind, data)]) = (read, &found[..]) else {
+                continue;
+            };
+            let flag = attribute.resource_id == Some(ENABLED.id);
+            match *kind {
+                TYPE_INT_BOOLEAN if flag => attribute.value = Value::Bool(*data != 0),
+                TYPE_STRING if !flag => {
+                    if let Ok(text) = strings.get(*data) {
+                        attribute.value = Value::Str(text);
+                    }
+                }
+                _ => {}
             }
         }
     }
@@ -1463,7 +1481,7 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn a_service_flag_resolves_only_to_a_single_unqualified_boolean() {
+    fn a_component_reference_resolves_only_to_a_single_unqualified_value() {
         fn chunk(kind: u16, header: u16, body: &[u8]) -> Vec<u8> {
             let size = 8 + body.len() as u32;
             let mut bytes = [kind.to_le_bytes(), header.to_le_bytes()].concat();
@@ -1490,7 +1508,9 @@ pub(super) mod tests {
             package[0] = 0x7f;
             package.extend(types.concat());
             let mut body = 1u32.to_le_bytes().to_vec();
-            body.extend(chunk(1, 28, &[0; 20]));
+            // One UTF-8 string: "dev.app.x".
+            let pool = [1u32, 0, 0x100, 32, 0, 0].map(u32::to_le_bytes).concat();
+            body.extend(chunk(1, 28, &[&pool[..], b"\x09\x09dev.app.x\0"].concat()));
             body.extend(chunk(0x0200, 288, &package));
             chunk(2, 12, &body)
         };
@@ -1506,8 +1526,8 @@ pub(super) mod tests {
                 vec![E("application", vec![], vec![service])],
             );
             let mut manifest = parse(&compile(&root, "dev.app")).unwrap();
-            assert!(manifest.declared.has_service_references());
-            manifest.declared.resolve_services(&table(types));
+            assert!(manifest.declared.has_component_references());
+            manifest.declared.resolve_components(&table(types));
             find(&manifest.declared.private_services[0].attributes, ENABLED).cloned()
         };
         assert_eq!(
@@ -1523,6 +1543,39 @@ pub(super) mod tests {
             vec![typed(0, 0x12, 1), typed(320, 0x12, 0)],
         ] {
             assert_eq!(resolved(&types), reference);
+        }
+        let provider = |attribute: &'static str, types: &[Vec<u8>]| {
+            let provider = E(
+                "provider",
+                vec![("name", V::S(".P")), (attribute, V::R(0x7f01_0000))],
+                vec![],
+            );
+            let root = E(
+                "manifest",
+                vec![],
+                vec![E("application", vec![], vec![provider])],
+            );
+            let mut manifest = parse(&compile(&root, "dev.app")).unwrap();
+            manifest.declared.resolve_components(&table(types));
+            let attributes = &manifest.declared.private_providers[0].attributes;
+            attributes.last().unwrap().value.clone()
+        };
+        let text = [typed(0, 0x03, 0)];
+        let name = Value::Str("dev.app.x".into());
+        assert_eq!(provider("authorities", &text), name);
+        let on = [typed(0, 0x12, 1)];
+        assert_eq!(provider("enabled", &on), Value::Bool(true));
+        let reference = Value::Reference(0x7f01_0000);
+        // The wrong type, a string outside the pool and a qualified one.
+        for (attribute, types) in [
+            ("authorities", vec![typed(0, 0x12, 1)]),
+            ("enabled", text.to_vec()),
+            ("authorities", vec![typed(0, 0x03, 9)]),
+            ("authorities", vec![typed(320, 0x03, 0)]),
+            ("authorities", vec![typed(0, 0x03, 0), typed(320, 0x03, 0)]),
+            ("authorities", vec![]),
+        ] {
+            assert_eq!(provider(attribute, &types), reference);
         }
     }
 

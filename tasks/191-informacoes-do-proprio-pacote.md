@@ -46,3 +46,7 @@ Vinte e quatro linhas `packages.*` da Services Probe, nos dois sistemas, em [evi
 - **Concessão durante a sessão.** Coberta por teste unitário sobre a mesma autoridade que responde ao diálogo.
 - **Continuam recusados.** `GET_GIDS`, `GET_CONFIGURATIONS`, `singleInstancePerTask`, atividade desabilitada pedida com `MATCH_DISABLED_COMPONENTS` e provedores fora do perfil privado.
 - **Suíte.** 1199 aprovados, 0 falhas, 19 ignorados (`run-20261222-210445.c7voe9MH`). Os 14 apps abriram com a tela bloqueada, sem erro fatal.
+
+### Provedor com authority em recurso
+
+`android:authorities="@string/…"` agora vale o texto do recurso, quando há um só e sem qualificador, como `getNonConfigurationString`. Antes o app inteiro era recusado. Entre os APKs locais, Material Files, AntennaPod e VLC usam essa forma, além dos apps de sistema Contacts e LatinIME. O Material Files passou desse ponto e para na causa seguinte. Os outros dois já paravam por outro motivo ([catálogo](154-catalogo-de-compatibilidade.md#catálogo)). Suíte: 1202 aprovados, 0 falhas (`run-20261222-212021.p0jx003F`).

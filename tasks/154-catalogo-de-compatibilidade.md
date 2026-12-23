@@ -94,14 +94,14 @@ A Calculator deixa os números quase invisíveis ao voltar do tema escuro, até 
 | 8 | Fossify Gallery | org.fossify.gallery | F-Droid 1.14.3 (2d330eda…) | sim | Inspeção de 16/12: limite de 16 MiB |
 | 9 | Fossify Calendar | org.fossify.calendar | F-Droid 1.12.2 (2825816d…) | sim | Inspeção estática de 16/12 |
 | 10 | Unitto | com.sadellie.unitto | F-Droid Titanium yellow (76) | sim | [Perfect no QuickCore, build 116](#selos-no-quickcore) |
-| 11 | Material Files | me.zhanghai.android.files | F-Droid 1.7.5 (2fe900bf…) | sim | Inspeção estática de 16/12 |
+| 11 | Material Files | me.zhanghai.android.files | F-Droid 1.7.5 (2fe900bf…) | sim | Não inicia (22/12): `ShizukuProvider`, exportado e com permissão, é recusado |
 | 12 | Fossify File Manager | org.fossify.filemanager | F-Droid 1.6.5 (ba653ead…) | sim | Inspeção estática de 16/12 |
 | 13 | Audio Recorder (Axet) | (a confirmar) | F-Droid | não | Não testado |
 | 14 | Saber | (a confirmar) | F-Droid ou GitHub | não | Não testado (Flutter) |
 | 15 | AnkiDroid | (a confirmar) | F-Droid | não | Não testado |
-| 16 | AntennaPod | de.danoeh.antennapod | F-Droid 3.13.0 (61ebc5e7…) | sim | Inspeção estática de 16/12 |
+| 16 | AntennaPod | de.danoeh.antennapod | F-Droid 3.13.0 (61ebc5e7…) | sim | Não inicia (22/12): a instalação responde `invalid data`, causa a investigar |
 | 17 | Aalvated | (a confirmar com o mantenedor) | — | não | Não testado |
-| 18 | VLC | org.videolan.vlc | F-Droid 3.7.2 (e748c3e0…) | sim | Inspeção estática de 16/12 |
+| 18 | VLC | org.videolan.vlc | F-Droid 3.7.2 (e748c3e0…) | sim | Não inicia (22/12): pede um processo além do principal |
 | 19 | NewPipe | org.schabi.newpipe | F-Droid 0.29.3 (57622843…) | sim | Inspeção estática de 16/12 |
 | 20 | Mindustry | (a confirmar) | F-Droid | não | Não testado (motor de jogo) |
 | 21 | F-Droid | org.fdroid.fdroid | F-Droid 2.0.3 (dac55a0d…) | sim | [Inspeção estática de 20/12](evidencias/154/catalogo.md), alvo 37, admissão e execução pendentes |

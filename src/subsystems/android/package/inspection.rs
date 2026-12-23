@@ -155,11 +155,11 @@ pub(crate) fn inspect_with_native(
     let manifest_bytes = budget.read(&archive, manifest_entry, MAX_MANIFEST_SIZE)?;
     let mut manifest =
         manifest::parse(&manifest_bytes).map_err(|e| ApkError::new(ErrorKind::Manifest, e))?;
-    if manifest.declared.has_service_references()
+    if manifest.declared.has_component_references()
         && let Some(entry) = archive.find("resources.arsc")
     {
         let table = budget.read(&archive, entry, MAX_ENTRY_SIZE)?;
-        manifest.declared.resolve_services(&table);
+        manifest.declared.resolve_components(&table);
     }
 
     let mut dex = Vec::new();
