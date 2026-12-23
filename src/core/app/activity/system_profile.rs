@@ -118,7 +118,7 @@ pub(super) fn verified_xml(root: &File, path: &str, digest: &str) -> io::Result<
 /// The app snapshot clones this product. Only the service-manager
 /// readiness and serial are replaced for the app (snapshot::create).
 pub(super) fn visual_properties() -> io::Result<crate::android::properties::PropertyReader> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+    let root = crate::platforms::runtime::root()
         .join("essentials/android/property-snapshot/dev/__properties__");
     crate::android::properties::PropertyReader::open(root)
 }
@@ -126,7 +126,7 @@ pub(super) fn visual_properties() -> io::Result<crate::android::properties::Prop
 pub(super) fn compat_changes(
     target_sdk: i32,
 ) -> io::Result<crate::android::package::system_config::CompatChanges> {
-    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/store");
+    let base = crate::platforms::runtime::root().join("target/store");
     let store = package_cache::directory(&base.join("sha256"))?;
     let mut docs = role_apex::documents(&base, "/etc/compatconfig/")?;
     for (_, digest) in compat_config()? {
@@ -144,7 +144,7 @@ pub(super) fn compat_changes(
 
 fn system_image() -> io::Result<File> {
     package_cache::directory(
-        &Path::new(env!("CARGO_MANIFEST_DIR"))
+        &crate::platforms::runtime::root()
             .join("target/m05-aosp-profile")
             .join(package_cache::SYSTEM),
     )
@@ -157,7 +157,7 @@ pub(super) fn platform_rules(
     low_ram: bool,
 ) -> io::Result<crate::android::package::system_config::Collector> {
     use crate::android::package::system_config::{Collector, Partition};
-    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("target");
+    let base = crate::platforms::runtime::root().join("target");
     let system = system_image()?;
     let store = package_cache::directory(&base.join("store/sha256"))?;
     let mut collector = Collector::new(low_ram);
@@ -236,7 +236,7 @@ pub(super) fn resolve_optional_libraries(
     if !manifest.has_requested_java_libraries() {
         return Ok(None);
     }
-    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("target");
+    let base = crate::platforms::runtime::root().join("target");
     let snapshot =
         package_cache::directory(&super::essentials().join("android/property-snapshot"))?;
     check_library_config(&snapshot)?;
@@ -276,7 +276,7 @@ pub(super) fn features(
         Some(rules) => rules,
         None => platform_rules(low_ram)?,
     };
-    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/store");
+    let base = crate::platforms::runtime::root().join("target/store");
     for doc in role_apex::documents(&base, "/etc/permissions/")? {
         collector.read(&doc, Partition::Device)?;
     }
@@ -329,7 +329,7 @@ pub(super) fn verify(file: &File, digest: &str) -> io::Result<()> {
 /// QuickCore has no staged SystemServer tree. Authenticate the exact
 /// framework manifest bytes consumed by the permission registry.
 pub(super) fn platform_manifest() -> io::Result<crate::android::package::Manifest> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+    let root = crate::platforms::runtime::root()
         .join("target/m05-aosp-profile")
         .join(package_cache::PRODUCT);
     let (guest, digest) = GRANTS[0];
@@ -349,7 +349,7 @@ pub(super) fn platform_manifest() -> io::Result<crate::android::package::Manifes
 /// Their extraction is recorded in AET-169 G12.4b and G10.3f.
 pub(super) fn core_defaults() -> io::Result<crate::android::settings::core_settings::Defaults> {
     const FRAMEWORK: &str = "f3a7bca4fadf18b9454d004f7aec9dea9a44cb197e61df80ed545a97e87b107c";
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/store/sha256");
+    let root = crate::platforms::runtime::root().join("target/store/sha256");
     let store = package_cache::directory(&root)?;
     let jar = source(&store, &format!("/{}/{FRAMEWORK}", &FRAMEWORK[..2]))?;
     verify(&jar, FRAMEWORK)?;
@@ -379,7 +379,7 @@ pub(super) fn settings_provider(
 }
 
 pub(super) fn stage(logs: &Path, defer_packages: bool) -> io::Result<Vec<u8>> {
-    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("target");
+    let base = crate::platforms::runtime::root().join("target");
     let profiles = base.join("m05-aosp-profile");
     let system = package_cache::directory(&profiles.join(package_cache::SYSTEM))?;
     let product = package_cache::directory(&profiles.join(package_cache::PRODUCT))?;
@@ -490,7 +490,7 @@ fn visit_reviewed_packages(
 ) -> io::Result<()> {
     use std::os::unix::fs::MetadataExt;
     packages().ok_or(BAD)?;
-    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("target");
+    let base = crate::platforms::runtime::root().join("target");
     let store = package_cache::directory(&base.join("store/sha256"))?;
     let system = system_image()?;
     let product =

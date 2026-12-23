@@ -4,6 +4,19 @@ use aether::android::runtime::Role;
 use aether::execution::process::{self, Artifact};
 use std::{fs, process::ExitCode};
 
+// Only the captured statfs geometry is needed, never the probe executable.
+fn data_filesystem() -> Result<[u8; 120], Box<dyn std::error::Error>> {
+    #[cfg(feature = "bundled-runtime")]
+    {
+        bionic_resources::decode_filesystem(include_str!("data-filesystem.txt").trim())
+    }
+    #[cfg(not(feature = "bundled-runtime"))]
+    bionic_resources::filesystem(
+        &root().join("essentials/probes/managed/binder/files"),
+        "/data/local/tmp/aether-diff/libaether_binder_probe.so",
+    )
+}
+
 /// Host file and digest of a canonical runtime integration (ADR 080, AET-156).
 fn runtime_integration(
     integration: aether::android::runtime::Integration,
@@ -3068,10 +3081,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                                     std::env::var_os(key).ok_or("missing probe directory")?;
                                 Ok(open_private_device_root(path)?)
                             };
-                        let data_fs = bionic_resources::filesystem(
-                            &root.join("essentials/probes/managed/binder/files"),
-                            "/data/local/tmp/aether-diff/libaether_binder_probe.so",
-                        )?;
+                        let data_fs = data_filesystem()?;
                         aether::linux::grant_app_data(
                             directory("AETHER_TEST_PROBE_DATA")?,
                             directory("AETHER_TEST_PROBE_DEVICE_DATA")?,
@@ -3854,10 +3864,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         }
                         bionic_resources::publish_snapshot(input)?;
                     }
-                    let data_fs = bionic_resources::filesystem(
-                        &artifacts.join("probes/managed/binder/files"),
-                        "/data/local/tmp/aether-diff/libaether_binder_probe.so",
-                    )?;
+                    let data_fs = data_filesystem()?;
                     if installer {
                         use std::io::{Read, Seek};
                         let dir = std::path::PathBuf::from(

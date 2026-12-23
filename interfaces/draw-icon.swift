@@ -77,19 +77,21 @@ func draw(_ pixels: Int) -> Data {
     return bitmap.representation(using: .png, properties: [:])!
 }
 
-let set = FileManager.default.temporaryDirectory
-    .appendingPathComponent("aether-\(ProcessInfo.processInfo.processIdentifier).iconset")
-try FileManager.default.createDirectory(at: set, withIntermediateDirectories: true)
-for side in [16, 32, 128, 256, 512] {
-    for scale in [1, 2] {
-        let name = "icon_\(side)x\(side)\(scale == 2 ? "@2x" : "").png"
-        try draw(side * scale).write(to: set.appendingPathComponent(name))
-    }
+// ICNS stores PNG representations in chunks with a four-byte type and a
+// big-endian length including the header. This also works without iconservices.
+func chunk(_ type: String, _ payload: Data) -> Data {
+    var data = Data(type.utf8)
+    var size = UInt32(payload.count + 8).bigEndian
+    withUnsafeBytes(of: &size) { data.append(contentsOf: $0) }
+    data.append(payload)
+    return data
 }
-let pack = Process()
-pack.executableURL = URL(fileURLWithPath: "/usr/bin/iconutil")
-pack.arguments = ["-c", "icns", set.path, "-o", output.path]
-try pack.run()
-pack.waitUntilExit()
-try? FileManager.default.removeItem(at: set)
-exit(pack.terminationStatus)
+
+var icons = Data()
+for (side, standard, retina) in [(16, "icp4", "ic11"), (32, "icp5", "ic12"),
+                                 (128, "ic07", "ic13"), (256, "ic08", "ic14"),
+                                 (512, "ic09", "ic10")] {
+    icons.append(chunk(standard, draw(side)))
+    icons.append(chunk(retina, draw(side * 2)))
+}
+try chunk("icns", icons).write(to: output, options: .atomic)

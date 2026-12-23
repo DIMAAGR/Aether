@@ -177,7 +177,7 @@ pub fn serve_initial_data(policy: UnixStream, storage: File, stream: UnixStream)
     let meta = storage.metadata()?;
     let volume = (meta.dev(), meta.ino());
     let domain = Domain::new(policy, FixturePrincipal::Installd)?;
-    let text = std::fs::read_to_string(SESSION_CONTEXTS)?;
+    let text = std::fs::read_to_string(session_contexts())?;
     verify_contexts(text.as_bytes())?;
     let root = layout::reopen(storage)?;
     if !layout::prepared_ce(&root)? {

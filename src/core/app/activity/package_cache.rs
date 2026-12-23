@@ -233,7 +233,7 @@ fn session(logs: &Path) -> io::Result<File> {
 
 impl Pending {
     pub(super) fn new(logs: &Path, deferred: Vec<u8>, original: File) -> io::Result<Self> {
-        let system = Path::new(env!("CARGO_MANIFEST_DIR"))
+        let system = crate::platforms::runtime::root()
             .join("target/m05-aosp-profile")
             .join(SYSTEM);
         Self::bind(logs, &system, PINS, deferred, original)
@@ -787,7 +787,7 @@ fn framework_status(
     cache: &File,
     recovery_code: Option<&visual_request::InstalledCode>,
 ) -> io::Result<FrameworkCache> {
-    let profiles = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/m05-aosp-profile");
+    let profiles = crate::platforms::runtime::root().join("target/m05-aosp-profile");
     let product = directory(&profiles.join(PRODUCT))?;
     let (_, file) = apk(&product, "system/framework/framework-res.apk")?;
     let modified = file.metadata()?.modified()?;

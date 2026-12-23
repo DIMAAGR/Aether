@@ -85,7 +85,7 @@ impl Lease {
         let mut command = crate::platforms::process::sealed(std::env::current_exe()?);
         command
             .env_clear()
-            .current_dir(env!("CARGO_MANIFEST_DIR"))
+            .current_dir(crate::platforms::runtime::root())
             .args(["__hosted", "installd"])
             .stdin(Stdio::null());
         process::inherit_adapter_endpoint(&mut command, channel);

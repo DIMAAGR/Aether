@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds the macOS installer package from the release binaries of this checkout.
+# Builds the macOS installer package and disk image from the release binaries of this checkout.
 #
 # usage: package.sh OUTPUT_DIRECTORY
 #   AETHER_SIGN_APP      "Developer ID Application" identity. Ad hoc when absent
@@ -16,8 +16,11 @@ output=${1:?output directory}
 install="/Applications/Aether"
 cli="$install/Aether Installer.app/Contents/Helpers/aether"
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' "$root/Cargo.toml" | head -1)
-test -x "$root/target/release/aether"
-built=$("$root/target/release/aether" --version)
+binary=${AETHER_BUILD_CLI:-$root/target/release/aether}
+test -x "$binary"
+: "${AETHER_RUNTIME_ARCHIVE:?missing offline QuickCore archive}"
+: "${AETHER_WINDOW:?missing aether-window from this build}"
+built=$("$binary" --version)
 if [ "$built" != "aether ${version%%+*} (build ${version#*+})" ]; then
     echo "target/release/aether is '$built', not $version: build it first" >&2
     exit 1
@@ -34,13 +37,7 @@ if [ "$release" = 1 ]; then
         echo "a release needs both Developer ID identities and the notary profile, or AETHER_UNSIGNED=1" >&2
         exit 1
     fi
-    # The runtime still opens Android files by the path of the checkout that
-    # built it (AET-184). On another Mac no app would start.
-    if LC_ALL=C grep -aqF "$root/target" "$root/target/release/aether" ||
-       LC_ALL=C grep -aqF "$root" "$root/target/release/aether"; then
-        echo "the CLI depends on the checkout $root: not a release" >&2
-        exit 1
-    fi
+    "$here/portable.sh" "$binary"
 fi
 
 mkdir -p "$output"
@@ -52,15 +49,22 @@ apps="$work/root$install"
 mkdir -p "$apps"
 python3 "$root/tools/installer/bundle.py" --installed-cli "$cli" "$apps/Aether Installer.app"
 mkdir "$apps/Aether Installer.app/Contents/Helpers"
-cp "$root/target/release/aether" "$apps/Aether Installer.app/Contents/Helpers/aether"
+cp "$binary" "$apps/Aether Installer.app/Contents/Helpers/aether"
+runtime="$apps/Aether Installer.app/Contents/Resources/Runtime"
+python3 "$here/runtime.py" restore "$AETHER_RUNTIME_ARCHIVE" "$runtime" "$AETHER_WINDOW"
 cp "$root/LICENSE" "$root/NOTICE" "$root/THIRD_PARTY_NOTICES.md" "$apps/Aether Installer.app/Contents/Resources/"
 "$root/interfaces/settings/bundle.sh" >/dev/null
 ditto "$root/target/settings.noindex/Aether Settings.app" "$apps/Aether Settings.app"
 plutil -replace AetherCLI -string "$cli" "$apps/Aether Settings.app/Contents/Info.plist"
 plutil -remove AetherSeparateBuild "$apps/Aether Settings.app/Contents/Info.plist" 2>/dev/null || true
 
+"$root/interfaces/studio/bundle.sh" >/dev/null
+ditto "$root/target/studio/Aether Studio.app" "$apps/Aether Studio.app"
+cargo build --release --locked --manifest-path "$root/tests/support/dashboard/Cargo.toml" --target-dir "$root/target"
+cp "$root/target/release/aether-dashboard" "$apps/aether-dashboard"
+
 # The installed files belong to root and every user runs them.
-chmod -R u+rwX,go+rX,go-w "$apps"
+chmod -R go+rX,go-w "$apps"
 
 identity=${AETHER_SIGN_APP:--}
 stamp=--timestamp
@@ -71,6 +75,9 @@ sign --identifier dev.aether.cli --entitlements "$here/entitlements.plist" \
     "$apps/Aether Installer.app/Contents/Helpers/aether"
 sign "$apps/Aether Installer.app"
 sign "$apps/Aether Settings.app"
+sign "$apps/Aether Studio.app"
+sign --identifier dev.aether.dashboard "$apps/aether-dashboard"
+codesign --verify --strict "$apps/aether-dashboard"
 for app in "$apps"/*.app; do codesign --verify --deep --strict "$app"; done
 
 # Fixed places: an app moved by the user must not receive the update instead.
@@ -85,11 +92,41 @@ package="$output/Aether-${version%%+*}-${version#*+}.pkg"
 set -- --distribution "$work/distribution.xml" --package-path "$work"
 if [ -n "${AETHER_SIGN_PACKAGE:-}" ]; then set -- "$@" --sign "$AETHER_SIGN_PACKAGE" --timestamp; fi
 productbuild "$@" "$work/final.pkg" >/dev/null
-if [ -n "${AETHER_NOTARY:-}" ]; then
-    xcrun notarytool submit "$work/final.pkg" --keychain-profile "$AETHER_NOTARY" \
+notarize() {
+    xcrun notarytool submit "$1" --keychain-profile "$AETHER_NOTARY" \
         ${AETHER_NOTARY_KEYCHAIN:+--keychain "$AETHER_NOTARY_KEYCHAIN"} --wait
-    xcrun stapler staple "$work/final.pkg"
+    xcrun stapler staple "$1"
+    xcrun stapler validate "$1"
+}
+if [ -n "${AETHER_NOTARY:-}" ]; then
+    notarize "$work/final.pkg"
     spctl --assess --type install --verbose "$work/final.pkg"
 fi
 mv "$work/final.pkg" "$package"
-shasum -a 256 "$package"
+pkgutil --expand-full "$package" "$work/expanded"
+payload="$work/expanded/aether.pkg/Payload$install"
+for app in "Aether Installer" "Aether Settings" "Aether Studio"; do
+    codesign --verify --deep --strict "$payload/$app.app"
+done
+codesign --verify --strict "$payload/aether-dashboard"
+test -x "$work/expanded/aether.pkg/Payload$cli"
+test -x "$payload/Aether Installer.app/Contents/Resources/Runtime/host/java/bin/java"
+test -x "$payload/Aether Installer.app/Contents/Resources/Runtime/host/aether-window"
+mkdir "$work/image"
+ln "$package" "$work/image/${package##*/}"
+image="${package%.pkg}-arm64.dmg"
+# Build without mounting a temporary writable disk or needing Disk Arbitration.
+hdiutil makehybrid -hfs -hfs-volume-name "Aether ${version%%+*} (${version#*+})" \
+    -o "$work/source.dmg" "$work/image"
+hdiutil convert "$work/source.dmg" -format UDZO -o "$work/Aether.dmg"
+if [ "$identity" != - ]; then
+    codesign --timestamp --sign "$identity" "$work/Aether.dmg"
+    codesign --verify --strict "$work/Aether.dmg"
+fi
+if [ -n "${AETHER_NOTARY:-}" ]; then
+    notarize "$work/Aether.dmg"
+    spctl --assess --type open --context context:primary-signature --verbose "$work/Aether.dmg"
+fi
+hdiutil verify "$work/Aether.dmg"
+mv "$work/Aether.dmg" "$image"
+(cd "$output" && shasum -a 256 "${image##*/}" "${package##*/}" > SHA256SUMS && shasum -a 256 -c SHA256SUMS)

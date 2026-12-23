@@ -1562,3 +1562,20 @@ Consequências: uma futura exportação do container precisa excluir o registro 
 **Consequências.** `sandbox_extension_issue_file` e `sandbox_extension_consume` não são API pública. O mesmo vale para a linguagem do perfil ([ADR 079](#adr-079--confinamento-do-worker-hospedado-antes-de-apks-de-terceiros)). As pastas privadas de outros apps são negadas depois da regra e continuam fechadas. Testado: sem token, token alterado, token de outra pasta e tentativa de emissão pelo próprio app.
 
 **Revisão.** Rever se uma versão do macOS recusar a extensão. Nesse caso o acesso volta a valer na abertura seguinte, sem enganar o app.
+
+## ADR 103 — Base de execução embutida no instalador
+
+**Estado: proposta em 23/12/2026, aguarda revisão do mantenedor.** Origem na [AET-184](../../tasks/184-instalador-publico.md).
+
+**Necessidade.** O runtime usa artefatos Android e ferramentas do SDK que só existem na máquina de desenvolvimento. O pacote precisa abrir apps sem eles.
+
+**Decisão proposta.** O build de distribuição (`bundled-runtime`) lê a base em `Contents/Resources/Runtime`, ao lado da CLI, e guarda as sessões na pasta do usuário. A base é um arquivo fixado por digest, restaurado pelo empacotador. O caminho não pode ser trocado por variável de ambiente. O build de desenvolvimento não muda.
+
+| Alternativa | Motivo |
+| --- | --- |
+| Baixar a base na primeira abertura | Exige rede, hospedagem e outra verificação no Mac do usuário |
+| Pedir o Android SDK | O usuário instalaria gigabytes para abrir um app |
+
+**Consequências.** O DMG tem cerca de 528 MB. Um arquivo novo lido pelo runtime precisa entrar na base, e a falta só aparece ao abrir um app pelo pacote. A distribuição pública depende da conferência de licença por insumo.
+
+**Revisão.** Rever se algum insumo não puder ser redistribuído ou se a atualização completa pesar demais.

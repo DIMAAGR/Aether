@@ -44,10 +44,14 @@ pub(super) fn acquire(
     if !requested(&socket)? {
         return Ok(None);
     }
+    #[cfg(feature = "bundled-runtime")]
+    let angle = runtime_root().join("host/angle").canonicalize()?;
+    #[cfg(not(feature = "bundled-runtime"))]
     let sdk = std::env::var_os("ANDROID_HOME")
         .map(std::path::PathBuf::from)
         .or_else(|| std::env::home_dir().map(|home| home.join("Library/Android/sdk")))
         .ok_or(io::ErrorKind::NotFound)?;
+    #[cfg(not(feature = "bundled-runtime"))]
     let angle = sdk.join("emulator/lib64/gles_angle").canonicalize()?;
     for (name, hash) in LIBRARIES {
         let path = angle.join(name);
@@ -65,7 +69,7 @@ pub(super) fn acquire(
         private_files::same_version(&before, &path.symlink_metadata()?)?;
     }
     let mut command = crate::platforms::process::sealed(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("essentials/graphics/angle_display"),
+        crate::platforms::runtime::root().join("essentials/graphics/angle_display"),
     );
     command.env_clear().current_dir(angle).stdin(Stdio::null());
     process::inherit_adapter_endpoint(&mut command, socket);

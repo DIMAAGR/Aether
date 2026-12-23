@@ -1,1 +1,3 @@
-**This package is not signed with an Apple Developer ID.** macOS blocks it the first time. Check the file against `SHA256SUMS`, try to open it once, then go to System Settings, Privacy & Security, and choose Open Anyway. Do this only for a file you downloaded from this page.
+**Aether for Apple silicon.** This build has no Apple Developer ID signature or notarization. macOS may block it. Verify the download against SHA256SUMS before opening it.
+
+Open the DMG and run the PKG inside, or download the same PKG separately. The installer places Aether Installer, Settings, Studio and the terminal dashboard in /Applications/Aether. Studio requires macOS 14 or later. The developer tools use an Aether checkout.

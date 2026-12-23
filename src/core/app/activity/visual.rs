@@ -17,6 +17,8 @@ mod binding_check;
 mod external;
 pub use external::bind_installed_worker;
 mod container;
+#[cfg(feature = "bundled-runtime")]
+pub(super) use container::sessions;
 pub use container::{
     InstallPreview, container_states, has_app, install_confirmed, list_containers, preview_install,
     uninstall,

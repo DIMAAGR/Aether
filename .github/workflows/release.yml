@@ -1,62 +1,103 @@
 name: macOS release
 
-# A tag vX.Y.Z builds the installer and opens a draft release. With the
-# Developer ID secrets the package is signed and notarized. Without them it goes
-# out unsigned, and the release notes say so. Run by hand, it only builds an
-# unsigned package to check the script.
+# A new version in Cargo.toml, or its tag, builds the installer, installs it on
+# the runner and opens a draft. Only a person publishes it. Nothing is built
+# while the repository variable AETHER_RELEASE is not "on". Run by hand, it
+# checks the package and leaves no release.
 on:
   push:
+    branches: [main]
+    paths: ['Cargo.toml']
     tags: ['v*']
   workflow_dispatch:
 
 permissions:
   contents: read
 
-concurrency:
-  group: release-${{ github.ref }}
-  cancel-in-progress: false
-
 jobs:
-  package:
-    runs-on: macos-15
-    timeout-minutes: 60
+  plan:
+    if: github.event_name == 'workflow_dispatch' || (github.repository == 'DIMAAGR/Aether' && !github.event.deleted)
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
+          fetch-depth: 0
           persist-credentials: false
-      - run: rustup toolchain install stable --profile minimal
-      - run: cargo build --release --locked --features keystore
-      - run: tools/release/package.sh dist
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: unsigned-package
-          path: dist/*.pkg
+      - run: python3 -m unittest discover -s tools/release
+      - id: version
+        if: github.event_name == 'push'
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: python3 tools/release/plan.py >> "$GITHUB_OUTPUT"
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v') && github.repository == 'DIMAAGR/Aether'
-    needs: package
+    needs: plan
+    if: github.event_name == 'workflow_dispatch' || (needs.plan.outputs.tag != '' && vars.AETHER_RELEASE == 'on')
+    concurrency:
+      group: release-${{ needs.plan.outputs.tag }}
+      cancel-in-progress: false
+    environment: release
     runs-on: macos-15
     timeout-minutes: 90
-    environment: release
     permissions:
       contents: write
+    env:
+      TAG: ${{ needs.plan.outputs.tag }}
+      AETHER_RUNTIME_ARCHIVE: ${{ github.workspace }}/target/release-inputs/runtime.zip
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: The tag has the version of Cargo.toml
-        run: test "$GITHUB_REF_NAME" = "v$(sed -n 's/^version = "\([^+"]*\).*/\1/p' Cargo.toml | head -1)"
-      - run: rustup toolchain install stable --profile minimal
-      - run: cargo build --release --locked --features keystore
+          fetch-depth: 0
+      - name: Check release identity
+        id: existing
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if git show-ref --verify --quiet "refs/tags/$TAG"; then
+            test "$(git rev-parse "refs/tags/$TAG^{commit}")" = "$GITHUB_SHA"
+            if gh release view "$TAG" >/dev/null 2>&1; then
+              echo "found=true" >> "$GITHUB_OUTPUT"
+            fi
+          fi
+      - if: steps.existing.outputs.found != 'true'
+        run: rustup toolchain install stable --profile minimal
+      - if: steps.existing.outputs.found != 'true'
+        name: Prepare pinned offline runtime and release CLI
+        env:
+          BASE: ${{ secrets.AETHER_RUNTIME_URL }}
+          COUNTER: ${{ secrets.AETHER_COUNTER_URL }}
+        run: |
+          set -euo pipefail
+          : "${BASE:?missing AETHER_RUNTIME_URL}" "${COUNTER:?missing AETHER_COUNTER_URL}"
+          mkdir -p "$(dirname "$AETHER_RUNTIME_ARCHIVE")"
+          curl --proto '=https' -fsSL --retry 3 "$BASE" -o "$AETHER_RUNTIME_ARCHIVE"
+          curl --proto '=https' -fsSL --retry 3 "$COUNTER" -o "$RUNNER_TEMP/counter.apk"
+          cargo build --release --locked --features bundled-runtime --message-format=json-render-diagnostics > "$RUNNER_TEMP/build.jsonl"
+          window=$(jq -r 'select(.reason=="build-script-executed" and (.linked_libs | index("static=aether_keys"))) | .out_dir' "$RUNNER_TEMP/build.jsonl")/aether-window
+          test -x "$window"
+          echo "AETHER_WINDOW=$window" >> "$GITHUB_ENV"
       - name: Choose the signature
+        if: steps.existing.outputs.found != 'true'
         id: signing
         env:
           CERTIFICATES: ${{ secrets.MACOS_CERTIFICATES_P12 }}
           NOTARY_KEY: ${{ secrets.NOTARY_KEY_P8 }}
+          PASSWORD: ${{ secrets.MACOS_CERTIFICATES_PASSWORD }}
+          KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          ISSUER: ${{ secrets.NOTARY_ISSUER_ID }}
         run: |
-          if [ -n "$CERTIFICATES" ] && [ -n "$NOTARY_KEY" ]; then signed=true
-          elif [ -z "$CERTIFICATES" ] && [ -z "$NOTARY_KEY" ]; then signed=false
-          else echo "only part of the signing secrets is set" >&2; exit 1; fi
+          signed=false
+          if [[ -n "$CERTIFICATES$NOTARY_KEY$PASSWORD$KEY_ID$ISSUER" ]]; then
+            if [[ -z "$CERTIFICATES" || -z "$NOTARY_KEY" || -z "$PASSWORD" || -z "$KEY_ID" || -z "$ISSUER" ]]; then
+              echo "Incomplete Developer ID configuration" >&2
+              exit 1
+            fi
+            signed=true
+          fi
           echo "signed=$signed" >> "$GITHUB_OUTPUT"
       - name: Import the Developer ID certificates
         if: steps.signing.outputs.signed == 'true'
@@ -98,16 +139,22 @@ jobs:
           AETHER_SIGN_PACKAGE: Developer ID Installer
           AETHER_NOTARY: aether-release
           AETHER_NOTARY_KEYCHAIN: ${{ runner.temp }}/release.keychain-db
-      - name: Open the draft release
+      - name: Install from DMG and require a frame on first launch and reopen
+        if: steps.existing.outputs.found != 'true'
+        run: tools/release/verify_install.sh dist/*.dmg "$RUNNER_TEMP/counter.apk"
+      - name: Open a draft of the verified release
+        if: github.event_name == 'push' && steps.existing.outputs.found != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           SIGNED: ${{ steps.signing.outputs.signed }}
         run: |
           set -euo pipefail
-          notes=()
-          if [ "$SIGNED" = false ]; then notes=(--prerelease --notes-file tools/release/unsigned.md); fi
-          (cd dist && shasum -a 256 *.pkg > SHA256SUMS)
-          gh release create "$GITHUB_REF_NAME" dist/*.pkg dist/SHA256SUMS --draft --verify-tag \
-            --title "Aether $GITHUB_REF_NAME" --generate-notes ${notes[@]+"${notes[@]}"}
+          args=(--draft --target "$GITHUB_SHA" --title "Aether $TAG" --generate-notes)
+          if [ "$SIGNED" = false ]; then
+            args+=(--notes-file tools/release/unsigned.md)
+          fi
+          gh release create "$TAG" dist/*.dmg dist/*.pkg dist/SHA256SUMS "${args[@]}"
       - if: always() && steps.signing.outputs.signed == 'true'
-        run: security delete-keychain "$RUNNER_TEMP/release.keychain-db" || true
+        run: |
+          rm -f "$RUNNER_TEMP/certificates.p12" "$RUNNER_TEMP/notary.p8"
+          security delete-keychain "$RUNNER_TEMP/release.keychain-db" || true

@@ -232,8 +232,14 @@ impl Direct {
         let profile = Service::profile("servicemanager").ok_or(io::ErrorKind::InvalidInput)?;
         let mut command = Service::command(&profile, None, logs, manager)?;
         Service::manager_endpoints(&mut command, reader, address, properties);
-        let confinement = app_worker::hosted_base(Path::new(env!("CARGO_MANIFEST_DIR")), logs)?;
+        let confinement = app_worker::hosted_base(crate::platforms::runtime::root(), logs)?;
         command
+            // env_clear removes the Darwin temporary directory hint. Use the
+            // same canonical directory the Core resolved for this profile.
+            .env(
+                "TMPDIR",
+                crate::platforms::memory::file::temporary_directory()?,
+            )
             .env(app_worker::CONFINEMENT, confinement.text())
             .stdin(Stdio::null());
 

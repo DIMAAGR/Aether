@@ -104,7 +104,7 @@ impl Supervisor {
             .checked_add(1)
             .ok_or(io::ErrorKind::InvalidData)?;
         let name = format!("artd-{}", self.generation);
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let root = crate::platforms::runtime::root();
         let framework = PROFILE
             .lines()
             .find_map(|line| line.strip_prefix("--framework-assets "))
@@ -131,6 +131,12 @@ impl Supervisor {
             .env("AETHER_TEST_ARTD_DATA", self.store.join("data"))
             .env("AETHER_TEST_TETHERING_APEX", "1")
             .env("AETHER_TEST_ROLE_APEX", self.logs.join("role-apex.tsv"))
+            // env_clear removes the Darwin temporary directory hint. Use the
+            // same canonical directory the Core resolved for this profile.
+            .env(
+                "TMPDIR",
+                crate::platforms::memory::file::temporary_directory()?,
+            )
             .env(super::super::app_worker::CONFINEMENT, profile.text())
             .stdin(Stdio::piped())
             .stdout(log(&self.logs, &format!("{name}.stdout"))?)

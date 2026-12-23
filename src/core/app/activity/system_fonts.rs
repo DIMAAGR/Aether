@@ -17,7 +17,7 @@ const SIZE: u64 = 554_962;
 
 /// A read-only memory object with the map, and its exact size.
 pub(super) fn map() -> io::Result<(Arc<File>, u64)> {
-    let store = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/store/sha256");
+    let store = crate::platforms::runtime::root().join("target/store/sha256");
     let path = store.join(&DIGEST[..2]).join(DIGEST);
     share(&path, DIGEST, SIZE)
         .map_err(|error| io::Error::new(error.kind(), format!("system font map: {error}")))

@@ -168,7 +168,7 @@ impl Plan {
     ) -> io::Result<Self> {
         let app = AdmittedApp::from_digest(digest).ok_or(io::ErrorKind::InvalidInput)?;
         let mut input =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("essentials/framework/direct/client");
+            crate::platforms::runtime::root().join("essentials/framework/direct/client");
         let step = match phase {
             Phase::Install => {
                 input = client
@@ -196,7 +196,7 @@ impl Plan {
         endpoint: UnixStream,
         control: UnixStream,
     ) -> io::Result<Client> {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let root = crate::platforms::runtime::root();
         let direct = self.step != Step::Install;
         let (signer, component) = catalog::Entry::pins(self.app)?;
         let framework = PROFILE

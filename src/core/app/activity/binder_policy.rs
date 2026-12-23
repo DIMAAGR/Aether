@@ -58,7 +58,7 @@ impl Running {
 }
 
 fn policy_command() -> Command {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let root = crate::platforms::runtime::root();
     let source = root.join("essentials/android/uapi/source");
     let mut command = crate::platforms::process::sealed(source.join("check-policy"));
     command

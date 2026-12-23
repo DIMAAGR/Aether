@@ -5,7 +5,7 @@ use std::{fmt::Write, path::Path, process::ExitCode};
 
 const DEVICE_DIR: &str = "/data/local/tmp/aether-diff";
 fn root() -> &'static Path {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
+    aether::activity::runtime_root()
 }
 fn sha256(bytes: &[u8]) -> String {
     digest_hex(&Sha256::digest(bytes))

@@ -122,6 +122,14 @@ fn managed(home: &Path, leaf: &[u8], create: bool) -> io::Result<File> {
     Ok(parent)
 }
 
+#[cfg(feature = "bundled-runtime")]
+pub(in crate::core::app::activity) fn sessions() -> io::Result<PathBuf> {
+    let dir = managed(&home()?, b"Sessions", true)?;
+    Ok(PathBuf::from(std::ffi::OsString::from_vec(files::path_of(
+        &dir,
+    )?)))
+}
+
 fn folder(name: &str) -> String {
     format!("{name}.aet")
 }

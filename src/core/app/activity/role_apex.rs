@@ -185,7 +185,7 @@ fn inventory() -> (String, String) {
     (tsv, xml)
 }
 pub(super) fn stage(logs: &Path) -> io::Result<app_snapshot::Projection> {
-    let checkout = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let checkout = crate::platforms::runtime::root();
     let root = File::open(checkout)?;
     let mut lines = LOCK.lines();
     let identities = lines.next().ok_or(BAD)?;
@@ -193,7 +193,11 @@ pub(super) fn stage(logs: &Path) -> io::Result<app_snapshot::Projection> {
     let check = || -> io::Result<()> {
         pinned(
             &root,
-            "/tests/fixtures/aosp-profile/apex-tools/identities.tsv",
+            if cfg!(feature = "bundled-runtime") {
+                "/config/identities.tsv"
+            } else {
+                "/tests/fixtures/aosp-profile/apex-tools/identities.tsv"
+            },
             identities,
         )?;
         pinned(

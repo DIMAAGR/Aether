@@ -78,7 +78,7 @@ impl Plan {
         decisions: visual_request::Decisions,
         trace: bool,
     ) -> io::Result<Self> {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let root = crate::platforms::runtime::root();
         let option = |prefix: &str| {
             PROFILE
                 .lines()

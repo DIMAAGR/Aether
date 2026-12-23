@@ -79,9 +79,15 @@ pub(crate) fn run(#[cfg(feature = "keystore")] entry: std::io::Result<i64>) -> E
         Some(RUNNER_MODE) => call::run_as_runner(&args[1..]),
         Some("dashboard" | "task") => {
             use std::os::unix::process::CommandExt;
-            let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-            let error = std::process::Command::new(root.join("target/release/aether-dashboard"))
-                .current_dir(root)
+            #[cfg(feature = "bundled-runtime")]
+            let dashboard = std::path::PathBuf::from("/Applications/Aether/aether-dashboard");
+            #[cfg(not(feature = "bundled-runtime"))]
+            let dashboard = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("target/release/aether-dashboard");
+            let mut command = std::process::Command::new(dashboard);
+            #[cfg(not(feature = "bundled-runtime"))]
+            command.current_dir(env!("CARGO_MANIFEST_DIR"));
+            let error = command
                 .env("AETHER_CLI_VERSION", env!("CARGO_PKG_VERSION"))
                 .args(&args)
                 .exec();
@@ -90,6 +96,9 @@ pub(crate) fn run(#[cfg(feature = "keystore")] entry: std::io::Result<i64>) -> E
             );
             4
         }
+        #[cfg(feature = "bundled-runtime")]
+        Some("test") => usage_error("aether test requer a versão de desenvolvimento"),
+        #[cfg(not(feature = "bundled-runtime"))]
         Some("test") => {
             use std::os::unix::process::CommandExt;
             // Match the development runner to the checkout that built this binary.
@@ -489,7 +498,13 @@ fn parse_launch(mut args: &[String]) -> Option<Launch<'_>> {
         target: target?,
         hold,
         logging: mode,
-        regime: regime.unwrap_or_default(),
+        regime: regime.unwrap_or_else(|| {
+            if cfg!(feature = "bundled-runtime") {
+                Regime::QuickCore
+            } else {
+                Regime::default()
+            }
+        }),
         bench,
         repeat,
         environment,
@@ -562,13 +577,16 @@ fn launch_logging_is_opt_in() {
 
 #[cfg(all(test, feature = "keystore"))]
 #[test]
-fn regime_is_explicit_and_defaults_to_the_reference() {
+fn regime_is_explicit_and_defaults_to_the_build_profile() {
     use aether::activity::Regime;
     let regime = |s: &str| {
         parse_launch(&s.split_whitespace().map(String::from).collect::<Vec<_>>())
             .map(|run| run.regime)
     };
+    #[cfg(not(feature = "bundled-runtime"))]
     assert_eq!(regime("counter"), Some(Regime::SystemServer));
+    #[cfg(feature = "bundled-runtime")]
+    assert_eq!(regime("counter"), Some(Regime::QuickCore));
     assert_eq!(
         regime("counter --regime quickcore"),
         Some(Regime::QuickCore)

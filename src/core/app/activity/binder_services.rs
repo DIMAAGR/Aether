@@ -58,7 +58,7 @@ impl Service {
         };
 
         command
-            .current_dir(env!("CARGO_MANIFEST_DIR"))
+            .current_dir(crate::platforms::runtime::root())
             .arg("__hosted");
         if let Some(parent) = parent {
             for (key, value) in parent.get_envs() {
@@ -86,7 +86,7 @@ impl Service {
                 command
                     .env(
                         "AETHER_TEST_PROJECTED_APEX",
-                        Path::new(env!("CARGO_MANIFEST_DIR")).join(archive),
+                        crate::platforms::runtime::root().join(archive),
                     )
                     .env("AETHER_TEST_ROLE_APEX", logs.join("role-apex.tsv"))
                     .env(

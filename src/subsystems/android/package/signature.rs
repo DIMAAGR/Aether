@@ -89,10 +89,14 @@ impl Drop for VerifierDirectory {
 
 fn verifier() -> io::Result<(VerifierDirectory, Command)> {
     const MAX_JAR: u64 = 32 << 20;
+    #[cfg(feature = "bundled-runtime")]
+    let jar = crate::platforms::runtime::root().join("host/apksigner.jar");
+    #[cfg(not(feature = "bundled-runtime"))]
     let sdk = std::env::var_os("ANDROID_HOME")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Library/Android/sdk")))
         .ok_or_else(|| io::Error::other("Android SDK ausente"))?;
+    #[cfg(not(feature = "bundled-runtime"))]
     let jar = sdk.join("build-tools/36.1.0/lib/apksigner.jar");
     if !jar.is_absolute() {
         return Err(io::Error::other(
@@ -103,8 +107,17 @@ fn verifier() -> io::Result<(VerifierDirectory, Command)> {
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
         .open(jar)
-        .map_err(|error| io::Error::new(error.kind(),
-            format!("não foi possível abrir apksigner.jar do Android SDK Build-Tools 36.1.0 ({error}). Confira ANDROID_HOME")))?;
+        .map_err(|error| {
+            let origin = if cfg!(feature = "bundled-runtime") {
+                "da instalação do Aether. Reinstale o Aether"
+            } else {
+                "do Android SDK Build-Tools 36.1.0. Confira ANDROID_HOME"
+            };
+            io::Error::new(
+                error.kind(),
+                format!("não foi possível abrir ({error}) o apksigner.jar {origin}"),
+            )
+        })?;
     if !input.metadata()?.is_file() || input.metadata()?.len() > MAX_JAR {
         return Err(io::Error::other("apksig fora do perfil de arquivo regular"));
     }
@@ -130,7 +143,11 @@ fn verifier() -> io::Result<(VerifierDirectory, Command)> {
         include_bytes!("../../../interfaces/cli/inspect/VerifyApk.java"),
         false,
     )?;
-    let mut command = crate::platforms::process::sealed("/usr/bin/java");
+    #[cfg(feature = "bundled-runtime")]
+    let java = crate::platforms::runtime::root().join("host/java/bin/java");
+    #[cfg(not(feature = "bundled-runtime"))]
+    let java = "/usr/bin/java";
+    let mut command = crate::platforms::process::sealed(java);
     command.env_clear().current_dir(&scratch.0).args([
         "-Xmx768m",
         "--class-path",

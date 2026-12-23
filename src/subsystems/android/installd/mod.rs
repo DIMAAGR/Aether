@@ -30,10 +30,14 @@ use std::{
 use std::{io::Read, os::fd::AsFd};
 
 #[cfg(feature = "keystore")]
-pub(crate) const SESSION_CONTEXTS: &str = concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/tests/fixtures/installd/plat_seapp_contexts"
-);
+pub(crate) fn session_contexts() -> std::path::PathBuf {
+    let file = if cfg!(feature = "bundled-runtime") {
+        "config/plat_seapp_contexts"
+    } else {
+        "tests/fixtures/installd/plat_seapp_contexts"
+    };
+    crate::platforms::runtime::root().join(file)
+}
 
 pub(crate) fn verify_contexts(bytes: &[u8]) -> io::Result<()> {
     if crate::shared::algorithms::digest::sha256_hex(bytes)

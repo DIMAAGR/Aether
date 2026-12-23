@@ -99,7 +99,7 @@ impl Domain {
         roles.extend(["shell", "netd", "vold", "installd"].map(String::from));
         let mut command = crate::platforms::process::sealed(std::env::current_exe()?);
         command
-            .current_dir(env!("CARGO_MANIFEST_DIR"))
+            .current_dir(crate::platforms::runtime::root())
             .args(["__hosted", "binder-domain"]);
         for (key, value) in adapter.get_envs() {
             if let Some(value) = value {

@@ -3,7 +3,7 @@ use crate::{
     journal::*,
     palette::{Action, Palette},
     rows::CLOSED,
-    state::*,
+    state::{APPS, *},
 };
 use crossterm::event::*;
 use std::path::PathBuf;

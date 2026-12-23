@@ -82,8 +82,8 @@ impl Session {
                 command.arg(if self.reopen { "reopen" } else { "create" });
             }
             "installd" => {
-                let contexts = crate::android::installd::SESSION_CONTEXTS;
-                crate::android::installd::verify_contexts(&fs::read(contexts)?)?;
+                let contexts = crate::android::installd::session_contexts();
+                crate::android::installd::verify_contexts(&fs::read(&contexts)?)?;
                 private(private_files::open_directory(&self.volume()?, b"data")?)?;
                 command.arg(self.store.join("data")).arg(contexts);
                 if self.reopen {
@@ -138,7 +138,7 @@ pub(in super::super) fn internal_vold(
     let mut command = crate::platforms::process::sealed(std::env::current_exe()?);
     command
         .env_clear()
-        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .current_dir(crate::platforms::runtime::root())
         .args(["__hosted", "vold"])
         .stdin(Stdio::null());
     process::inherit_adapter_endpoint(&mut command, client);

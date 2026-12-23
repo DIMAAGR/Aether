@@ -1,6 +1,8 @@
 //! Development checkout only. The public command owns the profile and the
 //! one-shot environment admission. Existing Android workers still run in
 //! the differential backend until their transports move into the runtime.
+#[doc(hidden)]
+pub use crate::platforms::runtime::root as runtime_root;
 use crate::platforms::{private_files, process};
 use crate::shared::algorithms::digest::sha256_hex;
 use reuse::sha256_matches;
@@ -188,7 +190,7 @@ fn session_path(root: &Path) -> io::Result<(std::path::PathBuf, [u8; 16])> {
 
 /// Inputs that no test batch rotates: the framework, the ART and own probes.
 fn essentials() -> std::path::PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("essentials")
+    crate::platforms::runtime::root().join("essentials")
 }
 
 /// Installations of the laboratory, from before the container. No worker reads
@@ -197,8 +199,14 @@ fn laboratory() -> std::path::PathBuf {
     essentials().join("apps")
 }
 
+#[cfg(feature = "bundled-runtime")]
 fn workspace() -> io::Result<std::path::PathBuf> {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
+    visual::sessions()
+}
+
+#[cfg(not(feature = "bundled-runtime"))]
+fn workspace() -> io::Result<std::path::PathBuf> {
+    crate::platforms::runtime::root()
         .join("target/differential")
         .canonicalize()
 }
@@ -443,7 +451,15 @@ fn script_asset() -> (&'static Path, &'static [u8]) {
 
 fn window_asset() -> (&'static Path, &'static [u8]) {
     (
-        Path::new(concat!(env!("OUT_DIR"), "/aether-window")),
+        {
+            #[cfg(feature = "bundled-runtime")]
+            {
+                static WINDOW: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+                WINDOW.get_or_init(|| runtime_root().join("host/aether-window"))
+            }
+            #[cfg(not(feature = "bundled-runtime"))]
+            Path::new(concat!(env!("OUT_DIR"), "/aether-window"))
+        },
         include_bytes!(concat!(env!("OUT_DIR"), "/aether-window")).as_slice(),
     )
 }
@@ -461,7 +477,7 @@ fn session(
         Phase::Preview(Some(Window::Measure(r)), _) => Some(r),
         _ => None,
     };
-    let checkout = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let checkout = crate::platforms::runtime::root();
     let (logs, generation) = session_path(workspace)?;
     // Only the public visual launch uses the prebuilt host. The diagnostic
     // activity command retains its own instrumentation and negative cohort.

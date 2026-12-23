@@ -158,7 +158,7 @@ impl WorkerSpec<'_> {
             trace,
             storage,
         } = self;
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let root = crate::platforms::runtime::root();
         let option = |prefix: &str| {
             PROFILE
                 .lines()
@@ -216,6 +216,12 @@ impl WorkerSpec<'_> {
             .env("AETHER_TEST_PROBE_SEQUENCE", sequence.to_string())
             .env("AETHER_TEST_INSTALLED_HASH", app.digest())
             .env("AETHER_TEST_INSTALLED_PATH", guest)
+            // env_clear removes the Darwin temporary directory hint. Use the
+            // same canonical directory the Core resolved for this profile.
+            .env(
+                "TMPDIR",
+                crate::platforms::memory::file::temporary_directory()?,
+            )
             .env(CONFINEMENT, profile.text())
             .stdin(Stdio::piped())
             .stdout(log(logs, "activity-probe.stdout")?)
@@ -677,16 +683,15 @@ impl ReservedLaunch<'_> {
         let mut command = crate::platforms::process::sealed(std::env::current_exe()?);
         command
             .env_clear()
-            .current_dir(env!("CARGO_MANIFEST_DIR"))
+            .current_dir(crate::platforms::runtime::root())
             .args(["__hosted", "installd"])
             .stdin(Stdio::null());
         process::inherit_adapter_endpoint(&mut command, client);
         let fd = process::inherit_private_fd(&mut command, data.into());
-        command.arg(fd.to_string()).args([
-            crate::android::installd::SESSION_CONTEXTS,
-            "--reopen",
-            "--installed-receipt",
-        ]);
+        command
+            .arg(fd.to_string())
+            .arg(crate::android::installd::session_contexts())
+            .args(["--reopen", "--installed-receipt"]);
         process::inherit_adapter_endpoint(&mut command, self.receipt.issue()?);
         command.arg(launch.code.app().digest());
         launch.code.inherit_external_code(&mut command)?;

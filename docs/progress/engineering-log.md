@@ -95,7 +95,11 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-23 · [AET-184](../../tasks/184-instalador-publico.md#abertura-provada-a-partir-do-dmg--23122026) · The installer package opens apps, and a slow app keeps its session.** The PKG taken from the DMG opened and reopened apps under a new home, without an SDK or a checkout. The base lacked 12 files. The first opening also exposed a runtime defect: an app that did not answer for 5 seconds lost its session. Android only marks the window, cancels the gesture and lets the app recover, and so does Aether now. 1249 tests pass. The package is unsigned and nothing was published.
+
 **2026-12-23 · [AET-185](../../tasks/185-notificacoes-macos.md#recusa-do-macos-e-aviso-fixo--23122026) · Aether Settings shows when macOS blocks an app's notifications.** The launcher keeps the answer of macOS, and `aether list permissions` and the Settings show it beside the choice. A check of the launcher also found that an unanswered question of macOS held it open after the app closed. It now leaves within a second. 1247 tests pass.
+
+**2026-12-23 · [AET-184](../../tasks/184-instalador-publico.md#distribuição-0150119--23122026) · Build 119 packaging.** Six tests passed. The 525.5 MB DMG and 527.6 MB PKG passed checksum checks. The CLI from the expanded package verified and installed Counter under a temporary home without an external SDK. Launch stopped before the first frame when macOS denied the service manager's sandbox initialization. No release published.
 
 **2026-12-23 · [AET-188](../../tasks/188-armazenamento-compartilhado.md#permissão-pedida-pelo-app-e-pasta-sem-dono--23122026) · Access to all files reaches an open app, and a refused folder no longer ends it.** Fossify File Manager crashed when it created a folder without the access, because any change of a path without an owner ended the process. Such calls now return the errno of Android 15, compared over 27 paths. A request to the settings is answered when the user comes back to the window, and what was allowed there applies at once through a macOS sandbox extension. Studio and Settings have new icons. 1245 tests pass.
 

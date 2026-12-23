@@ -21,6 +21,8 @@ pub(crate) mod private_files;
 pub(crate) mod process;
 pub(crate) mod process_identity;
 #[cfg(feature = "keystore")]
+pub(crate) mod runtime;
+#[cfg(feature = "keystore")]
 pub(crate) mod session_control;
 pub(crate) mod signals;
 pub(crate) mod table_query;
