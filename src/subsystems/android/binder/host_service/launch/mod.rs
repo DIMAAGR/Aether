@@ -102,6 +102,7 @@ fn signal(input: &mut impl Read, expected: u8) -> io::Result<()> {
 }
 fn launch(
     pkg: &str,
+    version: i64,
     class: &str,
     cert: &[u8; 32],
     input: &mut impl Read,
@@ -125,7 +126,7 @@ fn launch(
         w
     };
     scalar(&transaction(169, signature())?, 1)?;
-    info::check(&transaction(11, resolve(0xc0000))?, pkg, class)?;
+    info::check(&transaction(11, resolve(0xc0000))?, pkg, version, class)?;
     println!("direct: signed component waiting for user");
     let start = Instant::now();
     signal(input, 1)?;
@@ -136,7 +137,7 @@ fn launch(
         "user 0 unlocked=true queries=1 waitNs={}",
         start.elapsed().as_nanos()
     );
-    info::check(&transaction(11, resolve(0))?, pkg, class)?;
+    info::check(&transaction(11, resolve(0))?, pkg, version, class)?;
     scalar(&transaction(169, signature())?, 1)?;
     let component = crate::android::admission::short_component(pkg, class);
     println!("PackageManager resolved {component} uid=10009");
@@ -145,7 +146,13 @@ fn launch(
     println!("ActivityManager accepted {component}");
     Ok(())
 }
-pub(crate) fn run(channel: UnixStream, pkg: &str, class: &str, cert: &[u8; 32]) -> io::Result<()> {
+pub(crate) fn run(
+    channel: UnixStream,
+    pkg: &str,
+    version: i64,
+    class: &str,
+    cert: &[u8; 32],
+) -> io::Result<()> {
     let client = HostService(HostClient::new(Domain::remote(
         channel,
         FixturePrincipal::Shell,
@@ -158,16 +165,23 @@ pub(crate) fn run(channel: UnixStream, pkg: &str, class: &str, cert: &[u8; 32]) 
     println!("direct: acquired package and activity");
     #[cfg(feature = "counter-audit")]
     let mut fault = fault::Fault::from_env()?;
-    launch(pkg, class, cert, &mut std::io::stdin().lock(), |code, w| {
-        #[cfg(feature = "counter-audit")]
-        let w = fault.apply(code, w)?;
-        let proxy = match code {
-            11 | 169 => &pm,
-            114 | 140 => &am,
-            _ => return Err(DENIED.into()),
-        };
-        call(&client, proxy, code, w)
-    })
+    launch(
+        pkg,
+        version,
+        class,
+        cert,
+        &mut std::io::stdin().lock(),
+        |code, w| {
+            #[cfg(feature = "counter-audit")]
+            let w = fault.apply(code, w)?;
+            let proxy = match code {
+                11 | 169 => &pm,
+                114 | 140 => &am,
+                _ => return Err(DENIED.into()),
+            };
+            call(&client, proxy, code, w)
+        },
+    )
 }
 
 #[cfg(test)]

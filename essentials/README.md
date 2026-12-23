@@ -15,7 +15,7 @@ Insumos locais que o Aether precisa para compilar, testar e abrir apps. Só este
 | `framework/` | DEX e bibliotecas de integração com o framework | `framework-probe` |
 | `probes/` | Fixtures e provas compiladas: `visual`, `managed`, `clock`, `socketpair`, `network-stats`, `graphics-*` | `visual-probes`, `managed-probes`, `aet-019` e os demais |
 | `properties/` | Áreas de propriedades do Android | `aet-030-storage` |
-| `references/` | Capturas de referência, inclusive do Binder, e o volume danificado do Counter (`counter-recovery`) | `references`, `binder-reference`, `broken-20261218-*` |
+| `references/` | Capturas de referência, inclusive do Binder, e o volume danificado do Counter (`counter-recovery`). `counter-packages` guarda os registros do PackageManager do Counter que os testes de comparação leem | `references`, `binder-reference`, `broken-20261218-*` |
 | `session-tools/` | Provas nativas da sessão | `aet-030` |
 | `volumes/` | Volume provisionado da suíte M05, com o mesmo nome | `m05-close-b` |
 

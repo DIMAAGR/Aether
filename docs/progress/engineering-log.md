@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-23 · [AET-149](../../tasks/149-confinamento-hospedado.md#matriz-de-encerramento-do-m07--23122026) · M07 closing battery, part one.** The M00 baseline passed with 1001 of 1001 conventional tests and all 78 cases compared with Android 15 as expected. It found that the build without the Core no longer compiled. The session matrix found a folder that a confined process could open, though not read, and a launch client that refused the Calculator under the original SystemServer. All are fixed, and 1249 tests pass. The cases that need a window wait for the Mac's screen to be unlocked.
+
 **2026-12-23 · [AET-184](../../tasks/184-instalador-publico.md#abertura-provada-a-partir-do-dmg--23122026) · The installer package opens apps, and a slow app keeps its session.** The PKG taken from the DMG opened and reopened apps under a new home, without an SDK or a checkout. The base lacked 12 files. The first opening also exposed a runtime defect: an app that did not answer for 5 seconds lost its session. Android only marks the window, cancels the gesture and lets the app recover, and so does Aether now. 1249 tests pass. The package is unsigned and nothing was published.
 
 **2026-12-23 · [AET-185](../../tasks/185-notificacoes-macos.md#recusa-do-macos-e-aviso-fixo--23122026) · Aether Settings shows when macOS blocks an app's notifications.** The launcher keeps the answer of macOS, and `aether list permissions` and the Settings show it beside the choice. A check of the launcher also found that an unanswered question of macOS held it open after the app closed. It now leaves within a second. 1247 tests pass.

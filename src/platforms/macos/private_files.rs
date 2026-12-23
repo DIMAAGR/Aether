@@ -365,7 +365,8 @@ fn directory_at(dir: &File, name: &CStr) -> io::Result<File> {
         unsafe { libc::openat(dir.as_raw_fd(), name.as_ptr(), flags) }
     };
     let mut fd = open(libc::O_RDONLY);
-    if fd < 0 && io::Error::last_os_error().raw_os_error() == Some(libc::EPERM) {
+    let searched = fd < 0 && io::Error::last_os_error().raw_os_error() == Some(libc::EPERM);
+    if searched {
         // A sandbox that lets this process go through and not list.
         fd = open(libc::O_SEARCH);
     }
@@ -373,7 +374,13 @@ fn directory_at(dir: &File, name: &CStr) -> io::Result<File> {
         return Err(io::Error::last_os_error());
     }
     // SAFETY: successful openat transferred sole ownership of fd.
-    Ok(unsafe { File::from_raw_fd(fd) })
+    let file = unsafe { File::from_raw_fd(fd) };
+    if searched {
+        // macOS lets any directory be opened this way. Only one whose metadata
+        // the sandbox grants is on the way to something allowed.
+        file.metadata()?;
+    }
+    Ok(file)
 }
 
 pub(crate) fn make_directory(dir: &File, name: &[u8]) -> io::Result<()> {

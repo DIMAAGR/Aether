@@ -145,7 +145,13 @@ pub fn launch_client(channel: UnixStream, digest: &str) -> io::Result<()> {
         *byte = u8::from_str_radix(&signer[2 * i..2 * i + 2], 16)
             .map_err(|_| io::ErrorKind::InvalidData)?;
     }
-    crate::android::binder::host_service::launch::run(channel, app.package(), component, &cert)
+    crate::android::binder::host_service::launch::run(
+        channel,
+        app.package(),
+        app.version(),
+        component,
+        &cert,
+    )
 }
 
 mod diagnostics;

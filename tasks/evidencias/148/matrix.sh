@@ -1,18 +1,23 @@
 #!/bin/sh
 # Pós-M06 batch matrix (builds 32 and 33). Each step runs once through evidence-run; failures
-# are recorded and independent steps continue. Session cases run serially.
+# are recorded and independent steps continue. ONLY="a b" repeats the named steps. Session cases run serially.
 cd /Users/italomatos/developer/miscelaneous/aether || exit 2
 E=$HOME/.local/share/aether-context-tools/bin/evidence-run
 OUT=${1:?usage: matrix.sh <tsv> <native-tag>}
 TAG=${2:?native tag}
-: > "$OUT"
+[ -n "$ONLY" ] || : > "$OUT"
 step() {
   name=$1; shift
+  case " ${ONLY:-$name} " in *" $name "*) ;; *) return 0;; esac
   line=$("$E" "$@" 2>&1 | sed -n 's/^Evidência completa: //p')
   rc=$(cat "$line/exit.txt")
   printf '%s\t%s\t%s\n' "$name" "$rc" "$line" >> "$OUT"
 }
 ACT="src/core/app/activity.rs src/core/app/activity/install_receipt.rs src/core/app/activity/artd.rs src/core/app/activity/binder_domain.rs src/core/app/activity/binder_grants.rs src/core/app/activity/binder_policy.rs src/core/app/activity/managed.rs src/core/app/activity/package_cache.rs src/core/app/activity/visual.rs src/core/app/activity/visual_request.rs src/core/app/activity/volume.rs src/core/app/activity/boot_files.rs src/core/app/activity/child_sample.rs tasks/evidencias/148/lease.rs"
+# What the snapshot tests compare: the Counter's own packages, from native-counter.
+export AETHER_LIST_REFERENCE=$PWD/essentials/references/counter-packages
+export AETHER_LIST_APK=$PWD/essentials/apps/installed-dev.aether.probes.counter/counter.apk
+export AETHER_RESTRICTIONS_APP=dev.aether.probes.counter
 # Local contracts
 step fmt-activity rustfmt --edition 2024 --check --config skip_children=true $ACT
 step fmt-all cargo fmt --all -- --check
@@ -49,7 +54,7 @@ step session-snapshot-build rustc --edition 2024 -D warnings tasks/evidencias/14
 step native-snapshot-build rustc --edition 2024 -D warnings tasks/evidencias/141/native_snapshot.rs -o target/native_snapshot32
 # Native client, then restore the default CLI
 step native-build cargo build --release --locked --features art-launch-client
-cp target/release/aether "target/release/aether-native-$TAG"
+case " ${ONLY:-native-build} " in *" native-build "*) cp target/release/aether "target/release/aether-native-$TAG" ;; esac
 step native-counter python3 -c 'import runpy,uuid,sys; m=runpy.run_path("tests/differential/m05_suite.py"); s=m["suite_store"]; case=m["Case"]("native-counter","Pós-M06","native-counter",lambda path:m["command"](path,sys.argv[1:])); sys.exit(m["run"]([[case]],s.destination(s.ROOT,"m06",uuid.uuid4().hex[:10])))' "target/release/aether-native-$TAG" run dev.aether.probes.counter -l --hold 1
 step keystore-build cargo build --release --locked --features keystore
 step version target/release/aether --version

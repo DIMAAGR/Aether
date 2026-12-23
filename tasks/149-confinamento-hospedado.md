@@ -234,3 +234,20 @@ Com a CLI morta por `SIGKILL`, uma sessão Híbrida ou SystemServer continuava i
 - **Causa.** Os serviços são filhos da CLI e o adaptador Python também. Eles se mantinham vivos uns aos outros pelos canais que compartilham.
 - **Correção.** O domínio Binder observa por `kqueue` o processo que o abriu e sai com ele. Sem domínio, os serviços, o app, o provedor gráfico e a janela terminam (`process::follow_parent`).
 - **Prova.** Nos dois regimes, 18 processos somem em 0,2 s depois do `SIGKILL`, e a abertura seguinte sai com 0. Teste `a_follower_leaves_with_a_killed_parent`.
+
+### Matriz de encerramento do M07 · 23/12/2026
+
+Build 0.15.0+119, macOS 27 ARM64, [matrix.sh](evidencias/148/matrix.sh). A M00 passou antes dela, com a suíte de comparação contra o Android 15 (`run-20261223-134458.KcGEk6Db`).
+
+| Grupo | Resultado |
+| --- | --- |
+| Formatação, compilação por variante, Clippy, testes locais, painel e cliente nativo | Aprovados. `lib-native` e `lib-keystore` falharam na primeira passada e foram aprovados na repetição |
+| Sessões com janela: `v6`, `lease`, `volume-off`, `isolation`, `isolation-pair`, `calculator` e `calc-*` | Bloqueadas. A tela do Mac estava bloqueada e a janela é revogada nesse estado |
+
+**O que a primeira passada encontrou**
+
+- **Pasta sem concessão podia ser aberta.** `confined_artd_denies_private_data_and_writes` falhou. Desde a AET-188, uma pasta que o sandbox não deixa ler era reaberta só para passagem, e o macOS aceita isso em qualquer pasta. O processo não conseguia listar, ler, criar nem consultar tamanho nela. A abertura agora exige que o sandbox conceda os metadados, como acontece no caminho até o armazenamento compartilhado. Os testes de confinamento e de armazenamento passaram.
+- **A Calculator não abria com o SystemServer original.** O cliente de abertura em Rust, padrão desde a AET-135, só aceitava versão 1 e recusava telas com nome alternativo (`activity-alias`). Ele confere agora a versão admitida e o nome da tela de destino. A sessão chegou ao primeiro quadro, e a tela bloqueada a encerrou (activity-7c971d95fe666c5bdd351eb3dc59ccc3). O QuickCore não usa esse cliente.
+- **Quatro testes de comparação sem entrada.** Faltava informar os registros do Counter. Eles ficam em `essentials/references/counter-packages`, e a matriz os informa.
+
+**Falta** repetir as sessões com janela, com a tela desbloqueada: `ONLY="v6 lease volume-off isolation isolation-pair calculator script-build calc-input calc-reopen calc-history calc-controls keystore-restore" sh tasks/evidencias/148/matrix.sh <tsv> m07`, e depois a bateria dos aplicativos do marco.

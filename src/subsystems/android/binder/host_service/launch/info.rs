@@ -1,5 +1,5 @@
 //! Android 15 r1 PackageItemInfo → ApplicationInfo → ComponentInfo → ActivityInfo.
-//! Only the signed, single-APK fixture profile. Reject unknown optional payloads
+//! Only an admitted single-APK app at its admitted version. Reject unknown optional payloads
 //! rather than recovering offsets from strings within an untrusted parcel.
 use super::*;
 
@@ -64,7 +64,7 @@ impl<'a> Info<'a> {
         self.words(2)?; // banner, showUserIcon
         self.expect(0) // not archived
     }
-    fn application(&mut self, pkg: &str) -> io::Result<()> {
+    fn application(&mut self, pkg: &str, version: i64) -> io::Result<()> {
         self.expect(0)?; // unsquashed object
         self.item(pkg, None)?;
         self.strings(4)?; // affinity, permission, process, class
@@ -92,8 +92,8 @@ impl<'a> Info<'a> {
             return Err(DENIED.into());
         }
         self.words(2)?; // min, target SDK
-        if self.0.i64()? != 1 || self.int()? != 1 {
-            return Err(DENIED.into());
+        if self.0.i64()? != version || self.int()? != 1 {
+            return Err(DENIED.into()); // another version, or disabled
         }
         self.words(2)?; // enabled setting, location
         self.strings(2)?; // manageSpaceActivityName, backup agent
@@ -113,9 +113,9 @@ impl<'a> Info<'a> {
         self.words(2)?; // locale and switching
         self.empty() // embedding certificates
     }
-    fn activity(&mut self, pkg: &str, class: &str) -> io::Result<()> {
+    fn activity(&mut self, pkg: &str, version: i64, class: &str) -> io::Result<()> {
         self.item(pkg, Some(class))?;
-        self.application(pkg)?;
+        self.application(pkg, version)?;
         self.strings(2)?; // process and split
         self.array()?; // attribution tags
         self.int()?;
@@ -124,9 +124,13 @@ impl<'a> Info<'a> {
         }
         self.words(3)?; // theme and launch modes
         self.strings(2)?; // permission, affinity
-        if self.string()?.is_some() {
+        // An activity-alias names the Activity it opens. ActivityStarter
+        // resolves it again, in the same package by the manifest's rules.
+        if let Some(target) = self.string()?
+            && !std::str::from_utf8(target).is_ok_and(crate::android::admission::class_name)
+        {
             return Err(DENIED.into());
-        } // no alias
+        }
         self.string()?; // launch token
         self.words(6)?; // flags through UI options
         self.string()?; // parent
@@ -145,11 +149,11 @@ impl<'a> Info<'a> {
     }
 }
 
-pub(super) fn check(bytes: &[u8], pkg: &str, class: &str) -> io::Result<()> {
+pub(super) fn check(bytes: &[u8], pkg: &str, version: i64, class: &str) -> io::Result<()> {
     let mut info = Info(Reader::new(bytes));
     info.expect(0)?; // readException
     info.expect(1)?; // non-null typed result
-    info.activity(pkg, class).inspect_err(|_| {
+    info.activity(pkg, version, class).inspect_err(|_| {
         eprintln!("ActivityInfo rejected at byte {}", info.0.position());
     })
 }
