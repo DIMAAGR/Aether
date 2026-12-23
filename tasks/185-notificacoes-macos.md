@@ -82,4 +82,6 @@ Um app que avisa algo ao usuário precisa aparecer na Central de Notificações 
 
 `canUseFullScreenIntent` também não era atendida, e o app pedia uma permissão que já tinha. Agora segue `USE_FULL_SCREEN_INTENT`, que o r1 concede na instalação. A tela cheia não abre sozinha: o r1 só faz isso com o aparelho bloqueado ou apagado.
 
+**Versão para a tela bloqueada, 23/12/2026.** O lembrete do Fossify Calendar chegava sem banner: a leitura parava na `publicVersion`, antes do canal. Agora ela é lida até o fim e descartada, só no primeiro nível. Uma dentro de outra não é lida, e o aviso sai sem alerta. Antes activity-8884cbc855f6b89f8c4f40a3d1095e48, depois activity-7f47a35c55d8b8a070c667aabcf8089a.
+
 **Limites:** Imagem, progresso e resposta digitada não aparecem. O som é o do macOS.

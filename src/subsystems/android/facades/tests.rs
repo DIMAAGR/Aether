@@ -1765,6 +1765,18 @@ fn own_sender(w: &mut Writer, offsets: &mut Vec<u64>, node: i64) {
 
 /// The timer of the Fossify Clock: icon, two senders, extras, one button.
 fn timer(w: &mut Writer, offsets: &mut Vec<u64>, flags: i32, channel: &str, text: &str) {
+    timer_with(w, offsets, flags, channel, text, 0);
+}
+
+/// `public` is how many versions for a locked screen lie one inside another.
+fn timer_with(
+    w: &mut Writer,
+    offsets: &mut Vec<u64>,
+    flags: i32,
+    channel: &str,
+    text: &str,
+    public: u8,
+) {
     w.i32(1).null_binder();
     w.i64(5).i64(5);
     let icon = |w: &mut Writer| {
@@ -1810,7 +1822,18 @@ fn timer(w: &mut Writer, offsets: &mut Vec<u64>, flags: i32, channel: &str, text
     w.i32(1).string8(Some("Dismiss"));
     own_sender(w, offsets, 902);
     w.i32(-1).i32(-1).i32(1).i32(0).i32(0).i32(0);
-    w.i32(0).i32(0).i32(1).i32(0).i32(0);
+    w.i32(0).i32(0).i32(1);
+    if public == 0 {
+        w.i32(0);
+    } else {
+        w.i32(1);
+        timer_with(w, offsets, 0, "public", "hidden", public - 1);
+        w.i32(1).string8(Some("shortcut")).i32(1).string("locus");
+        w.i32(0).i32(1).i32(1).string8(Some("settings")).i32(0);
+        w.i32(1).i32(0).i32(0).i32(600).i32(0).i32(0).i32(0).i32(0);
+        w.i32(1).i32(0).i32(1).i32(4).i32(8).i64(9);
+    }
+    w.i32(0);
     w.i32(1).string8(Some(channel));
     w.i64(0);
 }
@@ -1892,6 +1915,29 @@ fn a_notification_reaches_the_mac_once_and_leaves_with_its_cancel() {
         enqueue(&mut owner, 1, 0, "loud", "f"),
         told("+6 true Timer|f")
     );
+}
+
+/// A reminder of the Fossify Calendar carries what a locked screen shows.
+#[test]
+fn a_version_for_the_locked_screen_does_not_hide_the_channel() {
+    let app = Recorder::default();
+    let mut owner = Facades::new(&app, DENSITY_DPI, Profile::default());
+    owner.allow_notifications(true);
+    ask(&mut owner, NOTIFICATION_NODE, channels::CREATE, &[], |w| {
+        w.string(PACKAGE).i32(1).i32(1);
+        w.string("android.app.NotificationChannel").i32(1);
+        channel(w, "loud", "loud", 4, None);
+    });
+    // One inside another is not read, and is shown without a sound.
+    for (public, line) in [(1, "+1 true Timer|event"), (2, "+2 false Timer|event")] {
+        let told = post(&mut owner, channels::ENQUEUE, |w, offsets| {
+            w.string(PACKAGE).string(PACKAGE).i32(-1);
+            w.i32(i32::from(public)).i32(1);
+            timer_with(w, offsets, 0, "loud", "event", public);
+            w.i32(0);
+        });
+        assert_eq!(told, (0, vec![line.to_owned()]));
+    }
 }
 
 #[test]

@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-23 · [AET-185](../../tasks/185-notificacoes-macos.md) · Calendar reminders ask for a banner.** A notification with a separate version for the locked screen was read only up to it, so its channel was missed and it came without an alert. It is now read to the end.
+
 **2026-12-23 · [AET-154](../../tasks/154-catalogo-de-compatibilidade.md) · Fossify Clock finished its battery except for sound.** Alarm, timer, world clocks, export, import, language and dark theme all pass. It opens in 3283 ms (3160 to 5353). It stays Usable, like Clock You, until audio arrives in M08.
 
 **2026-12-22 · [AET-185](../../tasks/185-notificacoes-macos.md) · Alarms of Fossify Clock now notify.** Its alarm is the notification of a foreground service, which Aether dropped, so it went off with no sign at all. The notification now goes to the launcher with an alert and leaves with the service. An app that declares `USE_FULL_SCREEN_INTENT` is no longer asked to grant it. The run imitated the launcher, so the alert on the Mac itself is still to be seen.

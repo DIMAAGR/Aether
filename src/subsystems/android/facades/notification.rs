@@ -154,7 +154,7 @@ fn action(request: &mut Reader<'_>) -> io::Result<Option<(String, u64)>> {
 pub(super) fn read(request: &mut Reader<'_>) -> io::Result<(Notice, Option<io::Error>)> {
     let mut notice = Notice::default();
     head(request, &mut notice)?;
-    let rest = tail(request, &mut notice).err();
+    let rest = tail(request, &mut notice, false).err();
     Ok((notice, rest))
 }
 
@@ -203,7 +203,7 @@ fn head(request: &mut Reader<'_>, notice: &mut Notice) -> io::Result<()> {
     Ok(())
 }
 
-fn tail(request: &mut Reader<'_>, notice: &mut Notice) -> io::Result<()> {
+fn tail(request: &mut Reader<'_>, notice: &mut Notice, inner: bool) -> io::Result<()> {
     let count = request.i32()?;
     if count > 64 {
         return Err(invalid());
@@ -219,15 +219,59 @@ fn tail(request: &mut Reader<'_>, notice: &mut Notice) -> io::Result<()> {
     request.i32()?; // visibility
     if present(request)? {
         // What a locked screen shows instead. The Mac hides texts by itself.
+        // It has none of its own, so the depth is fixed.
+        if inner {
+            return Err(unsupported());
+        }
         let mut public = Notice::default();
         head(request, &mut public)?;
-        tail(request, &mut public)?;
-        // The rest of the inner one has no use here and no length.
-        return Err(unsupported());
+        tail(request, &mut public, true)?;
+        end(request)?;
     }
     request.i32()?; // color
     if present(request)? {
         notice.channel = request.string8()?;
+    }
+    Ok(())
+}
+
+/// What follows the channel, and the senders that `writeToParcel` lists last.
+fn end(request: &mut Reader<'_>) -> io::Result<()> {
+    request.take(8)?; // timeout
+    if present(request)? {
+        request.string8()?; // shortcut
+    }
+    if present(request)? {
+        request.nullable_string()?; // locus
+    }
+    request.i32()?; // badge
+    if present(request)? {
+        bundle::text(request)?; // settings
+    }
+    request.i32()?; // which one of a group alerts
+    if present(request)? {
+        // A bubble.
+        sender(request)?;
+        icon(request)?;
+        request.take(8)?;
+        sender(request)?;
+        request.i32()?;
+        if present(request)? {
+            request.string8()?;
+        }
+    }
+    request.take(8)?; // contextual actions and the delay of a service
+    let senders = request.i32()?;
+    if senders > 64 {
+        return Err(invalid());
+    }
+    for _ in 0..senders {
+        const PARCELABLE: i32 = 4;
+        if request.i32()? != PARCELABLE {
+            return Err(unsupported());
+        }
+        let length = usize::try_from(request.i32()?).map_err(|_| invalid())?;
+        request.take(length)?;
     }
     Ok(())
 }
