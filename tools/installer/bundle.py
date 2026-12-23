@@ -54,15 +54,8 @@ with tempfile.TemporaryDirectory(dir=app.parent, suffix=".noindex") as temp:
     (contents / "Resources").mkdir()
     (contents / "Info.plist").write_bytes(plistlib.dumps(info))
     run("xcrun", "swiftc", "-parse-as-library", "-warnings-as-errors", *files, "-o", contents / "MacOS/Installer")
-    icons = Path(temp) / "Installer.iconset"
-    icons.mkdir()
-    for size in (16, 32, 128, 256, 512):
-        for scale in (1, 2):
-            side = str(size * scale)
-            suffix = "@2x" if scale == 2 else ""
-            run("/usr/bin/sips", "-z", side, side, ROOT / "assets/brand/aether-mark.png",
-                "--out", icons / f"icon_{size}x{size}{suffix}.png")
-    run("/usr/bin/iconutil", "-c", "icns", icons, "-o", contents / "Resources/Installer.icns")
+    run("/bin/bash", ROOT / "interfaces/compile-icon.sh",
+        ROOT / "assets/icons/AetherInstaller.icon", contents, "Installer.icns")
     run("/usr/bin/codesign", "--sign", "-", "--timestamp=none", staged)
     run("/usr/bin/codesign", "--verify", "--strict", staged)
     staged.rename(app)
