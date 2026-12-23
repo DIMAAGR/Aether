@@ -1101,6 +1101,42 @@ fn a_resized_activity_returns_with_its_size() {
     b.sessions.revoke_all(&mut b.windows);
 }
 
+/// `Activity.recreate` in a resized window. The next window fills the area of
+/// the Activity from its first layout, not the display.
+#[test]
+fn a_recreated_window_starts_with_the_size_of_its_activity() {
+    let main = |id| translated(id, Some(17));
+    for size in [None, Some([1080, 1640])] {
+        let app = Recorder::default();
+        let mut b = Bench::new(&app);
+        b.sessions.processes.clear();
+        let mut process = counter();
+        process.activity_token = Binder::Handle(17);
+        process.factor = 1.;
+        b.sessions.admit(process).unwrap();
+        let sequence = b.sessions.processes[0].layout.activity.seq + 1;
+        if let Some(size) = size {
+            b.sessions.change_size(17, size, sequence).unwrap();
+        }
+        let expected = size.unwrap_or([1080, 2400]);
+        let channel = b.call(ADD_TO_DISPLAY_AS_USER, &main("54"));
+        assert_eq!(exception(&channel), 0);
+        assert_eq!(exception(&b.call(RELAYOUT, &main("61"))), 0);
+        let layout = b.sessions.windows[0].layout.unwrap();
+        assert_eq!(layout.extent, expected);
+        assert_eq!(layout.frame, whole(expected));
+        assert_eq!(b.call(FINISH_DRAWING, &main("64")).drawn, Some(PID));
+
+        // Back to the whole display.
+        b.sessions
+            .change_size(17, [1080, 2400], sequence + 1)
+            .unwrap();
+        assert_eq!(exception(&b.call(RELAYOUT, &main("61"))), 0);
+        assert_eq!(b.sessions.windows[0].layout.unwrap().extent, [1080, 2400]);
+        b.sessions.revoke_all(&mut b.windows);
+    }
+}
+
 /// One that finishes in `onCreate` has no window to hide or to wait for.
 #[test]
 fn an_activity_without_a_window_gives_its_place() {

@@ -735,9 +735,13 @@ impl SurfaceFlinger<'_> {
         let mut r = Reader::with_objects(call.parcel, call.objects);
         r.interface(LEGACY)?;
         let (id, mask) = scene_wire::drawing_target(&mut r)?;
+        // One listener more for each transaction merged into this one.
+        let merged = 0..scene_wire::drawing::MAX_LISTS;
         let (producer, size, reader) = match source {
-            Some((pid, size, file)) if call.objects.len() == 7 => (pid, Some(size), Some(file)),
-            None if call.objects.len() == 6 => {
+            Some((pid, size, file)) if merged.contains(&call.objects.len().wrapping_sub(7)) => {
+                (pid, Some(size), Some(file))
+            }
+            None if merged.contains(&call.objects.len().wrapping_sub(6)) => {
                 let queue = self.pending.get(&id);
                 let withdrawn = queue.is_some_and(Queue::withdrawn);
                 if !withdrawn && !self.cached_layers().contains(&id) {
@@ -799,13 +803,17 @@ impl SurfaceFlinger<'_> {
             frame.width,
             frame.height
         );
-        let dialog = self.managed.is_some()
-            && (self.windows.scene().windows.iter())
-                .find(|w| w.layer == id)
-                .and_then(|w| w.sink.endpoint.channel())
-                .is_some_and(|c| c.dialog.is_some());
+        let channel = (self.windows.scene().windows.iter())
+            .find(|w| w.layer == id)
+            .and_then(|w| w.sink.endpoint.channel())
+            .filter(|_| self.managed.is_some());
+        let dialog = channel.is_some_and(|c| c.dialog.is_some());
+        let extent = channel.map(|c| c.extent);
         let dropped = if let Some(queue) = self.pending.get_mut(&id) {
             queue.dialog = dialog;
+            if let Some(extent) = extent {
+                queue.authorize(extent);
+            }
             let dropped = queue.enqueue_charged(frame, reader, credit)?;
             if queue.withdrawn() && self.draining != Some(id) {
                 queue.release_hidden(id, |listener, code, parcel| {
@@ -1169,7 +1177,7 @@ impl SurfaceFlinger<'_> {
             );
             return Ok(());
         }
-        if call.objects.len() == 6
+        if (6..6 + scene_wire::drawing::MAX_LISTS).contains(&call.objects.len())
             && call.uid == 10009
             && matches!(self.preview, Some((_, _, Some(_))))
         {

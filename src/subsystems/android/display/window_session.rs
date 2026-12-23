@@ -103,6 +103,17 @@ pub(crate) struct Process {
 }
 
 impl Process {
+    /// The area of the windows of the Activity, in pixels of the app: the
+    /// size that its configuration has, or the whole display.
+    fn extent(&self, display: DisplayConfiguration) -> Option<[i32; 2]> {
+        let full = scene::app_extent(display, 1. / self.factor)?;
+        let bounds = &self.layout.activity.window.bounds;
+        let own = [bounds.right, bounds.bottom];
+        let smaller = *bounds != self.layout.global.window.bounds
+            && (0..2).all(|i| (1..=full[i]).contains(&own[i]));
+        Some(if smaller { own } else { full })
+    }
+
     /// A pending process cannot be admitted until the activity endpoint
     /// supplies its translated handle. Keep no references to the launch plan.
     pub(super) fn from_start(
@@ -291,13 +302,16 @@ impl Window {
         &self,
         params: Option<&LayoutParams>,
         requested: [i32; 2],
+        bounds: [i32; 2],
         full: [i32; 2],
     ) -> Result<[i32; 2], Refusal> {
         let Some(attrs) = params else {
-            return Ok(self.layout.map_or(full, |layout| layout.extent));
+            return Ok(self.layout.map_or(bounds, |layout| layout.extent));
         };
+        // r1 WindowLayout: MATCH_PARENT fills the bounds of the task, which
+        // are the ones that the Activity has in its configuration.
         if [attrs.width, attrs.height] == [-1, -1] {
-            return Ok(full);
+            return Ok(bounds);
         }
         const TOP_LEFT: i32 = 0x30 | 0x03;
         const FLAG_SCALED: i32 = 0x4000;
@@ -1075,7 +1089,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
             }
             let full = match base.filter(|w| w.shown) {
                 Some(base) => base.dialog_parent_frame()?,
-                None => whole(scene::app_extent(compositor.display, 1. / process.factor)?),
+                None => whole(process.extent(compositor.display)?),
             };
             let geometry = dialog::geometry(
                 &params,
@@ -1350,6 +1364,11 @@ impl<'a, A: App> WindowSessions<'a, A> {
             .position(|w| w.session == session && w.client == client)
             .ok_or_else(|| refused(EX_ILLEGAL_ARGUMENT, "unknown window"))?;
         let window = &self.windows[index];
+        let process = self
+            .processes
+            .iter()
+            .find(|p| (p.uid, p.pid) == (window.uid, window.pid))
+            .ok_or_else(|| refused(EX_ILLEGAL_STATE, "process gone"))?;
         let parent_frame = window
             .dialog
             .map(|dialog| {
@@ -1371,16 +1390,14 @@ impl<'a, A: App> WindowSessions<'a, A> {
                             == (window.session, window.uid, window.pid)
                 });
                 let frame = match base {
-                    // A base starts with the whole display area.
-                    Some(_) if window.background.is_some() => {
-                        scene::app_extent(screen, 1. / window.factor).map(whole)
-                    }
+                    // A base starts with the area of its Activity.
+                    Some(_) if window.background.is_some() => process.extent(screen).map(whole),
                     Some(base)
                         if !window.shown
                             && (base.dialog.is_some()
                                 || (!base.shown && base.background.is_none())) =>
                     {
-                        scene::app_extent(screen, 1. / window.factor).map(whole)
+                        process.extent(screen).map(whole)
                     }
                     base => base.and_then(Window::dialog_parent_frame),
                 };
@@ -1390,11 +1407,6 @@ impl<'a, A: App> WindowSessions<'a, A> {
         let nested = self.menu_owner(&self.windows[index]).is_some();
         let window = &mut self.windows[index];
         let overlay = window.is_overlay();
-        let process = self
-            .processes
-            .iter()
-            .find(|p| (p.uid, p.pid) == (window.uid, window.pid))
-            .ok_or_else(|| refused(EX_ILLEGAL_STATE, "process gone"))?;
         let stopped = window.background.is_some();
         let covered_dialog = stopped && window.dialog.is_some();
         if stopped && !matches!(visibility, VISIBLE | 4 | 8) {
@@ -1450,6 +1462,9 @@ impl<'a, A: App> WindowSessions<'a, A> {
         let inverse = 1. / window.factor;
         let full = scene::app_extent(screen, inverse)
             .ok_or_else(|| refused(EX_ILLEGAL_STATE, "compat factor"))?;
+        let bounds = process
+            .extent(screen)
+            .ok_or_else(|| refused(EX_ILLEGAL_STATE, "compat factor"))?;
         // r1 WindowManagerService.relayoutWindow: a paused client can
         // finish drawing on its old surface until it handles invisibility.
         // Do not change the hidden placement or create another producer.
@@ -1468,7 +1483,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
             } else {
                 // A size asked just before the pause can arrive here. It is
                 // checked, and applied by the first layout after the return.
-                window.frame_extent(params.as_ref(), requested, full)?;
+                window.frame_extent(params.as_ref(), requested, bounds, full)?;
                 // `relayoutWindowInner` refuses another type, checked above, and
                 // copies the rest. No flag has effect on the hidden base.
                 if params.as_ref().is_some_and(|a| {
@@ -1547,7 +1562,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
                     }
                     (geometry.buffer_size, geometry.client_frame)
                 } else {
-                    let extent = window.frame_extent(params.as_ref(), requested, full)?;
+                    let extent = window.frame_extent(params.as_ref(), requested, bounds, full)?;
                     if window.returning && previous.is_none() {
                         let old = window.app.surface;
                         window.renew_surface(compositor)?;

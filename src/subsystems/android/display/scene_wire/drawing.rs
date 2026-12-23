@@ -38,6 +38,8 @@ pub(super) fn rect(r: &mut Reader<'_>) -> io::Result<[i32; 4]> {
 }
 
 const DESTINATION: u64 = 1 << 32;
+/// Lists of callbacks in one frame.
+pub(in crate::subsystems::android::display) const MAX_LISTS: usize = 4;
 
 #[derive(Debug, PartialEq)]
 pub(in crate::subsystems::android::display) enum Control {
@@ -323,31 +325,55 @@ pub(in crate::subsystems::android::display) fn parse(
     if what & 0x4000000 != 0 && !matches!(api, 1 | 2) {
         return Err(unsupported());
     }
-    expect(r, 1)?;
-    let listener = r.handle()?;
-    let callbacks = r.list(|r| {
-        expect(r, 1)?;
-        let id = r.i64()?;
-        let kind = r.i32()?;
-        if id <= 0 || !(0..=1).contains(&kind) {
-            return Err(unsupported());
-        }
-        Ok((id, kind))
-    })?;
-    if callbacks.len() > 32
-        || callbacks.is_empty()
-        || callbacks
-            .iter()
-            .enumerate()
-            .any(|(i, (id, _))| callbacks[..i].iter().any(|(prev, _)| prev == id))
-    {
-        return Err(invalid());
-    }
+    let (listener, callbacks) = listeners(r)?;
     let (crop, destination) = frame_rects(r)?;
     expect(r, 1)?; // hasBufferData
     let buffer = buffer_data(r, pid, size, listener, cached)?;
     transaction_end(r, End::Frame)?;
     Ok(buffer.frame(listener, callbacks, dataspace, crop, destination))
+}
+
+/// The one listener of a frame and its callbacks. A transaction that merged
+/// another of the same surface names that listener once for each, and may
+/// repeat a callback. It still runs once.
+fn listeners(r: &mut Reader<'_>) -> io::Result<(u32, Vec<(i64, i32)>)> {
+    let lists = r.list(|r| {
+        let listener = r.handle()?;
+        let callbacks = r.list(|r| {
+            expect(r, 1)?;
+            let id = r.i64()?;
+            let kind = r.i32()?;
+            if id <= 0 || !(0..=1).contains(&kind) {
+                return Err(unsupported());
+            }
+            Ok((id, kind))
+        })?;
+        Ok((listener, callbacks))
+    })?;
+    let Some(&(listener, _)) = lists.first() else {
+        return Err(unsupported());
+    };
+    if lists.len() > MAX_LISTS || lists.iter().any(|(other, _)| *other != listener) {
+        return Err(unsupported());
+    }
+    let mut merged: Vec<(i64, i32)> = Vec::new();
+    for (_, callbacks) in lists {
+        let first = merged.len();
+        for (i, &(id, kind)) in callbacks.iter().enumerate() {
+            if callbacks[..i].iter().any(|(known, _)| *known == id) {
+                return Err(invalid());
+            }
+            match merged.iter().position(|(known, _)| *known == id) {
+                None => merged.push((id, kind)),
+                Some(at) if at < first && merged[at].1 == kind => {}
+                Some(_) => return Err(invalid()),
+            }
+        }
+    }
+    if merged.is_empty() || merged.len() > 32 {
+        return Err(invalid());
+    }
+    Ok((listener, merged))
 }
 
 /// BufferData as its producer sent it, checked against the issued region.
@@ -705,5 +731,52 @@ mod tests {
         );
         w.bytes[44..48].copy_from_slice(&1_i32.to_le_bytes());
         assert!(parse(&w.bytes, &offsets).is_err());
+    }
+
+    const PID: u32 = 21131;
+    const OBJECTS: [u64; 8] = [120, 428, 492, 792, 840, 868, 896, 1032];
+    /// Where the second list of callbacks and its two callbacks start.
+    const SECOND: usize = 492;
+
+    /// A frame of Fossify Clock while its window changed size twice.
+    fn merged() -> Vec<u8> {
+        let digits: String =
+            include_str!("../../../../../tests/fixtures/quickcore/scene/merged-frame.txt")
+                .split_whitespace()
+                .collect();
+        (0..digits.len())
+            .step_by(2)
+            .map(|at| u8::from_str_radix(&digits[at..at + 2], 16).unwrap())
+            .collect()
+    }
+
+    fn read(bytes: &[u8]) -> io::Result<Frame> {
+        let mut r = Reader::with_objects(bytes, &OBJECTS);
+        r.interface("android.ui.ISurfaceComposer")?;
+        let (_, what) = drawing_target(&mut r)?;
+        parse(&mut r, what, PID, Some(1080 * 1650 * 4), |_| None)
+    }
+
+    #[test]
+    fn a_merged_frame_names_its_listener_twice_and_calls_back_once() {
+        let frame = read(&merged()).unwrap();
+        assert_eq!((frame.width, frame.height), (1080, 1650));
+        assert_eq!(frame.listener, 69);
+        assert_eq!(frame.callbacks, [(120, 0), (119, 0)]);
+    }
+
+    #[test]
+    fn a_frame_has_one_listener_and_no_callback_of_two_kinds() {
+        let with = |at: usize, value: i32| {
+            let mut bytes = merged();
+            bytes[at..at + 4].copy_from_slice(&value.to_le_bytes());
+            read(&bytes)
+        };
+        // Another callback in the second list also counts.
+        let frame = with(SECOND + 36, 121).unwrap();
+        assert_eq!(frame.callbacks, [(120, 0), (119, 0), (121, 0)]);
+        assert!(with(SECOND + 8, 70).is_err());
+        assert!(with(SECOND + 44, 1).is_err());
+        assert!(with(SECOND + 36, 119).is_err());
     }
 }

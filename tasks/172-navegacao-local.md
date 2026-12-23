@@ -674,6 +674,24 @@ Limites: só há um display e uma Activity visível por vez. A Activity que volt
 
 Nas sessões roteirizadas a janela registra o programa escolhido e não o abre. Falta o clique real, com o launcher.
 
+## Redimensionar sem travar nem piscar · 23/12/2026
+
+O mantenedor travou a janela do Fossify Clock mexendo na borda sem parar. Um roteiro com os mesmos tamanhos, a passos de 210 e 250 ms, reproduziu. Eram três defeitos:
+
+| Sintoma | Causa | Correção |
+| --- | --- | --- |
+| Janela parada para sempre | Quando duas transações da mesma superfície se juntam, o quadro cita o ouvinte duas vezes. O Aether recusava esse quadro, e o app ficava sem buffers | O quadro aceita até quatro listas do mesmo ouvinte, e cada aviso roda uma vez |
+| Travava ao encolher quase tudo | O pedido de tamanho saía para a Activity que ia embora, e a nova o aplicava. O compositor recusava um tamanho que não tinha pedido àquela janela | Vale também o tamanho que o gerenciador de janelas já aceitou para a janela |
+| Piscava a cada parada do mouse | A Activity recriada nascia em 1080×2400 e levava de 190 a 300 ms para voltar ao tamanho da janela | `MATCH_PARENT` ocupa os limites da Activity, como no r1. O primeiro quadro já sai no tamanho configurado |
+
+Prova na tela do cronômetro, 120 mudanças de tamanho por sessão. Antes, dois ritmos de cinco terminaram parados. Depois, todos os pedidos foram apresentados (120 de 120 nas sessões completas), sem quadro recusado. O roteiro que encolhe até 1080×240 e 240×2400 e reabre, em cinco ritmos, terminou com a tela inteira. Algumas repetições pararam porque a janela perdeu o foco para outro programa do Mac.
+
+Os doze roteiros de janela de 11 apps completaram outra vez, sem erro fatal. Suíte: 1240 aprovados, `run-20261223-100014.soqRhpB0`.
+
+Testes: `a_merged_frame_names_its_listener_twice_and_calls_back_once`, com o quadro capturado do app, `a_frame_has_one_listener_and_no_callback_of_two_kinds`, `a_window_draws_the_size_its_authority_gave_it_unasked` e `a_recreated_window_starts_with_the_size_of_its_activity`.
+
+Limites: durante o arraste a última imagem é esticada até o app desenhar a próxima. Uma janela mais larga ainda amplia o conteúdo em vez de dar mais espaço ([AET-197](197-janela-que-cresce.md)).
+
 ## Fechamento das subtarefas · 23/12/2026
 
 | Subtarefa | Evidência |

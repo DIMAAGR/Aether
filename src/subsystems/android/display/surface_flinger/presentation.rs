@@ -110,6 +110,10 @@ pub(super) struct Queue {
     // compatibility scale before anything is presented.
     full: [i32; 2],
     requested: Option<[i32; 2]>,
+    /// The sizes that the window authority gave to this window, newest last.
+    /// A client draws them unasked: it may apply to the window it has now a
+    /// size asked of the one that just left.
+    authorized: VecDeque<[i32; 2]>,
     /// A dialog changes size with its content, at the word of its window.
     /// The panel bounds each of its frames before the presenter maps it.
     pub(super) dialog: bool,
@@ -221,6 +225,22 @@ impl Queue {
         {
             self.full = whole;
         }
+    }
+
+    /// The window authority laid this window out with `extent`.
+    pub(super) fn authorize(&mut self, extent: [i32; 2]) {
+        // No more than the buffers that a client has.
+        const MOST: usize = 4;
+        if self.authorized.back() != Some(&extent) {
+            self.authorized.push_back(extent);
+            if self.authorized.len() > MOST {
+                self.authorized.pop_front();
+            }
+        }
+    }
+
+    fn may_draw(&self, size: [i32; 2]) -> bool {
+        size == self.displayed || self.requested == Some(size) || self.authorized.contains(&size)
     }
 
     /// Whether the app may start drawing with another size.
@@ -337,6 +357,7 @@ impl Queue {
             displayed: [frame.width, frame.height],
             full: [frame.width, frame.height],
             requested: None,
+            authorized: VecDeque::new(),
             dialog: false,
             listener: frame.listener,
             generation: frame.generation,
@@ -480,7 +501,7 @@ impl Queue {
         let size = [frame.width, frame.height];
         // r1 ClientCache keeps an allocation whatever its format is.
         let file = if matches!(frame.format, 1 | 2) {
-            if size != self.displayed && self.requested != Some(size) && !self.dialog {
+            if !self.may_draw(size) && !self.dialog {
                 return Err(io::ErrorKind::PermissionDenied.into());
             }
             let file = if let Some(reader) = source {
@@ -1365,7 +1386,7 @@ impl SurfaceFlinger<'_> {
             || !(1..1 << 13).contains(&frame.width)
             || !(1..=i32::from(u16::MAX)).contains(&frame.height)
             || frame.buffer >> 32 != u64::from(producer)
-            || (size != queue.displayed && Some(size) != queue.requested)
+            || !queue.may_draw(size)
             || !(frame.format == 1 && (children || self.app_layers.opaque_window(id)))
                 && !base_format(
                     frame.format,
@@ -1928,6 +1949,8 @@ mod tests {
         };
         q.enqueue(frame(1, 1), Some(&file)).unwrap();
         assert!(q.enqueue(landscape(), Some(&file)).is_err());
+        q.authorize([1200, 760]);
+        assert!(q.enqueue(landscape(), Some(&file)).is_err());
         q.dialog = true;
         q.enqueue(landscape(), Some(&file)).unwrap();
         assert!(q.cached(2).is_some());
@@ -2348,6 +2371,29 @@ mod tests {
         assert!(q.can_resize());
         q.filled = 1;
         assert!(!q.can_switch());
+    }
+
+    /// A size asked of the window that left, applied to the one that came.
+    #[test]
+    fn a_window_draws_the_size_its_authority_gave_it_unasked() {
+        let file = File::open("/dev/null").unwrap();
+        let mut q = Queue::new(&frame(1, 1), true, UID);
+        q.enqueue(frame(1, 1), Some(&file)).unwrap();
+        let small = || Frame {
+            height: 750,
+            destination: [0, 0, 1200, 750],
+            ..frame(2, 2)
+        };
+        assert!(q.enqueue(small(), Some(&file)).is_err());
+        q.authorize([1200, 750]);
+        q.enqueue(small(), Some(&file)).unwrap();
+        // The next layout does not take back a frame already queued.
+        q.authorize([1200, 800]);
+        assert!(q.may_draw([1200, 750]) && !q.may_draw([1200, 760]));
+        for height in [810, 820, 830] {
+            q.authorize([1200, height]);
+        }
+        assert!(!q.may_draw([1200, 750]));
     }
 
     #[test]
