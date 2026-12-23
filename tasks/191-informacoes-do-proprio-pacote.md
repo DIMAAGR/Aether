@@ -30,7 +30,7 @@
 
 ## Resultado · 22/12/2026
 
-Vinte e cinco linhas `packages.*` da Services Probe, nos dois sistemas, em [evidencias/191](evidencias/191/): 23 iguais.
+Vinte e quatro linhas `packages.*` da Services Probe, nos dois sistemas, em [evidencias/191](evidencias/191/): 22 iguais.
 
 - **Diferenças.** `getPublicKeys` devolve nulo, e a tela de toque segue ausente de propósito.
 - **Os 14 apps.** Todos os manifestos produzem a resposta completa. Quatro eram recusados pelo Aether, e o motivo valia também para abrir essas telas:
