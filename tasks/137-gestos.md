@@ -1,6 +1,6 @@
 # AET-137 — Localizar a latência do Counter
 
-**Em andamento** · Critérios demonstrados, espera a M00 do marco · M07 · Entrada e apresentação · depende de AET-133.
+**Concluída** em 23/12/2026 · M07 · Entrada e apresentação · depende de AET-133.
 
 ## Implementação
 

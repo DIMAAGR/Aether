@@ -1,6 +1,6 @@
 # AET-194 — Renderizador original do Android em todas as janelas
 
-**Marco:** M07 · **Estado:** Em andamento · **Depende de:** AET-183 · **Destrava:** AET-154 (Fossify Gallery, Fossify Notes)
+**Marco:** M07 · **Estado:** Concluída em 23/12/2026 · **Depende de:** AET-183 · **Destrava:** AET-154 (Fossify Gallery, Fossify Notes)
 
 ## Problema
 
@@ -71,7 +71,7 @@ Imagem com alvo ou contexto errado, imagem sem textura vinculada, cerca de tipo 
 - [x] Roteiros já aprovados dos outros apps repetidos e comparados com as imagens anteriores. 57 roteiros de 11 apps em 23/12/2026.
 - [x] Bitmaps `Config.HARDWARE`, desfoque, sombra e `PixelCopy` iguais ao Android no Render Probe.
 - [x] Custo de abertura e de memória reduzido ou aceito. A abertura ficou na mesma faixa. O aumento de cerca de 22 MiB em repouso foi aceito em troca do toque mais rápido.
-- [ ] M00 no encerramento do marco.
+- [x] M00 no encerramento do marco. Aprovada em 23/12/2026 ([matriz de encerramento](149-confinamento-hospedado.md#matriz-de-encerramento-do-m07--23122026)).
 
 ## Regressão nos regimes com `system_server` · 23/12/2026
 

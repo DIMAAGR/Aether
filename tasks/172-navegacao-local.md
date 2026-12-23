@@ -2,7 +2,7 @@
 
 Build 104 · QuickCore abriu Notes 13 fora do catálogo. Uma sessão apresentou 34 quadros e encerrou normalmente. Outras perderam a conexão no encerramento. Abertura demonstrada, estabilidade pendente. Splash → MainActivity com filtros MIME e primeiro lançamento singleTask. Reuso de tarefa ainda sem prova.
 
-**Estado** · Critérios demonstrados em 23/12/2026, conclusão com a M00 do marco. Parte da [decomposição da AET-169](../docs/roadmap/decomposicao-169.md). O aceite global continua na [AET-169](169-quickcore-autoridade.md).
+**Estado** · Concluída em 23/12/2026, com a M00 e a [matriz de encerramento](149-confinamento-hospedado.md#matriz-de-encerramento-do-m07--23122026). Parte da [decomposição da AET-169](../docs/roadmap/decomposicao-169.md). O aceite global continua na [AET-169](169-quickcore-autoridade.md).
 
 **Origem** · G2, G9.8, G11.18, G12.4–5. Consultar [evidências de partida](evidencias/169/vinculo-g12.md), [matriz diferencial](evidencias/169/matriz-validacao-d.md) (K2, K3, K5–7, K10) e [coorte M07](../docs/roadmap/coortes-pos-m06.md).
 

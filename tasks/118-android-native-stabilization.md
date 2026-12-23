@@ -10,7 +10,7 @@
 
 **Aceite e reversão** — Comparar Hello, Counter em duas instâncias, Input e Layout antes e depois de cada troca. Medir primeiro frame, resposta, falhas e interferência. Provar fechamento, morte e retomada isolados. Guardar traços e imagens por geração. Em divergência, restaurar o backend de controle e repetir o caso. Aplicar os controles comuns de segurança, lote e evidência do plano.
 
-**Estado** — Critérios demonstrados em 23/12/2026, conclusão com a M00 do marco.
+**Estado** — Concluída em 23/12/2026, com a M00 e a [matriz de encerramento](149-confinamento-hospedado.md#matriz-de-encerramento-do-m07--23122026).
 
 
 Na consolidação, usar os [controles de HOME e WindowManager](../docs/research/home-window-manager.md) como referência upstream inicial. Aplicar os mesmos casos ao candidato da AET-119 na validação final. Intercalar janela, foco, rotação e duas instâncias com a implementação upstream. Conferir callbacks, proprietário do token e ordem de revogação quando um processo terminar antes do outro.

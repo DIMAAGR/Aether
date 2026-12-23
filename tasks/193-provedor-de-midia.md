@@ -1,6 +1,6 @@
 # AET-193 — Provedor de mídia
 
-**Marco:** M07 · **Estado:** Em andamento · **Depende de:** AET-188 · **Destrava:** AET-154 (Fossify Gallery)
+**Marco:** M07 · **Estado:** Concluída em 23/12/2026 · **Depende de:** AET-188 · **Destrava:** AET-154 (Fossify Gallery)
 
 ## Problema
 
@@ -41,4 +41,4 @@ Instrução que não é consulta, `ATTACH`, consulta sem fim, resposta grande de
 - [x] Storage Probe com uma seção de mídia, comparada com o Android de referência. Com o acesso, 12 das 13 linhas iguais (activity-9950460f5d4b7e5e82ad3ba96818c90f). A outra é o tamanho em pixels, já nos limites.
 - [x] Aviso aos observadores quando a pasta muda. Arquivo novo, mudado e apagado chegam ao app com o sinalizador do r1.
 - [x] Bateria do Gallery completa na [AET-154](154-catalogo-de-compatibilidade.md#perfect-com-um-limite-de-outro-marco).
-- [ ] M00 no encerramento do marco.
+- [x] M00 no encerramento do marco. Aprovada em 23/12/2026 ([matriz de encerramento](149-confinamento-hospedado.md#matriz-de-encerramento-do-m07--23122026)).

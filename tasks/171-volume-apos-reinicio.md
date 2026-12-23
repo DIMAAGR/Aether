@@ -2,7 +2,7 @@
 
 **Marco de aceite** · [M07](../docs/roadmap/roadmap.md#provas-incrementais)
 
-**Estado:** implementada em 19/12/2026, com a abertura comprovada em sessão e o critério de logs fatais (passo 3) reaberto em 21/12, M07; concluída no encerramento do lote com a M00 (robustez estrutural). Encontrada pela [AET-169](169-quickcore-autoridade.md), ao preparar as capturas do G10.2. Implementada no branch `quickcore/aet-169`, porque bloqueia as sessões com janela das AET-169, 170 e 154.
+**Estado:** concluída em 23/12/2026. Implementada em 19/12/2026, com a abertura comprovada em sessão e o critério de logs fatais (passo 3) reaberto em 21/12, M07 e fechado (robustez estrutural). Encontrada pela [AET-169](169-quickcore-autoridade.md), ao preparar as capturas do G10.2. Implementada no branch `quickcore/aet-169`, porque bloqueia as sessões com janela das AET-169, 170 e 154.
 
 ## Fatos medidos (19/12)
 
@@ -40,4 +40,4 @@ Os dois registros deixam de exigir o dispositivo gravado. Exigem, na execução,
   - As duas primeiras tentativas, depois da correção, pararam no zygote por causa da [AET-170](170-configuracao-de-compatibilidade.md) (passo 4a), não do volume.
   - Fechado em 22/12 em QuickCore, com os mesmos dois APKs em instalações novas. Calculadora com 7 + 8 = 15 conferido por imagem: activity-d78ad2d938d83da7df15f6cffd08a15d e activity-b81fa79453b22c2d268afd6b06b22b8e. Counter até `Count: 2`: activity-54f085ec4c9a55f2c60c9c62a8ec4f18, activity-e9669b92bdfc0ad03def1c9e766ee2e7 e activity-010d3aec4cbd4b98298150c7ab76cafd. Todas com saída 0 e nenhuma linha fatal ou exceção não capturada. Uma primeira tentativa da calculadora não conta (activity-b6a602701ea6f7fb7d71f4ae944d5f2b): o reconhecimento de texto do instrumento não carregou antes do prazo, com o Mac ocupado, e nenhum toque foi enviado. O regime SystemServer não foi repetido, e uma reinicialização do Mac depois destas instalações também não.
 - [x] 4. Registro no diário, no quadro e na continuidade.
-- [ ] 5. Baseline M00 no encerramento do lote (ADR 075).
+- [x] 5. Baseline M00 no encerramento do lote (ADR 075). Aprovada em 23/12/2026 ([matriz de encerramento](149-confinamento-hospedado.md#matriz-de-encerramento-do-m07--23122026)).

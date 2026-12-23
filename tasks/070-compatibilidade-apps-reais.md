@@ -2,7 +2,7 @@
 
 [Campanha de 16/12](evidencias/118/README.md) · [Matriz de admissão](evidencias/118/matrix.md). Critérios ainda abertos.
 
-**Estado** — Critérios demonstrados em 23/12/2026, conclusão com a M00 do marco.
+**Estado** — Concluída em 23/12/2026, com a M00 e a [matriz de encerramento](149-confinamento-hospedado.md#matriz-de-encerramento-do-m07--23122026).
 
 **Dependências** — [AET-045](045-expansao-apks-proprios.md), [AET-050](050-flutter-apk-release.md) e [AET-062](062-admissao-apks-terceiros.md).
 

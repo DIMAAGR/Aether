@@ -18,7 +18,7 @@ fn resolve() -> io::Result<bool> {
 }
 fn main() -> io::Result<()> {
     let root = PathBuf::from("target/differential").canonicalize()?;
-    let volume = File::open(root.join("installed-dev.aether.probes.counter/volume"))?;
+    let volume = File::open("essentials/apps/installed-dev.aether.probes.counter/volume")?;
     assert!(resolve()?);
     volume.try_lock().unwrap();
     let blocked = !resolve()?;

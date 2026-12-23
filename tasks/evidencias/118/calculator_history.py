@@ -11,7 +11,7 @@ import sys
 import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
-DATABASES = os.path.join(ROOT, "target/differential/installed-org.fossify.math/volume/data/data/org.fossify.math/databases")
+DATABASES = os.path.join(ROOT, "essentials/apps/installed-org.fossify.math/volume/data/data/org.fossify.math/databases")
 EXPECTED = [("7+8", "15"), ("9×8", "72")]
 
 

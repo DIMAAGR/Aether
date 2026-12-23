@@ -2,7 +2,7 @@
 
 **Marco de aceite** · [M07](../docs/roadmap/roadmap.md#provas-incrementais)
 
-**Em andamento** · M07 · QuickCore e Binder · depende de AET-133.
+**Concluída** em 23/12/2026 · M07 · QuickCore e Binder · depende de AET-133.
 
 ## Implementação
 

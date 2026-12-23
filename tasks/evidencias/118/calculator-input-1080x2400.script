@@ -7,6 +7,7 @@
 # (batch 20261219-220302-calculator-snapshot). The 1200x2667 script is the
 # same check at the former 0.9 scale.
 # Main screen, then 7 + 8 shows the expression and = shows 15.
+# Digest recorded again on 2026-12-23: the renderer of AET-194 draws the glyphs differently. The picture was read by eye.
 wait 2000
 snapshot start
 tap 134 1332
@@ -14,6 +15,6 @@ tap 944 1944
 tap 404 1332
 expect 0 480 1080 320 7+8
 tap 944 2250
-match 0 480 1080 320 d547d649bdf0d2c2c10092705e115a2ef6f0f95dda7937f52e81edcd786483d8
+match 0 480 1080 320 f49651ba4434bb6521e8c63e71b9e4ed96fd61f679886a33768b647c78a6cf8c
 snapshot result
 close

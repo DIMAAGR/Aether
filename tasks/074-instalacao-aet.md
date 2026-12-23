@@ -2,7 +2,7 @@
 
 [Build 99 · pasta, launcher e separação da execução](evidencias/062/cli-isolada-e-launcher.md) · [ADR 093](../docs/decisions/decisoes.md#adr-093--instalação-local-em-pasta-e-launcher-no-macos). Implementação parcial.
 
-**Estado** — Critérios demonstrados em 22/12/2026. Conclusão no encerramento do M07, com a M00.
+**Estado** — Concluída em 23/12/2026, com a M00 e a [matriz de encerramento](149-confinamento-hospedado.md#matriz-de-encerramento-do-m07--23122026).
 **Dependências** — [AET-072](072-especificacao-aet.md), [AET-073](073-assinatura-apk.md).  
 **Marco** — [M07 · Instalação e navegação local](../docs/roadmap/roadmap.md#provas-incrementais)
 

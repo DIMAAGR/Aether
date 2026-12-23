@@ -48,13 +48,16 @@ def volume(path, key):
 
 def check_shell_calls(shell):
     # binder-first alone cannot distinguish a repeated probe from a recheck.
-    # Confirm both the actual proxies and each transaction in the shell trace.
-    transactions = re.findall(r"Java code calling transact on (0x[0-9a-f]+) .* with code (\d+)$",
-                              shell, re.M)
-    require([int(code) for _, code in transactions] == [169, 11, 114, 11, 169, 140],
+    # Confirm both the actual proxies and each transaction of the launch
+    # client, which is Rust since AET-135 and runs no Android VM.
+    require("libaether_framework" not in shell and "Java code calling transact" not in shell,
+            "launch client started a VM")
+    descriptor = 0x5f4e5446
+    calls = [tuple(map(int, call)) for call in re.findall(r"^shell reply handle=(\d+) code=(\d+)$", shell, re.M)]
+    require([code for _, code in calls] == [descriptor, descriptor, 169, 11, 114, 11, 169, 140],
             "missing identity or unlock check, redundant preflight or early launch")
-    pm, am = transactions[0][0], transactions[2][0]
-    require(pm != am and [proxy for proxy, _ in transactions] == [pm, pm, am, pm, pm, am],
+    pm, am = calls[0][0], calls[1][0]
+    require(pm != am and [proxy for proxy, _ in calls[2:]] == [pm, pm, am, pm, pm, am],
             "unexpected PM or AMS proxy switch")
 
 
@@ -170,8 +173,6 @@ def public_launch(path, *, hold=3):
     from visual_ownership import focus_delivery
     authority = (session / "authority.stderr").read_text(errors="replace")
     shell = (session / "installer.stderr").read_text(errors="replace")
-    require("libaether_framework_binder.so" in shell and "libaether_framework_queue.so" not in shell,
-            "unexpected JNI adapter set for synchronous launch")
     check_shell_calls(shell)
     focus_delivery(authority)
     require("surfaceflinger: bootFinished observed" in authority, "missing upstream boot notification")
@@ -184,10 +185,12 @@ def public_launch(path, *, hold=3):
             and not re.search(r"^binder-offer .* name=textclassification$", authority, re.M),
             "unused text classifier in signed Counter profile")
     names = [e["event"] for e in events]
-    require(names.count("angle.pending") == 1 and "angle.request" not in names
-            and "worker.angle-display.started" not in names
-            and names.index("activity.authorized") < names.index("angle.pending") < names.index("activity.spawn"),
-            "unexpected EGL acquisition in Canvas-only Counter")
+    # Every window uses the original renderer (ADR 099). The provider starts
+    # once, and only after the app itself asked for EGL.
+    renderer = ("activity.authorized", "angle.pending", "activity.spawn", "angle.request",
+                "worker.angle-display.started")
+    require(tuple(name for name in names if name in renderer) == renderer,
+            "renderer started early, twice or never")
     planned, = (e["monotonic_ns"] for e in events if e["event"] == "core.visual.planned")
     require(planned < min(e["monotonic_ns"] for e in events if e["event"].endswith(".started")),
             "workers before QuickCore selection")

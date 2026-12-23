@@ -6,12 +6,13 @@
 # is a secondary window, which the presenter does not compose yet.
 # 1080x2400 drawable: the app at compat scale 1.0 (AET-170); coordinates from
 # the instrument's start snapshot (batch 20261219-220302-calculator-snapshot).
+# Digest recorded again on 2026-12-23: the renderer of AET-194 draws the glyphs differently. The picture was read by eye.
 wait 2000
 snapshot start
 tap 676 1332
 tap 944 1332
 tap 404 1332
 tap 944 2250
-match 0 480 1080 320 953d5710fad5e076de3693004ee49ea0f4dc4b41a81b3f6f61cf653649eac38d
+match 0 480 1080 320 788957b4588c2c32ab65993e2dce89593a6e315eef188aaeddf3774b8465313d
 snapshot result
 close

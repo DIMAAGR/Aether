@@ -14,8 +14,8 @@ sys.path.insert(0, str(ROOT / "tests/support"))
 from batch import Case, run
 import suite_store
 
-COUNTER = ROOT / "target/differential/installed-dev.aether.probes.counter/counter.apk"
-CALCULATOR = ROOT / "target/differential/installed-org.fossify.math/org.fossify.math.apk"
+COUNTER = ROOT / "essentials/apps/installed-dev.aether.probes.counter/counter.apk"
+CALCULATOR = ROOT / "essentials/apps/installed-org.fossify.math/org.fossify.math.apk"
 NOTES = ROOT / "target/compat/org.fossify.notes.apk"
 OPENCALC = ROOT / "target/compat/com.darkempire78.opencalculator.apk"
 MUSIC = ROOT / "target/compat/Music.apk"

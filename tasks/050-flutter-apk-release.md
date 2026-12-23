@@ -1,6 +1,6 @@
 # AET-050 — Executar o primeiro APK Flutter próprio em release
 
-**Estado** — Em andamento · M07. Critérios demonstrados em QuickCore em 22/12/2026. Espera a M00 do encerramento.  
+**Estado** — Concluída em 23/12/2026, com a M00 e a [matriz de encerramento](149-confinamento-hospedado.md#matriz-de-encerramento-do-m07--23122026).  
 **Dependências** — [AET-025](025-jni-minimo.md), [AET-033](033-entrada-e-foco.md), [AET-130](130-consolidacao-qgk.md), [AET-118](118-android-native-stabilization.md).
 
 ## Entrega

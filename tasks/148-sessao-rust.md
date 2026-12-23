@@ -346,3 +346,7 @@ A causa da configuração recusada na 35b continua aberta. O XML temporário nã
 ## Reavaliação pela AET-169 (19/12/2026)
 
 Concluída. A sessão Rust é a base da composição onde entra a seleção do regime (grupo G2). Ver [QuickCore, seção 11](../docs/architecture/quickcore.md#11-tarefas-coordenadas-b6) e o [ADR 085](../docs/decisions/decisoes.md#adr-085--quickcore-como-autoridade-fundamental-do-ambiente-hospedado).
+
+## Conferência no encerramento do M07 · 23/12/2026
+
+A [matriz](149-confinamento-hospedado.md#matriz-de-encerramento-do-m07--23122026) passou, mas o aceite 3 não. O regime SystemServer ainda inicia o adaptador em Python (`src/core/app/activity.rs`), e `aether test` inicia o executor de campanhas em Python. O QuickCore, regime dos apps instalados e do pacote público, não usa nenhum dos dois. O destino do restante é decisão do mantenedor.

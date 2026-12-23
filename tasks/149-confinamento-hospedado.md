@@ -4,7 +4,7 @@
 
 Planejada em 17/12/2026, por decisão do mantenedor: isolar primeiro, de forma genérica para aplicativos Android, antes de admitir o primeiro APK de terceiros. [Levantamento](../docs/research/isolamento-hospedado.md) · [AET-062](062-admissao-apks-terceiros.md) · Reaproveita [AET-037](037-perfil-runner-macos.md), [AET-038](038-isolamento-arquivos-e-rede.md) e [AET-039](039-identidade-e-isolamento-ipc.md). ADRs 009, 066, 073, 075, 076 e 077.
 
-**Estado** — Em andamento, build 36. Dependências: AET-148 (sessão em Rust) para o ponto de criação do worker no Core.
+**Estado** — Concluída em 23/12/2026, com a M00 e a [matriz de encerramento](#matriz-de-encerramento-do-m07--23122026). Dependências: AET-148 (sessão em Rust) para o ponto de criação do worker no Core.
 
 ## Comportamento atual
 
@@ -201,7 +201,7 @@ A varredura de logs fatais dos roteiros a 1080×2400 (AET-170) achou `linux: SIG
 - [x] Worker visual hospedado confinado em produção, com falha fechada.
 - [x] Controles negativos originados no código nativo do convidado, inclusive `svc` direto. [Build 38](#resultado-do-build-38).
 - [x] Custo de abertura dentro da dispersão sem perfil, ou custo publicado e aceito.
-- [ ] Matrizes da série AET-148 aprovadas em cada build.
+- [x] Matrizes da série AET-148 aprovadas em cada build. A última é a [de encerramento](#matriz-de-encerramento-do-m07--23122026).
 
 ## Reavaliação pela AET-169 (19/12/2026)
 
@@ -242,7 +242,7 @@ Build 0.15.0+119, macOS 27 ARM64, [matrix.sh](evidencias/148/matrix.sh). A M00 p
 | Grupo | Resultado |
 | --- | --- |
 | Formatação, compilação por variante, Clippy, testes locais, painel e cliente nativo | Aprovados. `lib-native` e `lib-keystore` falharam na primeira passada e foram aprovados na repetição |
-| Sessões com janela: `v6`, `lease`, `volume-off`, `isolation`, `isolation-pair`, `calculator` e `calc-*` | Bloqueadas. A tela do Mac estava bloqueada e a janela é revogada nesse estado |
+| Sessões com janela: `v6`, `lease`, `volume-off`, `isolation`, `isolation-pair`, `calculator` e `calc-*` | Aprovadas, com a tela desbloqueada. `v6`, `lease` e três casos da Calculator exigiram atualizar o próprio teste |
 
 **O que a primeira passada encontrou**
 
@@ -250,4 +250,19 @@ Build 0.15.0+119, macOS 27 ARM64, [matrix.sh](evidencias/148/matrix.sh). A M00 p
 - **A Calculator não abria com o SystemServer original.** O cliente de abertura em Rust, padrão desde a AET-135, só aceitava versão 1 e recusava telas com nome alternativo (`activity-alias`). Ele confere agora a versão admitida e o nome da tela de destino. A sessão chegou ao primeiro quadro, e a tela bloqueada a encerrou (activity-7c971d95fe666c5bdd351eb3dc59ccc3). O QuickCore não usa esse cliente.
 - **Quatro testes de comparação sem entrada.** Faltava informar os registros do Counter. Eles ficam em `essentials/references/counter-packages`, e a matriz os informa.
 
-**Falta** repetir as sessões com janela, com a tela desbloqueada: `ONLY="v6 lease volume-off isolation isolation-pair calculator script-build calc-input calc-reopen calc-history calc-controls keystore-restore" sh tasks/evidencias/148/matrix.sh <tsv> m07`, e depois a bateria dos aplicativos do marco.
+**O que mudou nos testes com janela.** Eles não acompanhavam decisões já tomadas.
+
+- `v6` esperava o cliente em ART e o Counter sem GPU. Agora exige do cliente em Rust as mesmas seis chamadas na mesma ordem, sem VM, e o renderizador original iniciado uma vez, depois do pedido do app ([ADR 099](../docs/decisions/decisoes.md#adr-099--renderizador-original-em-vez-do-canvas-por-software)). Quatro rastros adulterados são recusados.
+- `lease` e `calc-history` liam o volume na pasta anterior à [AET-186](186-pasta-essentials.md).
+- `calc-input` e `calc-reopen` comparam pixels. O renderizador novo desenha os números de outro jeito. As imagens mostram 7+8=15 e 9×8=72, o histórico salvo tem as mesmas contas, e os valores foram gravados de novo.
+
+**Quatro apps abertos ao mesmo tempo.** A pedido do mantenedor, no lugar de repetir os 14. QuickCore, Mac de 8 GB, instalação limpa, sem falha fatal nos logs.
+
+| App | Percurso | Saída | Resposta p50 e p95 | Evidência |
+| --- | --- | ---: | ---: | --- |
+| Fossify Calculator | Conta, cópia, histórico, conversor, redimensionar, esconder | 0 | 202 e 1336 ms | activity-6b1eb7a598bd1863a8818f27d5cc4411 |
+| Fossify Notes | Acentos, seleção. Reaberto sozinho com o texto salvo | 0 | 79 e 164 ms | activity-feab3db0a010c6ae9b081d4c7bd608f8 |
+| File Manager | Criar pasta | 0 | 23 e 627 ms | activity-9c27c86764a8a3ef5c955efca28ea8cb |
+| Fossify Clock | Redimensionar sem parar | 0 | 72 ms, 2 amostras | activity-19fea0751ff76a6ecb930911362da808 |
+
+O macOS avisou pressão de memória em quase todo o tempo com os quatro abertos. O p95 da Calculator e do File Manager passa muito da meta de 16 ms nessa situação e fica para a [AET-152](152-latencia-de-interacao.md). Os outros dez apps do marco não foram repetidos nesta versão. O selo deles vem da bateria anterior.

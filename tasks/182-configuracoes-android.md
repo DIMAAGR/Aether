@@ -1,6 +1,6 @@
 # AET-182 — Aplicativo de configurações dos apps Android no macOS
 
-**Estado** · Em andamento · M07. Primeira versão da janela, do registro de escolhas e da CLI entregues. A ligação com o runtime é o passo seguinte e não foi implementada.
+**Estado** · Concluída em 23/12/2026, com a M00 e a [matriz de encerramento](149-confinamento-hospedado.md#matriz-de-encerramento-do-m07--23122026).
 
 **Origem** · Decisão do mantenedor em 21/12/2026. A sessão QuickCore responde a `Activity.requestPermissions` com o estado atual, sem perguntar e sem conceder. O Fossify Gallery mostra "Go to Settings" e não há destino. O Ajustes do Sistema do Mac não conhece permissões Android por app. O mantenedor escolheu app em Rust, com aparência próxima dos apps do Mac. [ADR 095](../docs/decisions/decisoes.md#adr-095--configurações-dos-apps-android-e-registro-de-escolhas)
 

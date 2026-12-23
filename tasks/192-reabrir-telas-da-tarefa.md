@@ -1,6 +1,6 @@
 # AET-192 — Reabrir uma tela que já está na tarefa
 
-**Marco:** M07 · **Estado:** Critérios demonstrados, espera a M00 do marco · **Depende de:** AET-172, AET-186 · **Destrava:** AET-154
+**Marco:** M07 · **Estado:** Concluída em 23/12/2026 · **Depende de:** AET-172, AET-186 · **Destrava:** AET-154
 
 ## Problema
 

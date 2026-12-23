@@ -1,6 +1,6 @@
 # AET-073 — Verificar a assinatura de um APK e extrair a identidade do signatário
 
-**Estado** — Critérios demonstrados em 22/12/2026. Conclusão no encerramento do M07, com a M00. [Lote de assinatura com SDK fixado](evidencias/073-assinatura.md).
+**Estado** — Concluída em 23/12/2026, com a M00 e a [matriz de encerramento](149-confinamento-hospedado.md#matriz-de-encerramento-do-m07--23122026). [Lote de assinatura com SDK fixado](evidencias/073-assinatura.md).
 **Dependências** — [AET-020](020-inventario-apk.md).  
 **Marco** — [M07 · Instalação e navegação local](../docs/roadmap/roadmap.md#provas-incrementais)
 
