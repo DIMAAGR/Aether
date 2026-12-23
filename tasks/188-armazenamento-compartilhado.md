@@ -50,7 +50,8 @@ Pasta de outro app, `..`, link simbólico para fora, app sem o acesso, `chmod` s
 - [x] Volume com identidade calculada, com testes locais dos controles negativos.
 - [x] Confinamento do worker por acesso concedido, com teste de leitura e escrita negadas.
 - [x] `getVolumeList`, `mkdirs` e o app-op 92 conforme o r1.
-- [ ] Acesso concedido e negado pela CLI e pelo Aether Settings.
+- [x] Acesso concedido, negado e redefinido pela CLI, na mesma instalação ([prova](#alternar-o-acesso-na-mesma-instalação)).
+- [ ] O mesmo pelo interruptor do Aether Settings, com janela. Ele chama a mesma CLI.
 - [x] Fixture própria comparada com o Android de referência. As divergências estão na [seção da Storage Probe](#storage-probe-no-android-e-no-aether).
 - [x] Desinstalação remove as pastas do app e preserva o resto.
 - [ ] Markor, Fossify Gallery e File Manager leem e gravam na pasta, com janela.
@@ -90,6 +91,20 @@ Com a tela do Mac bloqueada, a sessão vai até o primeiro quadro e é revogada.
 **Defeito corrigido.** O `statfs` do volume devolvia os números do emulador em que a imagem foi capturada. Agora devolve o espaço do disco do Mac.
 
 Suíte: 0 falhas (`run-20261222-194226.ZEHgB0Yp`).
+
+## Alternar o acesso na mesma instalação
+
+22/12/2026, QuickCore, Storage Probe em HOME descartável, uma abertura depois de cada escolha.
+
+| `aether permission` | `isExternalStorageManager` | Raiz do armazenamento |
+| --- | --- | --- |
+| Sem escolha | não | não lista nem grava |
+| `allow` | sim | lista e grava |
+| `deny` | não | não lista nem grava |
+| `allow` | sim | lista e grava |
+| `reset` | não | não lista nem grava |
+
+Pacote não instalado e permissão que o app não pede são recusados.
 
 ## Mudanças na pasta avisadas ao app
 
