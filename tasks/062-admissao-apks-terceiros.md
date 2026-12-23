@@ -55,7 +55,7 @@ A implementação por perfil e identidade acompanha o Pós-M06. Começar pelo pr
 ### Preparação oportunista e apresentação no Dock
 
 - [x] Conferir publicação isolada pelo instalador, falha recuperável sem perda do APK e nova tentativa pela CLI, reabertura com a mesma identidade e preservação de instalações anteriores.
-- [ ] Conferir ícone no bundle assinado e apresentação pelo Finder até o primeiro quadro, falha e encerramento. Manter instalação sem execução em perfil inadmitido. Não duplicar a imagem comum nem promover uma preparação a aceite funcional.
+- [x] Conferir ícone no bundle assinado e apresentação pelo Finder até o primeiro quadro, falha e encerramento. Manter instalação sem execução em perfil inadmitido. Não duplicar a imagem comum nem promover uma preparação a aceite funcional.
 
 ## M07 · 21/12/2026 · Vínculo inicial
 
@@ -95,3 +95,12 @@ O teto usa `posix_spawnattr_setjetsam_ext`, chamada da libSystem declarada só e
 **Texto pronto para a matriz** (critério aberto até ela ser atualizada):
 
 > Execução de APK de terceiros · QuickCore · por perfil. Exige APK único, assinatura v2 ou superior e perfil visual estático compatível, conferidos em cada abertura. Processo confinado pelo sandbox do macOS, sem acesso a arquivos do usuário, a outros apps ou à criação de processos, e com teto de memória. Chamadas fora do contrato podem encerrar o app. Sem teto de CPU ou disco. Abrir não equivale a compatibilidade: a situação de cada app fica na própria linha.
+
+## Abertura pelo launcher · 23/12/2026
+
+`launch_campaign.py`, caso `guest`, com o Fossify Calculator instalado em HOME descartável. O bundle passa em `codesign --verify --strict`, abre pelo Launch Services, que é o caminho do Finder, e mostra o primeiro quadro em 2,74 s. O ícone no Dock é o do bundle e difere do ícone do Aether. `aether stop` encerra a família de processos inteira. Com o app morto por `SIGKILL`, a janela some e o launcher fica para explicar a causa.
+
+- **Lote inteiro.** 5/5, `target/differential/suites/aet078/20261223-092107-f37159c5d0`, binário de auditoria do mesmo código.
+- **Perfil inadmitido.** O caso `refused` acima continua sendo a prova de que instalar não concede execução.
+- **Correção na prova.** A contagem de aberturas lia a saída antes do fim de uma sessão curta. Agora lê mais uma vez depois dele.
+- **Fora da prova.** O duplo clique físico no Finder.

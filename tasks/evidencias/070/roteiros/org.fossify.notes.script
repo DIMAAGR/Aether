@@ -1,0 +1,15 @@
+wait 2500
+tap 540 1200
+wait 600
+type janela
+wait 800
+snapshot a-texto
+tap 1022 84
+wait 1200
+snapshot b-menu
+key back
+wait 800
+type +ok
+wait 800
+snapshot c-volta
+close

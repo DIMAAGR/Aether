@@ -246,7 +246,7 @@ O M05 e o M06 registram a divisão entre contrato Android, componente upstream e
 | AET-040 | [Validar limites de recursos e revogação de sessão](040-perfis-e-limites.md) | Concluída. Em 22/12/2026 | [AET-039](039-identidade-e-isolamento-ipc.md) |
 | AET-041 | [Selecionar testes diferenciais de ART, Bionic e CTS](041-conformance-upstream.md) | Planejada | [AET-005](005-suite-diferencial.md), [AET-012](012-bionic-e-linker.md), [AET-023](023-dex-interpretado.md) |
 | AET-042 | [Medir a execução ARM64 direta no Mac](042-bench-arm64.md) | Concluída | [AET-005](005-suite-diferencial.md), [AET-009](009-abi-arm64.md) |
-| AET-043 | [Medir startup, memória, CPU, IPC e frames](043-bench-sessao.md) | Em andamento · [CLI no build 99](evidencias/043/cli.md), validação em lote pendente | M06 gráfico validado e controles M05 da AET-031. A medição headless existente permanece disponível. |
+| AET-043 | [Medir startup, memória, CPU, IPC e frames](043-bench-sessao.md) | Critérios demonstrados, espera a M00 do marco · [Fechamento](043-bench-sessao.md#fechamento-dos-critérios--23122026) | M06 gráfico validado e controles M05 da AET-031. A medição headless existente permanece disponível. |
 | AET-044 | [Avaliar ativação sob demanda e cache](044-ativacao-e-cache.md) | Condicional | AET-039, AET-043 gráfica e capacidades isoladas e validadas na AET-125. |
 | AET-045 | [Ampliar o conjunto de APKs de referência](045-expansao-apks-proprios.md) | Concluída. Storage Probe comparada com o Android 15 | [AET-033](033-entrada-e-foco.md), [AET-041](041-conformance-upstream.md) |
 | AET-090 | [Otimizar o hot path de TLS do convidado](090-otimizacao-tls.md) | Concluída | [AET-014](014-tls-e-registros.md) |
@@ -390,7 +390,7 @@ Direção aprovada no [ADR 017](../docs/decisions/decisoes.md#adr-017--cinco-pil
 
 | Tarefa | Entrega | Estado | Dependências |
 | --- | --- | --- | --- |
-| AET-172 | [Navegação local e ciclo da sessão](172-navegacao-local.md) | Em andamento · M07 | AET-169 por operação, conforme [decomposição](../docs/roadmap/decomposicao-169.md) |
+| AET-172 | [Navegação local e ciclo da sessão](172-navegacao-local.md) | Critérios demonstrados, espera a M00 do marco | AET-169 por operação, conforme [decomposição](../docs/roadmap/decomposicao-169.md) |
 | AET-182 | [Aplicativo de configurações dos apps Android no macOS](182-configuracoes-android.md) | Em andamento · M07. Janela, registro, CLI e aplicação na abertura entregues. Aviso de permitir ou negar pendente | AET-172 |
 | AET-173 | [Reprodução e foco de áudio](173-reproducao-audio.md) | Planejada · M08 | AET-169 por operação, conforme [decomposição](../docs/roadmap/decomposicao-169.md) |
 | AET-174 | [Provedores de documentos e concessões de URI](174-documentos-grants.md) | Planejada · M09 | AET-169 por operação, conforme [decomposição](../docs/roadmap/decomposicao-169.md) |
@@ -414,6 +414,7 @@ Direção aprovada no [ADR 017](../docs/decisions/decisoes.md#adr-017--cinco-pil
 | AET-193 | [Provedor de mídia](193-provedor-de-midia.md) | Em andamento | AET-188 |
 | AET-194 | [Renderizador original em todas as janelas](194-renderizador-original.md) | Em andamento | AET-183 |
 | AET-195 | [Gravar nas pastas públicas sem o acesso a todos os arquivos](195-gravar-em-pastas-publicas.md) | Planejada | AET-193 |
+| AET-196 | [Conferir a assinatura do APK em Rust](196-assinatura-em-rust.md) | Planejada · M08 | AET-073 |
 
 ## Como fechar uma tarefa
 

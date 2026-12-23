@@ -1,0 +1,13 @@
+wait 5000
+tap 180 600
+wait 3000
+snapshot a-comprimento
+tap 500 500
+wait 800
+type 12
+wait 1500
+snapshot b-digitado
+key back
+wait 1500
+snapshot c-volta
+close

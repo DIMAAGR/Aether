@@ -1,0 +1,18 @@
+wait 3500
+snapshot a-inicio
+tap 800 2255
+wait 1500
+snapshot b-modo
+tap 680 2255
+wait 1500
+tap 680 2255
+wait 1500
+tap 680 2255
+wait 1500
+tap 680 2255
+wait 1500
+snapshot c-fim
+tap 680 2255
+wait 2500
+snapshot d-principal
+close

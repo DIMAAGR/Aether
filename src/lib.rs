@@ -28,6 +28,7 @@ pub mod execution {
             Artifact, bootstrap_worker, launch_worker, launch_worker_with_trace,
             measure_original_prefix, probe,
         };
+        pub use crate::platforms::process::follow_parent;
         pub use crate::subsystems::execution::process::{
             BIONIC_BOOTSTRAP_INTERP, BIONIC_INTERP, PROBE_INTERP, art_file_relro,
             measure_thread_pointer,

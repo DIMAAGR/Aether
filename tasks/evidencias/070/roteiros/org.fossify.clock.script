@@ -1,0 +1,14 @@
+wait 3000
+tap 405 2350
+wait 1500
+snapshot a-alarme
+tap 670 2350
+wait 1500
+snapshot b-cronometro
+tap 945 2350
+wait 1500
+snapshot c-temporizador
+tap 1022 84
+wait 1500
+snapshot d-menu
+close

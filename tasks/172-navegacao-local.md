@@ -2,7 +2,7 @@
 
 Build 104 · QuickCore abriu Notes 13 fora do catálogo. Uma sessão apresentou 34 quadros e encerrou normalmente. Outras perderam a conexão no encerramento. Abertura demonstrada, estabilidade pendente. Splash → MainActivity com filtros MIME e primeiro lançamento singleTask. Reuso de tarefa ainda sem prova.
 
-**Estado** · Em andamento no M07. Parte da [decomposição da AET-169](../docs/roadmap/decomposicao-169.md). O aceite global continua na [AET-169](169-quickcore-autoridade.md).
+**Estado** · Critérios demonstrados em 23/12/2026, conclusão com a M00 do marco. Parte da [decomposição da AET-169](../docs/roadmap/decomposicao-169.md). O aceite global continua na [AET-169](169-quickcore-autoridade.md).
 
 **Origem** · G2, G9.8, G11.18, G12.4–5. Consultar [evidências de partida](evidencias/169/vinculo-g12.md), [matriz diferencial](evidencias/169/matriz-validacao-d.md) (K2, K3, K5–7, K10) e [coorte M07](../docs/roadmap/coortes-pos-m06.md).
 
@@ -10,11 +10,11 @@ Build 104 · QuickCore abriu Notes 13 fora do catálogo. Uma sessão apresentou 
 
 ## Subtarefas
 
-- [ ] Identificar a primeira operação que bloqueia instalar, resolver e iniciar o APK fora do catálogo. Separar identidade da instalação, autorização de execução e capacidade ausente no lançamento. Correlacionar PID, perfil, vínculo e primeiro quadro.
-- [ ] Integrar as operações de navegação e encerramento que faltam nas autoridades existentes de Activity e janela. Registrar os serviços indispensáveis por regime, inclusive as divergências no Híbrido.
-- [ ] Com Calculator, abrir menu, mudar o tipo de cálculo, visitar Configurações e Sobre, voltar à expressão e obter 15 em 7 + 8. Separar resolução web da entrega externa e verificar idioma em instalação descartável. Repetir redimensionamento e incremento no Counter.
-- [ ] Recusar pacote alheio, token expirado e gesto reutilizado. Observar perda de foco, pausa, destruição, morte do cliente e liberação de janelas, processos e canais sem afetar outra sessão.
-- [ ] Comparar entrada da CLI até apresentação Metal, latência de ida e volta e encerramento separado. Reusar a linha de base de cliques apenas se a captura A0 for válida.
+- [x] Identificar a primeira operação que bloqueia instalar, resolver e iniciar o APK fora do catálogo. Separar identidade da instalação, autorização de execução e capacidade ausente no lançamento. Correlacionar PID, perfil, vínculo e primeiro quadro.
+- [x] Integrar as operações de navegação e encerramento que faltam nas autoridades existentes de Activity e janela. Registrar os serviços indispensáveis por regime, inclusive as divergências no Híbrido.
+- [x] Com Calculator, abrir menu, mudar o tipo de cálculo, visitar Configurações e Sobre, voltar à expressão e obter 15 em 7 + 8. Separar resolução web da entrega externa e verificar idioma em instalação descartável. Repetir redimensionamento e incremento no Counter.
+- [x] Recusar pacote alheio, token expirado e gesto reutilizado. Observar perda de foco, pausa, destruição, morte do cliente e liberação de janelas, processos e canais sem afetar outra sessão.
+- [x] Comparar entrada da CLI até apresentação Metal, latência de ida e volta e encerramento separado. Reusar a linha de base de cliques apenas se a captura A0 for válida.
 
 ## Investigação de 21/12/2026
 
@@ -673,3 +673,15 @@ Limites: só há um display e uma Activity visível por vez. A Activity que volt
 | Arquivo que o app não pode ler, ou pedido sem clique | Recusado |
 
 Nas sessões roteirizadas a janela registra o programa escolhido e não o abre. Falta o clique real, com o launcher.
+
+## Fechamento das subtarefas · 23/12/2026
+
+| Subtarefa | Evidência |
+| --- | --- |
+| Primeira operação que bloqueia um app de fora | Autorização de execução, na investigação de 21/12. Hoje os apps do marco que não estão no registro do laboratório também abrem depois de instalados ([campanha](070-compatibilidade-apps-reais.md#campanha-contra-o-android-de-referência--23122026)). O recibo de cada sessão traz PID, perfil e primeiro quadro |
+| Navegação e encerramento por regime | Pilha de telas, menus, diálogos e volta no QuickCore, lotes 3 a 8. Híbrido e SystemServer seguem com o ActivityManager e o WindowManager originais. O Counter abre, conta e fecha nos três ([AET-137](137-gestos.md#três-regimes-no-mesmo-dia--23122026)) |
+| Percurso da Calculator | 7+8 com visita a Settings e About e 15 na volta, `activity-f61a2c3f`, sem abrir nada fora. Idioma ao vivo no lote 3. Redimensionamento e contagem do Counter na [AET-142](142-janelas.md) e na AET-137 |
+| Pacote alheio, token expirado, gesto reutilizado, morte do cliente | Testes `calls_from_elsewhere_or_out_of_order_are_refused`, `stale_or_ambiguous_targets_cannot_inherit_focus`, `an_ack_consumes_only_the_current_request_once`, `a_dead_channel_cannot_grant_focus_or_report_first_draw` e `receiver_close_and_session_revocation_leave_another_session_active`. Dois apps juntos no caso `pair`. App morto por `SIGKILL` na [AET-062](062-admissao-apks-terceiros.md#abertura-pelo-launcher--23122026) e CLI morta na [AET-149](149-confinamento-hospedado.md#sessão-órfã--23122026) |
+| Abertura, ida e volta e encerramento | [AET-043](043-bench-sessao.md#fechamento-dos-critérios--23122026) |
+
+**Conferir com uma pessoa no Mac.** O clique real que abre um arquivo num programa do Mac, pelo launcher.

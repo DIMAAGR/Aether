@@ -1,0 +1,28 @@
+wait 3000
+type 7+8
+wait 800
+snapshot a-conta
+tap 1025 55
+wait 1000
+tap 685 297
+wait 2000
+snapshot b-ajustes
+press 540 1900
+wait 300
+move 540 1500
+wait 300
+move 540 1100
+wait 300
+move 540 700
+wait 600
+release
+wait 1500
+snapshot c-rolado
+key back
+wait 1200
+tap 1025 55
+wait 1000
+tap 685 422
+wait 1800
+snapshot d-sobre
+close

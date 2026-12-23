@@ -294,7 +294,10 @@ fn observe(
     // first, at 60.
     let startup = Duration::from_secs(65);
     if process::watch_child(&queue, &mut view.0, start, startup)?.is_some() {
-        return Err(io::ErrorKind::NotConnected.into());
+        return Err(io::Error::new(
+            io::ErrorKind::NotConnected,
+            "a janela encerrou antes de receber o app",
+        ));
     }
     let mut deadline = Some(start + startup);
     let mut packet = [0; 13];
@@ -344,7 +347,12 @@ fn observe(
             return Err(io::Error::other(failure));
         }
         if disconnected {
-            return Err(io::ErrorKind::NotConnected.into());
+            // Name what left first: the window, or the channel it writes to.
+            let cause = match view.0.try_wait()? {
+                Some(status) => format!("a janela encerrou com {status}"),
+                None => "o canal da janela foi fechado".into(),
+            };
+            return Err(io::Error::new(io::ErrorKind::NotConnected, cause));
         }
         if !ready.iter().any(|event| event.token == 1) {
             continue;

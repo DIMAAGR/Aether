@@ -127,8 +127,8 @@ class Desk:
         checked(not shown(), "the app opened")
 
 
-def shown():
-    return processes("/aether-window ", f" {probe.NAME} ")
+def shown(package=probe.NAME):
+    return processes("/aether-window ", f" {package} ")
 
 
 def settled():
@@ -303,6 +303,44 @@ def launcher(out, keys):
         checked(len(list(icon.parent.glob("*.app"))) == 1, "launcher not recreated")
 
 
+def guest(out, keys):
+    """AET-062: the launcher of an app Aether did not build, from the icon to the end."""
+    package = "org.fossify.math"
+    with desk(out, ROOT / f"essentials/apps/installed-{package}/{package}.apk") as (user, space, _):
+        [icon] = (Path(user.env["HOME"]) / "Applications").glob("*.app")
+        subprocess.run(["codesign", "--verify", "--strict", icon], check=True)
+        images = lambda: sorted(p for p in Path(user.env["HOME"]).rglob("*") if p.suffix in (".art", ".oat", ".odex", ".vdex"))
+        checked(not images(), "the installation compiled something")
+        stubs = lambda: processes(icon, "/Contents/MacOS/AetherLauncher")
+        space.registered.append(icon)
+        start = time.monotonic()
+        space.open(icon)
+        [pid] = until("the app window", lambda: shown(package))
+        # A window exists for macOS only once it has a frame.
+        until("the first frame", lambda: int(space.ask("windows", pid)) > 0)
+        user.log += f"first frame {time.monotonic() - start:.2f} s\n"
+        checked(space.ask("icon", stubs()[0], icon, space.handler) == "true true", "Dock icon")
+        family = base.tree(stubs()[0])
+        user("stop", package)
+        until("the end of the launcher", lambda: not stubs())
+        checked(not base.alive(family), "processes left behind")
+        # Every opening reads the boot image of Aether: none of its own appears in the HOME.
+        user.log += f"compiled files in the HOME: {[p.name for p in images()]}\n"
+
+        space.open(icon)
+        [pid] = until("the app window", lambda: shown(package))
+        until("the first frame", lambda: int(space.ask("windows", pid)) > 0)
+        family = base.tree(stubs()[0])
+        [app_pid] = [p for p, c in family.items() if base.WORKER.search(c)]
+        os.kill(app_pid, signal.SIGKILL)
+        until("the end of the window", lambda: not shown(package))
+        space.explained(stubs, "encerrado pelo macOS")
+        checked(not base.alive({p: c for p, c in family.items() if p not in stubs()}), "processes left behind")
+        for stub in stubs():
+            os.kill(stub, signal.SIGTERM)
+        until("the end of the launcher", lambda: not stubs())
+
+
 if __name__ == "__main__":
     root = suite_store.destination(base.WORK, "aet078", uuid.uuid4().hex[:10])
     keys = root / "keys"
@@ -310,7 +348,8 @@ if __name__ == "__main__":
     for label, title, action in (
             ("container", "Abrir, repetir, mover e copiar um .aet", container),
             ("broken", "Pasta .aet alterada ou estranha", broken),
-            ("launcher", "Launcher, Aether movido e container ausente", launcher)):
+            ("launcher", "Launcher, Aether movido e container ausente", launcher),
+            ("guest", "App de terceiro pelo launcher: ícone, quadro, morte e fim", guest)):
         plan.append([Case(label, "Launch Services", title, lambda p, a=action: a(p, keys), ("keys",))])
     if len(sys.argv) > 1:
         plan = [stage for stage in plan if stage[0].name in ("keys", *sys.argv[1:])]

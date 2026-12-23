@@ -82,3 +82,47 @@ Counter instalado, mesmo Mac, volume persistente, CLI com diagnóstico. Cada lin
 Cada sessão recolheu 17/17 processos, sem força. Em c04d30c352, 9,49 s antecederam o pedido direto. Entre o início do processo do APK e a apresentação decorreram 3,27 s, dos quais 697 ms após o recebimento do primeiro buffer. O cliente permaneceu esperando o usuário durante 2,84 s em paralelo com parte da inicialização. O log do [compositor](focus-c04d30c352.log) registra um pedido confirmado e uma submissão. O ACK da cena oculta não declara conteúdo visível. CPU somada dos dez processos amostrados em toda a sessão de diagnóstico foi de 14,20 s. Houve 42 wakeups ociosos amostrados. O maior processo amostrado ocupou 127,02 MiB. Nenhum desses valores cobre todos os processos ou mede exclusivamente a abertura.
 
 Os pontos anteriores da série com carga variável incluíram 14,99–15,87 s e 21,28–25,22 s. O controle M06 f5779874ca registrou 13,28 s. Não há evidência de aceleração sustentada frente a esse controle. Uma única observação por mudança não permite atribuir o ganho a ela. Antes de comparar percentis, intercalar versões com mesma carga, medindo também a execução sem coleta, retenção e recursos após saída. O lote completo fica para a consolidação. Não misturar o tempo do cliente anterior com o de agora, pois o intervalo inclui preparação concorrente. O momento de observação de StartServices passou a ser posterior à resposta e não corresponde mais ao fim da inicialização.
+
+## Sessão por etapa e por processo · 23/12/2026
+
+[session_cost.py](session_cost.py) lê `proc_pid_rusage` de cada processo da sessão a cada 0,2 s. Fossify Calculator (sem armazenamento) e Fossify Gallery (com fotos), três aberturas cada: a primeira depois da instalação e duas reaberturas. macOS 27.0 ARM64, build de auditoria. Registros `run-20261223-072652.zDc98j9t` e `run-20261223-072206.st21IcyC`. Todas com saída 0 e sem processo restante.
+
+**O que persiste.** A instalação deixa o APK, o volume e o cache de compilação do ART. Na reabertura nenhum processo sobrevive da anterior. O cache de disco do macOS não foi esvaziado, então "primeira" quer dizer app recém-instalado, e não disco frio.
+
+| Mediana das três | Calculator | Gallery |
+| --- | ---: | ---: |
+| Instalação | 0,79 s | 1,92 s |
+| CLI até o primeiro quadro | 2,5 s | 4,6 s |
+| CPU na abertura, soma dos processos | 2,12 s | 4,62 s |
+| — só o app | 1,45 s | 1,82 s |
+| — verificação da assinatura (`java`) | não roda | 1,53 s |
+| Leitura de disco na abertura | 528 MiB | 744 MiB |
+| CPU em três cliques e duas rolagens | 85 ms | 50 ms |
+| CPU em 63 s de repouso | 8,4 ms | 52 ms |
+| Despertares em repouso, por segundo | 1,1 | 6,7 |
+| Memória física em repouso, soma | 250 MiB | 287 MiB |
+| — app / janela / GPU | 98 / 66 / 54 | 96 / 70 / 58 |
+| Encerramento | abaixo de 0,3 s | 0,2 s |
+
+- **Pico somado.** 456 MiB no Calculator e 743 MiB no Gallery durante a abertura. Soma os picos de cada processo, que não acontecem no mesmo instante.
+- **Repouso.** Calculator gasta 0,013% de um núcleo. No Gallery, 0,07 a 0,19%.
+- **Achado.** Um app fora do catálogo refaz a assinatura com o `apksigner` em Java em cada abertura. São 1,2 a 1,5 s de CPU e 160 MiB. O catálogo já fixa o hash da Calculator e pula essa etapa. A verificação em Rust fica na [AET-196](../../196-assinatura-em-rust.md).
+- **Limites.** Processo que termina entre duas leituras perde até 0,2 s. O contador não separa páginas compartilhadas. Bateria não medida.
+
+### Chamadas ao sistema, quadros e toque
+
+[Latency Probe](../../../tests/fixtures/latency-probe) com o mesmo APK no Aether e no Android 15 de referência, três sessões em cada, 1000 chamadas por operação. As faixas são a menor e a maior das três medianas. O emulador roda no mesmo Mac, por software na GPU, e serve de escala, não de placar.
+
+| Medida | Aether, p50 | Aether, p95 | Android, p50 | Android, p95 |
+| --- | ---: | ---: | ---: | ---: |
+| `getMemoryInfo` | 134 a 158 µs | 191 a 260 µs | 30 a 219 µs | 332 a 375 µs |
+| `canScheduleExactAlarms` | 104 a 141 µs | 155 a 259 µs | 9 a 87 µs | 92 a 125 µs |
+| `isKeyguardLocked` | 141 a 171 µs | 187 a 289 µs | 7 a 84 µs | 19 a 129 µs |
+| `hasPrimaryClip` | 111 a 146 µs | 159 a 254 µs | 101 a 171 µs | 142 a 891 µs |
+| Desenho de 24 linhas de texto | 200 a 207 µs | 225 a 227 µs | 72 a 95 µs | 143 a 847 µs |
+| Toque até o app, sem o primeiro | 0,4 a 1,3 ms | | 0,9 a 4,0 ms | |
+| Clique pronto até o desenho | 1,4 a 18,7 ms | | 0,9 a 17,6 ms | |
+
+- **Quadros.** Nas três sessões os 300 quadros da animação tiveram 16,67 ms entre vsyncs, sem salto. O Android de referência saltou quadros no p95. É o relógio do Choreographer. O tempo na tela está na [AET-137](../../137-gestos.md) e na [AET-142](../../142-janelas.md).
+- **Primeiro toque.** 13 a 15 ms até o app e mais 14 a 15 ms até o clique, contra 8 a 36 ms e 1 a 2 ms no Android.
+- **Memória nos dois sistemas.** O Aether publica `phys_footprint` do macOS. O Android publica PSS, que divide as páginas compartilhadas. Os dois números não se comparam.

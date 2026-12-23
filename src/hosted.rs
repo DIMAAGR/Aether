@@ -117,7 +117,14 @@ pub(crate) fn run() -> ExitCode {
                 }
             }
         }
-        "binder-domain" => m03::broker(rest),
+        // Every service and the app leave with the domain.
+        "binder-domain" => match aether::execution::process::follow_parent() {
+            Ok(()) => m03::broker(rest),
+            Err(error) => {
+                eprintln!("binder-domain: {error}");
+                ExitCode::FAILURE
+            }
+        },
         "keystore" => m03::keystore(rest),
         "gatekeeperd" => m03::gatekeeper(rest),
         "audioserver" => m03::audioserver(rest),

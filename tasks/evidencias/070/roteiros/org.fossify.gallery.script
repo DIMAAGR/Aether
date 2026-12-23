@@ -1,0 +1,12 @@
+wait 8000
+snapshot a-pastas
+tap 800 400
+wait 2500
+snapshot b-fotos
+tap 180 340
+wait 2500
+snapshot c-foto
+key back
+wait 1500
+snapshot d-volta
+close

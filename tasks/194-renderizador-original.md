@@ -72,3 +72,17 @@ Imagem com alvo ou contexto errado, imagem sem textura vinculada, cerca de tipo 
 - [x] Bitmaps `Config.HARDWARE`, desfoque, sombra e `PixelCopy` iguais ao Android no Render Probe.
 - [x] Custo de abertura e de memória reduzido ou aceito. A abertura ficou na mesma faixa. O aumento de cerca de 22 MiB em repouso foi aceito em troca do toque mais rápido.
 - [ ] M00 no encerramento do marco.
+
+## Regressão nos regimes com `system_server` · 23/12/2026
+
+A primeira entrega só foi conferida no QuickCore. Híbrido e SystemServer passaram a sair com 3 antes da primeira imagem. Eram três causas em sequência, cada uma escondida pela anterior.
+
+| Causa | Sintoma | Correção |
+| --- | --- | --- |
+| A sessão usava o provedor ANGLE antigo de `target/m05-gles` | `SIGABRT` na HWUI, provedor com saída 7 | `session.py` usa `essentials/graphics/angle_display`, o mesmo do QuickCore |
+| A transação que declara a janela opaca só era aceita pelo gerente do QuickCore | O quadro RGBA virava base inválida, "closing presentation" | Aceita também na apresentação interativa dos outros regimes, com a mesma conferência de dono |
+| Buffers RGBA só ficavam guardados em menus | "drawing refused at offset 760" no segundo uso | A fila guarda RGBX e RGBA, como o `ClientCache` do Android |
+
+- **Prova.** Counter com saída 0 nos três regimes, e 180 cliques em ordem com imagem na tela em cada um ([AET-137](137-gestos.md#três-regimes-no-mesmo-dia--23122026)).
+- **Sem regressão nos apps.** 57 roteiros de 11 apps e 12 de janela com saída 0, sem linha fatal nem recusa. Seis roteiros antigos de Clock e Calendar param no pedido de permissão de notificação, que hoje aparece de verdade.
+- **Lição.** Mudança no caminho gráfico repete os três regimes antes do commit.

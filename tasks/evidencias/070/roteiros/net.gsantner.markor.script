@@ -1,0 +1,24 @@
+wait 6000
+snapshot a-inicio
+fullscreen-tap 984 2307
+wait 900
+fullscreen-tap 984 2307
+wait 900
+fullscreen-tap 984 2307
+wait 900
+fullscreen-tap 984 2307
+wait 900
+fullscreen-tap 984 2307
+wait 900
+wait 4000
+snapshot b-novidades
+tap 910 2276
+wait 1500
+snapshot c-lista
+tap 400 210
+wait 2500
+snapshot d-documentos
+tap 400 480
+wait 3000
+snapshot e-texto
+close

@@ -1,0 +1,17 @@
+wait 3000
+tap 80 84
+wait 1200
+tap 200 540
+wait 1800
+snapshot dates
+tap 80 84
+wait 1200
+tap 200 645
+wait 1800
+snapshot zones
+tap 80 84
+wait 1200
+tap 200 780
+wait 1800
+snapshot bmi
+close

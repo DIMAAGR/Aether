@@ -1,0 +1,25 @@
+wait 3000
+tap 540 2294
+wait 700
+tap 540 2294
+wait 700
+tap 540 2294
+wait 700
+tap 540 2294
+wait 700
+tap 540 2294
+wait 1900
+snapshot alarm
+tap 400 2330
+wait 1500
+snapshot clock
+tap 680 2330
+wait 1500
+snapshot timer
+tap 940 2330
+wait 1500
+snapshot stop
+tap 1000 84
+wait 2000
+snapshot settings
+close

@@ -1,0 +1,16 @@
+wait 3000
+tap 160 2240
+tap 355 1475
+wait 300
+type 7+8*3
+wait 800
+snapshot a-digitado
+tap 940 2240
+wait 1000
+snapshot b-resultado
+tap 80 84
+wait 1000
+tap 200 965
+wait 1500
+snapshot c-grafico
+close

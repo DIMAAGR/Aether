@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT / "tasks/evidencias/172"))
 from idle import window
 from batch import Case, run
 
-CLI = ROOT / "target/release/aether"
+CLI = Path(os.environ.get("AETHER_CAMPAIGN_CLI") or ROOT / "target/release/aether")
 COUNTER = ROOT / "essentials/probes/visual/ref-m05-close4/counter.apk"
 COUNTER_NAME = "dev.aether.probes.counter"
 NAME = "org.example.container"
@@ -32,7 +32,8 @@ class Home:
         self.apps = self.path / "Library/Application Support/Aether/Applications"
         self.launchers = self.path / "Applications"
         self.env = {k: v for k, v in os.environ.items() if not k.startswith("AETHER_")}
-        self.env.update(HOME=str(self.path), ANDROID_HOME=str(SDK))
+        # An audit build would open the volume of the laboratory instead of this one.
+        self.env.update(HOME=str(self.path), ANDROID_HOME=str(SDK), AETHER_AUDIT_OWN_VOLUME="1")
         self.log = ""
 
     def __call__(self, *args, code=0, **options):

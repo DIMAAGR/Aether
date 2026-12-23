@@ -1,0 +1,22 @@
+wait 3000
+tap 130 1335
+wait 300
+tap 945 1945
+wait 300
+tap 400 1335
+wait 400
+tap 945 2245
+wait 800
+snapshot a-conta
+tap 783 84
+wait 1200
+snapshot b-historico
+key back
+wait 800
+tap 910 84
+wait 1800
+snapshot c-conversor
+key back
+wait 1200
+snapshot d-volta
+close

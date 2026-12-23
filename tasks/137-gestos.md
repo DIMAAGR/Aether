@@ -23,7 +23,7 @@ Checklist derivado em 19/12/2026 dos critérios desta tarefa e dos resultados j�
 - [x] S5. Recibo antes da apresentação: implementado como liberação do exibido na trava do sucessor ([AET-143](143-quadros.md), build 47).
 - [x] S6. Investigar os 32 ms de submissão até apresentação (`CAMetalLayer`): a espera era o vsync da layer. Sem ele em janela, a mediana caiu de 32–49 para 7,6 ms. A quantidade de drawables não teve efeito ([AET-152, build 49](152-latencia-de-interacao.md#build-49--lote-1-apresentação)).
 - [ ] S7. Repetir com interação física sem captura e com a referência Android.
-- [ ] S8. Aceite: 0 → 1 → 2 confirmado, mesma janela e PID, p50/p95 por trecho e menor p95 até o drawable em cada regime.
+- [x] S8. Aceite: 0 → 1 → 2 confirmado, mesma janela e PID, p50/p95 por trecho e menor p95 até o drawable em cada regime.
 
 ## Primeiro cruzamento em 16/12/2026
 
@@ -169,3 +169,24 @@ Pedido do mantenedor: o clique no Counter (e a digitação) demora a aparecer. P
 - Prova no Mac com casos novos de leitura seguida de escrita: aprovada (run-20261222-181216.3hwu7bJt). O programa de prova estava com o resumo fixado desatualizado e o roteiro sem o recurso `keystore`. Os dois foram corrigidos.
 - **A latência do clique não mudou.** Duas sessões por tipo, antes (run-20261222-180615.Fw1htQSy) e depois (run-20261222-180920.YEhUGaco): espaçado 37,5 e 39,2 ms, imediato 43,1 e 41,7 ms, depois de 2 s 73,0 e 68,3 ms. O ganho é de CPU.
 - **Em aberto.** O primeiro clique imediato variou de 73 a 202 ms, antes e depois da mudança.
+
+## Três regimes no mesmo dia · 23/12/2026
+
+[quickcore_clicks.py](evidencias/137/quickcore_clicks.py) passou a aceitar o regime. Três sessões por tipo em cada um, 140 cliques por regime. Em todas as sessões os números vieram em ordem, com uma janela, um processo e um recibo positivo por número. Do DOWN até a tela, em ms.
+
+| Regime | Tipo | Mediana | p95 | p99 | Evidência |
+|---|---|---:|---:|---:|---|
+| QuickCore | espaçado | 45,8 | 68,7 | 88,4 | run-20261223-060826.eA2OKeWh |
+| | imediato | 54,2 | 81,0 | 236,7 | |
+| | depois de 2 s | 69,2 | 86,6 | 87,1 | |
+| Híbrido | espaçado | 49,9 | 108,2 | 586,3 | run-20261223-061028.09kr9ZBr |
+| | imediato | 55,4 | 69,6 | 462,2 | |
+| | depois de 2 s | 73,6 | 255,2 | 412,2 | |
+| SystemServer | espaçado | 50,9 | 79,3 | 558,7 | run-20261223-061316.IbDyDxcU |
+| | imediato | 54,4 | 65,1 | 587,1 | |
+| | depois de 2 s | 72,4 | 185,8 | 195,1 | |
+
+- **S8.** A linha de base do build 45 era de 182 a 198 ms por clique. O p95 dos cliques seguidos caiu para 65 a 108 ms nos três regimes. A submissão até a tela fica em 5 a 6 ms de mediana.
+- **Contra 22/12.** A mediana espaçada do QuickCore era de 37 a 39 ms. Entre as duas datas entrou o [renderizador original](194-renderizador-original.md), e hoje havia outros programas usando a CPU. Não foi uma comparação A/B, então o aumento não tem causa atribuída.
+- **Primeiro clique.** Nos regimes com `system_server` ele passa de 400 ms em cinco das 18 sessões. No QuickCore, em nenhuma.
+- **Defeito encontrado.** Híbrido e SystemServer não abriam mais: a sessão deles ainda usava o provedor gráfico anterior ao renderizador original. Corrigido em [AET-194](194-renderizador-original.md).

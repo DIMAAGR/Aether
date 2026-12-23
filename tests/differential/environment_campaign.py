@@ -21,7 +21,7 @@ from batch import Case, run
 from container_campaign import Home
 from idle import window
 
-CLI = ROOT / "target/release/aether"
+CLI = Path(os.environ.get("AETHER_CAMPAIGN_CLI") or ROOT / "target/release/aether")
 WORK = ROOT / "target/differential"
 FATAL = re.compile(r"SIGABRT|Fatal signal|FATAL EXCEPTION|JNI DETECTED ERROR|Exception in thread|^Caused by:", re.M)
 WORKER = re.compile(r"linux-launch dex-high-heap ")
@@ -73,12 +73,14 @@ class Session:
         """The number of this opening, once its frame is on screen."""
         limit = time.monotonic() + 40
         while time.monotonic() < limit:
+            # A short session may end between the read and the question: read once more after the end.
+            over = self.child.poll() is not None
             self.pump()
             found = re.search(r"launches=(\d+) stored=true", self.guest())
             if found and "receipt" in self.text:
                 self.family = tree(self.child.pid)
                 return int(found[1])
-            if self.child.poll() is not None:
+            if over:
                 break
             time.sleep(0.05)
         raise ValueError(f"never opened: {self.child.poll()} {self.text[-600:]}")

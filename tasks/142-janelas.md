@@ -18,9 +18,9 @@ Checklist derivado em 19/12/2026 dos critérios desta tarefa e dos resultados j�
 
 - [x] S1. Arraste e retorno ao tamanho (16/12).
 - [x] S2. Publicação da cena e entrada concorrente, foco da automação e reanálise sem janela (M06 44/44).
-- [ ] S3. Medir teclado, composição, scroll, foco, arraste e resize contínuo com travessias AppKit, Rust, Binder, Java e ART.
+- [ ] S3. (Falta só a composição.) Medir teclado, composição, scroll, foco, arraste e resize contínuo com travessias AppKit, Rust, Binder, Java e ART.
 - [x] S4. Consolidar só a geometria superada antes do envio.
-- [ ] S5. Matriz Input e Layout lado a lado: foco, minimizar, escalas 1× e 2×, quadrado e paisagem.
+- [ ] S5. (Falta só a escala 2×.) Matriz Input e Layout lado a lado: foco, minimizar, escalas 1× e 2×, quadrado e paisagem.
 - [ ] S6. Aceite: zero evento para janela incorreta, zero perda de texto ou scroll, menor p95 até atualização.
 
 ## Arraste e retorno em 16/12/2026
@@ -75,3 +75,24 @@ A rodada eea5477955 teve uma [perda de foco antes do terceiro clique](evidencias
 **Limites.** A S5 fica aberta só pela escala 2×: o monitor está no modo 2048×1332 sem HiDPI, lido por `NSScreen`. O p95 depende da AET-137 e de Mac sem compilação.
 
 **Instrumento.** O roteiro calculava a escala pela janela já reduzida e encolhia a cada passo, até a largura mínima. Agora usa a escala inicial. O passo novo `front` devolve o foco a uma janela sem esconder a outra.
+
+### Do evento à tela · 23/12/2026
+
+[input_latency.py](evidencias/142/input_latency.py), cinco sessões de cada app, QuickCore, build de auditoria, `run-20261223-074957.SpHQgaeR`. Mede do evento entregue pelo AppKit até o quadro na tela. "App" vai do evento até o app entregar o quadro. "Tela" vai daí até a apresentação.
+
+| Evento | Amostras | Total p50 / p95 (ms) | App p50 / p95 (ms) | Tela p50 / p95 (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| Tecla, uma a cada 230 ms | 60 | 54,5 / 76,1 | 43,6 / 64,6 | 8,3 / 22,6 |
+| Roda, primeiro passo | 30 | 53,5 / 73,9 | 41,7 / 53,3 | 8,8 / 30,7 |
+| Roda, em sequência | 270 | 20,4 / 92,8 | 10,3 / 31,9 | 8,5 / 80,3 |
+| Arraste, primeiro passo | 10 | 60,1 / 71,3 | 45,5 / 54,5 | 9,8 / 20,4 |
+| Arraste, em sequência | 110 | 18,1 / 80,6 | 8,9 / 32,3 | 7,2 / 57,5 |
+| Toque que abre o campo de texto | 10 | 182,1 / 298,0 | 162,4 / 281,1 | 16,9 / 38,2 |
+| Soltar | 10 | 56,5 / 332,7 | 47,9 / 291,0 | 11,0 / 41,7 |
+| Novo tamanho da janela | 15 de 25 | 79,5 / 103,9 | 54,7 / 62,9 | 28,3 / 46,0 |
+
+- **Travessias.** A [Latency Probe](evidencias/043/README.md#chamadas-ao-sistema-quadros-e-toque) mostra o evento em Java 0,4 a 1,3 ms depois de lido. O resto da coluna "App" é a espera pelo vsync, o desenho e a entrega. Um evento isolado custa perto de três quadros.
+- **Quadros perdidos no caminho.** A cauda em sequência vem da coluna "Tela". Uma série anterior no mesmo dia teve p95 de 37,7 ms na roda e 35,1 ms no arraste. A variação entre séries não foi explicada.
+- **Tamanho.** Dez dos 25 pedidos não ganharam um quadro próprio que o instrumento pudesse ligar a eles. A tabela só conta os outros 15.
+- **S3.** Falta medir a composição de acentos.
+- **S6.** Janela incorreta e perda de texto ou rolagem: zero, nos casos `pair`, `text`, `scroll` e `burst`, repetidos em 23/12 (`20261223-094442-f148baf392`). Do p95 existe agora a linha de base. Falta a redução, que segue na [AET-143](143-quadros.md).

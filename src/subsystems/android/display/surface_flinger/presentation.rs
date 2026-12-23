@@ -116,7 +116,6 @@ pub(super) struct Queue {
     pub(super) listener: u32,
     pub(super) generation: i32,
     cache: BTreeMap<u64, Cached>,
-    cache_rgba: bool,
     producer: i32,
     frames: VecDeque<(Frame, Arc<File>)>,
     backpressure: bool,
@@ -342,7 +341,6 @@ impl Queue {
             listener: frame.listener,
             generation: frame.generation,
             cache: BTreeMap::new(),
-            cache_rgba: local,
             producer: frame.producer_id,
             frames: VecDeque::new(),
             backpressure: false,
@@ -428,12 +426,6 @@ impl Queue {
             .map(|entry| (self.generation, entry.size, entry.format))
     }
 
-    // The managed window owner has authenticated the modal and its buffer
-    // extent before creating this queue. Its input routing remains remote.
-    pub(super) fn enable_managed_popup_cache(&mut self) {
-        self.cache_rgba = true;
-    }
-
     #[cfg(test)]
     fn enqueue(&mut self, frame: Frame, source: Option<&File>) -> io::Result<Vec<Frame>> {
         self.enqueue_charged(frame, source, None)
@@ -486,7 +478,8 @@ impl Queue {
     ) -> io::Result<Vec<Frame>> {
         self.check(&frame)?;
         let size = [frame.width, frame.height];
-        let file = if frame.format == 2 || (frame.format == 1 && self.cache_rgba) {
+        // r1 ClientCache keeps an allocation whatever its format is.
+        let file = if matches!(frame.format, 1 | 2) {
             if size != self.displayed && self.requested != Some(size) && !self.dialog {
                 return Err(io::ErrorKind::PermissionDenied.into());
             }
@@ -1812,7 +1805,8 @@ mod tests {
                 Some(&file),
             )
             .unwrap();
-        assert_eq!(remote.cached(5), None);
+        // The system server's windows reuse theirs by the same rules.
+        assert_eq!(remote.cached(5), Some((7, remote.displayed, 1)));
         local.enqueue(rgba, Some(&file)).unwrap();
         let (_, first) = local.frames.pop_front().unwrap();
         assert_eq!(local.cached(5), Some((7, local.displayed, 1)));
@@ -1845,14 +1839,13 @@ mod tests {
     }
 
     #[test]
-    fn managed_popup_cache_preserves_remote_input_and_buffer_ownership() {
+    fn rgba_cache_preserves_remote_input_and_buffer_ownership() {
         let file = File::open("/dev/null").unwrap();
         let rgba = |id, number| Frame {
             format: 1,
             ..frame(id, number)
         };
         let mut managed = Queue::new(&rgba(5, 1), false, UID);
-        managed.enable_managed_popup_cache();
         assert!(matches!(managed.keys, Keys::Remote(_)));
         managed.enqueue(rgba(5, 1), Some(&file)).unwrap();
         let (_, original) = managed.frames.pop_front().unwrap();

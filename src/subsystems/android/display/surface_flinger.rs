@@ -815,15 +815,6 @@ impl SurfaceFlinger<'_> {
             dropped
         } else {
             let mut queue = Queue::new(&frame, self.managed.is_some(), uid);
-            if frame.format == 1
-                && self.managed.is_none()
-                && self
-                    .windows
-                    .scene()
-                    .accepts_managed_popup_extent(id, [frame.width, frame.height])
-            {
-                queue.enable_managed_popup_cache();
-            }
             if let Some(size) = self.windows.scene().blast_destination(id) {
                 queue.enable_backpressure(&frame, size)?;
             }
@@ -1037,8 +1028,15 @@ impl SurfaceFlinger<'_> {
                 call.uid,
                 call.security_context,
             )
-            && let Some(WindowSlot::Ready(manager)) = &self.managed
-            && manager.has_session(call.uid, call.pid)
+            && let Some(manager) = match &self.managed {
+                Some(WindowSlot::Ready(manager)) => manager
+                    .has_session(call.uid, call.pid)
+                    .then_some(Some(manager)),
+                Some(_) => None,
+                // The windows belong to the system server. The owner of the
+                // layer, which it recorded, is checked below.
+                None => matches!(self.preview, Some((_, _, Some(_)))).then_some(None),
+            }
             && self.display.configuration().is_some()
         {
             let mut r = Reader::with_objects(call.parcel, call.objects);
@@ -1081,9 +1079,11 @@ impl SurfaceFlinger<'_> {
                         && self.windows.scene().may_submit(id, call.uid, call.pid)
                         // A base may give up its opacity, over black or
                         // over its own layers. An overlay never gains it.
-                        && manager
-                            .opacity(id, call.uid, call.pid)
-                            .is_some_and(|base| base || !opaque) =>
+                        && manager.is_none_or(|manager| {
+                            manager
+                                .opacity(id, call.uid, call.pid)
+                                .is_some_and(|base| base || !opaque)
+                        }) =>
                 {
                     self.app_layers.window_opacity(id, opaque);
                     eprintln!(

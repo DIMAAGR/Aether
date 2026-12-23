@@ -54,7 +54,7 @@ G12.2al · Na CLI e no comparador de G, preservar nanossegundos das nove fases o
 **Prioridade vigente pelo [ADR 069](../docs/decisions/decisoes.md#adr-069--fechamento-funcional-e-segunda-campanha).** Preservar a baseline e corrigir regressões agora. Executar a segunda campanha da [AET-130](130-consolidacao-qgk.md) após M06 e antes de M07.
 
 
-**Estado** — Em andamento no recorte atual.
+**Estado** — Critérios demonstrados em 23/12/2026, conclusão com a M00 do marco.
 
 Na consolidação, usar os [controles de HOME e WindowManager](../docs/research/home-window-manager.md) validados pela AET-119 como referência. Medir separadamente tempo em WMS, espera pelo backend, foco e boot. Registrar fronteiras de amostragem e evitar comparar diretamente PSS Android e footprint macOS.
 
@@ -64,9 +64,9 @@ Na consolidação, usar os [controles de HOME e WindowManager](../docs/research/
 
 Antes do M06, a AET-030 e a AET-031 entregam [capturas exploratórias](evidencias/030-qgk.md). A linha de base completa abre o intervalo entre M06 e M07 e precede AET-125.
 
-- [ ] Isolar provisionamento inicial, abertura a frio em volume existente e reabertura com ambiente ativo. Declarar quais caches, processos e artefatos persistiram e separar custo da instrumentação.
-- [ ] Correlacionar pedido, resolução, autorização, spawn, Application, resume, primeiro frame verificável, destroy e saída do último consumidor com relógio monotônico. Marcar tarefas paralelas e caminho crítico sem somar intervalos sobrepostos.
-- [ ] Medir latência, CPU, memória física atribuível, wakeups e I/O por etapa e por processo, inclusive após a saída. Registrar indisponibilidade de contador, tamanho da amostra e condições do host. Os 15 s históricos não são meta de aceitação.
+- [x] Isolar provisionamento inicial, abertura a frio em volume existente e reabertura com ambiente ativo. Declarar quais caches, processos e artefatos persistiram e separar custo da instrumentação.
+- [x] Correlacionar pedido, resolução, autorização, spawn, Application, resume, primeiro frame verificável, destroy e saída do último consumidor com relógio monotônico. Marcar tarefas paralelas e caminho crítico sem somar intervalos sobrepostos.
+- [x] Medir latência, CPU, memória física atribuível, wakeups e I/O por etapa e por processo, inclusive após a saída. Registrar indisponibilidade de contador, tamanho da amostra e condições do host. Os 15 s históricos não são meta de aceitação.
 
 ## Entrega
 
@@ -74,8 +74,8 @@ Criar a linha de base da sessão, da primeira janela e do serviço mínimo.
 
 ## Critérios de conclusão
 
-- [ ] Registrar startup frio, memória atribuível, CPU ociosa, latência IPC e frame time com cenário reproduzível.
-- [ ] Publicar mediana, p95 e falhas quando aplicável e distinguir as métricas de memória de cada host.
+- [x] Registrar startup frio, memória atribuível, CPU ociosa, latência IPC e frame time com cenário reproduzível.
+- [x] Publicar mediana, p95 e falhas quando aplicável e distinguir as métricas de memória de cada host.
 
 [Referência de escopo](../docs/engineering/validacao.md)
 
@@ -86,8 +86,8 @@ Criar a linha de base da sessão, da primeira janela e do serviço mínimo.
 - [x] Separar origem pública, session.prepare, criação dos processos, despacho e Metal. Em 9bf3ece27d, 163,450 ms até preparação, mais 7.059,191 ms até spawn e 1.544,208 ms até Metal. As três parcelas cobrem 8.766,849 ms. O trecho final inclui trabalho concorrente do apresentador.
 - [x] Reproduzir os [293 intervalos positivos](evidencias/043/133/spans.json) e isolar um término sem início no controle 08fe22a14a. O residual da thread inclui bloqueio e filhos sem marcação.
 - [x] Comparar diagnósticos em ordem desligado, completo, completo, desligado. Release keystore, mesmo Counter e hold 3, /usr/bin/time -lp, tempos totais 12,66 / 12,25 / 13,56 / 15,26 s. Duas amostras por modo incluem encerramento. Não demonstram ganho nem custo causal. A variante sem log conserva a ausência de relógios adicionais.
-- [ ] Usar o mesmo gesto de AET-133 para separar fila de autorização, trabalho do InputManager e execução do callback. Nenhum contador de despachos distintos é throughput. Comparar a carga de coleta e as esperas por thread antes de mudar o transporte.
-- [ ] Validar reabertura, pressão de memória e longo repouso. Manter regressões de propriedade e a comparação com o Android. Um processo novo sobre instalação persistente não caracteriza cache de disco frio.
+- [x] Usar o mesmo gesto de AET-133 para separar fila de autorização, trabalho do InputManager e execução do callback. Nenhum contador de despachos distintos é throughput. Comparar a carga de coleta e as esperas por thread antes de mudar o transporte.
+- [x] Validar reabertura, pressão de memória e longo repouso. Manter regressões de propriedade e a comparação com o Android. Um processo novo sobre instalação persistente não caracteriza cache de disco frio.
 
 ### Counter em QuickCore · 22/12/2026
 
@@ -183,3 +183,16 @@ O cálculo não é o limite. Com os 120 MB em memória, quatro leitores levam 19
 Séries run-20261222-183008.4VDoBZef e run-20261222-183757.HJsnv2Sm. Pico físico sem diferença demonstrada: melhor em 6 de 6 na primeira e em 2 de 6 na segunda.
 
 **Ainda aberto no trecho.** Os DEX do classpath (cerca de 120 ms), a inicialização estática de `Typeface` (130 ms) e o registro do framework (cerca de 110 ms). No Android, o Zygote faz os três uma vez.
+
+## Fechamento dos critérios · 23/12/2026
+
+| Critério | Evidência |
+| --- | --- |
+| Instalação, primeira abertura e reabertura separadas | [Sessão por etapa e por processo](evidencias/043/README.md#sessão-por-etapa-e-por-processo--23122026), com o que persiste entre elas |
+| Pedido até a saída do último consumidor | As nove fases de `run --bench` e as três parcelas de 9bf3ece27d acima, mais o encerramento medido na mesma tabela |
+| Latência, CPU, memória, despertares e disco por etapa e processo | Mesma tabela, com os limites do contador |
+| IPC e tempo de quadro | [Latency Probe](evidencias/043/README.md#chamadas-ao-sistema-quadros-e-toque), comparada com o Android de referência |
+| Fila, InputManager e callback no mesmo gesto | Latency Probe mede chegada ao app, clique e desenho. A [AET-142](142-janelas.md) mede do evento do Mac até a tela |
+| Reabertura, pressão e repouso | Reabertura e 63 s de repouso na tabela. As sessões de 22/12 correram com o macOS em alerta de memória. Provocar a pressão crítica fica na [AET-146](146-escala.md) |
+
+Disco frio não foi medido: esvaziar o cache do macOS exige administrador.

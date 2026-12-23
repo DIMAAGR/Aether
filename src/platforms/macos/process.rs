@@ -51,6 +51,58 @@ fn terminate_child(child: &mut Child) -> io::Result<()> {
     Ok(())
 }
 
+/// Ends this process when the one that started it goes away without a word,
+/// as after a SIGKILL. A session holds its volume while one process of it
+/// lives, so no app of that volume would open again.
+pub fn follow_parent() -> io::Result<()> {
+    let queue = ReadQueue::new()?;
+    // SAFETY: getppid has no arguments and cannot fail.
+    let parent = unsafe { libc::getppid() };
+    let change = move || libc::kevent {
+        ident: parent as _,
+        filter: libc::EVFILT_PROC,
+        flags: libc::EV_ADD | libc::EV_ONESHOT,
+        fflags: libc::NOTE_EXIT,
+        data: 0,
+        udata: std::ptr::null_mut(),
+    };
+    let wait = move |changes: &[libc::kevent], events: &mut [libc::kevent]| {
+        // SAFETY: both slices are live and exclusive for the call, with their
+        // own lengths, and the queue belongs to the closure.
+        unsafe {
+            libc::kevent(
+                queue.as_fd().as_raw_fd(),
+                changes.as_ptr(),
+                changes.len() as _,
+                events.as_mut_ptr(),
+                events.len() as _,
+                std::ptr::null(),
+            )
+        }
+    };
+    if parent > 1 && wait(&[change()], &mut []) < 0 {
+        let error = io::Error::last_os_error();
+        if error.raw_os_error() != Some(libc::ESRCH) {
+            return Err(error);
+        }
+    }
+    // It may have left before the subscription, and launchd took its place.
+    // SAFETY: as above.
+    if parent <= 1 || unsafe { libc::getppid() } != parent {
+        return Err(io::ErrorKind::NotConnected.into());
+    }
+    std::thread::Builder::new()
+        .name("parent-watch".into())
+        .stack_size(64 << 10)
+        .spawn(move || {
+            let mut event = [change()];
+            while wait(&[], &mut event) < 1 {}
+            // SAFETY: nobody is left to hand anything over to.
+            unsafe { libc::_exit(1) }
+        })?;
+    Ok(())
+}
+
 /// Watch only an owned, unreaped child. Token zero is reserved for exit.
 /// None means that the registration succeeded. A child already reaped
 /// during registration returns its final status instead.
@@ -926,6 +978,54 @@ mod tests {
             assert!(result.success());
         }
         assert_eq!(current()?.rlim_cur, before.rlim_cur);
+        Ok(())
+    }
+
+    /// This test, its child and its grandchild are the same binary.
+    #[test]
+    fn a_follower_leaves_with_a_killed_parent() -> io::Result<()> {
+        use std::io::Read;
+        const ROLE: &str = "AETHER_TEST_FOLLOW_PARENT";
+        let start = |role: &str| {
+            let mut command = std::process::Command::new(std::env::current_exe()?);
+            command
+                .args(["--exact", "--nocapture"])
+                .arg("platforms::macos::process::tests::a_follower_leaves_with_a_killed_parent")
+                .env(ROLE, role);
+            io::Result::Ok(command)
+        };
+        let nap = || std::thread::sleep(Duration::from_secs(20));
+        match std::env::var(ROLE).as_deref() {
+            Ok("follower") => {
+                super::follow_parent()?;
+                eprintln!("following");
+                nap();
+                std::process::exit(9);
+            }
+            Ok(_) => {
+                let _child = start("follower")?.spawn()?;
+                nap();
+                std::process::exit(9);
+            }
+            Err(_) => {}
+        }
+        let mut parent = start("parent")?
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::piped())
+            .spawn()?;
+        // The follower inherits this pipe, which closes when both are gone.
+        let mut pipe = parent.stderr.take().unwrap();
+        let mut line = Vec::new();
+        while !line.ends_with(b"following\n") {
+            let mut byte = [0];
+            pipe.read_exact(&mut byte)?;
+            line.push(byte[0]);
+        }
+        let begin = Instant::now();
+        parent.kill()?;
+        parent.wait()?;
+        pipe.read_to_end(&mut line)?;
+        assert!(begin.elapsed() < Duration::from_secs(10));
         Ok(())
     }
 

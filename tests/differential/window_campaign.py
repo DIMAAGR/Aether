@@ -19,7 +19,7 @@ from batch import Case, run
 from container_campaign import home
 from idle import window
 
-CLI = ROOT / "target/release/aether"
+CLI = Path(os.environ.get("AETHER_CAMPAIGN_CLI") or ROOT / "target/release/aether")
 APKS = ROOT / "essentials/probes/visual/ref-m05-close4"
 FATAL = re.compile(r"SIGABRT|Fatal signal|FATAL EXCEPTION|JNI DETECTED ERROR|Exception in thread")
 
@@ -64,10 +64,14 @@ def digests(preview):
     return dict(re.findall(r"snapshot=(\S+) frame=\d+ sha256=([0-9a-f]{64})", preview))
 
 
+# r1 shows the scrollbar of a list for 1.2 s when it opens and fades it in 0.25 s more.
+OPEN = ["wait 2500"]
+
+
 def scroll(out):
     """The scrolled list keeps its place through square, landscape and back, pixel by pixel."""
     preview, _ = solo(out, "layout", [
-        "wait 1500", "snapshot top", "wheel 540 1500 -900", "wait 1500", "snapshot before",
+        *OPEN, "snapshot top", "wheel 540 1500 -900", "wait 1500", "snapshot before",
         "resize 1080 1080", "resize 1080 680", "resize 1080 2400", "wait 800", "snapshot after",
         "wheel 540 1500 3000", "wait 1500", "snapshot home"])
     seen = digests(preview)
@@ -81,7 +85,7 @@ def scroll(out):
 def burst(out):
     """While the app draws one size, only the newest waiting size survives."""
     asked = [2000, 1700, 1400, 1100, 900, 1300, 1600, 1900, 2200, 2390]
-    preview, _ = solo(out, "layout", ["wait 1500", "snapshot first", *(f"stretch 1080 {h}" for h in asked),
+    preview, _ = solo(out, "layout", [*OPEN, "snapshot first", *(f"stretch 1080 {h}" for h in asked),
                                       "wait 2500", "resize 1080 1200", "resize 1080 2400", "wait 800",
                                       "snapshot last"])
     sent, shown = sizes(preview, "requested"), sizes(preview, "presented")
@@ -147,7 +151,7 @@ def pair(out):
             user("install", "--yes", APKS / f"{app}.apk")
         with window(3, 900):
             layout = start(user, "layout", out / "pair", [
-                "wait 1500", "snapshot top", "front 8000", "snapshot still", "wheel 540 1500 -900", "wait 1500",
+                *OPEN, "snapshot top", "front 8000", "snapshot still", "wheel 540 1500 -900", "wait 1500",
                 "snapshot moved"])
             time.sleep(4)
             field = start(user, "input", out / "pair", [

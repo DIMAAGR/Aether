@@ -335,6 +335,7 @@ final class AppScript {
                 for n in 1...10 {
                     DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(n * 16)) { [weak self, weak window] in
                         guard let self, let window, !self.finished else { return }
+                        self.sent("wheel")
                         window.sendFixtureScroll(location, CGFloat(points) / 10)
                         guard n == 10 else { return }
                         self.reading = false
@@ -434,6 +435,7 @@ final class AppScript {
             case .stretch(let w, let h):
                 guard let view = window.contentView else { fail(window, "stretch step=\(step)"); return }
                 let scale = originalScale(view)
+                sent("stretch")
                 window.setContentSize(CGSize(width: CGFloat(w) * scale, height: CGFloat(h) * scale))
                 print("script step=\(step) stretch=\(w)x\(h) frame=\(frame) at_ms=\(ms())")
                 advance(window)
@@ -649,6 +651,9 @@ final class AppScript {
         arm()
     }
 
+    /// The moment one event is handed to AppKit, on the clock of `presented=`.
+    private func sent(_ kind: String) { print("input=\(kind) time=\(CACurrentMediaTime())") }
+
     private func press(_ window: NSWindow, _ text: String, _ code: UInt16, chord: Bool = false, repeats: Int = 0) -> Bool {
         let flags: NSEvent.ModifierFlags = chord ? .command : text != text.lowercased() ? .shift : []
         let kinds = Array(repeating: NSEvent.EventType.keyDown, count: repeats + 1) + (chord ? [] : [.keyUp])
@@ -660,6 +665,7 @@ final class AppScript {
                       context: nil, characters: text, charactersIgnoringModifiers: text,
                       isARepeat: index > 0 && kind == .keyDown, keyCode: code)
             else { return false }
+            if kind == .keyDown { sent("key") }
             window.sendFixtureEvent(event, shortcut: chord)
         }
         return true
@@ -680,6 +686,7 @@ final class AppScript {
                        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
                        context: nil, eventNumber: id, clickCount: 1, pressure: 1)
         else { return false }
+        sent(kind == .leftMouseDown ? "down" : kind == .leftMouseUp ? "up" : "drag")
         window.sendFixtureEvent(event)
         return true
     }

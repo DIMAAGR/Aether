@@ -1,0 +1,12 @@
+wait 4000
+snapshot a-raiz
+tap 300 1010
+wait 1500
+snapshot b-pasta
+tap 300 370
+wait 3000
+snapshot c-texto
+key back
+wait 1500
+snapshot d-volta
+close

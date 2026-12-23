@@ -1,0 +1,9 @@
+wait 5000
+snapshot a-inicio
+tap 490 660
+wait 1200
+snapshot b-jogada
+drag 690 460 690 460 900
+wait 1200
+snapshot c-longo
+close

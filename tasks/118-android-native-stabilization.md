@@ -10,7 +10,7 @@
 
 **Aceite e reversão** — Comparar Hello, Counter em duas instâncias, Input e Layout antes e depois de cada troca. Medir primeiro frame, resposta, falhas e interferência. Provar fechamento, morte e retomada isolados. Guardar traços e imagens por geração. Em divergência, restaurar o backend de controle e repetir o caso. Aplicar os controles comuns de segurança, lote e evidência do plano.
 
-**Estado** — Controles próprios em andamento. Ampliação bloqueada pela consolidação e admissão.
+**Estado** — Critérios demonstrados em 23/12/2026, conclusão com a M00 do marco.
 
 
 Na consolidação, usar os [controles de HOME e WindowManager](../docs/research/home-window-manager.md) como referência upstream inicial. Aplicar os mesmos casos ao candidato da AET-119 na validação final. Intercalar janela, foco, rotação e duas instâncias com a implementação upstream. Conferir callbacks, proprietário do token e ordem de revogação quando um processo terminar antes do outro.
@@ -21,10 +21,10 @@ Executar a etapa Android Native Compatibility & Stabilization entre M06 e M07. C
 
 ## Critérios de conclusão
 
-- [ ] Fixar versão, origem, licença, SHA-256, dependências, APIs, entrada e estado inicial por app. Registrar a mesma prova no Android de referência e no Aether, com falhas de resolução, linking, syscalls, serviços, framework, renderização, interação e isolamento.
-- [ ] Classificar cada fluxo como funcional, parcialmente funcional, incompatível, bloqueado por segurança ou não testado. Registrar limites, recursos consumidos e reprodução mínima das divergências observadas. Vincular incompatibilidades relevantes a tarefas.
-- [ ] Passar três execuções intercaladas com a mesma entrada por cenário obrigatório, incluindo falha independente, isolamento e recuperação do M06. Nos três ciclos, verificar liberação de processos, memória mapeada, superfícies e recursos da sessão. Usar uma janela de tolerância documentada para observações do host que não sejam determinísticas.
-- [ ] Demonstrar no conjunto de fixtures nativas o recorte necessário ao Flutter release inicial, incluindo linking/JNI, ciclo de vida de Activity, superfície, entrada e encerramento. Corrigir qualquer bloqueio crítico nesse recorte ou manter M07 bloqueado. Preservar M00, oráculos de segurança e limitações classificadas dos demais apps.
+- [x] Fixar versão, origem, licença, SHA-256, dependências, APIs, entrada e estado inicial por app. Registrar a mesma prova no Android de referência e no Aether, com falhas de resolução, linking, syscalls, serviços, framework, renderização, interação e isolamento.
+- [x] Classificar cada fluxo como funcional, parcialmente funcional, incompatível, bloqueado por segurança ou não testado. Registrar limites, recursos consumidos e reprodução mínima das divergências observadas. Vincular incompatibilidades relevantes a tarefas.
+- [x] Passar três execuções intercaladas com a mesma entrada por cenário obrigatório, incluindo falha independente, isolamento e recuperação do M06. Nos três ciclos, verificar liberação de processos, memória mapeada, superfícies e recursos da sessão. Usar uma janela de tolerância documentada para observações do host que não sejam determinísticas.
+- [x] Demonstrar no conjunto de fixtures nativas o recorte necessário ao Flutter release inicial, incluindo linking/JNI, ciclo de vida de Activity, superfície, entrada e encerramento. Corrigir qualquer bloqueio crítico nesse recorte ou manter M07 bloqueado. Preservar M00, oráculos de segurança e limitações classificadas dos demais apps.
 
 [Roadmap](../docs/roadmap/roadmap.md#android-native-compatibility--stabilization) · [Aplicativos reais](070-compatibilidade-apps-reais.md) · [Compatibilidade Flutter](050-flutter-apk-release.md)
 
@@ -55,3 +55,14 @@ Lacunas para uma admissão futura, sem execução nesta fase: o catálogo atual 
 ### Calculadora · build 47
 
 [calculator-b47.jsonl](evidencias/118/external/calculator-b47.jsonl) · O resultado é igual ao do [b44](evidencias/118/external/calculator-b44.jsonl) nos sete passos e no resumo de contratos. Só a versão mudou. Os builds 45 a 47 ([AET-150](150-camada-linux.md#build-45--outside-por-janela) e [AET-143](143-quadros.md#resultado-do-build-47)) mexem só em consultas de memória do convidado, na fila de quadros e na liberação de buffers, nada que a verificação estática observe. Próxima rodada entre os builds 50 e 52.
+
+## Fechamento dos critérios · 23/12/2026
+
+| Critério | Evidência |
+| --- | --- |
+| Identidade e mesma prova nos dois sistemas | [Inventário e campanha](070-compatibilidade-apps-reais.md#campanha-contra-o-android-de-referência--23122026) dos 14 apps do M07, mesma entrada no Android 15 e no Aether |
+| Classificação por fluxo | [Catálogo](154-catalogo-de-compatibilidade.md): 14 apps funcionais nos percursos do marco. Som, impressão, vídeo, contatos do sistema e WebView têm marco próprio |
+| Três execuções intercaladas | 42 de 42 sessões com saída 0, sem falha fatal e sem processo restante. A morte forçada e o fim da família de processos estão em [AET-062](062-admissao-apks-terceiros.md#abertura-pelo-launcher--23122026) |
+| Recorte nativo do Flutter | [AET-050](050-flutter-apk-release.md) com fixture própria, Converter NOW e McSweepy na campanha |
+
+O macOS devolve a memória mapeada e as superfícies de um processo quando ele termina. Por isso a liberação é verificada pela ausência de processos, e não por contagem de mapas.

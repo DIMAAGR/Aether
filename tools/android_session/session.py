@@ -375,7 +375,7 @@ def acquire_angle(scope, gpu, logs, own=False):
         if hashlib.sha256((angle / library).read_bytes()).hexdigest() != expected:
             raise RuntimeError("unexpected ANGLE provider")
     provider = scope.enter_context(process(
-        [ROOT / "target/m05-gles/angle_display", str(gpu.fileno())],
+        [ROOT / "essentials/graphics/angle_display", str(gpu.fileno())],
         [gpu.fileno()], logs, "home-angle" if own else "angle-display", env={}, cwd=angle))
     # ExitStack unwinds the app first, then closes our duplicate
     # even if spawn failed. Let ANGLE observe EOF and release Metal
