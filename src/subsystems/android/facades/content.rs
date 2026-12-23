@@ -22,7 +22,61 @@ pub(super) const DESCRIPTOR: &str = "android.content.IContentService";
 pub(super) const UNREGISTER: u32 = 1;
 pub(super) const REGISTER: u32 = 2;
 
+const ON_CHANGE_ETC: u32 = 2;
+/// `DatabaseHelper.NOTIFY_BATCH_SIZE`.
+const BATCH: usize = 256;
+const MAX_MEDIA_OBSERVERS: usize = 1024;
+
+pub(super) struct MediaObserver {
+    pub(super) handle: u32,
+    uri: String,
+    descendants: bool,
+}
+
+impl MediaObserver {
+    /// `ObserverNode.collectObserversLocked`: the same URI, one above it that
+    /// asked for its descendants, or any below it.
+    fn hears(&self, changed: &str) -> bool {
+        let below = |uri: &str, base: &str| {
+            uri.strip_prefix(base.trim_end_matches('/'))
+                .is_some_and(|rest| rest.starts_with('/'))
+        };
+        self.uri == changed
+            || (self.descendants && below(changed, &self.uri))
+            || below(&self.uri, changed)
+    }
+}
+
 impl<A: App> Facades<'_, A> {
+    pub(crate) fn observes_media(&self) -> bool {
+        !self.media_observers.is_empty()
+    }
+
+    /// `ContentService.notifyChange` for one kind of change.
+    pub(crate) fn media_changed(&self, flags: i32, uris: &[String]) {
+        for batch in uris.chunks(BATCH) {
+            for observer in &self.media_observers {
+                let heard: Vec<_> = batch.iter().filter(|uri| observer.hears(uri)).collect();
+                if heard.is_empty() {
+                    continue;
+                }
+                let mut news = Writer::default();
+                news.interface("android.database.IContentObserver")
+                    .i32(0)
+                    .i32(heard.len() as i32);
+                for uri in heard {
+                    // A present typed object, then android.net.Uri.StringUri.
+                    news.i32(1).i32(1).string8(Some(uri));
+                }
+                news.i32(flags).i32(0);
+                let parcel = Parcel::new(news.bytes, Vec::new());
+                if let Err(error) = self.app.send(observer.handle, ON_CHANGE_ETC, parcel) {
+                    eprintln!("facades: media observer not told: {error}");
+                }
+            }
+        }
+    }
+
     pub(super) fn observer(
         &mut self,
         settings: Option<&SettingsAuthority>,
@@ -38,6 +92,7 @@ impl<A: App> Facades<'_, A> {
         let settings = settings.ok_or_else(denied)?;
         let caller = (settings.callers)(call.uid).ok_or_else(denied)?;
         let register = call.code == REGISTER;
+        let mut media_uri = None;
         if register {
             // AIDL typed object, then android.net.Uri.HierarchicalUri (3)
             // or StringUri (1). Compare canonical segments, never a prefix alone.
@@ -66,12 +121,12 @@ impl<A: App> Facades<'_, A> {
                         && !key.contains(['/', '?', '#'])
                         && settings.can_observe_global(call.uid, key)
                 });
-            // Any app may observe the media. The files of the Mac change
-            // without a notice, so nothing is announced here yet.
+            // Any app may observe the media, as in r1.
             let media = uri == "content://media" || uri.starts_with("content://media/");
             if !(config || global || media || settings_table(&uri)) {
                 return Err(denied());
             }
+            media_uri = media.then_some((uri, descendants == 1));
         }
         let offset = request.position();
         let handle = request
@@ -95,7 +150,18 @@ impl<A: App> Facades<'_, A> {
                     .map_err(|_| unanswered("content observer not watched"))?;
                 self.observers.insert(handle);
             }
+            if let Some((uri, descendants)) = media_uri {
+                if self.media_observers.len() == MAX_MEDIA_OBSERVERS {
+                    return Err(unanswered("too many media observers"));
+                }
+                self.media_observers.push(MediaObserver {
+                    handle,
+                    uri,
+                    descendants,
+                });
+            }
         } else if self.observers.remove(&handle) {
+            self.media_observers.retain(|known| known.handle != handle);
             self.app
                 .forget(handle, false)
                 .map_err(|_| unanswered("content observer release failed"))?;

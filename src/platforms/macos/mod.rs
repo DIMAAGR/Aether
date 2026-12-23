@@ -28,6 +28,7 @@ pub(crate) mod thread_pointer;
 pub(crate) mod thread_policy;
 #[cfg(feature = "keystore")]
 pub(crate) mod trace;
+pub(crate) mod tree_changes;
 pub(crate) mod unix_rights;
 pub(crate) mod unix_stream;
 pub(crate) mod wait_address;

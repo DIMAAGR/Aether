@@ -4,9 +4,9 @@
 
 O percentual de um marco é a fração das tarefas listadas para ele no [roadmap](docs/roadmap/roadmap.md#provas-incrementais) que estão concluídas ou encerradas no [quadro](tasks/README.md). Tarefas condicionais contam como as demais. O marco atual é o primeiro que ainda tem tarefas abertas.
 
-**Marco atual: M07 · Instalação e navegação local** — 21% (6 de 29 tarefas)
+**Marco atual: M07 · Instalação e navegação local** — 18% (6 de 33 tarefas)
 
-Desenvolvimento do marco atual: 220 de 262 subtarefas marcadas (84%). Uma tarefa só conta como concluída depois da validação em lote e do aceite dos critérios, por isso os dois números diferem.
+Desenvolvimento do marco atual: 243 de 289 subtarefas marcadas (84%). Uma tarefa só conta como concluída depois da validação em lote e do aceite dos critérios, por isso os dois números diferem.
 
 | Marco | Progresso | Concluídas |
 | --- | --- | --- |
@@ -17,9 +17,9 @@ Desenvolvimento do marco atual: 220 de 262 subtarefas marcadas (84%). Uma tarefa
 | M04 · JNI Integration | `████████████████████` 100% | 1 de 1 |
 | M05 · Android Application Lifecycle | `████████████████████` 100% | 12 de 12 |
 | M06 · Graphical Application | `████████████████████` 100% | 5 de 5 |
-| **M07 · Instalação e navegação local** ← atual | `████░░░░░░░░░░░░░░░░` 21% | 6 de 29 |
+| **M07 · Instalação e navegação local** ← atual | `████░░░░░░░░░░░░░░░░` 18% | 6 de 33 |
 | M08 · Áudio e reprodução | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 6 |
-| M09 · Arquivos e documentos | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 8 |
+| M09 · Arquivos e documentos | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 9 |
 | M10 · Edição e produtividade | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 10 |
 | M11 · Conectividade e catálogos | `███░░░░░░░░░░░░░░░░░` 17% | 1 de 6 |
 | M12 · Gráficos, vídeo e Flutter | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 6 |
@@ -100,9 +100,9 @@ Desenvolvimento do marco atual: 220 de 262 subtarefas marcadas (84%). Uma tarefa
 | [AET-069](tasks/069-fixture-visual-probe.md) · Preparar os APKs Android nativos do Visual Probe | Concluída · 6/6 critérios | — |
 | [AET-039](tasks/039-identidade-e-isolamento-ipc.md) · Validar identidade e isolamento entre duas sessões | Concluída · 6/6 critérios | — |
 
-## M07 · Instalação e navegação local · 21%
+## M07 · Instalação e navegação local · 18%
 
-Subtarefas marcadas: 220 de 262 (84%).
+Subtarefas marcadas: 243 de 289 (84%).
 
 [ADR 092](docs/decisions/decisoes.md#adr-092--compatibilidade-e-otimização-por-coorte) · Otimizações e compatibilidade por [coorte](docs/roadmap/coortes-pos-m06.md). Acompanhar o contrato e a validação de cada [sucessora da AET-169](docs/roadmap/decomposicao-169.md).
 
@@ -139,6 +139,10 @@ O encerramento do M07 exige as tarefas e validações do marco e pelo menos [14 
 | [AET-183](tasks/183-apps-flutter.md) · Apps Flutter em release no QuickCore | Em andamento · M07 · 6/6 subtarefas | [AET-050](tasks/050-flutter-apk-release.md), [AET-034](tasks/034-graficos-gles.md) |
 | [AET-185](tasks/185-notificacoes-macos.md) · Notificações dos apps Android no macOS | Em andamento · M07. Publicação ao launcher pronta, banner do macOS sem prova · 0/6 subtarefas | [AET-182](tasks/182-configuracoes-android.md), [AET-079](tasks/079-launcher-macos.md) |
 | [AET-186](tasks/186-pasta-essentials.md) · Separar os insumos essenciais dos resultados de teste | Em andamento · M07 · 6/6 subtarefas | [AET-149](tasks/149-confinamento-hospedado.md), [AET-163](tasks/163-contrato-instalacoes.md) |
+| [AET-188](tasks/188-armazenamento-compartilhado.md) · Armazenamento compartilhado | Em andamento · 8/9 subtarefas | [AET-172](tasks/172-navegacao-local.md), [AET-182](tasks/182-configuracoes-android.md) |
+| [AET-192](tasks/192-reabrir-telas-da-tarefa.md) · Reabrir uma tela que já está na tarefa | Em andamento · 3/4 subtarefas | [AET-172](tasks/172-navegacao-local.md), [AET-186](tasks/186-pasta-essentials.md) |
+| [AET-193](tasks/193-provedor-de-midia.md) · Provedor de mídia | Em andamento · 6/7 subtarefas | [AET-188](tasks/188-armazenamento-compartilhado.md) |
+| [AET-194](tasks/194-renderizador-original.md) · Renderizador original em todas as janelas | Em andamento · 6/7 subtarefas | [AET-183](tasks/183-apps-flutter.md) |
 
 ## M08 · Áudio e reprodução · 0%
 
@@ -157,7 +161,7 @@ Subtarefas marcadas: 20 de 54 (37%).
 
 ## M09 · Arquivos e documentos · 0%
 
-Subtarefas marcadas: 9 de 45 (20%).
+Subtarefas marcadas: 9 de 50 (18%).
 
 [ADR 092](docs/decisions/decisoes.md#adr-092--compatibilidade-e-otimização-por-coorte) · Otimizações e compatibilidade por [coorte](docs/roadmap/coortes-pos-m06.md). Acompanhar o contrato e a validação de cada [sucessora da AET-169](docs/roadmap/decomposicao-169.md).
 
@@ -171,6 +175,7 @@ Subtarefas marcadas: 9 de 45 (20%).
 | [AET-071](tasks/071-reuso-analise-apk.md) · Analisar o APK uma vez entre inventário e extração | Planejada · 0/3 subtarefas | — |
 | [AET-138](tasks/138-wal.md) · Conceder WAL privado com revogação | Em andamento · 3/7 subtarefas | — |
 | [AET-139](tasks/139-chaves.md) · Validar autorização e prontidão protegida | Em andamento · 2/8 subtarefas | — |
+| [AET-195](tasks/195-gravar-em-pastas-publicas.md) · Gravar nas pastas públicas sem o acesso a todos os arquivos | Planejada · 0/5 subtarefas | [AET-193](tasks/193-provedor-de-midia.md) |
 
 ## M10 · Edição e produtividade · 0%
 

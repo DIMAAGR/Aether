@@ -100,7 +100,7 @@ const VIBRATOR_MANAGER: &str = "android.os.IVibratorManagerService";
 const PERFORM_HAPTIC_FEEDBACK: u32 = 9;
 const VIRTUAL_KEY: i32 = 1;
 const VIBRATOR_MANAGER_NODE: u64 = ACCESSIBILITY_NODE + 8;
-const CONTENT_NODE: u64 = ACCESSIBILITY_NODE + 7;
+pub(crate) const CONTENT_NODE: u64 = ACCESSIBILITY_NODE + 7;
 const INPUT_NODE: u64 = ACCESSIBILITY_NODE + 6;
 const AUDIO_NODE: u64 = ACCESSIBILITY_NODE + 5;
 pub(crate) const NOTIFICATION_NODE: u64 = ACCESSIBILITY_NODE + 10;
@@ -333,6 +333,7 @@ pub(crate) struct Facades<'a, A: App> {
     wake_lock: bool,
     all_files: bool,
     observers: std::collections::BTreeSet<u32>,
+    media_observers: Vec<content::MediaObserver>,
     clipboard: clipboard::Clipboard,
     networks: connectivity::Networks,
 }
@@ -440,6 +441,7 @@ impl<'a, A: App> Facades<'a, A> {
             wake_lock: false,
             all_files: false,
             observers: Default::default(),
+            media_observers: Vec::new(),
             clipboard: Default::default(),
             networks: Default::default(),
         }
@@ -529,6 +531,7 @@ impl<'a, A: App> Facades<'a, A> {
         }
         result = result.and(self.clipboard.release(self.app));
         self.alarms.clear(self.app);
+        self.media_observers.clear();
         for handle in std::mem::take(&mut self.observers) {
             result = result.and(self.app.forget(handle, false));
         }
@@ -931,6 +934,7 @@ impl<'a, A: App> Facades<'a, A> {
         if let Ok(handle) = u32::try_from(cookie)
             && self.observers.remove(&handle)
         {
+            self.media_observers.retain(|known| known.handle != handle);
             if let Err(error) = self.app.forget(handle, true) {
                 eprintln!("facades: release dead observer failed: {error}");
             }

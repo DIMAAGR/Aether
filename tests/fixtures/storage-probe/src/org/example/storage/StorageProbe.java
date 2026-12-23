@@ -38,11 +38,11 @@ import java.util.concurrent.CopyOnWriteArrayList;
  * It works before the first window, so it needs no screen.
  */
 public final class StorageProbe extends Application {
-    private interface Step {
+    interface Step {
         Object run() throws Exception;
     }
 
-    private static void step(String name, Step step) {
+    static void step(String name, Step step) {
         Object result;
         try {
             result = step.run();
@@ -268,6 +268,7 @@ public final class StorageProbe extends Application {
             sockets.join(5000);
             return !sockets.isAlive();
         });
+        new MediaSteps(this).run();
         step("end", () -> "done");
     }
 }

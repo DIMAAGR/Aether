@@ -413,6 +413,7 @@ Direção aprovada no [ADR 017](../docs/decisions/decisoes.md#adr-017--cinco-pil
 | AET-192 | [Reabrir uma tela que já está na tarefa](192-reabrir-telas-da-tarefa.md) | Em andamento | AET-172, AET-186 |
 | AET-193 | [Provedor de mídia](193-provedor-de-midia.md) | Em andamento | AET-188 |
 | AET-194 | [Renderizador original em todas as janelas](194-renderizador-original.md) | Em andamento | AET-183 |
+| AET-195 | [Gravar nas pastas públicas sem o acesso a todos os arquivos](195-gravar-em-pastas-publicas.md) | Planejada | AET-193 |
 
 ## Como fechar uma tarefa
 

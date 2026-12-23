@@ -30,6 +30,8 @@ pub(crate) enum HostEvent<'a> {
         /// What the user did with a notification of the app.
         notices: Option<std::os::fd::BorrowedFd<'a>>,
         storage: Option<std::os::fd::BorrowedFd<'a>>,
+        /// The shared storage changed, for the observers of its media.
+        media: Option<std::os::fd::BorrowedFd<'a>>,
         deadline: Option<Instant>,
     },
     Readable(std::os::fd::BorrowedFd<'a>),

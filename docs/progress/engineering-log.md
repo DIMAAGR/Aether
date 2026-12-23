@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-23 · [AET-193](../../tasks/193-provedor-de-midia.md) · Apps hear when a photo appears, changes or goes away.** The session follows the shared folder with the file events of macOS and announces each difference as `MediaProvider` does, including changes made by the Finder. The Storage Probe has a new media section: with access to all files, 66 of 72 lines match Android 15, and all three observer lines do (`activity-9950460f`). Without that access an app still cannot create files in the public folders ([AET-195](../../tasks/195-gravar-em-pastas-publicas.md)). Full suite: 1233 passed, no failures (`run-20261223-051049.JYpmAx2h`).
+
 **2026-12-23 · [AET-154](../../tasks/154-catalogo-de-compatibilidade.md#perfect-com-um-limite-de-outro-marco) · All 14 M07 apps are Perfect.** Fossify Gallery, Notes and File Manager closed their batteries. Medians of five launches, and touch to image over 42 taps:
 
 | App | First frame (ms) | Idle (MiB) | Touch p50 / p95 (ms) |

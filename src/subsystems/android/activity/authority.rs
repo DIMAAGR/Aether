@@ -768,6 +768,8 @@ pub(crate) struct ActivityAuthority<'a, A: App> {
     requests: grants::Requests,
     documents: Documents,
     cursors: cursor::Cursors,
+    /// Empty when the storage could not be followed. It is not tried again.
+    observed: Option<Option<media::Observed>>,
     state: State,
     thread: Option<u32>,
     handoff: handoff::Handoff,
@@ -879,6 +881,7 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
             app,
             documents: std::mem::take(&mut start.documents),
             cursors: cursor::Cursors::default(),
+            observed: None,
             start,
             picker: None,
             language_due: false,
@@ -1662,6 +1665,41 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
 impl<A: App> ActivityAuthority<'_, A> {
     /// What an alarm that is due asks for. One that cannot be delivered is
     /// reported and does not come back.
+    /// Follows the shared storage while the app observes its media.
+    fn tell_media_observers(&mut self) {
+        let Some(facades) = &self.facades else {
+            return;
+        };
+        if !facades.observes_media() {
+            self.observed = None;
+            return;
+        }
+        let news = match &mut self.observed {
+            Some(None) => return,
+            Some(Some(observed)) => observed.news(),
+            None => {
+                let Some(root) = self.media().root else {
+                    return;
+                };
+                media::Observed::new(root).map(|observed| {
+                    self.observed = Some(Some(observed));
+                    Vec::new()
+                })
+            }
+        };
+        match news {
+            Ok(news) => {
+                for (flags, uris) in news {
+                    facades.media_changed(flags, &uris);
+                }
+            }
+            Err(error) => {
+                eprintln!("media: changes of the storage not followed: {error}");
+                self.observed = Some(None);
+            }
+        }
+    }
+
     fn fire_alarms(&mut self) -> io::Result<()> {
         let Some(facades) = &mut self.facades else {
             return Ok(());
@@ -1760,6 +1798,7 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
             deadline = Some(deadline.map_or(expiry, |limit| limit.min(expiry)));
         }
         self.fire_alarms()?;
+        self.tell_media_observers();
         if let Some(next) = self
             .facades
             .as_ref()
@@ -1780,6 +1819,7 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                     choice: self.start.actions.as_ref().and_then(|a| a.pending()),
                     notices: self.start.actions.as_ref().and_then(|a| a.notices()),
                     storage: self.storage.map(|lease| lease.signal()),
+                    media: (self.observed.iter().flatten().next()).map(media::Observed::signal),
                 },
                 (None, Some(limit)) => HostEvent::DisconnectUntil(drain.reader.as_fd(), limit),
                 (None, None) => HostEvent::Readable(drain.reader.as_fd()),
@@ -1872,12 +1912,18 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                     }
                     let resumed = self.state == State::Resumed;
                     let settings = self.start.settings.as_ref().map(|(_, s)| s);
-                    return facades.answer_with_toast(
+                    let reply = facades.answer_with_toast(
                         &self.start.bind.package_name,
                         settings,
                         call,
                         |action| tell_mac(&mut self.start.actions, resumed, action),
                     );
+                    if call.node == facades::CONTENT_NODE {
+                        // Followed before the app goes on, so it hears of
+                        // what it does next.
+                        self.tell_media_observers();
+                    }
+                    return reply;
                 }
                 let local = Call {
                     node: NODE,

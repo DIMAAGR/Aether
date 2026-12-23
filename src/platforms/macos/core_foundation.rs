@@ -14,6 +14,14 @@ unsafe extern "C" {
         text: *const c_char,
         encoding: u32,
     ) -> *const c_void;
+    fn CFArrayCreate(
+        allocator: *const c_void,
+        values: *const *const c_void,
+        count: isize,
+        callbacks: *const c_void,
+    ) -> *const c_void;
+    // An opaque structure here. Only its address is used.
+    static kCFTypeArrayCallBacks: c_void;
     fn CFRetain(value: *const c_void) -> *const c_void;
     fn CFRelease(value: *const c_void);
     fn CFGetTypeID(value: *const c_void) -> usize;
@@ -45,6 +53,33 @@ impl Text {
             Err(io::ErrorKind::OutOfMemory.into())
         } else {
             Ok(Self(Owned(value)))
+        }
+    }
+
+    pub(crate) fn as_ptr(&self) -> *const c_void {
+        self.0.0
+    }
+}
+
+/// An array of one text.
+pub(crate) struct List(Owned);
+
+impl List {
+    pub(crate) fn of(text: &Text) -> io::Result<Self> {
+        let values = [text.as_ptr()];
+        // SAFETY: CF copies one live value and retains it by its type.
+        let list = unsafe {
+            CFArrayCreate(
+                ptr::null(),
+                values.as_ptr(),
+                1,
+                ptr::addr_of!(kCFTypeArrayCallBacks),
+            )
+        };
+        if list.is_null() {
+            Err(io::ErrorKind::OutOfMemory.into())
+        } else {
+            Ok(Self(Owned(list)))
         }
     }
 

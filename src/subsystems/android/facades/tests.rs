@@ -1266,6 +1266,54 @@ fn only_a_known_readable_key_can_be_observed_in_global_settings() {
 }
 
 #[test]
+fn media_observers_hear_what_r1_would_tell_them() {
+    let app = Recorder::default();
+    let settings = crate::android::settings::captured_provider();
+    let mut owner = Facades::new(&app, DENSITY_DPI, Profile::default());
+    let images = "content://media/external/images/media";
+    for (step, (uri, descendants)) in [
+        (images, true),
+        (images, false),
+        ("content://media/external/images/media/5", false),
+        ("content://media/external/video/media", true),
+        ("content://media", true),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut offsets = Vec::new();
+        let mut w = Writer::default();
+        w.interface(content::DESCRIPTOR)
+            .i32(1)
+            .i32(3)
+            .string8(Some(uri))
+            .i32(i32::from(descendants));
+        w.handle(&mut offsets, FIRST_HANDLE + step as u32);
+        w.i32(0).i32(35);
+        let query = call(CONTENT_NODE, content::REGISTER, UID, &w.bytes, &offsets);
+        assert_eq!(owner.answer(PACKAGE, Some(&settings), &query).bytes, [0; 4]);
+    }
+    assert!(owner.observes_media());
+    let told = |owner: &Facades<'_, Recorder>, uri: &str| {
+        app.sent.borrow_mut().clear();
+        owner.media_changed(5, &[uri.to_owned()]);
+        let sent = app.sent.borrow();
+        sent.iter()
+            .map(|one| one.0 - FIRST_HANDLE)
+            .collect::<Vec<_>>()
+    };
+    // Its own row, whoever wants descendants, and never a similar name.
+    assert_eq!(told(&owner, &format!("{images}/5")), [0, 2, 4]);
+    assert_eq!(told(&owner, &format!("{images}/55")), [0, 4]);
+    // The whole collection reaches the observers above and below it.
+    assert_eq!(told(&owner, images), [0, 1, 2, 4]);
+    owner.died(u64::from(FIRST_HANDLE + 4));
+    assert_eq!(told(&owner, &format!("{images}/55")), [0]);
+    owner.release().unwrap();
+    assert!(!owner.observes_media());
+}
+
+#[test]
 fn android_reference_ui_mode_and_search_read_parcels_match_wire_codec() {
     let captured = include_str!("../../../../tests/fixtures/quickcore/r1-ui-search-read.tsv");
     let package = "dev.aether.probes.parcelread";

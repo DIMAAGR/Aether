@@ -133,8 +133,10 @@ O mesmo [APK](../tests/fixtures/storage-probe/src/org/example/storage/StoragePro
 
 | Modo | Linhas iguais | Diferentes |
 | --- | ---: | ---: |
-| Com o acesso | 54 | 5 |
-| Sem o acesso | 42 | 17 |
+| Com o acesso | 66 | 6 |
+| Sem o acesso | 45 | 27 |
+
+Refeito em 23/12/2026 com uma seção de mídia de 13 linhas, da [AET-193](193-provedor-de-midia.md). Sem o acesso, dez das linhas diferentes são dela, porque o app não consegue criar a foto ([AET-195](195-gravar-em-pastas-publicas.md)).
 
 **Defeito grave corrigido.** Nenhum app real conseguia criar arquivos no armazenamento compartilhado, mesmo com o acesso. A política do Android só deixa criar com o rótulo no nível do processo (`fuse:s0:c9,…`), que é o que o [kernel](https://android.googlesource.com/kernel/common/+/refs/heads/android15-6.6/security/selinux/hooks.c) confere. O Aether conferia `fuse:s0`. Os testes locais não pegavam porque a política de teste liberava tudo. Agora ela nega como a real.
 

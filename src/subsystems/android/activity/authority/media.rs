@@ -18,6 +18,9 @@ use crate::platforms::{
     table_query::{self, Failure, Kind, Value},
 };
 
+mod observed;
+pub(super) use observed::Observed;
+
 pub(super) const PROVIDER_NODE: u64 = FIRST_FACADE_NODE - 3;
 pub(super) const AUTHORITY: &str = "media";
 const ROOT: &str = "/storage/emulated/0";
