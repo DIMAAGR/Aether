@@ -52,7 +52,7 @@ final class Notices: NSObject, UNUserNotificationCenterDelegate {
                 bytes.append(byte)
                 rest = rest.dropFirst(2)
             }
-            return String(validating: bytes, as: UTF8.self)
+            return String(bytes: bytes, encoding: .utf8)
         }
     }
 

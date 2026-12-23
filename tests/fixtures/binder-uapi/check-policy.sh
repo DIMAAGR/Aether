@@ -1,5 +1,7 @@
 #!/bin/sh
 set -eu
+# The installer ships this binary, and it accepts macOS 14.
+export MACOSX_DEPLOYMENT_TARGET=14.0
 cd "$(dirname "$0")/../../.."
 work=essentials/android/uapi/source
 selinux="$work/selinux"

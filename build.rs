@@ -1,6 +1,10 @@
 // CryptoKit is linked only by the opt-in custodian profile.
 use std::{env, path::PathBuf, process::Command};
 
+/// The oldest macOS the installer accepts (tools/release/distribution.xml).
+/// Without it, swiftc asks for the version of the Mac that builds.
+const TARGET: &str = "arm64-apple-macos14.0";
+
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     if env::var_os("CARGO_FEATURE_KEYSTORE").is_none() {
@@ -25,6 +29,8 @@ fn main() {
             "--sdk",
             "macosx",
             "swiftc",
+            "-target",
+            TARGET,
             "-Osize",
             "-warnings-as-errors",
             "-parse-as-library",
@@ -48,6 +54,8 @@ fn main() {
             "--sdk",
             "macosx",
             "swiftc",
+            "-target",
+            TARGET,
             "-warnings-as-errors",
             "-parse-as-library",
             "-import-objc-header",
@@ -95,7 +103,7 @@ fn main() {
         .unwrap()
         .join("lib/swift/macosx");
     let status = Command::new("xcrun")
-        .args(["--sdk", "macosx", "swiftc"])
+        .args(["--sdk", "macosx", "swiftc", "-target", TARGET])
         .args([
             "-O",
             "-parse-as-library",

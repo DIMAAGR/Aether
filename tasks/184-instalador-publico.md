@@ -1,6 +1,6 @@
 # AET-184 — Instalador público do Aether para macOS
 
-**Estado** · Em andamento na trilha independente das interfaces, sem condicionar o M07. O empacotador e o fluxo do GitHub existem. CLI relocável, PKG e DMG gerados. O pacote abre e reabre apps fora do checkout neste Mac. Faltam a prova em outro Mac, a licença por insumo e a base num endereço que o GitHub alcance.
+**Estado** · Em andamento na trilha independente das interfaces, sem condicionar o M07. O empacotador e o fluxo do GitHub existem. CLI relocável, PKG e DMG gerados. O pacote abre e reabre apps fora do checkout neste Mac. Falta a prova em outro Mac.
 
 **Relacionadas** · [AET-167](167-distribuicao-studio.md) distribui o Studio com as mesmas identidades. [AET-182](182-configuracoes-android.md) é o app de configurações incluído no pacote. [AET-063](063-proveniencia-upstream.md) registra as licenças upstream.
 
@@ -138,4 +138,11 @@ Mac ARM64, macOS 27.0, build 119. A falha da rodada anterior reunia causas difer
 
 **Observado, igual no desenvolvimento.** O Gallery termina com saída 3 quando o tempo de `--hold` acaba com a pergunta de permissão aberta. Com a escolha gravada, saída 0. Um HOME que passa por um atalho, como `/var`, falha com `permission denied`.
 
-**O que falta.** Conferir a licença de cada insumo antes de publicar. Hospedar a base e o Counter em endereço privado e cadastrar `AETHER_RUNTIME_URL` e `AETHER_COUNTER_URL` no ambiente `release`. Sem isso, o workflow roda só os testes do plano. Provar em outro Mac. A decisão de embutir a base está no [ADR 103](../docs/decisions/decisoes.md#adr-103--base-de-execução-embutida-no-instalador), proposta.
+### Licenças, macOS mínimo e entrada do CI · 23/12/2026
+
+- **Licenças.** 628 dos objetos da base são arquivos idênticos aos da imagem `google_apis_ps16k` revisão 5. 475 constam nos avisos de código aberto da própria imagem. Os 26 módulos de onde vêm outros trazem aviso próprio. Os demais são bibliotecas de interfaces do AOSP sem entrada na lista. Nenhum componente exclusivo do Google foi encontrado. Os termos do SDK (cláusula 3.5) deixam os componentes abertos sob a licença deles. É conferência técnica, não parecer jurídico. A base passou a levar esses avisos e `notices/SOURCES.txt`.
+- **macOS mínimo.** O pacote aceitava o macOS 13, mas o apresentador, o instalador, `angle_display` e `check-policy` exigiam o 27, a versão do Mac que compilou. Agora são compilados para o macOS 14, o primeiro com `CADisplayLink`, e o empacotador recusa um binário que peça versão mais nova que a aceita. Falta abrir num macOS 14, 15 ou 26.
+- **CI.** A base e o Counter vêm do rascunho de release citado em [base.txt](../tools/release/base.txt), visível só para quem tem escrita no repositório. Não há segredos a cadastrar. A execução manual cria o rascunho da release quando pedida.
+- 1253 testes aprovados, 0 falhas e 20 ignorados (`run-20261223-154916.5ePICabb`).
+
+**O que falta.** Provar em outro Mac e pelo CI. A decisão de embutir a base está no [ADR 103](../docs/decisions/decisoes.md#adr-103--base-de-execução-embutida-no-instalador), proposta.

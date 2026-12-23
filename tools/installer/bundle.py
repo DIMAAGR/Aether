@@ -28,7 +28,7 @@ info = dict(CFBundleIdentifier="dev.aether.installer.check" if args.check_ui els
             CFBundleExecutable="Installer", CFBundlePackageType="APPL",
             CFBundleShortVersionString=version, CFBundleVersion=build, AetherCLI=args.installed_cli or str(cli),
             NSHighResolutionCapable=True, CFBundleIconFile="Installer.icns",
-            LSMinimumSystemVersion="13.0", NSPrincipalClass="NSApplication")
+            LSMinimumSystemVersion="14.0", NSPrincipalClass="NSApplication")
 if not args.check_ui:
     info["CFBundleDocumentTypes"] = [dict(CFBundleTypeName="Android Package",
         CFBundleTypeRole="Viewer", LSHandlerRank="Alternate", CFBundleTypeExtensions=["apk"],
@@ -53,7 +53,7 @@ with tempfile.TemporaryDirectory(dir=app.parent, suffix=".noindex") as temp:
     (contents / "MacOS").mkdir(parents=True)
     (contents / "Resources").mkdir()
     (contents / "Info.plist").write_bytes(plistlib.dumps(info))
-    run("xcrun", "swiftc", "-parse-as-library", "-warnings-as-errors", *files, "-o", contents / "MacOS/Installer")
+    run("xcrun", "swiftc", "-target", "arm64-apple-macos14.0", "-parse-as-library", "-warnings-as-errors", *files, "-o", contents / "MacOS/Installer")
     run("/bin/bash", ROOT / "interfaces/compile-icon.sh",
         ROOT / "assets/icons/AetherInstaller.icon", contents, "Installer.icns")
     run("/usr/bin/codesign", "--sign", "-", "--timestamp=none", staged)

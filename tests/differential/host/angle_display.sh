@@ -1,5 +1,7 @@
 #!/bin/sh
 set -eu
+# The installer ships this binary, and it accepts macOS 14.
+export MACOSX_DEPLOYMENT_TARGET=14.0
 cd "$(dirname "$0")/../../.."
 sdk=${ANDROID_HOME:-$HOME/Library/Android/sdk}
 angle=$sdk/emulator/lib64/gles_angle
