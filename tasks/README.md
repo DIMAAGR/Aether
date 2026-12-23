@@ -215,7 +215,7 @@ O M05 e o M06 registram a divisão entre contrato Android, componente upstream e
 | AET-139 | [Validar autorização e prontidão protegida](139-chaves.md) | Em andamento | AET-133 |
 | AET-140 | [Extrair serviços e subgates do SystemServer](140-servicos.md) | Em andamento | AET-133 |
 | AET-141 | [Eliminar consultas e cargas repetidas](141-reuso.md) | Em andamento | AET-133 |
-| AET-142 | [Reduzir latência de entrada e geometria](142-janelas.md) | Em andamento | AET-137 |
+| AET-142 | [Reduzir latência de entrada e geometria](142-janelas.md) | Critérios demonstrados, espera a M00 do marco | AET-137 |
 | AET-143 | [Controlar filas, sincronização e repouso](143-quadros.md) | Em andamento | AET-137 |
 | AET-144 | [Separar infraestrutura comum de estado privado](144-compartilhamento.md) | Em investigação. [Projeções e vista VM](evidencias/144/projecao-vm.md) 67 caminhos públicos em inodes distintos na Q, 4/4 fixture host (mesmo inode vs clones APFS), 4/4 Artifact de aquisição RO. Custódia imutável na concessão e medição ART pendentes. [Backing anônimo RO](evidencias/144/projecao-vm.md#terceiro-recorte-de-2112--vista-ro-de-backing-anônimo) 2/2, writer retirado e reaquisição após primeira retirada. [COW regular RO](evidencias/144/projecao-vm.md#quarto-recorte-de-2112--cow-de-artefato-regular-somente-leitura-planejamento) 5/5, conteúdo e vizinho íntegros. [Backing anônimo entre processos](evidencias/144/projecao-vm.md#quinto-recorte-de-2112--objeto-ro-anônimo-de-8-mib-entre-processos-planejamento) 8 MiB, identidade VM/sobrevivente/reacquisição preservadas. | AET-133, AET-136 |
 | AET-145 | [Comparar transporte e apresentação de buffers](145-transporte.md) | Em investigação. [Counter Q S4](evidencias/145/counter-q-transporte.md) 559 quadros, 558 ack e 1 host-only revogado, 3 handles, 5 controles e replay 1/1. Cópias e variantes pendentes. | AET-137, AET-143 |
@@ -403,7 +403,7 @@ Direção aprovada no [ADR 017](../docs/decisions/decisoes.md#adr-017--cinco-pil
 | AET-181 | [Integração web e validação entre regimes](181-web-integracao.md) | Planejada · M16 | AET-169 por operação, conforme [decomposição](../docs/roadmap/decomposicao-169.md) |
 | AET-183 | [Apps Flutter em release no QuickCore](183-apps-flutter.md) | Critérios demonstrados, espera a M00 do marco | Recorte da AET-050 e da AET-034. Gráficos dependem do [ADR 096](../docs/decisions/decisoes.md#adr-096--egl-e-gles-do-aplicativo-sobre-angle), proposto |
 | AET-184 | [Instalador público do Aether para macOS](184-instalador-publico.md) | Em andamento · trilha das interfaces. Empacotador e fluxo do GitHub escritos. Publicação travada até o runtime funcionar fora do checkout | AET-182 |
-| AET-185 | [Notificações dos apps Android no macOS](185-notificacoes-macos.md) | Em andamento · M07. Banner e toque provados com o Fossify Clock. Faltam nome, ícone e permissão | AET-182, AET-079 |
+| AET-185 | [Notificações dos apps Android no macOS](185-notificacoes-macos.md) | Em andamento · M07. Banner e toque provados com o Fossify Clock. Nome, ícone e permissão conferidos. Faltam a recusa do macOS no Settings e a notificação contínua | AET-182, AET-079 |
 | AET-186 | [Separar os insumos essenciais dos resultados de teste](186-pasta-essentials.md) | Em andamento · M07 | AET-149, AET-163 |
 | AET-187 | [Compatibilidade com o ecossistema Google](187-ecossistema-google.md) | Planejada · depois do M07 | Encerramento do M07, AET-182 |
 | AET-188 | [Armazenamento compartilhado](188-armazenamento-compartilhado.md) | Em andamento | AET-172, AET-182 |

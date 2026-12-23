@@ -175,7 +175,7 @@ Relatado pelo mantenedor com o File Manager instalado: o OK do pedido de acesso 
 | O app recebia a resposta dos ajustes na hora e desistia | O r1 só responde quando o usuário volta | A resposta espera a janela do app voltar à frente, com `onPause` e `onResume` |
 | O acesso só valia ao reabrir | Sandbox fixado na partida | [ADR 102](../docs/decisions/decisoes.md#adr-102--acesso-a-todos-os-arquivos-com-o-app-aberto) |
 
-O clique vale agora 10 s para abrir os ajustes, e a janela registra o motivo quando recusa. A causa exata do OK sem efeito no Mac do mantenedor não ficou registrada: o app instalado não guardava esse log. Falta repetir com o clique físico.
+O clique vale agora 10 s para abrir os ajustes, e a janela registra o motivo quando recusa. A causa exata do OK sem efeito no Mac do mantenedor não ficou registrada: o app instalado não guardava esse log. O clique físico passou no mesmo dia.
 
 **Storage Probe.** Ganhou 31 linhas: 27 caminhos sem dono, com 13 operações cada, e identidade. No Aether, 5 diferem do Android: `/system/build.prop`, que o app não vê, `/storage`, `/storage/emulated`, `/cache` e o diretório corrente, que não é a raiz. Todas respondem erro e o app segue.
 
@@ -183,4 +183,4 @@ O clique vale agora 10 s para abrir os ajustes, e a janela registra o motivo qua
 
 **Janela.** Controles do apresentador e 12 roteiros de janela repetidos depois da mudança, todos até o fim. O Installer, o Settings, o Studio e os oito launchers do mantenedor foram refeitos com a build 119, com a lista de apps e os tamanhos dos dados iguais.
 
-- [ ] Repetir com o clique físico no app instalado.
+- [x] Repetir com o clique físico no app instalado. Em 23/12/2026 o mantenedor abriu os ajustes pelo OK, permitiu o acesso, voltou e criou uma pasta.

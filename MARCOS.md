@@ -6,7 +6,7 @@ O percentual de um marco é a fração das tarefas listadas para ele no [roadmap
 
 **Marco atual: M07 · Instalação e navegação local** — 18% (6 de 33 tarefas)
 
-Desenvolvimento do marco atual: 270 de 286 subtarefas marcadas (94%). Uma tarefa só conta como concluída depois da validação em lote e do aceite dos critérios, por isso os dois números diferem.
+Desenvolvimento do marco atual: 273 de 286 subtarefas marcadas (95%). Uma tarefa só conta como concluída depois da validação em lote e do aceite dos critérios, por isso os dois números diferem.
 
 | Marco | Progresso | Concluídas |
 | --- | --- | --- |
@@ -102,7 +102,7 @@ Desenvolvimento do marco atual: 270 de 286 subtarefas marcadas (94%). Uma tarefa
 
 ## M07 · Instalação e navegação local · 18%
 
-Subtarefas marcadas: 270 de 286 (94%).
+Subtarefas marcadas: 273 de 286 (95%).
 
 [ADR 092](docs/decisions/decisoes.md#adr-092--compatibilidade-e-otimização-por-coorte) · Otimizações e compatibilidade por [coorte](docs/roadmap/coortes-pos-m06.md). Acompanhar o contrato e a validação de cada [sucessora da AET-169](docs/roadmap/decomposicao-169.md).
 
@@ -117,7 +117,7 @@ O encerramento do M07 exige as tarefas e validações do marco e pelo menos [14 
 | [AET-118](tasks/118-android-native-stabilization.md) · Validar e estabilizar aplicações Android nativas antes do Flutter | Em andamento nos controles próprios. Ampliação bloqueada · 4/4 subtarefas | [AET-130](tasks/130-consolidacao-qgk.md), [AET-062](tasks/062-admissao-apks-terceiros.md) |
 | [AET-154](tasks/154-catalogo-de-compatibilidade.md) · Catálogo progressivo de compatibilidade | Em andamento. Aberta. [Nove APKs na A6, cinco inspecionados](tasks/evidencias/154/catalogo.md), catálogo de 21 apps. [Plano de operações e admissão D/F](tasks/evidencias/154/plano-catalogo.md). Frente paralela, fora dos critérios de saída · 5/8 subtarefas | [AET-062](tasks/062-admissao-apks-terceiros.md), [AET-118](tasks/118-android-native-stabilization.md), [AET-149](tasks/149-confinamento-hospedado.md), [AET-153](tasks/153-mediaplayer-system-server.md) |
 | [AET-137](tasks/137-gestos.md) · Localizar a latência do Counter | Em andamento · 7/8 subtarefas | — |
-| [AET-142](tasks/142-janelas.md) · Reduzir latência de entrada e geometria | Em andamento · 5/6 subtarefas | [AET-137](tasks/137-gestos.md) |
+| [AET-142](tasks/142-janelas.md) · Reduzir latência de entrada e geometria | Critérios demonstrados, espera a M00 do marco · 6/6 subtarefas | [AET-137](tasks/137-gestos.md) |
 | [AET-152](tasks/152-latencia-de-interacao.md) · Latência de interação: cliques e digitação | Adiada. Pausada pelo mantenedor depois do build 49 (C11 adotado). Restante na AET-155 · 7/9 subtarefas | [AET-137](tasks/137-gestos.md), [AET-143](tasks/143-quadros.md) |
 | [AET-072](tasks/072-especificacao-aet.md) · Especificar o container AET v1 | Em andamento. Critérios demonstrados, conclusão com a M00 do marco · 4/4 subtarefas | — |
 | [AET-073](tasks/073-assinatura-apk.md) · Verificar a assinatura de um APK e extrair a identidade do signatário | Em andamento. Critérios demonstrados, conclusão com a M00 do marco · 4/4 subtarefas | — |
@@ -137,9 +137,9 @@ O encerramento do M07 exige as tarefas e validações do marco e pelo menos [14 
 | [AET-171](tasks/171-volume-apos-reinicio.md) · Instalações que sobrevivem à renumeração do volume do host | Em andamento desde 19/12, encontrada pela AET-169. Depois de uma reinicialização, o APFS deu outro `st_dev` ao volume, e o registro do lançador e o cabeçalho do armazém de integridade, que gravam esse número, passaram a recusar todo app instalado. Os dois passam a vincular pelo inode, com a exigência de mesmo sistema de arquivos do diretório pai. O formato não muda, e as instalações voltam a abrir sem migração. Em 19/12, Counter e calculadora voltaram a abrir (exit 0). O passo 3 foi reaberto em 21/12, porque as sessões têm exceções não capturadas (ADR 084). Faltam uma sessão aprovada e a M00 no encerramento do lote. · 4/5 subtarefas | [AET-169](tasks/169-quickcore-autoridade.md) |
 | [AET-182](tasks/182-configuracoes-android.md) · Aplicativo de configurações dos apps Android no macOS | Critérios demonstrados, espera a M00 do marco · 13/13 subtarefas | [AET-172](tasks/172-navegacao-local.md) |
 | [AET-183](tasks/183-apps-flutter.md) · Apps Flutter em release no QuickCore | Critérios demonstrados, espera a M00 do marco · 6/6 subtarefas | [AET-050](tasks/050-flutter-apk-release.md), [AET-034](tasks/034-graficos-gles.md) |
-| [AET-185](tasks/185-notificacoes-macos.md) · Notificações dos apps Android no macOS | Em andamento · M07. Banner e toque provados com o Fossify Clock. Faltam nome, ícone e permissão · 3/6 subtarefas | [AET-182](tasks/182-configuracoes-android.md), [AET-079](tasks/079-launcher-macos.md) |
+| [AET-185](tasks/185-notificacoes-macos.md) · Notificações dos apps Android no macOS | Em andamento · M07. Banner e toque provados com o Fossify Clock. Nome, ícone e permissão conferidos. Faltam a recusa do macOS no Settings e a notificação contínua · 4/6 subtarefas | [AET-182](tasks/182-configuracoes-android.md), [AET-079](tasks/079-launcher-macos.md) |
 | [AET-186](tasks/186-pasta-essentials.md) · Separar os insumos essenciais dos resultados de teste | Em andamento · M07 · 6/6 subtarefas | [AET-149](tasks/149-confinamento-hospedado.md), [AET-163](tasks/163-contrato-instalacoes.md) |
-| [AET-188](tasks/188-armazenamento-compartilhado.md) · Armazenamento compartilhado | Em andamento · 8/10 subtarefas | [AET-172](tasks/172-navegacao-local.md), [AET-182](tasks/182-configuracoes-android.md) |
+| [AET-188](tasks/188-armazenamento-compartilhado.md) · Armazenamento compartilhado | Em andamento · 9/10 subtarefas | [AET-172](tasks/172-navegacao-local.md), [AET-182](tasks/182-configuracoes-android.md) |
 | [AET-192](tasks/192-reabrir-telas-da-tarefa.md) · Reabrir uma tela que já está na tarefa | Critérios demonstrados, espera a M00 do marco · 4/4 subtarefas | [AET-172](tasks/172-navegacao-local.md), [AET-186](tasks/186-pasta-essentials.md) |
 | [AET-193](tasks/193-provedor-de-midia.md) · Provedor de mídia | Em andamento · 6/7 subtarefas | [AET-188](tasks/188-armazenamento-compartilhado.md) |
 | [AET-194](tasks/194-renderizador-original.md) · Renderizador original em todas as janelas | Em andamento · 6/7 subtarefas | [AET-183](tasks/183-apps-flutter.md) |
@@ -215,14 +215,14 @@ Subtarefas marcadas: 16 de 29 (55%).
 
 ## M12 · Gráficos, vídeo e Flutter · 0%
 
-Subtarefas marcadas: 27 de 68 (40%).
+Subtarefas marcadas: 27 de 69 (39%).
 
 [ADR 092](docs/decisions/decisoes.md#adr-092--compatibilidade-e-otimização-por-coorte) · Otimizações e compatibilidade por [coorte](docs/roadmap/coortes-pos-m06.md). Acompanhar o contrato e a validação de cada [sucessora da AET-169](docs/roadmap/decomposicao-169.md).
 
 | Tarefa | Estado | Dependências ainda abertas |
 | --- | --- | --- |
 | [AET-177](tasks/177-graficos-video.md) · Gráficos e apresentação de vídeo | Planejada · M12 · 0/5 subtarefas | [AET-169](tasks/169-quickcore-autoridade.md) |
-| [AET-197](tasks/197-janela-que-cresce.md) · Janela maior dá mais espaço ao app | Planejada · 0/8 subtarefas | [AET-142](tasks/142-janelas.md), [AET-172](tasks/172-navegacao-local.md) |
+| [AET-197](tasks/197-janela-que-cresce.md) · Janela maior dá mais espaço ao app | Planejada · 0/9 subtarefas | [AET-142](tasks/142-janelas.md), [AET-172](tasks/172-navegacao-local.md) |
 | [AET-145](tasks/145-transporte.md) · Comparar transporte e apresentação de buffers | Em investigação. [Counter Q S4](tasks/evidencias/145/counter-q-transporte.md) 559 quadros, 558 ack e 1 host-only revogado, 3 handles, 5 controles e replay 1/1. Cópias e variantes pendentes. · 3/7 subtarefas | [AET-137](tasks/137-gestos.md), [AET-143](tasks/143-quadros.md) |
 | [AET-146](tasks/146-escala.md) · Medir escala, responsividade e pressão de memória | Em investigação. [Energia Darwin V6](tasks/evidencias/146/memoria-build90.md#recorte-c-independente-de-2112--contador-de-energia-por-processo-darwin) C ABI/observação, Rust/Python/painel, R5 9/42 pares, legado ausente.  [Identidade do benchmark](tasks/evidencias/146/memoria-build90.md#recorte-c-independente-de-2112--identidade-na-amostragem) 6/6 e Clippy, vínculo PID/start do Child e amostras; [FDs Darwin](tasks/evidencias/146/memoria-build90.md#recorte-c-independente-de-2112--semântica-de-descritores-darwin) cinco estados, capacidade ≠ abertos; coleta --bench em C, 3/4/5 testes e 7/6 Python com cobertura e ausência; matriz G pendente. [Memória Darwin](tasks/evidencias/146/memoria-build90.md#recorte-c-independente-de-2112--revisões-e-unidades-de-memória-darwin) 3/4/6 Rust e 8/6 Python, dois endpoints host; `--repeat` 7/8 testes e cobertura pareada; reserva G ainda indisponível. [Debug próprio](tasks/evidencias/146/memoria-build90.md#observação-do-contrato-debug-por-pid-próprio-2112) false sem smaps detalhado, PSS indisponível. [Cobertura de retirada](tasks/evidencias/146/memoria-build90.md#recorte-c-de-2112--cobertura-no-término-explícito-de-cinco-workers-planejamento) own 9→14 pares de 42, cinco before_stop e custo individual. · 1/7 subtarefas | [AET-144](tasks/144-compartilhamento.md), [AET-145](tasks/145-transporte.md) |
 | [AET-166](tasks/166-contrato-benchmarks.md) · Executar uma série de benchmark pela CLI | Em andamento · 3/4 subtarefas | [AET-043](tasks/043-bench-sessao.md), [AET-146](tasks/146-escala.md) |

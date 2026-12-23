@@ -672,7 +672,7 @@ Limites: só há um display e uma Activity visível por vez. A Activity que volt
 | HTML, SVG, script, executável, extensão desconhecida | Recusados na sessão e de novo na janela, em teste |
 | Arquivo que o app não pode ler, ou pedido sem clique | Recusado |
 
-Nas sessões roteirizadas a janela registra o programa escolhido e não o abre. Falta o clique real, com o launcher.
+Nas sessões roteirizadas a janela registra o programa escolhido e não o abre. O clique real, com o launcher, passou em 23/12/2026.
 
 ## Redimensionar sem travar nem piscar · 23/12/2026
 
@@ -702,4 +702,4 @@ Limites: durante o arraste a última imagem é esticada até o app desenhar a pr
 | Pacote alheio, token expirado, gesto reutilizado, morte do cliente | Testes `calls_from_elsewhere_or_out_of_order_are_refused`, `stale_or_ambiguous_targets_cannot_inherit_focus`, `an_ack_consumes_only_the_current_request_once`, `a_dead_channel_cannot_grant_focus_or_report_first_draw` e `receiver_close_and_session_revocation_leave_another_session_active`. Dois apps juntos no caso `pair`. App morto por `SIGKILL` na [AET-062](062-admissao-apks-terceiros.md#abertura-pelo-launcher--23122026) e CLI morta na [AET-149](149-confinamento-hospedado.md#sessão-órfã--23122026) |
 | Abertura, ida e volta e encerramento | [AET-043](043-bench-sessao.md#fechamento-dos-critérios--23122026) |
 
-**Conferir com uma pessoa no Mac.** O clique real que abre um arquivo num programa do Mac, pelo launcher.
+**Conferido com uma pessoa no Mac em 23/12/2026.** Uma foto aberta no File Manager instalado apareceu no Preview.

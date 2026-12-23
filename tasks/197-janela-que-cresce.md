@@ -6,6 +6,8 @@
 
 Relatado pelo mantenedor em 23/12/2026. Ao alargar a janela, o app não ganha espaço: o conteúdo aparece ampliado e a altura em pixels do app diminui. Num programa comum do Mac, e no Android em janela livre, uma janela maior mostra mais conteúdo.
 
+Repetido no mesmo dia com o File Manager em paisagem. A janela larga mostra uma pasta e meia, com textos, botões e a barra de baixo ampliados. O esperado, nas palavras dele, é "crescer que nem um app cresce e se ajusta à tela": textos do mesmo tamanho e mais pastas na lista.
+
 ## Comportamento atual
 
 Leitura de código em 23/12/2026.
@@ -26,6 +28,7 @@ Alternativa: manter o display e mudar só a densidade com o tamanho. Preserva as
 
 - [ ] Ler `TaskLaunchParamsModifier`, `Task` e `DisplayPolicy` do r1 e decidir entre as duas propostas num ADR.
 - [ ] Alargar a janela aumenta `screenWidthDp`, com textos e botões do mesmo tamanho na tela.
+- [ ] File Manager numa janela larga: a lista mantém o tamanho de textos, ícones e botões, e a altura disponível decide quantas pastas cabem.
 - [ ] Passar de 600 dp escolhe os recursos de tela larga, e voltar os desfaz, igual ao Android de referência em janela livre.
 - [ ] App com orientação fixa ou que recusa redimensionar segue o que o r1 faz.
 - [ ] Tela cheia, dois monitores com escalas diferentes e a volta ao tamanho original.

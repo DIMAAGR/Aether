@@ -20,7 +20,7 @@ Checklist derivado em 19/12/2026 dos critérios desta tarefa e dos resultados j�
 - [x] S2. Publicação da cena e entrada concorrente, foco da automação e reanálise sem janela (M06 44/44).
 - [x] S3. Medir teclado, composição, scroll, foco, arraste e resize contínuo com travessias AppKit, Rust, Binder, Java e ART.
 - [x] S4. Consolidar só a geometria superada antes do envio.
-- [ ] S5. (Falta só a escala 2×.) Matriz Input e Layout lado a lado: foco, minimizar, escalas 1× e 2×, quadrado e paisagem.
+- [x] S5. (Escala 2× conferida pelo mantenedor em 23/12/2026, com o Fossify Clock: nitidez, cliques, redimensionar e minimizar. Sem medição de latência nessa escala.) Matriz Input e Layout lado a lado: foco, minimizar, escalas 1× e 2×, quadrado e paisagem.
 - [x] S6. Aceite: zero evento para janela incorreta, zero perda de texto ou scroll, menor p95 até atualização.
 
 ## Arraste e retorno em 16/12/2026
@@ -72,7 +72,7 @@ A rodada eea5477955 teve uma [perda de foco antes do terceiro clique](evidencias
 
 **Limite estrutural.** A tela Android vai até 1080×2400 a 420 dpi. Em tela cheia de 2048×1286 o app desenhou 1080×680, e a imagem foi ampliada 1,9 vez. O app não ganha área nem nitidez.
 
-**Limites.** A S5 fica aberta só pela escala 2×: o monitor está no modo 2048×1332 sem HiDPI, lido por `NSScreen`. O p95 depende da AET-137 e de Mac sem compilação.
+**Limites.** Nesta prova faltou a escala 2×, conferida em 23/12/2026: o monitor está no modo 2048×1332 sem HiDPI, lido por `NSScreen`. O p95 depende da AET-137 e de Mac sem compilação.
 
 **Instrumento.** O roteiro calculava a escala pela janela já reduzida e encolhia a cada passo, até a largura mínima. Agora usa a escala inicial. O passo novo `front` devolve o foco a uma janela sem esconder a outra.
 

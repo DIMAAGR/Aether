@@ -16,11 +16,15 @@ Valem para o agente principal e os subagentes, também depois de compactação. 
 
 ## Retomada dos aplicativos · 23 dez. 2026
 
-**File Manager sem o acesso (23/12/2026).** Corrigido na [AET-188](../../tasks/188-armazenamento-compartilhado.md#permissão-pedida-pelo-app-e-pasta-sem-dono--23122026). Falta o clique físico no app instalado. O espelho das pastas do Mac está planejado na [AET-198](../../tasks/198-pastas-do-mac.md) e espera a decisão do mantenedor.
+**File Manager sem o acesso (23/12/2026).** Corrigido na [AET-188](../../tasks/188-armazenamento-compartilhado.md#permissão-pedida-pelo-app-e-pasta-sem-dono--23122026). O clique físico no app instalado passou.
+
+**Conferido pelo mantenedor (23/12/2026).** File Manager até os ajustes e de volta, foto no Preview, nome e ícone do Clock no Dock e no aviso, avisos negados e permitidos, e escala 2×. No M07 restam a AET-137 (S7, gestos comparados com o Android), a AET-185 (recusa do macOS no Settings e notificação contínua), a AET-149 (matriz) e o encerramento com a M00, que pede cerca de 10 GB livres.
+
+O espelho das pastas do Mac está planejado na [AET-198](../../tasks/198-pastas-do-mac.md) e espera a decisão do mantenedor.
 
 **Último ponto.** Catorze de 14 em Perfect. Tabelas na [AET-154](../../tasks/154-catalogo-de-compatibilidade.md#selos-no-quickcore).
 
-**Para retomar.** AET-043, 062, 070, 118 e 172 com os critérios demonstrados em 23/12. Continuam abertas: AET-142 (só a escala 2×), AET-137 (clique físico), AET-149 (matriz da AET-148), AET-185 (nome, ícone, permitir e negar com o launcher real) e AET-079 (conferir nome e ícone no Dock). AET-183 e AET-192 só esperam a M00. O toque no aviso travava a janela do Fossify Clock, corrigido na [AET-192](../../tasks/192-reabrir-telas-da-tarefa.md#tela-que-termina-sem-desenhar--23122026). Redimensionar sem parar também travava, corrigido na [AET-172](../../tasks/172-navegacao-local.md#redimensionar-sem-travar-nem-piscar--23122026). Depois, a M00 e a regressão integral.
+**Para retomar.** AET-043, 062, 070, 118 e 172 com os critérios demonstrados em 23/12. Continuam abertas as listadas no parágrafo anterior. AET-183 e AET-192 só esperam a M00. O toque no aviso travava a janela do Fossify Clock, corrigido na [AET-192](../../tasks/192-reabrir-telas-da-tarefa.md#tela-que-termina-sem-desenhar--23122026). Redimensionar sem parar também travava, corrigido na [AET-172](../../tasks/172-navegacao-local.md#redimensionar-sem-travar-nem-piscar--23122026). Depois, a M00 e a regressão integral.
 
 **Decisões do mantenedor (23/12/2026).** Som dos relógios (M08), impressão em Calendar e Notes (M16) e prévia do Markor (M16) ficam anotados e não impedem o Perfect do M07. A M00 e a regressão integral estão aprovadas para o encerramento do M07. Cada commit vai para o GitHub. Depois do M07 vem o M07.5, a campanha Google ([AET-187](../../tasks/187-ecossistema-google.md)). Publicar o site espera autorização. `target/ab` e `target/lab062.Q8ZGPL` foram apagados em 23/12/2026 com autorização.
 

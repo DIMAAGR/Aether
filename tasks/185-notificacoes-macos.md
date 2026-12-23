@@ -52,9 +52,9 @@ Um app que avisa algo ao usuário precisa aparecer na Central de Notificações 
 
 - [x] Temporizador do Fossify Clock avisa ao zerar, sem toast de erro. Em 23/12/2026, com o launcher instalado, o mantenedor viu o aviso do macOS e o toque nele trouxe o app. A janela travou em seguida, por um defeito da tarefa corrigido na [AET-192](192-reabrir-telas-da-tarefa.md#tela-que-termina-sem-desenhar--23122026).
 - [x] Clock You e Calendar publicam, e o toque volta ao app. Em 23/12/2026, com o protocolo do launcher ([resultado](#toque-nos-três-apps--23122026)).
-- [ ] Nome e ícone do app Android no banner do macOS.
-- [ ] Permitir e negar pelo macOS refletem no app e no Aether Settings.
-- [ ] Controles negativos cobertos por testes. Em 22/12/2026 há teste para outro pacote e usuário, `Notification` cortada em qualquer ponto, texto longo ou com controle e resposta depois de cancelada ou com auto-cancelamento. Faltam negar pelo macOS e encerrar com notificação contínua, que passam pelo launcher.
+- [x] Nome e ícone do app Android no banner do macOS. Conferido pelo mantenedor em 23/12/2026, com o temporizador do Fossify Clock.
+- [ ] Permitir e negar pelo macOS refletem no app e no Aether Settings. Em 23/12/2026 o mantenedor negou e permitiu dos dois lados: o aviso some e volta. Falta o Aether Settings mostrar quando a recusa está no macOS: o launcher recebe a resposta e não a repassa.
+- [ ] Controles negativos cobertos por testes. Em 22/12/2026 há teste para outro pacote e usuário, `Notification` cortada em qualquer ponto, texto longo ou com controle e resposta depois de cancelada ou com auto-cancelamento. Negar pelo macOS foi conferido em 23/12/2026. Falta encerrar com notificação contínua, que passa pelo launcher.
 - [x] Testes, `cargo fmt` e Clippy limpos. Repetidos em 23/12/2026.
 
 ## Resultados
