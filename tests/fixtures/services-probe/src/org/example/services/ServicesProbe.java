@@ -6,7 +6,13 @@ import android.app.admin.DevicePolicyManager;
 import android.app.role.RoleManager;
 import android.appwidget.AppWidgetManager;
 import android.content.*;
+import android.content.ComponentName;
 import android.content.pm.*;
+import android.content.pm.ComponentInfo;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageItemInfo;
+import android.content.pm.PermissionInfo;
+import android.content.pm.Signature;
 import android.content.res.Configuration;
 import android.hardware.*;
 import android.hardware.biometrics.BiometricManager;
@@ -21,6 +27,7 @@ import android.net.*;
 import android.net.wifi.WifiManager;
 import android.nfc.NfcAdapter;
 import android.os.*;
+import android.os.Process;
 import android.print.PrintManager;
 import android.provider.*;
 import android.telecom.TelecomManager;
@@ -32,8 +39,10 @@ import android.view.autofill.AutofillManager;
 import android.view.inputmethod.InputMethodManager;
 import android.view.textclassifier.*;
 import android.view.textservice.TextServicesManager;
+
 import java.lang.reflect.Field;
 import java.util.*;
+import java.util.Arrays;
 
 /**
  * Asks for every system service that Context names, and makes one harmless
@@ -246,6 +255,51 @@ public final class ServicesProbe extends Application {
                 new Intent(Intent.ACTION_VIEW, Uri.parse("https://example.org")), 0).size() >= 0);
         step("packages.self", () -> getPackageManager().getPackageInfo(getPackageName(),
                 PackageManager.GET_SIGNING_CERTIFICATES | PackageManager.GET_ACTIVITIES).versionName);
+        for (int part : new int[] {PackageManager.GET_ACTIVITIES, PackageManager.GET_RECEIVERS,
+                PackageManager.GET_SERVICES, PackageManager.GET_PROVIDERS,
+                PackageManager.GET_ACTIVITIES | PackageManager.GET_SERVICES
+                        | PackageManager.GET_META_DATA | PackageManager.MATCH_DISABLED_COMPONENTS}) {
+            step("packages.parts " + Integer.toHexString(part), () -> {
+                PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), part);
+                return names(info.activities) + names(info.receivers) + names(info.services)
+                        + names(info.providers) + names(info.permissions);
+            });
+        }
+        step("packages.permissions", () -> {
+            PackageInfo info = getPackageManager().getPackageInfo(getPackageName(),
+                    PackageManager.GET_PERMISSIONS);
+            return Arrays.toString(info.requestedPermissions)
+                    + Arrays.toString(info.requestedPermissionsFlags) + names(info.permissions);
+        });
+        step("packages.signature", () -> {
+            PackageInfo info = getPackageManager().getPackageInfo(getPackageName(),
+                    PackageManager.GET_SIGNATURES | PackageManager.GET_SIGNING_CERTIFICATES);
+            Signature[] now = info.signingInfo.getApkContentsSigners();
+            return Integer.toHexString(info.signatures[0].hashCode()) + " " + now.length + " "
+                    + now[0].equals(info.signatures[0]) + " "
+                    + info.signingInfo.hasPastSigningCertificates() + " "
+                    + info.signingInfo.hasMultipleSigners() + " "
+                    + info.signingInfo.getSchemeVersion() + " "
+                    + (info.signingInfo.getPublicKeys() == null ? "null" : "keys");
+        });
+        step("packages.uid", () -> getPackageManager().getPackageUid(getPackageName(), 0)
+                == Process.myUid());
+        step("packages.uid missing", () -> getPackageManager().getPackageUid("no.such.app", 0));
+        step("packages.target", () -> getPackageManager().getTargetSdkVersion(getPackageName()));
+        step("packages.target missing", () -> getPackageManager().getTargetSdkVersion("no.such.app"));
+        step("packages.instant", () -> getPackageManager().isInstantApp());
+        step("packages.state", () -> getPackageManager()
+                .getApplicationEnabledSetting(getPackageName()));
+        step("packages.state missing", () -> getPackageManager()
+                .getApplicationEnabledSetting("no.such.app"));
+        step("packages.installer missing", () -> getPackageManager()
+                .getInstallerPackageName("no.such.app"));
+        step("packages.source missing", () -> getPackageManager()
+                .getInstallSourceInfo("no.such.app"));
+        step("packages.receiver", () -> getPackageManager().getReceiverInfo(
+                new ComponentName(this, "org.example.services.NoReceiver"), 0).exported);
+        step("packages.receiver missing", () -> getPackageManager().getReceiverInfo(
+                new ComponentName(this, "org.example.services.Nothing"), 0));
         step("packages.missing", () -> getPackageManager().getPackageInfo("no.such.app", 0));
         step("settings.write", () -> Settings.System.canWrite(this));
         step("settings.overlay", () -> Settings.canDrawOverlays(this));
@@ -290,5 +344,29 @@ public final class ServicesProbe extends Application {
         step("locale.default", () -> Locale.getDefault() != null);
         step("time zone", () -> TimeZone.getDefault().getID().length() > 0);
         Log.i("ServicesProbe", "end=done");
+    }
+
+    /** Class names with what the parcel says about each, or nothing. */
+    private static String names(PackageItemInfo[] items) {
+        if (items == null) {
+            return "-";
+        }
+        StringBuilder all = new StringBuilder("[");
+        for (PackageItemInfo item : items) {
+            all.append(item.name.substring(item.name.lastIndexOf('.') + 1));
+            if (item instanceof ComponentInfo) {
+                ComponentInfo component = (ComponentInfo) item;
+                all.append(component.enabled ? " on" : " off")
+                        .append(component.exported ? " exported " : " private ")
+                        .append(component.applicationInfo.packageName.length())
+                        .append(item.metaData == null ? "" : item.metaData.keySet().toString());
+            } else if (item instanceof PermissionInfo) {
+                PermissionInfo permission = (PermissionInfo) item;
+                all.append(' ').append(permission.protectionLevel).append(' ')
+                        .append(Integer.toHexString(permission.flags));
+            }
+            all.append(';');
+        }
+        return all.append(']').toString();
     }
 }

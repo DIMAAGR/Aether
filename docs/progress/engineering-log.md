@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-22 · [AET-191](../../tasks/191-informacoes-do-proprio-pacote.md) · What an app asks about its own package.** `getPackageInfo` now lists components, permissions with their current state, and the signing certificate, and eight short package questions have an answer. 23 of 25 lines match Android. All 14 apps of the milestone get the full answer. Four of them had screens that Aether refused because of `singleInstance` or a task affinity that starts with a dot; both are accepted now, still without a test in a window. Full suite: 1199 passed, 0 failed.
+
 **2026-12-22 · [AET-190](../../tasks/190-servicos-pedidos-por-apps.md) · System services that ordinary apps expect.** One APK asks 255 questions on Android and on Aether. Asking for the sensors used to block an app for up to six minutes. Fourteen missing services now answer as a device without the feature does, and apps get a stable device ID, the memory of the Mac, the display list and the battery state. 93 of 142 services and 88 of 113 calls match Android; the rest is documented. No cost was visible when opening an app. Full suite: 1197 passed, 0 failed.
 
 **2026-12-22 · [AET-172](../../tasks/172-navegacao-local.md#serviços-que-os-apps-pedem-ao-abrir-22122026) · Two services that apps asked for and did not get.** Apps can now read the night mode through `UiModeManager` and are told that no spell checker is installed. Opening the default alarm sound says that there is no file instead of an unsupported operation. The 14 apps of the milestone were opened with the screen locked and none had a fatal error, which does not count as approval. Full suite: 1195 passed, 0 failed.

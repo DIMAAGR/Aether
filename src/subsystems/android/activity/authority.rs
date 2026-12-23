@@ -1784,7 +1784,11 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                     ..*call
                 };
                 match (call.node, &mut self.start.packages, &mut self.display) {
-                    (PACKAGE_NODE, Some(packages), _) => return packages.answer(&local),
+                    (PACKAGE_NODE, Some(packages), _) => {
+                        // A grant can change in the session.
+                        packages.requested = self.start.permissions.requested(self.start.uid);
+                        return packages.answer(&local);
+                    }
                     (DISPLAY_NODE, _, Some(display)) => return display.answer(&local),
                     _ => {}
                 }

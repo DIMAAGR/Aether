@@ -422,11 +422,11 @@ fn class_name(package: &str, name: Option<String>) -> Option<String> {
 
 /// `FrameworkParsingPackageUtils.validateName` without file name checks.
 fn valid_name(name: &str, require_separator: bool) -> bool {
-    let segments: Vec<&str> = name.split('.').collect();
-    (!require_separator || segments.len() > 1)
-        && segments.iter().all(|segment| {
+    // An empty segment passes, so `.ReminderActivity` is a task affinity.
+    (!require_separator || name.contains('.'))
+        && name.split('.').all(|segment| {
             let mut chars = segment.chars();
-            chars.next().is_some_and(|c| c.is_ascii_alphabetic())
+            chars.next().is_none_or(|c| c.is_ascii_alphabetic())
                 && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
         })
 }
@@ -1021,6 +1021,8 @@ fn install(info: &mut ApplicationInfo, code: &str, apk: &str, uid: i32, create_t
     info.create_timestamp = create_timestamp;
 }
 
+#[path = "app_components.rs"]
+mod app_components;
 #[path = "app_metadata.rs"]
 mod app_metadata;
 #[path = "app_provider.rs"]
@@ -1031,8 +1033,10 @@ mod app_service;
 mod component_state;
 #[path = "launcher.rs"]
 mod launcher;
+pub(crate) use app_components::{PARTS, complete};
 #[cfg(any(test, feature = "keystore"))]
 pub(crate) use app_provider::binding_providers;
+use app_provider::provider_classes;
 pub(crate) use app_provider::{GET_URI_PERMISSION_PATTERNS, provider_class, provider_info};
 pub(super) use component_state::ComponentStates;
 
@@ -1403,6 +1407,9 @@ mod tests {
         assert_eq!(class_name("a.b", Some(String::new())), None);
         assert_eq!(compound_name("a.b", ":ui", "process").unwrap(), "a.b:ui");
         assert_eq!(compound_name("a.b", "system", "process").unwrap(), "system");
+        let affinity = |name| compound_name("a.b", name, "taskAffinity");
+        assert_eq!(affinity(".ReminderActivity").unwrap(), ".ReminderActivity");
+        assert!(affinity("._x").is_err() && affinity(".9").is_err());
         assert!(compound_name("a.b", ":", "process").is_err());
         assert!(compound_name("a.b", "single", "process").is_err());
         assert!(compound_name("a.b", "x.9y", "taskAffinity").is_err());

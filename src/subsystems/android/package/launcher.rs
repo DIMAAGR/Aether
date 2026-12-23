@@ -263,7 +263,8 @@ fn project(
         return Err(invalid("screenOrientation"));
     }
     let launch_mode = element.int(0, LAUNCH_MODE)?;
-    if !matches!(launch_mode, 0..=2) {
+    // singleInstancePerTask, 4, may live in more than one task.
+    if !matches!(launch_mode, 0..=3) {
         return Err(unsupported("launchMode"));
     }
     let document_launch_mode = element.int(0, DOCUMENT_MODE)?;

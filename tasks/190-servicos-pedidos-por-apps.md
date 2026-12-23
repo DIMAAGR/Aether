@@ -37,7 +37,7 @@ A [Services Probe](../tests/fixtures/services-probe/src/org/example/services/Ser
 
 ## Resultado · 22/12/2026
 
-Respostas dos dois sistemas em [evidencias/190](evidencias/190/). Antes, a prova travava no `sensor` e não terminava.
+Respostas dos dois sistemas em [evidencias/190](evidencias/190/), refeitas depois da [AET-191](191-informacoes-do-proprio-pacote.md), que acrescentou linhas. A tabela traz a contagem da AET-190. Antes, a prova travava no `sensor` e não terminava.
 
 | Perguntas | Iguais ao Android |
 | --- | ---: |
@@ -71,7 +71,6 @@ Respostas dos dois sistemas em [evidencias/190](evidencias/190/). Antes, a prova
 | Áudio, toque e provedor de mídia | Sem saída, `null` | M08 |
 | Papel de navegador, papel de parede, widgets e tela de toque | Não existem | De propósito: o Mac não os oferece ao app |
 | Biometria, impressão digital e vibração sem a permissão | Responde em vez de `SecurityException` | A permissão não é conferida |
-| `getPackageInfo` com atividades e certificados | `UnsupportedOperationException` | Aberto |
-| `getInstallSourceInfo`, `LauncherApps`, `DownloadManager` e `getAppTasks` | Exceção ou vazio | Aberto |
+| `LauncherApps`, `DownloadManager` e `getAppTasks` | Exceção ou vazio | Aberto |
 | Calendário e contatos do sistema | `null` em vez de `SecurityException` | Os provedores não existem |
 | Abrir intenção sem destino em `Application.onCreate` | `IllegalStateException` | Antes da primeira janela a sessão não abre outra tela |

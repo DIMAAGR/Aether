@@ -254,6 +254,9 @@ pub(super) fn quickcore(
         manifest,
         state,
         libraries,
+        signing: package::settings::signing_info(bytes, app)
+            .inspect_err(|e| eprintln!("quickcore · assinatura fora do perfil: {e}"))
+            .ok(),
     };
     let info = installed
         .application_info(0, uptime_millis()?)
@@ -376,6 +379,7 @@ pub(super) fn quickcore(
             low_ram,
             single_app_image: record.single_app_image,
             packages: vec![installed],
+            requested: Vec::new(),
             features: package::authority::FeatureTable::new(Box::new(move || {
                 system_profile::features(rules, low_ram)
             })),

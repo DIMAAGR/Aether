@@ -43,10 +43,11 @@ impl Intent {
         {
             return Err(ErrorKind::InvalidData.into());
         }
-        // ActivityStarter.adjustLaunchFlagsToDocumentMode: singleTask wins
-        // over NEW_DOCUMENT on this first launch into an empty session.
+        // ActivityStarter.adjustLaunchFlagsToDocumentMode: singleTask and
+        // singleInstance win over NEW_DOCUMENT on this first launch into an
+        // empty session.
         let flags = match (info.launch_mode, info.document_launch_mode) {
-            (2, 0..=3) => NEW_TASK,
+            (2 | 3, 0..=3) => NEW_TASK,
             // singleTop only matters with a live instance on top.
             (0 | 1, 0 | 1) => NEW_TASK | NEW_DOCUMENT,
             (0 | 1, 2) => NEW_TASK | NEW_DOCUMENT | MULTIPLE_TASK,

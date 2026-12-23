@@ -189,6 +189,7 @@ pub fn verify_pending_app(package: &str) -> io::Result<PendingApp> {
         manifest: report.inventory.manifest,
         state: current.stopped.state.package.clone(),
         libraries,
+        signing: None,
     };
     let now = regime::uptime_millis()?;
     let info = installed_metadata.application_info(0, now)?;

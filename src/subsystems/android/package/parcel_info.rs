@@ -152,6 +152,23 @@ impl Out<'_> {
     fn absent(&mut self) {
         self.int(-1);
     }
+    fn byte_array(&mut self, value: &[u8]) {
+        self.int(value.len() as i32);
+        let bytes = &mut self.0.bytes;
+        bytes.extend_from_slice(value);
+        bytes.resize(bytes.len().next_multiple_of(4), 0);
+    }
+    /// `Parcel.writeTypedArray` without null entries.
+    fn typed<T>(&mut self, items: Option<&[T]>, mut write: impl FnMut(&mut Self, &T)) {
+        let Some(items) = items else {
+            return self.absent();
+        };
+        self.int(items.len() as i32);
+        for item in items {
+            self.int(1);
+            write(self, item);
+        }
+    }
 }
 
 /// A value `ParsingPackageUtils.parseMetaData` puts in the metadata Bundle.
@@ -638,7 +655,7 @@ impl ApplicationInfo {
 }
 
 /// Android 15 r1 `PackageInfo` without component arrays or signatures.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct PackageInfo {
     pub(crate) package_name: Option<String>,
     pub(crate) split_names: Option<Vec<String>>,
@@ -671,6 +688,30 @@ pub(crate) struct PackageInfo {
     pub(crate) is_active_apex: bool,
     pub(crate) archive_time_millis: i64,
     pub(crate) apex_package_name: Option<String>,
+    pub(crate) activities: Option<Vec<ActivityInfo>>,
+    pub(crate) receivers: Option<Vec<ActivityInfo>>,
+    pub(crate) services: Option<Vec<ServiceInfo>>,
+    pub(crate) providers: Option<Vec<ProviderInfo>>,
+    pub(crate) permissions: Option<Vec<PermissionInfo>>,
+    /// The certificate in the deprecated `signatures`.
+    pub(crate) signature: Option<Vec<u8>>,
+    pub(crate) signing: Option<SigningInfo>,
+}
+
+/// Android 15 r1 `PermissionInfo` of a declaration with a name and a
+/// protection level alone.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct PermissionInfo {
+    pub(crate) item: ItemInfo,
+    pub(crate) protection_level: i32,
+    pub(crate) flags: i32,
+}
+
+/// Android 15 r1 `SigningDetails` of one signer without rotation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct SigningInfo {
+    pub(crate) scheme: i32,
+    pub(crate) certificate: Vec<u8>,
 }
 
 impl PackageInfo {
@@ -749,10 +790,13 @@ impl PackageInfo {
             is_active_apex,
             archive_time_millis,
             apex_package_name,
+            ..Self::default()
         })
     }
 
+    /// The components share the application, which the parcel holds once.
     fn write(&self, w: &mut Out<'_>) {
+        let mut application = None;
         w.s8(self.package_name.as_deref());
         w.s8_array(self.split_names.as_deref());
         w.int(self.version_code);
@@ -765,6 +809,7 @@ impl PackageInfo {
         match &self.application_info {
             Some(info) => {
                 w.int(1);
+                application = Some(w.0.bytes.len());
                 info.write(w);
             }
             None => w.int(0),
@@ -772,12 +817,38 @@ impl PackageInfo {
         w.long(self.first_install_time);
         w.long(self.last_update_time);
         w.int_array(self.gids.as_deref());
-        for _ in 0..6 {
-            w.absent();
-        }
+        w.typed(self.activities.as_deref(), |w, info| {
+            info.write_squashed(w, &mut application);
+        });
+        w.typed(self.receivers.as_deref(), |w, info| {
+            info.write_squashed(w, &mut application);
+        });
+        w.typed(self.services.as_deref(), |w, info| {
+            info.write_squashed(w, &mut application);
+        });
+        w.typed(self.providers.as_deref(), |w, info| {
+            info.write_squashed(w, &mut application);
+        });
+        w.absent(); // instrumentation
+        w.typed(self.permissions.as_deref(), |w, info| {
+            info.item.write(w);
+            w.int(info.protection_level);
+            w.int(info.flags);
+            // Group, background permission, description, request detail.
+            w.s8(None);
+            w.s8(None);
+            w.int(0);
+            w.int(0);
+            // A null CharSequence and no known certificates.
+            w.int(1);
+            w.s8(None);
+            w.int(0);
+        });
         w.s8_array(self.requested_permissions.as_deref());
         w.int_array(self.requested_permissions_flags.as_deref());
-        for _ in 0..5 {
+        let signature = self.signature.as_ref().map(std::slice::from_ref);
+        w.typed(signature, |w, certificate| w.byte_array(certificate));
+        for _ in 0..4 {
             w.absent();
         }
         w.int(self.install_location);
@@ -792,7 +863,19 @@ impl PackageInfo {
         w.flag(self.overlay_is_static);
         w.int(self.compile_sdk_version);
         w.s8(self.compile_sdk_version_codename.as_deref());
-        w.int(0); // no signingInfo
+        match &self.signing {
+            Some(signing) => {
+                w.int(1);
+                w.int(0); // not SigningDetails.UNKNOWN
+                w.int(1);
+                w.int(1);
+                w.byte_array(&signing.certificate);
+                w.int(signing.scheme);
+                w.absent(); // public keys, which r1 serializes in Java
+                w.absent(); // no earlier certificates
+            }
+            None => w.int(0),
+        }
         w.flag(self.is_apex);
         w.flag(self.is_active_apex);
         w.long(self.archive_time_millis);
@@ -858,10 +941,6 @@ impl ComponentInfo {
             exported: r.flag()?,
             direct_boot_aware: r.flag()?,
         })
-    }
-
-    fn write(&self, w: &mut Out<'_>) {
-        self.write_squashed(w, &mut None);
     }
 
     /// `Parcel.maybeWriteSquashed` between `allowSquashing` and its restore:
@@ -970,7 +1049,11 @@ impl ActivityInfo {
     }
 
     fn write(&self, w: &mut Out<'_>) {
-        self.component.write(w);
+        self.write_squashed(w, &mut None);
+    }
+
+    fn write_squashed(&self, w: &mut Out<'_>, first: &mut Option<usize>) {
+        self.component.write_squashed(w, first);
         w.int(self.theme);
         w.int(self.launch_mode);
         w.int(self.document_launch_mode);
@@ -1041,7 +1124,11 @@ impl ServiceInfo {
     }
 
     fn write(&self, w: &mut Out<'_>) {
-        self.component.write(w);
+        self.write_squashed(w, &mut None);
+    }
+
+    fn write_squashed(&self, w: &mut Out<'_>, first: &mut Option<usize>) {
+        self.component.write_squashed(w, first);
         w.s8(self.permission.as_deref());
         w.int(self.flags);
         w.int(self.foreground_service_type);

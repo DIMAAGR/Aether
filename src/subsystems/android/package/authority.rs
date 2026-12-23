@@ -30,7 +30,29 @@ use crate::subsystems::android::binder::{
 use std::io;
 
 pub(crate) const DESCRIPTOR: &str = "android.content.pm.IPackageManager";
+const IS_PACKAGE_AVAILABLE: u32 = 2;
 const GET_PACKAGE_INFO: u32 = 3;
+const GET_PACKAGE_UID: u32 = 5;
+const GET_TARGET_SDK_VERSION: u32 = 10;
+const GET_RECEIVER_INFO: u32 = 13;
+const GET_INSTALLER_PACKAGE_NAME: u32 = 53;
+const GET_INSTALL_SOURCE_INFO: u32 = 54;
+const GET_APPLICATION_ENABLED_SETTING: u32 = 90;
+const IS_INSTANT_APP: u32 = 150;
+const CAN_REQUEST_PACKAGE_INSTALLS: u32 = 160;
+/// Asking whether an app may install others needs this in its manifest.
+const REQUEST_INSTALL_PACKAGES: &str = "android.permission.REQUEST_INSTALL_PACKAGES";
+/// The codes `named` answers.
+const NAMED: [u32; 8] = [
+    CAN_REQUEST_PACKAGE_INSTALLS,
+    IS_PACKAGE_AVAILABLE,
+    GET_PACKAGE_UID,
+    GET_TARGET_SDK_VERSION,
+    GET_INSTALLER_PACKAGE_NAME,
+    GET_INSTALL_SOURCE_INFO,
+    GET_APPLICATION_ENABLED_SETTING,
+    IS_INSTANT_APP,
+];
 const GET_APPLICATION_INFO: u32 = 9;
 const GET_ACTIVITY_INFO: u32 = 11;
 const GET_SERVICE_INFO: u32 = 14;
@@ -49,7 +71,8 @@ const GET_SDK_SANDBOX_PACKAGE_NAME: u32 = 145;
 const QUERY_PROPERTY: u32 = 209;
 const PING: u32 = 0x5f50_4e47;
 const INTERFACE: u32 = 0x5f4e_5446;
-const ANSWERED: [u32; 17] = [
+const ANSWERED: [u32; 18] = [
+    GET_RECEIVER_INFO,
     RESOLVE_CONTENT_PROVIDER,
     SET_COMPONENT_ENABLED_SETTING,
     GET_COMPONENT_ENABLED_SETTING,
@@ -108,6 +131,8 @@ pub(crate) struct Installed {
     pub(crate) manifest: Manifest,
     pub(crate) state: PackageState,
     pub(crate) libraries: Option<AbsentOptionalLibraries>,
+    /// `None` for a signature outside the profile, which is then refused.
+    pub(crate) signing: Option<parcel_info::SigningInfo>,
 }
 
 impl Installed {
@@ -162,6 +187,8 @@ pub(crate) struct PackageAuthority {
     pub(crate) low_ram: bool,
     pub(crate) single_app_image: bool,
     pub(crate) packages: Vec<Installed>,
+    /// The permissions the package asks for, kept by the owner of the state.
+    pub(crate) requested: Vec<(String, i32)>,
     pub(crate) features: FeatureTable,
     /// The fixed product resolves the SDK service and property names together.
     pub(crate) system: fn() -> Option<SystemPackages>,
@@ -273,7 +300,7 @@ impl PackageAuthority {
         };
         let mut found = Vec::new();
         for class in classes {
-            found.extend(app_info::receiver_info(manifest, app.clone(), &class)?);
+            found.extend(app_info::receiver_info(manifest, app.clone(), &class, 0)?);
         }
         Ok(found)
     }
@@ -393,10 +420,87 @@ impl PackageAuthority {
             .ok_or_else(|| unanswered(format!("package {name} for uid {uid}")))
     }
 
+    /// An ordinary package that is not in the image, asked by its one app.
+    fn absent(&self, uid: u32, name: &str) -> bool {
+        let [app] = self.packages.as_slice() else {
+            return false;
+        };
+        self.single_app_image
+            && app.state.app_id as u32 == uid
+            && name != app.manifest.package
+            && super::manifest::is_package_name(name)
+            && !SYSTEM_PACKAGE_NAMES.contains(&name)
+            && (self.system)().is_some()
+    }
+
+    /// Short questions about a package by name. Only the caller's own has
+    /// an answer besides its absence.
+    fn named(&self, call: &Call<'_>, request: &mut Reader<'_>) -> Result<Vec<u8>, Refusal> {
+        let name = (request.nullable_string().map_err(malformed)?)
+            .ok_or_else(|| unanswered("a null package name"))?;
+        let flags = match call.code {
+            GET_PACKAGE_UID => request.i64().map_err(malformed)?,
+            _ => 0,
+        };
+        // These two take no user.
+        let user = match call.code {
+            GET_TARGET_SDK_VERSION | GET_INSTALLER_PACKAGE_NAME => 0,
+            _ => request.i32().map_err(malformed)?,
+        };
+        finish(request)?;
+        if user != 0 || flags & !app_info::ANSWERED_FLAGS != 0 {
+            return Err(unanswered(format!("user {user} or flags {flags:#x}")));
+        }
+        let mut reply = Writer::default();
+        reply.i32(0);
+        if self.absent(call.uid, &name) {
+            let illegal =
+                || Refusal::Exception(EX_ILLEGAL_ARGUMENT, format!("Unknown package: {name}"));
+            match call.code {
+                GET_PACKAGE_UID | GET_TARGET_SDK_VERSION => reply.i32(-1),
+                GET_INSTALLER_PACKAGE_NAME | GET_APPLICATION_ENABLED_SETTING => {
+                    return Err(illegal());
+                }
+                CAN_REQUEST_PACKAGE_INSTALLS => {
+                    return Err(Refusal::Exception(EX_SECURITY, "another package".into()));
+                }
+                // Not available, not instant, or a null object.
+                _ => reply.i32(0),
+            };
+            return Ok(reply.bytes);
+        }
+        let package = self.own(call.uid, &name)?;
+        match call.code {
+            GET_PACKAGE_UID => reply.i32(package.state.app_id),
+            GET_TARGET_SDK_VERSION => {
+                let sdk = app_info::target_sdk(&package.manifest);
+                reply.i32(sdk.map_err(|error| unanswered(error.to_string()))?)
+            }
+            IS_PACKAGE_AVAILABLE => reply.i32(1),
+            CAN_REQUEST_PACKAGE_INSTALLS
+                if !(self.requested.iter()).any(|(name, _)| name == REQUEST_INSTALL_PACKAGES) =>
+            {
+                let reason = format!("Need to declare {REQUEST_INSTALL_PACKAGES} to call this api");
+                return Err(Refusal::Exception(EX_SECURITY, reason));
+            }
+            // The user opened the APK. No other app installed it.
+            GET_INSTALLER_PACKAGE_NAME => reply.i32(-1),
+            // Initiating package and its signature, originating, installing
+            // and update owner packages, PACKAGE_SOURCE_UNSPECIFIED.
+            GET_INSTALL_SOURCE_INFO => (reply.i32(1).i32(-1).i32(-1).i32(-1).i32(-1))
+                .i32(-1)
+                .i32(0),
+            // COMPONENT_ENABLED_STATE_DEFAULT, not an instant app, and the
+            // user never allowed it to install others.
+            _ => reply.i32(0),
+        };
+        Ok(reply.bytes)
+    }
+
     fn info(&self, call: &Call<'_>, request: &mut Reader<'_>) -> Result<Vec<u8>, Refusal> {
         let component = matches!(
             call.code,
-            GET_ACTIVITY_INFO | GET_SERVICE_INFO | GET_PROVIDER_INFO
+            GET_ACTIVITY_INFO | GET_RECEIVER_INFO | GET_SERVICE_INFO | GET_PROVIDER_INFO
         );
         if component && request.i32().map_err(malformed)? != 1 {
             return Err(Refusal::Exception(
@@ -419,15 +523,9 @@ impl PackageAuthority {
         // ComputerEngine.getPackageInfoInternalBody returns null for an
         // absent ordinary APK. Never infer absence from an ownership denial.
         if call.code == GET_PACKAGE_INFO
-            && self.single_app_image
-            && let [app] = self.packages.as_slice()
-            && app.state.app_id as u32 == call.uid
-            && name != app.manifest.package
-            && flags & !app_info::ANSWERED_FLAGS == 0
+            && flags & !(app_info::ANSWERED_FLAGS | app_info::PARTS) == 0
             && flags & 0x2000 == 0 // MATCH_UNINSTALLED_PACKAGES needs historical state
-            && super::manifest::is_package_name(&name)
-            && !SYSTEM_PACKAGE_NAMES.contains(&name.as_str())
-            && (self.system)().is_some()
+            && self.absent(call.uid, &name)
         {
             return Ok(parcel_info::package_reply(None));
         }
@@ -461,7 +559,17 @@ impl PackageAuthority {
         let refused = |error: io::Error| unanswered(error.to_string());
         let now = (self.uptime_millis)().map_err(refused)?;
         if call.code == GET_PACKAGE_INFO {
-            let info = package.package_info(flags, now).map_err(refused)?;
+            let mut info =
+                (package.package_info(flags & !app_info::PARTS, now)).map_err(refused)?;
+            app_info::complete(
+                &mut info,
+                &package.manifest,
+                package.signing.as_ref(),
+                &self.requested,
+                self.low_ram,
+                flags,
+            )
+            .map_err(refused)?;
             return Ok(parcel_info::package_reply(Some(&info)));
         }
         let app_flags = if call.code == GET_PROVIDER_INFO {
@@ -475,7 +583,17 @@ impl PackageAuthority {
         };
         let mut reply = Writer::default();
         reply.i32(0);
-        if call.code == GET_PROVIDER_INFO {
+        if call.code == GET_RECEIVER_INFO {
+            if package.manifest.declared.private_receivers.len() != package.manifest.receivers {
+                return Err(unanswered("incomplete receiver inventory"));
+            }
+            let receiver =
+                app_info::receiver_info(&package.manifest, info, &class, flags).map_err(refused)?;
+            reply.i32(i32::from(receiver.is_some()));
+            if let Some(receiver) = receiver {
+                receiver.write_to(&mut reply);
+            }
+        } else if call.code == GET_PROVIDER_INFO {
             let provider =
                 app_info::provider_info(&package.manifest, info, &class, flags).map_err(refused)?;
             reply.i32(i32::from(provider.is_some()));
@@ -718,10 +836,11 @@ impl PackageAuthority {
         let mut reply = Writer::default();
         reply.i32(0);
         match call.code {
-            GET_PACKAGE_INFO | GET_APPLICATION_INFO | GET_ACTIVITY_INFO | GET_SERVICE_INFO
-            | GET_PROVIDER_INFO => {
+            GET_PACKAGE_INFO | GET_APPLICATION_INFO | GET_ACTIVITY_INFO | GET_RECEIVER_INFO
+            | GET_SERVICE_INFO | GET_PROVIDER_INFO => {
                 return self.info(call, &mut request);
             }
+            code if NAMED.contains(&code) => return self.named(call, &mut request),
             RESOLVE_CONTENT_PROVIDER => {
                 self.own_provider(call, &mut request, &mut reply)?;
             }
@@ -899,7 +1018,11 @@ impl Service for PackageAuthority {
     }
 
     fn reply_flags(&self, node: u64, code: u32) -> u32 {
-        if node == NODE && (ANSWERED.contains(&code) || matches!(code, PING | INTERFACE)) {
+        if node == NODE
+            && (ANSWERED.contains(&code)
+                || NAMED.contains(&code)
+                || matches!(code, PING | INTERFACE))
+        {
             0
         } else {
             STATUS_CODE
@@ -989,9 +1112,11 @@ mod tests {
         PackageAuthority {
             low_ram: false,
             single_app_image: false,
+            requested: Vec::new(),
             packages: vec![Installed {
                 manifest,
                 libraries: None,
+                signing: None,
                 state: PackageState {
                     code_path: app_info::code_path("dev.aether.probes.counter", &first, &second),
                     app_id: UID as i32,
@@ -1098,6 +1223,7 @@ mod tests {
                     *code,
                     NOTIFY_DEX_LOAD
                         | GET_ACTIVITY_INFO
+                        | GET_RECEIVER_INFO
                         | GET_SERVICE_INFO
                         | GET_PROVIDER_INFO
                         | RESOLVE_CONTENT_PROVIDER
@@ -1167,7 +1293,7 @@ mod tests {
             for (uid, bytes) in [
                 (UID + 1, own.clone()),
                 (UID, request("com.android.settings", 0)),
-                (UID, request(&package, 1)),
+                (UID, request(&package, 0x100)),
             ] {
                 assert_eq!(
                     exception(&owner.answer(&call(code, uid, &bytes)).bytes),
@@ -1911,12 +2037,12 @@ mod tests {
         uid.interface(DESCRIPTOR).i32(1000);
         let reply = authority.answer(&call(GET_PACKAGES_FOR_UID, UID, &uid.bytes));
         assert_eq!(exception(&reply.bytes), EX_UNSUPPORTED_OPERATION);
-        // Request flags that ask for components.
+        // GET_GIDS, a part this module does not model.
         let mut activities = Writer::default();
         activities
             .interface(DESCRIPTOR)
             .string("dev.aether.probes.counter")
-            .i64(1)
+            .i64(0x100)
             .i32(0);
         let reply = authority.answer(&call(GET_PACKAGE_INFO, UID, &activities.bytes));
         assert_eq!(exception(&reply.bytes), EX_UNSUPPORTED_OPERATION);
@@ -1947,5 +2073,106 @@ mod tests {
         authority.packages[0].manifest.declared.component_properties = true;
         let reply = authority.answer(&call(QUERY_PROPERTY, UID, &property));
         assert_eq!(exception(&reply.bytes), EX_UNSUPPORTED_OPERATION);
+    }
+
+    #[test]
+    fn a_package_describes_itself_and_no_other() {
+        let mut owner = authority(Default::default());
+        owner.single_app_image = true;
+        let package = owner.packages[0].manifest.package.clone();
+        let ask = |owner: &mut PackageAuthority, code, name: &str, flags: Option<i64>| {
+            let mut w = Writer::default();
+            w.interface(DESCRIPTOR).string(name);
+            if let Some(flags) = flags {
+                w.i64(flags);
+            }
+            if !matches!(code, GET_TARGET_SDK_VERSION | GET_INSTALLER_PACKAGE_NAME) {
+                w.i32(0);
+            }
+            owner.answer(&call(code, UID, &w.bytes)).bytes.clone()
+        };
+        let words = |bytes: &[u8]| -> Vec<i32> {
+            let words = bytes.chunks_exact(4);
+            words
+                .map(|w| i32::from_le_bytes(w.try_into().unwrap()))
+                .collect()
+        };
+        for (code, flags, own, other) in [
+            (IS_PACKAGE_AVAILABLE, None, vec![0, 1], Some(vec![0, 0])),
+            (
+                GET_PACKAGE_UID,
+                Some(0),
+                vec![0, UID as i32],
+                Some(vec![0, -1]),
+            ),
+            (GET_INSTALLER_PACKAGE_NAME, None, vec![0, -1], None),
+            (
+                GET_INSTALL_SOURCE_INFO,
+                None,
+                vec![0, 1, -1, -1, -1, -1, -1, 0],
+                Some(vec![0, 0]),
+            ),
+            (GET_APPLICATION_ENABLED_SETTING, None, vec![0, 0], None),
+            (IS_INSTANT_APP, None, vec![0, 0], Some(vec![0, 0])),
+        ] {
+            assert_eq!(
+                words(&ask(&mut owner, code, &package, flags)),
+                own,
+                "{code}"
+            );
+            let reply = words(&ask(&mut owner, code, "no.such.app", flags));
+            match other {
+                Some(other) => assert_eq!(reply, other, "{code}"),
+                None => assert_eq!(reply[0], EX_ILLEGAL_ARGUMENT, "{code}"),
+            }
+            let system = words(&ask(&mut owner, code, SYSTEM_PACKAGE_NAMES[0], flags));
+            assert_eq!(system[0], EX_UNSUPPORTED_OPERATION, "{code}");
+        }
+
+        let install = CAN_REQUEST_PACKAGE_INSTALLS;
+        assert_eq!(
+            words(&ask(&mut owner, install, &package, None))[0],
+            EX_SECURITY
+        );
+        assert_eq!(
+            words(&ask(&mut owner, install, "no.such.app", None))[0],
+            EX_SECURITY
+        );
+        owner.requested = vec![(REQUEST_INSTALL_PACKAGES.into(), 1)];
+        assert_eq!(words(&ask(&mut owner, install, &package, None)), [0, 0]);
+
+        // The parts follow the plain answer, and only when asked for.
+        let full = app_info::PARTS;
+        let refused = ask(&mut owner, GET_PACKAGE_INFO, &package, Some(full));
+        assert_eq!(
+            words(&refused)[0],
+            EX_UNSUPPORTED_OPERATION,
+            "no signature was read"
+        );
+        owner.packages[0].signing = Some(parcel_info::SigningInfo {
+            scheme: 3,
+            certificate: vec![7; 5],
+        });
+        owner.requested = vec![("dev.app.ONE".into(), 1), ("dev.app.TWO".into(), 3)];
+        let plain = ask(&mut owner, GET_PACKAGE_INFO, &package, Some(0));
+        let info = parcel_info::read_package_reply(&plain).unwrap().unwrap();
+        assert_eq!(info.requested_permissions, None);
+        let permissions = ask(&mut owner, GET_PACKAGE_INFO, &package, Some(0x1000));
+        let info = parcel_info::read_package_reply(&permissions)
+            .unwrap()
+            .unwrap();
+        assert_eq!(info.requested_permissions_flags, Some(vec![1, 3]));
+        let complete = ask(&mut owner, GET_PACKAGE_INFO, &package, Some(full));
+        assert_eq!(words(&complete)[..2], [0, 1]);
+        // The certificate is there twice, once for each way to ask for it.
+        let certificate = [5, 0, 0, 0, 7, 7, 7, 7, 7, 0, 0, 0];
+        let found = complete.windows(12).filter(|w| *w == certificate).count();
+        assert_eq!(found, 2);
+        // The application is not repeated in the activity.
+        assert!(complete.len() < plain.len() * 2);
+        let gids = ask(&mut owner, GET_PACKAGE_INFO, &package, Some(0x100));
+        assert_eq!(words(&gids)[0], EX_UNSUPPORTED_OPERATION);
+        let absent = ask(&mut owner, GET_PACKAGE_INFO, "no.such.app", Some(full));
+        assert_eq!(words(&absent), [0, 0]);
     }
 }

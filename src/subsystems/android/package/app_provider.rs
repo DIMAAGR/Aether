@@ -24,6 +24,16 @@ pub(crate) fn provider_info(
     }
 }
 
+/// Every declared provider class, in manifest order.
+pub(super) fn provider_classes(manifest: &Manifest) -> io::Result<Vec<String>> {
+    declarations(manifest)?
+        .iter()
+        .map(|declaration| {
+            declared_name(manifest, declaration).ok_or_else(|| invalid("provider name"))
+        })
+        .collect()
+}
+
 /// The class of the provider that declares `authority`.
 pub(crate) fn provider_class(manifest: &Manifest, authority: &str) -> io::Result<Option<String>> {
     for declaration in declarations(manifest)? {

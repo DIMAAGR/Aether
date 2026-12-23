@@ -32,11 +32,20 @@ fn declared<'a>(
     Ok(found)
 }
 
-/// An enabled receiver of the package, for user 0, which is unlocked.
+/// `PackageUserStateUtils.isMatch` for user 0, which is unlocked.
+fn matches(enabled: bool, direct_boot_aware: bool, flags: i64) -> bool {
+    let boot = flags & (MATCH_DIRECT_BOOT_UNAWARE | MATCH_DIRECT_BOOT_AWARE);
+    (enabled || flags & MATCH_DISABLED_COMPONENTS != 0)
+        && (boot != MATCH_DIRECT_BOOT_AWARE || direct_boot_aware)
+        && (boot != MATCH_DIRECT_BOOT_UNAWARE || !direct_boot_aware)
+}
+
+/// A receiver of the package. `None` when it does not match `flags`.
 pub(crate) fn receiver_info(
     manifest: &Manifest,
     app: ApplicationInfo,
     class: &str,
+    flags: i64,
 ) -> io::Result<Option<ActivityInfo>> {
     let list = &manifest.declared.private_receivers;
     let Some((declaration, receiver)) = declared(manifest, "receiver", list, class)? else {
@@ -56,7 +65,9 @@ pub(crate) fn receiver_info(
         ],
     )?;
     let enabled = receiver.bool(true, ENABLED)?;
-    if !app.enabled || !manifest.component_enabled(class, enabled) {
+    let direct_boot_aware = receiver.bool(false, DIRECT_BOOT_AWARE)?;
+    let active = app.enabled && manifest.component_enabled(class, enabled);
+    if !matches(active, direct_boot_aware, flags) {
         return Ok(None);
     }
     let (label_res, non_localized_label) = label(&receiver)?;
@@ -72,13 +83,17 @@ pub(crate) fn receiver_info(
                 label_res,
                 non_localized_label,
                 show_user_icon: USER_NULL,
+                metadata: (flags & GET_META_DATA != 0)
+                    .then(|| app_metadata::bundle(&declaration.metadata))
+                    .transpose()?
+                    .flatten(),
                 ..Default::default()
             },
             process_name: app.process_name.clone(),
             attribution_tags: Some(Vec::new()),
             enabled,
             exported: receiver.bool(!declaration.filters.is_empty(), EXPORTED)?,
-            direct_boot_aware: receiver.bool(false, DIRECT_BOOT_AWARE)?,
+            direct_boot_aware,
             application: app,
             ..Default::default()
         },
@@ -119,13 +134,8 @@ pub(crate) fn service_info(
     )?;
     let enabled = service.bool(true, ENABLED)?;
     let direct_boot_aware = service.bool(false, DIRECT_BOOT_AWARE)?;
-    // PackageStateUtils.isMatch for user 0, which is unlocked.
-    let boot = flags & (MATCH_DIRECT_BOOT_UNAWARE | MATCH_DIRECT_BOOT_AWARE);
-    if !(app.enabled && manifest.component_enabled(class, enabled))
-        && flags & MATCH_DISABLED_COMPONENTS == 0
-        || boot == MATCH_DIRECT_BOOT_AWARE && !direct_boot_aware
-        || boot == MATCH_DIRECT_BOOT_UNAWARE && direct_boot_aware
-    {
+    let active = app.enabled && manifest.component_enabled(class, enabled);
+    if !matches(active, direct_boot_aware, flags) {
         return Ok(None);
     }
     let (label_res, non_localized_label) = label(&service)?;

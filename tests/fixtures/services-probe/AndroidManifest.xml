@@ -1,5 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.example.services">
+    <!-- What the package says about itself. No other line depends on these. -->
+    <permission android:name="org.example.services.OWN" android:protectionLevel="signature" />
+    <uses-permission android:name="org.example.services.OWN" />
+    <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
+    <uses-permission android:name="android.permission.BODY_SENSORS" />
+    <uses-permission android:name="org.example.services.UNKNOWN" />
     <application android:name=".ServicesProbe" android:label="Services Probe"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <activity android:name=".ServicesActivity" android:exported="true">
@@ -8,5 +14,21 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- Declared to be listed. None of these classes exists. -->
+        <activity android:name=".NoActivity" android:launchMode="singleInstance"
+            android:taskAffinity=".NoActivity" android:exported="false" />
+        <service android:name=".NoService" android:exported="false">
+            <meta-data android:name="key" android:value="value" />
+        </service>
+        <service android:name=".NoServiceNow" android:enabled="false" android:exported="false" />
+        <receiver android:name=".NoReceiver" android:exported="true"
+            android:permission="org.example.services.OWN">
+            <intent-filter>
+                <action android:name="org.example.services.NOTHING" />
+            </intent-filter>
+        </receiver>
+        <receiver android:name=".NoReceiverNow" android:enabled="false" android:exported="false" />
+        <provider android:name=".NoProvider" android:authorities="org.example.services.none"
+            android:enabled="false" android:exported="false" />
     </application>
 </manifest>

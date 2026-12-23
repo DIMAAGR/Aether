@@ -646,7 +646,8 @@ impl<A: App> ActivityAuthority<'_, A> {
         if info.launch_mode != 0 && self.stack().any(|live| live == class) {
             return Err(unanswered("private Activity already in the task"));
         }
-        if info.launch_mode == 2 {
+        // The session has one task, so singleInstance shares it too.
+        if matches!(info.launch_mode, 2 | 3) {
             if wanted.is_some() {
                 return Err(unanswered("result from a new task"));
             }

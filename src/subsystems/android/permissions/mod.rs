@@ -42,6 +42,11 @@ const ROOT_UID: u32 = 0;
 const SYSTEM_UID: u32 = 1000;
 /// `Build.VERSION_CODES.M`, where runtime permissions start.
 const M: i32 = 23;
+// PackageInfo.REQUESTED_PERMISSION_*
+const REQUESTED_REQUIRED: i32 = 1;
+const REQUESTED_GRANTED: i32 = 2;
+const REQUESTED_IMPLICIT: i32 = 4;
+const NEVER_FOR_LOCATION: i32 = 0x1_0000;
 
 /// `PermissionManagerServiceImpl.FULLER_PERMISSION_MAP`.
 const FULLER: [(&str, &str); 2] = [
@@ -67,6 +72,9 @@ fn isolated(app_id: u32) -> bool {
 #[derive(Default)]
 struct AppState {
     package: String,
+    /// Every request in the manifest, known or not, with its fixed
+    /// `PackageInfo.requestedPermissionsFlags`.
+    requested: Vec<(String, i32)>,
     granted: BTreeSet<String>,
     /// Requested runtime permissions. The ones the user allowed are also in
     /// `granted`.
@@ -159,6 +167,13 @@ impl Permissions {
             ..AppState::default()
         };
         for request in requested {
+            let implicit = if request.implicit {
+                REQUESTED_IMPLICIT
+            } else {
+                0
+            };
+            let flags = REQUESTED_REQUIRED | implicit | request.flags & NEVER_FOR_LOCATION;
+            state.requested.push((request.name.clone(), flags));
             // An unknown permission is skipped, as r1 does.
             let Some(definition) = self
                 .registry
@@ -209,6 +224,20 @@ impl Permissions {
         self.register(definitions);
         self.apps.insert(app_id, state);
         Ok(())
+    }
+
+    /// `requestedPermissions` and their flags, as they stand now.
+    pub(crate) fn requested(&self, app_id: u32) -> Vec<(String, i32)> {
+        let Some(app) = self.apps.get(&app_id) else {
+            return Vec::new();
+        };
+        let mut requested = app.requested.clone();
+        for (name, flags) in &mut requested {
+            if app.granted.contains(name) {
+                *flags |= REQUESTED_GRANTED;
+            }
+        }
+        requested
     }
 
     pub(crate) fn installed_for(&self, uid: u32, package: &str) -> bool {

@@ -482,3 +482,30 @@ fn all_files_wait_for_the_next_session() {
         assert!(permissions.plan(APP, &[FILES.into()]).0.is_empty());
     }
 }
+
+#[test]
+fn a_package_sees_its_requests_as_they_stand_now() {
+    let mut permissions = platform();
+    let location = "android.permission.ACCESS_FINE_LOCATION";
+    let uses = ["dev.app.OWN", location, "unknown.PERMISSION"];
+    let manifest = test_manifest("dev.app", 35, &uses, &[("dev.app.OWN", 2)]);
+    permissions
+        .install(10010, &manifest, None, || Ok(vec![]))
+        .unwrap();
+    let flags = |permissions: &Permissions| {
+        let requested = permissions.requested(10010);
+        assert!(requested.iter().map(|(name, _)| name).eq(uses.iter()));
+        requested
+            .into_iter()
+            .map(|(_, flags)| flags)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(flags(&permissions), [3, 1, 1]);
+    let prompt = requests::Prompt {
+        permissions: vec![location.into()],
+        purpose: String::new(),
+    };
+    permissions.answer(10010, &prompt, true);
+    assert_eq!(flags(&permissions), [3, 3, 1]);
+    assert!(permissions.requested(10011).is_empty());
+}

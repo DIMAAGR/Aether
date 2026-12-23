@@ -6,6 +6,7 @@ use crate::{
         admission::AdmittedApp,
         package::{
             DEVICE_SDK, MAX_APK_SIZE,
+            parcel_info::SigningInfo,
             signature::{Scheme, VerifiedSignature},
         },
     },
@@ -32,6 +33,15 @@ pub(super) fn admitted(apk: &[u8], app: AdmittedApp) -> io::Result<Signing<'_>> 
         return Err(PermissionDenied.into());
     }
     Ok(signing)
+}
+
+/// The certificate `PackageInfo` shows, of an APK that admission pinned.
+pub(crate) fn signing_info(apk: &[u8], app: AdmittedApp) -> io::Result<SigningInfo> {
+    let signing = admitted(apk, app)?;
+    Ok(SigningInfo {
+        scheme: signing.scheme,
+        certificate: signing.certificate.to_vec(),
+    })
 }
 
 /// The Settings serializer supports only one current certificate, without
