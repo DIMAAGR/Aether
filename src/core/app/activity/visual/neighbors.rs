@@ -8,7 +8,7 @@
 use super::*;
 use crate::admission_check;
 use crate::android::{
-    activity::authority::{ARRIVED, LINK, Others},
+    activity::authority::{ARRIVED, FAILED, LINK, OtherProvider, Others},
     binder::{
         Arrival, Domain, FixturePrincipal, PeerIdentity,
         bridge::{self, Bridge},
@@ -35,6 +35,8 @@ const FIRST_UID: u32 = 10_100;
 const UIDS: u32 = 9_900;
 /// How long the caller looks for a session that is opening. The authority
 /// asks again after 60 seconds.
+/// How many times it may end before it answers.
+const OPENINGS: u32 = 2;
 const OPENING: Duration = Duration::from_secs(55);
 const POLL: Duration = Duration::from_millis(50);
 /// The other session attends this call.
@@ -55,6 +57,9 @@ struct Known {
 #[derive(Default)]
 struct State {
     known: BTreeMap<String, Option<Arc<Known>>>,
+    /// The manifests of the apps this one could see, read once and only to
+    /// choose which one to verify.
+    listed: Option<Vec<package::Manifest>>,
     /// The way into the domain of this session, until it ends.
     arrivals: Option<Sender<Arrival>>,
     /// The channel of each participant that is another app.
@@ -204,7 +209,7 @@ impl Shared {
         let directory =
             package_cache::directory(&runtime(&other.package)?.ok_or(io::ErrorKind::NotFound)?)?;
         let limit = Instant::now() + OPENING;
-        let mut child = None;
+        let (mut child, mut ended) = (None, 0);
         let streams = loop {
             if self.state().arrivals.is_none() {
                 return Ok(());
@@ -228,6 +233,10 @@ impl Shared {
                 && session.try_wait()?.is_some()
             {
                 child = None;
+                ended += 1;
+                if ended == OPENINGS {
+                    return Err(unavailable("it ends while it opens"));
+                }
                 // Never faster than an app can open and end.
                 std::thread::sleep(Duration::from_secs(1));
             }
@@ -380,7 +389,99 @@ impl Neighbors {
     }
 }
 
+impl Shared {
+    /// The app that may declare this authority, still to be verified.
+    fn owner_of(&self, authority: &str) -> io::Result<Option<String>> {
+        let own = self.own()?;
+        let mut state = self.state();
+        if state.listed.is_none() {
+            let names = match package::in_sight(&own.manifest)? {
+                Some(names) => names.to_vec(),
+                None => (container::container_states()?.into_iter())
+                    .map(|(name, _)| name)
+                    .collect(),
+            };
+            let listed = (names.into_iter().filter(|name| *name != own.package))
+                .filter_map(|name| {
+                    let read = container::base_file(&name)
+                        .and_then(|file| package::unverified_manifest(&file));
+                    match read {
+                        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+                        Err(error) => {
+                            eprintln!("neighbors: {name}: {error}");
+                            None
+                        }
+                        Ok(manifest) => Some(manifest),
+                    }
+                })
+                .collect();
+            state.listed = Some(listed);
+        }
+        for manifest in state.listed.iter().flatten() {
+            if app_info::provider_class(manifest, authority)?.is_some() {
+                return Ok(Some(manifest.package.clone()));
+            }
+        }
+        Ok(None)
+    }
+}
+
 impl Others for Neighbors {
+    fn provider(
+        &mut self,
+        authority: &str,
+        platform: &dyn Fn(&str) -> bool,
+    ) -> io::Result<Option<OtherProvider>> {
+        let Some(package) = self.shared.owner_of(authority)? else {
+            return Ok(None);
+        };
+        let Some(other) = self.visible(&package)? else {
+            return Ok(None);
+        };
+        let Some(info) = app_info::offered_provider(&other.manifest, other.uid, authority)? else {
+            return Ok(None);
+        };
+        let own = self.shared.own()?;
+        let admits = |permission: Option<&String>| match permission {
+            None => io::Result::Ok(true),
+            Some(name) => Ok(platform(name) || granted_by(&own, &other, name)?),
+        };
+        let class = info.component.item.name.as_deref().unwrap_or_default();
+        let refusal = if !info.component.exported {
+            Some(format!("{class} is not exported from UID {}", other.uid))
+        } else {
+            let paths = (info.path_permissions.iter().flatten())
+                .flat_map(|path| [path.read.as_ref(), path.write.as_ref()])
+                .flatten()
+                .map(Some);
+            let mut entries = [
+                info.read_permission.as_ref(),
+                info.write_permission.as_ref(),
+            ]
+            .into_iter()
+            .chain(paths);
+            let open =
+                entries.try_fold(false, |open, name| io::Result::Ok(open || admits(name)?))?;
+            (!open).then(|| {
+                let name = |name: &Option<String>| name.clone().unwrap_or_default();
+                let (read, write) = (name(&info.read_permission), name(&info.write_permission));
+                format!("{class} requires {read} or {write}")
+            })
+        };
+        Ok(Some(OtherProvider {
+            package,
+            uid: other.uid,
+            info,
+            refusal,
+        }))
+    }
+
+    fn package(&self, uid: u32) -> Option<String> {
+        (self.shared.state().known.values().flatten())
+            .find(|other| other.uid == uid && other.package != self.shared.own.package())
+            .map(|other| other.package.clone())
+    }
+
     fn uid(&mut self, package: &str) -> io::Result<Option<u32>> {
         Ok(self.visible(package)?.map(|other| other.uid))
     }
@@ -426,8 +527,16 @@ impl Others for Neighbors {
         std::thread::Builder::new()
             .name("neighbor".into())
             .spawn(move || {
-                if let Err(error) = shared.call(&other) {
-                    eprintln!("neighbors: {}: {error}", other.package);
+                let Err(error) = shared.call(&other) else {
+                    return;
+                };
+                eprintln!("neighbors: {}: {error}", other.package);
+                // Who waits for it learns now, not when the wait is over.
+                if let Ok((entry, domain, activity)) = shared.enter(&other) {
+                    if let Err(error) = bridge::offer(&domain, activity, LINK, FAILED) {
+                        eprintln!("neighbors: {}: {error}", other.package);
+                    }
+                    shared.leave(entry);
                 }
             })?;
         Ok(())

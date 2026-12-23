@@ -100,6 +100,23 @@ pub(crate) mod tests {
     use crate::shared::algorithms::checksum::crc32;
     use crate::shared::codecs::binary::little_endian::u32_at;
 
+    #[test]
+    fn one_entry_is_read_from_a_file_alone() {
+        let path = std::env::temp_dir().join(format!("aether-peek-{}", std::process::id()));
+        let mut zip = build(&[("a", b"first", false), ("b", &[7; 5000], true)]);
+        std::fs::write(&path, &zip).unwrap();
+        let peek =
+            |name, limit| ZipArchive::peek(&std::fs::File::open(&path).unwrap(), name, limit);
+        assert_eq!(peek("a", 9000).unwrap().unwrap(), b"first");
+        assert_eq!(peek("b", 9000).unwrap().unwrap(), [7; 5000]);
+        assert!(peek("c", 9000).unwrap().is_none() && peek("b", 100).is_err());
+        let last = zip.len() - 1;
+        zip.truncate(last);
+        std::fs::write(&path, &zip).unwrap();
+        assert!(peek("a", 9000).is_err());
+        std::fs::remove_file(path).unwrap();
+    }
+
     /// Monta um ZIP com as entradas dadas; `deflate` comprime o conteúdo.
     pub(crate) fn build(entries: &[(&str, &[u8], bool)]) -> Vec<u8> {
         let mut out = Vec::new();

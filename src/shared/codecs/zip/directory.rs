@@ -71,6 +71,76 @@ impl<'a> ZipArchive<'a> {
         })
     }
 
+    /// One entry of a file, without reading the others. Nothing here proves
+    /// that the rest of the file is well formed or whose it is.
+    pub(crate) fn peek(
+        file: &std::fs::File,
+        name: &str,
+        limit: u64,
+    ) -> std::io::Result<Option<Vec<u8>>> {
+        use std::{io, os::unix::fs::FileExt};
+        let invalid = |error: ZipError| io::Error::new(io::ErrorKind::InvalidData, error.message);
+        let read = |offset: u64, size: usize| -> io::Result<Vec<u8>> {
+            let mut bytes = vec![0; size];
+            file.read_exact_at(&mut bytes, offset)?;
+            Ok(bytes)
+        };
+        let length = file.metadata()?.len();
+        let tail = length.min((EOCD_SIZE + MAX_COMMENT) as u64);
+        let tail = read(length - tail, tail as usize)?;
+        let end = find_eocd(&tail).map_err(invalid)?;
+        let (size, start) = (u32_at(&tail, end + 12), u32_at(&tail, end + 16));
+        if u64::from(start) + u64::from(size) > length {
+            return Err(invalid(truncated("diretório central fora do arquivo")));
+        }
+        let directory = read(start.into(), size as usize)?;
+        let mut at = 0;
+        while at + CENTRAL_SIZE <= directory.len() {
+            let field = |offset| u32_at(&directory, at + offset);
+            let long = |offset| usize::from(u16_at(&directory, at + offset));
+            let named = at + CENTRAL_SIZE;
+            let next = named + long(28) + long(30) + long(32);
+            if field(0) != CENTRAL_SIGNATURE || next > directory.len() {
+                break;
+            }
+            if &directory[named..named + long(28)] != name.as_bytes() {
+                at = next;
+                continue;
+            }
+            let header = u64::from(field(42));
+            let local = read(header, LOCAL_SIZE)?;
+            let method = match long(10) {
+                0 => Method::Stored,
+                8 => Method::Deflated,
+                _ => return Err(invalid(unsupported("método de compressão"))),
+            };
+            let compressed = u64::from(field(20));
+            if u32_at(&local, 0) != LOCAL_SIGNATURE || compressed > limit {
+                return Err(invalid(malformed("cabeçalho local")));
+            }
+            let data = header
+                + LOCAL_SIZE as u64
+                + u64::from(u16_at(&local, 26))
+                + u64::from(u16_at(&local, 28));
+            let bytes = read(data, compressed as usize)?;
+            let one = ZipArchive {
+                bytes: &bytes,
+                entries: vec![Entry {
+                    name: name.into(),
+                    method,
+                    compressed_size: compressed,
+                    size: field(24).into(),
+                    crc32: field(16),
+                    header_offset: 0,
+                    data_offset: 0,
+                }],
+            };
+            let content = one.read(&one.entries[0], limit).map_err(invalid)?;
+            return Ok(Some(content.into_owned()));
+        }
+        Ok(None)
+    }
+
     /// Unclaimed interval after the last payload, before the directory.
     /// May include a data descriptor. No interpretation of container metadata.
     #[cfg(feature = "keystore")]

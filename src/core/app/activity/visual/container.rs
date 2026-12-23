@@ -728,6 +728,21 @@ pub(super) fn stored(name: &str) -> io::Result<(File, Vec<u8>)> {
     Ok((dir, bytes))
 }
 
+/// The APK of an installed app, open and not checked.
+pub(super) fn base_file(name: &str) -> io::Result<File> {
+    if !package_name(name) || name.len() > 230 {
+        return Err(ErrorKind::InvalidInput.into());
+    }
+    let dir = locate(&root(&home()?, false)?, name)?;
+    let manifest = receipt(&dir, name)?;
+    let (folders, file) = (manifest.base.rsplit_once('/')).unwrap_or(("", &manifest.base));
+    let mut place = dir;
+    for folder in folders.split('/').filter(|folder| !folder.is_empty()) {
+        place = files::open_directory(&place, folder.as_bytes())?;
+    }
+    files::open(&place, file.as_bytes(), true, false, false)
+}
+
 fn external_app(dir: &File, name: &str) -> io::Result<AdmittedApp> {
     let bytes = base(dir, &receipt(dir, name)?)?;
     let app = external::authenticate(&bytes)?;

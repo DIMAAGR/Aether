@@ -49,7 +49,7 @@ mod app_ops;
 mod channels;
 mod clipboard;
 mod connectivity;
-mod content;
+pub(crate) mod content;
 mod jobs;
 mod keyboard;
 mod notification;
@@ -123,6 +123,9 @@ const ALARM_COMPLETE_NODE: u64 = ACCESSIBILITY_NODE + 19;
 pub(crate) const UI_MODE_NODE: u64 = ACCESSIBILITY_NODE + 25;
 const SPELLING_NODE: u64 = ACCESSIBILITY_NODE + 26;
 const SENSOR_NODE: u64 = ACCESSIBILITY_NODE + 27;
+/// Answered by the activity authority, which knows the other apps.
+pub(crate) const PERMISSION_CHECKER_NODE: u64 = ACCESSIBILITY_NODE + 28;
+pub(crate) const PERMISSION_CHECKER: &str = "android.permission.IPermissionChecker";
 /// One node for each service of `absent`.
 const FIRST_ABSENT_NODE: u64 = ACCESSIBILITY_NODE + 64;
 pub(crate) const UI_MODE: &str = "android.app.IUiModeManager";
@@ -209,6 +212,7 @@ impl Profile {
             ("uimode", UI_MODE_NODE),
             ("textservices", SPELLING_NODE),
             ("sensorservice", SENSOR_NODE),
+            ("permission_checker", PERMISSION_CHECKER_NODE),
         ]
         .into_iter()
         .chain(absent::offers())
@@ -241,6 +245,7 @@ impl Profile {
             | UI_MODE_NODE
             | SPELLING_NODE
             | SENSOR_NODE
+            | PERMISSION_CHECKER_NODE
             | PERMISSION_MANAGER_NODE => true,
             VOICE_INTERACTION_NODE => !self.voice_selected,
             _ => absent::descriptor(node).is_some(),
@@ -333,7 +338,8 @@ pub(crate) struct Facades<'a, A: App> {
     wake_lock: bool,
     all_files: bool,
     observers: std::collections::BTreeSet<u32>,
-    media_observers: Vec<content::MediaObserver>,
+    uri_observers: Vec<content::UriObserver>,
+    authorities: std::collections::BTreeSet<String>,
     clipboard: clipboard::Clipboard,
     networks: connectivity::Networks,
 }
@@ -404,6 +410,7 @@ fn descriptor(node: u64) -> Option<&'static str> {
         ALARM_COMPLETE_NODE => Some(alarm::COMPLETE),
         PERMISSION_MANAGER_NODE => Some(PERMISSION_MANAGER),
         UI_MODE_NODE => Some(UI_MODE),
+        PERMISSION_CHECKER_NODE => Some(PERMISSION_CHECKER),
         SPELLING_NODE => Some(spelling::DESCRIPTOR),
         SENSOR_NODE => Some(sensors::DESCRIPTOR),
         _ if node >= FIRST_ABSENT_NODE => absent::descriptor(node),
@@ -441,7 +448,8 @@ impl<'a, A: App> Facades<'a, A> {
             wake_lock: false,
             all_files: false,
             observers: Default::default(),
-            media_observers: Vec::new(),
+            uri_observers: Vec::new(),
+            authorities: Default::default(),
             clipboard: Default::default(),
             networks: Default::default(),
         }
@@ -535,7 +543,7 @@ impl<'a, A: App> Facades<'a, A> {
         }
         result = result.and(self.clipboard.release(self.app));
         self.alarms.clear(self.app);
-        self.media_observers.clear();
+        self.uri_observers.clear();
         for handle in std::mem::take(&mut self.observers) {
             result = result.and(self.app.forget(handle, false));
         }
@@ -724,6 +732,7 @@ impl<'a, A: App> Facades<'a, A> {
             (CONTENT_NODE, content::REGISTER | content::UNREGISTER) => {
                 self.observer(settings, call, &mut request)?
             }
+            (CONTENT_NODE, content::NOTIFY) => self.notify(call)?,
             (INPUT_NODE, REGISTER_INPUT_DEVICES_CHANGED_LISTENER) => {
                 self.register_device_listener(call, &mut request)?;
             }
@@ -938,7 +947,7 @@ impl<'a, A: App> Facades<'a, A> {
         if let Ok(handle) = u32::try_from(cookie)
             && self.observers.remove(&handle)
         {
-            self.media_observers.retain(|known| known.handle != handle);
+            self.uri_observers.retain(|known| known.handle != handle);
             if let Err(error) = self.app.forget(handle, true) {
                 eprintln!("facades: release dead observer failed: {error}");
             }
@@ -1004,7 +1013,12 @@ impl<'a, A: App> Facades<'a, A> {
                     | keyboard::IDS
                     | REGISTER_INPUT_DEVICES_CHANGED_LISTENER
             ),
-            CONTENT_NODE => matches!(code, content::REGISTER | content::UNREGISTER),
+            CONTENT_NODE => {
+                matches!(
+                    code,
+                    content::REGISTER | content::UNREGISTER | content::NOTIFY
+                )
+            }
             AUDIO_NODE => code == NAVIGATION_REPEAT_ENABLED,
             NOTIFICATION_NODE => {
                 matches!(code, toast::ENQUEUE | toast::CANCEL) || channels::known(code)
@@ -1017,6 +1031,7 @@ impl<'a, A: App> Facades<'a, A> {
             SHORTCUT_NODE => shortcuts::known(code),
             APP_WIDGET_NODE => widgets::known(code),
             URI_GRANTS_NODE => (1..=7).contains(&code),
+            PERMISSION_CHECKER_NODE => code == 1,
             // An override of the declared languages is not kept.
             LOCALE_NODE => matches!(code, 1..=3 | 5),
             ALARM_COMPLETE_NODE => code == alarm::ALARM_COMPLETE,

@@ -190,6 +190,17 @@ impl QueryIntent {
     }
 }
 
+/// The packages that `caller` could see, or `None` when any could be.
+pub(crate) fn in_sight(caller: &Manifest) -> io::Result<Option<&[String]>> {
+    let queries = &caller.declared.queries;
+    let every = app_info::target_sdk(caller)? < FILTERED_SINCE
+        || caller.permissions.iter().any(|p| p == QUERY_ALL_PACKAGES)
+        || !queries.authorities.is_empty()
+        || !queries.intents.is_empty()
+        || queries.unread;
+    Ok((!every).then_some(&queries.packages))
+}
+
 /// Whether `target` offers one of these authorities to other apps.
 fn offers(target: &Manifest, authorities: &[String]) -> Option<bool> {
     let mut certain = true;

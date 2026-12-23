@@ -22,5 +22,12 @@
             android:permission="org.example.callee.ORDINARY" />
         <service android:name=".UnaskedService" android:exported="true"
             android:permission="org.example.callee.UNASKED" />
+        <provider android:name=".NotesProvider" android:authorities="org.example.callee.notes"
+            android:exported="true" />
+        <provider android:name=".SignedProvider" android:authorities="org.example.callee.signed"
+            android:exported="true" android:readPermission="org.example.callee.SIGNED"
+            android:writePermission="org.example.callee.UNASKED" />
+        <provider android:name=".PrivateProvider" android:authorities="org.example.callee.private"
+            android:exported="false" android:grantUriPermissions="true" />
     </application>
 </manifest>

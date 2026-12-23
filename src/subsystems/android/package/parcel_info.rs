@@ -86,6 +86,22 @@ impl In<'_, '_> {
             .collect::<io::Result<_>>()
             .map(Some)
     }
+    #[cfg(test)]
+    fn typed_array<T>(
+        &mut self,
+        read: impl Fn(&mut Self) -> io::Result<T>,
+    ) -> io::Result<Option<Vec<T>>> {
+        let Some(n) = self.count()? else {
+            return Ok(None);
+        };
+        (0..n)
+            .map(|_| match self.int()? {
+                1 => read(self),
+                _ => Err(bad()),
+            })
+            .collect::<io::Result<_>>()
+            .map(Some)
+    }
     fn s16(&mut self) -> io::Result<Option<String>> {
         self.0.nullable_string()
     }
@@ -139,6 +155,17 @@ impl Out<'_> {
         self.int(items.len() as i32);
         for item in items {
             self.int(*item);
+        }
+    }
+    fn typed_array<T>(&mut self, value: Option<&[T]>, write: impl Fn(&mut Self, &T)) {
+        let Some(items) = value else {
+            self.int(-1);
+            return;
+        };
+        self.int(items.len() as i32);
+        for item in items {
+            self.int(1);
+            write(self, item);
         }
     }
     fn s16(&mut self, value: Option<&str>) {
@@ -1170,9 +1197,75 @@ pub(crate) fn read_service_reply(bytes: &[u8]) -> io::Result<Option<ServiceInfo>
     reply_of(bytes, ServiceInfo::read)
 }
 
-/// Android 15 r1 `ProviderInfo`. URI permission patterns and path
-/// permissions may only be null or empty; entries are refused as
-/// unsupported.
+/// `PatternMatcher` without a parsed pattern, which only the advanced glob
+/// has.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct PathPattern {
+    pub(crate) path: String,
+    pub(crate) kind: i32,
+}
+
+impl PathPattern {
+    pub(crate) const LITERAL: i32 = 0;
+    pub(crate) const PREFIX: i32 = 1;
+    pub(crate) const SIMPLE_GLOB: i32 = 2;
+
+    /// `PatternMatcher.match`.
+    pub(crate) fn accepts(&self, path: &str) -> bool {
+        match self.kind {
+            Self::LITERAL => path == self.path,
+            Self::PREFIX => path.starts_with(&self.path),
+            _ => {
+                let (pattern, path): (Vec<_>, Vec<_>) =
+                    (self.path.chars().collect(), path.chars().collect());
+                glob(&pattern, &path)
+            }
+        }
+    }
+
+    #[cfg(test)]
+    fn read(r: &mut In<'_, '_>) -> io::Result<Self> {
+        let pattern = Self {
+            path: r.s16()?.ok_or_else(bad)?,
+            kind: r.int()?,
+        };
+        r.absent()?;
+        Ok(pattern)
+    }
+
+    fn write(&self, w: &mut Out<'_>) {
+        w.s16(Some(&self.path));
+        w.int(self.kind);
+        w.absent();
+    }
+}
+
+/// `PatternMatcher.PATTERN_SIMPLE_GLOB`: `*` repeats the character before
+/// it, `.*` takes anything and a backslash keeps the next one as it is.
+fn glob(pattern: &[char], text: &[char]) -> bool {
+    let (one, rest, any) = match pattern {
+        [] => return text.is_empty(),
+        ['\\', next, rest @ ..] => (*next, rest, false),
+        ['.', rest @ ..] => ('.', rest, true),
+        [next, rest @ ..] => (*next, rest, false),
+    };
+    let same = |found: &char| any || *found == one;
+    if let ['*', rest @ ..] = rest {
+        let run = text.iter().take_while(|found| same(found)).count();
+        return (0..=run).any(|taken| glob(rest, &text[taken..]));
+    }
+    text.first().is_some_and(same) && glob(rest, &text[1..])
+}
+
+/// `PathPermission`: what a part of a provider asks for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct PathPermission {
+    pub(crate) pattern: PathPattern,
+    pub(crate) read: Option<String>,
+    pub(crate) write: Option<String>,
+}
+
+/// Android 15 r1 `ProviderInfo`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct ProviderInfo {
     pub(crate) component: ComponentInfo,
@@ -1181,10 +1274,9 @@ pub(crate) struct ProviderInfo {
     pub(crate) write_permission: Option<String>,
     pub(crate) grant_uri_permissions: bool,
     pub(crate) force_uri_permissions: bool,
-    /// `uriPermissionPatterns` and `pathPermissions`: `Some` for an empty
-    /// array, `None` for null.
-    pub(crate) uri_permission_patterns: Option<()>,
-    pub(crate) path_permissions: Option<()>,
+    /// Null, not empty, when nobody asked for them.
+    pub(crate) uri_permission_patterns: Option<Vec<PathPattern>>,
+    pub(crate) path_permissions: Option<Vec<PathPermission>>,
     pub(crate) multiprocess: bool,
     pub(crate) init_order: i32,
     pub(crate) flags: i32,
@@ -1205,13 +1297,14 @@ impl ProviderInfo {
         let write_permission = r.s8()?;
         let grant_uri_permissions = r.flag()?;
         let force_uri_permissions = r.flag()?;
-        let mut empty = || match r.count()? {
-            None => Ok(None),
-            Some(0) => Ok(Some(())),
-            Some(_) => Err(unsupported()),
-        };
-        let uri_permission_patterns = empty()?;
-        let path_permissions = empty()?;
+        let uri_permission_patterns = r.typed_array(PathPattern::read)?;
+        let path_permissions = r.typed_array(|r| {
+            Ok(PathPermission {
+                pattern: PathPattern::read(r)?,
+                read: r.s16()?,
+                write: r.s16()?,
+            })
+        })?;
         Ok(Self {
             component,
             authority,
@@ -1239,9 +1332,14 @@ impl ProviderInfo {
         w.s8(self.write_permission.as_deref());
         w.flag(self.grant_uri_permissions);
         w.flag(self.force_uri_permissions);
-        for array in [self.uri_permission_patterns, self.path_permissions] {
-            w.int(if array.is_some() { 0 } else { -1 });
-        }
+        w.typed_array(self.uri_permission_patterns.as_deref(), |w, pattern| {
+            pattern.write(w);
+        });
+        w.typed_array(self.path_permissions.as_deref(), |w, permission| {
+            permission.pattern.write(w);
+            w.s16(permission.read.as_deref());
+            w.s16(permission.write.as_deref());
+        });
         w.flag(self.multiprocess);
         w.int(self.init_order);
         w.int(self.flags);

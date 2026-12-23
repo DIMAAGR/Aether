@@ -1,5 +1,6 @@
 use super::*;
 use crate::android::activity::authority::captured_start;
+use crate::android::package::parcel_info::ProviderInfo;
 use std::{cell::RefCell, sync::Mutex};
 
 const CLASS: &str = "dev.app.Clock";
@@ -9,6 +10,9 @@ const OTHER_UID: u32 = 10_100;
 const BIND_CALL: u32 = 37;
 const UNBIND_CALL: u32 = 39;
 const PUBLISH: u32 = 40;
+const AUTHORITY: &str = "dev.other.notes";
+const GET_PROVIDER: u32 = 30;
+const REF_PROVIDER: u32 = 32;
 
 #[derive(Default)]
 struct Recorder {
@@ -66,6 +70,25 @@ impl Others for World {
             "dev.app.Guarded" if !holds("dev.other.USE") => Some(Err("permission".into())),
             _ => None,
         })
+    }
+    fn provider(
+        &mut self,
+        authority: &str,
+        holds: &dyn Fn(&str) -> bool,
+    ) -> io::Result<Option<OtherProvider>> {
+        let closed = authority == "dev.other.closed" && !holds("dev.other.USE");
+        Ok((closed || authority == AUTHORITY).then(|| OtherProvider {
+            package: "dev.other".into(),
+            uid: OTHER_UID,
+            info: ProviderInfo {
+                authority: Some(authority.into()),
+                ..Default::default()
+            },
+            refusal: closed.then(|| "closed".into()),
+        }))
+    }
+    fn package(&self, uid: u32) -> Option<String> {
+        (uid == OTHER_UID).then(|| "dev.other".into())
     }
     fn reach(&mut self, package: &str) -> io::Result<()> {
         self.reached.lock().unwrap().push(package.into());
@@ -175,7 +198,8 @@ fn another_app_is_asked_once_it_arrives_and_left_after_the_last_connection() {
     assert!(recorder.codes().is_empty());
     arrive(&mut owner, OTHER_UID, ROOT);
     arrive(&mut owner, OTHER_UID, 62);
-    assert_eq!(recorder.codes(), [(ROOT, BIND); 3]);
+    let asked = [VISIT, BIND, BIND, BIND].map(|code| (ROOT, code));
+    assert_eq!(recorder.codes(), asked);
     assert_eq!(*recorder.watched.borrow(), [81, 82, ROOT]);
 
     let unbind = |owner: &mut _, connection| {
@@ -212,7 +236,7 @@ fn an_app_that_ends_returns_while_somebody_is_connected() {
     owner.attend_neighbors();
     assert_eq!(reached.lock().unwrap().len(), 2);
     arrive(&mut owner, OTHER_UID, 63);
-    assert_eq!(recorder.codes(), [(63, BIND)]);
+    assert_eq!(recorder.codes(), [(63, VISIT), (63, BIND)]);
 
     // One that never opens is given up after some tries.
     let recorder = Recorder::default();
@@ -322,4 +346,254 @@ fn a_service_behind_a_permission_or_not_exported_is_refused_here_too() {
             "{offered:?}"
         );
     }
+}
+
+/// The whole answer of `IActivityManager`.
+fn raw(
+    owner: &mut ActivityAuthority<'_, Recorder>,
+    code: u32,
+    body: impl FnOnce(&mut Writer, &mut Vec<u64>),
+) -> Parcel {
+    let (mut w, mut objects) = (Writer::default(), Vec::new());
+    w.interface(ACTIVITY_MANAGER);
+    body(&mut w, &mut objects);
+    owner.answer(&Call {
+        node: ACTIVITY_MANAGER_NODE,
+        code,
+        uid: owner.start.uid,
+        pid: owner.start.pid,
+        security_context: b"u:r:untrusted_app:s0:c9,c256,c512,c768\0",
+        parcel: &w.bytes,
+        objects: &objects,
+    })
+}
+
+fn get(owner: &mut ActivityAuthority<'_, Recorder>, authority: &str) -> (i32, i32) {
+    let package = owner.start.bind.package_name.clone();
+    let reply = raw(owner, GET_PROVIDER, |w, objects| {
+        w.handle(objects, THREAD);
+        w.string(&package).string(authority).i32(0).i32(1);
+    });
+    let mut reply = Reader::new(&reply.bytes);
+    let exception = reply.i32().unwrap();
+    (
+        exception,
+        if exception == 0 {
+            reply.i32().unwrap()
+        } else {
+            0
+        },
+    )
+}
+
+/// The connection that the last notice carried, and whether it had a provider.
+fn notice(recorder: &Recorder) -> (u64, bool) {
+    let (handle, code, parcel) = recorder.sent.borrow_mut().pop().unwrap();
+    assert_eq!((handle, code), (THREAD, 58));
+    let live = parcel.offsets.len() == 2;
+    let at = *parcel.offsets.last().unwrap() as usize;
+    let node = u64::from_le_bytes(parcel.bytes[at + 8..at + 16].try_into().unwrap());
+    (node, live)
+}
+
+fn answer_provider(owner: &mut ActivityAuthority<'_, Recorder>, id: i32, handle: Option<u32>) {
+    let (mut w, mut objects) = (Writer::default(), Vec::new());
+    w.interface(LINK).i32(id);
+    match handle {
+        Some(handle) => w.handle(&mut objects, handle),
+        None => w.null_binder(),
+    }
+    link(owner, OTHER_UID, PROVIDED, &Parcel::new(w.bytes, objects));
+}
+
+#[test]
+fn a_provider_of_another_app_is_announced_when_it_opens_and_given_back() {
+    let recorder = Recorder::default();
+    let world = World::default();
+    let reached = world.reached.clone();
+    let mut owner = session(&recorder, world);
+    assert_eq!(get(&mut owner, "dev.nobody"), (0, 0));
+    assert_eq!(get(&mut owner, "dev.other.closed").0, EX_SECURITY);
+    assert!(reached.lock().unwrap().is_empty());
+
+    // The holder comes at once and the provider later, by a notice.
+    assert_eq!(get(&mut owner, AUTHORITY), (0, 1));
+    assert_eq!(*reached.lock().unwrap(), ["dev.other"]);
+    assert!(recorder.codes().is_empty());
+    arrive(&mut owner, OTHER_UID, ROOT);
+    assert_eq!(recorder.codes(), [(ROOT, VISIT), (ROOT, PROVIDE)]);
+    answer_provider(&mut owner, 1, Some(90));
+    let (node, live) = notice(&recorder);
+    assert!(live && providers::is_link(node));
+    assert_eq!(*recorder.watched.borrow(), [ROOT, 90]);
+
+    // Asked again, it is the same connection with one more use.
+    assert_eq!(get(&mut owner, AUTHORITY), (0, 1));
+    let give = |owner: &mut _, stable: i32| {
+        ask(owner, REF_PROVIDER, |w, objects| {
+            push_binder(w, objects, node);
+            w.i32(stable).i32(0);
+        })
+    };
+    assert_eq!(give(&mut owner, -1), 1);
+    assert!(recorder.codes().is_empty());
+    assert_eq!(give(&mut owner, -1), 1);
+    assert_eq!(recorder.codes(), [(ROOT, UNPROVIDE)]);
+    assert!(recorder.watched.borrow().is_empty() && owner.neighbors.known.is_empty());
+    assert_eq!(give(&mut owner, -1), 0);
+
+    // One the other app refuses, and one whose app ends.
+    assert_eq!(get(&mut owner, AUTHORITY), (0, 1));
+    arrive(&mut owner, OTHER_UID, 62);
+    recorder.codes();
+    answer_provider(&mut owner, 2, None);
+    assert!(!notice(&recorder).1 && owner.neighbors.known.is_empty());
+    assert_eq!(get(&mut owner, AUTHORITY), (0, 1));
+    arrive(&mut owner, OTHER_UID, 63);
+    recorder.codes();
+    owner.died(63);
+    assert!(!notice(&recorder).1 && recorder.watched.borrow().is_empty());
+    assert!(owner.neighbors.known.is_empty());
+
+    // One that could not open is known at once.
+    assert_eq!(get(&mut owner, AUTHORITY), (0, 1));
+    let mut w = Writer::default();
+    w.interface(LINK);
+    let failed = Parcel::new(w.bytes, Vec::new());
+    link(&mut owner, OTHER_UID + 1, FAILED, &failed);
+    assert!(recorder.codes().is_empty());
+    link(&mut owner, OTHER_UID, FAILED, &failed);
+    assert!(!notice(&recorder).1 && owner.neighbors.known.is_empty());
+}
+
+#[test]
+fn a_provider_here_opens_to_whom_the_manifest_or_a_grant_lets_in() {
+    let recorder = Recorder::default();
+    let mut owner = session(&recorder, World::default());
+    let info = |authority: &str, exported: bool| {
+        let mut info = ProviderInfo {
+            authority: Some(authority.into()),
+            grant_uri_permissions: !exported,
+            ..Default::default()
+        };
+        info.component.exported = exported;
+        info
+    };
+    owner.start.bind.providers = vec![info("own.open;own.alias", true), info("own.shared", false)];
+    owner.providers = vec![(0, 91), (1, 92)];
+    owner.start.background = true;
+    owner.state = State::Attached;
+    owner.neighbors.ready = false;
+    let provide = |owner: &mut _, authority: &str| {
+        let (mut w, mut objects) = (Writer::default(), Vec::new());
+        w.interface(LINK).i32(4).string(authority);
+        w.handle(&mut objects, 70);
+        link(owner, OTHER_UID, PROVIDE, &Parcel::new(w.bytes, objects));
+    };
+    let given = || {
+        let (handle, code, parcel) = recorder.sent.borrow_mut().pop().unwrap();
+        assert_eq!((handle, code), (70, PROVIDED));
+        !parcel.offsets.is_empty()
+    };
+    provide(&mut owner, "own.alias");
+    assert!(recorder.sent.borrow().is_empty());
+    owner.admit_neighbors();
+    assert!(given());
+    assert_eq!(owner.attend_neighbors(), None);
+    provide(&mut owner, "own.shared");
+    assert!(!given());
+
+    let uri = |w: &mut Writer, path: &str| {
+        w.i32(1).i32(1).string8(Some(path));
+    };
+    let grant = |owner: &mut _, code: u32, path: &str, modes: i32| {
+        raw(owner, code, |w, objects| {
+            w.handle(objects, THREAD);
+            w.string("dev.other");
+            uri(w, path);
+            w.i32(modes).i32(0);
+        })
+        .bytes[..4]
+            == [0; 4]
+    };
+    let check = |owner: &mut _, path: &str, modes: i32| {
+        ask(owner, 53, |w, _| {
+            uri(w, path);
+            w.i32(-1).i32(OTHER_UID as i32).i32(modes).i32(0);
+            w.null_binder();
+        }) == 0
+    };
+    let note = "content://own.shared/notes/1";
+    // Only what a provider of this app offers.
+    assert!(!grant(&mut owner, 56, "content://own.open/1", 1));
+    assert!(!grant(&mut owner, 56, "content://dev.other.notes/1", 1));
+    assert!(grant(&mut owner, 56, note, 1));
+    assert!(check(&mut owner, note, 1) && !check(&mut owner, note, 2));
+    assert!(!check(&mut owner, "content://own.shared/notes/1/text", 1));
+    provide(&mut owner, "own.shared");
+    assert!(given());
+    assert!(grant(&mut owner, 56, "content://own.shared/notes", 0x81));
+    assert!(check(&mut owner, "content://own.shared/notes/1/text", 1));
+    assert!(!check(&mut owner, "content://own.shared/notes2", 1));
+    // Taken back with all that is below it.
+    assert!(grant(&mut owner, 57, "content://own.shared/notes", 1));
+    assert!(!check(&mut owner, note, 1));
+    owner.died(70);
+    assert!(owner.attend_neighbors().is_some() && recorder.watched.borrow().is_empty());
+}
+
+#[test]
+fn a_provider_learns_whose_call_it_is_and_what_the_caller_may_do() {
+    use crate::android::facades::{APP_OPS_NODE, PERMISSION_CHECKER_NODE};
+    let recorder = Recorder::default();
+    let mut owner = session(&recorder, World::default());
+    let own = owner.start.uid;
+    fn source(w: &mut Writer, objects: &mut Vec<u64>, uids: &[u32]) {
+        let (at, first) = (w.bytes.len(), uids[0]);
+        w.i32(0).i32(-1).i32(first as i32).i32(0).string("pkg");
+        w.i32(-1).handle(objects, 90);
+        w.i32(-1).i32(i32::from(uids.len() > 1));
+        if uids.len() > 1 {
+            w.i32(1);
+            source(w, objects, &uids[1..]);
+        }
+        let size = (w.bytes.len() - at) as i32;
+        w.bytes[at..at + 4].copy_from_slice(&size.to_le_bytes());
+    }
+    let ask = |owner: &mut ActivityAuthority<'_, Recorder>, node, code, w: &Writer, o: &[u64]| {
+        let call = Call {
+            node,
+            code,
+            uid: owner.start.uid,
+            pid: owner.start.pid,
+            security_context: b"",
+            parcel: &w.bytes,
+            objects: o,
+        };
+        let reply = owner.identity_call(&call)?;
+        Some(i32::from_le_bytes(reply.bytes[4..8].try_into().unwrap()))
+    };
+    let check = |owner: &mut _, permission: &str, uids: &[u32], from_source: i32| {
+        let (mut w, mut objects) = (Writer::default(), Vec::new());
+        w.interface("android.permission.IPermissionChecker");
+        w.string(permission).i32(1);
+        source(&mut w, &mut objects, uids);
+        w.i32(-1).i32(1).i32(0).i32(from_source).i32(-1);
+        ask(owner, PERMISSION_CHECKER_NODE, 1, &w, &objects)
+    };
+    // The world lets nobody in with a permission, and a source is not asked.
+    let undefined = "dev.other.NOBODY";
+    assert_eq!(check(&mut owner, undefined, &[own, OTHER_UID], 1), Some(2));
+    assert_eq!(check(&mut owner, undefined, &[own], 0), Some(2));
+    assert_eq!(check(&mut owner, undefined, &[own], 1), Some(0));
+
+    let package = |owner: &mut _, uid: u32, name: &str| {
+        let mut w = Writer::default();
+        w.interface("com.android.internal.app.IAppOpsService");
+        w.i32(uid as i32).string(name);
+        ask(owner, APP_OPS_NODE, 15, &w, &[])
+    };
+    assert_eq!(package(&mut owner, OTHER_UID, "dev.other"), Some(0));
+    assert_eq!(package(&mut owner, OTHER_UID, "dev.forged"), None);
+    assert_eq!(package(&mut owner, own, "dev.other"), None);
 }

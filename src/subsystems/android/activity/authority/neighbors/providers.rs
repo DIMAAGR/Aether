@@ -1,0 +1,555 @@
+//! Content providers of other installed apps, on both sides (AET-200).
+//!
+//! `getContentProvider` answers at once with a holder that has no provider,
+//! as r1 does while the process of the provider starts. The app waits by
+//! itself for `notifyContentProviderPublishStatus`.
+use super::*;
+use crate::android::package::parcel_info::ProviderInfo;
+
+const NOTIFY_PUBLISHED: u32 = 58;
+const REF_PROVIDER: u32 = 32;
+const CHECK_URI: u32 = 53;
+const GRANT_URI: u32 = 56;
+const REVOKE_URI: u32 = 57;
+pub(in super::super) const REMOVE_PROVIDER: u32 = 71;
+const UNSTABLE_DIED: u32 = 137;
+/// The connections an app has to providers of others.
+const FIRST_LINK_NODE: u64 = 1 << 35;
+
+const MODES: i32 = provider::READ | provider::WRITE;
+const PREFIX: i32 = 0x80;
+const MAX_WANTED: usize = 256;
+const MAX_LEASES: usize = 1024;
+const MAX_GRANTS: usize = 1024;
+
+/// The provider of an authority, in an app that this one sees.
+pub(crate) struct OtherProvider {
+    pub(crate) package: String,
+    pub(crate) uid: u32,
+    pub(crate) info: ProviderInfo,
+    /// Why the manifest does not let this app in.
+    pub(crate) refusal: Option<String>,
+}
+
+/// A provider that this app uses.
+pub(super) struct Wanted {
+    id: u32,
+    authority: String,
+    info: ProviderInfo,
+    provider: Option<u32>,
+    /// The threads that wait for it.
+    waiting: Vec<u32>,
+    stable: i32,
+    unstable: i32,
+}
+
+/// A provider of this app that another app uses, by the session that asked.
+pub(super) struct Lease {
+    pub(super) session: u32,
+    id: u32,
+}
+
+/// `Context.grantUriPermission`, until the session ends.
+struct Grant {
+    package: String,
+    uri: String,
+    modes: i32,
+    prefix: bool,
+}
+
+#[derive(Default)]
+pub(super) struct Providers {
+    issued: u32,
+    pub(super) leases: Vec<Lease>,
+    grants: Vec<Grant>,
+    /// What other apps asked before this one was ready.
+    pub(super) early: Vec<(u32, u32, u32, String)>,
+}
+
+pub(in super::super) fn answers(code: u32) -> bool {
+    matches!(
+        code,
+        REF_PROVIDER | CHECK_URI | GRANT_URI | REVOKE_URI | UNSTABLE_DIED
+    )
+}
+
+/// Whether the node is the connection to a provider of another app.
+pub(in super::super) fn is_link(node: u64) -> bool {
+    (FIRST_LINK_NODE..FIRST_LINK_NODE << 1).contains(&node)
+}
+
+pub(super) fn authority_of(uri: &str) -> Option<&str> {
+    // A user before the name belongs to another profile.
+    (uri.strip_prefix("content://")?
+        .split(['/', '?', '#'])
+        .next())
+    .filter(|name| !name.is_empty())
+}
+
+fn path_of(uri: &str) -> &str {
+    let rest = uri.strip_prefix("content://").unwrap_or(uri);
+    let path = rest.find('/').map_or("", |at| &rest[at..]);
+    path.split(['?', '#']).next().unwrap_or_default()
+}
+
+fn names(info: &ProviderInfo, authority: &str) -> bool {
+    (info.authority.as_deref()).is_some_and(|own| own.split(';').any(|name| name == authority))
+}
+
+impl Grant {
+    /// `UriPermission` for the exact URI, or for what is below it.
+    fn covers(&self, package: &str, uri: &str, modes: i32) -> bool {
+        self.package == package
+            && self.modes & modes == modes
+            && (self.uri == uri
+                || self.prefix
+                    && uri
+                        .strip_prefix(self.uri.trim_end_matches('/'))
+                        .is_some_and(|rest| rest.starts_with('/')))
+    }
+}
+
+impl<A: App> ActivityAuthority<'_, A> {
+    /// The provider of another app, once the own ones do not have it.
+    /// Whether the reply is written.
+    pub(in super::super) fn other_provider(
+        &mut self,
+        authority: &str,
+        thread: u32,
+        stable: bool,
+        reply: &mut Writer,
+        offsets: &mut Vec<u64>,
+    ) -> Result<bool, Refusal> {
+        for neighbor in &mut self.neighbors.known {
+            let wanted = (neighbor.wanted.iter_mut()).find(|w| names(&w.info, authority));
+            let Some(wanted) = wanted else { continue };
+            wanted.count(stable, 1);
+            if wanted.provider.is_none() {
+                wanted.waiting.push(thread);
+            }
+            reply.i32(1);
+            wanted.write(reply, offsets);
+            return Ok(true);
+        }
+        let Some(others) = &mut self.start.others else {
+            return Ok(false);
+        };
+        let found = (others)
+            .provider(authority, &holds(&self.start.permissions, self.start.uid))
+            .map_err(|error| unanswered(format!("another app: {error}")))?;
+        let Some(found) = found else {
+            return Ok(false);
+        };
+        let here = |n: &Neighbor| n.package == found.package && n.root.is_some();
+        if let Some(reason) = found.refusal
+            // Only the other session knows what was granted, and it has no
+            // grants while it is not open.
+            && !(found.info.grant_uri_permissions && self.neighbors.known.iter().any(here))
+        {
+            return Err(Refusal::Exception(
+                EX_SECURITY,
+                format!("Permission Denial: {reason}"),
+            ));
+        }
+        let wanted = |n: &Neighbor| n.wanted.len();
+        if self.neighbors.known.iter().map(wanted).sum::<usize>() >= MAX_WANTED {
+            return Err(unanswered("too many providers of other apps"));
+        }
+        let at = self.neighbor(found.package, found.uid)?;
+        self.neighbors.providers.issued += 1;
+        let mut wanted = Wanted {
+            id: self.neighbors.providers.issued,
+            authority: authority.to_owned(),
+            info: found.info,
+            provider: None,
+            waiting: vec![thread],
+            stable: 0,
+            unstable: 0,
+        };
+        wanted.count(stable, 1);
+        reply.i32(1);
+        wanted.write(reply, offsets);
+        self.neighbors.known[at].wanted.push(wanted);
+        if self.neighbors.known[at].root.is_some() {
+            let last = self.neighbors.known[at].wanted.len() - 1;
+            self.ask_provider(at, last);
+        } else {
+            self.reach(at);
+        }
+        Ok(true)
+    }
+
+    pub(super) fn ask_provider(&self, at: usize, index: usize) {
+        let neighbor = &self.neighbors.known[at];
+        let (Some(root), Some(wanted)) = (neighbor.root, neighbor.wanted.get(index)) else {
+            return;
+        };
+        let (mut w, mut objects) = (Writer::default(), Vec::new());
+        w.interface(LINK).i32(wanted.id as i32);
+        w.string(&wanted.authority);
+        push_binder(&mut w, &mut objects, ACTIVITY_MANAGER_NODE);
+        if let Err(error) = self.app.send(root, PROVIDE, Parcel::new(w.bytes, objects)) {
+            eprintln!("neighbors: {}: {error}", neighbor.package);
+        }
+    }
+
+    /// The answer of the other session to `PROVIDE`.
+    pub(super) fn provided(&mut self, uid: u32, request: &mut Reader<'_>) -> Result<(), Refusal> {
+        let id = request.i32().map_err(malformed)? as u32;
+        let provider = request.nullable_handle().map_err(malformed)?;
+        finish(request)?;
+        let known = &mut self.neighbors.known;
+        let Some(at) = known.iter().position(|n| n.uid == uid) else {
+            return Ok(());
+        };
+        let waits = |w: &Wanted| w.id == id && w.provider.is_none();
+        let Some(index) = known[at].wanted.iter().position(waits) else {
+            return Ok(());
+        };
+        let Some(provider) = provider else {
+            let mut wanted = known[at].wanted.swap_remove(index);
+            self.published(&mut wanted);
+            self.leave_neighbor(at);
+            return Ok(());
+        };
+        self.services.hold(self.app, provider)?;
+        let mut wanted = self.neighbors.known[at].wanted.swap_remove(index);
+        wanted.provider = Some(provider);
+        self.published(&mut wanted);
+        self.neighbors.known[at].wanted.push(wanted);
+        Ok(())
+    }
+
+    /// `notifyContentProviderPublishStatus`, with no provider for a failure.
+    pub(super) fn published(&self, wanted: &mut Wanted) {
+        for thread in std::mem::take(&mut wanted.waiting) {
+            let (mut w, mut objects) = (Writer::default(), Vec::new());
+            w.interface(bind::DESCRIPTOR).i32(1);
+            wanted.write(&mut w, &mut objects);
+            w.string(&wanted.authority).i32(0);
+            w.i32(wanted.provider.is_some().into());
+            if let Err(error) =
+                (self.app).send(thread, NOTIFY_PUBLISHED, Parcel::new(w.bytes, objects))
+            {
+                eprintln!("neighbors: provider {}: {error}", wanted.authority);
+            }
+        }
+    }
+
+    /// The calls of `IActivityManager` about them, one-way ones included.
+    pub(in super::super) fn provider_call(
+        &mut self,
+        call: &Call<'_>,
+        request: &mut Reader<'_>,
+        reply: &mut Writer,
+    ) -> Result<(), Refusal> {
+        request
+            .interface(ACTIVITY_MANAGER)
+            .map_err(|_| Refusal::Exception(EX_SECURITY, "interface".into()))?;
+        // The driver gives no PID with a one-way call.
+        let known = if call.code == REMOVE_PROVIDER {
+            self.session_notification(call)
+        } else {
+            self.session_client(call)
+                && FixturePrincipal::matches_visual_context(call.security_context)
+        };
+        if !known {
+            return Err(Refusal::Exception(EX_SECURITY, "caller".into()));
+        }
+        match call.code {
+            REF_PROVIDER => {
+                let link = self.link(request)?;
+                let stable = request.i32().map_err(malformed)?;
+                let unstable = request.i32().map_err(malformed)?;
+                finish(request)?;
+                let live = link.is_some();
+                if let Some((at, index)) = link {
+                    let wanted = &mut self.neighbors.known[at].wanted[index];
+                    wanted.count(true, stable);
+                    wanted.count(false, unstable);
+                    self.leave_provider(at, index);
+                }
+                reply.i32(live.into());
+            }
+            REMOVE_PROVIDER => {
+                let link = self.link(request)?;
+                let stable = request.i32().map_err(malformed)? != 0;
+                finish(request)?;
+                if let Some((at, index)) = link {
+                    self.neighbors.known[at].wanted[index].count(stable, -1);
+                    self.leave_provider(at, index);
+                }
+            }
+            // Its death arrives by the bridge as well.
+            UNSTABLE_DIED => {
+                self.link(request)?;
+                finish(request)?;
+            }
+            CHECK_URI => {
+                let uri = nullable_uri(request)?;
+                let _pid = request.i32().map_err(malformed)?;
+                let uid = request.i32().map_err(malformed)? as u32;
+                let modes = request.i32().map_err(malformed)?;
+                let _user = request.i32().map_err(malformed)?;
+                let _token = request.nullable_handle().map_err(malformed)?;
+                finish(request)?;
+                if uid == self.start.uid {
+                    return Err(unanswered("URI permission of the app itself"));
+                }
+                let granted = uri.is_some_and(|uri| self.granted(uid, &uri, modes));
+                reply.i32(if granted { 0 } else { -1 });
+            }
+            GRANT_URI | REVOKE_URI => {
+                let _caller = request.nullable_handle().map_err(malformed)?;
+                let package = request.nullable_string().map_err(malformed)?;
+                let uri = nullable_uri(request)?
+                    .ok_or_else(|| Refusal::Exception(EX_ILLEGAL_ARGUMENT, "null uri".into()))?;
+                let modes = request.i32().map_err(malformed)?;
+                let _user = request.i32().map_err(malformed)?;
+                finish(request)?;
+                if call.code == GRANT_URI {
+                    let package = package.ok_or_else(|| {
+                        Refusal::Exception(EX_ILLEGAL_ARGUMENT, "null target".into())
+                    })?;
+                    self.grant(package, uri, modes)?;
+                } else {
+                    self.revoke(package.as_deref(), &uri, modes);
+                }
+            }
+            _ => return Err(unanswered("provider call")),
+        }
+        Ok(())
+    }
+
+    fn link(&self, request: &mut Reader<'_>) -> Result<Option<(usize, usize)>, Refusal> {
+        let node = (request.nullable_local_binder().map_err(malformed)?)
+            .ok_or_else(|| Refusal::Exception(EX_ILLEGAL_ARGUMENT, "null connection".into()))?;
+        let id = node.checked_sub(FIRST_LINK_NODE);
+        Ok(
+            (self.neighbors.known.iter().enumerate()).find_map(|(at, neighbor)| {
+                let index = (neighbor.wanted.iter()).position(|w| Some(u64::from(w.id)) == id)?;
+                Some((at, index))
+            }),
+        )
+    }
+
+    /// Give back a provider that nobody here uses.
+    fn leave_provider(&mut self, at: usize, index: usize) {
+        let neighbor = &mut self.neighbors.known[at];
+        let wanted = &neighbor.wanted[index];
+        if wanted.stable + wanted.unstable > 0 || !wanted.waiting.is_empty() {
+            return;
+        }
+        let wanted = neighbor.wanted.swap_remove(index);
+        if let Some(root) = neighbor.root {
+            let (mut w, mut objects) = (Writer::default(), Vec::new());
+            w.interface(LINK).i32(wanted.id as i32);
+            push_binder(&mut w, &mut objects, ACTIVITY_MANAGER_NODE);
+            if let Err(error) = self
+                .app
+                .send(root, UNPROVIDE, Parcel::new(w.bytes, objects))
+            {
+                eprintln!("neighbors: provider: {error}");
+            }
+        }
+        if let Some(provider) = wanted.provider {
+            self.services.release(self.app, provider);
+        }
+        self.leave_neighbor(at);
+    }
+
+    /// The other app is gone and its providers with it. The app that uses
+    /// one learns by its binder, and asks again when it needs it.
+    pub(super) fn lose_providers(&mut self, at: usize) {
+        for mut wanted in std::mem::take(&mut self.neighbors.known[at].wanted) {
+            self.published(&mut wanted);
+            if let Some(provider) = wanted.provider {
+                self.services.release(self.app, provider);
+            }
+        }
+    }
+
+    /// `PROVIDE` of another app, for a provider of this one.
+    pub(super) fn provide(&mut self, uid: u32, request: &mut Reader<'_>) -> Result<(), Refusal> {
+        let id = request.i32().map_err(malformed)? as u32;
+        let authority = request.string().map_err(malformed)?;
+        let session = request.handle().map_err(malformed)?;
+        finish(request)?;
+        let providers = &self.neighbors.providers;
+        if providers.early.len() + providers.leases.len() >= MAX_LEASES {
+            return Err(unanswered("too many uses of providers"));
+        }
+        self.neighbors.attended = true;
+        self.services.hold(self.app, session)?;
+        if self.neighbors.ready {
+            self.provide_now(uid, id, session, &authority);
+        } else {
+            (self.neighbors.providers.early).push((uid, id, session, authority));
+        }
+        Ok(())
+    }
+
+    pub(super) fn provide_now(&mut self, uid: u32, id: u32, session: u32, authority: &str) {
+        let found = (self.start.bind.providers.iter())
+            .position(|info| names(info, authority))
+            .filter(|place| self.lets_in(uid, *place))
+            .and_then(|place| self.providers.iter().find(|(at, _)| *at == place));
+        let handle = found.map(|(_, handle)| *handle);
+        if handle.is_none() {
+            eprintln!("neighbors: provider {authority} is not for uid {uid}");
+        }
+        let (mut w, mut objects) = (Writer::default(), Vec::new());
+        w.interface(LINK).i32(id as i32);
+        match handle {
+            Some(handle) => w.handle(&mut objects, handle),
+            None => w.null_binder(),
+        }
+        if let Err(error) = (self.app).send(session, PROVIDED, Parcel::new(w.bytes, objects)) {
+            eprintln!("neighbors: provider {authority}: {error}");
+        }
+        if handle.is_some() {
+            (self.neighbors.providers.leases).push(Lease { session, id });
+        } else {
+            self.services.release(self.app, session);
+        }
+    }
+
+    /// `ContentProviderHelper.checkContentProviderPermission`. The provider
+    /// itself checks each call again.
+    fn lets_in(&mut self, uid: u32, place: usize) -> bool {
+        let info = &self.start.bind.providers[place];
+        let Some(others) = &mut self.start.others else {
+            return false;
+        };
+        let mut admits = |permission: Option<&str>| others.admits(uid, permission);
+        if info.component.exported
+            && (admits(info.read_permission.as_deref())
+                || admits(info.write_permission.as_deref())
+                || (info.path_permissions.iter().flatten())
+                    .flat_map(|path| [&path.read, &path.write])
+                    .flatten()
+                    .any(|name| admits(Some(name))))
+        {
+            return true;
+        }
+        let Some(package) = others.package(uid) else {
+            return false;
+        };
+        (self.neighbors.providers.grants.iter()).any(|grant| {
+            grant.package == package
+                && authority_of(&grant.uri).is_some_and(|name| names(info, name))
+        })
+    }
+
+    pub(super) fn unprovide(&mut self, request: &mut Reader<'_>) -> Result<(), Refusal> {
+        let id = request.i32().map_err(malformed)? as u32;
+        let session = request.handle().map_err(malformed)?;
+        finish(request)?;
+        let leases = &mut self.neighbors.providers.leases;
+        let same = |lease: &Lease| lease.session == session && lease.id == id;
+        if let Some(at) = leases.iter().position(same) {
+            leases.swap_remove(at);
+            self.services.release(self.app, session);
+        }
+        Ok(())
+    }
+
+    /// `UriGrantsManagerService.checkGrantUriPermission` for this app, which
+    /// may only grant what its own providers offer.
+    fn grant(&mut self, package: String, uri: String, modes: i32) -> Result<(), Refusal> {
+        if modes & MODES == 0 || package == self.start.bind.package_name {
+            return Ok(());
+        }
+        let allowed = authority_of(&uri).is_some_and(|authority| {
+            (self.start.bind.providers.iter()).any(|info| {
+                let patterns = info.uri_permission_patterns.as_deref().unwrap_or_default();
+                names(info, authority)
+                    && info.grant_uri_permissions
+                    && (patterns.is_empty()
+                        || patterns
+                            .iter()
+                            .any(|pattern| pattern.accepts(path_of(&uri))))
+            })
+        });
+        if !allowed {
+            return Err(Refusal::Exception(
+                EX_SECURITY,
+                format!("this app does not grant permission to {uri}"),
+            ));
+        }
+        let grants = &mut self.neighbors.providers.grants;
+        let prefix = modes & PREFIX != 0;
+        let same = |g: &&mut Grant| g.package == package && g.uri == uri && g.prefix == prefix;
+        if let Some(grant) = grants.iter_mut().find(same) {
+            grant.modes |= modes & MODES;
+        } else if grants.len() < MAX_GRANTS {
+            grants.push(Grant {
+                package,
+                uri,
+                modes: modes & MODES,
+                prefix,
+            });
+        } else {
+            return Err(unanswered("too many URI permissions"));
+        }
+        Ok(())
+    }
+
+    /// The owner takes back the grants of the URI and of all below it.
+    fn revoke(&mut self, package: Option<&str>, uri: &str, modes: i32) {
+        let whole = Grant {
+            package: String::new(),
+            uri: uri.to_owned(),
+            modes: MODES,
+            prefix: true,
+        };
+        (self.neighbors.providers.grants).retain_mut(|grant| {
+            if package.is_none_or(|package| package == grant.package)
+                && whole.covers("", &grant.uri, 0)
+            {
+                grant.modes &= !modes;
+            }
+            grant.modes & MODES != 0
+        });
+    }
+
+    fn granted(&mut self, uid: u32, uri: &str, modes: i32) -> bool {
+        let modes = modes & MODES;
+        let package = (self.start.others.as_mut()).and_then(|others| others.package(uid));
+        modes != 0
+            && package.is_some_and(|package| {
+                (self.neighbors.providers.grants.iter())
+                    .any(|grant| grant.covers(&package, uri, modes))
+            })
+    }
+}
+
+fn nullable_uri(request: &mut Reader<'_>) -> Result<Option<String>, Refusal> {
+    match request.i32().map_err(malformed)? {
+        0 => Ok(None),
+        1 => provider::read_uri(request).map(Some),
+        _ => Err(malformed(io::ErrorKind::InvalidData.into())),
+    }
+}
+
+impl Wanted {
+    fn count(&mut self, stable: bool, by: i32) {
+        let count = if stable {
+            &mut self.stable
+        } else {
+            &mut self.unstable
+        };
+        *count = count.saturating_add(by).max(0);
+    }
+
+    /// `ContentProviderHolder.writeToParcel`.
+    fn write(&self, w: &mut Writer, objects: &mut Vec<u64>) {
+        self.info.write_to(w);
+        match self.provider {
+            Some(handle) => w.handle(objects, handle),
+            None => w.null_binder(),
+        }
+        push_binder(w, objects, FIRST_LINK_NODE + u64::from(self.id));
+        w.i32(0).i32(0);
+    }
+}

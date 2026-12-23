@@ -8,13 +8,13 @@ import android.util.Log;
 import android.widget.TextView;
 import java.io.InputStream;
 
-/** Binds each service of the callee and says what came of it. */
+/** Uses each provider of the callee, then binds each service of the callee and says what came of it. */
 public final class CallerActivity extends Activity {
     private static final String CALLEE = "org.example.callee";
     private final Handler main = new Handler(Looper.getMainLooper());
     private boolean killed;
 
-    private void say(String text) {
+    static void say(String text) {
         Log.i("CallerProbe", Process.myPid() + " " + text);
     }
 
@@ -108,6 +108,13 @@ public final class CallerActivity extends Activity {
         TextView text = new TextView(this);
         text.setText("Caller");
         setContentView(text);
+        new Thread(() -> {
+            new Providers(this).run();
+            main.post(this::services);
+        }).start();
+    }
+
+    private void services() {
         bind("Open", new Intent("org.example.callee.OPEN").setPackage(CALLEE).putExtra("word", "hi"));
         for (String name : new String[] {"Private", "Signed", "Unasked", "Missing"}) {
             bind(name, service(name));

@@ -1,26 +1,22 @@
-CallerProbe Open bind true
-CallerProbe Private refused
-CallerProbe Signed bind true
-CallerProbe Unasked refused
-CallerProbe Missing bind false
-CallerProbe Absent bind false
-CallerProbe Hidden bind false
-CallerProbe Ordinary bind true
-CalleeProbe OpenService create
-CalleeProbe OpenService bind org.example.callee.OPEN hi
-CalleeProbe SignedService create
-CalleeProbe SignedService bind null null
-CalleeProbe OrdinaryService create
-CalleeProbe OrdinaryService bind null null
-CallerProbe Open connected org.example.callee/.OpenService
-CallerProbe who other_pid=true own=UID seen=true UID
-CallerProbe called back uid=true UID
-CallerProbe callback answer 41
-CallerProbe read 'through a pipe'
-CallerProbe Signed connected org.example.callee/.SignedService
-CallerProbe Ordinary connected org.example.callee/.OrdinaryService
-CallerProbe kill
-CallerProbe Ordinary disconnected
-CallerProbe Open disconnected
-CallerProbe Signed disconnected
-CallerProbe Ordinary unbind
+CalleeProbe NotesProvider create
+CalleeProbe SignedProvider create
+CalleeProbe PrivateProvider create
+CallerProbe provider query: 1 rows, last 'note 1', package org.example.sibling other true
+CallerProbe provider large: 600 rows, last 'xxxx 600', package org.example.sibling other true
+CallerProbe provider type: text/x-note
+CallerProbe provider changed content://org.example.callee.notes/notes
+CallerProbe provider insert: content://org.example.callee.notes/notes/2 seen true
+CallerProbe provider update: 2
+CallerProbe provider delete: IllegalArgumentException
+CallerProbe provider read: through a file
+CallerProbe provider signed query: 1 rows, last 'note 1', package org.example.sibling other true
+CallerProbe provider signed insert: SecurityException
+CallerProbe provider private query: SecurityException
+CallerProbe provider grant: grant
+CallerProbe provider private query: 1 rows, last 'note 1', package org.example.sibling other true
+CallerProbe provider private read: through a file
+CallerProbe provider private insert: SecurityException
+CallerProbe provider private other: SecurityException
+CallerProbe provider revoke: revoke
+CallerProbe provider private query: SecurityException
+CallerProbe provider nobody: null

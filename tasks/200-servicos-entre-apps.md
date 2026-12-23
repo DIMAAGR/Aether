@@ -13,11 +13,11 @@ O QuickCore só conhece os serviços do próprio app, no próprio processo. `bin
 Com dois apps próprios de teste, assinados com chaves diferentes:
 
 - [ ] O consumidor vê o outro pacote somente conforme `<queries>` e recebe a assinatura verdadeira dele.
-- [ ] `bindService` inicia o provedor uma vez para dois consumidores e entrega o Binder a cada um.
+- [x] `bindService` inicia o provedor uma vez para dois consumidores e entrega o Binder a cada um.
 - [x] Serviço não exportado, permissão ausente e assinatura diferente são recusados como no Android 15 de referência.
 - [ ] Um consumidor que sai ou cancela não afeta o outro. O provedor encerra após o último.
 - [x] A morte do provedor chega como `onServiceDisconnected`, e a nova ligação funciona.
-- [ ] `ContentProvider` exportado de outro app responde, com concessão de URI revogável.
+- [x] `ContentProvider` exportado de outro app responde, com concessão de URI revogável.
 - [x] Serviço declarado em outro processo do mesmo app funciona.
 - [ ] Dados, permissões e armazenamento continuam separados, com controles negativos.
 - [ ] App que não usa o recurso abre sem processo nem custo adicional, medido antes e depois.
@@ -67,8 +67,23 @@ Aprovado no [ADR 105](../docs/decisions/decisoes.md#adr-105--serviço-entre-apps
 - Tempo no Mac de 8 GB: primeira ligação em 2,4 a 2,8 s, com o provedor fechado. Nova ligação após a queda em 3,2 a 3,5 s, das quais 1 s é a espera do Android. No emulador, com o sistema já aberto, 1,1 s e 1,2 s.
 - Falha encontrada na prova: o macOS esvazia um soquete enviado a uma conexão que ninguém aceitou ainda. A primeira ponte caía sempre e só a segunda tentativa valia. Agora o provedor atende antes de receber os canais.
 - Suíte: 1266 aprovados, 0 falhas, 20 ignorados. Clippy sem avisos.
-- Falta provar: dois consumidores ao mesmo tempo, abrir com janela o app em uso, processo confinado sem acesso ao soquete e custo de quem não usa o recurso. `startService` de outro app ainda não existe.
+- Falta provar: abrir com janela o app em uso, processo confinado sem acesso ao soquete e custo de quem não usa o recurso. `startService` de outro app ainda não existe.
 - Limite: cada app se vê com o UID 10009 e vê os outros com o número da sessão. Os dois lados não mostram o mesmo número.
+
+**Parte 6, 23/12/2026.** Concluída. `getContentProvider` acha a autoridade de outro app visível, responde na hora sem o provedor e avisa o app quando a sessão do outro o entrega, como o Android faz enquanto um processo abre. Para achar o dono, só o manifesto de cada APK é lido. O APK escolhido passa pela verificação completa antes do uso.
+
+- Permissões de leitura, escrita e caminho são conferidas nas duas sessões. `grantUriPermission` e `revokeUriPermission` valem para os provedores do próprio app e acabam com a sessão.
+- A ponte troca o UID que o app escreve em `AttributionSource` pelo número dele na outra sessão. Sem isso o provedor recusa toda chamada.
+- `IPermissionChecker` passou a existir. `ContentProvider.getType` e todo provedor com permissão dependem dele.
+- `notifyChange` e observadores de URI passaram a funcionar, também para provedores do próprio app, onde faltavam. Entre sessões, a mudança chega a quem está ligado à outra naquele momento.
+- Prova: a mesma [neighbors-probe](../tests/fixtures/neighbors-probe/), agora com três provedores. Consulta pequena e de 600 linhas, tipo, inserção com observador, atualização, erro do provedor, arquivo, recusa por permissão, concessão, revogação, autoridade desconhecida e queda do provedor. As 62 linhas do consumidor com outra chave são as mesmas no Android 15 e no Aether, menos uma.
+- Diferença: um provedor não exportado que concede URIs, com a sessão dele já aberta e sem concessão, devolve vazio em vez de `SecurityException`. Só a outra sessão sabe o que foi concedido, e esperar por ela dentro da chamada poderia travar as duas.
+- [Dois consumidores ao mesmo tempo](evidencias/200/neighbors-two-consumers-aether.txt), um com cada chave: um só processo do provedor atendeu os dois.
+- A captura do consumidor com a mesma chave no Android terminou antes da queda do provedor. Até ali as linhas são iguais, menos a mesma diferença.
+- Um app que cai ao abrir é tentado duas vezes, e quem espera sabe na hora. Antes a sessão tentava sem parar por 55 s.
+- Três execuções com espera de 22 a 24 s terminaram com a janela fechada antes da hora. As seis seguintes, uma delas também de 24 s, terminaram bem. A causa não foi encontrada.
+- Suíte: 1272 aprovados, 0 falhas, 20 ignorados. Clippy sem avisos.
+- Limites: concessão guardada (`takePersistableUriPermission`) de outro app, concessão por `Intent`, morte do cliente quando um provedor estável cai, observador de um app que não está ligado ao outro e UID que o app escreva nos próprios dados.
 
 ### Desenho das partes 3 a 5
 

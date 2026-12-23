@@ -1785,7 +1785,7 @@ mod tests {
         assert_eq!(offered.authority, info.authority);
         assert_eq!(offered.component.item.name, info.component.item.name);
         assert!(offered.component.item.metadata.is_none());
-        assert_eq!(offered.uri_permission_patterns, Some(()));
+        assert_eq!(offered.uri_permission_patterns, Some(vec![]));
         assert!(info.uri_permission_patterns.is_none());
         let metadata = info.component.item.metadata.unwrap();
         assert_eq!(metadata.len(), 3);

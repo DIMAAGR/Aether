@@ -101,7 +101,7 @@ pub(crate) use companions::{SpawnProcess, StartedProcess};
 pub(crate) use documents::Documents;
 pub(crate) use grants::known as permission_call;
 pub(crate) use grants::{ChoiceStore, OpenStorage, UserChoices};
-pub(crate) use neighbors::{ARRIVED, LINK, Others};
+pub(crate) use neighbors::{ARRIVED, FAILED, LINK, OtherProvider, Others};
 pub(crate) use senders::FIRST_SENDER_NODE;
 pub(crate) use ui_mode::known as ui_mode_call;
 
@@ -1376,7 +1376,7 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
         let package = request.string().map_err(malformed)?;
         let name = request.string().map_err(malformed)?;
         let user = request.i32().map_err(malformed)?;
-        let _stable = request.i32().map_err(malformed)?;
+        let stable = request.i32().map_err(malformed)? != 0;
         finish(request)?;
         if Some(caller) != self.thread_of(call.pid) || package != self.start.bind.package_name {
             return Err(Refusal::Exception(EX_SECURITY, "caller".into()));
@@ -1403,7 +1403,10 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
             if user != 0 {
                 return Err(unanswered(format!("provider {name} user {user}")));
             }
-            // No package of this session has it. r1 answers no holder.
+            if self.other_provider(&name, caller, stable, reply, offsets)? {
+                return Ok(());
+            }
+            // No app has it that this one sees. r1 answers no holder.
             eprintln!("activity-authority: no provider for {name}");
             reply.i32(0);
             return Ok(());
@@ -1509,6 +1512,14 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
                 let device = request.i32().map_err(malformed)?;
                 finish(&request)?;
                 let uid = u32::try_from(uid).map_err(|_| unanswered("negative uid"))?;
+                if call.uid == self.start.uid
+                    && let Some(others) = &mut self.start.others
+                    && others.package(uid).is_some()
+                {
+                    let granted = permission.is_some() && others.admits(uid, permission.as_deref());
+                    reply.i32(if granted { 0 } else { -1 });
+                    return Ok(Parcel::new(reply.bytes, offsets));
+                }
                 if uid == self.start.uid
                     && call.uid == uid
                     && let Some(permission) = &permission
@@ -1523,6 +1534,9 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
                     .map_err(|_| unanswered("permission check outside the admitted profile"))?;
                 reply.i32(result);
                 return Ok(Parcel::new(reply.bytes, offsets));
+            }
+            (ACTIVITY_MANAGER_NODE, code) if neighbors::providers::answers(code) => {
+                self.provider_call(call, &mut request, &mut reply)?;
             }
             _ if !own => {
                 return Err(Refusal::Exception(
@@ -1751,7 +1765,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         match news {
             Ok(news) => {
                 for (flags, uris) in news {
-                    facades.media_changed(flags, &uris);
+                    facades.changed(flags, &uris, None);
                 }
             }
             Err(error) => {
@@ -1974,8 +1988,14 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                 {
                     return self.permission_manager(call);
                 }
+                if let Some(reply) = self.identity_call(call) {
+                    return reply;
+                }
                 if call.node == facades::APP_OPS_NODE {
                     self.refresh_all_files();
+                }
+                if call.node == facades::CONTENT_NODE {
+                    self.find_observed(call);
                 }
                 let notifications =
                     call.node == facades::NOTIFICATION_NODE && self.notifications_allowed();
@@ -1999,6 +2019,9 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                         // Followed before the app goes on, so it hears of
                         // what it does next.
                         self.tell_media_observers();
+                        if call.code == facades::content::NOTIFY && reply.bytes == [0; 4] {
+                            self.tell_neighbors(call);
+                        }
                     }
                     return reply;
                 }
@@ -2063,7 +2086,7 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                     reply.string(CLIENT_CONTROLLER);
                 }
                 // A plain Binder has no descriptor.
-                CONNECTION_NODE => {
+                node if node == CONNECTION_NODE || neighbors::providers::is_link(node) => {
                     reply.i32(-1);
                 }
                 _ => {
@@ -2086,6 +2109,16 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
 
     fn oneway(&mut self, call: &Call<'_>) {
         if self.neighbor_call(call) {
+            return;
+        }
+        if call.node == ACTIVITY_MANAGER_NODE && call.code == neighbors::providers::REMOVE_PROVIDER
+        {
+            let mut request = Reader::with_objects(call.parcel, call.objects);
+            if let Err(Refusal::Exception(_, reason)) =
+                self.provider_call(call, &mut request, &mut Writer::default())
+            {
+                eprintln!("neighbors: provider: {reason}");
+            }
             return;
         }
         if (FIRST_SENDER_NODE..services::FIRST_SERVICE_NODE).contains(&call.node) {
@@ -2259,6 +2292,7 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                 IS_USER_UNLOCKING_OR_UNLOCKED | IS_USER_UNLOCKED | GET_PROFILE_IDS
             ),
             ACTIVITY_MANAGER_NODE if processes::answers(code) => true,
+            ACTIVITY_MANAGER_NODE if neighbors::providers::answers(code) => true,
             ACTIVITY_MANAGER_NODE if services::answers(code) || broadcasts::answers(code) => true,
             ACTIVITY_MANAGER_NODE => matches!(
                 code,

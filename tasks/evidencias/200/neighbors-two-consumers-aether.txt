@@ -1,0 +1,116 @@
+CalleeProbe 79657 NotesProvider create
+CalleeProbe 79657 SignedProvider create
+CalleeProbe 79657 PrivateProvider create
+CallerProbe 79613 provider query: 1 rows, last 'note 1', package org.example.sibling other true
+CallerProbe 79613 provider large: 600 rows, last 'xxxx 600', package org.example.sibling other true
+CallerProbe 79613 provider type: text/x-note
+CallerProbe 79612 provider query: 1 rows, last 'note 1', package org.example.caller other true
+CallerProbe 79613 provider changed content://org.example.callee.notes/notes
+CallerProbe 79613 provider insert: content://org.example.callee.notes/notes/2 seen true
+CallerProbe 79613 provider update: 2
+CallerProbe 79613 provider delete: IllegalArgumentException
+CallerProbe 79612 provider large: 600 rows, last 'xxxx 600', package org.example.caller other true
+CallerProbe 79613 provider read: through a file
+CallerProbe 79612 provider type: text/x-note
+CallerProbe 79613 provider signed query: 1 rows, last 'note 1', package org.example.sibling other true
+CallerProbe 79612 provider changed content://org.example.callee.notes/notes
+CallerProbe 79612 provider insert: content://org.example.callee.notes/notes/3 seen true
+CallerProbe 79612 provider update: 3
+CallerProbe 79612 provider delete: IllegalArgumentException
+CallerProbe 79612 provider read: through a file
+CallerProbe 79612 provider signed query: SecurityException
+CallerProbe 79612 provider signed insert: SecurityException
+CallerProbe 79613 provider signed insert: SecurityException
+CallerProbe 79612 provider private query: null
+CallerProbe 79613 provider private query: null
+CallerProbe 79612 provider grant: grant
+CallerProbe 79613 provider grant: grant
+CallerProbe 79612 provider private query: 1 rows, last 'note 1', package org.example.caller other true
+CallerProbe 79613 provider private query: 1 rows, last 'note 1', package org.example.sibling other true
+CallerProbe 79612 provider private read: through a file
+CallerProbe 79613 provider private read: through a file
+CallerProbe 79612 provider private insert: SecurityException
+CallerProbe 79613 provider private insert: SecurityException
+CallerProbe 79612 provider private other: SecurityException
+CallerProbe 79613 provider private other: SecurityException
+CallerProbe 79612 provider revoke: revoke
+CallerProbe 79612 provider private query: SecurityException
+CallerProbe 79613 provider revoke: revoke
+CallerProbe 79612 provider nobody: null
+CallerProbe 79613 provider private query: SecurityException
+CallerProbe 79613 provider nobody: null
+CallerProbe 79613 provider die: null
+CallerProbe 79612 provider die: null
+CalleeProbe 79687 NotesProvider create
+CalleeProbe 79687 SignedProvider create
+CalleeProbe 79687 PrivateProvider create
+CallerProbe 79612 provider query: 1 rows, last 'note 1', package org.example.caller other true
+CallerProbe 79613 provider query: 1 rows, last 'note 1', package org.example.sibling other true
+CallerProbe 79612 Open bind true
+CallerProbe 79613 Open bind true
+CallerProbe 79613 Private refused
+CallerProbe 79612 Private refused
+CallerProbe 79613 Signed bind true
+CallerProbe 79613 Unasked refused
+CallerProbe 79612 Signed refused
+CallerProbe 79612 Unasked refused
+CallerProbe 79612 Missing bind false
+CalleeProbe 79687 OpenService create
+CalleeProbe 79687 OpenService bind org.example.callee.OPEN hi
+CallerProbe 79613 Missing bind false
+CallerProbe 79613 Absent bind false
+CallerProbe 79613 Hidden bind false
+CallerProbe 79612 Absent bind false
+CallerProbe 79612 Hidden bind false
+CallerProbe 79612 Ordinary bind true
+CallerProbe 79613 Ordinary bind true
+CallerProbe 79613 Open connected org.example.callee/.OpenService
+CallerProbe 79612 Open connected org.example.callee/.OpenService
+CallerProbe 79613 who other_pid=true own=UID seen=true UID
+CallerProbe 79612 who other_pid=true own=UID seen=true UID
+CalleeProbe 79687 SignedService create
+CalleeProbe 79687 SignedService bind null null
+CallerProbe 79613 called back uid=true UID
+CallerProbe 79613 callback answer 41
+CallerProbe 79612 called back uid=true UID
+CallerProbe 79612 callback answer 41
+CalleeProbe 79687 OrdinaryService create
+CalleeProbe 79687 OrdinaryService bind null null
+CallerProbe 79613 read 'through a pipe'
+CallerProbe 79613 Signed connected org.example.callee/.SignedService
+CallerProbe 79612 read 'through a pipe'
+CallerProbe 79613 Ordinary connected org.example.callee/.OrdinaryService
+CallerProbe 79612 Ordinary connected org.example.callee/.OrdinaryService
+CallerProbe 79612 kill
+CallerProbe 79613 kill
+CallerProbe 79613 Ordinary disconnected
+CallerProbe 79613 Open disconnected
+CallerProbe 79613 Signed disconnected
+CallerProbe 79612 Open disconnected
+CallerProbe 79612 Ordinary disconnected
+CallerProbe 79612 Ordinary unbind
+CallerProbe 79613 Ordinary unbind
+CalleeProbe 79715 NotesProvider create
+CalleeProbe 79715 SignedProvider create
+CalleeProbe 79715 PrivateProvider create
+CalleeProbe 79715 OpenService create
+CalleeProbe 79715 OpenService bind org.example.callee.OPEN hi
+CallerProbe 79613 Open connected org.example.callee/.OpenService
+CalleeProbe 79715 SignedService create
+CalleeProbe 79715 SignedService bind null null
+CallerProbe 79612 Open connected org.example.callee/.OpenService
+CallerProbe 79612 who other_pid=true own=UID seen=true UID
+CallerProbe 79613 who other_pid=true own=UID seen=true UID
+CallerProbe 79613 called back uid=true UID
+CallerProbe 79612 called back uid=true UID
+CallerProbe 79612 callback answer 41
+CallerProbe 79613 callback answer 41
+CallerProbe 79613 read 'through a pipe'
+CallerProbe 79613 Signed connected org.example.callee/.SignedService
+CallerProbe 79612 read 'through a pipe'
+CallerProbe 79613 unbind
+CallerProbe 79612 unbind
+CalleeProbe 79715 OpenService unbind
+CalleeProbe 79715 OpenService destroy
+CalleeProbe 79715 SignedService unbind
+CalleeProbe 79715 SignedService destroy

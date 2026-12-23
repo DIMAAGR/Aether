@@ -118,6 +118,16 @@ pub fn native_code_images(apk: &[u8]) -> Result<Vec<NativeCodeImage>, ApkError> 
     Ok(images)
 }
 
+/// The manifest of an APK that nobody verified yet, to tell which one to
+/// verify.
+#[cfg(feature = "keystore")]
+pub(crate) fn unverified_manifest(file: &std::fs::File) -> std::io::Result<super::Manifest> {
+    let invalid = |reason: String| std::io::Error::new(std::io::ErrorKind::InvalidData, reason);
+    let bytes = ZipArchive::peek(file, MANIFEST, MAX_MANIFEST_SIZE)?
+        .ok_or_else(|| invalid("AndroidManifest.xml ausente".into()))?;
+    manifest::parse(&bytes).map_err(invalid)
+}
+
 /// The manifest of the platform package (`framework-res.apk`), which has
 /// no code and the only name without a separator (AET-169 G7.1).
 #[cfg(feature = "keystore")]

@@ -1,6 +1,7 @@
 //! IContentService r1, observers of modeled immutable settings.
 //! DeviceConfig multiplexes listeners in-process. The sole provider cannot
 //! change beneath this session, so only Binder lifetime needs to be retained.
+//! The media and the providers of the apps do change, and their observers hear.
 use super::*;
 
 /// The system or secure table of the settings provider, or one key of it. That provider is
@@ -20,49 +21,144 @@ fn settings_table(uri: &str) -> bool {
 
 pub(super) const DESCRIPTOR: &str = "android.content.IContentService";
 pub(super) const UNREGISTER: u32 = 1;
-pub(super) const REGISTER: u32 = 2;
+pub(crate) const REGISTER: u32 = 2;
+pub(crate) const NOTIFY: u32 = 3;
+/// `ContentResolver.NOTIFY_SKIP_NOTIFY_FOR_DESCENDANTS`.
+const SKIP_DESCENDANTS: i32 = 2;
 
 const ON_CHANGE_ETC: u32 = 2;
 /// `DatabaseHelper.NOTIFY_BATCH_SIZE`.
 const BATCH: usize = 256;
-const MAX_MEDIA_OBSERVERS: usize = 1024;
+const MAX_URI_OBSERVERS: usize = 1024;
+const MAX_CHANGES: usize = 4096;
 
-pub(super) struct MediaObserver {
+/// What `notifyChange` says.
+pub(crate) struct Notice {
+    pub(crate) uris: Vec<String>,
+    /// The observer that made the change, and whether it wants to hear it.
+    from: Option<(u32, bool)>,
+    pub(crate) flags: i32,
+}
+
+fn uri(request: &mut Reader<'_>) -> io::Result<String> {
+    if !matches!(request.i32()?, 1..=3) {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    request.string8()?.ok_or(io::ErrorKind::InvalidData.into())
+}
+
+impl Notice {
+    pub(crate) fn read(call: &Call<'_>) -> io::Result<Self> {
+        let invalid = || io::Error::from(io::ErrorKind::InvalidData);
+        let mut request = Reader::with_objects(call.parcel, call.objects);
+        request.interface(DESCRIPTOR)?;
+        let count = usize::try_from(request.i32()?).map_err(|_| invalid())?;
+        if count > MAX_CHANGES {
+            return Err(invalid());
+        }
+        let mut uris = Vec::new();
+        for _ in 0..count {
+            if request.i32()? != 1 {
+                return Err(invalid());
+            }
+            uris.push(uri(&mut request)?);
+        }
+        let observer = request.nullable_handle()?;
+        let wants_self = request.i32()? != 0;
+        let flags = request.i32()?;
+        let _user = request.i32()?;
+        let _target = request.i32()?;
+        let _package = request.nullable_string()?;
+        if !request.is_empty() {
+            return Err(invalid());
+        }
+        Ok(Self {
+            uris,
+            from: observer.map(|observer| (observer, wants_self)),
+            flags,
+        })
+    }
+}
+
+/// The URIs that a call to this service names.
+pub(crate) fn named(call: &Call<'_>) -> io::Result<Vec<String>> {
+    match call.code {
+        NOTIFY => Notice::read(call).map(|notice| notice.uris),
+        REGISTER => {
+            let mut request = Reader::with_objects(call.parcel, call.objects);
+            request.interface(DESCRIPTOR)?;
+            Ok(match request.i32()? {
+                1 => vec![uri(&mut request)?],
+                _ => Vec::new(),
+            })
+        }
+        _ => Ok(Vec::new()),
+    }
+}
+
+fn authority(uri: &str) -> &str {
+    let name = uri.strip_prefix("content://").unwrap_or_default();
+    name.split(['/', '?', '#']).next().unwrap_or_default()
+}
+
+fn is_media(uri: &str) -> bool {
+    authority(uri) == "media"
+}
+
+pub(super) struct UriObserver {
     pub(super) handle: u32,
     uri: String,
     descendants: bool,
 }
 
-impl MediaObserver {
+impl UriObserver {
     /// `ObserverNode.collectObserversLocked`: the same URI, one above it that
     /// asked for its descendants, or any below it.
-    fn hears(&self, changed: &str) -> bool {
+    fn hears(&self, changed: &str, flags: i32) -> bool {
         let below = |uri: &str, base: &str| {
             uri.strip_prefix(base.trim_end_matches('/'))
                 .is_some_and(|rest| rest.starts_with('/'))
         };
-        self.uri == changed
-            || (self.descendants && below(changed, &self.uri))
-            || below(&self.uri, changed)
+        (self.descendants && below(changed, &self.uri))
+            || (self.uri == changed || below(&self.uri, changed))
+                && !(self.descendants && flags & SKIP_DESCENDANTS != 0)
     }
+}
+
+/// `ContentProviderHelper.checkContentProviderAccess`.
+fn no_provider(uri: &str) -> Refusal {
+    let name = authority(uri);
+    Refusal::Exception(
+        EX_SECURITY,
+        format!(
+            "Failed to find provider {name} for user 0; expected to find a valid ContentProvider for this authority"
+        ),
+    )
 }
 
 impl<A: App> Facades<'_, A> {
     pub(crate) fn observes_media(&self) -> bool {
-        !self.media_observers.is_empty()
+        self.uri_observers.iter().any(|known| is_media(&known.uri))
     }
 
     /// `ContentService.notifyChange` for one kind of change.
-    pub(crate) fn media_changed(&self, flags: i32, uris: &[String]) {
+    pub(crate) fn changed(&self, flags: i32, uris: &[String], from: Option<(u32, bool)>) {
         for batch in uris.chunks(BATCH) {
-            for observer in &self.media_observers {
-                let heard: Vec<_> = batch.iter().filter(|uri| observer.hears(uri)).collect();
+            for observer in &self.uri_observers {
+                let own = from.is_some_and(|(maker, _)| maker == observer.handle);
+                if own && from.is_some_and(|(_, wants)| !wants) {
+                    continue;
+                }
+                let heard: Vec<_> = batch
+                    .iter()
+                    .filter(|uri| observer.hears(uri, flags))
+                    .collect();
                 if heard.is_empty() {
                     continue;
                 }
                 let mut news = Writer::default();
                 news.interface("android.database.IContentObserver")
-                    .i32(0)
+                    .i32(own.into())
                     .i32(heard.len() as i32);
                 for uri in heard {
                     // A present typed object, then android.net.Uri.StringUri.
@@ -71,10 +167,37 @@ impl<A: App> Facades<'_, A> {
                 news.i32(flags).i32(0);
                 let parcel = Parcel::new(news.bytes, Vec::new());
                 if let Err(error) = self.app.send(observer.handle, ON_CHANGE_ETC, parcel) {
-                    eprintln!("facades: media observer not told: {error}");
+                    eprintln!("facades: content observer not told: {error}");
                 }
             }
         }
+    }
+
+    /// A provider that this app may observe and speak for, as
+    /// `checkContentProviderAccess` found.
+    pub(crate) fn admit_authority(&mut self, uri: &str) {
+        self.authorities.insert(authority(uri).to_owned());
+    }
+
+    pub(crate) fn knows_authority(&self, uri: &str) -> bool {
+        self.authorities.contains(authority(uri))
+    }
+
+    /// `ContentService.notifyChange`. No adapter syncs here.
+    pub(super) fn notify(&mut self, call: &Call<'_>) -> Result<(), Refusal> {
+        if !crate::android::binder::FixturePrincipal::matches_visual_context(call.security_context)
+        {
+            return Err(Refusal::Exception(
+                EX_SECURITY,
+                "notice outside session".into(),
+            ));
+        }
+        let notice = Notice::read(call).map_err(malformed)?;
+        if let Some(uri) = (notice.uris.iter()).find(|uri| !self.knows_authority(uri)) {
+            return Err(no_provider(uri));
+        }
+        self.changed(notice.flags, &notice.uris, notice.from);
+        Ok(())
     }
 
     pub(super) fn observer(
@@ -92,7 +215,7 @@ impl<A: App> Facades<'_, A> {
         let settings = settings.ok_or_else(denied)?;
         let caller = (settings.callers)(call.uid).ok_or_else(denied)?;
         let register = call.code == REGISTER;
-        let mut media_uri = None;
+        let mut observed = None;
         if register {
             // AIDL typed object, then android.net.Uri.HierarchicalUri (3)
             // or StringUri (1). Compare canonical segments, never a prefix alone.
@@ -123,10 +246,15 @@ impl<A: App> Facades<'_, A> {
                 });
             // Any app may observe the media, as in r1.
             let media = uri == "content://media" || uri.starts_with("content://media/");
-            if !(config || global || media || settings_table(&uri)) {
-                return Err(denied());
+            let provider = self.knows_authority(&uri);
+            if !(config || global || media || provider || settings_table(&uri)) {
+                return Err(if authority(&uri) == "settings" {
+                    denied()
+                } else {
+                    no_provider(&uri)
+                });
             }
-            media_uri = media.then_some((uri, descendants == 1));
+            observed = (media || provider).then_some((uri, descendants == 1));
         }
         let offset = request.position();
         let handle = request
@@ -150,18 +278,18 @@ impl<A: App> Facades<'_, A> {
                     .map_err(|_| unanswered("content observer not watched"))?;
                 self.observers.insert(handle);
             }
-            if let Some((uri, descendants)) = media_uri {
-                if self.media_observers.len() == MAX_MEDIA_OBSERVERS {
-                    return Err(unanswered("too many media observers"));
+            if let Some((uri, descendants)) = observed {
+                if self.uri_observers.len() == MAX_URI_OBSERVERS {
+                    return Err(unanswered("too many content observers"));
                 }
-                self.media_observers.push(MediaObserver {
+                self.uri_observers.push(UriObserver {
                     handle,
                     uri,
                     descendants,
                 });
             }
         } else if self.observers.remove(&handle) {
-            self.media_observers.retain(|known| known.handle != handle);
+            self.uri_observers.retain(|known| known.handle != handle);
             self.app
                 .forget(handle, false)
                 .map_err(|_| unanswered("content observer release failed"))?;

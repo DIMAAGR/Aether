@@ -21,11 +21,11 @@ mod inventory;
 mod resource_table;
 pub mod signature;
 pub(crate) use inspection::inspect_with_native;
-#[cfg(feature = "keystore")]
-pub(crate) use inspection::platform_manifest;
 pub use inspection::{
     extract_native_library, inspect, inspect_file, native_code_images, read_file,
 };
+#[cfg(feature = "keystore")]
+pub(crate) use inspection::{platform_manifest, unverified_manifest};
 /// `Build.VERSION.SDK_INT` and `RESOURCES_SDK_INT` of the reference.
 pub(crate) const DEVICE_SDK: i32 = 35;
 
@@ -47,7 +47,7 @@ mod search;
     reason = "AET-200 part 1: no app sees another before the bridge that lets it call the other"
 )]
 mod visibility;
-pub(crate) use visibility::sees;
+pub(crate) use visibility::{in_sight, sees};
 
 /// The probe APK manifests the authority tests start from.
 #[cfg(test)]

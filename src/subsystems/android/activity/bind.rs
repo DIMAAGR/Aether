@@ -136,7 +136,6 @@ impl BindApplication {
             if component.application != self.info
                 || component.item.package_name != self.info.item.package_name
                 || component.process_name.as_ref() != Some(&self.process_name)
-                || component.exported
                 || !component.enabled
                 || component.item.name.is_none()
                 || component.item.metadata.is_some()

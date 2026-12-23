@@ -351,7 +351,10 @@ impl ServiceDeclaration {
 pub(super) struct ProviderDeclaration {
     pub(super) attributes: Vec<Attribute>,
     pub(super) metadata: Vec<Vec<Attribute>>,
-    /// A child other than leaf metadata, which the projection refuses.
+    /// `<grant-uri-permission>` and `<path-permission>`, in this order.
+    pub(super) grants: Vec<Vec<Attribute>>,
+    pub(super) paths: Vec<Vec<Attribute>>,
+    /// A child that the projection refuses. Filters are answered apart.
     pub(super) other_children: bool,
 }
 
@@ -482,9 +485,18 @@ fn parse_as(
                         manifest.declared.provider_filter = true;
                     }
                     if let Some(declaration) = manifest.declared.private_providers.last_mut() {
-                        if stack.len() == 3 && name == "meta-data" {
-                            declaration.metadata.push(attributes.clone());
-                        } else {
+                        let list = match name.as_str() {
+                            _ if stack.len() != 3 => None,
+                            "meta-data" => Some(&mut declaration.metadata),
+                            "grant-uri-permission" => Some(&mut declaration.grants),
+                            "path-permission" => Some(&mut declaration.paths),
+                            _ => None,
+                        };
+                        let filter = name == "intent-filter"
+                            || stack.get(3).is_some_and(|tag| tag == "intent-filter");
+                        if let Some(list) = list {
+                            list.push(attributes.clone());
+                        } else if !filter {
                             declaration.other_children = true;
                         }
                     }
@@ -1732,7 +1744,7 @@ pub(super) mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(bind.component.item.metadata, None);
-        assert_eq!(bind.uri_permission_patterns, Some(()));
+        assert_eq!(bind.uri_permission_patterns, Some(vec![]));
         assert!(!bind.component.exported);
         assert_eq!(bind.authority.as_deref(), Some("dev.calc.init"));
         let info = lookup(&single, GET_META_DATA).unwrap().unwrap();
@@ -1749,7 +1761,6 @@ pub(super) mod tests {
         assert_eq!(lookup(&single, 0x80000).unwrap(), None);
         assert!(provider_info(&single, app.clone(), "other", 0).is_err());
         for entries in [
-            vec![provider(true, vec![])],
             // Same class and authority twice.
             vec![provider(false, vec![]), provider(false, vec![])],
             // r1 rejects a declaration without a name.
@@ -1848,7 +1859,11 @@ pub(super) mod tests {
             // One refused declaration refuses the whole process binding.
             vec![
                 provider(".A", "dev.calc.a", vec![], vec![]),
-                provider(".B", "dev.calc.b", vec![("initOrder", V::I(1))], vec![]),
+                provider(".B", "dev.calc.b", vec![("theme", V::R(1))], vec![]),
+            ],
+            vec![
+                provider(".A", "dev.calc.a;dev.calc.b", vec![], vec![]),
+                provider(".B", "dev.calc.b;dev.calc.c", vec![], vec![]),
             ],
             vec![
                 provider(".A", "dev.calc.a", vec![], vec![]),
@@ -1869,6 +1884,103 @@ pub(super) mod tests {
             ],
         ] {
             assert!(binding_providers(&manifest(entries), &app).is_err());
+        }
+    }
+
+    #[test]
+    fn a_provider_for_other_apps_keeps_what_each_path_asks_for() {
+        use crate::android::binder::wire::{Reader, Writer};
+        use crate::android::package::{
+            app_info::binding_providers,
+            parcel_info::{ApplicationInfo, ItemInfo, PathPattern, PathPermission, ProviderInfo},
+        };
+        let manifest = |children| {
+            let first = E(
+                "provider",
+                vec![
+                    ("name", V::S(".First")),
+                    ("authorities", V::S("dev.calc.first")),
+                    ("initOrder", V::I(5)),
+                ],
+                vec![],
+            );
+            let open = E(
+                "provider",
+                vec![
+                    ("name", V::S(".Open")),
+                    ("authorities", V::S("dev.calc.open;dev.calc.other")),
+                    ("exported", V::B(true)),
+                    ("permission", V::S("dev.calc.ALL")),
+                    ("writePermission", V::S("")),
+                ],
+                children,
+            );
+            parse(&compile(
+                &E(
+                    "manifest",
+                    vec![],
+                    vec![E("application", vec![], vec![open, first])],
+                ),
+                "dev.calc",
+            ))
+            .unwrap()
+        };
+        let app = ApplicationInfo {
+            enabled: true,
+            item: ItemInfo {
+                package_name: Some("dev.calc".into()),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let search = || {
+            E(
+                "path-permission",
+                vec![
+                    ("pathPrefix", V::S("/search")),
+                    ("readPermission", V::S("android.permission.GLOBAL_SEARCH")),
+                ],
+                vec![],
+            )
+        };
+        let grant = E("grant-uri-permission", vec![("path", V::S("/one"))], vec![]);
+        let action = E("action", vec![("name", V::S("dev.calc.FIND"))], vec![]);
+        let filter = E("intent-filter", vec![], vec![action]);
+        let list = binding_providers(&manifest(vec![search(), grant, filter]), &app).unwrap();
+        // The first to start is the one with the highest order.
+        assert_eq!(list[0].authority.as_deref(), Some("dev.calc.first"));
+        assert!(!list[0].component.exported && list[0].read_permission.is_none());
+        let open = &list[1];
+        assert!(open.component.exported && open.grant_uri_permissions);
+        assert_eq!(open.read_permission.as_deref(), Some("dev.calc.ALL"));
+        assert_eq!(open.write_permission, None);
+        let path = |path: &str, kind| PathPattern {
+            path: path.into(),
+            kind,
+        };
+        assert_eq!(
+            open.uri_permission_patterns,
+            Some(vec![path("/one", PathPattern::LITERAL)])
+        );
+        assert_eq!(
+            open.path_permissions,
+            Some(vec![PathPermission {
+                pattern: path("/search", PathPattern::PREFIX),
+                read: Some("android.permission.GLOBAL_SEARCH".into()),
+                write: None,
+            }])
+        );
+        let mut writer = Writer::default();
+        ProviderInfo::write_list(&list, &mut writer);
+        let mut reader = Reader::new(&writer.bytes);
+        assert_eq!(ProviderInfo::read_list(&mut reader).unwrap(), list);
+        assert!(reader.is_empty());
+        for refused in [
+            E("path-permission", vec![("path", V::S("/x"))], vec![]),
+            E("path-permission", vec![("permission", V::S("p"))], vec![]),
+            E("property", vec![], vec![]),
+        ] {
+            assert!(binding_providers(&manifest(vec![search(), refused]), &app).is_err());
         }
     }
 

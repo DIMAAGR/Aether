@@ -8,7 +8,7 @@ use super::*;
 use crate::android::package::manifest::EXPORTED;
 const FOREGROUND_SERVICE_TYPE: AndroidAttr = attr("foregroundServiceType", 0x0101_0599);
 const STOP_WITH_TASK: AndroidAttr = attr("stopWithTask", 0x0101_036a);
-const DIRECT_BOOT_AWARE: AndroidAttr = attr("directBootAware", 0x0101_0505);
+pub(super) const DIRECT_BOOT_AWARE: AndroidAttr = attr("directBootAware", 0x0101_0505);
 const FLAG_STOP_WITH_TASK: i32 = 1;
 
 fn declared<'a>(
@@ -33,7 +33,7 @@ fn declared<'a>(
 }
 
 /// `PackageUserStateUtils.isMatch` for user 0, which is unlocked.
-fn matches(enabled: bool, direct_boot_aware: bool, flags: i64) -> bool {
+pub(super) fn matches(enabled: bool, direct_boot_aware: bool, flags: i64) -> bool {
     let boot = flags & (MATCH_DIRECT_BOOT_UNAWARE | MATCH_DIRECT_BOOT_AWARE);
     (enabled || flags & MATCH_DISABLED_COMPONENTS != 0)
         && (boot != MATCH_DIRECT_BOOT_AWARE || direct_boot_aware)
@@ -177,6 +177,20 @@ pub(crate) fn service_info(
     }))
 }
 
+/// Another app as this session knows it, which has none of its installation.
+pub(super) fn foreign(manifest: &Manifest, uid: u32) -> io::Result<ApplicationInfo> {
+    let state = PackageState {
+        code_path: code_path(&manifest.package, &[0; 16], &[0; 16]),
+        app_id: uid as i32,
+        se_info: "default".into(),
+        primary_cpu_abi: None,
+        first_install_time: 0,
+        last_update_time: 0,
+        stopped: false,
+    };
+    application(&parse_with_libraries(manifest, None)?, &state, 0, 0)
+}
+
 /// What another app needs to know of a service before it binds it.
 pub(crate) struct Offer {
     pub(crate) exported: bool,
@@ -186,21 +200,12 @@ pub(crate) struct Offer {
 /// `None` for a service that is not there or that the APK disables. The user
 /// of the other app may have changed that since: its own session decides.
 pub(crate) fn offered(manifest: &Manifest, class: &str) -> io::Result<Option<Offer>> {
-    // Nothing of the installation is in the answer.
-    let state = PackageState {
-        code_path: code_path(&manifest.package, &[0; 16], &[0; 16]),
-        app_id: 10_000,
-        se_info: "default".into(),
-        primary_cpu_abi: None,
-        first_install_time: 0,
-        last_update_time: 0,
-        stopped: false,
-    };
-    let app = application(&parse_with_libraries(manifest, None)?, &state, 0, 0)?;
-    Ok(service_info(manifest, app, class, 0)?.map(|info| Offer {
-        exported: info.component.exported,
-        permission: info.permission,
-    }))
+    Ok(
+        service_info(manifest, foreign(manifest, 10_000)?, class, 0)?.map(|info| Offer {
+            exported: info.component.exported,
+            permission: info.permission,
+        }),
+    )
 }
 
 /// The classes whose filters accept the Intent, in manifest order.

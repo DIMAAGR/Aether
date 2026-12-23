@@ -101,8 +101,8 @@ fn derive(
             ..Default::default()
         },
         authority,
-        uri_permission_patterns: Some(()),
-        path_permissions: Some(()),
+        uri_permission_patterns: Some(Vec::new()),
+        path_permissions: Some(Vec::new()),
         init_order: provider.int(0, INIT_ORDER)?,
         flags: FLAG_SINGLE_USER | FLAG_VISIBLE_TO_INSTANT_APP,
         ..Default::default()

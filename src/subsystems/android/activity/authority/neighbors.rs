@@ -7,6 +7,11 @@
 //! that bind each other at the same time cannot stop both.
 use super::{services::put_intent, *};
 
+mod changes;
+mod identity;
+pub(super) mod providers;
+pub(crate) use providers::OtherProvider;
+
 /// What the two sessions tell each other. Only the composition holds the
 /// objects that take these calls. An app never receives one.
 pub(crate) const LINK: &str = "aether.INeighbor";
@@ -14,6 +19,14 @@ pub(crate) const LINK: &str = "aether.INeighbor";
 pub(crate) const ARRIVED: u32 = u32::from_be_bytes(*b"_ANA");
 const BIND: u32 = u32::from_be_bytes(*b"_ANB");
 const UNBIND: u32 = u32::from_be_bytes(*b"_ANU");
+const PROVIDE: u32 = u32::from_be_bytes(*b"_ANP");
+const PROVIDED: u32 = u32::from_be_bytes(*b"_ANV");
+const UNPROVIDE: u32 = u32::from_be_bytes(*b"_ANX");
+/// Who came, so that this session can speak to it first.
+const VISIT: u32 = u32::from_be_bytes(*b"_ANH");
+const CHANGED: u32 = u32::from_be_bytes(*b"_ANC");
+/// Sent by this side of the bridge, which could not be built.
+pub(crate) const FAILED: u32 = u32::from_be_bytes(*b"_ANF");
 
 const MAX_NEIGHBORS: usize = 64;
 const MAX_LINKS: usize = 512;
@@ -36,6 +49,14 @@ pub(crate) trait Others: Send {
         intent: &Intent,
         holds: &dyn Fn(&str) -> bool,
     ) -> io::Result<Option<Result<String, String>>>;
+    /// The provider of an authority in another app that this one sees.
+    fn provider(
+        &mut self,
+        authority: &str,
+        holds: &dyn Fn(&str) -> bool,
+    ) -> io::Result<Option<OtherProvider>>;
+    /// The app that has this UID in this session.
+    fn package(&self, uid: u32) -> Option<String>;
     /// Start bringing the other app in. It says `ARRIVED` when it is here.
     fn reach(&mut self, package: &str) -> io::Result<()>;
     /// The process of this app is ready, so others may come in.
@@ -57,6 +78,7 @@ struct Neighbor {
     /// The root of the other session, while the bridge stands.
     root: Option<u32>,
     links: Vec<Link>,
+    wanted: Vec<providers::Wanted>,
     /// When to give up waiting for it, or to try again.
     due: Option<Instant>,
     asked: bool,
@@ -74,6 +96,9 @@ pub(super) struct Neighbors {
     ready: bool,
     /// What other apps asked before, with each connection held.
     early: Vec<(Intent, u32, i64)>,
+    providers: providers::Providers,
+    /// The sessions that came here, by the UID that each has in this one.
+    visitors: Vec<(u32, u32)>,
 }
 
 impl Neighbors {
@@ -95,7 +120,40 @@ pub(super) fn other_package<'a>(intent: &'a Intent, own: &str) -> Option<&'a str
         .filter(|package| *package != own)
 }
 
+/// Whether this app holds a permission of the platform.
+fn holds(
+    permissions: &crate::android::permissions::Permissions,
+    uid: u32,
+) -> impl Fn(&str) -> bool {
+    move |name| {
+        (permissions.check(Some(name), uid, 0, uid))
+            .is_ok_and(|answer| answer == crate::android::permissions::PERMISSION_GRANTED)
+    }
+}
+
 impl<A: App> ActivityAuthority<'_, A> {
+    /// The place of another app here, which may not be open yet.
+    fn neighbor(&mut self, package: String, uid: u32) -> Result<usize, Refusal> {
+        let known = &mut self.neighbors.known;
+        if let Some(at) = known.iter().position(|n| n.package == package) {
+            return Ok(at);
+        }
+        if known.len() >= MAX_NEIGHBORS {
+            return Err(unanswered("too many other apps"));
+        }
+        known.push(Neighbor {
+            package,
+            uid,
+            root: None,
+            links: Vec::new(),
+            wanted: Vec::new(),
+            due: None,
+            asked: false,
+            tries: 0,
+        });
+        Ok(known.len() - 1)
+    }
+
     /// `bindService` of another app: the answer of `IActivityManager`, which
     /// is negative for a service that exists and is not for this app.
     pub(super) fn bind_other(
@@ -104,11 +162,6 @@ impl<A: App> ActivityAuthority<'_, A> {
         connection: u32,
         flags: i64,
     ) -> Result<i32, Refusal> {
-        let (permissions, uid) = (&self.start.permissions, self.start.uid);
-        let holds = |name: &str| {
-            (permissions.check(Some(name), uid, 0, uid))
-                .is_ok_and(|answer| answer == crate::android::permissions::PERMISSION_GRANTED)
-        };
         let Some(others) = &mut self.start.others else {
             return Ok(0);
         };
@@ -120,7 +173,10 @@ impl<A: App> ActivityAuthority<'_, A> {
             eprintln!("neighbors: {package} is not visible");
             return Ok(0);
         };
-        match others.service(&intent, &holds).map_err(failed)? {
+        let found = (others)
+            .service(&intent, &holds(&self.start.permissions, self.start.uid))
+            .map_err(failed)?;
+        match found {
             None => return Ok(0),
             Some(Err(reason)) => {
                 eprintln!("neighbors: {package}: {reason}");
@@ -128,28 +184,11 @@ impl<A: App> ActivityAuthority<'_, A> {
             }
             Some(Ok(_)) => {}
         }
-        let known = &mut self.neighbors.known;
+        let known = &self.neighbors.known;
         if known.iter().map(|n| n.links.len()).sum::<usize>() >= MAX_LINKS {
             return Err(unanswered("too many service connections"));
         }
-        let at = match known.iter().position(|n| n.package == package) {
-            Some(at) => at,
-            None if known.len() >= MAX_NEIGHBORS => {
-                return Err(unanswered("too many other apps"));
-            }
-            None => {
-                known.push(Neighbor {
-                    package,
-                    uid,
-                    root: None,
-                    links: Vec::new(),
-                    due: None,
-                    asked: false,
-                    tries: 0,
-                });
-                known.len() - 1
-            }
-        };
+        let at = self.neighbor(package, uid)?;
         if let Err(refusal) = self.services.hold(self.app, connection) {
             self.leave_neighbor(at);
             return Err(refusal);
@@ -197,6 +236,11 @@ impl<A: App> ActivityAuthority<'_, A> {
         neighbor.root = None;
         neighbor.asked = false;
         neighbor.due = None;
+        self.lose_providers(at);
+        if self.leave_neighbor(at) {
+            return;
+        }
+        let neighbor = &mut self.neighbors.known[at];
         if neighbor.tries < MAX_RETRIES {
             neighbor.due = Some(Instant::now() + RETRY * RETRY_FACTOR.pow(neighbor.tries));
             neighbor.tries += 1;
@@ -261,7 +305,8 @@ impl<A: App> ActivityAuthority<'_, A> {
 
     /// Let go of an app that nobody uses. The bridge ends with its root.
     fn leave_neighbor(&mut self, at: usize) -> bool {
-        if !self.neighbors.known[at].links.is_empty() {
+        let neighbor = &self.neighbors.known[at];
+        if !neighbor.links.is_empty() || !neighbor.wanted.is_empty() {
             return false;
         }
         let neighbor = self.neighbors.known.swap_remove(at);
@@ -277,7 +322,10 @@ impl<A: App> ActivityAuthority<'_, A> {
     /// gives the UID, which no app of this session has.
     pub(super) fn neighbor_call(&mut self, call: &Call<'_>) -> bool {
         if call.node != ACTIVITY_MANAGER_NODE
-            || !matches!(call.code, ARRIVED | BIND | UNBIND)
+            || !matches!(
+                call.code,
+                ARRIVED | BIND | UNBIND | PROVIDE | PROVIDED | UNPROVIDE | VISIT | CHANGED | FAILED
+            )
             || call.uid == self.start.uid
             || !self.active()
         {
@@ -287,6 +335,18 @@ impl<A: App> ActivityAuthority<'_, A> {
         let result = (request.interface(LINK).map_err(malformed)).and_then(|()| match call.code {
             ARRIVED => self.arrived(call.uid, &mut request),
             BIND => self.bind_for_other(call.uid, &mut request),
+            PROVIDE => self.provide(call.uid, &mut request),
+            PROVIDED => self.provided(call.uid, &mut request),
+            UNPROVIDE => self.unprovide(&mut request),
+            VISIT => self.visited(call.uid, &mut request),
+            CHANGED => self.told_of_change(call.uid, &mut request),
+            FAILED => {
+                let waits = |n: &Neighbor| n.uid == call.uid && n.root.is_none() && n.asked;
+                if let Some(at) = self.neighbors.known.iter().position(waits) {
+                    self.lost(at);
+                }
+                Ok(())
+            }
             _ => {
                 let connection = request.handle().map_err(malformed)?;
                 finish(&request)?;
@@ -322,8 +382,12 @@ impl<A: App> ActivityAuthority<'_, A> {
         neighbor.root = Some(root);
         neighbor.asked = false;
         neighbor.due = None;
-        for index in 0..neighbor.links.len() {
+        self.announce(root);
+        for index in 0..self.neighbors.known[at].links.len() {
             self.ask(at, index);
+        }
+        for index in 0..self.neighbors.known[at].wanted.len() {
+            self.ask_provider(at, index);
         }
         Ok(())
     }
@@ -370,6 +434,9 @@ impl<A: App> ActivityAuthority<'_, A> {
             }
             self.services.release(self.app, connection);
         }
+        for (uid, id, session, authority) in std::mem::take(&mut self.neighbors.providers.early) {
+            self.provide_now(uid, id, session, &authority);
+        }
     }
 
     /// The bridge to another app ended, or a connection it had of this one.
@@ -383,13 +450,20 @@ impl<A: App> ActivityAuthority<'_, A> {
             return;
         }
         self.forget_early(handle, true);
+        (self.neighbors.visitors).retain(|(_, visitor)| *visitor != handle);
+        let providers = &mut self.neighbors.providers;
+        providers.leases.retain(|lease| lease.session != handle);
+        providers
+            .early
+            .retain(|(_, _, session, _)| *session != handle);
         self.drop_links(handle, true);
     }
 
     /// Try again what is due. Answers when something is due next.
     pub(super) fn attend_neighbors(&mut self) -> Option<Instant> {
         let now = Instant::now();
-        for at in 0..self.neighbors.known.len() {
+        // One that nobody needs any more leaves the list as it is lost.
+        for at in (0..self.neighbors.known.len()).rev() {
             let neighbor = &mut self.neighbors.known[at];
             if neighbor.due.is_none_or(|due| due > now) {
                 continue;
@@ -414,7 +488,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         if !self.start.background || self.state != State::Attached {
             return None;
         }
-        if self.services.in_use() {
+        if self.services.in_use() || !self.neighbors.providers.leases.is_empty() {
             self.neighbors.unused = None;
             return None;
         }

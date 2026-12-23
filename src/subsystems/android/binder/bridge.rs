@@ -44,6 +44,7 @@ const TYPE_BINDER: u32 = 0x7362_2a85;
 const TYPE_HANDLE: u32 = 0x7368_2a85;
 const ACCEPTS_FDS: u32 = 0x100;
 const OBJECT: usize = 24;
+const PROVIDER: &str = "android.content.IContentProvider";
 const RETAIN: u8 = 2;
 const RELEASE: u8 = 3;
 const DEAD_OBJECT: i32 = -32;
@@ -175,6 +176,25 @@ fn object(bytes: &mut [u8], offset: u64) -> io::Result<&mut [u8]> {
         .ok()
         .and_then(|at| bytes.get_mut(at..at.checked_add(OBJECT)?))
         .ok_or(ErrorKind::InvalidData.into())
+}
+
+/// Name the caller of a content provider as this session knows it, as the
+/// driver translates the identity it reports between namespaces. The provider
+/// refuses an attribution that is not of its caller. No other call names it.
+fn present(bytes: &mut [u8], uid: u32) {
+    let mut request = super::wire::Reader::new(bytes);
+    if request.interface(PROVIDER).is_err() {
+        return;
+    }
+    let at = bytes.len() - request.remaining();
+    // `AttributionSourceState`: its size, the PID and the UID. A call without
+    // one starts with the type of a `Uri`, which is less than any size.
+    let word = |at: usize| (bytes.get(at..at + 4)?.try_into().ok()).map(i32::from_le_bytes);
+    if word(at).is_none_or(|size| size < 12) || word(at + 8).is_none() {
+        return;
+    }
+    bytes[at + 4..at + 8].copy_from_slice(&(-1i32).to_le_bytes());
+    bytes[at + 8..at + 12].copy_from_slice(&uid.to_le_bytes());
 }
 
 /// The thread that speaks before the bridge runs.
@@ -653,9 +673,10 @@ impl Bridge {
         stream: &UnixStream,
         base: u32,
         depth: u32,
-        call: Frame,
+        mut call: Frame,
     ) -> io::Result<()> {
         let oneway = call.flags & ONE_WAY != 0;
+        present(&mut call.bytes, self.domain.uid());
         let sent = self.submit(tid, false, call);
         if oneway {
             if let Err(error) = sent {

@@ -665,7 +665,17 @@ fn config_observation_cannot_authorize_other_content_or_notify_writes() {
         )),
         EX_BAD_PARCELABLE
     );
-    assert_eq!(owner.reply_flags(CONTENT_NODE, 3), STATUS_CODE);
+    // The settings of the session change only by their own provider.
+    let mut w = Writer::default();
+    w.interface(content::DESCRIPTOR).i32(1).i32(1).i32(1);
+    w.string8(Some("content://settings/system/font_scale"));
+    w.null_binder();
+    w.i32(0).i32(1).i32(0).i32(35).string(PACKAGE);
+    let notice = call(CONTENT_NODE, content::NOTIFY, UID, &w.bytes, &[]);
+    assert_eq!(
+        exception(&owner.answer(PACKAGE, Some(&settings), &notice)),
+        EX_SECURITY
+    );
     assert!(app.watched.borrow().is_empty());
 }
 
@@ -1296,7 +1306,7 @@ fn media_observers_hear_what_r1_would_tell_them() {
     assert!(owner.observes_media());
     let told = |owner: &Facades<'_, Recorder>, uri: &str| {
         app.sent.borrow_mut().clear();
-        owner.media_changed(5, &[uri.to_owned()]);
+        owner.changed(5, &[uri.to_owned()], None);
         let sent = app.sent.borrow();
         sent.iter()
             .map(|one| one.0 - FIRST_HANDLE)
@@ -1311,6 +1321,54 @@ fn media_observers_hear_what_r1_would_tell_them() {
     assert_eq!(told(&owner, &format!("{images}/55")), [0]);
     owner.release().unwrap();
     assert!(!owner.observes_media());
+}
+
+#[test]
+fn a_provider_is_observed_and_announced_only_where_it_is_known() {
+    let app = Recorder::default();
+    let settings = crate::android::settings::captured_provider();
+    let mut owner = Facades::new(&app, DENSITY_DPI, Profile::default());
+    let notes = "content://dev.other.notes/notes";
+    let watch = |owner: &mut Facades<'_, Recorder>, uri: &str, handle: u32| {
+        let (mut w, mut offsets) = (Writer::default(), Vec::new());
+        w.interface(content::DESCRIPTOR).i32(1).i32(1);
+        w.string8(Some(uri)).i32(1);
+        w.handle(&mut offsets, handle);
+        w.i32(0).i32(35);
+        let query = call(CONTENT_NODE, content::REGISTER, UID, &w.bytes, &offsets);
+        owner.answer(PACKAGE, Some(&settings), &query).bytes == [0; 4]
+    };
+    // The change that `handle` made, and who hears it as its own or not.
+    let notify = |owner: &mut Facades<'_, Recorder>, uri: &str, from: Option<u32>, own, flags| {
+        app.sent.borrow_mut().clear();
+        let (mut w, mut offsets) = (Writer::default(), Vec::new());
+        w.interface(content::DESCRIPTOR).i32(1).i32(1).i32(1);
+        w.string8(Some(uri));
+        match from {
+            Some(handle) => w.handle(&mut offsets, handle),
+            None => w.null_binder(),
+        }
+        w.i32(own).i32(flags).i32(0).i32(35).string(PACKAGE);
+        let query = call(CONTENT_NODE, content::NOTIFY, UID, &w.bytes, &offsets);
+        let done = owner.answer(PACKAGE, Some(&settings), &query).bytes == [0; 4];
+        let heard = Vec::from_iter(app.sent.borrow().iter().map(|one| one.0));
+        done.then_some(heard)
+    };
+    assert!(!watch(&mut owner, notes, 70));
+    assert_eq!(notify(&mut owner, notes, None, 0, 1), None);
+    owner.admit_authority(notes);
+    assert!(watch(&mut owner, notes, 70) && watch(&mut owner, "content://dev.other.notes", 71));
+    assert!(!owner.observes_media());
+    assert!(!watch(&mut owner, "content://dev.other.notes2/notes", 72));
+    assert_eq!(notify(&mut owner, notes, None, 0, 1), Some(vec![70, 71]));
+    assert_eq!(notify(&mut owner, notes, Some(70), 0, 1), Some(vec![71]));
+    assert_eq!(
+        notify(&mut owner, notes, Some(70), 1, 1),
+        Some(vec![70, 71])
+    );
+    // Those that want descendants are left out of the exact URI.
+    assert_eq!(notify(&mut owner, notes, None, 0, 2), Some(vec![71]));
+    owner.release().unwrap();
 }
 
 #[test]

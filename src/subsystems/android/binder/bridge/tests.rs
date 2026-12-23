@@ -292,3 +292,30 @@ fn a_peer_identity_is_stable_and_never_the_app_of_the_session() -> io::Result<()
     }
     Ok(())
 }
+
+#[test]
+fn a_provider_hears_who_calls_it_as_its_own_session_names_it() {
+    let call = |interface: &str, first: i32| {
+        let mut w = Writer::default();
+        w.interface(interface);
+        let at = w.bytes.len();
+        w.i32(first).i32(321).i32(10_009).string("rest");
+        (w.bytes, at)
+    };
+    let words = |bytes: &[u8], at: usize| {
+        [0, 4, 8].map(|n| i32::from_le_bytes(bytes[at + n..at + n + 4].try_into().unwrap()))
+    };
+    let (mut bytes, at) = call(PROVIDER, 40);
+    present(&mut bytes, 10_100);
+    assert_eq!(words(&bytes, at), [40, -1, 10_100]);
+    // A `Uri` first, another interface and a call cut short.
+    for (interface, first) in [(PROVIDER, 3), ("dev.app.IOther", 40)] {
+        let (mut bytes, at) = call(interface, first);
+        present(&mut bytes, 10_100);
+        assert_eq!(words(&bytes, at), [first, 321, 10_009]);
+    }
+    let (bytes, at) = call(PROVIDER, 40);
+    for end in 0..at + 12 {
+        present(&mut bytes[..end].to_vec(), 10_100);
+    }
+}
