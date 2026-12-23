@@ -65,7 +65,7 @@ pub(super) fn acquire(
         private_files::same_version(&before, &path.symlink_metadata()?)?;
     }
     let mut command = crate::platforms::process::sealed(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("target/m05-gles/angle_display"),
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("essentials/graphics/angle_display"),
     );
     command.env_clear().current_dir(angle).stdin(Stdio::null());
     process::inherit_adapter_endpoint(&mut command, socket);

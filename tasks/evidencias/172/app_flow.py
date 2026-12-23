@@ -128,6 +128,7 @@ with tempfile.TemporaryDirectory(prefix="aether-flow-") as tmp:
                               error=[l for l in text.splitlines() if l.startswith("run:")][-1:] or (text.splitlines()[-4:] if code else []),
                               input_ms={p: round(latency[min(len(latency) - 1, len(latency) * p // 100)], 1) for p in (50, 95)} | {"count": len(latency)} if latency else None,
                               refused=sorted({l.strip()[:220] for l in lines if REFUSED.search(l)})[:12],
+                              storage=args.storage and [f"{p.relative_to(shared / '0')} {p.stat().st_size}" for p in sorted((shared / "0").rglob("*")) if p.is_file()],
                               steps=steps[-14:], snapshots=shots), indent=1, ensure_ascii=False))
         launch += 1
 sys.exit(failed)

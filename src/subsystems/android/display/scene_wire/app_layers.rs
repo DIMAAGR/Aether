@@ -25,6 +25,7 @@ const HINTS: u64 = 1 << 5
     | 1 << 38
     | 1 << 41
     | 1 << 42
+    | PRODUCER_DISCONNECT
     | EXTENDED_BRIGHTNESS;
 const ALLOWED: u64 = POSITION
     | Z
@@ -57,7 +58,9 @@ const WINDOW: u64 = BUFFER
     | 1 << 5
     | 1 << 23
     | 1 << 24
-    | 1 << 25;
+    | 1 << 25
+    | PRODUCER_DISCONNECT
+    | EXTENDED_BRIGHTNESS;
 
 const HIDDEN: u32 = 1;
 const OPAQUE: u32 = 2;

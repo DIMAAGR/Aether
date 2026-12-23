@@ -809,12 +809,17 @@ pub(super) fn read(args: [u64; 6], positional: bool) -> Result<i64, Pending> {
         drop(space);
         return timer.read(at as usize);
     }
-    if files.event_counter(fd as i32).is_some() {
+    if let Some(counter) = files.event_counter(fd as i32) {
         if positional {
             return Ok(-29); // ESPIPE
         }
         if len < 8 {
             return Ok(-22);
+        }
+        if !files.nonblocking(fd as i32) {
+            drop(files);
+            drop(space);
+            return super::eventfd::wait_read(&counter, at as usize);
         }
     }
     if len == 0 {

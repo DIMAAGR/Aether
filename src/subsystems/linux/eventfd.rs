@@ -1,5 +1,5 @@
-//! Contador Linux não bloqueante. O pipe Darwin sinaliza somente a transição
-//! entre contador vazio e não vazio, sob o mesmo lock.
+//! Contador do eventfd. O pipe Darwin sinaliza somente a transição entre
+//! contador vazio e não vazio, sob o mesmo lock.
 
 use super::{
     FILES, Pending, SPACE,
@@ -9,7 +9,7 @@ use crate::platforms::{fd_events as host, memory::copy};
 use std::{
     io::ErrorKind,
     os::fd::{AsFd, BorrowedFd, OwnedFd},
-    sync::Mutex,
+    sync::{Condvar, Mutex},
 };
 
 pub(super) const NONBLOCK: u32 = 0x800;
@@ -22,6 +22,7 @@ pub(super) struct Counter {
     read: OwnedFd,
     write: OwnedFd,
     value: Mutex<u64>,
+    changed: Condvar,
 }
 
 impl AsFd for Counter {
@@ -37,6 +38,7 @@ impl Counter {
             read,
             write,
             value: Mutex::new(0),
+            changed: Condvar::new(),
         })
     }
 
@@ -44,29 +46,41 @@ impl Counter {
         if bytes.len() < 8 {
             return Err(-EINVAL);
         }
-        let mut value = self.value.lock().unwrap_or_else(|e| e.into_inner());
-        if *value == 0 {
-            return Err(-EAGAIN);
-        }
-        host::read_marker(self.read.as_fd()).map_err(errno)?;
-        bytes[..8].copy_from_slice(&value.to_le_bytes());
-        *value = 0;
+        bytes[..8].copy_from_slice(&self.take(true)?.to_le_bytes());
         Ok(8)
     }
 
-    fn add(&self, amount: u64) -> Result<(), i64> {
+    fn take(&self, nonblocking: bool) -> Result<u64, i64> {
+        let mut value = self.value.lock().unwrap_or_else(|e| e.into_inner());
+        while *value == 0 {
+            if nonblocking {
+                return Err(-EAGAIN);
+            }
+            value = self.changed.wait(value).unwrap_or_else(|e| e.into_inner());
+        }
+        host::read_marker(self.read.as_fd()).map_err(errno)?;
+        let taken = std::mem::take(&mut *value);
+        self.changed.notify_all();
+        Ok(taken)
+    }
+
+    fn add(&self, amount: u64, nonblocking: bool) -> Result<(), i64> {
         if amount == u64::MAX {
             return Err(-EINVAL);
         }
         let mut value = self.value.lock().unwrap_or_else(|e| e.into_inner());
-        let next = value
-            .checked_add(amount)
-            .filter(|&v| v != u64::MAX)
-            .ok_or(-EAGAIN)?;
+        let next = loop {
+            match value.checked_add(amount).filter(|&v| v != u64::MAX) {
+                Some(next) => break next,
+                None if nonblocking => return Err(-EAGAIN),
+                None => value = self.changed.wait(value).unwrap_or_else(|e| e.into_inner()),
+            }
+        };
         if *value == 0 && next != 0 {
             host::write_marker(self.write.as_fd()).map_err(errno)?;
         }
         *value = next;
+        self.changed.notify_all();
         Ok(())
     }
 }
@@ -82,8 +96,8 @@ fn errno(error: std::io::Error) -> i64 {
 pub(super) fn create(args: [u64; 6]) -> Result<i64, Pending> {
     let [value, flags, ..] = args;
     let flags = flags as u32;
-    if flags & NONBLOCK == 0 || flags & !(CLOEXEC | NONBLOCK) != 0 {
-        return Err(Pending("eventfd2 fora do perfil não bloqueante"));
+    if flags & !(CLOEXEC | NONBLOCK) != 0 {
+        return Err(Pending("eventfd2 com semáforo ou flag desconhecida"));
     }
     let counter = match Counter::empty() {
         Ok(counter) => counter,
@@ -91,7 +105,7 @@ pub(super) fn create(args: [u64; 6]) -> Result<i64, Pending> {
         Err(host::PipeError::SystemLimit) => return Ok(-23),
         Err(host::PipeError::Unavailable) => return Err(Pending("pipe do eventfd indisponível")),
     };
-    if let Err(errno) = counter.add(u64::from(value as u32)) {
+    if let Err(errno) = counter.add(u64::from(value as u32), true) {
         return Ok(errno);
     }
     let mut files = FILES.lock().unwrap_or_else(|e| e.into_inner());
@@ -104,11 +118,31 @@ pub(super) fn create(args: [u64; 6]) -> Result<i64, Pending> {
 pub(super) fn try_write(fd: i32, address: usize, count: u64) -> Option<Result<i64, Pending>> {
     let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
     let counter = files.event_counter(fd)?;
+    let nonblocking = files.nonblocking(fd);
     drop(files);
-    Some(write(&counter, address, count))
+    Some(write(&counter, nonblocking, address, count))
 }
 
-fn write(counter: &Counter, address: usize, count: u64) -> Result<i64, Pending> {
+/// `read` on a counter without `O_NONBLOCK`. No lock is held while it waits,
+/// so another guest thread can write the value it waits for.
+pub(super) fn wait_read(counter: &Counter, address: usize) -> Result<i64, Pending> {
+    let value = match counter.take(false) {
+        Ok(value) => value,
+        Err(errno) => return Ok(errno),
+    };
+    let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+    if !space.accessible(address, 8, true)? {
+        return Ok(-EFAULT);
+    }
+    // SAFETY: SPACE keeps the eight writable bytes mapped during the copy.
+    Ok(if unsafe { copy::write(address, &value.to_le_bytes()) } {
+        8
+    } else {
+        -EFAULT
+    })
+}
+
+fn write(counter: &Counter, nonblocking: bool, address: usize, count: u64) -> Result<i64, Pending> {
     if count < 8 {
         return Ok(-EINVAL);
     }
@@ -119,6 +153,39 @@ fn write(counter: &Counter, address: usize, count: u64) -> Result<i64, Pending> 
     }
     drop(space);
     Ok(counter
-        .add(u64::from_le_bytes(bytes))
+        .add(u64::from_le_bytes(bytes), nonblocking)
         .map_or_else(|errno| errno, |()| 8))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+
+    #[test]
+    fn a_blocking_read_waits_for_another_thread() {
+        let counter = Arc::new(Counter::empty().ok().unwrap());
+        assert_eq!(counter.take(true), Err(-EAGAIN));
+        let reader = std::thread::spawn({
+            let counter = Arc::clone(&counter);
+            move || counter.take(false)
+        });
+        counter.add(3, false).unwrap();
+        assert_eq!(reader.join().unwrap(), Ok(3));
+        assert_eq!(counter.take(true), Err(-EAGAIN));
+    }
+
+    #[test]
+    fn a_full_counter_blocks_the_writer_until_it_is_read() {
+        let counter = Arc::new(Counter::empty().ok().unwrap());
+        counter.add(u64::MAX - 1, true).unwrap();
+        assert_eq!(counter.add(1, true), Err(-EAGAIN));
+        let writer = std::thread::spawn({
+            let counter = Arc::clone(&counter);
+            move || counter.add(5, false)
+        });
+        assert_eq!(counter.take(false), Ok(u64::MAX - 1));
+        assert_eq!(writer.join().unwrap(), Ok(()));
+        assert_eq!(counter.take(false), Ok(5));
+    }
 }

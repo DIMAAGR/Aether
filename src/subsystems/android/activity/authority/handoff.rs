@@ -2,7 +2,10 @@
 //! with a bounded stack of stopped callers. No Activity token is recycled.
 use super::grants::{NAMES, REQUEST_PERMISSIONS};
 use super::*;
-use crate::android::{activity::transaction::ActivityResult, package::app_info::FLAG_NO_HISTORY};
+use crate::android::{
+    activity::transaction::ActivityResult,
+    package::{app_info::FLAG_NO_HISTORY, authority::Wanted},
+};
 
 pub(super) const NEXT: u64 = STORAGE_STATS_NODE + 1;
 const REQUEST_FINISH: &str = "android.app.IRequestFinishCallback";
@@ -239,6 +242,12 @@ impl<A: App> ActivityAuthority<'_, A> {
             Destination::Unresolved(code) => {
                 eprintln!("activity-authority: no Activity for the intent, start={code}");
                 return Ok(code);
+            }
+            Destination::Private(launch, Some(request)) if launch.intent.flags & NEW_TASK != 0 => {
+                // `ActivityStarter.sendNewTaskResultRequestIfNeeded`: the
+                // caller hears of a cancelled result, and no other comes.
+                self.deliver(self.token(), request, 0, None)?;
+                (launch, None)
             }
             Destination::Private(launch, wanted) => (launch, wanted),
             Destination::Host(asked, wanted) => return self.ask_host(asked, wanted),
@@ -739,10 +748,9 @@ impl<A: App> ActivityAuthority<'_, A> {
             intent => intent.map_err(malformed)?,
         };
         // An own component receives the data like any other extra.
-        let data = if intent.component.is_none() {
-            intent.uri.take().map(|(_, uri)| uri)
-        } else {
-            None
+        let (tag, data) = match intent.uri.take_if(|_| intent.component.is_none()) {
+            Some((tag, uri)) => (Some(tag), Some(uri)),
+            None => (None, None),
         };
         if data.is_some() && !self.window_drawn {
             // Nobody asked for another application before the first frame.
@@ -834,6 +842,12 @@ impl<A: App> ActivityAuthority<'_, A> {
         {
             return Ok(Destination::Settings(wanted));
         }
+        if let Some(class) = self.matching_activity(&intent, resolved.as_deref(), data.as_deref()) {
+            // `ActivityTaskSupervisor.resolveActivity` names what it found.
+            intent.component = Some((bind.package_name.clone(), class));
+            intent.uri = tag.zip(data);
+            return self.own_destination(intent, wanted, call.uid);
+        }
         if let Some(url) = data {
             if wanted.is_some() {
                 return Ok(Destination::Unresolved(START_INTENT_NOT_RESOLVED));
@@ -875,6 +889,41 @@ impl<A: App> ActivityAuthority<'_, A> {
         self.own_destination(intent, wanted, call.uid)
     }
 
+    /// The only Activity of this app that takes an implicit `intent`, when no
+    /// program of the Mac would be asked first.
+    fn matching_activity(
+        &self,
+        intent: &Intent,
+        mime_type: Option<&str>,
+        data: Option<&str>,
+    ) -> Option<String> {
+        let bind = &self.start.bind;
+        let scheme = match data {
+            Some(uri) => Some(uri.split_once(':')?.0),
+            None => None,
+        };
+        if intent.component.is_some()
+            || intent
+                .package
+                .as_ref()
+                .is_some_and(|name| *name != bind.package_name)
+            || intent.clip.is_some()
+            || matches!(scheme, Some("http" | "https"))
+            || (data.is_none() && intent.host_request().is_some())
+        {
+            return None;
+        }
+        let wanted = Wanted {
+            action: intent.action.as_deref()?,
+            categories: &intent.categories,
+            mime_type,
+            scheme,
+        };
+        (self.start.packages.as_ref()?)
+            .matching_activity(&bind.info, &wanted)
+            .ok()?
+    }
+
     /// An Activity of this app that `intent` names.
     fn own_destination(
         &self,
@@ -909,14 +958,16 @@ impl<A: App> ActivityAuthority<'_, A> {
             | REORDER_TO_FRONT
             | NO_USER_ACTION;
         let document = intent.flags & NEW_DOCUMENT != 0;
-        if intent.flags & !(PLACED | NEW_DOCUMENT) != 0 {
+        // Read and write grants say nothing to the app that holds the data.
+        let grants = match &intent.uri {
+            Some((_, uri)) if uri.starts_with("content://") => 0b11,
+            _ => 0,
+        };
+        if intent.flags & !(PLACED | NEW_DOCUMENT | grants) != 0 {
             return Err(unanswered(format!(
                 "private Activity launch flags={:#x}",
                 intent.flags
             )));
-        }
-        if wanted.is_some() && intent.flags & NEW_TASK != 0 {
-            return Err(unanswered("result from a new task"));
         }
         let packages = self.start.packages.as_ref().ok_or_else(denied)?;
         let mut info = packages
@@ -924,9 +975,6 @@ impl<A: App> ActivityAuthority<'_, A> {
             .map_err(|e| unanswered(e.to_string()))?;
         // The session has one task, so singleInstance shares it too.
         if matches!(info.launch_mode, 2 | 3) {
-            if wanted.is_some() {
-                return Err(unanswered("result from a new task"));
-            }
             // ActivityStarter.computeLaunchingTaskFlags, before the first
             // window and with no other instance in the private task.
             intent.flags |= NEW_TASK;

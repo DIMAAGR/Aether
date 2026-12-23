@@ -95,7 +95,15 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
-**2026-12-23 · [AET-193](../../tasks/193-provedor-de-midia.md) · Fossify Gallery lists photos.** The shared storage now answers `MediaStore`. The Gallery home screen matches Android 15 with the same photos, and opening, swiping and reading the properties of a photo work (`activity-1bedca0c`, `activity-445680d2`). Scanning and querying a folder of 10,000 photos takes about 37 ms. Raw clock 4 is also supported, because the GIF library closed the app without it. Full suite: 1220 passed, no failures (`run-20261223-021405.VNuU0MBF`). Still open: animated GIFs show a black screen, because they need `TextureView`.
+**2026-12-23 · [AET-194](../../tasks/194-renderizador-original.md) · Apps draw with the original GPU renderer.** The visual worker no longer turns off hardware rendering, so HWUI runs on ANGLE and Metal as it does on a phone. Animated GIFs, `Config.HARDWARE` bitmaps, blur, elevation shadows and the text magnifier now work. The Render Probe gives the same 18 results on Android 15 and on Aether. On CalcYou, touch to image went from p50 18.5 and 19.5 ms to 12.0 and 13.7 ms, and p95 from 65.9 and 53.5 ms to 37.9 and 37.7 ms. First frame stayed in the same range (3494 ms), and idle memory grew by about 22 MiB.
+
+Repeating 57 approved scripts from 11 apps found two regressions, both fixed: resizing a window closed the session, and a covered screen kept a focus highlight.
+
+**2026-12-23 · [AET-172](../../tasks/172-navegacao-local.md) · An implicit intent can open a screen of the same app.** `startActivity` now compares action, categories, type and scheme with the filters of the app, as `IntentFilter.match` does. The Edit button of Fossify Gallery opens its editor, which crops, filters and saves a new photo. When several screens match, or a filter depends on a host or a path, nothing opens yet.
+
+Full suite: 1226 passed, no failures (`run-20261223-032526.d2jri5bj`), before the focus highlight fix. The 191 display tests passed after it.
+
+**2026-12-23 · [AET-193](../../tasks/193-provedor-de-midia.md) · Fossify Gallery lists photos.** The shared storage now answers `MediaStore`. The Gallery home screen matches Android 15 with the same photos, and opening, swiping and reading the properties of a photo work (`activity-1bedca0c`, `activity-445680d2`). Scanning and querying a folder of 10,000 photos takes about 37 ms. Raw clock 4 is also supported, because the GIF library closed the app without it. Full suite: 1220 passed, no failures (`run-20261223-021405.VNuU0MBF`). Animated GIFs showed a black screen until AET-194.
 
 **2026-12-23 · [AET-154](../../tasks/154-catalogo-de-compatibilidade.md#perfect-com-um-limite-de-outro-marco) · Eleven of fourteen M07 apps are Perfect.** Markor closed its battery: first frame in 3224 ms (2917 to 3477, five runs), 414 MiB idle, touch to image p50 38.4 ms and p95 55.0 ms. The maintainer decided that limits owned by a later milestone do not block the rating, which also promotes Clock You, Fossify Clock and Fossify Calendar. Markor still closes when its HTML preview opens, because it needs a WebView (M16).
 

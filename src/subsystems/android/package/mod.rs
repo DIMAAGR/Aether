@@ -32,6 +32,7 @@ pub(crate) const DEVICE_SDK: i32 = 35;
 pub(crate) mod app_info;
 pub(crate) mod authority;
 pub(crate) mod dynamic_colors;
+mod intent_filter;
 #[cfg(any(feature = "keystore", test))]
 pub(crate) mod locale_config;
 mod manifest;

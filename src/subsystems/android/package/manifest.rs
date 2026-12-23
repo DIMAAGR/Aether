@@ -152,6 +152,8 @@ pub(super) struct Declared {
     /// The action names in the filters of every activity and alias, also of
     /// disabled ones. `None` stands for one that is not a literal.
     pub(super) activity_actions: Vec<Option<String>>,
+    /// Every filter of every activity and alias, in manifest order.
+    pub(super) activity_filters: Vec<super::intent_filter::ActivityFilter>,
     /// Any activity filter in the INFO category.
     pub(super) info_category: bool,
     /// Only unambiguous literal names. Missing entries prevent a negative lookup.
@@ -738,12 +740,27 @@ fn parse_as(
                             None | Some(Value::Bool(false) | Value::Int(0))
                         );
                         filter = (false, false);
+                        const PRIORITY: [u32; 2] = [0x0101_001c, 0x0101_0558];
+                        manifest.declared.activity_filters.push(
+                            super::intent_filter::ActivityFilter {
+                                activity: manifest.activity_declarations.len(),
+                                narrowed: attributes.iter().any(|a| {
+                                    a.resource_id.is_some_and(|id| PRIORITY.contains(&id))
+                                }),
+                                ..Default::default()
+                            },
+                        );
                         described = attributes
                             .iter()
                             .any(|a| find(std::slice::from_ref(a), auto).is_none());
                     }
                     (Some("intent-filter"), "action") if stack.len() == 4 => {
                         let action = string(attributes, NAME);
+                        if activity.is_some()
+                            && let Some(filter) = manifest.declared.activity_filters.last_mut()
+                        {
+                            filter.actions.extend(action.clone());
+                        }
                         filter.0 |= action.as_deref() == Some(ACTION_MAIN);
                         if activity.is_some()
                             && !manifest.declared.activity_actions.contains(&action)
@@ -753,9 +770,19 @@ fn parse_as(
                     }
                     (Some("intent-filter"), "category") if stack.len() == 4 => {
                         let category = string(attributes, NAME);
+                        if activity.is_some()
+                            && let Some(filter) = manifest.declared.activity_filters.last_mut()
+                        {
+                            filter.categories.extend(category.clone());
+                        }
                         filter.1 |= category.as_deref() == Some(CATEGORY_LAUNCHER);
                         manifest.declared.info_category |=
                             category.as_deref() == Some(CATEGORY_INFO);
+                    }
+                    (Some("intent-filter"), "data") if stack.len() == 4 && activity.is_some() => {
+                        if let Some(filter) = manifest.declared.activity_filters.last_mut() {
+                            filter.add_data(attributes);
+                        }
                     }
                     _ => {}
                 }

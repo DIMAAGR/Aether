@@ -1479,3 +1479,21 @@ Consequências: uma futura exportação do container precisa excluir o registro 
 **Consequências.** Texto vindo do app chega a um analisador C no processo da autoridade. O autorizador e os limites reduzem o risco, mas não isolam uma falha de memória do SQLite.
 
 **Revisão.** Rever se surgir falha explorável no SQLite do sistema, se outro provedor precisar de escrita, ou se a consulta puder ir para um processo confinado.
+
+## ADR 099 — Renderizador original em vez do Canvas por software
+
+**Estado: proposta em 23/12/2026, aguarda revisão do mantenedor.** Origem na [AET-194](../../tasks/194-renderizador-original.md). Amplia o [ADR 096](#adr-096--egl-e-gles-do-aplicativo-sobre-angle) para todos os apps.
+
+**Necessidade.** `TextureView`, `PixelCopy` da janela e sombras só existem com o renderizador acelerado. O Aether o desligava porque não havia GLES. Desde o ADR 096 há.
+
+**Decisão proposta.** Deixar o HWUI original desenhar as janelas, pela ANGLE com Metal que os apps Flutter já usam. O manifesto do app decide a aceleração, como no Android.
+
+| Alternativa | Motivo |
+| --- | --- |
+| Manter o software e aceitar os limites | GIF, lupa e sombras continuariam diferentes do Android, em qualquer app |
+| Ligar só para os apps que precisam | Lista por app, proibida no projeto |
+| HWUI sobre Vulkan e MoltenVK | Fica para a [AET-035](../../tasks/035-graficos-vulkan.md) |
+
+**Consequências.** O toque chega à tela mais cedo. A abertura fica de 150 a 260 ms mais lenta e o repouso ganha cerca de 25 MiB. Todo app visual passa a ter um processo ANGLE, e a falha dele vira perda de contexto EGL.
+
+**Revisão.** Rever se a regressão dos apps aprovados mostrar perda, ou quando houver buffer compartilhado entre a ANGLE e o compositor, que dispensa a cópia de cada quadro.

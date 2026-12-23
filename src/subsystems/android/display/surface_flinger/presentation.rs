@@ -128,6 +128,8 @@ pub(super) struct Queue {
     // The window's image in the last composition. An app layer over or under
     // it can change alone, and then the offer brings no frame of this queue.
     shown: Option<Image>,
+    /// The image on the screen has more in it than the window's own frame.
+    composed: bool,
     redraw: bool,
     serial: u32,
     withdrawn_after: Option<i64>,
@@ -343,6 +345,7 @@ impl Queue {
             released: false,
             in_flight: None,
             shown: None,
+            composed: false,
             redraw: false,
             serial: 0,
             withdrawn_after: None,
@@ -1335,8 +1338,9 @@ impl SurfaceFlinger<'_> {
         // The app's own layers join the window's image. Each change of theirs
         // offers a new one, with or without a new frame of the window.
         let children = events.is_some() && scene.has_children(id);
-        let redraw = children && self.app_layers.dirty();
         let queue = self.pending.get_mut(&id).ok_or(io::ErrorKind::NotFound)?;
+        // The last layer to go also leaves the window to be drawn again.
+        let redraw = (children || queue.composed) && self.app_layers.dirty();
         let Some((frame, file)) = queue.frames.front() else {
             if redraw && let Some(image) = queue.shown.clone() {
                 let latch = now()?;
@@ -1350,6 +1354,7 @@ impl SurfaceFlinger<'_> {
                 queue.serial = serial;
                 queue.in_flight = Some(latch);
                 queue.redraw = true;
+                queue.composed = children;
                 timing("sent", id, ("redraw", i64::from(serial)), Some(latch));
                 for (listener, code, parcel) in messages {
                     self.binder.notify_parcel(listener, code, parcel)?;
@@ -1363,7 +1368,7 @@ impl SurfaceFlinger<'_> {
             || !(1..=i32::from(u16::MAX)).contains(&frame.height)
             || frame.buffer >> 32 != u64::from(producer)
             || (size != queue.displayed && Some(size) != queue.requested)
-            || !(children && frame.format == 1)
+            || !(frame.format == 1 && (children || self.app_layers.opaque_window(id)))
                 && !base_format(
                     frame.format,
                     window
@@ -1398,6 +1403,7 @@ impl SurfaceFlinger<'_> {
                 offer(endpoint, file, producer, size, serial)?;
             }
             queue.shown = Some(image);
+            queue.composed = children;
             self.last_serial = serial;
             queue.serial = serial;
             self.windows

@@ -17,6 +17,7 @@ constexpr auto invalid = AIMAPPER_ERROR_BAD_VALUE;
 constexpr auto unavailable = AIMAPPER_ERROR_UNSUPPORTED;
 constexpr auto exhausted = AIMAPPER_ERROR_NO_RESOURCES;
 constexpr char standard[] = "android.hardware.graphics.common.StandardMetadataType";
+constexpr int RGB_565 = 4;
 enum Word { FD, WIDTH, HEIGHT, STRIDE, FORMAT, USAGE, ID_LO, ID_HI, WORDS };
 
 // All imports own a duplicate. Only the public prefix travels over Binder.
@@ -24,6 +25,8 @@ enum Word { FD, WIDTH, HEIGHT, STRIDE, FORMAT, USAGE, ID_LO, ID_HI, WORDS };
 // or callbacks while holding the mutex. The first lock maps the pixels and
 // the mapping lives until freeBuffer: mapping again for each frame would
 // fault every page of it back in.
+int pixel(const int *w) { return w[FORMAT] == RGB_565 ? 2 : 4; }
+
 struct Import {
     native_handle_t handle;
     int words[WORDS];
@@ -55,9 +58,9 @@ AIMapper_Error acquire(buffer_handle_t raw, buffer_handle_t *out) {
     memcpy(w, raw->data, sizeof w);
     if (w[WIDTH] <= 0 || w[HEIGHT] <= 0 || w[STRIDE] < w[WIDTH] ||
         w[STRIDE] > 16384 || w[HEIGHT] > 16384 ||
-        (w[FORMAT] != 1 && w[FORMAT] != 2) ||
-        (w[USAGE] != 0x33 && w[USAGE] != 0x933) || !(w[ID_LO] | w[ID_HI])) return bad;
-    size_t size = size_t(w[STRIDE]) * w[HEIGHT] * 4;
+        (w[FORMAT] != 1 && w[FORMAT] != 2 && w[FORMAT] != RGB_565) ||
+        !w[USAGE] || (w[USAGE] & ~0xb33) || !(w[ID_LO] | w[ID_HI])) return bad;
+    size_t size = size_t(w[STRIDE]) * w[HEIGHT] * pixel(w);
     int fd = dup(w[FD]);
     if (fd < 0) return bad;
     if (ioctl(fd, _IO('w', 4), 0) != static_cast<int>(size)) {
@@ -173,13 +176,15 @@ void plane(Writer &o, const int *w, size_t size) {
     const int channels = w[FORMAT] == 1 ? 4 : 3; // RGBX has no alpha component
     o.word(1);
     o.word(channels);
+    constexpr int packed[][2] = {{11, 5}, {5, 6}, {0, 5}};
+    const bool small = w[FORMAT] == RGB_565;
     for (int c = 0; c < channels; ++c) {
         o.type(channel, rgba[c]);
-        o.word(c * 8);
-        o.word(8);
+        o.word(small ? packed[c][0] : c * 8);
+        o.word(small ? packed[c][1] : 8);
     }
     // Offset, sample bits, stride, width, height, size and subsampling.
-    const int64_t layout[] = {0, 32, int64_t(w[STRIDE]) * 4, w[WIDTH], w[HEIGHT], int64_t(size), 1, 1};
+    const int64_t layout[] = {0, pixel(w) * 8, int64_t(w[STRIDE]) * pixel(w), w[WIDTH], w[HEIGHT], int64_t(size), 1, 1};
     o.bytes(layout, sizeof layout);
 }
 
@@ -196,8 +201,8 @@ int32_t metadata(buffer_handle_t h, int64_t type, void *out, size_t capacity) {
         case 4: value = w[HEIGHT]; break;
         case 5: value = 1; break;
         case 6: value = w[FORMAT]; bytes = 4; break;
-        case 7: // DRM_FORMAT_ABGR8888 / XBGR8888, little-endian RGBA / RGBX.
-            value = w[FORMAT] == 1 ? 0x34324241 : 0x34324258;
+        case 7: // DRM_FORMAT_ABGR8888 / XBGR8888 / RGB565, little-endian RGBA / RGBX / 565.
+            value = w[FORMAT] == 1 ? 0x34324241 : w[FORMAT] == RGB_565 ? 0x36314752 : 0x34324258;
             bytes = 4;
             break;
         case 8: value = 0; break; // linear

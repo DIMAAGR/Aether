@@ -3,6 +3,7 @@
 //! and its layers into the one base image the presenter shows.
 use super::presentation::{Credit, release_id, stats};
 use super::*;
+use crate::android::graphics_allocator::RGB_565;
 use crate::platforms::memory::file::{Pixels, shared_memory};
 use scene::{AppLayer, Drawn, LayerId};
 use scene_wire::app_layers::Content;
@@ -40,6 +41,39 @@ impl Image {
             buffer: frame.buffer,
             number: frame.number,
         }
+    }
+
+    /// The same picture in RGBX 8888. An RGB 565 buffer is widened for every
+    /// frame, since its producer draws on it again. The rest pass through.
+    fn widened(self) -> io::Result<Self> {
+        if self.format != RGB_565 {
+            return Ok(self);
+        }
+        let bytes = self.bytes();
+        let source = Pixels::source(&self.file, (bytes / 2).next_multiple_of(16384))?;
+        let (writer, reader) = shared_memory(bytes, true)?;
+        let mut canvas = Pixels::canvas(&writer, bytes)?;
+        // Two pixels in each word, and a stride that is a multiple of four.
+        let mut words = vec![0; (self.stride / 2) as usize];
+        for (y, row) in canvas
+            .pixels()
+            .chunks_exact_mut(self.stride as usize)
+            .take(self.size[1] as usize)
+            .enumerate()
+        {
+            source.read(y * words.len(), &mut words);
+            for (x, pixel) in row.iter_mut().enumerate() {
+                let v = words[x / 2] >> (16 * (x % 2)) & 0xffff;
+                let [r, g, b] = [v >> 11, v >> 5 & 63, v & 31];
+                *pixel =
+                    BLACK | (b << 3 | b >> 2) << 16 | (g << 2 | g >> 4) << 8 | (r << 3 | r >> 2);
+            }
+        }
+        Ok(Self {
+            file: Arc::new(reader.ok_or(io::ErrorKind::InvalidData)?),
+            format: 2,
+            ..self
+        })
     }
 
     fn bytes(&self) -> u64 {
@@ -283,6 +317,11 @@ impl AppLayers {
         Some((layer.producer?.0, image.size, image.format))
     }
 
+    /// Whether the app declared this window opaque.
+    pub(super) fn opaque_window(&self, id: LayerId) -> bool {
+        self.windows.get(&id) == Some(&true)
+    }
+
     pub(super) fn window_opacity(&mut self, id: LayerId, opaque: bool) {
         if self.windows.insert(id, opaque) != Some(opaque) {
             self.base = None;
@@ -404,7 +443,7 @@ impl AppLayers {
         layer.producer = Some((frame.generation, frame.producer_id));
         let first = layer.listener.replace(frame.listener).is_none();
         let listener = frame.listener;
-        layer.queued.push_back((frame, image, credit));
+        layer.queued.push_back((frame, image.widened()?, credit));
         self.dirty = true;
         Ok(first.then_some(listener))
     }
@@ -874,6 +913,30 @@ mod tests {
             assert_eq!(released, 2);
             assert!(layers.waiting().next().is_none());
         }
+    }
+
+    #[test]
+    fn a_565_frame_is_widened() {
+        let size = [5, 2];
+        // Two 16-bit pixels in each word: red, green, blue, white, black.
+        let row = [0x07e0_f800, 0xffff_001f, 0, 0];
+        let (writer, reader) = shared_memory(16384, true).unwrap();
+        let mut pixels = Pixels::canvas(&writer, 16384).unwrap();
+        pixels.pixels()[..4].copy_from_slice(&row);
+        pixels.pixels()[4..8].copy_from_slice(&row);
+        let image = Image {
+            file: Arc::new(reader.unwrap()),
+            size,
+            stride: 8,
+            format: RGB_565,
+            buffer: 1,
+            number: 1,
+        };
+        let wide = image.widened().unwrap();
+        assert_eq!((wide.format, wide.stride, wide.size), (2, 8, size));
+        let expected = [RED, GREEN, 0xffff_0000, 0xffff_ffff, BLACK];
+        assert_eq!(read(&wide.file, [8, 2])[..5], expected);
+        assert_eq!(read(&wide.file, [8, 2])[8..13], expected);
     }
 
     #[test]

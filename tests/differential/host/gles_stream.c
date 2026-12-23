@@ -16,7 +16,7 @@ int ANativeWindow_dequeueBuffer(ANativeWindow *w, ANativeWindowBuffer **b, int *
     AHardwareBuffer *h = &w->buffer;
     if ((int)h->width != w->width || (int)h->height != w->height) {
         free(h->bytes);
-        *h = (AHardwareBuffer){w->width, w->height, w->width + 3, w->format ? w->format : 1, NULL};
+        *h = (AHardwareBuffer){w->width, w->height, w->width + 3, w->format ? w->format : 1, NULL, 0};
         h->bytes = malloc((size_t)h->stride * h->height * 4);
     }
     memset(h->bytes, 0xee, (size_t)h->stride * h->height * 4);
@@ -157,7 +157,8 @@ static void check_drawing(ANativeWindow *window) {
     GLint value = 0, extensions = 0;
     glGetIntegerv(GL_NUM_EXTENSIONS, &extensions);
     CHECK(extensions > 5 && glGetStringi(GL_EXTENSIONS, extensions - 1));
-    CHECK(!strstr((char *)glGetString(GL_EXTENSIONS), "EGL_image") && !strstr((char *)glGetString(GL_EXTENSIONS), "ANGLE"));
+    CHECK(!strcmp((char *)glGetStringi(GL_EXTENSIONS, extensions - 1), "GL_OES_EGL_image_external_essl3"));
+    CHECK(strstr((char *)glGetString(GL_EXTENSIONS), "GL_OES_EGL_image_external ") && !strstr((char *)glGetString(GL_EXTENSIONS), "ANGLE"));
     glGetIntegerv(GL_MAX_TEXTURE_SIZE, &value);
     CHECK(value >= 4096);
     float range[2] = {0};
@@ -650,6 +651,147 @@ static void measure(EGLSurface surface, int frames) {
 }
 
 // usage: gles_stream PROVIDER LIBRARIES [frames]
+// A frame of another producer, sampled as TextureView and PixelCopy do. The
+// 2D texture of the same unit is another one and stays bound.
+// What GL writes to a texture that is an Android buffer returns to the buffer.
+static void check_stored(void) {
+    typedef void (*target_call)(GLenum, void *);
+    PFNEGLCREATEIMAGEKHRPROC create = (PFNEGLCREATEIMAGEKHRPROC)eglGetProcAddress("eglCreateImageKHR");
+    PFNEGLDESTROYIMAGEKHRPROC destroy = (PFNEGLDESTROYIMAGEKHRPROC)eglGetProcAddress("eglDestroyImageKHR");
+    target_call aim = (target_call)eglGetProcAddress("glEGLImageTargetTexture2DOES");
+    PFNEGLCREATESYNCKHRPROC fence = (PFNEGLCREATESYNCKHRPROC)eglGetProcAddress("eglCreateSyncKHR");
+    PFNEGLCLIENTWAITSYNCKHRPROC wait = (PFNEGLCLIENTWAITSYNCKHRPROC)eglGetProcAddress("eglClientWaitSyncKHR");
+    PFNEGLDESTROYSYNCKHRPROC forget = (PFNEGLDESTROYSYNCKHRPROC)eglGetProcAddress("eglDestroySyncKHR");
+    CHECK(fence && wait && forget && strstr(eglQueryString(d, EGL_EXTENSIONS), "EGL_KHR_fence_sync"));
+    CHECK(!fence(d, 0x1234, NULL) && eglGetError() == EGL_BAD_ATTRIBUTE);
+    CHECK(!wait(d, EGL_NO_SYNC_KHR, 0, 0) && eglGetError() == EGL_BAD_PARAMETER);
+    unsigned int pixels[6] = {RED, GREEN, 0xeeeeeeee, RED, GREEN, 0xeeeeeeee}, blue = BLUE, found = 0;
+    unsigned short small[8] = {0xf800, 0x07e0, 0x1234, 0x1234, 0xf800, 0x07e0, 0x1234, 0x1234}, one = 0x3a5b;
+    AHardwareBuffer buffers[] = {
+        {.width = 2, .height = 2, .stride = 3, .format = 1, .bytes = (unsigned char *)pixels},
+        {.width = 2, .height = 2, .stride = 4, .format = 4, .bytes = (unsigned char *)small}};
+    GLuint names[2], framebuffer;
+    GLint was = 0;
+    GLfloat clear[4];
+    glGetFloatv(GL_COLOR_CLEAR_VALUE, clear);
+    glGenTextures(2, names);
+    glGenFramebuffers(1, &framebuffer);
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &was);
+    for (int i = 0; i < 2; ++i) {
+        EGLImageKHR image = create(d, EGL_NO_CONTEXT, EGL_NATIVE_BUFFER_ANDROID, as_buffer(&buffers[i]), NULL);
+        glBindTexture(GL_TEXTURE_2D, names[i]);
+        aim(GL_TEXTURE_2D, image);
+        CHECK(destroy(d, image) && buffers[i].references == 1); // the texture keeps it
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 2);
+        if (i) glTexSubImage2D(GL_TEXTURE_2D, 0, 1, 1, 1, 1, GL_RGB, GL_UNSIGNED_SHORT_5_6_5, &one);
+        else glTexSubImage2D(GL_TEXTURE_2D, 0, 1, 1, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, &blue);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+        NO_ERROR();
+    }
+    EGLSyncKHR sync = fence(d, EGL_SYNC_FENCE_KHR, NULL);
+    CHECK(sync && wait(d, sync, 0, EGL_FOREVER_KHR) == EGL_CONDITION_SATISFIED_KHR && forget(d, sync));
+    CHECK(pixels[0] == RED && pixels[1] == GREEN && pixels[3] == RED && pixels[4] == BLUE && pixels[5] == 0xeeeeeeee);
+    CHECK(small[0] == 0xf800 && small[1] == 0x07e0 && small[4] == 0xf800 && small[5] == one && small[6] == 0x1234);
+    // Drawn, and stored by the flush alone.
+    glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, names[0], 0);
+    CHECK(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
+    glClearColor(0, 1, 0, 1);
+    glClear(GL_COLOR_BUFFER_BIT);
+    glFlush();
+    CHECK(pixels[0] == GREEN && pixels[4] == GREEN && pixels[2] == 0xeeeeeeee);
+    glReadPixels(0, 0, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, &found);
+    CHECK(found == GREEN);
+    glClearColor(1, 0, 0, 1);
+    glClear(GL_COLOR_BUFFER_BIT);
+    glBindFramebuffer(GL_FRAMEBUFFER, was);
+    glDeleteFramebuffers(1, &framebuffer);
+    glDeleteTextures(2, names); // the last chance to store
+    CHECK(pixels[0] == RED && pixels[4] == RED && !buffers[0].references && !buffers[1].references);
+    glClearColor(clear[0], clear[1], clear[2], clear[3]);
+    NO_ERROR();
+}
+
+static void check_external(EGLSurface surface, ANativeWindow *window, int version) {
+    typedef void (*target_call)(GLenum, void *);
+    PFNEGLCREATEIMAGEKHRPROC create = (PFNEGLCREATEIMAGEKHRPROC)eglGetProcAddress("eglCreateImageKHR");
+    PFNEGLDESTROYIMAGEKHRPROC destroy = (PFNEGLDESTROYIMAGEKHRPROC)eglGetProcAddress("eglDestroyImageKHR");
+    target_call aim = (target_call)eglGetProcAddress("glEGLImageTargetTexture2DOES");
+    CHECK(create && destroy && aim && strstr(eglQueryString(d, EGL_EXTENSIONS), "EGL_ANDROID_image_native_buffer"));
+    unsigned int pixels[6] = {RED, GREEN, 0xeeeeeeee, RED, GREEN, 0xeeeeeeee}, blue = BLUE;
+    AHardwareBuffer buffer = {.width = 2, .height = 2, .stride = 3, .format = 1, .bytes = (unsigned char *)pixels};
+    CHECK(!create(d, EGL_NO_CONTEXT, 0x30B1, as_buffer(&buffer), NULL) && eglGetError() == EGL_BAD_PARAMETER);
+    CHECK(!create(d, eglGetCurrentContext(), EGL_NATIVE_BUFFER_ANDROID, as_buffer(&buffer), NULL));
+    CHECK(eglGetError() == EGL_BAD_CONTEXT);
+    EGLImageKHR image = create(d, EGL_NO_CONTEXT, EGL_NATIVE_BUFFER_ANDROID, as_buffer(&buffer), NULL);
+    CHECK(image && buffer.references == 1);
+
+    GLuint names[2];
+    GLint found = 0;
+    glGenTextures(2, names);
+    glActiveTexture(GL_TEXTURE1);
+    aim(TEXTURE_EXTERNAL, image);
+    CHECK(glGetError() == GL_INVALID_OPERATION); // nothing is bound
+    glBindTexture(GL_TEXTURE_2D, names[0]);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, &blue);
+    glBindTexture(TEXTURE_EXTERNAL, names[1]);
+    glTexParameteri(TEXTURE_EXTERNAL, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 8);
+    aim(TEXTURE_EXTERNAL, image);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    glGetIntegerv(TEXTURE_BINDING_EXTERNAL, &found);
+    CHECK(found == (GLint)names[1]);
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &found);
+    CHECK(found == (GLint)names[0]);
+    NO_ERROR();
+
+    static const char *vertex[] = {
+        "attribute vec2 position; varying vec2 uv;\nvoid main() { uv = position * .5 + .5; gl_Position = vec4(position, 0, 1); }",
+        "#version 300 es\nin vec2 position; out vec2 uv;\nvoid main() { uv = position * .5 + .5; gl_Position = vec4(position, 0, 1); }"};
+    static const char *fragment[2][2] = {
+        {"#extension GL_OES_EGL_image_external : require\nprecision mediump float; varying vec2 uv;\n"
+         "uniform samplerExternalOES frame;\nvec4 look(samplerExternalOES s) { return texture2D(s, uv); }\n"
+         "void main() { gl_FragColor = look(frame); }",
+         "precision mediump float; varying vec2 uv; uniform sampler2D frame;\nvoid main() { gl_FragColor = texture2D(frame, uv); }"},
+        {"#version 300 es\n  #  extension GL_OES_EGL_image_external_essl3 : enable\nprecision mediump float; in vec2 uv; out vec4 color;\n"
+         "uniform mediump samplerExternalOES frame;\nvoid main() { color = texture(frame, uv); }",
+         "#version 300 es\nprecision mediump float; in vec2 uv; out vec4 color; uniform sampler2D frame;\n"
+         "void main() { color = texture(frame, uv); }"}};
+    const float quad[] = {-1, -1, 1, -1, -1, 1, 1, 1};
+    GLuint programs[2];
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 8, quad);
+    glEnableVertexAttribArray(0);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glViewport(0, 0, window->width, window->height);
+    for (int i = 0; i < 2; ++i) {
+        programs[i] = program(vertex[version - 2], fragment[version - 2][i]);
+        glUseProgram(programs[i]);
+        glUniform1i(glGetUniformLocation(programs[i], "frame"), 1);
+    }
+    int right = window->width - 2;
+    // External, then the 2D texture without binding it again, then a new frame.
+    for (int step = 0; step < 3; ++step) {
+        if (step == 2) {
+            pixels[0] = pixels[3] = 0x00ff0000; // no alpha in an opaque buffer
+            buffer.format = 2;
+            aim(TEXTURE_EXTERNAL, image);
+        }
+        glUseProgram(programs[step == 1]);
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        NO_ERROR();
+        CHECK(eglSwapBuffers(d, surface));
+        CHECK(at(window, 1, 1) == (step ? BLUE : RED) && at(window, right, 1) == (step == 1 ? BLUE : GREEN));
+    }
+    CHECK(destroy(d, image) && !buffer.references);
+    glDeleteTextures(2, names);
+    glGetIntegerv(TEXTURE_BINDING_EXTERNAL, &found);
+    CHECK(!found);
+    glActiveTexture(GL_TEXTURE0);
+    NO_ERROR();
+}
+
 int main(int argc, char **argv) {
     CHECK(argc >= 3);
     start(argv[1], argv[2]);
@@ -678,6 +820,8 @@ int main(int argc, char **argv) {
 
     check_layers(s, &window);
     check_stencil(s, &window);
+    check_external(s, &window, 3);
+    check_stored();
     glClear(GL_COLOR_BUFFER_BIT);
     pthread_t thread;
     void *texture;
@@ -711,6 +855,8 @@ int main(int argc, char **argv) {
     glGetIntegerv(GL_FRAMEBUFFER_BINDING, &still);
     CHECK(still == (GLint)framebuffer);
     NO_ERROR();
+    check_external(s, &window, 2);
+    check_stored();
     check_fixed_function(s, &window);
     CHECK(eglMakeCurrent(d, s, s, c));
     // A context of ES 3 has no matrices.

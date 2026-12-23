@@ -15,6 +15,7 @@
         reason = "composed by the QuickCore regime (AET-169 G12); remove when it lands"
     )
 )]
+pub(crate) use super::intent_filter::Wanted;
 pub(crate) use super::search::SearchLookup;
 use super::{
     Manifest,
@@ -250,6 +251,47 @@ impl PackageAuthority {
         class: &str,
     ) -> io::Result<parcel_info::ActivityInfo> {
         self.direct_activity(app, class)
+    }
+
+    /// The one activity of the caller's own package whose filters accept an
+    /// implicit Intent. r1 asks the person when there are more, which nothing
+    /// here does, and an app of API 34 reaches only exported ones.
+    pub(crate) fn matching_activity(
+        &self,
+        app: &parcel_info::ApplicationInfo,
+        wanted: &Wanted<'_>,
+    ) -> io::Result<Option<String>> {
+        let denied = || io::Error::from(io::ErrorKind::PermissionDenied);
+        let uid = u32::try_from(app.uid).map_err(|_| denied())?;
+        let name = app.item.package_name.as_deref().ok_or_else(denied)?;
+        let manifest = &self.own(uid, name).map_err(|_| denied())?.manifest;
+        let mut found = None;
+        for filter in &manifest.declared.activity_filters {
+            if !filter.accepts(wanted) {
+                continue;
+            }
+            let Some(declaration) = manifest.activity_declarations.get(filter.activity) else {
+                continue;
+            };
+            if !manifest.component_enabled(&declaration.name, declaration.enabled) {
+                continue;
+            }
+            if filter.narrowed || declaration.is_alias {
+                return Ok(None);
+            }
+            let info = self.direct_activity(app, &declaration.name)?;
+            if !info.component.exported && app.target_sdk_version >= 34 {
+                continue;
+            }
+            if found
+                .as_ref()
+                .is_some_and(|other| *other != declaration.name)
+            {
+                return Ok(None);
+            }
+            found = Some(declaration.name.clone());
+        }
+        Ok(found)
     }
 
     /// The service of the caller's own package an Intent names, or the

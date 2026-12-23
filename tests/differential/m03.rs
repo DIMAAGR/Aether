@@ -1396,11 +1396,11 @@ fn publish_mapper(
     artifacts: &std::path::Path,
     guest: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    const DIGEST: &str = "4886bd2e46e2c4e36c6092d89dd80220fe36e5a738bcdc2362bed86e1e289e9c";
+    const DIGEST: &str = "8a450f3a148bc62b1221e3a988c5d66b9089186a6283bc1a4e94b85f1b29fe90";
     let file = Artifact::Library.open_with(
-        &artifacts.join("../target/m05-mapper/mapper.aether.so"),
+        &artifacts.join("graphics/mapper.aether.so"),
         &[DIGEST],
-        13480..=13480,
+        13560..=13560,
     )?;
     aether::linux::publish_readonly_file(guest.as_bytes(), file)?;
     aether::linux::publish_filesystem(
@@ -2979,8 +2979,8 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     aether::linux::publish_readonly_file(FRAMEWORK_ENTRY.as_bytes(), probe)?;
                 } else if probe_app && visual.is_some() {
                     let probe = verified_classpath_file(
-                        &artifacts.join("framework/visual-worker-v4/classes.dex"),
-                        "a95a61b9ba24f631e3894c3c4fbb5d6f1b9e4e98aa0b2a11d51de72f8758295d",
+                        &artifacts.join("framework/visual-worker-v5/classes.dex"),
+                        "b31c796d8a63ed17620235bb0e4ac13ea81a1498bb217d5f9dbebbdcb56eb665",
                     )?;
                     aether::linux::publish_readonly_file(FRAMEWORK_ENTRY.as_bytes(), probe)?;
                 } else if !installer {
@@ -3090,8 +3090,8 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                             .map_err(|e| format!("shared storage: {e}"))?;
                         }
                     }
-                    let driver = root.join("target/m05-gles/libGLES.so");
-                    let hash = "f2cbc36fb09bf4bff1aab83cf613d985780645412db871b13016cca3777feb5a";
+                    let driver = root.join("essentials/graphics/libGLES.so");
+                    let hash = "17fdf3df157f732c491d83ce0b26f5cd8500adf9e7ee0bdd35e8fd19b3e29e92";
                     let library = Artifact::Library.open(&driver, hash)?;
                     let path = b"/vendor/lib64/egl/libGLES.so";
                     aether::linux::publish_readonly_file(path, library)?;
@@ -4264,7 +4264,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             publish_mapper(&artifacts, MAPPER)?;
             (
                 ENTRY,
-                artifacts.join("../target/m05-mapper/probe"),
+                artifacts.join("graphics/mapper-probe"),
                 &[ENTRY, MAPPER][..],
                 &[][..],
             )

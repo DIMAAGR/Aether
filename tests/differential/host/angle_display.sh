@@ -10,15 +10,15 @@ for headers in EGL GLES2 GLES3 KHR; do ln -s "$inc/$headers" "$work/$headers"; d
 python3 tests/fixtures/egl_probe/generate.py "$inc/GLES3/gl3.h" "$inc/GLES/gl.h" "$work"
 xcrun clang -O2 -Wall -Wextra -Werror -Wno-deprecated-declarations -I"$work" tests/differential/host/angle_display.c -o "$work/test"
 if [ "${1:-}" = build ]; then
-    mkdir -p target/m05-gles
-    mv "$work/test" target/m05-gles/angle_display
+    mkdir -p essentials/graphics
+    mv "$work/test" essentials/graphics/angle_display
     exit 0
 fi
 gles_stream() {
     # The Android driver itself, compiled for the host.
     xcrun clang -O2 -Wall -Wextra -Werror -I"$work" -Itests/differential/host -Itests/differential/host/window \
         tests/differential/host/gles_stream.c -o "$work/gles_stream"
-    "$work/gles_stream" "$PWD/target/m05-gles/angle_display" "$angle" "$@"
+    "$work/gles_stream" "$PWD/essentials/graphics/angle_display" "$angle" "$@"
 }
 if [ "${1:-}" = stream ]; then
     gles_stream

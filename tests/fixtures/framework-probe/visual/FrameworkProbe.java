@@ -165,8 +165,6 @@ public final class FrameworkProbe implements android.app.Application.ActivityLif
         System.load(args[1]);
         System.load(args[2]);
         System.load("/system/lib64/libaether_classloader.so");
-        Class.forName("android.view.ThreadedRenderer").getField("sRendererEnabled")
-                .setBoolean(null, false);
         if (!android.graphics.HardwareRenderer.isDrawingEnabled()) {
             throw new IllegalStateException("drawing disabled");
         }
@@ -174,7 +172,7 @@ public final class FrameworkProbe implements android.app.Application.ActivityLif
                 args[5].substring("art-disabled=".length()));
         timeZone();
         new Thread(FrameworkProbe::observeClose, "visual-close-observer").start();
-        System.out.println("framework: entering ActivityThread with software Canvas");
+        System.out.println("framework: entering ActivityThread with the original renderer");
         Class.forName("android.app.ActivityThread").getMethod("main", String[].class)
                 .invoke(null, (Object) new String[]{args[3]});
         throw new AssertionError("ActivityThread.main returned");

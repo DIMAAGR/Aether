@@ -16,6 +16,7 @@ private enum Step {
     case type(String)
     case chord(String)
     case drag(CGPoint, CGPoint, Int)
+    case touch(CGPoint?, down: Bool)
     case hold(Int)
     case wheel(CGPoint, Int)
     case expect(CGRect, String)
@@ -45,7 +46,8 @@ private func number(_ text: String, below limit: Int) -> Int? {
 /// `key a|tab|enter|delete` (local down/up pair), `type TEXT` (one pair per
 /// character), `chord a|c|v|x` (Command shortcut), `snapshot NAME`,
 /// `drag X1 Y1 X2 Y2 MS` (press, hold for MS, move in steps, release; equal
-/// points are a long press), `hold N` (delete held for N repeats),
+/// points are a long press), `press X Y`, `move X Y` and `release` (the same
+/// gesture in parts, so that other steps can look at it), `hold N` (delete held for N repeats),
 /// `wheel X Y [-]POINTS` (trackpad distance in ten steps, negative scrolls on),
 /// `panel NAME` (a new, visibly changed modal presentation),
 /// `resize W H` (inside the original drawable, one full axis),
@@ -81,6 +83,11 @@ private func parse(_ text: String, width: Int, height: Int) -> [Step]? {
             guard let x = number(f[1], below: viewportWidth), let y = number(f[2], below: viewportHeight),
                   let points = number(f[3].hasPrefix("-") ? String(f[3].dropFirst()) : f[3], below: 5000) else { return nil }
             steps.append(.wheel(CGPoint(x: x, y: y), f[3].hasPrefix("-") ? -points : points))
+        case ("press", 3), ("move", 3):
+            guard let x = number(f[1], below: viewportWidth), let y = number(f[2], below: viewportHeight) else { return nil }
+            steps.append(.touch(CGPoint(x: x, y: y), down: f[0] == "press"))
+        case ("release", 1):
+            steps.append(.touch(nil, down: false))
         case ("drag", 6):
             guard let x = number(f[1], below: viewportWidth), let y = number(f[2], below: viewportHeight),
                   let u = number(f[3], below: viewportWidth), let v = number(f[4], below: viewportHeight),
@@ -208,6 +215,7 @@ final class AppScript {
     private var unread = false
     private var presentedPanel = false
     private var beforePanel: Data?
+    private var touching: NSPoint?
     private var reading = false
     private var resizePending = false
     private var scale: CGFloat?
@@ -356,6 +364,39 @@ final class AppScript {
                 unread = false
                 advance(window)
                 if index < steps.count, case .wait = steps[index] { continue }
+                return
+            case .touch(let to, let down):
+                guard down == (touching == nil) else { fail(window, "touch step=\(step)"); return }
+                guard let to, let from = touching else {
+                    let at = to.flatMap { point(window, $0) } ?? touching
+                    guard let at, mouse(window, down ? .leftMouseDown : .leftMouseUp, at, id: step) else {
+                        fail(window, "focus step=\(step)")
+                        return
+                    }
+                    touching = down ? at : nil
+                    print("script step=\(step) \(down ? "press" : "release") frame=\(frame) at_ms=\(ms())")
+                    advance(window)
+                    continue
+                }
+                guard let end = point(window, to) else { fail(window, "focus step=\(step)"); return }
+                reading = true
+                for n in 1...12 {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(n * 16)) { [weak self, weak window] in
+                        guard let self, let window, !self.finished else { return }
+                        let part = CGFloat(n) / 12
+                        let at = NSPoint(x: from.x + (end.x - from.x) * part, y: from.y + (end.y - from.y) * part)
+                        guard self.mouse(window, .leftMouseDragged, at, id: step) else {
+                            self.fail(window, "focus step=\(step)")
+                            return
+                        }
+                        guard n == 12 else { return }
+                        self.touching = end
+                        self.reading = false
+                        print("script step=\(step) move frame=\(frame) at_ms=\(self.ms())")
+                        self.advance(window)
+                        self.run(window)
+                    }
+                }
                 return
             case .drag(let from, let to, let hold):
                 guard let begin = point(window, from), let end = point(window, to),

@@ -29,7 +29,8 @@ glVertexPointer glNormalPointer glColorPointer glTexCoordPointer glPointSizePoin
 # over the generated send_* function.
 HOOKED = """glBindBuffer glDeleteBuffers glBindVertexArray glDeleteVertexArrays glPixelStorei glEnableVertexAttribArray
 glDisableVertexAttribArray glVertexAttribDivisor glGetIntegerv glEnableClientState glDisableClientState
-glClientActiveTexture""".split()
+glClientActiveTexture glBindTexture glActiveTexture glDeleteTextures glFramebufferTexture2D
+glCopyTexSubImage2D""".split()
 
 IN = {}   # name -> {param: byte size expression}
 OUT = {}  # name -> {param: byte size expression}

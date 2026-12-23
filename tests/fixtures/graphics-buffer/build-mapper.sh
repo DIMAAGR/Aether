@@ -3,7 +3,8 @@ set -eu
 cd "$(dirname "$0")/../../.."
 . tests/fixtures/ndk.sh
 out=target/m05-mapper
-mkdir -p "$out/cutils"
+graphics=essentials/graphics
+mkdir -p "$out/cutils" "$graphics"
 header() {
     from=target/m05-audio/"${1##*/}"
     if ! test -s "$from"; then
@@ -21,7 +22,7 @@ header hardware/interfaces:graphics/mapper/stable-c/include/android/hardware/gra
 set -- "$ndk_bin/clang++" --target=aarch64-linux-android35 -std=c++20 -O2 -Wall -Wextra -Werror \
     -fno-exceptions -fno-rtti -nostdlib++ -isystem "$out" -Wl,-z,now,-z,max-page-size=16384,--build-id=sha1
 "$@" -fPIC -shared -Wl,-soname,mapper.aether.so,-z,defs tests/fixtures/graphics-buffer/mapper.cpp \
-    -o "$out/mapper.aether.so"
-shasum -a 256 "$out/mapper.aether.so"
-"$@" -fPIE -pie tests/fixtures/graphics-buffer/mapper_probe.cpp -ldl -o "$out/probe"
-shasum -a 256 "$out/probe"
+    -o "$graphics/mapper.aether.so"
+shasum -a 256 "$graphics/mapper.aether.so"
+"$@" -fPIE -pie tests/fixtures/graphics-buffer/mapper_probe.cpp -ldl -o "$graphics/mapper-probe"
+shasum -a 256 "$graphics/mapper-probe"

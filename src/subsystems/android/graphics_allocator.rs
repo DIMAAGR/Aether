@@ -22,11 +22,27 @@ const BAD_PARCEL: i32 = -2;
 const UNSUPPORTED: i32 = -7;
 const SERVICE_SPECIFIC: i32 = -8;
 const NO_RESOURCES: i32 = 1;
-/// r1 has no such limit. Two Activities, a dialog and a SurfaceView of a
-/// full screen, with the three buffers of a queue each, take 124 MiB. Pages
-/// are only taken from the Mac once something draws on them.
-const BUDGET: u64 = 160 << 20;
+/// r1 has no such limit. Windows take up to 124 MiB, and an app that keeps
+/// its images in hardware bitmaps has one buffer for each. Pages are only
+/// taken from the Mac once something draws on them.
+const BUDGET: u64 = 512 << 20;
+const MAX_OUTSTANDING: usize = 512;
+/// One buffer, which has to fit a single texture upload of the GL driver.
+const MAX_SIZE: u64 = 64 << 20;
 const UNSUPPORTED_DESCRIPTOR: i32 = 2;
+/// Often read and written by the CPU, sampled and drawn by the GPU, composed.
+/// The GL driver copies in both directions.
+pub(super) const USAGES: i64 = 0xb33;
+/// HAL_PIXEL_FORMAT_RGB_565, besides RGBA and RGBX 8888.
+pub(super) const RGB_565: i32 = 4;
+
+pub(super) fn pixel_bytes(format: i32) -> Option<u64> {
+    match format {
+        1 | 2 => Some(4),
+        RGB_565 => Some(2),
+        _ => None,
+    }
+}
 
 #[doc(hidden)]
 pub fn serve(channel: UnixStream) -> io::Result<()> {
@@ -79,16 +95,16 @@ fn descriptor(r: &mut Reader<'_>) -> io::Result<Option<Layout>> {
         let reserved = r.i64()?;
         let options = r.i32()?;
         if !(1..=16384).contains(&width) || !(1..=16384).contains(&height)
-            || layers != 1 || !matches!(format, 1 | 2)
-            || !matches!(usage, 0x33 | 0x933) || reserved != 0 || options != 0 || !r.is_empty()
+            || layers != 1 || pixel_bytes(format).is_none()
+            || usage == 0 || usage & !USAGES != 0 || reserved != 0 || options != 0 || !r.is_empty()
         {
             eprintln!("allocator: unsupported {width}x{height} layers={layers} format={format} usage={usage:#x} reserved={reserved} options={options}");
             return Ok(None);
         }
-        // Four-byte pixels, 16-byte row alignment in the measured M3 profile.
+        // Rows of a multiple of four pixels, as in the measured M3 profile.
         let stride = (width + 3) & !3;
-        let size = stride as u64 * height as u64 * 4;
-        Ok((size <= 16 << 20).then_some(Layout { width, height, stride, format, usage: usage as i32, size }))
+        let size = stride as u64 * height as u64 * pixel_bytes(format).unwrap_or(4);
+        Ok((size <= MAX_SIZE).then_some(Layout { width, height, stride, format, usage: usage as i32, size }))
     })
 }
 
@@ -107,7 +123,7 @@ impl Allocator {
                     true
                 }
             });
-            if self.outstanding.len() >= 64 {
+            if self.outstanding.len() >= MAX_OUTSTANDING {
                 return Err(io::ErrorKind::OutOfMemory.into());
             }
         }
@@ -240,6 +256,10 @@ mod tests {
     use super::*;
 
     fn request(width: i32, usage: i64, count: i32) -> Vec<u8> {
+        described(width, 1, usage, count)
+    }
+
+    fn described(width: i32, format: i32, usage: i64, count: i32) -> Vec<u8> {
         let mut w = Writer::default();
         w.interface(DESCRIPTOR)
             .parcelable(|info| {
@@ -248,7 +268,7 @@ mod tests {
                 info.i32(width)
                     .i32(13)
                     .i32(1)
-                    .i32(1)
+                    .i32(format)
                     .i64(usage)
                     .i64(0)
                     .i32(0);
@@ -306,6 +326,34 @@ mod tests {
             allocator.dispatch(&call(&bytes)).err(),
             Some((SERVICE_SPECIFIC, NO_RESOURCES))
         );
+    }
+
+    #[test]
+    fn a_buffer_may_be_a_texture_a_render_target_or_565() {
+        let mut allocator = Allocator {
+            remaining: 1 << 20,
+            outstanding: Vec::new(),
+        };
+        for (format, usage, size) in [
+            (1, 0x100, 3536),
+            (1, 0x133, 3536),
+            (2, 0xb33, 3536),
+            (RGB_565, 0x933, 1768),
+        ] {
+            let bytes = described(67, format, usage, 1);
+            let reply = allocator.dispatch(&call(&bytes)).unwrap();
+            assert!(
+                matches!(reply.region, Some(SharedRegion::Graphics(found)) if found == size),
+                "{format} {usage:#x}"
+            );
+        }
+        for (format, usage) in [(3, 0x933), (22, 0x100), (1, 0), (1, 0x10000)] {
+            let bytes = described(67, format, usage, 1);
+            assert_eq!(
+                allocator.dispatch(&call(&bytes)).err(),
+                Some((SERVICE_SPECIFIC, UNSUPPORTED_DESCRIPTOR))
+            );
+        }
     }
 
     #[test]

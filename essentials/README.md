@@ -9,6 +9,7 @@ Insumos locais que o Aether precisa para compilar, testar e abrir apps. Só este
 | `art/` | ART, bibliotecas do sistema e o heap alto | `art` |
 | `assets/` | Assets do framework e relógio | `aet-030-alarm-upstream` |
 | `bionic/` | Bibliotecas Bionic de referência | `bionic` |
+| `graphics/` | Driver EGL e GLES do convidado, provedor ANGLE e mapeador de buffers | `target/m05-gles` e `target/m05-mapper` |
 | `host-tools/` | Ferramentas APEX compiladas para o Mac | `aet-030-apex-host-tools-clean` |
 | `flutter/` | Bibliotecas `androidx` e Kotlin da fixture Flutter, refeitas por `tests/fixtures/flutter-counter/fetch.sh` | novo |
 | `framework/` | DEX e bibliotecas de integração com o framework | `framework-probe` |

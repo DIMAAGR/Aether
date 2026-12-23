@@ -82,6 +82,22 @@ struct context {
     struct pixels unpack, pack;
     struct attribute attributes[ATTRIBUTES];
     struct mapping mappings[MAPPINGS];
+    GLuint unit, external[TEXTURE_UNITS], flat[TEXTURE_UNITS];
+    struct sibling *siblings;
+};
+
+// An Android buffer that textures can take. Its contents are copied each time
+// a texture is given the image, which consumers do for every new frame.
+struct image {
+    AHardwareBuffer *buffer;
+};
+// A 2D texture that was given an image. What GL writes to it goes back to the
+// buffer at the next flush, before anybody else may look at it.
+struct sibling {
+    struct sibling *next;
+    AHardwareBuffer *buffer;
+    GLuint texture;
+    int written, target; // a render target may be written by any later draw
 };
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
@@ -304,9 +320,62 @@ static void upload(unsigned int op, const GLint *args, int n, const void *data, 
     upload(op, args, sizeof(args) / sizeof(args[0]), data, size); \
 } while (0)
 
+static struct sibling **sibling_of(struct context *c, GLuint texture) {
+    struct sibling **at = &c->siblings;
+    while (*at && (*at)->texture != texture) at = &(*at)->next;
+    return at;
+}
+static void wrote_texture(GLenum target, GLint level) {
+    struct sibling *s = target == GL_TEXTURE_2D && !level ? *sibling_of(tls, tls->flat[tls->unit]) : NULL;
+    if (s) s->written = 1;
+}
+// Brings what GL wrote back to the Android buffer.
+static void store_image(struct context *c, struct sibling *s) {
+    if (!s->written && !s->target) return;
+    s->written = 0;
+    AHardwareBuffer_Desc d = {0};
+    AHardwareBuffer_describe(s->buffer, &d);
+    unsigned char *out = NULL, *p = put(c, OP_IMAGE_READ, 12);
+    unsigned int found = 0;
+    if (!p) return;
+    put32(put32(put32(p, s->texture), d.width), d.height);
+    if (AHardwareBuffer_lock(s->buffer, AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN, -1, NULL, (void **)&out)) out = NULL;
+    size_t row = (size_t)d.width * 4;
+    unsigned char *line = d.format == IMAGE_565 ? malloc(row) : NULL;
+    if (sync_begin(c)) {
+        receive(&found, 4);
+        if (found && out && reply_left == row * d.height && (d.format != IMAGE_565 || line)) {
+            for (uint32_t y = 0; y < d.height; ++y) {
+                if (d.format != IMAGE_565) { receive(out + (size_t)y * d.stride * 4, row); continue; }
+                receive(line, row);
+                uint16_t *to = (uint16_t *)out + (size_t)y * d.stride;
+                for (uint32_t x = 0; x < d.width; ++x)
+                    to[x] = (line[x * 4] >> 3) << 11 | (line[x * 4 + 1] >> 2) << 5 | line[x * 4 + 2] >> 3;
+            }
+        } else found = 0;
+        sync_end();
+    }
+    if (!found && !lost) fprintf(stderr, "EGL: image of texture %u was not stored\n", s->texture);
+    free(line);
+    if (out) AHardwareBuffer_unlock(s->buffer, NULL);
+}
+static void store_images(struct context *c) {
+    for (struct sibling *s = c->siblings; s; s = s->next) store_image(c, s);
+}
+static void forget_sibling(struct context *c, GLuint texture, int store) {
+    struct sibling **at = sibling_of(c, texture), *s = *at;
+    if (!s) return;
+    if (store) store_image(c, s);
+    *at = s->next;
+    AHardwareBuffer_release(s->buffer);
+    free(s);
+}
+
 void glTexImage2D(GLenum target, GLint level, GLint internal, GLsizei w, GLsizei h, GLint border, GLenum format,
                   GLenum type, const void *data) {
     if (!tls) return;
+    // New storage no longer belongs to the image.
+    if (target == GL_TEXTURE_2D && !level) forget_sibling(tls, tls->flat[tls->unit], 1);
     UPLOAD(OP_glTexImage2D, data, layout(&tls->unpack, 0, w, h, 1, format, type).total,
            target, level, internal, w, h, border, format, type);
 }
@@ -315,6 +384,76 @@ void glTexSubImage2D(GLenum target, GLint level, GLint x, GLint y, GLsizei w, GL
     if (!tls) return;
     UPLOAD(OP_glTexSubImage2D, data, layout(&tls->unpack, 0, w, h, 1, format, type).total,
            target, level, x, y, w, h, format, type);
+    wrote_texture(target, level);
+}
+void glCopyTexSubImage2D(GLenum target, GLint level, GLint x, GLint y, GLint left, GLint bottom, GLsizei w, GLsizei h) {
+    send_glCopyTexSubImage2D(target, level, x, y, left, bottom, w, h);
+    wrote_texture(target, level);
+}
+void glFramebufferTexture2D(GLenum target, GLenum point, GLenum face, GLuint texture, GLint level) {
+    struct sibling *s = tls && !level ? *sibling_of(tls, texture) : NULL;
+    if (s) s->target = 1;
+    send_glFramebufferTexture2D(target, point, face, texture, level);
+}
+
+void glActiveTexture(GLenum unit) {
+    if (tls && unit >= GL_TEXTURE0 && unit < GL_TEXTURE0 + TEXTURE_UNITS) tls->unit = unit - GL_TEXTURE0;
+    send_glActiveTexture(unit);
+}
+void glBindTexture(GLenum target, GLuint texture) {
+    if (tls && target == TEXTURE_EXTERNAL) tls->external[tls->unit] = texture;
+    if (tls && target == GL_TEXTURE_2D) tls->flat[tls->unit] = texture;
+    send_glBindTexture(target, texture);
+}
+void glDeleteTextures(GLsizei n, const GLuint *textures) {
+    for (GLsizei i = 0; tls && i < n; ++i) {
+        if (!textures[i]) continue;
+        forget_sibling(tls, textures[i], 1);
+        for (int unit = 0; unit < TEXTURE_UNITS; ++unit) {
+            if (tls->external[unit] == textures[i]) tls->external[unit] = 0;
+            if (tls->flat[unit] == textures[i]) tls->flat[unit] = 0;
+        }
+    }
+    send_glDeleteTextures(n, textures);
+}
+
+static void image_target_texture(GLenum target, void *handle) {
+    struct context *c = active();
+    if (!c) return;
+    if (target != GL_TEXTURE_2D && target != TEXTURE_EXTERNAL) return set_error(c, GL_INVALID_ENUM);
+    struct image *image = handle;
+    if (!image) return set_error(c, GL_INVALID_VALUE);
+    store_images(c); // the buffer may be one of them
+    AHardwareBuffer_Desc d = {0};
+    AHardwareBuffer_describe(image->buffer, &d);
+    const unsigned char *pixels = NULL;
+    if (AHardwareBuffer_lock(image->buffer, AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN, -1, NULL, (void **)&pixels) || !pixels)
+        return set_error(c, GL_INVALID_OPERATION);
+    size_t pixel = d.format == IMAGE_565 ? 2 : 4, row = d.width * pixel;
+    unsigned char *p = put(c, OP_IMAGE_TEXTURE, 16 + 4 + padded(row * d.height));
+    if (p) {
+        p = put32(put32(put32(put32(p, target), d.width), d.height), d.format == IMAGE_565 ? IMAGE_565 : IMAGE_RGBA);
+        p = put32(p, row * d.height);
+        for (uint32_t y = 0; y < d.height; ++y, p += row) {
+            memcpy(p, pixels + (size_t)y * d.stride * pixel, row);
+            // The fourth byte of an opaque buffer is not a value.
+            for (uint32_t x = 0; d.format == AHARDWAREBUFFER_FORMAT_R8G8B8X8_UNORM && x < d.width; ++x) p[x * 4 + 3] = 0xff;
+        }
+    }
+    AHardwareBuffer_unlock(image->buffer, NULL);
+    GLuint texture = target == GL_TEXTURE_2D ? c->flat[c->unit] : 0;
+    if (!p || !texture) return;
+    forget_sibling(c, texture, 0);
+    struct sibling *s = malloc(sizeof(*s));
+    if (!s) return set_error(c, GL_OUT_OF_MEMORY);
+    AHardwareBuffer_acquire(image->buffer);
+    *s = (struct sibling){.next = c->siblings, .buffer = image->buffer, .texture = texture};
+    c->siblings = s;
+}
+// Android buffers are textures here. Consumers fall back to one.
+static void image_target_renderbuffer(GLenum target, void *handle) {
+    (void)target; (void)handle;
+    if (tls) set_error(tls, GL_INVALID_OPERATION);
 }
 void glTexImage3D(GLenum target, GLint level, GLint internal, GLsizei w, GLsizei h, GLsizei d, GLint border,
                   GLenum format, GLenum type, const void *data) {
@@ -722,11 +861,16 @@ GLenum glGetError(void) {
 GLenum glCheckFramebufferStatus(GLenum target) { return ask(OP_glCheckFramebufferStatus, &target, 1); }
 void glFlush(void) {
     struct context *c = active();
+    if (c) store_images(c);
     if (c && put(c, OP_glFlush, 0)) flush(c);
 }
-void glFinish(void) { ask(OP_glFinish, NULL, 0); }
+void glFinish(void) {
+    if (tls) store_images(tls);
+    ask(OP_glFinish, NULL, 0);
+}
 
 GLsync glFenceSync(GLenum condition, GLbitfield flags) {
+    if (tls) store_images(tls);
     return (GLsync)(uintptr_t)ask(OP_glFenceSync, (unsigned int[]){condition, flags}, 2);
 }
 GLboolean glIsSync(GLsync sync) { return ask(OP_glIsSync, (unsigned int[]){(uintptr_t)sync}, 1); }
@@ -776,6 +920,7 @@ void glGetIntegerv(GLenum name, GLint *out) {
     if (!tls) return;
     switch (name) {
         case GL_NUM_EXTENSIONS: *out = tls->extension_count; return;
+        case TEXTURE_BINDING_EXTERNAL: *out = tls->external[tls->unit]; return;
         case PROGRAM_BINARY_FORMATS: case SHADER_BINARY_FORMATS: *out = 0; return;
         case 0x87FF: case 0x8DF8: return; // the empty format lists
         default: send_glGetIntegerv(name, out);
@@ -821,18 +966,22 @@ static const char *const offered[] = {
     "GL_EXT_discard_framebuffer", "GL_EXT_float_blend", "GL_EXT_frag_depth", "GL_EXT_read_format_bgra", "GL_EXT_sRGB",
     "GL_EXT_shader_texture_lod", "GL_EXT_texture_filter_anisotropic", "GL_EXT_texture_format_BGRA8888",
     "GL_EXT_texture_norm16", "GL_EXT_texture_rg", "GL_KHR_texture_compression_astc_ldr",
-    "GL_OES_compressed_ETC1_RGB8_texture", "GL_OES_depth24", "GL_OES_depth_texture", "GL_OES_element_index_uint",
+    "GL_OES_EGL_image", "GL_OES_compressed_ETC1_RGB8_texture", "GL_OES_depth24", "GL_OES_depth_texture", "GL_OES_element_index_uint",
     "GL_OES_fbo_render_mipmap", "GL_OES_packed_depth_stencil", "GL_OES_rgb8_rgba8", "GL_OES_standard_derivatives",
     "GL_OES_surfaceless_context", "GL_OES_texture_float", "GL_OES_texture_float_linear", "GL_OES_texture_half_float",
     "GL_OES_texture_half_float_linear", "GL_OES_texture_npot", "GL_OES_vertex_array_object"};
 
+// Provided here and in the provider, not by ANGLE. ES 3 shaders have their own name.
+static const char *const added[] = {"GL_OES_EGL_image_external", "GL_OES_EGL_image_external_essl3"};
+
 static void keep_offered(struct context *c) {
-    char *out = c->strings[4], *save = NULL;
-    size_t length = strlen(out);
-    char *copy = strdup(out);
-    c->extensions = calloc(sizeof(offered) / sizeof(offered[0]), sizeof(char *));
-    if (!copy || !c->extensions) { free(copy); *out = 0; return; }
-    *out = 0;
+    char *save = NULL, *copy = c->strings[4];
+    if (!copy) return;
+    size_t length = strlen(copy) + strlen(added[0]) + strlen(added[1]) + 2;
+    char *out = c->strings[4] = calloc(1, length + 1);
+    c->extensions = calloc(sizeof(offered) / sizeof(offered[0]) + 2, sizeof(char *));
+    if (!out) { c->strings[4] = copy; *copy = 0; return; }
+    if (!c->extensions) { free(copy); return; }
     for (char *name = strtok_r(copy, " ", &save); name; name = strtok_r(NULL, " ", &save)) {
         for (size_t i = 0; i < sizeof(offered) / sizeof(offered[0]); ++i) {
             if (strcmp(name, offered[i])) continue;
@@ -840,6 +989,11 @@ static void keep_offered(struct context *c) {
             strlcat(out, " ", length + 1);
             c->extensions[c->extension_count++] = (char *)offered[i];
         }
+    }
+    for (int i = 0; i < c->version - 1; ++i) {
+        strlcat(out, added[i], length + 1);
+        strlcat(out, " ", length + 1);
+        c->extensions[c->extension_count++] = (char *)added[i];
     }
     free(copy);
 }
@@ -954,7 +1108,9 @@ const char *eglQueryString(EGLDisplay display, EGLint name) {
         case EGL_VENDOR: return "Aether ANGLE adapter";
         case EGL_VERSION: return "1.4 Aether";
         case EGL_CLIENT_APIS: return "OpenGL_ES";
-        case EGL_EXTENSIONS: return "EGL_KHR_create_context EGL_KHR_surfaceless_context EGL_KHR_no_config_context ";
+        case EGL_EXTENSIONS: return "EGL_KHR_create_context EGL_KHR_surfaceless_context EGL_KHR_no_config_context "
+                                    "EGL_KHR_image_base EGL_ANDROID_image_native_buffer "
+                                    "EGL_KHR_fence_sync EGL_KHR_wait_sync ";
         default: error = EGL_BAD_PARAMETER; return NULL;
     }
 }
@@ -1184,6 +1340,7 @@ static void release_surface(struct surface *s) {
 static void release_context(struct context *c) {
     if (!c || c->current || !c->destroyed) return;
     destroy(OP_DESTROY_CONTEXT, c->id);
+    while (c->siblings) forget_sibling(c, c->siblings->texture, 0);
     for (int i = 0; i < 5; ++i) free(c->strings[i]);
     for (int i = 0; i < MAPPINGS; ++i) free(c->mappings[i].bytes);
     free(c->extensions);
@@ -1193,6 +1350,7 @@ static void release_context(struct context *c) {
 static void unbind(void) {
     struct context *c = tls;
     if (!c) return;
+    store_images(c);
     flush(c);
     struct surface *draw = c->draw, *read = c->read;
     if (draw) --draw->current;
@@ -1217,6 +1375,7 @@ EGLBoolean eglMakeCurrent(EGLDisplay display, EGLSurface draw_handle, EGLSurface
     if (!draw != !read) { error = EGL_BAD_MATCH; return EGL_FALSE; }
     if (c == tls && c->draw == draw && c->read == read) return EGL_TRUE;
     if (c != tls && c->current) { error = EGL_BAD_ACCESS; return EGL_FALSE; }
+    if (tls) store_images(tls);
     if (tls && !flush(tls)) { error = EGL_CONTEXT_LOST; return EGL_FALSE; }
     struct context r;
     int strings = !c->strings[0];
@@ -1320,6 +1479,7 @@ EGLBoolean eglSwapBuffers(EGLDisplay display, EGLSurface handle) {
     struct surface *s = handle;
     if (!s || !tls || tls->draw != s) { error = EGL_BAD_SURFACE; return EGL_FALSE; }
     if (lost) { error = EGL_CONTEXT_LOST; return EGL_FALSE; }
+    store_images(tls);
     if (!s->window) { flush(tls); return EGL_TRUE; } // no effect on a pbuffer
     return present(tls, s) ? EGL_TRUE : EGL_FALSE;
 }
@@ -1422,11 +1582,96 @@ EGLint eglGetError(void) {
     return value;
 }
 
+static EGLImageKHR create_image(EGLDisplay display, EGLContext context, EGLenum target, EGLClientBuffer buffer,
+                                const EGLint *attributes) {
+    (void)attributes; // the only one, EGL_IMAGE_PRESERVED, holds for a copy
+    if (!valid(display)) return EGL_NO_IMAGE_KHR;
+    if (target != EGL_NATIVE_BUFFER_ANDROID || !buffer) { error = EGL_BAD_PARAMETER; return EGL_NO_IMAGE_KHR; }
+    if (context != EGL_NO_CONTEXT) { error = EGL_BAD_CONTEXT; return EGL_NO_IMAGE_KHR; }
+    AHardwareBuffer *hardware = ANativeWindowBuffer_getHardwareBuffer((ANativeWindowBuffer *)buffer);
+    AHardwareBuffer_Desc d = {0};
+    AHardwareBuffer_describe(hardware, &d);
+    if ((d.format != AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM && d.format != AHARDWAREBUFFER_FORMAT_R8G8B8X8_UNORM &&
+         d.format != IMAGE_565) ||
+        d.layers != 1) {
+        fprintf(stderr, "EGL: no image from format %u with %u layers\n", d.format, d.layers);
+        error = EGL_BAD_PARAMETER;
+        return EGL_NO_IMAGE_KHR;
+    }
+    struct image *image = malloc(sizeof(*image));
+    if (!image) { error = EGL_BAD_ALLOC; return EGL_NO_IMAGE_KHR; }
+    AHardwareBuffer_acquire(hardware);
+    image->buffer = hardware;
+    return image;
+}
+static EGLBoolean destroy_image(EGLDisplay display, EGLImageKHR handle) {
+    if (!valid(display)) return EGL_FALSE;
+    struct image *image = handle;
+    if (!image) { error = EGL_BAD_PARAMETER; return EGL_FALSE; }
+    AHardwareBuffer_release(image->buffer);
+    free(image);
+    return EGL_TRUE;
+}
+
+// EGL_KHR_fence_sync over a finish: when the call returns the work is done, so
+// the fence is born signaled and waiting for it never needs a context.
+struct fence { int kept; };
+static EGLSyncKHR create_sync(EGLDisplay display, EGLenum type, const EGLint *attributes) {
+    if (!valid(display)) return EGL_NO_SYNC_KHR;
+    if (type != EGL_SYNC_FENCE_KHR || (attributes && attributes[0] != EGL_NONE)) {
+        error = EGL_BAD_ATTRIBUTE;
+        return EGL_NO_SYNC_KHR;
+    }
+    if (!tls) { error = EGL_BAD_MATCH; return EGL_NO_SYNC_KHR; }
+    struct fence *fence = calloc(1, sizeof(*fence));
+    if (!fence) { error = EGL_BAD_ALLOC; return EGL_NO_SYNC_KHR; }
+    glFinish();
+    return fence;
+}
+static int valid_sync(EGLDisplay display, EGLSyncKHR sync) {
+    if (!valid(display)) return 0;
+    if (!sync) error = EGL_BAD_PARAMETER;
+    return sync != NULL;
+}
+static EGLBoolean destroy_sync(EGLDisplay display, EGLSyncKHR sync) {
+    if (!valid_sync(display, sync)) return EGL_FALSE;
+    free(sync);
+    return EGL_TRUE;
+}
+static EGLint client_wait_sync(EGLDisplay display, EGLSyncKHR sync, EGLint flags, EGLTimeKHR timeout) {
+    (void)flags; (void)timeout;
+    return valid_sync(display, sync) ? EGL_CONDITION_SATISFIED_KHR : EGL_FALSE;
+}
+static EGLint wait_sync(EGLDisplay display, EGLSyncKHR sync, EGLint flags) {
+    if (!valid_sync(display, sync)) return EGL_FALSE;
+    if (!tls) { error = EGL_BAD_MATCH; return EGL_FALSE; }
+    if (flags) { error = EGL_BAD_PARAMETER; return EGL_FALSE; }
+    return EGL_TRUE;
+}
+static EGLBoolean get_sync(EGLDisplay display, EGLSyncKHR sync, EGLint name, EGLint *value) {
+    if (!valid_sync(display, sync)) return EGL_FALSE;
+    switch (name) {
+        case EGL_SYNC_TYPE_KHR: *value = EGL_SYNC_FENCE_KHR; return EGL_TRUE;
+        case EGL_SYNC_STATUS_KHR: *value = EGL_SIGNALED_KHR; return EGL_TRUE;
+        case EGL_SYNC_CONDITION_KHR: *value = EGL_SYNC_PRIOR_COMMANDS_COMPLETE_KHR; return EGL_TRUE;
+        default: error = EGL_BAD_ATTRIBUTE; return EGL_FALSE;
+    }
+}
+
 typedef __eglMustCastToProperFunctionPointerType procedure;
 static const struct { const char *name; procedure address; } procedures[] = {
 #define GL_FUNCTION(name) {#name, (procedure)name},
 #include "functions.inc"
 #undef GL_FUNCTION
+    {"eglCreateImageKHR", (procedure)create_image},
+    {"eglDestroyImageKHR", (procedure)destroy_image},
+    {"eglCreateSyncKHR", (procedure)create_sync},
+    {"eglDestroySyncKHR", (procedure)destroy_sync},
+    {"eglClientWaitSyncKHR", (procedure)client_wait_sync},
+    {"eglWaitSyncKHR", (procedure)wait_sync},
+    {"eglGetSyncAttribKHR", (procedure)get_sync},
+    {"glEGLImageTargetTexture2DOES", (procedure)image_target_texture},
+    {"glEGLImageTargetRenderbufferStorageOES", (procedure)image_target_renderbuffer},
     {"glDiscardFramebufferEXT", (procedure)discard_framebuffer},
     {"glBindVertexArrayOES", (procedure)glBindVertexArray},
     {"glDeleteVertexArraysOES", (procedure)glDeleteVertexArrays},

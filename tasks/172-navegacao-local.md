@@ -633,3 +633,18 @@ Os 14 apps do marco foram abertos com a tela do Mac bloqueada, só para colher o
 Voltar de um documento no Markor encerrava o app com `SecurityException: invalid Activity handoff` (activity-3b669cf88b918228d8f0cf92234da019). A sessão só aceitava `finishTask=0`. Agora segue o r1: com `FINISH_TASK_WITH_ROOT_ACTIVITY` a tarefa inteira sai só quando quem termina é a raiz, com `FINISH_TASK_WITH_ACTIVITY` sai sempre, e nos dois casos sem resultado. Fora da raiz é um `finish` comum. Um modo que não existe continua recusado.
 
 O teste `a_task_is_removed_from_its_root_or_with_any_activity` cobre os três modos em cada lugar da tarefa. O controle que usava o modo 1 como inválido passou a usar o 3. Com janela, o Markor salvou, voltou à lista e o texto estava lá ao reabrir (activity-b22a532129571bb02fb36914cb4ec3bc, activity-f002f5601695f04a88b7cc7f246696cc).
+
+## Intent implícito para uma tela do próprio app (23/12/2026)
+
+O botão Editar do Fossify Gallery chama `ACTION_EDIT` sem nomear a Activity. A resposta era -91 e nada abria. Agora o pedido é comparado com os filtros do próprio pacote, como o `IntentFilter.match` do r1: ação, categorias com `DEFAULT`, tipo e esquema.
+
+| Situação | Resultado |
+| --- | --- |
+| Uma só Activity aceita | Abre, e o Intent leva o nome dela |
+| Duas ou mais aceitam | -91. O r1 mostraria um seletor, que o Aether não tem |
+| O filtro depende de host, caminho, prioridade ou recurso | -91, sem adivinhar |
+| `http` e `https`, compartilhar, abrir e salvar arquivo | Continuam com o Mac |
+| `startActivityForResult` com `FLAG_ACTIVITY_NEW_TASK` | Quem chamou recebe `RESULT_CANCELED` na hora, como no r1 |
+| App com API 34 ou maior e Activity não exportada | Não é encontrada |
+
+As permissões de leitura e escrita do URI não mudam nada quando o destino é o próprio app. `resolveActivity` e `queryIntentActivities` ainda respondem só ao launcher. Prova: cortar, filtrar e salvar no editor do Gallery criou `foto6_1.jpg`. Código em `package/intent_filter.rs`, com testes das regras de tipo e esquema.

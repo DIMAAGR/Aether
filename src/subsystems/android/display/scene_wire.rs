@@ -36,6 +36,9 @@ const WATCH_OUTSIDE_TOUCH: i32 = 1 << 9;
 const MANAGED_MODAL_FLAGS: u32 = 0x41860220;
 const CALLBACKS: u64 = 1 << 29;
 const EXTENDED_BRIGHTNESS: u64 = 1 << 48;
+/// The renderer let go of the window, as it does to follow a new size. r1 only
+/// resets the frame timestamps then, which are not offered here.
+const PRODUCER_DISCONNECT: u64 = 1 << 40;
 const CHANGES: u64 = CALLBACKS
     | EXTENDED_BRIGHTNESS
     | POSITION

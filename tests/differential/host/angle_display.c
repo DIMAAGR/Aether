@@ -46,6 +46,7 @@ struct context {
     GLuint scratch[SCRATCH]; // vertices per attribute, then indices
     unsigned int group; // contexts that share their textures
     unsigned int version;
+    GLuint program, external[TEXTURE_UNITS]; // bound to TEXTURE_EXTERNAL, which only this process knows
 };
 struct surface {
     EGLSurface handle;
@@ -348,8 +349,180 @@ static void levels_changed(GLenum target) {
     join_attachments(GL_READ_FRAMEBUFFER);
 }
 
+// External textures are 2D textures here. The external binding of a unit takes
+// the place of its 2D binding only while a program that samples it draws, or
+// while a command names the external target.
+struct borrowed { GLenum unit; GLuint texture; };
+struct sampler { unsigned int group; GLuint program; GLint location; };
+struct source { unsigned int group; GLuint shader; char *names; }; // one after another, then an empty one
+static struct sampler *samplers;
+static struct source *sources;
+static size_t sampler_count, sampler_capacity, source_count, source_capacity;
+
+static struct borrowed borrow(GLenum unit) {
+    struct borrowed b = {integer(GL_ACTIVE_TEXTURE), 0};
+    if (b.unit != unit) angle.glActiveTexture(unit);
+    b.texture = integer(GL_TEXTURE_BINDING_2D);
+    angle.glBindTexture(GL_TEXTURE_2D, current->external[unit - GL_TEXTURE0]);
+    if (b.unit != unit) angle.glActiveTexture(b.unit);
+    return b;
+}
+static void give_back(GLenum unit, struct borrowed b) {
+    if (b.unit != unit) angle.glActiveTexture(unit);
+    angle.glBindTexture(GL_TEXTURE_2D, b.texture);
+    if (b.unit != unit) angle.glActiveTexture(b.unit);
+}
+static void *room(void *all, size_t count, size_t *capacity, size_t size) {
+    if (count < *capacity) return all;
+    size_t next = *capacity ? *capacity * 2 : 16;
+    void *grown = realloc(all, next * size);
+    if (grown) *capacity = next;
+    return grown;
+}
+static void forget_program(GLuint program) {
+    for (size_t i = sampler_count; i--;)
+        if (samplers[i].group == current->group && samplers[i].program == program) samplers[i] = samplers[--sampler_count];
+}
+static void forget_source(GLuint shader) {
+    for (size_t i = source_count; i--;) {
+        if (sources[i].group != current->group || sources[i].shader != shader) continue;
+        free(sources[i].names);
+        sources[i] = sources[--source_count];
+    }
+}
+static int word(char c) { return c == '_' || (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); }
+// Rewrites the shader for sampler2D, with the same length, and lists what it
+// declared as external. The names of parameters are listed too, and no program
+// has a uniform for them.
+static char *without_external(char *text) {
+    static const char type[] = "samplerExternalOES", plain[] = "sampler2D         ";
+    for (char *line = text; line; line = strchr(line, '\n')) {
+        line += strspn(line, "\n \t\r");
+        size_t length = strcspn(line, "\n");
+        if (*line != '#') continue;
+        size_t name = 1 + strspn(line + 1, " \t");
+        char *extension = strstr(line, "GL_OES_EGL_image_external");
+        if (!strncmp(line + name, "extension", 9) && extension && extension < line + length) memset(line, ' ', length);
+    }
+    char *names = calloc(1, strlen(text) + 2), *out = names;
+    for (char *at = text; names && (at = strstr(at, type));) {
+        char *end = at + sizeof(type) - 1;
+        if ((at > text && word(at[-1])) || word(*end)) { at = end; continue; }
+        memcpy(at, plain, sizeof(plain) - 1);
+        for (at = end; *at && *at != ';' && *at != ')';) {
+            if (!word(*at)) { ++at; continue; }
+            size_t n = 0;
+            while (word(at[n])) ++n;
+            memcpy(out, at, n);
+            out += n + 1;
+            at += n;
+            at += strcspn(at, ",;)");
+        }
+    }
+    return names;
+}
+static void follow_glShaderSource(GLuint shader, GLsizei n, const GLchar *const *strings, const GLint *lengths) {
+    size_t total = 1;
+    int external = 0;
+    forget_source(shader);
+    for (GLsizei i = 0; i < n; ++i) {
+        total += strlen(strings[i]);
+        external |= strstr(strings[i], "xternal") != NULL;
+    }
+    char *text = external && !lengths ? malloc(total) : NULL;
+    if (!text) return angle.glShaderSource(shader, n, strings, lengths);
+    *text = 0;
+    for (GLsizei i = 0; i < n; ++i) strlcat(text, strings[i], total);
+    char *names = without_external(text);
+    angle.glShaderSource(shader, 1, (const GLchar *const *)&text, NULL);
+    free(text);
+    struct source *grown = names && *names ? room(sources, source_count, &source_capacity, sizeof(*sources)) : NULL;
+    if (!grown) { free(names); return; }
+    sources = grown;
+    sources[source_count++] = (struct source){current->group, shader, names};
+}
+static GLuint follow_glCreateShader(GLenum kind) {
+    GLuint shader = angle.glCreateShader(kind);
+    forget_source(shader);
+    return shader;
+}
+static GLuint follow_glCreateProgram(void) {
+    GLuint program = angle.glCreateProgram();
+    forget_program(program);
+    return program;
+}
+static void follow_glLinkProgram(GLuint program) {
+    angle.glLinkProgram(program);
+    forget_program(program);
+    GLuint shaders[8];
+    GLsizei n = 0;
+    if (!source_count) return;
+    angle.glGetAttachedShaders(program, 8, &n, shaders);
+    for (size_t i = 0; i < source_count; ++i)
+        for (GLsizei k = 0; k < n; ++k) {
+            if (sources[i].group != current->group || sources[i].shader != shaders[k]) continue;
+            for (const char *name = sources[i].names; *name; name += strlen(name) + 1) {
+                GLint location = angle.glGetUniformLocation(program, name);
+                struct sampler *grown = location < 0 ? NULL : room(samplers, sampler_count, &sampler_capacity, sizeof(*samplers));
+                if (!grown) continue;
+                samplers = grown;
+                samplers[sampler_count++] = (struct sampler){current->group, program, location};
+            }
+        }
+}
+static void follow_glUseProgram(GLuint program) {
+    angle.glUseProgram(program);
+    current->program = integer(GL_CURRENT_PROGRAM);
+}
+static void follow_glBindTexture(GLenum target, GLuint texture) {
+    if (target != TEXTURE_EXTERNAL) return angle.glBindTexture(target, texture);
+    GLint unit = integer(GL_ACTIVE_TEXTURE);
+    if (unit >= GL_TEXTURE0 + TEXTURE_UNITS) return;
+    int first = texture && !angle.glIsTexture(texture);
+    current->external[unit - GL_TEXTURE0] = texture;
+    if (!first) return;
+    // The initial state of an external texture, unlike that of a 2D one.
+    struct borrowed b = borrow(unit);
+    angle.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    angle.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    angle.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    give_back(unit, b);
+}
+struct drawing { GLenum units[8]; struct borrowed was[8]; int n; };
+static struct drawing sample_external(void) {
+    struct drawing d = {.n = 0};
+    for (size_t i = 0; current->program && i < sampler_count && d.n < 8; ++i) {
+        if (samplers[i].group != current->group || samplers[i].program != current->program) continue;
+        GLint unit = 0;
+        angle.glGetUniformiv(current->program, samplers[i].location, &unit);
+        if (unit < 0 || unit >= TEXTURE_UNITS) continue;
+        d.units[d.n] = GL_TEXTURE0 + unit;
+        d.was[d.n++] = borrow(GL_TEXTURE0 + unit);
+    }
+    return d;
+}
+static void sampled(struct drawing d) {
+    while (d.n--) give_back(d.units[d.n], d.was[d.n]);
+}
+#define DRAW(name, parameters, ...) static void follow_##name parameters { \
+    struct drawing d = sample_external(); \
+    angle.name(__VA_ARGS__); \
+    sampled(d); }
+DRAW(glDrawArrays, (GLenum mode, GLint first, GLsizei n), mode, first, n)
+DRAW(glDrawArraysInstanced, (GLenum mode, GLint first, GLsizei n, GLsizei instances), mode, first, n, instances)
+DRAW(glDrawElements, (GLenum mode, GLsizei n, GLenum type, const void *at), mode, n, type, at)
+DRAW(glDrawElementsInstanced, (GLenum mode, GLsizei n, GLenum type, const void *at, GLsizei instances), mode, n, type, at,
+     instances)
+
 // The generated commands reach ANGLE through these.
 #define PARAMETER(name, type) static void follow_##name(GLenum target, GLenum which, type value) { \
+    if (target == TEXTURE_EXTERNAL) { \
+        GLenum unit = integer(GL_ACTIVE_TEXTURE); \
+        if (unit >= GL_TEXTURE0 + TEXTURE_UNITS) return; \
+        struct borrowed b = borrow(unit); \
+        angle.name(GL_TEXTURE_2D, which, value); \
+        return give_back(unit, b); \
+    } \
     GLint before = level_of(target, which); \
     angle.name(target, which, value); \
     if (level_of(target, which) != before) levels_changed(target); }
@@ -381,6 +554,9 @@ static void follow_glDeleteFramebuffers(GLsizei n, const GLuint *names) {
 static void follow_glDeleteTextures(GLsizei n, const GLuint *names) {
     angle.glDeleteTextures(n, names);
     for (GLsizei i = 0; i < n; ++i) if (names[i]) detach_if(current, 0, 0, names[i]);
+    for (GLsizei i = 0; i < n; ++i)
+        for (int unit = 0; names[i] && unit < TEXTURE_UNITS; ++unit)
+            if (current->external[unit] == names[i]) current->external[unit] = 0;
     count_moved();
 }
 static void follow_attachments(void) {
@@ -389,6 +565,9 @@ static void follow_attachments(void) {
     FOLLOW(glTexParameteri) FOLLOW(glTexParameterf) FOLLOW(glTexParameteriv) FOLLOW(glTexParameterfv)
     FOLLOW(glFramebufferTexture2D) FOLLOW(glFramebufferTextureLayer) FOLLOW(glFramebufferRenderbuffer)
     FOLLOW(glBindFramebuffer) FOLLOW(glDeleteFramebuffers) FOLLOW(glDeleteTextures)
+    FOLLOW(glShaderSource) FOLLOW(glCreateShader) FOLLOW(glCreateProgram) FOLLOW(glLinkProgram) FOLLOW(glUseProgram)
+    FOLLOW(glBindTexture) FOLLOW(glDrawArrays) FOLLOW(glDrawArraysInstanced) FOLLOW(glDrawElements)
+    FOLLOW(glDrawElementsInstanced)
 }
 static int reject(void) {
     if (!current->error) current->error = GL_INVALID_OPERATION;
@@ -496,6 +675,34 @@ static int read_buffer(void) {
     return 1;
 }
 
+// Tight RGBA rows of a framebuffer, leaving the state of the app as it was.
+static GLenum read_rows(GLuint from, GLenum wanted, GLint y, GLsizei width, GLsizei height, void *pixels) {
+    // ES 2 has one framebuffer target, no pack buffer and only the alignment.
+    static const GLenum names[] = {GL_PACK_ALIGNMENT, GL_PACK_ROW_LENGTH, GL_PACK_SKIP_PIXELS, GL_PACK_SKIP_ROWS};
+    // ES 1.1 has only the surface, since no framebuffer extension is offered.
+    int full = current->version > 2, plain = current->version == 1, stores = full ? 4 : 1;
+    GLenum target = full ? GL_READ_FRAMEBUFFER : GL_FRAMEBUFFER;
+    GLint framebuffer = plain ? 0 : integer(full ? GL_READ_FRAMEBUFFER_BINDING : GL_FRAMEBUFFER_BINDING), store[4];
+    GLint buffer = full ? integer(GL_PIXEL_PACK_BUFFER_BINDING) : 0, source = wanted;
+    for (int i = 0; i < stores; ++i) {
+        store[i] = integer(names[i]);
+        gl.glPixelStorei(names[i], i ? 0 : 4);
+    }
+    if (!plain) angle.glBindFramebuffer(target, from);
+    if (full) {
+        source = integer(GL_READ_BUFFER);
+        if (source != (GLint)wanted) gl.glReadBuffer(wanted);
+        gl.glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+    }
+    gl.glReadPixels(0, y, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+    GLenum status = gl.glGetError();
+    if (source != (GLint)wanted) gl.glReadBuffer(source);
+    if (!plain) angle.glBindFramebuffer(target, framebuffer);
+    if (full) gl.glBindBuffer(GL_PIXEL_PACK_BUFFER, buffer);
+    for (int i = 0; i < stores; ++i) gl.glPixelStorei(names[i], store[i]);
+    return status;
+}
+
 // Rows are sent from top to bottom, as Android buffers store them.
 static int swap(void) {
     unsigned int id = in32();
@@ -514,32 +721,10 @@ static int swap(void) {
         line_size = line ? row : 0;
         if (!line) return refuse();
     }
-    // ES 2 has one framebuffer target, no pack buffer and only the alignment.
-    static const GLenum names[] = {GL_PACK_ALIGNMENT, GL_PACK_ROW_LENGTH, GL_PACK_SKIP_PIXELS, GL_PACK_SKIP_ROWS};
-    // ES 1.1 has only the surface, since no framebuffer extension is offered.
-    int full = current->version > 2, plain = current->version == 1, stores = full ? 4 : 1;
-    GLenum target = full ? GL_READ_FRAMEBUFFER : GL_FRAMEBUFFER;
     GLenum pending = gl.glGetError();
-    GLint framebuffer = plain ? 0 : integer(full ? GL_READ_FRAMEBUFFER_BINDING : GL_FRAMEBUFFER_BINDING), store[4];
-    GLint buffer = full ? integer(GL_PIXEL_PACK_BUFFER_BINDING) : 0, source = GL_BACK;
-    for (int i = 0; i < stores; ++i) {
-        store[i] = integer(names[i]);
-        gl.glPixelStorei(names[i], i ? 0 : 4);
-    }
-    if (!plain) gl.glBindFramebuffer(target, 0);
-    if (full) {
-        source = integer(GL_READ_BUFFER);
-        if (source != GL_BACK) gl.glReadBuffer(GL_BACK);
-        gl.glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
-    }
     unsigned char *pixels = o + 4;
     // The visible part of a surface larger than the window is its top.
-    gl.glReadPixels(0, s->height - height, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
-    GLenum status = gl.glGetError();
-    if (source != GL_BACK) gl.glReadBuffer(source);
-    if (!plain) gl.glBindFramebuffer(target, framebuffer);
-    if (full) gl.glBindBuffer(GL_PIXEL_PACK_BUFFER, buffer);
-    for (int i = 0; i < stores; ++i) gl.glPixelStorei(names[i], store[i]);
+    GLenum status = read_rows(0, GL_BACK, s->height - height, width, height, pixels);
     if (pending && !current->error) current->error = pending;
     if (status) {
         fprintf(stderr, "ANGLE: frame read back %#x\n", status);
@@ -552,6 +737,64 @@ static int swap(void) {
     }
     unsigned int success = EGL_SUCCESS;
     memcpy(o, &success, 4);
+    return 1;
+}
+
+// Gives the pixels of an Android buffer to the texture bound to the target.
+static int image_texture(void) {
+    GLenum target = in32();
+    GLsizei width = in32(), height = in32();
+    unsigned int format = in32();
+    size_t size;
+    const void *data = in_field(&size);
+    int small = format == IMAGE_565;
+    if (!in_done() || width <= 0 || height <= 0 || width > 16384 || height > 16384 || (!small && format != IMAGE_RGBA) ||
+        size != (size_t)width * height * (small ? 2 : 4)) return refuse();
+    int external = target == TEXTURE_EXTERNAL, full = current->version > 2;
+    GLenum unit = integer(GL_ACTIVE_TEXTURE);
+    if (external && unit >= GL_TEXTURE0 + TEXTURE_UNITS) return reject();
+    if (!external && target != GL_TEXTURE_2D) return refuse();
+    if (!(external ? current->external[unit - GL_TEXTURE0] : (GLuint)integer(GL_TEXTURE_BINDING_2D))) return reject();
+    ROBUST(image_call, glTexImage2D);
+    static const GLenum names[] = {GL_UNPACK_ALIGNMENT, GL_UNPACK_ROW_LENGTH, GL_UNPACK_SKIP_PIXELS, GL_UNPACK_SKIP_ROWS};
+    const GLint tight[] = {small ? 2 : 4, 0, 0, 0};
+    GLint store[4], source = full ? integer(GL_PIXEL_UNPACK_BUFFER_BINDING) : 0;
+    for (int i = 0; i < (full ? 4 : 1); ++i) {
+        store[i] = integer(names[i]);
+        gl.glPixelStorei(names[i], tight[i]);
+    }
+    if (source) gl.glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+    struct borrowed b = {0};
+    if (external) b = borrow(unit);
+    GLint stored = small ? full ? GL_RGB565 : GL_RGB : full ? GL_RGBA8 : GL_RGBA;
+    glTexImage2D_robust(GL_TEXTURE_2D, 0, stored, width, height, 0, small ? GL_RGB : GL_RGBA,
+                        small ? GL_UNSIGNED_SHORT_5_6_5 : GL_UNSIGNED_BYTE, size, data);
+    if (external) give_back(unit, b);
+    if (source) gl.glBindBuffer(GL_PIXEL_UNPACK_BUFFER, source);
+    for (int i = 0; i < (full ? 4 : 1); ++i) gl.glPixelStorei(names[i], store[i]);
+    return 1;
+}
+
+// What the app wrote to a texture that is an Android buffer.
+static int image_read(void) {
+    GLuint texture = in32(), framebuffer = 0;
+    GLsizei width = in32(), height = in32();
+    if (!in_done() || width <= 0 || height <= 0 || width > 16384 || height > 16384 ||
+        (size_t)width * height * 4 > REPLY_LIMIT) return refuse();
+    if (current->version == 1 || !angle.glIsTexture(texture)) return answer(0);
+    size_t size = (size_t)width * height * 4;
+    unsigned char *o = out_reserve(4 + size);
+    if (!o) return refuse();
+    GLenum pending = angle.glGetError(), target = current->version > 2 ? GL_READ_FRAMEBUFFER : GL_FRAMEBUFFER;
+    GLint was = integer(current->version > 2 ? GL_READ_FRAMEBUFFER_BINDING : GL_FRAMEBUFFER_BINDING);
+    angle.glGenFramebuffers(1, &framebuffer);
+    angle.glBindFramebuffer(target, framebuffer);
+    angle.glFramebufferTexture2D(target, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
+    unsigned int ok = !read_rows(framebuffer, GL_COLOR_ATTACHMENT0, 0, width, height, o + 4);
+    angle.glBindFramebuffer(target, was);
+    angle.glDeleteFramebuffers(1, &framebuffer);
+    if (pending && !current->error) current->error = pending;
+    memcpy(o, &ok, 4);
     return 1;
 }
 
@@ -743,6 +986,8 @@ static int context_command(unsigned int op) {
             return answer(value);
         }
         case OP_DRAW_CLIENT: return draw_client();
+        case OP_IMAGE_TEXTURE: return image_texture();
+        case OP_IMAGE_READ: return image_read();
         case OP_READ_BUFFER: return read_buffer();
         case OP_SWAP: return swap();
         case OP_RESIZE_SURFACE: return resize();

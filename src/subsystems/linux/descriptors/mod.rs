@@ -722,7 +722,7 @@ impl Descriptors {
                 name: b"anon_inode:[eventfd]".to_vec(),
                 offset: 0,
                 cloexec: flags & super::eventfd::CLOEXEC != 0,
-                status_flags: super::eventfd::NONBLOCK | 2,
+                status_flags: flags & super::eventfd::NONBLOCK | 2,
             },
         );
         Some(fd)
@@ -733,6 +733,12 @@ impl Descriptors {
             Content::EventCounter(file) => Some(Arc::clone(file)),
             _ => None,
         }
+    }
+
+    pub(super) fn nonblocking(&self, number: i32) -> bool {
+        self.opened
+            .get(&number)
+            .is_some_and(|d| d.status_flags & super::eventfd::NONBLOCK != 0)
     }
 
     pub(super) fn selinux_access(
@@ -1500,6 +1506,17 @@ impl Descriptors {
             let socket = Arc::clone(socket);
             for alias in self.opened.values_mut() {
                 if matches!(&alias.content,Content::UnixPackets(s) if Arc::ptr_eq(s,&socket)) {
+                    alias.status_flags = (flags as u32 & 0o4000) | 2;
+                }
+            }
+            return Ok(0);
+        }
+        if let Content::EventCounter(counter) = &entry.content
+            && flags & !(3 | 0o4000) == 0
+        {
+            let counter = Arc::clone(counter);
+            for alias in self.opened.values_mut() {
+                if matches!(&alias.content, Content::EventCounter(c) if Arc::ptr_eq(c, &counter)) {
                     alias.status_flags = (flags as u32 & 0o4000) | 2;
                 }
             }

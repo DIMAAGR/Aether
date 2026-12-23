@@ -1085,6 +1085,12 @@ impl SurfaceFlinger<'_> {
                     );
                     Ok(())
                 }
+                Synchronous::Hint(id)
+                    if call.objects.len() == 2
+                        && self.windows.scene().may_submit(id, call.uid, call.pid) =>
+                {
+                    Ok(())
+                }
                 _ => Err(-1),
             };
         }

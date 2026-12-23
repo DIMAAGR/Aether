@@ -35,7 +35,7 @@ def prepare(stack, driver, framework, profile, clone_file):
                  "probes/managed/binder/files/manifest.txt", "probes/network-stats/libservice-connectivity.so"):
         path = Path("essentials") / name
         clone(ROOT / path, path)
-    for name in ("target/m05-gles/libGLES.so", "target/m05-mapper/mapper.aether.so"):
+    for name in ("essentials/graphics/libGLES.so", "essentials/graphics/mapper.aether.so"):
         clone(ROOT / name, name)
     # Canonical framework JNI integrations (android::runtime::HOST_DIRECTORY, AET-156).
     clone(ROOT / "target/android-runtime", "target/android-runtime")

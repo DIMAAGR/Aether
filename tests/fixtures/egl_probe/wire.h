@@ -10,7 +10,7 @@
 #include <string.h>
 
 enum {
-    BATCH_LIMIT = 64 << 20, // one texture upload
+    BATCH_LIMIT = (64 << 20) + 4096, // one texture upload
     REPLY_LIMIT = 64 << 20, // one frame or read back
     VALUES_LIMIT = 4096, // one state query
     SURFACE_LIMIT = 4096, // pixels on a side
@@ -35,6 +35,8 @@ enum {
     OP_DRAW_CLIENT, // draw with vertices in guest memory
     OP_READ_BUFFER, // target, offset, length -> ok, bytes
     OP_ARRAY_POINTER, // ES 1: one of the slots below, as glVertexAttribPointer
+    OP_IMAGE_TEXTURE, // target, width, height, Android format, rows without padding: the bound texture takes them
+    OP_IMAGE_READ, // 2D texture, width, height -> ok, RGBA rows
 };
 
 // Attributes answered without a round trip. Values are EGL names.
@@ -48,6 +50,12 @@ enum { CONFIG_FIELDS = sizeof(config_fields) / sizeof(config_fields[0]) };
 // coordinates have one array per unit.
 enum { ARRAY_VERTEX, ARRAY_NORMAL, ARRAY_COLOR, ARRAY_POINT_SIZE, ARRAY_TEXTURE, ARRAY_UNITS = 8,
        ARRAY_SLOTS = ARRAY_TEXTURE + ARRAY_UNITS };
+
+// GL_OES_EGL_image_external. ANGLE on Metal has no such target.
+// AHARDWAREBUFFER_FORMAT_R5G6B5_UNORM. Every other image travels as RGBA 8888.
+enum { IMAGE_RGBA = 1, IMAGE_565 = 4 };
+
+enum { TEXTURE_EXTERNAL = 0x8D65, TEXTURE_BINDING_EXTERNAL = 0x8D67, TEXTURE_UNITS = 32 };
 
 // Values of a parameter, OpenGL ES 1.1.12 tables 6.9 to 6.16. ANGLE refuses a
 // name that is not here before it reads the first one.

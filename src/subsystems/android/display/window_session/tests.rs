@@ -1357,6 +1357,12 @@ fn a_dialog_only_borrows_focus_from_its_latched_activity() {
             (sessions.set_touch_mode(&bench.windows, UID, PID, false)).unwrap();
             let told: Vec<_> = before.iter().map(|count| count + 1).collect();
             assert_eq!(waiting(&bench), told);
+            // One that another Activity covers has no surface to hear with.
+            bench.sessions.windows[0].background = Some(1);
+            let sessions = &mut bench.sessions;
+            (sessions.set_touch_mode(&bench.windows, UID, PID, true)).unwrap();
+            assert_eq!(waiting(&bench)[0], told[0]);
+            bench.sessions.windows[0].background = None;
         }
         match end {
             "dismiss" => assert_eq!(exception(&bench.call(REMOVE, &modal_request("80"))), 0),

@@ -2,6 +2,7 @@
 //! Validate the entire transaction before retaining any reference. The broker
 //! has already matched the flattened native handle to the issued region.
 use super::*;
+use crate::android::graphics_allocator::{USAGES, pixel_bytes};
 
 #[derive(Debug)]
 pub(in crate::subsystems::android::display) struct Frame {
@@ -103,6 +104,8 @@ pub(in crate::subsystems::android::display) fn control(r: &mut Reader<'_>) -> io
 pub(in crate::subsystems::android::display) enum Synchronous {
     Empty,
     Opacity(LayerId, bool),
+    /// Where a window lets a SurfaceView below it show. It changes no pixel.
+    Hint(LayerId),
     /// A callback with no layer, `ON_COMMIT` or `ON_COMPLETE`.
     Callback {
         listener: u32,
@@ -110,6 +113,9 @@ pub(in crate::subsystems::android::display) enum Synchronous {
         commit: bool,
     },
 }
+
+/// `eTransparentRegionChanged`.
+const TRANSPARENT_REGION: u64 = 1 << 5;
 
 // r1 ISurfaceComposer::setTransactionState. No display, input, wakeup,
 // timing or cache effects. The apply token is borrowed only.
@@ -130,13 +136,14 @@ pub(in crate::subsystems::android::display) fn synchronous(
         0 => (),
         1 => {
             let (id, what) = layer_header(r)?;
-            if what != FLAGS {
+            if !matches!(what, FLAGS | TRANSPARENT_REGION) {
                 return Err(unsupported());
             }
             r.take(16)?;
             let flags = r.i32()?;
             const OPAQUE: i32 = 2;
-            if flags & !OPAQUE != 0 || r.i32()? != OPAQUE {
+            let hint = what == TRANSPARENT_REGION;
+            if flags & !OPAQUE != 0 || r.i32()? != if hint { 0 } else { OPAQUE } {
                 return Err(unsupported());
             }
             r.take(32)?;
@@ -145,7 +152,11 @@ pub(in crate::subsystems::android::display) fn synchronous(
             frame_rects(r)?;
             empty(r)?;
             transaction_end(r, End::Opacity)?;
-            return Ok(Synchronous::Opacity(id, flags != 0));
+            return Ok(if hint {
+                Synchronous::Hint(id)
+            } else {
+                Synchronous::Opacity(id, flags != 0)
+            });
         }
         _ => return Err(unsupported()),
     }
@@ -186,7 +197,7 @@ pub(in crate::subsystems::android::display) fn synchronous(
         _ => return Err(unsupported()),
     };
     r.i64()?;
-    empty(r)?;
+    r.list(|r| r.i64())?; // ids of the transactions merged into this one
     if !r.is_empty() {
         return Err(invalid());
     }
@@ -241,7 +252,13 @@ fn transaction_end(r: &mut Reader<'_>, kind: End) -> io::Result<()> {
     if r.nullable_local_binder()?.is_some() {
         return Err(unsupported());
     }
-    r.take(16)?;
+    r.take(4)?;
+    // The display reports no HDR headroom, so its ratio stays at one. The
+    // desired ratio is only a wish of the renderer.
+    if f32::from_bits(r.i32()? as u32) != 1. {
+        return Err(unsupported());
+    }
+    r.take(8)?; // desired ratio and caching hint
     empty(r)?; // displays
     let flags = r.i32()?;
     if !matches!(
@@ -264,10 +281,10 @@ fn transaction_end(r: &mut Reader<'_>, kind: End) -> io::Result<()> {
     expect(r, 1)?;
     empty(r)?;
     r.i64()?;
-    if !matches!(kind, End::Frame) {
+    if matches!(kind, End::Setup) {
         empty(r)?;
     } else {
-        r.list(|r| r.i64())?;
+        r.list(|r| r.i64())?; // merged transactions
     }
     if !r.is_empty() {
         return Err(invalid());
@@ -295,7 +312,9 @@ pub(in crate::subsystems::android::display) fn parse(
         | 0x1000000
         | 0x2000000
         | 0x4000000
-        | (1 << 44);
+        | (1 << 44)
+        | PRODUCER_DISCONNECT
+        | EXTENDED_BRIGHTNESS;
     if what & !ALLOWED != 0 || what & (BUFFER | CALLBACKS) != BUFFER | CALLBACKS {
         return Err(unsupported());
     }
@@ -389,14 +408,13 @@ pub(super) fn buffer_data(
         if !(1..=16384).contains(&width)
             || !(1..=16384).contains(&height)
             || stride != (width + 3) & !3
-            || !matches!(format, 1 | 2)
-            || stride as u64 * height as u64 * 4 != size
+            || pixel_bytes(format).is_none_or(|bytes| stride as u64 * height as u64 * bytes != size)
         {
             return Err(invalid());
         }
         expect(r, 1)?;
         let usage = r.i32()?;
-        if !matches!(usage, 0x33 | 0x933) {
+        if usage == 0 || i64::from(usage) & !USAGES != 0 {
             return Err(unsupported());
         }
         expect(r, pid as i32)?;
@@ -489,6 +507,13 @@ mod tests {
                 .copy_from_slice(&(if offset == 64 { 0i32 } else { 2 }).to_le_bytes());
             assert!(parse(&bytes).is_err(), "{offset}");
         }
+        // One may stand for others that were merged into it.
+        let mut merged = w.bytes.clone();
+        let end = merged.len() - 4;
+        merged[end..].copy_from_slice(&2i32.to_le_bytes());
+        assert!(parse(&merged).is_err());
+        merged.extend([7i64, 9].map(i64::to_le_bytes).concat());
+        assert_eq!(parse(&merged).unwrap(), Synchronous::Empty);
         w.i32(0);
         assert!(parse(&w.bytes).is_err());
     }
@@ -563,7 +588,8 @@ mod tests {
         let has_buffer = w.bytes.len();
         w.i32(0);
         w.i32(1).i32(16).i64(0).i32(0).i32(1).null_binder();
-        w.bytes.extend([0; 16]);
+        let ratio = w.bytes.len() + 4;
+        w.i32(0).i32(1f32.to_bits() as i32).i64(0);
         w.i32(0).i32(0x20).handle(&mut objects, 4);
         w.i32(0)
             .i32(0)
@@ -606,12 +632,22 @@ mod tests {
             invalid[offset..offset + 4].copy_from_slice(&1i32.to_le_bytes());
             assert!(sync(&invalid).is_err());
         }
+        // The transparent region is a hint, and changes no flag with it.
+        opacity[80..88].copy_from_slice(&TRANSPARENT_REGION.to_le_bytes());
+        assert!(sync(&opacity).is_err());
+        opacity[flags..flags + 8].fill(0);
+        assert_eq!(
+            sync(&opacity).unwrap(),
+            Synchronous::Hint(LayerId::from_binder(id as u64).unwrap())
+        );
+        opacity[80..88].copy_from_slice(&(TRANSPARENT_REGION | FLAGS).to_le_bytes());
+        assert!(sync(&opacity).is_err());
         let mut extra = w.bytes.clone();
         extra.splice(has_buffer..has_buffer, 1i32.to_le_bytes());
         let mut shifted = objects.clone();
         shifted[1] += 4;
         assert!(control(&mut Reader::with_objects(&extra, &shifted)).is_err());
-        for offset in [80, flags, flags + 4, dest, dest + 8, has_buffer] {
+        for offset in [80, flags, flags + 4, dest, dest + 8, has_buffer, ratio] {
             let mut invalid = w.bytes.clone();
             invalid[offset..offset + 4].copy_from_slice(&(-1i32).to_le_bytes());
             assert!(parse(&invalid).is_err());

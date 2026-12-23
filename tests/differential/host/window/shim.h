@@ -15,7 +15,7 @@
 extern int test_socket_fd;
 static inline int test_socket(void) { int fd = test_socket_fd; test_socket_fd = -1; return fd; }
 
-typedef struct AHardwareBuffer { uint32_t width, height, stride, format; unsigned char *bytes; } AHardwareBuffer;
+typedef struct AHardwareBuffer { uint32_t width, height, stride, format; unsigned char *bytes; int references; } AHardwareBuffer;
 typedef struct { uint32_t width, height, layers, format; uint64_t usage; uint32_t stride; } AHardwareBuffer_Desc;
 typedef struct ANativeWindow { int width, height, format, queued, cancelled, references; AHardwareBuffer buffer; } ANativeWindow;
 enum { AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM = 1, AHARDWAREBUFFER_FORMAT_R8G8B8X8_UNORM = 2,
@@ -30,4 +30,6 @@ static inline int AHardwareBuffer_lock(AHardwareBuffer *b, uint64_t usage, int32
     *out = b->bytes;
     return 0;
 }
+static inline void AHardwareBuffer_acquire(AHardwareBuffer *b) { ++b->references; }
+static inline void AHardwareBuffer_release(AHardwareBuffer *b) { --b->references; }
 static inline int AHardwareBuffer_unlock(AHardwareBuffer *b, int32_t *fence) { (void)b; (void)fence; return 0; }

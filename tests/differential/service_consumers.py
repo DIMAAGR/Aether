@@ -125,7 +125,7 @@ def observations(workers):
             "headless: main idle, phase 600, no resumed activity",
             "headless: observed USER_UNLOCKED for user 0", f"visual: finish accepted pid={pid}",
             "headless: package queue drained"],
-        "activity-probe.stdout": ["framework: entering ActivityThread with software Canvas",
+        "activity-probe.stdout": ["framework: entering ActivityThread with the original renderer",
                                   *(re.escape(f"visual: {verb} {APP}") for verb in
                                     ("observing", "paused", "stopped", "destroyed finishing"))],
         "vold.stderr": ["vold: prepareUserStorage internal CE user 0, layout verified"],
