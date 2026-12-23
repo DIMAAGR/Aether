@@ -955,12 +955,40 @@ impl<A: App> ActivityAuthority<'_, A> {
             }
             _ => return Err(malformed(io::ErrorKind::InvalidData.into())),
         };
-        // finishTask: DONT_FINISH_TASK_WITH_ACTIVITY.
-        if request.i32().map_err(malformed)? != 0 {
+        /// `Activity.FINISH_TASK_WITH_ROOT_ACTIVITY`.
+        const WITH_ROOT: i32 = 1;
+        const WITH_ACTIVITY: i32 = 2;
+        let task = request.i32().map_err(malformed)?;
+        if !(0..=WITH_ACTIVITY).contains(&task) {
             return Err(denied());
         }
         finish(request)?;
+        let top = self.handoff.node();
+        let below = self.below();
+        let root = below.first().copied().unwrap_or(top);
+        let known = token == top || below.contains(&token);
+        if known && (task == WITH_ACTIVITY || task == WITH_ROOT && token == root) {
+            // The whole task goes, without a result.
+            return self.finish_with(top, &below);
+        }
         self.finish_token(token, code, data)
+    }
+
+    /// Every Activity under the one on top, from the root up.
+    fn below(&self) -> Vec<u64> {
+        let mut below: Vec<u64> = self.ancestors.iter().map(|(live, ..)| *live).collect();
+        if let Handoff::Visiting { parent, .. } = self.handoff {
+            below.push(parent);
+        }
+        below
+    }
+
+    fn finish_with(&mut self, token: u64, below: &[u64]) -> Result<(), Refusal> {
+        for live in below {
+            self.finish_covered(*live, 0, None);
+        }
+        self.sweep();
+        self.finish_token(token, 0, None)
     }
 
     /// `ActivityClientController.finishActivityAffinity`: this Activity and
@@ -975,20 +1003,13 @@ impl<A: App> ActivityAuthority<'_, A> {
         }
         let token = (request.nullable_local_binder().map_err(malformed)?).ok_or_else(denied)?;
         finish(request)?;
-        let mut below: Vec<u64> = self.ancestors.iter().map(|(live, ..)| *live).collect();
-        if let Handoff::Visiting { parent, .. } = self.handoff {
-            below.push(parent);
-        }
+        let mut below = self.below();
         if let Some(at) = below.iter().position(|live| *live == token) {
             below.truncate(at);
         } else if token != self.handoff.node() {
             return Ok(());
         }
-        for live in below {
-            self.finish_covered(live, 0, None);
-        }
-        self.sweep();
-        self.finish_token(token, 0, None)
+        self.finish_with(token, &below)
     }
 
     /// One that is gone, or already leaving, has nothing else to do. r1

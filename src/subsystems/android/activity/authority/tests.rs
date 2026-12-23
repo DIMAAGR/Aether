@@ -2979,7 +2979,7 @@ fn a_requested_result_reaches_the_caller_before_it_resumes() {
             });
             Reader::new(&reply.bytes).i32().unwrap()
         };
-        assert_ne!(finish(&mut owner, 1), 0, "another finishTask mode");
+        assert_ne!(finish(&mut owner, 3), 0, "no such finishTask mode");
         assert_eq!(owner.state, State::Resumed);
         assert_eq!(finish(&mut owner, 0), 0);
         assert_eq!(control(&mut owner, ACTIVITY_PAUSED, child, &[]), 0);
@@ -3370,6 +3370,54 @@ fn an_activity_finishes_from_any_place_of_the_task() {
     let before = sent(&recorder).len();
     assert_eq!(control(&mut owner, FINISH_ACTIVITY, 9999, &[0, 0, 0]), 0);
     assert_eq!(sent(&recorder).len(), before);
+}
+
+/// `finishAndRemoveTask` takes the task along only from its root.
+#[test]
+fn a_task_is_removed_from_its_root_or_with_any_activity() {
+    let (middle, top) = (handoff::NEXT + 4, handoff::NEXT + 8);
+    let gone = |token: u64, task: i32| {
+        let recorder = Recorder::default();
+        let mut owner = ActivityAuthority::new(&recorder, captured_start());
+        owner.thread = Some(THREAD);
+        owner.state = State::Resumed;
+        owner.window_drawn = true;
+        let launch = || Box::new(captured_start().launch);
+        owner.ancestors.push((ACTIVITY_TOKEN, launch(), Some(7)));
+        owner.handoff = handoff::Handoff::Visiting {
+            parent: middle,
+            child: top,
+            launch: launch(),
+            phase: handoff::Visit::Stopped,
+            request: Some(9),
+        };
+        let status = control(&mut owner, FINISH_ACTIVITY, token, &[5, 0, task]);
+        let sent = recorder.sent.borrow();
+        let items: Vec<_> = (sent.iter())
+            .filter(|(_, code, _)| *code == transaction::SCHEDULE_TRANSACTION)
+            .flat_map(|(_, _, p)| transaction::read_schedule(&p.bytes).unwrap())
+            .filter_map(|item| match item {
+                Item::Destroy { token, .. } => Some((token, false)),
+                Item::Pause { token, .. } => Some((token, true)),
+                _ => None,
+            })
+            .collect();
+        (status, items)
+    };
+    let destroyed = |node| (Token::Node(node), false);
+    let paused = |node| (Token::Node(node), true);
+    for task in [0, 1] {
+        assert_eq!(gone(middle, task), (0, vec![destroyed(middle)]));
+        assert_eq!(gone(top, task), (0, vec![paused(top)]));
+    }
+    let whole = vec![destroyed(middle), destroyed(ACTIVITY_TOKEN), paused(top)];
+    assert_eq!(gone(ACTIVITY_TOKEN, 1), (0, whole.clone()));
+    for token in [ACTIVITY_TOKEN, middle, top] {
+        assert_eq!(gone(token, 2), (0, whole.clone()));
+        assert_eq!(gone(token, 3), (EX_SECURITY, vec![]));
+    }
+    // One that is gone takes nothing with it.
+    assert_eq!(gone(9999, 2), (0, vec![]));
 }
 
 /// Back finishes what the app opened, never the root of its task.

@@ -627,3 +627,9 @@ Os 14 apps do marco foram abertos com a tela do Mac bloqueada, só para colher o
 - `netstats`, `fingerprint` e `usb`, também pedidos na abertura, entraram na [AET-190](190-servicos-pedidos-por-apps.md).
 - O alarme do Clock não tem som enquanto nenhum toque estiver instalado.
 - Suíte: 1195 aprovados, 0 falhas e 19 ignorados (`run-20261222-203509.oWjB7d7O`).
+
+## Sair com `finishAndRemoveTask` (23/12/2026)
+
+Voltar de um documento no Markor encerrava o app com `SecurityException: invalid Activity handoff` (activity-3b669cf88b918228d8f0cf92234da019). A sessão só aceitava `finishTask=0`. Agora segue o r1: com `FINISH_TASK_WITH_ROOT_ACTIVITY` a tarefa inteira sai só quando quem termina é a raiz, com `FINISH_TASK_WITH_ACTIVITY` sai sempre, e nos dois casos sem resultado. Fora da raiz é um `finish` comum. Um modo que não existe continua recusado.
+
+O teste `a_task_is_removed_from_its_root_or_with_any_activity` cobre os três modos em cada lugar da tarefa. O controle que usava o modo 1 como inválido passou a usar o 3. Com janela, o Markor salvou, voltou à lista e o texto estava lá ao reabrir (activity-b22a532129571bb02fb36914cb4ec3bc, activity-f002f5601695f04a88b7cc7f246696cc).
