@@ -416,24 +416,24 @@ Overall `████████░░░░░░░░░░░░` 41% (80/1
 | [AET-179](tasks/179-localizacao-mapas.md) · [#182](https://github.com/DIMAAGR/Aether/issues/182) | Location and map sessions | Planned |
 | [AET-180](tasks/180-segundo-plano.md) · [#183](https://github.com/DIMAAGR/Aether/issues/183) | Background work and notifications | Planned |
 | [AET-181](tasks/181-web-integracao.md) · [#184](https://github.com/DIMAAGR/Aether/issues/184) | Web integration and cross-regime validation | Planned |
-| [AET-182](tasks/182-configuracoes-android.md) | Manage Android app permissions in Aether Settings | In progress |
-| [AET-183](tasks/183-apps-flutter.md) | Run release Flutter apps on QuickCore | In progress |
-| [AET-184](tasks/184-instalador-publico.md) | Ship a signed macOS installer | In progress |
-| [AET-185](tasks/185-notificacoes-macos.md) | Show Android app notifications on the Mac | In progress |
-| [AET-186](tasks/186-pasta-essentials.md) | Separate essential inputs from test results | Completed |
-| [AET-187](tasks/187-ecossistema-google.md) | Plan compatibility with the Google ecosystem | Planned |
-| [AET-188](tasks/188-armazenamento-compartilhado.md) | Share one storage folder between Android apps | In progress |
-| [AET-189](tasks/189-descritores-herdados.md) | Keep file descriptors out of the wrong process | Completed |
-| [AET-190](tasks/190-servicos-pedidos-por-apps.md) | Answer the system services common apps ask for | Completed |
-| [AET-191](tasks/191-informacoes-do-proprio-pacote.md) | Answer what an app asks about its own package | Completed |
-| [AET-192](tasks/192-reabrir-telas-da-tarefa.md) | Bring back a screen that is already in the task | In progress |
-| [AET-193](tasks/193-provedor-de-midia.md) | Provide shared media to Android apps | In progress |
-| [AET-194](tasks/194-renderizador-original.md) | Use the original Android renderer in every window | In progress |
-| [AET-195](tasks/195-gravar-em-pastas-publicas.md) | Write to public folders without all-files access | Planned |
-| [AET-196](tasks/196-assinatura-em-rust.md) | Verify APK signatures in Rust | Planned |
-| [AET-197](tasks/197-janela-que-cresce.md) | Give apps more room when the window grows | Planned |
-| [AET-198](tasks/198-pastas-do-mac.md) | Show Mac folders inside the shared app storage | Planned |
-| [AET-199](tasks/199-menu-em-tela-cheia.md) | Keep Fossify Notes open when its menu opens in full screen | Planned |
+| [AET-182](tasks/182-configuracoes-android.md) · [#185](https://github.com/DIMAAGR/Aether/issues/185) | Manage Android app permissions in Aether Settings | In progress |
+| [AET-183](tasks/183-apps-flutter.md) · [#186](https://github.com/DIMAAGR/Aether/issues/186) | Run release Flutter apps on QuickCore | In progress |
+| [AET-184](tasks/184-instalador-publico.md) · [#187](https://github.com/DIMAAGR/Aether/issues/187) | Ship a signed macOS installer | In progress |
+| [AET-185](tasks/185-notificacoes-macos.md) · [#188](https://github.com/DIMAAGR/Aether/issues/188) | Show Android app notifications on the Mac | In progress |
+| [AET-186](tasks/186-pasta-essentials.md) · [#189](https://github.com/DIMAAGR/Aether/issues/189) | Separate essential inputs from test results | Completed |
+| [AET-187](tasks/187-ecossistema-google.md) · [#190](https://github.com/DIMAAGR/Aether/issues/190) | Plan compatibility with the Google ecosystem | Planned |
+| [AET-188](tasks/188-armazenamento-compartilhado.md) · [#191](https://github.com/DIMAAGR/Aether/issues/191) | Share one storage folder between Android apps | In progress |
+| [AET-189](tasks/189-descritores-herdados.md) · [#192](https://github.com/DIMAAGR/Aether/issues/192) | Keep file descriptors out of the wrong process | Completed |
+| [AET-190](tasks/190-servicos-pedidos-por-apps.md) · [#193](https://github.com/DIMAAGR/Aether/issues/193) | Answer the system services common apps ask for | Completed |
+| [AET-191](tasks/191-informacoes-do-proprio-pacote.md) · [#194](https://github.com/DIMAAGR/Aether/issues/194) | Answer what an app asks about its own package | Completed |
+| [AET-192](tasks/192-reabrir-telas-da-tarefa.md) · [#195](https://github.com/DIMAAGR/Aether/issues/195) | Bring back a screen that is already in the task | In progress |
+| [AET-193](tasks/193-provedor-de-midia.md) · [#196](https://github.com/DIMAAGR/Aether/issues/196) | Provide shared media to Android apps | In progress |
+| [AET-194](tasks/194-renderizador-original.md) · [#197](https://github.com/DIMAAGR/Aether/issues/197) | Use the original Android renderer in every window | In progress |
+| [AET-195](tasks/195-gravar-em-pastas-publicas.md) · [#198](https://github.com/DIMAAGR/Aether/issues/198) | Write to public folders without all-files access | Planned |
+| [AET-196](tasks/196-assinatura-em-rust.md) · [#199](https://github.com/DIMAAGR/Aether/issues/199) | Verify APK signatures in Rust | Planned |
+| [AET-197](tasks/197-janela-que-cresce.md) · [#200](https://github.com/DIMAAGR/Aether/issues/200) | Give apps more room when the window grows | Planned |
+| [AET-198](tasks/198-pastas-do-mac.md) · [#201](https://github.com/DIMAAGR/Aether/issues/201) | Show Mac folders inside the shared app storage | Planned |
+| [AET-199](tasks/199-menu-em-tela-cheia.md) · [#202](https://github.com/DIMAAGR/Aether/issues/202) | Keep Fossify Notes open when its menu opens in full screen | Planned |
 
 </details>
 
