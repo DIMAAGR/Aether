@@ -569,6 +569,14 @@ Suíte: 1144 aprovados, 1 falha e 24 ignorados (`run-20261222-114413.qltqurXr`).
 
 Suíte: 1151 aprovados, 2 falhas e 24 ignorados (`run-20261222-150125.Q59F8WhY`). As falhas, `failed_handoff_preserves_the_committed_component_use_boundary` e `requests_reach_only_a_live_session_and_leave_nothing`, passaram 40 de 40 isoladas. A biblioteca inteira, repetida, falhou num teste em 4 de 6 rodadas, cada vez entre três testes diferentes. Alternando no mesmo binário, passou 7 de 7 com os testes novos e 4 de 7 sem eles, logo não vêm deles. Hipótese, a mesma do build 117: um processo criado por outro teste herda o descritor. A taxa subiu com o Mac carregado e a correção segue na tarefa dos testes intermitentes. A primeira tentativa da suíte parou com o disco cheio e não conta. Clippy limpo em `keystore` e `counter-audit`, compilação sem recursos e `cargo fmt` sem erros. MSRV, M00 e regressão integral não rodaram.
 
+## Fechar com um diálogo animando (22/12/2026)
+
+A janela do Fossify Clock às vezes não fechava com o diálogo de novo temporizador aberto, e a sessão estourava o tempo (activity-df6db43d9f46582853de6e2d5648cec6, activity-01162ce0b4d85b6b3d8194cd3af3bd06). Falhou em 7 de 29 fechamentos.
+
+**Causa.** O compositor lia o pedido de fechamento, avisava a Activity e voltava a dormir com dois quadros do diálogo na fila. O app esperava um buffer desses quadros e nunca chegava à pausa. As pilhas mostram o compositor em `poll` e a thread principal do app em espera. Pela leitura do código, qualquer entrada lida logo após o recibo de um diálogo podia adiar o quadro seguinte do mesmo modo.
+
+**Correção.** Em `presentation.rs`, uma mensagem lida e o aviso de fim pedem mais um turno, que oferece o que ficou na fila. O mesmo roteiro fechou 32 de 32 vezes. Não há teste unitário que monte este laço inteiro. A janela de medição passou a gravar o log por linha, porque o supervisor podia encerrá-la antes de o motivo sair.
+
 ## Infraestrutura · fechamento coberto com diálogo e troca de Activity (22/12/2026)
 
 Fecha a parte que o plano de 21/12 deixou sem prova. O [roteiro](evidencias/172/covered_transitions.py) cobre a janela da calculadora Fossify 1.4.0 com outra opaca, que não toma o foco, e segue tocando por baixo: menu abre, menu fecha, menu já aberto, Activity começa, Activity termina e fechamento logo após a troca. Cada caso tem um controle descoberto.

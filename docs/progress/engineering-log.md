@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-22 · [AET-172](../../tasks/172-navegacao-local.md#fechar-com-um-diálogo-animando-22122026) · Closing a window while a dialog animates.** The compositor went back to sleep with frames of the dialog still queued, and the app waited for one of those buffers instead of pausing. The session timed out in 7 of 29 closes. With the fix the same script closed cleanly 32 times out of 32.
+
 **2026-12-22 · [AET-154](../../tasks/154-catalogo-de-compatibilidade.md#bateria-fechada-à-espera-do-som) · Clock You passes everything but sound, and two crashes fixed.** An alarm opens its screen on time but stays silent, because audio playback belongs to M08, so the app remains Usable. A service can now open a screen without an Activity behind it, which ended the session when a timer reached zero. A window that opens while the Mac display is off no longer runs out of attempts to show its first frame. That fix passed its unit control and was not repeated in a real session. Touch to image 20.3 ms (p50) and 57.2 ms (p95), median of five opens 3.20 s.
 
 **2026-12-22 · [AET-154](../../tasks/154-catalogo-de-compatibilidade.md#selos-no-quickcore) · Calculator++ rated Perfect, 7 of 14, and context menus.** The battery found a crash: every Android context menu opens a window that names another window instead of the Activity, and Aether refused it. It now follows Android 15, and a parent that is hidden, of another app or itself a sub-window is still refused. The app plots a curve, keeps its history, language and theme, and answers a touch in 16.4 ms (p50) and 38.0 ms (p95). Median of five opens 2.89 s.

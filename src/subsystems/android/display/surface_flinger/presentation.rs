@@ -960,6 +960,10 @@ impl SurfaceFlinger<'_> {
                 None => queue.receipt(endpoint)?,
             }
         {
+            // One message a turn, and only a receipt goes on to offer. Come
+            // back for the frames that wait: their producer may be blocked on
+            // the buffers and have nothing else to wake this service with.
+            self.retry_update |= waiting.is_none();
             if let Some(serial) = covered(message) {
                 // A close accepted from the preceding base covers its successor.
                 if !queue.accepts_covered(serial, self.panel.busy(), self.finishing) {
@@ -1221,6 +1225,9 @@ impl SurfaceFlinger<'_> {
                 .ok_or(io::ErrorKind::NotConnected)?
                 .write_all(&close)?;
             queue.finish_sent = true;
+            // A dialog may still have frames to offer. The app cannot pause
+            // while it waits for one of those buffers.
+            self.retry_update = true;
             return Ok(());
         }
         if queue.covered {

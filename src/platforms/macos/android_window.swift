@@ -538,6 +538,10 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
     private var asked: SIMD2<Int>?
 
     static func main() {
+        #if AETHER_COUNTER_CLICKS
+        // The supervisor may end this process. Keep the lines that say why.
+        setvbuf(stdout, nil, _IOLBF, 0)
+        #endif
         #if AETHER_APP_SCRIPT
         // The script and its evidence directory, both absolute (build 42).
         guard CommandLine.arguments.count == 7, CommandLine.arguments[5].hasPrefix("/"),
