@@ -1,12 +1,12 @@
 # AET-187 — Compatibilidade com o ecossistema Google
 
-**Estado** · Planejada · começa depois do encerramento integral do M07. Pedido do mantenedor em 22/12/2026.
+**Estado** · Planejada · marco M07.5, definido pelo mantenedor em 23/12/2026 · começa depois do encerramento integral do M07. Pedido do mantenedor em 22/12/2026.
 
 **Relacionadas** · [AET-182](182-configuracoes-android.md), [ADR 092](../docs/decisions/decisoes.md), [quadro](README.md).
 
 ## Início
 
-A investigação não começou. Nada desta campanha entra no M07 nem reduz os critérios dele. A distribuição entre um marco próprio e os marcos M08 a M16 é a primeira decisão da fase 2.
+A investigação não começou. Nada desta campanha entra no M07 nem reduz os critérios dele. O marco próprio é o M07.5. O que couber melhor nos marcos M08 a M16 se decide na fase 2.
 
 Ordem ao iniciar:
 
