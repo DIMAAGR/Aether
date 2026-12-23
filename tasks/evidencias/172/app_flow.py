@@ -35,6 +35,7 @@ parser.add_argument("--open", type=Path, help="file that answers the open panel"
 parser.add_argument("--permission", choices=("allow", "deny"), help="answers every permission prompt")
 parser.add_argument("--decide", nargs=2, metavar=("ANSWER", "PERMISSION"), help="choice recorded before the first launch, as in Aether Settings")
 parser.add_argument("--save", type=Path, help="file that answers the save panel")
+parser.add_argument("--share", action="store_true", help="open the share picker of the Mac for three seconds, without sending anything")
 parser.add_argument("--storage", type=Path, help="directory copied into the shared storage before the first launch")
 parser.add_argument("--again", type=Path, help="script of every launch after the first")
 parser.add_argument("--launcher", action="store_true", help="speak to the Core as the launcher of the app, so the log has its lines")
@@ -67,6 +68,8 @@ with tempfile.TemporaryDirectory(prefix="aether-flow-") as tmp:
         env["AETHER_AUDIT_LANGUAGE"] = args.language
     if args.permission:
         env["AETHER_AUDIT_PERMISSION"] = args.permission
+    if args.share:
+        env["AETHER_AUDIT_SHARE"] = "show"
     for name, path in (("OPEN", args.open), ("SAVE", args.save)):
         if path:
             env[f"AETHER_AUDIT_{name}"] = str(path.resolve())

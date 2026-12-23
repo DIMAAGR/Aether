@@ -249,10 +249,15 @@ impl WindowActions {
         saved: bool,
         app: &str,
         purpose: &str,
+        delivered: bool,
     ) -> io::Result<bool> {
         // The app chose its name. It stays one short line.
         let app: String = (app.chars().filter(|c| !c.is_control()).take(80)).collect();
-        let text = format!("{}\n{app}\n{purpose}", u8::from(saved));
+        let text = format!(
+            "{}\n{app}\n{purpose}\n{}",
+            u8::from(saved),
+            u8::from(delivered)
+        );
         let shown = self.request(11, &text)?;
         self.sheet = shown.then_some(Sheet::Permission);
         Ok(shown)
@@ -451,12 +456,12 @@ mod tests {
         ] {
             let (mut actions, window) = WindowActions::pair()?;
             window.send(&[1])?;
-            assert!(actions.ask_permission(true, "Relógio\nfalso", "envie notificações")?);
+            assert!(actions.ask_permission(true, "Relógio\nfalso", "envie notificações", true)?);
             let mut buf = [0; 64];
             let size = window.recv(&mut buf)?;
             assert_eq!(
                 &buf[..size],
-                "\x0b1\nRelógiofalso\nenvie notificações".as_bytes()
+                "\x0b1\nRelógiofalso\nenvie notificações\n1".as_bytes()
             );
             assert!(!actions.toast("behind the sheet", false)?);
             window.send(answer)?;

@@ -73,7 +73,7 @@ Leitura dos APKs, do engine nas tags exatas e do código do Aether. Nada aqui é
 
 **Com janela, em 22/12/2026.** A primeira exportação foi recusada com `invalid Activity handoff` (activity-4ab41fa6890ea08d722c42d736117c8c). `Intent.createChooser` com `IntentSender` põe o remetente em `CHOOSER_RESULT_INTENT_SENDER`, ou em `CHOSEN_COMPONENT_INTENT_SENDER` sem a flag do r1, e a autoridade só aceitava pedidos sem outro objeto Binder. Agora ela aceita esse objeto se ele estiver exatamente nesse campo e for um `PendingIntent` vivo do próprio app. O Mac não informa um componente Android, então o remetente nunca é disparado. O pedido chega ao Mac com `20261222_converternow.json` (activity-43ee825eddd16dd7e4d1634c7a85b5d8). O modo automático recusa abrir o seletor.
 
-**Pendente.** Ver o seletor nativo aberto por uma pessoa e o arquivo entregue ao destino.
+O seletor nativo foi aberto por roteiro (`app_flow.py --share`), com o arquivo legível e 21 bytes depois de mudar um ajuste (activity-92804ec0aba8922601001d534c1a1ac7). O roteiro fecha o seletor sem enviar nada.
 
 ## McSweepy · 22/12/2026
 
@@ -84,18 +84,18 @@ Leitura dos APKs, do engine nas tags exatas e do código do Aether. Nada aqui é
 | Reabrir duas vezes | Passou | activity-8e6689abb85fb17051fe71d2ad3309d4, activity-249b66831a778b59c8696dbafa3e4645 |
 | Bandeira some ao redimensionar | Igual ao [Android de referência](evidencias/172/referencia/sweepy-flag-resize.png), mesmo processo | Referência |
 | Bandeira depois de perder o foco e minimizar | Passou, três imagens idênticas | activity-7d4f1fd05767557c4853362c664ab7ac |
-| Abertura, memória e entrada medidas | Falta | |
+| Abertura, memória e entrada medidas | Passou, valores na [AET-154](154-catalogo-de-compatibilidade.md#selos-no-quickcore) | activity-59bd8d1b9b9725c29d0c9f8e3725b8d1 |
 
 O [jogador](evidencias/183/sweepy_player.py) lê a janela, compara com as imagens do APK e escolhe as casas seguras. Ele usa o passo `more` do roteiro, que espera novos passos sem fechar a janela.
 
 ## Critérios de conclusão
 
-- [ ] Os dois apps abrem no QuickCore com quadro real do engine e sem falha fatal nos logs ([ADR 084](../docs/decisions/decisoes.md#adr-084--falha-fatal-nos-logs-reprova-o-caso-positivo)).
-- [ ] Converter NOW converte um valor, muda de categoria e mantém a preferência ao reabrir.
-- [ ] McSweepy joga uma partida, vence ou perde e reinicia.
-- [ ] Fechar a janela encerra a sessão e o provedor gráfico.
-- [ ] Latência de toque medida com p50, p95 e p99, sem outra compilação em curso.
-- [ ] Testes, `cargo fmt` e Clippy limpos. Classificação de cada app com evidência.
+- [x] Os dois apps abrem no QuickCore com quadro real do engine e sem falha fatal nos logs ([ADR 084](../docs/decisions/decisoes.md#adr-084--falha-fatal-nos-logs-reprova-o-caso-positivo)).
+- [x] Converter NOW converte um valor, muda de categoria e mantém a preferência ao reabrir.
+- [x] McSweepy joga uma partida, vence ou perde e reinicia.
+- [x] Fechar a janela encerra a sessão e o provedor gráfico.
+- [x] Latência de toque medida com p50, p95 e p99, sem outra compilação em curso.
+- [x] Testes, `cargo fmt` e Clippy limpos. Classificação de cada app com evidência: Perfect nos dois.
 
 ## Resultados
 

@@ -751,27 +751,39 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         #if AETHER_APP_SCRIPT || AETHER_COUNTER_CLICKS || AETHER_DRAWABLE_EVIDENCE
         let files = items.compactMap { $0 as? URL }
         let characters = items.compactMap { ($0 as? String)?.count }.reduce(0, +)
-        print("share resolved, automation denied characters=\(characters) files=\(files.map(\.lastPathComponent))")
-        #else
+        guard ProcessInfo.processInfo.environment["AETHER_AUDIT_SHARE"] == "show" else {
+            print("share resolved, automation denied characters=\(characters) files=\(files.map(\.lastPathComponent))")
+            return true
+        }
+        #endif
         guard let window = view.window else { return false }
         let mouse = view.convert(window.mouseLocationOutsideOfEventStream, from: nil)
         let place = view.bounds.contains(mouse) ? mouse : NSPoint(x: view.bounds.midX, y: view.bounds.midY)
-        NSSharingServicePicker(items: items)
-            .show(relativeTo: NSRect(origin: place, size: NSSize(width: 1, height: 1)), of: view, preferredEdge: .minY)
+        let picker = NSSharingServicePicker(items: items)
+        picker.show(relativeTo: NSRect(origin: place, size: NSSize(width: 1, height: 1)), of: view, preferredEdge: .minY)
         print("share picker shown")
+        #if AETHER_APP_SCRIPT || AETHER_COUNTER_CLICKS || AETHER_DRAWABLE_EVIDENCE
+        // The audit sees the picker and leaves. Nothing is ever sent.
+        for file in files {
+            print("share file=\(file.lastPathComponent) bytes=\((try? Data(contentsOf: file))?.count ?? -1)")
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+            print("share picker windows=\(NSApp.windows.filter { $0.isVisible && $0 !== window }.map { type(of: $0) })")
+            picker.close()
+        }
         #endif
         return true
     }
 
     /// The answer goes back to the authority alone: 1 allows and 2 denies.
     private func askPermission(_ fields: [String]) -> Bool {
-        guard !closing, last > 0, fields.count == 3, let window, window.attachedSheet == nil,
+        guard !closing, last > 0, fields.count == 4, let window, window.attachedSheet == nil,
               let source = actionSource, !source.isCancelled else { return false }
         toast?.removeFromSuperview()
         toast = nil
         let alert = NSAlert()
         alert.messageText = "Permitir que “\(fields[1])” \(fields[2])?"
-        alert.informativeText = "O Aether ainda não entrega este recurso aos apps. "
+        alert.informativeText = (fields[3] == "1" ? "" : "O Aether ainda não entrega este recurso aos apps. ")
             + (fields[0] == "1" ? "A resposta fica salva e pode ser mudada no Aether Settings."
                                 : "A resposta vale só enquanto o app estiver aberto.")
         // A key typed for the app must not answer.

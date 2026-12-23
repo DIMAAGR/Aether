@@ -180,7 +180,12 @@ impl<A: App> ActivityAuthority<'_, A> {
                 }
                 let prompt = self.requests.waiting[at].prompts.front()?;
                 let user = &self.start.user_choices;
-                match actions.ask_permission(user.store.is_some(), &user.name, &prompt.purpose) {
+                match actions.ask_permission(
+                    user.store.is_some(),
+                    &user.name,
+                    &prompt.purpose,
+                    prompt.delivered(),
+                ) {
                     Ok(true) => {
                         self.requests.asking = self.requests.waiting.remove(at);
                         return None;

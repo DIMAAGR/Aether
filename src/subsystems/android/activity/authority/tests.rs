@@ -4432,7 +4432,7 @@ fn a_permission_prompt_answers_the_activity_that_asked_and_the_live_session() {
             let size = window.recv(&mut shown).unwrap();
             assert_eq!(
                 &shown[..size],
-                "\x0b1\nClock\nenvie notificações".as_bytes()
+                "\x0b1\nClock\nenvie notificações\n1".as_bytes()
             );
             assert!(recorder.sent.borrow().is_empty(), "{case:?}");
             if case == Gone {

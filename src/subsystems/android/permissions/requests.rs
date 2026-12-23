@@ -20,6 +20,14 @@ pub(crate) struct Prompt {
     pub(crate) permissions: Vec<String>,
 }
 
+impl Prompt {
+    /// Aether has something behind this permission. The prompt says so when
+    /// it does not.
+    pub(crate) fn delivered(&self) -> bool {
+        (self.permissions.iter()).any(|name| name == "android.permission.POST_NOTIFICATIONS")
+    }
+}
+
 /// The group of a platform permission and what it lets the app do.
 fn group(permission: &str) -> Option<(&'static str, &'static str)> {
     let Some(name) = permission.strip_prefix("android.permission.") else {

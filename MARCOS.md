@@ -6,7 +6,7 @@ O percentual de um marco é a fração das tarefas listadas para ele no [roadmap
 
 **Marco atual: M07 · Instalação e navegação local** — 17% (5 de 29 tarefas)
 
-Desenvolvimento do marco atual: 212 de 262 subtarefas marcadas (81%). Uma tarefa só conta como concluída depois da validação em lote e do aceite dos critérios, por isso os dois números diferem.
+Desenvolvimento do marco atual: 218 de 262 subtarefas marcadas (83%). Uma tarefa só conta como concluída depois da validação em lote e do aceite dos critérios, por isso os dois números diferem.
 
 | Marco | Progresso | Concluídas |
 | --- | --- | --- |
@@ -102,7 +102,7 @@ Desenvolvimento do marco atual: 212 de 262 subtarefas marcadas (81%). Uma tarefa
 
 ## M07 · Instalação e navegação local · 17%
 
-Subtarefas marcadas: 212 de 262 (81%).
+Subtarefas marcadas: 218 de 262 (83%).
 
 [ADR 092](docs/decisions/decisoes.md#adr-092--compatibilidade-e-otimização-por-coorte) · Otimizações e compatibilidade por [coorte](docs/roadmap/coortes-pos-m06.md). Acompanhar o contrato e a validação de cada [sucessora da AET-169](docs/roadmap/decomposicao-169.md).
 
@@ -136,7 +136,7 @@ O encerramento do M07 exige as tarefas e validações do marco e pelo menos [14 
 | [AET-149](tasks/149-confinamento-hospedado.md) · Confinar o worker hospedado | Em andamento [Recuperação PM](tasks/evidencias/149/recuperacao-pm.md) own original 1/1, fallback cache frio autenticado e controle read-only do Counter preservado; visual/M00 pendentes. · 70/73 subtarefas | [AET-148](tasks/148-sessao-rust.md) |
 | [AET-171](tasks/171-volume-apos-reinicio.md) · Instalações que sobrevivem à renumeração do volume do host | Em andamento desde 19/12, encontrada pela AET-169. Depois de uma reinicialização, o APFS deu outro `st_dev` ao volume, e o registro do lançador e o cabeçalho do armazém de integridade, que gravam esse número, passaram a recusar todo app instalado. Os dois passam a vincular pelo inode, com a exigência de mesmo sistema de arquivos do diretório pai. O formato não muda, e as instalações voltam a abrir sem migração. Em 19/12, Counter e calculadora voltaram a abrir (exit 0). O passo 3 foi reaberto em 21/12, porque as sessões têm exceções não capturadas (ADR 084). Faltam uma sessão aprovada e a M00 no encerramento do lote. · 4/5 subtarefas | [AET-169](tasks/169-quickcore-autoridade.md) |
 | [AET-182](tasks/182-configuracoes-android.md) · Aplicativo de configurações dos apps Android no macOS | Em andamento · M07. Janela, registro, CLI e aplicação na abertura entregues. Aviso de permitir ou negar pendente · 12/15 subtarefas | [AET-172](tasks/172-navegacao-local.md) |
-| [AET-183](tasks/183-apps-flutter.md) · Apps Flutter em release no QuickCore | Em andamento · M07 · 0/6 subtarefas | [AET-050](tasks/050-flutter-apk-release.md), [AET-034](tasks/034-graficos-gles.md) |
+| [AET-183](tasks/183-apps-flutter.md) · Apps Flutter em release no QuickCore | Em andamento · M07 · 6/6 subtarefas | [AET-050](tasks/050-flutter-apk-release.md), [AET-034](tasks/034-graficos-gles.md) |
 | [AET-185](tasks/185-notificacoes-macos.md) · Notificações dos apps Android no macOS | Em andamento · M07. Publicação ao launcher pronta, banner do macOS sem prova · 0/6 subtarefas | [AET-182](tasks/182-configuracoes-android.md), [AET-079](tasks/079-launcher-macos.md) |
 | [AET-186](tasks/186-pasta-essentials.md) · Separar os insumos essenciais dos resultados de teste | Em andamento · M07 · 6/6 subtarefas | [AET-149](tasks/149-confinamento-hospedado.md), [AET-163](tasks/163-contrato-instalacoes.md) |
 
