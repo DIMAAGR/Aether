@@ -647,6 +647,18 @@ impl<'a, A: App> WindowSessions<'a, A> {
         };
         self.target_connection(target)?.touch_mode(enabled)?;
         self.in_touch_mode = enabled;
+        // `InputDispatcher.dispatchTouchModeChangeLocked` tells every window
+        // of the display, so one under a dialog does not keep the old mode.
+        let layer = target.layer;
+        for window in &mut self.windows {
+            if window.shown
+                && window.app.surface != layer
+                && !window.connection.broken()
+                && let Err(error) = window.connection.touch_mode(enabled)
+            {
+                eprintln!("window-session: touch mode not told: {error}");
+            }
+        }
         Ok(())
     }
 

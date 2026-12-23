@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-23 · [AET-154](../../tasks/154-catalogo-de-compatibilidade.md) · Full suite after the app fixes of the night: 1210 passed, 0 failed, 19 ignored** (`run-20261223-005611.dwLlFNem`). A window under a dialog now also learns when the app leaves touch mode, as on Android 15.
+
 **2026-12-23 · [AET-172](../../tasks/172-navegacao-local.md) · Back works in apps that remove their own task.** Markor closed with an error when leaving a document, because Aether refused `finishAndRemoveTask`. It now follows Android 15. Markor also opens, edits and saves notes in the shared storage. Its HTML preview still closes the app: it needs a WebView, planned for M16.
 
 **2026-12-23 · [AET-154](../../tasks/154-catalogo-de-compatibilidade.md) · Fossify Calendar passes its battery except for printing.** Importing a file right after allowing a permission did nothing, because the click that opens the Mac file panel had expired while the question was read. It now holds again after Allow. Calendar opens in 3244 ms (3042 to 3445). Printing is planned for M16.

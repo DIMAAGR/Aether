@@ -1347,6 +1347,16 @@ fn a_dialog_only_borrows_focus_from_its_latched_activity() {
             assert!(scene.dialog(&scene.windows[1]).is_some());
             assert!(bench.windows.permits_input(&scene.windows[0]));
             assert!(!bench.windows.permits_input(&scene.windows[1]));
+            // The base under the dialog hears of the mode as well.
+            let waiting = |bench: &Bench<'_>| {
+                let windows = bench.sessions.windows.iter();
+                windows.map(|w| w.connection.waiting()).collect::<Vec<_>>()
+            };
+            let before = waiting(&bench);
+            let sessions = &mut bench.sessions;
+            (sessions.set_touch_mode(&bench.windows, UID, PID, false)).unwrap();
+            let told: Vec<_> = before.iter().map(|count| count + 1).collect();
+            assert_eq!(waiting(&bench), told);
         }
         match end {
             "dismiss" => assert_eq!(exception(&bench.call(REMOVE, &modal_request("80"))), 0),

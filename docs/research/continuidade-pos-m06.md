@@ -14,6 +14,19 @@ Valem para o agente principal e os subagentes, também depois de compactação. 
 
 **Context Mode consertado.** A troca de um arquivo varria o índice inteiro com o banco travado, e hooks e `ctx_stats` falhavam com `database is locked`. Três arquivos levaram 708 s. Um arquivo leva 1,2 s depois do índice por fonte ([ferramentas](../../tools/context/README.md)).
 
+## Retomada dos aplicativos · 23 dez. 2026
+
+**Último ponto.** Sete de 14 em Perfect: Calculator, CalcYou, Unitto, OpenCalculator, Converter NOW, McSweepy e Calculator++. Três com a bateria fechada e uma falta cada, de outro marco: Clock You e Fossify Clock sem som (M08), Calendar sem impressão (M16). Tabelas na [AET-154](../../tasks/154-catalogo-de-compatibilidade.md#selos-no-quickcore).
+
+**Markor começou.** Abre, edita, salva e volta com o armazenamento compartilhado. Dois pontos abertos:
+
+- A prévia em HTML encerra o app: `DraggableScrollbarWebView` pede um WebView, previsto para o M16 (activity-d4024e3baa0de3333982b275acba0600).
+- Num documento novo, sem tocar no editor, a digitação vai para a barra de botões e o espaço abre "Table of contents" (activity-a35eb4b157bbfb5a18362d02c91881c7). No Android de referência vai para o editor. Hipótese, ainda sem prova: o modo toque era avisado só à janela com foco. O r1 avisa todas, e agora o Aether também.
+
+**Para retomar.** A tela do Mac bloqueou às 00:53. Com ela liberada: repetir o documento novo do Markor (`type ola` sem tocar), terminar a bateria dele, depois Fossify Gallery, File Manager e a lupa do Notes. O aviso do alarme na Central de Notificações, com o launcher real do Fossify Clock, também espera.
+
+**Decisões do mantenedor.** Se som nos relógios, impressão em Calendar e Notes e prévia no Markor contam para o Perfect do M07. O M00 e a regressão integral continuam reservados para o encerramento.
+
 ## Infraestrutura do M07 · 22 dez. 2026
 
 **Último ponto.** [AET-190](../../tasks/190-servicos-pedidos-por-apps.md) e [AET-191](../../tasks/191-informacoes-do-proprio-pacote.md) concluídas. [AET-192](../../tasks/192-reabrir-telas-da-tarefa.md) implementada, com a prova na janela e o toque na notificação esperando a tela do Mac desbloqueada. Com ela, na ordem: Task Probe da AET-192, toque na notificação (AET-185), interruptor de todos os arquivos (AET-188), baterias do McSweepy e do Converter NOW e, depois, os demais apps. Sem janela, resta o custo de abertura da [AET-043](../../tasks/043-bench-sessao.md).
