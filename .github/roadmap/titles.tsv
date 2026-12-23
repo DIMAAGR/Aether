@@ -198,3 +198,4 @@
 200	Let apps use services and providers of other installed apps
 201	Support Android accounts from an installed authenticator
 202	Run a quick battery with our own test apps
+203	Run SystemServer sessions and test campaigns without Python

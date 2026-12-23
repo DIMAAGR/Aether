@@ -2,7 +2,9 @@
 
 **Marco de aceite** · [M07](../docs/roadmap/roadmap.md#provas-incrementais)
 
-Em andamento no M07, sobre 5be65da. AET-135 → AET-148 → AET-130. Manter AET-138/139/140 observáveis durante a migração. A CLI e a composição são Rust. Inicialmente activity.rs::session chama hosted.py, que seleciona o perfil de session.py::bootstrap → exercise_readiness. A sessão usa Binder, workers, descritores herdados, catálogo, inventário ABX, apresentação e encerramento. Seis arquivos Python em src, 4943 linhas. Também depende de scripts em tests/differential e tests/support.
+**Concluída em 23/12/2026.** O mantenedor moveu o restante do aceite 3 para a [AET-203](203-sessao-sem-python.md), no M08.
+
+Iniciada no M07, sobre 5be65da. AET-135 → AET-148 → AET-130. Manter AET-138/139/140 observáveis durante a migração. A CLI e a composição são Rust. Inicialmente activity.rs::session chama hosted.py, que seleciona o perfil de session.py::bootstrap → exercise_readiness. A sessão usa Binder, workers, descritores herdados, catálogo, inventário ABX, apresentação e encerramento. Seis arquivos Python em src, 4943 linhas. Também depende de scripts em tests/differential e tests/support.
 
 1. Core assume diretório transitório, retenção, classificação e diagnóstico final em Rust. Isolar a implementação de transição em tools/android_session, compartilhada com o laboratório. Preservar -I, canal privado, seleção do perfil, argumentos e distinção LAB. Reverter supervisor e entrada juntos se houver divergência. Mover o adaptador sozinho não elimina o interpretador.
 2. Portar leitura de inode e espera kqueue em platforms, ABX e validação do inventário nos contratos Android. Comparar entradas truncadas, troca de inode, saída concorrente e catálogo adulterado. Depois portar projeções, domain, start_*, supervisão de setup e UI e encerramento em core/app com os mesmos FDs, prazos, autorização e limpeza. Preservar o backend diferencial como controle. Evitar embarcar CPython.
@@ -349,4 +351,4 @@ Concluída. A sessão Rust é a base da composição onde entra a seleção do r
 
 ## Conferência no encerramento do M07 · 23/12/2026
 
-A [matriz](149-confinamento-hospedado.md#matriz-de-encerramento-do-m07--23122026) passou, mas o aceite 3 não. O regime SystemServer ainda inicia o adaptador em Python (`src/core/app/activity.rs`), e `aether test` inicia o executor de campanhas em Python. O QuickCore, regime dos apps instalados e do pacote público, não usa nenhum dos dois. O destino do restante é decisão do mantenedor.
+A [matriz](149-confinamento-hospedado.md#matriz-de-encerramento-do-m07--23122026) passou, mas o aceite 3 não. O regime SystemServer ainda inicia o adaptador em Python (`src/core/app/activity.rs`), e `aether test` inicia o executor de campanhas em Python. O QuickCore, regime dos apps instalados e do pacote público, não usa nenhum dos dois. O mantenedor decidiu em 23/12/2026 mover o restante para a [AET-203](203-sessao-sem-python.md), no M08.

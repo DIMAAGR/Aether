@@ -4,7 +4,7 @@
 
 O percentual de um marco é a fração das tarefas listadas para ele no [roadmap](docs/roadmap/roadmap.md#provas-incrementais) que estão concluídas ou encerradas no [quadro](tasks/README.md). Tarefas condicionais contam como as demais. O marco atual é o primeiro que ainda tem tarefas abertas.
 
-**Marco atual: M07 · Instalação e navegação local** — 94% (32 de 34 tarefas)
+**Marco atual: M07 · Instalação e navegação local** — 97% (33 de 34 tarefas)
 
 Desenvolvimento do marco atual: 282 de 283 subtarefas marcadas (100%). Uma tarefa só conta como concluída depois da validação em lote e do aceite dos critérios, por isso os dois números diferem.
 
@@ -17,9 +17,9 @@ Desenvolvimento do marco atual: 282 de 283 subtarefas marcadas (100%). Uma taref
 | M04 · JNI Integration | `████████████████████` 100% | 1 de 1 |
 | M05 · Android Application Lifecycle | `████████████████████` 100% | 12 de 12 |
 | M06 · Graphical Application | `████████████████████` 100% | 5 de 5 |
-| **M07 · Instalação e navegação local** ← atual | `███████████████████░` 94% | 32 de 34 |
+| **M07 · Instalação e navegação local** ← atual | `███████████████████░` 97% | 33 de 34 |
 | M07.5 · Ecossistema Google | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 5 |
-| M08 · Áudio e reprodução | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 9 |
+| M08 · Áudio e reprodução | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 10 |
 | M09 · Arquivos e documentos | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 10 |
 | M10 · Edição e produtividade | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 10 |
 | M11 · Conectividade e catálogos | `███░░░░░░░░░░░░░░░░░` 17% | 1 de 6 |
@@ -101,7 +101,7 @@ Desenvolvimento do marco atual: 282 de 283 subtarefas marcadas (100%). Uma taref
 | [AET-069](tasks/069-fixture-visual-probe.md) · Preparar os APKs Android nativos do Visual Probe | Concluída · 6/6 critérios | — |
 | [AET-039](tasks/039-identidade-e-isolamento-ipc.md) · Validar identidade e isolamento entre duas sessões | Concluída · 6/6 critérios | — |
 
-## M07 · Instalação e navegação local · 94%
+## M07 · Instalação e navegação local · 97%
 
 Subtarefas marcadas: 282 de 283 (100%).
 
@@ -131,7 +131,7 @@ O encerramento do M07 exige as tarefas e validações do marco e pelo menos [14 
 | [AET-043](tasks/043-bench-sessao.md) · Medir startup, memória, CPU, IPC e frames | Concluída. Em 23/12/2026 · 10/10 subtarefas | — |
 | [AET-133](tasks/133-correlacao-counter.md) · Correlacionar o Counter instalado, dois gestos e apresentação | Concluída · 5/5 subtarefas | — |
 | [AET-135](tasks/135-cliente.md) · Retirar o ART auxiliar do lançamento | Concluída. Em 23/12/2026 · 9/9 subtarefas | — |
-| [AET-148](tasks/148-sessao-rust.md) · Migrar a sessão para Rust | Em andamento. A matriz passou. O regime SystemServer ainda usa Python · 36/36 subtarefas | — |
+| [AET-148](tasks/148-sessao-rust.md) · Migrar a sessão para Rust | Concluída. Em 23/12/2026. Restante na AET-203 · 36/36 subtarefas | — |
 | [AET-149](tasks/149-confinamento-hospedado.md) · Confinar o worker hospedado | Concluída. Em 23/12/2026 · 71/71 subtarefas | — |
 | [AET-171](tasks/171-volume-apos-reinicio.md) · Instalações que sobrevivem à renumeração do volume do host | Concluída. Em 23/12/2026 · 5/5 subtarefas | — |
 | [AET-182](tasks/182-configuracoes-android.md) · Aplicativo de configurações dos apps Android no macOS | Concluída. Em 23/12/2026 · 13/13 subtarefas | — |
@@ -158,13 +158,14 @@ O encerramento do M07 exige as tarefas e validações do marco e pelo menos [14 
 
 ## M08 · Áudio e reprodução · 0%
 
-Subtarefas marcadas: 32 de 77 (42%).
+Subtarefas marcadas: 32 de 82 (39%).
 
 [ADR 092](docs/decisions/decisoes.md#adr-092--compatibilidade-e-otimização-por-coorte) · Otimizações e compatibilidade por [coorte](docs/roadmap/coortes-pos-m06.md). Acompanhar o contrato e a validação de cada [sucessora da AET-169](docs/roadmap/decomposicao-169.md).
 
 | Tarefa | Estado | Dependências ainda abertas |
 | --- | --- | --- |
 | [AET-173](tasks/173-reproducao-audio.md) · Reprodução e foco de áudio | Planejada · M08 · 0/5 subtarefas | [AET-169](tasks/169-quickcore-autoridade.md) |
+| [AET-203](tasks/203-sessao-sem-python.md) · Sessão do SystemServer e executor de testes sem Python | Planejada · 0/5 subtarefas | — |
 | [AET-056](tasks/056-audio-dispositivos.md) · Avaliar áudio e acesso a dispositivos por demanda | Condicional · 0/8 subtarefas | — |
 | [AET-153](tasks/153-mediaplayer-system-server.md) · Queda do SystemServer em `MediaPlayer.native_setup` | Em investigação. Gatilho: carregador do Mac. Causa: Binder e Parcel em duas cópias, e a correção vai pela AET-156. Fixture `media` no build 50 achou o JNI de mídia ausente no app. [Sete amostras M4](tasks/evidencias/153/amostras.md) reproduzidas localmente, [referência de extração Vorbis](tasks/evidencias/153/extracao-pacotes.md#próximo-recorte--referência-sdk-por-fd-2112) 163/163 pacotes; [AudioConverter offline](tasks/evidencias/153/extracao-pacotes.md#fronteira-do-decoder-audioconverter--planejamento-2112) 7/7 e reset, serviço, integração e reprodução Android pendentes [MediaCodec SDK](tasks/evidencias/153/extracao-pacotes.md#fronteira-do-decoder-sdk-mediacodec--planejamento-2112) 7/7, EOS/flush, 129326 frames e max1 LSB em prefixos, trimming Android explícito. · 4/14 subtarefas | [AET-152](tasks/152-latencia-de-interacao.md), [AET-154](tasks/154-catalogo-de-compatibilidade.md), [AET-156](tasks/156-binder-jni-canonico.md) |
 | [AET-136](tasks/136-workers.md) · Reduzir workers por consumidor | Em andamento · 2/8 subtarefas | — |
@@ -208,7 +209,7 @@ Subtarefas marcadas: 32 de 62 (52%).
 | [AET-160](tasks/160-modelo-administrativo.md) · Compartilhar o modelo administrativo entre TUI e Studio | Em andamento · 9/9 subtarefas | [AET-131](tasks/131-dashboard.md) |
 | [AET-161](tasks/161-aether-studio.md) · Criar o Aether Studio.app | Em andamento · 11/11 subtarefas | [AET-160](tasks/160-modelo-administrativo.md) |
 | [AET-162](tasks/162-evolucao-tui.md) · Evoluir a TUI sobre o modelo compartilhado | Em andamento · 6/6 subtarefas | [AET-131](tasks/131-dashboard.md), [AET-147](tasks/147-painel.md), [AET-160](tasks/160-modelo-administrativo.md) |
-| [AET-164](tasks/164-contrato-sessoes.md) · Contrato administrativo de sessões | Planejada | [AET-046](tasks/046-logs-reset-e-estados.md), [AET-148](tasks/148-sessao-rust.md) |
+| [AET-164](tasks/164-contrato-sessoes.md) · Contrato administrativo de sessões | Planejada | [AET-046](tasks/046-logs-reset-e-estados.md) |
 | [AET-132](tasks/132-caminho-run.md) · Separar a abertura pública do laboratório e medir o custo por etapa | Em andamento · 3/9 subtarefas | [AET-141](tasks/141-reuso.md) |
 | [AET-134](tasks/134-prontidao.md) · Separar lançamento e boot global | Em andamento · 3/9 subtarefas | [AET-138](tasks/138-wal.md), [AET-139](tasks/139-chaves.md), [AET-140](tasks/140-servicos.md) |
 
@@ -257,7 +258,7 @@ Subtarefas marcadas: 10 de 40 (25%).
 | [AET-085](tasks/085-comandos-de-shell.md) · Atender aos comandos de shell exigidos pelas ferramentas | Condicional · 0/3 subtarefas | [AET-084](tasks/084-inventario-adb-flutter.md), [AET-047](tasks/047-descoberta-adb.md) |
 | [AET-048](tasks/048-instalacao-adb.md) · Instalar e iniciar a fixture por ADB | Condicional · 0/3 subtarefas | [AET-047](tasks/047-descoberta-adb.md), [AET-085](tasks/085-comandos-de-shell.md) |
 | [AET-049](tasks/049-logcat-e-portas.md) · Provar Logcat e encaminhamento com autorização | Condicional · 0/2 subtarefas | [AET-048](tasks/048-instalacao-adb.md) |
-| [AET-156](tasks/156-binder-jni-canonico.md) · Uma implementação canônica de JNI do framework por processo | Em andamento. Build 52: SystemServer canônico (`startReg` original e `libandroid_servers` religado sem as 48 cópias). [Oráculo de dono único](tasks/156-binder-jni-canonico.md#recorte-c-de-2112--oráculo-estático-entre-integrações-do-mesmo-papel) atualizado, 4/4 controles ELF, três papéis 0 duplicados/pendentes, 28 linhas idênticas.  `host` 8/8 em 3 baterias e M06 com janela 16/16, sob a varredura fatal do ADR 084. A/B contra o build 50: −252 ms em `InitBeforeStartServices` e −15 MiB no app, mas uma regressão aberta de cerca de +380 ms depois do desbloqueio. Pendentes: I4–I6 [Registro JNI próprio](156-binder-jni-canonico.md#recorte-c-de-2112--inventário-observado-de-tentativas-registernatives-no-art-próprio) 1/1, app2644 únicos/0 repetições, managed7655 tentativas/5478 métodos, 1245 múltiplos contextos; investigação startReg, visual pendente. [Retirada canônica C](156-binder-jni-canonico.md#recorte-c-de-2112--retirar-registros-originais-redundantes-no-perfil-canônico-planejamento) 7655→5557 tentativas, mesmos 5478/2644 métodos únicos, 42/fatal0, queue/Binder/Resources legados aprovados. [Onze originais restantes](156-binder-jni-canonico.md#recorte-c-de-2112--registrars-process-e-overlayproperties-restantes-planejamento): 5546 tentativas/68 repetições, 2109 retiradas. [I4 launcher explícito](156-binder-jni-canonico.md#recorte-c-de-2112--i4-ordem-explícita-do-launcher-e-namespaces-planejamento): 5539/61, 2116 retiradas e sete Process após OnLoad, 1/1 próprio e 3/3 legados. [Debug original](156-binder-jni-canonico.md#recorte-c-de-2112--debuggetmeminfo-e-getmemoryinfo-originais-planejamento): 5537/59, 2118 tentativas retiradas, par Debug preservado (getMemoryInfo false/sem medir PSS), 1/1 42/fatal0/drain; visual/M00 pendentes. · 10/20 subtarefas | [AET-153](tasks/153-mediaplayer-system-server.md), [AET-148](tasks/148-sessao-rust.md) |
+| [AET-156](tasks/156-binder-jni-canonico.md) · Uma implementação canônica de JNI do framework por processo | Em andamento. Build 52: SystemServer canônico (`startReg` original e `libandroid_servers` religado sem as 48 cópias). [Oráculo de dono único](tasks/156-binder-jni-canonico.md#recorte-c-de-2112--oráculo-estático-entre-integrações-do-mesmo-papel) atualizado, 4/4 controles ELF, três papéis 0 duplicados/pendentes, 28 linhas idênticas.  `host` 8/8 em 3 baterias e M06 com janela 16/16, sob a varredura fatal do ADR 084. A/B contra o build 50: −252 ms em `InitBeforeStartServices` e −15 MiB no app, mas uma regressão aberta de cerca de +380 ms depois do desbloqueio. Pendentes: I4–I6 [Registro JNI próprio](156-binder-jni-canonico.md#recorte-c-de-2112--inventário-observado-de-tentativas-registernatives-no-art-próprio) 1/1, app2644 únicos/0 repetições, managed7655 tentativas/5478 métodos, 1245 múltiplos contextos; investigação startReg, visual pendente. [Retirada canônica C](156-binder-jni-canonico.md#recorte-c-de-2112--retirar-registros-originais-redundantes-no-perfil-canônico-planejamento) 7655→5557 tentativas, mesmos 5478/2644 métodos únicos, 42/fatal0, queue/Binder/Resources legados aprovados. [Onze originais restantes](156-binder-jni-canonico.md#recorte-c-de-2112--registrars-process-e-overlayproperties-restantes-planejamento): 5546 tentativas/68 repetições, 2109 retiradas. [I4 launcher explícito](156-binder-jni-canonico.md#recorte-c-de-2112--i4-ordem-explícita-do-launcher-e-namespaces-planejamento): 5539/61, 2116 retiradas e sete Process após OnLoad, 1/1 próprio e 3/3 legados. [Debug original](156-binder-jni-canonico.md#recorte-c-de-2112--debuggetmeminfo-e-getmemoryinfo-originais-planejamento): 5537/59, 2118 tentativas retiradas, par Debug preservado (getMemoryInfo false/sem medir PSS), 1/1 42/fatal0/drain; visual/M00 pendentes. · 10/20 subtarefas | [AET-153](tasks/153-mediaplayer-system-server.md) |
 
 ## M14 · Mapas e localização · 0%
 
@@ -271,7 +272,7 @@ Subtarefas marcadas: 12 de 39 (31%).
 | [AET-086](tasks/086-deploy-incremental.md) · Reaproveitar validação e extração em implantações repetidas | Condicional · 0/3 subtarefas | [AET-048](tasks/048-instalacao-adb.md), [AET-075](tasks/075-atualizacao-aet.md), [AET-071](tasks/071-reuso-analise-apk.md) |
 | [AET-051](tasks/051-flutter-debug.md) · Provar Flutter Tools, hot reload e DevTools | Condicional · 0/4 subtarefas | [AET-049](tasks/049-logcat-e-portas.md), [AET-026](tasks/026-jit-memoria-executavel.md) |
 | [AET-087](tasks/087-ides.md) · Validar o fluxo Flutter no VS Code e no Android Studio | Condicional · 0/2 subtarefas | [AET-051](tasks/051-flutter-debug.md) |
-| [AET-157](tasks/157-qualidade-arquitetural.md) · Qualidade arquitetural idiomática em Rust sobre o QGK | Em andamento. Protocolo visual host restaurado em 21/12, 62 controles. [Insumos de compilação](tasks/evidencias/157/qualidade-c.md#recorte-c-de-instrumentação--insumos-de-compilação-da-produção) default 3 / keystore 40, lock verificado nos dois builds e 2 controles, revalidado 06:25; [Importação runtime](tasks/evidencias/157/qualidade-c.md#recorte-c-de-instrumentação--entradas-runtime-na-inicialização-do-adaptador-planejamento-2112) hosted2/LAB12, controles2/2; boot/direção pendentes. Fase 1: linha de base, oportunidades Q1–Q6, matriz de integração ao QGK. Build 54: encerramento ordenado (E1, E3, E5; E2 parcial), Gate OUT → drenagem em 223–435 ms. `host` 3/8 pela categoria `exceção não capturada` do ADR 084, tratada na AET-168. Precedência do QGK no ADR 083 e princípios subordinados no ADR 082 [E6 Shell](tasks/evidencias/157/power-denial.md) 1/1 recusa sys.powerctl no domínio próprio, área idêntica; E6 interrupção AppOps e reabertura próprias 1/1, 42 recolhidos em cada subcaso, controle de prazo offline. [E4](tasks/evidencias/157/power-denial.md#e4--drenagem-com-contador-binder-e-estado-do-app-planejamento-2112) 1/1, app/42/fatal0/inventário, Binder completo 1508 chamadas. Visual integrado pendente. · 12/25 subtarefas | [AET-156](tasks/156-binder-jni-canonico.md), [AET-148](tasks/148-sessao-rust.md), [AET-125](tasks/125-qgk-servicos-sob-demanda.md) |
+| [AET-157](tasks/157-qualidade-arquitetural.md) · Qualidade arquitetural idiomática em Rust sobre o QGK | Em andamento. Protocolo visual host restaurado em 21/12, 62 controles. [Insumos de compilação](tasks/evidencias/157/qualidade-c.md#recorte-c-de-instrumentação--insumos-de-compilação-da-produção) default 3 / keystore 40, lock verificado nos dois builds e 2 controles, revalidado 06:25; [Importação runtime](tasks/evidencias/157/qualidade-c.md#recorte-c-de-instrumentação--entradas-runtime-na-inicialização-do-adaptador-planejamento-2112) hosted2/LAB12, controles2/2; boot/direção pendentes. Fase 1: linha de base, oportunidades Q1–Q6, matriz de integração ao QGK. Build 54: encerramento ordenado (E1, E3, E5; E2 parcial), Gate OUT → drenagem em 223–435 ms. `host` 3/8 pela categoria `exceção não capturada` do ADR 084, tratada na AET-168. Precedência do QGK no ADR 083 e princípios subordinados no ADR 082 [E6 Shell](tasks/evidencias/157/power-denial.md) 1/1 recusa sys.powerctl no domínio próprio, área idêntica; E6 interrupção AppOps e reabertura próprias 1/1, 42 recolhidos em cada subcaso, controle de prazo offline. [E4](tasks/evidencias/157/power-denial.md#e4--drenagem-com-contador-binder-e-estado-do-app-planejamento-2112) 1/1, app/42/fatal0/inventário, Binder completo 1508 chamadas. Visual integrado pendente. · 12/25 subtarefas | [AET-156](tasks/156-binder-jni-canonico.md), [AET-125](tasks/125-qgk-servicos-sob-demanda.md) |
 
 ## M15 · Comunicação e segundo plano · 0%
 

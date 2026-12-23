@@ -168,7 +168,7 @@ After `release(self)`, the compiler rejects any further use of `loaded`, at zero
 | ⏳ | **M15** | Background work and communication |
 | ⏳ | **M16** | Web and integration |
 
-**Current focus.** Closing M07. Its 14 apps are rated Perfect and the final regression run passed. Two tasks are left: Mac notification settings, and the part of the laboratory session that still uses Python. [Ten cohorts](docs/roadmap/coortes-pos-m06.md) pair application workflows with optimization.
+**Current focus.** Closing M07. Its 14 apps are rated Perfect and the final regression run passed. One task is left: Mac notification settings. [Ten cohorts](docs/roadmap/coortes-pos-m06.md) pair application workflows with optimization.
 
 ### App compatibility
 
@@ -274,9 +274,9 @@ Percentages show the share of tracked roadmap tasks completed. They measure the 
 
 | Total | Completed | In progress | Investigating | Planned | Conditional | Blocked | Deferred |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 200 | 102 | 28 | 5 | 28 | 30 | 0 | 7 |
+| 201 | 103 | 27 | 5 | 29 | 30 | 0 | 7 |
 
-Overall `██████████░░░░░░░░░░` 51% (102/200)
+Overall `██████████░░░░░░░░░░` 51% (103/201)
 
 [GitHub Issues](https://github.com/DIMAAGR/Aether/issues) · [GitHub Projects](https://github.com/users/DIMAAGR/projects/1) · [Contributing](CONTRIBUTING.md)
 
@@ -289,9 +289,9 @@ Overall `██████████░░░░░░░░░░` 51% (102/
 | M04 · JNI Integration | `████████████████████` 100% (1/1) |
 | M05 · Android Application Lifecycle | `████████████████████` 100% (12/12) |
 | M06 · Graphical Application | `████████████████████` 100% (5/5) |
-| M07 · Instalação e navegação local | `███████████████████░` 94% (32/34) |
+| M07 · Instalação e navegação local | `███████████████████░` 97% (33/34) |
 | M07.5 · Ecossistema Google | `░░░░░░░░░░░░░░░░░░░░` 0% (0/5) |
-| M08 · Áudio e reprodução | `░░░░░░░░░░░░░░░░░░░░` 0% (0/9) |
+| M08 · Áudio e reprodução | `░░░░░░░░░░░░░░░░░░░░` 0% (0/10) |
 | M09 · Arquivos e documentos | `░░░░░░░░░░░░░░░░░░░░` 0% (0/10) |
 | M10 · Edição e produtividade | `░░░░░░░░░░░░░░░░░░░░` 0% (0/10) |
 | M11 · Conectividade e catálogos | `███░░░░░░░░░░░░░░░░░` 17% (1/6) |
@@ -301,8 +301,8 @@ Overall `██████████░░░░░░░░░░` 51% (102/
 | M15 · Comunicação e segundo plano | `░░░░░░░░░░░░░░░░░░░░` 0% (0/6) |
 | M16 · Web e integração final | `░░░░░░░░░░░░░░░░░░░░` 0% (0/6) |
 | Android Runtime | `█████████████░░░░░░░` 67% (20/30) |
-| Architecture | `████████████░░░░░░░░` 60% (12/20) |
-| Compatibility | `█████████████░░░░░░░` 66% (38/58) |
+| Architecture | `█████████████░░░░░░░` 65% (13/20) |
+| Compatibility | `█████████████░░░░░░░` 64% (38/59) |
 | Desktop Integration | `██████████░░░░░░░░░░` 50% (10/20) |
 | Developer Tools | `██░░░░░░░░░░░░░░░░░░` 8% (2/25) |
 | Performance | `██████░░░░░░░░░░░░░░` 28% (9/32) |
@@ -366,7 +366,7 @@ Overall `██████████░░░░░░░░░░` 51% (102/
 | [AET-135](tasks/135-cliente.md) · [#140](https://github.com/DIMAAGR/Aether/issues/140) | Remove the auxiliary ART instance from application launch | Completed |
 | [AET-140](tasks/140-servicos.md) · [#145](https://github.com/DIMAAGR/Aether/issues/145) | Extract services and capabilities from SystemServer | In progress |
 | [AET-144](tasks/144-compartilhamento.md) · [#149](https://github.com/DIMAAGR/Aether/issues/149) | Separate shared infrastructure from private app state | Investigating |
-| [AET-148](tasks/148-sessao-rust.md) · [#153](https://github.com/DIMAAGR/Aether/issues/153) | Migrate session ownership to Rust | In progress |
+| [AET-148](tasks/148-sessao-rust.md) · [#153](https://github.com/DIMAAGR/Aether/issues/153) | Migrate session ownership to Rust | Completed |
 | [AET-156](tasks/156-binder-jni-canonico.md) · [#161](https://github.com/DIMAAGR/Aether/issues/161) | Unify framework JNI ownership per process | In progress |
 | [AET-157](tasks/157-qualidade-arquitetural.md) · [#162](https://github.com/DIMAAGR/Aether/issues/162) | Verify Rust architecture and QGK boundaries | In progress |
 | [AET-168](tasks/168-auditoria-servicos-system-server.md) · [#171](https://github.com/DIMAAGR/Aether/issues/171) | Audit SystemServer responsibilities | Investigating |
@@ -375,7 +375,7 @@ Overall `██████████░░░░░░░░░░` 51% (102/
 </details>
 
 <details>
-<summary>Compatibility · 58 tasks</summary>
+<summary>Compatibility · 59 tasks</summary>
 
 | AET | Scope | Status |
 | --- | --- | --- |
@@ -437,6 +437,7 @@ Overall `██████████░░░░░░░░░░` 51% (102/
 | [AET-200](tasks/200-servicos-entre-apps.md) | Let apps use services and providers of other installed apps | Planned |
 | [AET-201](tasks/201-contas-locais.md) | Support Android accounts from an installed authenticator | Planned |
 | [AET-202](tasks/202-bateria-rapida.md) | Run a quick battery with our own test apps | Planned |
+| [AET-203](tasks/203-sessao-sem-python.md) | Run SystemServer sessions and test campaigns without Python | Planned |
 
 </details>
 
