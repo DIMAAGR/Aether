@@ -49,7 +49,7 @@ Diferenças deliberadas em relação ao desenho:
 
 - "Last accessed" não aparece. O Aether não registra acessos. No lugar vão as permissões exatas que o app pede.
 - "Limited access" aparece no menu de Photos and Videos, desabilitado. Depende de seletor e de concessão por item ([AET-174](174-documentos-grants.md)). "Edit Selection…" fica fora.
-- "Ask the first time an app requests access" aparece desligada e desabilitada, porque o Aether não mostra pedidos.
+- "When an app is not set" explica o que acontece sem escolha: o Aether pergunta quando o app pede. Todos os arquivos e alarme exato só mudam aqui, como no Android. Substituiu em 22/12/2026 uma chave desabilitada que dizia que o Aether não mostra pedidos.
 - "Android 15 runtime", pela referência do projeto.
 - "Open apps keep what they already have" aparece em toda tela com escolha, com o que ainda não existe por trás dela.
 
@@ -110,7 +110,7 @@ Controles negativos: permissão que o APK não pede, grupo negado em definitivo,
 4. **Voltar do Settings não refaz `onResume`.** O app só percebe a mudança quando consulta de novo.
 5. **Alvo abaixo de 33.** O Android pergunta sobre notificações quando o app cria um canal. O Aether não pergunta.
 
-**Questão aberta.** A chave "Ask the first time" precisa de semântica própria, pois o Android não tem equivalente global.
+**Questão fechada em 22/12/2026.** Não há chave "Ask the first time": o Android não tem equivalente global.
 
 ## Terceira parte · administração e matriz completa (22 dez. 2026)
 

@@ -232,6 +232,17 @@ impl Category {
             Self::Other => "use permissions defined by another app",
         }
     }
+
+    /// What happens while the user has not chosen. Android gives no prompt
+    /// for the special accesses: they are only changed in settings.
+    pub fn unset(self) -> &'static str {
+        match self {
+            Self::AllFiles | Self::Alarms => {
+                "Apps can't ask for this in a prompt. Choose for each app here."
+            }
+            _ => "Aether asks you when the app requests access.",
+        }
+    }
 }
 
 /// Android asks for background access separately, after foreground access.

@@ -22,7 +22,7 @@ use std::{
 };
 
 const MARK: &[u8] = include_bytes!("../../../assets/brand/aether-mark.png");
-const EFFECT: &str = "An open app gets new access as soon as it asks again. It loses access when it closes, and this window offers to close it. Allowing access doesn't connect your Mac's photos, contacts, camera, microphone, location or notifications yet.";
+const EFFECT: &str = "An open app gets new access as soon as it asks again. It loses access when it closes, and this window offers to close it. Allowing access doesn't connect your Mac's photos, contacts, camera, microphone or location yet.";
 
 const SEPARATE: &str = "This copy of Aether Settings saves your choices, but the apps installed on this Mac open with another Aether build. They follow the choices once that build is updated.";
 
@@ -875,19 +875,14 @@ impl Controller {
             views.push(self.effect());
             views.push((card(&rows, mtm), 20.0));
         }
-        let switch = NSSwitch::new(mtm);
-        switch.setEnabled(false);
-        switch.setAccessibilityLabel(Some(ns_string!(
-            "Ask the first time an app requests access"
-        )));
-        let ask = row(
+        let unset = row(
             None,
-            "Ask the first time an app requests access",
-            &["Not available yet. Aether does not show permission requests.".into()],
-            Some(&switch),
+            "When an app is not set",
+            &[category.unset().into()],
+            None,
             mtm,
         );
-        views.push((card(&[ask], mtm), 20.0));
+        views.push((card(&[unset], mtm), 20.0));
         views.extend(self.unreadable(apps));
         views
     }

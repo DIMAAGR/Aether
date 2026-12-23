@@ -51,7 +51,7 @@ Pasta de outro app, `..`, link simbólico para fora, app sem o acesso, `chmod` s
 - [x] Confinamento do worker por acesso concedido, com teste de leitura e escrita negadas.
 - [x] `getVolumeList`, `mkdirs` e o app-op 92 conforme o r1.
 - [x] Acesso concedido, negado e redefinido pela CLI, na mesma instalação ([prova](#alternar-o-acesso-na-mesma-instalação)).
-- [ ] O mesmo pelo interruptor do Aether Settings, com janela. Ele chama a mesma CLI.
+- [x] O mesmo pelo Aether Settings, com janela. Em 22/12/2026, "Allow" e "Don't allow" em All Files mudaram `isExternalStorageManager` e a listagem da raiz na abertura seguinte.
 - [x] Fixture própria comparada com o Android de referência. As divergências estão na [seção da Storage Probe](#storage-probe-no-android-e-no-aether).
 - [x] Desinstalação remove as pastas do app e preserva o resto.
 - [ ] Markor, Fossify Gallery e File Manager leem e gravam na pasta, com janela.

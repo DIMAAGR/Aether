@@ -33,7 +33,7 @@ features = [
     "NSImage", "NSImageCell", "NSImageView", "NSLayoutAnchor", "NSLayoutConstraint", "NSLayoutGuide", "NSMenu",
     "NSMenuItem", "NSPanel", "NSParagraphStyle", "NSPopUpButton", "NSResponder", "NSRunningApplication",
     "NSScrollView", "NSSearchField", "NSSplitView", "NSSplitViewController", "NSSplitViewItem",
-    "NSStackView", "NSSwitch", "NSTableCellView", "NSTableColumn", "NSTableHeaderView", "NSTableRowView",
+    "NSStackView", "NSTableCellView", "NSTableColumn", "NSTableHeaderView", "NSTableRowView",
     "NSTableView", "NSText", "NSTextField", "NSTextFieldCell", "NSToolbar", "NSToolbarItem", "NSUserInterfaceLayout", "NSUserInterfaceItemIdentification", "NSTrackingSeparatorToolbarItem",
     "NSView", "NSViewController", "NSWindow", "NSWorkspace",
 ]
