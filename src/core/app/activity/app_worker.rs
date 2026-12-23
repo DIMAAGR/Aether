@@ -220,6 +220,11 @@ impl WorkerSpec<'_> {
             .env("AETHER_TEST_PROBE_SEQUENCE", sequence.to_string())
             .env("AETHER_TEST_INSTALLED_HASH", app.digest())
             .env("AETHER_TEST_INSTALLED_PATH", guest)
+            // Read here: the confined process does not reach the zone files.
+            .env(
+                "AETHER_LOG_UTC_OFFSET",
+                crate::platforms::process::utc_offset().to_string(),
+            )
             // env_clear removes the Darwin temporary directory hint. Use the
             // same canonical directory the Core resolved for this profile.
             .env(

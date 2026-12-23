@@ -266,25 +266,8 @@ impl Descriptors {
         minimum: i32,
         cloexec: bool,
     ) -> Result<i64, crate::linux::Pending> {
-        let Some(original) = self.opened.get(&fd) else {
+        let Some(copy) = self.duplicate(fd, cloexec)? else {
             return Ok(-9);
-        };
-        let content = match &original.content {
-            Content::UnixPackets(socket) => Content::UnixPackets(socket.clone()),
-            Content::SharedMemory(region) => Content::SharedMemory(region.clone()),
-            // The host end closes with the last number that names it.
-            Content::Pipe(end, wake) => Content::Pipe(end.clone(), wake.clone()),
-            Content::UnixStream(end) => Content::UnixStream(end.clone()),
-            Content::NetworkConfig(handle) => Content::NetworkConfig(handle.clone()),
-            Content::File(resource)
-                if resource.in_volume()
-                    || resource.transferable
-                    || resource.private_regular() && self.record_path(&original.name) =>
-            {
-                Content::File(resource.clone())
-            }
-            Content::File(_) => return Err(crate::linux::Pending("dup fora do cadastro privado")),
-            _ => return Err(crate::linux::Pending("dup fora de arquivo privado")),
         };
         if !(0..super::OPEN_FILES).contains(&minimum) {
             return Ok(-22);
@@ -296,15 +279,65 @@ impl Descriptors {
         if next >= super::OPEN_FILES {
             return Ok(-super::EMFILE);
         }
-        let copy = super::Descriptor {
+        self.opened.insert(next, copy);
+        Ok(i64::from(next))
+    }
+
+    /// `dup3`. The descriptor that had the number is for the caller to close
+    /// once the table is free.
+    pub(in crate::subsystems::linux) fn dup_over(
+        &mut self,
+        fd: i32,
+        number: i32,
+        cloexec: bool,
+    ) -> Result<(i64, Option<super::Descriptor>), crate::linux::Pending> {
+        if fd == number {
+            return Ok((-22, None));
+        }
+        if !(0..super::OPEN_FILES).contains(&number) {
+            return Ok((-9, None));
+        }
+        let Some(copy) = self.duplicate(fd, cloexec)? else {
+            return Ok((-9, None));
+        };
+        let replaced = self.unlink(number);
+        self.opened.insert(number, copy);
+        Ok((i64::from(number), replaced))
+    }
+
+    fn duplicate(
+        &self,
+        fd: i32,
+        cloexec: bool,
+    ) -> Result<Option<super::Descriptor>, crate::linux::Pending> {
+        let Some(original) = self.opened.get(&fd) else {
+            return Ok(None);
+        };
+        let content = match &original.content {
+            Content::UnixPackets(socket) => Content::UnixPackets(socket.clone()),
+            Content::SharedMemory(region) => Content::SharedMemory(region.clone()),
+            // The host end closes with the last number that names it.
+            Content::Pipe(end, wake) => Content::Pipe(end.clone(), wake.clone()),
+            Content::UnixStream(end) => Content::UnixStream(end.clone()),
+            Content::NetworkConfig(handle) => Content::NetworkConfig(handle.clone()),
+            Content::File(resource)
+                if self.is_stream(fd)
+                    || resource.in_volume()
+                    || resource.transferable
+                    || resource.private_regular() && self.record_path(&original.name) =>
+            {
+                Content::File(resource.clone())
+            }
+            Content::File(_) => return Err(crate::linux::Pending("dup fora do cadastro privado")),
+            _ => return Err(crate::linux::Pending("dup fora de arquivo privado")),
+        };
+        Ok(Some(super::Descriptor {
             content,
             name: original.name.clone(),
             offset: original.offset,
             cloexec,
             status_flags: original.status_flags,
-        };
-        self.opened.insert(next, copy);
-        Ok(i64::from(next))
+        }))
     }
 
     pub(in crate::subsystems::linux) fn sendfile(
@@ -542,6 +575,28 @@ mod tests {
         let mut left = Vec::new();
         std::io::Read::read_to_end(&mut reader, &mut left).unwrap();
         assert_eq!(left, b"x");
+    }
+
+    #[test]
+    fn a_standard_stream_moves_away_and_comes_back() {
+        let mut table = Descriptors::new();
+        table.inherit_streams().unwrap();
+        // What a library that logs its own output does.
+        let saved = table.dup_record(1, 0, false).unwrap() as i32;
+        assert!(table.is_stream(1) && table.is_stream(saved));
+        let (_read, write) = std::io::pipe().unwrap();
+        let writer = table.publish_pipe_end(write.into(), 0, 1).unwrap();
+        let (number, replaced) = table.dup_over(writer, 1, false).unwrap();
+        assert!(number == 1 && replaced.is_some());
+        assert!(table.pipe_end(1).is_some() && !table.is_stream(1));
+        assert_eq!(table.close(writer), 0);
+        assert!(table.pipe_end(1).is_some());
+        assert_eq!(table.dup_over(saved, 1, true).unwrap().0, 1);
+        assert!(table.is_stream(1) && table.fcntl(1, 1) == Ok(1));
+        for (from, to, error) in [(1, 1, -22), (99, 1, -9), (1, -1, -9), (1, i32::MAX, -9)] {
+            assert_eq!(table.dup_over(from, to, false).unwrap().0, error);
+        }
+        assert!(table.is_stream(1));
     }
 
     #[test]

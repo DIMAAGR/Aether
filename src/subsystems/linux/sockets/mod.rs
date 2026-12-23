@@ -587,9 +587,16 @@ pub(super) fn create(args: [u64; 6]) -> Result<i64, Pending> {
         return Err(Pending("família de socket fora do perfil"));
     }
     if family == AF_UNIX && kind & !(SOCK_CLOEXEC | SOCK_NONBLOCK) == SOCK_DGRAM && protocol == 0 {
-        // O perfil não fornece sockets datagrama Unix. A tentativa de log do
-        // Bionic pode continuar pelo fallback sem reservar um descritor.
-        return Ok(-EAFNOSUPPORT);
+        // logd is the only datagram socket there is. Without it the logs of
+        // Bionic follow their own fallback.
+        let mut files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+        if !files.has_log() {
+            return Ok(-EAFNOSUPPORT);
+        }
+        let flags = kind & (SOCK_CLOEXEC | SOCK_NONBLOCK);
+        return Ok(files
+            .publish_unconnected_unix(SOCK_DGRAM, flags as u32)
+            .map_or(-24, i64::from));
     }
     let flags = kind & (SOCK_CLOEXEC | SOCK_NONBLOCK);
     let kind = kind & !flags;
@@ -707,8 +714,24 @@ pub(super) fn connect(args: [u64; 6]) -> Result<i64, Pending> {
     }
     drop(files);
     with_unix_name(address, len, |endpoint| {
-        connect_endpoint(fd as i32, endpoint)
+        connect_log(fd as i32, endpoint).unwrap_or_else(|| connect_endpoint(fd as i32, endpoint))
     })
+}
+
+/// A datagram socket, which only logd receives. liblog connects it again
+/// after an error.
+fn connect_log(number: i32, endpoint: &[u8]) -> Option<Result<i64, Pending>> {
+    let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+    let socket = files.unconnected_unix(number)?;
+    if socket.kind != SOCK_DGRAM {
+        return None;
+    }
+    Some(Ok(if endpoint == b"/dev/socket/logdw" {
+        socket.log.store(true, Relaxed);
+        0
+    } else {
+        -ENOENT
+    }))
 }
 
 fn connect_endpoint(number: i32, endpoint: &[u8]) -> Result<i64, Pending> {

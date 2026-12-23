@@ -2419,7 +2419,6 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
         "-Xnoimage-dex2oat",
         "-Ximage:/data/local/tmp/aether-diff/no-boot.art",
         boot_class_path,
-        "-Xuse-stderr-logger",
         verbose,
         "-cp",
         if installer { INSTALL_CLIENT } else { dex },
@@ -2433,6 +2432,13 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             class
         },
     ];
+    // An installed app logs through logd, and may move its standard error.
+    if activity_thread_probe && std::env::var_os("AETHER_TEST_INSTALLED_PATH").is_some() {
+        let offset = std::env::var("AETHER_LOG_UTC_OFFSET").ok();
+        aether::linux::admit_log(offset.and_then(|v| v.parse().ok()).unwrap_or(0));
+    } else {
+        art_argv.insert(6, "-Xuse-stderr-logger");
+    }
     if activity_thread_probe
         && probe_app
         && visual.is_some_and(|app| app.is(VisualFixture::Counter))

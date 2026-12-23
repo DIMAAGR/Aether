@@ -51,6 +51,8 @@ pub(super) struct FileResource {
 pub(super) struct UnconnectedUnix {
     pub(super) kind: u64,
     pub(super) shutdown: AtomicU8,
+    /// A datagram socket connected to logd.
+    pub(super) log: AtomicBool,
 }
 
 /// Existing read-only character devices of the guest; no host device handle.
@@ -163,6 +165,10 @@ pub(super) struct Descriptors {
     pub(super) egl_display: Option<std::os::unix::net::UnixStream>,
     /// The app holds AID_INET. The session still has no network to offer.
     pub(super) inet_group: bool,
+    /// The app may talk to logd, whose lines go to this output.
+    /// The value is the distance of the local time from UTC, in seconds.
+    pub(super) log_offset: Option<i64>,
+    log: Option<super::logger::Log>,
     property_endpoint: Option<Endpoint>,
     property_client: Option<Arc<Mutex<crate::subsystems::android::properties::PropertyClient>>>,
     exports: BTreeMap<Vec<u8>, FileResource>,
@@ -207,6 +213,8 @@ impl Descriptors {
             binder_file: None,
             egl_display: None,
             inet_group: false,
+            log_offset: None,
+            log: None,
             property_endpoint: None,
             property_client: None,
             exports: BTreeMap::new(),
@@ -248,6 +256,10 @@ impl Descriptors {
     pub(super) fn inherit_streams(&mut self) -> std::io::Result<()> {
         for stream in crate::platforms::process::inherited_streams()? {
             let fd = stream.number;
+            let file = Arc::new(stream.file);
+            if let (2, Some(offset)) = (fd, self.log_offset) {
+                self.log = Some(super::logger::Log::new(Arc::clone(&file), offset));
+            }
             let access = match (stream.readable, stream.writable) {
                 (true, true) => 2,
                 (_, true) => 1,
@@ -260,7 +272,7 @@ impl Descriptors {
                 fd,
                 Descriptor {
                     content: Content::File(FileResource {
-                        file: Arc::new(stream.file),
+                        file,
                         owner: None,
                         observed_inode: None,
                         system_mode: None,
@@ -277,6 +289,25 @@ impl Descriptors {
             );
         }
         Ok(())
+    }
+
+    pub(super) fn has_log(&self) -> bool {
+        self.log.is_some()
+    }
+
+    /// The log that a socket is connected to.
+    pub(super) fn log_socket(&self, fd: i32) -> Option<super::logger::Log> {
+        let socket = self.unconnected_unix(fd)?;
+        socket.log.load(Relaxed).then(|| self.log.clone())?
+    }
+
+    /// Whether the number is a stream inherited from the supervisor, or a
+    /// copy of one.
+    pub(super) fn is_stream(&self, fd: i32) -> bool {
+        self.opened.get(&fd).is_some_and(|descriptor| {
+            matches!(descriptor.content, Content::File(_))
+                && descriptor.name.starts_with(b"/dev/fd/")
+        })
     }
 
     pub(super) fn admit_binder(&mut self) {
@@ -367,6 +398,7 @@ impl Descriptors {
                 content: Content::UnconnectedUnix(Arc::new(UnconnectedUnix {
                     kind,
                     shutdown: AtomicU8::new(0),
+                    log: AtomicBool::new(false),
                 })),
                 name: format!("socket:[{fd}]").into_bytes(),
                 offset: 0,

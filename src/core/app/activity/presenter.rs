@@ -142,6 +142,8 @@ struct Orders {
     /// The launcher waits for the first frame to be told on standard output.
     announce: bool,
     presented: bool,
+    /// The session was asked to end.
+    closing: bool,
 }
 
 impl Orders {
@@ -164,6 +166,7 @@ impl Orders {
             window: Some(write.into()),
             announce,
             presented: false,
+            closing: false,
         };
         Ok((orders, read.into()))
     }
@@ -306,6 +309,12 @@ fn observe(
     loop {
         let timeout = deadline.map(|limit| limit.saturating_duration_since(Instant::now()));
         if timeout == Some(Duration::ZERO) {
+            // Nothing is presented on a Mac that is locked or has its display
+            // off. The window waits for the user too.
+            if !presented && !orders.closing && crate::platforms::user_display::unseen() {
+                deadline = Some(Instant::now() + startup);
+                continue;
+            }
             return Err(io::ErrorKind::TimedOut.into());
         }
         let ready = match queue.wait(5, timeout) {
@@ -313,12 +322,13 @@ fn observe(
             other => other?,
         };
         if ready.is_empty() {
-            return Err(io::ErrorKind::TimedOut.into());
+            continue;
         }
         for event in &ready {
             if matches!(event.token, Orders::SESSION | Orders::LAUNCHER)
                 && orders.relay(&queue, event.token)?
             {
+                orders.closing = true;
                 let limit = Instant::now() + CLOSING;
                 deadline = Some(deadline.map_or(limit, |deadline| deadline.min(limit)));
             }

@@ -569,12 +569,10 @@ impl PackageAuthority {
         }
         let name = name.ok_or_else(|| unanswered("a null package name"))?;
         // ComputerEngine.getPackageInfoInternalBody returns null for an
-        // absent ordinary APK. Never infer absence from an ownership denial.
-        if call.code == GET_PACKAGE_INFO
-            && flags & !(app_info::ANSWERED_FLAGS | app_info::PARTS) == 0
-            && flags & 0x2000 == 0 // MATCH_UNINSTALLED_PACKAGES needs historical state
-            && self.absent(call.uid, &name)
-        {
+        // absent ordinary APK, whatever the flags ask of it. No app is kept
+        // half uninstalled here, so MATCH_UNINSTALLED_PACKAGES finds none.
+        // Never infer absence from an ownership denial.
+        if call.code == GET_PACKAGE_INFO && self.absent(call.uid, &name) {
             return Ok(parcel_info::package_reply(None));
         }
         let package = self.own(call.uid, &name)?;
@@ -661,7 +659,9 @@ impl PackageAuthority {
     }
 
     /// `resolveContentProvider`, for the providers of the caller's package.
-    /// The absence of any other authority is not proven here.
+    /// Any other authority is answered as one that the caller does not see,
+    /// also when another installed app has it. A provider of the platform is
+    /// there, and is never answered as absent.
     fn own_provider(
         &self,
         call: &Call<'_>,
@@ -677,9 +677,20 @@ impl PackageAuthority {
             .find(|package| package.state.app_id as u32 == call.uid)
             .filter(|_| user == 0)
             .ok_or_else(|| unanswered(format!("provider query of uid {}", call.uid)))?;
-        let class = app_info::provider_class(&package.manifest, &authority)
-            .map_err(refused)?
-            .ok_or_else(|| unanswered(format!("authority {authority}")))?;
+        let Some(class) =
+            app_info::provider_class(&package.manifest, &authority).map_err(refused)?
+        else {
+            let platform = !authority.contains('.')
+                || ["android.", "com.android."]
+                    .iter()
+                    .any(|p| authority.starts_with(p));
+            if platform {
+                return Err(unanswered(format!("authority {authority}")));
+            }
+            eprintln!("package-authority: provider {authority} not of this app, answered absent");
+            reply.i32(0);
+            return Ok(());
+        };
         let now = (self.uptime_millis)().map_err(refused)?;
         let app = (package.application_info(flags & !app_info::GET_URI_PERMISSION_PATTERNS, now))
             .map_err(refused)?;
@@ -1537,8 +1548,10 @@ mod tests {
         assert_eq!(query(&mut service, UID, absent, 0, 0).bytes, [0; 8]);
         refused(query(&mut service, UID + 1, absent, 0, 0));
         refused(query(&mut service, UID, absent, 0, 1));
-        refused(query(&mut service, UID, absent, 0x2000, 0));
-        refused(query(&mut service, UID, absent, -1, 0));
+        // GoogleApiAvailability asks for signatures of uninstalled packages.
+        for flags in [0x2000, 0x2040, -1] {
+            assert_eq!(query(&mut service, UID, absent, flags, 0).bytes, [0; 8]);
+        }
         refused(query(&mut service, UID, "dev..test", 0, 0));
         for name in SYSTEM_PACKAGE_NAMES {
             refused(query(&mut service, UID, name, 0, 0));
@@ -1734,6 +1747,8 @@ mod tests {
             let reply = owner.answer(&call(RESOLVE_CONTENT_PROVIDER, uid, &query.bytes));
             reply.bytes.clone()
         };
+        // One that no app of the session has.
+        assert_eq!(resolve("com.google.android.gms.chimera", UID), [0; 8]);
         // The same component, by its authority.
         assert_eq!(
             resolve("org.fossify.math.androidx-startup", UID),
@@ -1742,6 +1757,7 @@ mod tests {
         for (authority, uid) in [
             ("org.fossify.math.androidx-startup", UID + 1),
             ("settings", UID),
+            ("com.android.contacts", UID),
         ] {
             assert_eq!(
                 exception(&resolve(authority, uid)),

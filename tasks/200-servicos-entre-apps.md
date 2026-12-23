@@ -81,7 +81,7 @@ Aprovado no [ADR 105](../docs/decisions/decisoes.md#adr-105--serviço-entre-apps
 - [Dois consumidores ao mesmo tempo](evidencias/200/neighbors-two-consumers-aether.txt), um com cada chave: um só processo do provedor atendeu os dois.
 - A captura do consumidor com a mesma chave no Android terminou antes da queda do provedor. Até ali as linhas são iguais, menos a mesma diferença.
 - Um app que cai ao abrir é tentado duas vezes, e quem espera sabe na hora. Antes a sessão tentava sem parar por 55 s.
-- Três execuções com espera de 22 a 24 s terminaram com a janela fechada antes da hora. As seis seguintes, uma delas também de 24 s, terminaram bem. A causa não foi encontrada.
+- Três execuções com espera de 22 a 24 s terminaram com a janela fechada antes da hora. As seis seguintes, uma delas também de 24 s, terminaram bem. A causa provável é a tela do Mac bloqueada: quatro janelas daquele período fecharam por isso, com `screen_locked=1` no registro. A correção está na [AET-187](187-ecossistema-google.md#primeiros-apps-de-fora-do-google--23122026).
 - Suíte: 1272 aprovados, 0 falhas, 20 ignorados. Clippy sem avisos.
 - Limites: concessão guardada (`takePersistableUriPermission`) de outro app, concessão por `Intent`, morte do cliente quando um provedor estável cai, observador de um app que não está ligado ao outro e UID que o app escreva nos próprios dados.
 

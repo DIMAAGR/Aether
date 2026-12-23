@@ -45,6 +45,30 @@ Outro app só entra nesta tabela com o motivo escrito e a concordância do mante
 | F-Droid | org.fdroid.fdroid | F-Droid, código 2000053 | Instala e consulta outros apps |
 | Signal | org.thoughtcrime.securesms | site oficial 8.39.5 | Funciona com e sem o Play Services |
 
+### Primeiros apps de fora do Google · 23/12/2026
+
+VLC 3.7.2 e Material Files 1.7.5 abrem e montam a primeira tela. Nenhum dos dois está em Perfect: o Mac estava bloqueado, então ninguém viu as janelas nem tocou nelas.
+
+| O que parava | Contrato do Android | Correção |
+| --- | --- | --- |
+| VLC: `libmediandk.so` ausente | Biblioteca pública do NDK | Entra na lista, sem carga antecipada |
+| VLC: `dup3` da saída padrão e `writev` em pipe | Descritores 1 e 2 são comuns | O app pode trocar e copiar os dois |
+| VLC: escrevia no próprio log sem parar | liblog fala com o logd, não com a saída de erro | `/dev/socket/logdw` recebe os registros e o Aether os escreve na saída original |
+| VLC: `pselect6` | Mesma espera do `ppoll` | Implementado sobre ela, sem máscara de sinais |
+| Material Files: programa entre as bibliotecas | O linker ignora `PT_INTERP` em `dlopen` | Aceito. Nenhum programa do app é executado |
+| Material Files: `android.ext.adservices` opcional | Biblioteca opcional pode faltar | Tratada como ausente, pois não há AdServices |
+| Material Files: `com.google.android.gms.version` | Metadado resolve o recurso | Lido do `resources.arsc` quando há um valor só |
+| Material Files: consulta à Play Store e a provedor do Google | Pacote ausente devolve nulo com qualquer flag | Respondido como ausente. Provedor da plataforma continua recusado |
+| Os dois: `getMyMemoryState` e `setRenderThread` | Estado do processo que pergunta | Respondidos. A prioridade da thread fica com o macOS |
+| Os dois: Mac bloqueado | O macOS não apresenta quadro algum | A janela e a sessão esperam o usuário em vez de fechar em 60 s |
+
+- Contratos lidos no código do AOSP android-15.0.0_r1. Não houve comparação com o Android de referência.
+- `resolveContentProvider` ainda responde ausente quando o provedor é de outro app instalado. Fica para a consulta de outros pacotes, na AET-200.
+- Material Files registra `Permission denied` em `/storage/emulated/0`. É o esperado sem a permissão concedida.
+- O ícone do VLC ainda não é lido e o launcher usa o padrão.
+- Suíte: 1276 aprovados, 0 falhas, 20 ignorados. Clippy sem avisos.
+- Falta: ver as janelas, usar os apps e passar a bateria de cada um.
+
 **Régua, 23/12/2026.** Pedido do mantenedor: o que funciona na imagem de emulador com Google Play deve funcionar no Aether. Cada app do Google é comparado com essa imagem. O que falhar também nela não conta como defeito do Aether. A imagem é feita e assinada pelo Google. O que o Google aceita fora dela é questão aberta, a investigar sem falsificar certificação.
 
 **Provedor, 23/12/2026.** O mantenedor escolheu o microG, na versão mais recente, dentro do pacote completo. A Play Store entra só se a distribuição for permitida. A variação do GrapheneOS fica para o futuro. A assinatura do Google para o microG é uma opção desligada por padrão, com aviso grande no Aether Settings. Limites no [ADR 104](../docs/decisions/decisoes.md#adr-104--provedor-dos-serviços-google).

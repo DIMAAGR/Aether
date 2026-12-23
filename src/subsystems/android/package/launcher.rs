@@ -16,6 +16,7 @@ const EXCLUDE_FROM_RECENTS: AndroidAttr = attr("excludeFromRecents", 0x0101_0017
 const DOCUMENT_MODE: AndroidAttr = attr("documentLaunchMode", 0x0101_0445);
 const NO_HISTORY: AndroidAttr = attr("noHistory", 0x0101_022d);
 const FINISH_ON_TASK_LAUNCH: AndroidAttr = attr("finishOnTaskLaunch", 0x0101_0014);
+const VISIBLE_TO_INSTANT_APPS: AndroidAttr = attr("visibleToInstantApps", 0x0101_0531);
 const MAX_RECENTS: AndroidAttr = attr("maxRecents", 0x0101_0446);
 const DIRECT_BOOT_AWARE: AndroidAttr = attr("directBootAware", 0x0101_0505);
 
@@ -43,6 +44,7 @@ const ACTIVITY: &[AndroidAttr] = &[
     EXCLUDE_FROM_RECENTS,
     NO_HISTORY,
     FINISH_ON_TASK_LAUNCH,
+    VISIBLE_TO_INSTANT_APPS,
     MAX_RECENTS,
     DIRECT_BOOT_AWARE,
     PERMISSION,
@@ -307,6 +309,9 @@ fn project(
     }
     if element.bool(false, FINISH_ON_TASK_LAUNCH)? {
         flags |= 0x0002;
+    }
+    if element.bool(false, VISIBLE_TO_INSTANT_APPS)? {
+        flags |= 0x0010_0000; // FLAG_VISIBLE_TO_INSTANT_APP
     }
     if element.bool(false, SHOW_ON_LOCK_SCREEN)? {
         flags |= 0x0400; // FLAG_SHOW_FOR_ALL_USERS

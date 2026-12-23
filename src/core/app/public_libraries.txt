@@ -10,3 +10,4 @@ libandroid.so nopreload
 libEGL.so nopreload
 libGLESv2.so nopreload
 libjnigraphics.so nopreload
+libmediandk.so nopreload

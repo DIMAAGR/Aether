@@ -298,6 +298,19 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .dup_record(args[0] as i32, 0, false),
+        24 if args[2] & !0o2000000 != 0 => Ok(-22),
+        24 => {
+            let (result, replaced) = FILES.lock().unwrap_or_else(|e| e.into_inner()).dup_over(
+                args[0] as i32,
+                args[1] as i32,
+                args[2] != 0,
+            )?;
+            // Drop outside FILES, as `close` does.
+            if let Some(descriptor) = replaced {
+                descriptor.finish_close();
+            }
+            Ok(result)
+        }
         71 if args[2] == 0 => FILES.lock().unwrap_or_else(|e| e.into_inner()).sendfile(
             args[0] as i32,
             args[1] as i32,
@@ -330,24 +343,14 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
             // Drop outside FILES: a Binder lease forwards release to its supervisor.
             Ok(descriptor.map_or(-super::errno::EBADF, |d| d.finish_close()))
         }
-        64 if !matches!(args[0] as i32, 1 | 2) => {
-            let [fd, address, count, ..] = args;
-            super::binder_policy::try_write(fd as i32, address as usize, count)
-                .or_else(|| super::creation_label::try_write(fd as i32, address as usize, count))
-                .or_else(|| super::eventfd::try_write(fd as i32, address as usize, count))
-                .or_else(|| super::fd_events::try_write_pipe(fd as i32, address as usize, count))
-                .or_else(|| sockets::packets::try_write(fd as i32, address as usize, count))
-                .or_else(|| sockets::pair_io(fd as i32, address as usize, count, 0, true))
-                .unwrap_or_else(|| {
-                    super::file_syscalls::private_write(fd as i32, address as usize, count, None)
-                })
-        }
+        64 if !is_stream(args[0]) => write_one(args[0] as i32, args[1] as usize, args[2]),
         68 => super::file_syscalls::private_write(
             args[0] as i32,
             args[1] as usize,
             args[2],
             Some(args[3]),
         ),
+        66 if let Some(result) = streams::write_parts(args) => result,
         64 | 66 => streams::write(args, number == 66),
         62 => FILES.lock().unwrap_or_else(|e| e.into_inner()).seek(
             args[0] as i32,
@@ -356,6 +359,7 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
         ),
         61 => super::descriptors::getdents(args),
         63 | 67 => read(args, number == 67),
+        72 => super::fd_events::select(args),
         73 => super::fd_events::poll(args),
         78 => readlinkat(args),
         79 => fstatat(args),
@@ -465,4 +469,20 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
         PRCTL => memory(AddressSpace::name),
         _ => Err(Pending("syscall fora do contrato")),
     }
+}
+
+fn is_stream(fd: u64) -> bool {
+    let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+    files.is_stream(fd as i32) || files.log_socket(fd as i32).is_some()
+}
+
+/// `write` to anything but an inherited stream or logd.
+pub(super) fn write_one(fd: i32, address: usize, count: u64) -> Result<i64, Pending> {
+    super::binder_policy::try_write(fd, address, count)
+        .or_else(|| super::creation_label::try_write(fd, address, count))
+        .or_else(|| super::eventfd::try_write(fd, address, count))
+        .or_else(|| super::fd_events::try_write_pipe(fd, address, count))
+        .or_else(|| sockets::packets::try_write(fd, address, count))
+        .or_else(|| sockets::pair_io(fd, address, count, 0, true))
+        .unwrap_or_else(|| super::file_syscalls::private_write(fd, address, count, None))
 }

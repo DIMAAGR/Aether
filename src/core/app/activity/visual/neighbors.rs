@@ -33,10 +33,10 @@ use std::{
 /// The app of the session is 10009. Android gives each app its own number.
 const FIRST_UID: u32 = 10_100;
 const UIDS: u32 = 9_900;
-/// How long the caller looks for a session that is opening. The authority
-/// asks again after 60 seconds.
 /// How many times it may end before it answers.
 const OPENINGS: u32 = 2;
+/// How long the caller looks for a session that is opening. The authority
+/// asks again after 60 seconds.
 const OPENING: Duration = Duration::from_secs(55);
 const POLL: Duration = Duration::from_millis(50);
 /// The other session attends this call.
@@ -418,8 +418,11 @@ impl Shared {
             state.listed = Some(listed);
         }
         for manifest in state.listed.iter().flatten() {
-            if app_info::provider_class(manifest, authority)?.is_some() {
-                return Ok(Some(manifest.package.clone()));
+            // One that cannot be read never hides the others.
+            match app_info::provider_class(manifest, authority) {
+                Ok(Some(_)) => return Ok(Some(manifest.package.clone())),
+                Ok(None) => {}
+                Err(error) => eprintln!("neighbors: {}: {error}", manifest.package),
             }
         }
         Ok(None)

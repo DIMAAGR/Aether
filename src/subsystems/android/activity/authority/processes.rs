@@ -5,6 +5,8 @@ use crate::platforms::memory_pressure::{HostMemory, PressureLevel};
 
 pub(super) const GET_MEMORY_INFO: u32 = 78;
 pub(super) const GET_RUNNING_APP_PROCESSES: u32 = 87;
+pub(super) const GET_MY_MEMORY_STATE: u32 = 132;
+pub(super) const SET_RENDER_THREAD: u32 = 209;
 
 /// The levels of the reference on 2026-12-22, for a device of this class.
 const LOW_MEMORY: i64 = 0x0d80_0000;
@@ -15,12 +17,47 @@ const IMPORTANCE_FOREGROUND: i32 = 100;
 const IMPORTANCE_SERVICE: i32 = 300;
 const PROCESS_STATE_TOP: i32 = 2;
 const PROCESS_STATE_SERVICE: i32 = 10;
+/// `RunningAppProcessInfo.FLAG_HAS_ACTIVITIES`.
+const HAS_ACTIVITIES: i32 = 1 << 2;
 
 pub(super) fn answers(code: u32) -> bool {
-    matches!(code, GET_MEMORY_INFO | GET_RUNNING_APP_PROCESSES)
+    matches!(
+        code,
+        GET_MEMORY_INFO | GET_RUNNING_APP_PROCESSES | GET_MY_MEMORY_STATE | SET_RENDER_THREAD
+    )
 }
 
 impl<A: App> ActivityAuthority<'_, A> {
+    /// `RunningAppProcessInfo` after the name of the process.
+    fn write_state(
+        &self,
+        reply: &mut Writer,
+        pid: u32,
+        main: bool,
+        packages: impl FnOnce(&mut Writer),
+    ) {
+        let (flags, importance, state) = if main {
+            (HAS_ACTIVITIES, IMPORTANCE_FOREGROUND, PROCESS_STATE_TOP)
+        } else {
+            (0, IMPORTANCE_SERVICE, PROCESS_STATE_SERVICE)
+        };
+        reply.i32(pid as i32).i32(self.start.uid as i32);
+        packages(reply);
+        reply
+            .i32(-1) // no package dependencies
+            .i32(flags)
+            .i32(0) // last trim level
+            .i32(importance)
+            .i32(0) // LRU position, for background processes
+            .i32(0)
+            .i32(0) // no other process keeps it important
+            .i32(-1) // ComponentName.writeToParcel(null)
+            .i32(0)
+            .i32(state)
+            .i32(i32::from(main)) // focused
+            .i64(0);
+    }
+
     pub(super) fn process_call(
         &self,
         call: &Call<'_>,
@@ -28,7 +65,22 @@ impl<A: App> ActivityAuthority<'_, A> {
         reply: &mut Writer,
     ) -> Result<(), Refusal> {
         request.interface(ACTIVITY_MANAGER).map_err(malformed)?;
+        if call.code == SET_RENDER_THREAD {
+            // The thread that r1 raises to a real time class of the kernel.
+            // Here the Mac schedules it by what it does.
+            request.i32().map_err(malformed)?;
+            return finish(request);
+        }
         finish(request)?;
+        if call.code == GET_MY_MEMORY_STATE {
+            // The process that asks, whose names the caller already has.
+            let main = call.pid == self.start.pid;
+            reply.i32(1).i32(-1);
+            self.write_state(reply, call.pid, main, |reply| {
+                reply.i32(-1); // no packages
+            });
+            return Ok(());
+        }
         if call.code == GET_MEMORY_INFO {
             let host = |e: io::Error| unanswered(format!("memory: {e}"));
             let memory = HostMemory::current().map_err(host)?;
@@ -55,29 +107,10 @@ impl<A: App> ActivityAuthority<'_, A> {
             .collect();
         reply.i32(processes.len() as i32);
         for (name, pid) in processes {
-            let main = pid == self.start.pid;
-            let (importance, state) = if main {
-                (IMPORTANCE_FOREGROUND, PROCESS_STATE_TOP)
-            } else {
-                (IMPORTANCE_SERVICE, PROCESS_STATE_SERVICE)
-            };
             reply.i32(1).string(name);
-            reply.i32(pid as i32).i32(self.start.uid as i32);
-            reply.i32(1).string(&bind.package_name);
-            reply
-                .i32(-1) // no package dependencies
-                .i32(0) // flags
-                .i32(0) // last trim level
-                .i32(importance)
-                .i32(0) // LRU position, for background processes
-                .i32(0)
-                .i32(0); // no other process keeps it important
-            reply.i32(-1); // ComponentName.writeToParcel(null)
-            reply
-                .i32(0)
-                .i32(state)
-                .i32(i32::from(main)) // focused
-                .i64(0);
+            self.write_state(reply, pid, pid == self.start.pid, |reply| {
+                reply.i32(1).string(&bind.package_name);
+            });
         }
         Ok(())
     }

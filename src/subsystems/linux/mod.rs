@@ -23,6 +23,7 @@ mod eventhub_wake;
 mod fd_events;
 mod file_syscalls;
 mod inotify;
+mod logger;
 mod memory;
 mod network_config;
 mod procfs;
@@ -741,6 +742,13 @@ pub fn grant_probe_display(stream: std::os::unix::net::UnixStream) -> std::io::R
     }
     files.egl_display = Some(stream);
     Ok(())
+}
+
+/// Before the streams are inherited: the app logs through logd, not on its
+/// own standard error.
+#[doc(hidden)]
+pub fn admit_log(utc_offset: i64) {
+    FILES.lock().unwrap_or_else(|e| e.into_inner()).log_offset = Some(utc_offset);
 }
 
 /// The INTERNET permission of the app, as the group that r1 maps it to.

@@ -28,6 +28,11 @@ mod compat_changes;
 pub(crate) use compat_changes::CompatChanges;
 
 const MAX_DOCUMENT: usize = 1 << 20;
+/// Optional libraries of the image that this product leaves out, as a product
+/// without them does: an app that calls one optional has to do without it.
+/// `android.ext.adservices` only talks to AdServices, which no session has.
+#[cfg(any(test, feature = "keystore"))]
+const NOT_CARRIED: [&str; 1] = ["android.ext.adservices"];
 const MAX_DEPTH: usize = 32;
 
 fn invalid(what: impl Into<String>) -> io::Error {
@@ -423,6 +428,9 @@ impl Collector {
                     "biblioteca Java obrigatória fora do perfil: {}",
                     request.name
                 )));
+            }
+            if NOT_CARRIED.contains(&request.name.as_str()) {
+                continue;
             }
             if self.library_names.contains(&request.name)
                 || provided_by_image.contains(&request.name)

@@ -35,5 +35,7 @@ pub(crate) mod trace;
 pub(crate) mod tree_changes;
 pub(crate) mod unix_rights;
 pub(crate) mod unix_stream;
+#[cfg(feature = "keystore")]
+pub(crate) mod user_display;
 pub(crate) mod wait_address;
 pub(crate) mod window_actions;

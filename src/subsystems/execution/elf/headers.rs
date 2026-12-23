@@ -202,7 +202,9 @@ pub(super) fn parse(bytes: &[u8], process: bool) -> Result<ProgramHeaders, ElfEr
                     ));
                 }
             }
-            PT_INTERP => return Err(unsupported("PT_INTERP (executável, não biblioteca)")),
+            // An APK may carry a program among its libraries. The Android linker
+            // ignores this header in `dlopen`, and no app starts a program here.
+            PT_INTERP => {}
             // dalvikvm64 tem um cabeçalho TLS vazio que preserva o alinhamento
             // do PIE. O Bionic lê os program headers originais do AT_PHDR.
             PT_TLS if process && filesz == 0 && memsz == 0 && align.is_power_of_two() => {
@@ -423,7 +425,7 @@ mod tests {
             (Some("/ld"), 192, 64)
         );
         assert!(
-            ElfImage::parse(&pie)
+            !ElfImage::parse(&pie)
                 .unwrap_err()
                 .message
                 .contains("PT_INTERP")

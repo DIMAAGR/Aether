@@ -989,9 +989,21 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         }
         source = input
         input.resume()
+        awaitFirstFrame()
+    }
+
+    /// A display that is off and a locked session present nothing, whatever
+    /// the app draws. The app waits for the user instead of being closed.
+    private func awaitFirstFrame() {
         DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self] in
-            if let self, last == 0 { finish(false) }
+            guard let self, last == 0, !ending else { return }
+            if dark || Self.screenLocked { awaitFirstFrame() } else { finish(false) }
         }
+    }
+
+    private static var screenLocked: Bool {
+        let session = CGSessionCopyCurrentDictionary() as? [String: Any]
+        return session?["CGSSessionScreenIsLocked"] as? Bool == true
     }
 
     // RGBX padding is not alpha. For an admitted premultiplied RGBA base
@@ -1666,10 +1678,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         }
         // A locked session presents no drawable. Name it, so a revocation
         // under a locked screen is not read as a guest or runtime failure.
-        if !ok, let session = CGSessionCopyCurrentDictionary() as? [String: Any],
-           session["CGSSessionScreenIsLocked"] as? Bool == true {
-            print("screen_locked=1")
-        }
+        if !ok, Self.screenLocked { print("screen_locked=1") }
         #if AETHER_COUNTER_CLICKS && !AETHER_APP_SCRIPT
         if ok && !clicks.completed { print("counter failure=incomplete") }
         #endif

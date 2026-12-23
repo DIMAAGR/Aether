@@ -402,6 +402,19 @@ pub(crate) struct Stream {
     pub append: bool,
 }
 
+/// Seconds to add to UTC for the local time of the Mac.
+pub(crate) fn utc_offset() -> i64 {
+    // SAFETY: both structures belong to this call. A null result leaves zero.
+    unsafe {
+        let now = libc::time(std::ptr::null_mut());
+        let mut local: libc::tm = std::mem::zeroed();
+        if libc::localtime_r(&now, &mut local).is_null() {
+            return 0;
+        }
+        local.tm_gmtoff
+    }
+}
+
 pub(crate) fn inherited_streams() -> std::io::Result<Vec<Stream>> {
     use std::os::fd::FromRawFd;
 

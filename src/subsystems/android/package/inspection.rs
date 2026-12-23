@@ -125,7 +125,13 @@ pub(crate) fn unverified_manifest(file: &std::fs::File) -> std::io::Result<super
     let invalid = |reason: String| std::io::Error::new(std::io::ErrorKind::InvalidData, reason);
     let bytes = ZipArchive::peek(file, MANIFEST, MAX_MANIFEST_SIZE)?
         .ok_or_else(|| invalid("AndroidManifest.xml ausente".into()))?;
-    manifest::parse(&bytes).map_err(invalid)
+    let mut manifest = manifest::parse(&bytes).map_err(invalid)?;
+    if manifest.declared.has_component_references()
+        && let Some(table) = ZipArchive::peek(file, "resources.arsc", MAX_ENTRY_SIZE)?
+    {
+        manifest.declared.resolve_components(&table);
+    }
+    Ok(manifest)
 }
 
 /// The manifest of the platform package (`framework-res.apk`), which has

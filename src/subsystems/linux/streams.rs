@@ -24,7 +24,8 @@ pub(super) fn write(args: [u64; 6], vectored: bool) -> Result<i64, Pending> {
     let property = files
         .unix_stream(fd)
         .filter(|stream| stream.is_property_service());
-    if !matches!(fd, 1 | 2) && property.is_none() {
+    let log = files.log_socket(fd);
+    if !files.is_stream(fd) && property.is_none() && log.is_none() {
         return Ok(-EBADF);
     }
     let status = files.fcntl(fd, 3)?;
@@ -32,7 +33,7 @@ pub(super) fn write(args: [u64; 6], vectored: bool) -> Result<i64, Pending> {
         return Ok(-EBADF);
     }
     let stream = files.resolve_io(fd);
-    if stream.is_none() && property.is_none() {
+    if stream.is_none() && property.is_none() && log.is_none() {
         return Ok(-EBADF);
     }
     drop(files);
@@ -86,6 +87,10 @@ pub(super) fn write(args: [u64; 6], vectored: bool) -> Result<i64, Pending> {
     }
     drop(space);
 
+    if let Some(log) = log {
+        log.send(&bytes);
+        return Ok(total as i64);
+    }
     super::scan_io::sample(fd, &bytes);
     #[cfg(feature = "runner-diagnostics")]
     if fd == 1 {
@@ -112,6 +117,51 @@ pub(super) fn write(args: [u64; 6], vectored: bool) -> Result<i64, Pending> {
             _ => Err(Pending("escrita em stream recusada pelo host")),
         },
     }
+}
+
+/// `writev` to a file or a pipe, one part after the other as `writev` may
+/// stop short. None for anything else.
+pub(super) fn write_parts(args: [u64; 6]) -> Option<Result<i64, Pending>> {
+    let [fd, address, count, ..] = args;
+    let files = FILES.lock().unwrap_or_else(|p| p.into_inner());
+    let known = files.pipe_end(fd as i32).is_some() || files.resolve_io(fd as i32).is_some();
+    if files.is_stream(fd as i32) || !known {
+        return None;
+    }
+    drop(files);
+    if count > MAX_IOVECS {
+        return Some(Ok(-22));
+    }
+    let mut vectors = vec![0; count as usize * IOVEC_SIZE];
+    let space = SPACE.lock().unwrap_or_else(|p| p.into_inner());
+    if !vectors.is_empty() {
+        match space.accessible(address as usize, vectors.len(), false) {
+            Ok(true) if copy::read(address as usize, &mut vectors) => {}
+            Ok(_) => return Some(Ok(-EFAULT)),
+            Err(pending) => return Some(Err(pending)),
+        }
+    }
+    drop(space);
+    let mut total = 0;
+    for row in vectors.chunks_exact(IOVEC_SIZE) {
+        let base = u64::from_le_bytes(row[..8].try_into().expect("iov_base"));
+        let length = u64::from_le_bytes(row[8..].try_into().expect("iov_len"));
+        if length == 0 {
+            continue;
+        }
+        let written = match super::dispatch::write_one(fd as i32, base as usize, length) {
+            Ok(written) => written,
+            Err(pending) => return Some(Err(pending)),
+        };
+        if written < 0 {
+            return Some(Ok(if total > 0 { total } else { written }));
+        }
+        total += written;
+        if written as u64 != length {
+            break;
+        }
+    }
+    Some(Ok(total))
 }
 
 /// The supervisor's inherited stream follows the native open file description.

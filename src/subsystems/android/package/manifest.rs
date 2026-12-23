@@ -255,6 +255,13 @@ impl Manifest {
     }
 }
 
+/// `android:value` of a `<meta-data>`.
+const METADATA_VALUE: u32 = 0x0101_0024;
+
+fn values(metadata: &mut [Attribute]) -> impl Iterator<Item = &mut Attribute> {
+    (metadata.iter_mut()).filter(|attribute| attribute.resource_id == Some(METADATA_VALUE))
+}
+
 impl Declared {
     /// The service or receiver whose children are being read.
     fn last_of(&mut self, tag: &str) -> Option<&mut ServiceDeclaration> {
@@ -265,19 +272,35 @@ impl Declared {
         }
     }
 
-    /// `android:enabled` of a component and `android:authorities` of a
-    /// provider, when the manifest names a resource.
+    /// `android:enabled` of a component, `android:authorities` of a provider
+    /// and `android:value` of a metadata, when the manifest names a resource.
     fn component_references(&mut self) -> impl Iterator<Item = &mut Attribute> {
         let services = (self.private_services.iter_mut())
             .chain(&mut self.private_receivers)
-            .flat_map(|service| &mut service.attributes);
-        let providers =
-            (self.private_providers.iter_mut()).flat_map(|provider| &mut provider.attributes);
-        services.chain(providers).filter(|attribute| {
-            matches!(attribute.value, Value::Reference(_))
-                && (attribute.resource_id == Some(ENABLED.id)
-                    || attribute.resource_id == Some(AUTHORITIES.id))
-        })
+            .map(|item| (&mut item.attributes, &mut item.metadata));
+        let providers = (self.private_providers.iter_mut())
+            .map(|item| (&mut item.attributes, &mut item.metadata));
+        services
+            .chain(providers)
+            .flat_map(|(attributes, metadata)| {
+                let named = attributes.iter_mut().filter(|attribute| {
+                    attribute.resource_id == Some(ENABLED.id)
+                        || attribute.resource_id == Some(AUTHORITIES.id)
+                });
+                named.chain(metadata.iter_mut().flat_map(|item| values(item)))
+            })
+            .chain(
+                self.activity_metadata
+                    .iter_mut()
+                    .flatten()
+                    .flat_map(|item| values(item)),
+            )
+            .chain(
+                self.application_metadata
+                    .iter_mut()
+                    .flat_map(|item| values(item)),
+            )
+            .filter(|attribute| matches!(attribute.value, Value::Reference(_)))
     }
 
     pub(super) fn has_component_references(&mut self) -> bool {
@@ -289,6 +312,9 @@ impl Declared {
     /// other stays a reference, refused when it is needed.
     pub(super) fn resolve_components(&mut self, table: &[u8]) {
         const TYPE_STRING: u8 = 0x03;
+        const TYPE_FLOAT: u8 = 0x04;
+        const TYPE_FIRST_INT: u8 = 0x10;
+        const TYPE_LAST_INT: u8 = 0x1f;
         const TYPE_INT_BOOLEAN: u8 = 0x12;
         for attribute in self.component_references() {
             let Value::Reference(id) = attribute.value else {
@@ -303,7 +329,13 @@ impl Declared {
                 continue;
             };
             let flag = attribute.resource_id == Some(ENABLED.id);
+            let metadata = attribute.resource_id == Some(METADATA_VALUE);
             match *kind {
+                TYPE_INT_BOOLEAN if metadata => attribute.value = Value::Bool(*data != 0),
+                TYPE_FLOAT if metadata => attribute.value = Value::FloatBits(*data),
+                TYPE_FIRST_INT..=TYPE_LAST_INT if metadata => {
+                    attribute.value = Value::Int(i64::from(*data));
+                }
                 TYPE_INT_BOOLEAN if flag => attribute.value = Value::Bool(*data != 0),
                 TYPE_STRING if !flag => {
                     if let Ok(text) = strings.get(*data) {
@@ -1617,6 +1649,28 @@ pub(super) mod tests {
         assert_eq!(provider("authorities", &text), name);
         let on = [typed(0, 0x12, 1)];
         assert_eq!(provider("enabled", &on), Value::Bool(true));
+        let metadata = |types: &[Vec<u8>]| {
+            let item = E(
+                "meta-data",
+                vec![("name", V::S("n")), ("value", V::R(0x7f01_0000))],
+                vec![],
+            );
+            let application = E("application", vec![], vec![item]);
+            let root = E("manifest", vec![], vec![application]);
+            let mut manifest = parse(&compile(&root, "dev.app")).unwrap();
+            manifest.declared.resolve_components(&table(types));
+            let attributes = &manifest.declared.application_metadata[0];
+            attributes.last().unwrap().value.clone()
+        };
+        for (types, value) in [
+            (typed(0, 0x10, 12_451_000), Value::Int(12_451_000)),
+            (typed(0, 0x12, 1), Value::Bool(true)),
+            (typed(0, 0x04, 7), Value::FloatBits(7)),
+            (typed(0, 0x03, 0), Value::Str("dev.app.x".into())),
+            (typed(0, 0x05, 1), Value::Reference(0x7f01_0000)),
+        ] {
+            assert_eq!(metadata(&[types]), value);
+        }
         let reference = Value::Reference(0x7f01_0000);
         // The wrong type, a string outside the pool and a qualified one.
         for (attribute, types) in [
