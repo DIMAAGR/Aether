@@ -119,6 +119,23 @@ A bateria achou duas quedas, corrigidas por contrato:
 
 Um arrasto que começa em x=1060, na borda dos ajustes, não rola a lista. No meio rola (192745bf). Não foi comparado com o Android de referência.
 
+**Fossify Clock também continua Usable, pela mesma razão.** O alarme dispara na hora e publica a notificação, mas sem som. O roteiro imita o launcher, então falta ver o aviso na Central de Notificações do Mac com o launcher real do app.
+
+| Item | Fossify Clock, SHA-256 43cf9f0ec45f… |
+| --- | --- |
+| 1. Abrir e reabrir | 6672ba4d, 8a2d71dc, ee4fdece |
+| 2. Fluxos e telas | Abas 22b9a4e1, alarme dispara e notifica 59cb863d, temporizador zera e notifica 106b53d4, cronômetro minimizado 1ae2156e, fusos fd9c8897, ajustes ea52e581, exportar ad01ed47, importar em instalação nova b501985a |
+| 3. Clique, rolagem e gestos | 250b34cb, 64a7ad39, ea52e581 |
+| 4. Texto | "Café às 8", 6672ba4d, 59cb863d |
+| 5. Dados preservados | Alarme f024dc2c, tema ee4fdece, idioma 45c54d1b |
+| 6. Idioma, tema, redimensionar e perder o foco | Português 9e724637, escuro 8a9787a2, estreito c2b1ff9a, 1ae2156e |
+| 7. Abertura (ms) | 3283 (3160 a 5353), 5 execuções no build local n38 |
+| 7. Memória em repouso (MiB) | 239 em duas execuções e 448 em três. O relógio redesenha a cada segundo. Causa das duas faixas não investigada |
+| 7. Toque até a imagem, p50 e p95 (ms) | 42,7 e 50,3, 40 trocas de aba, 250b34cb |
+| 8. Saída 0 sem falha fatal | todos os casos depois das correções |
+
+A bateria achou três faltas, corrigidas por contrato: o fechamento com um diálogo animando ([AET-172](172-navegacao-local.md)), o pedido de uma permissão de tela cheia que o app já tinha e a notificação perdida do serviço de alarme ([AET-185](185-notificacoes-macos.md)).
+
 Nestes apps a entrada é medida por [touch_latency.py](evidencias/183/touch_latency.py), do toque na janela à primeira imagem nova, com 40 toques por app.
 
 Os números são prefixos de `activity-` em `target/differential`. O percurso do M07 também passou: 7+8 com visita a Settings e About, 15 na volta e link sem abrir nada fora (f61a2c3f). O p95 inclui a abertura de telas e está longe da meta de latência, que é trabalho à parte.
