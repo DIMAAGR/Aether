@@ -570,6 +570,13 @@ impl Service for SurfaceFlinger<'_> {
                     next_node: &mut self.next_connection,
                 });
             }
+            if let Some(id) = self.offered
+                && let Some(WindowSlot::Ready(manager)) = &mut self.managed
+                && let Some(size) = self.pending.get(&id).and_then(Queue::settled_size)
+                && self.wanted.is_none_or(|wanted| wanted == size)
+            {
+                manager.sized(id, size);
+            }
             // A local window may be removed before the last Binder reference
             // to its SurfaceControl. Wait for the overlay receipt, including
             // removal, before returning the last queue credits.

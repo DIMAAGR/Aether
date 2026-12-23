@@ -128,6 +128,7 @@ pub(in crate::subsystems::android::display) fn counter() -> Process {
         activity_token: Binder::Local(ACTIVITY_TOKEN),
         factor: 0.9,
         layout: display().fullscreen(base, 2).unwrap(),
+        told: None,
     }
 }
 

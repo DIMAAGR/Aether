@@ -35,7 +35,7 @@ mod dialog;
 
 use super::{
     DisplayConfiguration,
-    fullscreen::Fullscreen,
+    fullscreen::{Fullscreen, activity_within},
     input_dispatcher::Connection,
     scene,
     window_authority::{AppWindow, WindowAuthority},
@@ -96,6 +96,8 @@ pub(crate) struct Process {
     pub(crate) activity_token: Binder,
     pub(crate) factor: f32,
     pub(crate) layout: Fullscreen,
+    /// The last size on screen that the activity owner heard of.
+    pub(super) told: Option<[i32; 2]>,
 }
 
 impl Process {
@@ -129,6 +131,7 @@ impl Process {
             activity_token: Binder::Null,
             factor: compat.application_scale,
             layout,
+            told: None,
         })
     }
 }
@@ -492,6 +495,50 @@ impl<'a, A: App> WindowSessions<'a, A> {
             config.seq = seq;
         }
         Ok(())
+    }
+
+    /// The next relayout reports the configuration of an Activity that has
+    /// this size. The windows already have it.
+    pub(super) fn change_size(
+        &mut self,
+        activity: u32,
+        size: [i32; 2],
+        sequence: i32,
+    ) -> io::Result<()> {
+        let process = self
+            .processes
+            .iter_mut()
+            .find(|p| p.activity_token == Binder::Handle(activity))
+            .ok_or(io::ErrorKind::PermissionDenied)?;
+        let layout = &mut process.layout;
+        let display = layout.global.window.bounds;
+        if sequence <= layout.activity.seq || size[0] > display.right || size[1] > display.bottom {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        layout.activity = activity_within(&layout.global, size, sequence)?;
+        Ok(())
+    }
+
+    /// The Activity whose base window is on screen with a size that nobody
+    /// told its owner yet.
+    pub(super) fn sized(&mut self, layer: scene::LayerId, size: [i32; 2]) -> Option<(u32, u32)> {
+        let window = self.windows.iter().find(|w| {
+            w.app.surface == layer && w.shown && w.dialog.is_none() && w.background.is_none()
+        })?;
+        if window.layout?.extent != size {
+            return None;
+        }
+        let owner = (window.uid, window.pid);
+        let process = (self.processes.iter_mut()).find(|p| (p.uid, p.pid) == owner)?;
+        let bounds = process.layout.activity.window.bounds;
+        if process.told.unwrap_or([bounds.right, bounds.bottom]) == size {
+            return None;
+        }
+        process.told = Some(size);
+        match process.activity_token {
+            Binder::Handle(token) => Some((token, owner.1)),
+            _ => None,
+        }
     }
 
     /// Whether the base that just went away belongs to a live process that

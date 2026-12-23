@@ -648,3 +648,15 @@ O botão Editar do Fossify Gallery chama `ACTION_EDIT` sem nomear a Activity. A 
 | App com API 34 ou maior e Activity não exportada | Não é encontrada |
 
 As permissões de leitura e escrita do URI não mudam nada quando o destino é o próprio app. `resolveActivity` e `queryIntentActivities` ainda respondem só ao launcher. Prova: cortar, filtrar e salvar no editor do Gallery criou `foto6_1.jpg`. Código em `package/intent_filter.rs`, com testes das regras de tipo e esquema.
+
+## Tamanho da janela na configuração da Activity (23/12/2026)
+
+Redimensionar a janela mudava o layout, mas o app não recebia a nova `Configuration`. No Fossify Gallery a foto ficava fora do lugar com a janela baixa ou em tela cheia. No Android de referência, a tela da foto é recriada em 1080×1200 e em 1080×880.
+
+- A Activity recebe a configuração do tamanho que ficou 200 ms na tela. O processo continua com a do display.
+- Ela é recriada quando não declara a mudança em `configChanges` e o tamanho cruza um limite dos recursos dela. Se declara, recebe `onConfigurationChanged`. A decisão está no [ADR 100](../docs/decisions/decisoes.md#adr-100--tamanho-da-janela-na-configuração-da-activity), à espera de revisão.
+- Prova no Gallery: foto centralizada em 1080×1200, 1080×900 e 1080×680, em tela cheia e na volta (activity-c95d34271b647521cfe1e6e16167ae67, activity-2b5255df84039433956d5ad7b58f573e).
+- Doze roteiros de janela de 10 apps passaram outra vez, com o conteúdo ajustado e o texto digitado mantido.
+- O teste `a_new_window_size_relaunches_only_past_a_size_the_resources_tell_apart` cobre quem declara, quem não declara e quem não cruza limite.
+
+Limites: só há um display e uma Activity visível por vez. A Activity que volta ao topo com outro tamanho usa o mesmo caminho do idioma, sem prova com janela ainda.

@@ -20,6 +20,7 @@ type LanguageChange = (u64, String, i32, i32);
 struct Recorder {
     transfers: RefCell<Vec<(WindowChange, u64, u64)>>,
     languages: RefCell<Vec<LanguageChange>>,
+    sizes: RefCell<Vec<(u64, [i32; 2], i32)>>,
     reject_change: bool,
     forgotten: RefCell<Vec<(u32, bool)>>,
     fail_code: Option<u32>,
@@ -55,6 +56,17 @@ impl App for Recorder {
         self.languages
             .borrow_mut()
             .push((activity, global.locales.clone(), global.seq, sequence));
+        Ok(())
+    }
+
+    fn change_size(
+        &self,
+        _window: Option<&HeldHandle<'_>>,
+        activity: u64,
+        size: [i32; 2],
+        sequence: i32,
+    ) -> io::Result<()> {
+        self.sizes.borrow_mut().push((activity, size, sequence));
         Ok(())
     }
 
@@ -2906,6 +2918,95 @@ fn a_new_language_relaunches_the_activity_or_reaches_the_one_that_handles_it() {
         assert!(owner.change_language("").is_ok());
         assert_eq!(owner.start.bind.config.locales, "en-US");
         assert_eq!(owner.start.bind.config.screen_layout, before.screen_layout);
+    }
+}
+
+#[test]
+fn a_new_window_size_relaunches_only_past_a_size_the_resources_tell_apart() {
+    // screenSize|orientation, and all that a size can change.
+    let declared = 0x480;
+    // SizeConfigurationBuckets with a layout for 400 dp of height.
+    let tall = [2, 1, 400];
+    for (handled, buckets, size, relaunch) in [
+        (0, None, [1080, 1300], Some(0x500)),
+        (0, Some(&[0][..]), [1080, 1300], None),
+        (0, Some(&tall[..]), [1080, 1300], None),
+        (0, Some(&tall[..]), [1080, 1000], Some(0x580)),
+        // A small screen where there was a normal one always counts.
+        (declared, Some(&tall[..]), [1080, 1000], Some(0x580)),
+        (declared | 0x100, Some(&tall[..]), [1080, 1000], None),
+        (declared, None, [1080, 1000], Some(0xd80)),
+        (declared | 0x900, None, [1080, 1000], None),
+    ] {
+        let recorder = Recorder::default();
+        let mut start = captured_start();
+        let mut global = start.bind.config.clone();
+        global.locales = "en-US".into();
+        let display = crate::android::display::DisplayConfiguration::new(1080, 2400, 420).unwrap();
+        let layout = display.fullscreen(global, 7).unwrap();
+        start.launch.window = layout.window_info();
+        start.launch.config = layout.global.clone();
+        start.launch.override_config = layout.activity;
+        start.launch.info.config_changes = handled;
+        start.bind.config = layout.global.clone();
+        let mut owner = ActivityAuthority::new(&recorder, start);
+        owner.state = State::Resumed;
+        owner.window_drawn = true;
+        owner.thread = Some(THREAD);
+        let node = owner.handoff.node();
+        if let Some(words) = buckets {
+            let mut writer = Writer::default();
+            let mut objects = Vec::new();
+            push_binder(&mut writer, &mut objects, node);
+            writer.i32(1);
+            words.iter().for_each(|word| {
+                writer.i32(*word);
+            });
+            let bytes = writer.bytes;
+            let call = Call {
+                node: CONTROLLER_NODE,
+                code: REPORT_SIZE_CONFIGURATIONS,
+                uid: UID,
+                pid: PID,
+                security_context: b"",
+                parcel: &bytes,
+                objects: &objects,
+            };
+            let mut request = Reader::with_objects(&bytes, &objects);
+            assert!(owner.size_buckets(&call, &mut request).is_ok());
+        }
+        assert!(owner.change_size([1080, 2400]).is_ok());
+        assert!(recorder.sizes.borrow().is_empty());
+        assert!(owner.change_size(size).is_ok());
+        assert_eq!(recorder.sizes.borrow().as_slice(), &[(node, size, 8)]);
+        // The process keeps the display and the Activity has the window.
+        assert_eq!(owner.start.bind.config, layout.global);
+        let activity = owner.start.launch.override_config.clone();
+        let bounds = activity.window.bounds;
+        assert_eq!([bounds.right, bounds.bottom], size);
+        assert_eq!(activity.window.max_bounds, layout.global.window.bounds);
+        assert_eq!(owner.start.launch.window.task_bounds, bounds);
+        let sent = recorder.sent.borrow();
+        let items = transaction::read_schedule(&sent[0].2.bytes).unwrap();
+        match (&items[0], relaunch) {
+            (
+                Item::Relaunch {
+                    changes, config, ..
+                },
+                Some(expected),
+            ) => {
+                assert_eq!((*changes, &**config), (expected, &activity));
+            }
+            (Item::ActivityConfiguration { config, .. }, None) => assert_eq!(**config, activity),
+            (other, _) => panic!("{size:?} {handled:#x}: {other:?}"),
+        }
+        assert_eq!(owner.window_drawn, relaunch.is_none());
+        drop(sent);
+        assert!(owner.change_size([1080, 2400]).is_ok());
+        let mut back = owner.start.launch.override_config.clone();
+        back.seq = 7;
+        assert_eq!(back.window.bounds, layout.global.window.bounds);
+        assert_eq!(back.screen_layout, layout.global.screen_layout);
     }
 }
 

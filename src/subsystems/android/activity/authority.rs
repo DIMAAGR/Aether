@@ -59,6 +59,8 @@ pub(crate) const ACTIVITY_TOKEN: u64 = 4;
 pub(crate) const WINDOW_DRAWN: u32 = u32::from_be_bytes(*b"_AWD");
 /// The base window of the Activity is on screen and can be covered.
 pub(crate) const WINDOW_PRESENTED: u32 = u32::from_be_bytes(*b"_AWO");
+/// The compositor shows the window with another size.
+pub(crate) const WINDOW_SIZED: u32 = u32::from_be_bytes(*b"_AWS");
 const ASSIST_TOKEN: u64 = 5;
 const SHAREABLE_TOKEN: u64 = 6;
 const CALLER_INFO_TOKEN: u64 = 7;
@@ -88,6 +90,7 @@ mod provider;
 mod senders;
 mod services;
 mod shared_files;
+mod sizes;
 mod storage;
 mod storage_stats;
 mod ui_mode;
@@ -189,6 +192,16 @@ pub(crate) trait App {
     ) -> io::Result<()> {
         Err(io::ErrorKind::Unsupported.into())
     }
+    /// The size of the Activity the window reports from now on.
+    fn change_size(
+        &self,
+        _window: Option<&HeldHandle<'_>>,
+        _activity: u64,
+        _size: [i32; 2],
+        _sequence: i32,
+    ) -> io::Result<()> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
     /// Call it without waiting.
     fn send(&self, handle: u32, code: u32, parcel: Parcel) -> io::Result<()>;
     /// Call it and wait, answering only what `expected` knows.
@@ -257,6 +270,23 @@ impl App for HostService {
             CHANGE_LANGUAGE,
             &Parcel::new(request.bytes, objects),
         )
+    }
+
+    fn change_size(
+        &self,
+        window: Option<&HeldHandle<'_>>,
+        activity: u64,
+        [width, height]: [i32; 2],
+        sequence: i32,
+    ) -> io::Result<()> {
+        use crate::android::display::window_manager::{CHANGE_SIZE, OFFER_DESCRIPTOR};
+        let window = window.ok_or(io::ErrorKind::NotConnected)?;
+        let mut request = Writer::default();
+        let mut objects = Vec::new();
+        request.interface(OFFER_DESCRIPTOR);
+        push_binder(&mut request, &mut objects, activity);
+        request.i32(width).i32(height).i32(sequence);
+        self.call_void(window, CHANGE_SIZE, &Parcel::new(request.bytes, objects))
     }
 
     fn watch(&self, handle: u32) -> io::Result<()> {
@@ -734,6 +764,7 @@ pub(crate) struct ActivityAuthority<'a, A: App> {
     picker: Option<(Token, Vec<String>)>,
     /// The app chose a language that its configuration does not have yet.
     language_due: bool,
+    sizes: sizes::Sizes,
     requests: grants::Requests,
     documents: Documents,
     cursors: cursor::Cursors,
@@ -851,6 +882,7 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
             start,
             picker: None,
             language_due: false,
+            sizes: sizes::Sizes::default(),
             requests: Default::default(),
             state: State::Starting,
             thread: None,
@@ -1715,7 +1747,7 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
         self.apply_language();
         let retry = self.advance_requests();
         let mut deadline = self.drain.as_ref().and_then(|drain| drain.deadline);
-        if let Some(retry) = retry {
+        for retry in [retry, self.apply_size()].into_iter().flatten() {
             deadline = Some(deadline.map_or(retry, |limit| limit.min(retry)));
         }
         if let Some(facades) = &mut self.facades
@@ -1976,6 +2008,12 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
             }
             return;
         }
+        if call.node == self.handoff.node() && call.code == WINDOW_SIZED {
+            if !self.window_sized(call) {
+                eprintln!("activity-authority: rejected window size notification");
+            }
+            return;
+        }
         if call.node == self.handoff.node() && matches!(call.code, WINDOW_DRAWN | WINDOW_PRESENTED)
         {
             if call.uid == 1000
@@ -2025,7 +2063,8 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
             && request.interface(CLIENT_CONTROLLER).is_ok()
             && match call.code {
                 ACTIVITY_IDLE => self.activity(&mut request).is_ok(),
-                REPORT_SIZE_CONFIGURATIONS | ACTIVITY_LOCAL_RELAUNCH | ACTIVITY_RELAUNCHED => {
+                REPORT_SIZE_CONFIGURATIONS => self.size_buckets(call, &mut request).is_ok(),
+                ACTIVITY_LOCAL_RELAUNCH | ACTIVITY_RELAUNCHED => {
                     self.live_activity(call, &mut request).is_ok()
                 }
                 ACTIVITY_STOPPED => self.stopped(call, &mut request),

@@ -233,6 +233,11 @@ impl Queue {
             && !self.closing
     }
 
+    /// The size on screen, when no other one is on its way.
+    pub(super) fn settled_size(&self) -> Option<[i32; 2]> {
+        (self.presented_base() && self.requested.is_none()).then_some(self.displayed)
+    }
+
     pub(super) fn can_switch(&self) -> bool {
         self.presented_base()
             && self.filled == 0

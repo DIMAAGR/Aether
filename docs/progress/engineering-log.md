@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-23 · [AET-172](../../tasks/172-navegacao-local.md) · Resizing the window reaches the app as configuration.** The Activity now gets the size of the Mac window the way a floating task does on Android 15. It is told through `onConfigurationChanged`, or recreated when it does not handle the change and the size crosses a limit its resources use. In Fossify Gallery the photo stays centered in a short window and in full screen. The [decision](../decisions/decisoes.md#adr-100--tamanho-da-janela-na-configuração-da-activity) awaits review.
+
+Twelve window scripts from 10 apps passed again. The 428 activity and display tests pass and Clippy is clean. The full suite has not run on this change yet.
+
 **2026-12-23 · [AET-194](../../tasks/194-renderizador-original.md) · Apps draw with the original GPU renderer.** The visual worker no longer turns off hardware rendering, so HWUI runs on ANGLE and Metal as it does on a phone. Animated GIFs, `Config.HARDWARE` bitmaps, blur, elevation shadows and the text magnifier now work. The Render Probe gives the same 18 results on Android 15 and on Aether. On CalcYou, touch to image went from p50 18.5 and 19.5 ms to 12.0 and 13.7 ms, and p95 from 65.9 and 53.5 ms to 37.9 and 37.7 ms. First frame stayed in the same range (3494 ms), and idle memory grew by about 22 MiB.
 
 Repeating 57 approved scripts from 11 apps found two regressions, both fixed: resizing a window closed the session, and a covered screen kept a focus highlight.

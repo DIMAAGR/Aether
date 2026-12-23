@@ -23,8 +23,8 @@ impl Fullscreen {
     pub(crate) fn window_info(&self) -> ActivityWindowInfo {
         ActivityWindowInfo {
             embedded: false,
-            task_bounds: self.global.window.bounds,
-            task_fragment_bounds: self.global.window.bounds,
+            task_bounds: self.activity.window.bounds,
+            task_fragment_bounds: self.activity.window.bounds,
         }
     }
 }
@@ -51,6 +51,33 @@ fn screen_layout(current: i32, short: i32, long: i32) -> i32 {
         layout |= COMPAT_NEEDED;
     }
     layout
+}
+
+/// The configuration of an Activity whose window takes only `size` of the
+/// display, as `TaskFragment.computeConfigResourceOverrides` derives it for a
+/// floating task. The process keeps the one of the display.
+pub(crate) fn activity_within(
+    global: &Configuration,
+    size: [i32; 2],
+    seq: i32,
+) -> io::Result<Configuration> {
+    const SIZE: i32 = 0x0f;
+    const LONG: i32 = 0x30;
+    const NOT_LONG: i32 = 0x10;
+    let [width, height] = size.map(|side| u32::try_from(side).unwrap_or(0));
+    let density = u32::try_from(global.density_dpi).unwrap_or(0);
+    let window = DisplayConfiguration::new(width, height, density)?;
+    let mut activity = window.fullscreen(global.clone(), seq)?.activity;
+    activity.window.max_bounds = global.window.bounds;
+    // reduceScreenLayout: a window is never larger or longer than its display.
+    let (own, all) = (activity.screen_layout, global.screen_layout);
+    activity.screen_layout = (own & !(SIZE | LONG)) | (own & SIZE).min(all & SIZE);
+    activity.screen_layout |= if all & LONG == NOT_LONG {
+        NOT_LONG
+    } else {
+        own & LONG
+    };
+    Ok(activity)
 }
 
 impl DisplayConfiguration {

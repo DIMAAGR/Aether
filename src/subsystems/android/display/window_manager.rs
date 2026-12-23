@@ -34,6 +34,8 @@ pub(crate) const REPLACE_ACTIVITY: u32 = u32::from_be_bytes(*b"_AWR");
 pub(crate) const PUSH_ACTIVITY: u32 = u32::from_be_bytes(*b"_AWP");
 pub(crate) const POP_ACTIVITY: u32 = u32::from_be_bytes(*b"_AWB");
 pub(crate) const CHANGE_LANGUAGE: u32 = u32::from_be_bytes(*b"_AWL");
+/// The size of the window reached the configuration of its Activity.
+pub(crate) const CHANGE_SIZE: u32 = u32::from_be_bytes(*b"_AWC");
 pub(crate) const OFFER_DESCRIPTOR: &str = "aether.private.WindowOffer";
 
 /// Called once by the authorized activity endpoint before attachment.
@@ -305,6 +307,25 @@ impl<'a, A: App> WindowManager<'a, A> {
         }
     }
 
+    /// Tell the activity owner which size of its window is on screen, once.
+    pub(super) fn sized(&mut self, layer: super::scene::LayerId, size: [i32; 2]) {
+        let Some((token, pid)) = self.windows.sized(layer, size) else {
+            return;
+        };
+        let bytes = [
+            pid.to_le_bytes(),
+            size[0].to_le_bytes(),
+            size[1].to_le_bytes(),
+        ];
+        if let Err(error) = self.app.send(
+            token,
+            crate::android::activity::authority::WINDOW_SIZED,
+            Parcel::new(bytes.concat(), Vec::new()),
+        ) {
+            eprintln!("window-manager: size notice failed: {error}");
+        }
+    }
+
     pub(super) fn reveal_waiting(&mut self, compositor: &mut Compositor<'_, '_>) -> bool {
         self.windows.reveal_waiting(compositor)
     }
@@ -317,7 +338,7 @@ impl<'a, A: App> WindowManager<'a, A> {
         let mut request = Reader::with_objects(call.parcel, call.objects);
         if matches!(
             call.code,
-            REPLACE_ACTIVITY | PUSH_ACTIVITY | POP_ACTIVITY | CHANGE_LANGUAGE
+            REPLACE_ACTIVITY | PUSH_ACTIVITY | POP_ACTIVITY | CHANGE_LANGUAGE | CHANGE_SIZE
         ) {
             let denied = || Refusal::Exception(EX_SECURITY, "invalid activity transfer".into());
             if call.node != self.root
@@ -330,6 +351,19 @@ impl<'a, A: App> WindowManager<'a, A> {
             request.interface(OFFER_DESCRIPTOR).map_err(|_| denied())?;
             let first = request.position();
             let previous = request.handle().map_err(malformed)?;
+            if call.code == CHANGE_SIZE {
+                let [width, height, sequence] = [(); 3].map(|()| request.i32());
+                let size = [width.map_err(malformed)?, height.map_err(malformed)?];
+                let sequence = sequence.map_err(malformed)?;
+                finish(&request)?;
+                if call.objects != [first] {
+                    return Err(denied());
+                }
+                self.windows
+                    .change_size(previous, size, sequence)
+                    .map_err(|_| denied())?;
+                return Ok(Parcel::new(0i32.to_le_bytes().to_vec(), Vec::new()));
+            }
             if call.code == CHANGE_LANGUAGE {
                 let locales = request.string().map_err(malformed)?;
                 let [direction, global, activity] = [(); 3].map(|()| request.i32());
@@ -535,6 +569,7 @@ impl<'a, A: App> WindowManager<'a, A> {
                     | PUSH_ACTIVITY
                     | POP_ACTIVITY
                     | CHANGE_LANGUAGE
+                    | CHANGE_SIZE
                     | GET_CURRENT_ANIMATOR_SCALE
                     | SET_IN_TOUCH_MODE
                     | IS_IN_TOUCH_MODE

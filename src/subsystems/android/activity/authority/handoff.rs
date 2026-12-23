@@ -178,7 +178,7 @@ fn class(launch: &LaunchActivity) -> Option<&str> {
     launch.info.target_activity.as_deref().or(alias)
 }
 
-fn denied() -> Refusal {
+pub(super) fn denied() -> Refusal {
     Refusal::Exception(EX_SECURITY, "invalid Activity handoff".into())
 }
 

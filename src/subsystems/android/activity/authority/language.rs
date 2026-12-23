@@ -5,6 +5,7 @@
 //! wait until they return.
 use super::*;
 use crate::android::activity::configuration::{LAYOUT_DIRECTION, locale_overlay};
+use crate::android::display::activity_within;
 
 const CONFIG_LOCALE: i32 = 0x4;
 const CONFIG_LAYOUT_DIRECTION: i32 = 0x2000;
@@ -158,6 +159,11 @@ impl<A: App> ActivityAuthority<'_, A> {
             config: Box::new(global),
             device_id: self.start.launch.device_id,
         }])?;
+        self.deliver_configuration(sequence)
+    }
+
+    /// Bring the visible Activity to its configuration.
+    pub(super) fn deliver_configuration(&mut self, sequence: i32) -> Result<(), Refusal> {
         let Some(item) = self.reconfigure(sequence) else {
             return Ok(());
         };
@@ -185,16 +191,30 @@ impl<A: App> ActivityAuthority<'_, A> {
         let token = self.token();
         let global = &self.start.bind.config;
         let launch = &mut self.start.launch;
-        if launch.config.locales == global.locales {
+        let old = &launch.override_config;
+        let mut new = old.clone();
+        if launch.config.locales != global.locales {
+            new.locales.clone_from(&global.locales);
+            new.screen_layout =
+                (new.screen_layout & !LAYOUT_DIRECTION) | (global.screen_layout & LAYOUT_DIRECTION);
+        }
+        if let Some(size) = self.sizes.current {
+            match activity_within(global, size, old.seq) {
+                Ok(sized) => new = sized,
+                Err(error) => eprintln!("activity-authority: size {size:?}: {error}"),
+            }
+        }
+        if *old == new && launch.config == *global {
             return None;
         }
-        let changes = changes(&launch.config.locales, &global.locales);
+        let changes = changes(&old.locales, &new.locales)
+            | self.sizes.changes(self.handoff.node(), old, &new);
+        new.seq = sequence;
         launch.config = global.clone();
-        let activity = &mut launch.override_config;
-        activity.locales.clone_from(&global.locales);
-        activity.screen_layout = (activity.screen_layout & !LAYOUT_DIRECTION)
-            | (global.screen_layout & LAYOUT_DIRECTION);
-        activity.seq = sequence;
+        launch.window.task_bounds = new.window.bounds;
+        launch.window.task_fragment_bounds = new.window.bounds;
+        launch.override_config = new;
+        let activity = &launch.override_config;
         let config = Box::new(activity.clone());
         let window = launch.window.clone();
         Some(if changes & !launch.info.config_changes == 0 {

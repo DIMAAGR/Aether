@@ -1052,7 +1052,7 @@ Após M06 e antes de M07, concluir AET-119 junto com AET-125 e AET-130. Permanec
 
 **Escopo da revisão do ADR 053.** Preservar o orçamento cumulativo da HOME e a recusa de alocações acima de 16 MiB. Para o produtor visual autorizado, manter 64 MiB simultâneos com contabilidade de páginas de 16 KiB. Cada alocação transfere uma referência privada pelo transporte do runtime. A tabela de descritores do Android não recebe esse direito. Descritores, mapeamentos, fila, cache e última apresentação conservam a referência. Somente EOF no lado do alocador devolve crédito em uma aquisição posterior. Sem thread adicional. Um pedido de descarte do cliente exige token Binder e produtor da camada admitida. Ele remove apenas a referência do cache. Não comprova liberação física.
 
-**Revisão.** [Prova e limites](../../tasks/evidencias/118/resize.md). Reavaliar quando houver displays dinâmicos, múltiplas Activities por processo, importação por GPU ou configuração de recursos por tarefa. Não estender a autorização a APKs externos pelo UID.
+**Revisão.** O [ADR 100](#adr-100--tamanho-da-janela-na-configuração-da-activity) entrega o tamanho novo como configuração da Activity e pode recriá-la. [Prova e limites](../../tasks/evidencias/118/resize.md). Reavaliar quando houver displays dinâmicos, múltiplas Activities por processo, importação por GPU ou configuração de recursos por tarefa. Não estender a autorização a APKs externos pelo UID.
 
 ## ADR 075 — Implementação integral e validação por lote
 
@@ -1497,3 +1497,27 @@ Consequências: uma futura exportação do container precisa excluir o registro 
 **Consequências.** O toque chega à tela mais cedo. A abertura fica de 150 a 260 ms mais lenta e o repouso ganha cerca de 25 MiB. Todo app visual passa a ter um processo ANGLE, e a falha dele vira perda de contexto EGL.
 
 **Revisão.** Rever se a regressão dos apps aprovados mostrar perda, ou quando houver buffer compartilhado entre a ANGLE e o compositor, que dispensa a cópia de cada quadro.
+
+## ADR 100 — Tamanho da janela na configuração da Activity
+
+**Estado: proposta em 23/12/2026, aguarda revisão do mantenedor.** Origem na [AET-172](../../tasks/172-navegacao-local.md). Revisa o [ADR 074](#adr-074--redimensionamento-da-janela-e-cota-gráfica-por-concessão), que preservava a Activity em todo redimensionamento.
+
+**Necessidade.** O app só recebia o novo layout. Quem escolhe recursos ou carrega imagens em `onConfigurationChanged` ou `onCreate` continuava com o tamanho antigo. No Fossify Gallery, a foto saía do lugar com a janela baixa ou em tela cheia. No Android de referência, a mesma tela é recriada quando o tamanho muda.
+
+**Decisão proposta.** Tratar a janela do Mac como uma tarefa flutuante do Android 15 r1:
+
+- Quando o quadro com o novo tamanho está na tela e fica 200 ms sem mudar, o compositor avisa o dono da Activity.
+- A Activity recebe a configuração daquele tamanho. O processo e o display continuam com a do display inteiro.
+- As mudanças passam pelos limites que a própria Activity informa em `reportSizeConfigurations`, como em `SizeConfigurationBuckets.filterDiff`.
+- Se o que sobra está em `configChanges`, a Activity recebe `onConfigurationChanged`. Se não, é recriada com o estado salvo.
+- A Activity que volta ao topo recebe o tamanho atual antes de continuar.
+
+| Alternativa | Motivo |
+| --- | --- |
+| Mudar o display inteiro | Afetaria processo, diálogos e outras janelas, e não é o que uma janela flutuante faz |
+| Nunca recriar, só avisar | Recursos por tamanho continuariam errados em quem não declara a mudança |
+| Avisar a cada passo do arrasto | Recriaria a tela várias vezes por gesto |
+
+**Consequências.** Redimensionar pode recriar a tela, e o app precisa salvar o estado, como no Android. A espera soma 200 ms depois do último tamanho.
+
+**Revisão.** Rever com mais de um display, com várias tarefas visíveis ou se a espera atrapalhar o uso.

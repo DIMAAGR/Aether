@@ -3,6 +3,7 @@
 mod compatibility;
 pub(crate) mod display_manager;
 mod fullscreen;
+pub(crate) use fullscreen::activity_within;
 mod input_dispatcher;
 mod input_message;
 
