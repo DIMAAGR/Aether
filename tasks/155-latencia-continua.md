@@ -31,7 +31,7 @@ Os mesmos da AET-152: antes e depois de cada candidato, mesmo APK, artefatos e p
 ## Subtarefas
 
 - [ ] Autorização do mantenedor para iniciar.
-- [ ] I2 de digitação.
+- [ ] I2 de digitação. Linha de base de 23/12/2026, com rolagem e arraste, na [AET-142](142-janelas.md#do-evento-à-tela--23122026).
 - [ ] I4.
 - [ ] Fixture de interação contínua.
 - [ ] Decomposição e escolha do lote (C3, C4, C5, C6, C12 conforme a evidência).

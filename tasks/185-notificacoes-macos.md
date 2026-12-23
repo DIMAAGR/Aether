@@ -55,7 +55,7 @@ Um app que avisa algo ao usuário precisa aparecer na Central de Notificações 
 - [ ] Nome e ícone do app Android no banner do macOS.
 - [ ] Permitir e negar pelo macOS refletem no app e no Aether Settings.
 - [ ] Controles negativos cobertos por testes. Em 22/12/2026 há teste para outro pacote e usuário, `Notification` cortada em qualquer ponto, texto longo ou com controle e resposta depois de cancelada ou com auto-cancelamento. Faltam negar pelo macOS e encerrar com notificação contínua, que passam pelo launcher.
-- [ ] Testes, `cargo fmt` e Clippy limpos.
+- [x] Testes, `cargo fmt` e Clippy limpos. Repetidos em 23/12/2026.
 
 ## Resultados
 

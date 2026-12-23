@@ -18,7 +18,7 @@ Valem para o agente principal e os subagentes, também depois de compactação. 
 
 **Último ponto.** Catorze de 14 em Perfect. Tabelas na [AET-154](../../tasks/154-catalogo-de-compatibilidade.md#selos-no-quickcore).
 
-**Para retomar.** AET-043, 062, 070, 118 e 172 com os critérios demonstrados em 23/12. Continuam abertas: AET-142 (composição, escala 2× e redução do p95), AET-137 (clique físico), AET-149 (matriz da AET-148), AET-182, 185 e 192 (toque e permissão com o launcher real). Depois, a M00 e a regressão integral. O aviso do alarme na Central de Notificações, com o launcher real do Fossify Clock, espera o mantenedor permitir as notificações.
+**Para retomar.** AET-043, 062, 070, 118 e 172 com os critérios demonstrados em 23/12. Continuam abertas: AET-142 (só a escala 2×), AET-137 (clique físico), AET-149 (matriz da AET-148), AET-185 e 192 (toque e permissão com o launcher real). Depois, a M00 e a regressão integral. O aviso do alarme na Central de Notificações, com o launcher real do Fossify Clock, espera o mantenedor permitir as notificações.
 
 **Decisões do mantenedor (23/12/2026).** Som dos relógios (M08), impressão em Calendar e Notes (M16) e prévia do Markor (M16) ficam anotados e não impedem o Perfect do M07. A M00 e a regressão integral estão aprovadas para o encerramento do M07. Cada commit vai para o GitHub. Depois do M07 vem o M07.5, a campanha Google ([AET-187](../../tasks/187-ecossistema-google.md)). Publicar o site e apagar `target/ab` e `target/lab062.Q8ZGPL` esperam autorização.
 

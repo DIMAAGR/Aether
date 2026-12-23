@@ -56,7 +56,7 @@ Em 22/12/2026 o mantenedor informou que tem só a conta gratuita e que o instala
 
 ## Critérios de conclusão
 
-- [ ] Pacote local instala a CLI, o instalador e as configurações com assinaturas válidas.
+- [ ] Pacote local instala a CLI, o instalador e as configurações com assinaturas válidas. O Aether Settings abre fora do checkout.
 - [x] CLI com Hardened Runtime abre um app Android, e o resultado sem a permissão está registrado.
 - [ ] Runtime abre um app fora do checkout.
 - [ ] Origem e licença de cada artefato distribuído registradas.

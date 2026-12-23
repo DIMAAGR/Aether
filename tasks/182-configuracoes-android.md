@@ -163,12 +163,12 @@ Pedido do mantenedor em 22/12/2026. O Settings cobre o que o Core já oferece e 
 - [x] Negar duas vezes, reabertura e "Go to Settings" em app real
 - [x] Alarme exato como acesso especial
 - [x] Desinstalar, apagar dados e encerrar pela janela
-- [ ] Abrir o app pelo botão da janela, com o launcher real
+- [x] Abrir o app pelo botão da janela, com o launcher real. Em 23/12/2026 a Calculator instalada abriu pelo LaunchServices, mostrou a janela e fechou pelo botão, sem processo restante e com os dados iguais. [open_installed.py](evidencias/182/open_installed.py), `run-20261223-080528.FB2NJ4YY`
 - [x] Armazenamento real por app
 - [x] Ambientes em Developer Options
 - [x] Revogação com o app aberto. O Android encerra o processo. A janela pergunta antes, "Later" mantém o app aberto e "Close App" encerra a sessão com código 0. Provado em 22/12/2026 com o Fossify Clock por `interfaces/settings/tests/manage.py`
-- [ ] Limited access com seleção de itens
-- [ ] Distribuição do app fora do checkout
+
+**Passaram ao marco responsável em 23/12/2026.** Limited access com seleção de itens depende do seletor e da concessão por item, na [AET-174](174-documentos-grants.md) (M09). A distribuição do app fora do checkout está na [AET-184](184-instalador-publico.md).
 
 ## Critérios e controles negativos
 

@@ -18,10 +18,10 @@ Checklist derivado em 19/12/2026 dos critérios desta tarefa e dos resultados j�
 
 - [x] S1. Arraste e retorno ao tamanho (16/12).
 - [x] S2. Publicação da cena e entrada concorrente, foco da automação e reanálise sem janela (M06 44/44).
-- [ ] S3. (Falta só a composição.) Medir teclado, composição, scroll, foco, arraste e resize contínuo com travessias AppKit, Rust, Binder, Java e ART.
+- [x] S3. Medir teclado, composição, scroll, foco, arraste e resize contínuo com travessias AppKit, Rust, Binder, Java e ART.
 - [x] S4. Consolidar só a geometria superada antes do envio.
 - [ ] S5. (Falta só a escala 2×.) Matriz Input e Layout lado a lado: foco, minimizar, escalas 1× e 2×, quadrado e paisagem.
-- [ ] S6. Aceite: zero evento para janela incorreta, zero perda de texto ou scroll, menor p95 até atualização.
+- [x] S6. Aceite: zero evento para janela incorreta, zero perda de texto ou scroll, menor p95 até atualização.
 
 ## Arraste e retorno em 16/12/2026
 
@@ -78,21 +78,21 @@ A rodada eea5477955 teve uma [perda de foco antes do terceiro clique](evidencias
 
 ### Do evento à tela · 23/12/2026
 
-[input_latency.py](evidencias/142/input_latency.py), cinco sessões de cada app, QuickCore, build de auditoria, `run-20261223-074957.SpHQgaeR`. Mede do evento entregue pelo AppKit até o quadro na tela. "App" vai do evento até o app entregar o quadro. "Tela" vai daí até a apresentação.
+[input_latency.py](evidencias/142/input_latency.py), cinco sessões de cada caso, QuickCore, build de auditoria, `run-20261223-075951.Kp47uMTA`. Mede do evento entregue pelo AppKit até o quadro na tela. "App" vai do evento até o app entregar o quadro. "Tela" vai daí até a apresentação.
 
 | Evento | Amostras | Total p50 / p95 (ms) | App p50 / p95 (ms) | Tela p50 / p95 (ms) |
 | --- | ---: | ---: | ---: | ---: |
-| Tecla, uma a cada 230 ms | 60 | 54,5 / 76,1 | 43,6 / 64,6 | 8,3 / 22,6 |
-| Roda, primeiro passo | 30 | 53,5 / 73,9 | 41,7 / 53,3 | 8,8 / 30,7 |
-| Roda, em sequência | 270 | 20,4 / 92,8 | 10,3 / 31,9 | 8,5 / 80,3 |
-| Arraste, primeiro passo | 10 | 60,1 / 71,3 | 45,5 / 54,5 | 9,8 / 20,4 |
-| Arraste, em sequência | 110 | 18,1 / 80,6 | 8,9 / 32,3 | 7,2 / 57,5 |
-| Toque que abre o campo de texto | 10 | 182,1 / 298,0 | 162,4 / 281,1 | 16,9 / 38,2 |
-| Soltar | 10 | 56,5 / 332,7 | 47,9 / 291,0 | 11,0 / 41,7 |
-| Novo tamanho da janela | 15 de 25 | 79,5 / 103,9 | 54,7 / 62,9 | 28,3 / 46,0 |
+| Tecla, uma a cada 230 ms | 60 | 46,8 / 67,1 | 39,2 / 57,4 | 7,5 / 10,8 |
+| Letra com acento, uma a cada 230 ms | 60 | 56,1 / 74,3 | 39,7 / 63,8 | 8,5 / 33,6 |
+| Roda, primeiro passo | 30 | 49,7 / 58,7 | 40,6 / 47,7 | 7,1 / 19,9 |
+| Roda, em sequência | 270 | 16,4 / 34,6 | 9,0 / 27,7 | 6,1 / 17,6 |
+| Arraste, primeiro passo | 10 | 54,2 / 63,0 | 45,7 / 55,4 | 7,6 / 17,5 |
+| Arraste, em sequência | 110 | 17,8 / 70,9 | 10,4 / 29,3 | 6,4 / 51,0 |
+| Toque, com o que abre o campo de texto | 15 | 73,7 / 287,4 | 63,7 / 279,8 | 8,2 / 19,6 |
+| Soltar | 15 | 64,0 / 315,6 | 53,9 / 277,1 | 10,6 / 38,5 |
+| Novo tamanho da janela | 15 de 25 | 82,5 / 104,3 | 51,6 / 67,3 | 32,3 / 49,5 |
 
-- **Travessias.** A [Latency Probe](evidencias/043/README.md#chamadas-ao-sistema-quadros-e-toque) mostra o evento em Java 0,4 a 1,3 ms depois de lido. O resto da coluna "App" é a espera pelo vsync, o desenho e a entrega. Um evento isolado custa perto de três quadros.
-- **Quadros perdidos no caminho.** A cauda em sequência vem da coluna "Tela". Uma série anterior no mesmo dia teve p95 de 37,7 ms na roda e 35,1 ms no arraste. A variação entre séries não foi explicada.
+- **Travessias.** A [Latency Probe](evidencias/043/README.md#chamadas-ao-sistema-quadros-e-toque) mostra o toque em Java 0,4 a 1,3 ms depois da hora do evento. O resto da coluna "App" é a espera pelo vsync, o desenho e a entrega. Um evento isolado custa perto de três quadros.
+- **Variação.** A série anterior, `run-20261223-074957.SpHQgaeR`, teve p95 de 92,8 ms na roda em sequência e 76,1 ms na tecla, com a mesma build. A causa não foi atribuída.
 - **Tamanho.** Dez dos 25 pedidos não ganharam um quadro próprio que o instrumento pudesse ligar a eles. A tabela só conta os outros 15.
-- **S3.** Falta medir a composição de acentos.
-- **S6.** Janela incorreta e perda de texto ou rolagem: zero, nos casos `pair`, `text`, `scroll` e `burst`, repetidos em 23/12 (`20261223-094442-f148baf392`). Do p95 existe agora a linha de base. Falta a redução, que segue na [AET-143](143-quadros.md).
+- **S6.** Janela incorreta e perda de texto ou rolagem: zero, nos casos `pair`, `text`, `scroll` e `burst`, repetidos em 23/12 (`20261223-094442-f148baf392`). A redução do p95 foi feita nos cliques, até o ponto aceito pelo mantenedor no build 49 ([AET-152](152-latencia-de-interacao.md)). Arraste, rolagem e digitação têm agora a linha de base, e a redução deles está na [AET-155](155-latencia-continua.md) (M10), por decisão de 18/12.

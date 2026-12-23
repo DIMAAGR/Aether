@@ -13,6 +13,7 @@
 - [ ] Abrir, editar e reabrir um documento de teste. Conferir bytes no destino e verificar persistência apenas quando concedida. Comparar cancelamento com o Android de referência.
 - [ ] Recusar escrita com acesso de leitura, outro pacote, outro usuário e acesso após revogação. Garantir que um documento autorizado não habilite o diretório inteiro.
 - [ ] Medir descritores e cópias por abertura e o saldo após fechar o último leitor. Registrar o custo de atualização atômica quando houver escrita.
+- [ ] Limited access em Photos and Videos: escolher itens, `READ_MEDIA_VISUAL_USER_SELECTED` com só esses itens visíveis no MediaStore, mudar a seleção no [Aether Settings](182-configuracoes-android.md) e pela CLI, e negar o que ficou fora.
 
 ## Evidência para aceite
 

@@ -391,7 +391,7 @@ Direção aprovada no [ADR 017](../docs/decisions/decisoes.md#adr-017--cinco-pil
 | Tarefa | Entrega | Estado | Dependências |
 | --- | --- | --- | --- |
 | AET-172 | [Navegação local e ciclo da sessão](172-navegacao-local.md) | Critérios demonstrados, espera a M00 do marco | AET-169 por operação, conforme [decomposição](../docs/roadmap/decomposicao-169.md) |
-| AET-182 | [Aplicativo de configurações dos apps Android no macOS](182-configuracoes-android.md) | Em andamento · M07. Janela, registro, CLI e aplicação na abertura entregues. Aviso de permitir ou negar pendente | AET-172 |
+| AET-182 | [Aplicativo de configurações dos apps Android no macOS](182-configuracoes-android.md) | Critérios demonstrados, espera a M00 do marco | AET-172 |
 | AET-173 | [Reprodução e foco de áudio](173-reproducao-audio.md) | Planejada · M08 | AET-169 por operação, conforme [decomposição](../docs/roadmap/decomposicao-169.md) |
 | AET-174 | [Provedores de documentos e concessões de URI](174-documentos-grants.md) | Planejada · M09 | AET-169 por operação, conforme [decomposição](../docs/roadmap/decomposicao-169.md) |
 | AET-175 | [Edição local e área de transferência](175-edicao-local.md) | Planejada · M10 | AET-169 por operação, conforme [decomposição](../docs/roadmap/decomposicao-169.md) |

@@ -29,8 +29,10 @@ cli = Path(sys.argv[1]).resolve()
 sessions = int(sys.argv[2]) if sys.argv[2:] else 3
 PROBES = root / "essentials/probes/visual/ref-m05-close4"
 letters = [step for c in "abcdefghijkl" for step in (f"type {c}", "wait 230")]
+accents = [step for c in "áéíóúâêôãõàç" for step in (f"type {c}", "wait 230")]
 CASES = {
     "input": ["wait 2500", "tap 540 1290", "wait 1300", *letters, "wait 600"],
+    "accents": ["wait 2500", "tap 540 1290", "wait 1300", *accents, "wait 600"],
     "layout": ["wait 2500", *["wheel 540 1500 -300", "wait 900", "wheel 540 1500 300", "wait 900"] * 3,
                "press 540 1700", "wait 200", "move 540 900", "wait 200", "move 540 1700", "wait 200", "release", "wait 900",
                *[step for h in (2000, 1500, 1100, 1900, 2390) for step in (f"stretch 1080 {h}", "wait 900")]],
@@ -54,10 +56,12 @@ def offset():
 
 
 def session(user, app, turn):
+    """One case in one session. The accents go to the text field of Input too, as an accent and its letter."""
+    probe = "input" if app == "accents" else app
     script = out / f"{app}.script"
     script.write_text("\n".join([*CASES[app], "close"]) + "\n")
     before = offset()
-    done = subprocess.run([cli, "run", f"dev.aether.probes.{app}", "--regime", "quickcore", "-l", "--hold", "60"], cwd=root,
+    done = subprocess.run([cli, "run", f"dev.aether.probes.{probe}", "--regime", "quickcore", "-l", "--hold", "60"], cwd=root,
                           env=user.env | {"AETHER_APP_SCRIPT": str(script)}, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=200)
     after = offset()
     text = done.stdout + done.stderr
@@ -82,7 +86,7 @@ def session(user, app, turn):
         found = re.match(r"input=(\w+) time=([\d.]+)", line)
         if not found:
             continue
-        kind, at = found[1], float(found[2])
+        kind, at = "accent" if app == "accents" and found[1] == "key" else found[1], float(found[2])
         first = at - last.get(kind, 0) > .15
         last[kind] = at
         answer = min((frame for frame in shown if frame[0] > at), default=None)
@@ -102,7 +106,7 @@ def at(values, share):
 
 rows = []
 with campaign.home(out) as user, window(10, 1800):
-    for app in CASES:
+    for app in ("input", "layout"):
         user("install", "--yes", PROBES / f"{app}.apk")
     for turn in range(sessions):
         for app in CASES if turn % 2 == 0 else reversed(CASES):
