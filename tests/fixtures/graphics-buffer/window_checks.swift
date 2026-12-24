@@ -91,6 +91,19 @@ struct WindowChecks {
                 precondition(PresentationArea.canvas(for: bounds, full: full) == SIMD2(full.x, y))
             }
             precondition(PresentationArea.canvas(for: .zero, full: full) == nil)
+            // A video keeps the area of the window, inside the screen, and
+            // never goes under the least size of a window.
+            let least = CGSize(width: 220, height: 180), phone = CGSize(width: 300, height: 667)
+            let wide = PresentationArea.shape(CGSize(width: 1080, height: 607), area: phone,
+                                              least: least, room: CGSize(width: 1512, height: 900))
+            precondition(abs(wide.width * wide.height / (300 * 667) - 1) < 0.01)
+            precondition(abs(wide.width / wide.height - 1080 / 607) < 0.01)
+            let cramped = PresentationArea.shape(CGSize(width: 9, height: 16), area: CGSize(width: 1400, height: 800),
+                                                 least: least, room: CGSize(width: 1512, height: 832))
+            precondition(cramped == CGSize(width: 450, height: 800))
+            let small = PresentationArea.shape(CGSize(width: 16, height: 9), area: CGSize(width: 220, height: 180),
+                                               least: least, room: CGSize(width: 1512, height: 900))
+            precondition(small.height == 180)
         }
         for order: [DisplayReceipt.Signal] in [[.display(42), .gpu(true)], [.gpu(true), .display(42)]] {
             var receipt = DisplayReceipt()

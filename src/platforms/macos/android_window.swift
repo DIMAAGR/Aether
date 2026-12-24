@@ -76,6 +76,14 @@ struct PresentationArea {
         CATransaction.commit()
     }
 
+    /// The shape of a video with the area of a window, inside the screen.
+    static func shape(_ video: CGSize, area: CGSize, least: CGSize, room: CGSize) -> CGSize {
+        let ratio = video.width / video.height
+        var width = (area.width * area.height * ratio).squareRoot()
+        width = min(max(width, least.width, least.height * ratio), room.width, (room.height - 32) * ratio)
+        return CGSize(width: width.rounded(), height: (width / ratio).rounded())
+    }
+
     func position(_ point: CGPoint) -> UInt64 {
         let x = UInt64(max(0, min(65535, (point.x - rect.minX) * 65536 / rect.width)))
         let y = UInt64(max(0, min(65535, (rect.maxY - point.y) * 65536 / rect.height)))
@@ -129,6 +137,13 @@ private final class AndroidContent: NSView {
     // Editing shortcuts stay in the focused Android environment. Never
     // synchronize the system pasteboard implicitly.
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        // There is no menu bar item to carry the shortcut of the Mac.
+        if event.type == .keyDown, !event.isARepeat, accepts(event),
+           event.modifierFlags.intersection([.command,.control,.shift,.option]) == [.command,.control],
+           event.charactersIgnoringModifiers?.lowercased() == "f" {
+            window?.toggleFullScreen(nil)
+            return true
+        }
         guard accepts(event), window?.isKeyWindow == true, window?.firstResponder === self,
               event.type == .keyDown,
               event.modifierFlags.intersection([.command,.control,.shift,.option]) == .command,
@@ -564,6 +579,9 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
     private var requested: SIMD2<Int>?
     /// The last size sent, which the compositor gives to every Activity.
     private var asked: SIMD2<Int>?
+    /// The size a video gave the window, and the one it had before.
+    private var shaped: CGSize?
+    private var shapeless: CGSize?
 
     static func main() {
         #if AETHER_COUNTER_CLICKS
@@ -1210,11 +1228,42 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         view.deliver?((8 << 32) | (UInt64(size.y) << 16) | UInt64(size.x))
     }
 
+    /// The window takes the shape of the video that plays, with the area it
+    /// had, and gets its own size back when the video leaves. A size the user
+    /// chose since then stays.
+    private func reshape(_ w: Int, _ h: Int) {
+        guard let window, !ending, !closing, !window.styleMask.contains(.fullScreen) else { return }
+        let now = window.contentLayoutRect.size
+        let touched = shaped.map { abs($0.width - now.width) > 1 || abs($0.height - now.height) > 1 } ?? false
+        if touched { shapeless = nil }
+        guard w > 0, h > 0 else {
+            if let shapeless, !touched { place(window, shapeless) }
+            shaped = nil
+            shapeless = nil
+            return
+        }
+        guard !touched else { return }
+        if shapeless == nil { shapeless = now }
+        let room = (window.screen ?? NSScreen.main)?.visibleFrame.size ?? now
+        let size = PresentationArea.shape(CGSize(width: w, height: h), area: shapeless ?? now,
+                                          least: window.contentMinSize, room: room)
+        place(window, size)
+        shaped = window.contentLayoutRect.size
+    }
+
+    private func place(_ window: NSWindow, _ size: CGSize) {
+        let old = window.frame
+        var frame = window.frameRect(forContentRect: CGRect(origin: .zero, size: size))
+        frame.origin = CGPoint(x: old.midX - frame.width / 2, y: old.midY - frame.height / 2)
+        window.setFrame(window.constrainFrameRect(frame, to: window.screen), display: true)
+    }
+
     private func receive() {
         if ending { return }
         var number: Int64 = 0
         var meta = AetherPanel()
         let fd = aether_packet(channel, producer, &number, &meta)
+        if fd == -4 { reshape(Int(number >> 16), Int(number & 65535)); return }
         guard fd >= 0 || fd == -3 else {
             if closing && fd == -2, let number = pending {
                 revoked = true

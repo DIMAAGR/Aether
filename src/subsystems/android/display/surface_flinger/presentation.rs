@@ -820,6 +820,16 @@ fn offer(
     endpoint.write_all(&wire.to_le_bytes())
 }
 
+/// The shape of the video on screen for the window of the Mac, or zeros to
+/// give back its own. It carries no image and has no receipt.
+fn shape(endpoint: &mut UnixStream, producer: u32, [w, h]: [i32; 2]) -> io::Result<()> {
+    eprintln!("surfaceflinger: picture producer={producer} shape={w}x{h}");
+    endpoint.write_all(&[4])?;
+    endpoint.write_all(&producer.to_le_bytes())?;
+    let wire = 1i64 << 32 | i64::from(w) << 16 | i64::from(h);
+    endpoint.write_all(&wire.to_le_bytes())
+}
+
 // CPU Canvas RGBA is premultiplied. Over the hosted display's black
 // wallpaper the output RGB is exactly the stored RGB. This does not apply
 // to translucent windows over another app or to modal surfaces.
@@ -1357,6 +1367,11 @@ impl SurfaceFlinger<'_> {
         // The app's own layers join the window's image. Each change of theirs
         // offers a new one, with or without a new frame of the window.
         let children = events.is_some() && scene.has_children(id);
+        if events.is_some() && self.picture.left(id, children) {
+            shape(endpoint, producer, [0; 2])?;
+        }
+        let immersive = children
+            && matches!(&self.managed, Some(WindowSlot::Ready(manager)) if manager.immersive(id));
         let queue = self.pending.get_mut(&id).ok_or(io::ErrorKind::NotFound)?;
         // The last layer to go also leaves the window to be drawn again.
         let redraw = (children || queue.composed) && self.app_layers.dirty();
@@ -1369,6 +1384,14 @@ impl SurfaceFlinger<'_> {
                 let file = self.app_layers.compose(id, &tree, &image)?;
                 let serial = next_serial(self.last_serial, 1)?;
                 offer(endpoint, &file, producer, image.size, serial)?;
+                if immersive
+                    && queue.requested.is_none()
+                    && self.picture.due()
+                    && let Some(wanted) = (self.picture)
+                        .next(self.app_layers.picture(id, &tree, image.size)?, image.size)
+                {
+                    shape(endpoint, producer, wanted)?;
+                }
                 self.last_serial = serial;
                 queue.serial = serial;
                 queue.in_flight = Some(latch);

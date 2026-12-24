@@ -1,5 +1,6 @@
 //! Session-owned control plane for Android 15 r1's native compositor clients.
 mod app_layers;
+mod picture;
 mod presentation;
 use super::window_manager::HostedWindows;
 use super::{DisplayConfiguration, DisplayView, scene, scene_wire};
@@ -117,6 +118,7 @@ pub(crate) fn serve(
         draining: None,
         finishing: false,
         wanted: None,
+        picture: Default::default(),
         last_serial: 0,
         announced: false,
         disconnect: display.disconnection.upgrade(),
@@ -199,6 +201,7 @@ struct SurfaceFlinger<'a> {
     finishing: bool,
     /// The size the window of the Mac asked for last.
     wanted: Option<[i32; 2]>,
+    picture: picture::Picture,
     last_serial: u32,
     announced: bool,
     panel: presentation::Panel,

@@ -1,6 +1,7 @@
 //! Pixels of the layers an app hangs under its own window (SurfaceView). The
 //! scene owns their place. This owns their buffers and flattens the window
 //! and its layers into the one base image the presenter shows.
+use super::picture::Seen;
 use super::presentation::{Credit, release_id, stats};
 use super::*;
 use crate::android::graphics_allocator::RGB_565;
@@ -510,6 +511,65 @@ impl AppLayers {
     /// `ON_COMPLETE` of the frames whose image was displayed or dropped.
     pub(super) fn finish(&mut self) -> Vec<Message> {
         std::mem::take(&mut self.finished)
+    }
+
+    /// What the uppermost image of the app shows in the middle of its window,
+    /// without the black around it.
+    pub(super) fn picture(
+        &self,
+        window: LayerId,
+        tree: &[Drawn],
+        [w, h]: [i32; 2],
+    ) -> io::Result<Seen> {
+        let images = tree.iter().rev().filter(|drawn| drawn.id != window);
+        let Some((frame, clip, image, crop)) = images
+            .filter_map(|drawn| self.layers.get(&drawn.id)?.item(drawn, [w, h]))
+            .find_map(|item| match item.source {
+                // Subtitles may have a clear layer of their own above it.
+                Source::Image { image, crop, .. } if item.opaque => {
+                    Some((item.frame, item.clip, image, crop))
+                }
+                _ => None,
+            })
+        else {
+            return Ok(Seen::Elsewhere);
+        };
+        let middle = |[left, top, right, bottom]: [i32; 4]| {
+            (left - (w - right)).abs() <= 3 && (top - (h - bottom)).abs() <= 3
+        };
+        if !middle(clip) || crop[0] >= crop[2] || crop[1] >= crop[3] {
+            return Ok(Seen::Elsewhere);
+        }
+        let pixels = Pixels::source(&image.file, image.bytes())?;
+        let mut row = vec![0; image.size[0] as usize];
+        let mut lit: Option<[i32; 4]> = None;
+        for y in crop[1]..crop[3] {
+            pixels.read((y * image.stride) as usize, &mut row);
+            let row = &row[crop[0] as usize..crop[2] as usize];
+            let shown = |pixel: &u32| pixel & 0x00ff_ffff != 0;
+            let Some(first) = row.iter().position(shown) else {
+                continue;
+            };
+            let last = row.iter().rposition(shown).unwrap_or(first);
+            let [first, last] = [first, last + 1].map(|x| x as i32 + crop[0]);
+            let area = lit.get_or_insert([first, y, last, y]);
+            *area = [area[0].min(first), area[1], area[2].max(last), y + 1];
+        }
+        // Nothing but black says nothing about the shape.
+        let Some(lit) = lit else {
+            return Ok(Seen::Centered([w, h]));
+        };
+        let scale =
+            |axis: usize| (frame[axis + 2] - frame[axis]) / (crop[axis + 2] - crop[axis]) as f32;
+        let edge = |at: usize| {
+            let axis = at % 2;
+            (frame[axis] + (lit[at] - crop[axis]) as f32 * scale(axis) + 0.5) as i32
+        };
+        let area = [edge(0), edge(1), edge(2), edge(3)];
+        Ok(match area {
+            _ if !middle(area) => Seen::Centered([w, h]),
+            [left, top, right, bottom] => Seen::Centered([right - left, bottom - top]),
+        })
     }
 
     /// The window and its layers as one image. A single full-size buffer goes

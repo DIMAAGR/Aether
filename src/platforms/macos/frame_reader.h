@@ -78,7 +78,7 @@ static inline int aether_packet(int channel, uint32_t producer, int64_t *number,
     if (!received) return -2;
     if (received != 1) return -1;
     int fd = -1, base = -1;
-    int valid = (marker == 1 || ((marker == 2 || marker == 3) && panel)) &&
+    int valid = (marker == 1 || (marker == 4 && panel) || ((marker == 2 || marker == 3) && panel)) &&
         !(msg.msg_flags & MSG_CTRUNC);
     if (panel) *panel = (AetherPanel){.base_fd = -1};
     // Darwin installs the received rights before returning. Close every
@@ -100,13 +100,19 @@ static inline int aether_packet(int channel, uint32_t producer, int64_t *number,
     struct stat st;
     uint8_t header[12];
     if (marker == 3) valid = valid && aether_read_shm(base, &st);
-    if (marker != 2) valid = valid && aether_read_shm(fd, &st);
+    if (marker != 2 && marker != 4) valid = valid && aether_read_shm(fd, &st);
     else if (fd >= 0) valid = 0;
     if (valid && !aether_header(channel, header)) {
         uint32_t pid;
         int64_t frame;
         memcpy(&pid, header, sizeof(pid));
         memcpy(&frame, header + sizeof(pid), sizeof(frame));
+        // Marker 4 is the shape of the video on screen, without an image.
+        if (marker == 4) {
+            if (pid != producer || frame >> 32 != 1) goto fail;
+            *number = frame & UINT32_MAX;
+            return -4;
+        }
         if (pid != producer || frame <= 0 || (marker == 3 && frame <= AETHER_MODAL_TAG)) goto fail;
         if (frame >= (INT64_C(1)<<61) && frame < AETHER_PANEL_TAG) {
             if (!panel || fd < 0) goto fail;

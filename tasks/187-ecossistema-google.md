@@ -83,13 +83,17 @@ VLC 3.7.2 e Material Files 1.7.5 abrem e montam a primeira tela. Nenhum dos dois
 - **Sem som.** A saída de áudio é do [M08](173-reproducao-audio.md): o AudioTrack nativo não inicia.
 - 24/12/2026: voltar, travar a orientação, redimensionar com o vídeo tocando, legenda, faixas, velocidade e informações do vídeo conferidos por fotos. A posição e a legenda voltam ao reabrir.
 - Queda corrigida: ao sair do vídeo, a tela que já fechou ainda mandava a descrição da tarefa e recebia uma exceção. O r1 ignora o pedido. `getDisplayId`, `overridePendingTransition`, `willActivityBeVisible` e `getCallingActivity` seguem agora a mesma regra.
-- Falta: listas, arquivos de áudio, a apresentação inicial com escolha de pastas e a tela cheia.
+- Falta: listas, arquivos de áudio e a apresentação inicial com escolha de pastas.
 
 **Tela cheia e formato da janela, pedido do mantenedor em 24/12/2026.** A tela cheia do app vira a tela cheia do Mac, e a janela toma o formato do vídeo que está tocando. Um app que só tem um vídeo no meio da página não mexe na janela.
 
-- Regra por sinais do Android, nunca por nome de pacote: barras escondidas em `updateRequestedVisibleTypes`, orientação pedida, sessão de mídia ativa e superfície de vídeo que cobre a janela.
-- Hipótese a provar: que esses sinais separam um tocador dos outros apps. Controles: vídeo dentro de uma página, jogo que esconde as barras, app sem vídeo.
-- Aceite: entrar e sair pelo app e pelo Mac, voltar ao tamanho anterior ao fechar o vídeo, e nenhuma mudança nos apps dos controles.
+- **Formato, implementado em 24/12/2026.** Condição: o app escondeu as barras e tem uma imagem no centro da janela, em superfície própria. O compositor mede o que não é preto e só aceita proporção de vídeo, repetida em cinco leituras. Nenhum nome de pacote entra na regra.
+- A janela guarda a área que tinha, volta ao tamanho dela quando o vídeo sai e respeita o tamanho que o usuário escolher no meio. Conferido com o VLC por fotos nos três casos.
+- Controles em teste unitário: página, jogo que ocupa a janela, cartela de título e filme com faixas pretas dentro do vídeo. Falta conferir com apps reais que têm vídeo em página.
+- A sessão de mídia ficou fora da regra: o formato da imagem já separa os casos.
+- **Tela cheia.** O VLC não pede tela cheia: no Android o vídeo já abre assim, e o botão de girar só trava a orientação (pede 7, retrato). A janela aceita o botão verde e, agora, ⌃⌘F. O atalho ainda não foi exercitado em sessão real.
+- Pendente: app que pede paisagem com a janela já aberta e esconde as barras entra na tela cheia do Mac. Validar com o NewPipe, que tem esse botão.
+- Suíte: 1293 aprovados, 0 falhas, 20 ignorados. A prova `frame_reader.c` falhava desde o build 111, por um controle abaixo do limite novo. O controle usa agora o primeiro tamanho que não cabe.
 - Suíte: 1290 aprovados, 0 falhas, 20 ignorados. Clippy sem avisos.
 - A comparação com o Android corrigiu dois erros antes do commit: `readv` em descritor fechado devolve `EBADF`, e `TIOCGWINSZ` em arquivo devolve `EACCES`, não `ENOTTY`.
 

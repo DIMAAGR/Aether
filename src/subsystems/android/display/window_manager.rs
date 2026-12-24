@@ -296,6 +296,11 @@ impl<'a, A: App> WindowManager<'a, A> {
         self.windows.covered_dialog(layer)
     }
 
+    /// Whether this window asked to hide the system bars.
+    pub(super) fn immersive(&self, layer: super::scene::LayerId) -> bool {
+        self.windows.immersive(layer)
+    }
+
     pub(super) fn unannounced(&self) -> bool {
         self.windows.unannounced()
     }

@@ -67,6 +67,9 @@ pub(super) const UPDATE_REQUESTED_VISIBLE_TYPES: u32 = 32;
 pub(super) const REPORT_SYSTEM_GESTURE_EXCLUSION_CHANGED: u32 = 33;
 pub(super) const SET_ON_BACK_INVOKED_CALLBACK_INFO: u32 = 40;
 
+/// `WindowInsets.Type.statusBars` and `navigationBars`.
+const SYSTEM_BARS: i32 = 3;
+
 // r1 `WindowManagerGlobal`.
 const ADD_FLAG_IN_TOUCH_MODE: i32 = 0x1;
 const ADD_FLAG_APP_VISIBLE: i32 = 0x2;
@@ -211,6 +214,8 @@ struct Window {
     /// The activity authority knows that this base is on screen.
     announced: bool,
     returning: bool,
+    /// `WindowInsets.Type` of what the app wants to see.
+    bars: i32,
     back: Option<BackCallback>,
 }
 
@@ -542,6 +547,10 @@ impl<'a, A: App> WindowSessions<'a, A> {
 
     /// The Activity whose base window is on screen with a size that nobody
     /// told its owner yet.
+    pub(super) fn immersive(&self, layer: scene::LayerId) -> bool {
+        (self.windows.iter()).any(|w| w.app.surface == layer && w.bars & SYSTEM_BARS != SYSTEM_BARS)
+    }
+
     pub(super) fn sized(&mut self, layer: scene::LayerId, size: [i32; 2]) -> Option<(u32, u32)> {
         let window = self.windows.iter().find(|w| {
             w.app.surface == layer && w.shown && w.dialog.is_none() && w.background.is_none()
@@ -929,15 +938,15 @@ impl<'a, A: App> WindowSessions<'a, A> {
                 drawn = self.finish_drawing(session, &mut request, compositor)?;
                 Parcel::new(Vec::new(), Vec::new())
             }
-            // No system bar is drawn over a window, so there is none to show
-            // or hide.
+            // No system bar is drawn over a window. A player hides them.
             UPDATE_REQUESTED_VISIBLE_TYPES => {
                 let client = client(&mut request)?;
-                request.i32().map_err(malformed)?;
+                let bars = request.i32().map_err(malformed)?;
                 finish(&request)?;
-                if self.window(session, client).is_none() {
+                match self.window(session, client) {
+                    Some(window) => window.bars = bars,
                     // r1 ignores one that is not there yet.
-                    eprintln!("window-session: bars of an unknown window");
+                    None => eprintln!("window-session: bars of an unknown window"),
                 }
                 Parcel::new(Vec::new(), Vec::new())
             }
@@ -1061,8 +1070,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
         let client = client(request)?;
         let params = layout_params(request)?
             .ok_or_else(|| refused(EX_ILLEGAL_ARGUMENT, "no layout parameters"))?;
-        let [_visibility, display, user, _requested_visible_types, scales] =
-            [(); 5].map(|()| request.i32());
+        let [_visibility, display, user, bars, scales] = [(); 5].map(|()| request.i32());
         finish(request)?;
         let (display, user, scales) = (
             display.map_err(malformed)?,
@@ -1318,6 +1326,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
             waiting: false,
             announced: false,
             returning: false,
+            bars: bars.map_err(malformed)?,
             back: None,
         };
         let channel = InputChannel {

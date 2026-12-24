@@ -87,6 +87,22 @@ static void panel_update(int pid, int width, int length, int expected) {
     close(sockets[1]);
 }
 
+static void shape(int pid, int64_t wire, size_t length, int expected) {
+    int sockets[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sockets) == 0);
+    uint8_t packet[13] = {4};
+    int64_t actual = 0;
+    memcpy(packet + 1, &pid, 4);
+    memcpy(packet + 5, &wire, 8);
+    assert(write(sockets[0], packet, length) == (ssize_t)length);
+    assert(!shutdown(sockets[0], SHUT_WR));
+    AetherPanel meta;
+    assert(aether_packet(sockets[1], 42, &actual, &meta) == expected);
+    if (expected == -4) assert(actual == (wire & UINT32_MAX));
+    close(sockets[0]);
+    close(sockets[1]);
+}
+
 static void modal_packet(int reader, int base, int rights, int64_t sequence, AetherPanel pose,
                          size_t length, int accepted) {
     int sockets[2];
@@ -110,7 +126,8 @@ static void modal_packet(int reader, int base, int rights, int64_t sequence, Aet
             assert(fd >= 0 && meta.base_fd >= 0 && fd != meta.base_fd);
             assert(fcntl(meta.base_fd, F_GETFD) == FD_CLOEXEC);
             assert(aether_base_size(meta.base_fd, 1200, 2667));
-            assert(!aether_base_size(meta.base_fd, 1200, 2668));
+            // The first row that needs one more page of the mapping.
+            assert(!aether_base_size(meta.base_fd, 1200, 2670));
             close(fd);
             close(meta.base_fd);
         } else assert(fd == -3 && meta.base_fd == -1);
@@ -149,6 +166,12 @@ static void modal_cases(int reader, int writer) {
 
 int main(void) {
     alarm(10);
+    const int64_t video = INT64_C(1) << 32 | 1080 << 16 | 607;
+    shape(42, video, 13, -4);
+    shape(42, INT64_C(1) << 32, 13, -4);
+    shape(43, video, 13, -1);
+    shape(42, video & UINT32_MAX, 13, -1);
+    shape(42, video, 12, -1);
     panel_update(42, 0, 37, -3);
     panel_update(43, 0, 37, -1);
     panel_update(42, 1, 37, -1);
