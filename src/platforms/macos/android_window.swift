@@ -54,6 +54,33 @@ struct PresentationArea {
                       width: width, height: height)
     }
 
+    // The host window is in points, regardless of the monitor's backing scale.
+    // Beyond the session budget the extra space is outside the input area.
+    static let desktopLimit = SIMD2(2560, 1600)
+    static func desktopCanvas(_ bounds: CGRect) -> SIMD2<Int>? {
+        guard bounds.width > 0, bounds.height > 0, bounds.width.isFinite, bounds.height.isFinite else { return nil }
+        func pixels(_ points: CGFloat, _ limit: Int) -> Int {
+            max(240, Int(min(CGFloat(limit), points * 2).rounded()))
+        }
+        return SIMD2(pixels(bounds.width, desktopLimit.x), pixels(bounds.height, desktopLimit.y))
+    }
+
+    static func desktopRect(_ bounds: CGRect, _ pixels: CGSize) -> CGRect {
+        let w = pixels.width / 2, h = pixels.height / 2
+        return CGRect(x: max(bounds.minX, bounds.midX - w / 2),
+                      y: min(bounds.maxY - h, bounds.midY - h / 2), width: w, height: h)
+    }
+
+    static func desktopLayout(_ layer: CALayer, in bounds: CGRect, pixels: CGSize) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer.contentsScale = 2
+        layer.contentsGravity = .topLeft
+        layer.frame = desktopRect(bounds, pixels)
+        CATransaction.commit()
+    }
+
+    // Legacy fixed-display captures and measurement sessions only.
     static func canvas(for bounds: CGRect, full: SIMD2<Int>) -> SIMD2<Int>? {
         guard bounds.width > 0, bounds.height > 0, bounds.width.isFinite, bounds.height.isFinite else { return nil }
         let aspect = bounds.width / max(1, bounds.height)
@@ -270,6 +297,7 @@ private final class AndroidContent: NSView {
     }
     // A relayout invalidates the old coordinate space until the new
     // drawable has actually reached the display. Keyboard focus is separate.
+    var desktop = false
     var presentedSize: CGSize?
     #if AETHER_COUNTER_CLICKS
     private var gesture = 0
@@ -309,7 +337,9 @@ private final class AndroidContent: NSView {
         if dragging { deliver?((3 << 32) | position); dragging = false }
     }
     private var viewport: PresentationArea? {
-        presentedSize.flatMap { PresentationArea(bounds: bounds, size: $0) }
+        presentedSize.flatMap {
+            PresentationArea(bounds: desktop ? PresentationArea.desktopRect(bounds, $0) : bounds, size: $0)
+        }
     }
     private func emit(_ action: UInt64, _ event: NSEvent) {
         #if AETHER_COUNTER_CLICKS
@@ -574,6 +604,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
     private var displayed = 0
     // Hidden preflight has no Canvas until the first validated packet.
     private var width = 0, height = 0
+    private let desktop = ProcessInfo.processInfo.environment["AETHER_DESKTOP_WINDOW"] == "1"
     private var full = SIMD2<Int>.zero
     private var resizing: SIMD2<Int>?
     private var requested: SIMD2<Int>?
@@ -883,11 +914,18 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
     }
 
     private func installApk(_ folder: URL) -> Bool {
-        guard let files = try? FileManager.default.contentsOfDirectory(
-            at: folder, includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
-              files.count == 1,
-              let file = files.first,
-              file.pathExtension.lowercased() == "apk",
+        guard let all = try? FileManager.default.contentsOfDirectory(
+            at: folder,
+            includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey],
+            options: [.skipsHiddenFiles]
+        ) else {
+            print("installer refused unreadable staging folder")
+            return false
+        }
+        let apks = all.filter { $0.pathExtension.lowercased() == "apk" }
+        guard apks.count == 1,
+              all.count == 1,
+              let file = apks.first,
               let values = try? file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
               values.isRegularFile == true, values.isSymbolicLink != true,
               let handle = try? FileHandle(forReadingFrom: file) else {
@@ -1240,8 +1278,13 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         view.wantsLayer = true
         guard let backing = view.layer else { return false }
         backing.masksToBounds = true
-        output.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
-        PresentationArea.layout(output, in: view.bounds, waiting: false)
+        view.desktop = desktop
+        if desktop {
+            PresentationArea.desktopLayout(output, in: view.bounds, pixels: CGSize(width: width, height: height))
+        } else {
+            output.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
+            PresentationArea.layout(output, in: view.bounds, waiting: false)
+        }
         backing.addSublayer(output)
         window = w
         layer = output
@@ -1288,13 +1331,21 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         layer?.displaySyncEnabled = false
     }
 
+    private func positionFrame(_ layer: CALayer, in bounds: CGRect, waiting: Bool) {
+        if desktop {
+            PresentationArea.desktopLayout(layer, in: bounds, pixels: CGSize(width: width, height: height))
+        } else {
+            PresentationArea.layout(layer, in: bounds, waiting: waiting)
+        }
+    }
+
     func windowDidResize(_ notification: Notification) {
         guard let view = window?.contentView as? AndroidContent, let layer else { return }
-        PresentationArea.layout(layer, in: view.bounds, waiting: true)
+        positionFrame(layer, in: view.bounds, waiting: true)
         guard !closing, !closeDeferred, !ending else { return }
         view.cancel()
         view.presentedSize = nil
-        guard width > 0, let target = PresentationArea.canvas(for: view.bounds, full: full) else { return }
+        guard width > 0, let target = desktop ? PresentationArea.desktopCanvas(view.bounds) : PresentationArea.canvas(for: view.bounds, full: full) else { return }
         requested = target
         #if AETHER_DRAWABLE_EVIDENCE
         if CommandLine.arguments[3] == "Layout", target != SIMD2(width, height),
@@ -1315,7 +1366,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
               aside || window?.isKeyWindow == true else { return }
         requested = nil
         if size == SIMD2(width, height) {
-            if let layer { PresentationArea.layout(layer, in: view.bounds, waiting: false) }
+            if let layer { positionFrame(layer, in: view.bounds, waiting: false) }
             view.presentedSize = CGSize(width: width, height: height)
             resizing = nil
             // Another Activity may still be about to take the size asked before.
@@ -1442,16 +1493,21 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         let start = CACurrentMediaTime()
         let size = SIMD2(Int(meta.width), Int(meta.height))
         if size != SIMD2(width, height) {
-            // The first frame states the app's whole extent. Another Activity
-            // keeps its own size until the compositor hands it the one of the
-            // window, and none leaves that extent.
-            if last == 0 && resizing == nil {
+            // A desktop Activity starts inside the display. Only a legacy
+            // fullscreen capture can infer the limit from its first frame.
+            if desktop {
+                full = PresentationArea.desktopLimit
+                guard (240...full.x).contains(size.x), (240...full.y).contains(size.y) else { finish(false); return }
+            } else if last == 0 && resizing == nil {
                 full = size
             } else {
                 guard (240...full.x).contains(size.x), (240...full.y).contains(size.y) else { finish(false); return }
             }
             width = size.x
             height = size.y
+            if desktop, let layer, let view = window?.contentView {
+                positionFrame(layer, in: view.bounds, waiting: true)
+            }
             layer?.drawableSize = CGSize(width: width, height: height)
         }
         guard number > last, pending == nil, let frame = mapPixels(fd, bytes: ((width+3) & ~3) * height * 4) else {
@@ -1691,7 +1747,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         guard last > 0, !ending, !closing, modal || (resizing == nil && requested == nil),
               let window, let view = window.contentView as? AndroidContent else { return }
         if let layer, layer.contentsGravity != .resizeAspect {
-            PresentationArea.layout(layer, in: view.bounds, waiting: false)
+            positionFrame(layer, in: view.bounds, waiting: false)
         }
         view.presentedSize = CGSize(width: width, height: height)
         #if AETHER_DRAWABLE_EVIDENCE
@@ -1706,7 +1762,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         (window.contentView as? AndroidContent)?.cancel()
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        layer.contentsScale = window.backingScaleFactor
+        layer.contentsScale = desktop ? 2 : window.backingScaleFactor
         if width > 0 { layer.drawableSize = CGSize(width: width, height: height) }
         CATransaction.commit()
         print("window backing scale=\(window.backingScaleFactor)")

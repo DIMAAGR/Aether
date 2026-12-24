@@ -121,9 +121,17 @@ struct ReviewView: View {
                 Spacer()
             }.padding(.bottom, 8)
             VStack(spacing: 0) {
-                row("Versão", m.version + (m.code.isEmpty ? "" : " (\(m.code))"))
+                if m.isUpdate {
+                    row("Instalado", (m.existingVersion ?? "—") + ((m.existingCode ?? "").isEmpty ? "" : " (\(m.existingCode!))"))
+                    Divider()
+                }
+                row(m.isUpdate ? "Nova versão" : "Versão", m.version + (m.code.isEmpty ? "" : " (\(m.code))"))
                 Divider()
                 row("Pacote", m.package, mono: true)
+                if let src = document.sourceMeta {
+                    Divider()
+                    row("Origem", src.installer, mono: true)
+                }
                 Divider()
                 row("Tamanho", ByteCountFormatter.string(fromByteCount: m.size, countStyle: .file))
                 Divider()
@@ -134,10 +142,18 @@ struct ReviewView: View {
                 row("Arquivo", document.file.lastPathComponent, mono: true, reveal: true)
             }.overlay(RoundedRectangle(cornerRadius: 8).stroke(line))
             permissions(m.permissions)
-            Label(m.scheme == "v1" ? "Assinatura v1. O Aether pode armazenar este APK, mas não executá-lo." :
-                  "Instale apenas APKs de fontes confiáveis. A assinatura não garante a origem nem a compatibilidade com o Aether.",
-                  systemImage: "info.circle.fill")
-                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if let blocked = m.updateBlocked {
+                Label(blocked, systemImage: "exclamationmark.triangle.fill")
+                    .font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+            } else if m.isUpdate {
+                Label("Os dados e permissões do aplicativo instalado serão preservados.", systemImage: "arrow.triangle.2.circlepath.circle.fill")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            } else {
+                Label(m.scheme == "v1" ? "Assinatura v1. O Aether pode armazenar este APK, mas não executá-lo." :
+                      "Instale apenas APKs de fontes confiáveis. A assinatura não garante a origem nem a compatibilidade com o Aether.",
+                      systemImage: "info.circle.fill")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 
@@ -154,7 +170,7 @@ struct ReviewView: View {
                 } else if let result = document.result {
                     VStack(spacing: 12) {
                         Image(systemName: "checkmark.circle").font(.largeTitle).foregroundStyle(.green)
-                        Text("Aplicativo instalado").font(.title2)
+                        Text(document.wasUpdate ? "Aplicativo atualizado" : "Aplicativo instalado").font(.title2)
                         Text(verbatim: result).textSelection(.enabled).lineLimit(6).multilineTextAlignment(.center)
                     }.padding(.vertical, 22)
                 } else if let m = document.metadata {
@@ -170,10 +186,12 @@ struct ReviewView: View {
                     Button("Fechar") { close() }.buttonStyle(Primary())
                 } else if document.installing {
                     ProgressView().controlSize(.small)
-                    Text("Instalando…")
+                    Text(document.wasUpdate ? "Atualizando…" : "Instalando…")
                 } else {
                     Button("Cancelar") { close() }.keyboardShortcut(.cancelAction).controlSize(.large)
-                    if document.metadata != nil { Button("Instalar") { document.install() }.buttonStyle(Primary()) }
+                    if let m = document.metadata, m.updateBlocked == nil {
+                        Button(m.isUpdate ? "Atualizar" : "Instalar") { document.install() }.buttonStyle(Primary())
+                    }
                 }
             }.padding(.horizontal, 24).frame(height: 58).background(Color(nsColor: .windowBackgroundColor))
         }.frame(width: 560).background(Color(nsColor: .controlBackgroundColor)).tint(indigo)

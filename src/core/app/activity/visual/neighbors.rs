@@ -679,6 +679,15 @@ impl Others for Neighbors {
             false
         })
     }
+
+    fn silent_update(
+        &mut self,
+        apk_path: &std::path::Path,
+        installer_package: &str,
+        package_source: i32,
+    ) -> io::Result<crate::android::activity::authority::SilentUpdateOutcome> {
+        container::silent_update_from_store(apk_path, installer_package, package_source)
+    }
 }
 
 fn attend(meeting: &session_meeting::Meeting, shared: &Arc<Shared>, stopped: &UnixStream) {

@@ -252,6 +252,13 @@ impl Permissions {
             .is_some_and(|app| app.package == package)
     }
 
+    /// Whether the package for `uid` declared `permission` in its manifest.
+    pub(crate) fn declares(&self, uid: u32, permission: &str) -> bool {
+        self.apps
+            .get(&uid)
+            .is_some_and(|app| app.requested.iter().any(|(name, _)| name == permission))
+    }
+
     /// What the user can decide for the installed app, granted or not: its
     /// runtime permissions and its special access.
     #[cfg(any(test, feature = "keystore"))]

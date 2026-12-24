@@ -545,6 +545,8 @@ impl<A: App> ActivityAuthority<'_, A> {
             return Ok(START_ABORTED);
         }
         let folder = self.receive_apk(uri)?;
+        let caller = self.start.bind.package_name.clone();
+        let _ = super::package_installer::write_source_metadata(folder.path(), &caller, 1);
         folder.read_only()?;
         let Some(actions) = &mut self.start.actions else {
             return Ok(START_INTENT_NOT_RESOLVED);

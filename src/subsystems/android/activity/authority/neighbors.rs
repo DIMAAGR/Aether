@@ -39,6 +39,20 @@ const MAX_RETRIES: u32 = 4;
 /// How long a session without a window stays after its last use.
 const LINGER: Duration = Duration::from_secs(5);
 
+/// Result of checking and executing a verified silent update (`UPDATE_PACKAGES_WITHOUT_USER_ACTION`).
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum SilentUpdateOutcome {
+    /// Target was already installed by this installer/update owner with compatible
+    /// signature and non-downgrading version, and was updated in place.
+    Updated { package: String },
+    /// Not eligible for silent update (e.g. first install or different installer);
+    /// caller must obtain explicit user confirmation in Aether Installer.
+    NeedsUserAction,
+    /// Target is installed, but the staged APK is incompatible (signature mismatch
+    /// or version downgrade).
+    Incompatible(String),
+}
+
 /// The other installed apps, as the composition knows them.
 pub(crate) trait Others: Send {
     /// The UID an app that this one may see has in this session.
@@ -62,6 +76,17 @@ pub(crate) trait Others: Send {
     /// package visibility rules.
     fn visible_packages(&mut self) -> io::Result<Vec<String>> {
         Ok(Vec::new())
+    }
+    /// Attempts a verified silent in-place update when the caller satisfies
+    /// Android 15 `UPDATE_PACKAGES_WITHOUT_USER_ACTION` rules. First installs
+    /// always return `NeedsUserAction`.
+    fn silent_update(
+        &mut self,
+        _apk_path: &std::path::Path,
+        _installer_package: &str,
+        _package_source: i32,
+    ) -> io::Result<SilentUpdateOutcome> {
+        Ok(SilentUpdateOutcome::NeedsUserAction)
     }
     /// The app that has this UID in this session.
     fn package(&self, uid: u32) -> Option<String>;

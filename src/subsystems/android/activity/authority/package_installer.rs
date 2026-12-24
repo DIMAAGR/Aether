@@ -75,11 +75,15 @@ pub(super) const MODE_FULL_INSTALL: i32 = 1;
 pub(super) const MODE_INHERIT_EXISTING: i32 = 2;
 
 pub(super) const STATUS_PENDING_USER_ACTION: i32 = -1;
+pub(super) const STATUS_SUCCESS: i32 = 0;
 pub(super) const STATUS_FAILURE_ABORTED: i32 = 3;
 pub(super) const STATUS_FAILURE_INVALID: i32 = 4;
 pub(super) const STATUS_FAILURE_INCOMPATIBLE: i32 = 7;
 
 pub(super) const USER_ACTION_NOT_REQUIRED: i32 = 2;
+const UPDATE_PACKAGES_WITHOUT_USER_ACTION: &str =
+    "android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION";
+const SOURCE_METADATA_FILE: &str = ".aether-source.json";
 
 const EXTRA_SESSION_ID: &str = "android.content.pm.extra.SESSION_ID";
 const EXTRA_STATUS: &str = "android.content.pm.extra.STATUS";
@@ -449,10 +453,97 @@ impl Drop for Session {
     }
 }
 
+/// Validates a multi-split APK set staged in a session:
+/// - Every entry must parse as a valid APK with a verified v2/v3 signature;
+/// - Exactly one entry must be the base APK (no `split` attribute) and every
+///   other entry must declare a distinct non-empty `split` name;
+/// - All APKs must share the exact same `package`, `versionCode`, and signer set.
+fn validate_split_set(staging: &Path, names: &[(String, u64)]) -> Result<(String, usize), String> {
+    let mut base_count = 0usize;
+    let mut split_names = std::collections::BTreeSet::new();
+    let mut expected_pkg: Option<String> = None;
+    let mut expected_code: Option<i64> = None;
+    let mut expected_signers: Option<Vec<String>> = None;
+
+    for (name, _) in names {
+        let bytes = std::fs::read(staging.join(name))
+            .map_err(|e| format!("Failed to read staged APK {name}: {e}"))?;
+        let inventory = crate::android::package::inspect(&bytes)
+            .map_err(|e| format!("Invalid APK {name}: {e}"))?;
+        let sig = crate::android::package::signature::verify_for_storage(&bytes)
+            .map_err(|e| format!("Invalid signature in {name}: {e}"))?
+            .ok_or_else(|| format!("Split APK {name} requires a v2/v3 signature"))?;
+        let m = &inventory.manifest;
+        match &m.split {
+            None => base_count += 1,
+            Some(split) if !split.is_empty() => {
+                if !split_names.insert(split.clone()) {
+                    return Err(format!("Duplicate split name {split:?} in session"));
+                }
+            }
+            Some(_) => return Err(format!("Empty split name in {name}")),
+        }
+        match &expected_pkg {
+            None => expected_pkg = Some(m.package.clone()),
+            Some(pkg) if pkg != &m.package => {
+                return Err(format!(
+                    "Split package mismatch: expected {pkg}, got {} in {name}",
+                    m.package
+                ));
+            }
+            _ => {}
+        }
+        match expected_code {
+            None => expected_code = m.version_code,
+            Some(code) if m.version_code != Some(code) => {
+                return Err(format!(
+                    "Split versionCode mismatch in {name}: expected {code}, got {:?}",
+                    m.version_code
+                ));
+            }
+            _ => {}
+        }
+        match &expected_signers {
+            None => expected_signers = Some(sig.signers),
+            Some(signers) if signers != &sig.signers => {
+                return Err(format!("Split signature mismatch in {name}"));
+            }
+            _ => {}
+        }
+    }
+    if base_count != 1 {
+        return Err(format!(
+            "Split APK session requires exactly one base APK, found {base_count}"
+        ));
+    }
+    Ok((expected_pkg.unwrap_or_default(), split_names.len()))
+}
+
+pub(super) fn write_source_metadata(
+    staging: &Path,
+    installer: &str,
+    package_source: i32,
+) -> io::Result<()> {
+    let source = package_source.clamp(0, 5);
+    let escaped = installer.replace('\\', "\\\\").replace('"', "\\\"");
+    let body = format!(r#"{{"installer":"{escaped}","package_source":{source}}}"#);
+    let path = staging.join(SOURCE_METADATA_FILE);
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o400)
+        .open(path)?;
+    std::io::Write::write_all(&mut file, body.as_bytes())
+}
+
 /// Outcome of `IPackageInstallerSession.commit` for the authority to wire to
 /// Aether Installer / Aether Settings.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum CommitOutcome {
+    /// Target was already installed by this installer/update owner with compatible
+    /// signature and met all Android 15 `UPDATE_PACKAGES_WITHOUT_USER_ACTION` rules.
+    UpdatedSilently { id: i32, package: String },
     /// Ready for Aether Installer review (`staging` directory path, kept on success).
     OpenInstaller { id: i32, status: i32 },
     /// User has not enabled "Permitir desta fonte" yet.
@@ -1120,36 +1211,104 @@ impl<A: App> ActivityAuthority<'_, A> {
             return Ok(CommitOutcome::NeedsUnknownSourcesConsent { id });
         }
         if names.len() > 1 {
-            let message = "Split APK installation awaits Phase 3 multi-split ingestion";
+            let staging = self.own_session(id)?.staging.clone();
+            let message = match validate_split_set(&staging, &names) {
+                Err(reason) => reason,
+                Ok((pkg, splits)) => format!(
+                    "Multi-split APK set for {pkg} verified ({splits} splits), awaiting .aet multi-split runtime mount"
+                ),
+            };
             let session = self.own_session_mut(id)?;
             session.failed = true;
             session.error_code = STATUS_FAILURE_INCOMPATIBLE;
-            session.error_message = Some(message.into());
+            session.error_message = Some(message.clone());
             self.installer.notify(self.app, ON_SESSION_FINISHED, |w| {
                 w.i32(id).i32(0);
             });
-            self.deliver_status(id, STATUS_FAILURE_INCOMPATIBLE, Some(message));
+            self.deliver_status(id, STATUS_FAILURE_INCOMPATIBLE, Some(&message));
             return Ok(CommitOutcome::Failed {
                 id,
                 status: STATUS_FAILURE_INCOMPATIBLE,
-                message: message.into(),
+                message,
             });
         }
         let (single_name, _) = &names[0];
-        let staging = {
+        let (staging, apk_path, installer_pkg, require_user_action, package_source) = {
             let session = self.own_session_mut(id)?;
             let src = session.staging.join(single_name);
-            if !single_name.to_ascii_lowercase().ends_with(".apk") {
+            let apk_path = if !single_name.to_ascii_lowercase().ends_with(".apk") {
                 let dst = session.staging.join("package.apk");
                 std::fs::rename(&src, &dst)
                     .map_err(|e| unanswered(format!("rename staged apk: {e}")))?;
-            }
+                dst
+            } else {
+                src
+            };
             session
                 .read_only()
                 .map_err(|e| unanswered(format!("chmod staged apk: {e}")))?;
-            session.committed = true;
-            session.staging.clone()
+            (
+                session.staging.clone(),
+                apk_path,
+                session.installer_package.clone(),
+                session.params.require_user_action,
+                session.params.package_source,
+            )
         };
+        let declares_update = self
+            .start
+            .permissions
+            .declares(uid, UPDATE_PACKAGES_WITHOUT_USER_ACTION);
+        let caller_target_sdk = self.start.bind.info.target_sdk_version;
+        let pre_eligible = silent_update_eligible(
+            declared.is_some(),
+            declares_update,
+            allowed,
+            true, // verified against installed container in `Others::silent_update`
+            true, // verified against `install_source` in `Others::silent_update`
+            true, // verified cryptographically in `Others::silent_update`
+            require_user_action,
+            caller_target_sdk,
+        );
+        if pre_eligible
+            && let Some(others) = self.start.others.as_mut()
+        {
+            match others.silent_update(&apk_path, &installer_pkg, package_source) {
+                Ok(SilentUpdateOutcome::Updated { package }) => {
+                    {
+                        let session = self.own_session_mut(id)?;
+                        session.committed = true;
+                        session.params.app_package_name = Some(package.clone());
+                    }
+                    self.installer.notify(self.app, ON_SESSION_FINISHED, |w| {
+                        w.i32(id).i32(1);
+                    });
+                    self.deliver_status(id, STATUS_SUCCESS, None);
+                    return Ok(CommitOutcome::UpdatedSilently { id, package });
+                }
+                Ok(SilentUpdateOutcome::Incompatible(reason)) => {
+                    let session = self.own_session_mut(id)?;
+                    session.failed = true;
+                    session.error_code = STATUS_FAILURE_INCOMPATIBLE;
+                    session.error_message = Some(reason.clone());
+                    self.installer.notify(self.app, ON_SESSION_FINISHED, |w| {
+                        w.i32(id).i32(0);
+                    });
+                    self.deliver_status(id, STATUS_FAILURE_INCOMPATIBLE, Some(&reason));
+                    return Ok(CommitOutcome::Failed {
+                        id,
+                        status: STATUS_FAILURE_INCOMPATIBLE,
+                        message: reason,
+                    });
+                }
+                Ok(SilentUpdateOutcome::NeedsUserAction) => {}
+                Err(error) => {
+                    eprintln!("package-installer: silent update check failed: {error}");
+                }
+            }
+        }
+        let _ = write_source_metadata(&staging, &installer_pkg, package_source);
+        self.own_session_mut(id)?.committed = true;
         let handed = match &mut self.start.actions {
             Some(actions) => actions
                 .claim_share(1)
@@ -1403,5 +1562,38 @@ mod tests {
         assert!(!silent_update_eligible(true, true, true, true, true, false, 2, 35)); // signature mismatch!
         assert!(!silent_update_eligible(true, true, true, true, true, true, 1, 35)); // USER_ACTION_REQUIRED
         assert!(!silent_update_eligible(true, true, true, true, true, true, 2, 30)); // pre-Android 12
+    }
+
+    #[test]
+    fn split_validation_rejects_corrupt_or_mismatched_splits() {
+        let dir = std::env::temp_dir().join(format!("aether-pi-splits-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("base.apk"), b"PK\x03\x04not-a-valid-apk").unwrap();
+        std::fs::write(dir.join("config.arm64.apk"), b"PK\x03\x04also-invalid").unwrap();
+        let err = validate_split_set(
+            &dir,
+            &[
+                ("base.apk".into(), 20),
+                ("config.arm64.apk".into(), 16),
+            ],
+        )
+        .unwrap_err();
+        assert!(err.contains("Invalid APK"), "{err}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn write_source_metadata_creates_read_only_provenance_file() {
+        let dir = std::env::temp_dir().join(format!("aether-pi-src-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        write_source_metadata(&dir, "com.example.store", 2).unwrap();
+        let path = dir.join(SOURCE_METADATA_FILE);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(text, r#"{"installer":"com.example.store","package_source":2}"#);
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o400);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

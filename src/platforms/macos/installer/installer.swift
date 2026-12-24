@@ -6,6 +6,42 @@ struct Metadata: Decodable {
     let package, label, digest, version, code, minimum, target, abi, scheme, signer: String
     let size: Int64
     let permissions: [String]
+    let existingVersion: String?
+    let existingCode: String?
+    let sameSigner: Bool?
+    let downgrade: Bool?
+    let existingInstaller: String?
+
+    enum CodingKeys: String, CodingKey {
+        case package, label, digest, version, code, minimum, target, abi, scheme, signer, size, permissions
+        case existingVersion = "existing_version"
+        case existingCode = "existing_code"
+        case sameSigner = "same_signer"
+        case downgrade
+        case existingInstaller = "existing_installer"
+    }
+
+    var isUpdate: Bool { existingVersion != nil || existingCode != nil }
+    var updateBlocked: String? {
+        guard isUpdate else { return nil }
+        if sameSigner == false {
+            return "A assinatura não coincide com o aplicativo já instalado. Remova-o antes para trocar de assinatura."
+        }
+        if downgrade == true {
+            return "Esta versão é anterior à já instalada. O downgrade não é permitido."
+        }
+        return nil
+    }
+}
+
+struct InstallSourceMeta: Decodable {
+    let installer: String
+    let packageSource: Int?
+
+    enum CodingKeys: String, CodingKey {
+        case installer
+        case packageSource = "package_source"
+    }
 }
 
 // One verifier at a time, including multi-selection in Finder. A child receives
@@ -45,14 +81,30 @@ enum InstallerCLI {
     let id = UUID()
     let file: URL
     @Published var metadata: Metadata?
+    @Published var sourceMeta: InstallSourceMeta?
     @Published var expanded = false
     @Published var error: String?
     @Published var result: String?
     @Published var installing = false
+    @Published var wasUpdate = false
     var icon: NSImage?
     var closed = false
 
     init(_ file: URL) { self.file = file }
+
+    private static func readSourceMeta(nextTo apk: URL) -> InstallSourceMeta? {
+        let sidecar = apk.deletingLastPathComponent().appendingPathComponent(".aether-source.json")
+        guard let values = try? sidecar.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
+              values.isRegularFile == true,
+              values.isSymbolicLink != true,
+              let size = values.fileSize, size > 0, size <= 1024,
+              let data = try? Data(contentsOf: sidecar),
+              let parsed = try? JSONDecoder().decode(InstallSourceMeta.self, from: data),
+              !parsed.installer.isEmpty else {
+            return nil
+        }
+        return parsed
+    }
 
     func inspect() {
         guard file.isFileURL, file.pathExtension.lowercased() == "apk" else {
@@ -60,15 +112,18 @@ enum InstallerCLI {
             return
         }
         let path = file.path
+        let url = file
         InstallerCLI.queue.async { [weak self] in
             do {
                 let (data, _) = try InstallerCLI.run(["--preview", path])
                 guard let end = data.firstIndex(of: 10) else { throw CocoaError(.fileReadCorruptFile) }
                 let metadata = try JSONDecoder().decode(Metadata.self, from: data[..<end])
                 let icon = data.suffix(from: end + 1)
+                let source = Self.readSourceMeta(nextTo: url)
                 DispatchQueue.main.async { [weak self] in
                     guard let self, !closed else { return }
                     self.icon = icon.isEmpty ? nil : NSImage(data: icon)
+                    self.sourceMeta = source
                     self.metadata = metadata
                 }
             } catch {
@@ -78,9 +133,20 @@ enum InstallerCLI {
     }
 
     func install() {
-        guard let metadata, !closed, !installing, error == nil, result == nil else { return }
+        guard let metadata, metadata.updateBlocked == nil, !closed, !installing, error == nil, result == nil else { return }
         installing = true
-        let args = ["--confirmed", metadata.digest, file.path]
+        wasUpdate = metadata.isUpdate
+        var args = ["--confirmed", metadata.digest]
+        if metadata.isUpdate {
+            args.append("--update")
+        }
+        if let src = sourceMeta {
+            args.append(contentsOf: ["--installer", src.installer])
+            if let code = src.packageSource, (0...5).contains(code) {
+                args.append(contentsOf: ["--package-source", String(code)])
+            }
+        }
+        args.append(file.path)
         InstallerCLI.queue.async { [weak self] in
             do {
                 let (data, warning) = try InstallerCLI.run(args)

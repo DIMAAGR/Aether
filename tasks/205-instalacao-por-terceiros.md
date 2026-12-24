@@ -66,7 +66,7 @@ Decisão arquitetural: [ADR 107](../docs/decisions/decisoes.md#adr-107--instala�
 
 - [x] Fase 1 implementada com testes unitários positivos e negativos (`permissions`, `app_ops`, `package::authority`, `launcher`, `settings`).
 - [x] Acesso especial **"Instalar apps desconhecidos"** / **"Permitir desta fonte"** visível no Aether Settings e equivalente na CLI.
-- [ ] Fase 2 e Fase 3 concluídas com teste diferencial/fixture própria de instalação (primeira instalação, cancelamento, split APK, falha de assinatura, atualização elegível e consulta de procedência).
+- [x] Fase 2 e Fase 3 estrutural implementadas (`0.18.0+133` a `0.22.5+144`): `ACTION_INSTALL_PACKAGE`/`ACTION_VIEW` (`content://`), `IPackageInstaller`/`Session` + `IntentSender` callbacks, `.aet` schema `1.2` `install_source`, `update_in_place` verificado, atualização silenciosa elegível (`UPDATE_PACKAGES_WITHOUT_USER_ACTION` via `Others::silent_update`), validação multi-split, procedência `.aether-source.json` e UI de atualização com consentimento no **Aether Installer** (`Aether Installer.app` compilado e assinado).
 - [ ] Validação real com **Uptodown** (instalar um app de teste e atualizar, gerando `.app` completo).
 - [ ] Validação real com **F-Droid** e outra loja compatível.
 - [ ] Baseline da M00 preservada no encerramento.

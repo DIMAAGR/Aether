@@ -623,6 +623,18 @@ pub(in crate::core::app::activity) fn launcher_name(app: AdmittedApp) -> Option<
     (name.ends_with(".app") && !name.starts_with('.') && !name.contains('/')).then_some(name)
 }
 
+/// Summary of an already-installed container for the same package, shown by
+/// `aether install --preview` and **Aether Installer** so the user can review
+/// an in-place update before consenting.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExistingInstall {
+    pub version_name: Option<String>,
+    pub version_code: u64,
+    pub same_signer: bool,
+    pub downgrade: bool,
+    pub installer: Option<String>,
+}
+
 pub struct InstallPreview {
     pub inventory: package::Inventory,
     pub label: Option<String>,
@@ -633,6 +645,8 @@ pub struct InstallPreview {
     pub registered: bool,
     /// Known reasons why it cannot open. Empty is not a promise that it does.
     pub incompatibilities: Vec<String>,
+    /// Present when this package is already installed on the host.
+    pub existing: Option<ExistingInstall>,
 }
 
 pub fn preview_install(path: &Path) -> io::Result<InstallPreview> {
@@ -653,6 +667,7 @@ pub fn preview_install(path: &Path) -> io::Result<InstallPreview> {
             Err((_, reason)) => (false, vec![reason]),
         },
     };
+    let existing = existing_for_preview(&inventory, signature.as_ref());
     Ok(InstallPreview {
         inventory,
         label,
@@ -661,6 +676,99 @@ pub fn preview_install(path: &Path) -> io::Result<InstallPreview> {
         permissions,
         registered,
         incompatibilities,
+        existing,
+    })
+}
+
+fn existing_for_preview(
+    inventory: &package::Inventory,
+    signature: Option<&package::signature::VerifiedSignature>,
+) -> Option<ExistingInstall> {
+    let name = inventory.manifest.package.as_str();
+    let dir = located(name).ok()?;
+    let saved = receipt(&dir, name).ok()?;
+    let details = saved.details?;
+    let (new_signers, new_lineage) = match signature {
+        Some(s) => (s.signers.as_slice(), s.lineage.as_slice()),
+        None => (&[][..], &[][..]),
+    };
+    let new_code = inventory.manifest.version_code.unwrap_or_default();
+    Some(ExistingInstall {
+        version_name: details.version_name,
+        version_code: details.version_code as u64,
+        same_signer: signers_compatible(&details.signers, new_signers, new_lineage),
+        downgrade: new_code < details.version_code,
+        installer: details
+            .install_source
+            .and_then(|s| s.installing.or(s.update_owner)),
+    })
+}
+
+/// Checks Android 15 `UPDATE_PACKAGES_WITHOUT_USER_ACTION` container invariants
+/// (already installed, same installer or update owner, compatible signature, no
+/// downgrade) and executes an in-place update when all hold. First installs
+/// always return `NeedsUserAction`.
+pub(super) fn silent_update_from_store(
+    apk_path: &Path,
+    installer_package: &str,
+    package_source: i32,
+) -> io::Result<crate::android::activity::authority::SilentUpdateOutcome> {
+    use crate::android::activity::authority::SilentUpdateOutcome;
+    let bytes = read_bounded(apk_path, package::MAX_APK_SIZE)?;
+    let inventory = package::inspect(&bytes).map_err(io::Error::other)?;
+    let name = inventory.manifest.package.as_str();
+    let Ok(dir) = located(name) else {
+        // First installation is never silent.
+        return Ok(SilentUpdateOutcome::NeedsUserAction);
+    };
+    let saved = receipt(&dir, name)?;
+    let Some(old) = saved.details else {
+        return Ok(SilentUpdateOutcome::NeedsUserAction);
+    };
+    let same_owner = old.install_source.as_ref().is_some_and(|src| {
+        src.update_owner.as_deref() == Some(installer_package)
+            || src.installing.as_deref() == Some(installer_package)
+    });
+    if !same_owner {
+        return Ok(SilentUpdateOutcome::NeedsUserAction);
+    }
+    let Some(sig) = package::signature::verify_for_storage(&bytes).map_err(io::Error::other)?
+    else {
+        return Ok(SilentUpdateOutcome::Incompatible(
+            "APK sem assinatura v2/v3 verificada".into(),
+        ));
+    };
+    if !signers_compatible(&old.signers, &sig.signers, &sig.lineage) {
+        return Ok(SilentUpdateOutcome::Incompatible(
+            "Assinatura incompatível com a versão instalada".into(),
+        ));
+    }
+    let new_code = inventory.manifest.version_code.unwrap_or_default();
+    if new_code < old.version_code {
+        return Ok(SilentUpdateOutcome::Incompatible(format!(
+            "Downgrade recusado (instalado {}, recebido {new_code})",
+            old.version_code
+        )));
+    }
+    drop(dir);
+    drop(bytes);
+    let source = ManifestInstallSource {
+        initiating: Some(installer_package.to_owned()),
+        originating: None,
+        installing: Some(installer_package.to_owned()),
+        update_owner: Some(installer_package.to_owned()),
+        package_source: package_source.clamp(0, 5),
+    };
+    install_with_options(
+        apk_path,
+        InstallOptions {
+            confirmed: None,
+            allow_update: true,
+            install_source: Some(source),
+        },
+    )?;
+    Ok(SilentUpdateOutcome::Updated {
+        package: name.to_owned(),
     })
 }
 

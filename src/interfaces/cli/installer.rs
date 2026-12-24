@@ -20,10 +20,29 @@ pub(super) fn preview(path: &Path) -> io::Result<bool> {
         Some(s) => (s.scheme.to_string(), s.signers.join(", ")),
         None => ("v1".to_owned(), String::new()),
     };
+    let existing_fields = match &preview.existing {
+        Some(ex) => {
+            let ver = ex.version_name.as_deref().unwrap_or("—");
+            let code = ex.version_code.to_string();
+            let inst = match &ex.installer {
+                Some(i) => quoted(i),
+                None => "null".to_owned(),
+            };
+            format!(
+                r#","existing_version":{},"existing_code":{},"same_signer":{},"downgrade":{},"existing_installer":{}"#,
+                quoted(ver),
+                quoted(&code),
+                ex.same_signer,
+                ex.downgrade,
+                inst,
+            )
+        }
+        None => String::new(),
+    };
     let mut output = io::stdout().lock();
     writeln!(
         output,
-        r#"{{"package":{},"label":{},"digest":{},"size":{},"version":{},"code":{},"minimum":{},"target":{},"abi":{},"scheme":{},"signer":{},"permissions":[{}]}}"#,
+        r#"{{"package":{},"label":{},"digest":{},"size":{},"version":{},"code":{},"minimum":{},"target":{},"abi":{},"scheme":{},"signer":{},"permissions":[{}]{}}}"#,
         quoted(&m.package),
         quoted(label),
         quoted(&apk.sha256),
@@ -40,7 +59,8 @@ pub(super) fn preview(path: &Path) -> io::Result<bool> {
             .iter()
             .map(|p| quoted(p))
             .collect::<Vec<_>>()
-            .join(",")
+            .join(","),
+        existing_fields
     )?;
     if let Some(icon) = preview.icon {
         output.write_all(&icon)?;
@@ -114,11 +134,41 @@ pub(super) fn install(path: &Path) -> io::Result<bool> {
             println!("  {}", text(reason));
         }
     }
-    if !confirm("Instalar?")? {
+    let (prompt, allow_update) = match &preview.existing {
+        Some(ex) => {
+            println!(
+                "instalado: {} ({})",
+                text(ex.version_name.as_deref().unwrap_or("ausente")),
+                ex.version_code
+            );
+            if !ex.same_signer {
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "assinatura incompatível com o aplicativo já instalado; nada foi alterado",
+                ));
+            }
+            if ex.downgrade {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "versão anterior à instalada; downgrade recusado",
+                ));
+            }
+            ("Atualizar preservando dados?", true)
+        }
+        None => ("Instalar?", false),
+    };
+    if !confirm(prompt)? {
         println!("nada foi instalado");
         return Ok(true);
     }
-    aether::activity::install_confirmed(path, &apk.sha256)
+    aether::activity::install_with_options(
+        path,
+        aether::activity::InstallOptions {
+            confirmed: Some(apk.sha256.clone()),
+            allow_update,
+            install_source: None,
+        },
+    )
 }
 
 /// The two operations that lose data. Both show what goes before asking.

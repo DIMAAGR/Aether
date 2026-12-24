@@ -79,6 +79,8 @@ pub(super) const TARGET_ACTIVITY: AndroidAttr = AndroidAttr {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Manifest {
     pub package: String,
+    /// Optional `split` name on `<manifest split="...">` for split APKs.
+    pub split: Option<String>,
     pub version_code: Option<i64>,
     pub version_name: Option<String>,
     /// Número da API ou codinome de prévia.
@@ -602,6 +604,7 @@ fn parse_as(
                     (None, "manifest") => {
                         manifest.declared.manifest = attributes.clone();
                         package = plain(attributes, "package");
+                        manifest.split = plain(attributes, "split");
                         manifest.version_code = int(attributes, VERSION_CODE);
                         manifest.version_name = string(attributes, VERSION_NAME);
                         manifest.shared_user_id = string(attributes, SHARED_USER_ID);
