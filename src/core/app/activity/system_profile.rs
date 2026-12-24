@@ -357,6 +357,7 @@ pub(super) fn platform_package() -> io::Result<crate::android::package::authorit
             },
             libraries: None,
             signing: Some(settings::platform_signing_info(&apk)?),
+            install_source: Default::default(),
         },
         requested: Vec::new(),
     })

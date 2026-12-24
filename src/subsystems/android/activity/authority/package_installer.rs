@@ -78,6 +78,71 @@ pub(super) const STATUS_FAILURE_ABORTED: i32 = 3;
 pub(super) const STATUS_FAILURE_INVALID: i32 = 4;
 pub(super) const STATUS_FAILURE_INCOMPATIBLE: i32 = 7;
 
+pub(super) const USER_ACTION_NOT_REQUIRED: i32 = 2;
+
+const EXTRA_SESSION_ID: &str = "android.content.pm.extra.SESSION_ID";
+const EXTRA_STATUS: &str = "android.content.pm.extra.STATUS";
+const EXTRA_STATUS_MESSAGE: &str = "android.content.pm.extra.STATUS_MESSAGE";
+const EXTRA_PACKAGE_NAME: &str = "android.content.pm.extra.PACKAGE_NAME";
+
+/// Eligibility rules for silent updates (`UPDATE_PACKAGES_WITHOUT_USER_ACTION`)
+/// per Android 15 r1 and ADR 107. First installations are never silent.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn silent_update_eligible(
+    caller_declares_request_install: bool,
+    caller_declares_update_without_action: bool,
+    user_allowed_unknown_sources: bool,
+    target_already_installed: bool,
+    same_installer_or_update_owner: bool,
+    same_signature: bool,
+    require_user_action: i32,
+    caller_target_sdk: i32,
+) -> bool {
+    caller_declares_request_install
+        && caller_declares_update_without_action
+        && user_allowed_unknown_sources
+        && target_already_installed
+        && same_installer_or_update_owner
+        && same_signature
+        && require_user_action == USER_ACTION_NOT_REQUIRED
+        && caller_target_sdk >= 31
+}
+
+/// Builds an Android `Bundle` carrying `PackageInstaller` status extras for
+/// `IntentSender` delivery (`Intent.fillIn`).
+pub(super) fn status_fill_intent(
+    session_id: i32,
+    status: i32,
+    message: Option<&str>,
+    package_name: Option<&str>,
+) -> Option<Intent> {
+    const BUNDLE_MAGIC: i32 = 0x4C44_4E42;
+    const VAL_STRING: i32 = 0;
+    const VAL_INTEGER: i32 = 1;
+    let count = 2 + i32::from(message.is_some()) + i32::from(package_name.is_some());
+    let mut body = Writer::default();
+    body.i32(count);
+    body.string(EXTRA_SESSION_ID).i32(VAL_INTEGER).i32(session_id);
+    body.string(EXTRA_STATUS).i32(VAL_INTEGER).i32(status);
+    if let Some(msg) = message {
+        body.string(EXTRA_STATUS_MESSAGE).i32(VAL_STRING).string(msg);
+    }
+    if let Some(pkg) = package_name {
+        body.string(EXTRA_PACKAGE_NAME).i32(VAL_STRING).string(pkg);
+    }
+    let mut parcel = Writer::default();
+    parcel.i32(body.bytes.len() as i32).i32(BUNDLE_MAGIC);
+    parcel.bytes.extend_from_slice(&body.bytes);
+    let extras = crate::android::binder::bundle::PrivateExtras::read(&mut Reader::new(
+        &parcel.bytes,
+    ))
+    .ok()??;
+    Some(Intent {
+        extras: Some(extras),
+        ..Default::default()
+    })
+}
+
 #[derive(Clone, Debug, Default)]
 pub(super) struct SessionParams {
     mode: i32,
@@ -262,6 +327,7 @@ struct Session {
     failed: bool,
     error_code: i32,
     error_message: Option<String>,
+    status_receiver: Option<u64>,
     staging: PathBuf,
     kept: bool,
     splits: BTreeMap<String, u64>,
@@ -296,6 +362,7 @@ impl Session {
             failed: false,
             error_code: 0,
             error_message: None,
+            status_receiver: None,
             staging,
             kept: false,
             splits: BTreeMap::new(),
@@ -884,17 +951,20 @@ impl<A: App> ActivityAuthority<'_, A> {
                 reply.i32(0);
             }
             COMMIT => {
-                // statusReceiver (IntentSender parcelable) is parsed by presence;
-                // callback delivery uses registered IPackageInstallerCallbacks and
-                // Aether Installer handoff in Phase 2b.
-                if request.i32().map_err(malformed)? != 0 {
-                    let _ = request.binder().map_err(malformed)?;
-                }
+                let status_receiver = match request.i32().map_err(malformed)? {
+                    0 => None,
+                    1 => {
+                        let node = request.nullable_local_binder().map_err(malformed)?;
+                        node.filter(|&n| self.senders.owns(Some(n)))
+                    }
+                    _ => return Err(malformed(io::ErrorKind::InvalidData.into())),
+                };
                 let for_transferred = request.i32().map_err(malformed)? != 0;
                 finish(&request)?;
                 if for_transferred {
                     return Err(unanswered("PackageInstaller.commit(forTransferred=true)"));
                 }
+                self.own_session_mut(id)?.status_receiver = status_receiver;
                 let outcome = self.commit_session(id)?;
                 eprintln!("package-installer: commit outcome={outcome:?}");
                 reply.i32(0);
@@ -1007,6 +1077,7 @@ impl<A: App> ActivityAuthority<'_, A> {
             self.installer.notify(self.app, ON_SESSION_FINISHED, |w| {
                 w.i32(id).i32(0);
             });
+            self.deliver_status(id, STATUS_FAILURE_INVALID, Some("No APK files staged"));
             return Ok(CommitOutcome::Failed {
                 id,
                 status: STATUS_FAILURE_INVALID,
@@ -1020,20 +1091,27 @@ impl<A: App> ActivityAuthority<'_, A> {
                     .and_then(|f| is_zip_archive(&f))
                     .unwrap_or(false);
             if !valid {
+                let message = format!("Invalid APK archive: {name}");
                 session.failed = true;
                 session.error_code = STATUS_FAILURE_INVALID;
-                session.error_message = Some(format!("Invalid APK archive: {name}"));
+                session.error_message = Some(message.clone());
                 self.installer.notify(self.app, ON_SESSION_FINISHED, |w| {
                     w.i32(id).i32(0);
                 });
+                self.deliver_status(id, STATUS_FAILURE_INVALID, Some(&message));
                 return Ok(CommitOutcome::Failed {
                     id,
                     status: STATUS_FAILURE_INVALID,
-                    message: format!("Invalid APK archive: {name}"),
+                    message,
                 });
             }
         }
         if !allowed {
+            self.deliver_status(
+                id,
+                STATUS_PENDING_USER_ACTION,
+                Some("Allow installing unknown apps in Aether Settings"),
+            );
             let pkg = self.start.bind.package_name.clone();
             if let Some(actions) = &mut self.start.actions {
                 let _ = actions.open_settings_for(&pkg, Some("install_packages"));
@@ -1041,18 +1119,19 @@ impl<A: App> ActivityAuthority<'_, A> {
             return Ok(CommitOutcome::NeedsUnknownSourcesConsent { id });
         }
         if names.len() > 1 {
+            let message = "Split APK installation awaits Phase 3 multi-split ingestion";
             let session = self.own_session_mut(id)?;
             session.failed = true;
             session.error_code = STATUS_FAILURE_INCOMPATIBLE;
-            session.error_message =
-                Some("Split APK installation awaits Phase 3 multi-split ingestion".into());
+            session.error_message = Some(message.into());
             self.installer.notify(self.app, ON_SESSION_FINISHED, |w| {
                 w.i32(id).i32(0);
             });
+            self.deliver_status(id, STATUS_FAILURE_INCOMPATIBLE, Some(message));
             return Ok(CommitOutcome::Failed {
                 id,
                 status: STATUS_FAILURE_INCOMPATIBLE,
-                message: "Split APK installation awaits Phase 3 multi-split ingestion".into(),
+                message: message.into(),
             });
         }
         let (single_name, _) = &names[0];
@@ -1085,6 +1164,11 @@ impl<A: App> ActivityAuthority<'_, A> {
         };
         if handed {
             self.own_session_mut(id)?.kept = true;
+            self.deliver_status(
+                id,
+                STATUS_PENDING_USER_ACTION,
+                Some("Confirm installation in Aether Installer"),
+            );
             Ok(CommitOutcome::OpenInstaller {
                 id,
                 status: STATUS_PENDING_USER_ACTION,
@@ -1097,11 +1181,27 @@ impl<A: App> ActivityAuthority<'_, A> {
             self.installer.notify(self.app, ON_SESSION_FINISHED, |w| {
                 w.i32(id).i32(0);
             });
+            self.deliver_status(
+                id,
+                STATUS_FAILURE_ABORTED,
+                Some("Aether Installer handoff aborted"),
+            );
             Ok(CommitOutcome::Failed {
                 id,
                 status: STATUS_FAILURE_ABORTED,
                 message: "Aether Installer handoff aborted".into(),
             })
+        }
+    }
+
+    fn deliver_status(&mut self, id: i32, status: i32, message: Option<&str>) {
+        let Some((receiver, pkg)) = self.installer.sessions.get(&id).and_then(|s| {
+            Some((s.status_receiver?, s.params.app_package_name.clone()))
+        }) else {
+            return;
+        };
+        if let Some(fill) = status_fill_intent(id, status, message, pkg.as_deref()) {
+            let _ = self.send_pending(Some(receiver), Some(fill), None);
         }
     }
 }
@@ -1251,5 +1351,56 @@ mod tests {
         authority.abandon_session(id).unwrap();
         assert!(!staging.exists());
         assert!(authority.installer.sessions.is_empty());
+    }
+
+    #[test]
+    fn status_fill_intent_encodes_all_package_installer_extras() {
+        let intent = status_fill_intent(
+            42,
+            STATUS_FAILURE_INVALID,
+            Some("bad apk"),
+            Some("dev.example.target"),
+        )
+        .expect("fill intent");
+        let entries = intent.extras.as_ref().unwrap().entries().unwrap();
+        assert!(entries.contains(&(
+            EXTRA_SESSION_ID.to_string(),
+            crate::android::binder::bundle::Extra::Integer(42)
+        )));
+        assert!(entries.contains(&(
+            EXTRA_STATUS.to_string(),
+            crate::android::binder::bundle::Extra::Integer(STATUS_FAILURE_INVALID)
+        )));
+        assert!(entries.contains(&(
+            EXTRA_STATUS_MESSAGE.to_string(),
+            crate::android::binder::bundle::Extra::Text("bad apk".into())
+        )));
+        assert!(entries.contains(&(
+            EXTRA_PACKAGE_NAME.to_string(),
+            crate::android::binder::bundle::Extra::Text("dev.example.target".into())
+        )));
+    }
+
+    #[test]
+    fn silent_update_requires_all_eight_android_15_conditions() {
+        assert!(silent_update_eligible(
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            USER_ACTION_NOT_REQUIRED,
+            35
+        ));
+        // Flip every single condition to prove none can be bypassed.
+        assert!(!silent_update_eligible(false, true, true, true, true, true, 2, 35));
+        assert!(!silent_update_eligible(true, false, true, true, true, true, 2, 35));
+        assert!(!silent_update_eligible(true, true, false, true, true, true, 2, 35));
+        assert!(!silent_update_eligible(true, true, true, false, true, true, 2, 35)); // first install!
+        assert!(!silent_update_eligible(true, true, true, true, false, true, 2, 35)); // other installer!
+        assert!(!silent_update_eligible(true, true, true, true, true, false, 2, 35)); // signature mismatch!
+        assert!(!silent_update_eligible(true, true, true, true, true, true, 1, 35)); // USER_ACTION_REQUIRED
+        assert!(!silent_update_eligible(true, true, true, true, true, true, 2, 30)); // pre-Android 12
     }
 }

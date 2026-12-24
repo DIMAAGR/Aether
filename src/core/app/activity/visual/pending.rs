@@ -190,6 +190,7 @@ pub fn verify_pending_app(package: &str) -> io::Result<PendingApp> {
         state: current.stopped.state.package.clone(),
         libraries,
         signing: None,
+        install_source: Default::default(),
     };
     let now = regime::uptime_millis()?;
     let info = installed_metadata.application_info(0, now)?;

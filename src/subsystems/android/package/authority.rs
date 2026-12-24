@@ -153,6 +153,17 @@ fn placed(
     themed(app)
 }
 
+/// Real installer provenance reported by `getInstallerPackageName` and
+/// `getInstallSourceInfo` (`android-15.0.0_r1`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct InstallSource {
+    pub(crate) initiating_package: Option<String>,
+    pub(crate) originating_package: Option<String>,
+    pub(crate) installing_package: Option<String>,
+    pub(crate) update_owner_package: Option<String>,
+    pub(crate) package_source: i32,
+}
+
 /// A package this authority installed for user 0.
 pub(crate) struct Installed {
     pub(crate) manifest: Manifest,
@@ -160,6 +171,7 @@ pub(crate) struct Installed {
     pub(crate) libraries: Option<AbsentOptionalLibraries>,
     /// `None` for a signature outside the profile, which is then refused.
     pub(crate) signing: Option<parcel_info::SigningInfo>,
+    pub(crate) install_source: InstallSource,
 }
 
 impl Installed {
@@ -607,12 +619,31 @@ impl PackageAuthority {
             }
             CAN_REQUEST_PACKAGE_INSTALLS => reply.i32(i32::from(self.can_install_packages)),
             // The user opened the APK. No other app installed it.
-            GET_INSTALLER_PACKAGE_NAME => reply.i32(-1),
+            GET_INSTALLER_PACKAGE_NAME => match package.install_source.installing_package.as_deref()
+            {
+                Some(name) => reply.string(name),
+                None => reply.i32(-1),
+            },
             // Initiating package and its signature, originating, installing
-            // and update owner packages, PACKAGE_SOURCE_UNSPECIFIED.
-            GET_INSTALL_SOURCE_INFO => (reply.i32(1).i32(-1).i32(-1).i32(-1).i32(-1))
-                .i32(-1)
-                .i32(0),
+            // and update owner packages, packageSource.
+            GET_INSTALL_SOURCE_INFO => {
+                let src = &package.install_source;
+                let opt = |r: &mut Writer, value: Option<&str>| match value {
+                    Some(name) => {
+                        r.string(name);
+                    }
+                    None => {
+                        r.i32(-1);
+                    }
+                };
+                reply.i32(1);
+                opt(&mut reply, src.initiating_package.as_deref());
+                reply.i32(-1); // initiatingPackageSigningInfo
+                opt(&mut reply, src.originating_package.as_deref());
+                opt(&mut reply, src.installing_package.as_deref());
+                opt(&mut reply, src.update_owner_package.as_deref());
+                reply.i32(src.package_source)
+            }
             // COMPONENT_ENABLED_STATE_DEFAULT, not an instant app, and the
             // user never allowed it to install others.
             _ => reply.i32(0),
@@ -1308,6 +1339,7 @@ mod tests {
                 manifest,
                 libraries: None,
                 signing: None,
+                install_source: InstallSource::default(),
                 state: PackageState {
                     code_path: app_info::code_path("dev.aether.probes.counter", &first, &second),
                     app_id: UID as i32,
@@ -2430,5 +2462,27 @@ mod tests {
         assert_eq!(words(&gids)[0], EX_UNSUPPORTED_OPERATION);
         let absent = ask(&mut owner, GET_PACKAGE_INFO, "no.such.app", Some(full));
         assert_eq!(words(&absent), [0, 0]);
+
+        // Provenance reported faithfully when populated by a store installer.
+        owner.packages[0].install_source = InstallSource {
+            initiating_package: Some("org.example.store".into()),
+            originating_package: None,
+            installing_package: Some("org.example.store".into()),
+            update_owner_package: Some("org.example.store".into()),
+            package_source: 2, // PACKAGE_SOURCE_STORE
+        };
+        let installer_reply = ask(&mut owner, GET_INSTALLER_PACKAGE_NAME, &package, None);
+        let mut r = Reader::new(&installer_reply);
+        assert_eq!(r.i32().unwrap(), 0);
+        assert_eq!(r.string().unwrap(), "org.example.store");
+        let source_reply = ask(&mut owner, GET_INSTALL_SOURCE_INFO, &package, None);
+        let mut r = Reader::new(&source_reply);
+        assert_eq!((r.i32().unwrap(), r.i32().unwrap()), (0, 1));
+        assert_eq!(r.nullable_string().unwrap().as_deref(), Some("org.example.store"));
+        assert_eq!(r.i32().unwrap(), -1); // signing info omitted
+        assert_eq!(r.nullable_string().unwrap(), None); // originating
+        assert_eq!(r.nullable_string().unwrap().as_deref(), Some("org.example.store"));
+        assert_eq!(r.nullable_string().unwrap().as_deref(), Some("org.example.store"));
+        assert_eq!(r.i32().unwrap(), 2);
     }
 }

@@ -1,6 +1,6 @@
 # AET-205 — Instalação estrutural de aplicativos por terceiros
 
-**Marco:** M07.5 (fundação) / M11 ([AET-176](176-catalogos-rede.md)) · **Estado:** Em andamento · **Versão:** 0.19.0+134 · **Depende de:** AET-149, AET-182, AET-188, AET-200, AET-204
+**Marco:** M07.5 (fundação) / M11 ([AET-176](176-catalogos-rede.md)) · **Estado:** Em andamento · **Versão:** 0.20.0+135 · **Depende de:** AET-149, AET-182, AET-188, AET-200, AET-204
 
 ## Objetivo
 
@@ -32,12 +32,14 @@ Decisão arquitetural: [ADR 107](../docs/decisions/decisoes.md#adr-107--instala�
 - [x] `createSession`, `openSession`, `openWrite`, `openRead`, `getNames`, `removeSplit`, `seal`, `close`, `commit`, `abandon`, `getSessionInfo`, `getAllSessions`, `getMySessions`, `getStagedSessions`, `registerCallback` / `unregisterCallback` e progresso via `IPackageInstallerCallback`.
 - [x] Validação de traversal em nomes de split, dono/usuário 0, `REQUEST_INSTALL_PACKAGES` + **"Permitir desta fonte"**, magic `PK\x03\x04`, recusa explícita de `multi-split` até Fase 3 (`STATUS_FAILURE_INCOMPATIBLE`), estágio `0400` e encaminhamento ao **Aether Installer** (nunca silencioso na primeira instalação).
 - [ ] `IPackageInstallerSession.write(fd)` com descritor de entrada (aguarda suporte a `fd` de entrada em `host_service::Call`; clientes streaming usam `openWrite`).
-- [ ] Entrega direta via `IntentSender` de `commit(statusReceiver)` para `STATUS_SUCCESS`/`STATUS_FAILURE_*` e suporte a `multi-split` na Fase 3.
+- [x] Entrega real via `IntentSender` de `commit(statusReceiver)` com `EXTRA_SESSION_ID`, `EXTRA_STATUS`, `EXTRA_STATUS_MESSAGE` e `EXTRA_PACKAGE_NAME` (via `send_pending`, `0.20.0+135`).
+- [ ] Suporte a `multi-split` na ingestão `.aet` (atualmente recusado explicitamente com `STATUS_FAILURE_INCOMPATIBLE`).
 
-### Fase 3 — Procedência, atualizações elegíveis e integração macOS (planejada)
+### Fase 3 — Procedência, atualizações elegíveis e integração macOS (em andamento · 0.20.0+135)
 
-- [ ] Persistência da procedência do instalador em cada `.aet`: `initiatingPackageName`, `installingPackageName`, `originatingPackageName`, `updateOwnerPackageName`, `packageSource` e digest do assinante do instalador.
-- [ ] `PackageManager.getInstallerPackageName()` (código `53`) e `PackageManager.getInstallSourceInfo()` (código `54`) lendo a procedência real.
+- [x] Modelo `InstallSource` em `package::authority::Installed` e serialização fiel em `PackageManager.getInstallerPackageName()` (`53`) e `PackageManager.getInstallSourceInfo()` (`54`) (`0.20.0+135`).
+- [x] Política pura `silent_update_eligible()` impondo todas as 8 condições do Android 15 r1 / ADR 107 para `UPDATE_PACKAGES_WITHOUT_USER_ACTION` (primeira instalação nunca silenciosa; testes cobrindo os 8 controles negativos).
+- [ ] Persistência de `InstallSource` no manifesto `.aet` / receipt e ingestão automática de atualizações elegíveis no pipeline `core/app/activity`.
 - [ ] Atualizações de apps existentes: preservar dados, permissões já concedidas, assinatura (recusar troca de assinante!), isolamento e `.app` instalado.
 - [ ] `android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION`: elegível **somente** quando:
   - o chamador declara `REQUEST_INSTALL_PACKAGES` e `UPDATE_PACKAGES_WITHOUT_USER_ACTION`;
