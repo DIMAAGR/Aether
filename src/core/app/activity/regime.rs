@@ -260,7 +260,7 @@ pub(super) fn quickcore(
         signing: package::settings::signing_info(bytes, app)
             .inspect_err(|e| eprintln!("quickcore · assinatura fora do perfil: {e}"))
             .ok(),
-        install_source: Default::default(),
+        install_source: super::visual::install_source(app.package()),
     };
     let info = installed
         .application_info(0, uptime_millis()?)

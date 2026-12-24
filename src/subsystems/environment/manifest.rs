@@ -10,9 +10,20 @@ pub const MANIFEST_NAME: &str = "manifest.json";
 pub const MANIFEST_LIMIT: usize = 16 * 1024;
 /// The only major this reader understands, and the newest minor it knows.
 const MAJOR: u32 = 1;
-const MINOR: u32 = 1;
+const MINOR: u32 = 2;
 /// The base APK of the first generation, and the only one schema 1.0 had.
 pub(crate) const FIRST_BASE: &str = "package/base.apk";
+
+/// Installer provenance persisted in schema 1.2 (`manifest.json`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ManifestInstallSource {
+    pub initiating: Option<String>,
+    pub originating: Option<String>,
+    pub installing: Option<String>,
+    pub update_owner: Option<String>,
+    /// `PackageInstaller.PACKAGE_SOURCE_*` (`0..=5`).
+    pub package_source: i32,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Manifest {
@@ -42,6 +53,8 @@ pub struct Details {
     pub abis: Vec<String>,
     /// Seconds since the Unix epoch.
     pub installed_at: u64,
+    /// Optional installer provenance (schema 1.2; absent in 1.1 and manual installs).
+    pub install_source: Option<ManifestInstallSource>,
 }
 
 fn field(name: &str, reason: &str) -> Failure {
@@ -152,7 +165,7 @@ impl Manifest {
             }
             None
         } else {
-            Some(Details::take(&mut take)?)
+            Some(Details::take(&mut take, schema.1)?)
         };
         let mut unknown: Vec<_> = fields.into_iter().map(|(name, _)| name).collect();
         unknown.sort_unstable();
@@ -189,8 +202,25 @@ impl Manifest {
             .version_name
             .as_deref()
             .map_or("null".into(), quoted);
+        let (minor, source_suffix) = match &details.install_source {
+            None => (1u32, String::new()),
+            Some(src) => {
+                let opt = |v: Option<&str>| v.map_or("null".into(), quoted);
+                (
+                    2u32,
+                    format!(
+                        ",\"install_source\":{{\"initiating\":{},\"originating\":{},\"installing\":{},\"update_owner\":{},\"package_source\":{}}}",
+                        opt(src.initiating.as_deref()),
+                        opt(src.originating.as_deref()),
+                        opt(src.installing.as_deref()),
+                        opt(src.update_owner.as_deref()),
+                        src.package_source,
+                    ),
+                )
+            }
+        };
         let record = format!(
-            "{{\"schema\":\"{MAJOR}.{MINOR}\",\"package\":{},\"base\":{},\"sha256\":{},\"instance_id\":{},\"generation\":{},\"version_code\":{},\"version_name\":{name},\"signers\":{},\"lineage\":{},\"abis\":{},\"installed_at\":{}}}\n",
+            "{{\"schema\":\"{MAJOR}.{minor}\",\"package\":{},\"base\":{},\"sha256\":{},\"instance_id\":{},\"generation\":{},\"version_code\":{},\"version_name\":{name},\"signers\":{},\"lineage\":{},\"abis\":{},\"installed_at\":{}{source_suffix}}}\n",
             quoted(package),
             quoted(base),
             quoted(sha256),
@@ -208,7 +238,7 @@ impl Manifest {
 }
 
 impl Details {
-    fn take(take: &mut impl FnMut(&str) -> Option<Json>) -> Result<Self, Failure> {
+    fn take(take: &mut impl FnMut(&str) -> Option<Json>, minor: u32) -> Result<Self, Failure> {
         let mut need = |name: &str| take(name).ok_or_else(|| field(name, "ausente"));
         fn number<T: std::str::FromStr>(name: &str, value: Json) -> Result<T, Failure> {
             match value {
@@ -267,6 +297,55 @@ impl Details {
                 !s.is_empty() && s.len() <= 255 && !s.chars().any(|c| c.is_control() || c == '/')
             })?,
             installed_at: number("installed_at", need("installed_at")?)?,
+            install_source: if minor >= 2 {
+                match take("install_source") {
+                    None | Some(Json::Null) => None,
+                    Some(value) => Some(ManifestInstallSource::parse(value)?),
+                }
+            } else {
+                None
+            },
+        })
+    }
+}
+
+impl ManifestInstallSource {
+    fn parse(value: Json) -> Result<Self, Failure> {
+        let Json::Object(mut fields) = value else {
+            return Err(field("install_source", "esperado objeto JSON"));
+        };
+        let mut take = |name: &str| {
+            fields
+                .iter()
+                .position(|(k, _)| k == name)
+                .map(|at| fields.swap_remove(at).1)
+        };
+        let opt_pkg = |name: &str, v: Option<Json>| match v {
+            None | Some(Json::Null) => Ok(None),
+            Some(Json::String(s)) if package_name(&s) && s.len() <= 230 => Ok(Some(s)),
+            Some(_) => Err(field(name, "nome de pacote inválido em install_source")),
+        };
+        let initiating = opt_pkg("initiating", take("initiating"))?;
+        let originating = opt_pkg("originating", take("originating"))?;
+        let installing = opt_pkg("installing", take("installing"))?;
+        let update_owner = opt_pkg("update_owner", take("update_owner"))?;
+        let package_source = match take("package_source") {
+            None => 0,
+            Some(Json::Number(text)) => match text.parse::<i32>() {
+                Ok(v) if (0..=5).contains(&v) => v,
+                _ => return Err(field("package_source", "esperado inteiro entre 0 e 5")),
+            },
+            Some(_) => return Err(field("package_source", "esperado inteiro entre 0 e 5")),
+        };
+        if !fields.is_empty() {
+            return Err(field(&fields[0].0, "campo inexistente em install_source"));
+        }
+        Ok(Self {
+            initiating,
+            originating,
+            installing,
+            update_owner,
+            package_source,
         })
     }
 }
@@ -410,5 +489,40 @@ mod tests {
         .unwrap();
         assert_eq!(again, read);
         assert_eq!(record.trim_end(), second());
+
+        let mut with_source = read.details.clone().unwrap();
+        with_source.install_source = Some(ManifestInstallSource {
+            initiating: Some("org.example.store".into()),
+            originating: None,
+            installing: Some("org.example.store".into()),
+            update_owner: Some("org.example.store".into()),
+            package_source: 2,
+        });
+        let (parsed, text) = Manifest::installed(
+            &read.package,
+            &read.base,
+            &read.sha256,
+            with_source.clone(),
+        )
+        .unwrap();
+        assert_eq!(parsed.schema, (1, 2));
+        assert_eq!(
+            parsed.details.as_ref().unwrap().install_source,
+            with_source.install_source
+        );
+        // `install_source` is rejected in schema 1.1.
+        assert_eq!(
+            refused(&text.replace("\"1.2\"", "\"1.1\"")),
+            Rule::Field
+        );
+        // Invalid package name or out-of-range package_source is refused.
+        assert_eq!(
+            refused(&text.replace("org.example.store", "../bad")),
+            Rule::Field
+        );
+        assert_eq!(
+            refused(&text.replace("\"package_source\":2", "\"package_source\":9")),
+            Rule::Field
+        );
     }
 }

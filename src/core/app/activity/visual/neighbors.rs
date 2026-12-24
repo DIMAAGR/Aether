@@ -553,7 +553,7 @@ impl Others for Neighbors {
                 state,
                 libraries,
                 signing: other.signing.clone(),
-                install_source: Default::default(),
+                install_source: container::install_source(&other.package),
             },
         }))
     }

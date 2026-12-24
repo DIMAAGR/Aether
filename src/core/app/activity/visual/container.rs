@@ -6,7 +6,7 @@ use crate::android::{admission::package_name, package};
 use crate::core::app::admission_check;
 use crate::platforms::{app_launcher, private_files as files};
 use crate::subsystems::environment::{
-    Details, FIRST_BASE, MANIFEST_LIMIT, MANIFEST_NAME, Manifest,
+    Details, FIRST_BASE, MANIFEST_LIMIT, MANIFEST_NAME, Manifest, ManifestInstallSource,
 };
 use files::Held;
 use std::io::ErrorKind;
@@ -268,11 +268,157 @@ pub(super) fn recover(parent: &File) {
     }
 }
 
+#[derive(Clone, Debug, Default)]
+pub struct InstallOptions {
+    pub confirmed: Option<String>,
+    pub allow_update: bool,
+    pub install_source: Option<ManifestInstallSource>,
+}
+
+/// Reads persisted installer provenance (`schema 1.2`) from an installed `.aet`.
+/// Returns manual-install defaults for `1.0`/`1.1` containers or missing entries.
+pub(in crate::core::app::activity) fn install_source(
+    package: &str,
+) -> crate::android::package::authority::InstallSource {
+    let loaded = (|| -> io::Result<_> {
+        let dir = located(package)?;
+        let saved = receipt(&dir, package)?;
+        Ok(saved.details.and_then(|d| d.install_source))
+    })();
+    match loaded {
+        Ok(Some(src)) => crate::android::package::authority::InstallSource {
+            initiating_package: src.initiating,
+            originating_package: src.originating,
+            installing_package: src.installing,
+            update_owner_package: src.update_owner,
+            package_source: src.package_source,
+        },
+        _ => Default::default(),
+    }
+}
+
 fn publish(
     parent: &File,
     inventory: &package::Inventory,
     bytes: &[u8],
+    identity: (Vec<String>, Vec<String>),
+    step: impl FnMut(Step) -> io::Result<()>,
+) -> io::Result<()> {
+    publish_with_options(parent, inventory, bytes, identity, false, None, step)
+}
+
+fn signers_compatible(
+    old_signers: &[String],
+    new_signers: &[String],
+    new_lineage: &[String],
+) -> bool {
+    if old_signers.is_empty() || new_signers.is_empty() {
+        return false;
+    }
+    if old_signers == new_signers {
+        return true;
+    }
+    // Android v3 key rotation: new signing lineage must contain the installed signer.
+    old_signers.len() == 1
+        && new_signers.len() == 1
+        && new_lineage.iter().any(|ancestor| ancestor == &old_signers[0])
+}
+
+fn update_in_place(
+    parent: &File,
+    existing: File,
+    inventory: &package::Inventory,
+    bytes: &[u8],
     (signers, lineage): (Vec<String>, Vec<String>),
+    new_source: Option<ManifestInstallSource>,
+) -> io::Result<()> {
+    let (name, digest) = (inventory.manifest.package.as_str(), &inventory.sha256);
+    let dir = Held::exclusive(existing).map_err(busy)?;
+    let _volume = environment::hold_app(&dir.0).map_err(busy)?;
+    let saved = receipt(&dir.0, name)?;
+    if saved.sha256 == *digest {
+        base(&dir.0, &saved)?;
+        return remember(parent, name, &dir.0);
+    }
+    let old = saved.details.ok_or_else(|| {
+        io::Error::new(
+            ErrorKind::InvalidData,
+            format!("{name}: container schema 1.0 sem signatários registrados não pode ser atualizado in-place"),
+        )
+    })?;
+    if !signers_compatible(&old.signers, &signers, &lineage) {
+        return Err(io::Error::new(
+            ErrorKind::PermissionDenied,
+            format!("{name}: assinatura incompatível com a versão instalada; atualização recusada"),
+        ));
+    }
+    let new_version = inventory.manifest.version_code.unwrap_or_default();
+    if new_version < old.version_code {
+        return Err(io::Error::new(
+            ErrorKind::InvalidInput,
+            format!(
+                "{name}: downgrade recusado (instalado {}, recebido {new_version})",
+                old.version_code
+            ),
+        ));
+    }
+    let next_gen = old
+        .generation
+        .checked_add(1)
+        .ok_or_else(|| io::Error::new(ErrorKind::InvalidData, "limite de gerações atingido"))?;
+    let gen_dir_name = next_gen.to_string();
+    let new_base = format!("package/{gen_dir_name}/base.apk");
+    let pkg_dir = files::open_directory(&dir.0, b"package")?;
+    match files::make_directory(&pkg_dir, gen_dir_name.as_bytes()) {
+        Err(e) if e.kind() != ErrorKind::AlreadyExists => return Err(e),
+        _ => {}
+    }
+    let gen_dir = files::open_directory(&pkg_dir, gen_dir_name.as_bytes())?;
+    files::publish(&gen_dir, b"base.apk", bytes, true)?;
+    let merged_source = match (new_source, old.install_source) {
+        (Some(mut incoming), Some(previous)) => {
+            if incoming.update_owner.is_none()
+                && incoming.installing.is_some()
+                && incoming.installing == previous.update_owner
+            {
+                incoming.update_owner = previous.update_owner;
+            }
+            Some(incoming)
+        }
+        (Some(incoming), None) => Some(incoming),
+        (None, previous) => previous,
+    };
+    let (_, record) = Manifest::installed(
+        name,
+        &new_base,
+        digest,
+        Details {
+            instance: old.instance,
+            generation: next_gen,
+            version_code: new_version,
+            version_name: inventory.manifest.version_name.clone(),
+            signers,
+            lineage,
+            abis: inventory.abis().into_iter().map(str::to_owned).collect(),
+            installed_at: old.installed_at,
+            install_source: merged_source,
+        },
+    )
+    .map_err(|e| io::Error::new(ErrorKind::InvalidInput, e))?;
+    files::publish(&dir.0, MANIFEST_NAME.as_bytes(), record.as_bytes(), true)?;
+    base(&dir.0, &receipt(&dir.0, name)?)?;
+    dir.0.sync_all()?;
+    remember(parent, name, &dir.0)?;
+    parent.sync_all()
+}
+
+fn publish_with_options(
+    parent: &File,
+    inventory: &package::Inventory,
+    bytes: &[u8],
+    (signers, lineage): (Vec<String>, Vec<String>),
+    allow_update: bool,
+    install_source: Option<ManifestInstallSource>,
     mut step: impl FnMut(Step) -> io::Result<()>,
 ) -> io::Result<()> {
     let (name, digest) = (inventory.manifest.package.as_str(), &inventory.sha256);
@@ -284,10 +430,20 @@ fn publish(
         Ok(existing) => {
             let saved = receipt(&existing, name)?;
             if saved.sha256 != *digest {
+                if allow_update {
+                    return update_in_place(
+                        parent,
+                        existing,
+                        inventory,
+                        bytes,
+                        (signers, lineage),
+                        install_source,
+                    );
+                }
                 return Err(io::Error::new(
                     ErrorKind::AlreadyExists,
                     format!(
-                        "{name} já está instalado com outro APK. A atualização que preserva os dados ainda não existe (AET-075). aether uninstall {name} remove o app e os dados dele"
+                        "{name} já está instalado com outro APK. Use `aether install --update` para atualização preservando os dados, ou `aether uninstall {name}` para remover"
                     ),
                 ));
             }
@@ -314,6 +470,7 @@ fn publish(
             lineage,
             abis: inventory.abis().into_iter().map(str::to_owned).collect(),
             installed_at,
+            install_source,
         },
     )
     .map_err(|e| io::Error::new(ErrorKind::InvalidInput, e))?;
@@ -508,13 +665,23 @@ pub fn preview_install(path: &Path) -> io::Result<InstallPreview> {
 }
 
 pub fn install_confirmed(path: &Path, digest: &str) -> io::Result<bool> {
-    install(path, Some(digest))
+    install_with_options(
+        path,
+        InstallOptions {
+            confirmed: Some(digest.to_owned()),
+            ..Default::default()
+        },
+    )
 }
 
-pub(super) fn install(path: &Path, confirmed: Option<&str>) -> io::Result<bool> {
+pub fn install_with_options(path: &Path, options: InstallOptions) -> io::Result<bool> {
     let bytes = read_bounded(path, package::MAX_APK_SIZE)?;
     let digest = sha256_hex(&bytes);
-    if confirmed.is_some_and(|expected| expected != digest) {
+    if options
+        .confirmed
+        .as_deref()
+        .is_some_and(|expected| expected != digest)
+    {
         return Err(io::Error::new(
             ErrorKind::InvalidData,
             "O APK mudou após a análise. Abra o arquivo novamente.",
@@ -560,12 +727,21 @@ pub(super) fn install(path: &Path, confirmed: Option<&str>) -> io::Result<bool> 
         ErrorKind::StorageFull => io::Error::new(e.kind(), "disco cheio. Nada foi instalado"),
         ErrorKind::PermissionDenied => io::Error::new(
             e.kind(),
-            format!("sem permissão em ~/{PLACE} ({e}). Nada foi instalado"),
+            format!("sem permissão ou assinatura incompatível em ~/{PLACE} ({e}). Nada foi alterado"),
         ),
         _ => e,
     };
     let parent = root(&home, true).map_err(undone)?;
-    publish(&parent, &inventory, &bytes, identity, |_| Ok(())).map_err(undone)?;
+    publish_with_options(
+        &parent,
+        &inventory,
+        &bytes,
+        identity,
+        options.allow_update,
+        options.install_source,
+        |_| Ok(()),
+    )
+    .map_err(undone)?;
     println!(
         "Pasta instalada · {}",
         Path::new(&std::ffi::OsString::from_vec(files::path_of(&locate(
@@ -1217,6 +1393,101 @@ mod tests {
         fs::write(path.join(MANIFEST_NAME), b"{}")?;
         volume::released(|| gone("org.example"))?;
         assert!(names(&temp.join(PLACE))?.is_empty());
+        fs::remove_dir_all(temp)
+    }
+
+    #[test]
+    fn in_place_update_preserves_data_and_refuses_signer_mismatch_and_downgrade() -> io::Result<()>
+    {
+        let temp = temporary()?;
+        let parent = root(&temp, true)?;
+        let signer_a = vec!["a".repeat(64)];
+        let signer_b = vec!["b".repeat(64)];
+        let source = ManifestInstallSource {
+            initiating: Some("org.example.store".into()),
+            originating: None,
+            installing: Some("org.example.store".into()),
+            update_owner: Some("org.example.store".into()),
+            package_source: 2,
+        };
+        let mut v1 = inventory("org.example", b"apk-v1");
+        v1.manifest.version_code = Some(10);
+        publish_with_options(
+            &parent,
+            &v1,
+            b"apk-v1",
+            (signer_a.clone(), Vec::new()),
+            false,
+            Some(source.clone()),
+            |_| Ok(()),
+        )?;
+        let path = temp.join(PLACE).join("org.example.aet");
+        fs::create_dir_all(path.join("data"))?;
+        fs::write(path.join("data/user-file"), b"keep-me")?;
+        fs::write(path.join("permissions-v1"), b"keep-perms")?;
+
+        let first = receipt(&File::open(&path)?, "org.example")?;
+        assert_eq!(first.schema, (1, 2));
+        assert_eq!(first.generation(), 1);
+        let first_details = first.details.clone().unwrap();
+        assert_eq!(first_details.install_source.as_ref(), Some(&source));
+
+        // Negative control 1: different signer is refused, leaving gen 1 & data intact.
+        let mut bad_sig = inventory("org.example", b"apk-v2-forged");
+        bad_sig.manifest.version_code = Some(11);
+        let err = publish_with_options(
+            &parent,
+            &bad_sig,
+            b"apk-v2-forged",
+            (signer_b, Vec::new()),
+            true,
+            Some(source.clone()),
+            |_| Ok(()),
+        )
+        .unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::PermissionDenied);
+        assert_eq!(receipt(&File::open(&path)?, "org.example")?.generation(), 1);
+
+        // Negative control 2: downgrade is refused, leaving gen 1 intact.
+        let mut downgrade = inventory("org.example", b"apk-v0");
+        downgrade.manifest.version_code = Some(9);
+        let err = publish_with_options(
+            &parent,
+            &downgrade,
+            b"apk-v0",
+            (signer_a.clone(), Vec::new()),
+            true,
+            Some(source.clone()),
+            |_| Ok(()),
+        )
+        .unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::InvalidInput);
+        assert_eq!(receipt(&File::open(&path)?, "org.example")?.generation(), 1);
+
+        // Positive: same signer and higher versionCode updates in-place, preserving data & permissions.
+        let mut v2 = inventory("org.example", b"apk-v2");
+        v2.manifest.version_code = Some(12);
+        publish_with_options(
+            &parent,
+            &v2,
+            b"apk-v2",
+            (signer_a, Vec::new()),
+            true,
+            Some(source.clone()),
+            |_| Ok(()),
+        )?;
+        let updated = receipt(&File::open(&path)?, "org.example")?;
+        assert_eq!(updated.generation(), 2);
+        assert_eq!(updated.base, "package/2/base.apk");
+        assert_eq!(base(&File::open(&path)?, &updated)?, b"apk-v2");
+        let updated_details = updated.details.unwrap();
+        assert_eq!(updated_details.instance, first_details.instance);
+        assert_eq!(updated_details.installed_at, first_details.installed_at);
+        assert_eq!(updated_details.version_code, 12);
+        assert_eq!(updated_details.install_source.as_ref(), Some(&source));
+        assert_eq!(fs::read(path.join("data/user-file"))?, b"keep-me");
+        assert_eq!(fs::read(path.join("permissions-v1"))?, b"keep-perms");
+
         fs::remove_dir_all(temp)
     }
 }

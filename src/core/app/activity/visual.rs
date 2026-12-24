@@ -20,10 +20,10 @@ mod container;
 #[cfg(feature = "bundled-runtime")]
 pub(super) use container::sessions;
 pub use container::{
-    InstallPreview, container_states, has_app, install_confirmed, list_containers, preview_install,
-    uninstall,
+    InstallOptions, InstallPreview, container_states, has_app, install_confirmed,
+    install_with_options, list_containers, preview_install, uninstall,
 };
-pub(super) use container::{launcher_name, shared_storage};
+pub(super) use container::{install_source, launcher_name, shared_storage};
 mod environment;
 pub use environment::{Environment, environments, reset_environment};
 mod installation_identity;
@@ -764,7 +764,7 @@ pub fn check_visual_source(path: &Path) -> io::Result<&'static str> {
 }
 
 pub fn install_visual(path: &Path) -> io::Result<bool> {
-    container::install(path, None)
+    container::install_with_options(path, container::InstallOptions::default())
 }
 
 /// Explicit laboratory operation for the stopped Android volume controls.

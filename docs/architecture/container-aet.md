@@ -35,6 +35,7 @@ Objeto JSON em UTF-8 com até 16 KiB.
 | `signers`, `lineage` | 1.1 | Listas de SHA-256 de certificados | Continuidade em atualizações. Vazias em pacote só com v1, que é armazenado e nunca executado |
 | `abis` | 1.1 | Lista de nomes | Comparada ao APK |
 | `installed_at` | 1.1 | Segundos desde 1970 | Mostrado na lista |
+| `install_source` | 1.2 | Objeto opcional (`initiating`, `originating`, `installing`, `update_owner`, `package_source` em `0..=5`) | Procedência real de instalação por terceiros (ADR 107 / AET-205); ausente em `1.1` e instalações manuais |
 
 ```json
 {"schema":"1.1","package":"dev.aether.probe","base":"package/base.apk","sha256":"f919a1b7e6ec7fbe6dbcf73ba92749a355613a14263fae2433eac27bf14b6154","instance_id":"00112233445566778899aabbccddeeff","generation":1,"version_code":1,"version_name":"1.0","signers":[],"lineage":[],"abis":["arm64-v8a"],"installed_at":1798000000}

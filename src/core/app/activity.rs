@@ -173,11 +173,12 @@ mod visual_request;
 mod volume;
 pub use crate::android::permissions::decisions::Decision;
 pub use regime::Regime;
+pub use crate::subsystems::environment::ManifestInstallSource;
 pub use visual::{
-    AppPermissions, Environment, InstallPreview, Installation, InstalledApp, LaunchLogs,
-    PendingApp, Usage, bind_installed_worker, check_visual_source, container_states,
+    AppPermissions, Environment, InstallOptions, InstallPreview, Installation, InstalledApp,
+    LaunchLogs, PendingApp, Usage, bind_installed_worker, check_visual_source, container_states,
     decide_permissions, environment_usage, environments, has_app, install_confirmed,
-    install_visual, installed_app, installed_apps, launch_in, launch_visual,
+    install_visual, install_with_options, installed_app, installed_apps, launch_in, launch_visual,
     launch_visual_with_logs, list_apps, list_containers, list_pending_apps, list_permissions,
     open_in_background, open_or_show, prepare_stopped, preview_install, reset_app,
     reset_environment, resolve_visual, review, stop, uninstall, verify_pending_app,

@@ -1,6 +1,6 @@
 # AET-205 — Instalação estrutural de aplicativos por terceiros
 
-**Marco:** M07.5 (fundação) / M11 ([AET-176](176-catalogos-rede.md)) · **Estado:** Em andamento · **Versão:** 0.22.2+141 · **Depende de:** AET-149, AET-182, AET-188, AET-200, AET-204
+**Marco:** M07.5 (fundação) / M11 ([AET-176](176-catalogos-rede.md)) · **Estado:** Em andamento · **Versão:** 0.22.3+142 · **Depende de:** AET-149, AET-182, AET-188, AET-200, AET-204
 
 ## Objetivo
 
@@ -39,8 +39,9 @@ Decisão arquitetural: [ADR 107](../docs/decisions/decisoes.md#adr-107--instala�
 
 - [x] Modelo `InstallSource` em `package::authority::Installed` e serialização fiel em `PackageManager.getInstallerPackageName()` (`53`) e `PackageManager.getInstallSourceInfo()` (`54`) (`0.20.0+135`).
 - [x] Política pura `silent_update_eligible()` impondo todas as 8 condições do Android 15 r1 / ADR 107 para `UPDATE_PACKAGES_WITHOUT_USER_ACTION` (primeira instalação nunca silenciosa; testes cobrindo os 8 controles negativos).
-- [ ] Persistência de `InstallSource` no manifesto `.aet` / receipt e ingestão automática de atualizações elegíveis no pipeline `core/app/activity`.
-- [ ] Atualizações de apps existentes: preservar dados, permissões já concedidas, assinatura (recusar troca de assinante!), isolamento e `.app` instalado.
+- [x] Persistência de `InstallSource` no manifesto `.aet` (`schema 1.2`, opcional e retrocompatível com `1.0`/`1.1`) lida em `regime.rs` e `neighbors.rs` (`0.22.3+142`).
+- [x] Atualizações de apps existentes in-place (`update_in_place` + `aether install --update --installer <pkg> --package-source <N>`): preserva `instance_id`, `data/`, `permissions-v1`, avança `generation` para `package/<n>/base.apk`, verifica continuidade de assinatura/lineage (recusa troca de assinante) e recusa downgrade (`0.22.3+142`).
+- [ ] Ingestão automática de atualizações elegíveis via `PackageInstaller.commit` -> `update_in_place` (e atualização do bundle `Aether Installer.app` para oferecer `--update` com consentimento explícito).
 - [ ] `android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION`: elegível **somente** quando:
   - o chamador declara `REQUEST_INSTALL_PACKAGES` e `UPDATE_PACKAGES_WITHOUT_USER_ACTION`;
   - o usuário habilitou **"Permitir desta fonte"** para o chamador;

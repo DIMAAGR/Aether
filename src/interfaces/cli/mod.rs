@@ -284,8 +284,18 @@ fn visual(action: &str, args: &[String], entry: std::io::Result<i64>) -> i32 {
         ("install", [flag, apk]) if flag == "--prepare-stopped" => {
             aether::activity::prepare_stopped(std::path::Path::new(apk))
         }
-        ("install", [flag, apk]) if flag == "--yes" => aether::activity::install_visual(std::path::Path::new(apk)),
-        ("install", [apk]) if !apk.starts_with('-') => installer::install(std::path::Path::new(apk)),
+        ("install", [flag, apk]) if flag == "--yes" => {
+            aether::activity::install_visual(std::path::Path::new(apk))
+        }
+        ("install", [apk]) if !apk.starts_with('-') => {
+            installer::install(std::path::Path::new(apk))
+        }
+        ("install", args) => match parse_install_options(args) {
+            Some((apk, options)) => {
+                aether::activity::install_with_options(std::path::Path::new(apk), options)
+            }
+            None => return usage_error(HELP),
+        },
         ("open", args) => match parse_launch(args) {
             Some(Launch {
                 target,
@@ -680,6 +690,82 @@ fn accounts_command(args: &[String]) -> i32 {
         }
         _ => usage_error("aether accounts <list [--json] | remove <tipo> <nome>>"),
     }
+}
+
+#[cfg(feature = "keystore")]
+fn parse_install_options(args: &[String]) -> Option<(&str, aether::activity::InstallOptions)> {
+    use aether::activity::{InstallOptions, ManifestInstallSource};
+    let mut options = InstallOptions::default();
+    let mut yes_or_confirmed = false;
+    let mut installer: Option<String> = None;
+    let mut package_source: Option<i32> = None;
+    let mut apk: Option<&str> = None;
+    let mut iter = args.iter();
+    while let Some(arg) = iter.next() {
+        match arg.as_str() {
+            "--yes" => yes_or_confirmed = true,
+            "--update" => options.allow_update = true,
+            "--confirmed" => {
+                let digest = iter.next()?;
+                if options.confirmed.replace(digest.clone()).is_some() {
+                    return None;
+                }
+                yes_or_confirmed = true;
+            }
+            "--installer" => {
+                let pkg = iter.next()?;
+                if installer.replace(pkg.clone()).is_some() {
+                    return None;
+                }
+            }
+            "--package-source" => {
+                let v: i32 = iter.next()?.parse().ok()?;
+                if !(0..=5).contains(&v) || package_source.replace(v).is_some() {
+                    return None;
+                }
+            }
+            flag if flag.starts_with('-') => return None,
+            path => {
+                if apk.replace(path).is_some() {
+                    return None;
+                }
+            }
+        }
+    }
+    let apk = apk?;
+    if !yes_or_confirmed {
+        return None;
+    }
+    if installer.is_some() || package_source.is_some() {
+        options.install_source = Some(ManifestInstallSource {
+            initiating: installer.clone(),
+            originating: None,
+            installing: installer.clone(),
+            update_owner: installer,
+            package_source: package_source.unwrap_or(2), // PACKAGE_SOURCE_STORE
+        });
+    }
+    Some((apk, options))
+}
+
+#[cfg(all(test, feature = "keystore"))]
+#[test]
+fn parse_install_options_accepts_update_and_installer_and_rejects_unconfirmed() {
+    let parse = |s: &str| {
+        let v: Vec<String> = s.split_whitespace().map(String::from).collect();
+        parse_install_options(&v).map(|(p, o)| (p.to_owned(), o))
+    };
+    let (apk, opts) = parse("--update --yes --installer org.example.store --package-source 2 app.apk").unwrap();
+    assert_eq!(apk, "app.apk");
+    assert!(opts.allow_update);
+    let src = opts.install_source.unwrap();
+    assert_eq!(src.installing.as_deref(), Some("org.example.store"));
+    assert_eq!(src.update_owner.as_deref(), Some("org.example.store"));
+    assert_eq!(src.package_source, 2);
+    // Without --yes or --confirmed it is refused.
+    assert!(parse("--update app.apk").is_none());
+    // Out-of-range package source is refused.
+    assert!(parse("--yes --package-source 9 app.apk").is_none());
 }
 
 #[cfg(all(test, feature = "keystore"))]
