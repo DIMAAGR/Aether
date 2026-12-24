@@ -104,6 +104,7 @@ pub(crate) use grants::known as permission_call;
 pub(crate) use grants::{ChoiceStore, OpenStorage, UserChoices};
 pub(crate) use neighbors::{ARRIVED, FAILED, LINK, OtherProvider, Others};
 pub(crate) use senders::FIRST_SENDER_NODE;
+pub(crate) use services::SET_SERVICE_FOREGROUND;
 pub(crate) use ui_mode::known as ui_mode_call;
 
 const USER_MANAGER: &str = "android.os.IUserManager";

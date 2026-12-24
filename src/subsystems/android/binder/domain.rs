@@ -1031,15 +1031,12 @@ impl Authority {
         if parcel.shared && !apps(endpoint.principal, target.principal) {
             return Err(ErrorKind::PermissionDenied.into());
         }
+        if parcel.withheld && !allows_withheld(target.principal, node.binder, code) {
+            return Err(ErrorKind::PermissionDenied.into());
+        }
         use crate::android::activity::authority::{
             ACTIVITY_MANAGER_NODE, PUBLISH_CONTENT_PROVIDERS,
         };
-        if parcel.withheld
-            && !(matches!(target.principal, FixturePrincipal::HostedActivity(_))
-                && node.binder >= crate::android::activity::authority::FIRST_FACADE_NODE)
-        {
-            return Err(ErrorKind::PermissionDenied.into());
-        }
         if matches!(target.principal, FixturePrincipal::HostedActivity(_))
             // Notification tokens and callbacks must originate at the
             // calling endpoint, before transfer turns both into handles. A
@@ -1488,6 +1485,37 @@ fn font_binding(
                         && rest.starts_with(':')
             })
         })
+}
+
+fn allows_withheld(target: FixturePrincipal, node: u64, code: u32) -> bool {
+    use crate::android::activity::authority::{
+        ACTIVITY_MANAGER_NODE, FIRST_FACADE_NODE, SET_SERVICE_FOREGROUND,
+    };
+    matches!(target, FixturePrincipal::HostedActivity(_))
+        && (node >= FIRST_FACADE_NODE
+            || (node == ACTIVITY_MANAGER_NODE && code == SET_SERVICE_FOREGROUND))
+}
+
+#[test]
+fn withheld_notification_bitmap_is_admitted_for_set_service_foreground_and_facades() {
+    use crate::android::activity::authority::{
+        ACTIVITY_MANAGER_NODE, FIRST_FACADE_NODE, SET_SERVICE_FOREGROUND,
+    };
+    use crate::android::visual_fixture::VisualFixture;
+    let hosted = FixturePrincipal::HostedActivity(VisualFixture::Counter.app());
+    assert!(allows_withheld(hosted, FIRST_FACADE_NODE, 1));
+    assert!(allows_withheld(
+        hosted,
+        ACTIVITY_MANAGER_NODE,
+        SET_SERVICE_FOREGROUND
+    ));
+    // Negative controls: other AMS codes and non-hosted principals stay refused.
+    assert!(!allows_withheld(hosted, ACTIVITY_MANAGER_NODE, 1));
+    assert!(!allows_withheld(
+        FixturePrincipal::SystemServer,
+        ACTIVITY_MANAGER_NODE,
+        SET_SERVICE_FOREGROUND
+    ));
 }
 
 #[test]

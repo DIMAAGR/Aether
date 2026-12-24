@@ -50,7 +50,7 @@ O caminho até ali exigiu, todos por contrato:
 ## Pendente fora da rede
 
 - Atividade em formato de diálogo derruba o app com `unsupported window bounds`. Vista no aviso de certificado do VLC. Tratar com a [AET-199](199-menu-em-tela-cheia.md), que tem a mesma exceção.
-- O broker nega `setServiceForeground` do VLC com vídeo da rede em modo música. Causa não investigada.
+- O broker nega `setServiceForeground` do VLC com vídeo da rede em modo música. **Corrigido na `0.21.2+138`**: `domain.rs` agora admite `parcel.withheld` (bitmap ashmem de notificação já removido com segurança pelo broker) em `ACTIVITY_MANAGER_NODE` código `75` (`SET_SERVICE_FOREGROUND`), com teste unitário positivo e negativo. Falta confirmar ao vivo com o VLC tocando vídeo de rede em modo música.
 
 ## Fora do recorte
 

@@ -22,7 +22,7 @@ const PUBLISH_SERVICE: u32 = 40;
 const STOP_SERVICE_TOKEN: u32 = 50;
 pub(super) const SERVICE_DONE_EXECUTING: u32 = 62;
 const UNBIND_FINISHED: u32 = 73;
-const SET_SERVICE_FOREGROUND: u32 = 75;
+pub(crate) const SET_SERVICE_FOREGROUND: u32 = 75;
 const GET_FOREGROUND_SERVICE_TYPE: u32 = 76;
 /// `Service.stopForeground`.
 const STOP_FOREGROUND_REMOVE: i32 = 1;
