@@ -77,8 +77,8 @@ impl Section {
             Self::General => {
                 "Language, date and keyboard come from the Mac. Aether has no separate values to change."
             }
-            Self::Accounts => "Aether does not have an Android account service.",
-            Self::Developer
+            Self::Accounts
+            | Self::Developer
             | Self::Notifications
             | Self::Apps
             | Self::Storage
@@ -312,6 +312,15 @@ pub struct Installation {
 pub struct Environment {
     pub name: String,
     pub usage: Usage,
+}
+
+/// Public metadata of a local Android account (`aether accounts list --json`).
+/// Never carries passwords or auth tokens.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Account {
+    pub account_type: String,
+    pub name: String,
+    pub owner: String,
 }
 
 /// The operations that delete data. Each one shows what goes before it runs.
@@ -736,5 +745,12 @@ mod tests {
         );
         assert_eq!(app.categories(), [Category::InstallPackages]);
         assert!(app.summary(Category::InstallPackages).contains("permitir desta fonte"));
+    }
+
+    #[test]
+    fn accounts_section_is_available() {
+        assert!(Section::Accounts.unavailable().is_none());
+        assert!(Section::Privacy.unavailable().is_none());
+        assert!(Section::Network.unavailable().is_some());
     }
 }

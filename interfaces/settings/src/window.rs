@@ -51,6 +51,8 @@ enum Job {
     },
     Stop(String),
     ResetEnvironment(String),
+    RemoveAccount { account_type: String, name: String },
+    SetMicrog(bool),
 }
 
 enum Answer {
@@ -82,6 +84,8 @@ enum Target {
     Stop(String),
     Lose { loss: Loss, package: String },
     ResetEnvironment(Environment),
+    RemoveAccount(crate::model::Account),
+    SetMicrog(bool),
 }
 
 /// Views created once, when the application finishes launching.
@@ -724,9 +728,10 @@ impl Controller {
             Page::Category(category) => self.category_page(*category, apps),
             Page::Section(Section::Apps) => self.apps_page(apps),
             Page::Section(Section::Storage) => self.storage_page(apps),
+            Page::Section(Section::Accounts) => self.accounts_page(&snapshot.accounts),
             Page::Section(Section::Developer) => self.developer_page(&snapshot.environments),
             Page::Section(Section::About) => self.about_page(snapshot),
-            Page::Section(_) => self.privacy_page(apps),
+            Page::Section(_) => self.privacy_page(apps, snapshot.microg_enabled),
             Page::App(package) => match apps.iter().find(|app| app.package == *package) {
                 Some(app) => self.app_page(app),
                 None => vec![(
@@ -795,7 +800,7 @@ impl Controller {
         pressable(row, title, self, sel!(openRow:), tag, self.mtm())
     }
 
-    fn privacy_page(&self, apps: &[App]) -> Vec<(Retained<NSView>, f64)> {
+    fn privacy_page(&self, apps: &[App], microg_enabled: bool) -> Vec<(Retained<NSView>, f64)> {
         let mtm = self.mtm();
         let mut views = self.header(
             &Section::Privacy.look(),
@@ -828,7 +833,74 @@ impl Controller {
             })
             .collect();
         views.push((card(&rows, mtm), 20.0));
+        views.push((self.microg_card(microg_enabled), 20.0));
         views.extend(self.unreadable(apps));
+        views
+    }
+
+    fn microg_card(&self, enabled: bool) -> Retained<NSView> {
+        let mtm = self.mtm();
+        let look = Look {
+            title: "",
+            symbol: "checkmark.shield.fill",
+            color: if enabled { 0xFF9500 } else { 0x8E8E93 },
+        };
+        let (status, button_title) = if enabled {
+            (
+                "Ativada (ADR 104): apps confiam no microG oficial (com.google.android.gms) como Google Play Services.",
+                "Desativar",
+            )
+        } else {
+            (
+                "Desativada por padrão (recomendado). Só se aplica ao microG oficial verificado pela assinatura real.",
+                "Ativar…",
+            )
+        };
+        let button = self.button(
+            button_title,
+            "Compatibilidade de assinatura do microG",
+            Some(Target::SetMicrog(!enabled)),
+        );
+        let details = [status.to_owned()];
+        let line = row(
+            Some(&tile(&look, 24.0, mtm)),
+            "Compatibilidade de assinatura (microG)",
+            &details,
+            Some(&button),
+            mtm,
+        );
+        card(&[line], mtm)
+    }
+
+    fn accounts_page(&self, accounts: &[crate::model::Account]) -> Vec<(Retained<NSView>, f64)> {
+        let mtm = self.mtm();
+        let mut views = self.header(
+            &Section::Accounts.look(),
+            "Android accounts stored locally in Aether. Passwords and tokens are encrypted at rest and never shown here.",
+        );
+        let rows: Vec<_> = accounts
+            .iter()
+            .map(|account| {
+                let button = self.button(
+                    "Remove…",
+                    &format!("Remove account {}", account.name),
+                    Some(Target::RemoveAccount(account.clone())),
+                );
+                let details = [format!("{} · {}", account.account_type, account.owner)];
+                row(None, &account.name, &details, Some(&button), mtm)
+            })
+            .collect();
+        views.push(if rows.is_empty() {
+            (
+                self.text(
+                    "No Android account is registered on this Mac yet.",
+                    13.0,
+                ),
+                0.0,
+            )
+        } else {
+            (card(&rows, mtm), 0.0)
+        });
         views
     }
 
@@ -1015,6 +1087,29 @@ impl Controller {
                     ("Delete", "Cancel"),
                     Job::ResetEnvironment(name),
                 );
+            }
+            Some(Target::RemoveAccount(account)) => {
+                let account_type = account.account_type.clone();
+                let name = account.name.clone();
+                self.ask(
+                    &format!("Remove the account “{name}”?"),
+                    &format!(
+                        "The account ({account_type}) and its encrypted credentials will be removed from Aether. This cannot be undone."
+                    ),
+                    ("Remove", "Cancel"),
+                    Job::RemoveAccount { account_type, name },
+                );
+            }
+            Some(Target::SetMicrog(true)) => {
+                self.ask(
+                    "Ativar compatibilidade de assinatura para o microG?",
+                    "AVISO (ADR 104 — não recomendado sem necessidade):\n\n• Aplicativos passarão a confiar no microG oficial (com.google.android.gms, SHA-256 9bd06727…14165) como se fosse o Google Play Services original.\n• Os dados e contas entregues a ele não passam pelo Google Play Services original.\n• Alguns serviços do Google podem recusar ou limitar a conta.\n• Isso não altera a certificação do aparelho nem vereditos do Play Integrity.\n• Instalação, atualização e permissões por assinatura continuam usando sempre a assinatura verdadeira.\n• Você pode desligar esta opção a qualquer momento.",
+                    ("Ativar mesmo assim", "Cancelar"),
+                    Job::SetMicrog(true),
+                );
+            }
+            Some(Target::SetMicrog(false)) => {
+                self.request(Job::SetMicrog(false));
             }
             _ => (),
         }
@@ -1456,6 +1551,14 @@ fn work(cli: &Cli, jobs: &mpsc::Receiver<Job>) {
             Job::ResetEnvironment(name) => (
                 "The environment was not deleted",
                 cli.reset_environment(&name),
+            ),
+            Job::RemoveAccount { account_type, name } => (
+                "The account was not removed",
+                cli.remove_account(&account_type, &name),
+            ),
+            Job::SetMicrog(enable) => (
+                "microG signature compatibility did not change",
+                cli.set_microg(enable),
             ),
         };
         deliver(Answer::Loaded(cli.load()));

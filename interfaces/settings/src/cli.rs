@@ -1,6 +1,6 @@
 //! The only door to Aether. Every reading and every change is a command of the
 //! CLI, which owns the records, their validation and their locks.
-use crate::model::{App, Decision, Environment, Installation, Loss, Preview, Usage};
+use crate::model::{Account, App, Decision, Environment, Installation, Loss, Preview, Usage};
 use serde_json::Value;
 use std::{
     ffi::OsStr,
@@ -17,6 +17,8 @@ pub struct Snapshot {
     pub version: String,
     pub apps: Vec<App>,
     pub environments: Vec<Environment>,
+    pub accounts: Vec<Account>,
+    pub microg_enabled: bool,
 }
 
 impl Cli {
@@ -60,10 +62,21 @@ impl Cli {
         }
         apps.sort_by_key(|app| (app.name().to_lowercase(), app.package.clone()));
         let environments = parse_with(&self.run(["env", "list", "--json"])?, environment)?;
+        let accounts = self
+            .run(["accounts", "list", "--json"])
+            .ok()
+            .and_then(|text| parse_with(&text, account).ok())
+            .unwrap_or_default();
+        let microg_enabled = self
+            .run(["microg", "status"])
+            .ok()
+            .is_some_and(|text| text.contains("ADR 104): ativado"));
         Ok(Snapshot {
             version,
             apps,
             environments,
+            accounts,
+            microg_enabled,
         })
     }
 
@@ -84,6 +97,19 @@ impl Cli {
 
     pub fn reset_environment(&self, name: &str) -> Result<(), String> {
         self.run(["env", "reset", "--yes", name]).map(drop)
+    }
+
+    pub fn remove_account(&self, account_type: &str, name: &str) -> Result<(), String> {
+        self.run(["accounts", "remove", account_type, name])
+            .map(drop)
+    }
+
+    pub fn set_microg(&self, enable: bool) -> Result<(), String> {
+        if enable {
+            self.run(["microg", "enable", "--accept-warning"]).map(drop)
+        } else {
+            self.run(["microg", "disable"]).map(drop)
+        }
     }
 
     pub fn decide(
@@ -118,6 +144,14 @@ fn parse_with<T>(text: &str, read: fn(&Value) -> Option<T>) -> Result<Vec<T>, St
 
 fn parse(text: &str) -> Result<Vec<App>, String> {
     parse_with(text, app)
+}
+
+fn account(value: &Value) -> Option<Account> {
+    Some(Account {
+        account_type: value.get("type")?.as_str()?.to_owned(),
+        name: value.get("name")?.as_str()?.to_owned(),
+        owner: value.get("owner")?.as_str()?.to_owned(),
+    })
 }
 
 /// Version 1 of the contract only gains fields.
@@ -315,5 +349,16 @@ mod tests {
         let error = Cli("/usr/bin/false".into()).load().unwrap_err();
         assert!(error.contains("exit status"), "{error}");
         assert!(Cli("/nonexistent/aether".into()).load().is_err());
+    }
+
+    #[test]
+    fn parses_accounts_jsonl_and_refuses_incomplete_entries() {
+        let line = r#"{"type":"com.example","name":"alice","owner":"com.example.app"}"#;
+        let parsed = parse_with(line, account).unwrap();
+        assert_eq!(parsed.len(), 1);
+        assert_eq!(parsed[0].account_type, "com.example");
+        assert_eq!(parsed[0].name, "alice");
+        assert_eq!(parsed[0].owner, "com.example.app");
+        assert!(parse_with(r#"{"type":"com.example","name":"alice"}"#, account).is_err());
     }
 }
