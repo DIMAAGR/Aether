@@ -720,10 +720,17 @@ impl PackageAuthority {
         if call.code == GET_PACKAGE_INFO {
             let mut info =
                 (package.package_info(flags & !app_info::PARTS, now)).map_err(refused)?;
+            let effective = package.signing.as_ref().map(|signing| {
+                super::microg::effective_signing(
+                    self.microg_compat_enabled,
+                    &package.manifest.package,
+                    signing,
+                )
+            });
             app_info::complete(
                 &mut info,
                 &package.manifest,
-                package.signing.as_ref(),
+                effective.as_ref(),
                 (self.other(call.uid, &name)).map_or(&self.requested, |other| &other.requested),
                 self.low_ram,
                 flags,

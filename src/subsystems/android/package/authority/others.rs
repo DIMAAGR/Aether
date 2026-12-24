@@ -172,10 +172,17 @@ impl PackageAuthority {
         }
         let build_pkg = |pkg: &Installed, requested: &[(String, i32)]| -> io::Result<_> {
             let mut info = pkg.package_info(flags & !app_info::PARTS, now)?;
+            let effective = pkg.signing.as_ref().map(|signing| {
+                super::super::microg::effective_signing(
+                    self.microg_compat_enabled,
+                    &pkg.manifest.package,
+                    signing,
+                )
+            });
             app_info::complete(
                 &mut info,
                 &pkg.manifest,
-                pkg.signing.as_ref(),
+                effective.as_ref(),
                 requested,
                 self.low_ram,
                 flags,
@@ -285,7 +292,16 @@ impl PackageAuthority {
                     Named::App(package) => {
                         let own = certificate(package)?;
                         match kind {
-                            0 => own == wanted,
+                            0 => {
+                                own == wanted
+                                    || (self.microg_compat_enabled
+                                        && super::super::microg::may_report_google_signature(
+                                            true,
+                                            &package.manifest.package,
+                                            &sha256_hex(&own),
+                                        )
+                                        && wanted == super::super::microg::GOOGLE_SIGNER_DER)
+                            }
                             1 => {
                                 let real_hex = sha256_hex(&own);
                                 let wanted_hex = hex(wanted);
@@ -604,5 +620,37 @@ mod tests {
         let app = pkg.application_info(0, 0).unwrap();
         let svc = app_info::service_info(&pkg.manifest, app, &class, 0).unwrap();
         assert!(svc.is_some());
+    }
+
+    #[test]
+    fn microg_compat_kind0_and_get_package_info_only_apply_when_enabled() {
+        use super::super::super::microg;
+        let mut authority = authority();
+        let has_raw = |auth: &mut PackageAuthority, name: &str| {
+            word(&ask(auth, HAS_SIGNING_CERTIFICATE, |w| {
+                w.string(name).i32(microg::GOOGLE_SIGNER_DER.len() as i32);
+                w.bytes.extend_from_slice(microg::GOOGLE_SIGNER_DER);
+                w.bytes.resize(w.bytes.len().next_multiple_of(4), 0);
+                w.i32(0); // CERT_INPUT_RAW_X509
+            }))
+        };
+        // Even with microg_compat_enabled = true, an unverified package or
+        // non-microG signer must never match GOOGLE_SIGNER_DER.
+        authority.microg_compat_enabled = true;
+        assert_eq!(has_raw(&mut authority, NAME), (0, 0));
+        let mut fake_gms = captured_packages().packages.remove(0);
+        fake_gms.manifest.package = microg::GMS_PACKAGE.into();
+        fake_gms.state.app_id = OTHER as i32 + 1;
+        fake_gms.signing = signed(b"impostor-gms");
+        authority.admit(Other {
+            installed: fake_gms,
+            requested: Vec::new(),
+        });
+        assert_eq!(has_raw(&mut authority, microg::GMS_PACKAGE), (0, 0));
+        // CHECK_SIGNATURES always uses real signatures (SIGNATURE_NO_MATCH = -3).
+        let checked = word(&ask(&mut authority, CHECK_SIGNATURES, |w| {
+            w.string(NAME).string(microg::GMS_PACKAGE).i32(0);
+        }));
+        assert_eq!(checked, (0, -3));
     }
 }

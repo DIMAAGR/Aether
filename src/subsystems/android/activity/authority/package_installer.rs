@@ -470,9 +470,7 @@ fn validate_split_set(staging: &Path, names: &[(String, u64)]) -> Result<(String
             .map_err(|e| format!("Failed to read staged APK {name}: {e}"))?;
         let inventory = crate::android::package::inspect(&bytes)
             .map_err(|e| format!("Invalid APK {name}: {e}"))?;
-        let sig = crate::android::package::signature::verify_for_storage(&bytes)
-            .map_err(|e| format!("Invalid signature in {name}: {e}"))?
-            .ok_or_else(|| format!("Split APK {name} requires a v2/v3 signature"))?;
+        let sig_signers = split_signers(&bytes, name)?;
         let m = &inventory.manifest;
         match &m.split {
             None => base_count += 1,
@@ -504,8 +502,8 @@ fn validate_split_set(staging: &Path, names: &[(String, u64)]) -> Result<(String
             _ => {}
         }
         match &expected_signers {
-            None => expected_signers = Some(sig.signers),
-            Some(signers) if signers != &sig.signers => {
+            None => expected_signers = Some(sig_signers),
+            Some(signers) if signers != &sig_signers => {
                 return Err(format!("Split signature mismatch in {name}"));
             }
             _ => {}
@@ -517,6 +515,21 @@ fn validate_split_set(staging: &Path, names: &[(String, u64)]) -> Result<(String
         ));
     }
     Ok((expected_pkg.unwrap_or_default(), split_names.len()))
+}
+
+#[cfg(feature = "keystore")]
+fn split_signers(bytes: &[u8], name: &str) -> Result<Vec<String>, String> {
+    let sig = crate::android::package::signature::verify_for_storage(bytes)
+        .map_err(|e| format!("Invalid signature in {name}: {e}"))?
+        .ok_or_else(|| format!("Split APK {name} requires a v2/v3 signature"))?;
+    Ok(sig.signers)
+}
+
+#[cfg(not(feature = "keystore"))]
+fn split_signers(_bytes: &[u8], name: &str) -> Result<Vec<String>, String> {
+    Err(format!(
+        "Split APK {name} signature verification requires the keystore feature"
+    ))
 }
 
 pub(super) fn write_source_metadata(
