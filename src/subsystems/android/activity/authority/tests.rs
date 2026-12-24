@@ -2626,6 +2626,9 @@ fn control(owner: &mut ActivityAuthority<'_, Recorder>, code: u32, node: u64, ta
         ACTIVITY_PAUSED
             | FINISH_ACTIVITY
             | GET_DISPLAY_ID
+            | SET_TASK_DESCRIPTION
+            | WILL_ACTIVITY_BE_VISIBLE
+            | GET_CALLING_ACTIVITY
             | SET_REQUESTED_ORIENTATION
             | GET_REQUESTED_ORIENTATION
             | OVERRIDE_PENDING_TRANSITION
@@ -3158,7 +3161,9 @@ fn a_requested_result_reaches_the_caller_before_it_resumes() {
             phase: handoff::Visit::Stopped,
             request: wanted,
         };
-        let caller = |owner: &ActivityAuthority<'_, Recorder>| owner.result_caller().is_some();
+        let caller = |owner: &ActivityAuthority<'_, Recorder>| {
+            owner.result_caller(owner.handoff.node()).is_some()
+        };
         assert_eq!(caller(&owner), wanted.is_some());
         let finish = |owner: &mut ActivityAuthority<'_, Recorder>, tail: i32| {
             let mut w = Writer::default();
@@ -3240,7 +3245,7 @@ fn an_undrawn_caller_is_covered_only_after_it_is_on_screen() {
             finishing: false,
             request: Some(3),
         };
-        assert!(owner.will_be_visible());
+        assert!(owner.will_be_visible(owner.handoff.node()));
         assert_eq!(control(&mut owner, ACTIVITY_PAUSED, ACTIVITY_TOKEN, &[]), 0);
         assert!(matches!(owner.handoff, handoff::Handoff::Covering { .. }));
         // Another token, identity or process is not the presenter's word.
@@ -3264,7 +3269,7 @@ fn an_undrawn_caller_is_covered_only_after_it_is_on_screen() {
         );
         assert_eq!(owner.state, State::Resumed);
         assert_eq!(owner.handoff.node(), child);
-        assert!(owner.result_caller().is_some());
+        assert!(owner.result_caller(owner.handoff.node()).is_some());
         // A late notice of the covered caller changes nothing.
         notice(&mut owner, ACTIVITY_TOKEN, 1000, PID);
         assert_eq!(recorder.transfers.borrow().len(), 1);
@@ -4232,14 +4237,22 @@ fn what_a_finishing_activity_opens_takes_its_place() {
         |item| matches!(item, Item::Resume { token, .. } if *token == Token::Node(ACTIVITY_TOKEN))
     ));
     drop(sent);
-    // Every live one may still recreate itself. Another token may not.
-    for (token, status) in [
-        (ACTIVITY_TOKEN, 0),
-        (top, 0),
-        (next, 0),
-        (9999, EX_SECURITY),
-    ] {
+    // Every live one may still recreate itself. r1 lets go of the requests of
+    // one that is already gone.
+    for (token, status) in [(ACTIVITY_TOKEN, 0), (top, 0), (next, 0), (9999, 0)] {
         assert_eq!(control(&mut owner, GET_DISPLAY_ID, token, &[]), status);
+        assert_eq!(
+            control(&mut owner, SET_TASK_DESCRIPTION, token, &[0]),
+            status
+        );
+        assert_eq!(
+            control(&mut owner, WILL_ACTIVITY_BE_VISIBLE, token, &[]),
+            status
+        );
+        assert_eq!(
+            control(&mut owner, GET_CALLING_ACTIVITY, token, &[]),
+            status
+        );
         let transition = [0, 7, 8, 0];
         let code = OVERRIDE_PENDING_TRANSITION;
         assert_eq!(control(&mut owner, code, token, &transition), status);

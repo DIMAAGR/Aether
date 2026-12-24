@@ -1575,12 +1575,18 @@ impl<A: App> ActivityAuthority<'_, A> {
 
     /// Task.willActivityBeVisible. The Activity on top stays visible until
     /// the one it opened covers it, which waits for its first frame.
-    pub(super) fn will_be_visible(&self) -> bool {
-        matches!(self.state, State::Resumed | State::Pausing)
+    pub(super) fn will_be_visible(&self, token: u64) -> bool {
+        token == self.handoff.node() && matches!(self.state, State::Resumed | State::Pausing)
     }
 
-    /// Who receives the result of the current visit, if anyone asked for it.
-    pub(super) fn result_caller(&self) -> Option<&LaunchActivity> {
+    /// Who receives the result of a live Activity, if anyone asked for it.
+    pub(super) fn result_caller(&self, token: u64) -> Option<&LaunchActivity> {
+        if token != self.handoff.node() {
+            let above = (self.ancestors.iter()).position(|(live, ..)| *live == token);
+            let caller = above.unwrap_or(self.ancestors.len()).checked_sub(1)?;
+            let (_, launch, request) = &self.ancestors[caller];
+            return request.is_some().then_some(launch);
+        }
         match &self.handoff {
             Handoff::Visiting {
                 launch,

@@ -1193,7 +1193,8 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
 
     private func requestLayout() {
         guard last > 0, !ending, !closing, !closeDeferred, resizing == nil || modal, let size = requested,
-              let view = window?.contentView as? AndroidContent, window?.isKeyWindow == true else { return }
+              let view = window?.contentView as? AndroidContent,
+              aside || window?.isKeyWindow == true else { return }
         requested = nil
         if size == SIMD2(width, height) {
             if let layer { PresentationArea.layout(layer, in: view.bounds, waiting: false) }

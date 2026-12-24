@@ -81,7 +81,15 @@ VLC 3.7.2 e Material Files 1.7.5 abrem e montam a primeira tela. Nenhum dos dois
 | `fadvise64`, `readv`, `preadv`, `poll` de arquivo e `isatty` | Implementados. O caso `resource_file_parts` é equivalente ao Android de referência nos 35 passos |
 
 - **Sem som.** A saída de áudio é do [M08](173-reproducao-audio.md): o AudioTrack nativo não inicia.
-- Falta: voltar, girar, redimensionar, legendas, listas, arquivos de áudio e a apresentação inicial com escolha de pastas.
+- 24/12/2026: voltar, travar a orientação, redimensionar com o vídeo tocando, legenda, faixas, velocidade e informações do vídeo conferidos por fotos. A posição e a legenda voltam ao reabrir.
+- Queda corrigida: ao sair do vídeo, a tela que já fechou ainda mandava a descrição da tarefa e recebia uma exceção. O r1 ignora o pedido. `getDisplayId`, `overridePendingTransition`, `willActivityBeVisible` e `getCallingActivity` seguem agora a mesma regra.
+- Falta: listas, arquivos de áudio, a apresentação inicial com escolha de pastas e a tela cheia.
+
+**Tela cheia e formato da janela, pedido do mantenedor em 24/12/2026.** A tela cheia do app vira a tela cheia do Mac, e a janela toma o formato do vídeo que está tocando. Um app que só tem um vídeo no meio da página não mexe na janela.
+
+- Regra por sinais do Android, nunca por nome de pacote: barras escondidas em `updateRequestedVisibleTypes`, orientação pedida, sessão de mídia ativa e superfície de vídeo que cobre a janela.
+- Hipótese a provar: que esses sinais separam um tocador dos outros apps. Controles: vídeo dentro de uma página, jogo que esconde as barras, app sem vídeo.
+- Aceite: entrar e sair pelo app e pelo Mac, voltar ao tamanho anterior ao fechar o vídeo, e nenhuma mudança nos apps dos controles.
 - Suíte: 1290 aprovados, 0 falhas, 20 ignorados. Clippy sem avisos.
 - A comparação com o Android corrigiu dois erros antes do commit: `readv` em descritor fechado devolve `EBADF`, e `TIOCGWINSZ` em arquivo devolve `EACCES`, não `ENOTTY`.
 

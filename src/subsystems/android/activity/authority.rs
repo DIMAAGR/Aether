@@ -1668,15 +1668,15 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
                         reply.i32(1);
                     }
                     WILL_ACTIVITY_BE_VISIBLE => {
-                        self.activity(&mut request)?;
+                        let token = self.task_member(call, &mut request)?;
                         finish(&request)?;
-                        reply.i32(i32::from(self.will_be_visible()));
+                        reply.i32(i32::from(token.is_some_and(|t| self.will_be_visible(t))));
                     }
                     GET_CALLING_ACTIVITY | GET_CALLING_PACKAGE => {
-                        self.activity(&mut request)?;
+                        let token = self.task_member(call, &mut request)?;
                         finish(&request)?;
-                        let caller = self
-                            .result_caller()
+                        let caller = token
+                            .and_then(|token| self.result_caller(token))
                             .map(|launch| &launch.info.component.item);
                         let package = caller.and_then(|item| item.package_name.as_deref());
                         let class = caller.and_then(|item| item.name.as_deref());
@@ -1695,9 +1695,10 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
                             }
                         }
                     }
-                    // A stopped one asks too, when it recreates itself.
+                    // A stopped one asks too, when it recreates itself, and
+                    // so does one that is already gone.
                     GET_DISPLAY_ID => {
-                        self.live_activity(call, &mut request)?;
+                        self.task_member(call, &mut request)?;
                         finish(&request)?;
                         reply.i32(0);
                     }
@@ -1717,11 +1718,16 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
                         reply.i32(0);
                     }
                     // The task description only colours recents, which this
-                    // runtime does not show.
-                    SET_TASK_DESCRIPTION => self.live_activity(call, &mut request)?,
+                    // runtime does not show. The window of an Activity that is
+                    // gone may still send its last one.
+                    SET_TASK_DESCRIPTION => {
+                        self.task_member(call, &mut request)?;
+                    }
                     // One Activity takes the place of another at once here, so
                     // there is no animation to replace.
-                    OVERRIDE_PENDING_TRANSITION => self.live_activity(call, &mut request)?,
+                    OVERRIDE_PENDING_TRANSITION => {
+                        self.task_member(call, &mut request)?;
+                    }
                     SET_REQUESTED_ORIENTATION => self.request_orientation(call, &mut request)?,
                     GET_REQUESTED_ORIENTATION => {
                         reply.i32(self.requested_orientation(call, &mut request)?);
