@@ -999,13 +999,27 @@ fn attached_dropdown_uses_the_resized_base_frame() {
         bytes[bytes.len() - 24..bytes.len() - 8],
         [0i32, 0, 1080, 1640].map(i32::to_le_bytes).concat()
     );
+    // Anchor completely below the resized parent is still refused.
     let (mut outside, objects) = dropdown("61", WINDOW);
     let start = objects[1] as usize - 76;
-    outside[start + 12..start + 16].copy_from_slice(&1500i32.to_le_bytes());
+    outside[start + 12..start + 16].copy_from_slice(&1700i32.to_le_bytes());
     assert_eq!(
         exception(&b.call(RELAYOUT, &(outside, objects))),
         EX_UNSUPPORTED_OPERATION
     );
+    // Anchor inside the parent whose tail overflows is clipped to the parent
+    // edge by DISPLAY_CLIP_VERTICAL (r1 Gravity.applyDisplay).
+    let (mut clipped, objects) = dropdown("61", WINDOW);
+    let start = objects[1] as usize - 76;
+    clipped[start + 12..start + 16].copy_from_slice(&1500i32.to_le_bytes());
+    let clipped_reply = b.call(RELAYOUT, &(clipped, objects));
+    assert_eq!(exception(&clipped_reply), 0);
+    assert_eq!(
+        clipped_reply.parcel.bytes[12..28],
+        [539i32, 1500, 1054, 1640].map(i32::to_le_bytes).concat()
+    );
+    assert_eq!(b.sessions.windows[1].layout.unwrap().extent, [515, 140]);
+
     let layout = b.call(RELAYOUT, &dropdown("61", WINDOW));
     assert_eq!(exception(&layout), 0);
     assert_eq!(
@@ -2436,4 +2450,143 @@ fn dialog_activity_preserves_underlying_activity_focus_and_return() {
     let scene = b.windows.scene();
     let base_win = scene.windows.iter().find(|w| w.layer == returned).unwrap();
     assert!(b.windows.permits_input(base_win));
+}
+
+#[test]
+fn fullscreen_landscape_overflow_menu_clips_and_returns_cleanly() {
+    let app = Recorder::default();
+    let mut b = Bench::new(&app);
+    b.sessions.processes[0].factor = 1.;
+    let _base_channel = b.call(ADD_TO_DISPLAY_AS_USER, &received("54"));
+    assert_eq!(exception(&_base_channel), 0);
+    assert_eq!(exception(&b.call(RELAYOUT, &received("61"))), 0);
+    assert_eq!(b.call(FINISH_DRAWING, &received("64")).drawn, Some(PID));
+    let base = b.sessions.windows[0].app.surface;
+    b.windows.latch(base, display()).unwrap();
+    b.presented = true;
+
+    // Simulate maximizing to 16:10 landscape fullscreen (1080x675).
+    let resize_base = |height: i32, seq: i32| {
+        let (mut bytes, objects) = received("70");
+        let attrs = objects[0] as usize + 28 + 4;
+        let tail = bytes.len() - 24;
+        for (at, value) in [
+            (attrs, 1080i32),
+            (attrs + 4, height),
+            (attrs + 36, 0x33),
+            (tail, 1080),
+            (tail + 4, height),
+            (tail + 16, seq),
+        ] {
+            bytes[at..at + 4].copy_from_slice(&value.to_le_bytes());
+        }
+        (bytes, objects)
+    };
+    assert!(
+        b.call(RELAYOUT_ASYNC, &resize_base(675, 3))
+            .parcel
+            .bytes
+            .is_empty()
+    );
+    assert_eq!(
+        b.sessions.windows[0].layout.unwrap().frame,
+        whole([1080, 675])
+    );
+
+    // Add tall overflow menu (e.g., 22-item Toolbar menu measured at 1512px)
+    // anchored at y=125 in a 675px-tall landscape window.
+    let _menu_channel = b.call(ADD_TO_DISPLAY_AS_USER, &dropdown("54", WINDOW));
+    assert_eq!(exception(&_menu_channel), 0);
+    let tall_menu = |y: i32, height: i32| {
+        let (mut bytes, objects) = dropdown("61", WINDOW);
+        let start = objects[1] as usize - 76;
+        bytes[start + 4..start + 8].copy_from_slice(&height.to_le_bytes());
+        bytes[start + 12..start + 16].copy_from_slice(&y.to_le_bytes());
+        let end = bytes.len() - 24;
+        bytes[end + 4..end + 8].copy_from_slice(&height.to_le_bytes());
+        (bytes, objects)
+    };
+    let clipped = b.call(RELAYOUT, &tall_menu(125, 1512));
+    assert_eq!(exception(&clipped), 0);
+    assert_eq!(
+        clipped.parcel.bytes[12..28],
+        [539i32, 125, 1054, 675].map(i32::to_le_bytes).concat()
+    );
+    assert_eq!(b.sessions.windows[1].layout.unwrap().extent, [515, 550]);
+
+    // Negative y pulled upward by PopupWindow.tryFitVertical also clips cleanly
+    // into [0, 675] under DISPLAY_CLIP_VERTICAL.
+    let pulled_up = b.call(RELAYOUT, &tall_menu(-40, 800));
+    assert_eq!(exception(&pulled_up), 0);
+    assert_eq!(
+        pulled_up.parcel.bytes[12..28],
+        [539i32, 0, 1054, 675].map(i32::to_le_bytes).concat()
+    );
+    assert_eq!(b.sessions.windows[1].layout.unwrap().extent, [515, 675]);
+
+    // Restore y=125 clipped layout and draw so the menu takes focus.
+    assert_eq!(exception(&b.call(RELAYOUT, &tall_menu(125, 1512))), 0);
+    b.call(FINISH_DRAWING, &modal_request("64"));
+    let scene = b.windows.scene();
+    let (top, _) = scene.dialog(&scene.windows[1]).unwrap();
+    assert!(b.windows.permits_input(top));
+
+    // Exit fullscreen back to portrait (1080x2400) while the menu is still open.
+    assert!(
+        b.call(RELAYOUT_ASYNC, &resize_base(2400, 4))
+            .parcel
+            .bytes
+            .is_empty()
+    );
+    let expanded = b.call(RELAYOUT, &tall_menu(125, 1512));
+    assert_eq!(exception(&expanded), 0);
+    assert_eq!(
+        expanded.parcel.bytes[12..28],
+        [539i32, 125, 1054, 1637].map(i32::to_le_bytes).concat()
+    );
+    assert_eq!(b.sessions.windows[1].layout.unwrap().extent, [515, 1512]);
+
+    // Negative controls remain rejected.
+    let mut bad = centered_dialog();
+    bad.kind = 1002;
+    bad.gravity = 0x1080_0033;
+    bad.flags = 0x4186_0200;
+    bad.width = 515;
+    bad.height = 1512;
+    bad.x = 539;
+    bad.y = 700; // anchor below parent=675
+    assert!(
+        dialog::geometry(
+            &bad,
+            display(),
+            1.,
+            Some(whole([1080, 675])),
+            Some([515, 1512])
+        )
+        .is_none()
+    );
+    bad.y = 125;
+    assert!(
+        dialog::geometry(&bad, display(), 1., Some(whole([1080, 675])), Some([0, 100])).is_none()
+    );
+    bad.x = 50_000;
+    assert!(
+        dialog::geometry(
+            &bad,
+            display(),
+            1.,
+            Some(whole([1080, 675])),
+            Some([515, 100])
+        )
+        .is_none()
+    );
+    bad.x = 539;
+    bad.flags |= 0x2000; // FLAG_SECURE
+    assert!(!dialog::supported(&bad));
+    bad.flags = 0x4186_0200 | 0x4000; // FLAG_SCALED
+    assert!(!dialog::supported(&bad));
+
+    // Dismissing the menu returns focus to the base window.
+    assert_eq!(exception(&b.call(REMOVE, &modal_request("80"))), 0);
+    assert!(b.windows.permits_input(&b.windows.scene().windows[0]));
 }

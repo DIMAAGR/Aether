@@ -58,5 +58,17 @@ O Aether recusou um `relayout` com `EX_UNSUPPORTED_OPERATION`. O app não trata 
   - `cargo test --all-targets --no-fail-fast`: 1060 aprovados, 0 falhas, 3 ignorados.
   - `cargo test --features keystore --all-targets --no-fail-fast`: 1317 aprovados, 0 falhas, 20 ignorados (`run-20261224-112611.7gAIYAY7`).
 - **Pendente para fechar a AET-199.**
-  - Reproduzir manualmente o aviso de certificado no VLC e o menu dos três pontinhos em tela cheia no Fossify Notes com o build 130 (`-l`) para confirmar se o Fossify Notes compartilha a causa ou emite `dialog bounds` com parâmetros numéricos específicos.
-  - Verificar regressões visuais nos apps do M07 e preservar a baseline M00.
+  - Validação visual interativa em tela cheia nativa no macOS (maximizar e abrir os três pontinhos nos apps do M07) e baseline M00 no encerramento do marco.
+
+## Implementação de 24/12/2026 (0.22.4+143)
+
+- **Causa raiz do crash do menu em tela cheia (`dialog bounds`).** Ao maximizar pelo botão verde numa tela 16:10, o `android_window.swift` redimensiona a janela base para `1080×675` (`parent.bottom = 675`). O menu de três pontinhos (`TYPE_APPLICATION_SUB_PANEL`, `gravity = START|TOP|DISPLAY_CLIP_VERTICAL = 0x1080_0033`) do Fossify Notes possui 22 itens (altura medida `> 675`), fazendo `y + height > parent.bottom`. Em `dialog.rs`, `axis(..., anchored: true)` recusava `end > parent` e `offset < 0` retornando `None`, levando `IWindowSession.relayout` a lançar `EX_UNSUPPORTED_OPERATION` — exatamente a pilha relatada.
+- **Correção estrutural (Android 15 r1 `Gravity.apply` + `Gravity.applyDisplay`).** Em [dialog.rs](file:///Users/italomatos/developer/miscelaneous/aether/src/subsystems/android/display/window_session/dialog.rs):
+  - Extraída `anchored_axis` que aplica `DISPLAY_CLIP_VERTICAL` / `DISPLAY_CLIP_HORIZONTAL` (clipando frames que intersectam `[0, parent]` em vez de recusar) e deslocamento quando `FLAG_LAYOUT_NO_LIMITS == 0`, mantendo rejeição de âncoras totalmente fora de `parent`, tamanhos inválidos (`0`, `> 16384`) e offsets fora do limite.
+  - Expandido `TYPE_APPLICATION_SUB_PANEL` para gravidades LTR válidas (`0x33`/`0x35`/`0x53`/`0x55`), `WRAP_CONTENT`/`MATCH_PARENT`, popups com `NO_LIMITS == 0` e flags de layout seguras (`FLAG_LAYOUT_IN_SCREEN`, `FLAG_LAYOUT_INSET_DECOR`, `FLAG_FULLSCREEN`, `FLAG_DIM_BEHIND`), preservando bloqueio de `FLAG_SECURE`, `FLAG_SCALED`, `FLAG_NOT_TOUCHABLE` e `FLAG_NOT_TOUCH_MODAL`.
+  - Aplicado recorte `DISPLAY_CLIP_*` também em `menu_geometry`.
+- **Evidências (`0.22.4+143`).**
+  - Novo teste `fullscreen_landscape_overflow_menu_clips_and_returns_cleanly` em [tests.rs](file:///Users/italomatos/developer/miscelaneous/aether/src/subsystems/android/display/window_session/tests.rs) validando menu de 1512 px em `1080×675`, `y = -40` puxado por `tryFitVertical`, retorno de tela cheia (`1080×2400`) com menu aberto, foco/dispensa e controles negativos.
+  - Suíte `keystore`: **1337 aprovados, 0 falhas, 20 ignorados** (`run-20261224-164812.Z3ZFYwdb`).
+  - Build release `aether 0.22.4 (build 143)` (`run-20261224-165014.qm3gh567`) e dashboard **55 aprovados** (`run-20261224-165114.yOcXOJm8`).
+  - Lançamento real de `org.fossify.notes` em `--regime quickcore` (`run-20261224-165130.Xc8pR1oJ`, saída `0`, sem `SIGABRT`/exceções).

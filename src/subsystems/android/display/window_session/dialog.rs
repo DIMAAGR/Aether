@@ -16,11 +16,16 @@ pub(super) const INERT: i32 = FLAG_NOT_FOCUSABLE | 0x10;
 const TRANSPARENT: i32 = -2;
 const OPAQUE: i32 = -1;
 // Gravity.START | TOP | DISPLAY_CLIP_VERTICAL in the hosted LTR profile.
-const DROPDOWN: i32 = 0x0080_0003 | 0x30 | 0x1000_0000;
+const RELATIVE: i32 = 0x0080_0000;
+const DISPLAY_CLIP_HORIZONTAL: i32 = 0x0100_0000;
+const DISPLAY_CLIP_VERTICAL: i32 = 0x1000_0000;
 const CENTER: i32 = 0x11;
 const FLAG_DIM_BEHIND: i32 = 2;
+const FLAG_LAYOUT_IN_SCREEN: i32 = 0x100;
 const FLAG_LAYOUT_NO_LIMITS: i32 = 0x200;
+const FLAG_FULLSCREEN: i32 = 0x400;
 const FLAG_SCALED: i32 = 0x4000;
+const FLAG_LAYOUT_INSET_DECOR: i32 = 0x0001_0000;
 const MATCH_PARENT: i32 = -1;
 const WRAP_CONTENT: i32 = -2;
 
@@ -126,7 +131,8 @@ pub(super) fn overlay_geometry(
 }
 
 /// A menu that takes the focus, placed from the frame of the dialog that
-/// opened it. It has to fit the display, as the dropdown of a base window.
+/// opened it. It has to fit the display, clipping along axes that declare
+/// `DISPLAY_CLIP_*` (r1 `Gravity.applyDisplay`).
 pub(super) fn menu_geometry(
     attrs: &LayoutParams,
     display: DisplayConfiguration,
@@ -139,13 +145,48 @@ pub(super) fn menu_geometry(
     } else {
         0.
     };
-    let geometry = overlay_geometry(attrs, display, factor, parent, measured)?;
-    let frame = geometry.frame;
+    if !(0.0..=1.0).contains(&dim) {
+        return None;
+    }
+    let mut geometry = overlay_geometry(attrs, display, factor, parent, measured)?;
+    let max_w = display.width as i32;
+    let max_h = display.height as i32;
+    let clip_h = attrs.gravity & DISPLAY_CLIP_HORIZONTAL != 0;
+    let clip_v = attrs.gravity & DISPLAY_CLIP_VERTICAL != 0;
+    let mut frame = geometry.frame;
+    if clip_h && frame.left < max_w && frame.right > 0 {
+        frame.left = frame.left.max(0);
+        frame.right = frame.right.min(max_w);
+    }
+    if clip_v && frame.top < max_h && frame.bottom > 0 {
+        frame.top = frame.top.max(0);
+        frame.bottom = frame.bottom.min(max_h);
+    }
     let inside = frame.left >= 0
         && frame.top >= 0
-        && frame.right <= display.width as i32
-        && frame.bottom <= display.height as i32;
-    (inside && (0.0..=1.0).contains(&dim)).then_some(Geometry {
+        && frame.right <= max_w
+        && frame.bottom <= max_h
+        && (frame.right > frame.left || measured.is_none())
+        && (frame.bottom > frame.top || measured.is_none());
+    if !inside {
+        return None;
+    }
+    if frame != geometry.frame {
+        let inverse = 1. / factor;
+        let client_frame = scaled(frame, inverse);
+        let pad = attrs.surface_insets;
+        let origin = scaled(pad, factor);
+        let w = client_frame.right - client_frame.left;
+        let h = client_frame.bottom - client_frame.top;
+        geometry.frame = frame;
+        geometry.client_frame = client_frame;
+        geometry.surface_origin = [frame.left - origin.left, frame.top - origin.top];
+        geometry.buffer_size = [
+            w.max(1).checked_add(pad.left)?.checked_add(pad.right)?,
+            h.max(1).checked_add(pad.top)?.checked_add(pad.bottom)?,
+        ];
+    }
+    Some(Geometry {
         dim,
         overlay: None,
         ..geometry
@@ -161,22 +202,9 @@ fn axis(
     offset: i32,
     margin: f32,
     factor: f32,
-    anchored: bool,
 ) -> Option<(i32, i32)> {
     if attr < WRAP_CONTENT || !margin.is_finite() {
         return None;
-    }
-    if anchored {
-        // PopupWindow can add with zero height before the first measure.
-        // NO_LIMITS is only admitted for a frame wholly inside its parent.
-        let size = measured.unwrap_or(attr);
-        if size < 0 || (size == 0 && measured.is_some()) || margin != 0. || offset < 0 {
-            return None;
-        }
-        let start = (offset as f32 * factor) as i32;
-        let length = (size as f32 * factor + 0.5) as i32;
-        let end = start.checked_add(length)?;
-        return (end <= parent && (length > 0 || measured.is_none())).then_some((start, end));
     }
     let requested = measured.unwrap_or(if attr < 0 { parent } else { attr });
     let size = if attr == MATCH_PARENT {
@@ -191,6 +219,91 @@ fn axis(
     let free = parent - size;
     let start = (free / 2).checked_add(shift as i32)?.clamp(0, free);
     Some((start, start + size))
+}
+
+/// r1 `Gravity.apply` + `Gravity.applyDisplay` for one axis of an attached
+/// popup (`TYPE_APPLICATION_SUB_PANEL`) within `parent`.
+///
+/// When `DISPLAY_CLIP_*` is set (such as `PopupWindow`'s `DROPDOWN` gravity
+/// with `DISPLAY_CLIP_VERTICAL`) or `FLAG_LAYOUT_NO_LIMITS` is clear, frames
+/// that intersect `[0, parent]` are clipped or shifted back inside `[0, parent]`
+/// so tall overflow menus in landscape/fullscreen windows scroll instead of
+/// failing `relayout`. Origins wholly outside `parent` or beyond protocol
+/// limits are still rejected.
+#[allow(clippy::too_many_arguments)]
+fn anchored_axis(
+    parent: i32,
+    attr: i32,
+    measured: Option<i32>,
+    offset: i32,
+    margin: f32,
+    factor: f32,
+    pull_after: bool,
+    clip: bool,
+    no_limits: bool,
+) -> Option<(i32, i32)> {
+    const LIMIT: i32 = 16384;
+    if attr < WRAP_CONTENT || !margin.is_finite() || margin != 0. || !(-LIMIT..=LIMIT).contains(&offset)
+    {
+        return None;
+    }
+    if measured == Some(0) {
+        return None;
+    }
+    let raw_size = match measured {
+        Some(m) => m,
+        None => match attr {
+            MATCH_PARENT => parent,
+            WRAP_CONTENT => 0,
+            fixed => fixed,
+        },
+    };
+    if !(0..=LIMIT).contains(&raw_size) {
+        return None;
+    }
+    let length = if attr == MATCH_PARENT && measured.is_none() {
+        parent
+    } else {
+        (raw_size as f32 * factor + 0.5) as i32
+    };
+    if length < 0 || (length == 0 && measured.is_some()) {
+        return None;
+    }
+    let scaled_offset = (offset as f32 * factor) as i32;
+    let start_raw = if pull_after {
+        parent.checked_sub(length)?.checked_sub(scaled_offset)?
+    } else {
+        scaled_offset
+    };
+    let end_raw = start_raw.checked_add(length)?;
+    if measured.is_none() && length == 0 {
+        // Preliminary add before first measure: anchor must lie inside parent.
+        return (start_raw >= 0 && start_raw <= parent).then_some((start_raw, start_raw));
+    }
+    if start_raw >= 0 && end_raw <= parent {
+        return Some((start_raw, end_raw));
+    }
+    if clip {
+        // Gravity.applyDisplay with DISPLAY_CLIP_*: clip to [0, parent],
+        // rejecting popups placed completely outside the parent frame.
+        if start_raw >= parent || end_raw <= 0 {
+            return None;
+        }
+        let start = start_raw.max(0);
+        let end = end_raw.min(parent);
+        return (end > start).then_some((start, end));
+    }
+    if !no_limits {
+        // Gravity.applyDisplay without DISPLAY_CLIP_*: shift into [0, parent],
+        // then clip if the popup itself is larger than parent.
+        let clamped_len = length.min(parent);
+        if clamped_len <= 0 {
+            return None;
+        }
+        let start = start_raw.clamp(0, parent - clamped_len);
+        return Some((start, start + clamped_len));
+    }
+    None
 }
 
 pub(super) fn geometry(
@@ -221,15 +334,16 @@ pub(super) fn geometry(
     let width = physical.right - i32::from(round_trip.right > parent.right);
     let height = physical.bottom - i32::from(round_trip.bottom > parent.bottom);
     let anchored = attrs.kind == TYPE_APPLICATION_SUB_PANEL;
+    let base_gravity = attrs.gravity & !(RELATIVE | DISPLAY_CLIP_HORIZONTAL | DISPLAY_CLIP_VERTICAL);
     let placement = match attrs.kind {
         TYPE_APPLICATION | TYPE_APPLICATION_ATTACHED_DIALOG => {
             attrs.gravity == CENTER && attrs.flags & FLAG_LAYOUT_NO_LIMITS == 0
         }
         TYPE_APPLICATION_SUB_PANEL => {
-            attrs.gravity == DROPDOWN
-                && attrs.flags & FLAG_LAYOUT_NO_LIMITS != 0
-                && attrs.width > 0
-                && attrs.height >= 0
+            matches!(base_gravity, 0x33 | 0x35 | 0x53 | 0x55)
+                && attrs.width >= WRAP_CONTENT
+                && attrs.height >= WRAP_CONTENT
+                && (attrs.width != 0 || measured.is_none())
         }
         _ => false,
     };
@@ -248,24 +362,54 @@ pub(super) fn geometry(
     if !(0.0..=1.0).contains(&dim) {
         return None;
     }
-    let (left, right) = axis(
-        width,
-        attrs.width,
-        measured.map(|m| m[0]),
-        attrs.x,
-        attrs.horizontal_margin,
-        factor,
-        anchored,
-    )?;
-    let (top, bottom) = axis(
-        height,
-        attrs.height,
-        measured.map(|m| m[1]),
-        attrs.y,
-        attrs.vertical_margin,
-        factor,
-        anchored,
-    )?;
+    let (left, right, top, bottom) = if anchored {
+        let no_limits = attrs.flags & FLAG_LAYOUT_NO_LIMITS != 0;
+        let pull_right = base_gravity & 0x07 == 0x05;
+        let pull_bottom = (base_gravity >> 4) & 0x07 == 0x05;
+        let clip_h = attrs.gravity & DISPLAY_CLIP_HORIZONTAL != 0;
+        let clip_v = attrs.gravity & DISPLAY_CLIP_VERTICAL != 0;
+        let (l, r) = anchored_axis(
+            width,
+            attrs.width,
+            measured.map(|m| m[0]),
+            attrs.x,
+            attrs.horizontal_margin,
+            factor,
+            pull_right,
+            clip_h,
+            no_limits,
+        )?;
+        let (t, b) = anchored_axis(
+            height,
+            attrs.height,
+            measured.map(|m| m[1]),
+            attrs.y,
+            attrs.vertical_margin,
+            factor,
+            pull_bottom,
+            clip_v,
+            no_limits,
+        )?;
+        (l, r, t, b)
+    } else {
+        let (l, r) = axis(
+            width,
+            attrs.width,
+            measured.map(|m| m[0]),
+            attrs.x,
+            attrs.horizontal_margin,
+            factor,
+        )?;
+        let (t, b) = axis(
+            height,
+            attrs.height,
+            measured.map(|m| m[1]),
+            attrs.y,
+            attrs.vertical_margin,
+            factor,
+        )?;
+        (l, r, t, b)
+    };
     let frame = Rect {
         left,
         top,
@@ -494,14 +638,18 @@ pub(super) fn supported(attrs: &LayoutParams) -> bool {
     const WATCH_OUTSIDE_TOUCH: i32 = 0x0004_0000;
     const SPLIT_TOUCH: i32 = 0x0080_0000;
     const LAYOUT_ATTACHED_IN_DECOR: i32 = 0x4000_0000;
-    const POPUP_FLAGS: i32 = FLAG_LAYOUT_NO_LIMITS
+    const POPUP_FLAGS: i32 = FLAG_DIM_BEHIND
+        | FLAG_LAYOUT_IN_SCREEN
+        | FLAG_LAYOUT_NO_LIMITS
+        | FLAG_FULLSCREEN
+        | FLAG_LAYOUT_INSET_DECOR
         | ALT_FOCUSABLE_IM
         | WATCH_OUTSIDE_TOUCH
         | SPLIT_TOUCH
         | super::FLAG_HARDWARE_ACCELERATED
         | LAYOUT_ATTACHED_IN_DECOR;
     // LAYOUT_IN_SCREEN, LAYOUT_INSET_DECOR, NOT_TOUCH_MODAL and NOT_TOUCHABLE.
-    const OVERLAY_FLAGS: i32 = POPUP_FLAGS | FLAG_NOT_FOCUSABLE | 0x100 | 0x0001_0000 | 0x20 | 0x10;
+    const OVERLAY_FLAGS: i32 = POPUP_FLAGS | FLAG_NOT_FOCUSABLE | 0x20 | 0x10;
     let allowed = match attrs.kind {
         _ if is_overlay(attrs) => attrs.flags & !OVERLAY_FLAGS == 0,
         TYPE_APPLICATION | TYPE_APPLICATION_ATTACHED_DIALOG => attrs.flags & UNSUPPORTED == 0,
