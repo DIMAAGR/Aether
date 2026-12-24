@@ -118,6 +118,7 @@ pub(crate) fn serve(
         draining: None,
         finishing: false,
         wanted: None,
+        half_density: false,
         picture: Default::default(),
         last_serial: 0,
         announced: false,
@@ -201,6 +202,7 @@ struct SurfaceFlinger<'a> {
     finishing: bool,
     /// The size the window of the Mac asked for last.
     wanted: Option<[i32; 2]>,
+    half_density: bool,
     picture: picture::Picture,
     last_serial: u32,
     announced: bool,
@@ -594,7 +596,7 @@ impl Service for SurfaceFlinger<'_> {
                 && let Some(size) = self.pending.get(&id).and_then(Queue::settled_size)
                 && self.wanted.is_none_or(|wanted| wanted == size)
             {
-                manager.sized(id, size);
+                manager.sized(id, size, self.half_density);
             }
             // A local window may be removed before the last Binder reference
             // to its SurfaceControl. Wait for the overlay receipt, including

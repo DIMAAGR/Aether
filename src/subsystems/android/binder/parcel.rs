@@ -1106,7 +1106,7 @@ pub(super) fn read_parcel(mut stream: &UnixStream, flags: u32) -> io::Result<Par
                 stream.read_exact(&mut producer)?;
             }
             let file = unix_rights::receive_marked_descriptor(stream.as_fd())?;
-            if !(1..=16 << 20).contains(&size) || parcel.file_offset()?.is_none() {
+            if !crate::android::graphics_allocator::valid_buffer_size(size) || parcel.file_offset()?.is_none() {
                 return Err(io::ErrorKind::InvalidData.into());
             }
             use crate::platforms::memory::file::{readonly_shm, writable_shm};

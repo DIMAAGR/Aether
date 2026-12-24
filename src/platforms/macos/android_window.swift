@@ -56,27 +56,49 @@ struct PresentationArea {
 
     // The host window is in points, regardless of the monitor's backing scale.
     // Beyond the session budget the extra space is outside the input area.
-    static let desktopLimit = SIMD2(2560, 1600)
-    static func desktopCanvas(_ bounds: CGRect) -> SIMD2<Int>? {
-        guard bounds.width > 0, bounds.height > 0, bounds.width.isFinite, bounds.height.isFinite else { return nil }
-        func pixels(_ points: CGFloat, _ limit: Int) -> Int {
-            max(240, Int(min(CGFloat(limit), points * 2).rounded()))
-        }
-        return SIMD2(pixels(bounds.width, desktopLimit.x), pixels(bounds.height, desktopLimit.y))
+    static func parseDesktop(_ value: String?) -> (extent: SIMD2<Int>, scale: CGFloat)? {
+        guard let fields = value?.split(separator: "x", omittingEmptySubsequences: false),
+              fields.count == 3, let w = Int(fields[0]), let h = Int(fields[1]),
+              let scale = Int(fields[2]), (1...2).contains(scale),
+              [w, h].allSatisfy({ (240...4096).contains($0) && $0.isMultiple(of: scale) })
+        else { return nil }
+        return (SIMD2(w, h), CGFloat(scale))
+    }
+    private static let profile = parseDesktop(ProcessInfo.processInfo.environment["AETHER_DESKTOP_WINDOW"])
+    static let desktopExtent = profile?.extent
+    static let desktopScale = profile?.scale ?? 2
+    // The driver admits up to 4096 pixels on each axis. Keep the same
+    // number of dp per point by changing density with the sampling factor.
+    static func sampling(screen: CGSize, content: CGSize, initial: CGFloat = desktopScale) -> CGFloat {
+        let largest = max(screen.width, screen.height, content.width, content.height)
+        return largest * initial > 4096 ? 1 : initial
     }
 
-    static func desktopRect(_ bounds: CGRect, _ pixels: CGSize) -> CGRect {
-        let w = pixels.width / 2, h = pixels.height / 2
+    static func desktopCanvas(_ bounds: CGRect, limit: SIMD2<Int>, scale: CGFloat = desktopScale) -> SIMD2<Int>? {
+        guard bounds.width > 0, bounds.height > 0, bounds.width.isFinite, bounds.height.isFinite else { return nil }
+        func pixels(_ points: CGFloat, _ limit: Int) -> Int {
+            max(240, Int(min(CGFloat(limit), points * scale).rounded()))
+        }
+        return SIMD2(pixels(bounds.width, limit.x), pixels(bounds.height, limit.y))
+    }
+
+    static func desktopRect(_ bounds: CGRect, _ pixels: CGSize, scale: CGFloat = desktopScale) -> CGRect {
+        let w = pixels.width / scale, h = pixels.height / scale
         return CGRect(x: max(bounds.minX, bounds.midX - w / 2),
                       y: min(bounds.maxY - h, bounds.midY - h / 2), width: w, height: h)
     }
 
-    static func desktopLayout(_ layer: CALayer, in bounds: CGRect, pixels: CGSize) {
+    static func desktopLayout(_ layer: CALayer, in bounds: CGRect, pixels: CGSize,
+                              scale: CGFloat = desktopScale, waiting: Bool = false) {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        layer.contentsScale = 2
+        layer.contentsScale = scale
         layer.contentsGravity = .topLeft
-        layer.frame = desktopRect(bounds, pixels)
+        var rect = desktopRect(bounds, pixels, scale: scale)
+        if waiting {
+            rect.origin = CGPoint(x: bounds.minX, y: bounds.maxY - rect.height)
+        }
+        layer.frame = rect
         CATransaction.commit()
     }
 
@@ -298,6 +320,7 @@ private final class AndroidContent: NSView {
     // A relayout invalidates the old coordinate space until the new
     // drawable has actually reached the display. Keyboard focus is separate.
     var desktop = false
+    var displayedScale = PresentationArea.desktopScale
     var presentedSize: CGSize?
     #if AETHER_COUNTER_CLICKS
     private var gesture = 0
@@ -338,7 +361,7 @@ private final class AndroidContent: NSView {
     }
     private var viewport: PresentationArea? {
         presentedSize.flatMap {
-            PresentationArea(bounds: desktop ? PresentationArea.desktopRect(bounds, $0) : bounds, size: $0)
+            PresentationArea(bounds: desktop ? PresentationArea.desktopRect(bounds, $0, scale: displayedScale) : bounds, size: $0)
         }
     }
     private func emit(_ action: UInt64, _ event: NSEvent) {
@@ -604,7 +627,10 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
     private var displayed = 0
     // Hidden preflight has no Canvas until the first validated packet.
     private var width = 0, height = 0
-    private let desktop = ProcessInfo.processInfo.environment["AETHER_DESKTOP_WINDOW"] == "1"
+    private let desktop = PresentationArea.desktopExtent != nil
+    private var frameScale = PresentationArea.desktopScale
+    private var requestedScale = PresentationArea.desktopScale
+    private var askedScale = PresentationArea.desktopScale
     private var full = SIMD2<Int>.zero
     private var resizing: SIMD2<Int>?
     private var requested: SIMD2<Int>?
@@ -1252,6 +1278,10 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         w.title = "AUTOMÁTICO · NÃO CLICAR · " + CommandLine.arguments[3]
         #endif
         w.contentMinSize = NSSize(width: 220, height: 180)
+        if let limit = PresentationArea.desktopExtent {
+            w.contentMinSize = NSSize(width: 240, height: 240)
+            w.contentMaxSize = NSSize(width: limit.x, height: limit.y)
+        }
         w.collectionBehavior.insert(.fullScreenPrimary)
         w.delegate = self
         let output = CAMetalLayer()
@@ -1331,9 +1361,22 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         layer?.displaySyncEnabled = false
     }
 
+    func windowDidChangeScreen(_ notification: Notification) {
+        if desktop { windowDidResize(notification) }
+    }
+
+    func applicationDidChangeScreenParameters(_ notification: Notification) {
+        if desktop { windowDidResize(notification) }
+    }
+
+    func windowDidEnterFullScreen(_ notification: Notification) {
+        if desktop { windowDidResize(notification) }
+    }
+
     private func positionFrame(_ layer: CALayer, in bounds: CGRect, waiting: Bool) {
         if desktop {
-            PresentationArea.desktopLayout(layer, in: bounds, pixels: CGSize(width: width, height: height))
+            PresentationArea.desktopLayout(layer, in: bounds, pixels: CGSize(width: width, height: height),
+                                           scale: frameScale, waiting: waiting)
         } else {
             PresentationArea.layout(layer, in: bounds, waiting: waiting)
         }
@@ -1341,11 +1384,17 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
 
     func windowDidResize(_ notification: Notification) {
         guard let view = window?.contentView as? AndroidContent, let layer else { return }
+        if desktop {
+            requestedScale = PresentationArea.sampling(screen: window?.screen?.frame.size ?? view.bounds.size,
+                                                       content: view.bounds.size)
+        }
         positionFrame(layer, in: view.bounds, waiting: true)
         guard !closing, !closeDeferred, !ending else { return }
         view.cancel()
         view.presentedSize = nil
-        guard width > 0, let target = desktop ? PresentationArea.desktopCanvas(view.bounds) : PresentationArea.canvas(for: view.bounds, full: full) else { return }
+        guard width > 0, let target = desktop
+            ? PresentationArea.desktopCanvas(view.bounds, limit: full, scale: requestedScale)
+            : PresentationArea.canvas(for: view.bounds, full: full) else { return }
         requested = target
         #if AETHER_DRAWABLE_EVIDENCE
         if CommandLine.arguments[3] == "Layout", target != SIMD2(width, height),
@@ -1366,17 +1415,23 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
               aside || window?.isKeyWindow == true else { return }
         requested = nil
         if size == SIMD2(width, height) {
+            let scaleChanged = frameScale != requestedScale
+            frameScale = requestedScale
+            view.displayedScale = frameScale
             if let layer { positionFrame(layer, in: view.bounds, waiting: false) }
             view.presentedSize = CGSize(width: width, height: height)
             resizing = nil
             // Another Activity may still be about to take the size asked before.
-            guard let asked, asked != size else { return }
+            guard scaleChanged || (asked != nil && (asked != size || askedScale != requestedScale)) else { return }
         } else {
             resizing = size
         }
         asked = size
+        askedScale = requestedScale
         print("resize requested=\(size.x)x\(size.y)")
-        view.deliver?((8 << 32) | (UInt64(size.y) << 16) | UInt64(size.x))
+        // Bit 15 is consumed by the host compositor, never by the app.
+        let half: UInt64 = desktop && askedScale < PresentationArea.desktopScale ? 0x8000 : 0
+        view.deliver?((8 << 32) | (UInt64(size.y) << 16) | half | UInt64(size.x))
     }
 
     /// The window takes the shape of the video that plays, with the area it
@@ -1495,14 +1550,15 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         if size != SIMD2(width, height) {
             // A desktop Activity starts inside the display. Only a legacy
             // fullscreen capture can infer the limit from its first frame.
-            if desktop {
-                full = PresentationArea.desktopLimit
+            if let limit = PresentationArea.desktopExtent {
+                full = limit
                 guard (240...full.x).contains(size.x), (240...full.y).contains(size.y) else { finish(false); return }
             } else if last == 0 && resizing == nil {
                 full = size
             } else {
                 guard (240...full.x).contains(size.x), (240...full.y).contains(size.y) else { finish(false); return }
             }
+            if desktop && size == asked { frameScale = askedScale }
             width = size.x
             height = size.y
             if desktop, let layer, let view = window?.contentView {
@@ -1522,6 +1578,23 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         }
         pending = number
         retained = frame
+        if desktop, let backing = window?.contentView?.layer {
+            // The granted RGBA base is already mapped read-only and complete.
+            // Sample a few background pixels before the receipt releases it.
+            // No texture readback or reuse of a previous frame's mapping.
+            let stride = (width + 3) & ~3
+            let bytes = frame.contents().assumingMemoryBound(to: UInt8.self)
+            let colors = (1...5).map { row -> UInt32 in
+                let i = (stride * (height * row / 6) + width - 4) * 4
+                return UInt32(bytes[i]) << 16 | UInt32(bytes[i+1]) << 8 | UInt32(bytes[i+2])
+            }
+            let rgb = colors.sorted()[2]
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            backing.backgroundColor = NSColor(srgbRed: CGFloat(rgb >> 16) / 255,
+                green: CGFloat((rgb >> 8) & 255) / 255, blue: CGFloat(rgb & 255) / 255, alpha: 1).cgColor
+            CATransaction.commit()
+        }
         #if AETHER_DRAWABLE_EVIDENCE
         if last == 0, let window { exerciseBeforePresentation(window) }
         #endif
@@ -1749,6 +1822,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         if let layer, layer.contentsGravity != .resizeAspect {
             positionFrame(layer, in: view.bounds, waiting: false)
         }
+        view.displayedScale = frameScale
         view.presentedSize = CGSize(width: width, height: height)
         #if AETHER_DRAWABLE_EVIDENCE
         if CommandLine.arguments[3] == "Layout" {
@@ -1762,7 +1836,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         (window.contentView as? AndroidContent)?.cancel()
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        layer.contentsScale = desktop ? 2 : window.backingScaleFactor
+        layer.contentsScale = desktop ? frameScale : window.backingScaleFactor
         if width > 0 { layer.drawableSize = CGSize(width: width, height: height) }
         CATransaction.commit()
         print("window backing scale=\(window.backingScaleFactor)")

@@ -3,7 +3,7 @@
 mod compatibility;
 pub(crate) mod display_manager;
 mod fullscreen;
-pub(crate) use fullscreen::activity_within;
+pub(crate) use fullscreen::task_configuration;
 mod input_dispatcher;
 mod input_message;
 
@@ -66,9 +66,35 @@ pub struct DisplayConfiguration {
     height: u32,
     density_dpi: u32,
     refresh_hz: u32,
+    initial_task: Option<[i32; 2]>,
+    desktop_scale: u32,
 }
 
 impl DisplayConfiguration {
+    pub(crate) fn desktop(points: Option<[u32; 2]>, zoom: u32) -> io::Result<Self> {
+        // Choose once, never during a drag. Keep dp per point unchanged
+        // when a full Retina drawable would exceed one GL transfer.
+        let points = points.unwrap_or([1920, 1280]);
+        let scale = if points.iter().all(|&axis| axis <= 2048) { 2 } else { 1 };
+        let [width, height] = points.map(|p| p.min(4096) * scale);
+        if width < 240 || height < 240 {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        // Reserve coordinates, not buffers. Displays may be attached after
+        // launch. Each frame still needs the compositor's exact size grant.
+        let mut display = Self::new(4096, 4096, 120 * scale * zoom / 100)?;
+        display.desktop_scale = scale;
+        display.initial_task = Some([
+            (300 * scale).min(width) as i32,
+            (667 * scale).min(height) as i32,
+        ]);
+        Ok(display)
+    }
+
+    pub(crate) fn desktop_extent(self) -> Option<[u32; 3]> {
+        self.initial_task.map(|_| [self.width, self.height, self.desktop_scale])
+    }
+
     pub(super) fn density_dpi(self) -> u32 {
         self.density_dpi
     }
@@ -84,6 +110,8 @@ impl DisplayConfiguration {
             height,
             density_dpi,
             refresh_hz: 60,
+            initial_task: None,
+            desktop_scale: 0,
         })
     }
 }

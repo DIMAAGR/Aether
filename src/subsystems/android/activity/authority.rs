@@ -208,6 +208,7 @@ pub(crate) trait App {
         _activity: u64,
         _size: [i32; 2],
         _sequence: i32,
+        _half: bool,
     ) -> io::Result<()> {
         Err(io::ErrorKind::Unsupported.into())
     }
@@ -287,6 +288,7 @@ impl App for HostService {
         activity: u64,
         [width, height]: [i32; 2],
         sequence: i32,
+        half: bool,
     ) -> io::Result<()> {
         use crate::android::display::window_manager::{CHANGE_SIZE, OFFER_DESCRIPTOR};
         let window = window.ok_or(io::ErrorKind::NotConnected)?;
@@ -295,6 +297,7 @@ impl App for HostService {
         request.interface(OFFER_DESCRIPTOR);
         push_binder(&mut request, &mut objects, activity);
         request.i32(width).i32(height).i32(sequence);
+        if half { request.i32(1); }
         self.call_void(window, CHANGE_SIZE, &Parcel::new(request.bytes, objects))
     }
 

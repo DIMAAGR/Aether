@@ -320,15 +320,12 @@ impl<'a, A: App> WindowManager<'a, A> {
     }
 
     /// Tell the activity owner which size of its window is on screen, once.
-    pub(super) fn sized(&mut self, layer: super::scene::LayerId, size: [i32; 2]) {
-        let Some((token, pid)) = self.windows.sized(layer, size) else {
+    pub(super) fn sized(&mut self, layer: super::scene::LayerId, size: [i32; 2], half: bool) {
+        let Some((token, pid)) = self.windows.sized(layer, size, half) else {
             return;
         };
-        let bytes = [
-            pid.to_le_bytes(),
-            size[0].to_le_bytes(),
-            size[1].to_le_bytes(),
-        ];
+        let mut bytes = vec![pid.to_le_bytes(), size[0].to_le_bytes(), size[1].to_le_bytes()];
+        if half { bytes.push(1i32.to_le_bytes()); }
         if let Err(error) = self.app.send(
             token,
             crate::android::activity::authority::WINDOW_SIZED,
@@ -373,12 +370,16 @@ impl<'a, A: App> WindowManager<'a, A> {
                 let [width, height, sequence] = [(); 3].map(|()| request.i32());
                 let size = [width.map_err(malformed)?, height.map_err(malformed)?];
                 let sequence = sequence.map_err(malformed)?;
+                let half = !request.is_empty();
+                if half && (request.i32().map_err(malformed)? != 1 || compositor.display.desktop_extent().is_none_or(|d| d[2] != 2)) {
+                    return Err(denied());
+                }
                 finish(&request)?;
                 if call.objects != [first] {
                     return Err(denied());
                 }
                 self.windows
-                    .change_size(previous, size, sequence)
+                    .change_size(previous, size, sequence, half)
                     .map_err(|_| denied())?;
                 return Ok(Parcel::new(0i32.to_le_bytes().to_vec(), Vec::new()));
             }

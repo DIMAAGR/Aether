@@ -413,7 +413,7 @@ Direção aprovada no [ADR 017](../docs/decisions/decisoes.md#adr-017--cinco-pil
 | AET-192 | [Reabrir uma tela que já está na tarefa](192-reabrir-telas-da-tarefa.md) | Concluída. Em 23/12/2026 | AET-172, AET-186 |
 | AET-193 | [Provedor de mídia](193-provedor-de-midia.md) | Concluída. Em 23/12/2026 | AET-188 |
 | AET-194 | [Renderizador original em todas as janelas](194-renderizador-original.md) | Concluída. Em 23/12/2026 | AET-183 |
-| AET-197 | [Janela maior dá mais espaço ao app](197-janela-que-cresce.md) | Planejada | AET-142, AET-172 |
+| AET-197 | [Janela maior dá mais espaço ao app](197-janela-que-cresce.md) | Em andamento · M07.5 · zoom e troca de monitor em prova no build 147 | AET-142, AET-172 |
 | AET-198 | [Pastas do Mac dentro do armazenamento dos apps](198-pastas-do-mac.md) | Planejada | AET-182, AET-188 |
 | AET-199 | [Menu do Fossify Notes derruba o app em tela cheia](199-menu-em-tela-cheia.md) | Em andamento · 0.16.1+130 | AET-172, AET-187 |
 | AET-200 | [Serviços e provedores entre apps instalados](200-servicos-entre-apps.md) | Em andamento | AET-187 |

@@ -28,7 +28,13 @@ const NO_RESOURCES: i32 = 1;
 const BUDGET: u64 = 512 << 20;
 const MAX_OUTSTANDING: usize = 512;
 /// One buffer, which has to fit a single texture upload of the GL driver.
-const MAX_SIZE: u64 = 64 << 20;
+pub(crate) const MAX_SIZE: u64 = 64 << 20;
+
+/// Both Binder and ashmem must admit the exact size granted by IAllocator.
+/// Descriptor rights, backing lengths and credits are checked separately.
+pub(crate) fn valid_buffer_size(size: u64) -> bool {
+    (1..=MAX_SIZE).contains(&size)
+}
 const UNSUPPORTED_DESCRIPTOR: i32 = 2;
 /// Often read and written by the CPU, sampled and drawn by the GPU, composed.
 /// The GL driver copies in both directions.
@@ -104,7 +110,7 @@ fn descriptor(r: &mut Reader<'_>) -> io::Result<Option<Layout>> {
         // Rows of a multiple of four pixels, as in the measured M3 profile.
         let stride = (width + 3) & !3;
         let size = stride as u64 * height as u64 * pixel_bytes(format).unwrap_or(4);
-        Ok((size <= MAX_SIZE).then_some(Layout { width, height, stride, format, usage: usage as i32, size }))
+        Ok(valid_buffer_size(size).then_some(Layout { width, height, stride, format, usage: usage as i32, size }))
     })
 }
 
@@ -287,6 +293,15 @@ mod tests {
             objects: &[],
             security_context: b"u:r:system_app:s0\0",
         }
+    }
+
+    #[test]
+    fn desktop_buffer_crosses_the_old_transport_limit() {
+        for (w, h) in [(2044u64, 2028), (2256, 2078), (3840, 2160), (4096, 4096)] {
+            assert!(valid_buffer_size(w * h * 4));
+        }
+        assert!(!valid_buffer_size(0));
+        assert!(!valid_buffer_size(MAX_SIZE + 1));
     }
 
     #[test]

@@ -2,6 +2,41 @@
 use crate::subsystems::android::display::{DisplayConfiguration, PrivateDisplay};
 use std::io;
 
+/// Display preference shared by the CLI, Settings and interactive sessions.
+pub const ZOOM_LEVELS: [u32; 4] = [100, 125, 150, 200];
+const ZOOM_FILE: &[u8] = b"display-zoom";
+
+fn preference_dir() -> io::Result<std::path::PathBuf> {
+    Ok(std::env::home_dir().ok_or(io::ErrorKind::NotFound)?
+        .join("Library/Application Support/Aether"))
+}
+
+pub fn zoom() -> io::Result<u32> {
+    let read = || {
+        let dir = std::fs::File::open(preference_dir()?)?;
+        crate::platforms::private_files::read_object(&dir, ZOOM_FILE, 8)
+    };
+    match read() {
+        Ok((bytes, _)) => std::str::from_utf8(&bytes).ok()
+            .and_then(|s| s.trim().parse().ok())
+            .filter(|n| ZOOM_LEVELS.contains(n))
+            .ok_or(io::ErrorKind::InvalidData.into()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(100),
+        Err(e) => Err(e),
+    }
+}
+
+pub fn set_zoom(percent: u32) -> io::Result<()> {
+    if !ZOOM_LEVELS.contains(&percent) {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    let path = preference_dir()?;
+    std::fs::create_dir_all(&path)?;
+    let dir = std::fs::File::open(path)?;
+    crate::platforms::private_files::publish(&dir, ZOOM_FILE, percent.to_string().as_bytes(), true)?;
+    Ok(())
+}
+
 /// Native width, height and logical density of the hosted product.
 /// Independent of the per-app compatibility scale and device density.
 pub fn visual_configuration() -> io::Result<DisplayConfiguration> {

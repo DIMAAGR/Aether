@@ -35,7 +35,7 @@ mod dialog;
 
 use super::{
     DisplayConfiguration,
-    fullscreen::{Fullscreen, activity_within},
+    fullscreen::{Fullscreen, task_configuration},
     input_dispatcher::Connection,
     scene,
     window_authority::{AppWindow, WindowAuthority},
@@ -104,7 +104,7 @@ pub(crate) struct Process {
     pub(crate) factor: f32,
     pub(crate) layout: Fullscreen,
     /// The last size on screen that the activity owner heard of.
-    pub(super) told: Option<[i32; 2]>,
+    pub(super) told: Option<([i32; 2], bool)>,
     /// This Activity had a base window at some point.
     pub(super) opened: bool,
 }
@@ -133,7 +133,7 @@ impl Process {
         let bind = &start.bind;
         let launch = &start.launch;
         let compat = &bind.compat;
-        let layout = display.fullscreen(bind.config.clone(), launch.override_config.seq)?;
+        let layout = display.initial_layout(bind.config.clone(), launch.override_config.seq)?;
         if layout.global != bind.config
             || layout.global != launch.config
             || layout.activity != launch.override_config
@@ -552,6 +552,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
         activity: u32,
         size: [i32; 2],
         sequence: i32,
+        half: bool,
     ) -> io::Result<()> {
         let process = self
             .processes
@@ -563,7 +564,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
         if sequence <= layout.activity.seq || size[0] > display.right || size[1] > display.bottom {
             return Err(io::ErrorKind::InvalidInput.into());
         }
-        layout.activity = activity_within(&layout.global, size, sequence)?;
+        layout.activity = task_configuration(&layout.global, size, sequence, half)?;
         Ok(())
     }
 
@@ -573,7 +574,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
         (self.windows.iter()).any(|w| w.app.surface == layer && w.bars & SYSTEM_BARS != SYSTEM_BARS)
     }
 
-    pub(super) fn sized(&mut self, layer: scene::LayerId, size: [i32; 2]) -> Option<(u32, u32)> {
+    pub(super) fn sized(&mut self, layer: scene::LayerId, size: [i32; 2], half: bool) -> Option<(u32, u32)> {
         let window = self.windows.iter().find(|w| {
             w.app.surface == layer
                 && w.shown
@@ -587,10 +588,10 @@ impl<'a, A: App> WindowSessions<'a, A> {
         let owner = (window.uid, window.pid);
         let process = (self.processes.iter_mut()).find(|p| (p.uid, p.pid) == owner)?;
         let bounds = process.layout.activity.window.bounds;
-        if process.told.unwrap_or([bounds.right, bounds.bottom]) == size {
+        if process.told.unwrap_or(([bounds.right, bounds.bottom], false)) == (size, half) {
             return None;
         }
-        process.told = Some(size);
+        process.told = Some((size, half));
         match process.activity_token {
             Binder::Handle(token) => Some((token, owner.1)),
             _ => None,

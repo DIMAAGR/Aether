@@ -342,7 +342,19 @@ pub(super) fn quickcore(
     // sequences. The only record in this session owns its local identity.
     // A direct ART worker has no -Duser.locale override (libcore System).
     let profile = super::app_worker::VisualProfile {
-        display: crate::display::visual_configuration()?,
+        display: if matches!(hold, super::Window::Interactive(_)) {
+            let start = std::time::Instant::now();
+            let points = crate::platforms::user_display::active_extent();
+            if matches!(logs, LaunchLogs::Full | LaunchLogs::Terminal) {
+                println!(
+                    "quickcore · display points={points:?} query_us={}",
+                    start.elapsed().as_micros()
+                );
+            }
+            crate::subsystems::android::display::DisplayConfiguration::desktop(points, crate::display::zoom().unwrap_or(100))?
+        } else {
+            crate::display::visual_configuration()?
+        },
         inherited_locales: "en-US".into(),
         global_sequence: 1,
         activity_sequence: 1,

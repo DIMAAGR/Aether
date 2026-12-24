@@ -232,7 +232,7 @@ impl Region {
         words: [u8; 28],
         credit: Option<Arc<File>>,
     ) -> Option<Self> {
-        if !(1..=16 << 20).contains(&size)
+        if !crate::android::graphics_allocator::valid_buffer_size(size)
             || !file::writable_shm(&memory, pages(size)).ok()?
             || !file::readonly_shm(&reader, pages(size)).ok()?
         {

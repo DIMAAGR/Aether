@@ -418,6 +418,7 @@ pub(in super::super::super) fn show(
     control: SessionControl,
 ) -> io::Result<()> {
     let app = launch.app();
+    let desktop = launch.desktop_extent();
     let logs = session.logs;
     let timeout = session.drain_timeout;
     #[cfg(feature = "counter-audit")]
@@ -443,20 +444,20 @@ pub(in super::super::super) fn show(
                 let guest = diagnostics::GuestLog::open(logs)?;
                 let orders = &mut orders;
                 presenter = Some(scope.spawn(move || -> io::Result<FinishRequest> {
-                    let mut view = app_worker::start_service(
-                        command(
-                            frames,
-                            window_actions,
-                            pid,
-                            app,
-                            hold,
-                            window_orders,
-                            #[cfg(feature = "counter-audit")]
-                            evidence,
-                        )?,
-                        logs,
-                        "preview",
+                    let mut cmd = command(
+                        frames,
+                        window_actions,
+                        pid,
+                        app,
+                        hold,
+                        window_orders,
+                        #[cfg(feature = "counter-audit")]
+                        evidence,
                     )?;
+                    if let Some([width, height, scale]) = desktop {
+                        cmd.env("AETHER_DESKTOP_WINDOW", format!("{width}x{height}x{scale}"));
+                    }
+                    let mut view = app_worker::start_service(cmd, logs, "preview")?;
                     observe(
                         &mut view,
                         events,

@@ -34,7 +34,7 @@ Custo aceito: `define_class!` e chamadas de AppKit exigem `unsafe` pontual, com 
 | Item | Dado real hoje | Na primeira versão |
 | --- | --- | --- |
 | Network | Não. Sem estado publicado nem controle por app | Indisponível, com o motivo |
-| Display | Não ajustável. Tamanho, densidade e tema seguem a janela do Mac | Indisponível, com o motivo |
+| Display | Zoom global do QuickCore em novas sessões interativas (AET-197) | 100%, 125%, 150% e 200% |
 | Sound | Não. Sem controle de volume ou rota | Indisponível, com o motivo |
 | Notifications | Sim, quem pede `POST_NOTIFICATIONS` e a escolha gravada | Lista de apps com escolha |
 | General | Não. Idioma, data e teclado vêm do Mac | Indisponível, com o motivo |
@@ -132,7 +132,7 @@ Pedido do mantenedor em 22/12/2026. O Settings cobre o que o Core já oferece e 
 | Notificação do app no Mac | [AET-185](185-notificacoes-macos.md) | Pronto, banner sem prova | Só a permissão | macOS e `permissions-v1` | M07, com a AET-185 |
 | Categorias de notificação | `facades/channels.rs` | Só na sessão | Ausente | Falta registro | M15, [AET-180](180-segundo-plano.md). Aceite: desligar um canal vale na próxima publicação e ao reabrir |
 | Idioma por app | Mac, por processo | Idioma do Mac chega ao app | Indisponível | Falta registro | M07, avaliar depois desta parte. Aceite: o app reabre no idioma escolhido e o Mac não muda |
-| Tamanho, densidade e tema | [AET-142](142-janelas.md) | Seguem a janela e o Mac | Indisponível | Não se aplica | Sem ajuste separado, por decisão |
+| Tamanho, densidade e tema | [AET-197](197-janela-que-cresce.md) | Tamanho e tema acompanham o Mac. Zoom persiste no Core | Display | aether display zoom [percentual] | Novas sessões do QuickCore |
 | Volume e saída de som | [AET-173](173-reproducao-audio.md) | Inexistente | Indisponível | A definir | M08. Aceite: volume por app muda a sessão aberta |
 | Fotos com seleção, documentos | [AET-174](174-documentos-grants.md) | Inexistente | Item desligado | Concessão por item | M09 |
 | Rede por app | [AET-176](176-catalogos-rede.md) | Inexistente | Indisponível | A definir | M11. Aceite: bloquear um app impede conexão nova só dele |

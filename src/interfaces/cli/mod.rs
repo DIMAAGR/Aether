@@ -29,6 +29,7 @@ uso: aether call [--timeout <segundos>] <biblioteca.so> <símbolo> [inteiro...]
      aether inspect <pasta.aet>
      aether doctor <app.apk>
      aether list <apps|installed> [--json] (build keystore)
+     aether display zoom [100|125|150|200] (build keystore)
      aether list permissions [--json [--icons]] (build keystore)
      aether permission <allow|deny|reset> <pacote> <permissão...> (build keystore)
      aether resolve <nome|pacote|pasta.aet> (build keystore)
@@ -132,6 +133,8 @@ pub(crate) fn run(#[cfg(feature = "keystore")] entry: std::io::Result<i64>) -> E
         },
         #[cfg(feature = "keystore")]
         Some("permission") => permissions::decide(&args[1..]),
+        #[cfg(feature = "keystore")]
+        Some("display") => display_command(&args[1..]),
         #[cfg(feature = "keystore")]
         Some("microg") => microg_command(&args[1..]),
         #[cfg(feature = "keystore")]
@@ -588,6 +591,25 @@ fn launch_logging_is_opt_in() {
         assert_eq!(mode(args), None)
     }
 }
+
+#[cfg(feature = "keystore")]
+fn display_command(args: &[String]) -> i32 {
+            let usage = "aether display zoom [100|125|150|200]";
+            let result = match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
+                ["zoom"] => aether::display::zoom(),
+                ["zoom", value] => {
+                    let Some(percent) = value.parse().ok().filter(|n| aether::display::ZOOM_LEVELS.contains(n)) else {
+                        return usage_error(usage);
+                    };
+                    aether::display::set_zoom(percent).map(|()| percent)
+                }
+                _ => return usage_error(usage),
+            };
+            match result {
+                Ok(percent) => { println!("{percent}"); 0 }
+                Err(err) => { eprintln!("display zoom: {err}"); 1 }
+            }
+        }
 
 #[cfg(feature = "keystore")]
 fn microg_command(args: &[String]) -> i32 {

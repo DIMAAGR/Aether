@@ -85,7 +85,8 @@ public final class FrameworkProbe implements android.app.Application.ActivityLif
                     throw new SecurityException("invalid resize owner");
                 int width = input.readInt(), height = input.readInt();
                 if (opcode == 7 ? width != 0 || height != 0
-                        : width < 240 || width > 1200 || height < 240 || height > 2667)
+                        : width < 240 || height < 240
+                            || width > 4096 || height > 4096)
                     throw new SecurityException("invalid window geometry");
                 new android.os.Handler(android.os.Looper.getMainLooper())
                     .post(() -> configure(opcode == 7, width, height));

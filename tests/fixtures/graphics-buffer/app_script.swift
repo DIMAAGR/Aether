@@ -52,7 +52,7 @@ private func number(_ text: String, below limit: Int) -> Int? {
 /// gesture in parts, so that other steps can look at it), `hold N` (delete held for N repeats),
 /// `wheel X Y [-]POINTS` (trackpad distance in ten steps, negative scrolls on),
 /// `panel NAME` (a new, visibly changed modal presentation),
-/// `resize W H` (inside the original drawable, one full axis),
+/// `resize W H` (drawable pixels inside the session display),
 /// `stretch W H` (the same change of the window, without waiting for the app),
 /// `wait MS` (up to 10000), `close`,
 /// `blur MS` (hide the Mac app, bring it back and take the keyboard again),
@@ -64,6 +64,9 @@ private func number(_ text: String, below limit: Int) -> Int? {
 /// Lines starting with `#` are comments. The last step closes or asks for more.
 private func parse(_ text: String, width: Int, height: Int) -> [Step]? {
     var steps: [Step] = []
+    let desktop = PresentationArea.desktopExtent != nil
+    let limit = PresentationArea.desktopExtent ?? SIMD2(width, height)
+    let scale = Int(PresentationArea.desktopScale)
     var viewportWidth = width, viewportHeight = height
     for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
         if line.isEmpty || line.hasPrefix("#") { continue }
@@ -108,9 +111,10 @@ private func parse(_ text: String, width: Int, height: Int) -> [Step]? {
             guard let x = number(f[1], below: viewportWidth), let y = number(f[2], below: viewportHeight) else { return nil }
             steps.append(.tap(x, y))
         case ("resize", 3), ("stretch", 3):
-            guard let w = number(f[1], below: width + 1), let h = number(f[2], below: height + 1),
-                  w >= 240, h >= 240, w == width || h == height,
-                  w == width || w % 10 == 0, h == height || h % 10 == 0,
+            guard let w = number(f[1], below: limit.x + 1), let h = number(f[2], below: limit.y + 1),
+                  desktop ? (w >= max(240,220*scale) && h >= max(240,180*scale) && w % scale == 0 && h % scale == 0)
+                          : (w >= 240 && h >= 240 && (w == width || h == height)
+                             && (w == width || w % 10 == 0) && (h == height || h % 10 == 0)),
                   w != viewportWidth || h != viewportHeight else { return nil }
             if f[0] == "stretch" { steps.append(.stretch(w, h)); break }
             steps.append(.resize(w, h))
@@ -312,6 +316,7 @@ final class AppScript {
     /// Points of one drawable pixel before the first resize. Every step uses
     /// it, so a smaller window can return to the size it had.
     private func originalScale(_ view: NSView) -> CGFloat {
+        if PresentationArea.desktopExtent != nil { return 1 / PresentationArea.desktopScale }
         if let scale { return scale }
         let first = min(view.bounds.width / CGFloat(size.width), view.bounds.height / CGFloat(size.height))
         scale = first
@@ -675,9 +680,11 @@ final class AppScript {
 
     /// A drawable pixel in window coordinates.
     private func point(_ window: NSWindow, _ pixel: CGPoint) -> NSPoint? {
-        guard let view = window.contentView,
-              let area = PresentationArea(bounds: view.bounds, size: CGSize(width: size.width, height: size.height))
-        else { return nil }
+        guard let view = window.contentView else { return nil }
+        let pixels = CGSize(width: size.width, height: size.height)
+        let desktop = PresentationArea.desktopExtent != nil
+        let bounds = desktop ? PresentationArea.desktopRect(view.bounds, pixels) : view.bounds
+        guard let area = PresentationArea(bounds: bounds, size: pixels) else { return nil }
         return view.convert(NSPoint(x: area.rect.minX + (pixel.x + 0.5) / CGFloat(size.width) * area.rect.width,
                                     y: area.rect.maxY - (pixel.y + 0.5) / CGFloat(size.height) * area.rect.height), to: nil)
     }

@@ -52,6 +52,7 @@ enum Job {
     Stop(String),
     ResetEnvironment(String),
     RemoveAccount { account_type: String, name: String },
+    SetZoom(u32),
     SetMicrog(bool),
 }
 
@@ -85,6 +86,7 @@ enum Target {
     Lose { loss: Loss, package: String },
     ResetEnvironment(Environment),
     RemoveAccount(crate::model::Account),
+    SetZoom(u32),
     SetMicrog(bool),
 }
 
@@ -727,6 +729,7 @@ impl Controller {
             }
             Page::Category(category) => self.category_page(*category, apps),
             Page::Section(Section::Apps) => self.apps_page(apps),
+            Page::Section(Section::Display) => self.display_page(snapshot.zoom),
             Page::Section(Section::Storage) => self.storage_page(apps),
             Page::Section(Section::Accounts) => self.accounts_page(&snapshot.accounts),
             Page::Section(Section::Developer) => self.developer_page(&snapshot.environments),
@@ -836,6 +839,27 @@ impl Controller {
         views.push((self.microg_card(microg_enabled), 20.0));
         views.extend(self.unreadable(apps));
         views
+    }
+
+    fn display_page(&self, zoom: Option<u32>) -> Vec<(Retained<NSView>, f64)> {
+        let Some(current) = zoom else {
+            return vec![(self.text("Display zoom is unavailable with this version of the CLI.", 13.0), 0.0)];
+        };
+        let mtm = self.mtm();
+        let rows = [100, 125, 150, 200].map(|value| {
+            let title = format!("{value}%");
+            let button = self.button(
+                if value == current { "Selected" } else { "Select" },
+                &format!("Display zoom {title}"),
+                (value != current).then_some(Target::SetZoom(value)),
+            );
+            row(None, &title, &[], Some(&button), mtm)
+        });
+        vec![
+            (self.text("Display zoom", 15.0), 8.0),
+            (card(&rows, mtm), 10.0),
+            (self.text("Adjust text, icons and controls in all Android apps. Reopen running apps to apply the change.", 12.0), 0.0),
+        ]
     }
 
     fn microg_card(&self, enabled: bool) -> Retained<NSView> {
@@ -1099,6 +1123,10 @@ impl Controller {
                     ("Remove", "Cancel"),
                     Job::RemoveAccount { account_type, name },
                 );
+            }
+            Some(Target::SetZoom(value)) => {
+                sender.setEnabled(false);
+                self.request(Job::SetZoom(*value));
             }
             Some(Target::SetMicrog(true)) => {
                 self.ask(
@@ -1556,6 +1584,7 @@ fn work(cli: &Cli, jobs: &mpsc::Receiver<Job>) {
                 "The account was not removed",
                 cli.remove_account(&account_type, &name),
             ),
+            Job::SetZoom(value) => ("Display zoom did not change", cli.set_zoom(value)),
             Job::SetMicrog(enable) => (
                 "microG signature compatibility did not change",
                 cli.set_microg(enable),

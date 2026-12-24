@@ -61,11 +61,20 @@ pub(crate) fn activity_within(
     size: [i32; 2],
     seq: i32,
 ) -> io::Result<Configuration> {
+    task_configuration(global, size, seq, false)
+}
+
+pub(crate) fn task_configuration(
+    global: &Configuration,
+    size: [i32; 2],
+    seq: i32,
+    half_density: bool,
+) -> io::Result<Configuration> {
     const SIZE: i32 = 0x0f;
     const LONG: i32 = 0x30;
     const NOT_LONG: i32 = 0x10;
     let [width, height] = size.map(|side| u32::try_from(side).unwrap_or(0));
-    let density = u32::try_from(global.density_dpi).unwrap_or(0);
+    let density = u32::try_from(global.density_dpi).unwrap_or(0) / if half_density { 2 } else { 1 };
     let window = DisplayConfiguration::new(width, height, density)?;
     let mut activity = window.fullscreen(global.clone(), seq)?.activity;
     activity.window.max_bounds = global.window.bounds;
@@ -81,6 +90,15 @@ pub(crate) fn activity_within(
 }
 
 impl DisplayConfiguration {
+    /// The compositor and activity owner independently verify the same launch.
+    pub(crate) fn initial_layout(self, global: Configuration, seq: i32) -> io::Result<Fullscreen> {
+        let mut layout = self.fullscreen(global, seq)?;
+        if let Some(size) = self.initial_task {
+            layout.activity = activity_within(&layout.global, size, seq)?;
+        }
+        Ok(layout)
+    }
+
     fn bounds(self) -> Rect {
         Rect {
             left: 0,
@@ -141,6 +159,69 @@ impl DisplayConfiguration {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn desktop_screens_define_the_session_extent() {
+        for (points, expected) in [
+            (Some([1920, 1080]), [3840, 2160, 2]),
+            (Some([3840, 2160]), [3840, 2160, 1]),
+            (Some([2160, 3840]), [2160, 3840, 1]),
+            (Some([u32::MAX, 2160]), [4096, 2160, 1]),
+            (None, [3840, 2560, 2]),
+        ] {
+            let screen = DisplayConfiguration::desktop(points, 100).unwrap();
+            let extent = screen.desktop_extent().unwrap();
+            assert_eq!(extent[2], expected[2]);
+            assert!(extent[0] >= expected[0] && extent[1] >= expected[1]);
+            let launch = screen.initial_layout(Configuration::default(), 1).unwrap();
+            assert_eq!(launch.activity.window.bounds.right, 300 * expected[2] as i32);
+            assert_eq!(launch.activity.window.bounds.bottom, 667 * expected[2] as i32);
+            assert_eq!(launch.activity.screen_width_dp, 400);
+        }
+        assert!(DisplayConfiguration::desktop(Some([0, 1080]), 100).is_err());
+        assert_eq!(
+            DisplayConfiguration::new(1080, 2400, 420)
+                .unwrap()
+                .desktop_extent(),
+            None
+        );
+    }
+
+    #[test]
+    fn desktop_zoom_survives_moving_to_a_new_4k_display() {
+        for (zoom, width) in [(100, 400), (125, 320), (150, 267), (200, 200)] {
+            let screen = DisplayConfiguration::desktop(Some([1470, 956]), zoom).unwrap();
+            let layout = screen.initial_layout(Configuration::default(), 1).unwrap();
+            assert_eq!(layout.activity.screen_width_dp, width);
+            let external = task_configuration(&layout.global, [300, 667], 2, true).unwrap();
+            assert_eq!(external.screen_width_dp, width);
+            let full = task_configuration(&layout.global, [3840, 2160], 3, true).unwrap();
+            assert!(full.screen_width_dp > width);
+            let back = task_configuration(&layout.global, [600, 1334], 4, false).unwrap();
+            assert_eq!(back.screen_width_dp, width);
+            assert_eq!(back.density_dpi, layout.activity.density_dpi);
+        }
+    }
+
+    #[test]
+    fn desktop_resize_preserves_density_height_and_resource_thresholds() {
+        let layout = DisplayConfiguration::desktop(Some([1470, 956]), 100)
+            .unwrap()
+            .initial_layout(Configuration::default(), 1)
+            .unwrap();
+        let initial = layout.activity;
+        assert_eq!(
+            (initial.screen_width_dp, initial.screen_height_dp),
+            (400, 889)
+        );
+        for (width, dp, smallest) in [(1440, 960, 889), (900, 600, 600), (600, 400, 400)] {
+            let c = activity_within(&layout.global, [width, 1334], 2).unwrap();
+            assert_eq!((c.screen_width_dp, c.screen_height_dp), (dp, 889));
+            assert_eq!(c.smallest_screen_width_dp, smallest);
+            assert_eq!(c.density_dpi, initial.density_dpi);
+            assert_eq!(c.window.max_bounds, layout.global.window.bounds);
+        }
+    }
 
     #[test]
     fn density_rotation_and_direction_belong_to_the_session() {

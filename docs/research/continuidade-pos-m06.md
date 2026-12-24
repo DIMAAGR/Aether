@@ -3,6 +3,10 @@
 Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](consolidacao-pos-m06.md), AGENTS.md e o estado local do Git. Última revisão em 21/12/2026, Mac ARM64, Android 15, 8 GB. M07 em andamento. O nome do arquivo preserva os links históricos.
 
 
+## AET-197 · 24 dez. 2026
+
+[Validação parcial](../../tasks/197-janela-que-cresce.md) do perfil interativo QuickCore sobre ba975b80, build 147. Testar conexão de monitor em sessão aberta e zoom global de 100 a 200% no Settings local. Retomar a admissão e os controles de transporte no Mac com shm disponível. Verificar o worker v10, medir query_us em sessão gráfica e repetir no Material Files a transição de 2044×2028 para 2256×2078 pixels e tela cheia antes de declarar suporte. Não encerrar M07.5 nem rodar M00 sem a aprovação do lote.
+
 ## Determinações permanentes do mantenedor · 22 dez. 2026
 
 Valem para o agente principal e os subagentes, também depois de compactação. Texto completo no [AGENTS.md](../../AGENTS.md#uso-obrigatório-de-rtk-e-context-mode).

@@ -2998,8 +2998,8 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     aether::linux::publish_readonly_file(FRAMEWORK_ENTRY.as_bytes(), probe)?;
                 } else if probe_app && visual.is_some() {
                     let probe = verified_classpath_file(
-                        &artifacts.join("framework/visual-worker-v6/classes.dex"),
-                        "53e0c6660a313f7ac6c9eb12fd4ac0b11bb5a02ab6709a34c53c29836b323151",
+                        &artifacts.join("framework/visual-worker-v10/classes.dex"),
+                        "aa054724058d09451b03452da6b3a9fca908603a0cb307f81a6bce3f86c9bb73",
                     )?;
                     aether::linux::publish_readonly_file(FRAMEWORK_ENTRY.as_bytes(), probe)?;
                 } else if !installer {

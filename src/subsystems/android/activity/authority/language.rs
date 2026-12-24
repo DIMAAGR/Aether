@@ -5,7 +5,7 @@
 //! wait until they return.
 use super::*;
 use crate::android::activity::configuration::{LAYOUT_DIRECTION, locale_overlay};
-use crate::android::display::activity_within;
+use crate::android::display::task_configuration;
 
 const CONFIG_LOCALE: i32 = 0x4;
 const CONFIG_LAYOUT_DIRECTION: i32 = 0x2000;
@@ -199,7 +199,7 @@ impl<A: App> ActivityAuthority<'_, A> {
                 (new.screen_layout & !LAYOUT_DIRECTION) | (global.screen_layout & LAYOUT_DIRECTION);
         }
         if let Some(size) = self.sizes.current {
-            match activity_within(global, size, old.seq) {
+            match task_configuration(global, size, old.seq, self.sizes.half_density) {
                 Ok(sized) => new = sized,
                 Err(error) => eprintln!("activity-authority: size {size:?}: {error}"),
             }

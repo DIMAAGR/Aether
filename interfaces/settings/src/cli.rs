@@ -18,6 +18,7 @@ pub struct Snapshot {
     pub apps: Vec<App>,
     pub environments: Vec<Environment>,
     pub accounts: Vec<Account>,
+    pub zoom: Option<u32>,
     pub microg_enabled: bool,
 }
 
@@ -76,6 +77,7 @@ impl Cli {
             apps,
             environments,
             accounts,
+            zoom: self.run(["display", "zoom"]).ok().and_then(|s| s.trim().parse().ok()),
             microg_enabled,
         })
     }
@@ -102,6 +104,10 @@ impl Cli {
     pub fn remove_account(&self, account_type: &str, name: &str) -> Result<(), String> {
         self.run(["accounts", "remove", account_type, name])
             .map(drop)
+    }
+
+    pub fn set_zoom(&self, percent: u32) -> Result<(), String> {
+        self.run(["display", "zoom", &percent.to_string()]).map(drop)
     }
 
     pub fn set_microg(&self, enable: bool) -> Result<(), String> {

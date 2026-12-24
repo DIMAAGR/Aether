@@ -527,6 +527,21 @@ fn a_remote_activity_token_is_not_the_same_numbered_local_node() {
 }
 
 #[test]
+fn desktop_window_starts_inside_its_display_and_rejects_unrelated_bounds() {
+    let mut start = crate::android::activity::authority::captured_start();
+    let screen = DisplayConfiguration::desktop(Some([1470, 956]), 100).unwrap();
+    let layout = screen.initial_layout(start.bind.config.clone(), 1).unwrap();
+    start.launch.window = layout.window_info();
+    start.bind.config = layout.global.clone();
+    start.launch.config = layout.global;
+    start.launch.override_config = layout.activity;
+    let process = Process::from_start(&start, screen).unwrap();
+    assert_eq!(process.extent(screen), Some([600, 1334]));
+    start.launch.window.task_bounds.right += 1;
+    assert!(Process::from_start(&start, screen).is_err());
+}
+
+#[test]
 fn remote_window_uses_the_same_target_geometry_and_scale_as_launch() {
     let mut start = crate::android::activity::authority::captured_start();
     let admit =
@@ -1130,7 +1145,7 @@ fn a_recreated_window_starts_with_the_size_of_its_activity() {
         b.sessions.admit(process).unwrap();
         let sequence = b.sessions.processes[0].layout.activity.seq + 1;
         if let Some(size) = size {
-            b.sessions.change_size(17, size, sequence).unwrap();
+            b.sessions.change_size(17, size, sequence, false).unwrap();
         }
         let expected = size.unwrap_or([1080, 2400]);
         let channel = b.call(ADD_TO_DISPLAY_AS_USER, &main("54"));
@@ -1143,7 +1158,7 @@ fn a_recreated_window_starts_with_the_size_of_its_activity() {
 
         // Back to the whole display.
         b.sessions
-            .change_size(17, [1080, 2400], sequence + 1)
+            .change_size(17, [1080, 2400], sequence + 1, false)
             .unwrap();
         assert_eq!(exception(&b.call(RELAYOUT, &main("61"))), 0);
         assert_eq!(b.sessions.windows[0].layout.unwrap().extent, [1080, 2400]);
@@ -2337,7 +2352,7 @@ fn standalone_dialog_activity_centers_and_resizes_without_changing_activity_conf
     let layer = b.sessions.windows[0].app.surface;
     assert!(b.sessions.windows[0].floating);
     // Must NOT tell ActivityAuthority that the Activity display shrank to the dialog size.
-    assert_eq!(b.sessions.sized(layer, [700, 400]), None);
+    assert_eq!(b.sessions.sized(layer, [700, 400], false), None);
 
     // Content change re-centers and updates the window extent.
     let second =

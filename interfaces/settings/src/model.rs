@@ -68,9 +68,6 @@ impl Section {
             Self::Network => {
                 "Aether does not publish the network state of Android apps, and there is no per-app network control."
             }
-            Self::Display => {
-                "Android apps follow the size, density and appearance of their Mac window. There is nothing to adjust separately."
-            }
             Self::Sound => {
                 "Aether does not have audio volume or routing controls for Android apps."
             }
@@ -78,6 +75,7 @@ impl Section {
                 "Language, date and keyboard come from the Mac. Aether has no separate values to change."
             }
             Self::Accounts
+            | Self::Display
             | Self::Developer
             | Self::Notifications
             | Self::Apps

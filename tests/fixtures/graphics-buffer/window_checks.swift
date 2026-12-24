@@ -52,6 +52,10 @@ struct WindowChecks {
 
     @MainActor
     static func main() throws {
+        if CommandLine.arguments.dropFirst().first == "--resize" {
+            liveResize()
+            return
+        }
         // A click opens one Mac panel, soon after it.
         var click = UserClick()
         precondition(!click.consume(at: 1))
@@ -79,10 +83,6 @@ struct WindowChecks {
 
         if CommandLine.arguments.dropFirst().first == "--composition" {
             try composition()
-            return
-        }
-        if CommandLine.arguments.dropFirst().first == "--resize" {
-            liveResize()
             return
         }
         for (full, initial, landscape) in [(SIMD2(1080, 2400), 1730, 680), (SIMD2(1200, 2667), 1920, 750)] {
@@ -161,6 +161,66 @@ struct WindowChecks {
         let layer = CALayer()
         layer.contents = marker
         layer.masksToBounds = true
+        for scale in [1, 2] {
+            let desktop = CALayer()
+            desktop.contentsScale = CGFloat(scale)
+            let initial = CGSize(width: 600, height: 1334)
+            for (w,h,x,y) in [(300,667,600,1334), (720,667,1440,1334), (600,700,1200,1400),
+                              (1200,800,2400,1600), (408,982,816,1964), (1440,900,2880,1800),
+                              (1920,1280,3840,2560), (2048,1400,3840,2560), (300,667,600,1334)] {
+                let bounds = CGRect(x: 0, y: 0, width: w, height: h)
+                precondition(PresentationArea.desktopCanvas(bounds, limit: SIMD2(3840,2560)) == SIMD2(x,y))
+                PresentationArea.desktopLayout(desktop, in: bounds, pixels: initial)
+                precondition(desktop.frame.size == CGSize(width: 300, height: 667))
+                precondition(desktop.contentsGravity == .topLeft && desktop.contentsScale == 2)
+                let pixels = CGSize(width: x, height: y)
+                PresentationArea.desktopLayout(desktop, in: bounds, pixels: pixels)
+                let area = PresentationArea(bounds: desktop.frame, size: pixels)!
+                precondition(area.rect.width * 2 == pixels.width && area.rect.height * 2 == pixels.height)
+                precondition(area.position(CGPoint(x: bounds.midX, y: bounds.midY)) == (32768 << 16 | 32768))
+                if w == 2048 {
+                    precondition(!area.rect.contains(CGPoint(x: 10, y: 10)))
+                } else {
+                    precondition(area.rect == bounds, "unexpected desktop margins")
+                }
+                let bytes = (((x + 3) & ~3) * y * 4 + 16383) & ~16383
+                precondition(aether_base_pixels(Int32(x), Int32(y), off_t(bytes)) != 0)
+                precondition(aether_base_pixels(Int32(x), Int32(y), off_t(bytes - 1)) == 0)
+            }
+        }
+        precondition(aether_base_pixels(8192, 500, 16384000) == 0)
+        precondition(aether_pixel_size(3840, 2560, 39321600) == 0)
+        let laptop = CGSize(width: 1470, height: 956)
+        let monitor = CGSize(width: 3840, height: 2160)
+        let initial = CGSize(width: 300, height: 667)
+        for (screen, expected) in [(laptop, 2.0), (monitor, 1.0), (laptop, 2.0)] {
+            let sample = PresentationArea.sampling(screen: screen, content: initial, initial: 2)
+            precondition(sample == CGFloat(expected))
+            let bounds = CGRect(origin: .zero, size: screen)
+            let target = PresentationArea.desktopCanvas(bounds, limit: SIMD2(4096,4096), scale: sample)!
+            let pixels = CGSize(width: target.x, height: target.y)
+            precondition(PresentationArea.desktopRect(bounds, pixels, scale: sample) == bounds)
+            let pending = CALayer()
+            PresentationArea.desktopLayout(pending, in: bounds, pixels: CGSize(width: 600, height: 1334),
+                                           scale: 2, waiting: true)
+            precondition(pending.frame.minX == 0 && pending.frame.maxY == bounds.maxY && pending.frame.size == initial)
+        }
+        precondition(PresentationArea.desktopCanvas(.zero, limit: SIMD2(3840,2560)) == nil)
+        for text in ["", "x", "1", "8192x1080", "240x-1", "300x301", "100x200x300"] {
+            precondition(PresentationArea.parseDesktop(text) == nil)
+        }
+        for (w,h,s) in [(1920,1080,2), (2560,1440,1), (3840,2160,1), (2160,3840,1),
+                        (1022,1014,2), (1128,1039,2), (1920,1280,2)] {
+            let profile = PresentationArea.parseDesktop("\(w*s)x\(h*s)x\(s)")!
+            let bounds = CGRect(x: 0, y: 0, width: w, height: h)
+            let canvas = PresentationArea.desktopCanvas(bounds, limit: profile.extent, scale: profile.scale)!
+            precondition(canvas == SIMD2(w*s,h*s))
+            let pixels = CGSize(width: canvas.x, height: canvas.y)
+            precondition(PresentationArea.desktopRect(bounds, pixels, scale: profile.scale) == bounds)
+            let bytes = (((canvas.x + 3) & ~3) * canvas.y * 4 + 16383) & ~16383
+            precondition(aether_base_pixels(Int32(canvas.x), Int32(canvas.y), off_t(bytes)) != 0)
+        }
+        print("Desktop: fixed pixel scale, independent dimensions, return and input at 1x and 2x")
         var sizes = [(252,560,1200,2667), (480,480,1200,1200), (720,450,1200,750),
                      (1280,720,1200,680), (220,900,650,2667), (252,560,1200,2667)]
         // Reproduce the eight acknowledged Canvas targets from the manual

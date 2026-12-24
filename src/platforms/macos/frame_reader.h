@@ -59,9 +59,19 @@ static inline int aether_pixel_size(int w, int h, off_t bytes) {
     return count <= INT64_C(16777216) && bytes == ((count + 16383) & ~INT64_C(16383));
 }
 
+// Keep panel allocations on their separate 16 MiB budget. Only the base
+// drawable can occupy the desktop. Rows have four-pixel alignment.
+#define AETHER_FRAME_AXIS 4096
+static inline int aether_base_pixels(int w, int h, off_t bytes) {
+    if (w < 240 || h < 240 ||
+        w > AETHER_FRAME_AXIS || h > AETHER_FRAME_AXIS)
+        return 0;
+    return bytes == ((((int64_t)(w+3)&~INT64_C(3))*h*4+16383)&~INT64_C(16383));
+}
+
 static inline int aether_base_size(int fd, int w, int h) {
     struct stat st;
-    return fd >= 0 && !fstat(fd, &st) && aether_pixel_size(w,h,st.st_size);
+    return fd >= 0 && !fstat(fd, &st) && aether_base_pixels(w,h,st.st_size);
 }
 #define AETHER_PANEL_TAG (INT64_C(1) << 62)
 #define AETHER_MODAL_TAG (AETHER_PANEL_TAG | (INT64_C(1) << 61))
@@ -118,8 +128,7 @@ static inline int aether_packet(int channel, uint32_t producer, int64_t *number,
             if (!panel || fd < 0) goto fail;
             int w = (int)((frame >> 48)&8191), h = (int)((frame >> 32)&65535);
             frame &= UINT32_MAX;
-            if (!frame || w < 240 || w > 1200 || h < 240 || h > 2667 ||
-                st.st_size != ((((w+3)&~3)*h*4+16383)&~16383)) goto fail;
+            if (!frame || !aether_base_pixels(w,h,st.st_size)) goto fail;
             panel->width = w;
             panel->height = h;
         } else if (frame < AETHER_PANEL_TAG) {

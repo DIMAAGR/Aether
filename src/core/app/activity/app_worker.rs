@@ -342,7 +342,7 @@ impl InitialActivity {
         let compat = CompatibilityInfo::for_device(profile.device_density, &info, &changes)?;
         let layout = profile
             .display
-            .fullscreen(config, profile.activity_sequence)?;
+            .initial_layout(config, profile.activity_sequence)?;
         let window = layout.window_info();
         let bind = BindApplication {
             providers: crate::android::package::app_info::binding_providers(manifest, &info)?,
@@ -681,6 +681,10 @@ impl<'a> DirectLaunch<'a> {
 
     pub(super) fn facades(&self) -> crate::android::facades::Profile {
         self.initial.facades
+    }
+
+    pub(super) fn desktop_extent(&self) -> Option<[u32; 3]> {
+        self.initial.display.desktop_extent()
     }
 
     pub(super) fn app(&self) -> AdmittedApp {

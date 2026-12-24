@@ -1030,9 +1030,15 @@ impl SurfaceFlinger<'_> {
                     return Ok(());
                 }
                 // The size of the window grants no input: keep it whatever is open.
+                // Bit 15 of the host width is reserved for 1x on a 2x
+                // desktop session. Never forward that flag as a dimension.
+                let half = display.desktop_extent().is_some_and(|d| d[2] == 2)
+                    && (message as u64 >> 32) == 0x80000008 && message & 0x8000 != 0;
+                let geometry = if half { message & !0x8000 } else { message };
                 if self.managed.is_some()
-                    && let Some((extent, _)) = resize(message, producer, full)
+                    && let Some((extent, _)) = resize(geometry, producer, full)
                 {
+                    self.half_density = half;
                     self.wanted = Some(extent);
                     self.retry_update = true;
                     return Ok(());

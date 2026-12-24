@@ -67,6 +67,7 @@ impl App for Recorder {
         activity: u64,
         size: [i32; 2],
         sequence: i32,
+        _half: bool,
     ) -> io::Result<()> {
         self.sizes.borrow_mut().push((activity, size, sequence));
         Ok(())
@@ -3078,9 +3079,9 @@ fn a_new_window_size_relaunches_only_past_a_size_the_resources_tell_apart() {
             let mut request = Reader::with_objects(&bytes, &objects);
             assert!(owner.size_buckets(&call, &mut request).is_ok());
         }
-        assert!(owner.change_size([1080, 2400]).is_ok());
+        assert!(owner.change_size([1080, 2400], false).is_ok());
         assert!(recorder.sizes.borrow().is_empty());
-        assert!(owner.change_size(size).is_ok());
+        assert!(owner.change_size(size, false).is_ok());
         assert_eq!(recorder.sizes.borrow().as_slice(), &[(node, size, 8)]);
         // The process keeps the display and the Activity has the window.
         assert_eq!(owner.start.bind.config, layout.global);
@@ -3105,7 +3106,7 @@ fn a_new_window_size_relaunches_only_past_a_size_the_resources_tell_apart() {
         }
         assert_eq!(owner.window_drawn, relaunch.is_none());
         drop(sent);
-        assert!(owner.change_size([1080, 2400]).is_ok());
+        assert!(owner.change_size([1080, 2400], false).is_ok());
         let mut back = owner.start.launch.override_config.clone();
         back.seq = 7;
         assert_eq!(back.window.bounds, layout.global.window.bounds);

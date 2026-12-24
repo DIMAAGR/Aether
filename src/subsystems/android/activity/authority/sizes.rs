@@ -8,6 +8,7 @@ use crate::android::activity::configuration::LAYOUT_DIRECTION;
 /// A drag of the corner gives many sizes. Only the one that stays counts.
 const SETTLE: Duration = Duration::from_millis(200);
 
+const CONFIG_DENSITY: i32 = 0x1000;
 const CONFIG_ORIENTATION: i32 = 0x80;
 const CONFIG_SCREEN_LAYOUT: i32 = 0x100;
 const CONFIG_SCREEN_SIZE: i32 = 0x400;
@@ -18,7 +19,8 @@ pub(super) struct Sizes {
     /// What the configuration of the Activity has, when not the display.
     pub(super) current: Option<[i32; 2]>,
     /// On screen already, and when to act on it.
-    due: Option<([i32; 2], Instant)>,
+    due: Option<([i32; 2], bool, Instant)>,
+    pub(super) half_density: bool,
     /// What each Activity told about its resources.
     buckets: Vec<(u64, Buckets)>,
 }
@@ -95,6 +97,7 @@ impl Sizes {
     pub(super) fn changes(&self, node: u64, old: &Configuration, new: &Configuration) -> i32 {
         let mut diff = 0;
         for (flag, changed) in [
+            (CONFIG_DENSITY, old.density_dpi != new.density_dpi),
             (CONFIG_ORIENTATION, old.orientation != new.orientation),
             (
                 CONFIG_SCREEN_LAYOUT,
@@ -143,7 +146,7 @@ impl<A: App> ActivityAuthority<'_, A> {
             || call.pid != 0
             || call.security_context != b"u:r:surfaceflinger:s0\0"
             || !call.objects.is_empty()
-            || call.parcel.len() != 12
+            || !matches!(call.parcel.len(), 12 | 16)
         {
             return false;
         }
@@ -155,8 +158,13 @@ impl<A: App> ActivityAuthority<'_, A> {
         else {
             return false;
         };
+        let half = match words.next() {
+            None => false,
+            Some(1) => true,
+            _ => return false,
+        };
         if u32::try_from(pid) == Ok(self.start.pid) {
-            self.sizes.due = Some(([width, height], Instant::now() + SETTLE));
+            self.sizes.due = Some(([width, height], half, Instant::now() + SETTLE));
         }
         true
     }
@@ -164,7 +172,7 @@ impl<A: App> ActivityAuthority<'_, A> {
     /// Bring the size that stayed to the Activity on screen. Returns when to
     /// look again without another event.
     pub(super) fn apply_size(&mut self) -> Option<Instant> {
-        let (size, due) = self.sizes.due?;
+        let (size, half, due) = self.sizes.due?;
         if self.state != State::Resumed || !self.window_drawn || !self.task.deferred.is_empty() {
             return None;
         }
@@ -172,15 +180,15 @@ impl<A: App> ActivityAuthority<'_, A> {
             return Some(due);
         }
         self.sizes.due = None;
-        if let Err(Refusal::Exception(_, reason)) = self.change_size(size) {
+        if let Err(Refusal::Exception(_, reason)) = self.change_size(size, half) {
             eprintln!("activity-authority: size not told: {reason}");
         }
         None
     }
 
-    pub(super) fn change_size(&mut self, size: [i32; 2]) -> Result<(), Refusal> {
+    pub(super) fn change_size(&mut self, size: [i32; 2], half: bool) -> Result<(), Refusal> {
         let bounds = self.start.launch.override_config.window.bounds;
-        if [bounds.right, bounds.bottom] == size {
+        if [bounds.right, bounds.bottom] == size && self.sizes.half_density == half {
             return Ok(());
         }
         let sequence = (self.start.launch.override_config.seq)
@@ -189,9 +197,10 @@ impl<A: App> ActivityAuthority<'_, A> {
         // The window answers every relayout with this configuration. It must
         // know it before the client can ask again.
         self.app
-            .change_size(self.window.as_ref(), self.handoff.node(), size, sequence)
+            .change_size(self.window.as_ref(), self.handoff.node(), size, sequence, half)
             .map_err(|e| Refusal::Exception(EX_ILLEGAL_STATE, format!("size: {e}")))?;
         self.sizes.current = Some(size);
+        self.sizes.half_density = half;
         eprintln!("activity-authority: window size {size:?}");
         self.deliver_configuration(sequence)
     }
