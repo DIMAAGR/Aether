@@ -1387,7 +1387,7 @@ impl SurfaceFlinger<'_> {
             || !(1..=i32::from(u16::MAX)).contains(&frame.height)
             || frame.buffer >> 32 != u64::from(producer)
             || !queue.may_draw(size)
-            || !(frame.format == 1 && (children || self.app_layers.opaque_window(id)))
+            || !(frame.format == 1 && (children || self.app_layers.declared_opacity(id)))
                 && !base_format(
                     frame.format,
                     window

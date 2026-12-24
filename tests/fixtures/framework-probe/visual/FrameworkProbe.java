@@ -138,8 +138,7 @@ public final class FrameworkProbe implements android.app.Application.ActivityLif
     }
 
     // The part of RuntimeInit.commonInit that decides the default time zone.
-    // Without it TimeZone.getDefault() ends in GMT. The supervisor applies the
-    // rule of the uncaught exception handlers that commonInit also installs.
+    // Without it TimeZone.getDefault() ends in GMT.
     private static void timeZone() throws ReflectiveOperationException {
         java.lang.reflect.Method get = Class.forName("android.os.SystemProperties")
                 .getMethod("get", String.class);
@@ -155,7 +154,24 @@ public final class FrameworkProbe implements android.app.Application.ActivityLif
                 .invoke(null, zone);
     }
 
-    public static void main(String[] args) throws Exception {
+    // The part of RuntimeInit.commonInit that decides what an uncaught exception
+    // does. The original handler writes FATAL EXCEPTION to the log before any
+    // handler of the app, which may replace the default one and keep quiet. The
+    // default prints what the supervisor follows: it ends the session, as
+    // KillApplicationHandler ends the process.
+    private static void uncaught() throws ReflectiveOperationException {
+        Class<?> type = Class.forName("com.android.internal.os.RuntimeInit$LoggingHandler");
+        java.lang.reflect.Constructor<?> make = type.getDeclaredConstructor();
+        make.setAccessible(true);
+        Thread.class.getMethod("setUncaughtExceptionPreHandler",
+                Thread.UncaughtExceptionHandler.class).invoke(null, make.newInstance());
+        Thread.setDefaultUncaughtExceptionHandler((thread, failure) -> {
+            System.err.print("Exception in thread \"" + thread.getName() + "\" ");
+            failure.printStackTrace(System.err);
+        });
+    }
+
+    public static void main(String[] args) throws Throwable {
         if (args.length != 6 || !"hello-app".equals(args[0])
                 || android.os.Process.myUid() != 10009 || !args[3].matches("seq=[1-9][0-9]*")
                 || !args[4].matches("target-sdk=[1-9][0-9]*")
@@ -171,10 +187,17 @@ public final class FrameworkProbe implements android.app.Application.ActivityLif
         specialize(Integer.parseInt(args[4].substring("target-sdk=".length())),
                 args[5].substring("art-disabled=".length()));
         timeZone();
+        uncaught();
         new Thread(FrameworkProbe::observeClose, "visual-close-observer").start();
         System.out.println("framework: entering ActivityThread with the original renderer");
-        Class.forName("android.app.ActivityThread").getMethod("main", String[].class)
-                .invoke(null, (Object) new String[]{args[3]});
+        try {
+            Class.forName("android.app.ActivityThread").getMethod("main", String[].class)
+                    .invoke(null, (Object) new String[]{args[3]});
+        } catch (java.lang.reflect.InvocationTargetException failure) {
+            // As RuntimeInit.MethodAndArgsCaller, so that the app's failure is
+            // what its handlers and the log name.
+            throw failure.getCause();
+        }
         throw new AssertionError("ActivityThread.main returned");
     }
 }

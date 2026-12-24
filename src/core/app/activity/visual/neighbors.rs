@@ -17,7 +17,7 @@ use crate::android::{
     intent::Intent,
     package::{
         app_info,
-        authority::{Installed, Other},
+        authority::{Installed, Other, PLATFORM},
         parcel_info::SigningInfo,
         permission_decl,
     },
@@ -530,6 +530,9 @@ impl Others for Neighbors {
     }
 
     fn installed(&mut self, package: &str) -> io::Result<Option<Other>> {
+        if package == PLATFORM {
+            return system_profile::platform_package().map(Some);
+        }
         let Some(other) = self.visible(package)? else {
             return Ok(None);
         };

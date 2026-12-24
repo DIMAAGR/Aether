@@ -330,6 +330,7 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .sync_private_file(args[0] as i32),
+        223 => Ok(advise(args)),
         44 => fstatfs(args[0] as i32, args[1] as usize),
         43 => statfs(args[0] as usize, args[1] as usize),
         48 => faccessat(args),
@@ -359,6 +360,7 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
         ),
         61 => super::descriptors::getdents(args),
         63 | 67 => read(args, number == 67),
+        65 | 69 => streams::read_parts(args, number == 69),
         72 => super::fd_events::select(args),
         73 => super::fd_events::poll(args),
         78 => readlinkat(args),
@@ -485,4 +487,19 @@ pub(super) fn write_one(fd: i32, address: usize, count: u64) -> Result<i64, Pend
         .or_else(|| sockets::packets::try_write(fd, address, count))
         .or_else(|| sockets::pair_io(fd, address, count, 0, true))
         .unwrap_or_else(|| super::file_syscalls::private_write(fd, address, count, None))
+}
+
+/// `fadvise64`. The advice changes only when the pages of a file are read,
+/// and macOS reads ahead on its own. A descriptor with no position is a pipe.
+fn advise(args: [u64; 6]) -> i64 {
+    if args[2] as i64 & i64::MIN != 0 || args[3] as i32 > 5 || (args[3] as i32) < 0 {
+        return -22;
+    }
+    let mut files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+    let position = files.seek(args[0] as i32, 0, 1).unwrap_or(0);
+    if matches!(position, -9 | -29) {
+        position
+    } else {
+        0
+    }
 }

@@ -1447,6 +1447,12 @@ impl Descriptors {
         {
             return Ok(Some(EACCES));
         }
+        // Whoever creates a whole path one component at a time, as VLC's media
+        // library does, goes on only if what already exists says EEXIST.
+        let named = path.strip_suffix(b"/").unwrap_or(path);
+        if named == b"/storage" || self.shared.is_some() && shared::above_user(named) {
+            return Ok(Some(EEXIST));
+        }
         // Linux answers a mkdirat below an absent mount point with ENOENT.
         // ContextImpl.ensureExternalDirsExistOrFilter then reports the app's
         // external directory as unavailable, as on a device without that

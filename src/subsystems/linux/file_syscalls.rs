@@ -784,13 +784,39 @@ pub(super) fn available(fd: i32, address: usize) -> Result<i64, Pending> {
     })
 }
 
+/// What one read moves through the host at a time.
+const READ_PART: u64 = 1024 * 1024;
+
+/// A longer read goes in parts. Only a file is sure to have the next one: a
+/// pipe or a socket answers with what it has, as Linux allows.
+fn read_whole(args: [u64; 6], positional: bool) -> Result<i64, Pending> {
+    let [fd, at, len, offset, ..] = args;
+    let file = FILES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .is_file(fd as i32);
+    let mut total = 0;
+    while total < len {
+        let part = (len - total).min(READ_PART);
+        let result = read([fd, at + total, part, offset + total, 0, 0], positional)?;
+        if result < 0 {
+            return Ok(if total > 0 { total as i64 } else { result });
+        }
+        total += result as u64;
+        if result as u64 != part || !file {
+            break;
+        }
+    }
+    Ok(total as i64)
+}
+
 pub(super) fn read(args: [u64; 6], positional: bool) -> Result<i64, Pending> {
     let [fd, at, len, offset, ..] = args;
     if positional && (offset as i64) < 0 {
         return Ok(-22);
     }
-    if len > 1024 * 1024 {
-        return Err(Pending("leitura acima do limite do perfil"));
+    if len > READ_PART {
+        return read_whole(args, positional);
     }
     if !positional
         && let Some(result) =

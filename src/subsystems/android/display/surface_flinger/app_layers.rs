@@ -317,9 +317,11 @@ impl AppLayers {
         Some((layer.producer?.0, image.size, image.format))
     }
 
-    /// Whether the app declared this window opaque.
-    pub(super) fn opaque_window(&self, id: LayerId) -> bool {
-        self.windows.get(&id) == Some(&true)
+    /// Whether the app told if this window is opaque. One that is not, as a
+    /// player before its video layer exists, is over the black of the display:
+    /// its premultiplied RGB is already the result.
+    pub(super) fn declared_opacity(&self, id: LayerId) -> bool {
+        self.windows.contains_key(&id)
     }
 
     pub(super) fn window_opacity(&mut self, id: LayerId, opaque: bool) {

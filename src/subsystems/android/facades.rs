@@ -24,6 +24,8 @@
 //!   channels of the app. `POST_NOTIFICATIONS` turns its notifications on,
 //!   and the Mac still shows none.
 //! - `appops`: the initial r1 mode of each op, for the app itself.
+//! - `media_session`: what a player of the app tells about itself, for the
+//!   controllers of the same app.
 //! - `alarm`: alarms fire while the app runs. None wakes the Mac.
 //! - `jobscheduler`: no job is accepted, pending or run.
 //! - `shortcut`: no launcher shows or pins a shortcut, so none is kept.
@@ -46,12 +48,14 @@
 mod absent;
 mod alarm;
 mod app_ops;
+mod audio;
 mod channels;
 mod clipboard;
 mod connectivity;
 pub(crate) mod content;
 mod jobs;
 mod keyboard;
+mod media_session;
 mod notification;
 mod power;
 mod sensors;
@@ -86,7 +90,7 @@ const INPUT: &str = "android.hardware.input.IInputManager";
 const GET_VELOCITY_TRACKER_STRATEGY: u32 = 1;
 const SET_POINTER_ICON: u32 = 36;
 const REGISTER_INPUT_DEVICES_CHANGED_LISTENER: u32 = 24;
-const AUDIO: &str = "android.media.IAudioService";
+const AUDIO: &str = audio::DESCRIPTOR;
 const INPUT_METHOD_CLIENT: &str = "com.android.internal.inputmethod.IInputMethodClient";
 
 /// The nodes this service exports, one per facade.
@@ -123,6 +127,7 @@ const ALARM_COMPLETE_NODE: u64 = ACCESSIBILITY_NODE + 19;
 pub(crate) const UI_MODE_NODE: u64 = ACCESSIBILITY_NODE + 25;
 const SPELLING_NODE: u64 = ACCESSIBILITY_NODE + 26;
 const SENSOR_NODE: u64 = ACCESSIBILITY_NODE + 27;
+const MEDIA_SESSION_NODE: u64 = ACCESSIBILITY_NODE + 29;
 /// Answered by the activity authority, which knows the other apps.
 pub(crate) const PERMISSION_CHECKER_NODE: u64 = ACCESSIBILITY_NODE + 28;
 pub(crate) const PERMISSION_CHECKER: &str = "android.permission.IPermissionChecker";
@@ -212,6 +217,7 @@ impl Profile {
             ("uimode", UI_MODE_NODE),
             ("textservices", SPELLING_NODE),
             ("sensorservice", SENSOR_NODE),
+            ("media_session", MEDIA_SESSION_NODE),
             ("permission_checker", PERMISSION_CHECKER_NODE),
         ]
         .into_iter()
@@ -245,17 +251,15 @@ impl Profile {
             | UI_MODE_NODE
             | SPELLING_NODE
             | SENSOR_NODE
+            | MEDIA_SESSION_NODE
             | PERMISSION_CHECKER_NODE
             | PERMISSION_MANAGER_NODE => true,
             VOICE_INTERACTION_NODE => !self.voice_selected,
-            _ => absent::descriptor(node).is_some(),
+            _ => media_session::owns(node) || absent::descriptor(node).is_some(),
         }
     }
 }
 
-// IAudioService.aidl, Android 15 r1. The setter is not granted.
-const PLAY_SOUND_EFFECT: u32 = 51;
-const NAVIGATION_REPEAT_ENABLED: u32 = 182;
 const NUM_SOUND_EFFECTS: i32 = 16;
 
 // IAccessibilityManager.
@@ -341,6 +345,8 @@ pub(crate) struct Facades<'a, A: App> {
     uri_observers: Vec<content::UriObserver>,
     authorities: std::collections::BTreeSet<String>,
     clipboard: clipboard::Clipboard,
+    media: media_session::Sessions,
+    audio: audio::Audio,
     networks: connectivity::Networks,
 }
 
@@ -413,6 +419,8 @@ fn descriptor(node: u64) -> Option<&'static str> {
         PERMISSION_CHECKER_NODE => Some(PERMISSION_CHECKER),
         SPELLING_NODE => Some(spelling::DESCRIPTOR),
         SENSOR_NODE => Some(sensors::DESCRIPTOR),
+        MEDIA_SESSION_NODE => Some(media_session::DESCRIPTOR),
+        _ if media_session::owns(node) => media_session::descriptor(node),
         _ if node >= FIRST_ABSENT_NODE => absent::descriptor(node),
         _ => None,
     }
@@ -451,6 +459,8 @@ impl<'a, A: App> Facades<'a, A> {
             uri_observers: Vec::new(),
             authorities: Default::default(),
             clipboard: Default::default(),
+            media: Default::default(),
+            audio: Default::default(),
             networks: Default::default(),
         }
     }
@@ -542,6 +552,8 @@ impl<'a, A: App> Facades<'a, A> {
             result = result.and(toast.release(self.app));
         }
         result = result.and(self.clipboard.release(self.app));
+        result = result.and(self.media.release(self.app));
+        result = result.and(self.audio.release(self.app));
         self.alarms.clear(self.app);
         self.uri_observers.clear();
         for handle in std::mem::take(&mut self.observers) {
@@ -682,6 +694,9 @@ impl<'a, A: App> Facades<'a, A> {
         package: &str,
         present: impl FnMut(ToastAction<'_>) -> io::Result<bool>,
     ) -> Result<Parcel, Refusal> {
+        if media_session::owns(call.node) {
+            return self.media.answer_session(self.app, call, package);
+        }
         let mut request = Reader::with_objects(call.parcel, call.objects);
         let mut reply = Writer::default();
         let descriptor =
@@ -700,6 +715,9 @@ impl<'a, A: App> Facades<'a, A> {
             }
             (node, _) if node >= FIRST_ABSENT_NODE => absent::answer(call, &mut reply),
             (SENSOR_NODE, _) => sensors::answer(call, &mut request)?,
+            (MEDIA_SESSION_NODE, _) => {
+                return self.media.answer(self.app, call, package, &mut request);
+            }
             (SPELLING_NODE, _) => spelling::answer(call, &mut request, &mut reply)?,
             (SHORTCUT_NODE, _) => shortcuts::answer(call, package, &mut request, &mut reply)?,
             (APP_WIDGET_NODE, _) => widgets::answer(call, package, &mut request, &mut reply)?,
@@ -769,12 +787,9 @@ impl<'a, A: App> Facades<'a, A> {
                     }
                 }
             }
-            (AUDIO_NODE, NAVIGATION_REPEAT_ENABLED) => {
-                finish(&request)?;
-                if !call.objects.is_empty() {
-                    return Err(malformed(io::ErrorKind::InvalidData.into()));
-                }
-                reply.i32(0);
+            (AUDIO_NODE, _) => {
+                self.audio
+                    .answer(self.app, call, package, &mut request, &mut reply)?;
             }
             (ACCESSIBILITY_NODE, ADD_CLIENT) => {
                 request.binder_token().map_err(malformed)?;
@@ -920,8 +935,17 @@ impl<'a, A: App> Facades<'a, A> {
         }
         let mut request = Reader::with_objects(call.parcel, call.objects);
         if call.node == AUDIO_NODE
-            && call.code == PLAY_SOUND_EFFECT
+            && call.code == audio::PLAY_SOUND_EFFECT
             && self.sound_effect(call).is_ok()
+        {
+            return;
+        }
+        if call.node == AUDIO_NODE && audio::told(call.code) && request.interface(AUDIO).is_ok() {
+            return;
+        }
+        if call.node == APP_WIDGET_NODE
+            && call.code == widgets::NOTIFY_INHERITANCE
+            && request.interface(widgets::DESCRIPTOR).is_ok()
         {
             return;
         }
@@ -957,6 +981,9 @@ impl<'a, A: App> Facades<'a, A> {
             if let Err(error) = self.app.forget(handle, true) {
                 eprintln!("facades: release dead alarm listener failed: {error}");
             }
+            return;
+        }
+        if self.media.died(self.app, cookie) || self.audio.died(self.app, cookie) {
             return;
         }
         if let Some(handle) = self.clipboard.died(cookie) {
@@ -1019,7 +1046,7 @@ impl<'a, A: App> Facades<'a, A> {
                     content::REGISTER | content::UNREGISTER | content::NOTIFY
                 )
             }
-            AUDIO_NODE => code == NAVIGATION_REPEAT_ENABLED,
+            AUDIO_NODE => audio::known(code),
             NOTIFICATION_NODE => {
                 matches!(code, toast::ENQUEUE | toast::CANCEL) || channels::known(code)
             }
@@ -1039,6 +1066,8 @@ impl<'a, A: App> Facades<'a, A> {
             UI_MODE_NODE => super::activity::authority::ui_mode_call(code),
             SPELLING_NODE => spelling::known(code),
             SENSOR_NODE => sensors::known(code),
+            MEDIA_SESSION_NODE => media_session::known(code),
+            _ if media_session::owns(node) => self.media.serves(node, code),
             _ if node >= FIRST_ABSENT_NODE => absent::known(node, code),
             _ => false,
         };

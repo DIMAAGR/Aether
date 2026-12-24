@@ -85,6 +85,7 @@ fn command(
         "AETHER_AUDIT_SAVE",
         "AETHER_AUDIT_PERMISSION",
         "AETHER_AUDIT_SHARE",
+        "AETHER_SCRIPT_ASIDE",
     ] {
         if let Some(value) = std::env::var_os(name) {
             cmd.env(name, value);

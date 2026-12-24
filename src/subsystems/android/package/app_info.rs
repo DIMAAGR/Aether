@@ -493,7 +493,8 @@ fn parse_with_libraries(
     manifest: &Manifest,
     libraries: Option<&AbsentOptionalLibraries>,
 ) -> io::Result<Parsed> {
-    if manifest.shared_user_id.is_some() {
+    // Admission takes no app with one. The platform has the UID of the system.
+    if manifest.shared_user_id.is_some() && manifest.package != "android" {
         return Err(unsupported("sharedUserId is not modelled"));
     }
     parse_declarations_with_libraries(manifest, libraries)
@@ -994,7 +995,10 @@ fn application(
     create_timestamp: i64,
 ) -> io::Result<ApplicationInfo> {
     let code = state.code_path.as_str();
-    if !code.starts_with("/data/app/~~") || code.ends_with('/') {
+    // The platform stays where the image has it.
+    let platform = parsed.info.item.package_name.as_deref() == Some("android")
+        && code.starts_with("/system/framework/");
+    if (!platform && !code.starts_with("/data/app/~~")) || code.ends_with('/') {
         return Err(invalid("code path outside /data/app"));
     }
     let mut info = parsed.info.clone();
@@ -1125,6 +1129,7 @@ pub(crate) fn package_info_with_libraries(
         version_code_major: parsed.version_code_major,
         version_name: parsed.version_name.clone(),
         split_revision_codes: Some(Vec::new()),
+        shared_user_id: manifest.shared_user_id.clone(),
         application_info: Some(info),
         first_install_time: state.first_install_time,
         last_update_time: state.last_update_time,

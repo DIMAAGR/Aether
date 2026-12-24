@@ -72,6 +72,11 @@ pub(super) fn resolve(path: &[u8]) -> Option<Vec<u8>> {
     Some(whole)
 }
 
+/// The directories above the storage of the user, which exist with it.
+pub(super) fn above_user(path: &[u8]) -> bool {
+    [MOUNT, b"/storage/self"].contains(&path)
+}
+
 impl Access {
     /// The Core writes before it tells the app, so whoever knows of the
     /// access already has it.

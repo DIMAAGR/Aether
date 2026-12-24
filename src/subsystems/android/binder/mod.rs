@@ -171,6 +171,8 @@ pub(crate) enum Submission {
     Complete,
     /// The target died first: no reply will come.
     TargetDied,
+    /// The call goes nowhere, and its thread learns it as from the kernel.
+    Refused,
 }
 
 /// A pool thread slower than this to register is reported.

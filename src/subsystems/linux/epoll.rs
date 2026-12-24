@@ -193,6 +193,9 @@ pub(super) fn control(args: [u64; 6]) -> Result<i64, Pending> {
             -EINVAL
         });
     };
+    if files.is_file(fd) {
+        return Ok(-1); // EPERM: a file cannot be waited for.
+    }
     let Some(target) = files.pollable(fd)? else {
         return Ok(-EBADF);
     };

@@ -34,7 +34,10 @@ impl App for Recorder {
     }
 
     fn send(&self, handle: u32, code: u32, parcel: Parcel) -> io::Result<()> {
-        assert!(parcel.offsets.is_empty());
+        if !parcel.offsets.is_empty() {
+            self.sent.borrow_mut().push((handle, code, 0));
+            return Ok(());
+        }
         self.sent.borrow_mut().push((
             handle,
             code,
@@ -326,10 +329,89 @@ fn a_live_session_borrows_the_compositor_and_reports_the_first_draw() {
         }
     }
     assert_eq!(*compositor.next_node, FIRST_SESSION + 4);
+
+    // The window has one name, whoever asks and how often. It tells its
+    // observers about the focus, and nobody after the window is gone.
+    let named = |interface: &str, handle: Option<u32>| {
+        let mut body = Writer::default();
+        body.interface(interface);
+        let at = body.bytes.len() as u64;
+        if let Some(handle) = handle {
+            body.i32(TYPE_HANDLE as i32)
+                .i32(0)
+                .i32(handle as i32)
+                .i32(0);
+            body.i64(0).i32(0);
+        }
+        (body.bytes, handle.map_or(Vec::new(), |_| vec![at]))
+    };
+    let ask = |manager: &mut WindowManager<'_, Recorder>,
+               compositor: &mut Compositor<'_, '_>,
+               node,
+               code,
+               (body, objects): (Vec<u8>, Vec<u64>)| {
+        let answer = manager.answer(&call(node, code, PID, &body, &objects), compositor);
+        assert_eq!(exception(&answer.parcel), 0);
+        answer.parcel
+    };
+    // One-way requests about bars and edge gestures have no answer.
+    for (code, tail) in [
+        (window_session::UPDATE_REQUESTED_VISIBLE_TYPES, &[0][..]),
+        (
+            window_session::REPORT_SYSTEM_GESTURE_EXCLUSION_CHANGED,
+            &[2, 1, 0, 0, 5, 5, 0][..],
+        ),
+    ] {
+        let (mut body, objects) = named(SESSION, Some(9));
+        for word in tail {
+            body.extend_from_slice(&i32::to_le_bytes(*word));
+        }
+        let one_way = call(FIRST_SESSION, code, 0, &body, &objects);
+        let answer = manager.answer(&one_way, &mut compositor);
+        assert!(answer.parcel.bytes.is_empty() && answer.drawn.is_none());
+        assert_eq!(manager.reply_flags(FIRST_SESSION, code), 0);
+    }
+    let id = "android.view.IWindowId";
+    let get = window_session::GET_WINDOW_ID;
+    let none = ask(
+        &mut manager,
+        &mut compositor,
+        FIRST_SESSION,
+        get,
+        named(SESSION, Some(77)),
+    );
+    assert!(none.offsets.is_empty());
+    for _ in 0..2 {
+        let window = named(SESSION, Some(9));
+        let name = ask(&mut manager, &mut compositor, FIRST_SESSION, get, window);
+        assert_eq!(name.offsets, [4]);
+    }
+    assert_eq!(*compositor.next_node, FIRST_SESSION + 5);
+    let name = FIRST_SESSION + 4;
+    assert!(manager.owns(name));
+    let word = |parcel: Parcel| i32::from_le_bytes(parcel.bytes[4..8].try_into().unwrap());
+    // The first draw gave it the focus.
+    let focused = ask(&mut manager, &mut compositor, name, 3, named(id, None));
+    assert_eq!(word(focused), 1);
+    for _ in 0..2 {
+        ask(&mut manager, &mut compositor, name, 1, named(id, Some(50)));
+    }
+    assert_eq!(app.watched.borrow().iter().filter(|h| **h == 50).count(), 1);
+    app.sent.borrow_mut().clear();
+    for focus in [false, true] {
+        let window = manager.shown_connections().next().unwrap();
+        window.focus(focus).unwrap();
+        let focused = ask(&mut manager, &mut compositor, name, 3, named(id, None));
+        assert_eq!(word(focused), i32::from(focus));
+        manager.report_focus();
+    }
+    assert_eq!(*app.sent.borrow(), [(50, 2, 0), (50, 1, 0)]);
+    ask(&mut manager, &mut compositor, name, 2, named(id, Some(50)));
+    assert_eq!(app.forgotten.take(), [(50, false)]);
     assert_eq!(compositor.windows.scene().windows.len(), 1);
     manager.died(u64::from(CALLBACK), compositor.windows);
     assert!(compositor.windows.scene().windows.is_empty());
-    assert!(!manager.owns(FIRST_SESSION));
+    assert!(!manager.owns(FIRST_SESSION) && !manager.owns(name));
     assert_eq!(
         manager.reply_flags(FIRST_SESSION, window_session::RELAYOUT),
         STATUS_CODE

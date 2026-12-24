@@ -69,6 +69,22 @@ VLC 3.7.2 e Material Files 1.7.5 abrem e montam a primeira tela. Nenhum dos dois
 - Suíte: 1276 aprovados, 0 falhas, 20 ignorados. Clippy sem avisos.
 - Falta: ver as janelas, usar os apps e passar a bateria de cada um.
 
+**VLC toca vídeo, 23/12/2026.** Com `teste.mp4`, de 20 s, na pasta de vídeos: a lista mostra a miniatura, o toque abre o tocador e a imagem aparece com as cores certas. Pausar mantém o mesmo quadro, tocar na barra leva ao ponto escolhido, retomar continua e o fim volta à lista com a marca de visto. Conferido por fotos da janela, sem falha fatal nos logs. Ainda não está em Perfect.
+
+| O que parava | Correção |
+| --- | --- |
+| Volume, foco de áudio e rotas | Respondidos por `facades/audio.rs`, com pilha de foco e volume por fluxo |
+| Sessão de mídia e `media_router` | Sessão atendida. O roteador responde como serviço ausente |
+| Pacote `android` e assinatura da plataforma | Consulta respondida com os dados do framework instalado |
+| Janela base translúcida | Aceita quando o app declara a opacidade |
+| `getWindowId`, barras do sistema, orientação, transição | Respondidos. O pedido de orientação é guardado e ainda não gira a janela |
+| `fadvise64`, `readv`, `preadv`, `poll` de arquivo e `isatty` | Implementados. O caso `resource_file_parts` é equivalente ao Android de referência nos 35 passos |
+
+- **Sem som.** A saída de áudio é do [M08](173-reproducao-audio.md): o AudioTrack nativo não inicia.
+- Falta: voltar, girar, redimensionar, legendas, listas, arquivos de áudio e a apresentação inicial com escolha de pastas.
+- Suíte: 1290 aprovados, 0 falhas, 20 ignorados. Clippy sem avisos.
+- A comparação com o Android corrigiu dois erros antes do commit: `readv` em descritor fechado devolve `EBADF`, e `TIOCGWINSZ` em arquivo devolve `EACCES`, não `ENOTTY`.
+
 **Régua, 23/12/2026.** Pedido do mantenedor: o que funciona na imagem de emulador com Google Play deve funcionar no Aether. Cada app do Google é comparado com essa imagem. O que falhar também nela não conta como defeito do Aether. A imagem é feita e assinada pelo Google. O que o Google aceita fora dela é questão aberta, a investigar sem falsificar certificação.
 
 **Provedor, 23/12/2026.** O mantenedor escolheu o microG, na versão mais recente, dentro do pacote completo. A Play Store entra só se a distribuição for permitida. A variação do GrapheneOS fica para o futuro. A assinatura do Google para o microG é uma opção desligada por padrão, com aviso grande no Aether Settings. Limites no [ADR 104](../docs/decisions/decisoes.md#adr-104--provedor-dos-serviços-google).

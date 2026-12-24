@@ -97,9 +97,18 @@ struct UserClick {
     }
 }
 
+// A script of the instrumented build may drive a window that has no focus,
+// while the person works in another one. The product never does.
+#if AETHER_APP_SCRIPT
+let aside = ProcessInfo.processInfo.environment["AETHER_SCRIPT_ASIDE"] == "1"
+#else
+private let aside = false
+#endif
+
 @MainActor
 private final class AndroidContent: NSView {
     override var acceptsFirstResponder: Bool { true }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { aside }
     var deliver: ((UInt64) -> Void)?
     private var keys = [UInt16: UInt64]()
     #if AETHER_DRAWABLE_EVIDENCE || AETHER_COUNTER_CLICKS
@@ -110,7 +119,7 @@ private final class AndroidContent: NSView {
     private func accepts(_ event: NSEvent) -> Bool {
         // Do not remember a down event if its matching up would be orphaned.
         guard deliver != nil, let window, event.windowNumber == window.windowNumber,
-              NSApp.isActive, window.isKeyWindow else { return false }
+              aside || NSApp.isActive && window.isKeyWindow else { return false }
         #if AETHER_DRAWABLE_EVIDENCE || AETHER_COUNTER_CLICKS
         return event === scriptedEvent
         #else
@@ -224,7 +233,7 @@ private final class AndroidContent: NSView {
         guard accepts(event) else { return }
 
         if event.modifierFlags.contains(.command), performKeyEquivalent(with: event) { return }
-        guard window?.isKeyWindow == true,
+        guard aside || window?.isKeyWindow == true,
               event.modifierFlags.intersection([.command,.control]).isEmpty else { return }
         if event.isARepeat {
             if let bits = keys[event.keyCode] { deliver?((6 << 32) | bits) }
@@ -379,7 +388,8 @@ struct DisplayReceipt {
 /// about the producer. Visible drops spend the budget. After the first
 /// presentation an occluded drop keeps it and waits for AppKit to report the
 /// window visible again. Before that, AppKit publishes the occlusion state of
-/// a newly shown window late, so the first frame keeps the vsync retry.
+/// a newly shown window late, so the first frame keeps the vsync retry. With
+/// that budget spent, a window still covered was born behind others and waits.
 /// A display that is off, or has just come back, drops frames of any window:
 /// those keep the budget too. The display link does not fire while it is off.
 enum DropRetry: Equatable {
@@ -388,7 +398,8 @@ enum DropRetry: Equatable {
     static func after(_ attempts: Int, visible: Bool, presented: Bool, dark: Bool = false) -> DropRetry {
         if presented && !visible { return .awaitVisible }
         if dark { return .retry(attempts) }
-        return attempts > 1 ? .retry(attempts - 1) : .fail
+        if attempts > 1 { return .retry(attempts - 1) }
+        return visible ? .fail : .awaitVisible
     }
 }
 
@@ -992,12 +1003,12 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         awaitFirstFrame()
     }
 
-    /// A display that is off and a locked session present nothing, whatever
-    /// the app draws. The app waits for the user instead of being closed.
+    /// A display that is off, a locked session and a window behind others
+    /// present nothing, whatever the app draws. The app waits for the user instead of being closed.
     private func awaitFirstFrame() {
         DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self] in
             guard let self, last == 0, !ending else { return }
-            if dark || Self.screenLocked { awaitFirstFrame() } else { finish(false) }
+            if dark || awaitingVisible || Self.screenLocked { awaitFirstFrame() } else { finish(false) }
         }
     }
 
@@ -1127,11 +1138,11 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
 
     private func showWindow(_ w: NSWindow) {
         w.makeKeyAndOrderFront(nil)
-        #if AETHER_DRAWABLE_EVIDENCE
+        #if AETHER_DRAWABLE_EVIDENCE || AETHER_APP_SCRIPT
         w.level = .floating
         #endif
         w.orderFrontRegardless()
-        NSApp.activate(ignoringOtherApps: true)
+        if !aside { NSApp.activate(ignoringOtherApps: true) }
         w.displayIfNeeded()
         print("window backing scale=\(w.backingScaleFactor)")
         CATransaction.flush()
@@ -1397,7 +1408,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
                 deferFrame(left)
             case .awaitVisible:
                 print("drawable dropped frame=\(number) occluded")
-                remaining = attempts
+                remaining = last > 0 ? attempts : 8
                 awaitingVisible = true
                 withdrawCovered()
             case .fail: finish(false)

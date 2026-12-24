@@ -51,6 +51,7 @@ const BC_CLEAR_DEATH_NOTIFICATION: u32 = 0x400c_630f;
 const BC_DEAD_BINDER_DONE: u32 = 0x4008_6310;
 const BR_NOOP: u32 = 0x720c;
 const BR_DEAD_REPLY: u32 = 0x7205;
+const BR_FAILED_REPLY: u32 = 0x7211;
 const BR_DEAD_BINDER: u32 = 0x8008_720f;
 const BR_CLEAR_DEATH_NOTIFICATION_DONE: u32 = 0x8008_7210;
 const BR_TRANSACTION_COMPLETE: u32 = 0x7206;
@@ -64,6 +65,8 @@ const BC_ACQUIRE_RESULT: u32 = 0x4004_6302;
 const BINDER_VERSION: u32 = 0xc004_6209;
 const BINDER_SET_MAX_THREADS: u32 = 0x4004_6205;
 const BINDER_SET_CONTEXT_MGR_EXT: u32 = 0x4018_620d;
+const TCGETS: u32 = 0x5401;
+const TIOCGWINSZ: u32 = 0x5413;
 const ENOTTY: i64 = 25;
 const EBUSY: i64 = 16;
 const EPERM: i64 = 1;
@@ -87,6 +90,16 @@ pub(super) fn ioctl(args: [u64; 6]) -> Result<i64, Pending> {
                     | BINDER_SET_CONTEXT_MGR_EXT
             )
         {
+            // What `isatty` asks of any descriptor. No guest has a terminal,
+            // and the policy keeps the window size from what is not one.
+            if matches!(request, TCGETS | TIOCGWINSZ) {
+                let open = files.fcntl(fd as i32, 1).is_ok_and(|flags| flags >= 0);
+                return Ok(match request {
+                    _ if !open => -super::errno::EBADF,
+                    TCGETS => -ENOTTY,
+                    _ => -EACCES,
+                });
+            }
             return Err(Pending("ioctl fora do contrato"));
         }
         return Ok(if files.fcntl(fd as i32, 1) == Ok(-EBADF) {
@@ -360,6 +373,11 @@ fn write_read(
                 };
                 let submission = match submit_parcel(domain, next, command == BC_REPLY)? {
                     Ok(submission) => submission,
+                    // A refused call fails alone. An error of the ioctl would
+                    // take the Binder of the whole thread with it.
+                    Err(error) if error == -EACCES && command == BC_TRANSACTION => {
+                        Submission::Refused
+                    }
                     Err(error) => {
                         status = error;
                         break;
@@ -608,7 +626,19 @@ fn submit_parcel(
         }
         Ok(None) => {}
         Err(error) if error.kind() == ErrorKind::Unsupported => {
-            return Err(Pending("tipo de objeto Binder fora do recorte"));
+            if reply {
+                return Err(Pending("tipo de objeto Binder fora do recorte"));
+            }
+            // Objects sent together, as two files, that no contract needed yet.
+            let kinds = parcel.offsets.iter().filter_map(|&at| {
+                let kind = parcel.bytes.get(at as usize..at as usize + 4)?;
+                Some(u32::from_le_bytes(kind.try_into().ok()?))
+            });
+            eprintln!(
+                "binder: objects refused handle={handle} code={code} bytes={data_size} kinds={:x?}",
+                kinds.collect::<Vec<_>>()
+            );
+            return Ok(Err(-EACCES));
         }
         Err(_) => return Ok(Err(-EINVAL)),
     }
@@ -737,6 +767,7 @@ fn receive_parcel(
                     .and_then(|pending| pending.pop_front());
                 let command = match submission {
                     Some(Submission::TargetDied) => BR_DEAD_REPLY,
+                    Some(Submission::Refused) => BR_FAILED_REPLY,
                     Some(Submission::Complete) | None => BR_TRANSACTION_COMPLETE,
                 };
                 output.extend_from_slice(&command.to_le_bytes());

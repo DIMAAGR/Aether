@@ -18,6 +18,8 @@ Uma linha por passo, `rótulo operação argumentos...`, e `#` inicia comentári
 | `protecao` | endereço | proteção efetiva da página ou `ausente` |
 | `escreve` | endereço | grava 0x5a |
 | `le` | endereço | valor do byte |
+| `grava32`, `grava64` | endereço, valor | grava a palavra |
+| `chamada` | número, até cinco argumentos | resultado da syscall ou `erro N` |
 
 Valores: decimal, `0x…`, `-1` ou `@rótulo[+deslocamento]`. O `retorno` do caso
 é o `-errno` da última syscall do roteiro, ou 0 em sucesso.
@@ -34,3 +36,4 @@ O roteiro da AET-016 usa set_tid_address e compara o retorno ao gettid real da t
 - `signal_context.txt` executa `ldr x0, [x0]` com endereço nulo. O handler observa a pilha alternativa, a máscara e o PC, avança o contexto uma instrução e faz o retorno carregar 42. A prova verifica a restauração da máscara e o relato do sinal por `waitpid` em um filho sem handler.
 
 - `remap_grow.txt` verifica crescimento anônimo no lugar, mudança com a página seguinte ocupada, preservação dos bytes e das proteções, extensão zerada e erros por origem desalinhada ou já desmapeada.
+- `file_parts.txt` compara, sobre um arquivo comum, `readv` e `preadv` com parte vazia, sem partes e com partes demais, `ppoll` sempre pronto, `fadvise64` com conselho e tamanho inválidos, os ioctls de terminal que `isatty` usa e o resultado de cada uma após fechar o descritor.

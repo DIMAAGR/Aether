@@ -110,6 +110,24 @@ fn run(script: &str) -> Result<(Vec<String>, i64), Box<dyn std::error::Error>> {
                 last = result.min(0);
                 format!("{op} {}", outcome(result))
             }
+            ("chamada", [nr, rest @ ..]) if rest.len() <= 6 => {
+                let mut regs = [0u64; 6];
+                regs[..rest.len()].copy_from_slice(rest);
+                let result = linux::syscall(*nr, regs)?;
+                last = result.min(0);
+                format!("chamada {}", outcome(result))
+            }
+            ("grava32" | "grava64", [addr, value]) => {
+                // SAFETY: o roteiro só grava palavras alinhadas em páginas RW dele.
+                unsafe {
+                    if *op == "grava32" {
+                        (*addr as *mut u32).write_volatile(*value as u32);
+                    } else {
+                        (*addr as *mut u64).write_volatile(*value);
+                    }
+                }
+                format!("{op} ok")
+            }
             ("tempo", [address]) => {
                 let read = || -> Result<(i64, i64), Box<dyn std::error::Error>> {
                     if linux::syscall(113, [6, *address, 0, 0, 0, 0])? != 0 {

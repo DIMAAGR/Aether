@@ -31,7 +31,7 @@ use crate::subsystems::android::binder::{
 use std::io;
 
 mod others;
-pub(crate) use others::{Other, Subject};
+pub(crate) use others::{Other, PLATFORM, Subject};
 
 pub(crate) const DESCRIPTOR: &str = "android.content.pm.IPackageManager";
 const IS_PACKAGE_AVAILABLE: u32 = 2;
@@ -62,6 +62,7 @@ const GET_ACTIVITY_INFO: u32 = 11;
 const GET_SERVICE_INFO: u32 = 14;
 const GET_PROVIDER_INFO: u32 = 15;
 const QUERY_INTENT_ACTIVITIES: u32 = 30;
+const QUERY_INTENT_RECEIVERS: u32 = 32;
 const RESOLVE_SERVICE: u32 = 33;
 const QUERY_INTENT_SERVICES: u32 = 34;
 const QUERY_INTENT_CONTENT_PROVIDERS: u32 = 35;
@@ -76,7 +77,8 @@ const GET_SDK_SANDBOX_PACKAGE_NAME: u32 = 145;
 const QUERY_PROPERTY: u32 = 209;
 const PING: u32 = 0x5f50_4e47;
 const INTERFACE: u32 = 0x5f4e_5446;
-const ANSWERED: [u32; 19] = [
+const ANSWERED: [u32; 20] = [
+    QUERY_INTENT_RECEIVERS,
     QUERY_CONTENT_PROVIDERS,
     GET_RECEIVER_INFO,
     RESOLVE_CONTENT_PROVIDER,
@@ -132,6 +134,25 @@ fn themed(mut app: parcel_info::ApplicationInfo) -> parcel_info::ApplicationInfo
     app
 }
 
+/// `android` runs as the system, from its place in the image.
+fn placed(
+    package: &Installed,
+    mut app: parcel_info::ApplicationInfo,
+) -> parcel_info::ApplicationInfo {
+    if package.manifest.package == PLATFORM {
+        let path = Some(package.state.code_path.clone());
+        app.flags |= app_info::FLAG_SYSTEM;
+        app.private_flags |=
+            app_info::PRIVATE_FLAG_PRIVILEGED | app_info::PRIVATE_FLAG_SIGNED_WITH_PLATFORM_KEY;
+        (app.source_dir, app.public_source_dir) = (path.clone(), path);
+        app.process_name = Some("system".into());
+        let data = Some("/data/system".to_owned());
+        app.credential_protected_data_dir = data.clone();
+        app.data_dir = data;
+    }
+    themed(app)
+}
+
 /// A package this authority installed for user 0.
 pub(crate) struct Installed {
     pub(crate) manifest: Manifest,
@@ -154,7 +175,7 @@ impl Installed {
             now,
             self.libraries.as_ref(),
         )
-        .map(themed)
+        .map(|app| placed(self, app))
     }
 
     pub(crate) fn package_info(
@@ -172,7 +193,7 @@ impl Installed {
             ),
             None => app_info::package_info(&self.manifest, &self.state, flags, now),
         }?;
-        info.application_info = info.application_info.map(themed);
+        info.application_info = info.application_info.map(|app| placed(self, app));
         Ok(info)
     }
 }
@@ -367,8 +388,8 @@ impl PackageAuthority {
         Ok(found)
     }
 
-    /// `resolveService` and `queryIntentServices` over the caller's own
-    /// package, the only one with services an app can see here.
+    /// `resolveService`, `queryIntentServices` and `queryIntentReceivers` over
+    /// the caller's own package, or the other one the Intent names.
     fn own_services(
         &self,
         call: &Call<'_>,
@@ -405,6 +426,40 @@ impl PackageAuthority {
         let explicit = intent.component.as_ref();
         let visible =
             explicit.is_none_or(|(name, _)| own(name)) && intent.package.as_ref().is_none_or(own);
+        // MATCH_CATEGORY_EMPTY with the normal adjustment, or none when the
+        // Intent names its component.
+        let matched = if explicit.is_some() { 0 } else { 0x0010_8000 };
+        if call.code == QUERY_INTENT_RECEIVERS {
+            let classes = match (explicit, &intent.action) {
+                (_, _) if !visible => Vec::new(),
+                (Some((_, class)), _) => vec![class.clone()],
+                (None, Some(action)) => {
+                    app_info::accepting_receivers(manifest, action, &intent.categories)
+                        .map_err(refused)?
+                }
+                (None, None) => Vec::new(),
+            };
+            let mut found = Vec::new();
+            if !classes.is_empty() {
+                let now = (self.uptime_millis)().map_err(refused)?;
+                let app = package.application_info(flags, now).map_err(refused)?;
+                for class in classes {
+                    found.extend(
+                        app_info::receiver_info(manifest, app.clone(), &class, flags)
+                            .map_err(refused)?,
+                    );
+                }
+            }
+            reply.i32(1).i32(found.len() as i32);
+            if !found.is_empty() {
+                reply.string("android.content.pm.ResolveInfo");
+            }
+            for receiver in &found {
+                reply.i32(1);
+                receiver.resolve_info(matched, reply);
+            }
+            return Ok(());
+        }
         let mut found = Vec::new();
         if visible {
             let classes = match explicit {
@@ -425,9 +480,6 @@ impl PackageAuthority {
                 );
             }
         }
-        // MATCH_CATEGORY_EMPTY with the normal adjustment, or none when the
-        // Intent names its component.
-        let matched = if explicit.is_some() { 0 } else { 0x0010_8000 };
         if call.code == RESOLVE_SERVICE {
             // The first of equal ones, as chooseBestActivity never runs here.
             reply.i32(i32::from(!found.is_empty()));
@@ -707,7 +759,10 @@ impl PackageAuthority {
                 || ["android.", "com.android."]
                     .iter()
                     .any(|p| authority.starts_with(p));
-            if platform {
+            // MediaStore works without a provider package behind it. Whoever
+            // looks for that package, as FileUtils does before it reads a
+            // media file, goes on without one but not after an exception.
+            if platform && authority != "media" {
                 return Err(unanswered(format!("authority {authority}")));
             }
             eprintln!("package-authority: provider {authority} not in sight, answered absent");
@@ -929,25 +984,8 @@ impl PackageAuthority {
             .i32(1)
             .string("android.content.pm.ResolveInfo")
             .i32(1);
-        reply.i32(1);
-        activity.write_to(reply);
         // IntentFilter.MATCH_CATEGORY_EMPTY + MATCH_ADJUSTMENT_NORMAL.
-        const MATCH: i32 = 0x0010_8000;
-        // No filter, priority and preferred order 0, no specific index.
-        reply.i32(0).i32(0).i32(0).i32(MATCH).i32(-1);
-        // Label resource and a null CharSequence, icon and package.
-        reply
-            .i32(0)
-            .i32(1)
-            .string8(None)
-            .i32(0)
-            .string8(None)
-            .i32(-2); // UserHandle.USER_CURRENT
-        // System, noResourceId, iconResourceId, handleAllWebDataURI,
-        // auto resolution, instant app and the user.
-        for _ in 0..7 {
-            reply.i32(0);
-        }
+        activity.resolve_info(0x0010_8000, reply);
         Ok(())
     }
 
@@ -975,7 +1013,7 @@ impl PackageAuthority {
             QUERY_CONTENT_PROVIDERS => {
                 self.own_providers(call, &mut request, &mut reply)?;
             }
-            RESOLVE_SERVICE | QUERY_INTENT_SERVICES => {
+            RESOLVE_SERVICE | QUERY_INTENT_SERVICES | QUERY_INTENT_RECEIVERS => {
                 self.own_services(call, &mut request, &mut reply)?;
             }
             SET_COMPONENT_ENABLED_SETTING | GET_COMPONENT_ENABLED_SETTING => {
@@ -1377,6 +1415,7 @@ mod tests {
                         | QUERY_INTENT_ACTIVITIES
                         | RESOLVE_SERVICE
                         | QUERY_INTENT_SERVICES
+                        | QUERY_INTENT_RECEIVERS
                 )
             })
             .collect();

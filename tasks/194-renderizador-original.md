@@ -23,7 +23,7 @@ O worker visual desligava o renderizador acelerado do Android, e os apps desenha
 | Compositor | Janela RGBA declarada opaca, faixa de brilho sem HDR, transações vazias juntadas, dica de região transparente, quadros RGB 565 no `SurfaceView`, novo desenho quando a última camada filha some | `display/` |
 | Linux | `eventfd` bloqueante, usado pela biblioteca de GIF | `linux/eventfd.rs` |
 
-Os insumos ficam em `essentials/graphics` e `essentials/framework/visual-worker-v5`. Refazer com `egl_probe/build.sh`, `angle_display.sh build`, `build-mapper.sh` e `build-direct.sh visual`.
+Os insumos ficam em `essentials/graphics` e `essentials/framework/visual-worker-v6`. Refazer com `egl_probe/build.sh`, `angle_display.sh build`, `build-mapper.sh` e `build-direct.sh visual`.
 
 A decisão e as alternativas estão no [ADR 099](../docs/decisions/decisoes.md#adr-099--renderizador-original-em-vez-do-canvas-por-software).
 

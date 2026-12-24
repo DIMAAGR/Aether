@@ -119,6 +119,64 @@ pub(super) fn write(args: [u64; 6], vectored: bool) -> Result<i64, Pending> {
     }
 }
 
+/// The parts of an `iovec` array, or the errno.
+fn vectors(address: usize, count: u64) -> Result<Result<Vec<(usize, u64)>, i64>, Pending> {
+    if count > MAX_IOVECS {
+        return Ok(Err(-22));
+    }
+    let mut bytes = vec![0; count as usize * IOVEC_SIZE];
+    let space = SPACE.lock().unwrap_or_else(|p| p.into_inner());
+    if !bytes.is_empty()
+        && (!space.accessible(address, bytes.len(), false)? || !copy::read(address, &mut bytes))
+    {
+        return Ok(Err(-EFAULT));
+    }
+    let word = |row: &[u8]| u64::from_le_bytes(row.try_into().expect("iovec"));
+    Ok(Ok(bytes
+        .chunks_exact(IOVEC_SIZE)
+        .map(|row| (word(&row[..8]) as usize, word(&row[8..])))
+        .filter(|(_, length)| *length != 0)
+        .collect()))
+}
+
+/// `readv` and `preadv`. Only a file is sure to have the next part: a pipe or
+/// a stream answers with the first one, as a short read.
+pub(super) fn read_parts(args: [u64; 6], positional: bool) -> Result<i64, Pending> {
+    let [fd, address, count, offset, ..] = args;
+    let parts = match vectors(address as usize, count)? {
+        Ok(parts) => parts,
+        Err(errno) => return Ok(errno),
+    };
+    let file = {
+        let files = FILES.lock().unwrap_or_else(|p| p.into_inner());
+        let known = files.is_stream(fd as i32) || files.pipe_end(fd as i32).is_some();
+        let file = files.is_file(fd as i32);
+        if !files.readable(fd as i32) {
+            return Ok(-super::errno::EBADF);
+        }
+        if !known && !file && parts.len() > 1 {
+            return Err(Pending("readv de descritor sem fluxo de bytes"));
+        }
+        file
+    };
+    if parts.is_empty() {
+        return super::file_syscalls::read([fd, 0, 0, offset, 0, 0], positional);
+    }
+    let mut total = 0;
+    for (base, length) in parts {
+        let at = offset + total as u64;
+        let result = super::file_syscalls::read([fd, base as u64, length, at, 0, 0], positional)?;
+        if result < 0 {
+            return Ok(if total > 0 { total } else { result });
+        }
+        total += result;
+        if result as u64 != length || !file {
+            break;
+        }
+    }
+    Ok(total)
+}
+
 /// `writev` to a file or a pipe, one part after the other as `writev` may
 /// stop short. None for anything else.
 pub(super) fn write_parts(args: [u64; 6]) -> Option<Result<i64, Pending>> {
@@ -129,27 +187,14 @@ pub(super) fn write_parts(args: [u64; 6]) -> Option<Result<i64, Pending>> {
         return None;
     }
     drop(files);
-    if count > MAX_IOVECS {
-        return Some(Ok(-22));
-    }
-    let mut vectors = vec![0; count as usize * IOVEC_SIZE];
-    let space = SPACE.lock().unwrap_or_else(|p| p.into_inner());
-    if !vectors.is_empty() {
-        match space.accessible(address as usize, vectors.len(), false) {
-            Ok(true) if copy::read(address as usize, &mut vectors) => {}
-            Ok(_) => return Some(Ok(-EFAULT)),
-            Err(pending) => return Some(Err(pending)),
-        }
-    }
-    drop(space);
+    let parts = match vectors(address as usize, count) {
+        Ok(Ok(parts)) => parts,
+        Ok(Err(errno)) => return Some(Ok(errno)),
+        Err(pending) => return Some(Err(pending)),
+    };
     let mut total = 0;
-    for row in vectors.chunks_exact(IOVEC_SIZE) {
-        let base = u64::from_le_bytes(row[..8].try_into().expect("iov_base"));
-        let length = u64::from_le_bytes(row[8..].try_into().expect("iov_len"));
-        if length == 0 {
-            continue;
-        }
-        let written = match super::dispatch::write_one(fd as i32, base as usize, length) {
+    for (base, length) in parts {
+        let written = match super::dispatch::write_one(fd as i32, base, length) {
             Ok(written) => written,
             Err(pending) => return Some(Err(pending)),
         };

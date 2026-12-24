@@ -19,7 +19,7 @@ const NULL_LIST: &[i32] = &[-1];
 /// A `Bundle` that is present and has no entries.
 const EMPTY_BUNDLE: &[i32] = &[1, 0];
 
-const SERVICES: [Absent; 14] = [
+const SERVICES: [Absent; 15] = [
     Absent {
         name: "account",
         descriptor: "android.accounts.IAccountManager",
@@ -150,6 +150,24 @@ const SERVICES: [Absent; 14] = [
         name: "netstats",
         descriptor: "android.net.INetworkStatsService",
         answers: &[],
+    },
+    Absent {
+        name: "media_router",
+        descriptor: "android.media.IMediaRouterService",
+        // No remote route: a client is told of none, plays on none and
+        // changes the volume of none.
+        answers: &[
+            (1, &[]),
+            (2, &[]),
+            (3, &[]),
+            (4, &[1, 0]),
+            (5, FALSE),
+            (6, &[]),
+            (7, &[]),
+            (8, &[]),
+            (9, &[]),
+            (10, &[]),
+        ],
     },
 ];
 

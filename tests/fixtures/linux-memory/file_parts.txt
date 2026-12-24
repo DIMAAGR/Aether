@@ -1,0 +1,36 @@
+# ABC. Leitura em partes, espera e conselho sobre um arquivo comum.
+buffer mmap 0 16384 3 0x22 -1 0
+arquivo abre @buffer
+base1 grava64 @buffer @buffer+1024
+tam1 grava64 @buffer+8 2
+base2 grava64 @buffer+16 @buffer+2048
+tam2 grava64 @buffer+24 0
+base3 grava64 @buffer+32 @buffer+3072
+tam3 grava64 @buffer+40 3
+partes chamada 65 @arquivo @buffer 3
+parte1 le @buffer+1024
+parte3 le @buffer+3072
+posicional chamada 69 @arquivo @buffer 3 2
+posicao1 le @buffer+1024
+cursor read @arquivo @buffer+1024 1
+segue le @buffer+1024
+nenhuma chamada 65 @arquivo @buffer 0
+demais chamada 65 @arquivo @buffer 1025
+sem_lista chamada 65 @arquivo 1 1
+fd grava64 @buffer+64 0
+fd_pronto grava32 @buffer+64 @arquivo
+eventos grava32 @buffer+68 0x145
+espera chamada 73 @buffer+64 1 0 0
+pronto le @buffer+70
+pronto_alto le @buffer+71
+antecipa chamada 223 @arquivo 0 4096 3
+tudo chamada 223 @arquivo 0 0 0
+negativo chamada 223 @arquivo 0 -1 3
+conselho_ruim chamada 223 @arquivo 0 0 9
+terminal chamada 29 @arquivo 0x5401 @buffer
+janela chamada 29 @arquivo 0x5413 @buffer
+fecha fecha @arquivo
+partes_morto chamada 65 @arquivo @buffer 3
+conselho_morto chamada 223 @arquivo 0 0 3
+terminal_morto chamada 29 @arquivo 0x5401 @buffer
+libera munmap @buffer 16384

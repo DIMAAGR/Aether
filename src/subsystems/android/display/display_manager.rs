@@ -37,6 +37,7 @@ pub(crate) const DESCRIPTOR: &str = "android.hardware.display.IDisplayManager";
 const GET_DISPLAY_INFO: u32 = 1;
 const GET_DISPLAY_IDS: u32 = 2;
 const REGISTER_CALLBACK_WITH_EVENT_MASK: u32 = 5;
+const GET_WIFI_DISPLAY_STATUS: u32 = 14;
 const GET_PREFERRED_WIDE_GAMUT_COLOR_SPACE_ID: u32 = 41;
 const GET_OVERLAY_SUPPORT: u32 = 55;
 
@@ -275,6 +276,13 @@ impl<'a, A: App> DisplayManager<'a, A> {
                 finish(&request)?;
                 reply.i32(1).i32(DEFAULT_DISPLAY);
             }
+            GET_WIFI_DISPLAY_STATUS => {
+                finish(&request)?;
+                // Present, unavailable, not scanning, not connected, with no
+                // active display, none known and an empty session.
+                reply.i32(1).i32(0).i32(0).i32(0).i32(0).i32(0);
+                reply.i32(1).i32(0).string("").string("").string("");
+            }
             GET_PREFERRED_WIDE_GAMUT_COLOR_SPACE_ID => {
                 finish(&request)?;
                 reply.i32(SRGB);
@@ -340,6 +348,7 @@ impl<A: App> Service for DisplayManager<'_, A> {
             GET_DISPLAY_INFO
                 | GET_DISPLAY_IDS
                 | REGISTER_CALLBACK_WITH_EVENT_MASK
+                | GET_WIFI_DISPLAY_STATUS
                 | GET_PREFERRED_WIDE_GAMUT_COLOR_SPACE_ID
                 | GET_OVERLAY_SUPPORT
                 | PING

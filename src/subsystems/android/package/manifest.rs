@@ -1521,12 +1521,18 @@ pub(super) mod tests {
             ("enableOnBackInvokedCallback", V::B(true)),
             ("noHistory", V::B(true)),
             ("finishOnTaskLaunch", V::B(true)),
+            ("supportsPictureInPicture", V::B(true)),
+            ("autoRemoveFromRecents", V::B(true)),
             ("maxRecents", V::I(3)),
             ("directBootAware", V::B(true)),
             ("permission", V::S("dev.app.P")),
         ]);
         assert_eq!((set.resize_mode, set.private_flags), (2, 6));
         assert_eq!((set.flags & 0x82, set.max_recents), (0x82, 3));
+        assert_eq!(
+            (plain.flags & 0x40_2000, set.flags & 0x40_2000),
+            (0, 0x40_2000)
+        );
         assert!(set.component.direct_boot_aware);
         assert_eq!(set.permission.as_deref(), Some("dev.app.P"));
         let off = read(vec![

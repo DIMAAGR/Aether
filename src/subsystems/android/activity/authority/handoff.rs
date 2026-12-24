@@ -77,6 +77,8 @@ pub(super) enum Deferred {
 /// The part of the task that does not depend on the current transition.
 #[derive(Default)]
 pub(super) struct Task {
+    /// What live Activities asked for with `setRequestedOrientation`.
+    orientations: Vec<(u64, i32)>,
     pub(super) deferred: std::collections::VecDeque<Deferred>,
     /// Covered callers that finished. They go once the top one covers them.
     pub(super) finishing: Vec<u64>,
@@ -178,7 +180,35 @@ fn class(launch: &LaunchActivity) -> Option<&str> {
     launch.info.target_activity.as_deref().or(alias)
 }
 
+/// Refuse the options of a start that ask for another display.
+fn elsewhere(request: &mut Reader<'_>) -> Result<(), Refusal> {
+    use crate::android::binder::bundle::{Extra, PrivateExtras};
+    const DISPLAY: &str = "android.activity.launchDisplayId";
+    let options = PrivateExtras::read(request).map_err(malformed)?;
+    let entries = options
+        .as_ref()
+        .map_or(Ok(Vec::new()), PrivateExtras::entries);
+    match entries {
+        Ok(entries) => {
+            let named = |(key, value): &(String, Extra<'_>)| {
+                key == DISPLAY && !matches!(value, Extra::Integer(-1 | 0))
+            };
+            if entries.iter().any(named) {
+                return Err(unanswered("an Activity on another display"));
+            }
+        }
+        // A value of another type is about an animation or a window.
+        Err(error) if error.kind() == io::ErrorKind::Unsupported => {}
+        Err(error) => return Err(malformed(error)),
+    }
+    Ok(())
+}
+
+#[track_caller]
 pub(super) fn denied() -> Refusal {
+    // Many rules answer the app the same. Only the log tells them apart.
+    let rule = std::panic::Location::caller().line();
+    eprintln!("activity-authority: handoff refused by the rule in line {rule}");
     Refusal::Exception(EX_SECURITY, "invalid Activity handoff".into())
 }
 
@@ -824,11 +854,18 @@ impl<A: App> ActivityAuthority<'_, A> {
             return Err(denied());
         }
         let wanted = request.i32().map_err(malformed)?;
-        // startFlags, profilerInfo and options.
-        for _ in 0..3 {
+        // startFlags and profilerInfo.
+        for _ in 0..2 {
             if request.i32().map_err(malformed)? != 0 {
                 return Err(denied());
             }
+        }
+        // ActivityOptions say how to show the start and where. The only place
+        // is the display of the session, and the change is at once.
+        match request.i32().map_err(malformed)? {
+            0 => {}
+            1 => elsewhere(request)?,
+            _ => return Err(denied()),
         }
         finish(request)?;
         let wanted = (wanted >= 0 && source.is_some()).then_some(wanted);
@@ -1450,6 +1487,42 @@ impl<A: App> ActivityAuthority<'_, A> {
         }
     }
 
+    /// `ActivityRecord.setRequestedOrientation`. The window of the task belongs
+    /// to the user, who gives it its shape, as r1 does for a freeform one: the
+    /// request is kept and answered, and turns nothing.
+    pub(super) fn request_orientation(
+        &mut self,
+        call: &Call<'_>,
+        request: &mut Reader<'_>,
+    ) -> Result<(), Refusal> {
+        let token = self.task_member(call, request)?;
+        let orientation = request.i32().map_err(malformed)?;
+        finish(request)?;
+        if let Some(token) = token {
+            self.task.orientations.retain(|(kept, _)| *kept != token);
+            self.task.orientations.push((token, orientation));
+        }
+        Ok(())
+    }
+
+    /// The last one asked for, or the one of the manifest.
+    pub(super) fn requested_orientation(
+        &self,
+        call: &Call<'_>,
+        request: &mut Reader<'_>,
+    ) -> Result<i32, Refusal> {
+        let token = self.task_member(call, request)?;
+        finish(request)?;
+        let kept = (self.task.orientations.iter())
+            .find(|(kept, _)| Some(*kept) == token)
+            .map(|(_, orientation)| *orientation);
+        let declared = || {
+            let (_, launch) = self.live().find(|(live, _)| Some(*live) == token)?;
+            Some(launch.info.screen_orientation)
+        };
+        Ok(kept.or_else(declared).unwrap_or(-1))
+    }
+
     /// Whether no other live Activity of the task is below this one.
     pub(super) fn is_root(&self, token: u64) -> bool {
         let below = match self.handoff {
@@ -1775,4 +1848,20 @@ impl<A: App> ActivityAuthority<'_, A> {
         self.state = State::Destroyed;
         true
     }
+}
+
+#[test]
+fn a_start_may_bring_options_that_stay_on_this_display() {
+    // One entry: its key, VAL_INTEGER and the display.
+    let read = |display: i32| {
+        let mut map = Writer::default();
+        map.i32(1).string("android.activity.launchDisplayId");
+        map.i32(1).i32(display);
+        let mut parcel = Writer::default();
+        parcel.i32(map.bytes.len() as i32).i32(0x4c44_4e42);
+        parcel.bytes.extend_from_slice(&map.bytes);
+        elsewhere(&mut Reader::new(&parcel.bytes)).is_ok()
+    };
+    assert!(read(-1) && read(0));
+    assert!(!read(2));
 }

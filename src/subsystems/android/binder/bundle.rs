@@ -21,7 +21,7 @@ const VAL_NULL: i32 = -1;
 const VAL_STRING: i32 = 0;
 const VAL_MAP: i32 = 2;
 const VAL_INTEGER: i32 = 1;
-const VAL_PARCELABLE: i32 = 4;
+pub(crate) const VAL_PARCELABLE: i32 = 4;
 const VAL_LONG: i32 = 6;
 const VAL_FLOAT: i32 = 7;
 const VAL_BOOLEAN: i32 = 9;
@@ -178,7 +178,60 @@ impl std::fmt::Debug for PrivateExtras {
     }
 }
 
+/// `MediaMetadata` as a typed object without its pictures. Their pixels are in
+/// memory of the app, which does not go along, and a reader would fail on them.
+pub(crate) fn without_pictures(object: &[u8]) -> io::Result<Vec<u8>> {
+    let mut request = Reader::new(object);
+    if request.i32()? == 0 {
+        return Ok(object.to_vec());
+    }
+    let Some(data) = envelope(&mut request)?.filter(|data| !data.is_empty()) else {
+        return Ok(object.to_vec());
+    };
+    let mut body = Reader::new(data);
+    let (mut kept, mut entries) = (0, Writer::default());
+    let count = body.i32()?;
+    for _ in 0..count {
+        let start = body.position() as usize;
+        body.nullable_string()?;
+        let mut picture = false;
+        match body.i32()? {
+            VAL_NULL => {}
+            VAL_STRING => drop(body.nullable_string()?),
+            VAL_CHARSEQUENCE => drop(text(&mut body)?),
+            VAL_INTEGER | VAL_FLOAT | VAL_BOOLEAN => drop(body.i32()?),
+            VAL_LONG => drop(body.i64()?),
+            VAL_PARCELABLE | VAL_LIST | VAL_MAP => {
+                let length = usize::try_from(body.i32()?).map_err(|_| invalid())?;
+                let class = Reader::new(body.take(length)?).nullable_string();
+                picture = matches!(class, Ok(Some(class)) if class == "android.graphics.Bitmap");
+            }
+            _ => return Err(ErrorKind::Unsupported.into()),
+        }
+        if !picture {
+            kept += 1;
+            (entries.bytes).extend_from_slice(&data[start..body.position() as usize]);
+        }
+    }
+    if !body.is_empty() {
+        return Err(invalid());
+    }
+    let mut whole = Writer::default();
+    whole.i32(1);
+    let mut bundle = Writer::default();
+    bundle.i32(kept).bytes.extend(entries.bytes);
+    PrivateExtras::of(bundle.bytes).write(&mut whole);
+    let rest = request.take(request.remaining())?;
+    whole.bytes.extend_from_slice(rest);
+    Ok(whole.bytes)
+}
+
 impl PrivateExtras {
+    /// The count of the entries and the entries.
+    pub(crate) fn of(body: Vec<u8>) -> Self {
+        Self(body.into())
+    }
+
     pub(crate) fn read(request: &mut Reader<'_>) -> io::Result<Option<Self>> {
         let Some(data) = envelope(request)? else {
             return Ok(None);

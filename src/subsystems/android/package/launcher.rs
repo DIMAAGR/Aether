@@ -17,6 +17,8 @@ const DOCUMENT_MODE: AndroidAttr = attr("documentLaunchMode", 0x0101_0445);
 const NO_HISTORY: AndroidAttr = attr("noHistory", 0x0101_022d);
 const FINISH_ON_TASK_LAUNCH: AndroidAttr = attr("finishOnTaskLaunch", 0x0101_0014);
 const VISIBLE_TO_INSTANT_APPS: AndroidAttr = attr("visibleToInstantApps", 0x0101_0531);
+const PICTURE_IN_PICTURE: AndroidAttr = attr("supportsPictureInPicture", 0x0101_04f7);
+const AUTO_REMOVE: AndroidAttr = attr("autoRemoveFromRecents", 0x0101_0447);
 const MAX_RECENTS: AndroidAttr = attr("maxRecents", 0x0101_0446);
 const DIRECT_BOOT_AWARE: AndroidAttr = attr("directBootAware", 0x0101_0505);
 
@@ -44,6 +46,8 @@ const ACTIVITY: &[AndroidAttr] = &[
     EXCLUDE_FROM_RECENTS,
     NO_HISTORY,
     FINISH_ON_TASK_LAUNCH,
+    PICTURE_IN_PICTURE,
+    AUTO_REMOVE,
     VISIBLE_TO_INSTANT_APPS,
     MAX_RECENTS,
     DIRECT_BOOT_AWARE,
@@ -306,6 +310,12 @@ fn project(
     }
     if element.bool(false, NO_HISTORY)? {
         flags |= FLAG_NO_HISTORY;
+    }
+    if element.bool(false, PICTURE_IN_PICTURE)? {
+        flags |= 0x0040_0000; // FLAG_SUPPORTS_PICTURE_IN_PICTURE
+    }
+    if element.bool(false, AUTO_REMOVE)? {
+        flags |= 0x2000; // FLAG_AUTO_REMOVE_FROM_RECENTS
     }
     if element.bool(false, FINISH_ON_TASK_LAUNCH)? {
         flags |= 0x0002;

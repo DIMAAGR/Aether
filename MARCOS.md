@@ -6,7 +6,7 @@ O percentual de um marco é a fração das tarefas listadas para ele no [roadmap
 
 **Marco atual: M07.5 · Ecossistema Google** — 0% (0 de 5 tarefas)
 
-Desenvolvimento do marco atual: 0 de 35 subtarefas marcadas (0%). Uma tarefa só conta como concluída depois da validação em lote e do aceite dos critérios, por isso os dois números diferem.
+Desenvolvimento do marco atual: 8 de 35 subtarefas marcadas (23%). Uma tarefa só conta como concluída depois da validação em lote e do aceite dos critérios, por isso os dois números diferem.
 
 | Marco | Progresso | Concluídas |
 | --- | --- | --- |
@@ -103,7 +103,7 @@ Desenvolvimento do marco atual: 0 de 35 subtarefas marcadas (0%). Uma tarefa só
 
 ## M07 · Instalação e navegação local · 100%
 
-Subtarefas marcadas: 283 de 283 (100%).
+Subtarefas marcadas: 283 de 286 (99%).
 
 [ADR 092](docs/decisions/decisoes.md#adr-092--compatibilidade-e-otimização-por-coorte) · Otimizações e compatibilidade por [coorte](docs/roadmap/coortes-pos-m06.md). Acompanhar o contrato e a validação de cada [sucessora da AET-169](docs/roadmap/decomposicao-169.md).
 
@@ -134,7 +134,7 @@ O encerramento do M07 exige as tarefas e validações do marco e pelo menos [14 
 | [AET-148](tasks/148-sessao-rust.md) · Migrar a sessão para Rust | Concluída. Em 23/12/2026. Restante na AET-203 · 36/36 subtarefas | — |
 | [AET-149](tasks/149-confinamento-hospedado.md) · Confinar o worker hospedado | Concluída. Em 23/12/2026 · 71/71 subtarefas | — |
 | [AET-171](tasks/171-volume-apos-reinicio.md) · Instalações que sobrevivem à renumeração do volume do host | Concluída. Em 23/12/2026 · 5/5 subtarefas | — |
-| [AET-182](tasks/182-configuracoes-android.md) · Aplicativo de configurações dos apps Android no macOS | Concluída. Em 23/12/2026 · 13/13 subtarefas | — |
+| [AET-182](tasks/182-configuracoes-android.md) · Aplicativo de configurações dos apps Android no macOS | Concluída. Em 23/12/2026 · 13/16 subtarefas | — |
 | [AET-183](tasks/183-apps-flutter.md) · Apps Flutter em release no QuickCore | Concluída. Em 23/12/2026 · 6/6 subtarefas | — |
 | [AET-185](tasks/185-notificacoes-macos.md) · Notificações dos apps Android no macOS | Concluída. Em 23/12/2026, por decisão do mantenedor. A recusa do macOS no Settings com o launcher atualizado não foi conferida · 6/6 subtarefas | — |
 | [AET-186](tasks/186-pasta-essentials.md) · Separar os insumos essenciais dos resultados de teste | Concluída. Em 23/12/2026 · 6/6 subtarefas | — |

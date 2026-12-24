@@ -62,6 +62,9 @@ pub(super) const REMOVE: u32 = 4;
 pub(super) const RELAYOUT: u32 = 6;
 pub(super) const RELAYOUT_ASYNC: u32 = 7;
 pub(super) const FINISH_DRAWING: u32 = 10;
+pub(super) const GET_WINDOW_ID: u32 = 27;
+pub(super) const UPDATE_REQUESTED_VISIBLE_TYPES: u32 = 32;
+pub(super) const REPORT_SYSTEM_GESTURE_EXCLUSION_CHANGED: u32 = 33;
 pub(super) const SET_ON_BACK_INVOKED_CALLBACK_INFO: u32 = 40;
 
 // r1 `WindowManagerGlobal`.
@@ -850,6 +853,14 @@ impl<'a, A: App> WindowSessions<'a, A> {
             .find(|process| (process.uid, process.pid) == (uid, pid))
     }
 
+    /// Whether an open window has the focus of the keyboard.
+    pub(super) fn focused(&self, session: u64, client: u32) -> Option<bool> {
+        self.windows
+            .iter()
+            .find(|window| (window.session, window.client) == (session, client))
+            .map(|window| window.connection.focused())
+    }
+
     fn window(&mut self, session: u64, client: u32) -> Option<&mut Window> {
         self.windows
             .iter_mut()
@@ -868,7 +879,11 @@ impl<'a, A: App> WindowSessions<'a, A> {
         let session = call.node;
         let one_way = matches!(
             call.code,
-            FINISH_DRAWING | SET_ON_BACK_INVOKED_CALLBACK_INFO | RELAYOUT_ASYNC
+            FINISH_DRAWING
+                | SET_ON_BACK_INVOKED_CALLBACK_INFO
+                | RELAYOUT_ASYNC
+                | UPDATE_REQUESTED_VISIBLE_TYPES
+                | REPORT_SYSTEM_GESTURE_EXCLUSION_CHANGED
         );
         let expected_pid = if one_way { 0 } else { owner.1 };
         let result = if owner.1 == 0 || call.uid != owner.0 || call.pid != expected_pid {
@@ -912,6 +927,32 @@ impl<'a, A: App> WindowSessions<'a, A> {
             )?,
             FINISH_DRAWING => {
                 drawn = self.finish_drawing(session, &mut request, compositor)?;
+                Parcel::new(Vec::new(), Vec::new())
+            }
+            // No system bar is drawn over a window, so there is none to show
+            // or hide.
+            UPDATE_REQUESTED_VISIBLE_TYPES => {
+                let client = client(&mut request)?;
+                request.i32().map_err(malformed)?;
+                finish(&request)?;
+                if self.window(session, client).is_none() {
+                    // r1 ignores one that is not there yet.
+                    eprintln!("window-session: bars of an unknown window");
+                }
+                Parcel::new(Vec::new(), Vec::new())
+            }
+            // The Mac has no gesture on the edges of a window to give way to
+            // these areas.
+            REPORT_SYSTEM_GESTURE_EXCLUSION_CHANGED => {
+                client(&mut request)?;
+                for _ in 0..request.i32().map_err(malformed)?.max(0) {
+                    if request.i32().map_err(malformed)? != 0 {
+                        for _ in 0..4 {
+                            request.i32().map_err(malformed)?;
+                        }
+                    }
+                }
+                finish(&request)?;
                 Parcel::new(Vec::new(), Vec::new())
             }
             SET_ON_BACK_INVOKED_CALLBACK_INFO => {

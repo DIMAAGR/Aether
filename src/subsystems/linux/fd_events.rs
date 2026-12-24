@@ -14,6 +14,8 @@ use std::{
 pub(super) const O_NONBLOCK: u32 = 0o4000;
 const O_CLOEXEC: u32 = 0o2000000;
 const POLLIN: u16 = 1;
+const POLLRDNORM: u16 = 0x40;
+const POLLWRNORM: u16 = 0x100;
 const POLLOUT: u16 = 4;
 const POLLERR: u16 = 8;
 const POLLHUP: u16 = 16;
@@ -326,6 +328,14 @@ fn wait(
                     descriptor: None,
                     events,
                     revents: ready & (events | POLLHUP),
+                });
+            }
+            if files.is_file(fd) {
+                // DEFAULT_POLLMASK: a file never makes its reader wait.
+                return Ok(Request {
+                    descriptor: None,
+                    events,
+                    revents: events & (POLLIN | POLLOUT | POLLRDNORM | POLLWRNORM),
                 });
             }
             let descriptor = files.pollable(fd)?;

@@ -1322,6 +1322,11 @@ impl Descriptors {
         wake.clone()
     }
 
+    /// A regular file or a directory, which `poll` always finds ready.
+    pub(super) fn is_file(&self, number: i32) -> bool {
+        (self.opened.get(&number)).is_some_and(|entry| matches!(entry.content, Content::File(_)))
+    }
+
     pub(super) fn pollable(&self, number: i32) -> Result<Option<PollDescriptor>, super::Pending> {
         let Some(entry) = self.opened.get(&number) else {
             return Ok(None);
@@ -1381,13 +1386,19 @@ impl Descriptors {
         if !directory {
             return Ok(Err(-20)); // ENOTDIR
         }
-        // Walking out of the directory would need the kernel's own walk.
-        if name.split(|byte| *byte == b'/').any(|part| part == b"..") {
-            return Err(super::Pending("parent component below a directory"));
-        }
         let mut path = descriptor.name.clone();
+        let mut entered = false;
         for part in name.split(|byte| *byte == b'/') {
-            if !matches!(part, b"" | b".") {
+            if part == b".." {
+                // No opened directory is reached through a link, so its name
+                // says where it is. A component below may be a link or absent.
+                if entered {
+                    return Err(super::Pending("parent component below a directory"));
+                }
+                let above = path.iter().rposition(|&byte| byte == b'/').unwrap_or(0);
+                path.truncate(above.max(1));
+            } else if !matches!(part, b"" | b".") {
+                entered = true;
                 if path.last() != Some(&b'/') {
                     path.push(b'/');
                 }
@@ -1577,6 +1588,23 @@ impl Descriptors {
             }
             entry.status_flags = entry.status_flags & !super::fd_events::O_NONBLOCK | nonblocking;
             return Ok(0);
+        }
+        if matches!(entry.content, Content::File(..)) {
+            // Linux takes only SETFL_MASK and ignores the rest. A file or a
+            // directory never blocks, so that bit is only remembered. The
+            // others change what a write does and must stay as opened.
+            const O_NONBLOCK: u32 = 0o4000;
+            const OTHERS: u32 = 0o2000 | 0o20_0000 | 0o100_0000; // APPEND, DIRECT, NOATIME
+            const O_PATH: u32 = 0o1000_0000;
+            if entry.status_flags & O_PATH != 0 {
+                return Ok(-EBADF);
+            }
+            let flags = flags as u32;
+            if (flags ^ entry.status_flags) & OTHERS == 0 {
+                entry.status_flags = entry.status_flags & !O_NONBLOCK | flags & O_NONBLOCK;
+                return Ok(0);
+            }
+            return Err(super::Pending("F_SETFL muda o modo de escrita do arquivo"));
         }
         if matches!(entry.content, Content::Observer(..))
             && flags & !(3 | u64::from(super::inotify::NONBLOCK)) == 0

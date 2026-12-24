@@ -234,15 +234,17 @@ fn app(call: &Call<'_>) -> bool {
 fn request(call: &Call<'_>) -> Result<Request, i32> {
     let system = system_server(call);
     let shell = call.uid == 2000 && call.security_context == b"u:r:shell:s0\0";
-    // The same registration has another number on each service.
+    // The same registration has another number on each service. What the
+    // policy has as ports, and the notices about them, are for any app.
     let own = if call.node == parameters::NODE {
-        parameters::REGISTER
+        call.code == parameters::REGISTER
     } else {
-        REGISTER
+        matches!(
+            call.code,
+            REGISTER | LIST_AUDIO_PORTS | LIST_AUDIO_PATCHES | PORT_CALLBACKS | VOLUME_CALLBACKS
+        )
     };
-    if call.pid == 0
-        || !(system || shell && call.code == STRATEGY_LIST || app(call) && call.code == own)
-    {
+    if call.pid == 0 || !(system || shell && call.code == STRATEGY_LIST || app(call) && own) {
         return Err(EX_SECURITY);
     }
     let mut reader = Reader::with_objects(call.parcel, call.objects);

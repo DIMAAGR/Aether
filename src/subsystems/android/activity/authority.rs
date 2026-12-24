@@ -144,7 +144,10 @@ const GET_DISPLAY_ID: u32 = 21;
 const GET_TASK_FOR_ACTIVITY: u32 = 22;
 const MOVE_ACTIVITY_TASK_TO_BACK: u32 = 11;
 const ON_BACK_PRESSED: u32 = 65;
+const SET_REQUESTED_ORIENTATION: u32 = 32;
+const GET_REQUESTED_ORIENTATION: u32 = 33;
 const SET_TASK_DESCRIPTION: u32 = 46;
+const OVERRIDE_PENDING_TRANSITION: u32 = 58;
 // IApplicationThread.
 const SET_PROCESS_STATE: u32 = 41;
 /// The only task of the session.
@@ -1716,6 +1719,13 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
                     // The task description only colours recents, which this
                     // runtime does not show.
                     SET_TASK_DESCRIPTION => self.live_activity(call, &mut request)?,
+                    // One Activity takes the place of another at once here, so
+                    // there is no animation to replace.
+                    OVERRIDE_PENDING_TRANSITION => self.live_activity(call, &mut request)?,
+                    SET_REQUESTED_ORIENTATION => self.request_orientation(call, &mut request)?,
+                    GET_REQUESTED_ORIENTATION => {
+                        reply.i32(self.requested_orientation(call, &mut request)?);
+                    }
                     ACTIVITY_TOP_RESUMED_STATE_LOST => finish(&request)?,
                     ACTIVITY_PAUSED => {
                         if call.objects != [request.position()] {
@@ -2323,7 +2333,10 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                     | WILL_ACTIVITY_BE_VISIBLE
                     | FINISH_ACTIVITY
                     | FINISH_ACTIVITY_AFFINITY
+                    | SET_REQUESTED_ORIENTATION
+                    | GET_REQUESTED_ORIENTATION
                     | SET_TASK_DESCRIPTION
+                    | OVERRIDE_PENDING_TRANSITION
                     | ACTIVITY_TOP_RESUMED_STATE_LOST
                     | ACTIVITY_PAUSED
                     | ACTIVITY_IDLE

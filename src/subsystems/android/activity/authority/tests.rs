@@ -2621,7 +2621,15 @@ fn control(owner: &mut ActivityAuthority<'_, Recorder>, code: u32, node: u64, ta
     for &n in tail {
         request.i32(n);
     }
-    let sync = matches!(code, ACTIVITY_PAUSED | FINISH_ACTIVITY | GET_DISPLAY_ID);
+    let sync = matches!(
+        code,
+        ACTIVITY_PAUSED
+            | FINISH_ACTIVITY
+            | GET_DISPLAY_ID
+            | SET_REQUESTED_ORIENTATION
+            | GET_REQUESTED_ORIENTATION
+            | OVERRIDE_PENDING_TRANSITION
+    );
     let call = Call {
         node: CONTROLLER_NODE,
         pid: if sync { PID } else { 0 },
@@ -4232,7 +4240,36 @@ fn what_a_finishing_activity_opens_takes_its_place() {
         (9999, EX_SECURITY),
     ] {
         assert_eq!(control(&mut owner, GET_DISPLAY_ID, token, &[]), status);
+        let transition = [0, 7, 8, 0];
+        let code = OVERRIDE_PENDING_TRANSITION;
+        assert_eq!(control(&mut owner, code, token, &transition), status);
     }
+    // Each one keeps the orientation it asked for, or the one it declares.
+    let mut orientation = |token: u64, asked: Option<i32>| {
+        if let Some(asked) = asked {
+            let code = SET_REQUESTED_ORIENTATION;
+            assert_eq!(control(&mut owner, code, token, &[asked]), 0);
+        }
+        let (mut request, mut objects) = (Writer::default(), Vec::new());
+        request.interface(CLIENT_CONTROLLER);
+        push_binder(&mut request, &mut objects, token);
+        let reply = owner.answer(&Call {
+            node: CONTROLLER_NODE,
+            pid: PID,
+            uid: UID,
+            code: GET_REQUESTED_ORIENTATION,
+            security_context: b"u:r:untrusted_app:s0:c9,c256,c512,c768\0",
+            parcel: &request.bytes,
+            objects: &objects,
+        });
+        let mut reader = Reader::new(&reply.bytes);
+        assert_eq!(reader.i32().unwrap(), 0);
+        reader.i32().unwrap()
+    };
+    let declared = orientation(next, None);
+    assert_eq!(orientation(top, Some(6)), 6);
+    assert_eq!(orientation(top, Some(4)), 4);
+    assert_eq!(orientation(next, None), declared);
     assert_eq!(owner.task.finishing, [top]);
     assert!(matches!(
         owner.task.results.as_slice(),

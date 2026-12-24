@@ -402,6 +402,7 @@ fn stack_trace(input: impl BufRead) -> io::Result<Vec<String>> {
     let mut trace = Vec::new();
     let mut raw = Vec::new();
     let mut frames = 0;
+    let mut headless = false;
     while trace.len() < 64 {
         raw.clear();
         let n = lines.by_ref().take(1 << 20).read_until(b'\n', &mut raw)?;
@@ -414,6 +415,19 @@ fn stack_trace(input: impl BufRead) -> io::Result<Vec<String>> {
             if let Some(kind) = fatal_kind(line) {
                 trace.push(java_failure_context(line).unwrap_or_else(|| kind.to_string()));
             }
+        } else if frames == 0 && trace.len() == 1 && line.starts_with("Process: ") {
+            // `KillApplicationHandler` names the process and only then the
+            // exception.
+            headless = true;
+        } else if std::mem::take(&mut headless) && !line.starts_with("at ") {
+            let class = line.split(':').next().unwrap_or("");
+            if class.is_empty()
+                || class.len() > 192
+                || !(class.bytes()).all(|b| b.is_ascii_alphanumeric() || b"._$".contains(&b))
+            {
+                break;
+            }
+            trace.push(format!("  {class}"));
         } else if let Some(cause) = line.strip_prefix("Caused by: ") {
             if !raw.ends_with(b"\n") && !cause.contains(':') {
                 break;
@@ -533,6 +547,15 @@ fn crash_report_preserves_frames_and_causes_but_not_private_messages() {
         ]
     );
     assert!(stack_trace(&b"nonfatal\n"[..]).unwrap().is_empty());
+    let killed = b"12-23 23:21:28.586 1 1 E AndroidRuntime: FATAL EXCEPTION: main\nProcess: dev.app, PID: 1\njava.lang.IllegalStateException: private words\n\tat dev.app.Main.run(Main.java:7)\n";
+    let trace = stack_trace(&killed[..]).unwrap();
+    assert_eq!(
+        trace[1..],
+        [
+            "  java.lang.IllegalStateException",
+            "  at dev.app.Main.run(Main.java:7)"
+        ]
+    );
 }
 
 /// How a direct session without an error ended.

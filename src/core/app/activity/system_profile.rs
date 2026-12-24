@@ -329,6 +329,40 @@ pub(super) fn verify(file: &File, digest: &str) -> io::Result<()> {
 /// QuickCore has no staged SystemServer tree. Authenticate the exact
 /// framework manifest bytes consumed by the permission registry.
 pub(super) fn platform_manifest() -> io::Result<crate::android::package::Manifest> {
+    crate::android::package::platform_manifest(&platform_apk()?)
+        .map_err(|error| io::Error::new(BAD, error.message))
+}
+
+/// The package `android`, which an app asks about to know who signed the
+/// system. It is in no catalog of installed apps.
+pub(super) fn platform_package() -> io::Result<crate::android::package::authority::Other> {
+    use crate::android::package::{app_info::PackageState, authority, settings};
+    let apk = platform_apk()?;
+    let manifest = crate::android::package::platform_manifest(&apk)
+        .map_err(|error| io::Error::new(BAD, error.message))?;
+    Ok(authority::Other {
+        installed: authority::Installed {
+            manifest,
+            state: PackageState {
+                code_path: GRANTS[0].0.into(),
+                app_id: 1000,
+                se_info: "platform:privapp:targetSdkVersion=35".into(),
+                primary_cpu_abi: None,
+                first_install_time: IMAGE_TIME,
+                last_update_time: IMAGE_TIME,
+                stopped: false,
+            },
+            libraries: None,
+            signing: Some(settings::platform_signing_info(&apk)?),
+        },
+        requested: Vec::new(),
+    })
+}
+
+/// 2009-01-01, the time the build gives every file of the image.
+const IMAGE_TIME: i64 = 1_230_768_000_000;
+
+fn platform_apk() -> io::Result<Vec<u8>> {
     let root = crate::platforms::runtime::root()
         .join("target/m05-aosp-profile")
         .join(package_cache::PRODUCT);
@@ -340,8 +374,7 @@ pub(super) fn platform_manifest() -> io::Result<crate::android::package::Manifes
     if apk.len() as u64 > MAX || sha256_hex(&apk) != digest {
         return Err(BAD.into());
     }
-    crate::android::package::platform_manifest(&apk)
-        .map_err(|error| io::Error::new(BAD, error.message))
+    Ok(apk)
 }
 
 /// The resource integer belongs to GRANTS[0], authenticated with the

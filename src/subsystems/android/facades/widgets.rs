@@ -9,7 +9,9 @@ const PARTIALLY_UPDATE_IDS: u32 = 14;
 const UPDATE_PROVIDER: u32 = 15;
 const UPDATE_PROVIDER_INFO: u32 = 16;
 const NOTIFY_VIEW_DATA_CHANGED: u32 = 17;
+const GET_INSTALLED_PROVIDERS: u32 = 18;
 const GET_INFO: u32 = 19;
+pub(super) const NOTIFY_INHERITANCE: u32 = 24;
 pub(super) const GET_IDS: u32 = 25;
 pub(super) const REQUEST_PIN: u32 = 27;
 pub(super) const IS_REQUEST_PIN_SUPPORTED: u32 = 28;
@@ -19,7 +21,9 @@ pub(super) fn known(code: u32) -> bool {
         code,
         UPDATE_IDS | PARTIALLY_UPDATE_IDS
             ..=NOTIFY_VIEW_DATA_CHANGED
+                | GET_INSTALLED_PROVIDERS
                 | GET_INFO
+                | NOTIFY_INHERITANCE
                 | GET_IDS
                 | REQUEST_PIN
                 | IS_REQUEST_PIN_SUPPORTED
@@ -38,6 +42,14 @@ pub(super) fn answer(
             reply.i32(0);
             return Ok(());
         }
+        // Without a host there is nothing to choose from: an empty
+        // ParceledListSlice, whatever the category, profile and package.
+        GET_INSTALLED_PROVIDERS => {
+            reply.i32(1).i32(0);
+            return Ok(());
+        }
+        // Only an instance inherits from another provider.
+        NOTIFY_INHERITANCE => return Ok(()),
         UPDATE_PROVIDER | UPDATE_PROVIDER_INFO | GET_IDS => {
             if request.i32().map_err(malformed)? != 1 {
                 return Err(Refusal::Exception(EX_NULL_POINTER, "provider".into()));

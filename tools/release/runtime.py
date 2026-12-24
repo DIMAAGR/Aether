@@ -23,7 +23,7 @@ REQUIRED = (
     "target/m05-window-manager/layer-profile/manifest.txt",
     # Read only while an app opens (AET-184). Without one, no app gets a frame.
     "essentials/art/upstream/linker64", "essentials/framework/aether-framework-launch",
-    "essentials/framework/visual-worker-v5/classes.dex", "target/m05-media/android.hardware.tv.tuner-V2-ndk.so",
+    "essentials/framework/visual-worker-v6/classes.dex", "target/m05-media/android.hardware.tv.tuner-V2-ndk.so",
     "target/m05-media/libasyncio.so", "target/m05-media/libmedia_jni.so",
     "target/m05-media/libmediadrmmetrics_consumer.so", "target/m05-media/libmediadrmmetrics_full.so",
     "target/m05-media/libmtp.so", "target/m05-media/libprotobuf-cpp-full.so",

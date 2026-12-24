@@ -33,6 +33,8 @@ private enum Step {
 
 // Per step, counted once Vision is ready. A wait step may last up to 10 s.
 private let deadline = 20.0
+// The author of the next part looks at a picture first.
+private let patience = 120.0
 
 private func number(_ text: String, below limit: Int) -> Int? {
     guard !text.isEmpty, text.count <= 4, text.allSatisfy(\.isASCII), text.allSatisfy(\.isNumber),
@@ -58,7 +60,7 @@ private func number(_ text: String, below limit: Int) -> Int? {
 /// `fullscreen on|off` (the native full screen of the Mac; prints the geometry it reached),
 /// `front MS` (after MS, take the keyboard back from another window, which stays open).
 /// `more` (only as the last step: go on with the file named after this script plus `.1`, `.2`...,
-/// which a player writes after looking at a snapshot; it has 20 s, and a missing file fails the script).
+/// which a player writes after looking at a snapshot; it has 120 s, and a missing file fails the script).
 /// Lines starting with `#` are comments. The last step closes or asks for more.
 private func parse(_ text: String, width: Int, height: Int) -> [Step]? {
     var steps: [Step] = []
@@ -317,9 +319,9 @@ final class AppScript {
     }
 
     private func arm() {
-        let current = index
-        DispatchQueue.main.asyncAfter(deadline: .now() + deadline) { [weak self] in
-            guard let self, let window = self.window, !self.finished, self.index == current else { return }
+        let current = index, reads = reading
+        DispatchQueue.main.asyncAfter(deadline: .now() + (reading ? patience : deadline)) { [weak self] in
+            guard let self, let window = self.window, !self.finished, self.index == current, self.reading == reads else { return }
             self.fail(window, "timeout step=\(current + 1)")
         }
     }
@@ -446,7 +448,7 @@ final class AppScript {
                     print("script step=\(step) resize=\(w)x\(h) frame=\(frame) at_ms=\(ms())")
                     advance(window)
                 } else {
-                    guard NSApp.isActive, window.isVisible, window.isKeyWindow, let view = window.contentView,
+                    guard aside || NSApp.isActive && window.isKeyWindow, window.isVisible, let view = window.contentView,
                           image.width != w || image.height != h else { fail(window, "resize step=\(step)"); return }
                     let scale = originalScale(view)
                     guard scale.isFinite, scale > 0 else { fail(window, "resize bounds step=\(step)"); return }
@@ -591,6 +593,7 @@ final class AppScript {
                 return
             case .more:
                 reading = true
+                arm()
                 follow(window, step: step)
                 return
             case .close:
@@ -603,8 +606,7 @@ final class AppScript {
         }
     }
 
-    /// The next part of the script, once its author has written it. The step
-    /// deadline still applies.
+    /// The next part of the script, once its author has written it.
     private func follow(_ window: NSWindow, step: Int) {
         guard !finished else { return }
         guard let text = try? String(contentsOfFile: "\(CommandLine.arguments[5]).\(part + 1)", encoding: .utf8) else {
@@ -658,7 +660,7 @@ final class AppScript {
         let flags: NSEvent.ModifierFlags = chord ? .command : text != text.lowercased() ? .shift : []
         let kinds = Array(repeating: NSEvent.EventType.keyDown, count: repeats + 1) + (chord ? [] : [.keyUp])
         for (index, kind) in kinds.enumerated() {
-            guard NSApp.isActive, window.isVisible, window.isKeyWindow,
+            guard aside || NSApp.isActive && window.isKeyWindow, window.isVisible,
                   let view = window.contentView, window.firstResponder === view,
                   let event = NSEvent.keyEvent(with: kind, location: .zero, modifierFlags: flags,
                       timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
@@ -681,7 +683,7 @@ final class AppScript {
     }
 
     private func mouse(_ window: NSWindow, _ kind: NSEvent.EventType, _ at: NSPoint, id: Int) -> Bool {
-        guard NSApp.isActive, window.isVisible, window.isKeyWindow,
+        guard aside || NSApp.isActive && window.isKeyWindow, window.isVisible,
               let event = NSEvent.mouseEvent(with: kind, location: at, modifierFlags: [],
                        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
                        context: nil, eventNumber: id, clickCount: 1, pressure: 1)

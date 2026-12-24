@@ -327,7 +327,7 @@ fn captured_ui_feedback_matches_the_query_and_four_oneway_requests() {
         assert!(objects(request).is_empty());
         let bytes = hex(field(request, "hex").unwrap());
         let mut transaction = call(AUDIO_NODE, code, UID, &bytes, &[]);
-        if code == NAVIGATION_REPEAT_ENABLED {
+        if code == audio::NAVIGATION_REPEAT_ENABLED {
             let reply = lines.next().unwrap();
             assert_eq!(field(reply, "dir"), Some("reply"));
             assert_eq!(field(reply, "id"), field(request, "id"));
@@ -2439,7 +2439,7 @@ fn services_of_absent_features_answer_what_r1_gives_without_them() {
     assert_eq!(words("usb", 40), [UNKNOWN_TRANSACTION]);
     assert_eq!(words("netstats", 1), [UNKNOWN_TRANSACTION]);
     assert!(absent::descriptor(FIRST_ABSENT_NODE - 1).is_none());
-    assert!(absent::descriptor(FIRST_ABSENT_NODE + 14).is_none());
+    assert!(absent::descriptor(FIRST_ABSENT_NODE + 15).is_none());
     // No sensors: the native reply is the count alone.
     for (code, device) in [(1, false), (4, false), (7, true)] {
         let reply = ask(&mut owner, SENSOR_NODE, code, &[], |w| {

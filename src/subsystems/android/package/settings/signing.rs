@@ -44,6 +44,16 @@ pub(crate) fn signing_info(apk: &[u8], app: AdmittedApp) -> io::Result<SigningIn
     })
 }
 
+/// The same, of the platform APK, which the caller checked against its pin.
+pub(crate) fn platform_signing_info(apk: &[u8]) -> io::Result<SigningInfo> {
+    let zip = ZipArchive::parse(apk).map_err(|_| InvalidData)?;
+    let signing = metadata(zip.trailing_data())?;
+    Ok(SigningInfo {
+        scheme: signing.scheme,
+        certificate: signing.certificate.to_vec(),
+    })
+}
+
 /// The same, of an APK that was verified now.
 pub(crate) fn verified_signing_info(
     apk: &[u8],

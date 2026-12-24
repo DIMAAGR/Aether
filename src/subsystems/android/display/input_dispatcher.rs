@@ -64,6 +64,7 @@ pub(crate) struct Connection {
     /// The app never got the start of this gesture, or got its cancel. The
     /// rest of it is not sent.
     dropped_gesture: bool,
+    focused: bool,
 }
 
 impl Connection {
@@ -77,6 +78,7 @@ impl Connection {
             responsive: true,
             active_motion: None,
             dropped_gesture: false,
+            focused: false,
         }
     }
 
@@ -133,7 +135,12 @@ impl Connection {
         Ok(())
     }
 
+    pub(super) fn focused(&self) -> bool {
+        self.focused
+    }
+
     pub(super) fn focus(&mut self, has_focus: bool) -> io::Result<()> {
+        self.focused = has_focus;
         // A continued drag must not reach a different input channel.
         if !has_focus {
             self.cancel_gesture()?;

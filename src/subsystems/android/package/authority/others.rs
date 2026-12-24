@@ -21,7 +21,7 @@ pub(super) const IDENTITY: [u32; 5] = [
 const MATCH: i32 = 0;
 const NO_MATCH: i32 = -3;
 const UNKNOWN_PACKAGE: i32 = -4;
-const PLATFORM: &str = "android";
+pub(crate) const PLATFORM: &str = "android";
 
 /// Another app that the caller sees, with the UID it has in this session.
 pub(crate) struct Other {
@@ -98,7 +98,8 @@ impl PackageAuthority {
             }
         };
         subjects.retain(|subject| {
-            !matches!(subject, Subject::Name(name) if SYSTEM_PACKAGE_NAMES.contains(&name.as_str()))
+            !matches!(subject, Subject::Name(name) if name != PLATFORM
+                && SYSTEM_PACKAGE_NAMES.contains(&name.as_str()))
                 && !self.everyone().any(|package| known(package, subject))
         });
         subjects
@@ -347,9 +348,14 @@ mod tests {
                 objects: &[],
             })
         };
-        for known in [NAME, own.as_str(), PLATFORM] {
+        for known in [NAME, own.as_str()] {
             assert_eq!(wanted(&authority, known), []);
         }
+        // The platform is described only for who asks, as any other package.
+        assert_eq!(
+            wanted(&authority, PLATFORM),
+            [Subject::Name(PLATFORM.into())]
+        );
         assert_eq!(
             wanted(&authority, "dev.hidden"),
             [Subject::Name("dev.hidden".into())]

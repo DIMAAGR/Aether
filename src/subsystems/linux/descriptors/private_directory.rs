@@ -950,12 +950,20 @@ mod module_state_tests {
         let fd = open(&mut table, "a.db-shm", 0x42);
         assert_eq!(table.volume_truncate(fd, 65536), Some(0));
         // A path below an open directory is the same absolute path. Only an
-        // open directory has children, and none of them is outside it.
+        // open directory has children. A leading `..` is the directory above.
         let folder = table.volume_open(base, 0x4000, 0).unwrap().unwrap() as i32;
         let child = |fd, name: &[u8]| table.directory_child(fd, name);
         assert_eq!(child(folder, b"./x//y"), Ok(Ok(path("x/y"))));
         assert_eq!(child(folder, b"."), Ok(Ok(base.to_vec())));
-        assert!(child(folder, b"../shared_prefs").is_err());
+        let above = b"/data/user/0/dev.aether.probes.isolation";
+        assert_eq!(child(folder, b".."), Ok(Ok(above.to_vec())));
+        let sibling = [above.as_slice(), b"/shared_prefs"].concat();
+        assert_eq!(child(folder, b".././shared_prefs"), Ok(Ok(sibling)));
+        assert_eq!(
+            child(folder, b"../../../../../../x"),
+            Ok(Ok(b"/x".to_vec()))
+        );
+        assert!(child(folder, b"x/../y").is_err());
         assert_eq!(child(fd, b"x"), Ok(Err(-20)));
         assert_eq!(child(4000, b"x"), Ok(Err(-9)));
         let mut space = AddressSpace::new();

@@ -472,6 +472,16 @@ static int memory_script(const char *path) {
             last = r == -1 ? -errno : 0;
             if (r == -1) snprintf(out, LINE, "%s erro %d", op, errno);
             else snprintf(out, LINE, "%s %ld", op, r);
+        } else if (strcmp(op, "chamada") == 0 && args >= 1) {
+            for (int i = args; i < (int)(sizeof a / sizeof *a); i++) a[i] = 0;
+            r = syscall((long)a[0], a[1], a[2], a[3], a[4], a[5]);
+            last = r == -1 ? -errno : 0;
+            if (r == -1) snprintf(out, LINE, "chamada erro %d", errno);
+            else snprintf(out, LINE, "chamada %ld", r);
+        } else if ((strcmp(op, "grava32") == 0 || strcmp(op, "grava64") == 0) && args == 2) {
+            if (op[5] == '3') *(volatile uint32_t *)(uintptr_t)a[0] = (uint32_t)a[1];
+            else *(volatile uint64_t *)(uintptr_t)a[0] = (uint64_t)a[1];
+            snprintf(out, LINE, "%s ok", op);
         } else if (strcmp(op, "tempo") == 0 && args == 1) {
             struct timespec *after = (struct timespec *)(uintptr_t)a[0];
             struct timespec before;

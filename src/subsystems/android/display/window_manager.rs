@@ -8,6 +8,7 @@
 //!   [`super::window_session`], borrowing the compositor for one call.
 //!   Only the root and its live session nodes route here.
 //! - `getCurrentAnimatorScale` is the animator duration scale setting.
+//! - `IWindowSession.getWindowId` names a window (`window_id`).
 //! - `hasNavigationBar` is false: this runtime shows no system bars.
 //!
 //! The rest of the interface is refused with
@@ -26,6 +27,8 @@ use crate::subsystems::android::{
     },
 };
 use std::io;
+
+mod window_id;
 
 // Private, synchronous composition call on the compositor root. The
 // original Service Manager authorizes the publisher of the returned node.
@@ -85,6 +88,7 @@ impl HostedWindows {
 pub(crate) const DESCRIPTOR: &str = "android.view.IWindowManager";
 
 const OPEN_SESSION: u32 = 4;
+const IS_KEYGUARD_LOCKED: u32 = 30;
 const GET_CURRENT_ANIMATOR_SCALE: u32 = 41;
 const SET_IN_TOUCH_MODE: u32 = 42;
 const IS_IN_TOUCH_MODE: u32 = 44;
@@ -115,6 +119,7 @@ pub(crate) struct WindowManager<'a, A: App> {
     windows: WindowSessions<'a, A>,
     animator_scale: f32,
     sessions: Vec<Session>,
+    ids: Vec<window_id::WindowId>,
     publisher_pid: Option<u32>,
 }
 
@@ -147,6 +152,7 @@ impl<'a, A: App> WindowManager<'a, A> {
             windows: WindowSessions::new(app),
             animator_scale,
             sessions: Vec::new(),
+            ids: Vec::new(),
             publisher_pid: None,
         }
     }
@@ -222,7 +228,7 @@ impl<'a, A: App> WindowManager<'a, A> {
     }
 
     pub(super) fn owns(&self, node: u64) -> bool {
-        node == self.root || self.session(node).is_some()
+        node == self.root || self.session(node).is_some() || self.window_id(node).is_some()
     }
 
     fn session(&self, node: u64) -> Option<&Session> {
@@ -296,6 +302,7 @@ impl<'a, A: App> WindowManager<'a, A> {
 
     /// Tell the activity owner that its base window can be covered.
     pub(super) fn announce(&mut self, compositor: &Compositor<'_, '_>) {
+        self.report_focus();
         if let Some((token, pid)) = self.windows.announce(compositor)
             && let Err(error) = self.app.send(
                 token,
@@ -335,6 +342,12 @@ impl<'a, A: App> WindowManager<'a, A> {
         call: &Call<'_>,
         compositor: &mut Compositor<'_, '_>,
     ) -> Result<Parcel, Refusal> {
+        if let Some(at) = self.window_id(call.node) {
+            return self.answer_window_id(at, call);
+        }
+        if let Some(session) = self.session(call.node).copied() {
+            return self.name_window(session, call, compositor);
+        }
         let mut request = Reader::with_objects(call.parcel, call.objects);
         if matches!(
             call.code,
@@ -441,6 +454,11 @@ impl<'a, A: App> WindowManager<'a, A> {
                     reply.i32(i32::from(self.windows.in_touch_mode()));
                 }
             }
+            // The lock screen is the one of the Mac.
+            IS_KEYGUARD_LOCKED => {
+                finish(&request)?;
+                reply.i32(0);
+            }
             HAS_NAVIGATION_BAR => {
                 let _display = request.i32().map_err(malformed)?;
                 finish(&request)?;
@@ -457,7 +475,7 @@ impl<'a, A: App> WindowManager<'a, A> {
         compositor: &mut Compositor<'_, '_>,
     ) -> Answer {
         if let Some(session) = self.session(call.node).copied()
-            && !matches!(call.code, PING | INTERFACE)
+            && !matches!(call.code, PING | INTERFACE | window_session::GET_WINDOW_ID)
             && self.reply_flags(call.node, call.code) == 0
         {
             let answer = self
@@ -474,10 +492,13 @@ impl<'a, A: App> WindowManager<'a, A> {
             {
                 eprintln!("window-manager: first draw notification failed: {error}");
             }
+            self.report_focus();
             return answer;
         }
+        let parcel = self.control(call, compositor);
+        self.report_focus();
         Answer {
-            parcel: self.control(call, compositor),
+            parcel,
             drawn: None,
         }
     }
@@ -493,7 +514,7 @@ impl<'a, A: App> WindowManager<'a, A> {
         let mut reply = Writer::default();
         match call.code {
             PING => {}
-            INTERFACE => {
+            INTERFACE if self.window_id(call.node).is_none() => {
                 reply.string(if call.node == self.root {
                     DESCRIPTOR
                 } else {
@@ -515,6 +536,9 @@ impl<'a, A: App> WindowManager<'a, A> {
     }
 
     pub(super) fn released(&mut self, node: u64, windows: &mut WindowAuthority<'_>) {
+        if let Some(at) = self.window_id(node) {
+            return self.release_window_id(at);
+        }
         let Some(index) = self.sessions.iter().position(|s| s.node == node) else {
             return;
         };
@@ -533,6 +557,9 @@ impl<'a, A: App> WindowManager<'a, A> {
 
     pub(super) fn revoke(&mut self, windows: &mut WindowAuthority<'_>) {
         self.windows.revoke_all(windows);
+        while !self.ids.is_empty() {
+            self.release_window_id(0);
+        }
         while let Some(session) = self.sessions.pop() {
             self.forget_last(session.callback, false);
         }
@@ -558,6 +585,7 @@ impl<'a, A: App> WindowManager<'a, A> {
             self.windows.released(session.node, windows);
             self.forget_last(session.callback, u64::from(session.callback) == cookie);
         }
+        self.sweep_window_ids(cookie);
     }
 
     pub(super) fn reply_flags(&self, node: u64, code: u32) -> u32 {
@@ -574,9 +602,12 @@ impl<'a, A: App> WindowManager<'a, A> {
                     | SET_IN_TOUCH_MODE
                     | IS_IN_TOUCH_MODE
                     | HAS_NAVIGATION_BAR
+                    | IS_KEYGUARD_LOCKED
                     | PING
                     | INTERFACE
             )
+        } else if self.window_id(node).is_some() {
+            window_id::answers(code)
         } else {
             self.session(node).is_some()
                 && matches!(
@@ -587,7 +618,10 @@ impl<'a, A: App> WindowManager<'a, A> {
                         | window_session::RELAYOUT
                         | window_session::RELAYOUT_ASYNC
                         | window_session::FINISH_DRAWING
+                        | window_session::GET_WINDOW_ID
                         | window_session::SET_ON_BACK_INVOKED_CALLBACK_INFO
+                        | window_session::UPDATE_REQUESTED_VISIBLE_TYPES
+                        | window_session::REPORT_SYSTEM_GESTURE_EXCLUSION_CHANGED
                 )
         };
         if known { 0 } else { STATUS_CODE }

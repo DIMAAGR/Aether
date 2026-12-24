@@ -114,7 +114,7 @@ struct WindowChecks {
             precondition(DropRetry.after(1, visible: true, presented: presented) == .fail)
         }
         precondition(DropRetry.after(8, visible: false, presented: false) == .retry(7))
-        precondition(DropRetry.after(1, visible: false, presented: false) == .fail)
+        precondition(DropRetry.after(1, visible: false, presented: false) == .awaitVisible)
         precondition(DropRetry.after(1, visible: false, presented: true) == .awaitVisible)
         precondition(DropRetry.after(8, visible: false, presented: true) == .awaitVisible)
         precondition(DropRetry.after(1, visible: true, presented: false, dark: true) == .retry(1))

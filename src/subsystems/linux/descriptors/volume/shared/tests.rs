@@ -211,6 +211,15 @@ fn without_the_access_an_app_has_only_its_own_directories() {
         assert_eq!(table.volume_make_directory(path, 0o700), Ok(Some(EEXIST)));
         assert_eq!(table.volume_remove(path, true), Ok(Some(EACCES)));
     }
+    for above in [
+        "/storage",
+        "/storage/emulated",
+        "/storage/emulated/",
+        "/storage/self",
+    ] {
+        let made = table.volume_make_directory(above.as_bytes(), 0o700);
+        assert_eq!(made, Ok(Some(EEXIST)), "{above}");
+    }
     for (path, flags) in [
         ("/sdcard", O_DIRECTORY),
         ("/sdcard/Download/from mac.txt", 0),
@@ -510,4 +519,27 @@ fn an_app_sets_the_times_of_its_own_files_and_folders() {
     assert_eq!(table.volume_set_times(base.as_bytes(), times), Ok(0));
     let other = b"/sdcard/Android/data/other.app/secret";
     assert_eq!(table.volume_set_times(other, times), Ok(EACCES));
+}
+
+#[test]
+fn an_open_file_or_directory_takes_the_flag_that_changes_nothing() {
+    const O_NONBLOCK: u32 = 0o4000;
+    const O_LARGEFILE: u32 = 0o40_0000;
+    let storage = Storage::new();
+    let mut table = storage.session(true, u32::MAX);
+    for (path, flags) in [
+        ("/sdcard/Download", O_DIRECTORY),
+        ("/sdcard/Download/from mac.txt", 0),
+    ] {
+        let fd = open(&mut table, path, flags | O_NONBLOCK) as i32;
+        assert!(fd >= 0, "{path}");
+        let opened = table.fcntl(fd, 3).unwrap();
+        assert_ne!(opened & i64::from(O_NONBLOCK), 0);
+        // What VLC sends: the flags it read, without O_NONBLOCK.
+        let blocking = opened & !i64::from(O_NONBLOCK) | i64::from(O_LARGEFILE);
+        assert_eq!(table.set_status_flags(fd, blocking as u64), Ok(0));
+        assert_eq!(table.fcntl(fd, 3), Ok(opened & !i64::from(O_NONBLOCK)));
+        // O_APPEND would change the writes of an open file.
+        assert!(table.set_status_flags(fd, 0o2000).is_err());
+    }
 }
