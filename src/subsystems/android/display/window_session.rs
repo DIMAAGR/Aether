@@ -215,6 +215,9 @@ struct Window {
     /// The activity authority knows that this base is on screen.
     announced: bool,
     returning: bool,
+    /// A `TYPE_BASE_APPLICATION` that asked for dialog/floating layout on its
+    /// own without a parent base window underneath.
+    floating: bool,
     /// `WindowInsets.Type` of what the app wants to see.
     bars: i32,
     back: Option<BackCallback>,
@@ -234,6 +237,14 @@ impl Window {
                 .dialog_params
                 .as_ref()
                 .is_some_and(|attrs| attrs.kind == dialog::TYPE_APPLICATION_SUB_PANEL)
+    }
+
+    fn is_floating_activity(&self) -> bool {
+        self.dialog.is_some()
+            && self
+                .dialog_params
+                .as_ref()
+                .is_some_and(|attrs| attrs.kind == TYPE_BASE_APPLICATION)
     }
 
     fn is_overlay(&self) -> bool {
@@ -338,9 +349,19 @@ impl Window {
                 .zip(full)
                 .all(|(length, limit)| (1..=limit).contains(&length))
         {
+            // Only numeric policy inputs, as in `add`.
             return Err(refused(
                 EX_UNSUPPORTED_OPERATION,
-                "unsupported window bounds",
+                format!(
+                    "unsupported window bounds: size={}x{} at {},{} gravity={:#x} flags={:#x} requested={requested:?} limit={full:?} first={}",
+                    attrs.width,
+                    attrs.height,
+                    attrs.x,
+                    attrs.y,
+                    attrs.gravity,
+                    attrs.flags,
+                    self.layout.is_none(),
+                ),
             ));
         }
         Ok(requested)
@@ -554,7 +575,11 @@ impl<'a, A: App> WindowSessions<'a, A> {
 
     pub(super) fn sized(&mut self, layer: scene::LayerId, size: [i32; 2]) -> Option<(u32, u32)> {
         let window = self.windows.iter().find(|w| {
-            w.app.surface == layer && w.shown && w.dialog.is_none() && w.background.is_none()
+            w.app.surface == layer
+                && w.shown
+                && w.dialog.is_none()
+                && !w.floating
+                && w.background.is_none()
         })?;
         if window.layout?.extent != size {
             return None;
@@ -997,12 +1022,17 @@ impl<'a, A: App> WindowSessions<'a, A> {
                     .position(|window| (window.session, window.client) == (session, client))
                 {
                     let mut window = self.windows.remove(at);
-                    // Only the dialog on top hands the focus over.
-                    let restore = window.dialog.filter(|dialog| {
-                        window.shown
-                            && !window.is_overlay()
-                            && self.holder(dialog.base).is_none_or(|next| next < at)
-                    });
+                    // Only the dialog on top hands the focus over. A dialog-themed
+                    // Activity leaves its covered parent paused until POP_ACTIVITY.
+                    let restore = if window.is_floating_activity() {
+                        None
+                    } else {
+                        window.dialog.filter(|dialog| {
+                            window.shown
+                                && !window.is_overlay()
+                                && self.holder(dialog.base).is_none_or(|next| next < at)
+                        })
+                    };
                     let mut parents = vec![window.app.surface];
                     while let Some(i) = self
                         .windows
@@ -1252,12 +1282,40 @@ impl<'a, A: App> WindowSessions<'a, A> {
                 ),
             ));
         }
+        let floating_base = (params.kind == TYPE_BASE_APPLICATION
+            && place.is_none()
+            && dialog::is_dialog_activity(&params)
+            && dialog::supported_activity(&params))
+        .then(|| {
+            let base = self.windows.iter().rev().find(|w| {
+                (w.session, w.uid, w.pid) == (session, uid, pid)
+                    && w.dialog.is_none()
+                    && w.background.is_some()
+                    && w.shown
+                    && !w.connection.broken()
+                    && params.package_name.as_deref() == Some(&w.package)
+                    && !w.package.is_empty()
+            })?;
+            let parent = base.layout.map(|layout| whole(layout.extent))?;
+            let geometry = dialog::activity_geometry(
+                &params,
+                compositor.display,
+                process.factor,
+                Some(parent),
+                None,
+            )?;
+            Some((base.app, geometry.projection(base.app.surface)))
+        })
+        .flatten();
         let attached_frame = if attached {
             dialog.map(|(_, parent)| parent)
         } else {
             None
         };
-        let dialog = dialog.map(|(dialog, _)| dialog);
+        let floating_parent_app = floating_base.map(|(app, _)| app);
+        let dialog = dialog
+            .map(|(dialog, _)| dialog)
+            .or_else(|| floating_base.map(|(_, dialog)| dialog));
         let modal = dialog.is_some() || early.is_some();
         if self.windows.iter().any(|window| {
             window.client == client
@@ -1280,9 +1338,14 @@ impl<'a, A: App> WindowSessions<'a, A> {
         if !process.layout.matches(screen) {
             return Err(refused(EX_ILLEGAL_STATE, "display changed before add"));
         }
+        let window_kind = if floating_parent_app.is_some() {
+            dialog::TYPE_APPLICATION
+        } else {
+            params.kind
+        };
         let app = compositor
             .windows
-            .open_app_window(&title, params.kind, uid, pid, factor, screen)
+            .open_app_window(&title, window_kind, uid, pid, factor, screen)
             .map_err(|error| refused(EX_ILLEGAL_STATE, format!("window: {error:?}")))?;
         let opened = (|| {
             let [server, client_end] =
@@ -1314,6 +1377,22 @@ impl<'a, A: App> WindowSessions<'a, A> {
             let (geometry, base) = early?;
             Some(geometry.projection(base.unwrap_or(app.surface)))
         });
+        if let Some(parent_app) = floating_parent_app {
+            let restored = compositor
+                .windows
+                .show_base(parent_app, screen)
+                .and_then(|()| {
+                    // Keep scene focus on the paused base until the floating
+                    // Activity draws its first frame, without notifying the app.
+                    compositor.windows.focus_app_window(parent_app, || Ok(()))
+                });
+            restored.map_err(|error| {
+                compositor.windows.close_app_window(app);
+                compositor.windows.disconnect(composer);
+                let _ = self.app.forget(client, false);
+                refused(EX_ILLEGAL_STATE, format!("restore base: {error}"))
+            })?;
+        }
         let window = Window {
             session,
             client,
@@ -1340,6 +1419,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
             waiting: false,
             announced: false,
             returning: false,
+            floating: false,
             bars: bars.map_err(malformed)?,
             back: None,
         };
@@ -1456,6 +1536,9 @@ impl<'a, A: App> WindowSessions<'a, A> {
                 let frame = match base {
                     // A base starts with the area of its Activity.
                     Some(_) if window.background.is_some() => process.extent(screen).map(whole),
+                    Some(base) if window.is_floating_activity() && base.shown => {
+                        base.layout.map(|layout| whole(layout.extent))
+                    }
                     Some(base)
                         if !window.shown
                             && (base.dialog.is_some()
@@ -1499,7 +1582,12 @@ impl<'a, A: App> WindowSessions<'a, A> {
                 return Err(refused(EX_ILLEGAL_ARGUMENT, "changed activity token"));
             }
             if let Some(initial) = &window.dialog_params {
-                if !dialog::supported(attrs)
+                let policy_ok = if initial.kind == TYPE_BASE_APPLICATION {
+                    dialog::supported_activity(attrs)
+                } else {
+                    dialog::supported(attrs)
+                };
+                if !policy_ok
                     || attrs.kind != initial.kind
                     || attrs.token != initial.token
                     || attrs.package_name != initial.package_name
@@ -1587,6 +1675,14 @@ impl<'a, A: App> WindowSessions<'a, A> {
                         )
                     } else if let (true, Some(parent)) = (nested, parent_frame) {
                         dialog::menu_geometry(attrs, screen, window.factor, parent, Some(requested))
+                    } else if attrs.kind == TYPE_BASE_APPLICATION {
+                        dialog::activity_geometry(
+                            attrs,
+                            screen,
+                            window.factor,
+                            parent_frame,
+                            Some(requested),
+                        )
                     } else {
                         dialog::geometry(
                             attrs,
@@ -1596,7 +1692,21 @@ impl<'a, A: App> WindowSessions<'a, A> {
                             Some(requested),
                         )
                     }
-                    .ok_or_else(|| refused(EX_UNSUPPORTED_OPERATION, "dialog bounds"))?;
+                    .ok_or_else(|| {
+                        refused(
+                            EX_UNSUPPORTED_OPERATION,
+                            format!(
+                                "dialog bounds: type={} size={}x{} at {},{} gravity={:#x} flags={:#x} requested={requested:?} parent={parent_frame:?}",
+                                attrs.kind,
+                                attrs.width,
+                                attrs.height,
+                                attrs.x,
+                                attrs.y,
+                                attrs.gravity,
+                                attrs.flags,
+                            ),
+                        )
+                    })?;
                     let projected = geometry.projection(dialog.base);
                     let [w, h] = geometry.buffer_size;
                     if !(1..=16384).contains(&w)
@@ -1625,6 +1735,54 @@ impl<'a, A: App> WindowSessions<'a, A> {
                         window.show(geometry.buffer_size, compositor)?;
                     }
                     (geometry.buffer_size, geometry.client_frame)
+                } else if let Some(attrs) = params
+                    .as_ref()
+                    .filter(|attrs| dialog::is_dialog_activity(attrs) || window.floating)
+                {
+                    let geometry = dialog::activity_geometry(
+                        attrs,
+                        screen,
+                        window.factor,
+                        Some(whole(bounds)),
+                        Some(requested),
+                    )
+                    .ok_or_else(|| {
+                        refused(
+                            EX_UNSUPPORTED_OPERATION,
+                            format!(
+                                "unsupported window bounds: size={}x{} at {},{} gravity={:#x} flags={:#x} requested={requested:?} limit={bounds:?} first={}",
+                                attrs.width,
+                                attrs.height,
+                                attrs.x,
+                                attrs.y,
+                                attrs.gravity,
+                                attrs.flags,
+                                window.layout.is_none(),
+                            ),
+                        )
+                    })?;
+                    let [w, h] = geometry.buffer_size;
+                    if !(1..=16384).contains(&w)
+                        || !(1..=16384).contains(&h)
+                        || i64::from((w + 3) & !3) * i64::from(h) * 4 > scene::MAX_MODAL_BYTES
+                    {
+                        return Err(refused(
+                            EX_UNSUPPORTED_OPERATION,
+                            format!("dialog surface of {w}x{h}"),
+                        ));
+                    }
+                    window.floating = true;
+                    window.flags = attrs.flags;
+                    if window.returning && previous.is_none() {
+                        let old = window.app.surface;
+                        window.renew_surface(compositor)?;
+                        renewed = Some((old, window.app.surface));
+                    }
+                    if window.shown && previous.is_some_and(|old| old.extent != geometry.buffer_size)
+                    {
+                        window.show(geometry.buffer_size, compositor)?;
+                    }
+                    (geometry.buffer_size, geometry.client_frame)
                 } else {
                     let extent = window.frame_extent(params.as_ref(), requested, bounds, full)?;
                     if window.returning && previous.is_none() {
@@ -1635,7 +1793,12 @@ impl<'a, A: App> WindowSessions<'a, A> {
                     if window.shown && previous.is_some_and(|old| old.extent != extent) {
                         window.show(extent, compositor)?;
                     }
-                    (extent, whole(extent))
+                    let frame = if window.floating {
+                        previous.map_or_else(|| whole(extent), |layout| layout.frame)
+                    } else {
+                        whole(extent)
+                    };
+                    (extent, frame)
                 };
                 // A base added while covered has no surface yet. Its first
                 // layout is the one after the Activity returns.
@@ -1762,6 +1925,25 @@ impl<'a, A: App> WindowSessions<'a, A> {
         })
     }
 
+    /// Whether `base` is a covered Activity currently kept visible underneath
+    /// a dialog-themed Activity.
+    fn has_floating_child(&self, base: &Window) -> bool {
+        base.dialog.is_none()
+            && base.background.is_some()
+            && self.windows.iter().any(|child| {
+                child.is_floating_activity()
+                    && child.dialog.is_some_and(|d| d.base == base.app.surface)
+            })
+    }
+
+    fn active_parent_frame(&self, base: &Window) -> Option<Rect> {
+        base.dialog_parent_frame().or_else(|| {
+            let layout = base.layout?;
+            (base.shown && self.has_floating_child(base) && layout.frame == whole(layout.extent))
+                .then_some(layout.frame)
+        })
+    }
+
     /// `base` is on screen and it, or a dialog over it, takes the input.
     fn ready(&self, base: scene::LayerId, compositor: &Compositor<'_, '_>) -> bool {
         let scene = compositor.windows.scene();
@@ -1773,7 +1955,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
                     .any(|item| item.layer == layer && compositor.windows.permits_input(item))
             })
             && (self.windows.iter())
-                .any(|w| w.app.surface == base && w.dialog_parent_frame().is_some())
+                .any(|w| w.app.surface == base && self.active_parent_frame(w).is_some())
     }
 
     fn on_screen(&self, base: scene::LayerId, compositor: &Compositor<'_, '_>) -> bool {
@@ -1857,14 +2039,19 @@ impl<'a, A: App> WindowSessions<'a, A> {
         }
         let holder = if let Some(dialog) = window.dialog {
             let owner = (window.session, window.uid, window.pid);
+            let allow_no_limits = window
+                .dialog_params
+                .as_ref()
+                .is_some_and(|a| a.flags & 0x200 != 0);
             let inside = self.windows.iter().any(|w| {
                 w.app.surface == dialog.base
                     && (w.session, w.uid, w.pid) == owner
-                    && w.dialog_parent_frame().is_some_and(|parent| {
-                        layout.frame.left >= parent.left
-                            && layout.frame.top >= parent.top
-                            && layout.frame.right <= parent.right
-                            && layout.frame.bottom <= parent.bottom
+                    && self.active_parent_frame(w).is_some_and(|parent| {
+                        allow_no_limits
+                            || (layout.frame.left >= parent.left
+                                && layout.frame.top >= parent.top
+                                && layout.frame.right <= parent.right
+                                && layout.frame.bottom <= parent.bottom)
                     })
             });
             if !inside || !self.ready(dialog.base, compositor) {

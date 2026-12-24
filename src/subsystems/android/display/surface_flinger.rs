@@ -331,6 +331,22 @@ impl Service for SurfaceFlinger<'_> {
                 && manager.replacing_base();
             if replaced || (transition && answer.parcel.bytes == 0i32.to_le_bytes()) {
                 self.withdraw_offer();
+            } else if !transition
+                && let Some(id) = self.draining
+                && self
+                    .windows
+                    .scene()
+                    .windows
+                    .iter()
+                    .any(|w| w.layer == id && !w.hidden)
+                && let Some(queue) = self.pending.get_mut(&id)
+                && queue.presented_base()
+            {
+                // A dialog-themed Activity just restored the underlying base.
+                queue.restore();
+                self.draining = None;
+                self.offered = Some(id);
+                self.retry_update = true;
             }
             // A refused change may still have hidden the dialogs of the base.
             // Draw it without them, so that the caller can ask again.

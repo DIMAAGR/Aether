@@ -163,6 +163,12 @@ impl Queue {
         self.withdrawn_after = Some(self.previous.map_or(0, |(_, number)| number));
     }
 
+    /// Cancels a pending withdrawal when the base is kept visible underneath
+    /// a dialog-themed Activity.
+    pub(super) fn restore(&mut self) {
+        self.withdrawn_after = None;
+    }
+
     pub(super) fn withdrawn(&self) -> bool {
         self.withdrawn_after.is_some()
     }

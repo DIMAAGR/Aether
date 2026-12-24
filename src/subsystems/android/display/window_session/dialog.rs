@@ -302,6 +302,187 @@ pub(super) fn geometry(
     })
 }
 
+/// Whether a `TYPE_BASE_APPLICATION` window asks for floating/dialog placement
+/// rather than filling the task bounds or matching a top-left host resize.
+pub(super) fn is_dialog_activity(attrs: &LayoutParams) -> bool {
+    const TOP_LEFT: i32 = 0x33;
+    const RELATIVE: i32 = 0x0080_0000;
+    const CLIP: i32 = 0x1000_0000 | 0x0100_0000;
+    if attrs.kind != super::TYPE_BASE_APPLICATION {
+        return false;
+    }
+    if [attrs.width, attrs.height] == [MATCH_PARENT, MATCH_PARENT] {
+        return false;
+    }
+    let plain_top_left = attrs.width > 0
+        && attrs.height > 0
+        && attrs.gravity & !(RELATIVE | CLIP) == TOP_LEFT
+        && attrs.x == 0
+        && attrs.y == 0
+        && attrs.horizontal_margin == 0.
+        && attrs.vertical_margin == 0.
+        && attrs.flags & FLAG_DIM_BEHIND == 0;
+    !plain_top_left
+}
+
+/// Whether a dialog-themed `TYPE_BASE_APPLICATION` obeys the hosted window
+/// policy (no display scaling override, valid alpha/dim, no blur/input overrides).
+pub(super) fn supported_activity(attrs: &LayoutParams) -> bool {
+    let dim = if attrs.flags & FLAG_DIM_BEHIND != 0 {
+        attrs.dim_amount
+    } else {
+        0.
+    };
+    attrs.kind == super::TYPE_BASE_APPLICATION
+        && attrs.flags & FLAG_SCALED == 0
+        && attrs.alpha == 1.
+        && (0.0..=1.0).contains(&dim)
+        && attrs.input_features == 0
+        && attrs.blur_behind_radius == 0
+}
+
+/// r1 `Gravity.apply` + `Gravity.applyDisplay` for one axis in the hosted LTR
+/// profile. `START`/`END` map to `LEFT`/`RIGHT` when `RELATIVE_LAYOUT_DIRECTION`
+/// is handled by the caller.
+fn gravity_axis(
+    bits: i32,
+    parent: i32,
+    attr: i32,
+    measured: Option<i32>,
+    offset: i32,
+    margin: f32,
+    factor: f32,
+    no_limits: bool,
+) -> Option<(i32, i32)> {
+    const AXIS_PULL_BEFORE: i32 = 0x2;
+    const AXIS_PULL_AFTER: i32 = 0x4;
+    const AXIS_SPECIFIED: i32 = 0x1;
+    const LIMIT: i32 = 16384;
+    if attr < WRAP_CONTENT || !margin.is_finite() {
+        return None;
+    }
+    let fill = bits & AXIS_SPECIFIED != 0
+        && bits & AXIS_PULL_BEFORE != 0
+        && bits & AXIS_PULL_AFTER != 0;
+    let requested = measured.unwrap_or(if attr < 0 { parent } else { attr });
+    let mut size = if attr == MATCH_PARENT || fill {
+        parent
+    } else {
+        (requested as f32 * factor + 0.5) as i32
+    };
+    if !no_limits {
+        size = size.min(parent);
+    }
+    let shift = offset as f32 * factor + margin * parent as f32;
+    if size <= 0 || size > LIMIT || !shift.is_finite() {
+        return None;
+    }
+    let shift = shift as i32;
+    let mut start = if bits & AXIS_SPECIFIED == 0 {
+        (parent - size) / 2 + shift
+    } else if fill {
+        shift
+    } else if bits & AXIS_PULL_BEFORE != 0 {
+        shift
+    } else if bits & AXIS_PULL_AFTER != 0 {
+        parent - size - shift
+    } else {
+        (parent - size) / 2 + shift
+    };
+    if !no_limits {
+        start = start.clamp(0, (parent - size).max(0));
+    }
+    let end = start.checked_add(size)?;
+    ((-LIMIT..=LIMIT).contains(&start) && (-LIMIT..=LIMIT).contains(&end)).then_some((start, end))
+}
+
+/// r1 `WindowLayout.computeFrames` for a floating/dialog-themed Activity
+/// (`TYPE_BASE_APPLICATION`) within its parent/task frame.
+pub(super) fn activity_geometry(
+    attrs: &LayoutParams,
+    display: DisplayConfiguration,
+    factor: f32,
+    parent: Option<Rect>,
+    measured: Option<[i32; 2]>,
+) -> Option<Geometry> {
+    if !supported_activity(attrs) || scene::compat_factor(1. / factor) != Some(factor) {
+        return None;
+    }
+    let inverse = 1. / factor;
+    let full = scene::app_extent(display, inverse)?;
+    let parent = parent.unwrap_or_else(|| super::whole(full));
+    if parent.left != 0
+        || parent.top != 0
+        || !(1..=full[0]).contains(&parent.right)
+        || !(1..=full[1]).contains(&parent.bottom)
+    {
+        return None;
+    }
+    let mut physical = scaled(parent, factor);
+    physical.right = physical.right.min(display.width as i32);
+    physical.bottom = physical.bottom.min(display.height as i32);
+    let round_trip = scaled(physical, inverse);
+    let width = physical.right - i32::from(round_trip.right > parent.right);
+    let height = physical.bottom - i32::from(round_trip.bottom > parent.bottom);
+    let no_limits = attrs.flags & FLAG_LAYOUT_NO_LIMITS != 0;
+    let h_bits = attrs.gravity & 0x07;
+    let v_bits = (attrs.gravity >> 4) & 0x07;
+    let (left, right) = gravity_axis(
+        h_bits,
+        width,
+        attrs.width,
+        measured.map(|m| m[0]),
+        attrs.x,
+        attrs.horizontal_margin,
+        factor,
+        no_limits,
+    )?;
+    let (top, bottom) = gravity_axis(
+        v_bits,
+        height,
+        attrs.height,
+        measured.map(|m| m[1]),
+        attrs.y,
+        attrs.vertical_margin,
+        factor,
+        no_limits,
+    )?;
+    let frame = Rect {
+        left,
+        top,
+        right,
+        bottom,
+    };
+    let client_frame = scaled(frame, inverse);
+    let pad = attrs.surface_insets;
+    if [pad.left, pad.top, pad.right, pad.bottom]
+        .iter()
+        .any(|&v| v < 0)
+    {
+        return None;
+    }
+    let origin = scaled(pad, factor);
+    let cw = client_frame.right - client_frame.left;
+    let ch = client_frame.bottom - client_frame.top;
+    let buffer_size = [
+        cw.max(1).checked_add(pad.left)?.checked_add(pad.right)?,
+        ch.max(1).checked_add(pad.top)?.checked_add(pad.bottom)?,
+    ];
+    let dim = if attrs.flags & FLAG_DIM_BEHIND != 0 {
+        attrs.dim_amount
+    } else {
+        0.
+    };
+    Some(Geometry {
+        frame,
+        client_frame,
+        surface_origin: [left - origin.left, top - origin.top],
+        buffer_size,
+        dim,
+        overlay: None,
+    })
+}
+
 /// Only modal, focusable application windows with a premultiplied surface.
 /// The host does not implement secure display, outside-event watching,
 /// blur or input policy overrides for this channel.

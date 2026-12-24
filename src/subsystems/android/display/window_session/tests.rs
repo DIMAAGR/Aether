@@ -2136,3 +2136,304 @@ fn a_covered_activity_replaces_its_window_and_shows_it_when_it_returns() {
     b.sessions.revoke_all(&mut b.windows);
     assert_eq!(app.forgotten.borrow().len(), watched);
 }
+
+fn floating_activity_request(
+    id: &str,
+    token: u32,
+    client: u32,
+    size: [i32; 2],
+    at: [i32; 2],
+    gravity: i32,
+    flags: i32,
+    dim: f32,
+    requested: [i32; 2],
+) -> (Vec<u8>, Vec<u64>) {
+    let (mut bytes, offsets) = translate(line(id, "request"), Some(token), |_| client);
+    let client_at = offsets[0] as usize + 8;
+    bytes[client_at..client_at + 4].copy_from_slice(&client.to_le_bytes());
+    let mut r = Reader::with_objects(&bytes, &offsets);
+    r.interface(SESSION).unwrap();
+    assert_eq!(r.handle().unwrap(), client);
+    assert_eq!(r.i32().unwrap(), 1);
+    let pos = r.position() as usize;
+    for (delta, value) in [
+        (0, size[0]),
+        (4, size[1]),
+        (8, at[0]),
+        (12, at[1]),
+        (16, TYPE_BASE_APPLICATION),
+        (20, flags),
+        (36, gravity),
+        (48, TRANSLUCENT),
+        (56, 1f32.to_bits() as i32),
+        (60, dim.to_bits() as i32),
+    ] {
+        bytes[pos + delta..pos + delta + 4].copy_from_slice(&value.to_le_bytes());
+    }
+    if id == "61" {
+        let req = bytes.len() - 24;
+        bytes[req..req + 4].copy_from_slice(&requested[0].to_le_bytes());
+        bytes[req + 4..req + 8].copy_from_slice(&requested[1].to_le_bytes());
+    }
+    (bytes, offsets)
+}
+
+#[test]
+fn dialog_activity_geometry_follows_android_gravity_and_bounds() {
+    let mut attrs = centered_dialog();
+    attrs.kind = TYPE_BASE_APPLICATION;
+    attrs.surface_insets = Rect::default();
+    let screen = DisplayConfiguration::new(1080, 2400, 420).unwrap();
+
+    // CENTER + WRAP_CONTENT
+    let g = dialog::activity_geometry(&attrs, screen, 1., None, Some([800, 500])).unwrap();
+    assert_eq!(
+        g.frame,
+        Rect {
+            left: 140,
+            top: 950,
+            right: 940,
+            bottom: 1450
+        }
+    );
+    assert_eq!(g.buffer_size, [800, 500]);
+    assert_eq!(g.dim, 0.375);
+
+    // NO_GRAVITY centers identically to Gravity.CENTER.
+    attrs.gravity = 0;
+    let no_gravity = dialog::activity_geometry(&attrs, screen, 1., None, Some([800, 500])).unwrap();
+    assert_eq!(no_gravity.frame, g.frame);
+
+    // BOTTOM | CENTER_HORIZONTAL with vertical offset.
+    attrs.gravity = 0x51;
+    attrs.y = 40;
+    attrs.flags = 0;
+    let bottom = dialog::activity_geometry(&attrs, screen, 1., None, Some([600, 300])).unwrap();
+    assert_eq!(
+        bottom.frame,
+        Rect {
+            left: 240,
+            top: 2060,
+            right: 840,
+            bottom: 2360
+        }
+    );
+    assert_eq!(bottom.dim, 0.);
+
+    // START | TOP with RELATIVE_LAYOUT_DIRECTION maps to LEFT | TOP in LTR.
+    attrs.gravity = 0x0080_0033;
+    attrs.x = 24;
+    attrs.y = 32;
+    let start_top = dialog::activity_geometry(&attrs, screen, 1., None, Some([400, 200])).unwrap();
+    assert_eq!(
+        start_top.frame,
+        Rect {
+            left: 24,
+            top: 32,
+            right: 424,
+            bottom: 232
+        }
+    );
+
+    // Clamps oversized measured dialog to parent when FLAG_LAYOUT_NO_LIMITS is absent.
+    attrs.gravity = 0x11;
+    attrs.x = 0;
+    attrs.y = 0;
+    let clamped = dialog::activity_geometry(&attrs, screen, 1., None, Some([1500, 3000])).unwrap();
+    assert_eq!(clamped.frame, whole([1080, 2400]));
+
+    // Compat scale 0.75 keeps physical frame and client frame distinct.
+    let scaled_geom =
+        dialog::activity_geometry(&attrs, screen, 0.75, None, Some([800, 400])).unwrap();
+    assert_eq!(
+        scaled_geom.frame,
+        Rect {
+            left: 240,
+            top: 1050,
+            right: 840,
+            bottom: 1350
+        }
+    );
+    assert_eq!(
+        scaled_geom.client_frame,
+        Rect {
+            left: 320,
+            top: 1400,
+            right: 1120,
+            bottom: 1800
+        }
+    );
+
+    // Negative controls.
+    assert!(dialog::activity_geometry(&attrs, screen, 1., None, Some([0, 200])).is_none());
+    attrs.flags = 0x4000; // FLAG_SCALED
+    assert!(dialog::activity_geometry(&attrs, screen, 1., None, Some([400, 200])).is_none());
+    attrs.flags = 2;
+    attrs.dim_amount = 1.5;
+    assert!(dialog::activity_geometry(&attrs, screen, 1., None, Some([400, 200])).is_none());
+    attrs.dim_amount = 0.5;
+    attrs.alpha = 0.5;
+    assert!(dialog::activity_geometry(&attrs, screen, 1., None, Some([400, 200])).is_none());
+    attrs.alpha = 1.;
+    attrs.horizontal_margin = f32::NAN;
+    assert!(dialog::activity_geometry(&attrs, screen, 1., None, Some([400, 200])).is_none());
+
+    // Plain top-left resize is NOT a dialog Activity.
+    attrs.horizontal_margin = 0.;
+    attrs.gravity = 0x33;
+    attrs.width = 900;
+    attrs.height = 1200;
+    attrs.flags = 0;
+    assert!(!dialog::is_dialog_activity(&attrs));
+    // WRAP_CONTENT or CENTER or FLAG_DIM_BEHIND IS a dialog Activity.
+    attrs.width = -2;
+    assert!(dialog::is_dialog_activity(&attrs));
+    attrs.width = 900;
+    attrs.gravity = 0x11;
+    assert!(dialog::is_dialog_activity(&attrs));
+}
+
+#[test]
+fn standalone_dialog_activity_centers_and_resizes_without_changing_activity_config() {
+    let app = Recorder::default();
+    let mut b = Bench::new(&app);
+    b.sessions.processes.clear();
+    let mut process = counter();
+    process.activity_token = Binder::Handle(17);
+    process.factor = 1.;
+    b.sessions.admit(process).unwrap();
+
+    let add = floating_activity_request("54", 17, WINDOW, [-2, -2], [0, 0], 0x11, 2, 0.5, [0, 0]);
+    let added = b.call(ADD_TO_DISPLAY_AS_USER, &add);
+    assert_eq!(exception(&added), 0);
+    let _channel = added.parcel.file.clone();
+
+    let first =
+        floating_activity_request("61", 17, WINDOW, [-2, -2], [0, 0], 0x11, 2, 0.5, [700, 400]);
+    let reply = b.call(RELAYOUT, &first);
+    assert_eq!(exception(&reply), 0);
+    let mut r = Reader::with_objects(&reply.parcel.bytes, &reply.parcel.offsets);
+    let words: Vec<i32> = (0..7).map(|_| r.i32().unwrap()).collect();
+    assert_eq!(words, [0, 3, 1, 190, 1000, 890, 1400]);
+    let drawn = b.call(
+        FINISH_DRAWING,
+        &translate(line("64", "request"), Some(17), |_| WINDOW),
+    );
+    assert_eq!(drawn.drawn, Some(PID));
+    let layer = b.sessions.windows[0].app.surface;
+    assert!(b.sessions.windows[0].floating);
+    // Must NOT tell ActivityAuthority that the Activity display shrank to the dialog size.
+    assert_eq!(b.sessions.sized(layer, [700, 400]), None);
+
+    // Content change re-centers and updates the window extent.
+    let second =
+        floating_activity_request("61", 17, WINDOW, [-2, -2], [0, 0], 0x11, 2, 0.5, [900, 600]);
+    let reply = b.call(RELAYOUT, &second);
+    assert_eq!(exception(&reply), 0);
+    let mut r = Reader::with_objects(&reply.parcel.bytes, &reply.parcel.offsets);
+    let words: Vec<i32> = (0..7).map(|_| r.i32().unwrap()).collect();
+    assert_eq!(&words[3..7], &[90, 900, 990, 1500]);
+    assert_eq!(b.sessions.windows[0].layout.unwrap().extent, [900, 600]);
+}
+
+#[test]
+fn dialog_activity_preserves_underlying_activity_focus_and_return() {
+    let app = Recorder::default();
+    let mut b = Bench::new(&app);
+    b.sessions.processes.clear();
+    let mut process = counter();
+    process.activity_token = Binder::Handle(17);
+    process.factor = 1.;
+    b.sessions.admit(process).unwrap();
+
+    let msg = |id, token, client| translate(line(id, "request"), Some(token), |_| client);
+    let remove = |client| {
+        let mut request = Writer::default();
+        let mut objects = Vec::new();
+        request.interface("android.view.IWindowSession");
+        request.handle(&mut objects, client);
+        (request.bytes, objects)
+    };
+    let switch = |b: &mut Bench<'_>, from, to, back| {
+        b.sessions.switch_activity(
+            from,
+            to,
+            back,
+            &mut Compositor {
+                presented_base: b.windows.scene().latched,
+                windows: &mut b.windows,
+                display: display(),
+                next_node: &mut b.next_node,
+            },
+        )
+    };
+
+    // Open base Activity A (token 17).
+    let added_a = b.call(ADD_TO_DISPLAY_AS_USER, &msg("54", 17, WINDOW));
+    assert_eq!(exception(&added_a), 0);
+    let _channel_a = added_a.parcel.file.clone();
+    assert_eq!(exception(&b.call(RELAYOUT, &msg("61", 17, WINDOW))), 0);
+    assert_eq!(b.call(FINISH_DRAWING, &msg("64", 17, WINDOW)).drawn, Some(PID));
+    let base_layer = b.sessions.windows[0].app.surface;
+    b.windows.latch(base_layer, display()).unwrap();
+    b.presented = true;
+
+    // Launch dialog-themed Activity B (token 18) on top of A.
+    switch(&mut b, 17, 18, false).unwrap();
+    let add_b =
+        floating_activity_request("54", 18, WINDOW + 1, [-2, -2], [0, 0], 0x11, 2, 0.5, [0, 0]);
+    let added_b = b.call(ADD_TO_DISPLAY_AS_USER, &add_b);
+    assert_eq!(exception(&added_b), 0);
+    let _channel_b = added_b.parcel.file.clone();
+
+    // Base A must be visible again underneath B!
+    let base_win = b
+        .windows
+        .scene()
+        .windows
+        .iter()
+        .find(|w| w.layer == base_layer)
+        .unwrap();
+    assert!(!base_win.hidden);
+
+    let relayout_b = floating_activity_request(
+        "61",
+        18,
+        WINDOW + 1,
+        [-2, -2],
+        [0, 0],
+        0x11,
+        2,
+        0.5,
+        [800, 500],
+    );
+    let reply = b.call(RELAYOUT, &relayout_b);
+    assert_eq!(exception(&reply), 0);
+    let mut r = Reader::with_objects(&reply.parcel.bytes, &reply.parcel.offsets);
+    let words: Vec<i32> = (0..7).map(|_| r.i32().unwrap()).collect();
+    assert_eq!(&words[3..7], &[140, 950, 940, 1450]);
+
+    let drawn_b = b.call(FINISH_DRAWING, &msg("64", 18, WINDOW + 1));
+    assert_eq!(drawn_b.drawn, None);
+
+    let scene = b.windows.scene();
+    let base_win = scene.windows.iter().find(|w| w.layer == base_layer).unwrap();
+    let (top, dialog) = scene.dialog(base_win).unwrap();
+    assert_eq!(dialog.base, base_layer);
+    assert_eq!(dialog.frame_origin, [140, 950]);
+    assert_eq!(dialog.dim, 0.5);
+    assert!(b.windows.permits_input(top));
+    assert!(!b.windows.permits_input(base_win));
+
+    // Close dialog Activity B and return to A.
+    assert_eq!(exception(&b.call(REMOVE, &remove(WINDOW + 1))), 0);
+    switch(&mut b, 18, 17, true).unwrap();
+    assert!(b.sessions.windows[0].returning);
+    assert_eq!(exception(&b.call(RELAYOUT, &msg("61", 17, WINDOW))), 0);
+    assert_eq!(b.call(FINISH_DRAWING, &msg("64", 17, WINDOW)).drawn, Some(PID));
+    let returned = b.sessions.windows[0].app.surface;
+    b.windows.latch(returned, display()).unwrap();
+    let scene = b.windows.scene();
+    let base_win = scene.windows.iter().find(|w| w.layer == returned).unwrap();
+    assert!(b.windows.permits_input(base_win));
+}

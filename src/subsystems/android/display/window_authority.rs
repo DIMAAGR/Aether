@@ -395,6 +395,25 @@ impl WindowAuthority<'_> {
         Ok(())
     }
 
+    pub(super) fn show_base(
+        &mut self,
+        window: AppWindow,
+        display: DisplayConfiguration,
+    ) -> std::io::Result<()> {
+        if self.revoked {
+            return Err(std::io::ErrorKind::PermissionDenied.into());
+        }
+        let visible = scene::Update {
+            hidden: Some(false),
+            ..Default::default()
+        };
+        self.scene
+            .apply(AUTHORITY, vec![(window.container, visible)], display)
+            .map_err(|_| std::io::ErrorKind::InvalidData)?;
+        self.focus.reconcile(&self.scene.windows);
+        Ok(())
+    }
+
     pub(super) fn hide_base(
         &mut self,
         from: AppWindow,
