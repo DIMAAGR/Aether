@@ -405,7 +405,7 @@ Direção aprovada no [ADR 017](../docs/decisions/decisoes.md#adr-017--cinco-pil
 | AET-184 | [Instalador público do Aether para macOS](184-instalador-publico.md) | Em andamento · trilha das interfaces. DMG e PKG sem assinatura abrem e reabrem apps fora do checkout neste Mac. Faltam outro Mac, a licença por insumo e a publicação | AET-182 |
 | AET-185 | [Notificações dos apps Android no macOS](185-notificacoes-macos.md) | Concluída. Em 23/12/2026, por decisão do mantenedor. A recusa do macOS no Settings com o launcher atualizado não foi conferida | AET-182, AET-079 |
 | AET-186 | [Separar os insumos essenciais dos resultados de teste](186-pasta-essentials.md) | Concluída. Em 23/12/2026 | AET-149, AET-163 |
-| AET-187 | [Compatibilidade com o ecossistema Google](187-ecossistema-google.md) | Em andamento · 0.21.0+136 | AET-182 |
+| AET-187 | [Compatibilidade com o ecossistema Google](187-ecossistema-google.md) | Em andamento · 0.21.1+137 | AET-182 |
 | AET-188 | [Armazenamento compartilhado](188-armazenamento-compartilhado.md) | Concluída. Em 23/12/2026 | AET-172, AET-182 |
 | AET-189 | [Descritores que passam para o processo errado](189-descritores-herdados.md) | Concluída | AET-149 |
 | AET-190 | [Serviços do sistema que apps comuns pedem](190-servicos-pedidos-por-apps.md) | Concluída | AET-172 |

@@ -232,6 +232,9 @@ pub(crate) struct PackageAuthority {
     pub(crate) requested: Vec<(String, i32)>,
     /// Whether the user allowed this app to request package installs.
     pub(crate) can_install_packages: bool,
+    /// ADR 104 opt-in: strictly off by default; only affects read-only
+    /// signature queries for verified official microG.
+    pub(crate) microg_compat_enabled: bool,
     pub(crate) features: FeatureTable,
     /// The fixed product resolves the SDK service and property names together.
     pub(crate) system: fn() -> Option<SystemPackages>,
@@ -1334,6 +1337,7 @@ mod tests {
             single_app_image: false,
             requested: Vec::new(),
             can_install_packages: false,
+            microg_compat_enabled: false,
             others: Vec::new(),
             packages: vec![Installed {
                 manifest,

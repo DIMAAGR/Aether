@@ -192,7 +192,19 @@ impl PackageAuthority {
                         let own = certificate(package)?;
                         match kind {
                             0 => own == wanted,
-                            1 => sha256_hex(&own) == hex(wanted),
+                            1 => {
+                                let real_hex = sha256_hex(&own);
+                                let wanted_hex = hex(wanted);
+                                real_hex == wanted_hex
+                                    || (self.microg_compat_enabled
+                                        && super::super::microg::may_report_google_signature(
+                                            true,
+                                            &package.manifest.package,
+                                            &real_hex,
+                                        )
+                                        && wanted_hex
+                                            == super::super::microg::GOOGLE_SIGNER_SHA256)
+                            }
                             _ => false,
                         }
                     }
@@ -289,6 +301,41 @@ mod tests {
     fn word(reply: &[u8]) -> (i32, i32) {
         let word = |at: usize| i32::from_le_bytes(reply[at..at + 4].try_into().unwrap());
         (word(0), word(4))
+    }
+
+    #[test]
+    fn microg_compat_never_spoofs_unverified_packages_or_check_signatures() {
+        use super::super::super::microg;
+        let mut authority = authority();
+        authority.microg_compat_enabled = true;
+        let google_digest: Vec<u8> = (microg::GOOGLE_SIGNER_SHA256.as_bytes().chunks(2))
+            .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
+            .collect();
+        let has_google = |auth: &mut PackageAuthority, name: &str| {
+            word(&ask(auth, HAS_SIGNING_CERTIFICATE, |w| {
+                w.string(name).i32(google_digest.len() as i32);
+                w.bytes.extend_from_slice(&google_digest);
+                w.bytes.resize(w.bytes.len().next_multiple_of(4), 0);
+                w.i32(1);
+            }))
+        };
+        assert_eq!(has_google(&mut authority, NAME), (0, 0));
+
+        // Even a package claiming com.google.android.gms with a non-microG cert is refused.
+        let mut fake_gms = captured_packages().packages.remove(0);
+        fake_gms.manifest.package = microg::GMS_PACKAGE.into();
+        fake_gms.state.app_id = OTHER as i32 + 1;
+        fake_gms.signing = signed(b"not-official-microg");
+        authority.admit(Other {
+            installed: fake_gms,
+            requested: Vec::new(),
+        });
+        assert_eq!(has_google(&mut authority, microg::GMS_PACKAGE), (0, 0));
+        // CHECK_SIGNATURES always compares real certificates.
+        let sig = word(&ask(&mut authority, CHECK_SIGNATURES, |w| {
+            w.string(NAME).string(microg::GMS_PACKAGE).i32(0);
+        }));
+        assert_eq!(sig, (0, NO_MATCH));
     }
 
     #[test]

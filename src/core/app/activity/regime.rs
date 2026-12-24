@@ -390,6 +390,8 @@ pub(super) fn quickcore(
             packages: vec![installed],
             requested: Vec::new(),
             can_install_packages: false,
+        microg_compat_enabled: std::env::home_dir()
+            .is_some_and(|home| package::microg::load_enabled(&home)),
             others: Vec::new(),
             features: package::authority::FeatureTable::new(Box::new(move || {
                 system_profile::features(rules, low_ram)
