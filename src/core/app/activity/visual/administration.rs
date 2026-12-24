@@ -22,6 +22,8 @@ pub struct InstalledApp {
     pub package: String,
     pub state: Installation,
     pub open: bool,
+    /// It runs without a window, only for other apps that use it.
+    pub serving: bool,
     /// None when the manifest cannot be read, and on its first version.
     pub details: Option<crate::environment::Details>,
     pub sha256: Option<String>,
@@ -108,9 +110,13 @@ fn describe(parent: &File, name: &str) -> io::Result<InstalledApp> {
         }
         Err(e) => return Err(e),
     };
-    let mut open = match files::open_directory(&dir, b"runtime") {
-        Err(e) if e.kind() == ErrorKind::NotFound => false,
-        other => session_control::listening(&other?)?,
+    let (mut open, serving) = match files::open_directory(&dir, b"runtime") {
+        Err(e) if e.kind() == ErrorKind::NotFound => (false, false),
+        other => {
+            let runtime = other?;
+            let serving = session_control::serving(&runtime)?;
+            (session_control::listening(&runtime)?, serving)
+        }
     };
     // Without data of its own, the container opens the volume from before it,
     // as `installed` decides.
@@ -123,6 +129,7 @@ fn describe(parent: &File, name: &str) -> io::Result<InstalledApp> {
         package: name.to_owned(),
         state,
         open,
+        serving,
         sha256: manifest.as_ref().map(|m| m.sha256.clone()),
         details: manifest.and_then(|m| m.details),
         path: PathBuf::from(std::ffi::OsString::from_vec(files::path_of(&dir)?)),
@@ -158,7 +165,7 @@ pub fn installed_apps() -> io::Result<Vec<InstalledApp>> {
     Ok(apps)
 }
 
-fn checked(name: &str) -> io::Result<&str> {
+pub(super) fn checked(name: &str) -> io::Result<&str> {
     if !crate::android::admission::package_name(name) || name.len() > 230 {
         return Err(io::Error::new(
             ErrorKind::InvalidInput,
@@ -182,7 +189,8 @@ fn missing(error: io::Error, name: &str) -> io::Error {
 pub fn reset_app(name: &str) -> io::Result<()> {
     let home = container::home()?;
     let parent = root(&home, false).map_err(|e| missing(e, name))?;
-    reset(&parent, checked(name)?, |_| Ok(()))?;
+    super::end_background(&container::path_of(checked(name)?)?.join("runtime"))?;
+    reset(&parent, name, |_| Ok(()))?;
     container::forget_storage(&home, name)
 }
 

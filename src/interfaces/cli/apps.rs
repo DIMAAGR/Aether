@@ -191,7 +191,7 @@ fn installation(app: &InstalledApp) -> String {
         .map(|d| d.signers.iter().map(|s| quoted(s)).collect())
         .unwrap_or_default();
     format!(
-        r#"{{"schema":"1.0","package":{},"state":{},"open":{},"version_code":{},"version_name":{},"sha256":{},"signers":[{}],"path":{},"app":{},"data":{},"installed_at":{},"opened_at":{},"launcher":{}}}"#,
+        r#"{{"schema":"1.0","package":{},"state":{},"open":{},"serving":{},"version_code":{},"version_name":{},"sha256":{},"signers":[{}],"path":{},"app":{},"data":{},"installed_at":{},"opened_at":{},"launcher":{}}}"#,
         quoted(&app.package),
         quoted(match app.state {
             Installation::Installed => "ready",
@@ -199,6 +199,7 @@ fn installation(app: &InstalledApp) -> String {
             Installation::Incomplete | Installation::Absent => "incomplete",
         }),
         app.open,
+        app.serving,
         number(details.map(|d| d.version_code.to_string())),
         text(details.and_then(|d| d.version_name.as_deref())),
         text(app.sha256.as_deref()),
@@ -240,9 +241,10 @@ pub(super) fn installed(args: &[String]) -> i32 {
                 .escape_debug(),
             size(app.app.bytes),
             size(app.data.bytes),
-            match (app.state, app.open) {
-                (Installation::Incomplete, _) => "  instalação incompleta",
-                (_, true) => "  aberto",
+            match (app.state, app.open, app.serving) {
+                (Installation::Incomplete, ..) => "  instalação incompleta",
+                (_, true, _) => "  aberto",
+                (_, _, true) => "  em uso por outro app",
                 _ => "",
             }
         );

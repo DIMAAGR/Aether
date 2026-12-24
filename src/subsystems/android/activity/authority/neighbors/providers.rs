@@ -36,11 +36,13 @@ pub(super) struct Wanted {
     id: u32,
     authority: String,
     info: ProviderInfo,
-    provider: Option<u32>,
+    pub(super) provider: Option<u32>,
     /// The threads that wait for it.
     waiting: Vec<u32>,
     stable: i32,
     unstable: i32,
+    /// The other app ended before it answered, and was brought back.
+    again: bool,
 }
 
 /// A provider of this app that another app uses, by the session that asked.
@@ -59,7 +61,7 @@ struct Grant {
 
 #[derive(Default)]
 pub(super) struct Providers {
-    issued: u32,
+    pub(super) issued: u32,
     pub(super) leases: Vec<Lease>,
     grants: Vec<Grant>,
     /// What other apps asked before this one was ready.
@@ -165,6 +167,7 @@ impl<A: App> ActivityAuthority<'_, A> {
             waiting: vec![thread],
             stable: 0,
             unstable: 0,
+            again: false,
         };
         wanted.count(stable, 1);
         reply.i32(1);
@@ -280,10 +283,19 @@ impl<A: App> ActivityAuthority<'_, A> {
                     self.leave_provider(at, index);
                 }
             }
-            // Its death arrives by the bridge as well.
+            // r1 looks whether it is so. Here the next use asks for it anew,
+            // which is the same when the app was wrong. The notice of the
+            // death may still be on its way.
             UNSTABLE_DIED => {
-                self.link(request)?;
+                let link = self.link(request)?;
                 finish(request)?;
+                if let Some((at, index)) = link {
+                    let wanted = &mut self.neighbors.known[at].wanted[index];
+                    if wanted.provider.is_some() {
+                        (wanted.stable, wanted.unstable) = (0, 0);
+                        self.leave_provider(at, index);
+                    }
+                }
             }
             CHECK_URI => {
                 let uri = nullable_uri(request)?;
@@ -359,13 +371,28 @@ impl<A: App> ActivityAuthority<'_, A> {
     }
 
     /// The other app is gone and its providers with it. The app that uses
-    /// one learns by its binder, and asks again when it needs it.
-    pub(super) fn lose_providers(&mut self, at: usize) {
+    /// one learns by its binder, and asks again when it needs it. One that
+    /// was not answered yet waits once more, as r1 starts again a process that
+    /// died while its providers were launching.
+    pub(super) fn lose_providers(&mut self, at: usize, comes_back: bool) {
         for mut wanted in std::mem::take(&mut self.neighbors.known[at].wanted) {
+            if comes_back && wanted.provider.is_none() && !wanted.again {
+                wanted.again = true;
+                self.neighbors.known[at].wanted.push(wanted);
+                continue;
+            }
             self.published(&mut wanted);
             if let Some(provider) = wanted.provider {
                 self.services.release(self.app, provider);
             }
+        }
+    }
+
+    /// A provider died, and the end of its app is still on its way. Whoever
+    /// watches the binder lets go of it.
+    pub(super) fn provider_died(&mut self, handle: u32) {
+        for neighbor in &mut self.neighbors.known {
+            (neighbor.wanted).retain(|wanted| wanted.provider != Some(handle));
         }
     }
 

@@ -6,6 +6,7 @@
 //! without waiting. Neither session ever waits for the other one, so two apps
 //! that bind each other at the same time cannot stop both.
 use super::{services::put_intent, *};
+use crate::android::package::authority::{Other, Subject};
 
 mod changes;
 mod identity;
@@ -55,6 +56,8 @@ pub(crate) trait Others: Send {
         authority: &str,
         holds: &dyn Fn(&str) -> bool,
     ) -> io::Result<Option<OtherProvider>>;
+    /// What this app may read of another one that it sees.
+    fn installed(&mut self, package: &str) -> io::Result<Option<Other>>;
     /// The app that has this UID in this session.
     fn package(&self, uid: u32) -> Option<String>;
     /// Start bringing the other app in. It says `ARRIVED` when it is here.
@@ -233,10 +236,11 @@ impl<A: App> ActivityAuthority<'_, A> {
     /// back as Android restarts the process of a bound service.
     fn lost(&mut self, at: usize) {
         let neighbor = &mut self.neighbors.known[at];
-        neighbor.root = None;
+        let was_here = neighbor.root.take().is_some();
         neighbor.asked = false;
         neighbor.due = None;
-        self.lose_providers(at);
+        let comes_back = was_here && neighbor.tries < MAX_RETRIES;
+        self.lose_providers(at, comes_back);
         if self.leave_neighbor(at) {
             return;
         }
@@ -449,6 +453,7 @@ impl<A: App> ActivityAuthority<'_, A> {
             self.lost(at);
             return;
         }
+        self.provider_died(handle);
         self.forget_early(handle, true);
         (self.neighbors.visitors).retain(|(_, visitor)| *visitor != handle);
         let providers = &mut self.neighbors.providers;

@@ -37,6 +37,9 @@ public class OpenService extends Service {
                     throws RemoteException {
                 switch (code) {
                     case WHO:
+                        // Who calls is seen since then, without <queries>.
+                        String[] names = getPackageManager().getPackagesForUid(Binder.getCallingUid());
+                        tell("called by " + (names == null ? null : String.join(",", names)));
                         reply.writeInt(Process.myPid());
                         reply.writeInt(Process.myUid());
                         reply.writeInt(Binder.getCallingUid());

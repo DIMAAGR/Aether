@@ -59,6 +59,32 @@ impl<A: App> ActivityAuthority<'_, A> {
         Some(Parcel::new(reply.bytes, Vec::new()))
     }
 
+    /// Bring the other apps that a question names to who answers it. One that
+    /// this app does not see stays unknown, and is answered as absent.
+    pub(in super::super) fn find_packages(&mut self, call: &Call<'_>) {
+        let start = &mut self.start;
+        let (Some(packages), Some(others)) = (&mut start.packages, &mut start.others) else {
+            return;
+        };
+        for subject in packages.unknown(call) {
+            let found = match subject {
+                Subject::Name(name) => Ok(Some(name)),
+                Subject::Uid(uid) => Ok(others.package(uid)),
+                Subject::Authority(authority) => (others.provider(&authority, &|_| false))
+                    .map(|found| found.map(|found| found.package)),
+            };
+            let other = found.and_then(|name| match name {
+                Some(name) => others.installed(&name),
+                None => Ok(None),
+            });
+            match other {
+                Ok(Some(other)) => packages.admit(other),
+                Ok(None) => {}
+                Err(error) => eprintln!("package-authority: another app: {error}"),
+            }
+        }
+    }
+
     /// `AppOpsService.checkPackage` for the app that called this one. Any
     /// other question goes to the service of the session.
     fn package_of_another(&self, call: &Call<'_>) -> Option<()> {

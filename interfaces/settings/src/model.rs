@@ -287,6 +287,8 @@ pub struct Usage {
 pub struct Installation {
     pub complete: bool,
     pub open: bool,
+    /// It runs without a window, only for other apps that use it.
+    pub serving: bool,
     pub app: Usage,
     pub data: Usage,
     /// Seconds since 1970.

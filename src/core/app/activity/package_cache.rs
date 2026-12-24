@@ -680,6 +680,24 @@ pub(super) fn installed_state(
     read_installed_state(volume, owner, app.into())
 }
 
+/// Of an app that is not the one of this session, whose APK was verified.
+pub(super) fn state_of_another(
+    volume: &File,
+    owner: [u8; 16],
+    package: &str,
+    version: i64,
+    target: i32,
+) -> io::Result<settings::LaunchState> {
+    let store = verified_store(volume, owner)?;
+    settings::package_state(
+        &store.read(PACKAGES)?,
+        &store.read(RESTRICTIONS)?,
+        package,
+        version,
+        u16::try_from(target).map_err(|_| io::ErrorKind::InvalidData)?,
+    )
+}
+
 fn read_installed_state(
     volume: &File,
     owner: [u8; 16],

@@ -260,6 +260,11 @@ pub(crate) fn listening(directory: &File) -> io::Result<bool> {
     Ok(connect(directory, NAME)?.is_some())
 }
 
+/// Whether a session without a window has this directory open.
+pub(crate) fn serving(directory: &File) -> io::Result<bool> {
+    Ok(connect(directory, BACKGROUND)?.is_some())
+}
+
 fn connect(directory: &File, name: &CStr) -> io::Result<Option<File>> {
     match private_files::open(directory, name.to_bytes(), false, true, false) {
         Err(e) if e.kind() == io::ErrorKind::NotFound || e.raw_os_error() == Some(libc::ENXIO) => {

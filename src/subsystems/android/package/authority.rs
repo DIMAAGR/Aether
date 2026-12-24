@@ -30,6 +30,9 @@ use crate::subsystems::android::binder::{
 };
 use std::io;
 
+mod others;
+pub(crate) use others::{Other, Subject};
+
 pub(crate) const DESCRIPTOR: &str = "android.content.pm.IPackageManager";
 const IS_PACKAGE_AVAILABLE: u32 = 2;
 const GET_PACKAGE_INFO: u32 = 3;
@@ -190,6 +193,8 @@ pub(crate) struct PackageAuthority {
     pub(crate) low_ram: bool,
     pub(crate) single_app_image: bool,
     pub(crate) packages: Vec<Installed>,
+    /// The other installed apps that the caller sees and asked about.
+    pub(crate) others: Vec<Other>,
     /// The permissions the package asks for, kept by the owner of the state.
     pub(crate) requested: Vec<(String, i32)>,
     pub(crate) features: FeatureTable,
@@ -387,9 +392,14 @@ impl PackageAuthority {
         if user != 0 || resolved.is_some() || flags & !app_info::ANSWERED_FLAGS != 0 {
             return Err(unanswered("service query shape"));
         }
-        let package = (self.packages.iter())
+        let own = (self.packages.iter())
             .find(|p| p.state.app_id as u32 == call.uid)
             .ok_or_else(|| unanswered("no package of the caller"))?;
+        // An Intent that names no app is compared with the caller's own.
+        let package = (intent.component.as_ref().map(|(name, _)| name))
+            .or(intent.package.as_ref())
+            .and_then(|name| self.other(call.uid, name))
+            .map_or(own, |other| &other.installed);
         let manifest = &package.manifest;
         let own = |name: &String| *name == manifest.package;
         let explicit = intent.component.as_ref();
@@ -476,6 +486,7 @@ impl PackageAuthority {
         self.single_app_image
             && app.state.app_id as u32 == uid
             && name != app.manifest.package
+            && self.other(uid, name).is_none()
             && super::manifest::is_package_name(name)
             && !SYSTEM_PACKAGE_NAMES.contains(&name)
             && (self.system)().is_some()
@@ -517,8 +528,11 @@ impl PackageAuthority {
             };
             return Ok(reply.bytes);
         }
-        let package = self.own(call.uid, &name)?;
+        let package = self.seen(call.uid, &name)?;
         match call.code {
+            CAN_REQUEST_PACKAGE_INSTALLS if package.state.app_id as u32 != call.uid => {
+                return Err(Refusal::Exception(EX_SECURITY, "another package".into()));
+            }
             GET_PACKAGE_UID => reply.i32(package.state.app_id),
             GET_TARGET_SDK_VERSION => {
                 let sdk = app_info::target_sdk(&package.manifest);
@@ -575,7 +589,7 @@ impl PackageAuthority {
         if call.code == GET_PACKAGE_INFO && self.absent(call.uid, &name) {
             return Ok(parcel_info::package_reply(None));
         }
-        let package = self.own(call.uid, &name)?;
+        let package = self.seen(call.uid, &name)?;
         if call.code == GET_SERVICE_INFO {
             let name = class
                 .as_deref()
@@ -611,7 +625,7 @@ impl PackageAuthority {
                 &mut info,
                 &package.manifest,
                 package.signing.as_ref(),
-                &self.requested,
+                (self.other(call.uid, &name)).map_or(&self.requested, |other| &other.requested),
                 self.low_ram,
                 flags,
             )
@@ -658,9 +672,9 @@ impl PackageAuthority {
         Ok(reply.bytes)
     }
 
-    /// `resolveContentProvider`, for the providers of the caller's package.
-    /// Any other authority is answered as one that the caller does not see,
-    /// also when another installed app has it. A provider of the platform is
+    /// `resolveContentProvider`, for the providers of the caller's package
+    /// and of the apps it sees. Any other authority is answered as one that
+    /// the caller does not see. A provider of the platform is
     /// there, and is never answered as absent.
     fn own_provider(
         &self,
@@ -677,9 +691,18 @@ impl PackageAuthority {
             .find(|package| package.state.app_id as u32 == call.uid)
             .filter(|_| user == 0)
             .ok_or_else(|| unanswered(format!("provider query of uid {}", call.uid)))?;
-        let Some(class) =
-            app_info::provider_class(&package.manifest, &authority).map_err(refused)?
-        else {
+        let mut found = None;
+        for package in [package]
+            .into_iter()
+            .chain(self.others.iter().map(|o| &o.installed))
+        {
+            let class = app_info::provider_class(&package.manifest, &authority).map_err(refused)?;
+            found = class.map(|class| (package, class));
+            if found.is_some() {
+                break;
+            }
+        }
+        let Some((package, class)) = found else {
             let platform = !authority.contains('.')
                 || ["android.", "com.android."]
                     .iter()
@@ -687,7 +710,7 @@ impl PackageAuthority {
             if platform {
                 return Err(unanswered(format!("authority {authority}")));
             }
-            eprintln!("package-authority: provider {authority} not of this app, answered absent");
+            eprintln!("package-authority: provider {authority} not in sight, answered absent");
             reply.i32(0);
             return Ok(());
         };
@@ -1008,9 +1031,19 @@ impl PackageAuthority {
                 reply.i32(1).i32(0);
             }
             QUERY_INTENT_ACTIVITIES => self.own_activities(call, &mut request, &mut reply)?,
+            code if others::IDENTITY.contains(&code) => {
+                self.identity(call, &mut request, &mut reply)?;
+            }
             GET_PACKAGES_FOR_UID => {
                 let uid = request.i32().map_err(malformed)? as u32;
                 finish(&mut request)?;
+                let other = (self.others.iter())
+                    .find(|other| other.installed.state.app_id as u32 == uid)
+                    .filter(|_| call.uid >= FIRST_APPLICATION_UID);
+                if let Some(other) = other {
+                    reply.i32(1).string(&other.installed.manifest.package);
+                    return Ok(reply.bytes);
+                }
                 if uid != call.uid || uid < FIRST_APPLICATION_UID {
                     // Visibility of other UIDs needs the system packages.
                     return Err(unanswered(format!("packages of uid {uid}")));
@@ -1129,6 +1162,7 @@ impl Service for PackageAuthority {
         if node == NODE
             && (ANSWERED.contains(&code)
                 || NAMED.contains(&code)
+                || others::IDENTITY.contains(&code)
                 || matches!(code, PING | INTERFACE))
         {
             0
@@ -1221,6 +1255,7 @@ mod tests {
             low_ram: false,
             single_app_image: false,
             requested: Vec::new(),
+            others: Vec::new(),
             packages: vec![Installed {
                 manifest,
                 libraries: None,

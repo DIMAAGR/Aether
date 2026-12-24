@@ -2029,6 +2029,9 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                     node: NODE,
                     ..*call
                 };
+                if call.node == PACKAGE_NODE {
+                    self.find_packages(&local);
+                }
                 match (call.node, &mut self.start.packages, &mut self.display) {
                     (PACKAGE_NODE, Some(packages), _) => {
                         // A grant can change in the session.

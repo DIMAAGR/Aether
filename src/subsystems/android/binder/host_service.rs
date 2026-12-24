@@ -54,6 +54,8 @@ const SLOT: u32 = 0;
 // Also receives a synchronous reply during Service::answer while SLOT
 // still belongs to the outer call.
 const HELD_SLOT: u32 = 1;
+/// `android::FAILED_TRANSACTION`, for the client of a reply that failed.
+const FAILED_TRANSACTION: i32 = i32::MIN + 2;
 const INVALID_OPERATION: i32 = -38;
 
 /// Export a system-stable child Binder with the caller security context.
@@ -671,7 +673,17 @@ impl HostService {
                 &reply,
             ) && !ended(&error)
             {
-                return Err(error);
+                // As the driver, which fails the call and not the service.
+                if error.kind() != ErrorKind::InvalidInput {
+                    return Err(error);
+                }
+                eprintln!(
+                    "binder: refused reply node={} code={}: {error}",
+                    call.binder, call.code
+                );
+                let status = Parcel::new(FAILED_TRANSACTION.to_le_bytes().to_vec(), Vec::new());
+                self.domain()
+                    .submit_parcel(self.0.tid, true, 0, 0, super::STATUS_CODE, &status)?;
             }
         }
         Ok(())

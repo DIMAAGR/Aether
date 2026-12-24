@@ -8,7 +8,7 @@ import android.util.Log;
 import android.widget.TextView;
 import java.io.InputStream;
 
-/** Uses each provider of the callee, then binds each service of the callee and says what came of it. */
+/** Asks about the callee, uses each provider of the callee, then binds each service of the callee and says what came of it. */
 public final class CallerActivity extends Activity {
     private static final String CALLEE = "org.example.callee";
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -109,6 +109,7 @@ public final class CallerActivity extends Activity {
         text.setText("Caller");
         setContentView(text);
         new Thread(() -> {
+            new Packages(this).run();
             new Providers(this).run();
             main.post(this::services);
         }).start();

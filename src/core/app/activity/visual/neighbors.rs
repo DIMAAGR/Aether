@@ -15,12 +15,17 @@ use crate::android::{
         host_service::HostClient,
     },
     intent::Intent,
-    package::{app_info, permission_decl},
+    package::{
+        app_info,
+        authority::{Installed, Other},
+        parcel_info::SigningInfo,
+        permission_decl,
+    },
     permissions::{PERMISSION_GRANTED, Permissions, decisions::Decisions},
 };
 use crate::platforms::{session_meeting, unix_rights};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     io::{Read, Write},
     net::Shutdown,
     os::fd::{AsFd, OwnedFd},
@@ -51,6 +56,8 @@ struct Known {
     manifest: package::Manifest,
     /// The digest of the certificate that signed it.
     signer: String,
+    /// `None` for a certificate that no `PackageInfo` here can show.
+    signing: Option<SigningInfo>,
     uid: u32,
 }
 
@@ -64,6 +71,8 @@ struct State {
     arrivals: Option<Sender<Arrival>>,
     /// The channel of each participant that is another app.
     channels: Vec<(u64, UnixStream)>,
+    /// The apps that called this one, which it sees since then.
+    callers: BTreeSet<String>,
     issued: u64,
 }
 
@@ -119,15 +128,48 @@ fn granted_by(caller: &Known, owner: &Known, permission: &str) -> io::Result<boo
         })
 }
 
-/// Whether an app that is not of this session holds a platform permission.
-fn holds(app: &Known, permission: &str) -> io::Result<bool> {
+/// The platform permissions of an app that is not of this session.
+fn permissions(app: &Known) -> io::Result<Permissions> {
     let mut registry = Permissions::new(&system_profile::platform_manifest()?)?;
     registry.install(app.uid, &app.manifest, None, || {
         Ok(system_profile::platform_rules(false)?.take_splits())
     })?;
     let (directory, _) = container::stored(&app.package)?;
     registry.apply(app.uid, &Decisions::load(&directory, &app.package)?)?;
-    Ok(registry.check(Some(permission), app.uid, 0, app.uid)? == PERMISSION_GRANTED)
+    Ok(registry)
+}
+
+fn holds(app: &Known, permission: &str) -> io::Result<bool> {
+    let answer = permissions(app)?.check(Some(permission), app.uid, 0, app.uid)?;
+    Ok(answer == PERMISSION_GRANTED)
+}
+
+/// What the installation of another app recorded. Its session may be open,
+/// so this reads what it last sealed and never takes its lock.
+fn recorded(app: &Known) -> io::Result<package::settings::LaunchState> {
+    let directory = container::located(&app.package)?;
+    let version = app
+        .manifest
+        .version_code
+        .ok_or(io::ErrorKind::InvalidData)?;
+    let mut last = io::Error::from(io::ErrorKind::NotFound);
+    for place in ["data", "runtime"] {
+        let volume = private_files::open_directory(&directory, place.as_bytes())
+            .and_then(|place| private_files::open_directory(&place, b"volume"));
+        match volume {
+            Ok(volume) => {
+                return package_cache::state_of_another(
+                    &volume,
+                    identity(&volume)?,
+                    &app.package,
+                    version,
+                    app_info::target_sdk(&app.manifest)?,
+                );
+            }
+            Err(error) => last = error,
+        }
+    }
+    Err(last)
 }
 
 impl Shared {
@@ -149,15 +191,19 @@ impl Shared {
                 let [signer] = report.signature.signers.as_slice() else {
                     return Err(io::ErrorKind::Unsupported.into());
                 };
-                Some((report.inventory.manifest, signer.clone()))
+                let signing = package::settings::verified_signing_info(&bytes, &report.signature)
+                    .inspect_err(|e| eprintln!("neighbors: {package}: signature: {e}"))
+                    .ok();
+                Some((report.inventory.manifest, signer.clone(), signing))
             }
         };
         let mut state = self.state();
-        let known = read.map(|(manifest, signer)| {
+        let known = read.map(|(manifest, signer, signing)| {
             Arc::new(Known {
                 package: package.into(),
                 manifest,
                 signer,
+                signing,
                 uid: number(package, &state.known),
             })
         });
@@ -260,6 +306,7 @@ impl Shared {
             .app(&package)?
             .filter(|other| other.package != self.own.package()))
         .ok_or_else(|| unavailable("the app that called is not installed"))?;
+        self.state().callers.insert(other.package.clone());
         let (entry, domain, activity) = self.enter(&other)?;
         let result = (session.write_all(&[WELCOME]))
             .and_then(|()| Bridge::new(domain, Some(activity), streams, false))
@@ -384,6 +431,9 @@ impl Neighbors {
         let Some(other) = self.shared.app(package)? else {
             return Ok(None);
         };
+        if self.shared.state().callers.contains(package) {
+            return Ok(Some(other));
+        }
         let own = self.shared.own()?;
         Ok(package::sees(&own.manifest, &other.manifest)?.then_some(other))
     }
@@ -476,6 +526,31 @@ impl Others for Neighbors {
             uid: other.uid,
             info,
             refusal,
+        }))
+    }
+
+    fn installed(&mut self, package: &str) -> io::Result<Option<Other>> {
+        let Some(other) = self.visible(package)? else {
+            return Ok(None);
+        };
+        let mut state = recorded(&other)?.package;
+        // Every session keeps its own app as the first one of the device.
+        state.app_id = i32::try_from(other.uid).map_err(|_| io::ErrorKind::InvalidData)?;
+        let manifest = other.manifest.clone();
+        let libraries = if manifest.has_requested_java_libraries() {
+            let image = system_profile::installation_image()?;
+            system_profile::resolve_optional_libraries(&manifest, &image)?
+        } else {
+            None
+        };
+        Ok(Some(Other {
+            requested: permissions(&other)?.requested(other.uid),
+            installed: Installed {
+                manifest,
+                state,
+                libraries,
+                signing: other.signing.clone(),
+            },
         }))
     }
 

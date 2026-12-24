@@ -145,6 +145,11 @@ fn installation(value: &Value) -> Option<(String, Installation)> {
         Installation {
             complete,
             open: value.get("open")?.as_bool()?,
+            // Absent from the answer of an older runtime.
+            serving: value
+                .get("serving")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
             app: usage(value.get("app")?)?,
             data: usage(value.get("data")?)?,
             installed_at: value.get("installed_at")?.as_u64(),

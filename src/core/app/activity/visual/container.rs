@@ -439,6 +439,7 @@ pub fn uninstall(name: &str) -> io::Result<bool> {
         }
         e
     })?;
+    super::end_background(&path_of(super::administration::checked(name)?)?.join("runtime"))?;
     remove(&parent, &home.join("Applications"), name, |_| Ok(()))?;
     if let Err(e) = forget_storage(&home, name) {
         eprintln!("As pastas de {name} no armazenamento compartilhado ficaram: {e}");
@@ -726,6 +727,14 @@ pub(super) fn stored(name: &str) -> io::Result<(File, Vec<u8>)> {
     let dir = locate(&root(&home()?, false)?, name)?;
     let bytes = base(&dir, &receipt(&dir, name)?)?;
     Ok((dir, bytes))
+}
+
+/// The directory of an installed app.
+pub(super) fn located(name: &str) -> io::Result<File> {
+    if !package_name(name) || name.len() > 230 {
+        return Err(ErrorKind::InvalidInput.into());
+    }
+    locate(&root(&home()?, false)?, name)
 }
 
 /// The APK of an installed app, open and not checked.

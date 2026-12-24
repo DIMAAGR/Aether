@@ -87,6 +87,16 @@ impl Others for World {
             refusal: closed.then(|| "closed".into()),
         }))
     }
+    fn installed(&mut self, package: &str) -> io::Result<Option<Other>> {
+        let mut installed =
+            (crate::android::package::authority::captured_packages().packages).remove(0);
+        installed.manifest.package = package.into();
+        installed.state.app_id = OTHER_UID as i32;
+        Ok((package == "dev.other").then_some(Other {
+            installed,
+            requested: Vec::new(),
+        }))
+    }
     fn package(&self, uid: u32) -> Option<String> {
         (uid == OTHER_UID).then(|| "dev.other".into())
     }
@@ -452,8 +462,43 @@ fn a_provider_of_another_app_is_announced_when_it_opens_and_given_back() {
     arrive(&mut owner, OTHER_UID, 63);
     recorder.codes();
     owner.died(63);
+    // It waits while the other app is brought back, and only once.
+    assert!(recorder.codes().is_empty() && recorder.watched.borrow().is_empty());
+    owner.neighbors.known[0].due = Some(Instant::now());
+    owner.attend_neighbors();
+    arrive(&mut owner, OTHER_UID, 64);
+    assert_eq!(recorder.codes(), [(64, VISIT), (64, PROVIDE)]);
+    owner.died(64);
     assert!(!notice(&recorder).1 && recorder.watched.borrow().is_empty());
     assert!(owner.neighbors.known.is_empty());
+
+    // A provider that died before its app is never given again, whether the
+    // notice or the app that used it says so first.
+    for noticed in [true, false] {
+        assert_eq!(get(&mut owner, AUTHORITY), (0, 1));
+        if owner.neighbors.known[0].root.is_none() {
+            arrive(&mut owner, OTHER_UID, 65);
+        }
+        let id = owner.neighbors.providers.issued as i32;
+        answer_provider(&mut owner, id, Some(93));
+        let (node, live) = notice(&recorder);
+        assert!(live);
+        if noticed {
+            owner.died(93);
+        } else {
+            ask(&mut owner, 137, |w, objects| push_binder(w, objects, node));
+        }
+        recorder.codes();
+        assert_eq!(get(&mut owner, AUTHORITY), (0, 1));
+        assert!(owner.neighbors.known[0].wanted[0].provider.is_none());
+        let id = owner.neighbors.providers.issued as i32;
+        if owner.neighbors.known[0].root.is_none() {
+            arrive(&mut owner, OTHER_UID, 66);
+        }
+        answer_provider(&mut owner, id, None);
+        assert!(!notice(&recorder).1 && owner.neighbors.known.is_empty());
+        recorder.codes();
+    }
 
     // One that could not open is known at once.
     assert_eq!(get(&mut owner, AUTHORITY), (0, 1));

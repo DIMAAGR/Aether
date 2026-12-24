@@ -373,6 +373,10 @@ mod tests {
             }
             let net = std::net::TcpStream::connect(("127.0.0.1", 9)).unwrap_err();
             assert_eq!(net.raw_os_error(), Some(libc::EPERM));
+            // Nor the socket where the sessions of two apps meet, which has a
+            // name, even in a directory that the profile lets it read.
+            let meeting = std::os::unix::net::UnixStream::connect(dir.join("inside/s"));
+            assert_eq!(meeting.unwrap_err().raw_os_error(), Some(libc::EPERM));
             // SAFETY: fork in a test child that only checks the result.
             let pid = unsafe { libc::fork() };
             if pid == 0 {
@@ -396,6 +400,8 @@ mod tests {
         std::fs::write(dir.join("inside/a"), b"A").unwrap();
         std::fs::write(dir.join("outside"), b"B").unwrap();
         std::os::unix::fs::symlink(dir.join("outside"), dir.join("inside/link")).unwrap();
+        let _meeting = std::os::unix::net::UnixListener::bind(dir.join("inside/s")).unwrap();
+        drop(std::os::unix::net::UnixStream::connect(dir.join("inside/s")).unwrap());
         let output = crate::platforms::process::sealed(std::env::current_exe().unwrap())
             .args([
                 "--exact",

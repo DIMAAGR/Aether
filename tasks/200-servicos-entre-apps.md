@@ -12,16 +12,16 @@ O QuickCore só conhece os serviços do próprio app, no próprio processo. `bin
 
 Com dois apps próprios de teste, assinados com chaves diferentes:
 
-- [ ] O consumidor vê o outro pacote somente conforme `<queries>` e recebe a assinatura verdadeira dele.
+- [x] O consumidor vê o outro pacote somente conforme `<queries>` e recebe a assinatura verdadeira dele.
 - [x] `bindService` inicia o provedor uma vez para dois consumidores e entrega o Binder a cada um.
 - [x] Serviço não exportado, permissão ausente e assinatura diferente são recusados como no Android 15 de referência.
-- [ ] Um consumidor que sai ou cancela não afeta o outro. O provedor encerra após o último.
+- [x] Um consumidor que sai ou cancela não afeta o outro. O provedor encerra após o último.
 - [x] A morte do provedor chega como `onServiceDisconnected`, e a nova ligação funciona.
 - [x] `ContentProvider` exportado de outro app responde, com concessão de URI revogável.
 - [x] Serviço declarado em outro processo do mesmo app funciona.
 - [ ] Dados, permissões e armazenamento continuam separados, com controles negativos.
 - [ ] App que não usa o recurso abre sem processo nem custo adicional, medido antes e depois.
-- [ ] Settings e CLI mostram os apps em execução a pedido de outro.
+- [x] Settings e CLI mostram os apps em execução a pedido de outro.
 - [ ] Casos na suíte diferencial e M00 no encerramento do lote.
 
 ## Risco
@@ -67,7 +67,7 @@ Aprovado no [ADR 105](../docs/decisions/decisoes.md#adr-105--serviço-entre-apps
 - Tempo no Mac de 8 GB: primeira ligação em 2,4 a 2,8 s, com o provedor fechado. Nova ligação após a queda em 3,2 a 3,5 s, das quais 1 s é a espera do Android. No emulador, com o sistema já aberto, 1,1 s e 1,2 s.
 - Falha encontrada na prova: o macOS esvazia um soquete enviado a uma conexão que ninguém aceitou ainda. A primeira ponte caía sempre e só a segunda tentativa valia. Agora o provedor atende antes de receber os canais.
 - Suíte: 1266 aprovados, 0 falhas, 20 ignorados. Clippy sem avisos.
-- Falta provar: abrir com janela o app em uso, processo confinado sem acesso ao soquete e custo de quem não usa o recurso. `startService` de outro app ainda não existe.
+- Falta provar o custo de quem não usa o recurso. `startService` de outro app ainda não existe.
 - Limite: cada app se vê com o UID 10009 e vê os outros com o número da sessão. Os dois lados não mostram o mesmo número.
 
 **Parte 6, 23/12/2026.** Concluída. `getContentProvider` acha a autoridade de outro app visível, responde na hora sem o provedor e avisa o app quando a sessão do outro o entrega, como o Android faz enquanto um processo abre. Para achar o dono, só o manifesto de cada APK é lido. O APK escolhido passa pela verificação completa antes do uso.
@@ -84,6 +84,17 @@ Aprovado no [ADR 105](../docs/decisions/decisoes.md#adr-105--serviço-entre-apps
 - Três execuções com espera de 22 a 24 s terminaram com a janela fechada antes da hora. As seis seguintes, uma delas também de 24 s, terminaram bem. A causa provável é a tela do Mac bloqueada: quatro janelas daquele período fecharam por isso, com `screen_locked=1` no registro. A correção está na [AET-187](187-ecossistema-google.md#primeiros-apps-de-fora-do-google--23122026).
 - Suíte: 1272 aprovados, 0 falhas, 20 ignorados. Clippy sem avisos.
 - Limites: concessão guardada (`takePersistableUriPermission`) de outro app, concessão por `Intent`, morte do cliente quando um provedor estável cai, observador de um app que não está ligado ao outro e UID que o app escreva nos próprios dados.
+
+**Parte 7 e consulta de outro pacote, 23/12/2026.** Concluídas.
+
+- `aether list installed` mostra `em uso por outro app`, e o JSON ganhou `serving`. O Aether Settings mostra **In use by another app** e o botão **Stop**. Desinstalar ou limpar dados encerra antes a sessão sem janela.
+- `getPackageInfo`, `getApplicationInfo`, `getPackageUid`, informações de componentes, `resolveContentProvider`, `resolveService` e `queryIntentServices` com o pacote nomeado respondem sobre outro app visível. Entraram `checkSignatures`, `checkUidSignatures`, `hasSigningCertificate`, `hasUidSigningCertificate` e `getNameForUid`. A assinatura vem do APK verificado. Quem chamou um app passa a ser visto por ele, como no Android.
+- Prova com a [neighbors-probe](../tests/fixtures/neighbors-probe/) ampliada: consumidor com [outra chave](evidencias/200/neighbors-packages-caller-aether.txt) recebe -3, e com a [chave do provedor](evidencias/200/neighbors-packages-sibling-aether.txt) recebe 0. Um app instalado fora de `<queries>` recebe a mesma resposta de um que não existe. Estas perguntas ainda não rodaram no Android de referência.
+- Dois consumidores ao mesmo tempo, quatro voltas: fechar um não afeta o outro. Abrir com janela o app em uso troca a sessão, e o consumidor é religado.
+- Falha encontrada na prova: a sessão de um consumidor caía quando o provedor morria enquanto outro consumidor o usava. A resposta levava a referência de um provedor já morto. Agora o provedor sai da lista na hora, quem esperava é atendido depois da volta, uma vez, e uma resposta recusada falha só aquela chamada.
+- O processo confinado não alcança o soquete onde as sessões se encontram, nem em uma pasta que ele pode ler. Teste `confined_child_denies_outside_access`.
+- Suíte: 1279 aprovados, 1 falha, 20 ignorados. A falha é de `visual_own_priority_does_not_grant_a_child_or_peer`, que exige prioridade 0, e o terminal tinha iniciado a suíte com prioridade 5. Isolado passou 28 vezes em 28. Clippy sem avisos.
+- Limites: consulta de serviços ou atividades sem pacote nomeado compara só com o próprio app, `getInstalledPackages` não responde e as permissões do outro app são as do momento da primeira pergunta. Falta `startService` de outro app.
 
 ### Desenho das partes 3 a 5
 

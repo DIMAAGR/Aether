@@ -44,6 +44,18 @@ pub(crate) fn signing_info(apk: &[u8], app: AdmittedApp) -> io::Result<SigningIn
     })
 }
 
+/// The same, of an APK that was verified now.
+pub(crate) fn verified_signing_info(
+    apk: &[u8],
+    verified: &VerifiedSignature,
+) -> io::Result<SigningInfo> {
+    let signing = authenticated(apk, verified)?;
+    Ok(SigningInfo {
+        scheme: signing.scheme,
+        certificate: signing.certificate.to_vec(),
+    })
+}
+
 /// The Settings serializer supports only one current certificate, without
 /// rotation. Match its interpretation of the verified APK to the apksig
 /// result before serializing any public-key or certificate metadata.

@@ -1,0 +1,19 @@
+CalleeProbe: 91530 OpenService called by org.example.sibling
+CallerProbe: 91499 package own: true
+CallerProbe: 91499 package info: 1.0 org.example.callee 3
+CallerProbe: 91499 package application: 35 true org.example.callee
+CallerProbe: 91499 package certificate: true same true compared 0
+CallerProbe: 91499 package provider: org.example.callee.NotesProvider
+CallerProbe: 91499 package service: 1
+CallerProbe: 91499 package org.example.caller: NameNotFoundException
+CallerProbe: 91499 package org.example.caller: -4
+CallerProbe: 91499 package org.example.caller: NameNotFoundException
+CallerProbe: 91499 package org.example.absent: NameNotFoundException
+CallerProbe: 91499 package org.example.absent: -4
+CallerProbe: 91499 package org.example.absent: NameNotFoundException
+CallerProbe: 91499 provider query: 1 rows, last 'note 1', package org.example.sibling other true
+CallerProbe: 91499 provider large: 600 rows, last 'xxxx 600', package org.example.sibling other true
+CallerProbe: 91499 provider signed query: 1 rows, last 'note 1', package org.example.sibling other true
+CallerProbe: 91499 provider private query: 1 rows, last 'note 1', package org.example.sibling other true
+CallerProbe: 91499 provider query: 1 rows, last 'note 1', package org.example.sibling other true
+CalleeProbe: 91546 OpenService called by org.example.sibling

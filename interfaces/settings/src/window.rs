@@ -1057,6 +1057,17 @@ impl Controller {
             let target = Target::Stop(package.clone());
             let button = self.button("Close App", &format!("Close {}", app.name()), Some(target));
             row(None, "Open now", &[], Some(&button), mtm)
+        } else if installation.serving {
+            let target = Target::Stop(package.clone());
+            let button = self.button("Stop", &format!("Stop {}", app.name()), Some(target));
+            let details = "Another app is using it, without a window".into();
+            row(
+                None,
+                "In use by another app",
+                &[details],
+                Some(&button),
+                mtm,
+            )
         } else {
             let target = installation
                 .launcher
@@ -1341,7 +1352,11 @@ impl Controller {
                 let Some(app) = content.app(&package) else {
                     return;
                 };
-                if !app.installation.as_ref().is_some_and(|i| i.open) {
+                if !app
+                    .installation
+                    .as_ref()
+                    .is_some_and(|i| i.open || i.serving)
+                {
                     return;
                 }
                 self.ask(
