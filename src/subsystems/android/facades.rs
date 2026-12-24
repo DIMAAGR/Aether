@@ -48,6 +48,7 @@
     )
 )]
 mod absent;
+pub mod accounts;
 mod alarm;
 mod app_ops;
 mod audio;
@@ -135,6 +136,7 @@ const MEDIA_SESSION_NODE: u64 = ACCESSIBILITY_NODE + 29;
 pub(crate) const PERMISSION_CHECKER_NODE: u64 = ACCESSIBILITY_NODE + 28;
 pub(crate) const PERMISSION_CHECKER: &str = "android.permission.IPermissionChecker";
 const DISCOVERY_NODE: u64 = ACCESSIBILITY_NODE + 30;
+const ACCOUNT_NODE: u64 = ACCESSIBILITY_NODE + 31;
 /// One node for each client of the discovery.
 const FIRST_CONNECTOR_NODE: u64 = ACCESSIBILITY_NODE + 256;
 /// One node for each service of `absent`.
@@ -226,6 +228,7 @@ impl Profile {
             ("media_session", MEDIA_SESSION_NODE),
             ("permission_checker", PERMISSION_CHECKER_NODE),
             ("servicediscovery", DISCOVERY_NODE),
+            ("account", ACCOUNT_NODE),
         ]
         .into_iter()
         .chain(absent::offers())
@@ -260,6 +263,7 @@ impl Profile {
             | SENSOR_NODE
             | MEDIA_SESSION_NODE
             | DISCOVERY_NODE
+            | ACCOUNT_NODE
             | PERMISSION_CHECKER_NODE
             | PERMISSION_MANAGER_NODE => true,
             VOICE_INTERACTION_NODE => !self.voice_selected,
@@ -358,6 +362,7 @@ pub(crate) struct Facades<'a, A: App> {
     uri_observers: Vec<content::UriObserver>,
     authorities: std::collections::BTreeSet<String>,
     clipboard: clipboard::Clipboard,
+    accounts: accounts::Accounts,
     media: media_session::Sessions,
     audio: audio::Audio,
     networks: connectivity::Networks,
@@ -435,6 +440,7 @@ fn descriptor(node: u64) -> Option<&'static str> {
         SENSOR_NODE => Some(sensors::DESCRIPTOR),
         MEDIA_SESSION_NODE => Some(media_session::DESCRIPTOR),
         DISCOVERY_NODE => Some(discovery::DESCRIPTOR),
+        ACCOUNT_NODE => Some(accounts::DESCRIPTOR),
         _ if discovery::owns(node) => Some(discovery::CONNECTOR),
         _ if media_session::owns(node) => media_session::descriptor(node),
         _ if node >= FIRST_ABSENT_NODE => absent::descriptor(node),
@@ -480,6 +486,7 @@ impl<'a, A: App> Facades<'a, A> {
             audio: Default::default(),
             networks: Default::default(),
             discovery: Default::default(),
+            accounts: Default::default(),
         }
     }
 
@@ -769,6 +776,9 @@ impl<'a, A: App> Facades<'a, A> {
             }
             (node, _) if discovery::owns(node) => {
                 self.discovery.answer(self.app, call, &mut request)?;
+            }
+            (ACCOUNT_NODE, _) => {
+                accounts::answer(&mut self.accounts, call, package, &mut request, &mut reply)?;
             }
             (node, _) if node >= FIRST_ABSENT_NODE => {
                 absent::answer(self.wake_lock, call, &mut reply)?
@@ -1131,6 +1141,7 @@ impl<'a, A: App> Facades<'a, A> {
             SENSOR_NODE => sensors::known(code),
             MEDIA_SESSION_NODE => media_session::known(code),
             DISCOVERY_NODE => discovery::known(node, code),
+            ACCOUNT_NODE => accounts::known(code),
             _ if discovery::owns(node) => discovery::known(node, code),
             _ if media_session::owns(node) => self.media.serves(node, code),
             _ if node >= FIRST_ABSENT_NODE => absent::known(node, code),

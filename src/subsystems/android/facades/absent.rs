@@ -26,21 +26,7 @@ const NULL_LIST: &[i32] = &[-1];
 /// A `Bundle` that is present and has no entries.
 const EMPTY_BUNDLE: &[i32] = &[1, 0];
 
-const SERVICES: [Absent; 16] = [
-    Absent {
-        name: "account",
-        descriptor: "android.accounts.IAccountManager",
-        // Authenticator types, accounts by package, by type and by user,
-        // and the listener that is added and removed.
-        answers: &[
-            (3, NOTHING),
-            (4, NOTHING),
-            (5, NOTHING),
-            (6, NOTHING),
-            (42, &[]),
-            (43, &[]),
-        ],
-    },
+const SERVICES: [Absent; 15] = [
     Absent {
         name: "trust",
         descriptor: "android.app.trust.ITrustManager",

@@ -135,6 +135,8 @@ pub(crate) fn run(#[cfg(feature = "keystore")] entry: std::io::Result<i64>) -> E
         #[cfg(feature = "keystore")]
         Some("microg") => microg_command(&args[1..]),
         #[cfg(feature = "keystore")]
+        Some("accounts") => accounts_command(&args[1..]),
+        #[cfg(feature = "keystore")]
         Some("uninstall") => installer::lose(installer::Loss::Uninstall, &args[1..]),
         #[cfg(feature = "keystore")]
         Some("reset") => installer::lose(installer::Loss::Reset, &args[1..]),
@@ -626,6 +628,57 @@ fn microg_command(args: &[String]) -> i32 {
             }
         },
         _ => usage_error("aether microg <status | enable --accept-warning | disable>"),
+    }
+}
+
+#[cfg(feature = "keystore")]
+fn accounts_command(args: &[String]) -> i32 {
+    use aether::android::accounts;
+    let Some(home) = std::env::home_dir().filter(|p| p.is_absolute()) else {
+        eprintln!("accounts: HOME indisponível");
+        return 4;
+    };
+    match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
+        ["list"] | [] => {
+            let list = accounts::list_public(&home);
+            if list.is_empty() {
+                println!("nenhuma conta registrada");
+            } else {
+                for a in list {
+                    println!("{}\t{}\t{}", a.account_type, a.name, a.owner_package);
+                }
+            }
+            0
+        }
+        ["list", "--json"] => {
+            let esc = |s: &str| s.replace('\\', "\\\\").replace('"', "\\\"");
+            for a in accounts::list_public(&home) {
+                println!(
+                    "{{\"type\":\"{}\",\"name\":\"{}\",\"owner\":\"{}\"}}",
+                    esc(&a.account_type),
+                    esc(&a.name),
+                    esc(&a.owner_package)
+                );
+            }
+            0
+        }
+        ["remove", account_type, name] => {
+            match accounts::remove_account(&home, account_type, name) {
+                Ok(true) => {
+                    println!("conta removida: {account_type} / {name}");
+                    0
+                }
+                Ok(false) => {
+                    eprintln!("conta não encontrada: {account_type} / {name}");
+                    3
+                }
+                Err(e) => {
+                    eprintln!("accounts: falha ao remover conta: {e}");
+                    4
+                }
+            }
+        }
+        _ => usage_error("aether accounts <list [--json] | remove <tipo> <nome>>"),
     }
 }
 

@@ -40,6 +40,14 @@ struct KeyWrapping {
         return material.count == 32
     }
 
+    func encrypt(_ plain: Data, with sealed: Data, binding: Data) throws -> Data {
+        var material = try recover(sealed, binding: binding)
+        defer { material.resetBytes(in: 0..<material.count) }
+        let box = try AES.GCM.seal(plain, using: SymmetricKey(data: material))
+        guard let combined = box.combined else { throw Failure.invalidInput }
+        return combined
+    }
+
     func decrypt(_ combined: Data, with sealed: Data, binding: Data) throws -> Data {
         var material = try recover(sealed, binding: binding)
         defer { material.resetBytes(in: 0..<material.count) }
@@ -84,6 +92,24 @@ public func verifyKey(_ owner: UnsafePointer<UInt8>, _ size: Int,
         let key = try KeyWrapping(reopening: Data(bytes: owner, count: size))
         return try key.verify(Data(bytes: sealed, count: 113),
                               binding: Data(bytes: binding, count: count)) ? 1 : 0
+    } catch { return 0 }
+}
+
+// Authenticated, single-part GCM sealing. Overhead is 28 bytes (12 nonce + 16 tag).
+@_cdecl("aether_owner_seal_message")
+public func sealMessage(_ owner: UnsafePointer<UInt8>, _ size: Int,
+                        _ binding: UnsafePointer<UInt8>, _ count: Int,
+                        _ sealed: UnsafePointer<UInt8>, _ plain: UnsafePointer<UInt8>,
+                        _ length: Int, _ out: UnsafeMutablePointer<UInt8>, _ capacity: Int) -> Int {
+    guard length > 0, length + 28 == capacity else { return 0 }
+    do {
+        let key = try KeyWrapping(reopening: Data(bytes: owner, count: size))
+        let combined = try key.encrypt(Data(bytes: plain, count: length),
+                                       with: Data(bytes: sealed, count: 113),
+                                       binding: Data(bytes: binding, count: count))
+        guard combined.count == capacity else { return 0 }
+        combined.copyBytes(to: out, count: capacity)
+        return capacity
     } catch { return 0 }
 }
 

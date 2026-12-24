@@ -7,6 +7,7 @@ mod binary_xml;
 pub(crate) mod binder;
 pub mod display;
 pub(crate) mod facades;
+pub use facades::accounts;
 pub mod gatekeeper;
 pub mod graphics_allocator;
 pub mod health;

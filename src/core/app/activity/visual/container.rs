@@ -444,6 +444,9 @@ pub fn uninstall(name: &str) -> io::Result<bool> {
     if let Err(e) = forget_storage(&home, name) {
         eprintln!("As pastas de {name} no armazenamento compartilhado ficaram: {e}");
     }
+    if let Err(e) = crate::android::facades::accounts::remove_by_owner(&home, name) {
+        eprintln!("As contas de {name} não foram removidas: {e}");
+    }
     println!("{name} removido");
     // ADR 093: a volume from before the container is never deleted here.
     let legacy = laboratory().join(format!("installed-{name}"));

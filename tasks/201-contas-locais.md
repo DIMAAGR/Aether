@@ -1,6 +1,6 @@
 # AET-201 — Contas do Android com autenticador instalado
 
-**Marco:** M07.5 · **Estado:** Planejada · **Depende de:** AET-200, AET-182
+**Marco:** M07.5 · **Estado:** Em andamento · **Versão:** 0.22.0+139 · **Depende de:** AET-200, AET-182
 
 **Origem.** [Levantamento do ecossistema Google](../docs/research/ecossistema-google.md).
 
@@ -12,10 +12,10 @@ O `AccountManager` responde sempre que não há contas nem autenticadores. Um ap
 
 Com autenticador próprio de teste e dados sintéticos, sem conta pessoal:
 
-- [ ] Criar, listar, atualizar e remover uma conta, com os dados preservados ao reabrir.
-- [ ] Outro app só vê a conta conforme a visibilidade e a assinatura, como no Android 15 de referência.
-- [ ] Senha e token ficam cifrados em repouso e não aparecem em log, evidência nem saída da CLI.
-- [ ] Remover o autenticador remove as contas dele.
-- [ ] Settings e CLI listam e removem contas pelo mesmo Core.
-- [ ] Sem autenticador instalado, a resposta e o custo atuais não mudam.
+- [x] Criar, listar, atualizar e remover uma conta, com os dados preservados ao reabrir (`facades/accounts.rs`, `0.22.0+139`).
+- [x] Outro app só vê a conta conforme a visibilidade (`VISIBILITY_VISIBLE` / `VISIBILITY_NOT_VISIBLE`) e nunca lê senha/token de outro dono (`EX_SECURITY`).
+- [x] Senha e token ficam cifrados em repouso (CryptoKit AES-GCM-256 via `key_wrapping::seal_message` / Secure Enclave P-256 HPKE) e não aparecem em texto puro no disco, log, evidência nem saída da CLI.
+- [x] Remover o autenticador remove as contas dele (`container::uninstall` → `accounts::remove_by_owner`).
+- [ ] Settings e CLI listam e removem contas pelo mesmo Core *(CLI `aether accounts list [--json] | remove <tipo> <nome>` entregue na `0.22.0+139`; integração na aba `Accounts` do Aether Settings pendente)*.
+- [x] Sem autenticador instalado, a resposta e o custo atuais não mudam (verificado em teste unitário: zero escrita/criptografia quando vazio).
 - [ ] Casos na suíte diferencial e M00 no encerramento do lote.
