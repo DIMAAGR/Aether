@@ -174,6 +174,34 @@ impl Intent {
         (bytes.len() == at + 28).then(|| (bytes.to_vec(), at))
     }
 
+    /// `ACTION_INSTALL_PACKAGE` or `ACTION_VIEW` for an APK over `content://`
+    /// with `FLAG_GRANT_READ_URI_PERMISSION`. Never accepts `file://` URIs.
+    pub(crate) fn install_apk_uri(&self, resolved_mime: Option<&str>) -> Option<&str> {
+        if self.component.is_some() || self.package.is_some() {
+            return None;
+        }
+        let (_, uri) = self.uri.as_ref()?;
+        if !uri.starts_with("content://")
+            || uri.len() > 4095
+            || self.flags & 1 == 0
+            || !self
+                .categories
+                .iter()
+                .all(|c| c == "android.intent.category.DEFAULT")
+        {
+            return None;
+        }
+        const APK_MIME: &str = "application/vnd.android.package-archive";
+        let mime_ok = match self.action.as_deref() {
+            Some("android.intent.action.VIEW") => resolved_mime == Some(APK_MIME),
+            Some("android.intent.action.INSTALL_PACKAGE") => {
+                resolved_mime.is_none() || resolved_mime == Some(APK_MIME)
+            }
+            _ => false,
+        };
+        mime_ok.then_some(uri.as_str())
+    }
+
     /// The operation of the system this implicit intent asks for, when the
     /// Mac has one. A target application or a styled text has none.
     pub(crate) fn host_request(&self) -> Option<HostRequest> {
@@ -588,6 +616,55 @@ mod tests {
             change(&mut intent);
             assert_eq!(intent.host_request(), None);
         }
+    }
+
+    #[test]
+    fn install_apk_uri_accepts_only_granted_content_apk_intents() {
+        const APK: &str = "application/vnd.android.package-archive";
+        let base = |action: &str, uri: &str, flags: i32| Intent {
+            action: Some(action.into()),
+            uri: Some((1, uri.into())),
+            flags,
+            ..Default::default()
+        };
+        let uri = "content://org.example.store.provider/apks/sample.apk";
+        assert_eq!(
+            base("android.intent.action.INSTALL_PACKAGE", uri, 1).install_apk_uri(None),
+            Some(uri)
+        );
+        assert_eq!(
+            base("android.intent.action.INSTALL_PACKAGE", uri, 1).install_apk_uri(Some(APK)),
+            Some(uri)
+        );
+        assert_eq!(
+            base("android.intent.action.VIEW", uri, 0x1000_0001).install_apk_uri(Some(APK)),
+            Some(uri)
+        );
+        // Negative controls: no VIEW without APK MIME, no file://, no missing grant flag, no wrong MIME, no explicit target.
+        assert_eq!(
+            base("android.intent.action.VIEW", uri, 1).install_apk_uri(None),
+            None
+        );
+        assert_eq!(
+            base("android.intent.action.INSTALL_PACKAGE", uri, 1)
+                .install_apk_uri(Some("application/zip")),
+            None
+        );
+        assert_eq!(
+            base("android.intent.action.INSTALL_PACKAGE", "file:///tmp/a.apk", 1)
+                .install_apk_uri(Some(APK)),
+            None
+        );
+        assert_eq!(
+            base("android.intent.action.INSTALL_PACKAGE", uri, 0).install_apk_uri(Some(APK)),
+            None
+        );
+        let mut explicit = base("android.intent.action.INSTALL_PACKAGE", uri, 1);
+        explicit.package = Some("com.other".into());
+        assert_eq!(explicit.install_apk_uri(Some(APK)), None);
+        let mut bad_cat = base("android.intent.action.VIEW", uri, 1);
+        bad_cat.categories = vec!["android.intent.category.BROWSABLE".into()];
+        assert_eq!(bad_cat.install_apk_uri(Some(APK)), None);
     }
 
     #[test]

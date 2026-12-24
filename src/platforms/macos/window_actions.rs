@@ -235,6 +235,13 @@ impl WindowActions {
         self.request(15, &format!("{}\n{kind}\n{folder}", u8::from(choose)))
     }
 
+    /// Open the staged APK inside `folder` with Aether Installer for explicit
+    /// user review and confirmation. Never installs silently.
+    pub(crate) fn open_installer(&mut self, folder: &Path) -> io::Result<bool> {
+        let folder = folder.to_str().ok_or(io::ErrorKind::InvalidInput)?;
+        self.request(16, folder)
+    }
+
     /// All but the last piece, which is returned.
     fn send_pieces<'a>(&mut self, text: &'a str) -> io::Result<Option<&'a str>> {
         let mut rest = text;
@@ -493,6 +500,17 @@ mod tests {
         window.send(&[3])?;
         assert!(matches!(actions.selection()?, Some(Choice::Settings)));
         assert!(actions.pending().is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn open_installer_sends_staged_folder_on_opcode_16() -> io::Result<()> {
+        let (mut actions, window) = WindowActions::pair()?;
+        window.send(&[1])?;
+        assert!(actions.open_installer(Path::new("/tmp/aether-share-test"))?);
+        let mut buf = [0; 64];
+        let size = window.recv(&mut buf)?;
+        assert_eq!(&buf[..size], b"\x10/tmp/aether-share-test");
         Ok(())
     }
 

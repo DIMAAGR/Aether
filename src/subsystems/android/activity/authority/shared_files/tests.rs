@@ -206,3 +206,25 @@ fn a_shared_name_stays_inside_the_folder_and_visible() {
     )));
     assert!(long.len() <= 120 && long.ends_with(".json"));
 }
+
+#[test]
+fn add_apk_stages_valid_zip_as_package_apk_and_rejects_non_zip() {
+    let home = scratch();
+    let bad_path = home.join("bad");
+    std::fs::write(&bad_path, b"not-an-apk").unwrap();
+    let bad = File::open(&bad_path).unwrap();
+    let folder = Folder::create(&home).unwrap();
+    assert_eq!(
+        folder.add_apk(&bad, 1024).unwrap_err().kind(),
+        io::ErrorKind::InvalidData
+    );
+    assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 0);
+
+    let ok_path = home.join("ok");
+    std::fs::write(&ok_path, b"PK\x03\x04\x14\x00\x00\x00").unwrap();
+    let ok = File::open(&ok_path).unwrap();
+    assert_eq!(folder.add_apk(&ok, 1024).unwrap(), 8);
+    assert!(folder.path().join("package.apk").is_file());
+    drop(folder);
+    std::fs::remove_dir_all(home).unwrap();
+}

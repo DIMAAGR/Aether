@@ -535,6 +535,27 @@ impl<A: App> ActivityAuthority<'_, A> {
         Ok(0)
     }
 
+    /// Stage one APK from a granted `content://` URI and hand it to Aether
+    /// Installer for explicit user review and confirmation.
+    pub(super) fn install_apk(&mut self, uri: &str) -> io::Result<i32> {
+        let Some(actions) = &mut self.start.actions else {
+            return Ok(START_INTENT_NOT_RESOLVED);
+        };
+        if !actions.claim_share(1)? {
+            return Ok(START_ABORTED);
+        }
+        let folder = self.receive_apk(uri)?;
+        folder.read_only()?;
+        let Some(actions) = &mut self.start.actions else {
+            return Ok(START_INTENT_NOT_RESOLVED);
+        };
+        if !actions.open_installer(folder.path())? {
+            return Ok(START_INTENT_NOT_RESOLVED);
+        }
+        folder.keep();
+        Ok(0)
+    }
+
     /// The panel closed. `path` is what the user chose.
     pub(super) fn document_chosen(&mut self, path: Option<PathBuf>) -> io::Result<()> {
         let (token, request, asked) =

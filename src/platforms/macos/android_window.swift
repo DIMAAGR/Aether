@@ -749,6 +749,10 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
             filesDue = 0
             return show(URL(fileURLWithPath: parts[2], isDirectory: true), mime: parts[1],
                         choosing: parts[0] == "1", over: view)
+        case 16:
+            guard filesDue == 1, window.attachedSheet == nil else { return false }
+            filesDue = 0
+            return installApk(URL(fileURLWithPath: text, isDirectory: true))
         case 12:
             return false
         case 8, 9:
@@ -876,6 +880,39 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
     @objc private func openChosen(_ item: NSMenuItem) {
         guard let pair = item.representedObject as? [URL], pair.count == 2 else { return }
         NSWorkspace.shared.open([pair[0]], withApplicationAt: pair[1], configuration: NSWorkspace.OpenConfiguration())
+    }
+
+    private func installApk(_ folder: URL) -> Bool {
+        guard let files = try? FileManager.default.contentsOfDirectory(
+            at: folder, includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
+              files.count == 1,
+              let file = files.first,
+              file.pathExtension.lowercased() == "apk",
+              let values = try? file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
+              values.isRegularFile == true, values.isSymbolicLink != true,
+              let handle = try? FileHandle(forReadingFrom: file) else {
+            print("installer refused invalid staged apk")
+            return false
+        }
+        defer { try? handle.close() }
+        let magic = (try? handle.read(upToCount: 4)) ?? Data()
+        guard magic == Data([0x50, 0x4b, 0x03, 0x04]) else {
+            print("installer refused non-zip apk")
+            return false
+        }
+        let id = Bundle.main.object(forInfoDictionaryKey: "AetherInstaller") as? String ?? "dev.aether.installer"
+        guard let installer = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) else {
+            print("installer not installed id=\(id)")
+            return false
+        }
+        #if AETHER_APP_SCRIPT || AETHER_COUNTER_CLICKS || AETHER_DRAWABLE_EVIDENCE
+        print("installer resolved, automation denied file=\(file.lastPathComponent)")
+        return true
+        #else
+        NSWorkspace.shared.open([file], withApplicationAt: installer, configuration: NSWorkspace.OpenConfiguration())
+        print("installer opened file=\(file.lastPathComponent)")
+        return true
+        #endif
     }
 
     private func share(_ items: [Any], over view: NSView) -> Bool {

@@ -88,6 +88,18 @@ impl Folder {
         }
     }
 
+    /// Copy one APK candidate as `package.apk` after verifying ZIP magic.
+    fn add_apk(&self, file: &File, limit: u64) -> io::Result<u64> {
+        let mut magic = [0u8; 4];
+        if file.read_at(&mut magic, 0)? != 4 || &magic != b"PK\x03\x04" {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "staged content is not a valid APK archive",
+            ));
+        }
+        self.add("package.apk", file, limit)
+    }
+
     pub(super) fn path(&self) -> &Path {
         &self.path
     }
@@ -212,6 +224,15 @@ impl<A: App> ActivityAuthority<'_, A> {
                 .unwrap_or_else(|| last_segment(uri));
             left -= folder.add(&name, &file, left)?;
         }
+        Ok(folder)
+    }
+
+    /// Stage one APK from a granted `content://` URI into a private folder as
+    /// `package.apk` after checking ZIP/APK magic bytes.
+    pub(super) fn receive_apk(&mut self, uri: &str) -> io::Result<Folder> {
+        let file = self.open_shared(uri)?;
+        let folder = Folder::create(&std::env::temp_dir())?;
+        folder.add_apk(&file, MAX_BYTES)?;
         Ok(folder)
     }
 

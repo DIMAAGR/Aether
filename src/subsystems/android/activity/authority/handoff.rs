@@ -217,6 +217,8 @@ enum Destination {
     Unresolved(i32),
     /// The Mac answers instead of another application.
     Host(crate::android::intent::HostRequest, Option<i32>),
+    /// Staged APK handoff to Aether Installer after `REQUEST_INSTALL_PACKAGES` consent.
+    InstallApk(String, Option<i32>),
     Private(Box<LaunchActivity>, Option<i32>),
     Web(String),
     Languages,
@@ -279,6 +281,52 @@ impl<A: App> ActivityAuthority<'_, A> {
             }
             Destination::Private(launch, wanted) => (launch, wanted),
             Destination::Host(asked, wanted) => return self.ask_host(asked, wanted),
+            Destination::InstallApk(uri, wanted) => {
+                return match self.start.permissions.install_packages(self.start.uid) {
+                    None => {
+                        eprintln!(
+                            "activity-authority: install apk refused (REQUEST_INSTALL_PACKAGES not declared)"
+                        );
+                        Ok(START_INTENT_NOT_RESOLVED)
+                    }
+                    Some(_) if self.install_packages_allowed() => {
+                        let token = self.token();
+                        Ok(match self.install_apk(&uri) {
+                            Ok(0) => {
+                                if let Some(request) = wanted {
+                                    self.deliver(token, request, 0, None)?;
+                                }
+                                0
+                            }
+                            Ok(code) => code,
+                            Err(error) => {
+                                eprintln!("activity-authority: install apk failed: {error}");
+                                START_INTENT_NOT_RESOLVED
+                            }
+                        })
+                    }
+                    Some(_) => {
+                        eprintln!(
+                            "activity-authority: install apk awaiting unknown-sources consent"
+                        );
+                        let token = self.token();
+                        let shown = (self.start.actions.as_mut()).map(|actions| {
+                            actions.open_settings_for(
+                                &self.start.bind.package_name,
+                                Some("install_packages"),
+                            )
+                        });
+                        Ok(match shown {
+                            Some(Ok(true)) => {
+                                self.away = Some((token, wanted));
+                                0
+                            }
+                            Some(Ok(false)) => START_ABORTED,
+                            _ => START_INTENT_NOT_RESOLVED,
+                        })
+                    }
+                };
+            }
             Destination::Languages => {
                 let (Some(languages), Some(actions)) =
                     (&self.start.languages, &mut self.start.actions)
@@ -900,6 +948,15 @@ impl<A: App> ActivityAuthority<'_, A> {
                 intent.action
             );
             return Ok(Destination::Settings(wanted, reason));
+        }
+        if intent.component.is_none()
+            && intent.package.is_none()
+            && data.as_ref().is_some_and(content)
+        {
+            intent.uri = tag.zip(data.clone());
+            if let Some(uri) = intent.install_apk_uri(resolved.as_deref()) {
+                return Ok(Destination::InstallApk(uri.to_owned(), wanted));
+            }
         }
         if let Some(class) = self.matching_activity(&intent, resolved.as_deref(), data.as_deref()) {
             // `ActivityTaskSupervisor.resolveActivity` names what it found.

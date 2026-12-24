@@ -1,6 +1,6 @@
 # AET-205 — Instalação estrutural de aplicativos por terceiros
 
-**Marco:** M07.5 (fundação) / M11 ([AET-176](176-catalogos-rede.md)) · **Estado:** Em andamento · **Versão:** 0.17.0+132 · **Depende de:** AET-149, AET-182, AET-188, AET-200, AET-204
+**Marco:** M07.5 (fundação) / M11 ([AET-176](176-catalogos-rede.md)) · **Estado:** Em andamento · **Versão:** 0.18.0+133 · **Depende de:** AET-149, AET-182, AET-188, AET-200, AET-204
 
 ## Objetivo
 
@@ -19,9 +19,14 @@ Decisão arquitetural: [ADR 107](../docs/decisions/decisoes.md#adr-107--instala�
 - [x] **Aether Settings**: acesso especial **"Instalar apps desconhecidos"** com opção **"Permitir desta fonte"** por aplicativo (sincronizado com `aether permission allow/deny/reset <pacote> android.permission.REQUEST_INSTALL_PACKAGES`).
 - [x] Correção colateral de compatibilidade descoberta na validação do Uptodown: `android:fitsSystemWindows` (`0x0101_00dd`) em `<activity>` aceito em `package/launcher.rs` (usado por `androidx.credentials.playservices.controllers.*`).
 
-### Fase 2 — `PackageInstaller` e intents de instalação (planejada)
+### Fase 2a — Intents `ACTION_INSTALL_PACKAGE` / `ACTION_VIEW` de APK → Aether Installer (0.18.0+133)
 
-- [ ] `ACTION_INSTALL_PACKAGE` e `ACTION_VIEW` para MIME `application/vnd.android.package-archive`, resolvendo `content://` (via `FileProvider` e `URI grants`) e validando tamanho/tipo antes de encaminhar ao pipeline oficial.
+- [x] `ACTION_INSTALL_PACKAGE` e `ACTION_VIEW` para MIME `application/vnd.android.package-archive`, exigindo `content://` (via `FileProvider` e `FLAG_GRANT_READ_URI_PERMISSION`), recusando `file://`, destino explícito e categorias não-`DEFAULT`.
+- [x] Barreira `REQUEST_INSTALL_PACKAGES` em `handoff.rs`: sem declaração recusa (`START_INTENT_NOT_RESOLVED`); declarado sem consentimento abre Aether Settings (`"install_packages"` com folha de consentimento); permitido faz estágio somente leitura (`package.apk`, magic `PK\x03\x04`) e abre `dev.aether.installer` via opcode `16` (`WindowActions::open_installer` / `android_window.swift`), nunca instalando silenciosamente.
+- [x] Testes unitários positivos e negativos em `intent.rs`, `shared_files/tests.rs` e `window_actions.rs`.
+- [ ] `EXTRA_RETURN_RESULT` real (aguarda callbacks da Fase 2b/3).
+
+### Fase 2b — `PackageInstaller` e sessões (planejada)
 - [ ] `IPackageInstaller` e `IPackageInstallerSession`: `createSession`, `openSession`, `openWrite`, `fsync`, `commit`, `abandon`, `getSessionInfo`, `getMySessions`, `registerCallback` / `unregisterCallback`.
 - [ ] `PackageInstaller.SessionParams`: `MODE_FULL_INSTALL`, `MODE_INHERIT_EXISTING`, `installLocation`, `appPackageName`, `size`, `installReason`, `requireUserAction`, `packageSource`.
 - [ ] Suporte a **split APKs** (múltiplos arquivos na mesma sessão, validação coerente de pacote/versão/assinatura/ABI).
