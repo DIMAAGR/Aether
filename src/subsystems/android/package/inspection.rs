@@ -92,8 +92,25 @@ pub fn native_code_images(apk: &[u8]) -> Result<Vec<NativeCodeImage>, ApkError> 
             continue;
         }
         let library = budget.read(&archive, entry, MAX_ENTRY_SIZE)?;
-        let ranges = elf::executable_ranges(&library)
-            .map_err(|e| ApkError::new(ErrorKind::Library, format!("`{}`: {e}", entry.name)))?;
+        let ranges = match elf::executable_ranges(&library) {
+            Ok(ranges) => ranges,
+            Err(e) if e.kind == elf::ErrorKind::Alignment => {
+                // ADR 109 / AET-061: do not abort the whole session when an APK
+                // bundles an optional 4 KiB library; omit it from the 16 KiB
+                // executable catalog so `dlopen` fails cleanly under W^X if invoked.
+                eprintln!(
+                    "native-code: skipped 4 KiB library `{}` ({})",
+                    entry.name, e.message
+                );
+                continue;
+            }
+            Err(e) => {
+                return Err(ApkError::new(
+                    ErrorKind::Library,
+                    format!("`{}`: {e}", entry.name),
+                ));
+            }
+        };
         if matches!(entry.method, Method::Stored) && entry.data_offset % LIBRARY_ALIGNMENT == 0 {
             whole.extend(ranges.iter().map(|range| CodeRange {
                 offset: entry.data_offset + range.offset,

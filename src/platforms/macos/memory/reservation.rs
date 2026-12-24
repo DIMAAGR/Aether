@@ -197,6 +197,37 @@ impl Reservation {
         Ok(())
     }
 
+    /// Transição unidirecional `RW -> RX` para páginas de compatibilidade 4 KiB
+    /// (AET-061 / ADR 109) após cópia de segmentos e relocações. Jamais concede
+    /// escrita e execução simultâneas (W^X).
+    pub fn make_executable(&mut self, pages: Range<usize>) -> io::Result<()> {
+        let page = page_size();
+        if pages.start % page != 0 || pages.end % page != 0 || pages.start >= pages.end {
+            return Err(invalid("intervalo não alinhado à página"));
+        }
+        let index = self
+            .loaded
+            .iter()
+            .position(|(r, protection)| {
+                *protection == Protection::ReadWrite && r.start <= pages.start && pages.end <= r.end
+            })
+            .ok_or_else(|| invalid("intervalo fora de páginas RW carregadas"))?;
+        self.protect(&pages, Protection::ReadExecute)?;
+        // SAFETY: intervalo mapeado e pertencente à reserva.
+        unsafe {
+            sys_icache_invalidate(self.base.as_ptr().add(pages.start).cast(), pages.len());
+        }
+        let (range, _) = self.loaded.remove(index);
+        let parts = [
+            (range.start..pages.start, Protection::ReadWrite),
+            (pages.clone(), Protection::ReadExecute),
+            (pages.end..range.end, Protection::ReadWrite),
+        ];
+        self.loaded
+            .extend(parts.into_iter().filter(|(r, _)| !r.is_empty()));
+        Ok(())
+    }
+
     fn protect(&self, pages: &Range<usize>, protection: Protection) -> io::Result<()> {
         // SAFETY: `pages` está alinhado e dentro da reserva, que pertence a
         // `self`. Nenhuma referência Rust aponta para essas páginas.

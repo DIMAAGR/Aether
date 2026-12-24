@@ -455,6 +455,53 @@ pub(crate) fn has_other_process(manifest: &Manifest, app: &ApplicationInfo) -> b
     })
 }
 
+fn reserved_global_process(package: &str, name: &str) -> bool {
+    if name == package {
+        return false;
+    }
+    let lower = name.to_ascii_lowercase();
+    matches!(lower.as_str(), "system" | "android" | "com.android" | "dev.aether")
+        || lower.starts_with("android.")
+        || lower.starts_with("com.android.")
+        || lower.starts_with("dev.aether.")
+}
+
+/// Validates and resolves an `android:process` declaration according to Android
+/// 15 `FrameworkParsingPackageUtils.validateName` / `ComponentParseUtils.buildProcessName`
+/// and ADR 110. Global names must be valid dot-separated identifiers and never
+/// alias reserved platform namespaces.
+pub(crate) fn valid_process_name(package: &str, name: &str) -> Result<String, &'static str> {
+    if name.is_empty() {
+        return Err("processo inválido");
+    }
+    if let Some(sub) = name.strip_prefix(':') {
+        if sub.is_empty() || !valid_name(sub, false) {
+            return Err("processo inválido");
+        }
+        return Ok(format!("{package}{name}"));
+    }
+    if reserved_global_process(package, name) {
+        return Err("processo global reservado");
+    }
+    if !valid_name(name, true) {
+        return Err("processo inválido");
+    }
+    Ok(name.to_owned())
+}
+
+/// Exact set of resolved process names declared in the signed manifest of an
+/// app (ADR 110). Used as the trust boundary instead of package-prefix checks.
+pub(crate) fn declared_processes(manifest: &Manifest) -> Result<Vec<String>, &'static str> {
+    let mut resolved = vec![manifest.package.clone()];
+    for raw in &manifest.processes {
+        let name = valid_process_name(&manifest.package, raw)?;
+        if !resolved.contains(&name) {
+            resolved.push(name);
+        }
+    }
+    Ok(resolved)
+}
+
 fn compound_name(package: &str, name: &str, kind: &str) -> io::Result<String> {
     if let Some(sub) = name.strip_prefix(':') {
         if sub.is_empty() || !valid_name(sub, false) {

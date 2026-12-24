@@ -71,11 +71,11 @@ pub(in crate::core::app) fn visual_profile(
     if manifest.shared_user_id.is_some() {
         return Err("sharedUserId");
     }
-    // A private process belongs to this app alone. A global one can be shared
-    // with another app, which has its own session here.
-    if (manifest.processes.iter()).any(|p| p != &manifest.package && !p.starts_with(':')) {
-        return Err("processo global");
-    }
+    // ADR 110: validate both private (`:sub`) and global (`a.b`) process names
+    // against Android 15 rules without permitting reserved platform namespaces.
+    // Because `sharedUserId` is refused above, global processes remain strictly
+    // isolated to this app's UID and session.
+    crate::android::package::app_info::declared_processes(manifest)?;
     if !inventory.native.is_empty() && !inventory.native.iter().any(|l| l.abi == "arm64-v8a") {
         return Err("código nativo sem arm64-v8a");
     }
@@ -345,8 +345,16 @@ mod tests {
             "sharedUserId"
         );
         assert_eq!(
-            refused(&|i| i.manifest.processes.push("org.example.shared".into())),
-            "processo global"
+            refused(&|i| i.manifest.processes.push("android.uid.system".into())),
+            "processo global reservado"
+        );
+        assert_eq!(
+            refused(&|i| i.manifest.processes.push("system".into())),
+            "processo global reservado"
+        );
+        assert_eq!(
+            refused(&|i| i.manifest.processes.push("bad_no_dot".into())),
+            "processo inválido"
         );
         assert_eq!(
             refused(&|i| i.native[0].abi = "x86_64".into()),
@@ -354,7 +362,7 @@ mod tests {
         );
         let mut plain = matching(app);
         plain.manifest.activity_declarations = vec![declared(app.launcher(), None, true)];
-        plain.manifest.processes = vec![":remote".into()];
+        plain.manifest.processes = vec![":remote".into(), "org.example.worker".into()];
         plain.native.clear();
         assert_eq!(admit(app, &plain), Ok(()));
     }

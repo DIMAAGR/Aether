@@ -144,6 +144,87 @@ pub(super) struct ProgramHeaders {
 }
 
 pub(super) fn parse(bytes: &[u8], process: bool) -> Result<ProgramHeaders, ElfError> {
+    parse_with_granularity(bytes, process, PAGE_SIZE)
+}
+
+/// Admissão de compatibilidade para bibliotecas ELF64 AArch64 `ET_DYN` com
+/// alinhamento de 4 KiB em host de 16 KiB (AET-061 / ADR 109).
+///
+/// Preserva W^X estrito: valida alinhamento de 4 KiB, ausência de `RWX` e de
+/// `ShadowCallStack`, e exige que nenhuma página física de 16 KiB contenha ao
+/// mesmo tempo código executável (`PF_X`) e dados graváveis mutáveis fora de
+/// `PT_GNU_RELRO`.
+pub(super) fn parse_compat_4k(bytes: &[u8]) -> Result<ProgramHeaders, ElfError> {
+    const PAGE_4K: u64 = 4 * KIB;
+    let headers = parse_with_granularity(bytes, false, PAGE_4K)?;
+    verify_16k_wx_separation(&headers.segments, headers.relro)?;
+    Ok(headers)
+}
+
+/// Verifica que nenhuma página de 16 KiB combina `PF_X` com bytes graváveis
+/// mutáveis pós-relocação (`PF_W` fora de `PT_GNU_RELRO`), conforme o layout
+/// compatível do AOSP `bionic/linker/linker_phdr.cpp`.
+pub(super) fn verify_16k_wx_separation(
+    segments: &[LoadSegment],
+    relro: Option<(u64, u64)>,
+) -> Result<(), ElfError> {
+    let relro_range = match relro {
+        Some((v, m)) if m > 0 => Some((v, v.checked_add(m).ok_or_else(|| format_err("PT_GNU_RELRO overflow"))?)),
+        _ => None,
+    };
+    let page_of = |addr: u64| addr / PAGE_SIZE;
+    let mut exec_pages = std::collections::BTreeSet::new();
+    for seg in segments.iter().filter(|s| s.flags.execute) {
+        let p0 = page_of(seg.vaddr);
+        let p1 = page_of(seg.end() - 1);
+        for p in p0..=p1 {
+            exec_pages.insert(p);
+        }
+    }
+    for seg in segments.iter().filter(|s| s.flags.write) {
+        let mut mutable_spans = Vec::new();
+        if let Some((r_start, r_end)) = relro_range
+            && r_start >= seg.vaddr
+            && r_end <= seg.end()
+        {
+            if r_start > seg.vaddr {
+                mutable_spans.push((seg.vaddr, r_start));
+            }
+            if r_end < seg.end() {
+                mutable_spans.push((r_end, seg.end()));
+            }
+        } else {
+            mutable_spans.push((seg.vaddr, seg.end()));
+        }
+        for (start, end) in mutable_spans {
+            if start >= end {
+                continue;
+            }
+            let p0 = page_of(start);
+            let p1 = page_of(end - 1);
+            for p in p0..=p1 {
+                if exec_pages.contains(&p) {
+                    return Err(ElfError::new(
+                        ErrorKind::Alignment,
+                        format!(
+                            "conflito W^X na página de 16 KiB {:#x}: código executável e dados mutáveis fora de PT_GNU_RELRO ({:#x}..{:#x}) compartilham a mesma página",
+                            p * PAGE_SIZE,
+                            start,
+                            end
+                        ),
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn parse_with_granularity(
+    bytes: &[u8],
+    process: bool,
+    granularity: u64,
+) -> Result<ProgramHeaders, ElfError> {
     let header = parse_header(bytes)?;
     let mut segments: Vec<LoadSegment> = Vec::new();
     let mut dynamic = None;
@@ -177,7 +258,7 @@ pub(super) fn parse(bytes: &[u8], process: bool) -> Result<ProgramHeaders, ElfEr
                         execute: flags & PF_X != 0,
                     },
                 };
-                validate_load(bytes, &segment, segments.last())?;
+                validate_load(bytes, &segment, segments.last(), granularity)?;
                 segments.push(segment);
             }
             PT_DYNAMIC => {
@@ -251,6 +332,7 @@ fn validate_load(
     bytes: &[u8],
     segment: &LoadSegment,
     previous: Option<&LoadSegment>,
+    granularity: u64,
 ) -> Result<(), ElfError> {
     let at = |what: &str| format!("PT_LOAD em {:#x}: {what}", segment.vaddr);
 
@@ -285,17 +367,20 @@ fn validate_load(
             segment.align
         ))));
     }
-    if segment.align < PAGE_SIZE {
+    if segment.align < granularity {
         return Err(alignment(format!(
-            "p_align {:#x} menor que 16 KiB; ELF exclusivo de páginas de {} KiB está fora do recorte",
+            "p_align {:#x} menor que {} KiB; ELF exclusivo de páginas de {} KiB está fora do recorte",
             segment.align,
+            granularity / KIB,
             segment.align / KIB
         )));
     }
-    if segment.offset % PAGE_SIZE != segment.vaddr % PAGE_SIZE {
+    if segment.offset % granularity != segment.vaddr % granularity {
         return Err(alignment(format!(
-            "p_offset {:#x} e p_vaddr {:#x} não são congruentes módulo 16 KiB",
-            segment.offset, segment.vaddr
+            "p_offset {:#x} e p_vaddr {:#x} não são congruentes módulo {} KiB",
+            segment.offset,
+            segment.vaddr,
+            granularity / KIB
         )));
     }
 
@@ -330,9 +415,12 @@ fn validate_load(
         if segment.vaddr < previous.vaddr {
             return Err(format_err(at("PT_LOAD fora de ordem crescente")));
         }
-        if segment.page_range().0 < previous.page_range().1 {
+        let prev_end_page = previous.end().div_ceil(granularity) * granularity;
+        let curr_start_page = (segment.vaddr / granularity) * granularity;
+        if curr_start_page < prev_end_page {
             return Err(alignment(format!(
-                "compartilha uma página de 16 KiB com o segmento em {:#x}",
+                "compartilha uma página de {} KiB com o segmento em {:#x}",
+                granularity / KIB,
                 previous.vaddr
             )));
         }
@@ -473,19 +561,23 @@ mod tests {
     #[test]
     fn load_admission_follows_16k_contract() {
         let file = vec![0u8; 0x1000];
-        assert!(validate_load(&file, &load(0x4270, 0x270, 0x4000, RX), None).is_ok());
+        assert!(validate_load(&file, &load(0x4270, 0x270, 0x4000, RX), None, PAGE_SIZE).is_ok());
 
-        let err = validate_load(&file, &load(0x1270, 0x270, 0x1000, RX), None).unwrap_err();
+        let err =
+            validate_load(&file, &load(0x1270, 0x270, 0x1000, RX), None, PAGE_SIZE).unwrap_err();
         assert_eq!(err.kind, ErrorKind::Alignment);
         assert!(err.message.contains("4 KiB"), "{err}");
 
-        let err = validate_load(&file, &load(0x4100, 0x200, 0x4000, RX), None).unwrap_err();
+        let err =
+            validate_load(&file, &load(0x4100, 0x200, 0x4000, RX), None, PAGE_SIZE).unwrap_err();
         assert_eq!(err.kind, ErrorKind::Alignment);
 
-        let err = validate_load(&file, &load(0x4000, 0, 0x4000, RWX), None).unwrap_err();
+        let err =
+            validate_load(&file, &load(0x4000, 0, 0x4000, RWX), None, PAGE_SIZE).unwrap_err();
         assert_eq!(err.kind, ErrorKind::Unsupported);
 
-        let err = validate_load(&file, &load(0x4000, 0xf80, 0x4000, R), None).unwrap_err();
+        let err =
+            validate_load(&file, &load(0x4000, 0xf80, 0x4000, R), None, PAGE_SIZE).unwrap_err();
         assert_eq!(err.kind, ErrorKind::Format);
         assert!(err.message.contains("truncado"), "{err}");
     }
@@ -495,7 +587,40 @@ mod tests {
         let file = vec![0u8; 0x1000];
         let first = load(0x0, 0x0, 0x4000, R);
         let second = load(0x200, 0x200, 0x4000, RX);
-        let err = validate_load(&file, &second, Some(&first)).unwrap_err();
+        let err = validate_load(&file, &second, Some(&first), PAGE_SIZE).unwrap_err();
         assert_eq!(err.kind, ErrorKind::Alignment);
+    }
+
+    #[test]
+    fn compat_4k_wx_separation_accepts_relro_boundary_and_rejects_mutable_overlap() {
+        const RW: SegmentFlags = SegmentFlags {
+            read: true,
+            write: true,
+            execute: false,
+        };
+        let rx = LoadSegment {
+            vaddr: 0x0,
+            memsz: 0x1200,
+            offset: 0x0,
+            filesz: 0x1200,
+            align: 0x1000,
+            flags: RX,
+        };
+        // RW starts on page 0 (0x2000), RELRO covers 0x2000..0x4000, mutable starts at 0x4000 (page 1).
+        let rw = LoadSegment {
+            vaddr: 0x2000,
+            memsz: 0x3000,
+            offset: 0x2000,
+            filesz: 0x2800,
+            align: 0x1000,
+            flags: RW,
+        };
+        assert!(verify_16k_wx_separation(&[rx.clone(), rw.clone()], Some((0x2000, 0x2000))).is_ok());
+        // Without RELRO, mutable RW at 0x2000 collides with RX on 16 KiB page 0 -> refused!
+        let err = verify_16k_wx_separation(&[rx.clone(), rw.clone()], None).unwrap_err();
+        assert_eq!(err.kind, ErrorKind::Alignment);
+        assert!(err.message.contains("conflito W^X"), "{err}");
+        // Partial RELRO ending at 0x3000 leaves mutable RW at 0x3000..0x4000 on page 0 -> refused!
+        assert!(verify_16k_wx_separation(&[rx, rw], Some((0x2000, 0x1000))).is_err());
     }
 }

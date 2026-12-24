@@ -92,6 +92,16 @@ impl<A: App> ActivityAuthority<'_, A> {
             return Err(unavailable("too many processes of the app"));
         }
         let packages = (self.start.packages.as_ref()).ok_or_else(|| unanswered("no packages"))?;
+        if !packages.declares_process(
+            self.start.uid,
+            &self.start.bind.package_name,
+            process,
+        ) {
+            return Err(Refusal::Exception(
+                EX_SECURITY,
+                format!("undeclared process {process}"),
+            ));
+        }
         let providers = packages
             .providers_in(&self.start.bind.info, process)
             .map_err(unavailable)?;

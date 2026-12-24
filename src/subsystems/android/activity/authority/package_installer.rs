@@ -161,7 +161,6 @@ pub(super) struct SessionParams {
     originating_uid: i32,
     whitelisted_restricted_permissions: Option<Vec<String>>,
     auto_revoke_permissions_mode: i32,
-    installer_package_name: Option<String>,
     is_multi_package: bool,
     is_staged: bool,
     force_queryable_override: bool,
@@ -211,7 +210,7 @@ impl SessionParams {
         }
         let whitelisted_restricted_permissions = read_string_list(request)?;
         let auto_revoke_permissions_mode = request.i32().map_err(malformed)?;
-        let installer_package_name = request.nullable_string().map_err(malformed)?;
+        let _installer_package_name = request.nullable_string().map_err(malformed)?;
         let is_multi_package = request.i32().map_err(malformed)? != 0;
         let is_staged = request.i32().map_err(malformed)? != 0;
         let force_queryable_override = request.i32().map_err(malformed)? != 0;
@@ -239,7 +238,6 @@ impl SessionParams {
             originating_uid,
             whitelisted_restricted_permissions,
             auto_revoke_permissions_mode,
-            installer_package_name,
             is_multi_package,
             is_staged,
             force_queryable_override,

@@ -62,7 +62,9 @@ impl LoadedImage {
                 })?;
         }
 
-        if let Some(relro) = image.relro() {
+        if image.is_compat_4k() {
+            self.finalize_compat_4k_protections(image)?;
+        } else if let Some(relro) = image.relro() {
             let (start, end) = relro.page_range();
             self.reservation
                 .make_read_only((start - first_page) as usize..(end - first_page) as usize)
@@ -72,6 +74,63 @@ impl LoadedImage {
                 })?;
         }
 
+        Ok(())
+    }
+
+    /// Aplica proteções finais W^X por página de 16 KiB depois de todas as
+    /// relocações (AET-061 / ADR 109):
+    /// - páginas que intersectam `PF_X` passam a `R-X` (unidirecional `RW -> RX`);
+    /// - páginas que intersectam bytes graváveis fora de `PT_GNU_RELRO` ficam `RW-`;
+    /// - demais páginas (`R--`, `RELRO` puro ou lacunas) passam a `R--`.
+    fn finalize_compat_4k_protections(&mut self, image: &ElfImage<'_>) -> Result<(), LoadError> {
+        use crate::subsystems::execution::elf::PAGE_SIZE;
+        let first_page = self.first_page;
+        let last_page = image.segments().last().expect("PT_LOAD admitido").page_range().1;
+        let relro = image.relro().map(|r| (r.vaddr(), r.end()));
+        let mut page_vaddr = first_page;
+        while page_vaddr < last_page {
+            let page_end = page_vaddr + PAGE_SIZE;
+            let has_exec = image
+                .segments()
+                .iter()
+                .any(|s| s.flags().execute && s.vaddr() < page_end && s.end() > page_vaddr);
+            let has_mut_write = image.segments().iter().any(|s| {
+                if !s.flags().write {
+                    return false;
+                }
+                if let Some((r_start, r_end)) = relro
+                    && r_start >= s.vaddr()
+                    && r_end <= s.end()
+                {
+                    let before = r_start > s.vaddr() && s.vaddr() < page_end && r_start > page_vaddr;
+                    let after = r_end < s.end() && r_end < page_end && s.end() > page_vaddr;
+                    before || after
+                } else {
+                    s.vaddr() < page_end && s.end() > page_vaddr
+                }
+            });
+            debug_assert!(
+                !(has_exec && has_mut_write),
+                "parse_compat_4k já provou disjunção W^X em páginas de 16 KiB"
+            );
+            let range = (page_vaddr - first_page) as usize..(page_end - first_page) as usize;
+            if has_exec {
+                self.reservation
+                    .make_executable(range)
+                    .map_err(|source| LoadError::Host {
+                        step: "proteção RX (4 KiB compat)",
+                        source,
+                    })?;
+            } else if !has_mut_write {
+                self.reservation
+                    .make_read_only(range)
+                    .map_err(|source| LoadError::Host {
+                        step: "proteção RO/RELRO (4 KiB compat)",
+                        source,
+                    })?;
+            }
+            page_vaddr = page_end;
+        }
         Ok(())
     }
 

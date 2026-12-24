@@ -28,6 +28,8 @@ pub struct Row {
     launcher: String,
     target_sdk: u16,
     fixture: Option<VisualFixture>,
+    /// Exact process names declared in the signed manifest (ADR 110).
+    declared_processes: Vec<String>,
 }
 
 /// One admitted APK, by its position in the registry.
@@ -54,6 +56,7 @@ impl AdmittedApp {
         version: i64,
         launcher: String,
         target_sdk: u16,
+        declared_processes: Vec<String>,
     ) -> std::io::Result<Self> {
         let denied = std::io::ErrorKind::PermissionDenied;
         if !hex(&digest)
@@ -75,6 +78,7 @@ impl AdmittedApp {
             launcher,
             target_sdk,
             fixture: None,
+            declared_processes,
         };
         if let Err(other) = SESSION.set(candidate)
             && SESSION.get() != Some(&other)
@@ -82,6 +86,17 @@ impl AdmittedApp {
             return Err(denied.into());
         }
         Ok(Self(LIMIT as u8))
+    }
+
+    pub(crate) fn declares_process(self, process: &str) -> bool {
+        self.row()
+            .declared_processes
+            .iter()
+            .any(|declared| declared == process)
+    }
+
+    pub(crate) fn has_declared_processes(self) -> bool {
+        !self.row().declared_processes.is_empty()
     }
 
     #[cfg(feature = "keystore")]
@@ -273,6 +288,7 @@ fn row(line: &str, third_party: bool) -> Result<Row, String> {
         launcher: launcher.into(),
         target_sdk,
         fixture: None,
+        declared_processes: Vec::new(),
     })
 }
 

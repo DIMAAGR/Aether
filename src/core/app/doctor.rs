@@ -34,11 +34,35 @@ pub(crate) fn check_bytes(bytes: &[u8]) -> Result<(package::Inventory, Vec<Check
             return;
         }
         let path = &library.path;
-        let check = match elf::check_library_headers(elf) {
-            Ok(segments) => Check::new(
+        let check = match elf::inspect_library_compatibility(elf) {
+            Ok(elf::LibraryCompatibility::Native16k(segments)) => Check::new(
                 State::Verified,
                 "elf",
                 format!("{path}: AArch64, {segments} PT_LOAD compatíveis com páginas de 16 KiB"),
+            ),
+            Ok(elf::LibraryCompatibility::Compat4kWxSafe {
+                strict_reason,
+                segments,
+                relro,
+            }) => Check::new(
+                State::Incompatible,
+                "elf",
+                format!(
+                    "{path}: {strict_reason} (AET-061: {segments} PT_LOAD, layout 4 KiB compatível W^X via {})",
+                    if relro.is_some() {
+                        "PT_GNU_RELRO"
+                    } else {
+                        "segmentos disjuntos"
+                    }
+                ),
+            ),
+            Ok(elf::LibraryCompatibility::Compat4kWxConflict {
+                strict_reason,
+                conflict_reason,
+            }) => Check::new(
+                State::Incompatible,
+                "elf",
+                format!("{path}: {strict_reason} (AET-061: {conflict_reason})"),
             ),
             Err(error) => {
                 let state = match error.kind {

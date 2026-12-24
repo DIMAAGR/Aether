@@ -383,6 +383,16 @@ impl PackageAuthority {
         app_info::process_providers(manifest, app, Some(process))
     }
 
+    /// Whether `process` is explicitly declared in the verified manifest of
+    /// the calling app (`uid`, `package`), per ADR 110.
+    pub(crate) fn declares_process(&self, uid: u32, package: &str, process: &str) -> bool {
+        let Ok(installed) = self.own(uid, package) else {
+            return false;
+        };
+        app_info::declared_processes(&installed.manifest)
+            .is_ok_and(|list| list.iter().any(|declared| declared == process))
+    }
+
     /// The enabled receivers of the caller's own package for a broadcast it
     /// sends: the one it names, or all whose filter accepts it.
     pub(crate) fn own_receivers(

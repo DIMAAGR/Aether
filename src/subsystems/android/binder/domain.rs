@@ -1477,13 +1477,22 @@ fn font_binding(
         && code == crate::android::activity::bind::BIND_APPLICATION
         && flags & super::parcel::ONE_WAY != 0
         && input.interface("android.app.IApplicationThread").is_ok()
-        && input.string().is_ok_and(|process| {
-            // An app also has the private processes named after its package.
-            process.strip_prefix(recipient.name()).is_some_and(|rest| {
-                rest.is_empty()
-                    || matches!(recipient, FixturePrincipal::VisualProbe(_))
-                        && rest.starts_with(':')
-            })
+        && input.string().is_ok_and(|process| match recipient {
+            FixturePrincipal::VisualProbe(app) if app.has_declared_processes() => {
+                // ADR 110: trust only the exact process names declared in the
+                // signed manifest bound to this session, never a string prefix.
+                process == app.package() || app.declares_process(&process)
+            }
+            FixturePrincipal::VisualProbe(app) => {
+                // Fixed catalog rows without a dynamic manifest list admit their
+                // package process and private `:sub` processes.
+                process == app.package()
+                    || app.declares_process(&process)
+                    || process
+                        .strip_prefix(app.package())
+                        .is_some_and(|rest| rest.starts_with(':'))
+            }
+            _ => process == recipient.name(),
         })
 }
 
@@ -1562,6 +1571,44 @@ fn hosted_font_binding_is_restricted_to_the_admitted_process() {
     assert!(named(format!("{}:remote", app.package())));
     assert!(!named(format!("{}.remote", app.package())));
     assert!(!named(format!("{}:remote", other.package())));
+
+    // ADR 110: declared global processes are authorized by exact manifest
+    // declaration bound to the session, never by package-name prefix.
+    #[cfg(feature = "keystore")]
+    {
+        let declared = vec![
+            "org.example.adr110".to_owned(),
+            "org.example.adr110:priv".to_owned(),
+            "org.global.worker".to_owned(),
+        ];
+        let ext = AdmittedApp::bind_session(
+            "1".repeat(64),
+            "2".repeat(64),
+            "org.example.adr110".into(),
+            1,
+            "org.example.adr110.Main".into(),
+            35,
+            declared,
+        )
+        .expect("bind external session");
+        let ext_owner = FixturePrincipal::HostedActivity(ext);
+        let ext_client = VisualProbe(ext);
+        let check = |sender, process: &str| {
+            let mut parcel = super::wire::Writer::default();
+            parcel
+                .interface("android.app.IApplicationThread")
+                .string(process);
+            font_binding(sender, ext_client, 5, ONE_WAY, &parcel.bytes)
+        };
+        assert!(check(ext_owner, "org.example.adr110"));
+        assert!(check(ext_owner, "org.example.adr110:priv"));
+        assert!(check(ext_owner, "org.global.worker"));
+        // Undeclared names are refused even when sharing the package prefix!
+        assert!(!check(ext_owner, "org.example.adr110.undeclared"));
+        assert!(!check(ext_owner, "org.example.adr110:undeclared"));
+        // Another app's principal can never bind this session's global process.
+        assert!(!check(HostedActivity(other), "org.global.worker"));
+    }
 }
 
 #[test]

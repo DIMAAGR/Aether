@@ -17,6 +17,9 @@ pub struct Preflight {
     pub inventory: Inventory,
     pub signature: signature::VerifiedSignature,
     pub incompatibilities: Vec<String>,
+    /// Non-blocking native library diagnostics (e.g. 4 KiB `.so` files deferred
+    /// to runtime `dlopen` per ADR 109 / AET-061).
+    pub native_warnings: Vec<String>,
     /// The authenticated digest, signer and manifest match a reviewed row.
     pub registered: bool,
 }
@@ -124,11 +127,22 @@ fn report(
             && signature.signers[0] == app.signer()
             && catalog::admit(app, &inventory).is_ok()
     });
-    let mut incompatibilities: Vec<_> = checks
+    let mut incompatibilities = Vec::new();
+    let mut native_warnings = Vec::new();
+    for check in checks
         .into_iter()
         .filter(|check| check.state != doctor::State::Verified)
-        .map(|check| format!("[{}] {}", check.phase, check.evidence))
-        .collect();
+    {
+        let entry = format!("[{}] {}", check.phase, check.evidence);
+        // ADR 109 / AET-061: separate APK admission from per-library 4 KiB
+        // native compatibility so optional `.so` files never block opening an
+        // app whose executed path does not `dlopen` them.
+        if check.phase == "elf" && check.evidence.contains("(AET-061:") {
+            native_warnings.push(entry);
+        } else {
+            incompatibilities.push(entry);
+        }
+    }
     if let Err(reason) = static_profile(&inventory, &signature) {
         incompatibilities.push(reason.into());
     }
@@ -136,6 +150,7 @@ fn report(
         inventory,
         signature,
         incompatibilities,
+        native_warnings,
         registered,
     }
 }
@@ -298,13 +313,35 @@ mod tests {
             "alias do launcher sem Activity alvo declarada"
         );
         assert_eq!(
-            refused(&|i, _| i.manifest.processes.push("org.example.shared".into())),
-            "processo global"
+            refused(&|i, _| i.manifest.processes.push("android.uid.system".into())),
+            "processo global reservado"
+        );
+        assert_eq!(
+            refused(&|i, _| i.manifest.processes.push("com.android.phone".into())),
+            "processo global reservado"
+        );
+        assert_eq!(
+            refused(&|i, _| i.manifest.processes.push("bad_no_dot".into())),
+            "processo inválido"
         );
         assert_eq!(
             refused(&|i, _| i.manifest.shared_user_id = Some("android.uid.system".into())),
             "sharedUserId"
         );
+        // Valid declared global process without sharedUserId is admitted (ADR 110).
+        let (mut with_global, sig) = candidate();
+        with_global.manifest.processes.push("org.example.worker".into());
+        assert!(static_profile(&with_global, &sig).is_ok());
+        // 4 KiB ELF alignment diagnostic is separated into `native_warnings`
+        // rather than blocking APK admission (ADR 109 / AET-061).
+        let checks = vec![doctor::Check::new(
+            doctor::State::Incompatible,
+            "elf",
+            "lib/arm64-v8a/libopt.so: alinhamento: PT_LOAD em 0x0: p_align 0x1000 menor que 16 KiB (AET-061: 3 PT_LOAD, layout 4 KiB compatível W^X via PT_GNU_RELRO)",
+        )];
+        let pref = report(with_global, checks, sig);
+        assert!(pref.incompatibilities.is_empty());
+        assert_eq!(pref.native_warnings.len(), 1);
         assert_eq!(
             refused(&|i, _| i.native.push(NativeLibrary {
                 abi: "x86_64".into(),

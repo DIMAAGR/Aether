@@ -39,9 +39,50 @@ pub const MAX_VADDR_END: u64 = 64 * MIB;
 /// tamanho da reserva de endereços.
 pub const MAX_IMAGE_SPAN: u64 = 64 * MIB;
 
-/// Verifica a ABI e os program headers de uma biblioteca para o perfil de 16 KiB.
-pub(crate) fn check_library_headers(bytes: &[u8]) -> Result<usize, ElfError> {
-    headers::parse(bytes, false).map(|headers| headers.segments.len())
+/// Classificação de compatibilidade de uma biblioteca ELF64 AArch64 em host de
+/// 16 KiB (AET-061 / ADR 109).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LibraryCompatibility {
+    /// Alinhada nativamente a 16 KiB (perfil M00).
+    Native16k(usize),
+    /// Alinhada a 4 KiB mas sem conflito W^X em páginas de 16 KiB (ex.: `PT_GNU_RELRO`
+    /// separa `PF_X` dos dados graváveis mutáveis).
+    Compat4kWxSafe {
+        strict_reason: String,
+        segments: usize,
+        relro: Option<(u64, u64)>,
+    },
+    /// Alinhada a 4 KiB com conflito W^X na mesma página de 16 KiB; recusada para
+    /// preservar W^X.
+    Compat4kWxConflict {
+        strict_reason: String,
+        conflict_reason: String,
+    },
+}
+
+/// Classifica uma biblioteca nativa `arm64-v8a` distinguindo 16 KiB nativo,
+/// 4 KiB compatível com W^X via `PT_GNU_RELRO` e 4 KiB com conflito W^X.
+pub(crate) fn inspect_library_compatibility(
+    bytes: &[u8],
+) -> Result<LibraryCompatibility, ElfError> {
+    match headers::parse(bytes, false) {
+        Ok(h) => Ok(LibraryCompatibility::Native16k(h.segments.len())),
+        Err(err) if err.kind == ErrorKind::Alignment => match headers::parse_compat_4k(bytes) {
+            Ok(h) => Ok(LibraryCompatibility::Compat4kWxSafe {
+                strict_reason: err.to_string(),
+                segments: h.segments.len(),
+                relro: h.relro,
+            }),
+            Err(conflict) if conflict.kind == ErrorKind::Alignment => {
+                Ok(LibraryCompatibility::Compat4kWxConflict {
+                    strict_reason: err.to_string(),
+                    conflict_reason: conflict.message,
+                })
+            }
+            Err(other) => Err(other),
+        },
+        Err(other) => Err(other),
+    }
 }
 
 /// Faixa de arquivo de um `PT_LOAD` executável. Um linker pode juntar tabelas
@@ -235,19 +276,49 @@ pub struct ElfImage<'a> {
     executable_stack_requested: bool,
     initializers: Vec<u64>,
     finalizers: Vec<u64>,
+    compat_4k: bool,
 }
 
 impl<'a> ElfImage<'a> {
     /// Valida o arquivo inteiro: cabeçalho, segmentos, `PT_GNU_RELRO`,
-    /// seção dinâmica e relocações.
+    /// seção dinâmica e relocações (recorte estrito de 16 KiB — baseline M00).
     pub fn parse(bytes: &'a [u8]) -> Result<Self, ElfError> {
         let headers = headers::parse(bytes, false)?;
+        Self::from_headers(bytes, headers, false)
+    }
+
+    /// Valida uma biblioteca ELF64 AArch64 em modo compatível de 4 KiB sob W^X
+    /// estrito (AET-061 / ADR 109). Aceita tanto 16 KiB nativo quanto 4 KiB cujo
+    /// layout não mistura `PF_X` e `PF_W` mutável fora de `PT_GNU_RELRO` na
+    /// mesma página de 16 KiB.
+    #[allow(dead_code)]
+    pub fn parse_compat_4k(bytes: &'a [u8]) -> Result<Self, ElfError> {
+        match headers::parse(bytes, false) {
+            Ok(h) => Self::from_headers(bytes, h, false),
+            Err(err) if err.kind == ErrorKind::Alignment => {
+                let h = headers::parse_compat_4k(bytes)?;
+                Self::from_headers(bytes, h, true)
+            }
+            Err(err) => Err(err),
+        }
+    }
+
+    pub fn is_compat_4k(&self) -> bool {
+        self.compat_4k
+    }
+
+    fn from_headers(
+        bytes: &'a [u8],
+        headers: headers::ProgramHeaders,
+        compat_4k: bool,
+    ) -> Result<Self, ElfError> {
         let dynamic = headers
             .dynamic
             .ok_or_else(|| unsupported("sem PT_DYNAMIC"))?;
         let relro = relocations::validate_relro(headers.relro, &headers.segments)?;
         let mut image = ElfImage {
             bytes,
+            compat_4k,
             segments: headers.segments,
             tables: DynamicTables {
                 symtab: 0,

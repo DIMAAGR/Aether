@@ -207,3 +207,79 @@ impl LoadedImage {
         Ok((main, dependency))
     }
 }
+
+#[cfg(test)]
+mod compat_4k_tests {
+    use super::*;
+    use crate::subsystems::execution::elf::ErrorKind;
+    use std::path::PathBuf;
+
+    fn fixture_path(name: &str) -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/elf-compat-4k/build")
+            .join(name)
+    }
+
+    #[test]
+    fn compat_4k_relro_fixture_executes_under_strict_wx_while_m00_parse_refuses_it() {
+        let bytes = std::fs::read(fixture_path("libaether_compat_4k_relro.so")).expect(
+            "fixture libaether_compat_4k_relro.so gerada por tests/fixtures/elf-compat-4k/build.sh",
+        );
+
+        // Contrato M00 estrito continua recusando qualquer ELF 4 KiB.
+        assert_eq!(ElfImage::parse(&bytes).unwrap_err().kind, ErrorKind::Alignment);
+
+        // Modo compatível AET-061 admite o layout 4 KiB separado por PT_GNU_RELRO.
+        let image =
+            ElfImage::parse_compat_4k(&bytes).expect("parse_compat_4k deve admitir layout W^X");
+        assert!(image.is_compat_4k());
+        assert!(image.relro().is_some(), "fixture deve declarar PT_GNU_RELRO");
+
+        let loaded = LoadedImage::load(&image, None).expect("carga 4 KiB sob W^X");
+        let regions = loaded.regions().expect("consulta mach_vm_region");
+        assert!(!regions.is_empty());
+        for region in &regions {
+            assert!(
+                !(region.protection.write && region.protection.execute),
+                "violação W^X observada no kernel: {region:?}"
+            );
+        }
+        assert!(
+            regions
+                .iter()
+                .any(|r| r.protection.read && r.protection.execute && !r.protection.write),
+            "esperada região r-x observada pelo kernel: {regions:?}"
+        );
+        assert!(
+            regions
+                .iter()
+                .any(|r| r.protection.read && r.protection.write && !r.protection.execute),
+            "esperada região rw- pós-RELRO observada pelo kernel: {regions:?}"
+        );
+
+        let sym = image
+            .find_function("aether_compat4k_eval")
+            .expect("símbolo exportado aether_compat4k_eval");
+        // Primeira chamada: mutable_acc (10) += (3+4=7) -> 17; retorna 17 + (3*4=12) = 29.
+        // Segunda chamada: mutable_acc (17) += (5+6=11) -> 28; retorna 28 + (5*6=30) = 58.
+        let first = unsafe { loaded.call(&sym, Invocation::Int64(&[3, 4])) }
+            .expect("primeira chamada");
+        let second = unsafe { loaded.call(&sym, Invocation::Int64(&[5, 6])) }
+            .expect("segunda chamada");
+        assert_eq!(first, 29);
+        assert_eq!(second, 58);
+
+        let (freed, _) = loaded.release().expect("liberação confirmada pelo kernel");
+        assert!(freed >= 32 * 1024);
+    }
+
+    #[test]
+    fn compat_4k_without_relro_is_rejected_for_wx_conflict() {
+        let bytes = std::fs::read(fixture_path("libaether_compat_4k_conflict.so"))
+            .expect("fixture libaether_compat_4k_conflict.so");
+        assert_eq!(ElfImage::parse(&bytes).unwrap_err().kind, ErrorKind::Alignment);
+        let err = ElfImage::parse_compat_4k(&bytes).unwrap_err();
+        assert_eq!(err.kind, ErrorKind::Alignment);
+        assert!(err.message.contains("conflito W^X"), "{err}");
+    }
+}
