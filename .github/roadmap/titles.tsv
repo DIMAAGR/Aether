@@ -199,3 +199,4 @@
 201	Support Android accounts from an installed authenticator
 202	Run a quick battery with our own test apps
 203	Run SystemServer sessions and test campaigns without Python
+204	Give apps their network connections

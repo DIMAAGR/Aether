@@ -3124,8 +3124,8 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     aether::linux::grant_probe_display(inherited_policy_stream(&std::env::var(
                         "AETHER_TEST_EGL_FD",
                     )?)?)?;
-                    if std::env::var_os("AETHER_APP_INET").is_some() {
-                        aether::linux::grant_inet_group();
+                    if let Ok(channel) = std::env::var("AETHER_APP_NETWORK_FD") {
+                        aether::linux::grant_network(inherited_policy_stream(&channel)?);
                     }
                     let guest = std::env::var("AETHER_TEST_INSTALLED_PATH")?;
                     let hash = probe_digest.ok_or("missing installed APK digest")?;

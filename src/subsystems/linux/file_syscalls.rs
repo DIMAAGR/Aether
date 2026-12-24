@@ -32,6 +32,8 @@ pub(super) fn with_path(
         if let Some(n) = block.iter().position(|&b| b == 0) {
             name.extend_from_slice(&block[..n]);
             drop(space);
+            // Neighboring slashes count as one.
+            name.dedup_by(|a, b| [*a, *b] == *b"//");
             if !name.is_empty() && name.first() != Some(&b'/') && dir != -100 {
                 let child = FILES
                     .lock()
@@ -529,6 +531,16 @@ pub(super) fn fstat(fd: i32, address: usize) -> Result<i64, Pending> {
         drop(files);
         return write_stat_bytes(&node.metadata(), address);
     }
+    if files.inet(fd).is_some() {
+        drop(files);
+        // S_IFSOCK with every permission, as sockfs has it.
+        let mut status = [0; 128];
+        status[8..16].copy_from_slice(&(fd as u64).to_le_bytes());
+        status[16..20].copy_from_slice(&0o140777u32.to_le_bytes());
+        status[20..24].copy_from_slice(&1u32.to_le_bytes());
+        status[56..60].copy_from_slice(&4096u32.to_le_bytes());
+        return write_stat_bytes(&status, address);
+    }
     if let Some(Some(_)) = files.shared_memory(fd) {
         drop(files);
         return write_stat_bytes(&super::ashmem::metadata(), address);
@@ -814,6 +826,10 @@ pub(super) fn read(args: [u64; 6], positional: bool) -> Result<i64, Pending> {
     let [fd, at, len, offset, ..] = args;
     if positional && (offset as i64) < 0 {
         return Ok(-22);
+    }
+    if !positional && let Some(result) = super::sockets::inet::buffer([fd, at, len, 0, 0, 0], false)
+    {
+        return result;
     }
     if len > READ_PART {
         return read_whole(args, positional);

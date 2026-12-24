@@ -4,9 +4,9 @@
 
 O percentual de um marco é a fração das tarefas listadas para ele no [roadmap](docs/roadmap/roadmap.md#provas-incrementais) que estão concluídas ou encerradas no [quadro](tasks/README.md). Tarefas condicionais contam como as demais. O marco atual é o primeiro que ainda tem tarefas abertas.
 
-**Marco atual: M07.5 · Ecossistema Google** — 0% (0 de 5 tarefas)
+**Marco atual: M07.5 · Ecossistema Google** — 0% (0 de 6 tarefas)
 
-Desenvolvimento do marco atual: 8 de 35 subtarefas marcadas (23%). Uma tarefa só conta como concluída depois da validação em lote e do aceite dos critérios, por isso os dois números diferem.
+Desenvolvimento do marco atual: 15 de 46 subtarefas marcadas (33%). Uma tarefa só conta como concluída depois da validação em lote e do aceite dos critérios, por isso os dois números diferem.
 
 | Marco | Progresso | Concluídas |
 | --- | --- | --- |
@@ -18,7 +18,7 @@ Desenvolvimento do marco atual: 8 de 35 subtarefas marcadas (23%). Uma tarefa s�
 | M05 · Android Application Lifecycle | `████████████████████` 100% | 12 de 12 |
 | M06 · Graphical Application | `████████████████████` 100% | 5 de 5 |
 | M07 · Instalação e navegação local | `████████████████████` 100% | 34 de 34 |
-| **M07.5 · Ecossistema Google** ← atual | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 5 |
+| **M07.5 · Ecossistema Google** ← atual | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 6 |
 | M08 · Áudio e reprodução | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 10 |
 | M09 · Arquivos e documentos | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 10 |
 | M10 · Edição e produtividade | `░░░░░░░░░░░░░░░░░░░░` 0% | 0 de 10 |
@@ -152,6 +152,7 @@ O encerramento do M07 exige as tarefas e validações do marco e pelo menos [14 
 | --- | --- | --- |
 | [AET-187](tasks/187-ecossistema-google.md) · Compatibilidade com o ecossistema Google | Em andamento | — |
 | [AET-200](tasks/200-servicos-entre-apps.md) · Serviços e provedores entre apps instalados | Em andamento | [AET-187](tasks/187-ecossistema-google.md) |
+| [AET-204](tasks/204-rede-dos-apps.md) · Conexão de rede dos apps | Em andamento | — |
 | [AET-201](tasks/201-contas-locais.md) · Contas do Android com autenticador instalado | Planejada | [AET-200](tasks/200-servicos-entre-apps.md) |
 | [AET-202](tasks/202-bateria-rapida.md) · Bateria rápida com apps próprios | Planejada | [AET-154](tasks/154-catalogo-de-compatibilidade.md) |
 | [AET-199](tasks/199-menu-em-tela-cheia.md) · Menu do Fossify Notes derruba o app em tela cheia | Planejada | [AET-187](tasks/187-ecossistema-google.md) |

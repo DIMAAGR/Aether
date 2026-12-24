@@ -12,11 +12,11 @@ const TYPE_HANDLE: u32 = 0x7368_2a85;
 const FIRST_HANDLE: u32 = 20;
 
 #[derive(Default)]
-struct Recorder {
-    forgotten: RefCell<Vec<(u32, bool)>>,
+pub(super) struct Recorder {
+    pub(super) forgotten: RefCell<Vec<(u32, bool)>>,
     watched: RefCell<Vec<u32>>,
     refuse_watch: std::cell::Cell<bool>,
-    sent: RefCell<Vec<(u32, u32, Parcel)>>,
+    pub(super) sent: RefCell<Vec<(u32, u32, Parcel)>>,
 }
 
 impl App for Recorder {

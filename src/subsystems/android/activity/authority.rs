@@ -1034,6 +1034,7 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
                     .with_network(facades::NetworkGrants {
                         access: holds("android.permission.ACCESS_NETWORK_STATE"),
                         change: holds("android.permission.CHANGE_NETWORK_STATE"),
+                        internet: holds("android.permission.INTERNET"),
                     }),
             );
         }
@@ -1892,6 +1893,9 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
         }
         self.fire_alarms()?;
         self.tell_media_observers();
+        if let Some(facades) = &mut self.facades {
+            facades.tell_network_callbacks();
+        }
         for next in [self.restart_services(), self.attend_neighbors()]
             .into_iter()
             .flatten()
@@ -1919,6 +1923,7 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                     notices: self.start.actions.as_ref().and_then(|a| a.notices()),
                     storage: self.storage.map(|lease| lease.signal()),
                     media: (self.observed.iter().flatten().next()).map(media::Observed::signal),
+                    network: self.facades.as_ref().and_then(|f| f.network_signal()),
                 },
                 (None, Some(limit)) => HostEvent::DisconnectUntil(drain.reader.as_fd(), limit),
                 (None, None) => HostEvent::Readable(drain.reader.as_fd()),

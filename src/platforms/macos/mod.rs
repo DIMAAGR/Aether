@@ -10,6 +10,7 @@ pub(crate) mod core_foundation;
 pub(crate) mod directory_changes;
 pub(crate) mod fd_events;
 pub(crate) mod idle_sleep;
+pub(crate) mod inet;
 #[cfg(feature = "keystore")]
 pub(crate) mod key_wrapping;
 #[cfg(feature = "keystore")]

@@ -479,6 +479,7 @@ fn parse_as(
     let mut targets: Vec<&[Attribute]> = Vec::new();
     let mut explicit_action = false;
     let mut filter_data = false;
+    let mut filter_ranked = false;
     let mut filter = (false, false);
     let mut described = false;
 
@@ -564,11 +565,13 @@ fn parse_as(
                             explicit_action = false;
                             filter_data = false;
                             // A label or icon describes the match. Priority and
-                            // order would change which component is resolved.
-                            !attributes.iter().any(|a| {
+                            // order rank the matches of this filter alone, and an
+                            // explicit launch reads no filter.
+                            filter_ranked = attributes.iter().any(|a| {
                                 matches!(a.name.as_str(), "priority" | "order")
                                     || matches!(a.resource_id, Some(0x0101_001c | 0x0101_0558))
-                            })
+                            });
+                            true
                         }
                         (3, Some("activity" | "activity-alias"), "meta-data") => {
                             activity_metadata.push(attributes.clone());
@@ -856,7 +859,7 @@ fn parse_as(
                         activity_is_launcher = true;
                         manifest.declared.launcher_filter_described |= described;
                         // MAIN without data does not match a filter with it.
-                        if filter_data {
+                        if filter_data || filter_ranked {
                             launcher_attrs = None;
                         }
                     }
@@ -1476,6 +1479,18 @@ pub(super) mod tests {
         let manifest = read(vec![custom]);
         assert_eq!(manifest.launcher_activity.as_deref(), Some("dev.app.Main"));
         assert!(manifest.declared.launcher.is_none());
+        // Priority ranks the matches of its own filter.
+        let ranked = |at: usize| {
+            let mut both = main();
+            let mut view = E("intent-filter", vec![], vec![]);
+            view.2
+                .push(E("action", vec![("name", V::S("dev.VIEW"))], vec![]));
+            both.2.push(view);
+            both.2[at].1.push(("priority", V::I(999)));
+            read(vec![both]).declared
+        };
+        assert!(ranked(0).launcher.is_none());
+        assert!(ranked(1).launcher.is_some());
         // The first of two entries is the one getLaunchIntentForPackage
         // answers. The other stays an activity of its own.
         let manifest = read(vec![

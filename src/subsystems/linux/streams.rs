@@ -149,7 +149,9 @@ pub(super) fn read_parts(args: [u64; 6], positional: bool) -> Result<i64, Pendin
     };
     let file = {
         let files = FILES.lock().unwrap_or_else(|p| p.into_inner());
-        let known = files.is_stream(fd as i32) || files.pipe_end(fd as i32).is_some();
+        let known = files.is_stream(fd as i32)
+            || files.pipe_end(fd as i32).is_some()
+            || files.inet(fd as i32).is_some();
         let file = files.is_file(fd as i32);
         if !files.readable(fd as i32) {
             return Ok(-super::errno::EBADF);
@@ -182,7 +184,9 @@ pub(super) fn read_parts(args: [u64; 6], positional: bool) -> Result<i64, Pendin
 pub(super) fn write_parts(args: [u64; 6]) -> Option<Result<i64, Pending>> {
     let [fd, address, count, ..] = args;
     let files = FILES.lock().unwrap_or_else(|p| p.into_inner());
-    let known = files.pipe_end(fd as i32).is_some() || files.resolve_io(fd as i32).is_some();
+    let known = files.pipe_end(fd as i32).is_some()
+        || files.resolve_io(fd as i32).is_some()
+        || files.inet(fd as i32).is_some();
     if files.is_stream(fd as i32) || !known {
         return None;
     }

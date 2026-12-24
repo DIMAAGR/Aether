@@ -415,6 +415,11 @@ impl InitialActivity {
     fn spawn(self, prepared: PreparedWorker) -> io::Result<(Worker, Start)> {
         self.spawn_observed(prepared, None)
     }
+    fn may_use_network(&self) -> io::Result<bool> {
+        let uid = u32::try_from(self.bind.info.uid).map_err(|_| io::ErrorKind::InvalidData)?;
+        let answer = self.permissions.check(Some(INTERNET), uid, 0, uid)?;
+        Ok(answer == crate::android::permissions::PERMISSION_GRANTED)
+    }
     fn spawn_observed(
         self,
         mut prepared: PreparedWorker,
@@ -427,11 +432,8 @@ impl InitialActivity {
         }
         prepared.command.env(WAIT_FOR_ACTIVITY, "1");
         // r1 gives AID_INET to a process whose package holds INTERNET.
-        let uid = u32::try_from(self.bind.info.uid).map_err(|_| io::ErrorKind::InvalidData)?;
-        if self.permissions.check(Some(INTERNET), uid, 0, uid)?
-            == crate::android::permissions::PERMISSION_GRANTED
-        {
-            prepared.command.env("AETHER_APP_INET", "1");
+        if self.may_use_network()? {
+            grant_network(&mut prepared.command)?;
         }
         let mut worker = prepared.spawn_observed(record)?;
         worker.require_live()?;
@@ -487,7 +489,7 @@ impl Companions {
         .command(|| Ok((client, egl, ())))?;
         prepared.command.env(WAIT_FOR_ACTIVITY, "1");
         if self.network {
-            prepared.command.env("AETHER_APP_INET", "1");
+            grant_network(&mut prepared.command)?;
         }
         let (elapsed_millis, uptime_millis) = start_millis()?;
         let mut worker = prepared.spawn_observed(None)?;
@@ -505,6 +507,15 @@ impl Companions {
             uptime_millis,
         })
     }
+}
+
+/// Each process of the app has its own channel, which ends with it.
+fn grant_network(command: &mut Command) -> io::Result<()> {
+    let (app, own) = UnixStream::pair()?;
+    crate::android::netd::serve_app(own)?;
+    let fd = process::inherit_private_fd(command, app.into());
+    command.env("AETHER_APP_NETWORK_FD", fd.to_string());
+    Ok(())
 }
 
 /// Same pair and order as ProcessList.startProcessLocked and the guest
@@ -837,6 +848,11 @@ impl ReservedLaunch<'_> {
                     let libraries =
                         visual_request::installed_libraries(&launch.lease.root, app.package())?;
                     app_snapshot::create(logs, installed, &libraries, projection)?;
+                    if launch.initial.may_use_network()?
+                        && let Err(error) = app_snapshot::add_trusted_roots(logs)
+                    {
+                        eprintln!("activity: trusted roots of the Mac not read: {error}");
+                    }
                     snapshot::set_time_zone(logs)
                 })?;
                 WorkerSpec {

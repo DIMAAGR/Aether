@@ -53,6 +53,7 @@ fn host_ready(signal: std::os::fd::BorrowedFd<'_>, host: HostEvent<'_>) -> std::
             choice,
             notices,
             media,
+            network,
             deadline,
         } => {
             extra[0] = Some(finish);
@@ -60,6 +61,7 @@ fn host_ready(signal: std::os::fd::BorrowedFd<'_>, host: HostEvent<'_>) -> std::
             extra[2] = choice;
             extra[3] = notices;
             extra[4] = media;
+            extra[5] = network;
             (display, true, deadline)
         }
     };
@@ -121,6 +123,7 @@ fn native_event_and_broker_close_remain_observable_together() {
         choice: None,
         notices: None,
         media: None,
+        network: None,
         deadline,
     };
     assert!(host_ready(signal.as_fd(), event(Some(std::time::Instant::now()))).unwrap());

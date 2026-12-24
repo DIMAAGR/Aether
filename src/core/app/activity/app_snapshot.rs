@@ -183,6 +183,27 @@ pub(super) fn create(
     Ok(())
 }
 
+/// The roots of the Mac, for an app that may use the network. Without them the
+/// app still opens, and refuses every TLS server.
+pub(super) fn add_trusted_roots(logs: &Path) -> io::Result<()> {
+    use crate::android::netd::certificates::{DIRECTORY, SYSTEM_DIRECTORY, roots};
+    let roots = roots()?;
+    let out = private_files::open_directory(&File::open(logs)?, b"app-session")?;
+    let mut rows = format!("dir {DIRECTORY} 0 0 755\nalias {SYSTEM_DIRECTORY} {DIRECTORY}\n");
+    let (parent, name) = relative(&out, DIRECTORY, true)?;
+    private_files::make_directory(&parent, name.as_bytes())?;
+    let dir = private_files::open_directory(&parent, name.as_bytes())?;
+    for (name, text) in roots {
+        private_files::open(&dir, name.as_bytes(), false, true, true)?
+            .write_all(text.as_bytes())?;
+        rows.push_str(&format!(
+            "file {DIRECTORY}/{name} {} 0 0 644\nalias {SYSTEM_DIRECTORY}/{name} {DIRECTORY}/{name}\n",
+            sha256_hex(text.as_bytes())
+        ));
+    }
+    private_files::open_for_append(&out, b"manifest.txt", false)?.write_all(rows.as_bytes())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

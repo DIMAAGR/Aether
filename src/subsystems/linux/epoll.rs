@@ -6,7 +6,10 @@ use super::{
     errno::{EBADF, EFAULT, EINVAL},
     eventhub_wake,
 };
-use crate::platforms::{fd_events::ReadQueue, memory::copy};
+use crate::platforms::{
+    fd_events::{ReadQueue, Watch},
+    memory::copy,
+};
 use std::{
     collections::BTreeMap,
     os::fd::AsFd,
@@ -17,15 +20,40 @@ use std::{
 const CLOEXEC: u32 = 0x80000;
 const EVENT_SIZE: usize = 16;
 const EPOLLIN: u32 = 1;
+const EPOLLOUT: u32 = 4;
 const EPOLLERR: u32 = 8;
 const EPOLLHUP: u32 = 16;
+const EPOLLRDHUP: u32 = 0x2000;
 const EPOLLWAKEUP: u32 = 1 << 29;
+const EPOLLONESHOT: u32 = 1 << 30;
+const EPOLLET: u32 = 1 << 31;
 
 struct Registration {
     token: usize,
     data: u64,
     device_watch: bool,
     wake: Option<Arc<eventhub_wake::Registration>>,
+    asked: u32,
+    /// The connection of an IP socket.
+    inet: Option<Arc<std::os::fd::OwnedFd>>,
+}
+
+/// The events of one report of the host.
+fn events(registered: &Registration, event: &crate::platforms::fd_events::QueueEvent) -> u32 {
+    let mut flags = if event.write { EPOLLOUT } else { EPOLLIN };
+    if event.error || event.failed {
+        flags |= EPOLLERR;
+    }
+    // An IP peer that stopped sending can still receive.
+    let half = registered.inet.is_some() && !event.write && !event.failed;
+    if event.hangup {
+        flags |= if half {
+            registered.asked & EPOLLRDHUP
+        } else {
+            EPOLLHUP
+        };
+    }
+    flags
 }
 
 struct Registrations {
@@ -69,8 +97,31 @@ impl Epoll {
             1..=3 => {}
             _ => return Ok(-EINVAL),
         }
+        if event.0 & EPOLLONESHOT != 0 && !matches!(target, PollDescriptor::Inet(_)) {
+            return Err(Pending("EPOLLONESHOT fora do perfil de socket IP"));
+        }
         let token = (operation != 2).then_some(registrations.next_token);
         let (flags, data) = event;
+        let inet = match target {
+            PollDescriptor::Inet(host) => Some(Arc::clone(host)),
+            _ => None,
+        };
+        // The other sources have no writer that waits.
+        if flags & EPOLLOUT != 0
+            && !matches!(
+                target,
+                PollDescriptor::Inet(_)
+                    | PollDescriptor::UnixStream(_)
+                    | PollDescriptor::UnixPackets(_)
+            )
+        {
+            return Err(Pending("epoll de escrita fora do perfil de socket"));
+        }
+        if flags & EPOLLET != 0
+            && let PollDescriptor::EventCounter(counter) = target
+        {
+            counter.mark_every_write();
+        }
         let (device_watch, wake) = if flags & EPOLLWAKEUP != 0 && files.eventhub_power() {
             let domain = files
                 .binder_domain()
@@ -116,8 +167,13 @@ impl Epoll {
         } else {
             (false, None)
         };
+        let watch = Watch {
+            read: token.is_some() && flags & EPOLLIN != 0,
+            write: token.is_some() && flags & EPOLLOUT != 0,
+            edge: flags & EPOLLET != 0,
+        };
         self.queue
-            .change(target.as_fd(), token)
+            .watch(target.as_fd(), token.unwrap_or(0), watch)
             .map_err(|_| Pending("kevent recusou controle do epoll"))?;
         if let Some(token) = token {
             registrations.by_descriptor.insert(
@@ -127,6 +183,8 @@ impl Epoll {
                     data,
                     device_watch,
                     wake,
+                    asked: flags,
+                    inet,
                 },
             );
             registrations.next_token = token
@@ -177,8 +235,16 @@ pub(super) fn control(args: [u64; 6]) -> Result<i64, Pending> {
             return Ok(-EFAULT);
         }
         let flags = u32::from_le_bytes(event[..4].try_into().expect("epoll events"));
-        if flags & !EPOLLWAKEUP != EPOLLIN {
-            return Err(Pending("eventos epoll fora do perfil de leitura"));
+        let known = EPOLLIN
+            | EPOLLOUT
+            | EPOLLERR
+            | EPOLLHUP
+            | EPOLLRDHUP
+            | EPOLLWAKEUP
+            | EPOLLONESHOT
+            | EPOLLET;
+        if flags & !known != 0 {
+            return Err(Pending("eventos epoll fora do perfil"));
         }
         (
             flags,
@@ -195,6 +261,14 @@ pub(super) fn control(args: [u64; 6]) -> Result<i64, Pending> {
     };
     if files.is_file(fd) {
         return Ok(-1); // EPERM: a file cannot be waited for.
+    }
+    if let Some((socket, _)) = files.inet(fd)
+        && socket.host().is_none()
+    {
+        // Linux reports such a socket as hung up. The runtimes seen so far
+        // connect first.
+        eprintln!("linux: epoll of a socket with no destination refused");
+        return Ok(-1);
     }
     let Some(target) = files.pollable(fd)? else {
         return Ok(-EBADF);
@@ -231,7 +305,7 @@ pub(super) fn wait(args: [u64; 6]) -> Result<i64, Pending> {
             }
         }
     }
-    let events = match epoll.queue.wait(capacity as usize, timeout) {
+    let reported = match epoll.queue.wait(capacity as usize, timeout) {
         Ok(events) => events,
         Err(e) if e.kind() == std::io::ErrorKind::Interrupted => return Ok(-4),
         Err(_) => return Err(Pending("kevent recusou espera do epoll")),
@@ -241,8 +315,10 @@ pub(super) fn wait(args: [u64; 6]) -> Result<i64, Pending> {
         .registrations
         .lock()
         .unwrap_or_else(|e| e.into_inner());
-    let mut output = Vec::with_capacity(events.len() * EVENT_SIZE);
-    for event in events {
+    // Linux joins what one descriptor has to say. The host reports reading
+    // and writing apart.
+    let mut reports: Vec<(usize, u64, u32)> = Vec::with_capacity(reported.len());
+    for event in reported {
         let Some(registered) = registrations
             .by_descriptor
             .values()
@@ -250,16 +326,22 @@ pub(super) fn wait(args: [u64; 6]) -> Result<i64, Pending> {
         else {
             continue;
         };
-        let mut flags = EPOLLIN;
-        if event.hangup {
-            flags |= EPOLLHUP;
+        let flags = events(registered, &event);
+        if registered.asked & EPOLLONESHOT != 0
+            && let Some(host) = &registered.inet
+        {
+            epoll.queue.forget(host.as_fd());
         }
-        if event.error {
-            flags |= EPOLLERR;
+        match reports.iter_mut().find(|report| report.0 == event.token) {
+            Some(report) => report.2 |= flags,
+            None => reports.push((event.token, registered.data, flags)),
         }
+    }
+    let mut output = Vec::with_capacity(reports.len() * EVENT_SIZE);
+    for (_, data, flags) in reports {
         output.extend_from_slice(&flags.to_le_bytes());
         output.extend_from_slice(&[0; 4]);
-        output.extend_from_slice(&registered.data.to_le_bytes());
+        output.extend_from_slice(&data.to_le_bytes());
     }
     if output.is_empty() {
         return Ok(0);

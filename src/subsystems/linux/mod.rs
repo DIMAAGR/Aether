@@ -31,7 +31,8 @@ mod runtime;
 mod scan_io;
 mod signals;
 mod sockets;
-pub(crate) use sockets::ip_available;
+pub(crate) use errno::of as errno_of;
+pub(crate) use sockets::{inet::socket_address, ip_available};
 mod streams;
 mod suspend_blocker;
 mod threads;
@@ -751,10 +752,12 @@ pub fn admit_log(utc_offset: i64) {
     FILES.lock().unwrap_or_else(|e| e.into_inner()).log_offset = Some(utc_offset);
 }
 
-/// The INTERNET permission of the app, as the group that r1 maps it to.
+/// The INTERNET permission of the app: the channel that opens its
+/// connections. Without it the process has no way to a network.
 #[doc(hidden)]
-pub fn grant_inet_group() {
-    FILES.lock().unwrap_or_else(|e| e.into_inner()).inet_group = true;
+pub fn grant_network(channel: std::os::unix::net::UnixStream) {
+    let network = crate::subsystems::android::netd::Network::new(channel);
+    FILES.lock().unwrap_or_else(|e| e.into_inner()).network = Some(std::sync::Arc::new(network));
 }
 
 /// The admitted app's own credential and device private directories.

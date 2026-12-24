@@ -319,6 +319,10 @@ impl Descriptors {
             // The host end closes with the last number that names it.
             Content::Pipe(end, wake) => Content::Pipe(end.clone(), wake.clone()),
             Content::UnixStream(end) => Content::UnixStream(end.clone()),
+            Content::Inet(socket) => {
+                socket.retain();
+                Content::Inet(socket.clone())
+            }
             Content::NetworkConfig(handle) => Content::NetworkConfig(handle.clone()),
             Content::File(resource)
                 if self.is_stream(fd)

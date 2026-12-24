@@ -9,7 +9,10 @@ use crate::platforms::{fd_events as host, memory::copy};
 use std::{
     io::ErrorKind,
     os::fd::{AsFd, BorrowedFd, OwnedFd},
-    sync::{Condvar, Mutex},
+    sync::{
+        Condvar, Mutex,
+        atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed},
+    },
 };
 
 pub(super) const NONBLOCK: u32 = 0x800;
@@ -17,12 +20,17 @@ pub(super) const CLOEXEC: u32 = 0x80000;
 const EAGAIN: i64 = 11;
 const EINTR: i64 = 4;
 const EIO: i64 = 5;
+/// Far below what a pipe holds.
+const MARKERS: usize = 64;
 
 pub(super) struct Counter {
     read: OwnedFd,
     write: OwnedFd,
     value: Mutex<u64>,
     changed: Condvar,
+    /// Markers in the pipe. One is enough, unless a watcher counts writes.
+    markers: AtomicUsize,
+    every_write: AtomicBool,
 }
 
 impl AsFd for Counter {
@@ -39,7 +47,15 @@ impl Counter {
             write,
             value: Mutex::new(0),
             changed: Condvar::new(),
+            markers: AtomicUsize::new(0),
+            every_write: AtomicBool::new(false),
         })
+    }
+
+    /// A watcher by edge is told of each write, also when nobody has read the
+    /// previous one.
+    pub(super) fn mark_every_write(&self) {
+        self.every_write.store(true, Relaxed);
     }
 
     pub(super) fn read(&self, bytes: &mut [u8]) -> Result<usize, i64> {
@@ -58,7 +74,10 @@ impl Counter {
             }
             value = self.changed.wait(value).unwrap_or_else(|e| e.into_inner());
         }
-        host::read_marker(self.read.as_fd()).map_err(errno)?;
+        // The lock of the value also orders the markers.
+        for _ in 0..self.markers.swap(0, Relaxed) {
+            host::read_marker(self.read.as_fd()).map_err(errno)?;
+        }
         let taken = std::mem::take(&mut *value);
         self.changed.notify_all();
         Ok(taken)
@@ -76,8 +95,14 @@ impl Counter {
                 None => value = self.changed.wait(value).unwrap_or_else(|e| e.into_inner()),
             }
         };
-        if *value == 0 && next != 0 {
+        let again = *value != 0 && amount != 0 && self.every_write.load(Relaxed);
+        if again && self.markers.load(Relaxed) == MARKERS {
+            host::read_marker(self.read.as_fd()).map_err(errno)?;
+            self.markers.fetch_sub(1, Relaxed);
+        }
+        if *value == 0 && next != 0 || again {
             host::write_marker(self.write.as_fd()).map_err(errno)?;
+            self.markers.fetch_add(1, Relaxed);
         }
         *value = next;
         self.changed.notify_all();
@@ -187,5 +212,33 @@ mod tests {
         assert_eq!(counter.take(false), Ok(u64::MAX - 1));
         assert_eq!(writer.join().unwrap(), Ok(()));
         assert_eq!(counter.take(false), Ok(5));
+    }
+
+    #[test]
+    fn a_watcher_by_edge_hears_every_write_and_one_read_empties() {
+        let counter = Counter::empty().ok().unwrap();
+        let queue = host::ReadQueue::new().unwrap();
+        let watch = host::Watch {
+            read: true,
+            write: false,
+            edge: true,
+        };
+        counter.mark_every_write();
+        queue.watch(counter.as_fd(), 1, watch).unwrap();
+        let ready = || {
+            queue
+                .wait(4, Some(std::time::Duration::ZERO))
+                .unwrap()
+                .len()
+        };
+        for _ in 0..3 * MARKERS {
+            assert_eq!(ready(), 0);
+            counter.add(1, true).unwrap();
+            assert_eq!(ready(), 1);
+        }
+        assert_eq!(counter.take(true), Ok(3 * MARKERS as u64));
+        assert_eq!(counter.take(true), Err(-EAGAIN));
+        counter.add(1, true).unwrap();
+        assert_eq!(counter.take(true), Ok(1));
     }
 }

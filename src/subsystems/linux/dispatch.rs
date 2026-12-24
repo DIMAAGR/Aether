@@ -459,7 +459,9 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
         198 => sockets::create(args),
         199 => sockets::pair(args),
         200 => sockets::bind(args),
+        201 => sockets::listen(args),
         203 => sockets::connect(args),
+        204 => sockets::get_own_name(args),
         205 => sockets::get_peer_name(args),
         206 => sockets::send_to(args),
         207 => sockets::receive_from(args),
@@ -486,6 +488,7 @@ pub(super) fn write_one(fd: i32, address: usize, count: u64) -> Result<i64, Pend
         .or_else(|| super::fd_events::try_write_pipe(fd, address, count))
         .or_else(|| sockets::packets::try_write(fd, address, count))
         .or_else(|| sockets::pair_io(fd, address, count, 0, true))
+        .or_else(|| sockets::inet::buffer([fd as u64, address as u64, count, 0, 0, 0], true))
         .unwrap_or_else(|| super::file_syscalls::private_write(fd, address, count, None))
 }
 

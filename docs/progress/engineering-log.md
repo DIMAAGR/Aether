@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-24 · [AET-204](../../tasks/204-rede-dos-apps.md) · Apps reach the internet.** VLC plays a video straight from an HTTPS address. The app process still has no network of its own: it asks Aether, which checks the destination, opens the connection on the Mac and hands over that one connection. Only an app that declares `INTERNET` can ask, and services of the Mac itself stay out of reach. Trusted roots come from macOS. Listening for connections is not there yet, and a comparison with the reference Android is still open. Suite: 1311 passed, 0 failed, 20 ignored.
+
 **2026-12-24 · [AET-187](../../tasks/187-ecossistema-google.md) · Material Files creates, renames, compresses and deletes files.** It also uncovered a failure that could end any app while it opened: macOS refuses a file descriptor when the other side has not read yet, and Aether took that for a fatal error. It now waits. Apps also find a Wi-Fi service, which reports the radio as off, and the public thread priority calls. Suite: 1295 passed, 0 failed, 20 ignored.
 
 **2026-12-24 · [AET-187](../../tasks/187-ecossistema-google.md) · The window takes the shape of the video.** When an app hides the system bars and centers a picture with the shape of a video, the Mac window takes that shape, keeps its area and returns to its own size afterwards. A size the user picks stays. The rule names no app. Checked with VLC, along with back, subtitles, tracks, speed and resizing while playing. Leaving a video no longer ends VLC: requests of a screen that is already gone are ignored, as on Android 15. Suite: 1293 passed, 0 failed, 20 ignored.

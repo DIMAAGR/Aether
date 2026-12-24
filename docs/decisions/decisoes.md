@@ -1627,3 +1627,23 @@ O texto do aviso precisa dizer que um app passa a confiar no microG como se foss
 **Consequências.** A ponte precisa cobrir referências, morte, arquivos e chamadas aninhadas, com limite por consumidor. O UID de apresentação aparece em `getCallingUid` e nas consultas de pacote. Um app que troque o próprio UID por mensagem continua mandando 10009, e o caso precisa de prova.
 
 **Revisão.** Rever se um provedor real depender do UID enviado na mensagem ou se o custo da ponte passar do orçamento de latência.
+
+## ADR 106 — Rede dos apps por conexões entregues pelo supervisor
+
+**Estado: antecipação ao M07.5 aprovada pelo mantenedor em 24/12/2026. Desenho em prova.** Origem na [AET-204](../../tasks/204-rede-dos-apps.md).
+
+**Necessidade.** Todo processo de app nega a rede no perfil do macOS ([ADR 079](#adr-079--confinamento-do-worker-hospedado-antes-de-apks-de-terceiros)). Sem conexão, a maior parte dos apps do M07.5 não chega a Perfect.
+
+**Decisão.** O processo do app continua sem rede. Ao conectar, ele pede ao supervisor por um canal privado. O supervisor confere o destino, abre o soquete no macOS e entrega o descritor daquela conexão. O canal só existe para app com `INTERNET`. A resolução de nomes também fica no supervisor, com o protocolo do `dnsproxyd`.
+
+**Prova da premissa, 24/12/2026, macOS 27.** Um processo com `(deny default)` envia e recebe pelo soquete recebido já conectado. Conectar de novo, enviar a outro destino, abrir outro soquete e associar porta devolvem `EPERM`.
+
+| Alternativa | Motivo |
+| --- | --- |
+| Liberar `network-outbound` no perfil do app | O código nativo do app alcançaria os serviços locais do Mac sem passar pelo Aether |
+| Copiar os dados pelo supervisor | Custo por byte, sem ganho de isolamento sobre o soquete conectado |
+| Pilha TCP/IP própria | Exige privilégio ou tradução completa de rede |
+
+**Consequências.** Endereços do próprio Mac são recusados como porta fechada, porque a sessão não tem serviços neles. A rede local continua alcançável, como num aparelho no mesmo Wi-Fi. As raízes de confiança são as do macOS, em `/etc/ssl/cert.pem`, porque a lista do AOSP só pode ser redistribuída com exceção. As duas listas não são idênticas. Uma raiz que o usuário acrescentou ao Mac não entra. Escutar conexões fica fora deste recorte.
+
+**Revisão.** Rever se o macOS deixar de aceitar o soquete recebido, se um controle negativo passar ou quando um app precisar escutar.

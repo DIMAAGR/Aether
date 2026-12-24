@@ -274,9 +274,9 @@ Percentages show the share of tracked roadmap tasks completed. They measure the 
 
 | Total | Completed | In progress | Investigating | Planned | Conditional | Blocked | Deferred |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 201 | 104 | 28 | 5 | 27 | 30 | 0 | 7 |
+| 202 | 104 | 29 | 5 | 27 | 30 | 0 | 7 |
 
-Overall `██████████░░░░░░░░░░` 52% (104/201)
+Overall `██████████░░░░░░░░░░` 51% (104/202)
 
 [GitHub Issues](https://github.com/DIMAAGR/Aether/issues) · [GitHub Projects](https://github.com/users/DIMAAGR/projects/1) · [Contributing](CONTRIBUTING.md)
 
@@ -290,7 +290,7 @@ Overall `██████████░░░░░░░░░░` 52% (104/
 | M05 · Android Application Lifecycle | `████████████████████` 100% (12/12) |
 | M06 · Graphical Application | `████████████████████` 100% (5/5) |
 | M07 · Instalação e navegação local | `████████████████████` 100% (34/34) |
-| M07.5 · Ecossistema Google | `░░░░░░░░░░░░░░░░░░░░` 0% (0/5) |
+| M07.5 · Ecossistema Google | `░░░░░░░░░░░░░░░░░░░░` 0% (0/6) |
 | M08 · Áudio e reprodução | `░░░░░░░░░░░░░░░░░░░░` 0% (0/10) |
 | M09 · Arquivos e documentos | `░░░░░░░░░░░░░░░░░░░░` 0% (0/10) |
 | M10 · Edição e produtividade | `░░░░░░░░░░░░░░░░░░░░` 0% (0/10) |
@@ -302,7 +302,7 @@ Overall `██████████░░░░░░░░░░` 52% (104/
 | M16 · Web e integração final | `░░░░░░░░░░░░░░░░░░░░` 0% (0/6) |
 | Android Runtime | `█████████████░░░░░░░` 67% (20/30) |
 | Architecture | `█████████████░░░░░░░` 65% (13/20) |
-| Compatibility | `█████████████░░░░░░░` 66% (39/59) |
+| Compatibility | `█████████████░░░░░░░` 65% (39/60) |
 | Desktop Integration | `██████████░░░░░░░░░░` 50% (10/20) |
 | Developer Tools | `██░░░░░░░░░░░░░░░░░░` 8% (2/25) |
 | Performance | `██████░░░░░░░░░░░░░░` 28% (9/32) |
@@ -375,7 +375,7 @@ Overall `██████████░░░░░░░░░░` 52% (104/
 </details>
 
 <details>
-<summary>Compatibility · 59 tasks</summary>
+<summary>Compatibility · 60 tasks</summary>
 
 | AET | Scope | Status |
 | --- | --- | --- |
@@ -438,6 +438,7 @@ Overall `██████████░░░░░░░░░░` 52% (104/
 | [AET-201](tasks/201-contas-locais.md) | Support Android accounts from an installed authenticator | Planned |
 | [AET-202](tasks/202-bateria-rapida.md) | Run a quick battery with our own test apps | Planned |
 | [AET-203](tasks/203-sessao-sem-python.md) | Run SystemServer sessions and test campaigns without Python | Planned |
+| [AET-204](tasks/204-rede-dos-apps.md) | Give apps their network connections | In progress |
 
 </details>
 
@@ -569,7 +570,7 @@ Overall `██████████░░░░░░░░░░` 52% (104/
 
 ## Security
 
-Native execution means guest code runs on your CPU, so containment comes before compatibility. Each app runs in its own worker process. Before the Android linker loads, the worker applies a deny-by-default macOS sandbox profile that the Core composed for that session. The app can write only to its own private data. Network, `fork`, `exec` and host files outside verified artifacts are denied. A library that tries a raw Darwin system call is refused when it loads. Memory is mapped W^X, and every guest pointer passed to a system call is checked against the guest's mappings. [Hosted confinement](tasks/149-confinamento-hospedado.md) · [ADR 079](docs/decisions/decisoes.md#adr-079--confinamento-do-worker-hospedado-antes-de-apks-de-terceiros) · [Investigations](docs/progress/engineering-log.md#security-investigations)
+Native execution means guest code runs on your CPU, so containment comes before compatibility. Each app runs in its own worker process. Before the Android linker loads, the worker applies a deny-by-default macOS sandbox profile that the Core composed for that session. The app can write only to its own private data. Opening a connection, `fork`, `exec` and host files outside verified artifacts are denied. An app that declares `INTERNET` asks Aether, which checks the destination, opens the connection and hands over only that one. A library that tries a raw Darwin system call is refused when it loads. Memory is mapped W^X, and every guest pointer passed to a system call is checked against the guest's mappings. [Hosted confinement](tasks/149-confinamento-hospedado.md) · [ADR 079](docs/decisions/decisoes.md#adr-079--confinamento-do-worker-hospedado-antes-de-apks-de-terceiros) · [Investigations](docs/progress/engineering-log.md#security-investigations)
 
 > [!CAUTION]
 > Do not use the current runtime for untrusted APKs or native libraries. Third-party admission ([AET-062](tasks/062-admissao-apks-terceiros.md)) is still open.

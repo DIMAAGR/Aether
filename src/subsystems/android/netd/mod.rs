@@ -3,9 +3,18 @@
 //! Based on system/netd/server/{NetdNativeService,EventReporter}.cpp.
 //! Copyright (C) The Android Open Source Project, Apache License 2.0.
 
+mod apps;
+#[cfg(feature = "keystore")]
+pub(crate) mod certificates;
 pub(crate) mod control;
 mod permissions;
 mod resolver;
+
+#[cfg(test)]
+pub(crate) use apps::local as local_network;
+#[cfg(feature = "keystore")]
+pub(crate) use apps::serve as serve_app;
+pub(crate) use apps::{Network, Wanted};
 
 use super::binder::{
     Domain, FixturePrincipal, Parcel,

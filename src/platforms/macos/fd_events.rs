@@ -194,8 +194,20 @@ pub(crate) struct QueueEvent {
     #[cfg(all(test, feature = "keystore"))]
     pub exit_pid: Option<u32>,
     pub token: usize,
+    /// Room to write, and not something to read.
+    pub write: bool,
     pub hangup: bool,
     pub error: bool,
+    /// The peer ended with an error, such as a refused connection.
+    pub failed: bool,
+}
+
+/// What a descriptor is watched for, and whether only changes count.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Watch {
+    pub read: bool,
+    pub write: bool,
+    pub edge: bool,
 }
 
 pub(super) fn new_queue() -> io::Result<OwnedFd> {
@@ -223,21 +235,46 @@ impl ReadQueue {
     }
 
     pub(crate) fn forget(&self, fd: BorrowedFd<'_>) {
-        let _ = self.change(fd, None);
+        let _ = self.watch(fd, 0, Watch::default());
+    }
+
+    /// Replace what the descriptor is watched for. Watching again reports a
+    /// state that is already there, also by edge.
+    pub(crate) fn watch(&self, fd: BorrowedFd<'_>, token: usize, watch: Watch) -> io::Result<()> {
+        for (filter, wanted) in [
+            (libc::EVFILT_READ, watch.read),
+            (libc::EVFILT_WRITE, watch.write),
+        ] {
+            match self.apply(fd.as_raw_fd(), filter, libc::EV_DELETE, 0) {
+                Err(error) if error.raw_os_error() != Some(libc::ENOENT) => return Err(error),
+                _ => {}
+            }
+            if wanted {
+                let edge = if watch.edge { libc::EV_CLEAR } else { 0 };
+                let flags = libc::EV_ADD | libc::EV_ENABLE | edge;
+                self.apply(fd.as_raw_fd(), filter, flags, token)?;
+            }
+        }
+        Ok(())
     }
 
     fn change_raw(&self, fd: i32, token: Option<usize>) -> io::Result<()> {
+        let flags = if token.is_some() {
+            libc::EV_ADD | libc::EV_ENABLE
+        } else {
+            libc::EV_DELETE
+        };
+        self.apply(fd, libc::EVFILT_READ, flags, token.unwrap_or(0))
+    }
+
+    fn apply(&self, fd: i32, filter: i16, flags: u16, token: usize) -> io::Result<()> {
         let change = libc::kevent {
             ident: fd as _,
-            filter: libc::EVFILT_READ,
-            flags: if token.is_some() {
-                libc::EV_ADD | libc::EV_ENABLE
-            } else {
-                libc::EV_DELETE
-            },
+            filter,
+            flags,
             fflags: 0,
             data: 0,
-            udata: token.unwrap_or(0) as *mut libc::c_void,
+            udata: token as *mut libc::c_void,
         };
         // SAFETY: the descriptor is borrowed from the caller for this operation,
         // and the initialized changelist is live until kevent returns.
@@ -294,8 +331,10 @@ impl ReadQueue {
                         && event.flags & libc::EV_ERROR == 0)
                         .then_some(event.ident as u32),
                     token: event.udata as usize,
+                    write: event.filter == libc::EVFILT_WRITE,
                     hangup: event.flags & libc::EV_EOF != 0,
                     error: event.flags & libc::EV_ERROR != 0,
+                    failed: event.flags & libc::EV_EOF != 0 && event.fflags != 0,
                 }
             })
             .collect())

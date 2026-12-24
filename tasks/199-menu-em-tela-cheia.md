@@ -40,3 +40,7 @@ O Aether recusou um `relayout` com `EX_UNSUPPORTED_OPERATION`. O app não trata 
 - [ ] Menus dos outros apps do M07 abertos em tela cheia.
 - [ ] Voltar da tela cheia com o menu aberto.
 - [ ] Baseline da M00 preservada.
+
+## Outra ocorrência, 24/12/2026
+
+O VLC cai com a mesma exceção ao abrir uma atividade em formato de diálogo, provavelmente com `WRAP_CONTENT` e centralizada, porque `frame_extent` só aceita a janela inteira ou recortes no canto superior esquerdo. Os parâmetros da janela não foram registrados. Ocorrência na [AET-204](204-rede-dos-apps.md). Não prova que seja a causa do Notes.

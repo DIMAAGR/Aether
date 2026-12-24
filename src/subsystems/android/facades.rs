@@ -9,8 +9,10 @@
 //! - `input_method`: no input method is selected, so a start from a
 //!   registered client gets `InputBindResult.NO_IME` through the client's
 //!   `onStartInputResult`. IME tracing is off.
-//! - `connectivity`: no global proxy and no network. Callbacks are registered
+//! - `connectivity`: no global proxy, and the way out of the Mac as one wired
+//!   network. Callbacks hear when it comes and goes
 //!   and have nothing to report.
+//! - `servicediscovery`: every request to the local network fails at once.
 //! - `network_management`: an app may restate its own default cleartext
 //!   policy, which changes nothing.
 //! - `content`: observers of public immutable DeviceConfig and modeled settings.
@@ -53,6 +55,7 @@ mod channels;
 mod clipboard;
 mod connectivity;
 pub(crate) mod content;
+mod discovery;
 mod jobs;
 mod keyboard;
 mod media_session;
@@ -131,6 +134,9 @@ const MEDIA_SESSION_NODE: u64 = ACCESSIBILITY_NODE + 29;
 /// Answered by the activity authority, which knows the other apps.
 pub(crate) const PERMISSION_CHECKER_NODE: u64 = ACCESSIBILITY_NODE + 28;
 pub(crate) const PERMISSION_CHECKER: &str = "android.permission.IPermissionChecker";
+const DISCOVERY_NODE: u64 = ACCESSIBILITY_NODE + 30;
+/// One node for each client of the discovery.
+const FIRST_CONNECTOR_NODE: u64 = ACCESSIBILITY_NODE + 256;
 /// One node for each service of `absent`.
 const FIRST_ABSENT_NODE: u64 = ACCESSIBILITY_NODE + 64;
 pub(crate) const UI_MODE: &str = "android.app.IUiModeManager";
@@ -219,6 +225,7 @@ impl Profile {
             ("sensorservice", SENSOR_NODE),
             ("media_session", MEDIA_SESSION_NODE),
             ("permission_checker", PERMISSION_CHECKER_NODE),
+            ("servicediscovery", DISCOVERY_NODE),
         ]
         .into_iter()
         .chain(absent::offers())
@@ -252,10 +259,15 @@ impl Profile {
             | SPELLING_NODE
             | SENSOR_NODE
             | MEDIA_SESSION_NODE
+            | DISCOVERY_NODE
             | PERMISSION_CHECKER_NODE
             | PERMISSION_MANAGER_NODE => true,
             VOICE_INTERACTION_NODE => !self.voice_selected,
-            _ => media_session::owns(node) || absent::descriptor(node).is_some(),
+            _ => {
+                media_session::owns(node)
+                    || discovery::owns(node)
+                    || absent::descriptor(node).is_some()
+            }
         }
     }
 }
@@ -348,6 +360,7 @@ pub(crate) struct Facades<'a, A: App> {
     media: media_session::Sessions,
     audio: audio::Audio,
     networks: connectivity::Networks,
+    discovery: discovery::Discovery,
 }
 
 enum Refusal {
@@ -420,6 +433,8 @@ fn descriptor(node: u64) -> Option<&'static str> {
         SPELLING_NODE => Some(spelling::DESCRIPTOR),
         SENSOR_NODE => Some(sensors::DESCRIPTOR),
         MEDIA_SESSION_NODE => Some(media_session::DESCRIPTOR),
+        DISCOVERY_NODE => Some(discovery::DESCRIPTOR),
+        _ if discovery::owns(node) => Some(discovery::CONNECTOR),
         _ if media_session::owns(node) => media_session::descriptor(node),
         _ if node >= FIRST_ABSENT_NODE => absent::descriptor(node),
         _ => None,
@@ -462,6 +477,7 @@ impl<'a, A: App> Facades<'a, A> {
             media: Default::default(),
             audio: Default::default(),
             networks: Default::default(),
+            discovery: Default::default(),
         }
     }
 
@@ -484,8 +500,19 @@ impl<'a, A: App> Facades<'a, A> {
     }
 
     pub(crate) fn with_network(mut self, grants: NetworkGrants) -> Self {
+        self.discovery.allowed = grants.internet;
         self.networks.grants = grants;
         self
+    }
+
+    /// Tell the callbacks of the app what changed in its network.
+    pub(crate) fn tell_network_callbacks(&mut self) {
+        self.networks.tell(self.app);
+    }
+
+    /// Ready when the network may have changed. None when nobody asked.
+    pub(crate) fn network_signal(&self) -> Option<std::os::fd::BorrowedFd<'_>> {
+        self.networks.signal()
     }
 
     /// Tell the listeners whose alarm is due and return the PendingIntents.
@@ -554,6 +581,8 @@ impl<'a, A: App> Facades<'a, A> {
         result = result.and(self.clipboard.release(self.app));
         result = result.and(self.media.release(self.app));
         result = result.and(self.audio.release(self.app));
+        result = result.and(self.networks.release(self.app));
+        result = result.and(self.discovery.release(self.app));
         self.alarms.clear(self.app);
         self.uri_observers.clear();
         for handle in std::mem::take(&mut self.observers) {
@@ -713,6 +742,15 @@ impl<'a, A: App> Facades<'a, A> {
             (APP_OPS_NODE, _) => {
                 app_ops::answer(call, package, self.all_files, &mut request, &mut reply)?
             }
+            (DISCOVERY_NODE, _) => {
+                let mut offsets = Vec::new();
+                self.discovery
+                    .connect(self.app, &mut request, &mut reply, &mut offsets)?;
+                return Ok(Parcel::new(reply.bytes, offsets));
+            }
+            (node, _) if discovery::owns(node) => {
+                self.discovery.answer(self.app, call, &mut request)?;
+            }
             (node, _) if node >= FIRST_ABSENT_NODE => {
                 absent::answer(self.wake_lock, call, &mut reply)?
             }
@@ -867,7 +905,7 @@ impl<'a, A: App> Facades<'a, A> {
             }
             (CONNECTIVITY_NODE, _) => {
                 self.networks
-                    .answer(call, package, &mut request, &mut reply)?;
+                    .answer(self.app, call, package, &mut request, &mut reply)?;
             }
             (NETWORK_MANAGEMENT_NODE, SET_UID_CLEARTEXT_NETWORK_POLICY) => {
                 let uid = request.i32().map_err(malformed)?;
@@ -985,7 +1023,11 @@ impl<'a, A: App> Facades<'a, A> {
             }
             return;
         }
-        if self.media.died(self.app, cookie) || self.audio.died(self.app, cookie) {
+        if self.media.died(self.app, cookie)
+            || self.audio.died(self.app, cookie)
+            || self.networks.died(self.app, cookie)
+            || self.discovery.died(self.app, cookie)
+        {
             return;
         }
         if let Some(handle) = self.clipboard.died(cookie) {
@@ -1069,6 +1111,8 @@ impl<'a, A: App> Facades<'a, A> {
             SPELLING_NODE => spelling::known(code),
             SENSOR_NODE => sensors::known(code),
             MEDIA_SESSION_NODE => media_session::known(code),
+            DISCOVERY_NODE => discovery::known(node, code),
+            _ if discovery::owns(node) => discovery::known(node, code),
             _ if media_session::owns(node) => self.media.serves(node, code),
             _ if node >= FIRST_ABSENT_NODE => absent::known(node, code),
             _ => false,

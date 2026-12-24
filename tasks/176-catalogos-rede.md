@@ -6,6 +6,8 @@
 
 **Contratos relacionados** · [AET-062](062-admissao-apks-terceiros.md), [AET-073](073-assinatura-apk.md), [AET-075](075-atualizacao-aet.md), [AET-125](125-qgk-servicos-sob-demanda.md), [AET-139](139-chaves.md), [AET-149](149-confinamento-hospedado.md), [AET-154](154-catalogo-de-compatibilidade.md), [AET-168](168-auditoria-servicos-system-server.md). Aplicar somente as dependências da operação observada conforme o [mapa de execução](../docs/roadmap/decomposicao-169.md).
 
+A conexão dos apps saiu daqui para a [AET-204](204-rede-dos-apps.md), no M07.5. Ficam nesta tarefa o catálogo, o download e a instalação.
+
 ## Subtarefas
 
 - [ ] Distinguir consulta de conectividade, resolução de nomes, consulta de catálogo, transferência de APK e solicitação de instalação. Mapear cada operação do cliente F-Droid e dos demais consumidores observados.

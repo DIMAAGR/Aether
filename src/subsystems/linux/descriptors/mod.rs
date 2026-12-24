@@ -1,5 +1,5 @@
 //! Descritores convidados do perfil de arquivos regulares somente leitura.
-use super::sockets::Endpoint;
+use super::sockets::{Endpoint, inet};
 use crate::platforms::{packet_stream::PacketStream, unix_stream::Listener};
 use crate::subsystems::android::binder;
 use crate::subsystems::linux::errno::{EACCES, EBADF, EFAULT};
@@ -118,6 +118,7 @@ enum Content {
     Proc(super::procfs::Node, Option<Vec<u8>>),
     UnixStream(Arc<Endpoint>),
     UnixPackets(Arc<PacketStream>),
+    Inet(Arc<inet::Socket>),
     UnixListener(Arc<Listener>),
     Pipe(Arc<OwnedFd>, Option<Arc<super::eventhub_wake::Queue>>),
 }
@@ -131,6 +132,7 @@ pub(super) enum PollDescriptor {
     UnixPackets(Arc<PacketStream>),
     UnixListener(Arc<Listener>),
     Pipe(Arc<OwnedFd>),
+    Inet(Arc<OwnedFd>),
 }
 
 impl AsFd for PollDescriptor {
@@ -142,7 +144,7 @@ impl AsFd for PollDescriptor {
             Self::UnixStream(stream) => stream.as_fd(),
             Self::UnixPackets(stream) => stream.as_fd(),
             Self::UnixListener(listener) => listener.as_fd(),
-            Self::Pipe(pipe) => pipe.as_fd(),
+            Self::Pipe(pipe) | Self::Inet(pipe) => pipe.as_fd(),
         }
     }
 }
@@ -163,8 +165,8 @@ pub(super) struct Descriptors {
     binder_notification: Option<Arc<OwnedFd>>,
     binder_file: Option<std::sync::Weak<File>>,
     pub(super) egl_display: Option<std::os::unix::net::UnixStream>,
-    /// The app holds AID_INET. The session still has no network to offer.
-    pub(super) inet_group: bool,
+    /// The way out of an app that holds INTERNET.
+    pub(super) network: Option<Arc<crate::subsystems::android::netd::Network>>,
     /// The app may talk to logd, whose lines go to this output.
     /// The value is the distance of the local time from UTC, in seconds.
     pub(super) log_offset: Option<i64>,
@@ -197,6 +199,10 @@ impl Descriptor {
             Content::StatsBarrier(domain, g) => {
                 super::network_config::synchronize_stats(&domain, g)
             }
+            Content::Inet(socket) => {
+                socket.release();
+                0
+            }
             _ => 0,
         }
     }
@@ -212,7 +218,7 @@ impl Descriptors {
             binder_notification: None,
             binder_file: None,
             egl_display: None,
-            inet_group: false,
+            network: None,
             log_offset: None,
             log: None,
             property_endpoint: None,
@@ -986,6 +992,11 @@ impl Descriptors {
                 Ok(-40)
             };
         }
+        // A slash at the end follows a link and asks for a directory.
+        let (path, flags) = match path.strip_suffix(b"/") {
+            Some(directory) if !directory.is_empty() => (directory, flags | O_DIRECTORY),
+            _ => (path, flags),
+        };
         let canonical = self.aliases.get(path).map_or(path, Vec::as_slice);
         if self.unverified.contains_key(canonical) {
             return Ok(-5); // EIO
@@ -1068,6 +1079,19 @@ impl Descriptors {
             },
         );
         Ok(number)
+    }
+
+    pub(super) fn publish_inet(&mut self, socket: inet::Socket, flags: u32) -> Option<i32> {
+        self.publish_socket(Content::Inet(Arc::new(socket)), flags)
+    }
+
+    /// An IP socket, and whether its calls wait.
+    pub(super) fn inet(&self, number: i32) -> Option<(Arc<inet::Socket>, bool)> {
+        let entry = self.opened.get(&number)?;
+        match &entry.content {
+            Content::Inet(socket) => Some((Arc::clone(socket), entry.status_flags & 0o4000 == 0)),
+            _ => None,
+        }
     }
 
     pub(super) fn unix_stream(&self, number: i32) -> Option<Arc<Endpoint>> {
@@ -1352,6 +1376,11 @@ impl Descriptors {
             Content::UnixPackets(stream) => {
                 Ok(Some(PollDescriptor::UnixPackets(Arc::clone(stream))))
             }
+            // One with no destination is handled by its caller.
+            Content::Inet(socket) => match socket.host() {
+                Some(host) => Ok(Some(PollDescriptor::Inet(host))),
+                None => Err(super::Pending("espera em socket IP sem destino")),
+            },
             Content::UnixListener(listener) => {
                 Ok(Some(PollDescriptor::UnixListener(Arc::clone(listener))))
             }
@@ -1435,6 +1464,7 @@ impl Descriptors {
             | Content::Proc(..)
             | Content::UnixStream(..)
             | Content::UnixPackets(..)
+            | Content::Inet(..)
             | Content::UnixListener(..)
             | Content::Pipe(..) => None,
         }
@@ -1486,6 +1516,7 @@ impl Descriptors {
             | Content::File(..)
             | Content::UnixStream(..)
             | Content::UnixPackets(..)
+            | Content::Inet(..)
             | Content::UnixListener(..)
             | Content::Pipe(..) => None,
         }
@@ -1624,6 +1655,15 @@ impl Descriptors {
             }
             return Ok(0);
         }
+        if let Content::Inet(socket) = &entry.content {
+            let socket = Arc::clone(socket);
+            for alias in self.opened.values_mut() {
+                if matches!(&alias.content, Content::Inet(s) if Arc::ptr_eq(s, &socket)) {
+                    alias.status_flags = (flags as u32 & 0o4000) | 2;
+                }
+            }
+            return Ok(0);
+        }
         if let Content::EventCounter(counter) = &entry.content
             && flags & !(3 | 0o4000) == 0
         {
@@ -1716,6 +1756,12 @@ impl Descriptors {
             | Content::CharacterDevice(..) => {
                 return Ok(Err(-25));
             } // ENOTTY
+            Content::Inet(socket) => {
+                let count = socket.host().map_or(Ok(0), |host| {
+                    crate::platforms::inet::available(host.as_fd())
+                });
+                return Ok(count.map_err(|error| -super::errno::of(&error)));
+            }
             Content::UnixStream(..)
             | Content::UnixPackets(..)
             | Content::UnixListener(..)
@@ -1801,6 +1847,7 @@ impl Descriptors {
             Content::CharacterDevice(CharacterDevice::Null) => return Ok(0),
             Content::UnixStream(..)
             | Content::UnixPackets(..)
+            | Content::Inet(..)
             | Content::UnixListener(..)
             | Content::Pipe(..) => {
                 return Ok(-29);
@@ -1924,6 +1971,7 @@ impl Descriptors {
             }
             Content::UnixStream(..)
             | Content::UnixPackets(..)
+            | Content::Inet(..)
             | Content::UnixListener(..)
             | Content::Pipe(..)
                 if offset.is_some() =>
@@ -1932,6 +1980,7 @@ impl Descriptors {
             }
             Content::UnixStream(..)
             | Content::UnixPackets(..)
+            | Content::Inet(..)
             | Content::UnixListener(..)
             | Content::Pipe(..) => {
                 return Err(super::Pending("read de socket ou pipe fora do perfil"));

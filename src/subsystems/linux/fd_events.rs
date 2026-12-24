@@ -330,6 +330,17 @@ fn wait(
                     revents: ready & (events | POLLHUP),
                 });
             }
+            if let Some((socket, _)) = files.inet(fd)
+                && socket.host().is_none()
+            {
+                // Not connected: a stream is hung up, a datagram can be sent.
+                let ready = POLLOUT | if socket.is_stream() { POLLHUP } else { 0 };
+                return Ok(Request {
+                    descriptor: None,
+                    events,
+                    revents: ready & (events | POLLHUP),
+                });
+            }
             if files.is_file(fd) {
                 // DEFAULT_POLLMASK: a file never makes its reader wait.
                 return Ok(Request {
@@ -341,6 +352,7 @@ fn wait(
             let descriptor = files.pollable(fd)?;
             if descriptor.is_some()
                 && events & !(POLLIN | POLLOUT | POLLERR | POLLHUP | POLLNVAL) != 0
+                && !matches!(descriptor, Some(PollDescriptor::Inet(_)))
             {
                 return Err(Pending("ppoll: máscara de eventos fora do perfil"));
             }
@@ -358,8 +370,8 @@ fn wait(
         .filter_map(|request| {
             Some(host::Interest {
                 fd: request.descriptor.as_ref()?.as_fd(),
-                read: request.events & POLLIN != 0,
-                write: request.events & POLLOUT != 0,
+                read: request.events & (POLLIN | POLLRDNORM | POLLRDHUP) != 0,
+                write: request.events & (POLLOUT | POLLWRNORM) != 0,
             })
         })
         .collect();
@@ -398,6 +410,22 @@ fn wait(
             | (u16::from(ready.error) * POLLERR)
             | (u16::from(ready.hangup) * POLLHUP)
             | (u16::from(ready.invalid) * POLLNVAL);
+        // The host calls a peer that stopped sending hung up. On Linux there is
+        // something to read, the end, and the socket can still write.
+        if matches!(request.descriptor, Some(PollDescriptor::Inet(_))) {
+            if ready.hangup && !ready.error {
+                request.revents &= !POLLHUP;
+                request.revents |= request.events & (POLLIN | POLLOUT | POLLRDHUP);
+            }
+            request.revents &= request.events | POLLERR | POLLHUP | POLLNVAL;
+            // RDNORM and WRNORM follow the plain ones.
+            if ready.read {
+                request.revents |= request.events & POLLRDNORM;
+            }
+            if ready.write {
+                request.revents |= request.events & POLLWRNORM;
+            }
+        }
     }
     Ok(Ok(requests.iter().map(|request| request.revents).collect()))
 }

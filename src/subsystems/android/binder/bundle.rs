@@ -403,6 +403,8 @@ pub(crate) enum Reply<'a> {
     Uri(&'a str),
     /// A `MemoryIntArray`: its `ParcelFileDescriptor`, without a comm fd.
     IntArray,
+    /// The class name and the fields of a parcelable without objects.
+    Parcelable(&'a str, &'a [u8]),
 }
 
 /// `String.hashCode`, the order `ArrayMap` and `ArraySet` keep keys in.
@@ -474,6 +476,14 @@ pub(crate) fn write(writer: &mut Writer, mut entries: Vec<(&str, Reply<'_>)>) ->
                 writer.i32(VAL_PARCELABLE);
                 let at = writer.bytes.len();
                 (writer.i32(0).string("android.net.Uri$StringUri").i32(1)).string8(Some(uri));
+                let size = (writer.bytes.len() - at - 4) as i32;
+                writer.bytes[at..at + 4].copy_from_slice(&size.to_le_bytes());
+            }
+            Reply::Parcelable(class, fields) => {
+                writer.i32(VAL_PARCELABLE);
+                let at = writer.bytes.len();
+                writer.i32(0).string(class);
+                writer.bytes.extend_from_slice(fields);
                 let size = (writer.bytes.len() - at - 4) as i32;
                 writer.bytes[at..at + 4].copy_from_slice(&size.to_le_bytes());
             }

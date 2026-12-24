@@ -7,6 +7,8 @@ use crate::subsystems::linux::{
 
 pub(super) const SYSTEM_FRAMEWORK: &[u8] = b"/system/framework";
 const ICU_ZONES: &[u8] = b"/apex/com.android.tzdata/etc/tz/versioned/8/icu";
+/// Trust stores read every name in it.
+const TRUSTED_ROOTS: &[u8] = b"/apex/com.android.conscrypt/cacerts";
 const PERMISSION_NAMES: &[&[u8]] = &[b"add", b"find", b"list"];
 const ZONE_NAMES: &[&[u8]] = &[
     b"metaZones.res",
@@ -44,11 +46,12 @@ impl Descriptors {
                 &[b"framework-res.apk", b"framework.jar", b"services.jar"]
             }
             ICU_ZONES => ZONE_NAMES,
-            path if self.image_listing
-                && self
-                    .exports
-                    .get(path)
-                    .is_some_and(|f| f.system_mode.is_some()) =>
+            path if path == TRUSTED_ROOTS
+                || self.image_listing
+                    && self
+                        .exports
+                        .get(path)
+                        .is_some_and(|f| f.system_mode.is_some()) =>
             {
                 let prefix = [path, b"/"].concat();
                 image_names = self
@@ -218,6 +221,28 @@ mod tests {
         // A directory outside a verified image stays closed.
         let plain = files.open(b"/system/plain", 0).unwrap() as i32;
         assert_eq!(files.directory_records(plain, 512).unwrap_err(), -13);
+    }
+
+    #[test]
+    fn the_trusted_roots_are_listed_through_both_paths() {
+        const LINK: &[u8] = b"/system/etc/security/cacerts";
+        let mut files = Descriptors::new();
+        let mut publish = |name: &[u8], host| {
+            let path = [TRUSTED_ROOTS, name].concat();
+            files
+                .publish(&path, File::open(host).unwrap(), None)
+                .unwrap();
+        };
+        publish(b"", ".");
+        publish(b"/6187b673.0", "Cargo.toml");
+        files.alias(LINK, TRUSTED_ROOTS).unwrap();
+        for path in [TRUSTED_ROOTS, &[LINK, b"/"].concat()] {
+            let fd = files.open(path, 0).unwrap() as i32;
+            let (bytes, ..) = files.directory_records(fd, 512).unwrap();
+            assert_eq!(&bytes[67..79], b"6187b673.0\0\0");
+        }
+        let file = [TRUSTED_ROOTS, b"/6187b673.0/"].concat();
+        assert_eq!(files.open(&file, 0), Ok(-20));
     }
 
     #[test]

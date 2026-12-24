@@ -13,6 +13,7 @@ use std::{
     os::fd::AsFd,
     sync::{Arc, atomic::Ordering::Relaxed},
 };
+pub(super) mod inet;
 pub(super) mod packets;
 mod rights;
 pub(super) use rights::Endpoint;
@@ -98,6 +99,9 @@ fn write_guest(space: &AddressSpace, address: usize, bytes: &[u8]) -> Result<boo
 
 pub(super) fn message(args: [u64; 6], receiving: bool) -> Result<i64, Pending> {
     let [fd, at, flags, ..] = args;
+    if let Some(result) = inet::message(args, receiving) {
+        return result;
+    }
     if let Some(socket) = packets::find(fd as i32) {
         return packets::message(&socket, at as usize, flags, receiving);
     }
@@ -291,6 +295,9 @@ pub(super) fn message(args: [u64; 6], receiving: bool) -> Result<i64, Pending> {
 
 pub(super) fn receive_from(args: [u64; 6]) -> Result<i64, Pending> {
     let [fd, address, len, flags, source, source_len] = args;
+    if let Some(result) = inet::buffer(args, false) {
+        return result;
+    }
     if source == 0
         && source_len == 0
         && let Some(result) = pair_io(fd as i32, address as usize, len, flags, false)
@@ -370,6 +377,9 @@ pub(super) fn receive_from(args: [u64; 6]) -> Result<i64, Pending> {
 
 pub(super) fn send_to(args: [u64; 6]) -> Result<i64, Pending> {
     let [fd, address, len, flags, destination, destination_len] = args;
+    if let Some(result) = inet::buffer(args, true) {
+        return result;
+    }
     if destination != 0 || destination_len != 0 {
         return Err(Pending("endereço no envio de pacote Unix anônimo"));
     }
@@ -522,15 +532,14 @@ pub(crate) fn ip_available() -> bool {
 // The first app uid, Process.FIRST_APPLICATION_UID.
 const FIRST_APPLICATION_UID: u32 = 10000;
 
-/// What `socket` answers an app that asks for IP: no permission, or the
-/// permission with no network in the session. Neither reaches the host.
-fn app_inet_refusal() -> Option<i64> {
+/// Whether the process is of an app, and whether it holds INTERNET.
+fn app_network() -> Option<bool> {
     let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
-    (files.guest_uid() % 100_000 >= FIRST_APPLICATION_UID).then_some(if files.inet_group {
-        -EAFNOSUPPORT
-    } else {
-        -EACCES
-    })
+    app_grant(files.guest_uid(), files.network.is_some())
+}
+
+fn app_grant(uid: u32, granted: bool) -> Option<bool> {
+    (uid % 100_000 >= FIRST_APPLICATION_UID).then_some(granted)
 }
 
 pub(super) fn create(args: [u64; 6]) -> Result<i64, Pending> {
@@ -583,9 +592,13 @@ pub(super) fn create(args: [u64; 6]) -> Result<i64, Pending> {
     // without the inet group (AID_INET 3003).
     if matches!(family, 2 | AF_INET6)
         && !admitted_family(family)
-        && let Some(refusal) = app_inet_refusal()
+        && let Some(granted) = app_network()
     {
-        return Ok(refusal);
+        return Ok(if granted {
+            inet::create(family, kind, protocol)
+        } else {
+            -EACCES
+        });
     }
     if !admitted_family(family) {
         return Err(Pending("família de socket fora do perfil"));
@@ -665,6 +678,9 @@ fn bind_uevent(bound: &std::sync::atomic::AtomicBool, address: [u8; 12]) -> i64 
 }
 
 pub(super) fn bind(args: [u64; 6]) -> Result<i64, Pending> {
+    if let Some(result) = inet::bind(args) {
+        return result;
+    }
     let [fd, address, len, ..] = args;
     let observer = FILES
         .lock()
@@ -711,6 +727,9 @@ pub(super) fn bind(args: [u64; 6]) -> Result<i64, Pending> {
 
 pub(super) fn connect(args: [u64; 6]) -> Result<i64, Pending> {
     let [fd, address, len, ..] = args;
+    if let Some(result) = inet::connect(args) {
+        return result;
+    }
     let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
 
     if files.unconnected_unix(fd as i32).is_none() {
@@ -780,17 +799,21 @@ fn connect_endpoint(number: i32, endpoint: &[u8]) -> Result<i64, Pending> {
             .connect_packets(number, &token, connection);
     }
     if name == b"dnsproxyd" {
-        // Without the group Bionic falls back to its own resolver and gets
-        // EACCES from `socket`. With it, the resolver of a session without a
-        // network hangs up, which Bionic reports as EAI_NODATA.
-        let mut files = files;
-        if !files.inet_group {
+        // Without the permission Bionic falls back to its own resolver and
+        // gets EACCES from `socket`.
+        let Some(network) = files.network.clone() else {
             return Ok(-ENOENT);
-        }
-        return match crate::platforms::unix_stream::Connected::pair() {
-            Ok([app, _resolver]) => {
-                files.connect_stream_endpoint(number, &token, Some(Endpoint::pair_end(app)))
-            }
+        };
+        drop(files);
+        let resolver = match network.open(crate::subsystems::android::netd::Wanted::Resolver) {
+            Ok(Ok(stream)) => crate::platforms::unix_stream::Connected::new(stream.into()),
+            _ => return Ok(-ECONNREFUSED),
+        };
+        return match resolver {
+            Ok(stream) => FILES
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .connect_stream_endpoint(number, &token, Some(Endpoint::pair_end(stream))),
             Err(_) => Ok(-ECONNREFUSED),
         };
     }
@@ -848,6 +871,9 @@ fn connect_endpoint(number: i32, endpoint: &[u8]) -> Result<i64, Pending> {
 }
 
 pub(super) fn shutdown(args: [u64; 6]) -> Result<i64, Pending> {
+    if let Some(result) = inet::shutdown(args) {
+        return result;
+    }
     let fd = args[0] as i32;
     let how = args[1] as i32;
     let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
@@ -883,17 +909,15 @@ pub(super) fn shutdown(args: [u64; 6]) -> Result<i64, Pending> {
         });
     };
     drop(files);
-    match how {
-        1 => endpoint
-            .connected
-            .shutdown(Shutdown::Write)
-            .map(|()| 0)
-            .or_else(transport_error),
-        0 | 2 => Err(Pending(
-            "shutdown de leitura em stream conectado fora do perfil",
-        )),
-        _ => Ok(-EINVAL),
-    }
+    let direction = match how {
+        0 => Shutdown::Read,
+        1 => Shutdown::Write,
+        2 => Shutdown::Both,
+        _ => return Ok(-EINVAL),
+    };
+    (endpoint.connected.shutdown(direction))
+        .map(|()| 0)
+        .or_else(transport_error)
 }
 
 pub(super) fn accept(args: [u64; 6]) -> Result<i64, Pending> {
@@ -928,6 +952,9 @@ pub(super) fn accept(args: [u64; 6]) -> Result<i64, Pending> {
 
 pub(super) fn get_peer_name(args: [u64; 6]) -> Result<i64, Pending> {
     let [fd, output, length, ..] = args;
+    if let Some(result) = inet::name(args, true) {
+        return result;
+    }
     let stream = match endpoint(fd as i32) {
         Ok(stream) => stream,
         Err(errno) => return Ok(errno),
@@ -963,7 +990,19 @@ pub(super) fn get_peer_name(args: [u64; 6]) -> Result<i64, Pending> {
     Ok(0)
 }
 
+/// `getsockname`. No Unix socket here has asked for its own name yet.
+pub(super) fn get_own_name(args: [u64; 6]) -> Result<i64, Pending> {
+    inet::name(args, false).unwrap_or(Err(Pending("getsockname de socket Unix")))
+}
+
+pub(super) fn listen(args: [u64; 6]) -> Result<i64, Pending> {
+    Ok(inet::listen(args))
+}
+
 pub(super) fn get_option(args: [u64; 6]) -> Result<i64, Pending> {
+    if let Some(result) = inet::get_option(args) {
+        return result;
+    }
     const SO_LINGER: u64 = 13;
     const SO_TYPE: u64 = 3;
     const SO_DOMAIN: u64 = 39;
@@ -1021,6 +1060,9 @@ pub(super) fn get_option(args: [u64; 6]) -> Result<i64, Pending> {
 }
 
 pub(super) fn set_option(args: [u64; 6]) -> Result<i64, Pending> {
+    if let Some(result) = inet::set_option(args) {
+        return result;
+    }
     let [fd, level, option, value, length, ..] = args;
     const SO_RCVBUFFORCE: u64 = 33;
     if level == SOL_SOCKET
@@ -1122,6 +1164,15 @@ mod tests {
         for (family, kind, protocol) in [(2, 3, 58), (10, 3, 6), (10, 2, 58), (10, 0x103, 58)] {
             assert!(create([family, kind, protocol, 0, 0, 0]).is_err());
         }
+    }
+
+    #[test]
+    fn only_an_app_has_an_answer_about_the_network() {
+        assert_eq!(app_grant(10_009, false), Some(false));
+        assert_eq!(app_grant(1_010_009, true), Some(true));
+        // The system is not refused as an app would be. It has no profile.
+        assert_eq!(app_grant(1000, true), None);
+        assert_eq!(app_grant(1_001_000, true), None);
     }
 
     #[test]

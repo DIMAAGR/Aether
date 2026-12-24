@@ -176,8 +176,22 @@ impl Connected {
         }
     }
 
+    /// End one or both directions with the rules of Linux: again, or after the
+    /// peer left, is no error, and what already arrived stays readable. macOS
+    /// would discard it, so then the read side ends when the peer closes.
     pub(crate) fn shutdown(&self, direction: std::net::Shutdown) -> io::Result<()> {
-        self.0.shutdown(direction)
+        use std::net::Shutdown::{Both, Read, Write};
+        let end = |direction| match self.0.shutdown(direction) {
+            Err(error) if error.kind() == io::ErrorKind::NotConnected => Ok(()),
+            result => result,
+        };
+        if matches!(direction, Write | Both) {
+            end(Write)?;
+        }
+        if matches!(direction, Read | Both) && super::inet::available(self.0.as_fd())? == 0 {
+            end(Read)?;
+        }
+        Ok(())
     }
 
     pub(crate) fn set_buffer(&self, send: bool, size: i32) -> io::Result<()> {
@@ -304,5 +318,35 @@ impl Connected {
             truncated: message.msg_flags & libc::MSG_TRUNC != 0,
             files,
         })
+    }
+}
+
+#[test]
+fn ending_a_stream_follows_linux() {
+    use std::{
+        io::{Read, Write},
+        net::Shutdown,
+    };
+    let (own, mut peer) = UnixStream::pair().unwrap();
+    let own = Connected(own);
+    own.shutdown(Shutdown::Both).unwrap();
+    own.shutdown(Shutdown::Both).unwrap();
+    assert_eq!((&own.0).read(&mut [0]).unwrap(), 0);
+    let refused = (&own.0).write(&[1]).unwrap_err();
+    assert_eq!(refused.kind(), io::ErrorKind::BrokenPipe);
+    assert_eq!(peer.read(&mut [0]).unwrap(), 0);
+
+    // What arrived before is still read, from a live peer and from a gone one.
+    for leaves in [false, true] {
+        let (own, mut peer) = UnixStream::pair().unwrap();
+        let own = Connected(own);
+        peer.write_all(b"left").unwrap();
+        let peer = (!leaves).then_some(peer);
+        own.shutdown(Shutdown::Both).unwrap();
+        let mut bytes = [0; 4];
+        (&own.0).read_exact(&mut bytes).unwrap();
+        assert_eq!(&bytes, b"left");
+        drop(peer);
+        assert_eq!((&own.0).read(&mut bytes).unwrap(), 0);
     }
 }
