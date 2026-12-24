@@ -4,6 +4,33 @@
 
 **Relacionadas** · [AET-182](182-configuracoes-android.md), [ADR 092](../docs/decisions/decisoes.md), [quadro](README.md).
 
+## Versão de desenvolvimento 0.16.0+129
+
+Em 24/12/2026, o mantenedor pediu a recomposição da sequência desde a tag
+`v0.15.0-beta+119`. Pelo [ADR 078](../docs/decisions/decisoes.md#adr-078--versão-e-número-de-build-do-aether),
+o MINOR avança pelas novas capacidades de comunicação entre apps, reprodução
+de vídeo e rede. O marco continua aberto. O build 129 identifica a candidata
+atual. Os números intermediários são uma reconstrução pelos dez resultados
+do [diário](../docs/progress/engineering-log.md#performance-and-build-results),
+sem reescrever os binários anteriores, que ainda informavam 119.
+
+| Sequência | Commit | Resultado |
+| --- | --- | --- |
+| 120 | `2f99605c` | Segundo processo do mesmo app |
+| 121 | `23cea9b2` | Ponte entre domínios Binder |
+| 122 | `da3fbc36` | Serviço de outro app |
+| 123 | `f68e4fb4` | Provedor de conteúdo entre apps |
+| 124 | `bdc0c1a5` | Abertura do VLC e Material Files |
+| 125 | `4a6b3578` | Consulta de pacotes e visibilidade de sessões |
+| 126 | `099472bc` | Vídeo local no VLC |
+| 127 | `4438a17b` | Janela na proporção do vídeo |
+| 128 | `4d069a09` | Operações de arquivo no Material Files |
+| 129 | `2f5fed03` | Rede, vídeo por HTTPS e tela de termos do Uptodown |
+
+Os commits de documentação `1f84abee` e `1e1e661e` ficaram fora da conta.
+Os ajustes `8e2b0d3b`, `0253461f` e `54a74e51` entraram no resultado
+seguinte de cada um, sem evidência de candidata separada.
+
 ## Início
 
 **23/12/2026.** Primeira parte do [levantamento](../docs/research/ecossistema-google.md) pronta, adiantada enquanto as provas do M07 esperavam a tela do Mac. Escolha do provedor proposta no [ADR 104](../docs/decisions/decisoes.md#adr-104--provedor-dos-serviços-google), sem decisão. Tarefas que não dependem dela: [AET-200](200-servicos-entre-apps.md) e [AET-201](201-contas-locais.md). A implementação não começou.

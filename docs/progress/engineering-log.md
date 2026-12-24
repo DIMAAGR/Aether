@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-24 · [AET-187](../../tasks/187-ecossistema-google.md#versão-de-desenvolvimento-0160129) · Development build 129.** The CLI, standalone dashboard and dashboard launched from the CLI report 0.16.0 (build 129) in debug and release. The release identity, manifest agreement and compact header tests passed. The build count follows ten recorded M07.5 results since build 119. The public beta tag is unchanged.
+
 **2026-12-24 · [AET-204](../../tasks/204-rede-dos-apps.md) · Apps reach the internet.** VLC plays a video straight from an HTTPS address. The app process still has no network of its own: it asks Aether, which checks the destination, opens the connection on the Mac and hands over that one connection. Only an app that declares `INTERNET` can ask, and services of the Mac itself stay out of reach. Trusted roots come from macOS. Listening for connections is not there yet, and a comparison with the reference Android is still open. Suite: 1311 passed, 0 failed, 20 ignored.
 
 **2026-12-24 · [AET-187](../../tasks/187-ecossistema-google.md) · Material Files creates, renames, compresses and deletes files.** It also uncovered a failure that could end any app while it opened: macOS refuses a file descriptor when the other side has not read yet, and Aether took that for a fatal error. It now waits. Apps also find a Wi-Fi service, which reports the radio as off, and the public thread priority calls. Suite: 1295 passed, 0 failed, 20 ignored.
