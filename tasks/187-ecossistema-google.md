@@ -65,7 +65,7 @@ VLC 3.7.2 e Material Files 1.7.5 abrem e montam a primeira tela. Nenhum dos dois
 - Contratos lidos no código do AOSP android-15.0.0_r1. Não houve comparação com o Android de referência.
 - `resolveContentProvider` ainda responde ausente quando o provedor é de outro app instalado. Fica para a consulta de outros pacotes, na AET-200.
 - Material Files registra `Permission denied` em `/storage/emulated/0`. É o esperado sem a permissão concedida.
-- O ícone do VLC ainda não é lido e o launcher usa o padrão.
+- Ícones: o leitor agora desenha degradê linear e radial, contorno, rotação e camada em PNG. Os launchers dos dois apps mostram o ícone certo. Degradê em varredura e camada em WebP continuam no ícone padrão.
 - Suíte: 1276 aprovados, 0 falhas, 20 ignorados. Clippy sem avisos.
 - Falta: ver as janelas, usar os apps e passar a bateria de cada um.
 
