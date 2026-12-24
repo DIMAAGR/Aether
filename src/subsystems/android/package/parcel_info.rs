@@ -822,6 +822,10 @@ impl PackageInfo {
     }
 
     /// The components share the application, which the parcel holds once.
+    pub(crate) fn write_to(&self, writer: &mut Writer) {
+        self.write(&mut Out(writer));
+    }
+
     fn write(&self, w: &mut Out<'_>) {
         let mut application = None;
         w.s8(self.package_name.as_deref());

@@ -36,6 +36,9 @@ pub(crate) enum Subject {
     Name(String),
     Uid(u32),
     Authority(String),
+    /// All installed packages visible to the caller (`getInstalledPackages` /
+    /// `getInstalledApplications`).
+    All,
 }
 
 /// The package a question names, as the caller sees it.
@@ -74,6 +77,7 @@ fn named(call: &Call<'_>) -> io::Result<Vec<Subject>> {
             vec![uid(&mut request)?]
         }
         RESOLVE_CONTENT_PROVIDER => vec![Subject::Authority(request.string()?)],
+        GET_INSTALLED_PACKAGES | GET_INSTALLED_APPLICATIONS => vec![Subject::All],
         RESOLVE_SERVICE | QUERY_INTENT_SERVICES if request.i32()? == 1 => {
             let intent = Intent::read(&mut request)?;
             (intent.component.map(|(package, _)| package))
@@ -96,6 +100,7 @@ impl PackageAuthority {
             Subject::Authority(authority) => {
                 app_info::provider_class(&package.manifest, authority).is_ok_and(|c| c.is_some())
             }
+            Subject::All => false,
         };
         subjects.retain(|subject| {
             !matches!(subject, Subject::Name(name) if name != PLATFORM
@@ -106,7 +111,96 @@ impl PackageAuthority {
     }
 
     pub(crate) fn admit(&mut self, other: Other) {
-        self.others.push(other);
+        if let Some(existing) = self
+            .others
+            .iter_mut()
+            .find(|item| item.installed.manifest.package == other.installed.manifest.package)
+        {
+            *existing = other;
+        } else {
+            self.others.push(other);
+        }
+    }
+
+    /// `IPackageManager.getInstalledPackages` (`36`) and
+    /// `getInstalledApplications` (`39`), returning a `ParceledListSlice`
+    /// restricted to the caller's own package and the installed apps admitted
+    /// under Android package visibility (`Neighbors::visible_packages`).
+    pub(super) fn installed_list(
+        &self,
+        call: &Call<'_>,
+        request: &mut Reader<'_>,
+        reply: &mut Writer,
+    ) -> Result<(), Refusal> {
+        let flags = request.i64().map_err(malformed)?;
+        let user = request.i32().map_err(malformed)?;
+        finish(request)?;
+        if user != 0 {
+            return Err(unanswered(format!("installed list for user {user}")));
+        }
+        let own = (self.packages.iter())
+            .find(|p| p.state.app_id as u32 == call.uid)
+            .ok_or_else(|| unanswered(format!("installed list for uid {}", call.uid)))?;
+        let refused = |error: io::Error| unanswered(error.to_string());
+        let now = (self.uptime_millis)().map_err(refused)?;
+        if call.code == GET_INSTALLED_APPLICATIONS {
+            if flags & !app_info::ANSWERED_FLAGS != 0 {
+                return Err(unanswered(format!("installed applications flags {flags:#x}")));
+            }
+            let mut apps = vec![own.application_info(flags, now).map_err(refused)?];
+            for other in &self.others {
+                match other.installed.application_info(flags, now) {
+                    Ok(app) => apps.push(app),
+                    Err(error) => eprintln!(
+                        "package-authority: skipped {} in getInstalledApplications: {error}",
+                        other.installed.manifest.package
+                    ),
+                }
+            }
+            reply.i32(1).i32(apps.len() as i32);
+            if !apps.is_empty() {
+                reply.string("android.content.pm.ApplicationInfo");
+            }
+            for app in &apps {
+                reply.i32(1);
+                app.write_to(reply);
+            }
+            return Ok(());
+        }
+        if flags & !(app_info::ANSWERED_FLAGS | app_info::PARTS) != 0 {
+            return Err(unanswered(format!("installed packages flags {flags:#x}")));
+        }
+        let build_pkg = |pkg: &Installed, requested: &[(String, i32)]| -> io::Result<_> {
+            let mut info = pkg.package_info(flags & !app_info::PARTS, now)?;
+            app_info::complete(
+                &mut info,
+                &pkg.manifest,
+                pkg.signing.as_ref(),
+                requested,
+                self.low_ram,
+                flags,
+            )?;
+            Ok(info)
+        };
+        let mut infos = vec![build_pkg(own, &self.requested).map_err(refused)?];
+        for other in &self.others {
+            match build_pkg(&other.installed, &other.requested) {
+                Ok(info) => infos.push(info),
+                Err(error) => eprintln!(
+                    "package-authority: skipped {} in getInstalledPackages: {error}",
+                    other.installed.manifest.package
+                ),
+            }
+        }
+        reply.i32(1).i32(infos.len() as i32);
+        if !infos.is_empty() {
+            reply.string("android.content.pm.PackageInfo");
+        }
+        for info in &infos {
+            reply.i32(1);
+            info.write_to(reply);
+        }
+        Ok(())
     }
 
     fn everyone(&self) -> impl Iterator<Item = &Installed> {
@@ -428,5 +522,87 @@ mod tests {
             w.string(NAME).i32(0);
         });
         assert_eq!(word(&install).0, EX_SECURITY);
+    }
+
+    #[test]
+    fn installed_lists_return_visible_packages_and_deduplicate_admits() {
+        let mut authority = authority();
+        let dup = captured_packages().packages.remove(0);
+        let mut other = dup;
+        other.manifest.package = NAME.into();
+        other.state.app_id = OTHER as i32;
+        other.signing = signed(b"other");
+        authority.admit(Other {
+            installed: other,
+            requested: Vec::new(),
+        });
+        assert_eq!(authority.others.len(), 1);
+
+        let apps = ask(&mut authority, GET_INSTALLED_APPLICATIONS, |w| {
+            w.i64(app_info::GET_META_DATA).i32(0);
+        });
+        let mut r = Reader::new(&apps);
+        assert_eq!(r.i32().unwrap(), 0); // EX_NONE
+        assert_eq!(r.i32().unwrap(), 1); // non-null ParceledListSlice
+        assert_eq!(r.i32().unwrap(), 2); // own + 1 admitted visible other
+        assert_eq!(r.string().unwrap(), "android.content.pm.ApplicationInfo");
+
+        let pkgs = ask(&mut authority, GET_INSTALLED_PACKAGES, |w| {
+            w.i64(0).i32(0);
+        });
+        let mut r = Reader::new(&pkgs);
+        assert_eq!(r.i32().unwrap(), 0);
+        assert_eq!(r.i32().unwrap(), 1);
+        assert_eq!(r.i32().unwrap(), 2);
+        assert_eq!(r.string().unwrap(), "android.content.pm.PackageInfo");
+
+        // Non-zero user is refused.
+        let bad_user = ask(&mut authority, GET_INSTALLED_APPLICATIONS, |w| {
+            w.i64(0).i32(10);
+        });
+        assert_eq!(word(&bad_user).0, EX_UNSUPPORTED_OPERATION);
+    }
+
+    #[test]
+    fn service_with_visible_to_instant_apps_is_accepted() {
+        use crate::android::package::{
+            axml::{Attribute, Value},
+            manifest::ServiceDeclaration,
+        };
+        let mut authority = authority();
+        let pkg = &mut authority.packages[0];
+        let class = format!("{}.InstantSvc", pkg.manifest.package);
+        pkg.manifest.services += 1;
+        pkg.manifest.declared.service_names.push(class.clone());
+        pkg.manifest
+            .declared
+            .private_services
+            .push(ServiceDeclaration {
+                attributes: vec![
+                    Attribute {
+                        namespace: Some("http://schemas.android.com/apk/res/android".into()),
+                        name: "name".into(),
+                        resource_id: Some(0x0101_0003),
+                        value: Value::Str(class.clone()),
+                    },
+                    Attribute {
+                        namespace: Some("http://schemas.android.com/apk/res/android".into()),
+                        name: "exported".into(),
+                        resource_id: Some(0x0101_0010),
+                        value: Value::Bool(false),
+                    },
+                    Attribute {
+                        namespace: Some("http://schemas.android.com/apk/res/android".into()),
+                        name: "visibleToInstantApps".into(),
+                        resource_id: Some(0x0101_0531),
+                        value: Value::Bool(true),
+                    },
+                ],
+                metadata: Vec::new(),
+                filters: Vec::new(),
+            });
+        let app = pkg.application_info(0, 0).unwrap();
+        let svc = app_info::service_info(&pkg.manifest, app, &class, 0).unwrap();
+        assert!(svc.is_some());
     }
 }

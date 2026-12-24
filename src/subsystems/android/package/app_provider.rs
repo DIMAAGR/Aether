@@ -2,7 +2,7 @@
 //! answers them. Nothing runs from here.
 use super::super::parcel_info::{ComponentInfo, PathPattern, PathPermission, ProviderInfo};
 use super::app_service::{DIRECT_BOOT_AWARE, foreign, matches};
-use super::launcher::{check_attributes, label};
+use super::launcher::{VISIBLE_TO_INSTANT_APPS, check_attributes, label};
 use super::*;
 use crate::android::package::{
     axml::Attribute,
@@ -193,6 +193,7 @@ fn project(
             SYNCABLE,
             INIT_ORDER,
             DIRECT_BOOT_AWARE,
+            VISIBLE_TO_INSTANT_APPS,
             LABEL,
             ICON,
             ROUND_ICON,
@@ -255,6 +256,11 @@ fn project(
         },
         authority: Some(authority),
         grant_uri_permissions,
+        flags: if provider.bool(false, VISIBLE_TO_INSTANT_APPS)? {
+            1 << 20 // ProviderInfo.FLAG_VISIBLE_TO_INSTANT_APP
+        } else {
+            0
+        },
         uri_permission_patterns: (flags & GET_URI_PERMISSION_PATTERNS != 0).then_some(patterns),
         path_permissions: Some(
             (declaration.paths.iter())

@@ -58,6 +58,11 @@ pub(crate) trait Others: Send {
     ) -> io::Result<Option<OtherProvider>>;
     /// What this app may read of another one that it sees.
     fn installed(&mut self, package: &str) -> io::Result<Option<Other>>;
+    /// All other installed package names visible to this app under Android
+    /// package visibility rules.
+    fn visible_packages(&mut self) -> io::Result<Vec<String>> {
+        Ok(Vec::new())
+    }
     /// The app that has this UID in this session.
     fn package(&self, uid: u32) -> Option<String>;
     /// Start bringing the other app in. It says `ARRIVED` when it is here.

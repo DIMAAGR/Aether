@@ -67,11 +67,29 @@ impl<A: App> ActivityAuthority<'_, A> {
             return;
         };
         for subject in packages.unknown(call) {
+            if subject == Subject::All {
+                match others.visible_packages() {
+                    Ok(names) => {
+                        for name in names {
+                            match others.installed(&name) {
+                                Ok(Some(other)) => packages.admit(other),
+                                Ok(None) => {}
+                                Err(error) => {
+                                    eprintln!("package-authority: another app {name}: {error}")
+                                }
+                            }
+                        }
+                    }
+                    Err(error) => eprintln!("package-authority: visible packages: {error}"),
+                }
+                continue;
+            }
             let found = match subject {
                 Subject::Name(name) => Ok(Some(name)),
                 Subject::Uid(uid) => Ok(others.package(uid)),
                 Subject::Authority(authority) => (others.provider(&authority, &|_| false))
                     .map(|found| found.map(|found| found.package)),
+                Subject::All => unreachable!(),
             };
             let other = found.and_then(|name| match name {
                 Some(name) => others.installed(&name),

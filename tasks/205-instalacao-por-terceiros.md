@@ -1,6 +1,6 @@
 # AET-205 — Instalação estrutural de aplicativos por terceiros
 
-**Marco:** M07.5 (fundação) / M11 ([AET-176](176-catalogos-rede.md)) · **Estado:** Em andamento · **Versão:** 0.20.0+135 · **Depende de:** AET-149, AET-182, AET-188, AET-200, AET-204
+**Marco:** M07.5 (fundação) / M11 ([AET-176](176-catalogos-rede.md)) · **Estado:** Em andamento · **Versão:** 0.22.2+141 · **Depende de:** AET-149, AET-182, AET-188, AET-200, AET-204
 
 ## Objetivo
 
@@ -48,7 +48,7 @@ Decisão arquitetural: [ADR 107](../docs/decisions/decisoes.md#adr-107--instala�
   - `SessionParams.requireUserAction == USER_ACTION_NOT_REQUIRED` e `targetSdk` atende às regras do Android 15 (AOSP).
   - **Primeira instalação nunca é silenciosa**, mesmo com essas permissões.
 - [ ] Geração completa pelo pipeline oficial (`core/app/activity` + `Aether Installer`): bundle `.app`, ícone, registro Finder/Spotlight/Dock e visibilidade no Aether Settings.
-- [ ] Consulta de pacotes instalados respeitando `<queries>` e `QUERY_ALL_PACKAGES` ([AET-200](200-servicos-entre-apps.md)).
+- [x] Consulta de pacotes instalados respeitando `<queries>` e `QUERY_ALL_PACKAGES` ([AET-200](200-servicos-entre-apps.md)): `IPackageManager.getInstalledPackages` (`36`) e `getInstalledApplications` (`39`) entregues em `0.22.2+141` via `Others::visible_packages` / `Neighbors::visible_packages` (`package::sees`), junto de `android:visibleToInstantApps` em `<service>`/`<receiver>`/`<provider>` e correção de colisão do nó `PACKAGE_INSTALLER_NODE` (`1 << 36`).
 
 ## Controles negativos
 

@@ -558,6 +558,27 @@ impl Others for Neighbors {
         }))
     }
 
+    fn visible_packages(&mut self) -> io::Result<Vec<String>> {
+        let own = self.shared.own()?;
+        let mut candidates: BTreeSet<String> = match package::in_sight(&own.manifest)? {
+            Some(names) => names.iter().cloned().collect(),
+            None => (container::container_states()?.into_iter())
+                .map(|(name, _)| name)
+                .collect(),
+        };
+        candidates.extend(self.shared.state().callers.iter().cloned());
+        candidates.remove(&own.package);
+        let mut visible = Vec::new();
+        for name in candidates {
+            match self.visible(&name) {
+                Ok(Some(_)) => visible.push(name),
+                Ok(None) => {}
+                Err(error) => eprintln!("neighbors: visibility of {name}: {error}"),
+            }
+        }
+        Ok(visible)
+    }
+
     fn package(&self, uid: u32) -> Option<String> {
         (self.shared.state().known.values().flatten())
             .find(|other| other.uid == uid && other.package != self.shared.own.package())

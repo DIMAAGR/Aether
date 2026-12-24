@@ -18,7 +18,8 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-pub(super) const PACKAGE_INSTALLER_NODE: u64 = 1 << 35;
+// Keep disjoint from `neighbors::providers::FIRST_LINK_NODE` (`1 << 35`).
+pub(super) const PACKAGE_INSTALLER_NODE: u64 = 1 << 36;
 pub(super) const FIRST_SESSION_NODE: u64 = PACKAGE_INSTALLER_NODE + 1;
 const MAX_SESSIONS: usize = 32;
 const MAX_CALLBACKS: usize = 16;

@@ -66,6 +66,8 @@ const QUERY_INTENT_RECEIVERS: u32 = 32;
 const RESOLVE_SERVICE: u32 = 33;
 const QUERY_INTENT_SERVICES: u32 = 34;
 const QUERY_INTENT_CONTENT_PROVIDERS: u32 = 35;
+pub(super) const GET_INSTALLED_PACKAGES: u32 = 36;
+pub(super) const GET_INSTALLED_APPLICATIONS: u32 = 39;
 const RESOLVE_CONTENT_PROVIDER: u32 = 41;
 const QUERY_CONTENT_PROVIDERS: u32 = 43;
 const GET_PACKAGES_FOR_UID: u32 = 20;
@@ -77,10 +79,12 @@ const GET_SDK_SANDBOX_PACKAGE_NAME: u32 = 145;
 const QUERY_PROPERTY: u32 = 209;
 const PING: u32 = 0x5f50_4e47;
 const INTERFACE: u32 = 0x5f4e_5446;
-const ANSWERED: [u32; 20] = [
+const ANSWERED: [u32; 22] = [
     QUERY_INTENT_RECEIVERS,
     QUERY_CONTENT_PROVIDERS,
     GET_RECEIVER_INFO,
+    GET_INSTALLED_PACKAGES,
+    GET_INSTALLED_APPLICATIONS,
     RESOLVE_CONTENT_PROVIDER,
     SET_COMPONENT_ENABLED_SETTING,
     GET_COMPONENT_ENABLED_SETTING,
@@ -1053,6 +1057,9 @@ impl PackageAuthority {
             RESOLVE_CONTENT_PROVIDER => {
                 self.own_provider(call, &mut request, &mut reply)?;
             }
+            GET_INSTALLED_PACKAGES | GET_INSTALLED_APPLICATIONS => {
+                self.installed_list(call, &mut request, &mut reply)?;
+            }
             QUERY_CONTENT_PROVIDERS => {
                 self.own_providers(call, &mut request, &mut reply)?;
             }
@@ -1462,6 +1469,8 @@ mod tests {
                         | RESOLVE_SERVICE
                         | QUERY_INTENT_SERVICES
                         | QUERY_INTENT_RECEIVERS
+                        | GET_INSTALLED_PACKAGES
+                        | GET_INSTALLED_APPLICATIONS
                 )
             })
             .collect();

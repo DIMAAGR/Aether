@@ -2,7 +2,7 @@
 //! package, and the `ActivityInfo` of a receiver. Nothing runs from here.
 use super::super::manifest::ServiceDeclaration;
 use super::super::parcel_info::{ActivityInfo, ComponentInfo, ServiceInfo};
-use super::launcher::{check_attributes, label};
+use super::launcher::{VISIBLE_TO_INSTANT_APPS, check_attributes, label};
 use super::*;
 
 use crate::android::package::manifest::EXPORTED;
@@ -62,6 +62,7 @@ pub(crate) fn receiver_info(
             ROUND_ICON,
             PERMISSION,
             DIRECT_BOOT_AWARE,
+            VISIBLE_TO_INSTANT_APPS,
             PROCESS,
         ],
     )?;
@@ -72,10 +73,16 @@ pub(crate) fn receiver_info(
         return Ok(None);
     }
     let (label_res, non_localized_label) = label(&receiver)?;
+    let receiver_flags = if receiver.bool(false, VISIBLE_TO_INSTANT_APPS)? {
+        0x0010_0000 // ActivityInfo.FLAG_VISIBLE_TO_INSTANT_APP
+    } else {
+        0
+    };
     Ok(Some(ActivityInfo {
         permission: receiver
             .string(PERMISSION)?
             .or_else(|| app.permission.clone()),
+        flags: receiver_flags,
         component: ComponentInfo {
             item: ItemInfo {
                 name: Some(class.to_owned()),
@@ -129,11 +136,13 @@ pub(crate) fn service_info(
             ROUND_ICON,
             PERMISSION,
             DIRECT_BOOT_AWARE,
+            VISIBLE_TO_INSTANT_APPS,
             FOREGROUND_SERVICE_TYPE,
             STOP_WITH_TASK,
             PROCESS,
         ],
     )?;
+    let _visible_to_instant_apps = service.bool(false, VISIBLE_TO_INSTANT_APPS)?;
     let enabled = service.bool(true, ENABLED)?;
     let direct_boot_aware = service.bool(false, DIRECT_BOOT_AWARE)?;
     let active = app.enabled && manifest.component_enabled(class, enabled);
