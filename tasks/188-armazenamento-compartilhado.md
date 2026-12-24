@@ -184,3 +184,18 @@ O clique vale agora 10 s para abrir os ajustes, e a janela registra o motivo qua
 **Janela.** Controles do apresentador e 12 roteiros de janela repetidos depois da mudança, todos até o fim. O Installer, o Settings, o Studio e os oito launchers do mantenedor foram refeitos com a build 119, com a lista de apps e os tamanhos dos dados iguais.
 
 - [x] Repetir com o clique físico no app instalado. Em 23/12/2026 o mantenedor abriu os ajustes pelo OK, permitiu o acesso, voltou e criou uma pasta.
+
+## Pedido automático de ajustes na abertura · 24/12/2026 (0.16.2+131)
+
+Investigação do Uptodown preso na tela azul (`activity-480691747797295dc099c81acf0b7e78` e `run-20261224-114406.JQEAQaso`):
+
+- `aether list permissions --json` mostrou `android.permission.MANAGE_EXTERNAL_STORAGE` com `"decision": null`.
+- `app_ops.rs` devolve `MODE_DEFAULT` (`3`) e `isExternalStorageManager()` devolve `false`.
+- Logo após `presented=26`, a `MainActivity` chamou `startActivity` com `android.settings.MANAGE_APP_ALL_FILES_ACCESS_PERMISSION` sem clique prévio.
+- `android_window.swift` recusava com `settings refused without a click` (devolvendo `START_ABORTED = 102` em `handoff.rs`), sem exibir aviso ao usuário nem disparar `settings_left()`.
+- **Correção (`0.16.2+131`).** Sem conceder permissão automaticamente e mantendo o modo automação inalterado:
+  - Clique recente abre `aether-settings://app/<pacote>` diretamente.
+  - Pedido automático sem clique exibe uma folha `NSAlert` (`"Abrir Ajustes"` / `"Agora não"`, `keyEquivalent = ""`, cooldown de 60s após recusa).
+  - `"Abrir Ajustes"` abre o Aether Settings e aplica o ADR 102 quando o usuário volta após permitir. `"Agora não"` envia `settingsLeft` (`3`) sem conceder nada.
+  - `handoff.rs` registra a ação de sistema do `Destination::Settings` e passa `"all_files"` via `WindowActions::open_settings_for`.
+- **Testes.** `cargo test --features keystore --all-targets --no-fail-fast`: 1318 aprovados, 0 falhas, 20 ignorados (`run-20261224-114653.boqIdQjM`). Dashboard: 27 aprovados (`run-20261224-114811.JxA8k8sj`).

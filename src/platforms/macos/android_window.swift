@@ -655,14 +655,23 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
     private var toast: NSTextField?
     /// Aether Settings was opened, and the app waits for the user to be back.
     private var away = false
+    /// When the user last declined an automatic prompt to open Aether Settings.
+    private var settingsDeclinedAt: CFTimeInterval?
+    /// Avoid flooding prompts if an app retries right after a refusal.
+    private let settingsDeclineCooldown: CFTimeInterval = 60
+
+    private func sendSettingsLeft() {
+        guard !ending, let channel = actionSource, !channel.isCancelled else { return }
+        var answer: UInt8 = 3
+        if send(Int32(channel.handle), &answer, 1, MSG_DONTWAIT) != 1 { channel.cancel() }
+    }
 
     /// The first thing the user does here again tells the authority, whether
     /// the settings are still open or not.
     private func settingsLeft() {
-        guard away, !ending, let channel = actionSource, !channel.isCancelled else { return }
+        guard away else { return }
         away = false
-        var answer: UInt8 = 3
-        if send(Int32(channel.handle), &answer, 1, MSG_DONTWAIT) != 1 { channel.cancel() }
+        sendSettingsLeft()
         print("settings left")
     }
 
@@ -708,6 +717,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         // The app asks when it wants to, as on Android, and the sheet waits for
         // the user even if another application is in front.
         if kind == 11 { return askPermission(text.components(separatedBy: "\n")) }
+        if kind == 12 { return openSettings(text.components(separatedBy: "\n")) }
         guard !closing, last > 0, !text.isEmpty, let window, window.isKeyWindow,
               NSApp.isActive, window.occlusionState.contains(.visible),
               let view = window.contentView as? AndroidContent else { return false }
@@ -740,28 +750,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
             return show(URL(fileURLWithPath: parts[2], isDirectory: true), mime: parts[1],
                         choosing: parts[0] == "1", over: view)
         case 12:
-            // Its only effect is the page of this app, so a slow app may take
-            // longer to answer the click than for a panel.
-            guard !away, view.click.consume(within: 10) else {
-                print("settings refused without a click")
-                return false
-            }
-            guard let url = URL(string: "aether-settings://app/" + text),
-                  NSWorkspace.shared.urlForApplication(toOpen: url) != nil else {
-                print("settings not installed")
-                return false
-            }
-            #if AETHER_APP_SCRIPT || AETHER_COUNTER_CLICKS || AETHER_DRAWABLE_EVIDENCE
-            print("settings resolved, automation denied")
-            away = true
-            let seconds = ProcessInfo.processInfo.environment["AETHER_AUDIT_SETTINGS_SECONDS"].flatMap(Double.init)
-            DispatchQueue.main.asyncAfter(deadline: .now() + (seconds ?? 0.5)) { [weak self] in self?.settingsLeft() }
-            #else
-            guard NSWorkspace.shared.open(url) else { return false }
-            print("settings opened")
-            away = true
-            #endif
-            return true
+            return false
         case 8, 9:
             guard view.click.consume(), window.attachedSheet == nil, toast == nil,
                   let source = actionSource, !source.isCancelled else { return false }
@@ -919,6 +908,78 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
     }
 
     /// The answer goes back to the authority alone: 1 allows and 2 denies.
+    /// Opens the page of this installed app in Aether Settings. A recent click
+    /// opens it directly; an automatic launch request asks the user first via
+    /// a native consent sheet instead of silently aborting with START_ABORTED.
+    private func openSettings(_ fields: [String]) -> Bool {
+        guard !closing, !away, last > 0, let package = fields.first, !package.isEmpty,
+              let window, window.attachedSheet == nil,
+              let url = URL(string: "aether-settings://app/" + package) else { return false }
+        let kind = fields.count > 1 ? fields[1] : ""
+        let view = window.contentView as? AndroidContent
+        let recentClick = window.isKeyWindow && NSApp.isActive
+            && window.occlusionState.contains(.visible)
+            && (view?.click.consume(within: 10) == true)
+        guard NSWorkspace.shared.urlForApplication(toOpen: url) != nil else {
+            print("settings not installed")
+            return false
+        }
+        if recentClick {
+            #if AETHER_APP_SCRIPT || AETHER_COUNTER_CLICKS || AETHER_DRAWABLE_EVIDENCE
+            print("settings resolved, automation denied")
+            away = true
+            let seconds = ProcessInfo.processInfo.environment["AETHER_AUDIT_SETTINGS_SECONDS"].flatMap(Double.init)
+            DispatchQueue.main.asyncAfter(deadline: .now() + (seconds ?? 0.5)) { [weak self] in self?.settingsLeft() }
+            #else
+            guard NSWorkspace.shared.open(url) else { return false }
+            print("settings opened")
+            away = true
+            #endif
+            return true
+        }
+        #if AETHER_APP_SCRIPT || AETHER_COUNTER_CLICKS || AETHER_DRAWABLE_EVIDENCE
+        print("settings refused without a click")
+        return false
+        #else
+        if let declinedAt = settingsDeclinedAt,
+           CACurrentMediaTime() - declinedAt < settingsDeclineCooldown {
+            print("settings refused during cooldown")
+            return false
+        }
+        toast?.removeFromSuperview()
+        toast = nil
+        let alert = NSAlert()
+        alert.messageText = "Abrir os Ajustes do Aether?"
+        if kind == "all_files" {
+            alert.informativeText = "O aplicativo pediu para abrir o ajuste de acesso a todos os arquivos no Aether Settings. Nenhuma permissão é concedida automaticamente."
+        } else {
+            alert.informativeText = "O aplicativo pediu para abrir os ajustes dele no Aether Settings. Nenhuma permissão é concedida automaticamente."
+        }
+        // A key typed for the app must not answer.
+        alert.addButton(withTitle: "Abrir Ajustes").keyEquivalent = ""
+        alert.addButton(withTitle: "Agora não").keyEquivalent = ""
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard let self, !self.ending else { return }
+            if response == .alertFirstButtonReturn {
+                self.settingsDeclinedAt = nil
+                if NSWorkspace.shared.open(url) {
+                    self.away = true
+                    print("settings opened after consent")
+                } else {
+                    self.sendSettingsLeft()
+                    print("settings open failed after consent")
+                }
+            } else {
+                self.settingsDeclinedAt = CACurrentMediaTime()
+                self.sendSettingsLeft()
+                print("settings prompt declined")
+            }
+        }
+        print("settings prompt shown")
+        return true
+        #endif
+    }
+
     private func askPermission(_ fields: [String]) -> Bool {
         guard !closing, last > 0, fields.count == 4, let window, window.attachedSheet == nil,
               let source = actionSource, !source.isCancelled else { return false }

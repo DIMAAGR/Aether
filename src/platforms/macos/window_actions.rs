@@ -285,7 +285,21 @@ impl WindowActions {
 
     /// Open the page of this installed app in Aether Settings.
     pub(crate) fn open_settings(&mut self, package: &str) -> io::Result<bool> {
-        let shown = self.request(12, package)?;
+        self.open_settings_for(package, None)
+    }
+
+    /// Open the page of this installed app in Aether Settings with an optional
+    /// reason tag (for consent sheet text when requested without a click).
+    pub(crate) fn open_settings_for(
+        &mut self,
+        package: &str,
+        reason: Option<&str>,
+    ) -> io::Result<bool> {
+        let payload = match reason {
+            Some(tag) if !tag.is_empty() => format!("{package}\n{tag}"),
+            _ => package.to_owned(),
+        };
+        let shown = self.request(12, &payload)?;
         self.sheet = shown.then_some(Sheet::Settings);
         Ok(shown)
     }
@@ -464,6 +478,21 @@ mod tests {
         assert!(actions.open_settings("dev.app")?);
         window.send(&[1])?;
         assert!(actions.selection().is_err() && !actions.close()?);
+        Ok(())
+    }
+
+    #[test]
+    fn open_settings_for_carries_optional_reason_tag() -> io::Result<()> {
+        let (mut actions, window) = WindowActions::pair()?;
+        window.send(&[1])?;
+        assert!(actions.open_settings_for("dev.app", Some("all_files"))?);
+        let mut buf = [0; 64];
+        let size = window.recv(&mut buf)?;
+        assert_eq!(&buf[..size], b"\x0cdev.app\nall_files");
+        assert!(actions.pending().is_some());
+        window.send(&[3])?;
+        assert!(matches!(actions.selection()?, Some(Choice::Settings)));
+        assert!(actions.pending().is_none());
         Ok(())
     }
 

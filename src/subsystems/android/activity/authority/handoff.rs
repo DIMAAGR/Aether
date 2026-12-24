@@ -221,7 +221,7 @@ enum Destination {
     Web(String),
     Languages,
     /// The page of this app in Aether Settings.
-    Settings(Option<i32>),
+    Settings(Option<i32>, Option<&'static str>),
     /// `Activity.requestPermissions`: the request code, `resultWho` and the
     /// permission names.
     Permissions(i32, String, Vec<String>),
@@ -253,10 +253,11 @@ impl<A: App> ActivityAuthority<'_, A> {
             Destination::Permissions(code, who, names) => {
                 return self.request_permissions(code, who, names);
             }
-            Destination::Settings(wanted) => {
+            Destination::Settings(wanted, reason) => {
                 let token = self.token();
-                let shown = (self.start.actions.as_mut())
-                    .map(|actions| actions.open_settings(&self.start.bind.package_name));
+                let shown = (self.start.actions.as_mut()).map(|actions| {
+                    actions.open_settings_for(&self.start.bind.package_name, reason)
+                });
                 return Ok(match shown {
                     Some(Ok(true)) => {
                         self.away = Some((token, wanted));
@@ -886,7 +887,18 @@ impl<A: App> ActivityAuthority<'_, A> {
         if intent.component.is_none()
             && intent.asks_own_settings(data.as_deref(), &bind.package_name)
         {
-            return Ok(Destination::Settings(wanted));
+            let reason = match intent.action.as_deref() {
+                Some(
+                    "android.settings.MANAGE_APP_ALL_FILES_ACCESS_PERMISSION"
+                    | "android.settings.MANAGE_ALL_FILES_ACCESS_PERMISSION",
+                ) => Some("all_files"),
+                _ => None,
+            };
+            eprintln!(
+                "activity-authority: settings handoff action={:?}",
+                intent.action
+            );
+            return Ok(Destination::Settings(wanted, reason));
         }
         if let Some(class) = self.matching_activity(&intent, resolved.as_deref(), data.as_deref()) {
             // `ActivityTaskSupervisor.resolveActivity` names what it found.
