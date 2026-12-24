@@ -36,6 +36,7 @@ pub(crate) mod dynamic_colors;
 mod intent_filter;
 #[cfg(any(feature = "keystore", test))]
 pub(crate) mod locale_config;
+pub mod microg;
 mod manifest;
 #[cfg(all(test, feature = "keystore"))]
 pub(crate) use manifest::review_product_apk;

@@ -133,6 +133,8 @@ pub(crate) fn run(#[cfg(feature = "keystore")] entry: std::io::Result<i64>) -> E
         #[cfg(feature = "keystore")]
         Some("permission") => permissions::decide(&args[1..]),
         #[cfg(feature = "keystore")]
+        Some("microg") => microg_command(&args[1..]),
+        #[cfg(feature = "keystore")]
         Some("uninstall") => installer::lose(installer::Loss::Uninstall, &args[1..]),
         #[cfg(feature = "keystore")]
         Some("reset") => installer::lose(installer::Loss::Reset, &args[1..]),
@@ -572,6 +574,58 @@ fn launch_logging_is_opt_in() {
         "counter --hold 0",
     ] {
         assert_eq!(mode(args), None)
+    }
+}
+
+#[cfg(feature = "keystore")]
+fn microg_command(args: &[String]) -> i32 {
+    use aether::android::package::microg;
+    let Some(home) = std::env::home_dir().filter(|p| p.is_absolute()) else {
+        eprintln!("microg: HOME indisponível");
+        return 4;
+    };
+    match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
+        ["status"] | [] => {
+            let enabled = microg::load_enabled(&home);
+            println!(
+                "microG assinatura (ADR 104): {}",
+                if enabled { "ativado" } else { "desativado (padrão)" }
+            );
+            println!("pacote: {}", microg::GMS_PACKAGE);
+            println!("SHA-256 microG oficial: {}", microg::MICROG_SIGNER_SHA256);
+            println!("SHA-256 Google: {}", microg::GOOGLE_SIGNER_SHA256);
+            0
+        }
+        ["enable"] => {
+            eprintln!("{}", microg::WARNING_PT_BR);
+            eprintln!("\nPara confirmar conscientemente, execute:");
+            eprintln!("  aether microg enable --accept-warning");
+            2
+        }
+        ["enable", "--accept-warning"] => {
+            println!("{}", microg::WARNING_PT_BR);
+            match microg::save_enabled(&home, true) {
+                Ok(()) => {
+                    println!("microG assinatura (ADR 104): ativado.");
+                    0
+                }
+                Err(e) => {
+                    eprintln!("microg: falha ao salvar configuração: {e}");
+                    4
+                }
+            }
+        }
+        ["disable"] => match microg::save_enabled(&home, false) {
+            Ok(()) => {
+                println!("microG assinatura (ADR 104): desativado.");
+                0
+            }
+            Err(e) => {
+                eprintln!("microg: falha ao salvar configuração: {e}");
+                4
+            }
+        },
+        _ => usage_error("aether microg <status | enable --accept-warning | disable>"),
     }
 }
 
