@@ -1,0 +1,1255 @@
+//! Host `IPackageInstaller` and `IPackageInstallerSession` (AET-205 Phase 2b).
+//!
+//! Transaction codes and parcel layouts follow `android-15.0.0_r1`:
+//! - `IPackageManager.getPackageInstaller` = `137`
+//! - `IPackageInstaller.aidl` (`d84b0f1583230792`)
+//! - `IPackageInstallerSession.aidl` (`f7fdf3ef375a1c8a`)
+//! - `IPackageInstallerCallback.aidl` (`115123f1c8f195ab`)
+//!
+//! First installs are never silent: once staged and verified as valid APK
+//! archive(s), `commit` hands the package to **Aether Installer** for explicit
+//! user confirmation, gated behind `REQUEST_INSTALL_PACKAGES` and user consent.
+use super::*;
+use std::{
+    collections::BTreeMap,
+    fs::{DirBuilder, OpenOptions, Permissions},
+    os::unix::fs::{DirBuilderExt, FileExt, OpenOptionsExt, PermissionsExt},
+    path::{Path, PathBuf},
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+pub(super) const PACKAGE_INSTALLER_NODE: u64 = 1 << 35;
+pub(super) const FIRST_SESSION_NODE: u64 = PACKAGE_INSTALLER_NODE + 1;
+const MAX_SESSIONS: usize = 32;
+const MAX_CALLBACKS: usize = 16;
+const MAX_SPLITS: usize = 64;
+const MAX_SPLIT_BYTES: u64 = 1 << 30;
+const STAGING_PREFIX: &str = "aether-pi-";
+
+pub(super) const GET_PACKAGE_INSTALLER: u32 = 137;
+const INSTALLER_DESCRIPTOR: &str = "android.content.pm.IPackageInstaller";
+const SESSION_DESCRIPTOR: &str = "android.content.pm.IPackageInstallerSession";
+const CALLBACK_DESCRIPTOR: &str = "android.content.pm.IPackageInstallerCallback";
+
+// IPackageInstaller, android-15.0.0_r1.
+const CREATE_SESSION: u32 = 1;
+const UPDATE_SESSION_APP_ICON: u32 = 2;
+const UPDATE_SESSION_APP_LABEL: u32 = 3;
+const ABANDON_SESSION: u32 = 4;
+const OPEN_SESSION: u32 = 5;
+const GET_SESSION_INFO: u32 = 6;
+const GET_ALL_SESSIONS: u32 = 7;
+const GET_MY_SESSIONS: u32 = 8;
+const GET_STAGED_SESSIONS: u32 = 9;
+const REGISTER_CALLBACK: u32 = 10;
+const UNREGISTER_CALLBACK: u32 = 11;
+
+// IPackageInstallerCallback, android-15.0.0_r1 (oneway).
+const ON_SESSION_CREATED: u32 = 1;
+const ON_SESSION_ACTIVE_CHANGED: u32 = 3;
+const ON_SESSION_PROGRESS_CHANGED: u32 = 4;
+const ON_SESSION_FINISHED: u32 = 5;
+
+// IPackageInstallerSession, android-15.0.0_r1.
+const SET_CLIENT_PROGRESS: u32 = 1;
+const ADD_CLIENT_PROGRESS: u32 = 2;
+const GET_NAMES: u32 = 3;
+const OPEN_WRITE: u32 = 4;
+const OPEN_READ: u32 = 5;
+const WRITE: u32 = 6;
+const REMOVE_SPLIT: u32 = 10;
+const CLOSE: u32 = 11;
+const COMMIT: u32 = 12;
+const ABANDON: u32 = 14;
+const SEAL: u32 = 15;
+const IS_MULTI_PACKAGE: u32 = 20;
+const GET_CHILD_SESSION_IDS: u32 = 21;
+const GET_PARENT_SESSION_ID: u32 = 24;
+const IS_STAGED: u32 = 25;
+const GET_INSTALL_FLAGS: u32 = 26;
+const IS_APP_ENABLED_PERSISTENT: u32 = 28;
+const IS_REQUEST_UPDATE_OWNERSHIP: u32 = 29;
+
+pub(super) const MODE_FULL_INSTALL: i32 = 1;
+pub(super) const MODE_INHERIT_EXISTING: i32 = 2;
+
+pub(super) const STATUS_PENDING_USER_ACTION: i32 = -1;
+pub(super) const STATUS_FAILURE_ABORTED: i32 = 3;
+pub(super) const STATUS_FAILURE_INVALID: i32 = 4;
+pub(super) const STATUS_FAILURE_INCOMPATIBLE: i32 = 7;
+
+#[derive(Clone, Debug, Default)]
+pub(super) struct SessionParams {
+    mode: i32,
+    install_flags: i32,
+    install_location: i32,
+    install_reason: i32,
+    install_scenario: i32,
+    size_bytes: i64,
+    app_package_name: Option<String>,
+    app_label: Option<String>,
+    originating_uid: i32,
+    whitelisted_restricted_permissions: Option<Vec<String>>,
+    auto_revoke_permissions_mode: i32,
+    installer_package_name: Option<String>,
+    is_multi_package: bool,
+    is_staged: bool,
+    force_queryable_override: bool,
+    rollback_data_policy: i32,
+    rollback_lifetime_millis: i64,
+    rollback_impact_level: i32,
+    require_user_action: i32,
+    package_source: i32,
+    application_enabled_setting_persistent: bool,
+}
+
+impl SessionParams {
+    /// Reads `PackageInstaller.SessionParams.writeToParcel` (`android-15.0.0_r1`).
+    fn read(request: &mut Reader<'_>) -> Result<Self, Refusal> {
+        if request.i32().map_err(malformed)? == 0 {
+            return Err(Refusal::Exception(
+                EX_ILLEGAL_ARGUMENT,
+                "params must not be null".into(),
+            ));
+        }
+        let mode = request.i32().map_err(malformed)?;
+        let install_flags = request.i32().map_err(malformed)?;
+        let install_location = request.i32().map_err(malformed)?;
+        let install_reason = request.i32().map_err(malformed)?;
+        let install_scenario = request.i32().map_err(malformed)?;
+        let size_bytes = request.i64().map_err(malformed)?;
+        let app_package_name = request.nullable_string().map_err(malformed)?;
+        // appIcon (Bitmap, Parcelable) — only null accepted in Phase 2b.
+        if request.i32().map_err(malformed)? != 0 {
+            return Err(unanswered("SessionParams.appIcon bitmap"));
+        }
+        let app_label = request.nullable_string().map_err(malformed)?;
+        // originatingUri (Uri, Parcelable)
+        skip_null_parcelable(request, "SessionParams.originatingUri")?;
+        let originating_uid = request.i32().map_err(malformed)?;
+        // referrerUri (Uri, Parcelable)
+        skip_null_parcelable(request, "SessionParams.referrerUri")?;
+        let _abi_override = request.nullable_string().map_err(malformed)?;
+        let _volume_uuid = request.nullable_string().map_err(malformed)?;
+        // mPermissionStates (Map) — only null or empty accepted.
+        let map_len = request.i32().map_err(malformed)?;
+        if map_len > 0 {
+            return Err(unanswered("SessionParams.mPermissionStates"));
+        }
+        if map_len < -1 {
+            return Err(malformed(io::ErrorKind::InvalidData.into()));
+        }
+        let whitelisted_restricted_permissions = read_string_list(request)?;
+        let auto_revoke_permissions_mode = request.i32().map_err(malformed)?;
+        let installer_package_name = request.nullable_string().map_err(malformed)?;
+        let is_multi_package = request.i32().map_err(malformed)? != 0;
+        let is_staged = request.i32().map_err(malformed)? != 0;
+        let force_queryable_override = request.i32().map_err(malformed)? != 0;
+        let _required_installed_version_code = request.i64().map_err(malformed)?;
+        // dataLoaderParams (DataLoaderParamsParcel)
+        skip_null_parcelable(request, "SessionParams.dataLoaderParams")?;
+        let rollback_data_policy = request.i32().map_err(malformed)?;
+        let rollback_lifetime_millis = request.i64().map_err(malformed)?;
+        let rollback_impact_level = request.i32().map_err(malformed)?;
+        let require_user_action = request.i32().map_err(malformed)?;
+        let package_source = request.i32().map_err(malformed)?;
+        let application_enabled_setting_persistent = request.i32().map_err(malformed)? != 0;
+        let _development_install_flags = request.i32().map_err(malformed)?;
+        let _unarchive_id = request.i32().map_err(malformed)?;
+        let _dexopt_compiler_filter = request.nullable_string().map_err(malformed)?;
+        Ok(Self {
+            mode,
+            install_flags,
+            install_location,
+            install_reason,
+            install_scenario,
+            size_bytes,
+            app_package_name,
+            app_label,
+            originating_uid,
+            whitelisted_restricted_permissions,
+            auto_revoke_permissions_mode,
+            installer_package_name,
+            is_multi_package,
+            is_staged,
+            force_queryable_override,
+            rollback_data_policy,
+            rollback_lifetime_millis,
+            rollback_impact_level,
+            require_user_action,
+            package_source,
+            application_enabled_setting_persistent,
+        })
+    }
+}
+
+fn skip_null_parcelable(request: &mut Reader<'_>, what: &str) -> Result<(), Refusal> {
+    match request.i32().map_err(malformed)? {
+        0 => Ok(()),
+        _ => Err(unanswered(what)),
+    }
+}
+
+fn read_string_list(request: &mut Reader<'_>) -> Result<Option<Vec<String>>, Refusal> {
+    let count = request.i32().map_err(malformed)?;
+    if count == -1 {
+        return Ok(None);
+    }
+    if !(0..=128).contains(&count) {
+        return Err(malformed(io::ErrorKind::InvalidData.into()));
+    }
+    let mut out = Vec::with_capacity(count as usize);
+    for _ in 0..count {
+        out.push(request.string().map_err(malformed)?);
+    }
+    Ok(Some(out))
+}
+
+fn write_nullable_string(reply: &mut Writer, value: Option<&str>) {
+    match value {
+        Some(text) => {
+            reply.string(text);
+        }
+        None => {
+            reply.i32(-1);
+        }
+    }
+}
+
+fn now_millis() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis().min(i64::MAX as u128) as i64)
+}
+
+/// Validates a split APK name inside a session staging directory.
+/// Rejects path traversal, slashes, hidden names, control characters and long names.
+pub(super) fn validate_split_name(name: &str) -> Result<(), Refusal> {
+    let ok = !name.is_empty()
+        && name.len() <= 128
+        && !name.starts_with('.')
+        && !name.contains("..")
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'));
+    if ok {
+        Ok(())
+    } else {
+        Err(Refusal::Exception(
+            EX_ILLEGAL_ARGUMENT,
+            format!("Invalid APK split name: {name:?}"),
+        ))
+    }
+}
+
+fn is_zip_archive(file: &File) -> io::Result<bool> {
+    let mut magic = [0u8; 4];
+    Ok(file.read_at(&mut magic, 0)? == 4 && &magic == b"PK\x03\x04")
+}
+
+struct Session {
+    id: i32,
+    node: u64,
+    installer_package: String,
+    installer_attribution_tag: Option<String>,
+    installer_uid: u32,
+    params: SessionParams,
+    created_millis: i64,
+    progress: f32,
+    sealed: bool,
+    active: bool,
+    committed: bool,
+    failed: bool,
+    error_code: i32,
+    error_message: Option<String>,
+    staging: PathBuf,
+    kept: bool,
+    splits: BTreeMap<String, u64>,
+}
+
+impl Session {
+    fn create(
+        id: i32,
+        installer_package: String,
+        installer_attribution_tag: Option<String>,
+        installer_uid: u32,
+        params: SessionParams,
+        parent: &Path,
+    ) -> io::Result<Self> {
+        let mut entropy = [0u8; 12];
+        crate::platforms::process::entropy(&mut entropy)?;
+        let hex: String = entropy.iter().map(|b| format!("{b:02x}")).collect();
+        let staging = parent.join(format!("{STAGING_PREFIX}{id}-{hex}"));
+        DirBuilder::new().mode(0o700).create(&staging)?;
+        Ok(Self {
+            id,
+            node: FIRST_SESSION_NODE + u64::try_from(id).unwrap_or(0),
+            installer_package,
+            installer_attribution_tag,
+            installer_uid,
+            params,
+            created_millis: now_millis(),
+            progress: 0.0,
+            sealed: false,
+            active: true,
+            committed: false,
+            failed: false,
+            error_code: 0,
+            error_message: None,
+            staging,
+            kept: false,
+            splits: BTreeMap::new(),
+        })
+    }
+
+    fn write_info(&self, reply: &mut Writer) {
+        // Exact field order of PackageInstaller.SessionInfo.writeToParcel (android-15.0.0_r1).
+        reply.i32(self.id).i32(0); // sessionId, userId
+        reply.string(&self.installer_package);
+        write_nullable_string(reply, self.installer_attribution_tag.as_deref());
+        // resolvedBaseCodePath (never expose host filesystem path to guest)
+        write_nullable_string(reply, None);
+        reply.f32(self.progress);
+        reply.i32(i32::from(self.sealed)).i32(i32::from(self.active));
+        reply
+            .i32(self.params.mode)
+            .i32(self.params.install_reason)
+            .i32(self.params.install_scenario)
+            .i64(self.params.size_bytes);
+        write_nullable_string(reply, self.params.app_package_name.as_deref());
+        reply.i32(0); // appIcon = null
+        write_nullable_string(reply, self.params.app_label.as_deref());
+        reply.i32(self.params.install_location);
+        reply.i32(0); // originatingUri = null
+        reply.i32(self.params.originating_uid);
+        reply.i32(0); // referrerUri = null
+        reply.i32(-1); // grantedRuntimePermissions = null
+        match &self.params.whitelisted_restricted_permissions {
+            Some(list) => {
+                reply.i32(list.len() as i32);
+                for item in list {
+                    reply.string(item);
+                }
+            }
+            None => {
+                reply.i32(-1);
+            }
+        }
+        reply
+            .i32(self.params.auto_revoke_permissions_mode)
+            .i32(self.params.install_flags)
+            .i32(i32::from(self.params.is_multi_package))
+            .i32(i32::from(self.params.is_staged))
+            .i32(i32::from(self.params.force_queryable_override))
+            .i32(-1) // parentSessionId = INVALID_ID
+            .i32(0) // childSessionIds = []
+            .i32(0) // isSessionApplied
+            .i32(i32::from(self.sealed && !self.failed)) // isSessionReady
+            .i32(i32::from(self.failed)) // isSessionFailed
+            .i32(self.error_code);
+        write_nullable_string(reply, self.error_message.as_deref());
+        reply
+            .i32(i32::from(self.committed))
+            .i32(0) // isPreapprovalRequested
+            .i32(self.params.rollback_data_policy)
+            .i64(self.params.rollback_lifetime_millis)
+            .i32(self.params.rollback_impact_level)
+            .i64(self.created_millis)
+            .i32(self.params.require_user_action)
+            .i32(self.installer_uid as i32)
+            .i32(self.params.package_source)
+            .i32(i32::from(self.params.application_enabled_setting_persistent))
+            .i32(0); // pendingUserActionReason
+    }
+
+    fn read_only(&self) -> io::Result<()> {
+        for entry in std::fs::read_dir(&self.staging)? {
+            let entry = entry?;
+            if entry.file_type()?.is_file() {
+                std::fs::set_permissions(entry.path(), Permissions::from_mode(0o400))?;
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        if !self.kept {
+            let _ = std::fs::remove_dir_all(&self.staging);
+        }
+    }
+}
+
+/// Outcome of `IPackageInstallerSession.commit` for the authority to wire to
+/// Aether Installer / Aether Settings.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum CommitOutcome {
+    /// Ready for Aether Installer review (`staging` directory path, kept on success).
+    OpenInstaller { id: i32, status: i32 },
+    /// User has not enabled "Permitir desta fonte" yet.
+    NeedsUnknownSourcesConsent { id: i32 },
+    /// Terminal failure before leaving the authority.
+    Failed {
+        id: i32,
+        status: i32,
+        message: String,
+    },
+}
+
+#[derive(Default)]
+pub(super) struct PackageInstaller {
+    sessions: BTreeMap<i32, Session>,
+    next_id: i32,
+    callbacks: Vec<u32>,
+}
+
+impl PackageInstaller {
+    pub(super) fn owns(node: u64) -> bool {
+        node == PACKAGE_INSTALLER_NODE
+            || (FIRST_SESSION_NODE..FIRST_SESSION_NODE + 1_000_000).contains(&node)
+    }
+
+    pub(super) fn known(node: u64, code: u32) -> bool {
+        if matches!(code, PING | INTERFACE) {
+            return true;
+        }
+        if node == PACKAGE_INSTALLER_NODE {
+            return matches!(
+                code,
+                CREATE_SESSION
+                    | UPDATE_SESSION_APP_ICON
+                    | UPDATE_SESSION_APP_LABEL
+                    | ABANDON_SESSION
+                    | OPEN_SESSION
+                    | GET_SESSION_INFO
+                    | GET_ALL_SESSIONS
+                    | GET_MY_SESSIONS
+                    | GET_STAGED_SESSIONS
+                    | REGISTER_CALLBACK
+                    | UNREGISTER_CALLBACK
+            );
+        }
+        matches!(
+            code,
+            SET_CLIENT_PROGRESS
+                | ADD_CLIENT_PROGRESS
+                | GET_NAMES
+                | OPEN_WRITE
+                | OPEN_READ
+                | WRITE
+                | REMOVE_SPLIT
+                | CLOSE
+                | COMMIT
+                | ABANDON
+                | SEAL
+                | IS_MULTI_PACKAGE
+                | GET_CHILD_SESSION_IDS
+                | GET_PARENT_SESSION_ID
+                | IS_STAGED
+                | GET_INSTALL_FLAGS
+                | IS_APP_ENABLED_PERSISTENT
+                | IS_REQUEST_UPDATE_OWNERSHIP
+        )
+    }
+
+    fn session_id_for_node(&self, node: u64) -> Option<i32> {
+        let offset = node.checked_sub(FIRST_SESSION_NODE)?;
+        let id = i32::try_from(offset).ok()?;
+        self.sessions.contains_key(&id).then_some(id)
+    }
+
+    fn notify(&self, app: &impl App, code: u32, payload: impl Fn(&mut Writer)) {
+        for &callback in &self.callbacks {
+            let mut w = Writer::default();
+            w.interface(CALLBACK_DESCRIPTOR);
+            payload(&mut w);
+            let _ = app.send(callback, code, Parcel::new(w.bytes, Vec::new()));
+        }
+    }
+
+    fn write_session_slice(&self, reply: &mut Writer, installer_package: &str) {
+        let matching: Vec<&Session> = self
+            .sessions
+            .values()
+            .filter(|s| s.installer_package == installer_package)
+            .collect();
+        reply.i32(1).i32(matching.len() as i32);
+        if !matching.is_empty() {
+            reply.string("android.content.pm.PackageInstaller$SessionInfo");
+        }
+        for session in matching {
+            reply.i32(1);
+            session.write_info(reply);
+        }
+    }
+}
+
+impl<A: App> ActivityAuthority<'_, A> {
+    pub(super) fn package_installer_call(&mut self, call: &Call<'_>) -> Parcel {
+        if matches!(call.code, PING | INTERFACE) {
+            let mut reply = Writer::default();
+            if call.code == INTERFACE {
+                reply.string(if call.node == PACKAGE_INSTALLER_NODE {
+                    INSTALLER_DESCRIPTOR
+                } else {
+                    SESSION_DESCRIPTOR
+                });
+            }
+            return Parcel::new(reply.bytes, Vec::new());
+        }
+        let mut reply = Writer::default();
+        let mut offsets = Vec::new();
+        let mut file_out: Option<(File, bool)> = None;
+        let result = if call.node == PACKAGE_INSTALLER_NODE {
+            self.answer_installer(call, &mut reply, &mut offsets)
+        } else {
+            self.answer_session(call, &mut reply, &mut offsets, &mut file_out)
+        };
+        if let Err(Refusal::Exception(exception, reason)) = result {
+            eprintln!(
+                "package-installer: unanswered node={} code={} exception={exception} reason={reason:?}",
+                call.node, call.code
+            );
+            let mut err = Writer::default();
+            err.i32(exception).string(&reason).i32(0);
+            return Parcel::new(err.bytes, Vec::new());
+        }
+        let mut parcel = Parcel::new(reply.bytes, offsets);
+        if let Some((file, write_only)) = file_out {
+            parcel.file = Some(Arc::new(file));
+            parcel.document = true;
+            parcel.write_only = write_only;
+        }
+        parcel
+    }
+
+    fn answer_installer(
+        &mut self,
+        call: &Call<'_>,
+        reply: &mut Writer,
+        offsets: &mut Vec<u64>,
+    ) -> Result<(), Refusal> {
+        let mut request = Reader::with_objects(call.parcel, call.objects);
+        request
+            .interface(INSTALLER_DESCRIPTOR)
+            .map_err(|_| Refusal::Exception(EX_SECURITY, "interface".into()))?;
+        let caller_pkg = self.start.bind.package_name.clone();
+        let caller_uid = self.start.uid;
+        match call.code {
+            CREATE_SESSION => {
+                let params = SessionParams::read(&mut request)?;
+                let installer_pkg = request.nullable_string().map_err(malformed)?;
+                let attr_tag = request.nullable_string().map_err(malformed)?;
+                let user_id = request.i32().map_err(malformed)?;
+                finish(&request)?;
+                if user_id != 0 {
+                    return Err(Refusal::Exception(
+                        EX_SECURITY,
+                        "user outside the admitted session".into(),
+                    ));
+                }
+                if installer_pkg
+                    .as_deref()
+                    .is_some_and(|name| name != caller_pkg)
+                {
+                    return Err(Refusal::Exception(
+                        EX_SECURITY,
+                        "installerPackageName does not match caller".into(),
+                    ));
+                }
+                if !matches!(params.mode, MODE_FULL_INSTALL | MODE_INHERIT_EXISTING) {
+                    return Err(Refusal::Exception(
+                        EX_ILLEGAL_ARGUMENT,
+                        format!("Invalid install mode: {}", params.mode),
+                    ));
+                }
+                if self.installer.sessions.len() >= MAX_SESSIONS {
+                    return Err(Refusal::Exception(
+                        EX_ILLEGAL_ARGUMENT,
+                        "too many active install sessions".into(),
+                    ));
+                }
+                self.installer.next_id = self.installer.next_id.checked_add(1).ok_or_else(|| {
+                    Refusal::Exception(EX_ILLEGAL_ARGUMENT, "session id exhausted".into())
+                })?;
+                let id = self.installer.next_id;
+                let session = Session::create(
+                    id,
+                    caller_pkg,
+                    attr_tag,
+                    caller_uid,
+                    params,
+                    &std::env::temp_dir(),
+                )
+                .map_err(|e| unanswered(format!("create staging dir: {e}")))?;
+                self.installer.sessions.insert(id, session);
+                self.installer
+                    .notify(self.app, ON_SESSION_CREATED, |w| {
+                        w.i32(id);
+                    });
+                reply.i32(0).i32(id);
+            }
+            UPDATE_SESSION_APP_ICON => {
+                let id = request.i32().map_err(malformed)?;
+                skip_null_parcelable(&mut request, "updateSessionAppIcon bitmap")?;
+                finish(&request)?;
+                self.own_session(id)?;
+                reply.i32(0);
+            }
+            UPDATE_SESSION_APP_LABEL => {
+                let id = request.i32().map_err(malformed)?;
+                let label = request.nullable_string().map_err(malformed)?;
+                finish(&request)?;
+                let session = self.own_session_mut(id)?;
+                session.params.app_label = label.map(|s| s.chars().take(128).collect());
+                reply.i32(0);
+            }
+            ABANDON_SESSION => {
+                let id = request.i32().map_err(malformed)?;
+                finish(&request)?;
+                self.abandon_session(id)?;
+                reply.i32(0);
+            }
+            OPEN_SESSION => {
+                let id = request.i32().map_err(malformed)?;
+                finish(&request)?;
+                let node = {
+                    let session = self.own_session(id)?;
+                    if session.committed {
+                        return Err(Refusal::Exception(
+                            EX_SECURITY,
+                            "Session already committed".into(),
+                        ));
+                    }
+                    session.node
+                };
+                reply.i32(0);
+                push_binder(reply, offsets, node);
+            }
+            GET_SESSION_INFO => {
+                let id = request.i32().map_err(malformed)?;
+                finish(&request)?;
+                reply.i32(0);
+                match self
+                    .installer
+                    .sessions
+                    .get(&id)
+                    .filter(|s| s.installer_package == caller_pkg)
+                {
+                    Some(session) => {
+                        reply.i32(1);
+                        session.write_info(reply);
+                    }
+                    None => {
+                        reply.i32(0);
+                    }
+                }
+            }
+            GET_ALL_SESSIONS => {
+                let user_id = request.i32().map_err(malformed)?;
+                finish(&request)?;
+                if user_id != 0 {
+                    return Err(Refusal::Exception(
+                        EX_SECURITY,
+                        "user outside the admitted session".into(),
+                    ));
+                }
+                reply.i32(0);
+                self.installer.write_session_slice(reply, &caller_pkg);
+            }
+            GET_MY_SESSIONS => {
+                let pkg = request.string().map_err(malformed)?;
+                let user_id = request.i32().map_err(malformed)?;
+                finish(&request)?;
+                if user_id != 0 || pkg != caller_pkg {
+                    return Err(Refusal::Exception(
+                        EX_SECURITY,
+                        "sessions of another package or user".into(),
+                    ));
+                }
+                reply.i32(0);
+                self.installer.write_session_slice(reply, &caller_pkg);
+            }
+            GET_STAGED_SESSIONS => {
+                finish(&request)?;
+                reply.i32(0).i32(1).i32(0); // empty ParceledListSlice
+            }
+            REGISTER_CALLBACK => {
+                let handle = request.handle().map_err(malformed)?;
+                let user_id = request.i32().map_err(malformed)?;
+                finish(&request)?;
+                if user_id != 0 {
+                    return Err(Refusal::Exception(
+                        EX_SECURITY,
+                        "user outside the admitted session".into(),
+                    ));
+                }
+                if self.installer.callbacks.len() >= MAX_CALLBACKS {
+                    return Err(Refusal::Exception(
+                        EX_ILLEGAL_ARGUMENT,
+                        "too many PackageInstaller callbacks".into(),
+                    ));
+                }
+                if !self.installer.callbacks.contains(&handle) {
+                    self.installer.callbacks.push(handle);
+                }
+                reply.i32(0);
+            }
+            UNREGISTER_CALLBACK => {
+                let handle = request.handle().map_err(malformed)?;
+                finish(&request)?;
+                self.installer.callbacks.retain(|&h| h != handle);
+                reply.i32(0);
+            }
+            _ => return Err(unanswered("IPackageInstaller operation")),
+        }
+        Ok(())
+    }
+
+    fn answer_session(
+        &mut self,
+        call: &Call<'_>,
+        reply: &mut Writer,
+        offsets: &mut Vec<u64>,
+        file_out: &mut Option<(File, bool)>,
+    ) -> Result<(), Refusal> {
+        let Some(id) = self.installer.session_id_for_node(call.node) else {
+            return Err(Refusal::Exception(EX_SECURITY, "unknown session".into()));
+        };
+        let mut request = Reader::with_objects(call.parcel, call.objects);
+        request
+            .interface(SESSION_DESCRIPTOR)
+            .map_err(|_| Refusal::Exception(EX_SECURITY, "interface".into()))?;
+        match call.code {
+            SET_CLIENT_PROGRESS => {
+                let progress = f32::from_bits(request.i32().map_err(malformed)? as u32);
+                finish(&request)?;
+                let clamped = if progress.is_finite() {
+                    progress.clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                self.own_session_mut(id)?.progress = clamped;
+                self.installer
+                    .notify(self.app, ON_SESSION_PROGRESS_CHANGED, |w| {
+                        w.i32(id).f32(clamped);
+                    });
+                reply.i32(0);
+            }
+            ADD_CLIENT_PROGRESS => {
+                let delta = f32::from_bits(request.i32().map_err(malformed)? as u32);
+                finish(&request)?;
+                let progress = {
+                    let s = self.own_session_mut(id)?;
+                    let add = if delta.is_finite() { delta } else { 0.0 };
+                    s.progress = (s.progress + add).clamp(0.0, 1.0);
+                    s.progress
+                };
+                self.installer
+                    .notify(self.app, ON_SESSION_PROGRESS_CHANGED, |w| {
+                        w.i32(id).f32(progress);
+                    });
+                reply.i32(0);
+            }
+            GET_NAMES => {
+                finish(&request)?;
+                let session = self.own_session(id)?;
+                reply.i32(0).i32(session.splits.len() as i32);
+                for name in session.splits.keys() {
+                    reply.string(name);
+                }
+            }
+            OPEN_WRITE => {
+                let name = request.string().map_err(malformed)?;
+                let _offset = request.i64().map_err(malformed)?;
+                let length = request.i64().map_err(malformed)?;
+                finish(&request)?;
+                validate_split_name(&name)?;
+                if length > MAX_SPLIT_BYTES as i64 || length < -1 {
+                    return Err(Refusal::Exception(
+                        EX_ILLEGAL_ARGUMENT,
+                        "invalid split length".into(),
+                    ));
+                }
+                let session = self.own_session_mut(id)?;
+                if session.sealed || session.committed {
+                    return Err(Refusal::Exception(
+                        EX_SECURITY,
+                        "Session already sealed".into(),
+                    ));
+                }
+                if !session.splits.contains_key(&name) && session.splits.len() >= MAX_SPLITS {
+                    return Err(Refusal::Exception(
+                        EX_ILLEGAL_ARGUMENT,
+                        "too many APK splits in session".into(),
+                    ));
+                }
+                let path = session.staging.join(&name);
+                let file = OpenOptions::new()
+                    .read(true)
+                    .write(true)
+                    .create(true)
+                    .truncate(false)
+                    .mode(0o600)
+                    .open(&path)
+                    .map_err(|e| unanswered(format!("openWrite: {e}")))?;
+                let size = file.metadata().map_or(0, |m| m.len());
+                session.splits.insert(name, size);
+                reply.i32(0);
+                offsets.push(reply.bytes.len() as u64);
+                reply
+                    .i32(crate::android::binder::TYPE_FD as i32)
+                    .i32(0)
+                    .i64(0)
+                    .i64(1);
+                *file_out = Some((file, false));
+            }
+            OPEN_READ => {
+                let name = request.string().map_err(malformed)?;
+                finish(&request)?;
+                validate_split_name(&name)?;
+                let session = self.own_session(id)?;
+                if !session.splits.contains_key(&name) {
+                    return Err(Refusal::Exception(
+                        EX_ILLEGAL_ARGUMENT,
+                        format!("Missing split: {name}"),
+                    ));
+                }
+                let file = File::open(session.staging.join(&name))
+                    .map_err(|e| unanswered(format!("openRead: {e}")))?;
+                reply.i32(0);
+                offsets.push(reply.bytes.len() as u64);
+                reply
+                    .i32(crate::android::binder::TYPE_FD as i32)
+                    .i32(0)
+                    .i64(0)
+                    .i64(1);
+                *file_out = Some((file, false));
+            }
+            WRITE => {
+                let name = request.string().map_err(malformed)?;
+                let offset = request.i64().map_err(malformed)?;
+                let length = request.i64().map_err(malformed)?;
+                request.file_object().map_err(malformed)?;
+                finish(&request)?;
+                validate_split_name(&name)?;
+                let offset = u64::try_from(offset)
+                    .map_err(|_| Refusal::Exception(EX_ILLEGAL_ARGUMENT, "negative offset".into()))?;
+                if length > MAX_SPLIT_BYTES as i64 || length < -1 {
+                    return Err(Refusal::Exception(
+                        EX_ILLEGAL_ARGUMENT,
+                        "invalid split length".into(),
+                    ));
+                }
+                let limit = if length >= 0 {
+                    length as u64
+                } else {
+                    MAX_SPLIT_BYTES
+                };
+                // Incoming guest FD transfer is not exposed on `host_service::Call`
+                // yet; callers use `openWrite` to stream directly into the staged file.
+                let _ = (name, offset, limit);
+                return Err(unanswered("IPackageInstallerSession.write(fd); use openWrite"));
+            }
+            REMOVE_SPLIT => {
+                let name = request.string().map_err(malformed)?;
+                finish(&request)?;
+                validate_split_name(&name)?;
+                let session = self.own_session_mut(id)?;
+                if session.sealed || session.committed {
+                    return Err(Refusal::Exception(
+                        EX_SECURITY,
+                        "Session already sealed".into(),
+                    ));
+                }
+                if session.splits.remove(&name).is_some() {
+                    let _ = std::fs::remove_file(session.staging.join(&name));
+                }
+                reply.i32(0);
+            }
+            CLOSE => {
+                finish(&request)?;
+                let _ = self.own_session(id)?;
+                reply.i32(0);
+            }
+            SEAL => {
+                finish(&request)?;
+                self.own_session_mut(id)?.sealed = true;
+                reply.i32(0);
+            }
+            ABANDON => {
+                finish(&request)?;
+                self.abandon_session(id)?;
+                reply.i32(0);
+            }
+            COMMIT => {
+                // statusReceiver (IntentSender parcelable) is parsed by presence;
+                // callback delivery uses registered IPackageInstallerCallbacks and
+                // Aether Installer handoff in Phase 2b.
+                if request.i32().map_err(malformed)? != 0 {
+                    let _ = request.binder().map_err(malformed)?;
+                }
+                let for_transferred = request.i32().map_err(malformed)? != 0;
+                finish(&request)?;
+                if for_transferred {
+                    return Err(unanswered("PackageInstaller.commit(forTransferred=true)"));
+                }
+                let outcome = self.commit_session(id)?;
+                eprintln!("package-installer: commit outcome={outcome:?}");
+                reply.i32(0);
+            }
+            IS_MULTI_PACKAGE | IS_STAGED | IS_REQUEST_UPDATE_OWNERSHIP => {
+                finish(&request)?;
+                let _ = self.own_session(id)?;
+                reply.i32(0).i32(0);
+            }
+            GET_CHILD_SESSION_IDS => {
+                finish(&request)?;
+                let _ = self.own_session(id)?;
+                reply.i32(0).i32(0);
+            }
+            GET_PARENT_SESSION_ID => {
+                finish(&request)?;
+                let _ = self.own_session(id)?;
+                reply.i32(0).i32(-1);
+            }
+            GET_INSTALL_FLAGS => {
+                finish(&request)?;
+                let flags = self.own_session(id)?.params.install_flags;
+                reply.i32(0).i32(flags);
+            }
+            IS_APP_ENABLED_PERSISTENT => {
+                finish(&request)?;
+                let flag = self
+                    .own_session(id)?
+                    .params
+                    .application_enabled_setting_persistent;
+                reply.i32(0).i32(i32::from(flag));
+            }
+            _ => return Err(unanswered("IPackageInstallerSession operation")),
+        }
+        Ok(())
+    }
+
+    fn own_session(&self, id: i32) -> Result<&Session, Refusal> {
+        let pkg = self.start.bind.package_name.as_str();
+        self.installer
+            .sessions
+            .get(&id)
+            .filter(|s| s.installer_package == pkg)
+            .ok_or_else(|| Refusal::Exception(EX_SECURITY, format!("Unknown session {id}")))
+    }
+
+    fn own_session_mut(&mut self, id: i32) -> Result<&mut Session, Refusal> {
+        let pkg = self.start.bind.package_name.as_str();
+        self.installer
+            .sessions
+            .get_mut(&id)
+            .filter(|s| s.installer_package == pkg)
+            .ok_or_else(|| Refusal::Exception(EX_SECURITY, format!("Unknown session {id}")))
+    }
+
+    fn abandon_session(&mut self, id: i32) -> Result<(), Refusal> {
+        let pkg = self.start.bind.package_name.as_str();
+        let owned = self
+            .installer
+            .sessions
+            .get(&id)
+            .is_some_and(|s| s.installer_package == pkg);
+        if !owned {
+            return Err(Refusal::Exception(
+                EX_SECURITY,
+                format!("Unknown session {id}"),
+            ));
+        }
+        self.installer.sessions.remove(&id);
+        self.installer
+            .notify(self.app, ON_SESSION_ACTIVE_CHANGED, |w| {
+                w.i32(id).i32(0);
+            });
+        self.installer
+            .notify(self.app, ON_SESSION_FINISHED, |w| {
+                w.i32(id).i32(0);
+            });
+        Ok(())
+    }
+
+    fn commit_session(&mut self, id: i32) -> Result<CommitOutcome, Refusal> {
+        let uid = self.start.uid;
+        let declared = self.start.permissions.install_packages(uid);
+        if declared.is_none() {
+            return Err(Refusal::Exception(
+                EX_SECURITY,
+                "Need android.permission.REQUEST_INSTALL_PACKAGES to commit install session".into(),
+            ));
+        }
+        let allowed = self.install_packages_allowed();
+        let session = self.own_session_mut(id)?;
+        if session.committed {
+            return Err(Refusal::Exception(
+                EX_SECURITY,
+                "Session already committed".into(),
+            ));
+        }
+        session.sealed = true;
+        // Refresh actual file sizes on disk (covers openWrite callers).
+        let mut names = Vec::new();
+        for (name, recorded) in &mut session.splits {
+            let path = session.staging.join(name);
+            *recorded = std::fs::metadata(&path).map_or(0, |m| m.len());
+            names.push((name.clone(), *recorded));
+        }
+        if names.is_empty() {
+            session.failed = true;
+            session.error_code = STATUS_FAILURE_INVALID;
+            session.error_message = Some("No APK files staged".into());
+            self.installer.notify(self.app, ON_SESSION_FINISHED, |w| {
+                w.i32(id).i32(0);
+            });
+            return Ok(CommitOutcome::Failed {
+                id,
+                status: STATUS_FAILURE_INVALID,
+                message: "No APK files staged".into(),
+            });
+        }
+        for (name, size) in &names {
+            let path = session.staging.join(name);
+            let valid = *size >= 4
+                && File::open(&path)
+                    .and_then(|f| is_zip_archive(&f))
+                    .unwrap_or(false);
+            if !valid {
+                session.failed = true;
+                session.error_code = STATUS_FAILURE_INVALID;
+                session.error_message = Some(format!("Invalid APK archive: {name}"));
+                self.installer.notify(self.app, ON_SESSION_FINISHED, |w| {
+                    w.i32(id).i32(0);
+                });
+                return Ok(CommitOutcome::Failed {
+                    id,
+                    status: STATUS_FAILURE_INVALID,
+                    message: format!("Invalid APK archive: {name}"),
+                });
+            }
+        }
+        if !allowed {
+            let pkg = self.start.bind.package_name.clone();
+            if let Some(actions) = &mut self.start.actions {
+                let _ = actions.open_settings_for(&pkg, Some("install_packages"));
+            }
+            return Ok(CommitOutcome::NeedsUnknownSourcesConsent { id });
+        }
+        if names.len() > 1 {
+            let session = self.own_session_mut(id)?;
+            session.failed = true;
+            session.error_code = STATUS_FAILURE_INCOMPATIBLE;
+            session.error_message =
+                Some("Split APK installation awaits Phase 3 multi-split ingestion".into());
+            self.installer.notify(self.app, ON_SESSION_FINISHED, |w| {
+                w.i32(id).i32(0);
+            });
+            return Ok(CommitOutcome::Failed {
+                id,
+                status: STATUS_FAILURE_INCOMPATIBLE,
+                message: "Split APK installation awaits Phase 3 multi-split ingestion".into(),
+            });
+        }
+        let (single_name, _) = &names[0];
+        let staging = {
+            let session = self.own_session_mut(id)?;
+            let src = session.staging.join(single_name);
+            if !single_name.to_ascii_lowercase().ends_with(".apk") {
+                let dst = session.staging.join("package.apk");
+                std::fs::rename(&src, &dst)
+                    .map_err(|e| unanswered(format!("rename staged apk: {e}")))?;
+            }
+            session
+                .read_only()
+                .map_err(|e| unanswered(format!("chmod staged apk: {e}")))?;
+            session.committed = true;
+            session.staging.clone()
+        };
+        let handed = match &mut self.start.actions {
+            Some(actions) => actions
+                .claim_share(1)
+                .and_then(|ok| {
+                    if ok {
+                        actions.open_installer(&staging)
+                    } else {
+                        Ok(false)
+                    }
+                })
+                .unwrap_or(false),
+            None => false,
+        };
+        if handed {
+            self.own_session_mut(id)?.kept = true;
+            Ok(CommitOutcome::OpenInstaller {
+                id,
+                status: STATUS_PENDING_USER_ACTION,
+            })
+        } else {
+            let session = self.own_session_mut(id)?;
+            session.failed = true;
+            session.error_code = STATUS_FAILURE_ABORTED;
+            session.error_message = Some("Aether Installer handoff aborted".into());
+            self.installer.notify(self.app, ON_SESSION_FINISHED, |w| {
+                w.i32(id).i32(0);
+            });
+            Ok(CommitOutcome::Failed {
+                id,
+                status: STATUS_FAILURE_ABORTED,
+                message: "Aether Installer handoff aborted".into(),
+            })
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::android::activity::authority::captured_start;
+    use std::io::Write;
+
+    struct NoopApp;
+    impl App for NoopApp {
+        fn watch(&self, _handle: u32) -> io::Result<()> {
+            Ok(())
+        }
+        fn forget(&self, _handle: u32, _died: bool) -> io::Result<()> {
+            Ok(())
+        }
+        fn send(&self, _handle: u32, _code: u32, _parcel: Parcel) -> io::Result<()> {
+            Ok(())
+        }
+        fn ask(
+            &self,
+            _handle: u32,
+            _code: u32,
+            _parcel: &Parcel,
+            _expected: &mut dyn FnMut(&Call<'_>) -> Option<Parcel>,
+        ) -> io::Result<Parcel> {
+            Err(io::ErrorKind::Unsupported.into())
+        }
+    }
+
+    fn write_params(w: &mut Writer, mode: i32, app_pkg: Option<&str>) {
+        w.i32(1) // non-null SessionParams
+            .i32(mode)
+            .i32(0) // installFlags
+            .i32(0) // installLocation
+            .i32(0) // installReason
+            .i32(0) // installScenario
+            .i64(1234); // sizeBytes
+        write_nullable_string(w, app_pkg);
+        w.i32(0); // appIcon
+        write_nullable_string(w, Some("Test App"));
+        w.i32(0); // originatingUri
+        w.i32(-1); // originatingUid
+        w.i32(0); // referrerUri
+        write_nullable_string(w, None); // abiOverride
+        write_nullable_string(w, None); // volumeUuid
+        w.i32(-1); // mPermissionStates
+        w.i32(-1); // whitelistedRestrictedPermissions
+        w.i32(0); // autoRevokePermissionsMode
+        write_nullable_string(w, None); // installerPackageName
+        w.i32(0).i32(0).i32(0).i64(-1); // multi, staged, forceQueryable, reqVersion
+        w.i32(0); // dataLoaderParams
+        w.i32(0).i64(0).i32(0).i32(0).i32(0).i32(0).i32(0).i32(-1);
+        write_nullable_string(w, None); // dexoptCompilerFilter
+    }
+
+    fn owner(app: &NoopApp) -> ActivityAuthority<'_, NoopApp> {
+        ActivityAuthority::new(app, captured_start())
+    }
+
+    fn create_session(
+        authority: &mut ActivityAuthority<'_, NoopApp>,
+        mode: i32,
+        installer_pkg: Option<&str>,
+        user_id: i32,
+    ) -> Result<i32, i32> {
+        let mut w = Writer::default();
+        w.interface(INSTALLER_DESCRIPTOR);
+        write_params(&mut w, mode, Some("dev.example.target"));
+        write_nullable_string(&mut w, installer_pkg);
+        write_nullable_string(&mut w, None);
+        w.i32(user_id);
+        let call = Call {
+            node: PACKAGE_INSTALLER_NODE,
+            pid: 2,
+            security_context: b"",
+            code: CREATE_SESSION,
+            uid: 10_009,
+            parcel: &w.bytes,
+            objects: &[],
+        };
+        let reply = authority.package_installer_call(&call);
+        let mut r = Reader::new(&reply.bytes);
+        let exc = r.i32().unwrap();
+        if exc == 0 {
+            Ok(r.i32().unwrap())
+        } else {
+            Err(exc)
+        }
+    }
+
+    #[test]
+    fn split_names_reject_traversal_and_unsafe_characters() {
+        assert!(validate_split_name("base.apk").is_ok());
+        assert!(validate_split_name("split_config.arm64_v8a.apk").is_ok());
+        for bad in [
+            "",
+            ".hidden.apk",
+            "../escape.apk",
+            "dir/base.apk",
+            "a..b.apk",
+            "a\0b.apk",
+            "a b.apk",
+            &"a".repeat(129),
+        ] {
+            assert!(validate_split_name(bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn session_lifecycle_enforces_user_caller_and_cleans_staging_on_abandon() {
+        let app = NoopApp;
+        let mut authority = owner(&app);
+        // Negative controls: wrong user, spoofed installer package, invalid mode.
+        assert_eq!(create_session(&mut authority, MODE_FULL_INSTALL, None, 10), Err(EX_SECURITY));
+        assert_eq!(
+            create_session(&mut authority, MODE_FULL_INSTALL, Some("com.evil"), 0),
+            Err(EX_SECURITY)
+        );
+        assert_eq!(
+            create_session(&mut authority, 99, None, 0),
+            Err(EX_ILLEGAL_ARGUMENT)
+        );
+
+        let id = create_session(&mut authority, MODE_FULL_INSTALL, None, 0).unwrap();
+        let staging = authority.installer.sessions.get(&id).unwrap().staging.clone();
+        assert!(staging.is_dir());
+
+        // Write a non-ZIP file and verify commit rejects it (when permission is declared).
+        let mut bad = File::create(staging.join("base.apk")).unwrap();
+        bad.write_all(b"not-a-zip").unwrap();
+        authority
+            .installer
+            .sessions
+            .get_mut(&id)
+            .unwrap()
+            .splits
+            .insert("base.apk".into(), 9);
+        assert!(matches!(
+            authority.commit_session(id),
+            Err(Refusal::Exception(EX_SECURITY, _))
+        ));
+
+        // Abandon cleans up staging directory on disk.
+        authority.abandon_session(id).unwrap();
+        assert!(!staging.exists());
+        assert!(authority.installer.sessions.is_empty());
+    }
+}

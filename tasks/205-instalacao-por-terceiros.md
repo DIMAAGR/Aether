@@ -1,6 +1,6 @@
 # AET-205 — Instalação estrutural de aplicativos por terceiros
 
-**Marco:** M07.5 (fundação) / M11 ([AET-176](176-catalogos-rede.md)) · **Estado:** Em andamento · **Versão:** 0.18.0+133 · **Depende de:** AET-149, AET-182, AET-188, AET-200, AET-204
+**Marco:** M07.5 (fundação) / M11 ([AET-176](176-catalogos-rede.md)) · **Estado:** Em andamento · **Versão:** 0.19.0+134 · **Depende de:** AET-149, AET-182, AET-188, AET-200, AET-204
 
 ## Objetivo
 
@@ -26,12 +26,13 @@ Decisão arquitetural: [ADR 107](../docs/decisions/decisoes.md#adr-107--instala�
 - [x] Testes unitários positivos e negativos em `intent.rs`, `shared_files/tests.rs` e `window_actions.rs`.
 - [ ] `EXTRA_RETURN_RESULT` real (aguarda callbacks da Fase 2b/3).
 
-### Fase 2b — `PackageInstaller` e sessões (planejada)
-- [ ] `IPackageInstaller` e `IPackageInstallerSession`: `createSession`, `openSession`, `openWrite`, `fsync`, `commit`, `abandon`, `getSessionInfo`, `getMySessions`, `registerCallback` / `unregisterCallback`.
-- [ ] `PackageInstaller.SessionParams`: `MODE_FULL_INSTALL`, `MODE_INHERIT_EXISTING`, `installLocation`, `appPackageName`, `size`, `installReason`, `requireUserAction`, `packageSource`.
-- [ ] Suporte a **split APKs** (múltiplos arquivos na mesma sessão, validação coerente de pacote/versão/assinatura/ABI).
-- [ ] `STATUS_PENDING_USER_ACTION`: entrega de `Intent` de confirmação ao chamador ou abertura direta do **Aether Installer** com consentimento explícito do usuário.
-- [ ] Callbacks reais via `IntentSender`/`PendingIntent` para `STATUS_SUCCESS`, `STATUS_FAILURE`, `STATUS_FAILURE_ABORTED`, `STATUS_FAILURE_BLOCKED`, `STATUS_FAILURE_CONFLICT`, `STATUS_FAILURE_INCOMPATIBLE`, `STATUS_FAILURE_INVALID`, `STATUS_FAILURE_STORAGE`.
+### Fase 2b — `PackageInstaller` e sessões (0.19.0+134)
+
+- [x] `IPackageManager.getPackageInstaller()` (`137`), `IPackageInstaller` e `IPackageInstallerSession` com códigos e layouts `SessionParams`/`SessionInfo` exatos do `android-15.0.0_r1` em `src/subsystems/android/activity/authority/package_installer.rs`.
+- [x] `createSession`, `openSession`, `openWrite`, `openRead`, `getNames`, `removeSplit`, `seal`, `close`, `commit`, `abandon`, `getSessionInfo`, `getAllSessions`, `getMySessions`, `getStagedSessions`, `registerCallback` / `unregisterCallback` e progresso via `IPackageInstallerCallback`.
+- [x] Validação de traversal em nomes de split, dono/usuário 0, `REQUEST_INSTALL_PACKAGES` + **"Permitir desta fonte"**, magic `PK\x03\x04`, recusa explícita de `multi-split` até Fase 3 (`STATUS_FAILURE_INCOMPATIBLE`), estágio `0400` e encaminhamento ao **Aether Installer** (nunca silencioso na primeira instalação).
+- [ ] `IPackageInstallerSession.write(fd)` com descritor de entrada (aguarda suporte a `fd` de entrada em `host_service::Call`; clientes streaming usam `openWrite`).
+- [ ] Entrega direta via `IntentSender` de `commit(statusReceiver)` para `STATUS_SUCCESS`/`STATUS_FAILURE_*` e suporte a `multi-split` na Fase 3.
 
 ### Fase 3 — Procedência, atualizações elegíveis e integração macOS (planejada)
 

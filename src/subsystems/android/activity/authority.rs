@@ -87,6 +87,7 @@ mod handoff;
 mod language;
 mod media;
 mod neighbors;
+mod package_installer;
 mod processes;
 mod provider;
 mod senders;
@@ -817,6 +818,7 @@ pub(crate) struct ActivityAuthority<'a, A: App> {
     facades: Option<Facades<'a, A>>,
     senders: senders::Senders,
     services: services::Services,
+    installer: package_installer::PackageInstaller,
     companions: companions::Companions,
     neighbors: neighbors::Neighbors,
     broadcasts: broadcasts::Broadcasts,
@@ -984,6 +986,7 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
             facades: None,
             senders: Default::default(),
             services: Default::default(),
+            installer: Default::default(),
             companions: Default::default(),
             neighbors: Default::default(),
             broadcasts: Default::default(),
@@ -2056,7 +2059,34 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                     node: NODE,
                     ..*call
                 };
+                if call.node == package_installer::PACKAGE_INSTALLER_NODE
+                    || package_installer::PackageInstaller::owns(call.node)
+                {
+                    return self.package_installer_call(call);
+                }
                 if call.node == PACKAGE_NODE {
+                    if call.code == package_installer::GET_PACKAGE_INSTALLER {
+                        let mut reply = Writer::default();
+                        let mut offsets = Vec::new();
+                        let mut request = Reader::with_objects(call.parcel, call.objects);
+                        match request.interface(crate::android::package::authority::DESCRIPTOR) {
+                            Ok(()) if request.is_empty() && call.objects.is_empty() => {
+                                reply.i32(0);
+                                push_binder(
+                                    &mut reply,
+                                    &mut offsets,
+                                    package_installer::PACKAGE_INSTALLER_NODE,
+                                );
+                            }
+                            _ => {
+                                reply
+                                    .i32(EX_SECURITY)
+                                    .string("invalid getPackageInstaller request")
+                                    .i32(0);
+                            }
+                        }
+                        return Parcel::new(reply.bytes, offsets);
+                    }
                     self.find_packages(&local);
                     if self.start.packages.is_some() {
                         let can_install = self.install_packages_allowed();
@@ -2276,6 +2306,13 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
     }
 
     fn reply_flags(&self, node: u64, code: u32) -> u32 {
+        if package_installer::PackageInstaller::owns(node) {
+            return if package_installer::PackageInstaller::known(node, code) {
+                0
+            } else {
+                STATUS_CODE
+            };
+        }
         if node >= FIRST_SENDER_NODE {
             return if self.senders.issued(node) && matches!(code, PING | INTERFACE) {
                 0
