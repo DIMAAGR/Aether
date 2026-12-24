@@ -274,7 +274,7 @@ Percentages show the share of tracked roadmap tasks completed. They measure the 
 
 | Total | Completed | In progress | Investigating | Planned | Conditional | Blocked | Deferred |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 201 | 104 | 27 | 5 | 28 | 30 | 0 | 7 |
+| 201 | 104 | 28 | 5 | 27 | 30 | 0 | 7 |
 
 Overall `██████████░░░░░░░░░░` 52% (104/201)
 
@@ -421,7 +421,7 @@ Overall `██████████░░░░░░░░░░` 52% (104/
 | [AET-184](tasks/184-instalador-publico.md) · [#187](https://github.com/DIMAAGR/Aether/issues/187) | Ship a signed macOS installer | In progress |
 | [AET-185](tasks/185-notificacoes-macos.md) · [#188](https://github.com/DIMAAGR/Aether/issues/188) | Show Android app notifications on the Mac | Completed |
 | [AET-186](tasks/186-pasta-essentials.md) · [#189](https://github.com/DIMAAGR/Aether/issues/189) | Separate essential inputs from test results | Completed |
-| [AET-187](tasks/187-ecossistema-google.md) · [#190](https://github.com/DIMAAGR/Aether/issues/190) | Plan compatibility with the Google ecosystem | Planned |
+| [AET-187](tasks/187-ecossistema-google.md) · [#190](https://github.com/DIMAAGR/Aether/issues/190) | Plan compatibility with the Google ecosystem | In progress |
 | [AET-188](tasks/188-armazenamento-compartilhado.md) · [#191](https://github.com/DIMAAGR/Aether/issues/191) | Share one storage folder between Android apps | Completed |
 | [AET-189](tasks/189-descritores-herdados.md) · [#192](https://github.com/DIMAAGR/Aether/issues/192) | Keep file descriptors out of the wrong process | Completed |
 | [AET-190](tasks/190-servicos-pedidos-por-apps.md) · [#193](https://github.com/DIMAAGR/Aether/issues/193) | Answer the system services common apps ask for | Completed |

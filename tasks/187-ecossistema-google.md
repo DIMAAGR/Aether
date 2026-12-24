@@ -1,6 +1,6 @@
 # AET-187 — Compatibilidade com o ecossistema Google
 
-**Estado** · Planejada · marco M07.5, definido pelo mantenedor em 23/12/2026 · começa depois do encerramento integral do M07. Pedido do mantenedor em 22/12/2026.
+**Estado** · Em andamento · marco M07.5, definido pelo mantenedor em 23/12/2026. Pedido do mantenedor em 22/12/2026.
 
 **Relacionadas** · [AET-182](182-configuracoes-android.md), [ADR 092](../docs/decisions/decisoes.md), [quadro](README.md).
 
@@ -118,7 +118,12 @@ Usado por fotos, com o acesso a todos os arquivos concedido pela CLI. Funcionam:
 | `onRectangleOnScreenRequested` desconhecido a cada letra | Só avisa a ampliação de acessibilidade | Aceito sem efeito |
 
 - Limite: `WifiManager` não reflete o Wi-Fi do Mac. A rede do app vem de `connectivity`. `ACCESS_WIFI_STATE` não é conferida nas consultas.
-- Falta para Perfect: copiar e mover, extrair, busca, ordenação, propriedades, compartilhar, servidor FTP, idioma, tema e redimensionamento.
+- Conferidos depois: copiar uma pasta com subpasta, extrair, busca, menu de ordenação, propriedades e redimensionamento.
+- O app consultava como pacote um nome de pasta e recebia uma exceção. Pacote ausente agora devolve nulo também em `getApplicationInfo` e nos componentes, como no `ComputerEngine`.
+- A tela do servidor FTP encerrava o processo: `getifaddrs` abre um netlink `SOCK_RAW`, que o kernel deixava pendente. Agora recebe a mesma recusa do `SOCK_DGRAM`. O servidor não inicia, porque a sessão não tem rede.
+- Falta para Perfect: mover, trocar a ordenação, compartilhar, idioma, tema e, com rede, o servidor FTP.
+
+**Dependência descoberta, 24/12/2026: a sessão não tem rede IP.** Um app com `INTERNET` recebe `EAFNOSUPPORT` ao abrir um soquete. A rede está no M11, na [AET-176](176-catalogos-rede.md). Sem ela não chegam a Perfect o NewPipe, o AntennaPod, o Thunderbird, a Wikipedia, o F-Droid, o Signal, o login e os apps do Google, nem o microG registra o aparelho. AnkiDroid e Saber têm uso local e podem avançar antes. Antecipar a rede para o M07.5 depende do mantenedor.
 - Suíte: 1295 aprovados, 0 falhas, 20 ignorados.
 
 ## Critérios da fase de planejamento

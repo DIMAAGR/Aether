@@ -561,7 +561,11 @@ pub(super) fn create(args: [u64; 6]) -> Result<i64, Pending> {
             protocol,
             NETLINK_INET_DIAG | NETLINK_ROUTE | NETLINK_KOBJECT_UEVENT
         )
-        && kind & !(SOCK_NONBLOCK | SOCK_CLOEXEC) == SOCK_DGRAM
+        && matches!(
+            kind & !(SOCK_NONBLOCK | SOCK_CLOEXEC),
+            // `getifaddrs` of Bionic uses a raw one, with the same meaning.
+            SOCK_DGRAM | SOCK_RAW
+        )
     {
         return Ok(-EAFNOSUPPORT);
     }
@@ -1070,6 +1074,8 @@ mod tests {
     #[test]
     fn nsd_route_monitor_cannot_subscribe_to_host_address_changes() {
         assert_eq!(create([16, 0x802, 0, 0, 0, 0]), Ok(-EAFNOSUPPORT));
+        // `getifaddrs` in an app.
+        assert_eq!(create([16, 0x80003, 0, 0, 0, 0]), Ok(-EAFNOSUPPORT));
         assert!(create([16, SOCK_STREAM, 0, 0, 0, 0]).is_err());
         assert!(create([16, 0x902, 0, 0, 0, 0]).is_err());
         assert!(!ip_available());

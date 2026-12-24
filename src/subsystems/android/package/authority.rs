@@ -640,11 +640,11 @@ impl PackageAuthority {
             return Err(unanswered(format!("user {user}")));
         }
         let name = name.ok_or_else(|| unanswered("a null package name"))?;
-        // ComputerEngine.getPackageInfoInternalBody returns null for an
-        // absent ordinary APK, whatever the flags ask of it. No app is kept
+        // ComputerEngine returns null for an absent ordinary APK and for its
+        // components, whatever the flags ask of it. No app is kept
         // half uninstalled here, so MATCH_UNINSTALLED_PACKAGES finds none.
         // Never infer absence from an ownership denial.
-        if call.code == GET_PACKAGE_INFO && self.absent(call.uid, &name) {
+        if self.absent(call.uid, &name) {
             return Ok(parcel_info::package_reply(None));
         }
         let package = self.seen(call.uid, &name)?;

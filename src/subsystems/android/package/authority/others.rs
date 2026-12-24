@@ -323,6 +323,18 @@ mod tests {
         assert_eq!(has(NAME, &digest, 1), (0, 1));
         assert_eq!(has(NAME, b"own", 0), (0, 0));
         assert_eq!(has("dev.hidden", b"other", 0), (0, 0));
+        // Neither the app nor a component of an absent package is found.
+        let hidden = ask(&mut authority, GET_APPLICATION_INFO, |w| {
+            w.string("dev.hidden").i64(0).i32(0);
+        });
+        assert_eq!(word(&hidden), (0, 0));
+        for code in [GET_ACTIVITY_INFO, GET_SERVICE_INFO, GET_PROVIDER_INFO] {
+            let hidden = ask(&mut authority, code, |w| {
+                w.i32(1).string("dev.hidden").string("dev.hidden.Main");
+                w.i64(0).i32(0);
+            });
+            assert_eq!(word(&hidden), (0, 0));
+        }
         let info = ask(&mut authority, GET_PACKAGE_INFO, |w| {
             // GET_SIGNING_CERTIFICATES and GET_PERMISSIONS.
             w.string(NAME).i64(0x0800_1000).i32(0);
