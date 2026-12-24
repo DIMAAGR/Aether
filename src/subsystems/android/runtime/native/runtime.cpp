@@ -6,6 +6,7 @@
 // far, installs AndroidRuntime's own thread hook and starts libbinder's pool,
 // as AndroidRuntime::startReg and AppRuntime::onZygoteInit do in Android.
 #include <stdio.h>
+#include <time.h>
 
 #include <iterator>
 
@@ -143,6 +144,19 @@ extern int register_android_media_MicrophoneInfo(JNIEnv*);
 extern int register_android_media_ToneGenerator(JNIEnv*);
 #endif
 extern void android_os_Process_setCallingThreadPriority(JNIEnv*, jobject, jint);
+#ifdef AETHER_VISUAL
+extern void android_os_Process_setThreadPriority(JNIEnv*, jobject, jint, jint);
+extern jint android_os_Process_getThreadPriority(JNIEnv*, jobject, jint);
+extern jint android_os_Process_getUidForName(JNIEnv*, jobject, jstring);
+extern jint android_os_Process_getGidForName(JNIEnv*, jobject, jstring);
+
+// The original of this public call is static in its library. It is this clock.
+static jlong elapsedCpuTime(JNIEnv*, jobject) {
+    timespec now{};
+    clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &now);
+    return jlong(now.tv_sec) * 1000 + now.tv_nsec / 1000000;
+}
+#endif
 extern void android_os_Process_sendSignal(JNIEnv*, jobject, jint, jint);
 extern void android_os_Process_sendSignalQuiet(JNIEnv*, jobject, jint, jint);
 extern void android_os_Process_sendSignalThrows(JNIEnv*, jobject, jint, jint);
@@ -190,6 +204,14 @@ extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void*) {
         {"sendSignal", "(II)V", reinterpret_cast<void*>(android_os_Process_sendSignal)},
         {"sendSignalQuiet", "(II)V", reinterpret_cast<void*>(android_os_Process_sendSignalQuiet)},
         {"sendSignalThrows", "(II)V", reinterpret_cast<void*>(android_os_Process_sendSignalThrows)},
+#ifdef AETHER_VISUAL
+        // The rest of the public API that needs no authority over others.
+        {"setThreadPriority", "(II)V", reinterpret_cast<void*>(android_os_Process_setThreadPriority)},
+        {"getThreadPriority", "(I)I", reinterpret_cast<void*>(android_os_Process_getThreadPriority)},
+        {"getUidForName", "(Ljava/lang/String;)I", reinterpret_cast<void*>(android_os_Process_getUidForName)},
+        {"getGidForName", "(Ljava/lang/String;)I", reinterpret_cast<void*>(android_os_Process_getGidForName)},
+        {"getElapsedCpuTime", "()J", reinterpret_cast<void*>(elapsedCpuTime)},
+#endif
     };
     jclass process = env->FindClass("android/os/Process");
     if (!process || env->RegisterNatives(process, own, std::size(own)) != JNI_OK) return JNI_ERR;

@@ -409,6 +409,12 @@ impl PackageAuthority {
         let flags = request.i64().map_err(malformed)?;
         let user = request.i32().map_err(malformed)?;
         finish(request)?;
+        // MATCH_DEFAULT_ONLY compares filters, and a named component has none
+        // to compare.
+        let flags = match intent.component {
+            Some(_) => flags & !0x1_0000,
+            None => flags,
+        };
         // A filter in the answer and defaults only are not modelled.
         if user != 0 || resolved.is_some() || flags & !app_info::ANSWERED_FLAGS != 0 {
             return Err(unanswered("service query shape"));
@@ -2094,7 +2100,7 @@ mod tests {
         let mut owner = authority(Arc::new(AtomicI64::new(7)));
         let manifest = &mut owner.packages[0].manifest;
         super::super::permission_decl::test_service(manifest, "dev.app.Media", "browse");
-        let query = |action: &str, package: Option<&str>, class: Option<&str>, user| {
+        let ask = |action: &str, package: Option<&str>, class: Option<&str>, flags, user| {
             let mut w = Writer::default();
             w.interface(DESCRIPTOR).i32(1);
             Intent {
@@ -2105,8 +2111,11 @@ mod tests {
                 ..Default::default()
             }
             .write(&mut w);
-            w.i32(-1).i64(0).i32(user);
+            w.i32(-1).i64(flags).i32(user);
             w.bytes
+        };
+        let query = |action: &str, package: Option<&str>, class: Option<&str>, user| {
+            ask(action, package, class, 0, user)
         };
         let found = query("browse", Some(APP), None, 0);
         let reply = owner.answer(&call(QUERY_INTENT_SERVICES, UID, &found));
@@ -2123,6 +2132,10 @@ mod tests {
         let named = query("other", None, Some("dev.app.Media"), 0);
         let named = owner.answer(&call(RESOLVE_SERVICE, UID, &named));
         assert_eq!(named.bytes[..8], [0, 0, 0, 0, 1, 0, 0, 0]);
+        // MATCH_DEFAULT_ONLY changes nothing for a named service.
+        let default = ask("other", None, Some("dev.app.Media"), 0x1_0000, 0);
+        let default = owner.answer(&call(RESOLVE_SERVICE, UID, &default));
+        assert_eq!(default.bytes, named.bytes);
         for data in [
             query("other", Some(APP), None, 0),
             query("browse", Some("dev.other"), None, 0),
@@ -2134,6 +2147,8 @@ mod tests {
         for (uid, data) in [
             (UID + 1, found),
             (UID, query("browse", Some(APP), None, 10)),
+            // By filter it is not modelled yet.
+            (UID, ask("browse", Some(APP), None, 0x1_0000, 0)),
         ] {
             assert_eq!(
                 exception(&owner.answer(&call(QUERY_INTENT_SERVICES, uid, &data)).bytes),

@@ -83,7 +83,9 @@ VLC 3.7.2 e Material Files 1.7.5 abrem e montam a primeira tela. Nenhum dos dois
 - **Sem som.** A saída de áudio é do [M08](173-reproducao-audio.md): o AudioTrack nativo não inicia.
 - 24/12/2026: voltar, travar a orientação, redimensionar com o vídeo tocando, legenda, faixas, velocidade e informações do vídeo conferidos por fotos. A posição e a legenda voltam ao reabrir.
 - Queda corrigida: ao sair do vídeo, a tela que já fechou ainda mandava a descrição da tarefa e recebia uma exceção. O r1 ignora o pedido. `getDisplayId`, `overridePendingTransition`, `willActivityBeVisible` e `getCallingActivity` seguem agora a mesma regra.
-- Falta: listas, arquivos de áudio e a apresentação inicial com escolha de pastas.
+- Biblioteca: com a pasta marcada nas configurações, a varredura encontra vídeos, artista, álbum e faixas com os nomes certos.
+- Música abre o tocador e fica em 0:00. Sem saída de áudio o relógio dela não anda. Depende do M08.
+- Falta: listas e a apresentação inicial com escolha de pastas.
 
 **Tela cheia e formato da janela, pedido do mantenedor em 24/12/2026.** A tela cheia do app vira a tela cheia do Mac, e a janela toma o formato do vídeo que está tocando. Um app que só tem um vídeo no meio da página não mexe na janela.
 
@@ -102,6 +104,22 @@ VLC 3.7.2 e Material Files 1.7.5 abrem e montam a primeira tela. Nenhum dos dois
 **Provedor, 23/12/2026.** O mantenedor escolheu o microG, na versão mais recente, dentro do pacote completo. A Play Store entra só se a distribuição for permitida. A variação do GrapheneOS fica para o futuro. A assinatura do Google para o microG é uma opção desligada por padrão, com aviso grande no Aether Settings. Limites no [ADR 104](../docs/decisions/decisoes.md#adr-104--provedor-dos-serviços-google).
 
 **Nome, 23/12/2026.** O núcleo de segurança do Aether se chamará **Aether Zephyr**. O escopo dele ainda não está definido.
+
+### Material Files · 24/12/2026
+
+Usado por fotos, com o acesso a todos os arquivos concedido pela CLI. Funcionam: lista, menus, criar pasta e arquivo com digitação, renomear, compactar em zip, entrar no zip, apagar, gaveta e configurações. Os arquivos foram conferidos no disco do Mac. Um texto vai para o aplicativo padrão do Mac.
+
+| Achado | Contrato r1 | O que mudou |
+| --- | --- | --- |
+| Sessão às vezes morria ao abrir, com `Message too long` | Nenhum: era do hospedeiro | O macOS desconta do limite de envio o que o outro lado ainda não leu. Um descritor enviado nessa hora parecia grande demais. O envio agora espera, como o dos bytes. Valia para qualquer app |
+| `Process.getThreadPriority` sem implementação encerrava threads | JNI de `android.os.Process` | Biblioteca do runtime registra as chamadas públicas de prioridade, de UID e GID por nome e de tempo de CPU |
+| Serviço de operações caía ao pedir `WifiManager` | O gerenciador só existe com `android.hardware.wifi` | O perfil declara o rádio e o serviço `wifi` responde desligado: sem rede, sem busca e sem banda. As travas pedem `WAKE_LOCK` |
+| `queryIntentServices` com `MATCH_DEFAULT_ONLY` recusado | A opção compara filtros, e um serviço nomeado não tem o que comparar | Aceita só para o serviço nomeado |
+| `onRectangleOnScreenRequested` desconhecido a cada letra | Só avisa a ampliação de acessibilidade | Aceito sem efeito |
+
+- Limite: `WifiManager` não reflete o Wi-Fi do Mac. A rede do app vem de `connectivity`. `ACCESS_WIFI_STATE` não é conferida nas consultas.
+- Falta para Perfect: copiar e mover, extrair, busca, ordenação, propriedades, compartilhar, servidor FTP, idioma, tema e redimensionamento.
+- Suíte: 1295 aprovados, 0 falhas, 20 ignorados.
 
 ## Critérios da fase de planejamento
 

@@ -713,7 +713,9 @@ impl<'a, A: App> Facades<'a, A> {
             (APP_OPS_NODE, _) => {
                 app_ops::answer(call, package, self.all_files, &mut request, &mut reply)?
             }
-            (node, _) if node >= FIRST_ABSENT_NODE => absent::answer(call, &mut reply),
+            (node, _) if node >= FIRST_ABSENT_NODE => {
+                absent::answer(self.wake_lock, call, &mut reply)?
+            }
             (SENSOR_NODE, _) => sensors::answer(call, &mut request)?,
             (MEDIA_SESSION_NODE, _) => {
                 return self.media.answer(self.app, call, package, &mut request);

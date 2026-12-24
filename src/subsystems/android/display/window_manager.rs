@@ -626,6 +626,7 @@ impl<'a, A: App> WindowManager<'a, A> {
                         | window_session::GET_WINDOW_ID
                         | window_session::SET_ON_BACK_INVOKED_CALLBACK_INFO
                         | window_session::UPDATE_REQUESTED_VISIBLE_TYPES
+                        | window_session::ON_RECTANGLE_ON_SCREEN_REQUESTED
                         | window_session::REPORT_SYSTEM_GESTURE_EXCLUSION_CHANGED
                 )
         };

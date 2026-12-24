@@ -64,6 +64,7 @@ pub(super) const RELAYOUT_ASYNC: u32 = 7;
 pub(super) const FINISH_DRAWING: u32 = 10;
 pub(super) const GET_WINDOW_ID: u32 = 27;
 pub(super) const UPDATE_REQUESTED_VISIBLE_TYPES: u32 = 32;
+pub(super) const ON_RECTANGLE_ON_SCREEN_REQUESTED: u32 = 26;
 pub(super) const REPORT_SYSTEM_GESTURE_EXCLUSION_CHANGED: u32 = 33;
 pub(super) const SET_ON_BACK_INVOKED_CALLBACK_INFO: u32 = 40;
 
@@ -892,6 +893,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
                 | SET_ON_BACK_INVOKED_CALLBACK_INFO
                 | RELAYOUT_ASYNC
                 | UPDATE_REQUESTED_VISIBLE_TYPES
+                | ON_RECTANGLE_ON_SCREEN_REQUESTED
                 | REPORT_SYSTEM_GESTURE_EXCLUSION_CHANGED
         );
         let expected_pid = if one_way { 0 } else { owner.1 };
@@ -948,6 +950,18 @@ impl<'a, A: App> WindowSessions<'a, A> {
                     // r1 ignores one that is not there yet.
                     None => eprintln!("window-session: bars of an unknown window"),
                 }
+                Parcel::new(Vec::new(), Vec::new())
+            }
+            // r1 only tells the magnification of accessibility, which the
+            // session does not have.
+            ON_RECTANGLE_ON_SCREEN_REQUESTED => {
+                client(&mut request)?;
+                if request.i32().map_err(malformed)? != 0 {
+                    for _ in 0..4 {
+                        request.i32().map_err(malformed)?;
+                    }
+                }
+                finish(&request)?;
                 Parcel::new(Vec::new(), Vec::new())
             }
             // The Mac has no gesture on the edges of a window to give way to

@@ -260,9 +260,12 @@ pub(super) fn resolve_optional_libraries(
 /// `SOURCE_TOUCHSCREEN`, one finger at a time, so this is the content of
 /// `android.hardware.touchscreen.xml` of r1 and not of its multitouch ones.
 /// Toolbars read it to keep the keyboard focus out of them.
+/// `WifiManager` only exists on a device that declares the radio. The Mac has
+/// one, and the app sees it turned off, as in `facades/absent.rs`.
 const DEVICE_FEATURES: &str = r#"<permissions>
     <feature name="android.hardware.touchscreen" />
     <feature name="android.hardware.faketouch" />
+    <feature name="android.hardware.wifi" />
 </permissions>"#;
 
 // Only the first hasSystemFeature needs the device state and APEX XML.
@@ -885,6 +888,8 @@ mod tests {
         // The pointer arrives as one finger: a touchscreen, not multitouch.
         assert!(table.has("android.hardware.touchscreen", 0));
         assert!(table.has("android.hardware.faketouch", 0));
+        assert!(table.has("android.hardware.wifi", 0));
+        assert!(!table.has("android.hardware.wifi.direct", 0));
         assert!(!table.has("android.hardware.touchscreen.multitouch", 0));
         let low = features(None, true)?;
         assert!(low.has("android.hardware.ram.low", 0));

@@ -3,9 +3,14 @@ use std::{
     fs::File,
     io,
     os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd},
+    time::{Duration, Instant},
 };
 
+use super::fd_events;
+
 pub(crate) const LIMIT: usize = 64;
+/// How long a peer may leave its buffer full before the message is given up.
+const FULL: Duration = Duration::from_secs(10);
 
 fn close_on_exec(fd: BorrowedFd<'_>) -> io::Result<()> {
     // SAFETY: the caller retains ownership of the live descriptor.
@@ -52,10 +57,30 @@ fn marked(socket: BorrowedFd<'_>, marker: u8, files: &[BorrowedFd<'_>]) -> io::R
     if status < 0 {
         return Err(io::Error::last_os_error());
     }
-    if send(socket, &[marker], files)? == 1 {
-        Ok(())
-    } else {
-        Err(io::ErrorKind::WriteZero.into())
+    // The bytes before this message were written by a call that waits. This one
+    // waits too, unless the owner made the socket nonblocking.
+    let waits = !fd_events::status_flags(socket)?.nonblocking;
+    let deadline = Instant::now() + FULL;
+    loop {
+        match send(socket, &[marker], files) {
+            Ok(1) => return Ok(()),
+            Ok(_) => return Err(io::ErrorKind::WriteZero.into()),
+            Err(error) if waits && error.kind() == io::ErrorKind::WouldBlock => {
+                let left = deadline.saturating_duration_since(Instant::now());
+                if left.is_zero() {
+                    return Err(error);
+                }
+                fd_events::poll(
+                    &[fd_events::Interest {
+                        fd: socket,
+                        read: false,
+                        write: true,
+                    }],
+                    Some(left),
+                )?;
+            }
+            Err(error) => return Err(error),
+        }
     }
 }
 
@@ -135,7 +160,14 @@ pub(super) fn send(
     // SAFETY: message buffers and borrowed handles remain live for sendmsg.
     let result = unsafe { libc::sendmsg(socket.as_raw_fd(), &message, libc::MSG_DONTWAIT) };
     if result < 0 {
-        Err(io::Error::last_os_error())
+        let error = io::Error::last_os_error();
+        // Darwin takes the unread bytes of the peer out of the send limit, and
+        // compares the control data with what is left. A full peer therefore
+        // looks like a message that never fits, although a stream has none.
+        if error.raw_os_error() == Some(libc::EMSGSIZE) && !files.is_empty() {
+            return Err(io::ErrorKind::WouldBlock.into());
+        }
+        Err(error)
     } else {
         Ok(result as usize)
     }
@@ -172,4 +204,48 @@ pub(super) unsafe fn received(message: &libc::msghdr) -> io::Result<Vec<File>> {
         close_on_exec(fd.as_fd())?;
     }
     Ok(files.into_iter().map(File::from).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{io::Read, os::unix::net::UnixStream};
+
+    /// Fill the peer until no byte fits, and count what it holds.
+    fn fill(sender: &UnixStream) -> usize {
+        use std::io::Write;
+        sender.set_nonblocking(true).unwrap();
+        let mut count = 0;
+        while let Ok(sent) = (&*sender).write(&[7; 64]) {
+            count += sent;
+        }
+        count
+    }
+
+    #[test]
+    fn a_descriptor_waits_for_a_peer_that_has_not_read_yet() {
+        let (sender, mut receiver) = UnixStream::pair().unwrap();
+        let file = File::open("/dev/null").unwrap();
+        let count = fill(&sender);
+        // The owner of a nonblocking socket decides when to try again.
+        let error = send_marked_file(sender.as_fd(), &file).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::WouldBlock);
+        sender.set_nonblocking(false).unwrap();
+        std::thread::scope(|scope| {
+            let sent = scope.spawn(|| send_marked_file(sender.as_fd(), &file));
+            receiver.read_exact(&mut vec![0; count]).unwrap();
+            receive_marked_descriptor(receiver.as_fd()).unwrap();
+            sent.join().unwrap().unwrap();
+        });
+    }
+
+    #[test]
+    fn a_peer_that_left_with_a_full_buffer_ends_the_wait() {
+        let (sender, receiver) = UnixStream::pair().unwrap();
+        fill(&sender);
+        sender.set_nonblocking(false).unwrap();
+        drop(receiver);
+        let file = File::open("/dev/null").unwrap();
+        assert!(send_marked_file(sender.as_fd(), &file).is_err());
+    }
 }

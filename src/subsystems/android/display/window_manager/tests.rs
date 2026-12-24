@@ -358,6 +358,10 @@ fn a_live_session_borrows_the_compositor_and_reports_the_first_draw() {
     for (code, tail) in [
         (window_session::UPDATE_REQUESTED_VISIBLE_TYPES, &[0][..]),
         (
+            window_session::ON_RECTANGLE_ON_SCREEN_REQUESTED,
+            &[1, 0, 0, 5, 5][..],
+        ),
+        (
             window_session::REPORT_SYSTEM_GESTURE_EXCLUSION_CHANGED,
             &[2, 1, 0, 0, 5, 5, 0][..],
         ),

@@ -12,14 +12,21 @@ struct Absent {
     answers: &'static [(u32, &'static [i32])],
 }
 
+const WIFI_INFO: u32 = 42;
+const ACQUIRE_WIFI_LOCK: u32 = 61;
+const RELEASE_WIFI_LOCK: u32 = 63;
+
 const FALSE: &[i32] = &[0];
+const TRUE: &[i32] = &[1];
+/// The length of a null string.
+const NULL: i32 = -1;
 /// A null typed object, an empty array or an empty list.
 const NOTHING: &[i32] = &[0];
 const NULL_LIST: &[i32] = &[-1];
 /// A `Bundle` that is present and has no entries.
 const EMPTY_BUNDLE: &[i32] = &[1, 0];
 
-const SERVICES: [Absent; 15] = [
+const SERVICES: [Absent; 16] = [
     Absent {
         name: "account",
         descriptor: "android.accounts.IAccountManager",
@@ -169,6 +176,39 @@ const SERVICES: [Absent; 15] = [
             (10, &[]),
         ],
     },
+    Absent {
+        name: "wifi",
+        descriptor: "android.net.wifi.IWifiManager",
+        // The Mac owns the radio, so the app sees Wi-Fi turned off: no
+        // network, no scan and no band. Its network comes from
+        // `connectivity`. A lock is accepted and has nothing to hold.
+        answers: &[
+            (1, &[0, 0]),
+            (9, &[1, 0]),
+            (35, FALSE),
+            (36, &[1, 0]),
+            (WIFI_INFO, &[1]),
+            // WIFI_STATE_DISABLED.
+            (44, &[1]),
+            (53, FALSE),
+            (54, FALSE),
+            (55, FALSE),
+            (56, FALSE),
+            (57, FALSE),
+            (58, &[1, 0, 0, 0, 0, 0, 0, 0]),
+            (60, FALSE),
+            (ACQUIRE_WIFI_LOCK, TRUE),
+            (62, &[]),
+            (RELEASE_WIFI_LOCK, TRUE),
+            (66, &[]),
+            (67, &[]),
+            // WIFI_AP_STATE_DISABLED.
+            (84, &[11]),
+            (100, &[0]),
+            (133, &[]),
+            (134, &[]),
+        ],
+    },
 ];
 
 fn service(node: u64) -> Option<&'static Absent> {
@@ -197,9 +237,58 @@ pub(super) fn known(node: u64, code: u32) -> bool {
     words(node, code).is_some()
 }
 
+/// `WifiServiceImpl` asks for the same permission as a wake lock.
+fn needs_wake_lock(call: &Call<'_>) -> bool {
+    service(call.node).is_some_and(|service| service.name == "wifi")
+        && matches!(call.code, ACQUIRE_WIFI_LOCK | RELEASE_WIFI_LOCK)
+}
+
 /// The arguments cannot change a constant, so they are not read.
-pub(super) fn answer(call: &Call<'_>, reply: &mut Writer) {
+pub(super) fn answer(wake_lock: bool, call: &Call<'_>, reply: &mut Writer) -> Result<(), Refusal> {
+    if needs_wake_lock(call) && !wake_lock {
+        return Err(Refusal::Exception(
+            EX_SECURITY,
+            "Neither user nor process has WAKE_LOCK.".into(),
+        ));
+    }
     for word in words(call.node, call.code).unwrap_or_default() {
         reply.i32(*word);
+    }
+    if call.code == WIFI_INFO && service(call.node).is_some_and(|known| known.name == "wifi") {
+        no_connection(reply);
+    }
+    Ok(())
+}
+
+/// `new WifiInfo()`, which r1 returns while Wi-Fi is off.
+fn no_connection(reply: &mut Writer) {
+    // Network, RSSI, three link speeds and the frequency.
+    for value in [-1, -127, -1, 0, 0, -1] {
+        reply.i32(value);
+    }
+    // No address and no SSID, then the BSSID and the constant MAC address.
+    reply.i32(0).i32(0).i32(NULL);
+    reply.string("02:00:00:00:00:00");
+    // Six flags, the score, and usable.
+    for value in [0, 0, 0, 0, 0, 0, 0, 1] {
+        reply.i32(value);
+    }
+    // Four packet counters, each with its rate.
+    for _ in 0..8 {
+        reply.i64(0);
+    }
+    reply.string("UNINITIALIZED").i32(0);
+    // Requesting package, FQDN and provider.
+    reply.i32(NULL).i32(NULL).i32(NULL);
+    // Standard and the fastest links, the Passpoint id, the subscription, no
+    // information elements, not primary, the security type and restricted.
+    reply.i32(0).i32(0).i32(0).i32(NULL);
+    for value in [-1, -1, 0, -1, 0] {
+        reply.i32(value);
+    }
+    // Network key, MLD address, MLO link id, links, mapping and vendor data.
+    reply.i32(NULL).i32(NULL);
+    for value in [-1, 0, 0, 0] {
+        reply.i32(value);
     }
 }
