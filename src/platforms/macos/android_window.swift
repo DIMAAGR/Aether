@@ -952,6 +952,8 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         alert.messageText = "Abrir os Ajustes do Aether?"
         if kind == "all_files" {
             alert.informativeText = "O aplicativo pediu para abrir o ajuste de acesso a todos os arquivos no Aether Settings. Nenhuma permissão é concedida automaticamente."
+        } else if kind == "install_packages" {
+            alert.informativeText = "O aplicativo pediu para abrir o ajuste de instalar apps desconhecidos no Aether Settings. Nenhuma permissão é concedida automaticamente."
         } else {
             alert.informativeText = "O aplicativo pediu para abrir os ajustes dele no Aether Settings. Nenhuma permissão é concedida automaticamente."
         }

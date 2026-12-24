@@ -388,6 +388,7 @@ pub(super) fn quickcore(
             single_app_image: record.single_app_image,
             packages: vec![installed],
             requested: Vec::new(),
+            can_install_packages: false,
             others: Vec::new(),
             features: package::authority::FeatureTable::new(Box::new(move || {
                 system_profile::features(rules, low_ram)

@@ -1,0 +1,67 @@
+# AET-205 — Instalação estrutural de aplicativos por terceiros
+
+**Marco:** M07.5 (fundação) / M11 ([AET-176](176-catalogos-rede.md)) · **Estado:** Em andamento · **Versão:** 0.17.0+132 · **Depende de:** AET-149, AET-182, AET-188, AET-200, AET-204
+
+## Objetivo
+
+Permitir que lojas e gerenciadores de arquivos Android compatíveis (como Uptodown, F-Droid e similares) solicitem a instalação e a atualização de APKs no Aether **exclusivamente** pelos contratos oficiais do Android, sem lógica específica por nome de pacote, reutilizando o pipeline oficial de instalação do Aether e a interface nativa do **Aether Installer**.
+
+Decisão arquitetural: [ADR 107](../docs/decisions/decisoes.md#adr-107--instalação-de-aplicativos-por-terceiros-com-consentimento-no-aether-installer).
+
+## Escopo e contratos
+
+### Fase 1 — Acesso especial e integração com Aether Settings (0.17.0+132)
+
+- [x] `android.permission.REQUEST_INSTALL_PACKAGES` modelado como **acesso especial** (nunca concedido em `checkPermission` nem em `requestedPermissionsFlags`, sempre `Some(false)` por padrão).
+- [x] `AppOpsManager` op `66` (`OP_REQUEST_INSTALL_PACKAGES`): retorna `MODE_ALLOWED` (`0`) somente com consentimento explícito do usuário; caso contrário `MODE_DEFAULT` (`3`).
+- [x] `PackageManager.canRequestPackageInstalls()` (`IPackageManager` código `160`): mantém verificação de mesmo UID e declaração no manifesto, refletindo a escolha atual do usuário.
+- [x] `android.settings.MANAGE_UNKNOWN_APP_SOURCES`: direciona para a página do aplicativo no **Aether Settings** via `Destination::Settings`, usando a folha de consentimento quando o pedido vem sem clique recente.
+- [x] **Aether Settings**: acesso especial **"Instalar apps desconhecidos"** com opção **"Permitir desta fonte"** por aplicativo (sincronizado com `aether permission allow/deny/reset <pacote> android.permission.REQUEST_INSTALL_PACKAGES`).
+- [x] Correção colateral de compatibilidade descoberta na validação do Uptodown: `android:fitsSystemWindows` (`0x0101_00dd`) em `<activity>` aceito em `package/launcher.rs` (usado por `androidx.credentials.playservices.controllers.*`).
+
+### Fase 2 — `PackageInstaller` e intents de instalação (planejada)
+
+- [ ] `ACTION_INSTALL_PACKAGE` e `ACTION_VIEW` para MIME `application/vnd.android.package-archive`, resolvendo `content://` (via `FileProvider` e `URI grants`) e validando tamanho/tipo antes de encaminhar ao pipeline oficial.
+- [ ] `IPackageInstaller` e `IPackageInstallerSession`: `createSession`, `openSession`, `openWrite`, `fsync`, `commit`, `abandon`, `getSessionInfo`, `getMySessions`, `registerCallback` / `unregisterCallback`.
+- [ ] `PackageInstaller.SessionParams`: `MODE_FULL_INSTALL`, `MODE_INHERIT_EXISTING`, `installLocation`, `appPackageName`, `size`, `installReason`, `requireUserAction`, `packageSource`.
+- [ ] Suporte a **split APKs** (múltiplos arquivos na mesma sessão, validação coerente de pacote/versão/assinatura/ABI).
+- [ ] `STATUS_PENDING_USER_ACTION`: entrega de `Intent` de confirmação ao chamador ou abertura direta do **Aether Installer** com consentimento explícito do usuário.
+- [ ] Callbacks reais via `IntentSender`/`PendingIntent` para `STATUS_SUCCESS`, `STATUS_FAILURE`, `STATUS_FAILURE_ABORTED`, `STATUS_FAILURE_BLOCKED`, `STATUS_FAILURE_CONFLICT`, `STATUS_FAILURE_INCOMPATIBLE`, `STATUS_FAILURE_INVALID`, `STATUS_FAILURE_STORAGE`.
+
+### Fase 3 — Procedência, atualizações elegíveis e integração macOS (planejada)
+
+- [ ] Persistência da procedência do instalador em cada `.aet`: `initiatingPackageName`, `installingPackageName`, `originatingPackageName`, `updateOwnerPackageName`, `packageSource` e digest do assinante do instalador.
+- [ ] `PackageManager.getInstallerPackageName()` (código `53`) e `PackageManager.getInstallSourceInfo()` (código `54`) lendo a procedência real.
+- [ ] Atualizações de apps existentes: preservar dados, permissões já concedidas, assinatura (recusar troca de assinante!), isolamento e `.app` instalado.
+- [ ] `android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION`: elegível **somente** quando:
+  - o chamador declara `REQUEST_INSTALL_PACKAGES` e `UPDATE_PACKAGES_WITHOUT_USER_ACTION`;
+  - o usuário habilitou **"Permitir desta fonte"** para o chamador;
+  - o app alvo já está instalado e tem o mesmo instalador / `updateOwnerPackageName` (e assinatura idêntica);
+  - `SessionParams.requireUserAction == USER_ACTION_NOT_REQUIRED` e `targetSdk` atende às regras do Android 15 (AOSP).
+  - **Primeira instalação nunca é silenciosa**, mesmo com essas permissões.
+- [ ] Geração completa pelo pipeline oficial (`core/app/activity` + `Aether Installer`): bundle `.app`, ícone, registro Finder/Spotlight/Dock e visibilidade no Aether Settings.
+- [ ] Consulta de pacotes instalados respeitando `<queries>` e `QUERY_ALL_PACKAGES` ([AET-200](200-servicos-entre-apps.md)).
+
+## Controles negativos
+
+1. App sem `REQUEST_INSTALL_PACKAGES` chamando `canRequestPackageInstalls()` recebe `SecurityException`.
+2. App consultando `canRequestPackageInstalls()` de outro UID recebe `SecurityException`.
+3. App com `REQUEST_INSTALL_PACKAGES` não permitido recebe `false` em `canRequestPackageInstalls()` e `MODE_DEFAULT` (`3`) no op `66`.
+4. `REQUEST_INSTALL_PACKAGES` nunca aparece como concedido em `checkPermission` (é acesso especial).
+5. Na Fase 2/3: primeira instalação sem consentimento do usuário é recusada/encaminhada ao Aether Installer (`STATUS_PENDING_USER_ACTION`).
+6. Na Fase 2/3: atualização com assinatura diferente ou originada de outro instalador com `USER_ACTION_NOT_REQUIRED` é recusada ou exige confirmação explícita.
+7. Na Fase 2/3: APK inválido, path traversal, split inconsistente ou `content://` sem grant falha com status real do `PackageInstaller`.
+8. Em `launcher.rs`: atributo realmente desconhecido ou duplicado em `<activity>` continua recusado.
+
+## Critérios de aceite
+
+- [x] Fase 1 implementada com testes unitários positivos e negativos (`permissions`, `app_ops`, `package::authority`, `launcher`, `settings`).
+- [x] Acesso especial **"Instalar apps desconhecidos"** / **"Permitir desta fonte"** visível no Aether Settings e equivalente na CLI.
+- [ ] Fase 2 e Fase 3 concluídas com teste diferencial/fixture própria de instalação (primeira instalação, cancelamento, split APK, falha de assinatura, atualização elegível e consulta de procedência).
+- [ ] Validação real com **Uptodown** (instalar um app de teste e atualizar, gerando `.app` completo).
+- [ ] Validação real com **F-Droid** e outra loja compatível.
+- [ ] Baseline da M00 preservada no encerramento.
+
+## Dependências externas
+
+- Login Google dentro do Uptodown depende do **microG** ([AET-187](187-ecossistema-google.md), [ADR 104](../docs/decisions/decisoes.md#adr-104--provedor-dos-serviços-google)), fora do escopo da AET-205.

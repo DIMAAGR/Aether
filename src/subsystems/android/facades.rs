@@ -353,6 +353,7 @@ pub(crate) struct Facades<'a, A: App> {
     alarms: alarm::Alarms,
     wake_lock: bool,
     all_files: bool,
+    install_packages: bool,
     observers: std::collections::BTreeSet<u32>,
     uri_observers: Vec<content::UriObserver>,
     authorities: std::collections::BTreeSet<String>,
@@ -470,6 +471,7 @@ impl<'a, A: App> Facades<'a, A> {
             alarms: Default::default(),
             wake_lock: false,
             all_files: false,
+            install_packages: false,
             observers: Default::default(),
             uri_observers: Vec::new(),
             authorities: Default::default(),
@@ -496,6 +498,12 @@ impl<'a, A: App> Facades<'a, A> {
     /// The user allowed `MANAGE_EXTERNAL_STORAGE` before the session.
     pub(crate) fn with_all_files(mut self, allowed: bool) -> Self {
         self.all_files = allowed;
+        self
+    }
+
+    /// The user allowed `REQUEST_INSTALL_PACKAGES` ("Permitir desta fonte").
+    pub(crate) fn with_install_packages(mut self, allowed: bool) -> Self {
+        self.install_packages = allowed;
         self
     }
 
@@ -564,6 +572,10 @@ impl<'a, A: App> Facades<'a, A> {
     /// The user allowed `SCHEDULE_EXACT_ALARM`.
     pub(crate) fn allow_all_files(&mut self) {
         self.all_files = true;
+    }
+
+    pub(crate) fn set_install_packages(&mut self, allowed: bool) {
+        self.install_packages = allowed;
     }
 
     pub(crate) fn allow_exact_alarms(&mut self) {
@@ -740,7 +752,14 @@ impl<'a, A: App> Facades<'a, A> {
                     .answer(call, package, &mut request, &mut reply, present)?;
             }
             (APP_OPS_NODE, _) => {
-                app_ops::answer(call, package, self.all_files, &mut request, &mut reply)?
+                app_ops::answer(
+                    call,
+                    package,
+                    self.all_files,
+                    self.install_packages,
+                    &mut request,
+                    &mut reply,
+                )?
             }
             (DISCOVERY_NODE, _) => {
                 let mut offsets = Vec::new();

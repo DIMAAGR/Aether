@@ -9,6 +9,7 @@ pub(super) const T: i32 = 33;
 const U: i32 = 34;
 pub(super) const EXACT_ALARM: &str = "android.permission.SCHEDULE_EXACT_ALARM";
 pub(crate) const ALL_FILES: &str = "android.permission.MANAGE_EXTERNAL_STORAGE";
+pub(crate) const INSTALL_PACKAGES: &str = "android.permission.REQUEST_INSTALL_PACKAGES";
 const COARSE: &str = "android.permission.ACCESS_COARSE_LOCATION";
 const FINE: &str = "android.permission.ACCESS_FINE_LOCATION";
 
@@ -235,6 +236,11 @@ impl Permissions {
         self.apps.get(&app_id)?.exact_alarms
     }
 
+    /// `PackageManager.canRequestPackageInstalls` (special access, off by default).
+    pub(crate) fn install_packages(&self, app_id: u32) -> Option<bool> {
+        self.apps.get(&app_id)?.install_packages
+    }
+
     /// `Environment.isExternalStorageManager`.
     pub(crate) fn all_files(&self, app_id: u32) -> bool {
         (self.apps.get(&app_id)).is_some_and(|app| app.all_files == Some(Some(true)))
@@ -285,6 +291,9 @@ impl Permissions {
         }
         if let Some(all) = &mut app.all_files {
             all.get_or_insert(choices.get(ALL_FILES) == Some(Decision::Allow));
+        }
+        if let Some(install) = &mut app.install_packages {
+            *install = choices.get(INSTALL_PACKAGES) == Some(Decision::Allow);
         }
         Ok(allowed)
     }

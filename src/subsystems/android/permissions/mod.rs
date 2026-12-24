@@ -88,6 +88,9 @@ struct AppState {
     /// `MANAGE_EXTERNAL_STORAGE`, the other special access: whether the app
     /// asks for it and, once the session began, whether the user allows it.
     all_files: Option<Option<bool>>,
+    /// `REQUEST_INSTALL_PACKAGES`: special access ("Instalar apps desconhecidos"),
+    /// always off until the user explicitly allows it for this app.
+    install_packages: Option<bool>,
 }
 
 #[derive(Default)]
@@ -206,6 +209,9 @@ impl Permissions {
                     if request.name == requests::ALL_FILES {
                         state.all_files = Some(None);
                     }
+                    if request.name == requests::INSTALL_PACKAGES {
+                        state.install_packages = Some(false);
+                    }
                 }
                 PROTECTION_SIGNATURE if own && level & PROTECTION_FLAG_PRIVILEGED == 0 => {
                     state.granted.insert(request.name);
@@ -253,9 +259,11 @@ impl Permissions {
         self.apps.get(&app_id).into_iter().flat_map(|app| {
             let alarms = app.exact_alarms.map(|_| requests::EXACT_ALARM);
             let files = app.all_files.map(|_| requests::ALL_FILES);
+            let installs = app.install_packages.map(|_| requests::INSTALL_PACKAGES);
             (app.runtime.iter().map(String::as_str))
                 .chain(alarms)
                 .chain(files)
+                .chain(installs)
         })
     }
 

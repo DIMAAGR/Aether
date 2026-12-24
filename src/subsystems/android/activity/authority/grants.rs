@@ -317,6 +317,14 @@ impl<A: App> ActivityAuthority<'_, A> {
         self.start.permissions.exact_alarms(uid) == Some(true)
     }
 
+    pub(super) fn install_packages_allowed(&mut self) -> bool {
+        let uid = self.start.uid;
+        if self.start.permissions.install_packages(uid).is_some() {
+            self.refresh_choices();
+        }
+        self.start.permissions.install_packages(uid) == Some(true)
+    }
+
     pub(super) fn permission_manager(&mut self, call: &Call<'_>) -> Parcel {
         let mut reply = Writer::default();
         match self.own_permission(call) {

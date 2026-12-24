@@ -892,6 +892,7 @@ impl<A: App> ActivityAuthority<'_, A> {
                     "android.settings.MANAGE_APP_ALL_FILES_ACCESS_PERMISSION"
                     | "android.settings.MANAGE_ALL_FILES_ACCESS_PERMISSION",
                 ) => Some("all_files"),
+                Some("android.settings.MANAGE_UNKNOWN_APP_SOURCES") => Some("install_packages"),
                 _ => None,
             };
             eprintln!(

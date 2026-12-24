@@ -1647,3 +1647,27 @@ O texto do aviso precisa dizer que um app passa a confiar no microG como se foss
 **Consequências.** Endereços do próprio Mac são recusados como porta fechada, porque a sessão não tem serviços neles. A rede local continua alcançável, como num aparelho no mesmo Wi-Fi. As raízes de confiança são as do macOS, em `/etc/ssl/cert.pem`, porque a lista do AOSP só pode ser redistribuída com exceção. As duas listas não são idênticas. Uma raiz que o usuário acrescentou ao Mac não entra. Escutar conexões fica fora deste recorte.
 
 **Revisão.** Rever se o macOS deixar de aceitar o soquete recebido, se um controle negativo passar ou quando um app precisar escutar.
+
+## ADR 107 — Instalação de aplicativos por terceiros com consentimento no Aether Installer
+
+**Estado: aprovada em 24/12/2026.** Origem na [AET-205](../../tasks/205-instalacao-por-terceiros.md).
+
+**Necessidade.** Lojas e gerenciadores de arquivos Android (Uptodown, F-Droid e similares) precisam instalar e atualizar APKs pelos contratos oficiais do Android (`REQUEST_INSTALL_PACKAGES`, `canRequestPackageInstalls`, `ACTION_MANAGE_UNKNOWN_APP_SOURCES`, `PackageInstaller`, `ACTION_INSTALL_PACKAGE` / `ACTION_VIEW`). Hoje `canRequestPackageInstalls()` devolve sempre falso, o op `66` sempre devolve `MODE_DEFAULT`, e não existe ponte do `PackageInstaller` para o instalador oficial do Aether.
+
+**Decisão.** Toda instalação originada de um app Android passa pelo **pipeline oficial do Aether** (`core/app/activity`) e pela interface nativa **Aether Installer**, produzindo um container `.aet` completo com `.app`, ícone, integração com Finder/Spotlight/Dock e gerenciamento no Aether Settings.
+
+- `REQUEST_INSTALL_PACKAGES` é modelado como acesso especial por aplicativo (**"Instalar apps desconhecidos"** / **"Permitir desta fonte"** no Aether Settings e equivalente na CLI), desligado por padrão. Nunca é concedido em `checkPermission` e nunca autoriza instalações silenciosas irrestritas.
+- **Primeira instalação** sempre exige consentimento explícito do usuário no Aether Installer (`STATUS_PENDING_USER_ACTION`).
+- **Atualização automática** (`UPDATE_PACKAGES_WITHOUT_USER_ACTION` + `USER_ACTION_NOT_REQUIRED`) só é elegível conforme as regras do Android 15: fonte autorizada pelo usuário, pacote já instalado com o mesmo instalador / `updateOwnerPackageName`, mesma assinatura e integridade verificada.
+- A procedência (`initiating`, `installing`, `originating`, `updateOwner`, `packageSource`) é persistida na instalação e exposta via `getInstallerPackageName` / `getInstallSourceInfo`.
+- O processo do app nunca escreve diretamente em `Applications/` nem cria `.app` por conta própria; o supervisor valida o APK/split APKs e os `content://` grants antes de encaminhar ao instalador.
+
+| Alternativa | Motivo |
+| --- | --- |
+| Permitir que o app instale sem consentimento após liberar a fonte | Viola a semântica do Android e enfraquece a segurança do host |
+| Criar fluxo separado ou específico para o Uptodown | Duplica lógica de instalação e contraria compatibilidade por contrato |
+| Manter `canRequestPackageInstalls` sempre falso | Impede o funcionamento de lojas de terceiros e gerenciadores |
+
+**Consequências.** A implementação é incremental em três fases na AET-205: (1) acesso especial, AppOps 66, `canRequestPackageInstalls`, `ACTION_MANAGE_UNKNOWN_APP_SOURCES` e UI no Settings; (2) `PackageInstaller` / `Session` / `SessionParams`, `ACTION_INSTALL_PACKAGE`/`ACTION_VIEW`, `FileProvider`/URIs e split APKs; (3) procedência persistida, atualizações elegíveis e integração completa com `.app`.
+
+**Revisão.** Rever se alguma regra do Android 15/16 sobre `updateOwnerPackageName` ou `USER_ACTION_NOT_REQUIRED` exigir ajuste após teste diferencial com o dispositivo de referência.

@@ -319,6 +319,7 @@ fn choice_text(choice: Choice, category: Category) -> &'static str {
     match choice {
         Choice::Unset => "Not set",
         Choice::Allow if category == Category::Photos => "Allow all",
+        Choice::Allow if category == Category::InstallPackages => "Permitir desta fonte",
         Choice::Allow => "Allow",
         Choice::Deny => "Don't allow",
         Choice::Mixed => "Mixed",

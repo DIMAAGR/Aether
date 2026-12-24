@@ -491,6 +491,48 @@ fn all_files_change_only_when_the_process_can_reach_them() {
 }
 
 #[test]
+fn install_packages_changes_only_when_user_allows_this_source() {
+    use decisions::{Decision, Decisions};
+    const INSTALL: &str = "android.permission.REQUEST_INSTALL_PACKAGES";
+    // signature|internal, as in framework-res of r1.
+    let platform = test_manifest("android", 35, &[], &[(INSTALL, 0x12)]);
+    let choice = |decision| Decisions::of(&[(INSTALL, decision)]);
+    for (requested, first, expected) in [
+        (&[INSTALL][..], Some(Decision::Allow), Some(true)),
+        (&[INSTALL], Some(Decision::Deny), Some(false)),
+        (&[INSTALL], None, Some(false)),
+        (&[], Some(Decision::Allow), None),
+    ] {
+        let mut permissions = Permissions::new(&platform).unwrap();
+        let app = test_manifest("dev.app", 35, requested, &[]);
+        permissions.install(APP, &app, None, || Ok(vec![])).unwrap();
+        let initial = (!requested.is_empty()).then_some(false);
+        assert_eq!(permissions.install_packages(APP), initial);
+        let first = first.map(choice).unwrap_or_else(|| Decisions::of(&[]));
+        assert_eq!(permissions.apply(APP, &first).unwrap(), 0);
+        assert_eq!(permissions.install_packages(APP), expected);
+        assert_eq!(
+            permissions.runtime_requests(APP).any(|name| name == INSTALL),
+            !requested.is_empty()
+        );
+        // Never granted through checkPermission nor requestPermissions.
+        assert_eq!(
+            permissions.check(Some(INSTALL), APP, 0, APP).unwrap(),
+            PERMISSION_DENIED
+        );
+        assert!(permissions.plan(APP, &[INSTALL.into()]).0.is_empty());
+    }
+    // Reversible at runtime: Allow -> Deny flips back to false.
+    let mut live = Permissions::new(&platform).unwrap();
+    let app = test_manifest("dev.app", 35, &[INSTALL], &[]);
+    live.install(APP, &app, None, || Ok(vec![])).unwrap();
+    live.apply(APP, &choice(Decision::Allow)).unwrap();
+    assert_eq!(live.install_packages(APP), Some(true));
+    live.apply(APP, &choice(Decision::Deny)).unwrap();
+    assert_eq!(live.install_packages(APP), Some(false));
+}
+
+#[test]
 fn a_package_sees_its_requests_as_they_stand_now() {
     let mut permissions = platform();
     let location = "android.permission.ACCESS_FINE_LOCATION";

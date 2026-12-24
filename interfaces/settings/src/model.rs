@@ -100,6 +100,7 @@ pub enum Category {
     Audio,
     Files,
     AllFiles,
+    InstallPackages,
     Camera,
     Microphone,
     Nearby,
@@ -115,7 +116,7 @@ pub enum Category {
 }
 
 impl Category {
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 19] = [
         Self::Location,
         Self::Calendar,
         Self::Contacts,
@@ -123,6 +124,7 @@ impl Category {
         Self::Audio,
         Self::Files,
         Self::AllFiles,
+        Self::InstallPackages,
         Self::Camera,
         Self::Microphone,
         Self::Nearby,
@@ -157,6 +159,7 @@ impl Category {
             "READ_MEDIA_AUDIO" => Self::Audio,
             "READ_EXTERNAL_STORAGE" | "WRITE_EXTERNAL_STORAGE" => Self::Files,
             "MANAGE_EXTERNAL_STORAGE" => Self::AllFiles,
+            "REQUEST_INSTALL_PACKAGES" => Self::InstallPackages,
             "CAMERA" | "BACKGROUND_CAMERA" => Self::Camera,
             "RECORD_AUDIO" | "RECORD_BACKGROUND_AUDIO" => Self::Microphone,
             "BLUETOOTH_ADVERTISE"
@@ -190,6 +193,11 @@ impl Category {
             Self::Audio => ("Music and Audio", "music.note", 0xFF2D55),
             Self::Files => ("Files", "folder.fill", BLUE),
             Self::AllFiles => ("All Files", "externaldrive.fill", BLUE),
+            Self::InstallPackages => (
+                "Instalar apps desconhecidos",
+                "square.and.arrow.down.on.square.fill",
+                0xFF9500,
+            ),
             Self::Camera => ("Camera", "camera.fill", 0x636366),
             Self::Microphone => ("Microphone", "mic.fill", 0xFF9500),
             Self::Nearby => ("Nearby Devices", "dot.radiowaves.left.and.right", BLUE),
@@ -219,6 +227,7 @@ impl Category {
             Self::Audio => "hear music and audio in Aether's shared media",
             Self::Files => "use files in Aether's shared storage",
             Self::AllFiles => "read and change every shared file",
+            Self::InstallPackages => "instalar apps desconhecidos (permitir desta fonte)",
             Self::Camera => "take pictures and record video",
             Self::Microphone => "record audio",
             Self::Nearby => "find and connect to nearby devices",
@@ -237,7 +246,7 @@ impl Category {
     /// for the special accesses: they are only changed in settings.
     pub fn unset(self) -> &'static str {
         match self {
-            Self::AllFiles | Self::Alarms => {
+            Self::AllFiles | Self::Alarms | Self::InstallPackages => {
                 "Apps can't ask for this in a prompt. Choose for each app here."
             }
             _ => "Aether asks you when the app requests access.",
@@ -448,6 +457,7 @@ fn plain(name: &str) -> String {
         "READ_EXTERNAL_STORAGE" => "read shared storage",
         "WRITE_EXTERNAL_STORAGE" => "write to shared storage",
         "MANAGE_EXTERNAL_STORAGE" => "all files",
+        "REQUEST_INSTALL_PACKAGES" => "permitir desta fonte",
         "POST_NOTIFICATIONS" => "send notifications",
         "SCHEDULE_EXACT_ALARM" => "exact alarms",
         "GET_ACCOUNTS" => "account names",
@@ -712,5 +722,19 @@ mod tests {
         ] {
             assert_eq!(link(bad), None, "{bad}");
         }
+    }
+
+    #[test]
+    fn install_packages_special_access_is_exposed() {
+        let cat = Category::of("android.permission.REQUEST_INSTALL_PACKAGES");
+        assert_eq!(cat, Category::InstallPackages);
+        assert_eq!(cat.look().title, "Instalar apps desconhecidos");
+        let app = sample(
+            "org.example.store",
+            "Store",
+            &[("REQUEST_INSTALL_PACKAGES", None)],
+        );
+        assert_eq!(app.categories(), [Category::InstallPackages]);
+        assert!(app.summary(Category::InstallPackages).contains("permitir desta fonte"));
     }
 }

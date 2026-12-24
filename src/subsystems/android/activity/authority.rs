@@ -1031,6 +1031,7 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
                     .with_grants(exact, wake_lock)
                     .with_full_screen_intents(full_screen)
                     .with_all_files(self.start.permissions.all_files(uid))
+                    .with_install_packages(self.start.permissions.install_packages(uid) == Some(true))
                     .with_network(facades::NetworkGrants {
                         access: holds("android.permission.ACCESS_NETWORK_STATE"),
                         change: holds("android.permission.CHANGE_NETWORK_STATE"),
@@ -2015,6 +2016,8 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                 if call.node == facades::APP_OPS_NODE {
                     self.refresh_all_files();
                 }
+                let install_packages =
+                    call.node == facades::APP_OPS_NODE && self.install_packages_allowed();
                 if call.node == facades::CONTENT_NODE {
                     self.find_observed(call);
                 }
@@ -2027,6 +2030,9 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                     facades.allow_notifications(notifications);
                     if exact_alarms {
                         facades.allow_exact_alarms();
+                    }
+                    if call.node == facades::APP_OPS_NODE {
+                        facades.set_install_packages(install_packages);
                     }
                     let resumed = self.state == State::Resumed;
                     let settings = self.start.settings.as_ref().map(|(_, s)| s);
@@ -2052,6 +2058,12 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                 };
                 if call.node == PACKAGE_NODE {
                     self.find_packages(&local);
+                    if self.start.packages.is_some() {
+                        let can_install = self.install_packages_allowed();
+                        if let Some(packages) = &mut self.start.packages {
+                            packages.can_install_packages = can_install;
+                        }
+                    }
                 }
                 match (call.node, &mut self.start.packages, &mut self.display) {
                     (PACKAGE_NODE, Some(packages), _) => {

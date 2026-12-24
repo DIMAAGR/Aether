@@ -21,6 +21,7 @@ const PICTURE_IN_PICTURE: AndroidAttr = attr("supportsPictureInPicture", 0x0101_
 const AUTO_REMOVE: AndroidAttr = attr("autoRemoveFromRecents", 0x0101_0447);
 const MAX_RECENTS: AndroidAttr = attr("maxRecents", 0x0101_0446);
 const DIRECT_BOOT_AWARE: AndroidAttr = attr("directBootAware", 0x0101_0505);
+const FITS_SYSTEM_WINDOWS: AndroidAttr = attr("fitsSystemWindows", 0x0101_00dd);
 
 /// Attributes of a direct activity, whether launcher or explicit target.
 const ACTIVITY: &[AndroidAttr] = &[
@@ -54,6 +55,7 @@ const ACTIVITY: &[AndroidAttr] = &[
     PERMISSION,
     RESIZEABLE_ACTIVITY,
     ON_BACK_INVOKED,
+    FITS_SYSTEM_WINDOWS,
 ];
 /// `ActivityInfo.FLAG_NO_HISTORY`.
 pub(crate) const FLAG_NO_HISTORY: i32 = 0x0080;
@@ -383,4 +385,46 @@ fn project(
         known_embedding_certs: Some(Vec::new()),
         ..ActivityInfo::default()
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::subsystems::android::package::axml::Attribute;
+
+    fn bool_attr(name: &'static str, resource_id: u32, value: bool) -> Attribute {
+        Attribute {
+            name: name.into(),
+            namespace: Some("http://schemas.android.com/apk/res/android".into()),
+            resource_id: Some(resource_id),
+            value: Value::Bool(value),
+        }
+    }
+
+    #[test]
+    fn fits_system_windows_is_accepted_while_unknown_or_duplicate_fail() {
+        let ok = [bool_attr("fitsSystemWindows", 0x0101_00dd, true)];
+        let ok = Element {
+            tag: "activity",
+            attributes: &ok,
+        };
+        assert!(check_attributes(&ok, ACTIVITY).is_ok());
+
+        let unknown = [bool_attr("noSuchAttr", 0x0101_ffff, true)];
+        let unknown = Element {
+            tag: "activity",
+            attributes: &unknown,
+        };
+        assert!(check_attributes(&unknown, ACTIVITY).is_err());
+
+        let dup = [
+            bool_attr("fitsSystemWindows", 0x0101_00dd, true),
+            bool_attr("fitsSystemWindows", 0x0101_00dd, false),
+        ];
+        let dup = Element {
+            tag: "activity",
+            attributes: &dup,
+        };
+        assert!(check_attributes(&dup, ACTIVITY).is_err());
+    }
 }

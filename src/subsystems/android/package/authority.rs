@@ -218,6 +218,8 @@ pub(crate) struct PackageAuthority {
     pub(crate) others: Vec<Other>,
     /// The permissions the package asks for, kept by the owner of the state.
     pub(crate) requested: Vec<(String, i32)>,
+    /// Whether the user allowed this app to request package installs.
+    pub(crate) can_install_packages: bool,
     pub(crate) features: FeatureTable,
     /// The fixed product resolves the SDK service and property names together.
     pub(crate) system: fn() -> Option<SystemPackages>,
@@ -603,6 +605,7 @@ impl PackageAuthority {
                 let reason = format!("Need to declare {REQUEST_INSTALL_PACKAGES} to call this api");
                 return Err(Refusal::Exception(EX_SECURITY, reason));
             }
+            CAN_REQUEST_PACKAGE_INSTALLS => reply.i32(i32::from(self.can_install_packages)),
             // The user opened the APK. No other app installed it.
             GET_INSTALLER_PACKAGE_NAME => reply.i32(-1),
             // Initiating package and its signature, originating, installing
@@ -1299,6 +1302,7 @@ mod tests {
             low_ram: false,
             single_app_image: false,
             requested: Vec::new(),
+            can_install_packages: false,
             others: Vec::new(),
             packages: vec![Installed {
                 manifest,
@@ -2375,6 +2379,23 @@ mod tests {
         );
         owner.requested = vec![(REQUEST_INSTALL_PACKAGES.into(), 1)];
         assert_eq!(words(&ask(&mut owner, install, &package, None)), [0, 0]);
+        owner.can_install_packages = true;
+        assert_eq!(words(&ask(&mut owner, install, &package, None)), [0, 1]);
+        owner.can_install_packages = false;
+        assert_eq!(words(&ask(&mut owner, install, &package, None)), [0, 0]);
+        let mut w = Writer::default();
+        w.interface(DESCRIPTOR).string(&package).i32(0);
+        let call = Call {
+            node: NODE,
+            pid: 2,
+            security_context: b"",
+            code: install,
+            uid: owner.packages[0].state.app_id as u32 + 1,
+            parcel: &w.bytes,
+            objects: &[],
+        };
+        let wrong_uid = owner.answer(&call);
+        assert_eq!(words(&wrong_uid.bytes)[0], EX_UNSUPPORTED_OPERATION);
 
         // The parts follow the plain answer, and only when asked for.
         let full = app_info::PARTS;
