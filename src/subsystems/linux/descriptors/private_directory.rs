@@ -689,7 +689,10 @@ impl Descriptors {
         let super::Content::File(resource) = &desc.content else {
             return Ok(-22);
         };
-        if !resource.private_regular() && self.writable_document(fd).is_none() {
+        if !resource.private_regular()
+            && !owned_cache_dir(self.guest_uid(), resource)
+            && self.writable_document(fd).is_none()
+        {
             return Err(crate::linux::Pending("fsync fora do arquivo privado"));
         }
         Ok(resource.file.sync_all().map_or_else(errno, |()| 0))
@@ -3595,4 +3598,48 @@ mod recovery_tests {
             fs::remove_dir_all(root).unwrap();
         }
     }
+
+    #[test]
+    fn fsync_allows_owned_app_cache_directory_only() {
+        use super::super::{Content, Descriptor, FileResource};
+        let root = std::env::temp_dir().join(format!("aet-cache-fsync-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let dir = Arc::new(File::open(&root).unwrap());
+        let res = |owner: (u32, u32), mode: Option<u32>| FileResource {
+            file: Arc::clone(&dir),
+            owner: Some(owner),
+            observed_inode: None,
+            system_mode: mode,
+            private_mode: None,
+            sealed: None,
+            transferable: false,
+            volume: None,
+        };
+        assert!(owned_cache_dir(10009, &res((10009, 20009), Some(0o42771))));
+        assert!(!owned_cache_dir(10009, &res((10010, 20010), Some(0o42771))));
+        assert!(!owned_cache_dir(10009, &res((10009, 20009), None)));
+        assert!(!owned_cache_dir(1000, &res((1000, 11000), Some(0o42771))));
+        // End-to-end refusal when guest_uid is the default non-app UID (2000).
+        let mut table = Descriptors::new();
+        table.opened.insert(
+            17,
+            Descriptor {
+                content: Content::File(res((2000, 12000), Some(0o42771))),
+                name: b"/data/user/0/example.app/cache".to_vec(),
+                offset: 0,
+                cloexec: true,
+                status_flags: 0x20000,
+            },
+        );
+        assert!(table.sync_private_file(17).is_err());
+        drop((table, dir));
+        fs::remove_dir_all(&root).unwrap();
+    }
+}
+
+fn owned_cache_dir(uid: u32, resource: &super::FileResource) -> bool {
+    uid >= 10000
+        && resource.owner == Some((uid, uid + 10000))
+        && resource.system_mode == Some(0o42771)
 }
