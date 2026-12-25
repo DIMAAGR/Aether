@@ -484,12 +484,24 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
     private let hold = Int(CommandLine.arguments[4])!
     private var window: NSWindow?
     private var layer: CAMetalLayer?
+    private struct IosKey: Hashable {
+        let token: UInt64
+        let slot: UInt32
+        let gen: UInt32
+    }
     private var renderer: MTLComputePipelineState?
+    private var iosRenderer: MTLComputePipelineState?
     private var queue: MTLCommandQueue?
     private var source: DispatchSourceRead?
+    private var iosRecv: mach_port_t = mach_port_t(MACH_PORT_NULL)
+    private var iosTextures: [IosKey: MTLTexture] = [:]
+    private var iosSource: DispatchSourceMachReceive?
+    private var iosFrames = 0, iosImported = 0, iosEvicted = 0, iosRefused = 0, memoryFrames = 0
     private var last: Int64 = 0
     private var pending: Int64?
     private var retained: MTLBuffer?
+    private var retainedIos: (MTLTexture, Bool)?
+    private var dummyBuffer: MTLBuffer?
     private var panel: MTLBuffer?
     private var geometry = SIMD4<Float>.zero
     private var dimensions = SIMD2<Int32>.zero
@@ -528,9 +540,9 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
     @objc private func presentAgain() {
         // Never hold the drawable that the next frame of the app needs.
         guard warmFlying < 2 else { return }
-        guard warmLeft > 0, pending == nil, !ending, !closing, let frame = retained,
+        guard warmLeft > 0, pending == nil, !ending, !closing,
               let command = queue?.makeCommandBuffer(), let drawable = layer?.nextDrawable(),
-              encode(frame, command, drawable) else { coolDown(); return }
+              encodeActiveBase(command, drawable) else { coolDown(); return }
         warmLeft -= 1
         warmFlying += 1
         drawable.addPresentedHandler { [weak self] result in
@@ -557,8 +569,9 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         let now = CACurrentMediaTime()
         // The link was held for that long because nothing was being shown.
         if now - deferredAt > 1 { wakingUntil = now + 2 }
-        guard let frame = retained, let number = pending, !ending else { return }
-        draw(frame, number, attempts: remaining)
+        guard let number = pending, !ending else { return }
+        if let ios = retainedIos { drawIos(ios.0, opaque: ios.1, number, attempts: remaining) }
+        else if let frame = retained { draw(frame, number, attempts: remaining) }
     }
 
     private var awaitingVisible = false
@@ -1248,6 +1261,53 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
             }
             target.write(float4(rgb, 1.0f), index);
         }
+
+        kernel void present_iosurface(texture2d<float, access::read> baseTex [[texture(1)]],
+                                      device const uchar4 *panel [[buffer(1)]],
+                                      constant float4 &pose [[buffer(2)]],
+                                      constant int2 &size [[buffer(3)]],
+                                      constant float &dim [[buffer(4)]],
+                                      device const uchar4 *over0 [[buffer(5)]],
+                                      device const uchar4 *over1 [[buffer(6)]],
+                                      device const uchar4 *over2 [[buffer(7)]],
+                                      device const uchar4 *over3 [[buffer(8)]],
+                                      device const uchar4 *over4 [[buffer(9)]],
+                                      device const uchar4 *over5 [[buffer(10)]],
+                                      constant float4 *poses [[buffer(11)]],
+                                      constant int2 *sizes [[buffer(12)]],
+                                      constant uint &opaque [[buffer(13)]],
+                                      texture2d<float, access::write> target [[texture(0)]],
+                                      uint2 index [[thread_position_in_grid]]) {
+            uint w = target.get_width();
+            uint h = target.get_height();
+            if (index.x >= w || index.y >= h) return;
+            // OpenGL bottom-up IOSurface flipped directly in GPU hardware (zero CPU flip).
+            // Premultiplied RGBA over black wallpaper matches present_rgbx identically.
+            float4 src = baseTex.read(uint2(index.x, h - 1u - index.y));
+            float3 rgb = src.rgb;
+            (void)opaque;
+            if (pose.w > 0) {
+                rgb *= 1.0f - dim;
+                float2 canvas = float2(index) + 0.5f;
+                int2 p = int2(floor((canvas - pose.xy) / pose.z));
+                if (all(p >= int2(0)) && all(p < size)) {
+                    float4 rgba = float4(panel[p.y * ((size.x+3)&~3) + p.x]) / 255.0f;
+                    rgb = rgba.rgb * pose.w + rgb * (1.0f - rgba.a * pose.w);
+                }
+            }
+            device const uchar4 *over[6] = {over0, over1, over2, over3, over4, over5};
+            for (int i = 0; i < 6; i++) {
+                if (poses[i].w <= 0) continue;
+                rgb *= 2.0f - poses[i].z;
+                float2 canvas = float2(index) + 0.5f;
+                int2 p = int2(floor(canvas - poses[i].xy));
+                if (all(p >= int2(0)) && all(p < sizes[i])) {
+                    float4 rgba = float4(over[i][p.y * ((sizes[i].x+3)&~3) + p.x]) / 255.0f;
+                    rgb = rgba.rgb * poses[i].w + rgb * (1.0f - rgba.a * poses[i].w);
+                }
+            }
+            target.write(float4(rgb, 1.0f), index);
+        }
         """
 
     private func prepareRenderer() -> Bool {
@@ -1255,9 +1315,20 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         queue = commands
         do {
             let library = try gpu.makeLibrary(source: Self.presentationKernel, options: nil)
-            guard let kernel = library.makeFunction(name: "present_rgbx") else { return false }
+            guard let kernel = library.makeFunction(name: "present_rgbx"),
+                  let iosKernel = library.makeFunction(name: "present_iosurface") else { return false }
             renderer = try gpu.makeComputePipelineState(function: kernel)
+            iosRenderer = try gpu.makeComputePipelineState(function: iosKernel)
+            dummyBuffer = gpu.makeBuffer(length: 16, options: .storageModeShared)
         } catch { print(error); return false }
+        if ProcessInfo.processInfo.environment["AETHER_IOSURFACE"] == "1" {
+            iosRecv = aether_ios_init_receiver()
+            if iosRecv == mach_port_t(MACH_PORT_NULL) { print("iosurface: no channel to the runtime"); return false }
+            let input = DispatchSource.makeMachReceiveSource(port: iosRecv, queue: .main)
+            input.setEventHandler { [weak self] in MainActor.assumeIsolated { _ = self?.drainIosSlots(waitFor: nil) } }
+            iosSource = input
+            input.resume()
+        }
         return true
     }
 
@@ -1464,12 +1535,86 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         window.setFrame(window.constrainFrameRect(frame, to: window.screen), display: true)
     }
 
+    /// Takes the registrations and removals that are waiting. The hub sends a
+    /// surface before the first frame that names it, on another channel, so a
+    /// frame can still have to wait for its own.
+    private func drainIosSlots(waitFor target: IosKey?) -> MTLTexture? {
+        guard iosRecv != mach_port_t(MACH_PORT_NULL), let gpu = queue?.device else { return nil }
+        let deadline = CACurrentMediaTime() + 0.5
+        while true {
+            var surface: Unmanaged<IOSurfaceRef>?
+            var meta = AetherIosMeta()
+            let wanted = target != nil && iosTextures[target!] == nil
+            let left = wanted ? max(0, deadline - CACurrentMediaTime()) : 0
+            let got = aether_ios_recv_slot(iosRecv, Int32(left * 1000), &surface, &meta)
+            if got == 0 { break }
+            if got < 0 { iosRefused += 1; if iosRefused > 64 { break }; continue }
+            let key = IosKey(token: meta.token, slot: meta.slot, gen: meta.gen)
+            if got == 2 {
+                // Whatever is on screen or in a command keeps its own texture.
+                if iosTextures.removeValue(forKey: key) != nil { iosEvicted += 1 }
+                continue
+            }
+            guard let surface = surface?.takeRetainedValue(), IOSurfaceGetWidth(surface) == Int(meta.width),
+                  IOSurfaceGetHeight(surface) == Int(meta.height) else { iosRefused += 1; continue }
+            let desc = MTLTextureDescriptor.texture2DDescriptor(
+                pixelFormat: .bgra8Unorm, width: Int(meta.width), height: Int(meta.height), mipmapped: false)
+            desc.usage = [.shaderRead]
+            guard let tex = gpu.makeTexture(descriptor: desc, iosurface: surface, plane: 0) else { iosRefused += 1; continue }
+            iosTextures[key] = tex
+            iosImported += 1
+        }
+        return target.flatMap { iosTextures[$0] }
+    }
+
     private func receive() {
         if ending { return }
         var number: Int64 = 0
         var meta = AetherPanel()
-        let fd = aether_packet(channel, producer, &number, &meta)
+        var iosMeta = AetherIosurface()
+        let fd = aether_packet_ios(channel, producer, &number, &meta, &iosMeta)
         if fd == -4 { reshape(Int(number >> 16), Int(number & 65535)); return }
+        if fd == -5 {
+            receivedAt = CACurrentMediaTime()
+            let size = SIMD2(Int(meta.width), Int(meta.height))
+            if size != SIMD2(width, height) {
+                if let limit = PresentationArea.desktopExtent {
+                    full = limit
+                    guard (240...full.x).contains(size.x), (240...full.y).contains(size.y) else { finish(false); return }
+                } else if last == 0 && resizing == nil {
+                    full = size
+                } else {
+                    guard (240...full.x).contains(size.x), (240...full.y).contains(size.y) else { finish(false); return }
+                }
+                if desktop && size == asked { frameScale = askedScale }
+                width = size.x
+                height = size.y
+                if desktop, let layer, let view = window?.contentView {
+                    positionFrame(layer, in: view.bounds, waiting: true)
+                }
+                layer?.drawableSize = CGSize(width: width, height: height)
+            }
+            let key = IosKey(token: iosMeta.token, slot: iosMeta.slot, gen: iosMeta.gen)
+            let tex = iosTextures[key] ?? drainIosSlots(waitFor: key)
+            guard number > last, pending == nil, let tex,
+                  tex.width == width, tex.height == height else {
+                print("iosurface: frame=\(number) without its surface known=\(tex != nil)")
+                finish(false)
+                return
+            }
+            iosFrames += 1
+            if last == 0 {
+                let start = CACurrentMediaTime()
+                guard window != nil || prepareWindow(), let window else { finish(false); return }
+                showWindow(window)
+                print("window_prepare_ms=\((CACurrentMediaTime() - start) * 1000)")
+            }
+            pending = number
+            retained = nil
+            retainedIos = (tex, iosMeta.opaque != 0)
+            drawIos(tex, opaque: iosMeta.opaque != 0, number, attempts: 8)
+            return
+        }
         guard fd >= 0 || fd == -3 else {
             if closing && fd == -2, let number = pending {
                 revoked = true
@@ -1490,7 +1635,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
             let serial = isModal ? number & ~(Int64(1) << 61) : number - Int64(slot) << 56
             guard pending == nil, last > 0, serial == panelSequence + 1 else { finish(false); return }
             if slot > 0 {
-                guard slot <= overlays.count, let base = retained else { finish(false); return }
+                guard slot <= overlays.count, retained != nil || retainedIos != nil else { finish(false); return }
                 let at = slot - 1
                 if fd == -3 && meta.alpha == 0 {
                     overlays[at] = nil
@@ -1508,7 +1653,8 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
                 }
                 panelSequence = serial
                 pending = number
-                draw(base, number, attempts: 8)
+                if let ios = retainedIos { drawIos(ios.0, opaque: ios.1, number, attempts: 8) }
+                else if let base = retained { draw(base, number, attempts: 8) }
                 return
             }
             if isModal {
@@ -1519,13 +1665,14 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
                           let base = mapPixels(meta.base_fd, bytes: ((width+3) & ~3) * height * 4)
                     else { finish(false); return }
                     retained = base
+                    retainedIos = nil
                 } else if !modal { finish(false); return }
                 // A geometry-only packet for the same base keeps the
                 // existing modal allocation. Alpha zero still withdraws it.
                 modal = fd >= 0 || (fd == -3 && meta.alpha > 0)
                 dim = meta.dim
             } else if modal || CommandLine.arguments[3] != "Input" { finish(false); return }
-            guard let base = retained else { finish(false); return }
+            guard retained != nil || retainedIos != nil else { finish(false); return }
             if fd == -3 && meta.alpha == 0 {
                 panel = nil
                 dimensions = .zero
@@ -1542,7 +1689,8 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
             }
             panelSequence = serial
             pending = number
-            draw(base, number, attempts: 8)
+            if let ios = retainedIos { drawIos(ios.0, opaque: ios.1, number, attempts: 8) }
+            else if let base = retained { draw(base, number, attempts: 8) }
             return
         }
         let start = CACurrentMediaTime()
@@ -1578,6 +1726,8 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         }
         pending = number
         retained = frame
+        retainedIos = nil
+        memoryFrames += 1
         if desktop, let backing = window?.contentView?.layer {
             // The granted RGBA base is already mapped read-only and complete.
             // Sample a few background pixels before the receipt releases it.
@@ -1633,6 +1783,66 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
                                 threadsPerThreadgroup: MTLSize(width: renderer.threadExecutionWidth, height: 4, depth: 1))
         encoder.endEncoding()
         return true
+    }
+
+    private func encodeActiveBase(_ command: MTLCommandBuffer, _ drawable: CAMetalDrawable) -> Bool {
+        if let ios = retainedIos { return encodeIos(ios.0, opaque: ios.1, command, drawable) }
+        if let frame = retained { return encode(frame, command, drawable) }
+        return false
+    }
+
+    private func encodeIos(_ baseTex: MTLTexture, opaque: Bool, _ command: MTLCommandBuffer, _ drawable: CAMetalDrawable) -> Bool {
+        guard let iosRenderer, let dummy = dummyBuffer, let encoder = command.makeComputeCommandEncoder(),
+              drawable.texture.width == width, drawable.texture.height == height else { return false }
+        var opaqueFlag: UInt32 = opaque ? 1 : 0
+        encoder.setComputePipelineState(iosRenderer)
+        encoder.setTexture(baseTex, index: 1)
+        encoder.setBuffer(panel ?? dummy, offset: 0, index: 1)
+        encoder.setBytes(&geometry, length: 16, index: 2)
+        encoder.setBytes(&dimensions, length: 8, index: 3)
+        encoder.setBytes(&dim, length: 4, index: 4)
+        for (at, overlay) in overlays.enumerated() {
+            encoder.setBuffer(overlay ?? dummy, offset: 0, index: 5 + at)
+        }
+        encoder.setBytes(overlayPoses, length: 16 * overlays.count, index: 5 + overlays.count)
+        encoder.setBytes(overlaySizes, length: 8 * overlays.count, index: 6 + overlays.count)
+        encoder.setBytes(&opaqueFlag, length: 4, index: 13)
+        encoder.setTexture(drawable.texture, index: 0)
+        encoder.dispatchThreads(MTLSize(width: width, height: height, depth: 1),
+                                threadsPerThreadgroup: MTLSize(width: iosRenderer.threadExecutionWidth, height: 4, depth: 1))
+        encoder.endEncoding()
+        return true
+    }
+
+    private func drawIos(_ baseTex: MTLTexture, opaque: Bool, _ current: Int64, attempts: Int) {
+        guard !ending, pending == current, let layer,
+              let command = queue?.makeCommandBuffer(),
+              let drawable = layer.nextDrawable() else { finish(false); return }
+        guard encodeIos(baseTex, opaque: opaque, command, drawable) else { finish(false); return }
+        #if AETHER_DRAWABLE_EVIDENCE
+        guard evidence.encode(command, drawable.texture) else { finish(false); return }
+        #endif
+        #if AETHER_COUNTER_CLICKS
+        guard clicks.encode(command, drawable.texture) else { finish(false); return }
+        #endif
+        receipt = DisplayReceipt()
+        drawable.addPresentedHandler { [weak self] result in
+            let when = result.presentedTime
+            RunLoop.main.perform(inModes: [.common]) { [weak self] in
+                MainActor.assumeIsolated { self?.observe(.display(when), current, attempts) }
+            }
+        }
+        command.addCompletedHandler { [weak self] result in
+            let success = result.status == .completed
+            RunLoop.main.perform(inModes: [.common]) { [weak self] in
+                MainActor.assumeIsolated { self?.observe(.gpu(success), current, attempts) }
+            }
+        }
+        command.present(drawable)
+        #if AETHER_COUNTER_CLICKS
+        submitTime = CACurrentMediaTime()
+        #endif
+        command.commit()
     }
 
     private func draw(_ frame: MTLBuffer, _ current: Int64, attempts: Int) {
@@ -1963,6 +2173,22 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         panel = nil
         overlays = [MTLBuffer?](repeating: nil, count: overlays.count)
         retained = nil
+        retainedIos = nil
+        iosTextures.removeAll()
+        dummyBuffer = nil
+        iosRenderer = nil
+        print("frames shared=\(iosFrames) memory=\(memoryFrames) imported=\(iosImported) evicted=\(iosEvicted) refused=\(iosRefused)")
+        if let source = iosSource {
+            // Dispatch still watches the port until the handler runs.
+            let port = iosRecv
+            source.setCancelHandler {
+                mach_port_deallocate(mach_task_self_, port)
+                mach_port_mod_refs(mach_task_self_, port, MACH_PORT_RIGHT_RECEIVE, -1)
+            }
+            source.cancel()
+            iosSource = nil
+        }
+        iosRecv = mach_port_t(MACH_PORT_NULL)
         queue = nil
         if displayed > 0 {
             print("displayed=\(displayed) mean_map_ms=\(mapTotal * 1000 / Double(displayed + (pending == nil ? 0 : 1))) mean_receipt_to_display_ms=\(presentTotal * 1000 / Double(displayed))")

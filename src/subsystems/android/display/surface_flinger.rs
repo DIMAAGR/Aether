@@ -3,7 +3,7 @@ mod app_layers;
 mod picture;
 mod presentation;
 use super::window_manager::HostedWindows;
-use super::{DisplayConfiguration, DisplayView, scene, scene_wire};
+use super::{DisplayConfiguration, DisplayView, SharedSlot, scene, scene_wire};
 use super::{
     window_authority::WindowAuthority, window_manager::WindowManager, window_session::Compositor,
 };
@@ -124,6 +124,8 @@ pub(crate) fn serve(
         announced: false,
         disconnect: display.disconnection.upgrade(),
         retry_update: false,
+        #[cfg(all(target_os = "macos", feature = "keystore"))]
+        iosurface: display.iosurface.clone(),
         display,
         events: BTreeMap::new(),
         listeners: BTreeMap::new(),
@@ -232,6 +234,8 @@ struct SurfaceFlinger<'a> {
     sf_created: std::time::Instant,
     sf_first_received: Option<std::time::Instant>,
     sf_first_sent: Option<std::time::Instant>,
+    #[cfg(all(target_os = "macos", feature = "keystore"))]
+    iosurface: Option<std::sync::Arc<crate::platforms::iosurface_hub::IosurfaceHub>>,
 }
 
 impl Drop for SurfaceFlinger<'_> {
@@ -839,12 +843,21 @@ impl SurfaceFlinger<'_> {
         if self.sf_first_received.is_none() {
             self.sf_first_received = Some(std::time::Instant::now());
         }
+        #[cfg(all(target_os = "macos", feature = "keystore"))]
+        let hub = self.iosurface.clone();
+        #[cfg(all(target_os = "macos", feature = "keystore"))]
+        let resolve = |f: &scene_wire::drawing::Frame, file: &std::fs::File| match &hub {
+            Some(hub) => hub.resolve(file, [f.width, f.height], f.stride),
+            None => Ok(None),
+        };
+        #[cfg(not(all(target_os = "macos", feature = "keystore")))]
+        let resolve = |_: &scene_wire::drawing::Frame, _: &std::fs::File| Ok(None);
         let dropped = if let Some(queue) = self.pending.get_mut(&id) {
             queue.dialog = dialog;
             if let Some(extent) = extent {
                 queue.authorize(extent);
             }
-            let dropped = queue.enqueue_charged(frame, reader, credit)?;
+            let dropped = queue.enqueue_charged(frame, reader, credit, resolve)?;
             if queue.withdrawn() && self.draining != Some(id) {
                 queue.release_hidden(id, |listener, code, parcel| {
                     self.binder.notify_parcel(listener, code, parcel)
@@ -856,7 +869,7 @@ impl SurfaceFlinger<'_> {
             if let Some(size) = self.windows.scene().blast_destination(id) {
                 queue.enable_backpressure(&frame, size)?;
             }
-            let dropped = queue.enqueue_charged(frame, reader, credit)?;
+            let dropped = queue.enqueue_charged(frame, reader, credit, resolve)?;
             self.binder
                 .watch(queue.listener, PRODUCER_DEATH | id.sequence() as u64)?;
             self.pending.insert(id, queue);
@@ -1008,7 +1021,17 @@ impl SurfaceFlinger<'_> {
             self.app_layers.change(id, kind, content);
             if let Some(frame) = frame {
                 presentation::timing("queued", id, ("frame", frame.number), None);
-                let first = self.app_layers.enqueue(id, kind, frame, reader, credit)?;
+                #[cfg(all(target_os = "macos", feature = "keystore"))]
+                let hub = self.iosurface.clone();
+                let resolve = |f: &scene_wire::drawing::Frame, file: &std::fs::File| {
+                    #[cfg(all(target_os = "macos", feature = "keystore"))]
+                    if let Some(hub) = &hub {
+                        return hub.resolve(file, [f.width, f.height], f.stride);
+                    }
+                    let _ = (f, file);
+                    Ok(None)
+                };
+                let first = (self.app_layers).enqueue(id, kind, frame, reader, credit, resolve)?;
                 if let Some(listener) = first {
                     self.binder
                         .watch(listener, PRODUCER_DEATH | id.sequence() as u64)?;

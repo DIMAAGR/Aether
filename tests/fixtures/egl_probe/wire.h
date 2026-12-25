@@ -37,7 +37,18 @@ enum {
     OP_ARRAY_POINTER, // ES 1: one of the slots below, as glVertexAttribPointer
     OP_IMAGE_TEXTURE, // target, width, height, Android format, rows without padding: the bound texture takes them
     OP_IMAGE_READ, // 2D texture, width, height -> ok, RGBA rows
+    OP_CAPABILITIES, // -> bitmask (CAP_IOSURFACE)
+    OP_ENABLE_IOSURFACE, // surface, opaque -> status: success, or the surface stays with OP_SWAP
+    // surface, width, height, opaque and the name that the dequeued buffer had
+    // (token low and high, slot | generation << 16, or zeros) -> status, name.
+    // That buffer came back, so nobody reads its slot any more. A status other
+    // than success leaves the frame where it was, for OP_SWAP.
+    OP_SWAP_IOSURFACE,
+    OP_READ_IOSURFACE, // name, width, height -> ok, RGBA rows from top to bottom
 };
+
+enum { CAP_IOSURFACE = 1 };
+#define AETHER_IOSURFACE_MAGIC 0x494f53465a303421ULL
 
 // Attributes answered without a round trip. Values are EGL names.
 static const int config_fields[] = {

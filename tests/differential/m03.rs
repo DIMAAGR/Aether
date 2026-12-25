@@ -3112,7 +3112,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         }
                     }
                     let driver = root.join("essentials/graphics/libGLES.so");
-                    let hash = "8a320df05c91e6d1de7ccb04e2200ba7330b76856436ec617c8b2d5443ba5412";
+                    let hash = "921a6258823376784dcadd07746261115dad5e1cf0dcf4016fb97e3146f9a354";
                     let library = Artifact::Library.open(&driver, hash)?;
                     let path = b"/vendor/lib64/egl/libGLES.so";
                     aether::linux::publish_readonly_file(path, library)?;

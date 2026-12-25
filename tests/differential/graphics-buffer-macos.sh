@@ -7,6 +7,7 @@ xcrun clang -fobjc-arc -Wall -Wextra -Werror -framework Foundation -framework Me
     -framework IOSurface tests/fixtures/graphics-buffer/iosurface.m \
     -o essentials/probes/iosurface-probe
 essentials/probes/iosurface-probe
-xcrun clang -Wall -Wextra -Werror tests/fixtures/graphics-buffer/frame_reader.c \
+xcrun clang -Wall -Wextra -Werror -framework CoreFoundation -framework IOSurface \
+    tests/fixtures/graphics-buffer/frame_reader.c \
     -o essentials/probes/frame-reader-probe
 essentials/probes/frame-reader-probe

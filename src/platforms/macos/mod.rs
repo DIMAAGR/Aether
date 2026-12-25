@@ -14,6 +14,8 @@ pub(crate) mod fd_events;
 pub(crate) mod idle_sleep;
 pub(crate) mod inet;
 #[cfg(feature = "keystore")]
+pub(crate) mod iosurface_hub;
+#[cfg(feature = "keystore")]
 pub(crate) mod key_wrapping;
 #[cfg(feature = "keystore")]
 pub(crate) mod legacy_digest;

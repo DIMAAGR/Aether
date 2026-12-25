@@ -9,6 +9,7 @@
 #include <errno.h>
 #include <poll.h>
 #include <pthread.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/socket.h>
@@ -28,6 +29,20 @@ int ANativeWindow_setBuffersFormat(ANativeWindow *, int32_t);
 int ANativeWindow_query(const ANativeWindow *, int, int *);
 AHardwareBuffer *ANativeWindowBuffer_getHardwareBuffer(ANativeWindowBuffer *);
 enum { QUERY_DEFAULT_WIDTH = 6, QUERY_DEFAULT_HEIGHT = 7 };
+// The start of ANativeWindow in system/window.h, up to the hook that says who
+// reads the buffers. ANativeWindow_query refuses that question.
+struct window_hooks {
+    int magic, version;
+    void *reserved[4], *references[2];
+    uint32_t flags;
+    int intervals[2];
+    float dpi[2];
+    intptr_t oem[4];
+    void *deprecated[4], *query;
+    int (*perform)(ANativeWindow *, int, ...);
+};
+_Static_assert(offsetof(struct window_hooks, perform) == 152, "system/window.h of Android on 64 bits");
+enum { WINDOW_MAGIC = '_' << 24 | 'w' << 16 | 'n' << 8 | 'd', GET_CONSUMER_USAGE64 = 31 };
 
 enum {
     ATTRIBUTES = 32,
@@ -41,7 +56,7 @@ enum {
 
 struct surface {
     unsigned int id;
-    int width, height, config, current, destroyed;
+    int width, height, config, current, destroyed, ios_active, ios_tried;
     ANativeWindow *window;
 };
 
@@ -101,7 +116,7 @@ struct sibling {
 };
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
-static int channel = -1, lost;
+static int channel = -1, lost, ios_capable;
 static size_t reply_left;
 static char display_token;
 static int config_count, provider_configs, configs[CONFIG_LIMIT][CONFIG_FIELDS];
@@ -417,6 +432,28 @@ void glDeleteTextures(GLsizei n, const GLuint *textures) {
     send_glDeleteTextures(n, textures);
 }
 
+// The rows of a buffer that only names its picture, or NULL for ordinary
+// pixels. The caller frees them. A name nobody answers for is a clear image.
+static unsigned char *shared_rows(struct context *c, const unsigned char *pixels, const AHardwareBuffer_Desc *d) {
+    uint64_t magic;
+    unsigned int name[6]; // token, slot, generation, width and height
+    if (!ios_capable || d->format == IMAGE_565 || d->stride < 8) return NULL;
+    memcpy(&magic, pixels, 8);
+    memcpy(name, pixels + 8, sizeof(name));
+    if (magic != AETHER_IOSURFACE_MAGIC || name[4] != d->width || name[5] != d->height) return NULL;
+    size_t size = (size_t)d->width * d->height * 4;
+    unsigned char *rows = calloc(1, size), *p = put(c, OP_READ_IOSURFACE, 20);
+    unsigned int found = 0;
+    if (!p) return rows;
+    put32(put32(put32(put32(put32(p, name[0]), name[1]), (name[2] & 0xffff) | name[3] << 16), d->width), d->height);
+    if (sync_begin(c)) {
+        receive(&found, 4);
+        if (found && rows && reply_left == size) receive(rows, size);
+        sync_end();
+    }
+    if (!found && !lost) fprintf(stderr, "EGL: a shared picture was not found\n");
+    return rows;
+}
 static void image_target_texture(GLenum target, void *handle) {
     struct context *c = active();
     if (!c) return;
@@ -430,6 +467,8 @@ static void image_target_texture(GLenum target, void *handle) {
     if (AHardwareBuffer_lock(image->buffer, AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN, -1, NULL, (void **)&pixels) || !pixels)
         return set_error(c, GL_INVALID_OPERATION);
     size_t pixel = d.format == IMAGE_565 ? 2 : 4, row = d.width * pixel;
+    unsigned char *shared = shared_rows(c, pixels, &d);
+    if (shared) { pixels = shared; d.stride = d.width; }
     unsigned char *p = put(c, OP_IMAGE_TEXTURE, 16 + 4 + padded(row * d.height));
     if (p) {
         p = put32(put32(put32(put32(p, target), d.width), d.height), d.format == IMAGE_565 ? IMAGE_565 : IMAGE_RGBA);
@@ -440,6 +479,7 @@ static void image_target_texture(GLenum target, void *handle) {
             for (uint32_t x = 0; d.format == AHARDWAREBUFFER_FORMAT_R8G8B8X8_UNORM && x < d.width; ++x) p[x * 4 + 3] = 0xff;
         }
     }
+    free(shared);
     AHardwareBuffer_unlock(image->buffer, NULL);
     GLuint texture = target == GL_TEXTURE_2D ? c->flat[c->unit] : 0;
     if (!p || !texture) return;
@@ -1050,6 +1090,14 @@ EGLDisplay eglGetDisplay(EGLNativeDisplayType native) {
             unsigned int reply[2] = {0};
             if (!send_all("D", 1) || !send_all(&hello, sizeof(hello)) || !receive_all(reply, 8) ||
                 reply[0] != 4 || reply[1] != WIRE_REVISION) lose();
+            else {
+                struct { struct batch batch; unsigned int op, size; } caps_req =
+                    {{8, 0, 0, 0}, OP_CAPABILITIES, 0};
+                unsigned int caps_rep[2] = {0};
+                if (send_all(&caps_req, sizeof(caps_req)) && receive_all(caps_rep, 8) && caps_rep[0] == 4)
+                    ios_capable = (caps_rep[1] & CAP_IOSURFACE) != 0;
+                else lose();
+            }
         }
     }
     int ready = channel >= 0;
@@ -1363,6 +1411,19 @@ static void unbind(void) {
     release_context(c);
 }
 
+// Only the compositor of the host knows a picture by its name, and only while
+// its surface lives. So only the queue of a window gets names: BLASTBufferQueue
+// declares these two bits and nothing else. The ImageReader behind
+// Bitmap.createBitmap(Picture) also declares the overlay, and its bitmap is
+// read after the surface is gone.
+static int composed(ANativeWindow *window) {
+    const struct window_hooks *hooks = (const void *)window;
+    uint64_t usage = 0;
+    if (hooks->magic != WINDOW_MAGIC || hooks->version < (int)sizeof *hooks) return 0;
+    return !hooks->perform(window, GET_CONSUMER_USAGE64, &usage) &&
+        usage == (AHARDWAREBUFFER_USAGE_COMPOSER_OVERLAY | AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE);
+}
+
 EGLBoolean eglMakeCurrent(EGLDisplay display, EGLSurface draw_handle, EGLSurface read_handle, EGLContext handle) {
     if (display != (EGLDisplay)&display_token) { error = EGL_BAD_DISPLAY; return EGL_FALSE; }
     struct surface *draw = draw_handle, *read = read_handle;
@@ -1409,6 +1470,20 @@ EGLBoolean eglMakeCurrent(EGLDisplay display, EGLSurface draw_handle, EGLSurface
     c->read = read;
     c->current = 1;
     tls = c;
+    if (ios_capable && c->version >= 2 && draw && draw->window && !draw->ios_tried) {
+        draw->ios_tried = 1;
+        if (!composed(draw->window)) return EGL_TRUE;
+        unsigned char *ep = put(c, OP_ENABLE_IOSURFACE, 8);
+        if (ep) {
+            put32(put32(ep, draw->id), !value_of(draw->config, EGL_ALPHA_SIZE));
+            unsigned int enable_status = EGL_BAD_MATCH;
+            if (sync_begin(c)) {
+                receive(&enable_status, 4);
+                sync_end();
+                if (enable_status == EGL_SUCCESS) draw->ios_active = 1;
+            }
+        }
+    }
     return EGL_TRUE;
 }
 
@@ -1440,20 +1515,50 @@ static int present(struct context *c, struct surface *s) {
     unsigned int width = (int)d.width < s->width ? (int)d.width : s->width;
     unsigned int height = (int)d.height < s->height ? (int)d.height : s->height;
     unsigned int status = EGL_CONTEXT_LOST;
-    unsigned char *p = put(c, OP_SWAP, 12);
-    if (p) {
-        put32(put32(put32(p, s->id), width), height);
-        if (sync_begin(c)) {
-            receive(&status, 4);
-            if (status == EGL_SUCCESS && reply_left == (size_t)width * height * 4) {
-                if (d.stride == width) receive(out, reply_left);
-                else for (unsigned int y = 0; y < height; ++y) receive(out + (size_t)y * d.stride * 4, width * 4);
-                // Blending leaves values in the alpha that this surface does not have.
-                for (unsigned int y = 0; !value_of(s->config, EGL_ALPHA_SIZE) && y < height; ++y)
-                    for (unsigned int x = 0; x < width; ++x) out[((size_t)y * d.stride + x) * 4 + 3] = 0xff;
+    int did_ios = 0;
+    if (s->ios_active) {
+        // This buffer is back, so its last picture has no reader left. That
+        // also counts when the frame itself has to go as pixels.
+        unsigned int name[4] = {0};
+        uint64_t magic;
+        memcpy(&magic, out, 8);
+        if (magic == AETHER_IOSURFACE_MAGIC && d.stride >= 8) memcpy(name, out + 8, 16);
+        unsigned char *p = put(c, OP_SWAP_IOSURFACE, 28);
+        if (p) {
+            int whole = d.width == (unsigned int)s->width && d.height == (unsigned int)s->height;
+            p = put32(put32(put32(put32(p, s->id), whole ? width : 1), height), !value_of(s->config, EGL_ALPHA_SIZE));
+            put32(put32(put32(p, name[0]), name[1]), (name[2] & 0xffff) | name[3] << 16);
+            if (sync_begin(c)) {
+                unsigned int reply[4] = {EGL_CONTEXT_LOST};
+                if (reply_left == sizeof(reply)) receive(reply, sizeof(reply));
+                sync_end();
+                if (!lost && reply[0] == EGL_SUCCESS) {
+                    const unsigned int tag[6] = {reply[1], reply[2], reply[3] & 0xffff, reply[3] >> 16, width, height};
+                    magic = AETHER_IOSURFACE_MAGIC;
+                    memcpy(out, &magic, 8);
+                    memcpy(out + 8, tag, sizeof(tag));
+                    status = EGL_SUCCESS;
+                    did_ios = 1;
+                }
             }
-            sync_end();
-            if (lost) status = EGL_CONTEXT_LOST;
+        }
+    }
+    if (!did_ios && !lost) {
+        unsigned char *sp = put(c, OP_SWAP, 12);
+        if (sp) {
+            put32(put32(put32(sp, s->id), width), height);
+            if (sync_begin(c)) {
+                receive(&status, 4);
+                if (status == EGL_SUCCESS && reply_left == (size_t)width * height * 4) {
+                    if (d.stride == width) receive(out, reply_left);
+                    else for (unsigned int y = 0; y < height; ++y) receive(out + (size_t)y * d.stride * 4, width * 4);
+                    // Blending leaves values in the alpha that this surface does not have.
+                    for (unsigned int y = 0; !value_of(s->config, EGL_ALPHA_SIZE) && y < height; ++y)
+                        for (unsigned int x = 0; x < width; ++x) out[((size_t)y * d.stride + x) * 4 + 3] = 0xff;
+                }
+                sync_end();
+                if (lost) status = EGL_CONTEXT_LOST;
+            }
         }
     }
     AHardwareBuffer_unlock(hardware, NULL);
@@ -1466,6 +1571,7 @@ static int present(struct context *c, struct surface *s) {
     if (result) return window_failed("queue", result);
     // The next frame follows the size the window has now.
     int w = 0, h = 0;
+    unsigned char *p = NULL;
     if (!ANativeWindow_query(s->window, QUERY_DEFAULT_WIDTH, &w) && !ANativeWindow_query(s->window, QUERY_DEFAULT_HEIGHT, &h)
         && w > 0 && h > 0 && (w != s->width || h != s->height) && (p = put(c, OP_RESIZE_SURFACE, 12))) {
         put32(put32(put32(p, s->id), w), h);

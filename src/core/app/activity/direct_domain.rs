@@ -6,7 +6,7 @@ use crate::android::{
     binder::{self, FixturePrincipal as Principal, ManagerChannel},
     display::PrivateDisplay,
 };
-use std::sync::mpsc::Receiver;
+use std::sync::{Arc, mpsc::Receiver};
 
 #[path = "angle.rs"]
 mod angle;
@@ -44,6 +44,7 @@ fn run(
     mut launch: app_worker::DirectLaunch<'_>,
     session: Session<'_>,
     preview: Option<(UnixStream, Option<UnixStream>)>,
+    iosurface: Option<Arc<crate::platforms::iosurface_hub::IosurfaceHub>>,
     ready_worker: impl FnOnce(u32, FinishRequest, File) -> io::Result<()>,
 ) -> io::Result<()> {
     let profile = launch.facades();
@@ -54,6 +55,11 @@ fn run(
         Some((endpoint, input)) => display.with_preview(endpoint, input)?,
         None => display,
     };
+    let display = match &iosurface {
+        Some(hub) => display.with_iosurface_hub(Arc::clone(hub)),
+        None => display,
+    };
+    let ios_port = iosurface.as_ref().map(|hub| hub.send_port());
     let logs = session.logs;
     let projection = stage(logs, session.trace)?;
     if session.trace {
@@ -86,9 +92,9 @@ fn run(
                 session.trace,
                 || {
                     let (client, server) = UnixStream::pair()?;
-                    provider = Some(
-                        scope.spawn(move || angle::acquire(server, logs, session.store, session.trace)),
-                    );
+                    provider = Some(scope.spawn(move || {
+                        angle::acquire(server, logs, session.store, session.trace, ios_port)
+                    }));
                     Ok(client)
                 },
             );

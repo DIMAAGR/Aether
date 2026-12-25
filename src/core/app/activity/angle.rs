@@ -3,6 +3,7 @@
 use super::*;
 use crate::platforms::unix_stream;
 use std::ffi::OsString;
+use std::os::fd::AsRawFd;
 use std::os::unix::{ffi::OsStringExt, fs::OpenOptionsExt};
 
 const LIBRARIES: [(&str, &str); 2] = [
@@ -36,12 +37,27 @@ fn programs(store: &Path) -> io::Result<OsString> {
     private_files::path_of(&directory).map(OsString::from_vec)
 }
 
+pub(super) enum AngleProc {
+    Std(Running),
+    Posix(crate::platforms::iosurface_hub::SpawnedProc),
+}
+
+impl AngleProc {
+    pub(super) fn wait_success(self, name: &str, timeout: Duration) -> io::Result<()> {
+        match self {
+            Self::Std(child) => child.wait_success(name, timeout),
+            Self::Posix(child) => child.wait_success(name, timeout),
+        }
+    }
+}
+
 pub(super) fn acquire(
     socket: UnixStream,
     logs: &Path,
     store: &Path,
     trace: bool,
-) -> io::Result<Option<Running>> {
+    iosurface_port: Option<u32>,
+) -> io::Result<Option<AngleProc>> {
     use crate::core::contracts::graphics::{GraphicsComponent, LifecycleState};
     let want_angle = requested(&socket)?;
     let mut session = crate::core::app::graphics::session_for_current_pressure(
@@ -57,10 +73,8 @@ pub(super) fn acquire(
     );
     let cache_enabled = session.descriptor().capabilities.shader_cache_bytes_limit > 0;
     if cache_enabled {
-        let _ = session.transition_component(
-            GraphicsComponent::ShaderCache,
-            LifecycleState::Initializing,
-        );
+        let _ = session
+            .transition_component(GraphicsComponent::ShaderCache, LifecycleState::Initializing);
     }
     #[cfg(feature = "bundled-runtime")]
     let angle = runtime_root().join("host/angle").canonicalize()?;
@@ -99,23 +113,43 @@ pub(super) fn acquire(
         }
         Ok::<(), io::Error>(())
     })?;
-    let mut command = crate::platforms::process::sealed(
-        crate::platforms::runtime::root().join("essentials/graphics/angle_display"),
-    );
-    command.env_clear().current_dir(angle).stdin(Stdio::null());
-    process::inherit_adapter_endpoint(&mut command, socket);
+    let binary = crate::platforms::runtime::root().join("essentials/graphics/angle_display");
+    let is_zephyr = crate::core::app::graphics::configured_engine()
+        == crate::core::contracts::graphics::GraphicsEngine::Zephyr;
+    let mut command = crate::platforms::process::sealed(binary);
+    command.env_clear().current_dir(angle);
+    command.arg(socket.as_raw_fd().to_string());
     if cache_enabled {
         command.arg(programs(store)?);
     }
-    if crate::core::app::graphics::configured_engine()
-        == crate::core::contracts::graphics::GraphicsEngine::Zephyr
-    {
+    if is_zephyr {
         command.arg(crate::core::app::graphics::zephyr_angle_arg());
     }
     if trace {
         command.arg("--stats");
     }
-    match app_worker::start_service(command, logs, "angle-display") {
+    let started: io::Result<AngleProc> = match iosurface_port.filter(|_| is_zephyr) {
+        // Only posix_spawn carries the port of the shared pictures.
+        Some(port) => {
+            command.arg("--iosurface");
+            let input = File::open("/dev/null")?;
+            let output = log(logs, "angle-display.stdout")?;
+            let errors = log(logs, "angle-display.stderr")?;
+            crate::platforms::iosurface_hub::spawn_sealed_with_port(
+                &command,
+                [&input, &output, &errors].map(|file| file.as_raw_fd()),
+                &[socket.as_raw_fd()],
+                port,
+            )
+            .map(AngleProc::Posix)
+        }
+        None => {
+            command.stdin(Stdio::null());
+            process::inherit_private_fd(&mut command, socket.into());
+            app_worker::start_service(command, logs, "angle-display").map(AngleProc::Std)
+        }
+    };
+    match started {
         Ok(running) => {
             let _ = session.activate();
             let _ = session
@@ -127,15 +161,11 @@ pub(super) fn acquire(
             Ok(Some(running))
         }
         Err(err) => {
-            let _ = session.transition_component(
-                GraphicsComponent::AngleProvider,
-                LifecycleState::Dormant,
-            );
+            let _ = session
+                .transition_component(GraphicsComponent::AngleProvider, LifecycleState::Dormant);
             if cache_enabled {
-                let _ = session.transition_component(
-                    GraphicsComponent::ShaderCache,
-                    LifecycleState::Dormant,
-                );
+                let _ = session
+                    .transition_component(GraphicsComponent::ShaderCache, LifecycleState::Dormant);
             }
             let _ = session.return_dormant();
             Err(err)
@@ -150,11 +180,20 @@ mod tests {
     fn withdrawal_and_invalid_requests_never_start_angle() -> io::Result<()> {
         let (client, server) = UnixStream::pair()?;
         drop(client);
-        assert!(acquire(server, Path::new("/absent"), Path::new("/absent"), false)?.is_none());
+        assert!(
+            acquire(
+                server,
+                Path::new("/absent"),
+                Path::new("/absent"),
+                false,
+                None
+            )?
+            .is_none()
+        );
         let (mut client, server) = UnixStream::pair()?;
         client.write_all(b"X")?;
         assert!(
-            matches!(acquire(server, Path::new("/absent"), Path::new("/absent"), false),Err(e) if e.kind()==io::ErrorKind::InvalidData)
+            matches!(acquire(server, Path::new("/absent"), Path::new("/absent"), false, None),Err(e) if e.kind()==io::ErrorKind::InvalidData)
         );
         Ok(())
     }

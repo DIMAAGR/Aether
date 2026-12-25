@@ -10,7 +10,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/aether-angle.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
 for headers in EGL GLES2 GLES3 KHR; do ln -s "$inc/$headers" "$work/$headers"; done
 python3 tests/fixtures/egl_probe/generate.py "$inc/GLES3/gl3.h" "$inc/GLES/gl.h" "$work"
-xcrun clang -O2 -Wall -Wextra -Werror -Wno-deprecated-declarations -I"$work" tests/differential/host/angle_display.c -o "$work/test"
+xcrun clang -O2 -Wall -Wextra -Werror -Wno-deprecated-declarations -framework CoreFoundation -framework IOSurface -I"$work" tests/differential/host/angle_display.c -o "$work/test"
 if [ "${1:-}" = build ]; then
     mkdir -p essentials/graphics
     mv "$work/test" essentials/graphics/angle_display
@@ -43,6 +43,13 @@ if [ "${1:-}" = stream ]; then
     ln -s "$PROGRAMS" "$work/link"
     if PROGRAMS=$work/link gles_stream 2>/dev/null; then echo "linked directory accepted" >&2; exit 1; fi
     echo "programs: $(echo "$entries" | wc -l | tr -d ' ') kept, reused and relinked when damaged"
+    exit
+fi
+if [ "${1:-}" = shared ]; then
+    # The provider that ships, not the one just compiled.
+    xcrun clang -O2 -Wall -Wextra -Werror -Wno-deprecated-declarations -framework CoreFoundation -framework IOSurface \
+        -I"$work" tests/differential/host/shared_frames.c -o "$work/shared_frames"
+    "$work/shared_frames" "$PWD/essentials/graphics/angle_display" "$angle"
     exit
 fi
 if [ "${1:-}" = measure ]; then gles_stream 300; exit; fi

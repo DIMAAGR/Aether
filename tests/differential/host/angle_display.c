@@ -21,6 +21,9 @@
 #include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <CoreFoundation/CoreFoundation.h>
+#include <IOSurface/IOSurface.h>
+#include <mach/mach.h>
 #include <time.h>
 #include <unistd.h>
 #include "../../fixtures/egl_probe/wire.h"
@@ -39,10 +42,25 @@ static struct {
 } gl;
 
 #define EGL_FUNCTIONS(X) X(eglGetProcAddress) X(eglGetError) X(eglInitialize) X(eglChooseConfig) X(eglGetConfigs) \
-    X(eglGetConfigAttrib) X(eglCreatePbufferSurface) X(eglCreateContext) X(eglMakeCurrent) X(eglDestroySurface) \
+    X(eglGetConfigAttrib) X(eglCreatePbufferSurface) X(eglCreatePbufferFromClientBuffer) X(eglBindTexImage) \
+    X(eglReleaseTexImage) X(eglQueryString) X(eglCreateContext) X(eglMakeCurrent) X(eglDestroySurface) \
     X(eglDestroyContext) X(eglTerminate) X(eglReleaseThread)
 #define EGL_FUNCTION(name) static __typeof__(&name) p_##name;
 EGL_FUNCTIONS(EGL_FUNCTION)
+
+// Three Android buffers can each hold a frame while a fourth one is drawn.
+enum { IOS_SLOTS = 4, IOS_STARVED = 8, IOS_MSG_SLOT = 0x41455448, IOS_MSG_RETIRE = 0x41455452 };
+typedef struct {
+    uint64_t token;
+    uint32_t slot, gen, width, height, bytes_per_row, opaque;
+} IosMeta;
+
+static int ios_enabled;
+static PFNEGLCREATESYNCKHRPROC ios_create_sync;
+static PFNEGLCLIENTWAITSYNCKHRPROC ios_wait_sync;
+static PFNEGLDESTROYSYNCKHRPROC ios_destroy_sync;
+static mach_port_t ios_hub_port = MACH_PORT_NULL;
+static unsigned long long ios_swaps, ios_bytes_saved, ios_wait_ns, ios_starved, ios_recycled, ios_reads, ios_made;
 
 struct context {
     EGLContext handle;
@@ -51,11 +69,25 @@ struct context {
     unsigned int group; // contexts that share their textures
     unsigned int version;
     GLuint program, external[TEXTURE_UNITS]; // bound to TEXTURE_EXTERNAL, which only this process knows
+    GLuint draw_fbo, read_fbo; // logical guest framebuffer bindings (0 = default surface / active ios_fbo)
 };
 struct surface {
     EGLSurface handle;
     int config, width, height;
     int cleared; // its depth and stencil had their first clear
+    // Frames in GPU memory shared with the window. A slot is busy from its
+    // swap until the Android buffer that names it is dequeued again.
+    int ios_wanted, ios_active, ios_opaque, ios_starved;
+    unsigned int ios_slot, ios_last_gen, ios_context; // framebuffers belong to one context
+    unsigned long long ios_token;
+    GLuint ios_depth, ios_stencil; // undefined after a swap, so one for all
+    struct ios_slot {
+        IOSurfaceRef surface;
+        EGLSurface egl;
+        GLuint texture, framebuffer;
+        unsigned int gen;
+        int row, busy;
+    } ios[IOS_SLOTS];
 };
 
 static void *gles_library, *egl_library;
@@ -88,7 +120,14 @@ static int load(void) {
         fprintf(stderr, "Metal EGL unavailable: %#x\n", p_eglGetError());
         return 4;
     }
-    fprintf(stderr, "ANGLE: default Metal display acquired, EGL %d.%d\n", major, minor);
+    const char *exts = p_eglQueryString(display, EGL_EXTENSIONS);
+    // Sharing also needs a fence: see gpu_done.
+    ios_create_sync = (void *)p_eglGetProcAddress("eglCreateSyncKHR");
+    ios_wait_sync = (void *)p_eglGetProcAddress("eglClientWaitSyncKHR");
+    ios_destroy_sync = (void *)p_eglGetProcAddress("eglDestroySyncKHR");
+    ios_enabled = exts && strstr(exts, "EGL_ANGLE_iosurface_client_buffer") && strstr(exts, "EGL_KHR_fence_sync") &&
+        ios_create_sync && ios_wait_sync && ios_destroy_sync;
+    fprintf(stderr, "ANGLE: default Metal display acquired, EGL %d.%d (iosurface=%d)\n", major, minor, ios_enabled);
     return 0;
 }
 
@@ -669,13 +708,255 @@ static void follow_glFramebufferRenderbuffer(GLenum target, GLenum point, GLenum
     angle.glFramebufferRenderbuffer(target, point, kind, renderbuffer);
     attach(target, point, 0, 0, 0, 0);
 }
+static GLuint active_ios_fbo(unsigned int id) {
+    if (!id || id > SURFACES) return 0;
+    const struct surface *s = &surfaces[id - 1];
+    return s->ios_active && s->ios_context == bound.context ? s->ios[s->ios_slot].framebuffer : 0;
+}
+// The app sees framebuffer 0, whatever stands for it.
+static GLuint standing_for(GLuint framebuffer, unsigned int id) { return framebuffer ? framebuffer : active_ios_fbo(id); }
+static int on_shared_default(GLenum target) {
+    if (!current || current->version == 1) return 0;
+    int read = target == GL_READ_FRAMEBUFFER;
+    return !(read ? current->read_fbo : current->draw_fbo) && active_ios_fbo(read ? bound.read : bound.draw);
+}
+static void ios_rebind_default(void) {
+    if (!current || current->version == 1) return;
+    if (current->version == 2) {
+        if (!current->draw_fbo) angle.glBindFramebuffer(GL_FRAMEBUFFER, active_ios_fbo(bound.draw));
+        return;
+    }
+    if (!current->draw_fbo) angle.glBindFramebuffer(GL_DRAW_FRAMEBUFFER, active_ios_fbo(bound.draw));
+    if (!current->read_fbo) angle.glBindFramebuffer(GL_READ_FRAMEBUFFER, active_ios_fbo(bound.read));
+}
+static IosMeta ios_meta(const struct surface *s, unsigned int slot) {
+    return (IosMeta){.token = s->ios_token, .slot = slot, .gen = s->ios[slot].gen, .width = s->width,
+                     .height = s->height, .bytes_per_row = s->ios[slot].row, .opaque = s->ios_opaque != 0};
+}
+static int ios_register(const struct surface *s, unsigned int slot) {
+    mach_port_t right = IOSurfaceCreateMachPort(s->ios[slot].surface);
+    if (right == MACH_PORT_NULL) return 0;
+    struct {
+        mach_msg_header_t hdr;
+        mach_msg_body_t body;
+        mach_msg_port_descriptor_t desc;
+        IosMeta meta;
+    } msg = {0};
+    msg.hdr.msgh_bits = MACH_MSGH_BITS_COMPLEX | MACH_MSGH_BITS_SET(MACH_MSG_TYPE_COPY_SEND, 0, 0, 0);
+    msg.hdr.msgh_size = sizeof(msg);
+    msg.hdr.msgh_remote_port = ios_hub_port;
+    msg.hdr.msgh_id = IOS_MSG_SLOT;
+    msg.body.msgh_descriptor_count = 1;
+    msg.desc.name = right;
+    msg.desc.disposition = MACH_MSG_TYPE_MOVE_SEND;
+    msg.desc.type = MACH_MSG_PORT_DESCRIPTOR;
+    msg.meta = ios_meta(s, slot);
+    if (mach_msg(&msg.hdr, MACH_SEND_MSG | MACH_SEND_TIMEOUT, sizeof(msg), 0, MACH_PORT_NULL, 1000, MACH_PORT_NULL) == KERN_SUCCESS)
+        return 1;
+    mach_port_deallocate(mach_task_self(), right);
+    return 0;
+}
+static void ios_retire(const struct surface *s, unsigned int slot) {
+    struct { mach_msg_header_t hdr; IosMeta meta; } msg = {0};
+    msg.hdr.msgh_bits = MACH_MSGH_BITS_SET(MACH_MSG_TYPE_COPY_SEND, 0, 0, 0);
+    msg.hdr.msgh_size = sizeof(msg);
+    msg.hdr.msgh_remote_port = ios_hub_port;
+    msg.hdr.msgh_id = IOS_MSG_RETIRE;
+    msg.meta = ios_meta(s, slot);
+    mach_msg(&msg.hdr, MACH_SEND_MSG | MACH_SEND_TIMEOUT, sizeof(msg), 0, MACH_PORT_NULL, 1000, MACH_PORT_NULL);
+}
+// Names are only valid in the context that made them. Another context can have
+// the same numbers for objects of the app.
+static int ios_enter(unsigned int context) {
+    if (bound.context == context) return 1;
+    return context && contexts[context - 1].handle &&
+        p_eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, contexts[context - 1].handle);
+}
+static void ios_leave(unsigned int context) {
+    if (bound.context == context) return;
+    p_eglMakeCurrent(display, bound.draw ? surfaces[bound.draw - 1].handle : EGL_NO_SURFACE,
+                     bound.read ? surfaces[bound.read - 1].handle : EGL_NO_SURFACE,
+                     bound.context ? contexts[bound.context - 1].handle : EGL_NO_CONTEXT);
+}
+static void ios_forget_names(struct surface *s, unsigned int slot, int entered) {
+    struct ios_slot *i = &s->ios[slot];
+    if (entered && i->framebuffer) angle.glDeleteFramebuffers(1, &i->framebuffer);
+    if (entered && i->texture) angle.glDeleteTextures(1, &i->texture);
+    i->framebuffer = i->texture = 0;
+    if (i->egl) p_eglDestroySurface(display, i->egl);
+    i->egl = EGL_NO_SURFACE;
+}
+static void ios_forget_slot(struct surface *s, unsigned int slot, int entered) {
+    struct ios_slot *i = &s->ios[slot];
+    ios_forget_names(s, slot, entered);
+    if (i->surface) {
+        // Frames that name it hold it on their own. New ones cannot.
+        if (i->gen) ios_retire(s, slot);
+        CFRelease(i->surface);
+    }
+    *i = (struct ios_slot){0};
+}
+// Leaves the pictures and takes only what the context owns.
+static void ios_leave_context(struct surface *s) {
+    unsigned int context = s->ios_context;
+    if (!context) return;
+    int entered = ios_enter(context);
+    for (unsigned int k = 0; k < IOS_SLOTS; ++k) ios_forget_names(s, k, entered);
+    if (entered && s->ios_depth) gl.glDeleteRenderbuffers(1, &s->ios_depth);
+    if (entered && s->ios_stencil) gl.glDeleteRenderbuffers(1, &s->ios_stencil);
+    ios_leave(context);
+    s->ios_depth = s->ios_stencil = s->ios_context = 0;
+    s->ios_active = 0;
+}
+static void ios_release_surface(struct surface *s) {
+    ios_leave_context(s);
+    for (unsigned int k = 0; k < IOS_SLOTS; ++k) ios_forget_slot(s, k, 0);
+    s->ios_slot = 0;
+    s->ios_starved = 0;
+}
+static IOSurfaceRef ios_create(int width, int height, int row) {
+    int bytes = 4, format = 0x42475241; // BGRA
+    const void *keys[] = {kIOSurfaceWidth, kIOSurfaceHeight, kIOSurfaceBytesPerElement, kIOSurfaceBytesPerRow, kIOSurfacePixelFormat};
+    const int numbers[] = {width, height, bytes, row, format};
+    const void *values[5];
+    for (int i = 0; i < 5; ++i) values[i] = CFNumberCreate(NULL, kCFNumberIntType, &numbers[i]);
+    CFDictionaryRef properties = CFDictionaryCreate(NULL, keys, values, 5, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+    IOSurfaceRef surface = properties ? IOSurfaceCreate(properties) : NULL;
+    if (properties) CFRelease(properties);
+    for (int i = 0; i < 5; ++i) if (values[i]) CFRelease(values[i]);
+    return surface;
+}
+static void ios_storage(struct surface *s) {
+    if (s->ios_depth || s->ios_stencil) return;
+    EGLint depth = 0, stencil = 0;
+    p_eglGetConfigAttrib(display, configs[s->config], EGL_DEPTH_SIZE, &depth);
+    p_eglGetConfigAttrib(display, configs[s->config], EGL_STENCIL_SIZE, &stencil);
+    int packed = current->version > 2 && (depth || stencil);
+    if (depth || packed) {
+        gl.glGenRenderbuffers(1, &s->ios_depth);
+        gl.glBindRenderbuffer(GL_RENDERBUFFER, s->ios_depth);
+        gl.glRenderbufferStorage(GL_RENDERBUFFER, packed ? GL_DEPTH24_STENCIL8 : GL_DEPTH_COMPONENT16, s->width, s->height);
+    }
+    if (stencil && !packed) {
+        gl.glGenRenderbuffers(1, &s->ios_stencil);
+        gl.glBindRenderbuffer(GL_RENDERBUFFER, s->ios_stencil);
+        gl.glRenderbufferStorage(GL_RENDERBUFFER, GL_STENCIL_INDEX8, s->width, s->height);
+    }
+}
+// Makes the slot drawable in the current context and known to the window.
+static int ios_ensure_slot(struct surface *s, unsigned int slot) {
+    struct ios_slot *i = &s->ios[slot];
+    if (i->framebuffer) return 1;
+    int full = current->version > 2;
+    GLenum pending = angle.glGetError();
+    if (pending && !current->error) current->error = pending;
+    if (!i->surface) {
+        i->row = (s->width * 4 + 63) & ~63; // the row alignment of Apple GPUs
+        i->surface = ios_create(s->width, s->height, i->row);
+        if (!i->surface) return 0;
+        i->row = IOSurfaceGetBytesPerRow(i->surface);
+        if (++s->ios_last_gen > 65535) {
+            // The name has 16 bits for it. A new token starts over.
+            arc4random_buf(&s->ios_token, sizeof(s->ios_token));
+            s->ios_token |= 1;
+            s->ios_last_gen = 1;
+        }
+        i->gen = s->ios_last_gen;
+        if (!ios_register(s, slot)) { i->gen = 0; ios_forget_slot(s, slot, 1); return 0; }
+        ++ios_made;
+    }
+    const EGLint attributes[] = {
+        EGL_WIDTH, s->width, EGL_HEIGHT, s->height, 0x345A /* EGL_IOSURFACE_PLANE_ANGLE */, 0,
+        EGL_TEXTURE_TARGET, EGL_TEXTURE_2D, 0x345D /* EGL_TEXTURE_INTERNAL_FORMAT_ANGLE */, 0x80E1 /* GL_BGRA_EXT */,
+        EGL_TEXTURE_FORMAT, EGL_TEXTURE_RGBA, 0x345C /* EGL_TEXTURE_TYPE_ANGLE */, GL_UNSIGNED_BYTE, EGL_NONE};
+    i->egl = p_eglCreatePbufferFromClientBuffer(display, 0x3454 /* EGL_IOSURFACE_ANGLE */, i->surface, configs[s->config], attributes);
+    if (!i->egl) { p_eglGetError(); ios_forget_slot(s, slot, 1); return 0; }
+    GLint texture = integer(GL_TEXTURE_BINDING_2D), renderbuffer = integer(GL_RENDERBUFFER_BINDING);
+    GLint draw = integer(GL_FRAMEBUFFER_BINDING), read = full ? integer(GL_READ_FRAMEBUFFER_BINDING) : draw;
+    gl.glGenTextures(1, &i->texture);
+    angle.glBindTexture(GL_TEXTURE_2D, i->texture);
+    angle.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    angle.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    angle.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    int complete = p_eglBindTexImage(display, i->egl, EGL_BACK_BUFFER);
+    if (complete) {
+        ios_storage(s);
+        gl.glGenFramebuffers(1, &i->framebuffer);
+        angle.glBindFramebuffer(GL_FRAMEBUFFER, i->framebuffer);
+        angle.glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, i->texture, 0);
+        if (s->ios_depth) angle.glFramebufferRenderbuffer(GL_FRAMEBUFFER, full ? GL_DEPTH_STENCIL_ATTACHMENT : GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, s->ios_depth);
+        if (s->ios_stencil) angle.glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_STENCIL_ATTACHMENT, GL_RENDERBUFFER, s->ios_stencil);
+        complete = gl.glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+    }
+    gl.glBindRenderbuffer(GL_RENDERBUFFER, renderbuffer);
+    angle.glBindTexture(GL_TEXTURE_2D, texture);
+    angle.glBindFramebuffer(full ? GL_DRAW_FRAMEBUFFER : GL_FRAMEBUFFER, draw);
+    if (full) angle.glBindFramebuffer(GL_READ_FRAMEBUFFER, read);
+    GLenum failed = angle.glGetError(); // ours, never the app's
+    if (complete && !failed) return 1;
+    fprintf(stderr, "ANGLE: shared surface refused, GL %#x EGL %#x\n", failed, p_eglGetError());
+    ios_forget_slot(s, slot, 1);
+    return 0;
+}
+// Before the app draws on the surface with the current context.
+static void ios_prepare(struct surface *s) {
+    if (!s->ios_wanted || current->version < 2 || s->ios_context == bound.context) return;
+    ios_leave_context(s); // the pictures stay, with what was drawn
+    s->ios_context = bound.context;
+    s->ios_active = ios_ensure_slot(s, s->ios_slot);
+}
 static void follow_glBindFramebuffer(GLenum target, GLuint framebuffer) {
-    angle.glBindFramebuffer(target, framebuffer);
+    int draw = target != GL_READ_FRAMEBUFFER, read = target != GL_DRAW_FRAMEBUFFER;
+    if (framebuffer || current->version < 3 || target != GL_FRAMEBUFFER) {
+        angle.glBindFramebuffer(target, standing_for(framebuffer, draw ? bound.draw : bound.read));
+    } else {
+        angle.glBindFramebuffer(GL_DRAW_FRAMEBUFFER, standing_for(0, bound.draw));
+        angle.glBindFramebuffer(GL_READ_FRAMEBUFFER, standing_for(0, bound.read));
+    }
+    if (draw) current->draw_fbo = framebuffer;
+    if (read) current->read_fbo = framebuffer;
     join_attachments(target);
+}
+// The default framebuffer calls its images BACK, COLOR, DEPTH and STENCIL.
+static GLenum shared_point(GLenum name) {
+    switch (name) {
+        case GL_BACK: case GL_COLOR: return GL_COLOR_ATTACHMENT0;
+        case GL_DEPTH: return GL_DEPTH_ATTACHMENT;
+        case GL_STENCIL: return GL_STENCIL_ATTACHMENT;
+        case GL_NONE: return GL_NONE;
+        default: return GL_INVALID_ENUM; // as on the default framebuffer
+    }
+}
+static void follow_glReadBuffer(GLenum source) {
+    angle.glReadBuffer(on_shared_default(GL_READ_FRAMEBUFFER) ? shared_point(source) : source);
+}
+static void follow_glDrawBuffers(GLsizei n, const GLenum *buffers) {
+    if (n != 1 || !on_shared_default(GL_DRAW_FRAMEBUFFER)) { angle.glDrawBuffers(n, buffers); return; }
+    GLenum point = shared_point(buffers[0]);
+    angle.glDrawBuffers(1, &point);
+}
+static void follow_glInvalidateFramebuffer(GLenum target, GLsizei n, const GLenum *names) {
+    GLenum points[8];
+    if (n < 0 || n > 8 || !on_shared_default(target)) { angle.glInvalidateFramebuffer(target, n, names); return; }
+    for (GLsizei i = 0; i < n; ++i) points[i] = shared_point(names[i]);
+    angle.glInvalidateFramebuffer(target, n, points);
+}
+static void follow_glInvalidateSubFramebuffer(GLenum target, GLsizei n, const GLenum *names, GLint x, GLint y, GLsizei w, GLsizei h) {
+    GLenum points[8];
+    if (n < 0 || n > 8 || !on_shared_default(target)) { angle.glInvalidateSubFramebuffer(target, n, names, x, y, w, h); return; }
+    for (GLsizei i = 0; i < n; ++i) points[i] = shared_point(names[i]);
+    angle.glInvalidateSubFramebuffer(target, n, points, x, y, w, h);
 }
 static void follow_glDeleteFramebuffers(GLsizei n, const GLuint *names) {
     angle.glDeleteFramebuffers(n, names);
-    for (GLsizei i = 0; i < n; ++i) if (names[i]) detach_if(current, names[i], 0, 0);
+    for (GLsizei i = 0; i < n; ++i) {
+        if (!names[i]) continue;
+        detach_if(current, names[i], 0, 0);
+        // A deleted framebuffer leaves the default one bound.
+        if (current->draw_fbo == names[i]) current->draw_fbo = 0;
+        if (current->read_fbo == names[i]) current->read_fbo = 0;
+    }
+    ios_rebind_default();
     count_moved();
 }
 static void follow_glDeleteTextures(GLsizei n, const GLuint *names) {
@@ -691,6 +972,7 @@ static void follow_attachments(void) {
 #define FOLLOW(name) gl.name = follow_##name;
     FOLLOW(glTexParameteri) FOLLOW(glTexParameterf) FOLLOW(glTexParameteriv) FOLLOW(glTexParameterfv)
     FOLLOW(glFramebufferTexture2D) FOLLOW(glFramebufferTextureLayer) FOLLOW(glFramebufferRenderbuffer)
+    FOLLOW(glReadBuffer) FOLLOW(glDrawBuffers) FOLLOW(glInvalidateFramebuffer) FOLLOW(glInvalidateSubFramebuffer)
     FOLLOW(glBindFramebuffer) FOLLOW(glDeleteFramebuffers) FOLLOW(glDeleteTextures)
     FOLLOW(glShaderSource) FOLLOW(glCreateShader) FOLLOW(glCreateProgram) FOLLOW(glLinkProgram) FOLLOW(glUseProgram)
     FOLLOW(glBindTexture) FOLLOW(glDrawArrays) FOLLOW(glDrawArraysInstanced) FOLLOW(glDrawElements)
@@ -818,12 +1100,12 @@ static GLenum read_rows(GLuint from, GLenum wanted, GLint y, GLsizei width, GLsi
     if (!plain) angle.glBindFramebuffer(target, from);
     if (full) {
         source = integer(GL_READ_BUFFER);
-        if (source != (GLint)wanted) gl.glReadBuffer(wanted);
+        if (source != (GLint)wanted) angle.glReadBuffer(wanted);
         gl.glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
     }
     gl.glReadPixels(0, y, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
     GLenum status = gl.glGetError();
-    if (source != (GLint)wanted) gl.glReadBuffer(source);
+    if (source != (GLint)wanted) angle.glReadBuffer(source);
     if (!plain) angle.glBindFramebuffer(target, framebuffer);
     if (full) gl.glBindBuffer(GL_PIXEL_PACK_BUFFER, buffer);
     for (int i = 0; i < stores; ++i) gl.glPixelStorei(names[i], store[i]);
@@ -831,11 +1113,12 @@ static GLenum read_rows(GLuint from, GLenum wanted, GLint y, GLsizei width, GLsi
 }
 
 // Rows are sent from top to bottom, as Android buffers store them.
+static void ios_recycle(struct surface *s);
 static int swap(void) {
     unsigned int id = in32();
     GLsizei width = in32(), height = in32();
     if (!in_done() || !id || id != bound.draw || width <= 0 || height <= 0) return refuse();
-    const struct surface *s = &surfaces[id - 1];
+    struct surface *s = &surfaces[id - 1];
     if (width > s->width || height > s->height) return refuse();
     size_t row = (size_t)width * 4;
     unsigned char *o = out_reserve_full(4 + row * height);
@@ -849,8 +1132,11 @@ static int swap(void) {
     GLenum pending = gl.glGetError();
     unsigned char *pixels = o + 4;
     // The visible part of a surface larger than the window is its top.
-    GLenum status = read_rows(0, GL_BACK, s->height - height, width, height, pixels);
+    GLuint src_fbo = active_ios_fbo(id);
+    GLenum src_buf = src_fbo ? GL_COLOR_ATTACHMENT0 : GL_BACK;
+    GLenum status = read_rows(src_fbo, src_buf, s->height - height, width, height, pixels);
     if (pending && !current->error) current->error = pending;
+    if (s->ios_starved >= IOS_STARVED) ios_recycle(s);
     if (status) {
         fprintf(stderr, "ANGLE: frame read back %#x\n", status);
         return answer(status == GL_OUT_OF_MEMORY ? EGL_BAD_ALLOC : EGL_BAD_SURFACE);
@@ -927,6 +1213,131 @@ static int image_read(void) {
 }
 
 static int select_objects(unsigned int context, unsigned int draw, unsigned int read);
+static void first_clear(struct surface *s);
+
+static int enable_iosurface(void) {
+    unsigned int id = in32(), opaque = in32();
+    if (!in_done() || !id || id != bound.draw) return refuse();
+    struct surface *s = &surfaces[id - 1];
+    EGLint samples = 0;
+    p_eglGetConfigAttrib(display, configs[s->config], EGL_SAMPLES, &samples);
+    if (!ios_enabled || ios_hub_port == MACH_PORT_NULL || current->version < 2 || samples > 1) return answer(EGL_BAD_MATCH);
+    if (s->ios_active) return answer(EGL_SUCCESS);
+    if (!s->ios_token) {
+        arc4random_buf(&s->ios_token, sizeof(s->ios_token));
+        s->ios_token |= 1;
+    }
+    s->ios_opaque = opaque != 0;
+    s->ios_wanted = 1;
+    ios_prepare(s);
+    if (!s->ios_active) {
+        s->ios_wanted = 0;
+        ios_release_surface(s);
+        return answer(EGL_BAD_ALLOC);
+    }
+    ios_rebind_default();
+    first_clear(s);
+    return answer(EGL_SUCCESS);
+}
+
+// Every other slot stayed busy for several frames, so the buffers that named
+// them are gone. Whoever still shows one of the pictures keeps it.
+static void ios_recycle(struct surface *s) {
+    for (unsigned int k = 0; k < IOS_SLOTS; ++k)
+        if (k != s->ios_slot && s->ios[k].busy) { ios_forget_slot(s, k, s->ios_context == bound.context); ++ios_recycled; }
+    s->ios_starved = 0;
+}
+
+// Whether the GPU finished everything asked so far. glFinish does not say it:
+// on ANGLE Metal it only waits for what was not submitted yet, and making a
+// texture or a glFlush of the app submits the frame.
+static int gpu_done(void) {
+    EGLSyncKHR sync = ios_create_sync(display, EGL_SYNC_FENCE_KHR, NULL);
+    if (!sync) { p_eglGetError(); return 0; }
+    EGLint result = ios_wait_sync(display, sync, EGL_SYNC_FLUSH_COMMANDS_BIT_KHR, 2000000000);
+    ios_destroy_sync(display, sync);
+    return result == EGL_CONDITION_SATISFIED_KHR;
+}
+
+static int swap_iosurface(void) {
+    unsigned int id = in32();
+    GLsizei width = in32(), height = in32();
+    unsigned int opaque = in32(), low = in32(), high = in32(), returned = in32();
+    if (!in_done() || !id || id != bound.draw || width <= 0 || height <= 0) return refuse();
+    struct surface *s = &surfaces[id - 1];
+    unsigned int *o = (void *)out_reserve(16);
+    if (!o) return refuse();
+    memset(o, 0, 16);
+    // The app can write to its buffers. The worst it can do here is to spoil
+    // its own picture: only its slots, of this surface, are looked at.
+    unsigned int was = returned & 0xffff;
+    if (s->ios_token && s->ios_token == ((unsigned long long)high << 32 | low) && was < IOS_SLOTS &&
+        s->ios[was].gen == returned >> 16) s->ios[was].busy = 0;
+    if (!active_ios_fbo(id) || width != s->width || height != s->height || s->ios_opaque != (opaque != 0)) {
+        o[0] = EGL_BAD_MATCH;
+        return 1;
+    }
+    // Have the next one before this one leaves. A made slot goes first.
+    unsigned int slot = s->ios_slot, next = IOS_SLOTS;
+    for (unsigned int k = 0; k < IOS_SLOTS; ++k)
+        if (k != slot && !s->ios[k].busy && (next == IOS_SLOTS || (!s->ios[next].framebuffer && s->ios[k].framebuffer))) next = k;
+    if (next == IOS_SLOTS || !ios_ensure_slot(s, next)) {
+        ++s->ios_starved;
+        ++ios_starved;
+        o[0] = EGL_BAD_ACCESS;
+        return 1;
+    }
+    // The name may be read as soon as this answers, by processes that share no
+    // fence with this one. So the GPU finishes the picture first. It costs the
+    // wait that reading the pixels back also had, and none of the copies.
+    unsigned long long from = emit_stats ? now_ns() : 0;
+    if (!gpu_done()) { o[0] = EGL_BAD_ACCESS; return 1; }
+    if (emit_stats) {
+        ios_wait_ns += now_ns() - from;
+        ++ios_swaps;
+        ios_bytes_saved += (unsigned long long)width * height * 4;
+    }
+    s->ios[slot].busy = 1;
+    s->ios_starved = 0;
+    s->ios_slot = next;
+    ios_rebind_default();
+    o[0] = EGL_SUCCESS;
+    o[1] = (unsigned int)s->ios_token;
+    o[2] = (unsigned int)(s->ios_token >> 32);
+    o[3] = slot | s->ios[slot].gen << 16;
+    return 1;
+}
+
+// The rows of a picture that the app reads through its Android buffer.
+static int read_iosurface(void) {
+    unsigned int low = in32(), high = in32(), name = in32();
+    GLsizei width = in32(), height = in32();
+    unsigned long long token = (unsigned long long)high << 32 | low;
+    if (!in_done() || width <= 0 || height <= 0 || width > SURFACE_LIMIT || height > SURFACE_LIMIT) return refuse();
+    const struct ios_slot *found = NULL;
+    int opaque = 0;
+    for (int i = 0; token && i < SURFACES && !found; ++i) {
+        const struct surface *s = &surfaces[i];
+        if (s->ios_token != token || (name & 0xffff) >= IOS_SLOTS) continue;
+        const struct ios_slot *slot = &s->ios[name & 0xffff];
+        if (slot->surface && slot->gen == name >> 16 && s->width == width && s->height == height) found = slot, opaque = s->ios_opaque;
+    }
+    if (!found || IOSurfaceLock(found->surface, kIOSurfaceLockReadOnly, NULL)) return answer(0);
+    unsigned int *o = (void *)out_reserve_full(4 + (size_t)width * height * 4);
+    if (o) {
+        const unsigned char *base = IOSurfaceGetBaseAddress(found->surface);
+        o[0] = 1;
+        for (GLsizei y = 0; y < height; ++y) {
+            const unsigned int *from = (const void *)(base + (size_t)(height - 1 - y) * found->row);
+            unsigned int *to = o + 1 + (size_t)y * width;
+            for (GLsizei x = 0; x < width; ++x)
+                to[x] = (from[x] & 0xff00ff00) | (from[x] >> 16 & 0xff) | (from[x] & 0xff) << 16 | (opaque ? 0xff000000 : 0);
+        }
+        ++ios_reads;
+    }
+    IOSurfaceUnlock(found->surface, kIOSurfaceLockReadOnly, NULL);
+    return o ? 1 : refuse();
+}
 
 static int resize(void) {
     unsigned int id = in32();
@@ -934,6 +1345,7 @@ static int resize(void) {
     if (!in_done() || !id || id > SURFACES || !surfaces[id - 1].handle || width <= 0 || height <= 0 ||
         width > SURFACE_LIMIT || height > SURFACE_LIMIT) return refuse();
     struct surface *s = &surfaces[id - 1];
+    ios_release_surface(s);
     EGLint size[] = {EGL_WIDTH, width, EGL_HEIGHT, height, EGL_NONE};
     EGLSurface next = p_eglCreatePbufferSurface(display, configs[s->config], size);
     if (!next) return refuse();
@@ -950,6 +1362,34 @@ static int resize(void) {
 }
 
 static int context_command(unsigned int op) {
+    if (op == OP_glGetIntegerv && in_left == 4 && current->version > 1) {
+        // The names that the app gave, never the ones that stand for them.
+        GLenum name;
+        memcpy(&name, in, 4);
+        int shared = name == GL_READ_BUFFER ? on_shared_default(GL_READ_FRAMEBUFFER)
+                   : name == GL_DRAW_BUFFER0 && on_shared_default(GL_DRAW_FRAMEBUFFER);
+        if (name == GL_FRAMEBUFFER_BINDING || name == GL_READ_FRAMEBUFFER_BINDING || shared) {
+            unsigned int *o = (void *)out_reserve(8);
+            if (!o) return refuse();
+            o[0] = 4;
+            o[1] = shared ? integer(name) == GL_NONE ? GL_NONE : GL_BACK
+                 : name == GL_READ_FRAMEBUFFER_BINDING ? current->read_fbo : current->draw_fbo;
+            return 1;
+        }
+    }
+    if (op == OP_glGetFramebufferAttachmentParameteriv && in_left == 12) {
+        static unsigned int words[3];
+        memcpy(words, in, 12);
+        if (on_shared_default(words[0])) {
+            words[1] = shared_point(words[1]);
+            in = (const unsigned char *)words; // answered below, as any other
+        }
+    }
+    if ((op == OP_glFramebufferTexture2D || op == OP_glFramebufferTextureLayer || op == OP_glFramebufferRenderbuffer) && in_left >= 4) {
+        unsigned int target;
+        memcpy(&target, in, 4);
+        if (on_shared_default(target)) return reject(); // the default framebuffer takes no images
+    }
     switch (op) {
 #include "host.inc"
         case OP_glGetError: {
@@ -1118,6 +1558,9 @@ static int context_command(unsigned int op) {
         case OP_IMAGE_READ: return image_read();
         case OP_READ_BUFFER: return read_buffer();
         case OP_SWAP: return swap();
+        case OP_ENABLE_IOSURFACE: return enable_iosurface();
+        case OP_SWAP_IOSURFACE: return swap_iosurface();
+        case OP_READ_IOSURFACE: return read_iosurface();
         case OP_RESIZE_SURFACE: return resize();
         default: return refuse();
     }
@@ -1133,7 +1576,8 @@ static void first_clear(struct surface *s) {
     GLint framebuffer = plain ? 0 : integer(GL_FRAMEBUFFER_BINDING), front = integer(GL_STENCIL_WRITEMASK),
         back = plain ? 0 : integer(GL_STENCIL_BACK_WRITEMASK);
     gl.glGetBooleanv(GL_DEPTH_WRITEMASK, &depth);
-    if (framebuffer) gl.glBindFramebuffer(full ? GL_DRAW_FRAMEBUFFER : GL_FRAMEBUFFER, 0);
+    GLint shown = plain ? 0 : active_ios_fbo(bound.draw);
+    if (framebuffer != shown) angle.glBindFramebuffer(full ? GL_DRAW_FRAMEBUFFER : GL_FRAMEBUFFER, shown);
     if (scissor) gl.glDisable(GL_SCISSOR_TEST);
     if (discard) gl.glDisable(GL_RASTERIZER_DISCARD);
     gl.glDepthMask(GL_TRUE);
@@ -1147,7 +1591,7 @@ static void first_clear(struct surface *s) {
     gl.glDepthMask(depth);
     if (discard) gl.glEnable(GL_RASTERIZER_DISCARD);
     if (scissor) gl.glEnable(GL_SCISSOR_TEST);
-    if (framebuffer) gl.glBindFramebuffer(full ? GL_DRAW_FRAMEBUFFER : GL_FRAMEBUFFER, framebuffer);
+    if (framebuffer != shown) angle.glBindFramebuffer(full ? GL_DRAW_FRAMEBUFFER : GL_FRAMEBUFFER, framebuffer);
     s->cleared = 1;
 }
 static int select_objects(unsigned int context, unsigned int draw, unsigned int read) {
@@ -1164,6 +1608,8 @@ static int select_objects(unsigned int context, unsigned int draw, unsigned int 
         // Another context of the group may have moved a texture in use here.
         join_attachments(GL_DRAW_FRAMEBUFFER);
         join_attachments(GL_READ_FRAMEBUFFER);
+        if (draw) ios_prepare(&surfaces[draw - 1]);
+        ios_rebind_default();
         if (draw && !surfaces[draw - 1].cleared) first_clear(&surfaces[draw - 1]);
     }
     return 1;
@@ -1224,6 +1670,11 @@ static int make_current(void) {
 
 static int display_command(unsigned int op) {
     switch (op) {
+        case OP_CAPABILITIES: {
+            if (!in_done()) return refuse();
+            unsigned int caps = (ios_enabled && ios_hub_port != MACH_PORT_NULL) ? CAP_IOSURFACE : 0;
+            return answer(caps);
+        }
         case OP_CONFIGS: {
             if (!in_done()) return refuse();
             unsigned char *o = out_reserve(4 + config_count * sizeof(int) * CONFIG_FIELDS);
@@ -1269,13 +1720,14 @@ static int display_command(unsigned int op) {
             EGLint size[] = {EGL_WIDTH, width, EGL_HEIGHT, height, EGL_NONE};
             EGLSurface s = p_eglCreatePbufferSurface(display, configs[config], size);
             if (!s) return two(p_eglGetError(), 0);
-            surfaces[id] = (struct surface){s, config, width, height, 0};
+            surfaces[id] = (struct surface){.handle = s, .config = config, .width = width, .height = height};
             return two(EGL_SUCCESS, id + 1);
         }
         case OP_MAKE_CURRENT: return make_current();
         case OP_DESTROY_CONTEXT: {
             unsigned int id = in32();
             if (!in_done() || !id || id > CONTEXTS || !contexts[id - 1].handle) return refuse();
+            for (int i = 0; i < SURFACES; ++i) if (surfaces[i].ios_context == id) ios_leave_context(&surfaces[i]);
             if (bound.context == id && !select_objects(0, 0, 0)) return refuse();
             p_eglDestroyContext(display, contexts[id - 1].handle);
             detach_if(&contexts[id - 1], 0, 0, 0);
@@ -1286,6 +1738,7 @@ static int display_command(unsigned int op) {
         case OP_DESTROY_SURFACE: {
             unsigned int id = in32();
             if (!in_done() || !id || id > SURFACES || !surfaces[id - 1].handle) return refuse();
+            ios_release_surface(&surfaces[id - 1]);
             if ((bound.draw == id || bound.read == id) && !select_objects(0, 0, 0)) return refuse();
             p_eglDestroySurface(display, surfaces[id - 1].handle);
             surfaces[id - 1] = (struct surface){0};
@@ -1393,10 +1846,11 @@ malformed:
         long long st_ms = (ru_end.ru_stime.tv_sec - buf_stats.ru_start.ru_stime.tv_sec) * 1000LL +
                           (ru_end.ru_stime.tv_usec - buf_stats.ru_start.ru_stime.tv_usec) / 1000LL;
         fprintf(stderr,
-                "ANGLE_STATS: mode=%d allocs=%llu alloc_bytes=%llu reuses=%llu releases=%llu idle_releases=%llu shrink_releases=%llu alloc_us=%llu flip_us=%llu minflt=%ld majflt=%ld utime_ms=%lld stime_ms=%lld\n",
+                "ANGLE_STATS: mode=%d allocs=%llu alloc_bytes=%llu reuses=%llu releases=%llu idle_releases=%llu shrink_releases=%llu alloc_us=%llu flip_us=%llu ios_swaps=%llu ios_bytes_saved=%llu ios_wait_us=%llu ios_made=%llu ios_starved=%llu ios_recycled=%llu ios_reads=%llu minflt=%ld majflt=%ld utime_ms=%lld stime_ms=%lld\n",
                 zephyr_mode, buf_stats.alloc_count, buf_stats.alloc_bytes, buf_stats.reuse_count,
                 buf_stats.release_count, buf_stats.idle_releases, buf_stats.shrink_releases,
                 buf_stats.alloc_ns / 1000ULL, buf_stats.flip_ns / 1000ULL,
+                ios_swaps, ios_bytes_saved, ios_wait_ns / 1000ULL, ios_made, ios_starved, ios_recycled, ios_reads,
                 ru_end.ru_minflt - buf_stats.ru_start.ru_minflt,
                 ru_end.ru_majflt - buf_stats.ru_start.ru_majflt, ut_ms, st_ms);
     }
@@ -1404,6 +1858,8 @@ malformed:
     out_release();
     scratch_release();
     free(bytes);
+    for (int i = 0; i < SURFACES; ++i) ios_release_surface(&surfaces[i]);
+    if (ios_hub_port != MACH_PORT_NULL) { mach_port_deallocate(mach_task_self(), ios_hub_port); ios_hub_port = MACH_PORT_NULL; }
     if (!select_objects(0, 0, 0)) status = status ? status : 6;
     for (int i = 0; i < CONTEXTS; ++i) if (contexts[i].handle) p_eglDestroyContext(display, contexts[i].handle);
     for (int i = 0; i < SURFACES; ++i) if (surfaces[i].handle) p_eglDestroySurface(display, surfaces[i].handle);
@@ -1450,7 +1906,7 @@ int main(int argc, char **argv) {
     if (argc > 1) {
         char request = 0;
         int arg = 2;
-        if (argc > 6 || channel < 3) return 7;
+        if (argc > 7 || channel < 3) return 7;
         if (arg < argc && argv[arg][0] != '-') {
             char real[1024];
             if (!realpath(argv[arg], real) || strcmp(real, argv[arg]) || strpbrk(real, "\"\\")) return 7;
@@ -1470,6 +1926,16 @@ int main(int argc, char **argv) {
                 keep_memset = 1;
             } else if (strcmp(argv[arg], "--stats") == 0 && !emit_stats) {
                 emit_stats = 1;
+            } else if (strcmp(argv[arg], "--iosurface") == 0 && ios_hub_port == MACH_PORT_NULL) {
+                mach_port_array_t ports = NULL;
+                mach_msg_type_number_t count = 0;
+                if (mach_ports_lookup(mach_task_self(), &ports, &count) != KERN_SUCCESS || !ports) return 7;
+                if (count > 2 && ports[2] != MACH_PORT_NULL) ios_hub_port = ports[2];
+                mach_port_t cleared[3] = { count > 0 ? ports[0] : MACH_PORT_NULL,
+                                           count > 1 ? ports[1] : MACH_PORT_NULL, MACH_PORT_NULL };
+                mach_ports_register(mach_task_self(), cleared, 3);
+                vm_deallocate(mach_task_self(), (vm_address_t)ports, count * sizeof(mach_port_t));
+                if (ios_hub_port == MACH_PORT_NULL) return 7;
             } else {
                 return 7;
             }

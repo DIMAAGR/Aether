@@ -19,6 +19,9 @@ pub(in crate::subsystems::android::display) struct Frame {
     pub(in crate::subsystems::android::display) number: i64,
     pub(in crate::subsystems::android::display) crop: [i32; 4],
     pub(in crate::subsystems::android::display) destination: [i32; 4],
+    /// The picture is in GPU memory, and the buffer only names it.
+    pub(in crate::subsystems::android::display) slot:
+        Option<std::sync::Arc<super::super::SharedSlot>>,
 }
 
 pub(super) fn expect(r: &mut Reader<'_>, expected: i32) -> io::Result<()> {
@@ -229,14 +232,23 @@ fn drawing_fields(r: &mut Reader<'_>) -> io::Result<(i32, i32)> {
 
 fn log_damage_if_traced(raw: &[u8]) {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    if !*ENABLED.get_or_init(|| std::env::var_os("AETHER_TRACE_DAMAGE").as_deref() == Some("1".as_ref())) {
+    if !*ENABLED
+        .get_or_init(|| std::env::var_os("AETHER_TRACE_DAMAGE").as_deref() == Some("1".as_ref()))
+    {
         return;
     }
     let mut r = Reader::new(raw);
-    if let (Ok(count), Ok(l), Ok(t), Ok(ri), Ok(b)) = (r.i32(), r.i32(), r.i32(), r.i32(), r.i32()) {
-        eprintln!("surfaceflinger: damage count={count} rect=[{l},{t},{ri},{b}] bytes={}", raw.len());
+    if let (Ok(count), Ok(l), Ok(t), Ok(ri), Ok(b)) = (r.i32(), r.i32(), r.i32(), r.i32(), r.i32())
+    {
+        eprintln!(
+            "surfaceflinger: damage count={count} rect=[{l},{t},{ri},{b}] bytes={}",
+            raw.len()
+        );
     } else {
-        eprintln!("surfaceflinger: damage empty_or_unparsed bytes={}", raw.len());
+        eprintln!(
+            "surfaceflinger: damage empty_or_unparsed bytes={}",
+            raw.len()
+        );
     }
 }
 
@@ -425,6 +437,7 @@ impl Submitted {
             number: self.number,
             crop,
             destination,
+            slot: None,
         }
     }
 }

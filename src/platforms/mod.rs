@@ -9,7 +9,8 @@ pub(crate) use macos::key_wrapping;
 // A seleção do backend de cada capacidade fica nesta fronteira.
 #[cfg(feature = "keystore")]
 pub(crate) use macos::{
-    app_launcher, legacy_digest, runtime, session_control, session_meeting, trace, user_display,
+    app_launcher, iosurface_hub, legacy_digest, runtime, session_control, session_meeting, trace,
+    user_display,
 };
 pub(crate) use macos::{
     confinement, directory_changes, fd_events, idle_sleep, inet, memory, memory_pressure,

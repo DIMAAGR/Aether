@@ -127,6 +127,8 @@ pub(super) struct Queue {
     // The previous buffer went back to its producer when its successor was
     // latched. It stays the displayed frame for statistics and ordering.
     released: bool,
+    /// Its picture is in GPU memory, which no reader has a copy of.
+    previous_shared: bool,
     in_flight: Option<i64>,
     // The window's image in the last composition. An app layer over or under
     // it can change alone, and then the offer brings no frame of this queue.
@@ -399,6 +401,7 @@ impl Queue {
             backpressure: false,
             previous: None,
             released: false,
+            previous_shared: false,
             in_flight: None,
             shown: None,
             composed: false,
@@ -483,7 +486,7 @@ impl Queue {
 
     #[cfg(test)]
     fn enqueue(&mut self, frame: Frame, source: Option<&File>) -> io::Result<Vec<Frame>> {
-        self.enqueue_charged(frame, source, None)
+        self.enqueue_charged(frame, source, None, |_, _| Ok(None))
     }
 
     /// Android 15 r1 `Layer::setBuffer`: a buffer that was never latched is
@@ -530,6 +533,7 @@ impl Queue {
         mut frame: Frame,
         source: Option<&File>,
         mut credit: Credit,
+        resolve: impl FnOnce(&Frame, &File) -> io::Result<Option<Arc<super::SharedSlot>>>,
     ) -> io::Result<Vec<Frame>> {
         self.check(&frame)?;
         let size = [frame.width, frame.height];
@@ -589,6 +593,10 @@ impl Queue {
         } else {
             Arc::new(source.ok_or(io::ErrorKind::PermissionDenied)?.try_clone()?)
         };
+        // Read once, on arrival. The producer can write to its buffer later.
+        if matches!(frame.format, 1 | 2) {
+            frame.slot = resolve(&frame, &file)?;
+        }
         let dropped = self.supersede(&mut frame);
         self.charges.insert(frame.buffer, credit);
         self.frames.push_back((frame, file));
@@ -608,6 +616,16 @@ impl Queue {
         let (frame, _) = self.frames.pop_front().ok_or(io::ErrorKind::InvalidData)?;
         let producer = frame.buffer >> 32;
         timing("receipt", id, ("frame", frame.number), None);
+        // Metal finished this frame, and commands complete in order, so
+        // nothing reads the picture of the one before.
+        if self.previous_shared
+            && let Some((buffer, number)) = self.previous
+            && !self.released
+        {
+            send(self.listener, 2, release_id(buffer, number))?;
+            self.released = true;
+            self.held = None;
+        }
         if let Some(parcel) = stats(id, &frame, self.previous, !self.released, latch, false) {
             send(frame.listener, 1, parcel)?;
         }
@@ -629,6 +647,7 @@ impl Queue {
         self.held = self.charges.remove(&frame.buffer).flatten();
 
         self.previous = Some((frame.buffer, frame.number));
+        self.previous_shared = frame.slot.is_some();
         self.released = false;
         Ok(())
     }
@@ -858,6 +877,45 @@ fn offer(
     endpoint.write_all(&wire.to_le_bytes())
 }
 
+/// The pixels of a frame, wherever they are. A buffer that only names its
+/// picture is never handed on as one.
+pub(super) fn readable(frame: &Frame, file: &Arc<File>) -> io::Result<Arc<File>> {
+    match &frame.slot {
+        Some(slot) => slot.pixels(frame.stride),
+        None => Ok(Arc::clone(file)),
+    }
+}
+
+/// Offers a base image from where it is.
+fn show(endpoint: &mut UnixStream, image: &Image, producer: u32, serial: u32) -> io::Result<()> {
+    #[cfg(all(target_os = "macos", feature = "keystore"))]
+    if let Some(slot) = &image.slot {
+        return offer_iosurface(endpoint, producer, image.size, serial, slot.meta());
+    }
+    offer(endpoint, &image.file, producer, image.size, serial)
+}
+
+#[cfg(all(target_os = "macos", feature = "keystore"))]
+fn offer_iosurface(
+    endpoint: &mut UnixStream,
+    producer: u32,
+    [w, h]: [i32; 2],
+    serial: u32,
+    meta: crate::platforms::iosurface_hub::SlotMeta,
+) -> io::Result<()> {
+    let mut pkt = [0u8; 37];
+    pkt[0] = 5;
+    pkt[1..5].copy_from_slice(&producer.to_le_bytes());
+    let wire = (1i64 << 61) | (i64::from(w) << 48) | (i64::from(h) << 32) | i64::from(serial);
+    pkt[5..13].copy_from_slice(&wire.to_le_bytes());
+    pkt[13..21].copy_from_slice(&meta.token.to_le_bytes());
+    pkt[21..25].copy_from_slice(&meta.slot.to_le_bytes());
+    pkt[25..29].copy_from_slice(&meta.generation.to_le_bytes());
+    pkt[29..33].copy_from_slice(&meta.bytes_per_row.to_le_bytes());
+    pkt[33..37].copy_from_slice(&meta.opaque.to_le_bytes());
+    endpoint.write_all(&pkt)
+}
+
 /// The shape of the video on screen for the window of the Mac, or zeros to
 /// give back its own. It carries no image and has no receipt.
 fn shape(endpoint: &mut UnixStream, producer: u32, [w, h]: [i32; 2]) -> io::Result<()> {
@@ -1065,7 +1123,8 @@ impl SurfaceFlinger<'_> {
                 // Bit 15 of the host width is reserved for 1x on a 2x
                 // desktop session. Never forward that flag as a dimension.
                 let half = display.desktop_extent().is_some_and(|d| d[2] == 2)
-                    && (message as u64 >> 32) == 0x80000008 && message & 0x8000 != 0;
+                    && (message as u64 >> 32) == 0x80000008
+                    && message & 0x8000 != 0;
                 let geometry = if half { message & !0x8000 } else { message };
                 if self.managed.is_some()
                     && let Some((extent, _)) = resize(geometry, producer, full)
@@ -1436,6 +1495,9 @@ impl SurfaceFlinger<'_> {
         let redraw = (children || queue.composed) && self.app_layers.dirty();
         let Some((frame, file)) = queue.frames.front() else {
             if redraw && let Some(image) = queue.shown.clone() {
+                // The window's own frame may have been shown without memory.
+                let image = image.readable()?;
+                queue.shown = Some(image.clone());
                 let latch = now()?;
                 let tree = scene.app_tree(id);
                 let ids: Vec<_> = tree.iter().map(|drawn| drawn.id).collect();
@@ -1491,17 +1553,18 @@ impl SurfaceFlinger<'_> {
             return Err(io::ErrorKind::InvalidData.into());
         }
         let serial = next_serial(self.last_serial, frame.number)?;
-        let image = Image::new(frame, file);
+        let mut image = Image::new(frame, file);
         let mut messages = Vec::new();
         if events.is_some() {
             if children {
+                image = image.readable()?;
                 let tree = scene.app_tree(id);
                 let ids: Vec<_> = tree.iter().map(|drawn| drawn.id).collect();
                 messages = self.app_layers.latch(&ids, now()?);
                 let file = self.app_layers.compose(id, &tree, &image)?;
                 offer(endpoint, &file, producer, size, serial)?;
             } else {
-                offer(endpoint, file, producer, size, serial)?;
+                show(endpoint, &image, producer, serial)?;
             }
             queue.shown = Some(image);
             queue.composed = children;
@@ -1523,7 +1586,7 @@ impl SurfaceFlinger<'_> {
                 self.binder.notify_parcel(listener, code, parcel)?;
             }
         } else {
-            unix_rights::send_marked_file(endpoint.as_fd(), file)?;
+            unix_rights::send_marked_file(endpoint.as_fd(), readable(frame, file)?.as_ref())?;
             endpoint.write_all(&producer.to_le_bytes())?;
         }
         self.offered = Some(id);
@@ -1541,6 +1604,9 @@ impl SurfaceFlinger<'_> {
         if queue.in_flight.is_some()
             && let Some((buffer, number)) = queue.previous
             && !queue.released
+            // The window still draws from a picture in GPU memory until it
+            // confirms the next one. That receipt returns it.
+            && !queue.previous_shared
         {
             self.binder
                 .notify_parcel(queue.listener, 2, release_id(buffer, number))?;
@@ -1890,6 +1956,7 @@ mod tests {
             number,
             crop: [0; 4],
             destination: [0, 0, 1200, 2667],
+            slot: None,
         }
     }
 

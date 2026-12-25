@@ -206,7 +206,7 @@ impl Panel {
                         eprintln!("surfaceflinger: rejected overlay {f:?}");
                         return Err(io::ErrorKind::InvalidData.into());
                     }
-                    unix_rights::send_marked_file(endpoint.as_fd(), file)?;
+                    unix_rights::send_marked_file(endpoint.as_fd(), readable(f, file)?.as_ref())?;
                     let latch = now()?;
                     q.in_flight = Some(latch);
                     if let Some(parcel) = stats(id, f, q.previous, true, latch, true) {
@@ -377,10 +377,11 @@ impl Panel {
                 eprintln!("surfaceflinger: rejected panel {f:?}");
                 return Err(io::ErrorKind::InvalidData.into());
             }
+            let file = readable(f, file)?;
             if let Some(base) = base_file {
-                unix_rights::send_modal_files(endpoint.as_fd(), file, &base)?;
+                unix_rights::send_modal_files(endpoint.as_fd(), &file, &base)?;
             } else {
-                unix_rights::send_marked_file(endpoint.as_fd(), file)?;
+                unix_rights::send_marked_file(endpoint.as_fd(), &file)?;
             }
             dims = [w, h];
             let latch = now()?;
@@ -461,7 +462,11 @@ impl Queue {
                 .get(&buffer)
                 .filter(|c| c.size == self.displayed)
                 .ok_or(io::ErrorKind::NotFound)?;
-            Some(Arc::clone(&entry.file))
+            let shown = (self.shown.as_ref()).filter(|image| image.buffer == buffer);
+            Some(match shown {
+                Some(image) if image.slot.is_some() => image.clone().readable()?.file,
+                _ => Arc::clone(&entry.file),
+            })
         } else {
             None
         };
@@ -627,6 +632,7 @@ fn retired_modal_and_queued_buffers_drain_before_the_next_base() {
                     rgba(6),
                     Some(&file),
                     Some(Arc::new(file.try_clone().unwrap())),
+                    |_, _| Ok(None),
                 )
                 .unwrap();
             popup.in_flight = Some(12);

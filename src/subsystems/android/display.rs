@@ -75,7 +75,11 @@ impl DisplayConfiguration {
         // Choose once, never during a drag. Keep dp per point unchanged
         // when a full Retina drawable would exceed one GL transfer.
         let points = points.unwrap_or([1920, 1280]);
-        let scale = if points.iter().all(|&axis| axis <= 2048) { 2 } else { 1 };
+        let scale = if points.iter().all(|&axis| axis <= 2048) {
+            2
+        } else {
+            1
+        };
         let [width, height] = points.map(|p| p.min(4096) * scale);
         if width < 240 || height < 240 {
             return Err(io::ErrorKind::InvalidInput.into());
@@ -92,7 +96,8 @@ impl DisplayConfiguration {
     }
 
     pub(crate) fn desktop_extent(self) -> Option<[u32; 3]> {
-        self.initial_task.map(|_| [self.width, self.height, self.desktop_scale])
+        self.initial_task
+            .map(|_| [self.width, self.height, self.desktop_scale])
     }
 
     pub(super) fn density_dpi(self) -> u32 {
@@ -126,12 +131,29 @@ pub(crate) struct WindowPublication {
     pub(crate) registered: std::sync::mpsc::SyncSender<()>,
 }
 
+#[cfg(all(target_os = "macos", feature = "keystore"))]
+pub(crate) use crate::platforms::iosurface_hub::Slot as SharedSlot;
+
+/// Without the host window nothing registers a picture in GPU memory.
+#[cfg(not(all(target_os = "macos", feature = "keystore")))]
+#[derive(Debug)]
+pub(crate) enum SharedSlot {}
+
+#[cfg(not(all(target_os = "macos", feature = "keystore")))]
+impl SharedSlot {
+    pub(crate) fn pixels(&self, _stride: i32) -> io::Result<Arc<File>> {
+        match *self {}
+    }
+}
+
 /// Unique, non-cloneable grant. Moving it into the authenticated endpoint
 /// binds its lifetime to that channel, including an incomplete handshake.
 pub struct PrivateDisplay {
     // Moved once into the compositor after broker authorization.
     pub(crate) windows: Option<Box<WindowPublication>>,
     pub(crate) preview: Option<(UnixStream, Option<UnixStream>)>,
+    #[cfg(all(target_os = "macos", feature = "keystore"))]
+    pub(crate) iosurface: Option<Arc<crate::platforms::iosurface_hub::IosurfaceHub>>,
     identity: [u8; 16],
     configuration: DisplayConfiguration,
     disconnection: Arc<File>,
@@ -150,6 +172,8 @@ impl PrivateDisplay {
             identity,
             configuration,
             preview: None,
+            #[cfg(all(target_os = "macos", feature = "keystore"))]
+            iosurface: None,
             windows: None,
             disconnection: Arc::new(reader.into()),
             lifetime: Arc::new(Mutex::new(DisplayState {
@@ -206,6 +230,15 @@ impl PrivateDisplay {
         Ok(self)
     }
 
+    #[cfg(all(target_os = "macos", feature = "keystore"))]
+    pub(crate) fn with_iosurface_hub(
+        mut self,
+        hub: Arc<crate::platforms::iosurface_hub::IosurfaceHub>,
+    ) -> Self {
+        self.iosurface = Some(hub);
+        self
+    }
+
     /// Retain host control after binding this grant to its worker. The handle
     /// cannot extend the worker lifetime, create a replacement or grant access.
     pub fn revocation(&self) -> DisplayRevocation {
@@ -218,6 +251,8 @@ impl PrivateDisplay {
             disconnection: Arc::downgrade(&self.disconnection),
             vsync_connections: Arc::downgrade(&self.vsync_connections),
             lifetime: Arc::downgrade(&self.lifetime),
+            #[cfg(all(target_os = "macos", feature = "keystore"))]
+            iosurface: self.iosurface.clone(),
         }
     }
 
@@ -322,6 +357,8 @@ pub(crate) struct DisplayView {
     vsync_connections: Weak<AtomicUsize>,
     configuration: DisplayConfiguration,
     lifetime: Weak<DisplayLifetime>,
+    #[cfg(all(target_os = "macos", feature = "keystore"))]
+    pub(crate) iosurface: Option<Arc<crate::platforms::iosurface_hub::IosurfaceHub>>,
 }
 
 impl DisplayView {

@@ -30,6 +30,8 @@ pub(super) struct Image {
     pub(super) format: i32,
     pub(super) buffer: u64,
     pub(super) number: i64,
+    /// The picture, when the file only names it.
+    pub(super) slot: Option<Arc<super::SharedSlot>>,
 }
 
 impl Image {
@@ -41,7 +43,16 @@ impl Image {
             format: frame.format,
             buffer: frame.buffer,
             number: frame.number,
+            slot: frame.slot.clone(),
         }
+    }
+
+    /// The same image with its pixels in memory, as composition reads them.
+    pub(super) fn readable(mut self) -> io::Result<Self> {
+        if let Some(slot) = self.slot.take() {
+            self.file = slot.pixels(self.stride)?;
+        }
+        Ok(self)
     }
 
     /// The same picture in RGBX 8888. An RGB 565 buffer is widened for every
@@ -416,6 +427,7 @@ impl AppLayers {
         frame: Frame,
         reader: Option<&File>,
         credit: Credit,
+        resolve: impl FnOnce(&Frame, &File) -> io::Result<Option<Arc<super::SharedSlot>>>,
     ) -> io::Result<Option<u32>> {
         let layer = self.layer(id, kind);
         let (image, credit) = match reader {
@@ -446,7 +458,14 @@ impl AppLayers {
         layer.producer = Some((frame.generation, frame.producer_id));
         let first = layer.listener.replace(frame.listener).is_none();
         let listener = frame.listener;
-        layer.queued.push_back((frame, image.widened()?, credit));
+        // The cache keeps the buffer, whose next frame may be anywhere.
+        let mut image = image;
+        if matches!(frame.format, 1 | 2) {
+            image.slot = resolve(&frame, &image.file)?;
+        }
+        layer
+            .queued
+            .push_back((frame, image.readable()?.widened()?, credit));
         self.dirty = true;
         Ok(first.then_some(listener))
     }
@@ -788,6 +807,7 @@ mod tests {
             format,
             buffer: number as u64,
             number,
+            slot: None,
         };
         (image, reader)
     }
@@ -807,6 +827,7 @@ mod tests {
             number: image.number,
             crop: [0, 0, -1, -1],
             destination: [0, 0, -1, -1],
+            slot: None,
         }
     }
 
@@ -824,7 +845,7 @@ mod tests {
         let frame = frame(image);
         layers.check(id(node), KIND, &frame).unwrap();
         layers
-            .enqueue(id(node), KIND, frame, Some(reader), None)
+            .enqueue(id(node), KIND, frame, Some(reader), None, |_, _| Ok(None))
             .unwrap();
         layers.latch(&[id(node)], 1);
     }
@@ -952,7 +973,7 @@ mod tests {
                 let frame = frame(&image);
                 layers.check(id(5), KIND, &frame).unwrap();
                 layers
-                    .enqueue(id(5), KIND, frame, Some(&reader), None)
+                    .enqueue(id(5), KIND, frame, Some(&reader), None, |_, _| Ok(None))
                     .unwrap();
             }
             assert_eq!(layers.waiting().collect::<Vec<_>>(), [id(5)]);
@@ -993,6 +1014,7 @@ mod tests {
             format: RGB_565,
             buffer: 1,
             number: 1,
+            slot: None,
         };
         let wide = image.widened().unwrap();
         assert_eq!((wide.format, wide.stride, wide.size), (2, 8, size));
@@ -1024,7 +1046,7 @@ mod tests {
         // Only the listener of the layer empties its cache.
         assert!(!layers.evict(8, 5) && layers.cached(id(5), 5).is_some());
         assert!(layers.evict(5, 5) && layers.cached(id(5), 5).is_none());
-        let unknown = layers.enqueue(id(5), KIND, frame(&next), None, None);
+        let unknown = layers.enqueue(id(5), KIND, frame(&next), None, None, |_, _| Ok(None));
         assert!(unknown.is_err());
         assert_eq!(layers.remove(id(5)), Some(5));
         assert_eq!(layers.finish().len(), 1);

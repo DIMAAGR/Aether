@@ -5,7 +5,10 @@ use crate::platforms::session_control::{Request, SessionControl};
 #[cfg(feature = "counter-audit")]
 use std::os::unix::fs::DirBuilderExt;
 use std::{
-    os::{fd::AsFd, unix::net::UnixDatagram},
+    os::{
+        fd::{AsFd, AsRawFd, BorrowedFd},
+        unix::net::UnixDatagram,
+    },
     time::Instant,
 };
 
@@ -19,13 +22,14 @@ fn title(app: AdmittedApp) -> String {
     }
 }
 
+/// The window process. The caller hands over the two descriptors it names.
 fn command(
-    frames: UnixStream,
-    actions: UnixDatagram,
+    frames: BorrowedFd<'_>,
+    actions: BorrowedFd<'_>,
     pid: u32,
     app: AdmittedApp,
     hold: Window<'_>,
-    orders: File,
+    desktop: Option<[u32; 3]>,
     #[cfg(feature = "counter-audit")] evidence: Option<&Path>,
 ) -> io::Result<Command> {
     #[cfg(feature = "counter-audit")]
@@ -59,9 +63,7 @@ fn command(
         return Err(io::ErrorKind::InvalidData.into());
     }
     let mut cmd = crate::platforms::process::sealed(binary);
-    cmd.env_clear()
-        .stdin(orders)
-        .env("AETHER_DOCK_CONTROL", "1");
+    cmd.env_clear().env("AETHER_DOCK_CONTROL", "1");
     // A Finder launcher already owns the Dock entry. This hint carries
     // no authority and is never forwarded to the Android worker.
     let launcher = crate::core::app::activity::visual::launcher_name(app);
@@ -77,9 +79,10 @@ fn command(
             cmd.env("AETHER_PRESENTER_ICON", icon);
         }
     }
-    process::inherit_adapter_endpoint(&mut cmd, frames);
-    let actions_fd = process::inherit_private_fd(&mut cmd, actions.into());
-    cmd.env("AETHER_WINDOW_ACTIONS_FD", actions_fd.to_string());
+    cmd.env("AETHER_WINDOW_ACTIONS_FD", actions.as_raw_fd().to_string());
+    if let Some([width, height, scale]) = desktop {
+        cmd.env("AETHER_DESKTOP_WINDOW", format!("{width}x{height}x{scale}"));
+    }
     #[cfg(feature = "counter-audit")]
     for name in [
         "AETHER_AUDIT_LANGUAGE",
@@ -93,7 +96,8 @@ fn command(
             cmd.env(name, value);
         }
     }
-    cmd.arg(pid.to_string())
+    cmd.arg(frames.as_raw_fd().to_string())
+        .arg(pid.to_string())
         .arg(title(app))
         .arg(hold.argument());
     #[cfg(feature = "counter-audit")]
@@ -275,8 +279,57 @@ fn launcher_requests_are_whole_and_known() -> io::Result<()> {
     Ok(())
 }
 
+enum ViewProc {
+    Std(Running),
+    Posix(crate::platforms::iosurface_hub::SpawnedProc),
+}
+
+impl ViewProc {
+    fn try_wait(&mut self) -> io::Result<Option<std::process::ExitStatus>> {
+        match self {
+            Self::Std(r) => r.0.try_wait(),
+            Self::Posix(p) => p.try_wait(),
+        }
+    }
+    fn wait_success(self, name: &str, timeout: Duration) -> io::Result<()> {
+        match self {
+            Self::Std(r) => r.wait_success(name, timeout),
+            Self::Posix(p) => p.wait_success(name, timeout),
+        }
+    }
+}
+
+fn watch_view_pid(queue: &fd_events::ReadQueue, pid: u32) -> io::Result<()> {
+    use std::os::fd::AsRawFd;
+    let change = libc::kevent {
+        ident: pid as _,
+        filter: libc::EVFILT_PROC,
+        flags: libc::EV_ADD | libc::EV_ONESHOT,
+        fflags: libc::NOTE_EXIT,
+        data: 0,
+        udata: std::ptr::null_mut(),
+    };
+    let rc = unsafe {
+        libc::kevent(
+            queue.as_fd().as_raw_fd(),
+            &change,
+            1,
+            std::ptr::null_mut(),
+            0,
+            std::ptr::null(),
+        )
+    };
+    if rc < 0 {
+        let err = io::Error::last_os_error();
+        if err.raw_os_error() != Some(libc::ESRCH) {
+            return Err(err);
+        }
+    }
+    Ok(())
+}
+
 fn observe(
-    view: &mut Running,
+    view: &mut ViewProc,
     mut events: UnixStream,
     pid: u32,
     mut worker: File,
@@ -299,11 +352,30 @@ fn observe(
     // installation: 8 seconds, and over 20 on a busy Mac. The window gives up
     // first, at 60.
     let startup = Duration::from_secs(65);
-    if process::watch_child(&queue, &mut view.0, start, startup)?.is_some() {
-        return Err(io::Error::new(
-            io::ErrorKind::NotConnected,
-            "a janela encerrou antes de receber o app",
-        ));
+    match view {
+        ViewProc::Std(r) => {
+            if process::watch_child(&queue, &mut r.0, start, startup)?.is_some() {
+                return Err(io::Error::new(
+                    io::ErrorKind::NotConnected,
+                    "a janela encerrou antes de receber o app",
+                ));
+            }
+        }
+        ViewProc::Posix(p) => {
+            if p.try_wait()?.is_some() {
+                return Err(io::Error::new(
+                    io::ErrorKind::NotConnected,
+                    "a janela encerrou antes de receber o app",
+                ));
+            }
+            watch_view_pid(&queue, p.id())?;
+            if p.try_wait()?.is_some() {
+                return Err(io::Error::new(
+                    io::ErrorKind::NotConnected,
+                    "a janela encerrou antes de receber o app",
+                ));
+            }
+        }
     }
     let mut deadline = Some(start + startup);
     let mut packet = [0; 13];
@@ -361,7 +433,7 @@ fn observe(
         }
         if disconnected {
             // Name what left first: the window, or the channel it writes to.
-            let cause = match view.0.try_wait()? {
+            let cause = match view.try_wait()? {
                 Some(status) => format!("a janela encerrou com {status}"),
                 None => "o canal da janela foi fechado".into(),
             };
@@ -436,30 +508,55 @@ pub(in super::super::super) fn show(
     let (mut orders, window_orders) = Orders::new(control, pipe, notices, launcher)?;
     let (frames, endpoint) = UnixStream::pair()?;
     let (events, control) = UnixStream::pair()?;
+    let iosurface = (crate::core::app::graphics::configured_engine()
+        == crate::core::contracts::graphics::GraphicsEngine::Zephyr)
+        .then(crate::platforms::iosurface_hub::IosurfaceHub::new)
+        .transpose()?
+        .map(std::sync::Arc::new);
+    let ios_port = iosurface.as_ref().map(|hub| hub.send_port());
     let result = std::thread::scope(|scope| {
         let mut presenter = None;
         let result = run(
             launch,
             session,
             Some((endpoint, Some(control))),
+            iosurface.clone(),
             |pid, mut finish, worker| {
                 let guest = diagnostics::GuestLog::open(logs)?;
                 let orders = &mut orders;
                 presenter = Some(scope.spawn(move || -> io::Result<FinishRequest> {
                     let mut cmd = command(
-                        frames,
-                        window_actions,
+                        frames.as_fd(),
+                        window_actions.as_fd(),
                         pid,
                         app,
                         hold,
-                        window_orders,
+                        desktop,
                         #[cfg(feature = "counter-audit")]
                         evidence,
                     )?;
-                    if let Some([width, height, scale]) = desktop {
-                        cmd.env("AETHER_DESKTOP_WINDOW", format!("{width}x{height}x{scale}"));
-                    }
-                    let mut view = app_worker::start_service(cmd, logs, "preview")?;
+                    let mut view = match ios_port {
+                        // Only posix_spawn carries the port of the shared pictures.
+                        Some(port) => {
+                            cmd.env("AETHER_IOSURFACE", "1");
+                            let output = log(logs, "preview.stdout")?;
+                            let errors = log(logs, "preview.stderr")?;
+                            ViewProc::Posix(
+                                crate::platforms::iosurface_hub::spawn_sealed_with_port(
+                                    &cmd,
+                                    [&window_orders, &output, &errors].map(|file| file.as_raw_fd()),
+                                    &[frames.as_raw_fd(), window_actions.as_raw_fd()],
+                                    port,
+                                )?,
+                            )
+                        }
+                        None => {
+                            cmd.stdin(window_orders);
+                            process::inherit_private_fd(&mut cmd, frames.into());
+                            process::inherit_private_fd(&mut cmd, window_actions.into());
+                            ViewProc::Std(app_worker::start_service(cmd, logs, "preview")?)
+                        }
+                    };
                     observe(
                         &mut view,
                         events,
@@ -522,7 +619,7 @@ pub(in super::super::super) fn attend(
     let (stop, stopped) = UnixStream::pair()?;
     let result = std::thread::scope(|scope| {
         let mut watcher = None;
-        let result = run(launch, session, None, |pid, finish, _| {
+        let result = run(launch, session, None, None, |pid, finish, _| {
             let guest = diagnostics::GuestLog::open(logs)?;
             watcher = Some(scope.spawn(move || watch(control, guest, pid, finish, &stopped)));
             Ok(())
@@ -746,11 +843,11 @@ mod tests {
     #[test]
     fn disconnect_preserves_a_complete_guest_failure_only() -> io::Result<()> {
         for complete in [true, false] {
-            let mut child = Running(
+            let mut child = ViewProc::Std(Running(
                 crate::platforms::process::sealed("/bin/sleep")
                     .arg("30")
                     .spawn()?,
-            );
+            ));
             let (tx, rx) = UnixStream::pair()?;
             let [_read, write] = fd_events::pipe(false).map_err(io::Error::from)?;
             let (_scratch, _host, mut log, guest) = guest_log()?;
@@ -783,11 +880,11 @@ mod tests {
 
     #[test]
     fn an_uncaught_exception_ends_the_session_before_the_first_frame() -> io::Result<()> {
-        let mut child = Running(
+        let mut child = ViewProc::Std(Running(
             crate::platforms::process::sealed("/bin/sleep")
                 .arg("30")
                 .spawn()?,
-        );
+        ));
         let (_tx, rx) = UnixStream::pair()?;
         let [_read, write] = fd_events::pipe(false).map_err(io::Error::from)?;
         let (_scratch, _host, mut log, guest) = guest_log()?;
@@ -814,11 +911,11 @@ mod tests {
 
     #[test]
     fn control_transfers_only_presentation_and_resize_to_stdin() -> io::Result<()> {
-        let mut child = Running(
+        let mut child = ViewProc::Std(Running(
             crate::platforms::process::sealed("/bin/sleep")
                 .arg("30")
                 .spawn()?,
-        );
+        ));
         let (mut tx, rx) = UnixStream::pair()?;
         let [read, write] = fd_events::pipe(false).map_err(io::Error::from)?;
         let presented = packet(7, 41, 0, 0);
