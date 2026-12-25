@@ -251,6 +251,16 @@ impl Window {
         self.dialog.is_some_and(|dialog| dialog.overlay.is_some())
     }
 
+    fn is_subwindow_overlay(&self) -> bool {
+        self.dialog_params.as_deref().is_some_and(dialog::is_overlay)
+    }
+
+    fn is_inert_app(&self) -> bool {
+        self.dialog_params
+            .as_deref()
+            .is_some_and(dialog::is_inert_app)
+    }
+
     fn dialog_parent_frame(&self) -> Option<Rect> {
         let layout = self.layout?;
         (self.shown
@@ -1517,7 +1527,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
         let parent_frame = window
             .dialog
             .map(|dialog| {
-                if window.is_overlay() {
+                if window.is_subwindow_overlay() {
                     return self
                         .windows
                         .iter()
@@ -1555,15 +1565,18 @@ impl<'a, A: App> WindowSessions<'a, A> {
         let nested = self.menu_owner(&self.windows[index]).is_some();
         let window = &mut self.windows[index];
         let overlay = window.is_overlay();
+        let subwindow_overlay = window.is_subwindow_overlay();
+        let inert_app = window.is_inert_app();
         let stopped = window.background.is_some();
         let covered_dialog = stopped && window.dialog.is_some();
         if stopped && !matches!(visibility, VISIBLE | 4 | 8) {
             return Err(refused(EX_ILLEGAL_STATE, "inactive Activity layout"));
         }
-        let attached = overlay || window.is_popup();
+        let attached = subwindow_overlay || window.is_popup();
         // r1 PopupWindow.dismiss gives up focus and touch while the window
         // fades. It stays the modal, inert, until the app removes it.
         let leaving = !overlay
+            && !inert_app
             && window.dialog_params.is_some()
             && params.as_ref().is_some_and(dialog::is_leaving);
         if leaving && let Some(attrs) = &mut params {
@@ -1592,7 +1605,8 @@ impl<'a, A: App> WindowSessions<'a, A> {
                     || attrs.kind != initial.kind
                     || attrs.token != initial.token
                     || attrs.package_name != initial.package_name
-                    || dialog::is_overlay(attrs) != overlay
+                    || dialog::is_overlay(attrs) != subwindow_overlay
+                    || dialog::is_inert_app(attrs) != inert_app
                     || attrs.format != initial.format
                 {
                     return Err(refused(
@@ -1682,7 +1696,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
                         .as_ref()
                         .or(window.dialog_params.as_deref())
                         .ok_or_else(|| refused(EX_ILLEGAL_STATE, "missing dialog parameters"))?;
-                    let geometry = if let (true, Some(parent)) = (overlay, parent_frame) {
+                    let geometry = if let (true, Some(parent)) = (subwindow_overlay, parent_frame) {
                         dialog::overlay_geometry(
                             attrs,
                             screen,

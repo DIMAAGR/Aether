@@ -140,9 +140,13 @@ mod tests {
         let meeting = Meeting::open(&directory)?;
         let left = place(&directory)?;
         let dead = std::mem::ManuallyDrop::new(meeting);
-        // SAFETY: closes the only descriptor of a listener that is not used
-        // or dropped again.
-        unsafe { libc::close(dead.listener.as_raw_fd()) };
+        // SAFETY: shuts down and closes the only descriptor of a listener that
+        // is not used or dropped again. Shutdown prevents a sibling thread's
+        // transient fork() from keeping the listening socket accepting.
+        unsafe {
+            libc::shutdown(dead.listener.as_raw_fd(), libc::SHUT_RDWR);
+            libc::close(dead.listener.as_raw_fd());
+        }
         assert!(left.exists() && connect(&directory)?.is_none());
         let meeting = Meeting::open(&directory)?;
         drop(stop);

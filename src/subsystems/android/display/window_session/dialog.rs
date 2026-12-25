@@ -43,6 +43,12 @@ pub(super) fn is_leaving(attrs: &LayoutParams) -> bool {
     attrs.flags & INERT == INERT
 }
 
+/// An application-owned window that takes neither focus nor touch, such as a
+/// custom in-app toast (`TYPE_APPLICATION` with `FLAG_NOT_FOCUSABLE | FLAG_NOT_TOUCHABLE`).
+pub(super) fn is_inert_app(attrs: &LayoutParams) -> bool {
+    attrs.kind == TYPE_APPLICATION && is_leaving(attrs)
+}
+
 #[derive(Debug, PartialEq)]
 pub(super) struct Geometry {
     pub frame: Rect,
@@ -336,6 +342,7 @@ pub(super) fn geometry(
     let anchored = attrs.kind == TYPE_APPLICATION_SUB_PANEL;
     let base_gravity = attrs.gravity & !(RELATIVE | DISPLAY_CLIP_HORIZONTAL | DISPLAY_CLIP_VERTICAL);
     let placement = match attrs.kind {
+        TYPE_APPLICATION if is_inert_app(attrs) => attrs.flags & FLAG_LAYOUT_NO_LIMITS == 0,
         TYPE_APPLICATION | TYPE_APPLICATION_ATTACHED_DIALOG => {
             attrs.gravity == CENTER && attrs.flags & FLAG_LAYOUT_NO_LIMITS == 0
         }
@@ -391,6 +398,30 @@ pub(super) fn geometry(
             no_limits,
         )?;
         (l, r, t, b)
+    } else if is_inert_app(attrs) {
+        let h_bits = attrs.gravity & 0x07;
+        let v_bits = (attrs.gravity >> 4) & 0x07;
+        let (l, r) = gravity_axis(
+            h_bits,
+            width,
+            attrs.width,
+            measured.map(|m| m[0]),
+            attrs.x,
+            attrs.horizontal_margin,
+            factor,
+            false,
+        )?;
+        let (t, b) = gravity_axis(
+            v_bits,
+            height,
+            attrs.height,
+            measured.map(|m| m[1]),
+            attrs.y,
+            attrs.vertical_margin,
+            factor,
+            false,
+        )?;
+        (l, r, t, b)
     } else {
         let (l, r) = axis(
             width,
@@ -436,13 +467,15 @@ pub(super) fn geometry(
             .checked_add(pad.top)?
             .checked_add(pad.bottom)?,
     ];
+    let overlay =
+        is_inert_app(attrs).then_some([frame.right - frame.left, frame.bottom - frame.top]);
     Some(Geometry {
         frame,
         client_frame,
         surface_origin: [left - origin.left, top - origin.top],
         buffer_size,
         dim,
-        overlay: None,
+        overlay,
     })
 }
 
@@ -652,6 +685,7 @@ pub(super) fn supported(attrs: &LayoutParams) -> bool {
     const OVERLAY_FLAGS: i32 = POPUP_FLAGS | FLAG_NOT_FOCUSABLE | 0x20 | 0x10;
     let allowed = match attrs.kind {
         _ if is_overlay(attrs) => attrs.flags & !OVERLAY_FLAGS == 0,
+        TYPE_APPLICATION if is_inert_app(attrs) => attrs.flags & (UNSUPPORTED & !INERT) == 0,
         TYPE_APPLICATION | TYPE_APPLICATION_ATTACHED_DIALOG => attrs.flags & UNSUPPORTED == 0,
         TYPE_APPLICATION_SUB_PANEL => attrs.flags & !POPUP_FLAGS == 0,
         _ => false,

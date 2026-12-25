@@ -2668,3 +2668,56 @@ fn fullscreen_landscape_overflow_menu_clips_and_returns_cleanly() {
     assert_eq!(exception(&b.call(REMOVE, &modal_request("80"))), 0);
     assert!(b.windows.permits_input(&b.windows.scene().windows[0]));
 }
+
+#[test]
+fn inert_application_toast_window_places_with_gravity_without_stealing_focus() {
+    let mut attrs = centered_dialog();
+    attrs.kind = dialog::TYPE_APPLICATION;
+    attrs.width = -2;
+    attrs.height = -2;
+    attrs.gravity = 0x50; // Gravity.BOTTOM
+    attrs.flags = 0x0100_0098; // HARDWARE_ACCELERATED | KEEP_SCREEN_ON | NOT_TOUCHABLE | NOT_FOCUSABLE
+    attrs.format = super::TRANSLUCENT;
+    attrs.dim_amount = 1.;
+    attrs.surface_insets = Rect {
+        left: 60,
+        top: 60,
+        right: 60,
+        bottom: 60,
+    };
+
+    assert!(dialog::is_inert_app(&attrs));
+    assert!(!dialog::is_overlay(&attrs));
+    assert!(dialog::supported(&attrs));
+
+    let parent = whole([600, 1334]);
+    let preliminary = dialog::geometry(&attrs, display(), 1., Some(parent), None).unwrap();
+    assert_eq!(preliminary.dim, 0.);
+    assert_eq!(preliminary.overlay, Some([600, 1334]));
+
+    let measured = dialog::geometry(&attrs, display(), 1., Some(parent), Some([300, 80])).unwrap();
+    assert_eq!(
+        measured.frame,
+        Rect {
+            left: 150,
+            top: 1254,
+            right: 450,
+            bottom: 1334,
+        }
+    );
+    assert_eq!(measured.buffer_size, [420, 200]);
+    assert_eq!(measured.surface_origin, [90, 1194]);
+    assert_eq!(measured.overlay, Some([300, 80]));
+    assert_eq!(measured.dim, 0.);
+
+    // Negative controls: security, blur, and non-inert off-center TYPE_APPLICATION stay refused.
+    for forbidden in [0x2000, 0x4, 0x20, 0x40000] {
+        let mut bad = attrs.clone();
+        bad.flags |= forbidden;
+        assert!(!dialog::supported(&bad));
+    }
+    let mut focusable = attrs;
+    focusable.flags &= !0x10; // drop FLAG_NOT_TOUCHABLE -> no longer inert
+    assert!(!dialog::is_inert_app(&focusable));
+    assert!(dialog::geometry(&focusable, display(), 1., Some(parent), Some([300, 80])).is_none());
+}

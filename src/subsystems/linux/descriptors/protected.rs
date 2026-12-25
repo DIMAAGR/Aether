@@ -1,7 +1,7 @@
 //! Session-private working views of committed verity objects. Staging handles
 //! live only in the admitted worker. The durable authority has separate handles.
 use super::private_directory::SYSTEM;
-use super::{Content, Descriptors, FileResource, O_PATH};
+use super::{Content, Descriptors, FileResource, O_DIRECTORY, O_PATH};
 use crate::subsystems::linux::verity::{IntegrityEnvironment, SealedObject};
 use std::{
     collections::BTreeSet,
@@ -328,7 +328,11 @@ impl Descriptors {
                 if self.is_stream(fd)
                     || resource.in_volume()
                     || resource.transferable
-                    || resource.private_regular() && self.record_path(&original.name) =>
+                    || resource.private_regular() && self.record_path(&original.name)
+                    || (resource.private_mode.is_none()
+                        && resource.sealed.is_none()
+                        && original.status_flags & (3 | O_PATH | O_DIRECTORY) == 0
+                        && resource.file.metadata().is_ok_and(|m| m.is_file())) =>
             {
                 Content::File(resource.clone())
             }
@@ -781,5 +785,53 @@ mod tests {
         assert_eq!(authority.read(backup).unwrap(), b"catalog");
         authority.change_name(backup, None).unwrap();
         assert!(authority.read(backup).is_err());
+    }
+
+    #[test]
+    fn dup_allows_readonly_regular_export_only() {
+        let root = std::env::temp_dir().join(format!(
+            "aether-dup-export-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&root).unwrap();
+        let apk = root.join("base.apk");
+        fs::write(&apk, b"PK\x03\x04test").unwrap();
+        let mut table = Descriptors::new();
+        let make = |file: File, private_mode: Option<u32>, status_flags: u32| {
+            super::super::Descriptor {
+                content: Content::File(FileResource {
+                    file: Arc::new(file),
+                    owner: Some((1000, 1000)),
+                    system_mode: Some(0o100644),
+                    private_mode,
+                    transferable: false,
+                    sealed: None,
+                    volume: None,
+                    observed_inode: None,
+                }),
+                name: b"/data/app/~~test/base.apk".to_vec(),
+                offset: 0,
+                cloexec: true,
+                status_flags,
+            }
+        };
+        table.opened.insert(10, make(File::open(&apk).unwrap(), None, 0));
+        table.opened.insert(11, make(File::open(&apk).unwrap(), None, 2)); // O_RDWR
+        table.opened.insert(12, make(File::open(&apk).unwrap(), None, O_PATH));
+        table.opened.insert(13, make(File::open(&root).unwrap(), None, 0)); // directory
+        table
+            .opened
+            .insert(14, make(File::open(&apk).unwrap(), Some(0o100600), 0)); // private outside record
+
+        let dup = table.dup_record(10, 20, true).unwrap();
+        assert_eq!(dup, 20);
+        for refused_fd in [11, 12, 13, 14] {
+            assert!(table.dup_record(refused_fd, 30, true).is_err(), "fd={refused_fd}");
+        }
+        fs::remove_dir_all(root).unwrap();
     }
 }

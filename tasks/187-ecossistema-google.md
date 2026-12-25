@@ -4,6 +4,17 @@
 
 **Relacionadas** · [AET-182](182-configuracoes-android.md), [ADR 092](../docs/decisions/decisoes.md), [quadro](README.md).
 
+## Prova ao vivo do `DynamiteModule` com opt-in ADR 104 em lab isolado (0.23.13+171)
+
+**25/12/2026 · `run-20261225-135539.lmu9dGCa` · `activity-a4ea3e741a7ba83b34c69234fec62abb` · `HOME` descartável (`target/launchers.noindex/lab-microg-171`, removido; pessoal confirmado em `desativado (padrão)`).**
+
+- Com `com.google.android.gms` (`252432038`), `com.android.vending` (`85222538`), `GsfProxy.apk` e `com.uptodown` (`7.50`, `MANAGE_EXTERNAL_STORAGE` permitido só no lab) e ADR 104 ativado exclusivamente no lab:
+  - `IDynamiteLoader` carregou de `com.google.android.gms/base.apk` (`IDynamite loader version = 2`), resolvendo `measurement.dynamite:186` e `providerinstaller.dynamite:1`.
+  - `GmsDynamiteLoaderImpl: createModuleContext for com.google.android.gms.providerinstaller.dynamite at version 1`.
+  - `DynamiteContextFactory: Created and cached a new DynamiteContext` e `ClassLoader: 33052283` para `com.google.android.gms.providerinstaller.dynamite-com.uptodown`.
+  - `first_frame_ms=185.21 ms`, `147` quadros Metal, `rc=0`, zero `Failed to open APK`, zero `failed to add asset path`, zero `Invalid GmsCore APK`, zero `neighbors:`, zero `unknown node=`, zero `FATAL`/`SIGABRT`.
+- Observações residuais registradas: `GoogleApiManager: gi4 ... SERVICE_VERSION_UPDATE_REQUIRED` (versão do microG vs expectativa do cliente), `ur4 ... requires feature (get_storage_info_api, 1)`, `Failed to find provider info for com.google.android.gms.chimera` (esperado sem Chimera), `ServerSocket.bind ENOTSUP` (sem listen). `node=4294967306` foi identificado como `NOTIFICATION_NODE` (`INotificationManager` `143/144/145`, fora do `package`).
+
 ## Emenda ao ADR 104, Binder entre apps, QGK, Self-Check visual e auditoria 4/16 KiB (0.22.15+154)
 
 **24/12/2026 · 0.22.15+154 · macOS 27.0 ARM64 (M3 8 GB) · keystore.**
