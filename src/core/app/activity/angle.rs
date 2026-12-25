@@ -41,9 +41,14 @@ pub(super) fn acquire(
     logs: &Path,
     store: &Path,
 ) -> io::Result<Option<Running>> {
-    if !requested(&socket)? {
+    let want_angle = requested(&socket)?;
+    let mut session = crate::core::app::graphics::session_for_backend(
+        crate::core::app::graphics::backend_for_angle_request(want_angle),
+    );
+    if !want_angle {
         return Ok(None);
     }
+    let _ = session.begin_init();
     #[cfg(feature = "bundled-runtime")]
     let angle = runtime_root().join("host/angle").canonicalize()?;
     #[cfg(not(feature = "bundled-runtime"))]
@@ -87,7 +92,16 @@ pub(super) fn acquire(
     command.env_clear().current_dir(angle).stdin(Stdio::null());
     process::inherit_adapter_endpoint(&mut command, socket);
     command.arg(programs(store)?);
-    app_worker::start_service(command, logs, "angle-display").map(Some)
+    match app_worker::start_service(command, logs, "angle-display") {
+        Ok(running) => {
+            let _ = session.activate();
+            Ok(Some(running))
+        }
+        Err(err) => {
+            let _ = session.return_dormant();
+            Err(err)
+        }
+    }
 }
 
 #[cfg(test)]

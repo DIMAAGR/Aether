@@ -2,6 +2,6 @@
 
 pub(crate) mod app;
 pub(crate) mod constants;
-mod contracts;
+pub(crate) mod contracts;
 mod domain;
 pub(crate) mod foundation;

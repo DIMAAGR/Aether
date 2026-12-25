@@ -43,6 +43,8 @@ fn command(
         .filter(|_| counter.is_none() && hold.record().is_none())
         .and_then(|logs| std::env::var_os("AETHER_APP_SCRIPT").map(|path| (path, logs)))
         .filter(|(path, logs)| Path::new(path).is_absolute() && logs.is_absolute());
+    let crate::core::contracts::graphics::PresenterBackend::SwiftAppKit =
+        crate::core::app::graphics::presenter_backend();
     #[cfg(feature = "counter-audit")]
     let (binary, expected) = if counter.is_some() {
         counter_asset()
