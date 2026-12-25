@@ -12,8 +12,39 @@ pub use crate::core::domain::diagnosis::{Check, State};
 /// As informações de bibliotecas somente são publicadas após a validação
 /// bem-sucedida do pacote inteiro.
 pub fn check(path: &Path) -> Result<Vec<Check>, ApkError> {
-    let bytes = package::read_file(path)?;
-    let (_, mut checks) = check_bytes(&bytes)?;
+    let read_error = |e: std::io::Error| ApkError::new(package::ErrorKind::Read, e.to_string());
+    let file = std::fs::File::open(path).map_err(read_error)?;
+    let metadata = file.metadata().map_err(read_error)?;
+    let (_, mut checks) = if metadata.is_file() {
+        let len = metadata.len();
+        if len > package::MAX_APK_SIZE {
+            return Err(ApkError::new(
+                package::ErrorKind::Read,
+                format!("arquivo maior que {} bytes", package::MAX_APK_SIZE),
+            ));
+        }
+        if len == 0 {
+            check_bytes(&[])?
+        } else {
+            let len_usize = usize::try_from(len).map_err(|_| {
+                ApkError::new(package::ErrorKind::Read, "tamanho de APK fora do intervalo")
+            })?;
+            let map = memory::file::ReadOnlyMap::new(file, len_usize).map_err(read_error)?;
+            let result = check_bytes(&map)?;
+            let after = map.metadata().map_err(read_error)?;
+            if after.len() != len {
+                return Err(ApkError::new(
+                    package::ErrorKind::Read,
+                    "arquivo alterado durante a inspeção",
+                ));
+            }
+            result
+        }
+    } else {
+        drop(file);
+        let bytes = package::read_file(path)?;
+        check_bytes(&bytes)?
+    };
     checks.push(Check::new(
         State::Indeterminate,
         "assinatura",

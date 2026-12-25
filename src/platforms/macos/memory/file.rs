@@ -131,7 +131,6 @@ pub(crate) unsafe fn map(
 /// Private read-only mapping of an immutable host file (`PROT_READ | MAP_PRIVATE`).
 /// Keeps the descriptor alive for the lifetime of the mapping so unlink cannot
 /// invalidate the backing inode, and unmaps on drop.
-#[cfg(feature = "keystore")]
 pub(crate) struct ReadOnlyMap {
     addr: *const u8,
     len: usize,
@@ -141,12 +140,9 @@ pub(crate) struct ReadOnlyMap {
 
 // SAFETY: the mapping is immutable (`PROT_READ`) and backed by a private file
 // descriptor verified not to be concurrently writable by guests.
-#[cfg(feature = "keystore")]
 unsafe impl Send for ReadOnlyMap {}
-#[cfg(feature = "keystore")]
 unsafe impl Sync for ReadOnlyMap {}
 
-#[cfg(feature = "keystore")]
 impl std::ops::Deref for ReadOnlyMap {
     type Target = [u8];
 
@@ -157,7 +153,6 @@ impl std::ops::Deref for ReadOnlyMap {
     }
 }
 
-#[cfg(feature = "keystore")]
 impl Drop for ReadOnlyMap {
     fn drop(&mut self) {
         // SAFETY: `addr` and `map_len` come verbatim from a successful `mmap`
@@ -168,7 +163,6 @@ impl Drop for ReadOnlyMap {
     }
 }
 
-#[cfg(feature = "keystore")]
 impl ReadOnlyMap {
     pub(crate) fn metadata(&self) -> io::Result<std::fs::Metadata> {
         self._file.metadata()
