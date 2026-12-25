@@ -176,14 +176,14 @@ Unmodified third-party APKs, opened with `aether run <package> --regime quickcor
 
 | Rating | Meaning | Apps |
 | :--- | :--- | :--- |
-| ✅ Perfect | Passed the full battery: flows, input, saved data, language, theme, resizing, measured startup and a clean exit | Fossify Calculator, CalcYou, Unitto, OpenCalculator, Converter NOW, McSweepy, Calculator++, Clock You*, Fossify Clock*, Fossify Calendar*, Markor*, Fossify Gallery*, Fossify Notes*, Fossify File Manager |
+| ✅ Perfect | Passed the full battery: flows, input, saved data, language, theme, resizing, measured startup and a clean exit | Fossify Calculator, CalcYou, Unitto, OpenCalculator, Converter NOW, McSweepy, Calculator++, Clock You*, Fossify Clock*, Fossify Calendar*, Markor*, Fossify Gallery*, Fossify Notes*, Fossify File Manager, VLC* |
 | 🟢 Usable | The main use works, the battery is not complete | None |
 | 🟡 Partial | Opens, but an important function is missing | Currencies |
 | 🟠 Boots | Shows a first screen and little else | None |
 | 🔴 Broken | Does not open | Fossify Music Player (needs audio, M08) |
 | ⚪ Untested | No result yet | Everything else |
 
-\* With a known limit from a later milestone: the clocks make no sound and Gallery shows no video yet (M08), Calendar and Notes do not print, and opening the HTML preview closes Markor (both M16).
+\* With a known limit from a later milestone: the clocks make no sound, Gallery shows no video, and VLC has no audio output or `MediaMetadataRetriever` thumbnails yet (all M08); Calendar and Notes do not print, and opening the HTML preview closes Markor (both M16).
 
 Only Perfect is a final rating. The others are provisional until the battery closes. [Results per item](tasks/154-catalogo-de-compatibilidade.md#selos-no-quickcore)
 

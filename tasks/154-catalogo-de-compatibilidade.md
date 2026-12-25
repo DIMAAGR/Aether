@@ -106,6 +106,7 @@ Mac ARM64, macOS 27, builds 116 e 119 em 22/12/2026. Sessões gráficas roteiriz
 | Fossify Calendar, Fossify Notes | Imprimir não faz nada | M16 |
 | Fossify Gallery | O vídeo abre e mostra a duração, mas sem imagem, som ou miniatura | M08 |
 | Markor | Abrir a prévia, ou compartilhar como imagem, PDF ou captura, **fecha o app**. Precisa de WebView | M16 |
+| VLC 3.7.2 | Saída de áudio ausente (`libaudioeffect_jni.so`/`libOpenSLES`) e `ThumbnailUtils.createVideoThumbnail` (`NumberFormatException` capturado no scan inicial; `ThumbnailerWorker.cpp` gera `thumbnails/1.jpg` e `2.jpg`) — exige `media.player`/`IMediaMetadataRetriever` e áudio | M08 |
 
 **Clock You 13.0.** Passou em todos os itens, menos o som: o alarme abre a tela na hora marcada e fica mudo, `Failed to play ringtone: setDataSource failed` (bad90599). A reprodução é da [AET-173](173-reproducao-audio.md), no M08.
 
@@ -250,7 +251,7 @@ A Calculator deixa os números quase invisíveis ao voltar do tema escuro, até 
 | 15 | AnkiDroid | (a confirmar) | F-Droid | não | Não testado |
 | 16 | AntennaPod | de.danoeh.antennapod | F-Droid 3.13.0 (61ebc5e7…) | sim | Não inicia (22/12): a instalação recusa `android:autoVerify`, a verificação de links. F-Droid e Wikipedia também o declaram |
 | 17 | Aalvated | (a confirmar com o mantenedor) | — | não | Não testado |
-| 18 | VLC | org.videolan.vlc | F-Droid 3.7.2 (e748c3e0…) | sim | Bateria no QuickCore 0.23.7+165 (25/12): 7/8 itens aprovados (MKV 68 quadros/2,5 s + seek, MP3 capa, acento + copiar/colar, tema escuro persistido, tela cheia rail, diálogos, `BadParcelable=0`); limites M08: som (`AET-173`) e `ThumbnailUtils` (`AET-153`). Pendente só confirmação da reabertura em `Español` (`out-13b`) antes do selo `Perfect` |
+| 18 | VLC | org.videolan.vlc | F-Droid 3.7.2 (e748c3e0…) | sim | **[Perfect no QuickCore, build 167](#perfect-com-um-limite-de-outro-marco)** (limites M08: som `AET-173` e `ThumbnailUtils` `AET-153`). 8/8 itens verificados: abrir/reabrir (`out-05`), MKV 68 quadros/2,5 s + controles + seek `0:14/1:18` (`out-07`), MP3 capa (`out-06b`), `vídeo` + `Cmd+A/C/Delete/V` sha256 idêntico (`out-08`), `Black theme` persistido (`out-12`), `Español` persistido (`out-14b`: `PREFERENCIAS`/`ACERCA DE`/`Flujos`/`Vídeo`/`Más`), tela cheia rail + `600×900` + `blur` (`out-05`), `--bench` `5,43 s` / `0` fatais no Launch 1 (`BadParcelable=0` em `out-02-165`) |
 | 19 | NewPipe | org.schabi.newpipe | F-Droid 0.29.3 (57622843…) | sim | Inspeção estática de 16/12 |
 | 20 | Mindustry | (a confirmar) | F-Droid | não | Não testado (motor de jogo) |
 | 21 | F-Droid | org.fdroid.fdroid | F-Droid 2.0.3 (dac55a0d…) | sim | [Inspeção estática de 20/12](evidencias/154/catalogo.md), alvo 37, admissão e execução pendentes |
