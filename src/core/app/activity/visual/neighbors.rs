@@ -68,7 +68,7 @@ struct State {
     known: BTreeMap<String, Option<Arc<Known>>>,
     /// The manifests of the apps this one could see, read once and only to
     /// choose which one to verify.
-    listed: Option<Vec<package::Manifest>>,
+    listed: Option<Vec<(package::Manifest, bool)>>,
     /// The way into the domain of this session, until it ends.
     arrivals: Option<Sender<Arrival>>,
     /// The channel of each participant that is another app.
@@ -213,9 +213,19 @@ impl Shared {
                     .state()
                     .listed
                     .as_ref()
-                    .and_then(|listed| listed.iter().find(|m| m.package == package).cloned());
+                    .and_then(|listed| listed.iter().find(|(m, _)| m.package == package).cloned());
                 match cached {
-                    Some(manifest) => manifest,
+                    Some((manifest, true)) => manifest,
+                    Some((mut manifest, false)) => {
+                        package::resolve_manifest_components(&file, &mut manifest)
+                            .map_err(io::Error::other)?;
+                        if let Some(listed) = &mut self.state().listed
+                            && let Some(entry) = listed.iter_mut().find(|(m, _)| m.package == package)
+                        {
+                            *entry = (manifest.clone(), true);
+                        }
+                        manifest
+                    }
                     None => package::unverified_manifest(&file).map_err(io::Error::other)?,
                 }
             };
@@ -229,7 +239,7 @@ impl Shared {
             let digest = hex_to_32(&digest_hex)?;
             Some((manifest, signer.clone(), signing, digest))
         } else {
-            match container::stored_with_digest(package) {
+            match container::stored_mapped_with_digest(package) {
                 Err(e) if e.kind() == io::ErrorKind::NotFound => None,
                 Err(e) => return Err(e),
                 Ok((_, bytes, digest_hex)) => {
@@ -642,20 +652,20 @@ impl Shared {
             let listed = (names.into_iter().filter(|name| *name != own.package))
                 .filter_map(|name| {
                     let read = container::base_file(&name)
-                        .and_then(|file| package::unverified_manifest(&file));
+                        .and_then(|file| package::unverified_manifest_for_providers(&file));
                     match read {
                         Err(e) if e.kind() == io::ErrorKind::NotFound => None,
                         Err(error) => {
                             eprintln!("neighbors: {name}: {error}");
                             None
                         }
-                        Ok(manifest) => Some(manifest),
+                        Ok(entry) => Some(entry),
                     }
                 })
                 .collect();
             state.listed = Some(listed);
         }
-        for manifest in state.listed.iter().flatten() {
+        for (manifest, _) in state.listed.iter().flatten() {
             // One that cannot be read never hides the others.
             match app_info::provider_class(manifest, authority) {
                 Ok(Some(_)) => return Ok(Some(manifest.package.clone())),

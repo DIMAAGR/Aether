@@ -351,6 +351,20 @@ impl Declared {
         self.component_references().next().is_some()
     }
 
+    /// Whether any `<provider>` carries a resource reference in
+    /// `android:authorities` or `android:enabled`.
+    #[cfg(feature = "keystore")]
+    pub(super) fn has_provider_references(&self) -> bool {
+        self.private_providers
+            .iter()
+            .flat_map(|item| &item.attributes)
+            .any(|attribute| {
+                (attribute.resource_id == Some(ENABLED.id)
+                    || attribute.resource_id == Some(AUTHORITIES.id))
+                    && matches!(attribute.value, Value::Reference(_))
+            })
+    }
+
     /// Give each of them its value when the package has a single, unqualified
     /// one, which no configuration changes: `getNonConfigurationString`. Any
     /// other stays a reference, refused when it is needed.

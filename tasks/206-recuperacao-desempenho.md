@@ -84,6 +84,11 @@ A causa real das alocações de `5,6–7,7 MiB` (mapeadas por ICF no closure de 
 | **Uptodown** | `196,52 → 121,10 MiB` (**`-38,4%`**, `-60,7%` vs `157`) | `17,34 → 16,96 MiB` (`-2,2%`) | `38,3 → 34,0 MiB` (`-11,2%`) | `38,3 → 10,5 MiB` (**`-72,6%`**) |
 
 O próximo hotspot no Uptodown (`3,6–7,7 MiB` em `directory.rs:189`) é a leitura de `resources.arsc` em `inspection.rs:163`. `T0→T8` de `run-20261225-155000.Vbi4Uf7V` foi medido sob carga externa (`load avg 3,99–5,08`, jogo Steam/Firefox/Antigravity) e não é comparável a host ocioso.
+
+### Otimização `0.23.17+175` — `resources.arsc` preguiçoso e `stored_mapped_with_digest` (`run-20261225-155920.BDKjZwnY`)
+
+- `has_provider_references()` (`manifest.rs`), `unverified_manifest_for_providers()`/`resolve_manifest_components()` (`inspection.rs`) e `stored_mapped_with_digest()` (`container.rs`, aplicado em `neighbors.rs` `!has_runtime`).
+- **Uptodown:** Rust alloc total **`121,10 → 113,63 MiB` (`-6,2%`, `-86,1%` vs `0.22.17+156`)**, eliminando completamente a pilha de `7,61 MiB` de `private_files::read_versioned_object` (`directory.rs:189` remanescente decorre de `<provider>` com referências `@` em vizinhos reais). `T0→T8` aguarda host ocioso.
 | Calculator | `2204–3655 ms` / `360–380` / `207–212 MiB` | `1864–2260 ms` / `56,9–57,0` / `56,9 MiB` | `3069 ms` (`Warning`) / `53,8→6,2 MiB` / `387,7→201,7 MiB` | **`0,0 MiB` (0)** |
 | Fossify Notes | `3129 ms` / `426` / `298 MiB` | `2043–2265 ms` / `68,4–68,5` / `68,4–68,5 MiB` | `3048 ms` (`Warning`) / `68,2→6,4 MiB` / `362,8→288,4 MiB` | **`0,0 MiB` (0)** |
 | Material Files | `5049 ms` / `469` / `249 MiB` | `3341–3634 ms` / `222,7–222,9` / `222,7–222,9 MiB` | `4093 ms` (`Warning`) / `175,6→14,2 MiB` / `441,5→240,9 MiB` | **`0,0 MiB` (0)** |

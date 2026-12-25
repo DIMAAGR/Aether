@@ -151,6 +151,41 @@ pub(crate) fn unverified_manifest_light(file: &std::fs::File) -> std::io::Result
     manifest::parse(&bytes).map_err(invalid)
 }
 
+/// The manifest of an APK that nobody verified yet, resolving `resources.arsc`
+/// only when a `<provider>` carries resource references for its authority or
+/// enabled flag. Returns `(manifest, components_resolved)`.
+#[cfg(feature = "keystore")]
+pub(crate) fn unverified_manifest_for_providers(
+    file: &std::fs::File,
+) -> std::io::Result<(super::Manifest, bool)> {
+    let invalid = |reason: String| std::io::Error::new(std::io::ErrorKind::InvalidData, reason);
+    let bytes = ZipArchive::peek(file, MANIFEST, MAX_MANIFEST_SIZE)?
+        .ok_or_else(|| invalid("AndroidManifest.xml ausente".into()))?;
+    let mut manifest = manifest::parse(&bytes).map_err(invalid)?;
+    if manifest.declared.has_provider_references() {
+        if let Some(table) = ZipArchive::peek(file, "resources.arsc", MAX_ENTRY_SIZE)? {
+            manifest.declared.resolve_components(&table);
+        }
+        return Ok((manifest, true));
+    }
+    let resolved = !manifest.declared.has_component_references();
+    Ok((manifest, resolved))
+}
+
+/// Resolves component resource references from `resources.arsc` when needed.
+#[cfg(feature = "keystore")]
+pub(crate) fn resolve_manifest_components(
+    file: &std::fs::File,
+    manifest: &mut super::Manifest,
+) -> std::io::Result<()> {
+    if manifest.declared.has_component_references()
+        && let Some(table) = ZipArchive::peek(file, "resources.arsc", MAX_ENTRY_SIZE)?
+    {
+        manifest.declared.resolve_components(&table);
+    }
+    Ok(())
+}
+
 /// The manifest of an APK that nobody verified yet, to tell which one to
 /// verify.
 #[cfg(feature = "keystore")]
@@ -159,11 +194,7 @@ pub(crate) fn unverified_manifest(file: &std::fs::File) -> std::io::Result<super
     let bytes = ZipArchive::peek(file, MANIFEST, MAX_MANIFEST_SIZE)?
         .ok_or_else(|| invalid("AndroidManifest.xml ausente".into()))?;
     let mut manifest = manifest::parse(&bytes).map_err(invalid)?;
-    if manifest.declared.has_component_references()
-        && let Some(table) = ZipArchive::peek(file, "resources.arsc", MAX_ENTRY_SIZE)?
-    {
-        manifest.declared.resolve_components(&table);
-    }
+    resolve_manifest_components(file, &mut manifest)?;
     Ok(manifest)
 }
 

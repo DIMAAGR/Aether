@@ -1053,6 +1053,19 @@ pub(super) fn stored(name: &str) -> io::Result<(File, Vec<u8>)> {
     Ok((dir, bytes))
 }
 
+/// Like [`stored_with_digest`], mapping the APK read-only instead of copying
+/// it into the Rust heap.
+pub(super) fn stored_mapped_with_digest(
+    name: &str,
+) -> io::Result<(File, crate::platforms::memory::file::ReadOnlyMap, String)> {
+    if !package_name(name) || name.len() > 230 {
+        return Err(ErrorKind::InvalidInput.into());
+    }
+    let dir = locate(&root(&home()?, false)?, name)?;
+    let (map, digest) = base_mapped_with_digest(&dir, &receipt(&dir, name)?)?;
+    Ok((dir, map, digest))
+}
+
 /// Like [`stored`], returning the verified SHA-256 hex digest of the APK.
 pub(super) fn stored_with_digest(name: &str) -> io::Result<(File, Vec<u8>, String)> {
     if !package_name(name) || name.len() > 230 {
