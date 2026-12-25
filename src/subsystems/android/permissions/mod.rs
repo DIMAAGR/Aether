@@ -17,6 +17,7 @@
         reason = "composed by the QuickCore regime (AET-169 G12); remove when it lands"
     )
 )]
+use std::sync::Arc;
 use crate::subsystems::android::admission::package_name;
 use crate::subsystems::android::package::{
     Manifest, app_info,
@@ -99,8 +100,8 @@ struct AppState {
 
 #[derive(Clone, Default)]
 pub(crate) struct Permissions {
-    registry: BTreeMap<String, Definition>,
-    trees: BTreeMap<String, permission_decl::PermissionTree>,
+    registry: Arc<BTreeMap<String, Definition>>,
+    trees: Arc<BTreeMap<String, permission_decl::PermissionTree>>,
     apps: BTreeMap<u32, AppState>,
 }
 
@@ -152,16 +153,24 @@ impl Permissions {
     /// A definition never replaces one from another package, as r1 keeps
     /// the original owner.
     fn register(&mut self, definitions: Vec<Definition>) {
+        if definitions.is_empty() {
+            return;
+        }
+        let registry = Arc::make_mut(&mut self.registry);
         for definition in definitions {
-            self.registry
+            registry
                 .entry(definition.name.clone())
                 .or_insert(definition);
         }
     }
 
     fn register_trees(&mut self, trees: Vec<permission_decl::PermissionTree>) {
+        if trees.is_empty() {
+            return;
+        }
+        let map = Arc::make_mut(&mut self.trees);
         for tree in trees {
-            self.trees.entry(tree.name.clone()).or_insert(tree);
+            map.entry(tree.name.clone()).or_insert(tree);
         }
     }
 

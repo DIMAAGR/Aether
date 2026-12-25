@@ -8,13 +8,14 @@ const READY: &[u8] = b"u:object_r:servicemanager_prop:s0";
 const SERIAL: &[u8] = b"properties_serial";
 
 pub(super) fn read_area(dir: &File, name: &[u8]) -> io::Result<Vec<u8>> {
-    let file = private_files::open(dir, name, true, false, false)?;
-    let mut data = Vec::new();
-    if !file.metadata()?.is_file() {
+    let mut file = private_files::open(dir, name, true, false, false)?;
+    let meta = file.metadata()?;
+    if !meta.is_file() || meta.len() != SIZE {
         return Err(io::ErrorKind::InvalidData.into());
     }
-    file.take(SIZE + 1).read_to_end(&mut data)?;
-    if data.len() as u64 != SIZE {
+    let mut data = vec![0u8; SIZE as usize];
+    file.read_exact(&mut data)?;
+    if file.metadata()?.len() != SIZE {
         return Err(io::ErrorKind::InvalidData.into());
     }
     Ok(data)

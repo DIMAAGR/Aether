@@ -10,7 +10,7 @@ Antes, `socket(AF_INET)` devolvia `EAFNOSUPPORT` mesmo com `INTERNET`, e `Connec
 
 ## Critérios de aceite
 
-- [ ] App com `INTERNET` conecta por TCP e UDP, em IPv4 e IPv6, com e sem espera. TCP sobre IPv4 provado com app real. UDP e soquete `AF_INET6` só em teste unitário. Falta um servidor IPv6 real.
+- [ ] App com `INTERNET` conecta por TCP e UDP, em IPv4 e IPv6, com e sem espera. TCP sobre IPv4 provado com app real. UDP e soquete `AF_INET6` só em teste unitário. Mac de referência sem rota IPv6 em 25/12/2026 (`route -n get -inet6 2001:4860:4860::8888`: `not in table`), bloqueando prova IPv6 externa.
 - [ ] Nomes são resolvidos pelo DNS do Mac, provado com app real. Nome inexistente só em teste unitário.
 - [x] App sem `INTERNET` recebe `EACCES` e não recebe canal. Regra em teste unitário.
 - [x] O processo do app não abre conexão por conta própria. O perfil só é aceito se `connect` devolver `EPERM`.
