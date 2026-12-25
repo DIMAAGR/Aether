@@ -93,11 +93,19 @@ fn read_records<'a>(
     mut flat: Option<(&[u8], &mut std::ops::Range<usize>)>,
     trailer: Option<(&[u8], &[u8])>,
 ) -> io::Result<Records<'a>> {
+    enum EntryAttrs<'b> {
+        Kept(Attributes<'b>),
+        Skip {
+            start: usize,
+            overflow: Option<std::collections::BTreeSet<&'b [u8]>>,
+        },
+    }
     let mut input = Reader {
         bytes: bytes.strip_prefix(b"ABX\0").ok_or(INVALID)?,
         strings: Vec::new(),
     };
-    let mut stack: Vec<(&[u8], Attributes, bool)> = Vec::new();
+    let mut stack: Vec<(&[u8], EntryAttrs<'a>, bool)> = Vec::new();
+    let mut seen_attrs: Vec<&'a [u8]> = Vec::new();
     let mut records = BTreeMap::new();
     let mut entry_start = 0;
     let mut root = false;
@@ -136,17 +144,30 @@ fn read_records<'a>(
                 if flat.is_some() && stack.len() == 1 && tag == element {
                     entry_start = bytes.len() - input.bytes.len();
                 }
-                stack.push((tag, BTreeMap::new(), false));
+                let keep = !metadata && tag == element && (parent.is_none() || stack.len() == 1);
+                let attrs = if keep {
+                    EntryAttrs::Kept(BTreeMap::new())
+                } else {
+                    EntryAttrs::Skip {
+                        start: seen_attrs.len(),
+                        overflow: None,
+                    }
+                };
+                stack.push((tag, attrs, false));
             }
             0x33 => {
                 let entry_end = bytes.len() - input.bytes.len() - 1;
-                let (tag, fields, children) = stack.pop().ok_or(INVALID)?;
+                let (tag, attrs, children) = stack.pop().ok_or(INVALID)?;
                 if input.intern()? != tag {
                     return Err(INVALID.into());
                 }
-                if metadata || tag != element || (parent.is_some() && stack.len() != 1) {
-                    continue;
-                }
+                let fields = match attrs {
+                    EntryAttrs::Kept(fields) => fields,
+                    EntryAttrs::Skip { start, .. } => {
+                        seen_attrs.truncate(start);
+                        continue;
+                    }
+                };
                 let name = fields.get(b"name".as_slice()).ok_or(INVALID)?.1;
                 if let Some((target, span)) = flat.as_mut()
                     && *target == name
@@ -164,14 +185,30 @@ fn read_records<'a>(
                 let name = input.intern()?;
                 let kind = v >> 4;
                 let field = (kind, input.value(kind)?);
-                if stack
-                    .last_mut()
-                    .ok_or(INVALID)?
-                    .1
-                    .insert(name, field)
-                    .is_some()
-                {
-                    return Err(INVALID.into());
+                match &mut stack.last_mut().ok_or(INVALID)?.1 {
+                    EntryAttrs::Kept(fields) => {
+                        if fields.insert(name, field).is_some() {
+                            return Err(INVALID.into());
+                        }
+                    }
+                    EntryAttrs::Skip { start, overflow } => {
+                        if let Some(set) = overflow {
+                            if !set.insert(name) {
+                                return Err(INVALID.into());
+                            }
+                        } else if seen_attrs[*start..].contains(&name) {
+                            return Err(INVALID.into());
+                        } else if seen_attrs.len() - *start >= 32 {
+                            let mut set: std::collections::BTreeSet<&'a [u8]> =
+                                seen_attrs[*start..].iter().copied().collect();
+                            if !set.insert(name) {
+                                return Err(INVALID.into());
+                            }
+                            *overflow = Some(set);
+                        } else {
+                            seen_attrs.push(name);
+                        }
+                    }
                 }
             }
             _ => return Err(INVALID.into()),
@@ -398,5 +435,19 @@ mod tests {
         assert!(named_records(&duplicate, b"s", None).is_err());
         assert!(named_records(&data, b"s", Some(b"x")).is_err());
         assert!(named_records(b"ABX\0\x32\0\x01", b"s", None).is_err());
+    }
+
+    #[test]
+    fn skipped_elements_still_reject_duplicate_attributes() {
+        let prefix = b"ABX\0\x10\x32\xff\xff\0\x01r";
+        let dup_skipped =
+            b"\x32\xff\xff\0\x04skip\x2f\xff\xff\0\x01a\0\x01x\x2f\0\x02\0\x01y\x33\0\x01";
+        let end = b"\x33\0\0\x11";
+        let data = [prefix.as_slice(), dup_skipped, end].concat();
+        assert!(named_records(&data, b"kept", Some(b"r")).is_err());
+        let ok_skipped =
+            b"\x32\xff\xff\0\x04skip\x2f\xff\xff\0\x01a\0\x01x\x2f\xff\xff\0\x01b\0\x01y\x33\0\x01";
+        let ok_data = [prefix.as_slice(), ok_skipped, end].concat();
+        assert!(named_records(&ok_data, b"kept", Some(b"r")).unwrap().is_empty());
     }
 }
