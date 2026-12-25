@@ -360,6 +360,76 @@ pub fn card(rows: &[Retained<NSView>], mtm: MainThreadMarker) -> Retained<NSView
     Retained::into_super(card)
 }
 
+/// Rounded display-style preview card modeled after macOS System Settings > Displays.
+pub fn display_preview(
+    resolution: &str,
+    scale_label: &str,
+    engine_label: &str,
+    zephyr: bool,
+    mtm: MainThreadMarker,
+) -> Retained<NSView> {
+    let outer = plain_box(&card_color(), 10.0, mtm);
+    outer.setBorderWidth(1.0);
+    outer.setBorderColor(&line_color());
+
+    let content = stack(true, 10.0, mtm);
+    content.setAlignment(NSLayoutAttribute::CenterX);
+    content.setEdgeInsets(NSEdgeInsets {
+        top: 18.0,
+        left: 16.0,
+        bottom: 16.0,
+        right: 16.0,
+    });
+
+    // Stylized monitor bezel echoing macOS System Settings > Displays.
+    let bezel = plain_box(&rgb(0x1C1C1E), 10.0, mtm);
+    bezel.setBorderWidth(1.5);
+    bezel.setBorderColor(&adaptive(0xC7C7CC, 0x3A3A3C));
+    size(&bezel, 168.0, 106.0);
+
+    let screen_color = if zephyr {
+        adaptive(0x2856D6, 0x1D3B9E)
+    } else {
+        adaptive(0x3B4B5E, 0x25313E)
+    };
+    let screen = plain_box(&screen_color, 5.0, mtm);
+    let badge = stack(true, 2.0, mtm);
+    badge.setAlignment(NSLayoutAttribute::CenterX);
+    let title = label("Aether Display", 11.0, true, Tone::Primary, mtm);
+    title.setTextColor(Some(&NSColor::whiteColor()));
+    let mode = label(engine_label, 10.0, false, Tone::Primary, mtm);
+    mode.setTextColor(Some(&NSColor::colorWithWhite_alpha(1.0, 0.82)));
+    badge.addArrangedSubview(&title);
+    badge.addArrangedSubview(&mode);
+    center(&screen, &badge);
+    fill(&bezel, &screen, 6.0, 6.0);
+
+    let neck = plain_box(&adaptive(0xAEAEB2, 0x48484A), 2.0, mtm);
+    size(&neck, 28.0, 10.0);
+    let foot = plain_box(&adaptive(0xC7C7CC, 0x636366), 2.0, mtm);
+    size(&foot, 64.0, 4.0);
+
+    let monitor = stack(true, 0.0, mtm);
+    monitor.setAlignment(NSLayoutAttribute::CenterX);
+    monitor.addArrangedSubview(&bezel);
+    monitor.addArrangedSubview(&neck);
+    monitor.addArrangedSubview(&foot);
+    content.addArrangedSubview(&monitor);
+
+    let caption = label(
+        &format!("{resolution} · Scale {scale_label} · {engine_label}"),
+        12.0,
+        false,
+        Tone::Secondary,
+        mtm,
+    );
+    content.addArrangedSubview(&caption);
+
+    fill(&outer, &content, 0.0, 0.0);
+    activate(&[outer.widthAnchor().constraintEqualToConstant(PAGE_WIDTH)]);
+    Retained::into_super(outer)
+}
+
 pub fn frame(width: f64, height: f64) -> NSRect {
     NSRect::new(NSPoint::ZERO, NSSize::new(width, height))
 }

@@ -5,10 +5,50 @@ use std::io;
 /// Display preference shared by the CLI, Settings and interactive sessions.
 pub const ZOOM_LEVELS: [u32; 4] = [100, 125, 150, 200];
 const ZOOM_FILE: &[u8] = b"display-zoom";
+const GRAPHICS_FILE: &[u8] = b"graphics-engine";
+
+pub use crate::core::contracts::graphics::GraphicsEngine;
 
 fn preference_dir() -> io::Result<std::path::PathBuf> {
-    Ok(std::env::home_dir().ok_or(io::ErrorKind::NotFound)?
+    Ok(std::env::home_dir()
+        .ok_or(io::ErrorKind::NotFound)?
         .join("Library/Application Support/Aether"))
+}
+
+fn read_graphics_engine(dir: &std::fs::File) -> io::Result<GraphicsEngine> {
+    match crate::platforms::private_files::read_object(dir, GRAPHICS_FILE, 16) {
+        Ok((bytes, _)) => std::str::from_utf8(&bytes)
+            .ok()
+            .and_then(GraphicsEngine::parse)
+            .ok_or_else(|| io::ErrorKind::InvalidData.into()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(GraphicsEngine::Legacy),
+        Err(e) => Err(e),
+    }
+}
+
+fn write_graphics_engine(dir: &std::fs::File, engine: GraphicsEngine) -> io::Result<()> {
+    crate::platforms::private_files::publish(
+        dir,
+        GRAPHICS_FILE,
+        engine.as_str().as_bytes(),
+        true,
+    )?;
+    Ok(())
+}
+
+pub fn graphics_engine() -> io::Result<GraphicsEngine> {
+    match std::fs::File::open(preference_dir()?) {
+        Ok(dir) => read_graphics_engine(&dir),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(GraphicsEngine::Legacy),
+        Err(e) => Err(e),
+    }
+}
+
+pub fn set_graphics_engine(engine: GraphicsEngine) -> io::Result<()> {
+    let path = preference_dir()?;
+    std::fs::create_dir_all(&path)?;
+    let dir = std::fs::File::open(path)?;
+    write_graphics_engine(&dir, engine)
 }
 
 pub fn zoom() -> io::Result<u32> {
@@ -115,5 +155,24 @@ mod tests {
         assert!(renewed.with_preview(UnixStream::pair()?.0, None).is_err());
         assert!(other.active());
         Ok(())
+    }
+
+    #[test]
+    fn graphics_engine_preference_defaults_legacy_roundtrips_and_rejects_invalid() -> io::Result<()> {
+        let path = std::env::temp_dir().join(format!("aether-gfx-pref-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir(&path)?;
+        let dir = std::fs::File::open(&path)?;
+        assert_eq!(read_graphics_engine(&dir)?, GraphicsEngine::Legacy);
+        write_graphics_engine(&dir, GraphicsEngine::Zephyr)?;
+        assert_eq!(read_graphics_engine(&dir)?, GraphicsEngine::Zephyr);
+        write_graphics_engine(&dir, GraphicsEngine::Legacy)?;
+        assert_eq!(read_graphics_engine(&dir)?, GraphicsEngine::Legacy);
+        crate::platforms::private_files::publish(&dir, GRAPHICS_FILE, b"unknown", true)?;
+        assert_eq!(
+            read_graphics_engine(&dir).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+        std::fs::remove_dir_all(&path)
     }
 }

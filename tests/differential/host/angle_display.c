@@ -9,12 +9,16 @@
 #include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <pthread/qos.h>
+#include <sys/resource.h>
+#include <sys/sysctl.h>
 #include <pwd.h>
 #include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <time.h>
@@ -231,18 +235,106 @@ static const GLchar **in_strings(GLsizei n) {
 }
 
 // Reply. The first word is the size, filled when it is sent.
+enum { MODE_LEGACY = 0, MODE_ZEPHYR_EAGER = 1, MODE_ZEPHYR_ADAPTIVE = 2 };
 static unsigned char *out;
 static size_t out_length, out_capacity;
-static int out_ready;
+static int out_ready, out_mapped;
+static int zephyr_mode, emit_stats;
+static unsigned shrink_streak;
+static unsigned char *swap_line;
+static size_t swap_line_size;
+static struct {
+    unsigned long long alloc_count, alloc_bytes, reuse_count, release_count, idle_releases, shrink_releases, alloc_ns;
+    struct rusage ru_start;
+} buf_stats;
+static unsigned long long now_ns(void) {
+    return clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+}
+static int host_idle_ms(void) {
+    // Query macOS memory pressure at most every 250 ms; zero polling while idle.
+    static unsigned long long last_ns;
+    static int cached_ms = 2000;
+    unsigned long long t = now_ns();
+    if (last_ns && t - last_ns < 250000000ULL) return cached_ms;
+    last_ns = t;
+    int level = 1; // NOTE_MEMORYSTATUS_PRESSURE_NORMAL
+    size_t len = sizeof(level);
+    if (sysctlbyname("kern.memorystatus_vm_pressure_level", &level, &len, NULL, 0) != 0) {
+        cached_ms = 2000;
+    } else if (level >= 4) {
+        cached_ms = 100; // Critical
+    } else if (level >= 2) {
+        cached_ms = 500; // Warning
+    } else {
+        cached_ms = 2000; // Normal
+    }
+    return cached_ms;
+}
+static void scratch_release(void) {
+    if (swap_line) {
+        free(swap_line);
+        swap_line = NULL;
+        swap_line_size = 0;
+    }
+}
+static void out_release(void) {
+    if (!out) return;
+    unsigned long long t0 = emit_stats ? now_ns() : 0;
+    if (out_mapped) munmap(out, out_capacity);
+    else free(out);
+    if (emit_stats) {
+        buf_stats.release_count++;
+        buf_stats.alloc_ns += now_ns() - t0;
+    }
+    out = NULL;
+    out_capacity = 0;
+    out_length = 0;
+    out_mapped = 0;
+    shrink_streak = 0;
+}
+static void out_trim(void) {
+    // Eager mode releases immediately after every send (A/B comparison control).
+    // Adaptive mode retains active buffers and releases on poll() idle or pressure.
+    if (zephyr_mode == MODE_ZEPHYR_EAGER && out_mapped) {
+        out_release();
+        scratch_release();
+    }
+}
 static void *out_reserve(size_t size) {
     if (size > REPLY_LIMIT) return NULL;
-    if (size + 4 > out_capacity) {
-        unsigned char *grown = realloc(out, size + 4);
-        if (!grown) return NULL;
-        out = grown;
-        out_capacity = size + 4;
+    size_t need = size + 4;
+    if (zephyr_mode == MODE_ZEPHYR_ADAPTIVE && out_mapped && need > (64u << 10) && out_capacity > need * 2) {
+        if (++shrink_streak >= 8) {
+            out_release();
+            if (emit_stats) buf_stats.shrink_releases++;
+        }
+    } else {
+        shrink_streak = 0;
     }
-    memset(out + 4, 0, size);
+    if (need > out_capacity) {
+        out_release();
+        unsigned long long t0 = emit_stats ? now_ns() : 0;
+        if (zephyr_mode != MODE_LEGACY && need > (64u << 10)) {
+            size_t page = (need + 16383u) & ~(size_t)16383u;
+            void *p = mmap(NULL, page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+            if (p == MAP_FAILED) return NULL;
+            out = p;
+            out_capacity = page;
+            out_mapped = 1;
+            if (emit_stats) { buf_stats.alloc_count++; buf_stats.alloc_bytes += page; }
+        } else {
+            unsigned char *grown = malloc(need);
+            if (!grown) return NULL;
+            out = grown;
+            out_capacity = need;
+            out_mapped = 0;
+            if (emit_stats) { buf_stats.alloc_count++; buf_stats.alloc_bytes += need; }
+        }
+        if (emit_stats) buf_stats.alloc_ns += now_ns() - t0;
+    } else if (emit_stats && need > (64u << 10)) {
+        buf_stats.reuse_count++;
+    }
+    if (!out_mapped) memset(out + 4, 0, size);
     out_length = size;
     out_ready = 1;
     return out + 4;
@@ -712,14 +804,12 @@ static int swap(void) {
     if (width > s->width || height > s->height) return refuse();
     size_t row = (size_t)width * 4;
     unsigned char *o = out_reserve(4 + row * height);
-    static unsigned char *line;
-    static size_t line_size;
     if (!o) return refuse();
-    if (row > line_size) {
-        free(line);
-        line = malloc(row);
-        line_size = line ? row : 0;
-        if (!line) return refuse();
+    if (row > swap_line_size) {
+        free(swap_line);
+        swap_line = malloc(row);
+        swap_line_size = swap_line ? row : 0;
+        if (!swap_line) return refuse();
     }
     GLenum pending = gl.glGetError();
     unsigned char *pixels = o + 4;
@@ -731,9 +821,9 @@ static int swap(void) {
         return answer(status == GL_OUT_OF_MEMORY ? EGL_BAD_ALLOC : EGL_BAD_SURFACE);
     }
     for (GLsizei top = 0, bottom = height - 1; top < bottom; ++top, --bottom) {
-        memcpy(line, pixels + top * row, row);
+        memcpy(swap_line, pixels + top * row, row);
         memcpy(pixels + top * row, pixels + bottom * row, row);
-        memcpy(pixels + bottom * row, line, row);
+        memcpy(pixels + bottom * row, swap_line, row);
     }
     unsigned int success = EGL_SUCCESS;
     memcpy(o, &success, 4);
@@ -1195,7 +1285,21 @@ static int serve(int channel) {
     size_t capacity = 0;
     int greeted = 0;
     unsigned int op = 0;
+    if (emit_stats) getrusage(RUSAGE_SELF, &buf_stats.ru_start);
     for (;;) {
+        if (zephyr_mode == MODE_ZEPHYR_ADAPTIVE && (out_mapped || swap_line)) {
+            struct pollfd pfd = {.fd = channel, .events = POLLIN};
+            int timeout_ms = host_idle_ms();
+            int pr;
+            do { pr = poll(&pfd, 1, timeout_ms); } while (pr < 0 && errno == EINTR);
+            if (pr == 0) {
+                out_release();
+                scratch_release();
+                if (emit_stats) buf_stats.idle_releases++;
+                continue;
+            }
+            if (pr < 0) { status = 0; break; }
+        }
         struct batch batch;
         int got = transfer(channel, &batch, sizeof(batch), 0);
         // The app ends by closing, also with a request in progress.
@@ -1238,11 +1342,29 @@ static int serve(int channel) {
             unsigned int length = out_length;
             memcpy(out, &length, 4);
             if (transfer(channel, out, out_length + 4, 1) <= 0) { status = 0; break; }
+            out_trim();
         }
     }
 malformed:
     fprintf(stderr, "ANGLE: linked %u programs in %llu ms\n", links, link_time / 1000000);
+    if (emit_stats) {
+        struct rusage ru_end;
+        getrusage(RUSAGE_SELF, &ru_end);
+        long long ut_ms = (ru_end.ru_utime.tv_sec - buf_stats.ru_start.ru_utime.tv_sec) * 1000LL +
+                          (ru_end.ru_utime.tv_usec - buf_stats.ru_start.ru_utime.tv_usec) / 1000LL;
+        long long st_ms = (ru_end.ru_stime.tv_sec - buf_stats.ru_start.ru_stime.tv_sec) * 1000LL +
+                          (ru_end.ru_stime.tv_usec - buf_stats.ru_start.ru_stime.tv_usec) / 1000LL;
+        fprintf(stderr,
+                "ANGLE_STATS: mode=%d allocs=%llu alloc_bytes=%llu reuses=%llu releases=%llu idle_releases=%llu shrink_releases=%llu alloc_us=%llu minflt=%ld majflt=%ld utime_ms=%lld stime_ms=%lld\n",
+                zephyr_mode, buf_stats.alloc_count, buf_stats.alloc_bytes, buf_stats.reuse_count,
+                buf_stats.release_count, buf_stats.idle_releases, buf_stats.shrink_releases,
+                buf_stats.alloc_ns / 1000ULL,
+                ru_end.ru_minflt - buf_stats.ru_start.ru_minflt,
+                ru_end.ru_majflt - buf_stats.ru_start.ru_majflt, ut_ms, st_ms);
+    }
     if (status) fprintf(stderr, "ANGLE: rejected request %u, EGL %#x\n", op, p_eglGetError());
+    out_release();
+    scratch_release();
     free(bytes);
     if (!select_objects(0, 0, 0)) status = status ? status : 6;
     for (int i = 0; i < CONTEXTS; ++i) if (contexts[i].handle) p_eglDestroyContext(display, contexts[i].handle);
@@ -1285,14 +1407,29 @@ done:
 }
 
 int main(int argc, char **argv) {
-    // channel [directory of this app's linked programs]
+    // channel [directory of this app's linked programs] [--zephyr|--zephyr-eager] [--stats]
     int channel = argc > 1 ? atoi(argv[1]) : -1;
     if (argc > 1) {
         char request = 0;
-        if (argc > 3 || channel < 3) return 7;
-        char real[1024];
-        if (argc == 3 && (!realpath(argv[2], real) || strcmp(real, argv[2]) || strpbrk(real, "\"\\"))) return 7;
-        if (argc == 3) cache_directory = argv[2];
+        int arg = 2;
+        if (argc > 5 || channel < 3) return 7;
+        if (arg < argc && argv[arg][0] != '-') {
+            char real[1024];
+            if (!realpath(argv[arg], real) || strcmp(real, argv[arg]) || strpbrk(real, "\"\\")) return 7;
+            cache_directory = argv[arg++];
+        }
+        while (arg < argc) {
+            if (strcmp(argv[arg], "--zephyr") == 0 && zephyr_mode == MODE_LEGACY) {
+                zephyr_mode = MODE_ZEPHYR_ADAPTIVE;
+            } else if (strcmp(argv[arg], "--zephyr-eager") == 0 && zephyr_mode == MODE_LEGACY) {
+                zephyr_mode = MODE_ZEPHYR_EAGER;
+            } else if (strcmp(argv[arg], "--stats") == 0 && !emit_stats) {
+                emit_stats = 1;
+            } else {
+                return 7;
+            }
+            arg++;
+        }
         signal(SIGPIPE, SIG_IGN);
         int got = transfer(channel, &request, 1, 0);
         if (!got) return 0;

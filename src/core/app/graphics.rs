@@ -2,9 +2,17 @@
 //! Keeps graphics policy, backend selection, QGK pressure mapping, and session
 //! supervision in Core without introducing dynamic dispatch, locks, or heap allocation.
 
-use crate::core::contracts::graphics::{GraphicsBackend, MemoryPressure, PresenterBackend};
+use crate::core::contracts::graphics::{
+    GraphicsBackend, GraphicsEngine, MemoryPressure, PresenterBackend,
+};
 use crate::platforms::memory_pressure::PressureLevel;
 use crate::subsystems::zephyr::{DEFAULT_BUDGET, GraphicsSession, effective_budget};
+
+/// Reads the persisted user-selected graphics pipeline (`Legacy` by default).
+#[must_use]
+pub fn configured_engine() -> GraphicsEngine {
+    crate::core::app::display::graphics_engine().unwrap_or(GraphicsEngine::Legacy)
+}
 
 /// Maps the host macOS pressure level into the platform-neutral Zephyr contract.
 #[must_use]

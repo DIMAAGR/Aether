@@ -11,6 +11,34 @@ pub enum GraphicsBackend {
     Software,
 }
 
+/// User-selectable graphics pipeline mode (A/B seam shared by CLI and Settings).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GraphicsEngine {
+    /// Existing ANGLE Metal pbuffer + Swift presenter baseline.
+    Legacy,
+    /// Zephyr QGK pipeline with active buffer reclamation (incremental Z02–Z08).
+    Zephyr,
+}
+
+impl GraphicsEngine {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Legacy => "legacy",
+            Self::Zephyr => "zephyr",
+        }
+    }
+
+    #[must_use]
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "legacy" => Some(Self::Legacy),
+            "zephyr" => Some(Self::Zephyr),
+            _ => None,
+        }
+    }
+}
+
 /// Host presentation implementation consuming frames from SurfaceFlinger.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PresenterBackend {

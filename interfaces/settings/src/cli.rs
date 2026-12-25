@@ -1,6 +1,8 @@
 //! The only door to Aether. Every reading and every change is a command of the
 //! CLI, which owns the records, their validation and their locks.
-use crate::model::{Account, App, Decision, Environment, Installation, Loss, Preview, Usage};
+use crate::model::{
+    Account, App, Decision, Environment, GraphicsEngine, Installation, Loss, Preview, Usage,
+};
 use serde_json::Value;
 use std::{
     ffi::OsStr,
@@ -19,6 +21,7 @@ pub struct Snapshot {
     pub environments: Vec<Environment>,
     pub accounts: Vec<Account>,
     pub zoom: Option<u32>,
+    pub graphics: Option<GraphicsEngine>,
     pub microg_enabled: bool,
 }
 
@@ -78,6 +81,10 @@ impl Cli {
             environments,
             accounts,
             zoom: self.run(["display", "zoom"]).ok().and_then(|s| s.trim().parse().ok()),
+            graphics: self
+                .run(["display", "graphics"])
+                .ok()
+                .and_then(|s| GraphicsEngine::parse(&s)),
             microg_enabled,
         })
     }
@@ -108,6 +115,10 @@ impl Cli {
 
     pub fn set_zoom(&self, percent: u32) -> Result<(), String> {
         self.run(["display", "zoom", &percent.to_string()]).map(drop)
+    }
+
+    pub fn set_graphics(&self, engine: GraphicsEngine) -> Result<(), String> {
+        self.run(["display", "graphics", engine.as_str()]).map(drop)
     }
 
     pub fn set_microg(&self, enable: bool) -> Result<(), String> {

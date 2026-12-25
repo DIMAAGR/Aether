@@ -106,6 +106,11 @@ pub(super) fn acquire(
     if cache_enabled {
         command.arg(programs(store)?);
     }
+    if crate::core::app::graphics::configured_engine()
+        == crate::core::contracts::graphics::GraphicsEngine::Zephyr
+    {
+        command.arg("--zephyr");
+    }
     match app_worker::start_service(command, logs, "angle-display") {
         Ok(running) => {
             let _ = session.activate();

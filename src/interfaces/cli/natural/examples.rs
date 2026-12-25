@@ -155,6 +155,7 @@ Natural CLI (coexists with traditional flags above):
   aether show|list [installed] apps|permissions [for <pkg>]|environments|accounts [as json]
   aether allow|deny|reset <permission> [permission] for <pkg>
   aether show display zoom | aether set display zoom to <100|125|150|200>%
+  aether show graphics engine | aether set graphics engine to <legacy|zephyr>
   aether show microg status | aether enable microg compatibility with accepted warning | aether disable microg compatibility
   aether show [compact|inline] dashboard [for run <id>] [in <tab> tab]
   aether explain <natural command>

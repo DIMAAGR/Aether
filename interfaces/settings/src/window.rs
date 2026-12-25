@@ -53,6 +53,7 @@ enum Job {
     ResetEnvironment(String),
     RemoveAccount { account_type: String, name: String },
     SetZoom(u32),
+    SetGraphics(GraphicsEngine),
     SetMicrog(bool),
 }
 
@@ -86,7 +87,8 @@ enum Target {
     Lose { loss: Loss, package: String },
     ResetEnvironment(Environment),
     RemoveAccount(crate::model::Account),
-    SetZoom(u32),
+    ZoomControl,
+    GraphicsControl,
     SetMicrog(bool),
 }
 
@@ -287,6 +289,11 @@ define_class!(
         #[unsafe(method(choose:))]
         fn choose(&self, sender: &NSPopUpButton) {
             self.record(sender);
+        }
+
+        #[unsafe(method(pickSegment:))]
+        fn pick_segment(&self, sender: &NSSegmentedControl) {
+            self.pick_display_segment(sender);
         }
     }
 );
@@ -731,7 +738,9 @@ impl Controller {
             }
             Page::Category(category) => self.category_page(*category, apps),
             Page::Section(Section::Apps) => self.apps_page(apps),
-            Page::Section(Section::Display) => self.display_page(snapshot.zoom),
+            Page::Section(Section::Display) => {
+                self.display_page(snapshot.zoom, snapshot.graphics)
+            }
             Page::Section(Section::Storage) => self.storage_page(apps),
             Page::Section(Section::Accounts) => self.accounts_page(&snapshot.accounts),
             Page::Section(Section::Developer) => self.developer_page(&snapshot.environments),
@@ -843,25 +852,149 @@ impl Controller {
         views
     }
 
-    fn display_page(&self, zoom: Option<u32>) -> Vec<(Retained<NSView>, f64)> {
-        let Some(current) = zoom else {
-            return vec![(self.text("Display zoom is unavailable with this version of the CLI.", 13.0), 0.0)];
-        };
+    fn display_page(
+        &self,
+        zoom: Option<u32>,
+        graphics: Option<GraphicsEngine>,
+    ) -> Vec<(Retained<NSView>, f64)> {
         let mtm = self.mtm();
-        let rows = [100, 125, 150, 200].map(|value| {
-            let title = format!("{value}%");
-            let button = self.button(
-                if value == current { "Selected" } else { "Select" },
-                &format!("Display zoom {title}"),
-                (value != current).then_some(Target::SetZoom(value)),
+        let zoom_values = [100u32, 125, 150, 200];
+        let active_scale = zoom.map_or("—".to_owned(), |v| format!("{v}%"));
+        let active_engine = graphics.unwrap_or(GraphicsEngine::Legacy);
+        let preview = display_preview(
+            "1080 × 2400 · 420 dpi",
+            &active_scale,
+            active_engine.label(),
+            active_engine == GraphicsEngine::Zephyr,
+            mtm,
+        );
+
+        let mut sections: Vec<(Retained<NSView>, f64)> = vec![(preview, 18.0)];
+
+        if let Some(current) = zoom {
+            let labels: Vec<Retained<NSString>> = zoom_values
+                .iter()
+                .map(|v| NSString::from_str(&format!("{v}%")))
+                .collect();
+            let label_array = NSArray::from_retained_slice(&labels);
+            // SAFETY: self implements pickSegment: and outlives the control.
+            let seg = unsafe {
+                NSSegmentedControl::segmentedControlWithLabels_trackingMode_target_action(
+                    &label_array,
+                    NSSegmentSwitchTracking::SelectOne,
+                    Some(self),
+                    Some(sel!(pickSegment:)),
+                    mtm,
+                )
+            };
+            let selected = zoom_values
+                .iter()
+                .position(|&v| v == current)
+                .unwrap_or(0) as isize;
+            seg.setSelectedSegment(selected);
+            seg.setTag(self.target(Target::ZoomControl));
+            seg.setAccessibilityLabel(Some(&NSString::from_str("Display scale")));
+            size(&seg, 232.0, 26.0);
+            let scale_row = row(
+                None,
+                "Scale",
+                &[format!("Larger Text ←  {current}%  → More Space")],
+                Some(&seg),
+                mtm,
             );
-            row(None, &title, &[], Some(&button), mtm)
+            sections.push((self.text("Resolution & Scale", 13.0), 6.0));
+            sections.push((card(&[scale_row], mtm), 18.0));
+        } else {
+            sections.push((
+                self.text("Display zoom is unavailable with this version of the CLI.", 13.0),
+                12.0,
+            ));
+        }
+
+        let engine_look = Look {
+            title: "",
+            symbol: "display.2",
+            color: if active_engine == GraphicsEngine::Zephyr {
+                0x2856D6
+            } else {
+                0x8E8E93
+            },
+        };
+        let engine_detail = match graphics {
+            Some(GraphicsEngine::Zephyr) => {
+                "Zephyr ativo: orçamento QGK sob pressão e liberação imediata de buffers grandes em angle_display (zero-copy IOSurface nas próximas etapas)."
+            }
+            Some(GraphicsEngine::Legacy) => {
+                "Legacy (padrão): pipeline ANGLE Metal pbuffer + apresentador Swift estável para comparação A/B."
+            }
+            None => "Graphics engine selection is unavailable with this version of the CLI.",
+        };
+        let engine_control: Option<Retained<NSView>> = graphics.map(|current| {
+            let labels = NSArray::from_retained_slice(&[
+                NSString::from_str("Legacy"),
+                NSString::from_str("Zephyr"),
+            ]);
+            // SAFETY: self implements pickSegment: and outlives the control.
+            let seg = unsafe {
+                NSSegmentedControl::segmentedControlWithLabels_trackingMode_target_action(
+                    &labels,
+                    NSSegmentSwitchTracking::SelectOne,
+                    Some(self),
+                    Some(sel!(pickSegment:)),
+                    mtm,
+                )
+            };
+            seg.setSelectedSegment(if current == GraphicsEngine::Zephyr {
+                1
+            } else {
+                0
+            });
+            seg.setTag(self.target(Target::GraphicsControl));
+            seg.setAccessibilityLabel(Some(&NSString::from_str("Graphics engine")));
+            size(&seg, 152.0, 26.0);
+            Retained::into_super(Retained::into_super(seg))
         });
-        vec![
-            (self.text("Display zoom", 15.0), 8.0),
-            (card(&rows, mtm), 10.0),
-            (self.text("Adjust text, icons and controls in all Android apps. Reopen running apps to apply the change.", 12.0), 0.0),
-        ]
+        let engine_row = row(
+            Some(&tile(&engine_look, 24.0, mtm)),
+            "Graphics Engine",
+            &[engine_detail.to_owned()],
+            engine_control.as_deref(),
+            mtm,
+        );
+        sections.push((self.text("Graphics", 13.0), 6.0));
+        sections.push((card(&[engine_row], mtm), 10.0));
+        sections.push((
+            self.text(
+                "Reopen running Android apps to apply Display scale or Graphics Engine changes.",
+                11.0,
+            ),
+            0.0,
+        ));
+        sections
+    }
+
+    fn pick_display_segment(&self, sender: &NSSegmentedControl) {
+        let selected = sender.selectedSegment();
+        let job = match self.ivars().targets.borrow().get(sender.tag() as usize) {
+            Some(Target::ZoomControl) => {
+                let values = [100u32, 125, 150, 200];
+                let Some(&value) = values.get(selected as usize) else {
+                    return;
+                };
+                Job::SetZoom(value)
+            }
+            Some(Target::GraphicsControl) => {
+                let engine = match selected {
+                    0 => GraphicsEngine::Legacy,
+                    1 => GraphicsEngine::Zephyr,
+                    _ => return,
+                };
+                Job::SetGraphics(engine)
+            }
+            _ => return,
+        };
+        sender.setEnabled(false);
+        self.request(job);
     }
 
     fn microg_card(&self, enabled: bool) -> Retained<NSView> {
@@ -1125,10 +1258,6 @@ impl Controller {
                     ("Remove", "Cancel"),
                     Job::RemoveAccount { account_type, name },
                 );
-            }
-            Some(Target::SetZoom(value)) => {
-                sender.setEnabled(false);
-                self.request(Job::SetZoom(*value));
             }
             Some(Target::SetMicrog(true)) => {
                 self.ask(
@@ -1587,6 +1716,9 @@ fn work(cli: &Cli, jobs: &mpsc::Receiver<Job>) {
                 cli.remove_account(&account_type, &name),
             ),
             Job::SetZoom(value) => ("Display zoom did not change", cli.set_zoom(value)),
+            Job::SetGraphics(engine) => {
+                ("Graphics engine did not change", cli.set_graphics(engine))
+            }
             Job::SetMicrog(enable) => (
                 "microG signature compatibility did not change",
                 cli.set_microg(enable),

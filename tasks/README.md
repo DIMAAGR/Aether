@@ -429,7 +429,7 @@ Direção aprovada no [ADR 017](../docs/decisions/decisoes.md#adr-017--cinco-pil
 | AET-196 | [Conferir a assinatura do APK em Rust](196-assinatura-em-rust.md) | Planejada · M08 | AET-073 |
 | AET-208 | [Zephyr Z00: auditoria integral e baseline gráfica](208-zephyr-auditoria-baseline.md) | Concluída em `25/12/2026` · `0.23.24+182` · [ADR 113](../docs/decisions/decisoes.md#adr-113--zephyr-subsistema-gráfico-dinâmico-em-migração-incremental) · [zephyr.md](../docs/architecture/zephyr.md) | AET-152, AET-183, AET-194, AET-206 |
 | AET-209 | [Zephyr Z01: fundação e integração mínima com o Core](209-zephyr-fundacao-core.md) | Concluída em `25/12/2026` · `0.23.25+183` (`1288/0/20`, `55/0/3`, repouso sem regressão) | AET-208 |
-| AET-210 | [Zephyr Z02: ciclo de vida gráfico integrado ao QGK](210-zephyr-qgk-ciclo-vida.md) | Em andamento · `0.23.26+184` (`1291/0/20`; falta liberação física real + seletor Settings) | AET-209 |
+| AET-210 | [Zephyr Z02: ciclo de vida gráfico integrado ao QGK](210-zephyr-qgk-ciclo-vida.md) | Em andamento · `0.23.27+185` (`Zephyr-adaptativo` comprovado; rastreando redraw ocioso do `Notes`) | AET-209 |
 | AET-211 | [Zephyr Z03: apresentador nativo macOS em Rust (A/B com Swift)](211-zephyr-apresentador-rust.md) | Planejada | AET-209, AET-210 |
 | AET-212 | [Zephyr Z04: memória gráfica compartilhada e zero-copy (`IOSurface` / fences)](212-zephyr-memoria-zero-copy.md) | Planejada | AET-209, AET-210 |
 | AET-213 | [Zephyr Z05: compositor dinâmico e gerenciamento de superfícies](213-zephyr-compositor.md) | Planejada | AET-212 |

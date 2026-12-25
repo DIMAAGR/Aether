@@ -160,6 +160,10 @@ mod tests {
         eq("reset camera permission for uptodown", &["permission", "reset", "uptodown", "android.permission.CAMERA"]);
         eq("allow notifications for uptodown", &["permission", "allow", "uptodown", "android.permission.POST_NOTIFICATIONS"]);
         eq("set display zoom to 125%", &["display", "zoom", "125"]);
+        eq("show display graphics", &["display", "graphics"]);
+        eq("show graphics engine", &["display", "graphics"]);
+        eq("set display graphics to zephyr", &["display", "graphics", "zephyr"]);
+        eq("set graphics engine to legacy", &["display", "graphics", "legacy"]);
         eq("show microg status", &["microg", "status"]);
         eq("disable microg compatibility", &["microg", "disable"]);
         eq("enable microg compatibility", &["microg", "enable"]);

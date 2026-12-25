@@ -671,6 +671,7 @@ fn parse_show(args: &[String]) -> Result<Translation, String> {
         ["permissions", "for", _] => Ok(Translation::new(vec!["list".into(), "permissions".into(), "--package".into(), args[2].clone()], vec![("Query", "Permissions".into()), ("Package", args[2].clone())])),
         ["permissions", "for", _, "as", "json"] => Ok(Translation::new(vec!["list".into(), "permissions".into(), "--package".into(), args[2].clone(), "--json".into()], vec![("Query", "Permissions".into()), ("Package", args[2].clone()), ("Format", "json".into())])),
         ["display", "zoom"] => Ok(Translation::new(vec!["display".into(), "zoom".into()], vec![("Query", "Display zoom".into())])),
+        ["display", "graphics"] | ["graphics", "engine"] | ["graphics", "mode"] => Ok(Translation::new(vec!["display".into(), "graphics".into()], vec![("Query", "Graphics engine".into())])),
         ["microg", "status"] | ["microg"] => Ok(Translation::new(vec!["microg".into(), "status".into()], vec![("Query", "microG ADR 104 status".into())])),
         ["accounts"] => Ok(Translation::new(vec!["accounts".into(), "list".into()], vec![("Query", "Accounts".into())])),
         ["accounts", "as", "json"] => Ok(Translation::new(vec!["accounts".into(), "list".into(), "--json".into()], vec![("Query", "Accounts".into()), ("Format", "json".into())])),
@@ -783,7 +784,27 @@ fn parse_set(args: &[String]) -> Result<Translation, String> {
                 vec![("Setting", "Display zoom".into()), ("Value", format!("{pct}%"))],
             ))
         }
-        _ => Err("Unknown `set` command. Supported: `aether set display zoom to <100|125|150|200>%`.".into()),
+        ["display", "graphics", "to", raw]
+        | ["display", "graphics", raw]
+        | ["graphics", "engine", "to", raw]
+        | ["graphics", "engine", raw]
+        | ["graphics", "mode", "to", raw]
+        | ["graphics", "mode", raw] => {
+            let mode = match *raw {
+                "legacy" | "classic" => "legacy",
+                "zephyr" => "zephyr",
+                _ => {
+                    return Err(format!(
+                        "invalid graphics engine `{raw}` (expected `legacy` or `zephyr`)"
+                    ));
+                }
+            };
+            Ok(Translation::new(
+                vec!["display".into(), "graphics".into(), mode.into()],
+                vec![("Setting", "Graphics engine".into()), ("Value", mode.into())],
+            ))
+        }
+        _ => Err("Unknown `set` command. Supported: `aether set display zoom to <100|125|150|200>%`, `aether set graphics engine to <legacy|zephyr>`.".into()),
     }
 }
 
