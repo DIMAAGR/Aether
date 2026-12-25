@@ -47,4 +47,24 @@ O `render-probe` cobre `PixelCopy` de janela e de `SurfaceView`, `TextureView`, 
 | Recibo até a tela (ms) | 26,5 | 22,9 | 25,3 | 25,7 |
 | Memória da sessão (MB) | 238,5 | 248,3 | 317,9 | 324,6 |
 
-A CPU cai e a memória sobe. As diferenças de primeiro quadro e de recibo ficam dentro da dispersão. O provedor guarda quatro superfícies além do pbuffer, que só serve ao caminho de pixels.
+A CPU cai e a memória sobe. As diferenças de primeiro quadro e de recibo ficam dentro da dispersão.
+
+## Onde está a memória
+
+Hipótese testada: o pbuffer do provedor, que só serve ao caminho de pixels, seria o excesso. Uma variante o reduziu a 1×1 enquanto o anel atendia. **Refutada.** O provedor ficou nos mesmos 42,5 MB na Calculadora e 90,2 MB em Notes ([24 amostras em pressão Normal](abba-189-pbuffer.jsonl), `run-20261225-195923`). A variante foi retirada.
+
+`footprint` do provedor na Calculadora em repouso, uma rodada por linha (`run-20261225-200506`, `200518`, `200529`):
+
+| | IOSurface | GPU | Buffer de resposta |
+| --- | ---: | ---: | ---: |
+| Legacy | 0 | 7440 KB | 3136 KB |
+| Zephyr, pbuffer 1×1 | 12 MB | 4528 KB | 0 |
+| Zephyr, pbuffer inteiro | 12 MB | 4528 KB | 0 |
+
+O excesso são as quatro superfícies do anel, de 3184 KB cada. Elas continuam residentes com o app parado.
+
+**Não medido.** No Zephyr, cada buffer Android compartilhado tem só uma página tocada. No Legacy ele guarda o quadro, mas o `footprint` não cobra essas páginas de nenhum processo. A diferença real para a máquina pode ser menor que a da tabela.
+
+## Viewport inicial
+
+A EGL manda um contexto começar com viewport e scissor do tamanho da primeira superfície. A ANGLE Metal devolve 0×0, nos dois motores. Um app que nunca chamasse `glViewport` não desenharia nada. Corrigido no provedor em `0.23.31+189`. O teste novo reprova o provedor da `0.23.30+188` e passa em 40 de 40 rodadas (`run-20261225-200608`). `stream` passa (`200609`) e o `render-probe` continua idêntico (`200626`, `200638`).

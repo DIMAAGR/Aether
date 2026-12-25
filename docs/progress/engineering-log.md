@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-25 · A new GL context starts with the size of its window · 0.23.31+189.** EGL gives a context the viewport of its first surface. ANGLE Metal left it at 0×0 in both engines, so an app that never calls `glViewport` would draw nothing. The provider now sets it. The new check fails on build 188 and passes 40 of 40 runs. The render probe stays identical in Legacy and Zephyr.
+
+The same round tested where the extra memory of Zephyr is. Shrinking the provider's own surface to 1×1 saved nothing in 24 runs, so that change was dropped. The cost is the four shared pictures, 12 MB that stay resident while the app is idle. [Evidence](../../tasks/evidencias/212/README.md#onde-está-a-memória)
+
 **2026-12-25 · Zephyr QGK session: pressure is measured from its own budget · 0.23.30+188.** `apply_pressure` started from the default budget, so a session with a custom one changed limits at the first signal, and a session created under Warning had no way back to its own. The session now keeps its base budget and derives every level from it. It lives with the ANGLE process instead of ending when the spawn returned, and an illegal transition is an error instead of being ignored. Tested with Normal, Warning, Warning, Critical and Normal on a custom budget. Pressure is still read only when the session starts. Notes opened in both engines (`run-20261225-195300`, `195310`). [AET-210](../../tasks/210-zephyr-qgk-ciclo-vida.md)
 
 **2026-12-25 · Zephyr Z04 (`AET-212`) shared pictures from ANGLE to the window · 0.23.29+187.** With Zephyr selected, ANGLE draws into IOSurfaces that Metal samples, and no pixel crosses the CPU for a plain window. In an ABBA run on one build, the graphics provider used 46% less CPU in Calculator (35.5 to 19.0 ms) and 76% less in Notes (261.5 to 64 ms). Memory went **up** by 7 to 10 MB per session. First frame and frame latency did not change beyond the spread. Legacy stays the default.

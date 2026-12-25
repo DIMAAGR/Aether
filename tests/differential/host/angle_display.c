@@ -68,6 +68,7 @@ struct context {
     GLuint scratch[SCRATCH]; // vertices per attribute, then indices
     unsigned int group; // contexts that share their textures
     unsigned int version;
+    int seen; // was current once
     GLuint program, external[TEXTURE_UNITS]; // bound to TEXTURE_EXTERNAL, which only this process knows
     GLuint draw_fbo, read_fbo; // logical guest framebuffer bindings (0 = default surface / active ios_fbo)
 };
@@ -1608,6 +1609,13 @@ static int select_objects(unsigned int context, unsigned int draw, unsigned int 
         // Another context of the group may have moved a texture in use here.
         join_attachments(GL_DRAW_FRAMEBUFFER);
         join_attachments(GL_READ_FRAMEBUFFER);
+        // A context starts with the size of its first surface (EGL 1.5, section
+        // 3.7.3). ANGLE Metal leaves it empty.
+        if (!c->seen && draw) {
+            gl.glViewport(0, 0, surfaces[draw - 1].width, surfaces[draw - 1].height);
+            gl.glScissor(0, 0, surfaces[draw - 1].width, surfaces[draw - 1].height);
+        }
+        c->seen = 1;
         if (draw) ios_prepare(&surfaces[draw - 1]);
         ios_rebind_default();
         if (draw && !surfaces[draw - 1].cleared) first_clear(&surfaces[draw - 1]);

@@ -138,6 +138,14 @@ static void select_context(unsigned int id) {
     context = id;
 }
 
+// Whatever stands for the surface, a new context draws on all of it.
+static void starts_with_surface(void) {
+    for (int i = 0; i < 2; ++i) {
+        unsigned int *r = ask(OP_glGetIntegerv, WORDS(i ? GL_SCISSOR_BOX : GL_VIEWPORT));
+        CHECK(r[0] == 16 && !r[1] && !r[2] && r[3] == SIZE && r[4] == SIZE);
+    }
+}
+
 int main(int argc, char **argv) {
     CHECK(argc == 3);
     int pair[2];
@@ -181,6 +189,7 @@ int main(int argc, char **argv) {
     CHECK(r[0] == SUCCESS);
     surface = r[1];
     select_context(first);
+    starts_with_surface();
     CHECK(ask(OP_ENABLE_IOSURFACE, WORDS(surface, 1))[0] == SUCCESS);
 
     // The app still has the default framebuffer.
@@ -228,8 +237,24 @@ int main(int argc, char **argv) {
     draw(80);
     select_context(second);
     CHECK(integer(GL_FRAMEBUFFER_BINDING) == 0);
+    starts_with_surface();
     CHECK(swap(shown[2], &shown[5]) == SUCCESS && pixel(shown[5], SIZE - 1) == 80 << 16);
     select_context(first);
+
+    // OpenGL ES 1 has no framebuffer objects: it draws on a whole surface, and
+    // its frames go as pixels.
+    context = 0;
+    r = ask(OP_CREATE_CONTEXT, WORDS(0, 0, 1));
+    CHECK(r[0] == SUCCESS);
+    select_context(r[1]);
+    float plain[] = {0, 1, 0, 1};
+    put(OP_glClearColor, plain, 16);
+    put(OP_glClear, WORDS(GL_COLOR_BUFFER_BIT));
+    CHECK(swap(nobody, &other) == BAD_MATCH);
+    r = ask(OP_SWAP, WORDS(surface, SIZE, SIZE));
+    CHECK(r[0] == SUCCESS && (r[1] & 0xffffff) == 0x00ff00 && (r[SIZE * SIZE] & 0xffffff) == 0x00ff00);
+    select_context(first);
+    CHECK(integer(GL_DRAW_FRAMEBUFFER_BINDING) == 0 && ask(OP_glGetError, NULL, 0)[0] == GL_NO_ERROR);
 
     // Buffers that never come back do not keep pixels on the slow path.
     drain();

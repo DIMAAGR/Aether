@@ -1,6 +1,6 @@
 # AET-212 — Zephyr Z04: memória gráfica compartilhada e zero-copy (`IOSurface` / fences)
 
-**Estado:** Em andamento · `0.23.29+187`, `0.23.30+188` (caminho IOSurface em uso no Zephyr, Legacy segue como padrão. Faltam memória, fence assíncrona e mais apps. Prioridade 2 no [ADR 113](../docs/decisions/decisoes.md#adr-113--zephyr-subsistema-gráfico-dinâmico-em-migração-incremental)) · **Depende de:** [AET-209](209-zephyr-fundacao-core.md), [AET-210](210-zephyr-qgk-ciclo-vida.md).  
+**Estado:** Em andamento · `0.23.29+187` a `0.23.31+189` (caminho IOSurface em uso no Zephyr, Legacy segue como padrão. Faltam memória, fence assíncrona e mais apps. Prioridade 2 no [ADR 113](../docs/decisions/decisoes.md#adr-113--zephyr-subsistema-gráfico-dinâmico-em-migração-incremental)) · **Depende de:** [AET-209](209-zephyr-fundacao-core.md), [AET-210](210-zephyr-qgk-ciclo-vida.md).  
 **Trilha:** Zephyr (`Z04`) · **Decisão:** [ADR 113](../docs/decisions/decisoes.md#adr-113--zephyr-subsistema-gráfico-dinâmico-em-migração-incremental).
 
 ## Objetivo
@@ -33,7 +33,7 @@ Eliminar prioritariamente o caminho síncrono **`glReadPixels → _MTLCommandBuf
 **Limites conhecidos.**
 
 - A espera da fence é síncrona no provedor: cerca de 0,6 ms por quadro na Calculadora e 1,4 ms em Notes. A versão assíncrona precisa de `EGL_ANGLE_wait_until_work_scheduled` ou de um `MTLSharedEvent`, que esta ANGLE não expõe.
-- A memória sobe de 7 a 10 MB por sessão. O pbuffer continua alocado ao lado do anel. Soltá-lo é o próximo passo da tarefa.
+- A memória sobe de 7 a 10 MB por sessão. São as quatro superfícies do anel, que ficam residentes com o app parado. Reduzir o pbuffer foi testado e [não economiza nada](evidencias/212/README.md#onde-está-a-memória). O próximo passo é devolver, em repouso, as superfícies que a janela não mostra.
 - Uma janela com `SurfaceView` ou outra camada filha é composta em memória. O ganho dessa composição pertence à AET-213.
 - Um `ImageReader` do app que declare exatamente `0x900` recebe nomes. A leitura por GL funciona enquanto a superfície vive e depois devolve uma imagem limpa.
 - `glDrawBuffers(NONE)` no framebuffer padrão não passa de um slot para o outro.
