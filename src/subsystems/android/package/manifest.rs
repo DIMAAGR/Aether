@@ -30,9 +30,37 @@ pub(super) const NAME: AndroidAttr = AndroidAttr {
     name: "name",
     id: 0x0101_0003,
 };
-const REQUIRED: AndroidAttr = AndroidAttr {
+pub(super) const REQUIRED: AndroidAttr = AndroidAttr {
     name: "required",
     id: 0x0101_028e,
+};
+pub(super) const REQ_TOUCH_SCREEN: AndroidAttr = AndroidAttr {
+    name: "reqTouchScreen",
+    id: 0x0101_0227,
+};
+pub(super) const REQ_KEYBOARD_TYPE: AndroidAttr = AndroidAttr {
+    name: "reqKeyboardType",
+    id: 0x0101_0228,
+};
+pub(super) const REQ_HARD_KEYBOARD: AndroidAttr = AndroidAttr {
+    name: "reqHardKeyboard",
+    id: 0x0101_0229,
+};
+pub(super) const REQ_NAVIGATION: AndroidAttr = AndroidAttr {
+    name: "reqNavigation",
+    id: 0x0101_022a,
+};
+pub(super) const REQ_FIVE_WAY_NAV: AndroidAttr = AndroidAttr {
+    name: "reqFiveWayNav",
+    id: 0x0101_0232,
+};
+pub(super) const GL_ES_VERSION: AndroidAttr = AndroidAttr {
+    name: "glEsVersion",
+    id: 0x0101_0281,
+};
+pub(super) const VERSION: AndroidAttr = AndroidAttr {
+    name: "version",
+    id: 0x0101_0519,
 };
 const VERSION_CODE: AndroidAttr = AndroidAttr {
     name: "versionCode",
@@ -173,8 +201,23 @@ pub(super) struct Declared {
     pub(super) uses_permissions: Vec<(String, Vec<Attribute>)>,
     /// `<permission>` declarations.
     pub(super) permissions: Vec<Vec<Attribute>>,
+    /// `<uses-configuration>` declarations under `<manifest>`.
+    pub(super) uses_configurations: Vec<Vec<Attribute>>,
+    /// `<uses-feature>` declarations directly under `<manifest>`.
+    pub(super) uses_features: Vec<Vec<Attribute>>,
+    /// `<feature-group>` declarations under `<manifest>`.
+    pub(super) feature_groups: Vec<FeatureGroupDeclaration>,
+    /// Unexpected child elements inside `<uses-configuration>` or `<uses-feature>`.
+    pub(super) config_unmodelled: bool,
     pub(super) queries: super::visibility::Queries,
     pub(super) unmodelled: Vec<String>,
+}
+
+/// One `<feature-group>` under `<manifest>` with its `<uses-feature>` entries.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct FeatureGroupDeclaration {
+    pub(super) features: Vec<Vec<Attribute>>,
+    pub(super) other_child: bool,
 }
 
 /// Literal Java shared-library request from an application manifest.
@@ -622,6 +665,34 @@ fn parse_as(
                             .declared
                             .uses_permissions
                             .push((name.clone(), attributes.clone()));
+                    }
+                    (Some("manifest"), "uses-configuration") if stack.len() == 1 => {
+                        manifest
+                            .declared
+                            .uses_configurations
+                            .push(attributes.clone());
+                    }
+                    (Some("manifest"), "uses-feature") if stack.len() == 1 => {
+                        manifest.declared.uses_features.push(attributes.clone());
+                    }
+                    (Some("manifest"), "feature-group") if stack.len() == 1 => {
+                        manifest
+                            .declared
+                            .feature_groups
+                            .push(FeatureGroupDeclaration::default());
+                    }
+                    (Some("feature-group"), "uses-feature") if stack.len() == 2 => {
+                        if let Some(group) = manifest.declared.feature_groups.last_mut() {
+                            group.features.push(attributes.clone());
+                        }
+                    }
+                    (Some("feature-group"), _) if stack.len() == 2 => {
+                        if let Some(group) = manifest.declared.feature_groups.last_mut() {
+                            group.other_child = true;
+                        }
+                    }
+                    (Some("uses-configuration" | "uses-feature"), _) => {
+                        manifest.declared.config_unmodelled = true;
                     }
                     (Some("manifest"), "original-package" | "adopt-permissions")
                         if stack.len() == 1 =>

@@ -793,7 +793,88 @@ pub(crate) struct PackageInfo {
     pub(crate) permissions: Option<Vec<PermissionInfo>>,
     /// The certificate in the deprecated `signatures`.
     pub(crate) signature: Option<Vec<u8>>,
+    pub(crate) config_preferences: Option<Vec<ConfigurationInfo>>,
+    pub(crate) req_features: Option<Vec<FeatureInfo>>,
+    pub(crate) feature_groups: Option<Vec<FeatureGroupInfo>>,
     pub(crate) signing: Option<SigningInfo>,
+}
+
+/// Android 15 r1 `ConfigurationInfo`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct ConfigurationInfo {
+    pub(crate) req_touch_screen: i32,
+    pub(crate) req_keyboard_type: i32,
+    pub(crate) req_navigation: i32,
+    pub(crate) req_input_features: i32,
+    pub(crate) req_gl_es_version: i32,
+}
+
+impl ConfigurationInfo {
+    #[cfg(test)]
+    fn read(r: &mut In<'_, '_>) -> io::Result<Self> {
+        Ok(Self {
+            req_touch_screen: r.int()?,
+            req_keyboard_type: r.int()?,
+            req_navigation: r.int()?,
+            req_input_features: r.int()?,
+            req_gl_es_version: r.int()?,
+        })
+    }
+
+    fn write(&self, w: &mut Out<'_>) {
+        w.int(self.req_touch_screen);
+        w.int(self.req_keyboard_type);
+        w.int(self.req_navigation);
+        w.int(self.req_input_features);
+        w.int(self.req_gl_es_version);
+    }
+}
+
+/// Android 15 r1 `FeatureInfo`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct FeatureInfo {
+    pub(crate) name: Option<String>,
+    pub(crate) version: i32,
+    pub(crate) req_gl_es_version: i32,
+    pub(crate) flags: i32,
+}
+
+impl FeatureInfo {
+    #[cfg(test)]
+    fn read(r: &mut In<'_, '_>) -> io::Result<Self> {
+        Ok(Self {
+            name: r.s8()?,
+            version: r.int()?,
+            req_gl_es_version: r.int()?,
+            flags: r.int()?,
+        })
+    }
+
+    fn write(&self, w: &mut Out<'_>) {
+        w.s8(self.name.as_deref());
+        w.int(self.version);
+        w.int(self.req_gl_es_version);
+        w.int(self.flags);
+    }
+}
+
+/// Android 15 r1 `FeatureGroupInfo`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct FeatureGroupInfo {
+    pub(crate) features: Option<Vec<FeatureInfo>>,
+}
+
+impl FeatureGroupInfo {
+    #[cfg(test)]
+    fn read(r: &mut In<'_, '_>) -> io::Result<Self> {
+        Ok(Self {
+            features: r.typed_array(FeatureInfo::read)?,
+        })
+    }
+
+    fn write(&self, w: &mut Out<'_>) {
+        w.typed(self.features.as_deref(), |w, f| f.write(w));
+    }
 }
 
 /// Android 15 r1 `PermissionInfo` of a declaration with a name and a
@@ -856,10 +937,13 @@ impl PackageInfo {
         }
         let requested_permissions = r.s8_array()?;
         let requested_permissions_flags = r.int_array()?;
-        // signatures, configPreferences, reqFeatures, featureGroups, attributions
-        for _ in 0..5 {
-            r.absent()?;
-        }
+        // signatures
+        r.absent()?;
+        let config_preferences = r.typed_array(ConfigurationInfo::read)?;
+        let req_features = r.typed_array(FeatureInfo::read)?;
+        let feature_groups = r.typed_array(FeatureGroupInfo::read)?;
+        // attributions
+        r.absent()?;
         let install_location = r.int()?;
         let (is_stub, core_app, required_for_all_users) = (r.flag()?, r.flag()?, r.flag()?);
         let restricted_account_type = r.s8()?;
@@ -904,6 +988,9 @@ impl PackageInfo {
             overlay_is_static,
             compile_sdk_version,
             compile_sdk_version_codename,
+            config_preferences,
+            req_features,
+            feature_groups,
             is_apex,
             is_active_apex,
             archive_time_millis,
@@ -970,9 +1057,10 @@ impl PackageInfo {
         w.int_array(self.requested_permissions_flags.as_deref());
         let signature = self.signature.as_ref().map(std::slice::from_ref);
         w.typed(signature, |w, certificate| w.byte_array(certificate));
-        for _ in 0..4 {
-            w.absent();
-        }
+        w.typed(self.config_preferences.as_deref(), |w, c| c.write(w));
+        w.typed(self.req_features.as_deref(), |w, f| f.write(w));
+        w.typed(self.feature_groups.as_deref(), |w, g| g.write(w));
+        w.absent(); // attributions
         w.int(self.install_location);
         w.flag(self.is_stub);
         w.flag(self.core_app);
