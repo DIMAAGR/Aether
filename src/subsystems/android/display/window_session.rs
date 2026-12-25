@@ -1595,7 +1595,23 @@ impl<'a, A: App> WindowSessions<'a, A> {
                     || dialog::is_overlay(attrs) != overlay
                     || attrs.format != initial.format
                 {
-                    return Err(refused(EX_UNSUPPORTED_OPERATION, "dialog policy change"));
+                    return Err(refused(
+                        EX_UNSUPPORTED_OPERATION,
+                        format!(
+                            "dialog policy change: ok={policy_ok} kind={}->{} fmt={}->{} overlay={}->{} flags={:#x}->{:#x} alpha={} blur={} feat={}",
+                            initial.kind,
+                            attrs.kind,
+                            initial.format,
+                            attrs.format,
+                            overlay,
+                            dialog::is_overlay(attrs),
+                            initial.flags,
+                            attrs.flags,
+                            attrs.alpha,
+                            attrs.blur_behind_radius,
+                            attrs.input_features,
+                        ),
+                    ));
                 }
             } else if attrs.kind != TYPE_BASE_APPLICATION {
                 return Err(refused(EX_UNSUPPORTED_OPERATION, "window type change"));
@@ -1832,6 +1848,13 @@ impl<'a, A: App> WindowSessions<'a, A> {
             height: 0,
             format: window.format,
         };
+        // Keep the window's merged global bounds aligned with the task so
+        // apps calling Resources.updateConfiguration(appConfig) do not
+        // resize BLASTBufferQueue to the desktop coordinate reservation
+        // during relayoutAsync (ViewRootImpl.relayoutWindow).
+        let mut window_global = layout.activity.clone();
+        window_global.seq = layout.global.seq;
+        window_global.window.activity_type = layout.global.window.activity_type;
         let (bytes, offsets) = Relayout {
             result,
             frames: ClientWindowFrames {
@@ -1855,7 +1878,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
                 parent_frame: Rect::default(),
                 compat_scale: 1.0,
             },
-            configurations: [&layout.global, &layout.activity, &layout.activity],
+            configurations: [&window_global, &layout.activity, &layout.activity],
             surface: export.then_some(&surface),
             insets: InsetsState::for_display(screen.width as i32, screen.height as i32, inverse),
             sync_seq_id: -1,

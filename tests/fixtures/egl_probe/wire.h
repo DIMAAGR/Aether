@@ -11,7 +11,7 @@
 
 enum {
     BATCH_LIMIT = (64 << 20) + 4096, // one texture upload
-    REPLY_LIMIT = 64 << 20, // one frame or read back
+    REPLY_LIMIT = (64 << 20) + 4, // one SURFACE_LIMIT square RGBA frame or read back, plus status word
     VALUES_LIMIT = 4096, // one state query
     SURFACE_LIMIT = 4096, // pixels on a side
     CONFIG_LIMIT = 64,

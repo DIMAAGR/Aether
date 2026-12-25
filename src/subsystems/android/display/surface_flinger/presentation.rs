@@ -508,6 +508,10 @@ impl Queue {
         // r1 ClientCache keeps an allocation whatever its format is.
         let file = if matches!(frame.format, 1 | 2) {
             if !self.may_draw(size) && !self.dialog {
+                eprintln!(
+                    "surfaceflinger: frame size {size:?} outside displayed={:?} requested={:?} authorized={:?}",
+                    self.displayed, self.requested, self.authorized
+                );
                 return Err(io::ErrorKind::PermissionDenied.into());
             }
             let file = if let Some(reader) = source {

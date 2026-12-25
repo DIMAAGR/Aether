@@ -780,7 +780,7 @@ static int image_read(void) {
     GLuint texture = in32(), framebuffer = 0;
     GLsizei width = in32(), height = in32();
     if (!in_done() || width <= 0 || height <= 0 || width > 16384 || height > 16384 ||
-        (size_t)width * height * 4 > REPLY_LIMIT) return refuse();
+        (size_t)width * height * 4 > REPLY_LIMIT - 4) return refuse();
     if (current->version == 1 || !angle.glIsTexture(texture)) return answer(0);
     size_t size = (size_t)width * height * 4;
     unsigned char *o = out_reserve(4 + size);

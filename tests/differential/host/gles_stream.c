@@ -44,7 +44,7 @@ static void start(const char *path, const char *libraries) {
     test_socket_fd = pair[0];
     posix_spawn_file_actions_t actions;
     posix_spawn_file_actions_init(&actions);
-    posix_spawn_file_actions_addchdir(&actions, libraries);
+    posix_spawn_file_actions_addchdir_np(&actions, libraries);
     posix_spawn_file_actions_adddup2(&actions, pair[1], 3 + pair[1]);
     char fd[16];
     snprintf(fd, sizeof(fd), "%d", 3 + pair[1]);
@@ -862,6 +862,22 @@ int main(int argc, char **argv) {
     // A context of ES 3 has no matrices.
     glMatrixMode(0x1700);
     CHECK(glGetError() == GL_INVALID_OPERATION);
+
+    // A full SURFACE_LIMIT square frame plus its status word fits in REPLY_LIMIT.
+    ANativeWindow max_window = {.width = SURFACE_LIMIT, .height = SURFACE_LIMIT};
+    EGLSurface max_surface = eglCreateWindowSurface(d, config, &max_window, NULL);
+    CHECK(max_surface && eglMakeCurrent(d, max_surface, max_surface, c));
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glDisable(GL_SCISSOR_TEST);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glClearColor(0, 0, 1, 1);
+    glClear(GL_COLOR_BUFFER_BIT);
+    CHECK(eglSwapBuffers(d, max_surface));
+    CHECK(at(&max_window, 0, 0) == BLUE);
+    CHECK(at(&max_window, SURFACE_LIMIT - 1, SURFACE_LIMIT - 1) == BLUE);
+    free(max_window.buffer.bytes);
+    max_window.buffer.bytes = NULL;
+    CHECK(eglMakeCurrent(d, s, s, c) && eglDestroySurface(d, max_surface));
 
     // Provider killed: the frame fails, errors end and nothing crashes.
     kill(provider, SIGKILL);

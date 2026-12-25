@@ -542,6 +542,69 @@ fn desktop_window_starts_inside_its_display_and_rejects_unrelated_bounds() {
 }
 
 #[test]
+fn relayout_reports_task_bounds_as_merged_global_config() {
+    let mut start = crate::android::activity::authority::captured_start();
+    let screen = DisplayConfiguration::desktop(Some([1470, 956]), 100).unwrap();
+    let layout = screen.initial_layout(start.bind.config.clone(), 1).unwrap();
+    start.launch.window = layout.window_info();
+    start.bind.config = layout.global.clone();
+    start.bind.compat.application_scale = 1.0;
+    start.bind.compat.application_inverted_scale = 1.0;
+    start.bind.compat.application_density_scale = 1.0;
+    start.bind.compat.application_density_inverted_scale = 1.0;
+    start.launch.config = layout.global.clone();
+    start.launch.override_config = layout.activity.clone();
+    let mut process = Process::from_start(&start, screen).unwrap();
+    let (uid, pid) = (process.uid, process.pid);
+    process.activity_token = Binder::Local(ACTIVITY_TOKEN);
+    let app = Recorder::default();
+    let mut sessions = WindowSessions::new(&app);
+    sessions.admit(process).unwrap();
+    let mut windows = WindowAuthority::default();
+    let mut next_node = FIRST_NODE;
+    for (code, (bytes, objects)) in [
+        (ADD_TO_DISPLAY_AS_USER, received("54")),
+        (RELAYOUT, received("61")),
+    ] {
+        let call = Call {
+            node: SESSION_NODE,
+            pid,
+            security_context: b"",
+            code,
+            uid,
+            parcel: &bytes,
+            objects: &objects,
+        };
+        let mut compositor = Compositor {
+            presented_base: None,
+            windows: &mut windows,
+            display: screen,
+            next_node: &mut next_node,
+        };
+        let answer = sessions.answer((uid, pid), &call, &mut compositor);
+        assert_eq!(exception(&answer), 0);
+        if code == RELAYOUT {
+            let mut r = Reader::new(&answer.parcel.bytes);
+            assert_eq!((r.i32().unwrap(), r.i32().unwrap(), r.i32().unwrap()), (0, 3, 1));
+            for _ in 0..3 {
+                Rect::read(&mut r).unwrap();
+            }
+            assert_eq!(r.i32().unwrap(), 0); // no attached frame
+            assert_eq!(r.i32().unwrap(), 0); // no display cutout / compat flags
+            r.i32().unwrap(); // compat_scale
+            let global_reply = crate::android::activity::configuration::Configuration::read(&mut r).unwrap();
+            let override_reply = crate::android::activity::configuration::Configuration::read(&mut r).unwrap();
+            assert_eq!(global_reply.window.bounds, layout.activity.window.bounds);
+            assert_eq!(global_reply.window.max_bounds, layout.global.window.bounds);
+            assert_eq!(global_reply.window.activity_type, layout.global.window.activity_type);
+            assert_eq!(global_reply.seq, layout.global.seq);
+            assert_eq!(override_reply, layout.activity);
+            assert_eq!(sessions.processes[0].layout.global.window.bounds, Rect { left: 0, top: 0, right: 4096, bottom: 4096 });
+        }
+    }
+}
+
+#[test]
 fn remote_window_uses_the_same_target_geometry_and_scale_as_launch() {
     let mut start = crate::android::activity::authority::captured_start();
     let admit =
