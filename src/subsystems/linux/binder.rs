@@ -617,8 +617,9 @@ fn submit_parcel(
                     parcel.shared = parcel.file.is_some();
                 }
                 if parcel.file.is_none() {
+                    let kind = files.shareable_refusal(fd);
                     eprintln!(
-                        "binder: refused descriptor code={code} index={index} reply={reply} bytes={data_size} fd={fd}"
+                        "binder: refused descriptor code={code} index={index} reply={reply} bytes={data_size} fd={fd} kind={kind}"
                     );
                     return Ok(Err(-EACCES));
                 }

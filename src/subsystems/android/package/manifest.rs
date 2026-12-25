@@ -2630,4 +2630,62 @@ pub(super) mod tests {
         assert!(!is_package_name("dev.1probe"));
         assert!(!is_package_name("dev.pro be"));
     }
+
+    #[test]
+    #[cfg(feature = "keystore")]
+    fn has_provider_references_ignores_service_and_metadata_refs() {
+        let root = E(
+            "manifest",
+            vec![],
+            vec![E(
+                "application",
+                vec![],
+                vec![
+                    E(
+                        "meta-data",
+                        vec![("name", V::S("k")), ("value", V::R(0x7f01_0001))],
+                        vec![],
+                    ),
+                    E(
+                        "service",
+                        vec![
+                            ("name", V::S(".Svc")),
+                            ("enabled", V::R(0x7f02_0001)),
+                        ],
+                        vec![],
+                    ),
+                    E(
+                        "provider",
+                        vec![
+                            ("name", V::S(".PlainProvider")),
+                            ("authorities", V::S("dev.app.plain")),
+                        ],
+                        vec![],
+                    ),
+                ],
+            )],
+        );
+        let mut plain = parse(&compile(&root, "dev.app")).unwrap();
+        assert!(!plain.declared.has_provider_references());
+        assert!(plain.declared.has_component_references());
+
+        let with_auth_ref = E(
+            "manifest",
+            vec![],
+            vec![E(
+                "application",
+                vec![],
+                vec![E(
+                    "provider",
+                    vec![
+                        ("name", V::S(".RefProvider")),
+                        ("authorities", V::R(0x7f03_0001)),
+                    ],
+                    vec![],
+                )],
+            )],
+        );
+        let ref_manifest = parse(&compile(&with_auth_ref, "dev.app")).unwrap();
+        assert!(ref_manifest.declared.has_provider_references());
+    }
 }

@@ -1327,6 +1327,45 @@ impl Descriptors {
         Some(Arc::new(file))
     }
 
+    /// Static refusal class when [`Self::shareable`] rejects a descriptor.
+    pub(super) fn shareable_refusal(&self, number: i32) -> &'static str {
+        let Some(entry) = self.opened.get(&number) else {
+            return "missing";
+        };
+        let access = entry.status_flags & 3;
+        match &entry.content {
+            Content::Pipe(_, Some(_)) => "pipe_wake",
+            Content::Pipe(_, None) => "pipe_clone",
+            Content::File(resource) if resource.is_sealed() => "sealed",
+            Content::File(resource)
+                if resource.transferable || resource.private_regular() || resource.in_volume() =>
+            {
+                if entry.status_flags & O_PATH != 0 {
+                    "o_path"
+                } else if !resource.file.metadata().is_ok_and(|m| m.is_file()) {
+                    "non_regular"
+                } else if crate::platforms::fd_events::status_flags(resource.file.as_fd())
+                    .map(|f| f.access)
+                    .ok()
+                    != Some(access)
+                {
+                    "access_mismatch"
+                } else {
+                    "file_clone"
+                }
+            }
+            Content::File(resource) if resource.system_mode.is_some() => "system_file",
+            Content::File(_) => "export_file",
+            Content::SharedMemory(_) => "ashmem",
+            Content::Inet(_) => "inet",
+            Content::UnixStream(_) | Content::UnixPackets(_) | Content::UnixListener(_) => "unix",
+            Content::Binder(_, _) => "binder",
+            Content::Proc(_, _) => "proc",
+            Content::CharacterDevice(_) => "chardev",
+            _ => "other",
+        }
+    }
+
     /// The other side of `shareable`.
     pub(super) fn publish_shared(&mut self, file: File) -> std::io::Result<Option<i32>> {
         use std::{io::Seek, os::unix::fs::FileTypeExt};

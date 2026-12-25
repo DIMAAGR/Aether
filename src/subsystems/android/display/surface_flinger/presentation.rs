@@ -136,6 +136,7 @@ pub(super) struct Queue {
     redraw: bool,
     serial: u32,
     withdrawn_after: Option<i64>,
+    released_closing: Option<i64>,
     receipt: [u8; 8],
     filled: usize,
     gesture: Option<i64>,
@@ -210,6 +211,31 @@ impl Queue {
             }
             eprintln!(
                 "surfaceflinger: released hidden layer={} frame={}",
+                id.sequence(),
+                frame.number
+            );
+        }
+        Ok(())
+    }
+
+    /// Return queued, unoffered frames back to their producer when closing,
+    /// without marking the layer withdrawn so `draws_while(false)` stays true.
+    fn release_queued(
+        &mut self,
+        id: scene::LayerId,
+        mut send: impl FnMut(u32, u32, Parcel) -> io::Result<()>,
+    ) -> io::Result<()> {
+        while let Some((frame, _)) = self.frames.pop_front() {
+            self.charges.remove(&frame.buffer);
+            self.released_closing = Some(self.released_closing.unwrap_or(0).max(frame.number));
+            send(frame.listener, 2, release(&frame))?;
+            for commit in [true, false] {
+                if let Some(parcel) = stats(id, &frame, None, false, -1, commit) {
+                    send(frame.listener, 1, parcel)?;
+                }
+            }
+            eprintln!(
+                "surfaceflinger: released closing layer={} frame={}",
                 id.sequence(),
                 frame.number
             );
@@ -379,6 +405,7 @@ impl Queue {
             redraw: false,
             serial: 0,
             withdrawn_after: None,
+            released_closing: None,
             receipt: [0; 8],
             filled: 0,
             gesture: None,
@@ -425,6 +452,7 @@ impl Queue {
             .or(self.previous.map(|(_, n)| n));
         if last
             .max(self.withdrawn_after)
+            .max(self.released_closing)
             .is_some_and(|n| frame.number <= n)
         {
             return Err(io::ErrorKind::InvalidData.into());
@@ -1264,6 +1292,11 @@ impl SurfaceFlinger<'_> {
         if queue.in_flight.is_some() || self.panel.busy() {
             return Ok(());
         }
+        if queue.closing && !queue.frames.is_empty() {
+            queue.release_queued(id, |listener, code, parcel| {
+                self.binder.notify_parcel(listener, code, parcel)
+            })?;
+        }
         if queue.ready_to_finish() {
             let mut close = [0u8; 13];
             close[0] = 9;
@@ -1278,7 +1311,7 @@ impl SurfaceFlinger<'_> {
             self.retry_update = true;
             return Ok(());
         }
-        if queue.covered {
+        if queue.covered || queue.closing {
             return Ok(());
         }
         // The size belongs to the window of the Mac. Every Activity starts
@@ -2210,6 +2243,40 @@ mod tests {
         assert!(q.ready_to_finish());
         q.finish_sent = true;
         assert!(!q.ready_to_finish());
+    }
+
+    #[test]
+    fn a_closing_queue_releases_pending_frames_and_becomes_ready_to_finish() {
+        let layer = scene::LayerId::from_binder((1 << 32) + 1).unwrap();
+        let file = File::open("/dev/null").unwrap();
+        let mut q = Queue::new(&frame(1, 1), true, UID);
+        q.previous = Some((1, 1));
+        q.released = true;
+        q.enqueue(frame(2, 2), Some(&file)).unwrap();
+        q.enqueue(frame(3, 3), Some(&file)).unwrap();
+        q.closing = true;
+        assert!(!q.ready_to_finish());
+        let mut sent = Vec::new();
+        q.release_queued(layer, |listener, code, p| {
+            sent.push((listener, code, p.bytes.clone()));
+            Ok(())
+        })
+        .unwrap();
+        let released: Vec<_> = sent
+            .iter()
+            .filter(|(_, code, _)| *code == 2)
+            .map(|(_, _, bytes)| bytes.clone())
+            .collect();
+        assert_eq!(
+            released,
+            [2, 3].map(|n| release(&frame(n, n as i64)).bytes.clone())
+        );
+        assert!(q.ready_to_finish());
+        assert_eq!(q.previous, Some((1, 1)));
+        assert!(q.draws_while(false) && !q.draws_while(true));
+        // Frame numbers remain strictly monotonic after releasing queued buffers.
+        assert!(q.check(&frame(4, 3)).is_err());
+        assert!(q.check(&frame(4, 4)).is_ok());
     }
 
     #[test]
