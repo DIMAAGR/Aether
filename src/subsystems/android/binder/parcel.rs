@@ -21,12 +21,13 @@ use std::{
     time::Duration,
 };
 
-pub(crate) const MAX_PARCEL: usize = 28 * 1024;
+pub(crate) const MAX_PARCEL: usize = 256 * 1024;
+const _: () = assert!(MAX_PARCEL <= ASYNC_SPACE);
 pub(crate) const MAX_OFFSETS: usize = 64;
 // binder_alloc.c gives one-way calls half of the buffer a process maps, and
 // ProcessState r1 maps 1 MiB less two pages of 16 KiB. The numbers bound our own work
 // and descriptors, which the kernel charges elsewhere.
-const ASYNC_SPACE: usize = (1024 * 1024 - 2 * 16384) / 2;
+const ASYNC_SPACE: usize = super::RECEIVER_BYTES / 2;
 const MAX_ASYNC: usize = 256;
 const MAX_ASYNC_FILES: usize = 8;
 const OBJECT_SIZE: usize = 24;
@@ -1045,9 +1046,9 @@ pub(crate) enum Delivery {
 }
 
 pub(super) fn read_payload(mut stream: impl Read) -> io::Result<Vec<u8>> {
-    let mut size = [0; 2];
+    let mut size = [0; 4];
     stream.read_exact(&mut size)?;
-    let size = usize::from(u16::from_le_bytes(size));
+    let size = usize::try_from(u32::from_le_bytes(size)).map_err(|_| io::ErrorKind::InvalidData)?;
     if size > MAX_PARCEL {
         return Err(io::ErrorKind::InvalidData.into());
     }
@@ -1060,7 +1061,11 @@ pub(super) fn read_payload(mut stream: impl Read) -> io::Result<Vec<u8>> {
 }
 
 pub(super) fn write_payload(mut stream: impl Write, bytes: &[u8]) -> io::Result<()> {
-    stream.write_all(&(bytes.len() as u16).to_le_bytes())?;
+    if bytes.len() > MAX_PARCEL {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    let len = u32::try_from(bytes.len()).map_err(|_| io::ErrorKind::InvalidInput)?;
+    stream.write_all(&len.to_le_bytes())?;
     stream.write_all(bytes)
 }
 
@@ -1106,7 +1111,9 @@ pub(super) fn read_parcel(mut stream: &UnixStream, flags: u32) -> io::Result<Par
                 stream.read_exact(&mut producer)?;
             }
             let file = unix_rights::receive_marked_descriptor(stream.as_fd())?;
-            if !crate::android::graphics_allocator::valid_buffer_size(size) || parcel.file_offset()?.is_none() {
+            if !crate::android::graphics_allocator::valid_buffer_size(size)
+                || parcel.file_offset()?.is_none()
+            {
                 return Err(io::ErrorKind::InvalidData.into());
             }
             use crate::platforms::memory::file::{readonly_shm, writable_shm};
@@ -1648,6 +1655,31 @@ mod tests {
     }
 
     #[test]
+    fn payload_framing_preserves_boundaries_and_rejects_truncation() {
+        let mut wire = Vec::new();
+        let sizes = [0, 60 * 1024, 65_535, 65_536, 65_537, 128 * 1024, MAX_PARCEL];
+        for size in sizes {
+            let start = wire.len();
+            write_payload(&mut wire, &vec![0xa5; size]).unwrap();
+            assert_eq!(wire[start..start + 4], (size as u32).to_le_bytes());
+        }
+        let mut input = wire.as_slice();
+        for size in sizes {
+            assert_eq!(read_payload(&mut input).unwrap(), vec![0xa5; size]);
+        }
+        assert!(input.is_empty());
+        for truncated in [&[1, 0, 0][..], &[2, 0, 0, 0, 1][..]] {
+            assert_eq!(
+                read_payload(truncated).unwrap_err().kind(),
+                io::ErrorKind::UnexpectedEof
+            );
+        }
+        let mut output = Vec::new();
+        assert!(write_payload(&mut output, &vec![0; MAX_PARCEL + 1]).is_err());
+        assert!(output.is_empty());
+    }
+
+    #[test]
     fn two_page_transport_checks_both_limits_before_writing() {
         let (sender, receiver) = UnixStream::pair().unwrap();
         for (bytes, count) in [(6332, 21), (21272, 42), (MAX_PARCEL, MAX_OFFSETS)] {
@@ -1667,7 +1699,8 @@ mod tests {
             assert!(write_parcel(&mut buf, &Parcel::new(vec![0; bytes], vec![0; count])).is_err());
             assert!(buf.is_empty());
         }
-        assert!(read_payload(&(u16::MAX.to_le_bytes())[..]).is_err());
+        assert!(read_payload(&(u32::MAX.to_le_bytes())[..]).is_err());
+        assert!(read_payload(&(((MAX_PARCEL + 1) as u32).to_le_bytes())[..]).is_err());
     }
 
     #[test]

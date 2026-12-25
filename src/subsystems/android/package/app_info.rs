@@ -268,11 +268,12 @@ const PRIVATE_FLAG_EXT_ON_BACK_INVOKED: i32 = 1 << 3;
 /// change nothing while the package declares no metadata or libraries.
 pub(crate) const GET_META_DATA: i64 = 0x80;
 const MATCH_DISABLED_COMPONENTS: i64 = 0x200;
+pub(crate) const GET_SHARED_LIBRARY_FILES: i64 = 0x400;
 const MATCH_DIRECT_BOOT_UNAWARE: i64 = 0x4_0000;
 const MATCH_DIRECT_BOOT_AWARE: i64 = 0x8_0000;
 pub(super) const ANSWERED_FLAGS: i64 = GET_META_DATA
     | MATCH_DISABLED_COMPONENTS
-    | 0x400 // GET_SHARED_LIBRARY_FILES
+    | GET_SHARED_LIBRARY_FILES
     | 0x2000 // MATCH_UNINSTALLED_PACKAGES
     | 0x8000 // MATCH_DISABLED_UNTIL_USED_COMPONENTS
     | MATCH_DIRECT_BOOT_UNAWARE
@@ -534,6 +535,7 @@ struct Parsed {
     compile_sdk_codename: Option<String>,
     install_location: i32,
     application_metadata: Vec<Vec<Attribute>>,
+    resolved_libraries: Vec<super::system_config::ResolvedJavaLibrary>,
 }
 
 fn parse_with_libraries(
@@ -555,10 +557,19 @@ fn parse_declarations_with_libraries(
     manifest: &Manifest,
     libraries: Option<&AbsentOptionalLibraries>,
 ) -> io::Result<Parsed> {
-    if let Some(libraries) = libraries {
+    let resolved_libraries = if let Some(libraries) = libraries {
         libraries.check(manifest)?;
+        libraries.resolved().to_vec()
     } else if manifest.has_requested_java_libraries() {
         return Err(unsupported("Java shared-library resolution missing"));
+    } else {
+        Vec::new()
+    };
+    if !manifest.declared.provided_java_libraries.is_empty() {
+        // Validate every `<library android:name="..." />` declaration on the
+        // provider package (Android 15 r1 ParsingPackageUtils); declaring a
+        // dynamic shared library does not alter the provider's ApplicationInfo.
+        manifest.provided_java_library_names()?;
     }
     if manifest.declared.has_migration {
         return Err(unsupported("application migration"));
@@ -717,6 +728,7 @@ fn parse_declarations_with_libraries(
         compile_sdk_codename: info.compile_sdk_version_codename.clone(),
         install_location: info.install_location,
         application_metadata: declared.application_metadata.clone(),
+        resolved_libraries,
         version_code,
         version_code_major,
         info: ApplicationInfo {
@@ -1034,6 +1046,29 @@ fn check_flags(flags: i64) -> io::Result<()> {
     Ok(())
 }
 
+/// Attaches verified platform shared Java libraries (`sharedLibraryFiles` and
+/// `sharedLibraryInfos`) to an `ApplicationInfo`, matching Android 15 r1
+/// `PackageInfoUtils` and `ActivityManagerService.STOCK_PM_FLAGS`.
+pub(crate) fn apply_shared_libraries(
+    info: &mut ApplicationInfo,
+    libraries: &[super::system_config::ResolvedJavaLibrary],
+) {
+    if libraries.is_empty() {
+        return;
+    }
+    info.shared_library_files = Some(libraries.iter().map(|lib| lib.path.clone()).collect());
+    info.shared_library_infos = Some(
+        libraries
+            .iter()
+            .map(|lib| {
+                crate::android::package::parcel_info::SharedLibraryInfo::builtin(
+                    &lib.name, &lib.path,
+                )
+            })
+            .collect(),
+    );
+}
+
 /// `generateApplicationInfo` for user 0, with the state applied.
 fn application(
     parsed: &Parsed,
@@ -1051,6 +1086,9 @@ fn application(
     let mut info = parsed.info.clone();
     if flags & GET_META_DATA != 0 {
         info.item.metadata = app_metadata::bundle(&parsed.application_metadata)?;
+    }
+    if flags & GET_SHARED_LIBRARY_FILES != 0 {
+        apply_shared_libraries(&mut info, &parsed.resolved_libraries);
     }
     // updateApplicationInfo with an installed, enabled user state.
     if state.stopped {
@@ -1490,5 +1528,102 @@ mod tests {
         assert!(compound_name("a.b", ":", "process").is_err());
         assert!(compound_name("a.b", "single", "process").is_err());
         assert!(compound_name("a.b", "x.9y", "taskAffinity").is_err());
+    }
+
+    #[test]
+    fn verified_staged_java_libraries_populate_shared_library_fields_and_roundtrip() -> io::Result<()> {
+        use super::super::system_config::{Collector, Partition};
+        let mut config = Collector::new(false);
+        config.read(
+            r#"<permissions>
+                <library name="com.android.location.provider" file="/system/framework/com.android.location.provider.jar" />
+                <library name="com.example.unstaged" file="/system/framework/unstaged.jar" />
+            </permissions>"#,
+            Partition::Platform,
+        )?;
+        let staged = ["/system/framework/com.android.location.provider.jar"];
+
+        let mut manifest = counter();
+        manifest.declared.requested_java_libraries = vec![vec![
+            Attribute {
+                name: "name".into(),
+                namespace: Some("http://schemas.android.com/apk/res/android".into()),
+                resource_id: Some(NAME.id),
+                value: Value::Str("com.android.location.provider".into()),
+            },
+            Attribute {
+                name: "required".into(),
+                namespace: Some("http://schemas.android.com/apk/res/android".into()),
+                resource_id: Some(0x0101_028e),
+                value: Value::Bool(true),
+            },
+        ]];
+
+        // Required library without staged JAR is strictly refused.
+        assert!(
+            config
+                .resolve_java_libraries(&manifest, &[], &[])
+                .is_err()
+        );
+
+        // Required library with verified XML + staged JAR resolves cleanly.
+        let proof = config.resolve_java_libraries(&manifest, &[], &staged)?;
+        assert_eq!(proof.resolved().len(), 1);
+        assert_eq!(proof.resolved()[0].name, "com.android.location.provider");
+        assert_eq!(
+            proof.resolved()[0].path,
+            "/system/framework/com.android.location.provider.jar"
+        );
+
+        // Without GET_SHARED_LIBRARY_FILES, both fields remain None (r1 PackageInfoUtils).
+        let plain = application_info_with_libraries(&manifest, &reference_state(), 0, 0, Some(&proof))?;
+        assert!(plain.shared_library_files.is_none());
+        assert!(plain.shared_library_infos.is_none());
+
+        // With GET_SHARED_LIBRARY_FILES, both sharedLibraryFiles and sharedLibraryInfos populate
+        // and round-trip identically through the Android 15 parcel format.
+        let with_libs = application_info_with_libraries(
+            &manifest,
+            &reference_state(),
+            GET_SHARED_LIBRARY_FILES,
+            0,
+            Some(&proof),
+        )?;
+        assert_eq!(
+            with_libs.shared_library_files.as_deref(),
+            Some(&["/system/framework/com.android.location.provider.jar".to_owned()][..])
+        );
+        assert_eq!(
+            with_libs.shared_library_infos.as_deref(),
+            Some(&[parcel_info::SharedLibraryInfo::builtin(
+                "com.android.location.provider",
+                "/system/framework/com.android.location.provider.jar",
+            )][..])
+        );
+        let wire = parcel_info::application_reply(Some(&with_libs));
+        let decoded = parcel_info::read_application_reply(&wire)?.unwrap();
+        assert_eq!(decoded, with_libs);
+
+        // Unstaged required or optional declared library must still be refused.
+        manifest.declared.requested_java_libraries = vec![vec![
+            Attribute {
+                name: "name".into(),
+                namespace: Some("http://schemas.android.com/apk/res/android".into()),
+                resource_id: Some(NAME.id),
+                value: Value::Str("com.example.unstaged".into()),
+            },
+            Attribute {
+                name: "required".into(),
+                namespace: Some("http://schemas.android.com/apk/res/android".into()),
+                resource_id: Some(0x0101_028e),
+                value: Value::Bool(false),
+            },
+        ]];
+        assert!(
+            config
+                .resolve_java_libraries(&manifest, &[], &staged)
+                .is_err()
+        );
+        Ok(())
     }
 }

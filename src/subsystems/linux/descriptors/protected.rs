@@ -348,6 +348,7 @@ impl Descriptors {
         &mut self,
         output: i32,
         input: i32,
+        offset: Option<u64>,
         count: u64,
     ) -> Result<i64, crate::linux::Pending> {
         use std::io::{Seek, SeekFrom};
@@ -399,16 +400,19 @@ impl Descriptors {
             return Ok(-22);
         }
         let source = source.file.clone();
-        let at = (&*source)
-            .stream_position()
-            .map_err(|_| crate::linux::Pending("posição da fonte de sendfile"))?;
+        let at = match offset {
+            Some(at) => at,
+            None => (&*source)
+                .stream_position()
+                .map_err(|_| crate::linux::Pending("posição da fonte de sendfile"))?,
+        };
         let mut bytes = vec![0; count.min(64 * 1024) as usize];
         let read = self.read(input, &mut bytes, Some(at), |_| true)?;
         if read <= 0 {
             return Ok(read);
         }
         let n = self.private_write(output, &bytes[..read as usize]);
-        if n > 0 {
+        if n > 0 && offset.is_none() {
             (&*source)
                 .seek(SeekFrom::Start(at + n as u64))
                 .map_err(|_| crate::linux::Pending("avanço da fonte de sendfile"))?;

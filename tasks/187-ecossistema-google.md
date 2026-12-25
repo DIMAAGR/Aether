@@ -4,6 +4,227 @@
 
 **Relacionadas** · [AET-182](182-configuracoes-android.md), [ADR 092](../docs/decisions/decisoes.md), [quadro](README.md).
 
+## Contratos Android 15, otimização de bateria e Companion (0.22.14+153)
+
+**24/12/2026 · 0.22.14+153 · macOS ARM64 · keystore.**
+
+### Fase 1 — Auditoria (evidência `/tmp/aether-microg-152.log` e `activity-cf71264dd529e9f8b6c5aaadbdfb8860`)
+
+- `permissionmgr` (`node=4294967320`) `code=3`: `IPermissionManager.getPermissionInfo(String, String, int)` (AIDL Android 15). Sem ele, todas as 10 verificações de `SelfCheckPerms` lançavam `PackageManager$NameNotFoundException`.
+- `IActivityManager` (`node=1`) `code=228`: `getHistoricalProcessExitReasons(String, int, int, int) -> ParceledListSlice`.
+- `IActivityManager` (`node=1`) `code=258` (oneway): `frozenBinderTransactionDetected(int, int, int, int) -> void`.
+- `deviceidle` `code=16/17`: `IDeviceIdleController.isPowerSaveWhitelistApp*` (antes fixado em `0`).
+- `device_profile` (`Cursor ... was null` em `companion-2.stderr`): `ProfileProvider` (`java_hash` soma `-405827239`) executa antes de `SettingsProvider` (`-1442221245`), ambos com `initOrder=0` no processo padrão, reproduzindo a ordem de `ComponentResolverBase.queryProviders` do AOSP. A exceção é capturada como aviso não fatal em `ProfileManager.ensureInitialized`.
+- `SelfCheck` (`com.google.android.gms-252432038.apk`, `classes5.dex`): `System spoofs signature` retorna `v1` (SHA-1 de `com.google.android.gms` == `38918a453d07199354f8b19af05ec6562ced5788`, igual ao SHA-1 de `GOOGLE_SIGNER_DER`), sem exigir `FAKE_PACKAGE_SIGNATURE` real. `microG Companion / Play Store installed` verifica `com.android.vending` + mesmo SHA-1. `microG Services Framework installed` verifica apenas `getPackageInfo("com.google.android.gsf", 0)`.
+
+### Implementações em 0.22.14+153
+
+- `IPermissionManager.getPermissionInfo` (`code=3`) em `grants.rs` + `PermissionInfo::write_to` em `parcel_info.rs` (layout exato de `PackageItemInfo` + `PermissionInfo` do Android 15 `framework.jar`) + `Permissions::definition`. Permissões desconhecidas (ex.: `FAKE_PACKAGE_SIGNATURE`) retornam `null` para gerar `NameNotFoundException` real.
+- `IActivityManager` `code=228` (retorna `ParceledListSlice` vazio `[1, 0]` somente para o próprio pacote e `userId=0`) e `code=258` (oneway, valida 4 inteiros e registra diagnóstico compacto).
+- Acesso especial por app `android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`: permissão `normal` (`0x0` em `framework-res.apk`) permanece concedida em `checkPermission`, enquanto a isenção em `deviceidle` (`code=16/17`) começa `false` e é persistida por app em `permissions-v1`, integrada ao `handoff.rs`, CLI (`aether permission`) e Aether Settings (**Otimização de bateria** → **Sem restrições** / **Otimizado**).
+- Admissão restrita do microG Companion oficial (`com.android.vending`, `v0.3.19.52225`, SHA-256 `8d4cd000...fc82e`, signatário oficial `9bd06727...14165`): `is_official_microg_companion`, `reserved_install_package_for` e `PendingApp::from_inventory_for`. Outros `com.android.*` e qualquer outro signatário continuam recusados. O reporte de assinatura do ADR 104 continua estritamente limitado a `com.google.android.gms` até aprovação da proposta de emenda.
+- `GsfProxy.apk` (`v0.1.0`, `targetSdk=23`, somente v1) permanece recusado (`somente v1, fora do perfil v2/v3`, `RC=3`). O GmsCore moderno já declara `com.google.android.gsf.gservices` e `com.google.settings`.
+- Correções de testes pré-existentes da árvore `152`: `calculator_plan()` agora atualiza `bind.process_name`, e `private_leaf_after_launcher_never_inherits_launcher_overrides` confere que `android:process` em `<activity>` projeta `:other` (validado em `direct_activity`).
+
+### Validação e evidências
+
+- Testes unitários direcionados (`run-20261224-221344.qqyliH8C`): `permission_info_and_exit_reasons_follow_android_15_contracts` aprovado.
+- Aether Settings (`run-20261224-221419.EuCgx7Qy`): `15 passed; 0 failed`.
+- Build release `0.22.14+153` (`run-20261224-221420.Y0wRYo43`): `aether 0.22.14 (build 153)`, `aether-dashboard 0.22.14 (build 153)` e `Aether Settings.app`.
+- Suíte completa `--features keystore` + dashboard (`run-20261224-221858.RWsbsECk`): `1254 passed; 0 failed; 20 ignored` na lib + `105 passed; 0 failed` nos binários/integrações (`2` execuções isoladas `1 passed`), dashboard `55 passed; 0 failed; 3 ignored`.
+- `HOME` de laboratório isolado (removido após captura; `HOME` pessoal mantido em `desativado (padrão)`):
+  - `run-20261224-221535.OEo3oVxg`: controle negativo `aether microg enable` sem `--accept-warning` saiu `2` e manteve `desativado (padrão)`.
+  - `run-20261224-221554.x6jwhy77`: `GsfProxy.apk` recusado (`RC=3`, v1); `com.google.android.gms` instalado (`RC=0`); `com.android.vending` admitido em `.aet` (`RC=0`, `launcher: None` fiel a `WorkAppsActivity enabled=false`).
+  - `run-20261224-221625.BSyIytiL`: `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` alternado `allow` → `deny` → `reset` (`null`); execução `com.google.android.gms` ADR 104 **OFF** (`activity-2ad16cbe9f5012d92e2f32e4c6d44757`, 20 quadros, `RC=0`, zero `unknown node`/`unanswered`/`NameNotFoundException`/`frozen binder`).
+  - `run-20261224-221950.cvcxdX67`: `com.google.android.gms` ADR 104 **ON** + bateria `allow` somente no lab (`activity-2461759bffb5e34507f921850b38a5fb`, 16 quadros, `RC=0`, `authority.stderr` sem ocorrências); regressões `org.videolan.vlc` (`activity-864e002e0eca140624a7505d99d16e70`), `org.fossify.notes` (`activity-69e082a5424db7513a5f651f1aed3755`) e `com.uptodown` (`activity-e97085bae82f122f6147fdc2f8ecc6b4`) apresentaram quadros sem `FATAL`/`SIGABRT`. F-Droid não está instalado neste ambiente.
+
+### Matriz atual do Self-Check e serviços
+
+| Item do Self-Check | Estado real em `0.22.14+153` |
+| --- | --- |
+| `System spoofs signature` | Desligado por padrão (`[ ]`); com ADR 104 opt-in em lab, `GET_PACKAGE_INFO`/`HAS_SIGNING_CERTIFICATE` retornam `GOOGLE_SIGNER_DER` (SHA-1 `38918a45...`). Clique visual na tela Self-Check pendente. |
+| `microG Services installed` | Verificado (`com.google.android.gms` instalado). |
+| `microG Services has correct signature` | Mesmo contrato acima (ADR 104 opt-in). |
+| `microG Companion / Play Store installed` | APK oficial `com.android.vending` admitido em `.aet`; reporte de assinatura Google para ele depende da proposta de emenda ao ADR 104. |
+| `microG Services Framework installed` | Ausente (`GsfProxy.apk` é v1-only e recusado pelo perfil v2/v3). |
+| `Battery optimizations ignored` | Contrato real implementado (padrão `false`, CLI + Settings + `deviceidle 16/17` + `handoff`). Clique visual pendente. |
+
+**Serviços Android (Fase 4):** `AccountManager` local (`facades/accounts.rs`, AET-201) implementado com criptografia AES-GCM/Secure Enclave; `AlarmManager` de sessão e `Notifications` (macOS Notification Center) implementados; `ConnectivityManager` ativo (Ethernet/IPv4/TLS); `PowerManager`/`deviceidle` com wake locks lógicos e isenção real por app. `JobScheduler` retorna honestamente `RESULT_FAILURE` (jobs não persistem); `Google device registration` e `Cloud Messaging` (GCM/FCM) não verificados/ausentes sem login ou registro externo autorizado; `CrossProfileApps` e `legacy_permission` seguem ausentes.
+
+## Navegação no processo da interface
+
+**0.22.13+152.** macOS ARM64, keystore. O processo vem de BindApplication.
+A fixture private_activity_uses_bound_process_without_changing_package_default
+passou com o manifesto da calculadora em memória. 215436.WsirOVks teve 24
+aprovados e 65 falhas ao preparar font_map (shm_open EPERM em tests.rs:201).
+Dashboard 215506.Do7NP3K5, 55 aprovados e 3 ignorados. CLI e dashboard
+215454.pYzQ9UvK e 215558.jisV6xJi compilados. 215609.Rwa8ta3q parou
+no confinamento do servicemanager. Repetir o clique em Self-Check no Mac.
+Sem confirmação real ou diferencial da transição.
+
+24/12, 21h52 · 151, activity-8f67237234738b163f30764411d956ed.
+Preference.performClick → startActivity → node 2 code 1, -7 permission
+denied. O manifesto (aapt2 36.1.0, 215251.hS3Hh6aJ) declara SettingsActivity
+e SelfCheckFragment$AsActivity em :ui. O parcel não identifica no log a classe
+clicada. A autoridade atualiza bind.process_name no lançamento, mas direct_activity
+compara o componente com o processo padrão de ApplicationInfo. Passar o nome
+do processo vinculado na resolução explícita e implícita. Preservar o padrão
+do pacote para componentes sem processo explícito. Validar a Activity privada
+no processo correto e recusar outro UID, processo padrão e processo irmão.
+Sem nova preferência ou alteração da política de acesso entre processos.
+
+## Exclusão por inode do WAL
+
+**Prova real, 24/12 às 21h47 · 0.22.12+151.** QuickCore efêmero, microG
+252432038, `activity-9aeb918b62aec0b352e65316f35639c1`. Em
+`activity-probe.stderr` e `companion-2.stderr`, uma admissão WAL de 32768
+bytes por processo, sem recusa nem SQLITE_IOERR_SHMMAP. SurfaceFlinger
+apresentou 19 quadros e retirou a camada com died=false. A captura do
+mantenedor confirma microG Settings. O companion ainda registrou cursor
+nulo para device_profile. Sem código de saída capturado. Self-Check,
+contas, registro, mensagens e persistência não foram validados.
+
+24/12, 20h40 · Execução 150, `activity-77db449ff6c58e76f4c50954fb827a8d`.
+Companion admitido (32768), UI recusada quatro vezes em writer (-16).
+No volume privado do app, separar escritores por inode, manter um escritor
+por índice até a última região e serializar truncamentos inclusive por alias.
+Usar um arquivo local sem identidade Android para locks OFD, evitando fechar
+uma segunda descrição do banco e liberar locks POSIX. Preservar SystemServer,
+W^X, limites e autorização. Testar bancos distintos simultâneos, mesmo inode,
+truncamento por descritor e por abertura, liberação e novo mapeamento.
+Não habilitar escrita simultânea no mesmo índice. Sem ajuste no Settings.
+Reverter o lote inteiro se houver perda de exclusão. Comparação com aparelho
+e execução real do APK ficam separadas da fixture local.
+
+**Build 151, prova local.** macOS 27.0 ARM64, Rust 1.100.1, keystore.
+O diretório CE contém um arquivo privado de coordenação sem identidade
+Android, oculto da listagem. Uma descrição independente mantém o lock OFD
+de um byte por inode até a última região. Uma colisão de bytes recusa a
+concorrência. As rotas de set_len obtêm a mesma exclusão, inclusive após
+rename. A aquisição adiciona trabalho às mudanças de tamanho no volume do
+app. Custo ainda não medido. A política do SystemServer não mudou.
+Fixture app_wal_index com dois conjuntos de descritores independentes,
+bancos simultâneos, mesmo inode recusado, tentativa de abrir o arquivo
+interno, rename, O_TRUNC, ftruncate e retomada após unmap. 53 testes
+aprovados em 204322.OoIFbNp3 e novamente com controles adicionais em
+204410.tNcLEuhf. Dashboard 204429.JY3yXjTH, 55 aprovados, 3 ignorados.
+O controle é interno ao host. Não equivale a uma prova diferencial.
+
+## SQLite WAL entre processos do mesmo aplicativo
+
+24/12, 20h35 · Build 149, QuickCore efêmero, microG 252432038,
+`activity-c73006d80bb7e220fc35181d9156b621`. A UI chegou a
+ExposureDatabase.isEmpty. SQLite registrou 5386 com errno 9 em mmap do
+índice. O aviso de cursor de perfil nulo no companion continua em aberto.
+Instrumentar somente o modo de diagnóstico completo, sem expor caminhos
+ou dados. Distinguir flags, escopo, arquivo, política e exclusão do escritor.
+Reproduzir com duas tabelas do mesmo UID, arquivos distintos e liberação
+da última região. Preservar a recusa de truncamento e os locks POSIX.
+Não duplicar um descritor do banco para manter a exclusão após o unmap.
+Sem alteração do contrato Android ou opção nova no Settings.
+
+**0.22.11+150 · diagnóstico.** macOS 27.0 ARM64, Rust 1.100.1.
+Na fixture app_wal_index, duas tabelas independentes abrem o mesmo
+diretório CE. Com a primeira viva, o mapeamento de outro banco pela
+segunda retorna -9. Com a primeira descartada, a segunda obtém a fonte.
+O sinal `app-wal: rejected stage=writer errno=-16` identifica a recusa
+na aquisição do escritor (que converte qualquer erro do host em EBUSY).
+É uma reprodução local, não a causa confirmada no APK. A política não mudou.
+Provas evidence-run de 24/12 em /private/tmp/aether-binder.3QbmYW/logs:
+203725.cYwMbFic (19 aprovados), 203814.xKFgLOj8 (mesma fixture com trace),
+203823.I8viTl53 (dashboard 55 aprovados, 3 ignorados).
+Repetir com `run --ephemeral -l --regime quickcore` sem descarte
+e consultar app-wal em activity-probe.stderr e companion-2.stderr.
+
+## Provedor do mesmo APK em outro processo
+
+24/12, 20h19 · No build 148, a tela de configurações do microG em
+`:ui` não achou a autoridade `com.google.android.gms.microg.settings`.
+O manifesto (aapt2, linha 2157) atribui SettingsProvider ao processo padrão.
+O cursor nulo para exposureNotification interrompe MainSettingsActivity.
+Resolver a autoridade pelo manifesto, UID e pacote da sessão, iniciar o
+processo por Companions e notificar o solicitante quando o Binder real
+for publicado. Conferir espera, reutilização, chamada alheia, morte e
+ausência. Manter provedores externos e perfis de usuário separados.
+Sem configuração nova. Referência: ActivityThread.acquireProvider e
+notifyContentProviderPublishStatus, ContentProviderHelper e AET-200.
+
+**0.22.10+149, correção do encaminhamento entre processos.** Em macOS 27.0,
+Rust 1.100.1, a fixture `sibling_provider_waits_for_publication_and_forgets_dead_handles`
+resolve um alias privado do pacote, rejeita outro UID e outro usuário, observa
+o pedido pendente, a publicação, a reutilização e a morte antes e depois da
+publicação. A conexão dura a sessão, sem concessão entre pacotes. Não há
+nova opção no Settings. O processo da Activity recebe os provedores que
+lhe pertencem. O teste usa a captura sem mapa de fontes, sem modificar a
+exigência de memória compartilhada dos casos anteriores.
+
+Provas de 24/12 na pasta de evidências abaixo: Rto1VnMj (12/12 dirigidos),
+2lEeogn4 (2/2 dashboard), Ph6XeRfa e 1WbdnBSp (release CLI e dashboard).
+O APK efêmero em dX32g5Eu parou com saída 3 na sandbox do servicemanager
+antes de iniciar a Activity. Pendente repetir no Mac fora do executor e
+observar o cursor real e a renderização. Sem prova diferencial nesta rodada.
+
+## Transporte de Parcel no microG
+
+**Publicação no receptor (24/12, 20h00).** O teste do mantenedor chegou
+ao ioctl 29, BINDER_WRITE_READ (0xc0306201). A falha de publicação antecede a
+desconexão. A mensagem não distingue falta de extensão contígua, mapeamento
+ou erro de escrita. Reproduzir a fragmentação com um vizinho ativo, separar
+os 32 identificadores do broker das páginas mapeadas em Receiver e conferir
+liberação fora de ordem, reservas simultâneas, mapeamento e falta de espaço.
+Manter os limites de payload e do broker. Confirmar a hipótese no APK em
+execução separada.
+
+Build 148 (0.22.9, correção de alocação). A fixture de fragmentação falhou
+com WouldBlock antes da correção (200354.8YaFsch0). Depois, 11/11 testes
+dirigidos passaram (200543.9PChXAjy), incluindo 62 páginas e 32 slots.
+Binder: 121 passaram, 8 falhas já observadas no controle, 2 ignorados.
+Dashboard: 2/2 dirigidos. O teste do mantenedor avançou até a Activity.
+O primeiro log não prova que havia fragmentação naquele processo.
+
+Em 24/12/2026, a troca de comprimento de Parcel de u16 para u32 deixou
+quatro testes de transporte lendo consultas de política como Parcel
+(`run-20261224-194437.gT7OEor6`). Preservar o protocolo u16 de política,
+conferir comprimento, conteúdo e fim de fluxo e validar a fronteira de 64 KiB,
+o teto local de 256 KiB e o descarte de entradas truncadas. Validar Binder,
+build release e execução do microG separadamente.
+
+**Resultado parcial (24/12).** A consulta de política de `policy.rs` continua
+com comprimento u16. A fixture lê esse cabeçalho, confere o tamanho esperado,
+os bytes exatos e o fim do canal. O transporte de Parcel usa u32 little-endian
+e recusa payloads acima de 256 KiB antes de escrever o prefixo ou alocar na
+leitura. O teto é local. A prova de fronteira inclui 65.535, 65.536 e 65.537
+bytes consecutivos, prefixo e corpo truncados, vazio e excesso.
+
+Evidência local em `/private/tmp/aether-binder.3QbmYW/logs`, via evidence-run
+com umask restaurada. IDs de 24/12/2026:
+
+- `194814.XrVXZpbE` · oito testes dirigidos passaram, incluindo os quatro
+  que retornavam InvalidData. Reproduzir com `cargo test --locked --features keystore --lib -- binder::context_transport::tests:: payload_framing_preserves_boundaries two_page_transport_checks_both_limits one_way_calls_are_bounded_by_space --test-threads=2`.
+- `194707.c031LlhJ` · `cargo test --locked --features keystore --lib binder -- --test-threads=2` deu 120 aprovados, 8 falhas, 2 ignorados. Controle
+  `194805.CXR4ZKgN` em `64ce4e87` com o Binder anterior: 119 aprovados,
+  mesmas 8 falhas e 2 ignorados. Sete recusas de memória compartilhada e uma
+  resposta sem região Settings. Repetir em host com suporte a essas operações.
+- `194753.msPN1fts` · release com keystore compilada sobre a árvore local
+  (inclui trabalho paralelo, versão 0.22.8+147). `194851.PO5pgZG2` · preflight
+  0 para o APK 9538d04e…f32390, registro pendente. `194854.cUvrCqmX` ·
+  QuickCore efêmero reconheceu SettingsActivity e preparou o UID. O host
+  negou a sandbox de servicemanager antes da prontidão, saída 3. Repetir
+  `aether run <apk> --ephemeral -l --no-evidence --hold 5 --regime quickcore`
+  sem desativar a sandbox. A abertura do microG continua sem comprovação.
+
+## Diagnóstico de syscall no VLC
+
+Build 147, QuickCore, ao abrir a pasta de filmes. O worker registrou `openat`
+(56), flags `0x80800`, recusadas em `open_inner`. O relatório reduziu o erro
+a "syscall pendente". Mostrar o número e, para a recusa observada, a operação,
+as flags e o motivo. Testar o texto copiado, a forma curta de clone, chamadas
+desconhecidas e linhas malformadas sem publicar ponteiros, caminhos ou mensagens
+livres. Preservar o primeiro erro e a reprovação fatal. A compatibilidade de
+`O_NONBLOCK` e a reprodução com MKV são investigações separadas.
+
+Em 24/12/2026, a mesma linha do VLC gerou `syscall pendente · openat (56) · flags fora do perfil (0x80800)` em `stack_trace` e no erro de supervisão. O teste cobre também `clone`, número desconhecido e número inválido. Na cópia isolada de `e0ab9f6e` com essa alteração, `cargo test --locked --offline --features keystore --lib activity::diagnostics::` passou 14/14 (`run-20261224-192718.12EzB27T`). Janela e cópia via macOS ainda sem prova integrada. Nenhum build distribuído.
+
 ## Versão de desenvolvimento 0.16.0+129
 
 Em 24/12/2026, o mantenedor pediu a recomposição da sequência desde a tag

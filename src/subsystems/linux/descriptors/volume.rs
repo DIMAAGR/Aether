@@ -558,6 +558,7 @@ impl Volume {
         )?;
         let file = open_host(parent, name, flags)?;
         if flags & O_TRUNC != 0 {
+            let _guard = self.resize_guard(&file)?;
             self.recovery.borrow().allow_resize(&file, 0)?;
             file.set_len(0).map_err(host)?;
         }
@@ -2017,6 +2018,7 @@ impl Descriptors {
             if end > MAX_FILE_SIZE {
                 return Err(EFBIG);
             }
+            let _guard = volume.resize_guard(&resource.file)?;
             let size = resource.file.metadata().map_err(host)?.len();
             if end > size {
                 let space = private_files::space(&volume.root).map_err(host)?;
@@ -2083,11 +2085,9 @@ impl Descriptors {
             if length > MAX_FILE_SIZE {
                 return Err(EFBIG);
             }
-            self.volume_of(resource)
-                .ok_or(EIO)?
-                .recovery
-                .borrow()
-                .allow_resize(&resource.file, length)?;
+            let volume = self.volume_of(resource).ok_or(EIO)?;
+            let _guard = volume.resize_guard(&resource.file)?;
+            volume.recovery.borrow().allow_resize(&resource.file, length)?;
             resource.file.set_len(length).map_err(host)?;
             Ok(0)
         };

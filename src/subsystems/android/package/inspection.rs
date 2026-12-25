@@ -95,13 +95,19 @@ pub fn native_code_images(apk: &[u8]) -> Result<Vec<NativeCodeImage>, ApkError> 
         let ranges = match elf::executable_ranges(&library) {
             Ok(ranges) => ranges,
             Err(e) if e.kind == elf::ErrorKind::Alignment => {
-                // ADR 109 / AET-061: do not abort the whole session when an APK
-                // bundles an optional 4 KiB library; omit it from the 16 KiB
-                // executable catalog so `dlopen` fails cleanly under W^X if invoked.
+                // ADR 109 / AET-061: keep the entry digest so verified
+                // installed-lib copies match the admitted APK, while admitting
+                // zero executable ranges under strict 16 KiB W^X.
                 eprintln!(
                     "native-code: skipped 4 KiB library `{}` ({})",
                     entry.name, e.message
                 );
+                images.push(NativeCodeImage {
+                    entry: Some(entry.name.clone()),
+                    digest: sha256_hex(&library),
+                    len: library.len() as u64,
+                    ranges: Vec::new(),
+                });
                 continue;
             }
             Err(e) => {

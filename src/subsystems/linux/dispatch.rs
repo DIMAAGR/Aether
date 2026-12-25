@@ -311,11 +311,7 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
             }
             Ok(result)
         }
-        71 if args[2] == 0 => FILES.lock().unwrap_or_else(|e| e.into_inner()).sendfile(
-            args[0] as i32,
-            args[1] as i32,
-            args[3],
-        ),
+        71 => sendfile(args),
         47 => Ok(FILES
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -494,6 +490,44 @@ pub(super) fn write_one(fd: i32, address: usize, count: u64) -> Result<i64, Pend
 
 /// `fadvise64`. The advice changes only when the pages of a file are read,
 /// and macOS reads ahead on its own. A descriptor with no position is a pipe.
+fn sendfile(args: [u64; 6]) -> Result<i64, Pending> {
+    let offset_ptr = args[2] as usize;
+    let explicit = if offset_ptr == 0 {
+        None
+    } else {
+        let mut raw = [0u8; 8];
+        let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+        if !space.accessible(offset_ptr, 8, true)? || !copy::read(offset_ptr, &mut raw) {
+            return Ok(-EFAULT);
+        }
+        let at = i64::from_ne_bytes(raw);
+        if at < 0 {
+            return Ok(-22); // EINVAL
+        }
+        Some(at as u64)
+    };
+    let n = FILES.lock().unwrap_or_else(|e| e.into_inner()).sendfile(
+        args[0] as i32,
+        args[1] as i32,
+        explicit,
+        args[3],
+    )?;
+    if let Some(at) = explicit
+        && n > 0
+    {
+        let next = at.saturating_add(n as u64).min(i64::MAX as u64) as i64;
+        let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+        if !space.accessible(offset_ptr, 8, true)? {
+            return Ok(-EFAULT);
+        }
+        // SAFETY: eight RW guest bytes, kept mapped by the lock during the copy.
+        if !unsafe { copy::write(offset_ptr, &next.to_ne_bytes()) } {
+            return Ok(-EFAULT);
+        }
+    }
+    Ok(n)
+}
+
 fn advise(args: [u64; 6]) -> i64 {
     if args[2] as i64 & i64::MIN != 0 || args[3] as i32 > 5 || (args[3] as i32) < 0 {
         return -22;

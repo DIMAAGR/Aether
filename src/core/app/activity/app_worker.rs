@@ -253,6 +253,7 @@ impl WorkerSpec<'_> {
         }
         if trace {
             command.env("AETHER_TEST_ARTIFACT_IO", "1");
+            command.env("AETHER_TEST_WAL_TRACE", "1");
         }
         Ok((
             PreparedWorker {

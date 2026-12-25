@@ -7,6 +7,8 @@ pub(super) const GET_MEMORY_INFO: u32 = 78;
 pub(super) const GET_RUNNING_APP_PROCESSES: u32 = 87;
 pub(super) const GET_MY_MEMORY_STATE: u32 = 132;
 pub(super) const SET_RENDER_THREAD: u32 = 209;
+pub(super) const GET_HISTORICAL_PROCESS_EXIT_REASONS: u32 = 228;
+pub(super) const FROZEN_BINDER_TRANSACTION_DETECTED: u32 = 258;
 
 /// The levels of the reference on 2026-12-22, for a device of this class.
 const LOW_MEMORY: i64 = 0x0d80_0000;
@@ -23,7 +25,11 @@ const HAS_ACTIVITIES: i32 = 1 << 2;
 pub(super) fn answers(code: u32) -> bool {
     matches!(
         code,
-        GET_MEMORY_INFO | GET_RUNNING_APP_PROCESSES | GET_MY_MEMORY_STATE | SET_RENDER_THREAD
+        GET_MEMORY_INFO
+            | GET_RUNNING_APP_PROCESSES
+            | GET_MY_MEMORY_STATE
+            | SET_RENDER_THREAD
+            | GET_HISTORICAL_PROCESS_EXIT_REASONS
     )
 }
 
@@ -70,6 +76,31 @@ impl<A: App> ActivityAuthority<'_, A> {
             // Here the Mac schedules it by what it does.
             request.i32().map_err(malformed)?;
             return finish(request);
+        }
+        if call.code == GET_HISTORICAL_PROCESS_EXIT_REASONS {
+            let package = request.nullable_string().map_err(malformed)?;
+            let _pid = request.i32().map_err(malformed)?;
+            let _max_num = request.i32().map_err(malformed)?;
+            let user = request.i32().map_err(malformed)?;
+            finish(request)?;
+            if user != 0 || !call.objects.is_empty() {
+                return Err(Refusal::Exception(
+                    EX_SECURITY,
+                    "exit reasons outside the admitted session".into(),
+                ));
+            }
+            if let Some(package) = package.as_deref()
+                && package != self.start.bind.package_name
+            {
+                return Err(Refusal::Exception(
+                    EX_SECURITY,
+                    "exit reasons of another package".into(),
+                ));
+            }
+            // No historical process exit records are persisted across sessions.
+            // Empty ParceledListSlice: non-null marker followed by size 0.
+            reply.i32(1).i32(0);
+            return Ok(());
         }
         finish(request)?;
         if call.code == GET_MY_MEMORY_STATE {

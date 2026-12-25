@@ -3,7 +3,7 @@
 use super::*;
 use crate::android::package::dynamic_colors;
 use crate::core::app::installed_app::{INSTALLED_LIBRARIES, PUBLIC_LIBRARIES};
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, os::unix::fs::PermissionsExt};
 
 const CLASSPATH: &str =
     include_str!("../../../../tests/differential/activity-system-server-classpath.lock");
@@ -148,8 +148,24 @@ pub(super) fn create(
     let mut manifest = String::new();
     source(&session, "/manifest.txt")?.read_to_string(&mut manifest)?;
     projection.check(&manifest)?;
+    let mut app_manifest = String::new();
+    source(&out, "/manifest.txt")?.read_to_string(&mut app_manifest)?;
+    let system_stat = system_profile::geometry(&app_manifest, "/system/lib64/libbase.so")?;
+    let store = package_cache::directory(
+        &crate::platforms::runtime::root().join("target/store/sha256"),
+    )?;
     let mut file = private_files::open_for_append(&out, b"manifest.txt", false)?;
     writeln!(file, "dir /apex/com.android.i18n/etc/icu 0 2000")?;
+    for (guest, digest) in system_profile::shared_java_libraries() {
+        let blob = source(&store, &format!("/{}/{digest}", &digest[..2]))?;
+        let (dir, name) = relative(&out, guest, true)?;
+        private_files::clone_file(&blob, &dir, name.as_bytes())?;
+        let copy = source(&out, guest)?;
+        system_profile::verify(&copy, digest)?;
+        copy.set_permissions(fs::Permissions::from_mode(0o644))?;
+        writeln!(file, "file {guest} {digest} 0 0 0644")?;
+        writeln!(file, "fs {guest} {system_stat}")?;
+    }
     for row in &projection.rows {
         let mut fields = row.split_ascii_whitespace();
         if fields.next() == Some("file") {

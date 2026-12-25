@@ -117,7 +117,7 @@ pub(crate) const APP_OPS_NODE: u64 = ACCESSIBILITY_NODE + 11;
 const JOBS_NODE: u64 = ACCESSIBILITY_NODE + 12;
 pub(crate) const ALARM_NODE: u64 = ACCESSIBILITY_NODE + 13;
 const POWER_NODE: u64 = ACCESSIBILITY_NODE + 14;
-const DEVICE_IDLE_NODE: u64 = ACCESSIBILITY_NODE + 15;
+pub(crate) const DEVICE_IDLE_NODE: u64 = ACCESSIBILITY_NODE + 15;
 const THERMAL_NODE: u64 = ACCESSIBILITY_NODE + 16;
 const SHORTCUT_NODE: u64 = ACCESSIBILITY_NODE + 17;
 /// Answered by the documents of the activity authority.
@@ -358,6 +358,7 @@ pub(crate) struct Facades<'a, A: App> {
     wake_lock: bool,
     all_files: bool,
     install_packages: bool,
+    battery_optimization: bool,
     observers: std::collections::BTreeSet<u32>,
     uri_observers: Vec<content::UriObserver>,
     authorities: std::collections::BTreeSet<String>,
@@ -478,6 +479,7 @@ impl<'a, A: App> Facades<'a, A> {
             wake_lock: false,
             all_files: false,
             install_packages: false,
+            battery_optimization: false,
             observers: Default::default(),
             uri_observers: Vec::new(),
             authorities: Default::default(),
@@ -511,6 +513,12 @@ impl<'a, A: App> Facades<'a, A> {
     /// The user allowed `REQUEST_INSTALL_PACKAGES` ("Permitir desta fonte").
     pub(crate) fn with_install_packages(mut self, allowed: bool) -> Self {
         self.install_packages = allowed;
+        self
+    }
+
+    /// The user exempted this app from battery optimizations ("Sem restrições").
+    pub(crate) fn with_battery_optimization(mut self, allowed: bool) -> Self {
+        self.battery_optimization = allowed;
         self
     }
 
@@ -583,6 +591,10 @@ impl<'a, A: App> Facades<'a, A> {
 
     pub(crate) fn set_install_packages(&mut self, allowed: bool) {
         self.install_packages = allowed;
+    }
+
+    pub(crate) fn set_battery_optimization(&mut self, allowed: bool) {
+        self.battery_optimization = allowed;
     }
 
     pub(crate) fn allow_exact_alarms(&mut self) {
@@ -806,9 +818,14 @@ impl<'a, A: App> Facades<'a, A> {
             }
             // The listener ran. No wake lock waits for it.
             (ALARM_COMPLETE_NODE, _) => {}
-            (POWER_NODE | DEVICE_IDLE_NODE | THERMAL_NODE, _) => {
-                power::answer(self.wake_lock, call, package, &mut request, &mut reply)?
-            }
+            (POWER_NODE | DEVICE_IDLE_NODE | THERMAL_NODE, _) => power::answer(
+                self.wake_lock,
+                self.battery_optimization,
+                call,
+                package,
+                &mut request,
+                &mut reply,
+            )?,
             (NOTIFICATION_NODE, _) => {
                 self.text_toast(call, package, &mut request, &mut reply, present)?
             }

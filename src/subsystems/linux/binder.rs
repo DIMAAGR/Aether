@@ -790,8 +790,9 @@ fn receive_parcel(
                 }
                 let slot = receiver.reserve();
                 if let Some(slot) = slot {
-                    let base = receiver.address(slot);
-                    if !space.binder_receiver_at(base, &receiver.file, base - receiver.base) {
+                    if !receiver.reserved_address(slot).is_some_and(|base| {
+                        space.binder_receiver_at(base, &receiver.file, base - receiver.base)
+                    }) {
                         receiver.unreserve(slot);
                         return Ok(Err(-EFAULT));
                     }
@@ -971,8 +972,9 @@ fn receive_parcel(
                 let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
                 let mut file = binder.lock().unwrap_or_else(|e| e.into_inner());
                 let receiver = file.receiver().ok_or(Pending("arena Binder não mapeada"))?;
-                let base = receiver.address(slot);
-                if !space.binder_receiver_at(base, &receiver.file, base - receiver.base) {
+                if !receiver.reserved_address(slot).is_some_and(|base| {
+                    space.binder_receiver_at(base, &receiver.file, base - receiver.base)
+                }) {
                     drop(file);
                     drop(space);
                     close_failed_delivery(binder, Some(domain), buffer);
@@ -995,13 +997,21 @@ fn receive_parcel(
                 payload.extend_from_slice(&parcel.security_context);
                 let file_ref = receiver.file.clone();
                 let start = receiver.base;
-                let Ok(base) = receiver.publish(slot, payload, |at| {
+                let base = match receiver.publish(slot, payload, |at| {
                     space.binder_receiver_at(at, &file_ref, at - start)
-                }) else {
-                    drop(file);
-                    drop(space);
-                    close_failed_delivery(binder, Some(domain), buffer);
-                    return Err(Pending("publicação do parcel indisponível"));
+                }) {
+                    Ok(base) => base,
+                    Err(error) => {
+                        eprintln!(
+                            "binder: publicação recusada slot={slot} bytes={payload_len} total={} offsets={} motivo={error}",
+                            payload.len(),
+                            offset_size / 8
+                        );
+                        drop(file);
+                        drop(space);
+                        close_failed_delivery(binder, Some(domain), buffer);
+                        return Err(Pending("publicação do parcel indisponível"));
+                    }
                 };
                 published = Some(Published::Parcel(buffer));
                 let command = if parcel.reply {

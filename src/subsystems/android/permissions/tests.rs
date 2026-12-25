@@ -533,6 +533,37 @@ fn install_packages_changes_only_when_user_allows_this_source() {
 }
 
 #[test]
+fn battery_optimization_exemption_stays_separate_from_normal_permission() {
+    use decisions::{Decision, Decisions};
+    const BATTERY: &str = "android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS";
+    // protectionLevel="normal" (0x0) in Android 15 r1 framework-res.apk.
+    let platform = test_manifest("android", 35, &[], &[(BATTERY, 0)]);
+    let choice = |decision| Decisions::of(&[(BATTERY, decision)]);
+    let mut permissions = Permissions::new(&platform).unwrap();
+    let app = test_manifest("dev.app", 35, &[BATTERY], &[]);
+    permissions.install(APP, &app, None, || Ok(vec![])).unwrap();
+    // The normal permission is granted, while battery exemption starts false.
+    assert_eq!(
+        permissions.check(Some(BATTERY), APP, 0, APP).unwrap(),
+        PERMISSION_GRANTED
+    );
+    assert_eq!(permissions.battery_optimization(APP), Some(false));
+    assert!(permissions.runtime_requests(APP).any(|name| name == BATTERY));
+    // Reversible user toggle in Settings.
+    permissions.apply(APP, &choice(Decision::Allow)).unwrap();
+    assert_eq!(permissions.battery_optimization(APP), Some(true));
+    permissions.apply(APP, &choice(Decision::Deny)).unwrap();
+    assert_eq!(permissions.battery_optimization(APP), Some(false));
+    permissions.apply(APP, &Decisions::of(&[])).unwrap();
+    assert_eq!(permissions.battery_optimization(APP), Some(false));
+    // App without declaration returns None.
+    let mut other = Permissions::new(&platform).unwrap();
+    let plain = test_manifest("dev.plain", 35, &[], &[]);
+    other.install(APP, &plain, None, || Ok(vec![])).unwrap();
+    assert_eq!(other.battery_optimization(APP), None);
+}
+
+#[test]
 fn a_package_sees_its_requests_as_they_stand_now() {
     let mut permissions = platform();
     let location = "android.permission.ACCESS_FINE_LOCATION";

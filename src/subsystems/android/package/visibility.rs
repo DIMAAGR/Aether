@@ -248,8 +248,16 @@ pub(crate) fn sees(caller: &Manifest, target: &Manifest) -> io::Result<bool> {
     }) {
         return Ok(true);
     }
-    // Visible by a library of the target, which no session offers.
-    if !certain || !target.declared.provided_java_libraries.is_empty() {
+    if !target.declared.provided_java_libraries.is_empty() {
+        // Android 11+ AppsFilter: a caller sees a package whose dynamic shared
+        // library (`<library android:name>`) it declares via `<uses-library>`.
+        let provided = target.provided_java_library_names()?;
+        let requested = caller.requested_java_libraries()?;
+        if requested.iter().any(|req| provided.contains(&req.name)) {
+            return Ok(true);
+        }
+    }
+    if !certain {
         return Err(io::Error::new(
             io::ErrorKind::Unsupported,
             format!("visibility of {} is not decided", target.package),
@@ -402,5 +410,23 @@ mod tests {
             vec![named("action", API), named("action", "org.example.OTHER")],
         );
         assert!(read("a.caller", vec![E("queries", vec![], vec![two])]).is_err());
+    }
+
+    #[test]
+    fn shared_library_provider_is_visible_only_to_callers_using_it() {
+        let provider = target(vec![named("library", "com.example.shared")]);
+        let unrelated = caller(vec![]);
+        assert!(!sees(&unrelated, &provider).unwrap());
+        let consumer = app(
+            "a.consumer",
+            35,
+            vec![],
+            vec![E(
+                "uses-library",
+                vec![("name", V::S("com.example.shared")), ("required", V::B(false))],
+                vec![],
+            )],
+        );
+        assert!(sees(&consumer, &provider).unwrap());
     }
 }

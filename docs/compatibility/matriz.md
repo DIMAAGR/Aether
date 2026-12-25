@@ -1,5 +1,15 @@
 # Matriz de compatibilidade
 
+24/12/2026 · [AET-187](../../tasks/187-ecossistema-google.md#contratos-android-15-otimização-de-bateria-e-companion-02214153) · 0.22.14+153 · `permissionmgr code=3`, `IActivityManager 228/258`, `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` (CLI + Settings + `deviceidle 16/17`), admissão restrita do microG Companion oficial (`com.android.vending`). Lab `HOME` (`activity-2ad16cbe9f5012d92e2f32e4c6d44757`, `activity-2461759bffb5e34507f921850b38a5fb`) sem `unknown`/`unanswered`/`NameNotFoundException`. Clique visual em Self-Check, emenda ao ADR 104 para `com.android.vending` e visibilidade cruzada ao vivo pendentes.
+
+24/12/2026 · [AET-187](../../tasks/187-ecossistema-google.md#navegação-no-processo-da-interface) · 151 caiu no clique em preferência. 152 validou processo privado em fixture. Self-Check real pendente.
+
+24/12/2026 · [AET-187](../../tasks/187-ecossistema-google.md#exclusão-por-inode-do-wal) · QuickCore, 150 confirmou a recusa no escritor. 151 validou índices privados distintos simultâneos e exclusão no mesmo inode em fixture local. microG Settings abriu em sessão efêmera com 19 quadros e uma admissão WAL por processo. Self-Check e serviços pendentes.
+
+24/12/2026 · [AET-187](../../tasks/187-ecossistema-google.md#sqlite-wal-entre-processos-do-mesmo-aplicativo) · QuickCore 149, microG 252432038. SQLite 5386 em exposure.db-shm. Build 150 reproduz EBADF em duas tabelas do mesmo UID com bancos distintos. Confirmação no APK pendente.
+
+[AET-187](../../tasks/187-ecossistema-google.md#provedor-do-mesmo-apk-em-outro-processo) · 24/12/2026, QuickCore. Arena Binder com 62 páginas e 32 identificadores testada em Rust. Provedor do mesmo APK em processo auxiliar validado em fixture de autoridade. Execução da tela do microG no build 149 pendente.
+
 [AET-172](../../tasks/172-navegacao-local.md) · 23/12/2026, QuickCore. O tamanho da janela do Mac chega à Activity como `Configuration`, com recriação ou `onConfigurationChanged` pelas regras do r1. Demonstrado no Fossify Gallery com entrada roteirizada. Limites: um display e uma Activity visível por vez.
 
 [AET-045](../../tasks/045-expansao-apks-proprios.md) e [AET-188](../../tasks/188-armazenamento-compartilhado.md) · 23/12/2026, QuickCore. Armazenamento compartilhado pelo mesmo APK nos dois sistemas: 54 linhas iguais ao Android 15 e 5 diferentes com o acesso a todos os arquivos, 42 e 17 sem ele. Limites: provedor de mídia parcial ([AET-193](../../tasks/193-provedor-de-midia.md)), sem link simbólico nos dados do app e sem socket local.

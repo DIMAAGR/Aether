@@ -26,7 +26,7 @@ const VAL_LONG: i32 = 6;
 const VAL_FLOAT: i32 = 7;
 const VAL_BOOLEAN: i32 = 9;
 const VAL_CHARSEQUENCE: i32 = 10;
-pub(crate) const MAX_ENTRIES: i32 = 64;
+pub(crate) const MAX_ENTRIES: i32 = 512;
 /// The arguments one SQLite statement of the app may bind.
 const MAX_STRINGS: i32 = 999;
 

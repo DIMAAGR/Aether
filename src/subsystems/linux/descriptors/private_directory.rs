@@ -984,6 +984,34 @@ mod module_state_tests {
         let first = map(&table, 32768, 3, 1, fd, 0);
         let second = map(&table, 32768, 3, 1, fd, 32768);
         assert!(first > 0 && second > 0);
+        // A separate process opens the same credential directory independently.
+        // An unrelated WAL can be mapped, but the same inode remains pinned.
+        let mut peer = Descriptors::new();
+        peer.attach_test_app_volume(
+            File::open(root.join("ce")).unwrap(),
+            File::open(root.join("de")).unwrap(),
+            "dev.aether.probes.isolation",
+            u32::MAX,
+        );
+        let other = open(&mut peer, "peer.db-shm", 0x42);
+        assert_eq!(peer.volume_truncate(other, 32768), Some(0));
+        let independent = map(&peer, 32768, 3, 1, other, 0);
+        assert!(independent > 0);
+        let same = open(&mut peer, "a.db-shm", 2);
+        assert_eq!(map(&peer, 32768, 3, 1, same, 0), -9);
+        assert_eq!(peer.volume_truncate(same, 0), Some(-16));
+        assert_eq!(peer.volume_open(&path("a.db-shm"), 0x202, 0), Ok(Some(-16)));
+        let internal = b"/data/user/0/dev.aether.probes.isolation/.aether-wal-locks==deleted==";
+        assert!(matches!(peer.volume_open(internal, 2, 0), Ok(Some(errno)) if errno < 0));
+        assert_eq!(
+            peer.volume_rename(&path("a.db-shm"), &path("moved"), false),
+            Ok(Some(0))
+        );
+        assert_eq!(peer.volume_open(&path("moved"), 0x202, 0), Ok(Some(-16)));
+        assert_eq!(
+            peer.volume_rename(&path("moved"), &path("a.db-shm"), false),
+            Ok(Some(0))
+        );
         // SAFETY: both ranges are live 32 KiB read-write mappings owned by space.
         unsafe {
             *(first as *mut u8).add(7) = 0x5a;
@@ -1003,7 +1031,10 @@ mod module_state_tests {
         );
         assert_eq!(space.munmap([first as u64, 32768, 0, 0, 0, 0]), Ok(0));
         assert_eq!(table.volume_truncate(fd, 32768), Some(-16));
+        assert_eq!(peer.volume_truncate(same, 0), Some(-16));
         assert_eq!(space.munmap([second as u64, 32768, 0, 0, 0, 0]), Ok(0));
+        assert!(peer.mapping_source(same).is_some());
+        assert_eq!(space.munmap([independent as u64, 32768, 0, 0, 0, 0]), Ok(0));
         assert_eq!(table.volume_truncate(fd, 0), Some(0));
         // These rules belong to the *-shm sidecar, opened read-write.
         assert_eq!(table.volume_truncate(fd, 32768), Some(0));
@@ -1015,6 +1046,8 @@ mod module_state_tests {
         let short = open(&mut table, "c.db-shm", 0x42);
         assert_eq!(table.volume_truncate(short, 16384), Some(0));
         assert!(table.mapping_source(short).is_none());
+        drop(table);
+        assert!(peer.mapping_source(other).is_some());
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -1173,17 +1206,20 @@ mod module_state_tests {
         let source = table
             .publish_transferred(vec![File::open(&input).unwrap()], true)
             .unwrap()[0];
-        assert_eq!(table.sendfile(fd, source, 2), Ok(2));
-        assert_eq!(table.sendfile(fd, source, 32), Ok(1));
-        assert_eq!(table.sendfile(fd, source, 32), Ok(0));
+        assert_eq!(table.sendfile(fd, source, None, 2), Ok(2));
+        assert_eq!(table.sendfile(fd, source, None, 32), Ok(1));
+        assert_eq!(table.sendfile(fd, source, None, 32), Ok(0));
+        // Explicit offset reads without altering the source stream position.
+        assert_eq!(table.sendfile(fd, source, Some(1), 2), Ok(2));
+        assert_eq!(table.sendfile(fd, source, None, 32), Ok(0));
         let alias = table
             .publish_transferred(vec![File::open(&file).unwrap()], true)
             .unwrap()[0];
-        assert_eq!(table.sendfile(fd, alias, 1), Ok(-22));
-        assert!(table.sendfile(source, fd, 1).is_err());
+        assert_eq!(table.sendfile(fd, alias, None, 1), Ok(-22));
+        assert!(table.sendfile(source, fd, None, 1).is_err());
         assert_eq!(table.allocate_stage(fd, 0, 0, 1), -95);
         assert_eq!(table.close(fd), 0);
-        assert_eq!(&fs::read(&file).unwrap()[..3], b"apk");
+        assert_eq!(&fs::read(&file).unwrap()[..5], b"apkpk");
         let read = table.volume_open(path, 0, 0).unwrap().unwrap() as i32;
         assert_eq!(table.allocate_stage(read, 0, 0, 64), -9);
         let mut denied = Descriptors::new();
@@ -1229,7 +1265,7 @@ mod module_state_tests {
             .unwrap()
             .unwrap() as i32;
         assert_eq!(table.allocate_stage(other, 0, 0, 64), -13);
-        assert_eq!(table.sendfile(other, source, 1), Ok(-13));
+        assert_eq!(table.sendfile(other, source, None, 1), Ok(-13));
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -3205,8 +3241,8 @@ mod module_state_tests {
         let source = table.private_open(&base, 0, 0).unwrap().unwrap() as i32;
         let reserve = [path, b"/access.abx.reservecopy"].concat();
         let copy = table.private_open(&reserve, 0x241, 0o666).unwrap().unwrap() as i32;
-        assert_eq!(table.sendfile(copy, source, 64), Ok(5));
-        assert_eq!(table.sendfile(copy, source, 64), Ok(0));
+        assert_eq!(table.sendfile(copy, source, None, 64), Ok(5));
+        assert_eq!(table.sendfile(copy, source, None, 64), Ok(0));
         assert_eq!(
             fs::read(root.join("access.abx.reservecopy")).unwrap(),
             b"state"
@@ -3225,7 +3261,7 @@ mod module_state_tests {
             .unwrap();
         let other = [SERVER_STATE[1].0, b"/access.abx"].concat();
         let other = table.private_open(&other, 0x241, 0o666).unwrap().unwrap() as i32;
-        assert!(table.sendfile(other, source, 64).is_err());
+        assert!(table.sendfile(other, source, None, 64).is_err());
 
         // The grant reaches immediate children only.
         for outside in [
@@ -3303,7 +3339,7 @@ mod module_state_tests {
             assert!(table.chown_private(out, 1000, 1032).is_err());
             assert_eq!(table.close(out), 0);
             assert!(matches!(table.private_remove(BACKUP), Ok(0 | -2)));
-            assert_eq!(table.sendfile(copy, input, 4096), Ok(bytes.len() as i64));
+            assert_eq!(table.sendfile(copy, input, None, 4096), Ok(bytes.len() as i64));
             assert_eq!(table.chmod_private(copy, 0o660), 0);
             assert_eq!(table.close(copy), 0);
             (input, copied)

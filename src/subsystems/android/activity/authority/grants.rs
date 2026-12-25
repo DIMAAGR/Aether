@@ -21,8 +21,11 @@ const RESULTS: &str = "android.content.pm.extra.REQUEST_PERMISSIONS_RESULTS";
 const POST_NOTIFICATIONS: &str = "android.permission.POST_NOTIFICATIONS";
 const RESULT_OK: i32 = -1;
 // IPermissionManager.aidl, android-15.0.0_r1.
+const GET_PERMISSION_INFO: u32 = 3;
 const SHOULD_SHOW_RATIONALE: u32 = 18;
 const CHECK_PERMISSION: u32 = 30;
+/// `PackageManager.GET_META_DATA`.
+const GET_META_DATA: i32 = 0x80;
 /// `VirtualDeviceManager.PERSISTENT_DEVICE_ID_DEFAULT`.
 const DEFAULT_DEVICE: &str = "default:0";
 /// r1 keeps one request per Activity.
@@ -77,7 +80,10 @@ impl Requests {
 }
 
 pub(crate) fn known(code: u32) -> bool {
-    matches!(code, SHOULD_SHOW_RATIONALE | CHECK_PERMISSION)
+    matches!(
+        code,
+        GET_PERMISSION_INFO | SHOULD_SHOW_RATIONALE | CHECK_PERMISSION
+    )
 }
 
 fn failed(what: &str, Refusal::Exception(_, reason): Refusal) {
@@ -325,8 +331,35 @@ impl<A: App> ActivityAuthority<'_, A> {
         self.start.permissions.install_packages(uid) == Some(true)
     }
 
+    pub(super) fn battery_optimization_allowed(&mut self) -> bool {
+        let uid = self.start.uid;
+        if self.start.permissions.battery_optimization(uid).is_some() {
+            self.refresh_choices();
+        }
+        self.start.permissions.battery_optimization(uid) == Some(true)
+    }
+
     pub(super) fn permission_manager(&mut self, call: &Call<'_>) -> Parcel {
         let mut reply = Writer::default();
+        if call.code == GET_PERMISSION_INFO {
+            match self.permission_info(call) {
+                Ok(Some(info)) => {
+                    reply.i32(0).i32(1);
+                    info.write_to(&mut reply);
+                }
+                Ok(None) => {
+                    reply.i32(0).i32(0);
+                }
+                Err(Refusal::Exception(exception, reason)) => {
+                    eprintln!(
+                        "activity-authority: unanswered permissionmgr code={} exception={exception} reason={reason:?}",
+                        call.code
+                    );
+                    reply.i32(exception).string(&reason).i32(0);
+                }
+            }
+            return Parcel::new(reply.bytes, Vec::new());
+        }
         match self.own_permission(call) {
             Ok(answer) => {
                 reply.i32(0).i32(answer);
@@ -340,6 +373,44 @@ impl<A: App> ActivityAuthority<'_, A> {
             }
         }
         Parcel::new(reply.bytes, Vec::new())
+    }
+
+    fn permission_info(
+        &self,
+        call: &Call<'_>,
+    ) -> Result<Option<crate::android::package::parcel_info::PermissionInfo>, Refusal> {
+        let mut request = Reader::with_objects(call.parcel, call.objects);
+        request
+            .interface(facades::PERMISSION_MANAGER)
+            .map_err(|_| Refusal::Exception(EX_SECURITY, "interface".into()))?;
+        let name = request.nullable_string().map_err(malformed)?;
+        let package = request.nullable_string().map_err(malformed)?;
+        let flags = request.i32().map_err(malformed)?;
+        finish(&request)?;
+        if !call.objects.is_empty() {
+            return Err(unanswered("objects in getPermissionInfo"));
+        }
+        if package.as_deref() != Some(self.start.bind.package_name.as_str()) {
+            return Err(unanswered("permission info for another package"));
+        }
+        if flags & !GET_META_DATA != 0 {
+            return Err(unanswered("unsupported getPermissionInfo flags"));
+        }
+        let Some(name) = name else {
+            return Ok(None);
+        };
+        let Some(def) = self.start.permissions.definition(&name) else {
+            return Ok(None);
+        };
+        Ok(Some(crate::android::package::parcel_info::PermissionInfo {
+            item: crate::android::package::parcel_info::ItemInfo {
+                name: Some(def.name.clone()),
+                package_name: Some(def.package.clone()),
+                ..Default::default()
+            },
+            protection_level: def.protection_level,
+            flags: 0,
+        }))
     }
 
     fn own_permission(&mut self, call: &Call<'_>) -> Result<i32, Refusal> {

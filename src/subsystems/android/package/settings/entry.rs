@@ -166,7 +166,25 @@ pub(super) fn permissions(
             return Err(io::ErrorKind::Unsupported.into());
         }
     }
+    let mut tree_rows = BTreeMap::new();
+    for row in registry.permission_trees() {
+        if row.name.is_empty()
+            || row.name.contains('\0')
+            || row.name.len() > u16::MAX as usize
+            || (row.package != "android" && !is_package_name(&row.package))
+            || row.package.len() > u16::MAX as usize
+            || tree_rows.insert(java_hash(&row.name), row).is_some()
+        {
+            return Err(io::ErrorKind::Unsupported.into());
+        }
+    }
     doc.emit(0x32, b"permission-trees", &[])?;
+    for row in tree_rows.into_values() {
+        doc.emit(0x32, b"item", &[])?;
+        doc.emit(0x2f, b"name", row.name.as_bytes())?;
+        doc.emit(0x2f, b"package", row.package.as_bytes())?;
+        doc.emit(0x33, b"item", &[])?;
+    }
     doc.emit(0x33, b"permission-trees", &[])?;
     doc.emit(0x32, b"permissions", &[])?;
     for row in rows.into_values() {
@@ -228,8 +246,22 @@ mod tests {
         assert_eq!(owner.package, "android");
         assert_eq!(owner.protection_level, 0);
         assert_eq!(registry.definitions().len(), 1);
-        image.declared.permission_tree = true;
+        // A <permission-tree> without android:name must be refused, while a
+        // valid literal tree name is accepted and recorded with first-owner rules.
+        image.declared.permission_trees.push(Vec::new());
         assert!(crate::android::package::permission_decl::definitions(&image).is_err());
+        image.declared.permission_trees = vec![vec![
+            crate::android::package::axml::Attribute {
+                name: "name".into(),
+                namespace: Some("http://schemas.android.com/apk/res/android".into()),
+                resource_id: Some(0x0101_0003),
+                value: crate::android::package::axml::Value::Str("dev.tree".into()),
+            },
+        ]];
+        assert_eq!(
+            crate::android::package::permission_decl::permission_trees(&image)?.len(),
+            1
+        );
         let image = test_manifest("dev.image", 35, &[], &[("dev.BB", 0)]);
         registry.register_image(&image)?;
         let mut doc = Document::default();

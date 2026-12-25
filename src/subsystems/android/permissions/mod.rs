@@ -91,11 +91,16 @@ struct AppState {
     /// `REQUEST_INSTALL_PACKAGES`: special access ("Instalar apps desconhecidos"),
     /// always off until the user explicitly allows it for this app.
     install_packages: Option<bool>,
+    /// `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`: special access ("Otimização de
+    /// bateria"). The manifest permission itself is `normal`, while exemption
+    /// from battery optimizations starts `false` until explicitly allowed.
+    battery_optimization: Option<bool>,
 }
 
 #[derive(Default)]
 pub(crate) struct Permissions {
     registry: BTreeMap<String, Definition>,
+    trees: BTreeMap<String, permission_decl::PermissionTree>,
     apps: BTreeMap<u32, AppState>,
 }
 
@@ -111,6 +116,7 @@ impl Permissions {
         }
         let mut permissions = Self::default();
         permissions.register(permission_decl::definitions(platform)?);
+        permissions.register_trees(permission_decl::permission_trees(platform)?);
         Ok(permissions)
     }
 
@@ -123,12 +129,24 @@ impl Permissions {
         }
         // AppIdPermissionPolicy keeps the first system owner in scan order.
         self.register(permission_decl::definitions(manifest)?);
+        self.register_trees(permission_decl::permission_trees(manifest)?);
         Ok(())
     }
 
     #[cfg(feature = "keystore")]
     pub(crate) fn definitions(&self) -> impl ExactSizeIterator<Item = &Definition> {
         self.registry.values()
+    }
+
+    pub(crate) fn definition(&self, name: &str) -> Option<&Definition> {
+        self.registry.get(name)
+    }
+
+    #[cfg(feature = "keystore")]
+    pub(crate) fn permission_trees(
+        &self,
+    ) -> impl ExactSizeIterator<Item = &permission_decl::PermissionTree> {
+        self.trees.values()
     }
 
     /// A definition never replaces one from another package, as r1 keeps
@@ -138,6 +156,12 @@ impl Permissions {
             self.registry
                 .entry(definition.name.clone())
                 .or_insert(definition);
+        }
+    }
+
+    fn register_trees(&mut self, trees: Vec<permission_decl::PermissionTree>) {
+        for tree in trees {
+            self.trees.entry(tree.name.clone()).or_insert(tree);
         }
     }
 
@@ -164,6 +188,7 @@ impl Permissions {
         // Resolve against existing owners first. Publish neither definitions
         // nor grants if a later request is outside the supported profile.
         let definitions = permission_decl::definitions(manifest)?;
+        let trees = permission_decl::permission_trees(manifest)?;
         let mut state = AppState {
             package: manifest.package.clone(),
             target_sdk,
@@ -192,7 +217,10 @@ impl Permissions {
             let own = definition.package == manifest.package;
             match definition.base() {
                 PROTECTION_NORMAL => {
-                    state.granted.insert(request.name);
+                    state.granted.insert(request.name.clone());
+                    if request.name == requests::BATTERY_OPTIMIZATIONS {
+                        state.battery_optimization = Some(false);
+                    }
                 }
                 PROTECTION_DANGEROUS => {
                     state.runtime.insert(request.name);
@@ -228,6 +256,7 @@ impl Permissions {
             }
         }
         self.register(definitions);
+        self.register_trees(trees);
         self.apps.insert(app_id, state);
         Ok(())
     }
@@ -267,10 +296,14 @@ impl Permissions {
             let alarms = app.exact_alarms.map(|_| requests::EXACT_ALARM);
             let files = app.all_files.map(|_| requests::ALL_FILES);
             let installs = app.install_packages.map(|_| requests::INSTALL_PACKAGES);
+            let battery = app
+                .battery_optimization
+                .map(|_| requests::BATTERY_OPTIMIZATIONS);
             (app.runtime.iter().map(String::as_str))
                 .chain(alarms)
                 .chain(files)
                 .chain(installs)
+                .chain(battery)
         })
     }
 

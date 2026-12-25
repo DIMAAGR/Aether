@@ -25,7 +25,7 @@ pub(super) fn from_profile(
 }
 
 fn bind(inventory: &package::Inventory, signer: String) -> io::Result<AdmittedApp> {
-    let app = PendingApp::from_inventory(inventory)?;
+    let app = PendingApp::from_inventory_for(inventory, Some(&signer))?;
     let declared_processes =
         package::app_info::declared_processes(&inventory.manifest).map_err(io::Error::other)?;
     let id = AdmittedApp::bind_session(

@@ -77,7 +77,9 @@ pub(super) fn install_profile(report: &Preflight) -> io::Result<()> {
         return Err(refused(&report.incompatibilities.join("; ")));
     }
     let manifest = &report.inventory.manifest;
-    if reserved_install_package(&manifest.package) {
+    let single_signer = (report.signature.signers.len() == 1)
+        .then(|| report.signature.signers[0].as_str());
+    if reserved_install_package_for(&manifest.package, single_signer) {
         return Err(refused("namespace ou identidade reservada"));
     }
     // The code directory appends a hyphen and 24 Base64 characters
@@ -107,6 +109,15 @@ pub(super) fn install_profile(report: &Preflight) -> io::Result<()> {
 }
 
 pub(super) fn reserved_install_package(package: &str) -> bool {
+    reserved_install_package_for(package, None)
+}
+
+pub(super) fn reserved_install_package_for(package: &str, single_signer_sha256: Option<&str>) -> bool {
+    if let Some(signer) = single_signer_sha256
+        && crate::android::package::microg::is_official_microg_companion(package, signer)
+    {
+        return false;
+    }
     let name = package.to_ascii_lowercase();
     matches!(name.as_str(), "dev.aether" | "android" | "com.android")
         || name.starts_with("dev.aether.")
@@ -178,7 +189,13 @@ fn static_profile(
     {
         return Err("namespace reservado às fixtures Aether");
     }
-    if manifest.package.starts_with("android.") || manifest.package.starts_with("com.android.") {
+    let official_companion = crate::android::package::microg::is_official_microg_companion(
+        &manifest.package,
+        &signature.signers[0],
+    );
+    if manifest.package.starts_with("android.")
+        || (manifest.package.starts_with("com.android.") && !official_companion)
+    {
         return Err("namespace de plataforma fora do perfil visual externo");
     }
     if !manifest.version_code.is_some_and(|version| version > 0) {
@@ -292,6 +309,34 @@ mod tests {
             refused(&|i, _| i.manifest.package = "android.ext.shared".into()),
             "namespace de plataforma fora do perfil visual externo"
         );
+        // Official microG Companion (`com.android.vending`) is admitted only with
+        // its pinned signer; any other signer or `com.android.*` stays refused.
+        assert_eq!(
+            refused(&|i, _| i.manifest.package = "com.android.vending".into()),
+            "namespace de plataforma fora do perfil visual externo"
+        );
+        assert_eq!(
+            refused(&|i, sig| {
+                i.manifest.package = "com.android.settings".into();
+                sig.signers = vec![crate::android::package::microg::MICROG_SIGNER_SHA256.into()];
+            }),
+            "namespace de plataforma fora do perfil visual externo"
+        );
+        let (mut companion, mut companion_sig) = candidate();
+        companion.manifest.package = "com.android.vending".into();
+        companion.manifest.launcher_activity = Some("com.android.vending.Main".into());
+        companion.manifest.activity_declarations[0].name = "com.android.vending.Main".into();
+        companion_sig.signers = vec![crate::android::package::microg::MICROG_SIGNER_SHA256.into()];
+        assert!(!reserved_install_package_for(
+            "com.android.vending",
+            Some(crate::android::package::microg::MICROG_SIGNER_SHA256)
+        ));
+        assert!(reserved_install_package("com.android.vending"));
+        assert!(reserved_install_package_for(
+            "com.android.vending",
+            Some("0000000000000000000000000000000000000000000000000000000000000000")
+        ));
+        assert!(static_profile(&companion, &companion_sig).is_ok());
         assert_eq!(
             refused(&|i, _| i.manifest.version_code = Some(0)),
             "versionCode fora do perfil visual"

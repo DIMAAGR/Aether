@@ -313,6 +313,63 @@ impl ItemInfo {
     }
 }
 
+/// Android 15 r1 `SharedLibraryInfo` for a verified builtin platform JAR
+/// (`TYPE_BUILTIN = 0`, `VERSION_UNDEFINED = -1`). Parcel layout matches
+/// `SharedLibraryInfo.writeToParcel` in the pinned `framework.jar`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct SharedLibraryInfo {
+    pub(crate) path: String,
+    pub(crate) name: String,
+}
+
+impl SharedLibraryInfo {
+    pub(crate) fn builtin(name: impl Into<String>, path: impl Into<String>) -> Self {
+        Self {
+            path: path.into(),
+            name: name.into(),
+        }
+    }
+
+    #[cfg(test)]
+    fn read(r: &mut In<'_, '_>) -> io::Result<Self> {
+        let path = r.s8()?.ok_or_else(bad)?;
+        if r.s8()?.is_some() {
+            return Err(unsupported());
+        }
+        if r.int()? != 0 {
+            return Err(unsupported());
+        }
+        let name = r.s8()?.ok_or_else(bad)?;
+        if r.long()? != -1 || r.int()? != 0 {
+            return Err(unsupported());
+        }
+        r.absent()?; // mDeclaringPackage (null VersionedPackage)
+        r.absent()?; // mDependentPackages
+        r.absent()?; // mDependencies
+        if r.flag()? {
+            return Err(unsupported());
+        }
+        if r.int()? != 0 {
+            return Err(unsupported());
+        } // mOptionalDependentPackages (empty ArrayList)
+        Ok(Self { path, name })
+    }
+
+    fn write(&self, w: &mut Out<'_>) {
+        w.s8(Some(&self.path)); // mPath
+        w.s8(None); // mPackageName
+        w.int(0); // mCodePaths absent (getAllCodePaths uses mPath)
+        w.s8(Some(&self.name)); // mName
+        w.long(-1); // mVersion = VERSION_UNDEFINED
+        w.int(0); // mType = TYPE_BUILTIN
+        w.absent(); // mDeclaringPackage (null)
+        w.absent(); // mDependentPackages (null)
+        w.absent(); // mDependencies (null)
+        w.flag(false); // mIsNative
+        w.int(0); // mOptionalDependentPackages (empty ArrayList, canonical r1 round-trip)
+    }
+}
+
 /// Android 15 r1 `ApplicationInfo`, field for field in parcel order.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct ApplicationInfo {
@@ -347,6 +404,7 @@ pub(crate) struct ApplicationInfo {
     pub(crate) se_info: Option<String>,
     pub(crate) se_info_user: Option<String>,
     pub(crate) shared_library_files: Option<Vec<String>>,
+    pub(crate) shared_library_infos: Option<Vec<SharedLibraryInfo>>,
     pub(crate) data_dir: Option<String>,
     pub(crate) device_protected_data_dir: Option<String>,
     pub(crate) credential_protected_data_dir: Option<String>,
@@ -444,7 +502,19 @@ impl ApplicationInfo {
         let se_info = r.s8()?;
         let se_info_user = r.s8()?;
         let shared_library_files = r.s8_array()?;
-        r.absent()?; // sharedLibraryInfos
+        let shared_library_infos = match r.count()? {
+            None => None,
+            Some(n) => {
+                let mut list = Vec::with_capacity(n);
+                for _ in 0..n {
+                    if r.int()? != 1 {
+                        return Err(bad());
+                    }
+                    list.push(SharedLibraryInfo::read(r)?);
+                }
+                Some(list)
+            }
+        };
         r.absent()?; // optionalSharedLibraryInfos
         let data_dir = r.s8()?;
         let device_protected_data_dir = r.s8()?;
@@ -526,6 +596,7 @@ impl ApplicationInfo {
             se_info,
             se_info_user,
             shared_library_files,
+            shared_library_infos,
             data_dir,
             device_protected_data_dir,
             credential_protected_data_dir,
@@ -621,7 +692,7 @@ impl ApplicationInfo {
         w.s8(self.se_info.as_deref());
         w.s8(self.se_info_user.as_deref());
         w.s8_array(self.shared_library_files.as_deref());
-        w.absent();
+        w.typed_array(self.shared_library_infos.as_deref(), |w, item| item.write(w));
         w.absent();
         w.s8(self.data_dir.as_deref());
         w.s8(self.device_protected_data_dir.as_deref());
@@ -732,6 +803,26 @@ pub(crate) struct PermissionInfo {
     pub(crate) item: ItemInfo,
     pub(crate) protection_level: i32,
     pub(crate) flags: i32,
+}
+
+impl PermissionInfo {
+    /// Matches Android 15 r1 `PermissionInfo.writeToParcel` (calling
+    /// `PackageItemInfo.writeToParcel` first, then `protectionLevel`, `flags`,
+    /// `group`, `backgroundPermission`, `descriptionRes`, `requestRes`,
+    /// `nonLocalizedDescription`, and `knownCerts`).
+    pub(crate) fn write_to(&self, reply: &mut Writer) {
+        let mut w = Out(reply);
+        self.item.write(&mut w);
+        w.int(self.protection_level);
+        w.int(self.flags);
+        w.s8(None); // group
+        w.s8(None); // backgroundPermission
+        w.int(0); // descriptionRes
+        w.int(0); // requestRes
+        w.int(1); // TextUtils.writeToParcel(null): plain CharSequence
+        w.s8(None); // nonLocalizedDescription
+        w.int(-1); // Parcelling.BuiltIn.ForStringSet.parcel(null): knownCerts
+    }
 }
 
 /// Android 15 r1 `SigningDetails` of one signer without rotation.
@@ -1556,5 +1647,34 @@ mod tests {
             read_application_reply(&longer).unwrap_err().kind(),
             ErrorKind::InvalidData
         );
+    }
+
+    #[test]
+    fn permission_info_matches_android_15_wire_layout() {
+        let info = PermissionInfo {
+            item: ItemInfo {
+                name: Some("android.permission.INTERNET".into()),
+                package_name: Some("android".into()),
+                ..Default::default()
+            },
+            protection_level: 0x0,
+            flags: 0,
+        };
+        let mut w = Writer::default();
+        info.write_to(&mut w);
+        let mut r = In(&mut Reader::new(&w.bytes));
+        let item = ItemInfo::read(&mut r).unwrap();
+        assert_eq!(item.name.as_deref(), Some("android.permission.INTERNET"));
+        assert_eq!(item.package_name.as_deref(), Some("android"));
+        assert_eq!(r.int().unwrap(), 0); // protectionLevel
+        assert_eq!(r.int().unwrap(), 0); // flags
+        assert_eq!(r.s8().unwrap(), None); // group
+        assert_eq!(r.s8().unwrap(), None); // backgroundPermission
+        assert_eq!(r.int().unwrap(), 0); // descriptionRes
+        assert_eq!(r.int().unwrap(), 0); // requestRes
+        assert_eq!(r.int().unwrap(), 1); // TextUtils plain CharSequence
+        assert_eq!(r.s8().unwrap(), None); // nonLocalizedDescription
+        assert_eq!(r.int().unwrap(), -1); // knownCerts null StringSet
+        assert!(r.0.is_empty());
     }
 }

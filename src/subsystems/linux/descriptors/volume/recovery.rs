@@ -423,9 +423,69 @@ impl Volume {
         Ok(state.pin(key, lease, metadata.len(), format))
     }
 
-    /// An app's own WAL index, under its private directories only. The
-    /// writer lease on its credential directory is taken on first use.
-    fn app_index(&self, path: &[u8], resource: &FileResource) -> Outcome<Arc<IndexPin>> {
+    // One host-only file in CE, excluded from listings and without an
+    // Android identity. Both CE and DE use the same lock namespace. A byte
+    // collision only denies concurrency. Each new lease needs a fresh open.
+    fn app_writer(&self, key: (u64, u64)) -> Outcome<Arc<WriterLease>> {
+        for (pinned, weak) in &self.recovery.borrow().pins {
+            if *pinned == key
+                && let Some(pin) = weak.upgrade()
+            {
+                return Ok(Arc::clone(&pin._lease));
+            }
+        }
+        let name = b".aether-wal-locks==deleted==";
+        let open = |create| private_files::open(&self.root, name, true, true, create);
+        let file = match open(false) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => match open(true) {
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => open(false),
+                result => result,
+            },
+            result => result,
+        }
+        .map_err(host)?;
+        let meta = file.metadata().map_err(host)?;
+        if !meta.is_file()
+            || meta.nlink() != 1
+            || meta.mode() & 0o077 != 0
+            || meta.uid() != self.root.metadata().map_err(host)?.uid()
+            || private_files::attribute(&file, c"aether.android.inode")
+                .map_err(host)?
+                .is_some()
+        {
+            return Err(EACCES);
+        }
+        WriterLease::inode(file, key.1).map(Arc::new).map_err(|e| {
+            if e.kind() == io::ErrorKind::WouldBlock {
+                EBUSY
+            } else {
+                host(e)
+            }
+        })
+    }
+
+    /// Hold through set_len, even if an open descriptor has since been renamed.
+    pub(super) fn resize_guard(&self, file: &File) -> Outcome<Option<Arc<WriterLease>>> {
+        if self.scope.is_none() {
+            return Ok(None);
+        }
+        let meta = file.metadata().map_err(host)?;
+        self.app_writer((meta.dev(), meta.ino())).map(Some)
+    }
+
+    /// An app's own WAL index, under its private directories only.
+    fn app_index(
+        &self,
+        path: &[u8],
+        resource: &FileResource,
+        trace: bool,
+    ) -> Outcome<Arc<IndexPin>> {
+        let reject = |stage: &str, errno| {
+            if trace {
+                eprintln!("app-wal: rejected stage={stage} errno={errno}");
+            }
+            errno
+        };
         let scope = self.scope.as_ref().ok_or(EACCES)?;
         let name = path.rsplit(|b| *b == b'/').next().unwrap_or_default();
         if self.apk_reader
@@ -435,32 +495,46 @@ impl Volume {
                 .iter()
                 .any(|(prefix, _)| scoped(path, prefix).is_some())
         {
-            return Err(EACCES);
+            return Err(reject("scope", EACCES));
         }
-        let entry = self.status(path)?;
+        // Serialize against other tables before reading the backing length.
+        let observed = resource
+            .observed_inode
+            .ok_or_else(|| reject("identity", EACCES))?;
+        let lease = self.app_writer(observed).map_err(|e| reject("writer", e))?;
+        let entry = self.status(path).map_err(|e| reject("lookup", e))?;
         let file = &resource.file;
-        let metadata = file.metadata().map_err(host)?;
+        let metadata = file.metadata().map_err(|e| reject("metadata", host(e)))?;
         let key = (metadata.dev(), metadata.ino());
-        let id = Identity::of(file).map_err(host)?;
+        let id = Identity::of(file).map_err(|e| reject("metadata", host(e)))?;
         let uid = self.credentials.uid;
         let end = metadata.len() / RECOVERY_INDEX_BYTES * RECOVERY_INDEX_BYTES;
+        if end == 0 || metadata.len() > APP_INDEX_BYTES {
+            return Err(reject("size", EACCES));
+        }
         if !metadata.is_file()
             || metadata.nlink() != 1
-            || end == 0
-            || metadata.len() > APP_INDEX_BYTES
             || (entry.metadata.dev(), entry.metadata.ino()) != key
             || resource.observed_inode != Some(key)
             || (id.uid, id.gid) != (uid, uid)
             || !matches!(id.mode, 0o600 | 0o660)
             || metadata.mode() & 0o077 != 0
-            || metadata.uid() != self.root.metadata().map_err(host)?.uid()
+            || metadata.uid()
+                != self
+                    .root
+                    .metadata()
+                    .map_err(|e| reject("metadata", host(e)))?
+                    .uid()
             || id.label != format!("u:object_r:app_data_file:{}", self.credentials.level)
         {
-            return Err(EACCES);
+            return Err(reject("identity", EACCES));
         }
-        self.require(&id.label, FILE, READ | WRITE | OPEN | MAP | GETATTR | LOCK)?;
+        self.require(&id.label, FILE, READ | WRITE | OPEN | MAP | GETATTR | LOCK)
+            .map_err(|e| reject("policy", e))?;
         let mut state = self.recovery.borrow_mut();
-        let lease = state.writer(&self.root)?;
+        if trace {
+            eprintln!("app-wal: admitted bytes={end}");
+        }
         Ok(state.pin(key, lease, end, IndexFormat::Wal))
     }
 }
@@ -521,9 +595,17 @@ impl Descriptors {
                     .is_some_and(|v| v.recovery.borrow().recovery_granted)
             );
         }
+        let trace = descriptor.name.ends_with(b"-shm")
+            && std::env::var_os("AETHER_TEST_WAL_TRACE").is_some();
         let read_only = descriptor.name == DOCUMENT_LOG;
         let access = if read_only { 0 } else { 2 };
         if descriptor.status_flags & (3 | O_APPEND | O_PATH) != access {
+            if trace {
+                eprintln!(
+                    "app-wal: rejected stage=flags flags={:#x}",
+                    descriptor.status_flags
+                );
+            }
             return None;
         }
         let volume = self.volume.as_ref()?;
@@ -533,7 +615,7 @@ impl Descriptors {
         }
         let resource = self.volume_file(number, !read_only)?.ok()?;
         let pin = if app {
-            volume.app_index(&descriptor.name, resource)
+            volume.app_index(&descriptor.name, resource, trace)
         } else {
             volume.index_lease(&descriptor.name, resource)
         }

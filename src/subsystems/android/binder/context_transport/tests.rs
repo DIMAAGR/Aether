@@ -109,7 +109,13 @@ fn run_pair(
             src.principal.context(),
             dst.principal.context()
         );
-        assert_eq!(parcel::read_payload(&mut policy)?, expected.as_bytes());
+        // Policy::exchange sends a u16 byte count, independent of Parcel framing.
+        let mut size = [0; 2];
+        policy.read_exact(&mut size)?;
+        assert_eq!(usize::from(u16::from_le_bytes(size)), expected.len());
+        let mut query = vec![0; expected.len()];
+        policy.read_exact(&mut query)?;
+        assert_eq!(query, expected.as_bytes());
     }
     assert_eq!(policy.read(&mut [0])?, 0);
     Ok(())

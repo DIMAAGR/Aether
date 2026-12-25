@@ -6,7 +6,7 @@
 use super::*;
 use crate::android::package::parcel_info::ProviderInfo;
 
-const NOTIFY_PUBLISHED: u32 = 58;
+pub(in super::super) const NOTIFY_PUBLISHED: u32 = 58;
 const REF_PROVIDER: u32 = 32;
 const CHECK_URI: u32 = 53;
 const GRANT_URI: u32 = 56;
@@ -94,7 +94,7 @@ fn path_of(uri: &str) -> &str {
     path.split(['?', '#']).next().unwrap_or_default()
 }
 
-fn names(info: &ProviderInfo, authority: &str) -> bool {
+pub(in super::super) fn names(info: &ProviderInfo, authority: &str) -> bool {
     (info.authority.as_deref()).is_some_and(|own| own.split(';').any(|name| name == authority))
 }
 

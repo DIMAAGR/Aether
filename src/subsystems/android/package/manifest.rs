@@ -142,7 +142,7 @@ pub(super) struct Declared {
     pub(super) requested_java_libraries: Vec<Vec<Attribute>>,
     pub(super) provided_java_libraries: Vec<Vec<Attribute>>,
     pub(super) auto_verify: bool,
-    pub(super) permission_tree: bool,
+    pub(super) permission_trees: Vec<Vec<Attribute>>,
     pub(super) partially_direct_boot_aware: bool,
     pub(super) component_properties: bool,
     pub(super) provider_filter: bool,
@@ -242,7 +242,6 @@ impl Manifest {
         Ok(result)
     }
 
-    #[cfg(feature = "keystore")]
     pub(super) fn provided_java_library_names(&self) -> io::Result<Vec<String>> {
         self.declared
             .provided_java_libraries
@@ -630,7 +629,10 @@ fn parse_as(
                         manifest.declared.has_migration = true;
                     }
                     (Some("manifest"), "permission-tree") => {
-                        manifest.declared.permission_tree = true;
+                        manifest
+                            .declared
+                            .permission_trees
+                            .push(attributes.clone());
                     }
                     (Some("manifest"), "permission") => {
                         manifest.declared.permissions.push(attributes.clone());
@@ -690,7 +692,6 @@ fn parse_as(
                             .declared
                             .provided_java_libraries
                             .push(attributes.clone());
-                        manifest.declared.has_library_process_or_property = true;
                     }
                     (Some("application"), "property" | "processes") if stack.len() == 2 => {
                         manifest.declared.has_library_process_or_property = true;
@@ -2287,13 +2288,24 @@ pub(super) mod tests {
         assert_eq!((info.launch_mode, info.soft_input_mode), (1, 0x12));
         let mut foreign_process = direct();
         foreign_process.1.push(("process", V::S(":other")));
+        // Android 15 permits android:process on activities (e.g. microG :ui);
+        // PackageAuthority::direct_activity enforces the bound-process check.
+        assert_eq!(
+            project(vec![foreign_process])
+                .unwrap()
+                .unwrap()
+                .component
+                .process_name
+                .as_deref(),
+            Some("dev.calc:other")
+        );
         let mut custom = direct();
         custom.2.push(E("layout", vec![], vec![]));
         let mut multi_filter = direct();
         multi_filter.2.push(E("intent-filter", vec![], vec![]));
         let mut uri = direct();
         uri.2[0].2.push(E("data", vec![], vec![]));
-        for entry in [foreign_process, custom, multi_filter, uri] {
+        for entry in [custom, multi_filter, uri] {
             assert!(project(vec![entry]).is_err());
         }
     }

@@ -615,7 +615,7 @@ impl Start {
     /// Run on the activity endpoint's thread. The supervisor owns the
     /// worker and receives the stop capability only after all publications.
     pub(crate) fn serve_visual(
-        self,
+        mut self,
         connect: impl FnOnce() -> io::Result<VisualHost>,
         app: AdmittedApp,
         compositor_timeout: Duration,
@@ -633,6 +633,35 @@ impl Start {
         let profile = self.profile.ok_or(io::ErrorKind::NotConnected)?;
         if self.packages.is_none() {
             return Err(io::ErrorKind::NotConnected.into());
+        }
+        if let Some(launch_proc) = self.launch.info.component.process_name.clone()
+            && launch_proc != self.bind.process_name
+        {
+            // Android AMS starts the launcher's declared android:process and
+            // binds only providers targeting that process.
+            self.bind.process_name = launch_proc.clone();
+            self.bind.providers = self.packages.as_ref().ok_or(io::ErrorKind::NotConnected)?
+                .providers_in(&self.bind.info, &launch_proc)?;
+        }
+        if let Some(resolved) = self
+            .packages
+            .as_ref()
+            .and_then(|packages| packages.packages.first())
+            .and_then(|installed| installed.libraries.as_ref())
+            .map(|libraries| libraries.resolved())
+            .filter(|resolved| !resolved.is_empty())
+        {
+            // Android 15 r1 ActivityManagerService uses STOCK_PM_FLAGS
+            // (GET_SHARED_LIBRARY_FILES) when populating AppBindData.appInfo
+            // so LoadedApk creates the shared-library ClassLoader.
+            app_info::apply_shared_libraries(&mut self.bind.info, resolved);
+            app_info::apply_shared_libraries(
+                &mut self.launch.info.component.application,
+                resolved,
+            );
+            for provider in &mut self.bind.providers {
+                app_info::apply_shared_libraries(&mut provider.component.application, resolved);
+            }
         }
         let host = self.register(connect, app)?;
         let mut owner = ActivityAuthority::new(&host.service, self);
@@ -1039,6 +1068,9 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
                     .with_full_screen_intents(full_screen)
                     .with_all_files(self.start.permissions.all_files(uid))
                     .with_install_packages(self.start.permissions.install_packages(uid) == Some(true))
+                    .with_battery_optimization(
+                        self.start.permissions.battery_optimization(uid) == Some(true),
+                    )
                     .with_network(facades::NetworkGrants {
                         access: holds("android.permission.ACCESS_NETWORK_STATE"),
                         change: holds("android.permission.CHANGE_NETWORK_STATE"),
@@ -1415,7 +1447,9 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
             if user != 0 {
                 return Err(unanswered(format!("provider {name} user {user}")));
             }
-            if self.other_provider(&name, caller, stable, reply, offsets)? {
+            if self.sibling_provider(call.pid, &name, caller, reply, offsets)?
+                || self.other_provider(&name, caller, stable, reply, offsets)?
+            {
                 return Ok(());
             }
             // No app has it that this one sees. r1 answers no holder.
@@ -1440,8 +1474,7 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
         }
     }
 
-    // Private providers have no external consumers. The app owns each
-    // Binder and lifecycle. Do not keep an incoming handle after the call.
+    // Retain only the handles validated against this process's binding.
     fn publish_providers(
         &mut self,
         call: &Call<'_>,
@@ -2025,6 +2058,8 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                 }
                 let install_packages =
                     call.node == facades::APP_OPS_NODE && self.install_packages_allowed();
+                let battery_optimization =
+                    call.node == facades::DEVICE_IDLE_NODE && self.battery_optimization_allowed();
                 if call.node == facades::CONTENT_NODE {
                     self.find_observed(call);
                 }
@@ -2040,6 +2075,9 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                     }
                     if call.node == facades::APP_OPS_NODE {
                         facades.set_install_packages(install_packages);
+                    }
+                    if call.node == facades::DEVICE_IDLE_NODE {
+                        facades.set_battery_optimization(battery_optimization);
                     }
                     let resumed = self.state == State::Resumed;
                     let settings = self.start.settings.as_ref().map(|(_, s)| s);
@@ -2283,6 +2321,35 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                 .and_then(|()| self.mime_type(&mut request))
             {
                 eprintln!("activity-authority: type not answered: {error}");
+            }
+            return;
+        }
+        if call.node == ACTIVITY_MANAGER_NODE
+            && call.code == processes::FROZEN_BINDER_TRANSACTION_DETECTED
+            && self.session_notification(call)
+        {
+            let mut request = Reader::with_objects(call.parcel, call.objects);
+            let parsed = request.interface(ACTIVITY_MANAGER).and_then(|()| {
+                let debug_pid = request.i32()?;
+                let code = request.i32()?;
+                let flags = request.i32()?;
+                let err = request.i32()?;
+                finish(&request)
+                    .map_err(|_| io::Error::from(io::ErrorKind::InvalidData))?;
+                Ok((debug_pid, code, flags, err))
+            });
+            match parsed {
+                Ok((debug_pid, code, flags, err)) if call.objects.is_empty() => {
+                    eprintln!(
+                        "activity-authority: frozen binder notice debug_pid={debug_pid} code={code} flags={flags:#x} err={err}"
+                    );
+                }
+                _ => {
+                    eprintln!(
+                        "activity-authority: rejected frozen binder notice uid={}",
+                        call.uid
+                    );
+                }
             }
             return;
         }

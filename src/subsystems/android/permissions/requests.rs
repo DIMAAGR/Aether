@@ -10,6 +10,8 @@ const U: i32 = 34;
 pub(super) const EXACT_ALARM: &str = "android.permission.SCHEDULE_EXACT_ALARM";
 pub(crate) const ALL_FILES: &str = "android.permission.MANAGE_EXTERNAL_STORAGE";
 pub(crate) const INSTALL_PACKAGES: &str = "android.permission.REQUEST_INSTALL_PACKAGES";
+pub(crate) const BATTERY_OPTIMIZATIONS: &str =
+    "android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS";
 const COARSE: &str = "android.permission.ACCESS_COARSE_LOCATION";
 const FINE: &str = "android.permission.ACCESS_FINE_LOCATION";
 
@@ -241,6 +243,11 @@ impl Permissions {
         self.apps.get(&app_id)?.install_packages
     }
 
+    /// `PowerManager.isIgnoringBatteryOptimizations` (special access, off by default).
+    pub(crate) fn battery_optimization(&self, app_id: u32) -> Option<bool> {
+        self.apps.get(&app_id)?.battery_optimization
+    }
+
     /// `Environment.isExternalStorageManager`.
     pub(crate) fn all_files(&self, app_id: u32) -> bool {
         (self.apps.get(&app_id)).is_some_and(|app| app.all_files == Some(Some(true)))
@@ -294,6 +301,9 @@ impl Permissions {
         }
         if let Some(install) = &mut app.install_packages {
             *install = choices.get(INSTALL_PACKAGES) == Some(Decision::Allow);
+        }
+        if let Some(exempt) = &mut app.battery_optimization {
+            *exempt = choices.get(BATTERY_OPTIMIZATIONS) == Some(Decision::Allow);
         }
         Ok(allowed)
     }

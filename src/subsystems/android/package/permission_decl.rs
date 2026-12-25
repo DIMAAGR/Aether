@@ -115,11 +115,36 @@ fn fix_protection_level(mut level: i32) -> i32 {
     level
 }
 
+/// A `<permission-tree>` namespace declared by a package (Android 15 r1).
+/// Declaring a tree does not create or grant any permission on its own.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct PermissionTree {
+    pub(crate) name: String,
+    pub(crate) package: String,
+}
+
+/// The `<permission-tree>` elements of a manifest, validated for non-empty
+/// literal `android:name`.
+pub(crate) fn permission_trees(manifest: &Manifest) -> io::Result<Vec<PermissionTree>> {
+    let mut out = Vec::new();
+    for attributes in &manifest.declared.permission_trees {
+        if unknown_feature_flag(attributes) {
+            continue;
+        }
+        let name = string(attributes, NAME, "permission-tree")?
+            .filter(|name| !name.is_empty())
+            .ok_or_else(|| invalid("<permission-tree> without a name"))?;
+        out.push(PermissionTree {
+            name,
+            package: manifest.package.clone(),
+        });
+    }
+    Ok(out)
+}
+
 /// The `<permission>` elements of a manifest.
 pub(crate) fn definitions(manifest: &Manifest) -> io::Result<Vec<Definition>> {
-    if manifest.declared.permission_tree {
-        return Err(unsupported("permission-tree"));
-    }
+    permission_trees(manifest)?;
     let mut out = Vec::new();
     for attributes in &manifest.declared.permissions {
         if unknown_feature_flag(attributes) {
@@ -253,6 +278,21 @@ pub(crate) fn test_service(manifest: &mut Manifest, class: &str, action: &str) {
     manifest.services += 1;
     manifest.declared.service_names.push(class.into());
     (manifest.declared.private_services).push(test_component(class, action));
+}
+
+#[cfg(test)]
+pub(crate) fn test_private_provider(manifest: &mut Manifest, authority: &str) {
+    let attr = |name: &str, value: &str| Attribute {
+        namespace: Some("http://schemas.android.com/apk/res/android".into()),
+        name: name.into(),
+        resource_id: None,
+        value: Value::Str(value.into()),
+    };
+    manifest.providers += 1;
+    manifest.declared.private_providers.push(super::manifest::ProviderDeclaration {
+        attributes: vec![attr("name", ".PrivateProvider"), attr("authorities", authority)],
+        ..Default::default()
+    });
 }
 
 /// Put the last service in a process of its own.

@@ -295,9 +295,10 @@ impl PackageAuthority {
     pub(crate) fn own_activity(
         &self,
         app: &parcel_info::ApplicationInfo,
+        bound_process: &str,
         class: &str,
     ) -> io::Result<parcel_info::ActivityInfo> {
-        self.direct_activity(app, class)
+        self.direct_activity(app, bound_process, class)
     }
 
     /// The one activity of the caller's own package whose filters accept an
@@ -306,6 +307,7 @@ impl PackageAuthority {
     pub(crate) fn matching_activity(
         &self,
         app: &parcel_info::ApplicationInfo,
+        bound_process: &str,
         wanted: &Wanted<'_>,
     ) -> io::Result<Option<String>> {
         let denied = || io::Error::from(io::ErrorKind::PermissionDenied);
@@ -326,7 +328,7 @@ impl PackageAuthority {
             if filter.narrowed || declaration.is_alias {
                 return Ok(None);
             }
-            let info = self.direct_activity(app, &declaration.name)?;
+            let info = self.direct_activity(app, bound_process, &declaration.name)?;
             if !info.component.exported && app.target_sdk_version >= 34 {
                 continue;
             }
@@ -368,6 +370,23 @@ impl PackageAuthority {
             }
         }
         Ok(None)
+    }
+
+    /// Resolve only within the caller's admitted package, including private providers.
+    pub(crate) fn own_provider_process(
+        &self,
+        app: &parcel_info::ApplicationInfo,
+        authority: &str,
+    ) -> io::Result<Option<String>> {
+        let denied = || io::Error::from(io::ErrorKind::PermissionDenied);
+        let uid = u32::try_from(app.uid).map_err(|_| denied())?;
+        let name = app.item.package_name.as_deref().ok_or_else(denied)?;
+        let manifest = &self.own(uid, name).map_err(|_| denied())?.manifest;
+        let Some(class) = app_info::provider_class(manifest, authority)? else {
+            return Ok(None);
+        };
+        Ok(app_info::provider_info(manifest, app.clone(), &class, 0)?
+            .and_then(|info| info.component.process_name))
     }
 
     /// The providers one process of the caller's own package publishes.
@@ -540,6 +559,7 @@ impl PackageAuthority {
     fn direct_activity(
         &self,
         app: &parcel_info::ApplicationInfo,
+        bound_process: &str,
         class: &str,
     ) -> io::Result<parcel_info::ActivityInfo> {
         let denied = || io::Error::from(io::ErrorKind::PermissionDenied);
@@ -553,7 +573,9 @@ impl PackageAuthority {
         app_info::activity_info(manifest, app, self.low_ram, class, 0)?
             .filter(|info| {
                 manifest.component_enabled(class, info.component.enabled)
-                    && info.component.process_name == app.process_name
+                    // ApplicationInfo retains the package default, even when
+                    // the visual worker is bound to a private process.
+                    && info.component.process_name.as_deref() == Some(bound_process)
                     && matches!(info.launch_mode, 0..=3)
                     && info.document_launch_mode == 0
             })
@@ -1755,6 +1777,56 @@ mod tests {
     }
 
     #[test]
+    fn private_activity_uses_bound_process_without_changing_package_default() {
+        use super::super::axml::{Attribute, Value};
+        let mut owner = authority(Arc::new(AtomicI64::new(42)));
+        let mut manifest = crate::android::package::inspection_for_tests::calculator();
+        let class = "org.fossify.commons.activities.AboutActivity";
+        let index = manifest
+            .activity_declarations
+            .iter()
+            .position(|a| a.name == class)
+            .unwrap();
+        let (_, attrs) = manifest
+            .declared
+            .explicit_activities
+            .iter_mut()
+            .find(|(i, _)| *i == index)
+            .unwrap();
+        attrs.push(Attribute {
+            namespace: Some("http://schemas.android.com/apk/res/android".into()),
+            name: "process".into(),
+            resource_id: Some(0x0101_0011),
+            value: Value::Str(":ui".into()),
+        });
+        let package = manifest.package.clone();
+        let ui = format!("{package}:ui");
+        owner.packages[0].state.code_path = app_info::code_path(&package, &[1; 16], &[2; 16]);
+        owner.packages[0].manifest = manifest;
+        let mut app = owner.packages[0].application_info(0, 0).unwrap();
+        let child = owner.own_activity(&app, &ui, class).unwrap();
+        assert!(!child.component.exported);
+        assert_eq!(child.component.process_name.as_ref(), Some(&ui));
+        assert_eq!(
+            child.component.application.process_name.as_ref(),
+            Some(&package)
+        );
+        assert!(owner.own_activity(&app, &package, class).is_err());
+        assert!(
+            owner
+                .own_activity(&app, &format!("{package}:remote"), class)
+                .is_err()
+        );
+        assert!(
+            owner
+                .own_activity(&app, &ui, "org.fossify.math.activities.SettingsActivity")
+                .is_err()
+        );
+        app.uid += 1;
+        assert!(owner.own_activity(&app, &ui, class).is_err());
+    }
+
+    #[test]
     fn provider_query_from_the_calculator_manifest() {
         let mut owner = authority(Arc::new(AtomicI64::new(42)));
         let manifest = crate::android::package::inspection_for_tests::calculator();
@@ -1785,6 +1857,7 @@ mod tests {
             assert_eq!(info.component.item.name.as_deref(), Some(main));
             assert!(!info.component.exported);
             let app = &info.component.application;
+            let process = app.process_name.as_deref().unwrap();
             for (class, exported, label) in [
                 (
                     "org.fossify.math.activities.SettingsActivity",
@@ -1797,17 +1870,17 @@ mod tests {
                     0x7f11001c,
                 ),
             ] {
-                let child = owner.own_activity(app, class).unwrap();
+                let child = owner.own_activity(app, process, class).unwrap();
                 assert_eq!(child.component.exported, exported);
                 assert_eq!(child.component.item.label_res, label);
                 assert_eq!(child.parent_activity_name.as_deref(), Some(main));
                 assert_eq!(child.config_changes, 0x83);
                 let mut foreign = app.clone();
                 foreign.uid += 1;
-                assert!(owner.own_activity(&foreign, class).is_err());
+                assert!(owner.own_activity(&foreign, process, class).is_err());
             }
             let widget = owner
-                .own_activity(app, "org.fossify.math.activities.WidgetConfigureActivity")
+                .own_activity(app, process, "org.fossify.math.activities.WidgetConfigureActivity")
                 .unwrap();
             assert_eq!(widget.theme, 0x7f120221);
             assert_eq!(widget.screen_orientation, 1);
@@ -1818,7 +1891,7 @@ mod tests {
                 .as_deref()
                 .unwrap();
             // An app may open its own launcher entry, alias or not.
-            let entry = owner.own_activity(app, launcher).unwrap();
+            let entry = owner.own_activity(app, process, launcher).unwrap();
             assert_eq!(entry.component.item.name.as_deref(), Some(launcher));
             assert_eq!(info.task_affinity, info.component.application.task_affinity);
             assert_eq!(

@@ -815,13 +815,23 @@ pub fn install_with_options(path: &Path, options: InstallOptions) -> io::Result<
         }
         (vec![app.signer().to_owned()], Vec::new())
     } else {
-        if inventory.sha256 != digest || admission_check::reserved_install_package(&name) {
+        if inventory.sha256 != digest {
+            return Err(io::Error::new(
+                ErrorKind::PermissionDenied,
+                format!("{name} diverge do digest verificado"),
+            ));
+        }
+        verified = package::signature::verify_for_storage(&bytes).map_err(io::Error::other)?;
+        let single_signer = verified
+            .as_ref()
+            .filter(|s| s.signers.len() == 1 && s.lineage.is_empty())
+            .map(|s| s.signers[0].as_str());
+        if admission_check::reserved_install_package_for(&name, single_signer) {
             return Err(io::Error::new(
                 ErrorKind::PermissionDenied,
                 format!("{name} é um nome reservado"),
             ));
         }
-        verified = package::signature::verify_for_storage(&bytes).map_err(io::Error::other)?;
         if verified.is_none() {
             eprintln!("Assinatura v1 verificada somente para armazenamento");
         }

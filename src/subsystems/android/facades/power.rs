@@ -74,6 +74,7 @@ fn acquire(allowed: bool, package: &str, request: &mut Reader<'_>) -> Result<(),
 
 pub(super) fn answer(
     wake_lock: bool,
+    battery_optimization: bool,
     call: &Call<'_>,
     package: &str,
     request: &mut Reader<'_>,
@@ -100,9 +101,10 @@ pub(super) fn answer(
             reply.i32(i32::from(request.i32().map_err(malformed)? == 0));
         }
         (DEVICE_IDLE_NODE, _) => {
-            // The user exempted no app from battery optimizations.
-            request.nullable_string().map_err(malformed)?;
-            reply.i32(0);
+            // Only true when the user explicitly exempted this app from battery optimizations.
+            let asked = request.nullable_string().map_err(malformed)?;
+            let exempt = battery_optimization && asked.as_deref() == Some(package);
+            reply.i32(i32::from(exempt));
         }
         (THERMAL_NODE, GET_THERMAL_HEADROOM) => {
             request.i32().map_err(malformed)?;

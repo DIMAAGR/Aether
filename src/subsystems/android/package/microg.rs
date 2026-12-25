@@ -12,7 +12,8 @@ use std::{
 };
 
 pub const GMS_PACKAGE: &str = "com.google.android.gms";
-/// Official microG Project Team GmsCore certificate (`O=NOGAPPS Project, C=DE`).
+pub const COMPANION_PACKAGE: &str = "com.android.vending";
+/// Official microG Project Team GmsCore/Companion certificate (`O=NOGAPPS Project, C=DE`).
 pub const MICROG_SIGNER_SHA256: &str =
     "9bd06727e62796c0130eb6dab39b73157451582cbd138e86c468acc395d14165";
 /// Official Google Play Services certificate (`O=Google Inc., C=US`).
@@ -117,6 +118,13 @@ pub fn is_official_microg(package: &str, signer_sha256_hex: &str) -> bool {
     package == GMS_PACKAGE && signer_sha256_hex.eq_ignore_ascii_case(MICROG_SIGNER_SHA256)
 }
 
+/// Returns `true` only for the official microG Companion (`com.android.vending`)
+/// signed with the pinned microG Project certificate. Admitting this package
+/// does NOT alter signature reporting unless ADR 104 is explicitly extended.
+pub fn is_official_microg_companion(package: &str, signer_sha256_hex: &str) -> bool {
+    package == COMPANION_PACKAGE && signer_sha256_hex.eq_ignore_ascii_case(MICROG_SIGNER_SHA256)
+}
+
 /// Returns `true` only when the user explicitly opted in AND the package is
 /// verified official microG. Always `false` by default and for every other app.
 pub fn may_report_google_signature(
@@ -203,6 +211,25 @@ mod tests {
             "0000000000000000000000000000000000000000000000000000000000000000"
         ));
         assert!(!may_report_google_signature(true, GMS_PACKAGE, ""));
+        // Companion admission helper accepts only official microG signer and exact package.
+        assert!(is_official_microg_companion(
+            COMPANION_PACKAGE,
+            MICROG_SIGNER_SHA256
+        ));
+        assert!(!is_official_microg_companion(
+            COMPANION_PACKAGE,
+            "0000000000000000000000000000000000000000000000000000000000000000"
+        ));
+        assert!(!is_official_microg_companion(
+            "com.android.settings",
+            MICROG_SIGNER_SHA256
+        ));
+        // Signature reporting remains strictly limited to GmsCore under ADR 104.
+        assert!(!may_report_google_signature(
+            true,
+            COMPANION_PACKAGE,
+            MICROG_SIGNER_SHA256
+        ));
     }
 
     #[test]

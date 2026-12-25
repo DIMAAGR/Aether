@@ -23,19 +23,43 @@ pub(crate) fn lock_shared(file: BorrowedFd<'_>) -> io::Result<()> {
 /// Exclusive ownership of a volume writer, shared with its live mappings.
 /// Closing an individual duplicate does not establish synchronous withdrawal.
 #[derive(Debug)]
-pub(crate) struct WriterLease(File);
+pub(crate) enum WriterLease {
+    Volume(File),
+    Inode { _file: File },
+}
 
 impl WriterLease {
     pub(crate) fn acquire(root: &File) -> io::Result<Self> {
         let pin = root.try_clone()?;
         lock_exclusive(pin.as_fd())?;
-        Ok(Self(pin))
+        Ok(Self::Volume(pin))
+    }
+
+    /// Lock one byte on an independent host file. Never duplicate or close
+    /// the SQLite descriptor here: close would drop its POSIX record locks.
+    pub(crate) fn inode(file: File, inode: u64) -> io::Result<Self> {
+        let lock = libc::flock {
+            l_start: (inode & (i64::MAX as u64 >> 1)) as i64,
+            l_len: 1,
+            l_pid: 0,
+            l_type: libc::F_WRLCK,
+            l_whence: libc::SEEK_SET as _,
+        };
+        // SAFETY: F_OFD_SETLK consumes a valid flock synchronously. The
+        // owned descriptor closes on failure and otherwise lives in the pin.
+        if unsafe { libc::fcntl(file.as_raw_fd(), libc::F_OFD_SETLK, &raw const lock) } < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(Self::Inode { _file: file })
     }
 }
 
 impl Drop for WriterLease {
     fn drop(&mut self) {
-        unlock(self.0.as_fd());
+        if let Self::Volume(file) = self {
+            unlock(file.as_fd());
+        }
+        // The last close of the independent description releases its OFD lock.
     }
 }
 

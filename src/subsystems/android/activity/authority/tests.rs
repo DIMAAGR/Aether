@@ -194,6 +194,20 @@ pub(crate) fn captured_start() -> Start {
 }
 
 fn start(conversation: &[Captured]) -> Start {
+    let mut start = start_without_font_map(conversation);
+    start.font_map = Some((
+        Arc::new(
+            crate::platforms::memory::file::shared_memory(16384, true)
+                .unwrap()
+                .1
+                .unwrap(),
+        ),
+        4096,
+    ));
+    start
+}
+
+fn start_without_font_map(conversation: &[Captured]) -> Start {
     let to_app = |code| {
         conversation
             .iter()
@@ -239,15 +253,7 @@ fn start(conversation: &[Captured]) -> Start {
         pid: PID,
         start_seq: 11,
         bind,
-        font_map: Some((
-            Arc::new(
-                crate::platforms::memory::file::shared_memory(16384, true)
-                    .unwrap()
-                    .1
-                    .unwrap(),
-            ),
-            4096,
-        )),
+        font_map: None,
         launch: (**launch).clone(),
     }
 }
@@ -1416,6 +1422,112 @@ fn user_unlock_query_requires_the_admitted_process_and_a_live_ce_grant() -> io::
 }
 
 #[test]
+fn sibling_provider_waits_for_publication_and_forgets_dead_handles() {
+    const REMOTE: u32 = 500;
+    let recorder = Recorder::default();
+    let mut plan = start_without_font_map(&conversation());
+    let package = plan.bind.package_name.clone();
+    plan.bind.process_name = format!("{package}:ui");
+    let packages = plan.packages.as_mut().unwrap();
+    crate::android::package::permission_decl::test_private_provider(
+        &mut packages.packages[0].manifest,
+        "dev.private;dev.alias",
+    );
+    let infos = packages.providers_in(&plan.bind.info, &package).unwrap();
+    assert_eq!(infos.len(), 1);
+    plan.spawn = Some(Box::new(|seq| {
+        Ok(companions::StartedProcess {
+            pid: REMOTE + (seq as u32 - 12),
+            elapsed_millis: 5,
+            uptime_millis: 4,
+        })
+    }));
+    let mut owner = ActivityAuthority::new(&recorder, plan);
+    owner.thread = Some(THREAD);
+    owner.state = State::Resumed;
+    let invoke = |owner: &mut ActivityAuthority<'_, Recorder>,
+                  pid,
+                  uid,
+                  code,
+                  body: &dyn Fn(&mut Writer, &mut Vec<u64>)| {
+        let (mut w, mut objects) = (Writer::default(), Vec::new());
+        w.interface(ACTIVITY_MANAGER);
+        body(&mut w, &mut objects);
+        owner.dispatch(&Call {
+            node: ACTIVITY_MANAGER_NODE,
+            code,
+            uid,
+            pid,
+            security_context: b"u:r:untrusted_app:s0:c9,c256,c512,c768\0",
+            parcel: &w.bytes,
+            objects: &objects,
+        })
+    };
+    let acquire = |owner: &mut ActivityAuthority<'_, Recorder>, uid, name: &str, user| {
+        invoke(owner, PID, uid, GET_CONTENT_PROVIDER, &|w, objects| {
+            w.handle(objects, THREAD);
+            w.string(&package).string(name).i32(user).i32(1);
+        })
+    };
+    assert!(acquire(&mut owner, UID + 1, "dev.private", 0).is_err());
+    assert!(acquire(&mut owner, UID, "dev.private", 1).is_err());
+    let absent = acquire(&mut owner, UID, "dev.unknown", 0).ok().unwrap();
+    assert_eq!(absent.bytes, [0; 8]);
+    assert!(!owner.companions.contains(REMOTE));
+    let pending = acquire(&mut owner, UID, "dev.alias", 0).ok().unwrap();
+    assert!(owner.companions.contains(REMOTE));
+    assert!(pending.offsets.is_empty());
+    assert_eq!(&pending.bytes[4..8], &1i32.to_le_bytes());
+    let attach = |owner: &mut ActivityAuthority<'_, Recorder>, pid, seq, thread| {
+        invoke(owner, pid, UID, ATTACH_APPLICATION, &|w, objects| {
+            w.handle(objects, thread);
+            w.i64(seq);
+        })
+        .ok()
+        .unwrap();
+    };
+    attach(&mut owner, REMOTE, 12, 81);
+    let publish = |w: &mut Writer, objects: &mut Vec<u64>| {
+        w.handle(objects, 81);
+        w.i32(1).i32(1);
+        infos[0].write_to(w);
+        w.handle(objects, 82);
+        w.null_binder();
+        w.i32(1).i32(0);
+    };
+    invoke(&mut owner, REMOTE, UID, PUBLISH_CONTENT_PROVIDERS, &publish)
+        .ok()
+        .unwrap();
+    let (thread, code, notification) = recorder.sent.borrow_mut().pop().unwrap();
+    assert_eq!(
+        (thread, code),
+        (THREAD, neighbors::providers::NOTIFY_PUBLISHED)
+    );
+    assert_eq!(notification.offsets.len(), 1);
+    let published = acquire(&mut owner, UID, "dev.private", 0).ok().unwrap();
+    assert_eq!(published.offsets.len(), 1);
+    let at = published.offsets[0] as usize;
+    assert_eq!(&published.bytes[at + 8..at + 16], &82u64.to_le_bytes());
+    owner.companion_died(82);
+    assert_eq!(
+        acquire(&mut owner, UID, "dev.private", 0)
+            .ok()
+            .unwrap()
+            .bytes,
+        [0; 8]
+    );
+    owner.companion_died(81);
+    assert!(!owner.companions.contains(REMOTE));
+    acquire(&mut owner, UID, "dev.private", 0).ok().unwrap();
+    attach(&mut owner, REMOTE + 1, 13, 83);
+    owner.companion_died(83);
+    let (_, code, failed) = recorder.sent.borrow_mut().pop().unwrap();
+    assert_eq!(code, neighbors::providers::NOTIFY_PUBLISHED);
+    assert!(failed.offsets.is_empty());
+    assert!(failed.bytes.ends_with(&0i32.to_le_bytes()));
+}
+
+#[test]
 fn private_publication_precedes_finish_attach_and_grants_no_remote_handle() {
     let mut plan = captured_start();
     let mut provider = ProviderInfo::default();
@@ -1924,6 +2036,7 @@ fn calculator_plan() -> Start {
     installed.state.code_path = app_info::code_path(&manifest.package, &[1; 16], &[2; 16]);
     plan.bind.info = app_info::application_info(&manifest, &installed.state, 0, 42).unwrap();
     plan.bind.package_name = manifest.package.clone();
+    plan.bind.process_name = manifest.package.clone();
     plan.launch = initial_launch(
         &manifest,
         &plan.bind,
@@ -5137,4 +5250,94 @@ fn a_service_in_another_process_starts_it_waits_and_returns_after_its_death() {
     // Whoever was connected is gone: the service ends with it.
     owner.died(81);
     assert_eq!(codes(&recorder), [(701, 12), (701, 4)]);
+}
+
+#[test]
+fn permission_info_and_exit_reasons_follow_android_15_contracts() {
+    let recorder = Recorder::default();
+    let mut owner = ActivityAuthority::new(&recorder, captured_start());
+    owner.state = State::Resumed;
+    owner.start.permissions = crate::android::permissions::Permissions::new(
+        &crate::android::package::permission_decl::test_manifest(
+            "android",
+            35,
+            &[],
+            &[("android.permission.INTERNET", 0)],
+        ),
+    )
+    .unwrap();
+    let package = owner.start.bind.package_name.clone();
+    let ctx = b"u:r:untrusted_app:s0:c9,c256,c512,c768\0";
+
+    // Known permission returns non-null PermissionInfo; unknown returns null (0).
+    let ask_perm = |owner: &mut ActivityAuthority<'_, Recorder>, name, pkg, flags| {
+        let mut w = Writer::default();
+        w.interface(facades::PERMISSION_MANAGER);
+        w.string(name).string(pkg).i32(flags);
+        owner.permission_manager(&Call {
+            node: facades::PERMISSION_MANAGER_NODE,
+            code: 3,
+            uid: UID,
+            pid: PID,
+            security_context: ctx,
+            parcel: &w.bytes,
+            objects: &[],
+        })
+    };
+    let known = ask_perm(&mut owner, "android.permission.INTERNET", &package, 0);
+    let mut r = Reader::new(&known.bytes);
+    assert_eq!(r.i32().unwrap(), 0); // no exception
+    assert_eq!(r.i32().unwrap(), 1); // non-null PermissionInfo
+    let unknown = ask_perm(&mut owner, "android.permission.FAKE_PACKAGE_SIGNATURE", &package, 0);
+    assert_eq!(unknown.bytes, [0; 8]); // no exception, null parcelable
+    let foreign = ask_perm(&mut owner, "android.permission.INTERNET", "org.other.app", 0);
+    assert_ne!(Reader::new(&foreign.bytes).i32().unwrap(), 0);
+    let bad_flags = ask_perm(&mut owner, "android.permission.INTERNET", &package, 1);
+    assert_ne!(Reader::new(&bad_flags.bytes).i32().unwrap(), 0);
+
+    // getHistoricalProcessExitReasons (code 228): empty ParceledListSlice for own pkg.
+    let ask_exits = |owner: &mut ActivityAuthority<'_, Recorder>, pkg: Option<&str>, user| {
+        let mut w = Writer::default();
+        w.interface(ACTIVITY_MANAGER);
+        match pkg {
+            Some(p) => {
+                w.string(p);
+            }
+            None => {
+                w.i32(-1);
+            }
+        }
+        w.i32(0).i32(16).i32(user);
+        owner.answer(&Call {
+            node: ACTIVITY_MANAGER_NODE,
+            code: processes::GET_HISTORICAL_PROCESS_EXIT_REASONS,
+            uid: UID,
+            pid: PID,
+            security_context: ctx,
+            parcel: &w.bytes,
+            objects: &[],
+        })
+    };
+    let own = ask_exits(&mut owner, Some(&package), 0);
+    assert_eq!(own.bytes, [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]);
+    let all_own = ask_exits(&mut owner, None, 0);
+    assert_eq!(all_own.bytes, own.bytes);
+    let other_pkg = ask_exits(&mut owner, Some("org.other.app"), 0);
+    assert_eq!(Reader::new(&other_pkg.bytes).i32().unwrap(), EX_SECURITY);
+    let other_user = ask_exits(&mut owner, Some(&package), 10);
+    assert_eq!(Reader::new(&other_user.bytes).i32().unwrap(), EX_SECURITY);
+
+    // frozenBinderTransactionDetected (code 258, oneway): accepts 4 ints cleanly.
+    let mut frozen = Writer::default();
+    frozen.interface(ACTIVITY_MANAGER);
+    frozen.i32(PID as i32).i32(228).i32(0).i32(-1);
+    owner.oneway(&Call {
+        node: ACTIVITY_MANAGER_NODE,
+        code: processes::FROZEN_BINDER_TRANSACTION_DETECTED,
+        uid: UID,
+        pid: PID,
+        security_context: ctx,
+        parcel: &frozen.bytes,
+        objects: &[],
+    });
 }

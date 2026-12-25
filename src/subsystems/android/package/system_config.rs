@@ -247,10 +247,20 @@ pub(crate) enum Partition {
     Device,
 }
 
-/// Proves the resolved result is empty for the exact optional Java-library
-/// declarations of a manifest. It is not a classloader or library grant.
+/// A verified platform shared Java library resolved from pinned system XML
+/// and backed by a SHA-256-verified JAR staged in the guest filesystem.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ResolvedJavaLibrary {
+    pub(crate) name: String,
+    pub(crate) path: String,
+}
+
+/// Proves the resolved Java shared-library result for the exact `<uses-library>`
+/// declarations of a manifest: either absent optional entries or verified
+/// platform JARs staged in the guest filesystem.
 pub(crate) struct AbsentOptionalLibraries {
     requests: Vec<super::manifest::UsesJavaLibrary>,
+    resolved: Vec<ResolvedJavaLibrary>,
 }
 
 impl AbsentOptionalLibraries {
@@ -259,6 +269,10 @@ impl AbsentOptionalLibraries {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
         Ok(())
+    }
+
+    pub(crate) fn resolved(&self) -> &[ResolvedJavaLibrary] {
+        &self.resolved
     }
 }
 
@@ -271,7 +285,7 @@ pub(crate) struct Collector {
     splits: Vec<SplitPermission>,
     has_permission_groups: bool,
     #[cfg(any(test, feature = "keystore"))]
-    library_names: BTreeSet<String>,
+    libraries: BTreeMap<String, String>,
     #[cfg(any(test, feature = "keystore"))]
     incomplete_library_config: bool,
     low_ram: bool,
@@ -325,14 +339,13 @@ impl Collector {
                             #[cfg(any(test, feature = "keystore"))]
                             ("library" | "apex-library", name) => {
                                 // Record every potentially available Java
-                                // library, even when a later SDK/path condition
-                                // would exclude it. Absence is only proved for
-                                // a name with no declaration anywhere.
+                                // library and its declared guest file path.
                                 match (name, get("file")) {
                                     (Some(name), Some(file))
                                         if !name.is_empty() && !file.is_empty() =>
                                     {
-                                        self.library_names.insert(name.to_owned());
+                                        self.libraries
+                                            .insert(name.to_owned(), file.to_owned());
                                     }
                                     _ => self.incomplete_library_config = true,
                                 }
@@ -418,11 +431,37 @@ impl Collector {
         manifest: &super::Manifest,
         provided_by_image: &[String],
     ) -> io::Result<AbsentOptionalLibraries> {
+        self.resolve_java_libraries(manifest, provided_by_image, &[])
+    }
+
+    /// Resolves `<uses-library>` requests against verified platform XML
+    /// declarations and the exact guest JAR paths staged by the Core.
+    /// Libraries declared in verified XML whose JAR is staged enter
+    /// `resolved` (feeding `ApplicationInfo.sharedLibraryFiles` and
+    /// `sharedLibraryInfos`); absent optional libraries are skipped; missing
+    /// required or unstaged declared libraries are strictly refused.
+    #[cfg(any(test, feature = "keystore"))]
+    pub(crate) fn resolve_java_libraries(
+        &self,
+        manifest: &super::Manifest,
+        provided_by_image: &[String],
+        staged_system_jars: &[&str],
+    ) -> io::Result<AbsentOptionalLibraries> {
         let requests = manifest.requested_java_libraries()?;
         if self.incomplete_library_config {
             return Err(unsupported("inventário de bibliotecas Java incompleto"));
         }
+        let mut resolved = Vec::new();
         for request in &requests {
+            if let Some(path) = self.libraries.get(&request.name)
+                && staged_system_jars.contains(&path.as_str())
+            {
+                resolved.push(ResolvedJavaLibrary {
+                    name: request.name.clone(),
+                    path: path.clone(),
+                });
+                continue;
+            }
             if request.required {
                 return Err(unsupported(format!(
                     "biblioteca Java obrigatória fora do perfil: {}",
@@ -432,7 +471,7 @@ impl Collector {
             if NOT_CARRIED.contains(&request.name.as_str()) {
                 continue;
             }
-            if self.library_names.contains(&request.name)
+            if self.libraries.contains_key(&request.name)
                 || provided_by_image.contains(&request.name)
             {
                 return Err(unsupported(format!(
@@ -441,7 +480,7 @@ impl Collector {
                 )));
             }
         }
-        Ok(AbsentOptionalLibraries { requests })
+        Ok(AbsentOptionalLibraries { requests, resolved })
     }
 
     /// Split rules do not depend on device features or the RAM class.

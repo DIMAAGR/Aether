@@ -326,7 +326,9 @@ fn choice_text(choice: Choice, category: Category) -> &'static str {
         Choice::Unset => "Not set",
         Choice::Allow if category == Category::Photos => "Allow all",
         Choice::Allow if category == Category::InstallPackages => "Permitir desta fonte",
+        Choice::Allow if category == Category::BatteryOptimization => "Sem restrições",
         Choice::Allow => "Allow",
+        Choice::Deny if category == Category::BatteryOptimization => "Otimizado",
         Choice::Deny => "Don't allow",
         Choice::Mixed => "Mixed",
     }

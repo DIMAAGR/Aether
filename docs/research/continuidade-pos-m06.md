@@ -1,5 +1,15 @@
 # Continuidade do Aether · M07 a M16
 
+24/12/2026 · [AET-187](../../tasks/187-ecossistema-google.md#contratos-android-15-otimização-de-bateria-e-companion-02214153) · M07.5 sobre `e0ab9f6e`, `0.22.14+153` compilado e validado (`run-20261224-221858.RWsbsECk`, 1254/0 lib, 105/0 bins/int, 55/0 dashboard, 15/0 Settings; lab `HOME` removido, pessoal em `desativado (padrão)`). Próximos passos: clique visual no Self-Check e na tela de bateria, aprovação da emenda ao ADR 104 para reporte de assinatura de `com.android.vending`, prova ao vivo de visibilidade cruzada `gms`↔`vending`↔consumidor, F-Droid (não instalado) e `REPLY_LIMIT` 4 B do ES File Explorer (`wire.h`). M00 pendente.
+
+24/12/2026 · [AET-187](../../tasks/187-ecossistema-google.md#navegação-no-processo-da-interface) · M07.5 sobre e0ab9f6e, 152 compilado. Repetir Self-Check em modo efêmero. Conferir startActivity e a primeira exceção. Repetir 65 testes de Activity com shm_open disponível. M00 pendente.
+
+24/12/2026 · [AET-187](../../tasks/187-ecossistema-google.md#exclusão-por-inode-do-wal) · M07.5 sobre e0ab9f6e. Abertura efêmera do microG 252432038 confirmada no build 151. Conferir Self-Check e investigar o cursor nulo de device_profile. A mesma base em múltiplos escritores, o diferencial, a integração e M00 permanecem pendentes.
+
+24/12/2026 · [AET-187](../../tasks/187-ecossistema-google.md#sqlite-wal-entre-processos-do-mesmo-aplicativo) · M07.5 sobre e0ab9f6e. A UI chegou ao SQLite no 149. No 150 comparar app-wal nos dois processos antes de mudar a exclusão do escritor. Manter proteção contra truncamento, controles Binder e M00 pendentes.
+
+**24/12, M07.5 · [AET-187](../../tasks/187-ecossistema-google.md#provedor-do-mesmo-apk-em-outro-processo).** Árvore sobre e0ab9f6e com trabalho paralelo. Build 149 compilado. Repetir a execução efêmera do microG e conferir a primeira causa Java e a publicação do SettingsProvider. O executor negou a sandbox antes do início. Preservar o controle Binder com oito falhas, a prova integrada e a M00 pendentes.
+
 Ao retomar, consultar [quadro](../../tasks/README.md), [dependências e saída](consolidacao-pos-m06.md), AGENTS.md e o estado local do Git. Última revisão em 21/12/2026, Mac ARM64, Android 15, 8 GB. M07 em andamento. O nome do arquivo preserva os links históricos.
 
 

@@ -40,6 +40,7 @@ const ACTIVITY: &[AndroidAttr] = &[
     HARDWARE_ACCELERATED,
     CONFIG_CHANGES,
     PARENT_ACTIVITY,
+    PROCESS,
     SCREEN_ORIENTATION,
     TASK_AFFINITY,
     ALLOW_TASK_REPARENTING,
@@ -137,6 +138,11 @@ fn project(
         Ok(entry)
     };
     let (launcher_index, launcher) = unique(name)?;
+    // Android 15 r1 ParsingMainComponentUtils: components with an intent-filter
+    // default android:exported to true when targetSdkVersion < 31 (S) and
+    // require an explicit declaration on targetSdkVersion >= 31. Launcher
+    // activities and launcher aliases always carry MAIN + LAUNCHER.
+    let default_exported = app.target_sdk_version < 31;
     let mut component = launcher_index;
     let (attributes, target_activity, alias) = match (
         &manifest.declared.launcher,
@@ -159,6 +165,8 @@ fn project(
                     ICON,
                     ROUND_ICON,
                     LABEL,
+                    PROCESS,
+                    TASK_AFFINITY,
                 ],
             )?;
             let dest = class_name(&manifest.package, entry.string(TARGET_ACTIVITY)?)
@@ -167,7 +175,7 @@ fn project(
                 || launcher.target_activity.as_ref() != Some(&dest)
                 || class_name(&manifest.package, entry.string(NAME)?).as_deref() != Some(name)
                 || !entry.bool(true, ENABLED)?
-                || !entry.bool(false, EXPORTED)?
+                || !entry.bool(default_exported, EXPORTED)?
             {
                 return Err(invalid("unavailable launcher alias"));
             }
@@ -191,7 +199,7 @@ fn project(
             != Some(target_activity.as_deref().unwrap_or(name))
         || !app.enabled
         || !element.bool(true, ENABLED)?
-        || (!element.bool(false, EXPORTED)? && target_activity.is_none())
+        || (!element.bool(default_exported, EXPORTED)? && target_activity.is_none())
     {
         return Err(invalid("unavailable launcher or mismatched application"));
     }
@@ -353,7 +361,7 @@ fn project(
                 ..ItemInfo::default()
             },
             application: app.clone(),
-            process_name: app.process_name.clone(),
+            process_name: component_process(manifest, app, &element)?,
             attribution_tags: Some(Vec::new()),
             enabled: true,
             exported,
@@ -426,5 +434,52 @@ mod tests {
             attributes: &dup,
         };
         assert!(check_attributes(&dup, ACTIVITY).is_err());
+    }
+
+    #[test]
+    fn launcher_exported_default_follows_target_sdk_31_rule() {
+        let mut manifest = Manifest::default();
+        manifest.package = "dev.aether.legacy".into();
+        manifest.launcher_activity = Some("dev.aether.legacy.MainActivity".into());
+        manifest.activity_declarations.push(
+            crate::subsystems::android::package::manifest::ActivityDeclaration {
+                name: "dev.aether.legacy.MainActivity".into(),
+                enabled: true,
+                is_alias: false,
+                target_activity: None,
+            },
+        );
+        manifest.declared.activity_metadata.push(Vec::new());
+        let name_attr = Attribute {
+            name: "name".into(),
+            namespace: Some("http://schemas.android.com/apk/res/android".into()),
+            resource_id: Some(NAME.id),
+            value: Value::Str(".MainActivity".into()),
+        };
+        manifest.declared.launcher = Some(vec![name_attr.clone()]);
+
+        let mut app = ApplicationInfo {
+            item: ItemInfo {
+                package_name: Some("dev.aether.legacy".into()),
+                ..ItemInfo::default()
+            },
+            enabled: true,
+            target_sdk_version: 30,
+            private_flags: PRIVATE_FLAG_RESIZEABLE_VIA_SDK_VERSION,
+            ..ApplicationInfo::default()
+        };
+
+        // targetSdk 30 with omitted android:exported defaults to exported=true.
+        let info = launcher_info(&manifest, &app, false).unwrap();
+        assert!(info.component.exported);
+
+        // targetSdk 31 with omitted android:exported must still be refused.
+        app.target_sdk_version = 31;
+        assert!(launcher_info(&manifest, &app, false).is_err());
+
+        // Explicit android:exported="false" is refused even on targetSdk 30.
+        app.target_sdk_version = 30;
+        manifest.declared.launcher = Some(vec![name_attr, bool_attr("exported", EXPORTED.id, false)]);
+        assert!(launcher_info(&manifest, &app, false).is_err());
     }
 }

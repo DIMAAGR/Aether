@@ -99,6 +99,7 @@ pub enum Category {
     Files,
     AllFiles,
     InstallPackages,
+    BatteryOptimization,
     Camera,
     Microphone,
     Nearby,
@@ -114,7 +115,7 @@ pub enum Category {
 }
 
 impl Category {
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 20] = [
         Self::Location,
         Self::Calendar,
         Self::Contacts,
@@ -123,6 +124,7 @@ impl Category {
         Self::Files,
         Self::AllFiles,
         Self::InstallPackages,
+        Self::BatteryOptimization,
         Self::Camera,
         Self::Microphone,
         Self::Nearby,
@@ -158,6 +160,7 @@ impl Category {
             "READ_EXTERNAL_STORAGE" | "WRITE_EXTERNAL_STORAGE" => Self::Files,
             "MANAGE_EXTERNAL_STORAGE" => Self::AllFiles,
             "REQUEST_INSTALL_PACKAGES" => Self::InstallPackages,
+            "REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" => Self::BatteryOptimization,
             "CAMERA" | "BACKGROUND_CAMERA" => Self::Camera,
             "RECORD_AUDIO" | "RECORD_BACKGROUND_AUDIO" => Self::Microphone,
             "BLUETOOTH_ADVERTISE"
@@ -196,6 +199,11 @@ impl Category {
                 "square.and.arrow.down.on.square.fill",
                 0xFF9500,
             ),
+            Self::BatteryOptimization => (
+                "Otimização de bateria",
+                "battery.100.bolt",
+                0x34C759,
+            ),
             Self::Camera => ("Camera", "camera.fill", 0x636366),
             Self::Microphone => ("Microphone", "mic.fill", 0xFF9500),
             Self::Nearby => ("Nearby Devices", "dot.radiowaves.left.and.right", BLUE),
@@ -226,6 +234,7 @@ impl Category {
             Self::Files => "use files in Aether's shared storage",
             Self::AllFiles => "read and change every shared file",
             Self::InstallPackages => "instalar apps desconhecidos (permitir desta fonte)",
+            Self::BatteryOptimization => "ignorar otimizações de bateria (sem restrições)",
             Self::Camera => "take pictures and record video",
             Self::Microphone => "record audio",
             Self::Nearby => "find and connect to nearby devices",
@@ -244,7 +253,7 @@ impl Category {
     /// for the special accesses: they are only changed in settings.
     pub fn unset(self) -> &'static str {
         match self {
-            Self::AllFiles | Self::Alarms | Self::InstallPackages => {
+            Self::AllFiles | Self::Alarms | Self::InstallPackages | Self::BatteryOptimization => {
                 "Apps can't ask for this in a prompt. Choose for each app here."
             }
             _ => "Aether asks you when the app requests access.",
@@ -743,6 +752,24 @@ mod tests {
         );
         assert_eq!(app.categories(), [Category::InstallPackages]);
         assert!(app.summary(Category::InstallPackages).contains("permitir desta fonte"));
+    }
+
+    #[test]
+    fn battery_optimization_special_access_is_exposed() {
+        let cat = Category::of("android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS");
+        assert_eq!(cat, Category::BatteryOptimization);
+        assert_eq!(cat.look().title, "Otimização de bateria");
+        let app = sample(
+            "org.example.sync",
+            "Sync",
+            &[("REQUEST_IGNORE_BATTERY_OPTIMIZATIONS", None)],
+        );
+        assert_eq!(app.categories(), [Category::BatteryOptimization]);
+        assert!(cat.purpose().contains("sem restrições"));
+        assert!(
+            app.summary(Category::BatteryOptimization)
+                .contains("battery optimizations")
+        );
     }
 
     #[test]

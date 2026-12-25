@@ -606,7 +606,7 @@ impl Scan<'_> {
     ) -> io::Result<Vec<u8>> {
         let bad = io::ErrorKind::InvalidData;
         let m = &app.inventory.manifest;
-        if m.declared.auto_verify || system.len() != self.entries.len() {
+        if system.len() != self.entries.len() {
             return Err(bad.into());
         }
         let identity = &app.signing;
@@ -626,11 +626,12 @@ impl Scan<'_> {
         }
         let mut domains = Domains::default();
         for module in modules {
-            domains.add(module, domain_id(module)?, true)?;
+            domains.add(module, domain_id(module)?, true, false)?;
         }
         for index in rows.into_values() {
             let name = index.map_or(m.package.as_str(), |i| system[i].name());
-            let domain = domains.add(name, domain_id(name)?, false)?;
+            let auto_verify = index.is_none() && m.declared.auto_verify;
+            let domain = domains.add(name, domain_id(name)?, false, auto_verify)?;
             let Stamp {
                 modified_ms,
                 updated_ms,

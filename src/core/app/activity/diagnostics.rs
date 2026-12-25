@@ -395,6 +395,30 @@ fn java_failure_context(line: &str) -> Option<String> {
     Some(description)
 }
 
+// The worker prints six raw registers, including pointers. Only decode the
+// syscall number and known non-pointer fields. Never echo the guest's text.
+fn pending_syscall(line: &str) -> Option<String> {
+    let body = line.strip_prefix("linux: syscall pendente nr=")?;
+    let (call, reason) = body.split_once(": ")?;
+    let (nr, args) = call.split_once(" args=").unwrap_or((call, ""));
+    let nr = nr.parse::<u32>().ok()?;
+    let mut detail = match nr {
+        56 => "openat (56)".to_owned(),
+        220 => "clone (220)".to_owned(),
+        _ => format!("nr={nr}"),
+    };
+    if nr == 56 && reason.trim_end() == "openat: flags fora do perfil" {
+        detail.push_str(" · flags fora do perfil");
+        if let Some(args) = args.strip_prefix('[').and_then(|s| s.strip_suffix(']'))
+            && let Some(raw) = args.split(", ").nth(2)
+            && let Ok(flags) = u32::from_str_radix(raw, 16)
+        {
+            detail.push_str(&format!(" ({flags:#x})"));
+        }
+    }
+    Some(detail)
+}
+
 // Report only the first failure in the current worker. Messages may contain
 // user data. Preserve exception types and Java frames, not arbitrary log text.
 fn stack_trace(input: impl BufRead) -> io::Result<Vec<String>> {
@@ -413,6 +437,10 @@ fn stack_trace(input: impl BufRead) -> io::Result<Vec<String>> {
         let line = text.trim();
         if trace.is_empty() {
             if let Some(kind) = fatal_kind(line) {
+                if let Some(detail) = pending_syscall(line) {
+                    trace.push(format!("{kind} · {detail}"));
+                    break;
+                }
                 trace.push(java_failure_context(line).unwrap_or_else(|| kind.to_string()));
             }
         } else if frames == 0 && trace.len() == 1 && line.starts_with("Process: ") {
@@ -534,6 +562,28 @@ fn benchmark_retains_only_the_matching_nested_cause() -> io::Result<()> {
 }
 
 #[test]
+fn crash_report_identifies_pending_syscalls_without_registers() {
+    for (body, expected) in [
+        (
+            "nr=56 args=[ffffff9c, 71b00ab270, 80800, 0, 1648134b0, 4]: openat: flags fora do perfil",
+            "syscall pendente · openat (56) · flags fora do perfil (0x80800)",
+        ),
+        ("nr=220: private", "syscall pendente · clone (220)"),
+        (
+            "nr=999 args=[abcdef]: /private/file",
+            "syscall pendente · nr=999",
+        ),
+        ("nr=bad: private", "syscall pendente"),
+    ] {
+        let log = format!("linux: syscall pendente {body}\nlinux: SIGABRT thread=7\n");
+        assert!(fatal(log.as_bytes()));
+        assert_eq!(stack_trace(log.as_bytes()).unwrap(), [expected]);
+        let error = check_stream(log.as_bytes(), false).unwrap_err();
+        assert!(error.to_string().ends_with(expected));
+    }
+}
+
+#[test]
 fn crash_report_preserves_frames_and_causes_but_not_private_messages() {
     let input = b"normal\nException in thread \"main\" java.lang.RuntimeException: private text\n\tat a.b.Main.onCreate(Main.java:9)\nCaused by: java.lang.IllegalArgumentException: private URI\n\tat a.b.Task.run(Unknown Source:4)\nother private log\n";
     let trace = stack_trace(&input[..]).unwrap();
@@ -588,7 +638,8 @@ fn check_ended(mut input: impl BufRead, preview: bool, end: End) -> io::Result<(
         number += 1;
         let text = String::from_utf8_lossy(&line);
         if let Some(kind) = fatal_kind(&text) {
-            let context = java_failure_context(&text)
+            let context = pending_syscall(&text)
+                .or_else(|| java_failure_context(&text))
                 .map_or_else(String::new, |detail| format!(" · {detail}"));
             return Err(io::Error::other(format!(
                 "falha fatal no processo hospedado · linha {number} · {kind}{context}"

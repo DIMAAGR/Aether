@@ -1610,6 +1610,8 @@ O texto do aviso precisa dizer que um app passa a confiar no microG como se foss
 
 **Revisão.** Rever se os termos do Google impedirem esse uso, se a memória inviabilizar ou se o mantenedor mudar o limite sobre assinatura.
 
+**Proposta de emenda (24/12/2026, pendente de aprovação do mantenedor).** Em `0.22.14+153`, a admissão de instalação (`is_official_microg_companion`) foi estendida exclusivamente ao `com.android.vending` oficial (microG Companion, signatário `9bd06727...14165`, `scheme=v2`), mantendo recusados outros pacotes `com.android.*` e qualquer outro signatário. O reporte de assinatura Google (`may_report_google_signature`) permanece restrito a `com.google.android.gms` até aprovação explícita do mantenedor para estender o ADR 104 ao `com.android.vending`. O `GsfProxy.apk` (`v0.1.0`, `targetSdk=23`, somente v1) permanece recusado para preservar a exigência v2/v3.
+
 ## ADR 105 — Serviço entre apps por ponte entre sessões
 
 **Estado: aprovada pelo mantenedor em 23/12/2026.** Origem na [AET-200](../../tasks/200-servicos-entre-apps.md).
@@ -1679,3 +1681,47 @@ O texto do aviso precisa dizer que um app passa a confiar no microG como se foss
 O Core consulta as telas ativas uma vez antes do vínculo interativo. O maior comprimento em pontos de cada eixo informa a escala inicial. O compositor reserva coordenadas até 4096×4096, sem alocar essa superfície na abertura. O tamanho de abertura continua em 300×667 pontos quando há espaço. Sem telas detectáveis usar a referência 1920×1280. Não persistir dimensões no Settings. O apresentador observa as trocas de tela e de configuração, inclusive a conexão posterior. Em sessões iniciadas a 2×, ao migrar para uma tela lógica maior que 2048 pontos por eixo o pedido passa a 1×. O bit 15 da largura, reservado no canal privado, informa a mudança ao compositor. O quadro confirmado determina a configuração da Activity e a volta desfaz a redução. Sessões iniciadas a 1× mantêm a amostragem.
 
 O ajuste por proporção ampliava o conteúdo e o teto fixo de 800 pontos deixava margens. Preservar a razão entre dp e pontos em toda a sessão. Até 2048 pontos por eixo usar 2 px/pt a 240 dpi. Acima, usar 1 px/pt a 120 dpi para manter o quadro dentro do transporte GL (4096 pixels por eixo, 64 MiB por transferência). O segundo perfil sacrifica resolução em Retina. O zoom global de 100, 125, 150 ou 200 por cento multiplica a densidade antes do vínculo. CLI e Settings usam a mesma preferência privada. A escolha vale a partir da próxima abertura. O arraste ancora o quadro no alto à esquerda e preenche a área em espera com uma cor da borda. O conteúdo novo ainda depende do próximo quadro. Os painéis mantêm 16 MiB. A concessão gráfica, o Binder e a recepção ashmem seguem o mesmo limite do alocador. Sem alterações na autorização, nos descritores, na contagem de créditos ou no perfil headless. Rever a escala após medir uso real, nitidez e suporte do transporte a superfícies maiores.
+
+## ADR 109 — Separação entre admissão de APK e compatibilidade de ELF 4 KiB sob W^X
+
+**Estado: aprovada em 24/12/2026.** Origem na [AET-061](../../tasks/061-compatibilidade-4k.md) (antecipada oficialmente para o M07.5) e [AET-187](../../tasks/187-ecossistema-google.md).
+
+**Necessidade.** Aplicativos Android reais (como microG GmsCore v0.3.19.252432 e ES File Explorer 4.4.2.2.1) empacotam bibliotecas `.so` `arm64-v8a` compiladas com alinhamento de 4 KiB (`p_align = 0x1000`). Hoje o Aether acopla a inspeção estática de ELF à admissão inteira do APK (`admission_check.rs` e `inspection.rs::native_code_images`): uma única `.so` opcional de 4 KiB impede a instalação e abertura do aplicativo mesmo quando o fluxo executado nunca chama `dlopen` nela. Além disso, a investigação do Bionic upstream (`bionic/linker/linker_phdr.cpp`, modo de compatibilidade de 16 KiB do Android 15/16) e a inspeção dos cabeçalhos `PT_LOAD` e `PT_GNU_RELRO` mostraram que 5/5 `.so` 4 KiB do microG e 2/2 `.so` 4 KiB do ES File Explorer possuem layout compatível com W^X em páginas de 16 KiB (`PT_GNU_RELRO` separa completamente o fim de `R-X` do início da região gravável mutável pós-RELRO).
+
+**Decisão.**
+1. **Separar admissão de APK da compatibilidade de carregamento de `.so`.** `aether doctor`, `aether probe` e `aether call` (baseline M00) preservam integralmente a recusa estrita a ELFs de 4 KiB (`libaether_fixture_4k.so` permanece saída `3`). Na admissão de APKs (`admission_check.rs`), uma `.so` de 4 KiB gera aviso de compatibilidade em vez de bloqueio automático da abertura; em `native_code_images`, bibliotecas com desalinhamento de 4 KiB são omitidas do catálogo executável de 16 KiB em vez de abortar a sessão, mantendo recusa estrita para ELF corrompido, `RWX` ou `ShadowCallStack`.
+2. **Adotar classificação estrutural e carga compatível de ELF 4 KiB sob W^X estrito (sem `RWX`).** Um ELF64 AArch64 `ET_DYN` de 4 KiB (`p_align == 0x1000`, `p_offset % 4096 == p_vaddr % 4096`, sem `PT_LOAD` `RWX`, sem `ShadowCallStack`, segmentos ordenados e disjuntos em páginas de 4 KiB) é classificado como executável sob W^X em host de 16 KiB **se e somente se** nenhuma página física de 16 KiB contiver simultaneamente bytes executáveis (`PF_X`) e bytes graváveis mutáveis pós-relocação (`PF_W` fora de `PT_GNU_RELRO`).
+3. **Ordem de mapeamento W^X em 3 fases no loader de compatibilidade (`parse_compat_4k`):** (i) reserva contígua alinhada a 16 KiB (múltiplo de 4 KiB, preservando exatidão de `ADRP` ARM64) mapeada `RW-` e preenchida nos `vaddr` exatos de 4 KiB; (ii) aplicação de todas as relocações `RELA` (`RELATIVE`/`ABS64`); (iii) transição unidirecional por página de 16 KiB para `R-X` (páginas que tocam `PF_X`, incluindo eventual prefixo `RELRO` já relocado), `R--` (somente leitura/`RELRO` puro) e `RW-` (exclusivamente páginas pós-`RELRO`). ELFs de 4 KiB em que `PF_X` e `PF_W` mutável compartilham a mesma página de 16 KiB continuam estritamente recusados.
+
+| Alternativa | Motivo |
+| --- | --- |
+| Mapear páginas mistas como `RWX` | Viola W^X e o modelo de segurança do Aether e do Apple Silicon |
+| Bloquear o APK inteiro por qualquer `.so` 4 KiB | Impede abrir apps Java/Kotlin cujas `.so` 4 KiB são opcionais e nunca carregadas |
+| Tratar apenas microG por nome de pacote | Viola compatibilidade por contrato e não resolve ES File Explorer nem demais apps |
+| Encerrar AET-061 só adiando o erro até `dlopen` | Insuficiente para apps que realmente precisem executar `.so` 4 KiB compatíveis |
+
+**Consequências.** A baseline M00 permanece intacta. APKs com `.so` 4 KiB opcionais abrem imediatamente sob W^X, o `aether doctor` distingue layouts 4 KiB compatíveis via `RELRO` de conflitos reais W^X, e o loader Rust prova em fixture própria (NDK r28c, `-z max-page-size=4096 -z relro -z now`) a execução efetiva de ELF 4 KiB com verificação `mach_vm_region` sem `RWX`.
+
+**Revisão.** Rever quando a integração do modo compatível 16 KiB com o `linker64` convidado e a reescrita de instruções de thread/SVC for validada diferencialmente.
+
+## ADR 110 — Processos globais declarados vinculados ao manifesto assinado e ao UID da sessão
+
+**Estado: aprovada em 24/12/2026.** Origem na [AET-187](../../tasks/187-ecossistema-google.md) e [AET-200](../../tasks/200-servicos-entre-apps.md).
+
+**Necessidade.** Aplicativos Android reais (como o microG GmsCore com `com.google.android.gms.unstable`) declaram `android:process` sem prefixo `:` (nome global qualificado). Hoje o Aether recusa qualquer processo sem `:` em `catalog.rs`, `admission_check.rs` e `domain.rs` (`font_binding`).
+
+**Decisão.** Admitir processos globais declarados conforme os contratos do Android 15 (`FrameworkParsingPackageUtils.validateName` e `ComponentParseUtils.buildProcessName`), preservando estritamente identidade, UID, permissões e isolamento:
+- `android:sharedUserId` continua estritamente recusado; dois aplicativos distintos nunca compartilham UID, sessão ou processo.
+- Nomes de processos globais devem ser identificadores qualificados válidos (com `.`) e nunca podem usar namespaces reservados da plataforma (`system`, `android`, `android.*`, `com.android`, `com.android.*`, `dev.aether`, `dev.aether.*`, exceto quando iguais ao próprio pacote admitido).
+- **Critério de confiança:** o conjunto exato de processos permitidos de um app é extraído do `AndroidManifest.xml` assinado no momento do vínculo criptográfico da sessão (`AdmittedApp::bind_session` / `PackageAuthority`) e conferido tanto em `companions.rs::ensure_process` quanto em `domain.rs::font_binding`. Nunca se usa apenas o prefixo do nome do pacote como autorização.
+- Todo processo secundário (privado ou global) nasce com o mesmo UID, permissões, volume de dados e domínio isolado da sessão do aplicativo declarante.
+
+| Alternativa | Motivo |
+| --- | --- |
+| Aceitar qualquer nome com prefixo `<package>.` | Usa prefixo de string como critério de confiança e aceita processos não declarados |
+| Liberar `sharedUserId` junto com processos globais | Rompe o isolamento de UID/sessão por aplicativo sem contrato validado |
+| Manter recusa total a processos globais | Bloqueia apps reais como microG GmsCore mesmo sem qualquer compartilhamento entre apps |
+
+**Consequências.** Processos globais declarados no manifesto assinado funcionam com isolamento idêntico aos processos privados `:nome`, enquanto nomes não declarados (mesmo com prefixo do pacote), nomes reservados de plataforma e `sharedUserId` permanecem bloqueados e cobertos por controles negativos.
+
+**Revisão.** Rever somente se uma futura capacidade exigir `sharedUserId` ou processos compartilhados entre pacotes distintos com mesma assinatura.

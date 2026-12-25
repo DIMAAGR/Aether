@@ -941,6 +941,9 @@ impl<A: App> ActivityAuthority<'_, A> {
                     | "android.settings.MANAGE_ALL_FILES_ACCESS_PERMISSION",
                 ) => Some("all_files"),
                 Some("android.settings.MANAGE_UNKNOWN_APP_SOURCES") => Some("install_packages"),
+                Some("android.settings.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS") => {
+                    Some("battery_optimization")
+                }
                 _ => None,
             };
             eprintln!(
@@ -1044,7 +1047,7 @@ impl<A: App> ActivityAuthority<'_, A> {
             scheme,
         };
         (self.start.packages.as_ref()?)
-            .matching_activity(&bind.info, &wanted)
+            .matching_activity(&bind.info, &bind.process_name, &wanted)
             .ok()?
     }
 
@@ -1095,7 +1098,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         }
         let packages = self.start.packages.as_ref().ok_or_else(denied)?;
         let mut info = packages
-            .own_activity(&bind.info, &class)
+            .own_activity(&bind.info, &bind.process_name, &class)
             .map_err(|e| unanswered(e.to_string()))?;
         // The session has one task, so singleInstance shares it too.
         if matches!(info.launch_mode, 2 | 3) {

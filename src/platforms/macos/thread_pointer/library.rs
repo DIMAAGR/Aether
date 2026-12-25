@@ -115,10 +115,31 @@ pub(crate) fn inspect_fixed_code(file: &File, offset: usize, len: usize) -> io::
     let mut bytes = vec![0; usize::try_from(size).map_err(io::Error::other)?];
     file.read_exact_at(&mut bytes, 0)?;
     let hash = sha256_hex(&bytes);
-    let segment = executable_segment(&hash, offset)
-        .ok_or_else(|| io::Error::other("ELF fora do inventário executável"))?;
+    let segment = match executable_segment(&hash, offset) {
+        Some(segment) => segment,
+        None if package_non_executable_image(&hash) => {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "biblioteca nativa de 4 KiB recusada no mmap RX sob W^X de 16 KiB",
+            ));
+        }
+        None => return Err(io::Error::other("ELF fora do inventário executável")),
+    };
     let package = package_image(&hash);
     fixed_code(&bytes, hash, segment, package, offset, len)
+}
+
+/// Verified package `.so` admitted by SHA-256 whose 4 KiB layout has zero
+/// admitted 16 KiB RX segments (ADR 109 / AET-061). Returning PermissionDenied
+/// turns `mmap(PROT_EXEC)` into `-EACCES` so Bionic `dlopen` fails cleanly
+/// instead of terminating the whole process.
+fn package_non_executable_image(hash: &str) -> bool {
+    art_image(hash).is_none()
+        && PACKAGE_CODE.get().is_some_and(|images| {
+            images
+                .iter()
+                .any(|image| image.digest == hash && image.segments.is_empty())
+        })
 }
 
 fn fixed_code(

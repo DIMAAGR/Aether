@@ -36,6 +36,13 @@ impl PendingApp {
     pub(super) fn from_inventory(
         inventory: &crate::android::package::Inventory,
     ) -> io::Result<Self> {
+        Self::from_inventory_for(inventory, None)
+    }
+
+    pub(super) fn from_inventory_for(
+        inventory: &crate::android::package::Inventory,
+        single_signer_sha256: Option<&str>,
+    ) -> io::Result<Self> {
         let manifest = &inventory.manifest;
         let app = Self {
             package: manifest.package.clone(),
@@ -51,17 +58,21 @@ impl PendingApp {
                 .map_err(io::Error::other)?
                 .to_owned(),
         };
-        app.check()?;
+        app.check_for(single_signer_sha256)?;
         Ok(app)
     }
 
     fn check(&self) -> io::Result<()> {
+        self.check_for(None)
+    }
+
+    fn check_for(&self, single_signer_sha256: Option<&str>) -> io::Result<()> {
         if !package_name(&self.package)
             || self.package.len() > 230
             || !class_name(&self.launcher)
             || self.version <= 0
             || !(28..=crate::android::admission::MAX_TARGET_SDK).contains(&self.target_sdk)
-            || admission_check::reserved_install_package(&self.package)
+            || admission_check::reserved_install_package_for(&self.package, single_signer_sha256)
             || !hex_digest(&self.digest)
         {
             return Err(DENIED.into());

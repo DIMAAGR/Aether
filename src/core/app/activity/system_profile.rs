@@ -37,6 +37,21 @@ const STORE: [(&str, &str); 4] = [
         "b13abf2fbe3d7c382fb08f7f4b9ee6112d152072808053b25f77c46518250808",
     ),
 ];
+/// Verified AOSP `org.apache.http.legacy.jar` (Android 15 optional builtin
+/// library declared via `<uses-library android:name="org.apache.http.legacy">`).
+/// Projected whenever its pinned SHA-256 blob is present in `target/store/sha256`.
+const LEGACY_HTTP: (&str, &str) = (
+    "/system/framework/org.apache.http.legacy.jar",
+    "28bce4aa9791c7ae6f0945fd78303e047db18ff6b4d2d73d1d1a70ab90b401c6",
+);
+
+fn has_stored_blob(digest: &str) -> bool {
+    crate::platforms::runtime::root()
+        .join("target/store/sha256")
+        .join(&digest[..2])
+        .join(digest)
+        .is_file()
+}
 
 // Only the immutable product inventory is shared. The current session
 // must still verify its role payloads before publishing the package node.
@@ -173,6 +188,12 @@ pub(super) fn platform_rules(
             collector.read(&verified_xml(&store, &path, digest)?, Partition::Platform)?;
         }
     }
+    if has_stored_blob(LEGACY_HTTP.1) {
+        collector.read(
+            r#"<permissions><library name="org.apache.http.legacy" file="/system/framework/org.apache.http.legacy.jar" /></permissions>"#,
+            Partition::Platform,
+        )?;
+    }
     Ok(collector)
 }
 
@@ -228,6 +249,19 @@ pub(super) fn check_library_config(snapshot: &File) -> io::Result<()> {
     base_without_library_config(&text)
 }
 
+/// Verified platform shared Java libraries projected into every app session
+/// snapshot for `LoadedApk` classloading.
+pub(super) fn shared_java_libraries() -> Vec<(&'static str, &'static str)> {
+    let mut libs: Vec<_> = STORE
+        .into_iter()
+        .filter(|(guest, _)| guest.starts_with("/system/framework/") && guest.ends_with(".jar"))
+        .collect();
+    if has_stored_blob(LEGACY_HTTP.1) {
+        libs.push(LEGACY_HTTP);
+    }
+    libs
+}
+
 pub(super) fn resolve_optional_libraries(
     manifest: &crate::android::package::Manifest,
     image: &[crate::android::package::settings::ImageApk],
@@ -251,8 +285,10 @@ pub(super) fn resolve_optional_libraries(
     for apk in image {
         provided.extend(apk.provided_java_library_names()?);
     }
+    let staged_libs = shared_java_libraries();
+    let staged: Vec<&str> = staged_libs.iter().map(|(guest, _)| *guest).collect();
     rules
-        .resolve_absent_optional_libraries(manifest, &provided)
+        .resolve_java_libraries(manifest, &provided, &staged)
         .map(Some)
 }
 
@@ -308,7 +344,7 @@ pub(super) fn features(
         .features)
 }
 
-fn geometry<'a>(text: &'a str, anchor: &str) -> io::Result<&'a str> {
+pub(super) fn geometry<'a>(text: &'a str, anchor: &str) -> io::Result<&'a str> {
     let prefix = format!("fs {anchor} ");
     let mut rows = text
         .lines()

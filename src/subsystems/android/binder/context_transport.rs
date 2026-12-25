@@ -552,7 +552,7 @@ fn read_slot(channel: &mut UnixStream) -> io::Result<u32> {
     let mut bytes = [0; 4];
     channel.read_exact(&mut bytes)?;
     let slot = u32::from_le_bytes(bytes);
-    if slot >= 32 {
+    if slot >= super::BROKER_SLOTS as u32 {
         return Err(io::ErrorKind::InvalidData.into());
     }
     Ok(slot)

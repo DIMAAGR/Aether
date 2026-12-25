@@ -2538,6 +2538,19 @@ fn power_reports_an_interactive_session_and_checks_wake_locks() {
         w.string(PACKAGE);
     });
     assert_eq!(exempt, [0; 8]);
+    // With explicit battery exemption enabled, only the calling package reads true.
+    let mut exempted =
+        Facades::new(&app, DENSITY_DPI, Profile::default()).with_battery_optimization(true);
+    let own = ask(&mut exempted, DEVICE_IDLE_NODE, power::IS_WHITELISTED, &[], |w| {
+        w.string(PACKAGE);
+    });
+    let mut r = Reader::new(&own);
+    assert_eq!(r.i32().unwrap(), 0);
+    assert_eq!(r.i32().unwrap(), 1);
+    let other = ask(&mut exempted, DEVICE_IDLE_NODE, power::IS_WHITELISTED, &[], |w| {
+        w.string("org.example.other");
+    });
+    assert_eq!(other, [0; 8]);
 
     let start = {
         let mut w = Writer::default();

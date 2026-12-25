@@ -58,6 +58,9 @@ pub(crate) enum LooperCommand {
     Exit,
 }
 
+const BROKER_SLOTS: usize = 32;
+const RECEIVER_BYTES: usize = 1024 * 1024 - 2 * crate::subsystems::linux::PAGE_SIZE;
+
 pub(crate) struct Receiver {
     pub(crate) base: usize,
     pub(crate) file: Arc<File>,
@@ -65,23 +68,29 @@ pub(crate) struct Receiver {
     // Broker slots name outstanding deliveries. The mapped extent can span
     // more than one page, and only its first byte can release the slot.
     active: BTreeMap<usize, std::ops::Range<usize>>,
-    reserved: std::collections::BTreeSet<usize>,
+    // Before the size is known, each reader holds one page, independent of its ID.
+    reserved: BTreeMap<usize, usize>,
 }
 
 impl Receiver {
     pub(crate) fn full(&self) -> bool {
-        self.active
-            .values()
-            .map(std::ops::Range::len)
-            .sum::<usize>()
-            == self.capacity
+        self.active.len() == BROKER_SLOTS
+            || self
+                .active
+                .values()
+                .map(std::ops::Range::len)
+                .sum::<usize>()
+                == self.capacity
     }
 
     pub(crate) fn reserve(&mut self) -> Option<u32> {
-        let slot = (0..self.capacity).find(|slot| {
-            !self.active.values().any(|pages| pages.contains(slot)) && !self.reserved.contains(slot)
+        let slot = (0..BROKER_SLOTS)
+            .find(|id| !self.active.contains_key(id) && !self.reserved.contains_key(id))?;
+        let page = (0..self.capacity).find(|page| {
+            !self.active.values().any(|pages| pages.contains(page))
+                && !self.reserved.values().any(|held| held == page)
         })?;
-        self.reserved.insert(slot);
+        self.reserved.insert(slot, page);
         Some(slot as u32)
     }
 
@@ -89,8 +98,14 @@ impl Receiver {
         self.reserved.remove(&(slot as usize));
     }
 
-    pub(crate) fn address(&self, slot: u32) -> usize {
-        self.base + slot as usize * crate::subsystems::linux::PAGE_SIZE
+    fn address(&self, page: usize) -> usize {
+        self.base + page * crate::subsystems::linux::PAGE_SIZE
+    }
+
+    pub(crate) fn reserved_address(&self, slot: u32) -> Option<usize> {
+        self.reserved
+            .get(&(slot as usize))
+            .map(|&page| self.address(page))
     }
 
     pub(crate) fn publish(
@@ -102,39 +117,53 @@ impl Receiver {
         let slot = slot as usize;
         let page = crate::subsystems::linux::PAGE_SIZE;
         let count = bytes.len().max(1).div_ceil(page);
-        if !self.reserved.contains(&slot)
+        if !self.reserved.contains_key(&slot)
             || self.active.contains_key(&slot)
             || count > self.capacity
         {
             return Err(io::ErrorKind::InvalidInput.into());
         }
-        // Avoid overlapping another inbound call, even if its receiver thread
-        // has not returned from the broker yet. Keep the original slot inside
-        // its own extent so that no live broker ID can be reused.
-        let start = (slot.saturating_sub(count - 1)..=slot.min(self.capacity - count))
-            .rev()
-            .find(|start| {
-                (*start..*start + count).all(|i| {
-                    (i == slot || !self.reserved.contains(&i))
-                        && !self.active.values().any(|pages| pages.contains(&i))
-                        && mapped(self.address(i as u32))
-                })
+        // A small hole at the reserved page must not hide a larger free run.
+        // Check the backing of each candidate page at most once.
+        let mut run = 0;
+        let mut unmapped = false;
+        let end = (0..self.capacity)
+            .find(|&i| {
+                if self.active.values().any(|pages| pages.contains(&i))
+                    || self
+                        .reserved
+                        .iter()
+                        .any(|(&id, &held)| id != slot && held == i)
+                {
+                    run = 0;
+                } else if !mapped(self.address(i)) {
+                    unmapped = true;
+                    run = 0;
+                } else {
+                    run += 1;
+                }
+                run == count
             })
-            .ok_or(io::ErrorKind::WouldBlock)?;
+            .ok_or(if unmapped {
+                io::ErrorKind::InvalidData
+            } else {
+                io::ErrorKind::WouldBlock
+            })?;
+        let start = end + 1 - count;
         let mut buffer = vec![0; count * page];
         buffer[..bytes.len()].copy_from_slice(bytes);
         let result = self.file.write_all_at(&buffer, (start * page) as u64);
         parcel::wipe(&mut buffer[..bytes.len()]);
         result?;
         self.active.insert(slot, start..start + count);
-        Ok(self.address(start as u32))
+        Ok(self.address(start))
     }
 
     pub(crate) fn free_pointer(&mut self, pointer: usize) -> io::Result<u32> {
         let slot = self
             .active
             .iter()
-            .find(|(_, pages)| self.address(pages.start as u32) == pointer)
+            .find(|(_, pages)| self.address(pages.start) == pointer)
             .map(|(id, _)| *id as u32)
             .ok_or(io::ErrorKind::InvalidInput)?;
         self.clear(slot)?;
@@ -145,16 +174,15 @@ impl Receiver {
         let page = crate::subsystems::linux::PAGE_SIZE;
         let slot = slot as usize;
         let pages = self.active.get(&slot).ok_or(io::ErrorKind::InvalidInput)?;
-        if self
+        // Slot order no longer says which extent is last in the file.
+        let remaining = self
             .active
-            .last_key_value()
-            .is_some_and(|(id, _)| *id == slot)
-        {
-            let remaining = self
-                .active
-                .range(..slot)
-                .next_back()
-                .map_or(0, |(_, p)| p.end);
+            .iter()
+            .filter(|(id, _)| **id != slot)
+            .map(|(_, p)| p.end)
+            .max()
+            .unwrap_or(0);
+        if pages.end > remaining {
             self.file.set_len((remaining * page) as u64)?;
         } else {
             self.file
@@ -279,7 +307,7 @@ impl OpenFile {
         self.receiver = Some(Receiver {
             base,
             file,
-            capacity: (len / crate::subsystems::linux::PAGE_SIZE).min(32),
+            capacity: len.min(RECEIVER_BYTES) / crate::subsystems::linux::PAGE_SIZE,
             active: Default::default(),
             reserved: Default::default(),
         });
@@ -390,5 +418,66 @@ mod arena_tests {
             arena.free_pointer(ptr).unwrap();
         }
         assert_eq!(file.metadata().unwrap().len(), 0);
+    }
+
+    #[test]
+    fn fragmented_receiver_places_large_reply_after_live_neighbor() {
+        let path =
+            std::env::temp_dir().join(format!("aether-binder-fragment-{}", std::process::id()));
+        let file = File::options()
+            .create_new(true)
+            .read(true)
+            .write(true)
+            .open(&path)
+            .unwrap();
+        std::fs::remove_file(path).unwrap();
+        let mut binder = OpenFile::default();
+        binder.register_receiver_mapping(PAGE_SIZE, 62 * PAGE_SIZE, Arc::new(file));
+        let arena = binder.receiver().unwrap();
+        let mut send = |bytes: &[u8]| {
+            let slot = arena.reserve().unwrap();
+            let pointer = arena.publish(slot, bytes, |_| true).unwrap();
+            arena.unreserve(slot);
+            (slot, pointer)
+        };
+        let (first, hole) = send(&[1]);
+        let (second, neighbor) = send(&[2]);
+        assert_eq!(arena.free_pointer(hole).unwrap(), first);
+        let large = arena.reserve().unwrap();
+        let bytes = vec![3; 5 * PAGE_SIZE];
+        let ptr = arena.publish(large, &bytes, |_| true).unwrap();
+        arena.unreserve(large);
+        assert!(ptr > neighbor);
+        assert!(arena.free_pointer(ptr + PAGE_SIZE).is_err());
+        assert_eq!(arena.free_pointer(neighbor).unwrap(), second);
+        let mut data = vec![0; bytes.len()];
+        arena
+            .file
+            .read_exact_at(&mut data, (ptr - arena.base) as u64)
+            .unwrap();
+        assert_eq!(data, bytes);
+        assert_eq!(arena.free_pointer(ptr).unwrap(), large);
+        assert_eq!(arena.file.metadata().unwrap().len(), 0);
+
+        // Fill all 62 pages with four deliveries, crossing the slot count.
+        let mut deliveries = Vec::new();
+        for pages in [16, 16, 16, 14] {
+            let slot = arena.reserve().unwrap();
+            let ptr = arena
+                .publish(slot, &vec![1; pages * PAGE_SIZE], |_| true)
+                .unwrap();
+            arena.unreserve(slot);
+            deliveries.push((slot, ptr));
+        }
+        assert!(arena.full());
+        assert!(arena.reserve().is_none());
+        for (slot, ptr) in deliveries {
+            assert_eq!(arena.free_pointer(ptr).unwrap(), slot);
+        }
+        assert_eq!(arena.file.metadata().unwrap().len(), 0);
+        for _ in 0..BROKER_SLOTS {
+            arena.reserve().unwrap();
+        }
+        assert!(arena.reserve().is_none());
     }
 }
