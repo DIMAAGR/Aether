@@ -73,11 +73,11 @@ impl<'a> ZipArchive<'a> {
 
     /// One entry of a file, without reading the others. Nothing here proves
     /// that the rest of the file is well formed or whose it is.
-    pub(crate) fn peek(
+    fn peek_location(
         file: &std::fs::File,
         name: &str,
         limit: u64,
-    ) -> std::io::Result<Option<Vec<u8>>> {
+    ) -> std::io::Result<Option<(u64, Method, u64, u64, u32, u64)>> {
         use std::{io, os::unix::fs::FileExt};
         let invalid = |error: ZipError| io::Error::new(io::ErrorKind::InvalidData, error.message);
         let read = |offset: u64, size: usize| -> io::Result<Vec<u8>> {
@@ -165,30 +165,81 @@ impl<'a> ZipArchive<'a> {
         }
         if let Some((header, method, compressed, uncompressed, crc32)) = header_entry {
             let local = read(header, LOCAL_SIZE)?;
-            if u32_at(&local, 0) != LOCAL_SIGNATURE || compressed > limit {
+            if u32_at(&local, 0) != LOCAL_SIGNATURE || compressed > limit || uncompressed > limit {
                 return Err(invalid(malformed("cabeçalho local")));
             }
             let data = header
-                + LOCAL_SIZE as u64
-                + u64::from(u16_at(&local, 26))
-                + u64::from(u16_at(&local, 28));
-            let bytes = read(data, compressed as usize)?;
-            let one = ZipArchive {
-                bytes: &bytes,
-                entries: vec![Entry {
-                    name: name.into(),
-                    method,
-                    compressed_size: compressed,
-                    size: uncompressed,
-                    crc32,
-                    header_offset: 0,
-                    data_offset: 0,
-                }],
-            };
-            let content = one.read(&one.entries[0], limit).map_err(invalid)?;
-            return Ok(Some(content.into_owned()));
+                .checked_add(LOCAL_SIZE as u64)
+                .and_then(|v| v.checked_add(u64::from(u16_at(&local, 26))))
+                .and_then(|v| v.checked_add(u64::from(u16_at(&local, 28))))
+                .ok_or_else(|| invalid(malformed("cabeçalho local")))?;
+            if data.checked_add(compressed).is_none_or(|end| end > length) {
+                return Err(invalid(truncated("entrada fora do arquivo")));
+            }
+            return Ok(Some((data, method, compressed, uncompressed, crc32, length)));
         }
         Ok(None)
+    }
+
+    /// Returns `(data_offset, size, crc32, file_len)` when `name` is stored
+    /// uncompressed within `limit`, so callers can inspect it via `ReadOnlyMap`
+    /// without allocating it on the heap.
+    #[cfg(feature = "keystore")]
+    pub(crate) fn peek_stored_span(
+        file: &std::fs::File,
+        name: &str,
+        limit: u64,
+    ) -> std::io::Result<Option<(u64, u64, u32, u64)>> {
+        let Some((data, Method::Stored, compressed, uncompressed, crc32, length)) =
+            Self::peek_location(file, name, limit)?
+        else {
+            return Ok(None);
+        };
+        if compressed != uncompressed {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "entrada stored com tamanho divergente",
+            ));
+        }
+        Ok(Some((data, uncompressed, crc32, length)))
+    }
+
+    pub(crate) fn peek(
+        file: &std::fs::File,
+        name: &str,
+        limit: u64,
+    ) -> std::io::Result<Option<Vec<u8>>> {
+        use std::{io, os::unix::fs::FileExt};
+        let invalid = |error: ZipError| io::Error::new(io::ErrorKind::InvalidData, error.message);
+        let Some((data, method, compressed, uncompressed, crc32, _)) =
+            Self::peek_location(file, name, limit)?
+        else {
+            return Ok(None);
+        };
+        let mut bytes = vec![0; compressed as usize];
+        file.read_exact_at(&mut bytes, data)?;
+        if method == Method::Stored {
+            if compressed != uncompressed
+                || crate::shared::algorithms::checksum::crc32(&bytes) != crc32
+            {
+                return Err(invalid(malformed("entrada stored corrompida")));
+            }
+            return Ok(Some(bytes));
+        }
+        let one = ZipArchive {
+            bytes: &bytes,
+            entries: vec![Entry {
+                name: name.into(),
+                method,
+                compressed_size: compressed,
+                size: uncompressed,
+                crc32,
+                header_offset: 0,
+                data_offset: 0,
+            }],
+        };
+        let content = one.read(&one.entries[0], limit).map_err(invalid)?;
+        Ok(Some(content.into_owned()))
     }
 
     /// Reads only the APK Signing Block immediately preceding the central

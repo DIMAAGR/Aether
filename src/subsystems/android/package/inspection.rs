@@ -151,6 +151,52 @@ pub(crate) fn unverified_manifest_light(file: &std::fs::File) -> std::io::Result
     manifest::parse(&bytes).map_err(invalid)
 }
 
+#[cfg(feature = "keystore")]
+fn with_peeked_entry(
+    file: &std::fs::File,
+    name: &str,
+    limit: u64,
+    visit: impl FnOnce(&[u8]),
+) -> std::io::Result<()> {
+    if let Some((offset, size, expected_crc, length)) =
+        ZipArchive::peek_stored_span(file, name, limit)?
+    {
+        let meta = file.metadata()?;
+        if meta.is_file()
+            && meta.len() == length
+            && let (Ok(len_usize), Ok(start), Ok(size_usize)) = (
+                usize::try_from(length),
+                usize::try_from(offset),
+                usize::try_from(size),
+            )
+            && let Some(end) = start.checked_add(size_usize)
+            && end <= len_usize
+            && len_usize > 0
+        {
+            let map = crate::platforms::memory::file::ReadOnlyMap::new(file.try_clone()?, len_usize)?;
+            let slice = &map[start..end];
+            if crate::shared::algorithms::checksum::crc32(slice) != expected_crc {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "entrada stored corrompida",
+                ));
+            }
+            visit(slice);
+            if map.metadata()?.len() != length {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "arquivo alterado durante a leitura",
+                ));
+            }
+            return Ok(());
+        }
+    }
+    if let Some(table) = ZipArchive::peek(file, name, limit)? {
+        visit(&table);
+    }
+    Ok(())
+}
+
 /// The manifest of an APK that nobody verified yet, resolving `resources.arsc`
 /// only when a `<provider>` carries resource references for its authority or
 /// enabled flag. Returns `(manifest, components_resolved)`.
@@ -163,9 +209,9 @@ pub(crate) fn unverified_manifest_for_providers(
         .ok_or_else(|| invalid("AndroidManifest.xml ausente".into()))?;
     let mut manifest = manifest::parse(&bytes).map_err(invalid)?;
     if manifest.declared.has_provider_references() {
-        if let Some(table) = ZipArchive::peek(file, "resources.arsc", MAX_ENTRY_SIZE)? {
-            manifest.declared.resolve_components(&table);
-        }
+        with_peeked_entry(file, "resources.arsc", MAX_ENTRY_SIZE, |table| {
+            manifest.declared.resolve_components(table);
+        })?;
         return Ok((manifest, true));
     }
     let resolved = !manifest.declared.has_component_references();
@@ -178,10 +224,10 @@ pub(crate) fn resolve_manifest_components(
     file: &std::fs::File,
     manifest: &mut super::Manifest,
 ) -> std::io::Result<()> {
-    if manifest.declared.has_component_references()
-        && let Some(table) = ZipArchive::peek(file, "resources.arsc", MAX_ENTRY_SIZE)?
-    {
-        manifest.declared.resolve_components(&table);
+    if manifest.declared.has_component_references() {
+        with_peeked_entry(file, "resources.arsc", MAX_ENTRY_SIZE, |table| {
+            manifest.declared.resolve_components(table);
+        })?;
     }
     Ok(())
 }

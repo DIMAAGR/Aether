@@ -369,4 +369,35 @@ pub(crate) mod tests {
         );
         let _ = std::fs::remove_file(&path);
     }
+
+    #[test]
+    #[cfg(feature = "keystore")]
+    fn peek_stored_span_and_peek_match_for_stored_entry() {
+        let payload = b"stored resources payload 0123456789";
+        let zip = build(&[
+            ("resources.arsc", payload.as_slice(), false),
+            ("AndroidManifest.xml", b"<manifest/>", true),
+        ]);
+        let path = std::env::temp_dir().join(format!("aether-peek-stored-{}.apk", std::process::id()));
+        std::fs::write(&path, &zip).unwrap();
+        let file = std::fs::File::open(&path).unwrap();
+        let (off, size, crc, total) =
+            ZipArchive::peek_stored_span(&file, "resources.arsc", 1024)
+                .unwrap()
+                .expect("stored span");
+        assert_eq!(total as usize, zip.len());
+        assert_eq!(size as usize, payload.len());
+        assert_eq!(&zip[off as usize..(off + size) as usize], payload);
+        assert_eq!(crc, crc32(payload));
+        assert_eq!(
+            ZipArchive::peek(&file, "resources.arsc", 1024).unwrap(),
+            Some(payload.to_vec())
+        );
+        // Deflated entries return None from peek_stored_span so callers fall back to peek.
+        assert_eq!(
+            ZipArchive::peek_stored_span(&file, "AndroidManifest.xml", 1024).unwrap(),
+            None
+        );
+        let _ = std::fs::remove_file(&path);
+    }
 }
