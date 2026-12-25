@@ -1607,4 +1607,31 @@ mod tests {
         assert_eq!(mode, 0o400);
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn get_package_installer_and_my_sessions_route_through_activity_authority() {
+        let app = NoopApp;
+        let mut authority = owner(&app);
+        authority.start.packages = Some(crate::subsystems::android::package::authority::captured_packages());
+        authority.state = State::Resumed;
+        assert_eq!(authority.reply_flags(PACKAGE_NODE, GET_PACKAGE_INSTALLER), 0);
+        assert_eq!(authority.reply_flags(PACKAGE_INSTALLER_NODE, GET_MY_SESSIONS), 0);
+        let mut w = Writer::default();
+        w.interface(INSTALLER_DESCRIPTOR);
+        write_nullable_string(&mut w, Some(&authority.start.bind.package_name));
+        w.i32(0); // userId
+        let call = Call {
+            node: PACKAGE_INSTALLER_NODE,
+            pid: authority.start.pid,
+            security_context: b"",
+            code: GET_MY_SESSIONS,
+            uid: authority.start.uid,
+            parcel: &w.bytes,
+            objects: &[],
+        };
+        let reply = authority.answer(&call);
+        let mut r = Reader::new(&reply.bytes);
+        // Must hit PackageInstaller (exc == 0), never fall through to facades (-74).
+        assert_eq!(r.i32().unwrap(), 0);
+    }
 }

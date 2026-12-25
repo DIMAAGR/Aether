@@ -2066,6 +2066,9 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                 let notifications =
                     call.node == facades::NOTIFICATION_NODE && self.notifications_allowed();
                 let exact_alarms = call.node == facades::ALARM_NODE && self.exact_alarms_allowed();
+                if package_installer::PackageInstaller::owns(call.node) {
+                    return self.package_installer_call(call);
+                }
                 if call.node >= FIRST_FACADE_NODE
                     && let Some(facades) = &mut self.facades
                 {
@@ -2101,11 +2104,6 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                     node: NODE,
                     ..*call
                 };
-                if call.node == package_installer::PACKAGE_INSTALLER_NODE
-                    || package_installer::PackageInstaller::owns(call.node)
-                {
-                    return self.package_installer_call(call);
-                }
                 if call.node == PACKAGE_NODE {
                     if call.code == package_installer::GET_PACKAGE_INSTALLER {
                         let mut reply = Writer::default();
@@ -2251,7 +2249,7 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
             }
             return;
         }
-        if call.node >= FIRST_FACADE_NODE {
+        if call.node >= FIRST_FACADE_NODE && !package_installer::PackageInstaller::owns(call.node) {
             if self.session_notification(call)
                 && let Some(facades) = &mut self.facades
             {
@@ -2406,6 +2404,11 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
             return if known { 0 } else { STATUS_CODE };
         }
         if node == PACKAGE_NODE {
+            if code == package_installer::GET_PACKAGE_INSTALLER
+                && self.start.packages.is_some()
+            {
+                return 0;
+            }
             return self
                 .start
                 .packages
