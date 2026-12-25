@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use aether::android::package::{self, Inventory, LIBRARY_ALIGNMENT};
+use aether::android::package::{Inventory, LIBRARY_ALIGNMENT};
 
 use super::exit;
 
@@ -13,7 +13,7 @@ pub(super) fn run(path: &Path) -> i32 {
     if container::selected(path) {
         return container::run(path);
     }
-    match package::inspect_file(path) {
+    match aether::doctor::inspect_file(path) {
         Ok(inventory) => {
             print!("{}", render(path, &inventory));
             exit::OK

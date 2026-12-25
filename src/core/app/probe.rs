@@ -69,10 +69,14 @@ pub fn probe(path: &Path, out: &mut impl Write) -> Result<i64, ProbeError> {
 }
 
 fn probe_apk(path: &Path, out: &mut impl Write) -> Result<i64, ProbeError> {
-    let bytes = package::read_file(path).map_err(ProbeError::Apk)?;
-    writeln!(out, "APK: {} ({} bytes)", path.display(), bytes.len()).ok();
+    let (len, inventory, library) = super::doctor::with_apk_bytes(path, |bytes| {
+        let inventory = package::inspect(bytes)?;
+        let library = package::extract_native_library(bytes, PROBE_LIBRARY)?.into_owned();
+        Ok((bytes.len(), inventory, library))
+    })
+    .map_err(ProbeError::Apk)?;
 
-    let inventory = package::inspect(&bytes).map_err(ProbeError::Apk)?;
+    writeln!(out, "APK: {} ({} bytes)", path.display(), len).ok();
     writeln!(out, "sha256 do APK: {}", inventory.sha256).ok();
     writeln!(
         out,
@@ -85,9 +89,6 @@ fn probe_apk(path: &Path, out: &mut impl Write) -> Result<i64, ProbeError> {
         }
     )
     .ok();
-
-    let library =
-        package::extract_native_library(&bytes, PROBE_LIBRARY).map_err(ProbeError::Apk)?;
     writeln!(
         out,
         "biblioteca extraída: {PROBE_LIBRARY} ({} bytes, CRC-32 conferido)",
