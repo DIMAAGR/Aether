@@ -2,6 +2,8 @@
 
 O encerramento do M07 exige as tarefas e validações do marco e pelo menos [14 aplicativos distintos com Perfect no QuickCore](../docs/roadmap/coortes-pos-m06.md#m07--instalação-e-navegação-local).
 
+M07.5 · [AET-206 · recuperação de desempenho e QGK para dados](206-recuperacao-desempenho.md) (`0.22.18+157`, [ADR 111](../docs/decisions/decisoes.md), `1424/0/23` testes, alocações da CLI **-54% a -90%** frente a `0.22.17+156`, M00 pendente) · [AET-207 · Aether Natural CLI, Profiler CLI e autocomplete](207-natural-cli.md) (planejada para `0.23.0+158`).
+
 M07 · [AET-062](062-admissao-apks-terceiros.md), [079](079-launcher-macos.md) e [172](172-navegacao-local.md) em andamento. [Build 118](172-navegacao-local.md#sétima-parte--build-118) conserta salvar arquivos e publica notificações para o launcher. [Build 117](172-navegacao-local.md#sexta-parte--build-117) fecha apps Flutter no prazo e responde GLES 1.1. [Build 116](154-catalogo-de-compatibilidade.md#selos-no-quickcore) dá Perfect a Calculator, CalcYou, Unitto e OpenCalculator, 4 dos 16 exigidos. [Build 111](172-navegacao-local.md#resultado-do-lote-7--build-111) compartilha texto e abre ou salva arquivos do Mac. [Build 110](172-navegacao-local.md#resultado-do-lote-6--build-110) edita, copia e cola texto no Notes. [Build 109](172-navegacao-local.md#resultado-do-lote-5--build-109) abre também Gallery, Calendar, Clock You e File Manager, sem fluxos percorridos. Perfect exige a [bateria completa por aplicativo](154-catalogo-de-compatibilidade.md). Build 104 · QuickCore abriu Notes 13 fora do catálogo. Uma sessão apresentou 34 quadros e encerrou normalmente. Outras perderam a conexão no encerramento. Abertura demonstrada, estabilidade pendente. Fechamento com a janela coberta [corrigido](172-navegacao-local.md#fechamento-com-a-janela-coberta--plano-de-21122026), 3/3 em sessão real. Aether Crash local integrado ao launcher.
 
 [Issues](https://github.com/DIMAAGR/Aether/issues) · [Kanban](https://github.com/users/DIMAAGR/projects/1/views/2) · [Roadmap](https://github.com/users/DIMAAGR/projects/1/views/3)
@@ -419,6 +421,7 @@ Direção aprovada no [ADR 017](../docs/decisions/decisoes.md#adr-017--cinco-pil
 | AET-200 | [Serviços e provedores entre apps instalados](200-servicos-entre-apps.md) | Em andamento | AET-187 |
 | AET-204 | [Conexão de rede dos apps](204-rede-dos-apps.md) | Em andamento | AET-149 |
 | AET-205 | [Instalação estrutural de aplicativos por terceiros](205-instalacao-por-terceiros.md) | Em andamento · 0.20.0+135 | AET-149, AET-182, AET-188, AET-200, AET-204 |
+| AET-206 | [Campanha de investigação e recuperação de desempenho](206-recuperacao-desempenho.md) | Em andamento · 0.22.17+156 (mapa dinâmico 7 apps + HTML concluído; Uptodown 13,5→4,1 s, CLI 1,59 GiB→10 MiB; próximos alvos: ZipArchive::read, visit_reviewed_packages, angle/QGK) | AET-043, AET-187, AET-194, AET-200, AET-205 |
 | AET-201 | [Contas do Android com autenticador instalado](201-contas-locais.md) | Em andamento · 0.22.0+139 | AET-182, AET-200 |
 | AET-202 | [Bateria rápida com apps próprios](202-bateria-rapida.md) | Planejada | AET-154 |
 | AET-203 | [Sessão do SystemServer e executor de testes sem Python](203-sessao-sem-python.md) | Planejada | AET-148 |

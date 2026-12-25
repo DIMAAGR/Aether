@@ -11,6 +11,8 @@ mod platforms;
 mod shared;
 mod subsystems;
 
+#[cfg(feature = "alloc-profile")]
+pub use platforms::alloc_profile;
 #[cfg(feature = "keystore")]
 pub use core::app::activity;
 #[cfg(feature = "keystore")]

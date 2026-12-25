@@ -166,8 +166,22 @@ impl Entry {
         app: AdmittedApp,
         bytes: &[u8],
     ) -> io::Result<Self> {
+        let digest = sha256_hex(bytes);
+        Self::resolve_with_digest(dir, volume, app, &digest, Some(bytes))
+    }
+
+    /// Resolves `launcher-v1` reusing a SHA-256 hex digest computed over the
+    /// exact runtime APK file. Falls back to `bytes` only if the record is
+    /// missing (initial install or migration).
+    pub(super) fn resolve_with_digest(
+        dir: &File,
+        volume: &File,
+        app: AdmittedApp,
+        digest: &str,
+        bytes: Option<&[u8]>,
+    ) -> io::Result<Self> {
         let entry = Self::pinned(app, identity(dir)?)?;
-        if identity(volume)? != entry.owner || sha256_hex(bytes) != app.digest() {
+        if identity(volume)? != entry.owner || digest != app.digest() {
             return Err(DENIED.into());
         }
         // The volume lives on the installation's own file system; the device
@@ -181,7 +195,8 @@ impl Entry {
             Ok(_) => return Err(DENIED.into()),
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
                 // First committed install or migration from a pre-catalog volume.
-                entry.inspect(bytes)?;
+                let data = bytes.ok_or(io::ErrorKind::NotFound)?;
+                entry.inspect(data)?;
                 private_files::publish(dir, NAME, expected.as_bytes(), false)?;
             }
             Err(e) => return Err(e),

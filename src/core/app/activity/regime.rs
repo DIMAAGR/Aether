@@ -187,12 +187,16 @@ impl ComponentUse<'_> {
 /// launcher is not a grant to invent an app id or reuse SystemServer state.
 pub(super) fn quickcore(
     app: AdmittedApp,
-    bytes: &[u8],
+    bytes: Vec<u8>,
+    preverified_inventory: Option<package::Inventory>,
     logs: LaunchLogs,
     installed: Installed<'_>,
 ) -> io::Result<bool> {
-    let apk = package::inspect(bytes)
-        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.message))?;
+    let apk = match preverified_inventory {
+        Some(inv) => inv,
+        None => package::inspect(&bytes)
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.message))?,
+    };
     catalog::admit(app, &apk).map_err(|item| {
         io::Error::new(io::ErrorKind::PermissionDenied, format!("admissão: {item}"))
     })?;
@@ -243,23 +247,20 @@ pub(super) fn quickcore(
     // presentation timestamp or elapsedRealtimeNanos is not interchangeable.
     let code_path = state.code_path.clone();
     // Only a manifest that asks for a Java library pays for the image scan.
-    let libraries = if apk.manifest.has_requested_java_libraries() {
-        let image = system_profile::installation_image()?;
-        system_profile::resolve_optional_libraries(&apk.manifest, &image)
-            .map_err(|e| io::Error::new(e.kind(), format!("quickcore · bibliotecas: {e}")))?
-    } else {
-        None
-    };
+    let libraries = system_profile::resolve_optional_libraries_cached(&apk.manifest)
+        .map_err(|e| io::Error::new(e.kind(), format!("quickcore · bibliotecas: {e}")))?;
     let mut manifest = apk.manifest;
     let (kept, save_components) = super::app_components::prepare(lease, store, owner, app)?;
     manifest.restore_component_states(&kept)?;
+    let signing = package::settings::signing_info_with_digest(&bytes, app, app.digest())
+        .inspect_err(|e| eprintln!("quickcore · assinatura fora do perfil: {e}"))
+        .ok();
+    drop(bytes);
     let installed = package::authority::Installed {
         manifest,
         state,
         libraries,
-        signing: package::settings::signing_info(bytes, app)
-            .inspect_err(|e| eprintln!("quickcore · assinatura fora do perfil: {e}"))
-            .ok(),
+        signing,
         install_source: super::visual::install_source(app.package()),
     };
     let info = installed

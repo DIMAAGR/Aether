@@ -6,7 +6,13 @@ use std::process::ExitCode;
 mod hosted;
 mod interfaces;
 
+#[cfg(feature = "alloc-profile")]
+#[global_allocator]
+static ALLOC: aether::alloc_profile::TrackingAlloc = aether::alloc_profile::TrackingAlloc;
+
 fn main() -> ExitCode {
+    #[cfg(feature = "alloc-profile")]
+    aether::alloc_profile::init();
     #[cfg(feature = "keystore")]
     let entry = aether::activity::startup::entry();
     #[cfg(feature = "bundled-runtime")]
@@ -15,8 +21,11 @@ fn main() -> ExitCode {
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("__hosted")) {
         return hosted::run();
     }
-    interfaces::cli::run(
+    let code = interfaces::cli::run(
         #[cfg(feature = "keystore")]
         entry,
-    )
+    );
+    #[cfg(feature = "alloc-profile")]
+    aether::alloc_profile::finish();
+    code
 }

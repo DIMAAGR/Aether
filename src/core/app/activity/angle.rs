@@ -53,21 +53,34 @@ pub(super) fn acquire(
         .ok_or(io::ErrorKind::NotFound)?;
     #[cfg(not(feature = "bundled-runtime"))]
     let angle = sdk.join("emulator/lib64/gles_angle").canonicalize()?;
-    for (name, hash) in LIBRARIES {
-        let path = angle.join(name);
-        let file = File::options()
-            .read(true)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(&path)?;
-        let before = file.metadata()?;
-        if !before.is_file() || !sha256_matches(file, 1..=before.len(), hash)? {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                format!("ANGLE: {name}"),
-            ));
+    std::thread::scope(|scope| {
+        let checks: Vec<_> = LIBRARIES
+            .into_iter()
+            .map(|(name, hash)| {
+                let angle = &angle;
+                scope.spawn(move || -> io::Result<()> {
+                    let path = angle.join(name);
+                    let file = File::options()
+                        .read(true)
+                        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+                        .open(&path)?;
+                    let before = file.metadata()?;
+                    if !before.is_file() || !sha256_matches(file, 1..=before.len(), hash)? {
+                        return Err(io::Error::new(
+                            io::ErrorKind::InvalidData,
+                            format!("ANGLE: {name}"),
+                        ));
+                    }
+                    private_files::same_version(&before, &path.symlink_metadata()?)?;
+                    Ok(())
+                })
+            })
+            .collect();
+        for check in checks {
+            check.join().expect("ANGLE verification thread")?;
         }
-        private_files::same_version(&before, &path.symlink_metadata()?)?;
-    }
+        Ok::<(), io::Error>(())
+    })?;
     let mut command = crate::platforms::process::sealed(
         crate::platforms::runtime::root().join("essentials/graphics/angle_display"),
     );

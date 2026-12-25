@@ -24,7 +24,15 @@ pub(super) struct Signing<'a> {
 }
 
 pub(super) fn admitted(apk: &[u8], app: AdmittedApp) -> io::Result<Signing<'_>> {
-    if apk.len() as u64 > MAX_APK_SIZE || sha256_hex(apk) != app.digest() {
+    admitted_with_digest(apk, app, &sha256_hex(apk))
+}
+
+fn admitted_with_digest<'a>(
+    apk: &'a [u8],
+    app: AdmittedApp,
+    digest: &str,
+) -> io::Result<Signing<'a>> {
+    if apk.len() as u64 > MAX_APK_SIZE || digest != app.digest() {
         return Err(PermissionDenied.into());
     }
     let zip = ZipArchive::parse(apk).map_err(|_| InvalidData)?;
@@ -35,9 +43,14 @@ pub(super) fn admitted(apk: &[u8], app: AdmittedApp) -> io::Result<Signing<'_>> 
     Ok(signing)
 }
 
-/// The certificate `PackageInfo` shows, of an APK that admission pinned.
-pub(crate) fn signing_info(apk: &[u8], app: AdmittedApp) -> io::Result<SigningInfo> {
-    let signing = admitted(apk, app)?;
+/// The certificate `PackageInfo` shows, of an APK that admission pinned,
+/// reusing a SHA-256 hex digest computed over the exact same immutable `apk`.
+pub(crate) fn signing_info_with_digest(
+    apk: &[u8],
+    app: AdmittedApp,
+    digest: &str,
+) -> io::Result<SigningInfo> {
+    let signing = admitted_with_digest(apk, app, digest)?;
     Ok(SigningInfo {
         scheme: signing.scheme,
         certificate: signing.certificate.to_vec(),
@@ -54,12 +67,48 @@ pub(crate) fn platform_signing_info(apk: &[u8]) -> io::Result<SigningInfo> {
     })
 }
 
-/// The same, of an APK that was verified now.
-pub(crate) fn verified_signing_info(
+/// Public certificate metadata of an APK that was verified now, reusing a
+/// SHA-256 hex digest computed over the exact same immutable `apk` slice.
+pub(crate) fn verified_signing_info_with_digest(
     apk: &[u8],
     verified: &VerifiedSignature,
+    digest: &str,
 ) -> io::Result<SigningInfo> {
-    let signing = authenticated(apk, verified)?;
+    let signing = authenticated_with_digest(apk, verified, digest)?;
+    Ok(SigningInfo {
+        scheme: signing.scheme,
+        certificate: signing.certificate.to_vec(),
+    })
+}
+
+/// Like [`verified_signing_info_with_digest`], reading only the APK Signing
+/// Block from `file` (bounded to 1 MiB) instead of materializing the whole APK.
+#[cfg(feature = "keystore")]
+pub(crate) fn verified_signing_info_from_file(
+    file: &std::fs::File,
+    verified: &VerifiedSignature,
+    digest: &str,
+) -> io::Result<SigningInfo> {
+    let len = file.metadata()?.len();
+    if len > MAX_APK_SIZE || digest != verified.sha256 {
+        return Err(PermissionDenied.into());
+    }
+    let [signer] = verified.signers.as_slice() else {
+        return Err(Unsupported.into());
+    };
+    if !verified.lineage.is_empty() {
+        return Err(Unsupported.into());
+    }
+    let scheme = match verified.scheme {
+        Scheme::V2 => 2,
+        Scheme::V3 => 3,
+        Scheme::V31 => return Err(Unsupported.into()),
+    };
+    let tail = ZipArchive::apk_sig_block_from_file(file, 1024 * 1024)?;
+    let signing = metadata(&tail)?;
+    if signing.scheme != scheme || sha256_hex(signing.certificate) != *signer {
+        return Err(PermissionDenied.into());
+    }
     Ok(SigningInfo {
         scheme: signing.scheme,
         certificate: signing.certificate.to_vec(),
@@ -73,7 +122,15 @@ pub(super) fn authenticated<'a>(
     apk: &'a [u8],
     verified: &VerifiedSignature,
 ) -> io::Result<Signing<'a>> {
-    if apk.len() as u64 > MAX_APK_SIZE || sha256_hex(apk) != verified.sha256 {
+    authenticated_with_digest(apk, verified, &sha256_hex(apk))
+}
+
+fn authenticated_with_digest<'a>(
+    apk: &'a [u8],
+    verified: &VerifiedSignature,
+    digest: &str,
+) -> io::Result<Signing<'a>> {
+    if apk.len() as u64 > MAX_APK_SIZE || digest != verified.sha256 {
         return Err(PermissionDenied.into());
     }
     let [signer] = verified.signers.as_slice() else {

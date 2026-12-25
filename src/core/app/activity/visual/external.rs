@@ -5,17 +5,25 @@ use crate::android::package;
 use crate::core::app::admission_check;
 use std::io::ErrorKind;
 
-pub(super) fn authenticate(bytes: &[u8]) -> io::Result<AdmittedApp> {
-    let report = admission_check::preflight_bytes(bytes)
+pub(super) fn authenticate_with_digest(bytes: &[u8], digest: &str) -> io::Result<AdmittedApp> {
+    authenticate_with_inventory(bytes, digest).map(|(app, _)| app)
+}
+
+pub(super) fn authenticate_with_inventory(
+    bytes: &[u8],
+    digest: &str,
+) -> io::Result<(AdmittedApp, package::Inventory)> {
+    let report = admission_check::preflight_bytes_with_digest(bytes, digest)
         .map_err(|(_, message)| io::Error::other(message))?;
-    from_profile(bytes, report)
+    let app = from_profile(bytes, &report)?;
+    Ok((app, report.inventory))
 }
 
 pub(super) fn from_profile(
     bytes: &[u8],
-    report: admission_check::Preflight,
+    report: &admission_check::Preflight,
 ) -> io::Result<AdmittedApp> {
-    admission_check::install_profile(&report)?;
+    admission_check::install_profile(report)?;
     let (scheme, signer) = package::settings::initial::certificate_metadata(bytes)?;
     if scheme != report.signature.scheme || report.signature.signers.as_slice() != [signer.as_str()]
     {

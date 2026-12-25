@@ -157,6 +157,37 @@ pub(crate) fn unverified_manifest(file: &std::fs::File) -> std::io::Result<super
     Ok(manifest)
 }
 
+/// Reads only `AndroidManifest.xml` from `file`, rejects `auto_verify`, and
+/// returns declared `<library>` names without materializing DEX/native entries.
+#[cfg(feature = "keystore")]
+pub(crate) fn provided_libraries_from_file(
+    file: &File,
+    platform: bool,
+) -> std::io::Result<Vec<String>> {
+    let invalid = |reason: String| std::io::Error::new(std::io::ErrorKind::InvalidData, reason);
+    let xml = ZipArchive::peek(file, MANIFEST, MAX_MANIFEST_SIZE)?
+        .ok_or_else(|| invalid("AndroidManifest.xml ausente".into()))?;
+    let m = if platform {
+        manifest::parse_platform(&xml).map_err(invalid)?
+    } else {
+        manifest::parse(&xml).map_err(invalid)?
+    };
+    if m.declared.auto_verify {
+        return Err(std::io::ErrorKind::InvalidData.into());
+    }
+    m.provided_java_library_names()
+}
+
+/// Reads only `AndroidManifest.xml` from `file` and parses it as the platform
+/// package manifest, without materializing the rest of the archive.
+#[cfg(feature = "keystore")]
+pub(crate) fn platform_manifest_from_file(file: &File) -> std::io::Result<super::Manifest> {
+    let invalid = |reason: String| std::io::Error::new(std::io::ErrorKind::InvalidData, reason);
+    let xml = ZipArchive::peek(file, MANIFEST, MAX_MANIFEST_SIZE)?
+        .ok_or_else(|| invalid("AndroidManifest.xml ausente".into()))?;
+    manifest::parse_platform(&xml).map_err(invalid)
+}
+
 /// The manifest of the platform package (`framework-res.apk`), which has
 /// no code and the only name without a separator (AET-169 G7.1).
 #[cfg(feature = "keystore")]
@@ -174,17 +205,50 @@ pub(super) fn manifest_xml(bytes: &[u8]) -> Result<std::borrow::Cow<'_, [u8]>, A
     budget.read(&archive, entry, MAX_MANIFEST_SIZE)
 }
 
-/// Inventário estático dos bytes de um APK.
-pub fn inspect(bytes: &[u8]) -> Result<Inventory, ApkError> {
-    inspect_with_native(bytes, |_, _| {})
+/// Extrai apenas o `AndroidManifest.xml` (e `resources.arsc` quando houver
+/// referências de componentes) de um APK já lido em memória.
+#[cfg(all(test, feature = "keystore"))]
+pub(crate) fn manifest_from_bytes(bytes: &[u8]) -> Result<super::Manifest, ApkError> {
+    let archive = ZipArchive::parse(bytes)?;
+    let mut budget = Budget(MAX_TOTAL_EXTRACTED);
+    let manifest_entry = archive
+        .find(MANIFEST)
+        .ok_or_else(|| ApkError::new(ErrorKind::Manifest, "AndroidManifest.xml ausente"))?;
+    let manifest_bytes = budget.read(&archive, manifest_entry, MAX_MANIFEST_SIZE)?;
+    let mut manifest =
+        manifest::parse(&manifest_bytes).map_err(|e| ApkError::new(ErrorKind::Manifest, e))?;
+    if manifest.declared.has_component_references()
+        && let Some(entry) = archive.find("resources.arsc")
+    {
+        let table = budget.read(&archive, entry, MAX_ENTRY_SIZE)?;
+        manifest.declared.resolve_components(&table);
+    }
+    Ok(manifest)
 }
 
-/// Permite verificar o conteúdo ELF no mesmo passo em que ele é extraído
-/// para o inventário, respeitando o mesmo orçamento de leitura.
-pub(crate) fn inspect_with_native(
+/// Inventário estático dos bytes de um APK. Streams DEX and non-ARM64 native
+/// libraries using a fixed 64 KiB buffer without retaining their bytes.
+pub fn inspect(bytes: &[u8]) -> Result<Inventory, ApkError> {
+    inspect_internal(bytes, None, true, |_, _| {})
+}
+
+/// Like [`inspect`], invoking `inspect_native` for each `arm64-v8a` library
+/// while streaming DEX entries and non-ARM64 native libraries with a 64 KiB buffer.
+pub(crate) fn inspect_with_arm64_native_and_digest(
     bytes: &[u8],
+    precomputed_sha256: Option<&str>,
+    inspect_native: impl FnMut(&NativeLibrary, &[u8]),
+) -> Result<Inventory, ApkError> {
+    inspect_internal(bytes, precomputed_sha256, true, inspect_native)
+}
+
+fn inspect_internal(
+    bytes: &[u8],
+    precomputed_sha256: Option<&str>,
+    stream_other_abis: bool,
     mut inspect_native: impl FnMut(&NativeLibrary, &[u8]),
 ) -> Result<Inventory, ApkError> {
+    use sha2::{Digest, Sha256};
     let archive = ZipArchive::parse(bytes)?;
     let mut budget = Budget(MAX_TOTAL_EXTRACTED);
 
@@ -205,26 +269,63 @@ pub(crate) fn inspect_with_native(
     let mut native = Vec::new();
     for entry in archive.entries() {
         if dex::is_dex_entry(&entry.name) {
-            let data = budget.read(&archive, entry, MAX_ENTRY_SIZE)?;
-            let header = dex::parse(&data)
+            if entry.size > budget.0 {
+                return Err(ApkError::new(
+                    ErrorKind::Archive,
+                    format!(
+                        "limite: extrair `{}` excederia o total de {MAX_TOTAL_EXTRACTED} bytes",
+                        entry.name
+                    ),
+                ));
+            }
+            let mut stream = dex::DexStream::new();
+            archive.read_stream(entry, MAX_ENTRY_SIZE, |chunk| stream.push(chunk))?;
+            budget.0 -= entry.size;
+            let header = stream
+                .finish()
                 .map_err(|e| ApkError::new(ErrorKind::Dex, format!("`{}`: {e}", entry.name)))?;
             dex.push(DexFile {
                 name: entry.name.clone(),
                 header,
             });
         } else if let Some(abi) = native_abi(&entry.name) {
-            let data = budget.read(&archive, entry, MAX_ENTRY_SIZE)?;
-            let library = NativeLibrary {
-                abi: abi.to_owned(),
-                known_abi: KNOWN_ABIS.contains(&abi),
-                path: entry.name.clone(),
-                size: entry.size,
-                stored: entry.method == Method::Stored,
-                data_offset: entry.data_offset,
-                sha256: sha256_hex(&data),
-            };
-            inspect_native(&library, &data);
-            native.push(library);
+            if stream_other_abis && abi != "arm64-v8a" {
+                if entry.size > budget.0 {
+                    return Err(ApkError::new(
+                        ErrorKind::Archive,
+                        format!(
+                            "limite: extrair `{}` excederia o total de {MAX_TOTAL_EXTRACTED} bytes",
+                            entry.name
+                        ),
+                    ));
+                }
+                let mut hasher = Sha256::new();
+                archive.read_stream(entry, MAX_ENTRY_SIZE, |chunk| hasher.update(chunk))?;
+                budget.0 -= entry.size;
+                let digest = crate::shared::algorithms::digest::digest_hex(&hasher.finalize());
+                native.push(NativeLibrary {
+                    abi: abi.to_owned(),
+                    known_abi: KNOWN_ABIS.contains(&abi),
+                    path: entry.name.clone(),
+                    size: entry.size,
+                    stored: entry.method == Method::Stored,
+                    data_offset: entry.data_offset,
+                    sha256: digest,
+                });
+            } else {
+                let data = budget.read(&archive, entry, MAX_ENTRY_SIZE)?;
+                let library = NativeLibrary {
+                    abi: abi.to_owned(),
+                    known_abi: KNOWN_ABIS.contains(&abi),
+                    path: entry.name.clone(),
+                    size: entry.size,
+                    stored: entry.method == Method::Stored,
+                    data_offset: entry.data_offset,
+                    sha256: sha256_hex(&data),
+                };
+                inspect_native(&library, &data);
+                native.push(library);
+            }
         }
     }
     dex.sort_by_key(|d| dex_order(&d.name));
@@ -232,7 +333,10 @@ pub(crate) fn inspect_with_native(
 
     Ok(Inventory {
         size: bytes.len() as u64,
-        sha256: sha256_hex(bytes),
+        sha256: match precomputed_sha256 {
+            Some(digest) => digest.to_owned(),
+            None => sha256_hex(bytes),
+        },
         entries: archive.entries().len(),
         manifest,
         dex,

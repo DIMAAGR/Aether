@@ -49,20 +49,37 @@ fn has_container(app: AdmittedApp) -> io::Result<bool> {
     }
 }
 
-fn selection(target: &str) -> io::Result<Option<AdmittedApp>> {
+fn has_selection(target: &str) -> io::Result<bool> {
+    if named(target).is_some() {
+        return Ok(true);
+    }
+    let path = Path::new(target);
+    if !path.try_exists()? && container::has_external_by_name(target)? {
+        return Ok(true);
+    }
+    Ok(path.extension().is_some_and(|ext| ext == "aet"))
+}
+
+fn selection_with_data(
+    target: &str,
+) -> io::Result<Option<(AdmittedApp, Option<(Vec<u8>, package::Inventory)>)>> {
     if let Some(app) = named(target) {
-        return Ok(Some(app));
+        return Ok(Some((app, None)));
     }
     let path = Path::new(target);
     if !path.try_exists()? {
-        if let Some(app) = container::external_by_name(target)? {
-            return Ok(Some(app));
+        if let Some((app, bytes, inventory)) = container::external_by_name_with_data(target)? {
+            return Ok(Some((app, Some((bytes, inventory)))));
         }
     }
     if path.extension().is_some_and(|ext| ext == "aet") {
-        return container::from_path(path).map(Some);
+        return container::from_path(path).map(|app| Some((app, None)));
     }
     Ok(None)
+}
+
+fn selection(target: &str) -> io::Result<Option<AdmittedApp>> {
+    selection_with_data(target).map(|opt| opt.map(|(app, _)| app))
 }
 
 pub(in crate::core::app) const SOURCE_LIMIT: u64 = crate::android::package::MAX_APK_SIZE;
@@ -94,9 +111,10 @@ fn read_bounded(path: &Path, limit: u64) -> io::Result<Vec<u8>> {
 }
 
 fn admitted(bytes: &[u8]) -> io::Result<AdmittedApp> {
-    match AdmittedApp::from_digest(&sha256_hex(bytes)) {
+    let digest = sha256_hex(bytes);
+    match AdmittedApp::from_digest(&digest) {
         Some(app) => Ok(app),
-        None => external::authenticate(bytes),
+        None => external::authenticate_with_digest(bytes, &digest),
     }
 }
 
@@ -257,6 +275,50 @@ fn resolve_locked(
     Ok((entry, bytes))
 }
 
+/// Resolves `runtime/<stem>.apk` while avoiding a second full heap allocation
+/// when the caller already holds verified bytes matching `app.digest()`.
+fn resolve_locked_with_preverified(
+    reservation: &Reservation,
+    lease: &volume::Lease,
+    app: AdmittedApp,
+    preverified: Option<(Vec<u8>, package::Inventory)>,
+) -> io::Result<(catalog::Entry, Vec<u8>, Option<package::Inventory>)> {
+    if let Some((bytes, inventory)) = preverified {
+        pending::reject_pending(&reservation.0)?;
+        let name = format!("{}.apk", app.stem());
+        let file = private_files::open(&reservation.0, name.as_bytes(), true, false, false)?;
+        let before = file.metadata()?;
+        if !before.is_file() || before.mode() & 0o7777 != 0o600 || before.nlink() != 1 || before.len() > SOURCE_LIMIT {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        let digest =
+            crate::shared::algorithms::digest::sha256_stream_hex(&file, SOURCE_LIMIT)?;
+        private_files::same_version(&before, &file.metadata()?)?;
+        let entry = match catalog::Entry::resolve_with_digest(
+            &reservation.0,
+            &lease.root,
+            app,
+            &digest,
+            None,
+        ) {
+            Ok(entry) => entry,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                catalog::Entry::resolve_with_digest(
+                    &reservation.0,
+                    &lease.root,
+                    app,
+                    &digest,
+                    Some(&bytes),
+                )?
+            }
+            Err(e) => return Err(e),
+        };
+        return Ok((entry, bytes, Some(inventory)));
+    }
+    let (entry, bytes) = resolve_locked(reservation, lease, app)?;
+    Ok((entry, bytes, None))
+}
+
 /// Resolve an installed, approved launcher without starting Android or opening CE.
 /// No authority to launch, access user data or infer current enabled state.
 pub fn resolve_visual(target: &str) -> io::Result<String> {
@@ -292,6 +354,16 @@ fn open(
     fresh: Option<volume::SettingsTables>,
     opening: Opening,
 ) -> io::Result<bool> {
+    open_with_preverified(room, app, fresh, None, opening)
+}
+
+fn open_with_preverified(
+    room: &Room,
+    app: AdmittedApp,
+    fresh: Option<volume::SettingsTables>,
+    preverified: Option<(Vec<u8>, package::Inventory)>,
+    opening: Opening,
+) -> io::Result<bool> {
     let Opening {
         hold,
         logs,
@@ -308,7 +380,8 @@ fn open(
     } = room;
     lease.binding.checked(store)?;
     let client = dir.join(format!("{}.apk", app.stem()));
-    let (entry, bytes) = resolve_locked(reservation, lease, app)?;
+    let (entry, bytes, inventory) =
+        resolve_locked_with_preverified(reservation, lease, app, preverified)?;
     if !regime.uses_system_server() {
         let fresh = match fresh {
             Some(tables) => Some(tables),
@@ -318,7 +391,8 @@ fn open(
         };
         return regime::quickcore(
             app,
-            &bytes,
+            bytes,
+            inventory,
             logs,
             regime::Installed {
                 fresh,
@@ -713,7 +787,7 @@ fn launch_installed(target: &str, opening: Opening<'_>) -> io::Result<bool> {
     let Opening {
         hold, logs, regime, ..
     } = opening;
-    let app = selection(target)?.ok_or_else(|| {
+    let (app, preverified) = selection_with_data(target)?.ok_or_else(|| {
         io::Error::new(
             io::ErrorKind::NotFound,
             "aplicativo não instalado e nenhum APK com esse nome",
@@ -729,27 +803,34 @@ fn launch_installed(target: &str, opening: Opening<'_>) -> io::Result<bool> {
     }
     let state = installation(&dir)?;
     let rebuild = state != Installation::Installed && kept(&container::path(app)?)?;
-    if state == Installation::Absent || rebuild {
-        let bytes = container::admitted_bytes(app).map_err(|e| match e.kind() {
-            io::ErrorKind::NotFound => io::Error::new(
-                e.kind(),
-                format!(
-                    "{} não instalado. Use aether install <caminho.apk>",
-                    app.package()
+    let preverified = if state == Installation::Absent || rebuild {
+        let bytes = match preverified {
+            Some((bytes, _)) => bytes,
+            None => container::admitted_bytes(app).map_err(|e| match e.kind() {
+                io::ErrorKind::NotFound => io::Error::new(
+                    e.kind(),
+                    format!(
+                        "{} não instalado. Use aether install <caminho.apk>",
+                        app.package()
+                    ),
                 ),
-            ),
-            _ => e,
-        })?;
+                _ => e,
+            })?,
+        };
         if !prepare_installed(app, bytes, logs, regime)? {
             return Ok(false);
         }
-    } else if named(target).is_none() || has_container(app)? {
-        container::admitted_bytes(app)?;
-    }
+        None
+    } else {
+        if preverified.is_none() && (named(target).is_none() || has_container(app)?) {
+            container::verify_admitted(app)?;
+        }
+        preverified
+    };
     if let Some(container) = &shared {
         administration::opened(&container.0);
     }
-    open(&Room::open(&dir)?, app, None, opening)
+    open_with_preverified(&Room::open(&dir)?, app, None, preverified, opening)
 }
 
 /// Registry lookup only. Absence is not a rejection by the stopped installer.

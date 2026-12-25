@@ -50,15 +50,43 @@ pub(super) fn preflight_bytes(bytes: &[u8]) -> Result<Preflight, (FailureClass, 
         };
         (class, error.to_string())
     })?;
-    verified_profile(bytes, signature)
+    verified_profile_with_digest(bytes, signature, None)
+}
+
+pub(super) fn preflight_bytes_with_digest(
+    bytes: &[u8],
+    digest: &str,
+) -> Result<Preflight, (FailureClass, String)> {
+    if bytes.len() as u64 > visual::SOURCE_LIMIT {
+        return Err((
+            FailureClass::Rejected,
+            "APK acima do limite de inspeção".into(),
+        ));
+    }
+    let signature = signature::verify_bytes_with_digest(bytes, digest).map_err(|error| {
+        let class = match &error {
+            signature::SignatureError::Rejected(_) => FailureClass::Rejected,
+            signature::SignatureError::Host(_) => FailureClass::Host,
+        };
+        (class, error.to_string())
+    })?;
+    verified_profile_with_digest(bytes, signature, Some(digest))
 }
 
 pub(super) fn verified_profile(
     bytes: &[u8],
     signature: signature::VerifiedSignature,
 ) -> Result<Preflight, (FailureClass, String)> {
-    let (inventory, checks) =
-        doctor::check_bytes(bytes).map_err(|error| (FailureClass::Rejected, error.to_string()))?;
+    verified_profile_with_digest(bytes, signature, None)
+}
+
+fn verified_profile_with_digest(
+    bytes: &[u8],
+    signature: signature::VerifiedSignature,
+    precomputed_sha256: Option<&str>,
+) -> Result<Preflight, (FailureClass, String)> {
+    let (inventory, checks) = doctor::check_bytes_with_digest(bytes, precomputed_sha256)
+        .map_err(|error| (FailureClass::Rejected, error.to_string()))?;
     // Explicitly bind the two independent interpretations of the snapshot.
     if signature.sha256 != inventory.sha256 {
         return Err((

@@ -151,8 +151,8 @@ pub(super) fn receipt(dir: &File, name: &str) -> io::Result<Manifest> {
     Ok(manifest)
 }
 
-/// The active base APK, with the digest the manifest promises.
-fn base(dir: &File, manifest: &Manifest) -> io::Result<Vec<u8>> {
+/// The active base APK and its verified SHA-256 hex digest.
+fn base_with_digest(dir: &File, manifest: &Manifest) -> io::Result<(Vec<u8>, String)> {
     let mut parts = manifest.base.split('/').peekable();
     let mut place = dir.try_clone()?;
     while let Some(part) = parts.next() {
@@ -161,12 +161,18 @@ fn base(dir: &File, manifest: &Manifest) -> io::Result<Vec<u8>> {
             continue;
         }
         let (bytes, _) = files::read_object(&place, part.as_bytes(), SOURCE_LIMIT as usize)?;
-        if sha256_hex(&bytes) != manifest.sha256 {
+        let digest = sha256_hex(&bytes);
+        if digest != manifest.sha256 {
             return Err(invalid("o hash do APK não confere"));
         }
-        return Ok(bytes);
+        return Ok((bytes, digest));
     }
     Err(ErrorKind::InvalidData.into())
+}
+
+/// The active base APK, with the digest the manifest promises.
+fn base(dir: &File, manifest: &Manifest) -> io::Result<Vec<u8>> {
+    base_with_digest(dir, manifest).map(|(bytes, _)| bytes)
 }
 
 /// Where the user keeps the container of `name`: the managed folder, or
@@ -901,7 +907,7 @@ pub fn install_with_options(path: &Path, options: InstallOptions) -> io::Result<
         (None, Some(signature)) => {
             let result = admission_check::verified_profile(&bytes, signature)
                 .map_err(|(_, message)| io::Error::other(message))
-                .and_then(|report| external::from_profile(&bytes, report));
+                .and_then(|report| external::from_profile(&bytes, &report));
             match result {
                 Ok(app) => Some(app),
                 Err(e) => {
@@ -1011,19 +1017,25 @@ pub(super) fn from_path(request: &Path) -> io::Result<AdmittedApp> {
     }
     match AdmittedApp::all().find(|app| app.package() == name) {
         Some(app) => Ok(app),
-        None => external_app(&managed, name),
+        None => external_app_with_data(&managed, name).map(|(app, _, _)| app),
     }
 }
 
 /// The container of a managed installation and its APK, checked against the
 /// manifest. Neither proves that the package may execute.
 pub(super) fn stored(name: &str) -> io::Result<(File, Vec<u8>)> {
+    let (dir, bytes, _) = stored_with_digest(name)?;
+    Ok((dir, bytes))
+}
+
+/// Like [`stored`], returning the verified SHA-256 hex digest of the APK.
+pub(super) fn stored_with_digest(name: &str) -> io::Result<(File, Vec<u8>, String)> {
     if !package_name(name) || name.len() > 230 {
         return Err(ErrorKind::InvalidInput.into());
     }
     let dir = locate(&root(&home()?, false)?, name)?;
-    let bytes = base(&dir, &receipt(&dir, name)?)?;
-    Ok((dir, bytes))
+    let (bytes, digest) = base_with_digest(&dir, &receipt(&dir, name)?)?;
+    Ok((dir, bytes, digest))
 }
 
 /// The directory of an installed app.
@@ -1049,23 +1061,39 @@ pub(super) fn base_file(name: &str) -> io::Result<File> {
     files::open(&place, file.as_bytes(), true, false, false)
 }
 
-fn external_app(dir: &File, name: &str) -> io::Result<AdmittedApp> {
-    let bytes = base(dir, &receipt(dir, name)?)?;
-    let app = external::authenticate(&bytes)?;
+fn external_app_with_data(
+    dir: &File,
+    name: &str,
+) -> io::Result<(AdmittedApp, Vec<u8>, package::Inventory)> {
+    let (bytes, digest) = base_with_digest(dir, &receipt(dir, name)?)?;
+    let (app, inventory) = external::authenticate_with_inventory(&bytes, &digest)?;
     if app.package() != name {
         return Err(ErrorKind::PermissionDenied.into());
     }
-    Ok(app)
+    Ok((app, bytes, inventory))
 }
 
-pub(super) fn external_by_name(name: &str) -> io::Result<Option<AdmittedApp>> {
+pub(super) fn has_external_by_name(name: &str) -> io::Result<bool> {
+    if !package_name(name) || name.len() > 230 {
+        return Ok(false);
+    }
+    match root(&home()?, false).and_then(|parent| locate(&parent, name)) {
+        Ok(_) => Ok(true),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
+pub(super) fn external_by_name_with_data(
+    name: &str,
+) -> io::Result<Option<(AdmittedApp, Vec<u8>, package::Inventory)>> {
     if !package_name(name) || name.len() > 230 {
         return Ok(None);
     }
     let folder = root(&home()?, false).and_then(|parent| locate(&parent, name));
     match folder {
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
-        other => external_app(&other?, name).map(Some),
+        other => external_app_with_data(&other?, name).map(Some),
     }
 }
 
@@ -1079,6 +1107,66 @@ pub(super) fn checked_directory(app: AdmittedApp) -> io::Result<File> {
         ));
     }
     Ok(dir)
+}
+
+/// Opens the active base APK and verifies its SHA-256 via a single 64 KiB
+/// streaming buffer without materializing the archive in memory.
+pub(super) fn stored_file_and_digest(name: &str) -> io::Result<(File, File, String)> {
+    if !package_name(name) || name.len() > 230 {
+        return Err(ErrorKind::InvalidInput.into());
+    }
+    let dir = locate(&root(&home()?, false)?, name)?;
+    let manifest = receipt(&dir, name)?;
+    let mut parts = manifest.base.split('/').peekable();
+    let mut place = dir.try_clone()?;
+    while let Some(part) = parts.next() {
+        if parts.peek().is_some() {
+            place = files::open_directory(&place, part.as_bytes())?;
+            continue;
+        }
+        let file = files::open(&place, part.as_bytes(), true, false, false)?;
+        let before = file.metadata()?;
+        if !before.is_file() || before.mode() & 0o7777 != 0o600 || before.nlink() != 1 || before.len() > SOURCE_LIMIT {
+            return Err(ErrorKind::InvalidData.into());
+        }
+        let digest = crate::shared::algorithms::digest::sha256_stream_hex(&file, SOURCE_LIMIT)?;
+        files::same_version(&before, &file.metadata()?)?;
+        if digest != manifest.sha256 {
+            return Err(invalid("o hash do APK não confere"));
+        }
+        return Ok((dir, file, digest));
+    }
+    Err(ErrorKind::InvalidData.into())
+}
+
+/// Verifies the stored APK digest of an admitted app via streaming 64 KiB
+/// SHA-256 without allocating a `Vec<u8>`.
+pub(super) fn verify_admitted(app: AdmittedApp) -> io::Result<()> {
+    let dir = checked_directory(app)?;
+    let manifest = receipt(&dir, app.package())?;
+    if manifest.sha256 != app.digest() {
+        return Err(ErrorKind::PermissionDenied.into());
+    }
+    let mut parts = manifest.base.split('/').peekable();
+    let mut place = dir;
+    while let Some(part) = parts.next() {
+        if parts.peek().is_some() {
+            place = files::open_directory(&place, part.as_bytes())?;
+            continue;
+        }
+        let file = files::open(&place, part.as_bytes(), true, false, false)?;
+        let before = file.metadata()?;
+        if !before.is_file() || before.mode() & 0o7777 != 0o600 || before.nlink() != 1 || before.len() > SOURCE_LIMIT {
+            return Err(ErrorKind::InvalidData.into());
+        }
+        let digest = crate::shared::algorithms::digest::sha256_stream_hex(&file, SOURCE_LIMIT)?;
+        files::same_version(&before, &file.metadata()?)?;
+        if digest != manifest.sha256 {
+            return Err(invalid("o hash do APK não confere"));
+        }
+        return Ok(());
+    }
+    Err(ErrorKind::InvalidData.into())
 }
 
 pub(super) fn admitted_bytes(app: AdmittedApp) -> io::Result<Vec<u8>> {

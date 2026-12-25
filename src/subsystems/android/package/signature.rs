@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
 
 const APKSIG: &str = "71e18adf733f5e112d1f062dbe6b0c2eb439a4d7c773d083c42a703c66f56df1";
+const CACHE_ENTRY_LIMIT: usize = 16 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SignatureStatus {
@@ -176,7 +177,49 @@ pub fn diagnose_file(path: &Path) -> io::Result<SignatureStatus> {
 /// Verify the exact snapshot already read by the caller. The digest in the
 /// response must bind it to the same bytes before any identity is returned.
 pub fn verify_bytes(bytes: &[u8]) -> Result<VerifiedSignature, SignatureError> {
-    verify_snapshot(bytes, false)?
+    let digest = sha256_hex(bytes);
+    verify_bytes_with_digest(bytes, &digest)
+}
+
+/// Like [`verify_bytes`], reusing a SHA-256 hex digest that the caller just
+/// computed over the exact same immutable `bytes` slice.
+pub(crate) fn verify_bytes_with_digest(
+    bytes: &[u8],
+    digest: &str,
+) -> Result<VerifiedSignature, SignatureError> {
+    let cache = cache_dir(true);
+    verify_snapshot_cached(bytes, digest, false, cache.as_ref())?
+        .ok_or_else(|| SignatureError::Rejected("somente v1, fora do perfil v2/v3".into()))
+}
+
+/// Like [`verify_bytes_with_digest`], but avoids reading `file` into memory
+/// when a valid private `apksig-v1` cache entry matches `digest`.
+#[cfg(feature = "keystore")]
+pub(crate) fn verify_file_with_digest(
+    file: &File,
+    digest: &str,
+) -> Result<VerifiedSignature, SignatureError> {
+    use std::io::{Seek, SeekFrom};
+    if !hex_digest(digest) {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "digest inválido").into());
+    }
+    let cache = cache_dir(true);
+    if let Some(dir) = cache.as_ref()
+        && let Some(Some(hit)) = read_cached(dir, digest, false)
+    {
+        return Ok(hit);
+    }
+    let mut reader = file.try_clone()?;
+    let len = reader.metadata()?.len();
+    if len == 0 || len > MAX_APK_SIZE {
+        return Err(SignatureError::Rejected(
+            "APK fora do limite de assinatura".into(),
+        ));
+    }
+    reader.seek(SeekFrom::Start(0))?;
+    let mut bytes = Vec::with_capacity(len as usize);
+    reader.take(MAX_APK_SIZE + 1).read_to_end(&mut bytes)?;
+    verify_snapshot_cached(&bytes, digest, false, cache.as_ref())?
         .ok_or_else(|| SignatureError::Rejected("somente v1, fora do perfil v2/v3".into()))
 }
 
@@ -186,17 +229,147 @@ pub fn verify_bytes(bytes: &[u8]) -> Result<VerifiedSignature, SignatureError> {
 pub(crate) fn verify_for_storage(
     bytes: &[u8],
 ) -> Result<Option<VerifiedSignature>, SignatureError> {
-    verify_snapshot(bytes, true)
+    let digest = sha256_hex(bytes);
+    verify_for_storage_with_digest(bytes, &digest)
 }
 
-fn verify_snapshot(
+#[cfg(feature = "keystore")]
+pub(crate) fn verify_for_storage_with_digest(
     bytes: &[u8],
+    digest: &str,
+) -> Result<Option<VerifiedSignature>, SignatureError> {
+    let cache = cache_dir(true);
+    verify_snapshot_cached(bytes, digest, true, cache.as_ref())
+}
+
+#[cfg(not(test))]
+fn cache_dir(create: bool) -> Option<File> {
+    let home = std::env::var_os("HOME").map(PathBuf::from)?;
+    if !home.is_absolute() {
+        return None;
+    }
+    open_cache_dir(&home, create).ok()
+}
+
+#[cfg(test)]
+fn cache_dir(_create: bool) -> Option<File> {
+    None
+}
+
+fn open_cache_dir(home: &Path, create: bool) -> io::Result<File> {
+    use crate::platforms::private_files;
+    use std::os::unix::fs::MetadataExt;
+    let mut parent = File::options()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
+        .open(home)?;
+    // SAFETY: geteuid takes no arguments and transfers no ownership.
+    let euid = unsafe { libc::geteuid() };
+    for (name, private) in [
+        (b"Library".as_slice(), false),
+        (b"Application Support".as_slice(), false),
+        (b"Aether".as_slice(), true),
+        (b"Caches".as_slice(), true),
+        (b"apksig-v1".as_slice(), true),
+    ] {
+        let opened = match private_files::open_directory(&parent, name) {
+            Ok(dir) => dir,
+            Err(e) if create && e.kind() == io::ErrorKind::NotFound => {
+                match private_files::make_directory(&parent, name) {
+                    Ok(()) => (),
+                    Err(e) if e.kind() == io::ErrorKind::AlreadyExists => (),
+                    Err(e) => return Err(e),
+                }
+                private_files::open_directory(&parent, name)?
+            }
+            Err(e) => return Err(e),
+        };
+        let meta = opened.metadata()?;
+        if !meta.is_dir() || meta.uid() != euid || (private && meta.mode() & 0o022 != 0) {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        parent = opened;
+    }
+    let meta = parent.metadata()?;
+    if meta.mode() & 0o7777 != 0o700 {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    Ok(parent)
+}
+
+fn format_cache_entry(digest: &str, verified: Option<&VerifiedSignature>) -> String {
+    let mut text = format!("APKSIG={APKSIG}\nSHA256={digest}\n");
+    match verified {
+        None => text.push_str("KIND=storage-v1\n"),
+        Some(sig) => {
+            text.push_str("KIND=verified\n");
+            text.push_str(&format!(
+                "API=35 scheme={} SHA256={}\n",
+                sig.scheme, sig.sha256
+            ));
+            for signer in &sig.signers {
+                text.push_str(&format!("signer={signer}\n"));
+            }
+            for ancestor in &sig.lineage {
+                text.push_str(&format!("lineage={ancestor}\n"));
+            }
+        }
+    }
+    text
+}
+
+fn read_cached(dir: &File, digest: &str, storage: bool) -> Option<Option<VerifiedSignature>> {
+    if !hex_digest(digest) {
+        return None;
+    }
+    let (bytes, _) =
+        crate::platforms::private_files::read_versioned_object(dir, digest.as_bytes(), CACHE_ENTRY_LIMIT)
+            .ok()?;
+    let text = std::str::from_utf8(&bytes).ok()?;
+    let rest = text
+        .strip_prefix(&format!("APKSIG={APKSIG}\nSHA256={digest}\n"))?;
+    if let Some(body) = rest.strip_prefix("KIND=verified\n") {
+        return parse_verified(body.as_bytes(), digest).ok().map(Some);
+    }
+    if storage && rest == "KIND=storage-v1\n" {
+        return Some(None);
+    }
+    None
+}
+
+fn write_cached(dir: &File, digest: &str, verified: Option<&VerifiedSignature>) {
+    if !hex_digest(digest) {
+        return;
+    }
+    let payload = format_cache_entry(digest, verified);
+    if payload.len() <= CACHE_ENTRY_LIMIT {
+        let _ = crate::platforms::private_files::publish(
+            dir,
+            digest.as_bytes(),
+            payload.as_bytes(),
+            true,
+        );
+    }
+}
+
+fn verify_snapshot_cached(
+    bytes: &[u8],
+    digest: &str,
     storage: bool,
+    cache: Option<&File>,
 ) -> Result<Option<VerifiedSignature>, SignatureError> {
     if bytes.is_empty() || bytes.len() as u64 > MAX_APK_SIZE {
         return Err(SignatureError::Rejected(
             "APK fora do limite de assinatura".into(),
         ));
+    }
+    if !hex_digest(digest) {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "digest inválido").into());
+    }
+    if let Some(dir) = cache
+        && let Some(hit) = read_cached(dir, digest, storage)
+    {
+        return Ok(hit);
     }
     let (_scratch, mut command) = verifier()?;
     command.arg(bytes.len().to_string());
@@ -227,11 +400,17 @@ fn verify_snapshot(
         .into()),
         SignatureStatus::Verified => {
             written?;
-            let digest = sha256_hex(bytes);
             if storage && output.stdout == format!("STORAGE-V1 {digest}\n").as_bytes() {
+                if let Some(dir) = cache {
+                    write_cached(dir, digest, None);
+                }
                 return Ok(None);
             }
-            Ok(Some(parse_verified(&output.stdout, &digest)?))
+            let parsed = parse_verified(&output.stdout, digest)?;
+            if let Some(dir) = cache {
+                write_cached(dir, digest, Some(&parsed));
+            }
+            Ok(Some(parsed))
         }
     }
 }
@@ -355,5 +534,100 @@ mod tests {
             );
         }
         assert!(parse_verified(b"\xff\n", APK).is_err());
+    }
+
+    fn temp_cache_home(label: &str) -> PathBuf {
+        let mut nonce = [0; 8];
+        crate::platforms::process::entropy(&mut nonce).unwrap();
+        let path = std::env::temp_dir().join(format!(
+            "aether-apksig-cache-{label}-{:016x}",
+            u64::from_ne_bytes(nonce)
+        ));
+        fs::create_dir_all(&path).unwrap();
+        path
+    }
+
+    #[test]
+    fn signature_cache_roundtrips_and_skips_verifier() {
+        let home = temp_cache_home("hit");
+        let dir = open_cache_dir(&home, true).unwrap();
+        let sig = VerifiedSignature {
+            scheme: Scheme::V3,
+            sha256: APK.into(),
+            signers: vec![SIGNER.into()],
+            lineage: vec![OLD.into(), SIGNER.into()],
+        };
+        write_cached(&dir, APK, Some(&sig));
+        assert_eq!(
+            verify_snapshot_cached(b"apk-bytes", APK, false, Some(&dir)).unwrap(),
+            Some(sig.clone())
+        );
+        assert_eq!(
+            verify_snapshot_cached(b"apk-bytes", APK, true, Some(&dir)).unwrap(),
+            Some(sig)
+        );
+        // File cache-hit path skips reading the file altogether.
+        let empty = home.join("empty.apk");
+        fs::write(&empty, b"").unwrap();
+        let file = File::open(&empty).unwrap();
+        assert!(read_cached(&dir, APK, false).is_some());
+        assert!(verify_file_with_digest(&file, "not-a-hex-digest").is_err());
+        fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[test]
+    fn signature_cache_never_promotes_storage_v1_to_verified() {
+        let home = temp_cache_home("v1");
+        let dir = open_cache_dir(&home, true).unwrap();
+        write_cached(&dir, APK, None);
+        assert_eq!(read_cached(&dir, APK, true), Some(None));
+        assert_eq!(read_cached(&dir, APK, false), None);
+        fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[test]
+    fn signature_cache_fails_closed_on_tampering_and_loose_permissions() {
+        use std::os::unix::fs::PermissionsExt;
+        let home = temp_cache_home("tamper");
+        let dir = open_cache_dir(&home, true).unwrap();
+        let valid = format_cache_entry(
+            APK,
+            Some(&VerifiedSignature {
+                scheme: Scheme::V2,
+                sha256: APK.into(),
+                signers: vec![SIGNER.into()],
+                lineage: Vec::new(),
+            }),
+        );
+        for bad in [
+            valid.replace(APKSIG, OLD),
+            valid.replace(&format!("SHA256={APK}"), &format!("SHA256={OLD}")),
+            format!("{valid}extra=1\n"),
+            valid.replace("KIND=verified", "KIND=storage-v1"),
+            "corrupt".to_owned(),
+        ] {
+            crate::platforms::private_files::publish(&dir, APK.as_bytes(), bad.as_bytes(), true)
+                .unwrap();
+            assert_eq!(read_cached(&dir, APK, false), None, "{bad}");
+            assert_eq!(read_cached(&dir, APK, true), None, "{bad}");
+        }
+        // Loose file mode must fail closed.
+        crate::platforms::private_files::publish(&dir, APK.as_bytes(), valid.as_bytes(), true)
+            .unwrap();
+        let entry = home.join("Library/Application Support/Aether/Caches/apksig-v1").join(APK);
+        fs::set_permissions(&entry, fs::Permissions::from_mode(0o644)).unwrap();
+        assert_eq!(read_cached(&dir, APK, false), None);
+        // Symlink entry must fail closed.
+        fs::remove_file(&entry).unwrap();
+        let target = home.join("target");
+        fs::write(&target, valid.as_bytes()).unwrap();
+        fs::set_permissions(&target, fs::Permissions::from_mode(0o600)).unwrap();
+        std::os::unix::fs::symlink(&target, &entry).unwrap();
+        assert_eq!(read_cached(&dir, APK, false), None);
+        // Group-writable cache dir must be refused.
+        let cache_path = home.join("Library/Application Support/Aether/Caches/apksig-v1");
+        fs::set_permissions(&cache_path, fs::Permissions::from_mode(0o775)).unwrap();
+        assert!(open_cache_dir(&home, false).is_err());
+        fs::remove_dir_all(&home).unwrap();
     }
 }

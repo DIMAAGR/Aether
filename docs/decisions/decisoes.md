@@ -1725,3 +1725,30 @@ O ajuste por proporção ampliava o conteúdo e o teto fixo de 800 pontos deixav
 **Consequências.** Processos globais declarados no manifesto assinado funcionam com isolamento idêntico aos processos privados `:nome`, enquanto nomes não declarados (mesmo com prefixo do pacote), nomes reservados de plataforma e `sharedUserId` permanecem bloqueados e cobertos por controles negativos.
 
 **Revisão.** Rever somente se uma futura capacidade exigir `sharedUserId` ou processos compartilhados entre pacotes distintos com mesma assinatura.
+
+## ADR 111 — QGK para dados, buffers, streaming ZIP e metadados verificados
+
+**Estado: aprovada em 25/12/2026.** Origem na [AET-206](../../tasks/206-recuperacao-desempenho.md) sobre `0.22.16+155` → `0.22.18+157`.
+
+**Necessidade.** O perfilamento dinâmico com `alloc-profile` em `0.22.17+156` (`run-20261225-002332.HoMtzWeC`) mostrou que, mesmo após a eliminação de JVMs repetidas (`apksig-v1`) e da retenção em `system_profile`, a CLI ainda alocava de `73 MiB` (Counter) a **`2358,7 MiB`** (microG) por lançamento devido a:
+- Descompressão integral de DEX e bibliotecas não-ARM64 em `Vec<u8>` com dobramento (`finish_grow`) em `ZipArchive::read`.
+- Leitura, inspeção (`doctor` / `package::inspect`) e SHA-256 repetidos até `3–4×` sobre o mesmo APK (`Environment::implied`, `selection`, `verify_admitted`, `resolve_locked`, `signing_info`).
+- Releitura integral de `framework-res.apk` (`34,1 MiB`) e dos 13 APKs da imagem (`110,3 MiB`) apenas para extrair `AndroidManifest.xml` e nomes de `<library>`.
+- Crescimento exponencial em `settings_provider` (`8 MiB`, 11×).
+
+**Decisão.** Estender os princípios do QGK (Gate In, uso sob demanda, passe único autorizado, retenção mínima e falha fechada) aos dados, buffers e caches da CLI:
+- **Streaming em buffer fixo de 64 KiB** (`Crc32`/`Adler32` incrementais, `sha256_stream_hex`, `ZipArchive::read_stream`, `DexStream`) para verificações de hash, CRC, Adler-32, DEX e bibliotecas nativas que não são mapeadas (`abi != "arm64-v8a"`).
+- **Leitura parcial delimitada** (`ZipArchive::peek` e `ZipArchive::apk_sig_block_from_file`, limite 1 MiB) para `AndroidManifest.xml`, `resources.arsc` e `APK Sig Block 42`.
+- **Pré-alocação exata** em `ZipArchive::read`, `platform_apk` e `settings_provider`, eliminando dobramentos em `Malloc Large`.
+- **Passe único com propagação verificada** (`has_selection` sem leitura em `Environment::implied`, `selection_with_data` → `resolve_locked_with_preverified` com verificação em streaming de `runtime/<stem>.apk`, reuso do `Inventory` e `signing_info_with_digest`).
+- **Caches estritamente vinculados à identidade**: `apksig-v1` privado (`0700/0600`, `O_NOFOLLOW`, chave `APKSIG` + SHA-256 + `KIND=verified|storage-v1`, fora do sandbox do app, nunca promove `storage-v1`); `OnceLock` de processo apenas para metadados compactos (`platform_manifest`, nomes de bibliotecas `< 1 KiB`), descartando bytes brutos imediatamente.
+
+| Alternativa | Motivo |
+| --- | --- |
+| Cachear APKs brutos ou `Inventory` inteiro em disco sem verificação | Aumenta retenção física e superfície de adulteração; não elimina o custo da 1ª leitura fria |
+| Desligar re-verificação de `runtime/<stem>.apk` assumindo que `container/package/base.apk` é idêntico | Quebra a fronteira de verificação sobre o arquivo efetivamente executado (pode ter sido substituído) |
+| Aceitar `2,36 GiB` de alocações transitórias por abertura | Aumenta pressão de memória, `swap` e latência de `prep` no Mac M3 de 8 GB |
+
+**Consequências.** Medições reais `0.22.17+156` → `0.22.18+157` (`run-20261225-005031.I7X5FYH9`, 7/7 apps `rc=0/0`, `drop=0/0`, `Warning`): total de alocações Rust da CLI caiu de **-54,2% a -89,9%** (`microG`: `2358,7 → 238,4 MiB`; `VLC`: `1277,5 → 229,5 MiB`; `Uptodown`: `817,5 → 308,2 MiB`; `Files`: `487,5 → 113,3 MiB`; `Notes`: `152,1 → 44,5 MiB`; `Math`: `100,4 → 41,3 MiB`; `Counter`: `73,2 → 33,6 MiB`). `T0→T8` caiu em todos os 7 apps (`microG`: `13192 → 10934 ms`, `VLC`: `6223 → 5232 ms`, `Uptodown`: `4126 → 3680 ms`, `Notes`: `3048 → 2241 ms`, `Math`: `3069 → 2303 ms`, `Counter`: `2295 → 2081 ms`). Processos residentes permanecem 8 em apps visuais (9 no microG) e seguem documentados na AET-206 para futura avaliação de Gate OUT (`check-policy`, `vold`) e redução de `angle_display`.
+
+**Revisão.** Rever se novos formatos (split APKs ou ZIP64) exigirem streaming de leitura para `lib/arm64-v8a/*.so` ou mapeamento `mmap` somente leitura com validação de página.

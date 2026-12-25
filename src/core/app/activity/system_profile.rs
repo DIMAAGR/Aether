@@ -266,10 +266,92 @@ pub(super) fn resolve_optional_libraries(
     manifest: &crate::android::package::Manifest,
     image: &[crate::android::package::settings::ImageApk],
 ) -> io::Result<Option<crate::android::package::system_config::AbsentOptionalLibraries>> {
-    use crate::android::package::system_config::Partition;
     if !manifest.has_requested_java_libraries() {
         return Ok(None);
     }
+    let mut provided = Vec::new();
+    for apk in image {
+        provided.extend(apk.provided_java_library_names()?);
+    }
+    resolve_optional_libraries_with_names(manifest, &provided).map(Some)
+}
+
+/// Resolves `<uses-library>` entries against the immutable pinned system image,
+/// verifying every image APK via streaming 64 KiB SHA-256 and peeking only
+/// `AndroidManifest.xml` (no ~120 MiB APK materialization), cached once per process.
+pub(super) fn resolve_optional_libraries_cached(
+    manifest: &crate::android::package::Manifest,
+) -> io::Result<Option<crate::android::package::system_config::AbsentOptionalLibraries>> {
+    static PROVIDED: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    if !manifest.has_requested_java_libraries() {
+        return Ok(None);
+    }
+    let provided = match PROVIDED.get() {
+        Some(names) => names,
+        None => {
+            let mut names = Vec::new();
+            visit_reviewed_manifests(|path, file| {
+                let is_platform = path == "/system/framework/framework-res.apk";
+                names.extend(crate::android::package::provided_libraries_from_file(
+                    file,
+                    is_platform,
+                )?);
+                Ok(())
+            })?;
+            PROVIDED.get_or_init(|| names)
+        }
+    };
+    resolve_optional_libraries_with_names(manifest, provided).map(Some)
+}
+
+fn visit_reviewed_manifests(
+    mut visit: impl FnMut(&str, &File) -> io::Result<()>,
+) -> io::Result<()> {
+    use std::io::{Seek, SeekFrom};
+    packages().ok_or(BAD)?;
+    let base = crate::platforms::runtime::root().join("target");
+    let store = package_cache::directory(&base.join("store/sha256"))?;
+    let system = system_image()?;
+    let product =
+        package_cache::directory(&base.join("m05-aosp-profile").join(package_cache::PRODUCT))?;
+    let mut review = |mut file: File, pin: &str, guest: &str| -> io::Result<()> {
+        let before = file.metadata()?;
+        if !before.is_file() || before.len() > MAX {
+            return Err(BAD.into());
+        }
+        verify(&file, pin)?;
+        private_files::same_version(&before, &file.metadata()?)?;
+        file.seek(SeekFrom::Start(0))?;
+        visit(guest, &file)
+    };
+    for row in package_cache::PINS.lines() {
+        let mut fields = row.split_ascii_whitespace();
+        let guest = format!("/{}", fields.next().ok_or(BAD)?);
+        review(source(&system, &guest)?, fields.next().ok_or(BAD)?, &guest)?;
+    }
+    for (guest, pin) in GRANTS {
+        if guest.ends_with(".apk") {
+            review(source(&product, guest)?, pin, guest)?;
+        }
+    }
+    for (guest, pin) in STORE {
+        if guest.ends_with(".apk") {
+            review(
+                source(&store, &format!("/{}/{pin}", &pin[..2]))?,
+                pin,
+                guest,
+            )?;
+        }
+    }
+    role_apex::visit_apks(&base.join("store"), review)?;
+    Ok(())
+}
+
+fn resolve_optional_libraries_with_names(
+    manifest: &crate::android::package::Manifest,
+    provided: &[String],
+) -> io::Result<crate::android::package::system_config::AbsentOptionalLibraries> {
+    use crate::android::package::system_config::Partition;
     let base = crate::platforms::runtime::root().join("target");
     let snapshot =
         package_cache::directory(&super::essentials().join("android/property-snapshot"))?;
@@ -281,15 +363,9 @@ pub(super) fn resolve_optional_libraries(
             rules.read(&xml, Partition::Device)?;
         }
     }
-    let mut provided = Vec::new();
-    for apk in image {
-        provided.extend(apk.provided_java_library_names()?);
-    }
     let staged_libs = shared_java_libraries();
     let staged: Vec<&str> = staged_libs.iter().map(|(guest, _)| *guest).collect();
-    rules
-        .resolve_java_libraries(manifest, &provided, &staged)
-        .map(Some)
+    rules.resolve_java_libraries(manifest, provided, &staged)
 }
 
 /// What a vendor partition would declare. The window delivers the pointer as
@@ -366,10 +442,27 @@ pub(super) fn verify(file: &File, digest: &str) -> io::Result<()> {
 }
 
 /// QuickCore has no staged SystemServer tree. Authenticate the exact
-/// framework manifest bytes consumed by the permission registry.
+/// framework manifest once per process via streaming 64 KiB SHA-256 and
+/// peeking only `AndroidManifest.xml` (no 34 MiB APK heap allocation).
 pub(super) fn platform_manifest() -> io::Result<crate::android::package::Manifest> {
-    crate::android::package::platform_manifest(&platform_apk()?)
-        .map_err(|error| io::Error::new(BAD, error.message))
+    static MANIFEST: std::sync::OnceLock<crate::android::package::Manifest> =
+        std::sync::OnceLock::new();
+    if let Some(manifest) = MANIFEST.get() {
+        return Ok(manifest.clone());
+    }
+    let root = crate::platforms::runtime::root()
+        .join("target/m05-aosp-profile")
+        .join(package_cache::PRODUCT);
+    let (guest, digest) = GRANTS[0];
+    let file = source(&package_cache::directory(&root)?, guest)?;
+    let before = file.metadata()?;
+    if !before.is_file() || before.len() > MAX {
+        return Err(BAD.into());
+    }
+    verify(&file, digest)?;
+    private_files::same_version(&before, &file.metadata()?)?;
+    let manifest = crate::android::package::platform_manifest_from_file(&file)?;
+    Ok(MANIFEST.get_or_init(|| manifest).clone())
 }
 
 /// The package `android`, which an app asks about to know who signed the
@@ -407,10 +500,13 @@ fn platform_apk() -> io::Result<Vec<u8>> {
         .join("target/m05-aosp-profile")
         .join(package_cache::PRODUCT);
     let (guest, digest) = GRANTS[0];
-    let mut apk = Vec::new();
-    source(&package_cache::directory(&root)?, guest)?
-        .take(MAX + 1)
-        .read_to_end(&mut apk)?;
+    let file = source(&package_cache::directory(&root)?, guest)?;
+    let len = file.metadata()?.len();
+    if len > MAX {
+        return Err(BAD.into());
+    }
+    let mut apk = Vec::with_capacity(len as usize);
+    file.take(MAX + 1).read_to_end(&mut apk)?;
     if apk.len() as u64 > MAX || sha256_hex(&apk) != digest {
         return Err(BAD.into());
     }
@@ -441,10 +537,13 @@ pub(super) fn settings_provider(
     let (Some(Some(pin)), None) = (pins.next(), pins.next()) else {
         return Err(BAD.into());
     };
-    let mut apk = Vec::new();
-    source(&system_image()?, SETTINGS_APK)?
-        .take(MAX + 1)
-        .read_to_end(&mut apk)?;
+    let file = source(&system_image()?, SETTINGS_APK)?;
+    let len = file.metadata()?.len();
+    if len > MAX {
+        return Err(BAD.into());
+    }
+    let mut apk = Vec::with_capacity(len as usize);
+    file.take(MAX + 1).read_to_end(&mut apk)?;
     if apk.len() as u64 > MAX {
         return Err(BAD.into());
     }

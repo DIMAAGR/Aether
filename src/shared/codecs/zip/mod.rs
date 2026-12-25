@@ -117,6 +117,28 @@ pub(crate) mod tests {
         std::fs::remove_file(path).unwrap();
     }
 
+    #[test]
+    fn read_stream_matches_read_and_rejects_bad_crc_and_limits() {
+        let payload: Vec<u8> = (0..150_000u32).map(|i| (i.wrapping_mul(37) % 251) as u8).collect();
+        let zip = build(&[("stored", b"hello-stream", false), ("deflated", &payload, true)]);
+        let archive = ZipArchive::parse(&zip).unwrap();
+        let mut s_out = Vec::new();
+        archive.read_stream(archive.find("stored").unwrap(), 100, |c| s_out.extend_from_slice(c)).unwrap();
+        assert_eq!(s_out, b"hello-stream");
+        let mut d_out = Vec::new();
+        archive.read_stream(archive.find("deflated").unwrap(), 200_000, |c| d_out.extend_from_slice(c)).unwrap();
+        assert_eq!(d_out, payload);
+        assert_eq!(archive.read(archive.find("deflated").unwrap(), 200_000).unwrap().as_ref(), payload.as_slice());
+        assert!(archive.read_stream(archive.find("deflated").unwrap(), 100, |_| {}).is_err());
+        // Flip CRC bit in central directory and confirm stream fails closed.
+        let mut bad = zip.clone();
+        let eocd = bad.len() - 22;
+        let cd_off = u32_at(&bad, eocd + 16) as usize;
+        bad[cd_off + 16] ^= 1;
+        let bad_arch = ZipArchive::parse(&bad).unwrap();
+        assert!(bad_arch.read_stream(bad_arch.find("stored").unwrap(), 100, |_| {}).is_err());
+    }
+
     /// Monta um ZIP com as entradas dadas; `deflate` comprime o conteúdo.
     pub(crate) fn build(entries: &[(&str, &[u8], bool)]) -> Vec<u8> {
         let mut out = Vec::new();
@@ -283,5 +305,40 @@ pub(crate) mod tests {
         let cd = u32_at(&zip, zip.len() - 6) as usize;
         zip[cd + 10] = 12; // bzip2
         assert_eq!(kind(&zip), ZipErrorKind::Unsupported);
+    }
+
+    #[cfg(feature = "keystore")]
+    #[test]
+    fn apk_sig_block_from_file_bounds_and_rejects_invalid() {
+        let mut zip = build(&[("a.txt", b"abc", false)]);
+        let cd_offset = u32_at(&zip, zip.len() - 6) as usize;
+        let payload = b"pairdata12345678";
+        let size = (payload.len() + 24) as u64;
+        let mut block = Vec::new();
+        block.extend_from_slice(&size.to_le_bytes());
+        block.extend_from_slice(payload);
+        block.extend_from_slice(&size.to_le_bytes());
+        block.extend_from_slice(b"APK Sig Block 42");
+        let new_cd_offset = (cd_offset + block.len()) as u32;
+        let mut with_block = zip[..cd_offset].to_vec();
+        with_block.extend_from_slice(&block);
+        with_block.extend_from_slice(&zip[cd_offset..]);
+        let eocd_cd = with_block.len() - 6;
+        with_block[eocd_cd..eocd_cd + 4].copy_from_slice(&new_cd_offset.to_le_bytes());
+
+        let path = std::env::temp_dir().join(format!("aether-sigblock-{}.apk", std::process::id()));
+        std::fs::write(&path, &with_block).unwrap();
+        let file = std::fs::File::open(&path).unwrap();
+        let extracted = ZipArchive::apk_sig_block_from_file(&file, 1024).unwrap();
+        assert_eq!(extracted, block);
+        // Oversized limit rejected.
+        assert!(ZipArchive::apk_sig_block_from_file(&file, 16).is_err());
+
+        // Missing magic rejected.
+        zip.truncate(zip.len());
+        std::fs::write(&path, &zip).unwrap();
+        let plain = std::fs::File::open(&path).unwrap();
+        assert!(ZipArchive::apk_sig_block_from_file(&plain, 1024).is_err());
+        let _ = std::fs::remove_file(&path);
     }
 }

@@ -7,6 +7,33 @@ pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
     digest_hex(&Sha256::digest(bytes))
 }
 
+/// Streaming SHA-256 of a reader using a single 64 KiB buffer, enforcing `limit`.
+#[cfg(feature = "keystore")]
+pub(crate) fn sha256_stream_hex(
+    mut source: impl std::io::Read,
+    limit: u64,
+) -> std::io::Result<String> {
+    let mut hash = Sha256::new();
+    let mut count = 0u64;
+    let mut buffer = [0u8; 65536];
+    loop {
+        let remaining = limit.saturating_sub(count);
+        let size = remaining.saturating_add(1).min(buffer.len() as u64) as usize;
+        match source.read(&mut buffer[..size]) {
+            Ok(0) => return Ok(digest_hex(&hash.finalize())),
+            Ok(n) if n as u64 > remaining => {
+                return Err(std::io::ErrorKind::InvalidData.into());
+            }
+            Ok(n) => {
+                hash.update(&buffer[..n]);
+                count += n as u64;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        }
+    }
+}
+
 pub(crate) fn digest_hex(digest: &[u8]) -> String {
     digest.iter().map(|b| format!("{b:02x}")).collect()
 }

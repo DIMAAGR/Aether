@@ -148,7 +148,7 @@ fn permissions(app: &Known) -> io::Result<Permissions> {
     registry.install(app.uid, &app.manifest, None, || {
         Ok(system_profile::platform_rules(false)?.take_splits())
     })?;
-    let (directory, _) = container::stored(&app.package)?;
+    let directory = container::located(&app.package)?;
     registry.apply(app.uid, &Decisions::load(&directory, &app.package)?)?;
     Ok(registry)
 }
@@ -202,23 +202,28 @@ impl Shared {
         }
         let has_runtime = runtime(package)?.is_some();
         let read = if has_runtime {
-            let (_, bytes) = container::stored(package)?;
-            let report = admission_check::preflight_bytes(&bytes)
-                .map_err(|(_, message)| io::Error::other(message))?;
-            let [signer] = report.signature.signers.as_slice() else {
+            let (_, file, digest_hex) = container::stored_file_and_digest(package)?;
+            let signature = package::signature::verify_file_with_digest(&file, &digest_hex)
+                .map_err(io::Error::other)?;
+            let [signer] = signature.signers.as_slice() else {
                 return Err(io::ErrorKind::Unsupported.into());
             };
-            let signing = package::settings::verified_signing_info(&bytes, &report.signature)
-                .inspect_err(|e| eprintln!("neighbors: {package}: signature: {e}"))
-                .ok();
-            let digest = hex_to_32(&report.inventory.sha256)?;
-            Some((report.inventory.manifest, signer.clone(), signing, digest))
+            let manifest = package::unverified_manifest(&file).map_err(io::Error::other)?;
+            let signing = package::settings::verified_signing_info_from_file(
+                &file,
+                &signature,
+                &digest_hex,
+            )
+            .inspect_err(|e| eprintln!("neighbors: {package}: signature: {e}"))
+            .ok();
+            let digest = hex_to_32(&digest_hex)?;
+            Some((manifest, signer.clone(), signing, digest))
         } else {
-            match container::stored(package) {
+            match container::stored_with_digest(package) {
                 Err(e) if e.kind() == io::ErrorKind::NotFound => None,
                 Err(e) => return Err(e),
-                Ok((_, bytes)) => {
-                    let report = admission_check::preflight_bytes(&bytes)
+                Ok((_, bytes, digest_hex)) => {
+                    let report = admission_check::preflight_bytes_with_digest(&bytes, &digest_hex)
                         .map_err(|(_, message)| io::Error::other(message))?;
                     let launcher_only = report
                         .incompatibilities
@@ -228,11 +233,14 @@ impl Shared {
                         None
                     } else {
                         let signer = report.signature.signers[0].clone();
-                        let signing =
-                            package::settings::verified_signing_info(&bytes, &report.signature)
-                                .inspect_err(|e| eprintln!("neighbors: {package}: signature: {e}"))
-                                .ok();
-                        let digest = hex_to_32(&report.inventory.sha256)?;
+                        let signing = package::settings::verified_signing_info_with_digest(
+                            &bytes,
+                            &report.signature,
+                            &digest_hex,
+                        )
+                        .inspect_err(|e| eprintln!("neighbors: {package}: signature: {e}"))
+                        .ok();
+                        let digest = hex_to_32(&digest_hex)?;
                         Some((report.inventory.manifest, signer, signing, digest))
                     }
                 }
@@ -534,12 +542,7 @@ impl Others for Neighbors {
         let Some(other) = self.visible(&package)? else {
             return Ok(None);
         };
-        let libraries = if other.manifest.has_requested_java_libraries() {
-            let image = system_profile::installation_image()?;
-            system_profile::resolve_optional_libraries(&other.manifest, &image)?
-        } else {
-            None
-        };
+        let libraries = system_profile::resolve_optional_libraries_cached(&other.manifest)?;
         let Some(info) = app_info::offered_provider_with_libraries(
             &other.manifest,
             other.uid,
@@ -610,12 +613,7 @@ impl Others for Neighbors {
         // Every session keeps its own app as the first one of the device.
         state.app_id = i32::try_from(other.uid).map_err(|_| io::ErrorKind::InvalidData)?;
         let manifest = other.manifest.clone();
-        let libraries = if manifest.has_requested_java_libraries() {
-            let image = system_profile::installation_image()?;
-            system_profile::resolve_optional_libraries(&manifest, &image)?
-        } else {
-            None
-        };
+        let libraries = system_profile::resolve_optional_libraries_cached(&manifest)?;
         Ok(Some(Other {
             requested: permissions(&other)?.requested(other.uid),
             installed: Installed {
@@ -680,12 +678,7 @@ impl Others for Neighbors {
             }
         };
         let Some(class) = class else { return Ok(None) };
-        let libraries = if other.manifest.has_requested_java_libraries() {
-            let image = system_profile::installation_image()?;
-            system_profile::resolve_optional_libraries(&other.manifest, &image)?
-        } else {
-            None
-        };
+        let libraries = system_profile::resolve_optional_libraries_cached(&other.manifest)?;
         let Some(offer) =
             app_info::offered_with_libraries(&other.manifest, &class, libraries.as_ref())?
         else {

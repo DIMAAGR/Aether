@@ -1,6 +1,8 @@
 //! Primitivas do hospedeiro por capacidade.
 
 mod macos;
+#[cfg(feature = "alloc-profile")]
+pub use macos::alloc_profile;
 #[cfg(feature = "keystore")]
 pub(crate) use macos::key_wrapping;
 

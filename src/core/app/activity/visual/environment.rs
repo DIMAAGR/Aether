@@ -26,7 +26,7 @@ impl<'a> Environment<'a> {
     /// What `aether run <target>` means without a flag: an APK file leaves
     /// nothing behind, and an installed app keeps its data.
     pub fn implied(target: &str) -> io::Result<Self> {
-        Ok(if selection(target)?.is_some() {
+        Ok(if has_selection(target)? {
             Self::Installed
         } else {
             Self::Disposable

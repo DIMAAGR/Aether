@@ -1,6 +1,6 @@
 [package]
 name = "aether"
-version = "0.22.15+154"
+version = "0.22.18+157"
 edition = "2024"
 rust-version = "1.85"
 description = "Compatibilidade Android para desktop, começando pelo macOS com Apple Silicon"
@@ -46,6 +46,8 @@ localized-clock-diagnostics = ["runner-diagnostics"]
 coalesced-guest-memory-diagnostics = ["guest-memory-diagnostics"]
 # AET-103: opt-in unit-test benchmark; excluded from the normal test inventory.
 aet-103-benchmark = []
+# AET-206: opt-in exact Rust allocation & retention profiler (off by default).
+alloc-profile = []
 
 [lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

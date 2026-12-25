@@ -28,8 +28,15 @@ pub fn check(path: &Path) -> Result<Vec<Check>, ApkError> {
 }
 
 pub(crate) fn check_bytes(bytes: &[u8]) -> Result<(package::Inventory, Vec<Check>), ApkError> {
+    check_bytes_with_digest(bytes, None)
+}
+
+pub(crate) fn check_bytes_with_digest(
+    bytes: &[u8],
+    precomputed_sha256: Option<&str>,
+) -> Result<(package::Inventory, Vec<Check>), ApkError> {
     let mut libraries = Vec::new();
-    let inventory = package::inspect_with_native(bytes, |library, elf| {
+    let inventory = package::inspect_with_arm64_native_and_digest(bytes, precomputed_sha256, |library, elf| {
         if library.abi != "arm64-v8a" {
             return;
         }

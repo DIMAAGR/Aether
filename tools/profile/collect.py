@@ -1,0 +1,803 @@
+#!/usr/bin/env python3
+"""Permanent dynamic execution & memory profiler collector for Aether (AET-206).
+
+Captures, per app, without altering runtime semantics:
+1. Uninstrumented release `--bench` baseline (for instrumentation overhead delta).
+2. Instrumented release (`--features keystore,alloc-profile` + line-tables-only)
+   with exact Rust heap allocation/retention/survivor JSONL (`AETHER_ALLOC_PROFILE`),
+   1 ms CPU `sample` flame graphs for CLI, ART app worker, and angle_display,
+   per-process `vmmap -wide`, `footprint -f bytes`, and `heap -s` for every live
+   process in the session tree, and `--trace` Binder/QGK/SurfaceFlinger logs.
+3. Exact `atos` symbol + file:line resolution (preserving inline markers when emitted).
+4. Optional GitNexus static metadata note (strictly labeled STATIC, never dynamic).
+"""
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import threading
+import time
+from collections import defaultdict
+from pathlib import Path
+
+ROOT = Path("/Users/italomatos/developer/miscelaneous/aether")
+BASELINE_BIN = ROOT / "target/release/aether"
+PROFILE_BIN = ROOT / "target/profile-build/release/aether"
+ANDROID_HOME = "/Users/italomatos/Library/Android/sdk"
+PERSONAL_HOME = Path("/Users/italomatos")
+MICROG_SCRATCH = Path(
+    "/Users/italomatos/.gemini/antigravity/brain/6927a21a-6dfd-4877-8110-f8a300af921e/scratch/microg"
+)
+UPTODOWN_APK = (
+    PERSONAL_HOME
+    / "Library/Application Support/Aether/Applications/com.uptodown.aet/package/base.apk"
+)
+
+APP_MAP = {
+    "counter": ("dev.aether.probes.counter", "personal", 4096),
+    "math": ("org.fossify.math", "personal", 16384),
+    "notes": ("org.fossify.notes", "personal", 16384),
+    "files": ("me.zhanghai.android.files", "personal", 32768),
+    "vlc": ("org.videolan.vlc", "personal", 65536),
+    "uptodown": ("com.uptodown", "personal", 32768),
+    "microg": ("com.google.android.gms", "lab", 65536),
+}
+
+BUCKET_LABELS = [
+    "<=64B",
+    "65..256B",
+    "257B..1K",
+    "1K..4K",
+    "4K..16K",
+    "16K..64K",
+    "64K..256K",
+    "256K..1M",
+    "1M..4M",
+    "4M..16M",
+    "16M..64M",
+    ">64M",
+]
+
+
+def classify_subsystem(symbol_or_file: str) -> str:
+    s = symbol_or_file.lower()
+    if any(k in s for k in ["system_profile", "platform_apk", "platform_manifest", "installation_image"]):
+        return "system_profile"
+    if any(k in s for k in ["signature", "apksig", "verify_bytes", "verify_snapshot"]):
+        return "signature"
+    if any(k in s for k in ["neighbors", "visible_packages", "owner_of"]):
+        return "neighbors"
+    if any(k in s for k in ["package/", "zip/", "axml", "manifest", "resource_table", "inspection", "doctor", "admission_check", "miniz_oxide", "sha2"]):
+        return "package/zip"
+    if any(k in s for k in ["binder", "servicemanager", "context_transport", "parcel"]):
+        return "binder"
+    if any(k in s for k in ["angle", "egl", "gles", "metal", "surface_flinger", "surfaceflinger", "graphics_allocator", "presenter"]):
+        return "graphics/angle"
+    if any(k in s for k in ["aether-window", "android_window", "appkit"]):
+        return "window"
+    if any(k in s for k in ["app_worker", "linux-launch", "libart", "art/", "bionic"]):
+        return "ART/worker"
+    if any(k in s for k in ["direct_domain", "binder_services", "binder_grants", "binder_policy", "volume", "app_snapshot", "boot_files", "role_apex"]):
+        return "QGK/services"
+    if any(k in s for k in ["regime", "visual", "container", "external", "startup", "catalog"]):
+        return "CLI/session"
+    return "other"
+
+
+def parse_size_to_bytes(val: str) -> int:
+    m = re.match(r"^\s*([0-9.]+)\s*([BKMGT]?)(?:i?B)?\s*$", val)
+    if not m:
+        return 0
+    num = float(m.group(1))
+    unit = m.group(2)
+    mult = {"": 1, "B": 1, "K": 1024, "M": 1024**2, "G": 1024**3, "T": 1024**4}[unit]
+    return int(num * mult)
+
+
+def host_snapshot():
+    def cmd_out(cmd):
+        return subprocess.run(cmd, capture_output=True, text=True).stdout.strip()
+
+    mp = cmd_out(["memory_pressure"])
+    free_pct = next((l.strip() for l in mp.splitlines() if "free percentage" in l), "")
+    return {
+        "memory_pressure": free_pct,
+        "swap": cmd_out(["sysctl", "-n", "vm.swapusage"]),
+        "power": cmd_out(["pmset", "-g", "batt"]).replace("\n", " | "),
+        "disk": cmd_out(["df", "-h", "/System/Volumes/Data"]).splitlines()[-1],
+    }
+
+
+def parse_bench(text: str) -> dict:
+    res = {}
+    m = re.search(r"bench startup_ns=(\d+) shutdown_ns=(\d+)", text)
+    if m:
+        res["startup_ms"] = int(m.group(1)) / 1e6
+        res["shutdown_ms"] = int(m.group(2)) / 1e6
+    m = re.search(r"bench phases_ns (.+)", text)
+    if m:
+        vals = [int(x) / 1e6 for x in m.group(1).split()]
+        keys = ["prep", "svcs", "spawn", "art", "attach", "finA", "fin2act", "a2fr", "f2mt"]
+        res["phases_ms"] = dict(zip(keys, vals))
+    m = re.search(r"bench memory (.+)", text)
+    if m:
+        vals = [int(x) for x in m.group(1).split()]
+        res.update(
+            {
+                "peak_mib": vals[0] / (1024 * 1024),
+                "idle_mib": vals[1] / (1024 * 1024),
+                "shared_idle_mib": vals[2] / (1024 * 1024),
+                "peak_procs": vals[3],
+                "peak_threads": vals[4],
+                "idle_procs": vals[5],
+                "idle_threads": vals[6],
+            }
+        )
+    m = re.search(r"bench fds (\d+) (\d+) (\d+) (\d+) (\d+)", text)
+    if m:
+        res.update(
+            {
+                "fds_max": int(m.group(1)),
+                "fds_peak": int(m.group(2)),
+                "fds_idle": int(m.group(3)),
+                "samples_ok": int(m.group(4)),
+                "samples_total": int(m.group(5)),
+            }
+        )
+    m = re.search(r"pressão inicial (\S+) · energia ao fim lowpowermode=(\d+)", text)
+    if m:
+        res["pressure"] = m.group(1)
+        res["lowpowermode"] = int(m.group(2))
+    m = re.search(r"bench · quickcore · (\S+ \(build \d+\))", text)
+    if m:
+        res["build"] = m.group(1)
+    m = re.search(r"evidência (\S+)", text)
+    if m:
+        res["evidence_dir"] = m.group(1)
+    procs = []
+    for line in text.splitlines():
+        pm = re.match(
+            r"\s+(\d+)\s+([0-9.]+)\s+([0-9.]+)\s+([0-9.]+)\s+([0-9.]+)\s+(\d+)\s+/(\d+)\s+(\d+)\s+/(\d+)\s+(.+)$",
+            line,
+        )
+        if pm:
+            procs.append(
+                {
+                    "pid": int(pm.group(1)),
+                    "peak_mib": float(pm.group(2)),
+                    "at_total_peak_mib": float(pm.group(3)),
+                    "idle_mib": float(pm.group(4)),
+                    "rss_idle_mib": float(pm.group(5)),
+                    "threads_peak": int(pm.group(6)),
+                    "threads_idle": int(pm.group(7)),
+                    "fds_peak": int(pm.group(8)),
+                    "fds_idle": int(pm.group(9)),
+                    "role": pm.group(10).strip(),
+                }
+            )
+    res["procs"] = procs
+    return res
+
+
+def get_descendants(root_pid: int):
+    """Return [(pid, ppid, comm_args)] for root_pid and all descendants."""
+    out = subprocess.run(
+        ["ps", "-axo", "pid=,ppid=,command="], capture_output=True, text=True
+    ).stdout
+    children = defaultdict(list)
+    cmds = {}
+    for line in out.splitlines():
+        parts = line.strip().split(None, 2)
+        if len(parts) < 3:
+            continue
+        pid, ppid, cmd = int(parts[0]), int(parts[1]), parts[2]
+        children[ppid].append(pid)
+        cmds[pid] = cmd
+    tree = []
+    queue = [(root_pid, 0)]
+    seen = set()
+    while queue:
+        pid, ppid = queue.pop(0)
+        if pid in seen or pid not in cmds:
+            continue
+        seen.add(pid)
+        tree.append((pid, ppid, cmds[pid]))
+        for c in children.get(pid, []):
+            queue.append((c, pid))
+    return tree
+
+
+def label_process(pid: int, root_pid: int, cmd: str) -> str:
+    if pid == root_pid:
+        return "aether (CLI)"
+    if "aether-window" in cmd:
+        return "aether-window"
+    if "angle_display" in cmd:
+        return "angle_display"
+    if "check-policy" in cmd:
+        return "check-policy"
+    if "binder-service-manager" in cmd:
+        return "servicemanager"
+    if "graphics-allocator" in cmd:
+        return "graphics-allocator"
+    if "vold" in cmd:
+        return "vold"
+    if "installd" in cmd:
+        return "installd"
+    if "linux-launch dex-high-heap" in cmd:
+        return "aether (app/ART)"
+    if "background-session" in cmd:
+        return "background-session"
+    return Path(cmd.split()[0]).name
+
+
+def parse_vmmap_summary(text: str) -> dict:
+    res = {"regions": [], "footprint_bytes": 0, "footprint_peak_bytes": 0, "malloc_large_empty": {}}
+    m = re.search(r"Physical footprint:\s+([0-9.]+[BKMGT]?)", text)
+    if m:
+        res["footprint_bytes"] = parse_size_to_bytes(m.group(1))
+    m = re.search(r"Physical footprint \(peak\):\s+([0-9.]+[BKMGT]?)", text)
+    if m:
+        res["footprint_peak_bytes"] = parse_size_to_bytes(m.group(1))
+    in_table = False
+    for line in text.splitlines():
+        if line.strip().startswith("REGION TYPE") or line.strip().startswith("Region Type"):
+            in_table = True
+            continue
+        if in_table:
+            if line.strip().startswith("=====") or line.strip().startswith("MALLOC ZONE"):
+                in_table = False
+                continue
+            rm = re.match(
+                r"^([A-Za-z0-9_() .+/*,-]+?)\s+([0-9.]+[BKMGT]?)\s+([0-9.]+[BKMGT]?)\s+([0-9.]+[BKMGT]?)\s+([0-9.]+[BKMGT]?)\s+([0-9.]+[BKMGT]?)\s+([0-9.]+[BKMGT]?)\s+([0-9.]+[BKMGT]?)\s+(\d+)",
+                line,
+            )
+            if rm:
+                name = rm.group(1).strip()
+                row = {
+                    "type": name,
+                    "virtual": parse_size_to_bytes(rm.group(2)),
+                    "resident": parse_size_to_bytes(rm.group(3)),
+                    "dirty": parse_size_to_bytes(rm.group(4)),
+                    "swapped": parse_size_to_bytes(rm.group(5)),
+                    "reclaimable": parse_size_to_bytes(rm.group(6)),
+                    "count": int(rm.group(9)),
+                }
+                res["regions"].append(row)
+                if name == "Malloc Large (empty)":
+                    res["malloc_large_empty"] = row
+    return res
+
+
+def parse_footprint(text: str) -> dict:
+    res = {"raw_head": "\n".join(text.splitlines()[:45]), "categories": []}
+    for line in text.splitlines():
+        m = re.match(r"^\s*([A-Za-z0-9_() ./+-]+?)\s{2,}(\d+)\s+(\d+)\s+(\d+)\s+(\d+)", line)
+        if m:
+            res["categories"].append(
+                {
+                    "category": m.group(1).strip(),
+                    "dirty": int(m.group(2)),
+                    "clean": int(m.group(3)),
+                    "reclaimable": int(m.group(4)),
+                    "regions": int(m.group(5)),
+                }
+            )
+    return res
+
+
+def demangle_batch(names: list[str]) -> dict[str, str]:
+    unique = sorted({n for n in names if n and n.startswith("_R") or n.startswith("_Z")})
+    if not unique:
+        return {}
+    p = subprocess.run(["c++filt"], input="\n".join(unique) + "\n", capture_output=True, text=True)
+    out = p.stdout.splitlines()
+    if len(out) == len(unique):
+        return {k: v.strip() for k, v in zip(unique, out)}
+    return {}
+
+
+def parse_heap_summary(text: str) -> dict:
+    m_live = re.search(r"All zones:\s+(\d+)\s+nodes malloced\s+-\s+Sizes:\s+(.+)", text)
+    top_sizes = []
+    nodes = 0
+    if m_live:
+        nodes = int(m_live.group(1))
+        for tok in m_live.group(2).split()[:20]:
+            sm = re.match(r"([0-9.]+[A-Z]*)\[(\d+)\]", tok)
+            if sm:
+                top_sizes.append({"size": sm.group(1), "count": int(sm.group(2))})
+    m_tot = re.search(
+        r"TOTAL\s+([0-9.]+[BKMGT]?)\s+([0-9.]+[BKMGT]?)\s+([0-9.]+[BKMGT]?)\s+([0-9.]+[BKMGT]?)\s+(\d+)\s+([0-9.]+[BKMGT]?)\s+([0-9.]+[BKMGT]?)\s+(\d+%)",
+        text,
+    )
+    zone = {}
+    if m_tot:
+        zone = {
+            "virtual": parse_size_to_bytes(m_tot.group(1)),
+            "resident": parse_size_to_bytes(m_tot.group(2)),
+            "dirty": parse_size_to_bytes(m_tot.group(3)),
+            "swapped": parse_size_to_bytes(m_tot.group(4)),
+            "nodes": int(m_tot.group(5)),
+            "allocated": parse_size_to_bytes(m_tot.group(6)),
+            "frag": parse_size_to_bytes(m_tot.group(7)),
+            "frag_pct": m_tot.group(8),
+        }
+    return {"nodes": nodes, "top_sizes": top_sizes, "zone": zone}
+
+
+def parse_sample_file(path: Path) -> dict:
+    """Parse macOS `sample` Call graph into a folded-stack list and tree stats."""
+    if not path.is_file():
+        return {"total_samples": 0, "folded": [], "top_self": []}
+    lines = path.read_text(errors="replace").splitlines()
+    in_graph = False
+    folded_counts = defaultdict(int)
+    self_counts = defaultdict(int)
+    total_samples = 0
+    stack2 = []
+    entries = []
+    for line in lines:
+        if line.startswith("Call graph:"):
+            in_graph = True
+            entries = []
+            continue
+        if in_graph:
+            if line.startswith("Total number in stack") or line.startswith("Binary Images:"):
+                break
+            m = re.match(r"^(\s+[+!:|]*)\s*(\d+)\s+(.+)$", line)
+            if not m:
+                continue
+            indent = len(m.group(1))
+            count = int(m.group(2))
+            rest = m.group(3).strip()
+            lm = re.search(r"([A-Za-z0-9_./-]+\.(?:rs|c|h|cc|cpp|swift|m)):(\d+)", rest)
+            loc = f"{lm.group(1)}:{lm.group(2)}" if lm else ""
+            mm = re.search(r"\(in ([^)]+)\)", rest)
+            mod = mm.group(1) if mm else ""
+            fn = re.split(r"\s+\(in ", rest, 1)[0].strip()
+            if fn.startswith("Thread_"):
+                total_samples += count
+            entries.append((indent, count, fn, mod, loc))
+    demangled = demangle_batch([fn for _, _, fn, _, _ in entries])
+    for i, (indent, count, fn, mod, loc) in enumerate(entries):
+        if fn.startswith("Thread_"):
+            stack2 = []
+            continue
+        dfn = demangled.get(fn, fn)
+        while stack2 and stack2[-1][0] >= indent:
+            stack2.pop()
+        stack2.append((indent, count, dfn, mod, loc))
+        next_indent = entries[i + 1][0] if i + 1 < len(entries) and not entries[i + 1][2].startswith("Thread_") else -1
+        if next_indent <= indent:
+            # Leaf in sampled stack
+            path_key = ";".join(f"{f}|{lo or mo}" for _, _, f, mo, lo in stack2)
+            folded_counts[path_key] += count
+            self_counts[(dfn, mod, loc)] += count
+    top_self = sorted(
+        [
+            {
+                "fn": fn,
+                "module": mod,
+                "loc": loc,
+                "self_samples": c,
+                "subsystem": classify_subsystem(f"{fn} {mod} {loc}"),
+            }
+            for (fn, mod, loc), c in self_counts.items()
+        ],
+        key=lambda x: x["self_samples"],
+        reverse=True,
+    )[:80]
+    folded = [
+        {"stack": k, "samples": v}
+        for k, v in sorted(folded_counts.items(), key=lambda x: x[1], reverse=True)[:400]
+    ]
+    return {"total_samples": total_samples, "top_self": top_self, "folded": folded}
+
+
+def resolve_atos(exe: str, load_addr: str, addrs: list[str]) -> dict:
+    """Resolve raw return addresses with macOS `atos` (exact file:line when debuginfo exists)."""
+    if not addrs or not Path(exe).is_file():
+        return {}
+    mapping = {}
+    chunk = 200
+    for i in range(0, len(addrs), chunk):
+        batch = addrs[i : i + chunk]
+        p = subprocess.run(
+            ["atos", "-o", exe, "-l", load_addr] + batch,
+            capture_output=True,
+            text=True,
+        )
+        out = p.stdout.splitlines()
+        if len(out) == len(batch):
+            for addr, sym in zip(batch, out):
+                mapping[addr] = sym.strip()
+    return mapping
+
+
+def parse_alloc_jsonl(path: Path, t0_bench_phase_ns: int = 0) -> dict:
+    if not path.is_file():
+        return {}
+    meta = {}
+    stacks = {}
+    events_alloc = {}
+    stack_stats = defaultdict(
+        lambda: {"alloc_bytes": 0, "alloc_count": 0, "free_bytes": 0, "free_count": 0, "live_bytes": 0, "live_count": 0, "peak_bytes": 0}
+    )
+    samples = []
+    survivors_raw = []
+    exit_info = {}
+    all_addrs = set()
+    with path.open() as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                ev = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            kind = ev.get("ev")
+            if kind == "meta":
+                meta = ev
+            elif kind == "stack":
+                frames = ev.get("frames", [])
+                stacks[ev["id"]] = frames
+                all_addrs.update(frames)
+            elif kind == "alloc":
+                sid = ev["sid"]
+                sz = ev["sz"]
+                events_alloc[ev["id"]] = (sid, sz, ev["t_ns"])
+                st = stack_stats[sid]
+                st["alloc_bytes"] += sz
+                st["alloc_count"] += 1
+                st["live_bytes"] += sz
+                st["live_count"] += 1
+                if st["live_bytes"] > st["peak_bytes"]:
+                    st["peak_bytes"] = st["live_bytes"]
+            elif kind == "free":
+                sid = ev["sid"]
+                sz = ev["sz"]
+                st = stack_stats[sid]
+                st["free_bytes"] += sz
+                st["free_count"] += 1
+                st["live_bytes"] = max(0, st["live_bytes"] - sz)
+                st["live_count"] = max(0, st["live_count"] - 1)
+            elif kind == "sample":
+                samples.append(
+                    {
+                        "t_ms": (ev["t_ns"] - meta.get("t0_ns", ev["t_ns"])) / 1e6,
+                        "live": ev["live"],
+                        "peak": ev["peak"],
+                        "alloc": ev["alloc"],
+                        "free": ev["free"],
+                        "count": ev["count"],
+                    }
+                )
+            elif kind == "survivor":
+                survivors_raw.append(ev)
+            elif kind == "exit":
+                exit_info = ev
+
+    resolved = resolve_atos(meta.get("exe", ""), meta.get("load_addr", "0x0"), sorted(all_addrs))
+    raw_fns = [v.split(" (in ", 1)[0].strip() for v in resolved.values()]
+    demangled = demangle_batch(raw_fns)
+    resolved_stacks = {}
+    for sid, frames in stacks.items():
+        syms = []
+        for a in frames:
+            raw = resolved.get(a, a)
+            lm = re.search(r"\(([^():]+):(\d+)\)", raw)
+            loc = f"{lm.group(1)}:{lm.group(2)}" if lm else ""
+            raw_fn = raw.split(" (in ", 1)[0].strip()
+            fn = demangled.get(raw_fn, raw_fn)
+            syms.append({"addr": a, "fn": fn, "loc": loc, "raw": f"{fn} {loc}"})
+        resolved_stacks[sid] = syms
+
+    # Compute survivors at T8 (if startup_ms known via caller) and at exit.
+    survivors_by_stack = defaultdict(lambda: {"bytes": 0, "count": 0, "min_t_ms": 1e9, "max_t_ms": 0.0})
+    t0 = meta.get("t0_ns", 0)
+    for sv in survivors_raw:
+        sid = sv["sid"]
+        item = survivors_by_stack[sid]
+        item["bytes"] += sv["sz"]
+        item["count"] += 1
+        t_ms = (sv["t_ns"] - t0) / 1e6
+        item["min_t_ms"] = min(item["min_t_ms"], t_ms)
+        item["max_t_ms"] = max(item["max_t_ms"], t_ms)
+
+    top_alloc_stacks = []
+    for sid, st in sorted(stack_stats.items(), key=lambda kv: kv[1]["alloc_bytes"], reverse=True)[:120]:
+        frames = resolved_stacks.get(sid, [])
+        # Pick deepest aether frame (excluding allocator/panic/std plumbing) for subsystem classification
+        aether_frames = [
+            fr for fr in frames
+            if "aether::" in fr["fn"] and "alloc_profile" not in fr["fn"]
+        ]
+        first_aether = aether_frames[0] if aether_frames else (frames[0] if frames else {"fn": "?", "loc": "", "raw": ""})
+        top_alloc_stacks.append(
+            {
+                "sid": sid,
+                "subsystem": classify_subsystem(" ".join(fr["raw"] for fr in aether_frames[:4])),
+                "top_fn": first_aether["fn"],
+                "top_loc": first_aether["loc"],
+                "frames": frames[:16],
+                "alloc_bytes": st["alloc_bytes"],
+                "alloc_count": st["alloc_count"],
+                "free_bytes": st["free_bytes"],
+                "free_count": st["free_count"],
+                "live_bytes_end": st["live_bytes"],
+                "live_count_end": st["live_count"],
+                "peak_bytes": st["peak_bytes"],
+                "survivor_bytes": survivors_by_stack[sid]["bytes"],
+                "survivor_count": survivors_by_stack[sid]["count"],
+            }
+        )
+
+    buckets = []
+    for i, b in enumerate(exit_info.get("buckets", [])):
+        buckets.append({"label": BUCKET_LABELS[i] if i < len(BUCKET_LABELS) else f"b{i}", **b})
+
+    # Downsample time series cleanly to <=250 points keeping local peaks.
+    if len(samples) > 250:
+        step = max(1, len(samples) // 250)
+        compact = []
+        for i in range(0, len(samples), step):
+            chunk = samples[i : i + step]
+            peak_pt = max(chunk, key=lambda x: x["live"])
+            compact.append(peak_pt)
+        if compact[-1] != samples[-1]:
+            compact.append(samples[-1])
+        samples = compact
+
+    return {
+        "meta": meta,
+        "exit": exit_info,
+        "buckets": buckets,
+        "samples": samples,
+        "top_alloc_stacks": top_alloc_stacks,
+        "survivor_total_bytes": sum(sv["sz"] for sv in survivors_raw),
+        "survivor_total_count": len(survivors_raw),
+    }
+
+
+def parse_binder_and_qgk(ev_dir: Path | None, combined_stderr: str) -> dict:
+    events = []
+    if ev_dir and ev_dir.is_dir():
+        auth = ev_dir / "authority.stderr"
+        if auth.is_file():
+            for line in auth.read_text(errors="replace").splitlines():
+                m = re.match(
+                    r"(binder-(?:offer|first|interest))\s+us=(\d+)\s+pid=(\d+)(?:\s+role=(\S+))?\s+name=(\S+)(?:\s+code=(\d+))?(?:\s+since_offer_us=(\d+))?",
+                    line,
+                )
+                if m:
+                    events.append(
+                        {
+                            "kind": m.group(1),
+                            "t_ms": int(m.group(2)) / 1000.0,
+                            "pid": int(m.group(3)),
+                            "role": m.group(4) or "",
+                            "name": m.group(5),
+                            "code": int(m.group(6)) if m.group(6) else None,
+                            "since_offer_ms": int(m.group(7)) / 1000.0 if m.group(7) else None,
+                        }
+                    )
+        act = ev_dir / "activation.jsonl"
+        if act.is_file():
+            for line in act.read_text(errors="replace").splitlines():
+                if line.strip():
+                    events.append({"kind": "activation", "raw": line.strip()})
+        reg = ev_dir / "regime.json"
+        regime = json.loads(reg.read_text()) if reg.is_file() else {}
+    else:
+        regime = {}
+    sf_events = []
+    for line in combined_stderr.splitlines():
+        if line.startswith("surfaceflinger:") or line.startswith("angle") or line.startswith("power:") or line.startswith("audio:"):
+            sf_events.append(line[:200])
+    return {"regime": regime, "binder_events": events[:250], "service_log_tail": sf_events[:100]}
+
+
+def profile_app(app_key: str, out_dir: Path, lab_home: Path | None) -> dict:
+    pkg, home_kind, bt_min = APP_MAP[app_key]
+    home = lab_home if home_kind == "lab" else PERSONAL_HOME
+    env = os.environ.copy()
+    env["HOME"] = str(home)
+    env["ANDROID_HOME"] = ANDROID_HOME
+
+    print(f"\n=== [{app_key}] 1/2 Uninstrumented baseline ({BASELINE_BIN.name}) ===", flush=True)
+    p_base = subprocess.run(
+        [str(BASELINE_BIN), "run", pkg, "--bench", "--regime", "quickcore"],
+        cwd=ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    base_bench = parse_bench(p_base.stdout + "\n" + p_base.stderr)
+    base_bench["rc"] = p_base.returncode
+    print(
+        f"  baseline: rc={p_base.returncode} T0->T8={base_bench.get('startup_ms', -1):.1f} ms "
+        f"peak={base_bench.get('peak_mib', -1):.1f} idle={base_bench.get('idle_mib', -1):.1f} "
+        f"procs={base_bench.get('idle_procs', -1)}",
+        flush=True,
+    )
+    if p_base.returncode != 0:
+        print(f"  baseline stderr: {(p_base.stderr or p_base.stdout).strip()[-400:]}", flush=True)
+    time.sleep(1.0)
+
+    # 2. Instrumented run with alloc-profile + sample + vmmap + footprint + heap
+    print(f"=== [{app_key}] 2/2 Instrumented profile (bt_min={bt_min}) ===", flush=True)
+    alloc_path = out_dir / f"{app_key}-cli-alloc.jsonl"
+    cli_sample = out_dir / f"{app_key}-cli.sample"
+    art_sample = out_dir / f"{app_key}-art.sample"
+    angle_sample = out_dir / f"{app_key}-angle.sample"
+    env_prof = env.copy()
+    env_prof["AETHER_ALLOC_PROFILE"] = str(alloc_path)
+    env_prof["AETHER_ALLOC_BT_MIN"] = str(bt_min)
+
+    proc = subprocess.Popen(
+        [str(PROFILE_BIN), "run", pkg, "--bench", "--regime", "quickcore", "-l"],
+        cwd=ROOT,
+        env=env_prof,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    cli_pid = proc.pid
+    snapshots = {}
+    sample_threads = []
+
+    def run_sample(pid: int, dur: int, dest: Path):
+        r = subprocess.run(
+            ["sample", str(pid), str(dur), "1", "-file", str(dest)],
+            capture_output=True,
+            text=True,
+        )
+        if not dest.is_file():
+            print(f"  [sample pid={pid} -> {dest.name}] rc={r.returncode} err={r.stderr.strip()[:200]}", flush=True)
+
+    # Sample CLI during startup (first 4–8 seconds depending on app).
+    cli_dur = 4 if app_key in ("counter", "math", "notes") else 8
+    t_cli = threading.Thread(target=run_sample, args=(cli_pid, cli_dur, cli_sample))
+    t_cli.start()
+    sample_threads.append(t_cli)
+
+    # Wait until the app worker and angle_display are alive and settled in idle.
+    wait_s = (
+        4.5
+        if app_key in ("counter", "math", "notes")
+        else (6.5 if app_key in ("files", "uptodown") else (10.5 if app_key == "vlc" else 15.0))
+    )
+    time.sleep(wait_s)
+    if proc.poll() is None:
+        from concurrent.futures import ThreadPoolExecutor
+        tree = get_descendants(cli_pid)
+        # Kick off ART and angle_display CPU sampling BEFORE running vmmap/footprint/heap across 8 PIDs.
+        for pid, ppid, cmd in tree:
+            role = label_process(pid, cli_pid, cmd)
+            if role == "aether (app/ART)" and not art_sample.exists():
+                t = threading.Thread(target=run_sample, args=(pid, 2, art_sample))
+                t.start()
+                sample_threads.append(t)
+            elif role == "angle_display" and not angle_sample.exists():
+                t = threading.Thread(target=run_sample, args=(pid, 2, angle_sample))
+                t.start()
+                sample_threads.append(t)
+
+        def snap_one(item):
+            pid, ppid, cmd = item
+            role = label_process(pid, cli_pid, cmd)
+            vm_txt = subprocess.run(["vmmap", "-wide", "-summary", str(pid)], capture_output=True, text=True).stdout
+            fp_txt = subprocess.run(["footprint", "-f", "bytes", str(pid)], capture_output=True, text=True).stdout
+            hp_txt = subprocess.run(["heap", "-s", str(pid)], capture_output=True, text=True).stdout
+            (out_dir / f"{app_key}-{pid}-{re.sub(r'[^a-zA-Z0-9]+', '_', role)}.vmmap.txt").write_text(vm_txt)
+            return str(pid), {
+                "pid": pid,
+                "ppid": ppid,
+                "role": role,
+                "cmd": cmd[:180],
+                "vmmap": parse_vmmap_summary(vm_txt),
+                "footprint": parse_footprint(fp_txt),
+                "heap": parse_heap_summary(hp_txt),
+            }
+
+        with ThreadPoolExecutor(max_workers=4) as ex:
+            for k, v in ex.map(snap_one, tree):
+                snapshots[k] = v
+
+    stdout_txt, stderr_txt = proc.communicate(timeout=180)
+    for t in sample_threads:
+        t.join(timeout=15)
+
+    combined = stdout_txt + "\n" + stderr_txt
+    prof_bench = parse_bench(combined)
+    prof_bench["rc"] = proc.returncode
+    ev_dir = Path(prof_bench["evidence_dir"]) if prof_bench.get("evidence_dir") else None
+    binder_qgk = parse_binder_and_qgk(ev_dir, combined)
+
+    print(
+        f"  instrumented: rc={proc.returncode} T0->T8={prof_bench.get('startup_ms', -1):.1f} ms "
+        f"peak={prof_bench.get('peak_mib', -1):.1f} idle={prof_bench.get('idle_mib', -1):.1f} "
+        f"snaps={len(snapshots)}",
+        flush=True,
+    )
+    if proc.returncode != 0:
+        print(f"  instrumented stderr: {(stderr_txt or stdout_txt).strip()[-400:]}", flush=True)
+
+    alloc_data = parse_alloc_jsonl(alloc_path)
+    # Remove huge raw jsonl only? No, keep it in out_dir as raw evidence!
+    return {
+        "app": app_key,
+        "pkg": pkg,
+        "home_kind": home_kind,
+        "bt_min": bt_min,
+        "baseline": base_bench,
+        "instrumented": prof_bench,
+        "overhead_ms": (
+            prof_bench.get("startup_ms", 0) - base_bench.get("startup_ms", 0)
+            if "startup_ms" in prof_bench and "startup_ms" in base_bench
+            else None
+        ),
+        "alloc": alloc_data,
+        "snapshots": list(snapshots.values()),
+        "cpu_cli": parse_sample_file(cli_sample),
+        "cpu_art": parse_sample_file(art_sample),
+        "cpu_angle": parse_sample_file(angle_sample),
+        "binder_qgk": binder_qgk,
+    }
+
+
+def setup_lab(lab_home: Path):
+    if lab_home.exists():
+        shutil.rmtree(lab_home)
+    lab_home.mkdir(parents=True, exist_ok=True)
+    env = os.environ.copy()
+    env["HOME"] = str(lab_home)
+    env["ANDROID_HOME"] = ANDROID_HOME
+    gms = MICROG_SCRATCH / "com.google.android.gms-252432038.apk"
+    vending = MICROG_SCRATCH / "com.android.vending-85222538.apk"
+    for apk in [gms, vending, UPTODOWN_APK]:
+        if apk.is_file():
+            r = subprocess.run([str(BASELINE_BIN), "install", "--yes", str(apk)], cwd=ROOT, env=env, capture_output=True, text=True)
+            print(f"lab install {apk.name}: rc={r.returncode}", flush=True)
+    for perm in ["android.permission.MANAGE_EXTERNAL_STORAGE", "android.permission.WRITE_EXTERNAL_STORAGE"]:
+        subprocess.run([str(BASELINE_BIN), "permission", "allow", "com.uptodown", perm], cwd=ROOT, env=env, capture_output=True, text=True)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--apps", default="counter,uptodown")
+    ap.add_argument("--out", default="target/profile/aet206-run")
+    args = ap.parse_args()
+
+    out_dir = ROOT / args.out
+    out_dir.mkdir(parents=True, exist_ok=True)
+    apps = [a.strip() for a in args.apps.split(",") if a.strip()]
+    lab_home = ROOT / "target/launchers.noindex/aet206-prof-lab" if "microg" in apps else None
+
+    bundle = {
+        "generated_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+        "env_before": host_snapshot(),
+        "apps": {},
+    }
+    try:
+        if lab_home is not None:
+            setup_lab(lab_home)
+        for app_key in apps:
+            bundle["apps"][app_key] = profile_app(app_key, out_dir, lab_home)
+            # Save incrementally after every app so progress is never lost.
+            (out_dir / "bundle.json").write_text(json.dumps(bundle, indent=1))
+    finally:
+        if lab_home is not None:
+            shutil.rmtree(lab_home, ignore_errors=True)
+        bundle["env_after"] = host_snapshot()
+        (out_dir / "bundle.json").write_text(json.dumps(bundle, indent=1))
+        print(f"\nSaved {out_dir / 'bundle.json'}", flush=True)
+
+
+if __name__ == "__main__":
+    main()

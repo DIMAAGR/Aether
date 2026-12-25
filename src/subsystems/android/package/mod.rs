@@ -20,7 +20,9 @@ mod inspection;
 mod inventory;
 mod resource_table;
 pub mod signature;
-pub(crate) use inspection::inspect_with_native;
+pub(crate) use inspection::inspect_with_arm64_native_and_digest;
+#[cfg(feature = "keystore")]
+pub(crate) use inspection::{platform_manifest_from_file, provided_libraries_from_file};
 pub use inspection::{
     extract_native_library, inspect, inspect_file, native_code_images, read_file,
 };

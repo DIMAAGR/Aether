@@ -141,6 +141,40 @@ impl<'a> ZipArchive<'a> {
         Ok(None)
     }
 
+    /// Reads only the APK Signing Block immediately preceding the central
+    /// directory, avoiding materializing the whole archive.
+    #[cfg(feature = "keystore")]
+    pub(crate) fn apk_sig_block_from_file(
+        file: &std::fs::File,
+        limit: u64,
+    ) -> std::io::Result<Vec<u8>> {
+        use std::{io, os::unix::fs::FileExt};
+        let invalid = |error: ZipError| io::Error::new(io::ErrorKind::InvalidData, error.message);
+        let read = |offset: u64, size: usize| -> io::Result<Vec<u8>> {
+            let mut bytes = vec![0; size];
+            file.read_exact_at(&mut bytes, offset)?;
+            Ok(bytes)
+        };
+        let length = file.metadata()?.len();
+        let tail_len = length.min((EOCD_SIZE + MAX_COMMENT) as u64);
+        let tail = read(length - tail_len, tail_len as usize)?;
+        let end = find_eocd(&tail).map_err(invalid)?;
+        let cd_offset = u64::from(u32_at(&tail, end + 16));
+        if cd_offset < 24 || cd_offset > length {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        let footer = read(cd_offset - 24, 24)?;
+        if &footer[8..] != b"APK Sig Block 42" {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        let size = u64::from_le_bytes(footer[..8].try_into().expect("eight bytes"));
+        let total = size.checked_add(8).ok_or(io::ErrorKind::InvalidData)?;
+        if size < 24 || total > cd_offset || total > limit {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        read(cd_offset - total, total as usize)
+    }
+
     /// Unclaimed interval after the last payload, before the directory.
     /// May include a data descriptor. No interpretation of container metadata.
     #[cfg(feature = "keystore")]

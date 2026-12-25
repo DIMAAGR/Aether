@@ -5,7 +5,10 @@ mod entry;
 pub(crate) mod initial;
 pub(crate) use initial::ImageApk;
 mod signing;
-pub(crate) use signing::{platform_signing_info, signing_info, verified_signing_info};
+pub(crate) use signing::{
+    platform_signing_info, signing_info_with_digest, verified_signing_info_from_file,
+    verified_signing_info_with_digest,
+};
 mod version;
 #[cfg(test)]
 pub(crate) use initial::compare_installation;
