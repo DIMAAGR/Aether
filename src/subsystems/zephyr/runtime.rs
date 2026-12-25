@@ -91,6 +91,9 @@ pub const fn software_capabilities() -> GraphicsCapabilities {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GraphicsSession {
     descriptor: GraphicsSessionDescriptor,
+    /// What the session may use without pressure. The budget in the
+    /// descriptor is always derived from it, never from another reduced one.
+    base: ResourceBudget,
     lifecycle: SessionLifecycle,
     components: ComponentTable,
 }
@@ -113,6 +116,7 @@ impl GraphicsSession {
                 capabilities,
                 budget,
             },
+            base: budget,
             lifecycle: SessionLifecycle::new(),
             components: ComponentTable::new(),
         }
@@ -141,16 +145,15 @@ impl GraphicsSession {
         self.lifecycle.activate()
     }
 
-    pub fn mark_idle(&mut self) -> Result<(), TransitionError> {
-        self.lifecycle.mark_idle()
-    }
-
-    pub fn return_dormant(&mut self) -> Result<(), TransitionError> {
-        self.lifecycle.transition_to(LifecycleState::Dormant)
-    }
-
+    /// Ends the session and every component that was started. A session ends once.
     pub fn release(&mut self) -> Result<(), TransitionError> {
-        self.lifecycle.release()
+        self.lifecycle.release()?;
+        for component in GraphicsComponent::ALL {
+            if self.component_state(component) != LifecycleState::Dormant {
+                self.transition_component(component, LifecycleState::Released)?;
+            }
+        }
+        Ok(())
     }
 
     pub fn transition_component(
@@ -162,12 +165,11 @@ impl GraphicsSession {
     }
 
     pub fn apply_pressure(&mut self, pressure: MemoryPressure) -> PressureAction {
-        self.descriptor.budget = effective_budget(DEFAULT_BUDGET, pressure);
-        self.descriptor.capabilities.shader_cache_bytes_limit =
-            match self.descriptor.backend {
-                GraphicsBackend::AngleMetal => self.descriptor.budget.shader_cache_bytes,
-                GraphicsBackend::Software => 0,
-            };
+        self.descriptor.budget = effective_budget(self.base, pressure);
+        self.descriptor.capabilities.shader_cache_bytes_limit = match self.descriptor.backend {
+            GraphicsBackend::AngleMetal => self.descriptor.budget.shader_cache_bytes,
+            GraphicsBackend::Software => 0,
+        };
         self.components.apply_pressure(pressure)
     }
 }
@@ -227,6 +229,78 @@ mod tests {
             session.apply_pressure(MemoryPressure::Critical),
             PressureAction::SuspendOptional { suspended: 0 }
         );
-        assert_eq!(session.descriptor().capabilities.shader_cache_bytes_limit, 0);
+        assert_eq!(
+            session.descriptor().capabilities.shader_cache_bytes_limit,
+            0
+        );
+    }
+
+    #[test]
+    fn pressure_is_measured_from_the_budget_of_the_session() {
+        let base = ResourceBudget {
+            session_bytes: 96 << 20,
+            max_buffer_bytes: 24 << 20,
+            max_outstanding_buffers: 40,
+            shader_cache_bytes: 6 << 20,
+        };
+        let mut session = GraphicsSession::new(
+            GraphicsBackend::AngleMetal,
+            PresenterBackend::SwiftAppKit,
+            base,
+        );
+        let mut at = |pressure| {
+            session.apply_pressure(pressure);
+            let seen = session.descriptor();
+            assert_eq!(
+                seen.capabilities.shader_cache_bytes_limit,
+                seen.budget.shader_cache_bytes
+            );
+            seen.budget
+        };
+        assert_eq!(at(MemoryPressure::Normal), base);
+        let warning = at(MemoryPressure::Warning);
+        assert_eq!(warning.max_outstanding_buffers, 20);
+        assert_eq!(warning.shader_cache_bytes, 3 << 20);
+        // The same level again is the same budget, not half of the half.
+        assert_eq!(at(MemoryPressure::Warning), warning);
+        let critical = at(MemoryPressure::Critical);
+        assert_eq!(critical.session_bytes, 48 << 20);
+        assert_eq!(critical.max_outstanding_buffers, 10);
+        assert_eq!(critical.max_buffer_bytes, base.max_buffer_bytes);
+        assert_eq!(at(MemoryPressure::Normal), base);
+    }
+
+    #[test]
+    fn a_session_ends_once_with_the_components_it_started() {
+        let mut session = GraphicsSession::new(
+            GraphicsBackend::AngleMetal,
+            PresenterBackend::SwiftAppKit,
+            DEFAULT_BUDGET,
+        );
+        assert!(session.activate().is_err());
+        session.begin_init().unwrap();
+        session
+            .transition_component(
+                GraphicsComponent::AngleProvider,
+                LifecycleState::Initializing,
+            )
+            .unwrap();
+        session.activate().unwrap();
+        session.release().unwrap();
+        assert_eq!(session.state(), LifecycleState::Released);
+        let state = |component| session.component_state(component);
+        assert_eq!(
+            state(GraphicsComponent::AngleProvider),
+            LifecycleState::Released
+        );
+        assert_eq!(
+            state(GraphicsComponent::VideoDecoder),
+            LifecycleState::Dormant
+        );
+        let error = std::io::Error::from(session.release().unwrap_err());
+        assert_eq!(
+            error.to_string(),
+            "graphics lifecycle: Released to Released"
+        );
     }
 }

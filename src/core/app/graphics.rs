@@ -7,7 +7,7 @@ use crate::core::contracts::graphics::{
 };
 use crate::platforms::memory_pressure::PressureLevel;
 use crate::subsystems::zephyr::{
-    DEFAULT_BUDGET, DEFAULT_RETENTION, GraphicsSession, effective_budget, retention_cli_arg,
+    DEFAULT_BUDGET, DEFAULT_RETENTION, GraphicsSession, retention_cli_arg,
 };
 
 /// Returns the single-source-of-truth QGK retention policy passed to host workers.
@@ -46,15 +46,10 @@ pub const fn presenter_backend() -> PresenterBackend {
 
 /// Constructs a dormant Zephyr session sized for the supplied host pressure.
 #[must_use]
-pub const fn session_for_pressure(
-    backend: GraphicsBackend,
-    pressure: MemoryPressure,
-) -> GraphicsSession {
-    GraphicsSession::new(
-        backend,
-        presenter_backend(),
-        effective_budget(DEFAULT_BUDGET, pressure),
-    )
+pub fn session_for_pressure(backend: GraphicsBackend, pressure: MemoryPressure) -> GraphicsSession {
+    let mut session = GraphicsSession::new(backend, presenter_backend(), DEFAULT_BUDGET);
+    session.apply_pressure(pressure);
+    session
 }
 
 /// Constructs a dormant Zephyr session sized for the live host pressure.
@@ -81,10 +76,7 @@ mod tests {
     #[test]
     fn core_graphics_defaults_match_allocator_and_current_presenter() {
         assert_eq!(presenter_backend(), PresenterBackend::SwiftAppKit);
-        assert_eq!(
-            backend_for_angle_request(true),
-            GraphicsBackend::AngleMetal
-        );
+        assert_eq!(backend_for_angle_request(true), GraphicsBackend::AngleMetal);
         assert_eq!(backend_for_angle_request(false), GraphicsBackend::Software);
         assert_eq!(map_pressure(PressureLevel::Normal), MemoryPressure::Normal);
         assert_eq!(
@@ -116,7 +108,6 @@ mod tests {
             session.apply_pressure(MemoryPressure::Warning),
             PressureAction::TrimIdle { suspended: 1 }
         );
-        session.mark_idle().unwrap();
         session.release().unwrap();
         assert_eq!(
             session.descriptor().budget.max_buffer_bytes,

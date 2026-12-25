@@ -1,7 +1,9 @@
 //! ANGLE provider of one admitted producer. The host only peeks at its
 //! initial display request. All EGL operations remain with angle_display.
 use super::*;
+use crate::core::contracts::graphics::{GraphicsComponent, LifecycleState};
 use crate::platforms::unix_stream;
+use crate::subsystems::zephyr::GraphicsSession;
 use std::ffi::OsString;
 use std::os::fd::AsRawFd;
 use std::os::unix::{ffi::OsStringExt, fs::OpenOptionsExt};
@@ -37,17 +39,25 @@ fn programs(store: &Path) -> io::Result<OsString> {
     private_files::path_of(&directory).map(OsString::from_vec)
 }
 
-pub(super) enum AngleProc {
+enum AngleProc {
     Std(Running),
     Posix(crate::platforms::iosurface_hub::SpawnedProc),
 }
 
-impl AngleProc {
-    pub(super) fn wait_success(self, name: &str, timeout: Duration) -> io::Result<()> {
-        match self {
-            Self::Std(child) => child.wait_success(name, timeout),
-            Self::Posix(child) => child.wait_success(name, timeout),
-        }
+/// The running provider with the graphics session it serves. The session ends
+/// when the process does.
+pub(super) struct Provider {
+    process: AngleProc,
+    session: GraphicsSession,
+}
+
+impl Provider {
+    pub(super) fn wait_success(mut self, name: &str, timeout: Duration) -> io::Result<()> {
+        match self.process {
+            AngleProc::Std(child) => child.wait_success(name, timeout),
+            AngleProc::Posix(child) => child.wait_success(name, timeout),
+        }?;
+        Ok(self.session.release()?)
     }
 }
 
@@ -57,8 +67,7 @@ pub(super) fn acquire(
     store: &Path,
     trace: bool,
     iosurface_port: Option<u32>,
-) -> io::Result<Option<AngleProc>> {
-    use crate::core::contracts::graphics::{GraphicsComponent, LifecycleState};
+) -> io::Result<Option<Provider>> {
     let want_angle = requested(&socket)?;
     let mut session = crate::core::app::graphics::session_for_current_pressure(
         crate::core::app::graphics::backend_for_angle_request(want_angle),
@@ -66,15 +75,14 @@ pub(super) fn acquire(
     if !want_angle {
         return Ok(None);
     }
-    let _ = session.begin_init();
-    let _ = session.transition_component(
-        GraphicsComponent::AngleProvider,
-        LifecycleState::Initializing,
-    );
     let cache_enabled = session.descriptor().capabilities.shader_cache_bytes_limit > 0;
-    if cache_enabled {
-        let _ = session
-            .transition_component(GraphicsComponent::ShaderCache, LifecycleState::Initializing);
+    let components = [
+        Some(GraphicsComponent::AngleProvider),
+        cache_enabled.then_some(GraphicsComponent::ShaderCache),
+    ];
+    session.begin_init()?;
+    for component in components.into_iter().flatten() {
+        session.transition_component(component, LifecycleState::Initializing)?;
     }
     #[cfg(feature = "bundled-runtime")]
     let angle = runtime_root().join("host/angle").canonicalize()?;
@@ -128,49 +136,31 @@ pub(super) fn acquire(
     if trace {
         command.arg("--stats");
     }
-    let started: io::Result<AngleProc> = match iosurface_port.filter(|_| is_zephyr) {
+    let process = match iosurface_port.filter(|_| is_zephyr) {
         // Only posix_spawn carries the port of the shared pictures.
         Some(port) => {
             command.arg("--iosurface");
             let input = File::open("/dev/null")?;
             let output = log(logs, "angle-display.stdout")?;
             let errors = log(logs, "angle-display.stderr")?;
-            crate::platforms::iosurface_hub::spawn_sealed_with_port(
+            AngleProc::Posix(crate::platforms::iosurface_hub::spawn_sealed_with_port(
                 &command,
                 [&input, &output, &errors].map(|file| file.as_raw_fd()),
                 &[socket.as_raw_fd()],
                 port,
-            )
-            .map(AngleProc::Posix)
+            )?)
         }
         None => {
             command.stdin(Stdio::null());
             process::inherit_private_fd(&mut command, socket.into());
-            app_worker::start_service(command, logs, "angle-display").map(AngleProc::Std)
+            AngleProc::Std(app_worker::start_service(command, logs, "angle-display")?)
         }
     };
-    match started {
-        Ok(running) => {
-            let _ = session.activate();
-            let _ = session
-                .transition_component(GraphicsComponent::AngleProvider, LifecycleState::Active);
-            if cache_enabled {
-                let _ = session
-                    .transition_component(GraphicsComponent::ShaderCache, LifecycleState::Active);
-            }
-            Ok(Some(running))
-        }
-        Err(err) => {
-            let _ = session
-                .transition_component(GraphicsComponent::AngleProvider, LifecycleState::Dormant);
-            if cache_enabled {
-                let _ = session
-                    .transition_component(GraphicsComponent::ShaderCache, LifecycleState::Dormant);
-            }
-            let _ = session.return_dormant();
-            Err(err)
-        }
+    session.activate()?;
+    for component in components.into_iter().flatten() {
+        session.transition_component(component, LifecycleState::Active)?;
     }
+    Ok(Some(Provider { process, session }))
 }
 
 #[cfg(test)]

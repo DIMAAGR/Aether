@@ -4,6 +4,4 @@
 mod lifecycle;
 mod runtime;
 
-pub use runtime::{
-    DEFAULT_BUDGET, DEFAULT_RETENTION, GraphicsSession, effective_budget, retention_cli_arg,
-};
+pub use runtime::{DEFAULT_BUDGET, DEFAULT_RETENTION, GraphicsSession, retention_cli_arg};

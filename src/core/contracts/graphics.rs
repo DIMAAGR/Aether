@@ -173,6 +173,12 @@ pub struct TransitionError {
     pub to: LifecycleState,
 }
 
+impl From<TransitionError> for std::io::Error {
+    fn from(TransitionError { from, to }: TransitionError) -> Self {
+        Self::other(format!("graphics lifecycle: {from:?} to {to:?}"))
+    }
+}
+
 /// Verified capabilities of the active graphics path (never aspirational).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GraphicsCapabilities {
