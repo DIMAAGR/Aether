@@ -562,16 +562,18 @@ pub(super) fn settings_provider(
         return Err(BAD.into());
     };
     let file = source(&system_image()?, SETTINGS_APK)?;
-    let len = file.metadata()?.len();
-    if len > MAX {
+    let meta = file.metadata()?;
+    let len = meta.len();
+    if !meta.is_file() || len == 0 || len > MAX {
         return Err(BAD.into());
     }
-    let mut apk = Vec::with_capacity(len as usize);
-    file.take(MAX + 1).read_to_end(&mut apk)?;
-    if apk.len() as u64 > MAX {
+    let len_usize = usize::try_from(len).map_err(|_| io::Error::from(BAD))?;
+    let map = crate::platforms::memory::file::ReadOnlyMap::new(file, len_usize)?;
+    let info = app_info::settings_provider(&map, pin, timestamp)?;
+    if map.metadata()?.len() != len {
         return Err(BAD.into());
     }
-    app_info::settings_provider(&apk, pin, timestamp)
+    Ok(info)
 }
 
 pub(super) fn stage(logs: &Path, defer_packages: bool) -> io::Result<Vec<u8>> {

@@ -166,6 +166,7 @@ fn directory_boot(store: &Path, binding: volume::Binding, snapshot: &Path) -> io
     let manifest = fs::read_to_string(snapshot.join("manifest.txt"))?;
     let mounts = fs::read_to_string(snapshot.join("proc/mounts"))?;
     validate_mounts(&manifest, &mounts)?;
+    let mut buf = [0u8; 16 * 1024];
     for entry in fs::read_dir(snapshot.join("dev/__properties__"))? {
         let entry = entry?;
         if !entry.file_type()?.is_file() {
@@ -175,14 +176,37 @@ fn directory_boot(store: &Path, binding: volume::Binding, snapshot: &Path) -> io
             .read(true)
             .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
             .open(entry.path())?;
-        let mut bytes = Vec::new();
-        file.read_to_end(&mut bytes)?;
-        let key = b"ro.crypto.type\0";
-        if bytes.windows(key.len()).any(|name| name == key) {
+        if file_contains(&mut file, b"ro.crypto.type\0", &mut buf)? {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
     }
     Ok(())
+}
+
+/// Streaming substring scan using a caller-owned buffer so `directory_boot`
+/// avoids per-file growing `Vec` reallocations across `dev/__properties__`.
+fn file_contains(file: &mut impl Read, needle: &[u8], buf: &mut [u8]) -> io::Result<bool> {
+    if needle.is_empty() || needle.len() >= buf.len() {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    let keep = needle.len() - 1;
+    let mut carry = 0usize;
+    loop {
+        let n = file.read(&mut buf[carry..])?;
+        if n == 0 {
+            return Ok(false);
+        }
+        let filled = carry + n;
+        if buf[..filled].windows(needle.len()).any(|w| w == needle) {
+            return Ok(true);
+        }
+        if filled >= keep {
+            buf.copy_within(filled - keep..filled, 0);
+            carry = keep;
+        } else {
+            carry = filled;
+        }
+    }
 }
 
 fn validate_mounts(manifest: &str, mounts: &str) -> io::Result<()> {
@@ -383,5 +407,18 @@ mod tests {
         fs::set_permissions(&gate, fs::Permissions::from_mode(0o755))?;
         assert!(configure().is_err());
         fs::remove_dir_all(&store)
+    }
+
+    #[test]
+    fn file_contains_detects_key_across_chunk_boundary() -> io::Result<()> {
+        let needle = b"ro.crypto.type\0";
+        let mut data = vec![b'a'; 20];
+        data.extend_from_slice(needle);
+        data.extend_from_slice(b"tail");
+        let mut buf = [0u8; 24];
+        assert!(file_contains(&mut std::io::Cursor::new(&data), needle, &mut buf)?);
+        let clean = vec![b'x'; 80];
+        assert!(!file_contains(&mut std::io::Cursor::new(&clean), needle, &mut buf)?);
+        Ok(())
     }
 }
