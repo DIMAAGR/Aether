@@ -122,6 +122,22 @@ class Sessions(unittest.TestCase):
             self.assertEqual({p.name for p in made} - left, {made[i].name for i in range(4)})
             self.assertIn("art", left)
 
+    def test_use_and_an_open_batch_hold_the_rotation(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            made = [root / f"activity-{i:08x}{'0' * 24}" for i in range(store.LIMIT + 3)]
+            for path in made:
+                path.mkdir()
+                time.sleep(0.002)
+            batch = store.destination(root, "m06", "0123456789")
+            batch.mkdir()
+            self.assertEqual(store.prune_sessions(root), 0)
+            with (made[0] / "preview.stderr").open("w"):
+                store.close(batch)
+                self.assertEqual([p.exists() for p in made[:4]], [True, False, False, True])
+            self.assertEqual(store.prune_sessions(root), 1)
+            self.assertFalse(made[0].exists())
+
 
 class Batch(unittest.TestCase):
     def test_android_anr_is_a_failed_positive_even_with_a_normal_return(self):

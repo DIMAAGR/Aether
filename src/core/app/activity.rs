@@ -484,6 +484,7 @@ fn session(
     };
     let checkout = crate::platforms::runtime::root();
     let (logs, generation) = session_path(workspace)?;
+    let _rotation = diagnostics::Rotation(logging == LaunchLogs::Full);
     // Only the public visual launch uses the prebuilt host. The diagnostic
     // activity command retains its own instrumentation and negative cohort.
     let hosted = digest != APK && !matches!(phase, Phase::Preview(_, None));

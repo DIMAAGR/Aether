@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import subprocess
 import sys
 import time
 
@@ -190,7 +191,7 @@ def collect(root, folder):
 
 
 def old_sessions(root):
-    """Loose sessions past the newest ones, finished or not. No mark holds one back."""
+    """Loose sessions past the newest ones, finished or not. Only use holds one back."""
     entries = []
     for path in root.iterdir():
         if re.fullmatch("activity-[0-9a-f]{32}", path.name) and path.is_dir() and not path.is_symlink():
@@ -199,18 +200,37 @@ def old_sessions(root):
     return [path for _, path in sorted(entries, reverse=True)][LIMIT:]
 
 
+def in_use(path):
+    """Whether a process still has the session or one of its logs open."""
+    if last(path / "activation.jsonl").get("event") in ENDED:
+        return False
+    try:
+        found = subprocess.run(["/usr/sbin/lsof", "-t", "+d", str(path)], stdin=subprocess.DEVNULL,
+                               capture_output=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return True
+    return bool(found.stdout.strip()) or found.returncode not in (0, 1)
+
+
 def prune_sessions(root):
     if root.resolve() != root.absolute() or not shutil.rmtree.avoids_symlink_attacks:
         raise ValueError("unsafe root")
-    old = old_sessions(root)
-    for path in old:
-        try:
-            discard(path)
-        except OSError as error:
-            if error.errno != errno.ENOTEMPTY:
-                raise
-            discard(path)  # An open Finder window writes .DS_Store meanwhile.
-    return len(old)
+    (root / "suites").mkdir(mode=0o700, exist_ok=True)
+    with open(root / "suites/.retention", "a", opener=lambda path, flags:
+              os.open(path, flags | os.O_NOFOLLOW, 0o600)) as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        # A batch takes its own sessions when it ends, and applies the limit then.
+        if any(not finished(p) and not abandoned(p) for p in runs(root) if p.parent != root):
+            return 0
+        old = [path for path in old_sessions(root) if not in_use(path)]
+        for path in old:
+            try:
+                discard(path)
+            except OSError as error:
+                if error.errno != errno.ENOTEMPTY:
+                    raise
+                discard(path)  # An open Finder window writes .DS_Store meanwhile.
+        return len(old)
 
 
 def migrate(root):

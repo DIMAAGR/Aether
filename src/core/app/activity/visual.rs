@@ -923,6 +923,7 @@ fn provision_native(
         rules: system_profile::platform_rules(false)?,
     };
     let (dest, _) = session_path(root)?;
+    let _rotation = diagnostics::Rotation(logs == LaunchLogs::Full);
     let scratch = if logs == LaunchLogs::Full {
         println!("evidência de instalação {}", dest.display());
         None

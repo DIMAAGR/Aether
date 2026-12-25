@@ -55,6 +55,32 @@ impl Drop for Scratch {
     }
 }
 
+/// Applies the limit of kept sessions when one with full logs ends, in the
+/// checkout. The laboratory owns the rule, and an installed build keeps none.
+pub(super) struct Rotation(pub(super) bool);
+
+impl Drop for Rotation {
+    fn drop(&mut self) {
+        if !self.0 || cfg!(any(test, feature = "bundled-runtime")) {
+            return;
+        }
+        let tool = crate::platforms::runtime::root().join("tests/support/suite_store.py");
+        if !tool.is_file() {
+            return;
+        }
+        let result = Command::new("/usr/bin/python3")
+            .args(["-I", "-B"])
+            .arg(tool)
+            .arg("--sessions")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .status();
+        if !result.as_ref().is_ok_and(|status| status.success()) {
+            eprintln!("aether: rotação de sessões pendente: {result:?}");
+        }
+    }
+}
+
 fn category(line: &str) -> Option<&'static str> {
     if fatal(line.as_bytes()) {
         return Some("err");

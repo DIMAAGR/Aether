@@ -440,6 +440,7 @@ pub(super) fn quickcore(
     }
     let (dest, _) = super::session_path(&workspace()?)?;
     let trace = logs == LaunchLogs::Full;
+    let _rotation = super::diagnostics::Rotation(trace);
     let scratch = if trace {
         println!("evidência {}", dest.display());
         None
