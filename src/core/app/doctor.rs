@@ -36,12 +36,15 @@ pub(crate) fn check_bytes_with_digest(
     precomputed_sha256: Option<&str>,
 ) -> Result<(package::Inventory, Vec<Check>), ApkError> {
     let mut libraries = Vec::new();
-    let inventory = package::inspect_with_arm64_native_and_digest(bytes, precomputed_sha256, |library, elf| {
-        if library.abi != "arm64-v8a" {
-            return;
-        }
-        let path = &library.path;
-        let check = match elf::inspect_library_compatibility(elf) {
+    let inventory = package::inspect_with_arm64_native_compat_and_digest(
+        bytes,
+        precomputed_sha256,
+        |library, compat| {
+            if library.abi != "arm64-v8a" {
+                return;
+            }
+            let path = &library.path;
+            let check = match compat {
             Ok(elf::LibraryCompatibility::Native16k(segments)) => Check::new(
                 State::Verified,
                 "elf",

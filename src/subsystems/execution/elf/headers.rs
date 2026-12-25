@@ -143,8 +143,133 @@ pub(super) struct ProgramHeaders {
     pub phnum: u16,
 }
 
+pub(super) fn header_table_end(bytes: &[u8]) -> Option<usize> {
+    if bytes.len() < EHDR_SIZE
+        || &bytes[..4] != b"\x7fELF"
+        || bytes[4] != 2
+        || bytes[5] != 1
+        || u16_at(bytes, 52) as usize != EHDR_SIZE
+        || u16_at(bytes, 54) as usize != PHDR_SIZE
+    {
+        return None;
+    }
+    let phoff = u64_at(bytes, 32);
+    let phnum = u16_at(bytes, 56);
+    if phnum == 0 || phnum > MAX_PHDRS {
+        return None;
+    }
+    usize::try_from(phoff.checked_add(phnum as u64 * PHDR_SIZE as u64)?).ok()
+}
+
+/// Streaming detector for the NDK ShadowCallStack push/pop instruction pair
+/// inside one executable `PT_LOAD`. Carries at most 3 trailing bytes across
+/// chunk boundaries and records the exact first matching virtual address.
+pub(crate) struct ScsScanner {
+    offset: u64,
+    end: u64,
+    padding: u64,
+    vaddr: u64,
+    carry: [u8; 4],
+    carry_len: usize,
+    word_off: u64,
+    pub(crate) found: Option<u64>,
+}
+
+impl ScsScanner {
+    fn new(vaddr: u64, offset: u64, filesz: u64) -> Self {
+        let padding = (4 - vaddr % 4) % 4;
+        Self {
+            offset,
+            end: offset.saturating_add(filesz),
+            padding,
+            vaddr,
+            carry: [0; 4],
+            carry_len: 0,
+            word_off: 0,
+            found: None,
+        }
+    }
+
+    pub(crate) fn push(&mut self, stream_off: u64, chunk: &[u8]) {
+        if self.found.is_some() {
+            return;
+        }
+        let code_start = self.offset.saturating_add(self.padding);
+        let chunk_end = stream_off.saturating_add(chunk.len() as u64);
+        let lo = stream_off.max(code_start);
+        let hi = chunk_end.min(self.end);
+        if lo >= hi {
+            return;
+        }
+        let mut slice = &chunk[(lo - stream_off) as usize..(hi - stream_off) as usize];
+        if self.carry_len > 0 {
+            let need = (4 - self.carry_len).min(slice.len());
+            self.carry[self.carry_len..self.carry_len + need].copy_from_slice(&slice[..need]);
+            self.carry_len += need;
+            slice = &slice[need..];
+            if self.carry_len == 4 {
+                let opcode = u32::from_le_bytes(self.carry);
+                if matches!(opcode, 0xf800_865e | 0xf85f_8e5e) {
+                    self.found = Some(self.vaddr + self.padding + self.word_off);
+                    return;
+                }
+                self.carry_len = 0;
+                self.word_off += 4;
+            }
+        }
+        let mut chunks = slice.chunks_exact(4);
+        for word in &mut chunks {
+            let opcode = u32::from_le_bytes(word.try_into().expect("palavra de 4 bytes"));
+            if matches!(opcode, 0xf800_865e | 0xf85f_8e5e) {
+                self.found = Some(self.vaddr + self.padding + self.word_off);
+                return;
+            }
+            self.word_off += 4;
+        }
+        let rem = chunks.remainder();
+        if !rem.is_empty() {
+            self.carry[..rem.len()].copy_from_slice(rem);
+            self.carry_len = rem.len();
+        }
+    }
+}
+
+/// Builds streaming ShadowCallStack scanners for every executable `PT_LOAD`
+/// whose file range fits within `total_len`, once `prefix` holds the full
+/// program header table.
+pub(super) fn exec_scanners(prefix: &[u8], total_len: u64) -> Vec<ScsScanner> {
+    let Ok(header) = parse_header(prefix) else {
+        return Vec::new();
+    };
+    let mut scanners = Vec::new();
+    for i in 0..header.phnum as usize {
+        let at = header.phoff as usize + i * PHDR_SIZE;
+        let ph = &prefix[at..at + PHDR_SIZE];
+        let kind = u32_at(ph, 0);
+        let flags = u32_at(ph, 4);
+        if kind != PT_LOAD || flags & PF_X == 0 || flags & PF_R == 0 || flags & PF_W != 0 {
+            continue;
+        }
+        let offset = u64_at(ph, 8);
+        let vaddr = u64_at(ph, 16);
+        let filesz = u64_at(ph, 32);
+        if offset.checked_add(filesz).is_some_and(|end| end <= total_len) {
+            scanners.push(ScsScanner::new(vaddr, offset, filesz));
+        }
+    }
+    scanners
+}
+
 pub(super) fn parse(bytes: &[u8], process: bool) -> Result<ProgramHeaders, ElfError> {
-    parse_with_granularity(bytes, process, PAGE_SIZE)
+    parse_with_granularity(bytes, bytes.len() as u64, process, PAGE_SIZE, None)
+}
+
+pub(super) fn parse_with_scs(
+    prefix: &[u8],
+    total_len: u64,
+    scs_hits: &[Option<u64>],
+) -> Result<ProgramHeaders, ElfError> {
+    parse_with_granularity(prefix, total_len, false, PAGE_SIZE, Some(scs_hits))
 }
 
 /// Admissão de compatibilidade para bibliotecas ELF64 AArch64 `ET_DYN` com
@@ -156,7 +281,18 @@ pub(super) fn parse(bytes: &[u8], process: bool) -> Result<ProgramHeaders, ElfEr
 /// `PT_GNU_RELRO`.
 pub(super) fn parse_compat_4k(bytes: &[u8]) -> Result<ProgramHeaders, ElfError> {
     const PAGE_4K: u64 = 4 * KIB;
-    let headers = parse_with_granularity(bytes, false, PAGE_4K)?;
+    let headers = parse_with_granularity(bytes, bytes.len() as u64, false, PAGE_4K, None)?;
+    verify_16k_wx_separation(&headers.segments, headers.relro)?;
+    Ok(headers)
+}
+
+pub(super) fn parse_compat_4k_with_scs(
+    prefix: &[u8],
+    total_len: u64,
+    scs_hits: &[Option<u64>],
+) -> Result<ProgramHeaders, ElfError> {
+    const PAGE_4K: u64 = 4 * KIB;
+    let headers = parse_with_granularity(prefix, total_len, false, PAGE_4K, Some(scs_hits))?;
     verify_16k_wx_separation(&headers.segments, headers.relro)?;
     Ok(headers)
 }
@@ -222,8 +358,10 @@ pub(super) fn verify_16k_wx_separation(
 
 fn parse_with_granularity(
     bytes: &[u8],
+    total_len: u64,
     process: bool,
     granularity: u64,
+    scs_hits: Option<&[Option<u64>]>,
 ) -> Result<ProgramHeaders, ElfError> {
     let header = parse_header(bytes)?;
     let mut segments: Vec<LoadSegment> = Vec::new();
@@ -232,6 +370,7 @@ fn parse_with_granularity(
     let mut relro = None;
     let mut executable_stack_requested = false;
     let mut empty_tls = false;
+    let mut exec_idx = 0usize;
 
     for i in 0..header.phnum as usize {
         let at = header.phoff as usize + i * PHDR_SIZE;
@@ -258,7 +397,21 @@ fn parse_with_granularity(
                         execute: flags & PF_X != 0,
                     },
                 };
-                validate_load(bytes, &segment, segments.last(), granularity)?;
+                let hit = if segment.flags.execute && segment.flags.read && !segment.flags.write {
+                    let h = scs_hits.map(|hits| hits.get(exec_idx).copied().flatten());
+                    exec_idx += 1;
+                    h
+                } else {
+                    None
+                };
+                validate_load_impl(
+                    bytes,
+                    total_len,
+                    &segment,
+                    segments.last(),
+                    granularity,
+                    hit,
+                )?;
                 segments.push(segment);
             }
             PT_DYNAMIC => {
@@ -273,7 +426,7 @@ fn parse_with_granularity(
             PT_INTERP if process => {
                 let end = offset
                     .checked_add(filesz)
-                    .filter(|&n| n <= bytes.len() as u64)
+                    .filter(|&n| n <= total_len)
                     .ok_or_else(|| format_err("PT_INTERP fora do arquivo"))?;
                 if !(2..=256).contains(&filesz)
                     || interpreter.replace(offset as usize..end as usize).is_some()
@@ -289,7 +442,7 @@ fn parse_with_granularity(
             // dalvikvm64 tem um cabeçalho TLS vazio que preserva o alinhamento
             // do PIE. O Bionic lê os program headers originais do AT_PHDR.
             PT_TLS if process && filesz == 0 && memsz == 0 && align.is_power_of_two() => {
-                if empty_tls || offset > bytes.len() as u64 {
+                if empty_tls || offset > total_len {
                     return Err(format_err("PT_TLS vazio duplicado ou fora do arquivo"));
                 }
                 empty_tls = true;
@@ -328,19 +481,30 @@ fn parse_with_granularity(
     })
 }
 
+#[cfg(test)]
 fn validate_load(
     bytes: &[u8],
     segment: &LoadSegment,
     previous: Option<&LoadSegment>,
     granularity: u64,
 ) -> Result<(), ElfError> {
+    validate_load_impl(bytes, bytes.len() as u64, segment, previous, granularity, None)
+}
+
+fn validate_load_impl(
+    bytes: &[u8],
+    total_len: u64,
+    segment: &LoadSegment,
+    previous: Option<&LoadSegment>,
+    granularity: u64,
+    streamed_scs: Option<Option<u64>>,
+) -> Result<(), ElfError> {
     let at = |what: &str| format!("PT_LOAD em {:#x}: {what}", segment.vaddr);
 
     let file_end = segment.offset.checked_add(segment.filesz);
-    if file_end.is_none_or(|end| end > bytes.len() as u64) {
+    if file_end.is_none_or(|end| end > total_len) {
         return Err(format_err(at(&format!(
-            "arquivo truncado: o segmento termina após os {} bytes do arquivo",
-            bytes.len()
+            "arquivo truncado: o segmento termina após os {total_len} bytes do arquivo"
         ))));
     }
     if segment.filesz > segment.memsz {
@@ -393,20 +557,28 @@ fn validate_load(
     }
 
     if flags.execute {
-        let start = segment.offset as usize;
-        let padding = ((4 - segment.vaddr % 4) % 4) as usize;
-        let segment_bytes = &bytes[start..start + segment.filesz as usize];
-        let code = segment_bytes.get(padding..).unwrap_or_default();
-        for (i, word) in code.chunks_exact(4).enumerate() {
-            // Par gerado pelo NDK para guardar/restaurar LR na pilha x18.
-            // A busca identifica esta forma. Outros usos do registrador
-            // ainda dependem de auditoria da imagem e prova de execução.
-            let opcode = u32::from_le_bytes(word.try_into().expect("palavra de 4 bytes"));
-            if matches!(opcode, 0xf800_865e | 0xf85f_8e5e) {
+        if let Some(hit) = streamed_scs {
+            if let Some(addr) = hit {
                 return Err(unsupported(at(&format!(
-                    "ShadowCallStack em {:#x} requer gate x18",
-                    segment.vaddr + (padding + i * 4) as u64
+                    "ShadowCallStack em {addr:#x} requer gate x18"
                 ))));
+            }
+        } else {
+            let start = segment.offset as usize;
+            let padding = ((4 - segment.vaddr % 4) % 4) as usize;
+            let segment_bytes = &bytes[start..start + segment.filesz as usize];
+            let code = segment_bytes.get(padding..).unwrap_or_default();
+            for (i, word) in code.chunks_exact(4).enumerate() {
+                // Par gerado pelo NDK para guardar/restaurar LR na pilha x18.
+                // A busca identifica esta forma. Outros usos do registrador
+                // ainda dependem de auditoria da imagem e prova de execução.
+                let opcode = u32::from_le_bytes(word.try_into().expect("palavra de 4 bytes"));
+                if matches!(opcode, 0xf800_865e | 0xf85f_8e5e) {
+                    return Err(unsupported(at(&format!(
+                        "ShadowCallStack em {:#x} requer gate x18",
+                        segment.vaddr + (padding + i * 4) as u64
+                    ))));
+                }
             }
         }
     }

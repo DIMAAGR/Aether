@@ -850,6 +850,10 @@ impl FeatureInfo {
         })
     }
 
+    pub(crate) fn write_to(&self, reply: &mut Writer) {
+        self.write(&mut Out(reply));
+    }
+
     fn write(&self, w: &mut Out<'_>) {
         w.s8(self.name.as_deref());
         w.int(self.version);

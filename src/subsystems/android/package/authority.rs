@@ -73,13 +73,14 @@ const QUERY_CONTENT_PROVIDERS: u32 = 43;
 const GET_PACKAGES_FOR_UID: u32 = 20;
 const SET_COMPONENT_ENABLED_SETTING: u32 = 86;
 const GET_COMPONENT_ENABLED_SETTING: u32 = 88;
+const GET_SYSTEM_AVAILABLE_FEATURES: u32 = 103;
 const HAS_SYSTEM_FEATURE: u32 = 104;
 const NOTIFY_DEX_LOAD: u32 = 110;
 const GET_SDK_SANDBOX_PACKAGE_NAME: u32 = 145;
 const QUERY_PROPERTY: u32 = 209;
 const PING: u32 = 0x5f50_4e47;
 const INTERFACE: u32 = 0x5f4e_5446;
-const ANSWERED: [u32; 22] = [
+const ANSWERED: [u32; 23] = [
     QUERY_INTENT_RECEIVERS,
     QUERY_CONTENT_PROVIDERS,
     GET_RECEIVER_INFO,
@@ -98,6 +99,7 @@ const ANSWERED: [u32; 22] = [
     GET_PACKAGE_INFO,
     GET_APPLICATION_INFO,
     GET_PACKAGES_FOR_UID,
+    GET_SYSTEM_AVAILABLE_FEATURES,
     HAS_SYSTEM_FEATURE,
     NOTIFY_DEX_LOAD,
     GET_SDK_SANDBOX_PACKAGE_NAME,
@@ -1189,6 +1191,30 @@ impl PackageAuthority {
                     reply.string(name);
                 }
             }
+            GET_SYSTEM_AVAILABLE_FEATURES => {
+                finish(&mut request)?;
+                let features = self
+                    .features
+                    .as_ref()
+                    .map_err(|_| unanswered("system feature inventory"))?;
+                let items: Vec<parcel_info::FeatureInfo> = features
+                    .iter()
+                    .map(|(name, version)| parcel_info::FeatureInfo {
+                        name: Some(name.to_owned()),
+                        version,
+                        req_gl_es_version: 0,
+                        flags: 0,
+                    })
+                    .collect();
+                reply.i32(1).i32(items.len() as i32);
+                if !items.is_empty() {
+                    reply.string("android.content.pm.FeatureInfo");
+                }
+                for item in &items {
+                    reply.i32(1);
+                    item.write_to(&mut reply);
+                }
+            }
             HAS_SYSTEM_FEATURE => {
                 let name = request.string().map_err(malformed)?;
                 let version = request.i32().map_err(malformed)?;
@@ -1510,6 +1536,7 @@ mod tests {
                         | QUERY_INTENT_RECEIVERS
                         | GET_INSTALLED_PACKAGES
                         | GET_INSTALLED_APPLICATIONS
+                        | GET_SYSTEM_AVAILABLE_FEATURES
                 )
             })
             .collect();
@@ -2374,7 +2401,10 @@ mod tests {
             let reply = owner.answer(&call(code, UID, &bytes));
             if matches!(
                 code,
-                HAS_SYSTEM_FEATURE | QUERY_PROPERTY | GET_SDK_SANDBOX_PACKAGE_NAME
+                GET_SYSTEM_AVAILABLE_FEATURES
+                    | HAS_SYSTEM_FEATURE
+                    | QUERY_PROPERTY
+                    | GET_SDK_SANDBOX_PACKAGE_NAME
             ) {
                 assert_eq!(exception(&reply.bytes), EX_UNSUPPORTED_OPERATION);
             } else {
@@ -2587,5 +2617,58 @@ mod tests {
         assert_eq!(r.nullable_string().unwrap().as_deref(), Some("org.example.store"));
         assert_eq!(r.nullable_string().unwrap().as_deref(), Some("org.example.store"));
         assert_eq!(r.i32().unwrap(), 2);
+    }
+
+    #[test]
+    fn get_system_available_features_returns_exact_inventory_slice() {
+        let mut owner = captured_packages();
+        let mut collector = super::super::system_config::Collector::new(false);
+        collector
+            .read(
+                r#"<permissions>
+                    <feature name="android.hardware.vulkan.version" version="4202496" />
+                    <feature name="android.software.leanback" />
+                </permissions>"#,
+                super::super::system_config::Partition::Platform,
+            )
+            .unwrap();
+        let features = collector
+            .finish(&super::super::system_config::DeviceState::default())
+            .features;
+        let expected: Vec<(String, i32, i32, i32)> = features
+            .iter()
+            .map(|(n, v)| (n.to_owned(), v, 0, 0))
+            .collect();
+        assert!(expected.contains(&("android.hardware.vulkan.version".into(), 4_202_496, 0, 0)));
+        assert!(expected.contains(&("android.software.leanback".into(), 0, 0, 0)));
+        owner.features = FeatureTable::new(Box::new(move || Ok(features.clone())));
+        let mut req = Writer::default();
+        req.interface(DESCRIPTOR);
+        let reply = owner.answer(&call(GET_SYSTEM_AVAILABLE_FEATURES, UID, &req.bytes));
+        let mut r = Reader::new(&reply.bytes);
+        assert_eq!(r.i32().unwrap(), 0);
+        assert_eq!(r.i32().unwrap(), 1); // non-null ParceledListSlice
+        let count = r.i32().unwrap() as usize;
+        assert_eq!(count, expected.len());
+        assert_eq!(r.string().unwrap(), "android.content.pm.FeatureInfo");
+        let read_feature = |r: &mut Reader<'_>| {
+            assert_eq!(r.i32().unwrap(), 1);
+            let len = r.i32().unwrap() as usize;
+            let raw = r.take(len + 1).unwrap();
+            assert_eq!(raw[len], 0);
+            let name = String::from_utf8(raw[..len].to_vec()).unwrap();
+            let version = r.i32().unwrap();
+            let gles = r.i32().unwrap();
+            let flags = r.i32().unwrap();
+            (name, version, gles, flags)
+        };
+        let actual: Vec<_> = (0..count).map(|_| read_feature(&mut r)).collect();
+        assert_eq!(actual, expected);
+        assert!(r.is_empty());
+
+        // Missing inventory is refused with EX_UNSUPPORTED_OPERATION, never an empty slice.
+        owner.features = FeatureTable::new(Box::new(|| Err(io::ErrorKind::NotFound.into())));
+        let missing = owner.answer(&call(GET_SYSTEM_AVAILABLE_FEATURES, UID, &req.bytes));
+        assert_eq!(exception(&missing.bytes), EX_UNSUPPORTED_OPERATION);
     }
 }

@@ -65,22 +65,116 @@ pub enum LibraryCompatibility {
 pub(crate) fn inspect_library_compatibility(
     bytes: &[u8],
 ) -> Result<LibraryCompatibility, ElfError> {
-    match headers::parse(bytes, false) {
-        Ok(h) => Ok(LibraryCompatibility::Native16k(h.segments.len())),
-        Err(err) if err.kind == ErrorKind::Alignment => match headers::parse_compat_4k(bytes) {
-            Ok(h) => Ok(LibraryCompatibility::Compat4kWxSafe {
-                strict_reason: err.to_string(),
-                segments: h.segments.len(),
-                relro: h.relro,
-            }),
-            Err(conflict) if conflict.kind == ErrorKind::Alignment => {
-                Ok(LibraryCompatibility::Compat4kWxConflict {
-                    strict_reason: err.to_string(),
-                    conflict_reason: conflict.message,
-                })
+    let scanners = headers::exec_scanners(bytes, bytes.len() as u64);
+    let mut active = scanners;
+    for s in &mut active {
+        s.push(0, bytes);
+    }
+    let hits: Vec<Option<u64>> = active.into_iter().map(|s| s.found).collect();
+    inspect_library_compatibility_streamed(bytes, bytes.len() as u64, &hits)
+}
+
+/// Byte offset immediately past the ELF64 program header table, when `prefix`
+/// holds a valid ELF64 little-endian header shape.
+pub(crate) fn header_table_end(prefix: &[u8]) -> Option<usize> {
+    headers::header_table_end(prefix)
+}
+
+/// Streaming validator for one `arm64-v8a` ELF64 library: accepts chunks from
+/// offset 0 while keeping at most 64 KiB of prefix for headers and scanning
+/// every executable `PT_LOAD` for ShadowCallStack in O(1) memory (AET-206).
+pub(crate) struct LibraryCompatStream {
+    total_len: u64,
+    stream_off: u64,
+    prefix: Vec<u8>,
+    prefix_limit: usize,
+    scanners: Option<Vec<headers::ScsScanner>>,
+    pub(crate) needs_full: bool,
+}
+
+impl LibraryCompatStream {
+    pub(crate) fn new(total_len: u64) -> Self {
+        const PREFIX_LIMIT: usize = 64 * 1024;
+        Self {
+            total_len,
+            stream_off: 0,
+            prefix: Vec::with_capacity(usize::try_from(total_len).unwrap_or(PREFIX_LIMIT).min(PREFIX_LIMIT)),
+            prefix_limit: PREFIX_LIMIT,
+            scanners: None,
+            needs_full: false,
+        }
+    }
+
+    pub(crate) fn push(&mut self, chunk: &[u8]) {
+        if self.needs_full {
+            self.stream_off += chunk.len() as u64;
+            return;
+        }
+        if self.scanners.is_none() && self.prefix.len() < self.prefix_limit {
+            let take = (self.prefix_limit - self.prefix.len()).min(chunk.len());
+            self.prefix.extend_from_slice(&chunk[..take]);
+            if let Some(end) = headers::header_table_end(&self.prefix) {
+                if end > self.prefix_limit && (end as u64) <= self.total_len {
+                    self.needs_full = true;
+                    self.stream_off += chunk.len() as u64;
+                    return;
+                }
+                if end <= self.prefix.len() {
+                    let mut scanners = headers::exec_scanners(&self.prefix, self.total_len);
+                    for s in &mut scanners {
+                        s.push(0, &self.prefix);
+                        if chunk.len() > take {
+                            s.push(self.stream_off + take as u64, &chunk[take..]);
+                        }
+                    }
+                    self.scanners = Some(scanners);
+                    self.stream_off += chunk.len() as u64;
+                    return;
+                }
             }
-            Err(other) => Err(other),
-        },
+        }
+        if let Some(scanners) = &mut self.scanners {
+            for s in scanners {
+                s.push(self.stream_off, chunk);
+            }
+        }
+        self.stream_off += chunk.len() as u64;
+    }
+
+    pub(crate) fn finish(self) -> Result<LibraryCompatibility, ElfError> {
+        let hits: Vec<Option<u64>> = self
+            .scanners
+            .unwrap_or_default()
+            .into_iter()
+            .map(|s| s.found)
+            .collect();
+        inspect_library_compatibility_streamed(&self.prefix, self.total_len, &hits)
+    }
+}
+
+fn inspect_library_compatibility_streamed(
+    prefix: &[u8],
+    total_len: u64,
+    scs_hits: &[Option<u64>],
+) -> Result<LibraryCompatibility, ElfError> {
+    match headers::parse_with_scs(prefix, total_len, scs_hits) {
+        Ok(h) => Ok(LibraryCompatibility::Native16k(h.segments.len())),
+        Err(err) if err.kind == ErrorKind::Alignment => {
+            match headers::parse_compat_4k_with_scs(prefix, total_len, scs_hits) {
+                Ok(h) => Ok(LibraryCompatibility::Compat4kWxSafe {
+                    strict_reason: err.to_string(),
+                    segments: h.segments.len(),
+                    relro: h.relro,
+                }),
+                Err(conflict) if conflict.kind == ErrorKind::Alignment => {
+                    Ok(LibraryCompatibility::Compat4kWxConflict {
+                        strict_reason: err.to_string(),
+                        conflict_reason: conflict.message,
+                    })
+                }
+                Err(other) => Err(other),
+            }
+        }
         Err(other) => Err(other),
     }
 }
@@ -413,4 +507,62 @@ pub fn align_down(value: u64) -> u64 {
 
 pub fn align_up(value: u64) -> u64 {
     value.next_multiple_of(PAGE_SIZE)
+}
+
+#[cfg(test)]
+mod prefix_tests {
+    use super::*;
+
+    fn minimal_elf(total_len: usize, align: u64, filesz: u64) -> Vec<u8> {
+        let mut buf = vec![0u8; total_len];
+        buf[0..4].copy_from_slice(b"\x7fELF");
+        buf[4] = 2; // ELF64
+        buf[5] = 1; // little endian
+        buf[6] = 1; // EV_CURRENT
+        buf[16..18].copy_from_slice(&3u16.to_le_bytes()); // ET_DYN
+        buf[18..20].copy_from_slice(&183u16.to_le_bytes()); // EM_AARCH64
+        buf[20..24].copy_from_slice(&1u32.to_le_bytes()); // EV_CURRENT
+        buf[32..40].copy_from_slice(&64u64.to_le_bytes()); // e_phoff
+        buf[52..54].copy_from_slice(&64u16.to_le_bytes()); // e_ehsize
+        buf[54..56].copy_from_slice(&56u16.to_le_bytes()); // e_phentsize
+        buf[56..58].copy_from_slice(&1u16.to_le_bytes()); // e_phnum
+        // Single PT_LOAD (PF_R | PF_X)
+        let ph = &mut buf[64..120];
+        ph[0..4].copy_from_slice(&1u32.to_le_bytes()); // PT_LOAD
+        ph[4..8].copy_from_slice(&5u32.to_le_bytes()); // PF_R | PF_X
+        ph[8..16].copy_from_slice(&0u64.to_le_bytes()); // p_offset
+        ph[16..24].copy_from_slice(&0u64.to_le_bytes()); // p_vaddr
+        ph[32..40].copy_from_slice(&filesz.to_le_bytes()); // p_filesz
+        ph[40..48].copy_from_slice(&filesz.to_le_bytes()); // p_memsz
+        ph[48..56].copy_from_slice(&align.to_le_bytes()); // p_align
+        buf
+    }
+
+    #[test]
+    fn streaming_compatibility_matches_full_and_catches_cross_chunk_scs() {
+        let mut full = minimal_elf(32768, 16384, 32768);
+        let mut stream = LibraryCompatStream::new(full.len() as u64);
+        for chunk in full.chunks(100) {
+            stream.push(chunk);
+        }
+        assert_eq!(header_table_end(&full[..120]), Some(120));
+        assert_eq!(
+            stream.finish().unwrap(),
+            inspect_library_compatibility(&full).unwrap()
+        );
+        // Truncated total_len must fail.
+        let mut bad = LibraryCompatStream::new(16384);
+        bad.push(&full[..120]);
+        assert!(bad.finish().is_err());
+        // ShadowCallStack opcode split across a chunk boundary must still be refused!
+        full[200..204].copy_from_slice(&0xf800_865eu32.to_le_bytes());
+        let mut scs = LibraryCompatStream::new(full.len() as u64);
+        scs.push(&full[..202]);
+        scs.push(&full[202..]);
+        assert!(scs.finish().unwrap_err().message.contains("ShadowCallStack"));
+        assert!(inspect_library_compatibility(&full)
+            .unwrap_err()
+            .message
+            .contains("ShadowCallStack"));
+    }
 }

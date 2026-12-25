@@ -549,6 +549,13 @@ impl SystemFeatures {
             .get(name)
             .is_some_and(|available| *available >= version)
     }
+
+    /// Ordered `(feature_name, version)` pairs for `getSystemAvailableFeatures`.
+    pub(crate) fn iter(&self) -> impl Iterator<Item = (&str, i32)> {
+        self.available
+            .iter()
+            .map(|(name, version)| (name.as_str(), *version))
+    }
 }
 
 #[cfg(test)]

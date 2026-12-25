@@ -242,21 +242,35 @@ pub fn inspect(bytes: &[u8]) -> Result<Inventory, ApkError> {
     inspect_internal(bytes, None, true, |_, _| {})
 }
 
-/// Like [`inspect`], invoking `inspect_native` for each `arm64-v8a` library
-/// while streaming DEX entries and non-ARM64 native libraries with a 64 KiB buffer.
-pub(crate) fn inspect_with_arm64_native_and_digest(
+/// Like [`inspect`], streaming DEX entries and every native library with a
+/// fixed 64 KiB buffer. For `arm64-v8a` libraries, feeds each uncompressed
+/// chunk straight into [`crate::subsystems::execution::elf::LibraryCompatStream`]
+/// so ShadowCallStack, W^X and 4/16 KiB checks stay exact in O(1) memory.
+pub(crate) fn inspect_with_arm64_native_compat_and_digest(
     bytes: &[u8],
     precomputed_sha256: Option<&str>,
-    inspect_native: impl FnMut(&NativeLibrary, &[u8]),
+    inspect_compat: impl FnMut(
+        &NativeLibrary,
+        Result<
+            crate::subsystems::execution::elf::LibraryCompatibility,
+            crate::subsystems::execution::elf::ElfError,
+        >,
+    ),
 ) -> Result<Inventory, ApkError> {
-    inspect_internal(bytes, precomputed_sha256, true, inspect_native)
+    inspect_internal(bytes, precomputed_sha256, true, inspect_compat)
 }
 
 fn inspect_internal(
     bytes: &[u8],
     precomputed_sha256: Option<&str>,
     stream_other_abis: bool,
-    mut inspect_native: impl FnMut(&NativeLibrary, &[u8]),
+    mut inspect_compat: impl FnMut(
+        &NativeLibrary,
+        Result<
+            crate::subsystems::execution::elf::LibraryCompatibility,
+            crate::subsystems::execution::elf::ElfError,
+        >,
+    ),
 ) -> Result<Inventory, ApkError> {
     use sha2::{Digest, Sha256};
     let archive = ZipArchive::parse(bytes)?;
@@ -323,7 +337,23 @@ fn inspect_internal(
                     sha256: digest,
                 });
             } else {
-                let data = budget.read(&archive, entry, MAX_ENTRY_SIZE)?;
+                if entry.size > budget.0 {
+                    return Err(ApkError::new(
+                        ErrorKind::Archive,
+                        format!(
+                            "limite: extrair `{}` excederia o total de {MAX_TOTAL_EXTRACTED} bytes",
+                            entry.name
+                        ),
+                    ));
+                }
+                let mut hasher = Sha256::new();
+                let mut compat =
+                    crate::subsystems::execution::elf::LibraryCompatStream::new(entry.size);
+                archive.read_stream(entry, MAX_ENTRY_SIZE, |chunk| {
+                    hasher.update(chunk);
+                    compat.push(chunk);
+                })?;
+                budget.0 -= entry.size;
                 let library = NativeLibrary {
                     abi: abi.to_owned(),
                     known_abi: KNOWN_ABIS.contains(&abi),
@@ -331,9 +361,15 @@ fn inspect_internal(
                     size: entry.size,
                     stored: entry.method == Method::Stored,
                     data_offset: entry.data_offset,
-                    sha256: sha256_hex(&data),
+                    sha256: crate::shared::algorithms::digest::digest_hex(&hasher.finalize()),
                 };
-                inspect_native(&library, &data);
+                let result = if compat.needs_full {
+                    let full = archive.read(entry, MAX_ENTRY_SIZE)?;
+                    crate::subsystems::execution::elf::inspect_library_compatibility(&full)
+                } else {
+                    compat.finish()
+                };
+                inspect_compat(&library, result);
                 native.push(library);
             }
         }
