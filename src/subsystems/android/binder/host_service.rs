@@ -103,6 +103,11 @@ pub(crate) enum Stability {
 /// What a service does with what reaches it.
 pub(crate) trait Service {
     fn answer(&mut self, call: &Call<'_>) -> Parcel;
+    /// Like [`Self::answer`], carrying a caller-shared input descriptor when
+    /// the transport admitted one for this request.
+    fn answer_with_file(&mut self, call: &Call<'_>, _file: Option<&std::fs::File>) -> Parcel {
+        self.answer(call)
+    }
     // Only the transport may select asynchronous delivery. There is no
     // caller PID in a one-way transaction, but UID and SID remain authoritative.
     fn oneway(&mut self, call: &Call<'_>) {
@@ -660,7 +665,12 @@ impl HostService {
                 service.oneway(&request);
                 None
             } else {
-                Some(service.answer(&request))
+                let file = call
+                    .parcel
+                    .shared
+                    .then(|| call.parcel.file.as_deref())
+                    .flatten();
+                Some(service.answer_with_file(&request, file))
             };
             // Erase sensitive bytes before returning the slot to the broker.
             drop(call.parcel);

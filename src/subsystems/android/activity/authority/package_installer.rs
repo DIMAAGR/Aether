@@ -21,6 +21,12 @@ use std::{
 // Keep disjoint from `neighbors::providers::FIRST_LINK_NODE` (`1 << 35`).
 pub(super) const PACKAGE_INSTALLER_NODE: u64 = 1 << 36;
 pub(super) const FIRST_SESSION_NODE: u64 = PACKAGE_INSTALLER_NODE + 1;
+const SESSION_NODE_RANGE: u64 = 1_000_000;
+
+/// True iff `(node, code)` addresses `IPackageInstallerSession.write`.
+pub(crate) fn is_session_write(node: u64, code: u32) -> bool {
+    code == WRITE && (FIRST_SESSION_NODE..FIRST_SESSION_NODE + SESSION_NODE_RANGE).contains(&node)
+}
 const MAX_SESSIONS: usize = 32;
 const MAX_CALLBACKS: usize = 16;
 const MAX_SPLITS: usize = 64;
@@ -577,7 +583,7 @@ pub(super) struct PackageInstaller {
 impl PackageInstaller {
     pub(super) fn owns(node: u64) -> bool {
         node == PACKAGE_INSTALLER_NODE
-            || (FIRST_SESSION_NODE..FIRST_SESSION_NODE + 1_000_000).contains(&node)
+            || (FIRST_SESSION_NODE..FIRST_SESSION_NODE + SESSION_NODE_RANGE).contains(&node)
     }
 
     pub(super) fn known(node: u64, code: u32) -> bool {
@@ -656,7 +662,11 @@ impl PackageInstaller {
 }
 
 impl<A: App> ActivityAuthority<'_, A> {
-    pub(super) fn package_installer_call(&mut self, call: &Call<'_>) -> Parcel {
+    pub(super) fn package_installer_call(
+        &mut self,
+        call: &Call<'_>,
+        input_file: Option<&File>,
+    ) -> Parcel {
         if matches!(call.code, PING | INTERFACE) {
             let mut reply = Writer::default();
             if call.code == INTERFACE {
@@ -674,7 +684,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         let result = if call.node == PACKAGE_INSTALLER_NODE {
             self.answer_installer(call, &mut reply, &mut offsets)
         } else {
-            self.answer_session(call, &mut reply, &mut offsets, &mut file_out)
+            self.answer_session(call, input_file, &mut reply, &mut offsets, &mut file_out)
         };
         if let Err(Refusal::Exception(exception, reason)) = result {
             eprintln!(
@@ -880,6 +890,7 @@ impl<A: App> ActivityAuthority<'_, A> {
     fn answer_session(
         &mut self,
         call: &Call<'_>,
+        input_file: Option<&File>,
         reply: &mut Writer,
         offsets: &mut Vec<u64>,
         file_out: &mut Option<(File, bool)>,
@@ -1017,10 +1028,88 @@ impl<A: App> ActivityAuthority<'_, A> {
                 } else {
                     MAX_SPLIT_BYTES
                 };
-                // Incoming guest FD transfer is not exposed on `host_service::Call`
-                // yet; callers use `openWrite` to stream directly into the staged file.
-                let _ = (name, offset, limit);
-                return Err(unanswered("IPackageInstallerSession.write(fd); use openWrite"));
+                if offset > MAX_SPLIT_BYTES
+                    || (length >= 0
+                        && offset
+                            .checked_add(limit)
+                            .is_none_or(|end| end > MAX_SPLIT_BYTES))
+                {
+                    return Err(Refusal::Exception(
+                        EX_ILLEGAL_ARGUMENT,
+                        "split write exceeds size limit".into(),
+                    ));
+                }
+                let Some(mut source) = input_file else {
+                    return Err(Refusal::Exception(
+                        EX_ILLEGAL_ARGUMENT,
+                        "missing input descriptor".into(),
+                    ));
+                };
+                if source
+                    .metadata()
+                    .map_err(|e| unanswered(format!("write(fd) stat: {e}")))?
+                    .is_dir()
+                {
+                    return Err(Refusal::Exception(
+                        EX_ILLEGAL_ARGUMENT,
+                        "input descriptor is a directory".into(),
+                    ));
+                }
+                let session = self.own_session_mut(id)?;
+                if session.sealed || session.committed {
+                    return Err(Refusal::Exception(
+                        EX_SECURITY,
+                        "Session already sealed".into(),
+                    ));
+                }
+                if !session.splits.contains_key(&name) && session.splits.len() >= MAX_SPLITS {
+                    return Err(Refusal::Exception(
+                        EX_ILLEGAL_ARGUMENT,
+                        "too many APK splits in session".into(),
+                    ));
+                }
+                let path = session.staging.join(&name);
+                let mut dest = OpenOptions::new()
+                    .read(true)
+                    .write(true)
+                    .create(true)
+                    .truncate(false)
+                    .mode(0o600)
+                    .open(&path)
+                    .map_err(|e| unanswered(format!("write(fd) open: {e}")))?;
+                use std::io::{Read, Seek, SeekFrom, Write};
+                dest.seek(SeekFrom::Start(offset))
+                    .map_err(|e| unanswered(format!("write(fd) seek: {e}")))?;
+                let mut buf = vec![0u8; 64 * 1024];
+                let mut written: u64 = 0;
+                while written < limit {
+                    let want = (limit - written).min(buf.len() as u64) as usize;
+                    let n = source
+                        .read(&mut buf[..want])
+                        .map_err(|e| unanswered(format!("write(fd) read: {e}")))?;
+                    if n == 0 {
+                        break;
+                    }
+                    let next = written + n as u64;
+                    if offset
+                        .checked_add(next)
+                        .is_none_or(|end| end > MAX_SPLIT_BYTES)
+                    {
+                        return Err(Refusal::Exception(
+                            EX_ILLEGAL_ARGUMENT,
+                            "split write exceeds size limit".into(),
+                        ));
+                    }
+                    dest.write_all(&buf[..n])
+                        .map_err(|e| unanswered(format!("write(fd) write: {e}")))?;
+                    written = next;
+                }
+                let size = dest
+                    .metadata()
+                    .map_err(|e| unanswered(format!("write(fd) size: {e}")))?
+                    .len();
+                session.splits.insert(name, size);
+                reply.i32(0);
             }
             REMOVE_SPLIT => {
                 let name = request.string().map_err(malformed)?;
@@ -1456,7 +1545,7 @@ mod tests {
             parcel: &w.bytes,
             objects: &[],
         };
-        let reply = authority.package_installer_call(&call);
+        let reply = authority.package_installer_call(&call, None);
         let mut r = Reader::new(&reply.bytes);
         let exc = r.i32().unwrap();
         if exc == 0 {
@@ -1633,5 +1722,89 @@ mod tests {
         let mut r = Reader::new(&reply.bytes);
         // Must hit PackageInstaller (exc == 0), never fall through to facades (-74).
         assert_eq!(r.i32().unwrap(), 0);
+    }
+
+    #[test]
+    fn session_write_fd_copies_regular_file_and_enforces_limits_and_seal() {
+        let app = NoopApp;
+        let mut authority = owner(&app);
+        authority.start.packages =
+            Some(crate::subsystems::android::package::authority::captured_packages());
+        authority.state = State::Resumed;
+        let pkg = authority.start.bind.package_name.clone();
+        let session_id = create_session(&mut authority, MODE_FULL_INSTALL, Some(&pkg), 0).unwrap();
+        let (node, staging) = {
+            let s = authority.installer.sessions.get(&session_id).unwrap();
+            (s.node, s.staging.clone())
+        };
+        assert!(is_session_write(node, WRITE));
+        assert!(!is_session_write(PACKAGE_INSTALLER_NODE, WRITE));
+        assert!(!is_session_write(node, COMMIT));
+
+        let src_path = staging.join("_src.bin");
+        std::fs::write(&src_path, b"PK\x03\x04payload-0123456789").unwrap();
+        let make_write_call = |name: &str, off: i64, len: i64| {
+            let mut w = Writer::default();
+            w.interface(SESSION_DESCRIPTOR);
+            w.string(name);
+            w.i64(off);
+            w.i64(len);
+            let off_fd = w.bytes.len() as u64;
+            w.i32(crate::android::binder::TYPE_FD as i32)
+                .i32(0)
+                .i64(0)
+                .i64(1);
+            (w.bytes, vec![off_fd])
+        };
+
+        // Missing descriptor is refused.
+        let (bytes, objs) = make_write_call("base.apk", 0, -1);
+        let call = Call {
+            node,
+            pid: authority.start.pid,
+            security_context: b"",
+            code: WRITE,
+            uid: authority.start.uid,
+            parcel: &bytes,
+            objects: &objs,
+        };
+        let r_missing = authority.answer_with_file(&call, None);
+        assert_eq!(Reader::new(&r_missing.bytes).i32().unwrap(), EX_ILLEGAL_ARGUMENT);
+
+        // Full copy with length = -1 succeeds.
+        let src = File::open(&src_path).unwrap();
+        let r_ok = authority.answer_with_file(&call, Some(&src));
+        assert_eq!(Reader::new(&r_ok.bytes).i32().unwrap(), 0);
+        assert_eq!(
+            std::fs::read(staging.join("base.apk")).unwrap(),
+            b"PK\x03\x04payload-0123456789"
+        );
+
+        // Partial overwrite at offset 4 with length 3.
+        let src_part_path = staging.join("_part.bin");
+        std::fs::write(&src_part_path, b"XYZ_IGNORED").unwrap();
+        let src_part = File::open(&src_part_path).unwrap();
+        let (bytes2, objs2) = make_write_call("base.apk", 4, 3);
+        let call2 = Call {
+            node,
+            pid: authority.start.pid,
+            security_context: b"",
+            code: WRITE,
+            uid: authority.start.uid,
+            parcel: &bytes2,
+            objects: &objs2,
+        };
+        let r_part = authority.answer_with_file(&call2, Some(&src_part));
+        assert_eq!(Reader::new(&r_part.bytes).i32().unwrap(), 0);
+        assert_eq!(
+            std::fs::read(staging.join("base.apk")).unwrap(),
+            b"PK\x03\x04XYZload-0123456789"
+        );
+
+        // Sealed session rejects further writes with EX_SECURITY.
+        authority.installer.sessions.get_mut(&session_id).unwrap().sealed = true;
+        let r_sealed = authority.answer_with_file(&call, Some(&src));
+        assert_eq!(Reader::new(&r_sealed.bytes).i32().unwrap(), EX_SECURITY);
+        let _ = std::fs::remove_dir_all(&staging);
     }
 }

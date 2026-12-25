@@ -1028,7 +1028,15 @@ impl Authority {
         if parcel.tube.is_some() || parcel.input_channel || parcel.document || parcel.provided {
             return Err(ErrorKind::PermissionDenied.into());
         }
-        if parcel.shared && !apps(endpoint.principal, target.principal) {
+        if parcel.shared
+            && !allows_shared_request(
+                endpoint.principal,
+                target.principal,
+                node.binder,
+                code,
+                flags,
+            )
+        {
             return Err(ErrorKind::PermissionDenied.into());
         }
         if parcel.withheld && !allows_withheld(target.principal, node.binder, code) {
@@ -1465,6 +1473,21 @@ fn apps(one: FixturePrincipal, other: FixturePrincipal) -> bool {
     app(one) && app(other)
 }
 
+/// Request-side admission for `parcel.shared`: app-to-app sharing, plus
+/// synchronous `IPackageInstallerSession.write(fd)` into the hosted authority.
+fn allows_shared_request(
+    sender: FixturePrincipal,
+    recipient: FixturePrincipal,
+    node: u64,
+    code: u32,
+    flags: u32,
+) -> bool {
+    apps(sender, recipient)
+        || (flags & super::parcel::ONE_WAY == 0
+            && matches!(recipient, FixturePrincipal::HostedActivity(_))
+            && crate::android::activity::authority::is_session_write(node, code))
+}
+
 fn font_binding(
     sender: FixturePrincipal,
     recipient: FixturePrincipal,
@@ -1517,6 +1540,36 @@ fn withheld_notification_bitmap_is_admitted_for_set_service_foreground_and_facad
         hosted,
         ACTIVITY_MANAGER_NODE,
         SET_SERVICE_FOREGROUND
+    ));
+    let caller = FixturePrincipal::VisualProbe(VisualFixture::Counter.app());
+    assert!(allows_shared_request(
+        caller,
+        hosted,
+        (1 << 36) + 1,
+        6,
+        0
+    ));
+    assert!(!allows_shared_request(
+        caller,
+        hosted,
+        (1 << 36) + 1,
+        6,
+        super::parcel::ONE_WAY
+    ));
+    assert!(!allows_shared_request(caller, hosted, 1 << 36, 6, 0));
+    assert!(!allows_shared_request(
+        caller,
+        hosted,
+        (1 << 36) + 1,
+        12,
+        0
+    ));
+    assert!(!allows_shared_request(
+        caller,
+        FixturePrincipal::SystemServer,
+        (1 << 36) + 1,
+        6,
+        0
     ));
     // Negative controls: other AMS codes and non-hosted principals stay refused.
     assert!(!allows_withheld(hosted, ACTIVITY_MANAGER_NODE, 1));

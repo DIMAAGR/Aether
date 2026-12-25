@@ -103,6 +103,7 @@ pub(crate) use documents::Documents;
 pub(crate) use grants::known as permission_call;
 pub(crate) use grants::{ChoiceStore, OpenStorage, UserChoices};
 pub(crate) use neighbors::{ARRIVED, FAILED, LINK, OtherProvider, Others, SilentUpdateOutcome};
+pub(crate) use package_installer::is_session_write;
 pub(crate) use senders::FIRST_SENDER_NODE;
 pub(crate) use services::SET_SERVICE_FOREGROUND;
 pub(crate) use ui_mode::known as ui_mode_call;
@@ -2005,6 +2006,10 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
     }
 
     fn answer(&mut self, call: &Call<'_>) -> Parcel {
+        self.answer_with_file(call, None)
+    }
+
+    fn answer_with_file(&mut self, call: &Call<'_>, input_file: Option<&File>) -> Parcel {
         if self.reply_flags(call.node, call.code) == STATUS_CODE {
             eprintln!(
                 "activity-authority: unknown node={} code={} uid={}",
@@ -2067,7 +2072,7 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                     call.node == facades::NOTIFICATION_NODE && self.notifications_allowed();
                 let exact_alarms = call.node == facades::ALARM_NODE && self.exact_alarms_allowed();
                 if package_installer::PackageInstaller::owns(call.node) {
-                    return self.package_installer_call(call);
+                    return self.package_installer_call(call, input_file);
                 }
                 if call.node >= FIRST_FACADE_NODE
                     && let Some(facades) = &mut self.facades

@@ -31,7 +31,7 @@ Decisão arquitetural: [ADR 107](../docs/decisions/decisoes.md#adr-107--instala�
 - [x] `IPackageManager.getPackageInstaller()` (`137`), `IPackageInstaller` e `IPackageInstallerSession` com códigos e layouts `SessionParams`/`SessionInfo` exatos do `android-15.0.0_r1` em `src/subsystems/android/activity/authority/package_installer.rs`.
 - [x] `createSession`, `openSession`, `openWrite`, `openRead`, `getNames`, `removeSplit`, `seal`, `close`, `commit`, `abandon`, `getSessionInfo`, `getAllSessions`, `getMySessions`, `getStagedSessions`, `registerCallback` / `unregisterCallback` e progresso via `IPackageInstallerCallback`.
 - [x] Validação de traversal em nomes de split, dono/usuário 0, `REQUEST_INSTALL_PACKAGES` + **"Permitir desta fonte"**, magic `PK\x03\x04`, recusa explícita de `multi-split` até Fase 3 (`STATUS_FAILURE_INCOMPATIBLE`), estágio `0400` e encaminhamento ao **Aether Installer** (nunca silencioso na primeira instalação).
-- [ ] `IPackageInstallerSession.write(fd)` com descritor de entrada (aguarda suporte a `fd` de entrada em `host_service::Call`; clientes streaming usam `openWrite`).
+- [x] `IPackageInstallerSession.write(fd)` com descritor de entrada (`0.23.21+179`: `Service::answer_with_file`, admissão restrita `allows_shared_request` para `WRITE` síncrono na autoridade hospedada e cópia em streaming de `64 KiB` com validação de limite, diretório, sessão selada e `offset`/`length`).
 - [x] Entrega real via `IntentSender` de `commit(statusReceiver)` com `EXTRA_SESSION_ID`, `EXTRA_STATUS`, `EXTRA_STATUS_MESSAGE` e `EXTRA_PACKAGE_NAME` (via `send_pending`, `0.20.0+135`).
 - [ ] Suporte a `multi-split` na ingestão `.aet` (atualmente recusado explicitamente com `STATUS_FAILURE_INCOMPATIBLE`).
 
