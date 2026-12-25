@@ -19,17 +19,31 @@ pub enum PresenterBackend {
 }
 
 /// Independent QGK-aligned lifecycle states for graphics components (Z02-ready).
+#[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LifecycleState {
-    Dormant,
-    Initializing,
-    Active,
-    Idle,
-    Suspended,
-    Released,
+    Dormant = 0,
+    Initializing = 1,
+    Active = 2,
+    Idle = 3,
+    Suspended = 4,
+    Released = 5,
 }
 
 impl LifecycleState {
+    #[must_use]
+    pub const fn from_u8(value: u8) -> Option<Self> {
+        match value {
+            0 => Some(Self::Dormant),
+            1 => Some(Self::Initializing),
+            2 => Some(Self::Active),
+            3 => Some(Self::Idle),
+            4 => Some(Self::Suspended),
+            5 => Some(Self::Released),
+            _ => None,
+        }
+    }
+
     /// Validates legal forward and suspension transitions without side effects.
     #[must_use]
     pub const fn can_transition_to(self, next: Self) -> bool {
@@ -45,6 +59,59 @@ impl LifecycleState {
                 | (Self::Suspended, Self::Active | Self::Released)
         )
     }
+}
+
+/// Platform-independent memory pressure signal consumed by Zephyr QGK policies.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MemoryPressure {
+    Normal,
+    Warning,
+    Critical,
+}
+
+/// Concrete graphics subsystems tracked independently by the QGK lifecycle table.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GraphicsComponent {
+    MetalDevice = 0,
+    AngleProvider = 1,
+    ShaderCache = 2,
+    Compositor = 3,
+    Presenter = 4,
+    BufferPool = 5,
+    VideoDecoder = 6,
+    Diagnostics = 7,
+}
+
+impl GraphicsComponent {
+    pub const COUNT: usize = 8;
+    pub const ALL: [Self; Self::COUNT] = [
+        Self::MetalDevice,
+        Self::AngleProvider,
+        Self::ShaderCache,
+        Self::Compositor,
+        Self::Presenter,
+        Self::BufferPool,
+        Self::VideoDecoder,
+        Self::Diagnostics,
+    ];
+
+    /// Optional components may be suspended first under `Warning` pressure when idle.
+    #[must_use]
+    pub const fn is_optional_under_warning(self) -> bool {
+        matches!(
+            self,
+            Self::ShaderCache | Self::BufferPool | Self::VideoDecoder | Self::Diagnostics
+        )
+    }
+}
+
+/// Action selected when applying host memory pressure to idle graphics state.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PressureAction {
+    Keep,
+    TrimIdle { suspended: usize },
+    SuspendOptional { suspended: usize },
 }
 
 /// Returned when a lifecycle transition violates the QGK state graph.

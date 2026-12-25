@@ -1,9 +1,10 @@
 //! Static-dispatch graphics session descriptor and current Z00-verified defaults.
 
-use super::lifecycle::SessionLifecycle;
+use super::lifecycle::{ComponentTable, SessionLifecycle};
 use crate::core::contracts::graphics::{
-    GraphicsBackend, GraphicsCapabilities, GraphicsSessionDescriptor, LifecycleState,
-    PresenterBackend, ResourceBudget, TransitionError,
+    GraphicsBackend, GraphicsCapabilities, GraphicsComponent, GraphicsSessionDescriptor,
+    LifecycleState, MemoryPressure, PresenterBackend, PressureAction, ResourceBudget,
+    TransitionError,
 };
 
 /// Verified Z00 defaults matching `graphics_allocator.rs` (512 MiB / 64 MiB / 512)
@@ -15,15 +16,36 @@ pub const DEFAULT_BUDGET: ResourceBudget = ResourceBudget {
     shader_cache_bytes: 32 << 20,
 };
 
+/// Computes the effective QGK resource budget under host memory pressure.
+/// `max_buffer_bytes` stays intact so a single legal 4096×4096 frame still fits.
+#[must_use]
+pub const fn effective_budget(base: ResourceBudget, pressure: MemoryPressure) -> ResourceBudget {
+    match pressure {
+        MemoryPressure::Normal => base,
+        MemoryPressure::Warning => ResourceBudget {
+            session_bytes: base.session_bytes,
+            max_buffer_bytes: base.max_buffer_bytes,
+            max_outstanding_buffers: base.max_outstanding_buffers / 2,
+            shader_cache_bytes: base.shader_cache_bytes / 2,
+        },
+        MemoryPressure::Critical => ResourceBudget {
+            session_bytes: base.session_bytes / 2,
+            max_buffer_bytes: base.max_buffer_bytes,
+            max_outstanding_buffers: base.max_outstanding_buffers / 4,
+            shader_cache_bytes: 0,
+        },
+    }
+}
+
 /// Verified Z00 capabilities for the current ANGLE Metal pbuffer + Swift presenter path.
 #[must_use]
-pub const fn angle_metal_capabilities() -> GraphicsCapabilities {
+pub const fn angle_metal_capabilities(shader_cache_bytes_limit: u64) -> GraphicsCapabilities {
     GraphicsCapabilities {
         zero_copy_host_presentation: true,
         zero_copy_gpu_readback: false,
         async_fences: false,
         vulkan: false,
-        shader_cache_bytes_limit: DEFAULT_BUDGET.shader_cache_bytes,
+        shader_cache_bytes_limit,
         max_buffer_bytes: DEFAULT_BUDGET.max_buffer_bytes,
     }
 }
@@ -41,11 +63,12 @@ pub const fn software_capabilities() -> GraphicsCapabilities {
     }
 }
 
-/// Lightweight Copy handle combining immutable descriptor and lifecycle state.
+/// Lightweight Copy handle combining descriptor, session lifecycle, and component table.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GraphicsSession {
     descriptor: GraphicsSessionDescriptor,
     lifecycle: SessionLifecycle,
+    components: ComponentTable,
 }
 
 impl GraphicsSession {
@@ -56,7 +79,7 @@ impl GraphicsSession {
         budget: ResourceBudget,
     ) -> Self {
         let capabilities = match backend {
-            GraphicsBackend::AngleMetal => angle_metal_capabilities(),
+            GraphicsBackend::AngleMetal => angle_metal_capabilities(budget.shader_cache_bytes),
             GraphicsBackend::Software => software_capabilities(),
         };
         Self {
@@ -67,6 +90,7 @@ impl GraphicsSession {
                 budget,
             },
             lifecycle: SessionLifecycle::new(),
+            components: ComponentTable::new(),
         }
     }
 
@@ -80,6 +104,11 @@ impl GraphicsSession {
         self.lifecycle.state()
     }
 
+    #[must_use]
+    pub const fn component_state(self, component: GraphicsComponent) -> LifecycleState {
+        self.components.state(component)
+    }
+
     pub fn begin_init(&mut self) -> Result<(), TransitionError> {
         self.lifecycle.begin_init()
     }
@@ -88,12 +117,34 @@ impl GraphicsSession {
         self.lifecycle.activate()
     }
 
+    pub fn mark_idle(&mut self) -> Result<(), TransitionError> {
+        self.lifecycle.mark_idle()
+    }
+
     pub fn return_dormant(&mut self) -> Result<(), TransitionError> {
         self.lifecycle.transition_to(LifecycleState::Dormant)
     }
 
     pub fn release(&mut self) -> Result<(), TransitionError> {
         self.lifecycle.release()
+    }
+
+    pub fn transition_component(
+        &mut self,
+        component: GraphicsComponent,
+        next: LifecycleState,
+    ) -> Result<(), TransitionError> {
+        self.components.transition(component, next)
+    }
+
+    pub fn apply_pressure(&mut self, pressure: MemoryPressure) -> PressureAction {
+        self.descriptor.budget = effective_budget(DEFAULT_BUDGET, pressure);
+        self.descriptor.capabilities.shader_cache_bytes_limit =
+            match self.descriptor.backend {
+                GraphicsBackend::AngleMetal => self.descriptor.budget.shader_cache_bytes,
+                GraphicsBackend::Software => 0,
+            };
+        self.components.apply_pressure(pressure)
     }
 }
 
@@ -124,5 +175,34 @@ mod tests {
             DEFAULT_BUDGET,
         );
         assert_eq!(sw.descriptor().capabilities.shader_cache_bytes_limit, 0);
+        assert_eq!(
+            sw.component_state(GraphicsComponent::AngleProvider),
+            LifecycleState::Dormant
+        );
+    }
+
+    #[test]
+    fn pressure_scales_budget_while_preserving_single_max_buffer() {
+        let warn = effective_budget(DEFAULT_BUDGET, MemoryPressure::Warning);
+        assert_eq!(warn.max_buffer_bytes, 64 << 20);
+        assert_eq!(warn.max_outstanding_buffers, 256);
+        assert_eq!(warn.shader_cache_bytes, 16 << 20);
+
+        let crit = effective_budget(DEFAULT_BUDGET, MemoryPressure::Critical);
+        assert_eq!(crit.max_buffer_bytes, 64 << 20);
+        assert_eq!(crit.session_bytes, 256 << 20);
+        assert_eq!(crit.max_outstanding_buffers, 128);
+        assert_eq!(crit.shader_cache_bytes, 0);
+
+        let mut session = GraphicsSession::new(
+            GraphicsBackend::AngleMetal,
+            PresenterBackend::SwiftAppKit,
+            DEFAULT_BUDGET,
+        );
+        assert_eq!(
+            session.apply_pressure(MemoryPressure::Critical),
+            PressureAction::SuspendOptional { suspended: 0 }
+        );
+        assert_eq!(session.descriptor().capabilities.shader_cache_bytes_limit, 0);
     }
 }

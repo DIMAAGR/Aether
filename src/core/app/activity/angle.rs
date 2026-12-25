@@ -41,14 +41,26 @@ pub(super) fn acquire(
     logs: &Path,
     store: &Path,
 ) -> io::Result<Option<Running>> {
+    use crate::core::contracts::graphics::{GraphicsComponent, LifecycleState};
     let want_angle = requested(&socket)?;
-    let mut session = crate::core::app::graphics::session_for_backend(
+    let mut session = crate::core::app::graphics::session_for_current_pressure(
         crate::core::app::graphics::backend_for_angle_request(want_angle),
     );
     if !want_angle {
         return Ok(None);
     }
     let _ = session.begin_init();
+    let _ = session.transition_component(
+        GraphicsComponent::AngleProvider,
+        LifecycleState::Initializing,
+    );
+    let cache_enabled = session.descriptor().capabilities.shader_cache_bytes_limit > 0;
+    if cache_enabled {
+        let _ = session.transition_component(
+            GraphicsComponent::ShaderCache,
+            LifecycleState::Initializing,
+        );
+    }
     #[cfg(feature = "bundled-runtime")]
     let angle = runtime_root().join("host/angle").canonicalize()?;
     #[cfg(not(feature = "bundled-runtime"))]
@@ -91,13 +103,31 @@ pub(super) fn acquire(
     );
     command.env_clear().current_dir(angle).stdin(Stdio::null());
     process::inherit_adapter_endpoint(&mut command, socket);
-    command.arg(programs(store)?);
+    if cache_enabled {
+        command.arg(programs(store)?);
+    }
     match app_worker::start_service(command, logs, "angle-display") {
         Ok(running) => {
             let _ = session.activate();
+            let _ = session
+                .transition_component(GraphicsComponent::AngleProvider, LifecycleState::Active);
+            if cache_enabled {
+                let _ = session
+                    .transition_component(GraphicsComponent::ShaderCache, LifecycleState::Active);
+            }
             Ok(Some(running))
         }
         Err(err) => {
+            let _ = session.transition_component(
+                GraphicsComponent::AngleProvider,
+                LifecycleState::Dormant,
+            );
+            if cache_enabled {
+                let _ = session.transition_component(
+                    GraphicsComponent::ShaderCache,
+                    LifecycleState::Dormant,
+                );
+            }
             let _ = session.return_dormant();
             Err(err)
         }

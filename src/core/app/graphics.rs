@@ -1,9 +1,26 @@
-//! Core composition over the Zephyr graphics subsystem (ADR 113, Z01).
-//! Keeps graphics policy, backend selection, and session supervision in Core
-//! without introducing dynamic dispatch, locks, or heap allocation.
+//! Core composition over the Zephyr graphics subsystem (ADR 113, Z01–Z02).
+//! Keeps graphics policy, backend selection, QGK pressure mapping, and session
+//! supervision in Core without introducing dynamic dispatch, locks, or heap allocation.
 
-use crate::core::contracts::graphics::{GraphicsBackend, PresenterBackend};
-use crate::subsystems::zephyr::{DEFAULT_BUDGET, GraphicsSession};
+use crate::core::contracts::graphics::{GraphicsBackend, MemoryPressure, PresenterBackend};
+use crate::platforms::memory_pressure::PressureLevel;
+use crate::subsystems::zephyr::{DEFAULT_BUDGET, GraphicsSession, effective_budget};
+
+/// Maps the host macOS pressure level into the platform-neutral Zephyr contract.
+#[must_use]
+pub const fn map_pressure(level: PressureLevel) -> MemoryPressure {
+    match level {
+        PressureLevel::Normal => MemoryPressure::Normal,
+        PressureLevel::Warning => MemoryPressure::Warning,
+        PressureLevel::Critical => MemoryPressure::Critical,
+    }
+}
+
+/// Reads current host memory pressure, defaulting to `Normal` if unavailable.
+#[must_use]
+pub fn current_pressure() -> MemoryPressure {
+    PressureLevel::current().map_or(MemoryPressure::Normal, map_pressure)
+}
 
 /// Returns the active host presenter backend (single A/B seam for Z03).
 #[must_use]
@@ -11,10 +28,23 @@ pub const fn presenter_backend() -> PresenterBackend {
     PresenterBackend::SwiftAppKit
 }
 
-/// Constructs a dormant Zephyr session wrapping the existing production path.
+/// Constructs a dormant Zephyr session sized for the supplied host pressure.
 #[must_use]
-pub const fn session_for_backend(backend: GraphicsBackend) -> GraphicsSession {
-    GraphicsSession::new(backend, presenter_backend(), DEFAULT_BUDGET)
+pub const fn session_for_pressure(
+    backend: GraphicsBackend,
+    pressure: MemoryPressure,
+) -> GraphicsSession {
+    GraphicsSession::new(
+        backend,
+        presenter_backend(),
+        effective_budget(DEFAULT_BUDGET, pressure),
+    )
+}
+
+/// Constructs a dormant Zephyr session sized for the live host pressure.
+#[must_use]
+pub fn session_for_current_pressure(backend: GraphicsBackend) -> GraphicsSession {
+    session_for_pressure(backend, current_pressure())
 }
 
 /// Maps a producer's initial ANGLE display probe to the session backend.
@@ -30,7 +60,7 @@ pub const fn backend_for_angle_request(requested: bool) -> GraphicsBackend {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::contracts::graphics::LifecycleState;
+    use crate::core::contracts::graphics::{GraphicsComponent, LifecycleState, PressureAction};
 
     #[test]
     fn core_graphics_defaults_match_allocator_and_current_presenter() {
@@ -40,11 +70,37 @@ mod tests {
             GraphicsBackend::AngleMetal
         );
         assert_eq!(backend_for_angle_request(false), GraphicsBackend::Software);
+        assert_eq!(map_pressure(PressureLevel::Normal), MemoryPressure::Normal);
+        assert_eq!(
+            map_pressure(PressureLevel::Warning),
+            MemoryPressure::Warning
+        );
+        assert_eq!(
+            map_pressure(PressureLevel::Critical),
+            MemoryPressure::Critical
+        );
 
-        let mut session = session_for_backend(GraphicsBackend::AngleMetal);
+        let mut session =
+            session_for_pressure(GraphicsBackend::AngleMetal, MemoryPressure::Warning);
         assert_eq!(session.state(), LifecycleState::Dormant);
+        assert_eq!(session.descriptor().budget.max_outstanding_buffers, 256);
+        assert_eq!(session.descriptor().budget.shader_cache_bytes, 16 << 20);
         session.begin_init().unwrap();
         session.activate().unwrap();
+        session
+            .transition_component(GraphicsComponent::ShaderCache, LifecycleState::Initializing)
+            .unwrap();
+        session
+            .transition_component(GraphicsComponent::ShaderCache, LifecycleState::Active)
+            .unwrap();
+        session
+            .transition_component(GraphicsComponent::ShaderCache, LifecycleState::Idle)
+            .unwrap();
+        assert_eq!(
+            session.apply_pressure(MemoryPressure::Warning),
+            PressureAction::TrimIdle { suspended: 1 }
+        );
+        session.mark_idle().unwrap();
         session.release().unwrap();
         assert_eq!(
             session.descriptor().budget.max_buffer_bytes,

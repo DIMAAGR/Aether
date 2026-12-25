@@ -1790,7 +1790,15 @@ O ajuste por proporção ampliava o conteúdo e o teto fixo de 800 pontos deixav
    - `src/subsystems/zephyr/` (a partir da `Z01`): módulos criados **apenas** quando houver código real (sem arquivos vazios ou abstrações especulativas): memória/buffers/texturas, cache/compilação de shaders, compositor, frame scheduler, despacho dinâmico e frontends futuros (GLES/Vulkan).
    - `src/subsystems/android/display/`: contratos Android (`SurfaceFlinger`, `WindowManager`, `DisplayManager`, `VSync`, `WindowSession`).
    - `src/platforms/macos/`: primitivas nativas do macOS (AppKit, Metal, `IOSurface`, `CAMetalLayer`, `CADisplayLink`).
-2. **Ordem obrigatória de execução.** Concluir **`Z00`** (auditoria integral, baseline multi-app, histórico pré-`angle_display` e mapa HTML offline) **antes** de qualquer otimização `Z01–Z11`. Priorizar **`Z00–Z06`** (fundação, QGK, apresentador Rust A/B, zero-copy `IOSurface`/fences, compositor dinâmico e frame scheduler) antes de investir semanas reimplementando a ANGLE (`Z08`) ou Vulkan (`Z09`).
+2. **Ordem de execução revisada após a `Z00` (25/12/2026).** Concluída a `Z00` e a fundação `Z01`, a prioridade passa a atacar primeiro liberação física real de memória e o caminho de cópia GPU→CPU→GPU antes de reescrever o apresentador Swift:
+   1. **`Z02` (`AET-210`) — Integração QGK real** (crítica): além da máquina de estados e do orçamento, comprovar liberação física efetiva de buffers/recursos ociosos (ex.: buffer `out_reserve` retido em `angle_display` e superfícies retidas em `Notes`).
+   2. **`Z04` (`AET-212`) — Zero-copy e memória gráfica** (crítica): `IOSurface` compartilhada + fences reais eliminando `glReadPixels`, flip vertical por 3× `memcpy`/linha, socket `64 MiB` e loop de opacidade alpha em CPU.
+   3. **`Z06` (`AET-214`) — Frame Scheduler e VSync** (alta): `CADisplayLink` / ProMotion preservando C11 (`AET-152`).
+   4. **`Z03` (`AET-211`) — Apresentador nativo Rust** (alta, A/B com Swift): construído já sobre o fluxo zero-copy.
+   5. **`Z05` (`AET-213`) — Compositor dinâmico** (alta): substituir `cover()`/blend CPU e `framebufferOnly = false`.
+   6. **`Z07` (`AET-215`) — HWUI/Skia Metal e cache LRU de shaders** (alta).
+   7. **`Z08` (`AET-216`) — Frontend GLES próprio / redução ou substituição da ANGLE** (posterior).
+   8. **`Z09` (`AET-217`) — Vulkan WSI** (posterior, integra `AET-035`).
 3. **Ciclo de vida QGK.** Cada componente gráfico (dispositivo Metal, contextos, ANGLE, EGL/GLES, Vulkan, compilador de shaders, compositor, decodificação de vídeo, diagnóstico, texturas e apresentação) adota os estados `Dormant`, `Initializing`, `Active`, `Idle`, `Suspended` e `Released`, integrados à pressão de memória (`Warning`/`Critical`) sem destruir recursos ainda em uso pela GPU.
 4. **Coexistência A/B e critérios de remoção.**
    - O apresentador Swift (`src/platforms/macos/android_window.swift`) e o apresentador Rust (`Z03`) coexistem selecionáveis por flag/configuração até comprovar paridade funcional completa (janela, Dock, teclado/mouse/gestos, clipboard, resize, fullscreen, troca de monitor, HiDPI, escala, permissões, Aether Settings, encerramento e estabilidade).

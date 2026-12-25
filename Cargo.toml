@@ -1,6 +1,6 @@
 [package]
 name = "aether"
-version = "0.23.25+183"
+version = "0.23.26+184"
 edition = "2024"
 rust-version = "1.85"
 description = "Compatibilidade Android para desktop, começando pelo macOS com Apple Silicon"
