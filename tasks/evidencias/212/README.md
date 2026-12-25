@@ -34,6 +34,20 @@ Tempo até o kernel liberar a superfície depois que o nome chega, em 40 execuç
 
 O `render-probe` cobre `PixelCopy` de janela e de `SurfaceView`, `TextureView`, blur, sombra, shader e bitmaps de hardware. A primeira versão falhou em `Bitmap.createBitmap(Picture)`, que voltava preto.
 
+### Mais apps (`0.23.32+190`)
+
+Tela inicial, uma rodada por motor, sem interação. Nenhuma falha fatal nem quadro recusado.
+
+| App | Quadros no Zephyr | Resultado |
+| --- | --- | --- |
+| Material Files | 15 por IOSurface | Idêntica (`run-20261225-203621`, `203635`) |
+| VLC | 7 por IOSurface | Idêntica (`203649`, `203704`) |
+| Fossify Clock | 19 por IOSurface | Só mudam os dígitos da hora (`204045`, `204058`) |
+| Flutter McSweepy | 3 por memória | Idêntica (`204128`, `204148`). Usa `SurfaceView`, que ainda não tem caminho sem cópia |
+| Fossify Gallery | Sem resultado | Parou no pedido de permissão, que ninguém respondeu. Saída 3 nos dois motores (`203809`, `203927`) |
+
+Counter e Uptodown não foram testados.
+
 ## Medição
 
 [abba-187.jsonl](abba-187.jsonl) · `run-20261225-194547*` · mesma build, ordem Legacy, Zephyr, Zephyr, Legacy, três vezes por app. Aberturas quentes. Medianas. 24 de 24 com saída 0, sem falha fatal e com o caminho esperado. Uma amostra Zephyr de Notes (`activity-b7048bd1…`) começou em pressão Warning e fica fora da tabela.

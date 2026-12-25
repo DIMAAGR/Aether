@@ -95,7 +95,7 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
-**2026-12-25 · Zephyr gives idle pictures back, and sessions rotate by themselves · 0.23.32+190.** After 2.5 s without drawing, the graphics provider retires the shared pictures that are not on screen. In Calculator at rest it went from 42.5 to 32.4 MB, below the 35.6 MB of Legacy. Notes did not improve and still uses 7 MB more than Legacy, because its cursor keeps blinking. The first frame after a rest takes about 5 ms longer. Captures after pauses match Legacy in both apps. [Evidence](../../tasks/evidencias/212/README.md#repouso-02332190)
+**2026-12-25 · Zephyr gives idle pictures back, and sessions rotate by themselves · 0.23.32+190.** After 2.5 s without drawing, the graphics provider retires the shared pictures that are not on screen. In Calculator at rest it went from 42.5 to 32.4 MB, below the 35.6 MB of Legacy. Notes did not improve and still uses 7 MB more than Legacy, because its cursor keeps blinking. The first frame after a rest takes about 5 ms longer. Captures after pauses match Legacy in both apps, and so do the first screens of Material Files, VLC and a Flutter game. [Evidence](../../tasks/evidencias/212/README.md#repouso-02332190)
 
 A run with full logs now applies the limit of ten kept sessions when it ends. Before, that depended on a manual command, and 190 sessions had filled the disk. The rotation skips a session whose files are open and waits while a batch is running. Targeted tests passed 49 of 49 serially, and the retention tests 19 of 19. The complete suite was not repeated.
 

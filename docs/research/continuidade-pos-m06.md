@@ -5,7 +5,7 @@
 - **Fase.** Z04 em validação. [Evidências](../../tasks/evidencias/212/README.md) com contrato, imagem e medição ABBA.
 - **Próximo passo.** Reduzir o anel de apps que desenham devagar sem parar, como Notes com o cursor piscando, que ainda gasta 7 MB a mais que o Legacy. O repouso da `0.23.32+190` só atende apps parados. Encolher o pbuffer já foi testado e não economiza nada.
 - **Disco.** Cada sessão com `-l` roda a retenção de dez sessões ao terminar. Os logs de texto das sessões citadas que saíram em 25/12 estão em `target/session-logs/citadas-20261225.tar.gz`, só neste Mac.
-- **Depois.** Counter, Material Files, VLC, Uptodown, Flutter e o GIF Gallery no Zephyr, e então a Z06 ([AET-214](../../tasks/214-zephyr-frame-scheduler.md)).
+- **Depois.** Counter, Uptodown e Gallery no Zephyr. Material Files, VLC, Clock e Flutter já [conferem com o Legacy](../../tasks/evidencias/212/README.md#mais-apps-02332190) na tela inicial. Então a Z06 ([AET-214](../../tasks/214-zephyr-frame-scheduler.md)).
 - **Pendente.** Fence assíncrona, que depende da ANGLE. Aberturas frias. Pressão aplicada durante a sessão, e não só na abertura. M00 e regressão de encerramento, que dependem de aprovação.
 - **Achados fora da Z04.** Janela que não cresce depois de encolher ([AET-197](../../tasks/197-janela-que-cresce.md)). `cargo test --lib` oscila em paralelo e passa com `--test-threads=1`.
 - **Reproduzir.** `sh tests/differential/host/angle_display.sh shared` para o contrato. Para dirigir um app sem foco, build com `counter-audit`, `AETHER_APP_SCRIPT` e `AETHER_SCRIPT_ASIDE=1`, com `HOME` em `target/launchers.noindex/z04-187-lab`.
