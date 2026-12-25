@@ -173,6 +173,13 @@ pub(super) fn platform_rules(
     low_ram: bool,
 ) -> io::Result<crate::android::package::system_config::Collector> {
     use crate::android::package::system_config::{Collector, Partition};
+    use std::sync::OnceLock;
+    static RULES_NORMAL: OnceLock<Collector> = OnceLock::new();
+    static RULES_LOW_RAM: OnceLock<Collector> = OnceLock::new();
+    let cache = if low_ram { &RULES_LOW_RAM } else { &RULES_NORMAL };
+    if let Some(collector) = cache.get() {
+        return Ok(collector.clone());
+    }
     let base = crate::platforms::runtime::root().join("target");
     let system = system_image()?;
     let store = package_cache::directory(&base.join("store/sha256"))?;
@@ -195,7 +202,7 @@ pub(super) fn platform_rules(
             Partition::Platform,
         )?;
     }
-    Ok(collector)
+    Ok(cache.get_or_init(|| collector).clone())
 }
 
 /// Every additional configuration document would need its own reviewed
@@ -283,12 +290,13 @@ pub(super) fn resolve_optional_libraries(
 pub(super) fn resolve_optional_libraries_cached(
     manifest: &crate::android::package::Manifest,
 ) -> io::Result<Option<crate::android::package::system_config::AbsentOptionalLibraries>> {
-    static PROVIDED: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    use crate::android::package::system_config::{Collector, Partition};
+    static CACHE: std::sync::OnceLock<(Vec<String>, Collector)> = std::sync::OnceLock::new();
     if !manifest.has_requested_java_libraries() {
         return Ok(None);
     }
-    let provided = match PROVIDED.get() {
-        Some(names) => names,
+    let (provided, rules) = match CACHE.get() {
+        Some(entry) => entry,
         None => {
             let mut names = Vec::new();
             visit_reviewed_manifests(|path, file| {
@@ -299,10 +307,25 @@ pub(super) fn resolve_optional_libraries_cached(
                 )?);
                 Ok(())
             })?;
-            PROVIDED.get_or_init(|| names)
+            let base = crate::platforms::runtime::root().join("target");
+            let snapshot =
+                package_cache::directory(&super::essentials().join("android/property-snapshot"))?;
+            check_library_config(&snapshot)?;
+            packages().ok_or(BAD)?;
+            let mut rules = platform_rules(false)?;
+            for directory in ["/etc/permissions/", "/etc/sysconfig/"] {
+                for xml in role_apex::documents(&base.join("store"), directory)? {
+                    rules.read(&xml, Partition::Device)?;
+                }
+            }
+            CACHE.get_or_init(|| (names, rules))
         }
     };
-    resolve_optional_libraries_with_names(manifest, provided).map(Some)
+    let staged_libs = shared_java_libraries();
+    let staged: Vec<&str> = staged_libs.iter().map(|(guest, _)| *guest).collect();
+    rules
+        .resolve_java_libraries(manifest, provided, &staged)
+        .map(Some)
 }
 
 fn visit_reviewed_manifests(

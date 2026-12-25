@@ -278,7 +278,7 @@ impl AbsentOptionalLibraries {
 
 /// Collects the files, then [`Collector::finish`] applies the device state
 /// and the unavailable features last, as r1 does.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Collector {
     available: BTreeMap<String, i32>,
     unavailable: BTreeSet<String>,

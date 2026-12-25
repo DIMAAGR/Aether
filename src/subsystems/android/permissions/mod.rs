@@ -69,7 +69,7 @@ fn isolated(app_id: u32) -> bool {
     (90_000..=99_999).contains(&app_id)
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct AppState {
     package: String,
     /// Every request in the manifest, known or not, with its fixed
@@ -97,7 +97,7 @@ struct AppState {
     battery_optimization: Option<bool>,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Permissions {
     registry: BTreeMap<String, Definition>,
     trees: BTreeMap<String, permission_decl::PermissionTree>,
