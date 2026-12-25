@@ -76,11 +76,12 @@ const GET_COMPONENT_ENABLED_SETTING: u32 = 88;
 const GET_SYSTEM_AVAILABLE_FEATURES: u32 = 103;
 const HAS_SYSTEM_FEATURE: u32 = 104;
 const NOTIFY_DEX_LOAD: u32 = 110;
+const GET_PERMISSION_CONTROLLER_PACKAGE_NAME: u32 = 144;
 const GET_SDK_SANDBOX_PACKAGE_NAME: u32 = 145;
 const QUERY_PROPERTY: u32 = 209;
 const PING: u32 = 0x5f50_4e47;
 const INTERFACE: u32 = 0x5f4e_5446;
-const ANSWERED: [u32; 23] = [
+const ANSWERED: [u32; 24] = [
     QUERY_INTENT_RECEIVERS,
     QUERY_CONTENT_PROVIDERS,
     GET_RECEIVER_INFO,
@@ -102,6 +103,7 @@ const ANSWERED: [u32; 23] = [
     GET_SYSTEM_AVAILABLE_FEATURES,
     HAS_SYSTEM_FEATURE,
     NOTIFY_DEX_LOAD,
+    GET_PERMISSION_CONTROLLER_PACKAGE_NAME,
     GET_SDK_SANDBOX_PACKAGE_NAME,
     QUERY_PROPERTY,
 ];
@@ -224,6 +226,7 @@ pub(crate) type FeatureTable = std::sync::LazyLock<
 #[derive(Clone, Copy)]
 pub(crate) struct SystemPackages {
     pub(crate) sdk_sandbox: &'static str,
+    pub(crate) permission_controller: &'static str,
     pub(crate) provider_actions: &'static [&'static str],
     pub(crate) properties: &'static [&'static str],
 }
@@ -1226,6 +1229,14 @@ impl PackageAuthority {
                         .has(&name, version),
                 ));
             }
+            GET_PERMISSION_CONTROLLER_PACKAGE_NAME => {
+                finish(&mut request)?;
+                reply.string(
+                    (self.system)()
+                        .ok_or_else(|| unanswered("permission controller role"))?
+                        .permission_controller,
+                );
+            }
             GET_SDK_SANDBOX_PACKAGE_NAME => {
                 finish(&mut request)?;
                 reply.string(
@@ -1434,6 +1445,7 @@ mod tests {
             system: || {
                 Some(SystemPackages {
                     sdk_sandbox: "com.android.sdksandbox",
+                    permission_controller: "com.android.permissioncontroller",
                     provider_actions: &[],
                     properties: &[],
                 })
@@ -1537,6 +1549,7 @@ mod tests {
                         | GET_INSTALLED_PACKAGES
                         | GET_INSTALLED_APPLICATIONS
                         | GET_SYSTEM_AVAILABLE_FEATURES
+                        | GET_PERMISSION_CONTROLLER_PACKAGE_NAME
                 )
             })
             .collect();
@@ -2374,6 +2387,7 @@ mod tests {
         owner.system = || {
             Some(SystemPackages {
                 sdk_sandbox: "",
+                permission_controller: "",
                 properties: &[],
                 provider_actions: &["dev.find"],
             })
@@ -2466,6 +2480,7 @@ mod tests {
         authority.system = || {
             Some(SystemPackages {
                 sdk_sandbox: "com.android.sdksandbox",
+                permission_controller: "com.android.permissioncontroller",
                 provider_actions: &[],
                 properties: &["android.window.PROPERTY_COMPAT_ALLOW_SANDBOXING_VIEW_BOUNDS_APIS"],
             })
@@ -2670,5 +2685,30 @@ mod tests {
         owner.features = FeatureTable::new(Box::new(|| Err(io::ErrorKind::NotFound.into())));
         let missing = owner.answer(&call(GET_SYSTEM_AVAILABLE_FEATURES, UID, &req.bytes));
         assert_eq!(exception(&missing.bytes), EX_UNSUPPORTED_OPERATION);
+    }
+
+    #[test]
+    fn get_permission_controller_package_name_follows_system_inventory() {
+        let mut owner = captured_packages();
+        let mut req = Writer::default();
+        req.interface(DESCRIPTOR);
+        let reply = owner.answer(&call(GET_PERMISSION_CONTROLLER_PACKAGE_NAME, UID, &req.bytes));
+        let mut r = Reader::new(&reply.bytes);
+        assert_eq!(r.i32().unwrap(), 0);
+        assert_eq!(r.string().unwrap(), "com.android.permissioncontroller");
+        assert!(r.is_empty());
+
+        let mut trailing = req.bytes.clone();
+        trailing.extend_from_slice(&[0; 4]);
+        assert_eq!(
+            exception(&owner.answer(&call(GET_PERMISSION_CONTROLLER_PACKAGE_NAME, UID, &trailing)).bytes),
+            EX_BAD_PARCELABLE
+        );
+
+        owner.system = || None;
+        assert_eq!(
+            exception(&owner.answer(&call(GET_PERMISSION_CONTROLLER_PACKAGE_NAME, UID, &req.bytes)).bytes),
+            EX_UNSUPPORTED_OPERATION
+        );
     }
 }

@@ -501,7 +501,13 @@ impl CodeServer {
                                 break;
                             }
                         }
-                        Ok(None) | Err(_) => {
+                        Ok(None) => {
+                            if stream.write_all(&[0]).is_err() {
+                                break;
+                            }
+                        }
+                        Err(error) => {
+                            eprintln!("neighbors: code {guest_path}: {error}");
                             if stream.write_all(&[0]).is_err() {
                                 break;
                             }
@@ -535,7 +541,18 @@ fn parse_neighbor_code_path(path: &str) -> Option<&str> {
     Some(pkg)
 }
 
+fn neighbor_code_dir(other: &Known) -> io::Result<String> {
+    if other.has_runtime {
+        Ok(recorded(other)?.package.code_path)
+    } else {
+        let first: &[u8; 16] = other.digest[..16].try_into().expect("32-byte digest");
+        let second: &[u8; 16] = other.digest[16..].try_into().expect("32-byte digest");
+        Ok(app_info::code_path(&other.package, first, second))
+    }
+}
+
 fn open_visible_neighbor_code(shared: &Arc<Shared>, guest_path: &str) -> io::Result<Option<File>> {
+    use std::io::{Seek, SeekFrom};
     use std::os::unix::fs::MetadataExt;
     let Some(pkg) = parse_neighbor_code_path(guest_path) else {
         return Ok(None);
@@ -552,18 +569,17 @@ fn open_visible_neighbor_code(shared: &Arc<Shared>, guest_path: &str) -> io::Res
     if !allowed {
         return Ok(None);
     }
-    let first: &[u8; 16] = other.digest[..16].try_into().expect("32-byte digest");
-    let second: &[u8; 16] = other.digest[16..].try_into().expect("32-byte digest");
-    let expected = format!("{}/base.apk", app_info::code_path(&other.package, first, second));
+    let expected = format!("{}/base.apk", neighbor_code_dir(&other)?);
     if guest_path != expected {
         return Ok(None);
     }
-    let file = container::base_file(&other.package)?;
+    let mut file = container::base_file(&other.package)?;
     let before = file.metadata()?;
     if !before.is_file() || before.nlink() != 1 || before.len() > SOURCE_LIMIT {
         return Ok(None);
     }
     let actual = crate::shared::algorithms::digest::sha256_stream_hex(&file, SOURCE_LIMIT)?;
+    file.seek(SeekFrom::Start(0))?;
     private_files::same_version(&before, &file.metadata()?)?;
     let expected_hex: String = other.digest.iter().map(|b| format!("{b:02x}")).collect();
     if actual != expected_hex {
@@ -719,10 +735,8 @@ impl Others for Neighbors {
             recorded(&other)?.package
         } else {
             let target = app_info::target_sdk(&other.manifest)?;
-            let first: &[u8; 16] = other.digest[..16].try_into().expect("32-byte digest");
-            let second: &[u8; 16] = other.digest[16..].try_into().expect("32-byte digest");
             app_info::PackageState {
-                code_path: app_info::code_path(&other.package, first, second),
+                code_path: neighbor_code_dir(&other)?,
                 app_id: i32::try_from(other.uid).map_err(|_| io::ErrorKind::InvalidData)?,
                 se_info: app_info::default_se_info(target),
                 primary_cpu_abi: None,

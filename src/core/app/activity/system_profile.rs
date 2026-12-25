@@ -75,6 +75,7 @@ fn reviewed_packages(pins: &[u8]) -> Option<crate::android::package::authority::
     (sha256_hex(pins) == "bab3cee1a7017bc3c72af24c0eb4910b34d33e11f3a0c0c941ac4edad63ec71b")
         .then_some(crate::android::package::authority::SystemPackages {
             sdk_sandbox: "com.android.sdksandbox",
+            permission_controller: "com.android.permissioncontroller",
             properties: &["android.internal.PROPERTY_NO_APP_DATA_STORAGE"],
             // One entry per filter action in scan order, checked by review_packages.
             provider_actions: &[
