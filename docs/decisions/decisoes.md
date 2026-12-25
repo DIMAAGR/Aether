@@ -1752,3 +1752,26 @@ O ajuste por proporção ampliava o conteúdo e o teto fixo de 800 pontos deixav
 **Consequências.** Medições reais `0.22.17+156` → `0.22.18+157` (`run-20261225-005031.I7X5FYH9`, 7/7 apps `rc=0/0`, `drop=0/0`, `Warning`): total de alocações Rust da CLI caiu de **-54,2% a -89,9%** (`microG`: `2358,7 → 238,4 MiB`; `VLC`: `1277,5 → 229,5 MiB`; `Uptodown`: `817,5 → 308,2 MiB`; `Files`: `487,5 → 113,3 MiB`; `Notes`: `152,1 → 44,5 MiB`; `Math`: `100,4 → 41,3 MiB`; `Counter`: `73,2 → 33,6 MiB`). `T0→T8` caiu em todos os 7 apps (`microG`: `13192 → 10934 ms`, `VLC`: `6223 → 5232 ms`, `Uptodown`: `4126 → 3680 ms`, `Notes`: `3048 → 2241 ms`, `Math`: `3069 → 2303 ms`, `Counter`: `2295 → 2081 ms`). Processos residentes permanecem 8 em apps visuais (9 no microG) e seguem documentados na AET-206 para futura avaliação de Gate OUT (`check-policy`, `vold`) e redução de `angle_display`.
 
 **Revisão.** Rever se novos formatos (split APKs ou ZIP64) exigirem streaming de leitura para `lib/arm64-v8a/*.so` ou mapeamento `mmap` somente leitura com validação de página.
+
+## ADR 112 — Aether Natural CLI determinística sobre a CLI tradicional e o Core compartilhado
+
+**Estado: aprovada em 25/12/2026.** Origem na [AET-207](../../tasks/207-natural-cli.md) (`0.23.0+158`).
+
+**Necessidade.** A CLI tradicional baseada em flags oferece precisão para scripts e automação, mas tem descoberta e legibilidade difíceis para novos usuários, além de comandos úteis (`microg`, `accounts`) ocultos do `--help` e ausência de integração direta do novo profiler (`tools/profile/`) e de autocomplete contextual.
+
+**Decisão.** Adicionar uma gramática determinística em inglês sob `src/interfaces/cli/natural/`, coexistindo 100% com a sintaxe tradicional:
+- **Zero IA, zero LLM, zero NLP externo, zero `eval`/shell e zero acesso à rede.** O parser traduz cláusulas naturais diretamente para o `argv` canônico da CLI tradicional, garantindo por construção a mesma validação, contratos do Core e códigos de saída sem duplicar regra de negócio.
+- **Pass-through intacto:** comandos tradicionais não passam pelo tradutor natural (`is_natural` retorna `false`), preservando compatibilidade integral de flags, saídas e scripts.
+- **Fonte única de vocabulário (`vocabulary.rs`):** alimenta parser, validação, ajuda contextual (`help <tópico>`), sugestões por distância Damerau-Levenshtein (nunca auto-executadas), `aether explain` (livre de efeitos colaterais) e o autocomplete contextual (`completion zsh|bash|fish`, `install|uninstall|status`, `__complete`).
+- **Segurança preservada:** nenhuma cláusula natural implica `--yes` em operações destrutivas (`install`, `uninstall`, `reset`, `env reset`); termos ambíguos de permissão (`storage`, `storage access`) são recusados com alternativas explícitas; o aviso do ADR 104 permanece obrigatório (`with accepted warning` / `--accept-warning`).
+- **Benchmark e Profiler separados:** `--bench` permanece sem instrumentação pesada; `--profile` / `aether profile` acionam `tools/profile/collect.py` e `build_report.py` com rótulos explícitos `EXACT`, `SAMPLED`, `ESTIMATED` e `STATIC`.
+
+| Alternativa | Motivo |
+| --- | --- |
+| Usar LLM/NLP probabilístico para interpretar comandos | Imprevisível, lento, pesado em RAM no M3 de 8 GB e incompatível com automação determinística |
+| Duplicar handlers do Core para a sintaxe natural | Cria divergência de validação, segurança e códigos de saída |
+| Auto-instalar completion durante build ou execução comum | Altera arquivos pessoais do usuário sem consentimento explícito |
+
+**Consequências.** Novos usuários e scripts legíveis operam toda a CLI (`run`, `open`, `stop`, `benchmark`, `profile`, `show`, `allow`, `deny`, `reset`, `set`, `install`, `check`, `verify`, `uninstall`, `inspect`, `diagnose`, `resolve`, `remove`, `test`, `call`, `probe`, `activity`, `microg`, `accounts`, `dashboard`) com autocomplete contextual e `explain` sem efeitos colaterais. Versão elevada para `0.23.0+158` (MINOR conforme ADR 078).
+
+**Revisão.** Rever se novos comandos exigirem cláusulas adicionais ou se o profiler passar a suportar alvos arbitrários fora de `tools/profile/collect.py::APP_MAP`.

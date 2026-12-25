@@ -8,6 +8,7 @@ mod args;
 #[cfg(feature = "keystore")]
 mod bench;
 mod call;
+mod completion;
 mod doctor;
 #[cfg(feature = "keystore")]
 mod environments;
@@ -15,8 +16,11 @@ mod exit;
 mod inspect;
 #[cfg(feature = "keystore")]
 mod installer;
+mod natural;
 #[cfg(feature = "keystore")]
 mod permissions;
+#[cfg(feature = "keystore")]
+mod profile;
 #[path = "../../release.rs"]
 mod release;
 
@@ -75,7 +79,55 @@ Códigos de saída:
   7  resultado indeterminado (doctor, inspect de .aet)";
 
 pub(crate) fn run(#[cfg(feature = "keystore")] entry: std::io::Result<i64>) -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let raw_args: Vec<String> = std::env::args().skip(1).collect();
+    // Fast paths that bypass natural translation completely.
+    if raw_args.first().map(String::as_str) == Some(RUNNER_MODE) {
+        return ExitCode::from(call::run_as_runner(&raw_args[1..]) as u8);
+    }
+    if raw_args.first().map(String::as_str) == Some("__complete") {
+        return ExitCode::from(completion::complete_command(&raw_args[1..]) as u8);
+    }
+    if raw_args.first().map(String::as_str) == Some("completion") {
+        return ExitCode::from(completion::run(&raw_args[1..]) as u8);
+    }
+    if raw_args.first().map(String::as_str) == Some("explain") {
+        return ExitCode::from(match natural::explain(&raw_args[1..]) {
+            Ok(text) => { print!("{text}"); exit::OK }
+            Err(msg) => usage_error(&msg),
+        } as u8);
+    }
+    #[cfg(feature = "keystore")]
+    if raw_args.first().map(String::as_str) == Some("profile") {
+        let translated = match natural::parse_profile_command(&raw_args[1..]) {
+            Ok(t) => t,
+            Err(msg) => return ExitCode::from(usage_error(&msg) as u8),
+        };
+        let opts = match profile::ProfileOptions::parse_run_args(&translated.argv[1..]) {
+            Ok(Some(o)) => o,
+            Ok(None) => return ExitCode::from(usage_error("missing --profile") as u8),
+            Err(msg) => return ExitCode::from(usage_error(&msg) as u8),
+        };
+        return ExitCode::from(profile::run_profile(&opts) as u8);
+    }
+    if matches!(raw_args.first().map(String::as_str), Some("-h" | "--help" | "help")) {
+        if let Some(topic) = raw_args.get(1).map(String::as_str) {
+            if let Some(text) = natural::examples::topic(Some(topic)) {
+                println!("{text}");
+                return ExitCode::from(exit::OK as u8);
+            }
+        }
+        println!("{USAGE}\n\n{}", natural::examples::NATURAL_OVERVIEW);
+        #[cfg(feature = "keystore")]
+        println!(
+            "\nperfil experimental: aether activity <install|open> <ambiente> <activity-probe.apk>"
+        );
+        return ExitCode::from(exit::OK as u8);
+    }
+    let args: Vec<String> = match natural::translate(&raw_args) {
+        Ok(Some(t)) => t.argv,
+        Ok(None) => raw_args,
+        Err(msg) => return ExitCode::from(usage_error(&msg) as u8),
+    };
     let code = match args.first().map(String::as_str) {
         Some(RUNNER_MODE) => call::run_as_runner(&args[1..]),
         Some("dashboard" | "task") => {
@@ -229,7 +281,7 @@ pub(crate) fn run(#[cfg(feature = "keystore")] entry: std::io::Result<i64>) -> E
             Err(message) => usage_error(&message),
         },
         Some("-h" | "--help" | "help") => {
-            println!("{USAGE}");
+            println!("{USAGE}\n\n{}", natural::examples::NATURAL_OVERVIEW);
             #[cfg(feature = "keystore")]
             println!(
                 "perfil experimental: aether activity <install|open> <ambiente> <activity-probe.apk>"
@@ -240,7 +292,10 @@ pub(crate) fn run(#[cfg(feature = "keystore")] entry: std::io::Result<i64>) -> E
             println!("aether {}", release::label(env!("CARGO_PKG_VERSION")));
             exit::OK
         }
-        Some(other) => usage_error(&format!("comando desconhecido `{other}`")),
+        Some(other) => {
+            let verbs: Vec<&str> = natural::vocabulary::TOP_VERBS.iter().map(|(v, _)| *v).collect();
+            usage_error(&natural::suggestions::format_suggestion(other, &verbs, ""))
+        }
         None => usage_error("nenhum comando informado"),
     };
     ExitCode::from(code as u8)
@@ -313,6 +368,13 @@ fn visual(action: &str, args: &[String], entry: std::io::Result<i64>) -> i32 {
             _ => return usage_error(HELP),
         },
         ("run", args) => {
+            match profile::ProfileOptions::parse_run_args(args) {
+                Ok(Some(opts)) => return profile::run_profile(&opts),
+                Ok(None) => {}
+                Err(msg) => return usage_error(&msg),
+            }
+            // Strip optional `--json` / `--out <path>` when paired with `--bench`.
+            let (bench_json, bench_out, filtered_args) = strip_bench_export(args);
             let Some(Launch {
                 target,
                 hold,
@@ -322,12 +384,19 @@ fn visual(action: &str, args: &[String], entry: std::io::Result<i64>) -> i32 {
                 repeat,
                 environment,
                 automation,
-            }) = parse_launch(args)
+            }) = parse_launch(&filtered_args)
             else {
                 return usage_error(HELP);
             };
             if let Some(n) = repeat {
-                bench::repeat(args, n)
+                if bench_json {
+                    return usage_error("--json export currently supports single --bench runs (omit --repeat)");
+                }
+                bench::repeat(&filtered_args, n)
+            } else if bench && bench_json {
+                entry.and_then(|start| {
+                    bench::single_json(start, target, logging, regime, bench_out.as_deref())
+                })
             } else if bench {
                 entry.and_then(|start| bench::single(start, target, logging, regime))
             } else {
@@ -364,6 +433,28 @@ fn visual(action: &str, args: &[String], entry: std::io::Result<i64>) -> i32 {
             exit::REJECTED
         }
     }
+}
+
+#[cfg(feature = "keystore")]
+fn strip_bench_export(args: &[String]) -> (bool, Option<String>, Vec<String>) {
+    if !args.iter().any(|a| a == "--bench") {
+        return (false, None, args.to_vec());
+    }
+    let mut json = false;
+    let mut out_path = None;
+    let mut rest = Vec::with_capacity(args.len());
+    let mut i = 0usize;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--json" if !json => { json = true; i += 1; }
+            "--out" if out_path.is_none() && i + 1 < args.len() => {
+                out_path = Some(args[i + 1].clone());
+                i += 2;
+            }
+            _ => { rest.push(args[i].clone()); i += 1; }
+        }
+    }
+    (json, out_path, rest)
 }
 
 #[cfg(feature = "keystore")]

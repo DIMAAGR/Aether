@@ -26,6 +26,45 @@ fn ms(ns: i64) -> f64 {
     ns as f64 / 1e6
 }
 
+pub(super) fn single_json(
+    start: i64,
+    target: &str,
+    logs: LaunchLogs,
+    regime: Regime,
+    out_path: Option<&str>,
+) -> io::Result<bool> {
+    let sample = startup::measure(start, target, logs, regime)?;
+    let m = &sample.memory;
+    let phases: Vec<String> = sample.intervals_ns[..PHASES.len()]
+        .iter()
+        .map(i64::to_string)
+        .collect();
+    let json = format!(
+        "{{\"schema\":\"1.0\",\"regime\":{},\"target\":{},\"pid\":{},\"pressure\":{},\"startup_ns\":{},\"shutdown_ns\":{},\"phases_ns\":[{}],\"peak_bytes\":{},\"idle_bytes\":{},\"shared_bytes\":{},\"peak_procs\":{},\"peak_threads\":{},\"idle_procs\":{},\"idle_threads\":{}}}\n",
+        super::apps::quoted(regime.name()),
+        super::apps::quoted(target),
+        sample.pid,
+        super::apps::quoted(&sample.pressure),
+        sample.startup_ns,
+        sample.intervals_ns[9],
+        phases.join(","),
+        m.peak.bytes,
+        m.idle.bytes,
+        m.shared_bytes.map_or_else(|| "null".into(), |v| v.to_string()),
+        m.peak.processes.len(),
+        m.peak.threads,
+        m.idle.processes.len(),
+        m.idle.threads,
+    );
+    if let Some(path) = out_path {
+        std::fs::write(path, json.as_bytes())?;
+        println!("bench · json exported to {path}");
+    } else {
+        print!("{json}");
+    }
+    Ok(true)
+}
+
 pub(super) fn single(
     start: i64,
     target: &str,

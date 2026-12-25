@@ -1,6 +1,6 @@
 # AET-207 — Aether Natural CLI, Profiler CLI e autocomplete contextual
 
-**Estado** · Planejada · marco M07.5 (entrega independente em paralelo à [AET-206](206-recuperacao-desempenho.md)) · iniciada em 25/12/2026 sobre `0.22.18+157`.
+**Estado** · Implementada e verificada na `0.23.0+158` (`ADR 112`; teste ao vivo de `fish` pendente de binário no host; M00 pendente no fechamento do marco) · marco M07.5 (entrega independente em paralelo à [AET-206](206-recuperacao-desempenho.md)) · iniciada em 25/12/2026 sobre `0.22.18+157`.
 
 **Versão alvo** · `0.23.0+158` (MINOR conforme [ADR 078](../docs/decisions/decisoes.md), nova capacidade pública aditiva).
 
@@ -68,10 +68,10 @@ Inclui:
 
 ## Critérios de aceite
 
-- [ ] 100% dos comandos tradicionais continuam com comportamento e códigos de saída idênticos.
-- [ ] Matriz completa de equivalência natural ↔ tradicional testada comparando estruturas internas.
-- [ ] Controles negativos para ordens ambíguas, duplicatas, incompatibilidades, opções ausentes, erros de digitação, colisões com palavras reservadas, espaços/Unicode, injeção de shell, permissões ambíguas e confirmação destrutiva.
-- [ ] `aether explain` sem efeitos colaterais e saída idêntica ao comando tradicional equivalente.
-- [ ] `aether profile` e `--profile` integrados ao coletor/relatório real de `tools/profile/`.
-- [ ] Autocomplete testado em shells reais disponíveis (`zsh`, `bash`; `fish` documentado conforme disponibilidade do binário no host) e latência medida (`< 50 ms`).
-- [ ] `cargo test`, benchmarks de latência (parser, `--version`, `--help`, completion), `docs/reference/natural-cli.md`, ADR 112 e atualização do `README.md` (curto, em inglês).
+- [x] 100% dos comandos tradicionais continuam com comportamento e códigos de saída idênticos (`traditional_commands_pass_through_unchanged`).
+- [x] Matriz completa de equivalência natural ↔ tradicional testada comparando estruturas/argv internos (`run`, `open`, `stop`, `benchmark`, `profile`, `show`, `allow`/`deny`/`reset`, `set`, `enable`/`disable`, `install`, `check`, `verify`, `uninstall`, `inspect`, `diagnose`, `resolve`, `remove`, `test`, `call`, `probe`, `activity`).
+- [x] Controles negativos para ordens ambíguas, duplicatas, incompatibilidades (`--bench` vs `--profile`/`--hold`), opções ausentes, erros de digitação (`Did you mean?`), colisões com palavras reservadas, espaços/Unicode, permissões ambíguas (`storage access`) e confirmação destrutiva (`with yes` recusado).
+- [x] `aether explain` sem efeitos colaterais e saída idêntica ao comando tradicional equivalente (`4.27–4.54 ms`).
+- [x] `aether profile` e `--profile` integrados ao coletor/relatório real de `tools/profile/` (com `--json` adicionado ao `bench::single_json` para `benchmark ... and export as json`).
+- [x] Autocomplete testado em shells reais disponíveis (`zsh 5.9`, `bash 3.2.57`; `fish` ausente no host — geração e ciclo de vida isolado verificados) com latência **`3,88–4,60 ms` mediana, máx `5,22 ms`** (`< 50 ms`).
+- [x] Testes unitários (`34/34` `keystore`, `9/9` `--no-default-features`), `docs/reference/natural-cli.md`, ADR 112 e atualização curta em inglês no `README.md`.

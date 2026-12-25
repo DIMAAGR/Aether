@@ -11,7 +11,7 @@
 *Between worlds. Beyond platforms.*
 
 ![Status](https://img.shields.io/badge/status-experimental-orange?style=flat-square)
-![Version](https://img.shields.io/badge/0.22.18-build%20157-2a1e5c?style=flat-square)
+![Version](https://img.shields.io/badge/0.23.0-build%20158-2a1e5c?style=flat-square)
 ![Platform](https://img.shields.io/badge/macOS-Apple%20Silicon-black?style=flat-square&logo=apple)
 ![Rust](https://img.shields.io/badge/Rust-2024-orange?style=flat-square&logo=rust)
 [![License](https://img.shields.io/badge/license-Apache--2.0-3321d6?style=flat-square)](LICENSE)
@@ -583,6 +583,7 @@ Native execution means guest code runs on your CPU, so containment comes before 
 | [Architecture](docs/architecture/arquitetura.md) · [QGK](docs/architecture/qgk.md) · [QuickCore](docs/architecture/quickcore.md) | How the pieces fit and who owns what |
 | [Decisions (ADRs)](docs/decisions/decisoes.md) | Every architectural decision and the reasons behind it |
 | [Compatibility matrix](docs/compatibility/matriz.md) · [Android contracts](docs/compatibility/contratos.md) | What works, scoped to the evidence behind it |
+| [Natural CLI](docs/reference/natural-cli.md) | Declarative English CLI syntax, profiler CLI, and shell completion |
 | [Engineering log](docs/progress/engineering-log.md) | Build-by-build results, measurements and milestone notes |
 | [Differential tests](tests/differential/README.md) · [M00 baseline](docs/engineering/baseline-m00.md) | How behaviour is compared with a real Android device |
 | [Research](docs/research/ecosystem/README.md) · [Risk register](docs/research/registro.md) | ART on macOS, code signing, the ecosystem and open risks |
