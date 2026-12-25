@@ -229,7 +229,24 @@ fn project(
             {
                 return Err(invalid("unavailable direct activity"));
             }
-            (class, None, 0, (0, None), leaf.bool(false, EXPORTED)?, leaf)
+            let default_exported = manifest
+                .target_sdk
+                .as_deref()
+                .and_then(|s| s.parse::<i32>().ok())
+                .is_some_and(|sdk| sdk < 31)
+                && manifest
+                    .declared
+                    .activity_filters
+                    .iter()
+                    .any(|f| f.activity == index);
+            (
+                class,
+                None,
+                0,
+                (0, None),
+                leaf.bool(default_exported, EXPORTED)?,
+                leaf,
+            )
         }
         Some(class) if class != name => {
             component = unique(class)?.0;

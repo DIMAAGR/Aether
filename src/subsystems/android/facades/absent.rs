@@ -26,7 +26,7 @@ const NULL_LIST: &[i32] = &[-1];
 /// A `Bundle` that is present and has no entries.
 const EMPTY_BUNDLE: &[i32] = &[1, 0];
 
-const SERVICES: [Absent; 15] = [
+const SERVICES: [Absent; 17] = [
     Absent {
         name: "trust",
         descriptor: "android.app.trust.ITrustManager",
@@ -193,6 +193,31 @@ const SERVICES: [Absent; 15] = [
             (100, &[0]),
             (133, &[]),
             (134, &[]),
+        ],
+    },
+    Absent {
+        name: "crossprofileapps",
+        descriptor: "android.content.pm.ICrossProfileApps",
+        // Single-profile host (user 0, zero managed profiles). Transaction
+        // codes verified against pinned Android 15 `framework.jar`.
+        answers: &[
+            (3, NOTHING), // getTargetUserProfiles -> empty List<UserHandle>
+            (4, FALSE),   // canInteractAcrossProfiles
+            (5, FALSE),   // canRequestInteractAcrossProfiles
+            (7, FALSE),   // canConfigureInteractAcrossProfiles
+            (8, FALSE),   // canUserAttemptToConfigureInteractAcrossProfiles
+        ],
+    },
+    Absent {
+        name: "telephony.registry",
+        descriptor: "com.android.internal.telephony.ITelephonyRegistry",
+        // No cellular modem, subscriptions, or radio state changes on desktop.
+        // Transaction codes verified against pinned Android 15 `framework.jar`.
+        answers: &[
+            (1, &[]), // addOnSubscriptionsChangedListener
+            (2, &[]), // addOnOpportunisticSubscriptionsChangedListener
+            (3, &[]), // removeOnSubscriptionsChangedListener
+            (4, &[]), // listenWithEventList
         ],
     },
 ];

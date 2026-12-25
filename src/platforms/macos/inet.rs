@@ -383,14 +383,67 @@ impl RouteChanges {
         Ok(Self(socket))
     }
 
-    /// Whether something changed since the last call.
+    /// Whether a real route, address, or interface change arrived since the
+    /// last call. Ignores lookup noise such as `RTM_MISS` (0x7), which probing
+    /// an unreachable IPv6 destination in `outgoing()` itself emits on macOS.
     pub(crate) fn news(&self) -> bool {
         let mut any = false;
         let mut message = [0; 2048];
-        while receive(self.0.as_fd(), &mut message, false).is_ok_and(|count| count > 0) {
-            any = true;
+        while let Ok(count) = receive(self.0.as_fd(), &mut message, false) {
+            if count == 0 {
+                break;
+            }
+            if count >= 4 && is_route_change(message[3]) {
+                any = true;
+            }
         }
         any
+    }
+}
+
+/// macOS `net/route.h` message types that indicate an actual routing, address,
+/// or interface state change (excluding `RTM_MISS`, `RTM_GET`, `RTM_LOSING`,
+/// `RTM_RESOLVE`, etc.).
+fn is_route_change(rtm_type: u8) -> bool {
+    matches!(
+        libc::c_int::from(rtm_type),
+        libc::RTM_ADD
+            | libc::RTM_DELETE
+            | libc::RTM_CHANGE
+            | libc::RTM_NEWADDR
+            | libc::RTM_DELADDR
+            | libc::RTM_IFINFO
+            | libc::RTM_IFINFO2
+    )
+}
+
+#[cfg(test)]
+mod route_tests {
+    use super::*;
+
+    #[test]
+    fn route_filter_ignores_miss_and_keeps_state_changes() {
+        for real in [
+            libc::RTM_ADD,
+            libc::RTM_DELETE,
+            libc::RTM_CHANGE,
+            libc::RTM_NEWADDR,
+            libc::RTM_DELADDR,
+            libc::RTM_IFINFO,
+            libc::RTM_IFINFO2,
+        ] {
+            assert!(is_route_change(real as u8), "expected change for {real:#x}");
+        }
+        for noise in [
+            libc::RTM_GET,
+            libc::RTM_LOSING,
+            libc::RTM_REDIRECT,
+            libc::RTM_MISS,
+            libc::RTM_RESOLVE,
+            libc::RTM_GET2,
+        ] {
+            assert!(!is_route_change(noise as u8), "expected ignore for {noise:#x}");
+        }
     }
 }
 

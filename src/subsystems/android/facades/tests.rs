@@ -2465,7 +2465,20 @@ fn services_of_absent_features_answer_what_r1_gives_without_them() {
         assert_eq!(reply, [0, 0, 0, 0, 1, 0, 0, 0]);
     }
     assert!(absent::descriptor(FIRST_ABSENT_NODE - 1).is_none());
-    assert!(absent::descriptor(FIRST_ABSENT_NODE + 16).is_none());
+    assert!(absent::descriptor(FIRST_ABSENT_NODE + 17).is_none());
+    // Single-profile host: crossprofileapps reports no target profiles and false.
+    assert_eq!(words("crossprofileapps", 3), [0, 0]);
+    for code in [4, 5, 7, 8] {
+        assert_eq!(words("crossprofileapps", code), [0, 0]);
+    }
+    for mutating in [1, 2, 6, 9, 10] {
+        assert_eq!(words("crossprofileapps", mutating), [UNKNOWN_TRANSACTION]);
+    }
+    // No cellular modem: telephony.registry accepts listener registration as no-op.
+    for code in [1, 2, 3, 4] {
+        assert_eq!(words("telephony.registry", code), [0]);
+    }
+    assert_eq!(words("telephony.registry", 10), [UNKNOWN_TRANSACTION]);
     // No sensors: the native reply is the count alone.
     for (code, device) in [(1, false), (4, false), (7, true)] {
         let reply = ask(&mut owner, SENSOR_NODE, code, &[], |w| {

@@ -28,6 +28,7 @@ use std::sync::{
 pub(super) const OPEN_FILES: i32 = 32768;
 const EMFILE: i64 = 24;
 const NO_ENTRY: i64 = 2;
+const O_NONBLOCK: u32 = 0o4000;
 const O_NOFOLLOW: u32 = 0o100000;
 const O_LARGEFILE: u32 = 0o400000;
 const O_CLOEXEC: u32 = 0o2000000;
@@ -978,7 +979,8 @@ impl Descriptors {
         virtual_file: Option<Content>,
     ) -> Result<i64, super::Pending> {
         let started = super::scan_io::visual::start_open();
-        const SUPPORTED: u32 = O_CLOEXEC | O_LARGEFILE | O_NOFOLLOW | O_PATH | O_DIRECTORY;
+        const SUPPORTED: u32 =
+            O_CLOEXEC | O_LARGEFILE | O_NOFOLLOW | O_PATH | O_DIRECTORY | O_NONBLOCK;
         if flags & 3 == 1 || flags & 3 == 2 {
             return Ok(-EACCES);
         }
@@ -1040,7 +1042,7 @@ impl Descriptors {
                 status_flags: if flags & O_PATH != 0 {
                     flags & (O_PATH | O_DIRECTORY | O_NOFOLLOW)
                 } else {
-                    O_LARGEFILE | (flags & (O_NOFOLLOW | O_DIRECTORY))
+                    O_LARGEFILE | (flags & (O_NOFOLLOW | O_DIRECTORY | O_NONBLOCK))
                 },
             },
         );
@@ -2285,5 +2287,23 @@ mod tests {
         let mut data = [0; 1];
         assert_eq!(ds.read(fd, &mut data, None, |_| false), Ok(-14));
         assert_eq!(ds.read(fd, &mut data, None, |b| b == b"["), Ok(1));
+    }
+
+    #[test]
+    fn openat_nonblock_on_readonly_export_matches_linux() {
+        let mut ds = Descriptors::new();
+        ds.publish(b"/system/etc/fonts.xml", File::open("Cargo.toml").unwrap(), None)
+            .unwrap();
+        let fd = ds
+            .open(b"/system/etc/fonts.xml", O_NONBLOCK | O_CLOEXEC)
+            .unwrap() as i32;
+        let flags = ds.fcntl(fd, 3).unwrap();
+        assert_ne!(flags & i64::from(O_NONBLOCK), 0);
+        // Clearing O_NONBLOCK via F_SETFL succeeds while write flags stay rejected.
+        assert_eq!(ds.set_status_flags(fd, (flags as u32 & !O_NONBLOCK) as u64), Ok(0));
+        assert_eq!(ds.fcntl(fd, 3).unwrap() & i64::from(O_NONBLOCK), 0);
+        assert_eq!(ds.open(b"/system/etc/fonts.xml", 1 | O_NONBLOCK), Ok(-EACCES));
+        assert_eq!(ds.open(b"/system/etc/fonts.xml", 2 | O_NONBLOCK), Ok(-EACCES));
+        assert_eq!(ds.close(fd), 0);
     }
 }

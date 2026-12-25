@@ -888,13 +888,20 @@ fn parse_as(
                                     manifest.declared.launcher = launcher_attrs.cloned();
                                 }
                             }
+                            let legacy_filtered = filtered
+                                && manifest
+                                    .target_sdk
+                                    .as_deref()
+                                    .and_then(|s| s.parse::<i32>().ok())
+                                    .is_some_and(|sdk| sdk < 31);
                             if !declaration.is_alias
                                 && !selected
                                 && let Some(attrs) = explicit_attrs
-                                // Without filters it is private by default.
+                                // Without filters it is private by default. Prior to API 31,
+                                // an activity with intent-filters and omitted exported is legal.
                                 && match find(attrs, EXPORTED) {
                                     Some(Value::Bool(_)) => true,
-                                    None => !filtered,
+                                    None => !filtered || legacy_filtered,
                                     _ => false,
                                 }
                             {
@@ -1587,6 +1594,41 @@ pub(super) mod tests {
             .map(|(index, _)| *index)
             .collect();
         assert_eq!(admitted, [1]);
+    }
+
+    #[test]
+    fn filtered_activity_without_exported_follows_api_31_boundary() {
+        let build = |sdk: u32| {
+            let action = E("action", vec![("name", V::S("dev.app.OPEN"))], vec![]);
+            let children = vec![
+                launcher(
+                    "activity",
+                    vec![("name", V::S(".Main")), ("exported", V::B(true))],
+                ),
+                E(
+                    "activity",
+                    vec![("name", V::S(".Filtered"))],
+                    vec![E("intent-filter", vec![], vec![action])],
+                ),
+            ];
+            let root = E(
+                "manifest",
+                vec![],
+                vec![
+                    E("uses-sdk", vec![("targetSdkVersion", V::I(sdk))], vec![]),
+                    E("application", vec![], children),
+                ],
+            );
+            parse(&compile(&root, "dev.app"))
+                .unwrap()
+                .declared
+                .explicit_activities
+                .into_iter()
+                .map(|(index, _)| index)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(build(30), [1]);
+        assert_eq!(build(31), Vec::<usize>::new());
     }
 
     #[test]
