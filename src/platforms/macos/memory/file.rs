@@ -128,6 +128,85 @@ pub(crate) unsafe fn map(
     Ok(out as usize)
 }
 
+/// Private read-only mapping of an immutable host file (`PROT_READ | MAP_PRIVATE`).
+/// Keeps the descriptor alive for the lifetime of the mapping so unlink cannot
+/// invalidate the backing inode, and unmaps on drop.
+#[cfg(feature = "keystore")]
+pub(crate) struct ReadOnlyMap {
+    addr: *const u8,
+    len: usize,
+    map_len: usize,
+    _file: File,
+}
+
+// SAFETY: the mapping is immutable (`PROT_READ`) and backed by a private file
+// descriptor verified not to be concurrently writable by guests.
+#[cfg(feature = "keystore")]
+unsafe impl Send for ReadOnlyMap {}
+#[cfg(feature = "keystore")]
+unsafe impl Sync for ReadOnlyMap {}
+
+#[cfg(feature = "keystore")]
+impl std::ops::Deref for ReadOnlyMap {
+    type Target = [u8];
+
+    fn deref(&self) -> &[u8] {
+        // SAFETY: `addr` points to `map_len >= len` readable bytes mapped for
+        // the lifetime of `self`, and `self` never writes through it.
+        unsafe { std::slice::from_raw_parts(self.addr, self.len) }
+    }
+}
+
+#[cfg(feature = "keystore")]
+impl Drop for ReadOnlyMap {
+    fn drop(&mut self) {
+        // SAFETY: `addr` and `map_len` come verbatim from a successful `mmap`
+        // call owned exclusively by `self`.
+        unsafe {
+            libc::munmap(self.addr as *mut libc::c_void, self.map_len);
+        }
+    }
+}
+
+#[cfg(feature = "keystore")]
+impl ReadOnlyMap {
+    pub(crate) fn metadata(&self) -> io::Result<std::fs::Metadata> {
+        self._file.metadata()
+    }
+
+    /// Maps `file` read-only from offset 0 for exact byte length `len`.
+    /// Callers must verify ownership, link count, and version stability before
+    /// and after reading so no concurrent truncation can raise SIGBUS.
+    pub(crate) fn new(file: File, len: usize) -> io::Result<Self> {
+        let page = page_size();
+        let map_len = len
+            .checked_next_multiple_of(page)
+            .filter(|&n| len > 0 && n > 0)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "invalid map length"))?;
+        // SAFETY: `file` is live and open for reading; `map_len` is positive and
+        // page-aligned; Darwin zero-fills the trailing partial page.
+        let out = unsafe {
+            libc::mmap(
+                std::ptr::null_mut(),
+                map_len,
+                libc::PROT_READ,
+                libc::MAP_PRIVATE,
+                file.as_raw_fd(),
+                0,
+            )
+        };
+        if out == libc::MAP_FAILED {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(Self {
+            addr: out.cast::<u8>(),
+            len,
+            map_len,
+            _file: file,
+        })
+    }
+}
+
 /// Zeroed memory that several mappings can share. It has no name left.
 pub(crate) fn shared_memory(length: u64, reader: bool) -> io::Result<(File, Option<File>)> {
     let length = libc::off_t::try_from(length).map_err(|_| io::ErrorKind::InvalidInput)?;
@@ -387,6 +466,27 @@ mod tests {
         // SAFETY: file keeps this owned descriptor live throughout the call.
         let flags = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_GETFD) };
         assert!(flags >= 0 && flags & libc::FD_CLOEXEC != 0);
+        #[cfg(feature = "keystore")]
+        assert_eq!(
+            ReadOnlyMap::new(file, 0).err().unwrap().kind(),
+            io::ErrorKind::InvalidData
+        );
+    }
+
+    #[cfg(feature = "keystore")]
+    #[test]
+    fn read_only_map_reads_exact_bytes_across_page_boundary() -> io::Result<()> {
+        let mut nonce = [0; 8];
+        crate::platforms::process::entropy(&mut nonce)?;
+        let path = temporary_directory()?.join(format!("aet-ro-map-{:x}", u64::from_ne_bytes(nonce)));
+        let payload = vec![0x5a_u8; page_size() + 7];
+        std::fs::write(&path, &payload)?;
+        let file = File::open(&path)?;
+        let _ = std::fs::remove_file(&path);
+        let map = ReadOnlyMap::new(file, payload.len())?;
+        assert_eq!(&*map, payload.as_slice());
+        assert_eq!(map.metadata()?.len(), payload.len() as u64);
+        Ok(())
     }
 }
 

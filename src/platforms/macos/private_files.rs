@@ -62,6 +62,30 @@ pub(crate) fn read_versioned_object(
     Ok((bytes, metadata))
 }
 
+#[cfg(feature = "keystore")]
+pub(crate) fn map_versioned_object(
+    dir: &File,
+    name: &[u8],
+    limit: usize,
+) -> io::Result<(super::memory::file::ReadOnlyMap, std::fs::Metadata)> {
+    use std::os::unix::fs::MetadataExt;
+    let file = open(dir, name, true, false, false)?;
+    let metadata = file.metadata()?;
+    if !metadata.is_file()
+        || metadata.mode() & 0o7777 != 0o600
+        || metadata.nlink() != 1
+        || metadata.uid() != dir.metadata()?.uid()
+        || metadata.len() == 0
+        || metadata.len() > limit as u64
+    {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    let after = file.metadata()?;
+    same_version(&metadata, &after)?;
+    let map = super::memory::file::ReadOnlyMap::new(file, metadata.len() as usize)?;
+    Ok((map, metadata))
+}
+
 #[cfg(all(test, feature = "keystore"))]
 thread_local! {
     pub(crate) static INTERRUPT_BEFORE_RENAME: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };

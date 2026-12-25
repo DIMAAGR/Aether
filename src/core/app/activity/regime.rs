@@ -187,7 +187,7 @@ impl ComponentUse<'_> {
 /// launcher is not a grant to invent an app id or reuse SystemServer state.
 pub(super) fn quickcore(
     app: AdmittedApp,
-    bytes: Vec<u8>,
+    bytes: impl std::ops::Deref<Target = [u8]>,
     preverified_inventory: Option<package::Inventory>,
     logs: LaunchLogs,
     installed: Installed<'_>,

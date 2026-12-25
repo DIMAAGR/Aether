@@ -208,7 +208,17 @@ impl Shared {
             let [signer] = signature.signers.as_slice() else {
                 return Err(io::ErrorKind::Unsupported.into());
             };
-            let manifest = package::unverified_manifest(&file).map_err(io::Error::other)?;
+            let manifest = {
+                let cached = self
+                    .state()
+                    .listed
+                    .as_ref()
+                    .and_then(|listed| listed.iter().find(|m| m.package == package).cloned());
+                match cached {
+                    Some(manifest) => manifest,
+                    None => package::unverified_manifest(&file).map_err(io::Error::other)?,
+                }
+            };
             let signing = package::settings::verified_signing_info_from_file(
                 &file,
                 &signature,
@@ -638,6 +648,19 @@ impl Others for Neighbors {
         candidates.remove(&own.package);
         let mut visible = Vec::new();
         for name in candidates {
+            let already = {
+                let state = self.shared.state();
+                state.known.contains_key(&name) || state.callers.contains(&name)
+            };
+            if !already {
+                let light = container::base_file(&name)
+                    .and_then(|file| package::unverified_manifest_light(&file));
+                if let Ok(manifest) = light
+                    && let Ok(false) = package::sees(&own.manifest, &manifest)
+                {
+                    continue;
+                }
+            }
             match self.visible(&name) {
                 Ok(Some(_)) => visible.push(name),
                 Ok(None) => {}

@@ -57,7 +57,7 @@ pub(crate) fn sha256_matches_any(
     let mut hash = Sha256::new();
     let mut count = 0u64;
     let limit = *sizes.end();
-    let mut buffer = vec![0; limit.saturating_add(1).min(65536) as usize];
+    let mut buffer = [0u8; 65536];
     loop {
         let remaining = limit - count;
         let size = remaining.saturating_add(1).min(buffer.len() as u64) as usize;

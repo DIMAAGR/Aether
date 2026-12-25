@@ -151,6 +151,31 @@ pub(super) fn receipt(dir: &File, name: &str) -> io::Result<Manifest> {
     Ok(manifest)
 }
 
+/// The active base APK mapped read-only (`PROT_READ | MAP_PRIVATE`) and its
+/// verified SHA-256 hex digest, avoiding a full heap copy.
+fn base_mapped_with_digest(
+    dir: &File,
+    manifest: &Manifest,
+) -> io::Result<(crate::platforms::memory::file::ReadOnlyMap, String)> {
+    let mut parts = manifest.base.split('/').peekable();
+    let mut place = dir.try_clone()?;
+    while let Some(part) = parts.next() {
+        if parts.peek().is_some() {
+            place = files::open_directory(&place, part.as_bytes())?;
+            continue;
+        }
+        let (map, before) =
+            files::map_versioned_object(&place, part.as_bytes(), SOURCE_LIMIT as usize)?;
+        let digest = sha256_hex(&map);
+        files::same_version(&before, &map.metadata()?)?;
+        if digest != manifest.sha256 {
+            return Err(invalid("o hash do APK não confere"));
+        }
+        return Ok((map, digest));
+    }
+    Err(ErrorKind::InvalidData.into())
+}
+
 /// The active base APK and its verified SHA-256 hex digest.
 fn base_with_digest(dir: &File, manifest: &Manifest) -> io::Result<(Vec<u8>, String)> {
     let mut parts = manifest.base.split('/').peekable();
@@ -1064,13 +1089,17 @@ pub(super) fn base_file(name: &str) -> io::Result<File> {
 fn external_app_with_data(
     dir: &File,
     name: &str,
-) -> io::Result<(AdmittedApp, Vec<u8>, package::Inventory)> {
-    let (bytes, digest) = base_with_digest(dir, &receipt(dir, name)?)?;
-    let (app, inventory) = external::authenticate_with_inventory(&bytes, &digest)?;
+) -> io::Result<(
+    AdmittedApp,
+    crate::platforms::memory::file::ReadOnlyMap,
+    package::Inventory,
+)> {
+    let (map, digest) = base_mapped_with_digest(dir, &receipt(dir, name)?)?;
+    let (app, inventory) = external::authenticate_with_inventory(&map, &digest)?;
     if app.package() != name {
         return Err(ErrorKind::PermissionDenied.into());
     }
-    Ok((app, bytes, inventory))
+    Ok((app, map, inventory))
 }
 
 pub(super) fn has_external_by_name(name: &str) -> io::Result<bool> {
@@ -1086,7 +1115,13 @@ pub(super) fn has_external_by_name(name: &str) -> io::Result<bool> {
 
 pub(super) fn external_by_name_with_data(
     name: &str,
-) -> io::Result<Option<(AdmittedApp, Vec<u8>, package::Inventory)>> {
+) -> io::Result<
+    Option<(
+        AdmittedApp,
+        crate::platforms::memory::file::ReadOnlyMap,
+        package::Inventory,
+    )>,
+> {
     if !package_name(name) || name.len() > 230 {
         return Ok(None);
     }

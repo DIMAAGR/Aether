@@ -60,16 +60,32 @@ fn has_selection(target: &str) -> io::Result<bool> {
     Ok(path.extension().is_some_and(|ext| ext == "aet"))
 }
 
+enum ApkBytes {
+    Owned(Vec<u8>),
+    Mapped(crate::platforms::memory::file::ReadOnlyMap),
+}
+
+impl std::ops::Deref for ApkBytes {
+    type Target = [u8];
+
+    fn deref(&self) -> &[u8] {
+        match self {
+            Self::Owned(bytes) => bytes,
+            Self::Mapped(map) => map,
+        }
+    }
+}
+
 fn selection_with_data(
     target: &str,
-) -> io::Result<Option<(AdmittedApp, Option<(Vec<u8>, package::Inventory)>)>> {
+) -> io::Result<Option<(AdmittedApp, Option<(ApkBytes, package::Inventory)>)>> {
     if let Some(app) = named(target) {
         return Ok(Some((app, None)));
     }
     let path = Path::new(target);
     if !path.try_exists()? {
-        if let Some((app, bytes, inventory)) = container::external_by_name_with_data(target)? {
-            return Ok(Some((app, Some((bytes, inventory)))));
+        if let Some((app, map, inventory)) = container::external_by_name_with_data(target)? {
+            return Ok(Some((app, Some((ApkBytes::Mapped(map), inventory)))));
         }
     }
     if path.extension().is_some_and(|ext| ext == "aet") {
@@ -281,8 +297,8 @@ fn resolve_locked_with_preverified(
     reservation: &Reservation,
     lease: &volume::Lease,
     app: AdmittedApp,
-    preverified: Option<(Vec<u8>, package::Inventory)>,
-) -> io::Result<(catalog::Entry, Vec<u8>, Option<package::Inventory>)> {
+    preverified: Option<(ApkBytes, package::Inventory)>,
+) -> io::Result<(catalog::Entry, ApkBytes, Option<package::Inventory>)> {
     if let Some((bytes, inventory)) = preverified {
         pending::reject_pending(&reservation.0)?;
         let name = format!("{}.apk", app.stem());
@@ -316,7 +332,7 @@ fn resolve_locked_with_preverified(
         return Ok((entry, bytes, Some(inventory)));
     }
     let (entry, bytes) = resolve_locked(reservation, lease, app)?;
-    Ok((entry, bytes, None))
+    Ok((entry, ApkBytes::Owned(bytes), None))
 }
 
 /// Resolve an installed, approved launcher without starting Android or opening CE.
@@ -361,7 +377,7 @@ fn open_with_preverified(
     room: &Room,
     app: AdmittedApp,
     fresh: Option<volume::SettingsTables>,
-    preverified: Option<(Vec<u8>, package::Inventory)>,
+    preverified: Option<(ApkBytes, package::Inventory)>,
     opening: Opening,
 ) -> io::Result<bool> {
     let Opening {
@@ -805,7 +821,7 @@ fn launch_installed(target: &str, opening: Opening<'_>) -> io::Result<bool> {
     let rebuild = state != Installation::Installed && kept(&container::path(app)?)?;
     let preverified = if state == Installation::Absent || rebuild {
         let bytes = match preverified {
-            Some((bytes, _)) => bytes,
+            Some((bytes, _)) => bytes.to_vec(),
             None => container::admitted_bytes(app).map_err(|e| match e.kind() {
                 io::ErrorKind::NotFound => io::Error::new(
                     e.kind(),
