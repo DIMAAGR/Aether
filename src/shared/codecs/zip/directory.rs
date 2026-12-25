@@ -93,28 +93,78 @@ impl<'a> ZipArchive<'a> {
         if u64::from(start) + u64::from(size) > length {
             return Err(invalid(truncated("diretório central fora do arquivo")));
         }
-        let directory = read(start.into(), size as usize)?;
-        let mut at = 0;
-        while at + CENTRAL_SIZE <= directory.len() {
-            let field = |offset| u32_at(&directory, at + offset);
-            let long = |offset| usize::from(u16_at(&directory, at + offset));
-            let named = at + CENTRAL_SIZE;
-            let next = named + long(28) + long(30) + long(32);
-            if field(0) != CENTRAL_SIGNATURE || next > directory.len() {
+        let cd_start = u64::from(start);
+        let cd_size = u64::from(size);
+        let target = name.as_bytes();
+        // Scan the central directory in fixed <=64 KiB windows so peeking a
+        // manifest never allocates multi-megabyte directories from neighbor APKs.
+        const CD_WINDOW: usize = 64 * 1024;
+        let mut buf = vec![0u8; CD_WINDOW.min(cd_size as usize)];
+        let mut pos: u64 = 0;
+        let mut at: usize = 0;
+        let mut filled: usize = 0;
+        let mut header_entry: Option<(u64, Method, u64, u64, u32)> = None;
+        while pos + (at as u64) + (CENTRAL_SIZE as u64) <= cd_size {
+            if filled - at < CENTRAL_SIZE {
+                let rem = filled - at;
+                buf.copy_within(at..filled, 0);
+                pos += at as u64;
+                at = 0;
+                filled = rem;
+                let left = (cd_size - pos - filled as u64).min((buf.len() - filled) as u64) as usize;
+                file.read_exact_at(&mut buf[filled..filled + left], cd_start + pos + filled as u64)?;
+                filled += left;
+                if filled < CENTRAL_SIZE {
+                    break;
+                }
+            }
+            let entry = &buf[at..at + CENTRAL_SIZE];
+            let field = |offset| u32_at(entry, offset);
+            let long = |offset| usize::from(u16_at(entry, offset));
+            if field(0) != CENTRAL_SIGNATURE {
                 break;
             }
-            if &directory[named..named + long(28)] != name.as_bytes() {
-                at = next;
-                continue;
+            let name_len = long(28);
+            let extra_len = long(30);
+            let comment_len = long(32);
+            let entry_len = CENTRAL_SIZE + name_len + extra_len + comment_len;
+            let entry_abs = pos + at as u64;
+            if entry_abs + entry_len as u64 > cd_size {
+                break;
             }
-            let header = u64::from(field(42));
-            let local = read(header, LOCAL_SIZE)?;
-            let method = match long(10) {
-                0 => Method::Stored,
-                8 => Method::Deflated,
-                _ => return Err(invalid(unsupported("método de compressão"))),
+            let matches_name = if at + CENTRAL_SIZE + name_len <= filled {
+                &buf[at + CENTRAL_SIZE..at + CENTRAL_SIZE + name_len] == target
+            } else if name_len == target.len() {
+                let cand = read(cd_start + entry_abs + CENTRAL_SIZE as u64, name_len)?;
+                cand.as_slice() == target
+            } else {
+                false
             };
-            let compressed = u64::from(field(20));
+            if matches_name {
+                let method = match long(10) {
+                    0 => Method::Stored,
+                    8 => Method::Deflated,
+                    _ => return Err(invalid(unsupported("método de compressão"))),
+                };
+                header_entry = Some((
+                    u64::from(field(42)),
+                    method,
+                    u64::from(field(20)),
+                    u64::from(field(24)),
+                    field(16),
+                ));
+                break;
+            }
+            if at + entry_len <= filled {
+                at += entry_len;
+            } else {
+                pos = entry_abs + entry_len as u64;
+                at = 0;
+                filled = 0;
+            }
+        }
+        if let Some((header, method, compressed, uncompressed, crc32)) = header_entry {
+            let local = read(header, LOCAL_SIZE)?;
             if u32_at(&local, 0) != LOCAL_SIGNATURE || compressed > limit {
                 return Err(invalid(malformed("cabeçalho local")));
             }
@@ -129,8 +179,8 @@ impl<'a> ZipArchive<'a> {
                     name: name.into(),
                     method,
                     compressed_size: compressed,
-                    size: field(24).into(),
-                    crc32: field(16),
+                    size: uncompressed,
+                    crc32,
                     header_offset: 0,
                     data_offset: 0,
                 }],

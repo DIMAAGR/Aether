@@ -73,6 +73,17 @@ Coleta `--bench --json` sem instrumentação (`PressureLevel::Normal`) e `alloc-
 | VLC 3.7.2 | `5231,7 → 4956,7 ms` (**`-5,3%`**) | `229,49 → 89,20 MiB` (**`-61,1%`**, `573k → 294k`) | **`89,18 → 17,37 MiB` (`-80,5%`)** | **`139,6 → 41,4 MiB` (`-70,3%`)** |
 
 `survivor_total_bytes=0` em VLC e Uptodown (`live_bytes=465 KiB` estáticos). Principal alocação remanescente: `ZipArchive::apk_sig_block_from_file` (`src/shared/codecs/zip/directory.rs:154`, `5,6–7,7 MiB` por APK vizinho lido).
+
+### Otimização `0.23.16+174` — streaming `<= 64 KiB` em `ZipArchive::peek` (`run-20261225-154600.gAf1S51i`)
+
+A causa real das alocações de `5,6–7,7 MiB` (mapeadas por ICF no closure de `apk_sig_block_from_file`) era `ZipArchive::peek` (`src/shared/codecs/zip/directory.rs:96`), que lia o diretório central inteiro para o heap em toda consulta de manifesto vizinho. Substituído por janela deslizante `<= 64 KiB` (+ teste `peek_streams_central_directory_across_64k_window`):
+
+| App | Rust alloc total `173 → 174` | Pico vivo heap `173 → 174` | CLI `phys_footprint_peak` | CLI repouso |
+| --- | ---: | ---: | ---: | ---: |
+| **VLC 3.7.2** | `89,20 → 37,07 MiB` (**`-58,4%`**, `-97,1%` vs `156`) | `17,37 → 4,34 MiB` (**`-75,0%`**) | `41,4 → 10,4 MiB` (**`-74,9%`**) | `41,3 → 6,8 MiB` (**`-83,5%`**) |
+| **Uptodown** | `196,52 → 121,10 MiB` (**`-38,4%`**, `-60,7%` vs `157`) | `17,34 → 16,96 MiB` (`-2,2%`) | `38,3 → 34,0 MiB` (`-11,2%`) | `38,3 → 10,5 MiB` (**`-72,6%`**) |
+
+O próximo hotspot no Uptodown (`3,6–7,7 MiB` em `directory.rs:189`) é a leitura de `resources.arsc` em `inspection.rs:163`. `T0→T8` de `run-20261225-155000.Vbi4Uf7V` foi medido sob carga externa (`load avg 3,99–5,08`, jogo Steam/Firefox/Antigravity) e não é comparável a host ocioso.
 | Calculator | `2204–3655 ms` / `360–380` / `207–212 MiB` | `1864–2260 ms` / `56,9–57,0` / `56,9 MiB` | `3069 ms` (`Warning`) / `53,8→6,2 MiB` / `387,7→201,7 MiB` | **`0,0 MiB` (0)** |
 | Fossify Notes | `3129 ms` / `426` / `298 MiB` | `2043–2265 ms` / `68,4–68,5` / `68,4–68,5 MiB` | `3048 ms` (`Warning`) / `68,2→6,4 MiB` / `362,8→288,4 MiB` | **`0,0 MiB` (0)** |
 | Material Files | `5049 ms` / `469` / `249 MiB` | `3341–3634 ms` / `222,7–222,9` / `222,7–222,9 MiB` | `4093 ms` (`Warning`) / `175,6→14,2 MiB` / `441,5→240,9 MiB` | **`0,0 MiB` (0)** |

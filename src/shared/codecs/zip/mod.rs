@@ -341,4 +341,32 @@ pub(crate) mod tests {
         assert!(ZipArchive::apk_sig_block_from_file(&plain, 1024).is_err());
         let _ = std::fs::remove_file(&path);
     }
+
+    #[test]
+    fn peek_streams_central_directory_across_64k_window() {
+        let mut entries: Vec<(String, Vec<u8>, bool)> = (0..1800)
+            .map(|i| (format!("res/drawable/item_{i:04}_padding_name.png"), b"x".to_vec(), false))
+            .collect();
+        entries.push(("AndroidManifest.xml".into(), b"<manifest/>".to_vec(), true));
+        let borrowed: Vec<(&str, &[u8], bool)> = entries
+            .iter()
+            .map(|(n, d, c)| (n.as_str(), d.as_slice(), *c))
+            .collect();
+        let zip = build(&borrowed);
+        let cd_size = u32_at(&zip, zip.len() - 10) as usize;
+        assert!(cd_size > 128 * 1024, "cd_size={cd_size}");
+
+        let path = std::env::temp_dir().join(format!("aether-peek-cd-{}.apk", std::process::id()));
+        std::fs::write(&path, &zip).unwrap();
+        let file = std::fs::File::open(&path).unwrap();
+        assert_eq!(
+            ZipArchive::peek(&file, "AndroidManifest.xml", 1024).unwrap(),
+            Some(b"<manifest/>".to_vec())
+        );
+        assert_eq!(
+            ZipArchive::peek(&file, "missing.xml", 1024).unwrap(),
+            None
+        );
+        let _ = std::fs::remove_file(&path);
+    }
 }
