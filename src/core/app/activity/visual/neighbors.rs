@@ -465,7 +465,118 @@ pub fn open_in_background(package: &str, trace: bool) -> io::Result<bool> {
     )
 }
 
+#[derive(Clone)]
+pub(in crate::core::app::activity) struct CodeServer(Arc<Shared>);
+
+impl CodeServer {
+    /// Serves on-demand read-only requests for verified visible neighbor
+    /// `base.apk` files until the worker closes its end of `stream`.
+    pub(in crate::core::app::activity) fn serve(&self, mut stream: UnixStream) -> io::Result<()> {
+        let shared = Arc::clone(&self.0);
+        std::thread::Builder::new()
+            .name("neighbor-code".into())
+            .stack_size(256 * 1024)
+            .spawn(move || {
+                let mut len_buf = [0u8; 2];
+                let mut path_buf = vec![0u8; 512];
+                while stream.read_exact(&mut len_buf).is_ok() {
+                    let len = u16::from_le_bytes(len_buf) as usize;
+                    if len == 0 || len > path_buf.len() {
+                        let _ = stream.write_all(&[0]);
+                        continue;
+                    }
+                    if stream.read_exact(&mut path_buf[..len]).is_err() {
+                        break;
+                    }
+                    let Ok(guest_path) = std::str::from_utf8(&path_buf[..len]) else {
+                        let _ = stream.write_all(&[0]);
+                        continue;
+                    };
+                    let opened = open_visible_neighbor_code(&shared, guest_path);
+                    match opened {
+                        Ok(Some(file)) => {
+                            if stream.write_all(&[1]).is_err()
+                                || unix_rights::send_marked_file(stream.as_fd(), &file).is_err()
+                            {
+                                break;
+                            }
+                        }
+                        Ok(None) | Err(_) => {
+                            if stream.write_all(&[0]).is_err() {
+                                break;
+                            }
+                        }
+                    }
+                }
+            })?;
+        Ok(())
+    }
+}
+
+fn parse_neighbor_code_path(path: &str) -> Option<&str> {
+    let rest = path.strip_prefix("/data/app/~~")?;
+    let (outer, rest) = rest.split_once('/')?;
+    if outer.is_empty() || outer.contains("..") {
+        return None;
+    }
+    let (inner, tail) = rest.split_once('/')?;
+    if tail != "base.apk" || inner.contains("..") {
+        return None;
+    }
+    let (pkg, slot) = inner.split_once('-')?;
+    if pkg.is_empty()
+        || slot.is_empty()
+        || !pkg
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'_')
+    {
+        return None;
+    }
+    Some(pkg)
+}
+
+fn open_visible_neighbor_code(shared: &Arc<Shared>, guest_path: &str) -> io::Result<Option<File>> {
+    use std::os::unix::fs::MetadataExt;
+    let Some(pkg) = parse_neighbor_code_path(guest_path) else {
+        return Ok(None);
+    };
+    let own = shared.own()?;
+    if pkg == own.package {
+        return Ok(None);
+    }
+    let Some(other) = shared.app(pkg)? else {
+        return Ok(None);
+    };
+    let allowed =
+        shared.state().callers.contains(pkg) || package::sees(&own.manifest, &other.manifest)?;
+    if !allowed {
+        return Ok(None);
+    }
+    let first: &[u8; 16] = other.digest[..16].try_into().expect("32-byte digest");
+    let second: &[u8; 16] = other.digest[16..].try_into().expect("32-byte digest");
+    let expected = format!("{}/base.apk", app_info::code_path(&other.package, first, second));
+    if guest_path != expected {
+        return Ok(None);
+    }
+    let file = container::base_file(&other.package)?;
+    let before = file.metadata()?;
+    if !before.is_file() || before.nlink() != 1 || before.len() > SOURCE_LIMIT {
+        return Ok(None);
+    }
+    let actual = crate::shared::algorithms::digest::sha256_stream_hex(&file, SOURCE_LIMIT)?;
+    private_files::same_version(&before, &file.metadata()?)?;
+    let expected_hex: String = other.digest.iter().map(|b| format!("{b:02x}")).collect();
+    if actual != expected_hex {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    Ok(Some(file))
+}
+
 impl Neighbors {
+    pub(in crate::core::app::activity) fn code_server(&self) -> CodeServer {
+        CodeServer(Arc::clone(&self.shared))
+    }
+
     /// `directory` is the one that this session has locked.
     pub(in crate::core::app::activity) fn open(
         own: AdmittedApp,
@@ -865,5 +976,26 @@ mod tests {
         }
         drop(meeting);
         fs::remove_dir(path)
+    }
+
+    #[test]
+    fn parse_neighbor_code_path_rejects_traversal_and_bad_shapes() {
+        assert_eq!(
+            parse_neighbor_code_path("/data/app/~~UNTslXZT696izwe2U-W_7A==/com.google.android.gms-1V94FdcPmEzJKa1GC-000w==/base.apk"),
+            Some("com.google.android.gms")
+        );
+        for bad in [
+            "/data/data/com.google.android.gms/base.apk",
+            "/data/app/~~a/../com.google.android.gms-b/base.apk",
+            "/data/app/~~a/com.google.android.gms-b/lib/arm64/libx.so",
+            "/data/app/~~a/com.google.android.gms/base.apk",
+            "/data/app/~~a/-b/base.apk",
+            "/data/app/~~a/bad$pkg-b/base.apk",
+            "/data/app/~~/pkg-b/base.apk",
+            "/data/app/~~a/pkg-/base.apk",
+            "/data/app/~~a/pkg-b/split.apk",
+        ] {
+            assert_eq!(parse_neighbor_code_path(bad), None, "{bad}");
+        }
     }
 }

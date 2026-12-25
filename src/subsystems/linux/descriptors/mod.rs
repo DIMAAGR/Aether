@@ -168,6 +168,10 @@ pub(super) struct Descriptors {
     pub(super) egl_display: Option<std::os::unix::net::UnixStream>,
     /// The way out of an app that holds INTERNET.
     pub(super) network: Option<Arc<crate::subsystems::android::netd::Network>>,
+    /// Lazy read-only channel to the supervisor for verified visible neighbor
+    /// `base.apk` files (e.g. `DynamiteModule` / `createPackageContext`).
+    pub(super) neighbor_code: Option<Arc<Mutex<std::os::unix::net::UnixStream>>>,
+    neighbor_denied: std::collections::BTreeSet<Vec<u8>>,
     /// The app may talk to logd, whose lines go to this output.
     /// The value is the distance of the local time from UTC, in seconds.
     pub(super) log_offset: Option<i64>,
@@ -220,6 +224,8 @@ impl Descriptors {
             binder_file: None,
             egl_display: None,
             network: None,
+            neighbor_code: None,
+            neighbor_denied: std::collections::BTreeSet::new(),
             log_offset: None,
             log: None,
             property_endpoint: None,
@@ -972,6 +978,63 @@ impl Descriptors {
         self.open_inner(&node.path(), flags, Some(Content::Proc(node, None)))
     }
 
+    /// Requests a verified, read-only visible neighbor `base.apk` from the
+    /// supervisor on demand. Denied paths are negatively cached (capped at 64).
+    pub(super) fn fetch_neighbor_code(&mut self, path: &[u8]) -> Option<FileResource> {
+        use std::io::Write;
+        if let Some(existing) = self.exports.get(path) {
+            return Some(existing.clone());
+        }
+        if !path.starts_with(b"/data/app/~~")
+            || !path.ends_with(b"/base.apk")
+            || path.len() > 512
+            || path.contains(&0)
+            || self.neighbor_denied.contains(path)
+        {
+            return None;
+        }
+        let channel = self.neighbor_code.clone()?;
+        let received = {
+            let mut stream = channel.lock().unwrap_or_else(|e| e.into_inner());
+            let len = (path.len() as u16).to_le_bytes();
+            if stream.write_all(&len).is_err() || stream.write_all(path).is_err() {
+                return None;
+            }
+            let mut tag = [0u8; 1];
+            if stream.read_exact(&mut tag).is_err() || tag[0] != 1 {
+                None
+            } else {
+                crate::platforms::unix_rights::receive_marked_file(stream.as_fd()).ok()
+            }
+        };
+        let Some(file) = received else {
+            if self.neighbor_denied.len() < 64 {
+                self.neighbor_denied.insert(path.to_vec());
+            }
+            return None;
+        };
+        let resource = FileResource {
+            file: Arc::new(file),
+            owner: Some((1000, 1000)),
+            system_mode: Some(0o100644),
+            private_mode: None,
+            transferable: false,
+            sealed: None,
+            volume: None,
+            observed_inode: None,
+        };
+        if let Some(fs_stat) = self
+            .filesystems
+            .iter()
+            .find(|(k, _)| k.starts_with(b"/data/app/~~") && k.ends_with(b"/base.apk"))
+            .map(|(_, v)| *v)
+        {
+            self.filesystems.insert(path.to_vec(), fs_stat);
+        }
+        self.exports.insert(path.to_vec(), resource.clone());
+        Some(resource)
+    }
+
     fn open_inner(
         &mut self,
         path: &[u8],
@@ -1003,16 +1066,21 @@ impl Descriptors {
         if self.unverified.contains_key(canonical) {
             return Ok(-5); // EIO
         }
+        let name = canonical.to_vec();
         let content = if let Some(content) = virtual_file {
             content
-        } else if let Some(file) = self.exports.get(canonical) {
+        } else if let Some(file) = self.exports.get(&name) {
             let mut resource = file.clone();
             if flags & O_PATH == 0
-                && canonical == private_directory::SYSTEM
+                && name.as_slice() == private_directory::SYSTEM
                 && let Err(errno) = self.bind_system_sync(&mut resource)
             {
                 return Ok(errno);
             }
+            Content::File(resource)
+        } else if flags & 3 == 0
+            && let Some(resource) = self.fetch_neighbor_code(&name)
+        {
             Content::File(resource)
         } else {
             return Ok(-NO_ENTRY);
@@ -1036,7 +1104,7 @@ impl Descriptors {
             number,
             Descriptor {
                 content,
-                name: canonical.to_vec(),
+                name,
                 offset: 0,
                 cloexec: flags & O_CLOEXEC != 0,
                 status_flags: if flags & O_PATH != 0 {
@@ -1049,7 +1117,7 @@ impl Descriptors {
         if flags & O_PATH == 0
             && let Some(started) = started
         {
-            super::scan_io::visual::opened(canonical, started);
+            super::scan_io::visual::opened(&self.opened[&number].name, started);
         }
         self.notify_file(&self.opened[&number], super::inotify::OPEN);
         Ok(i64::from(number))

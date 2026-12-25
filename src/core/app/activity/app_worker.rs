@@ -414,7 +414,7 @@ impl InitialActivity {
 
     #[cfg(test)]
     fn spawn(self, prepared: PreparedWorker) -> io::Result<(Worker, Start)> {
-        self.spawn_observed(prepared, None)
+        self.spawn_observed(prepared, None, None)
     }
     fn may_use_network(&self) -> io::Result<bool> {
         let uid = u32::try_from(self.bind.info.uid).map_err(|_| io::ErrorKind::InvalidData)?;
@@ -425,6 +425,7 @@ impl InitialActivity {
         self,
         mut prepared: PreparedWorker,
         record: Option<&Record>,
+        code_server: Option<&super::visual::neighbors::CodeServer>,
     ) -> io::Result<(Worker, Start)> {
         let app = prepared.app;
         self.check_worker(app)?;
@@ -435,6 +436,9 @@ impl InitialActivity {
         // r1 gives AID_INET to a process whose package holds INTERNET.
         if self.may_use_network()? {
             grant_network(&mut prepared.command)?;
+        }
+        if let Some(server) = code_server {
+            grant_neighbor_code(&mut prepared.command, server)?;
         }
         let mut worker = prepared.spawn_observed(record)?;
         worker.require_live()?;
@@ -464,6 +468,7 @@ struct Companions {
     storage: Option<SharedStorage>,
     trace: bool,
     network: bool,
+    code_server: Option<super::visual::neighbors::CodeServer>,
     /// They end with the session, or before it by themselves.
     running: Vec<Worker>,
 }
@@ -492,6 +497,9 @@ impl Companions {
         if self.network {
             grant_network(&mut prepared.command)?;
         }
+        if let Some(server) = &self.code_server {
+            grant_neighbor_code(&mut prepared.command, server)?;
+        }
         let (elapsed_millis, uptime_millis) = start_millis()?;
         let mut worker = prepared.spawn_observed(None)?;
         worker.require_live()?;
@@ -516,6 +524,17 @@ fn grant_network(command: &mut Command) -> io::Result<()> {
     crate::android::netd::serve_app(own)?;
     let fd = process::inherit_private_fd(command, app.into());
     command.env("AETHER_APP_NETWORK_FD", fd.to_string());
+    Ok(())
+}
+
+fn grant_neighbor_code(
+    command: &mut Command,
+    server: &super::visual::neighbors::CodeServer,
+) -> io::Result<()> {
+    let (app, own) = UnixStream::pair()?;
+    server.serve(own)?;
+    let fd = process::inherit_private_fd(command, app.into());
+    command.env("AETHER_APP_PACKAGES_FD", fd.to_string());
     Ok(())
 }
 
@@ -884,7 +903,11 @@ impl ReservedLaunch<'_> {
         launch.lease.binding.checked(store)?;
         windows.configuration()?;
         host.check()?;
-        let (worker, mut start) = launch.initial.spawn_observed(command, launch.record)?;
+        let code_server = launch.others.as_ref().map(|others| others.code_server());
+        let (worker, mut start) =
+            launch
+                .initial
+                .spawn_observed(command, launch.record, code_server.as_ref())?;
         if let Some((arrivals, installed)) = launch.companion.zip(installed) {
             let uid = start.uid;
             let mut companions = Companions {
@@ -902,6 +925,7 @@ impl ReservedLaunch<'_> {
                 }),
                 trace,
                 network: start.holds(INTERNET, uid),
+                code_server,
                 running: Vec::new(),
             };
             start.spawn = Some(Box::new(move |sequence| companions.start(sequence)));

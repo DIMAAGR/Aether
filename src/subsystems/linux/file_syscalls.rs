@@ -616,7 +616,7 @@ pub(super) fn fstatat(args: [u64; 6]) -> Result<i64, Pending> {
         if name.is_empty() && flags & 0x1000 != 0 {
             return fstat(args[0] as i32, args[2] as usize);
         }
-        let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+        let mut files = FILES.lock().unwrap_or_else(|e| e.into_inner());
         let mut child = None;
         if args[0] as i32 != -100 && !name.is_empty() && !name.starts_with(b"/") {
             if flags == 0x100 && files.in_apk_stage(args[0] as i32) {
@@ -648,6 +648,7 @@ pub(super) fn fstatat(args: [u64; 6]) -> Result<i64, Pending> {
             return write_status(status, args[2] as usize);
         }
         let file = files.by_path(name).cloned();
+        let file = file.or_else(|| files.fetch_neighbor_code(name));
         drop(files);
         let Some(file) = file else { return Ok(-2) };
         write_stat(&file, args[2] as usize, None)

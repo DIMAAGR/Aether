@@ -760,6 +760,15 @@ pub fn grant_network(channel: std::os::unix::net::UnixStream) {
     FILES.lock().unwrap_or_else(|e| e.into_inner()).network = Some(std::sync::Arc::new(network));
 }
 
+/// On-demand read-only channel for verified visible neighbor `base.apk` files.
+#[doc(hidden)]
+pub fn grant_neighbor_code(channel: std::os::unix::net::UnixStream) {
+    FILES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .neighbor_code = Some(std::sync::Arc::new(std::sync::Mutex::new(channel)));
+}
+
 /// The admitted app's own credential and device private directories.
 #[doc(hidden)]
 pub fn grant_app_data(
