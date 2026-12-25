@@ -1,9 +1,10 @@
 # Continuidade do Aether · M07 a M16
 
-25/12/2026 · Zephyr `Z04` / [AET-212](../../tasks/212-zephyr-memoria-zero-copy.md) · **`0.23.31+189` sobre `83265a66`, na `marco/m07.5`.** O caminho IOSurface está em uso com Zephyr, conferido por `frames shared=N memory=0 refused=0` em `preview.stdout`. Legacy segue como padrão e o perfil pessoal não mudou.
+25/12/2026 · Zephyr `Z04` / [AET-212](../../tasks/212-zephyr-memoria-zero-copy.md) · **`0.23.32+190` sobre `83265a66`, na `marco/m07.5`.** O caminho IOSurface está em uso com Zephyr, conferido por `frames shared=N memory=0 refused=0` em `preview.stdout`. Legacy segue como padrão e o perfil pessoal não mudou.
 
 - **Fase.** Z04 em validação. [Evidências](../../tasks/evidencias/212/README.md) com contrato, imagem e medição ABBA.
-- **Próximo passo.** Devolver as superfícies do anel que a janela não mostra quando o app fica parado, pela política de repouso da Z02, e medir de novo com a mesma receita. A meta é não gastar mais memória que o Legacy. Encolher o pbuffer já foi testado e não economiza nada.
+- **Próximo passo.** Reduzir o anel de apps que desenham devagar sem parar, como Notes com o cursor piscando, que ainda gasta 7 MB a mais que o Legacy. O repouso da `0.23.32+190` só atende apps parados. Encolher o pbuffer já foi testado e não economiza nada.
+- **Disco.** Cada sessão com `-l` roda a retenção de dez sessões ao terminar. Os logs de texto das sessões citadas que saíram em 25/12 estão em `target/session-logs/citadas-20261225.tar.gz`, só neste Mac.
 - **Depois.** Counter, Material Files, VLC, Uptodown, Flutter e o GIF Gallery no Zephyr, e então a Z06 ([AET-214](../../tasks/214-zephyr-frame-scheduler.md)).
 - **Pendente.** Fence assíncrona, que depende da ANGLE. Aberturas frias. Pressão aplicada durante a sessão, e não só na abertura. M00 e regressão de encerramento, que dependem de aprovação.
 - **Achados fora da Z04.** Janela que não cresce depois de encolher ([AET-197](../../tasks/197-janela-que-cresce.md)). `cargo test --lib` oscila em paralelo e passa com `--test-threads=1`.

@@ -60,7 +60,8 @@ static PFNEGLCREATESYNCKHRPROC ios_create_sync;
 static PFNEGLCLIENTWAITSYNCKHRPROC ios_wait_sync;
 static PFNEGLDESTROYSYNCKHRPROC ios_destroy_sync;
 static mach_port_t ios_hub_port = MACH_PORT_NULL;
-static unsigned long long ios_swaps, ios_bytes_saved, ios_wait_ns, ios_starved, ios_recycled, ios_reads, ios_made;
+static unsigned long long ios_swaps, ios_bytes_saved, ios_wait_ns, ios_starved, ios_recycled, ios_reads, ios_made, ios_idled;
+static int ios_fresh; // a frame left since the last time everything was quiet
 
 struct context {
     EGLContext handle;
@@ -79,7 +80,8 @@ struct surface {
     // Frames in GPU memory shared with the window. A slot is busy from its
     // swap until the Android buffer that names it is dequeued again.
     int ios_wanted, ios_active, ios_opaque, ios_starved;
-    unsigned int ios_slot, ios_last_gen, ios_context; // framebuffers belong to one context
+    int ios_blank; // nothing was asked for the next picture yet
+    unsigned int ios_shown, ios_slot, ios_last_gen, ios_context; // framebuffers belong to one context
     unsigned long long ios_token;
     GLuint ios_depth, ios_stencil; // undefined after a swap, so one for all
     struct ios_slot {
@@ -899,6 +901,29 @@ static int ios_ensure_slot(struct surface *s, unsigned int slot) {
     ios_forget_slot(s, slot, 1);
     return 0;
 }
+// An app that stopped drawing needs only the picture on the screen. The others
+// come back with its next frame. A frame that was queued late still finds its
+// own: the hub keeps what is retired here for some seconds.
+static void ios_quiet(void) {
+    ios_fresh = 0;
+    for (int i = 0; i < SURFACES; ++i) {
+        struct surface *s = &surfaces[i];
+        if (!s->ios_active) continue;
+        int entered = ios_enter(s->ios_context);
+        for (unsigned int k = 0; k < IOS_SLOTS; ++k) {
+            if (!s->ios[k].surface || (k == s->ios_slot ? !s->ios_blank : k == s->ios_shown)) continue;
+            ios_forget_slot(s, k, entered);
+            ++ios_idled;
+        }
+        ios_leave(s->ios_context);
+    }
+}
+static void ios_wake(unsigned int id) {
+    struct surface *s = &surfaces[id - 1];
+    s->ios_blank = 0;
+    if (!s->ios_active || s->ios_context != bound.context || s->ios[s->ios_slot].framebuffer) return;
+    if (ios_ensure_slot(s, s->ios_slot)) ios_rebind_default();
+}
 // Before the app draws on the surface with the current context.
 static void ios_prepare(struct surface *s) {
     if (!s->ios_wanted || current->version < 2 || s->ios_context == bound.context) return;
@@ -1300,7 +1325,9 @@ static int swap_iosurface(void) {
     }
     s->ios[slot].busy = 1;
     s->ios_starved = 0;
+    s->ios_shown = slot;
     s->ios_slot = next;
+    s->ios_blank = ios_fresh = 1;
     ios_rebind_default();
     o[0] = EGL_SUCCESS;
     o[1] = (unsigned int)s->ios_token;
@@ -1786,7 +1813,7 @@ static int serve(int channel) {
     unsigned int op = 0;
     if (emit_stats) getrusage(RUSAGE_SELF, &buf_stats.ru_start);
     for (;;) {
-        if (zephyr_mode == MODE_ZEPHYR_ADAPTIVE && (out_mapped || swap_line)) {
+        if (zephyr_mode == MODE_ZEPHYR_ADAPTIVE && (out_mapped || swap_line || ios_fresh)) {
             struct pollfd pfd = {.fd = channel, .events = POLLIN};
             int timeout_ms = host_idle_ms();
             int pr;
@@ -1794,6 +1821,7 @@ static int serve(int channel) {
             if (pr == 0) {
                 out_release();
                 scratch_release();
+                ios_quiet();
                 if (emit_stats) buf_stats.idle_releases++;
                 continue;
             }
@@ -1812,6 +1840,8 @@ static int serve(int channel) {
         }
         if (transfer(channel, bytes, batch.bytes, 0) <= 0) { status = 0; break; }
         if (batch.context && !select_objects(batch.context, batch.draw, batch.read)) break;
+        if (batch.context && batch.draw) ios_wake(batch.draw);
+        if (batch.context && batch.read != batch.draw) ios_wake(batch.read);
         const unsigned char *at = bytes;
         size_t left = batch.bytes;
         out_ready = 0;
@@ -1854,11 +1884,11 @@ malformed:
         long long st_ms = (ru_end.ru_stime.tv_sec - buf_stats.ru_start.ru_stime.tv_sec) * 1000LL +
                           (ru_end.ru_stime.tv_usec - buf_stats.ru_start.ru_stime.tv_usec) / 1000LL;
         fprintf(stderr,
-                "ANGLE_STATS: mode=%d allocs=%llu alloc_bytes=%llu reuses=%llu releases=%llu idle_releases=%llu shrink_releases=%llu alloc_us=%llu flip_us=%llu ios_swaps=%llu ios_bytes_saved=%llu ios_wait_us=%llu ios_made=%llu ios_starved=%llu ios_recycled=%llu ios_reads=%llu minflt=%ld majflt=%ld utime_ms=%lld stime_ms=%lld\n",
+                "ANGLE_STATS: mode=%d allocs=%llu alloc_bytes=%llu reuses=%llu releases=%llu idle_releases=%llu shrink_releases=%llu alloc_us=%llu flip_us=%llu ios_swaps=%llu ios_bytes_saved=%llu ios_wait_us=%llu ios_made=%llu ios_starved=%llu ios_recycled=%llu ios_reads=%llu ios_idled=%llu minflt=%ld majflt=%ld utime_ms=%lld stime_ms=%lld\n",
                 zephyr_mode, buf_stats.alloc_count, buf_stats.alloc_bytes, buf_stats.reuse_count,
                 buf_stats.release_count, buf_stats.idle_releases, buf_stats.shrink_releases,
                 buf_stats.alloc_ns / 1000ULL, buf_stats.flip_ns / 1000ULL,
-                ios_swaps, ios_bytes_saved, ios_wait_ns / 1000ULL, ios_made, ios_starved, ios_recycled, ios_reads,
+                ios_swaps, ios_bytes_saved, ios_wait_ns / 1000ULL, ios_made, ios_starved, ios_recycled, ios_reads, ios_idled,
                 ru_end.ru_minflt - buf_stats.ru_start.ru_minflt,
                 ru_end.ru_majflt - buf_stats.ru_start.ru_majflt, ut_ms, st_ms);
     }

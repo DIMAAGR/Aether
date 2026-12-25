@@ -65,6 +65,24 @@ O excesso são as quatro superfícies do anel, de 3184 KB cada. Elas continuam r
 
 **Não medido.** No Zephyr, cada buffer Android compartilhado tem só uma página tocada. No Legacy ele guarda o quadro, mas o `footprint` não cobra essas páginas de nenhum processo. A diferença real para a máquina pode ser menor que a da tabela.
 
+## Repouso (`0.23.32+190`)
+
+Sem comandos pelo tempo de repouso da Z02 (2,5 s em pressão Normal), o provedor retira as superfícies do anel que não estão na tela. Fica a última apresentada e, se o app já começou outro quadro, também essa. O hub guarda as retiradas por mais 5 s, para um quadro que ainda esteja a caminho.
+
+Medianas em pressão Normal, 13,5 s após abrir, ordem ABBA ([amostras](abba-190-repouso.jsonl), `run-20261225-202729` e `203100`). Um par de Notes caiu em pressão Warning e fica fora.
+
+| | Calculadora Legacy | Calculadora Zephyr | Notes Legacy | Notes Zephyr |
+| --- | ---: | ---: | ---: | ---: |
+| Amostras | 6 | 6 | 5 | 5 |
+| Provedor (MB) | 35,6 | 32,4 | 83,6 | 90,2 |
+| Sessão (MB) | 238,0 | 235,6 | 316,7 | 325,2 |
+
+Antes desta mudança, o provedor da Calculadora ficava em 42,5 MB. A diferença da sessão inteira está dentro da dispersão. **Notes não ganha nada:** o cursor pisca e o app nunca fica 2,5 s sem desenhar.
+
+**Custo.** O primeiro quadro depois do repouso leva 6,6 ms no provedor (mediana de 11, máximo de 14,3), contra 1,9 ms depois de 1 s parado (`run-20261225-202640`, superfície de 896×896). Parte das amostras de 1 s foi pelo caminho de pixels, então a diferença é aproximada.
+
+**Controles.** Cinco defeitos inseridos reprovam o teste: não retirar, retirar a que está na tela, retirar a já começada, não recriar e não religar o framebuffer. O provedor passa em 20 de 20 rodadas e em `run-20261225-201141`. Nos apps, com pausas de 3 a 9 s, as quatro capturas da Calculadora e as três de Notes são idênticas às do Legacy, sem quadro recusado (`run-20261225-201625`, `201658`, `201731`, `201759`).
+
 ## Viewport inicial
 
 A EGL manda um contexto começar com viewport e scissor do tamanho da primeira superfície. A ANGLE Metal devolve 0×0, nos dois motores. Um app que nunca chamasse `glViewport` não desenharia nada. Corrigido no provedor em `0.23.31+189`. O teste novo reprova o provedor da `0.23.30+188` e passa em 40 de 40 rodadas (`run-20261225-200608`). `stream` passa (`200609`) e o `render-probe` continua idêntico (`200626`, `200638`).

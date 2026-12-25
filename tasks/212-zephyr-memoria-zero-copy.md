@@ -1,6 +1,6 @@
 # AET-212 — Zephyr Z04: memória gráfica compartilhada e zero-copy (`IOSurface` / fences)
 
-**Estado:** Em andamento · `0.23.29+187` a `0.23.31+189` (caminho IOSurface em uso no Zephyr, Legacy segue como padrão. Faltam memória, fence assíncrona e mais apps. Prioridade 2 no [ADR 113](../docs/decisions/decisoes.md#adr-113--zephyr-subsistema-gráfico-dinâmico-em-migração-incremental)) · **Depende de:** [AET-209](209-zephyr-fundacao-core.md), [AET-210](210-zephyr-qgk-ciclo-vida.md).  
+**Estado:** Em andamento · `0.23.29+187` a `0.23.32+190` (caminho IOSurface em uso no Zephyr, Legacy segue como padrão. Faltam memória, fence assíncrona e mais apps. Prioridade 2 no [ADR 113](../docs/decisions/decisoes.md#adr-113--zephyr-subsistema-gráfico-dinâmico-em-migração-incremental)) · **Depende de:** [AET-209](209-zephyr-fundacao-core.md), [AET-210](210-zephyr-qgk-ciclo-vida.md).  
 **Trilha:** Zephyr (`Z04`) · **Decisão:** [ADR 113](../docs/decisions/decisoes.md#adr-113--zephyr-subsistema-gráfico-dinâmico-em-migração-incremental).
 
 ## Objetivo
@@ -33,7 +33,7 @@ Eliminar prioritariamente o caminho síncrono **`glReadPixels → _MTLCommandBuf
 **Limites conhecidos.**
 
 - A espera da fence é síncrona no provedor: cerca de 0,6 ms por quadro na Calculadora e 1,4 ms em Notes. A versão assíncrona precisa de `EGL_ANGLE_wait_until_work_scheduled` ou de um `MTLSharedEvent`, que esta ANGLE não expõe.
-- A memória sobe de 7 a 10 MB por sessão. São as quatro superfícies do anel, que ficam residentes com o app parado. Reduzir o pbuffer foi testado e [não economiza nada](evidencias/212/README.md#onde-está-a-memória). O próximo passo é devolver, em repouso, as superfícies que a janela não mostra.
+- A memória sobe de 7 a 10 MB por sessão. São as quatro superfícies do anel. Reduzir o pbuffer foi testado e [não economiza nada](evidencias/212/README.md#onde-está-a-memória). Com o app parado, o provedor agora [retira as que não estão na tela](evidencias/212/README.md#repouso-02332190) e fica abaixo do Legacy na Calculadora. Falta o app que desenha devagar sem parar, como Notes com o cursor piscando.
 - Uma janela com `SurfaceView` ou outra camada filha é composta em memória. O ganho dessa composição pertence à AET-213.
 - Um `ImageReader` do app que declare exatamente `0x900` recebe nomes. A leitura por GL funciona enquanto a superfície vive e depois devolve uma imagem limpa.
 - `glDrawBuffers(NONE)` no framebuffer padrão não passa de um slot para o outro.
@@ -47,7 +47,7 @@ Eliminar prioritariamente o caminho síncrono **`glReadPixels → _MTLCommandBuf
 - [ ] Substituição de `EGL_KHR_fence_sync` sobre `glFinish()` (`display.c:1616`) e `acquire fence = -1` do `SurfaceFlinger` por sincronização assíncrona real (`MTLSharedEvent` / `EGLSync` / fences reais), protegendo contra reutilização prematura e race GPU↔CPU.
 - [ ] Preservação integral de `PixelCopy`, screenshots autorizados, `TextureView`, `SurfaceView`, `AHardwareBuffer` (`RGBA`/`RGBX`/`RGB565`) e semântica Android.
 - [x] Fallback explícito para operações que realmente exigem leitura de pixels em CPU.
-- [ ] Reutilização de `IOSurface`/buffers com política adaptativa QGK (`Z02`), sem realocação por frame em renderização contínua.
+- [x] Reutilização de `IOSurface`/buffers com política adaptativa QGK (`Z02`), sem realocação por frame em renderização contínua.
 
 ## Checklist de validação
 

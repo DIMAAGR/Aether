@@ -268,6 +268,28 @@ int main(int argc, char **argv) {
     CHECK(recovered && known_count > before);
     CHECK(pixel(shown[5], SIZE - 1) == 80 << 16); // kept by whoever shows it
 
+    // Nobody draws, so only the picture on the screen stays.
+    int waited = 0;
+    CHECK(swap(other, &shown[6]) == SUCCESS);
+    for (int turn = 0; turn < 2; ++turn) {
+        if (turn) draw(120); // and here also the picture that the app began
+        sleep(3);
+        drain();
+        int live = 0;
+        for (int i = 0; i < known_count; ++i) live += !known[i].retired;
+        CHECK(live == 1 + turn && !known[find(shown[6])].retired);
+        waited = known_count;
+        if (!turn) {
+            CHECK(integer(GL_DRAW_FRAMEBUFFER_BINDING) == 0 && integer(GL_READ_BUFFER) == GL_BACK);
+            draw(119);
+        }
+        CHECK(swap(shown[6], &shown[7]) == SUCCESS && pixel(shown[7], SIZE - 1) == (unsigned int)(119 + turn) << 16);
+        // The second time the picture that came back is drawn again.
+        CHECK(pixel(shown[7], 0) == 0x0000ff && (known_count > waited) == !turn);
+        shown[6] = shown[7];
+    }
+    CHECK(ask(OP_glGetError, NULL, 0)[0] == GL_NO_ERROR);
+
     // Another size is another set of pictures, and the old set is retired.
     before = known_count;
     put(OP_RESIZE_SURFACE, WORDS(surface, SIZE + 16, SIZE));
