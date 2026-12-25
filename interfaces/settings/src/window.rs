@@ -873,7 +873,7 @@ impl Controller {
         };
         let (status, button_title) = if enabled {
             (
-                "Ativada (ADR 104): apps confiam no microG oficial (com.google.android.gms) como Google Play Services.",
+                "Ativada (ADR 104): apps confiam no microG oficial (com.google.android.gms) e no microG Companion oficial (com.android.vending).",
                 "Desativar",
             )
         } else {
@@ -1133,7 +1133,7 @@ impl Controller {
             Some(Target::SetMicrog(true)) => {
                 self.ask(
                     "Ativar compatibilidade de assinatura para o microG?",
-                    "AVISO (ADR 104 — não recomendado sem necessidade):\n\n• Aplicativos passarão a confiar no microG oficial (com.google.android.gms, SHA-256 9bd06727…14165) como se fosse o Google Play Services original.\n• Os dados e contas entregues a ele não passam pelo Google Play Services original.\n• Alguns serviços do Google podem recusar ou limitar a conta.\n• Isso não altera a certificação do aparelho nem vereditos do Play Integrity.\n• Instalação, atualização e permissões por assinatura continuam usando sempre a assinatura verdadeira.\n• Você pode desligar esta opção a qualquer momento.",
+                    "AVISO (ADR 104 — não recomendado sem necessidade):\n\n• Aplicativos passarão a confiar no microG oficial (com.google.android.gms) e no microG Companion oficial (com.android.vending), ambos com SHA-256 9bd06727…14165, como se fossem assinados pelo Google.\n• Os dados e contas entregues a eles não passam pelo Google Play Services ou Play Store originais.\n• Alguns serviços do Google podem recusar ou limitar a conta.\n• Isso não altera a certificação do aparelho nem vereditos do Play Integrity.\n• Instalação, atualização e permissões por assinatura continuam usando sempre a assinatura verdadeira.\n• Você pode desligar esta opção a qualquer momento.",
                     ("Ativar mesmo assim", "Cancelar"),
                     Job::SetMicrog(true),
                 );

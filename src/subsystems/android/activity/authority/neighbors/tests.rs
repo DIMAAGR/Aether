@@ -335,11 +335,21 @@ fn a_session_without_a_window_serves_other_apps_and_ends_after_the_last() {
     );
     assert_eq!(recorder.codes(), [(THREAD, 12), (THREAD, 4)]);
     assert!(recorder.watched.borrow().is_empty());
-    let due = owner.attend_neighbors().unwrap();
+    let due = owner
+        .leave_when_unused_at(Instant::now(), crate::platforms::memory_pressure::PressureLevel::Normal)
+        .unwrap();
     assert!(due <= Instant::now() + LINGER && owner.state == State::Attached);
     owner.neighbors.unused = Some(Instant::now());
     // The wait ends at once, so that the session sees its own end.
-    assert!(owner.attend_neighbors().unwrap() <= Instant::now());
+    assert!(
+        owner
+            .leave_when_unused_at(
+                Instant::now(),
+                crate::platforms::memory_pressure::PressureLevel::Normal
+            )
+            .unwrap()
+            <= Instant::now()
+    );
     assert_eq!(owner.state, State::Destroyed);
 }
 
@@ -641,4 +651,56 @@ fn a_provider_learns_whose_call_it_is_and_what_the_caller_may_do() {
     assert_eq!(package(&mut owner, OTHER_UID, "dev.other"), Some(0));
     assert_eq!(package(&mut owner, OTHER_UID, "dev.forged"), None);
     assert_eq!(package(&mut owner, own, "dev.other"), None);
+}
+
+#[test]
+fn idle_background_neighbor_exits_immediately_under_memory_pressure() {
+    use crate::platforms::memory_pressure::PressureLevel;
+    let recorder = Recorder::default();
+    let mut owner = session(&recorder, World::default());
+    owner.start.background = true;
+    owner.state = State::Attached;
+    owner.neighbors.attended = true;
+    let now = Instant::now();
+
+    // Under Normal pressure, idle attended background session lingers for warm reuse.
+    let due = owner.leave_when_unused_at(now, PressureLevel::Normal).unwrap();
+    assert_eq!(due, now + LINGER);
+    assert_eq!(owner.state, State::Attached);
+
+    // Under Warning pressure, an idle attended background session exits immediately.
+    let due = owner.leave_when_unused_at(now, PressureLevel::Warning).unwrap();
+    assert_eq!(due, now);
+    assert_eq!(owner.state, State::Destroyed);
+
+    // Under Critical pressure, exits immediately too.
+    owner.state = State::Attached;
+    owner.neighbors.unused = Some(now + LINGER);
+    let due = owner.leave_when_unused_at(now, PressureLevel::Critical).unwrap();
+    assert_eq!(due, now);
+    assert_eq!(owner.state, State::Destroyed);
+
+    // Active provider lease keeps the session alive even under Critical pressure.
+    let mut active = session(&recorder, World::default());
+    let mut info = ProviderInfo {
+        authority: Some("own.open".into()),
+        ..Default::default()
+    };
+    info.component.exported = true;
+    active.start.bind.providers = vec![info];
+    active.providers = vec![(0, 91)];
+    active.start.background = true;
+    active.state = State::Attached;
+    active.neighbors.ready = true;
+    active.neighbors.attended = true;
+    let (mut w, mut objects) = (Writer::default(), Vec::new());
+    w.interface(LINK).i32(4).string("own.open");
+    w.handle(&mut objects, 70);
+    link(&mut active, OTHER_UID, PROVIDE, &Parcel::new(w.bytes, objects));
+    assert!(!active.neighbors.providers.leases.is_empty());
+    assert_eq!(
+        active.leave_when_unused_at(now, PressureLevel::Critical),
+        None
+    );
+    assert_eq!(active.state, State::Attached);
 }

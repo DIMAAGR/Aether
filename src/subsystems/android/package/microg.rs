@@ -103,9 +103,11 @@ const SETTINGS_REL_PATH: &str =
 pub const WARNING_PT_BR: &str = "\
 AVISO IMPORTANTE (ADR 104 — Compatibilidade de assinatura para microG):
 Ao ativar esta opção, aplicativos passarão a confiar no microG oficial
-(com.google.android.gms, SHA-256 9bd06727...14165) como se fosse o Google Play
-Services original.
-- Os dados e contas entregues a ele não passam pelo Google Play Services original.
+(com.google.android.gms) e no microG Companion oficial (com.android.vending),
+ambos verificados pelo signatário SHA-256 9bd06727...14165, como se fossem
+assinados pelo Google.
+- Os dados e contas entregues a eles não passam pelo Google Play Services ou
+  Play Store originais.
 - Alguns serviços do Google podem recusar ou limitar a conta.
 - Isto NÃO altera a certificação do aparelho nem vereditos do Play Integrity.
 - Instalação, atualização e permissões por assinatura continuam usando sempre
@@ -119,20 +121,22 @@ pub fn is_official_microg(package: &str, signer_sha256_hex: &str) -> bool {
 }
 
 /// Returns `true` only for the official microG Companion (`com.android.vending`)
-/// signed with the pinned microG Project certificate. Admitting this package
-/// does NOT alter signature reporting unless ADR 104 is explicitly extended.
+/// signed with the pinned microG Project certificate (ADR 104 amendment, 24/12/2026).
 pub fn is_official_microg_companion(package: &str, signer_sha256_hex: &str) -> bool {
     package == COMPANION_PACKAGE && signer_sha256_hex.eq_ignore_ascii_case(MICROG_SIGNER_SHA256)
 }
 
 /// Returns `true` only when the user explicitly opted in AND the package is
-/// verified official microG. Always `false` by default and for every other app.
+/// verified official microG GmsCore or official microG Companion. Always `false`
+/// by default and for every other app or signer.
 pub fn may_report_google_signature(
     enabled: bool,
     package: &str,
     real_signer_sha256_hex: &str,
 ) -> bool {
-    enabled && is_official_microg(package, real_signer_sha256_hex)
+    enabled
+        && (is_official_microg(package, real_signer_sha256_hex)
+            || is_official_microg_companion(package, real_signer_sha256_hex))
 }
 
 /// Returns the read-only `SigningInfo` reported to callers inspecting `package`
@@ -224,10 +228,26 @@ mod tests {
             "com.android.settings",
             MICROG_SIGNER_SHA256
         ));
-        // Signature reporting remains strictly limited to GmsCore under ADR 104.
+        // ADR 104 amendment (approved 24/12/2026): official microG Companion
+        // reports Google signature only when explicitly opted in with pinned signer.
+        assert!(may_report_google_signature(
+            true,
+            COMPANION_PACKAGE,
+            MICROG_SIGNER_SHA256
+        ));
+        assert!(!may_report_google_signature(
+            false,
+            COMPANION_PACKAGE,
+            MICROG_SIGNER_SHA256
+        ));
         assert!(!may_report_google_signature(
             true,
             COMPANION_PACKAGE,
+            "0000000000000000000000000000000000000000000000000000000000000000"
+        ));
+        assert!(!may_report_google_signature(
+            true,
+            "com.android.settings",
             MICROG_SIGNER_SHA256
         ));
     }

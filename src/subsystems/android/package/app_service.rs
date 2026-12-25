@@ -187,7 +187,11 @@ pub(crate) fn service_info(
 }
 
 /// Another app as this session knows it, which has none of its installation.
-pub(super) fn foreign(manifest: &Manifest, uid: u32) -> io::Result<ApplicationInfo> {
+pub(super) fn foreign_with_libraries(
+    manifest: &Manifest,
+    uid: u32,
+    libraries: Option<&AbsentOptionalLibraries>,
+) -> io::Result<ApplicationInfo> {
     let state = PackageState {
         code_path: code_path(&manifest.package, &[0; 16], &[0; 16]),
         app_id: uid as i32,
@@ -197,7 +201,7 @@ pub(super) fn foreign(manifest: &Manifest, uid: u32) -> io::Result<ApplicationIn
         last_update_time: 0,
         stopped: false,
     };
-    application(&parse_with_libraries(manifest, None)?, &state, 0, 0)
+    application(&parse_with_libraries(manifest, libraries)?, &state, 0, 0)
 }
 
 /// What another app needs to know of a service before it binds it.
@@ -208,9 +212,19 @@ pub(crate) struct Offer {
 
 /// `None` for a service that is not there or that the APK disables. The user
 /// of the other app may have changed that since: its own session decides.
-pub(crate) fn offered(manifest: &Manifest, class: &str) -> io::Result<Option<Offer>> {
+pub(crate) fn offered_with_libraries(
+    manifest: &Manifest,
+    class: &str,
+    libraries: Option<&AbsentOptionalLibraries>,
+) -> io::Result<Option<Offer>> {
     Ok(
-        service_info(manifest, foreign(manifest, 10_000)?, class, 0)?.map(|info| Offer {
+        service_info(
+            manifest,
+            foreign_with_libraries(manifest, 10_000, libraries)?,
+            class,
+            0,
+        )?
+        .map(|info| Offer {
             exported: info.component.exported,
             permission: info.permission,
         }),

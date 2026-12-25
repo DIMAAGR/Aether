@@ -1,7 +1,7 @@
 //! The providers of a package, as `PackageInfoUtils.generateProviderInfo`
 //! answers them. Nothing runs from here.
 use super::super::parcel_info::{ComponentInfo, PathPattern, PathPermission, ProviderInfo};
-use super::app_service::{DIRECT_BOOT_AWARE, foreign, matches};
+use super::app_service::{DIRECT_BOOT_AWARE, foreign_with_libraries, matches};
 use super::launcher::{VISIBLE_TO_INSTANT_APPS, check_attributes, label};
 use super::*;
 use crate::android::package::{
@@ -116,13 +116,19 @@ pub(crate) fn process_providers(
 
 /// The provider of `authority` in an app of another session, whose UID here
 /// is `uid`.
-pub(crate) fn offered_provider(
+pub(crate) fn offered_provider_with_libraries(
     manifest: &Manifest,
     uid: u32,
     authority: &str,
+    libraries: Option<&AbsentOptionalLibraries>,
 ) -> io::Result<Option<ProviderInfo>> {
     match provider_class(manifest, authority)? {
-        Some(class) => provider_info(manifest, foreign(manifest, uid)?, &class, 0),
+        Some(class) => provider_info(
+            manifest,
+            foreign_with_libraries(manifest, uid, libraries)?,
+            &class,
+            0,
+        ),
         None => Ok(None),
     }
 }

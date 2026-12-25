@@ -519,13 +519,34 @@ impl<A: App> ActivityAuthority<'_, A> {
     }
 
     /// A session without a window exists for others and ends without them.
+    /// Under host memory pressure (`Warning` or `Critical`), an idle attended
+    /// background session terminates immediately instead of lingering.
     fn leave_when_unused(&mut self, now: Instant) -> Option<Instant> {
+        let pressure = crate::platforms::memory_pressure::PressureLevel::current()
+            .unwrap_or(crate::platforms::memory_pressure::PressureLevel::Normal);
+        self.leave_when_unused_at(now, pressure)
+    }
+
+    pub(super) fn leave_when_unused_at(
+        &mut self,
+        now: Instant,
+        pressure: crate::platforms::memory_pressure::PressureLevel,
+    ) -> Option<Instant> {
         if !self.start.background || self.state != State::Attached {
             return None;
         }
         if self.services.in_use() || !self.neighbors.providers.leases.is_empty() {
             self.neighbors.unused = None;
             return None;
+        }
+        if self.neighbors.attended
+            && pressure != crate::platforms::memory_pressure::PressureLevel::Normal
+        {
+            eprintln!(
+                "neighbors: ending idle background session under memory pressure ({pressure:?})"
+            );
+            self.state = State::Destroyed;
+            return Some(now);
         }
         // The first request comes only after the app is ready.
         let wait = if self.neighbors.attended {

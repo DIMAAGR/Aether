@@ -625,7 +625,7 @@ fn microg_command(args: &[String]) -> i32 {
                 "microG assinatura (ADR 104): {}",
                 if enabled { "ativado" } else { "desativado (padrão)" }
             );
-            println!("pacote: {}", microg::GMS_PACKAGE);
+            println!("pacotes: {}, {}", microg::GMS_PACKAGE, microg::COMPANION_PACKAGE);
             println!("SHA-256 microG oficial: {}", microg::MICROG_SIGNER_SHA256);
             println!("SHA-256 Google: {}", microg::GOOGLE_SIGNER_SHA256);
             0

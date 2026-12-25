@@ -446,6 +446,23 @@ mod tests {
             w.string(NAME).string(microg::GMS_PACKAGE).i32(0);
         }));
         assert_eq!(sig, (0, NO_MATCH));
+
+        // Official microG Companion (com.android.vending) follows the approved
+        // ADR 104 amendment only with the pinned microG signer; any other signer
+        // claiming com.android.vending is refused.
+        let mut fake_vending = captured_packages().packages.remove(0);
+        fake_vending.manifest.package = microg::COMPANION_PACKAGE.into();
+        fake_vending.state.app_id = OTHER as i32 + 2;
+        fake_vending.signing = signed(b"not-official-companion");
+        authority.admit(Other {
+            installed: fake_vending,
+            requested: Vec::new(),
+        });
+        assert_eq!(has_google(&mut authority, microg::COMPANION_PACKAGE), (0, 0));
+        let sig_vending = word(&ask(&mut authority, CHECK_SIGNATURES, |w| {
+            w.string(NAME).string(microg::COMPANION_PACKAGE).i32(0);
+        }));
+        assert_eq!(sig_vending, (0, NO_MATCH));
     }
 
     #[test]

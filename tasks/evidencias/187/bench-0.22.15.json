@@ -1,0 +1,446 @@
+{
+  "version": "aether 0.22.15 (build 154)",
+  "pressure_start": "Normal",
+  "timestamp": "2026-12-24T22:56:24-0300",
+  "metrics": {
+    "launch_without_microg_ms": {
+      "n": 3,
+      "samples": [
+        8955.35,
+        8162.79,
+        8029.56
+      ],
+      "median": 8162.79,
+      "p95": 8955.35,
+      "min": 8029.56,
+      "max": 8955.35
+    },
+    "first_binder_without_microg_ms": {
+      "n": 3,
+      "samples": [
+        160.692,
+        162.299,
+        160.166
+      ],
+      "median": 160.692,
+      "p95": 162.299,
+      "min": 160.166,
+      "max": 162.299
+    },
+    "launch_with_microg_stopped_ms": {
+      "n": 3,
+      "samples": [
+        75972.31,
+        76773.19,
+        76758.19
+      ],
+      "median": 76758.19,
+      "p95": 76773.19,
+      "min": 75972.31,
+      "max": 76773.19
+    },
+    "first_binder_with_microg_stopped_ms": {
+      "n": 3,
+      "samples": [
+        160.991,
+        160.21,
+        165.59
+      ],
+      "median": 160.991,
+      "p95": 165.59,
+      "min": 160.21,
+      "max": 165.59
+    },
+    "launch_with_microg_warm_ms": {
+      "n": 3,
+      "samples": [
+        11738.66,
+        75407.06,
+        76697.53
+      ],
+      "median": 75407.06,
+      "p95": 76697.53,
+      "min": 11738.66,
+      "max": 76697.53
+    },
+    "first_binder_with_microg_warm_ms": {
+      "n": 3,
+      "samples": [
+        162.185,
+        158.471,
+        160.659
+      ],
+      "median": 160.659,
+      "p95": 162.185,
+      "min": 158.471,
+      "max": 162.185
+    },
+    "sequential_two_apps_ms": {
+      "n": 2,
+      "samples": [
+        155875.588,
+        152379.149
+      ],
+      "median": 154127.369,
+      "p95": 155875.588,
+      "min": 152379.149,
+      "max": 155875.588
+    },
+    "parallel_two_apps_ms": {
+      "n": 2,
+      "samples": [
+        78302.722,
+        78653.441
+      ],
+      "median": 78478.081,
+      "p95": 78653.441,
+      "min": 78302.722,
+      "max": 78653.441
+    }
+  },
+  "installs": {
+    "nomicrog_files": {
+      "rc": 0,
+      "out": "Pasta instalada · /Users/italomatos/developer/miscelaneous/aether/target/launchers.noindex/lab-bench-187.zpy59upy/nomicrog/Library/Application Support/Aether/Applications/me.zhanghai.android.files.aet",
+      "err": ""
+    },
+    "microg_gms": {
+      "rc": 0,
+      "out": "Pasta instalada · /Users/italomatos/developer/miscelaneous/aether/target/launchers.noindex/lab-bench-187.zpy59upy/withmicrog/Library/Application Support/Aether/Applications/com.google.android.gms.aet\n",
+      "err": ""
+    },
+    "microg_vending": {
+      "rc": 0,
+      "out": "Pasta instalada · /Users/italomatos/developer/miscelaneous/aether/target/launchers.noindex/lab-bench-187.zpy59upy/withmicrog/Library/Application Support/Aether/Applications/com.android.vending.aet\nLau",
+      "err": "com.android.vending instalado · preparação pendente (launcher MAIN/LAUNCHER habilitado ausente)"
+    },
+    "microg_uptodown": {
+      "rc": 0,
+      "out": "Pasta instalada · /Users/italomatos/developer/miscelaneous/aether/target/launchers.noindex/lab-bench-187.zpy59upy/withmicrog/Library/Application Support/Aether/Applications/com.uptodown.aet\nLauncher ·",
+      "err": ""
+    },
+    "microg_files": {
+      "rc": 0,
+      "out": "Pasta instalada · /Users/italomatos/developer/miscelaneous/aether/target/launchers.noindex/lab-bench-187.zpy59upy/withmicrog/Library/Application Support/Aether/Applications/me.zhanghai.android.files.a",
+      "err": ""
+    }
+  },
+  "runs_without_microg": [
+    {
+      "rc": 0,
+      "wall_ms": 8955.35,
+      "presented_frames": 0,
+      "evidence": {
+        "dir": "activity-6523547c24d1ac75722a0f7e8757ba84",
+        "first_binder_us": 160692,
+        "binder_offer_us": 63589,
+        "binder_first_us": 224281,
+        "presented_frames": 0,
+        "neighbors_lines": [],
+        "gms_visible": false,
+        "vending_visible": false,
+        "errors": []
+      }
+    },
+    {
+      "rc": 0,
+      "wall_ms": 8162.79,
+      "presented_frames": 0,
+      "evidence": {
+        "dir": "activity-b76dc46def85b48b61987f6a97886864",
+        "first_binder_us": 162299,
+        "binder_offer_us": 61589,
+        "binder_first_us": 223888,
+        "presented_frames": 0,
+        "neighbors_lines": [],
+        "gms_visible": false,
+        "vending_visible": false,
+        "errors": []
+      }
+    },
+    {
+      "rc": 0,
+      "wall_ms": 8029.56,
+      "presented_frames": 0,
+      "evidence": {
+        "dir": "activity-250e37915b8c46c678d6551f708f4499",
+        "first_binder_us": 160166,
+        "binder_offer_us": 59735,
+        "binder_first_us": 219901,
+        "presented_frames": 0,
+        "neighbors_lines": [],
+        "gms_visible": false,
+        "vending_visible": false,
+        "errors": []
+      }
+    }
+  ],
+  "runs_with_microg_stopped": [
+    {
+      "rc": 0,
+      "wall_ms": 75972.31,
+      "presented_frames": 0,
+      "evidence": {
+        "dir": "activity-fd28652b1c607e50766f9e2a8074bb86",
+        "first_binder_us": 160991,
+        "binder_offer_us": 60420,
+        "binder_first_us": 221411,
+        "presented_frames": 0,
+        "neighbors_lines": [],
+        "gms_visible": false,
+        "vending_visible": false,
+        "errors": []
+      }
+    },
+    {
+      "rc": 0,
+      "wall_ms": 76773.19,
+      "presented_frames": 0,
+      "evidence": {
+        "dir": "activity-57277e8d2e67b1c13ddee02f10bab50d",
+        "first_binder_us": 160210,
+        "binder_offer_us": 60111,
+        "binder_first_us": 220321,
+        "presented_frames": 0,
+        "neighbors_lines": [],
+        "gms_visible": false,
+        "vending_visible": false,
+        "errors": []
+      }
+    },
+    {
+      "rc": 0,
+      "wall_ms": 76758.19,
+      "presented_frames": 0,
+      "evidence": {
+        "dir": "activity-a5555c107c7eaefb9305139919306853",
+        "first_binder_us": 165590,
+        "binder_offer_us": 66190,
+        "binder_first_us": 231780,
+        "presented_frames": 0,
+        "neighbors_lines": [],
+        "gms_visible": false,
+        "vending_visible": false,
+        "errors": []
+      }
+    }
+  ],
+  "background_microg": {
+    "pid": 14323,
+    "alive_after_8s": true,
+    "rc_if_exited": null,
+    "pressure_during_bg": "Warning",
+    "ram_per_process": [
+      {
+        "pid": 14323,
+        "ppid": 14001,
+        "rss_kb": 158096,
+        "vsz_kb": 489006448,
+        "cpu_s": 3.36,
+        "comm": "/Users/italomatos/developer/miscelaneous/aether/target/release/aether",
+        "footprint_kb": 148480.0,
+        "vmmap": {
+          "phys_footprint": "111.2M",
+          "phys_footprint_peak": "506.1M",
+          "dirty_total": "108.9M",
+          "total_virtual": "387.3G",
+          "total_resident": "206.0M",
+          "total_dirty": "108.9M",
+          "total_swapped": "2384K"
+        }
+      },
+      {
+        "pid": 14333,
+        "ppid": 14323,
+        "rss_kb": 291808,
+        "vsz_kb": 500076608,
+        "cpu_s": 1.94,
+        "comm": "/Users/italomatos/developer/miscelaneous/aether/target/release/aether",
+        "footprint_kb": 348160.0,
+        "vmmap": {
+          "phys_footprint": "342.7M",
+          "phys_footprint_peak": "342.7M",
+          "dirty_total": "178.0M",
+          "total_virtual": "402.8G",
+          "total_resident": "356.5M",
+          "total_dirty": "178.0M",
+          "total_swapped": "164.7M"
+        }
+      },
+      {
+        "pid": 14332,
+        "ppid": 14323,
+        "rss_kb": 6496,
+        "vsz_kb": 488792720,
+        "cpu_s": 0.0,
+        "comm": "/Users/italomatos/developer/miscelaneous/aether/target/release/aether",
+        "footprint_kb": 1888.0,
+        "vmmap": {
+          "phys_footprint": "1888K",
+          "phys_footprint_peak": "1904K",
+          "dirty_total": "480K",
+          "total_virtual": "387.2G",
+          "total_resident": "90.8M",
+          "total_dirty": "480K",
+          "total_swapped": "1424K"
+        }
+      },
+      {
+        "pid": 14331,
+        "ppid": 14323,
+        "rss_kb": 5424,
+        "vsz_kb": 488793232,
+        "cpu_s": 0.01,
+        "comm": "/Users/italomatos/developer/miscelaneous/aether/target/release/aether",
+        "footprint_kb": 1856.0,
+        "vmmap": {
+          "phys_footprint": "1856K",
+          "phys_footprint_peak": "1872K",
+          "dirty_total": "464K",
+          "total_virtual": "387.2G",
+          "total_resident": "102.1M",
+          "total_dirty": "464K",
+          "total_swapped": "1408K"
+        }
+      },
+      {
+        "pid": 14329,
+        "ppid": 14323,
+        "rss_kb": 12624,
+        "vsz_kb": 499621712,
+        "cpu_s": 0.06,
+        "comm": "/Users/italomatos/developer/miscelaneous/aether/target/release/aether",
+        "footprint_kb": 11264.0,
+        "vmmap": {
+          "phys_footprint": "11.5M",
+          "phys_footprint_peak": "15.7M",
+          "dirty_total": "3489K",
+          "total_virtual": "397.5G",
+          "total_resident": "117.7M",
+          "total_dirty": "3489K",
+          "total_swapped": "8256K"
+        }
+      },
+      {
+        "pid": 14328,
+        "ppid": 14323,
+        "rss_kb": 3792,
+        "vsz_kb": 488780912,
+        "cpu_s": 0.01,
+        "comm": "/Users/italomatos/developer/miscelaneous/aether/essentials/android/uapi/source/check-policy",
+        "footprint_kb": 4656.0,
+        "vmmap": {
+          "phys_footprint": "4656K",
+          "phys_footprint_peak": "5376K",
+          "dirty_total": "3520K",
+          "total_virtual": "386.8G",
+          "total_resident": "33.1M",
+          "total_dirty": "3520K",
+          "total_swapped": "1152K"
+        }
+      }
+    ],
+    "idle_cpu_pct_8s_to_11s": 34.67,
+    "idle_cpu_pct_15s_to_18s": 0.0
+  },
+  "runs_with_microg_warm": [
+    {
+      "rc": 0,
+      "wall_ms": 11738.66,
+      "presented_frames": 0,
+      "evidence": {
+        "dir": "activity-cd5edee2dd77c435641fbcbbd9ec2087",
+        "first_binder_us": 162185,
+        "binder_offer_us": 60386,
+        "binder_first_us": 222571,
+        "presented_frames": 0,
+        "neighbors_lines": [],
+        "gms_visible": false,
+        "vending_visible": false,
+        "errors": []
+      },
+      "bg_pid": 14323,
+      "bg_alive_before": true,
+      "bg_alive_after": false
+    },
+    {
+      "rc": 0,
+      "wall_ms": 75407.06,
+      "presented_frames": 0,
+      "evidence": {
+        "dir": "activity-1d6b7e984ff1f2b17424ffa20d88387d",
+        "first_binder_us": 158471,
+        "binder_offer_us": 76395,
+        "binder_first_us": 234866,
+        "presented_frames": 0,
+        "neighbors_lines": [],
+        "gms_visible": false,
+        "vending_visible": false,
+        "errors": []
+      },
+      "bg_pid": 14323,
+      "bg_alive_before": false,
+      "bg_alive_after": false
+    },
+    {
+      "rc": 0,
+      "wall_ms": 76697.53,
+      "presented_frames": 0,
+      "evidence": {
+        "dir": "activity-6efcfb4e48e25dfc692512227908b536",
+        "first_binder_us": 160659,
+        "binder_offer_us": 63872,
+        "binder_first_us": 224531,
+        "presented_frames": 0,
+        "neighbors_lines": [],
+        "gms_visible": false,
+        "vending_visible": false,
+        "errors": []
+      },
+      "bg_pid": 14323,
+      "bg_alive_before": false,
+      "bg_alive_after": false
+    }
+  ],
+  "two_consumer_reuse": {
+    "gms_bg_pid": 15266,
+    "alive_before": 15266,
+    "alive_after_uptodown": 15266,
+    "alive_after_files": null,
+    "uptodown": {
+      "rc": 0,
+      "wall_ms": 18536.78,
+      "presented_frames": 20,
+      "evidence": {
+        "dir": "activity-9f3959cf177c04d9904103b01cffb153",
+        "first_binder_us": 243523,
+        "binder_offer_us": 73442,
+        "binder_first_us": 316965,
+        "presented_frames": 20,
+        "neighbors_lines": [],
+        "gms_visible": false,
+        "vending_visible": false,
+        "errors": []
+      }
+    },
+    "material_files": {
+      "rc": 0,
+      "wall_ms": 80916.28,
+      "presented_frames": 0,
+      "evidence": {
+        "dir": "activity-667c1ec6e60bd98eda923215028f0ade",
+        "first_binder_us": 190729,
+        "binder_offer_us": 64846,
+        "binder_first_us": 255575,
+        "presented_frames": 0,
+        "neighbors_lines": [],
+        "gms_visible": false,
+        "vending_visible": false,
+        "errors": []
+      }
+    },
+    "gms_bg_rc": 0,
+    "gms_bg_stderr_tail": "quickcore experimental · sem SystemServer, inicialização parcial\nsurfaceflinger: registered private session compositor\nneighbors: ending idle background session under memory pressure (Warning)\nbinder context authority: owner disconnected\n"
+  },
+  "pressure_end": "Normal"
+}

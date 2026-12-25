@@ -1610,7 +1610,7 @@ O texto do aviso precisa dizer que um app passa a confiar no microG como se foss
 
 **Revisão.** Rever se os termos do Google impedirem esse uso, se a memória inviabilizar ou se o mantenedor mudar o limite sobre assinatura.
 
-**Proposta de emenda (24/12/2026, pendente de aprovação do mantenedor).** Em `0.22.14+153`, a admissão de instalação (`is_official_microg_companion`) foi estendida exclusivamente ao `com.android.vending` oficial (microG Companion, signatário `9bd06727...14165`, `scheme=v2`), mantendo recusados outros pacotes `com.android.*` e qualquer outro signatário. O reporte de assinatura Google (`may_report_google_signature`) permanece restrito a `com.google.android.gms` até aprovação explícita do mantenedor para estender o ADR 104 ao `com.android.vending`. O `GsfProxy.apk` (`v0.1.0`, `targetSdk=23`, somente v1) permanece recusado para preservar a exigência v2/v3.
+**Emenda aprovada pelo mantenedor em 24/12/2026.** A exceção de assinatura e a admissão de instalação do ADR 104 passam a incluir exclusivamente o **microG Companion oficial** (`com.android.vending`, signatário oficial `9bd06727e62796c0130eb6dab39b73157451582cbd138e86c468acc395d14165`, `scheme=v2`), preservando integralmente: desligado por padrão, consentimento explícito com aviso obrigatório, recusa de qualquer outro `com.android.*` ou signatário divergente, uso exclusivo da assinatura real em instalação/atualização/`CHECK_SIGNATURES`/permissões por assinatura, e não alteração de certificação ou Play Integrity. O `GsfProxy.apk` (`v0.1.0`, `targetSdk=23`, somente v1) permanece recusado para preservar a exigência v2/v3.
 
 ## ADR 105 — Serviço entre apps por ponte entre sessões
 

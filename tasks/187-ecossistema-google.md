@@ -4,6 +4,86 @@
 
 **Relacionadas** · [AET-182](182-configuracoes-android.md), [ADR 092](../docs/decisions/decisoes.md), [quadro](README.md).
 
+## Emenda ao ADR 104, Binder entre apps, QGK, Self-Check visual e auditoria 4/16 KiB (0.22.15+154)
+
+**24/12/2026 · 0.22.15+154 · macOS 27.0 ARM64 (M3 8 GB) · keystore.**
+
+### Implementações em 0.22.15+154
+
+- **Emenda ao ADR 104 aprovada (24/12/2026):** `may_report_google_signature` ([microg.rs](../src/subsystems/android/package/microg.rs)) passou a incluir exclusivamente o **microG Companion** oficial (`com.android.vending`, signatário fixado `9bd06727e62796c0130eb6dab39b73157451582cbd138e86c468acc395d14165`). Mantidos todos os limites: desligado por padrão, aviso explícito no CLI e no Aether Settings, certificado real em instalação/atualização/`CHECK_SIGNATURES`/permissões de assinatura, sem falsificar certificação/Play Integrity. Controle negativo em [others.rs](../src/subsystems/android/package/authority/others.rs) garante que `com.android.vending` falso nunca recebe assinatura Google.
+- **Visibilidade genérica de pacotes sem launcher e `<uses-library>` em vizinhos ([visual/neighbors.rs](../src/core/app/activity/visual/neighbors.rs)):** `.aet` cuja única incompatibilidade é `"launcher MAIN/LAUNCHER habilitado ausente"` (ex.: `com.android.vending`) passa a ser exposto apenas como metadado somente-leitura (`has_runtime=false`; `reach()` continua recusando ativação). Substituídas `foreign`/`offered`/`offered_provider` (`libraries = None`) por variantes `*_with_libraries`, eliminando a queda fatal `GoogleApiHandler: UnsupportedOperationException: another app: Java shared-library resolution missing` em `com.uptodown` e `me.zhanghai.android.files`.
+- **Ciclo de vida QGK por pressão de memória ([authority/neighbors.rs](../src/subsystems/android/activity/authority/neighbors.rs)):** `leave_when_unused` consulta `PressureLevel::current()` via `leave_when_unused_at(now, pressure)`. Sob `Warning`/`Critical`, sessões background já atendidas e ociosas encerram imediatamente (`State::Destroyed`) em vez de aguardar `LINGER` (5 s); serviços vinculados ou leases de provedores ativos mantêm a sessão viva mesmo sob `Critical`.
+- **Higiene de `stderr` em vizinho detached ([visual/neighbors.rs](../src/core/app/activity/visual/neighbors.rs)):** `open_without_window` passou a sempre redirecionar `stderr` para `Stdio::null()` (mantendo `--trace` para os arquivos estruturados em `target/differential/activity-*/`). Antes, com `-l`, o pipe de `stderr` do chamador ficava preso até o encerramento do vizinho (até ~63 s).
+
+### Validação visual do Self-Check (lab isolado, ADR 104 ON só no lab)
+
+Evidências: [selfcheck-top-0.22.15.png](evidencias/187/selfcheck-top-0.22.15.png) e [selfcheck-bottom-0.22.15.png](evidencias/187/selfcheck-bottom-0.22.15.png) (`activity-a6624bc2e039abc64a105254384670d3`, zero `unknown node`/`unanswered`/`NameNotFoundException`, `permissionmgr code=3` e `deviceidle code=17` respondidos). `HOME` pessoal mantido em `desativado (padrão)`.
+
+| Item do Self-Check | Resultado visual em `0.22.15+154` (lab) |
+| --- | --- |
+| `System spoofs signature` | `[x]` (ADR 104 opt-in ativo somente no lab) |
+| `microG Services installed` | `[x]` (`com.google.android.gms` v0.3.19.252432) |
+| `microG Services has correct signature` | `[x]` |
+| `microG Companion / Play Store installed` | `[x]` (`com.android.vending` v0.3.19.52225, metadado `.aet`) |
+| `microG Companion / Play Store has correct signature` | `[x]` (emenda ao ADR 104 aprovada) |
+| `microG Services Framework installed` | `[ ]` (honestamente desmarcado — `GsfProxy.apk` é v1-only, recusado pelo ADR 029) |
+| Permissões de runtime (`LOCATION`, `STORAGE`, `GET_ACCOUNTS`, `POST_NOTIFICATIONS`, `READ_PHONE_STATE`, `RECEIVE_SMS`, `SYSTEM_ALERT_WINDOW`) | `[ ]` (nenhuma concedida automaticamente) |
+| `Battery optimizations ignored` | `[x]` (`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS allow` via CLI) |
+
+Observações reais dos logs: `SelfCheckPerms` registrou `NullPointerException` não fatal capturada em `CrossProfileApps.canInteractAcrossProfiles()` (serviço `crossprofileapps` ausente); apps consumidores (`activity-9f3959cf177c04d9904103b01cffb153`) ainda registram `ResourcesManager: failed to add asset path` para o `base.apk` remoto do `gms`.
+
+### Comunicação real entre apps via Binder e QGK
+
+- Em `activity-6a60702551adaa8c4c853f4aa0f8a89d` (`background-session com.google.android.gms`, sem janela), `com.uptodown` enviou `_ANH` (`VISIT`, `1598115400`) e `_ANB` (`BIND`, `1598115394`) pelo Binder diretamente ao `gms`, disparando os processos auxiliares `15304` e `15305`.
+- `44,5 ms` após o encerramento de `com.uptodown` (`33052371 ms` → `33052416 ms`), sob `PressureLevel::Warning`, o QGK encerrou automaticamente a sessão ociosa do `gms`.
+
+### Microbenchmarks (`bench_microg_02215.py` · [bench-0.22.15.json](evidencias/187/bench-0.22.15.json))
+
+Execução `run-20261224-225624.CBkEWXum` (`0.22.15+154`, `Normal -> Normal`, `Warning` durante `background-session`; **antes** da correção de `stderr` em `open_without_window`). Todos os 5 installs e todas as execuções terminaram com `rc=0` nos apps de medição e zero quedas `GoogleApiHandler`.
+
+| Métrica | `n` | Mediana | p95 | Amostras individuais |
+| --- | ---: | ---: | ---: | --- |
+| Abertura sem microG (`me.zhanghai.android.files`) | 3 | **8162,79 ms** | 8955,35 ms | `[8955.35, 8162.79, 8029.56]` |
+| 1º Binder sem microG | 3 | **160,692 ms** | 162,299 ms | `[160.692, 162.299, 160.166]` |
+| Abertura com microG parado (*cold*) | 3 | **76758,19 ms** | 76773,19 ms | `[75972.31, 76773.19, 76758.19]` |
+| 1º Binder com microG parado | 3 | **160,991 ms** | 165,590 ms | `[160.991, 160.21, 165.59]` |
+| Abertura com microG quente (*warm*) | 3 | **75407,06 ms** | 76697,53 ms | `[11738.66 (True→False), 75407.06 (False→False), 76697.53 (False→False)]` |
+| 1º Binder com microG quente | 3 | **160,659 ms** | 162,185 ms | `[162.185, 158.471, 160.659]` |
+| Inicialização sequencial (2 apps) | 2 | **154127,369 ms** | 155875,588 ms | `[155875.588, 152379.149]` (`rcs=0,3`) |
+| Inicialização paralela (2 apps) | 2 | **78478,081 ms** | 78653,441 ms | `[78302.722, 78653.441]` (`rcs=0,3`) |
+
+- **Diagnóstico da cauda de ~76 s no *cold*:** `com.google.android.gms` (`activity-1f65abc581927679368cf5ceafaafefa`, `activity-4fcf2f3a41fe75ccded9d8475aae2d04`) concluiu `finishAttachApplication` (`activity code=26`) em ~3,8 s, mas como `me.zhanghai.android.files` (`--hold 3`) fechou antes de enviar `_ANB`, `attended` permaneceu `false` e o `gms` aguardou `ARRIVAL = 60 s` (62,7–63,3 s totais). Como `open_without_window` herdava `stderr` com `-l` (corrigido após a medição), `subprocess.run(capture_output=True)` esperava o `gms` fechar. No `warm[0]`, com `gms` já vivo, a abertura caiu para **11,74 s** (`6,5×` menor que *cold*); depois o QGK encerrou o `gms` sob `Warning`, tornando `warm[1..2]` *cold*.
+- **Reutilização entre 2 consumidores (`gms_bg_pid=15266`):** `com.uptodown` reutilizou o `gms` existente (`18536,78 ms`, `frames=20`, `fb=243,523 ms`, `alive_after_uptodown=15266`, `activity-9f3959cf177c04d9904103b01cffb153`). Sob `Warning`, o `gms` encerrou após o Uptodown, então `me.zhanghai.android.files` abriu uma nova sessão (`80916,28 ms`, `rc=0`, `fb=190,729 ms`, `alive_after_files=None`, `activity-667c1ec6e60bd98eda923215028f0ade`).
+- **RAM e CPU em repouso do `background-session com.google.android.gms` (`pid=14323`, `Warning`):** CPU ociosa **34,67%** (8–11 s, finalizando inicialização) → **0,0%** (15–18 s, ocioso).
+
+| Processo | PID | RSS | `phys_footprint` | Peak | Dirty | Swapped |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `aether` (autoridade) | 14323 | 158 096 KB | 111,2 M | 506,1 M | 108,9 M | 2 384 K |
+| `aether` (ART worker) | 14333 | 291 808 KB | 342,7 M | 342,7 M | 178,0 M | 164,7 M |
+| `servicemanager` | 14329 | 12 624 KB | 11,5 M | 15,7 M | 3 489 K | 8 256 K |
+| `check-policy` | 14328 | 3 792 KB | 4,5 M | 5,2 M | 3 520 K | 1 152 K |
+| `installd` | 14332 | 6 496 KB | 1,8 M | 1,9 M | 480 K | 1 424 K |
+| `vold` | 14331 | 5 424 KB | 1,8 M | 1,8 M | 464 K | 1 408 K |
+
+### Investigação do relato do Uptodown ("já dei permissão mas ele acha que tá sem")
+
+- **Causa confirmada:** `~/Library/Application Support/Aether/Applications/com.uptodown.aet/permissions-v1` (gravado às `23:11:20.688`) já possui `MANAGE_EXTERNAL_STORAGE allow` e `WRITE_EXTERNAL_STORAGE allow`. A execução `activity-a57457e34a050249220ead10b0cfbbc8` (`23:10:31–23:11:48`, `seq[1]` de `bench_microg_02215.py`) rodou em `LAB_HOME` sem essa permissão; ao clicar em **"Abrir Ajustes"**, o `Aether Settings.app` gravou no `HOME` pessoal, não no `LAB_HOME`, e o retorno à janela do lab repetiu o diálogo.
+- **Prova no `HOME` pessoal (`run-20261224-231855.p2j4HRIT`, `activity-f803e0f3a9059216a4f84743a3525369`):** `4 de runtime permitidas pelo usuário`, **73 quadros apresentados**, `RC=0`, **zero** prompts de ajustes ou `startActivity` para `MANAGE_APP_ALL_FILES_ACCESS_PERMISSION`.
+
+### Auditoria histórica de memória de páginas 4 KiB / 16 KiB (`ba975b80^..41815c0d`, sem alterar implementação)
+
+- Diff inspecionado (9 arquivos, `+309/-58` linhas): `WriterLease::Inode` (`F_OFD_SETLK` 1 B, zero mapeamento fora de WAL), `Reservation::make_executable` (`RW -> RX` + `sys_icache_invalidate`, W^X preservado, inativo em ELFs 16 KiB), `package_non_executable_image` (scan linear só em miss de `executable_segment`), `Receiver` (`RECEIVER_BYTES = 992 KiB` = 62 páginas de 16 KiB, `BROKER_SLOTS = 32`, alinhado a `BINDER_VM_SIZE` do AOSP; `publish` varre até 62 páginas chamando `mincore` no máximo 1× por página), `MAX_PARCEL = 256 KiB` com prefixo `u32` (+2 B/msg).
+- Comparação direta com [024-native-probe-memory.txt](evidencias/024-native-probe-memory.txt) (mesmo `probe.apk`, SHA-256 `f919a1b7...`, M3 macOS 27.0 26A428):
+  - M00 debug histórico: RSS `2 736 128 B` (`2,61 MiB`), peak footprint `1 294 744 B` (`1,23 MiB`).
+  - `0.22.15+154` debug (`run-20261224-232050.KTj0TjmC`): RSS `11 878 400 B` (`11,33 MiB`), peak footprint `2 343 416 B` (`2,23 MiB`).
+  - `0.22.15+154` release (`run-20261224-232050.AZPw7PI7`): RSS `7 766 016 B` (`7,41 MiB`), peak footprint `1 950 176 B` (`1,86 MiB`), `49 152 B` mapeados (3 × 16 KiB, W^X íntegro, 0 regiões residuais, `real 0.02 s`).
+- **Conclusão:** nenhuma regressão do carregador de páginas 4/16 KiB foi encontrada. O aumento de RSS/footprint no `probe.apk` vem do crescimento do binário monolítico `aether` (`42,3 MB` debug / `11,4 MB` release), não dos caminhos de `mmap`, WAL ou Binder (nenhum alocado por `aether probe`).
+
+### Suíte completa `0.22.15+154`
+
+- `run-20261224-232449.RdtFiVOu`: `cargo build --release --features keystore` (`aether 0.22.15 (build 154)`) + `cargo test --features keystore --all-targets --no-fail-fast -- --test-threads=2` (**1364 aprovados, 0 falhas, 20 ignorados**: `1255` lib + `107` bins/int + `2` isolados) + dashboard (**55 aprovados, 0 falhas, 3 ignorados**) + Settings (**15 aprovados, 0 falhas**) = **1434 aprovados, 0 falhas, 23 ignorados**.
+- Limpeza autorizada: 71 pastas antigas de `target/differential/activity-*` removidas (fora da retenção), mantendo 24 pastas recentes/referenciadas.
+
 ## Contratos Android 15, otimização de bateria e Companion (0.22.14+153)
 
 **24/12/2026 · 0.22.14+153 · macOS ARM64 · keystore.**

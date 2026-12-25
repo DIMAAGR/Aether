@@ -1150,14 +1150,15 @@ pub(crate) use app_components::{PARTS, complete};
 pub(crate) use app_provider::binding_providers;
 pub(super) use app_provider::provider_classes;
 pub(crate) use app_provider::{
-    GET_URI_PERMISSION_PATTERNS, offered_provider, process_providers, provider_class, provider_info,
+    GET_URI_PERMISSION_PATTERNS, offered_provider_with_libraries, process_providers,
+    provider_class, provider_info,
 };
 pub(super) use component_state::ComponentStates;
 
 #[path = "settings_provider.rs"]
 mod settings_provider;
 pub(crate) use app_service::{
-    accepting_receivers, accepting_services, offered, receiver_info, service_info,
+    accepting_receivers, accepting_services, offered_with_libraries, receiver_info, service_info,
 };
 pub(crate) use launcher::{FLAG_NO_HISTORY, activity_info, launcher_info};
 #[cfg(feature = "keystore")]

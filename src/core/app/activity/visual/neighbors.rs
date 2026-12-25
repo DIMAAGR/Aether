@@ -58,6 +58,8 @@ struct Known {
     signer: String,
     /// `None` for a certificate that no `PackageInfo` here can show.
     signing: Option<SigningInfo>,
+    digest: [u8; 32],
+    has_runtime: bool,
     uid: u32,
 }
 
@@ -87,6 +89,18 @@ pub(in crate::core::app::activity) struct Neighbors {
     meeting: Option<session_meeting::Meeting>,
     stop: Option<UnixStream>,
     door: Option<std::thread::JoinHandle<()>>,
+}
+
+fn hex_to_32(hex: &str) -> io::Result<[u8; 32]> {
+    if hex.len() != 64 {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    let mut out = [0u8; 32];
+    for (slot, pair) in out.iter_mut().zip(hex.as_bytes().chunks_exact(2)) {
+        let s = std::str::from_utf8(pair).map_err(|_| io::ErrorKind::InvalidData)?;
+        *slot = u8::from_str_radix(s, 16).map_err(|_| io::ErrorKind::InvalidData)?;
+    }
+    Ok(out)
 }
 
 fn unavailable(what: &str) -> io::Error {
@@ -178,32 +192,61 @@ impl Shared {
     }
 
     /// The stored APK is read and verified once for each session.
+    /// Service-only/companion `.aet` packages without an enabled launcher
+    /// (e.g. `com.android.vending`) are still exposed as read-only package
+    /// metadata when their sole incompatibility is the missing launcher, while
+    /// runtime activation (`reach`) remains gated on `has_runtime`.
     fn app(&self, package: &str) -> io::Result<Option<Arc<Known>>> {
         if let Some(known) = self.state().known.get(package) {
             return Ok(known.clone());
         }
-        let read = match runtime(package)? {
-            None => None,
-            Some(_) => {
-                let (_, bytes) = container::stored(package)?;
-                let report = admission_check::preflight_bytes(&bytes)
-                    .map_err(|(_, message)| io::Error::other(message))?;
-                let [signer] = report.signature.signers.as_slice() else {
-                    return Err(io::ErrorKind::Unsupported.into());
-                };
-                let signing = package::settings::verified_signing_info(&bytes, &report.signature)
-                    .inspect_err(|e| eprintln!("neighbors: {package}: signature: {e}"))
-                    .ok();
-                Some((report.inventory.manifest, signer.clone(), signing))
+        let has_runtime = runtime(package)?.is_some();
+        let read = if has_runtime {
+            let (_, bytes) = container::stored(package)?;
+            let report = admission_check::preflight_bytes(&bytes)
+                .map_err(|(_, message)| io::Error::other(message))?;
+            let [signer] = report.signature.signers.as_slice() else {
+                return Err(io::ErrorKind::Unsupported.into());
+            };
+            let signing = package::settings::verified_signing_info(&bytes, &report.signature)
+                .inspect_err(|e| eprintln!("neighbors: {package}: signature: {e}"))
+                .ok();
+            let digest = hex_to_32(&report.inventory.sha256)?;
+            Some((report.inventory.manifest, signer.clone(), signing, digest))
+        } else {
+            match container::stored(package) {
+                Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+                Err(e) => return Err(e),
+                Ok((_, bytes)) => {
+                    let report = admission_check::preflight_bytes(&bytes)
+                        .map_err(|(_, message)| io::Error::other(message))?;
+                    let launcher_only = report
+                        .incompatibilities
+                        .iter()
+                        .all(|item| item == "launcher MAIN/LAUNCHER habilitado ausente");
+                    if !launcher_only || report.signature.signers.len() != 1 {
+                        None
+                    } else {
+                        let signer = report.signature.signers[0].clone();
+                        let signing =
+                            package::settings::verified_signing_info(&bytes, &report.signature)
+                                .inspect_err(|e| eprintln!("neighbors: {package}: signature: {e}"))
+                                .ok();
+                        let digest = hex_to_32(&report.inventory.sha256)?;
+                        Some((report.inventory.manifest, signer, signing, digest))
+                    }
+                }
             }
         };
         let mut state = self.state();
-        let known = read.map(|(manifest, signer, signing)| {
+        let known = read.map(|(manifest, signer, signing, digest)| {
             Arc::new(Known {
                 package: package.into(),
                 manifest,
                 signer,
                 signing,
+                digest,
+                has_runtime,
                 uid: number(package, &state.known),
             })
         });
@@ -377,10 +420,10 @@ fn open_without_window(package: &str, trace: bool) -> io::Result<std::process::C
         .env_remove("AETHER_LAUNCHER_CONTROL")
         .process_group(0)
         .stdin(Stdio::null())
-        .stdout(Stdio::null());
-    if !trace {
-        command.stderr(Stdio::null());
-    }
+        .stdout(Stdio::null())
+        // Detached shared neighbors write structured logs under target/differential
+        // when --trace is set; never keep the caller's stderr pipe open.
+        .stderr(Stdio::null());
     command.spawn()
 }
 
@@ -491,7 +534,19 @@ impl Others for Neighbors {
         let Some(other) = self.visible(&package)? else {
             return Ok(None);
         };
-        let Some(info) = app_info::offered_provider(&other.manifest, other.uid, authority)? else {
+        let libraries = if other.manifest.has_requested_java_libraries() {
+            let image = system_profile::installation_image()?;
+            system_profile::resolve_optional_libraries(&other.manifest, &image)?
+        } else {
+            None
+        };
+        let Some(info) = app_info::offered_provider_with_libraries(
+            &other.manifest,
+            other.uid,
+            authority,
+            libraries.as_ref(),
+        )?
+        else {
             return Ok(None);
         };
         let own = self.shared.own()?;
@@ -536,7 +591,22 @@ impl Others for Neighbors {
         let Some(other) = self.visible(package)? else {
             return Ok(None);
         };
-        let mut state = recorded(&other)?.package;
+        let mut state = if other.has_runtime {
+            recorded(&other)?.package
+        } else {
+            let target = app_info::target_sdk(&other.manifest)?;
+            let first: &[u8; 16] = other.digest[..16].try_into().expect("32-byte digest");
+            let second: &[u8; 16] = other.digest[16..].try_into().expect("32-byte digest");
+            app_info::PackageState {
+                code_path: app_info::code_path(&other.package, first, second),
+                app_id: i32::try_from(other.uid).map_err(|_| io::ErrorKind::InvalidData)?,
+                se_info: app_info::default_se_info(target),
+                primary_cpu_abi: None,
+                first_install_time: 0,
+                last_update_time: 0,
+                stopped: true,
+            }
+        };
         // Every session keeps its own app as the first one of the device.
         state.app_id = i32::try_from(other.uid).map_err(|_| io::ErrorKind::InvalidData)?;
         let manifest = other.manifest.clone();
@@ -610,7 +680,15 @@ impl Others for Neighbors {
             }
         };
         let Some(class) = class else { return Ok(None) };
-        let Some(offer) = app_info::offered(&other.manifest, &class)? else {
+        let libraries = if other.manifest.has_requested_java_libraries() {
+            let image = system_profile::installation_image()?;
+            system_profile::resolve_optional_libraries(&other.manifest, &image)?
+        } else {
+            None
+        };
+        let Some(offer) =
+            app_info::offered_with_libraries(&other.manifest, &class, libraries.as_ref())?
+        else {
             return Ok(None);
         };
         if !offer.exported {
@@ -626,6 +704,9 @@ impl Others for Neighbors {
 
     fn reach(&mut self, package: &str) -> io::Result<()> {
         let other = (self.shared.app(package)?).ok_or(io::ErrorKind::NotFound)?;
+        if !other.has_runtime {
+            return Err(io::ErrorKind::NotFound.into());
+        }
         let shared = self.shared.clone();
         std::thread::Builder::new()
             .name("neighbor".into())
