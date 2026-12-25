@@ -238,13 +238,21 @@ static const GLchar **in_strings(GLsizei n) {
 enum { MODE_LEGACY = 0, MODE_ZEPHYR_EAGER = 1, MODE_ZEPHYR_ADAPTIVE = 2 };
 static unsigned char *out;
 static size_t out_length, out_capacity;
-static int out_ready, out_mapped;
-static int zephyr_mode, emit_stats;
+static int out_ready, out_mapped, out_zeroed;
+static int zephyr_mode, emit_stats, keep_memset;
 static unsigned shrink_streak;
+// Policy supplied once by Core (`--zephyr=N,W,C,STREAK,THRESH`); zero hardcoded QGK policy here.
+static struct {
+    int idle_normal_ms;
+    int idle_warning_ms;
+    int idle_critical_ms;
+    unsigned shrink_streak;
+    size_t mapped_threshold;
+} qgk_policy;
 static unsigned char *swap_line;
 static size_t swap_line_size;
 static struct {
-    unsigned long long alloc_count, alloc_bytes, reuse_count, release_count, idle_releases, shrink_releases, alloc_ns;
+    unsigned long long alloc_count, alloc_bytes, reuse_count, release_count, idle_releases, shrink_releases, alloc_ns, flip_ns;
     struct rusage ru_start;
 } buf_stats;
 static unsigned long long now_ns(void) {
@@ -253,20 +261,20 @@ static unsigned long long now_ns(void) {
 static int host_idle_ms(void) {
     // Query macOS memory pressure at most every 250 ms; zero polling while idle.
     static unsigned long long last_ns;
-    static int cached_ms = 2000;
+    static int cached_ms;
     unsigned long long t = now_ns();
     if (last_ns && t - last_ns < 250000000ULL) return cached_ms;
     last_ns = t;
     int level = 1; // NOTE_MEMORYSTATUS_PRESSURE_NORMAL
     size_t len = sizeof(level);
     if (sysctlbyname("kern.memorystatus_vm_pressure_level", &level, &len, NULL, 0) != 0) {
-        cached_ms = 2000;
+        cached_ms = qgk_policy.idle_normal_ms;
     } else if (level >= 4) {
-        cached_ms = 100; // Critical
+        cached_ms = qgk_policy.idle_critical_ms;
     } else if (level >= 2) {
-        cached_ms = 500; // Warning
+        cached_ms = qgk_policy.idle_warning_ms;
     } else {
-        cached_ms = 2000; // Normal
+        cached_ms = qgk_policy.idle_normal_ms;
     }
     return cached_ms;
 }
@@ -290,37 +298,56 @@ static void out_release(void) {
     out_capacity = 0;
     out_length = 0;
     out_mapped = 0;
+    out_zeroed = 0;
     shrink_streak = 0;
 }
 static void out_trim(void) {
-    // Eager mode releases immediately after every send (A/B comparison control).
-    // Adaptive mode retains active buffers and releases on poll() idle or pressure.
     if (zephyr_mode == MODE_ZEPHYR_EAGER && out_mapped) {
         out_release();
         scratch_release();
     }
 }
-static void *out_reserve(size_t size) {
+static int parse_policy(const char *arg) {
+    unsigned long vals[5];
+    char trail = 0;
+    if (sscanf(arg, "--zephyr=%lu,%lu,%lu,%lu,%lu%c", &vals[0], &vals[1], &vals[2], &vals[3], &vals[4], &trail) != 5)
+        return 0;
+    if (vals[0] < 1 || vals[0] > 60000 || vals[1] < 1 || vals[1] > 60000 || vals[2] < 1 || vals[2] > 60000) return 0;
+    if (vals[3] < 1 || vals[3] > 1000 || vals[4] < 4096 || vals[4] > (16u << 20)) return 0;
+    qgk_policy.idle_normal_ms = (int)vals[0];
+    qgk_policy.idle_warning_ms = (int)vals[1];
+    qgk_policy.idle_critical_ms = (int)vals[2];
+    qgk_policy.shrink_streak = (unsigned)vals[3];
+    qgk_policy.mapped_threshold = (size_t)vals[4];
+    return 1;
+}
+static void *out_reserve_mode(size_t size, int full_overwrite) {
     if (size > REPLY_LIMIT) return NULL;
     size_t need = size + 4;
-    if (zephyr_mode == MODE_ZEPHYR_ADAPTIVE && out_mapped && need > (64u << 10) && out_capacity > need * 2) {
-        if (++shrink_streak >= 8) {
-            out_release();
-            if (emit_stats) buf_stats.shrink_releases++;
+    int is_large = zephyr_mode != MODE_LEGACY && need > qgk_policy.mapped_threshold;
+    // Update shrink_streak ONLY on large requests so interleaved small replies
+    // (e.g. glGetError, answer(0)) never reset the streak prematurely.
+    if (zephyr_mode == MODE_ZEPHYR_ADAPTIVE && out_mapped && is_large) {
+        if (out_capacity > need * 2) {
+            if (++shrink_streak >= qgk_policy.shrink_streak) {
+                out_release();
+                if (emit_stats) buf_stats.shrink_releases++;
+            }
+        } else {
+            shrink_streak = 0;
         }
-    } else {
-        shrink_streak = 0;
     }
     if (need > out_capacity) {
         out_release();
         unsigned long long t0 = emit_stats ? now_ns() : 0;
-        if (zephyr_mode != MODE_LEGACY && need > (64u << 10)) {
+        if (is_large) {
             size_t page = (need + 16383u) & ~(size_t)16383u;
             void *p = mmap(NULL, page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
             if (p == MAP_FAILED) return NULL;
             out = p;
             out_capacity = page;
             out_mapped = 1;
+            out_zeroed = 1;
             if (emit_stats) { buf_stats.alloc_count++; buf_stats.alloc_bytes += page; }
         } else {
             unsigned char *grown = malloc(need);
@@ -328,17 +355,25 @@ static void *out_reserve(size_t size) {
             out = grown;
             out_capacity = need;
             out_mapped = 0;
+            out_zeroed = 0;
             if (emit_stats) { buf_stats.alloc_count++; buf_stats.alloc_bytes += need; }
         }
         if (emit_stats) buf_stats.alloc_ns += now_ns() - t0;
-    } else if (emit_stats && need > (64u << 10)) {
+    } else if (emit_stats && is_large) {
         buf_stats.reuse_count++;
     }
-    if (!out_mapped) memset(out + 4, 0, size);
+    // Always guarantee full zero-init unless the caller overwrites 100% of bytes
+    // (swap / image_read) and keep_memset is off, or freshly mapped MAP_ANON pages.
+    if (keep_memset || (!out_zeroed && !full_overwrite)) {
+        memset(out + 4, 0, size);
+    }
+    out_zeroed = 0;
     out_length = size;
     out_ready = 1;
     return out + 4;
 }
+static void *out_reserve(size_t size) { return out_reserve_mode(size, 0); }
+static void *out_reserve_full(size_t size) { return out_reserve_mode(size, 1); }
 static void out_values(GLsizei written, size_t element) {
     unsigned int size = written > 0 ? (unsigned int)(written * element) : 0;
     if (size > VALUES_LIMIT) size = 0;
@@ -803,7 +838,7 @@ static int swap(void) {
     const struct surface *s = &surfaces[id - 1];
     if (width > s->width || height > s->height) return refuse();
     size_t row = (size_t)width * 4;
-    unsigned char *o = out_reserve(4 + row * height);
+    unsigned char *o = out_reserve_full(4 + row * height);
     if (!o) return refuse();
     if (row > swap_line_size) {
         free(swap_line);
@@ -820,11 +855,13 @@ static int swap(void) {
         fprintf(stderr, "ANGLE: frame read back %#x\n", status);
         return answer(status == GL_OUT_OF_MEMORY ? EGL_BAD_ALLOC : EGL_BAD_SURFACE);
     }
+    unsigned long long f0 = emit_stats ? now_ns() : 0;
     for (GLsizei top = 0, bottom = height - 1; top < bottom; ++top, --bottom) {
         memcpy(swap_line, pixels + top * row, row);
         memcpy(pixels + top * row, pixels + bottom * row, row);
         memcpy(pixels + bottom * row, swap_line, row);
     }
+    if (emit_stats) buf_stats.flip_ns += now_ns() - f0;
     unsigned int success = EGL_SUCCESS;
     memcpy(o, &success, 4);
     return 1;
@@ -873,7 +910,7 @@ static int image_read(void) {
         (size_t)width * height * 4 > REPLY_LIMIT - 4) return refuse();
     if (current->version == 1 || !angle.glIsTexture(texture)) return answer(0);
     size_t size = (size_t)width * height * 4;
-    unsigned char *o = out_reserve(4 + size);
+    unsigned char *o = out_reserve_full(4 + size);
     if (!o) return refuse();
     GLenum pending = angle.glGetError(), target = current->version > 2 ? GL_READ_FRAMEBUFFER : GL_FRAMEBUFFER;
     GLint was = integer(current->version > 2 ? GL_READ_FRAMEBUFFER_BINDING : GL_FRAMEBUFFER_BINDING);
@@ -883,6 +920,7 @@ static int image_read(void) {
     unsigned int ok = !read_rows(framebuffer, GL_COLOR_ATTACHMENT0, 0, width, height, o + 4);
     angle.glBindFramebuffer(target, was);
     angle.glDeleteFramebuffers(1, &framebuffer);
+    if (!ok) memset(o + 4, 0, size);
     if (pending && !current->error) current->error = pending;
     memcpy(o, &ok, 4);
     return 1;
@@ -1355,10 +1393,10 @@ malformed:
         long long st_ms = (ru_end.ru_stime.tv_sec - buf_stats.ru_start.ru_stime.tv_sec) * 1000LL +
                           (ru_end.ru_stime.tv_usec - buf_stats.ru_start.ru_stime.tv_usec) / 1000LL;
         fprintf(stderr,
-                "ANGLE_STATS: mode=%d allocs=%llu alloc_bytes=%llu reuses=%llu releases=%llu idle_releases=%llu shrink_releases=%llu alloc_us=%llu minflt=%ld majflt=%ld utime_ms=%lld stime_ms=%lld\n",
+                "ANGLE_STATS: mode=%d allocs=%llu alloc_bytes=%llu reuses=%llu releases=%llu idle_releases=%llu shrink_releases=%llu alloc_us=%llu flip_us=%llu minflt=%ld majflt=%ld utime_ms=%lld stime_ms=%lld\n",
                 zephyr_mode, buf_stats.alloc_count, buf_stats.alloc_bytes, buf_stats.reuse_count,
                 buf_stats.release_count, buf_stats.idle_releases, buf_stats.shrink_releases,
-                buf_stats.alloc_ns / 1000ULL,
+                buf_stats.alloc_ns / 1000ULL, buf_stats.flip_ns / 1000ULL,
                 ru_end.ru_minflt - buf_stats.ru_start.ru_minflt,
                 ru_end.ru_majflt - buf_stats.ru_start.ru_majflt, ut_ms, st_ms);
     }
@@ -1407,22 +1445,29 @@ done:
 }
 
 int main(int argc, char **argv) {
-    // channel [directory of this app's linked programs] [--zephyr|--zephyr-eager] [--stats]
+    // channel [directory of this app's linked programs] [--zephyr=N,W,C,STREAK,THRESH|--zephyr-eager=THRESH] [--keep-memset] [--stats]
     int channel = argc > 1 ? atoi(argv[1]) : -1;
     if (argc > 1) {
         char request = 0;
         int arg = 2;
-        if (argc > 5 || channel < 3) return 7;
+        if (argc > 6 || channel < 3) return 7;
         if (arg < argc && argv[arg][0] != '-') {
             char real[1024];
             if (!realpath(argv[arg], real) || strcmp(real, argv[arg]) || strpbrk(real, "\"\\")) return 7;
             cache_directory = argv[arg++];
         }
         while (arg < argc) {
-            if (strcmp(argv[arg], "--zephyr") == 0 && zephyr_mode == MODE_LEGACY) {
+            if (strncmp(argv[arg], "--zephyr=", 9) == 0 && zephyr_mode == MODE_LEGACY && parse_policy(argv[arg])) {
                 zephyr_mode = MODE_ZEPHYR_ADAPTIVE;
-            } else if (strcmp(argv[arg], "--zephyr-eager") == 0 && zephyr_mode == MODE_LEGACY) {
+            } else if (strncmp(argv[arg], "--zephyr-eager=", 15) == 0 && zephyr_mode == MODE_LEGACY) {
+                char trail = 0;
+                unsigned long thresh = 0;
+                if (sscanf(argv[arg], "--zephyr-eager=%lu%c", &thresh, &trail) != 1 || thresh < 4096 || thresh > (16u << 20))
+                    return 7;
+                qgk_policy.mapped_threshold = (size_t)thresh;
                 zephyr_mode = MODE_ZEPHYR_EAGER;
+            } else if (strcmp(argv[arg], "--keep-memset") == 0 && !keep_memset) {
+                keep_memset = 1;
             } else if (strcmp(argv[arg], "--stats") == 0 && !emit_stats) {
                 emit_stats = 1;
             } else {

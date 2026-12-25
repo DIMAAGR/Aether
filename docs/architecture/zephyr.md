@@ -1,8 +1,8 @@
 # Zephyr — Subsistema Gráfico Dinâmico do Aether (`Z00`)
 
-> **Estado:** `Z00` (auditoria integral e baseline) — nenhuma otimização funcional de `Z01–Z11` foi iniciada.  
+> **Estado:** Em migração incremental (`Z00`, `Z01` e `Z02` core QGK/buffers concluídas em `0.23.28+186`; próxima: `Z04` conforme [ADR 113](../decisions/decisoes.md#adr-113--zephyr-subsistema-gráfico-dinâmico-em-migração-incremental)).  
 > **Decisão:** [ADR 113](../decisions/decisoes.md#adr-113--zephyr-subsistema-gráfico-dinâmico-em-migração-incremental) · **Tarefas:** [AET-208](../../tasks/208-zephyr-auditoria-baseline.md) (`Z00`) .. [AET-219](../../tasks/219-zephyr-benchmarks.md) (`Z11`).  
-> **Build de referência da auditoria:** `0.23.24+182` (`d677fc68`, branch `marco/m07.5`).
+> **Build de referência da auditoria:** `0.23.24+182` (`d677fc68`, branch `marco/m07.5`). **Último checkpoint:** `0.23.28+186`.
 
 ## 1. Arquitetura em camadas (alinhada ao `RULES.md`)
 
@@ -134,4 +134,18 @@ Coleta executada com `target/release/aether` **sem instrumentação** (`--bench 
 
 ## 7. Reversão e segurança
 
-Cada estágio `Z01–Z11` mantém reversão isolada (commits pequenos, seleção A/B para apresentador Swift/Rust e ANGLE/frontend próprio) sem enfraquecer sandbox, `W^X`, verificação de digests ou isolamento por aplicativo.
+Cada estágio `Z01–Z11` mantém reversão isolada (commits pequenos, seleção A/B para apresentador Swift/Rust, `Legacy | Zephyr` no Core/CLI/Settings e ANGLE/frontend próprio) sem enfraquecer sandbox, `W^X`, verificação de digests ou isolamento por aplicativo.
+
+## 8. Evolução pós-`Z00` e damage tracking planejado (`Z05`)
+
+- **`Z01` (`0.23.25+183`, [AET-209](../../tasks/209-zephyr-fundacao-core.md)):** contratos mínimos em `src/core/contracts/graphics.rs`, composição em `src/core/app/graphics.rs` e `src/subsystems/zephyr/` sem `Box<dyn Trait>`, locks ou heap no caminho quente (`1288/0/20`, `55/0/3`).
+- **`Z02` (`0.23.26+184` → `0.23.28+186`, [AET-210](../../tasks/210-zephyr-qgk-ciclo-vida.md)):**
+  - Estados independentes QGK (`Dormant..Released`), `InitGate` lock-free, `effective_budget` e `ComponentTable::apply_pressure` (nunca suspende trabalho GPU `Active` nem `Presenter`).
+  - Seletor `Legacy | Zephyr` no Core, CLI (`aether display graphics`), Natural CLI e **Aether Settings → Display** estilo macOS System Settings (`0.23.27+185`, `15/0`).
+  - **Fonte única de verdade (`0.23.28+186`):** `RetentionPolicy` (`DEFAULT_RETENTION = 2500,1500,250,8,65536`) enviada uma vez no spawn via `--zephyr=N,W,C,STREAK,THRESH` (zero IPC por frame, zero constantes duplicadas em `angle_display.c`, `bare --zephyr` e valores inválidos → `rc=7`).
+  - **Isolamento causal (`run-20261225-182500.1725aFGr`):** `free()` em `malloc` não devolve `Malloc Large` (`46,25 → 46,25 MiB`, `ml=9,89 MiB`); `munmap()` em `mmap` devolve imediatamente (`46,22 → 36,31 MiB`, `ml=0,00`, `-9,91 MiB`); `shrink_streak` ignora respostas pequenas intercaladas (`OP_glGetError`) e encolhe (`shrink_releases=1`, `idle=39,70–39,92 MiB` vs `66,94–67,25 MiB` `Legacy`, `-40,7%`); `Editor.Blink` (`500 ms`) mantém `reuses=5` sem thrashing e libera após `2,7 s` ocioso (`41,66 → 31,77 MiB`).
+  - **Causa raiz do `Notes` e marcas `SurfaceFlinger` (`run-20261225-181925.FC5JLcwH` + `run-20261225-182629.PmQw2a9n`):** `MyEditText` recebe foco (`Editor.Blink` `500 ms`, colidia com o timeout anterior de `500 ms` elevado agora para `1500 ms`). `sf_own_us` = `0,92 ms` (`Notes`) e `1,35 ms` (`Math`); `wait_app_us` = `1777,1 ms` / `1617,3 ms`; `wait_presenter_us` = `96,5 ms` / `67,6 ms`. `AETHER_TRACE_DAMAGE=1` revelou `46× rect=[0,0,600,1334]` porque `display.c:1111-1113` não expõe `EGL_KHR_partial_update` nem `EGL_KHR_swap_buffers_with_damage`.
+  - **Apps reais e multi-app simultâneo (`run-20261225-183038.dmln2b6o`, `run-20261225-183130.2rEZRNM5`, `pressure_level=1`, `HOME` de laboratório isolado, `HOME` pessoal intacto em `legacy`):** `Notes` manteve `reuses=42`/`idle_releases=0`/`alloc_us=4 µs` (sem thrashing sob `Editor.Blink` `500 ms`, `79,97 MiB` simultâneo); `Math` teve `reuses=7`/`idle_releases=1`, caindo para **`31,64 MiB` (`ml=0`, `-22,5 MiB` / `-41,5%` vs `Z00` `Legacy` `54,1 MiB`)**.
+  - **Contrato de orientação `OP_SWAP`:** `wire.h:34` exige `rows from top to bottom` (`display.c:1443`, `AHardwareBuffer`, `app_layers.rs`, `PixelCopy`, `gles_stream.c`); eliminação do flip vertical de CPU pertence à `Z04` (`IOSurface` + UV/transform no apresentador Metal).
+- **Damage tracking ponta a ponta planejado (`Z05`, [AET-213](../../tasks/213-zephyr-compositor.md)):**
+  - HWUI/EGL (`EGL_EXT_buffer_age`, `EGL_KHR_partial_update`, `EGL_KHR_swap_buffers_with_damage`) → ring buffer histórico por slot de swapchain → `SurfaceFlinger` (`scene_wire/drawing.rs:219`) → invalidação parcial no compositor/Metal (render pass/scissor ou compute restrito a dirty rects) → fallback integral seguro (`age == 0`, resize, escala/rotação/monitor, perda de contexto, retângulos inválidos/overflow, overlays alterados) → métricas de `%` área danificada, pixels efetivamente processados, bytes transferidos e distribuição de `buffer age`.

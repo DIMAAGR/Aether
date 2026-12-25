@@ -1282,6 +1282,16 @@ impl SurfaceFlinger<'_> {
                 self.binder.notify_parcel(listener, code, parcel)
             })?;
             if !self.announced {
+                let done = std::time::Instant::now();
+                if let (Some(recv), Some(sent)) = (self.sf_first_received, self.sf_first_sent) {
+                    let wait_app_us = recv.saturating_duration_since(self.sf_created).as_micros();
+                    let sf_own_us = sent.saturating_duration_since(recv).as_micros();
+                    let wait_presenter_us = done.saturating_duration_since(sent).as_micros();
+                    let total_us = done.saturating_duration_since(self.sf_created).as_micros();
+                    eprintln!(
+                        "surfaceflinger: startup_first_frame total_us={total_us} wait_app_us={wait_app_us} sf_own_us={sf_own_us} wait_presenter_us={wait_presenter_us}"
+                    );
+                }
                 let mut visible = [0u8; 13];
                 visible[0] = 7;
                 visible[1..5].copy_from_slice(&producer.to_be_bytes());
@@ -1501,6 +1511,9 @@ impl SurfaceFlinger<'_> {
                 .latch(id, display)
                 .map_err(|_| io::ErrorKind::PermissionDenied)?;
             let latch = now()?;
+            if self.sf_first_sent.is_none() {
+                self.sf_first_sent = Some(std::time::Instant::now());
+            }
             queue.in_flight = Some(latch);
             timing("sent", id, ("frame", frame.number), Some(latch));
             if let Some(parcel) = stats(id, frame, queue.previous, false, latch, true) {

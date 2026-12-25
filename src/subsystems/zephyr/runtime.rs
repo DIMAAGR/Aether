@@ -4,7 +4,7 @@ use super::lifecycle::{ComponentTable, SessionLifecycle};
 use crate::core::contracts::graphics::{
     GraphicsBackend, GraphicsCapabilities, GraphicsComponent, GraphicsSessionDescriptor,
     LifecycleState, MemoryPressure, PresenterBackend, PressureAction, ResourceBudget,
-    TransitionError,
+    RetentionPolicy, TransitionError,
 };
 
 /// Verified Z00 defaults matching `graphics_allocator.rs` (512 MiB / 64 MiB / 512)
@@ -15,6 +15,30 @@ pub const DEFAULT_BUDGET: ResourceBudget = ResourceBudget {
     max_outstanding_buffers: 512,
     shader_cache_bytes: 32 << 20,
 };
+
+/// Single source of truth for QGK adaptive buffer retention (`Z02`).
+/// Warning idle timeout is 1500 ms (3x Android's 500 ms `Editor.Blink` timer)
+/// to avoid thrashing `munmap`/`mmap` on blinking text cursors.
+pub const DEFAULT_RETENTION: RetentionPolicy = RetentionPolicy {
+    idle_normal_ms: 2500,
+    idle_warning_ms: 1500,
+    idle_critical_ms: 250,
+    shrink_streak: 8,
+    mapped_threshold_bytes: 64 << 10,
+};
+
+/// Encodes `RetentionPolicy` once at worker spawn (zero per-frame IPC).
+#[must_use]
+pub fn retention_cli_arg(policy: RetentionPolicy) -> String {
+    format!(
+        "--zephyr={},{},{},{},{}",
+        policy.idle_normal_ms,
+        policy.idle_warning_ms,
+        policy.idle_critical_ms,
+        policy.shrink_streak,
+        policy.mapped_threshold_bytes
+    )
+}
 
 /// Computes the effective QGK resource budget under host memory pressure.
 /// `max_buffer_bytes` stays intact so a single legal 4096×4096 frame still fits.

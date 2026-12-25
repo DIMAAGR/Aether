@@ -6,7 +6,15 @@ use crate::core::contracts::graphics::{
     GraphicsBackend, GraphicsEngine, MemoryPressure, PresenterBackend,
 };
 use crate::platforms::memory_pressure::PressureLevel;
-use crate::subsystems::zephyr::{DEFAULT_BUDGET, GraphicsSession, effective_budget};
+use crate::subsystems::zephyr::{
+    DEFAULT_BUDGET, DEFAULT_RETENTION, GraphicsSession, effective_budget, retention_cli_arg,
+};
+
+/// Returns the single-source-of-truth QGK retention policy passed to host workers.
+#[must_use]
+pub fn zephyr_angle_arg() -> String {
+    retention_cli_arg(DEFAULT_RETENTION)
+}
 
 /// Reads the persisted user-selected graphics pipeline (`Legacy` by default).
 #[must_use]

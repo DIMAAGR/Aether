@@ -86,8 +86,9 @@ fn run(
                 session.trace,
                 || {
                     let (client, server) = UnixStream::pair()?;
-                    provider =
-                        Some(scope.spawn(move || angle::acquire(server, logs, session.store)));
+                    provider = Some(
+                        scope.spawn(move || angle::acquire(server, logs, session.store, session.trace)),
+                    );
                     Ok(client)
                 },
             );

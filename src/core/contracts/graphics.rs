@@ -142,6 +142,30 @@ pub enum PressureAction {
     SuspendOptional { suspended: usize },
 }
 
+/// Canonical QGK buffer-retention policy (single source of truth shared with
+/// host workers like `angle_display` once at spawn — zero per-frame IPC).
+/// `idle_warning_ms` is deliberately set to 1500 ms so it never resonates with
+/// Android's 500 ms `Editor.Blink` cursor timer (`Z02`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RetentionPolicy {
+    pub idle_normal_ms: u32,
+    pub idle_warning_ms: u32,
+    pub idle_critical_ms: u32,
+    pub shrink_streak: u32,
+    pub mapped_threshold_bytes: usize,
+}
+
+impl RetentionPolicy {
+    #[must_use]
+    pub const fn idle_ms_for(self, pressure: MemoryPressure) -> u32 {
+        match pressure {
+            MemoryPressure::Normal => self.idle_normal_ms,
+            MemoryPressure::Warning => self.idle_warning_ms,
+            MemoryPressure::Critical => self.idle_critical_ms,
+        }
+    }
+}
+
 /// Returned when a lifecycle transition violates the QGK state graph.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TransitionError {

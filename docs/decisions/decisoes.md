@@ -1795,7 +1795,7 @@ O ajuste por proporção ampliava o conteúdo e o teto fixo de 800 pontos deixav
    2. **`Z04` (`AET-212`) — Zero-copy e memória gráfica** (crítica): `IOSurface` compartilhada + fences reais eliminando `glReadPixels`, flip vertical por 3× `memcpy`/linha, socket `64 MiB` e loop de opacidade alpha em CPU.
    3. **`Z06` (`AET-214`) — Frame Scheduler e VSync** (alta): `CADisplayLink` / ProMotion preservando C11 (`AET-152`).
    4. **`Z03` (`AET-211`) — Apresentador nativo Rust** (alta, A/B com Swift): construído já sobre o fluxo zero-copy.
-   5. **`Z05` (`AET-213`) — Compositor dinâmico** (alta): substituir `cover()`/blend CPU e `framebufferOnly = false`.
+   5. **`Z05` (`AET-213`) — Compositor dinâmico e damage tracking ponta a ponta** (alta): substituir `cover()`/blend CPU e `framebufferOnly = false`, propagando `EGL_EXT_buffer_age`, `EGL_KHR_partial_update` e `EGL_KHR_swap_buffers_with_damage` de HWUI/EGL até Metal com histórico por buffer, fallback integral seguro e métricas de pixels processados/bytes transferidos.
    6. **`Z07` (`AET-215`) — HWUI/Skia Metal e cache LRU de shaders** (alta).
    7. **`Z08` (`AET-216`) — Frontend GLES próprio / redução ou substituição da ANGLE** (posterior).
    8. **`Z09` (`AET-217`) — Vulkan WSI** (posterior, integra `AET-035`).

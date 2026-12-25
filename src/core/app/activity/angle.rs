@@ -40,6 +40,7 @@ pub(super) fn acquire(
     socket: UnixStream,
     logs: &Path,
     store: &Path,
+    trace: bool,
 ) -> io::Result<Option<Running>> {
     use crate::core::contracts::graphics::{GraphicsComponent, LifecycleState};
     let want_angle = requested(&socket)?;
@@ -109,7 +110,10 @@ pub(super) fn acquire(
     if crate::core::app::graphics::configured_engine()
         == crate::core::contracts::graphics::GraphicsEngine::Zephyr
     {
-        command.arg("--zephyr");
+        command.arg(crate::core::app::graphics::zephyr_angle_arg());
+    }
+    if trace {
+        command.arg("--stats");
     }
     match app_worker::start_service(command, logs, "angle-display") {
         Ok(running) => {
@@ -146,11 +150,11 @@ mod tests {
     fn withdrawal_and_invalid_requests_never_start_angle() -> io::Result<()> {
         let (client, server) = UnixStream::pair()?;
         drop(client);
-        assert!(acquire(server, Path::new("/absent"), Path::new("/absent"))?.is_none());
+        assert!(acquire(server, Path::new("/absent"), Path::new("/absent"), false)?.is_none());
         let (mut client, server) = UnixStream::pair()?;
         client.write_all(b"X")?;
         assert!(
-            matches!(acquire(server, Path::new("/absent"), Path::new("/absent")),Err(e) if e.kind()==io::ErrorKind::InvalidData)
+            matches!(acquire(server, Path::new("/absent"), Path::new("/absent"), false),Err(e) if e.kind()==io::ErrorKind::InvalidData)
         );
         Ok(())
     }

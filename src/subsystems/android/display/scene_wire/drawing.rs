@@ -216,7 +216,8 @@ fn drawing_fields(r: &mut Reader<'_>) -> io::Result<(i32, i32)> {
     empty(r)?; // identity transform
     let dataspace = r.i32()?;
     blob(r)?; // HDR metadata
-    blob(r)?; // damage, consumed as a full invalidation
+    let damage = blob(r)?; // damage, still consumed as a full invalidation until Z05
+    log_damage_if_traced(damage);
     let api = r.i32()?;
     empty(r)?; // sideband
     r.take(72)?;
@@ -224,6 +225,19 @@ fn drawing_fields(r: &mut Reader<'_>) -> io::Result<(i32, i32)> {
     empty(r)?; // no metadata mutation
     r.take(24)?;
     Ok((dataspace, api))
+}
+
+fn log_damage_if_traced(raw: &[u8]) {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if !*ENABLED.get_or_init(|| std::env::var_os("AETHER_TRACE_DAMAGE").as_deref() == Some("1".as_ref())) {
+        return;
+    }
+    let mut r = Reader::new(raw);
+    if let (Ok(count), Ok(l), Ok(t), Ok(ri), Ok(b)) = (r.i32(), r.i32(), r.i32(), r.i32(), r.i32()) {
+        eprintln!("surfaceflinger: damage count={count} rect=[{l},{t},{ri},{b}] bytes={}", raw.len());
+    } else {
+        eprintln!("surfaceflinger: damage empty_or_unparsed bytes={}", raw.len());
+    }
 }
 
 fn frame_rects(r: &mut Reader<'_>) -> io::Result<([i32; 4], [i32; 4])> {

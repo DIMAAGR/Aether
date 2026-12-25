@@ -137,6 +137,9 @@ pub(crate) fn serve(
         managed,
         next_listener: 1,
         update_id: 1,
+        sf_created: std::time::Instant::now(),
+        sf_first_received: None,
+        sf_first_sent: None,
     })
 }
 
@@ -226,6 +229,9 @@ struct SurfaceFlinger<'a> {
     next_connection: u64,
     next_listener: i64,
     update_id: i64,
+    sf_created: std::time::Instant,
+    sf_first_received: Option<std::time::Instant>,
+    sf_first_sent: Option<std::time::Instant>,
 }
 
 impl Drop for SurfaceFlinger<'_> {
@@ -830,6 +836,9 @@ impl SurfaceFlinger<'_> {
             .filter(|_| self.managed.is_some());
         let dialog = channel.is_some_and(|c| c.dialog.is_some());
         let extent = channel.map(|c| c.extent);
+        if self.sf_first_received.is_none() {
+            self.sf_first_received = Some(std::time::Instant::now());
+        }
         let dropped = if let Some(queue) = self.pending.get_mut(&id) {
             queue.dialog = dialog;
             if let Some(extent) = extent {

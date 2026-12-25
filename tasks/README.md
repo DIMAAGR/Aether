@@ -428,17 +428,17 @@ Direção aprovada no [ADR 017](../docs/decisions/decisoes.md#adr-017--cinco-pil
 | AET-195 | [Gravar nas pastas públicas sem o acesso a todos os arquivos](195-gravar-em-pastas-publicas.md) | Planejada | AET-193 |
 | AET-196 | [Conferir a assinatura do APK em Rust](196-assinatura-em-rust.md) | Planejada · M08 | AET-073 |
 | AET-208 | [Zephyr Z00: auditoria integral e baseline gráfica](208-zephyr-auditoria-baseline.md) | Concluída em `25/12/2026` · `0.23.24+182` · [ADR 113](../docs/decisions/decisoes.md#adr-113--zephyr-subsistema-gráfico-dinâmico-em-migração-incremental) · [zephyr.md](../docs/architecture/zephyr.md) | AET-152, AET-183, AET-194, AET-206 |
-| AET-209 | [Zephyr Z01: fundação e integração mínima com o Core](209-zephyr-fundacao-core.md) | Concluída em `25/12/2026` · `0.23.25+183` (`1288/0/20`, `55/0/3`, repouso sem regressão) | AET-208 |
-| AET-210 | [Zephyr Z02: ciclo de vida gráfico integrado ao QGK](210-zephyr-qgk-ciclo-vida.md) | Em andamento · `0.23.27+185` (`Zephyr-adaptativo` comprovado; rastreando redraw ocioso do `Notes`) | AET-209 |
-| AET-211 | [Zephyr Z03: apresentador nativo macOS em Rust (A/B com Swift)](211-zephyr-apresentador-rust.md) | Planejada | AET-209, AET-210 |
-| AET-212 | [Zephyr Z04: memória gráfica compartilhada e zero-copy (`IOSurface` / fences)](212-zephyr-memoria-zero-copy.md) | Planejada | AET-209, AET-210 |
-| AET-213 | [Zephyr Z05: compositor dinâmico e gerenciamento de superfícies](213-zephyr-compositor.md) | Planejada | AET-212 |
-| AET-214 | [Zephyr Z06: frame scheduler e VSync real (`CADisplayLink`)](214-zephyr-frame-scheduler.md) | Planejada | AET-212, AET-213 |
-| AET-215 | [Zephyr Z07: HWUI/Skia e cache incremental de shaders/pipelines](215-zephyr-hwui-shaders.md) | Planejada | AET-212, AET-213 |
-| AET-216 | [Zephyr Z08: frontend GLES próprio e redução/substituição da ANGLE](216-zephyr-frontend-gles.md) | Planejada | AET-208..AET-215 |
-| AET-217 | [Zephyr Z09: caminho Vulkan e WSI sobre Metal](217-zephyr-vulkan.md) | Planejada (condicional; integra AET-035) | AET-209, AET-212 |
-| AET-218 | [Zephyr Z10: CLI, Natural CLI, Settings e Dashboard/Studio](218-zephyr-observabilidade-ui.md) | Planejada | AET-209, AET-211 |
-| AET-219 | [Zephyr Z11: benchmarks contínuos antes/depois por estágio](219-zephyr-benchmarks.md) | Planejada | AET-208 |
+| AET-209 | [Zephyr Z01: fundação e integração mínima com o Core](209-zephyr-fundacao-core.md) | Concluída em `25/12/2026` · `0.23.25+183` (`1288/0/20`, `55/0/3`, repouso sem regressão; `T0→T8` ocioso em AET-219) | AET-208 |
+| AET-210 | [Zephyr Z02: ciclo de vida gráfico integrado ao QGK](210-zephyr-qgk-ciclo-vida.md) | Concluída em `25/12/2026` (QGK/buffers) · `0.23.28+186` (`Math` idle `31,64 MiB`, `Notes` `reuses=42`/`idle_releases=0`; follow-ups sem foco/minimizada e `Z03–Z09`) | AET-209 |
+| AET-211 | [Zephyr Z03: apresentador nativo macOS em Rust (A/B com Swift)](211-zephyr-apresentador-rust.md) | Planejada (posição 4 ADR 113) | AET-209, AET-210, AET-212 |
+| AET-212 | [Zephyr Z04: memória gráfica compartilhada e zero-copy (`IOSurface` / fences)](212-zephyr-memoria-zero-copy.md) | Planejada (**próxima**, posição 2 ADR 113; `sf_own_us` e extensões ANGLE mapeadas) | AET-209, AET-210 |
+| AET-213 | [Zephyr Z05: compositor dinâmico e damage tracking ponta a ponta](213-zephyr-compositor.md) | Planejada (posição 5 ADR 113; inclui `buffer age`, histórico, fallback e métricas) | AET-212 |
+| AET-214 | [Zephyr Z06: frame scheduler e VSync real (`CADisplayLink`)](214-zephyr-frame-scheduler.md) | Planejada (posição 3 ADR 113; 19 taxas racionais, preserva C11) | AET-212 |
+| AET-215 | [Zephyr Z07: HWUI/Skia diretamente sobre Metal e cache LRU de shaders](215-zephyr-hwui-shaders.md) | Planejada (posição 6 ADR 113) | AET-212, AET-213 |
+| AET-216 | [Zephyr Z08: frontend GLES próprio e redução/substituição da ANGLE](216-zephyr-frontend-gles.md) | Planejada (posição 7 ADR 113) | AET-208..AET-215 |
+| AET-217 | [Zephyr Z09: frontend Vulkan independente e WSI sobre Metal](217-zephyr-vulkan.md) | Planejada (condicional, posição 8 ADR 113; integra AET-035) | AET-209, AET-212 |
+| AET-218 | [Zephyr Z10: CLI, Natural CLI, Settings e Dashboard/Studio](218-zephyr-observabilidade-ui.md) | Em andamento (`Legacy | Zephyr` em CLI, Natural CLI e Settings `0.23.27+185`) | AET-209, AET-211 |
+| AET-219 | [Zephyr Z11: benchmarks contínuos antes/depois por estágio](219-zephyr-benchmarks.md) | Em andamento (contínua: `Z00`, `Z01`, `Z02`; falta baseline `Normal`) | AET-208 |
 
 ## Como fechar uma tarefa
 
