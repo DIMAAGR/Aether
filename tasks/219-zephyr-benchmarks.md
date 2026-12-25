@@ -44,4 +44,5 @@ Garantir benchmark reproduzível **antes e depois de cada alteração** de desem
 - [x] `Z01` (`0.23.25+183`, `run-20261225-175214.XuY5yW0n`): repouso sem regressão (`counter 197,4`, `math 201,2`, `uptodown 299,7 MiB`); medianas `T0→T8` comprometidas por `loadavg 15,33–15,69` e swap `6144 MiB`.
 - [x] `Z02` (`0.23.27+185` `run-20261225-181345.7c7g1gzQ` + `0.23.28+186` `run-20261225-182500.1725aFGr` + `run-20261225-182629.PmQw2a9n`).
 - [ ] **Baseline limpa sob pressão `Normal` e `loadavg` baixo** (pendente desde `Z00`/`Z01` para isolar ruído de sistema operacional e picos de `10–16 s`).
+- [x] `Z04`: [Legacy × Zephyr em ordem ABBA](evidencias/212/README.md#medição), aberturas quentes de Calculadora e Notes. Faltam aberturas frias e p95/p99.
 - [ ] Comparativo antes/depois para cada entrega `Z04` → `Z06` → `Z03` → `Z05` → `Z07` → `Z08` → `Z09`.

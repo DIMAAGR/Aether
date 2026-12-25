@@ -1,6 +1,6 @@
 # AET-212 — Zephyr Z04: memória gráfica compartilhada e zero-copy (`IOSurface` / fences)
 
-**Estado:** Planejada (**próxima etapa imediata**, prioridade 2 no [ADR 113](../docs/decisions/decisoes.md#adr-113--zephyr-subsistema-gráfico-dinâmico-em-migração-incremental)) · **Depende de:** [AET-209](209-zephyr-fundacao-core.md), [AET-210](210-zephyr-qgk-ciclo-vida.md).  
+**Estado:** Em andamento · `0.23.29+187`, `0.23.30+188` (caminho IOSurface em uso no Zephyr, Legacy segue como padrão. Faltam memória, fence assíncrona e mais apps. Prioridade 2 no [ADR 113](../docs/decisions/decisoes.md#adr-113--zephyr-subsistema-gráfico-dinâmico-em-migração-incremental)) · **Depende de:** [AET-209](209-zephyr-fundacao-core.md), [AET-210](210-zephyr-qgk-ciclo-vida.md).  
 **Trilha:** Zephyr (`Z04`) · **Decisão:** [ADR 113](../docs/decisions/decisoes.md#adr-113--zephyr-subsistema-gráfico-dinâmico-em-migração-incremental).
 
 ## Objetivo
@@ -14,21 +14,46 @@ Eliminar prioritariamente o caminho síncrono **`glReadPixels → _MTLCommandBuf
 - [x] `OP_SWAP` (`wire.h:34`) exige `rows from top to bottom` para `display.c:1443`, `AHardwareBuffer`, `app_layers.rs`, `PixelCopy` e `gles_stream.c` — o caminho zero-copy deve negociar orientação própria (UV/transform Metal) preservando o contrato top-to-bottom para os demais consumidores.
 - [x] `confine()` em `angle_display.c:157-176` usa `(allow default)` com negações explícitas (rede, fork, exec, escrita fora de cache, leitura de `$HOME`).
 
+## Resultado de 25/12/2026
+
+[Evidências](evidencias/212/README.md)
+
+**Correção.** Os números de memória do lote `run-20261225-185314` não valem. O consumidor lia o nome com `pread`, que o Darwin recusa em memória compartilhada (ESPIPE), e tratava a recusa como quadro comum. O provedor contava `ios_swaps`, mas a janela nunca recebeu uma IOSurface e mostrava o buffer com o nome dentro.
+
+**Contrato.**
+
+1. O provedor desenha num anel de quatro IOSurfaces por janela. São os três buffers que o app tem mais o que está em desenho.
+2. Uma `EGLSync` prova que a GPU terminou antes de o nome sair. `glFinish` não prova isso nesta ANGLE, porque só espera o que ainda não foi submetido.
+3. O buffer Android leva um nome de 32 bytes: token, slot, geração e tamanho. Só o hub do Core o resolve. Nome desconhecido é recusado e nunca vira imagem.
+4. O slot volta ao anel quando o app desenfileira de novo o buffer que o nomeia. O compositor devolve esse buffer no recibo do quadro seguinte.
+5. Sem slot livre ou com a fence vencida, aquele quadro vai por pixels. Depois de oito quadros assim, o provedor troca os slots presos por outros, com geração nova.
+6. Só a fila de uma janela recebe nomes. O teste é o uso do consumidor igual a `0x900`, o que o `BLASTBufferQueue` declara. Um `ImageReader` recebe pixels.
+7. As portas Mach vão só para a janela e para o provedor. O processo do app não recebe nenhuma.
+
+**Limites conhecidos.**
+
+- A espera da fence é síncrona no provedor: cerca de 0,6 ms por quadro na Calculadora e 1,4 ms em Notes. A versão assíncrona precisa de `EGL_ANGLE_wait_until_work_scheduled` ou de um `MTLSharedEvent`, que esta ANGLE não expõe.
+- A memória sobe de 7 a 10 MB por sessão. O pbuffer continua alocado ao lado do anel. Soltá-lo é o próximo passo da tarefa.
+- Uma janela com `SurfaceView` ou outra camada filha é composta em memória. O ganho dessa composição pertence à AET-213.
+- Um `ImageReader` do app que declare exatamente `0x900` recebe nomes. A leitura por GL funciona enquanto a superfície vive e depois devolve uma imagem limpa.
+- `glDrawBuffers(NONE)` no framebuffer padrão não passa de um slot para o outro.
+
 ## Checklist de implementação
 
 - [ ] Auditoria completa de todos os caminhos de `memcpy`, `glReadPixels`, readback GPU→CPU, upload CPU→GPU, conversões RGBA/BGRA, buffers intermediários, realocações por frame, cópias entre processos, esperas de GPU e reconstrução de texturas (incluindo `OP_IMAGE_READ` e `OP_IMAGE_TEXTURE`).
 - [ ] Arquitetura de compartilhamento seguro entre processos (`IOSurface` / `MTLTexture` / `MTLBuffer` / shared storage) respeitando `confine()`/Seatbelt, isolamento entre aplicativos, ownership, lifetime e limpeza de recursos.
-- [ ] Eliminação do flip vertical de CPU nos caminhos `IOSurface` usando transformação de coordenadas/orientação no apresentador Metal (preservando `OP_SWAP` top-to-bottom no fallback).
+- [x] Eliminação do flip vertical de CPU nos caminhos `IOSurface` usando transformação de coordenadas/orientação no apresentador Metal (preservando `OP_SWAP` top-to-bottom no fallback).
 - [ ] Eliminação do loop CPU de alpha opaco (`display.c:1452-1453`) via formato/blend/mascara GPU no caminho elegível.
 - [ ] Substituição de `EGL_KHR_fence_sync` sobre `glFinish()` (`display.c:1616`) e `acquire fence = -1` do `SurfaceFlinger` por sincronização assíncrona real (`MTLSharedEvent` / `EGLSync` / fences reais), protegendo contra reutilização prematura e race GPU↔CPU.
 - [ ] Preservação integral de `PixelCopy`, screenshots autorizados, `TextureView`, `SurfaceView`, `AHardwareBuffer` (`RGBA`/`RGBX`/`RGB565`) e semântica Android.
-- [ ] Fallback explícito para operações que realmente exigem leitura de pixels em CPU.
+- [x] Fallback explícito para operações que realmente exigem leitura de pixels em CPU.
 - [ ] Reutilização de `IOSurface`/buffers com política adaptativa QGK (`Z02`), sem realocação por frame em renderização contínua.
 
 ## Checklist de validação
 
-- [ ] Comprovar zero-copy por instrumentação (não declarar zero-copy apenas por uso da API): ausência de `glReadPixels`/`convertTiles2D` nos quadros elegíveis e contagem de bytes copiados/transferidos por frame.
+- [x] Comprovar zero-copy por instrumentação (não declarar zero-copy apenas por uso da API): ausência de `glReadPixels`/`convertTiles2D` nos quadros elegíveis e contagem de bytes copiados/transferidos por frame.
 - [ ] Verificar sincronização e integridade visual sem tearing, corrupção ou frames antigos em `Counter`, `Math`, `Notes`, `Material Files`, `VLC`, `Uptodown` e `Flutter`.
 - [ ] Controles negativos: isolamento entre apps, tamanho/dimensões inválidos, descritor/handle alheio ou inválido, encerramento abrupto do produtor e recuperação após falha.
-- [ ] Confirmar preservação de `PixelCopy` (`render-probe`), `TextureView` (GIF Gallery) e `SurfaceView`.
+- [x] Confirmar preservação de `PixelCopy`, `TextureView` e `SurfaceView` no `render-probe`.
+- [ ] Repetir com a `TextureView` do GIF Gallery.
 - [ ] Benchmark `Z11` antes/depois: tempo de `eglSwapBuffers`, bytes copiados por frame, `T0→T8`, `frame_time p50/p95/p99`, `phys_footprint` de `angle_display` e `aether-window`, e `startup_first_frame` do `SurfaceFlinger`.

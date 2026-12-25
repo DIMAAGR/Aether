@@ -1,6 +1,6 @@
 # Zephyr — Subsistema Gráfico Dinâmico do Aether (`Z00`)
 
-> **Estado:** Em migração incremental (`Z00`, `Z01` e `Z02` core QGK/buffers concluídas em `0.23.28+186`; próxima: `Z04` conforme [ADR 113](../decisions/decisoes.md#adr-113--zephyr-subsistema-gráfico-dinâmico-em-migração-incremental)).  
+> **Estado:** Em migração incremental (`Z00`, `Z01` e `Z02` core QGK/buffers concluídas em `0.23.28+186`; `Z04` em validação desde `0.23.29+187`, com o [contrato da IOSurface](../../tasks/212-zephyr-memoria-zero-copy.md#resultado-de-25122026), conforme [ADR 113](../decisions/decisoes.md#adr-113--zephyr-subsistema-gráfico-dinâmico-em-migração-incremental)).  
 > **Decisão:** [ADR 113](../decisions/decisoes.md#adr-113--zephyr-subsistema-gráfico-dinâmico-em-migração-incremental) · **Tarefas:** [AET-208](../../tasks/208-zephyr-auditoria-baseline.md) (`Z00`) .. [AET-219](../../tasks/219-zephyr-benchmarks.md) (`Z11`).  
 > **Build de referência da auditoria:** `0.23.24+182` (`d677fc68`, branch `marco/m07.5`). **Último checkpoint:** `0.23.28+186`.
 

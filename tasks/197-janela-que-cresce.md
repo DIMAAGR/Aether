@@ -32,6 +32,14 @@ Alternativa: manter o display e mudar só a densidade com o tamanho. Preserva as
 
 A pilha 89/98 de observeClose corresponde à rejeição de geometria no worker v6. Verificar as referências no executável final além do DEX. A captura do File Manager mostra uma área de 408×982 pontos, excedendo o teto anterior de 800 pontos. Provar 816×1964, 2880×1800, largura superior a 1200 e retorno, mantendo escala, entrada e validação do tamanho do arquivo. Ampliar só o limite da base, preservando o de painéis, e limitar a janela normal à região representável.
 
+## Crescer depois de encolher (25/12/2026)
+
+**Fato.** No perfil fixo do QuickCore, `resize 600 1000` seguido de `resize 600 1200` nunca apresenta o segundo tamanho. Repete em Calculadora e Notes, em Legacy e em Zephyr (`run-20261225-193522`, `193549`). O Core envia o pedido, o app refaz o layout e desenha com 600×1000.
+
+**Hipótese forte, por leitura.** Desde `0.23.11+169` a resposta de `relayout` iguala a configuração global à da tarefa (`window_session.rs`). Com as duas iguais, o `ViewRootImpl` calcula o layout sozinho com os limites que já tinha. Encolher cabe neles, crescer não.
+
+- [ ] Confirmar com um teste de `relayout` e corrigir sem reabrir o defeito que a `0.23.11+169` resolveu. Repetir na sessão interativa, que usa outro perfil.
+
 ## Critérios de conclusão
 
 - [ ] Ler `TaskLaunchParamsModifier`, `Task` e `DisplayPolicy` do r1 e decidir entre as duas propostas num ADR.
