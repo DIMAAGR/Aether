@@ -1775,3 +1775,35 @@ O ajuste por proporção ampliava o conteúdo e o teto fixo de 800 pontos deixav
 **Consequências.** Novos usuários e scripts legíveis operam toda a CLI (`run`, `open`, `stop`, `benchmark`, `profile`, `show`, `allow`, `deny`, `reset`, `set`, `install`, `check`, `verify`, `uninstall`, `inspect`, `diagnose`, `resolve`, `remove`, `test`, `call`, `probe`, `activity`, `microg`, `accounts`, `dashboard`) com autocomplete contextual e `explain` sem efeitos colaterais. Versão elevada para `0.23.0+158` (MINOR conforme ADR 078).
 
 **Revisão.** Rever se novos comandos exigirem cláusulas adicionais ou se o profiler passar a suportar alvos arbitrários fora de `tools/profile/collect.py::APP_MAP`.
+
+## ADR 113 — Zephyr: subsistema gráfico dinâmico em migração incremental
+
+**Estado: proposta em 25/12/2026 (iniciada pela etapa Z00, sem código funcional otimizado).** Origem na [AET-208](../../tasks/208-zephyr-auditoria-baseline.md) (`Z00`) até a [AET-219](../../tasks/219-zephyr-benchmarks.md) (`Z11`). Complementa [ADR 081](#adr-081--precedência-do-qgk-em-relação-à-infraestrutura-do-aether), [ADR 096](#adr-096--egl-e-gles-do-aplicativo-sobre-angle), [ADR 099](#adr-099--renderizador-original-em-vez-do-canvas-por-software), [ADR 108](#adr-108--janela-interativa-com-escala-fixa) e [ADR 111](#adr-111--qgk-para-dados-buffers-streaming-zip-e-metadados-verificados).
+
+**Necessidade.** Após as reduções de heap da CLI na `AET-206` (`0.23.24+182`), o processo `aether (CLI)` no Uptodown caiu para **`11,03 MiB`** de `phys_footprint` em repouso (`11,09 MiB` pico), enquanto a pilha gráfica passou a concentrar **`130,86 MiB`** em repouso (`38,1%` dos `343,13 MiB` totais) e **`256,66 MiB`** de pico (`angle_display`: `87,31 MiB` repouso / `178,72 MiB` pico; `aether-window`: `41,64 MiB` repouso / `76,03 MiB` pico; `graphics-allocator`: `1,91 MiB`). Além disso, a auditoria estática da `Z00` confirmou readback síncrono GPU→CPU em `OP_SWAP` (`glReadPixels` + flip por 3× `memcpy`/linha + socket `REPLY_LIMIT` de `64 MiB + 4 B`), `EGL_KHR_fence_sync` síncrono (`glFinish`), evicção tudo-ou-nada do cache de programas (`32 MiB`, limpa tudo em `> 24 MiB`), varredura/composição em CPU no `SurfaceFlinger`, `framebufferOnly = false` no `CAMetalLayer`, shader compute `present_rgbx` sobre `MTLBuffer` e cadência lógica fixa de `60 Hz` (`16_666_667 ns`).
+
+**Decisão.** Evoluir o subsistema gráfico **Zephyr** como trilha arquitetural própria e paralela ao `M07.5`, por migração incremental, mensurável e reversível — **nunca** por reescrita completa de uma só vez.
+
+1. **Fronteiras de responsabilidade alinhadas ao `RULES.md`.**
+   - `src/core/contracts/graphics/` (a partir da `Z01`): contratos mínimos que separam produtores e consumidores (`GraphicsCapabilities`, `GraphicsSession`, `PresentationTarget`, `ResourceBudget`, etc.), evitando `Box<dyn Trait>`, locks e alocações no caminho quente de renderização (preferindo despacho estático, enums ou tabelas pré-resolvidas).
+   - `src/core/app/graphics/` (a partir da `Z01`): supervisão de sessão gráfica, política global de memória e pressão (Core/QGK), decisões de início/suspensão/retomada e seleção A/B de apresentador/backend.
+   - `src/subsystems/zephyr/` (a partir da `Z01`): módulos criados **apenas** quando houver código real (sem arquivos vazios ou abstrações especulativas): memória/buffers/texturas, cache/compilação de shaders, compositor, frame scheduler, despacho dinâmico e frontends futuros (GLES/Vulkan).
+   - `src/subsystems/android/display/`: contratos Android (`SurfaceFlinger`, `WindowManager`, `DisplayManager`, `VSync`, `WindowSession`).
+   - `src/platforms/macos/`: primitivas nativas do macOS (AppKit, Metal, `IOSurface`, `CAMetalLayer`, `CADisplayLink`).
+2. **Ordem obrigatória de execução.** Concluir **`Z00`** (auditoria integral, baseline multi-app, histórico pré-`angle_display` e mapa HTML offline) **antes** de qualquer otimização `Z01–Z11`. Priorizar **`Z00–Z06`** (fundação, QGK, apresentador Rust A/B, zero-copy `IOSurface`/fences, compositor dinâmico e frame scheduler) antes de investir semanas reimplementando a ANGLE (`Z08`) ou Vulkan (`Z09`).
+3. **Ciclo de vida QGK.** Cada componente gráfico (dispositivo Metal, contextos, ANGLE, EGL/GLES, Vulkan, compilador de shaders, compositor, decodificação de vídeo, diagnóstico, texturas e apresentação) adota os estados `Dormant`, `Initializing`, `Active`, `Idle`, `Suspended` e `Released`, integrados à pressão de memória (`Warning`/`Critical`) sem destruir recursos ainda em uso pela GPU.
+4. **Coexistência A/B e critérios de remoção.**
+   - O apresentador Swift (`src/platforms/macos/android_window.swift`) e o apresentador Rust (`Z03`) coexistem selecionáveis por flag/configuração até comprovar paridade funcional completa (janela, Dock, teclado/mouse/gestos, clipboard, resize, fullscreen, troca de monitor, HiDPI, escala, permissões, Aether Settings, encerramento e estabilidade).
+   - A `ANGLE` (`essentials/graphics/angle_display`) só pode ser removida após `Z08` comprovar equivalência visual, estabilidade e vantagem mensurável de latência e memória nos aplicativos de referência, sem regressão em `M00` nem nos apps já classificados como `Perfect`.
+5. **Regras inegociáveis.** Proibido tratamento específico por nome de pacote, enfraquecimento de sandbox/`W^X`/isolamento, remoção de verificações de integridade ou substituição de testes gráficos reais por testes unitários isolados.
+
+| Alternativa | Motivo |
+| --- | --- |
+| Reescrever apresentador Swift e ANGLE de uma só vez | Alto risco de regressão nos 15 apps `Perfect`, sem isolamento de causas em benchmarks |
+| Manter `glReadPixels` + socket `64 MiB` + `angle_display` pbuffer permanentemente | Mantém stall síncrono GPU→CPU e `87–179 MiB` de footprint por app visual |
+| Rodar ANGLE ou código gráfico do host dentro do processo convidado | Mistura bibliotecas do host com código convidado e viola o confinamento do `ADR 096` |
+| Criar toda a árvore `src/subsystems/zephyr/` vazia desde a `Z00` | Gera abstrações especulativas e viola `RULES.md` e `AGENTS.md` |
+
+**Consequências.** A `Z00` produz linha de base comparável e verificável sem alterar o runtime. Cada estágio `Z01–Z10` exige medição antes/depois pela `Z11` (`AET-219`), plano de reversão independente e registro explícito de ganhos em `phys_footprint`, `T0→T8`, `frame_time p50/p95/p99` e cópias eliminadas.
+
+**Revisão.** Rever após conclusão da `Z00` (se as medições reordenarem prioridades entre `Z03–Z08`), ao atingir paridade do apresentador Rust (`Z03`) e antes de decidir pela remoção de `Swift` ou `ANGLE`.

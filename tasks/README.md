@@ -427,6 +427,18 @@ Direção aprovada no [ADR 017](../docs/decisions/decisoes.md#adr-017--cinco-pil
 | AET-203 | [Sessão do SystemServer e executor de testes sem Python](203-sessao-sem-python.md) | Planejada | AET-148 |
 | AET-195 | [Gravar nas pastas públicas sem o acesso a todos os arquivos](195-gravar-em-pastas-publicas.md) | Planejada | AET-193 |
 | AET-196 | [Conferir a assinatura do APK em Rust](196-assinatura-em-rust.md) | Planejada · M08 | AET-073 |
+| AET-208 | [Zephyr Z00: auditoria integral e baseline gráfica](208-zephyr-auditoria-baseline.md) | Concluída em `25/12/2026` · `0.23.24+182` · [ADR 113](../docs/decisions/decisoes.md#adr-113--zephyr-subsistema-gráfico-dinâmico-em-migração-incremental) · [zephyr.md](../docs/architecture/zephyr.md) | AET-152, AET-183, AET-194, AET-206 |
+| AET-209 | [Zephyr Z01: fundação e integração mínima com o Core](209-zephyr-fundacao-core.md) | Planejada | AET-208 |
+| AET-210 | [Zephyr Z02: ciclo de vida gráfico integrado ao QGK](210-zephyr-qgk-ciclo-vida.md) | Planejada | AET-209 |
+| AET-211 | [Zephyr Z03: apresentador nativo macOS em Rust (A/B com Swift)](211-zephyr-apresentador-rust.md) | Planejada | AET-209, AET-210 |
+| AET-212 | [Zephyr Z04: memória gráfica compartilhada e zero-copy (`IOSurface` / fences)](212-zephyr-memoria-zero-copy.md) | Planejada | AET-209, AET-210 |
+| AET-213 | [Zephyr Z05: compositor dinâmico e gerenciamento de superfícies](213-zephyr-compositor.md) | Planejada | AET-212 |
+| AET-214 | [Zephyr Z06: frame scheduler e VSync real (`CADisplayLink`)](214-zephyr-frame-scheduler.md) | Planejada | AET-212, AET-213 |
+| AET-215 | [Zephyr Z07: HWUI/Skia e cache incremental de shaders/pipelines](215-zephyr-hwui-shaders.md) | Planejada | AET-212, AET-213 |
+| AET-216 | [Zephyr Z08: frontend GLES próprio e redução/substituição da ANGLE](216-zephyr-frontend-gles.md) | Planejada | AET-208..AET-215 |
+| AET-217 | [Zephyr Z09: caminho Vulkan e WSI sobre Metal](217-zephyr-vulkan.md) | Planejada (condicional; integra AET-035) | AET-209, AET-212 |
+| AET-218 | [Zephyr Z10: CLI, Natural CLI, Settings e Dashboard/Studio](218-zephyr-observabilidade-ui.md) | Planejada | AET-209, AET-211 |
+| AET-219 | [Zephyr Z11: benchmarks contínuos antes/depois por estágio](219-zephyr-benchmarks.md) | Planejada | AET-208 |
 
 ## Como fechar uma tarefa
 
