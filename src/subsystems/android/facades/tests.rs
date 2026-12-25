@@ -1840,6 +1840,47 @@ fn full_screen_intents_follow_the_installed_permission_of_the_caller() {
     }
 }
 
+#[test]
+fn app_active_notifications_and_notification_delegates_match_r1_contracts() {
+    let app = Recorder::default();
+    let mut owner = Facades::new(&app, DENSITY_DPI, Profile::default());
+
+    let active = ask(&mut owner, NOTIFICATION_NODE, channels::APP_ACTIVE, &[], |w| {
+        w.string(PACKAGE).i32(0);
+    });
+    assert_eq!(active, [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]);
+    let foreign_pkg = ask(&mut owner, NOTIFICATION_NODE, channels::APP_ACTIVE, &[], |w| {
+        w.string("dev.other").i32(0);
+    });
+    assert_eq!(status(&foreign_pkg), EX_SECURITY);
+    let foreign_user = ask(&mut owner, NOTIFICATION_NODE, channels::APP_ACTIVE, &[], |w| {
+        w.string(PACKAGE).i32(10);
+    });
+    assert_eq!(status(&foreign_user), EX_SECURITY);
+
+    let delegate = ask(&mut owner, NOTIFICATION_NODE, channels::GET_DELEGATE, &[], |w| {
+        w.string(PACKAGE);
+    });
+    assert_eq!(delegate, [0, 0, 0, 0, 255, 255, 255, 255]);
+    let foreign_delegate = ask(&mut owner, NOTIFICATION_NODE, channels::GET_DELEGATE, &[], |w| {
+        w.string("dev.other");
+    });
+    assert_eq!(status(&foreign_delegate), EX_SECURITY);
+
+    let clear = ask(&mut owner, NOTIFICATION_NODE, channels::SET_DELEGATE, &[], |w| {
+        w.string(PACKAGE).i32(-1);
+    });
+    assert_eq!(clear, [0, 0, 0, 0]);
+    let set_other = ask(&mut owner, NOTIFICATION_NODE, channels::SET_DELEGATE, &[], |w| {
+        w.string(PACKAGE).string("dev.other");
+    });
+    assert_eq!(status(&set_other), EX_SECURITY);
+    let set_foreign_caller = ask(&mut owner, NOTIFICATION_NODE, channels::SET_DELEGATE, &[], |w| {
+        w.string("dev.other").i32(-1);
+    });
+    assert_eq!(status(&set_foreign_caller), EX_SECURITY);
+}
+
 /// What reaches the Mac: `+number alert title|text` or `-number`.
 fn post(
     owner: &mut Facades<'_, Recorder>,

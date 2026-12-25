@@ -24,6 +24,9 @@ const DELETE_GROUP: u32 = 53;
 const GET_GROUP: u32 = 54;
 pub(super) const LIST_GROUPS: u32 = 55;
 const ACTIVE: u32 = 64;
+pub(super) const APP_ACTIVE: u32 = 143;
+pub(super) const SET_DELEGATE: u32 = 144;
+pub(super) const GET_DELEGATE: u32 = 145;
 pub(super) const FULL_SCREEN: u32 = 147;
 
 const CHANNEL: &str = "android.app.NotificationChannel";
@@ -310,6 +313,9 @@ pub(super) fn known(code: u32) -> bool {
             | GET_GROUP
             | LIST_GROUPS
             | ACTIVE
+            | APP_ACTIVE
+            | SET_DELEGATE
+            | GET_DELEGATE
             | FULL_SCREEN
     )
 }
@@ -397,6 +403,29 @@ impl Channels {
             // An empty array.
             ACTIVE => {
                 reply.i32(0);
+            }
+            // Empty ParceledListSlice, matching ACTIVE until full Notifications round-trip.
+            APP_ACTIVE => {
+                user(request)?;
+                reply.i32(1);
+                write_slice(
+                    reply,
+                    "android.service.notification.StatusBarNotification",
+                    &[] as &[()],
+                    |_, _| {},
+                );
+            }
+            // Cross-package notification delegation is not supported; clearing to null is valid.
+            SET_DELEGATE => {
+                if request.nullable_string().map_err(malformed)?.is_some() {
+                    return Err(Refusal::Exception(
+                        EX_SECURITY,
+                        "notification delegation unsupported".into(),
+                    ));
+                }
+            }
+            GET_DELEGATE => {
+                write_nullable(reply, None);
             }
             CREATE | CREATE_GROUPS => {
                 if request.i32().map_err(malformed)? != 1 {

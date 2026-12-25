@@ -41,8 +41,8 @@ Decisão arquitetural: [ADR 107](../docs/decisions/decisoes.md#adr-107--instala�
 - [x] Política pura `silent_update_eligible()` impondo todas as 8 condições do Android 15 r1 / ADR 107 para `UPDATE_PACKAGES_WITHOUT_USER_ACTION` (primeira instalação nunca silenciosa; testes cobrindo os 8 controles negativos).
 - [x] Persistência de `InstallSource` no manifesto `.aet` (`schema 1.2`, opcional e retrocompatível com `1.0`/`1.1`) lida em `regime.rs` e `neighbors.rs` (`0.22.3+142`).
 - [x] Atualizações de apps existentes in-place (`update_in_place` + `aether install --update --installer <pkg> --package-source <N>`): preserva `instance_id`, `data/`, `permissions-v1`, avança `generation` para `package/<n>/base.apk`, verifica continuidade de assinatura/lineage (recusa troca de assinante) e recusa downgrade (`0.22.3+142`).
-- [ ] Ingestão automática de atualizações elegíveis via `PackageInstaller.commit` -> `update_in_place` (e atualização do bundle `Aether Installer.app` para oferecer `--update` com consentimento explícito).
-- [ ] `android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION`: elegível **somente** quando:
+- [x] Ingestão automática de atualizações elegíveis via `PackageInstaller.commit` -> `update_in_place` (e atualização do bundle `Aether Installer.app` para oferecer `--update` com consentimento explícito; entregue em `0.22.5+144`).
+- [x] `android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION`: elegível **somente** quando (validado em `silent_update_eligible()` + `Others::silent_update` em `0.22.5+144`):
   - o chamador declara `REQUEST_INSTALL_PACKAGES` e `UPDATE_PACKAGES_WITHOUT_USER_ACTION`;
   - o usuário habilitou **"Permitir desta fonte"** para o chamador;
   - o app alvo já está instalado e tem o mesmo instalador / `updateOwnerPackageName` (e assinatura idêntica);
@@ -68,7 +68,7 @@ Decisão arquitetural: [ADR 107](../docs/decisions/decisoes.md#adr-107--instala�
 - [x] Acesso especial **"Instalar apps desconhecidos"** / **"Permitir desta fonte"** visível no Aether Settings e equivalente na CLI.
 - [x] Fase 2 e Fase 3 estrutural implementadas (`0.18.0+133` a `0.22.5+144`): `ACTION_INSTALL_PACKAGE`/`ACTION_VIEW` (`content://`), `IPackageInstaller`/`Session` + `IntentSender` callbacks, `.aet` schema `1.2` `install_source`, `update_in_place` verificado, atualização silenciosa elegível (`UPDATE_PACKAGES_WITHOUT_USER_ACTION` via `Others::silent_update`), validação multi-split, procedência `.aether-source.json` e UI de atualização com consentimento no **Aether Installer** (`Aether Installer.app` compilado e assinado).
 - [ ] Validação real com **Uptodown** (instalar um app de teste e atualizar, gerando `.app` completo).
-- [ ] Validação real com **F-Droid** e outra loja compatível.
+- [ ] Validação real com **F-Droid** e outra loja compatível (em `0.23.14+172`, `activity-a0b4f851c7f59ef7a67c9ba741d1d670`, F-Droid 2.0.3 baixou `79,5 MB` de `https://f-droid.org/repo/index-v2.json` em `2,6 s`, gravou `5169/5169` apps com `RepoUpdateWorker` `SUCCESS` e iniciou ícones HTTPS sem `FATAL`/`SIGABRT`/`BadParcelable` nem `unknown node=12`; resta provar instalação e atualização de um app real pela interface).
 - [ ] Baseline da M00 preservada no encerramento.
 
 ## Dependências externas
