@@ -168,13 +168,21 @@ const VAL_STRINGARRAY: i32 = 14;
 const VAL_INTARRAY: i32 = 18;
 
 /// Marshalled data travelling back to the very same app process. Never
-/// resolve its class names, log its contents or propagate object offsets.
+/// resolve its class names, log its contents or propagate live foreign
+/// binder/FD objects; only null `TYPE_BINDER` markers and caller-verified
+/// local authority nodes (e.g. session `PendingIntent` tokens inside
+/// `Notification` extras) retain their offsets when re-emitted.
 #[derive(Clone, PartialEq, Eq)]
-pub(crate) struct PrivateExtras(Box<[u8]>);
+pub(crate) struct PrivateExtras {
+    body: Box<[u8]>,
+    local_binders: Box<[(u64, u64)]>,
+}
 
 impl std::fmt::Debug for PrivateExtras {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_tuple("PrivateExtras").field(&self.0.len()).finish()
+        f.debug_tuple("PrivateExtras")
+            .field(&self.body.len())
+            .finish()
     }
 }
 
@@ -229,7 +237,10 @@ pub(crate) fn without_pictures(object: &[u8]) -> io::Result<Vec<u8>> {
 impl PrivateExtras {
     /// The count of the entries and the entries.
     pub(crate) fn of(body: Vec<u8>) -> Self {
-        Self(body.into())
+        Self {
+            body: body.into(),
+            local_binders: Box::new([]),
+        }
     }
 
     pub(crate) fn read(request: &mut Reader<'_>) -> io::Result<Option<Self>> {
@@ -239,16 +250,20 @@ impl PrivateExtras {
         if data.len() > super::MAX_PARCEL {
             return Err(invalid());
         }
-        Ok(Some(Self(data.into())))
+        let local_binders = request.local_binders_in(data, request.position());
+        Ok(Some(Self {
+            body: data.into(),
+            local_binders: local_binders.into(),
+        }))
     }
 
     /// The entries that an intent for the system may carry. A value without a
     /// known length ends the read with an error, never a guess.
     pub(crate) fn entries(&self) -> io::Result<Vec<(String, Extra<'_>)>> {
-        if self.0.is_empty() {
+        if self.body.is_empty() {
             return Ok(Vec::new());
         }
-        let mut body = Reader::new(&self.0);
+        let mut body = Reader::new(&self.body);
         let count = body.i32()?;
         if !(0..=MAX_ENTRIES).contains(&count) {
             return Err(invalid());
@@ -295,7 +310,7 @@ impl PrivateExtras {
     /// The String[] under `key`, when the Bundle holds nothing else but,
     /// optionally, the integer `pinned` with that same value.
     pub(crate) fn strings(&self, key: &str, pinned: (&str, i32)) -> io::Result<Vec<String>> {
-        let mut body = Reader::new(&self.0);
+        let mut body = Reader::new(&self.body);
         let entries = body.i32()?;
         if !(1..=2).contains(&entries) {
             return Err(ErrorKind::Unsupported.into());
@@ -343,14 +358,36 @@ impl PrivateExtras {
                 }
             }
         }
-        Self(w.bytes.into())
+        Self {
+            body: w.bytes.into(),
+            local_binders: Box::new([]),
+        }
     }
 
     pub(crate) fn write(&self, writer: &mut Writer) {
-        writer.i32(self.0.len() as i32);
-        if !self.0.is_empty() {
+        writer.i32(self.body.len() as i32);
+        if !self.body.is_empty() {
             writer.i32(MAGIC);
-            writer.bytes.extend_from_slice(&self.0);
+            writer.bytes.extend_from_slice(&self.body);
+        }
+    }
+
+    pub(crate) fn write_with_objects(
+        &self,
+        writer: &mut Writer,
+        objects: &mut Vec<u64>,
+        allow_node: impl Fn(u64) -> bool,
+    ) {
+        writer.i32(self.body.len() as i32);
+        if !self.body.is_empty() {
+            writer.i32(MAGIC);
+            let start = writer.bytes.len() as u64;
+            writer.bytes.extend_from_slice(&self.body);
+            for &(rel, node) in &self.local_binders {
+                if node == 0 || allow_node(node) {
+                    objects.push(start + rel);
+                }
+            }
         }
     }
 }
@@ -557,5 +594,53 @@ mod tests {
         let at = offsets[0] as usize;
         assert_eq!(writer.bytes[at..at + 4], TYPE_FD.to_le_bytes());
         assert_eq!(writer.bytes.len(), at + 24);
+    }
+
+    #[test]
+    fn private_extras_preserves_only_allowed_local_binder_offsets() {
+        const TYPE_BINDER: u32 = 0x7362_2a85;
+        const SENDER_NODE: u64 = 1 << 33;
+        const FOREIGN_NODE: u64 = 99;
+        let mut body = Writer::default();
+        body.i32(1); // valid Bundle entry count header
+        // Null TYPE_BINDER at 4, allowed sender node at 28, disallowed local node at 52,
+        // mismatched binder/cookie at 76, TYPE_FD at 100.
+        let null_off = body.bytes.len() as u64;
+        body.i32(TYPE_BINDER as i32).i32(0).i64(0).i64(0);
+        let sender_off = body.bytes.len() as u64;
+        body.i32(TYPE_BINDER as i32)
+            .i32(19)
+            .i64(SENDER_NODE as i64)
+            .i64(SENDER_NODE as i64);
+        let foreign_off = body.bytes.len() as u64;
+        body.i32(TYPE_BINDER as i32)
+            .i32(0)
+            .i64(FOREIGN_NODE as i64)
+            .i64(FOREIGN_NODE as i64);
+        let mismatch_off = body.bytes.len() as u64;
+        body.i32(TYPE_BINDER as i32).i32(0).i64(11).i64(22);
+        let fd_off = body.bytes.len() as u64;
+        body.i32(TYPE_FD as i32).i32(0).i64(5).i64(0);
+        let mut wire = Writer::default();
+        wire.i32(99);
+        wire.i32(body.bytes.len() as i32).i32(MAGIC);
+        let start = wire.bytes.len() as u64;
+        wire.bytes.extend_from_slice(&body.bytes);
+        let offsets = [
+            start + null_off,
+            start + sender_off,
+            start + foreign_off,
+            start + mismatch_off,
+            start + fd_off,
+        ];
+        let mut reader = Reader::with_objects(&wire.bytes, &offsets);
+        assert_eq!(reader.i32().unwrap(), 99);
+        let extras = PrivateExtras::read(&mut reader).unwrap().unwrap();
+        let mut out = Writer::default();
+        let mut out_offsets = Vec::new();
+        out.i32(7);
+        extras.write_with_objects(&mut out, &mut out_offsets, |node| node == SENDER_NODE);
+        // Header (4) + len (4) + MAGIC (4) + {null_off (4), sender_off (28)}.
+        assert_eq!(out_offsets, vec![16, 40]);
     }
 }

@@ -144,6 +144,16 @@ pub(super) fn put_intent(writer: &mut Writer, intent: &Intent) {
     intent.write(writer);
 }
 
+fn put_intent_with_objects(
+    writer: &mut Writer,
+    objects: &mut Vec<u64>,
+    intent: &Intent,
+    allow_node: impl Fn(u64) -> bool,
+) {
+    writer.i32(1);
+    intent.write_with_objects(writer, objects, allow_node);
+}
+
 impl Services {
     fn find(&mut self, token: u64) -> Option<&mut Record> {
         self.live.iter_mut().find(|record| record.token == token)
@@ -558,7 +568,9 @@ impl<A: App> ActivityAuthority<'_, A> {
             w.i32(1).i32(0).i32(item.id);
             w.i32(i32::from(item.deliveries > 0));
             match &item.intent {
-                Some(intent) => put_intent(&mut w, intent),
+                Some(intent) => put_intent_with_objects(&mut w, &mut objects, intent, |node| {
+                    self.senders.issued(node)
+                }),
                 None => {
                     w.i32(0);
                 }

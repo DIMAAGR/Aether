@@ -77,6 +77,34 @@ impl<'a> Reader<'a> {
         self.read
     }
 
+    /// Relative offsets and node IDs of broker-listed local `TYPE_BINDER`
+    /// objects (`binder == 0 && cookie == 0`, or `binder == cookie` for a
+    /// local authority node such as a session `PendingIntent`) inside
+    /// `[start..end)` of a slice that just ended at `self.read`. Callers must
+    /// still check each non-zero node against their own issued-token registry
+    /// before re-emitting it.
+    pub(crate) fn local_binders_in(&self, data: &[u8], end: u64) -> Vec<(u64, u64)> {
+        let padded = data.len().next_multiple_of(4) as u64;
+        let Some(start) = end.checked_sub(padded) else {
+            return Vec::new();
+        };
+        const TYPE_BINDER: u32 = 0x7362_2a85;
+        const OBJECT_SIZE: usize = 24;
+        self.objects
+            .iter()
+            .copied()
+            .filter_map(|offset| {
+                let rel = offset.checked_sub(start)?;
+                let idx = usize::try_from(rel).ok()?;
+                let obj = data.get(idx..idx.checked_add(OBJECT_SIZE)?)?;
+                let kind = u32::from_le_bytes(obj[0..4].try_into().ok()?);
+                let binder = u64::from_le_bytes(obj[8..16].try_into().ok()?);
+                let cookie = u64::from_le_bytes(obj[16..24].try_into().ok()?);
+                (kind == TYPE_BINDER && binder == cookie).then_some((rel, binder))
+            })
+            .collect()
+    }
+
     /// Consume only the broker-listed FD object. No guest fd number is
     /// ever interpreted as a host descriptor.
     pub(crate) fn file_object(&mut self) -> io::Result<()> {

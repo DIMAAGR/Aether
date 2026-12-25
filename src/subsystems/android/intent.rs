@@ -414,6 +414,24 @@ impl Intent {
     }
 
     pub(crate) fn write(&self, writer: &mut Writer) {
+        self.write_inner(writer, None, |_| false);
+    }
+
+    pub(crate) fn write_with_objects(
+        &self,
+        writer: &mut Writer,
+        objects: &mut Vec<u64>,
+        allow_node: impl Fn(u64) -> bool,
+    ) {
+        self.write_inner(writer, Some(objects), allow_node);
+    }
+
+    fn write_inner(
+        &self,
+        writer: &mut Writer,
+        objects: Option<&mut Vec<u64>>,
+        allow_node: impl Fn(u64) -> bool,
+    ) {
         writer.string8(self.action.as_deref());
         match &self.uri {
             Some((kind, uri)) => {
@@ -444,7 +462,10 @@ impl Intent {
         }
         writer.i32(0).i32(0).i32(self.content_user_hint);
         if let Some(extras) = &self.extras {
-            extras.write(writer);
+            match objects {
+                Some(objects) => extras.write_with_objects(writer, objects, allow_node),
+                None => extras.write(writer),
+            }
         } else {
             writer.i32(-1);
         }
