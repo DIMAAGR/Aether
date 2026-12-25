@@ -46,3 +46,38 @@ fn the_launch_carries_the_counter_activity() {
     assert_eq!(launch.activity_client_controller, Token::Null);
     assert_eq!(launch.window.task_bounds.bottom, 2400);
 }
+
+#[test]
+fn empty_activity_result_item_omits_trailing_caller_token() {
+    let item = Item::NoResults {
+        token: Token::Node(7),
+    };
+    let (bytes, offsets) = schedule(std::slice::from_ref(&item));
+    assert_eq!(read_schedule(&bytes).unwrap(), [item]);
+    // Only the item's mActivityToken binder object is present; count=0 ends
+    // createTypedArrayList(ResultInfo.CREATOR) with no trailing 28-byte token.
+    assert_eq!(offsets.len(), 1);
+    let (_, with_result_offsets) = schedule(&[Item::Result {
+        token: Token::Node(7),
+        result: ActivityResult {
+            who: None,
+            request: 1,
+            code: 0,
+            data: None,
+        },
+    }]);
+    assert_eq!(with_result_offsets.len(), 1);
+    // An empty list ends right after the 4-byte zero count, whereas one
+    // ResultInfo adds 4 (present) + 4 (who) + 4 (req) + 4 (code) + 4 (data) +
+    // 28 (mCallerToken) = 48 bytes.
+    let (with_result_bytes, _) = schedule(&[Item::Result {
+        token: Token::Node(7),
+        result: ActivityResult {
+            who: None,
+            request: 1,
+            code: 0,
+            data: None,
+        },
+    }]);
+    assert_eq!(with_result_bytes.len() - bytes.len(), 48);
+}

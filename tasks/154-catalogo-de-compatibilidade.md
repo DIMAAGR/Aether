@@ -250,7 +250,7 @@ A Calculator deixa os números quase invisíveis ao voltar do tema escuro, até 
 | 15 | AnkiDroid | (a confirmar) | F-Droid | não | Não testado |
 | 16 | AntennaPod | de.danoeh.antennapod | F-Droid 3.13.0 (61ebc5e7…) | sim | Não inicia (22/12): a instalação recusa `android:autoVerify`, a verificação de links. F-Droid e Wikipedia também o declaram |
 | 17 | Aalvated | (a confirmar com o mantenedor) | — | não | Não testado |
-| 18 | VLC | org.videolan.vlc | F-Droid 3.7.2 (e748c3e0…) | sim | Não inicia (23/12): o segundo processo já é aceito, falta o provedor exportado, [AET-200](200-servicos-entre-apps.md) parte 6 |
+| 18 | VLC | org.videolan.vlc | F-Droid 3.7.2 (e748c3e0…) | sim | Bateria no QuickCore 0.23.7+165 (25/12): 7/8 itens aprovados (MKV 68 quadros/2,5 s + seek, MP3 capa, acento + copiar/colar, tema escuro persistido, tela cheia rail, diálogos, `BadParcelable=0`); limites M08: som (`AET-173`) e `ThumbnailUtils` (`AET-153`). Pendente só confirmação da reabertura em `Español` (`out-13b`) antes do selo `Perfect` |
 | 19 | NewPipe | org.schabi.newpipe | F-Droid 0.29.3 (57622843…) | sim | Inspeção estática de 16/12 |
 | 20 | Mindustry | (a confirmar) | F-Droid | não | Não testado (motor de jogo) |
 | 21 | F-Droid | org.fdroid.fdroid | F-Droid 2.0.3 (dac55a0d…) | sim | [Inspeção estática de 20/12](evidencias/154/catalogo.md), alvo 37, admissão e execução pendentes |

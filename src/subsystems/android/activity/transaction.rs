@@ -211,9 +211,12 @@ impl Item {
                 window.write(writer);
             }
             Item::NoResults { token } => {
+                // Android 15 ActivityResultItem.<init>(Parcel) reads only
+                // mActivityToken and createTypedArrayList(ResultInfo.CREATOR).
+                // When the list count is 0, no ResultInfo (or mCallerToken)
+                // follows.
                 token.write(writer, offsets);
                 writer.i32(0);
-                Token::Null.write(writer, offsets);
             }
             Item::Result { token, result } => {
                 token.write(writer, offsets);
@@ -403,19 +406,22 @@ pub(crate) fn read_schedule(bytes: &[u8]) -> io::Result<Vec<Item>> {
                 let count = r.i32()?;
                 let result = match count {
                     0 => None,
-                    1 if r.i32()? == 1 => Some(ActivityResult {
-                        who: r.nullable_string()?,
-                        request: r.i32()?,
-                        code: r.i32()?,
-                        data: present(&mut r)?
-                            .then(|| Intent::read_activity(&mut r).map(Box::new))
-                            .transpose()?,
-                    }),
+                    1 if r.i32()? == 1 => {
+                        let parsed = ActivityResult {
+                            who: r.nullable_string()?,
+                            request: r.i32()?,
+                            code: r.i32()?,
+                            data: present(&mut r)?
+                                .then(|| Intent::read_activity(&mut r).map(Box::new))
+                                .transpose()?,
+                        };
+                        if token(&mut r)? != Token::Null {
+                            return Err(ErrorKind::Unsupported.into());
+                        }
+                        Some(parsed)
+                    }
                     _ => return Err(ErrorKind::Unsupported.into()),
                 };
-                if token(&mut r)? != Token::Null {
-                    return Err(ErrorKind::Unsupported.into());
-                }
                 match result {
                     Some(result) => Item::Result {
                         token: target,
