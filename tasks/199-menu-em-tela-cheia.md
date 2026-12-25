@@ -72,3 +72,9 @@ O Aether recusou um `relayout` com `EX_UNSUPPORTED_OPERATION`. O app não trata 
   - Suíte `keystore`: **1337 aprovados, 0 falhas, 20 ignorados** (`run-20261224-164812.Z3ZFYwdb`).
   - Build release `aether 0.22.4 (build 143)` (`run-20261224-165014.qm3gh567`) e dashboard **55 aprovados** (`run-20261224-165114.yOcXOJm8`).
   - Lançamento real de `org.fossify.notes` em `--regime quickcore` (`run-20261224-165130.Xc8pR1oJ`, saída `0`, sem `SIGABRT`/exceções).
+
+## Validação visual interativa (25/12/2026 · 0.23.15+173)
+
+- `run-20261225-144256.cEIteo92` (`activity-85f520396515f0f16e94f79676bea5de`, `target/release/aether-audit-172`): digitou `fsmenu`, entrou em tela cheia nativa (`points=2048x1286`), retornou (`points=300x667`), `exit=0`, `complete=true`, `fatal: []`, `refused: []`.
+- `run-20261225-144408.YxoYxtUH` (`activity-e4e010a3a03ea6e2383e7edc214cf428`): abriu menu de três pontinhos em `600×1334` (`0-5-menu-normal.png`: `Share`…`About`), redimensionou para `600×400`, abriu o menu recortado (`0-13-menu-short.png`: `Share`…`Open file`), entrou em tela cheia nativa com o menu aberto (`0-16-menu-fs.png`, `points=2048x1286`, `drawable=600x400`), saiu de tela cheia com o menu aberto (`0-19-menu-restored.png`, `points=300x240`), `exit=0`, `complete=true`, `fatal: []`, `refused: []`, `input_ms p50=75.8 ms / p95=99.1 ms`.
+- Resta para encerrar a AET-199: confirmar os menus dos demais apps do M07 em tela cheia, aviso de certificado do VLC (`AET-204`) e baseline M00 no encerramento do marco.
