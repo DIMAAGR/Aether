@@ -3,13 +3,14 @@
 26/12/2026 · Zephyr / [AET-221](../../tasks/221-zephyr-nucleo-metal.md) · **Núcleo Metal 4 em Rust desenhando fora da tela, sem app ligado.** [Evidências](../../tasks/evidencias/221/README.md).
 
 - **Decidido por medida.** `objc2-metal`, Metal 4, textura ligada a cada desenho e espera por evento.
-- **Próximo passo.** Com a tela desbloqueada, medir os vários quadros a caminho da AET-213, que estão na árvore sem commit. Em seguida, alvo macOS 26 na build, que muda a janela e precisa ser conferido nela. Faltam memória em repouso e erro da GPU no meio de um quadro. Depois, o compositor da [AET-213](../../tasks/213-zephyr-compositor.md) usa o núcleo para misturar camadas sem ler pixels na CPU.
+- **Próximo passo.** Alvo macOS 26 na build, que muda a janela e precisa ser conferido nela. Faltam memória em repouso e erro da GPU no meio de um quadro. Depois, o compositor da [AET-213](../../tasks/213-zephyr-compositor.md) usa o núcleo para misturar camadas sem ler pixels na CPU.
 - **Bloqueio.** Shaders compilados na build dependem do compilador `metal`, que as Command Line Tools não trazem.
 
-26/12/2026 · Zephyr / [AET-213](../../tasks/213-zephyr-compositor.md) · **A camada do Flutter já sai da GPU sem cópia. O ritmo não mudou.** [Evidências](../../tasks/evidencias/213/README.md).
+26/12/2026 · Zephyr / [AET-213](../../tasks/213-zephyr-compositor.md) · **`0.23.36+194`. A camada do Flutter sai da GPU sem cópia, e vários quadros seguem a caminho quando a tela está lenta.** [Evidências](../../tasks/evidencias/213/README.md).
 
-- **Próximo passo.** Permitir mais de um quadro a caminho quando há camadas de app (`presentation.rs`, `takes_next`, e `app_layers.rs`, `finish`). Hoje `composed` e `redraw` impedem isso. Os avisos e devoluções de cada imagem precisam sair na confirmação dela.
-- **Falta conferir com a tela desbloqueada.** Graphics Lab nos dois motores, menu e diálogo sobre a camada do Flutter.
+- **Troca medida.** Intervalo mediano de 25,4 para 16,7 ms. Chegada até a tela, p95, de 47,7 para 58,1 ms.
+- **Próximo passo.** Medir o toque até a tela em um app Flutter e conferir menu e diálogo sobre a camada.
+- **Armadilha.** Medir da chegada até a tela. O tempo só do envio esconde a espera na fila.
 - **Na árvore e no commit.** A taxa de quadros em fonte única entrou junto. As rodadas acima já a usaram.
 - **Armadilha.** `cargo fmt` reformata 77 arquivos que não estão no padrão. Usar `rustfmt` só nos arquivos alterados.
 

@@ -57,6 +57,36 @@ Antes: `run-20261226-115451.aXT12vVl`, `-115820.Otsx8xoH`, `-115930.IQVrGPtI` e 
 
 ### Não verificado
 
-- Graphics Lab depois da mudança. A tela do Mac bloqueou durante a rodada, e janela oculta não vale.
+- Graphics Lab nesta etapa. Foi conferido na [etapa seguinte](#vários-quadros-a-caminho-02336194).
 - Menu ou diálogo sobre a camada do Flutter na tela. A mistura só tem teste unitário.
 - Memória, suíte completa, M00 e aparelho físico.
+
+## Vários quadros a caminho, `0.23.36+194`
+
+Com uma camada de app, só um quadro seguia para a tela por vez. Agora valem as regras da [AET-214](../../214-zephyr-frame-scheduler.md): até dois quadros adiantados, só quando a tela está lenta. Cada imagem guarda os próprios avisos e devoluções, entregues quando ela aparece.
+
+5 pares alternados no app `flutter-scenes`, Zephyr, pressão `Warning`, 0 falhas fatais e 0 devoluções fora de ordem. Mediana das rodadas, com a menor e a maior:
+
+| | Antes | Depois |
+| --- | ---: | ---: |
+| Quadros por rodada | 1201 (782 a 1720) | 1486 (1310 a 1984) |
+| Intervalo entre quadros, mediana | 25,4 ms (16,7 a 50,0) | 16,7 ms (16,7 em todas) |
+| Intervalo entre quadros, p95 | 50,0 ms | 50,0 ms |
+| Chegada até a tela, mediana | 20,2 ms (13,9 a 46,6) | 34,0 ms (14,3 a 46,7) |
+| Chegada até a tela, p95 | 47,7 ms | 58,1 ms |
+| Chegada até a tela, p99 | 48,3 ms | 78,9 ms |
+
+**Leitura.** O app mantém 60 quadros por segundo na mediana mesmo com a tela lenta, onde antes caía para 20 a 30. Em troca, parte dos quadros espera na fila e chega mais tarde. É a mesma troca já aceita para janelas na AET-214. O estado da tela muda sozinho entre as rodadas, então a diferença exata em quadros não é confiável. O tempo é da chegada ao SurfaceFlinger até a tela e não inclui o toque.
+
+Medir só do envio até a tela esconderia o atraso, porque a espera na fila aparece no preparo, que chegou a 27 ms em duas rodadas.
+
+**Conferido.**
+
+- 218 testes de `android::display` (`run-20261226-142905.FJmFOos3`). 10 de 10 defeitos inseridos pegos.
+- Fechar o app durante a animação: 5 de 5 saídas limpas (`run-20261226-142400.ND0esWHt` a `-142538.Si16LDdg`).
+- Graphics Lab: 50 certos e 1 não suportado (Vulkan) no Legacy (`run-20261226-142611.dBq3FHCB`) e no Zephyr (`run-20261226-142709.MEv0zJ3j`).
+- Flutter McSweepy: a tela inicial é idêntica nos dois motores, e o tabuleiro responde a dois toques em cada um (`run-20261226-142838.i7P8Y2rr`, `run-20261226-142849.ig3DWUwA`).
+
+**Não verificado.** Atraso do toque até a tela em um app Flutter, menu ou diálogo sobre a camada, memória, suíte completa, M00 e aparelho físico.
+
+Séries: `run-20261226-141202.v9Ty1zpd` a `run-20261226-142231.WTcpGLeR`.

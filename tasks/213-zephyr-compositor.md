@@ -21,8 +21,9 @@ O caminho rápido não compõe nada, então não depende do [núcleo Metal](221-
 - [x] Camada opaca que sozinha cobre a tela é mostrada sem leitura pela CPU. A mistura lê cada imagem uma vez.
 - [x] O buffer volta ao app só depois que a janela confirma o quadro seguinte, e antes do aviso de conclusão.
 - [x] Fechar o app durante a animação não trava mais.
-- [ ] Mais de um quadro a caminho com camadas de app. Cada imagem enviada guarda os próprios avisos e devoluções.
-- [ ] Conferir na tela menu e diálogo sobre a camada, e repetir o [Graphics Lab](220-graphics-lab.md).
+- [x] Mais de um quadro a caminho com camadas de app. Cada imagem enviada guarda os próprios avisos e devoluções. [Medição](evidencias/213/README.md#vários-quadros-a-caminho-02336194).
+- [x] Repetir o [Graphics Lab](220-graphics-lab.md) nos dois motores.
+- [ ] Conferir na tela menu e diálogo sobre a camada, e medir o toque até a tela em um app Flutter.
 
 ## Checklist de implementação — Composição dinâmica
 

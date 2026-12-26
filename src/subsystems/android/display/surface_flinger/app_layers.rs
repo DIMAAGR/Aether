@@ -140,8 +140,23 @@ pub(super) struct AppLayers {
     base: Option<Base>,
     // One canvas is on screen while the next is drawn.
     canvases: Vec<Canvas>,
-    finished: Vec<Message>,
+    /// What the latest latch left for the image it goes into.
+    left: Answers,
+    /// The same for each image on its way to the screen, oldest first.
+    offered: VecDeque<(u32, Answers)>,
     dirty: bool,
+}
+
+/// What the producers of the layers hear once an image got far enough.
+#[derive(Default)]
+struct Answers {
+    /// Buffers of pictures in GPU memory, which the image before drew from.
+    /// They return when the GPU is done with this one.
+    returned: Vec<Message>,
+    /// `ON_COMPLETE` of its frames, once it is on the screen. BLASTBufferQueue
+    /// wants a buffer back before it hears that the next frame is complete.
+    /// Otherwise it releases that one itself.
+    complete: Vec<Message>,
 }
 
 enum Source<'a> {
@@ -165,6 +180,30 @@ struct Item<'a> {
 impl Item<'_> {
     fn covers(&self, [w, h]: [i32; 2]) -> bool {
         self.clip == [0, 0, w, h] && self.opaque && self.alpha == 1.
+    }
+}
+
+/// The image that is all there is to see, pixel for pixel.
+fn alone<'a>(items: &[Item<'a>], size: [i32; 2]) -> Option<&'a Image> {
+    let [w, h] = size;
+    match items {
+        [
+            Item {
+                frame,
+                clip,
+                alpha: 1.,
+                source: Source::Image { image, crop, .. },
+                ..
+            },
+        ] if *frame == [0., 0., w as f32, h as f32]
+            && *clip == [0, 0, w, h]
+            && *crop == [0, 0, w, h]
+            && image.size == size
+            && image.stride == (w + 3) & !3 =>
+        {
+            Some(image)
+        }
+        _ => None,
     }
 }
 
@@ -525,24 +564,54 @@ impl AppLayers {
             if let Some(parcel) = stats(id, &frame, previous, false, latch, true) {
                 now.push((frame.listener, 1, parcel));
             }
-            // BLASTBufferQueue wants a buffer back before it hears that the
-            // next frame is complete. Otherwise it releases that one itself.
             if let Some((buffer, number)) = previous {
-                let sent = if in_use { &mut self.finished } else { &mut now };
+                let sent = if in_use {
+                    &mut self.left.returned
+                } else {
+                    &mut now
+                };
                 sent.push((frame.listener, 2, release_id(buffer, number)));
             }
             if let Some(parcel) = stats(id, &frame, previous, false, latch, false) {
-                self.finished.push((frame.listener, 1, parcel));
+                self.left.complete.push((frame.listener, 1, parcel));
             }
             self.dirty = true;
         }
         now
     }
 
-    /// What waited for an image to be displayed or dropped: `ON_COMPLETE` of
-    /// its frames, and the buffers that the window drew from until then.
+    /// The image just composed went to the window as `serial`.
+    pub(super) fn offer(&mut self, serial: u32) {
+        self.offered
+            .push_back((serial, std::mem::take(&mut self.left)));
+    }
+
+    /// The GPU is done with the image `serial`, so with those before it too.
+    pub(super) fn read(&mut self, serial: u32) -> Vec<Message> {
+        let Some(at) = self.offered.iter().position(|(s, _)| *s == serial) else {
+            return Vec::new();
+        };
+        (self.offered.iter_mut().take(at + 1))
+            .flat_map(|(_, answers)| std::mem::take(&mut answers.returned))
+            .collect()
+    }
+
+    /// The image `serial` is on the screen, in the place of those before it.
+    pub(super) fn displayed(&mut self, serial: u32) -> Vec<Message> {
+        let Some(at) = self.offered.iter().position(|(s, _)| *s == serial) else {
+            return Vec::new();
+        };
+        (self.offered.drain(..=at))
+            .flat_map(|(_, answers)| answers.returned.into_iter().chain(answers.complete))
+            .collect()
+    }
+
+    /// Everything that waited, once no image is on its way any more.
     pub(super) fn finish(&mut self) -> Vec<Message> {
-        std::mem::take(&mut self.finished)
+        self.offered.push_back((0, std::mem::take(&mut self.left)));
+        (std::mem::take(&mut self.offered).into_iter())
+            .flat_map(|(_, answers)| answers.returned.into_iter().chain(answers.complete))
+            .collect()
     }
 
     /// What the uppermost image of the app shows in the middle of its window,
@@ -555,7 +624,10 @@ impl AppLayers {
     ) -> io::Result<Seen> {
         let images = tree.iter().rev().filter(|drawn| drawn.id != window);
         let Some((frame, clip, image, crop)) = images
-            .filter_map(|drawn| self.layers.get(&drawn.id)?.item(drawn, [w, h]))
+            .filter_map(|drawn| {
+                let layer = self.layers.get(&drawn.id)?;
+                layer.item(layer.latched(), drawn, [w, h])
+            })
             .find_map(|item| match item.source {
                 // Subtitles may have a clear layer of their own above it.
                 Source::Image { image, crop, .. } if item.opaque => {
@@ -611,6 +683,7 @@ impl AppLayers {
         window: LayerId,
         tree: &[Drawn],
         image: &'a Image,
+        of: fn(&'a Layer) -> Option<&'a Image>,
     ) -> Vec<Item<'a>> {
         let size = image.size;
         let base = base.map(|base| &base.cover);
@@ -638,7 +711,7 @@ impl AppLayers {
                 let Some(layer) = layers.get(&drawn.id) else {
                     continue;
                 };
-                let Some(item) = layer.item(drawn, size) else {
+                let Some(item) = layer.item(of(layer), drawn, size) else {
                     continue;
                 };
                 item
@@ -649,6 +722,24 @@ impl AppLayers {
             items.push(item);
         }
         items
+    }
+
+    /// Whether the next image will be one picture in GPU memory, which goes out
+    /// as it is. Only the window that was last composed is known.
+    pub(super) fn next_is_picture(&self, window: LayerId, tree: &[Drawn], image: &Image) -> bool {
+        (self.base.as_ref()).is_some_and(|b| (b.buffer, b.number) == (image.buffer, image.number))
+            && alone(
+                &Self::items(
+                    &self.layers,
+                    self.base.as_ref(),
+                    window,
+                    tree,
+                    image,
+                    Layer::upcoming,
+                ),
+                image.size,
+            )
+            .is_some_and(|next| next.slot.is_some())
     }
 
     /// The window and its layers as one image. A single full-size buffer goes
@@ -683,24 +774,17 @@ impl AppLayers {
         });
         let [w, h] = size;
         let stride = (w + 3) & !3;
-        let items = Self::items(&self.layers, self.base.as_ref(), window, tree, image);
+        let items = Self::items(
+            &self.layers,
+            self.base.as_ref(),
+            window,
+            tree,
+            image,
+            Layer::latched,
+        );
         // Premultiplied pixels over the black display are their own colour.
-        if let [
-            Item {
-                frame,
-                clip,
-                alpha: 1.,
-                source: Source::Image { image, crop, .. },
-                ..
-            },
-        ] = items.as_slice()
-            && *frame == [0., 0., w as f32, h as f32]
-            && *clip == [0, 0, w, h]
-            && *crop == [0, 0, w, h]
-            && image.size == size
-            && image.stride == stride
-        {
-            return Ok(Image::clone(image));
+        if let Some(image) = alone(&items, size) {
+            return Ok(image.clone());
         }
         // They are mixed in memory, where each picture is read once.
         let seen: Vec<_> = (items.iter())
@@ -719,7 +803,14 @@ impl AppLayers {
                 shown.slot = None;
             }
         }
-        let items = Self::items(&self.layers, self.base.as_ref(), window, tree, image);
+        let items = Self::items(
+            &self.layers,
+            self.base.as_ref(),
+            window,
+            tree,
+            image,
+            Layer::latched,
+        );
         if self.canvases.iter().any(|canvas| canvas.size != size) {
             self.canvases.clear();
         }
@@ -756,7 +847,26 @@ impl AppLayers {
 }
 
 impl Layer {
-    fn item(&self, drawn: &Drawn, canvas: [i32; 2]) -> Option<Item<'_>> {
+    fn latched(&self) -> Option<&Image> {
+        self.shown.as_ref().map(|(image, _)| image)
+    }
+
+    /// What the next latch leaves on the screen.
+    fn upcoming(&self) -> Option<&Image> {
+        let next = if self.content.backpressure == Some(true) {
+            self.queued.front()
+        } else {
+            self.queued.back()
+        };
+        next.map(|(_, image, _)| image).or(self.latched())
+    }
+
+    fn item<'a>(
+        &self,
+        image: Option<&'a Image>,
+        drawn: &Drawn,
+        canvas: [i32; 2],
+    ) -> Option<Item<'a>> {
         if drawn.alpha <= 0. {
             return None;
         }
@@ -786,7 +896,7 @@ impl Layer {
                 source: Source::Color(BLACK | b << 16 | g << 8 | r),
             });
         }
-        let (image, _) = self.shown.as_ref()?;
+        let image = image?;
         let [w, h] = image.size;
         let whole = [0, 0, w, h];
         let crop = self
@@ -966,8 +1076,53 @@ mod tests {
         assert_eq!(released(&sent), 0);
         // Then the first buffer returns before the second frame completes.
         let codes: Vec<_> = layers.finish().iter().map(|(_, code, _)| *code).collect();
-        assert_eq!(codes, [1, 2, 1]);
+        assert_eq!(codes, [2, 1, 1]);
         assert!(layers.finish().is_empty());
+
+        // More than one on its way. Each image keeps what waits for it.
+        let queue = |layers: &mut AppLayers, number: i64, shared: bool| {
+            let (named, reader) = image([W, H], 2, number, |_, _| 0);
+            let picture = shared.then(|| slot(number as u32).unwrap());
+            (layers.enqueue(id(5), KIND, frame(&named), Some(&reader), None, |_, _| {
+                Ok(picture)
+            }))
+            .unwrap();
+        };
+        let step = |layers: &mut AppLayers, serial: u32| {
+            assert_eq!(released(&layers.latch(&[id(5)], 1)), 0);
+            layers.compose(id(2), &tree, &window).unwrap();
+            layers.offer(serial);
+        };
+        for number in 3..=5 {
+            queue(&mut layers, number, true);
+            assert!(layers.next_is_picture(id(2), &tree, &window));
+            step(&mut layers, number as u32 * 10);
+        }
+        assert!(layers.read(7).is_empty() && layers.displayed(7).is_empty());
+        // The GPU is done with 4, so nothing draws from 2 or 3 again.
+        assert_eq!(released(&layers.read(40)), 2);
+        assert!(layers.read(40).is_empty(), "each buffer returns once");
+        let codes = |sent: Vec<Message>| sent.iter().map(|(_, code, _)| *code).collect::<Vec<_>>();
+        assert_eq!(codes(layers.displayed(30)), [1]);
+        assert_eq!(codes(layers.displayed(50)), [1, 2, 1], "4 was skipped");
+        assert!(layers.finish().is_empty());
+
+        // What has to be mixed, or is not in GPU memory, waits for its turn.
+        queue(&mut layers, 6, true);
+        let (other, _) = image([W, H], 1, 2, |_, _| 0);
+        assert!(layers.next_is_picture(id(2), &tree, &window));
+        assert!(!layers.next_is_picture(id(2), &tree, &other));
+        let half = Drawn {
+            alpha: 0.5,
+            ..drawn(5)
+        };
+        assert!(!layers.next_is_picture(id(2), &[half, drawn(2)], &window));
+        queue(&mut layers, 7, false);
+        assert!(!layers.next_is_picture(id(2), &tree, &window));
+        queue(&mut layers, 8, true);
+        layers.latch(&[id(5)], 1);
+        layers.finish();
+
         let faint = Drawn {
             alpha: 0.5,
             ..drawn(5)

@@ -429,10 +429,11 @@ impl Queue {
         self.covered = true;
         self.alone = false;
         let mut last = self.previous.map_or(0, |(_, number)| number);
+        self.forgotten = self.ahead.iter().map(|next| next.serial).collect();
         if std::mem::take(&mut self.redraw) {
             self.in_flight = None;
+            self.ahead.clear();
         }
-        self.forgotten = self.ahead.iter().map(|next| next.serial).collect();
         let first = self.in_flight.take().map(|latch| Ahead {
             latch,
             returned: std::mem::take(&mut self.returned),
@@ -561,7 +562,7 @@ impl Queue {
             return Err(io::ErrorKind::InvalidData.into());
         }
         // The one on its way to the screen, and two that wait.
-        if self.frames.len() >= 3 + self.ahead.len() {
+        if self.frames.len() >= 3 + self.frames_ahead() {
             return Err(io::ErrorKind::WouldBlock.into());
         }
         Ok(())
@@ -601,7 +602,7 @@ impl Queue {
         if self.backpressure {
             return Vec::new();
         }
-        let kept = 1 + self.ahead.len();
+        let kept = 1 + self.frames_ahead();
         let merged = self
             .frames
             .iter()
@@ -743,7 +744,7 @@ impl Queue {
         }
         if serial == self.serial {
             self.read = true;
-            return if plain {
+            return if plain && !self.redraw {
                 self.release_read(send)
             } else {
                 Ok(())
@@ -753,7 +754,7 @@ impl Queue {
             return Ok(());
         };
         self.ahead[at].read = true;
-        if !plain {
+        if !plain || self.redraw {
             return Ok(());
         }
         // Not on the screen yet, but nothing draws from the one before again:
@@ -770,22 +771,38 @@ impl Queue {
         Ok(())
     }
 
-    /// Whether the next frame can go while others wait for the screen. If that
+    /// Images that only changed an app layer took no frame of this queue.
+    fn frames_ahead(&self) -> usize {
+        if self.redraw { 0 } else { self.ahead.len() }
+    }
+
+    /// Whether something can go while others wait for the screen. If that
     /// takes two refreshes, one at a time gives 30 per second. Anything but
     /// plain frames of one size needs an idle queue and is not kept from it.
-    fn takes_next(&self, shared: impl Fn(&Frame) -> bool) -> bool {
+    fn takes_more(&self) -> bool {
         self.in_flight.is_some()
             && self.pace.slow()
             && self.read
             && self.ahead.len() < AHEAD
             && self.ahead.iter().all(|next| next.read)
-            && !self.redraw
-            && !self.composed
             && !self.closing
             && !self.covered
             && !self.withdrawn()
             && self.requested.is_none()
             && self.previous.is_some()
+    }
+
+    /// Whether the next image of the app's layers can go too. A new frame of
+    /// the window itself waits until the screen has all the others.
+    fn takes_layers(&self) -> bool {
+        self.takes_more() && self.redraw && self.composed && self.frames.is_empty()
+    }
+
+    /// Whether the next frame of the window can go too.
+    fn takes_next(&self, shared: impl Fn(&Frame) -> bool) -> bool {
+        self.takes_more()
+            && !self.redraw
+            && !self.composed
             && self
                 .frames
                 .get(1 + self.ahead.len())
@@ -804,8 +821,14 @@ impl Queue {
         mut send: impl FnMut(u32, u32, Parcel) -> io::Result<()>,
     ) -> io::Result<()> {
         let latch = self.in_flight.take().ok_or(io::ErrorKind::InvalidData)?;
-        if std::mem::take(&mut self.redraw) {
+        if self.redraw {
             timing("receipt", id, ("redraw", i64::from(self.serial)), None);
+            if std::mem::take(&mut self.alone) {
+                self.pace.shown_alone(now()? - latch);
+            }
+            // The others also changed only an app layer.
+            self.redraw = !self.ahead.is_empty();
+            self.advance();
             return Ok(());
         }
         let (frame, _) = self.frames.pop_front().ok_or(io::ErrorKind::InvalidData)?;
@@ -842,13 +865,35 @@ impl Queue {
         };
         self.previous = Some((frame.buffer, frame.number));
         self.previous_shared = frame.slot.is_some();
+        self.advance();
+        Ok(())
+    }
+
+    /// The first of those sent ahead is the one that waits for the screen now.
+    fn advance(&mut self) {
         if let Some(next) = self.ahead.pop_front() {
             self.in_flight = Some(next.latch);
             self.serial = next.serial;
             self.read = next.read;
             self.returned = next.returned;
         }
-        Ok(())
+    }
+
+    /// The image just sent waits for the screen, behind the others if `next`.
+    fn sent(&mut self, serial: u32, latch: i64, next: bool) {
+        if next {
+            self.ahead.push_back(Ahead {
+                serial,
+                latch,
+                ..Ahead::default()
+            });
+            self.pace.sent_ahead();
+        } else {
+            self.serial = serial;
+            self.in_flight = Some(latch);
+            self.alone = true;
+            self.read = false;
+        }
     }
 
     // The old base no longer has focus. Consume only its outstanding
@@ -1103,6 +1148,19 @@ pub(super) fn readable(frame: &Frame, file: &Arc<File>) -> io::Result<Arc<File>>
 }
 
 /// Offers a base image from where it is.
+/// Tells the producers of app layers. One that is gone keeps nobody else from
+/// going on.
+fn answer(
+    messages: Vec<super::app_layers::Message>,
+    mut send: impl FnMut(u32, u32, Parcel) -> io::Result<()>,
+) {
+    for (listener, code, parcel) in messages {
+        if let Err(error) = send(listener, code, parcel) {
+            eprintln!("surfaceflinger: app layer callback failed {error}");
+        }
+    }
+}
+
 fn show(endpoint: &mut UnixStream, image: &Image, producer: u32, serial: u32) -> io::Result<()> {
     #[cfg(all(target_os = "macos", feature = "keystore"))]
     if let Some(slot) = &image.slot {
@@ -1213,11 +1271,9 @@ impl SurfaceFlinger<'_> {
         {
             messages.extend(self.app_layers.finish());
         }
-        for (listener, code, parcel) in messages {
-            if let Err(error) = self.binder.notify_parcel(listener, code, parcel) {
-                eprintln!("surfaceflinger: app layer callback failed {error}");
-            }
-        }
+        answer(messages, |listener, code, parcel| {
+            self.binder.notify_parcel(listener, code, parcel)
+        });
     }
 
     fn present_next(&mut self) -> io::Result<()> {
@@ -1306,7 +1362,6 @@ impl SurfaceFlinger<'_> {
         let plain = self.wanted.is_none_or(|extent| extent == queue.displayed)
             && self.panel.absent()
             && !app.is(VisualFixture::Input)
-            && !scene.has_children(id)
             && !scene.has_other_surface(id)
             && scene.dialog(window).is_none()
             && scene.overlays(window).next().is_none();
@@ -1573,14 +1628,19 @@ impl SurfaceFlinger<'_> {
             }
             let send = |listener, code, parcel| self.binder.notify_parcel(listener, code, parcel);
             match read(message) {
-                Some(serial) => queue.mark_read(serial, plain && queue.pace.slow(), send)?,
+                Some(serial) => {
+                    let early = plain && queue.pace.slow();
+                    queue.mark_read(serial, early && !scene.has_children(id), send)?;
+                    if early {
+                        answer(self.app_layers.read(serial), send);
+                    }
+                }
                 None => {
-                    queue.confirm_frame(id, send)?;
                     // Before the next image is offered: the producers of the
                     // app layers wait for what this one held.
-                    for (listener, code, parcel) in self.app_layers.finish() {
-                        send(listener, code, parcel)?;
-                    }
+                    let layers = self.app_layers.displayed(queue.serial);
+                    queue.confirm_frame(id, send)?;
+                    answer(layers, send);
                 }
             }
             if read(message).is_none() && !self.announced {
@@ -1601,7 +1661,17 @@ impl SurfaceFlinger<'_> {
                 self.announced = true;
             }
         }
-        let next = plain && queue.takes_next(|frame| frame.slot.is_some());
+        let next = plain
+            && if scene.has_children(id) {
+                queue.takes_layers()
+                    && self.app_layers.dirty()
+                    && queue.shown.as_ref().is_some_and(|image| {
+                        self.app_layers
+                            .next_is_picture(id, &scene.app_tree(id), image)
+                    })
+            } else {
+                queue.takes_next(|frame| frame.slot.is_some())
+            };
         if queue.in_flight.is_some() && !next || self.panel.busy() {
             return Ok(());
         }
@@ -1750,6 +1820,7 @@ impl SurfaceFlinger<'_> {
                 let whole = self.app_layers.compose(id, &tree, &image)?;
                 let serial = next_serial(self.last_serial, 1)?;
                 show(endpoint, &whole, producer, serial)?;
+                self.app_layers.offer(serial);
                 if immersive
                     && queue.requested.is_none()
                     && self.picture.due()
@@ -1759,9 +1830,7 @@ impl SurfaceFlinger<'_> {
                     shape(endpoint, producer, wanted)?;
                 }
                 self.last_serial = serial;
-                queue.serial = serial;
-                queue.in_flight = Some(latch);
-                queue.read = false;
+                queue.sent(serial, latch, next);
                 queue.redraw = true;
                 queue.composed = children;
                 timing("sent", id, ("redraw", i64::from(serial)), Some(latch));
@@ -1771,8 +1840,9 @@ impl SurfaceFlinger<'_> {
             }
             return Ok(());
         };
+        let number = frame.number;
         let size = [frame.width, frame.height];
-        if !(1..=i64::from(u32::MAX)).contains(&frame.number)
+        if !(1..=i64::from(u32::MAX)).contains(&number)
             || !(1..1 << 13).contains(&frame.width)
             || !(1..=i32::from(u16::MAX)).contains(&frame.height)
             || frame.buffer >> 32 != u64::from(producer)
@@ -1809,6 +1879,7 @@ impl SurfaceFlinger<'_> {
                 messages = self.app_layers.latch(&ids, now()?);
                 let whole = self.app_layers.compose(id, &tree, &image)?;
                 show(endpoint, &whole, producer, serial)?;
+                self.app_layers.offer(serial);
             } else {
                 show(endpoint, &image, producer, serial)?;
             }
@@ -1822,23 +1893,11 @@ impl SurfaceFlinger<'_> {
             if self.sf_first_sent.is_none() {
                 self.sf_first_sent = Some(std::time::Instant::now());
             }
-            if next {
-                queue.ahead.push_back(Ahead {
-                    serial,
-                    latch,
-                    ..Ahead::default()
-                });
-                queue.pace.sent_ahead();
-            } else {
-                queue.serial = serial;
-                queue.in_flight = Some(latch);
-                queue.alone = true;
-                queue.read = false;
-            }
-            timing("sent", id, ("frame", frame.number), Some(latch));
+            timing("sent", id, ("frame", number), Some(latch));
             if let Some(parcel) = stats(id, frame, queue.previous, false, latch, true) {
                 self.binder.notify_parcel(frame.listener, 1, parcel)?;
             }
+            queue.sent(serial, latch, next);
             for (listener, code, parcel) in messages {
                 self.binder.notify_parcel(listener, code, parcel)?;
             }
@@ -1851,13 +1910,13 @@ impl SurfaceFlinger<'_> {
             "surfaceflinger: visible package={} pid={producer} layer={} frame={}",
             app.package(),
             id.sequence(),
-            frame.number
+            number
         );
         // Android 15 r1 Layer::releasePendingBuffer names the previous buffer
         // in the composition that latches its successor. Here no reader is
         // left: Metal finished it before its receipt, the panel redraw waits
         // for an idle queue, and the window maps the successor on receipt.
-        let latched = frame.number;
+        let latched = number;
         if queue.in_flight.is_some()
             && let Some((buffer, number)) = queue.previous
             && !queue.released
@@ -2907,6 +2966,66 @@ mod tests {
     }
 
     /// The numbers of the frames whose buffer went back.
+    #[test]
+    fn images_that_only_change_a_layer_go_ahead_of_each_other() {
+        let file = File::open("/dev/null").unwrap();
+        let layer = scene::LayerId::from_binder((1 << 32) + 1).unwrap();
+        let running = || {
+            let mut q = Queue::new(&frame(1, 1), true, UID);
+            q.previous = Some((1, 1));
+            q.previous_shared = true;
+            q.displayed = [frame(1, 1).width, frame(1, 1).height];
+            q.pace.slow = u32::MAX;
+            q.sent(7, 70, false);
+            (q.redraw, q.composed) = (true, true);
+            q
+        };
+        let mut q = running();
+        assert!(!q.takes_layers(), "the GPU still draws the first");
+        assert_eq!(read_by_gpu(&mut q, 7), 0, "no buffer of the window");
+        assert!(q.takes_layers());
+        q.sent(8, 80, true);
+        assert!(!q.takes_layers());
+        assert_eq!(read_by_gpu(&mut q, 8), 0);
+        q.sent(9, 90, true);
+        assert_eq!(read_by_gpu(&mut q, 9), 0);
+        assert!(!q.takes_layers(), "two wait already");
+        // They leave the frames of the window alone, and each is confirmed.
+        q.enqueue(frame(2, 2), Some(&file)).unwrap();
+        for next in [Some(8), Some(9), None] {
+            q.confirm_frame(layer, |_, _, _| panic!("of the window"))
+                .unwrap();
+            assert_eq!(q.in_flight.map(|_| q.serial), next);
+            assert_eq!(q.redraw, next.is_some());
+            assert_eq!(q.frames.len(), 1);
+        }
+        let cases: [fn(&mut Queue); 7] = [
+            |q| q.redraw = false,
+            |q| q.composed = false,
+            |q| q.closing = true,
+            |q| q.covered = true,
+            |q| q.requested = Some([1, 1]),
+            |q| q.pace = Pace::default(),
+            |q| {
+                let file = File::open("/dev/null").unwrap();
+                q.enqueue(frame(2, 2), Some(&file)).unwrap();
+            },
+        ];
+        for (i, change) in cases.into_iter().enumerate() {
+            let mut q = running();
+            read_by_gpu(&mut q, 7);
+            change(&mut q);
+            assert!(!q.takes_layers(), "{i}");
+        }
+        // A covered window forgets them all, and still knows late answers.
+        let mut q = running();
+        read_by_gpu(&mut q, 7);
+        q.sent(8, 80, true);
+        q.discard(layer, |_, _, _| Ok(())).unwrap();
+        assert!(!q.awaiting_receipt() && q.ahead.is_empty() && !q.redraw);
+        assert_eq!(q.forgotten, [8]);
+    }
+
     fn read_by_gpu(q: &mut Queue, serial: u32) -> usize {
         let mut returned = 0;
         q.mark_read(serial, true, |_, code, _| {
