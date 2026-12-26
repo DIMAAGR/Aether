@@ -3,8 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Building Zephyr, Aether’s graphics engine for Apple Silicon</title>
-<meta name="description" content="How a broken 0.7 ms benchmark, a Flutter animation and a translucent red panel changed how I measure Android graphics on a Mac.">
+<title>Why I’m Building My Own Graphics Engine for Android Apps on macOS</title>
+<meta name="description" content="What started as an attempt to run Android apps on my Mac turned into a deep dive into Rust, Metal and GPU rendering.">
+<meta property="og:title" content="Why I’m Building My Own Graphics Engine for Android Apps on macOS">
+<meta property="og:image" content="https://dimaagr.github.io/Aether/articles/zephyr/cover.png">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="canonical" href="https://dimaagr.github.io/Aether/articles/zephyr/">
 <link rel="icon" href="../../assets/aether-mark.png">
 <link rel="stylesheet" href="../../style.css?v=zephyr1">
@@ -14,51 +17,100 @@
 <main class="dispatch">
 <nav aria-label="Breadcrumb"><a href="../../#/">aether</a> / <a href="../../#/articles">Articles</a></nav>
 <article>
-<header>
-<p class="mono">GRAPHICS &nbsp; / &nbsp; 26 DEC 2026</p>
-<h1>Building Zephyr, Aether’s graphics engine for Apple Silicon</h1>
-<p class="byline">By Ítalo Matos · Engineering notes · Build 195</p>
-</header>
-<p>The fastest version of one of my graphics tests took 0.7 milliseconds to issue 1,000 draws. It kept drawing the wrong thing.</p>
-<p>I caught it in Graphics Lab, a single Android app I built to test Aether. I wanted to switch between a simple shape, hundreds of overlapping objects and a busy animation without closing one APK and starting another. Being able to run the same scene through two graphics paths turned out to be even more useful. Sometimes they were both wrong.</p>
-<p><a href="https://github.com/DIMAAGR/Aether">Aether</a> runs Android apps on Apple Silicon Macs without booting a virtual machine. Zephyr is the part of Aether that manages how an app’s drawing reaches a Mac window. I’m building a graphics engine in Rust on top of Metal, Apple’s graphics API. Some pieces already handle real frames. Others still run in isolated tests. These results come from development builds on my M3 Mac, beyond the <a href="https://github.com/DIMAAGR/Aether/releases/latest">first public beta</a>.</p>
-<h2>The first shape kept coming back</h2>
-<p>In the first short run, 32 scenes produced the expected image and 18 failed. I got the same numbers with the original renderer and with Zephyr. Both paths still shared the code that fed vertex data to ANGLE, the library translating OpenGL ES calls to Metal.</p>
-<p>Imagine drawing a triangle, then moving its corners to draw the next one. Aether kept writing the new coordinates into the same spot in a buffer. On this path, ANGLE continued to use the first set of coordinates. A stopwatch couldn’t tell me that. Checking the pixels could.</p>
-<p>I tried rotating through 64 buffers. That worked, but took 4.6 ms for 1,000 draws in the offscreen test. Giving each draw its own range in one mapped buffer brought the median down to 0.9 ms at 1080 × 2400. The original 0.7 ms result was useless as a target.</p>
-<p>After the fix, <strong>50 of the 51 scenes produced the expected image on both paths</strong>. The remaining case used Vulkan, which neither path supported in that run. This was a fix to shared code. It would be misleading to count those 18 recovered scenes as a win over the original renderer.</p>
-<h2>What happens when you open a dialog?</h2>
-<p>Take a Flutter animation filling a window. In our test, Flutter draws into a separate Android surface beneath the app window. When that surface is all you see, copying every pixel back to the CPU just to send it to the display is expensive.</p>
-<p>There was a wrinkle. Flutter requested four samples per pixel to smooth edges. Our provider couldn’t share that image directly. We kept the multisampled surface in ANGLE and let the GPU combine the samples into an IOSurface, a macOS image buffer that different parts of the system can share. When that layer alone covers the window, Aether can present it directly.</p>
-<p>Now put a translucent dialog on top. You can still see the animation underneath, so something has to blend the two images. That’s the compositor’s job. It was a good place to try the new Metal core.</p>
-<h2>The red panel that kept GPU blending off by default</h2>
-<p>I put a translucent red panel over 100 rectangles in Graphics Lab. The window was 600 × 1334. I alternated CPU and GPU composition for six pairs of runs under normal memory pressure. Here are the medians across runs for Aether’s Core process.</p>
-<figure aria-label="Core process measurements">
-<table><thead><tr><th>Measurement</th><th>CPU blend</th><th>GPU blend</th></tr></thead>
-<tbody><tr><td>CPU use</td><td>14.4%</td><td>5.5%</td></tr>
-<tr><td>Memory</td><td>14 MB</td><td>63 MB</td></tr>
-<tr><td>Frame interval</td><td>16.7 ms</td><td>16.7 ms</td></tr>
-<tr><td>Arrival to display</td><td>14.4 ms</td><td>14.9 ms</td></tr></tbody></table>
-<figcaption>Graphics Lab · glesunder.rects.100 · Aether 0.23.37+195</figcaption>
-</figure>
-<p>Core used about 62% less CPU in this scene. It also used 49 MB more memory. The original path was already keeping up with the display, so the frame rate stayed the same.</p>
-<p>A separate 1080 × 2400 mixing test exposed another cost. The first frame of the process took 103.9 ms on the GPU path, compared with 18.1 ms on the CPU. Imagine getting that pause the first time you open a menu. <strong>GPU blending is still off by default.</strong> I want to account for the extra memory and get that first frame under control before switching it on.</p>
-<h2>A smoother animation can still show you an older frame</h2>
-<p>In a different experiment, I let the Flutter test scene queue up to two frames ahead when presentation slowed down. The median interval between displayed frames went from 25.4 ms to 16.7 ms. But a frame that arrived at Android’s compositor spent a median of 34.0 ms getting to the screen, up from 20.2 ms.</p>
-<p>Think of a scrolling list. The rows can move in evenly spaced steps while the image on screen trails your finger. This test started its clock when a frame reached the compositor, so it can’t tell us the full delay from your finger to the screen. Across five alternating pairs under elevated memory pressure, the display also changed behavior between runs. The exact improvement is still uncertain.</p>
-<h2>How much of the drawing can Zephyr take over?</h2>
-<p>The Rust core has already rendered the same three-layer and 64-layer scenes as direct Metal and ANGLE, matching the reference image byte for byte. In the 64-layer scene, median CPU time to prepare a frame was 41 microseconds for Zephyr and 119 for ANGLE. GPU completion times varied too much to claim a speedup there.</p>
-<p>The next step is to track which regions actually changed and when each buffer is safe to reuse. After that I want to move more of window presentation into Rust and build out 2D drawing, starting with paths, text, clipping and effects. Each feature needs a reference image and a way to measure what it costs.</p>
-<p>Flutter illustrates where that gets tricky. Its engine builds a list of drawing commands before its renderer, Impeller, takes over. That list looks like a great place to plug in. The engine shipped inside the APK I inspected doesn’t expose it. Keeping the APK intact means working through the graphics interfaces it actually provides. For now, ANGLE is still doing real work. A native OpenGL ES path and Vulkan support are longer-term goals.</p>
-<p>The test I want to run next is simple to describe. Open a dialog over a moving app, resize the window, then close it while the GPU is busy. Check the pixels, time the first response and make sure every buffer comes back. If you’ve got an Android app that makes this particularly awkward, <a href="https://github.com/DIMAAGR/Aether/issues">tell me which screen to try</a>.</p>
-<h2>Run logs and design notes</h2>
-<p>The original notes are in Portuguese. These links point to the exact revision used for this article.</p>
+<header><h1>Why I’m Building My Own Graphics Engine for Android Apps on macOS</h1><p>What started as an attempt to run Android apps on my Mac turned into a deep dive into Rust, Metal and GPU rendering.</p><p class="byline">Ítalo Matos · 26 Dec 2026</p></header>
+<figure><img src="cover.png" style="width:100%;height:auto" alt="A mountain scene separated into three layers, with a translucent red dialog in front"><figcaption>Conceptual illustration of graphical composition, generated with AI.</figcaption></figure>
+<p>Hey everyone!</p>
+<p>When I started working on Aether, I honestly didn't expect to eventually find myself building a graphics engine.</p>
+<p>I just wanted to figure out whether I could run Android applications directly on my Mac without having to boot an entire virtual machine.</p>
+<p>Somehow, that led me down a rabbit hole involving operating systems, Android internals, memory management, graphics drivers and GPU synchronization.</p>
+<p>And honestly, I've been having a lot of fun with it.</p>
+<p><em>This article is based on my own development work, research and experiments with Aether. I used AI assistance to organize the material and help me write it in English.</em></p>
+<p>For those unfamiliar with the project, <a href="https://github.com/DIMAAGR/Aether">Aether</a> is an open-source compatibility layer that allows Android applications to run directly on macOS.</p>
+<p>We recently released our first public beta, reaching 14 applications rated as Perfect in our compatibility tests.</p>
+<p>But once I got more applications working, I started asking myself another question.</p>
+<p>How much better could this actually get?</p>
+<h2>Where is all that processing going?</h2>
+<p>I'm developing Aether on an M3 MacBook with 8 GB of unified memory.</p>
+<p>As you can probably imagine, I don't have a lot of room to waste resources.</p>
+<p>While testing applications, I started noticing differences in memory consumption, animation smoothness and responsiveness that I wanted to understand better.</p>
+<p>So I decided to spend some time studying the entire graphics pipeline.</p>
+<p>What happens when you press a button inside an Android application? How does that button eventually become a collection of pixels on your Mac's display?</p>
+<p>Depending on the application, you might have HWUI, Skia, OpenGL ES, Vulkan, SurfaceFlinger and several other components working together.</p>
+<p>Then there's Metal, Apple's native graphics API.</p>
+<p>Aether currently relies heavily on ANGLE, an open-source project capable of translating OpenGL ES operations into other graphics APIs, including Metal.</p>
+<p>ANGLE has been incredibly useful throughout development, and getting hardware-accelerated graphics working would've been considerably harder without it.</p>
+<p>However, there's still a lot happening around it.</p>
+<p>Buffer allocation, synchronization, composition, memory management, window presentation and Android-specific behaviors.</p>
+<p>And while investigating these components, I started finding opportunities to eliminate unnecessary work.</p>
+<p>For example, imagine rendering an entire frame using the GPU, reading its pixels back through the CPU, processing them and eventually making them available to the GPU again.</p>
+<p>What if that image was already exactly what we needed to display?</p>
+<p>Why move those pixels around in the first place?</p>
+<h2>Meet Zephyr</h2>
+<p>Zephyr is Aether's new graphics engine, written in Rust and designed around Metal.</p>
+<p>And yes, just like Aether itself, its name was inspired by The Aether Minecraft mod, where Zephyrs are floating cloud-like creatures.</p>
+<p>The idea is to gradually take ownership of more of the graphics pipeline while preserving the behavior Android applications expect.</p>
+<p>This includes graphical resource management, hardware-accelerated composition, frame scheduling, synchronization and eventually our own rendering implementations.</p>
+<p>Zephyr also integrates with QGK, Aether's resource and capability management infrastructure.</p>
+<p>Think about a calculator displaying a static number, a video player and a game rendering thousands of objects.</p>
+<p>Should all three maintain the same amount of graphical resources?</p>
+<p>Probably not.</p>
+<p>I want Aether to dynamically adapt to what each application actually needs, especially when applications become idle or memory pressure increases.</p>
+<h2>What have we achieved so far?</h2>
+<p>One of the first things I wanted to understand was how close I could get to using Metal directly while maintaining my own rendering abstractions.</p>
+<p>So I built a rendering core in Rust using Metal 4 and compared three implementations rendering identical scenes.</p>
+<p>Here are some results from my M3 MacBook.</p>
+<p><strong>CPU time spent preparing a frame</strong></p>
+<figure><table><tr><th>Rendering path</th><th>3 layers</th><th>64 layers</th></tr><tr><td>Native Metal</td><td>10 µs</td><td>52 µs</td></tr><tr><td>Zephyr</td><td>7 µs</td><td>41 µs</td></tr><tr><td>ANGLE</td><td>45 µs</td><td>119 µs</td></tr></table></figure>
+<p>All three implementations produced byte-for-byte identical images.</p>
+<p>Peak memory consumption was also interesting.</p>
+<figure><table><tr><th>Rendering path</th><th>Peak memory</th></tr><tr><td>Native Metal</td><td>104.8 MiB</td></tr><tr><td>Zephyr</td><td>105.1 MiB</td></tr><tr><td>ANGLE</td><td>203.3 MiB</td></tr></table></figure>
+<p>These are isolated rendering benchmarks. GPU execution times varied considerably, and there's still a lot to investigate before making broader performance claims.</p>
+<p>But seeing Zephyr's resource consumption come this close to native Metal was pretty encouraging.</p>
+<h2>Sometimes optimizing something makes everything more complicated</h2>
+<p>Another area I've been working on is graphical composition.</p>
+<p>Imagine opening a translucent dialog over an application that's still rendering something underneath it.</p>
+<p>Those graphical layers need to be combined into a final image.</p>
+<p>Aether already handles this using the CPU, so I implemented an experimental GPU compositor using Zephyr.</p>
+<p>During a test involving 100 rectangles underneath a translucent panel, I got the following results:</p>
+<figure><table><tr><th>Measurement</th><th>CPU composition</th><th>GPU composition</th></tr><tr><td>Core CPU usage</td><td>14.4%</td><td>5.5%</td></tr><tr><td>Core memory</td><td>14 MB</td><td>63 MB</td></tr><tr><td>Frame interval</td><td>16.7 ms</td><td>16.7 ms</td></tr></table></figure>
+<p>That's approximately <strong>62% less CPU usage</strong> in this particular scenario.</p>
+<p>Pretty good, right?</p>
+<p>Well, GPU composition is still disabled by default.</p>
+<p>It consumed an additional 49 MB of memory, and a separate benchmark revealed an initial frame cost of approximately 104 milliseconds.</p>
+<p>Imagine opening a menu for the first time and having the application hesitate while the graphics engine initializes the resources it needs.</p>
+<p>That's something I want to solve before enabling it by default.</p>
+<h2>Getting 60 FPS is only part of the problem</h2>
+<p>During some Flutter experiments, I managed to eliminate unnecessary frame copies using IOSurface, a mechanism provided by macOS for sharing graphical resources.</p>
+<p>And after all that work, the application didn't actually become smoother.</p>
+<p>So I continued investigating.</p>
+<p>Eventually, I experimented with allowing multiple frames to be in flight when presentation slowed down.</p>
+<figure><table><tr><th>Measurement</th><th>Before</th><th>After</th></tr><tr><td>Median frame interval</td><td>25.4 ms</td><td>16.7 ms</td></tr><tr><td>Median presentation latency</td><td>20.2 ms</td><td>34.0 ms</td></tr></table></figure>
+<p>We reached a median frame interval equivalent to 60 FPS.</p>
+<p>But some frames were also spending more time waiting to be displayed.</p>
+<p>This is particularly interesting because an application can appear smoother while showing an increasingly delayed representation of what's happening.</p>
+<p>It's one of the reasons I'm measuring frame pacing, presentation latency and input responsiveness separately.</p>
+<h2>Where is all of this going?</h2>
+<p>Eventually, I want Zephyr to handle more of Android's graphical infrastructure directly through Metal.</p>
+<p>That includes developing our own 2D rendering capabilities, progressively implementing OpenGL ES compatibility and investigating Vulkan support.</p>
+<p>I'm also studying how different technologies, including Flutter, interact with the graphics system.</p>
+<p>As a Flutter developer myself, I'm particularly interested in how far we can take these optimizations while keeping existing APKs completely unmodified.</p>
+<p>ANGLE will continue to play an important role throughout this process, both as a compatibility implementation and as a reference for validating our own work.</p>
+<p>There's still a considerable amount of research and development ahead.</p>
+<p>But I think that's what makes this project so interesting to me.</p>
+<p>Every time I think I understand how something works, I end up discovering another ten things I want to learn about.</p>
+<p>And somehow, what started as an attempt to run Android applications on my Mac has turned into an opportunity to build a graphics engine.</p>
+<p>I genuinely didn't see that coming.</p>
+<hr>
+<p>Zephyr is still under development. The experiments shared here are from development builds and aren't included in Aether's first public beta.</p>
+<p>If you're interested in following the project, contributing or just asking questions, feel free to join us!</p>
 <ul>
-<li><a href="https://github.com/DIMAAGR/Aether/blob/0d68360afba06e3e15b3dc28a66c3400ae972d96/tasks/220-graphics-lab.md">Graphics Lab and the vertex buffer bug</a></li>
-<li><a href="https://github.com/DIMAAGR/Aether/blob/0d68360afba06e3e15b3dc28a66c3400ae972d96/tasks/evidencias/213/README.md">Flutter and the GPU compositor</a></li>
-<li><a href="https://github.com/DIMAAGR/Aether/blob/0d68360afba06e3e15b3dc28a66c3400ae972d96/tasks/evidencias/214/README.md">Frame pacing and the VSync experiments</a></li>
-<li><a href="https://github.com/DIMAAGR/Aether/blob/0d68360afba06e3e15b3dc28a66c3400ae972d96/tasks/evidencias/221/README.md">Metal, ANGLE and the Rust core</a></li>
-<li><a href="https://github.com/DIMAAGR/Aether/blob/0d68360afba06e3e15b3dc28a66c3400ae972d96/docs/research/caminho-grafico.md">Following a frame through Aether</a></li>
-<li><a href="https://github.com/DIMAAGR/Aether/blob/0d68360afba06e3e15b3dc28a66c3400ae972d96/docs/research/zephyr-por-tecnologia.md">Rendering options for each app framework</a></li>
-<li><a href="https://github.com/DIMAAGR/Aether/blob/0d68360afba06e3e15b3dc28a66c3400ae972d96/docs/architecture/zephyr-motor-proprio.md">Zephyr engineering plan</a></li>
-</ul></article><nav><a href="../../#/articles">← All articles</a></nav></main></body></html>
+<li><a href="https://github.com/DIMAAGR/Aether">GitHub</a></li>
+<li><a href="https://dimaagr.github.io/Aether/">Official website</a></li>
+<li><a href="https://www.reddit.com/r/AetherRuntime/">Reddit community</a></li>
+<li><a href="https://github.com/DIMAAGR/Aether/blob/marco/m07.5/docs/architecture/zephyr-motor-proprio.md">Zephyr architecture and development plan</a></li>
+<li><a href="https://github.com/DIMAAGR/Aether/blob/marco/m07.5/tasks/evidencias/221/README.md">Rendering benchmarks</a></li>
+<li><a href="https://github.com/DIMAAGR/Aether/blob/marco/m07.5/tasks/evidencias/213/README.md">Composition experiments</a></li>
+</ul>
+<p>Thanks for reading!</p>
+<p><strong>Ítalo Matos</strong><br>Creator of Aether</p>
+</article><nav><a href="../../#/articles">← All articles</a></nav></main></body></html>
