@@ -69,6 +69,7 @@ struct context {
     EGLContext handle;
     GLenum error; // refused before reaching ANGLE
     GLuint scratch[SCRATCH]; // vertices per attribute, then indices
+    size_t scratch_room[SCRATCH], scratch_used[SCRATCH], scratch_last[SCRATCH];
     unsigned int group; // contexts that share their textures
     unsigned int version;
     int seen; // was current once
@@ -1103,6 +1104,37 @@ static void array_pointer(GLuint slot, GLint size, GLenum type, GLsizei stride, 
     gl.glClientActiveTexture(unit);
 }
 
+// Puts the data of one draw after the data of the last one, and binds it.
+// ANGLE on Metal keeps drawing with the first contents if the same buffer is
+// filled again at the same offset, so no two draws share a place. Nothing that
+// a draw may still read is written: a full buffer gets new storage.
+static int scratch_put(GLenum target, unsigned int index, const void *data, size_t size, GLenum usage, size_t *at) {
+    enum { ROOM = 256 << 10, ALIGNMENT = 16 };
+    static PFNGLMAPBUFFERRANGEPROC map;
+    static PFNGLUNMAPBUFFERPROC unmap;
+    // The names that ES 1.1 and 2 have too.
+    if (!map) map = (PFNGLMAPBUFFERRANGEPROC)gl_symbol("glMapBufferRangeEXT");
+    if (!unmap) unmap = (PFNGLUNMAPBUFFERPROC)gl_symbol("glUnmapBufferOES");
+    if (!map || !unmap) return 0;
+    size_t *room = &current->scratch_room[index], *used = &current->scratch_used[index];
+    gl.glBindBuffer(target, current->scratch[index]);
+    if (!*room || size > *room - *used) {
+        size_t least = (size + ALIGNMENT) * 2;
+        if (*room < least) *room = least > ROOM ? least : ROOM;
+        gl.glBufferData(target, *room, NULL, usage);
+        // New storage alone is not a new place.
+        *used = current->scratch_last[index] ? 0 : ALIGNMENT;
+    }
+    *at = current->scratch_last[index] = *used;
+    if (!size) return 1;
+    void *to = map(target, *at, size, GL_MAP_WRITE_BIT | GL_MAP_UNSYNCHRONIZED_BIT | GL_MAP_INVALIDATE_RANGE_BIT);
+    if (!to) { *room = 0; return 0; }
+    memcpy(to, data, size);
+    *used = (*at + size + ALIGNMENT - 1) & ~(size_t)(ALIGNMENT - 1);
+    if (*used > *room) *used = *room;
+    return unmap(target);
+}
+
 static int draw_client(void) {
     GLint elements = in32();
     GLenum mode = in32();
@@ -1126,22 +1158,22 @@ static int draw_client(void) {
         GLenum kind = in32();
         unsigned int flags = in32();
         GLsizei stride = in32();
-        size_t bytes;
+        size_t bytes, at;
         const void *vertices = in_field(&bytes);
         if (in_bad || index >= (legacy ? ARRAY_SLOTS : SCRATCH - 1)) return refuse();
-        gl.glBindBuffer(GL_ARRAY_BUFFER, current->scratch[index]);
-        gl.glBufferData(GL_ARRAY_BUFFER, bytes, vertices, usage);
-        if (legacy) array_pointer(index, components, kind, stride, NULL);
-        else if (flags & 2) gl.glVertexAttribIPointer(index, components, kind, stride, NULL);
-        else gl.glVertexAttribPointer(index, components, kind, flags & 1, stride, NULL);
+        if (!scratch_put(GL_ARRAY_BUFFER, index, vertices, bytes, usage, &at)) return refuse();
+        const void *offset = (const void *)at;
+        if (legacy) array_pointer(index, components, kind, stride, offset);
+        else if (flags & 2) gl.glVertexAttribIPointer(index, components, kind, stride, offset);
+        else gl.glVertexAttribPointer(index, components, kind, flags & 1, stride, offset);
     }
     if (!in_done()) return refuse();
     gl.glBindBuffer(GL_ARRAY_BUFFER, array);
     if (elements) {
-        gl.glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, current->scratch[SCRATCH - 1]);
-        gl.glBufferData(GL_ELEMENT_ARRAY_BUFFER, size, indices, usage);
-        if (instances == 1) gl.glDrawElements(mode, n, type, NULL);
-        else gl.glDrawElementsInstanced(mode, n, type, NULL, instances);
+        size_t at;
+        if (!scratch_put(GL_ELEMENT_ARRAY_BUFFER, SCRATCH - 1, indices, size, usage, &at)) return refuse();
+        if (instances == 1) gl.glDrawElements(mode, n, type, (const void *)at);
+        else gl.glDrawElementsInstanced(mode, n, type, (const void *)at, instances);
         gl.glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, element);
     } else if (instances == 1) gl.glDrawArrays(mode, first, n);
     else gl.glDrawArraysInstanced(mode, first, n, instances);

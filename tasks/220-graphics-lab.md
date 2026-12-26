@@ -59,3 +59,31 @@ Três problemas do próprio laboratório apareceram antes e foram corrigidos:
 - O Canvas filtrava a imagem ao ampliar, e a cor vizinha vazava 4 níveis.
 - A superfície GLES era destruída antes da captura, e 20 casos ficavam sem verificação.
 - Um caso de 10.000 desenhos separados levava mais de dois minutos no emulador e parecia travado. Daí o limite de 20 s.
+
+## Primeira execução no Aether, em 26/12/2026
+
+O laboratório agora roda no Aether pelo mesmo executor. O pacote passou a ser `org.example.graphicslab`, porque `dev.aether.` é reservado e a instalação o recusa. A regra não mudou.
+
+```sh
+python3 tests/differential/graphics_lab.py SAIDA.jsonl --aether BINARIO --home PERFIL_DE_TESTE --engine zephyr --suite smoke
+```
+
+O binário precisa de `counter-audit`. O executor recusa o perfil pessoal.
+
+| Bateria curta, 51 casos | Legacy | Zephyr |
+| --- | ---: | ---: |
+| Antes da correção | 32 certos, 18 errados | 32 certos, 18 errados |
+| Depois | 50 certos | 50 certos |
+
+O caso que falta é Vulkan, não suportado nos dois.
+
+**Causa.** Vértices que estão na memória do app eram postos sempre no mesmo buffer, no mesmo lugar. A ANGLE sobre Metal seguia com o conteúdo do primeiro desenho. Refazer o armazenamento do buffer não bastou. **Correção:** cada desenho tem seu lugar em um buffer em sequência, no provedor `angle_display.c`. O contrato novo está em `gles_stream.c`: 800 desenhos por quadro, com e sem índices, de tamanhos fixos, alternados e crescentes. Ele falha no provedor anterior.
+
+| Alternativa | 1.000 desenhos por quadro | Resultado |
+| --- | ---: | --- |
+| Mesmo buffer (antes) | 0,7 ms | Desenho errado |
+| `glBufferSubData` em sequência | 273 ms | Certo |
+| 64 buffers em rodízio | 4,6 ms | Certo |
+| **Escrita mapeada em sequência** | **0,9 ms** | **Certo** |
+
+Medianas sem janela, em 1080×2400: 6 execuções para as linhas antes e escolhida, 3 para as outras duas. Pressão de memória não registrada nesta comparação.

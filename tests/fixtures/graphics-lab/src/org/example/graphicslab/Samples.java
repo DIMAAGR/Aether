@@ -1,4 +1,4 @@
-package dev.aether.graphicslab;
+package org.example.graphicslab;
 
 import java.util.Arrays;
 import org.json.JSONArray;

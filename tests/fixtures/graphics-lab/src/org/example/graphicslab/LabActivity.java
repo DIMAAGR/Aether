@@ -1,4 +1,4 @@
-package dev.aether.graphicslab;
+package org.example.graphicslab;
 
 import android.app.Activity;
 import android.content.Intent;

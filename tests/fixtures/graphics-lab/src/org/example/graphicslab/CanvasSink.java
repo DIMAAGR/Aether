@@ -1,4 +1,4 @@
-package dev.aether.graphicslab;
+package org.example.graphicslab;
 
 import android.graphics.Bitmap;
 import android.graphics.Canvas;

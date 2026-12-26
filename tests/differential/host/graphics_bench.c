@@ -195,6 +195,18 @@ static void work(const char *kind, int load, int frame, unsigned char *texels) {
             glUniform4f(color, 0, 1, (i & 15) / 15.f, 1);
             glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
         }
+    } else if (!strcmp(kind, "client")) { // the same, with the vertices in the memory of the app
+        glUniform4f(place, 1, 1, 0, 0);
+        glUniform4f(color, 0, 1, 0, 1);
+        glBindVertexArray(0);
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+        glEnableVertexAttribArray(0);
+        for (int i = 0; i < load; ++i) {
+            float l = (i % 100) / 50.f - 1, b = (i / 100 % 100) / 50.f - 1;
+            const float quad[] = {l, b, l + .02f, b, l, b + .02f, l + .02f, b + .02f};
+            glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, quad);
+            glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        }
     } else if (!strcmp(kind, "gets")) { // questions, each of which can cost a round trip
         for (int i = 0; i < load; ++i) {
             GLint value;
@@ -241,7 +253,7 @@ int main(int argc, char **argv) {
     int load = 0, width = atoi(argv[5]), height = atoi(argv[6]), frames = atoi(argv[7]);
     double pace = atof(argv[8]);
     CHECK(sscanf(argv[4], "%15[a-z]%d", kind, &load) >= 1);
-    CHECK(!strcmp(kind, "clear") || (load > 0 && (!strcmp(kind, "calls") || !strcmp(kind, "gets") || !strcmp(kind, "errors") ||
+    CHECK(!strcmp(kind, "clear") || (load > 0 && (!strcmp(kind, "calls") || !strcmp(kind, "client") || !strcmp(kind, "gets") || !strcmp(kind, "errors") ||
         !strcmp(kind, "layers") || (!strcmp(kind, "upload") && load <= 4096) || !strcmp(kind, "programs"))));
     CHECK(width > 0 && height > 0 && width <= 4096 && height <= 4096 && frames > 0 && frames <= 100000 && pace >= 0);
     signal(SIGPIPE, SIG_IGN);

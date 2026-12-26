@@ -1,4 +1,4 @@
-package dev.aether.graphicslab;
+package org.example.graphicslab;
 
 /** What a scene can ask for. Every backend draws the same calls, in window pixels. */
 interface Sink {

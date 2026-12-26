@@ -12,8 +12,8 @@ trap 'rm -rf "$work"' EXIT
 mkdir -p "$out" "$work/classes" "$work/dex"
 "$tools/aapt2" link -I "$platform" --manifest "$here/AndroidManifest.xml" --min-sdk-version 30 \
     --target-sdk-version 35 --version-code 1 --version-name 1.0 -o "$work/base.apk"
-javac --release 11 -Xlint:all,-options,-deprecation -Werror -cp "$platform" -d "$work/classes" "$here"/src/dev/aether/graphicslab/*.java
-"$tools/d8" --release --min-api 30 --lib "$platform" --output "$work/dex" "$work"/classes/dev/aether/graphicslab/*.class
+javac --release 11 -Xlint:all,-options,-deprecation -Werror -cp "$platform" -d "$work/classes" "$here"/src/org/example/graphicslab/*.java
+"$tools/d8" --release --min-api 30 --lib "$platform" --output "$work/dex" "$work"/classes/org/example/graphicslab/*.class
 (cd "$work/dex" && touch -t 198001010000 classes.dex && chmod 644 classes.dex && zip -q -X -D "$work/base.apk" classes.dex)
 "$tools/zipalign" -f -P 16 4 "$work/base.apk" "$work/unsigned.apk"
 (cd "$work" && shasum -a 256 unsigned.apk | tee unsigned.sha256)

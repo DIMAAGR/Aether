@@ -248,6 +248,65 @@ static void check_drawing(ANativeWindow *window) {
         CHECK(at(window, 1, 1) == BLUE && at(window, right, 1) == 0xffffffff);
         CHECK(at(window, window->width, 1) == 0xeeeeeeee); // stride padding untouched
     }
+    // Many draws in a frame from the same guest memory, rewritten after each
+    // one: every draw keeps the vertices it had. Each adds one step of color
+    // to its band, so a draw that is lost, repeated or moved changes a sum.
+    // Without indices, with them, with draws of two lengths, with all the
+    // bands in place and only the indices changing, and with each draw twice as
+    // long as the one before.
+    for (int kind = 0; kind < 5; ++kind) {
+        enum { BANDS = 8, TURNS = 100 };
+        GLuint sum, picture, white;
+        glGenTextures(1, &white);
+        glBindTexture(GL_TEXTURE_2D, white);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, "\377\377\377\377");
+        glGenTextures(1, &picture);
+        glBindTexture(GL_TEXTURE_2D, picture);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, BANDS, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+        glGenFramebuffers(1, &sum);
+        glBindFramebuffer(GL_FRAMEBUFFER, sum);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, picture, 0);
+        CHECK(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
+        glViewport(0, 0, BANDS, 1);
+        glClearColor(0, 0, 0, 0);
+        glClear(GL_COLOR_BUFFER_BIT);
+        glEnable(GL_BLEND);
+        glBlendColor(0, 0, 0, 1 / 255.f);
+        glBlendFunc(GL_CONSTANT_ALPHA, GL_ONE);
+        glBindTexture(GL_TEXTURE_2D, white);
+        int turns = kind == 4 ? 1 : TURNS;
+        float *more = calloc(6 << (10 + BANDS), 8); // the rest is empty triangles
+        CHECK(more);
+        for (int i = 0; i < BANDS * turns; ++i) {
+            float l = -1 + 2.f * (i % BANDS) / BANDS, r = l + 2.f / BANDS, band[24] = {l, -1, r, -1, l, 1, r, -1, r, 1, l, 1};
+            GLushort order[] = {0, 1, 2, 3, 4, 5};
+            static float all[BANDS][12];
+            if (kind == 3) {
+                memcpy(all[i % BANDS], band, sizeof(all[0]));
+                for (int j = 0; j < 6; ++j) order[j] += i % BANDS * 6;
+            }
+            memcpy(more, band, 48);
+            glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, kind == 4 ? more : kind == 3 ? all[0] : band);
+            if (kind == 4) glDrawArrays(GL_TRIANGLES, 0, 6 << (10 + i));
+            else if (kind & 1) glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_SHORT, order);
+            else glDrawArrays(GL_TRIANGLES, 0, kind == 2 && i % 3 ? 12 : 6);
+            memset(band, 0, sizeof(band));
+            memset(order, 0, sizeof(order));
+        }
+        free(more);
+        unsigned char seen[BANDS * 4];
+        glReadPixels(0, 0, BANDS, 1, GL_RGBA, GL_UNSIGNED_BYTE, seen);
+        NO_ERROR();
+        for (int i = 0; i < BANDS; ++i)
+            if (seen[i * 4] != turns) { fprintf(stderr, "client draws, kind %d: band %d has %d of %d\n", kind, i, seen[i * 4], turns); exit(1); }
+        glDisable(GL_BLEND);
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glDeleteFramebuffers(1, &sum);
+        glDeleteTextures(2, (GLuint[]){picture, white});
+        glBindTexture(GL_TEXTURE_2D, texture);
+        glViewport(0, 0, window->width, window->height);
+    }
     unsigned char padded_rows[2 * 8];
     memset(padded_rows, 0xab, sizeof(padded_rows));
     glClearColor(1, 0, 0, 1);
