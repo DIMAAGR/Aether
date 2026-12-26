@@ -3,12 +3,17 @@
 use super::{BLACK, Item, Source};
 use crate::platforms::{
     iosurface_hub::{IosurfaceHub, Slot},
-    metal::{Gpu, Load, Rect, Source as Paint, Texture},
+    metal::{Gpu, Load, Prepared, Rect, Source as Paint, Texture},
+};
+use crate::subsystems::zephyr::{
+    compositor::{Compositor, Path},
+    current_pressure,
 };
 use std::{
     io,
     sync::{Arc, Weak},
-    time::Duration,
+    thread::{self, JoinHandle},
+    time::{Duration, Instant},
 };
 
 /// All that the mixer may keep in textures. They are the surfaces of the apps
@@ -18,7 +23,116 @@ const BUDGET: u64 = 512 << 20;
 /// this ends.
 const LIMIT: Duration = Duration::from_secs(5);
 
-pub(super) struct Mixer {
+/// The GPU side of the layers of one session. Nothing of it exists before the
+/// policy asks, and a frame never waits for it to open.
+pub(super) struct Mixing {
+    hub: Arc<IosurfaceHub>,
+    policy: Compositor,
+    opening: Option<JoinHandle<io::Result<(Prepared, Duration)>>>,
+    prepared: Option<Prepared>,
+    mixer: Option<Mixer>,
+    /// The last canvases of a mixer that had to go at once. The window may not
+    /// have taken the frame that names them yet.
+    leaving: Vec<Arc<Slot>>,
+}
+
+impl Mixing {
+    pub(super) fn new(hub: Arc<IosurfaceHub>) -> Self {
+        Self {
+            hub,
+            policy: Compositor::default(),
+            opening: None,
+            prepared: None,
+            mixer: None,
+            leaving: Vec::new(),
+        }
+    }
+
+    /// The items as one picture, or nothing if the CPU has to mix this frame.
+    pub(super) fn mix(
+        &mut self,
+        items: &[Item<'_>],
+        size: [i32; 2],
+    ) -> io::Result<Option<Arc<Slot>>> {
+        if self.opening.as_ref().is_some_and(JoinHandle::is_finished)
+            && let Some(opening) = self.opening.take()
+        {
+            let (prepared, took) =
+                (opening.join()).map_err(|_| io::Error::other("opening panicked"))??;
+            self.prepared = Some(prepared);
+            self.policy.opened(took)?;
+        }
+        let start = Instant::now();
+        match self.policy.choose(start, current_pressure())? {
+            Path::Memory => {
+                self.suspend();
+                Ok(None)
+            }
+            Path::Open => {
+                let open = thread::Builder::new().name("zephyr-open".into());
+                self.opening = Some(open.spawn(|| {
+                    let start = Instant::now();
+                    Ok((Gpu::prepare()?, start.elapsed()))
+                })?);
+                Ok(None)
+            }
+            Path::Gpu => {
+                let mixer = match &mut self.mixer {
+                    Some(mixer) => mixer,
+                    None => {
+                        let prepared = self.prepared.clone().ok_or(io::ErrorKind::NotConnected)?;
+                        let gpu = prepared.gpu(BUDGET)?;
+                        self.mixer.insert(Mixer::new(Arc::clone(&self.hub), gpu))
+                    }
+                };
+                let slot = mixer.mix(items, size)?;
+                self.policy.mixed_on_gpu(start.elapsed());
+                Ok(Some(slot))
+            }
+        }
+    }
+
+    /// Open from the first frame on.
+    #[cfg(test)]
+    fn opened(hub: Arc<IosurfaceHub>) -> Self {
+        let mut this = Self::new(hub);
+        this.policy.mixed_in_memory(Duration::from_secs(1));
+        let normal = crate::core::contracts::graphics::MemoryPressure::Normal;
+        assert_eq!(
+            this.policy.choose(Instant::now(), normal).unwrap(),
+            Path::Open
+        );
+        this.prepared = Some(Gpu::prepare().unwrap());
+        this.policy.opened(Duration::ZERO).unwrap();
+        this
+    }
+
+    fn suspend(&mut self) {
+        if let Some(mixer) = self.mixer.take() {
+            self.leaving = mixer.canvases.into_iter().map(|(_, slot)| slot).collect();
+        }
+    }
+
+    pub(super) fn mixed_in_memory(&mut self, took: Duration) {
+        self.policy.mixed_in_memory(took);
+    }
+
+    pub(super) fn rest_at(&self) -> Option<Instant> {
+        self.policy.rest_at()
+    }
+
+    /// Lets the queue, the frames and the canvases go after a while without a
+    /// frame. The window has its own hold on the one that it shows.
+    pub(super) fn rest(&mut self, now: Instant) -> io::Result<()> {
+        if self.policy.rest(now)? {
+            self.mixer = None;
+            self.leaving.clear();
+        }
+        Ok(())
+    }
+}
+
+struct Mixer {
     hub: Arc<IosurfaceHub>,
     gpu: Gpu,
     /// One is on screen while the next is drawn.
@@ -36,13 +150,13 @@ pub(super) fn on_gpu(items: &[Item<'_>]) -> bool {
 }
 
 impl Mixer {
-    pub(super) fn new(hub: Arc<IosurfaceHub>) -> io::Result<Self> {
-        Ok(Self {
+    fn new(hub: Arc<IosurfaceHub>, gpu: Gpu) -> Self {
+        Self {
             hub,
-            gpu: Gpu::open(BUDGET)?,
+            gpu,
             canvases: Vec::new(),
             known: Vec::new(),
-        })
+        }
     }
 
     fn texture(&mut self, slot: &Arc<Slot>) -> io::Result<Texture> {
@@ -57,7 +171,7 @@ impl Mixer {
 
     /// Draws `items` over black. The picture is complete when this returns,
     /// since the window is another process and reads it at once.
-    pub(super) fn mix(&mut self, items: &[Item<'_>], [w, h]: [i32; 2]) -> io::Result<Arc<Slot>> {
+    fn mix(&mut self, items: &[Item<'_>], [w, h]: [i32; 2]) -> io::Result<Arc<Slot>> {
         self.known.retain(|(slot, _)| slot.strong_count() > 0);
         let size = [w, h].map(|side| side as usize);
         self.canvases.retain(|(canvas, _)| canvas.size() == size);

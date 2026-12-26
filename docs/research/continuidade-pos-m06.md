@@ -1,5 +1,14 @@
 # Continuidade do Aether · M07 a M16
 
+26/12/2026 · Zephyr / [AET-213](../../tasks/213-zephyr-compositor.md) e [AET-214](../../tasks/214-zephyr-frame-scheduler.md) · **`0.23.38+196`. Mistura na GPU sob demanda, ainda desligada, e janela que aprende o repouso.** [Mistura](../../tasks/evidencias/213/README.md#custo-da-mistura-na-gpu) · [Toque](../../tasks/evidencias/214/README.md#do-fim-do-desenho-à-tela-02338196).
+
+- **Achado.** Cerca de 47 MB são reserva do driver por processo. Misturar no Core cria um processo a mais com GPU.
+- **Decidido por medida.** A mistura segue desligada: 11,5 pontos a menos de processador por 52 MB a mais.
+- **Próximo passo.** Misturar e apresentar no processo da janela ([AET-211](../../tasks/211-zephyr-apresentador-rust.md)), e medir com 1, 2, 4 e 8 apps reais. Processo gráfico único fica como estudo, com ADR própria ([AET-221](../../tasks/221-zephyr-nucleo-metal.md#topologia-dos-processos-gráficos)).
+- **Em aberto.** Toque após 2 s de repouso, ainda perto de 90 ms.
+- **Armadilha.** Os roteiros do Flutter precisam esperar uns 41 s pelo fim das cenas antes de medir a tela parada.
+- **Armadilha.** `pgrep -f` dentro de um script pode achar o próprio comando. Isso pausou uma série como se houvesse jogo aberto. Usar `[s]teamapps`.
+
 26/12/2026 · Zephyr / [AET-213](../../tasks/213-zephyr-compositor.md) · **`0.23.37+195`. Camadas misturadas na GPU, com a feature `zephyr-core`, desligada por padrão.** [Evidências](../../tasks/evidencias/213/README.md#camadas-misturadas-na-gpu-02337195-feature-zephyr-core).
 
 - **Troca medida.** Processador do Core de 14,4% para 5,5%. Memória de 14 para 63 MB. Mesmos quadros por segundo.

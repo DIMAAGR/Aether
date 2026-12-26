@@ -175,3 +175,132 @@ Nos 24 finais o aviso do Android apareceu em 8, então a condição aconteceu e 
 - Menu ou diálogo de um app real sobre a camada. O painel do laboratório está na mesma janela, não em outra.
 - Janela grande, pressão `Warning`, erro da GPU no meio de um quadro.
 - Suíte completa, M00 e aparelho físico.
+
+## Custo da mistura na GPU
+
+Medido em 26/12/2026 em um M3 com 8 GB, macOS 27, sem abrir janela. Instrumento: [`metal_cost.m`](../../../tests/differential/host/metal_cost.m). Séries de `run-20261226-164608.xXWQ9aIz` a `-164619.egVShVop`, e as variações em `run-20261226-181751.vHHO0Dhm` (3 rodadas). Os números valem para este Mac.
+
+### De onde vêm os 49 MB
+
+Footprint que cada passo acrescenta, com imagens de 600×1334. A coluna "gráfica" já está dentro do footprint, então não se soma.
+
+| Alocação | Footprint | Parte gráfica | Dono | Quando volta |
+| --- | ---: | ---: | --- | --- |
+| **Primeiro quadro enviado** | 51,7 MB | 46,8 MB | Driver, uma vez por processo | Sozinha, após 2 s sem desenhar |
+| Segundo e terceiro quadros | 7,5 e 2,4 MB | 2,8 e 2,3 MB | Driver, por quadro simultâneo | Igual |
+| Biblioteca e pipelines | 9,4 MB | 0 | Processo | No fim do processo. Soltar os objetos devolve até 1 MB |
+| Dispositivo e fila | 2,6 MB | 0,1 MB | Processo | No fim do processo |
+| Duas imagens de resultado | 6,4 MB | 0 | Misturador | Ao soltar |
+| Alocadores, tabelas, registros e evento | 0,2 MB | 0 | Misturador | Ao soltar |
+
+As imagens de resultado só contam quando são desenhadas, por isso parte delas aparece na linha dos quadros. Na sessão do Aether, o Core mostrou 42 MB gráficos sem mapa no processo, 6,4 MB de IOSurface e 3,4 MB do acelerador, o que bate com a tabela.
+
+A memória virtual cresce cerca de 324 MB, quase toda na abertura do dispositivo e da biblioteca. Ela não ocupa RAM e não deve ser lida como consumo.
+
+**O que muda a reserva**
+
+| Variação | Parte gráfica do primeiro quadro |
+| --- | ---: |
+| Imagem de 256×256 | 46,7 MB |
+| Imagem de 4096×4096 | 48,8 MB |
+| Metal clássico em vez do Metal 4 | 46,7 MB |
+| Computação em vez de desenho, como a janela faz | 35,5 MB |
+| Só codificar, sem enviar | 0,8 MB |
+| Quadro vazio | 0 |
+| Segunda fila no mesmo processo | 0 a 0,8 MB |
+
+- **Repete por processo.** Não repete por fila, janela, superfície ou app dentro do mesmo processo.
+- **Não é nossa.** Nenhum objeto do Aether a segura, e soltar todos devolve de 7 a 23 MB na hora. O resto sai com o repouso. O funcionamento interno do driver não foi investigado.
+- **Animação contínua a mantém.** Enquanto há quadros, ela fica.
+
+### Processos gráficos com 1, 2, 4 e 8 apps
+
+Simulação fora do Aether, com cada processo desenhando a cada 16 ms. Footprint somado de todos os processos, mediana de 3 rodadas ([`metal_topology.py`](../../../tests/differential/host/metal_topology.py), `run-20261226-165916.26wC10Qo`).
+
+| Apps | A. Provedor, Core e janela | B. Provedor e janela que mistura | D. Um processo para todos |
+| ---: | ---: | ---: | ---: |
+| 1 | 218 MB | 148 MB | 73 MB |
+| 2 | 426 MB | 289 MB | 95 MB |
+| 4 | 847 MB | 568 MB | 138 MB |
+| 8 | 1.686 MB | 1.124 MB | 225 MB |
+
+- A memória presa do sistema confirma a repetição: com 8 apps, cerca de 1.516, 1.090 e 175 MB.
+- A variante A com 8 apps levou o Mac à pressão `Critical` na primeira rodada. A rodada parou ali, por isso B e D com 8 apps têm duas amostras.
+- Só a parte gráfica entra na conta. Faltam ART, driver do app e AppKit. Todos usam o mesmo desenho simples, e não a ANGLE.
+- D não tem prova de isolamento. É um limite inferior de memória, e não uma recomendação.
+
+**Leitura.** Misturar no Core é o pior lugar: cria um processo a mais com GPU. A mistura deve ir para o processo da janela, junto da apresentação. O estudo segue na [AET-221](../../221-zephyr-nucleo-metal.md#topologia-dos-processos-gráficos).
+
+### De que são feitos os 104 ms
+
+Tempo por passo, mediana e máximo de 10 processos novos, em ms:
+
+| Passo | Executável novo | Repetido | Texto do shader novo |
+| --- | ---: | ---: | ---: |
+| Abrir o dispositivo | 30,4 (43,6) | 29,1 (36,3) | 24,6 (30,0) |
+| Compilar a biblioteca | 0,5 (84,7) | 0,5 (0,8) | 72,0 (75,6) |
+| Pipelines | 2,3 (3,5) | 2,1 (2,5) | 2,3 (2,9) |
+| Fila | 0,4 (0,5) | 0,4 (0,5) | 0,4 (0,5) |
+| Primeiro quadro | 4,3 (8,8) | 3,8 (6,5) | 4,3 (7,2) |
+| **Total de um processo** | **40,2 (138,6)** | **37,0 (44,5)** | **106,4 (109,9)** |
+
+Script [`metal_first_frame.py`](../../../tests/differential/host/metal_first_frame.py), `run-20261226-181806.1r9PnPbo`. Uma série anterior de 6 processos, com o Mac mais ocupado, deu totais de 51, 42 e 116 ms, e um processo isolado levou 329 ms só na biblioteca.
+
+O dispositivo e o shader fazem quase todo o tempo. Os 104 ms de antes combinam com um shader ainda fora do cache do macOS. Isso é uma dedução pelos tempos: a sessão antiga não registrou cada passo.
+
+### Abertura sob demanda, repouso e volta, `0.23.38+196`
+
+O misturador agora segue os estados do QGK. A regra fica em `src/subsystems/zephyr/compositor.rs`.
+
+| Momento | O que acontece |
+| --- | --- |
+| Surge a segunda camada | A CPU mistura. Nada da GPU existe ainda |
+| A CPU já gastou o que custa abrir | Outra thread abre o dispositivo e os pipelines. Nenhum quadro espera, e a CPU continua |
+| Pronto | O próximo quadro usa a GPU |
+| Sem quadros por 2,5 s, ou 1,5 s com pressão `Warning` | Fila e imagens são soltas. Dispositivo e pipelines ficam |
+| Pressão `Critical` | A CPU assume no próximo quadro. Se não vier nenhum, vale o repouso |
+| A GPU está mais lenta que a CPU | A CPU assume. Cada nova tentativa exige o dobro |
+
+A abertura do app não muda, porque nada é preparado antes da necessidade. Um diálogo que aparece e fica parado não chega a abrir a GPU.
+
+**Nada disso é constante do M3.** O custo de abrir, o de voltar e o tempo por quadro de cada caminho são medidos na sessão. Os valores iniciais, 45 e 10 ms, só valem até a primeira medida. O tempo de repouso vem da política que o QGK já tinha.
+
+**Memória no Aether.** Core em `Warning`, uma sessão (`run-20261226-180446.2tr0YjXF`): 14 MB antes da mistura, 69 MB durante a animação e 16 MB depois que ela parou, com o app ainda aberto. 20 quadros saíram pela CPU durante a abertura.
+
+**Sessão inteira.** Cena `glesunder.rects.100`, 600×1334, 6 pares alternados, 11 rodadas em `Warning` e 1 em `Normal`, sem falha fatal (`run-20261226-175912.XDE1OAX7` a `-180412.yro5xhPe`). Soma de todos os processos do Aether, mediana e extremos ([dados](sessao-196.jsonl)):
+
+| | CPU mistura | GPU mistura |
+| --- | ---: | ---: |
+| Processador, um núcleo = 100% | 52,0% (30,4 a 55,9) | 40,5% (29,0 a 50,2) |
+| Memória | 275 MB (271 a 281) | 327 MB (325 a 333) |
+| Uso da GPU do Mac inteiro | 12% (12 a 15) | 17% (15 a 23) |
+| Chegada até a tela, p50 | 14,1 ms (13,7 a 44,8) | 15,3 ms (14,7 a 46,7) |
+| Intervalo entre quadros, p50 | 16,7 ms | 16,7 ms |
+
+Por processo, o Core cai de 13,1% para 5,0% de processador e sobe de 14 para 69 MB. Janela, provedor e app ficam iguais. O Mac estava em uso, e nas duas variantes a tela caiu para 20 quadros por segundo na última rodada.
+
+**Decisão: segue desligada.** O processador cai, mas 52 MB a mais em cada app com animação sobreposta não compensam em um Mac de 8 GB. A própria medição mostra a saída: misturar no processo da janela, que já paga a reserva.
+
+### Política adaptativa
+
+| Sinal | Uso | Situação |
+| --- | --- | --- |
+| Tempo real da mistura na CPU e na GPU | Escolhe o caminho | Implementado |
+| Custo de abrir e de voltar neste Mac | Decide quando vale abrir | Implementado |
+| Pressão de memória | Encurta o repouso, ou proíbe a GPU | Implementado |
+| Falha da GPU | Volta à CPU até o fim da sessão, com aviso no log | Já existia |
+| Imagem só na memória | Fica na CPU, sem cópia para a GPU | Já existia |
+| Número e tamanho das camadas | Entra pelo tempo medido, e não por um limite | Implementado |
+| Uso da GPU por outros apps | Não há medida confiável por processo sem privilégio | Aberto |
+
+### Conferido
+
+- Testes da regra: abre só depois de gastar o equivalente, poucos quadros de vez em quando não abrem, repouso, volta, pressão `Warning` e `Critical`, e GPU mais lenta.
+- Teste de imagem: uma camada parada passa de CPU para GPU, para repouso e de volta, sempre com os mesmos pixels. Antes ela ficaria presa na CPU, porque a mistura descartava a versão da GPU.
+- Uma imagem que a janela ainda pode estar por receber não é solta na suspensão imediata.
+- 345 testes com `zephyr-core` (`run-20261226-181810.phrU9uBT`) e 234 na build padrão (`-181938.nuaLVpKv`), nos filtros de display, Zephyr e Metal. 8 de 8 defeitos postos de propósito foram reprovados (`-182030.5zuipxPK`).
+
+### Não verificado
+
+- Erro da GPU no meio de um quadro e pressão `Critical` em uma sessão real. A regra tem teste, a sessão não.
+- Suíte completa, M00, janela grande e outro modelo de Mac.

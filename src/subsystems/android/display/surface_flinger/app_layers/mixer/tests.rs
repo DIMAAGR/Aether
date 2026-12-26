@@ -32,6 +32,7 @@ fn image(slot: Option<Arc<Slot>>, size: [i32; 2], format: i32, number: i64) -> s
         buffer: number as u64,
         number,
         slot,
+        memory: None,
     }
 }
 fn show(layers: &mut AppLayers, node: i32, image: &super::super::Image, opaque: bool) {
@@ -143,7 +144,7 @@ fn the_gpu_mixes_the_same_picture_as_the_memory_path() {
         let layer = image(Some(painted(SIZE, false, noise(1, None))), SIZE, 1, 1);
         let [gpu, memory] = [hub(), None].map(|hub| {
             let mut layers = AppLayers::default();
-            layers.mix_with(hub);
+            layers.mixing = hub.map(Mixing::opened);
             show(&mut layers, 5, &layer, opaque);
             let color = AppLayer {
                 buffered: false,
@@ -170,7 +171,7 @@ fn the_gpu_mixes_the_same_picture_as_the_memory_path() {
 #[test]
 fn the_canvas_on_the_screen_is_never_the_one_drawn_on() {
     let mut layers = AppLayers::default();
-    layers.mix_with(hub());
+    layers.mixing = hub().map(Mixing::opened);
     let window = image(Some(painted(SIZE, false, |_, _| [0; 4])), SIZE, 1, 1);
     let tree = [
         Drawn {
@@ -197,13 +198,24 @@ fn the_canvas_on_the_screen_is_never_the_one_drawn_on() {
     }
     assert!(Arc::ptr_eq(&shown[0], &shown[2]) && Arc::ptr_eq(&shown[1], &shown[3]));
     // The producer is gone, and so is what was kept of its older pictures.
-    assert!(layers.mixer.as_ref().unwrap().known.len() <= 3);
+    assert!(
+        layers
+            .mixing
+            .as_ref()
+            .unwrap()
+            .mixer
+            .as_ref()
+            .unwrap()
+            .known
+            .len()
+            <= 3
+    );
 }
 
 #[test]
 fn a_picture_in_memory_or_a_failure_of_the_gpu_leaves_the_memory_path() {
     let mut layers = AppLayers::default();
-    layers.mix_with(hub());
+    layers.mixing = hub().map(Mixing::opened);
     let tree = [
         Drawn {
             alpha: 0.5,
@@ -214,7 +226,7 @@ fn a_picture_in_memory_or_a_failure_of_the_gpu_leaves_the_memory_path() {
     let window = image(Some(painted(SIZE, false, |_, _| [0; 4])), SIZE, 1, 1);
     show(&mut layers, 5, &image(None, SIZE, 1, 1), true);
     let next = layers.compose(id(2), &tree, &window).unwrap();
-    assert!(next.slot.is_none() && layers.mixer.is_none() && layers.hub.is_some());
+    assert!(next.slot.is_none() && layers.mixing.as_ref().unwrap().mixer.is_none());
 
     // A canvas this wide cannot be made, so the session goes on in memory.
     let wide = [4100, 2];
@@ -227,8 +239,71 @@ fn a_picture_in_memory_or_a_failure_of_the_gpu_leaves_the_memory_path() {
         true,
     );
     let next = layers.compose(id(2), &tree, &window).unwrap();
-    assert!(next.slot.is_none() && layers.hub.is_none());
+    assert!(next.slot.is_none() && layers.mixing.is_none());
     assert_eq!(read(&next)[0], [100, 0, 0, 255]);
+}
+
+/// A layer that does not move, under a window that comes back every frame.
+#[test]
+fn the_picture_stays_the_same_while_the_gpu_opens_rests_and_returns() {
+    let mut layers = AppLayers::default();
+    layers.mix_with(hub());
+    let half = Drawn {
+        alpha: 0.5,
+        ..drawn(5)
+    };
+    let tree = [half, drawn(2)];
+    let still = image(Some(painted(SIZE, true, noise(1, Some(255)))), SIZE, 1, 1);
+    show(&mut layers, 5, &still, true);
+    let window = image(Some(painted(SIZE, false, |_, _| [0; 4])), SIZE, 1, 1);
+    let first = layers.compose(id(2), &tree, &window).unwrap();
+    assert!(first.slot.is_none(), "one frame does not open the GPU");
+    let expected = read(&first);
+    let same = |next: &super::super::Image| {
+        (read(next).iter().zip(&expected)).all(|(a, b)| (0..3).all(|c| a[c].abs_diff(b[c]) <= 2))
+    };
+    fn mixing(layers: &mut AppLayers) -> &mut Mixing {
+        layers.mixing.as_mut().unwrap()
+    }
+    // Frames go on in memory until it is open, and none is lost.
+    let until_gpu = |layers: &mut AppLayers| {
+        mixing(layers).mixed_in_memory(Duration::from_secs(1));
+        let end = Instant::now() + Duration::from_secs(20);
+        let mut in_memory = 0;
+        loop {
+            let next = layers.compose(id(2), &tree, &window).unwrap();
+            assert!(same(&next));
+            if let Some(slot) = next.slot {
+                return (in_memory, slot);
+            }
+            in_memory += 1;
+            assert!(Instant::now() < end, "it never opened");
+        }
+    };
+    let (in_memory, canvas) = until_gpu(&mut layers);
+    assert!(in_memory > 0 && mixing(&mut layers).mixer.is_some());
+    let canvas = {
+        let shown = canvas;
+        Arc::downgrade(&shown)
+    };
+
+    // Without a frame for a while its memory goes, and the pipelines stay.
+    let rest = layers.rest_at().unwrap();
+    mixing(&mut layers)
+        .rest(rest - Duration::from_millis(1))
+        .unwrap();
+    assert!(mixing(&mut layers).mixer.is_some());
+    mixing(&mut layers).rest(rest).unwrap();
+    assert!(mixing(&mut layers).mixer.is_none() && canvas.upgrade().is_none());
+    assert!(mixing(&mut layers).prepared.is_some() && layers.rest_at().is_none());
+    assert_eq!(until_gpu(&mut layers).0, 0, "nothing has to open again");
+
+    // One that goes at once keeps what the window may still be told to show.
+    let next = layers.compose(id(2), &tree, &window).unwrap().slot.unwrap();
+    let canvas = Arc::downgrade(&next);
+    drop(next);
+    mixing(&mut layers).suspend();
+    assert!(mixing(&mut layers).mixer.is_none() && canvas.upgrade().is_some());
 }
 
 /// The window and one half clear layer, as a dialog over a Flutter app.
@@ -257,7 +332,7 @@ fn mix_bench() {
     for round in 0..6 {
         let gpu = round % 2 == 1;
         let mut layers = AppLayers::default();
-        layers.mix_with(gpu.then(hub).flatten());
+        layers.mixing = gpu.then(hub).flatten().map(Mixing::opened);
         let color = AppLayer {
             buffered: false,
             filled: true,

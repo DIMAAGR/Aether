@@ -35,6 +35,8 @@ pub(super) struct Image {
     pub(super) number: i64,
     /// The picture, when the file only names it.
     pub(super) slot: Option<Arc<super::SharedSlot>>,
+    /// A copy of that picture, once something had to read it.
+    pub(super) memory: Option<Arc<File>>,
 }
 
 impl Image {
@@ -47,22 +49,23 @@ impl Image {
             buffer: frame.buffer,
             number: frame.number,
             slot: frame.slot.clone(),
+            memory: None,
         }
     }
 
     /// The same image with its pixels in memory, as composition reads them.
     pub(super) fn readable(mut self) -> io::Result<Self> {
-        if let Some(slot) = self.slot.take() {
-            self.file = slot.pixels(self.stride)?;
-        }
+        self.file = self.rows()?;
+        (self.slot, self.memory) = (None, None);
         Ok(self)
     }
 
     /// Its pixels in memory, for a reader that does not keep them.
     fn rows(&self) -> io::Result<Arc<File>> {
-        match &self.slot {
-            Some(slot) => slot.pixels(self.stride),
-            None => Ok(Arc::clone(&self.file)),
+        match (&self.memory, &self.slot) {
+            (Some(memory), _) => Ok(Arc::clone(memory)),
+            (None, Some(slot)) => slot.pixels(self.stride),
+            (None, None) => Ok(Arc::clone(&self.file)),
         }
     }
 
@@ -145,12 +148,9 @@ pub(super) struct AppLayers {
     base: Option<Base>,
     // One canvas is on screen while the next is drawn.
     canvases: Vec<Canvas>,
-    /// Where the pictures of this session are known, if they are shared.
+    /// The GPU side, if the pictures of this session are shared.
     #[cfg(all(target_os = "macos", feature = "zephyr-core"))]
-    hub: Option<Arc<crate::platforms::iosurface_hub::IosurfaceHub>>,
-    /// Opened by the first image that needs it.
-    #[cfg(all(target_os = "macos", feature = "zephyr-core"))]
-    mixer: Option<mixer::Mixer>,
+    mixing: Option<mixer::Mixing>,
     /// What the latest latch left for the image it goes into.
     left: Answers,
     /// The same for each image on its way to the screen, oldest first.
@@ -741,24 +741,24 @@ impl AppLayers {
         &mut self,
         hub: Option<Arc<crate::platforms::iosurface_hub::IosurfaceHub>>,
     ) {
-        self.hub = hub;
+        self.mixing = hub.map(mixer::Mixing::new);
     }
 
+    /// When [`Self::rest`] has something to do, if no image comes before.
     #[cfg(all(target_os = "macos", feature = "zephyr-core"))]
-    fn mix(
-        mixer: &mut Option<mixer::Mixer>,
-        hub: Option<&Arc<crate::platforms::iosurface_hub::IosurfaceHub>>,
-        items: &[Item<'_>],
-        size: [i32; 2],
-    ) -> io::Result<Arc<super::SharedSlot>> {
-        let mixer = match mixer {
-            Some(mixer) => mixer,
-            None => {
-                let hub = hub.ok_or(io::ErrorKind::NotConnected)?;
-                mixer.insert(mixer::Mixer::new(Arc::clone(hub))?)
-            }
-        };
-        mixer.mix(items, size)
+    pub(super) fn rest_at(&self) -> Option<std::time::Instant> {
+        self.mixing.as_ref().and_then(mixer::Mixing::rest_at)
+    }
+
+    /// Gives the memory of the GPU back after a while without layers to mix.
+    #[cfg(all(target_os = "macos", feature = "zephyr-core"))]
+    pub(super) fn rest(&mut self) {
+        if let Some(Err(error)) =
+            (self.mixing.as_mut()).map(|mixing| mixing.rest(std::time::Instant::now()))
+        {
+            eprintln!("surfaceflinger: layers are mixed in memory, the GPU failed: {error}");
+            self.mixing = None;
+        }
     }
 
     /// Whether the next image will be one picture in GPU memory, which goes out
@@ -831,9 +831,13 @@ impl AppLayers {
             return Ok(image.clone());
         }
         #[cfg(all(target_os = "macos", feature = "zephyr-core"))]
-        if self.hub.is_some() && mixer::on_gpu(&items) {
-            match Self::mix(&mut self.mixer, self.hub.as_ref(), &items, size) {
-                Ok(slot) => {
+        let mut could = None;
+        #[cfg(all(target_os = "macos", feature = "zephyr-core"))]
+        if let Some(mixing) = &mut self.mixing
+            && mixer::on_gpu(&items)
+        {
+            match mixing.mix(&items, size) {
+                Ok(Some(slot)) => {
                     if let Some(base) = &mut self.base {
                         base.memory = None;
                     }
@@ -845,14 +849,16 @@ impl AppLayers {
                         buffer: 0,
                         number: 0,
                         slot: Some(slot),
+                        memory: None,
                     });
                 }
+                Ok(None) => could = Some(std::time::Instant::now()),
                 Err(error) => {
                     // Said once, since this session does not try again.
                     eprintln!(
                         "surfaceflinger: layers are mixed in memory, the GPU failed: {error}"
                     );
-                    (self.hub, self.mixer) = (None, None);
+                    self.mixing = None;
                 }
             }
         }
@@ -864,13 +870,23 @@ impl AppLayers {
             })
             .collect();
         drop(items);
+        // A picture that the GPU may still mix later stays one.
+        #[cfg(all(target_os = "macos", feature = "zephyr-core"))]
+        let keep = self.mixing.is_some();
+        #[cfg(not(all(target_os = "macos", feature = "zephyr-core")))]
+        let keep = false;
         for drawn in tree {
             if let Some((shown, _)) = (self.layers.get_mut(&drawn.id))
                 .and_then(|layer| layer.shown.as_mut())
                 .filter(|(shown, _)| seen.contains(&shown.buffer))
             {
-                shown.file = shown.rows()?;
-                shown.slot = None;
+                let rows = shown.rows()?;
+                if keep {
+                    shown.memory = Some(rows);
+                } else {
+                    shown.file = rows;
+                    shown.slot = None;
+                }
             }
         }
         // The same for the window, whose next images come from its layers.
@@ -915,6 +931,11 @@ impl AppLayers {
         }
         let file = Arc::clone(&canvas.reader);
         self.canvases.push(canvas);
+        drop(items);
+        #[cfg(all(target_os = "macos", feature = "zephyr-core"))]
+        if let (Some(from), Some(mixing)) = (could, &mut self.mixing) {
+            mixing.mixed_in_memory(from.elapsed());
+        }
         Ok(Image {
             file,
             size,
@@ -923,6 +944,7 @@ impl AppLayers {
             buffer: 0,
             number: 0,
             slot: None,
+            memory: None,
         })
     }
 }
@@ -1052,6 +1074,7 @@ mod tests {
             buffer: number as u64,
             number,
             slot: None,
+            memory: None,
         };
         (image, reader)
     }
@@ -1353,6 +1376,7 @@ mod tests {
             buffer: 1,
             number: 1,
             slot: None,
+            memory: None,
         };
         let wide = image.widened().unwrap();
         assert_eq!((wide.format, wide.stride, wide.size), (2, 8, size));

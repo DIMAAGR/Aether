@@ -126,6 +126,20 @@ struct Slot {
     held: Vec<Texture>,
 }
 
+/// The device and the pipelines, which are most of the time that opening takes
+/// and little of the memory. They may be made on another thread and outlive a
+/// [`Gpu`], which opens from them at once.
+#[derive(Clone)]
+pub struct Prepared {
+    device: Object<dyn MTLDevice>,
+    pipelines: [Object<dyn MTLRenderPipelineState>; 2],
+    capabilities: Capabilities,
+}
+const _: () = {
+    const fn movable<T: Send>() {}
+    movable::<Prepared>();
+};
+
 pub struct Gpu {
     device: Object<dyn MTLDevice>,
     queue: Object<dyn MTL4CommandQueue>,
@@ -146,20 +160,58 @@ fn missing(what: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::Unsupported, what)
 }
 
+impl Prepared {
+    /// A queue and frames of its own, with at most `limit` bytes of textures.
+    ///
+    /// # Errors
+    /// If Metal refuses one of them.
+    pub fn gpu(self, limit: u64) -> io::Result<Gpu> {
+        autoreleasepool(|_| Gpu::build(self, limit))
+    }
+}
+
 impl Gpu {
     /// The default device, for textures of at most `limit` bytes together.
     ///
     /// # Errors
     /// `Unsupported` if this Mac has no Metal 4.
     pub fn open(limit: u64) -> io::Result<Self> {
-        autoreleasepool(|_| Self::build(limit))
+        Self::prepare()?.gpu(limit)
     }
 
-    fn build(limit: u64) -> io::Result<Self> {
-        let device = MTLCreateSystemDefaultDevice().ok_or_else(|| missing("no Metal device"))?;
-        if !device.supportsFamily(MTLGPUFamily::Metal4) {
-            return Err(missing("this device has no Metal 4"));
-        }
+    /// The slow part of [`Self::open`], for any thread.
+    ///
+    /// # Errors
+    /// As [`Self::open`].
+    pub fn prepare() -> io::Result<Prepared> {
+        autoreleasepool(|_| {
+            let device =
+                MTLCreateSystemDefaultDevice().ok_or_else(|| missing("no Metal device"))?;
+            if !device.supportsFamily(MTLGPUFamily::Metal4) {
+                return Err(missing("this device has no Metal 4"));
+            }
+            Ok(Prepared {
+                pipelines: Self::pipelines(&device)?,
+                capabilities: Capabilities {
+                    // Metal feature set tables: Apple3 and later, Apple10 and later.
+                    max_side: if device.supportsFamily(MTLGPUFamily::Apple10) {
+                        32768
+                    } else {
+                        16384
+                    },
+                    unified_memory: device.hasUnifiedMemory(),
+                },
+                device,
+            })
+        })
+    }
+
+    fn build(prepared: Prepared, limit: u64) -> io::Result<Self> {
+        let Prepared {
+            device,
+            pipelines,
+            capabilities,
+        } = prepared;
         let queue = (device.newMTL4CommandQueue()).ok_or_else(|| missing("no command queue"))?;
         let residency = device
             .newResidencySetWithDescriptor_error(&MTLResidencySetDescriptor::new())
@@ -173,7 +225,7 @@ impl Gpu {
         residency.commit();
         queue.addResidencySet(&residency);
         Ok(Self {
-            pipelines: Self::pipelines(&device)?,
+            pipelines,
             done: (device.newSharedEvent()).ok_or_else(|| missing("no shared event"))?,
             slots: slots.try_into().map_err(|_| missing("frames"))?,
             submitted: 0,
@@ -181,15 +233,7 @@ impl Gpu {
                 limit,
                 used: Cell::new(0),
             }),
-            capabilities: Capabilities {
-                // Metal feature set tables: Apple3 and later, Apple10 and later.
-                max_side: if device.supportsFamily(MTLGPUFamily::Apple10) {
-                    32768
-                } else {
-                    16384
-                },
-                unified_memory: device.hasUnifiedMemory(),
-            },
+            capabilities,
             device,
             queue,
             residency,

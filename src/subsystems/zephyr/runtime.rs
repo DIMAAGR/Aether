@@ -6,6 +6,7 @@ use crate::core::contracts::graphics::{
     LifecycleState, MemoryPressure, PresenterBackend, PressureAction, ResourceBudget,
     RetentionPolicy, TransitionError,
 };
+use crate::platforms::memory_pressure::PressureLevel;
 
 /// Verified Z00 defaults matching `graphics_allocator.rs` (512 MiB / 64 MiB / 512)
 /// and `angle_display.c` (`CACHE_TOTAL = 32 MiB`).
@@ -26,6 +27,22 @@ pub const DEFAULT_RETENTION: RetentionPolicy = RetentionPolicy {
     shrink_streak: 8,
     mapped_threshold_bytes: 64 << 10,
 };
+
+/// Maps the host macOS pressure level into the platform-neutral contract.
+#[must_use]
+pub const fn map_pressure(level: PressureLevel) -> MemoryPressure {
+    match level {
+        PressureLevel::Normal => MemoryPressure::Normal,
+        PressureLevel::Warning => MemoryPressure::Warning,
+        PressureLevel::Critical => MemoryPressure::Critical,
+    }
+}
+
+/// Reads current host memory pressure, defaulting to `Normal` if unavailable.
+#[must_use]
+pub fn current_pressure() -> MemoryPressure {
+    PressureLevel::current().map_or(MemoryPressure::Normal, map_pressure)
+}
 
 /// Encodes `RetentionPolicy` once at worker spawn (zero per-frame IPC).
 #[must_use]

@@ -11,6 +11,7 @@ Implementar o apresentador nativo do Zephyr em Rust (`src/platforms/macos/`), so
 
 - [ ] Usar o [núcleo Metal](221-zephyr-nucleo-metal.md) e o [compositor](213-zephyr-compositor.md). A janela não tem código gráfico próprio.
 - [ ] Testar a imagem direto na camada (`CALayer.contents` com IOSurface) contra o passe de render. Só vale se houver recibo de quadro mostrado.
+- [ ] Misturar e apresentar no mesmo processo, com um só dispositivo, fila e conjunto de pipelines ([topologia](221-zephyr-nucleo-metal.md#topologia-dos-processos-gráficos)). A mistura desenha direto no drawable, sem imagem intermediária.
 - [ ] Tirar da thread principal as esperas por drawable e por imagem nova.
 - [ ] Redimensionar mantendo a última imagem válida, sem distorção nem quadro vazio.
 - [ ] Avaliar e escolher crates nativas (`objc2`, `objc2-app-kit`, `objc2-foundation`, `objc2-metal`, `objc2-quartz-core`, `objc2-io-surface`) e impacto em binário/build/memória.

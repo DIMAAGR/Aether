@@ -499,7 +499,15 @@ impl Service for SurfaceFlinger<'_> {
                 }
             }
         }
-        if preview.is_none() && input.iter().all(Option::is_none) && deadline.is_none() {
+        let quiet = preview.is_none() && input.iter().all(Option::is_none) && deadline.is_none();
+        #[cfg(all(target_os = "macos", feature = "zephyr-core"))]
+        if let Some(rest) = self.app_layers.rest_at() {
+            if quiet {
+                return Ok(Some(HostEvent::DisconnectUntil(fd.as_fd(), rest)));
+            }
+            deadline = deadline.into_iter().chain([rest]).min();
+        }
+        if quiet {
             return Ok(Some(HostEvent::Disconnect(fd.as_fd())));
         }
         Ok(Some(HostEvent::Display {
@@ -574,6 +582,8 @@ impl Service for SurfaceFlinger<'_> {
         // resize arriving with WINDOW_INFOS_CHANGED must bind to the new
         // update and await its acknowledgement. Never carry an input from
         // the previous scene over to its replacement.
+        #[cfg(all(target_os = "macos", feature = "zephyr-core"))]
+        self.app_layers.rest();
         if let Some(display) = snapshot {
             self.present_visible();
             if let Some(WindowSlot::Ready(manager)) = &mut self.managed

@@ -20,6 +20,8 @@ Aplicar os princípios reais do QGK ao subsistema gráfico com ciclo de vida ind
 - [x] Instrumentação `--stats` (incluindo `flip_ns`/`flip_us`), `AETHER_TRACE_DAMAGE=1` em `scene_wire/drawing.rs` e marcas individuais de startup do `SurfaceFlinger` (`surfaceflinger: startup_first_frame total_us=... wait_app_us=... sf_own_us=... wait_presenter_us=...`) em `surface_flinger.rs` / `presentation.rs`.
 - [x] `DEFAULT_RETENTION.idle_warning_ms` elevado de `500 ms` para `1500 ms` para eliminar colisão de cadência com o timer legítimo `Editor.Blink` (`500 ms`) do Android.
 - [ ] Ativação sob demanda independente dos demais subsistemas (compositor dinâmico, decodificação de vídeo, diagnóstico, Vulkan, biblioteca de pipelines, texturas/apresentação) — progride incrementalmente em `Z03–Z09`.
+- [x] Componente `Compositor` sob demanda, com repouso, suspensão por pressão e volta ([AET-213](213-zephyr-compositor.md)). Atrás da feature `zephyr-core`.
+- [ ] Limites medidos no aparelho. Feito no `Compositor` e no aquecimento da janela. Faltam os demais componentes. O custo de abrir a GPU, o de voltar do repouso e o tempo até o macOS descartar quadros variam por Mac. A política guarda o que observou na sessão e decide com isso. Um valor inicial só vale até a primeira medida.
 - [ ] Expor ajustes adicionais de retenção/orçamento no `Aether Settings` (seção `Z10` / `AET-218`) quando demonstrada necessidade para o usuário final.
 
 ## Evidências e checklist de validação

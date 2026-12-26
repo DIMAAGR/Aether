@@ -24,7 +24,7 @@ O caminho rápido não compõe nada, então não depende do [núcleo Metal](221-
 - [x] Mais de um quadro a caminho com camadas de app. Cada imagem enviada guarda os próprios avisos e devoluções. [Medição](evidencias/213/README.md#vários-quadros-a-caminho-02336194).
 - [x] Repetir o [Graphics Lab](220-graphics-lab.md) nos dois motores.
 - [x] Medir o [toque até a tela](evidencias/213/README.md#toque-até-a-tela-no-flutter) em um app Flutter. Os quadros adiantados não pioram o toque durante a animação.
-- [ ] Investigar os cerca de 35 ms entre o fim do desenho do Flutter e a tela, com a tela parada.
+- [x] Investigar os cerca de 35 ms entre o fim do desenho do Flutter e a tela, com a tela parada. São da fila do macOS, com um pulso evitável em repouso curto ([AET-214](evidencias/214/README.md#do-fim-do-desenho-à-tela-02338196)).
 - [ ] Conferir na tela menu e diálogo de um app real sobre a camada.
 
 ## Checklist de implementação — Composição dinâmica
@@ -42,10 +42,27 @@ O caminho rápido não compõe nada, então não depende do [núcleo Metal](221-
 **Resultado.** [Entregue e desligada por padrão](evidencias/213/README.md#camadas-misturadas-na-gpu-02337195-feature-zephyr-core). O processador do Core cai de 14,4% para 5,5%, e a memória sobe de 14 para 63 MB.
 
 - [x] Mistura das camadas na GPU, com a mesma imagem da CPU.
-- [ ] Descobrir a origem dos 42 MB de memória gráfica e reduzi-los.
-- [ ] Preparar o núcleo antes do primeiro diálogo. Hoje o primeiro quadro custa 104 ms.
+- [x] Descobrir a origem dos 42 MB de memória gráfica: [reserva do driver por processo](evidencias/213/README.md#de-onde-vêm-os-49-mb), que volta sozinha no repouso.
+- [ ] Reduzi-los durante a animação, misturando no processo da janela.
+- [x] Nenhum quadro espera a GPU abrir. Ela abre em outra thread, e só se a mistura durar.
 - [ ] Trocar a espera pela GPU por um evento compartilhado.
 - [ ] Ligar por padrão, depois dos itens acima.
+
+**Segunda entrega: custo da mistura na GPU.** Planejada em 26/12/2026. A mistura segue desligada por padrão.
+
+- **Perguntas.** De onde vêm os 49 MB, quem é o dono de cada parte, se o custo se repete por processo, app, janela ou superfície, e quando ele volta ao sistema. De que operações são feitos os 104 ms do primeiro quadro.
+- **Instrumento.** `tests/differential/host/metal_cost.m`, com um passo por letra e as colunas de memória separadas: footprint, a parte gráfica dele, residente, virtual e o que o Metal diz ter alocado. A parte gráfica já está dentro do footprint e não é somada.
+- **Hipótese A, primeiro quadro.** Abrir o dispositivo e compilar o shader em outra thread, só quando surgir a segunda camada. Enquanto isso a CPU mistura. Nenhum quadro espera, e a abertura do app não muda.
+- **Hipótese B, memória.** A reserva do driver é do processo, e a janela já paga a dela. Misturar no processo da janela evitaria a segunda reserva, a imagem intermediária e a espera entre processos. Depende da [janela em Rust](211-zephyr-apresentador-rust.md) ou de ligar o núcleo à janela atual.
+- **QGK.** O componente `Compositor` passa por `Dormant`, `Initializing`, `Active`, `Idle` e `Suspended`. Repouso conforme `RetentionPolicy`. Com pressão `Critical` ele não abre, e solta o que tem.
+- **Donos.** Estados e regra em `src/subsystems/zephyr/`, Metal em `src/platforms/macos/metal/`, uso em `app_layers/mixer.rs`.
+- **Negativos.** Preparação que falha, sessão que fecha durante a preparação, pressão que sobe no meio, tamanho que muda durante a troca de CPU para GPU.
+- **Aceite.** Nenhum quadro atrasado pela preparação, mesma imagem nos dois caminhos, memória devolvida no repouso, e pares alternados com o consumo de todos os processos da sessão.
+- **Reversão.** Feature `zephyr-core`, desligada por padrão.
+
+**Resultado da segunda entrega (`0.23.38+196`).** [Causa, tabela e medidas](evidencias/213/README.md#custo-da-mistura-na-gpu). A hipótese A vale: a abertura saiu do caminho do quadro sem mudar a abertura do app. A hipótese B ganhou base: uma segunda fila no mesmo processo custa menos de 1 MB, e com 8 apps juntar mistura e janela economiza um terço da memória gráfica simulada. A mistura segue desligada por padrão.
+
+**Configuração.** Automático e atrás de uma feature de compilação. Nada muda no Aether Settings enquanto ela não for ligada por padrão.
 
 - [ ] Escrever a composição em Rust sobre o [núcleo Metal](221-zephyr-nucleo-metal.md), sem estender o shader da janela Swift.
 - [ ] Composição GPU de múltiplas superfícies com controle de Z-order, transparência, transformações, clipping, rotação e escala.

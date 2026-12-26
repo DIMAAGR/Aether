@@ -5,9 +5,8 @@
 use crate::core::contracts::graphics::{
     GraphicsBackend, GraphicsEngine, MemoryPressure, PresenterBackend,
 };
-use crate::platforms::memory_pressure::PressureLevel;
 use crate::subsystems::zephyr::{
-    DEFAULT_BUDGET, DEFAULT_RETENTION, GraphicsSession, retention_cli_arg,
+    DEFAULT_BUDGET, DEFAULT_RETENTION, GraphicsSession, current_pressure, retention_cli_arg,
 };
 
 /// Returns the single-source-of-truth QGK retention policy passed to host workers.
@@ -20,22 +19,6 @@ pub fn zephyr_angle_arg() -> String {
 #[must_use]
 pub fn configured_engine() -> GraphicsEngine {
     crate::core::app::display::graphics_engine().unwrap_or(GraphicsEngine::Legacy)
-}
-
-/// Maps the host macOS pressure level into the platform-neutral Zephyr contract.
-#[must_use]
-pub const fn map_pressure(level: PressureLevel) -> MemoryPressure {
-    match level {
-        PressureLevel::Normal => MemoryPressure::Normal,
-        PressureLevel::Warning => MemoryPressure::Warning,
-        PressureLevel::Critical => MemoryPressure::Critical,
-    }
-}
-
-/// Reads current host memory pressure, defaulting to `Normal` if unavailable.
-#[must_use]
-pub fn current_pressure() -> MemoryPressure {
-    PressureLevel::current().map_or(MemoryPressure::Normal, map_pressure)
 }
 
 /// Returns the active host presenter backend (single A/B seam for Z03).
@@ -72,6 +55,8 @@ pub const fn backend_for_angle_request(requested: bool) -> GraphicsBackend {
 mod tests {
     use super::*;
     use crate::core::contracts::graphics::{GraphicsComponent, LifecycleState, PressureAction};
+    use crate::platforms::memory_pressure::PressureLevel;
+    use crate::subsystems::zephyr::map_pressure;
 
     #[test]
     fn core_graphics_defaults_match_allocator_and_current_presenter() {
