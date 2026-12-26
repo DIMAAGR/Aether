@@ -1,6 +1,6 @@
 # AET-212 — Zephyr Z04: memória gráfica compartilhada e zero-copy (`IOSurface` / fences)
 
-**Estado:** Em andamento · `0.23.29+187` a `0.23.32+190` (caminho IOSurface em uso no Zephyr, Legacy segue como padrão. Faltam memória, fence assíncrona e mais apps. Prioridade 2 no [ADR 113](../docs/decisions/decisoes.md#adr-113--zephyr-subsistema-gráfico-dinâmico-em-migração-incremental)) · **Depende de:** [AET-209](209-zephyr-fundacao-core.md), [AET-210](210-zephyr-qgk-ciclo-vida.md).  
+**Estado:** Em andamento · `0.23.29+187` a `0.23.33+191` (caminho IOSurface em uso no Zephyr, Legacy segue como padrão. Faltam a fence assíncrona e mais apps. Prioridade 2 no [ADR 113](../docs/decisions/decisoes.md#adr-113--zephyr-subsistema-gráfico-dinâmico-em-migração-incremental)) · **Depende de:** [AET-209](209-zephyr-fundacao-core.md), [AET-210](210-zephyr-qgk-ciclo-vida.md).  
 **Trilha:** Zephyr (`Z04`) · **Decisão:** [ADR 113](../docs/decisions/decisoes.md#adr-113--zephyr-subsistema-gráfico-dinâmico-em-migração-incremental).
 
 ## Objetivo
@@ -25,7 +25,7 @@ Eliminar prioritariamente o caminho síncrono **`glReadPixels → _MTLCommandBuf
 1. O provedor desenha num anel de quatro IOSurfaces por janela. São os três buffers que o app tem mais o que está em desenho.
 2. Uma `EGLSync` prova que a GPU terminou antes de o nome sair. `glFinish` não prova isso nesta ANGLE, porque só espera o que ainda não foi submetido.
 3. O buffer Android leva um nome de 32 bytes: token, slot, geração e tamanho. Só o hub do Core o resolve. Nome desconhecido é recusado e nunca vira imagem.
-4. O slot volta ao anel quando o app desenfileira de novo o buffer que o nomeia. O compositor devolve esse buffer no recibo do quadro seguinte.
+4. O slot volta ao anel quando o app desenfileira de novo o buffer que o nomeia. O compositor devolve esse buffer no recibo do quadro seguinte. O slot também volta quando a janela confirma na tela um quadro posterior da mesma superfície.
 5. Sem slot livre ou com a fence vencida, aquele quadro vai por pixels. Depois de oito quadros assim, o provedor troca os slots presos por outros, com geração nova.
 6. Só a fila de uma janela recebe nomes. O teste é o uso do consumidor igual a `0x900`, o que o `BLASTBufferQueue` declara. Um `ImageReader` recebe pixels.
 7. As portas Mach vão só para a janela e para o provedor. O processo do app não recebe nenhuma.
@@ -33,7 +33,7 @@ Eliminar prioritariamente o caminho síncrono **`glReadPixels → _MTLCommandBuf
 **Limites conhecidos.**
 
 - A espera da fence é síncrona no provedor: cerca de 0,6 ms por quadro na Calculadora e 1,4 ms em Notes. A versão assíncrona precisa de `EGL_ANGLE_wait_until_work_scheduled` ou de um `MTLSharedEvent`, que esta ANGLE não expõe.
-- A memória sobe de 7 a 10 MB por sessão. São as quatro superfícies do anel. Reduzir o pbuffer foi testado e [não economiza nada](evidencias/212/README.md#onde-está-a-memória). Com o app parado, o provedor agora [retira as que não estão na tela](evidencias/212/README.md#repouso-02332190) e fica abaixo do Legacy na Calculadora. Falta o app que desenha devagar sem parar, como Notes com o cursor piscando.
+- Com o app desenhando sem parar, a memória sobe de 7 a 10 MB por sessão. São as quatro superfícies do anel. Reduzir o pbuffer foi testado e [não economiza nada](evidencias/212/README.md#onde-está-a-memória). Com o app parado, o provedor agora [retira as que não estão na tela](evidencias/212/README.md#repouso-02332190) e fica abaixo do Legacy na Calculadora. Um app que desenha devagar, como Notes com o cursor piscando, [vive com duas](evidencias/212/README.md#apps-que-desenham-devagar-02333191) e empata com o Legacy.
 - Uma janela com `SurfaceView` ou outra camada filha é composta em memória. O ganho dessa composição pertence à AET-213.
 - Um `ImageReader` do app que declare exatamente `0x900` recebe nomes. A leitura por GL funciona enquanto a superfície vive e depois devolve uma imagem limpa.
 - `glDrawBuffers(NONE)` no framebuffer padrão não passa de um slot para o outro.

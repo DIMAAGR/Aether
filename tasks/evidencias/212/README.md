@@ -97,6 +97,29 @@ Antes desta mudança, o provedor da Calculadora ficava em 42,5 MB. A diferença 
 
 **Controles.** Cinco defeitos inseridos reprovam o teste: não retirar, retirar a que está na tela, retirar a já começada, não recriar e não religar o framebuffer. O provedor passa em 20 de 20 rodadas e em `run-20261225-201141`. Nos apps, com pausas de 3 a 9 s, as quatro capturas da Calculadora e as três de Notes são idênticas às do Legacy, sem quadro recusado (`run-20261225-201625`, `201658`, `201731`, `201759`).
 
+## Apps que desenham devagar (`0.23.33+191`)
+
+Um slot só voltava ao anel quando o buffer Android que o nomeia era reutilizado. Com três buffers, um cursor piscando girava pelas quatro superfícies. Agora o provedor numera cada quadro na própria IOSurface, e a janela copia o número quando a tela confirma o quadro. O provedor então reaproveita os quadros anteriores. O app não participa e nenhum canal novo foi aberto. Sem a confirmação, vale a regra antiga.
+
+O próximo slot é escolhido quando o app começa a desenhar, sempre o primeiro livre. Os que sobram vencem pelo tempo de repouso. Esse tempo nunca fica abaixo de 1,5 s para o anel, para que pressão Critical não recrie superfícies a cada piscada.
+
+Medianas em pressão Normal, 13,5 s após abrir, ordem ABBA, seis amostras por célula ([dados](abba-191.jsonl), `run-20261225-210455` e `210824`).
+
+| | Calculadora Legacy | Calculadora Zephyr | Notes Legacy | Notes Zephyr |
+| --- | ---: | ---: | ---: | ---: |
+| Provedor (MB) | 35,7 | 32,6 | 83,6 | 83,7 |
+| Janela (MB) | 37,0 | 35,4 | 69,9 | 69,9 |
+| Sessão (MB) | 241,3 | 237,2 | 318,2 | 318,4 |
+| CPU do provedor (ms) | 36,0 | 19,5 | 381,5 | 96,0 |
+| Primeiro quadro (ms) | 1511 | 1502 | 1495 | 1514 |
+| Recibo até a tela (ms) | 19,4 | 20,0 | 23,3 | 24,9 |
+
+Notes gastava 90,2 MB no provedor antes disto. Primeiro quadro, recibo e sessão ficam dentro da dispersão. A CPU de Notes no provedor subiu de 86 para 96 ms em relação à `0.23.32+190`, medida em outra bateria.
+
+**Controles.** Oito defeitos inseridos reprovam o teste do anel, entre eles: liberar sem confirmação, aceitar confirmação de quadro antigo, liberar o que está na tela e ignorar buffers com nome antigo. O provedor passa em `run-20261225-211220`.
+
+**Imagem.** Roteiros com toques, menus, diálogo, redimensionamento e pausas nos dois motores (`run-20261225-210129` a `210414`): 7 de 7 capturas da Calculadora idênticas. Em Notes só mudam os cursores que piscam, até 100 pixels. O roteiro de Notes para no passo de crescer a janela, defeito dos dois motores que está na AET-197.
+
 ## Viewport inicial
 
 A EGL manda um contexto começar com viewport e scissor do tamanho da primeira superfície. A ANGLE Metal devolve 0×0, nos dois motores. Um app que nunca chamasse `glViewport` não desenharia nada. Corrigido no provedor em `0.23.31+189`. O teste novo reprova o provedor da `0.23.30+188` e passa em 40 de 40 rodadas (`run-20261225-200608`). `stream` passa (`200609`) e o `render-probe` continua idêntico (`200626`, `200638`).

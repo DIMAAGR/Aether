@@ -1,9 +1,9 @@
 # Continuidade do Aether · M07 a M16
 
-25/12/2026 · Zephyr `Z04` / [AET-212](../../tasks/212-zephyr-memoria-zero-copy.md) · **`0.23.32+190` sobre `83265a66`, na `marco/m07.5`.** O caminho IOSurface está em uso com Zephyr, conferido por `frames shared=N memory=0 refused=0` em `preview.stdout`. Legacy segue como padrão e o perfil pessoal não mudou.
+25/12/2026 · Zephyr `Z04` / [AET-212](../../tasks/212-zephyr-memoria-zero-copy.md) · **`0.23.33+191` sobre `83265a66`, na `marco/m07.5`.** O caminho IOSurface está em uso com Zephyr, conferido por `frames shared=N memory=0 refused=0` em `preview.stdout`. Legacy segue como padrão e o perfil pessoal não mudou.
 
 - **Fase.** Z04 em validação. [Evidências](../../tasks/evidencias/212/README.md) com contrato, imagem e medição ABBA.
-- **Próximo passo.** Reduzir o anel de apps que desenham devagar sem parar, como Notes com o cursor piscando, que ainda gasta 7 MB a mais que o Legacy. O repouso da `0.23.32+190` só atende apps parados. Encolher o pbuffer já foi testado e não economiza nada.
+- **Próximo passo.** Counter, Uptodown e Gallery no Zephyr, e a decisão sobre a fence assíncrona. A memória empata com o Legacy desde a `0.23.33+191`.
 - **Disco.** Cada sessão com `-l` roda a retenção de dez sessões ao terminar. Os logs de texto das sessões citadas que saíram em 25/12 estão em `target/session-logs/citadas-20261225.tar.gz`, só neste Mac.
 - **Depois.** Counter, Uptodown e Gallery no Zephyr. Material Files, VLC, Clock e Flutter já [conferem com o Legacy](../../tasks/evidencias/212/README.md#mais-apps-02332190) na tela inicial. Então a Z06 ([AET-214](../../tasks/214-zephyr-frame-scheduler.md)).
 - **Pendente.** Fence assíncrona, que depende da ANGLE. Aberturas frias. Pressão aplicada durante a sessão, e não só na abertura. M00 e regressão de encerramento, que dependem de aprovação.

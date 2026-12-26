@@ -59,9 +59,11 @@ static int ios_enabled;
 static PFNEGLCREATESYNCKHRPROC ios_create_sync;
 static PFNEGLCLIENTWAITSYNCKHRPROC ios_wait_sync;
 static PFNEGLDESTROYSYNCKHRPROC ios_destroy_sync;
+#define IOS_FRAME CFSTR("aether.frame")
+#define IOS_SHOWN CFSTR("aether.shown")
 static mach_port_t ios_hub_port = MACH_PORT_NULL;
-static unsigned long long ios_swaps, ios_bytes_saved, ios_wait_ns, ios_starved, ios_recycled, ios_reads, ios_made, ios_idled;
-static int ios_fresh; // a frame left since the last time everything was quiet
+static unsigned long long ios_swaps, ios_bytes_saved, ios_wait_ns, ios_starved, ios_recycled, ios_reads, ios_made, ios_idled, ios_early;
+static unsigned long long ios_fresh; // when the last frame left, until everything was quiet
 
 struct context {
     EGLContext handle;
@@ -78,9 +80,11 @@ struct surface {
     int config, width, height;
     int cleared; // its depth and stencil had their first clear
     // Frames in GPU memory shared with the window. A slot is busy from its
-    // swap until the Android buffer that names it is dequeued again.
+    // swap until the Android buffer that names it is dequeued again, or until
+    // the window says that a later frame is on the screen.
     int ios_wanted, ios_active, ios_opaque, ios_starved;
-    int ios_blank; // nothing was asked for the next picture yet
+    int ios_blank; // nothing was asked for the next picture, so any free slot can be it
+    int64_t ios_frames;
     unsigned int ios_shown, ios_slot, ios_last_gen, ios_context; // framebuffers belong to one context
     unsigned long long ios_token;
     GLuint ios_depth, ios_stencil; // undefined after a swap, so one for all
@@ -90,6 +94,9 @@ struct surface {
         GLuint texture, framebuffer;
         unsigned int gen;
         int row, busy;
+        int64_t frame;
+        unsigned int stale; // buffers that still name an earlier frame of it
+        unsigned long long used;
     } ios[IOS_SLOTS];
 };
 
@@ -901,10 +908,17 @@ static int ios_ensure_slot(struct surface *s, unsigned int slot) {
     ios_forget_slot(s, slot, 1);
     return 0;
 }
+// To make a picture again costs a few milliseconds, and the retired one stays
+// some seconds. So a blinking cursor never counts as rest, under any pressure.
+static int ios_rest_ms(void) {
+    int ms = host_idle_ms();
+    return ms > qgk_policy.idle_warning_ms ? ms : qgk_policy.idle_warning_ms;
+}
 // An app that stopped drawing needs only the picture on the screen. The others
 // come back with its next frame. A frame that was queued late still finds its
 // own: the hub keeps what is retired here for some seconds.
 static void ios_quiet(void) {
+    if (!ios_fresh || now_ns() - ios_fresh < (unsigned long long)ios_rest_ms() * 1000000) return;
     ios_fresh = 0;
     for (int i = 0; i < SURFACES; ++i) {
         struct surface *s = &surfaces[i];
@@ -918,11 +932,51 @@ static void ios_quiet(void) {
         ios_leave(s->ios_context);
     }
 }
+// The window writes on a picture which frame of it reached the screen. It shows
+// frames in order, so it is done with those before. An app that draws now and
+// then goes on with two pictures, where the buffers alone would ask for four.
+static void ios_reclaim(struct surface *s) {
+    int64_t on_screen = 0;
+    for (unsigned int k = 0; k < IOS_SLOTS; ++k) {
+        struct ios_slot *i = &s->ios[k];
+        if (!i->busy || i->frame <= on_screen) continue;
+        CFTypeRef said = IOSurfaceCopyValue(i->surface, IOS_SHOWN);
+        int64_t frame = 0;
+        if (said && CFGetTypeID(said) == CFNumberGetTypeID()) CFNumberGetValue(said, kCFNumberSInt64Type, &frame);
+        if (said) CFRelease(said);
+        if (frame == i->frame) on_screen = frame;
+    }
+    for (unsigned int k = 0; k < IOS_SLOTS; ++k) {
+        struct ios_slot *i = &s->ios[k];
+        if (!i->busy || i->frame >= on_screen || IOSurfaceIsInUse(i->surface)) continue;
+        i->busy = 0;
+        ++i->stale;
+        ++ios_early;
+    }
+}
 static void ios_wake(unsigned int id) {
     struct surface *s = &surfaces[id - 1];
-    s->ios_blank = 0;
-    if (!s->ios_active || s->ios_context != bound.context || s->ios[s->ios_slot].framebuffer) return;
-    if (ios_ensure_slot(s, s->ios_slot)) ios_rebind_default();
+    if (!s->ios_active || s->ios_context != bound.context) { s->ios_blank = 0; return; }
+    if (s->ios_blank) {
+        // Always the first free one, so that those too many grow old.
+        s->ios_blank = 0;
+        ios_reclaim(s);
+        unsigned int slot = s->ios_slot;
+        for (unsigned int k = IOS_SLOTS; k--;)
+            if (!s->ios[k].busy && s->ios[k].framebuffer) slot = k;
+        unsigned long long now = now_ns(), rest = (unsigned long long)ios_rest_ms() * 1000000;
+        s->ios[slot].used = now;
+        for (unsigned int k = 0; k < IOS_SLOTS; ++k)
+            if (k != slot && !s->ios[k].busy && s->ios[k].surface && now - s->ios[k].used > rest) {
+                ios_forget_slot(s, k, 1);
+                ++ios_idled;
+            }
+        if (slot != s->ios_slot) { s->ios_slot = slot; ios_rebind_default(); }
+    }
+    if (!s->ios[s->ios_slot].framebuffer && ios_ensure_slot(s, s->ios_slot)) {
+        s->ios[s->ios_slot].used = now_ns();
+        ios_rebind_default();
+    }
 }
 // Before the app draws on the surface with the current context.
 static void ios_prepare(struct surface *s) {
@@ -1298,16 +1352,25 @@ static int swap_iosurface(void) {
     // its own picture: only its slots, of this surface, are looked at.
     unsigned int was = returned & 0xffff;
     if (s->ios_token && s->ios_token == ((unsigned long long)high << 32 | low) && was < IOS_SLOTS &&
-        s->ios[was].gen == returned >> 16) s->ios[was].busy = 0;
+        s->ios[was].gen == returned >> 16) {
+        // The buffers do not say which frame of the slot they had. The slot is
+        // free when all are back.
+        if (s->ios[was].stale) --s->ios[was].stale;
+        else s->ios[was].busy = 0;
+    }
     if (!active_ios_fbo(id) || width != s->width || height != s->height || s->ios_opaque != (opaque != 0)) {
         o[0] = EGL_BAD_MATCH;
         return 1;
     }
-    // Have the next one before this one leaves. A made slot goes first.
+    // Know a next one before this one leaves. ios_wake chooses, once the app
+    // draws: by then the window may be done with another.
     unsigned int slot = s->ios_slot, next = IOS_SLOTS;
-    for (unsigned int k = 0; k < IOS_SLOTS; ++k)
-        if (k != slot && !s->ios[k].busy && (next == IOS_SLOTS || (!s->ios[next].framebuffer && s->ios[k].framebuffer))) next = k;
-    if (next == IOS_SLOTS || !ios_ensure_slot(s, next)) {
+    for (int turn = 0; turn < 2 && next == IOS_SLOTS; ++turn) {
+        if (turn) ios_reclaim(s);
+        for (unsigned int k = 0; k < IOS_SLOTS; ++k)
+            if (k != slot && !s->ios[k].busy && (next == IOS_SLOTS || (!s->ios[next].framebuffer && s->ios[k].framebuffer))) next = k;
+    }
+    if (next == IOS_SLOTS) {
         ++s->ios_starved;
         ++ios_starved;
         o[0] = EGL_BAD_ACCESS;
@@ -1323,11 +1386,18 @@ static int swap_iosurface(void) {
         ++ios_swaps;
         ios_bytes_saved += (unsigned long long)width * height * 4;
     }
+    s->ios[slot].frame = ++s->ios_frames;
+    CFNumberRef frame = CFNumberCreate(NULL, kCFNumberSInt64Type, &s->ios_frames);
+    if (frame) {
+        IOSurfaceSetValue(s->ios[slot].surface, IOS_FRAME, frame);
+        CFRelease(frame);
+    }
     s->ios[slot].busy = 1;
     s->ios_starved = 0;
     s->ios_shown = slot;
     s->ios_slot = next;
-    s->ios_blank = ios_fresh = 1;
+    s->ios_blank = 1;
+    ios_fresh = now_ns();
     ios_rebind_default();
     o[0] = EGL_SUCCESS;
     o[1] = (unsigned int)s->ios_token;
@@ -1884,11 +1954,11 @@ malformed:
         long long st_ms = (ru_end.ru_stime.tv_sec - buf_stats.ru_start.ru_stime.tv_sec) * 1000LL +
                           (ru_end.ru_stime.tv_usec - buf_stats.ru_start.ru_stime.tv_usec) / 1000LL;
         fprintf(stderr,
-                "ANGLE_STATS: mode=%d allocs=%llu alloc_bytes=%llu reuses=%llu releases=%llu idle_releases=%llu shrink_releases=%llu alloc_us=%llu flip_us=%llu ios_swaps=%llu ios_bytes_saved=%llu ios_wait_us=%llu ios_made=%llu ios_starved=%llu ios_recycled=%llu ios_reads=%llu ios_idled=%llu minflt=%ld majflt=%ld utime_ms=%lld stime_ms=%lld\n",
+                "ANGLE_STATS: mode=%d allocs=%llu alloc_bytes=%llu reuses=%llu releases=%llu idle_releases=%llu shrink_releases=%llu alloc_us=%llu flip_us=%llu ios_swaps=%llu ios_bytes_saved=%llu ios_wait_us=%llu ios_made=%llu ios_starved=%llu ios_recycled=%llu ios_reads=%llu ios_idled=%llu ios_early=%llu minflt=%ld majflt=%ld utime_ms=%lld stime_ms=%lld\n",
                 zephyr_mode, buf_stats.alloc_count, buf_stats.alloc_bytes, buf_stats.reuse_count,
                 buf_stats.release_count, buf_stats.idle_releases, buf_stats.shrink_releases,
                 buf_stats.alloc_ns / 1000ULL, buf_stats.flip_ns / 1000ULL,
-                ios_swaps, ios_bytes_saved, ios_wait_ns / 1000ULL, ios_made, ios_starved, ios_recycled, ios_reads, ios_idled,
+                ios_swaps, ios_bytes_saved, ios_wait_ns / 1000ULL, ios_made, ios_starved, ios_recycled, ios_reads, ios_idled, ios_early,
                 ru_end.ru_minflt - buf_stats.ru_start.ru_minflt,
                 ru_end.ru_majflt - buf_stats.ru_start.ru_majflt, ut_ms, st_ms);
     }

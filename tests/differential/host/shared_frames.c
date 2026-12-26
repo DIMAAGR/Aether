@@ -138,6 +138,14 @@ static void select_context(unsigned int id) {
     context = id;
 }
 
+// What the window does once a frame is on the screen.
+static void present(struct name name) {
+    IOSurfaceRef surface = known[find(name)].surface;
+    CFTypeRef frame = IOSurfaceCopyValue(surface, CFSTR("aether.frame"));
+    CHECK(frame);
+    IOSurfaceSetValue(surface, CFSTR("aether.shown"), frame);
+    CFRelease(frame);
+}
 // Whatever stands for the surface, a new context draws on all of it.
 static void starts_with_surface(void) {
     for (int i = 0; i < 2; ++i) {
@@ -264,6 +272,8 @@ int main(int argc, char **argv) {
         if (swap(nobody, &other) == SUCCESS) recovered = i;
         else ask(OP_SWAP, WORDS(surface, SIZE, SIZE));
     }
+    draw(0); // the next picture is made once the app draws
+    ask(OP_glGetError, NULL, 0);
     drain();
     CHECK(recovered && known_count > before);
     CHECK(pixel(shown[5], SIZE - 1) == 80 << 16); // kept by whoever shows it
@@ -289,6 +299,44 @@ int main(int argc, char **argv) {
         shown[6] = shown[7];
     }
     CHECK(ask(OP_glGetError, NULL, 0)[0] == GL_NO_ERROR);
+
+    // An app with three buffers that draws now and then. The window says what
+    // it shows, so two pictures are enough, and the one on screen stays whole
+    // also when a buffer comes back with the name of an earlier frame.
+    struct name held[3] = {shown[6], nobody, nobody}, on_screen = shown[6];
+    int on_screen_is = 120, used = 0, most = 0;
+    for (int i = 0; i < 24; ++i) {
+        draw(130 + i);
+        ask(OP_glGetError, NULL, 0);
+        CHECK(pixel(on_screen, SIZE - 1) == (unsigned int)on_screen_is << 16);
+        CHECK(swap(held[(i + 1) % 3], &other) == SUCCESS);
+        CHECK(pixel(other, SIZE - 1) == (unsigned int)(130 + i) << 16);
+        CHECK(pixel(on_screen, SIZE - 1) == (unsigned int)on_screen_is << 16);
+        held[(i + 1) % 3] = other;
+        if (!i) continue; // two frames at once need a third picture for a while
+        present(other);
+        on_screen = other;
+        on_screen_is = 130 + i;
+        if (i > 3) used |= 1 << (other.packed & 0xffff);
+        if (i == 2) { drain(); most = 0; for (int k = 0; k < known_count; ++k) most += !known[k].retired; }
+        usleep(200000);
+    }
+    drain();
+    int live = 0;
+    for (int i = 0; i < known_count; ++i) live += !known[i].retired;
+    CHECK(__builtin_popcount(used) == 2 && live == 2 && most == 3);
+    // Neither a buffer with an old name nor what the window said about an
+    // earlier frame gives away the picture on the screen.
+    draw(160);
+    CHECK((held[1].packed & 0xffff) == (on_screen.packed & 0xffff) && swap(held[1], &shown[1]) == SUCCESS);
+    draw(162);
+    ask(OP_glGetError, NULL, 0);
+    CHECK(pixel(on_screen, SIZE - 1) == (unsigned int)on_screen_is << 16 && pixel(shown[1], SIZE - 1) == 160 << 16);
+    IOSurfaceSetValue(known[find(shown[1])].surface, CFSTR("aether.shown"), kCFBooleanTrue);
+    draw(161);
+    ask(OP_glGetError, NULL, 0);
+    CHECK(pixel(on_screen, SIZE - 1) == (unsigned int)on_screen_is << 16 && pixel(shown[1], SIZE - 1) == 160 << 16);
+    CHECK(swap(nobody, &shown[2]) == SUCCESS && shown[2].packed != on_screen.packed && shown[2].packed != shown[1].packed);
 
     // Another size is another set of pictures, and the old set is retired.
     before = known_count;

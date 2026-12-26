@@ -501,6 +501,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
     private var pending: Int64?
     private var retained: MTLBuffer?
     private var retainedIos: (MTLTexture, Bool)?
+    private var iosFrame: CFTypeRef? // which frame of its slot the pending one is
     private var dummyBuffer: MTLBuffer?
     private var panel: MTLBuffer?
     private var geometry = SIMD4<Float>.zero
@@ -1612,6 +1613,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
             pending = number
             retained = nil
             retainedIos = (tex, iosMeta.opaque != 0)
+            iosFrame = tex.iosurface.flatMap { IOSurfaceCopyValue($0, "aether.frame" as CFString) }
             drawIos(tex, opaque: iosMeta.opaque != 0, number, attempts: 8)
             return
         }
@@ -1946,6 +1948,12 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
             #endif
             return
         }
+        // Every command with an earlier picture ran before this one, so the
+        // producer can draw on those again.
+        if let frame = iosFrame, let surface = retainedIos?.0.iosurface {
+            IOSurfaceSetValue(surface, "aether.shown" as CFString, frame)
+        }
+        iosFrame = nil
         shownAt = when
         #if AETHER_COUNTER_CLICKS
         let acknowledged = CACurrentMediaTime()
