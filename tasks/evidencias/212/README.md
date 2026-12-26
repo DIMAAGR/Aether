@@ -44,9 +44,9 @@ Tela inicial, uma rodada por motor, sem interação. Nenhuma falha fatal nem qua
 | VLC | 7 por IOSurface | Idêntica (`203649`, `203704`) |
 | Fossify Clock | 19 por IOSurface | Só mudam os dígitos da hora (`204045`, `204058`) |
 | Flutter McSweepy | 3 por memória | Idêntica (`204128`, `204148`). Usa `SurfaceView`, que ainda não tem caminho sem cópia |
-| Fossify Gallery | Sem resultado | Parou no pedido de permissão, que ninguém respondeu. Saída 3 nos dois motores (`203809`, `203927`) |
-
-Counter e Uptodown não foram testados.
+| Counter (`0.23.33+191`) | 7 por IOSurface | Idêntica (`211313`, `211328`) |
+| Fossify Gallery (`0.23.33+191`) | 9 por IOSurface | Idêntica, com o diálogo do app (`211915`, `211933`). Os acessos foram negados pela CLI no laboratório |
+| Uptodown (`0.23.33+191`) | 29 por IOSurface | Idêntica até o pedido de acesso a todos os arquivos (`211951`, `212114`). O acesso não foi concedido, então as telas seguintes não foram testadas. Saída 3 nos dois motores, porque a janela espera a resposta |
 
 ## Medição
 
@@ -119,6 +119,29 @@ Notes gastava 90,2 MB no provedor antes disto. Primeiro quadro, recibo e sessão
 **Controles.** Oito defeitos inseridos reprovam o teste do anel, entre eles: liberar sem confirmação, aceitar confirmação de quadro antigo, liberar o que está na tela e ignorar buffers com nome antigo. O provedor passa em `run-20261225-211220`.
 
 **Imagem.** Roteiros com toques, menus, diálogo, redimensionamento e pausas nos dois motores (`run-20261225-210129` a `210414`): 7 de 7 capturas da Calculadora idênticas. Em Notes só mudam os cursores que piscam, até 100 pixels. O roteiro de Notes para no passo de crescer a janela, defeito dos dois motores que está na AET-197.
+
+## Ritmo das animações (`0.23.33+191`)
+
+Abrir e fechar um menu oito vezes, quatro rodadas por célula, ABBA ([intervalos](animacao-191.jsonl)). Intervalos acima de 100 ms são pausas do roteiro e ficam fora.
+
+| | Calculadora Legacy | Calculadora Zephyr | Notes Legacy | Notes Zephyr |
+| --- | ---: | ---: | ---: | ---: |
+| Intervalos | 936 | 877 | 912 | 887 |
+| p50 (ms) | 33,3 | 33,3 | 33,3 | 33,3 |
+| p95 (ms) | 66,7 | 66,7 | 66,7 | 66,7 |
+| p99 (ms) | 66,7 | 66,7 | 83,3 | 66,7 |
+
+Eliminar a cópia não acelerou as animações. Os dois motores ficam em 30 quadros por segundo, limitados pelo ritmo de apresentação. O alvo passa a ser a [AET-214](../../214-zephyr-frame-scheduler.md).
+
+## Queda do provedor
+
+`kill -9` no provedor com o app aberto, nos dois motores (`run-20261225-212317`, `212325`). O app perde o contexto e aborta, a sessão termina em 1 s com saída 3 e nenhum processo sobra. É um controle negativo: a falha fatal nos logs é esperada.
+
+## Espera assíncrona pela GPU
+
+**Decisão: manter a espera no provedor.** A ANGLE do SDK declara `EGL_KHR_fence_sync` e `EGL_KHR_wait_sync`, mas `eglCopyMetalSharedEventANGLE` e `eglWaitUntilWorkScheduledANGLE` não existem nela. Sem isso, outro processo não consegue esperar pela GPU na própria GPU.
+
+A alternativa era esperar em outra thread e fazer a janela e o SurfaceFlinger aguardarem um aviso. Ela tiraria de 0,6 a 1,4 ms por quadro da thread do app sem reduzir a latência total, e criaria duas corridas novas. Rever quando a ANGLE mudar ou na [AET-215](../../215-zephyr-hwui-shaders.md), em que o evento Metal será nosso.
 
 ## Viewport inicial
 

@@ -1,6 +1,6 @@
 # AET-212 — Zephyr Z04: memória gráfica compartilhada e zero-copy (`IOSurface` / fences)
 
-**Estado:** Em andamento · `0.23.29+187` a `0.23.33+191` (caminho IOSurface em uso no Zephyr, Legacy segue como padrão. Faltam a fence assíncrona e mais apps. Prioridade 2 no [ADR 113](../docs/decisions/decisoes.md#adr-113--zephyr-subsistema-gráfico-dinâmico-em-migração-incremental)) · **Depende de:** [AET-209](209-zephyr-fundacao-core.md), [AET-210](210-zephyr-qgk-ciclo-vida.md).  
+**Estado:** Em andamento · `0.23.29+187` a `0.23.33+191` (caminho IOSurface em uso no Zephyr, Legacy segue como padrão. Restam a fence assíncrona, sem suporte na ANGLE, e a Uptodown completa. Prioridade 2 no [ADR 113](../docs/decisions/decisoes.md#adr-113--zephyr-subsistema-gráfico-dinâmico-em-migração-incremental)) · **Depende de:** [AET-209](209-zephyr-fundacao-core.md), [AET-210](210-zephyr-qgk-ciclo-vida.md).  
 **Trilha:** Zephyr (`Z04`) · **Decisão:** [ADR 113](../docs/decisions/decisoes.md#adr-113--zephyr-subsistema-gráfico-dinâmico-em-migração-incremental).
 
 ## Objetivo
@@ -32,7 +32,7 @@ Eliminar prioritariamente o caminho síncrono **`glReadPixels → _MTLCommandBuf
 
 **Limites conhecidos.**
 
-- A espera da fence é síncrona no provedor: cerca de 0,6 ms por quadro na Calculadora e 1,4 ms em Notes. A versão assíncrona precisa de `EGL_ANGLE_wait_until_work_scheduled` ou de um `MTLSharedEvent`, que esta ANGLE não expõe.
+- A espera da fence é síncrona no provedor: cerca de 0,6 ms por quadro na Calculadora e 1,4 ms em Notes. [A versão assíncrona](evidencias/212/README.md#espera-assíncrona-pela-gpu) não é possível com esta ANGLE.
 - Com o app desenhando sem parar, a memória sobe de 7 a 10 MB por sessão. São as quatro superfícies do anel. Reduzir o pbuffer foi testado e [não economiza nada](evidencias/212/README.md#onde-está-a-memória). Com o app parado, o provedor agora [retira as que não estão na tela](evidencias/212/README.md#repouso-02332190) e fica abaixo do Legacy na Calculadora. Um app que desenha devagar, como Notes com o cursor piscando, [vive com duas](evidencias/212/README.md#apps-que-desenham-devagar-02333191) e empata com o Legacy.
 - Uma janela com `SurfaceView` ou outra camada filha é composta em memória. O ganho dessa composição pertence à AET-213.
 - Um `ImageReader` do app que declare exatamente `0x900` recebe nomes. A leitura por GL funciona enquanto a superfície vive e depois devolve uma imagem limpa.
@@ -41,10 +41,10 @@ Eliminar prioritariamente o caminho síncrono **`glReadPixels → _MTLCommandBuf
 ## Checklist de implementação
 
 - [ ] Auditoria completa de todos os caminhos de `memcpy`, `glReadPixels`, readback GPU→CPU, upload CPU→GPU, conversões RGBA/BGRA, buffers intermediários, realocações por frame, cópias entre processos, esperas de GPU e reconstrução de texturas (incluindo `OP_IMAGE_READ` e `OP_IMAGE_TEXTURE`).
-- [ ] Arquitetura de compartilhamento seguro entre processos (`IOSurface` / `MTLTexture` / `MTLBuffer` / shared storage) respeitando `confine()`/Seatbelt, isolamento entre aplicativos, ownership, lifetime e limpeza de recursos.
+- [x] Arquitetura de compartilhamento seguro entre processos (`IOSurface` / `MTLTexture` / `MTLBuffer` / shared storage) respeitando `confine()`/Seatbelt, isolamento entre aplicativos, ownership, lifetime e limpeza de recursos.
 - [x] Eliminação do flip vertical de CPU nos caminhos `IOSurface` usando transformação de coordenadas/orientação no apresentador Metal (preservando `OP_SWAP` top-to-bottom no fallback).
-- [ ] Eliminação do loop CPU de alpha opaco (`display.c:1452-1453`) via formato/blend/mascara GPU no caminho elegível.
-- [ ] Substituição de `EGL_KHR_fence_sync` sobre `glFinish()` (`display.c:1616`) e `acquire fence = -1` do `SurfaceFlinger` por sincronização assíncrona real (`MTLSharedEvent` / `EGLSync` / fences reais), protegendo contra reutilização prematura e race GPU↔CPU.
+- [x] Eliminação do loop CPU de alpha opaco (`display.c:1452-1453`) via formato/blend/mascara GPU no caminho elegível.
+- [ ] ([sem suporte nesta ANGLE, espera síncrona mantida](evidencias/212/README.md#espera-assíncrona-pela-gpu)) Substituição de `EGL_KHR_fence_sync` sobre `glFinish()` (`display.c:1616`) e `acquire fence = -1` do `SurfaceFlinger` por sincronização assíncrona real (`MTLSharedEvent` / `EGLSync` / fences reais), protegendo contra reutilização prematura e race GPU↔CPU.
 - [ ] Preservação integral de `PixelCopy`, screenshots autorizados, `TextureView`, `SurfaceView`, `AHardwareBuffer` (`RGBA`/`RGBX`/`RGB565`) e semântica Android.
 - [x] Fallback explícito para operações que realmente exigem leitura de pixels em CPU.
 - [x] Reutilização de `IOSurface`/buffers com política adaptativa QGK (`Z02`), sem realocação por frame em renderização contínua.
@@ -52,8 +52,8 @@ Eliminar prioritariamente o caminho síncrono **`glReadPixels → _MTLCommandBuf
 ## Checklist de validação
 
 - [x] Comprovar zero-copy por instrumentação (não declarar zero-copy apenas por uso da API): ausência de `glReadPixels`/`convertTiles2D` nos quadros elegíveis e contagem de bytes copiados/transferidos por frame.
-- [ ] Verificar sincronização e integridade visual sem tearing, corrupção ou frames antigos em `Counter`, `Math`, `Notes`, `Material Files`, `VLC`, `Uptodown` e `Flutter`.
-- [ ] Controles negativos: isolamento entre apps, tamanho/dimensões inválidos, descritor/handle alheio ou inválido, encerramento abrupto do produtor e recuperação após falha.
+- [ ] (falta Uptodown depois do pedido de acesso) Verificar sincronização e integridade visual sem tearing, corrupção ou frames antigos em `Counter`, `Math`, `Notes`, `Material Files`, `VLC`, `Uptodown` e `Flutter`.
+- [x] Controles negativos: isolamento entre apps, tamanho/dimensões inválidos, descritor/handle alheio ou inválido, encerramento abrupto do produtor e recuperação após falha.
 - [x] Confirmar preservação de `PixelCopy`, `TextureView` e `SurfaceView` no `render-probe`.
 - [ ] Repetir com a `TextureView` do GIF Gallery.
 - [ ] Benchmark `Z11` antes/depois: tempo de `eglSwapBuffers`, bytes copiados por frame, `T0→T8`, `frame_time p50/p95/p99`, `phys_footprint` de `angle_display` e `aether-window`, e `startup_first_frame` do `SurfaceFlinger`.
