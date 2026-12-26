@@ -1,6 +1,6 @@
 # AET-214 — Zephyr Z06: frame scheduler e VSync real (`CADisplayLink`)
 
-**Estado:** Em andamento, lote 1 entregue na `0.23.34+192` sem aceite, lote 2 planejado (posição 3 na ordem revisada do [ADR 113](../docs/decisions/decisoes.md#adr-113--zephyr-subsistema-gráfico-dinâmico-em-migração-incremental), logo após `Z02` e `Z04`) · **Depende de:** [AET-212](212-zephyr-memoria-zero-copy.md).  
+**Estado:** Em andamento, lote 1 entregue na `0.23.34+192` sem aceite, lote 2 entregue na `0.23.35+193` sem aceite (posição 3 na ordem revisada do [ADR 113](../docs/decisions/decisoes.md#adr-113--zephyr-subsistema-gráfico-dinâmico-em-migração-incremental), logo após `Z02` e `Z04`) · **Depende de:** [AET-212](212-zephyr-memoria-zero-copy.md).  
 **Trilha:** Zephyr (`Z06`) · **Decisão:** [ADR 113](../docs/decisions/decisoes.md#adr-113--zephyr-subsistema-gráfico-dinâmico-em-migração-incremental).
 
 ## Objetivo
@@ -40,25 +40,62 @@ A GPU não é o limite. Nestas medidas o quadro espera cerca de 30 ms no WindowS
 - [ ] Sem piora de latência. Com um pulso a rolagem piora 4,5 ms na mediana. O primeiro quadro do menu fica 8 ms atrás.
 - [ ] Sem piora de memória parada. No Notes o provedor empata, e a sessão ficou 9,9 MB acima com o Legacy variando 25 MB. Falta repetir a Calculadora.
 
-O lote foi entregue, mas não aceito. O que falta depende do lote 2.
+O lote foi entregue, mas não aceito. O lote 2 trata a piora com um pulso.
 
-## Lote 2 — VSync do Android ligado ao pulso do monitor (planejado)
+## Lote 2 — Quadros adiantados só com a tela lenta (26/12/2026)
 
-**Hipótese.** O VSync do Android é uma grade fixa de 60 Hz sobre o relógio monotônico (`vsync.rs`, `Cadence`), sem relação com o monitor. A fase entre os dois decide se o quadro pega o próximo pulso ou perde um inteiro.
+**Hipótese inicial, refutada.** A fase entre a grade de 60 Hz do Android (`vsync.rs`, `Cadence`) e o monitor decidiria se o quadro perde um pulso. A prova combinada era deslocar a grade de 0 a 14 ms. O tempo de envio até recibo do Legacy ficou em 16,5 ms em todos os passos ([varredura](evidencias/214/README.md#varredura-da-grade-do-vsync)). A grade não será ligada ao monitor por este motivo. A causa da espera de dois pulsos segue desconhecida.
 
-1. **Prova antes da mudança.** Deslocar a grade por uma variável só de laboratório (build `counter-audit`), de 0 a 16 ms em passos de 2 ms, na mesma sessão e nos dois motores. A hipótese cai se envio→recibo não mudar com o deslocamento.
-2. **Se confirmada.** A janela já conhece o instante de exibição de cada quadro. Ela passa fase e período ao dono do VSync, que corrige a grade aos poucos, sem salto para trás e sem mudar o índice. Sem janela ou sem amostra recente, vale a grade atual. O modo headless não muda.
-3. **Fila curta.** Com a fase certa, medir de novo se adiantar quadros ainda compensa e com que profundidade.
-4. **Controles negativos.** Amostra fora de ordem, período absurdo, monitor trocado, janela coberta e sessão sem janela.
+**Mudança (`0.23.35+193`).** O SurfaceFlinger mede quanto a tela leva para mostrar os quadros enviados sozinhos (`Pace`, em `presentation.rs`).
+
+1. Se 26 dos últimos 32 passaram de 25 ms, vale a fila curta do lote 1. Senão, um quadro por vez, como no Legacy, inclusive na devolução do buffer.
+2. Quadros adiantados esperam uns pelos outros, não servem de medida e prolongam a lentidão. Depois de 120 deles a medida recomeça do zero.
+3. Tempos de 100 ms ou mais não contam. São de janela coberta ou Mac ocupado.
+
+**Alternativas medidas e descartadas.** 6 de 8 quadros, e religar depois de 2 ([motivo](evidencias/214/README.md#quadros-adiantados-só-com-a-tela-lenta-02335193)).
+
+**Configuração.** Automático, sem opção nova. Nada muda no Aether Settings. **Rollback:** Legacy.
+
+**Aceite:**
+
+- [x] 215 testes do display e 9 de 9 mutações da regra reprovadas (`run-20261226-080127`, `080157` a `080513`).
+- [x] Memória parada da Calculadora sem piora (239,2 MB contra 240,8 MB), medida com a primeira versão da regra.
+- [x] Fechar e redimensionar durante a rolagem, três de três cada.
+- [ ] Rolagem sem piora. A mediana melhorou de 59,1 para 44,3 ms, mas o p95 ficou em 88,0 contra 79,2 ms.
+- [ ] Menu sem piora. Com a tela normal o primeiro quadro empata. Com ela lenta sai 23 ms depois, e o ritmo ficou em 32,0 contra 28,6 ms.
+- [ ] Ganho no estado lento em série própria. Há três trechos medidos, com cerca do dobro do ritmo.
+
+**Próxima prova.** Um quadro adiantado em vez de dois.
 
 ## Checklist de implementação
 
-- [ ] Auditoria completa de todas as ocorrências fixas de `60 Hz`, `16_666_667 ns` e `16.67 ms` (`display.rs:112`, `surface_flinger.rs:1815-1816,1887`, `presentation.rs:828,834-835`, `display_manager.rs:124`, `vsync.rs`).
+- [x] Auditoria das ocorrências fixas de `60 Hz` ([resultado](#auditoria-da-taxa-fixa-26122026)).
 - [ ] Modos de operação: `Adaptive`, `Fixed`, `Uncapped`, `Application requested` e `Display native`.
 - [ ] Representação racional sem drift acumulado cobrindo (sem limitar a enumeração fixa): `23.976`, `24`, `25`, `29.97`, `30`, `48`, `50`, `59.94`, `60`, `72`, `75`, `90`, `100`, `119.88`, `120`, `144`, `165`, `180`, `240` Hz.
 - [ ] Integração com: `Choreographer`, `SurfaceFlinger`, `FrameTimeline` (quando aplicável), refresh rate solicitado pelo app, `CADisplayLink` / mecanismo nativo apropriado, frequência variável (ProMotion), hot-plug, troca de monitor em execução, fullscreen e economia de energia.
 - [ ] Preservação estrita da decisão C11 da [AET-152](152-latencia-de-interacao.md): não introduzir sincronização extra indiscriminadamente em modo janela.
 - [ ] Sem busy-wait contínuo e sem redraw redundante em repouso; backpressure e controle de frames em voo preservando callbacks Android legítimos.
+
+## Auditoria da taxa fixa (26/12/2026)
+
+Leitura do código na `0.23.35+193`. Nada foi alterado.
+
+**Fonte única que já existe.** `refresh_hz: 60` em `src/subsystems/android/display.rs:117`. Dela saem o VSync, o `DisplayManager`, os modos do SurfaceFlinger e a consulta de `linux/display.rs`. O tipo é `u32`, que não representa 59,94 nem 23,976 Hz.
+
+**Cópias fora dela.**
+
+| Local | Valor |
+| --- | --- |
+| `surface_flinger.rs:1847-1848` | `CompositorTiming` de `16_666_667` |
+| `surface_flinger/presentation.rs:1059-1060` | `CompositorTiming` de `16_666_667` |
+| `surface_flinger/presentation.rs:914,1053` | `max_acquired_buffers(60)` |
+| `surface_flinger/presentation.rs`, `Pace::SLOW` | 25 ms, um período e meio de 60 Hz |
+
+**Taxa do monitor.** Só a janela a lê (`android_window.swift:1918`, taxa máxima da tela), para não desenhar duas vezes no mesmo pulso. Ela não chega ao Android.
+
+**Pedidos do app.** `preferred_refresh_rate` e os limites da janela são lidos do Parcel (`window_parcels.rs:173-176`), e a busca não achou uso deles fora dali. Também não achou tratamento de `setFrameRate`.
+
+**Ordem proposta.** Primeiro uma taxa racional na configuração e as cópias derivadas dela, sem mudar comportamento em 60 Hz. Depois a taxa do monitor vinda da janela. Por último, os pedidos do app. O Mac de laboratório tem tela interna de 60 Hz, então taxas maiores e troca de monitor precisam de outro monitor para aceite.
 
 ## Checklist de validação
 

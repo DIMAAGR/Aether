@@ -1,0 +1,109 @@
+diff --git a/src/subsystems/android/display/vsync.rs b/src/subsystems/android/display/vsync.rs
+index 6e1e6da9..c00c2cee 100644
+--- a/src/subsystems/android/display/vsync.rs
++++ b/src/subsystems/android/display/vsync.rs
+@@ -29,15 +29,44 @@ const REVOKED: usize = 2;
+ #[derive(Clone, Copy)]
+ struct Cadence {
+     hz: u64,
++    /// Where the grid starts, from the zero of the monotonic clock.
++    shift: u64,
++}
++
++/// Laboratory only: moves the frame clock against the monitor, to measure what
++/// the phase between them costs. `AETHER_VSYNC_SHIFT_US` stays under a pulse.
++#[cfg(feature = "counter-audit")]
++fn shift() -> u64 {
++    static SHIFT: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
++    *SHIFT.get_or_init(|| {
++        let shift = std::env::var("AETHER_VSYNC_SHIFT_US")
++            .ok()
++            .and_then(|v| v.parse::<u64>().ok())
++            .filter(|us| *us < 16_667)
++            .unwrap_or(0);
++        eprintln!("vsync: shift_us={shift}");
++        shift * 1000
++    })
++}
++
++#[cfg(not(feature = "counter-audit"))]
++fn shift() -> u64 {
++    0
+ }
+ 
+ impl Cadence {
++    fn new(hz: u64) -> Self {
++        Self { hz, shift: shift() }
++    }
++
+     fn phase(self, now: u64) -> u64 {
++        let now = now.saturating_sub(self.shift);
+         (now / NANOS_PER_SECOND) * self.hz + (now % NANOS_PER_SECOND) * self.hz / NANOS_PER_SECOND
+     }
+ 
+     fn deadline(self, index: u64) -> u64 {
+-        (index / self.hz) * NANOS_PER_SECOND
++        self.shift
++            + (index / self.hz) * NANOS_PER_SECOND
+             + ((index % self.hz) * NANOS_PER_SECOND).div_ceil(self.hz)
+     }
+ }
+@@ -46,7 +75,7 @@ impl Cadence {
+ // timeline gives the application until the next pulse and schedules no
+ // separate scanout stage. The platform minimum is one acquired buffer.
+ pub(super) fn max_acquired_buffers(hz: u64) -> i32 {
+-    let cadence = Cadence { hz };
++    let cadence = Cadence { hz, shift: 0 };
+     let period = cadence.deadline(1);
+     let app_budget = period;
+     let compositor_budget = 0;
+@@ -110,9 +139,7 @@ pub(super) fn latest(
+     reply: &mut crate::subsystems::android::binder::wire::Writer,
+ ) -> io::Result<()> {
+     let config = view.configuration().ok_or(ErrorKind::NotConnected)?;
+-    let cadence = Cadence {
+-        hz: config.refresh_hz as u64,
+-    };
++    let cadence = Cadence::new(config.refresh_hz as u64);
+     let index = cadence.phase(monotonic_ns()?);
+     let next = cadence.deadline(index + 1);
+     reply
+@@ -226,7 +253,7 @@ pub(super) fn connect(
+                 revoked,
+                 lifetime,
+                 queue,
+-                Cadence { hz: hz.into() },
++                Cadence::new(hz.into()),
+                 tube,
+             );
+         })?;
+@@ -392,7 +419,7 @@ mod tests {
+         let mut events = Events::new(&view).unwrap();
+         let [rx, _tx] = events.steal().unwrap();
+         let mut rx = UnixStream::from(OwnedFd::from(rx));
+-        let cadence = Cadence { hz: 60 };
++        let cadence = Cadence::new(60);
+         let mut previous = 0;
+         for _ in 0..8 {
+             let mut w = Writer::default();
+@@ -420,9 +447,19 @@ mod tests {
+         assert!(w.bytes.is_empty());
+     }
+ 
++    #[test]
++    fn a_moved_grid_keeps_its_indexes_and_period() {
++        let [plain, moved] = [0, 5_000_000].map(|shift| Cadence { hz: 60, shift });
++        for index in [1, 59, 60, 61, 60 * 60 * 60] {
++            assert_eq!(moved.deadline(index), plain.deadline(index) + 5_000_000);
++            assert_eq!(moved.phase(moved.deadline(index)), index);
++            assert_eq!(moved.phase(moved.deadline(index) - 1), index - 1);
++        }
++    }
++
+     #[test]
+     fn cadence_rounds_each_boundary_without_drift() {
+-        let cadence = Cadence { hz: 60 };
++        let cadence = Cadence::new(60);
+         assert_eq!(cadence.deadline(60 * 60 * 60), 3_600 * NANOS_PER_SECOND);
+         for index in 1..=120 {
+             assert_eq!(cadence.phase(cadence.deadline(index)), index);

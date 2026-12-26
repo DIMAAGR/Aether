@@ -110,9 +110,51 @@ struct Ahead {
     returned: bool,
 }
 
-/// The Mac shows a window two or three refreshes after it was drawn. Two
-/// frames wait for the screen, and a third one waits for its turn to be drawn.
+/// While the Mac takes two or three refreshes to show a window, two frames
+/// wait for the screen, and a third one waits for its turn to be drawn.
 const AHEAD: usize = 2;
+
+/// How long the screen took to show the latest frames that were sent alone.
+/// The Mac takes one refresh, or two and more, and changes by itself. With
+/// one, frames sent ahead gain no pace, reach the screen later, and some are
+/// skipped. A slow spell mostly ends within twenty frames, but frames sent
+/// ahead keep it going. So they are only for one that does not end.
+#[derive(Clone, Copy, Default)]
+struct Pace {
+    /// One bit for each frame, set for a slow one.
+    slow: u32,
+    /// Frames sent ahead since these were measured.
+    ahead: u8,
+}
+
+impl Pace {
+    /// One and a half periods of the 60 Hz that apps draw at.
+    const SLOW: i64 = 25_000_000;
+    /// A covered window or a busy Mac, which says nothing about the pace.
+    const STALLED: i64 = 100_000_000;
+    /// Of the last 32.
+    const NEEDED: u32 = 26;
+    /// Some two seconds. Only frames sent alone can tell that the screen got
+    /// faster, and only they let it.
+    const AGAIN: u8 = 120;
+
+    fn shown_alone(&mut self, took: i64) {
+        if (0..Self::STALLED).contains(&took) {
+            self.slow = self.slow << 1 | u32::from(took > Self::SLOW);
+        }
+    }
+
+    fn sent_ahead(&mut self) {
+        self.ahead += 1;
+        if self.ahead == Self::AGAIN {
+            *self = Self::default();
+        }
+    }
+
+    fn slow(self) -> bool {
+        self.slow.count_ones() >= Self::NEEDED
+    }
+}
 
 /// What the presenter says once the GPU is done with a frame. It proves no
 /// presentation, only that nothing reads the picture before this one.
@@ -158,6 +200,9 @@ pub(super) struct Queue {
     /// The buffer of the frame in flight went back, as in [`Ahead`].
     returned: bool,
     ahead: VecDeque<Ahead>,
+    /// The frame in flight was sent while no other waited.
+    alone: bool,
+    pace: Pace,
     /// Frames ahead of a covered window. The presenter had not read the offers
     /// when it gave the first one back, so it can still answer these.
     forgotten: Vec<u32>,
@@ -376,6 +421,7 @@ impl Queue {
         mut send: impl FnMut(u32, u32, Parcel) -> io::Result<()>,
     ) -> io::Result<()> {
         self.covered = true;
+        self.alone = false;
         let mut last = self.previous.map_or(0, |(_, number)| number);
         if std::mem::take(&mut self.redraw) {
             self.in_flight = None;
@@ -448,6 +494,8 @@ impl Queue {
             read: false,
             returned: false,
             ahead: VecDeque::new(),
+            alone: false,
+            pace: Pace::default(),
             forgotten: Vec::new(),
             shown: None,
             composed: false,
@@ -716,11 +764,12 @@ impl Queue {
         Ok(())
     }
 
-    /// Whether the next frame can go while others wait for the screen. With
-    /// one at a time no window passes 30 per second. Anything but plain frames
-    /// of one size needs an idle queue and is not kept from it.
+    /// Whether the next frame can go while others wait for the screen. If that
+    /// takes two refreshes, one at a time gives 30 per second. Anything but
+    /// plain frames of one size needs an idle queue and is not kept from it.
     fn takes_next(&self, shared: impl Fn(&Frame) -> bool) -> bool {
         self.in_flight.is_some()
+            && self.pace.slow()
             && self.read
             && self.ahead.len() < AHEAD
             && self.ahead.iter().all(|next| next.read)
@@ -753,6 +802,9 @@ impl Queue {
         let (frame, _) = self.frames.pop_front().ok_or(io::ErrorKind::InvalidData)?;
         let producer = frame.buffer >> 32;
         timing("receipt", id, ("frame", frame.number), None);
+        if std::mem::take(&mut self.alone) {
+            self.pace.shown_alone(now()? - latch);
+        }
         // Metal finished this frame before its receipt.
         self.release_read(&mut send)?;
         if let Some(parcel) = stats(id, &frame, self.previous, !self.released, latch, false) {
@@ -1507,7 +1559,7 @@ impl SurfaceFlinger<'_> {
             }
             let send = |listener, code, parcel| self.binder.notify_parcel(listener, code, parcel);
             match read(message) {
-                Some(serial) => queue.mark_read(serial, plain, send)?,
+                Some(serial) => queue.mark_read(serial, plain && queue.pace.slow(), send)?,
                 None => queue.confirm_frame(id, send)?,
             }
             if read(message).is_none() && !self.announced {
@@ -1755,9 +1807,11 @@ impl SurfaceFlinger<'_> {
                     latch,
                     ..Ahead::default()
                 });
+                queue.pace.sent_ahead();
             } else {
                 queue.serial = serial;
                 queue.in_flight = Some(latch);
+                queue.alone = true;
                 queue.read = false;
             }
             timing("sent", id, ("frame", frame.number), Some(latch));
@@ -2768,7 +2822,65 @@ mod tests {
         q.ahead.clear();
         q.in_flight = Some(50);
         q.serial = 5;
+        q.pace.slow = u32::MAX;
         q
+    }
+
+    #[test]
+    fn frames_go_ahead_only_while_the_screen_stays_slow() {
+        let (one, two) = (16_500_000, 33_000_000);
+        let mut pace = Pace::default();
+        assert!(!pace.slow(), "nothing measured");
+        // A third of the frames is slow on a fast screen, and so are spells.
+        for i in 0..200 {
+            pace.shown_alone(if i % 3 == 0 || i % 50 < 20 { two } else { one });
+            assert!(!pace.slow(), "{i}");
+        }
+        let mut pace = Pace::default();
+        for _ in 1..Pace::NEEDED {
+            pace.shown_alone(two);
+            assert!(!pace.slow());
+        }
+        pace.shown_alone(two);
+        assert!(pace.slow());
+        for stalled in [Pace::STALLED, i64::MAX, -1] {
+            let before = pace.slow;
+            pace.shown_alone(stalled);
+            assert_eq!(pace.slow, before, "{stalled}");
+        }
+        pace.slow = u32::MAX;
+        for _ in 0..6 {
+            pace.shown_alone(one);
+            assert!(pace.slow(), "a few fast ones are chance");
+        }
+        pace.shown_alone(one);
+        assert!(!pace.slow());
+        pace.slow = u32::MAX;
+        for _ in 1..Pace::AGAIN {
+            pace.sent_ahead();
+            assert!(pace.slow());
+        }
+        pace.sent_ahead();
+        assert_eq!((pace.slow, pace.ahead), (0, 0), "measured again");
+    }
+
+    #[test]
+    fn only_a_frame_sent_alone_measures_the_screen() {
+        let layer = scene::LayerId::from_binder((1 << 32) + 1).unwrap();
+        let confirm = |alone: bool, ago: i64| {
+            let mut q = animated();
+            q.pace.slow = 0;
+            q.alone = alone;
+            q.in_flight = Some(now().unwrap() - ago);
+            q.read = true;
+            q.ahead.push_back(ahead(6));
+            q.confirm_frame(layer, |_, _, _| Ok(())).unwrap();
+            assert!(!q.alone, "the one after it was sent ahead");
+            q.pace.slow
+        };
+        assert_eq!(confirm(true, 33_000_000), 1);
+        assert_eq!(confirm(true, 1_000_000), 0);
+        assert_eq!(confirm(false, 33_000_000), 0);
     }
 
     /// The numbers of the frames whose buffer went back.
@@ -2802,7 +2914,8 @@ mod tests {
         assert!(q.ahead[0].read && !q.returned);
         assert_eq!(read_by_gpu(&mut q, 6), 1);
         assert!(q.takes_next(|_| true));
-        let refused: [fn(&mut Queue); 9] = [
+        let refused: [fn(&mut Queue); 10] = [
+            |q| q.pace = Pace::default(),
             |q| q.in_flight = None,
             |q| q.redraw = true,
             |q| q.composed = true,

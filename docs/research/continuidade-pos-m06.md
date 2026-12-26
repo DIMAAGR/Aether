@@ -1,13 +1,11 @@
 # Continuidade do Aether · M07 a M16
 
-26/12/2026 · Zephyr `Z06` / [AET-214](../../tasks/214-zephyr-frame-scheduler.md) · **`0.23.34+192` sobre `bbc1e182`, na `marco/m07.5`.** Lote 1 entregue sem aceite ([evidências](../../tasks/evidencias/214/README.md)).
+26/12/2026 · Zephyr `Z06` / [AET-214](../../tasks/214-zephyr-frame-scheduler.md) · **`0.23.35+193` sobre `55bfcf73`, na `marco/m07.5`.** Lotes 1 e 2 entregues sem aceite ([evidências](../../tasks/evidencias/214/README.md)).
 
-- **Fase.** Z06, entre o lote 1 (fila curta de quadros) e o lote 2 (VSync ligado ao monitor).
-- **Achado.** O ganho depende de a tela responder em um ou dois pulsos. Isso muda sozinho durante a noite, então ABBA em um só horário engana. Registrar envio→recibo em toda medição de ritmo.
-- **Próximo passo.** Prova do lote 2: deslocar a grade de VSync em laboratório e varrer a fase, antes de mudar o produto. Precisa da tela desbloqueada.
-- **Repetir com a tela livre.** Repouso da Calculadora, interrompido pelo bloqueio de tela.
-- **Armadilha.** Com a tela bloqueada a janela nunca aparece e a sessão não termina sozinha. Com outro app pesado em primeiro plano, os roteiros perdem toques.
-- **Não verificado.** Suíte completa e M00, que dependem de aprovação. A ligação da regra do menu com a fila não tem teste unitário, só a medição.
+- **Achado.** A tela alterna sozinha entre responder em um pulso e em dois ou três. A grade do VSync não é a causa (varredura refutada). Quadros adiantados dobram o ritmo no estado lento, mas o prolongam. Registrar envio→recibo em toda medição de ritmo.
+- **Próximo passo.** Provar um quadro adiantado em vez de dois, para soltar o menu antes. Depois, a taxa racional em fonte única, conforme a auditoria da tarefa. Em seguida a `Z03`.
+- **Armadilhas.** Com a tela bloqueada ou apagada a rodada não vale, mesmo com saída 0. Conferir `pmset -g log`. Com `HOME` de laboratório é preciso definir `ANDROID_HOME`, senão a ANGLE não é achada e o app aborta no HWUI.
+- **Não verificado.** Suíte completa e M00, que dependem de aprovação. Imagens não comparadas na `193`. Taxas acima de 60 Hz exigem outro monitor.
 
 25/12/2026 · Zephyr `Z04` / [AET-212](../../tasks/212-zephyr-memoria-zero-copy.md) · **`0.23.33+191` sobre `83265a66`, na `marco/m07.5`.** O caminho IOSurface está em uso com Zephyr, conferido por `frames shared=N memory=0 refused=0` em `preview.stdout`. Legacy segue como padrão e o perfil pessoal não mudou.
 
