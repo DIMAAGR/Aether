@@ -1,0 +1,43 @@
+diff --git a/src/subsystems/android/display/surface_flinger/presentation.rs b/src/subsystems/android/display/surface_flinger/presentation.rs
+index 68f4f03b..dad9a6f3 100644
+--- a/src/subsystems/android/display/surface_flinger/presentation.rs
++++ b/src/subsystems/android/display/surface_flinger/presentation.rs
+@@ -152,10 +152,29 @@ impl Pace {
+     }
+ 
+     fn slow(self) -> bool {
++        #[cfg(feature = "counter-audit")]
++        if forced().is_some() {
++            return true;
++        }
+         self.slow.count_ones() >= Self::NEEDED
+     }
+ }
+ 
++/// Laboratory only: keeps the queue on, with this depth.
++fn forced() -> Option<usize> {
++    #[cfg(feature = "counter-audit")]
++    {
++        static DEPTH: std::sync::OnceLock<Option<usize>> = std::sync::OnceLock::new();
++        *DEPTH.get_or_init(|| {
++            let depth = std::env::var("AETHER_AHEAD").ok()?.parse().ok();
++            eprintln!("presentation: ahead={depth:?}");
++            depth.filter(|n| (1..=AHEAD).contains(n))
++        })
++    }
++    #[cfg(not(feature = "counter-audit"))]
++    None
++}
++
+ /// What the presenter says once the GPU is done with a frame. It proves no
+ /// presentation, only that nothing reads the picture before this one.
+ const READ: i64 = 1 << 61;
+@@ -771,7 +790,7 @@ impl Queue {
+         self.in_flight.is_some()
+             && self.pace.slow()
+             && self.read
+-            && self.ahead.len() < AHEAD
++            && self.ahead.len() < forced().unwrap_or(AHEAD)
+             && self.ahead.iter().all(|next| next.read)
+             && !self.redraw
+             && !self.composed

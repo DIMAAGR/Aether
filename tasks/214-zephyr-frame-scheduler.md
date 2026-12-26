@@ -65,7 +65,7 @@ O lote foi entregue, mas não aceito. O lote 2 trata a piora com um pulso.
 - [ ] Menu sem piora. Com a tela normal o primeiro quadro empata. Com ela lenta sai 23 ms depois, e o ritmo ficou em 32,0 contra 28,6 ms.
 - [ ] Ganho no estado lento em série própria. Há três trechos medidos, com cerca do dobro do ritmo.
 
-**Próxima prova.** Um quadro adiantado em vez de dois.
+**Profundidade.** Um quadro adiantado em vez de dois foi medido e descartado ([dados](evidencias/214/README.md#um-ou-dois-quadros-adiantados)).
 
 ## Checklist de implementação
 

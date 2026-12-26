@@ -52,6 +52,12 @@ if [ "${1:-}" = shared ]; then
     "$work/shared_frames" "$PWD/essentials/graphics/angle_display" "$angle"
     exit
 fi
+if [ "${1:-}" = bench ]; then
+    # Builds the benchmark for graphics_bench.py, which runs it.
+    xcrun clang -O2 -Wall -Wextra -Werror -Wno-deprecated-declarations -framework CoreFoundation -framework IOSurface \
+        -I"$work" -Itests/differential/host/window tests/differential/host/graphics_bench.c -o "$2"
+    exit
+fi
 if [ "${1:-}" = measure ]; then gles_stream 300; exit; fi
 cd "$angle"
 shasum -a 256 -c <<'SUM'

@@ -38,6 +38,39 @@ Garantir benchmark reproduzível **antes e depois de cada alteração** de desem
 | Alocações por frame | | | |
 | Processos residentes | | | |
 
+## Bancada sem janela (26/12/2026)
+
+Pedido do mantenedor: testes extremos pela linha de comando, para achar o que limita cada motor. O driver GLES do convidado roda no Mac contra o provedor gráfico entregue. Os mesmos quadros passam pelo Legacy (pixels no socket) e pelo Zephyr (superfícies compartilhadas). Nada abre na tela.
+
+```sh
+python3 tests/differential/host/graphics_bench.py resultado.jsonl
+python3 tests/differential/host/graphics_bench.py --report resultado.jsonl
+```
+
+- [x] Ferramenta: [graphics_bench.c](../tests/differential/host/graphics_bench.c) e [graphics_bench.py](../tests/differential/host/graphics_bench.py). Confere o pixel final, o motor usado e os quadros entregues. Ordem ABBA. `--smoke` testa a ferramenta com quadros de 64×64.
+- [ ] Matriz completa com o Mac livre. Ela ocupa a GPU e não deve rodar com alguém usando a máquina.
+- [ ] Causa de cada limite confirmada antes de mudar código.
+
+**O que ela não mede.** ART, HWUI, Binder, SurfaceFlinger, a janela e o tempo até a tela. O custo de a janela ler o quadro também fica fora.
+
+| Caso | Pergunta | Hipótese a testar |
+| --- | --- | --- |
+| `clear`, 4 tamanhos | Quanto custa entregar um quadro vazio | O Legacy cresce com a área, porque copia pixels. O Zephyr quase não cresce |
+| `clear` com ritmo e sem | Quanto o Mac reduz a frequência da GPU num app calmo | A espera pela GPU é maior a 60 por segundo do que no máximo |
+| `calls10` a `calls20000` | Quanto custa cada comando | Igual nos dois motores, no envio e na execução |
+| `gets`, `errors` | Quanto custa cada pergunta | Cada uma vira ida e volta. O driver pode responder as constantes sozinho |
+| `layers4` a `layers64` | Quando a GPU passa a ser o limite | Igual nos dois. Acima disso não adianta otimizar cópia |
+| `upload256` a `upload4096` | Quanto custa mandar imagem para a GPU | Os dois copiam pelo socket. Memória compartilhada serviria para subir também |
+| `programs1`, `programs8` | Quanto trava um efeito novo no meio da animação | Compilação na ANGLE. Assunto da `Z07` ([AET-215](215-zephyr-hwui-shaders.md)) |
+
+**Fontes consultadas.** Servem para levantar hipóteses, não como medida daqui.
+
+- O Chromium guarda no cliente as respostas de `glGet*` para evitar idas e voltas ([mudança](https://codereview.chromium.org/1067733003), [desenho](https://chromium.org/developers/design-documents/gpu-command-buffer)).
+- O gfxstream, do emulador Android, usa um anel de memória para os comandos ([projeto](https://android.googlesource.com/platform/hardware/google/gfxstream)).
+- A ANGLE tem evento Metal compartilhado para sincronizar superfícies ([extensão](https://chromium.googlesource.com/angle/angle/+/refs/heads/main/extensions/EGL_ANGLE_metal_shared_event_sync.txt)). A ANGLE do SDK não o oferece ([evidência](evidencias/212/README.md#espera-assíncrona-pela-gpu)).
+- A Apple recomenda limpar em vez de carregar o alvo e evitar cópias, porque a memória é compartilhada ([Metal em GPUs Apple](https://developer.apple.com/videos/play/wwdc2020/10632)).
+- Relatos de desenvolvedores citam o uso de dois `drawables` para reduzir a latência ([fórum](https://developer.apple.com/forums/thread/711033)). A AET-152 não viu efeito da contagem no Aether.
+
 ## Evidências já coletadas
 
 - [x] `Z00` baseline (`0.23.24+182`, `run-20261225-172308.WuvMZsq0`, `Warning`): tabela completa em [zephyr.md](../docs/architecture/zephyr.md#5-baseline-dinâmica-z00-02324182-run-20261225-172308wuvmzsq0) e `target/profile/zephyr-z00-map.html`.

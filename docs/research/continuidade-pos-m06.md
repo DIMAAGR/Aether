@@ -3,7 +3,7 @@
 26/12/2026 · Zephyr `Z06` / [AET-214](../../tasks/214-zephyr-frame-scheduler.md) · **`0.23.35+193` sobre `55bfcf73`, na `marco/m07.5`.** Lotes 1 e 2 entregues sem aceite ([evidências](../../tasks/evidencias/214/README.md)).
 
 - **Achado.** A tela alterna sozinha entre responder em um pulso e em dois ou três. A grade do VSync não é a causa (varredura refutada). Quadros adiantados dobram o ritmo no estado lento, mas o prolongam. Registrar envio→recibo em toda medição de ritmo.
-- **Próximo passo.** Provar um quadro adiantado em vez de dois, para soltar o menu antes. Depois, a taxa racional em fonte única, conforme a auditoria da tarefa. Em seguida a `Z03`.
+- **Próximo passo.** Rodar a [bancada sem janela](../../tasks/219-zephyr-benchmarks.md#bancada-sem-janela-26122026) com o Mac livre e escolher a próxima otimização pelos números. A taxa racional em fonte única está escrita e testada na árvore, e falta conferir na tela antes do commit. Depois, a `Z03`. Um quadro adiantado em vez de dois foi medido e descartado.
 - **Armadilhas.** Com a tela bloqueada ou apagada a rodada não vale, mesmo com saída 0. Conferir `pmset -g log`. Com `HOME` de laboratório é preciso definir `ANDROID_HOME`, senão a ANGLE não é achada e o app aborta no HWUI.
 - **Não verificado.** Suíte completa e M00, que dependem de aprovação. Imagens não comparadas na `193`. Taxas acima de 60 Hz exigem outro monitor.
 

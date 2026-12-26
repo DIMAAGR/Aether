@@ -1,0 +1,16 @@
+1 anim org.fossify.math zephyr run-20261226-081938.yf0IRkCp rc 0 frames shared=251 memory=0 imported=25 evicted=11 refused=0 fatais=0 frente Claude 08:19:54
+2 anim org.fossify.math zephyr run-20261226-082004.681Itb8O rc 0 frames shared=324 memory=0 imported=24 evicted=10 refused=0 fatais=0 frente Claude 08:20:20
+2 anim org.fossify.math zephyr run-20261226-082030.WX3r9Nx1 rc 0 frames shared=341 memory=0 imported=23 evicted=8 refused=0 fatais=0 frente Claude 08:20:45
+1 anim org.fossify.math zephyr run-20261226-082055.R0auLcGg rc 0 frames shared=333 memory=0 imported=27 evicted=11 refused=0 fatais=0 frente Claude 08:21:10
+1 anim org.fossify.math zephyr run-20261226-082121.q964aWWz rc 0 frames shared=341 memory=0 imported=23 evicted=10 refused=0 fatais=0 frente Claude 08:21:36
+2 anim org.fossify.math zephyr run-20261226-082146.6SMJBpSi rc 0 frames shared=329 memory=0 imported=23 evicted=9 refused=0 fatais=0 frente Claude 08:22:02
+2 anim org.fossify.math zephyr run-20261226-082212.unU0iUbJ rc 0 frames shared=344 memory=0 imported=22 evicted=9 refused=0 fatais=0 frente Claude 08:22:27
+1 anim org.fossify.math zephyr run-20261226-082237.RSbQWWOY rc 0 frames shared=341 memory=0 imported=25 evicted=11 refused=0 fatais=0 frente Claude 08:22:53
+1 scroll org.fossify.notes zephyr run-20261226-082303.BALezywE rc 0 frames shared=355 memory=0 imported=12 evicted=8 refused=0 fatais=0 frente Claude 08:23:21
+2 scroll org.fossify.notes zephyr run-20261226-082331.t9upZQzb rc 0 frames shared=381 memory=0 imported=12 evicted=8 refused=0 fatais=0 frente Claude 08:23:50
+2 scroll org.fossify.notes zephyr run-20261226-082400.XtB1GyM8 rc 0 frames shared=434 memory=0 imported=12 evicted=8 refused=0 fatais=0 frente Claude 08:24:19
+1 scroll org.fossify.notes zephyr run-20261226-082429.qW1c4Kkf rc 0 frames shared=381 memory=0 imported=12 evicted=8 refused=0 fatais=0 frente Claude 08:24:47
+1 scroll org.fossify.notes zephyr run-20261226-082458.eFonvW4I rc 0 frames shared=388 memory=0 imported=12 evicted=8 refused=0 fatais=0 frente Firefox 08:25:17
+2 scroll org.fossify.notes zephyr run-20261226-082527.kLjcfTiZ rc 0 frames shared=435 memory=0 imported=12 evicted=8 refused=0 fatais=0 frente Firefox 08:25:46
+2 scroll org.fossify.notes zephyr run-20261226-082626.oC1EF6KR rc 0 frames shared=402 memory=0 imported=17 evicted=13 refused=0 fatais=0 frente Claude 08:26:46
+1 scroll org.fossify.notes zephyr run-20261226-082656.8kfd69Ln rc 0 frames shared=375 memory=0 imported=17 evicted=13 refused=0 fatais=0 frente Claude 08:27:15

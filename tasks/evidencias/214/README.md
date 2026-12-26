@@ -125,4 +125,16 @@ Com a tela lenta há quase sempre dois quadros do fundo à frente do menu no Zep
 
 **Rodadas fora da conta.** Na `080912` (Zephyr, saída 3) a tela apagou no meio, às 08:09:17, e a sessão foi encerrada. A `080944` (Legacy) rodou com a tela apagada. As duas estão no arquivo de dados.
 
-**Em aberto.** O que faz a tela entrar no estado lento. Se um quadro adiantado, em vez de dois, mantém o ritmo e solta o menu antes.
+**Em aberto.** O que faz a tela entrar no estado lento.
+
+## Um ou dois quadros adiantados
+
+Build de laboratório da `193` com a fila sempre ligada e a profundidade fixa ([patch](profundidade-da-fila.patch), [rodadas](profundidade-193.txt)), 26/12, das 8h19 às 8h27, quatro rodadas por valor, só Zephyr.
+
+| | Um | Dois |
+| --- | ---: | ---: |
+| Rolagem do Notes, intervalo médio (ms) | 24,7 | 21,5 |
+| Rolagem, fila→tela p50 / p95 (ms) | 87,7 / 92,1 | 64,6 / 89,5 |
+| Menu da Calculadora, primeiro quadro p50 / p95 (ms, n=32) | 57,4 / 89,7 | 57,4 / 78,6 |
+
+Um só não solta o menu antes e piora a rolagem. Continuam dois. Em duas rodadas havia um navegador em primeiro plano, uma de cada valor.
