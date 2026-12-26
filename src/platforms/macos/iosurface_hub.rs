@@ -956,6 +956,7 @@ pub(crate) mod tests {
         static kIOSurfaceHeight: *const c_void;
         static kIOSurfaceBytesPerElement: *const c_void;
         static kIOSurfaceBytesPerRow: *const c_void;
+        static kIOSurfacePixelFormat: *const c_void;
     }
     #[link(name = "CoreFoundation", kind = "framework")]
     unsafe extern "C" {
@@ -985,7 +986,7 @@ pub(crate) mod tests {
     }
 
     /// A surface whose BGRA rows hold their own number, bottom row first.
-    fn surface() -> *mut c_void {
+    pub(crate) fn surface() -> *mut c_void {
         // SAFETY: plain CoreFoundation construction of a small test object.
         unsafe {
             let keys = [
@@ -993,13 +994,15 @@ pub(crate) mod tests {
                 kIOSurfaceHeight,
                 kIOSurfaceBytesPerElement,
                 kIOSurfaceBytesPerRow,
+                kIOSurfacePixelFormat,
             ];
-            let values = [W, H, 4, W * 4].map(|n| CFNumberCreate(std::ptr::null(), 9, &n));
+            let values = [W, H, 4, W * 4, i32::from_be_bytes(*b"BGRA")]
+                .map(|n| CFNumberCreate(std::ptr::null(), 9, &n));
             let dictionary = CFDictionaryCreate(
                 std::ptr::null(),
                 keys.as_ptr(),
                 values.as_ptr(),
-                4,
+                keys.len() as isize,
                 &raw const kCFTypeDictionaryKeyCallBacks,
                 &raw const kCFTypeDictionaryValueCallBacks,
             );

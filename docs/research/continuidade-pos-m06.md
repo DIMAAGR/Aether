@@ -1,5 +1,11 @@
 # Continuidade do Aether · M07 a M16
 
+26/12/2026 · Zephyr / [AET-221](../../tasks/221-zephyr-nucleo-metal.md) · **Núcleo Metal 4 em Rust desenhando fora da tela, sem app ligado.** [Evidências](../../tasks/evidencias/221/README.md).
+
+- **Decidido por medida.** `objc2-metal`, Metal 4, textura ligada a cada desenho e espera por evento.
+- **Próximo passo.** Memória em repouso e pico, erro da GPU no meio de um quadro e alvo macOS 26 na build. Depois, o compositor da [AET-213](../../tasks/213-zephyr-compositor.md) usa o núcleo para misturar camadas sem ler pixels na CPU.
+- **Bloqueio.** Shaders compilados na build dependem do compilador `metal`, que as Command Line Tools não trazem.
+
 26/12/2026 · Zephyr / [AET-213](../../tasks/213-zephyr-compositor.md) · **A camada do Flutter já sai da GPU sem cópia. O ritmo não mudou.** [Evidências](../../tasks/evidencias/213/README.md).
 
 - **Próximo passo.** Permitir mais de um quadro a caminho quando há camadas de app (`presentation.rs`, `takes_next`, e `app_layers.rs`, `finish`). Hoje `composed` e `redraw` impedem isso. Os avisos e devoluções de cada imagem precisam sair na confirmação dela.

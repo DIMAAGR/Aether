@@ -21,6 +21,10 @@ pub(crate) mod key_wrapping;
 pub(crate) mod legacy_digest;
 pub mod memory;
 pub(crate) mod memory_pressure;
+// No app path uses it yet (AET-221), only its tests.
+#[cfg(feature = "zephyr-core")]
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) mod metal;
 pub(crate) mod packet_stream;
 pub(crate) mod power_source;
 pub(crate) mod private_files;

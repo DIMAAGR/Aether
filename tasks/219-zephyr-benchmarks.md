@@ -48,9 +48,26 @@ python3 tests/differential/host/graphics_bench.py --report resultado.jsonl
 ```
 
 - [x] Ferramenta: [graphics_bench.c](../tests/differential/host/graphics_bench.c) e [graphics_bench.py](../tests/differential/host/graphics_bench.py). Confere o pixel final, o motor usado e os quadros entregues. Ordem ABBA. `--smoke` testa a ferramenta com quadros de 64×64.
-- [ ] Matriz completa com o Mac livre. Ela ocupa a GPU e não deve rodar com alguém usando a máquina.
+- [x] Matriz completa com o Mac livre, em 26/12/2026 (`run-20261226-101440.rXkEnCil`): 324 execuções, 0 falhas, 6 amostras por caso, quase todas em `Warning`. Mede só o provedor, sem app nem janela.
+
+| Mediana por quadro, ms | Legacy | Zephyr |
+| --- | ---: | ---: |
+| Limpar 1080×2400 a 60 por segundo | 9,07 | 1,69 |
+| Limpar 1080×2400 sem pausa | 7,50 | 0,29 |
+| Limpar 4096×4096 | 48,2 | 3,1 |
+| 1.000 chamadas | 9,49 | 3,23 |
+| 20.000 chamadas | 13,97 | 6,54 |
+| 2.000 consultas com resposta | 17,07 | 11,87 |
+| 64 camadas em 4096×4096 | 64,5 | 15,5 |
+| Enviar textura de 1024×1024 | 10,67 | 6,58 |
+| Enviar textura de 4096×4096 | 60,0 | 53,0 |
+| Criar 1 programa | 19,6 | 12,5 |
+| Criar 8 programas | 83,4 | 73,4 |
+
+Pico de memória do provedor: 142 MB no Legacy e 177 MB no Zephyr. Em 4096×4096, 243 e 490 MB. O ganho vem de não copiar a imagem. O que sobra é criar programas, enviar texturas e esperar respostas, custos iguais nos dois.
+
 - [ ] Causa de cada limite confirmada antes de mudar código.
-- [ ] Piso de comparação: a mesma cena de 1.000 retângulos em Metal puro, na ANGLE e no Zephyr atual. É a etapa 0 do [plano aprovado](../docs/architecture/zephyr-motor-proprio.md#7-plano-reestruturado).
+- [ ] Piso de comparação: a mesma cena em Metal puro, na ANGLE e no Zephyr atual. Metal puro e ANGLE [medidos](evidencias/221/README.md) com 3 e 64 camadas. Falta o Zephyr atual. É a etapa 0 do [plano aprovado](../docs/architecture/zephyr-motor-proprio.md#7-plano-reestruturado).
 
 **O que ela não mede.** ART, HWUI, Binder, SurfaceFlinger, a janela e o tempo até a tela. O custo de a janela ler o quadro também fica fora.
 

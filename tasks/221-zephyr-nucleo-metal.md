@@ -1,6 +1,6 @@
 # AET-221 — Zephyr Z12: núcleo gráfico em Rust sobre Metal
 
-**Estado:** Planejada (etapa 1 da ordem aprovada em 26/12/2026) · **Depende de:** [AET-209](209-zephyr-fundacao-core.md), [AET-210](210-zephyr-qgk-ciclo-vida.md), [AET-219](219-zephyr-benchmarks.md).
+**Estado:** Em andamento · núcleo mínimo fora da tela ([evidências](evidencias/221/README.md)) · **Depende de:** [AET-209](209-zephyr-fundacao-core.md), [AET-210](210-zephyr-qgk-ciclo-vida.md), [AET-219](219-zephyr-benchmarks.md).
 **Trilha:** Zephyr (`Z12`) · **Decisão:** [ADR 113](../docs/decisions/decisoes.md#adr-113--zephyr-subsistema-gráfico-dinâmico-em-migração-incremental) · **Plano:** [motor próprio](../docs/architecture/zephyr-motor-proprio.md#7-plano-reestruturado)
 
 ## Objetivo
@@ -9,23 +9,30 @@ A base que o compositor, a janela, o motor 2D, o GLES e o Vulkan vão usar: disp
 
 ## Implementação
 
-- [ ] Escolher a ligação com o Metal por medida: `objc2-metal` contra uma ponte C pequena. Registrar custo por chamada, tamanho e licença.
+- [x] Escolher a ligação com o Metal por medida: `objc2-metal`, que custa o mesmo que Objective-C puro e que uma ponte C. Licença Zlib, Apache 2.0 ou MIT. Incluir no `THIRD_PARTY_NOTICES.md` quando entrar na build pública.
 - [ ] Regras e estado em `src/subsystems/zephyr/`. Metal em `src/platforms/macos/`. Sem `Box<dyn Trait>`, trava ou alocação no caminho de cada quadro.
-- [ ] Comparar Metal 4 e Metal clássico no mesmo teste e fixar um caminho só. O macOS mínimo do projeto é o 26.
+- [x] Comparar Metal 4 e Metal clássico no mesmo teste e fixar um caminho só: Metal 4. O macOS mínimo do projeto é o 26.
 - [ ] Alinhar o alvo declarado no código ao macOS 26. Hoje a `build.rs` e o provedor ANGLE usam 14.
-- [ ] Capacidades lidas do dispositivo com `supportsFamily`. Nada fixo para o M3.
-- [ ] Shaders próprios compilados na build e conferidos por digest. Nenhum texto de shader compilado na abertura.
+- [x] Capacidades lidas do dispositivo com `supportsFamily`. Nada fixo para o M3.
+- [ ] Shaders próprios compilados na build e conferidos por digest. Nenhum texto de shader compilado na abertura. **Bloqueio:** o compilador `metal` não vem com as Command Line Tools deste Mac. Hoje o núcleo compila o texto ao abrir, em cerca de 2 ms, ou 232 ms na primeira vez.
 - [ ] Buffers, texturas e IOSurface com dono claro e reaproveitamento por classe.
-- [ ] Passes com ação de carga e gravação explícitas.
-- [ ] Sincronização por evento Metal, sem espera na CPU por quadro.
+- [x] Passes com ação de carga e gravação explícitas.
+- [x] Sincronização por evento Metal, sem espera na CPU por quadro. Até três quadros ao mesmo tempo. O quarto é recusado.
 - [ ] Orçamento, repouso e pressão pelos estados do QGK.
 
 ## Validação
 
-- [ ] Testes de imagem fora da tela: limpar, retângulo, textura, mistura e recorte, contra pixels esperados.
-- [ ] Mesma cena em Metal puro, ANGLE e núcleo novo. A diferença para o Metal puro é o custo do Zephyr.
-- [ ] Negativos: recurso em uso liberado, tamanho inválido, textura de outro dono, dispositivo perdido, orçamento estourado.
+- [x] Testes de imagem fora da tela: limpar, retângulo, textura, mistura e recorte, contra pixels esperados.
+- [x] Mesma cena em Metal puro, ANGLE e núcleo novo. Sem custo próprio medido sobre o Metal puro.
+- [x] Negativos: recurso em uso liberado, tamanho inválido, textura de outro dono, orçamento estourado.
+- [ ] Negativo: dispositivo perdido ou erro da GPU no meio de um quadro.
 - [ ] Memória em repouso e pico, com pressão `Normal` e `Warning`.
 - [ ] Avaliar a exposição no [Aether Settings](182-configuracoes-android.md).
 
 **Reversão.** O núcleo entra sem nenhum caminho de app ligado a ele.
+
+## Entregue em 26/12/2026
+
+`src/platforms/macos/metal/`, atrás da feature `zephyr-core`, desligada por padrão. Desenha retângulos de cor e textura sobre uma textura ou IOSurface, em ordem, com recorte, alfa e limite de memória. A build do Aether não muda. As regras de `subsystems/zephyr` entram com o primeiro uso, no compositor da [AET-213](213-zephyr-compositor.md).
+
+Reproduzir: `cargo test --lib --features keystore,zephyr-core platforms::macos::metal -- --test-threads=1` e `tests/differential/host/layers_bench.sh 8 300`.
