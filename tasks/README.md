@@ -432,7 +432,7 @@ Direção aprovada no [ADR 017](../docs/decisions/decisoes.md#adr-017--cinco-pil
 | AET-210 | [Zephyr Z02: ciclo de vida gráfico integrado ao QGK](210-zephyr-qgk-ciclo-vida.md) | Concluída em `25/12/2026` (QGK/buffers) · `0.23.28+186` (`Math` idle `31,64 MiB`, `Notes` `reuses=42`/`idle_releases=0`; follow-ups sem foco/minimizada e `Z03–Z09`) | AET-209 |
 | AET-211 | [Zephyr Z03: apresentador nativo macOS em Rust (A/B com Swift)](211-zephyr-apresentador-rust.md) | Planejada (etapa 3 do ADR 113) | AET-212, AET-213, AET-221 |
 | AET-212 | [Zephyr Z04: memória gráfica compartilhada e zero-copy (`IOSurface` / fences)](212-zephyr-memoria-zero-copy.md) | Em andamento · `0.23.33+191` ([IOSurface em uso, CPU do provedor −46% e −75%, memória igual ou abaixo do Legacy com o app parado ou lento](evidencias/212/README.md); faltam fence assíncrona e mais apps) | AET-209, AET-210 |
-| AET-213 | [Zephyr Z05: compositor dinâmico e damage tracking ponta a ponta](213-zephyr-compositor.md) | Planejada (etapa 2 do ADR 113; inclui `buffer age`, histórico, fallback e métricas) | AET-212, AET-221 |
+| AET-213 | [Zephyr Z05: compositor dinâmico e damage tracking ponta a ponta](213-zephyr-compositor.md) | Em andamento · camada do Flutter direto da GPU ([evidências](evidencias/213/README.md)). Compositor próprio planejado (etapa 2 do ADR 113) | AET-212, AET-221 |
 | AET-214 | [Zephyr Z06: frame scheduler e VSync real (`CADisplayLink`)](214-zephyr-frame-scheduler.md) | Em andamento · `0.23.35+193` ([lotes 1 e 2 entregues sem aceite: quadros adiantados só com a tela lenta; rolagem do Notes em 44 ms da fila à tela contra 59 do Legacy; menu ainda atrás com a tela lenta](evidencias/214/README.md)) | AET-212 |
 | AET-215 | [Zephyr Z07: interface do Android no motor próprio (HWUI)](215-zephyr-hwui-shaders.md) | Planejada (etapa 7 do ADR 113; objetivo trocado em 26/12/2026) | AET-216, AET-222 |
 | AET-216 | [Zephyr Z08: frontend GLES próprio e redução/substituição da ANGLE](216-zephyr-frontend-gles.md) | Planejada (etapa 6 do ADR 113) | AET-212, AET-214, AET-221 |
@@ -442,7 +442,7 @@ Direção aprovada no [ADR 017](../docs/decisions/decisoes.md#adr-017--cinco-pil
 | AET-220 | [Zephyr Graphics Lab: um app para testar todo o caminho gráfico](220-graphics-lab.md) | Em andamento · primeira versão com Canvas e GLES conferida no Android de referência. Faltam o Aether, o aparelho físico e Vulkan | AET-219 |
 | AET-221 | [Zephyr Z12: núcleo gráfico em Rust sobre Metal](221-zephyr-nucleo-metal.md) | Planejada (etapa 1 do ADR 113) | AET-209, AET-210, AET-219 |
 | AET-222 | [Zephyr Z13: motor 2D próprio](222-zephyr-motor-2d.md) | Planejada (etapa 5 do ADR 113) | AET-220, AET-221 |
-| AET-223 | [Zephyr Z14: desenho do Flutter antes do Impeller](223-zephyr-flutter.md) | Em andamento · engine substituta da mesma versão provada em fixture. Falta medir se há ganho | AET-219, AET-222 |
+| AET-223 | [Zephyr Z14: desenho do Flutter antes do Impeller](223-zephyr-flutter.md) | Em andamento · engine substituta da mesma versão provada em fixture. Tempo por etapa medido. Falta provar se há ganho | AET-219, AET-222 |
 | AET-224 | [Zephyr Z15: ponto mais alto de integração por tecnologia](224-zephyr-integracao-por-tecnologia.md) | Em andamento · mapa inicial | AET-219 |
 
 ## Como fechar uma tarefa

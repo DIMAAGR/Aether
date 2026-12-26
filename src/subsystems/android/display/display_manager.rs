@@ -71,7 +71,7 @@ const EX_UNSUPPORTED_OPERATION: i32 = -7;
 fn write_display_info(writer: &mut Writer, config: DisplayConfiguration) {
     let (width, height) = (config.width as i32, config.height as i32);
     let dpi = config.density_dpi;
-    let hz = config.refresh_hz as f32;
+    let hz = config.refresh.hz();
     writer
         .i32(0) // layer stack
         .i32(FLAGS)

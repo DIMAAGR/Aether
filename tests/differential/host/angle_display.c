@@ -5,6 +5,7 @@
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 #include <GLES3/gl3.h>
+#include <GLES2/gl2ext.h>
 #include <dirent.h>
 #include <dlfcn.h>
 #include <errno.h>
@@ -719,10 +720,21 @@ static void follow_glFramebufferRenderbuffer(GLenum target, GLenum point, GLenum
     angle.glFramebufferRenderbuffer(target, point, kind, renderbuffer);
     attach(target, point, 0, 0, 0, 0);
 }
+static int ios_samples(const struct surface *s) {
+    EGLint samples = 0;
+    p_eglGetConfigAttrib(display, configs[s->config], EGL_SAMPLES, &samples);
+    return samples > 1;
+}
+static GLuint ios_picture(const struct surface *s) {
+    return s->ios_active && s->ios_context == bound.context ? s->ios[s->ios_slot].framebuffer : 0;
+}
+// Where the app draws instead of on its surface. One with several samples per
+// pixel stays the surface of ANGLE, which also reads it as the app expects, and
+// each frame is joined into its picture as it leaves.
 static GLuint active_ios_fbo(unsigned int id) {
     if (!id || id > SURFACES) return 0;
-    const struct surface *s = &surfaces[id - 1];
-    return s->ios_active && s->ios_context == bound.context ? s->ios[s->ios_slot].framebuffer : 0;
+    GLuint picture = ios_picture(&surfaces[id - 1]);
+    return picture && !ios_samples(&surfaces[id - 1]) ? picture : 0;
 }
 // The app sees framebuffer 0, whatever stands for it.
 static GLuint standing_for(GLuint framebuffer, unsigned int id) { return framebuffer ? framebuffer : active_ios_fbo(id); }
@@ -891,7 +903,7 @@ static int ios_ensure_slot(struct surface *s, unsigned int slot) {
     angle.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     int complete = p_eglBindTexImage(display, i->egl, EGL_BACK_BUFFER);
     if (complete) {
-        ios_storage(s);
+        if (!ios_samples(s)) ios_storage(s);
         gl.glGenFramebuffers(1, &i->framebuffer);
         angle.glBindFramebuffer(GL_FRAMEBUFFER, i->framebuffer);
         angle.glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, i->texture, 0);
@@ -1331,9 +1343,7 @@ static int enable_iosurface(void) {
     unsigned int id = in32(), opaque = in32();
     if (!in_done() || !id || id != bound.draw) return refuse();
     struct surface *s = &surfaces[id - 1];
-    EGLint samples = 0;
-    p_eglGetConfigAttrib(display, configs[s->config], EGL_SAMPLES, &samples);
-    if (!ios_enabled || ios_hub_port == MACH_PORT_NULL || current->version < 2 || samples > 1) return answer(EGL_BAD_MATCH);
+    if (!ios_enabled || ios_hub_port == MACH_PORT_NULL || current->version < 2) return answer(EGL_BAD_MATCH);
     if (s->ios_active) return answer(EGL_SUCCESS);
     if (!s->ios_token) {
         arc4random_buf(&s->ios_token, sizeof(s->ios_token));
@@ -1371,6 +1381,30 @@ static int gpu_done(void) {
     return result == EGL_CONDITION_SATISFIED_KHR;
 }
 
+static int ios_join_samples(struct surface *s) {
+    if (bound.read != bound.draw) return 0;
+    int full = current->version > 2;
+    static PFNGLBLITFRAMEBUFFERPROC blit_2; // OpenGL ES 2 has it by another name
+    if (!full && !blit_2) blit_2 = (PFNGLBLITFRAMEBUFFERPROC)gl_symbol("glBlitFramebufferANGLE");
+    PFNGLBLITFRAMEBUFFERPROC blit = full ? gl.glBlitFramebuffer : blit_2;
+    if (!blit) return 0;
+    GLenum pending = angle.glGetError();
+    if (pending && !current->error) current->error = pending;
+    GLboolean scissor = gl.glIsEnabled(GL_SCISSOR_TEST);
+    if (scissor) gl.glDisable(GL_SCISSOR_TEST);
+    angle.glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+    angle.glBindFramebuffer(GL_DRAW_FRAMEBUFFER, ios_picture(s));
+    GLint source = full ? integer(GL_READ_BUFFER) : GL_BACK;
+    if (source != GL_BACK) angle.glReadBuffer(GL_BACK);
+    blit(0, 0, s->width, s->height, 0, 0, s->width, s->height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    GLenum failed = angle.glGetError(); // ours, never the app's
+    if (source != GL_BACK) angle.glReadBuffer(source);
+    angle.glBindFramebuffer(GL_DRAW_FRAMEBUFFER, standing_for(current->draw_fbo, bound.draw));
+    angle.glBindFramebuffer(GL_READ_FRAMEBUFFER, standing_for(current->read_fbo, bound.read));
+    if (scissor) gl.glEnable(GL_SCISSOR_TEST);
+    if (failed) fprintf(stderr, "ANGLE: samples not joined, GL %#x\n", failed);
+    return !failed;
+}
 static int swap_iosurface(void) {
     unsigned int id = in32();
     GLsizei width = in32(), height = in32();
@@ -1390,7 +1424,7 @@ static int swap_iosurface(void) {
         if (s->ios[was].stale) --s->ios[was].stale;
         else s->ios[was].busy = 0;
     }
-    if (!active_ios_fbo(id) || width != s->width || height != s->height || s->ios_opaque != (opaque != 0)) {
+    if (!ios_picture(s) || width != s->width || height != s->height || s->ios_opaque != (opaque != 0)) {
         o[0] = EGL_BAD_MATCH;
         return 1;
     }
@@ -1412,7 +1446,7 @@ static int swap_iosurface(void) {
     // fence with this one. So the GPU finishes the picture first. It costs the
     // wait that reading the pixels back also had, and none of the copies.
     unsigned long long from = emit_stats ? now_ns() : 0;
-    if (!gpu_done()) { o[0] = EGL_BAD_ACCESS; return 1; }
+    if ((ios_samples(s) && !ios_join_samples(s)) || !gpu_done()) { o[0] = EGL_BAD_ACCESS; return 1; }
     if (emit_stats) {
         ios_wait_ns += now_ns() - from;
         ++ios_swaps;
@@ -1697,9 +1731,10 @@ static int context_command(unsigned int op) {
 }
 
 // ANGLE on Metal loses the stencil clear of the first frame of a pbuffer: paths
-// that Impeller counts in the stencil come out inverted. Depth and stencil start
-// undefined for the app, so one clear before its first command changes nothing
-// it may rely on. Its own state stays.
+// that Impeller counts in the stencil come out inverted. With several samples it
+// loses all of the first frame, unless that begins with a clear of the whole
+// surface. All of it starts undefined for the app, so one clear before its first
+// command changes nothing it may rely on. Its own state stays.
 static void first_clear(struct surface *s) {
     int full = current->version > 2, plain = current->version == 1;
     GLboolean scissor = gl.glIsEnabled(GL_SCISSOR_TEST), discard = full && gl.glIsEnabled(GL_RASTERIZER_DISCARD), depth;
@@ -1712,7 +1747,20 @@ static void first_clear(struct surface *s) {
     if (discard) gl.glDisable(GL_RASTERIZER_DISCARD);
     gl.glDepthMask(GL_TRUE);
     gl.glStencilMask(~0u);
-    gl.glClear(GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+    int colour = ios_samples(s);
+    GLboolean mask[4];
+    GLfloat value[4];
+    if (colour) {
+        gl.glGetBooleanv(GL_COLOR_WRITEMASK, mask);
+        gl.glGetFloatv(GL_COLOR_CLEAR_VALUE, value);
+        gl.glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        gl.glClearColor(0, 0, 0, 0);
+    }
+    gl.glClear(GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT | (colour ? GL_COLOR_BUFFER_BIT : 0));
+    if (colour) {
+        gl.glColorMask(mask[0], mask[1], mask[2], mask[3]);
+        gl.glClearColor(value[0], value[1], value[2], value[3]);
+    }
     if (plain) gl.glStencilMask(front);
     else {
         gl.glStencilMaskSeparate(GL_FRONT, front);

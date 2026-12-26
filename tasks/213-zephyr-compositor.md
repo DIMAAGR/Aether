@@ -1,6 +1,6 @@
 # AET-213 — Zephyr Z05: compositor dinâmico, gerenciamento de superfícies e damage tracking
 
-**Estado:** Planejada (etapa 2 da [ordem aprovada](../docs/decisions/decisoes.md#adr-113--zephyr-subsistema-gráfico-dinâmico-em-migração-incremental) em 26/12/2026. É o primeiro uso real do núcleo próprio) · **Depende de:** [AET-212](212-zephyr-memoria-zero-copy.md), [AET-221](221-zephyr-nucleo-metal.md).  
+**Estado:** Em andamento · camada única do app direto da GPU, sem o núcleo próprio ([evidências](evidencias/213/README.md)). O compositor segue planejado (etapa 2 da [ordem aprovada](../docs/decisions/decisoes.md#adr-113--zephyr-subsistema-gráfico-dinâmico-em-migração-incremental) em 26/12/2026. É o primeiro uso real do núcleo próprio) · **Depende de:** [AET-212](212-zephyr-memoria-zero-copy.md), [AET-221](221-zephyr-nucleo-metal.md).  
 **Trilha:** Zephyr (`Z05`) · **Decisão:** [ADR 113](../docs/decisions/decisoes.md#adr-113--zephyr-subsistema-gráfico-dinâmico-em-migração-incremental).
 
 ## Objetivo
@@ -12,6 +12,17 @@ Centralizar a composição dinâmica no Zephyr preservando os contratos do `Surf
 - [x] `AETHER_TRACE_DAMAGE=1` implementado em `src/subsystems/android/display/scene_wire/drawing.rs:219-243`: em `run-20261225-182629.PmQw2a9n`, o `Notes` emitiu **`46× rect=[0,0,600,1334]`** (janela inteira, não o retângulo `4×48` do cursor!) e o `Math` `7× rect=[0,0,600,1334]`. Motivo confirmado: `tests/fixtures/egl_probe/display.c:1111-1113` ainda **não expõe** `EGL_KHR_partial_update` nem `EGL_KHR_swap_buffers_with_damage` (nem `EGL_EXT_buffer_age`).
 
 - [x] Causa completa lida no HWUI do Android 15 em 26/12/2026: [por que o app redesenha tudo](../docs/research/caminho-grafico.md#3-por-que-o-app-redesenha-tudo). O pedido de superfície que preserva o conteúdo também falha, com zero configurações. Só a idade do buffer falta para o HWUI limitar o desenho. `EGL_KHR_swap_buffers_with_damage` já vem do libEGL do Android.
+
+## Entrega antecipada: camada única do app direto da GPU
+
+O caminho rápido não compõe nada, então não depende do [núcleo Metal](221-zephyr-nucleo-metal.md). Ele entrou antes porque o Flutter era o caso mais lento medido. Misturar camadas segue na CPU até o núcleo existir.
+
+- [x] Imagem compartilhada para superfície com várias amostras, com as leituras e trocas de contexto do app preservadas.
+- [x] Camada opaca que sozinha cobre a tela é mostrada sem leitura pela CPU. A mistura lê cada imagem uma vez.
+- [x] O buffer volta ao app só depois que a janela confirma o quadro seguinte, e antes do aviso de conclusão.
+- [x] Fechar o app durante a animação não trava mais.
+- [ ] Mais de um quadro a caminho com camadas de app. Cada imagem enviada guarda os próprios avisos e devoluções.
+- [ ] Conferir na tela menu e diálogo sobre a camada, e repetir o [Graphics Lab](220-graphics-lab.md).
 
 ## Checklist de implementação — Composição dinâmica
 

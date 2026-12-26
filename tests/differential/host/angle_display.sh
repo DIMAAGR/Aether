@@ -49,7 +49,8 @@ if [ "${1:-}" = shared ]; then
     # The provider that ships, not the one just compiled.
     xcrun clang -O2 -Wall -Wextra -Werror -Wno-deprecated-declarations -framework CoreFoundation -framework IOSurface \
         -I"$work" tests/differential/host/shared_frames.c -o "$work/shared_frames"
-    "$work/shared_frames" "$PWD/essentials/graphics/angle_display" "$angle"
+    "$work/shared_frames" "$PWD/essentials/graphics/angle_display" "$angle" 0
+    "$work/shared_frames" "$PWD/essentials/graphics/angle_display" "$angle" 4
     exit
 fi
 if [ "${1:-}" = bench ]; then

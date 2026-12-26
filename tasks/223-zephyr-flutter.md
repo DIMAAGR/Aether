@@ -17,7 +17,7 @@ Descobrir, com provas, se o Zephyr deve receber a `DisplayList` do Flutter e des
 
 ## A provar, nesta ordem
 
-- [ ] Onde está o tempo de um quadro Flutter no Aether, por etapa. Precisa do Mac livre.
+- [x] Onde está o tempo de um quadro Flutter no Aether: na espera pela tela, com um quadro por vez. O Dart leva de 0,2 a 1 ms. [Medição](evidencias/213/README.md).
 - [ ] Bytes e chamadas GLES das mesmas cenas, para comparar com as listas.
 - [ ] Teto do ganho com o Impeller avulso sobre Metal (arquivo oficial de 237 MB, baixar só com autorização).
 - [ ] As mesmas cenas por Vulkan com KosmicKrisp ([AET-217](217-zephyr-vulkan.md)).

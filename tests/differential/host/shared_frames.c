@@ -1,6 +1,7 @@
 // The ring of shared pictures, against the real provider: when a picture may
 // be read, when its slot may be drawn again and what the app sees meanwhile.
-// Arguments: the provider and the directory of the ANGLE libraries.
+// Arguments: the provider, the directory of the ANGLE libraries and how many
+// samples the surface has, 0 for none.
 #include <CoreFoundation/CoreFoundation.h>
 #include <IOSurface/IOSurface.h>
 #include <fcntl.h>
@@ -155,7 +156,8 @@ static void starts_with_surface(void) {
 }
 
 int main(int argc, char **argv) {
-    CHECK(argc == 3);
+    CHECK(argc == 4);
+    unsigned int samples = atoi(argv[3]), config = 0;
     int pair[2];
     CHECK(!socketpair(AF_UNIX, SOCK_STREAM, 0, pair));
     // The provider ends when this end closes. It must not hold a copy.
@@ -187,20 +189,25 @@ int main(int argc, char **argv) {
     all(1, "D", 1);
     CHECK(ask(OP_HELLO, WORDS(WIRE_REVISION))[0] == WIRE_REVISION);
     CHECK(ask(OP_CAPABILITIES, NULL, 0)[0] == CAP_IOSURFACE);
-    ask(OP_CONFIGS, NULL, 0);
-    unsigned int *r = ask(OP_CREATE_CONTEXT, WORDS(0, 0, 3)), first = r[1];
+    unsigned int *r = ask(OP_CONFIGS, NULL, 0);
+    enum { SAMPLES = 16 }; // where EGL_SAMPLES is in a configuration
+    while (config < r[0] && r[1 + config * CONFIG_FIELDS + SAMPLES] != samples) ++config;
+    CHECK(config < r[0]);
+    r = ask(OP_CREATE_CONTEXT, WORDS(0, 0, 3));
+    unsigned int first = r[1];
     CHECK(r[0] == SUCCESS);
     r = ask(OP_CREATE_CONTEXT, WORDS(0, 0, 3));
     CHECK(r[0] == SUCCESS);
     unsigned int second = r[1];
-    r = ask(OP_CREATE_SURFACE, WORDS(0, SIZE, SIZE));
+    r = ask(OP_CREATE_SURFACE, WORDS(config, SIZE, SIZE));
     CHECK(r[0] == SUCCESS);
     surface = r[1];
     select_context(first);
     starts_with_surface();
     CHECK(ask(OP_ENABLE_IOSURFACE, WORDS(surface, 1))[0] == SUCCESS);
 
-    // The app still has the default framebuffer.
+    // The app still has the default framebuffer, with the samples it asked for.
+    CHECK(integer(GL_SAMPLES) == samples);
     CHECK(integer(GL_DRAW_FRAMEBUFFER_BINDING) == 0 && integer(GL_READ_FRAMEBUFFER_BINDING) == 0);
     CHECK(integer(GL_READ_BUFFER) == GL_BACK && integer(GL_DRAW_BUFFER0) == GL_BACK);
     put(OP_glDrawBuffers, WORDS(1, 4, GL_BACK));
@@ -248,6 +255,19 @@ int main(int argc, char **argv) {
     starts_with_surface();
     CHECK(swap(shown[2], &shown[5]) == SUCCESS && pixel(shown[5], SIZE - 1) == 80 << 16);
     select_context(first);
+
+    // The same on OpenGL ES 2, which has other names for some of it. What the
+    // app left on, as the scissor of draw(), neither cuts the picture nor goes.
+    context = 0;
+    r = ask(OP_CREATE_CONTEXT, WORDS(0, 0, 2));
+    CHECK(r[0] == SUCCESS);
+    select_context(r[1]);
+    draw(85);
+    CHECK(swap(shown[3], &shown[6]) == SUCCESS && ask(OP_glGetError, NULL, 0)[0] == GL_NO_ERROR);
+    CHECK(pixel(shown[6], SIZE - 1) == 85 << 16 && pixel(shown[6], 0) == 0x0000ff);
+    CHECK(integer(GL_FRAMEBUFFER_BINDING) == 0 && integer(GL_SCISSOR_TEST) == 1);
+    select_context(first);
+    CHECK(swap(shown[6], &shown[3]) == SUCCESS);
 
     // OpenGL ES 1 has no framebuffer objects: it draws on a whole surface, and
     // its frames go as pixels.
@@ -354,6 +374,6 @@ int main(int argc, char **argv) {
     close(channel);
     CHECK(waitpid(pid, &status, 0) == pid && WIFEXITED(status) && WEXITSTATUS(status) == 0);
     CHECK(late < 3);
-    printf("shared frames: %d surfaces, recovered after %d frames without a return\n", known_count, recovered);
+    printf("shared frames: %u samples, %d surfaces, recovered after %d frames without a return\n", samples, known_count, recovered);
     return 0;
 }

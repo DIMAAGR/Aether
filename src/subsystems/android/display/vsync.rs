@@ -24,30 +24,47 @@ const REQUEST_NEXT: u8 = 1;
 const CLIENT: usize = 1;
 const REVOKED: usize = 2;
 
-/// A single phase for all consumers of the configured logical refresh rate.
-/// Compute each boundary from the index to avoid accumulating rounding drift.
-#[derive(Clone, Copy)]
-struct Cadence {
-    hz: u64,
+/// How often the display shows a new frame, as an exact fraction: 59.94 Hz is
+/// 60000 frames in 1001 seconds. Every consumer derives its period and phase
+/// from here. Each boundary comes from its index, so no rounding accumulates.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) struct Refresh {
+    frames: u32,
+    seconds: u32,
 }
 
-impl Cadence {
+impl Refresh {
+    /// The logical rate of every display so far, whatever the monitor does.
+    pub(super) const DEFAULT: Self = Self {
+        frames: 60,
+        seconds: 1,
+    };
+
     fn phase(self, now: u64) -> u64 {
-        (now / NANOS_PER_SECOND) * self.hz + (now % NANOS_PER_SECOND) * self.hz / NANOS_PER_SECOND
+        let second = u128::from(self.seconds) * u128::from(NANOS_PER_SECOND);
+        (u128::from(now) * u128::from(self.frames) / second) as u64
     }
 
     fn deadline(self, index: u64) -> u64 {
-        (index / self.hz) * NANOS_PER_SECOND
-            + ((index % self.hz) * NANOS_PER_SECOND).div_ceil(self.hz)
+        let second = u128::from(self.seconds) * u128::from(NANOS_PER_SECOND);
+        (u128::from(index) * second).div_ceil(u128::from(self.frames)) as u64
+    }
+
+    /// In nanoseconds, rounded up.
+    pub(super) const fn period(self) -> i64 {
+        (self.seconds as u64 * NANOS_PER_SECOND).div_ceil(self.frames as u64) as i64
+    }
+
+    pub(super) fn hz(self) -> f32 {
+        (f64::from(self.frames) / f64::from(self.seconds)) as f32
     }
 }
 
 // Android 15 SurfaceFlinger::calculateMaxAcquiredBufferCount. Our only
 // timeline gives the application until the next pulse and schedules no
 // separate scanout stage. The platform minimum is one acquired buffer.
-pub(super) fn max_acquired_buffers(hz: u64) -> i32 {
-    let cadence = Cadence { hz };
-    let period = cadence.deadline(1);
+pub(super) fn max_acquired_buffers(refresh: Refresh) -> i32 {
+    let period = refresh.period() as u64;
     let app_budget = period;
     let compositor_budget = 0;
     acquired_limit(period, app_budget + compositor_budget)
@@ -59,7 +76,7 @@ fn acquired_limit(period: u64, latency: u64) -> i32 {
 
 #[test]
 fn acquired_limit_rounds_up_partial_pipeline_stages() {
-    assert_eq!(max_acquired_buffers(60), 1);
+    assert_eq!(max_acquired_buffers(Refresh::DEFAULT), 1);
     assert_eq!(acquired_limit(10, 20), 1);
     assert_eq!(acquired_limit(10, 21), 2);
     assert_eq!(acquired_limit(10, 40), 3);
@@ -110,9 +127,7 @@ pub(super) fn latest(
     reply: &mut crate::subsystems::android::binder::wire::Writer,
 ) -> io::Result<()> {
     let config = view.configuration().ok_or(ErrorKind::NotConnected)?;
-    let cadence = Cadence {
-        hz: config.refresh_hz as u64,
-    };
+    let cadence = config.refresh;
     let index = cadence.phase(monotonic_ns()?);
     let next = cadence.deadline(index + 1);
     reply
@@ -149,7 +164,7 @@ impl Events {
         let control = connect(
             revoked,
             view.lifetime.clone(),
-            config.refresh_hz,
+            config.refresh,
             &count,
             Some(BitTubeSender(sender)),
         )?;
@@ -174,7 +189,7 @@ impl Events {
 pub(super) fn connect(
     revoked: File,
     lifetime: Weak<DisplayLifetime>,
-    hz: u32,
+    refresh: Refresh,
     connections: &Arc<AtomicUsize>,
     tube: Option<BitTubeSender>,
 ) -> io::Result<UnixStream> {
@@ -221,14 +236,7 @@ pub(super) fn connect(
         .name("android-display-vsync".into())
         .spawn(move || {
             let _connection = connection;
-            let _ = serve(
-                host,
-                revoked,
-                lifetime,
-                queue,
-                Cadence { hz: hz.into() },
-                tube,
-            );
+            let _ = serve(host, revoked, lifetime, queue, refresh, tube);
         })?;
     if let Some(live) = &mut collection {
         live.vsync_workers.as_mut().unwrap().workers.push(worker);
@@ -241,7 +249,7 @@ fn serve(
     revoked: File,
     lifetime: Weak<DisplayLifetime>,
     queue: ReadQueue,
-    cadence: Cadence,
+    cadence: Refresh,
     tube: Option<BitTubeSender>,
 ) -> io::Result<()> {
     // Keep the registered descriptor alive until after the wait loop.
@@ -392,7 +400,7 @@ mod tests {
         let mut events = Events::new(&view).unwrap();
         let [rx, _tx] = events.steal().unwrap();
         let mut rx = UnixStream::from(OwnedFd::from(rx));
-        let cadence = Cadence { hz: 60 };
+        let cadence = Refresh::DEFAULT;
         let mut previous = 0;
         for _ in 0..8 {
             let mut w = Writer::default();
@@ -422,12 +430,50 @@ mod tests {
 
     #[test]
     fn cadence_rounds_each_boundary_without_drift() {
-        let cadence = Cadence { hz: 60 };
+        let cadence = Refresh::DEFAULT;
         assert_eq!(cadence.deadline(60 * 60 * 60), 3_600 * NANOS_PER_SECOND);
         for index in 1..=120 {
             assert_eq!(cadence.phase(cadence.deadline(index)), index);
             assert_eq!(cadence.phase(cadence.deadline(index) - 1), index - 1);
         }
+    }
+
+    #[test]
+    fn fractional_rates_keep_their_phase_for_a_month() {
+        for (frames, seconds, period) in [
+            (24_000, 1001, 41_708_334),
+            (30_000, 1001, 33_366_667),
+            (60_000, 1001, 16_683_334),
+            (120_000, 1001, 8_341_667),
+            (60, 1, 16_666_667),
+            (240, 1, 4_166_667),
+        ] {
+            let refresh = Refresh { frames, seconds };
+            assert_eq!(refresh.period(), period);
+            let cycles = 30 * 24 * 3600 / u64::from(seconds);
+            // Whole cycles end exactly, however many went by.
+            let last = cycles * u64::from(frames);
+            assert_eq!(
+                refresh.deadline(last),
+                cycles * u64::from(seconds) * NANOS_PER_SECOND
+            );
+            for index in last..last + 500 {
+                let at = refresh.deadline(index);
+                assert_eq!(refresh.phase(at), index);
+                assert_eq!(refresh.phase(at - 1), index - 1);
+                assert!(
+                    (period - 1..=period).contains(&((refresh.deadline(index + 1) - at) as i64))
+                );
+            }
+        }
+        assert_eq!(Refresh::DEFAULT.hz(), 60.0);
+        let ntsc = Refresh {
+            frames: 60_000,
+            seconds: 1001,
+        };
+        assert!((ntsc.hz() - 59.94).abs() < 0.001);
+        // The largest uptime does not overflow.
+        assert!(ntsc.phase(u64::MAX) > 0);
     }
 
     #[test]

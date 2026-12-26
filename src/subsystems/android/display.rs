@@ -65,7 +65,7 @@ pub struct DisplayConfiguration {
     width: u32,
     height: u32,
     density_dpi: u32,
-    refresh_hz: u32,
+    refresh: vsync::Refresh,
     initial_task: Option<[i32; 2]>,
     desktop_scale: u32,
 }
@@ -114,7 +114,7 @@ impl DisplayConfiguration {
             width,
             height,
             density_dpi,
-            refresh_hz: 60,
+            refresh: vsync::Refresh::DEFAULT,
             initial_task: None,
             desktop_scale: 0,
         })
@@ -275,14 +275,16 @@ impl PrivateDisplay {
         vsync::connect(
             self.disconnection.try_clone()?,
             Arc::downgrade(&self.lifetime),
-            self.configuration.refresh_hz,
+            self.configuration.refresh,
             &self.vsync_connections,
             None,
         )
     }
 
+    /// The nearest whole rate, for a reader that takes no fraction.
     pub(crate) fn refresh_hz(&self) -> Option<u32> {
-        self.active().then_some(self.configuration.refresh_hz)
+        self.active()
+            .then(|| self.configuration.refresh.hz().round() as u32)
     }
 
     pub(crate) fn descriptor(&self) -> [u8; 32] {

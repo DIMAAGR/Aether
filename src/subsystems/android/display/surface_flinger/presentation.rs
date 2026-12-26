@@ -1,6 +1,7 @@
 //! Per-layer ownership for the signed SDK fixtures. No fence FD is admitted
 //! here: the producer has already completed CPU writes. The Metal endpoint
 //! reports the frame number only after the drawable is actually presented.
+use super::super::vsync::Refresh;
 use super::app_layers::Image;
 use super::*;
 mod input;
@@ -128,8 +129,8 @@ struct Pace {
 }
 
 impl Pace {
-    /// One and a half periods of the 60 Hz that apps draw at.
-    const SLOW: i64 = 25_000_000;
+    /// One and a half periods of the rate that apps draw at.
+    const SLOW: i64 = Refresh::DEFAULT.period() * 3 / 2;
     /// A covered window or a busy Mac, which says nothing about the pace.
     const STALLED: i64 = 100_000_000;
     /// Of the last 32.
@@ -388,6 +389,11 @@ impl Queue {
             "surfaceflinger: retired layer={} generation={generation} last={last} queued={queued} died={died}",
             id.sequence()
         );
+    }
+
+    /// Whether no image of this window goes to the screen any more.
+    fn rests(&self) -> bool {
+        self.covered || self.closing
     }
 
     pub(super) fn presented_base(&self) -> bool {
@@ -702,8 +708,8 @@ impl Queue {
 
     /// The queued frames whose buffer the producer does not have again.
     fn unreturned(&self) -> impl Iterator<Item = &Frame> {
-        let returned = usize::from(self.returned)
-            + self.ahead.iter().filter(|next| next.returned).count();
+        let returned =
+            usize::from(self.returned) + self.ahead.iter().filter(|next| next.returned).count();
         self.frames.iter().skip(returned).map(|(frame, _)| frame)
     }
 
@@ -780,9 +786,12 @@ impl Queue {
             && !self.withdrawn()
             && self.requested.is_none()
             && self.previous.is_some()
-            && self.frames.get(1 + self.ahead.len()).is_some_and(|(frame, _)| {
-                shared(frame) && [frame.width, frame.height] == self.displayed
-            })
+            && self
+                .frames
+                .get(1 + self.ahead.len())
+                .is_some_and(|(frame, _)| {
+                    shared(frame) && [frame.width, frame.height] == self.displayed
+                })
             && self
                 .frames
                 .front()
@@ -912,7 +921,7 @@ pub(super) fn release_id(buffer: u64, number: i64) -> Parcel {
     w.interface("android.gui.ITransactionComposerListener");
     w.i32(1).i64(buffer as i64).i64(number);
     w.i32(4).i32(0).i32(0);
-    w.i32(super::super::vsync::max_acquired_buffers(60));
+    w.i32(super::super::vsync::max_acquired_buffers(Refresh::DEFAULT));
     Parcel::new(w.bytes, Vec::new())
 }
 
@@ -1051,14 +1060,14 @@ pub(super) fn stats(
         .i64(-1)
         .i32(0)
         .i32(0)
-        .i32(super::super::vsync::max_acquired_buffers(60))
+        .i32(super::super::vsync::max_acquired_buffers(Refresh::DEFAULT))
         .i32(1)
         .i64(frame.number)
         .i64(number)
         .i32(0)
         .i64(0)
-        .i64(16_666_667)
-        .i64(16_666_667)
+        .i64(Refresh::DEFAULT.period())
+        .i64(Refresh::DEFAULT.period())
         .i64(latch)
         .i64(0)
         .i32(0)
@@ -1176,14 +1185,19 @@ impl SurfaceFlinger<'_> {
 
     /// Frames of app layers whose window is not on screen are latched without
     /// an image, as r1 latches a hidden layer, so their producer goes on. The
-    /// callbacks of shown frames wait for the image to be displayed.
+    /// callbacks of shown frames wait for the image to be displayed. A window
+    /// that closes counts too: Flutter pauses only after the thread that draws
+    /// ends its frame, and that thread may be waiting for a buffer.
     fn settle_app_layers(&mut self) {
         let offscreen: Vec<_> = self
             .app_layers
             .waiting()
             .filter(|&id| {
                 let window = self.windows.scene().app_window(id);
-                window.is_none() || window != self.offered || self.preview.is_none()
+                window.is_none()
+                    || window != self.offered
+                    || self.preview.is_none()
+                    || (window.and_then(|w| self.pending.get(&w))).is_some_and(Queue::rests)
             })
             .collect();
         let mut messages = Vec::new();
@@ -1560,7 +1574,14 @@ impl SurfaceFlinger<'_> {
             let send = |listener, code, parcel| self.binder.notify_parcel(listener, code, parcel);
             match read(message) {
                 Some(serial) => queue.mark_read(serial, plain && queue.pace.slow(), send)?,
-                None => queue.confirm_frame(id, send)?,
+                None => {
+                    queue.confirm_frame(id, send)?;
+                    // Before the next image is offered: the producers of the
+                    // app layers wait for what this one held.
+                    for (listener, code, parcel) in self.app_layers.finish() {
+                        send(listener, code, parcel)?;
+                    }
+                }
             }
             if read(message).is_none() && !self.announced {
                 let done = std::time::Instant::now();
@@ -1603,7 +1624,7 @@ impl SurfaceFlinger<'_> {
             self.retry_update = true;
             return Ok(());
         }
-        if queue.covered || queue.closing {
+        if queue.rests() {
             return Ok(());
         }
         // The size belongs to the window of the Mac. Every Activity starts
@@ -1726,9 +1747,9 @@ impl SurfaceFlinger<'_> {
                 let tree = scene.app_tree(id);
                 let ids: Vec<_> = tree.iter().map(|drawn| drawn.id).collect();
                 let messages = self.app_layers.latch(&ids, latch);
-                let file = self.app_layers.compose(id, &tree, &image)?;
+                let whole = self.app_layers.compose(id, &tree, &image)?;
                 let serial = next_serial(self.last_serial, 1)?;
-                offer(endpoint, &file, producer, image.size, serial)?;
+                show(endpoint, &whole, producer, serial)?;
                 if immersive
                     && queue.requested.is_none()
                     && self.picture.due()
@@ -1786,8 +1807,8 @@ impl SurfaceFlinger<'_> {
                 let tree = scene.app_tree(id);
                 let ids: Vec<_> = tree.iter().map(|drawn| drawn.id).collect();
                 messages = self.app_layers.latch(&ids, now()?);
-                let file = self.app_layers.compose(id, &tree, &image)?;
-                offer(endpoint, &file, producer, size, serial)?;
+                let whole = self.app_layers.compose(id, &tree, &image)?;
+                show(endpoint, &whole, producer, serial)?;
             } else {
                 show(endpoint, &image, producer, serial)?;
             }
@@ -2539,7 +2560,9 @@ mod tests {
             .i32(4)
             .i32(0)
             .i32(0);
-        expected.i32(super::super::super::vsync::max_acquired_buffers(60));
+        expected.i32(super::super::super::vsync::max_acquired_buffers(
+            Refresh::DEFAULT,
+        ));
         assert_eq!(parcel.bytes, expected.bytes);
         assert!(parcel.offsets.is_empty());
     }

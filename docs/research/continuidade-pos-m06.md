@@ -1,5 +1,12 @@
 # Continuidade do Aether · M07 a M16
 
+26/12/2026 · Zephyr / [AET-213](../../tasks/213-zephyr-compositor.md) · **A camada do Flutter já sai da GPU sem cópia. O ritmo não mudou.** [Evidências](../../tasks/evidencias/213/README.md).
+
+- **Próximo passo.** Permitir mais de um quadro a caminho quando há camadas de app (`presentation.rs`, `takes_next`, e `app_layers.rs`, `finish`). Hoje `composed` e `redraw` impedem isso. Os avisos e devoluções de cada imagem precisam sair na confirmação dela.
+- **Falta conferir com a tela desbloqueada.** Graphics Lab nos dois motores, menu e diálogo sobre a camada do Flutter.
+- **Na árvore e no commit.** A taxa de quadros em fonte única entrou junto. As rodadas acima já a usaram.
+- **Armadilha.** `cargo fmt` reformata 77 arquivos que não estão no padrão. Usar `rustfmt` só nos arquivos alterados.
+
 26/12/2026 · Zephyr / [AET-220](../../tasks/220-graphics-lab.md) · **Método novo, por determinação do mantenedor: entender e medir antes de otimizar.** Sem mudança no runtime.
 
 - **Entregue.** [Estudo do caminho de um quadro](caminho-grafico.md), [método](../engineering/metodo-grafico.md) e a primeira versão do Graphics Lab, conferida só no Android de referência.
@@ -7,7 +14,6 @@
 - **Próximo passo.** Rodar o laboratório no Aether nos dois motores, por `request.txt`, e a bancada sem janela. Os dois ocupam a GPU, e o primeiro abre janela. Esperar o Mac livre. A idade do buffer entra na [AET-213](../../tasks/213-zephyr-compositor.md), etapa 2.
 - **Direção aprovada em 26/12/2026.** O Zephyr é um motor próprio em Rust. [ADR 113](../decisions/decisoes.md#adr-113--zephyr-subsistema-gráfico-dinâmico-em-migração-incremental) e [plano](../architecture/zephyr-motor-proprio.md#7-plano-reestruturado) atualizados. Etapa atual: 0, medir. Em seguida, [AET-221](../../tasks/221-zephyr-nucleo-metal.md). Não otimizar por dentro de HWUI, Skia ou ANGLE.
 - **Frente do Flutter ([AET-223](../../tasks/223-zephyr-flutter.md)).** Uma engine substituta da mesma versão funciona com o app sem recompilar. Falta medir se há ganho, no Aether e com o Impeller avulso. As demais tecnologias estão na [AET-224](../../tasks/224-zephyr-integracao-por-tecnologia.md). macOS mínimo: 26.
-- **Na árvore, sem commit.** A taxa de quadros em fonte única (`vsync.rs` e vizinhos), que falta conferir na tela.
 
 26/12/2026 · Zephyr `Z06` / [AET-214](../../tasks/214-zephyr-frame-scheduler.md) · **`0.23.35+193` sobre `55bfcf73`, na `marco/m07.5`.** Lotes 1 e 2 entregues sem aceite ([evidências](../../tasks/evidencias/214/README.md)).
 

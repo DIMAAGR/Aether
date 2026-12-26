@@ -1524,7 +1524,7 @@ impl SurfaceFlinger<'_> {
                 if boost == 0 {
                     eprintln!(
                         "surfaceflinger: interaction hint on fixed {} Hz display",
-                        config.refresh_hz
+                        config.refresh.hz()
                     );
                 }
             }
@@ -1546,7 +1546,7 @@ impl SurfaceFlinger<'_> {
                     return Err(EX_BAD_PARCELABLE);
                 }
                 let config = self.display.configuration().ok_or(EX_ILLEGAL_STATE)?;
-                reply.i32(super::vsync::max_acquired_buffers(config.refresh_hz as u64));
+                reply.i32(super::vsync::max_acquired_buffers(config.refresh));
             }
             (
                 ROOT,
@@ -1818,6 +1818,7 @@ fn display_query(node: u64, code: u32, pid: u32) -> bool {
 // without a buffer, latch, release or present fence. The pinned libgui
 // serializes both frame numbers (frametimestamps_previousrelease).
 fn unlatched_stats(group: &scene_wire::Completion, commit: bool) -> Parcel {
+    let period = super::vsync::Refresh::DEFAULT.period();
     let mut w = Writer::default();
     let mut offsets = Vec::new();
     w.interface("android.gui.ITransactionComposerListener");
@@ -1844,8 +1845,8 @@ fn unlatched_stats(group: &scene_wire::Completion, commit: bool) -> Parcel {
             .i64(0)
             .i32(0) // frame history, no GPU fence
             .i64(0)
-            .i64(16_666_667)
-            .i64(16_666_667) // CompositorTiming defaults
+            .i64(period)
+            .i64(period) // CompositorTiming defaults
             .i64(0)
             .i64(0)
             .i32(0) // refresh, dequeue, jank count
@@ -1929,7 +1930,7 @@ fn completion_reports_no_latch_or_fences_and_preserves_layer_identity() {
 
 fn write_display_query(reply: &mut Writer, code: u32, config: DisplayConfiguration) {
     let dpi = config.density_dpi as f32;
-    let hz = (config.refresh_hz as f32).to_bits() as i32;
+    let hz = config.refresh.hz().to_bits() as i32;
     reply.parcelable(|info| match code {
         GET_STATIC_DISPLAY_INFO => {
             info.i32(0)

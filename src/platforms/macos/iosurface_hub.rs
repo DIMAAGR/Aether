@@ -913,7 +913,7 @@ pub(crate) fn spawn_sealed_with_port(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -972,8 +972,17 @@ mod tests {
         static kCFTypeDictionaryValueCallBacks: c_void;
     }
 
-    const W: i32 = 16;
-    const H: i32 = 4;
+    pub(crate) const W: i32 = 16;
+    pub(crate) const H: i32 = 4;
+
+    /// A picture of `W` by `H` in GPU memory, for the tests of its readers.
+    pub(crate) fn slot(generation: u32) -> io::Result<Arc<Slot>> {
+        let hub = IosurfaceHub::new()?;
+        let meta = meta(0, generation, 1);
+        send(&hub, meta);
+        let slot = hub.resolve(&buffer(Some(meta)), [W, H], W)?;
+        slot.ok_or_else(|| io::ErrorKind::NotFound.into())
+    }
 
     /// A surface whose BGRA rows hold their own number, bottom row first.
     fn surface() -> *mut c_void {

@@ -55,6 +55,14 @@ impl Image {
         Ok(self)
     }
 
+    /// Its pixels in memory, for a reader that does not keep them.
+    fn rows(&self) -> io::Result<Arc<File>> {
+        match &self.slot {
+            Some(slot) => slot.pixels(self.stride),
+            None => Ok(Arc::clone(&self.file)),
+        }
+    }
+
     /// The same picture in RGBX 8888. An RGB 565 buffer is widened for every
     /// frame, since its producer draws on it again. The rest pass through.
     fn widened(self) -> io::Result<Self> {
@@ -188,7 +196,7 @@ fn blend(dst: &mut [u32], src: &[u32], alpha: u32) {
 }
 
 fn cover(image: &Image) -> io::Result<Cover> {
-    let pixels = Pixels::source(&image.file, image.bytes())?;
+    let pixels = Pixels::source(&*image.rows()?, image.bytes())?;
     let mut row = vec![0; image.size[0] as usize];
     let mut rows: Vec<std::ops::Range<i32>> = Vec::new();
     for y in 0..image.size[1] {
@@ -267,7 +275,7 @@ fn paint(canvas: &mut [u32], [w, _]: [i32; 2], stride: i32, item: &Item<'_>) -> 
         }
         Source::Image { image, crop, rows } => (*image, *crop, *rows),
     };
-    let pixels = Pixels::source(&image.file, image.bytes())?;
+    let pixels = Pixels::source(&*image.rows()?, image.bytes())?;
     let [x, y] = [item.frame[0], item.frame[1]];
     let exact = x.fract() == 0.
         && y.fract() == 0.
@@ -463,9 +471,9 @@ impl AppLayers {
         if matches!(frame.format, 1 | 2) {
             image.slot = resolve(&frame, &image.file)?;
         }
-        layer
-            .queued
-            .push_back((frame, image.readable()?.widened()?, credit));
+        // A picture in GPU memory stays there until something has to be mixed
+        // with it.
+        layer.queued.push_back((frame, image.widened()?, credit));
         self.dirty = true;
         Ok(first.then_some(listener))
     }
@@ -509,25 +517,30 @@ impl AppLayers {
             let Some((frame, image, credit)) = layer.queued.pop_front() else {
                 continue;
             };
-            let previous = layer
-                .shown
-                .replace((image, credit))
-                .map(|(old, _)| (old.buffer, old.number));
+            let old = layer.shown.replace((image, credit));
+            // The window still draws from a picture in GPU memory until it
+            // confirms the image that takes its place.
+            let in_use = old.as_ref().is_some_and(|(old, _)| old.slot.is_some());
+            let previous = old.map(|(old, _)| (old.buffer, old.number));
             if let Some(parcel) = stats(id, &frame, previous, false, latch, true) {
                 now.push((frame.listener, 1, parcel));
             }
+            // BLASTBufferQueue wants a buffer back before it hears that the
+            // next frame is complete. Otherwise it releases that one itself.
+            if let Some((buffer, number)) = previous {
+                let sent = if in_use { &mut self.finished } else { &mut now };
+                sent.push((frame.listener, 2, release_id(buffer, number)));
+            }
             if let Some(parcel) = stats(id, &frame, previous, false, latch, false) {
                 self.finished.push((frame.listener, 1, parcel));
-            }
-            if let Some((buffer, number)) = previous {
-                now.push((frame.listener, 2, release_id(buffer, number)));
             }
             self.dirty = true;
         }
         now
     }
 
-    /// `ON_COMPLETE` of the frames whose image was displayed or dropped.
+    /// What waited for an image to be displayed or dropped: `ON_COMPLETE` of
+    /// its frames, and the buffers that the window drew from until then.
     pub(super) fn finish(&mut self) -> Vec<Message> {
         std::mem::take(&mut self.finished)
     }
@@ -559,7 +572,7 @@ impl AppLayers {
         if !middle(clip) || crop[0] >= crop[2] || crop[1] >= crop[3] {
             return Ok(Seen::Elsewhere);
         }
-        let pixels = Pixels::source(&image.file, image.bytes())?;
+        let pixels = Pixels::source(&*image.rows()?, image.bytes())?;
         let mut row = vec![0; image.size[0] as usize];
         let mut lit: Option<[i32; 4]> = None;
         for y in crop[1]..crop[3] {
@@ -591,29 +604,16 @@ impl AppLayers {
         })
     }
 
-    /// The window and its layers as one image. A single full-size buffer goes
-    /// through untouched, which is the ordinary case for a game or Flutter.
-    pub(super) fn compose(
-        &mut self,
+    /// What is seen of the window and its layers, from the bottom up.
+    fn items<'a>(
+        layers: &'a BTreeMap<LayerId, Layer>,
+        base: Option<&'a Base>,
         window: LayerId,
         tree: &[Drawn],
-        image: &Image,
-    ) -> io::Result<Arc<File>> {
-        let opaque = image.format == 2 || self.windows.get(&window) == Some(&true);
-        if self
-            .base
-            .as_ref()
-            .is_none_or(|b| (b.buffer, b.number, b.opaque) != (image.buffer, image.number, opaque))
-        {
-            self.base = Some(Base {
-                buffer: image.buffer,
-                number: image.number,
-                opaque,
-                cover: if opaque { Cover::Opaque } else { cover(image)? },
-            });
-        }
+        image: &'a Image,
+    ) -> Vec<Item<'a>> {
         let size = image.size;
-        let base = self.base.as_ref().map(|base| &base.cover);
+        let base = base.map(|base| &base.cover);
         let mut items = Vec::new();
         for drawn in tree {
             let item = if drawn.id == window {
@@ -635,7 +635,7 @@ impl AppLayers {
                     },
                 }
             } else {
-                let Some(layer) = self.layers.get(&drawn.id) else {
+                let Some(layer) = layers.get(&drawn.id) else {
                     continue;
                 };
                 let Some(item) = layer.item(drawn, size) else {
@@ -648,6 +648,32 @@ impl AppLayers {
             }
             items.push(item);
         }
+        items
+    }
+
+    /// The window and its layers as one image. A single full-size buffer goes
+    /// through untouched, which is the ordinary case for a game or Flutter,
+    /// and one in GPU memory is not even read.
+    pub(super) fn compose(
+        &mut self,
+        window: LayerId,
+        tree: &[Drawn],
+        image: &Image,
+    ) -> io::Result<Image> {
+        let opaque = image.format == 2 || self.windows.get(&window) == Some(&true);
+        if self
+            .base
+            .as_ref()
+            .is_none_or(|b| (b.buffer, b.number, b.opaque) != (image.buffer, image.number, opaque))
+        {
+            self.base = Some(Base {
+                buffer: image.buffer,
+                number: image.number,
+                opaque,
+                cover: if opaque { Cover::Opaque } else { cover(image)? },
+            });
+        }
+        let size = image.size;
         // A frame behind the one just latched waits for the next image, and
         // nothing else may ever ask for it.
         self.dirty = tree.iter().any(|drawn| {
@@ -657,6 +683,7 @@ impl AppLayers {
         });
         let [w, h] = size;
         let stride = (w + 3) & !3;
+        let items = Self::items(&self.layers, self.base.as_ref(), window, tree, image);
         // Premultiplied pixels over the black display are their own colour.
         if let [
             Item {
@@ -673,8 +700,26 @@ impl AppLayers {
             && image.size == size
             && image.stride == stride
         {
-            return Ok(Arc::clone(&image.file));
+            return Ok(Image::clone(image));
         }
+        // They are mixed in memory, where each picture is read once.
+        let seen: Vec<_> = (items.iter())
+            .filter_map(|item| match &item.source {
+                Source::Image { image, .. } => image.slot.as_ref().map(|_| image.buffer),
+                Source::Color(_) => None,
+            })
+            .collect();
+        drop(items);
+        for drawn in tree {
+            if let Some((shown, _)) = (self.layers.get_mut(&drawn.id))
+                .and_then(|layer| layer.shown.as_mut())
+                .filter(|(shown, _)| seen.contains(&shown.buffer))
+            {
+                shown.file = shown.rows()?;
+                shown.slot = None;
+            }
+        }
+        let items = Self::items(&self.layers, self.base.as_ref(), window, tree, image);
         if self.canvases.iter().any(|canvas| canvas.size != size) {
             self.canvases.clear();
         }
@@ -698,7 +743,15 @@ impl AppLayers {
         }
         let file = Arc::clone(&canvas.reader);
         self.canvases.push(canvas);
-        Ok(file)
+        Ok(Image {
+            file,
+            size,
+            stride,
+            format: 2,
+            buffer: 0,
+            number: 0,
+            slot: None,
+        })
     }
 }
 
@@ -873,7 +926,7 @@ mod tests {
         let tree = [drawn(5), drawn(2)];
         let shown = layers.compose(id(2), &tree, &window).unwrap();
         assert!(Arc::ptr_eq(
-            &shown,
+            &shown.file,
             &layers.layers[&id(5)].shown.as_ref().unwrap().0.file
         ));
         assert!(!layers.dirty() && layers.canvases.is_empty());
@@ -883,7 +936,56 @@ mod tests {
             ..drawn(5)
         };
         let shown = layers.compose(id(2), &[faint, drawn(2)], &window).unwrap();
-        assert_eq!(read(&shown, [8, 6])[1], BLACK | 1);
+        assert_eq!(read(&shown.file, [8, 6])[1], BLACK | 1);
+    }
+
+    #[cfg(all(target_os = "macos", feature = "keystore"))]
+    #[test]
+    fn a_picture_in_gpu_memory_is_shown_from_there_and_read_only_to_be_mixed() {
+        use crate::platforms::iosurface_hub::tests::{H, W, slot};
+        let mut layers = AppLayers::default();
+        let (window, _) = image([W, H], 1, 1, |_, _| 0);
+        let tree = [drawn(5), drawn(2)];
+        let mut sent = Vec::new();
+        for number in 1..=2 {
+            // The buffer itself only names the picture.
+            let (named, reader) = image([W, H], 2, number, |_, _| 0);
+            let picture = slot(number as u32).unwrap();
+            let frame = frame(&named);
+            layers.check(id(5), KIND, &frame).unwrap();
+            (layers.enqueue(id(5), KIND, frame, Some(&reader), None, |_, _| {
+                Ok(Some(Arc::clone(&picture)))
+            }))
+            .unwrap();
+            sent = layers.latch(&[id(5)], 1);
+            let shown = layers.compose(id(2), &tree, &window).unwrap();
+            assert!(Arc::ptr_eq(shown.slot.as_ref().unwrap(), &picture));
+        }
+        let released = |sent: &[Message]| sent.iter().filter(|(_, code, _)| *code == 2).count();
+        // The window still draws from the first one until it confirms this.
+        assert_eq!(released(&sent), 0);
+        // Then the first buffer returns before the second frame completes.
+        let codes: Vec<_> = layers.finish().iter().map(|(_, code, _)| *code).collect();
+        assert_eq!(codes, [1, 2, 1]);
+        assert!(layers.finish().is_empty());
+        let faint = Drawn {
+            alpha: 0.5,
+            ..drawn(5)
+        };
+        let shown = layers.compose(id(2), &[faint, drawn(2)], &window).unwrap();
+        assert!(shown.slot.is_none());
+        // The top row is the last one of GL: R, G and B are 3, 2 and 3.
+        assert_eq!(read(&shown.file, [W, H])[0], BLACK | 2 << 16 | 1 << 8 | 2);
+        // What was read stays read, and its buffer waits for nothing more.
+        assert!(
+            layers.layers[&id(5)]
+                .shown
+                .as_ref()
+                .unwrap()
+                .0
+                .slot
+                .is_none()
+        );
     }
 
     #[test]
@@ -903,7 +1005,7 @@ mod tests {
             ..drawn(5)
         };
         let shown = layers.compose(id(2), &[below, drawn(2)], &window).unwrap();
-        let pixels = read(&shown, size);
+        let pixels = read(&shown.file, size);
         assert_eq!(pixels[0], GREEN);
         assert_eq!(pixels[8], 0xffff_0000);
         assert_eq!(pixels[8 + 4], BLACK); // outside the view
@@ -913,7 +1015,7 @@ mod tests {
         layers.window_opacity(id(2), true);
         assert!(layers.dirty());
         let shown = layers.compose(id(2), &[below, drawn(2)], &window).unwrap();
-        assert!(Arc::ptr_eq(&shown, &window.file));
+        assert!(Arc::ptr_eq(&shown.file, &window.file));
     }
 
     #[test]
@@ -939,7 +1041,7 @@ mod tests {
         };
         let tree = [drawn(5), corner, drawn(2)];
         let shown = layers.compose(id(2), &tree, &window).unwrap();
-        let pixels = read(&shown, size);
+        let pixels = read(&shown.file, size);
         assert_eq!((pixels[0], pixels[7]), (RED, GREEN));
         assert_eq!(pixels[3 * 8 + 5], GREEN);
         assert_eq!(pixels[3 * 8 + 6], 0xffff_0000);
