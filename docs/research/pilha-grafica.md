@@ -335,12 +335,12 @@ Vulkan é explícito: o app decide quase tudo, e o driver confia nele.
 | `areRasterOrderGroupsSupported` | sim |
 | `areProgrammableSamplePositionsSupported` | sim |
 | `isDepth24Stencil8PixelFormatSupported` | não |
-| `argumentBuffersSupport` | sim |
-| `readWriteTextureSupport` | 2 |
+| `argumentBuffersSupport` | nível 2 |
+| `readWriteTextureSupport` | nível 2 |
 | `sparseTileSizeInBytes` | 16384 |
 | `maxThreadsPerThreadgroup` | 1024 x 1024 x 1024 |
 
-`argumentBuffersSupport` 1 é o nível 2. O único conjunto de contadores é `timestamp`. [M]
+O único conjunto de contadores é `timestamp`. [M]
 
 ## 7. Quem faz o quê, e o que interessa ao Zephyr
 
@@ -364,7 +364,7 @@ Vulkan é explícito: o app decide quase tudo, e o driver confia nele.
 | Subir imagens grandes | Os pixels passam por um socket | Memória compartilhada também na subida | [AET-212](../../tasks/212-zephyr-memoria-zero-copy.md) |
 | Muitos comandos pequenos | Cada um é empacotado, validado e traduzido | Juntar comandos e descartar estado repetido | [AET-219](../../tasks/219-zephyr-benchmarks.md) |
 | Trocar de alvo no meio do quadro | O bloco vai à RAM e volta | Contar passes por quadro na ANGLE | [AET-215](../../tasks/215-zephyr-hwui-shaders.md) |
-| Copiar a imagem inteira na janela | Pode impedir compressão e gastar banda | Comparar computação com passe de render | [AET-211](../../tasks/211-zephyr-presenter-rust.md) |
+| Copiar a imagem inteira na janela | Pode impedir compressão e gastar banda | Comparar computação com passe de render | [AET-211](../../tasks/211-zephyr-apresentador-rust.md) |
 | Esperar a GPU antes de entregar | A ANGLE do SDK não oferece evento compartilhado | ANGLE própria com `EGL_ANGLE_metal_shared_event_sync` | [AET-212](../../tasks/212-zephyr-memoria-zero-copy.md) |
 
 ## 8. Inventário das APIs
