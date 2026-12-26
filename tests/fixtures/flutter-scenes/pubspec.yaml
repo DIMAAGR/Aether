@@ -1,0 +1,14 @@
+name: flutter_scenes
+description: Scenes that measure what Flutter hands to its renderer.
+publish_to: none
+version: 1.0.0+1
+environment:
+  sdk: ^3.13.0
+dependencies:
+  flutter:
+    sdk: flutter
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+flutter:
+  uses-material-design: true

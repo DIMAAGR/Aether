@@ -442,6 +442,8 @@ Direção aprovada no [ADR 017](../docs/decisions/decisoes.md#adr-017--cinco-pil
 | AET-220 | [Zephyr Graphics Lab: um app para testar todo o caminho gráfico](220-graphics-lab.md) | Em andamento · primeira versão com Canvas e GLES conferida no Android de referência. Faltam o Aether, o aparelho físico e Vulkan | AET-219 |
 | AET-221 | [Zephyr Z12: núcleo gráfico em Rust sobre Metal](221-zephyr-nucleo-metal.md) | Planejada (etapa 1 do ADR 113) | AET-209, AET-210, AET-219 |
 | AET-222 | [Zephyr Z13: motor 2D próprio](222-zephyr-motor-2d.md) | Planejada (etapa 5 do ADR 113) | AET-220, AET-221 |
+| AET-223 | [Zephyr Z14: desenho do Flutter antes do Impeller](223-zephyr-flutter.md) | Em andamento · engine substituta da mesma versão provada em fixture. Falta medir se há ganho | AET-219, AET-222 |
+| AET-224 | [Zephyr Z15: ponto mais alto de integração por tecnologia](224-zephyr-integracao-por-tecnologia.md) | Em andamento · mapa inicial | AET-219 |
 
 ## Como fechar uma tarefa
 

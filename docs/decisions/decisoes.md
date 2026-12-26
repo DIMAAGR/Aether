@@ -1786,7 +1786,9 @@ O ajuste por proporção ampliava o conteúdo e o teto fixo de 800 pontos deixav
 
 - **Motivo.** A ordem anterior acelerava peças que o motor próprio vai substituir.
 - **Regra.** Nenhuma otimização por dentro de HWUI, Skia ou ANGLE sem mostrar que o motor próprio a aproveita. Vale o [método gráfico](../engineering/metodo-grafico.md).
-- **Limites declarados.** Motores embarcados nos APKs não são substituídos: para eles, o Zephyr é o driver. A formatação de texto do Android e os tipos do Skia usados pelo Java continuam.
+- **Integração por tecnologia (orientação do mantenedor em 26/12/2026).** O Zephyr procura o ponto mais alto de integração em cada tecnologia, com o APK intacto e adaptadores sobre o mesmo núcleo. Cada limite precisa ser demonstrado. GLES e Vulkan são o caminho de compatibilidade. [Estudo](../research/zephyr-por-tecnologia.md), [AET-223](../../tasks/223-zephyr-flutter.md) e [AET-224](../../tasks/224-zephyr-integracao-por-tecnologia.md).
+- **Sistema mínimo.** macOS 26. Metal 4 e KosmicKrisp entram na comparação desde o início.
+- **Limites declarados.** Nenhum código de APK é alterado, em disco ou na memória. A formatação de texto do Android e os tipos do Skia usados pelo Java continuam.
 - **Alternativas recusadas.** HWUI e Skia sobre Metal, por aprofundar a dependência. MoltenVK como base, porque a Khronos deixou de mantê-lo.
 
 **Decisão.** Evoluir o subsistema gráfico **Zephyr** como trilha arquitetural própria e paralela ao `M07.5`, por migração incremental, mensurável e reversível — **nunca** por reescrita completa de uma só vez.

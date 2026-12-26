@@ -7,7 +7,7 @@ Marcas: **[D]** documentado, **[C]** lido no código ou no binário, **[E]** pro
 ## 1. Em uma página
 
 - **Dá para ter um motor próprio.** Ele fica no processo gráfico isolado e atende três entradas: a interface do Android, os apps que usam GLES e os que usam Vulkan.
-- **Não dá para substituir o que vem dentro do APK.** Flutter, WebView e outros trazem o próprio desenho. Para eles, o Zephyr é o *driver*. Só a troca da ANGLE os alcança.
+- **Cada tecnologia tem seu ponto de encaixe.** Flutter, mapas e outros trazem o próprio desenho no APK. GLES e Vulkan os atendem sempre. Se dá para entrar mais acima, é uma pergunta por tecnologia, respondida em [Zephyr por tecnologia](../research/zephyr-por-tecnologia.md).
 - **HWUI e Skia não saem juntos.** O desenho na GPU pode ser nosso antes. Os tipos de dado do Skia (tinta, caminho, texto, bitmap) ficam mais tempo, porque o Java do Android conversa com eles por 951 métodos nativos.
 - **A ordem muda.** Primeiro o núcleo em Rust com o compositor e a janela, que melhora todos os apps. Depois o desenho 2D, a entrada GLES, a entrada do HWUI e por fim Vulkan.
 - **Cada troca tem porta de saída.** O caminho antigo só sai com imagem equivalente, medida melhor e regressão limpa.
@@ -22,7 +22,7 @@ Marcas: **[D]** documentado, **[C]** lido no código ou no binário, **[E]** pro
 | Vello | Divide caminhos em blocos e guarda cobertura só perto das bordas. Rust, Apache-2.0 ou MIT [D: [Vello](https://github.com/linebender/vello)] | O renderizador todo em computação é declarado experimental |
 | Impeller | Conjunto pequeno de shaders, preparado antes [D: [Flutter](https://docs.flutter.dev/perf/impeller)] | Roda dentro do app. É cliente do Zephyr, não peça dele |
 | ANGLE | Regras completas de GLES, validação e tradução de shaders | É a referência para comparar imagem e erro |
-| KosmicKrisp | Vulkan 1.4 conforme sobre Metal 4, em chips Apple [D: [Khronos](https://khronos.org/blog/from-portability-to-conformance-a-new-chapter-for-layered-vulkan-on-apple)] | Exige macOS 26 ou mais novo. A Khronos deixou de manter o MoltenVK, que a AET-217 previa |
+| KosmicKrisp | Vulkan 1.4 conforme sobre Metal 4, em chips Apple [D: [Khronos](https://khronos.org/blog/from-portability-to-conformance-a-new-chapter-for-layered-vulkan-on-apple)] | Exige macOS 26, que é o mínimo do projeto. A Khronos deixou de manter o MoltenVK, que a AET-217 previa |
 
 ## 3. Onde cortar
 
@@ -61,11 +61,13 @@ flowchart TB
 
 **Por que não interceptar a `libhwui` pronta.** O pipeline recebe objetos C++ do Skia, com formato interno que muda a cada versão. Ler isso de fora quebraria em silêncio. O corte B precisa ser compilado junto da mesma fonte.
 
-## 4. Limites reais com motores embarcados
+## 4. Motores embarcados pelo caminho de GLES e Vulkan
+
+Esta seção descreve o caminho de compatibilidade. A busca por um ponto mais alto está em [Zephyr por tecnologia](../research/zephyr-por-tecnologia.md).
 
 Nos 11 APKs da coorte com biblioteca ARM64 própria, 5 trazem motor que desenha pela GPU [C, por texto dentro dos binários]:
 
-| App | O que traz | Pede ao Android | O que o Zephyr consegue trocar |
+| App | O que traz | Pede ao Android | O que GLES e Vulkan alcançam |
 | --- | --- | --- | --- |
 | LocalSend, Converter Pro, FlutterMcSweepy | Impeller e Skia dentro da `libflutter` | Vulkan, ou GLES sem ele | Só o driver |
 | Wikipedia | MapLibre e Rive | GLES 3, com citação a Vulkan | Só o driver |
@@ -131,7 +133,7 @@ Nada fica pronto por ter código. Cada etapa fecha com a coluna "Só fecha com".
 | 8 | Vulkan | AET-217 | Comparar driver próprio, KosmicKrisp e a combinação dos dois | Extensões de janela e suíte pública antes de anunciar |
 | 9 | Remoções | ADR própria | Tirar Swift, ANGLE e Skia da GPU, um por vez | Apps `Perfect` sem perda, M00 e sua aprovação |
 
-AET-218 (interface e painel) acompanha todas. AET-208 a AET-210 continuam concluídas.
+[AET-223](../../tasks/223-zephyr-flutter.md) (Flutter) e [AET-224](../../tasks/224-zephyr-integracao-por-tecnologia.md) (demais tecnologias) investigam em paralelo. AET-218 (interface e painel) acompanha todas. AET-208 a AET-210 continuam concluídas.
 
 **Provas pequenas que decidem cedo, antes de escrever muito código**
 
@@ -153,7 +155,7 @@ AET-218 (interface e painel) acompanha todas. AET-208 a AET-210 continuam conclu
 
 1. **Objetivo.** De "subsistema em migração" para "motor gráfico próprio em Rust sobre Metal e QGK". A migração continua incremental e reversível.
 2. **HWUI, Skia e ANGLE.** De componentes a acelerar para referências a substituir na parte da GPU.
-3. **O que não se promete.** Trocar motores de dentro dos APKs, a formatação de texto do Android e os tipos nativos do Skia antes da etapa 7.
+3. **O que não se promete.** Alterar código de dentro dos APKs, trocar a formatação de texto do Android e os tipos nativos do Skia antes da etapa 7.
 4. **Ordem.** A da seção 7.
 5. **Sem mudança.** Processo gráfico isolado, sem regra por app, comparação lado a lado e remoção só com prova.
 

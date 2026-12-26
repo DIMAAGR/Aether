@@ -11,6 +11,8 @@ A base que o compositor, a janela, o motor 2D, o GLES e o Vulkan vão usar: disp
 
 - [ ] Escolher a ligação com o Metal por medida: `objc2-metal` contra uma ponte C pequena. Registrar custo por chamada, tamanho e licença.
 - [ ] Regras e estado em `src/subsystems/zephyr/`. Metal em `src/platforms/macos/`. Sem `Box<dyn Trait>`, trava ou alocação no caminho de cada quadro.
+- [ ] Comparar Metal 4 e Metal clássico no mesmo teste e fixar um caminho só. O macOS mínimo do projeto é o 26.
+- [ ] Alinhar o alvo declarado no código ao macOS 26. Hoje a `build.rs` e o provedor ANGLE usam 14.
 - [ ] Capacidades lidas do dispositivo com `supportsFamily`. Nada fixo para o M3.
 - [ ] Shaders próprios compilados na build e conferidos por digest. Nenhum texto de shader compilado na abertura.
 - [ ] Buffers, texturas e IOSurface com dono claro e reaproveitamento por classe.
