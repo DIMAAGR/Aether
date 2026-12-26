@@ -56,6 +56,16 @@ Execuções: `run-20261226-131028.QSyPAgPr` (tabela) e `run-20261226-130753.9AwY
 
 Dois erros da própria bancada foram corrigidos antes: a cor de limpeza padrão do Metal 4 é opaca, e o `glFinish` da ANGLE volta sem esperar quando vem logo depois de um `glFlush`. A espera agora usa uma cerca.
 
+## Memória
+
+Pico de memória do processo na mesma bancada, com as mesmas texturas, cinco execuções por caminho, pressão `Normal`:
+
+| Metal puro | Núcleo | ANGLE |
+| ---: | ---: | ---: |
+| 104,8 MiB | 105,1 MiB | 203,3 MiB |
+
+O valor inclui as texturas da cena, cerca de 32 MiB, e as cópias que a bancada faz para preencher e conferir imagens. A diferença entre os caminhos é o que interessa. Não prevê o ganho em um app, que ainda usa HWUI e o provedor.
+
 ## Testes
 
 - 8 testes de imagem e de erro, também com `MTL_DEBUG_LAYER=1` e `MTL_SHADER_VALIDATION=1`: limpar, manter, recorte, mistura, textura virada, texturas diferentes no mesmo quadro, IOSurface sem cópia, ordem entre quadros, textura solta durante o uso, orçamento e pedidos inválidos.
@@ -64,5 +74,5 @@ Dois erros da própria bancada foram corrigidos antes: a cor de limpeza padrão 
 ## Não verificado
 
 - Erro ou reinício da GPU durante um quadro, e perda do dispositivo.
-- Memória do núcleo em repouso e pico, e pressão `Warning`.
+- Memória do núcleo em repouso, e tudo acima em pressão `Warning`.
 - Outros chips. Os limites vêm de `supportsFamily`, mas só o M3 foi usado.

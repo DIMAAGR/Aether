@@ -26,7 +26,7 @@ A base que o compositor, a janela, o motor 2D, o GLES e o Vulkan vão usar: disp
 - [x] Mesma cena em Metal puro, ANGLE e núcleo novo. Sem custo próprio medido sobre o Metal puro.
 - [x] Negativos: recurso em uso liberado, tamanho inválido, textura de outro dono, orçamento estourado.
 - [ ] Negativo: dispositivo perdido ou erro da GPU no meio de um quadro.
-- [ ] Memória em repouso e pico, com pressão `Normal` e `Warning`.
+- [ ] Memória em repouso e pico, com pressão `Normal` e `Warning`. Pico em `Normal` [medido](evidencias/221/README.md#memória): 105,1 MiB, igual ao Metal puro. A ANGLE usa 203,3 MiB na mesma cena.
 - [ ] Avaliar a exposição no [Aether Settings](182-configuracoes-android.md).
 
 **Reversão.** O núcleo entra sem nenhum caminho de app ligado a ele.

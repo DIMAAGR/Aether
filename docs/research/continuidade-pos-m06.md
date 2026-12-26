@@ -3,7 +3,7 @@
 26/12/2026 · Zephyr / [AET-221](../../tasks/221-zephyr-nucleo-metal.md) · **Núcleo Metal 4 em Rust desenhando fora da tela, sem app ligado.** [Evidências](../../tasks/evidencias/221/README.md).
 
 - **Decidido por medida.** `objc2-metal`, Metal 4, textura ligada a cada desenho e espera por evento.
-- **Próximo passo.** Memória em repouso e pico, erro da GPU no meio de um quadro e alvo macOS 26 na build. Depois, o compositor da [AET-213](../../tasks/213-zephyr-compositor.md) usa o núcleo para misturar camadas sem ler pixels na CPU.
+- **Próximo passo.** Com a tela desbloqueada, medir os vários quadros a caminho da AET-213, que estão na árvore sem commit. Em seguida, alvo macOS 26 na build, que muda a janela e precisa ser conferido nela. Faltam memória em repouso e erro da GPU no meio de um quadro. Depois, o compositor da [AET-213](../../tasks/213-zephyr-compositor.md) usa o núcleo para misturar camadas sem ler pixels na CPU.
 - **Bloqueio.** Shaders compilados na build dependem do compilador `metal`, que as Command Line Tools não trazem.
 
 26/12/2026 · Zephyr / [AET-213](../../tasks/213-zephyr-compositor.md) · **A camada do Flutter já sai da GPU sem cópia. O ritmo não mudou.** [Evidências](../../tasks/evidencias/213/README.md).
