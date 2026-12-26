@@ -1,6 +1,6 @@
 # AET-211 — Zephyr Z03: apresentador nativo macOS em Rust (A/B com Swift)
 
-**Estado:** Planejada (posição 4 na ordem revisada do [ADR 113](../docs/decisions/decisoes.md#adr-113--zephyr-subsistema-gráfico-dinâmico-em-migração-incremental), após `Z02`, `Z04` e `Z06`) · **Depende de:** [AET-209](209-zephyr-fundacao-core.md), [AET-210](210-zephyr-qgk-ciclo-vida.md), [AET-212](212-zephyr-memoria-zero-copy.md).  
+**Estado:** Planejada (etapa 3 da [ordem aprovada](../docs/decisions/decisoes.md#adr-113--zephyr-subsistema-gráfico-dinâmico-em-migração-incremental) em 26/12/2026) · **Depende de:** [AET-209](209-zephyr-fundacao-core.md), [AET-210](210-zephyr-qgk-ciclo-vida.md), [AET-212](212-zephyr-memoria-zero-copy.md), [AET-213](213-zephyr-compositor.md), [AET-221](221-zephyr-nucleo-metal.md).  
 **Trilha:** Zephyr (`Z03`) · **Decisão:** [ADR 113](../docs/decisions/decisoes.md#adr-113--zephyr-subsistema-gráfico-dinâmico-em-migração-incremental).
 
 ## Objetivo
@@ -9,6 +9,10 @@ Implementar o apresentador nativo do Zephyr em Rust (`src/platforms/macos/`), so
 
 ## Checklist de implementação
 
+- [ ] Usar o [núcleo Metal](221-zephyr-nucleo-metal.md) e o [compositor](213-zephyr-compositor.md). A janela não tem código gráfico próprio.
+- [ ] Testar a imagem direto na camada (`CALayer.contents` com IOSurface) contra o passe de render. Só vale se houver recibo de quadro mostrado.
+- [ ] Tirar da thread principal as esperas por drawable e por imagem nova.
+- [ ] Redimensionar mantendo a última imagem válida, sem distorção nem quadro vazio.
 - [ ] Avaliar e escolher crates nativas (`objc2`, `objc2-app-kit`, `objc2-foundation`, `objc2-metal`, `objc2-quartz-core`, `objc2-io-surface`) e impacto em binário/build/memória.
 - [ ] Rust seguro por padrão: `unsafe` restrito às fronteiras inevitáveis de FFI, invariantes documentadas, encapsulamento seguro das APIs Objective-C e RAII para recursos.
 - [ ] Respeito estrito à main thread do AppKit, autorelease pools corretos e integração com o event loop nativo.

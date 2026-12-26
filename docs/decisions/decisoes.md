@@ -1778,9 +1778,16 @@ O ajuste por proporção ampliava o conteúdo e o teto fixo de 800 pontos deixav
 
 ## ADR 113 — Zephyr: subsistema gráfico dinâmico em migração incremental
 
-**Estado: proposta em 25/12/2026 (iniciada pela etapa Z00, sem código funcional otimizado).** Origem na [AET-208](../../tasks/208-zephyr-auditoria-baseline.md) (`Z00`) até a [AET-219](../../tasks/219-zephyr-benchmarks.md) (`Z11`). Complementa [ADR 081](#adr-081--precedência-do-qgk-em-relação-à-infraestrutura-do-aether), [ADR 096](#adr-096--egl-e-gles-do-aplicativo-sobre-angle), [ADR 099](#adr-099--renderizador-original-em-vez-do-canvas-por-software), [ADR 108](#adr-108--janela-interativa-com-escala-fixa) e [ADR 111](#adr-111--qgk-para-dados-buffers-streaming-zip-e-metadados-verificados).
+**Estado: aprovada pelo mantenedor em 26/12/2026, com o Zephyr como motor gráfico próprio.** Proposta em 25/12/2026. Origem na [AET-208](../../tasks/208-zephyr-auditoria-baseline.md) (`Z00`) até a [AET-219](../../tasks/219-zephyr-benchmarks.md) (`Z11`). Complementa [ADR 081](#adr-081--precedência-do-qgk-em-relação-à-infraestrutura-do-aether), [ADR 096](#adr-096--egl-e-gles-do-aplicativo-sobre-angle), [ADR 099](#adr-099--renderizador-original-em-vez-do-canvas-por-software), [ADR 108](#adr-108--janela-interativa-com-escala-fixa) e [ADR 111](#adr-111--qgk-para-dados-buffers-streaming-zip-e-metadados-verificados).
 
 **Necessidade.** Após as reduções de heap da CLI na `AET-206` (`0.23.24+182`), o processo `aether (CLI)` no Uptodown caiu para **`11,03 MiB`** de `phys_footprint` em repouso (`11,09 MiB` pico), enquanto a pilha gráfica passou a concentrar **`130,86 MiB`** em repouso (`38,1%` dos `343,13 MiB` totais) e **`256,66 MiB`** de pico (`angle_display`: `87,31 MiB` repouso / `178,72 MiB` pico; `aether-window`: `41,64 MiB` repouso / `76,03 MiB` pico; `graphics-allocator`: `1,91 MiB`). Além disso, a auditoria estática da `Z00` confirmou readback síncrono GPU→CPU em `OP_SWAP` (`glReadPixels` + flip por 3× `memcpy`/linha + socket `REPLY_LIMIT` de `64 MiB + 4 B`), `EGL_KHR_fence_sync` síncrono (`glFinish`), evicção tudo-ou-nada do cache de programas (`32 MiB`, limpa tudo em `> 24 MiB`), varredura/composição em CPU no `SurfaceFlinger`, `framebufferOnly = false` no `CAMetalLayer`, shader compute `present_rgbx` sobre `MTLBuffer` e cadência lógica fixa de `60 Hz` (`16_666_667 ns`).
+
+**Revisão aprovada em 26/12/2026.** O Zephyr passa a ser um **motor gráfico próprio**, escrito principalmente em Rust, direto sobre Metal e integrado ao QGK. Ele substitui aos poucos, na parte da GPU, o HWUI, o Skia, a ANGLE e os demais intermediários sob controle do Aether. Eles viram referência de estudo e de comparação. [Plano completo](../architecture/zephyr-motor-proprio.md).
+
+- **Motivo.** A ordem anterior acelerava peças que o motor próprio vai substituir.
+- **Regra.** Nenhuma otimização por dentro de HWUI, Skia ou ANGLE sem mostrar que o motor próprio a aproveita. Vale o [método gráfico](../engineering/metodo-grafico.md).
+- **Limites declarados.** Motores embarcados nos APKs não são substituídos: para eles, o Zephyr é o driver. A formatação de texto do Android e os tipos do Skia usados pelo Java continuam.
+- **Alternativas recusadas.** HWUI e Skia sobre Metal, por aprofundar a dependência. MoltenVK como base, porque a Khronos deixou de mantê-lo.
 
 **Decisão.** Evoluir o subsistema gráfico **Zephyr** como trilha arquitetural própria e paralela ao `M07.5`, por migração incremental, mensurável e reversível — **nunca** por reescrita completa de uma só vez.
 
@@ -1790,15 +1797,21 @@ O ajuste por proporção ampliava o conteúdo e o teto fixo de 800 pontos deixav
    - `src/subsystems/zephyr/` (a partir da `Z01`): módulos criados **apenas** quando houver código real (sem arquivos vazios ou abstrações especulativas): memória/buffers/texturas, cache/compilação de shaders, compositor, frame scheduler, despacho dinâmico e frontends futuros (GLES/Vulkan).
    - `src/subsystems/android/display/`: contratos Android (`SurfaceFlinger`, `WindowManager`, `DisplayManager`, `VSync`, `WindowSession`).
    - `src/platforms/macos/`: primitivas nativas do macOS (AppKit, Metal, `IOSurface`, `CAMetalLayer`, `CADisplayLink`).
-2. **Ordem de execução revisada após a `Z00` (25/12/2026).** Concluída a `Z00` e a fundação `Z01`, a prioridade passa a atacar primeiro liberação física real de memória e o caminho de cópia GPU→CPU→GPU antes de reescrever o apresentador Swift:
-   1. **`Z02` (`AET-210`) — Integração QGK real** (crítica): além da máquina de estados e do orçamento, comprovar liberação física efetiva de buffers/recursos ociosos (ex.: buffer `out_reserve` retido em `angle_display` e superfícies retidas em `Notes`).
-   2. **`Z04` (`AET-212`) — Zero-copy e memória gráfica** (crítica): `IOSurface` compartilhada + fences reais eliminando `glReadPixels`, flip vertical por 3× `memcpy`/linha, socket `64 MiB` e loop de opacidade alpha em CPU.
-   3. **`Z06` (`AET-214`) — Frame Scheduler e VSync** (alta): `CADisplayLink` / ProMotion preservando C11 (`AET-152`).
-   4. **`Z03` (`AET-211`) — Apresentador nativo Rust** (alta, A/B com Swift): construído já sobre o fluxo zero-copy.
-   5. **`Z05` (`AET-213`) — Compositor dinâmico e damage tracking ponta a ponta** (alta): substituir `cover()`/blend CPU e `framebufferOnly = false`, propagando `EGL_EXT_buffer_age`, `EGL_KHR_partial_update` e `EGL_KHR_swap_buffers_with_damage` de HWUI/EGL até Metal com histórico por buffer, fallback integral seguro e métricas de pixels processados/bytes transferidos.
-   6. **`Z07` (`AET-215`) — HWUI/Skia Metal e cache LRU de shaders** (alta).
-   7. **`Z08` (`AET-216`) — Frontend GLES próprio / redução ou substituição da ANGLE** (posterior).
-   8. **`Z09` (`AET-217`) — Vulkan WSI** (posterior, integra `AET-035`).
+2. **Ordem de execução aprovada em 26/12/2026.** Substitui a ordem de 25/12/2026. `Z00`, `Z01` e `Z02` estão concluídas, e o que já foi entregue na `Z04` e na `Z06` continua valendo.
+
+   | Etapa | Entrega | Tarefa |
+   | --- | --- | --- |
+   | 0 | Medir: laboratório no Aether, bancada e Metal puro | [AET-219](../../tasks/219-zephyr-benchmarks.md), [AET-220](../../tasks/220-graphics-lab.md) |
+   | 1 | Núcleo Metal em Rust | [AET-221](../../tasks/221-zephyr-nucleo-metal.md) |
+   | 2 | Compositor na GPU e áreas alteradas | [AET-213](../../tasks/213-zephyr-compositor.md) |
+   | 3 | Janela em Rust, lado a lado com a Swift | [AET-211](../../tasks/211-zephyr-apresentador-rust.md) |
+   | 4 | Ritmo e sincronização | [AET-214](../../tasks/214-zephyr-frame-scheduler.md), [AET-212](../../tasks/212-zephyr-memoria-zero-copy.md) |
+   | 5 | Motor 2D | [AET-222](../../tasks/222-zephyr-motor-2d.md) |
+   | 6 | GLES próprio, no lugar da ANGLE | [AET-216](../../tasks/216-zephyr-frontend-gles.md) |
+   | 7 | Interface do Android no motor próprio | [AET-215](../../tasks/215-zephyr-hwui-shaders.md) |
+   | 8 | Vulkan | [AET-217](../../tasks/217-zephyr-vulkan.md) |
+   | 9 | Remoção de Swift, ANGLE e Skia da GPU, um por vez | ADR própria e aprovação do mantenedor |
+
 3. **Ciclo de vida QGK.** Cada componente gráfico (dispositivo Metal, contextos, ANGLE, EGL/GLES, Vulkan, compilador de shaders, compositor, decodificação de vídeo, diagnóstico, texturas e apresentação) adota os estados `Dormant`, `Initializing`, `Active`, `Idle`, `Suspended` e `Released`, integrados à pressão de memória (`Warning`/`Critical`) sem destruir recursos ainda em uso pela GPU.
 4. **Coexistência A/B e critérios de remoção.**
    - O apresentador Swift (`src/platforms/macos/android_window.swift`) e o apresentador Rust (`Z03`) coexistem selecionáveis por flag/configuração até comprovar paridade funcional completa (janela, Dock, teclado/mouse/gestos, clipboard, resize, fullscreen, troca de monitor, HiDPI, escala, permissões, Aether Settings, encerramento e estabilidade).
@@ -1814,4 +1827,4 @@ O ajuste por proporção ampliava o conteúdo e o teto fixo de 800 pontos deixav
 
 **Consequências.** A `Z00` produz linha de base comparável e verificável sem alterar o runtime. Cada estágio `Z01–Z10` exige medição antes/depois pela `Z11` (`AET-219`), plano de reversão independente e registro explícito de ganhos em `phys_footprint`, `T0→T8`, `frame_time p50/p95/p99` e cópias eliminadas.
 
-**Revisão.** Rever após conclusão da `Z00` (se as medições reordenarem prioridades entre `Z03–Z08`), ao atingir paridade do apresentador Rust (`Z03`) e antes de decidir pela remoção de `Swift` ou `ANGLE`.
+**Revisão.** Rever ao fim da etapa 0, se as medidas mudarem a ordem, se a `libhwui` não puder ser compilada, ao atingir paridade do apresentador Rust (`Z03`) e antes de decidir pela remoção de `Swift` ou `ANGLE`.

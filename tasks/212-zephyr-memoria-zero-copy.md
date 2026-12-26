@@ -1,6 +1,6 @@
 # AET-212 — Zephyr Z04: memória gráfica compartilhada e zero-copy (`IOSurface` / fences)
 
-**Estado:** Em andamento · `0.23.29+187` a `0.23.33+191` (caminho IOSurface em uso no Zephyr, Legacy segue como padrão. Restam a fence assíncrona, sem suporte na ANGLE, e a Uptodown completa. Prioridade 2 no [ADR 113](../docs/decisions/decisoes.md#adr-113--zephyr-subsistema-gráfico-dinâmico-em-migração-incremental)) · **Depende de:** [AET-209](209-zephyr-fundacao-core.md), [AET-210](210-zephyr-qgk-ciclo-vida.md).  
+**Estado:** Em andamento · `0.23.29+187` a `0.23.33+191` (caminho IOSurface em uso no Zephyr, Legacy segue como padrão. Restam a fence assíncrona, que espera a sincronização própria da [AET-221](221-zephyr-nucleo-metal.md), e a Uptodown completa. O que falta fecha na etapa 4 da ordem do [ADR 113](../docs/decisions/decisoes.md#adr-113--zephyr-subsistema-gráfico-dinâmico-em-migração-incremental)) · **Depende de:** [AET-209](209-zephyr-fundacao-core.md), [AET-210](210-zephyr-qgk-ciclo-vida.md).  
 **Trilha:** Zephyr (`Z04`) · **Decisão:** [ADR 113](../docs/decisions/decisoes.md#adr-113--zephyr-subsistema-gráfico-dinâmico-em-migração-incremental).
 
 ## Objetivo

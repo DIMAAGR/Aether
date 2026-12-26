@@ -430,16 +430,18 @@ Direção aprovada no [ADR 017](../docs/decisions/decisoes.md#adr-017--cinco-pil
 | AET-208 | [Zephyr Z00: auditoria integral e baseline gráfica](208-zephyr-auditoria-baseline.md) | Concluída em `25/12/2026` · `0.23.24+182` · [ADR 113](../docs/decisions/decisoes.md#adr-113--zephyr-subsistema-gráfico-dinâmico-em-migração-incremental) · [zephyr.md](../docs/architecture/zephyr.md) | AET-152, AET-183, AET-194, AET-206 |
 | AET-209 | [Zephyr Z01: fundação e integração mínima com o Core](209-zephyr-fundacao-core.md) | Concluída em `25/12/2026` · `0.23.25+183` (`1288/0/20`, `55/0/3`, repouso sem regressão; `T0→T8` ocioso em AET-219) | AET-208 |
 | AET-210 | [Zephyr Z02: ciclo de vida gráfico integrado ao QGK](210-zephyr-qgk-ciclo-vida.md) | Concluída em `25/12/2026` (QGK/buffers) · `0.23.28+186` (`Math` idle `31,64 MiB`, `Notes` `reuses=42`/`idle_releases=0`; follow-ups sem foco/minimizada e `Z03–Z09`) | AET-209 |
-| AET-211 | [Zephyr Z03: apresentador nativo macOS em Rust (A/B com Swift)](211-zephyr-apresentador-rust.md) | Planejada (posição 4 ADR 113) | AET-209, AET-210, AET-212 |
+| AET-211 | [Zephyr Z03: apresentador nativo macOS em Rust (A/B com Swift)](211-zephyr-apresentador-rust.md) | Planejada (etapa 3 do ADR 113) | AET-212, AET-213, AET-221 |
 | AET-212 | [Zephyr Z04: memória gráfica compartilhada e zero-copy (`IOSurface` / fences)](212-zephyr-memoria-zero-copy.md) | Em andamento · `0.23.33+191` ([IOSurface em uso, CPU do provedor −46% e −75%, memória igual ou abaixo do Legacy com o app parado ou lento](evidencias/212/README.md); faltam fence assíncrona e mais apps) | AET-209, AET-210 |
-| AET-213 | [Zephyr Z05: compositor dinâmico e damage tracking ponta a ponta](213-zephyr-compositor.md) | Planejada (posição 5 ADR 113; inclui `buffer age`, histórico, fallback e métricas) | AET-212 |
+| AET-213 | [Zephyr Z05: compositor dinâmico e damage tracking ponta a ponta](213-zephyr-compositor.md) | Planejada (etapa 2 do ADR 113; inclui `buffer age`, histórico, fallback e métricas) | AET-212, AET-221 |
 | AET-214 | [Zephyr Z06: frame scheduler e VSync real (`CADisplayLink`)](214-zephyr-frame-scheduler.md) | Em andamento · `0.23.35+193` ([lotes 1 e 2 entregues sem aceite: quadros adiantados só com a tela lenta; rolagem do Notes em 44 ms da fila à tela contra 59 do Legacy; menu ainda atrás com a tela lenta](evidencias/214/README.md)) | AET-212 |
-| AET-215 | [Zephyr Z07: HWUI/Skia diretamente sobre Metal e cache LRU de shaders](215-zephyr-hwui-shaders.md) | Planejada (posição 6 ADR 113) | AET-212, AET-213 |
-| AET-216 | [Zephyr Z08: frontend GLES próprio e redução/substituição da ANGLE](216-zephyr-frontend-gles.md) | Planejada (posição 7 ADR 113) | AET-208..AET-215 |
-| AET-217 | [Zephyr Z09: frontend Vulkan independente e WSI sobre Metal](217-zephyr-vulkan.md) | Planejada (condicional, posição 8 ADR 113; integra AET-035) | AET-209, AET-212 |
+| AET-215 | [Zephyr Z07: interface do Android no motor próprio (HWUI)](215-zephyr-hwui-shaders.md) | Planejada (etapa 7 do ADR 113; objetivo trocado em 26/12/2026) | AET-216, AET-222 |
+| AET-216 | [Zephyr Z08: frontend GLES próprio e redução/substituição da ANGLE](216-zephyr-frontend-gles.md) | Planejada (etapa 6 do ADR 113) | AET-212, AET-214, AET-221 |
+| AET-217 | [Zephyr Z09: frontend Vulkan independente e WSI sobre Metal](217-zephyr-vulkan.md) | Planejada (condicional, etapa 8 do ADR 113; integra AET-035) | AET-212, AET-221 |
 | AET-218 | [Zephyr Z10: CLI, Natural CLI, Settings e Dashboard/Studio](218-zephyr-observabilidade-ui.md) | Em andamento (`Legacy | Zephyr` em CLI, Natural CLI e Settings `0.23.27+185`) | AET-209, AET-211 |
 | AET-219 | [Zephyr Z11: benchmarks contínuos antes/depois por estágio](219-zephyr-benchmarks.md) | Em andamento (contínua: `Z00`, `Z01`, `Z02`; falta baseline `Normal`) | AET-208 |
 | AET-220 | [Zephyr Graphics Lab: um app para testar todo o caminho gráfico](220-graphics-lab.md) | Em andamento · primeira versão com Canvas e GLES conferida no Android de referência. Faltam o Aether, o aparelho físico e Vulkan | AET-219 |
+| AET-221 | [Zephyr Z12: núcleo gráfico em Rust sobre Metal](221-zephyr-nucleo-metal.md) | Planejada (etapa 1 do ADR 113) | AET-209, AET-210, AET-219 |
+| AET-222 | [Zephyr Z13: motor 2D próprio](222-zephyr-motor-2d.md) | Planejada (etapa 5 do ADR 113) | AET-220, AET-221 |
 
 ## Como fechar uma tarefa
 

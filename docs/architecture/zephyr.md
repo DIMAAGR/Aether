@@ -6,7 +6,7 @@
 
 > **Referência:** [o que fazem GPU, driver, ANGLE, Vulkan e Metal](../research/pilha-grafica.md), com o inventário das APIs. [Do pedido de desenho até a tela](../research/caminho-grafico.md), com a avaliação da arquitetura atual e as propostas em ordem de prova. [Método de engenharia gráfica](../engineering/metodo-grafico.md), obrigatório em toda mudança.
 
-> **Direção em revisão (26/12/2026):** o mantenedor pediu um motor gráfico próprio em Rust. A [proposta de replanejamento](zephyr-motor-proprio.md) aguarda aprovação. Até lá, valem o ADR 113 e as tarefas como estão.
+> **Direção aprovada (26/12/2026):** o Zephyr é um motor gráfico próprio em Rust sobre Metal e QGK. A ordem das etapas está no [ADR 113](../decisions/decisoes.md#adr-113--zephyr-subsistema-gráfico-dinâmico-em-migração-incremental) e o plano em [motor próprio](zephyr-motor-proprio.md). A ordem citada nos achados da `Z00`, abaixo, é histórica.
 
 ## 1. Arquitetura em camadas (alinhada ao `RULES.md`)
 

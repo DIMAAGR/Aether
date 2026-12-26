@@ -1,6 +1,6 @@
-# Zephyr como motor gráfico próprio · proposta para aprovação
+# Zephyr como motor gráfico próprio · plano aprovado
 
-> **Estado: proposta de 26/12/2026.** Pedido do mantenedor: o Zephyr passa a ser um motor próprio, em Rust, sobre Metal e QGK, e substitui aos poucos HWUI, Skia e ANGLE. O [ADR 113](../decisions/decisoes.md#adr-113--zephyr-subsistema-gráfico-dinâmico-em-migração-incremental) e as tarefas AET-211 a AET-219 **ainda não mudaram**. Mudam depois da aprovação deste texto.
+> **Estado: aprovado pelo mantenedor em 26/12/2026.** O Zephyr passa a ser um motor próprio, em Rust, sobre Metal e QGK, e substitui aos poucos HWUI, Skia e ANGLE. A decisão está no [ADR 113](../decisions/decisoes.md#adr-113--zephyr-subsistema-gráfico-dinâmico-em-migração-incremental). As hipóteses continuam hipóteses até a prova de cada etapa.
 
 Marcas: **[D]** documentado, **[C]** lido no código ou no binário, **[E]** provado em experimento, **[H]** hipótese, **[P]** não lido. Base: [mapa da pilha](../research/pilha-grafica.md), [caminho de um quadro](../research/caminho-grafico.md), [método](../engineering/metodo-grafico.md).
 
@@ -100,7 +100,7 @@ Nos 11 APKs da coorte com biblioteca ARM64 própria, 5 trazem motor que desenha 
 
 ## 6. As otimizações da lista atual, reavaliadas
 
-| Proposta | Serve ao motor próprio? | Decisão sugerida |
+| Proposta | Serve ao motor próprio? | Decisão |
 | --- | --- | --- |
 | Informar a idade do buffer | Sim. É contrato EGL, e o histórico de áreas é do compositor | Manter |
 | Entregar comandos cedo | Sim. É do transporte | Manter |
@@ -121,11 +121,11 @@ Nada fica pronto por ter código. Cada etapa fecha com a coluna "Só fecha com".
 | Ordem | Etapa | Tarefa | Entrega | Só fecha com |
 | --- | --- | --- | --- | --- |
 | 0 | Medir | AET-219, AET-220 | Laboratório no Aether nos dois motores, matriz da bancada, Metal puro como piso | Tempo separado por etapa, no Mac livre |
-| 1 | Núcleo Metal em Rust | nova, AET-221 | Dispositivo, recursos, passes, shaders da build e testes de imagem sem janela | Custo próximo do Metal puro e repouso no orçamento do QGK |
+| 1 | Núcleo Metal em Rust | [AET-221](../../tasks/221-zephyr-nucleo-metal.md) | Dispositivo, recursos, passes, shaders da build e testes de imagem sem janela | Custo próximo do Metal puro e repouso no orçamento do QGK |
 | 2 | Compositor na GPU | AET-213 | Camadas, vídeo e `SurfaceView` sem CPU. Áreas alteradas e idade do buffer | Cenas iguais ao Android e nenhuma leitura GPU para CPU |
 | 3 | Janela em Rust | AET-211 | Apresentação com o núcleo novo, redimensionamento e recibo | Paridade com a janela Swift, lado a lado |
 | 4 | Ritmo e sincronização | AET-214, AET-212 | VSync do monitor, quadros sobrepostos, espera sem bloqueio | Latência de entrada e corrida forçada |
-| 5 | Motor 2D | nova, AET-222 | Geometria, caminhos, texto, gradientes, sombras, desfoque e recorte | Laboratório igual ao Canvas dentro da tolerância, até 10.000 elementos |
+| 5 | Motor 2D | [AET-222](../../tasks/222-zephyr-motor-2d.md) | Geometria, caminhos, texto, gradientes, sombras, desfoque e recorte | Laboratório igual ao Canvas dentro da tolerância, até 10.000 elementos |
 | 6 | Entrada GLES | AET-216 | GLES 2, depois 3.0, por contexto inteiro, com ANGLE de reserva declarada | Suíte pública, Flutter, VLC e HWUI iguais à ANGLE, com menos memória |
 | 7 | Entrada do HWUI | AET-215, reescrita | `libhwui` compilada com pipeline do Zephyr | Compilação reproduzível, WebView funcionando e ganho sobre a etapa 6 |
 | 8 | Vulkan | AET-217 | Comparar driver próprio, KosmicKrisp e a combinação dos dois | Extensões de janela e suíte pública antes de anunciar |
@@ -149,7 +149,7 @@ AET-218 (interface e painel) acompanha todas. AET-208 a AET-210 continuam conclu
 | Dois motores vivos gastam mais memória | Só um processo gráfico por sessão. O QGK mede o pico |
 | Recuo silencioso para a ANGLE esconder falhas | Todo recuo é registrado e reprova a medida |
 
-## 8. O que muda no ADR 113, se aprovado
+## 8. O que mudou no ADR 113
 
 1. **Objetivo.** De "subsistema em migração" para "motor gráfico próprio em Rust sobre Metal e QGK". A migração continua incremental e reversível.
 2. **HWUI, Skia e ANGLE.** De componentes a acelerar para referências a substituir na parte da GPU.

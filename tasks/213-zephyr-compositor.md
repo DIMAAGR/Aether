@@ -1,6 +1,6 @@
 # AET-213 — Zephyr Z05: compositor dinâmico, gerenciamento de superfícies e damage tracking
 
-**Estado:** Planejada (posição 5 na ordem revisada do [ADR 113](../docs/decisions/decisoes.md#adr-113--zephyr-subsistema-gráfico-dinâmico-em-migração-incremental), após `Z02`, `Z04`, `Z06` e `Z03`) · **Depende de:** [AET-212](212-zephyr-memoria-zero-copy.md).  
+**Estado:** Planejada (etapa 2 da [ordem aprovada](../docs/decisions/decisoes.md#adr-113--zephyr-subsistema-gráfico-dinâmico-em-migração-incremental) em 26/12/2026. É o primeiro uso real do núcleo próprio) · **Depende de:** [AET-212](212-zephyr-memoria-zero-copy.md), [AET-221](221-zephyr-nucleo-metal.md).  
 **Trilha:** Zephyr (`Z05`) · **Decisão:** [ADR 113](../docs/decisions/decisoes.md#adr-113--zephyr-subsistema-gráfico-dinâmico-em-migração-incremental).
 
 ## Objetivo
@@ -15,6 +15,7 @@ Centralizar a composição dinâmica no Zephyr preservando os contratos do `Surf
 
 ## Checklist de implementação — Composição dinâmica
 
+- [ ] Escrever a composição em Rust sobre o [núcleo Metal](221-zephyr-nucleo-metal.md), sem estender o shader da janela Swift.
 - [ ] Composição GPU de múltiplas superfícies com controle de Z-order, transparência, transformações, clipping, rotação e escala.
 - [ ] Occlusion culling (evitar renderizar camadas totalmente ocultas quando semanticamente seguro) e reutilização de frames.
 - [ ] Fast path para aplicação com superfície única opaca compatível com o destino (evitar passagem intermediária de composição quando viável).

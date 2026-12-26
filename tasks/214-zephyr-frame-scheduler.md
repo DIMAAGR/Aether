@@ -1,6 +1,6 @@
 # AET-214 — Zephyr Z06: frame scheduler e VSync real (`CADisplayLink`)
 
-**Estado:** Em andamento, lote 1 entregue na `0.23.34+192` sem aceite, lote 2 entregue na `0.23.35+193` sem aceite (posição 3 na ordem revisada do [ADR 113](../docs/decisions/decisoes.md#adr-113--zephyr-subsistema-gráfico-dinâmico-em-migração-incremental), logo após `Z02` e `Z04`) · **Depende de:** [AET-212](212-zephyr-memoria-zero-copy.md).  
+**Estado:** Em andamento, lote 1 entregue na `0.23.34+192` sem aceite, lote 2 entregue na `0.23.35+193` sem aceite (etapa 4 da [ordem aprovada](../docs/decisions/decisoes.md#adr-113--zephyr-subsistema-gráfico-dinâmico-em-migração-incremental) em 26/12/2026. O que falta espera a [janela em Rust](211-zephyr-apresentador-rust.md), salvo a taxa única, já escrita) · **Depende de:** [AET-212](212-zephyr-memoria-zero-copy.md).  
 **Trilha:** Zephyr (`Z06`) · **Decisão:** [ADR 113](../docs/decisions/decisoes.md#adr-113--zephyr-subsistema-gráfico-dinâmico-em-migração-incremental).
 
 ## Objetivo

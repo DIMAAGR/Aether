@@ -50,6 +50,7 @@ python3 tests/differential/host/graphics_bench.py --report resultado.jsonl
 - [x] Ferramenta: [graphics_bench.c](../tests/differential/host/graphics_bench.c) e [graphics_bench.py](../tests/differential/host/graphics_bench.py). Confere o pixel final, o motor usado e os quadros entregues. Ordem ABBA. `--smoke` testa a ferramenta com quadros de 64×64.
 - [ ] Matriz completa com o Mac livre. Ela ocupa a GPU e não deve rodar com alguém usando a máquina.
 - [ ] Causa de cada limite confirmada antes de mudar código.
+- [ ] Piso de comparação: a mesma cena de 1.000 retângulos em Metal puro, na ANGLE e no Zephyr atual. É a etapa 0 do [plano aprovado](../docs/architecture/zephyr-motor-proprio.md#7-plano-reestruturado).
 
 **O que ela não mede.** ART, HWUI, Binder, SurfaceFlinger, a janela e o tempo até a tela. O custo de a janela ler o quadro também fica fora.
 
@@ -61,7 +62,7 @@ python3 tests/differential/host/graphics_bench.py --report resultado.jsonl
 | `gets`, `errors` | Quanto custa cada pergunta | Cada uma vira ida e volta. O driver pode responder as constantes sozinho |
 | `layers4` a `layers64` | Quando a GPU passa a ser o limite | Igual nos dois. Acima disso não adianta otimizar cópia |
 | `upload256` a `upload4096` | Quanto custa mandar imagem para a GPU | Os dois copiam pelo socket. Memória compartilhada serviria para subir também |
-| `programs1`, `programs8` | Quanto trava um efeito novo no meio da animação | Compilação na ANGLE. Assunto da `Z07` ([AET-215](215-zephyr-hwui-shaders.md)) |
+| `programs1`, `programs8` | Quanto trava um efeito novo no meio da animação | Compilação na ANGLE. Assunto da `Z08` ([AET-216](216-zephyr-frontend-gles.md)) |
 
 **Mapa da pilha.** [O que fazem GPU, driver, ANGLE, Vulkan e Metal](../docs/research/pilha-grafica.md) traz as hipóteses por etapa e o inventário das APIs.
 
@@ -80,4 +81,4 @@ python3 tests/differential/host/graphics_bench.py --report resultado.jsonl
 - [x] `Z02` (`0.23.27+185` `run-20261225-181345.7c7g1gzQ` + `0.23.28+186` `run-20261225-182500.1725aFGr` + `run-20261225-182629.PmQw2a9n`).
 - [ ] **Baseline limpa sob pressão `Normal` e `loadavg` baixo** (pendente desde `Z00`/`Z01` para isolar ruído de sistema operacional e picos de `10–16 s`).
 - [x] `Z04`: [Legacy × Zephyr em ordem ABBA](evidencias/212/README.md#medição), aberturas quentes de Calculadora e Notes. Faltam aberturas frias e p95/p99.
-- [ ] Comparativo antes/depois para cada entrega `Z04` → `Z06` → `Z03` → `Z05` → `Z07` → `Z08` → `Z09`.
+- [ ] Comparativo antes/depois para cada entrega na ordem do [ADR 113](../docs/decisions/decisoes.md#adr-113--zephyr-subsistema-gráfico-dinâmico-em-migração-incremental).

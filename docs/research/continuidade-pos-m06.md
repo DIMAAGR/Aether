@@ -4,8 +4,8 @@
 
 - **Entregue.** [Estudo do caminho de um quadro](caminho-grafico.md), [método](../engineering/metodo-grafico.md) e a primeira versão do Graphics Lab, conferida só no Android de referência.
 - **Achado principal.** O HWUI redesenha a janela inteira porque o driver não informa a idade do buffer. É a primeira hipótese da [ordem de prova](caminho-grafico.md#7-arquitetura-proposta-em-ordem-de-prova).
-- **Próximo passo.** Rodar o laboratório no Aether nos dois motores, por `request.txt`, e a bancada sem janela. Os dois ocupam a GPU, e o primeiro abre janela. Esperar o Mac livre. Só depois mexer na idade do buffer.
-- **Direção nova.** O Zephyr passa a ser motor próprio em Rust, por pedido do mantenedor. A [proposta](../architecture/zephyr-motor-proprio.md) aguarda aprovação dele. Não alterar o ADR 113 nem as tarefas antes disso, e não otimizar por dentro de HWUI, Skia ou ANGLE.
+- **Próximo passo.** Rodar o laboratório no Aether nos dois motores, por `request.txt`, e a bancada sem janela. Os dois ocupam a GPU, e o primeiro abre janela. Esperar o Mac livre. A idade do buffer entra na [AET-213](../../tasks/213-zephyr-compositor.md), etapa 2.
+- **Direção aprovada em 26/12/2026.** O Zephyr é um motor próprio em Rust. [ADR 113](../decisions/decisoes.md#adr-113--zephyr-subsistema-gráfico-dinâmico-em-migração-incremental) e [plano](../architecture/zephyr-motor-proprio.md#7-plano-reestruturado) atualizados. Etapa atual: 0, medir. Em seguida, [AET-221](../../tasks/221-zephyr-nucleo-metal.md). Não otimizar por dentro de HWUI, Skia ou ANGLE.
 - **Na árvore, sem commit.** A taxa de quadros em fonte única (`vsync.rs` e vizinhos), que falta conferir na tela.
 
 26/12/2026 · Zephyr `Z06` / [AET-214](../../tasks/214-zephyr-frame-scheduler.md) · **`0.23.35+193` sobre `55bfcf73`, na `marco/m07.5`.** Lotes 1 e 2 entregues sem aceite ([evidências](../../tasks/evidencias/214/README.md)).
