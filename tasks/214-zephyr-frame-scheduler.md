@@ -67,6 +67,21 @@ O lote foi entregue, mas não aceito. O lote 2 trata a piora com um pulso.
 
 **Profundidade.** Um quadro adiantado em vez de dois foi medido e descartado ([dados](evidencias/214/README.md#um-ou-dois-quadros-adiantados)).
 
+## Lote 3 — Do fim do desenho à tela (26/12/2026)
+
+No Flutter parado, 35 ms passam entre o fim do desenho e a tela ([medição](evidencias/213/README.md#toque-até-a-tela-no-flutter)).
+
+- **Pergunta.** Quanto é do Aether e quanto é do macOS, e se a forma de apresentar muda isso sem perder 60 FPS.
+- **Instrumento.** `tests/differential/host/present_latency.swift`. Uma janela mínima, sem Aether, com toque depois de repouso e uma sequência contínua. Compara `displaySyncEnabled`, dois ou três drawables e os quadros de aquecimento. Rodada com a janela coberta é descartada e repetida.
+- **Cuidado.** O horário do `presentedTime` é conferido contra o relógio do monitor. Um ganho com horários fora do pulso não conta como quadro visto mais cedo.
+- **Sem constante deste Mac.** O repouso que exige aquecimento muda com o monitor, a versão do macOS e o estado da máquina. A janela aprende com os quadros que o sistema descarta ou aceita, em vez de um tempo fixo.
+- **Histórico.** A [AET-152](152-latencia-de-interacao.md) não viu efeito de dois drawables com a sincronização ligada.
+- [x] Separar o que é do Aether e o que é do macOS ([medição](evidencias/214/README.md#do-fim-do-desenho-à-tela-02338196)). A fila do macOS leva dois pulsos mesmo fora do Aether.
+- [x] Limite de repouso aprendido na janela, sem constante deste Mac.
+- [x] Configuração: a janela aprende sozinha, sem opção nova. Nada muda no Aether Settings.
+- [ ] Ganho no toque próximo com mais sessões. Em quatro, a mediana foi de 57,2 para 46,5 ms, com sobreposição.
+- [ ] Toque após 2 s, ainda perto de 90 ms.
+
 ## Checklist de implementação
 
 - [x] Auditoria das ocorrências fixas de `60 Hz` ([resultado](#auditoria-da-taxa-fixa-26122026)).

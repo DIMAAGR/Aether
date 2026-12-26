@@ -132,6 +132,21 @@ struct WindowChecks {
         precondition(DropRetry.after(8, visible: false, presented: true) == .awaitVisible)
         precondition(DropRetry.after(1, visible: true, presented: false, dark: true) == .retry(1))
         precondition(DropRetry.after(1, visible: false, presented: true, dark: true) == .awaitVisible)
+        var rest = RestLimit()
+        let first = rest.seconds
+        for (seconds, dropped) in [(first / 2, false), (first * 2, true), (0, true), (0.09, true), (.nan, true), (-1, true), (.infinity, false)] {
+            rest.learn(seconds, dropped: dropped, refresh: 1 / 60)
+            precondition(rest.seconds == first) // as expected, or no rest at all, as in an animation
+        }
+        rest.learn(3, dropped: false, refresh: 1 / 60)
+        precondition(rest.seconds < 1) // one image does not undo the guess
+        // A Mac that drops after 200 ms, and one that keeps showing for 3 s.
+        for limit in [0.2, 3.0] {
+            var rest = RestLimit()
+            for i in 0..<400 { let r = 0.05 + Double(i % 80) * 0.05; rest.learn(r, dropped: r > limit, refresh: 1 / 60) }
+            precondition(rest.seconds < limit + 0.06 && rest.seconds > limit * 0.75, "\(rest.seconds)")
+        }
+        print("Rest limit: learned from what the system drops and takes")
         print("Drop retry: visible and first-frame drops spend the budget, later occluded drops and a dark display wait")
         for scale in [1.0, 2.0] {
             let bounds = CGRect(x: 0, y: 0, width: 600 * scale, height: 400 * scale)

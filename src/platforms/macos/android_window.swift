@@ -471,6 +471,28 @@ enum DropRetry: Equatable {
     }
 }
 
+/// How long the window may rest before macOS drops what it presents next. That
+/// differs between Macs, displays and states of one Mac, so it is learned from
+/// what the system drops and what it takes. The first value is a guess, for the
+/// time until something was seen.
+struct RestLimit {
+    /// The refreshes for which the image may be presented again. That is no
+    /// help after a rest that was not even as long, and a frame dropped in an
+    /// animation says nothing about resting.
+    static let refreshes = 6
+    private(set) var seconds = 0.7
+
+    /// The first image after `rest` was dropped, or it was shown. One answer
+    /// against the limit never settles it, since both happen for other reasons
+    /// too. A drop moves it halfway and an image that was shown only an eighth:
+    /// presenting once too often costs a refresh, and a drop two or three.
+    mutating func learn(_ rest: Double, dropped: Bool, refresh: Double) {
+        guard rest.isFinite, rest > refresh * Double(Self.refreshes),
+              dropped ? rest < seconds : rest > seconds else { return }
+        seconds += (rest - seconds) / (dropped ? 2 : 8)
+    }
+}
+
 #if !AETHER_WINDOW_CHECKS
 @main
 #endif
@@ -538,22 +560,24 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
     private var retryLink: CADisplayLink?
     private var remaining = 0
 
-    // After about two seconds without a new image macOS drops what the window
-    // presents for the next two or three refreshes. The app needs that long to
-    // answer an input, so the input itself presents the image on screen again.
+    // After a while without a new image macOS drops what the window presents
+    // for the next two or three refreshes. The app needs that long to answer an
+    // input, so the input itself presents the image on screen again.
     // It carries no frame number, sends no receipt and changes no pixel.
+    // After a shorter rest nothing is dropped, and the image presented again
+    // only holds back the answer by a refresh (AET-214).
     private var warmLink: CADisplayLink?
     private var warmLeft = 0
     private var warmFlying = 0
     private var shownAt = 0.0
-    private static let restAfter = 0.1
+    private var restLimit = RestLimit()
 
     private func warm() {
         guard warmLink == nil, pending == nil, last > 0, !ending, !closing,
-              CACurrentMediaTime() - shownAt > Self.restAfter,
+              CACurrentMediaTime() - shownAt > restLimit.seconds,
               window?.occlusionState.contains(.visible) == true,
               let view = window?.contentView else { return }
-        warmLeft = 6
+        warmLeft = RestLimit.refreshes
         let link = view.displayLink(target: self, selector: #selector(presentAgain))
         warmLink = link
         link.add(to: .main, forMode: .common)
@@ -566,6 +590,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         guard warmLeft > 0, pending == nil, !ending, !closing,
               let command = queue?.makeCommandBuffer(), let drawable = layer?.nextDrawable(),
               encodeActiveBase(command, drawable) else { coolDown(); return }
+        let rest = warmLeft == RestLimit.refreshes ? CACurrentMediaTime() - shownAt : nil
         warmLeft -= 1
         warmFlying += 1
         drawable.addPresentedHandler { [weak self] result in
@@ -573,12 +598,24 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
             RunLoop.main.perform(inModes: [.common]) { [weak self] in
                 MainActor.assumeIsolated {
                     self?.warmFlying -= 1
+                    self?.learn(rest, shown: shown)
                     if shown { self?.coolDown() }
                 }
             }
         }
         command.present(drawable)
         command.commit()
+    }
+
+    /// What the first image after a rest tells about [`restLimit`]. A window
+    /// that nobody sees or a display that is off drops everything.
+    private func learn(_ rest: Double?, shown: Bool) {
+        guard let rest, shown || (window?.occlusionState.contains(.visible) == true && !dark) else { return }
+        restLimit.learn(rest, dropped: !shown, refresh: 1 / refreshRate)
+        #if AETHER_COUNTER_CLICKS
+        guard rest > 0.1 else { return }
+        print("rest ms=\(Int(rest * 1000)) dropped=\(shown ? 0 : 1) limit_ms=\(Int(restLimit.seconds * 1000))")
+        #endif
     }
 
     private func coolDown() {
@@ -1870,10 +1907,17 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         guard clicks.encode(command, drawable.texture) else { finish(false); return }
         #endif
         if pending == current { receipt = DisplayReceipt() }
+        // Only a first attempt that nothing was presented before says what the
+        // rest did.
+        let alone = pending == current && attempts == 8 && warmLink == nil && warmFlying == 0 && last > 0
+        let rest = alone && drawnAt <= shownAt ? CACurrentMediaTime() - shownAt : nil
         drawable.addPresentedHandler { [weak self] result in
             let when = result.presentedTime
             RunLoop.main.perform(inModes: [.common]) { [weak self] in
-                MainActor.assumeIsolated { self?.observe(.display(when), current, attempts) }
+                MainActor.assumeIsolated {
+                    self?.learn(rest, shown: when > 0)
+                    self?.observe(.display(when), current, attempts)
+                }
             }
         }
         drawnAt = CACurrentMediaTime()
@@ -1912,10 +1956,14 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         #endif
     }
 
+    private var refreshRate: Double {
+        Double(max(window?.screen?.maximumFramesPerSecond ?? 60, 1))
+    }
+
     /// Of two frames drawn in one refresh only the later one is shown. So the
     /// next waits for the first refresh after the drawing before it.
     private var untilRefresh: Double {
-        let rate = Double(max(window?.screen?.maximumFramesPerSecond ?? 60, 1))
+        let rate = refreshRate
         return shownAt + ((drawnAt - shownAt) * rate).rounded(.up) / rate - CACurrentMediaTime()
     }
 
