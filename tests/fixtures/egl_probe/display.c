@@ -1493,12 +1493,8 @@ static int window_failed(const char *step, int status) {
     return 0;
 }
 // Copies the frame to the next window buffer. Only this thread uses it.
-static int present(struct context *c, struct surface *s) {
-    ANativeWindowBuffer *buffer = NULL;
-    int fence = -1;
-    int result = ANativeWindow_dequeueBuffer(s->window, &buffer, &fence);
-    if (result || !buffer) return window_failed("dequeue", result);
-    AHardwareBuffer *hardware = ANativeWindowBuffer_getHardwareBuffer(buffer);
+static int fill(struct context *c, struct surface *s, ANativeWindowBuffer *buffer, AHardwareBuffer *hardware, int fence) {
+    int result;
     AHardwareBuffer_Desc d = {0};
     AHardwareBuffer_describe(hardware, &d);
     unsigned char *out = NULL;
@@ -1579,6 +1575,19 @@ static int present(struct context *c, struct surface *s) {
         s->height = h;
     }
     return 1;
+}
+static int present(struct context *c, struct surface *s) {
+    ANativeWindowBuffer *buffer = NULL;
+    int fence = -1;
+    int result = ANativeWindow_dequeueBuffer(s->window, &buffer, &fence);
+    if (result || !buffer) return window_failed("dequeue", result);
+    // An app that closes frees the buffers of its window from another thread
+    // (Surface::freeAllBuffers), this one too. Our reference keeps it alive.
+    AHardwareBuffer *hardware = ANativeWindowBuffer_getHardwareBuffer(buffer);
+    AHardwareBuffer_acquire(hardware);
+    int shown = fill(c, s, buffer, hardware, fence);
+    AHardwareBuffer_release(hardware);
+    return shown;
 }
 EGLBoolean eglSwapBuffers(EGLDisplay display, EGLSurface handle) {
     if (!valid(display)) return EGL_FALSE;
