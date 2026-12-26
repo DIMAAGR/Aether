@@ -275,6 +275,13 @@ impl Queue {
         if let Some((buffer, number)) = self.previous
             && !self.released
         {
+            // The app draws on this buffer again, and its layers may still
+            // ask for the image if the window comes back without a new one.
+            if self.composed
+                && let Some(image) = self.shown.take()
+            {
+                self.shown = Some(image.readable()?);
+            }
             send(self.listener, 2, release_id(buffer, number))?;
             self.released = true;
             self.held = None;
@@ -1810,9 +1817,6 @@ impl SurfaceFlinger<'_> {
         let at = if next { 1 + queue.ahead.len() } else { 0 };
         let Some((frame, file)) = queue.frames.get(at) else {
             if redraw && let Some(image) = queue.shown.clone() {
-                // The window's own frame may have been shown without memory.
-                let image = image.readable()?;
-                queue.shown = Some(image.clone());
                 let latch = now()?;
                 let tree = scene.app_tree(id);
                 let ids: Vec<_> = tree.iter().map(|drawn| drawn.id).collect();
@@ -1869,11 +1873,10 @@ impl SurfaceFlinger<'_> {
             return Err(io::ErrorKind::InvalidData.into());
         }
         let serial = next_serial(self.last_serial, frame.number)?;
-        let mut image = Image::new(frame, file);
+        let image = Image::new(frame, file);
         let mut messages = Vec::new();
         if events.is_some() {
             if children {
-                image = image.readable()?;
                 let tree = scene.app_tree(id);
                 let ids: Vec<_> = tree.iter().map(|drawn| drawn.id).collect();
                 messages = self.app_layers.latch(&ids, now()?);
@@ -3236,6 +3239,37 @@ mod tests {
         assert!(q.check(&frame(3, 4)).is_ok());
         q.release_hidden(layer, |_, _, _| panic!("duplicate"))
             .unwrap();
+    }
+
+    /// The app draws on the buffer once it is back, and a window that returns
+    /// without a new frame is mixed again from this image.
+    #[cfg(all(target_os = "macos", feature = "keystore"))]
+    #[test]
+    fn a_hidden_window_keeps_its_picture_and_not_the_buffer_it_gives_back() {
+        use crate::platforms::iosurface_hub::tests::{H, W, slot};
+        let layer = scene::LayerId::from_binder((1 << 32) + 1).unwrap();
+        let mut shown = frame(1, 1);
+        (shown.width, shown.height, shown.stride) = (W, H, W);
+        shown.slot = Some(slot(1).unwrap());
+        let mut q = Queue::new(&shown, true, UID);
+        q.previous = Some((1, 1));
+        q.composed = true;
+        q.shown = Some(Image::new(
+            &shown,
+            &std::sync::Arc::new(File::open("/dev/null").unwrap()),
+        ));
+        q.withdraw();
+        let mut sent = 0;
+        q.release_hidden(layer, |_, _, _| {
+            sent += 1;
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(sent, 1);
+        let kept = q.shown.unwrap();
+        assert!(kept.slot.is_none());
+        let bytes = (W * H * 4) as u64;
+        assert!(kept.file.metadata().unwrap().len() >= bytes);
     }
 
     #[test]

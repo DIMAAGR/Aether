@@ -1,6 +1,6 @@
 # AET-213 — Zephyr Z05: compositor dinâmico, gerenciamento de superfícies e damage tracking
 
-**Estado:** Em andamento · camada única do app direto da GPU, sem o núcleo próprio ([evidências](evidencias/213/README.md)). O compositor segue planejado (etapa 2 da [ordem aprovada](../docs/decisions/decisoes.md#adr-113--zephyr-subsistema-gráfico-dinâmico-em-migração-incremental) em 26/12/2026. É o primeiro uso real do núcleo próprio) · **Depende de:** [AET-212](212-zephyr-memoria-zero-copy.md), [AET-221](221-zephyr-nucleo-metal.md).  
+**Estado:** Em andamento · camada única do app direto da GPU e mistura de camadas na GPU, esta desligada por padrão ([evidências](evidencias/213/README.md)). O restante do compositor segue planejado (etapa 2 da [ordem aprovada](../docs/decisions/decisoes.md#adr-113--zephyr-subsistema-gráfico-dinâmico-em-migração-incremental) em 26/12/2026. É o primeiro uso real do núcleo próprio) · **Depende de:** [AET-212](212-zephyr-memoria-zero-copy.md), [AET-221](221-zephyr-nucleo-metal.md).
 **Trilha:** Zephyr (`Z05`) · **Decisão:** [ADR 113](../docs/decisions/decisoes.md#adr-113--zephyr-subsistema-gráfico-dinâmico-em-migração-incremental).
 
 ## Objetivo
@@ -23,9 +23,29 @@ O caminho rápido não compõe nada, então não depende do [núcleo Metal](221-
 - [x] Fechar o app durante a animação não trava mais.
 - [x] Mais de um quadro a caminho com camadas de app. Cada imagem enviada guarda os próprios avisos e devoluções. [Medição](evidencias/213/README.md#vários-quadros-a-caminho-02336194).
 - [x] Repetir o [Graphics Lab](220-graphics-lab.md) nos dois motores.
-- [ ] Conferir na tela menu e diálogo sobre a camada, e medir o toque até a tela em um app Flutter.
+- [x] Medir o [toque até a tela](evidencias/213/README.md#toque-até-a-tela-no-flutter) em um app Flutter. Os quadros adiantados não pioram o toque durante a animação.
+- [ ] Investigar os cerca de 35 ms entre o fim do desenho do Flutter e a tela, com a tela parada.
+- [ ] Conferir na tela menu e diálogo de um app real sobre a camada.
 
 ## Checklist de implementação — Composição dinâmica
+
+**Primeira entrega: misturar na GPU o que já está nela.**
+
+- **Hoje.** Quando a camada do app não é a única coisa vista, `AppLayers::compose` copia cada imagem da GPU para a memória e mistura pixel a pixel na CPU. A janela lê o resultado da memória.
+- **Mudança.** Se todas as camadas são imagens da GPU, `app_layers/mixer.rs` usa o [núcleo Metal](221-zephyr-nucleo-metal.md) e desenha em uma IOSurface própria, que a janela já conhece. Se alguma camada está só na memória, vale o caminho atual.
+- **Donos.** O `IosurfaceHub` cria e apresenta a imagem à janela. O nome dela não entra na lista de imagens dos apps, então nenhum buffer Android consegue citá-la. O núcleo abre só na primeira mistura.
+- **Falha da GPU.** É registrada no log uma vez, e a sessão segue misturando na memória.
+- **Limite conhecido.** O SurfaceFlinger espera a GPU terminar antes de entregar a imagem, porque a janela é outro processo. Trocar a espera por um evento compartilhado fica para depois da medição.
+- **Reversão.** Feature `zephyr-core`, desligada por padrão.
+- **Aceite.** Mesma imagem da CPU com diferença de até 2 por canal, tempo de mistura e envio até a tela medidos em pares alternados, memória do processo e Graphics Lab nos dois motores.
+
+**Resultado.** [Entregue e desligada por padrão](evidencias/213/README.md#camadas-misturadas-na-gpu-02337195-feature-zephyr-core). O processador do Core cai de 14,4% para 5,5%, e a memória sobe de 14 para 63 MB.
+
+- [x] Mistura das camadas na GPU, com a mesma imagem da CPU.
+- [ ] Descobrir a origem dos 42 MB de memória gráfica e reduzi-los.
+- [ ] Preparar o núcleo antes do primeiro diálogo. Hoje o primeiro quadro custa 104 ms.
+- [ ] Trocar a espera pela GPU por um evento compartilhado.
+- [ ] Ligar por padrão, depois dos itens acima.
 
 - [ ] Escrever a composição em Rust sobre o [núcleo Metal](221-zephyr-nucleo-metal.md), sem estender o shader da janela Swift.
 - [ ] Composição GPU de múltiplas superfícies com controle de Z-order, transparência, transformações, clipping, rotação e escala.

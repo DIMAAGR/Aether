@@ -1,5 +1,14 @@
 # Continuidade do Aether · M07 a M16
 
+26/12/2026 · Zephyr / [AET-213](../../tasks/213-zephyr-compositor.md) · **`0.23.37+195`. Camadas misturadas na GPU, com a feature `zephyr-core`, desligada por padrão.** [Evidências](../../tasks/evidencias/213/README.md#camadas-misturadas-na-gpu-02337195-feature-zephyr-core).
+
+- **Troca medida.** Processador do Core de 14,4% para 5,5%. Memória de 14 para 63 MB. Mesmos quadros por segundo.
+- **Corrigido junto, na build padrão.** Queda ao fechar um app OpenGL no meio da animação. O driver agora segura o buffer durante a troca.
+- **Decidido por medida.** Os quadros adiantados ficam: não pioram o toque durante a animação do Flutter.
+- **Próximo passo.** Achar a origem dos 42 MB de memória gráfica com um teste isolado e preparar o núcleo antes do primeiro diálogo. Depois, diálogo de um app real e os 35 ms entre o desenho do Flutter e a tela.
+- **Armadilha.** Trocar `libGLES.so` exige a linha nova em `art-images.tsv` e o hash em `m03.rs`. Binários antigos recusam o driver novo.
+- **Armadilha.** Um passo `wait` do roteiro da janela aceita até 9 s. Acima disso a sessão termina com `malformed`.
+
 26/12/2026 · Zephyr / [AET-221](../../tasks/221-zephyr-nucleo-metal.md) · **Núcleo Metal 4 em Rust desenhando fora da tela, sem app ligado.** [Evidências](../../tasks/evidencias/221/README.md).
 
 - **Decidido por medida.** `objc2-metal`, Metal 4, textura ligada a cada desenho e espera por evento.
@@ -9,7 +18,6 @@
 26/12/2026 · Zephyr / [AET-213](../../tasks/213-zephyr-compositor.md) · **`0.23.36+194`. A camada do Flutter sai da GPU sem cópia, e vários quadros seguem a caminho quando a tela está lenta.** [Evidências](../../tasks/evidencias/213/README.md).
 
 - **Troca medida.** Intervalo mediano de 25,4 para 16,7 ms. Chegada até a tela, p95, de 47,7 para 58,1 ms.
-- **Próximo passo.** Medir o toque até a tela em um app Flutter e conferir menu e diálogo sobre a camada.
 - **Armadilha.** Medir da chegada até a tela. O tempo só do envio esconde a espera na fila.
 - **Na árvore e no commit.** A taxa de quadros em fonte única entrou junto. As rodadas acima já a usaram.
 - **Armadilha.** `cargo fmt` reformata 77 arquivos que não estão no padrão. Usar `rustfmt` só nos arquivos alterados.

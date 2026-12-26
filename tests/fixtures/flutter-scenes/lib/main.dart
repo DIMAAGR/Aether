@@ -2,7 +2,13 @@
 // runs for four seconds and prints one line of JSON: times in microseconds as
 // [p50, p95, p99, most]. "build" is Dart, "raster" is everything from the layer
 // tree to the end of eglSwapBuffers, on the raster thread.
+//
+// A tap changes the colour of a mark in the corner, over any scene and after
+// them. Its line names the frame that shows it: when the event happened, when
+// Dart got it, and when that frame began and ended on the raster thread, all in
+// microseconds of the same clock.
 import 'dart:convert';
+import 'dart:developer' show Timeline;
 import 'dart:math';
 import 'dart:ui';
 
@@ -48,11 +54,13 @@ class _ScenesState extends State<Scenes> with SingleTickerProviderStateMixin {
   Duration began = Duration.zero;
   double turn = 0;
   int at = 0;
+  bool marked = false;
+  final taps = <({int event, int heard, int frame, String scene})>[];
 
   @override
   void initState() {
     super.initState();
-    SchedulerBinding.instance.addTimingsCallback(timings.addAll);
+    SchedulerBinding.instance.addTimingsCallback(timed);
     ticker = createTicker((now) {
       if (now - began >= length) {
         report();
@@ -68,6 +76,28 @@ class _ScenesState extends State<Scenes> with SingleTickerProviderStateMixin {
       if (scroll.hasClients) scroll.jumpTo(turn * 4000);
       setState(() {});
     })..start();
+  }
+
+  void timed(List<FrameTiming> rows) {
+    timings.addAll(rows);
+    for (final row in rows) {
+      for (final tap in taps.where((tap) => tap.frame == row.frameNumber)) {
+        // ignore: avoid_print
+        print('tap ${jsonEncode({
+          'scene': tap.scene, 'event': tap.event, 'heard': tap.heard, 'build': row.timestampInMicroseconds(FramePhase.buildStart),
+          'raster': row.timestampInMicroseconds(FramePhase.rasterStart), 'done': row.timestampInMicroseconds(FramePhase.rasterFinish),
+        })}');
+      }
+      taps.removeWhere((tap) => tap.frame <= row.frameNumber);
+    }
+  }
+
+  void tapped(PointerDownEvent event) {
+    final heard = Timeline.now, scene = at < names.length ? names[at] : 'still';
+    setState(() => marked = !marked);
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      taps.add((event: event.timeStamp.inMicroseconds, heard: heard, frame: PlatformDispatcher.instance.frameData.frameNumber, scene: scene));
+    });
   }
 
   void report() {
@@ -88,7 +118,16 @@ class _ScenesState extends State<Scenes> with SingleTickerProviderStateMixin {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => Listener(
+    onPointerDown: tapped,
+    behavior: HitTestBehavior.opaque,
+    child: Stack(textDirection: TextDirection.ltr, children: [
+      Positioned.fill(child: scene()),
+      Positioned(left: 0, top: 40, width: 40, height: 40, child: ColoredBox(color: marked ? Colors.green : Colors.orange)),
+    ]),
+  );
+
+  Widget scene() {
     if (at == names.length) return const Scaffold(body: Center(child: Text('done')));
     final name = names[at];
     final digits = name.indexOf(RegExp(r'\d'));

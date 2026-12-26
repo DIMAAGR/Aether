@@ -241,6 +241,13 @@ impl Slot {
         self.meta
     }
 
+    /// The surface itself, for the graphics core.
+    #[cfg(feature = "zephyr-core")]
+    pub(crate) fn surface(&self) -> &objc2_io_surface::IOSurfaceRef {
+        // SAFETY: an `IOSurfaceRef` that this slot owns for as long as it lives.
+        unsafe { &*self.ptr.cast() }
+    }
+
     /// The same picture as Android rows, for every reader that needs memory:
     /// composition with other layers, dialogs, popups and modal windows.
     pub(crate) fn pixels(&self, stride: i32) -> io::Result<Arc<File>> {
@@ -289,6 +296,64 @@ impl Slot {
             }
         }
         Ok(Arc::new(reader.ok_or(io::ErrorKind::InvalidData)?))
+    }
+}
+
+#[cfg(any(test, feature = "zephyr-core"))]
+#[link(name = "IOSurface", kind = "framework")]
+unsafe extern "C" {
+    fn IOSurfaceCreate(properties: *const c_void) -> *mut c_void;
+    fn IOSurfaceCreateMachPort(surface: *mut c_void) -> u32;
+    static kIOSurfaceWidth: *const c_void;
+    static kIOSurfaceHeight: *const c_void;
+    static kIOSurfaceBytesPerElement: *const c_void;
+    static kIOSurfaceBytesPerRow: *const c_void;
+    static kIOSurfacePixelFormat: *const c_void;
+}
+#[cfg(any(test, feature = "zephyr-core"))]
+#[link(name = "CoreFoundation", kind = "framework")]
+unsafe extern "C" {
+    fn CFNumberCreate(a: *const c_void, kind: isize, value: *const i32) -> *const c_void;
+    fn CFDictionaryCreate(
+        a: *const c_void,
+        keys: *const *const c_void,
+        values: *const *const c_void,
+        n: isize,
+        k: *const c_void,
+        v: *const c_void,
+    ) -> *const c_void;
+    static kCFTypeDictionaryKeyCallBacks: c_void;
+    static kCFTypeDictionaryValueCallBacks: c_void;
+}
+
+/// A BGRA surface that only this process knows, or null. The caller owns it.
+#[cfg(any(test, feature = "zephyr-core"))]
+fn create(width: i32, height: i32, row: i32) -> *mut c_void {
+    // SAFETY: plain CoreFoundation construction. The dictionary keeps what it
+    // holds, and every reference made here is released here.
+    unsafe {
+        let keys = [
+            kIOSurfaceWidth,
+            kIOSurfaceHeight,
+            kIOSurfaceBytesPerElement,
+            kIOSurfaceBytesPerRow,
+            kIOSurfacePixelFormat,
+        ];
+        let format = i32::from_be_bytes(*b"BGRA");
+        let values =
+            [width, height, 4, row, format].map(|n| CFNumberCreate(std::ptr::null(), 9, &n));
+        let dictionary = CFDictionaryCreate(
+            std::ptr::null(),
+            keys.as_ptr(),
+            values.as_ptr(),
+            keys.len() as isize,
+            &raw const kCFTypeDictionaryKeyCallBacks,
+            &raw const kCFTypeDictionaryValueCallBacks,
+        );
+        let surface = IOSurfaceCreate(dictionary);
+        CFRelease(dictionary);
+        values.iter().for_each(|value| CFRelease(*value));
+        surface
     }
 }
 
@@ -503,6 +568,60 @@ impl IosurfaceHub {
             })
     }
 
+    /// A new picture of the compositor, which the window knows before any frame
+    /// names it. It never enters the list that `resolve` searches, so no
+    /// Android buffer can name it. It ends with its last owner.
+    #[cfg(feature = "zephyr-core")]
+    pub(crate) fn publish(&self, [width, height]: [i32; 2]) -> io::Result<Arc<Slot>> {
+        let axis = |side: i32| {
+            u32::try_from(side)
+                .ok()
+                .filter(|side| (1..=MAX_AXIS).contains(side))
+        };
+        let (Some(w), Some(h)) = (axis(width), axis(height)) else {
+            return Err(io::ErrorKind::InvalidInput.into());
+        };
+        let mut token = [0u8; 8];
+        // SAFETY: getentropy fills at most 256 bytes of this live buffer.
+        if unsafe { libc::getentropy(token.as_mut_ptr().cast(), token.len()) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // The row alignment of Apple GPUs.
+        let ptr = create(width, height, (width * 4 + 63) & !63);
+        if ptr.is_null() {
+            return Err(io::ErrorKind::OutOfMemory.into());
+        }
+        let slot = Slot {
+            ptr,
+            meta: SlotMeta {
+                token: u64::from_ne_bytes(token) | 1,
+                slot: 0,
+                generation: 1,
+                width: w,
+                height: h,
+                // SAFETY: the surface that was just made.
+                bytes_per_row: unsafe { IOSurfaceGetBytesPerRow(ptr) } as u32,
+                opaque: 1,
+            },
+            presenter: Arc::clone(&self.shared.presenter),
+        };
+        if !valid_meta(&slot.meta) {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        // SAFETY: the port is a right of its own to a live surface.
+        let port = unsafe { IOSurfaceCreateMachPort(ptr) };
+        if port == 0 {
+            return Err(io::ErrorKind::OutOfMemory.into());
+        }
+        let Ok(mut state) = self.shared.state.lock() else {
+            // SAFETY: nobody else has the right yet.
+            unsafe { mach_port_deallocate(mach_task_self(), port) };
+            return Err(io::ErrorKind::Other.into());
+        };
+        introduce(&self.shared, &mut state, port, slot.meta);
+        Ok(Arc::new(slot))
+    }
+
     fn registered(&self, key: Key, size: [u32; 2], wait: Duration) -> Option<Arc<Slot>> {
         let state = self.shared.state.lock().ok()?;
         let (state, _) = (self.shared.registered)
@@ -630,6 +749,16 @@ fn welcome(shared: &Shared, port: u32) {
     }
 }
 
+/// The window gets the picture before any frame can name it.
+fn introduce(shared: &Shared, state: &mut HubState, port: u32, meta: SlotMeta) {
+    let presenter = shared.presenter.0.lock().map_or(0, |port| *port);
+    if presenter != 0 {
+        forward_slot(presenter, port, meta);
+    } else {
+        state.pending_forward.push((port, meta));
+    }
+}
+
 fn register(shared: &Shared, port: u32, meta: SlotMeta) {
     // SAFETY: the lookup borrows the right and returns an owned reference,
     // released below unless a slot takes it.
@@ -655,13 +784,7 @@ fn register(shared: &Shared, port: u32, meta: SlotMeta) {
         }
         return;
     };
-    // The window gets the picture before any frame can name it.
-    let presenter = shared.presenter.0.lock().map_or(0, |port| *port);
-    if presenter != 0 {
-        forward_slot(presenter, port, meta);
-    } else {
-        state.pending_forward.push((port, meta));
-    }
+    introduce(shared, &mut state, port, meta);
     let slot = Slot {
         ptr,
         meta,
@@ -948,31 +1071,6 @@ pub(crate) mod tests {
         assert!(!valid_meta(&SlotMeta { opaque: 2, ..ok }));
     }
 
-    #[link(name = "IOSurface", kind = "framework")]
-    unsafe extern "C" {
-        fn IOSurfaceCreate(properties: *const c_void) -> *mut c_void;
-        fn IOSurfaceCreateMachPort(surface: *mut c_void) -> u32;
-        static kIOSurfaceWidth: *const c_void;
-        static kIOSurfaceHeight: *const c_void;
-        static kIOSurfaceBytesPerElement: *const c_void;
-        static kIOSurfaceBytesPerRow: *const c_void;
-        static kIOSurfacePixelFormat: *const c_void;
-    }
-    #[link(name = "CoreFoundation", kind = "framework")]
-    unsafe extern "C" {
-        fn CFNumberCreate(a: *const c_void, kind: isize, value: *const i32) -> *const c_void;
-        fn CFDictionaryCreate(
-            a: *const c_void,
-            keys: *const *const c_void,
-            values: *const *const c_void,
-            n: isize,
-            k: *const c_void,
-            v: *const c_void,
-        ) -> *const c_void;
-        static kCFTypeDictionaryKeyCallBacks: c_void;
-        static kCFTypeDictionaryValueCallBacks: c_void;
-    }
-
     pub(crate) const W: i32 = 16;
     pub(crate) const H: i32 = 4;
 
@@ -985,30 +1083,65 @@ pub(crate) mod tests {
         slot.ok_or_else(|| io::ErrorKind::NotFound.into())
     }
 
+    /// A picture whose BGRA pixels are given from its top left corner.
+    #[cfg(feature = "zephyr-core")]
+    pub(crate) fn painted(
+        [width, height]: [i32; 2],
+        opaque: bool,
+        pixel: impl Fn(i32, i32) -> [u8; 4],
+    ) -> Arc<Slot> {
+        let ptr = create(width, height, (width * 4 + 63) & !63);
+        // SAFETY: a new surface, locked while its rows are written.
+        let bytes_per_row = unsafe {
+            assert_eq!(IOSurfaceLock(ptr, 0, std::ptr::null_mut()), 0);
+            let row = IOSurfaceGetBytesPerRow(ptr);
+            let base = IOSurfaceGetBaseAddress(ptr).cast_mut();
+            for y in 0..height {
+                for x in 0..width {
+                    let at = (height - 1 - y) as usize * row + x as usize * 4;
+                    base.add(at).cast::<[u8; 4]>().write(pixel(x, y));
+                }
+            }
+            IOSurfaceUnlock(ptr, 0, std::ptr::null_mut());
+            row as u32
+        };
+        Arc::new(Slot {
+            ptr,
+            meta: SlotMeta {
+                token: 1,
+                slot: 0,
+                generation: 1,
+                width: width as u32,
+                height: height as u32,
+                bytes_per_row,
+                opaque: u32::from(opaque),
+            },
+            presenter: Arc::default(),
+        })
+    }
+
+    #[cfg(feature = "zephyr-core")]
+    #[test]
+    fn a_picture_of_the_compositor_has_a_name_that_no_buffer_can_use() -> io::Result<()> {
+        let hub = IosurfaceHub::new()?;
+        let [a, b] = [hub.publish([W, H])?, hub.publish([W, H])?];
+        assert!(valid_meta(&a.meta()) && a.meta().opaque == 1);
+        assert_ne!(a.meta().token, b.meta().token);
+        // The window that comes later still learns both.
+        assert_eq!(hub.shared.state.lock().unwrap().pending_forward.len(), 2);
+        let named = hub.resolve(&buffer(Some(a.meta())), [W, H], W);
+        assert_eq!(named.unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+        for size in [[0, 1], [1, -1], [4097, 1]] {
+            assert!(hub.publish(size).is_err());
+        }
+        Ok(())
+    }
+
     /// A surface whose BGRA rows hold their own number, bottom row first.
     pub(crate) fn surface() -> *mut c_void {
         // SAFETY: plain CoreFoundation construction of a small test object.
         unsafe {
-            let keys = [
-                kIOSurfaceWidth,
-                kIOSurfaceHeight,
-                kIOSurfaceBytesPerElement,
-                kIOSurfaceBytesPerRow,
-                kIOSurfacePixelFormat,
-            ];
-            let values = [W, H, 4, W * 4, i32::from_be_bytes(*b"BGRA")]
-                .map(|n| CFNumberCreate(std::ptr::null(), 9, &n));
-            let dictionary = CFDictionaryCreate(
-                std::ptr::null(),
-                keys.as_ptr(),
-                values.as_ptr(),
-                keys.len() as isize,
-                &raw const kCFTypeDictionaryKeyCallBacks,
-                &raw const kCFTypeDictionaryValueCallBacks,
-            );
-            let surface = IOSurfaceCreate(dictionary);
-            CFRelease(dictionary);
-            values.iter().for_each(|value| CFRelease(*value));
+            let surface = create(W, H, W * 4);
             assert!(!surface.is_null());
             assert_eq!(IOSurfaceLock(surface, 0, std::ptr::null_mut()), 0);
             let base = IOSurfaceGetBaseAddress(surface).cast_mut();

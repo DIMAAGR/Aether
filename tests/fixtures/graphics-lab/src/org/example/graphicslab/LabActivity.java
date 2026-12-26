@@ -13,6 +13,7 @@ import android.os.Looper;
 import android.util.Log;
 import android.view.Choreographer;
 import android.view.FrameMetrics;
+import android.view.Gravity;
 import android.view.PixelCopy;
 import android.view.Surface;
 import android.view.SurfaceHolder;
@@ -49,7 +50,7 @@ public final class LabActivity extends Activity {
     static final int VERSION = 1;
     /** A slow case draws fewer frames than asked, and says so with "cut". */
     static final long LONGEST_NS = 20_000_000_000L;
-    static final List<String> BACKENDS = Arrays.asList("canvas", "gles", "glesbatch", "texture", "vulkan");
+    static final List<String> BACKENDS = Arrays.asList("canvas", "gles", "glesbatch", "glesunder", "texture", "vulkan");
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ArrayDeque<String> waiting = new ArrayDeque<>();
     private FrameLayout root;
@@ -272,6 +273,14 @@ public final class LabActivity extends Activity {
                 started = true;
                 run.width = w;
                 run.height = h;
+                if (run.backend.equals("glesunder")) {
+                    // Half clear, like a dialog, so the system has to mix the
+                    // two layers. The capture reads the layer alone: the mix
+                    // is checked on the screen.
+                    View panel = new View(LabActivity.this);
+                    panel.setBackgroundColor(0x80ff0000);
+                    root.addView(panel, new FrameLayout.LayoutParams(w / 2, h / 2, Gravity.CENTER));
+                }
                 draw(run, holder, view);
             }
         });

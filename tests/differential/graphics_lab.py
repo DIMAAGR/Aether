@@ -18,7 +18,7 @@ SDK = os.environ.get("ANDROID_HOME") or os.path.expanduser("~/Library/Android/sd
 PACKAGE = "org.example.graphicslab"
 SHARED = ["clear", "lines", "rects", "circles", "alpha", "gradient", "images", "transform", "damage", "still"]
 CANVAS = [*SHARED, "text", "clip"]
-GLES = ["gles", "glesbatch", "texture"]
+GLES = ["gles", "glesbatch", "glesunder", "texture"]
 # Drawn wrong on purpose: each one must fail, or the check does not work.
 WRONG = ["badcolor", "badflip"]
 

@@ -67,7 +67,6 @@ fn picture(texture: &Texture, frame: [f32; 4]) -> Rect<'_> {
         source: Source::Texture {
             texture,
             crop: whole(texture.size()),
-            flipped: false,
             opaque: false,
         },
         ..color(RED, frame)
@@ -152,15 +151,11 @@ fn a_picture_is_copied_texel_by_texel_and_never_reads_past_its_crop() {
     let mut rect = picture(&source, whole([8, 6]));
     let shown = show(&mut gpu, &target, Load::Discard, &[rect]);
     assert!((shown.iter().enumerate()).all(|(i, p)| *p == texel(i % 8, i / 8)));
-    // As OpenGL leaves it, from the bottom.
-    let set = |rect: &mut Rect<'_>, area: [f32; 4], upside: bool| {
-        if let Source::Texture { crop, flipped, .. } = &mut rect.source {
-            (*crop, *flipped) = (area, upside);
+    let set = |rect: &mut Rect<'_>, area: [f32; 4]| {
+        if let Source::Texture { crop, .. } = &mut rect.source {
+            *crop = area;
         }
     };
-    set(&mut rect, whole([8, 6]), true);
-    let shown = show(&mut gpu, &target, Load::Discard, &[rect]);
-    assert!((shown.iter().enumerate()).all(|(i, p)| *p == texel(i % 8, 5 - i / 8)));
     // Two texels over the whole target, whose neighbours have other colours.
     fill(&source, |x, y| {
         if (2..4).contains(&x) && y == 1 {
@@ -169,14 +164,12 @@ fn a_picture_is_copied_texel_by_texel_and_never_reads_past_its_crop() {
             [255; 4]
         }
     });
-    for (crop, flipped) in [([2., 1., 4., 2.], false), ([2., 4., 4., 5.], true)] {
-        set(&mut rect, crop, flipped);
-        let shown = show(&mut gpu, &target, Load::Discard, &[rect]);
-        assert!(shown.iter().all(|p| *p == [9, 9, 9, 255]), "{flipped}");
-    }
+    set(&mut rect, [2., 1., 4., 2.]);
+    let shown = show(&mut gpu, &target, Load::Discard, &[rect]);
+    assert!(shown.iter().all(|p| *p == [9, 9, 9, 255]));
     // Only a part is seen, and it stays where it was.
     fill(&source, texel);
-    set(&mut rect, whole([8, 6]), false);
+    set(&mut rect, whole([8, 6]));
     rect.clip = [3., 2., 5., 4.];
     let shown = show(&mut gpu, &target, Load::Clear([0.; 4]), &[rect]);
     assert_eq!(shown[2 * 8 + 3], texel(3, 2));
@@ -287,38 +280,50 @@ fn what_cannot_be_drawn_is_refused_before_the_gpu_hears_of_it() {
 
 #[cfg(feature = "keystore")]
 #[test]
-fn a_surface_is_shown_and_drawn_on_without_a_copy() {
+fn a_surface_is_shown_and_drawn_on_without_a_copy_either_way_up() {
     use crate::platforms::iosurface_hub::tests::{H, W, surface};
     let mut gpu = gpu();
-    let raw = NonNull::new(surface()).unwrap();
-    // SAFETY: an owned surface, which the test keeps until the end.
-    let raw: &IOSurfaceRef = unsafe { raw.cast().as_ref() };
-    let shared = gpu.import(raw).unwrap();
+    let raws = [(); 2].map(|()| NonNull::new(surface()).unwrap());
+    // SAFETY: owned surfaces, which the test keeps until the end.
+    let [raw, other]: [&IOSurfaceRef; 2] = raws.map(|raw| unsafe { raw.cast().as_ref() });
     let size = [W as usize, H as usize];
-    assert_eq!(shared.size(), size);
-    let was = pixels(&shared);
+    // Every row holds its own number.
+    let rows = |all: &[[u8; 4]]| all.chunks(size[0]).map(|row| row[0][2]).collect::<Vec<_>>();
+    let was = rows(&pixels(&gpu.import(raw, false).unwrap()));
+    let turned: Vec<_> = was.iter().rev().copied().collect();
+    assert_ne!(was, turned);
     let target = gpu.texture(size).unwrap();
-    let mut rect = picture(&shared, whole(size));
-    if let Source::Texture { flipped, .. } = &mut rect.source {
-        *flipped = true;
+    let canvas = gpu.import(other, true).unwrap();
+    for bottom_up in [false, true] {
+        let shared = gpu.import(raw, bottom_up).unwrap();
+        assert_eq!(shared.size(), size);
+        let mut opaque = picture(&shared, whole(size));
+        if let Source::Texture { opaque, .. } = &mut opaque.source {
+            *opaque = true;
+        }
+        let expected = [&was, &turned][usize::from(bottom_up)];
+        let shown = show(&mut gpu, &target, Load::Discard, &[opaque]);
+        assert_eq!(rows(&shown), *expected);
+        // Drawn on a surface that is itself upside down.
+        let shown = show(&mut gpu, &canvas, Load::Discard, &[opaque]);
+        assert!(rows(&shown).iter().eq(expected.iter().rev()));
+        // A crop is counted from the top of the picture, whatever its memory.
+        if let Source::Texture { crop, .. } = &mut opaque.source {
+            *crop = [0., 1., W as f32, 2.];
+        }
+        let shown = show(&mut gpu, &target, Load::Discard, &[opaque]);
+        assert!(rows(&shown).iter().all(|row| *row == expected[1]));
     }
-    let shown = show(&mut gpu, &target, Load::Discard, &[rect]);
-    let rows = |all: &[[u8; 4]]| all.chunks(size[0]).map(|row| row[0]).collect::<Vec<_>>();
-    let mut expected = rows(&was);
-    assert_ne!(expected[0], expected[1]);
-    expected.reverse();
-    assert_eq!(
-        rows(&shown).iter().map(|p| p[0]).collect::<Vec<_>>(),
-        expected.iter().map(|p| p[0]).collect::<Vec<_>>()
-    );
-    let ticket = (gpu.draw(&shared, Load::Clear([1., 0., 0., 1.]), &[])).unwrap();
-    gpu.wait(ticket, LONG).unwrap();
+    // The top of the picture is the end of its memory.
+    let top = color(GREEN, [0., 0., W as f32, 1.]);
+    let shown = show(&mut gpu, &canvas, Load::Clear([1., 0., 0., 1.]), &[top]);
+    assert_eq!(shown[0], [0, 0, 255, 255]);
+    assert_eq!(shown[shown.len() - 1], [0, 255, 0, 255]);
     // SAFETY: the base of the surface, which is mapped while it exists.
-    let first = unsafe { raw.base_address().cast::<[u8; 4]>().read() };
+    let first = unsafe { other.base_address().cast::<[u8; 4]>().read() };
     assert_eq!(first, [0, 0, 255, 255]);
 }
 
-/// The scenes of `tests/differential/host/layers_bench.m`.
 /// Run by `tests/differential/host/layers_bench.sh`.
 #[ignore = "a measurement"]
 #[test]

@@ -5,6 +5,8 @@ mod macos;
 pub use macos::alloc_profile;
 #[cfg(feature = "keystore")]
 pub(crate) use macos::key_wrapping;
+#[cfg(feature = "zephyr-core")]
+pub(crate) use macos::metal;
 
 // A seleção do backend de cada capacidade fica nesta fronteira.
 #[cfg(feature = "keystore")]

@@ -29,7 +29,9 @@ A base que o compositor, a janela, o motor 2D, o GLES e o Vulkan vão usar: disp
 - [ ] Memória em repouso e pico, com pressão `Normal` e `Warning`. Pico em `Normal` [medido](evidencias/221/README.md#memória): 105,1 MiB, igual ao Metal puro. A ANGLE usa 203,3 MiB na mesma cena.
 - [ ] Avaliar a exposição no [Aether Settings](182-configuracoes-android.md).
 
-**Reversão.** O núcleo entra sem nenhum caminho de app ligado a ele.
+**Primeiro uso.** A [mistura de camadas](evidencias/213/README.md#camadas-misturadas-na-gpu-02337195-feature-zephyr-core) da AET-213, com a feature `zephyr-core`. Ela roda no processo do Core, e não no processo gráfico isolado previsto no objetivo, porque o SurfaceFlinger vive ali. Uma falha do Metal nesse processo afeta a sessão. Rever ao tirar o SurfaceFlinger do Core. Custo medido: 49 MB.
+
+**Reversão.** Compilar sem a feature `zephyr-core`, que é o padrão.
 
 ## Entregue em 26/12/2026
 

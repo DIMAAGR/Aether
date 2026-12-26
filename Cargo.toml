@@ -1,6 +1,6 @@
 [package]
 name = "aether"
-version = "0.23.36+194"
+version = "0.23.37+195"
 edition = "2024"
 rust-version = "1.85"
 description = "Compatibilidade Android para desktop, começando pelo macOS com Apple Silicon"
@@ -62,8 +62,9 @@ coalesced-guest-memory-diagnostics = ["guest-memory-diagnostics"]
 aet-103-benchmark = []
 # AET-206: opt-in exact Rust allocation & retention profiler (off by default).
 alloc-profile = []
-# AET-221: the graphics core of Zephyr on Metal 4. No app path uses it yet.
-zephyr-core = ["dep:objc2", "dep:objc2-foundation", "dep:objc2-io-surface", "dep:objc2-metal"]
+# AET-221: the graphics core of Zephyr on Metal 4. With it, the layers of an
+# app are mixed on the GPU (AET-213).
+zephyr-core = ["keystore", "dep:objc2", "dep:objc2-foundation", "dep:objc2-io-surface", "dep:objc2-metal"]
 
 [lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

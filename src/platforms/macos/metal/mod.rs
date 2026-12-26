@@ -54,6 +54,7 @@ struct Resource {
     budget: Rc<Budget>,
     bytes: u64,
     size: [usize; 2],
+    bottom_up: bool,
 }
 
 impl Drop for Resource {
@@ -86,8 +87,6 @@ pub enum Source<'a> {
         texture: &'a Texture,
         /// Left, top, right and bottom, in texels.
         crop: [f32; 4],
-        /// The first row in memory is the bottom one, as OpenGL draws.
-        flipped: bool,
         /// Its alpha has no meaning.
         opaque: bool,
     },
@@ -263,30 +262,36 @@ impl Gpu {
     /// # Errors
     /// `InvalidInput` for a size out of the limits, `StorageFull` over budget.
     pub fn texture(&self, size: [usize; 2]) -> io::Result<Texture> {
-        self.make(size, |descriptor| {
+        self.make(size, false, |descriptor| {
             self.device.newTextureWithDescriptor(descriptor)
         })
     }
 
     /// The picture that an `IOSurface` holds, without a copy. It is counted as
-    /// memory of this core for as long as the texture exists.
+    /// memory of this core for as long as the texture exists. `bottom_up` says
+    /// that the first row in memory is the bottom one, as OpenGL draws.
     ///
     /// # Errors
     /// As [`Self::texture`], and `InvalidData` if the surface is not BGRA.
-    pub fn import(&self, surface: &IOSurfaceRef) -> io::Result<Texture> {
+    pub fn import(&self, surface: &IOSurfaceRef, bottom_up: bool) -> io::Result<Texture> {
         if surface.bytes_per_element() != 4
             || surface.pixel_format() != u32::from_be_bytes(*b"BGRA")
         {
             return Err(io::ErrorKind::InvalidData.into());
         }
-        self.make([surface.width(), surface.height()], |descriptor| {
-            (self.device).newTextureWithDescriptor_iosurface_plane(descriptor, surface, 0)
-        })
+        self.make(
+            [surface.width(), surface.height()],
+            bottom_up,
+            |descriptor| {
+                (self.device).newTextureWithDescriptor_iosurface_plane(descriptor, surface, 0)
+            },
+        )
     }
 
     fn make(
         &self,
         size: [usize; 2],
+        bottom_up: bool,
         create: impl FnOnce(&MTLTextureDescriptor) -> Option<Object<dyn MTLTexture>>,
     ) -> io::Result<Texture> {
         let [w, h] = size;
@@ -323,6 +328,7 @@ impl Gpu {
                 budget: Rc::clone(&self.budget),
                 bytes,
                 size,
+                bottom_up,
             })))
         })
     }
@@ -383,7 +389,7 @@ impl Gpu {
             {
                 return Err(io::ErrorKind::InvalidInput.into());
             }
-            let Some(record) = record(rect, target.size())? else {
+            let Some(record) = record(rect, target)? else {
                 continue;
             };
             // SAFETY: the buffer has room for `RECORDS` of these, `count` is
@@ -505,7 +511,8 @@ impl Drop for Gpu {
 }
 
 /// The part of `rect` that is seen, or nothing.
-fn record(rect: &Rect<'_>, [width, height]: [usize; 2]) -> io::Result<Option<Record>> {
+fn record(rect: &Rect<'_>, target: &Texture) -> io::Result<Option<Record>> {
+    let [width, height] = target.size();
     let invalid = || io::Error::from(io::ErrorKind::InvalidInput);
     let finite = |values: &[f32]| values.iter().all(|value| value.is_finite());
     let ([l, t, r, b], [cl, ct, cr, cb]) = (rect.frame, rect.clip);
@@ -541,7 +548,6 @@ fn record(rect: &Rect<'_>, [width, height]: [usize; 2]) -> io::Result<Option<Rec
         Source::Texture {
             texture,
             crop: [u0, v0, u1, v1],
-            flipped,
             opaque,
         } => {
             let [w, h] = texture.size().map(|side| side as f32);
@@ -567,7 +573,7 @@ fn record(rect: &Rect<'_>, [width, height]: [usize; 2]) -> io::Result<Option<Rec
             };
             let ([left, right], [top, bottom]) = (half(u0, u1), half(v0, v1));
             let mut inside = [left, top, right, bottom];
-            if flipped {
+            if texture.0.bottom_up {
                 from = [from[0], h - from[1], from[2], h - from[3]];
                 inside = [left, h - bottom, right, h - top];
             }
@@ -575,6 +581,11 @@ fn record(rect: &Rect<'_>, [width, height]: [usize; 2]) -> io::Result<Option<Rec
             out.inside = [inside[0] / w, inside[1] / h, inside[2] / w, inside[3] / h];
             out.opaque = f32::from(u8::from(opaque));
         }
+    }
+    if target.0.bottom_up {
+        let ([_, top, _, height], [_, v, _, rows]) = (&mut out.area, &mut out.from);
+        *top = 1. - *top - *height;
+        (*v, *rows) = (*v + *rows, -*rows);
     }
     Ok(Some(out))
 }

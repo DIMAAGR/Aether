@@ -11,6 +11,9 @@ use scene_wire::app_layers::Content;
 use scene_wire::drawing::Frame;
 use std::{collections::VecDeque, fs::File, sync::Arc};
 
+#[cfg(all(target_os = "macos", feature = "zephyr-core"))]
+mod mixer;
+
 /// BufferQueue keeps at most three buffers of one size in flight here.
 const MAX_QUEUED: usize = 3;
 /// Allocations kept per layer, enough for two sizes during a resize.
@@ -124,6 +127,8 @@ struct Base {
     number: i64,
     opaque: bool,
     cover: Cover,
+    /// Its pixels in memory, once something had to read them there.
+    memory: Option<Arc<File>>,
 }
 
 struct Canvas {
@@ -140,6 +145,12 @@ pub(super) struct AppLayers {
     base: Option<Base>,
     // One canvas is on screen while the next is drawn.
     canvases: Vec<Canvas>,
+    /// Where the pictures of this session are known, if they are shared.
+    #[cfg(all(target_os = "macos", feature = "zephyr-core"))]
+    hub: Option<Arc<crate::platforms::iosurface_hub::IosurfaceHub>>,
+    /// Opened by the first image that needs it.
+    #[cfg(all(target_os = "macos", feature = "zephyr-core"))]
+    mixer: Option<mixer::Mixer>,
     /// What the latest latch left for the image it goes into.
     left: Answers,
     /// The same for each image on its way to the screen, oldest first.
@@ -724,6 +735,32 @@ impl AppLayers {
         items
     }
 
+    /// The layers of this session may be mixed on the GPU.
+    #[cfg(all(target_os = "macos", feature = "zephyr-core"))]
+    pub(super) fn mix_with(
+        &mut self,
+        hub: Option<Arc<crate::platforms::iosurface_hub::IosurfaceHub>>,
+    ) {
+        self.hub = hub;
+    }
+
+    #[cfg(all(target_os = "macos", feature = "zephyr-core"))]
+    fn mix(
+        mixer: &mut Option<mixer::Mixer>,
+        hub: Option<&Arc<crate::platforms::iosurface_hub::IosurfaceHub>>,
+        items: &[Item<'_>],
+        size: [i32; 2],
+    ) -> io::Result<Arc<super::SharedSlot>> {
+        let mixer = match mixer {
+            Some(mixer) => mixer,
+            None => {
+                let hub = hub.ok_or(io::ErrorKind::NotConnected)?;
+                mixer.insert(mixer::Mixer::new(Arc::clone(hub))?)
+            }
+        };
+        mixer.mix(items, size)
+    }
+
     /// Whether the next image will be one picture in GPU memory, which goes out
     /// as it is. Only the window that was last composed is known.
     pub(super) fn next_is_picture(&self, window: LayerId, tree: &[Drawn], image: &Image) -> bool {
@@ -757,11 +794,18 @@ impl AppLayers {
             .as_ref()
             .is_none_or(|b| (b.buffer, b.number, b.opaque) != (image.buffer, image.number, opaque))
         {
+            let (cover, memory) = if opaque {
+                (Cover::Opaque, None)
+            } else {
+                let read = image.clone().readable()?;
+                (cover(&read)?, Some(read.file))
+            };
             self.base = Some(Base {
                 buffer: image.buffer,
                 number: image.number,
                 opaque,
-                cover: if opaque { Cover::Opaque } else { cover(image)? },
+                cover,
+                memory,
             });
         }
         let size = image.size;
@@ -786,6 +830,32 @@ impl AppLayers {
         if let Some(image) = alone(&items, size) {
             return Ok(image.clone());
         }
+        #[cfg(all(target_os = "macos", feature = "zephyr-core"))]
+        if self.hub.is_some() && mixer::on_gpu(&items) {
+            match Self::mix(&mut self.mixer, self.hub.as_ref(), &items, size) {
+                Ok(slot) => {
+                    if let Some(base) = &mut self.base {
+                        base.memory = None;
+                    }
+                    return Ok(Image {
+                        file: Arc::clone(&image.file),
+                        size,
+                        stride,
+                        format: 2,
+                        buffer: 0,
+                        number: 0,
+                        slot: Some(slot),
+                    });
+                }
+                Err(error) => {
+                    // Said once, since this session does not try again.
+                    eprintln!(
+                        "surfaceflinger: layers are mixed in memory, the GPU failed: {error}"
+                    );
+                    (self.hub, self.mixer) = (None, None);
+                }
+            }
+        }
         // They are mixed in memory, where each picture is read once.
         let seen: Vec<_> = (items.iter())
             .filter_map(|item| match &item.source {
@@ -803,6 +873,17 @@ impl AppLayers {
                 shown.slot = None;
             }
         }
+        // The same for the window, whose next images come from its layers.
+        let base = self.base.as_mut().ok_or(io::ErrorKind::InvalidData)?;
+        let file = match &base.memory {
+            Some(file) => Arc::clone(file),
+            None => Arc::clone(base.memory.insert(image.rows()?)),
+        };
+        let image = &Image {
+            file,
+            slot: None,
+            ..image.clone()
+        };
         let items = Self::items(
             &self.layers,
             self.base.as_ref(),

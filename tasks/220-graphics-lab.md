@@ -11,6 +11,7 @@ Um único APK Android que roda os mesmos cenários em aparelho físico, no Andro
 
 - **Desenho:** `canvas` (Views e HWUI), `gles` e `glesbatch` (`SurfaceView`, um desenho por chamada ou agrupados), `texture` (GLES dentro de `TextureView`). `vulkan` responde "não suportado".
 - **Cenas comuns aos quatro:** `clear`, `lines`, `rects`, `circles`, `alpha`, `gradient`, `images`, `transform`, `damage` (só um quadrado pequeno se move) e `still` (desenha uma vez e reprova quadro que ninguém pediu).
+- **`glesunder`:** o mesmo desenho de `gles`, com um painel translúcido por cima. Obriga o sistema a misturar duas camadas. O `PixelCopy` lê só a camada, então a mistura é conferida na tela.
 - **Só no Canvas:** `text` e `clip`.
 - **Erradas de propósito:** `badcolor` e `badflip`. O executor reprova a rodada se o app aceitar uma delas.
 - **Identificação:** `desenho.cena.carga`, com `:quadros` no fim quando não forem 60. Carga de 1 a 100.000.
@@ -33,7 +34,7 @@ python3 tests/differential/graphics_lab.py --report aparelho.jsonl aether.jsonl
 - [x] Comando pelo terminal, resultado em JSON, IDs estáveis e controles negativos.
 - [x] Suíte curta aprovada no Android de referência, a quente e a frio.
 - [x] Carga crescente, de 1 a 10.000 elementos, no Android de referência.
-- [ ] Rodar no Aether, nos dois motores. O app já lê os casos de `request.txt` na própria pasta, porque `aether run` não envia dados de abertura. Falta provar esse caminho.
+- [x] Rodar no Aether, nos dois motores: [62 certos e 1 não suportado](evidencias/213/README.md#camadas-misturadas-na-gpu-02337195-feature-zephyr-core). O app lê os casos de `request.txt` na própria pasta.
 - [ ] Rodar no Galaxy S21 Ultra.
 - [ ] Ligar cada quadro do laboratório ao mesmo quadro no Zephyr, por número de execução e de quadro.
 - [ ] Vulkan, 3D, shaders pesados, partículas, sombras, rolagem e vídeo.

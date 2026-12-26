@@ -108,10 +108,14 @@ pub(crate) fn serve(
     };
     eprintln!("surfaceflinger: registered private session compositor");
     let windows = WindowAuthority::new(preview.is_none());
+    #[allow(unused_mut)]
+    let mut app_layers = app_layers::AppLayers::default();
+    #[cfg(all(target_os = "macos", feature = "zephyr-core"))]
+    app_layers.mix_with(display.iosurface.clone());
     binder.run(&mut SurfaceFlinger {
         binder: &binder,
         panel: Default::default(),
-        app_layers: Default::default(),
+        app_layers,
         interactive_schedule: matches!(preview, Some((_, _, Some(_)))),
         preview,
         offered: None,
