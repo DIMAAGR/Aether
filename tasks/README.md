@@ -439,6 +439,7 @@ Direção aprovada no [ADR 017](../docs/decisions/decisoes.md#adr-017--cinco-pil
 | AET-217 | [Zephyr Z09: frontend Vulkan independente e WSI sobre Metal](217-zephyr-vulkan.md) | Planejada (condicional, posição 8 ADR 113; integra AET-035) | AET-209, AET-212 |
 | AET-218 | [Zephyr Z10: CLI, Natural CLI, Settings e Dashboard/Studio](218-zephyr-observabilidade-ui.md) | Em andamento (`Legacy | Zephyr` em CLI, Natural CLI e Settings `0.23.27+185`) | AET-209, AET-211 |
 | AET-219 | [Zephyr Z11: benchmarks contínuos antes/depois por estágio](219-zephyr-benchmarks.md) | Em andamento (contínua: `Z00`, `Z01`, `Z02`; falta baseline `Normal`) | AET-208 |
+| AET-220 | [Zephyr Graphics Lab: um app para testar todo o caminho gráfico](220-graphics-lab.md) | Em andamento · primeira versão com Canvas e GLES conferida no Android de referência. Faltam o Aether, o aparelho físico e Vulkan | AET-219 |
 
 ## Como fechar uma tarefa
 

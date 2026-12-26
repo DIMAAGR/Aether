@@ -42,6 +42,8 @@ A unidade de isolamento proposta é o app com identidade própria e uma sessão 
 
 ## Estratégia de testes
 
+Mudanças gráficas seguem também o [método de engenharia gráfica](metodo-grafico.md).
+
 **Decisão aprovada.** O Android de referência ([AET-004](../../tasks/004-referencia-android-16k.md)) é a referência comportamental do Aether. Os testes ficam em cinco categorias separadas, cada uma com seu lugar e seu modo de execução:
 
 | Categoria | Onde fica | Como roda | O que verifica |

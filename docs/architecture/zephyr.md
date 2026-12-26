@@ -4,7 +4,9 @@
 > **Decisão:** [ADR 113](../decisions/decisoes.md#adr-113--zephyr-subsistema-gráfico-dinâmico-em-migração-incremental) · **Tarefas:** [AET-208](../../tasks/208-zephyr-auditoria-baseline.md) (`Z00`) .. [AET-219](../../tasks/219-zephyr-benchmarks.md) (`Z11`).  
 > **Build de referência da auditoria:** `0.23.24+182` (`d677fc68`, branch `marco/m07.5`). **Último checkpoint:** `0.23.28+186`.
 
-> **Referência:** [o que fazem GPU, driver, ANGLE, Vulkan e Metal](../research/pilha-grafica.md), com o inventário das APIs.
+> **Referência:** [o que fazem GPU, driver, ANGLE, Vulkan e Metal](../research/pilha-grafica.md), com o inventário das APIs. [Do pedido de desenho até a tela](../research/caminho-grafico.md), com a avaliação da arquitetura atual e as propostas em ordem de prova. [Método de engenharia gráfica](../engineering/metodo-grafico.md), obrigatório em toda mudança.
+
+> **Direção em revisão (26/12/2026):** o mantenedor pediu um motor gráfico próprio em Rust. A [proposta de replanejamento](zephyr-motor-proprio.md) aguarda aprovação. Até lá, valem o ADR 113 e as tarefas como estão.
 
 ## 1. Arquitetura em camadas (alinhada ao `RULES.md`)
 
