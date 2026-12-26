@@ -6,7 +6,7 @@
   <img alt="aether" src="assets/brand/aether-logo-light.png" width="360">
 </picture>
 
-### Android apps on the desktop. No emulator, no virtual machine.
+### Run Android apps on Apple Silicon Macs without a virtual machine.
 
 *Between worlds. Beyond platforms.*
 
@@ -15,6 +15,8 @@
 ![Platform](https://img.shields.io/badge/macOS-Apple%20Silicon-black?style=flat-square&logo=apple)
 ![Rust](https://img.shields.io/badge/Rust-2024-orange?style=flat-square&logo=rust)
 [![License](https://img.shields.io/badge/license-Apache--2.0-3321d6?style=flat-square)](LICENSE)
+
+**[Download the Mac beta](https://github.com/DIMAAGR/Aether/releases/latest)** · [Requirements](#try-it) · [Tested apps](#app-compatibility)
 
 [How it works](#how-it-works) · [QGK](#qgk-the-quickgate-model) · [Status](#status) · [Apps](#app-compatibility) · [Numbers](#numbers) · [Try it](#try-it) · [Roadmap](#roadmap) · [Docs](#documentation)
 
@@ -168,7 +170,9 @@ After `release(self)`, the compiler rejects any further use of `loaded`, at zero
 | ⏳ | **M15** | Background work and communication |
 | ⏳ | **M16** | Web and integration |
 
-**Current focus.** M07 is complete. Its 14 apps are rated Perfect and the final regression run passed. M07.5 is next, with the Google ecosystem. [Ten cohorts](docs/roadmap/coortes-pos-m06.md) pair application workflows with optimization.
+**Current focus.** M07 is complete. Its 14 apps are rated Perfect and the final regression run passed. [M07.5](https://github.com/DIMAAGR/Aether/blob/marco/m07.5/tasks/187-ecossistema-google.md) is in development. Work covers Android accounts, networking and communication between installed apps. Google app support is still experimental.
+
+**Test plan.** The [ten app cohorts](docs/roadmap/coortes-pos-m06.md) and M07.5 cover **148 distinct apps and 4 system components**. Eight apps appear in both lists. Only the ratings below describe tested workflows.
 
 ### App compatibility
 
@@ -203,7 +207,9 @@ Once an app is running, its code is close to native speed. Startup is the weak s
 
 ## Try it
 
-**You need** a Mac with Apple Silicon, a Rust toolchain (1.85 or later), Xcode Command Line Tools and Python 3.11. Building the test fixtures also needs Android NDK r28c. [Reference toolchain](tasks/010-toolchain-e-regressao.md)
+**Public beta · 0.15.0 (build 119).** Download the DMG from [GitHub Releases](https://github.com/DIMAAGR/Aether/releases/latest). The beta requires macOS 27 on Apple Silicon. Check the [compatibility table](#app-compatibility) before choosing an APK.
+
+**Building from source.** You need a Mac with Apple Silicon, a Rust toolchain (1.85 or later), Xcode Command Line Tools and Python 3.11. Building the test fixtures also needs Android NDK r28c. [Reference toolchain](tasks/010-toolchain-e-regressao.md)
 
 ```sh
 git clone https://github.com/DIMAAGR/Aether.git && cd Aether
@@ -268,7 +274,9 @@ The goal is Android apps as ordinary Mac apps: each in its own window and worker
 [Technical roadmap](docs/roadmap/roadmap.md) · [App management and execution modes](docs/architecture/aplicativos.md) · [Kanban](https://github.com/users/DIMAAGR/projects/1/views/2)
 
 <!-- aether-roadmap:start -->
-### Task progress
+### Task progress on the release branch
+
+For current development, see the [M07.5 task board](https://github.com/DIMAAGR/Aether/blob/marco/m07.5/tasks/README.md) and [milestone progress](https://github.com/DIMAAGR/Aether/blob/marco/m07.5/MARCOS.md).
 
 Percentages show the share of tracked roadmap tasks completed. They measure the planned work in this catalogue and do not measure product completion or Android compatibility coverage.
 
