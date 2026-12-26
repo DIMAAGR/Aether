@@ -63,6 +63,8 @@ python3 tests/differential/host/graphics_bench.py --report resultado.jsonl
 | `upload256` a `upload4096` | Quanto custa mandar imagem para a GPU | Os dois copiam pelo socket. Memória compartilhada serviria para subir também |
 | `programs1`, `programs8` | Quanto trava um efeito novo no meio da animação | Compilação na ANGLE. Assunto da `Z07` ([AET-215](215-zephyr-hwui-shaders.md)) |
 
+**Mapa da pilha.** [O que fazem GPU, driver, ANGLE, Vulkan e Metal](../docs/research/pilha-grafica.md) traz as hipóteses por etapa e o inventário das APIs.
+
 **Fontes consultadas.** Servem para levantar hipóteses, não como medida daqui.
 
 - O Chromium guarda no cliente as respostas de `glGet*` para evitar idas e voltas ([mudança](https://codereview.chromium.org/1067733003), [desenho](https://chromium.org/developers/design-documents/gpu-command-buffer)).

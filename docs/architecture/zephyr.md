@@ -4,6 +4,8 @@
 > **Decisão:** [ADR 113](../decisions/decisoes.md#adr-113--zephyr-subsistema-gráfico-dinâmico-em-migração-incremental) · **Tarefas:** [AET-208](../../tasks/208-zephyr-auditoria-baseline.md) (`Z00`) .. [AET-219](../../tasks/219-zephyr-benchmarks.md) (`Z11`).  
 > **Build de referência da auditoria:** `0.23.24+182` (`d677fc68`, branch `marco/m07.5`). **Último checkpoint:** `0.23.28+186`.
 
+> **Referência:** [o que fazem GPU, driver, ANGLE, Vulkan e Metal](../research/pilha-grafica.md), com o inventário das APIs.
+
 ## 1. Arquitetura em camadas (alinhada ao `RULES.md`)
 
 A migração do Zephyr respeita estritamente a direção de dependências de [RULES.md](../../RULES.md#direção-das-dependências):
