@@ -20,6 +20,122 @@
     "path": "assets/aether-mark.png"
   },
   {
+    "id": "org.fossify.math",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/org.fossify.math/",
+    "url": "https://f-droid.org/repo/org.fossify.math/en-US/icon_Ck-pz2KmdAej-o4SvEzXLHWxs8jVqBaNJz4-4N4FXxE%3D.png",
+    "imageSha256": "0a4fa9cf62a67407a3fa8e12bc4cd72c75b1b3c8d5a8168d273e3ee0de055f11"
+  },
+  {
+    "id": "net.youapps.calcyou",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/net.youapps.calcyou/",
+    "url": "https://f-droid.org/repo/net.youapps.calcyou/en-US/icon_rrBjgVm4tlar3kzxxN5WCHQykPUsTtmbYBf4SqEM0VM%3D.png",
+    "imageSha256": "aeb0638159b8b656abde4cf1c4de5608743290f52c4ed99b6017f84aa10cd153"
+  },
+  {
+    "id": "com.sadellie.unitto",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/com.sadellie.unitto/",
+    "url": "https://f-droid.org/repo/com.sadellie.unitto/en-US/icon_WLNMzzRfYIAWGdkvW6CYs79VKZ4YJggg6a2V0aCV27I%3D.png",
+    "imageSha256": "58b34ccf345f60801619d92f5ba098b3bf55299e18260820e9ad95d1a095dbb2"
+  },
+  {
+    "id": "com.darkempire78.opencalculator",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/com.darkempire78.opencalculator/",
+    "url": "https://f-droid.org/repo/com.darkempire78.opencalculator/en-US/icon_dbIkMwJcZPVKJE9anaEnXM4UfhracHYNVoP3aqMP54Q%3D.png",
+    "imageSha256": "75b22433025c64f54a244f5a9da1275cce147e1ada70760d5683f76aa30fe784"
+  },
+  {
+    "id": "org.fossify.calendar",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/org.fossify.calendar/",
+    "url": "https://f-droid.org/repo/org.fossify.calendar/en-US/icon_BAhUc7CcTB0Q-Lko-Vlp3ywXIZoeMf7r2gkDB8fIyRM%3D.png",
+    "imageSha256": "04085473b09c4c1d10f8b928f95969df2c17219a1e31feebda090307c7c8c913"
+  },
+  {
+    "id": "org.fossify.notes",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/org.fossify.notes/",
+    "url": "https://f-droid.org/repo/org.fossify.notes/en-US/icon_kEEs7KNI8HGTavwTVK1l2bC02mkgB5LAdWTi54Z6Psc%3D.png",
+    "imageSha256": "90412ceca348f071936afc1354ad65d9b0b4da69200792c07564e2e7867a3ec7"
+  },
+  {
+    "id": "org.fossify.clock",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/org.fossify.clock/",
+    "url": "https://f-droid.org/repo/org.fossify.clock/en-US/icon_I2dYnnRKTH1elfKmd3Ukz-xmCT0kbq2RCMU-ttaQvrg%3D.png",
+    "imageSha256": "2367589e744a4c7d5e95f2a6777524cfec66093d246ead9108c53eb6d690beb8"
+  },
+  {
+    "id": "com.bnyro.clock",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/com.bnyro.clock/",
+    "url": "https://f-droid.org/repo/com.bnyro.clock/en-US/icon_6PxGKZDqfhBe7uuX9dlmizPE7bZVwScK9-Jr5Bdv-mM%3D.png",
+    "imageSha256": "e8fc462990ea7e105eeeeb97f5d9668b33c4edb655c1270af7e26be4176ffa63"
+  },
+  {
+    "id": "org.solovyev.android.calculator",
+    "source": "Original APK launcher resource",
+    "resource": "res/5p1.png",
+    "apkSha256": "b11ac882806116f6c0628fab67bf5e47af162dde293e825b5fd0e307d281fc00",
+    "imageSha256": "bec41cd14b85ef58bb12bb8bf841748ea8166574c2534b47e0124a3a997a35a8",
+    "background": null,
+    "path": "assets/app-icons/org.solovyev.android.calculator.png"
+  },
+  {
+    "id": "de.justquitstudios.fluttermcsweepy",
+    "source": "Original APK launcher resource",
+    "resource": "res/tP.png",
+    "apkSha256": "c701af040deb2d3ae73c0cdc01a2dacbe637056e68f37e40dd1570c115258fde",
+    "imageSha256": "1012861abca755734bb6aa7693b2a600215fa33a5541a5e5ba963bf8c8060df7",
+    "background": null,
+    "path": "assets/app-icons/de.justquitstudios.fluttermcsweepy.png"
+  },
+  {
+    "id": "com.ferrarid.converterpro",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/com.ferrarid.converterpro/",
+    "url": "https://f-droid.org/repo/com.ferrarid.converterpro/en-US/icon_uEY19YPU2bitb3rf66SjA7qD7wzw_gsvgZZtW15O1Lg%3D.png",
+    "imageSha256": "b84635f583d4d9b8ad6f7adfeba4a303ba83ef0cf0fe0b2f81966d5b5e4ed4b8"
+  },
+  {
+    "id": "de.salomax.currencies",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/de.salomax.currencies/",
+    "url": "https://f-droid.org/repo/de.salomax.currencies/en-US/icon_Jf1fgXgA5uWjQHnzZFuTq6c2nfXOJtgPKbrV8ewNbk8%3D.png",
+    "imageSha256": "25fd5f817800e6e5a34079f3645b93aba7369df5ce26d80f29bad5f1ec0d6e4f"
+  },
+  {
+    "id": "org.fossify.musicplayer",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/org.fossify.musicplayer/",
+    "url": "https://f-droid.org/repo/org.fossify.musicplayer/en-US/icon_zzf2uvu5LZyKQfhABXa1teA7OM6nT8AP73RNxobt6xs%3D.png",
+    "imageSha256": "cf37f6bafbb92d9c8a41f8400576b5b5e03b38cea74fc00fef744dc686edeb1b"
+  },
+  {
+    "id": "net.gsantner.markor",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/net.gsantner.markor/",
+    "url": "https://f-droid.org/repo/net.gsantner.markor/en-US/icon_jm7Yt2QTE4iuxQp_T98o-PSJ4m6GPzmawSrx99KYiE8%3D.png",
+    "imageSha256": "8e6ed8b764131388aec50a7f4fdf28f8f489e26e863f399ac12af1f7d298884f"
+  },
+  {
+    "id": "org.fossify.gallery",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/org.fossify.gallery/",
+    "url": "https://f-droid.org/repo/org.fossify.gallery/en-US/icon_PacTnoui8YxLsg0xPUkfzomGKFZemSHSr4p2qqrTn1Q%3D.png",
+    "imageSha256": "3da7139e8ba2f18c4bb20d313d491fce898628565e9921d2af8a76aaaad39f54"
+  },
+  {
+    "id": "org.fossify.filemanager",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/org.fossify.filemanager/",
+    "url": "https://f-droid.org/repo/org.fossify.filemanager/en-US/icon_IjcgJgPCk3zYIJ99OnzDV7ERXk0Ghdq5aBNEeeZwrEU%3D.png",
+    "imageSha256": "2237202603c2937cd8209f7d3a7cc357b1115e4d0685dab968134479e670ac45"
+  },
+  {
     "id": "DeskClock",
     "source": "Original AOSP APK launcher resource",
     "resource": "res/mipmap-xxxhdpi-v4/ic_launcher_alarmclock.png",
@@ -119,60 +235,11 @@
     "path": "assets/app-icons/Messaging.png"
   },
   {
-    "id": "com.darkempire78.opencalculator",
-    "source": "F-Droid official app listing",
-    "page": "https://f-droid.org/packages/com.darkempire78.opencalculator/",
-    "url": "https://f-droid.org/repo/com.darkempire78.opencalculator/en-US/icon_dbIkMwJcZPVKJE9anaEnXM4UfhracHYNVoP3aqMP54Q%3D.png",
-    "imageSha256": "75b22433025c64f54a244f5a9da1275cce147e1ada70760d5683f76aa30fe784"
-  },
-  {
-    "id": "org.fossify.notes",
-    "source": "F-Droid official app listing",
-    "page": "https://f-droid.org/packages/org.fossify.notes/",
-    "url": "https://f-droid.org/repo/org.fossify.notes/en-US/icon_kEEs7KNI8HGTavwTVK1l2bC02mkgB5LAdWTi54Z6Psc%3D.png",
-    "imageSha256": "90412ceca348f071936afc1354ad65d9b0b4da69200792c07564e2e7867a3ec7"
-  },
-  {
-    "id": "org.fossify.clock",
-    "source": "F-Droid official app listing",
-    "page": "https://f-droid.org/packages/org.fossify.clock/",
-    "url": "https://f-droid.org/repo/org.fossify.clock/en-US/icon_I2dYnnRKTH1elfKmd3Ukz-xmCT0kbq2RCMU-ttaQvrg%3D.png",
-    "imageSha256": "2367589e744a4c7d5e95f2a6777524cfec66093d246ead9108c53eb6d690beb8"
-  },
-  {
-    "id": "net.gsantner.markor",
-    "source": "F-Droid official app listing",
-    "page": "https://f-droid.org/packages/net.gsantner.markor/",
-    "url": "https://f-droid.org/repo/net.gsantner.markor/en-US/icon_jm7Yt2QTE4iuxQp_T98o-PSJ4m6GPzmawSrx99KYiE8%3D.png",
-    "imageSha256": "8e6ed8b764131388aec50a7f4fdf28f8f489e26e863f399ac12af1f7d298884f"
-  },
-  {
-    "id": "org.fossify.calendar",
-    "source": "F-Droid official app listing",
-    "page": "https://f-droid.org/packages/org.fossify.calendar/",
-    "url": "https://f-droid.org/repo/org.fossify.calendar/en-US/icon_BAhUc7CcTB0Q-Lko-Vlp3ywXIZoeMf7r2gkDB8fIyRM%3D.png",
-    "imageSha256": "04085473b09c4c1d10f8b928f95969df2c17219a1e31feebda090307c7c8c913"
-  },
-  {
     "id": "me.zhanghai.android.files",
     "source": "F-Droid official app listing",
     "page": "https://f-droid.org/packages/me.zhanghai.android.files/",
     "url": "https://f-droid.org/repo/me.zhanghai.android.files/en-US/icon_BFY8kIAZkrB0kKwXt1uVDgghMociormUlcOIedEh2mA%3D.png",
     "imageSha256": "04563c90801992b07490ac17b75b950e0821328722a2b99495c38879d121da60"
-  },
-  {
-    "id": "org.fossify.filemanager",
-    "source": "F-Droid official app listing",
-    "page": "https://f-droid.org/packages/org.fossify.filemanager/",
-    "url": "https://f-droid.org/repo/org.fossify.filemanager/en-US/icon_IjcgJgPCk3zYIJ99OnzDV7ERXk0Ghdq5aBNEeeZwrEU%3D.png",
-    "imageSha256": "2237202603c2937cd8209f7d3a7cc357b1115e4d0685dab968134479e670ac45"
-  },
-  {
-    "id": "org.fossify.gallery",
-    "source": "F-Droid official app listing",
-    "page": "https://f-droid.org/packages/org.fossify.gallery/",
-    "url": "https://f-droid.org/repo/org.fossify.gallery/en-US/icon_PacTnoui8YxLsg0xPUkfzomGKFZemSHSr4p2qqrTn1Q%3D.png",
-    "imageSha256": "3da7139e8ba2f18c4bb20d313d491fce898628565e9921d2af8a76aaaad39f54"
   },
   {
     "id": "org.fossify.contacts",
