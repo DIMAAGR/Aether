@@ -514,12 +514,18 @@ mod tests {
         assert!(!windows.configure_blast(app.container, 10009, [480, 320]));
         assert!(!windows.configure_blast(id, 10010, [480, 320]));
         assert_eq!(windows.scene().blast_destination(id), None);
+        // A window that draws nothing yet does not count for the others.
+        let other = app.container;
+        assert!(!windows.scene().has_other_surface(other));
         assert!(windows.configure_blast(id, 10009, [480, 320]));
+        assert!(windows.scene().has_other_surface(other));
+        assert!(!windows.scene().has_other_surface(id));
         assert!(!windows.configure_blast(id, 10009, [481, 320]));
         assert_eq!(windows.scene().blast_destination(id), Some([480, 320]));
         assert!(!windows.scene().may_submit(id, 10009, 85));
         windows.retire_producer(id);
         assert!(!windows.configure_blast(id, 10009, [480, 320]));
+        assert!(!windows.scene().has_other_surface(other));
     }
 
     #[test]

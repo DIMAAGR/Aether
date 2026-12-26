@@ -131,7 +131,7 @@ Abrir e fechar um menu oito vezes, quatro rodadas por célula, ABBA ([intervalos
 | p95 (ms) | 66,7 | 66,7 | 66,7 | 66,7 |
 | p99 (ms) | 66,7 | 66,7 | 83,3 | 66,7 |
 
-Eliminar a cópia não acelerou as animações. Os dois motores ficam em 30 quadros por segundo, limitados pelo ritmo de apresentação. O alvo passa a ser a [AET-214](../../214-zephyr-frame-scheduler.md).
+Eliminar a cópia não acelerou as animações. Nesta medição os dois motores ficam em 30 quadros por segundo, limitados pelo ritmo de apresentação. Esse limite [não é fixo](../214/README.md#rolagem-do-notes-depende-da-fase-do-monitor). O alvo passa a ser a [AET-214](../../214-zephyr-frame-scheduler.md).
 
 ## Queda do provedor
 

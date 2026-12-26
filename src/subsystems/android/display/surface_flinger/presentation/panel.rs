@@ -136,6 +136,16 @@ impl Panel {
         self.flight.is_some()
     }
 
+    /// Nothing is drawn over the base, and nothing is about to leave it.
+    pub(super) fn absent(&self) -> bool {
+        self.flight.is_none()
+            && self.active.is_none()
+            && self.modal_base.is_none()
+            && self.displayed.is_none()
+            && self.leaving.is_none()
+            && self.overlays.iter().all(Option::is_none)
+    }
+
     /// The covered window is closing, so no later receipt can name a panel.
     pub(super) fn abandon(&mut self) {
         self.active = None;

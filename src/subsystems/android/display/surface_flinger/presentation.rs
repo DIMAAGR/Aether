@@ -99,6 +99,29 @@ fn admission(
     state
 }
 
+/// A frame sent while the one before it still waits for the screen.
+#[derive(Clone, Copy, Default)]
+struct Ahead {
+    serial: u32,
+    latch: i64,
+    /// The GPU is done with it.
+    read: bool,
+    /// Its buffer went back: the GPU is done with the one after it.
+    returned: bool,
+}
+
+/// The Mac shows a window two or three refreshes after it was drawn. Two
+/// frames wait for the screen, and a third one waits for its turn to be drawn.
+const AHEAD: usize = 2;
+
+/// What the presenter says once the GPU is done with a frame. It proves no
+/// presentation, only that nothing reads the picture before this one.
+const READ: i64 = 1 << 61;
+
+fn read(message: i64) -> Option<u32> {
+    (message & !i64::from(u32::MAX) == READ).then_some(message as u32)
+}
+
 pub(super) struct Queue {
     owner: (u32, u32),
     waiting: Option<WaitingInput>,
@@ -130,6 +153,14 @@ pub(super) struct Queue {
     /// Its picture is in GPU memory, which no reader has a copy of.
     previous_shared: bool,
     in_flight: Option<i64>,
+    /// The GPU finished the frame in flight, which waits for the screen.
+    read: bool,
+    /// The buffer of the frame in flight went back, as in [`Ahead`].
+    returned: bool,
+    ahead: VecDeque<Ahead>,
+    /// Frames ahead of a covered window. The presenter had not read the offers
+    /// when it gave the first one back, so it can still answer these.
+    forgotten: Vec<u32>,
     // The window's image in the last composition. An app layer over or under
     // it can change alone, and then the offer brings no frame of this queue.
     shown: Option<Image>,
@@ -349,11 +380,22 @@ impl Queue {
         if std::mem::take(&mut self.redraw) {
             self.in_flight = None;
         }
-        if let Some(latch) = self.in_flight.take() {
+        self.forgotten = self.ahead.iter().map(|next| next.serial).collect();
+        let first = self.in_flight.take().map(|latch| Ahead {
+            latch,
+            returned: std::mem::take(&mut self.returned),
+            ..Ahead::default()
+        });
+        for Ahead {
+            latch, returned, ..
+        } in first.into_iter().chain(std::mem::take(&mut self.ahead))
+        {
             let (frame, _) = self.frames.pop_front().ok_or(io::ErrorKind::InvalidData)?;
-            self.charges.remove(&frame.buffer);
             last = frame.number;
-            send(frame.listener, 2, release(&frame))?;
+            if !returned {
+                self.charges.remove(&frame.buffer);
+                send(frame.listener, 2, release(&frame))?;
+            }
             if let Some(parcel) = stats(id, &frame, None, false, latch, false) {
                 send(frame.listener, 1, parcel)?;
             }
@@ -403,6 +445,10 @@ impl Queue {
             released: false,
             previous_shared: false,
             in_flight: None,
+            read: false,
+            returned: false,
+            ahead: VecDeque::new(),
+            forgotten: Vec::new(),
             shown: None,
             composed: false,
             redraw: false,
@@ -441,7 +487,7 @@ impl Queue {
             || self.listener != frame.listener
             || self.generation != frame.generation
             || self.producer != frame.producer_id
-            || self.frames.iter().any(|(f, _)| f.buffer == frame.buffer)
+            || self.unreturned().any(|f| f.buffer == frame.buffer)
             || self
                 .previous
                 .is_some_and(|(id, _)| id == frame.buffer && !self.released)
@@ -460,7 +506,8 @@ impl Queue {
         {
             return Err(io::ErrorKind::InvalidData.into());
         }
-        if self.frames.len() >= 3 {
+        // The one on its way to the screen, and two that wait.
+        if self.frames.len() >= 3 + self.ahead.len() {
             return Err(io::ErrorKind::WouldBlock.into());
         }
         Ok(())
@@ -493,26 +540,28 @@ impl Queue {
     /// released as soon as a newer one replaces it, and its transaction
     /// callbacks complete with the frame that is latched in its place. The
     /// front frame may already be offered to Metal, so it is never replaced.
+    /// Neither are those sent after it.
     fn supersede(&mut self, frame: &mut Frame) -> Vec<Frame> {
         // r1 SurfaceFlinger keeps auto-timestamped transactions in
         // order when BLAST has requested backpressure on this layer.
         if self.backpressure {
             return Vec::new();
         }
+        let kept = 1 + self.ahead.len();
         let merged = self
             .frames
             .iter()
-            .skip(1)
+            .skip(kept)
             .map(|(f, _)| f.callbacks.len())
             .sum::<usize>()
             + frame.callbacks.len();
-        if self.frames.len() < 2 || merged > SUPERSEDED_CALLBACKS {
+        if self.frames.len() <= kept || merged > SUPERSEDED_CALLBACKS {
             return Vec::new();
         }
         let mut callbacks = Vec::with_capacity(merged);
         let dropped: Vec<Frame> = self
             .frames
-            .drain(1..)
+            .drain(kept..)
             .map(|(mut old, _)| {
                 self.charges.remove(&old.buffer);
                 callbacks.append(&mut old.callbacks);
@@ -603,6 +652,94 @@ impl Queue {
         Ok(dropped)
     }
 
+    /// The queued frames whose buffer the producer does not have again.
+    fn unreturned(&self) -> impl Iterator<Item = &Frame> {
+        let returned = usize::from(self.returned)
+            + self.ahead.iter().filter(|next| next.returned).count();
+        self.frames.iter().skip(returned).map(|(frame, _)| frame)
+    }
+
+    /// The buffer of the picture before the one that the GPU just finished.
+    /// Commands complete in order, so nothing reads it any more.
+    fn release_read(
+        &mut self,
+        mut send: impl FnMut(u32, u32, Parcel) -> io::Result<()>,
+    ) -> io::Result<()> {
+        if self.previous_shared
+            && let Some((buffer, number)) = self.previous
+            && !self.released
+        {
+            send(self.listener, 2, release_id(buffer, number))?;
+            self.released = true;
+            self.held = None;
+        }
+        Ok(())
+    }
+
+    /// `plain` says that the next frame may go before the receipt. If not, a
+    /// buffer that goes back early only brings a frame that waits longer.
+    fn mark_read(
+        &mut self,
+        serial: u32,
+        plain: bool,
+        mut send: impl FnMut(u32, u32, Parcel) -> io::Result<()>,
+    ) -> io::Result<()> {
+        if self.in_flight.is_none() {
+            return Ok(());
+        }
+        if serial == self.serial {
+            self.read = true;
+            return if plain {
+                self.release_read(send)
+            } else {
+                Ok(())
+            };
+        }
+        let Some(at) = self.ahead.iter().position(|next| next.serial == serial) else {
+            return Ok(());
+        };
+        self.ahead[at].read = true;
+        if !plain {
+            return Ok(());
+        }
+        // Not on the screen yet, but nothing draws from the one before again:
+        // if the screen skips it, this one is shown in its place.
+        let returned = match at {
+            0 => &mut self.returned,
+            _ => &mut self.ahead[at - 1].returned,
+        };
+        if !std::mem::replace(returned, true) {
+            let (frame, _) = self.frames.get(at).ok_or(io::ErrorKind::InvalidData)?;
+            self.charges.remove(&frame.buffer);
+            send(frame.listener, 2, release(frame))?;
+        }
+        Ok(())
+    }
+
+    /// Whether the next frame can go while others wait for the screen. With
+    /// one at a time no window passes 30 per second. Anything but plain frames
+    /// of one size needs an idle queue and is not kept from it.
+    fn takes_next(&self, shared: impl Fn(&Frame) -> bool) -> bool {
+        self.in_flight.is_some()
+            && self.read
+            && self.ahead.len() < AHEAD
+            && self.ahead.iter().all(|next| next.read)
+            && !self.redraw
+            && !self.composed
+            && !self.closing
+            && !self.covered
+            && !self.withdrawn()
+            && self.requested.is_none()
+            && self.previous.is_some()
+            && self.frames.get(1 + self.ahead.len()).is_some_and(|(frame, _)| {
+                shared(frame) && [frame.width, frame.height] == self.displayed
+            })
+            && self
+                .frames
+                .front()
+                .is_some_and(|(frame, _)| [frame.width, frame.height] == self.displayed)
+    }
+
     fn confirm_frame(
         &mut self,
         id: scene::LayerId,
@@ -616,16 +753,8 @@ impl Queue {
         let (frame, _) = self.frames.pop_front().ok_or(io::ErrorKind::InvalidData)?;
         let producer = frame.buffer >> 32;
         timing("receipt", id, ("frame", frame.number), None);
-        // Metal finished this frame, and commands complete in order, so
-        // nothing reads the picture of the one before.
-        if self.previous_shared
-            && let Some((buffer, number)) = self.previous
-            && !self.released
-        {
-            send(self.listener, 2, release_id(buffer, number))?;
-            self.released = true;
-            self.held = None;
-        }
+        // Metal finished this frame before its receipt.
+        self.release_read(&mut send)?;
         if let Some(parcel) = stats(id, &frame, self.previous, !self.released, latch, false) {
             send(frame.listener, 1, parcel)?;
         }
@@ -644,19 +773,33 @@ impl Queue {
                 self.displayed, frame.number
             );
         }
-        self.held = self.charges.remove(&frame.buffer).flatten();
-
+        self.released = std::mem::take(&mut self.returned);
+        self.held = if self.released {
+            None
+        } else {
+            self.charges.remove(&frame.buffer).flatten()
+        };
         self.previous = Some((frame.buffer, frame.number));
         self.previous_shared = frame.slot.is_some();
-        self.released = false;
+        if let Some(next) = self.ahead.pop_front() {
+            self.in_flight = Some(next.latch);
+            self.serial = next.serial;
+            self.read = next.read;
+            self.returned = next.returned;
+        }
         Ok(())
     }
 
     // The old base no longer has focus. Consume only its outstanding
     // presentation, never forwarding interleaved events to either Activity.
     fn drain_receipt(&mut self, endpoint: &mut UnixStream) -> io::Result<Option<i64>> {
-        let Some(message) = self.receipt(endpoint)? else {
-            return Ok(None);
+        // The queue only empties now, so a finished read changes nothing.
+        let message = loop {
+            match self.receipt(endpoint)? {
+                Some(message) if read(message).is_some() => {}
+                Some(message) => break message,
+                None => return Ok(None),
+            }
         };
         if message < 0 {
             if message == CLOSE {
@@ -680,6 +823,18 @@ impl Queue {
         self.filled = 0;
         let value = i64::from_le_bytes(self.receipt);
         if !(0..panel::TAG).contains(&value) {
+            return Ok(Some(value));
+        }
+        if let Some(serial) = read(value) {
+            let known = serial != 0
+                && (self.in_flight.is_some() && serial == self.serial
+                    || self.ahead.iter().any(|next| next.serial == serial)
+                    || self.forgotten.contains(&serial));
+            return known
+                .then_some(Some(value))
+                .ok_or_else(|| io::ErrorKind::InvalidData.into());
+        }
+        if self.forgotten.iter().any(|s| value == i64::from(*s)) {
             return Ok(Some(value));
         }
         if self.in_flight.is_none()
@@ -1081,6 +1236,14 @@ impl SurfaceFlinger<'_> {
         let full = queue.full;
         let factor =
             scene::compat_factor(window.inverse_scale).ok_or(io::ErrorKind::InvalidData)?;
+        // Nothing is drawn over the window or about to change its size.
+        let plain = self.wanted.is_none_or(|extent| extent == queue.displayed)
+            && self.panel.absent()
+            && !app.is(VisualFixture::Input)
+            && !scene.has_children(id)
+            && !scene.has_other_surface(id)
+            && scene.dialog(window).is_none()
+            && scene.overlays(window).next().is_none();
         let waiting = queue.waiting.take();
         if let Some(input) = events
             && let Some(message) = match waiting {
@@ -1092,6 +1255,11 @@ impl SurfaceFlinger<'_> {
             // back for the frames that wait: their producer may be blocked on
             // the buffers and have nothing else to wake this service with.
             self.retry_update |= waiting.is_none();
+            let answered = covered(message).map_or(message, i64::from);
+            if let Some(at) = (queue.forgotten.iter()).position(|s| answered == i64::from(*s)) {
+                queue.forgotten.remove(at);
+                return Ok(());
+            }
             if let Some(serial) = covered(message) {
                 // A close accepted from the preceding base covers its successor.
                 if !queue.accepts_covered(serial, self.panel.busy(), self.finishing) {
@@ -1337,10 +1505,12 @@ impl SurfaceFlinger<'_> {
                 self.retry_update = true;
                 return Ok(());
             }
-            queue.confirm_frame(id, |listener, code, parcel| {
-                self.binder.notify_parcel(listener, code, parcel)
-            })?;
-            if !self.announced {
+            let send = |listener, code, parcel| self.binder.notify_parcel(listener, code, parcel);
+            match read(message) {
+                Some(serial) => queue.mark_read(serial, plain, send)?,
+                None => queue.confirm_frame(id, send)?,
+            }
+            if read(message).is_none() && !self.announced {
                 let done = std::time::Instant::now();
                 if let (Some(recv), Some(sent)) = (self.sf_first_received, self.sf_first_sent) {
                     let wait_app_us = recv.saturating_duration_since(self.sf_created).as_micros();
@@ -1358,7 +1528,8 @@ impl SurfaceFlinger<'_> {
                 self.announced = true;
             }
         }
-        if queue.in_flight.is_some() || self.panel.busy() {
+        let next = plain && queue.takes_next(|frame| frame.slot.is_some());
+        if queue.in_flight.is_some() && !next || self.panel.busy() {
             return Ok(());
         }
         if queue.closing && !queue.frames.is_empty() {
@@ -1399,7 +1570,7 @@ impl SurfaceFlinger<'_> {
             queue.requested = Some(extent);
             eprintln!("surfaceflinger: resize producer={producer} extent={extent:?}");
         }
-        if events.is_some() && queue.previous.is_some() {
+        if events.is_some() && queue.previous.is_some() && !next {
             let idle = queue.frames.is_empty();
             let stack = scene.dialogs(window);
             let layers: Vec<_> = stack.iter().map(|(w, _)| w.layer).collect();
@@ -1493,7 +1664,8 @@ impl SurfaceFlinger<'_> {
         let queue = self.pending.get_mut(&id).ok_or(io::ErrorKind::NotFound)?;
         // The last layer to go also leaves the window to be drawn again.
         let redraw = (children || queue.composed) && self.app_layers.dirty();
-        let Some((frame, file)) = queue.frames.front() else {
+        let at = if next { 1 + queue.ahead.len() } else { 0 };
+        let Some((frame, file)) = queue.frames.get(at) else {
             if redraw && let Some(image) = queue.shown.clone() {
                 // The window's own frame may have been shown without memory.
                 let image = image.readable()?;
@@ -1516,6 +1688,7 @@ impl SurfaceFlinger<'_> {
                 self.last_serial = serial;
                 queue.serial = serial;
                 queue.in_flight = Some(latch);
+                queue.read = false;
                 queue.redraw = true;
                 queue.composed = children;
                 timing("sent", id, ("redraw", i64::from(serial)), Some(latch));
@@ -1569,7 +1742,6 @@ impl SurfaceFlinger<'_> {
             queue.shown = Some(image);
             queue.composed = children;
             self.last_serial = serial;
-            queue.serial = serial;
             self.windows
                 .latch(id, display)
                 .map_err(|_| io::ErrorKind::PermissionDenied)?;
@@ -1577,7 +1749,17 @@ impl SurfaceFlinger<'_> {
             if self.sf_first_sent.is_none() {
                 self.sf_first_sent = Some(std::time::Instant::now());
             }
-            queue.in_flight = Some(latch);
+            if next {
+                queue.ahead.push_back(Ahead {
+                    serial,
+                    latch,
+                    ..Ahead::default()
+                });
+            } else {
+                queue.serial = serial;
+                queue.in_flight = Some(latch);
+                queue.read = false;
+            }
             timing("sent", id, ("frame", frame.number), Some(latch));
             if let Some(parcel) = stats(id, frame, queue.previous, false, latch, true) {
                 self.binder.notify_parcel(frame.listener, 1, parcel)?;
@@ -2557,6 +2739,170 @@ mod tests {
         assert!(q.can_resize());
         q.filled = 1;
         assert!(!q.can_switch());
+    }
+
+    fn message(q: &mut Queue, value: i64) -> io::Result<Option<i64>> {
+        let (mut sender, mut socket) = UnixStream::pair().unwrap();
+        sender.write_all(&value.to_le_bytes()).unwrap();
+        q.receipt(&mut socket)
+    }
+
+    fn ahead(serial: u32) -> Ahead {
+        Ahead {
+            serial,
+            latch: i64::from(serial) * 10,
+            ..Ahead::default()
+        }
+    }
+
+    /// Frame 1 is on the screen, 2 was sent, 3 and 4 wait.
+    fn animated() -> Queue {
+        let file = File::open("/dev/null").unwrap();
+        let mut q = Queue::new(&frame(1, 1), true, UID);
+        q.previous = Some((1, 1));
+        q.previous_shared = true;
+        for n in 2..5 {
+            q.ahead.resize(n as usize - 2, ahead(0)); // nothing is replaced yet
+            q.enqueue(frame(n, n as i64), Some(&file)).unwrap();
+        }
+        q.ahead.clear();
+        q.in_flight = Some(50);
+        q.serial = 5;
+        q
+    }
+
+    /// The numbers of the frames whose buffer went back.
+    fn read_by_gpu(q: &mut Queue, serial: u32) -> usize {
+        let mut returned = 0;
+        q.mark_read(serial, true, |_, code, _| {
+            assert_eq!(code, 2);
+            returned += 1;
+            Ok(())
+        })
+        .unwrap();
+        returned
+    }
+
+    #[test]
+    fn a_next_frame_goes_only_while_nothing_needs_an_idle_queue() {
+        let mut q = animated();
+        assert!(!q.takes_next(|_| true), "the GPU still reads the first");
+        assert_eq!(message(&mut q, READ | 5).unwrap(), Some(READ | 5));
+        q.mark_read(5, false, |_, _, _| panic!("nothing can follow"))
+            .unwrap();
+        assert!(q.read && !q.released);
+        assert_eq!(read_by_gpu(&mut q, 5), 1, "the picture before is free");
+        assert!(q.awaiting_receipt(), "this is no presentation");
+        assert_eq!(q.previous, Some((1, 1)));
+        assert!(q.takes_next(|_| true) && !q.takes_next(|_| false));
+        q.ahead.push_back(ahead(6));
+        assert!(!q.takes_next(|_| true), "the GPU still reads the second");
+        q.mark_read(6, false, |_, _, _| panic!("nothing can follow"))
+            .unwrap();
+        assert!(q.ahead[0].read && !q.returned);
+        assert_eq!(read_by_gpu(&mut q, 6), 1);
+        assert!(q.takes_next(|_| true));
+        let refused: [fn(&mut Queue); 9] = [
+            |q| q.in_flight = None,
+            |q| q.redraw = true,
+            |q| q.composed = true,
+            |q| q.closing = true,
+            |q| q.covered = true,
+            |q| q.withdraw(),
+            |q| q.requested = Some([1, 1]),
+            |q| q.previous = None,
+            |q| q.displayed = [1, 1],
+        ];
+        for (i, refuse) in refused.into_iter().enumerate() {
+            let mut q = animated();
+            q.read = true;
+            assert!(q.takes_next(|_| true));
+            refuse(&mut q);
+            assert!(!q.takes_next(|_| true), "case {i}");
+        }
+        let mut q = animated();
+        q.read = true;
+        q.frames[1].0.height -= 1;
+        assert!(!q.takes_next(|_| true), "another size waits");
+        let mut q = animated();
+        q.read = true;
+        for serial in [6, 7] {
+            q.ahead.push_back(ahead(serial));
+            read_by_gpu(&mut q, serial);
+        }
+        q.cache.clear();
+        let file = File::open("/dev/null").unwrap();
+        q.enqueue(frame(5, 5), Some(&file)).unwrap();
+        assert!(!q.takes_next(|_| true), "never more than three");
+    }
+
+    #[test]
+    fn frames_are_confirmed_in_order_and_each_buffer_returns_once() {
+        let layer = scene::LayerId::from_binder((1 << 32) + 1).unwrap();
+        let file = File::open("/dev/null").unwrap();
+        let mut q = animated();
+        assert_eq!(read_by_gpu(&mut q, 5), 1);
+        q.ahead.push_back(ahead(6));
+        // A newer frame replaces neither of the two sent.
+        q.cache.clear(); // the app has three buffers, this test more
+        let dropped = q.enqueue(frame(5, 5), Some(&file)).unwrap();
+        assert_eq!(dropped.iter().map(|f| f.number).collect::<Vec<_>>(), [4]);
+        for wrong in [6, READ | 7, READ, READ | (1 << 40) | 5] {
+            assert!(message(&mut q, wrong).is_err(), "{wrong:#x}");
+        }
+        assert!(q.enqueue(frame(2, 6), Some(&file)).is_err(), "still read");
+        assert!(message(&mut q, READ | 6).is_ok());
+        assert_eq!(read_by_gpu(&mut q, 6), 1);
+        assert_eq!(read_by_gpu(&mut q, 6), 0, "only once");
+        assert_eq!(q.previous, Some((1, 1)), "the first is not on screen yet");
+        // Its buffer comes again with another picture before that.
+        q.cache.clear();
+        q.enqueue(frame(2, 6), Some(&file)).unwrap();
+        assert!(q.enqueue(frame(3, 7), Some(&file)).is_err(), "still read");
+        let numbers: Vec<_> = q.frames.iter().map(|(f, _)| f.number).collect();
+        assert_eq!(numbers, [2, 3, 6]);
+        assert!(message(&mut q, 5).is_ok());
+        let mut again = 0;
+        let mut count = |_: u32, code: u32, _: Parcel| {
+            again += usize::from(code == 2);
+            Ok(())
+        };
+        q.confirm_frame(layer, &mut count).unwrap();
+        assert_eq!((q.previous, q.released), (Some((2, 2)), true));
+        assert_eq!((q.in_flight, q.serial, q.read), (Some(60), 6, true));
+        assert!(!q.returned && q.ahead.is_empty() && q.charges.contains_key(&2));
+        assert!(message(&mut q, 5).is_err(), "confirmed once");
+        q.confirm_frame(layer, &mut count).unwrap();
+        assert_eq!((q.previous, q.in_flight), (Some((3, 3)), None));
+        assert!(!q.released);
+        assert_eq!(again, 0);
+    }
+
+    #[test]
+    fn a_covered_window_returns_each_buffer_and_tolerates_late_answers() {
+        let layer = scene::LayerId::from_binder((1 << 32) + 1).unwrap();
+        let mut q = animated();
+        q.ahead.push_back(ahead(6));
+        assert_eq!(read_by_gpu(&mut q, 6), 1);
+        q.ahead.push_back(ahead(7));
+        q.closing = true;
+        assert!(q.holds_offer(5, false) && !q.holds_offer(6, false));
+        // Their commit was announced when they were sent.
+        for (frame, _) in &mut q.frames {
+            frame.callbacks = vec![(9, 1)];
+        }
+        let mut sent = Vec::new();
+        q.discard(layer, |_, code, _| {
+            sent.push(code);
+            Ok(())
+        })
+        .unwrap();
+        // Frames 3 and 4, and the one on the screen. Frame 2 went before.
+        assert_eq!(sent, [2, 2, 2]);
+        assert!(q.frames.is_empty() && !q.awaiting_receipt() && q.ahead.is_empty());
+        assert_eq!(q.forgotten, [6, 7]);
+        assert!(message(&mut q, READ | 6).is_ok() && message(&mut q, 7).is_ok());
+        assert!(message(&mut q, READ | 5).is_err() && message(&mut q, 5).is_err());
     }
 
     /// A size asked of the window that left, applied to the one that came.

@@ -655,6 +655,18 @@ impl Scene {
         })
     }
 
+    /// Whether another window has a surface to draw on, shown or not yet. Its
+    /// first frame should not find a queue of this one's to wait for.
+    pub(super) fn has_other_surface(&self, window: LayerId) -> bool {
+        self.layers.iter().any(|(&id, layer)| {
+            id != window
+                && layer.app_uid.is_none()
+                && layer.handle_alive
+                && !layer.producer_retired
+                && layer.blast_destination.is_some()
+        })
+    }
+
     /// The window and the app's layers on it, back to front, in the window's
     /// own pixels. r1 LayerHierarchy: a relative layer takes its place from
     /// the layer it names, and its geometry and visibility from its parent.

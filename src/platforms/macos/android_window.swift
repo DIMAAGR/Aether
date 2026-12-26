@@ -501,7 +501,29 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
     private var pending: Int64?
     private var retained: MTLBuffer?
     private var retainedIos: (MTLTexture, Bool)?
-    private var iosFrame: CFTypeRef? // which frame of its slot the pending one is
+    private var iosFrame: (IOSurfaceRef, CFTypeRef)? // which frame of its slot the pending one is
+
+    /// A frame after the pending one, which still waits for the screen. That
+    /// takes the window server two or three refreshes. Two frames are drawn at
+    /// most, since the layer has three drawables and one is on the screen. One
+    /// more waits here, to be drawn the moment there is room.
+    private struct Next {
+        let number: Int64
+        let picture: (MTLTexture, Bool)
+        let mark: (IOSurfaceRef, CFTypeRef)?
+        let receivedAt: Double
+        var drawn = false
+        var receipt = DisplayReceipt()
+        var decision = DisplayReceipt.Decision.wait
+        var attempts = 8
+    }
+    private var next: [Next] = []
+    /// The screen went past these. The frame shown after them answers for all,
+    /// in order.
+    private var overtaken: [Int64] = []
+    private var drawnAt = 0.0
+    /// The last frame that the producer knows the GPU is done with.
+    private var announced: Int64?
     private var dummyBuffer: MTLBuffer?
     private var panel: MTLBuffer?
     private var geometry = SIMD4<Float>.zero
@@ -589,13 +611,15 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
     // offered frame by name, without a receipt, so the producer can finish.
     // The display link also stops while the window is off screen.
     private func withdrawCovered() {
-        guard closing, !ending, let number = pending,
+        guard closing, !ending, let pending,
               window?.occlusionState.contains(.visible) != true,
               awaitingVisible || retryLink != nil else { return }
+        let number = overtaken.first ?? pending
+        overtaken = []
         awaitingVisible = false
         retryLink?.invalidate()
         retryLink = nil
-        pending = nil
+        self.pending = nil
         print("covered frame=\(number) withdrawn")
         if revoked { finish(true); return }
         var packet = (Int64.min | (10 << 32) | (number >= 1 << 62 ? 0 : number)).littleEndian
@@ -1576,9 +1600,11 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         let fd = aether_packet_ios(channel, producer, &number, &meta, &iosMeta)
         if fd == -4 { reshape(Int(number >> 16), Int(number & 65535)); return }
         if fd == -5 {
-            receivedAt = CACurrentMediaTime()
+            let received = CACurrentMediaTime()
             let size = SIMD2(Int(meta.width), Int(meta.height))
+            let follows = pending != nil
             if size != SIMD2(width, height) {
+                guard !follows else { finish(false); return }
                 if let limit = PresentationArea.desktopExtent {
                     full = limit
                     guard (240...full.x).contains(size.x), (240...full.y).contains(size.y) else { finish(false); return }
@@ -1597,7 +1623,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
             }
             let key = IosKey(token: iosMeta.token, slot: iosMeta.slot, gen: iosMeta.gen)
             let tex = iosTextures[key] ?? drainIosSlots(waitFor: key)
-            guard number > last, pending == nil, let tex,
+            guard number > next.last?.number ?? pending ?? last, !follows || takesNext, let tex,
                   tex.width == width, tex.height == height else {
                 print("iosurface: frame=\(number) without its surface known=\(tex != nil)")
                 finish(false)
@@ -1610,10 +1636,26 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
                 showWindow(window)
                 print("window_prepare_ms=\((CACurrentMediaTime() - start) * 1000)")
             }
+            let mark = tex.iosurface.flatMap { surface in
+                IOSurfaceCopyValue(surface, "aether.frame" as CFString).map { (surface, $0) }
+            }
+            if follows {
+                next.append(Next(number: number, picture: (tex, iosMeta.opaque != 0), mark: mark, receivedAt: received))
+                if retryLink != nil || awaitingVisible {
+                    // The first one found no screen. Nobody misses it now.
+                    retryLink?.invalidate()
+                    retryLink = nil
+                    awaitingVisible = false
+                    overtake()
+                }
+                drawNext()
+                return
+            }
             pending = number
             retained = nil
             retainedIos = (tex, iosMeta.opaque != 0)
-            iosFrame = tex.iosurface.flatMap { IOSurfaceCopyValue($0, "aether.frame" as CFString) }
+            iosFrame = mark
+            receivedAt = received
             drawIos(tex, opaque: iosMeta.opaque != 0, number, attempts: 8)
             return
         }
@@ -1817,7 +1859,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
     }
 
     private func drawIos(_ baseTex: MTLTexture, opaque: Bool, _ current: Int64, attempts: Int) {
-        guard !ending, pending == current, let layer,
+        guard !ending, pending == current || next.first?.number == current, let layer,
               let command = queue?.makeCommandBuffer(),
               let drawable = layer.nextDrawable() else { finish(false); return }
         guard encodeIos(baseTex, opaque: opaque, command, drawable) else { finish(false); return }
@@ -1827,17 +1869,21 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         #if AETHER_COUNTER_CLICKS
         guard clicks.encode(command, drawable.texture) else { finish(false); return }
         #endif
-        receipt = DisplayReceipt()
+        if pending == current { receipt = DisplayReceipt() }
         drawable.addPresentedHandler { [weak self] result in
             let when = result.presentedTime
             RunLoop.main.perform(inModes: [.common]) { [weak self] in
                 MainActor.assumeIsolated { self?.observe(.display(when), current, attempts) }
             }
         }
+        drawnAt = CACurrentMediaTime()
         command.addCompletedHandler { [weak self] result in
             let success = result.status == .completed
             RunLoop.main.perform(inModes: [.common]) { [weak self] in
-                MainActor.assumeIsolated { self?.observe(.gpu(success), current, attempts) }
+                MainActor.assumeIsolated {
+                    if success { self?.announceRead(current) }
+                    self?.observe(.gpu(success), current, attempts)
+                }
             }
         }
         command.present(drawable)
@@ -1845,6 +1891,79 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         submitTime = CACurrentMediaTime()
         #endif
         command.commit()
+    }
+
+    /// Only a plain window goes on before its receipt. What is drawn over it
+    /// or changes its size waits for a quiet one, as does the first frame.
+    private var takesNext: Bool {
+        announced == next.last?.number ?? pending && next.count < 2 && !modal && panel == nil
+    }
+
+    /// Tells the producer that nothing reads the picture before this one. It
+    /// is no receipt: the frame still waits for the screen.
+    private func announceRead(_ number: Int64) {
+        #if !AETHER_DRAWABLE_EVIDENCE && (AETHER_APP_SCRIPT || !AETHER_COUNTER_CLICKS)
+        guard !ending, !closing, !revoked, last > 0, number < 1 << 61, warmFlying == 0,
+              number == pending || next.contains(where: { $0.number == number }),
+              announced.map({ number > $0 }) ?? true, retainedIos != nil else { return }
+        announced = number
+        var packet = (1 << 61 | number).littleEndian
+        if write(channel, &packet, 8) != 8 { finish(false) }
+        #endif
+    }
+
+    /// Of two frames drawn in one refresh only the later one is shown. So the
+    /// next waits for the first refresh after the drawing before it.
+    private var untilRefresh: Double {
+        let rate = Double(max(window?.screen?.maximumFramesPerSecond ?? 60, 1))
+        return shownAt + ((drawnAt - shownAt) * rate).rounded(.up) / rate - CACurrentMediaTime()
+    }
+
+    /// Draws the frame after the pending one, once its refresh has come.
+    private func drawNext() {
+        guard !ending, let first = next.first, !first.drawn else { return }
+        let wait = untilRefresh
+        if wait > 0 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in self?.drawNext() }
+            return
+        }
+        next[0].drawn = true
+        draw(first)
+    }
+
+    private func draw(_ frame: Next) {
+        retained = nil
+        retainedIos = frame.picture
+        drawIos(frame.picture.0, opaque: frame.picture.1, frame.number, attempts: 8)
+    }
+
+    /// The frame after the pending one takes its place, and the one after
+    /// that can be drawn. An answer that came early counts after this turn, so
+    /// that a chain of them does not nest.
+    private func promote() {
+        guard !next.isEmpty else { return }
+        let first = next.removeFirst()
+        pending = first.number
+        receipt = first.receipt
+        iosFrame = first.mark
+        receivedAt = first.receivedAt
+        if !first.drawn { draw(first) }
+        drawNext()
+        guard first.decision != .wait else { return }
+        RunLoop.main.perform(inModes: [.common]) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, !self.ending, self.pending == first.number else { return }
+                self.decide(first.decision, first.number, first.attempts)
+            }
+        }
+    }
+
+    /// The pending frame never reached the screen, and a newer one will.
+    private func overtake() {
+        guard let number = pending else { finish(false); return }
+        print("drawable overtaken frame=\(number)")
+        overtaken.append(number)
+        promote()
     }
 
     private func draw(_ frame: MTLBuffer, _ current: Int64, attempts: Int) {
@@ -1889,9 +2008,21 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
 
     private func observe(_ signal: DisplayReceipt.Signal, _ number: Int64, _ attempts: Int) {
         guard !ending else { return }
+        if let at = next.firstIndex(where: { $0.number == number }) {
+            // It cannot answer before the one it follows.
+            next[at].decision = next[at].receipt.accept(signal)
+            next[at].attempts = attempts
+            if next[at].decision == .fail { finish(false) }
+            return
+        }
         guard pending == number else { finish(false); return }
-        switch receipt.accept(signal) {
+        decide(receipt.accept(signal), number, attempts)
+    }
+
+    private func decide(_ decision: DisplayReceipt.Decision, _ number: Int64, _ attempts: Int) {
+        switch decision {
         case .wait: return
+        case .dropped where !next.isEmpty: overtake()
         case .dropped:
             switch DropRetry.after(attempts, visible: window?.occlusionState.contains(.visible) == true, presented: last > 0, dark: dark) {
             case .retry(let left):
@@ -1916,8 +2047,11 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
     private func presented(_ number: Int64, _ when: TimeInterval) {
         if ending { return }
         guard when > 0, pending == number else { print("drawable time=\(when) pending=\(String(describing:pending))"); finish(false); return }
-        var receipt = number.littleEndian
-        guard revoked || write(channel, &receipt, 8) == 8 else { finish(false); return }
+        for answered in overtaken + [number] where !revoked {
+            var receipt = answered.littleEndian
+            guard write(channel, &receipt, 8) == 8 else { finish(false); return }
+        }
+        overtaken = []
         #if AETHER_DRAWABLE_EVIDENCE
         evidence.confirm(number)
         if number >= 1 << 62 && geometry.w > 0 && !capturedPanel {
@@ -1950,7 +2084,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         }
         // Every command with an earlier picture ran before this one, so the
         // producer can draw on those again.
-        if let frame = iosFrame, let surface = retainedIos?.0.iosurface {
+        if let (surface, frame) = iosFrame {
             IOSurfaceSetValue(surface, "aether.shown" as CFString, frame)
         }
         iosFrame = nil
@@ -2019,7 +2153,12 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         }
         last = number
         pending = nil
-        if revoked { finish(true); return }
+        if revoked { next.removeAll { !$0.drawn } }
+        promote()
+        if revoked {
+            if pending == nil { finish(true) }
+            return
+        }
         if closeDeferred, let window {
             closeDeferred = false
             _ = windowShouldClose(window)
