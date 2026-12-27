@@ -68,6 +68,29 @@ pub fn extract_native_library<'a>(
     Ok(archive.read(entry, MAX_ENTRY_SIZE)?)
 }
 
+#[cfg(feature = "keystore")]
+/// The library as the guest gets it, and its late page: for one built for
+/// 4 KiB the copy for the pages of the host (ADR 109), when it can have one.
+pub(crate) fn loadable_library(
+    library: Vec<u8>,
+) -> (Vec<u8>, Option<crate::subsystems::execution::elf::CodeRange>) {
+    use crate::subsystems::execution::elf;
+    if elf::built_for_4k(&library)
+        && let Ok(copy) = elf::aligned_copy(&library)
+    {
+        return (copy.bytes, copy.late);
+    }
+    (library, None)
+}
+
+#[cfg(feature = "keystore")]
+/// Whether [`loadable_library`] may change this file, from its start alone.
+pub(crate) fn built_for_4k(file: &std::fs::File) -> std::io::Result<bool> {
+    let mut start = vec![0; 4096.min(file.metadata()?.len() as usize)];
+    std::os::unix::fs::FileExt::read_exact_at(file, &mut start, 0)?;
+    Ok(crate::subsystems::execution::elf::built_for_4k(&start))
+}
+
 /// Arquivo mapeável do pacote, pelo SHA-256 e tamanho inteiros, e as faixas
 /// dos seus `PT_LOAD` executáveis.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -77,6 +100,9 @@ pub struct NativeCodeImage {
     pub digest: String,
     pub len: u64,
     pub ranges: Vec<CodeRange>,
+    /// Only of a library built for 4 KiB, whose file here is the aligned copy:
+    /// the page that becomes code once the linker seals it (ADR 109).
+    pub late: Option<CodeRange>,
 }
 
 /// Imagens executáveis de um APK já admitido por digest, por SHA-256 do
@@ -97,6 +123,17 @@ pub fn native_code_images(apk: &[u8]) -> Result<Vec<NativeCodeImage>, ApkError> 
         let ranges = match elf::executable_ranges(&library) {
             Ok(ranges) => ranges,
             Err(e) if e.kind == elf::ErrorKind::Alignment => {
+                // Its copy for the pages of the host runs in its place.
+                if let Ok(copy) = elf::aligned_copy(&library) {
+                    images.push(NativeCodeImage {
+                        entry: Some(entry.name.clone()),
+                        digest: sha256_hex(&copy.bytes),
+                        len: copy.bytes.len() as u64,
+                        ranges: copy.ranges,
+                        late: copy.late,
+                    });
+                    continue;
+                }
                 // ADR 109 / AET-061: keep the entry digest so verified
                 // installed-lib copies match the admitted APK, while admitting
                 // zero executable ranges under strict 16 KiB W^X.
@@ -109,6 +146,7 @@ pub fn native_code_images(apk: &[u8]) -> Result<Vec<NativeCodeImage>, ApkError> 
                     digest: sha256_hex(&library),
                     len: library.len() as u64,
                     ranges: Vec::new(),
+                    late: None,
                 });
                 continue;
             }
@@ -130,6 +168,7 @@ pub fn native_code_images(apk: &[u8]) -> Result<Vec<NativeCodeImage>, ApkError> 
             digest: sha256_hex(&library),
             len: library.len() as u64,
             ranges,
+            late: None,
         });
     }
     if !whole.is_empty() {
@@ -138,6 +177,7 @@ pub fn native_code_images(apk: &[u8]) -> Result<Vec<NativeCodeImage>, ApkError> 
             digest: sha256_hex(apk),
             len: apk.len() as u64,
             ranges: whole,
+            late: None,
         });
     }
     Ok(images)

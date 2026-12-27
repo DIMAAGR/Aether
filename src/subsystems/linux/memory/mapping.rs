@@ -22,6 +22,12 @@ pub(super) enum Backing {
     Relro {
         sealed: bool,
     },
+    /// A page of data that opens with `code` bytes, of which the first `data`
+    /// are headers. It runs once the linker makes it read-only (ADR 109).
+    LateCode {
+        code: usize,
+        data: usize,
+    },
     /// Memory shared with the owner of its descriptor, or a data file.
     SharedMemory {
         may_write: bool,
@@ -50,6 +56,7 @@ pub(in crate::subsystems::linux) enum MappingSource {
 pub(in crate::subsystems::linux) struct FileMapping {
     pub file: std::sync::Arc<File>,
     pub relro: Option<Range<u64>>,
+    pub late: Option<crate::platforms::thread_pointer::CodeSegment>,
     pub name: Arc<[u8]>,
 }
 

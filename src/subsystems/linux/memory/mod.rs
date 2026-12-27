@@ -975,6 +975,77 @@ mod image_tests {
     }
 
     #[test]
+    fn a_late_page_runs_only_after_the_linker_seals_it() {
+        crate::shared::testing::isolated(
+            module_path!(),
+            "a_late_page_runs_only_after_the_linker_seals_it",
+            || {
+                const RET: [u8; 4] = 0xd65f_03c0u32.to_le_bytes();
+                const SVC: [u8; 4] = 0xd400_0001u32.to_le_bytes();
+                let p = PAGE_SIZE;
+                let mut bytes = vec![0; 2 * p];
+                bytes[..4].copy_from_slice(&RET);
+                let file = crate::platforms::memory::file::anonymous(2 * p as u64).unwrap();
+                std::os::unix::fs::FileExt::write_all_at(&file, &bytes, 0).unwrap();
+                let file = std::sync::Arc::new(file);
+                let late = crate::platforms::thread_pointer::CodeSegment {
+                    offset: 0,
+                    size: 4,
+                    data: 0,
+                };
+                let is = |at: usize, wanted: &str| {
+                    protection_at(at).unwrap().unwrap().to_string() == wanted
+                };
+                let mut space = AddressSpace::new();
+                let mut load = |late| {
+                    let free = space.mmap([0, 2 * p as u64, 0, 0x22, u64::MAX, 0]).unwrap() as u64;
+                    let at = space.map([free, 2 * p as u64, 3, 0x12, 9, 0], |_| {
+                        Some(mapping::MappingSource::File(mapping::FileMapping {
+                            file: file.clone(),
+                            relro: None,
+                            late,
+                            name: b"/lib.so".as_slice().into(),
+                        }))
+                    });
+                    assert_eq!(at, Ok(free as i64));
+                    free as usize
+                };
+                let (good, moved, call, plain) =
+                    (load(Some(late)), load(Some(late)), load(Some(late)), load(None));
+                // What the linker would leave: a relocated word after the code,
+                // code that is not the one in the file, and a system call.
+                // SAFETY: all of them are writable pages of this test.
+                unsafe {
+                    ((good + 8) as *mut u64).write(0x7000_1234);
+                    (moved as *mut [u8; 4]).write(SVC);
+                    ((call + 8) as *mut [u8; 4]).write(SVC);
+                }
+                let mut seal = |at: usize| space.mprotect([at as u64, 2 * p as u64, 1, 0, 0, 0]);
+                assert!(is(good, "rw-"));
+                assert_eq!(seal(good), Ok(0));
+                assert!(is(good, "r-x"));
+                assert!(is(good + p, "r--"));
+                // SAFETY: the page holds `ret` and the word above.
+                unsafe {
+                    std::mem::transmute::<usize, extern "C" fn()>(good)();
+                    assert_eq!(((good + 8) as *const u64).read(), 0x7000_1234);
+                }
+                for refused in [moved, call] {
+                    assert_eq!(seal(refused), Ok(-EACCES));
+                    assert!(is(refused, "rw-"));
+                }
+                // Without a place that the host has published, it is data.
+                assert_eq!(seal(plain), Ok(0));
+                assert!(is(plain, "r--"));
+                // Sealed is for good.
+                let write = space.mprotect([good as u64, p as u64, 3, 0, 0, 0]);
+                assert_ne!(write, Ok(0));
+                assert!(is(good, "r-x"));
+            },
+        );
+    }
+
+    #[test]
     fn protects_guest_image_by_purpose_and_seal() {
         crate::shared::testing::isolated(
             module_path!(),

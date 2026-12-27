@@ -1,11 +1,16 @@
 //! Admite janelas RX auditadas e instala seus stubs próximos ao destino.
 use super::{MRS, MSR, Plan, Strategy, add_svc, sha256_hex};
 use crate::platforms::memory::{Protection, Reservation, anonymous, page_size};
-use std::{fs::File, io, os::unix::fs::FileExt, sync::OnceLock};
+use std::{
+    fs::File,
+    io,
+    os::unix::fs::FileExt,
+    sync::{OnceLock, RwLock},
+};
 
 /// Um PT_LOAD executável lido do próprio ELF. Os primeiros `data` bytes são
 /// páginas inteiras sem seção executável e nunca recebem execução no host.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct CodeSegment {
     pub offset: usize,
     pub size: usize,
@@ -19,13 +24,45 @@ pub(crate) struct CodeImage {
     pub digest: String,
     pub len: u64,
     pub segments: Vec<CodeSegment>,
+    /// The page that runs only once the linker seals it.
+    pub late: Option<CodeSegment>,
 }
 static PACKAGE_CODE: OnceLock<Vec<CodeImage>> = OnceLock::new();
+/// Libraries of other apps that this one may see, admitted one at a time by
+/// the host when the guest first opens each.
+static NEIGHBOR_CODE: RwLock<Vec<CodeImage>> = RwLock::new(Vec::new());
+const NEIGHBOR_LIMIT: usize = 256;
 
 pub(crate) fn admit_package_code(images: Vec<CodeImage>) -> io::Result<()> {
     PACKAGE_CODE
         .set(images)
         .map_err(|_| io::Error::other("código do pacote já admitido"))
+}
+
+pub(crate) fn admit_neighbor_code(image: CodeImage) -> io::Result<()> {
+    let mut images = NEIGHBOR_CODE.write().unwrap_or_else(|e| e.into_inner());
+    if images.iter().any(|known| known.digest == image.digest) {
+        return Ok(());
+    }
+    if images.len() >= NEIGHBOR_LIMIT {
+        return Err(io::ErrorKind::QuotaExceeded.into());
+    }
+    images.push(image);
+    Ok(())
+}
+
+/// Of the admitted library with this digest.
+pub(crate) fn late_code(digest: &str) -> Option<CodeSegment> {
+    in_admitted(|image| (image.digest == digest).then_some(image.late)?)
+}
+
+/// The first answer of `find` over the code of the package and then over that
+/// of its neighbors.
+fn in_admitted<T>(find: impl Fn(&CodeImage) -> Option<T>) -> Option<T> {
+    (PACKAGE_CODE.get().into_iter().flatten().find_map(&find)).or_else(|| {
+        let images = NEIGHBOR_CODE.read().unwrap_or_else(|e| e.into_inner());
+        images.iter().find_map(&find)
+    })
 }
 
 // O catálogo é dado imutável da integração Linux. O backend mantém
@@ -67,7 +104,7 @@ fn executable_segment(hash: &str, offset: usize) -> Option<CodeSegment> {
         | "e39eaa11ffae72d9c49d8a450719a819238a1824a1b0e645e982010fabed19a0" => (0x33c, 0x10), // Namespace Probe
         _ => match art_image(hash) {
             Some([start, size, ..]) => (start, size),
-            None => return package_segment(PACKAGE_CODE.get()?, hash, offset),
+            None => return in_admitted(|image| package_segment(image, hash, offset)),
         },
     };
     Some(CodeSegment {
@@ -77,11 +114,9 @@ fn executable_segment(hash: &str, offset: usize) -> Option<CodeSegment> {
     })
 }
 
-fn package_segment(images: &[CodeImage], hash: &str, offset: usize) -> Option<CodeSegment> {
+fn package_segment(image: &CodeImage, hash: &str, offset: usize) -> Option<CodeSegment> {
     let page = page_size();
-    let image = images.iter().find(|image| image.digest == hash)?;
-    image
-        .segments
+    (image.digest == hash).then_some(&image.segments)?
         .iter()
         .find(|segment| segment.offset / page * page == offset)
         .copied()
@@ -91,8 +126,12 @@ fn package_segment(images: &[CodeImage], hash: &str, offset: usize) -> Option<Co
 // exact length of each admitted file instead.
 const INVENTORY_LIMIT: u64 = 16 * 1024 * 1024;
 
-fn within_profile(len: u64, images: Option<&Vec<CodeImage>>) -> bool {
-    len <= INVENTORY_LIMIT || images.is_some_and(|images| images.iter().any(|i| i.len == len))
+fn within_inventory(len: u64) -> bool {
+    len <= INVENTORY_LIMIT
+}
+
+fn of_length(image: &CodeImage, len: u64) -> Option<()> {
+    (image.len == len).then_some(())
 }
 
 /// Um PT_LOAD RX já lido, identificado e conferido, ainda não instalado.
@@ -109,7 +148,7 @@ pub(crate) struct FixedCode {
 /// que o convidado vê como a recusa de execução do mmap.
 pub(crate) fn inspect_fixed_code(file: &File, offset: usize, len: usize) -> io::Result<FixedCode> {
     let size = file.metadata()?.len();
-    if !within_profile(size, PACKAGE_CODE.get()) {
+    if !within_inventory(size) && in_admitted(|image| of_length(image, size)).is_none() {
         return Err(io::Error::other("arquivo executável acima do perfil"));
     }
     let mut bytes = vec![0; usize::try_from(size).map_err(io::Error::other)?];
@@ -135,11 +174,10 @@ pub(crate) fn inspect_fixed_code(file: &File, offset: usize, len: usize) -> io::
 /// instead of terminating the whole process.
 fn package_non_executable_image(hash: &str) -> bool {
     art_image(hash).is_none()
-        && PACKAGE_CODE.get().is_some_and(|images| {
-            images
-                .iter()
-                .any(|image| image.digest == hash && image.segments.is_empty())
+        && in_admitted(|image| {
+            (image.digest == hash && image.segments.is_empty()).then_some(())
         })
+        .is_some()
 }
 
 fn fixed_code(
@@ -185,9 +223,7 @@ fn fixed_code(
 
 fn package_image(hash: &str) -> bool {
     art_image(hash).is_none()
-        && PACKAGE_CODE
-            .get()
-            .is_some_and(|images| images.iter().any(|image| image.digest == hash))
+        && in_admitted(|image| (image.digest == hash).then_some(())).is_some()
 }
 
 // Any SVC whose immediate is not the Linux #0, such as Darwin's #0x80.
@@ -195,6 +231,45 @@ fn foreign_system_call(text: &[u8]) -> bool {
     text.chunks_exact(4).any(|word| {
         let op = u32::from_le_bytes(word.try_into().unwrap());
         op & 0xffe0_001f == 0xd400_0001 && op != 0xd400_0001
+    })
+}
+
+/// A page that the linker has just sealed, whose first `code` bytes are the
+/// verified ones of the file and the rest what it relocated (ADR 109). `data`
+/// bytes come before the code. Nothing in it may enter the host on its own.
+pub(crate) fn sealed_code(
+    page: Vec<u8>,
+    verified: &[u8],
+    data: usize,
+) -> io::Result<FixedCode> {
+    let refused = |why| Err(io::Error::new(io::ErrorKind::PermissionDenied, why));
+    if page.len() != page_size() || data >= verified.len() || verified.len() > page.len() {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    let (code, rest) = page.split_at(verified.len());
+    if code != verified {
+        return refused("código alterado antes do selamento");
+    }
+    let text = data.next_multiple_of(4)..code.len() / 4 * 4;
+    if any_system_call(&code[..text.start])
+        || foreign_system_call(&code[text.start..])
+        || any_system_call(rest)
+    {
+        return refused("página selada com SVC fora do código");
+    }
+    Ok(FixedCode {
+        text,
+        payload: page,
+        hash: String::new(),
+        data: 0,
+    })
+}
+
+fn any_system_call(words: &[u8]) -> bool {
+    // The rest of the page need not start at an instruction.
+    let skip = words.len() % 4;
+    words[skip..].chunks_exact(4).any(|word| {
+        u32::from_le_bytes(word.try_into().unwrap()) & 0xffe0_001f == 0xd400_0001
     })
 }
 
@@ -401,10 +476,44 @@ mod tests {
             digest: String::new(),
             len: INVENTORY_LIMIT + 9,
             segments: Vec::new(),
+            late: None,
         }];
-        assert!(within_profile(INVENTORY_LIMIT, None));
-        assert!(!within_profile(INVENTORY_LIMIT + 9, None));
-        assert!(within_profile(INVENTORY_LIMIT + 9, Some(&images)));
-        assert!(!within_profile(INVENTORY_LIMIT + 8, Some(&images)));
+        let within = |len, images: &[CodeImage]| {
+            within_inventory(len) || images.iter().any(|image| of_length(image, len).is_some())
+        };
+        assert!(within(INVENTORY_LIMIT, &[]));
+        assert!(!within(INVENTORY_LIMIT + 9, &[]));
+        assert!(within(INVENTORY_LIMIT + 9, &images));
+        assert!(!within(INVENTORY_LIMIT + 8, &images));
+    }
+
+    #[test]
+    fn a_sealed_page_keeps_its_code_and_brings_no_system_call() {
+        const RET: u32 = 0xd65f_03c0;
+        const LINUX: u32 = 0xd400_0001;
+        const DARWIN: u32 = 0xd400_1001;
+        let page = |words: &[(usize, u32)]| {
+            let mut bytes = vec![0; page_size()];
+            for (at, word) in words {
+                bytes[*at..at + 4].copy_from_slice(&word.to_le_bytes());
+            }
+            bytes
+        };
+        let good = page(&[(8, RET), (12, LINUX), (16, RET), (40, 7)]);
+        let sealed = sealed_code(good.clone(), &good[..20], 8).unwrap();
+        assert_eq!(sealed.text, 8..20);
+        // The linker relocates what follows the code, and nothing else.
+        assert!(sealed_code(page(&[(8, RET), (12, LINUX)]), &good[..20], 8).is_err());
+        for (words, code) in [
+            (vec![(8, RET), (40, LINUX)], 20),
+            (vec![(8, RET), (40, DARWIN)], 20),
+            (vec![(8, DARWIN)], 20),
+            (vec![(4, LINUX), (8, RET)], 20),
+        ] {
+            let bad = page(&words);
+            assert!(sealed_code(bad.clone(), &bad[..code], 8).is_err(), "{words:x?}");
+        }
+        assert!(sealed_code(good.clone(), &good[..8], 8).is_err());
+        assert!(sealed_code(good[4..].to_vec(), &good[..20], 8).is_err());
     }
 }

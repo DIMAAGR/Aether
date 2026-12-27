@@ -3194,6 +3194,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                                 0o755,
                             )?;
                             aether::linux::publish_filesystem(path.as_bytes(), system_fs)?;
+                            aether::linux::publish_library_code(path.as_bytes(), digest);
                         }
                     }
                     aether::linux::publish_system_image_node(

@@ -1925,6 +1925,7 @@ impl Descriptors {
             file: Arc::new(file),
             name: Arc::from(descriptor.name.as_slice()),
             relro: None,
+            late: None,
         })
     }
 

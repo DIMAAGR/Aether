@@ -22,14 +22,14 @@
 
 ## O que falta: carregar, não só colocar no disco
 
-O Drive passou a instalar e abrir, e parou ao carregar o Cronet do microG. São duas lacunas:
+**Resolvido em 27/12/2026**, no laboratório ([evidência](evidencias/236/README.md)). O Drive parava ao carregar o Cronet do microG, por duas lacunas:
 
 1. **Pasta nativa de outro app.** `createPackageContext` aponta para `lib/arm64` do microG, que a sessão do Drive não monta.
 2. **ELF de 4 KiB no linker convidado.** O `linker64` do Android 15 recusa `p_align` menor que a página. O [ADR 109](../docs/decisions/decisoes.md#adr-109--separação-entre-admissão-de-apk-e-compatibilidade-de-elf-4-kib-sob-wx) aprovou a carga em três fases sem `RWX`, provada só no carregador em Rust.
 
 | Biblioteca | Página de 16 KiB com código e dados | Pela regra do ADR 109 |
 | --- | ---: | --- |
-| `libcronet`, `libconscrypt_gmscore_jni`, `libmapbox-gl` | 1 cada | A conferir: a página mista parece ser só `RELRO` |
+| `libcronet`, `libconscrypt_gmscore_jni`, `libmapbox-gl` | 1 cada, só com `RELRO` | Compatível, as duas primeiras carregadas |
 | `libc++_shared`, `libimage_processing_util_jni` do microG | 0 | Compatível |
 | Drive: `libdocscanner_image`, `libframesequence` | conflito | Recusada |
 | Drive: as outras cinco | nenhuma em conflito | Compatível |
@@ -45,10 +45,10 @@ O Drive passou a instalar e abrir, e parou ao carregar o Cronet do microG. São 
 
 - [ ] Fixture própria com biblioteca de 4 KiB sem extração, aceita e recusada pela regra W^X.
 - [ ] Exame e preparação dão a mesma resposta.
-- [ ] O APK instalado não muda.
-- [ ] Biblioteca de 4 KiB carregada pelo linker convidado, sem página `RWX`, e a mista com dado mutável recusada.
-- [ ] App carrega biblioteca de outro app visível, e não a de um app oculto.
-- [ ] O Drive original abre, ou a biblioteca que o impede é nomeada.
+- [x] O APK instalado não muda. O digest dele é conferido a cada sessão.
+- [x] Biblioteca de 4 KiB carregada pelo linker convidado, sem página `RWX`, e a mista com dado mutável recusada.
+- [ ] App carrega biblioteca de outro app visível (visto no Drive), e não a de um app oculto (falta executar).
+- [x] O Drive original abre e lista os arquivos da conta.
 - [ ] Exposição no Aether Settings avaliada: o motivo aparece no detalhe do app.
 
 ## Risco e reversão

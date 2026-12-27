@@ -188,6 +188,14 @@ pub(super) fn create(
     private_files::make_directory(&out, INSTALLED_LIBRARIES.as_bytes())?;
     let copies = private_files::open_directory(&out, INSTALLED_LIBRARIES.as_bytes())?;
     for (name, file) in libraries {
+        if crate::android::package::built_for_4k(file)? {
+            let mut library = Vec::new();
+            file.try_clone()?.read_to_end(&mut library)?;
+            // The worker derives the same bytes from the admitted APK.
+            let (library, _) = crate::android::package::loadable_library(library);
+            private_files::publish(&copies, name, &library, false)?;
+            continue;
+        }
         private_files::clone_file(file, &copies, name)?;
     }
     let (etc, name) = relative(&out, "/system/etc/public.libraries.txt", true)?;

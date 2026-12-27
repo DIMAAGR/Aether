@@ -14,12 +14,14 @@ use std::fmt;
 
 use crate::core::constants::units::{KIB, MIB};
 
+mod aligned;
 mod dynamic;
 mod error;
 mod headers;
 mod relocations;
 mod symbols;
 
+pub(crate) use aligned::{aligned_copy, built_for_4k};
 pub use error::{ElfError, ErrorKind};
 use error::{format_err, unsupported};
 pub use relocations::{AddressPlace, Relocation, RelocationSource, Relro};

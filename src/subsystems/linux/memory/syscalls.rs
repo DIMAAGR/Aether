@@ -1,7 +1,9 @@
-use super::mapping::{Backing, FileMapping, FileView, IndexFormat, MappingSource, ViewSource};
+use super::mapping::{
+    Backing, FileMapping, FileView, IndexFormat, Mapping, MappingSource, ViewSource,
+};
 use super::{AddressSpace, ImagePurpose, Outside, PAGE_SIZE, Pending, host};
 use crate::platforms::memory::{Protection, anonymous, file, protection_at, protections};
-use crate::platforms::thread_pointer::{inspect_fixed_code, publish_fixed_code};
+use crate::platforms::thread_pointer::{inspect_fixed_code, publish_fixed_code, sealed_code};
 use crate::subsystems::android::binder::OpenFile;
 use crate::subsystems::linux::ashmem::Region;
 use crate::subsystems::linux::errno::{EACCES, EBADF, EFAULT};
@@ -116,6 +118,7 @@ impl AddressSpace {
                     Some(FileMapping {
                         file,
                         relro: None,
+                        late: None,
                         name,
                     })
                 }
@@ -271,6 +274,9 @@ impl AddressSpace {
             offset,
             source: ViewSource::File(Arc::clone(&f.file)),
         });
+        let late = file.as_ref().and_then(|f| f.late).filter(|late| {
+            fixed && !shared && prot == PROT_READ | PROT_WRITE && late.offset as u64 == offset
+        });
         let exec_file = file.is_some() && prot == PROT_READ | PROT_EXEC;
         let at = if fixed {
             let start = addr as usize;
@@ -392,7 +398,14 @@ impl AddressSpace {
         if let Some(view) = &file_view {
             super::super::scan_io::record(&view.name, len, true);
         }
-        self.insert(start..start + len, backing, None, file_view);
+        self.insert(start..start + len, backing, None, file_view.clone());
+        if let Some(late) = late {
+            let backing = Backing::LateCode {
+                code: late.size,
+                data: late.data,
+            };
+            self.insert(start..start + PAGE_SIZE, backing, None, file_view);
+        }
         if self.check_art_address_space
             && at.is_none()
             && anonymous
@@ -570,6 +583,21 @@ impl AddressSpace {
         if !pages.is_empty() {
             return self.protect_image(range, pages, prot);
         }
+        if prot == PROT_READ
+            && let Some(page) = self.late_code(&range)
+        {
+            // What comes before and after it is only data.
+            let part = |from: usize, to: usize| [from as u64, (to - from) as u64, prot, 0, 0, 0];
+            for result in [
+                self.mprotect(part(range.start, page.start))?,
+                self.seal_late_code(page.clone())?,
+            ] {
+                if result != 0 {
+                    return Ok(result);
+                }
+            }
+            return self.mprotect(part(page.end, range.end));
+        }
         let (applied, result) = match self.outside(&range)? {
             Outside::Nothing => (range.end, 0),
             // Como no Linux, as páginas anteriores ao primeiro buraco mudam
@@ -648,6 +676,56 @@ impl AddressSpace {
             }
         }
         Ok(result)
+    }
+
+    fn late_code(&self, range: &Range<usize>) -> Option<Range<usize>> {
+        let late = |m: &&Mapping| {
+            matches!(m.backing, Backing::LateCode { .. })
+                && range.start <= m.range.start
+                && m.range.end <= range.end
+        };
+        self.owned.iter().find(late).map(|m| m.range.clone())
+    }
+
+    /// The linker finished with a page that code and `PT_GNU_RELRO` share. A
+    /// copy of it, with the code still as the admitted file has it, takes its
+    /// place at once, so no page is ever written and run.
+    fn seal_late_code(&mut self, range: Range<usize>) -> Result<i64, Pending> {
+        let mapping = (self.owned.iter()).find(|m| m.range == range);
+        let Some((Backing::LateCode { code, data }, Some(view))) =
+            mapping.map(|m| (m.backing, m.file.clone()))
+        else {
+            return Err(Pending("página de código tardio sem arquivo"));
+        };
+        let ViewSource::File(file) = &view.source else {
+            return Err(Pending("página de código tardio sem arquivo"));
+        };
+        let mut page = vec![0; range.len()];
+        let mut verified = vec![0; code];
+        if !crate::platforms::memory::copy::read(range.start, &mut page) {
+            return Err(Pending("página de código tardio ilegível"));
+        }
+        std::os::unix::fs::FileExt::read_exact_at(&**file, &mut verified, view.offset)
+            .map_err(host)?;
+        let inspected = match sealed_code(page, &verified, data) {
+            Ok(inspected) => inspected,
+            Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+                eprintln!("linux: {error}: {}", String::from_utf8_lossy(&view.name));
+                return Ok(-EACCES);
+            }
+            Err(error) => return Err(host(error)),
+        };
+        signals::map_code(range.clone(), || {
+            // SAFETY: the guest owns this page, and the linker has just given
+            // up writing it. The stubs live as long as the mapping.
+            let aux = unsafe {
+                publish_fixed_code(inspected, range.start, view.offset as usize, range.len())
+            }
+            .map_err(host)?;
+            let aux = aux.map(std::sync::Arc::new);
+            self.insert(range, Backing::ExecutableFile, aux, Some(view));
+            Ok(0)
+        })
     }
 
     pub(in crate::subsystems::linux) fn madvise(&mut self, args: [u64; 6]) -> Result<i64, Pending> {

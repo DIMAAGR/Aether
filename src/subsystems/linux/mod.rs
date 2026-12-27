@@ -512,7 +512,7 @@ pub fn admit_package_code(
     apk: &std::fs::File,
     digest: &str,
 ) -> std::io::Result<Vec<(Option<String>, String)>> {
-    use crate::platforms::thread_pointer::{CodeImage, CodeSegment};
+    use crate::platforms::thread_pointer::CodeImage;
     use std::os::unix::fs::FileExt;
     use crate::platforms::stages::timed_bytes;
     let size = apk.metadata()?.len();
@@ -537,24 +537,64 @@ pub fn admit_package_code(
             let segments = image
                 .ranges
                 .into_iter()
-                .map(|range| {
-                    Ok(CodeSegment {
-                        offset: usize::try_from(range.offset)?,
-                        size: usize::try_from(range.size)?,
-                        data: usize::try_from(range.data)?,
-                    })
-                })
-                .collect::<Result<Vec<_>, std::num::TryFromIntError>>()
-                .map_err(std::io::Error::other)?;
+                .map(code_segment)
+                .collect::<std::io::Result<Vec<_>>>()?;
             Ok(CodeImage {
                 digest: image.digest,
                 len: image.len,
                 segments,
+                late: image.late.map(code_segment).transpose()?,
             })
         })
         .collect::<std::io::Result<Vec<_>>>()?;
     crate::platforms::thread_pointer::admit_package_code(images)?;
     Ok(admitted)
+}
+
+fn code_segment(
+    range: crate::subsystems::execution::elf::CodeRange,
+) -> std::io::Result<crate::platforms::thread_pointer::CodeSegment> {
+    let size = |value| usize::try_from(value).map_err(std::io::Error::other);
+    Ok(crate::platforms::thread_pointer::CodeSegment {
+        offset: size(range.offset)?,
+        size: size(range.size)?,
+        data: size(range.data)?,
+    })
+}
+
+/// What may run of a library that the host read from the APK of another app.
+fn neighbor_image(
+    file: &std::fs::File,
+    late: Option<crate::platforms::thread_pointer::CodeSegment>,
+) -> std::io::Result<crate::platforms::thread_pointer::CodeImage> {
+    let len = file.metadata()?.len();
+    if len > crate::subsystems::execution::elf::MAX_FILE_SIZE {
+        return Err(std::io::ErrorKind::FileTooLarge.into());
+    }
+    let mut bytes = vec![0; usize::try_from(len).map_err(std::io::Error::other)?];
+    std::os::unix::fs::FileExt::read_exact_at(file, &mut bytes, 0)?;
+    let segments = match crate::subsystems::execution::elf::executable_ranges(&bytes) {
+        Ok(ranges) => ranges,
+        // Seen by the guest as it is, and never run.
+        Err(e) if e.kind == crate::subsystems::execution::elf::ErrorKind::Alignment => Vec::new(),
+        Err(e) => return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, e.message)),
+    };
+    Ok(crate::platforms::thread_pointer::CodeImage {
+        digest: crate::shared::algorithms::digest::sha256_hex(&bytes),
+        len,
+        segments: segments.into_iter().map(code_segment).collect::<std::io::Result<_>>()?,
+        late,
+    })
+}
+
+/// Names the late page of an installed library that `admit_package_code` has
+/// already admitted by this digest. Without one, nothing changes.
+#[doc(hidden)]
+pub fn publish_library_code(path: &[u8], digest: &str) {
+    FILES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .publish_late_code(path, digest);
 }
 
 /// Publica um arquivo ou diretório já aberto sob um caminho explícito do convidado.

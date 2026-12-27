@@ -48,6 +48,30 @@ pub(super) struct FileResource {
     pub(super) observed_inode: Option<(u64, u64)>,
 }
 
+/// What the host hands out of the directory of another installed app.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum NeighborNode {
+    Package,
+    Directory,
+    Library,
+}
+
+impl NeighborNode {
+    fn of(path: &[u8]) -> Option<Self> {
+        let inside = path.strip_prefix(b"/data/app/~~")?;
+        // The random directory, and the one of the package.
+        let mut parts = inside.splitn(3, |b| *b == b'/');
+        let (_, _, inside) = (parts.next()?, parts.next()?, parts.next()?);
+        match inside {
+            b"base.apk" => Some(Self::Package),
+            b"lib" | b"lib/arm64" => Some(Self::Directory),
+            _ => (inside.strip_prefix(b"lib/arm64/")?.strip_suffix(b".so"))
+                .filter(|name| !name.is_empty() && !name.contains(&b'/'))
+                .map(|_| Self::Library),
+        }
+    }
+}
+
 /// The allocation also identifies the open socket across a connect attempt.
 pub(super) struct UnconnectedUnix {
     pub(super) kind: u64,
@@ -195,6 +219,8 @@ pub(super) struct Descriptors {
     shared_memory: Option<Vec<u8>>,
     move_cookie: u32,
     relro: BTreeMap<Vec<u8>, std::ops::Range<u64>>,
+    /// Of libraries built for 4 KiB (ADR 109).
+    late_code: BTreeMap<Vec<u8>, crate::platforms::thread_pointer::CodeSegment>,
 }
 
 impl Descriptor {
@@ -244,6 +270,7 @@ impl Descriptors {
             shared_memory: None,
             move_cookie: 0,
             relro: BTreeMap::new(),
+            late_code: BTreeMap::new(),
         }
     }
 
@@ -1000,16 +1027,51 @@ impl Descriptors {
         self.open_inner(&node.path(), flags, Some(Content::Proc(node, None)))
     }
 
-    /// Requests a verified, read-only visible neighbor `base.apk` from the
+    /// The code of a library that the host took from the verified APK of a
+    /// visible app, for this process only.
+    fn admit_neighbor_library(
+        &mut self,
+        path: &[u8],
+        file: &File,
+        late: &[u8; 24],
+    ) -> std::io::Result<()> {
+        use crate::platforms::thread_pointer::{CodeSegment, admit_neighbor_code};
+        let mut fields = late.chunks_exact(8).map(|word| {
+            usize::try_from(u64::from_le_bytes(word.try_into().expect("8 bytes")))
+        });
+        let mut next = || fields.next().expect("three fields").map_err(std::io::Error::other);
+        let late = CodeSegment {
+            offset: next()?,
+            size: next()?,
+            data: next()?,
+        };
+        let late = (late.size != 0).then_some(late);
+        admit_neighbor_code(super::neighbor_image(file, late)?)?;
+        if let Some(late) = late {
+            self.late_code.insert(path.to_vec(), late);
+        }
+        Ok(())
+    }
+
+    pub(super) fn publish_late_code(&mut self, path: &[u8], digest: &str) {
+        if let Some(late) = crate::platforms::thread_pointer::late_code(digest) {
+            self.late_code.insert(path.to_vec(), late);
+        }
+    }
+
+    /// Requests a verified, read-only visible neighbor `base.apk`, or one of
+    /// its libraries for this ABI, from the
     /// supervisor on demand. Denied paths are negatively cached (capped at 64).
     pub(super) fn fetch_neighbor_code(&mut self, path: &[u8]) -> Option<FileResource> {
         use std::io::Write;
         if let Some(existing) = self.exports.get(path) {
             return Some(existing.clone());
         }
-        if !path.starts_with(b"/data/app/~~")
-            || !path.ends_with(b"/base.apk")
-            || path.len() > 512
+        use NeighborNode as Node;
+        let Some(node) = Node::of(path) else {
+            return None;
+        };
+        if path.len() > 512
             || path.contains(&0)
             || self.neighbor_denied.contains(path)
         {
@@ -1023,13 +1085,31 @@ impl Descriptors {
                 return None;
             }
             let mut tag = [0u8; 1];
-            if stream.read_exact(&mut tag).is_err() || tag[0] != 1 {
+            // Where a library built for 4 KiB has its late page, or zeros.
+            let mut late = [0u8; 24];
+            if stream.read_exact(&mut tag).is_err()
+                || tag[0] != 1
+                || node == Node::Library && stream.read_exact(&mut late).is_err()
+            {
                 None
             } else {
-                crate::platforms::unix_rights::receive_marked_file(stream.as_fd()).ok()
+                use crate::platforms::unix_rights::{receive_marked_descriptor, receive_marked_file};
+                match node {
+                    Node::Directory => receive_marked_descriptor(stream.as_fd()).ok().filter(|f| {
+                        f.metadata().is_ok_and(|meta| meta.is_dir())
+                    }),
+                    _ => receive_marked_file(stream.as_fd()).ok(),
+                }
+                .map(|file| (file, late))
             }
         };
-        let Some(file) = received else {
+        let received = received.filter(|(file, late)| {
+            node != Node::Library
+                || (self.admit_neighbor_library(path, file, late))
+                    .inspect_err(|e| eprintln!("neighbor library: {e}"))
+                    .is_ok()
+        });
+        let Some((file, _)) = received else {
             if self.neighbor_denied.len() < 64 {
                 self.neighbor_denied.insert(path.to_vec());
             }
@@ -1038,7 +1118,11 @@ impl Descriptors {
         let resource = FileResource {
             file: Arc::new(file),
             owner: Some((1000, 1000)),
-            system_mode: Some(0o100644),
+            system_mode: Some(match node {
+                Node::Package => 0o100644,
+                Node::Directory => 0o040755,
+                Node::Library => 0o100755,
+            }),
             private_mode: None,
             transferable: false,
             sealed: None,
@@ -1717,6 +1801,7 @@ impl Descriptors {
             super::memory::FileMapping {
                 file,
                 relro: self.relro.get(&descriptor.name).cloned(),
+                late: self.late_code.get(&descriptor.name).copied(),
                 name: Arc::from(descriptor.name.as_slice()),
             },
         ))
@@ -2184,6 +2269,29 @@ impl Descriptors {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_package_and_its_libraries_are_asked_of_a_neighbor() {
+        let of = |inside: &str| {
+            NeighborNode::of(format!("/data/app/~~a==/org.example-b==/{inside}").as_bytes())
+        };
+        assert_eq!(of("base.apk"), Some(NeighborNode::Package));
+        assert_eq!(of("lib"), Some(NeighborNode::Directory));
+        assert_eq!(of("lib/arm64"), Some(NeighborNode::Directory));
+        assert_eq!(of("lib/arm64/libx.so"), Some(NeighborNode::Library));
+        for bad in [
+            "",
+            "lib/",
+            "lib/arm/libx.so",
+            "lib/arm64/.so",
+            "lib/arm64/libx.txt",
+            "lib/arm64/a/libx.so",
+            "oat/arm64/base.odex",
+        ] {
+            assert_eq!(of(bad), None, "{bad}");
+        }
+        assert_eq!(NeighborNode::of(b"/data/data/org.example/lib/arm64/libx.so"), None);
+    }
 
     #[test]
     fn virtual_character_devices_have_stable_read_only_metadata() {

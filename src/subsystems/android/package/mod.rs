@@ -26,6 +26,8 @@ pub(crate) mod contents;
 pub(crate) use inspection::outline;
 pub(crate) use inspection::inspect_with_arm64_native_compat_and_digest;
 #[cfg(feature = "keystore")]
+pub(crate) use inspection::{built_for_4k, loadable_library};
+#[cfg(feature = "keystore")]
 pub(crate) use inspection::{platform_manifest_from_file, provided_libraries_from_file};
 pub use inspection::{
     extract_native_library, inspect, inspect_file, native_code_images, read_file,
@@ -362,6 +364,7 @@ mod tests {
                 size: 0x4000,
                 data: 0,
             }],
+            late: None,
         };
         let images = native_code_images(&aligned).unwrap();
         assert_eq!(images, [image(&elf, 0), image(&aligned, 0x4000)]);

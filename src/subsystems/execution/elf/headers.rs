@@ -17,8 +17,8 @@ const ET_DYN: u16 = 3;
 const ELFOSABI_SYSV: u8 = 0;
 const ELFOSABI_LINUX: u8 = 3;
 
-const PT_NULL: u32 = 0;
-const PT_LOAD: u32 = 1;
+pub(super) const PT_NULL: u32 = 0;
+pub(super) const PT_LOAD: u32 = 1;
 const PT_DYNAMIC: u32 = 2;
 const PT_INTERP: u32 = 3;
 const PT_NOTE: u32 = 4;
@@ -26,7 +26,7 @@ const PT_PHDR: u32 = 6;
 const PT_TLS: u32 = 7;
 const PT_GNU_EH_FRAME: u32 = 0x6474_e550;
 const PT_GNU_STACK: u32 = 0x6474_e551;
-const PT_GNU_RELRO: u32 = 0x6474_e552;
+pub(super) const PT_GNU_RELRO: u32 = 0x6474_e552;
 const PT_GNU_PROPERTY: u32 = 0x6474_e553;
 
 const PF_X: u32 = 1;
@@ -318,20 +318,13 @@ pub(super) fn verify_16k_wx_separation(
         }
     }
     for seg in segments.iter().filter(|s| s.flags.write) {
-        let mut mutable_spans = Vec::new();
-        if let Some((r_start, r_end)) = relro_range
-            && r_start >= seg.vaddr
-            && r_end <= seg.end()
-        {
-            if r_start > seg.vaddr {
-                mutable_spans.push((seg.vaddr, r_start));
-            }
-            if r_end < seg.end() {
-                mutable_spans.push((r_end, seg.end()));
-            }
-        } else {
-            mutable_spans.push((seg.vaddr, seg.end()));
-        }
+        // The linker seals the whole last page of `PT_GNU_RELRO`, which may
+        // end past the segment that it protects.
+        let (r_start, r_end) = relro_range.unwrap_or((seg.end(), seg.end()));
+        let mutable_spans = [
+            (seg.vaddr, seg.end().min(r_start)),
+            (seg.vaddr.max(r_end), seg.end()),
+        ];
         for (start, end) in mutable_spans {
             if start >= end {
                 continue;

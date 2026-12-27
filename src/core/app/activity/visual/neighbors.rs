@@ -49,6 +49,7 @@ const POLL: Duration = Duration::from_millis(50);
 const ATTENDED: u8 = b'A';
 const WELCOME: u8 = b'Y';
 const NAME_LIMIT: usize = 230;
+const LIBRARY_LIMIT: u64 = 64 * 1024 * 1024;
 
 /// Facts of another app. This process never takes its identity, which stays
 /// with the one session that runs it.
@@ -78,7 +79,17 @@ struct State {
     channels: Vec<(u64, UnixStream)>,
     /// The apps that called this one, which it sees since then.
     callers: BTreeSet<String>,
+    /// The libraries of others that a process of this app opened, one file
+    /// for all of them.
+    libraries: BTreeMap<(String, String), Arc<Library>>,
     issued: u64,
+}
+
+/// A library of another app, as the linker of the guest can map it.
+struct Library {
+    file: File,
+    /// Where its late page is: offset, size and headers, or zeros.
+    late: [u8; 24],
 }
 
 struct Shared {
@@ -517,8 +528,9 @@ pub fn open_in_background(package: &str, trace: bool) -> io::Result<bool> {
 pub(in crate::core::app::activity) struct CodeServer(Arc<Shared>);
 
 impl CodeServer {
-    /// Serves on-demand read-only requests for verified visible neighbor
-    /// `base.apk` files until the worker closes its end of `stream`.
+    /// Serves on-demand read-only requests for the verified `base.apk` of a
+    /// visible neighbor, and for its libraries, until the worker closes its
+    /// end of `stream`.
     pub(in crate::core::app::activity) fn serve(&self, mut stream: UnixStream) -> io::Result<()> {
         let shared = Arc::clone(&self.0);
         std::thread::Builder::new()
@@ -540,11 +552,16 @@ impl CodeServer {
                         let _ = stream.write_all(&[0]);
                         continue;
                     };
-                    let opened = open_visible_neighbor_code(&shared, guest_path);
+                    let opened = open_neighbor_node(&shared, guest_path);
                     match opened {
-                        Ok(Some(file)) => {
+                        Ok(Some(node)) => {
+                            let (file, late) = match &node {
+                                Node::Plain(file) => (file, &[][..]),
+                                Node::Library(library) => (&library.file, &library.late[..]),
+                            };
                             if stream.write_all(&[1]).is_err()
-                                || unix_rights::send_marked_file(stream.as_fd(), &file).is_err()
+                                || stream.write_all(late).is_err()
+                                || unix_rights::send_marked_file(stream.as_fd(), file).is_err()
                             {
                                 break;
                             }
@@ -565,6 +582,77 @@ impl CodeServer {
             })?;
         Ok(())
     }
+}
+
+enum Node {
+    Plain(File),
+    Library(Arc<Library>),
+}
+
+/// `base.apk`, or what the installer of Android leaves in `lib` beside it.
+fn open_neighbor_node(shared: &Arc<Shared>, path: &str) -> io::Result<Option<Node>> {
+    let Some((directory, inside)) = (path.match_indices('/').nth(4))
+        .map(|(at, _)| (&path[..at], &path[at + 1..]))
+        .filter(|(_, inside)| *inside != "base.apk")
+    else {
+        return Ok(open_visible_neighbor_code(shared, path)?.map(Node::Plain));
+    };
+    let base = format!("{directory}/base.apk");
+    let Some(package) = parse_neighbor_code_path(&base) else {
+        return Ok(None);
+    };
+    if let "lib" | "lib/arm64" = inside {
+        // The linker only looks for names in it, which come one by one.
+        if visible_neighbor(shared, &base)?.is_none() {
+            return Ok(None);
+        }
+        let parent = File::open(crate::platforms::memory::file::temporary_directory()?)?;
+        let mut nonce = [0; 16];
+        crate::platforms::process::entropy(&mut nonce)?;
+        let name = format!("aether-{:032x}", u128::from_ne_bytes(nonce));
+        private_files::make_directory(&parent, name.as_bytes())?;
+        let empty = private_files::open_directory(&parent, name.as_bytes());
+        private_files::remove_directory(&parent, name.as_bytes())?;
+        return Ok(Some(Node::Plain(empty?)));
+    }
+    let Some(name) = inside.strip_prefix("lib/arm64/").filter(|name| {
+        name.len() > 3
+            && name.ends_with(".so")
+            && (name.bytes()).all(|b| b.is_ascii_alphanumeric() || b"._+-".contains(&b))
+    }) else {
+        return Ok(None);
+    };
+    // Whether the other is still seen is asked each time, and its file read
+    // again only for a new library.
+    let key = (package.to_owned(), name.to_owned());
+    if visible_neighbor(shared, &base)?.is_none() {
+        return Ok(None);
+    }
+    if let Some(known) = shared.state().libraries.get(&key) {
+        return Ok(Some(Node::Library(known.clone())));
+    }
+    let Some(apk) = open_visible_neighbor_code(shared, &base)? else {
+        return Ok(None);
+    };
+    let entry = format!("lib/arm64-v8a/{name}");
+    let Some(library) = crate::shared::codecs::zip::ZipArchive::peek(&apk, &entry, LIBRARY_LIMIT)?
+    else {
+        return Ok(None);
+    };
+    let (library, late) = package::loadable_library(library);
+    let mut place = [0; 24];
+    if let Some(late) = late {
+        for (at, value) in [late.offset, late.size, late.data].into_iter().enumerate() {
+            place[at * 8..][..8].copy_from_slice(&value.to_le_bytes());
+        }
+    }
+    let directory = File::open(crate::platforms::memory::file::temporary_directory()?)?;
+    let library = Arc::new(Library {
+        file: private_files::readonly_snapshot(&directory, &library)?,
+        late: place,
+    });
+    let mut state = shared.state();
+    Ok(Some(Node::Library(state.libraries.entry(key).or_insert(library).clone())))
 }
 
 fn parse_neighbor_code_path(path: &str) -> Option<&str> {
@@ -599,9 +687,8 @@ fn neighbor_code_dir(other: &Known) -> io::Result<String> {
     }
 }
 
-fn open_visible_neighbor_code(shared: &Arc<Shared>, guest_path: &str) -> io::Result<Option<File>> {
-    use std::io::{Seek, SeekFrom};
-    use std::os::unix::fs::MetadataExt;
+/// The app whose `base.apk` this is, while the app of the session sees it.
+fn visible_neighbor(shared: &Arc<Shared>, guest_path: &str) -> io::Result<Option<Arc<Known>>> {
     let Some(pkg) = parse_neighbor_code_path(guest_path) else {
         return Ok(None);
     };
@@ -618,9 +705,15 @@ fn open_visible_neighbor_code(shared: &Arc<Shared>, guest_path: &str) -> io::Res
         return Ok(None);
     }
     let expected = format!("{}/base.apk", neighbor_code_dir(&other)?);
-    if guest_path != expected {
+    Ok((guest_path == expected).then_some(other))
+}
+
+fn open_visible_neighbor_code(shared: &Arc<Shared>, guest_path: &str) -> io::Result<Option<File>> {
+    use std::io::{Seek, SeekFrom};
+    use std::os::unix::fs::MetadataExt;
+    let Some(other) = visible_neighbor(shared, guest_path)? else {
         return Ok(None);
-    }
+    };
     let mut file = container::base_file(&other.package)?;
     let before = file.metadata()?;
     if !before.is_file() || before.nlink() != 1 || before.len() > SOURCE_LIMIT {

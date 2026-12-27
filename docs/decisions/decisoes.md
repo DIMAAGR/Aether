@@ -1706,6 +1706,8 @@ O ajuste por proporção ampliava o conteúdo e o teto fixo de 800 pontos deixav
 
 **Consequências.** A baseline M00 permanece intacta. APKs com `.so` 4 KiB opcionais abrem imediatamente sob W^X, o `aether doctor` distingue layouts 4 KiB compatíveis via `RELRO` de conflitos reais W^X, e o loader Rust prova em fixture própria (NDK r28c, `-z max-page-size=4096 -z relro -z now`) a execução efetiva de ELF 4 KiB com verificação `mach_vm_region` sem `RWX`.
 
+**Integração, 27/12/2026.** O `linker64` convidado carrega essas bibliotecas por uma cópia realinhada na projeção da sessão, e a página que junta código e `RELRO` só executa depois de selada e conferida. [AET-236](../../tasks/evidencias/236/README.md). A comparação com o Android de referência ainda falta.
+
 **Revisão.** Rever quando a integração do modo compatível 16 KiB com o `linker64` convidado e a reescrita de instruções de thread/SVC for validada diferencialmente.
 
 ## ADR 110 — Processos globais declarados vinculados ao manifesto assinado e ao UID da sessão
