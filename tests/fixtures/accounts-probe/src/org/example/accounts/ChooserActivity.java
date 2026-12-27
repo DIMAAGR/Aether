@@ -41,6 +41,15 @@ public final class ChooserActivity extends Activity {
         screens.add(AccountManager.newChooseAccountIntent(selected, allowed, types, null, null, null, null));
     }
 
+    /** Nothing to choose, and the authenticator opens a screen that ends so. */
+    private void login(String how) {
+        Bundle options = new Bundle();
+        options.putString("how", how);
+        names.add(how);
+        screens.add(AccountManager.newChooseAccountIntent(
+                null, List.of(new Account("absent", TYPE)), new String[] {TYPE}, null, null, null, options));
+    }
+
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -59,6 +68,11 @@ public final class ChooserActivity extends Activity {
         add("one", null, List.of(shown, absent), type);
         add("selected", kept, null, type);
         add("again", null, List.of(kept, shown), type);
+        // Nothing to choose: the authenticator is asked for a new one.
+        add("new", null, List.of(absent), type);
+        if (before) {
+            for (String how : new String[] {"told", "quiet", "answered", "leaves"}) login(how);
+        }
         say("before", seen());
         next(0);
     }

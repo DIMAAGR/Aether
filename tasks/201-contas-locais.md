@@ -107,4 +107,20 @@ A referência reprovou itens já marcados acima: 39 de 62 respostas iguais. O gr
 
 **Resultado em `0.23.46+204`.** A escolha entre contas existentes está escrita. Com o Mac bloqueado, as oito respostas da rodada sem escolha são iguais às do Android. Na rodada com escolha, seis de oito diferem, porque a folha só abre depois do primeiro quadro na tela. [Evidência](evidencias/201/README.md#escolha-de-conta-02346204).
 
-**Etapas.** A escolha entre contas existentes entra primeiro. "Adicionar conta" vem depois, porque depende da tela de outro app, ainda não verificada com janela.
+**"Adicionar conta", em `0.23.47+205`.** Está escrito. As regras vêm da referência do Android 15:
+
+1. Sem conta para mostrar, e com um só tipo, o pedido vai direto ao autenticador, sem lista.
+2. Só o resultado da tela de login conta. Um autenticador que cria a conta e responde apenas pelo objeto de resposta deixa o app com "cancelado".
+3. Se a tela termina bem e não diz o nome, vale a conta que não existia antes.
+4. Uma conta criada sem tela devolve `RESULT_OK` com a mensagem de erro do Android, sem nome.
+5. Cancelar o login volta para a lista, quando ela tinha contas. Esta regra vem do comportamento conhecido do Android e não foi gravada na referência.
+
+A tela de login costuma ser privada. A sessão do autenticador só a abre se ele mesmo a ofereceu àquele app e naquele pedido. A palavra da outra sessão não basta.
+
+- [x] Uma tela que o autenticador não ofereceu, ou que ofereceu a outro app, é recusada.
+- [x] Um nome de outro tipo, uma conta escondida e uma conta que não existe não chegam ao app.
+- [x] O app que é o próprio autenticador abre a própria tela.
+- [x] Dois apps reais: a tela privada abre, cria a conta, e o app a recebe.
+- [ ] Os outros três fins da tela de login em apps reais, com a tela do Mac desbloqueada.
+
+[Evidência](evidencias/201/README.md#adicionar-conta-02347205).

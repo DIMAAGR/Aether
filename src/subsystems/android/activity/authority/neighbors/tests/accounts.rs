@@ -2,7 +2,11 @@
 use super::*;
 use crate::android::{
     activity::{
-        authority::accounts::{self, FIRST_ACCOUNT_NODE},
+        authority::{
+            accounts::{self, FIRST_ACCOUNT_NODE},
+            handoff::NEW_TASK,
+            tests::calculator_plan,
+        },
         transaction,
     },
     binder::bundle::{Extra, PrivateExtras},
@@ -593,6 +597,8 @@ fn windowed<'a>(
 
 fn shown(window: &std::os::unix::net::UnixDatagram) -> String {
     let mut shown = [0; 256];
+    let patience = Some(Duration::from_secs(5));
+    window.set_read_timeout(patience).unwrap();
     let size = window.recv(&mut shown).unwrap();
     String::from_utf8(shown[..size].to_vec()).unwrap()
 }
@@ -612,6 +618,10 @@ fn chosen(recorder: &Recorder) -> (i32, i32, Option<String>) {
     let name = result.data.map(|data| {
         let extras = data.extras.unwrap();
         let entries = extras.whole_entries().unwrap();
+        if let [(key, Extra::Text(message))] = &entries[..] {
+            assert_eq!(key, "errorMessage");
+            return message.clone();
+        }
         assert!(entries.contains(&("accountType".to_owned(), text(TYPE))));
         let name = entries.into_iter().find(|(key, _)| key == "authAccount");
         let Some((_, Extra::Text(name))) = name else {
@@ -637,7 +647,7 @@ fn the_user_chooses_an_account_that_the_app_may_get() {
     for (answer, removed, expected, sees) in [
         (0, false, (5, -1, Some("maybe".to_owned())), true),
         (1, false, (5, -1, Some("open".to_owned())), false),
-        (2, false, (5, 0, None), false),
+        (3, false, (5, 0, None), false),
         (u16::MAX, false, (5, 0, None), false),
         (0, true, (5, 0, None), false),
     ] {
@@ -649,7 +659,7 @@ fn the_user_chooses_an_account_that_the_app_may_get() {
         owner.event_source().unwrap();
         assert_eq!(
             shown(&window),
-            "\x11Mail\nmaybe (dev.type)\nopen (dev.type)",
+            "\x11Mail\nmaybe (dev.type)\nopen (dev.type)\nAdicionar conta (dev.type)",
             "the owner hides one"
         );
         let facades = owner.facades.as_mut().unwrap();
@@ -683,7 +693,10 @@ fn an_app_only_narrows_the_list_of_accounts() {
         Some(
             choices
                 .into_iter()
-                .map(|(_, name)| name)
+                .filter_map(|offer| match offer {
+                    accounts::choice::Offer::Account((_, name)) => Some(name),
+                    accounts::choice::Offer::Add(_) => None,
+                })
                 .collect::<Vec<_>>(),
         )
     };
@@ -899,6 +912,7 @@ fn needs_screen(package: &str, response: u64) -> Parcel {
     let mut screen = Writer::default();
     screen.string("android.content.Intent");
     let mut target = intent(package, "dev.app.Login");
+    target.flags = NEW_TASK;
     target.extras = Some(PrivateExtras::of(inside.bytes.clone()));
     let mut whole = Writer::default();
     put_intent(&mut whole, &target);
@@ -956,6 +970,11 @@ fn a_screen_reaches_another_app_with_its_response_and_the_result_follows() {
         owner.accounts.waits(node),
         "the session waits for the screen"
     );
+    let login = intent(&own, "dev.app.Login");
+    assert!(owner.accounts.offered(OTHER_UID, &login));
+    assert!(!owner.accounts.offered(OTHER_UID + 1, &login));
+    let another = intent(&own, "dev.app.Other");
+    assert!(!owner.accounts.offered(OTHER_UID, &another));
 
     // The object may come back in the request for the screen, while the
     // session waits.
@@ -985,6 +1004,7 @@ fn a_screen_reaches_another_app_with_its_response_and_the_result_follows() {
     let result = [("authAccount", text("new")), ("accountType", text(TYPE))];
     answer(&mut owner, 1, &options(&result));
     assert!(!owner.accounts.waits(node) && owner.strange_extras(&back, 1));
+    assert!(!owner.accounts.offered(OTHER_UID, &login));
     let done = carried(&there, ACCOUNT_DONE);
     link(&mut asker, OTHER_UID, ACCOUNT_DONE, &done);
     let given = vec![pair("accountType", TYPE), pair("authAccount", "new")];
@@ -1074,4 +1094,294 @@ fn a_search_asks_about_one_account_after_the_other_and_a_change_is_told() {
         "nobody listens"
     );
     assert_eq!(facades.account_news(&package), None);
+}
+
+fn unanswered(recorder: &Recorder) -> bool {
+    (recorder.sent.borrow().iter()).all(|(_, code, _)| *code != transaction::SCHEDULE_TRANSACTION)
+}
+
+/// The Activity of this app wants an account, and the session of `dev.other`
+/// is asked for a new one with the number that is returned.
+fn adds<'a>(
+    here: &'a Recorder,
+    home: &Scratch,
+    from_list: bool,
+) -> (
+    ActivityAuthority<'a, Recorder>,
+    FinishRequest,
+    std::os::unix::net::UnixDatagram,
+    i32,
+) {
+    let (mut asker, drain, window) = windowed(here, home);
+    let mut target = chooser(None);
+    if from_list {
+        window.send(&[1]).unwrap();
+        assert_eq!(start(&mut asker, &target, 5), 0);
+        asker.event_source().unwrap();
+        shown(&window);
+        window.send(&u16::to_be_bytes(2)).unwrap();
+        asker.event_source().unwrap();
+    } else {
+        // Without an account to show there is no list.
+        let mut list = Writer::default();
+        (list.i32(1).string("allowableAccounts").i32(11))
+            .i32(4)
+            .i32(0);
+        target.extras = Some(PrivateExtras::of(list.bytes));
+        assert_eq!(start(&mut asker, &target, 5), 0);
+    }
+    assert!(unanswered(here), "the user is not done");
+    arrive(&mut asker, OTHER_UID, ROOT);
+    let request = carried(here, ACCOUNT);
+    let mut r = Reader::with_objects(&request.bytes, &request.offsets);
+    r.interface(LINK).unwrap();
+    let id = r.i32().unwrap();
+    (asker, drain, window, id)
+}
+
+fn told(id: i32, outcome: &accounts::Outcome) -> Parcel {
+    let (mut w, mut objects) = (Writer::default(), Vec::new());
+    w.interface(LINK).i32(id);
+    outcome.write(&mut w, &mut objects);
+    Parcel::new(w.bytes, objects)
+}
+
+fn result_of(name: &str, account_type: &str) -> accounts::Outcome {
+    accounts::Outcome::Result(options(&[
+        ("authAccount", text(name)),
+        ("accountType", text(account_type)),
+    ]))
+}
+
+fn put_new(home: &Scratch, seen: &str) {
+    use std::io::Write;
+    let index = home.0.join("accounts/index.tsv");
+    let mut index = std::fs::OpenOptions::new()
+        .append(true)
+        .open(index)
+        .unwrap();
+    writeln!(index, "{TYPE}\tnew\tdev.other\t{seen}\t0\t").unwrap();
+}
+
+#[test]
+fn an_authenticator_without_a_screen_adds_for_nobody() {
+    let package = captured_start().bind.package_name;
+    let canceled = || accounts::Outcome::Error(4, "canceled".into());
+    let failed = || Some((5, -1, Some("error communicating with server".to_owned())));
+    let broken = || accounts::Outcome::Error(1, "bind failure".into());
+    // Android 15 r1 answers `RESULT_OK` with an error message.
+    for (from_list, outcome, expected) in [
+        (true, result_of("new", TYPE), failed()),
+        (false, result_of("new", TYPE), failed()),
+        (false, broken(), failed()),
+        (false, canceled(), Some((5, 0, None))),
+        // The user still has the list to choose from.
+        (true, canceled(), None),
+    ] {
+        let (here, home) = (Recorder::default(), scratch());
+        put_three(&home, &package);
+        let (mut asker, _drain, window, id) = adds(&here, &home, from_list);
+        put_new(&home, "");
+        link(&mut asker, OTHER_UID, ACCOUNT_DONE, &told(id, &outcome));
+        match expected {
+            Some(expected) => assert_eq!(chosen(&here), expected),
+            None => {
+                window.send(&[1]).unwrap();
+                asker.event_source().unwrap();
+                assert!(shown(&window).ends_with("Adicionar conta (dev.type)"));
+                assert!(unanswered(&here));
+                window.send(&u16::to_be_bytes(1)).unwrap();
+                asker.event_source().unwrap();
+                assert_eq!(chosen(&here), (5, -1, Some("open".into())));
+            }
+        }
+        assert!(asker.neighbors.known.is_empty(), "nobody is kept open");
+        // It is over. The same answer again is nothing.
+        link(&mut asker, OTHER_UID, ACCOUNT_DONE, &told(id, &outcome));
+        assert!(unanswered(&here));
+    }
+}
+
+#[test]
+fn only_the_result_of_the_screen_tells_the_new_account() {
+    let package = captured_start().bind.package_name;
+    let hidden = format!("{package}=3");
+    let new = || (5, -1, Some("new".to_owned()));
+    let result = |name: &str, account_type: &str| {
+        let entries = [
+            ("authAccount", text(name)),
+            ("accountType", text(account_type)),
+        ];
+        Some(options(&entries))
+    };
+    for (code, extras, made, expected) in [
+        (-1, result("new", TYPE), Some(""), new()),
+        // It only says that it is done, and there is a new one.
+        (-1, None, Some(""), new()),
+        (-1, None, None, (5, 0, None)),
+        // It was made, but the screen says that the user gave up.
+        (0, result("new", TYPE), Some(""), (5, 0, None)),
+        // A name of another type does not count, nor a hidden or absent one.
+        (-1, result("open", "dev.type2"), None, (5, 0, None)),
+        (-1, result("new", TYPE), Some(&hidden), (5, 0, None)),
+        (-1, None, Some(&hidden), (5, 0, None)),
+        (-1, result("new", TYPE), None, (5, 0, None)),
+    ] {
+        let case = format!("{code} {extras:?} {made:?}");
+        let (here, home) = (Recorder::default(), scratch());
+        put_three(&home, &package);
+        let (mut asker, _drain, _window, id) = adds(&here, &home, false);
+        let needs = needs_screen("dev.other", 7);
+        let mut r = Reader::with_objects(&needs.bytes, &needs.offsets);
+        r.interface("android.accounts.IAccountAuthenticatorResponse")
+            .unwrap();
+        r.i32().unwrap();
+        let screen = PrivateExtras::read(&mut r).unwrap().unwrap();
+        let (mut w, mut objects) = (Writer::default(), Vec::new());
+        w.interface(LINK).i32(id).i32(0);
+        screen.write_with_objects(&mut w, &mut objects, |_| true);
+        // Between the sessions the object is a reference.
+        let needs = received(&Parcel::new(w.bytes, objects), 72);
+        link(&mut asker, OTHER_UID, ACCOUNT_DONE, &needs);
+        let asked = carried(&here, SCREEN);
+        assert_eq!(asked.offsets.len(), 2, "the session and the response");
+
+        // The response of the authenticator does not count any more, and it
+        // may never come.
+        if made.is_some() {
+            let answered = told(id, &result_of("open", TYPE));
+            link(&mut asker, OTHER_UID, ACCOUNT_DONE, &answered);
+            assert!(unanswered(&here));
+        }
+
+        if let Some(seen) = made {
+            put_new(&home, seen);
+        }
+        let mut r = Reader::with_objects(&asked.bytes, &asked.offsets);
+        r.interface(LINK).unwrap();
+        let mut w = Writer::default();
+        w.interface(LINK).i32(r.i32().unwrap()).i32(code);
+        r.nullable_local_binder().unwrap();
+        r.string().unwrap();
+        assert_eq!(r.i32().unwrap(), 2, "asked by the list, not by the app");
+        assert_eq!(r.i32().unwrap(), 1);
+        let opens = Intent::read_activity(&mut r).unwrap();
+        assert_eq!(opens.flags & NEW_TASK, 0, "a new task has no result");
+        match extras {
+            Some(extras) => {
+                w.i32(1);
+                let data = Intent {
+                    extras: Some(extras),
+                    content_user_hint: -2,
+                    ..Default::default()
+                };
+                data.write(&mut w);
+            }
+            None => drop(w.i32(0)),
+        }
+        let left = Parcel::new(w.bytes, Vec::new());
+        link(&mut asker, OTHER_UID, SCREEN_DONE, &left);
+        assert_eq!(chosen(&here), expected, "{case}");
+        assert!(asker.neighbors.known.is_empty(), "{case}");
+    }
+}
+
+#[test]
+fn the_app_that_is_its_own_authenticator_opens_its_own_screen() {
+    const LOGIN: &str = "org.fossify.commons.activities.AboutActivity";
+    enum End {
+        Finishes,
+        Vanishes,
+    }
+    for end in [End::Finishes, End::Vanishes] {
+        let (recorder, home) = (Recorder::default(), scratch());
+        let mut plan = calculator_plan();
+        let own = plan.bind.package_name.clone();
+        plan.others = Some(Box::new(world(&own, true, false)));
+        let manifest = &mut plan.packages.as_mut().unwrap().packages[0].manifest;
+        crate::android::package::permission_decl::test_service(manifest, CLASS, "tick");
+        let mut owner = ActivityAuthority::new(&recorder, plan);
+        owner.thread = Some(THREAD);
+        owner.state = State::Resumed;
+        owner.neighbors.ready = true;
+        owner.facades = Some(
+            Facades::new(&recorder, 420, Default::default())
+                .with_accounts_in(home.0.join("accounts")),
+        );
+        put_three(&home, &own);
+        let mut offers = owner.account_choices(&chooser(None)).unwrap();
+        let Some(accounts::choice::Offer::Add(ask)) = offers.pop() else {
+            panic!("a new account is the last line");
+        };
+        let caller = owner.token();
+        owner.add_chosen(caller, *ask, Some(5), Vec::new());
+        assert!(owner.neighbors.known.is_empty(), "no other app is asked");
+
+        let mut screen = Writer::default();
+        screen.string("android.content.Intent");
+        let mut whole = Writer::default();
+        put_intent(&mut whole, &intent(&own, LOGIN));
+        screen.bytes.extend_from_slice(&whole.bytes[4..]);
+        let mut body = Writer::default();
+        (body.i32(1).string("intent").i32(4)).i32(screen.bytes.len() as i32);
+        body.bytes.extend(screen.bytes);
+        let needs = accounts::Outcome::Result(PrivateExtras::of(body.bytes));
+        // The one below is not on screen yet, so the new one waits for it.
+        owner.adding_told(1, &needs);
+        assert_eq!(owner.arriving(), None);
+        owner.window_drawn = true;
+        owner.show_screens();
+        let token = owner.arriving().expect("the screen opens");
+        recorder.sent.borrow_mut().clear();
+
+        let result = options(&[("authAccount", text("open")), ("accountType", text(TYPE))]);
+        let data = Intent {
+            extras: Some(result),
+            content_user_hint: -2,
+            ..Default::default()
+        };
+        owner.show_screens();
+        assert!(owner.task.results.is_empty(), "it is still open");
+        match end {
+            End::Vanishes => {
+                owner.handoff = Default::default();
+                owner.show_screens();
+                let (to, result) = owner.task.results.pop().expect("a result");
+                assert_eq!(
+                    (to, result.request, result.code),
+                    (caller_node(caller), 5, 0)
+                );
+                continue;
+            }
+            End::Finishes => {}
+        }
+        let (mut w, mut objects) = (Writer::default(), Vec::new());
+        push_binder(&mut w, &mut objects, token);
+        w.i32(-1).i32(1);
+        data.write(&mut w);
+        w.i32(0);
+        let call = Call {
+            node: CONTROLLER_NODE,
+            code: FINISH_ACTIVITY,
+            uid: owner.start.uid,
+            pid: owner.start.pid,
+            security_context: b"",
+            parcel: &w.bytes,
+            objects: &objects,
+        };
+        let mut r = Reader::with_objects(&w.bytes, &objects);
+        owner.finish_activity(&call, &mut r).ok().unwrap();
+        let (to, result) = owner.task.results.pop().expect("a result");
+        assert_eq!(
+            (to, result.request, result.code),
+            (caller_node(caller), 5, -1)
+        );
+    }
+}
+
+fn caller_node(token: Token) -> u64 {
+    match token {
+        Token::Node(node) => node,
+        _ => panic!("an Activity of this session"),
+    }
 }

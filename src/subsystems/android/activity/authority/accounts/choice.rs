@@ -12,6 +12,14 @@ const MAX_CHOICES: usize = 64;
 /// Type and name.
 pub(in super::super) type Key = (String, String);
 
+/// One line of the list.
+#[derive(Clone)]
+pub(in super::super) enum Offer {
+    Account(Key),
+    /// A new account, with what the authenticator is asked.
+    Add(Box<Ask>),
+}
+
 /// Who hears which account it is.
 pub(in super::super) enum Hears {
     /// The Activity that asked with this request code, if it wants a result.
@@ -23,11 +31,15 @@ pub(in super::super) enum Hears {
 }
 
 /// What an app accepts, from the extras of `newChooseAccountIntent`.
-#[derive(Debug, Default, PartialEq)]
+#[derive(Default)]
 struct Accepts {
     accounts: Option<Vec<Key>>,
     types: Option<Vec<String>>,
     selected: Option<Key>,
+    /// Of a new account.
+    options: Option<PrivateExtras>,
+    kind: Option<String>,
+    features: Option<Vec<String>>,
 }
 
 fn account(value: &[u8]) -> io::Result<Key> {
@@ -56,12 +68,19 @@ impl Accepts {
                 ("selectedAccount", Extra::Parcelable(value)) => {
                     accepts.selected = Some(account(value)?);
                 }
+                ("authTokenType", Extra::Text(kind)) => accepts.kind = Some(kind),
+                ("addAccountRequiredFeatures", Extra::Strings(features)) => {
+                    accepts.features = Some(features);
+                }
                 // A filter that is not understood would show too much.
                 ("allowableAccounts" | "allowableAccountTypes", _) => {
                     return Err(io::ErrorKind::InvalidData.into());
                 }
                 _ => {}
             }
+        }
+        if let Some(extras) = &intent.extras {
+            accepts.options = extras.inner("addAccountOptions")?;
         }
         Ok(accepts)
     }
@@ -72,8 +91,13 @@ pub(in super::super) fn is_screen(intent: &Intent) -> bool {
         .is_some_and(|(package, class)| (package.as_str(), class.as_str()) == SCREEN)
 }
 
-pub(in super::super) fn label((account_type, name): &Key) -> String {
-    format!("{} ({})", line(name), line(account_type))
+pub(in super::super) fn label(offer: &Offer) -> String {
+    match offer {
+        Offer::Account((account_type, name)) => {
+            format!("{} ({})", line(name), line(account_type))
+        }
+        Offer::Add(ask) => format!("Adicionar conta ({})", line(&ask.account_type)),
+    }
 }
 
 fn chosen(key: &Key) -> io::Result<PrivateExtras> {
@@ -87,8 +111,9 @@ fn chosen(key: &Key) -> io::Result<PrivateExtras> {
 }
 
 impl<A: App> ActivityAuthority<'_, A> {
-    /// The accounts that the screen shows, the one already selected first.
-    pub(in super::super) fn account_choices(&mut self, intent: &Intent) -> io::Result<Vec<Key>> {
+    /// What the screen shows: the accounts, the one already selected first, and
+    /// a new one of each type.
+    pub(in super::super) fn account_choices(&mut self, intent: &Intent) -> io::Result<Vec<Offer>> {
         self.find_authenticators(GET_ACCOUNT_BY_FEATURES);
         let accepts = Accepts::read(intent)?;
         let package = self.start.bind.package_name.clone();
@@ -103,7 +128,7 @@ impl<A: App> ActivityAuthority<'_, A> {
             })
             .collect();
         let mut choices = Vec::new();
-        for (account_type, managed) in known {
+        for (account_type, managed) in known.iter().cloned() {
             let shown = facades.accounts_shown(&account_type, &package, managed, true)?;
             choices.extend(
                 shown
@@ -119,7 +144,24 @@ impl<A: App> ActivityAuthority<'_, A> {
         });
         choices.sort_by_key(|key| accepts.selected.as_ref() != Some(key));
         choices.truncate(MAX_CHOICES);
-        Ok(choices)
+        let mut offers: Vec<_> = choices.into_iter().map(Offer::Account).collect();
+        offers.extend(
+            known
+                .into_iter()
+                .take(MAX_CHOICES)
+                .map(|(account_type, _)| {
+                    Offer::Add(Box::new(Ask {
+                        code: ADD_ACCOUNT,
+                        account_type,
+                        kind: accepts.kind.clone(),
+                        features: accepts.features.clone(),
+                        options: accepts.options.clone(),
+                        launch: true,
+                        ..Default::default()
+                    }))
+                }),
+        );
+        Ok(offers)
     }
 
     /// The user chose, or nobody did. From now on the app sees the account.
@@ -150,7 +192,18 @@ impl<A: App> ActivityAuthority<'_, A> {
 
 /// `setResult` of the screen.
 pub(in super::super) fn result(request: i32, key: Option<&Key>) -> ActivityResult {
-    let data = key.and_then(|key| chosen(key).ok()).map(|extras| {
+    answer(request, key.and_then(|key| chosen(key).ok()))
+}
+
+/// What Android says when the authenticator made no use of its chance.
+pub(in super::super) fn failure(request: i32) -> ActivityResult {
+    let message = Extra::Text("error communicating with server".into());
+    let extras = PrivateExtras::default().with(&[], &[("errorMessage", message)]);
+    answer(request, extras.ok())
+}
+
+fn answer(request: i32, extras: Option<PrivateExtras>) -> ActivityResult {
+    let data = extras.map(|extras| {
         Box::new(Intent {
             content_user_hint: -2,
             extras: Some(extras),

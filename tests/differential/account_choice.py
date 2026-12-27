@@ -23,10 +23,12 @@ OWNER, CHOOSER = "org.example.accounts", "org.example.accountschooser"
 CHOICE = accounts.Probe("AccountsProbe", "org.example.accounts.ProbeActivity",
                         (("accounts", OWNER), ("chooser", CHOOSER)),
                         [("make", OWNER), ("leave", CHOOSER), ("pick", CHOOSER)])
-# Which account the user takes in each screen of the reference: the second one
-# of the list of Aether, or the only one.
-TAKEN = {"any": "kept", "one": "shown", "selected": "asked", "again": "shown", "features": "kept"}
-PLACE = "1"
+# Which account the user takes in each screen of the reference: the first of
+# these names that is there, as the audit window does.
+TAKEN = {"any": "kept", "one": "shown", "selected": "kept", "again": "kept", "features": "kept"}
+NAMES = "kept,shown"
+# Without an account to choose, a new one is asked for at once.
+NO_LIST = {"new", "told", "quiet", "answered", "leaves"}
 WAITS = re.compile(r"AccountsProbe: waits (\w+)\.(\w+)")
 make = accounts.reference
 
@@ -60,9 +62,13 @@ def reference(probe, options, phase, package):
         if len(waiting) > answered:
             time.sleep(1.5)
             name = waiting[-1][1]
-            if phase == "leave":
-                said("shell", "input", "keyevent", "BACK")
+            if name in NO_LIST:
                 answered += 1
+            elif phase == "leave":
+                # Before the list is there, the key goes to somebody else.
+                if 'package="android"' in said("exec-out", "uiautomator", "dump", "/dev/tty"):
+                    said("shell", "input", "keyevent", "BACK")
+                    answered += 1
             elif tap(TAKEN[name]):
                 time.sleep(0.5)
                 tap("OK")
@@ -81,7 +87,7 @@ if __name__ == "__main__":
     here = accounts.aether
 
     def aether(probe, options, phase, package):
-        answers = {"AETHER_AUDIT_ACCOUNT": PLACE, "AETHER_AUDIT_PERMISSION": "allow"}
+        answers = {"AETHER_AUDIT_ACCOUNT": NAMES, "AETHER_AUDIT_PERMISSION": "allow"}
         if phase == "pick":
             os.environ.update(answers)
         try:

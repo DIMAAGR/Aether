@@ -1,0 +1,16 @@
+leave.before=[]
+leave.any=0 null
+leave.one=0 null
+leave.selected=0 null
+leave.again=0 null
+leave.new=-1 errorMessage:error communicating with server
+leave.features=java.lang.IllegalStateException
+leave.after=[]
+leave.end=done
+pick.before=[]
+pick.any=0 null
+pick.one=0 null
+pick.selected=0 null
+pick.again=0 null
+pick.new=-1 errorMessage:error communicating with server
+pick.told=-1 accountType:org.example.accounts.type authAccount:told

@@ -7,13 +7,26 @@ use crate::android::activity::{authority::handoff::*, transaction::LaunchActivit
 /// `ActivityStarter` limits nothing here. A session has few windows.
 const MAX_SCREENS: usize = 8;
 const RESULT_CANCELED: i32 = 0;
+const RESULT_OK: i32 = -1;
+/// Who wants the result is the list of accounts of the other window.
+const BY_SYSTEM: i32 = 2;
+
+/// Who gets the result of a screen of another app.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Hears {
+    Nobody,
+    /// The Activity, with the number of its request.
+    Activity(i32),
+    /// The account that the user is making there.
+    Adding(u64),
+}
 
 /// A screen of another app that this one asked for.
 pub(super) struct Wanted {
     id: u32,
-    /// The Activity that asked, with the number of its request.
+    /// The Activity that asked.
     token: Token,
-    request: Option<i32>,
+    hears: Hears,
     class: String,
     intent: Intent,
     /// It goes away with the session that has it.
@@ -63,27 +76,46 @@ impl<A: App> ActivityAuthority<'_, A> {
     /// `startActivity` of another app: the start code of `ActivityManager`.
     pub(in super::super) fn open_other(
         &mut self,
-        mut intent: Intent,
-        mut request: Option<i32>,
+        intent: Intent,
+        request: Option<i32>,
     ) -> Result<i32, Refusal> {
+        self.open_there(intent, request.map_or(Hears::Nobody, Hears::Activity))
+    }
+
+    /// The screen where the user makes an account.
+    pub(in super::super) fn open_for_adding(
+        &mut self,
+        intent: Intent,
+        id: u64,
+    ) -> Result<i32, Refusal> {
+        self.open_there(intent, Hears::Adding(id))
+    }
+
+    fn open_there(&mut self, mut intent: Intent, mut hears: Hears) -> Result<i32, Refusal> {
         let failed = |error: io::Error| unanswered(format!("another app: {error}"));
         let (Some((package, class)), Some(others)) =
             (intent.component.clone(), &mut self.start.others)
         else {
             return Ok(START_CLASS_NOT_FOUND);
         };
-        let Some(uid) = others.uid(&package).map_err(failed)? else {
+        // Android opens the screen of an authenticator itself, whether the app
+        // sees it or not. The other session checks that it was offered.
+        let system = matches!(hears, Hears::Adding(_));
+        let uid = match system {
+            true => others.uid_of_authenticator(&package),
+            false => others.uid(&package),
+        };
+        let Some(uid) = uid.map_err(failed)? else {
             eprintln!("neighbors: {package} is not visible");
             return Ok(START_CLASS_NOT_FOUND);
         };
-        match others
-            .activity(
-                &package,
-                &class,
-                &holds(&self.start.permissions, self.start.uid),
-            )
-            .map_err(failed)?
-        {
+        let found = others.activity(
+            &package,
+            &class,
+            &holds(&self.start.permissions, self.start.uid),
+        );
+        match found.map_err(failed)? {
+            _ if system => {}
             None => return Ok(START_CLASS_NOT_FOUND),
             Some(Err(reason)) => {
                 let reason = format!("Permission Denial: starting {package}/{class}: {reason}");
@@ -98,8 +130,9 @@ impl<A: App> ActivityAuthority<'_, A> {
         self.keep_extras(&mut intent)?;
         let token = self.token();
         if intent.flags & NEW_TASK != 0
-            && let Some(request) = request.take()
+            && let Hears::Activity(request) = hears
         {
+            hears = Hears::Nobody;
             // `ActivityStarter.sendNewTaskResultRequestIfNeeded`.
             self.deliver(token, request, RESULT_CANCELED, None)?;
         }
@@ -112,7 +145,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         self.neighbors.known[at].screens.push(Wanted {
             id,
             token,
-            request,
+            hears,
             class,
             intent,
             opened: false,
@@ -134,7 +167,11 @@ impl<A: App> ActivityAuthority<'_, A> {
         let (mut w, mut objects) = (Writer::default(), Vec::new());
         w.interface(LINK).i32(wanted.id as i32);
         push_binder(&mut w, &mut objects, ACTIVITY_MANAGER_NODE);
-        w.string(&wanted.class).i32(wanted.request.is_some().into());
+        w.string(&wanted.class).i32(match wanted.hears {
+            Hears::Nobody => 0,
+            Hears::Activity(_) => 1,
+            Hears::Adding(_) => BY_SYSTEM,
+        });
         w.i32(1);
         (wanted.intent).write_with_objects(&mut w, &mut objects, |_| false);
         if let Err(error) = self.app.send(root, SCREEN, Parcel::new(w.bytes, objects)) {
@@ -209,15 +246,18 @@ impl<A: App> ActivityAuthority<'_, A> {
     /// the result it waits for.
     pub(super) fn screen_left(&mut self, wanted: Wanted, code: i32, data: Option<Intent>) {
         let token = wanted.token;
+        if let Hears::Adding(id) = wanted.hears {
+            self.adding_left(id, code == RESULT_OK, data.as_ref());
+        }
         if !self.lives(token) {
             return;
         }
-        let told = match wanted.request {
-            Some(request) => self.deliver(token, request, code, data),
-            None if self.state == State::Resumed && self.token() == token => {
+        let told = match wanted.hears {
+            Hears::Activity(request) => self.deliver(token, request, code, data),
+            _ if self.state == State::Resumed && self.token() == token => {
                 self.schedule(&[Item::NoResults { token }])
             }
-            None => Ok(()),
+            _ => Ok(()),
         };
         if let Err(Refusal::Exception(_, reason)) = told {
             eprintln!("neighbors: result: {reason}");
@@ -262,7 +302,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         request: &mut Reader<'_>,
     ) -> Result<(Box<LaunchActivity>, Option<(String, String)>), Refusal> {
         let class = request.string().map_err(malformed)?;
-        let wants = request.i32().map_err(malformed)? != 0;
+        let wants = request.i32().map_err(malformed)?;
         let mut intent = Self::intent(request)?;
         finish(request)?;
         let carried = call.objects.len().saturating_sub(1);
@@ -276,9 +316,13 @@ impl<A: App> ActivityAuthority<'_, A> {
             .and_then(|others| others.package(call.uid))
             .ok_or_else(denied)?;
         self.keep_extras(&mut intent)?;
+        // The other session does not decide this alone. The authenticator here
+        // must have answered that app with this same screen.
+        let offered = wants == BY_SYSTEM && self.accounts.offered(call.uid, &intent);
         let mut launch = self.own_screen_launch(intent)?;
         let info = &launch.info;
-        let admitted = info.component.exported
+        let admitted = offered
+            || info.component.exported
             && (self.start.others.as_mut())
                 .is_some_and(|others| others.admits(call.uid, info.permission.as_deref()));
         if !admitted {
@@ -294,12 +338,13 @@ impl<A: App> ActivityAuthority<'_, A> {
         if !self.neighbors.screens.met.contains(&call.uid) {
             self.neighbors.screens.met.push(call.uid);
         }
-        Ok((launch, wants.then_some((package, class))))
+        Ok((launch, (wants != 0).then_some((package, class))))
     }
 
     /// Open what waits, one at a time, when no other Activity is on its way.
     pub(in super::super) fn show_screens(&mut self) {
         self.leave_screens();
+        self.show_adding();
         while self.neighbors.ready && !self.neighbors.screens.over {
             let first = self.start.background && self.state == State::Attached;
             if !first && !self.takes_another() {

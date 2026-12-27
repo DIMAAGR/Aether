@@ -9,7 +9,7 @@ import android.content.Intent;
 import android.os.Bundle;
 import android.os.IBinder;
 
-/** Answers with synthetic data and never asks for a screen. */
+/** Answers with synthetic data, and asks for a screen only when the options say so. */
 public final class AuthenticatorService extends Service {
     private Authenticator authenticator;
 
@@ -46,6 +46,15 @@ public final class AuthenticatorService extends Service {
         @Override
         public Bundle addAccount(AccountAuthenticatorResponse response, String type, String token,
                 String[] features, Bundle options) {
+            String how = options == null ? null : options.getString("how");
+            if (how != null) {
+                Bundle screen = new Bundle();
+                screen.putParcelable(AccountManager.KEY_INTENT, new Intent(context, LoginActivity.class)
+                        .putExtra("how", how)
+                        .putExtra(AccountManager.KEY_ACCOUNT_TYPE, type)
+                        .putExtra(AccountManager.KEY_ACCOUNT_AUTHENTICATOR_RESPONSE, response));
+                return screen;
+            }
             AccountManager.get(context).addAccountExplicitly(new Account("asked", type), "p", null);
             return named("asked", type);
         }

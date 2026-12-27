@@ -6,7 +6,7 @@
 //! without waiting. Neither session ever waits for the other one, so two apps
 //! that bind each other at the same time cannot stop both.
 use super::{
-    accounts::{Ask, Outcome},
+    accounts::{Ask, Asker, Outcome},
     services::{Holder, put_intent},
     *,
 };
@@ -152,8 +152,7 @@ struct Link {
 struct Asked {
     id: u32,
     ask: Ask,
-    /// The `IAccountManagerResponse` of this app.
-    response: u32,
+    asker: Asker,
 }
 
 struct Neighbor {
@@ -333,8 +332,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         // Like a session of Android whose authenticator went away.
         for asked in std::mem::take(&mut self.neighbors.known[at].accounts) {
             let error = Outcome::Error(1, "disconnected".into());
-            self.account_response(asked.response, &error);
-            self.services.release(self.app, asked.response);
+            self.tell_asker(asked.asker, &error);
         }
         self.lose_screens(at, comes_back);
         if self.leave_neighbor(at) {
@@ -367,7 +365,7 @@ impl<A: App> ActivityAuthority<'_, A> {
 
     /// Ask the authenticator of another app, in the session of that app. The
     /// response is already held.
-    pub(super) fn ask_other_authenticator(&mut self, package: &str, ask: Ask, response: u32) {
+    pub(super) fn ask_other_authenticator(&mut self, package: &str, ask: Ask, asker: Asker) {
         // Android binds an authenticator that the app itself cannot see.
         let uid = (self.start.others.as_mut())
             .and_then(|others| others.uid_of_authenticator(package).transpose())
@@ -379,14 +377,13 @@ impl<A: App> ActivityAuthority<'_, A> {
             Ok(at) => at,
             Err(Refusal::Exception(_, reason)) => {
                 eprintln!("neighbors: {package}: {reason}");
-                self.account_response(response, &Outcome::Error(1, "bind failure".into()));
-                self.services.release(self.app, response);
+                self.tell_asker(asker, &Outcome::Error(1, "bind failure".into()));
                 return;
             }
         };
         self.neighbors.issued_accounts = self.neighbors.issued_accounts.wrapping_add(1);
         let id = self.neighbors.issued_accounts;
-        self.neighbors.known[at].accounts.push(Asked { id, ask, response });
+        self.neighbors.known[at].accounts.push(Asked { id, ask, asker });
         if self.neighbors.known[at].root.is_some() {
             let last = self.neighbors.known[at].accounts.len() - 1;
             self.send_account(at, last);
@@ -451,18 +448,31 @@ impl<A: App> ActivityAuthority<'_, A> {
             return Ok(());
         };
         if outcome.continues(&known[at].accounts[index].ask) {
-            let response = known[at].accounts[index].response;
-            self.account_response(response, &outcome);
+            let asker = known[at].accounts[index].asker;
+            self.tell(asker, &outcome);
             return Ok(());
         }
         let asked = known[at].accounts.swap_remove(index);
         if let Some(facades) = &mut self.facades {
             facades.refresh_accounts();
         }
-        self.account_response(asked.response, &outcome);
-        self.services.release(self.app, asked.response);
+        // Leave first: what it says may ask this same app for a screen.
         self.leave_neighbor(at);
+        self.tell_asker(asked.asker, &outcome);
         Ok(())
+    }
+
+    /// The user made the account, or gave up. The authenticator may never say
+    /// so itself.
+    pub(super) fn forget_adding(&mut self, id: u64) {
+        for at in (0..self.neighbors.known.len()).rev() {
+            let accounts = &mut self.neighbors.known[at].accounts;
+            let before = accounts.len();
+            accounts.retain(|asked| asked.asker != Asker::Adding { id });
+            if accounts.len() != before {
+                self.leave_neighbor(at);
+            }
+        }
     }
 
     /// The process that asked is gone. Its response is not held any more.
@@ -470,7 +480,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         for at in (0..self.neighbors.known.len()).rev() {
             let accounts = &mut self.neighbors.known[at].accounts;
             let before = accounts.len();
-            accounts.retain(|asked| asked.response != handle);
+            accounts.retain(|asked| asked.asker.handle() != Some(handle));
             if accounts.len() != before {
                 self.leave_neighbor(at);
             }

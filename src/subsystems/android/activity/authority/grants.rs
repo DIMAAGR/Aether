@@ -62,7 +62,7 @@ enum About {
     /// Activity that wants the result of the screen.
     Token(u64, Option<i32>),
     /// One of these accounts.
-    Account(Vec<choice::Key>, choice::Hears),
+    Account(Vec<choice::Offer>, choice::Hears),
 }
 
 struct Request {
@@ -159,9 +159,22 @@ impl<A: App> ActivityAuthority<'_, A> {
     }
 
     /// Which account the app gets. Without a window nobody can say.
-    pub(super) fn request_choice(&mut self, choices: Vec<choice::Key>, hears: choice::Hears) {
+    pub(super) fn request_choice(&mut self, mut choices: Vec<choice::Offer>, hears: choice::Hears) {
+        // With nothing to choose from, Android goes on to the new account.
+        if matches!(choices[..], [choice::Offer::Add(_)]) {
+            return self.take_offer(self.token(), choices.pop(), Vec::new(), hears);
+        }
+        self.choose_again(self.token(), choices, hears);
+    }
+
+    pub(super) fn choose_again(
+        &mut self,
+        token: Token,
+        choices: Vec<choice::Offer>,
+        hears: choice::Hears,
+    ) {
         let request = Request {
-            token: self.token(),
+            token,
             prompts: VecDeque::new(),
             since: Instant::now(),
             about: About::Account(choices, hears),
@@ -179,16 +192,33 @@ impl<A: App> ActivityAuthority<'_, A> {
     /// The user answered the list on screen. `u16::MAX` is nobody.
     pub(super) fn choice_answered(&mut self, index: u16) -> io::Result<()> {
         let request = (self.requests.asking.take()).ok_or(io::ErrorKind::InvalidData)?;
-        let About::Account(mut choices, hears) = request.about else {
+        let About::Account(choices, hears) = request.about else {
             return Err(io::ErrorKind::InvalidData.into());
         };
         let index = usize::from(index);
-        let key = (index < choices.len()).then(|| choices.swap_remove(index));
-        self.conclude_choice(request.token, key, hears);
+        let offer = choices.get(index).cloned();
+        self.take_offer(request.token, offer, choices, hears);
         Ok(())
     }
 
-    fn conclude_choice(&mut self, token: Token, key: Option<choice::Key>, hears: choice::Hears) {
+    fn take_offer(
+        &mut self,
+        token: Token,
+        offer: Option<choice::Offer>,
+        back: Vec<choice::Offer>,
+        hears: choice::Hears,
+    ) {
+        let key = match (offer, &hears) {
+            (Some(choice::Offer::Add(ask)), choice::Hears::Activity(request)) => {
+                return self.add_chosen(token, *ask, *request, back);
+            }
+            (Some(choice::Offer::Account(key)), _) => Some(key),
+            _ => None,
+        };
+        self.conclude_choice(token, key, hears);
+    }
+
+    pub(super) fn conclude_choice(&mut self, token: Token, key: Option<choice::Key>, hears: choice::Hears) {
         let key = match hears {
             choice::Hears::Nobody => None,
             _ => self.account_chosen(key),

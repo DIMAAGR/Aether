@@ -12,6 +12,7 @@ use crate::android::{
     package::authenticator::{ACTION, Registered},
 };
 
+mod adding;
 pub(super) mod choice;
 mod consent;
 
@@ -304,13 +305,16 @@ pub(super) enum Asker {
     Own { response: u32, pid: u32 },
     /// The session of another app, with the number it gave to the request.
     Other { uid: u32, session: u32, id: u32 },
+    /// The list of accounts in this window, which the user adds one to.
+    Adding { id: u64 },
 }
 
 impl Asker {
-    fn handle(self) -> u32 {
+    pub(super) fn handle(self) -> Option<u32> {
         match self {
-            Self::Own { response, .. } => response,
-            Self::Other { session, .. } => session,
+            Self::Own { response, .. } => Some(response),
+            Self::Other { session, .. } => Some(session),
+            Self::Adding { .. } => None,
         }
     }
 }
@@ -319,9 +323,9 @@ struct Session {
     id: u64,
     ask: Ask,
     asker: Asker,
-    /// The authenticator already answered with a screen, and the result of
-    /// that screen is still to come.
-    continued: bool,
+    /// The screen that the authenticator already answered with, while its
+    /// result is still to come.
+    screen: Option<(String, String)>,
     /// Only for a search.
     search: Search,
 }
@@ -380,7 +384,9 @@ pub(super) struct Sessions {
     live: Vec<Session>,
     /// Tokens that the user did not allow yet, the oldest first.
     consents: Vec<consent::Consent>,
-    /// Of both, so that no binder is used twice.
+    /// Accounts that the user is making for this app.
+    adding: Vec<adding::Adding>,
+    /// Of all of them, so that no binder is used twice.
     issued: u64,
     /// What the services told of the connections of these sessions.
     news: std::cell::RefCell<Vec<(u64, Option<u32>)>>,
@@ -389,6 +395,30 @@ pub(super) struct Sessions {
 impl Sessions {
     pub(super) fn tell(&self, id: u64, binder: Option<u32>) {
         self.news.borrow_mut().push((id, binder));
+    }
+
+    #[cfg(test)]
+    pub(super) fn offer(&mut self, uid: u32, screen: &Intent) {
+        self.live.push(Session {
+            id: 0,
+            ask: Ask::default(),
+            asker: Asker::Other {
+                uid,
+                session: 71,
+                id: 1,
+            },
+            screen: screen.component.clone(),
+            search: Search::default(),
+        });
+    }
+
+    /// Whether an authenticator here answered this app with that screen.
+    pub(super) fn offered(&self, asker: u32, screen: &Intent) -> bool {
+        screen.component.is_some()
+            && self.live.iter().any(|session| {
+                matches!(session.asker, Asker::Other { uid, .. } if uid == asker)
+                    && session.screen == screen.component
+            })
     }
 
     /// Whether this is the binder of a session that still waits, or of the
@@ -535,7 +565,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         if known.authenticator.package == package {
             self.open_account_session(known, ask, asker, managed, &package);
         } else {
-            self.ask_other_authenticator(&known.authenticator.package, ask, response);
+            self.ask_other_authenticator(&known.authenticator.package, ask, asker);
         }
         Ok(())
     }
@@ -679,6 +709,7 @@ impl<A: App> ActivityAuthority<'_, A> {
             let (uid, pid) = match asker {
                 Asker::Own { pid, .. } => (self.start.uid, pid),
                 Asker::Other { uid, .. } => (uid, 0),
+                Asker::Adding { .. } => (self.start.uid, self.start.pid),
             };
             let options = ask.options.take().unwrap_or_default();
             let mut added = vec![
@@ -724,7 +755,7 @@ impl<A: App> ActivityAuthority<'_, A> {
             id,
             ask,
             asker,
-            continued: false,
+            screen: None,
             search,
         });
         let intent = Intent {
@@ -871,8 +902,12 @@ impl<A: App> ActivityAuthority<'_, A> {
         let (ask, asker) = (session.ask.clone(), session.asker);
         match self.account_outcome(&ask, result) {
             Ok((outcome, true)) => {
-                if let Some(session) = self.accounts.live.iter_mut().find(|s| s.id == id) {
-                    session.continued = true;
+                if let Some(session) = self.accounts.live.iter_mut().find(|s| s.id == id)
+                    && let Outcome::Result(result) = &outcome
+                {
+                    session.screen = adding::screen_in(result)
+                        .and_then(Result::ok)
+                        .and_then(|intent| intent.component);
                 }
                 // The screen brings the result later, through this session.
                 self.tell(asker, &outcome);
@@ -1019,7 +1054,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         if let Some(outcome) = outcome {
             self.tell_asker(session.asker, &outcome);
         } else {
-            self.services.release(self.app, session.asker.handle());
+            self.release_asker(session.asker);
         }
         if let Err(Refusal::Exception(_, reason)) = self.unbind_service(Holder::Account(id)) {
             eprintln!("accounts: unbind: {reason}");
@@ -1027,15 +1062,22 @@ impl<A: App> ActivityAuthority<'_, A> {
     }
 
     /// The outcome, after which who asked is not held any more.
-    fn tell_asker(&mut self, asker: Asker, outcome: &Outcome) {
+    pub(super) fn tell_asker(&mut self, asker: Asker, outcome: &Outcome) {
         self.tell(asker, outcome);
-        self.services.release(self.app, asker.handle());
+        self.release_asker(asker);
     }
 
-    fn tell(&mut self, asker: Asker, outcome: &Outcome) {
+    fn release_asker(&mut self, asker: Asker) {
+        if let Some(handle) = asker.handle() {
+            self.services.release(self.app, handle);
+        }
+    }
+
+    pub(super) fn tell(&mut self, asker: Asker, outcome: &Outcome) {
         match asker {
             Asker::Own { response, .. } => self.account_response(response, outcome),
             Asker::Other { session, id, .. } => self.answer_other_account(session, id, outcome),
+            Asker::Adding { id } => self.adding_told(id, outcome),
         }
     }
 
@@ -1060,7 +1102,7 @@ impl<A: App> ActivityAuthority<'_, A> {
                     return;
                 }
                 let of_type = |name: &String| (account_type.clone(), name.clone());
-                let choices = names.iter().map(of_type).collect();
+                let choices = names.iter().map(of_type).map(choice::Offer::Account).collect();
                 self.request_choice(choices, choice::Hears::Response(response));
                 return;
             }
@@ -1075,7 +1117,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         self.drop_consents(handle);
         self.drop_choices(handle);
         let gone: Vec<u64> = (self.accounts.live.iter())
-            .filter(|session| session.asker.handle() == handle)
+            .filter(|session| session.asker.handle() == Some(handle))
             .map(|session| session.id)
             .collect();
         for id in gone {

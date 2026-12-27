@@ -1,5 +1,28 @@
 # Evidências da AET-201 · contas
 
+## Adicionar conta, `0.23.47+205`
+
+27/12/2026 · Mac M3, macOS 27, **tela bloqueada**, laboratório em Legacy. Referência: AVD `Aether_API35_16K`, Android 15. A sonda ganhou uma tela de login não exportada, que termina de quatro jeitos. [Resposta esperada](../../../tests/differential/account_choice.expected) · [Resposta do Aether](choice-aether-205-locked.txt)
+
+| Prova | Execução | Resultado |
+| --- | --- | --- |
+| Android 15 | `-050757.fF23D8fE` | 91 respostas, 69 delas da preparação |
+| Aether, ninguém escolhe | `-055816.ABuGaNNm` | 9 de 9 iguais |
+| Aether, alguém escolhe | a mesma | **3 de 13 iguais. Rodada incompleta** |
+| Contas | `-060504.mOgvTGcQ` | 105 de 105 |
+| Testes unitários | `-055146.9bhrYFCJ` | 1.365 aprovados, 21 ignorados |
+| Alterações propositais | 15, uma por vez | todas pegas ao final |
+
+**O que ficou provado em dois apps reais.** `told`: o app pede uma conta, a tela de login privada do outro app abre, cria a conta, e o app recebe nome e tipo. `new`: conta criada sem tela.
+
+**O que falta, e por quê.** Quatro respostas dependem da lista, que não abre com a tela bloqueada. As outras seis vêm depois de `told`: com a tela bloqueada, a janela do login não fecha, e a sessão do autenticador não atende o pedido seguinte. É o limite já registrado na [AET-200](../../200-servicos-entre-apps.md).
+
+**A referência mudou o código.** A primeira versão aceitava a resposta do autenticador e a conta criada sem tela. O Android 15 não aceita nenhuma das duas, e o Aether passou a seguir.
+
+**Rodadas da referência que não valem.** `-045821.LYiuVmp8` e `-050306.ydiZ3L25` falharam. O roteiro apertava "voltar" antes de a lista aparecer, e o disco tinha menos de 1 GB livre. O roteiro agora espera a lista.
+
+**Alterações propositais.** Na primeira rodada, duas passaram e uma travou o teste. Os testes foram reforçados e as três são pegas.
+
 ## Escolha de conta, `0.23.46+204`
 
 27/12/2026 · Mac M3, macOS 27, **tela bloqueada**, laboratório em Legacy. Referência: AVD `Aether_API35_16K`, Android 15. [Roteiro](../../../tests/differential/account_choice.py) · [Resposta esperada](../../../tests/differential/account_choice.expected) · [Resposta do Aether](choice-aether-204-locked.txt)

@@ -42,7 +42,7 @@ fn carried(recorder: &Recorder, code: u32) -> Parcel {
 }
 
 /// What the asking session writes, with the session as handle `session`.
-fn request(id: i32, target: &Intent, wants: bool, session: u32) -> Parcel {
+fn request(id: i32, target: &Intent, wants: impl Into<i32>, session: u32) -> Parcel {
     let (mut w, mut objects) = (Writer::default(), Vec::new());
     w.interface(LINK).i32(id);
     w.handle(&mut objects, session);
@@ -267,12 +267,21 @@ fn a_screen_for_nobody_else_is_refused_by_the_app_that_has_it() {
     let private = intent(&package, "org.fossify.commons.activities.AboutActivity");
     let absent = intent(&package, "org.fossify.math.activities.Absent");
     let elsewhere = intent("dev.third", OPEN);
-    for target in [private, absent, elsewhere] {
+    // The authenticator offered another screen, and this one to another app.
+    owner.accounts.offer(OTHER_UID, &exported(&owner));
+    owner.accounts.offer(OTHER_UID + 1, &private);
+    for (target, wants) in [
+        (&private, 1),
+        // Whoever says that it is the system does not decide it.
+        (&private, 2),
+        (&absent, 2),
+        (&elsewhere, 1),
+    ] {
         link(
             &mut owner,
             OTHER_UID,
             SCREEN,
-            &request(5, &target, true, 71),
+            &request(5, target, wants, 71),
         );
         assert_eq!(told(&recorder), [(5, 0, None)], "{target:?}");
         assert_eq!(owner.state, State::Attached);
@@ -334,4 +343,22 @@ fn a_second_screen_waits_for_the_first_and_the_rest_are_limited() {
     // The app that asked ends, and what waited goes with it.
     owner.died(71);
     assert!(owner.neighbors.screens.is_empty());
+}
+
+#[test]
+fn a_private_screen_opens_for_the_app_that_the_authenticator_offered_it_to() {
+    let recorder = Recorder::default();
+    let mut owner = holder(&recorder);
+    let package = owner.start.bind.package_name.clone();
+    let private = intent(&package, "org.fossify.commons.activities.AboutActivity");
+    owner.accounts.offer(OTHER_UID, &private);
+    link(&mut owner, OTHER_UID, SCREEN, &request(5, &private, 2, 71));
+    assert!(told(&recorder).is_empty(), "it is not refused");
+    assert_ne!(owner.state, State::Attached);
+    // Offered to the list of accounts, and not to the app itself.
+    let recorder = Recorder::default();
+    let mut owner = holder(&recorder);
+    owner.accounts.offer(OTHER_UID, &private);
+    link(&mut owner, OTHER_UID, SCREEN, &request(5, &private, 1, 71));
+    assert_eq!(told(&recorder), [(5, 0, None)]);
 }

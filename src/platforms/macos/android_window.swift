@@ -1236,9 +1236,9 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         _ = view?.click.consume()
         let alert = NSAlert()
         alert.messageText = "Escolha uma conta para “\(fields[0])”"
-        alert.informativeText = "O app passa a ver a conta escolhida."
+        alert.informativeText = "O app passa a ver a conta escolhida. Uma conta nova abre a tela de login."
         // A key typed for the app must not answer.
-        alert.addButton(withTitle: "Usar esta conta").keyEquivalent = ""
+        alert.addButton(withTitle: "Continuar").keyEquivalent = ""
         alert.addButton(withTitle: "Cancelar").keyEquivalent = ""
         let menu = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 300, height: 26))
         // Two labels may be equal, and `addItem` would keep only one.
@@ -1257,11 +1257,15 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         }
         print("account picker shown choices=\(menu.numberOfItems)")
         #if AETHER_APP_SCRIPT || AETHER_COUNTER_CLICKS || AETHER_DRAWABLE_EVIDENCE
-        // The audit only chooses the place that its caller names.
+        // The audit only chooses an account that its caller names.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
             guard window.attachedSheet === alert.window else { return }
-            let place = ProcessInfo.processInfo.environment["AETHER_AUDIT_ACCOUNT"].flatMap { Int($0) }
-            if let place, place >= 0, place < menu.numberOfItems { menu.selectItem(at: place) }
+            // The first of the names that is there.
+            let names = ProcessInfo.processInfo.environment["AETHER_AUDIT_ACCOUNT"]?.split(separator: ",") ?? []
+            let place = names.lazy.compactMap { name in
+                menu.itemTitles.firstIndex { $0.hasPrefix("\(name) (") }
+            }.first
+            if let place { menu.selectItem(at: place) }
             window.endSheet(alert.window, returnCode: place == nil ? .cancel : .alertFirstButtonReturn)
         }
         #endif

@@ -406,6 +406,44 @@ impl PrivateExtras {
         Ok(entries)
     }
 
+    /// The Bundle under `key`. One with objects is an error, because they are
+    /// not followed there.
+    pub(crate) fn inner(&self, key: &str) -> io::Result<Option<Self>> {
+        for entry in self.spans(true)? {
+            if entry.key != key {
+                continue;
+            }
+            let span = entry.span.start as u64..entry.span.end as u64;
+            let mut places = (self.local_binders.iter().map(|(at, _)| at))
+                .chain(self.handles.iter().map(|(at, _)| at));
+            if places.any(|at| span.contains(at)) {
+                return Err(ErrorKind::Unsupported.into());
+            }
+            let mut value = Reader::new(&self.body[entry.span]);
+            value.string()?;
+            return match value.i32()? {
+                VAL_BUNDLE => Self::read(&mut value),
+                VAL_NULL => Ok(None),
+                _ => Err(invalid()),
+            };
+        }
+        Ok(None)
+    }
+
+    /// Where the objects of `value` are in it, one of the parcelables here.
+    pub(crate) fn objects_in(&self, value: &[u8]) -> Vec<u64> {
+        let offset = (value.as_ptr() as usize).checked_sub(self.body.as_ptr() as usize);
+        let Some(start) = offset.filter(|start| start + value.len() <= self.body.len()) else {
+            return Vec::new();
+        };
+        let span = start as u64..(start + value.len()) as u64;
+        (self.local_binders.iter().map(|(at, _)| *at))
+            .chain(self.handles.iter().map(|(at, _)| *at))
+            .filter(|at| span.contains(at))
+            .map(|at| at - span.start)
+            .collect()
+    }
+
     /// The same Bundle without the keys `removed`, and with those of `added`
     /// in place of what they had. The rest stays byte for byte, and nobody
     /// keeps its references yet.

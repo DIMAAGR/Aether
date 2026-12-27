@@ -1295,6 +1295,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         }
         finish(request)?;
         self.screen_finished(token, code, data.as_deref());
+        self.adding_finished(token, code, data.as_deref());
         let top = self.handoff.node();
         let below = self.below();
         let root = below.first().copied().unwrap_or(top);
