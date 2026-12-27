@@ -1,17 +1,17 @@
 use super::*;
 
-const LONG: Duration = Duration::from_secs(5);
+pub(super) const LONG: Duration = Duration::from_secs(5);
 const RED: [f32; 4] = [1., 0., 0., 1.];
 const GREEN: [f32; 4] = [0., 1., 0., 1.];
 
-fn gpu() -> Gpu {
+pub(super) fn gpu() -> Gpu {
     Gpu::open(64 << 20).unwrap()
 }
-fn whole([w, h]: [usize; 2]) -> [f32; 4] {
+pub(super) fn whole([w, h]: [usize; 2]) -> [f32; 4] {
     [0., 0., w as f32, h as f32]
 }
 /// Blue, green, red and alpha of each pixel, from the top.
-fn pixels(texture: &Texture) -> Vec<[u8; 4]> {
+pub(super) fn pixels(texture: &Texture) -> Vec<[u8; 4]> {
     let [w, h] = texture.size();
     let mut out = vec![[0; 4]; w * h];
     let all = MTLRegion {

@@ -4,10 +4,11 @@
 Usage: window_shell.py AETHER [CASE...]
 
 Each case starts `AETHER __window` with the channel of a session, does one
-thing to it and compares what the window sent, printed and returned. Only the
-cases `frame` and `close` show a window, for less than a second.
+thing to it and compares what the window sent, printed and returned. `locked`
+needs a locked Mac and the cases after it an unlocked one. Those show a window
+at the corner, without the keyboard, if AETHER was built with `counter-audit`.
 """
-import _posixshmem, fcntl, os, select, socket, struct, subprocess, sys, time
+import _posixshmem, os, re, select, socket, struct, subprocess, sys, time
 
 WIDTH, HEIGHT = 1080, 1728
 FRAME = 1 << 61
@@ -39,7 +40,7 @@ class Window:
         self.process = subprocess.Popen(
             [aether, "__window", *words],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            env={"AETHER_DOCK_CONTROL": "1", **variables}, pass_fds=[fd] if inherit else [])
+            env={"AETHER_DOCK_CONTROL": "1", "AETHER_SCRIPT_ASIDE": "1", **variables}, pass_fds=[fd] if inherit else [])
         other.close()
 
     def ready(self):
@@ -111,8 +112,58 @@ def arguments(aether):
     expect(Window(aether, AETHER_DESKTOP_WINDOW="1x2x3").end(), 2, "refused arguments")
 
 
-def frame_case(aether):
-    """Nothing is drawn, so no receipt leaves, however long it takes."""
+def is_locked():
+    text = subprocess.run(["ioreg", "-n", "Root", "-d1", "-a"], capture_output=True, text=True).stdout
+    return re.search(r"CGSSessionScreenIsLocked</key>\s*<true/>", text) is not None
+
+
+def receipts(aether):
+    """Each image has one receipt, after the one before it, and none is early."""
+    if is_locked():
+        return "the Mac is locked"
+    window = Window(aether)
+    window.ready()
+    times = []
+    for number in range(1, 61):
+        start = time.monotonic()
+        window.packet(frame(number))
+        told = window.message(3)
+        assert told == number, (number, told)
+        times.append((time.monotonic() - start) * 1e3)
+    window.leave()
+    told = window.message(3)
+    assert told == 1 << 63 | 9 << 32, told
+    window.core.close()
+    got = window.end()
+    expect(got, 0, "window=", "revoked")
+    shown = [float(line.split("time=")[1]) for line in got[1].splitlines() if line.startswith("presented=")]
+    assert len(shown) == 60 and shown == sorted(set(shown)), got
+    times.sort()
+    print(f"image to receipt ms: median {times[30]:.1f} p95 {times[56]:.1f} max {times[59]:.1f}")
+
+
+def order(aether):
+    """A number that goes back, or an image before the receipt, ends it."""
+    if is_locked():
+        return "the Mac is locked"
+    for numbers in ([5, 5], [5, 4]):
+        window = Window(aether)
+        window.ready()
+        window.packet(frame(numbers[0]))
+        assert window.message(3) == numbers[0]
+        window.packet(frame(numbers[1]))
+        expect(window.end(), 1, "presentation failed")
+    window = Window(aether)
+    window.ready()
+    window.packet(frame(1))
+    window.packet(frame(2))
+    expect(window.end(), 1, "presentation failed")
+
+
+def locked(aether):
+    """Nobody sees the image, so no receipt leaves, however long it takes."""
+    if not is_locked():
+        return "the Mac is not locked"
     window = Window(aether)
     window.ready()
     window.packet(frame(1))
@@ -140,14 +191,15 @@ def close(aether):
     expect(window.end(), 1, "presentation failed")
 
 
-CASES = {"eof": eof, "packets": packets, "arguments": arguments, "frame": frame_case, "close": close}
+CASES = {"eof": eof, "packets": packets, "arguments": arguments, "close": close,
+         "locked": locked, "receipts": receipts, "order": order}
 
 if __name__ == "__main__":
     failed = 0
     for name in sys.argv[2:] or CASES:
         try:
-            CASES[name](sys.argv[1])
-            print(f"PASS {name}", flush=True)
+            skipped = CASES[name](sys.argv[1])
+            print(f"SKIP {name}: {skipped}" if skipped else f"PASS {name}", flush=True)
         except (AssertionError, subprocess.TimeoutExpired, OSError) as error:
             failed += 1
             print(f"FAIL {name} {error!r}", flush=True)

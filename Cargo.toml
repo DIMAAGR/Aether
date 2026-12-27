@@ -22,8 +22,12 @@ sha2 = "0.11.0"
 objc2 = { version = "0.6.3", optional = true, default-features = false, features = ["std"] }
 objc2-foundation = { version = "0.3.2", optional = true, default-features = false, features = ["std", "NSError", "NSString"] }
 objc2-app-kit = { version = "0.3.2", optional = true, default-features = false, features = [
-    "std", "NSApplication", "NSGraphics", "NSResponder", "NSRunningApplication", "NSScreen", "NSWindow",
+    "std", "NSApplication", "NSGraphics", "NSResponder", "NSRunningApplication", "NSScreen", "NSView", "NSWindow", "objc2-core-foundation", "objc2-quartz-core",
 ] }
+objc2-quartz-core = { version = "0.3.2", optional = true, default-features = false, features = [
+    "std", "objc2-core-foundation", "objc2-metal", "CALayer", "CAMetalLayer", "CADisplayLink", "CATransaction",
+] }
+block2 = { version = "0.6.2", optional = true, default-features = false, features = ["std"] }
 dispatch2 = { version = "0.3.1", optional = true, default-features = false, features = ["std"] }
 objc2-io-surface = { version = "0.3.2", optional = true, default-features = false, features = ["std", "IOSurfaceRef", "libc", "objc2", "objc2-core-foundation"] }
 objc2-metal = { version = "0.3.2", optional = true, default-features = false, features = [
@@ -71,8 +75,8 @@ alloc-profile = []
 zephyr-core = ["keystore", "dep:objc2", "dep:objc2-foundation", "dep:objc2-io-surface", "dep:objc2-metal"]
 # AET-211: the window in Rust. `AETHER_PRESENTER=rust` chooses it for a session.
 rust-window = [
-    "zephyr-core", "dep:objc2-app-kit", "dep:dispatch2",
-    "objc2-foundation/NSNotification", "objc2-foundation/NSObject", "objc2-foundation/NSProcessInfo", "objc2-foundation/NSGeometry",
+    "zephyr-core", "dep:objc2-app-kit", "dep:objc2-quartz-core", "dep:block2", "dep:dispatch2", "objc2-metal/block2", "objc2-metal/MTLDrawable", "objc2-metal/objc2-core-foundation",
+    "objc2-foundation/NSNotification", "objc2-foundation/NSObject", "objc2-foundation/NSProcessInfo", "objc2-foundation/NSGeometry", "objc2-foundation/NSRunLoop",
     "objc2-foundation/objc2-core-foundation",
 ]
 

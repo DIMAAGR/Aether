@@ -1,6 +1,6 @@
 # AET-211 — Zephyr Z03: apresentador nativo macOS em Rust (A/B com Swift)
 
-**Estado:** Em andamento. Lógica pura concluída em 27/12/2026. F2, processo e chave, no laboratório. Próxima: F3, quadros e recibos, sem janela e sem uso no produto (etapa 3 da [ordem aprovada](../docs/decisions/decisoes.md#adr-113--zephyr-subsistema-gráfico-dinâmico-em-migração-incremental) em 26/12/2026) · **Depende de:** [AET-209](209-zephyr-fundacao-core.md), [AET-210](210-zephyr-qgk-ciclo-vida.md), [AET-212](212-zephyr-memoria-zero-copy.md), [AET-213](213-zephyr-compositor.md), [AET-221](221-zephyr-nucleo-metal.md).
+**Estado:** Em andamento. Lógica pura concluída em 27/12/2026. F2, processo e chave, no laboratório. F3 com imagem em memória e recibo real. Próxima: F3 com imagem na GPU, sem janela e sem uso no produto (etapa 3 da [ordem aprovada](../docs/decisions/decisoes.md#adr-113--zephyr-subsistema-gráfico-dinâmico-em-migração-incremental) em 26/12/2026) · **Depende de:** [AET-209](209-zephyr-fundacao-core.md), [AET-210](210-zephyr-qgk-ciclo-vida.md), [AET-212](212-zephyr-memoria-zero-copy.md), [AET-213](213-zephyr-compositor.md), [AET-221](221-zephyr-nucleo-metal.md).
 **Trilha:** Zephyr (`Z03`) · **Decisão:** [ADR 113](../docs/decisions/decisoes.md#adr-113--zephyr-subsistema-gráfico-dinâmico-em-migração-incremental).
 
 ## Objetivo
@@ -92,6 +92,26 @@ Para refazer os vetores: compilar `android_window.swift` com `window_checks.swif
 - **Decisão:** a forma A fica no laboratório. A memória e o tempo não separam as duas. Para o produto, a B segue recomendada pelo menor privilégio e entra com o empacotamento.
 - **Não verificado:** a janela à vista, com o Mac desbloqueado, e uma sessão real com `AETHER_PRESENTER=rust`, que ainda termina com erro porque nada é desenhado.
 - Evidências: `-105731.2OBtRsNS`, `-110425.arrKr0ea`, `-110956.ebHsOMZJ`, `-111057.2x5Bqt4D`.
+
+## Fatia F3 · quadros e recibos · plano de 27/12/2026
+
+- **Parte 1, imagem em memória.** O núcleo Metal lê a imagem do Core sem copiar, como textura linear sobre o mesmo mapeamento só de leitura. Ele desenha no drawable e avisa duas coisas separadas: a GPU terminou, e a tela mostrou. O `state.rs` já exige as duas para o recibo.
+- **Parte 2, imagem na GPU (Zephyr).** As mesmas regras com `IOSurface` e camadas, que chegam pela porta privada.
+- **Um só caminho:** render, que já é o do núcleo. Nada de computação na janela Rust, para não pagar os dois (AET-213).
+- **Thread:** começa na principal, como a Swift. Tirar `nextDrawable` dela é outra prova.
+- **Painéis e diálogos** ficam para a F4. Até lá, um deles encerra a sessão com a razão escrita.
+- **Provas sem tela:** a imagem em memória desenhada numa textura e comparada pixel a pixel, inclusive com largura que não é múltipla de 4. Textura só de leitura recusada como alvo.
+- **Provas com tela:** o recibo sai depois das duas confirmações, com Metal 4. Sem isso, nada da F3 vale como suporte.
+- **Volta:** `AETHER_PRESENTER=swift`, que é o padrão.
+
+### Resultado da parte 1 (27/12/2026, Mac desbloqueado)
+
+- **O recibo com Metal 4 funciona.** 60 imagens de 1080 × 1728 tiveram 60 recibos, em ordem, com horários sempre crescentes e maiores que zero. O fechamento terminou com `revoked` e código 0. Da imagem ao recibo: mediana de 33,1 ms, p95 de 36,5 ms e máximo de 124,2 ms, em uma rodada. Não há par com a janela Swift ainda.
+- **Sem cópia:** a imagem do outro processo é lida no próprio mapeamento. Os pixels batem um a um em três tamanhos, dois deles com largura que não é múltipla de 4. A mesma textura mostra o que o outro processo escreve depois.
+- **Negativos:** número repetido, número que volta, imagem antes do recibo anterior, textura só de leitura como alvo e cinco tamanhos impossíveis.
+- **Janela de teste de lado:** com `counter-audit`, ela abre no canto e não pega o teclado.
+- **Não verificado:** um app de verdade nesta janela, os casos com o Mac bloqueado depois desta mudança, diálogos, toque, teclado e imagem na GPU.
+- Evidências: `-111811.pP7fEZY0`, `-112227.xaWLEnR4`.
 
 ## Checklist de implementação
 

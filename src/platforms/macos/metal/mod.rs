@@ -13,6 +13,9 @@ use objc2_io_surface::IOSurfaceRef;
 use objc2_metal::*;
 use std::{cell::Cell, io, ptr::NonNull, rc::Rc, time::Duration};
 
+#[cfg(feature = "rust-window")]
+mod screen;
+
 type Object<T> = Retained<ProtocolObject<T>>;
 
 /// The frames that may be drawn at once.
@@ -55,6 +58,8 @@ struct Resource {
     bytes: u64,
     size: [usize; 2],
     bottom_up: bool,
+    /// Its memory belongs to somebody else, and only they write to it.
+    read_only: bool,
 }
 
 impl Drop for Resource {
@@ -306,7 +311,7 @@ impl Gpu {
     /// # Errors
     /// `InvalidInput` for a size out of the limits, `StorageFull` over budget.
     pub fn texture(&self, size: [usize; 2]) -> io::Result<Texture> {
-        self.make(size, false, |descriptor| {
+        self.make(size, false, false, |descriptor| {
             self.device.newTextureWithDescriptor(descriptor)
         })
     }
@@ -326,6 +331,7 @@ impl Gpu {
         self.make(
             [surface.width(), surface.height()],
             bottom_up,
+            false,
             |descriptor| {
                 (self.device).newTextureWithDescriptor_iosurface_plane(descriptor, surface, 0)
             },
@@ -336,6 +342,7 @@ impl Gpu {
         &self,
         size: [usize; 2],
         bottom_up: bool,
+        read_only: bool,
         create: impl FnOnce(&MTLTextureDescriptor) -> Option<Object<dyn MTLTexture>>,
     ) -> io::Result<Texture> {
         let [w, h] = size;
@@ -373,6 +380,7 @@ impl Gpu {
                 bytes,
                 size,
                 bottom_up,
+                read_only,
             })))
         })
     }
@@ -419,7 +427,33 @@ impl Gpu {
     /// target, numbers that are not finite or too many rectangles. Then nothing
     /// was drawn.
     pub fn draw(&mut self, target: &Texture, load: Load, rects: &[Rect<'_>]) -> io::Result<Ticket> {
-        if rects.len() > RECORDS || !self.owns(target) {
+        if !self.owns(target) || target.0.read_only {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let place = Target {
+            texture: &target.0.texture,
+            size: target.size(),
+            bottom_up: target.0.bottom_up,
+            own: Some(target),
+        };
+        self.submit(place, load, rects, |queue, commands| {
+            // SAFETY: one ended command buffer, which its slot keeps.
+            unsafe { queue.commit_count(commands, 1) };
+        })
+    }
+
+    /// `commit` gives the only command buffer of the frame to the queue.
+    fn submit(
+        &mut self,
+        target: Target<'_>,
+        load: Load,
+        rects: &[Rect<'_>],
+        commit: impl FnOnce(
+            &ProtocolObject<dyn MTL4CommandQueue>,
+            NonNull<NonNull<ProtocolObject<dyn MTL4CommandBuffer>>>,
+        ),
+    ) -> io::Result<Ticket> {
+        if rects.len() > RECORDS {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         let done = self.done.signaledValue();
@@ -429,11 +463,12 @@ impl Gpu {
         let mut pictures = [None; RECORDS];
         for rect in rects {
             if let Source::Texture { texture, .. } = rect.source
-                && (!self.owns(texture) || Rc::ptr_eq(&texture.0, &target.0))
+                && (!self.owns(texture)
+                    || (target.own).is_some_and(|own| Rc::ptr_eq(&texture.0, &own.0)))
             {
                 return Err(io::ErrorKind::InvalidInput.into());
             }
-            let Some(record) = record(rect, target)? else {
+            let Some(record) = record(rect, &target)? else {
                 continue;
             };
             // SAFETY: the buffer has room for `RECORDS` of these, `count` is
@@ -451,7 +486,7 @@ impl Gpu {
         }
         let slot = &mut self.slots[slot];
         slot.held.clear();
-        slot.held.push(target.clone());
+        slot.held.extend(target.own.cloned());
         slot.held
             .extend(rects.iter().filter_map(|rect| match rect.source {
                 Source::Texture { texture, .. } => Some(texture.clone()),
@@ -463,7 +498,7 @@ impl Gpu {
                 .beginCommandBufferWithAllocator(&slot.allocator);
             // SAFETY: a pass has eight colour attachments.
             let color = unsafe { slot.pass.colorAttachments().objectAtIndexedSubscript(0) };
-            color.setTexture(Some(&target.0.texture));
+            color.setTexture(Some(target.texture));
             color.setStoreAction(MTLStoreAction::Store);
             color.setLoadAction(match load {
                 Load::Clear([red, green, blue, alpha]) => {
@@ -522,11 +557,7 @@ impl Gpu {
             self.submitted += 1;
             slot.ticket = self.submitted;
             let mut commands = [NonNull::from(&*slot.commands)];
-            // SAFETY: one ended command buffer, which the slot keeps.
-            unsafe {
-                self.queue
-                    .commit_count(NonNull::from(&mut commands[0]), commands.len());
-            }
+            commit(&self.queue, NonNull::from(&mut commands[0]));
             self.queue
                 .signalEvent_value(ProtocolObject::from_ref(&*self.done), self.submitted);
             Ok(Ticket(self.submitted))
@@ -554,9 +585,18 @@ impl Drop for Gpu {
     }
 }
 
+/// Where a frame is drawn.
+struct Target<'a> {
+    texture: &'a ProtocolObject<dyn MTLTexture>,
+    size: [usize; 2],
+    bottom_up: bool,
+    /// Kept until the frame ends. A drawable keeps itself.
+    own: Option<&'a Texture>,
+}
+
 /// The part of `rect` that is seen, or nothing.
-fn record(rect: &Rect<'_>, target: &Texture) -> io::Result<Option<Record>> {
-    let [width, height] = target.size();
+fn record(rect: &Rect<'_>, target: &Target<'_>) -> io::Result<Option<Record>> {
+    let [width, height] = target.size;
     let invalid = || io::Error::from(io::ErrorKind::InvalidInput);
     let finite = |values: &[f32]| values.iter().all(|value| value.is_finite());
     let ([l, t, r, b], [cl, ct, cr, cb]) = (rect.frame, rect.clip);
@@ -626,7 +666,7 @@ fn record(rect: &Rect<'_>, target: &Texture) -> io::Result<Option<Record>> {
             out.opaque = f32::from(u8::from(opaque));
         }
     }
-    if target.0.bottom_up {
+    if target.bottom_up {
         let ([_, top, _, height], [_, v, _, rows]) = (&mut out.area, &mut out.from);
         *top = 1. - *top - *height;
         (*v, *rows) = (*v + *rows, -*rows);

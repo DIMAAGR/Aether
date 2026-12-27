@@ -2,17 +2,22 @@
 //! main queue, and one place there takes them in order. No callback of AppKit
 //! finds the state in use, even when a call of ours led to it.
 //!
-//! It draws nothing yet (AET-211, F2). An image is answered as one that found
-//! no drawable, so no receipt ever leaves.
+//! It draws the images that come in memory (AET-211, F3). One in GPU memory, a
+//! dialog or a popup ends the session, and the reason is written.
 use super::{
     actions::{Dock, dock},
+    geometry::{self, Size, desktop_rect, parse_desktop},
     packet::{self, Packet},
-    state::{Action, Content, Event, Modal, Now, Panel, State},
+    state::{Action, Event, Now, State},
 };
-use crate::platforms::macos::{process, unix_rights, user_display};
+use crate::platforms::macos::{
+    metal::{Gpu, Load, Rect, Source, Texture},
+    process, unix_rights, user_display,
+};
 use dispatch2::{DispatchQueue, DispatchTime};
 use objc2::{
-    MainThreadMarker, MainThreadOnly, define_class, msg_send, rc::Retained, runtime::ProtocolObject,
+    MainThreadMarker, MainThreadOnly, define_class, msg_send, rc::Retained,
+    runtime::ProtocolObject, sel,
 };
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate,
@@ -20,11 +25,17 @@ use objc2_app_kit::{
     NSWindowDelegate, NSWindowOcclusionState, NSWindowStyleMask,
 };
 use objc2_foundation::{
-    NSNotification, NSObject, NSObjectProtocol, NSPoint, NSProcessInfo, NSRect, NSSize, NSString,
+    NSNotification, NSObject, NSObjectProtocol, NSPoint, NSProcessInfo, NSRect, NSRunLoop,
+    NSRunLoopCommonModes, NSSize, NSString,
+};
+use objc2_quartz_core::{
+    CADisplayLink, CAMetalLayer, CATransaction, kCAGravityResizeAspect, kCAGravityTopLeft,
 };
 use std::{
     cell::RefCell,
+    collections::{BTreeMap, VecDeque},
     ffi::OsString,
+    fs::File,
     io::{self, Read, Write},
     os::{
         fd::{AsFd, FromRawFd},
@@ -34,13 +45,17 @@ use std::{
     time::Duration,
 };
 
+/// What the images may take: four of the largest size.
+const MEMORY: u64 = 4 * 4096 * 4096 * 4;
+
 /// What the Core wrote in the arguments and the environment.
 #[derive(Debug, PartialEq)]
 struct Orders {
     frames: i32,
     producer: u32,
     title: String,
-    desktop: Option<[i32; 2]>,
+    /// The largest content in pixels of the app, and those of each point.
+    desktop: Option<([i64; 2], i64)>,
     name: Option<String>,
     dock: bool,
 }
@@ -58,7 +73,7 @@ impl Orders {
         let text = |name| variable(name).map(OsString::into_string);
         let desktop = match text("AETHER_DESKTOP_WINDOW") {
             None => None,
-            Some(value) => Some(desktop(&value.ok()?)?),
+            Some(value) => Some(parse_desktop(&value.ok()?)?),
         };
         Some(Self {
             frames: frames.parse().ok().filter(|fd| *fd > 2)?,
@@ -71,27 +86,35 @@ impl Orders {
     }
 }
 
-/// The largest content, in pixels of the app, with its scale after it.
-fn desktop(value: &str) -> Option<[i32; 2]> {
-    let fields: Option<Vec<i32>> = value.split('x').map(|side| side.parse().ok()).collect();
-    let [width, height, scale] = <[i32; 3]>::try_from(fields?).ok()?;
-    let fits = |side: i32| (240..=4096).contains(&side) && side % scale == 0;
-    ((1..=2).contains(&scale) && fits(width) && fits(height)).then_some([width, height])
-}
-
 struct Shell {
     state: State,
     /// The writing end. Its reader has another.
     frames: UnixStream,
     window: Retained<NSWindow>,
     /// AppKit keeps it weakly.
-    _delegate: Retained<Delegate>,
+    delegate: Retained<Delegate>,
+    desktop: Option<([i64; 2], i64)>,
+    gpu: Gpu,
+    layer: Retained<CAMetalLayer>,
+    /// The images that came, by their numbers.
+    images: BTreeMap<i64, Texture>,
+    /// The one on the screen.
+    shown: Option<Texture>,
+    /// Runs while the state wants the refreshes.
+    link: Option<Retained<CADisplayLink>>,
     /// The time of the only tick that still counts.
     tick: Option<f64>,
 }
 
 thread_local! {
     static SHELL: RefCell<Option<Shell>> = const { RefCell::new(None) };
+}
+
+/// A test may leave the keyboard with the person who works on this Mac. The
+/// product never does.
+fn aside() -> bool {
+    cfg!(feature = "counter-audit")
+        && std::env::var_os("AETHER_SCRIPT_ASIDE").is_some_and(|value| value == "1")
 }
 
 fn uptime() -> f64 {
@@ -105,11 +128,11 @@ fn post(event: Event) {
 }
 
 fn turn(event: Event) {
-    SHELL.with_borrow_mut(|shell| {
-        if let Some(shell) = shell {
-            shell.turn(event);
-        }
-    });
+    with(|shell| shell.turn(event));
+}
+
+fn with(work: impl FnOnce(&mut Shell)) {
+    SHELL.with_borrow_mut(|shell| shell.as_mut().map(work));
 }
 
 impl Shell {
@@ -130,20 +153,44 @@ impl Shell {
         }
     }
 
+    /// An action may lead to another event at once, which goes before those
+    /// that wait in the queue.
     fn turn(&mut self, event: Event) {
-        let now = self.now();
-        for action in self.state.step(event, now) {
-            self.act(action);
+        let mut events = VecDeque::from([event]);
+        let mut now = self.now();
+        while let Some(event) = events.pop_front() {
+            for action in self.state.step(event, now) {
+                events.extend(self.act(action));
+            }
+            now = self.now();
         }
         let next = self.state.deadline();
-        if next.is_some() && next != self.tick {
-            self.wake_at(next.unwrap_or_default(), now.at);
+        if let Some(next) = next.filter(|_| next != self.tick) {
+            self.wake_at(next, now.at);
         }
         self.tick = next;
-        if self.state.refreshes() {
-            // Until there is a display link, which comes with the drawing.
-            self.wake(now.refresh, || post(Event::Refresh));
+        self.follow(self.state.refreshes());
+    }
+
+    /// Hears of the refreshes of the display, or not.
+    fn follow(&mut self, wanted: bool) {
+        if wanted == self.link.is_some() {
+            return;
         }
+        if let Some(link) = self.link.take() {
+            link.invalidate();
+            return;
+        }
+        let Some(view) = self.window.contentView() else {
+            self.end(false);
+        };
+        // SAFETY: the delegate has this method, with the link as its argument,
+        // and the link is added on the main thread.
+        self.link = Some(unsafe {
+            let link = view.displayLinkWithTarget_selector(&self.delegate, sel!(refresh:));
+            link.addToRunLoop_forMode(&NSRunLoop::mainRunLoop(), NSRunLoopCommonModes);
+            link
+        });
     }
 
     fn wake_at(&self, at: f64, now: f64) {
@@ -165,27 +212,146 @@ impl Shell {
         }
     }
 
-    fn act(&self, action: Action) {
+    fn act(&mut self, action: Action) -> Option<Event> {
         match action {
             Action::Open => self.open(),
-            Action::Size(_) | Action::DrawAgain | Action::StopInput => {}
-            Action::Draw(number) => post(Event::Drawn {
-                number,
-                done: false,
-            }),
+            Action::Size(size) => self.place(size),
+            Action::Draw(number) => return self.draw(number),
+            Action::DrawAgain => return self.draw_again(),
+            // Nothing is pressed yet.
+            Action::StopInput => {}
             Action::Send(message) => {
                 if (&self.frames).write_all(&message.to_le_bytes()).is_err() {
-                    post(Event::Broken);
+                    return Some(Event::Broken);
                 }
             }
-            Action::Shown { number, at } => println!("presented={number} time={at}"),
+            Action::Shown { number, at } => {
+                let after = self.images.split_off(&(number + 1));
+                let shown = std::mem::replace(&mut self.images, after).pop_last();
+                self.shown = shown.map(|(_, image)| image).or(self.shown.take());
+                println!("presented={number} time={at}");
+            }
             Action::End { well } => self.end(well),
+        }
+        None
+    }
+
+    fn draw(&mut self, number: i64) -> Option<Event> {
+        let image = self.images.get(&number)?.clone();
+        let done = self.present(
+            &image,
+            move |success| post(Event::Gpu { number, success }),
+            move |at| post(Event::Display { number, at }),
+        );
+        Some(match done {
+            Ok(done) => Event::Drawn { number, done },
+            Err(_) => Event::Broken,
+        })
+    }
+
+    fn draw_again(&mut self) -> Option<Event> {
+        let image = self.shown.clone()?;
+        match self.present(&image, |_| {}, |at| post(Event::Again { at })) {
+            Ok(true) => None,
+            Ok(false) => Some(Event::Again { at: 0.0 }),
+            Err(_) => Some(Event::Broken),
         }
     }
 
+    /// Whether the image went to the GPU.
+    fn present(
+        &mut self,
+        image: &Texture,
+        ended: impl Fn(bool) + Send + 'static,
+        shown: impl Fn(f64) + Send + 'static,
+    ) -> io::Result<bool> {
+        let [width, height] = image.size().map(|side| side as f32);
+        let whole = [0.0, 0.0, width, height];
+        let rect = Rect {
+            frame: whole,
+            clip: whole,
+            alpha: 1.0,
+            source: Source::Texture {
+                texture: image,
+                crop: whole,
+                opaque: true,
+            },
+        };
+        self.gpu.collect();
+        let gone = (self.gpu).present(&self.layer, Load::Discard, &[rect], ended, shown);
+        match gone {
+            Ok(_) => Ok(true),
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => Ok(false),
+            Err(error) => {
+                eprintln!("frame refused: {error}");
+                Err(error)
+            }
+        }
+    }
+
+    /// Where the image goes in the window, from this size on.
+    fn place(&self, [width, height]: [i32; 2]) {
+        let pixels = NSSize::new(width.into(), height.into());
+        self.layer.setDrawableSize(pixels);
+        let Some(bounds) = self.window.contentView().map(|view| view.bounds()) else {
+            return;
+        };
+        CATransaction::begin();
+        CATransaction::setDisableActions(true);
+        if let Some((_, scale)) = self.desktop {
+            let bounds = geometry::Rect {
+                x: bounds.origin.x,
+                y: bounds.origin.y,
+                size: Size {
+                    width: bounds.size.width,
+                    height: bounds.size.height,
+                },
+            };
+            let pixels = Size {
+                width: width.into(),
+                height: height.into(),
+            };
+            let place = desktop_rect(bounds, pixels, scale as f64);
+            self.layer.setContentsScale(scale as f64);
+            self.layer.setFrame(NSRect::new(
+                NSPoint::new(place.x, place.y),
+                NSSize::new(place.size.width, place.size.height),
+            ));
+        } else {
+            self.layer.setFrame(bounds);
+        }
+        CATransaction::commit();
+    }
+
+    fn arrive(&mut self, number: i64, size: [i32; 2], image: &File) {
+        let event = match self
+            .gpu
+            .view(image, size.map(|side| side.unsigned_abs() as usize))
+        {
+            Ok(texture) => {
+                self.images.insert(number, texture);
+                Event::Image {
+                    number,
+                    size,
+                    shared: false,
+                }
+            }
+            Err(error) => {
+                eprintln!("image refused: {error}");
+                Event::Broken
+            }
+        };
+        self.turn(event);
+    }
+
     fn open(&self) {
-        self.window.makeKeyAndOrderFront(None);
+        if !aside() {
+            self.window.makeKeyAndOrderFront(None);
+        }
         self.window.orderFrontRegardless();
+        if !aside() {
+            NSApplication::sharedApplication(self.window.mtm()).activate();
+        }
         println!("window={}", self.window.windowNumber());
     }
 
@@ -251,6 +417,13 @@ define_class!(
             post(Event::Sight);
         }
     }
+
+    impl Delegate {
+        #[unsafe(method(refresh:))]
+        fn refresh(&self, _: &CADisplayLink) {
+            post(Event::Refresh);
+        }
+    }
 );
 
 impl Delegate {
@@ -263,39 +436,28 @@ impl Delegate {
 
 /// Reads the packets until the Core closes the channel or breaks a rule.
 fn read_frames(channel: &UnixStream, producer: u32) {
-    loop {
-        let event = match packet::read(channel, producer) {
+    let end = loop {
+        match packet::read(channel, producer) {
             Ok(Some(Packet::Frame {
                 number,
                 size,
-                source,
-            })) => Event::Image {
-                number: number.into(),
-                size,
-                shared: !matches!(source, packet::Source::Memory(_)),
-            },
-            Ok(Some(Packet::Panel(panel))) => Event::Panel(Panel {
-                number: panel.number,
-                modal: panel.modal.as_ref().map(|modal| Modal {
-                    base_frame: modal.base_frame.into(),
-                    base: modal.base.is_some(),
-                }),
-                content: match (&panel.image, panel.size) {
-                    (Some(_), _) => Content::Image,
-                    (None, [0, 0]) => Content::Gone,
-                    (None, _) => Content::Pose,
-                },
-            }),
+                source: packet::Source::Memory(image),
+            })) => DispatchQueue::main()
+                .exec_async(move || with(|shell| shell.arrive(number.into(), size, &image))),
             // Both only say what the drawing should get ready.
-            Ok(Some(Packet::Video(_) | Packet::Prepare)) => continue,
-            Ok(None) => return post(Event::Ended),
+            Ok(Some(Packet::Video(_) | Packet::Prepare)) => {}
+            Ok(Some(Packet::Frame { .. } | Packet::Panel(_))) => {
+                eprintln!("the Rust window does not draw this yet");
+                break Event::Broken;
+            }
+            Ok(None) => break Event::Ended,
             Err(error) => {
                 eprintln!("packet refused: {error}");
-                return post(Event::Broken);
+                break Event::Broken;
             }
-        };
-        post(event);
-    }
+        }
+    };
+    post(end);
 }
 
 fn read_dock(mut orders: impl Read) {
@@ -305,7 +467,7 @@ fn read_dock(mut orders: impl Read) {
             Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
             Ok(size) if dock(&bytes[..size]) == Dock::Show => {
                 DispatchQueue::main().exec_async(|| {
-                    SHELL.with_borrow(|shell| shell.as_ref().map(Shell::restore));
+                    with(|shell| shell.restore());
                 });
             }
             _ => return post(Event::Close),
@@ -337,14 +499,19 @@ fn window(orders: &Orders, delegate: &Delegate, main: MainThreadMarker) -> Retai
         Some(_) => NSSize::new(240.0, 240.0),
         None => NSSize::new(220.0, 180.0),
     });
-    if let Some([width, height]) = orders.desktop {
-        window.setContentMaxSize(NSSize::new(width.into(), height.into()));
+    if let Some(([width, height], _)) = orders.desktop {
+        window.setContentMaxSize(NSSize::new(width as f64, height as f64));
     }
     window.setCollectionBehavior(
         window.collectionBehavior() | NSWindowCollectionBehavior::FullScreenPrimary,
     );
     window.setDelegate(Some(ProtocolObject::from_ref(delegate)));
     window.center();
+    if aside()
+        && let Some(screen) = window.screen()
+    {
+        window.setFrameOrigin(screen.visibleFrame().origin);
+    }
     window
 }
 
@@ -385,16 +552,52 @@ pub(crate) fn run(arguments: impl IntoIterator<Item = OsString>) -> ExitCode {
         NSApplicationActivationPolicy::Accessory
     });
     app.finishLaunching();
+    let gpu = match Gpu::open(MEMORY) {
+        Ok(gpu) => gpu,
+        Err(error) => {
+            eprintln!("window: no graphics: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
     let window = window(&orders, &delegate, main);
+    let layer = gpu.screen();
+    // A window is composed whole, so its images need not wait for the display
+    // as well (AET-152).
+    layer.setDisplaySyncEnabled(false);
+    // SAFETY: both are constants of QuartzCore.
+    layer.setContentsGravity(unsafe {
+        match orders.desktop {
+            Some(_) => kCAGravityTopLeft,
+            None => kCAGravityResizeAspect,
+        }
+    });
+    let backing = window.contentView().and_then(|view| {
+        view.setWantsLayer(true);
+        view.layer()
+    });
+    let Some(backing) = backing else {
+        return ExitCode::FAILURE;
+    };
+    backing.setMasksToBounds(true);
+    backing.addSublayer(&layer);
     println!(
         "window backend=rust hidden_ms={}",
         (uptime() - started) * 1e3
     );
+    let limit = orders
+        .desktop
+        .map(|(limit, _)| limit.map(|side| side as i32));
     SHELL.set(Some(Shell {
-        state: State::new(orders.desktop, false, uptime()),
+        state: State::new(limit, false, uptime()),
         frames,
         window,
-        _delegate: delegate,
+        delegate,
+        desktop: orders.desktop,
+        gpu,
+        layer,
+        images: BTreeMap::new(),
+        shown: None,
+        link: None,
         tick: None,
     }));
     // Arms the first deadline.
@@ -424,7 +627,7 @@ mod tests {
         let good = ["5", "42", "App", "-1"];
         let read = orders(&good, &[("AETHER_DESKTOP_WINDOW", "1512x900x2")]).unwrap();
         assert_eq!((read.frames, read.producer), (5, 42));
-        assert_eq!(read.desktop, Some([1512, 900]));
+        assert_eq!(read.desktop, Some(([1512, 900], 2)));
         assert_eq!(orders(&good, &[]).unwrap().desktop, None);
         for bad in [
             &["5", "42", "App"][..],
