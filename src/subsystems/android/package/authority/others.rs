@@ -76,6 +76,10 @@ fn named(call: &Call<'_>) -> io::Result<Vec<Subject>> {
         GET_PACKAGES_FOR_UID | GET_NAME_FOR_UID | HAS_UID_SIGNING_CERTIFICATE => {
             vec![uid(&mut request)?]
         }
+        GET_PROPERTY => {
+            request.string()?;
+            vec![Subject::Name(request.string()?)]
+        }
         RESOLVE_CONTENT_PROVIDER => vec![Subject::Authority(request.string()?)],
         GET_INSTALLED_PACKAGES | GET_INSTALLED_APPLICATIONS => vec![Subject::All],
         RESOLVE_SERVICE | QUERY_INTENT_SERVICES if request.i32()? == 1 => {

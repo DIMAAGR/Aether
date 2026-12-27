@@ -168,7 +168,9 @@ pub(super) struct Declared {
     /// An absent projection cannot establish the absence of a searchable.
     pub(super) search: Option<SearchDeclarations>,
     pub(super) has_migration: bool,
-    pub(super) has_library_process_or_property: bool,
+    pub(super) has_processes: bool,
+    /// `<property>` under `<application>`.
+    pub(super) application_properties: Vec<Vec<Attribute>>,
     pub(super) requested_java_libraries: Vec<Vec<Attribute>>,
     pub(super) provided_java_libraries: Vec<Vec<Attribute>>,
     pub(super) auto_verify: bool,
@@ -750,7 +752,7 @@ fn parse_as(
                             application: SearchMetadata::empty(),
                             activities: Vec::new(),
                         });
-                        manifest.processes.extend(string(attributes, PROCESS));
+                        manifest.processes.extend(process(attributes));
                     }
                     (Some("manifest"), "supports-screens") => {
                         manifest.declared.supports_screens = Some(attributes.clone());
@@ -780,8 +782,14 @@ fn parse_as(
                             .provided_java_libraries
                             .push(attributes.clone());
                     }
-                    (Some("application"), "property" | "processes") if stack.len() == 2 => {
-                        manifest.declared.has_library_process_or_property = true;
+                    (Some("application"), "processes") if stack.len() == 2 => {
+                        manifest.declared.has_processes = true;
+                    }
+                    (Some("application"), "property") if stack.len() == 2 => {
+                        manifest
+                            .declared
+                            .application_properties
+                            .push(attributes.clone());
                     }
                     (Some("uses-library" | "library"), child) if stack.len() == 3 => {
                         manifest
@@ -804,7 +812,7 @@ fn parse_as(
                     (Some("application"), "service" | "provider" | "receiver")
                         if stack.len() == 2 =>
                     {
-                        manifest.processes.extend(string(attributes, PROCESS));
+                        manifest.processes.extend(process(attributes));
                         match name.as_str() {
                             "service" => {
                                 manifest.services += 1;
@@ -856,7 +864,7 @@ fn parse_as(
                     (Some("application"), "activity" | "activity-alias") if stack.len() == 2 => {
                         let name_attr = string(attributes, NAME)
                             .ok_or_else(|| format!("<{name}> sem android:name"))?;
-                        manifest.processes.extend(string(attributes, PROCESS));
+                        manifest.processes.extend(process(attributes));
                         activity = Some(ActivityDeclaration {
                             name: name_attr,
                             is_alias: name == "activity-alias",
@@ -1158,6 +1166,11 @@ fn string(attributes: &[Attribute], attr: AndroidAttr) -> Option<String> {
     }
 }
 
+/// An empty name asks for the default process, as in r1 `buildProcessName`.
+fn process(attributes: &[Attribute]) -> Option<String> {
+    string(attributes, PROCESS).filter(|name| !name.is_empty())
+}
+
 fn int(attributes: &[Attribute], attr: AndroidAttr) -> Option<i64> {
     match find(attributes, attr)? {
         Value::Int(v) => Some(*v),
@@ -1405,7 +1418,7 @@ pub(super) mod tests {
         pub(in super::super) Vec<E>,
     );
 
-    const IDS: [(&str, u32); 22] = [
+    const IDS: [(&str, u32); 23] = [
         ("theme", 0x0101_0000),
         ("label", 0x0101_0001),
         ("launchMode", 0x0101_001d),
@@ -1420,6 +1433,7 @@ pub(super) mod tests {
         ("sharedUserId", 0x0101_000b),
         ("enabled", 0x0101_000e),
         ("process", 0x0101_0011),
+        ("forceQueryable", 0x0101_0608),
         ("targetActivity", 0x0101_0202),
         ("versionCode", 0x0101_021b),
         ("authorities", 0x0101_0018),
@@ -2633,7 +2647,7 @@ pub(super) mod tests {
                 ),
                 E("provider", vec![("name", V::S(".Init"))], vec![]),
                 E("receiver", vec![("name", V::S(".Boot"))], vec![]),
-                E("receiver", vec![("name", V::S(".Locale"))], vec![]),
+                E("receiver", vec![("name", V::S(".Locale")), ("process", V::S(""))], vec![]),
             ],
         );
         let root = E(

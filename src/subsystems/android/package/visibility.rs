@@ -227,6 +227,23 @@ fn offers(target: &Manifest, authorities: &[String]) -> Option<bool> {
     certain.then_some(false)
 }
 
+/// `<application android:forceQueryable>`, which r1 `AppsFilterImpl` reads
+/// only from an app of the system.
+const FORCE_QUERYABLE: AndroidAttr = AndroidAttr {
+    name: "forceQueryable",
+    id: 0x0101_0608,
+};
+
+/// Whether every app sees `target`: it asks for it, and it is the provider of
+/// the Google services that the user switched on (ADR 104), which here stands
+/// for the one of the system. Any other app that asks is an ordinary one.
+pub(crate) fn seen_by_all(target: &Manifest, signer: &str, provider_enabled: bool) -> bool {
+    super::microg::may_report_google_signature(provider_enabled, &target.package, signer)
+        && (target.declared.application.as_deref())
+            .and_then(|attributes| find(attributes, FORCE_QUERYABLE))
+            .is_some_and(|value| matches!(value, Value::Bool(true)))
+}
+
 /// Whether an ordinary app may see another one that is installed. The apps
 /// that already called it are the responsibility of the session.
 pub(crate) fn sees(caller: &Manifest, target: &Manifest) -> io::Result<bool> {
@@ -289,6 +306,21 @@ mod tests {
         children.extend(extra);
         children.push(E("application", vec![], components));
         read(package, children).unwrap()
+    }
+
+    #[test]
+    fn only_the_provider_that_the_user_switched_on_is_seen_by_all() {
+        use super::super::microg::{GMS_PACKAGE, MICROG_SIGNER_SHA256};
+        let of = |package, force| {
+            let application = E("application", vec![("forceQueryable", V::B(force))], vec![]);
+            read(package, vec![application]).unwrap()
+        };
+        let provider = of(GMS_PACKAGE, true);
+        assert!(seen_by_all(&provider, MICROG_SIGNER_SHA256, true));
+        assert!(!seen_by_all(&provider, MICROG_SIGNER_SHA256, false));
+        assert!(!seen_by_all(&provider, &"0".repeat(64), true));
+        assert!(!seen_by_all(&of(GMS_PACKAGE, false), MICROG_SIGNER_SHA256, true));
+        assert!(!seen_by_all(&of("b.target", true), MICROG_SIGNER_SHA256, true));
     }
 
     fn caller(queries: Vec<E>) -> Manifest {

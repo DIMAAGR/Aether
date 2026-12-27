@@ -804,3 +804,24 @@ Comece pelo levantamento técnico e pelo planejamento completo. Não presuma com
     1. **Cinco `.so` de 4 KiB em `lib/arm64-v8a/`** (`libc++_shared.so`, `libconscrypt_gmscore_jni.so`, `libcronet.102.0.5005.125.so`, `libimage_processing_util_jni.so`, `libmapbox-gl.so` — sendo que `libconscrypt_gmscore_jni.so`, `libcronet`, e `libmapbox-gl.so` têm segmentos `R-X` e `RW-` dividindo a mesma página física de 16 KiB, inviável sob W^X no Apple Silicon; apenas `libopencv_java4.so` está alinhada a 16 KiB). Nenhuma das 5 é necessária para `SettingsActivity`, `AccountAuthenticator` ou login Google (são bibliotecas opcionais de Mapbox/Cronet/Conscrypt/CameraX).
     2. **Processo nomeado `com.google.android.gms.unstable`** (além de `:persistent` e `:ui`), recusado hoje como `"processo global"` por `catalog.rs:76`, `admission_check.rs:301` e `domain.rs:1562`.
   - **Próxima decisão arquitetural necessária (ADR):** definir (a) admissão de APKs com `.so` opcionais de 4 KiB mantendo recusa estrita W^X no `dlopen` em runtime (como Android 15 em kernels 16 KiB, sem enfraquecer `aether doctor`/`probe`/M00), ou build oficial do microG compilada com NDK r28c 16 KiB; e (b) isolamento de sub-processos `<package>.<subname>` sem `sharedUserId` (sem enfraquecer o bloqueio a processos de outros namespaces).
+
+## Google Drive e Play Store (27/12/2026)
+
+**Pedido do mantenedor.** Validar token e acesso autenticado com um app real do Google, e depois testar a Play Store original, só no laboratório.
+
+**Google Drive da imagem do SDK** (`com.google.android.apps.docs` 2.24.187.0, extraído de `google_apis_ps16k`, fora do Git). Abre no QuickCore, no laboratório, sem conta. Para isso entraram:
+
+- [x] `android:process=""` usa o processo padrão, como em `ComponentParseUtils.buildProcessName` do r1. Antes, o app era recusado.
+- [x] `<property>` da aplicação, `getPropertyAsUser` e `queryProperty` ([properties.rs](../src/subsystems/android/package/authority/properties.rs)). Feitos pelo código do r1, sem comparação com o Android de referência. Limites: propriedade de componente continua sem resposta, e `queryProperty` não procura em outros apps.
+- [x] Visibilidade do microG oficial para todos os apps, com a opção do [ADR 104](../docs/decisions/decisoes.md#adr-104--provedor-dos-serviços-google) ligada.
+
+**Token não provado.** O Drive e o Gmail dessa imagem são assinados por uma chave de teste do Android (`1975b2f1…`), e não pela dos apps publicados. O microG não a reconhece e recusa a conta: `missing google package permission for ACCOUNT`. Essa recusa está certa e não foi contornada. A prova precisa do APK publicado.
+
+**Play Store original.** A admissão no laboratório está pronta e testada sem o APK. Não há Play Store na imagem local.
+
+**Falta**
+
+- [ ] Drive ou Gmail publicado: conta escolhida, token entregue e uma leitura autenticada, sem mudar nada na conta.
+- [ ] Play Store original: instalar no lugar do Companion, abrir e registrar o que ela exige.
+- [ ] Com o microG visível, o Drive passou dos 12 s para fechar e a janela encerrou por conta própria (`rc=3`), nas duas execuções. Causa não investigada.
+- [ ] `ProviderInstaller` do microG não acha `libconscrypt_gmscore_jni.so` dentro do Drive.

@@ -31,7 +31,9 @@ use crate::subsystems::android::binder::{
 use std::io;
 
 mod others;
+mod properties;
 pub(crate) use others::{Other, PLATFORM, Subject};
+pub(super) use properties::check as check_properties;
 
 pub(crate) const DESCRIPTOR: &str = "android.content.pm.IPackageManager";
 const IS_PACKAGE_AVAILABLE: u32 = 2;
@@ -78,10 +80,12 @@ pub(crate) const HAS_SYSTEM_FEATURE: u32 = 104;
 const NOTIFY_DEX_LOAD: u32 = 110;
 const GET_PERMISSION_CONTROLLER_PACKAGE_NAME: u32 = 144;
 const GET_SDK_SANDBOX_PACKAGE_NAME: u32 = 145;
+const GET_PROPERTY: u32 = 208;
 const QUERY_PROPERTY: u32 = 209;
 const PING: u32 = 0x5f50_4e47;
 const INTERFACE: u32 = 0x5f4e_5446;
-const ANSWERED: [u32; 24] = [
+const ANSWERED: [u32; 25] = [
+    GET_PROPERTY,
     QUERY_INTENT_RECEIVERS,
     QUERY_CONTENT_PROVIDERS,
     GET_RECEIVER_INFO,
@@ -1248,25 +1252,8 @@ impl PackageAuthority {
                         .sdk_sandbox,
                 );
             }
-            QUERY_PROPERTY => {
-                let name = request.nullable_string().map_err(malformed)?;
-                let _component_type = request.i32().map_err(malformed)?;
-                finish(&mut request)?;
-                let name =
-                    name.ok_or_else(|| Refusal::Exception(EX_NULL_POINTER, "propertyName".into()))?;
-                let image =
-                    (self.system)().ok_or_else(|| unanswered("system property inventory"))?;
-                if image.properties.contains(&name.as_str())
-                    || self
-                        .packages
-                        .iter()
-                        .any(|p| p.manifest.declared.component_properties)
-                {
-                    return Err(unanswered("package property needs visibility and value"));
-                }
-                // A non-null, empty ParceledListSlice.
-                reply.i32(1).i32(0);
-            }
+            GET_PROPERTY => self.property(call, &mut request, &mut reply)?,
+            QUERY_PROPERTY => self.query_property(call, &mut request, &mut reply)?,
             code => return Err(unanswered(format!("code {code}"))),
         }
         Ok(reply.bytes)
@@ -1536,6 +1523,7 @@ mod tests {
                 !matches!(
                     *code,
                     NOTIFY_DEX_LOAD
+                        | GET_PROPERTY
                         | GET_ACTIVITY_INFO
                         | GET_RECEIVER_INFO
                         | GET_SERVICE_INFO

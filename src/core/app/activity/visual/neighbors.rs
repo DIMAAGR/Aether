@@ -84,6 +84,8 @@ struct State {
 struct Shared {
     own: AdmittedApp,
     trace: bool,
+    /// Read once, when the first question needs it.
+    google_provider: std::sync::OnceLock<bool>,
     state: Mutex<State>,
 }
 
@@ -301,6 +303,20 @@ impl Shared {
             })
         });
         Ok((state.known.entry(package.into()).or_insert(known)).clone())
+    }
+
+    /// Whether the user switched on the provider of the Google services.
+    fn google_provider(&self) -> bool {
+        *self.google_provider.get_or_init(|| {
+            (std::env::home_dir()).is_some_and(|home| package::microg::load_enabled(&home))
+        })
+    }
+
+    fn sees(&self, own: &Known, other: &Known) -> io::Result<bool> {
+        if package::seen_by_all(&other.manifest, &other.signer, self.google_provider()) {
+            return Ok(true);
+        }
+        package::sees(&own.manifest, &other.manifest)
     }
 
     fn own(&self) -> io::Result<Arc<Known>> {
@@ -597,7 +613,7 @@ fn open_visible_neighbor_code(shared: &Arc<Shared>, guest_path: &str) -> io::Res
         return Ok(None);
     };
     let allowed =
-        shared.state().callers.contains(pkg) || package::sees(&own.manifest, &other.manifest)?;
+        shared.state().callers.contains(pkg) || shared.sees(&own, &other)?;
     if !allowed {
         return Ok(None);
     }
@@ -635,6 +651,7 @@ impl Neighbors {
             shared: Arc::new(Shared {
                 own,
                 trace,
+                google_provider: Default::default(),
                 state: Mutex::default(),
             }),
             meeting: Some(session_meeting::Meeting::open(directory)?),
@@ -656,7 +673,7 @@ impl Neighbors {
             return Ok(Some(other));
         }
         let own = self.shared.own()?;
-        Ok(package::sees(&own.manifest, &other.manifest)?.then_some(other))
+        Ok(self.shared.sees(&own, &other)?.then_some(other))
     }
 }
 
@@ -881,6 +898,11 @@ impl Others for Neighbors {
                 .collect(),
         };
         candidates.extend(self.shared.state().callers.iter().cloned());
+        // Verified below, as any other.
+        let provider = [package::microg::GMS_PACKAGE, package::microg::COMPANION_PACKAGE];
+        if self.shared.google_provider() {
+            candidates.extend(provider.map(String::from));
+        }
         candidates.remove(&own.package);
         let mut visible = Vec::new();
         for name in candidates {
@@ -891,7 +913,8 @@ impl Others for Neighbors {
             if !already {
                 let light = container::base_file(&name)
                     .and_then(|file| package::unverified_manifest_light(&file));
-                if let Ok(manifest) = light
+                if !provider.contains(&name.as_str())
+                    && let Ok(manifest) = light
                     && let Ok(false) = package::sees(&own.manifest, &manifest)
                 {
                     continue;
@@ -1016,7 +1039,7 @@ impl Others for Neighbors {
             let Some(other) = self.shared.app(package)? else {
                 return Ok(false);
             };
-            package::sees(&self.shared.own()?.manifest, &other.manifest)
+            self.shared.sees(&*self.shared.own()?, &other)
         };
         seen().unwrap_or(false)
     }

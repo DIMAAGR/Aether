@@ -574,11 +574,10 @@ fn parse_declarations_with_libraries(
     if manifest.declared.has_migration {
         return Err(unsupported("application migration"));
     }
-    if manifest.declared.has_library_process_or_property {
-        return Err(unsupported(
-            "application property, process declaration or library",
-        ));
+    if manifest.declared.has_processes {
+        return Err(unsupported("application <processes>"));
     }
+    super::authority::check_properties(manifest)?;
     let package = manifest.package.as_str();
     let declared = &manifest.declared;
     let base = parse_base(manifest)?;
@@ -1310,12 +1309,12 @@ mod tests {
             baseline
         );
         assert!(baseline.shared_library_files.is_none());
-        manifest.declared.has_library_process_or_property = true;
+        manifest.declared.has_processes = true;
         assert!(
             application_info_with_libraries(&manifest, &reference_state(), 0, 0, Some(&proof))
                 .is_err()
         );
-        manifest.declared.has_library_process_or_property = false;
+        manifest.declared.has_processes = false;
         manifest
             .declared
             .requested_java_libraries
@@ -1494,7 +1493,7 @@ mod tests {
         let error = application_info(&declared, &state, 0, 0).unwrap_err();
         assert_eq!(error.kind(), ErrorKind::Unsupported);
         let mut dependency = manifest.clone();
-        dependency.declared.has_library_process_or_property = true;
+        dependency.declared.has_processes = true;
         assert!(application_info(&dependency, &state, 0, 0).is_err());
         #[cfg(feature = "keystore")]
         assert_eq!(

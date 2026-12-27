@@ -142,7 +142,8 @@ pub(super) fn reserved_install_package(package: &str) -> bool {
 
 pub(super) fn reserved_install_package_for(package: &str, single_signer_sha256: Option<&str>) -> bool {
     if let Some(signer) = single_signer_sha256
-        && crate::android::package::microg::is_official_microg_companion(package, signer)
+        && (crate::android::package::microg::is_official_microg_companion(package, signer)
+            || crate::android::package::microg::is_laboratory_play_store(package, signer))
     {
         return false;
     }
@@ -222,7 +223,12 @@ fn static_profile(
         &signature.signers[0],
     );
     if manifest.package.starts_with("android.")
-        || (manifest.package.starts_with("com.android.") && !official_companion)
+        || (manifest.package.starts_with("com.android.")
+            && !official_companion
+            && !crate::android::package::microg::is_laboratory_play_store(
+                &manifest.package,
+                &signature.signers[0],
+            ))
     {
         return Err("namespace de plataforma fora do perfil visual externo");
     }
@@ -365,6 +371,19 @@ mod tests {
             Some("0000000000000000000000000000000000000000000000000000000000000000")
         ));
         assert!(static_profile(&companion, &companion_sig).is_ok());
+        // The Play Store of Google is admitted by the laboratory build alone,
+        // and its certificate opens no other name of the platform.
+        let google = crate::android::package::microg::GOOGLE_SIGNER_SHA256;
+        let laboratory = cfg!(feature = "counter-audit");
+        companion_sig.signers = vec![google.into()];
+        assert_eq!(static_profile(&companion, &companion_sig).is_ok(), laboratory);
+        assert_eq!(
+            reserved_install_package_for("com.android.vending", Some(google)),
+            !laboratory
+        );
+        assert!(reserved_install_package_for("com.android.settings", Some(google)));
+        companion.manifest.package = "com.android.settings".into();
+        assert!(static_profile(&companion, &companion_sig).is_err());
         assert_eq!(
             refused(&|i, _| i.manifest.version_code = Some(0)),
             "versionCode fora do perfil visual"

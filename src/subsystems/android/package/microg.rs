@@ -126,6 +126,15 @@ pub fn is_official_microg_companion(package: &str, signer_sha256_hex: &str) -> b
     package == COMPANION_PACKAGE && signer_sha256_hex.eq_ignore_ascii_case(MICROG_SIGNER_SHA256)
 }
 
+/// The Play Store of Google itself, by the certificate that really signed it.
+/// Only the laboratory build admits it (ADR 104 amendment, 27/12/2026). It
+/// gets no privilege, and nothing here reports a signature for it.
+pub fn is_laboratory_play_store(package: &str, signer_sha256_hex: &str) -> bool {
+    cfg!(feature = "counter-audit")
+        && package == COMPANION_PACKAGE
+        && signer_sha256_hex.eq_ignore_ascii_case(GOOGLE_SIGNER_SHA256)
+}
+
 /// Returns `true` only when the user explicitly opted in AND the package is
 /// verified official microG GmsCore or official microG Companion. Always `false`
 /// by default and for every other app or signer.
