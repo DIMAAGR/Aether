@@ -2,6 +2,7 @@ package dev.aether.webview;
 
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Insets;
 import android.graphics.Rect;
 import android.os.Handler;
 import android.view.KeyEvent;
@@ -9,10 +10,16 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
+import android.view.WindowManager;
+import android.view.inspector.WindowInspector;
 import android.webkit.WebView;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Set;
+import org.json.JSONArray;
+import org.json.JSONException;
 import org.json.JSONObject;
 
 /**
@@ -28,7 +35,7 @@ public final class Surface implements ViewTreeObserver.OnPreDrawListener {
             "onInitializeAccessibilityEvent", "setOverScrollMode", "setScrollBarStyle",
             "onDrawVerticalScrollBar", "onOverScrolled", "onConfigurationChanged",
             "onCreateInputConnection", "onDragEvent", "onKeyMultiple", "onKeyDown", "onKeyUp",
-            "onMovedToDisplay", "onWindowFocusChanged", "onFocusChanged", "onScrollChanged",
+            "onMovedToDisplay", "onFocusChanged", "onScrollChanged",
             "onTouchEvent", "onTrackballEvent", "requestChildRectangleOnScreen", "setLayerType",
             "preDispatchDraw", "onStartTemporaryDetach", "onFinishTemporaryDetach",
             "onActivityResult", "onCheckIsTextEditor", "onApplyWindowInsets",
@@ -41,6 +48,8 @@ public final class Surface implements ViewTreeObserver.OnPreDrawListener {
     private final Object access;
     private final Page page;
     private ViewTreeObserver observed;
+    /** Windows of the app that were in front of this one. */
+    private final List<View> front = new ArrayList<>();
     private String last = "";
     private int background = Color.WHITE;
     private int contentHeight;
@@ -77,6 +86,67 @@ public final class Surface implements ViewTreeObserver.OnPreDrawListener {
         return true;
     }
 
+    /** A dialog takes the focus of this window when it opens, and gives it back. */
+    public void onWindowFocusChanged(boolean focused) {
+        view.post(() -> {
+            if (observed != null) onPreDraw();
+        });
+    }
+
+    /**
+     * The page is drawn over the picture of the app, so it leaves room for the
+     * windows that the app has in front: where they are, how dark they make
+     * what is behind, and whether they take every click.
+     */
+    private void leaveRoom(JSONObject body) throws JSONException {
+        JSONArray over = new JSONArray();
+        float dim = 0;
+        boolean modal = false;
+        List<View> roots = WindowInspector.getGlobalWindowViews();
+        int own = roots.indexOf(view.getRootView());
+        if (own < 0) return;
+        for (View root : roots.subList(own + 1, roots.size())) {
+            if (!(root.getLayoutParams() instanceof WindowManager.LayoutParams)) continue;
+            WindowManager.LayoutParams params = (WindowManager.LayoutParams) root.getLayoutParams();
+            if (!front.contains(root)) {
+                front.add(root);
+                watch(root);
+            }
+            if (root.getVisibility() != View.VISIBLE || root.getWidth() == 0 || root.getHeight() == 0) continue;
+            int[] at = new int[2];
+            root.getLocationOnScreen(at);
+            // The background of a dialog has a clear margin around it.
+            Insets clear = root.getBackground() == null ? Insets.NONE : root.getBackground().getOpticalInsets();
+            over.put(new JSONArray(new int[] {at[0] + clear.left, at[1] + clear.top,
+                    at[0] + root.getWidth() - clear.right, at[1] + root.getHeight() - clear.bottom}));
+            if ((params.flags & WindowManager.LayoutParams.FLAG_DIM_BEHIND) != 0) dim = Math.max(dim, params.dimAmount);
+            modal |= (params.flags & (WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                    | WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                    | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)) == 0;
+        }
+        if (over.length() > 0) body.put("over", over).put("dim", dim).put("modal", modal);
+    }
+
+    private void watch(View root) {
+        ViewTreeObserver.OnPreDrawListener moved = () -> {
+            if (observed != null) onPreDraw();
+            return true;
+        };
+        root.getViewTreeObserver().addOnPreDrawListener(moved);
+        root.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override
+            public void onViewAttachedToWindow(View attached) {}
+
+            @Override
+            public void onViewDetachedFromWindow(View gone) {
+                front.remove(root);
+                root.getViewTreeObserver().removeOnPreDrawListener(moved);
+                root.removeOnAttachStateChangeListener(this);
+                onWindowFocusChanged(true);
+            }
+        });
+    }
+
     void place(boolean shown) {
         int[] at = new int[2];
         Rect seen = new Rect();
@@ -89,6 +159,11 @@ public final class Surface implements ViewTreeObserver.OnPreDrawListener {
                         "width", view.getWidth(), "height", view.getHeight(),
                         "left", seen.left, "top", seen.top, "right", seen.right, "bottom", seen.bottom)
                 : Link.body("shown", false);
+        try {
+            if (shown) leaveRoom(body);
+        } catch (JSONException e) {
+            throw new IllegalStateException(e);
+        }
         String now = body.toString();
         if (now.equals(last)) return;
         last = now;

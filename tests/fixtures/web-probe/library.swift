@@ -184,6 +184,29 @@ session(true) { channel, view in
     let clip = view.subviews.first?.subviews.first
     check("place in points", clip?.frame == NSRect(x: 0, y: 50, width: 400, height: 500), clip?.frame)
     check("page width in dp", evaluate(channel, "innerWidth") == "400")
+    // Two windows of the app in front, one over part of the other.
+    let area: [String: Any] = ["shown": true, "x": 0, "y": 100, "width": 800, "height": 1000,
+                               "left": 0, "top": 0, "right": 800, "bottom": 1000]
+    let hit = { (x: CGFloat, y: CGFloat) -> Bool in
+        // Of the page, or left for the app.
+        guard let clip, let root = clip.superview else { return false }
+        return root.superview?.hitTest(root.convert(NSPoint(x: x, y: y), to: root.superview?.superview))?.isDescendant(of: clip) == true
+    }
+    check("a click is of the page", hit(200, 300))
+    channel.say(3, 1, 0, area.merging(["over": [[300, 500, 500, 700], [400, 600, 600, 800]], "dim": 0.5, "modal": false]) { $1 })
+    _ = evaluate(channel, "0")
+    check("a click in a window in front is of the app", !hit(200, 300) && !hit(225, 325) && !hit(275, 375))
+    check("and beside it of the page", hit(100, 300) && hit(275, 275))
+    let mask = clip?.layer?.mask as? CAShapeLayer
+    check("the page opens there, also where the two meet",
+          mask?.path?.contains(CGPoint(x: 100, y: 250)) == true && mask?.path?.contains(CGPoint(x: 200, y: 250)) == false
+              && mask?.path?.contains(CGPoint(x: 225, y: 275)) == false)
+    channel.say(3, 1, 0, area.merging(["over": [[300, 500, 500, 700]], "dim": 0.5, "modal": true]) { $1 })
+    _ = evaluate(channel, "0")
+    check("a dialog takes every click", !hit(100, 300))
+    channel.say(3, 1, 0, area)
+    _ = evaluate(channel, "0")
+    check("and gives them back", hit(200, 300) && clip?.layer?.mask == nil)
     channel.say(3, 1, 0, ["shown": true, "x": 0, "y": -200, "width": 600, "height": 1000,
                           "left": 0, "top": 200, "right": 600, "bottom": 1000])
     check("another width", { _ = evaluate(channel, "0"); return evaluate(channel, "innerWidth") == "300" }())

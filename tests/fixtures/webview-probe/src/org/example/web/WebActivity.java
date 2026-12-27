@@ -34,7 +34,9 @@ public final class WebActivity extends Activity {
             + "box-sizing:border-box;width:100%;height:80px;font-size:28px}</style>"
             + "<button onclick='app.told(\"CLICK\")'>Clique</button>"
             + "<input id=i oninput='app.told(\"TYPED\"+value)' placeholder='Escreva'>"
-            + "<p id=p>corpo</p>";
+            + "<p id=p>corpo</p><button onclick='app.dialog()'>Pergunta</button>"
+            + "<div style='height:3000px;background:linear-gradient(#cfe,#fce)'></div>"
+            + "<script>let told=0;onscroll=()=>{if(!told&&scrollY>100){told=1;app.told('SCROLLED')}}</script>";
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private final List<Runnable> steps = new ArrayList<>();
@@ -78,6 +80,14 @@ public final class WebActivity extends Activity {
         public void told(String what) {
             Log.i(TAG, "TOLD " + what);
             runOnUiThread(() -> line.setText(what));
+        }
+
+        /** A window of the app in front of the page. */
+        @JavascriptInterface
+        public void dialog() {
+            runOnUiThread(() -> new android.app.AlertDialog.Builder(WebActivity.this)
+                    .setTitle("Pergunta").setMessage("Na frente da página")
+                    .setPositiveButton("Sim", (dialog, which) -> told("YES")).show());
         }
 
         public String hidden() {

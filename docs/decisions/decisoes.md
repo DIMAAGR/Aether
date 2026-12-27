@@ -1854,6 +1854,6 @@ O ajuste por proporção ampliava o conteúdo e o teto fixo de 800 pontos deixav
 | Processo separado só para a página | Sobreposição de janelas de processos diferentes, com foco e movimento frágeis. O WebKit já isola o conteúdo |
 | Copiar imagens da página para o app desenhar | Latência e memória por quadro, e o texto digitado passaria pelo app |
 
-**Consequências.** A página fica acima do que o app desenha, inclusive diálogos. O motor não é o Chromium: detalhes de CSS, cookies de terceiros e agente podem diferir. A janela em Rust da [AET-211](../../tasks/211-zephyr-apresentador-rust.md) precisará da mesma parte.
+**Consequências.** A página fica acima do que o app desenha. Onde o app tem uma janela na frente, como um diálogo, ela abre um recorte e devolve clique e teclado. O motor não é o Chromium: detalhes de CSS, cookies de terceiros e agente podem diferir. A janela em Rust da [AET-211](../../tasks/211-zephyr-apresentador-rust.md) precisará da mesma parte.
 
 **Revisão.** Rever se um app exigir desenho da página em `Canvas`, se o login for recusado pelo motor, ou ao guardar dados por app.

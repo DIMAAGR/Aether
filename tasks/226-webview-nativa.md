@@ -50,7 +50,7 @@ Decisão e alternativas na [ADR 114](../docs/decisions/decisoes.md#adr-114--webv
 - **Rede.** Sem `INTERNET`, a página da rede é recusada antes do WebKit e bloqueada dentro dele. `file:` é recusado.
 - **O próprio Mac.** `localhost` e os endereços de loopback são recusados em qualquer escrita (`0x7f.1`, um número só, IPv6). Um nome público que resolve para o Mac não é coberto quando o app tem `INTERNET`.
 - **Dados.** Descartáveis: acabam com a janela. Guardar por app fica para depois.
-- **Limites conhecidos.** A página fica acima dos diálogos do app. Desenhar a página num `Canvas`, `postWebMessage`, escolha de arquivos, baixar arquivos e serviço em segundo plano não são atendidos nesta versão.
+- **Limites conhecidos.** A página fica acima do que o app desenha, e abre um recorte onde o próprio app tem uma janela na frente. Desenhar a página num `Canvas`, `postWebMessage`, escolha de arquivos, baixar arquivos e serviço em segundo plano não são atendidos nesta versão.
 
 ### Matriz da primeira bateria
 
@@ -78,7 +78,7 @@ QuickCore no perfil de laboratório, build `counter-audit` sobre 0.23.53+211, ma
 | App de teste com `INTERNET`, [`webview-probe`](../tests/fixtures/webview-probe) | 25 de 25, mais clique, tecla e apagar dentro da página. Também com a janela em foco |
 | O mesmo app sem `INTERNET` | 26 de 26, mais clique e teclado |
 | Sem o provedor instalado | O app vê um aparelho sem WebView, como antes |
-| Biblioteca do WebKit, por [`library.swift`](../tests/fixtures/web-probe/library.swift) | 73 de 73 |
+| Biblioteca do WebKit, por [`library.swift`](../tests/fixtures/web-probe/library.swift) | 79 de 79 |
 | Testes unitários da biblioteca Rust | 1374 passaram, nenhum falhou, 21 ignorados |
 | Fechar | Nenhum processo do WebKit restante, em duas conferências |
 | App que não usa página (Clock), com e sem o provedor, 6 e 6 alternados | Primeiro quadro em 2245 ms (2150 a 2406) e 2233 ms (2147 a 2402). Janela com 64,0 e 64,5 MB. Nenhum processo do WebKit. Sem diferença mensurável |
@@ -87,6 +87,8 @@ QuickCore no perfil de laboratório, build `counter-audit` sobre 0.23.53+211, ma
 Memória do WebKit com a página do Google aberta, em uma leitura de RSS: 106 MB no conteúdo, 24 MB na GPU e 20 MB na rede. RSS conta páginas compartilhadas mais de uma vez.
 
 **O login não foi feito.** Nenhum e-mail foi digitado. É do mantenedor, e o Google ainda pode recusar depois do e-mail.
+
+Diálogo do app sobre a página: aparece inteiro, a página escurece junto, a tecla não chega à página e o clique fora fecha o diálogo sem atingi-la. Provado no app de teste, build de laboratório de 27/12/2026, 15h22.
 
 Pacote sem tela inicial não ganha mais ícone no macOS, como no Android. Vale para qualquer pacote. Conferido na instalação e na atualização, com um app comum como controle.
 
@@ -102,7 +104,8 @@ Defeitos que as provas acharam, já corrigidos:
 
 - Login até o fim e chegada do `oauth_token`.
 - Markor: não há APK dele no laboratório.
-- Janela redimensionada pelo usuário, rolagem com o mouse e página atrás de diálogo.
+- Rolagem com o mouse na página: o roteiro automático só rola o conteúdo do app. E o aspecto da página depois de mudar o tamanho da janela: o clique chegou ao botão certo, mas não há foto.
+- Janela do app que abre sem tomar o foco, como uma lista de sugestões: a página só abre espaço para ela no próximo quadro do app.
 - Decidir como o provedor chega ao usuário final. Hoje é instalado à mão, no laboratório.
 - Nome público que resolve para o Mac, com `INTERNET`.
 

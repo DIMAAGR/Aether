@@ -7,7 +7,7 @@ use std::{fs::File, io};
 pub(crate) const PACKAGE: &str = "org.aether.webview";
 pub(crate) const FEATURE: &str = "android.software.webview";
 const CODE: &str = "classes.dex";
-const CODE_SHA256: &str = "8f55b5eb3f5231474fbbb0f39ec8b81a6c51678ac763faf2f04a95aaacb31cc4";
+const CODE_SHA256: &str = "dc707c80124ec43c88ec41c06807e84ab92828336dc3c005afcb0c59fd46a7c7";
 const CODE_LIMIT: u64 = 1 << 20;
 
 /// Whether this APK holds that code and no other.

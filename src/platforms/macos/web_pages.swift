@@ -20,7 +20,11 @@ private let pieceLimit = 60_000, messageLimit = 64 << 20
 /// Only its pages take the mouse. The rest of the window is the app's.
 private final class Frame: NSView {
     override var isFlipped: Bool { true }
+    /// Windows of the app in front of the page, and whether they take it all.
+    var over: [CGRect] = [], modal = false
     override func hitTest(_ point: NSPoint) -> NSView? {
+        let here = convert(point, from: superview)
+        if modal || over.contains(where: { $0.contains(here) }) { return nil }
         let found = super.hitTest(point)
         return found === self ? nil : found
     }
@@ -46,6 +50,11 @@ private final class Frame: NSView {
     }
 }
 
+/// How dark a dialog of the app makes the page. It takes no click.
+private final class Shade: NSView {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
 /// A click in a window without the focus counts here as it does in the app.
 private final class View: WKWebView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
@@ -59,7 +68,9 @@ private final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
     private let density: CGFloat
     private var agent: String
     private var web: WKWebView?
-    private let clip = Frame()
+    private let clip = Frame(), shade = Shade()
+    /// The keyboard was in the page when a dialog of the app opened.
+    private var typing = false
     private var place: Body = ["shown": false]
     private var settings: Body = [:]
     private var objects: [String: [String]] = [:]
@@ -86,6 +97,8 @@ private final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
         clip.wantsLayer = true
         clip.layer?.masksToBounds = true
         clip.isHidden = true
+        shade.wantsLayer = true
+        clip.addSubview(shade)
         pages.root.addSubview(clip)
     }
 
@@ -102,7 +115,7 @@ private final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
         made.navigationDelegate = self
         made.uiDelegate = self
         made.customUserAgent = agent
-        clip.addSubview(made)
+        clip.addSubview(made, positioned: .below, relativeTo: shade)
         web = made
         for rules in pages.rules { setup.userContentController.add(rules) }
         block()
@@ -169,10 +182,45 @@ private final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
         let left = number("left") * scale, top = number("top") * scale
         clip.frame = CGRect(x: number("x") * scale + left, y: number("y") * scale + top,
                             width: number("right") * scale - left, height: number("bottom") * scale - top)
+        leaveRoom(scale)
         guard let web else { return }
         web.frame = CGRect(x: -left, y: -top, width: number("width") * scale, height: number("height") * scale)
         let zoom = scale * density * CGFloat(settings["TextZoom"] as? Int ?? 100) / 100
         if abs(web.pageZoom - zoom) > 0.001 { web.pageZoom = zoom }
+    }
+
+    /// The page is above the picture of the app, so it opens where the app
+    /// has a window in front, and is as dark there as the rest of the app.
+    private func leaveRoom(_ scale: CGFloat) {
+        let rects = place["over"] as? [[CGFloat]] ?? []
+        clip.over = rects.filter { $0.count == 4 }.map {
+            CGRect(x: $0[0] * scale - clip.frame.minX, y: $0[1] * scale - clip.frame.minY,
+                   width: ($0[2] - $0[0]) * scale, height: ($0[3] - $0[1]) * scale)
+        }
+        clip.modal = place["modal"] as? Bool ?? false
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        shade.frame = clip.bounds
+        shade.layer?.backgroundColor = CGColor(gray: 0, alpha: min(max(place["dim"] as? CGFloat ?? 0, 0), 1))
+        if clip.over.isEmpty {
+            clip.layer?.mask = nil
+        } else {
+            let mask = clip.layer?.mask as? CAShapeLayer ?? CAShapeLayer()
+            let left = clip.over.reduce(CGPath(rect: clip.bounds, transform: nil)) {
+                $0.subtracting(CGPath(rect: $1, transform: nil))
+            }
+            (mask.frame, mask.path) = (clip.bounds, left)
+            clip.layer?.mask = mask
+        }
+        CATransaction.commit()
+        guard let window = clip.window, let first = window.firstResponder as? NSView else { return }
+        if clip.modal, first.isDescendant(of: clip) {
+            typing = true
+            window.makeFirstResponder(pages.root.superview)
+        } else if !clip.modal, typing {
+            typing = false
+            if first === pages.root.superview { window.makeFirstResponder(web) }
+        }
     }
 
     func receive(_ kind: Int, _ request: Int, _ body: Body) {
