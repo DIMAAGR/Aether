@@ -155,12 +155,20 @@ impl QueryIntent {
             };
             // A bare filter never takes data, whatever else narrows it.
             let bare = filter.types.is_empty() && filter.schemes.is_empty();
+            // r1 gives a type alone the wildcards of the host and of the path,
+            // which every one of a filter takes.
+            let anywhere = self.scheme.is_none() && self.mime_type.is_some() && !filter.unread;
             if self.narrowed
-                || filter.narrowed && (self.has_data() || !bare)
                 || self.scheme.as_deref() == Some(WILDCARD)
+                || filter.unread && (self.has_data() || !bare)
             {
                 certain = false;
-            } else if filter.accepts_data(&wanted) {
+            } else if !filter.accepts_data(&wanted) {
+                // Neither a host nor a path opens what the scheme or the type
+                // already closed.
+            } else if filter.narrowed && !anywhere && !bare {
+                certain = false;
+            } else {
                 return Some(true);
             }
         }
@@ -390,6 +398,34 @@ mod tests {
             .unwrap()
         };
         assert!(shown("https") && !shown("geo"));
+    }
+
+    #[test]
+    fn a_host_or_a_path_only_counts_when_the_query_has_a_scheme() {
+        const VIEW: &str = "android.intent.action.VIEW";
+        let ask = |name, value| {
+            let data = E("data", vec![(name, V::S(value))], vec![]);
+            caller(vec![E("intent", vec![], vec![named("action", VIEW), data])])
+        };
+        let shown = |ask: &Manifest, data: Vec<(&'static str, &'static str)>| {
+            let mut filter = vec![named("action", VIEW)];
+            filter.extend((data.into_iter()).map(|(n, v)| E("data", vec![(n, V::S(v))], vec![])));
+            sees(ask, &target(vec![component("activity", None, filter)])).ok()
+        };
+        let (kind, web) = (ask("mimeType", "*/*"), ask("scheme", "https"));
+        let place = [("host", "*"), ("pathPattern", ".*.x")];
+        let with = |more: &[(&'static str, &'static str)]| [more, &place].concat();
+        let file = with(&[("mimeType", "*/*"), ("scheme", "content")]);
+        assert_eq!(shown(&kind, file.clone()), Some(true));
+        assert_eq!(shown(&web, file), Some(false));
+        // A link takes no type, and another scheme is not content.
+        assert_eq!(shown(&kind, with(&[("scheme", "https")])), Some(false));
+        let typed = with(&[("mimeType", "a/b"), ("scheme", "https")]);
+        assert_eq!(shown(&kind, typed), Some(false));
+        // The host of a link is still not compared, nor is any other part.
+        assert_eq!(shown(&web, with(&[("scheme", "https")])), None);
+        let other = [("mimeType", "*/*"), ("scheme", "content"), ("ssp", "x")];
+        assert_eq!(shown(&kind, other.to_vec()), None);
     }
 
     #[test]

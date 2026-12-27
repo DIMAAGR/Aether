@@ -14,6 +14,26 @@ const SCHEME: AndroidAttr = AndroidAttr {
     name: "scheme",
     id: 0x0101_0027,
 };
+const HOST: AndroidAttr = AndroidAttr {
+    name: "host",
+    id: 0x0101_0028,
+};
+const PORT: AndroidAttr = AndroidAttr {
+    name: "port",
+    id: 0x0101_0029,
+};
+const PATH: AndroidAttr = AndroidAttr {
+    name: "path",
+    id: 0x0101_002a,
+};
+const PATH_PREFIX: AndroidAttr = AndroidAttr {
+    name: "pathPrefix",
+    id: 0x0101_002b,
+};
+const PATH_PATTERN: AndroidAttr = AndroidAttr {
+    name: "pathPattern",
+    id: 0x0101_002c,
+};
 const CATEGORY_DEFAULT: &str = "android.intent.category.DEFAULT";
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -27,6 +47,8 @@ pub(super) struct ActivityFilter {
     pub(super) schemes: Vec<String>,
     /// Something that is not compared: a host, a path or a resource.
     pub(super) narrowed: bool,
+    /// Part of that is not a host, a port or a path in the manifest itself.
+    pub(super) unread: bool,
 }
 
 /// What an Intent asks for, besides who sent it.
@@ -45,7 +67,12 @@ impl ActivityFilter {
             match (find(one, MIME_TYPE), find(one, SCHEME)) {
                 (Some(Value::Str(text)), _) => self.types.push(text.clone()),
                 (_, Some(Value::Str(text))) => self.schemes.push(text.clone()),
-                _ => self.narrowed = true,
+                _ => {
+                    self.narrowed = true;
+                    self.unread |= ![HOST, PORT, PATH, PATH_PREFIX, PATH_PATTERN]
+                        .into_iter()
+                        .any(|place| matches!(find(one, place), Some(Value::Str(_) | Value::Int(_))));
+                }
             }
         }
     }

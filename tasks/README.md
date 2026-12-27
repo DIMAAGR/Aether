@@ -455,7 +455,7 @@ Direção aprovada no [ADR 017](../docs/decisions/decisoes.md#adr-017--cinco-pil
 | AET-233 | [GApps: MindTheGapps, NikGapps e BiTGApps](233-gapps-outras-distribuicoes.md) | Planejada · M07.5 | AET-227, AET-229 |
 | AET-234 | [Provedor sob demanda: o processo certo, uma verificação](234-provedor-sob-demanda.md) | Em andamento · M07.5 | AET-200, AET-201 |
 | AET-235 | [`sharedUserId` e rotação de assinatura genéricos](235-identidade-compartilhada.md) | Planejada · M07.5 | AET-073, AET-187 |
-| AET-236 | [Bibliotecas de 4 KiB em app que não as extrai](236-bibliotecas-4k-sem-extracao.md) | Planejada · M07.5 | AET-061 |
+| AET-236 | [Bibliotecas de 4 KiB em app que não as extrai](236-bibliotecas-4k-sem-extracao.md) | Em andamento · M07.5 | AET-061 |
 | AET-237 | [Tempos por etapa em todo o runtime](237-tempos-por-etapa.md) | Planejada | AET-206, AET-234 |
 
 ## Como fechar uma tarefa

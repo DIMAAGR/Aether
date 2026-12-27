@@ -164,7 +164,7 @@ fn copied_libraries<'a>(
     abi: &str,
     extract: bool,
 ) -> io::Result<Vec<&'a crate::android::package::NativeLibrary>> {
-    let mut native = native.iter().filter(|lib| lib.abi == abi);
+    let native = native.iter().filter(|lib| lib.abi == abi);
     if extract {
         return Ok(native
             .filter(|lib| {
@@ -175,13 +175,15 @@ fn copied_libraries<'a>(
             })
             .collect());
     }
-    if native.any(|lib| !lib.page_aligned()) {
+    // Android 16 on pages of 16 KiB (`copyFileIfChanged`): one that is aligned
+    // for 4 KiB is extracted all the same, and the others stay in the APK.
+    if native.clone().any(|lib| !lib.stored || lib.data_offset % 4096 != 0) {
         return Err(io::Error::new(
             io::ErrorKind::Unsupported,
             "APK opts out of native library extraction with compressed or unaligned libraries",
         ));
     }
-    Ok(Vec::new())
+    Ok(native.filter(|lib| !lib.page_aligned()).collect())
 }
 
 #[test]
@@ -214,6 +216,14 @@ fn copies_only_the_requested_libraries() {
             .unwrap()
             .is_empty()
     );
+    // Only the one that the pages of the host cannot map in place.
+    let mixed = [
+        lib("arm64-v8a", "liba.so", true, 0x4000),
+        lib("arm64-v8a", "libb.so", true, 0x5000),
+    ];
+    assert_eq!(copied_libraries(&mixed, "arm64-v8a", false).unwrap(), [&mixed[1]]);
+    let odd = [lib("arm64-v8a", "liba.so", true, 0x5010)];
+    assert!(copied_libraries(&odd, "arm64-v8a", false).is_err());
     // An explicit request also copies what could be loaded in place.
     assert_eq!(
         copied_libraries(&direct, "arm64-v8a", true).unwrap().len(),
