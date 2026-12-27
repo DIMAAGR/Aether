@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-27 · The native WebView is written, and not yet run in an app · laboratory only.** A provider package of our own answers the `WebView` contracts, and the page runs in WebKit inside the app window. WebKit is a separate library that the window opens on first use. Driven through its channel without a window, the library passes 71 of 71 checks. They exposed that WebKit connects to a local server of the Mac before its own block rules refuse the navigation, so addresses are now checked first. 117 unit tests of the affected modules pass. Not run yet: the provider inside an app process, input, placement and microG. [Task](../../tasks/226-webview-nativa.md).
+
 **2026-12-27 · A native WebView looks possible.** Signing in to Google through microG stops because the session has no WebView. WebKit on macOS was served the full Google sign-in page, answered the page's JavaScript in the same statement (0.036 ms per call, one run) and let the host read its cookies. No account was used and no sign-in was completed. [Task](../../tasks/226-webview-nativa.md).
 
 **2026-12-27 · 0.23.53+211 goes to the installed apps.** Accounts 105 of 105 and account choice 91 of 91. The screens battery passed whole in 11 of 13 runs. In one of the other two, the test window took the focus, was resized many times and lost it, which probably ran out the waits of the probe; this was read in the session, not reproduced. The other came right after an unlock, and its session was already gone, so its cause is not proved. [Evidence](../../tasks/evidencias/200/README.md).

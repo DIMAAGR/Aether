@@ -402,7 +402,7 @@ Direção aprovada no [ADR 017](../docs/decisions/decisoes.md#adr-017--cinco-pil
 | AET-178 | [Permissões de captura e sensores](178-captura-sensores.md) | Planejada · M13 | AET-169 por operação, conforme [decomposição](../docs/roadmap/decomposicao-169.md) |
 | AET-179 | [Localização e sessões de mapas](179-localizacao-mapas.md) | Planejada · M14 | AET-169 por operação, conforme [decomposição](../docs/roadmap/decomposicao-169.md) |
 | AET-180 | [Trabalho em segundo plano e notificações](180-segundo-plano.md) | Planejada · M15 | AET-169 por operação, conforme [decomposição](../docs/roadmap/decomposicao-169.md) |
-| AET-226 | [WebView sobre o WebKit do macOS](226-webview-nativa.md) | Investigada · M07.5, aguarda aprovação | AET-181, AET-201 |
+| AET-226 | [WebView sobre o WebKit do macOS](226-webview-nativa.md) | Em andamento · M07.5, escrita, falta executar num app | AET-181, AET-201 |
 | AET-181 | [Integração web e validação entre regimes](181-web-integracao.md) | Planejada · M16 | AET-169 por operação, conforme [decomposição](../docs/roadmap/decomposicao-169.md) |
 | AET-183 | [Apps Flutter em release no QuickCore](183-apps-flutter.md) | Concluída. Em 23/12/2026 | Recorte da AET-050 e da AET-034. Gráficos dependem do [ADR 096](../docs/decisions/decisoes.md#adr-096--egl-e-gles-do-aplicativo-sobre-angle), proposto |
 | AET-184 | [Instalador público do Aether para macOS](184-instalador-publico.md) | Em andamento · trilha das interfaces. DMG e PKG sem assinatura abrem e reabrem apps fora do checkout neste Mac. Faltam outro Mac, a licença por insumo e a publicação | AET-182 |

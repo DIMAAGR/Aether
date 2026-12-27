@@ -1831,3 +1831,29 @@ O ajuste por proporção ampliava o conteúdo e o teto fixo de 800 pontos deixav
 **Consequências.** A `Z00` produz linha de base comparável e verificável sem alterar o runtime. Cada estágio `Z01–Z10` exige medição antes/depois pela `Z11` (`AET-219`), plano de reversão independente e registro explícito de ganhos em `phys_footprint`, `T0→T8`, `frame_time p50/p95/p99` e cópias eliminadas.
 
 **Revisão.** Rever ao fim da etapa 0, se as medidas mudarem a ordem, se a `libhwui` não puder ser compilada, ao atingir paridade do apresentador Rust (`Z03`) e antes de decidir pela remoção de `Swift` ou `ANGLE`.
+
+## ADR 114 — WebView sobre o WebKit do macOS
+
+- **Estado.** Aprovada a construção pelo mantenedor em 27/12/2026, no laboratório. Tarefa: [AET-226](../../tasks/226-webview-nativa.md).
+- **Contexto.** Apps criam uma `WebView` sem alternativa, e hoje o processo termina. O login do microG é um deles. O Android separa a classe `WebView` do motor: `WebViewFactory` carrega um pacote provedor, e o motor pode ser outro.
+
+**Decisão.** O Aether oferece um provedor próprio, e a página roda no WebKit do macOS.
+
+1. O provedor é um pacote instalado como os outros, conferido por SHA-256 fixado no código. Sem ele, a sessão não anuncia `android.software.webview` e nada muda.
+2. As classes do provedor não têm motor. Traduzem os contratos do Android 15 r1 em mensagens para a sessão, que confere tipo, tamanho e a permissão `INTERNET`.
+3. O `WKWebView` vive na janela do app. O WebKit fica numa biblioteca à parte, `aether-web.dylib`, que a janela só abre no primeiro uso. O conteúdo roda nos processos isolados do próprio WebKit. O app não recebe porta, descritor nem memória deles.
+4. Teclado e mouse vão do macOS à página. O que se digita nela não passa pelo app nem pela sessão.
+5. Os dados são descartáveis nesta versão.
+6. A página não alcança o próprio Mac: `localhost`, `127.0.0.0/8`, `0.0.0.0/8` e `::1`, em qualquer escrita, são recusados. No Android esses endereços são do aparelho, e aqui dariam ao app os serviços locais do usuário. A regra de conteúdo do WebKit não basta, porque na navegação ele conecta antes de consultá-la. Por isso o endereço é conferido também antes. Um nome público que resolve para o Mac ainda depende só do WebKit.
+7. Método não atendido responde com erro claro. Nenhum tratamento por nome de pacote.
+
+| Alternativa | Motivo |
+| --- | --- |
+| Abrir no navegador padrão | O cookie do login fica no navegador, e a ponte com o app não existe |
+| WebView do Android em Chromium | 208 MB, distribuição do Google e renderizadores em serviços isolados que a sessão ainda não oferece. Fica como reserva |
+| Processo separado só para a página | Sobreposição de janelas de processos diferentes, com foco e movimento frágeis. O WebKit já isola o conteúdo |
+| Copiar imagens da página para o app desenhar | Latência e memória por quadro, e o texto digitado passaria pelo app |
+
+**Consequências.** A página fica acima do que o app desenha, inclusive diálogos. O motor não é o Chromium: detalhes de CSS, cookies de terceiros e agente podem diferir. A janela em Rust da [AET-211](../../tasks/211-zephyr-apresentador-rust.md) precisará da mesma parte.
+
+**Revisão.** Rever se um app exigir desenho da página em `Canvas`, se o login for recusado pelo motor, ou ao guardar dados por app.
