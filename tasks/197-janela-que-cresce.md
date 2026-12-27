@@ -36,9 +36,31 @@ A pilha 89/98 de observeClose corresponde à rejeição de geometria no worker v
 
 **Fato.** No perfil fixo do QuickCore, `resize 600 1000` seguido de `resize 600 1200` nunca apresenta o segundo tamanho. Repete em Calculadora e Notes, em Legacy e em Zephyr (`run-20261225-193522`, `193549`). O Core envia o pedido, o app refaz o layout e desenha com 600×1000.
 
-**Hipótese forte, por leitura.** Desde `0.23.11+169` a resposta de `relayout` iguala a configuração global à da tarefa (`window_session.rs`). Com as duas iguais, o `ViewRootImpl` calcula o layout sozinho com os limites que já tinha. Encolher cabe neles, crescer não.
+**Causa, por leitura do nosso código e do AOSP `android-15.0.0_r1`.** A hipótese se confirma na leitura, e a correção funcionou em execução.
 
-- [ ] Confirmar com um teste de `relayout` e corrigir sem reabrir o defeito que a `0.23.11+169` resolveu. Repetir na sessão interativa, que usa outro perfil.
+1. O pedido de tamanho chega como `Window.setLayout` (`FrameworkProbe.java`). A configuração da Activity só muda depois que o tamanho está na tela (`WindowSessions::sized`, `ActivityAuthority::change_size`).
+2. `ViewRootImpl.relayoutWindow` (9191 a 9228) compara a `windowConfiguration` da Activity com a global da última resposta. Sem diferença, calcula o quadro sozinho e só avisa por `relayoutAsync`.
+3. Nesse caminho, `WindowLayout.computeFrames` recebe os limites da Activity, ainda 600×1000, e ajusta o quadro a eles. Os 1200 pedidos viram 1000. Como o tamanho novo nunca aparece, a configuração também nunca muda.
+4. Até `0.23.10+168` a global tinha os limites do display, como no r1 (`WindowState.getProcessGlobalConfiguration`). Numa janela reduzida havia diferença, e o app perguntava ao Core.
+
+**Defeito que a `0.23.11+169` resolveu.** O ES File Explorer copia a configuração da Application para a Activity. Ela ficava igual à global, e o app calculava sozinho uma superfície de 4096×4096. Voltar à global do display reabriria isso.
+
+**Correção na `0.23.39+197` (26/12/2026).** Quando a tarefa é menor que o display, a global da resposta mantém os limites da tarefa e sai com `WINDOWING_MODE_FREEFORM`. Difere da Activity pelo modo e da Application pelos limites, e o app pergunta nos dois casos. A Activity conserva o modo que tinha. Com a janela do tamanho do display, a resposta continua a original. Custo: o `relayout` da janela menor volta a ser síncrono, como antes da `+169`.
+
+Testes escritos: `a_shrunk_window_asks_again_before_it_grows`, novo, e `relayout_reports_task_bounds_as_merged_global_config`, com duas verificações a mais.
+
+**Segunda mudança, separada: `displayFrame` do `relayout`.** A janela base recebia o display inteiro. No r1, `WindowLayout.computeFrames` parte de `win.getBounds()`, e o app mede os menus com esse valor (`ViewRootImpl.getWindowVisibleDisplayFrame`, `PopupWindow.getMaxAvailableHeight`). Agora a resposta traz os limites da tarefa. Os limites de ±100000 ficam só para janela anexada com `FLAG_LAYOUT_NO_LIMITS`. Não limita o crescimento: na resposta síncrona o tamanho vem de `frame`, e `displayFrame` só serve a consultas do app. Entre o pedido e a configuração nova, um menu ainda é medido pelo tamanho anterior. A configuração força outro `relayout` (`ViewRootImpl.updateConfiguration`), que atualiza o valor. Origem na [AET-199](199-menu-em-tela-cheia.md). Também não compilada nem executada. Testes: `a_recreated_window_starts_with_the_size_of_its_activity` e `attached_dropdown_uses_the_resized_base_frame`, ampliados.
+
+**Hipótese.** No perfil interativo a janela já nasce menor que o display, então crescer falharia desde o início, sem encolher antes.
+
+**Risco em aberto, anterior a esta correção.** Numa troca de idioma, um `relayout` pode levar a sequência global nova antes da transação. O `ActivityThread` aplicaria então ao processo os limites da tarefa e, agora, o modo livre. Vem da `+169` e não foi observado.
+
+**Também no Graphics Lab (26/12/2026).** Mesmo resultado com o app parado (`run-20261226-202800.2biIJLRz`) e animado, nas builds já enviadas (`-202502.uujD5mQD`, `-202529.PHy6NG7y`) e nos três caminhos de mistura da AET-213. Não depende de animação nem do compositor. O perfil também é o fixo.
+
+- [x] Os testes passam com a correção e os de cada mudança falham sem ela (`run-20261226-213442.XbQP8WC6`).
+- [x] Perfil fixo: 600×1000, 600×1200, 500×900 e 600×1334 no Graphics Lab, em Legacy e Zephyr (`-213351.RDQ6wnUn`, `-213401.a0sbtQq7`). Calculadora, Notes e Clock também cresceram nos dois motores.
+- [ ] Sessão interativa, também sem encolher antes.
+- [ ] Repetir o ES File Explorer, que não está no laboratório.
 
 ## Critérios de conclusão
 

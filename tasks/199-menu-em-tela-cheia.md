@@ -63,12 +63,12 @@ O Aether recusou um `relayout` com `EX_UNSUPPORTED_OPERATION`. O app não trata 
 ## Implementação de 24/12/2026 (0.22.4+143)
 
 - **Causa raiz do crash do menu em tela cheia (`dialog bounds`).** Ao maximizar pelo botão verde numa tela 16:10, o `android_window.swift` redimensiona a janela base para `1080×675` (`parent.bottom = 675`). O menu de três pontinhos (`TYPE_APPLICATION_SUB_PANEL`, `gravity = START|TOP|DISPLAY_CLIP_VERTICAL = 0x1080_0033`) do Fossify Notes possui 22 itens (altura medida `> 675`), fazendo `y + height > parent.bottom`. Em `dialog.rs`, `axis(..., anchored: true)` recusava `end > parent` e `offset < 0` retornando `None`, levando `IWindowSession.relayout` a lançar `EX_UNSUPPORTED_OPERATION` — exatamente a pilha relatada.
-- **Correção estrutural (Android 15 r1 `Gravity.apply` + `Gravity.applyDisplay`).** Em [dialog.rs](file:///Users/italomatos/developer/miscelaneous/aether/src/subsystems/android/display/window_session/dialog.rs):
+- **Correção estrutural (Android 15 r1 `Gravity.apply` + `Gravity.applyDisplay`).** Em [dialog.rs](../src/subsystems/android/display/window_session/dialog.rs):
   - Extraída `anchored_axis` que aplica `DISPLAY_CLIP_VERTICAL` / `DISPLAY_CLIP_HORIZONTAL` (clipando frames que intersectam `[0, parent]` em vez de recusar) e deslocamento quando `FLAG_LAYOUT_NO_LIMITS == 0`, mantendo rejeição de âncoras totalmente fora de `parent`, tamanhos inválidos (`0`, `> 16384`) e offsets fora do limite.
   - Expandido `TYPE_APPLICATION_SUB_PANEL` para gravidades LTR válidas (`0x33`/`0x35`/`0x53`/`0x55`), `WRAP_CONTENT`/`MATCH_PARENT`, popups com `NO_LIMITS == 0` e flags de layout seguras (`FLAG_LAYOUT_IN_SCREEN`, `FLAG_LAYOUT_INSET_DECOR`, `FLAG_FULLSCREEN`, `FLAG_DIM_BEHIND`), preservando bloqueio de `FLAG_SECURE`, `FLAG_SCALED`, `FLAG_NOT_TOUCHABLE` e `FLAG_NOT_TOUCH_MODAL`.
   - Aplicado recorte `DISPLAY_CLIP_*` também em `menu_geometry`.
 - **Evidências (`0.22.4+143`).**
-  - Novo teste `fullscreen_landscape_overflow_menu_clips_and_returns_cleanly` em [tests.rs](file:///Users/italomatos/developer/miscelaneous/aether/src/subsystems/android/display/window_session/tests.rs) validando menu de 1512 px em `1080×675`, `y = -40` puxado por `tryFitVertical`, retorno de tela cheia (`1080×2400`) com menu aberto, foco/dispensa e controles negativos.
+  - Novo teste `fullscreen_landscape_overflow_menu_clips_and_returns_cleanly` em [tests.rs](../src/subsystems/android/display/window_session/tests.rs) validando menu de 1512 px em `1080×675`, `y = -40` puxado por `tryFitVertical`, retorno de tela cheia (`1080×2400`) com menu aberto, foco/dispensa e controles negativos.
   - Suíte `keystore`: **1337 aprovados, 0 falhas, 20 ignorados** (`run-20261224-164812.Z3ZFYwdb`).
   - Build release `aether 0.22.4 (build 143)` (`run-20261224-165014.qm3gh567`) e dashboard **55 aprovados** (`run-20261224-165114.yOcXOJm8`).
   - Lançamento real de `org.fossify.notes` em `--regime quickcore` (`run-20261224-165130.Xc8pR1oJ`, saída `0`, sem `SIGABRT`/exceções).
@@ -78,3 +78,47 @@ O Aether recusou um `relayout` com `EX_UNSUPPORTED_OPERATION`. O app não trata 
 - `run-20261225-144256.cEIteo92` (`activity-85f520396515f0f16e94f79676bea5de`, `target/release/aether-audit-172`): digitou `fsmenu`, entrou em tela cheia nativa (`points=2048x1286`), retornou (`points=300x667`), `exit=0`, `complete=true`, `fatal: []`, `refused: []`.
 - `run-20261225-144408.YxoYxtUH` (`activity-e4e010a3a03ea6e2383e7edc214cf428`): abriu menu de três pontinhos em `600×1334` (`0-5-menu-normal.png`: `Share`…`About`), redimensionou para `600×400`, abriu o menu recortado (`0-13-menu-short.png`: `Share`…`Open file`), entrou em tela cheia nativa com o menu aberto (`0-16-menu-fs.png`, `points=2048x1286`, `drawable=600x400`), saiu de tela cheia com o menu aberto (`0-19-menu-restored.png`, `points=300x240`), `exit=0`, `complete=true`, `fatal: []`, `refused: []`, `input_ms p50=75.8 ms / p95=99.1 ms`.
 - Resta para encerrar a AET-199: confirmar os menus dos demais apps do M07 em tela cheia, aviso de certificado do VLC (`AET-204`) e baseline M00 no encerramento do marco.
+
+## Revisão da causa por leitura (26/12/2026)
+
+Fontes: código atual, commit do relato (`479a058f`, 0.15.0+119) e AOSP `android-15.0.0_r1`. Nada foi compilado nem executado.
+
+**Fatos**
+
+1. **O runtime informa ao app uma área maior que a janela.** Em `window_session.rs:1878-1890`, o `relayout` síncrono da janela base devolve `displayFrame = whole(full)`, o display inteiro. Era igual no build 119. No r1, `WindowLayout.computeFrames` parte dos limites da janela (`outDisplayFrame.set(windowBounds…)`), e `DisplayPolicy.layoutWindowLw` passa `win.getBounds()`.
+2. **O app mede o menu com esse valor.** `ViewRootImpl.getWindowVisibleDisplayFrame` lê `mTmpFrames.displayFrame`. `PopupWindow.getMaxAvailableHeight` e `findDropDownPosition` usam o resultado. Um menu medido assim pode ser mais alto que a janela.
+3. **No build 119, a recusa era certa quando o menu passava da borda.** O `axis(…, anchored)` de `dialog.rs` devolvia `None` com `end > parent`, e o `relayout` respondia `EX_UNSUPPORTED_OPERATION`. O r1 não recusa o pedido por posição.
+4. **A correção de 24/12 cobre o recorte vertical, não a origem.** O `displayFrame` continua errado. No modo desktop o display reservado tem 4096×4096 (`display.rs`).
+5. **Resta uma recusa equivalente na horizontal.** `anchored_axis` termina em `None` quando o popup passa da borda, não tem `DISPLAY_CLIP_HORIZONTAL` e tem `FLAG_LAYOUT_NO_LIMITS`. O `ListPopupWindow` sempre pede `setIsClippedToScreen(true)`, que liga essa flag, e o `PopupWindow` só acrescenta o recorte vertical. Exemplo: `x=400`, largura 515, janela de 600.
+
+**Correções ao registro anterior**
+
+- O texto da recusa da sessão do relato não foi guardado. `dialog bounds` vem da leitura. Os "22 itens" e os `1080×675` não têm evidência de sessão. A 420 dpi, itens de 48 dp têm 126 px, e seis já passam de 675 px.
+- As provas de 25/12 não repetem o relato. `cEIteo92` não abriu menu. `YxoYxtUH` abriu o menu antes da tela cheia, e o `drawable` ficou em 600×400. Falta maximizar e **depois** abrir o menu.
+
+**Hipótese:** a sessão do relato caiu por esse caminho. É a única das cinco recusas que depende do tamanho da janela e da medida do menu, fora o teto de bytes da superfície.
+
+### Mudança proposta (arquivos de outra frente, não aplicada)
+
+A. `window_session.rs`, `relayout`. `bounds` já existe na função:
+
+```rust
+display_frame: if attached && window.flags & 0x200 != 0 {
+    /* ±100_000, como hoje */
+} else {
+    whole(bounds)
+},
+```
+
+`InsetsState::for_display` fica como está: no r1 ele descreve o display.
+
+B. `dialog.rs`, `anchored_axis`. Trocar a recusa final pelo deslocamento para dentro da janela, também com `NO_LIMITS`, e usar o mesmo caminho quando o popup recortável estiver todo fora. O r1 deixaria o popup sair da janela. O Aether o traz para dentro porque a janela do Mac é o limite visível. Isso muda os controles `x = -1` (`anchored_geometry_limits_the_frame_and_offsets_the_shadow`) e `y = 700` (`fullscreen_landscape_overflow_menu_clips_and_returns_cleanly`), que hoje exigem a recusa. Exige decisão registrada. Tamanho zero e valores acima de 16384 continuam recusados.
+
+Testes que falham antes:
+
+- A: em `a_recreated_window_starts_with_the_size_of_its_activity`, conferir que o `displayFrame` do `relayout` (`bytes[28..44]`) é `whole(expected)`. Com 1080×1640, hoje vem 1080×2400.
+- B: `dialog::geometry` com `x=400`, medida 515×294, `flags=0x41860200`, `gravity=0x10800033` e pai 600×400. Hoje devolve `None`. Esperado: `left=85`, `right=600`.
+
+### Experimento que decide
+
+Com `-l`: abrir o Notes, escrever, maximizar, esperar `activity-authority: window size`, e só então tocar nos três pontinhos. Repetir com a janela apenas ampliada. No build 119, `dialog bounds` com `requested` mais alto que `parent` confirma a hipótese. `dialog surface` ou outra recusa a derruba. No build atual, o menu deve abrir. Depois de A, a altura pedida deve caber na janela sem recorte.

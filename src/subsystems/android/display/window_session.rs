@@ -93,6 +93,9 @@ const EX_ILLEGAL_ARGUMENT: i32 = -3;
 const EX_ILLEGAL_STATE: i32 = -5;
 const EX_UNSUPPORTED_OPERATION: i32 = -7;
 
+/// `WindowConfiguration`: a task that takes only a part of its display.
+const WINDOWING_MODE_FREEFORM: i32 = 5;
+
 /// A process the composition started, with what its windows need: the
 /// activity token as seen by this endpoint, the compat factor of
 /// its `CompatibilityInfo`, its configurations (global, override and
@@ -1869,13 +1872,21 @@ impl<'a, A: App> WindowSessions<'a, A> {
         let mut window_global = layout.activity.clone();
         window_global.seq = layout.global.seq;
         window_global.window.activity_type = layout.global.window.activity_type;
+        // r1 relayoutWindow also stops asking when these bounds are the ones
+        // that the Activity has, and then clamps the frame to them. The size
+        // comes from the window, before the configuration: it could never grow.
+        // The Activity itself keeps the mode of its override configuration.
+        if layout.activity.window.bounds != layout.global.window.bounds {
+            window_global.window.windowing_mode = WINDOWING_MODE_FREEFORM;
+        }
         let (bytes, offsets) = Relayout {
             result,
             frames: ClientWindowFrames {
                 frame,
-                // WindowLayout.MIN_X/Y and MAX_X/Y are protocol bounds
-                // for FLAG_LAYOUT_NO_LIMITS, independent of panel dimensions.
-                display_frame: if attached {
+                // r1 WindowLayout: the bounds of the task, by which an app
+                // measures its menus. With FLAG_LAYOUT_NO_LIMITS a popup gets
+                // MIN_X/Y and MAX_X/Y instead.
+                display_frame: if attached && window.flags & dialog::FLAG_LAYOUT_NO_LIMITS != 0 {
                     scaled(
                         Rect {
                             left: -100_000,
@@ -1886,7 +1897,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
                         inverse,
                     )
                 } else {
-                    whole(full)
+                    whole(bounds)
                 },
                 attached_frame: if attached { parent_frame } else { None },
                 parent_frame: Rect::default(),

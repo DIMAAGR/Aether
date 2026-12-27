@@ -541,6 +541,106 @@ fn desktop_window_starts_inside_its_display_and_rejects_unrelated_bounds() {
     assert!(Process::from_start(&start, screen).is_err());
 }
 
+/// r1 `WindowConfiguration.diff(reported, false) == 0`, with which
+/// `ViewRootImpl.relayoutWindow` computes the frame inside `own.bounds` and
+/// only tells the result to the window manager.
+fn lays_out_alone(
+    own: &crate::android::activity::configuration::WindowConfiguration,
+    reported: &crate::android::activity::configuration::WindowConfiguration,
+) -> bool {
+    let same = |own: i32, reported: i32, undefined: i32| reported == undefined || own == reported;
+    own.bounds == reported.bounds
+        && (reported.app_bounds.is_none() || own.app_bounds == reported.app_bounds)
+        && own.max_bounds == reported.max_bounds
+        && same(own.windowing_mode, reported.windowing_mode, 0)
+        && same(own.activity_type, reported.activity_type, 0)
+        && same(own.always_on_top, reported.always_on_top, 0)
+        && same(own.rotation, reported.rotation, -1)
+        && same(own.display_rotation, reported.display_rotation, -1)
+}
+
+/// AET-197: the size is asked of the window first, and the Activity has it in
+/// its configuration only once it is on screen.
+#[test]
+fn a_shrunk_window_asks_again_before_it_grows() {
+    use crate::android::activity::configuration::Configuration;
+    let app = Recorder::default();
+    let mut b = Bench::new(&app);
+    b.sessions.processes.clear();
+    let mut process = counter();
+    process.activity_token = Binder::Handle(17);
+    process.factor = 1.;
+    b.sessions.admit(process).unwrap();
+    let main = |id| translated(id, Some(17));
+    let sized = |height: i32| {
+        let (mut bytes, objects) = main("61");
+        let attrs = objects[0] as usize + 28 + 4;
+        let requested = bytes.len() - 24;
+        for (at, value) in [
+            (attrs, 1080),
+            (attrs + 4, height),
+            (attrs + 36, 0x33),
+            (requested, 1080),
+            (requested + 4, height),
+        ] {
+            bytes[at..at + 4].copy_from_slice(&value.to_le_bytes());
+        }
+        (bytes, objects)
+    };
+    let reported = |answer: &Answer| {
+        assert_eq!(exception(answer), 0);
+        let mut r = Reader::new(&answer.parcel.bytes[12..]);
+        let frame = Rect::read(&mut r).unwrap();
+        for _ in 0..2 {
+            Rect::read(&mut r).unwrap();
+        }
+        for _ in 0..3 {
+            r.i32().unwrap(); // no attached frame, cutout, compat scale
+        }
+        let global = Configuration::read(&mut r).unwrap();
+        (frame, global, Configuration::read(&mut r).unwrap())
+    };
+    let channel = b.call(ADD_TO_DISPLAY_AS_USER, &main("54"));
+    assert_eq!(exception(&channel), 0);
+
+    // One that fills its display cannot grow and keeps the original answer.
+    let (frame, global, activity) = reported(&b.call(RELAYOUT, &main("61")));
+    assert_eq!(frame, whole([1080, 2400]));
+    assert_eq!(global, b.sessions.processes[0].layout.global);
+    assert!(lays_out_alone(&activity.window, &global.window));
+    assert_eq!(b.call(FINISH_DRAWING, &main("64")).drawn, Some(PID));
+
+    let sequence = activity.seq + 1;
+    b.sessions
+        .change_size(17, [1080, 1640], sequence, false)
+        .unwrap();
+    let (frame, global, activity) = reported(&b.call(RELAYOUT, &sized(1640)));
+    assert_eq!(frame, whole([1080, 1640]));
+    assert_eq!(activity, b.sessions.processes[0].layout.activity);
+    assert_eq!(activity.window.bounds, whole([1080, 1640]));
+    // Alone, the client would clamp the next size to 1640.
+    assert!(!lays_out_alone(&activity.window, &global.window));
+    // 0.23.11+169: nor may it fill the display when the app gave its Activity
+    // the configuration of the Application.
+    let application = &b.sessions.processes[0].layout.global;
+    assert!(!lays_out_alone(&application.window, &global.window));
+
+    // The Activity still has 1640 when the window gets 2000.
+    let (frame, _, activity) = reported(&b.call(RELAYOUT, &sized(2000)));
+    assert_eq!(frame, whole([1080, 2000]));
+    assert_eq!(activity.window.bounds, whole([1080, 1640]));
+    let layout = b.sessions.windows[0].layout.unwrap();
+    assert_eq!(layout.extent, [1080, 2000]);
+
+    b.sessions
+        .change_size(17, [1080, 2400], sequence + 1, false)
+        .unwrap();
+    let (frame, global, activity) = reported(&b.call(RELAYOUT, &sized(2400)));
+    assert_eq!(frame, whole([1080, 2400]));
+    assert!(lays_out_alone(&activity.window, &global.window));
+    b.sessions.revoke_all(&mut b.windows);
+}
+
 #[test]
 fn relayout_reports_task_bounds_as_merged_global_config() {
     let mut start = crate::android::activity::authority::captured_start();
@@ -599,6 +699,11 @@ fn relayout_reports_task_bounds_as_merged_global_config() {
             assert_eq!(global_reply.window.activity_type, layout.global.window.activity_type);
             assert_eq!(global_reply.seq, layout.global.seq);
             assert_eq!(override_reply, layout.activity);
+            // Neither an Activity as it is nor one that copied the
+            // configuration of its Application may lay out by itself.
+            for own in [&layout.activity, &layout.global] {
+                assert!(!lays_out_alone(&own.window, &global_reply.window));
+            }
             assert_eq!(sessions.processes[0].layout.global.window.bounds, Rect { left: 0, top: 0, right: 4096, bottom: 4096 });
         }
     }
@@ -1098,8 +1203,25 @@ fn attached_dropdown_uses_the_resized_base_frame() {
     );
     assert_eq!(b.sessions.windows[1].layout.unwrap().extent, [515, 140]);
 
+    // Without FLAG_LAYOUT_NO_LIMITS its displayFrame is the area of the task.
+    let (mut limited, objects) = dropdown("61", WINDOW);
+    let start = objects[1] as usize - 76;
+    limited[start + 20..start + 24].copy_from_slice(&0x41860000i32.to_le_bytes());
+    let limited = b.call(RELAYOUT, &(limited, objects));
+    assert_eq!(exception(&limited), 0);
+    assert_eq!(
+        limited.parcel.bytes[28..44],
+        [0i32, 0, 1080, 2400].map(i32::to_le_bytes).concat()
+    );
+
     let layout = b.call(RELAYOUT, &dropdown("61", WINDOW));
     assert_eq!(exception(&layout), 0);
+    assert_eq!(
+        layout.parcel.bytes[28..44],
+        [-100_000i32, -100_000, 100_000, 100_000]
+            .map(i32::to_le_bytes)
+            .concat()
+    );
     assert_eq!(
         layout.parcel.bytes[64..80],
         [0i32, 0, 1080, 1640].map(i32::to_le_bytes).concat()
@@ -1213,7 +1335,14 @@ fn a_recreated_window_starts_with_the_size_of_its_activity() {
         let expected = size.unwrap_or([1080, 2400]);
         let channel = b.call(ADD_TO_DISPLAY_AS_USER, &main("54"));
         assert_eq!(exception(&channel), 0);
-        assert_eq!(exception(&b.call(RELAYOUT, &main("61"))), 0);
+        let reply = b.call(RELAYOUT, &main("61"));
+        assert_eq!(exception(&reply), 0);
+        // displayFrame, by which the app measures its menus.
+        let bounds = [0, 0, expected[0], expected[1]];
+        assert_eq!(
+            reply.parcel.bytes[28..44],
+            bounds.map(i32::to_le_bytes).concat()
+        );
         let layout = b.sessions.windows[0].layout.unwrap();
         assert_eq!(layout.extent, expected);
         assert_eq!(layout.frame, whole(expected));
