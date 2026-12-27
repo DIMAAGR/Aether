@@ -6,7 +6,7 @@
 - **Consentimento do token pronto em `0.23.45+203`.** 105 de 105 respostas de contas iguais. A pergunta na janela só foi vista em teste. [Evidência](../../tasks/evidencias/201/README.md#consentimento-do-token-02345203).
 - **Escolha de conta escrita em `0.23.46+204`.** Falta ver a folha com a tela desbloqueada: `python3 tests/differential/account_choice.py APKS --aether BINÁRIO --home LAB --out PASTA`. [Evidência](../../tasks/evidencias/201/README.md#escolha-de-conta-02346204).
 - **"Adicionar conta" escrito em `0.23.47+205`.** A tela de login de outro app abre e devolve a conta. Faltam 10 de 91 respostas, com a tela desbloqueada: o mesmo comando acima. [Evidência](../../tasks/evidencias/201/README.md#adicionar-conta-02347205).
-- **Próximo, sem depender da tela.** Contas no Aether Settings: listar, ver quem tem acesso e retirar o acesso ([AET-182](../../tasks/182-configuracoes-android.md)).
+- **Contas no Aether Settings prontas em `0.23.48+206`.** Mostra quem tem acesso e retira. Prova: `python3 interfaces/settings/tests/accounts.py BINÁRIO PASTA`, sem janela visível.
 
 27/12/2026 · M07.5 / [AET-204](../../tasks/204-rede-dos-apps.md) · **`0.23.43+201`. Soquetes não se perdem mais ao passar de um processo para outro.** [Evidência](../../tasks/evidencias/204/README.md#soquetes-em-trânsito-02343201).
 

@@ -52,6 +52,7 @@ enum Job {
     Stop(String),
     ResetEnvironment(String),
     RemoveAccount { account_type: String, name: String },
+    RevokeAccount { account: Account, package: String },
     SetZoom(u32),
     SetGraphics(GraphicsEngine),
     SetMicrog(bool),
@@ -86,7 +87,8 @@ enum Target {
     Stop(String),
     Lose { loss: Loss, package: String },
     ResetEnvironment(Environment),
-    RemoveAccount(crate::model::Account),
+    RemoveAccount(Account),
+    RevokeAccount { account: Account, package: String },
     ZoomControl,
     GraphicsControl,
     SetMicrog(bool),
@@ -742,7 +744,7 @@ impl Controller {
                 self.display_page(snapshot.zoom, snapshot.graphics)
             }
             Page::Section(Section::Storage) => self.storage_page(apps),
-            Page::Section(Section::Accounts) => self.accounts_page(&snapshot.accounts),
+            Page::Section(Section::Accounts) => self.accounts_page(&snapshot.accounts, apps),
             Page::Section(Section::Developer) => self.developer_page(&snapshot.environments),
             Page::Section(Section::About) => self.about_page(snapshot),
             Page::Section(_) => self.privacy_page(apps, snapshot.microg_enabled),
@@ -1031,35 +1033,60 @@ impl Controller {
         card(&[line], mtm)
     }
 
-    fn accounts_page(&self, accounts: &[crate::model::Account]) -> Vec<(Retained<NSView>, f64)> {
+    fn accounts_page(
+        &self,
+        accounts: &Result<Vec<Account>, String>,
+        apps: &[App],
+    ) -> Vec<(Retained<NSView>, f64)> {
         let mtm = self.mtm();
         let mut views = self.header(
             &Section::Accounts.look(),
             "Android accounts stored locally in Aether. Passwords and tokens are encrypted at rest and never shown here.",
         );
-        let rows: Vec<_> = accounts
-            .iter()
-            .map(|account| {
+        let accounts = match accounts {
+            Ok(accounts) => accounts,
+            Err(error) => {
+                let failed = format!("Aether could not read the accounts: {error}");
+                views.push((self.text(&failed, 13.0), 0.0));
+                return views;
+            }
+        };
+        let cards = accounts.iter().map(|account| {
                 let button = self.button(
                     "Remove…",
                     &format!("Remove account {}", account.name),
                     Some(Target::RemoveAccount(account.clone())),
                 );
                 let details = [format!("{} · {}", account.account_type, account.owner)];
-                row(None, &account.name, &details, Some(&button), mtm)
-            })
-            .collect();
-        views.push(if rows.is_empty() {
-            (
-                self.text(
-                    "No Android account is registered on this Mac yet.",
-                    13.0,
-                ),
+                let mut rows = vec![row(None, &account.name, &details, Some(&button), mtm)];
+                rows.extend(account.allowed.iter().map(|package| {
+                    let app = apps.iter().find(|app| app.package == *package);
+                    let name = app.map_or(&**package, App::name);
+                    let button = self.button(
+                        "Remove Access…",
+                        &format!("Remove access of {name} to {}", account.name),
+                        Some(Target::RevokeAccount {
+                            account: account.clone(),
+                            package: package.clone(),
+                        }),
+                    );
+                    row(
+                        Some(&picture(app.and_then(|app| app.icon.as_deref()), 28.0, mtm)),
+                        name,
+                        &["Can sign in with this account".to_owned()],
+                        Some(&button),
+                        mtm,
+                    )
+                }));
+                (card(&rows, mtm), 14.0)
+            });
+        views.extend(cards);
+        if accounts.is_empty() {
+            views.push((
+                self.text("No Android account is registered on this Mac yet.", 13.0),
                 0.0,
-            )
-        } else {
-            (card(&rows, mtm), 0.0)
-        });
+            ));
+        }
         views
     }
 
@@ -1257,6 +1284,19 @@ impl Controller {
                     ),
                     ("Remove", "Cancel"),
                     Job::RemoveAccount { account_type, name },
+                );
+            }
+            Some(Target::RevokeAccount { account, package }) => {
+                let content = self.ivars().content.borrow();
+                let app = content.app(package).map_or(&**package, App::name);
+                self.ask(
+                    &format!("Remove the access of “{app}” to “{}”?", account.name),
+                    "The app asks you again the next time it wants to sign in with this account. The account stays in Aether.",
+                    ("Remove Access", "Cancel"),
+                    Job::RevokeAccount {
+                        account: account.clone(),
+                        package: package.clone(),
+                    },
                 );
             }
             Some(Target::SetMicrog(true)) => {
@@ -1715,6 +1755,13 @@ fn work(cli: &Cli, jobs: &mpsc::Receiver<Job>) {
                 "The account was not removed",
                 cli.remove_account(&account_type, &name),
             ),
+            Job::RevokeAccount { account, package } => {
+                let taken = cli.revoke_account(&account, &package);
+                if taken.is_ok() {
+                    revoked = Some(package);
+                }
+                ("The access was not removed", taken)
+            }
             Job::SetZoom(value) => ("Display zoom did not change", cli.set_zoom(value)),
             Job::SetGraphics(engine) => {
                 ("Graphics engine did not change", cli.set_graphics(engine))

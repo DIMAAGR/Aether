@@ -797,7 +797,6 @@ fn accounts_command(args: &[String]) -> i32 {
             0
         }
         ["list", "--json"] => {
-            let esc = |s: &str| s.replace('\\', "\\\\").replace('"', "\\\"");
             let list = match accounts::list_public(&home) {
                 Ok(list) => list,
                 Err(e) => {
@@ -807,10 +806,10 @@ fn accounts_command(args: &[String]) -> i32 {
             };
             for a in list {
                 println!(
-                    "{{\"type\":\"{}\",\"name\":\"{}\",\"owner\":\"{}\"}}",
-                    esc(&a.account_type),
-                    esc(&a.name),
-                    esc(&a.owner_package)
+                    "{{\"type\":{},\"name\":{},\"owner\":{}}}",
+                    apps::quoted(&a.account_type),
+                    apps::quoted(&a.name),
+                    apps::quoted(&a.owner_package)
                 );
             }
             0
@@ -831,12 +830,23 @@ fn accounts_command(args: &[String]) -> i32 {
                 }
             }
         }
-        ["allowed"] => match accounts::list_token_grants(&home) {
+        ["allowed", rest @ ..] if matches!(rest, [] | ["--json"]) => match accounts::list_token_grants(&home) {
             Ok(grants) => {
-                if grants.is_empty() {
+                let json = !rest.is_empty();
+                if grants.is_empty() && !json {
                     println!("nenhum app com acesso a contas de outro");
                 }
                 for grant in grants {
+                    if json {
+                        println!(
+                            "{{\"type\":{},\"name\":{},\"package\":{},\"token\":{}}}",
+                            apps::quoted(&grant.account_type),
+                            apps::quoted(&grant.name),
+                            apps::quoted(&grant.package),
+                            apps::quoted(&grant.token_type)
+                        );
+                        continue;
+                    }
                     println!(
                         "{}\t{}\t{}\t{}",
                         grant.account_type, grant.name, grant.package, grant.token_type
@@ -866,7 +876,7 @@ fn accounts_command(args: &[String]) -> i32 {
             }
         }
         _ => usage_error(
-            "aether accounts <list [--json] | remove <tipo> <nome> | allowed | revoke <tipo> <nome> <pacote>>",
+            "aether accounts <list [--json] | remove <tipo> <nome> | allowed [--json] | revoke <tipo> <nome> <pacote>>",
         ),
     }
 }

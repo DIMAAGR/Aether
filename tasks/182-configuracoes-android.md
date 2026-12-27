@@ -139,7 +139,7 @@ Pedido do mantenedor em 22/12/2026. O Settings cobre o que o Core já oferece e 
 | Câmera, microfone e sensores | [AET-178](178-captura-sensores.md) | Só a permissão | Escolha gravada, sem recurso | `permissions-v1` | Marco da AET-178 |
 | Localização | [AET-179](179-localizacao-mapas.md) | Só a permissão | Escolha gravada, sem recurso | `permissions-v1` | Marco da AET-179 |
 | Segundo plano | [AET-180](180-segundo-plano.md) | Inexistente | Ausente | A definir | M15 |
-| Contas | [AET-201](201-contas-locais.md) | Pronto na CLI: `aether accounts list`, `remove`, `allowed` e `revoke` | Indisponível | Cofre de contas | M07.5. Aceite: listar as contas e os apps com acesso, e retirar o acesso. A próxima leitura do token volta a perguntar |
+| Contas | [AET-201](201-contas-locais.md) | Pronto na CLI: `aether accounts list`, `remove`, `allowed` e `revoke`, com `--json` nas duas listas | Funcional: lista, remove, mostra os apps com acesso e retira | Cofre de contas | M07.5, feito em `0.23.48+206`. [Janela](evidencias/182/accounts-206.png), [teste](../interfaces/settings/tests/accounts.py). A nova pergunta depois da retirada tem teste no runtime e falta ver em um app com a tela desbloqueada |
 
 **Regras desta parte**
 

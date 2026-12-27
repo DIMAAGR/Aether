@@ -19,7 +19,7 @@ pub struct Snapshot {
     pub version: String,
     pub apps: Vec<App>,
     pub environments: Vec<Environment>,
-    pub accounts: Vec<Account>,
+    pub accounts: Result<Vec<Account>, String>,
     pub zoom: Option<u32>,
     pub graphics: Option<GraphicsEngine>,
     pub microg_enabled: bool,
@@ -66,11 +66,6 @@ impl Cli {
         }
         apps.sort_by_key(|app| (app.name().to_lowercase(), app.package.clone()));
         let environments = parse_with(&self.run(["env", "list", "--json"])?, environment)?;
-        let accounts = self
-            .run(["accounts", "list", "--json"])
-            .ok()
-            .and_then(|text| parse_with(&text, account).ok())
-            .unwrap_or_default();
         let microg_enabled = self
             .run(["microg", "status"])
             .ok()
@@ -79,7 +74,7 @@ impl Cli {
             version,
             apps,
             environments,
-            accounts,
+            accounts: self.accounts(),
             zoom: self.run(["display", "zoom"]).ok().and_then(|s| s.trim().parse().ok()),
             graphics: self
                 .run(["display", "graphics"])
@@ -87,6 +82,12 @@ impl Cli {
                 .and_then(|s| GraphicsEngine::parse(&s)),
             microg_enabled,
         })
+    }
+
+    fn accounts(&self) -> Result<Vec<Account>, String> {
+        let accounts = parse_with(&self.run(["accounts", "list", "--json"])?, account)?;
+        let grants = parse_with(&self.run(["accounts", "allowed", "--json"])?, grant)?;
+        Ok(with_grants(accounts, grants))
     }
 
     /// What an operation deletes. It changes nothing.
@@ -110,6 +111,12 @@ impl Cli {
 
     pub fn remove_account(&self, account_type: &str, name: &str) -> Result<(), String> {
         self.run(["accounts", "remove", account_type, name])
+            .map(drop)
+    }
+
+    pub fn revoke_account(&self, account: &Account, package: &str) -> Result<(), String> {
+        let (kind, name) = (&*account.account_type, &*account.name);
+        self.run(["accounts", "revoke", kind, name, package])
             .map(drop)
     }
 
@@ -168,7 +175,29 @@ fn account(value: &Value) -> Option<Account> {
         account_type: value.get("type")?.as_str()?.to_owned(),
         name: value.get("name")?.as_str()?.to_owned(),
         owner: value.get("owner")?.as_str()?.to_owned(),
+        allowed: Vec::new(),
     })
+}
+
+/// The account, by type and name, and the app that may have a token of it.
+type Grant = ((String, String), String);
+
+fn grant(value: &Value) -> Option<Grant> {
+    let text = |key: &str| Some(value.get(key)?.as_str()?.to_owned());
+    text("token")?;
+    Some(((text("type")?, text("name")?), text("package")?))
+}
+
+/// The user allows one kind of token at a time, and takes them back together.
+fn with_grants(mut accounts: Vec<Account>, grants: Vec<Grant>) -> Vec<Account> {
+    for ((account_type, name), package) in grants {
+        let account = (accounts.iter_mut())
+            .find(|account| account.account_type == account_type && account.name == name);
+        if let Some(account) = account.filter(|account| !account.allowed.contains(&package)) {
+            account.allowed.push(package);
+        }
+    }
+    accounts
 }
 
 /// Version 1 of the contract only gains fields.
@@ -377,5 +406,22 @@ mod tests {
         assert_eq!(parsed[0].name, "alice");
         assert_eq!(parsed[0].owner, "com.example.app");
         assert!(parse_with(r#"{"type":"com.example","name":"alice"}"#, account).is_err());
+    }
+
+    #[test]
+    fn each_account_shows_once_every_app_that_has_access() {
+        let accounts = r#"{"type":"t","name":"a","owner":"o"}
+{"type":"t2","name":"a","owner":"o"}"#;
+        let grants = r#"{"type":"t","name":"a","package":"p","token":"mail"}
+{"type":"t","name":"a","package":"p","token":"chat"}
+{"type":"t","name":"a","package":"q","token":"mail"}
+{"type":"t","name":"gone","package":"p","token":"mail"}"#;
+        let found = with_grants(
+            parse_with(accounts, account).unwrap(),
+            parse_with(grants, grant).unwrap(),
+        );
+        assert_eq!(found[0].allowed, ["p", "q"]);
+        assert!(found[1].allowed.is_empty());
+        assert!(parse_with(r#"{"type":"t","name":"a","package":"p"}"#, grant).is_err());
     }
 }

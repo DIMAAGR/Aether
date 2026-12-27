@@ -358,6 +358,8 @@ pub struct Account {
     pub account_type: String,
     pub name: String,
     pub owner: String,
+    /// The other apps that the user lets have its tokens, each one once.
+    pub allowed: Vec<String>,
 }
 
 /// The operations that delete data. Each one shows what goes before it runs.
