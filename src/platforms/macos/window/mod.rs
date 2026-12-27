@@ -6,6 +6,7 @@
 //! in C. Both sides have to give them bit by bit.
 //! Nothing opens this window yet, so only the tests call it.
 #![allow(dead_code)]
+mod actions;
 mod geometry;
 mod input;
 mod pacing;

@@ -19,6 +19,35 @@ struct WindowChecks {
         func parts(_ s: CGSize) -> [CGFloat] { [s.width, s.height] }
         func flag(_ value: Bool) -> String { value ? "1" : "0" }
 
+        // Every printable character in each part of an address, and the hosts
+        // that say where the page is.
+        var pages = ["", "https", "https:", "https:/", "https://", "https:///", "HTTPS://EXAMPLE.ORG/A", "Http://a.bc",
+                     "ftp://example.org", "javascript:alert(1)", " https://example.org", "https://example.org ",
+                     "https://example.org/é", "https://example.org/a\nb", "https:example.org", "//example.org",
+                     "https://example.org/%", "https://example.org/%4", "https://example.org/%zz", "https://example.org/%20",
+                     "https://example.org?a=b#c", "https://example.org#a#b", "https://example.org//a://b",
+                     "https://user@example.org", "https://:@example.org", "https://example.org:", "https://example.org:80/"]
+        for host in ["a.b", "a.bc", "a.b1", "a.1b", "a..bc", ".a.bc", "a.bc.", "-a.bc", "a-.bc", "a-b.bc", "a.b-c", "a_b.cd",
+                     "1.2.3.4", "x.local", "x.LOCAL", "x.localhost", "x.internal", "x.locals", "localhost", "org", "xn--a.org",
+                     "xn--bcher-kva.org", "www.XN--bcher-kva.org", "a.xn--p1ai", "ab--c.org", "xn-a.org",
+                     "%61.org", "a%2eorg", "[::1]", String(repeating: "a", count: 63) + ".org", String(repeating: "a", count: 64) + ".org",
+                     String(repeating: "ab.", count: 83) + "orgs", String(repeating: "ab.", count: 83) + "orgsa"] {
+            pages.append("https://" + host)
+            pages.append("http://" + host + "/path")
+        }
+        for code in 33...126 {
+            let c = String(UnicodeScalar(UInt8(code)))
+            pages += ["https://example.org/a\(c)b", "https://example.org/?a\(c)b", "https://example.org/#a\(c)b",
+                      "https://exa\(c)mple.org/", "https://example.org\(c)", "https\(c)://example.org"]
+        }
+        for extra in [4075, 4076] { pages.append("https://example.org/" + String(repeating: "a", count: extra)) }
+        for page in pages {
+            let hex = page.utf8.map { String(format: "%02x", $0) }.joined()
+            print("web", "x" + hex, "=", flag(WebHandoff.destination(page) != nil))
+        }
+
+        for kind in UInt8(1)...20 where kind != 13 { print("keeps", kind, "=", flag(UserClick.keepsFiles(kind))) }
+
         let signals: [DisplayReceipt.Signal] = [.gpu(true), .gpu(false), .display(42.5), .display(0),
                                                 .display(-1), .display(.nan), .display(.infinity)]
         for a in signals { for b in signals { for c in signals {

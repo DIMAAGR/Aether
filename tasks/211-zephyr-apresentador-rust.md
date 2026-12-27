@@ -1,6 +1,6 @@
 # AET-211 — Zephyr Z03: apresentador nativo macOS em Rust (A/B com Swift)
 
-**Estado:** Em andamento. Lógica pura escrita em 27/12/2026, falta `actions.rs`, sem janela e sem uso no produto (etapa 3 da [ordem aprovada](../docs/decisions/decisoes.md#adr-113--zephyr-subsistema-gráfico-dinâmico-em-migração-incremental) em 26/12/2026) · **Depende de:** [AET-209](209-zephyr-fundacao-core.md), [AET-210](210-zephyr-qgk-ciclo-vida.md), [AET-212](212-zephyr-memoria-zero-copy.md), [AET-213](213-zephyr-compositor.md), [AET-221](221-zephyr-nucleo-metal.md).
+**Estado:** Em andamento. Lógica pura concluída em 27/12/2026. Próxima: F2, processo e build, sem janela e sem uso no produto (etapa 3 da [ordem aprovada](../docs/decisions/decisoes.md#adr-113--zephyr-subsistema-gráfico-dinâmico-em-migração-incremental) em 26/12/2026) · **Depende de:** [AET-209](209-zephyr-fundacao-core.md), [AET-210](210-zephyr-qgk-ciclo-vida.md), [AET-212](212-zephyr-memoria-zero-copy.md), [AET-213](213-zephyr-compositor.md), [AET-221](221-zephyr-nucleo-metal.md).
 **Trilha:** Zephyr (`Z03`) · **Decisão:** [ADR 113](../docs/decisions/decisoes.md#adr-113--zephyr-subsistema-gráfico-dinâmico-em-migração-incremental).
 
 ## Objetivo
@@ -43,7 +43,9 @@ A lógica sem janela tem ritmo, geometria e entrada, em `src/platforms/macos/win
 - [x] Diferença proposital: o quadro sem tamanho, de remetentes antigos, é recusado. Nenhum remetente atual da janela o envia.
 - [x] Oito mutações do leitor. Uma, na folga da linha, passou de primeira, ganhou casos nos dois limites e agora reprova. A do prazo trava o teste em vez de reprovar.
 - [x] `state.rs`: o que a janela faz com cada evento. 15 testes. Um deles sorteia 20 mil sequências de quadros, descartes, bloqueios e fechamentos contra um Core que segue o contrato. Catorze alterações propositais: onze pegas de primeira, três ganharam caso próprio e agora são pegas.
-- [ ] `actions.rs`: folhas, avisos e Dock.
+- [x] `actions.rs`: decide cada pedido do Core (folhas, avisos, arquivos, páginas, Ajustes e Dock), sem chamar o macOS. Cinco testes e 13 alterações propositais, todas pegas. Endereços da web e a regra do clique são comparados com o Swift em 678 vetores.
+  - Os vetores acharam uma diferença: o Swift recusa nomes internacionais (`xn--`). O Rust faz igual. Aceitar esses nomes é decisão futura, porque eles permitem imitar outro endereço.
+  - Diferenças propositais: o Rust recusa um pacote com caracteres fora do nome e um tipo de resposta desconhecido na folha de permissão. O Swift os deixava passar.
 - [ ] Ler o que a tecla escreve no teclado do Mac, com acentos mortos. Isso chama o macOS e entra com a janela.
 - [x] **Fechar sem ter mostrado nada** (`0.23.52+210`). Mensagem 12, no Core, na janela Swift e no `state.rs`. Com o Mac bloqueado, a Calculadora fecha em menos de 1 s. Antes, esperava 16 s e falhava com `timed out`. A sessão continua saindo com erro, com a razão "o app fechou antes de mostrar a primeira imagem", porque nada provou que o app mostra algo.
 

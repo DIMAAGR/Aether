@@ -1,5 +1,11 @@
 //! The Swift window answered each line of the vectors. `-` is no answer.
-use super::{geometry::*, input::*, pacing::*, packet::*};
+use super::{
+    actions::{keeps_files, web},
+    geometry::*,
+    input::*,
+    pacing::*,
+    packet::*,
+};
 use crate::platforms::macos::{memory::file::shared_memory, unix_rights};
 use std::{
     fs::File,
@@ -38,6 +44,13 @@ fn answer(kind: &str, input: &[&str]) -> String {
     let place = |r: Rect| bits(&[r.x, r.y, r.size.width, r.size.height]);
     let none = || "-".to_owned();
     match kind {
+        "web" => {
+            let text = input[0][1..].as_bytes().chunks(2);
+            let byte = |pair| u8::from_str_radix(str::from_utf8(pair).unwrap(), 16).unwrap();
+            let text = String::from_utf8(text.map(byte).collect()).unwrap();
+            u8::from(web(&text)).to_string()
+        }
+        "keeps" => u8::from(keeps_files(input[0].parse().unwrap())).to_string(),
         "receipt" => {
             let mut receipt = Receipt::default();
             let told = input.iter().map(|signal| {
@@ -138,7 +151,7 @@ fn answers_what_the_swift_window_answers() {
         assert_eq!(answer(kind, &input), expected, "{line}");
         *kinds.entry(kind).or_insert(0) += 1;
     }
-    assert_eq!(kinds.len(), 13, "{kinds:?}");
+    assert_eq!(kinds.len(), 15, "{kinds:?}");
 }
 
 const AREA: Rect = Rect {
