@@ -390,7 +390,9 @@ fn put(
         entries.remove(key);
         return Ok(());
     };
-    if !valid_id(key)
+    // The type of a token may name every scope that it opens.
+    if key.is_empty()
+        || key.len() > MAX_SECRET_LEN
         || value.len() > MAX_SECRET_LEN
         || !entries.contains_key(key) && entries.len() >= MAX_ENTRIES
     {

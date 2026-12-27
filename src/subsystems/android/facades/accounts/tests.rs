@@ -396,3 +396,30 @@ fn what_the_user_allows_survives_any_text_and_goes_with_the_app_or_the_account()
     let left = accounts.read().unwrap().get(&key).unwrap();
     assert!(left.visibility.is_empty() && left.owner_package == OWNER);
 }
+
+/// A real app asks for one token with more than 512 bytes of scopes.
+#[cfg(feature = "keystore")]
+#[test]
+fn a_long_token_type_is_kept_and_one_without_end_is_refused() {
+    let home = Scratch::new();
+    let mut accounts = home.vault();
+    assert!(add(&mut accounts, "first"));
+    let mut put = |key: &str| {
+        invoke(&mut accounts, OWNER, SET_USER_DATA, |w| {
+            account(w, TYPE);
+            w.string(key).string("1");
+        })
+        .map(|_| ())
+    };
+    let scopes = "oauth2:https://example.invalid/scope ".repeat(20);
+    assert_eq!(put(&scopes), Ok(()));
+    assert_eq!(put(&"a".repeat(8193)), Err(EX_ILLEGAL_ARGUMENT));
+    assert_eq!(put(""), Err(EX_ILLEGAL_ARGUMENT));
+    // It is still there for the next session.
+    let read = invoke(&mut home.vault(), OWNER, GET_USER_DATA, |w| {
+        account(w, TYPE);
+        w.string(&scopes);
+    });
+    let read = read.unwrap();
+    assert_eq!(Reader::new(&read).nullable_string().unwrap().as_deref(), Some("1"));
+}
