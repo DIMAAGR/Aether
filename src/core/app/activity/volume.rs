@@ -399,7 +399,7 @@ mod tests {
                 child.wait()?;
             }
             drop(owner);
-            Lease::acquire(&parent, false)?;
+            released(|| Lease::acquire(&parent, false))?;
         }
         Ok(())
     }

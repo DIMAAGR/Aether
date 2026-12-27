@@ -602,6 +602,20 @@ pub(crate) unsafe fn thread_precedence(key: usize, update: Option<i32>) -> Resul
     Ok(importance)
 }
 
+/// libnotify prepares its state at its first use, on any thread, and again
+/// touches it in the child of every fork. A fork during that first use leaves
+/// the child a state that nobody will finish: macOS kills it with SIGKILL
+/// before its program starts ("os_once_t is corrupt"). This is a first use
+/// that ends before the fork, and costs one comparison afterwards.
+fn ready_to_fork() {
+    unsafe extern "C" {
+        // <notify.h>, in libSystem.
+        fn notify_is_valid_token(token: libc::c_int) -> bool;
+    }
+    // SAFETY: a lookup by number, valid for any value. It keeps nothing.
+    unsafe { notify_is_valid_token(0) };
+}
+
 /// A command whose child keeps the standard streams and what
 /// `inherit_private_fd` hands over, and nothing else.
 ///
@@ -612,6 +626,7 @@ pub(crate) fn sealed(program: impl AsRef<std::ffi::OsStr>) -> std::process::Comm
     use std::os::unix::process::CommandExt;
     const RECORD: usize = size_of::<libc::proc_fdinfo>();
     const MOST: usize = 65_536;
+    ready_to_fork();
     let mut command = std::process::Command::new(program);
     // Whole records, zeroed on demand. Allocated here because the child of a
     // process with threads must not allocate.

@@ -17,7 +17,7 @@
 
 - **Repetir a prova.** Como a de contas, com `network-probe` e `network.py`.
 - **Em aberto.** Derrubar a rede com um app aberto. Servidor local e UDP num app de terceiros.
-- **Testes intermitentes.** Com a suíte inteira em paralelo, cerca de 1 em 10 voltas falha em um teste de processos (`app_worker::tests`) ou de memória (`dontneed_zeroes_mixed_runs…`). Parte vinha dos soquetes em trânsito, corrigidos na `201`. Restam 2 falhas em 30 voltas.
+- **Testes intermitentes resolvidos em `0.23.49+207`.** 60 voltas sem falha. Duas causas eram defeitos do runtime no `fork`. [Evidência](../../tasks/evidencias/200/README.md).
 
 26/12/2026 · M07.5 / [AET-201](../../tasks/201-contas-locais.md) · **`0.23.41+199`. Contas iguais ao Android em 104 de 105 respostas.** [Evidências](../../tasks/evidencias/201/README.md).
 

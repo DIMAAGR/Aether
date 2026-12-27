@@ -25,7 +25,7 @@ pub(crate) fn lock_shared(file: BorrowedFd<'_>) -> io::Result<()> {
 #[derive(Debug)]
 pub(crate) enum WriterLease {
     Volume(File),
-    Inode { _file: File },
+    Inode { file: File, byte: libc::off_t },
 }
 
 impl WriterLease {
@@ -38,28 +38,40 @@ impl WriterLease {
     /// Lock one byte on an independent host file. Never duplicate or close
     /// the SQLite descriptor here: close would drop its POSIX record locks.
     pub(crate) fn inode(file: File, inode: u64) -> io::Result<Self> {
-        let lock = libc::flock {
-            l_start: (inode & (i64::MAX as u64 >> 1)) as i64,
-            l_len: 1,
-            l_pid: 0,
-            l_type: libc::F_WRLCK,
-            l_whence: libc::SEEK_SET as _,
-        };
-        // SAFETY: F_OFD_SETLK consumes a valid flock synchronously. The
-        // owned descriptor closes on failure and otherwise lives in the pin.
-        if unsafe { libc::fcntl(file.as_raw_fd(), libc::F_OFD_SETLK, &raw const lock) } < 0 {
-            return Err(io::Error::last_os_error());
-        }
-        Ok(Self::Inode { _file: file })
+        let byte = (inode & (i64::MAX as u64 >> 1)) as libc::off_t;
+        lock_byte(&file, byte, libc::F_WRLCK)?;
+        Ok(Self::Inode { file, byte })
     }
+}
+
+fn lock_byte(file: &File, byte: libc::off_t, kind: libc::c_short) -> io::Result<()> {
+    let lock = libc::flock {
+        l_start: byte,
+        l_len: 1,
+        l_pid: 0,
+        l_type: kind,
+        l_whence: libc::SEEK_SET as _,
+    };
+    // SAFETY: F_OFD_SETLK consumes a valid flock synchronously, on a
+    // descriptor that the caller keeps open.
+    if unsafe { libc::fcntl(file.as_raw_fd(), libc::F_OFD_SETLK, &raw const lock) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
 }
 
 impl Drop for WriterLease {
     fn drop(&mut self) {
-        if let Self::Volume(file) = self {
-            unlock(file.as_fd());
+        // The close is not enough. A process that another thread is creating
+        // holds a copy of the description until it runs its program, and the
+        // next owner would find the lock taken.
+        match self {
+            Self::Volume(file) => unlock(file.as_fd()),
+            Self::Inode { file, byte } => {
+                // Without the unlock, the last close still releases it.
+                let _ = lock_byte(file, *byte, libc::F_UNLCK);
+            }
         }
-        // The last close of the independent description releases its OFD lock.
     }
 }
 
@@ -363,6 +375,28 @@ pub(crate) fn empty_backing() -> io::Result<File> {
 mod tests {
     use super::*;
     use std::os::unix::fs::MetadataExt;
+
+    #[test]
+    fn a_dropped_inode_lease_is_free_while_a_copy_of_its_file_lives() -> io::Result<()> {
+        let path = std::env::temp_dir().join(format!("aet-lease-{}", std::process::id()));
+        let open = || {
+            let mut options = std::fs::OpenOptions::new();
+            options.read(true).write(true).create(true).truncate(false);
+            options.open(&path)
+        };
+        let file = open()?;
+        // What a process has between its fork and its program.
+        let copy = file.try_clone()?;
+        let lease = WriterLease::inode(file, 7)?;
+        let taken = WriterLease::inode(open()?, 7).unwrap_err();
+        assert_eq!(taken.kind(), io::ErrorKind::WouldBlock);
+        let other = WriterLease::inode(open()?, 8)?;
+        drop(lease);
+        let again = WriterLease::inode(open()?, 7);
+        drop((copy, other));
+        std::fs::remove_file(&path)?;
+        again.map(drop)
+    }
 
     #[test]
     fn unnamed_read_only_views_survive_writer_retirement_and_reacquisition() -> io::Result<()> {

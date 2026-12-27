@@ -32,4 +32,12 @@ Quinze alterações propositais no código, uma por vez, foram todas pegas: expo
 - Resultado, alias, tarefa nova, tela de conta e queda do dono, na sonda completa.
 - Fechar a janela sem responder.
 - Objetos dos extras em um app com janela.
-- `last_owner_releases_lock_across_exec` falhou uma vez em quatro suítes com `WouldBlock`. Causa não investigada.
+
+## Falhas intermitentes da suíte · 27/12/2026 · `0.23.49+207`
+
+Antes, 3 de 40 voltas da suíte inteira falhavam (`-062151.KuIuYAFl`). Depois, nenhuma em 60 (`-063259.mVuonH1z`).
+
+- **Defeito do runtime: processo novo morto pelo macOS.** A libnotify prepara o estado dela no primeiro uso, em qualquer thread. Um `fork` nesse instante deixa o filho com a preparação pela metade, e o macOS o mata com SIGKILL antes do programa começar. O relatório de falha diz `os_once_t is corrupt`, em `_notify_fork_child`. Havia 14 relatórios iguais desde 25/12. Abrir um app podia falhar por isso, embora nunca tenha sido visto fora dos testes. `process::sealed` agora faz o primeiro uso antes do `fork`. [Programa em C](fork_notify.c): 4 mortes em 3.000 sem a correção, nenhuma em 15.000 com ela.
+- **Defeito do runtime: arquivo ocupado sem dono.** Cada truncagem segura uma trava, que só era solta ao fechar o arquivo. A cópia de um filho entre o `fork` e o `exec` a mantinha, e a truncagem seguinte recebia `EBUSY`. A trava agora é solta explicitamente. Teste: `a_dropped_inode_lease_is_free_while_a_copy_of_its_file_lives`, que falha sem a correção.
+- **Só do teste.** `last_owner_releases_lock_across_exec` não esperava essa mesma janela. `compat_4k_relro_fixture…` conferia memória liberada em um processo onde outros testes mapeiam memória, e agora roda em processo próprio.
+- **Sem explicação.** `truncated_pid_retires_the_activation_channel` passou de 2 s uma vez em 26/12. Não voltou nas 100 voltas.

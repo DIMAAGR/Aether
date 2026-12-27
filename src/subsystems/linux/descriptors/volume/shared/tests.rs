@@ -296,6 +296,11 @@ fn a_watched_directory_reports_what_linux_reports() {
     let path = |name: &str| at(name).into_bytes();
     let make = |table: &Descriptors, path: &[u8]| table.volume_make_directory(path, 0o700);
     assert_eq!(make(&table, base.as_bytes()), Ok(Some(0)));
+    let open = |table: &mut Descriptors, path: &str, flags| {
+        let fd = open(table, path, flags);
+        assert!(fd >= 0, "{path}: {fd}");
+        fd
+    };
     let observer = observed(&mut table);
     let no_open = ALL & !inotify::OPEN;
     assert_eq!(watch(&table, &observer, base, ALL), 1);
