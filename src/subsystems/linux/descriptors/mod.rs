@@ -1330,7 +1330,8 @@ impl Descriptors {
     }
 
     /// What the app may give to another one: the end of a pipe, or a regular
-    /// file that the host opened with the same access as the guest.
+    /// file that the host opened with the same access as the guest. One of the
+    /// system image that every app may read, as a font, is the same for both.
     pub(super) fn shareable(&self, number: i32) -> Option<Arc<File>> {
         use std::io::{Seek, SeekFrom};
         let entry = self.opened.get(&number)?;
@@ -1341,7 +1342,8 @@ impl Descriptors {
                 if !resource.is_sealed()
                     && (resource.transferable
                         || resource.private_regular()
-                        || resource.in_volume()) =>
+                        || resource.in_volume()
+                        || access == 0 && resource.public_in_system()) =>
             {
                 let host = crate::platforms::fd_events::status_flags(resource.file.as_fd());
                 if entry.status_flags & O_PATH != 0
@@ -1371,7 +1373,10 @@ impl Descriptors {
             Content::Pipe(_, None) => "pipe_clone",
             Content::File(resource) if resource.is_sealed() => "sealed",
             Content::File(resource)
-                if resource.transferable || resource.private_regular() || resource.in_volume() =>
+                if resource.transferable
+                    || resource.private_regular()
+                    || resource.in_volume()
+                    || access == 0 && resource.public_in_system() =>
             {
                 if entry.status_flags & O_PATH != 0 {
                     "o_path"

@@ -27,8 +27,8 @@ pub(crate) use context_transport::{
 use domain::Lease;
 pub(crate) use domain::{ContextError, ContextNode, Domain};
 pub(crate) use parcel::{
-    CLEAR_BUF, Delivery, MAX_OFFSETS, MAX_PARCEL, Parcel, STATUS_CODE, SharedRegion, TYPE_FD,
-    valid_transaction_flags,
+    CLEAR_BUF, Delivery, FAILED_TRANSACTION, MAX_OFFSETS, MAX_PARCEL, Parcel, STATUS_CODE,
+    SharedRegion, TYPE_FD, valid_transaction_flags,
 };
 pub use policy::FixturePrincipal;
 pub(crate) use policy::PeerIdentity;

@@ -189,6 +189,23 @@ fn the_display_info_follows_the_configuration() {
 }
 
 #[test]
+fn the_stable_size_is_the_natural_one_of_the_display() {
+    let recorder = Recorder::default();
+    let config = DisplayConfiguration::new(1440, 900, 240).unwrap();
+    let mut manager = DisplayManager::new(&recorder, config);
+    let mut request = Writer::default();
+    request.interface(DESCRIPTOR);
+    let reply = manager.answer(&call(GET_STABLE_DISPLAY_SIZE, PID, &request.bytes, &[]));
+    let mut reply = Reader::new(&reply.bytes);
+    let values = [0; 4].map(|_: i32| reply.i32().unwrap());
+    assert_eq!(values, [0, 1, config.width as i32, config.height as i32]);
+    // One extra word is not this call.
+    request.i32(0);
+    let refused = manager.answer(&call(GET_STABLE_DISPLAY_SIZE, PID, &request.bytes, &[]));
+    assert_eq!(exception(&refused), EX_BAD_PARCELABLE);
+}
+
+#[test]
 fn what_the_display_manager_cannot_answer_is_refused() {
     let conversation = conversation();
     let register = conversation

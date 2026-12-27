@@ -12,7 +12,7 @@
 use super::{
     Delivery, Domain, Parcel, STRONG, WEAK,
     host_service::HostEvent,
-    parcel::{ACCEPT_FDS, MAX_OFFSETS, MAX_PARCEL, ONE_WAY, ReceivedParcel, STATUS_CODE, TYPE_FD},
+    parcel::{ACCEPT_FDS, FAILED_TRANSACTION, MAX_OFFSETS, MAX_PARCEL, ONE_WAY, ReceivedParcel, STATUS_CODE, TYPE_FD},
 };
 use crate::platforms::unix_rights;
 use std::{
@@ -36,7 +36,9 @@ const ROOT: u32 = 0;
 const PAIRS: usize = 3;
 /// How far calls nest inside one pair. The broker has 32 buffers.
 const DEPTH: u32 = 5;
-const MAX_PINS: usize = 512;
+/// Twice what `android_util_Binder.GC_INTERVAL` lets the framework of the other
+/// side create before it asks for a collection, which lets go of the unused.
+const MAX_PINS: usize = 2048;
 /// One stream for each pair and one for what belongs to no conversation.
 pub(crate) const STREAMS: usize = 2 * PAIRS + 1;
 
@@ -48,7 +50,6 @@ const PROVIDER: &str = "android.content.IContentProvider";
 const RETAIN: u8 = 2;
 const RELEASE: u8 = 3;
 const DEAD_OBJECT: i32 = -32;
-const FAILED_TRANSACTION: i32 = -74;
 
 const CALL: u8 = 1;
 const REPLY: u8 = 2;
@@ -352,7 +353,8 @@ impl Bridge {
             return Ok(());
         }
         if table.pinned.len() >= MAX_PINS {
-            return Err(ErrorKind::WouldBlock.into());
+            let reason = format!("the other app holds {MAX_PINS} objects");
+            return Err(io::Error::new(ErrorKind::WouldBlock, reason));
         }
         self.domain.change_reference(handle, RETAIN)?;
         let watched = (self.domain).death_notification(true, Some(handle), u64::from(handle));
@@ -610,12 +612,13 @@ impl Bridge {
                 frame.flags = call.flags;
                 self.outgoing(frame, &call.parcel)
             });
+        let (code, size) = (call.code, call.parcel.bytes.len());
         drop(call);
         // The buffer goes back when the other side is done. That keeps the
         // order of one-way calls and the life of an object that goes home.
         let answer = match frame {
             Err(error) => {
-                eprintln!("binder bridge: refused parcel: {error}");
+                eprintln!("binder bridge: refused parcel code={code} bytes={size}: {error}");
                 Frame::status(FAILED_TRANSACTION)
             }
             Ok(frame) => {

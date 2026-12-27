@@ -135,6 +135,10 @@ impl FileResource {
     pub(in crate::subsystems::linux) fn private_regular(&self) -> bool {
         self.private_mode.is_some_and(|m| m & 0o170000 == 0o100000)
     }
+    /// A regular file of the system image that every process may read.
+    pub(in crate::subsystems::linux) fn public_in_system(&self) -> bool {
+        self.system_mode.is_some_and(|m| m & 0o170004 == 0o100004)
+    }
 }
 
 fn snapshot(file: &File) -> io::Result<Vec<u8>> {
@@ -630,6 +634,18 @@ mod tests {
         let both = File::options().read(true).write(true).open(&path).unwrap();
         let fd = giver.publish_transferred(vec![both], true).unwrap()[0];
         assert!(giver.shareable(fd).is_none());
+        // A file of the system goes only if every app may read it.
+        let system = |table: &mut Descriptors, mode| {
+            let file = File::open(&path).unwrap();
+            let fd = table.publish_transferred(vec![file], true).unwrap()[0];
+            let Content::File(resource) = &mut table.opened.get_mut(&fd).unwrap().content else {
+                unreachable!()
+            };
+            (resource.transferable, resource.system_mode) = (false, Some(mode));
+            table.shareable(fd).is_some()
+        };
+        assert!(system(&mut giver, 0o100644));
+        assert!(!system(&mut giver, 0o100640) && !system(&mut giver, 0o40755));
         // Neither a folder nor a sealed file nor what is not open.
         let folder = File::open(std::env::temp_dir()).unwrap();
         let fd = giver.publish_transferred(vec![folder], true).unwrap()[0];

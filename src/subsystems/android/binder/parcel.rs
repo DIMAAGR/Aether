@@ -35,7 +35,9 @@ const TYPE_BINDER: u32 = 0x73622a85;
 const TYPE_HANDLE: u32 = 0x73682a85;
 pub(crate) const TYPE_FD: u32 = 0x66642a85;
 pub(super) const FLAT_BINDER_FLAG_ACCEPTS_FDS: u32 = 0x100;
-const MAX_OBJECTS: usize = 1024;
+/// Of one process. Android sets no limit here: its framework collects the ones
+/// nobody uses after each 1000 it creates, so a process may hold more than that.
+const MAX_OBJECTS: usize = 4096;
 
 pub(crate) const CLEAR_BUF: u32 = 0x20;
 
@@ -1005,6 +1007,8 @@ impl Endpoint {
 
 pub(crate) const ONE_WAY: u32 = 0x01;
 pub(crate) const STATUS_CODE: u32 = 0x08;
+/// `android::FAILED_TRANSACTION`, for the client of a call or reply that failed.
+pub(crate) const FAILED_TRANSACTION: i32 = i32::MIN + 2;
 pub(crate) const ACCEPT_FDS: u32 = 0x10;
 
 pub(crate) fn valid_transaction_flags(flags: u32, reply: bool) -> bool {

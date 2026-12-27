@@ -378,6 +378,10 @@ fn write_read(
                     Err(error) if error == -EACCES && command == BC_TRANSACTION => {
                         Submission::Refused
                     }
+                    // `binder_send_failed_reply`: only who waits learns of it.
+                    Err(error) if error == -EACCES && refused_reply(domain)? => {
+                        Submission::Complete
+                    }
                     Err(error) => {
                         status = error;
                         break;
@@ -503,6 +507,13 @@ fn write_read(
         publication_failed(binder, domain, buffer)?;
     }
     Ok(if written? { status } else { -EFAULT })
+}
+
+/// Whether the caller of this thread got a failure in place of the reply.
+fn refused_reply(domain: &Domain) -> Result<bool, Pending> {
+    use crate::subsystems::android::binder::{FAILED_TRANSACTION, STATUS_CODE};
+    let status = Parcel::new(FAILED_TRANSACTION.to_le_bytes().to_vec(), Vec::new());
+    Ok((domain.submit_parcel(threads::tid()?, true, 0, 0, STATUS_CODE, &status)).is_ok())
 }
 
 fn submit_parcel(

@@ -6,7 +6,7 @@ pub(crate) mod artd;
 pub(crate) mod launch;
 use super::{
     Delivery, Domain, Parcel, STRONG, WEAK,
-    parcel::{ACCEPT_FDS, ONE_WAY},
+    parcel::{ACCEPT_FDS, FAILED_TRANSACTION, ONE_WAY},
     wire::{Reader, TYPE_HANDLE, Writer},
 };
 use std::{
@@ -58,8 +58,6 @@ const SLOT: u32 = 0;
 // Also receives a synchronous reply during Service::answer while SLOT
 // still belongs to the outer call.
 const HELD_SLOT: u32 = 1;
-/// `android::FAILED_TRANSACTION`, for the client of a reply that failed.
-const FAILED_TRANSACTION: i32 = i32::MIN + 2;
 const INVALID_OPERATION: i32 = -38;
 
 /// Export a system-stable child Binder with the caller security context.
