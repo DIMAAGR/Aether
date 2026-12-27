@@ -104,3 +104,47 @@ Aprovado no [ADR 105](../docs/decisions/decisoes.md#adr-105--serviço-entre-apps
 4. **Sessão sem janela.** O app chamado inicia o processo e publica provedores, sem lançar atividade. Se já estiver aberto, a mesma sessão atende. Sem consumidores, a sessão sem janela encerra.
 
 As partes 1 e 2 não dependem da ponte. Nenhuma parte lê outro app se o manifesto não pedir.
+
+## Parte 7. Tela de outro app (plano de 27/12/2026)
+
+**Estado: planejada, sem código.** É o que falta para o login por um autenticador de outro app ([AET-201](201-contas-locais.md)), caso do microG.
+
+**Hoje, lido no código em `0bf67e46`:**
+
+- `authority/accounts.rs` responde `UNSUPPORTED_OPERATION` quando o resultado traz uma tela e quem pediu é outro app.
+- `handoff.rs::destination` só aceita Activity do próprio pacote, endereço da web ou pedido atendido pelo Mac.
+- A sessão sem janela (`presenter::attend`) chama `direct_domain::run` sem canal de quadros. Com `background`, `FINISH_ATTACH_APPLICATION` não lança Activity e `leave_when_unused_at` encerra a sessão ociosa.
+- `presenter::show` liga a janela à sessão por dois pares de soquetes. A janela é um processo à parte, aberto depois que o app está pronto.
+
+**Desenho.** A sessão que já atende o pedido abre a própria janela quando uma tela for pedida.
+
+1. `attend` cria os mesmos pares de `show`, mas não abre o processo da janela.
+2. O app que pediu chama `startActivity` com o pacote do outro. `destination` ganha `Destination::Neighbor`. A sessão dele confere visibilidade, exportação e permissão no manifesto, como já faz com serviços, e envia `SCREEN` pela ligação `LINK` sem esperar.
+3. A sessão dona confere tudo de novo com a identidade do canal, lança a Activity com `launch()` a partir de `State::Attached` e avisa o supervisor, que abre a janela.
+4. Fechar a janela termina a Activity e volta a sessão para `Attached`. Ela não encerra enquanto outro app a usar.
+5. Na tela de conta, o Intent leva um Binder de resposta que pertence à sessão dona. Ela guarda o Intent original junto do pedido e usa esse, e não a cópia que voltou do outro app.
+
+**Alternativas descartadas.** Encerrar a sessão e abrir outra com janela perde o pedido em andamento, que vive na memória do processo. Mostrar a tela na janela de quem pediu mistura dois apps no mesmo compositor e enfraquece a separação entre sessões.
+
+**Perguntas a responder antes do código:**
+
+| Pergunta | Como responder |
+| --- | --- |
+| Uma tela de autenticador não exportada abre para outro app? | Caso novo no `accounts-probe`, no Android 15 |
+| Que resultado recebe quem usa `startActivityForResult` com uma tela em outra tarefa? | Idem |
+| `serve_visual` aceita canal de quadros sem leitor até a janela abrir? | Teste com o par criado e nenhum quadro |
+| O Zephyr exige a porta de `IosurfaceHub` desde o início do provedor. Quanto custa criá-la sempre? | Medir a sessão sem janela com e sem ela |
+
+**Recusas a provar.** Activity não exportada, permissão que falta, app que não se vê, pedido sem Activity em primeiro plano, segunda tela com a primeira aberta, app dono que morre com a tela aberta, Intent trocado por quem pediu.
+
+**Critérios.**
+
+- [ ] `look.ask_add` de outro app abre a tela do autenticador e o resultado chega a quem pediu.
+- [ ] Fechar a janela sem responder entrega `cancelado` a quem pediu.
+- [ ] A sessão sem janela que nunca mostra tela gasta a mesma memória de antes, dentro da dispersão.
+- [ ] Todas as recusas acima, com teste.
+- [ ] Mesmas respostas do Android 15 no `accounts-probe`.
+
+**Fica fora.** Tela de outro app por `PendingIntent`, por ação implícita e a escolha entre vários apps. O consentimento do token e a escolha de conta são telas do sistema, tratadas na AET-201.
+
+**Settings.** Nada a configurar.
