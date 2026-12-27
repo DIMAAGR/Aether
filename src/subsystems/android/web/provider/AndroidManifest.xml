@@ -1,6 +1,6 @@
 <!-- The WebView of a session (AET-226). It has no screen and no permission:
      its classes run inside the app that shows a page. -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.aether.webview">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.aether.webview">
     <application android:label="Aether WebView" android:multiArch="true">
         <!-- WebViewFactory refuses a provider that names no library. There is
              none: the engine is WebKit, in a process of the Mac. -->

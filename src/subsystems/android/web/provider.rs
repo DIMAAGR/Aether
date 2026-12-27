@@ -1,13 +1,13 @@
 //! The package that stands for the WebView of the device. It is installed as
-//! any other, and trusted for its code: whoever signed it, a session runs
+//! any other, and trusted for its code: whoever signed or named it, a session runs
 //! only the classes that `provider/build.sh` makes from this repository.
 use crate::shared::{algorithms::digest::sha256_hex, codecs::zip::ZipArchive};
 use std::{fs::File, io};
 
-pub(crate) const PACKAGE: &str = "dev.aether.webview";
+pub(crate) const PACKAGE: &str = "org.aether.webview";
 pub(crate) const FEATURE: &str = "android.software.webview";
 const CODE: &str = "classes.dex";
-const CODE_SHA256: &str = "44fbcf1b70e9c873ab25f971fbf3af2f33b7722dfad31b4dbb2583bb52e7603e";
+const CODE_SHA256: &str = "8f55b5eb3f5231474fbbb0f39ec8b81a6c51678ac763faf2f04a95aaacb31cc4";
 const CODE_LIMIT: u64 = 1 << 20;
 
 /// Whether this APK holds that code and no other.

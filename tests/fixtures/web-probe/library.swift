@@ -196,6 +196,10 @@ session(true) { channel, view in
     check("history", channel.wait(67) { $0["index"] as? Int == 1 } != nil)
     channel.say(9, 1, 0, ["steps": -1])
     check("back", channel.wait(67) { $0["index"] as? Int == 0 && ($0["history"] as? [Any])?.count == 2 } != nil)
+    _ = evaluate(channel, "setTimeout(() => location.href = 'https://aether.test/after', 0)")
+    let after = channel.wait(71)
+    check("the app is asked after it went back", after?["url"] as? String == "https://aether.test/after", after)
+    channel.say(13, 1, after?["request"] as? Int ?? 0, ["override": true])
     channel.heard = []
     _ = evaluate(channel, "location.hash = 'close'")
     check("a new fragment finishes again",
@@ -266,7 +270,11 @@ session(true) { channel, view in
         _ = channel.wait(66)
         let before = hits
         _ = evaluate(channel, way + "; 0")
-        _ = channel.wait(1000, for: 1)
+        // The app may allow it, and it still goes nowhere.
+        if let asked = channel.wait(71, for: 1) {
+            channel.say(13, 1, asked["request"] as? Int ?? 0, ["override": false])
+            check("allowed by the app and refused", channel.wait(68)?["code"] as? Int == -1)
+        }
         check("nothing reaches this Mac: \(way.prefix(60))", hits == before, hits - before)
     }
 

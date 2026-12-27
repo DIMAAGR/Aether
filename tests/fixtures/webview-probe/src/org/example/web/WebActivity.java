@@ -76,6 +76,7 @@ public final class WebActivity extends Activity {
 
         @JavascriptInterface
         public void told(String what) {
+            Log.i(TAG, "TOLD " + what);
             runOnUiThread(() -> line.setText(what));
         }
 

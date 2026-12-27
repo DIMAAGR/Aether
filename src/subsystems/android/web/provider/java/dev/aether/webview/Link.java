@@ -19,8 +19,8 @@ import org.json.JSONObject;
  */
 final class Link extends Binder {
     static final String DESCRIPTOR = "dev.aether.webview.IPages";
-    static final int ATTACH = 1;
-    static final int SEND = 2;
+    static final int ATTACH = 0x575601;
+    static final int SEND = 0x575602;
     static final int RECEIVE = 1;
     /** Characters in a piece. */
     private static final int PIECE = 60_000;
@@ -47,7 +47,7 @@ final class Link extends Binder {
             IBinder found;
             try {
                 found = (IBinder) Class.forName("android.os.ServiceManager")
-                        .getMethod("getService", String.class).invoke(null, "aether_webview");
+                        .getMethod("getService", String.class).invoke(null, "webviewupdate");
             } catch (ReflectiveOperationException e) {
                 throw new IllegalStateException("no service manager", e);
             }

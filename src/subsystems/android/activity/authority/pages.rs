@@ -2,7 +2,7 @@
 //! (AET-226). `WebViewUpdateServiceImpl` and the messages of `android::web`.
 use super::*;
 use crate::android::{
-    facades::{WEB_PAGES_NODE, WEB_UPDATE_NODE},
+    facades::WEB_UPDATE_NODE,
     package::authority::GET_PACKAGE_INFO,
     web::{self, Piece, provider},
 };
@@ -22,32 +22,33 @@ const PROVIDER_FLAGS: i64 = 0x80 | 0x40 | 0x400;
 /// `addPackageDependency` of `IActivityManager`.
 pub(super) const ADD_PACKAGE_DEPENDENCY: u32 = 97;
 
-pub(crate) fn known(node: u64, code: u32) -> bool {
-    match node {
-        WEB_UPDATE_NODE => matches!(
-            code,
-            NOTIFY_RELRO_CREATION_COMPLETED
-                | WAIT_FOR_AND_GET_PROVIDER
-                | GET_CURRENT_PACKAGE_NAME
-                | GET_CURRENT_PACKAGE
-                | IS_MULTI_PROCESS_ENABLED
-        ),
-        _ => matches!(code, web::ATTACH | web::SEND),
-    }
+pub(crate) fn known(code: u32) -> bool {
+    matches!(
+        code,
+        NOTIFY_RELRO_CREATION_COMPLETED
+            | WAIT_FOR_AND_GET_PROVIDER
+            | GET_CURRENT_PACKAGE_NAME
+            | GET_CURRENT_PACKAGE
+            | IS_MULTI_PROCESS_ENABLED
+            | web::ATTACH
+            | web::SEND
+    )
 }
 
 impl<A: App> ActivityAuthority<'_, A> {
-    /// The answer of the two services, if this is such a call.
+    /// The answer of the service, if this is such a call.
     pub(super) fn web_call(&mut self, call: &Call<'_>) -> Option<Parcel> {
         let mut request = Reader::with_objects(call.parcel, call.objects);
         let mut reply = Writer::default();
-        let answered = match call.node {
-            WEB_UPDATE_NODE => (request.interface(UPDATE_DESCRIPTOR))
-                .and_then(|()| self.web_update(call, &mut reply)),
-            WEB_PAGES_NODE if call.code == web::ATTACH => {
+        if call.node != WEB_UPDATE_NODE || call.code == web::SEND {
+            return None;
+        }
+        let answered = match call.code {
+            web::ATTACH => {
                 (request.interface(web::DESCRIPTOR)).and_then(|()| self.web_attach(&mut request))
             }
-            _ => return None,
+            _ => (request.interface(UPDATE_DESCRIPTOR))
+                .and_then(|()| self.web_update(call, &mut reply)),
         };
         if let Err(error) = answered {
             eprintln!("web: code={}: {error}", call.code);
@@ -150,7 +151,7 @@ impl<A: App> ActivityAuthority<'_, A> {
 
     /// A message of the app to its pages. `false` for any other call.
     pub(super) fn web_message(&mut self, call: &Call<'_>) -> bool {
-        if call.node != WEB_PAGES_NODE || call.code != web::SEND {
+        if call.node != WEB_UPDATE_NODE || call.code != web::SEND {
             return false;
         }
         if !self.session_notification(call) {

@@ -18,8 +18,10 @@ use std::{
 
 pub(crate) const DESCRIPTOR: &str = "dev.aether.webview.IPages";
 /// The calls of the service, and the one that it makes.
-pub(crate) const ATTACH: u32 = 1;
-pub(crate) const SEND: u32 = 2;
+/// Codes of `webviewupdate`, far from its own: the policy of Android lets no
+/// service in with a name that it does not know.
+pub(crate) const ATTACH: u32 = 0x57_5601;
+pub(crate) const SEND: u32 = 0x57_5602;
 pub(crate) const RECEIVE: u32 = 1;
 
 /// Said by the session before anything of the app: what the app may do.

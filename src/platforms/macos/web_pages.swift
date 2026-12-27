@@ -46,6 +46,13 @@ private final class Frame: NSView {
     }
 }
 
+/// A click in a window without the focus counts here as it does in the app.
+private final class View: WKWebView {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        window?.contentView?.acceptsFirstMouse(for: event) ?? false
+    }
+}
+
 private final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
     private unowned let pages: Pages
     private let number: Int
@@ -91,7 +98,7 @@ private final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
             settings["JavaScriptCanOpenWindowsAutomatically"] as? Bool ?? false
         setup.mediaTypesRequiringUserActionForPlayback =
             settings["MediaPlaybackRequiresUserGesture"] as? Bool ?? true ? .all : []
-        let made = WKWebView(frame: CGRect(x: 0, y: 0, width: 412, height: 800), configuration: setup)
+        let made = View(frame: CGRect(x: 0, y: 0, width: 412, height: 800), configuration: setup)
         made.navigationDelegate = self
         made.uiDelegate = self
         made.customUserAgent = agent
@@ -195,7 +202,6 @@ private final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
             scripts()
         case Kind.move:
             guard let web, let item = web.backForwardList.item(at: body["steps"] as? Int ?? 0) else { return }
-            own = true
             web.go(to: item)
         case Kind.answer: waiting.removeValue(forKey: request)?(body)
         default: print("web: message \(kind) ignored")
@@ -256,9 +262,7 @@ private final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
         guard let web else { return }
         switch name {
         case "stop": web.stopLoading()
-        case "reload":
-            own = true
-            web.reload()
+        case "reload": web.reload()
         case "clearHistory":
             // WebKit keeps it. The app no longer sees it or goes back in it.
             forgotten = web.backForwardList.currentItem
@@ -348,24 +352,23 @@ private final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
         let asked = !(own && main)
         let named = written && main
         if main { (own, written) = (false, false) }
-        guard named || pages.reaches(url) else {
-            if main { deny(url.absoluteString) }
-            return decisionHandler(.cancel, preferences)
-        }
-        if action.shouldPerformDownload {
+        let there = named || pages.reaches(url)
+        if action.shouldPerformDownload && there {
             tell(Kind.download, ["url": url.absoluteString, "mime": "", "disposition": "", "length": -1])
             return decisionHandler(.cancel, preferences)
         }
         let shows = Pages.shows(url)
         let method = action.request.httpMethod ?? "GET"
         let decide = { [weak self] (taken: Bool) in
-            if !taken && !shows && main { self?.refuse(url.absoluteString) }
-            decisionHandler(taken || !shows ? .cancel : .allow, preferences)
+            if !taken && main {
+                if !there { self?.deny(url.absoluteString) } else if !shows { self?.refuse(url.absoluteString) }
+            }
+            decisionHandler(taken || !shows || !there ? .cancel : .allow, preferences)
         }
         let fragment = web.url.map { Page.samePage(url, $0) } ?? false
         guard asked, settings["Client"] as? Bool == true, method != "POST", main || !shows, !fragment,
               action.navigationType != .backForward, action.navigationType != .reload,
-              url.scheme != "about" else { return decide(false) }
+              url.scheme != "about", there || main else { return decide(false) }
         ask(Kind.navigate, ["url": url.absoluteString, "method": method, "main": main, "redirect": provisional,
                             "gesture": action.navigationType == .linkActivated]) { answer in
             // Nobody is left to go anywhere without an answer.

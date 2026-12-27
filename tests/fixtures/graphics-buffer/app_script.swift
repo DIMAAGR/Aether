@@ -666,7 +666,9 @@ final class AppScript {
         let kinds = Array(repeating: NSEvent.EventType.keyDown, count: repeats + 1) + (chord ? [] : [.keyUp])
         for (index, kind) in kinds.enumerated() {
             guard aside || NSApp.isActive && window.isKeyWindow, window.isVisible,
-                  let view = window.contentView, window.firstResponder === view,
+                  let view = window.contentView,
+                  // Also a field of a web page.
+                  (window.firstResponder as? NSView)?.isDescendant(of: view) == true,
                   let event = NSEvent.keyEvent(with: kind, location: .zero, modifierFlags: flags,
                       timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
                       context: nil, characters: text, charactersIgnoringModifiers: text,
