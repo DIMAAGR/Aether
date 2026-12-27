@@ -147,7 +147,14 @@ mod tests {
             libc::shutdown(dead.listener.as_raw_fd(), libc::SHUT_RDWR);
             libc::close(dead.listener.as_raw_fd());
         }
-        assert!(left.exists() && connect(&directory)?.is_none());
+        // The shutdown is not enough: a child of another test has a copy of
+        // the listener from its fork until it runs its program.
+        let limit = std::time::Instant::now() + PATIENCE;
+        while connect(&directory)?.is_some() {
+            assert!(std::time::Instant::now() < limit, "somebody still answers");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert!(left.exists());
         let meeting = Meeting::open(&directory)?;
         drop(stop);
         assert!(meeting.next(&stopped)?.is_none());
