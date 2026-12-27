@@ -777,6 +777,12 @@ impl<A: App> ActivityAuthority<'_, A> {
             && (self.drain.as_ref()).is_some_and(|drain| drain.deadline.is_some())
     }
 
+    /// The last Activity finished, and its window closes.
+    pub(super) fn window_leaves(&self) -> bool {
+        matches!(self.task.leaving, Leaving::Closing)
+            || self.window_drawn && matches!(self.state, State::Destroying | State::Destroyed)
+    }
+
     fn leaves_no_history(&self) -> bool {
         self.start.launch.info.flags & FLAG_NO_HISTORY != 0
     }

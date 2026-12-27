@@ -1,5 +1,11 @@
 # Continuidade do Aether · M07 a M16
 
+27/12/2026 · M07.5 / [AET-200](../../tasks/200-servicos-entre-apps.md) e [AET-201](../../tasks/201-contas-locais.md) · **`0.23.51+209`. Telas e contas entre apps iguais ao Android 15**, com a tela desbloqueada: 31 de 31, 91 de 91 e 105 de 105. [Evidência](../../tasks/evidencias/200/README.md).
+
+- **Ensaios com janela.** Usar um build `--features counter-audit`, que abre a janela de lado e sem foco. O build comum abre no centro e toma o foco.
+- **Cuidado com os apps instalados.** `target/release/aether` só abre app se o `aether-window` da pasta `out` que ele cita for idêntico ao embutido. Conferir depois de cada build.
+- **Próximo.** [Janela em Rust](../../tasks/211-zephyr-apresentador-rust.md): estado e ações. Depois, login pelo microG, que espera o APK.
+
 27/12/2026 · M07.5 / [AET-200](../../tasks/200-servicos-entre-apps.md#parte-7-tela-de-outro-app-plano-de-27122026) · **`0.23.44+202`. Um app abre a tela de outro.** 18 de 31 respostas iguais ao Android com a tela do Mac bloqueada. [Evidência](../../tasks/evidencias/200/README.md).
 
 - **Próximo, com a tela desbloqueada.** Repetir `python3 tests/differential/screens.py APKS --aether BINÁRIO --home LABORATÓRIO --out PASTA`. Conferir a tela de conta, a janela fechada sem resposta e o dono que cai.

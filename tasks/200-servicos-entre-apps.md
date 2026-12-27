@@ -107,7 +107,7 @@ As partes 1 e 2 não dependem da ponte. Nenhuma parte lê outro app se o manifes
 
 ## Parte 7. Tela de outro app (plano de 27/12/2026)
 
-**Estado: em andamento.** Escrita na `0.23.44+202`. Falta provar com a tela do Mac desbloqueada. É o que falta para o login por um autenticador de outro app ([AET-201](201-contas-locais.md)), caso do microG.
+**Estado: provada na `0.23.51+209`**, com a tela do Mac desbloqueada: 31 de 31 respostas iguais ao Android 15. Falta só fechar a janela à mão sem responder. É a base do login por um autenticador de outro app ([AET-201](201-contas-locais.md)), caso do microG.
 
 **Hoje, lido no código em `0bf67e46`:**
 
@@ -151,15 +151,21 @@ A referência também mostrou:
 - Abrir por alias que não é o do launcher passou a funcionar, e `getLaunchIntentForPackage` responde por outro app visível.
 - **Limite.** Com a tela do Mac bloqueada, a janela não apresenta nem fecha, e o próximo pedido espera o desbloqueio. Causa vista em 27/12/2026: o macOS não chama o aviso de apresentação do quadro, nem como descartado, e a janela só fecha depois dele. Mudar isso pede uma mensagem nova no protocolo da janela. Fica para a [janela em Rust](211-zephyr-apresentador-rust.md), que precisa fechar sem ter mostrado nada.
 
+**Passo 3, o fim de uma sessão (27/12/2026, `0.23.51+209`). Concluído.** No Android, o processo do app continua depois que a janela fecha. Aqui a sessão acaba com ela, e um pedido de conta podia chegar no meio disso.
+
+- A sessão avisa quem falou com ela se fica ou se está terminando (`STAYS`). Terminando, ela não começa um pedido novo.
+- Quem pediu guarda para a próxima sessão o que não foi começado, até o limite de tentativas que já existia. Tela que o usuário deixou é cancelada. Queda durante o atendimento continua sendo erro, como no Android.
+- O dono passa a ver o app que o abriu, e o referrer deixa de vir vazio a partir da segunda abertura.
+
 **Recusas a provar.** Activity não exportada, permissão que falta, app que não se vê, pedido sem Activity em primeiro plano, segunda tela com a primeira aberta, app dono que morre com a tela aberta, Intent trocado por quem pediu.
 
 **Critérios.**
 
-- [ ] `look.ask_add` de outro app abre a tela do autenticador e o resultado chega a quem pediu.
+- [x] `look.ask_add` de outro app abre a tela do autenticador e o resultado chega a quem pediu.
 - [ ] Fechar a janela sem responder entrega `cancelado` a quem pediu.
 - [x] A sessão sem janela que nunca mostra tela gasta a mesma memória de antes, dentro da dispersão.
 - [x] Todas as recusas acima, com teste.
-- [ ] Mesmas respostas do Android 15 no `accounts-probe`.
+- [x] Mesmas respostas do Android 15 no `accounts-probe`.
 
 **Fica fora.** Tela de outro app por `PendingIntent`, por ação implícita e a escolha entre vários apps. O consentimento do token e a escolha de conta são telas do sistema, tratadas na AET-201.
 

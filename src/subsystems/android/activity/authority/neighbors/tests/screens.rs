@@ -46,7 +46,17 @@ fn request(id: i32, target: &Intent, wants: impl Into<i32>, session: u32) -> Par
     let (mut w, mut objects) = (Writer::default(), Vec::new());
     w.interface(LINK).i32(id);
     w.handle(&mut objects, session);
-    w.string("dev.other.Main").i32(wants.into());
+    w.string("dev.other.Main").i32(wants.into()).i32(0);
+    put_intent(&mut w, target);
+    Parcel::new(w.bytes, objects)
+}
+
+/// The same, from an app that this one opened a screen for in the past.
+fn request_again(id: i32, target: &Intent, met: i32) -> Parcel {
+    let (mut w, mut objects) = (Writer::default(), Vec::new());
+    w.interface(LINK).i32(id);
+    w.handle(&mut objects, 71);
+    w.string("dev.other.Main").i32(1).i32(met);
     put_intent(&mut w, target);
     Parcel::new(w.bytes, objects)
 }
@@ -119,7 +129,8 @@ fn the_app_that_asks_hears_the_result_of_its_own_request() {
         Some(ACTIVITY_MANAGER_NODE)
     );
     r.string().unwrap();
-    assert_eq!((r.i32().unwrap(), r.i32().unwrap()), (1, 1));
+    let mut next = || r.i32().unwrap();
+    assert_eq!([next(), next(), next()], [1, 0, 1], "for a result, not met");
     let named = Intent::read_activity(&mut r).unwrap();
     assert_eq!(named.component.unwrap().1, OPEN);
     assert_eq!(named.extras.unwrap().entries().unwrap().len(), 1);
@@ -361,4 +372,48 @@ fn a_private_screen_opens_for_the_app_that_the_authenticator_offered_it_to() {
     owner.accounts.offer(OTHER_UID, &private);
     link(&mut owner, OTHER_UID, SCREEN, &request(5, &private, 1, 71));
     assert_eq!(told(&recorder), [(5, 0, None)]);
+}
+
+/// The session that had the screen ends with its window, and the next one was
+/// never asked. Android names the app that asks from its second screen on.
+#[test]
+fn an_app_that_was_opened_before_is_named_in_a_new_session() {
+    let recorder = Recorder::default();
+    let mut owner = asker(&recorder);
+    let mut met = Vec::new();
+    for turn in 1..=3 {
+        owner.open_other(intent("dev.other", OPEN), Some(3)).ok();
+        arrive(&mut owner, OTHER_UID, ROOT);
+        let sent = carried(&recorder, SCREEN);
+        let mut r = Reader::with_objects(&sent.bytes, &sent.offsets);
+        r.interface(LINK).unwrap();
+        r.i32().unwrap();
+        r.nullable_local_binder().unwrap();
+        r.string().unwrap();
+        r.i32().unwrap();
+        met.push(r.i32().unwrap());
+        if turn > 1 {
+            let mut open = Writer::default();
+            open.interface(LINK).i32(turn);
+            let open = Parcel::new(open.bytes, Vec::new());
+            link(&mut owner, OTHER_UID, SCREEN_OPEN, &open);
+        }
+        link(&mut owner, OTHER_UID, SCREEN_DONE, &answer(turn, 0));
+        assert!(owner.neighbors.known.is_empty());
+    }
+    assert_eq!(met, [0, 0, 1], "one that never opened does not count");
+
+    let name = |met| {
+        let recorder = Recorder::default();
+        let mut owner = holder(&recorder);
+        let target = exported(&owner);
+        link(&mut owner, OTHER_UID, SCREEN, &request_again(1, &target, met));
+        items(&recorder).into_iter().find_map(|item| match item {
+            Item::Launch(launch) => Some(launch.referrer),
+            _ => None,
+        })
+    };
+    assert_eq!(name(1), Some(Some("dev.other".into())));
+    assert_eq!(name(0), Some(None));
+    assert_eq!(name(2), None, "no such word");
 }

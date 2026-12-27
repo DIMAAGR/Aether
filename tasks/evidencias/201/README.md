@@ -1,5 +1,18 @@
 # Evidências da AET-201 · contas
 
+## A folha com o Mac desbloqueado, `0.23.51+209`
+
+27/12/2026 · Mac M3, macOS 27, laboratório em Legacy. Referência: Android 15. [Resposta do Aether](choice-aether-209.txt)
+
+| Prova | Execução | Resultado |
+| --- | --- | --- |
+| Escolha e adição de conta | `-084254.RUEFzQcF` | **91 de 91 iguais** |
+| Contas | `-091246.3yYr4jup` | 105 de 105 |
+
+A lista de contas abriu na janela, foi respondida, e o pedido de acesso também (`permission prompt answered 1`). A resposta é dada pela janela de auditoria, e não por uma pessoa.
+
+**Duas rodadas que não valem.** `-083047.6e2YYqs3` e `-083657.PvEFiBTe` pararam na lista, 70 e 71 de 91. A janela de auditoria só entra com um roteiro, e a variável da resposta não chegava a ela.
+
 ## Adicionar conta, `0.23.47+205`
 
 27/12/2026 · Mac M3, macOS 27, **tela bloqueada**, laboratório em Legacy. Referência: AVD `Aether_API35_16K`, Android 15. A sonda ganhou uma tela de login não exportada, que termina de quatro jeitos. [Resposta esperada](../../../tests/differential/account_choice.expected) · [Resposta do Aether](choice-aether-205-locked.txt)

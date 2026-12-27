@@ -34,6 +34,9 @@ const UNPROVIDE: u32 = u32::from_be_bytes(*b"_ANX");
 /// Who came, so that this session can speak to it first.
 const VISIT: u32 = u32::from_be_bytes(*b"_ANH");
 const CHANGED: u32 = u32::from_be_bytes(*b"_ANC");
+/// To a visitor, when it comes and again when this session begins to end:
+/// whether it stays. What it did not do by then is for the next one.
+const STAYS: u32 = u32::from_be_bytes(*b"_ANT");
 /// A request for the authenticator of the other app, and its outcome.
 const ACCOUNT: u32 = u32::from_be_bytes(*b"_ANK");
 const ACCOUNT_DONE: u32 = u32::from_be_bytes(*b"_ANL");
@@ -153,6 +156,8 @@ struct Asked {
     id: u32,
     ask: Ask,
     asker: Asker,
+    /// It answered with a screen, and goes on there.
+    on_screen: bool,
 }
 
 struct Neighbor {
@@ -164,6 +169,8 @@ struct Neighbor {
     wanted: Vec<providers::Wanted>,
     accounts: Vec<Asked>,
     screens: Vec<screens::Wanted>,
+    /// What the session that is here said last of itself, if anything.
+    stays: Option<bool>,
     /// When to give up waiting for it, or to try again.
     due: Option<Instant>,
     asked: bool,
@@ -188,6 +195,8 @@ pub(super) struct Neighbors {
     screens: screens::Screens,
     /// The sessions that came here, by the UID that each has in this one.
     visitors: Vec<(u32, u32)>,
+    /// The visitors know that this session ends.
+    farewell: bool,
 }
 
 impl Neighbors {
@@ -238,6 +247,7 @@ impl<A: App> ActivityAuthority<'_, A> {
             wanted: Vec::new(),
             accounts: Vec::new(),
             screens: Vec::new(),
+            stays: None,
             due: None,
             asked: false,
             tries: 0,
@@ -329,9 +339,22 @@ impl<A: App> ActivityAuthority<'_, A> {
         neighbor.due = None;
         let comes_back = was_here && neighbor.tries < MAX_RETRIES;
         self.lose_providers(at, comes_back);
-        // Like a session of Android whose authenticator went away.
-        for asked in std::mem::take(&mut self.neighbors.known[at].accounts) {
-            let error = Outcome::Error(1, "disconnected".into());
+        let stays = self.neighbors.known[at].stays.take();
+        let accounts = std::mem::take(&mut self.neighbors.known[at].accounts);
+        let (kept, gone): (Vec<_>, Vec<_>) =
+            (accounts.into_iter()).partition(|asked| {
+                comes_back && !asked.on_screen && stays != Some(true)
+            });
+        self.neighbors.known[at].accounts = kept;
+        for asked in gone {
+            // The user left the screen, and nobody can answer any more. The
+            // app of Android would wait for as long as it wants to.
+            let error = if asked.on_screen && stays == Some(false) {
+                Outcome::Error(accounts::CANCELED, "canceled".into())
+            } else {
+                // Like a session of Android whose authenticator went away.
+                Outcome::Error(1, "disconnected".into())
+            };
             self.tell_asker(asked.asker, &error);
         }
         self.lose_screens(at, comes_back);
@@ -383,7 +406,12 @@ impl<A: App> ActivityAuthority<'_, A> {
         };
         self.neighbors.issued_accounts = self.neighbors.issued_accounts.wrapping_add(1);
         let id = self.neighbors.issued_accounts;
-        self.neighbors.known[at].accounts.push(Asked { id, ask, asker });
+        self.neighbors.known[at].accounts.push(Asked {
+            id,
+            ask,
+            asker,
+            on_screen: false,
+        });
         if self.neighbors.known[at].root.is_some() {
             let last = self.neighbors.known[at].accounts.len() - 1;
             self.send_account(at, last);
@@ -410,6 +438,10 @@ impl<A: App> ActivityAuthority<'_, A> {
         let id = request.i32().map_err(malformed)? as u32;
         let session = request.handle().map_err(malformed)?;
         let ask = Ask::receive(request).map_err(malformed)?;
+        if self.ends() {
+            // Its screen would lose the window, and its answer the way back.
+            return Ok(());
+        }
         self.neighbors.attended = true;
         if !self.neighbors.ready && self.neighbors.early_accounts.len() >= MAX_LINKS {
             return Err(unanswered("too many account requests"));
@@ -448,6 +480,7 @@ impl<A: App> ActivityAuthority<'_, A> {
             return Ok(());
         };
         if outcome.continues(&known[at].accounts[index].ask) {
+            known[at].accounts[index].on_screen = true;
             let asker = known[at].accounts[index].asker;
             self.tell(asker, &outcome);
             return Ok(());
@@ -559,6 +592,7 @@ impl<A: App> ActivityAuthority<'_, A> {
                     | UNPROVIDE
                     | VISIT
                     | CHANGED
+                    | STAYS
                     | ACCOUNT
                     | ACCOUNT_DONE
                     | SCREEN
@@ -580,6 +614,7 @@ impl<A: App> ActivityAuthority<'_, A> {
             UNPROVIDE => self.unprovide(&mut request),
             VISIT => self.visited(call.uid, &mut request),
             CHANGED => self.told_of_change(call.uid, &mut request),
+            STAYS => self.told_if_it_stays(call.uid, &mut request),
             ACCOUNT => self.account_asked(call.uid, &mut request),
             ACCOUNT_DONE => self.account_done(call.uid, &mut request),
             SCREEN => self.screen_asked(call, &mut request),
@@ -719,6 +754,7 @@ impl<A: App> ActivityAuthority<'_, A> {
 
     /// Try again what is due. Answers when something is due next.
     pub(super) fn attend_neighbors(&mut self) -> Option<Instant> {
+        self.take_leave();
         self.show_screens();
         let now = Instant::now();
         // One that nobody needs any more leaves the list as it is lost.

@@ -15,6 +15,7 @@ use crate::android::{
 mod adding;
 pub(super) mod choice;
 mod consent;
+pub(super) use consent::CANCELED;
 
 const EX_NULL_POINTER: i32 = -4;
 

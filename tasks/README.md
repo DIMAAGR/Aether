@@ -418,11 +418,11 @@ Direção aprovada no [ADR 017](../docs/decisions/decisoes.md#adr-017--cinco-pil
 | AET-197 | [Janela maior dá mais espaço ao app](197-janela-que-cresce.md) | Em andamento · M07.5 · `0.23.39+197`: crescer depois de encolher corrigido no perfil fixo, falta a sessão interativa | AET-142, AET-172 |
 | AET-198 | [Pastas do Mac dentro do armazenamento dos apps](198-pastas-do-mac.md) | Planejada | AET-182, AET-188 |
 | AET-199 | [Menu do Fossify Notes derruba o app em tela cheia](199-menu-em-tela-cheia.md) | Em andamento · 0.16.1+130 | AET-172, AET-187 |
-| AET-200 | [Serviços e provedores entre apps instalados](200-servicos-entre-apps.md) | Em andamento · `0.23.44+202`: tela de outro app escrita, 18 de 31 respostas verificadas | AET-187 |
+| AET-200 | [Serviços e provedores entre apps instalados](200-servicos-entre-apps.md) | Em andamento · `0.23.51+209`: tela de outro app provada, 31 de 31 respostas iguais ao Android 15 | AET-187 |
 | AET-204 | [Conexão de rede dos apps](204-rede-dos-apps.md) | Em andamento · `0.23.42+200`: 116 de 117 respostas iguais ao Android 15 | AET-149 |
 | AET-205 | [Instalação estrutural de aplicativos por terceiros](205-instalacao-por-terceiros.md) | Em andamento · 0.20.0+135 | AET-149, AET-182, AET-188, AET-200, AET-204 |
 | AET-206 | [Campanha de investigação e recuperação de desempenho](206-recuperacao-desempenho.md) | Em andamento · 0.22.17+156 (mapa dinâmico 7 apps + HTML concluído; Uptodown 13,5→4,1 s, CLI 1,59 GiB→10 MiB; próximos alvos: ZipArchive::read, visit_reviewed_packages, angle/QGK) | AET-043, AET-187, AET-194, AET-200, AET-205 |
-| AET-201 | [Contas do Android com autenticador instalado](201-contas-locais.md) | Em andamento · `0.23.47+205`: 105 de 105 respostas de contas iguais ao Android 15. Login pela tela de outro app provado. A lista de escolha espera prova com janela | AET-182, AET-200 |
+| AET-201 | [Contas do Android com autenticador instalado](201-contas-locais.md) | Em andamento · `0.23.51+209`: contas 105 de 105 e escolha 91 de 91, iguais ao Android 15 | AET-182, AET-200 |
 | AET-202 | [Bateria rápida com apps próprios](202-bateria-rapida.md) | Planejada | AET-154 |
 | AET-203 | [Sessão do SystemServer e executor de testes sem Python](203-sessao-sem-python.md) | Planejada | AET-148 |
 | AET-195 | [Gravar nas pastas públicas sem o acesso a todos os arquivos](195-gravar-em-pastas-publicas.md) | Planejada | AET-193 |

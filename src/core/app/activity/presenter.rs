@@ -85,6 +85,7 @@ fn command(
     }
     #[cfg(feature = "counter-audit")]
     for name in [
+        "AETHER_AUDIT_ACCOUNT",
         "AETHER_AUDIT_LANGUAGE",
         "AETHER_AUDIT_OPEN",
         "AETHER_AUDIT_SAVE",

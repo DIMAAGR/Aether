@@ -1,5 +1,23 @@
 # AET-200 — Evidências
 
+## Telas com o Mac desbloqueado (`0.23.51+209`, 27/12/2026)
+
+Mac M3, macOS 27, laboratório em Legacy. Referência: Android 15.
+
+| Prova | Resultado | Evidência |
+| --- | --- | --- |
+| Sonda de telas | [31 de 31 iguais](screens-aether-209.txt), em cinco rodadas seguidas | quatro em 08h20 e uma com a janela de lado |
+| Contas | 105 de 105, com o executável final | `-091246.3yYr4jup` |
+| Escolha de conta | 91 de 91 | `-084254.RUEFzQcF` |
+| Testes unitários | 1.369 aprovados, 21 ignorados, no código final | `-090101.KksNkFR3` |
+| Alterações propositais | sete: seis pegas. A sétima mostrou uma linha sem efeito, que foi removida | |
+
+**Antes da correção.** 18 de 31 na primeira rodada, porque a rotação de resultados apagou a pasta da sessão que acabava de terminar. Depois 26, 30, 30, 30 e 31. O que oscilava era `ask.account_refused`: o pedido chegava a uma sessão que já estava fechando.
+
+**O que o executável final não repetiu.** Depois das rodadas de telas e de escolha, saiu uma linha sem efeito, apontada pela sétima alteração. O Mac bloqueou às 08h57, e a repetição deu 16 de 31, com `drawable dropped … occluded`: é o limite conhecido da tela bloqueada. Testes e contas foram repetidos no código final.
+
+**Ensaio corrigido.** Só a janela do build `counter-audit` com roteiro fica de lado e sem foco. As rodadas anteriores usavam a janela do produto, que abre no centro e toma o foco. A resposta automática de conta também não era repassada à janela.
+
 ## Tela de outro app (`0.23.44+202`, 27/12/2026)
 
 Hipótese: um app abre a tela de outro e recebe o resultado como no Android 15, sem que os dois dividam processo ou janela.

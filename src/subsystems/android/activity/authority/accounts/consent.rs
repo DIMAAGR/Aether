@@ -16,7 +16,7 @@ const SCREEN: (&str, &str) = (
     "android.accounts.GrantCredentialsPermissionActivity",
 );
 /// `AccountManager.ERROR_CODE_CANCELED`.
-pub(super) const CANCELED: i32 = 4;
+pub(in super::super) const CANCELED: i32 = 4;
 /// `AccountManager` asks again when the result has it.
 const RETRY: &str = "retry";
 pub(super) const RESULT_OK: i32 = -1;

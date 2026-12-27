@@ -885,13 +885,114 @@ fn a_session_that_opens_keeps_the_request_and_its_end_is_told() {
     let given = vec![pair("accountType", TYPE), pair("authAccount", "new")];
     assert_eq!(heard(&here), [Ok(given)]);
 
-    // The other session ends before it answers.
+    // The other session falls before it answers.
     assert_eq!(add(&mut asker), 0);
     arrive(&mut asker, OTHER_UID, ROOT);
+    link(&mut asker, OTHER_UID, STAYS, &stays(1));
     here.codes();
     asker.died(ROOT.into());
     assert_eq!(heard(&here), [Err(1)]);
     assert!(here.watched.borrow().is_empty());
+}
+
+fn stays(stays: i32) -> Parcel {
+    let mut w = Writer::default();
+    w.interface(LINK).i32(stays);
+    Parcel::new(w.bytes, Vec::new())
+}
+
+/// The process of Android outlives its window, and the session here does not.
+/// What the authenticator had not begun is for the next session, and a screen
+/// that the user left is cancelled. One that fell is a failure, as there.
+#[test]
+fn the_end_of_the_other_session_is_told_apart_from_its_fall() {
+    const LATER: Option<i32> = None;
+    for (on_screen, said, expected) in [
+        (false, &[1][..], Some(1)),
+        (false, &[], LATER),
+        (false, &[0], LATER),
+        (false, &[1, 0], LATER),
+        (true, &[1], Some(1)),
+        (true, &[], Some(1)),
+        (true, &[1, 0], Some(4)),
+    ] {
+        let case = format!("{on_screen} {said:?}");
+        let (here, home) = (Recorder::default(), scratch());
+        let mut asker = open(&here, &home, world("dev.other", false, true));
+        let added = call(&mut asker, ADD_ACCOUNT, |w| {
+            w.i32(-1).i32(-1).i32(1).i32(0);
+        });
+        assert_eq!(added, 0);
+        arrive(&mut asker, OTHER_UID, ROOT);
+        let request = carried(&here, ACCOUNT);
+        if on_screen {
+            let mut r = Reader::with_objects(&request.bytes, &request.offsets);
+            r.interface(LINK).unwrap();
+            let id = r.i32().unwrap();
+            let needs = needs_screen("dev.other", 7);
+            let mut r = Reader::with_objects(&needs.bytes, &needs.offsets);
+            r.interface("android.accounts.IAccountAuthenticatorResponse")
+                .unwrap();
+            r.i32().unwrap();
+            let screen = PrivateExtras::read(&mut r).unwrap().unwrap();
+            let (mut w, mut objects) = (Writer::default(), Vec::new());
+            w.interface(LINK).i32(id).i32(0);
+            screen.write_with_objects(&mut w, &mut objects, |_| true);
+            let needs = received(&Parcel::new(w.bytes, objects), 72);
+            link(&mut asker, OTHER_UID, ACCOUNT_DONE, &needs);
+        }
+        for said in said {
+            link(&mut asker, OTHER_UID, STAYS, &stays(*said));
+        }
+        // Another app does not speak for it.
+        link(&mut asker, OTHER_UID + 1, STAYS, &stays(0));
+        here.codes();
+        asker.died(ROOT.into());
+        let told: Vec<_> = expected.into_iter().map(Err).collect();
+        assert_eq!(heard(&here), told, "{case}");
+        if expected.is_none() {
+            arrive(&mut asker, OTHER_UID, ROOT);
+            assert_eq!(carried(&here, ACCOUNT).bytes, request.bytes, "{case}");
+        }
+    }
+}
+
+#[test]
+fn a_session_that_ends_says_so_and_takes_no_account() {
+    let (there, home) = (Recorder::default(), scratch());
+    let mut owner = open(&there, &home, World::default());
+    let own = owner.start.bind.package_name.clone();
+    owner.start.others = Some(Box::new(world(&own, true, true)));
+    let visit = |handle| {
+        let (mut w, mut objects) = (Writer::default(), Vec::new());
+        w.interface(LINK);
+        w.handle(&mut objects, handle);
+        Parcel::new(w.bytes, objects)
+    };
+    link(&mut owner, OTHER_UID, VISIT, &visit(71));
+    assert_eq!(carried(&there, STAYS).bytes, stays(1).bytes);
+    owner.take_leave();
+    assert!(there.codes().is_empty(), "it stays");
+
+    owner.window_drawn = true;
+    owner.state = State::Destroying;
+    owner.take_leave();
+    assert_eq!(carried(&there, STAYS).bytes, stays(0).bytes);
+    owner.take_leave();
+    assert!(there.codes().is_empty(), "told once");
+    link(&mut owner, OTHER_UID, VISIT, &visit(72));
+    assert_eq!(carried(&there, STAYS).bytes, stays(0).bytes);
+
+    // The request of a session that came too late is not touched.
+    let (here, home) = (Recorder::default(), scratch());
+    let mut asker = open(&here, &home, world("dev.other", false, true));
+    call(&mut asker, ADD_ACCOUNT, |w| {
+        w.i32(-1).i32(-1).i32(1).i32(0);
+    });
+    arrive(&mut asker, OTHER_UID, ROOT);
+    let request = received(&carried(&here, ACCOUNT), 73);
+    link(&mut owner, OTHER_UID, ACCOUNT, &request);
+    assert!(there.codes().is_empty() && !there.watched.borrow().contains(&73));
 }
 
 /// What an authenticator answers when it needs a screen. The screen gets the
@@ -1264,6 +1365,7 @@ fn only_the_result_of_the_screen_tells_the_new_account() {
         r.nullable_local_binder().unwrap();
         r.string().unwrap();
         assert_eq!(r.i32().unwrap(), 2, "asked by the list, not by the app");
+        assert_eq!(r.i32().unwrap(), 0, "the first screen of that app");
         assert_eq!(r.i32().unwrap(), 1);
         let opens = Intent::read_activity(&mut r).unwrap();
         assert_eq!(opens.flags & NEW_TASK, 0, "a new task has no result");

@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-27 · Screens and accounts between apps, with the Mac unlocked · 0.23.51+209.** An app now opens a screen of another and gets its answer as on Android 15: 31 of 31 answers, in five runs in a row. Choosing and adding an account is 91 of 91, and accounts stay at 105 of 105. A session that is closing used to swallow a new request. It now tells the others that it ends, and what it had not begun goes to the next session. 1,369 tests pass. One line without effect left after those screen runs, and the Mac was locked by then, so the final build repeated only the tests and the accounts. [Evidence](../../tasks/evidencias/200/README.md).
+
 **2026-12-27 · Packets of the Rust window · Zephyr.** The reader of what the Core sends exists in Rust, still not used by the product. It answers as the C reader in 5,230 cases that change every field, the marker, the descriptors and the length. Frames without a size, which nobody sends any more, are refused. The product now shares the function that receives descriptors, and the accounts battery is still 105 of 105. 1,391 tests pass with the feature. [Task](../../tasks/211-zephyr-apresentador-rust.md).
 
 **2026-12-27 · Keys, touch and wheel of the Rust window · Zephyr.** The input logic exists in Rust, still not used by the product. It answers as the Swift window in 391 new cases, 1,092 in all, with accents, shortcuts and fractions of a scroll. One of five mutations survived at first, so it got its own case. 1,388 tests pass with the feature. [Task](../../tasks/211-zephyr-apresentador-rust.md).

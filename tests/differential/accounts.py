@@ -5,7 +5,8 @@ usage: accounts.py APKS --serial SERIAL --out DIR
        accounts.py APKS --aether BINARY --home HOME --out DIR
        accounts.py --compare REFERENCE.txt AETHER.txt
 
-APKS is the folder made by tests/fixtures/accounts-probe/build.sh. Three
+BINARY is a build with the feature counter-audit: its windows stay aside and
+take no focus. APKS is the folder made by tests/fixtures/accounts-probe/build.sh. Three
 phases run in order: the owner makes accounts, the viewer looks at them, the
 owner opened again finds and removes them. Both apps are installed anew, so no
 account is there before. HOME is never the personal one. The exit code is 1 if
@@ -61,7 +62,12 @@ def reference(probe, options, phase, package):
 
 def aether(probe, options, phase, package):
     # The end of the phase ends the session, so a locked screen changes nothing.
-    env = {**os.environ, "HOME": options.home, "AETHER_SCRIPT_ASIDE": "1"}
+    # Only the window of an audit build with a script stays aside, without the
+    # focus. Any other build opens as the product does.
+    script = os.path.join(os.path.abspath(options.out), "wait.script")
+    with open(script, "w") as steps:
+        steps.write("wait 9000\n" * 100 + "close\n")
+    env = {**os.environ, "HOME": options.home, "AETHER_SCRIPT_ASIDE": "1", "AETHER_APP_SCRIPT": script}
     kept = os.path.join(options.out, f"{phase}.run.txt")
     with open(kept, "w") as out:
         run = subprocess.Popen([options.aether, "run", package, "--regime", "quickcore", "--hold", str(PATIENCE), "-l"],

@@ -54,6 +54,10 @@ pub(super) struct Screens {
     /// The apps that already opened something here. Android lets this one see
     /// them from then on.
     met: Vec<u32>,
+    /// The apps that opened something for this one. The session of such an app
+    /// ends with its window, so this one tells the next session that they met.
+    /// Android remembers it until it restarts.
+    met_there: Vec<u32>,
     /// The window goes away, and the session with it.
     over: bool,
 }
@@ -61,6 +65,11 @@ pub(super) struct Screens {
 impl Screens {
     pub(super) fn is_empty(&self) -> bool {
         self.shown.is_empty()
+    }
+
+    /// The window goes away, and the session with it.
+    pub(super) fn over(&self) -> bool {
+        self.over
     }
 
     fn of(&self, token: u64) -> Option<&Shown> {
@@ -172,7 +181,8 @@ impl<A: App> ActivityAuthority<'_, A> {
             Hears::Activity(_) => 1,
             Hears::Adding(_) => BY_SYSTEM,
         });
-        w.i32(1);
+        let met = self.neighbors.screens.met_there.contains(&neighbor.uid);
+        w.i32(met.into()).i32(1);
         (wanted.intent).write_with_objects(&mut w, &mut objects, |_| false);
         if let Err(error) = self.app.send(root, SCREEN, Parcel::new(w.bytes, objects)) {
             eprintln!("neighbors: {}: {error}", neighbor.package);
@@ -187,8 +197,14 @@ impl<A: App> ActivityAuthority<'_, A> {
         let id = request.i32().map_err(malformed)? as u32;
         finish(request)?;
         let known = self.neighbors.known.iter_mut().filter(|n| n.uid == uid);
+        let mut opened = false;
         for wanted in known.flat_map(|neighbor| &mut neighbor.screens) {
             wanted.opened |= wanted.id == id;
+            opened |= wanted.id == id;
+        }
+        let met = &mut self.neighbors.screens.met_there;
+        if opened && !met.contains(&uid) {
+            met.push(uid);
         }
         Ok(())
     }
@@ -303,6 +319,12 @@ impl<A: App> ActivityAuthority<'_, A> {
     ) -> Result<(Box<LaunchActivity>, Option<(String, String)>), Refusal> {
         let class = request.string().map_err(malformed)?;
         let wants = request.i32().map_err(malformed)?;
+        // It only names itself, so its word is enough.
+        let met = match request.i32().map_err(malformed)? {
+            0 => false,
+            1 => true,
+            _ => return Err(malformed(io::ErrorKind::InvalidData.into())),
+        };
         let mut intent = Self::intent(request)?;
         finish(request)?;
         let carried = call.objects.len().saturating_sub(1);
@@ -332,7 +354,8 @@ impl<A: App> ActivityAuthority<'_, A> {
         }
         // `ActivityRecord.getFilteredReferrer`: an app that this one could
         // not see yet stays unnamed.
-        let seen = self.neighbors.screens.met.contains(&call.uid)
+        let seen = met
+            || self.neighbors.screens.met.contains(&call.uid)
             || (self.start.others.as_mut()).is_some_and(|others| others.sees(&package));
         launch.referrer = seen.then(|| package.clone());
         if !self.neighbors.screens.met.contains(&call.uid) {

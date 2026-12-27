@@ -32,7 +32,51 @@ impl<A: App> ActivityAuthority<'_, A> {
         }
         self.services.hold(self.app, visitor)?;
         self.neighbors.visitors.push((uid, visitor));
+        self.tell_if_it_stays(visitor, !self.ends());
         Ok(())
+    }
+
+    fn tell_if_it_stays(&self, visitor: u32, stays: bool) {
+        let mut w = Writer::default();
+        w.interface(LINK).i32(stays.into());
+        if let Err(error) = (self.app).send(visitor, STAYS, Parcel::new(w.bytes, Vec::new())) {
+            eprintln!("neighbors: stay: {error}");
+        }
+    }
+
+    pub(super) fn told_if_it_stays(
+        &mut self,
+        uid: u32,
+        request: &mut Reader<'_>,
+    ) -> Result<(), Refusal> {
+        let stays = match request.i32().map_err(malformed)? {
+            0 => false,
+            1 => true,
+            _ => return Err(malformed(io::ErrorKind::InvalidData.into())),
+        };
+        finish(request)?;
+        let mut here = self.neighbors.known.iter_mut();
+        if let Some(neighbor) = here.find(|n| n.uid == uid && n.root.is_some()) {
+            neighbor.stays = Some(stays);
+        }
+        Ok(())
+    }
+
+    /// Whether the window is on its way out, and the session with it. The
+    /// process of Android would stay without a window.
+    pub(super) fn ends(&self) -> bool {
+        self.closing() || self.window_leaves() || self.neighbors.screens.over()
+    }
+
+    /// Tell it once, while the bridges still stand.
+    pub(super) fn take_leave(&mut self) {
+        if self.neighbors.farewell || !self.ends() {
+            return;
+        }
+        self.neighbors.farewell = true;
+        for (_, visitor) in &self.neighbors.visitors {
+            self.tell_if_it_stays(*visitor, false);
+        }
     }
 
     fn owns(&self, uri: &str) -> bool {

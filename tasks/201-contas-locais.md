@@ -45,10 +45,9 @@ A referência reprovou itens já marcados acima: 39 de 62 respostas iguais. O gr
 
 **Falta**, nesta ordem:
 
-1. Provar a tela de outro app aberta a partir do resultado do autenticador, que o login do microG precisa. Está escrita e testada entre duas sessões na `0.23.44+202`. Falta ver com a tela desbloqueada. [Plano](200-servicos-entre-apps.md#parte-7-tela-de-outro-app-plano-de-27122026).
-2. Consentimento do usuário para o token de um autenticador sem `customTokens`.
-3. Tela de escolha, quando um app pede uma conta e há mais de uma.
-4. Repetir com a tela desbloqueada.
+1. Login real pelo microG, que depende do APK oficial e do login feito pelo mantenedor.
+
+Provado na `0.23.51+209`, com a tela desbloqueada: tela de outro app, consentimento, escolha e adição de conta. [Evidência](evidencias/201/README.md#a-folha-com-o-mac-desbloqueado-02351209).
 
 **`0.23.41+199`.** Entraram a busca por recurso, criar já com visibilidade, os mapas de visibilidade, `renameAccount`, `editProperties` e o aviso de mudança. O app ouve o que outra sessão mudou quando volta a falar com o serviço de contas, e não na hora. `getPreviousName` responde só a quem vê a conta. O Android responde a qualquer app.
 
@@ -75,7 +74,7 @@ A referência reprovou itens já marcados acima: 39 de 62 respostas iguais. O gr
 - [x] Permitir libera só aquele app, aquela conta e aquele tipo de token.
 - [x] Recusas com teste: resposta forjada pelo app, Intent com nó de outro pedido, não permitir, janela que recusa a folha, app que morre.
 - [x] Remover a conta ou desinstalar o app apaga a escolha.
-- [ ] Ver a folha em um app com janela, com a tela desbloqueada.
+- [x] Ver a folha em um app com janela, com a tela desbloqueada (`0.23.51+209`, 91 de 91).
 
 **Resultado em `0.23.45+203`.** 105 de 105 respostas iguais. [Evidência](evidencias/201/README.md#consentimento-do-token-02345203). Na CLI, `aether accounts allowed` lista e `aether accounts revoke` retira.
 
@@ -103,7 +102,7 @@ A referência reprovou itens já marcados acima: 39 de 62 respostas iguais. O gr
 - [x] Cancelar devolve `RESULT_CANCELED` e não muda visibilidade.
 - [x] Um índice fora da lista e uma conta removida enquanto a folha está aberta não escolhem nada.
 - [x] Referência do Android 15 para os resultados do Intent, com escolha e com cancelamento.
-- [ ] Ver a folha em um app com janela, com a tela desbloqueada.
+- [x] Ver a folha em um app com janela, com a tela desbloqueada (`0.23.51+209`, 91 de 91).
 
 **Resultado em `0.23.46+204`.** A escolha entre contas existentes está escrita. Com o Mac bloqueado, as oito respostas da rodada sem escolha são iguais às do Android. Na rodada com escolha, seis de oito diferem, porque a folha só abre depois do primeiro quadro na tela. [Evidência](evidencias/201/README.md#escolha-de-conta-02346204).
 
@@ -121,6 +120,6 @@ A tela de login costuma ser privada. A sessão do autenticador só a abre se ele
 - [x] Um nome de outro tipo, uma conta escondida e uma conta que não existe não chegam ao app.
 - [x] O app que é o próprio autenticador abre a própria tela.
 - [x] Dois apps reais: a tela privada abre, cria a conta, e o app a recebe.
-- [ ] Os outros três fins da tela de login em apps reais, com a tela do Mac desbloqueada.
+- [x] Os outros três fins da tela de login em apps reais, com a tela do Mac desbloqueada (`0.23.51+209`).
 
 [Evidência](evidencias/201/README.md#adicionar-conta-02347205).
