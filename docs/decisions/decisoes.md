@@ -1789,6 +1789,7 @@ O ajuste por proporção ampliava o conteúdo e o teto fixo de 800 pontos deixav
 - **Integração por tecnologia (orientação do mantenedor em 26/12/2026).** O Zephyr procura o ponto mais alto de integração em cada tecnologia, com o APK intacto e adaptadores sobre o mesmo núcleo. Cada limite precisa ser demonstrado. GLES e Vulkan são o caminho de compatibilidade. [Estudo](../research/zephyr-por-tecnologia.md), [AET-223](../../tasks/223-zephyr-flutter.md) e [AET-224](../../tasks/224-zephyr-integracao-por-tecnologia.md).
 - **Sistema mínimo.** macOS 26. Metal 4 e KosmicKrisp entram na comparação desde o início.
 - **Limites declarados.** Nenhum código de APK é alterado, em disco ou na memória. A formatação de texto do Android e os tipos do Skia usados pelo Java continuam.
+- **Andamento junto com o M07.5 (decisão do mantenedor em 26/12/2026).** O Zephyr não paralisa mais o marco. As duas frentes avançam juntas, e o Zephyr sai em versões pequenas, a começar pelo 0.1 ([AET-225](../../tasks/225-zephyr-0-1.md)). A ordem das etapas abaixo não muda.
 - **Alternativas recusadas.** HWUI e Skia sobre Metal, por aprofundar a dependência. MoltenVK como base, porque a Khronos deixou de mantê-lo.
 
 **Decisão.** Evoluir o subsistema gráfico **Zephyr** como trilha arquitetural própria e paralela ao `M07.5`, por migração incremental, mensurável e reversível — **nunca** por reescrita completa de uma só vez.

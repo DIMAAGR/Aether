@@ -1,5 +1,13 @@
 # Continuidade do Aether · M07 a M16
 
+26/12/2026 · Zephyr / [AET-213](../../tasks/213-zephyr-compositor.md) · **`0.23.39+197`. Mistura no processo da janela, desligada por padrão.** [Medidas](../../tasks/evidencias/213/README.md#mistura-no-processo-da-janela-02339197).
+
+- **Decisão do mantenedor.** Zephyr e M07.5 andam juntos. O que já funciona vira o Zephyr 0.1 ([AET-225](../../tasks/225-zephyr-0-1.md)).
+- **Próximo.** Matriz de apps em Legacy e Zephyr, encerramento de contas ([AET-201](../../tasks/201-contas-locais.md)) e até onde a Play Store abre ([AET-187](../../tasks/187-ecossistema-google.md)). A Play Store original exige mudar o ADR 104, com aprovação.
+- **Em aberto.** Por que a tela ficou em 20 a 30 quadros por segundo nas medições desta noite, nos três caminhos.
+- **Armadilha.** `target/release/aether` é o comando dos apps instalados e do Settings. Depois de uma build de laboratório, repor a build com `keystore`.
+- **Achado.** A janela usa computação. Um desenho comum no mesmo processo reservaria mais 46 MB, por isso a mistura é um kernel.
+
 26/12/2026 · Zephyr / [AET-213](../../tasks/213-zephyr-compositor.md) e [AET-214](../../tasks/214-zephyr-frame-scheduler.md) · **`0.23.38+196`. Mistura na GPU sob demanda, ainda desligada, e janela que aprende o repouso.** [Mistura](../../tasks/evidencias/213/README.md#custo-da-mistura-na-gpu) · [Toque](../../tasks/evidencias/214/README.md#do-fim-do-desenho-à-tela-02338196).
 
 - **Achado.** Cerca de 47 MB são reserva do driver por processo. Misturar no Core cria um processo a mais com GPU.

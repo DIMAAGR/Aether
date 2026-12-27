@@ -415,7 +415,7 @@ Direção aprovada no [ADR 017](../docs/decisions/decisoes.md#adr-017--cinco-pil
 | AET-192 | [Reabrir uma tela que já está na tarefa](192-reabrir-telas-da-tarefa.md) | Concluída. Em 23/12/2026 | AET-172, AET-186 |
 | AET-193 | [Provedor de mídia](193-provedor-de-midia.md) | Concluída. Em 23/12/2026 | AET-188 |
 | AET-194 | [Renderizador original em todas as janelas](194-renderizador-original.md) | Concluída. Em 23/12/2026 | AET-183 |
-| AET-197 | [Janela maior dá mais espaço ao app](197-janela-que-cresce.md) | Em andamento · M07.5 · zoom e troca de monitor em prova no build 147 | AET-142, AET-172 |
+| AET-197 | [Janela maior dá mais espaço ao app](197-janela-que-cresce.md) | Em andamento · M07.5 · `0.23.39+197`: crescer depois de encolher corrigido no perfil fixo, falta a sessão interativa | AET-142, AET-172 |
 | AET-198 | [Pastas do Mac dentro do armazenamento dos apps](198-pastas-do-mac.md) | Planejada | AET-182, AET-188 |
 | AET-199 | [Menu do Fossify Notes derruba o app em tela cheia](199-menu-em-tela-cheia.md) | Em andamento · 0.16.1+130 | AET-172, AET-187 |
 | AET-200 | [Serviços e provedores entre apps instalados](200-servicos-entre-apps.md) | Em andamento | AET-187 |
@@ -432,7 +432,7 @@ Direção aprovada no [ADR 017](../docs/decisions/decisoes.md#adr-017--cinco-pil
 | AET-210 | [Zephyr Z02: ciclo de vida gráfico integrado ao QGK](210-zephyr-qgk-ciclo-vida.md) | Concluída em `25/12/2026` (QGK/buffers) · `0.23.28+186` (`Math` idle `31,64 MiB`, `Notes` `reuses=42`/`idle_releases=0`; follow-ups sem foco/minimizada e `Z03–Z09`) | AET-209 |
 | AET-211 | [Zephyr Z03: apresentador nativo macOS em Rust (A/B com Swift)](211-zephyr-apresentador-rust.md) | Planejada (etapa 3 do ADR 113) | AET-212, AET-213, AET-221 |
 | AET-212 | [Zephyr Z04: memória gráfica compartilhada e zero-copy (`IOSurface` / fences)](212-zephyr-memoria-zero-copy.md) | Em andamento · `0.23.33+191` ([IOSurface em uso, CPU do provedor −46% e −75%, memória igual ou abaixo do Legacy com o app parado ou lento](evidencias/212/README.md); faltam fence assíncrona e mais apps) | AET-209, AET-210 |
-| AET-213 | [Zephyr Z05: compositor dinâmico e damage tracking ponta a ponta](213-zephyr-compositor.md) | Em andamento · camada do Flutter direto da GPU e mistura de camadas na GPU sob demanda, esta desligada por padrão ([evidências](evidencias/213/README.md)) | AET-212, AET-221 |
+| AET-213 | [Zephyr Z05: compositor dinâmico e damage tracking ponta a ponta](213-zephyr-compositor.md) | Em andamento · camada do Flutter direto da GPU e mistura de camadas na GPU, no Core ou na janela, esta desligada por padrão ([evidências](evidencias/213/README.md)) | AET-212, AET-221 |
 | AET-214 | [Zephyr Z06: frame scheduler e VSync real (`CADisplayLink`)](214-zephyr-frame-scheduler.md) | Em andamento · `0.23.38+196` ([lotes 1 a 3 entregues sem aceite: quadros adiantados só com a tela lenta; rolagem do Notes em 44 ms da fila à tela contra 59 do Legacy; menu ainda atrás com a tela lenta](evidencias/214/README.md)) | AET-212 |
 | AET-215 | [Zephyr Z07: interface do Android no motor próprio (HWUI)](215-zephyr-hwui-shaders.md) | Planejada (etapa 7 do ADR 113; objetivo trocado em 26/12/2026) | AET-216, AET-222 |
 | AET-216 | [Zephyr Z08: frontend GLES próprio e redução/substituição da ANGLE](216-zephyr-frontend-gles.md) | Planejada (etapa 6 do ADR 113) | AET-212, AET-214, AET-221 |
@@ -444,6 +444,7 @@ Direção aprovada no [ADR 017](../docs/decisions/decisoes.md#adr-017--cinco-pil
 | AET-222 | [Zephyr Z13: motor 2D próprio](222-zephyr-motor-2d.md) | Planejada (etapa 5 do ADR 113) | AET-220, AET-221 |
 | AET-223 | [Zephyr Z14: desenho do Flutter antes do Impeller](223-zephyr-flutter.md) | Em andamento · engine substituta da mesma versão provada em fixture. Tempo por etapa medido. Falta provar se há ganho | AET-219, AET-222 |
 | AET-224 | [Zephyr Z15: ponto mais alto de integração por tecnologia](224-zephyr-integracao-por-tecnologia.md) | Em andamento · mapa inicial | AET-219 |
+| AET-225 | [Zephyr 0.1: primeira versão usada junto com o M07.5](225-zephyr-0-1.md) | Em andamento · falta conferir os apps em Legacy e Zephyr | AET-210, AET-212, AET-213, AET-214 |
 
 ## Como fechar uma tarefa
 

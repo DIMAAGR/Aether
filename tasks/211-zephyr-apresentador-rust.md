@@ -1,11 +1,34 @@
 # AET-211 — Zephyr Z03: apresentador nativo macOS em Rust (A/B com Swift)
 
-**Estado:** Planejada (etapa 3 da [ordem aprovada](../docs/decisions/decisoes.md#adr-113--zephyr-subsistema-gráfico-dinâmico-em-migração-incremental) em 26/12/2026) · **Depende de:** [AET-209](209-zephyr-fundacao-core.md), [AET-210](210-zephyr-qgk-ciclo-vida.md), [AET-212](212-zephyr-memoria-zero-copy.md), [AET-213](213-zephyr-compositor.md), [AET-221](221-zephyr-nucleo-metal.md).  
+**Estado:** Planejada, com investigação e plano escritos em 26/12/2026 e nada implementado (etapa 3 da [ordem aprovada](../docs/decisions/decisoes.md#adr-113--zephyr-subsistema-gráfico-dinâmico-em-migração-incremental) em 26/12/2026) · **Depende de:** [AET-209](209-zephyr-fundacao-core.md), [AET-210](210-zephyr-qgk-ciclo-vida.md), [AET-212](212-zephyr-memoria-zero-copy.md), [AET-213](213-zephyr-compositor.md), [AET-221](221-zephyr-nucleo-metal.md).
 **Trilha:** Zephyr (`Z03`) · **Decisão:** [ADR 113](../docs/decisions/decisoes.md#adr-113--zephyr-subsistema-gráfico-dinâmico-em-migração-incremental).
 
 ## Objetivo
 
 Implementar o apresentador nativo do Zephyr em Rust (`src/platforms/macos/`), sobre o fluxo zero-copy da `Z04`, mantendo seleção A/B entre Swift e Rust até comprovar paridade total, estabilidade e vantagem mensurável.
+
+## Investigação e plano
+
+Contrato completo, comparação das bibliotecas e detalhes de cada fatia: [Janela do Aether em Rust](../docs/research/janela-rust.md).
+
+- **Biblioteca recomendada:** família `objc2`, já usada no núcleo Metal e no Aether Settings. FFI manual só para o layout do teclado. Tamanho e tempo de build ainda não foram medidos.
+- **Convivência:** o Core escolhe Swift ou Rust antes de abrir a janela. O padrão é Swift, e não há troca silenciosa.
+- **Maior risco:** o binário das campanhas não é o do produto, e o estado interno da janela não tem teste isolado.
+- **Remoção do Swift:** fora deste plano. Exige ADR própria e aprovação do mantenedor.
+
+| Fatia | Entrega | Linhas estimadas | Lotes reais |
+| --- | --- | ---: | ---: |
+| F0 | Vetores e testes que faltam no Swift | 500–900 | 0–1 |
+| F1 | Lógica pura em Rust | 1.500–2.500 | 0 |
+| F2 | Processo, build e chave | 400–800 | 1 |
+| F3 | Quadros e recibos | 900–1.600 | 1–3 |
+| F4 | Entrada, tamanho e monitores | 600–1.100 | 1–3 |
+| F5 | Painéis, camadas e quadros adiantados | 700–1.200 | 1–3 |
+| F6 | Folhas, permissões e Dock | 800–1.300 | 1–2 |
+| F7 | Roteiros e fotos | 600–1.200 | 2–4 |
+| F8 | Comparação A/B | 200–500 | 3–6 |
+
+A base das faixas, o aceite, os testes negativos e a volta de cada fatia estão no [plano](../docs/research/janela-rust.md#6-fatias). As [questões abertas](../docs/research/janela-rust.md#7-questões-abertas) incluem a versão mínima do macOS e a forma do binário.
 
 ## Checklist de implementação
 
@@ -20,7 +43,7 @@ Implementar o apresentador nativo do Zephyr em Rust (`src/platforms/macos/`), so
 - [ ] Seleção A/B funcional via `PresenterBackend` (`src/core/app/graphics.rs`, CLI e Settings).
 - [ ] Paridade de recursos existentes:
   - [ ] Janela nativa e Dock / integração macOS.
-  - [ ] Teclado, mouse, scroll, gestos e área de transferência.
+  - [ ] Teclado, mouse, scroll, gestos e área de transferência. A janela Swift não tem gestos, IME nem área de transferência ligada ao Mac. Esses três seriam capacidade nova, a decidir.
   - [ ] Redimensionamento, tela cheia, mudanças de monitor, Retina/HiDPI e escala configurável.
   - [ ] Fluxos de permissões e comunicação com o Aether Settings.
   - [ ] Encerramento limpo, tratamento de falhas e apresentação Metal (`IOSurface`/zero-copy da `Z04`).
