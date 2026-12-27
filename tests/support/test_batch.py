@@ -122,6 +122,19 @@ class Sessions(unittest.TestCase):
             self.assertEqual({p.name for p in made} - left, {made[i].name for i in range(4)})
             self.assertIn("art", left)
 
+    def test_a_long_session_stays_when_it_ends(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            made = [root / f"activity-{i:08x}{'0' * 24}" for i in range(store.LIMIT + 1)]
+            for path in made:
+                path.mkdir()
+                (path / "activation.jsonl").write_text("{}\n")
+                time.sleep(0.002)
+            # The first to start is the last to end.
+            (made[0] / "activation.jsonl").write_text("{}\n")
+            self.assertEqual(store.prune_sessions(root), 1)
+            self.assertEqual([p.exists() for p in made[:3]], [True, False, True])
+
     def test_use_and_an_open_batch_hold_the_rotation(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder).resolve()

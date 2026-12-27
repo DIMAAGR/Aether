@@ -196,7 +196,12 @@ def old_sessions(root):
     for path in root.iterdir():
         if re.fullmatch("activity-[0-9a-f]{32}", path.name) and path.is_dir() and not path.is_symlink():
             stat = path.stat()
-            entries.append((getattr(stat, "st_birthtime", stat.st_ctime), path))
+            # The journal is written until the end, and nobody else touches it.
+            # By its start, a long session would be gone as soon as it ends.
+            journal = path / "activation.jsonl"
+            when = (journal.stat().st_mtime if journal.is_file() and not journal.is_symlink()
+                    else getattr(stat, "st_birthtime", stat.st_ctime))
+            entries.append((when, path))
     return [path for _, path in sorted(entries, reverse=True)][LIMIT:]
 
 
