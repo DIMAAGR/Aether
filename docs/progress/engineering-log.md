@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-27 · Packets of the Rust window · Zephyr.** The reader of what the Core sends exists in Rust, still not used by the product. It answers as the C reader in 5,230 cases that change every field, the marker, the descriptors and the length. Frames without a size, which nobody sends any more, are refused. The product now shares the function that receives descriptors, and the accounts battery is still 105 of 105. 1,391 tests pass with the feature. [Task](../../tasks/211-zephyr-apresentador-rust.md).
+
 **2026-12-27 · Keys, touch and wheel of the Rust window · Zephyr.** The input logic exists in Rust, still not used by the product. It answers as the Swift window in 391 new cases, 1,092 in all, with accents, shortcuts and fractions of a scroll. One of five mutations survived at first, so it got its own case. 1,388 tests pass with the feature. [Task](../../tasks/211-zephyr-apresentador-rust.md).
 
 **2026-12-27 · First pure logic of the Rust window · Zephyr.** Frame receipts, dropped frames, resting and geometry now exist in Rust, behind `zephyr-core` and not used by the product. The Swift window wrote 701 answers over a fixed grid, and the Rust code gives the same ones bit by bit. Three small mutations were caught. 1,384 tests pass with the feature. [Task](../../tasks/211-zephyr-apresentador-rust.md).

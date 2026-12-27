@@ -39,7 +39,10 @@ A lógica sem janela tem ritmo, geometria e entrada, em `src/platforms/macos/win
 - [x] `input.rs`: teclas, acentos, atalhos do Command, toque e rolagem. Tudo que foi apertado é solto uma vez.
 - [x] Contrato congelado em [1.092 vetores](../tests/fixtures/graphics-buffer/window_vectors.txt), escritos pela janela Swift. O Rust responde igual, bit a bit. Inclui `NaN`, infinito, recibo repetido, tamanho vazio e texto inválido.
 - [x] Controle negativo: oito mudanças pequenas no Rust, uma por vez. Sete reprovaram de primeira. A oitava, na letra Z, passou, ganhou um caso próprio e agora reprova.
-- [ ] `packet`, `state` e `actions`.
+- [x] `packet.rs`: os seis pacotes do Core, com descritores e prazo. Responde como o `frame_reader.h` em [5.230 perguntas](../tests/fixtures/graphics-buffer/packet_vectors.txt), que trocam cada campo, a marca, os descritores e o tamanho. Inclui a marca 5, que não tinha teste de leitura.
+- [x] Diferença proposital: o quadro sem tamanho, de remetentes antigos, é recusado. Nenhum remetente atual da janela o envia.
+- [x] Oito mutações do leitor. Uma, na folga da linha, passou de primeira, ganhou casos nos dois limites e agora reprova. A do prazo trava o teste em vez de reprovar.
+- [ ] `state` e `actions`.
 - [ ] Ler o que a tecla escreve no teclado do Mac, com acentos mortos. Isso chama o macOS e entra com a janela.
 - [ ] **Fechar sem ter mostrado nada.** Com a tela do Mac bloqueada, o macOS não responde sobre o quadro, e a janela Swift só fecha no desbloqueio ([AET-200](200-servicos-entre-apps.md)). `state` precisa prever isso, com uma mensagem nova para o Core.
 

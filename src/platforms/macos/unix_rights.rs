@@ -97,6 +97,25 @@ pub(crate) fn receive_marked_file(socket: BorrowedFd<'_>) -> io::Result<File> {
 }
 
 pub(crate) fn receive_marked_descriptor(socket: BorrowedFd<'_>) -> io::Result<File> {
+    let Some((1, mut files)) = receive_marker(socket)? else {
+        return Err(io::ErrorKind::InvalidData.into());
+    };
+    if files.len() == 2
+        && in_transit::is_socket(files[0].as_fd())?
+        && in_transit::is_receipt(&files[1])?
+    {
+        // The socket is here. Closing the receipt tells its sender.
+        files.pop();
+    }
+    if files.len() != 1 {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    Ok(files.pop().expect("um descritor validado"))
+}
+
+/// The byte that starts a message, and every descriptor that came with it.
+/// Nothing at the end of the stream.
+pub(super) fn receive_marker(socket: BorrowedFd<'_>) -> io::Result<Option<(u8, Vec<File>)>> {
     let mut marker = 0u8;
     let mut vector = libc::iovec {
         iov_base: (&mut marker as *mut u8).cast(),
@@ -115,22 +134,11 @@ pub(crate) fn receive_marked_descriptor(socket: BorrowedFd<'_>) -> io::Result<Fi
         return Err(io::Error::last_os_error());
     }
     // SAFETY: the kernel filled the control data within the live buffer above.
-    let mut files = unsafe { received(&message) }?;
-    if files.len() == 2
-        && in_transit::is_socket(files[0].as_fd())?
-        && in_transit::is_receipt(&files[1])?
-    {
-        // The socket is here. Closing the receipt tells its sender.
-        files.pop();
-    }
-    if count != 1
-        || marker != 1
-        || message.msg_flags & (libc::MSG_CTRUNC | libc::MSG_TRUNC) != 0
-        || files.len() != 1
-    {
+    let files = unsafe { received(&message) }?;
+    if message.msg_flags & (libc::MSG_CTRUNC | libc::MSG_TRUNC) != 0 {
         return Err(io::ErrorKind::InvalidData.into());
     }
-    Ok(files.pop().expect("um descritor validado"))
+    Ok((count == 1).then_some((marker, files)))
 }
 
 pub(super) fn send(

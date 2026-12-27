@@ -1,5 +1,11 @@
 //! The Swift window answered each line of the vectors. `-` is no answer.
-use super::{geometry::*, input::*, pacing::*};
+use super::{geometry::*, input::*, pacing::*, packet::*};
+use crate::platforms::macos::{memory::file::shared_memory, unix_rights};
+use std::{
+    fs::File,
+    io::{self, Write},
+    os::{fd::AsFd, unix::net::UnixStream},
+};
 
 const VECTORS: &str = include_str!("../../../../tests/fixtures/graphics-buffer/window_vectors.txt");
 
@@ -223,4 +229,186 @@ fn command_edits_and_goes_back() {
     for other in ['q', 'w', 'z', ']', 'ç'] {
         assert_eq!(shortcut(other), None);
     }
+}
+
+const PACKETS: &str = include_str!("../../../../tests/fixtures/graphics-buffer/packet_vectors.txt");
+const PRODUCER: u32 = 42;
+
+/// `r` and `w` with the pages of the memory to read or write, `f` for a file.
+fn right(name: &str) -> File {
+    let pages = || name[1..].parse::<u64>().unwrap() * 16384;
+    match &name[..1] {
+        "r" => shared_memory(pages(), true).unwrap().1.unwrap(),
+        "w" => shared_memory(pages(), false).unwrap().0,
+        _ => File::open("/dev/null").unwrap(),
+    }
+}
+
+/// A channel that holds one packet and has ended.
+fn sent(marker: u8, rights: &str, body: &[u8]) -> UnixStream {
+    let (mut core, window) = UnixStream::pair().unwrap();
+    let files: Vec<_> = rights
+        .split(',')
+        .filter(|name| *name != "-")
+        .map(right)
+        .collect();
+    let files: Vec<_> = files.iter().map(AsFd::as_fd).collect();
+    assert_eq!(
+        unix_rights::send(core.as_fd(), &[marker], &files).unwrap(),
+        1
+    );
+    core.write_all(body).unwrap();
+    window
+}
+
+/// The bytes that the Core wrote for a layer, but nothing for an unused crop.
+fn bytes(layer: &Layer) -> Vec<u8> {
+    let (words, crop) = match layer.content {
+        Content::Color(color) => ([0, 0, 0, 0, 1, color], [0; 4]),
+        Content::Picture {
+            picture,
+            crop,
+            opaque,
+        } => (
+            [
+                picture.token as u32,
+                (picture.token >> 32) as u32,
+                picture.slot,
+                picture.generation,
+                u32::from(opaque) * 2,
+                0,
+            ],
+            crop,
+        ),
+    };
+    let places = layer
+        .clip
+        .iter()
+        .chain(&crop)
+        .map(|side| side.cast_unsigned());
+    let frame = layer.frame.iter().map(|side| side.to_bits());
+    let all = words.into_iter().chain(frame).chain(places);
+    all.chain([layer.alpha.to_bits(), 0])
+        .flat_map(u32::to_le_bytes)
+        .collect()
+}
+
+fn told(packet: io::Result<Option<Packet>>) -> String {
+    let Ok(packet) = packet else {
+        return "-".into();
+    };
+    match packet.expect("a packet") {
+        Packet::Video([w, h]) => format!("video {w} {h}"),
+        Packet::Prepare => "prepare".into(),
+        Packet::Frame {
+            number,
+            size: [w, h],
+            source,
+        } => match source {
+            Source::Memory(_) => format!("memory {number} {w} {h}"),
+            Source::Surface {
+                picture: p,
+                bytes_per_row,
+                opaque,
+            } => format!(
+                "surface {number} {w} {h} {:x} {} {} {bytes_per_row} {}",
+                p.token,
+                p.slot,
+                p.generation,
+                u8::from(opaque)
+            ),
+            Source::Layers(layers) => {
+                let hash = layers
+                    .iter()
+                    .flat_map(bytes)
+                    .fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+                        (hash ^ u64::from(byte)).wrapping_mul(0x100_0000_01b3)
+                    });
+                format!("layers {number} {w} {h} {} {hash:x}", layers.len())
+            }
+        },
+        Packet::Panel(Panel {
+            number,
+            pose,
+            image,
+            size: [w, h],
+            modal,
+        }) => {
+            let [x, y, scale, alpha] = [pose.x, pose.y, pose.scale, pose.alpha].map(f32::to_bits);
+            let place = format!("{w} {h} {x:x} {y:x} {scale:x} {alpha:x}");
+            let modal = modal.map(|modal| {
+                let base = u8::from(modal.base.is_some());
+                format!(" {} {base} {:x}", modal.base_frame, modal.dim.to_bits())
+            });
+            format!(
+                "panel {number:x} {} {place}{}",
+                u8::from(image.is_some()),
+                modal.unwrap_or_default()
+            )
+        }
+    }
+}
+
+#[test]
+fn reads_packets_as_the_reader_in_c() {
+    let (mut marker, mut rights, mut body) = (0, "", Vec::new());
+    let mut accepted = 0;
+    for line in PACKETS.lines() {
+        let (question, expected) = line.split_once(" = ").unwrap();
+        let fields: Vec<_> = question.split(' ').collect();
+        let window = match fields[..] {
+            ["packet", kind, files, hex] => {
+                let byte = |at| u8::from_str_radix(&hex[at..at + 2], 16).unwrap();
+                (marker, rights) = (kind.parse().unwrap(), files);
+                body = (0..hex.len()).step_by(2).map(byte).collect();
+                sent(marker, rights, &body)
+            }
+            ["marker", other] => sent(other.parse().unwrap(), rights, &body),
+            ["rights", others] => sent(marker, others, &body),
+            ["cut", length] => sent(marker, rights, &body[..length.parse().unwrap()]),
+            ["word", at, value] => {
+                let (at, mut other) = (at.parse::<usize>().unwrap() * 4, body.clone());
+                let value = u32::from_str_radix(value, 16).unwrap();
+                other[at..at + 4].copy_from_slice(&value.to_le_bytes());
+                sent(marker, rights, &other)
+            }
+            _ => panic!("{line}"),
+        };
+        assert_eq!(told(read(&window, PRODUCER)), expected, "{line}");
+        accepted += usize::from(expected != "-");
+    }
+    assert!(accepted > 2000, "{accepted}");
+}
+
+#[test]
+fn a_channel_ends_between_packets_only() {
+    let (core, window) = UnixStream::pair().unwrap();
+    drop(core);
+    assert!(read(&window, PRODUCER).unwrap().is_none());
+    // The rest of a packet may be late, but not for long.
+    let (mut core, window) = UnixStream::pair().unwrap();
+    let mut packet = vec![4];
+    packet.extend(PRODUCER.to_le_bytes());
+    packet.extend((1i64 << 32 | 16 << 16 | 9).to_le_bytes());
+    let (first, rest) = packet.split_at(7);
+    core.write_all(first).unwrap();
+    std::thread::scope(|scope| {
+        let reader = scope.spawn(|| read(&window, PRODUCER));
+        core.write_all(rest).unwrap();
+        assert!(matches!(
+            reader.join().unwrap(),
+            Ok(Some(Packet::Video([16, 9])))
+        ));
+    });
+    core.write_all(first).unwrap();
+    let error = read(&window, PRODUCER).unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+}
+
+/// `frame_reader.h` still takes one of 1200 by 2667 from older senders.
+#[test]
+fn a_frame_without_its_size_is_refused() {
+    let bytes = [&PRODUCER.to_le_bytes()[..], &5i64.to_le_bytes()].concat();
+    let window = sent(1, "r782", &bytes);
+    assert_eq!(told(read(&window, PRODUCER)), "-");
 }
