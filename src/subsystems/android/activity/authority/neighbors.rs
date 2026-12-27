@@ -5,8 +5,15 @@
 //! `ActiveServices.retrieveServiceLocked` does, and then sends the request
 //! without waiting. Neither session ever waits for the other one, so two apps
 //! that bind each other at the same time cannot stop both.
-use super::{services::put_intent, *};
-use crate::android::package::authority::{Other, Subject};
+use super::{
+    accounts::{Ask, Outcome},
+    services::{Holder, put_intent},
+    *,
+};
+use crate::android::package::{
+    authenticator::Registered,
+    authority::{Other, Subject},
+};
 
 mod changes;
 mod identity;
@@ -26,6 +33,9 @@ const UNPROVIDE: u32 = u32::from_be_bytes(*b"_ANX");
 /// Who came, so that this session can speak to it first.
 const VISIT: u32 = u32::from_be_bytes(*b"_ANH");
 const CHANGED: u32 = u32::from_be_bytes(*b"_ANC");
+/// A request for the authenticator of the other app, and its outcome.
+const ACCOUNT: u32 = u32::from_be_bytes(*b"_ANK");
+const ACCOUNT_DONE: u32 = u32::from_be_bytes(*b"_ANL");
 /// Sent by this side of the bridge, which could not be built.
 pub(crate) const FAILED: u32 = u32::from_be_bytes(*b"_ANF");
 
@@ -88,6 +98,19 @@ pub(crate) trait Others: Send {
     ) -> io::Result<SilentUpdateOutcome> {
         Ok(SilentUpdateOutcome::NeedsUserAction)
     }
+    /// The authenticators of every installed app, this one included. One
+    /// type has one authenticator.
+    fn authenticators(&mut self) -> io::Result<std::sync::Arc<[Registered]>> {
+        Ok(Default::default())
+    }
+    /// The UID of the app of an authenticator, which this one may not see.
+    fn uid_of_authenticator(&mut self, package: &str) -> io::Result<Option<u32>> {
+        self.uid(package)
+    }
+    /// Whether one certificate signed this app and the one with this UID.
+    fn shares_signature(&mut self, _uid: u32) -> bool {
+        false
+    }
     /// The app that has this UID in this session.
     fn package(&self, uid: u32) -> Option<String>;
     /// Start bringing the other app in. It says `ARRIVED` when it is here.
@@ -105,6 +128,14 @@ struct Link {
     flags: i64,
 }
 
+/// A request for the authenticator of the other app.
+struct Asked {
+    id: u32,
+    ask: Ask,
+    /// The `IAccountManagerResponse` of this app.
+    response: u32,
+}
+
 struct Neighbor {
     package: String,
     uid: u32,
@@ -112,6 +143,7 @@ struct Neighbor {
     root: Option<u32>,
     links: Vec<Link>,
     wanted: Vec<providers::Wanted>,
+    accounts: Vec<Asked>,
     /// When to give up waiting for it, or to try again.
     due: Option<Instant>,
     asked: bool,
@@ -129,6 +161,9 @@ pub(super) struct Neighbors {
     ready: bool,
     /// What other apps asked before, with each connection held.
     early: Vec<(Intent, u32, i64)>,
+    /// The same for the authenticator, with each session held.
+    early_accounts: Vec<(u32, u32, u32, Ask)>,
+    issued_accounts: u32,
     providers: providers::Providers,
     /// The sessions that came here, by the UID that each has in this one.
     visitors: Vec<(u32, u32)>,
@@ -180,6 +215,7 @@ impl<A: App> ActivityAuthority<'_, A> {
             root: None,
             links: Vec::new(),
             wanted: Vec::new(),
+            accounts: Vec::new(),
             due: None,
             asked: false,
             tries: 0,
@@ -271,6 +307,12 @@ impl<A: App> ActivityAuthority<'_, A> {
         neighbor.due = None;
         let comes_back = was_here && neighbor.tries < MAX_RETRIES;
         self.lose_providers(at, comes_back);
+        // Like a session of Android whose authenticator went away.
+        for asked in std::mem::take(&mut self.neighbors.known[at].accounts) {
+            let error = Outcome::Error(1, "disconnected".into());
+            self.account_response(asked.response, &error);
+            self.services.release(self.app, asked.response);
+        }
         if self.leave_neighbor(at) {
             return;
         }
@@ -297,6 +339,108 @@ impl<A: App> ActivityAuthority<'_, A> {
         if let Err(error) = self.app.send(root, BIND, Parcel::new(w.bytes, objects)) {
             eprintln!("neighbors: {}: {error}", neighbor.package);
         }
+    }
+
+    /// Ask the authenticator of another app, in the session of that app. The
+    /// response is already held.
+    pub(super) fn ask_other_authenticator(&mut self, package: &str, ask: Ask, response: u32) {
+        // Android binds an authenticator that the app itself cannot see.
+        let uid = (self.start.others.as_mut())
+            .and_then(|others| others.uid_of_authenticator(package).transpose())
+            .unwrap_or_else(|| Err(io::ErrorKind::NotFound.into()));
+        let place = uid
+            .map_err(|error| unanswered(error.to_string()))
+            .and_then(|uid| self.neighbor(package.to_owned(), uid));
+        let at = match place {
+            Ok(at) => at,
+            Err(Refusal::Exception(_, reason)) => {
+                eprintln!("neighbors: {package}: {reason}");
+                self.account_response(response, &Outcome::Error(1, "bind failure".into()));
+                self.services.release(self.app, response);
+                return;
+            }
+        };
+        self.neighbors.issued_accounts = self.neighbors.issued_accounts.wrapping_add(1);
+        let id = self.neighbors.issued_accounts;
+        self.neighbors.known[at].accounts.push(Asked { id, ask, response });
+        if self.neighbors.known[at].root.is_some() {
+            let last = self.neighbors.known[at].accounts.len() - 1;
+            self.send_account(at, last);
+        } else {
+            self.reach(at);
+        }
+    }
+
+    fn send_account(&self, at: usize, index: usize) {
+        let neighbor = &self.neighbors.known[at];
+        let (Some(root), Some(asked)) = (neighbor.root, neighbor.accounts.get(index)) else {
+            return;
+        };
+        let (mut w, mut objects) = (Writer::default(), Vec::new());
+        w.interface(LINK).i32(asked.id as i32);
+        push_binder(&mut w, &mut objects, ACTIVITY_MANAGER_NODE);
+        asked.ask.write(&mut w);
+        if let Err(error) = self.app.send(root, ACCOUNT, Parcel::new(w.bytes, objects)) {
+            eprintln!("neighbors: {}: {error}", neighbor.package);
+        }
+    }
+
+    fn account_asked(&mut self, uid: u32, request: &mut Reader<'_>) -> Result<(), Refusal> {
+        let id = request.i32().map_err(malformed)? as u32;
+        let session = request.handle().map_err(malformed)?;
+        let ask = Ask::receive(request).map_err(malformed)?;
+        self.neighbors.attended = true;
+        if !self.neighbors.ready && self.neighbors.early_accounts.len() >= MAX_LINKS {
+            return Err(unanswered("too many account requests"));
+        }
+        self.services.hold(self.app, session)?;
+        if self.neighbors.ready {
+            self.account_for_other(uid, session, id, ask);
+        } else {
+            self.neighbors.early_accounts.push((uid, session, id, ask));
+        }
+        Ok(())
+    }
+
+    pub(super) fn answer_other_account(&self, session: u32, id: u32, outcome: &Outcome) {
+        let mut w = Writer::default();
+        w.interface(LINK).i32(id as i32);
+        outcome.write(&mut w);
+        if let Err(error) = (self.app).send(session, ACCOUNT_DONE, Parcel::new(w.bytes, Vec::new()))
+        {
+            eprintln!("neighbors: account: {error}");
+        }
+    }
+
+    fn account_done(&mut self, uid: u32, request: &mut Reader<'_>) -> Result<(), Refusal> {
+        let id = request.i32().map_err(malformed)? as u32;
+        let outcome = Outcome::receive(request).map_err(malformed)?;
+        let known = &mut self.neighbors.known;
+        let found = known.iter().enumerate().find_map(|(at, neighbor)| {
+            let index = neighbor.accounts.iter().position(|asked| asked.id == id);
+            index.filter(|_| neighbor.uid == uid).map(|index| (at, index))
+        });
+        let Some((at, index)) = found else {
+            return Ok(());
+        };
+        let asked = known[at].accounts.swap_remove(index);
+        self.account_response(asked.response, &outcome);
+        self.services.release(self.app, asked.response);
+        self.leave_neighbor(at);
+        Ok(())
+    }
+
+    /// The process that asked is gone. Its response is not held any more.
+    pub(super) fn forget_asked(&mut self, handle: u32) {
+        for at in (0..self.neighbors.known.len()).rev() {
+            let accounts = &mut self.neighbors.known[at].accounts;
+            let before = accounts.len();
+            accounts.retain(|asked| asked.response != handle);
+            if accounts.len() != before {
+                self.leave_neighbor(at);
+            }
+        }
+        (self.neighbors.early_accounts).retain(|(_, session, ..)| *session != handle);
     }
 
     /// Whether this connection was to another app.
@@ -340,7 +484,10 @@ impl<A: App> ActivityAuthority<'_, A> {
     /// Let go of an app that nobody uses. The bridge ends with its root.
     fn leave_neighbor(&mut self, at: usize) -> bool {
         let neighbor = &self.neighbors.known[at];
-        if !neighbor.links.is_empty() || !neighbor.wanted.is_empty() {
+        if !neighbor.links.is_empty()
+            || !neighbor.wanted.is_empty()
+            || !neighbor.accounts.is_empty()
+        {
             return false;
         }
         let neighbor = self.neighbors.known.swap_remove(at);
@@ -358,7 +505,17 @@ impl<A: App> ActivityAuthority<'_, A> {
         if call.node != ACTIVITY_MANAGER_NODE
             || !matches!(
                 call.code,
-                ARRIVED | BIND | UNBIND | PROVIDE | PROVIDED | UNPROVIDE | VISIT | CHANGED | FAILED
+                ARRIVED
+                    | BIND
+                    | UNBIND
+                    | PROVIDE
+                    | PROVIDED
+                    | UNPROVIDE
+                    | VISIT
+                    | CHANGED
+                    | ACCOUNT
+                    | ACCOUNT_DONE
+                    | FAILED
             )
             || call.uid == self.start.uid
             || !self.active()
@@ -374,6 +531,8 @@ impl<A: App> ActivityAuthority<'_, A> {
             UNPROVIDE => self.unprovide(&mut request),
             VISIT => self.visited(call.uid, &mut request),
             CHANGED => self.told_of_change(call.uid, &mut request),
+            ACCOUNT => self.account_asked(call.uid, &mut request),
+            ACCOUNT_DONE => self.account_done(call.uid, &mut request),
             FAILED => {
                 let waits = |n: &Neighbor| n.uid == call.uid && n.root.is_none() && n.asked;
                 if let Some(at) = self.neighbors.known.iter().position(waits) {
@@ -385,7 +544,7 @@ impl<A: App> ActivityAuthority<'_, A> {
                 let connection = request.handle().map_err(malformed)?;
                 finish(&request)?;
                 self.forget_early(connection, false);
-                self.unbind_service(connection).map(drop)
+                self.unbind_service(Holder::App(connection)).map(drop)
             }
         });
         if let Err(Refusal::Exception(_, reason)) = result {
@@ -423,6 +582,9 @@ impl<A: App> ActivityAuthority<'_, A> {
         for index in 0..self.neighbors.known[at].wanted.len() {
             self.ask_provider(at, index);
         }
+        for index in 0..self.neighbors.known[at].accounts.len() {
+            self.send_account(at, index);
+        }
         Ok(())
     }
 
@@ -446,7 +608,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         }
         self.neighbors.attended = true;
         if self.neighbors.ready {
-            return self.bind_own(intent, connection, flags).map(drop);
+            return self.bind_own(intent, Holder::App(connection), flags).map(drop);
         }
         if self.neighbors.early.len() >= MAX_LINKS {
             return Err(unanswered("too many service connections"));
@@ -463,10 +625,14 @@ impl<A: App> ActivityAuthority<'_, A> {
             others.ready();
         }
         for (intent, connection, flags) in std::mem::take(&mut self.neighbors.early) {
-            if let Err(Refusal::Exception(_, reason)) = self.bind_own(intent, connection, flags) {
+            let bound = self.bind_own(intent, Holder::App(connection), flags);
+            if let Err(Refusal::Exception(_, reason)) = bound {
                 eprintln!("neighbors: {reason}");
             }
             self.services.release(self.app, connection);
+        }
+        for (uid, session, id, ask) in std::mem::take(&mut self.neighbors.early_accounts) {
+            self.account_for_other(uid, session, id, ask);
         }
         for (uid, id, session, authority) in std::mem::take(&mut self.neighbors.providers.early) {
             self.provide_now(uid, id, session, &authority);

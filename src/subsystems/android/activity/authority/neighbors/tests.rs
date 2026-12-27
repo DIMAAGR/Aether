@@ -3,6 +3,8 @@ use crate::android::activity::authority::captured_start;
 use crate::android::package::parcel_info::ProviderInfo;
 use std::{cell::RefCell, sync::Mutex};
 
+mod accounts;
+
 const CLASS: &str = "dev.app.Clock";
 const THREAD: u32 = 9;
 const ROOT: u32 = 60;
@@ -52,9 +54,13 @@ impl Recorder {
 struct World {
     reached: Arc<Mutex<Vec<String>>>,
     closed: bool,
+    authenticators: Vec<Registered>,
 }
 
 impl Others for World {
+    fn authenticators(&mut self) -> io::Result<Arc<[Registered]>> {
+        Ok(self.authenticators.clone().into())
+    }
     fn uid(&mut self, package: &str) -> io::Result<Option<u32>> {
         Ok((package == "dev.other").then_some(OTHER_UID))
     }

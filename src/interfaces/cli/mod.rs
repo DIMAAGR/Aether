@@ -780,7 +780,13 @@ fn accounts_command(args: &[String]) -> i32 {
     };
     match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
         ["list"] | [] => {
-            let list = accounts::list_public(&home);
+            let list = match accounts::list_public(&home) {
+                Ok(list) => list,
+                Err(e) => {
+                    eprintln!("accounts: falha ao ler as contas: {e}");
+                    return 4;
+                }
+            };
             if list.is_empty() {
                 println!("nenhuma conta registrada");
             } else {
@@ -792,7 +798,14 @@ fn accounts_command(args: &[String]) -> i32 {
         }
         ["list", "--json"] => {
             let esc = |s: &str| s.replace('\\', "\\\\").replace('"', "\\\"");
-            for a in accounts::list_public(&home) {
+            let list = match accounts::list_public(&home) {
+                Ok(list) => list,
+                Err(e) => {
+                    eprintln!("accounts: falha ao ler as contas: {e}");
+                    return 4;
+                }
+            };
+            for a in list {
                 println!(
                     "{{\"type\":\"{}\",\"name\":\"{}\",\"owner\":\"{}\"}}",
                     esc(&a.account_type),

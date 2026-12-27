@@ -78,6 +78,7 @@ const MOUNT_NODE: u64 = USER_NODE + 1;
 const STORAGE_STATS_NODE: u64 = MOUNT_NODE + 1;
 // Each new Activity gets four fresh nodes below the service range.
 pub(crate) const FIRST_FACADE_NODE: u64 = 1 << 32;
+mod accounts;
 mod broadcasts;
 mod companions;
 mod cursor;
@@ -105,6 +106,7 @@ pub(crate) use grants::{ChoiceStore, OpenStorage, UserChoices};
 pub(crate) use neighbors::{ARRIVED, FAILED, LINK, OtherProvider, Others, SilentUpdateOutcome};
 pub(crate) use package_installer::is_session_write;
 pub(crate) use senders::FIRST_SENDER_NODE;
+pub(crate) use accounts::answers as asks_authenticator;
 pub(crate) use services::SET_SERVICE_FOREGROUND;
 pub(crate) use ui_mode::known as ui_mode_call;
 
@@ -855,6 +857,7 @@ pub(crate) struct ActivityAuthority<'a, A: App> {
     installer: package_installer::PackageInstaller,
     companions: companions::Companions,
     neighbors: neighbors::Neighbors,
+    accounts: accounts::Sessions,
     broadcasts: broadcasts::Broadcasts,
     display: Option<DisplayManager<'a, A>>,
     window: Option<HeldHandle<'a>>,
@@ -1023,6 +1026,7 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
             installer: Default::default(),
             companions: Default::default(),
             neighbors: Default::default(),
+            accounts: Default::default(),
             broadcasts: Default::default(),
             window: None,
         }
@@ -1944,6 +1948,7 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
         {
             deadline = Some(deadline.map_or(next, |limit| limit.min(next)));
         }
+        self.attend_accounts();
         if let Some(next) = self
             .facades
             .as_ref()
@@ -1981,6 +1986,8 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
             self.companion_died(handle);
             self.neighbor_died(handle);
             self.service_binder_died(handle);
+            self.forget_asked(handle);
+            self.account_asker_died(handle);
         }
         if let Some(facades) = &mut self.facades {
             facades.died(cookie);
@@ -2073,6 +2080,12 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                 let exact_alarms = call.node == facades::ALARM_NODE && self.exact_alarms_allowed();
                 if package_installer::PackageInstaller::owns(call.node) {
                     return self.package_installer_call(call, input_file);
+                }
+                if call.node == facades::ACCOUNT_NODE && !matches!(call.code, PING | INTERFACE) {
+                    self.find_authenticators(call.code);
+                    if accounts::answers(call.code) {
+                        return self.account_call(call);
+                    }
                 }
                 if call.node >= FIRST_FACADE_NODE
                     && let Some(facades) = &mut self.facades
@@ -2220,6 +2233,9 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
 
     fn oneway(&mut self, call: &Call<'_>) {
         if self.neighbor_call(call) {
+            return;
+        }
+        if self.account_answered(call) {
             return;
         }
         if call.node == ACTIVITY_MANAGER_NODE && call.code == neighbors::providers::REMOVE_PROVIDER

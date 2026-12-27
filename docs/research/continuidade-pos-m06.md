@@ -1,5 +1,10 @@
 # Continuidade do Aether · M07 a M16
 
+26/12/2026 · M07.5 / [AET-201](../../tasks/201-contas-locais.md) · **`0.23.40+198`. Contas iguais ao Android em 68 de 69 respostas.** [Evidências](../../tasks/evidencias/201/README.md).
+
+- **Repetir a prova.** `sh tests/fixtures/accounts-probe/build.sh PASTA`, depois `python3 tests/differential/accounts.py PASTA --aether BINÁRIO --home LABORATÓRIO --out SAÍDA` e `--compare tests/differential/accounts.expected SAÍDA/aether.txt`.
+- **Próximo.** Abrir a tela do autenticador de outro app, necessária para o login do microG.
+
 26/12/2026 · Zephyr / [AET-213](../../tasks/213-zephyr-compositor.md) · **`0.23.39+197`. Mistura no processo da janela, desligada por padrão.** [Medidas](../../tasks/evidencias/213/README.md#mistura-no-processo-da-janela-02339197).
 
 - **Decisão do mantenedor.** Zephyr e M07.5 andam juntos. O que já funciona vira o Zephyr 0.1 ([AET-225](../../tasks/225-zephyr-0-1.md)).

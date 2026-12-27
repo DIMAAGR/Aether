@@ -232,6 +232,11 @@ impl<'a> Reader<'a> {
         }
     }
 
+    /// What is left, without reading it.
+    pub(crate) fn rest(&self) -> &'a [u8] {
+        self.bytes
+    }
+
     /// How many bytes are left to read.
     pub(crate) fn remaining(&self) -> usize {
         self.bytes.len()

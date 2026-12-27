@@ -1,0 +1,22 @@
+# Evidências da AET-201 · contas
+
+## Contra o Android de referência, `0.23.40+198`
+
+26/12/2026 · Mac M3, macOS 27, tela bloqueada, laboratório em Legacy. Referência: AVD `Aether_API35_16K`, Android 15. [Roteiro](../../../tests/differential/accounts.py) · [Resposta esperada](../../../tests/differential/accounts.expected) · [Fixture](../../../tests/fixtures/accounts-probe/build.sh)
+
+| Rodada | Execução | Iguais |
+| --- | --- | --- |
+| Antes, só com o app dono pedindo ao autenticador | referência `-215200.X8GaR8NC`, Aether `-214916.9thcIuJ4`, `-215010.102bTPJm`, `-215019.d7aW63Py` | 39 de 62 |
+| Depois, mesmos APKs | `-221317.wYm7xOm1` | 62 de 62 |
+| Com sete casos a mais entre os dois apps | referência `-222335.xqLXBTEr`, Aether `-222352.H4nwrs7p` | 67 de 69 |
+| Final, com a regra de `hasFeatures` da referência | `-223220.WqL40uxe` | **68 de 69** |
+
+**Diferença que continua.** `look.ask_token`. O Android devolve uma tela do sistema em que o usuário libera o token para o outro app. Essa tela não existe no Aether, e o app recebe `AuthenticatorException`. O caso fica na lista para a comparação falhar até ela existir.
+
+**O que a leitura do código tinha errado.** `hasFeatures` não olha se o app vê a conta. Recusa só o tipo que ninguém declara. A referência mostrou.
+
+**Limites desta rodada.** Com a tela bloqueada, a janela não apresentou quadro e cada sessão saiu com código 3 (`apresentador: timed out`) depois do fim da prova. As respostas vêm do log do app, sem falha fatal. A saída limpa com janela visível falta repetir.
+
+## Testes e controles negativos
+
+1.330 testes com `keystore` (`-223102.G4JzsY89`). Dez alterações propositais no código, uma por vez, foram todas pegas: token no nome de outro app, tela que empresta URI, tela de outro pacote, token vazando no resultado, token sem consentimento, remoção por outro app, tipo sem dono, segredo ilegível ignorado, cópia velha do cofre e resposta de sessão estranha.

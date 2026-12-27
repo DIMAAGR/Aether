@@ -51,6 +51,8 @@ pub(crate) enum Extra<'a> {
     Text(String),
     Strings(Vec<String>),
     Integer(i32),
+    Long(i64),
+    Boolean(bool),
     Parcelable(&'a [u8]),
     /// A list of nothing but parcelables.
     Parcelables(Vec<&'a [u8]>),
@@ -166,13 +168,27 @@ pub(crate) fn legible(data: &[u8]) -> Vec<(String, String)> {
 const VAL_LIST: i32 = 11;
 const VAL_STRINGARRAY: i32 = 14;
 const VAL_INTARRAY: i32 = 18;
+const VAL_BUNDLE: i32 = 3;
+const VAL_BYTEARRAY: i32 = 13;
+const VAL_SPARSEARRAY: i32 = 12;
+const VAL_PARCELABLEARRAY: i32 = 16;
+const VAL_OBJECTARRAY: i32 = 17;
+const VAL_SERIALIZABLE: i32 = 21;
+
+/// One entry of a Bundle and where it is in the body.
+struct Entry<'a> {
+    key: String,
+    /// `None` is a null value.
+    value: Option<Extra<'a>>,
+    span: std::ops::Range<usize>,
+}
 
 /// Marshalled data travelling back to the very same app process. Never
 /// resolve its class names, log its contents or propagate live foreign
 /// binder/FD objects; only null `TYPE_BINDER` markers and caller-verified
 /// local authority nodes (e.g. session `PendingIntent` tokens inside
 /// `Notification` extras) retain their offsets when re-emitted.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub(crate) struct PrivateExtras {
     body: Box<[u8]>,
     local_binders: Box<[(u64, u64)]>,
@@ -260,6 +276,20 @@ impl PrivateExtras {
     /// The entries that an intent for the system may carry. A value without a
     /// known length ends the read with an error, never a guess.
     pub(crate) fn entries(&self) -> io::Result<Vec<(String, Extra<'_>)>> {
+        Ok(self
+            .spans(false)?
+            .into_iter()
+            .map(|entry| (entry.key, entry.value.unwrap_or(Extra::Other)))
+            .collect())
+    }
+
+    /// Every entry with a value, of all the kinds whose length is known.
+    pub(crate) fn whole_entries(&self) -> io::Result<Vec<(String, Extra<'_>)>> {
+        let entries = self.spans(true)?.into_iter();
+        Ok(entries.filter_map(|entry| Some((entry.key, entry.value?))).collect())
+    }
+
+    fn spans(&self, nested: bool) -> io::Result<Vec<Entry<'_>>> {
         if self.body.is_empty() {
             return Ok(Vec::new());
         }
@@ -268,43 +298,110 @@ impl PrivateExtras {
         if !(0..=MAX_ENTRIES).contains(&count) {
             return Err(invalid());
         }
-        (0..count)
+        let sized = |body: &mut Reader<'_>| {
+            let length = usize::try_from(body.i32()?).map_err(|_| invalid())?;
+            body.take(length).map(drop)
+        };
+        let entries = (0..count)
             .map(|_| {
+                let start = body.position() as usize;
                 let key = body.string()?;
                 let value = match body.i32()? {
-                    VAL_NULL => Extra::Other,
-                    VAL_STRING => body.nullable_string()?.map_or(Extra::Other, Extra::Text),
-                    VAL_CHARSEQUENCE => text(&mut body)?.map_or(Extra::Other, Extra::Text),
-                    VAL_INTEGER => Extra::Integer(body.i32()?),
-                    VAL_FLOAT | VAL_BOOLEAN => {
+                    VAL_NULL => None,
+                    VAL_STRING => body.nullable_string()?.map(Extra::Text),
+                    VAL_CHARSEQUENCE => text(&mut body)?.map(Extra::Text),
+                    VAL_INTEGER => Some(Extra::Integer(body.i32()?)),
+                    VAL_BOOLEAN => Some(Extra::Boolean(body.i32()? != 0)),
+                    VAL_FLOAT => {
                         body.i32()?;
-                        Extra::Other
+                        Some(Extra::Other)
                     }
-                    VAL_LONG => {
-                        body.i64()?;
-                        Extra::Other
-                    }
+                    VAL_LONG => Some(Extra::Long(body.i64()?)),
                     VAL_STRINGARRAY => {
                         let count = body.i32()?;
                         if !(0..=MAX_STRINGS).contains(&count) {
                             return Err(invalid());
                         }
                         let strings = (0..count).map(|_| body.string());
-                        Extra::Strings(strings.collect::<io::Result<_>>()?)
+                        Some(Extra::Strings(strings.collect::<io::Result<_>>()?))
                     }
                     VAL_PARCELABLE => {
                         let length = usize::try_from(body.i32()?).map_err(|_| invalid())?;
-                        Extra::Parcelable(body.take(length)?)
+                        Some(Extra::Parcelable(body.take(length)?))
                     }
                     VAL_LIST => {
                         let length = usize::try_from(body.i32()?).map_err(|_| invalid())?;
-                        parcelables(body.take(length)?).map_or(Extra::Other, Extra::Parcelables)
+                        let list = parcelables(body.take(length)?);
+                        Some(list.map_or(Extra::Other, Extra::Parcelables))
                     }
+                    VAL_MAP | VAL_SPARSEARRAY | VAL_PARCELABLEARRAY | VAL_OBJECTARRAY
+                    | VAL_SERIALIZABLE | VAL_BYTEARRAY
+                        if nested =>
+                    {
+                        sized(&mut body)?;
+                        Some(Extra::Other)
+                    }
+                    VAL_INTARRAY if nested => {
+                        let bytes = usize::try_from(body.i32()?).ok();
+                        body.take(bytes.and_then(|n| n.checked_mul(4)).ok_or_else(invalid)?)?;
+                        Some(Extra::Other)
+                    }
+                    VAL_BUNDLE if nested => envelope(&mut body)?.map(|_| Extra::Other),
                     _ => return Err(ErrorKind::Unsupported.into()),
                 };
-                Ok((key, value))
+                Ok(Entry {
+                    key,
+                    value,
+                    span: start..body.position() as usize,
+                })
             })
-            .collect()
+            .collect::<io::Result<Vec<_>>>()?;
+        if nested && !body.is_empty() {
+            return Err(invalid());
+        }
+        Ok(entries)
+    }
+
+    /// The same Bundle without the keys `removed`, and with those of `added`
+    /// in place of what they had. The rest stays byte for byte.
+    pub(crate) fn with(&self, removed: &[&str], added: &[(&str, Extra<'_>)]) -> io::Result<Self> {
+        let mut entries: Vec<(i32, Vec<u8>, Vec<(u64, u64)>)> = Vec::new();
+        for entry in self.spans(true)? {
+            let key = entry.key.as_str();
+            if removed.contains(&key) || added.iter().any(|(other, _)| *other == key) {
+                continue;
+            }
+            let span = entry.span.start as u64..entry.span.end as u64;
+            let binders = (self.local_binders.iter())
+                .filter(|(at, _)| span.contains(at))
+                .map(|(at, node)| (at - span.start, *node))
+                .collect();
+            entries.push((java_hash(key), self.body[entry.span].to_vec(), binders));
+        }
+        for (key, value) in added {
+            let mut w = Writer::default();
+            w.string(key);
+            match value {
+                Extra::Text(text) => w.i32(VAL_STRING).string(text),
+                Extra::Integer(number) => w.i32(VAL_INTEGER).i32(*number),
+                Extra::Long(number) => w.i32(VAL_LONG).i64(*number),
+                Extra::Boolean(yes) => w.i32(VAL_BOOLEAN).i32((*yes).into()),
+                _ => return Err(ErrorKind::Unsupported.into()),
+            };
+            entries.push((java_hash(key), w.bytes, Vec::new()));
+        }
+        entries.sort_by_key(|(hash, ..)| *hash);
+        let (mut w, mut local_binders) = (Writer::default(), Vec::new());
+        w.i32(entries.len() as i32);
+        for (_, bytes, binders) in entries {
+            let start = w.bytes.len() as u64;
+            local_binders.extend(binders.into_iter().map(|(at, node)| (start + at, node)));
+            w.bytes.extend(bytes);
+        }
+        Ok(Self {
+            body: w.bytes.into(),
+            local_binders: local_binders.into(),
+        })
     }
 
     /// The String[] under `key`, when the Bundle holds nothing else but,
@@ -594,6 +691,51 @@ mod tests {
         let at = offsets[0] as usize;
         assert_eq!(writer.bytes[at..at + 4], TYPE_FD.to_le_bytes());
         assert_eq!(writer.bytes.len(), at + 24);
+    }
+
+    #[test]
+    fn a_rebuilt_bundle_keeps_the_rest_and_moves_its_binders() {
+        let first = PrivateExtras::default()
+            .with(
+                &[],
+                &[
+                    ("authtoken", Extra::Text("secret".into())),
+                    ("accountType", Extra::Text("org.example".into())),
+                    ("time", Extra::Long(-1)),
+                ],
+            )
+            .unwrap();
+        let shown = first
+            .with(&["authtoken"], &[("time", Extra::Long(5)), ("ok", Extra::Boolean(true))])
+            .unwrap();
+        let mut entries = shown.whole_entries().unwrap();
+        entries.sort_by(|a, b| a.0.cmp(&b.0));
+        assert_eq!(
+            entries,
+            [
+                ("accountType".to_owned(), Extra::Text("org.example".into())),
+                ("ok".to_owned(), Extra::Boolean(true)),
+                ("time".to_owned(), Extra::Long(5)),
+            ]
+        );
+        assert!(!shown.body.windows(12).any(|w| w == *b"s\0e\0c\0r\0e\0t\0"));
+
+        // A binder goes along with its entry, wherever that one ends up.
+        let mut w = Writer::default();
+        w.i32(2).string("a").i32(VAL_NULL).string("b").i32(VAL_PARCELABLE).i32(24);
+        let at = w.bytes.len() as u64;
+        w.bytes.extend([7; 24]);
+        let with_binder = PrivateExtras {
+            body: w.bytes.into(),
+            local_binders: Box::new([(at, 9)]),
+        };
+        let moved = with_binder.with(&["a"], &[]).unwrap();
+        let [(now, 9)] = *moved.local_binders else {
+            panic!("the binder is lost")
+        };
+        assert!(now < at);
+        assert_eq!(moved.body[now as usize..][..24], [7; 24]);
+        assert!(with_binder.with(&["b"], &[]).unwrap().local_binders.is_empty());
     }
 
     #[test]

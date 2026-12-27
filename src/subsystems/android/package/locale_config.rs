@@ -97,7 +97,8 @@ fn valid_tag(tag: &str) -> bool {
     }) && parts.next().is_none()
 }
 
-fn xml_path(bytes: &[u8], resource: u32) -> io::Result<String> {
+/// The XML file of a resource, for this version of Android.
+pub(super) fn xml_path(bytes: &[u8], resource: u32) -> io::Result<String> {
     // ResTable_config::isBetterThan, for sdkVersion alone.
     const SDK: std::ops::Range<usize> = 24..26;
     let mut best: Option<(u16, u32)> = None;

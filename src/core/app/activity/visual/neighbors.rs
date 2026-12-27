@@ -17,6 +17,7 @@ use crate::android::{
     intent::Intent,
     package::{
         app_info,
+        authenticator::{self, Authenticator, Registered},
         authority::{Installed, Other, PLATFORM},
         parcel_info::SigningInfo,
         permission_decl,
@@ -69,6 +70,8 @@ struct State {
     /// The manifests of the apps this one could see, read once and only to
     /// choose which one to verify.
     listed: Option<Vec<(package::Manifest, bool)>>,
+    /// What the installed apps declare, for the list of apps it was read from.
+    authenticators: Option<(Vec<String>, Vec<Authenticator>)>,
     /// The way into the domain of this session, until it ends.
     arrivals: Option<Sender<Arrival>>,
     /// The channel of each participant that is another app.
@@ -655,6 +658,65 @@ impl Neighbors {
 }
 
 impl Shared {
+    /// The authenticators of every installed app, one for each type.
+    fn declared_authenticators(&self) -> io::Result<Vec<Authenticator>> {
+        let installed: Vec<String> = (container::container_states()?.into_iter())
+            .filter(|(_, state)| *state == Installation::Container)
+            .map(|(name, _)| name)
+            .collect();
+        if let Some((names, found)) = &self.state().authenticators
+            && *names == installed
+        {
+            return Ok(found.clone());
+        }
+        let mut found = Vec::new();
+        for name in &installed {
+            match self.declared_by(name) {
+                Ok(Some((since, declared))) => {
+                    found.extend(declared.into_iter().map(|one| (since, one)));
+                }
+                Ok(None) => {}
+                // One app that cannot be read does not hide the others.
+                Err(error) => eprintln!("accounts: authenticator of {name}: {error}"),
+            }
+        }
+        // A type stays with the app that has accounts of it, and then with
+        // the first one that was installed. A later app does not take it.
+        let owners = crate::android::accounts::list_public(&container::home()?)?;
+        found.sort_by_cached_key(|(since, one)| {
+            let owns = (owners.iter()).any(|account| {
+                account.account_type == one.account_type && account.owner_package == one.package
+            });
+            (one.account_type.clone(), !owns, *since, one.package.clone())
+        });
+        let mut found: Vec<_> = found.into_iter().map(|(_, one)| one).collect();
+        found.dedup_by(|later, kept| later.account_type == kept.account_type);
+        self.state().authenticators = Some((installed, found.clone()));
+        Ok(found)
+    }
+
+    /// Only an app whose manifest names one is verified. With when it was
+    /// installed.
+    fn declared_by(&self, package: &str) -> io::Result<Option<(i64, Vec<Authenticator>)>> {
+        let file = container::base_file(package)?;
+        let light = package::unverified_manifest_light(&file)?;
+        if app_info::described_services(&light, authenticator::ACTION)?.is_empty() {
+            return Ok(None);
+        }
+        let Some(known) = self.app(package)? else {
+            return Ok(None);
+        };
+        let (_, file, digest) = container::stored_file_and_digest(package)?;
+        if hex_to_32(&digest)? != known.digest {
+            return Err(unavailable("the app changed"));
+        }
+        let declared = authenticator::declared(&known.manifest, &mut |name, limit| {
+            crate::shared::codecs::zip::ZipArchive::peek(&file, name, limit)
+        })?;
+        let since = recorded(&known).map_or(i64::MAX, |state| state.package.first_install_time);
+        Ok(Some((since, declared)))
+    }
+
     /// The app that may declare this authority, still to be verified.
     fn owner_of(&self, authority: &str) -> io::Result<Option<String>> {
         let own = self.own()?;
@@ -820,6 +882,38 @@ impl Others for Neighbors {
             }
         }
         Ok(visible)
+    }
+
+    fn authenticators(&mut self) -> io::Result<Arc<[Registered]>> {
+        let declared = self.shared.declared_authenticators()?;
+        if declared.is_empty() {
+            return Ok(Default::default());
+        }
+        let own = self.shared.own()?;
+        (declared.into_iter())
+            .map(|authenticator| {
+                let same = authenticator.package == own.package;
+                let other = self.shared.app(&authenticator.package)?;
+                Ok(Registered {
+                    managed: same || other.is_some_and(|other| other.signer == own.signer),
+                    visible: same || self.visible(&authenticator.package)?.is_some(),
+                    authenticator,
+                })
+            })
+            .collect()
+    }
+
+    fn uid_of_authenticator(&mut self, package: &str) -> io::Result<Option<u32>> {
+        Ok(self.shared.app(package)?.map(|other| other.uid))
+    }
+
+    fn shares_signature(&mut self, uid: u32) -> bool {
+        let Ok(own) = self.shared.own() else {
+            return false;
+        };
+        let state = self.shared.state();
+        (state.known.values().flatten())
+            .any(|other| other.uid == uid && other.signer == own.signer)
     }
 
     fn package(&self, uid: u32) -> Option<String> {

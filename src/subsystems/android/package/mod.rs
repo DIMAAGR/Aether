@@ -39,7 +39,9 @@ pub(crate) mod authority;
 #[cfg_attr(not(feature = "keystore"), allow(dead_code))]
 pub(crate) mod dynamic_colors;
 mod intent_filter;
-#[cfg(any(feature = "keystore", test))]
+#[cfg_attr(not(feature = "keystore"), allow(dead_code))]
+pub(crate) mod authenticator;
+#[cfg_attr(not(feature = "keystore"), allow(dead_code))]
 pub(crate) mod locale_config;
 pub mod microg;
 mod manifest;

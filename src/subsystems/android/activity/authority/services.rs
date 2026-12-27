@@ -67,8 +67,17 @@ pub(super) fn answers(code: u32) -> bool {
     )
 }
 
+/// Who a connection tells of its service.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Holder {
+    /// The `IServiceConnection` of an app.
+    App(u32),
+    /// A session of the account service, which binds the authenticator.
+    Account(u64),
+}
+
 struct Connection {
-    handle: u32,
+    holder: Holder,
     auto_create: bool,
 }
 
@@ -174,6 +183,19 @@ impl Services {
         Ok(())
     }
 
+    fn hold_connection<A: App>(&mut self, app: &A, holder: Holder) -> Result<(), Refusal> {
+        match holder {
+            Holder::App(handle) => self.hold(app, handle),
+            Holder::Account(_) => Ok(()),
+        }
+    }
+
+    fn release_connection<A: App>(&mut self, app: &A, holder: Holder) {
+        if let Holder::App(handle) = holder {
+            self.release(app, handle);
+        }
+    }
+
     pub(super) fn release<A: App>(&mut self, app: &A, handle: u32) {
         let Some(at) = self.held.iter().position(|(held, _)| *held == handle) else {
             return;
@@ -272,14 +294,16 @@ impl<A: App> ActivityAuthority<'_, A> {
                 reply.i32(if neighbors::other_package(&intent, own).is_some() {
                     self.bind_other(intent, connection, flags)?
                 } else {
-                    self.bind_own(intent, connection, flags)?.into()
+                    self.bind_own(intent, Holder::App(connection), flags)?.into()
                 });
             }
             UNBIND_SERVICE => {
                 let connection = request.handle().map_err(malformed)?;
                 finish(request)?;
                 let other = self.unbind_other(connection);
-                reply.i32(i32::from(self.unbind_service(connection)? || other));
+                reply.i32(i32::from(
+                    self.unbind_service(Holder::App(connection))? || other,
+                ));
             }
             PUBLISH_SERVICE => {
                 let token = self.service_token(request)?;
@@ -609,7 +633,11 @@ impl<A: App> ActivityAuthority<'_, A> {
     }
 
     /// `IServiceConnection.connected`. A dead one is only reported.
-    fn connected(&self, class: &str, connection: u32, binder: Option<u32>, dead: bool) {
+    fn connected(&self, class: &str, holder: Holder, binder: Option<u32>, dead: bool) {
+        let connection = match holder {
+            Holder::App(connection) => connection,
+            Holder::Account(id) => return self.accounts.tell(id, binder.filter(|_| !dead)),
+        };
         let mut w = Writer::default();
         let mut objects = Vec::new();
         w.interface(CONNECTION).i32(1);
@@ -628,7 +656,7 @@ impl<A: App> ActivityAuthority<'_, A> {
     pub(super) fn bind_own(
         &mut self,
         intent: Intent,
-        connection: u32,
+        connection: Holder,
         flags: i64,
     ) -> Result<bool, Refusal> {
         let auto_create = flags & BIND_AUTO_CREATE != 0;
@@ -647,14 +675,14 @@ impl<A: App> ActivityAuthority<'_, A> {
         &mut self,
         at: usize,
         intent: Intent,
-        connection: u32,
+        connection: Holder,
         auto_create: bool,
     ) -> Result<(), Refusal> {
         let all = self.services.live.iter().flat_map(|r| &r.bindings);
         if all.map(|b| b.connections.len()).sum::<usize>() >= MAX_CONNECTIONS {
             return Err(unanswered("too many service connections"));
         }
-        self.services.hold(self.app, connection)?;
+        self.services.hold_connection(self.app, connection)?;
         let record = &mut self.services.live[at];
         let index = match (record.bindings.iter()).position(|b| same_filter(&b.intent, &intent)) {
             Some(index) => index,
@@ -672,7 +700,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         };
         let binding = &mut record.bindings[index];
         binding.connections.push(Connection {
-            handle: connection,
+            holder: connection,
             auto_create,
         });
         let first = binding.connections.len() == 1;
@@ -718,8 +746,8 @@ impl<A: App> ActivityAuthority<'_, A> {
         binding.requested = true;
         binding.published = Some(binder);
         let class = record.class.clone();
-        let waiting: Vec<u32> = (record.bindings[index].connections.iter())
-            .map(|connection| connection.handle)
+        let waiting: Vec<Holder> = (record.bindings[index].connections.iter())
+            .map(|connection| connection.holder)
             .collect();
         for connection in waiting {
             self.connected(&class, connection, binder, false);
@@ -727,14 +755,14 @@ impl<A: App> ActivityAuthority<'_, A> {
         Ok(())
     }
 
-    pub(super) fn unbind_service(&mut self, connection: u32) -> Result<bool, Refusal> {
+    pub(super) fn unbind_service(&mut self, connection: Holder) -> Result<bool, Refusal> {
         let mut found = false;
         // Each pass can drop a record, so the positions are read again.
         while let Some((at, index, place)) = self.locate(connection) {
             found = true;
             let binding = &mut self.services.live[at].bindings[index];
             let auto_create = binding.connections.remove(place).auto_create;
-            self.services.release(self.app, connection);
+            self.services.release_connection(self.app, connection);
             let record = &mut self.services.live[at];
             let binding = &mut record.bindings[index];
             if record.running && binding.connections.is_empty() && binding.bound {
@@ -747,10 +775,10 @@ impl<A: App> ActivityAuthority<'_, A> {
         Ok(found)
     }
 
-    fn locate(&self, connection: u32) -> Option<(usize, usize, usize)> {
+    fn locate(&self, connection: Holder) -> Option<(usize, usize, usize)> {
         for (at, record) in self.services.live.iter().enumerate() {
             for (index, binding) in record.bindings.iter().enumerate() {
-                let mut handles = binding.connections.iter().map(|c| c.handle);
+                let mut handles = binding.connections.iter().map(|c| c.holder);
                 if let Some(place) = handles.position(|handle| handle == connection) {
                     return Some((at, index, place));
                 }
@@ -839,8 +867,8 @@ impl<A: App> ActivityAuthority<'_, A> {
         let record = self.services.live.remove(at);
         for binding in &record.bindings {
             for connection in &binding.connections {
-                self.connected(&record.class, connection.handle, None, true);
-                self.services.release(self.app, connection.handle);
+                self.connected(&record.class, connection.holder, None, true);
+                self.services.release_connection(self.app, connection.holder);
             }
             if let Some(Some(binder)) = binding.published {
                 self.services.release(self.app, binder);
@@ -1018,7 +1046,7 @@ impl<A: App> ActivityAuthority<'_, A> {
             }
         }
         // `serviceDisconnected`: who held it is gone, and unbinds.
-        while let Some((at, index, place)) = self.locate(handle) {
+        while let Some((at, index, place)) = self.locate(Holder::App(handle)) {
             let record = &mut self.services.live[at];
             let binding = &mut record.bindings[index];
             let auto_create = binding.connections.remove(place).auto_create;
@@ -1106,8 +1134,8 @@ impl<A: App> ActivityAuthority<'_, A> {
     fn drop_service(&mut self, at: usize) {
         let record = self.services.live.remove(at);
         for connection in record.bindings.iter().flat_map(|b| &b.connections) {
-            self.connected(&record.class, connection.handle, None, true);
-            self.services.release(self.app, connection.handle);
+            self.connected(&record.class, connection.holder, None, true);
+            self.services.release_connection(self.app, connection.holder);
         }
     }
 

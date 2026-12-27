@@ -1,7 +1,7 @@
 //! `PackageInfoUtils.generateServiceInfo` for a service of the caller's own
 //! package, and the `ActivityInfo` of a receiver. Nothing runs from here.
 use super::super::manifest::ServiceDeclaration;
-use super::super::parcel_info::{ActivityInfo, ComponentInfo, ServiceInfo};
+use super::super::parcel_info::{ActivityInfo, ComponentInfo, MetaValue, ServiceInfo};
 use super::launcher::{VISIBLE_TO_INSTANT_APPS, check_attributes, label};
 use super::*;
 
@@ -251,6 +251,38 @@ pub(crate) fn accepting_services(
                 .ok_or_else(|| invalid("service name"))
         })
         .collect()
+}
+
+/// The enabled services that answer the action `name` and point to a resource
+/// with metadata of that same name, as `RegisteredServicesCache` looks for them.
+pub(crate) fn described_services(manifest: &Manifest, name: &str) -> io::Result<Vec<(String, u32)>> {
+    let mut found = Vec::new();
+    for declaration in &manifest.declared.private_services {
+        if !declaration.accepts(Some(name), &[]) {
+            continue;
+        }
+        let element = Element {
+            tag: "service",
+            attributes: &declaration.attributes,
+        };
+        let class = class_name(&manifest.package, element.string(NAME)?)
+            .ok_or_else(|| invalid("service name"))?;
+        if !manifest.component_enabled(&class, element.bool(true, ENABLED)?) {
+            continue;
+        }
+        // The last of a repeated key is the one that counts.
+        let resource = app_metadata::bundle(&declaration.metadata)?
+            .into_iter()
+            .flatten()
+            .find_map(|(key, value)| match value {
+                MetaValue::Integer(id) if key == name && id != 0 => Some(id as u32),
+                _ => None,
+            });
+        if let Some(resource) = resource {
+            found.push((class, resource));
+        }
+    }
+    Ok(found)
 }
 
 /// The receivers whose filters accept a broadcast, in manifest order.
