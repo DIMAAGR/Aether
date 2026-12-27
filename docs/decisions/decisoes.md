@@ -1861,3 +1861,34 @@ O ajuste por proporção ampliava o conteúdo e o teto fixo de 800 pontos deixav
 **Consequências.** A página fica acima do que o app desenha. Onde o app tem uma janela na frente, como um diálogo, ela abre um recorte e devolve clique e teclado. O motor não é o Chromium: detalhes de CSS, cookies de terceiros e agente podem diferir. A janela em Rust da [AET-211](../../tasks/211-zephyr-apresentador-rust.md) precisará da mesma parte.
 
 **Revisão.** Rever se um app exigir desenho da página em `Canvas`, se o login for recusado pelo motor, ou ao guardar dados por app.
+
+## ADR 115 — Importação de distribuições GApps
+
+- **Estado.** Proposta em 27/12/2026. Aguarda o mantenedor. Origem: [levantamento](../research/distribuicoes-gapps.md). Tarefas: AET-227 a AET-233.
+- **Contexto.** O usuário precisa trazer os componentes do Google sem celular, ADB ou extração manual. O Open GApps remonta parte dos APKs e apaga a assinatura v2/v3. No Android isso passa porque a partição de sistema já é verificada. O Aether não tem essa partição.
+
+**Decisão proposta.**
+
+1. O Aether importa o ZIP trazido pelo usuário, pela CLI e pelo Settings, sobre o mesmo Core. Não distribui, embute nem espelha componentes do Google.
+2. O ZIP é dado. Nenhum script ou binário dele é executado.
+3. A exigência de assinatura v2/v3 não muda. A v1 de um APK remontado só identifica qual original procurar.
+4. O original pode ser baixado com consentimento, mostrando origem e tamanho. Entra só se pacote, versão, SHA-256 e signatário coincidirem e a assinatura moderna passar.
+5. Componente de sistema não ganha privilégio. Listas de permissões privilegiadas, permissões iniciais e APIs ocultas são ignoradas e relatadas.
+6. O conjunto entra inteiro ou não entra. Reverter restaura código e dados juntos.
+7. O provedor é um por ambiente: microG ou Play Services original. O microG continua o padrão.
+8. `sharedUserId` continua recusado no uso geral. A AET-231 prova primeiro o Play Services com UID próprio. Só se isso for insuficiente se propõe um grupo fechado, por signatário, em outra decisão.
+9. Certificação, Play Integrity e identidade do aparelho nunca são falsificadas.
+
+**Mudanças que a aprovação traria ao [ADR 104](#adr-104--provedor-dos-serviços-google).** Instalar componente do Google com rotação de assinatura válida, começando pelo laboratório. A Play Store original em build de usuário continua dependendo de aprovação separada, depois da prova.
+
+| Alternativa | Motivo |
+| --- | --- |
+| Aceitar os APKs remontados como parte do sistema | Sem partição verificada, qualquer ZIP adulterado passaria |
+| Aceitar só a v1 | Perde a proteção do arquivo inteiro e contraria o que o próprio APK declara |
+| Assinar de novo com chave do Aether | Falsifica a origem e quebra atualização e contas |
+| Extrair da imagem do SDK | Drive e Gmail têm chave de teste. Termos limitam o uso ao desenvolvimento |
+| Aceitar só APKs avulsos | Já existe. Não atende ao pedido |
+
+**Consequências.** Parte de um ZIP remontado será excluída, com motivo por peça. O download de originais depende de um servidor de terceiros parado desde 2022. Os termos do Google continuam em aberto e pedem leitura jurídica antes de oferecer ao público.
+
+**Revisão.** Rever se os originais não passarem na verificação, se o Play Services não funcionar sem privilégio, se a memória inviabilizar ou se os termos impedirem o uso.

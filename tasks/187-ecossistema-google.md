@@ -821,6 +821,8 @@ Comece pelo levantamento técnico e pelo planejamento completo. Não presuma com
 
 **Open GApps não serve.** O pacote `arm64-11.0-super-20220215`, baixado pelo mantenedor, traz Play Store 29.2.15, Drive e Gmail. Os três foram remontados: o próprio arquivo de assinatura diz que havia assinaturas v2 e v3, e elas não estão mais lá. O `apksigner` recusa os três. Nada foi instalado e a exigência não foi afrouxada. É preciso o APK como o Google publicou.
 
+**Correção, no mesmo dia.** O pacote não é todo inútil. 38 dos 106 APKs continuam íntegros, inclusive o Play Services, e os originais de Play Store, Drive e Gmail existem no repositório do projeto. [Levantamento](../docs/research/distribuicoes-gapps.md) · [AET-227](227-gapps-leitura.md) a [AET-233](233-gapps-outras-distribuicoes.md).
+
 **Falta**
 
 - [ ] Drive ou Gmail publicado: conta escolhida, token entregue e uma leitura autenticada, sem mudar nada na conta.
