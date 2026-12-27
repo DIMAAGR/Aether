@@ -14,6 +14,8 @@ use std::{
     sync::{Arc, atomic::Ordering::Relaxed},
 };
 pub(super) mod inet;
+mod local;
+pub(super) mod netlink;
 pub(super) mod packets;
 mod rights;
 pub(super) use rights::Endpoint;
@@ -534,7 +536,10 @@ const FIRST_APPLICATION_UID: u32 = 10000;
 
 /// Whether the process is of an app, and whether it holds INTERNET.
 fn app_network() -> Option<bool> {
-    let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+    app_network_of(&FILES.lock().unwrap_or_else(|e| e.into_inner()))
+}
+
+fn app_network_of(files: &super::descriptors::Descriptors) -> Option<bool> {
     app_grant(files.guest_uid(), files.network.is_some())
 }
 
@@ -542,8 +547,57 @@ fn app_grant(uid: u32, granted: bool) -> Option<bool> {
     (uid % 100_000 >= FIRST_APPLICATION_UID).then_some(granted)
 }
 
+/// What `__sys_socket` and the policy of `untrusted_app` answer before the
+/// family creates anything, in the order of the kernel.
+fn app_refusal(family: u64, kind: u64, protocol: u64) -> Option<i64> {
+    const FAMILIES: u64 = 46;
+    const TYPES: u64 = 11;
+    const TYPE_MASK: u64 = 0xf;
+    const SOCK_RDM: u64 = 4;
+    let flags = kind & !TYPE_MASK;
+    let kind = kind & TYPE_MASK;
+    if flags & !(SOCK_CLOEXEC | SOCK_NONBLOCK) != 0 {
+        return Some(-EINVAL);
+    }
+    if family >= FAMILIES {
+        return Some(-EAFNOSUPPORT);
+    }
+    if kind >= TYPES {
+        return Some(-EINVAL);
+    }
+    match family {
+        2 | AF_INET6 => None,
+        AF_NETLINK if protocol != NETLINK_ROUTE => Some(-EACCES),
+        AF_NETLINK if !matches!(kind, SOCK_DGRAM | SOCK_RAW) => Some(-94),
+        AF_NETLINK => None,
+        AF_UNIX if matches!(kind, 0 | SOCK_RDM..=10) && kind != packets::SOCK_SEQPACKET => {
+            Some(-EACCES)
+        }
+        AF_UNIX if !matches!(protocol, 0 | AF_UNIX) => Some(-93),
+        AF_UNIX => None,
+        _ => Some(-EACCES),
+    }
+}
+
 pub(super) fn create(args: [u64; 6]) -> Result<i64, Pending> {
-    let [family, kind, protocol, ..] = args;
+    // The ABI passes three integers of 32 bits.
+    let [family, kind, protocol] = [args[0], args[1], args[2]].map(|arg| u64::from(arg as u32));
+    let app = app_network();
+    if app.is_some()
+        && let Some(errno) = app_refusal(family, kind, protocol)
+    {
+        return Ok(errno);
+    }
+    if app.is_some() && family == AF_NETLINK {
+        let flags = kind & (SOCK_CLOEXEC | SOCK_NONBLOCK);
+        return Ok(inet::publish(inet::Socket::new(family, false), flags));
+    }
+    // `unix_create` takes its family for a protocol, and a raw one for a datagram.
+    let (kind, protocol) = match (app, family) {
+        (Some(_), AF_UNIX) if kind & 0xf == SOCK_RAW => (kind & !0xf | SOCK_DGRAM, 0),
+        (Some(_), AF_UNIX) => (kind, 0),
+        _ => (kind, protocol),
+    };
     const AF_KEY: u64 = 15;
     const PF_KEY_V2: u64 = 2;
     if (family, kind, protocol) == (AF_KEY, SOCK_RAW | SOCK_CLOEXEC, PF_KEY_V2) {
@@ -588,17 +642,11 @@ pub(super) fn create(args: [u64; 6]) -> Result<i64, Pending> {
     {
         return Ok(-EAFNOSUPPORT);
     }
-    // Android's paranoid networking: inet_create refuses an app process
-    // without the inet group (AID_INET 3003).
     if matches!(family, 2 | AF_INET6)
         && !admitted_family(family)
-        && let Some(granted) = app_network()
+        && let Some(granted) = app
     {
-        return Ok(if granted {
-            inet::create(family, kind, protocol)
-        } else {
-            -EACCES
-        });
+        return Ok(inet::create(family, kind, protocol, granted));
     }
     if !admitted_family(family) {
         return Err(Pending("família de socket fora do perfil"));
@@ -618,7 +666,7 @@ pub(super) fn create(args: [u64; 6]) -> Result<i64, Pending> {
     let flags = kind & (SOCK_CLOEXEC | SOCK_NONBLOCK);
     let kind = kind & !flags;
     let admitted = match kind {
-        SOCK_STREAM => flags & SOCK_NONBLOCK == 0,
+        SOCK_STREAM => flags & SOCK_NONBLOCK == 0 || app.is_some(),
         packets::SOCK_SEQPACKET => true,
         _ => false,
     };
@@ -655,7 +703,11 @@ fn with_unix_name(
         return Ok(-EAFNOSUPPORT);
     }
     let path = &packed[2..];
-    let end = path.iter().position(|&b| b == 0).unwrap_or(path.len());
+    // An abstract name starts with a zero, and its length says where it ends.
+    let end = match path.iter().position(|&byte| byte == 0) {
+        Some(0) | None => path.len(),
+        Some(end) => end,
+    };
     let endpoint = &path[..end];
     drop(space);
     operation(endpoint)
@@ -706,6 +758,12 @@ pub(super) fn bind(args: [u64; 6]) -> Result<i64, Pending> {
         let Some(socket) = files.unconnected_unix(fd as i32) else {
             return if files.fcntl(fd as i32, 1) == Ok(-EBADF) {
                 Ok(-EBADF)
+            } else if app_network_of(&files).is_some() {
+                Ok(if files.unix_stream(fd as i32).is_some() {
+                    -EINVAL
+                } else {
+                    -ENOTSOCK
+                })
             } else {
                 Err(Pending("bind sem socket Unix disponível"))
             };
@@ -716,7 +774,16 @@ pub(super) fn bind(args: [u64; 6]) -> Result<i64, Pending> {
             }
             return Ok(-EACCES);
         }
-        // LocalServerSocket. The app gets an IOException and goes on.
+        // LocalServerSocket, for the clients in this process.
+        if files.has_app_volume() && socket.kind == SOCK_STREAM && name.first() == Some(&0) {
+            let token = files.unix_connect_token(fd as i32).expect("found above");
+            drop(files);
+            return Ok(match inet::Socket::named(name.to_vec()) {
+                Ok(server) => (FILES.lock().unwrap_or_else(|e| e.into_inner()))
+                    .become_server(fd as i32, &token, server),
+                Err(errno) => errno,
+            });
+        }
         if files.has_app_volume() {
             eprintln!("linux: bind of a local socket refused: not supported yet");
             return Ok(-EACCES);
@@ -733,6 +800,14 @@ pub(super) fn connect(args: [u64; 6]) -> Result<i64, Pending> {
     let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
 
     if files.unconnected_unix(fd as i32).is_none() {
+        if app_network_of(&files).is_some() {
+            const EISCONN: i64 = 106;
+            return Ok(match files.fcntl(fd as i32, 1)? {
+                flags if flags < 0 => flags,
+                _ if files.unix_stream(fd as i32).is_some() => -EISCONN,
+                _ => -ENOTSOCK,
+            });
+        }
         return Err(Pending("connect fora do namespace Unix admitido"));
     }
     drop(files);
@@ -757,11 +832,41 @@ fn connect_log(number: i32, endpoint: &[u8]) -> Option<Result<i64, Pending>> {
     }))
 }
 
+/// A client of a server of this process.
+fn connect_local(number: i32, name: &[u8]) -> Result<i64, Pending> {
+    let token = match (FILES.lock().unwrap_or_else(|e| e.into_inner())).unix_connect_token(number) {
+        Ok(token) => token,
+        Err(error) => return Ok(error),
+    };
+    let Some(server) = local::listening(&local::Place::Name(name.to_vec())) else {
+        return Ok(-ECONNREFUSED);
+    };
+    if token.kind != SOCK_STREAM {
+        return Ok(-EPROTOTYPE);
+    }
+    let [own, other] = match Endpoint::pair() {
+        Ok(pair) => pair,
+        Err(error) => return Ok(-super::errno::of(&error)),
+    };
+    if !server.offer(local::Arrival::Unix(other)) {
+        return Ok(-ECONNREFUSED);
+    }
+    (FILES.lock().unwrap_or_else(|e| e.into_inner()))
+        .connect_stream_endpoint(number, &token, Some(own))
+}
+
 fn connect_endpoint(number: i32, endpoint: &[u8]) -> Result<i64, Pending> {
     let Some(name) = endpoint
         .strip_prefix(b"/dev/socket/")
         .filter(|name| !name.is_empty() && !name.contains(&b'/') && !matches!(*name, b"." | b".."))
     else {
+        if app_network().is_some() {
+            return if endpoint.first() == Some(&0) {
+                connect_local(number, endpoint)
+            } else {
+                Ok(-ENOENT)
+            };
+        }
         return Err(Pending("endpoint Unix fora do namespace projetado"));
     };
     let expected = match name {
@@ -800,7 +905,7 @@ fn connect_endpoint(number: i32, endpoint: &[u8]) -> Result<i64, Pending> {
     }
     if name == b"dnsproxyd" {
         // Without the permission Bionic falls back to its own resolver and
-        // gets EACCES from `socket`.
+        // gets EPERM from `socket`.
         let Some(network) = files.network.clone() else {
             return Ok(-ENOENT);
         };
@@ -921,7 +1026,23 @@ pub(super) fn shutdown(args: [u64; 6]) -> Result<i64, Pending> {
 }
 
 pub(super) fn accept(args: [u64; 6]) -> Result<i64, Pending> {
+    if let Some(result) = inet::accept(args) {
+        return result;
+    }
     let [fd, address, _, flags, ..] = args;
+    {
+        // Another thread may have closed it since.
+        let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+        if files.unix_listener(fd as i32).is_none() {
+            let unix = files.unix_stream(fd as i32).is_some()
+                || files.unconnected_unix(fd as i32).is_some();
+            return Ok(match files.fcntl(fd as i32, 1)? {
+                errno if errno < 0 => errno,
+                _ if unix => -EINVAL,
+                _ => -ENOTSOCK,
+            });
+        }
+    }
     if address != 0 || flags != (SOCK_CLOEXEC | SOCK_NONBLOCK) {
         return Err(Pending("accept4 fora do perfil de listener Unix concedido"));
     }
@@ -1007,12 +1128,27 @@ pub(super) fn get_option(args: [u64; 6]) -> Result<i64, Pending> {
     const SO_TYPE: u64 = 3;
     const SO_DOMAIN: u64 = 39;
     let [fd, level, option, output, length, ..] = args;
+    const SO_PEERCRED: u64 = 17;
+    if (level, option) == (SOL_SOCKET, SO_PEERCRED)
+        && app_network().is_some()
+        && endpoint(fd as i32).is_ok()
+    {
+        // The services of the system aside, both ends are of this process.
+        let uid = FILES.lock().unwrap_or_else(|e| e.into_inner()).guest_uid();
+        let ids = [super::process::pid() as u32, uid, uid];
+        let bytes: Vec<u8> = ids.iter().flat_map(|id| id.to_le_bytes()).collect();
+        return inet::write_sized(output, length, &bytes);
+    }
     if level != SOL_SOCKET
         || !matches!(
             option,
             SO_DOMAIN | SO_TYPE | SO_LINGER | SO_SNDBUF | SO_RCVBUF
         )
     {
+        if app_network().is_some() {
+            eprintln!("linux: getsockopt {level}/{option} of a local socket refused");
+            return Ok(-92); // ENOPROTOOPT
+        }
         return Err(Pending("getsockopt: opção fora do perfil"));
     }
     let mut value = SOCK_STREAM;
@@ -1173,6 +1309,36 @@ mod tests {
         // The system is not refused as an app would be. It has no profile.
         assert_eq!(app_grant(1000, true), None);
         assert_eq!(app_grant(1_001_000, true), None);
+    }
+
+    /// The answers of Android 15, from tests/differential/network.expected.
+    #[test]
+    fn an_app_is_refused_in_the_order_of_the_kernel() {
+        const INVALID: Option<i64> = Some(-EINVAL);
+        const DENIED: Option<i64> = Some(-EACCES);
+        const FAMILY: Option<i64> = Some(-EAFNOSUPPORT);
+        const TYPE: Option<i64> = Some(-94);
+        for (family, kind, protocol, expected) in [
+            (77, 77, 0, INVALID),
+            (77, 15, 0, FAMILY),
+            (u64::from(u32::MAX), 1, 0, FAMILY),
+            (2, 15, 0, INVALID),
+            (17, 1, 0, DENIED),
+            (45, 1, 0, DENIED),
+            (16, 2, 0, None),
+            (16, 2, 4, DENIED),
+            (16, 2, 99, DENIED),
+            (16, 1, 0, TYPE),
+            (1, 1 | SOCK_NONBLOCK | SOCK_CLOEXEC, 0, None),
+            (1, 3, 0, None),
+            (1, 5, 1, None),
+            (1, 4, 0, DENIED),
+            (1, 1, 9, Some(-93)),
+            (2, 1, 0, None),
+            (10, 2, 0, None),
+        ] {
+            assert_eq!(app_refusal(family, kind, protocol), expected, "{family} {kind} {protocol}");
+        }
     }
 
     #[test]

@@ -1036,11 +1036,20 @@ mod module_state_tests {
         assert_eq!(table.volume_truncate(fd, 32768), Some(-16));
         assert_eq!(peer.volume_truncate(same, 0), Some(-16));
         assert_eq!(space.munmap([second as u64, 32768, 0, 0, 0, 0]), Ok(0));
-        assert!(peer.mapping_source(same).is_some());
+        // A child of another test has a copy of the pin from its fork until
+        // it runs its program.
+        let limit = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let mut settles = |done: &mut dyn FnMut() -> bool| {
+            while !done() {
+                assert!(std::time::Instant::now() < limit, "the pin stays");
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+        };
+        settles(&mut || peer.mapping_source(same).is_some());
         assert_eq!(space.munmap([independent as u64, 32768, 0, 0, 0, 0]), Ok(0));
-        assert_eq!(table.volume_truncate(fd, 0), Some(0));
+        settles(&mut || table.volume_truncate(fd, 0) == Some(0));
         // These rules belong to the *-shm sidecar, opened read-write.
-        assert_eq!(table.volume_truncate(fd, 32768), Some(0));
+        settles(&mut || table.volume_truncate(fd, 32768) == Some(0));
         let read_only = open(&mut table, "a.db-shm", 0);
         assert!(table.mapping_source(read_only).is_none());
         let big = open(&mut table, "b.db-shm", 0x42);

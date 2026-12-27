@@ -341,7 +341,7 @@ fn wait(
                     revents: ready & (events | POLLHUP),
                 });
             }
-            if files.is_file(fd) {
+            if files.is_file(fd) || files.character_device(fd).is_some() {
                 // DEFAULT_POLLMASK: a file never makes its reader wait.
                 return Ok(Request {
                     descriptor: None,

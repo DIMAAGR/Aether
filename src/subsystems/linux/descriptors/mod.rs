@@ -513,6 +513,10 @@ impl Descriptors {
         }
     }
 
+    pub(super) fn publish_stream(&mut self, end: Endpoint, flags: u32) -> Option<i32> {
+        self.publish_socket(Content::UnixStream(Arc::new(end)), flags)
+    }
+
     pub(super) fn publish_input_channel(&mut self, channel: PacketStream) -> Option<i32> {
         self.publish_socket(Content::UnixPackets(Arc::new(channel)), O_CLOEXEC | 0o4000)
     }
@@ -569,6 +573,24 @@ impl Descriptors {
             .expect("checked descriptor")
             .content = Content::UnixStream(Arc::new(connection));
         Ok(0)
+    }
+
+    /// A Unix socket that got a name to be found by.
+    pub(super) fn become_server(
+        &mut self,
+        number: i32,
+        token: &Arc<UnconnectedUnix>,
+        server: inet::Socket,
+    ) -> i64 {
+        match self.unix_connect_token(number) {
+            Ok(current) if Arc::ptr_eq(token, &current) => {}
+            // The descriptor was closed and reused during bind.
+            Ok(_) => return -EBADF,
+            Err(error) => return error,
+        }
+        let entry = self.opened.get_mut(&number).expect("checked descriptor");
+        entry.content = Content::Inet(Arc::new(server));
+        0
     }
 
     pub(super) fn publish_observer(
@@ -1044,6 +1066,17 @@ impl Descriptors {
         let started = super::scan_io::visual::start_open();
         const SUPPORTED: u32 =
             O_CLOEXEC | O_LARGEFILE | O_NOFOLLOW | O_PATH | O_DIRECTORY | O_NONBLOCK;
+        let null = matches!(
+            virtual_file,
+            Some(Content::CharacterDevice(CharacterDevice::Null))
+        );
+        // The node is there for all, so creating or cutting it changes nothing.
+        const O_CREAT_NOCTTY_TRUNC_APPEND: u32 = 0o100 | 0o400 | 0o1000 | 0o2000;
+        let (access, flags) = if null && flags & O_PATH == 0 {
+            (flags & 3, flags & !(3 | O_CREAT_NOCTTY_TRUNC_APPEND))
+        } else {
+            (0, flags)
+        };
         if flags & 3 == 1 || flags & 3 == 2 {
             return Ok(-EACCES);
         }
@@ -1110,7 +1143,7 @@ impl Descriptors {
                 status_flags: if flags & O_PATH != 0 {
                     flags & (O_PATH | O_DIRECTORY | O_NOFOLLOW)
                 } else {
-                    O_LARGEFILE | (flags & (O_NOFOLLOW | O_DIRECTORY | O_NONBLOCK))
+                    O_LARGEFILE | access | (flags & (O_NOFOLLOW | O_DIRECTORY | O_NONBLOCK))
                 },
             },
         );
@@ -2168,8 +2201,10 @@ mod tests {
             );
             assert_eq!(u64::from_le_bytes(metadata[48..56].try_into().unwrap()), 0);
             assert!(ds.resource(fd).is_none());
-            assert_eq!(ds.open(path, 1), Ok(-EACCES));
-            assert_eq!(ds.open(path, 2), Ok(-EACCES));
+            if device == CharacterDevice::Entropy {
+                assert_eq!(ds.open(path, 1), Ok(-EACCES));
+                assert_eq!(ds.open(path, 2), Ok(-EACCES));
+            }
             let path_fd = ds.open(path, O_PATH).unwrap() as i32;
             assert_eq!(ds.character_device(path_fd), Some(device));
             let mut first = [0u8; 40];
@@ -2358,7 +2393,14 @@ mod tests {
         assert!(ds.resolve_io(fd).is_none());
         let mut data = [0; 4];
         assert_eq!(ds.read(fd, &mut data, None, |_| true), Ok(0));
-        assert_eq!(ds.open(b"/dev/null", 2), Ok(-13));
+        assert_eq!(ds.fcntl(fd, 3).unwrap() & 3, 0);
+        // `FileOutputStream` creates and cuts, `SocketChannel` replaces.
+        let write = ds.open(b"/dev/null", 1 | 0o100 | 0o1000).unwrap() as i32;
+        assert_eq!(ds.fcntl(write, 3).unwrap() & 3, 1);
+        assert_eq!(ds.read(write, &mut data, None, |_| true), Ok(-EBADF));
+        let (number, replaced) = ds.dup_over(write, fd, false).unwrap();
+        assert_eq!(number, i64::from(fd));
+        assert!(replaced.is_some() && ds.fcntl(fd, 3).unwrap() & 3 == 1);
         assert_eq!(ds.close(fd), 0);
     }
 

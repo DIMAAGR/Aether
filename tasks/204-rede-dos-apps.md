@@ -10,9 +10,9 @@ Antes, `socket(AF_INET)` devolvia `EAFNOSUPPORT` mesmo com `INTERNET`, e `Connec
 
 ## Critérios de aceite
 
-- [ ] App com `INTERNET` conecta por TCP e UDP, em IPv4 e IPv6, com e sem espera. TCP sobre IPv4 provado com app real. UDP e soquete `AF_INET6` só em teste unitário. Mac de referência sem rota IPv6 em 25/12/2026 (`route -n get -inet6 2001:4860:4860::8888`: `not in table`), bloqueando prova IPv6 externa.
-- [ ] Nomes são resolvidos pelo DNS do Mac, provado com app real. Nome inexistente só em teste unitário.
-- [x] App sem `INTERNET` recebe `EACCES` e não recebe canal. Regra em teste unitário.
+- [ ] App com `INTERNET` conecta por TCP e UDP, em IPv4 e IPv6, com e sem espera. TCP sobre IPv4 provado com app real. UDP, `AF_INET6` com destino IPv4 e uso sem espera provados na comparação. Mac de referência sem rota IPv6 em 25/12/2026 (`route -n get -inet6 2001:4860:4860::8888`: `not in table`), bloqueando prova IPv6 externa.
+- [x] Nomes são resolvidos pelo DNS do Mac, provado com app real. Nome inexistente provado na comparação. **Atendido em 26/12/2026.**
+- [x] App sem `INTERNET` recebe `EPERM`, como no Android 15, e não recebe canal.
 - [x] O processo do app não abre conexão por conta própria. O perfil só é aceito se `connect` devolver `EPERM`.
 - [x] Endereços do próprio Mac são recusados: loopback, não especificado e interfaces.
 - [x] Recusa, tempo esgotado, fim da conexão e fechamento por outra thread chegam como no Linux.
@@ -20,7 +20,7 @@ Antes, `socket(AF_INET)` devolvia `EAFNOSUPPORT` mesmo com `INTERNET`, e `Connec
 - [x] `poll` e `epoll` avisam leitura, escrita e fim, por nível e por borda.
 - [x] App sem `INTERNET` não ganha canal, certificados nem trabalho em segundo plano.
 - [x] Um app real carrega conteúdo da internet.
-- [ ] Comparação diferencial dos soquetes com o Android de referência.
+- [x] Comparação diferencial dos soquetes com o Android de referência: 116 de 117 iguais ([evidência](evidencias/204/README.md)).
 
 ## Resultado de 24/12/2026
 
@@ -43,6 +43,25 @@ O caminho até ali exigiu, todos por contrato:
 | TLS sem âncora de confiança | Faltavam `/apex/com.android.conscrypt/cacerts` e `/system/etc/security/cacerts` | Raízes que a Apple instala com o macOS, com os nomes que o Android procura |
 | `cacerts/` e `//` não abriam | Caminhos comparados ao pé da letra | Barras repetidas valem uma, barra final pede diretório |
 
+## Comparação com o Android 15 (26/12/2026)
+
+`tests/fixtures/network-probe` e `tests/differential/network.py`: 117 respostas de dois APKs próprios, um com `INTERNET` e um sem. Na primeira volta o app foi encerrado no meio. Causas e plano, por contrato:
+
+| Diferença | Causa | Correção |
+| --- | --- | --- |
+| Família de soquete desconhecida encerra o app | Recusa tratada como chamada pendente | Ordem de recusas de `__sys_socket`, da política do app e de `inet_create` |
+| Conectar a soquete local que não existe encerra o app | Idem | `ECONNREFUSED` ou `ENOENT` |
+| Sem `INTERNET`, `EACCES` em vez de `EPERM` | Regra de kernels antigos | O netd do Android 15 recusa no fim de `inet_create` |
+| `DatagramSocket` do Java não abre | Opção de multicast desconhecida | Opções aceitas como o Linux aceita |
+| Servidor em `127.0.0.1` não abre | `listen` recusado | Servidor só para o próprio processo, sem abrir porta no Mac |
+| `LocalServerSocket` não abre | `bind` recusado | Nomes abstratos só do próprio processo |
+| `/dev/null` só abre para leitura | Causa real do canal que não fecha: o Java o abre para leitura e escrita e o põe no lugar do soquete | O nó aceita escrita e descarta |
+| `accept` em descritor fechado por outra thread encerra o app | Recusa tratada como chamada pendente | `EBADF`, `EINVAL` ou `ENOTSOCK` |
+| Leitor UDP que começa antes do primeiro envio recebe erro | Sem destino não havia o que esperar | Espera o destino ou o fechamento |
+| `NetworkInterface` falha | Sem `NETLINK_ROUTE` | `RTM_GETADDR` com `lo` e a rede que o `ConnectivityManager` informa |
+
+Controles negativos: porta ocupada, porta sem servidor, servidor fechado com outra thread em `accept`, endereço que não é do aparelho. Limites aceitos: outro processo do mesmo app e outros aparelhos não alcançam o servidor. Soquete de ping continua recusado. `bind` de UDP em porta fixa é recusado com aviso no log, porque nada chegaria a ela.
+
 ## Settings
 
 `INTERNET` é concedida na instalação e o Android não oferece chave para ela. Não há opção nova a expor.
@@ -54,7 +73,7 @@ O caminho até ali exigiu, todos por contrato:
 
 ## Fora do recorte
 
-Escutar conexões, UDP com vários destinos ao mesmo tempo, multicast, VPN, proxy do Mac e pontos de Wi-Fi. O servidor FTP do Material Files depende de escutar.
+Escutar conexões de fora do app, UDP com vários destinos ao mesmo tempo, multicast, VPN, proxy do Mac e pontos de Wi-Fi. O servidor FTP do Material Files depende de escutar.
 
 ## Risco
 

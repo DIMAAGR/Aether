@@ -25,6 +25,18 @@ pub(super) fn write(args: [u64; 6], vectored: bool) -> Result<i64, Pending> {
         .unix_stream(fd)
         .filter(|stream| stream.is_property_service());
     let log = files.log_socket(fd);
+    if files.character_device(fd) == Some(super::descriptors::CharacterDevice::Null)
+        && files.fcntl(fd, 3)? & 3 != 0
+    {
+        drop(files);
+        if !vectored {
+            return Ok(count as i64);
+        }
+        return Ok(match vectors(address as usize, count)? {
+            Ok(parts) => parts.iter().map(|(_, length)| *length as i64).sum(),
+            Err(errno) => errno,
+        });
+    }
     if !files.is_stream(fd) && property.is_none() && log.is_none() {
         return Ok(-EBADF);
     }

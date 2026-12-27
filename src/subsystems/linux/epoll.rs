@@ -259,8 +259,14 @@ pub(super) fn control(args: [u64; 6]) -> Result<i64, Pending> {
             -EINVAL
         });
     };
-    if files.is_file(fd) {
+    if files.is_file(fd) || files.character_device(fd).is_some() {
         return Ok(-1); // EPERM: a file cannot be waited for.
+    }
+    if operation == 2
+        && let Some((socket, _)) = files.inet(fd)
+        && socket.host().is_none()
+    {
+        return Ok(-2); // ENOENT
     }
     if let Some((socket, _)) = files.inet(fd)
         && socket.host().is_none()

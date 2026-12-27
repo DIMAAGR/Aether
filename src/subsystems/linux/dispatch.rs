@@ -220,7 +220,7 @@ pub fn syscall(number: u64, args: [u64; 6]) -> Result<i64, Pending> {
         29 if args[1] >> 8 & 0xff == 0xf5 && super::file_syscalls::in_volume(args[0] as i32) => {
             Ok(-25)
         }
-        29 => super::binder::ioctl(args),
+        29 => sockets::netlink::interface(args).unwrap_or_else(|| super::binder::ioctl(args)),
         52 => {
             let mut files = FILES.lock().unwrap_or_else(|e| e.into_inner());
             let (fd, mode) = (args[0] as i32, args[1] as u32);

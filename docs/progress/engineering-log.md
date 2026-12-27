@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-26 · App network against Android 15 · 0.23.42+200.** A socket family that Aether did not know ended the app. Now 116 of 117 answers equal those of Android. `DatagramSocket`, closing a `SocketChannel`, `NetworkInterface`, and servers on `127.0.0.1` work. A local server opens no port on the Mac. [Evidence](../../tasks/evidencias/204/README.md).
+
 **2026-12-26 · The remaining account calls · 0.23.41+199.** Search by feature, add with visibility, visibility maps, rename, edit and change notices. 104 of 105 answers equal those of Android 15. The one left needs the system screen where the user allows a token. [Evidence](../../tasks/evidencias/201/README.md).
 
 **2026-12-26 · Accounts answer like Android 15 · 0.23.40+198.** Two apps of our own ran the same account calls on the reference Android and on Aether. Before, 39 of 62 answers were equal, and one difference was a security hole: any app could add an account of a type that belongs to another. Now 68 of 69 are equal, with seven new cases where one app asks the authenticator of the other. The one left needs a system screen where the user allows a token. The account store no longer loses changes when two apps are open, and secrets that cannot be read are an error instead of being erased. The screen was locked, so a clean exit with a visible window is still to be repeated. [Evidence](../../tasks/evidencias/201/README.md).

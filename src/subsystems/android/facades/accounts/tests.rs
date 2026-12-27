@@ -149,7 +149,7 @@ fn only_the_authenticator_has_the_type_even_without_the_account() {
 #[test]
 fn authenticators_are_told_to_the_apps_that_see_them() {
     let home = Scratch::new();
-    let mut types = |package| {
+    let types = |package| {
         invoke(&mut home.vault(), package, GET_AUTHENTICATOR_TYPES, |w| {
             w.i32(0);
         })

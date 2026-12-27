@@ -26,6 +26,7 @@ const REQUEST: usize = 28;
 const STREAM: u8 = 1;
 const DATAGRAM: u8 = 2;
 const RESOLVER: u8 = 3;
+const ADDRESSES: u8 = 4;
 const ECONNREFUSED: i32 = 111;
 const ENETUNREACH: i32 = 101;
 /// Names of one app resolved at the same time.
@@ -40,6 +41,8 @@ pub(crate) enum Wanted {
     Datagram(SocketAddr),
     /// A connection to `dnsproxyd`.
     Resolver,
+    /// The addresses that `ConnectivityManager` tells, to read until the end.
+    Addresses,
 }
 
 impl Wanted {
@@ -56,6 +59,10 @@ impl Wanted {
             }
             Self::Resolver => {
                 bytes[0] = RESOLVER;
+                return bytes;
+            }
+            Self::Addresses => {
+                bytes[0] = ADDRESSES;
                 return bytes;
             }
         };
@@ -82,6 +89,7 @@ impl Wanted {
             STREAM => Ok(Self::Stream(address)),
             DATAGRAM => Ok(Self::Datagram(address)),
             RESOLVER => Ok(Self::Resolver),
+            ADDRESSES => Ok(Self::Addresses),
             _ => Err(io::ErrorKind::InvalidData.into()),
         }
     }
@@ -107,6 +115,49 @@ impl Network {
             errno => Err(errno),
         })
     }
+}
+
+impl Network {
+    /// Where this Mac is in its network. Empty when it is in none.
+    pub(crate) fn addresses(&self) -> Vec<inet::LocalAddress> {
+        let read = || -> io::Result<Vec<u8>> {
+            let Ok(list) = self.open(Wanted::Addresses)? else {
+                return Ok(Vec::new());
+            };
+            let mut bytes = Vec::new();
+            UnixStream::from(list).read_to_end(&mut bytes)?;
+            Ok(bytes)
+        };
+        let bytes = read().unwrap_or_else(|error| {
+            eprintln!("network: addresses: {error}");
+            Vec::new()
+        });
+        (bytes.chunks_exact(ENTRY))
+            .map(|entry| {
+                let ip = Ipv6Addr::from(<[u8; 16]>::try_from(&entry[..16]).expect("address"));
+                inet::LocalAddress {
+                    ip: ip.to_ipv4_mapped().map_or(ip.into(), IpAddr::V4),
+                    prefix: entry[16],
+                }
+            })
+            .collect()
+    }
+}
+
+/// An address in the form of IPv6 and the length of its prefix.
+const ENTRY: usize = 17;
+
+fn addresses() -> io::Result<OwnedFd> {
+    let (app, mut own) = UnixStream::pair()?;
+    for address in inet::outgoing() {
+        let ip = match address.ip {
+            IpAddr::V4(v4) => v4.to_ipv6_mapped(),
+            IpAddr::V6(v6) => v6,
+        };
+        own.write_all(&ip.octets())?;
+        own.write_all(&[address.prefix])?;
+    }
+    Ok(app.into())
 }
 
 /// Serve one process of an app until it closes the channel.
@@ -183,6 +234,7 @@ fn open(
         Wanted::Stream(address) => (true, address),
         Wanted::Datagram(address) => (false, address),
         Wanted::Resolver => return resolver(queries).map_err(|_| ECONNREFUSED),
+        Wanted::Addresses => return addresses().map_err(|_| ENETUNREACH),
     };
     if let Some(errno) = refusal(address.ip()) {
         return Err(errno);
@@ -324,6 +376,7 @@ mod tests {
             Wanted::Datagram("[2001:db8::5]:53".parse().unwrap()),
             Wanted::Stream("[fe80::1%7]:80".parse().unwrap()),
             Wanted::Resolver,
+            Wanted::Addresses,
         ] {
             assert_eq!(Wanted::decode(&wanted.encode()).unwrap(), wanted);
         }

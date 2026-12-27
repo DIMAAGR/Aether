@@ -122,6 +122,20 @@ pub(crate) fn connect(stream: bool, to: &SocketAddr) -> io::Result<OwnedFd> {
     }
 }
 
+/// Two ends of a connection inside this process.
+pub(crate) fn pair() -> io::Result<[OwnedFd; 2]> {
+    // About what a loopback connection of Linux holds before a writer waits.
+    const BUFFER: i32 = 256 * 1024;
+    let (one, other) = std::os::unix::net::UnixStream::pair()?;
+    for end in [&one, &other] {
+        end.set_nonblocking(true)?;
+        set_option(end.as_fd(), Setting::NoSignal, 1)?;
+        set_option(end.as_fd(), Setting::SendBuffer, BUFFER)?;
+        set_option(end.as_fd(), Setting::ReceiveBuffer, BUFFER)?;
+    }
+    Ok([one.into(), other.into()])
+}
+
 /// Whether the address belongs to an interface of this Mac.
 pub(crate) fn is_own(address: IpAddr) -> io::Result<bool> {
     let mut list: *mut libc::ifaddrs = std::ptr::null_mut();

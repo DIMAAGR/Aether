@@ -323,6 +323,7 @@ impl Descriptors {
                 socket.retain();
                 Content::Inet(socket.clone())
             }
+            Content::CharacterDevice(device) => Content::CharacterDevice(*device),
             Content::NetworkConfig(handle) => Content::NetworkConfig(handle.clone()),
             Content::File(resource)
                 if self.is_stream(fd)

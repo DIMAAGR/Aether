@@ -456,6 +456,9 @@ pub(super) fn openat(args: [u64; 6]) -> Result<i64, Pending> {
         }
         let result = match procfs::Node::at(name, &files) {
             Some(node) => files.open_proc(node, args[2] as u32),
+            None if CharacterDevice::at(name) == Some(CharacterDevice::Null) => {
+                files.open(name, args[2] as u32)
+            }
             None => match files.volume_open(name, args[2] as u32, args[3] as u32) {
                 Ok(Some(outcome)) => Ok(outcome),
                 Ok(None) => match files.unowned_change(name, Change::Open(args[2] as u32)) {
@@ -509,6 +512,9 @@ pub(super) fn faccessat(args: [u64; 6]) -> Result<i64, Pending> {
             } else {
                 -EACCES
             });
+        }
+        if CharacterDevice::at(name) == Some(CharacterDevice::Null) {
+            return Ok(if mode & 1 == 0 { 0 } else { -EACCES });
         }
         // O dispositivo virtual corresponde ao gerador que atende getrandom.
         let exists = CharacterDevice::at(name).is_some()
