@@ -17,6 +17,8 @@ Insumos locais que o Aether precisa para compilar, testar e abrir apps. Só este
 | `properties/` | Áreas de propriedades do Android | `aet-030-storage` |
 | `references/` | Capturas de referência, inclusive do Binder, e o volume danificado do Counter (`counter-recovery`). `counter-packages` guarda os registros do PackageManager do Counter que os testes de comparação leem | `references`, `binder-reference`, `broken-20261218-*` |
 | `session-tools/` | Provas nativas da sessão | `aet-030` |
+| `microg-0.3.19/` | APKs oficiais do microG Services e Companion, só para o laboratório | novo |
+| `webview-ps16k/` | WebView e Trichrome do Google, da imagem local do SDK. Não redistribuir | novo |
 | `volumes/` | Volume provisionado da suíte M05, com o mesmo nome | `m05-close-b` |
 
 Não apagar. `cargo clean` não alcança esta pasta. Nenhum worker lê `apps/`: o perfil de isolamento nega. Resultado de teste vai para `target/differential`, com limite de dez.
