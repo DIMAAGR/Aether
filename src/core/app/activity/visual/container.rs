@@ -898,6 +898,13 @@ pub fn install_with_options(path: &Path, options: InstallOptions) -> io::Result<
         )?)?))
         .display()
     );
+    if inventory.manifest.launcher_activity.is_none() {
+        // Android shows no icon for a package that opens no screen, as one
+        // that only serves other apps. An older version may have had one.
+        app_launcher::remove(&home.join("Applications"), &name)?;
+        println!("{name} instalado · sem tela inicial, atende outros apps");
+        return Ok(true);
+    }
     let (label, icon) = package::launcher_metadata(&bytes).unwrap_or_else(|e| (None, Err(e)));
     let artwork = icon
         .map_err(|error| {

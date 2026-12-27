@@ -88,6 +88,8 @@ Memória do WebKit com a página do Google aberta, em uma leitura de RSS: 106 MB
 
 **O login não foi feito.** Nenhum e-mail foi digitado. É do mantenedor, e o Google ainda pode recusar depois do e-mail.
 
+Pacote sem tela inicial não ganha mais ícone no macOS, como no Android. Vale para qualquer pacote. Conferido na instalação e na atualização, com um app comum como controle.
+
 Defeitos que as provas acharam, já corrigidos:
 
 - Um serviço Binder com nome próprio é recusado pela política do Android, e isso impedia **qualquer** app de abrir. O canal passou para códigos próprios em `webviewupdate`. A política não mudou.
@@ -101,7 +103,6 @@ Defeitos que as provas acharam, já corrigidos:
 - Login até o fim e chegada do `oauth_token`.
 - Markor: não há APK dele no laboratório.
 - Janela redimensionada pelo usuário, rolagem com o mouse e página atrás de diálogo.
-- O provedor aparece como um app, com ícone "Aether WebView" que não abre nada. Falta escondê-lo.
 - Decidir como o provedor chega ao usuário final. Hoje é instalado à mão, no laboratório.
 - Nome público que resolve para o Mac, com `INTERNET`.
 
