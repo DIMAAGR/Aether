@@ -10,7 +10,7 @@
 
 ## Trabalho
 
-- MindTheGapps primeiro, por ter pacote de Android 15.
+- **Prioridade: MindTheGapps para Android 15**, à frente do Open GApps no uso prático. Fonte já lida, [levantamento](../docs/research/distribuicoes-gapps.md#12-mindthegapps-para-android-15). Falta a assinatura.
 - NikGapps com seus pacotes internos. O catálogo ajuda, mas não substitui a assinatura.
 - BiTGApps depois de ler um pacote real.
 

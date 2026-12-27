@@ -1,12 +1,12 @@
 # Importação de distribuições GApps · levantamento
 
-Pedido do mantenedor em 27/12/2026, marco M07.5. Só leitura: nada foi implementado nem instalado. Decisões propostas no [ADR 115](../decisions/decisoes.md#adr-115--importação-de-distribuições-gapps). Tarefas AET-227 a AET-233. Dados em [evidências](../../tasks/evidencias/227/README.md).
+Pedido do mantenedor em 27/12/2026, marco M07.5. Nenhum código do Aether mudou. Os três originais foram baixados com autorização e testados só no laboratório. Decisões propostas no [ADR 115](../decisions/decisoes.md#adr-115--importação-de-distribuições-gapps). Tarefas AET-227 a AET-233. Dados em [evidências](../../tasks/evidencias/227/README.md).
 
 ## Resumo
 
 1. **A causa é o empacotamento.** O Open GApps reescreve os APKs que têm bibliotecas comprimidas, e isso apaga a assinatura moderna.
 2. **O ZIP não está todo perdido.** 38 dos 106 APKs continuam com assinatura v3 válida, inclusive o Google Play Services e o Services Framework. Play Store, Drive e Gmail foram reescritos.
-3. **Os originais desses três existem** no repositório de origem do Open GApps, nas mesmas versões, com SHA-256 publicado. Ainda não foram baixados nem verificados.
+3. **Os originais desses três existem** no repositório de origem do Open GApps, nas mesmas versões, com SHA-256 publicado. Baixados em 27/12/2026, conferem no hash e na assinatura.
 4. **A assinatura não é o único obstáculo.** O Play Services original usa `sharedUserId`, assinatura com rotação e permissões de sistema. O Aether recusa hoje as duas primeiras.
 5. **O Open GApps parou em 2022.** Para uso atual, o candidato mais adequado ao Android 15 é o MindTheGapps, com pacote de 15/09/2026.
 6. **Autêntico não é o mesmo que autorizado.** Não encontrei fonte pública em que o Google autorize esse uso fora de aparelhos certificados.
@@ -108,7 +108,7 @@ O repositório [opengapps/arm64](https://gitlab.opengapps.org/opengapps/arm64) u
 | Drive | 212668145 | `4b534f3084` | `9a181825171b3ee25a9efaff39e8d49f18c612794a2e5ffb45316aa3d4a8e097` | 86.339.584 |
 | Gmail | 63090659 | `f26fd92feb` | `852141a596f00b2b5182b938f513610518095e24cfa6c51cd2fe0bbbdf2cb8d1` | 99.872.077 |
 
-Em 27/12/2026 o servidor respondeu que os três arquivos estão disponíveis. Não baixei nenhum. Um relato na issue diz que originais dali passam no `apksigner`. **Falta provar aqui.**
+Em 27/12/2026 os três foram baixados com autorização. O SHA-256 confere e o `apksigner` aceita os três. [Evidência](../../tasks/evidencias/231/README.md).
 
 | Fonte | Autenticidade | Autorização |
 | --- | --- | --- |
@@ -189,11 +189,94 @@ Donos, conforme o [RULES.md](../../RULES.md): leitura de lzip e tar em `shared`;
 
 CLI proposta: `aether gapps inspect`, `plan`, `import`, `list`, `rollback` e `remove`. O Settings chama esses comandos, com a mesma confirmação.
 
+## 9. Play Services sem privilégio: o que o GrapheneOS faz
+
+Lido no código, ramo `17-qpr2`: [ganchos do framework](https://github.com/GrapheneOS/platform_frameworks_base/tree/17-qpr2/core/java/com/android/internal/gmscompat) e o app GmsCompat. É referência de comportamento. Nada será portado.
+
+Em regra ele **não concede** as permissões privilegiadas. Adapta o que o app vê ao ser recusado. A exceção lida é `USE_ICC_AUTH_WITH_DEVICE_IDENTIFIER`, que o usuário liga por opção. O app GmsCompat vem na imagem e faz algumas operações em nome do Play Services.
+
+| Problema | Causa raiz | Android com GMS na imagem | GrapheneOS | Só por ser um Android completo? | No Aether |
+| --- | --- | --- | --- | --- | --- |
+| Chamada privilegiada recusada | O código do Google não espera `SecurityException` | Tem a permissão | Ao receber a exceção, troca a resposta por vazio, nulo ou falso, em lista por classe e método | Não | O serviço é nosso. Cada operação responde o que o contrato prevê para quem não tem acesso. Sem lista por app e sem resposta neutra geral |
+| Serviço de sistema ausente | O app testa se é nulo | Existe | Esconde quatro serviços que o app já testa | Sim, lá o serviço existe | `getSystemService` já devolve nulo para o que não publicamos |
+| `gservices` e permissão `READ_GSERVICES` | Todo app do Google lê essas configurações | Services Framework, ou o Play Services desde o Android 15 | Provedor próprio, permissão declarada em app da imagem por causa da ordem de instalação | A ordem de instalação, sim. O provedor, não | Quem oferece é o provedor instalado. **Falha nossa hoje:** ver seção 11 |
+| Recursos que dependem de privilégio | Ligados por configuração do servidor | Funcionam | Força o valor padrão de algumas configurações | Não | Não alterar por padrão. Decidir por caso, com prova |
+| O app verifica a própria permissão | Teste antes de agir | Tem | Finge que tem, durante uma chamada, para serviços listados | Não | Não adotar. Mentir sobre permissão muda o resultado observável. Registrar cada caso |
+| Módulos Dynamite | O código fica nos dados do Play Services | SELinux e permissões de arquivo permitem | Serviço de arquivos que entrega descritores abertos | Não | A sessão já entrega código de outro app por descritor. Estender só para leitura, com W^X |
+| Processo congelado perde notificações | O sistema congela app em segundo plano | Isento | Mantém um serviço ligado ao processo principal | Sim | Não precisa de residente. Um evento de rede ou alarme acorda o provedor |
+| Play Store instala sem perguntar | Usa permissão de instalador | Tem | Pede confirmação ao usuário | Não | Já temos sessão de instalação com confirmação do macOS |
+| Aparência de app do sistema | A biblioteca cliente só confia em GMS da imagem | É da imagem | Marca `FLAG_SYSTEM` na resposta, para o Play Services e seus clientes | Não | Em aberto. Altera identidade observável e exige decisão própria |
+| Services Framework ausente | Migração de banco na primeira abertura | Presente | Devolve o contexto do próprio Play Services | Não | Provar primeiro com o Services Framework original instalado |
+
+A identidade no GrapheneOS vem de pacote, versão mínima e certificado conhecido, e a camada só liga para app **não** privilegiado. No Aether a assinatura já é verificada na instalação.
+
+## 10. `sharedUserId` e rotação de assinatura no Android 15 r1
+
+| Regra | Origem |
+| --- | --- |
+| Entrar no grupo exige certificado compatível com o dos membros. A linhagem precisa dar a capacidade `SHARED_USER_ID` ao certificado antigo | `SigningDetails.canJoinSharedUserId`, `ReconcilePackageUtils` |
+| Atualizar com certificado rotacionado exige `INSTALLED_DATA` | `PackageManagerServiceUtils.verifySignatures` |
+| Voltar a um certificado antigo exige `ROLLBACK` | Idem |
+| Com `sharedUserMaxSdkVersion` abaixo da API do aparelho, a **instalação nova ignora o grupo** e recebe UID próprio | `ParsingPackageUtils`, `InstallPackageHelper` |
+| Um app instalado não troca de grupo nem volta a um que deixou | `InstallPackageHelper` |
+
+**Duas consequências.**
+
+1. O Aether aceita atualização se a linhagem nova contiver o certificado antigo, **sem conferir `INSTALLED_DATA`** (`signers_compatible`, em `visual/container.rs`). É mais permissivo que o Android. A instalação ainda recusa rotação, mas a regra precisa ser corrigida antes de aceitá-la. Vai na [AET-235](../../tasks/235-identidade-compartilhada.md).
+2. Comentários no código do GrapheneOS indicam que, desde o Android 15, o Services Framework não executa código e o Play Services pode sair do grupo. **Hipótese:** nas versões atuais o `sharedUserId` não bloqueia. Só o manifesto do APK atual confirma.
+
+O suporte precisa ser genérico: grupo por nome e certificado, sem nome de pacote do Google.
+
+## 11. O que nos trava hoje
+
+| Falha | Causa | Tarefa |
+| --- | --- | --- |
+| Play Store original não passa do início | A sessão de fundo só procura provedor no processo da tela inicial. No microG ele está em outro | [AET-234](../../tasks/234-provedor-sob-demanda.md) |
+| Token demora 10,9 s | Sobe dois processos em vez de um e reinspeciona o APK de 108 MB em três processos | AET-234 |
+| Drive original não abre | Bibliotecas de 4 KiB e `extractNativeLibs=false`. A regra atual só aceita usar direto do APK se estiverem alinhadas a 16 KiB | [AET-236](../../tasks/236-bibliotecas-4k-sem-extracao.md) |
+| Gmail original, Play Services e Services Framework | Rotação e `sharedUserId` | AET-235 |
+
+**De onde vêm os 13 s.** Remedido em 10,91 s de mediana, N=3. [Tabela](../../tasks/evidencias/231/README.md#espera-do-pedido-de-token).
+
+| Origem | Tempo | Parte |
+| --- | ---: | ---: |
+| QuickCore: criar a sessão e preparar os processos | 8,41 s | 77% |
+| ART, framework e início do app, nos dois processos | 1,93 s | 18% |
+| Rede | 0,44 s | 4% |
+| microG | 0,22 s | 2% |
+
+As partes são medianas somadas por origem. O IPC não aparece como custo próprio relevante: o microG recebe o pedido e o manda à rede em 0,22 s. Falta separar o que há dentro dos 8,41 s.
+
+**Trabalho a eliminar**, em ordem de efeito esperado:
+
+1. Processo da tela inicial numa sessão que não mostra tela. O Android inicia só o processo do componente pedido. Efeito esperado até 3,4 s, a provar.
+2. Reinspeção do mesmo APK por processo. A verificação do arquivo executado continua obrigatória ([ADR 094](../decisions/decisoes.md#adr-094--tentativa-de-abertura-por-identidade-da-sessão)). A questão é fazê-la uma vez por sessão, sobre o mesmo descritor.
+3. Sessão reaberta a cada nova tentativa do cliente, como nas sete da Play Store.
+4. Carregar módulos Dynamite só quando um app os pedir.
+
+## 12. MindTheGapps para Android 15
+
+Fonte [vendor_gapps](https://gitlab.com/MindTheGapps/vendor_gapps), ramo `vic`, commit `e14b2276` de 13/09/2026. Ainda recebe mudanças, mas **os três componentes centrais são de setembro de 2024**.
+
+| Componente | Bytes | SHA-256 publicado |
+| --- | ---: | --- |
+| Play Services | 168.192.577 | `38eb121872076788b3e2cba8006032ca4eaee569514403cf159d49f47a526d4d` |
+| Play Store | 79.449.783 | `63192a372c0f5ff74219872a472371fb0d2eb5f7bf719d890bb8213d2ade6a9f` |
+| Services Framework | 5.335.582 | `748a7b1eb1edf2ca7928fe9f1e1f69df16f913755da7b657e62f38a55f0bbff7` |
+
+- Somam 253 MB, metade do ZIP de 507 MB, e podem ser obtidos separados.
+- O build copia os APKs. Não achei reescrita. A assinatura só se prova com o arquivo.
+- O README diz que parte dos APKs vem do APKMirror e não de imagem oficial. A origem declarada não basta: vale a assinatura.
+- Não traz Drive nem Gmail. Eles viriam pela própria Play Store.
+- O instalador roda como root, apaga apps existentes e oferece peças opcionais. Nada disso será executado.
+
 ## Não verificado
 
-- Assinatura dos originais e dos APKs de MindTheGapps, NikGapps e BiTGApps.
+- Assinatura dos APKs de MindTheGapps, NikGapps e BiTGApps.
 - Por que 26 APKs sem bibliotecas perderam o bloco.
-- Execução de qualquer componente original do Google no Aether.
+- Play Services original no Aether, e qualquer tela da Play Store original.
 - Se as versões de 2022 ainda são aceitas pelos servidores do Google.
 - Memória e processador do Play Services original.
 - `sharedUserId` nas versões atuais do Play Services.
+- Assinatura, `sharedUserId` e versão dos três APKs centrais do MindTheGapps.
+- Quanto dos 8,41 s é reinspeção do APK.

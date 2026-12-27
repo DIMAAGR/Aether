@@ -17,7 +17,7 @@
 
 ## Critérios
 
-- [ ] Primeira prova: os três originais do levantamento passam no `apksigner` e no Aether. Se falharem, rever o ADR 115.
+- [x] Primeira prova: os três originais passam no hash, no `apksigner` e no exame estático do Aether. [Evidência](evidencias/231/README.md). Instalar e abrir são outras tarefas.
 - [ ] Recusa: hash errado, outro signatário, outra versão, v2/v3 inválida e redirecionamento para host não previsto.
 - [ ] Sem rede ou sem original, o plano continua e explica a exclusão.
 - [ ] Nenhum pedido de rede antes do consentimento. Nada do usuário vai no pedido.

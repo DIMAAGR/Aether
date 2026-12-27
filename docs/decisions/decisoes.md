@@ -1864,7 +1864,7 @@ O ajuste por proporção ampliava o conteúdo e o teto fixo de 800 pontos deixav
 
 ## ADR 115 — Importação de distribuições GApps
 
-- **Estado.** Proposta em 27/12/2026. Aguarda o mantenedor. Origem: [levantamento](../research/distribuicoes-gapps.md). Tarefas: AET-227 a AET-233.
+- **Estado.** Proposta em 27/12/2026, revista no mesmo dia com os ajustes do mantenedor. O texto revisto aguarda a aprovação dele. Origem: [levantamento](../research/distribuicoes-gapps.md). Tarefas: AET-227 a AET-236.
 - **Contexto.** O usuário precisa trazer os componentes do Google sem celular, ADB ou extração manual. O Open GApps remonta parte dos APKs e apaga a assinatura v2/v3. No Android isso passa porque a partição de sistema já é verificada. O Aether não tem essa partição.
 
 **Decisão proposta.**
@@ -1874,10 +1874,16 @@ O ajuste por proporção ampliava o conteúdo e o teto fixo de 800 pontos deixav
 3. A exigência de assinatura v2/v3 não muda. A v1 de um APK remontado só identifica qual original procurar.
 4. O original pode ser baixado com consentimento, mostrando origem e tamanho. Entra só se pacote, versão, SHA-256 e signatário coincidirem e a assinatura moderna passar.
 5. Componente de sistema não ganha privilégio. Listas de permissões privilegiadas, permissões iniciais e APIs ocultas são ignoradas e relatadas.
-6. O conjunto entra inteiro ou não entra. Reverter restaura código e dados juntos.
-7. O provedor é um por ambiente: microG ou Play Services original. O microG continua o padrão.
-8. `sharedUserId` continua recusado no uso geral. A AET-231 prova primeiro o Play Services com UID próprio. Só se isso for insuficiente se propõe um grupo fechado, por signatário, em outra decisão.
+6. O usuário escolhe os componentes. O Aether soma as dependências de cada um e mostra o resultado. A seleção entra inteira ou não entra, e não exige o resto do ZIP. Reverter restaura código e dados juntos.
+7. O provedor é um por ambiente: microG ou Play Services original. O microG é o padrão **provisório**. O definitivo depende da [matriz entre Vanilla, microG e original](../research/comparativo-provedores-google.md).
+8. `sharedUserId` e rotação de assinatura seguem as regras do Android 15 r1, de forma genérica: grupo por nome e certificado, capacidades da linhagem conferidas e nenhuma exceção por nome de pacote. Vêm com decisão de isolamento própria antes do código ([AET-235](../../tasks/235-identidade-compartilhada.md)).
 9. Certificação, Play Integrity e identidade do aparelho nunca são falsificadas.
+10. O GrapheneOS é referência de comportamento e arquitetura. A camada dele não é portada. Um mecanismo equivalente pode entrar sobre os contratos do Aether, se a medição mostrar que não piora os outros apps.
+11. Permissão recusada continua recusada. Não há resposta neutra geral: cada operação devolve o que o contrato prevê para quem não tem acesso.
+12. O provedor roda em ARM64 nativo, inicia só quando pedido, por evento, e não fica residente. App que não usa o Google não pode piorar por ele estar instalado.
+13. Instalar, atualizar, remover, diagnosticar e gerenciar contas fica completo no Aether Settings e na CLI, sobre o mesmo Core.
+14. Componentes proprietários ficam fora do DMG, do GitHub e das releases, com verificação automática que reprova a publicação.
+15. O MindTheGapps para Android 15 é a primeira distribuição prática. O Open GApps fica como prova do caso de APK remontado.
 
 **Mudanças que a aprovação traria ao [ADR 104](#adr-104--provedor-dos-serviços-google).** Instalar componente do Google com rotação de assinatura válida, começando pelo laboratório. A Play Store original em build de usuário continua dependendo de aprovação separada, depois da prova.
 
@@ -1887,8 +1893,9 @@ O ajuste por proporção ampliava o conteúdo e o teto fixo de 800 pontos deixav
 | Aceitar só a v1 | Perde a proteção do arquivo inteiro e contraria o que o próprio APK declara |
 | Assinar de novo com chave do Aether | Falsifica a origem e quebra atualização e contas |
 | Extrair da imagem do SDK | Drive e Gmail têm chave de teste. Termos limitam o uso ao desenvolvimento |
+| Portar a camada do GrapheneOS | Parte dela só existe porque ele roda sobre um Android completo. Traria listas por app e método |
 | Aceitar só APKs avulsos | Já existe. Não atende ao pedido |
 
 **Consequências.** Parte de um ZIP remontado será excluída, com motivo por peça. O download de originais depende de um servidor de terceiros parado desde 2022. Os termos do Google continuam em aberto e pedem leitura jurídica antes de oferecer ao público.
 
-**Revisão.** Rever se os originais não passarem na verificação, se o Play Services não funcionar sem privilégio, se a memória inviabilizar ou se os termos impedirem o uso.
+**Revisão.** Os três originais passaram na verificação em 27/12/2026. Rever se o Play Services não funcionar sem privilégio, se a memória inviabilizar ou se os termos impedirem o uso.

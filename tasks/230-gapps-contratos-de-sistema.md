@@ -19,6 +19,7 @@
 
 - [ ] Relatório por app: pedido, negado e efeito conhecido.
 - [ ] Teste prova que nenhuma permissão do XML é concedida, inclusive com XML adulterado.
+- [ ] Cada operação recusada tem causa, resposta do Android, resposta do Aether e caso negativo. Nenhuma resposta neutra geral.
 - [ ] Biblioteca estática só casa com nome, versão e certificado exatos.
 - [ ] Casos na suíte diferencial onde o contrato for do Android.
 - [ ] Exposição no Aether Settings avaliada. A tela é da AET-232.
