@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-27 · Sockets lost between processes · 0.23.43+201.** macOS can end a socket that is on its way to another process once the sender closes its copy. An app connection could be born closed. The sender now keeps its copy until the socket arrives. The new test lost 271 of 10,000 sockets before, and none now. Each handover costs 6.0 µs instead of 1.2 µs. [Evidence](../../tasks/evidencias/204/README.md#soquetes-em-trânsito-02343201).
+
 **2026-12-26 · App network against Android 15 · 0.23.42+200.** A socket family that Aether did not know ended the app. Now 116 of 117 answers equal those of Android. `DatagramSocket`, closing a `SocketChannel`, `NetworkInterface`, and servers on `127.0.0.1` work. A local server opens no port on the Mac. [Evidence](../../tasks/evidencias/204/README.md).
 
 **2026-12-26 · The remaining account calls · 0.23.41+199.** Search by feature, add with visibility, visibility maps, rename, edit and change notices. 104 of 105 answers equal those of Android 15. The one left needs the system screen where the user allows a token. [Evidence](../../tasks/evidencias/201/README.md).

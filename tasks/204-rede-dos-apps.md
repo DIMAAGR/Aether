@@ -78,3 +78,32 @@ Escutar conexões de fora do app, UDP com vários destinos ao mesmo tempo, multi
 ## Risco
 
 Um app com `INTERNET` alcança a rede local do usuário, como no Android. O supervisor passa a resolver nomes pedidos pelo app, com limite de pedidos simultâneos.
+
+## Soquetes perdidos em trânsito (27/12/2026)
+
+**Fato medido.** No macOS 27, um soquete enviado por `SCM_RIGHTS` pode chegar cortado se quem enviou fechar a própria cópia antes da entrega. Com [um programa em C sem nada do Aether](evidencias/204/socket_in_transit.c), 200.000 envios por linha:
+
+| Outras threads criando e fechando soquetes | Cortados, cópia fechada antes | Cortados, cópia mantida até a entrega |
+| ---: | ---: | ---: |
+| 0 | 25 | 0 |
+| 2 | 664 | 0 |
+| 4 | 3.177 | 0 |
+
+**Efeito no Aether.** A conexão TCP de um app, os canais do Binder e as sessões chegam ao processo por esse caminho. Uma conexão podia nascer encerrada. Três pontos já contornavam o defeito por conta própria: `properties/service.rs`, os pulsos em `context_transport.rs` e a apresentação entre sessões em `neighbors.rs`. Os outros não.
+
+**Hipótese.** O coletor de soquetes em trânsito do kernel encerra o soquete cuja única referência está numa mensagem. Não verificada no código do kernel. A correção depende só da medida acima.
+
+**Correção.** Em `unix_rights`, para todos os envios marcados de soquete:
+
+1. A mensagem leva também a ponta de escrita de um pipe, o recibo.
+2. Quem envia guarda uma cópia do soquete e a ponta de leitura.
+3. Quem recebe fecha o recibo depois de `recvmsg`. Se morrer antes, o kernel fecha.
+4. O fim do pipe solta a cópia. Uma thread por processo, criada no primeiro envio, espera esses fins.
+
+**Alternativas descartadas.** Guardar por um tempo fixo depende da carga. Confirmar em cada protocolo muda cerca de 20 conversas. Esperar a entrega dentro do envio trava quem envia e recebe na mesma thread.
+
+**Negativos.** Receptor que sai sem ler solta a cópia. Envio recusado não guarda nada. Arquivo comum não leva recibo. Segundo descritor que não seja recibo é recusado.
+
+**Rollback.** Voltar `src/platforms/macos/unix_rights.rs`. Os dois lados são sempre da mesma build.
+
+**Estado em 27/12/2026: entregue na `0.23.43+201`.** Sem a correção, o teste novo perde 271 de 10.000 soquetes. Com ela, nenhum. Custo no perfil release: 1,2 µs por envio antes e 6,0 µs depois, só ao entregar um soquete (`run-20261227-002413.ke2d2w5n`). Resultados na [evidência](evidencias/204/README.md#soquetes-em-trânsito-02343201).

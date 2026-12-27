@@ -6,7 +6,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use super::fd_events;
+use super::{fd_events, in_transit};
 
 pub(crate) const LIMIT: usize = 64;
 /// How long a peer may leave its buffer full before the message is given up.
@@ -30,6 +30,10 @@ pub(crate) fn read_only_regular(file: &File) -> io::Result<bool> {
 }
 
 pub(crate) fn send_marked_file(socket: BorrowedFd<'_>, file: &File) -> io::Result<()> {
+    if in_transit::is_socket(file.as_fd())? {
+        let receipt = in_transit::keep(file.as_fd())?;
+        return marked(socket, 1, &[file.as_fd(), receipt.as_fd()]);
+    }
     marked(socket, 1, &[file.as_fd()])
 }
 
@@ -112,6 +116,13 @@ pub(crate) fn receive_marked_descriptor(socket: BorrowedFd<'_>) -> io::Result<Fi
     }
     // SAFETY: the kernel filled the control data within the live buffer above.
     let mut files = unsafe { received(&message) }?;
+    if files.len() == 2
+        && in_transit::is_socket(files[0].as_fd())?
+        && in_transit::is_receipt(&files[1])?
+    {
+        // The socket is here. Closing the receipt tells its sender.
+        files.pop();
+    }
     if count != 1
         || marker != 1
         || message.msg_flags & (libc::MSG_CTRUNC | libc::MSG_TRUNC) != 0

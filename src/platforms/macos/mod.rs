@@ -12,6 +12,7 @@ pub(crate) mod core_foundation;
 pub(crate) mod directory_changes;
 pub(crate) mod fd_events;
 pub(crate) mod idle_sleep;
+mod in_transit;
 pub(crate) mod inet;
 #[cfg(feature = "keystore")]
 pub(crate) mod iosurface_hub;

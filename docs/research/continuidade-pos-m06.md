@@ -1,10 +1,15 @@
 # Continuidade do Aether · M07 a M16
 
+27/12/2026 · M07.5 / [AET-204](../../tasks/204-rede-dos-apps.md) · **`0.23.43+201`. Soquetes não se perdem mais ao passar de um processo para outro.** [Evidência](../../tasks/evidencias/204/README.md#soquetes-em-trânsito-02343201).
+
+- **Próximo.** [Tela de outro app](../../tasks/200-servicos-entre-apps.md#parte-7-tela-de-outro-app-plano-de-27122026). Primeiro as quatro perguntas do plano.
+- **Com a tela desbloqueada.** Abrir Uptodown, Gallery, Notes, VLC e McSweepy na `201`.
+
 26/12/2026 · M07.5 / [AET-204](../../tasks/204-rede-dos-apps.md) · **`0.23.42+200`. Rede dos apps igual ao Android em 116 de 117 respostas.** [Evidências](../../tasks/evidencias/204/README.md).
 
 - **Repetir a prova.** Como a de contas, com `network-probe` e `network.py`.
 - **Em aberto.** Derrubar a rede com um app aberto. Servidor local e UDP num app de terceiros.
-- **Testes intermitentes.** Com a suíte inteira em paralelo, cerca de 1 em 10 voltas falha em um teste de processos (`app_worker::tests`) ou de memória (`dontneed_zeroes_mixed_runs…`). Já acontecia antes desta entrega. Causa não investigada.
+- **Testes intermitentes.** Com a suíte inteira em paralelo, cerca de 1 em 10 voltas falha em um teste de processos (`app_worker::tests`) ou de memória (`dontneed_zeroes_mixed_runs…`). Parte vinha dos soquetes em trânsito, corrigidos na `201`. Restam 2 falhas em 30 voltas.
 
 26/12/2026 · M07.5 / [AET-201](../../tasks/201-contas-locais.md) · **`0.23.41+199`. Contas iguais ao Android em 104 de 105 respostas.** [Evidências](../../tasks/evidencias/201/README.md).
 
