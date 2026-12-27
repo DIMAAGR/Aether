@@ -73,6 +73,20 @@ try:
     index.rmdir()
     window.do("reload")
     window.until("No Android account")
+
+    # The microG option has its own page, with the warning before any click.
+    window.do("side microG")
+    text = window.until("AVISO (ADR 104", "Desativada por padrão")
+    window.shot(output / "microg.png")
+    window.do("press Compatibilidade de assinatura do microG")
+    window.until("sheet: Ativar compatibilidade")
+    window.do("answer Cancelar")
+    window.until("Desativada por padrão")
+    window.do("side Privacy & Security")
+    assert "microG" not in window.until("Photos and Videos").split("<Search>")[0]
+    window.do("side Developer Options")
+    window.until("QuickCore, the only engine")
+    window.shot(output / "developer.png")
     window.close()
     window = None
     print("accounts: ok")

@@ -22,7 +22,8 @@ pub struct Snapshot {
     pub accounts: Result<Vec<Account>, String>,
     pub zoom: Option<u32>,
     pub graphics: Option<GraphicsEngine>,
-    pub microg_enabled: bool,
+    /// `None` when it could not be read, which is not the same as off.
+    pub microg_enabled: Option<bool>,
 }
 
 impl Cli {
@@ -69,7 +70,7 @@ impl Cli {
         let microg_enabled = self
             .run(["microg", "status"])
             .ok()
-            .is_some_and(|text| text.contains("ADR 104): ativado"));
+            .and_then(|text| microg(&text));
         Ok(Snapshot {
             version,
             apps,
@@ -198,6 +199,15 @@ fn with_grants(mut accounts: Vec<Account>, grants: Vec<Grant>) -> Vec<Account> {
         }
     }
     accounts
+}
+
+fn microg(status: &str) -> Option<bool> {
+    let state = status.lines().next()?.split_once("(ADR 104): ")?.1;
+    match state {
+        "ativado" => Some(true),
+        "desativado (padrão)" => Some(false),
+        _ => None,
+    }
 }
 
 /// Version 1 of the contract only gains fields.
@@ -406,6 +416,15 @@ mod tests {
         assert_eq!(parsed[0].name, "alice");
         assert_eq!(parsed[0].owner, "com.example.app");
         assert!(parse_with(r#"{"type":"com.example","name":"alice"}"#, account).is_err());
+    }
+
+    #[test]
+    fn an_unknown_state_of_microg_is_not_off() {
+        let line = |state: &str| format!("microG assinatura (ADR 104): {state}\npacotes: x");
+        assert_eq!(microg(&line("ativado")), Some(true));
+        assert_eq!(microg(&line("desativado (padrão)")), Some(false));
+        assert_eq!(microg(&line("ativado?")), None);
+        assert_eq!(microg(""), None);
     }
 
     #[test]

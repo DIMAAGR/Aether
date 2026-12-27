@@ -32,6 +32,9 @@ const ALLOW: isize = 1;
 const DENY: isize = 2;
 const DISPLAY_ONLY: isize = -1;
 
+/// Always on the page of the option, and again before it is switched on.
+const MICROG_WARNING: &str = "AVISO (ADR 104 — não recomendado sem necessidade):\n\n• Aplicativos passarão a confiar no microG oficial (com.google.android.gms) e no microG Companion oficial (com.android.vending), ambos com SHA-256 9bd06727…14165, como se fossem assinados pelo Google.\n• Os dados e contas entregues a eles não passam pelo Google Play Services ou Play Store originais.\n• Alguns serviços do Google podem recusar ou limitar a conta.\n• Isso não altera a certificação do aparelho nem vereditos do Play Integrity.\n• Instalação, atualização e permissões por assinatura continuam usando sempre a assinatura verdadeira.\n• Você pode desligar esta opção a qualquer momento.";
+
 enum Job {
     Load,
     Decide {
@@ -745,9 +748,10 @@ impl Controller {
             }
             Page::Section(Section::Storage) => self.storage_page(apps),
             Page::Section(Section::Accounts) => self.accounts_page(&snapshot.accounts, apps),
+            Page::Section(Section::Microg) => self.microg_page(snapshot.microg_enabled),
             Page::Section(Section::Developer) => self.developer_page(&snapshot.environments),
             Page::Section(Section::About) => self.about_page(snapshot),
-            Page::Section(_) => self.privacy_page(apps, snapshot.microg_enabled),
+            Page::Section(_) => self.privacy_page(apps),
             Page::App(package) => match apps.iter().find(|app| app.package == *package) {
                 Some(app) => self.app_page(app),
                 None => vec![(
@@ -816,7 +820,7 @@ impl Controller {
         pressable(row, title, self, sel!(openRow:), tag, self.mtm())
     }
 
-    fn privacy_page(&self, apps: &[App], microg_enabled: bool) -> Vec<(Retained<NSView>, f64)> {
+    fn privacy_page(&self, apps: &[App]) -> Vec<(Retained<NSView>, f64)> {
         let mtm = self.mtm();
         let mut views = self.header(
             &Section::Privacy.look(),
@@ -849,7 +853,6 @@ impl Controller {
             })
             .collect();
         views.push((card(&rows, mtm), 20.0));
-        views.push((self.microg_card(microg_enabled), 20.0));
         views.extend(self.unreadable(apps));
         views
     }
@@ -997,6 +1000,23 @@ impl Controller {
         };
         sender.setEnabled(false);
         self.request(job);
+    }
+
+    fn microg_page(&self, enabled: Option<bool>) -> Vec<(Retained<NSView>, f64)> {
+        let mut views = self.header(
+            &Section::Microg.look(),
+            "Deixa os apps usarem o microG oficial no lugar dos serviços do Google.",
+        );
+        views.push(match enabled {
+            Some(enabled) => (self.microg_card(enabled), 20.0),
+            None => (
+                self.text("Aether could not read the state of this option.", 13.0),
+                20.0,
+            ),
+        });
+        let warning = paragraph(MICROG_WARNING, 13.0, 560.0, false, self.mtm());
+        views.push((Retained::into_super(Retained::into_super(warning)), 0.0));
+        views
     }
 
     fn microg_card(&self, enabled: bool) -> Retained<NSView> {
@@ -1302,7 +1322,7 @@ impl Controller {
             Some(Target::SetMicrog(true)) => {
                 self.ask(
                     "Ativar compatibilidade de assinatura para o microG?",
-                    "AVISO (ADR 104 — não recomendado sem necessidade):\n\n• Aplicativos passarão a confiar no microG oficial (com.google.android.gms) e no microG Companion oficial (com.android.vending), ambos com SHA-256 9bd06727…14165, como se fossem assinados pelo Google.\n• Os dados e contas entregues a eles não passam pelo Google Play Services ou Play Store originais.\n• Alguns serviços do Google podem recusar ou limitar a conta.\n• Isso não altera a certificação do aparelho nem vereditos do Play Integrity.\n• Instalação, atualização e permissões por assinatura continuam usando sempre a assinatura verdadeira.\n• Você pode desligar esta opção a qualquer momento.",
+                    MICROG_WARNING,
                     ("Ativar mesmo assim", "Cancelar"),
                     Job::SetMicrog(true),
                 );
@@ -1412,6 +1432,14 @@ impl Controller {
             &Section::Developer.look(),
             "Development environments keep app data apart from the installed apps.",
         );
+        let engine = row(
+            None,
+            "App engine",
+            &["QuickCore, the only engine that opens installed apps. SystemServer and Hybrid open only the test apps of Aether, with “aether run”.".to_owned()],
+            None,
+            mtm,
+        );
+        views.push((card(&[engine], mtm), 20.0));
         let rows: Vec<_> = environments
             .iter()
             .map(|environment| {

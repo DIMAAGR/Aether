@@ -13,6 +13,7 @@ pub enum Section {
     Storage,
     Privacy,
     Accounts,
+    Microg,
     Developer,
     About,
 }
@@ -37,7 +38,7 @@ impl Section {
             Self::Notifications,
         ],
         &[Self::General, Self::Apps, Self::Storage, Self::Privacy],
-        &[Self::Accounts, Self::Developer, Self::About],
+        &[Self::Accounts, Self::Microg, Self::Developer, Self::About],
     ];
 
     pub fn look(self) -> Look {
@@ -51,6 +52,7 @@ impl Section {
             Self::Storage => ("Storage", "internaldrive.fill", GRAY),
             Self::Privacy => ("Privacy & Security", "hand.raised.fill", BLUE),
             Self::Accounts => ("Accounts", "person.fill", BLUE),
+            Self::Microg => ("microG", "checkmark.shield.fill", 0xFF9500),
             Self::Developer => ("Developer Options", "hammer.fill", 0x636366),
             Self::About => ("About", "info.circle.fill", GRAY),
         };
@@ -75,6 +77,7 @@ impl Section {
                 "Language, date and keyboard come from the Mac. Aether has no separate values to change."
             }
             Self::Accounts
+            | Self::Microg
             | Self::Display
             | Self::Developer
             | Self::Notifications
@@ -750,7 +753,7 @@ mod tests {
         assert_eq!(sidebar("zzz", &apps), [Row::NoResults]);
         let all = sidebar("", &apps);
         assert_eq!(all[0], Row::Identity);
-        assert_eq!(all.iter().filter(|r| matches!(r, Row::Page(_))).count(), 11);
+        assert_eq!(all.iter().filter(|r| matches!(r, Row::Page(_))).count(), 12);
     }
 
     #[test]
@@ -807,6 +810,7 @@ mod tests {
     #[test]
     fn accounts_section_is_available() {
         assert!(Section::Accounts.unavailable().is_none());
+        assert!(Section::Microg.unavailable().is_none());
         assert!(Section::Privacy.unavailable().is_none());
         assert!(Section::Network.unavailable().is_some());
     }
