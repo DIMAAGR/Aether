@@ -39,6 +39,8 @@ pub(super) struct AccountRecord {
     pub(super) auth_tokens: BTreeMap<String, String>,
     /// `System.currentTimeMillis` of the last time that it was confirmed.
     pub(super) authenticated_ms: i64,
+    /// What it was called before the last `renameAccount`.
+    pub(super) previous_name: Option<String>,
 }
 
 impl AccountRecord {
@@ -280,6 +282,7 @@ fn load_index(dir: &Path) -> io::Result<Records> {
             owner_package: owner_package.to_owned(),
             visibility,
             authenticated_ms: parts.next().and_then(|ms| ms.parse().ok()).unwrap_or(0),
+            previous_name: (parts.next().filter(|name| !name.is_empty())).map(str::to_owned),
             ..Default::default()
         };
         records.insert(rec.key(), rec);
@@ -297,12 +300,13 @@ fn save_all(dir: &Path, records: &Records) -> io::Result<()> {
             .map(|(pkg, v)| format!("{pkg}={v}"))
             .collect();
         index.push_str(&format!(
-            "{}\t{}\t{}\t{}\t{}\n",
+            "{}\t{}\t{}\t{}\t{}\t{}\n",
             rec.account_type,
             rec.name,
             rec.owner_package,
             vis.join(","),
-            rec.authenticated_ms
+            rec.authenticated_ms,
+            rec.previous_name.as_deref().unwrap_or_default()
         ));
     }
     let secrets_path = dir.join("secrets.bin");
@@ -384,6 +388,29 @@ pub(in super::super) struct Vault {
     /// The version of the index that `records` holds.
     seen: Option<Stamp>,
     records: Records,
+    /// Whether `records` was ever read, so that a difference is a change.
+    loaded: bool,
+    /// The accounts that Android would tell the apps about, as they were and
+    /// as they are, since the last time that somebody took them.
+    news: Vec<AccountRecord>,
+}
+
+/// What a change broadcast is about. User data, tokens and the time of the
+/// last confirmation change in silence.
+fn told(old: &Records, new: &Records) -> Vec<AccountRecord> {
+    let same = |a: &AccountRecord, b: &AccountRecord| {
+        a.password == b.password && a.visibility == b.visibility
+    };
+    let gone = (old.iter()).filter(|(key, was)| new.get(key).is_none_or(|now| !same(was, now)));
+    let came = (new.iter()).filter(|(key, now)| old.get(key).is_none_or(|was| !same(was, now)));
+    gone.chain(came)
+        .map(|(_, record)| AccountRecord {
+            account_type: record.account_type.clone(),
+            name: record.name.clone(),
+            visibility: record.visibility.clone(),
+            ..Default::default()
+        })
+        .collect()
 }
 
 impl Vault {
@@ -408,13 +435,30 @@ impl Vault {
         let now = stamp(dir)?;
         if now != self.seen {
             self.seen = None;
-            self.records = match now {
+            let records = match now {
                 Some(_) => load(dir)?,
                 None => Records::new(),
             };
+            self.replace(records);
             self.seen = now;
         }
         Ok(())
+    }
+
+    fn replace(&mut self, records: Records) {
+        if self.loaded {
+            self.news.extend(told(&self.records, &records));
+        }
+        self.records = records;
+    }
+
+    /// Tell of this account although nothing that shows changed.
+    pub(super) fn touch(&mut self, key: &(String, String)) {
+        self.news.extend(self.records.get(key).cloned());
+    }
+
+    pub(super) fn take_news(&mut self) -> Vec<AccountRecord> {
+        std::mem::take(&mut self.news)
     }
 
     /// The accounts as they are now. Without any, nothing is opened.
@@ -426,9 +470,11 @@ impl Vault {
                 lock.lock_shared()?;
                 self.refresh(&dir)?;
             } else {
-                (self.seen, self.records) = (None, Records::new());
+                self.seen = None;
+                self.replace(Records::new());
             }
         }
+        self.loaded = true;
         Ok(&self.records)
     }
 
@@ -459,7 +505,7 @@ impl Vault {
         if changed != self.records {
             save_all(&dir, &changed)?;
             self.seen = stamp(&dir)?;
-            self.records = changed;
+            self.replace(changed);
         }
         Ok(answer)
     }

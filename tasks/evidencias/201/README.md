@@ -1,5 +1,18 @@
 # Evidências da AET-201 · contas
 
+## As chamadas que faltavam, `0.23.41+199`
+
+26/12/2026 · Mesmo ambiente e mesmo roteiro da rodada abaixo, com 36 casos a mais: buscar conta por recurso, criar já com visibilidade, mapas de visibilidade, renomear, editar, atualizar credencial e ouvir mudanças.
+
+| Lado | Execução | Resultado |
+| --- | --- | --- |
+| Android 15 | `-224034.pOOJghvp` | 105 respostas |
+| Aether | `-224424.P4nvxb2M` | **104 de 105 iguais**, sem falha fatal |
+
+A única diferença continua sendo `look.ask_token`, a tela em que o usuário libera o token. Sete alterações propositais nas partes novas, uma por vez, foram todas pegas.
+
+`only_a_live_session_is_found_and_it_leaves_nothing` falhou uma vez na suíte (`-225249.KRN94zCc`). O defeito era do teste: o processo filho de outro teste segura uma cópia do soquete por um instante. O teste agora espera essa cópia fechar, com prazo.
+
 ## Contra o Android de referência, `0.23.40+198`
 
 26/12/2026 · Mac M3, macOS 27, tela bloqueada, laboratório em Legacy. Referência: AVD `Aether_API35_16K`, Android 15. [Roteiro](../../../tests/differential/accounts.py) · [Resposta esperada](../../../tests/differential/accounts.expected) · [Fixture](../../../tests/fixtures/accounts-probe/build.sh)

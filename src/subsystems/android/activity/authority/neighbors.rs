@@ -424,6 +424,9 @@ impl<A: App> ActivityAuthority<'_, A> {
             return Ok(());
         };
         let asked = known[at].accounts.swap_remove(index);
+        if let Some(facades) = &mut self.facades {
+            facades.refresh_accounts();
+        }
         self.account_response(asked.response, &outcome);
         self.services.release(self.app, asked.response);
         self.leave_neighbor(at);

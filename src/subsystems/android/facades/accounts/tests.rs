@@ -64,9 +64,17 @@ fn invoke(
     };
     let mut request = Reader::new(&w.bytes);
     let mut reply = Writer::default();
-    answer(accounts, &types, &call, package, &mut request, &mut reply)
-        .map(|()| reply.bytes)
-        .map_err(|Refusal::Exception(exception, _)| exception)
+    answer(
+        accounts,
+        &mut Vec::new(),
+        &types,
+        &call,
+        package,
+        &mut request,
+        &mut reply,
+    )
+    .map(|()| reply.bytes)
+    .map_err(|Refusal::Exception(exception, _)| exception)
 }
 
 fn seen(accounts: &mut Accounts, package: &str) -> i32 {
@@ -228,6 +236,20 @@ fn accounts_persist_encrypted_enforce_visibility_and_clean_up_on_owner_uninstall
     .unwrap();
     assert_eq!(reloaded.token(&key, "oauth2").unwrap(), None);
 
+    let kinds = |news: Vec<AccountRecord>| news.len();
+    reloaded.take_news();
+    // What another session does is news here. A silent change is not.
+    set(&mut accounts, SET_USER_DATA, "field", "value");
+    reloaded.read().unwrap();
+    assert_eq!(kinds(reloaded.take_news()), 0);
+    invoke(&mut accounts, OWNER, SET_PASSWORD, |w| {
+        account(w, TYPE);
+        w.string("changed");
+    })
+    .unwrap();
+    reloaded.read().unwrap();
+    assert_eq!(kinds(reloaded.take_news()), 2, "as it was and as it is");
+
     assert_eq!(remove_by_owner(&home.0, OTHER).unwrap(), 0);
     assert_eq!(remove_by_owner(&home.0, OWNER).unwrap(), 1);
     assert_eq!(seen(&mut reloaded, OWNER), 0);
@@ -270,4 +292,49 @@ fn secrets_that_cannot_be_read_are_told_and_never_erased() {
     assert_eq!(written, Err(EX_ILLEGAL_STATE));
     assert!(remove_account(&home.0, TYPE, "somebody else").is_err());
     assert_eq!(fs::read(&path).unwrap(), damaged);
+}
+
+/// The packages come in the map of `addAccountExplicitlyWithVisibility`.
+#[cfg(feature = "keystore")]
+#[test]
+fn an_account_is_added_with_who_sees_it() {
+    let home = Scratch::new();
+    let mut accounts = home.vault();
+    let place = |accounts: &mut Accounts, target: &str, visibility| {
+        invoke(accounts, OWNER, ADD_ACCOUNT_WITH_VISIBILITY, |w| {
+            account(w, TYPE);
+            w.i32(-1).i32(0).i32(1);
+            w.i32(VAL_STRING)
+                .string(target)
+                .i32(VAL_INTEGER)
+                .i32(visibility);
+            w.string(OWNER);
+        })
+    };
+    // Neither a value that does not exist nor a name that breaks the store.
+    assert_eq!(place(&mut accounts, OTHER, 5), Err(EX_ILLEGAL_ARGUMENT));
+    assert_eq!(place(&mut accounts, "a=1,b", 1), Err(EX_ILLEGAL_ARGUMENT));
+    assert_eq!(seen(&mut accounts, OWNER), 0);
+    place(&mut accounts, OTHER, VISIBILITY_VISIBLE).unwrap();
+    assert_eq!(seen(&mut accounts, OTHER), 1);
+    let told = invoke(&mut accounts, OWNER, GET_PACKAGES_AND_VISIBILITY, |w| {
+        account(w, TYPE);
+    })
+    .unwrap();
+    let told = visibilities(&mut Reader::new(&told)).unwrap();
+    assert_eq!(told, [(OTHER.to_owned(), VISIBILITY_VISIBLE)]);
+    for code in [GET_PACKAGES_AND_VISIBILITY, GET_PREVIOUS_NAME] {
+        let blind = invoke(&mut accounts, "com.blind", code, |w| account(w, TYPE));
+        let nothing = Ok((-1i32).to_le_bytes().to_vec());
+        let refused = if code == GET_PREVIOUS_NAME {
+            nothing
+        } else {
+            Err(EX_SECURITY)
+        };
+        assert_eq!(blind, refused);
+    }
+    let foreign = invoke(&mut accounts, OTHER, GET_ACCOUNTS_AND_VISIBILITY, |w| {
+        w.string(OTHER).string(TYPE);
+    });
+    assert_eq!(foreign, Err(EX_SECURITY));
 }

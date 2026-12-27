@@ -38,8 +38,12 @@ const SET_AUTH_TOKEN: u32 = 16;
 const SET_PASSWORD: u32 = 17;
 const CLEAR_PASSWORD: u32 = 18;
 const SET_USER_DATA: u32 = 19;
+const GET_PREVIOUS_NAME: u32 = 31;
+const GET_PACKAGES_AND_VISIBILITY: u32 = 37;
+const ADD_ACCOUNT_WITH_VISIBILITY: u32 = 38;
 const SET_ACCOUNT_VISIBILITY: u32 = 39;
 const GET_ACCOUNT_VISIBILITY: u32 = 40;
+const GET_ACCOUNTS_AND_VISIBILITY: u32 = 41;
 const REGISTER_ACCOUNT_LISTENER: u32 = 42;
 const UNREGISTER_ACCOUNT_LISTENER: u32 = 43;
 
@@ -93,6 +97,10 @@ pub(super) fn known(code: u32) -> bool {
             | SET_PASSWORD
             | CLEAR_PASSWORD
             | SET_USER_DATA
+            | GET_PREVIOUS_NAME
+            | GET_PACKAGES_AND_VISIBILITY
+            | ADD_ACCOUNT_WITH_VISIBILITY
+            | GET_ACCOUNTS_AND_VISIBILITY
             | SET_ACCOUNT_VISIBILITY
             | GET_ACCOUNT_VISIBILITY
             | REGISTER_ACCOUNT_LISTENER
@@ -130,9 +138,10 @@ impl Accounts {
             GET_ACCOUNTS_FOR_PACKAGE | GET_ACCOUNTS_BY_TYPE_FOR_PACKAGE | GET_ACCOUNTS_AS_USER => {
                 !self.read().is_ok_and(BTreeMap::is_empty)
             }
-            INVALIDATE_AUTH_TOKEN | REGISTER_ACCOUNT_LISTENER | UNREGISTER_ACCOUNT_LISTENER => {
-                false
-            }
+            INVALIDATE_AUTH_TOKEN
+            | GET_PREVIOUS_NAME
+            | REGISTER_ACCOUNT_LISTENER
+            | UNREGISTER_ACCOUNT_LISTENER => false,
             _ => true,
         }
     }
@@ -230,6 +239,75 @@ impl<A: App> Facades<'_, A> {
         self.accounts.authenticated(key)
     }
 
+    /// The names of a type that an app gets, with how it sees each. `hidden`
+    /// adds those that the user could still show to it.
+    pub(crate) fn accounts_shown(
+        &mut self,
+        account_type: &str,
+        package: &str,
+        managed: bool,
+        hidden: bool,
+    ) -> io::Result<Vec<(String, i32)>> {
+        let of_type = |rec: &&AccountRecord| rec.account_type == account_type;
+        let seen = (self.accounts.read()?.values().filter(of_type)).map(|rec| {
+            let visibility = match managed {
+                true => VISIBILITY_VISIBLE,
+                false => resolved(Some(rec), package),
+            };
+            (rec.name.clone(), visibility)
+        });
+        Ok(seen
+            .filter(|(_, visibility)| {
+                is_visible(*visibility)
+                    || hidden && *visibility == VISIBILITY_USER_MANAGED_NOT_VISIBLE
+            })
+            .collect())
+    }
+
+    /// Whether it was renamed. Not when the new name is taken.
+    pub(crate) fn rename_account(
+        &mut self,
+        key: &(String, String),
+        name: &str,
+    ) -> io::Result<bool> {
+        if !valid_id(name) {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        self.accounts.change(|records| {
+            let new = (key.0.clone(), name.to_owned());
+            if records.contains_key(&new) {
+                return Ok(false);
+            }
+            let Some(mut record) = records.remove(key) else {
+                return Ok(false);
+            };
+            record.previous_name = Some(std::mem::replace(&mut record.name, name.to_owned()));
+            records.insert(new, record);
+            Ok(true)
+        })
+    }
+
+    /// Whether accounts changed since the last time, and whether a listener
+    /// of this app waits for one of those.
+    pub(crate) fn account_news(&mut self, package: &str) -> Option<bool> {
+        let news = self.accounts.take_news();
+        let types = Types(&self.account_types);
+        let waits = news.iter().any(|record| {
+            (types.managed(&record.account_type) || is_visible(resolved(Some(record), package)))
+                && self.account_listeners.iter().any(|wanted| {
+                    (wanted.as_ref()).is_none_or(|types| types.contains(&record.account_type))
+                })
+        });
+        (!news.is_empty()).then_some(waits)
+    }
+
+    /// Notice what another session changed.
+    pub(crate) fn refresh_accounts(&mut self) {
+        if let Err(error) = self.accounts.read() {
+            eprintln!("accounts: {error}");
+        }
+    }
+
     pub(crate) fn remove_account(&mut self, key: &(String, String)) -> io::Result<bool> {
         self.accounts.remove(key)
     }
@@ -311,13 +389,56 @@ fn write_nullable(reply: &mut Writer, value: Option<&str>) {
     }
 }
 
+// `Parcel.writeValue`.
+const VAL_STRING: i32 = 0;
+const VAL_INTEGER: i32 = 1;
+const VAL_PARCELABLE: i32 = 4;
+
+/// `writeMap` of package names and visibilities.
+fn visibilities(request: &mut Reader<'_>) -> io::Result<Vec<(String, i32)>> {
+    let count = request.i32()?;
+    if count == -1 {
+        return Ok(Vec::new());
+    }
+    if !(0..=MAX_ENTRIES as i32).contains(&count) {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    (0..count)
+        .map(|_| {
+            if request.i32()? != VAL_STRING {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+            let target = request.string()?;
+            if request.i32()? != VAL_INTEGER {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+            Ok((target, request.i32()?))
+        })
+        .collect()
+}
+
+fn check_visibility(target: &str, visibility: i32) -> Result<(), Refusal> {
+    let known = VISIBILITY_UNDEFINED..=VISIBILITY_USER_MANAGED_NOT_VISIBLE;
+    if !valid_id(target) || target.contains(['=', ',']) || !known.contains(&visibility) {
+        return Err(Refusal::Exception(
+            EX_ILLEGAL_ARGUMENT,
+            "invalid visibility".into(),
+        ));
+    }
+    Ok(())
+}
+
 fn now_ms() -> i64 {
     (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH))
         .map_or(0, |time| time.as_millis() as i64)
 }
 
+/// What an app listens to: some types, or `None` for all.
+pub(super) type Listeners = Vec<Option<Vec<String>>>;
+
 pub(super) fn answer(
     accounts: &mut Accounts,
+    listeners: &mut Listeners,
     types: &[Registered],
     call: &Call<'_>,
     package: &str,
@@ -403,7 +524,7 @@ pub(super) fn answer(
             };
             write_accounts(reply, accounts.read()?.values().filter(seen));
         }
-        ADD_ACCOUNT_EXPLICITLY => {
+        ADD_ACCOUNT_EXPLICITLY | ADD_ACCOUNT_WITH_VISIBILITY => {
             let key = read_account(request)?;
             let password = request.nullable_string().map_err(malformed)?;
             if password
@@ -426,6 +547,13 @@ pub(super) fn answer(
                     }
                 }
             }
+            let mut visibility = BTreeMap::new();
+            if call.code == ADD_ACCOUNT_WITH_VISIBILITY {
+                for (target, value) in visibilities(request).map_err(malformed)? {
+                    check_visibility(&target, value)?;
+                    visibility.insert(target, value);
+                }
+            }
             let _op_pkg = request.nullable_string().map_err(malformed)?;
             finish(request)?;
             own(&key.0)?;
@@ -436,6 +564,7 @@ pub(super) fn answer(
                 owner_package: owner.authenticator.package.clone(),
                 password,
                 user_data,
+                visibility,
                 authenticated_ms: now_ms(),
                 ..Default::default()
             };
@@ -486,6 +615,7 @@ pub(super) fn answer(
                 }
                 Ok::<_, Refusal>(())
             })?;
+            accounts.touch(&key);
         }
         GET_USER_DATA => {
             let key = read_account(request)?;
@@ -542,16 +672,7 @@ pub(super) fn answer(
             let visibility = request.i32().map_err(malformed)?;
             finish(request)?;
             own(&key.0)?;
-            if !valid_id(&target)
-                || target.contains(['=', ','])
-                || !(VISIBILITY_UNDEFINED..=VISIBILITY_USER_MANAGED_NOT_VISIBLE)
-                    .contains(&visibility)
-            {
-                return Err(Refusal::Exception(
-                    EX_ILLEGAL_ARGUMENT,
-                    "invalid visibility".into(),
-                ));
-            }
+            check_visibility(&target, visibility)?;
             let set = accounts.change(|records| {
                 let Some(rec) = records.get_mut(&key) else {
                     return Ok::<_, Refusal>(false);
@@ -578,8 +699,80 @@ pub(super) fn answer(
                 name => resolved(record, name),
             });
         }
+        GET_PREVIOUS_NAME => {
+            let key = read_account(request)?;
+            finish(request)?;
+            // Android answers any app. Here only those that see the account.
+            let record = accounts.read()?.get(&key).filter(|record| {
+                types.managed(&key.0) || is_visible(resolved(Some(record), package))
+            });
+            write_nullable(reply, record.and_then(|rec| rec.previous_name.as_deref()));
+        }
+        GET_PACKAGES_AND_VISIBILITY => {
+            let key = read_account(request)?;
+            finish(request)?;
+            own(&key.0)?;
+            let set = (accounts.read()?.get(&key)).map(|rec| &rec.visibility);
+            let set: Vec<_> = set.into_iter().flatten().collect();
+            reply.i32(set.len() as i32);
+            for (target, visibility) in set {
+                reply
+                    .i32(VAL_STRING)
+                    .string(target)
+                    .i32(VAL_INTEGER)
+                    .i32(*visibility);
+            }
+        }
+        GET_ACCOUNTS_AND_VISIBILITY => {
+            let target = request.nullable_string().map_err(malformed)?;
+            let account_type = request.nullable_string().map_err(malformed)?;
+            finish(request)?;
+            let account_type = account_type.ok_or_else(denied)?;
+            own(&account_type)?;
+            let target = target.unwrap_or_default();
+            let of_type = |rec: &&AccountRecord| rec.account_type == account_type;
+            let found: Vec<_> = accounts.read()?.values().filter(of_type).collect();
+            reply.i32(found.len() as i32);
+            for rec in found {
+                let mut account = Writer::default();
+                (account.string("android.accounts.Account"))
+                    .string(&rec.name)
+                    .string(&rec.account_type)
+                    .i32(-1);
+                reply.i32(VAL_PARCELABLE).i32(account.bytes.len() as i32);
+                reply.bytes.extend(account.bytes);
+                reply.i32(VAL_INTEGER).i32(match target == package {
+                    true => VISIBILITY_VISIBLE,
+                    false => resolved(Some(rec), &target),
+                });
+            }
+        }
         REGISTER_ACCOUNT_LISTENER | UNREGISTER_ACCOUNT_LISTENER => {
-            // Accepted without retaining listener across sessions.
+            let types = match request.i32().map_err(malformed)? {
+                -1 => None,
+                count @ 0..=64 => Some(
+                    (0..count)
+                        .map(|_| request.string())
+                        .collect::<io::Result<Vec<_>>>()
+                        .map_err(malformed)?,
+                ),
+                _ => return Err(malformed(io::ErrorKind::InvalidData.into())),
+            };
+            let _op_pkg = request.nullable_string().map_err(malformed)?;
+            finish(request)?;
+            if call.code == REGISTER_ACCOUNT_LISTENER {
+                if listeners.len() >= MAX_ENTRIES {
+                    return Err(Refusal::Exception(
+                        EX_ILLEGAL_STATE,
+                        "too many listeners".into(),
+                    ));
+                }
+                // What is there now is not news.
+                accounts.read()?;
+                listeners.push(types);
+            } else if let Some(at) = listeners.iter().position(|known| *known == types) {
+                listeners.swap_remove(at);
+            }
         }
         _ => {
             return Err(Refusal::Exception(

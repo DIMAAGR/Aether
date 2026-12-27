@@ -12,6 +12,9 @@ const AUTHENTICATOR: u32 = 90;
 const HAS_FEATURES: u32 = 7;
 const REMOVE_ACCOUNT: u32 = 11;
 const GET_AUTH_TOKEN: u32 = 21;
+const GET_ACCOUNT_BY_FEATURES: u32 = 8;
+const GET_ACCOUNTS_BY_FEATURES: u32 = 9;
+const RENAME: u32 = 30;
 const ADD_ACCOUNT: u32 = 22;
 const CONFIRM: u32 = 26;
 
@@ -73,7 +76,13 @@ fn call(
     let (mut w, mut objects) = (Writer::default(), Vec::new());
     w.interface(facades::accounts::DESCRIPTOR);
     w.handle(&mut objects, RESPONSE);
-    if code == ADD_ACCOUNT {
+    if [
+        ADD_ACCOUNT,
+        GET_ACCOUNT_BY_FEATURES,
+        GET_ACCOUNTS_BY_FEATURES,
+    ]
+    .contains(&code)
+    {
         w.string(TYPE);
     } else {
         w.i32(1).string("someone").string(TYPE).i32(-1);
@@ -396,4 +405,88 @@ fn a_session_that_opens_keeps_the_request_and_its_end_is_told() {
     asker.died(ROOT.into());
     assert_eq!(heard(&here), [Err(1)]);
     assert!(here.watched.borrow().is_empty());
+}
+
+/// Without a key store there is no account to look through.
+#[cfg(feature = "keystore")]
+#[test]
+fn a_search_asks_about_one_account_after_the_other_and_a_change_is_told() {
+    let (recorder, home) = (Recorder::default(), scratch());
+    let mut owner = open(&recorder, &home, World::default());
+    let package = owner.start.bind.package_name.clone();
+    owner.start.others = Some(Box::new(world(&package, true, true)));
+    let add = |owner: &mut ActivityAuthority<'_, Recorder>, name: &str| {
+        let mut w = Writer::default();
+        w.interface(facades::accounts::DESCRIPTOR);
+        w.i32(1).string(name).string(TYPE).i32(-1);
+        w.i32(-1).i32(0).string(&package);
+        let reply = owner.answer(&Call {
+            node: facades::ACCOUNT_NODE,
+            code: 10,
+            uid: owner.start.uid,
+            pid: owner.start.pid,
+            security_context: b"u:r:untrusted_app:s0:c9,c256,c512,c768\0",
+            parcel: &w.bytes,
+            objects: &[],
+        });
+        assert_eq!(&reply.bytes[..8], [0, 0, 0, 0, 1, 0, 0, 0]);
+    };
+    let search = |owner: &mut _, code, features: &[&str]| {
+        call(owner, code, |w| {
+            w.i32(features.len() as i32);
+            for feature in features {
+                w.string(feature);
+            }
+            w.string("dev.app");
+        })
+    };
+    for name in ["first", "second"] {
+        add(&mut owner, name);
+    }
+    assert_eq!(search(&mut owner, GET_ACCOUNTS_BY_FEATURES, &["one"]), 0);
+    publish(&mut owner, 0);
+    for has in [false, true] {
+        assert!(heard(&recorder).is_empty(), "it is not over");
+        answer(
+            &mut owner,
+            1,
+            &options(&[("booleanResult", Extra::Boolean(has))]),
+        );
+    }
+    let sent = std::mem::take(&mut *recorder.sent.borrow_mut());
+    let (.., parcel) = (sent.iter())
+        .find(|(handle, ..)| *handle == RESPONSE)
+        .unwrap();
+    let wide = |text: &str| {
+        text.encode_utf16()
+            .flat_map(u16::to_le_bytes)
+            .collect::<Vec<_>>()
+    };
+    let holds = |name| (parcel.bytes.windows(wide(name).len())).any(|part| part == wide(name));
+    assert!(holds("second") && !holds("first"));
+
+    // One of two: the user would choose, in a screen that is not there.
+    assert_eq!(search(&mut owner, GET_ACCOUNT_BY_FEATURES, &[]), 0);
+    assert_eq!(heard(&recorder), [Err(6)]);
+
+    // A name that is taken and an account that is not there.
+    let rename = |owner: &mut _, name: &str| {
+        call(owner, RENAME, |w| {
+            w.string(name);
+        })
+    };
+    assert_eq!(rename(&mut owner, "other"), -4);
+    add(&mut owner, "someone");
+    assert_eq!(rename(&mut owner, "first"), -4);
+    assert!(heard(&recorder).is_empty());
+    assert_eq!(rename(&mut owner, "third"), 0);
+    let given = vec![pair("accountType", TYPE), pair("authAccount", "third")];
+    assert_eq!(heard(&recorder), [Ok(given)]);
+    let facades = owner.facades.as_mut().unwrap();
+    assert_eq!(
+        facades.account_news(&package),
+        Some(false),
+        "nobody listens"
+    );
+    assert_eq!(facades.account_news(&package), None);
 }

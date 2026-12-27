@@ -12,6 +12,8 @@ use crate::android::{
     package::authenticator::{ACTION, Registered},
 };
 
+const EX_NULL_POINTER: i32 = -4;
+
 /// The binder of each session, never recycled.
 pub(super) const FIRST_ACCOUNT_NODE: u64 = 1 << 37;
 const LAST_ACCOUNT_NODE: u64 = 1 << 38;
@@ -19,11 +21,15 @@ const MAX_SESSIONS: usize = 64;
 
 // IAccountManager.
 const HAS_FEATURES: u32 = 7;
+const GET_ACCOUNT_BY_FEATURES: u32 = 8;
+const GET_ACCOUNTS_BY_FEATURES: u32 = 9;
 const REMOVE_ACCOUNT: u32 = 11;
 const GET_AUTH_TOKEN: u32 = 21;
 const ADD_ACCOUNT: u32 = 22;
 const UPDATE_CREDENTIALS: u32 = 24;
+const EDIT_PROPERTIES: u32 = 25;
 const CONFIRM_CREDENTIALS: u32 = 26;
+const RENAME_ACCOUNT: u32 = 30;
 
 const RESPONSE: &str = "android.accounts.IAccountManagerResponse";
 const AUTHENTICATOR: &str = "android.accounts.IAccountAuthenticator";
@@ -55,12 +61,29 @@ pub(crate) fn answers(code: u32) -> bool {
     matches!(
         code,
         HAS_FEATURES
+            | GET_ACCOUNT_BY_FEATURES
+            | GET_ACCOUNTS_BY_FEATURES
+            | EDIT_PROPERTIES
+            | RENAME_ACCOUNT
             | REMOVE_ACCOUNT
             | GET_AUTH_TOKEN
             | ADD_ACCOUNT
             | UPDATE_CREDENTIALS
             | CONFIRM_CREDENTIALS
     )
+}
+
+/// The calls that name a type and no account.
+fn about_type(code: u32) -> bool {
+    matches!(
+        code,
+        GET_ACCOUNT_BY_FEATURES | GET_ACCOUNTS_BY_FEATURES | ADD_ACCOUNT | EDIT_PROPERTIES
+    )
+}
+
+/// The calls that ask the authenticator about one account after the other.
+fn searches(code: u32) -> bool {
+    matches!(code, GET_ACCOUNT_BY_FEATURES | GET_ACCOUNTS_BY_FEATURES)
 }
 
 pub(super) fn owns(node: u64) -> bool {
@@ -73,7 +96,7 @@ pub(super) struct Ask {
     code: u32,
     account_type: String,
     name: Option<String>,
-    /// `authTokenType`.
+    /// `authTokenType`, or the new name.
     kind: Option<String>,
     features: Option<Vec<String>>,
     options: Option<PrivateExtras>,
@@ -121,7 +144,7 @@ impl Ask {
             ..Default::default()
         };
         let bad = |what: &str| Refusal::Exception(EX_ILLEGAL_ARGUMENT, format!("{what} is null"));
-        if code == ADD_ACCOUNT {
+        if about_type(code) {
             ask.account_type = (request.nullable_string().map_err(malformed)?)
                 .ok_or_else(|| bad("accountType"))?;
         } else if let Some((account_type, name)) =
@@ -140,6 +163,12 @@ impl Ask {
                     user = request.i32()?;
                     request.nullable_string()?;
                 }
+                GET_ACCOUNT_BY_FEATURES | GET_ACCOUNTS_BY_FEATURES => {
+                    ask.features = strings(request)?;
+                    request.nullable_string()?;
+                }
+                EDIT_PROPERTIES => ask.launch = flag(request)?,
+                RENAME_ACCOUNT => ask.kind = request.nullable_string()?,
                 REMOVE_ACCOUNT => {
                     ask.launch = flag(request)?;
                     user = request.i32()?;
@@ -200,7 +229,8 @@ impl Ask {
         };
         if !request.is_empty()
             || !answers(ask.code)
-            || ask.name.is_none() != (ask.code == ADD_ACCOUNT)
+            || ask.code == RENAME_ACCOUNT
+            || ask.name.is_none() != about_type(ask.code)
         {
             return Err(io::ErrorKind::InvalidData.into());
         }
@@ -270,6 +300,54 @@ struct Session {
     /// The authenticator already answered with a screen, and the result of
     /// that screen is still to come.
     continued: bool,
+    /// Only for a search.
+    search: Search,
+}
+
+/// `GetAccountsByTypeAndFeatureSession`: the accounts that the app may get,
+/// the ones that have the features, and who tells.
+#[derive(Default)]
+struct Search {
+    left: std::collections::VecDeque<(String, i32)>,
+    found: Vec<(String, i32)>,
+    authenticator: Option<u32>,
+}
+
+/// A Bundle with `KEY_ACCOUNTS`.
+fn account_list(account_type: &str, names: &[(String, i32)]) -> PrivateExtras {
+    const VAL_PARCELABLEARRAY: i32 = 16;
+    let mut list = Writer::default();
+    list.i32(names.len() as i32);
+    for (name, _) in names {
+        list.string("android.accounts.Account");
+        list.string(name).string(account_type).i32(-1);
+    }
+    let mut w = Writer::default();
+    w.i32(1).string("accounts").i32(VAL_PARCELABLEARRAY);
+    w.i32(list.bytes.len() as i32).bytes.extend(list.bytes);
+    PrivateExtras::of(w.bytes)
+}
+
+/// The answer to a search that is over.
+fn search_outcome(ask: &Ask, found: &[(String, i32)]) -> Outcome {
+    /// `VISIBILITY_USER_MANAGED_NOT_VISIBLE`: the user chooses it first.
+    const USER_MAY_SHOW: i32 = facades::accounts::VISIBILITY_USER_MANAGED_NOT_VISIBLE;
+    if ask.code == GET_ACCOUNTS_BY_FEATURES {
+        return Outcome::Result(account_list(&ask.account_type, found));
+    }
+    let entries = match found {
+        [] => Vec::new(),
+        [(name, visibility)] if *visibility != USER_MAY_SHOW => vec![
+            (ACCOUNT_NAME, Extra::Text(name.clone())),
+            (ACCOUNT_TYPE, Extra::Text(ask.account_type.clone())),
+        ],
+        // `ChooseTypeAndAccountActivity`, a screen of the system.
+        _ => return Outcome::Error(UNSUPPORTED_OPERATION, "the user cannot choose yet".into()),
+    };
+    match PrivateExtras::default().with(&[], &entries) {
+        Ok(result) => Outcome::Result(result),
+        Err(_) => Outcome::Error(INVALID_RESPONSE, "account".into()),
+    }
 }
 
 #[derive(Default)]
@@ -360,8 +438,25 @@ impl<A: App> ActivityAuthority<'_, A> {
         let known = self.authenticator(&ask.account_type);
         let managed = known.as_ref().is_some_and(|known| known.managed);
         match ask.code {
-            REMOVE_ACCOUNT if !managed => {
-                return Err(denied("cannot remove accounts of this type"));
+            REMOVE_ACCOUNT | EDIT_PROPERTIES | RENAME_ACCOUNT if !managed => {
+                return Err(denied("this app does not own the type"));
+            }
+            RENAME_ACCOUNT => return self.rename_account(response, &ask),
+            GET_ACCOUNT_BY_FEATURES | GET_ACCOUNTS_BY_FEATURES
+                if known.is_none() || ask.features.as_ref().is_none_or(Vec::is_empty) =>
+            {
+                // Nothing to ask the authenticator.
+                let package = &self.start.bind.package_name;
+                let hidden = ask.code == GET_ACCOUNT_BY_FEATURES;
+                let found = (self.facades.as_mut().filter(|_| known.is_some()))
+                    .map(|f| f.accounts_shown(&ask.account_type, package, managed, hidden))
+                    .transpose()
+                    .map_err(|error| unanswered(error.to_string()))?
+                    .unwrap_or_default();
+                self.services.hold(self.app, response)?;
+                self.account_response(response, &search_outcome(&ask, &found));
+                self.services.release(self.app, response);
+                return Ok(());
             }
             // Any app may ask, even of an account that it does not see. The
             // reference answers too.
@@ -398,7 +493,8 @@ impl<A: App> ActivityAuthority<'_, A> {
             return Ok(());
         }
         if known.authenticator.package == self.start.bind.package_name {
-            self.open_account_session(known, ask, asker, managed);
+            let package = self.start.bind.package_name.clone();
+            self.open_account_session(known, ask, asker, managed, &package);
         } else {
             self.ask_other_authenticator(&known.authenticator.package, ask, response);
         }
@@ -424,12 +520,12 @@ impl<A: App> ActivityAuthority<'_, A> {
             (others.package(uid), others.shares_signature(uid))
         });
         // The other session already refused these. This one does not rely on it.
-        let refused = match (ask.code, caller) {
+        let refused = match (ask.code, &caller) {
             (_, None) => true,
-            (REMOVE_ACCOUNT, _) => !managed,
+            (REMOVE_ACCOUNT | EDIT_PROPERTIES, _) => !managed,
             (GET_AUTH_TOKEN, Some(caller)) => !(ask.options.as_ref())
                 .and_then(|options| options.whole_entries().ok())
-                .is_some_and(|options| text(&options, "androidPackageName") == Some(&caller)),
+                .is_some_and(|options| text(&options, "androidPackageName") == Some(caller)),
             _ => false,
         };
         if refused {
@@ -440,7 +536,67 @@ impl<A: App> ActivityAuthority<'_, A> {
             );
             return;
         }
-        self.open_account_session(known, ask, asker, managed);
+        self.open_account_session(known, ask, asker, managed, &caller.unwrap_or_default());
+    }
+
+    fn rename_account(&mut self, response: u32, ask: &Ask) -> Result<(), Refusal> {
+        let name = (ask.kind.as_deref()).filter(|name| name.encode_utf16().count() <= 200);
+        let (Some(name), Some(key), Some(facades)) = (name, ask.account(), self.facades.as_mut())
+        else {
+            return Err(Refusal::Exception(
+                EX_ILLEGAL_ARGUMENT,
+                "account name".into(),
+            ));
+        };
+        let renamed = facades.rename_account(&key, name);
+        if !renamed.map_err(|error| unanswered(error.to_string()))? {
+            // Android goes on with the account that it did not get.
+            return Err(Refusal::Exception(
+                EX_NULL_POINTER,
+                "account not renamed".into(),
+            ));
+        }
+        let result = PrivateExtras::default().with(
+            &[],
+            &[
+                (ACCOUNT_NAME, Extra::Text(name.into())),
+                (ACCOUNT_TYPE, Extra::Text(key.0)),
+            ],
+        );
+        self.services.hold(self.app, response)?;
+        self.account_response(response, &Outcome::Result(result.map_err(malformed)?));
+        self.services.release(self.app, response);
+        Ok(())
+    }
+
+    /// Tell the app that accounts changed, whoever changed them.
+    fn tell_account_news(&mut self) {
+        const REGISTERED_ONLY: i32 = 0x4000_0000;
+        // Before the boot is over only registered ones, and background too.
+        const LOGIN_FLAGS: i32 = 0x0500_0000;
+        let package = self.start.bind.package_name.clone();
+        let news = (self.facades.as_mut()).and_then(|facades| facades.account_news(&package));
+        let Some(waits) = news else {
+            return;
+        };
+        let told = Intent {
+            action: Some("android.accounts.LOGIN_ACCOUNTS_CHANGED".into()),
+            flags: LOGIN_FLAGS,
+            content_user_hint: -2,
+            ..Default::default()
+        };
+        let seen = waits.then(|| Intent {
+            action: Some("android.accounts.action.VISIBLE_ACCOUNTS_CHANGED".into()),
+            flags: REGISTERED_ONLY,
+            package: Some(package),
+            content_user_hint: -2,
+            ..Default::default()
+        });
+        for intent in seen.iter().chain([&told]) {
+            if let Err(Refusal::Exception(_, reason)) = self.deliver_broadcast(intent, &[], &[]) {
+                eprintln!("accounts: broadcast: {reason}");
+            }
+        }
     }
 
     fn open_account_session(
@@ -449,6 +605,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         mut ask: Ask,
         asker: Asker,
         managed: bool,
+        caller: &str,
     ) {
         let custom = known.authenticator.custom_tokens;
         if ask.code == GET_AUTH_TOKEN && !custom {
@@ -508,6 +665,20 @@ impl<A: App> ActivityAuthority<'_, A> {
             );
             return;
         }
+        let mut search = Search::default();
+        if searches(ask.code) {
+            let hidden = ask.code == GET_ACCOUNT_BY_FEATURES;
+            let shown = (self.facades.as_mut())
+                .map(|f| f.accounts_shown(&ask.account_type, caller, managed, hidden));
+            match shown {
+                Some(Ok(shown)) => search.left = shown.into(),
+                _ => {
+                    let error = Outcome::Error(REMOTE_EXCEPTION, "account storage".into());
+                    self.tell_asker(asker, &error);
+                    return;
+                }
+            }
+        }
         self.accounts.issued += 1;
         let id = self.accounts.issued;
         self.accounts.live.push(Session {
@@ -515,6 +686,7 @@ impl<A: App> ActivityAuthority<'_, A> {
             ask,
             asker,
             continued: false,
+            search,
         });
         let intent = Intent {
             action: Some(ACTION.into()),
@@ -539,7 +711,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         loop {
             let news = std::mem::take(&mut *self.accounts.news.borrow_mut());
             if news.is_empty() {
-                return;
+                break;
             }
             for (id, binder) in news {
                 let Some(binder) = binder else {
@@ -547,6 +719,9 @@ impl<A: App> ActivityAuthority<'_, A> {
                     self.end_account(id, Some(error));
                     continue;
                 };
+                if let Some(session) = self.accounts.live.iter_mut().find(|s| s.id == id) {
+                    session.search.authenticator = Some(binder);
+                }
                 if let Err(error) = self.run_account(id, binder) {
                     eprintln!("accounts: authenticator: {error}");
                     let error = Outcome::Error(REMOTE_EXCEPTION, "remote exception".into());
@@ -554,17 +729,27 @@ impl<A: App> ActivityAuthority<'_, A> {
                 }
             }
         }
+        self.tell_account_news();
     }
 
-    fn run_account(&self, id: u64, authenticator: u32) -> io::Result<()> {
+    fn run_account(&mut self, id: u64, authenticator: u32) -> io::Result<()> {
         let Some(session) = self.accounts.live.iter().find(|session| session.id == id) else {
             return Ok(());
         };
         let ask = &session.ask;
+        let account = match session.search.left.front() {
+            Some((name, _)) => Some(name),
+            None if searches(ask.code) => {
+                let outcome = search_outcome(ask, &session.search.found);
+                self.end_account(id, Some(outcome));
+                return Ok(());
+            }
+            None => ask.name.as_ref(),
+        };
         let (mut w, mut objects) = (Writer::default(), Vec::new());
         w.interface(AUTHENTICATOR);
         push_binder(&mut w, &mut objects, FIRST_ACCOUNT_NODE + id);
-        if let Some(name) = &ask.name {
+        if let Some(name) = account {
             w.i32(1).string(name).string(&ask.account_type).i32(-1);
         } else {
             w.string(&ask.account_type);
@@ -572,10 +757,12 @@ impl<A: App> ActivityAuthority<'_, A> {
         if matches!(ask.code, ADD_ACCOUNT | GET_AUTH_TOKEN | UPDATE_CREDENTIALS) {
             put_text(&mut w, ask.kind.as_deref());
         }
-        if matches!(ask.code, ADD_ACCOUNT | HAS_FEATURES) {
+        if matches!(ask.code, ADD_ACCOUNT | HAS_FEATURES) || searches(ask.code) {
             put_strings(&mut w, ask.features.as_deref());
         }
-        if !matches!(ask.code, HAS_FEATURES | REMOVE_ACCOUNT) {
+        if !matches!(ask.code, HAS_FEATURES | REMOVE_ACCOUNT | EDIT_PROPERTIES)
+            && !searches(ask.code)
+        {
             w.i32(ask.options.is_some().into());
             if let Some(options) = &ask.options {
                 options.write(&mut w);
@@ -587,7 +774,8 @@ impl<A: App> ActivityAuthority<'_, A> {
             CONFIRM_CREDENTIALS => 2,
             GET_AUTH_TOKEN => 3,
             UPDATE_CREDENTIALS => 5,
-            HAS_FEATURES => 7,
+            EDIT_PROPERTIES => 6,
+            HAS_FEATURES | GET_ACCOUNT_BY_FEATURES | GET_ACCOUNTS_BY_FEATURES => 7,
             _ => 8,
         };
         (self.app).send(authenticator, code, Parcel::new(w.bytes, objects))
@@ -637,6 +825,10 @@ impl<A: App> ActivityAuthority<'_, A> {
         let Some(session) = self.accounts.live.iter().find(|session| session.id == id) else {
             return;
         };
+        if searches(session.ask.code) {
+            self.searched(id, &result);
+            return;
+        }
         let (ask, asker) = (session.ask.clone(), session.asker);
         match self.account_outcome(&ask, asker, result) {
             Ok((outcome, true)) => {
@@ -652,6 +844,27 @@ impl<A: App> ActivityAuthority<'_, A> {
                 let error = Outcome::Error(INVALID_RESPONSE, "invalid response".into());
                 self.end_account(id, Some(error));
             }
+        }
+    }
+
+    /// One account of a search was answered. Go on with the next.
+    fn searched(&mut self, id: u64, result: &PrivateExtras) {
+        let has = result.whole_entries().is_ok_and(|entries| {
+            (entries.iter())
+                .any(|(key, value)| key == BOOLEAN_RESULT && *value == Extra::Boolean(true))
+        });
+        let Some(session) = self.accounts.live.iter_mut().find(|s| s.id == id) else {
+            return;
+        };
+        let search = &mut session.search;
+        search.found.extend(search.left.pop_front().filter(|_| has));
+        let Some(authenticator) = search.authenticator else {
+            return;
+        };
+        if let Err(error) = self.run_account(id, authenticator) {
+            eprintln!("accounts: authenticator: {error}");
+            let error = Outcome::Error(REMOTE_EXCEPTION, "remote exception".into());
+            self.end_account(id, Some(error));
         }
     }
 

@@ -3,11 +3,16 @@ package org.example.accounts;
 import android.accounts.Account;
 import android.accounts.AccountManager;
 import android.accounts.AuthenticatorDescription;
+import android.accounts.OnAccountsUpdateListener;
 import android.app.Activity;
 import android.os.Bundle;
 import android.util.Log;
 import android.widget.TextView;
 import java.util.Arrays;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -93,6 +98,10 @@ public final class ProbeActivity extends Activity {
         step("add_again", () -> manager.addAccountExplicitly(kept, "other", null));
         step("add_foreign", () -> manager.addAccountExplicitly(foreign, "x", null));
         step("add_null", () -> manager.addAccountExplicitly(null, "x", null));
+        step("single_token", () -> text(manager.getAuthTokenByFeatures(TYPE, "single", new String[] {"one"},
+                null, null, null, null, null).getResult(WAIT, TimeUnit.SECONDS)));
+        step("single_token_not", () -> text(manager.getAuthTokenByFeatures(TYPE, "single", new String[] {"two"},
+                null, null, null, null, null).getResult(WAIT, TimeUnit.SECONDS)));
         step("add_shown", () -> manager.addAccountExplicitly(shown, null, null));
         step("list", () -> names(manager.getAccountsByType(TYPE)));
         step("list_all", () -> names(manager.getAccounts()));
@@ -134,7 +143,76 @@ public final class ProbeActivity extends Activity {
                 .getResult(WAIT, TimeUnit.SECONDS)));
         step("ask_add_foreign", () -> text(manager.addAccount(FOREIGN, null, null, null, null, null, null)
                 .getResult(WAIT, TimeUnit.SECONDS)));
+        more(kept, gone, foreign);
         step("list_end", () -> names(manager.getAccountsByType(TYPE)));
+    }
+
+    /** What it adds here it also removes, so the other phases see the same. */
+    private void more(Account kept, Account gone, Account foreign) {
+        Account placed = new Account("placed", TYPE);
+        Account moved = new Account("moved", TYPE);
+        Bundle data = new Bundle();
+        data.putString("field", "value");
+        step("place", () -> manager.addAccountExplicitly(placed, "own", data,
+                Map.of(VIEWER, AccountManager.VISIBILITY_USER_MANAGED_VISIBLE)));
+        step("place_foreign", () -> manager.addAccountExplicitly(foreign, null, null, Map.of()));
+        step("place_packages", () -> new TreeMap<>(manager.getPackagesAndVisibilityForAccount(placed)));
+        step("place_packages_absent", () -> manager.getPackagesAndVisibilityForAccount(gone));
+        step("place_packages_foreign", () -> manager.getPackagesAndVisibilityForAccount(foreign));
+        step("package_accounts", () -> values(manager.getAccountsAndVisibilityForPackage(VIEWER, TYPE)));
+        step("package_accounts_foreign", () -> values(manager.getAccountsAndVisibilityForPackage(VIEWER, FOREIGN)));
+        step("features", () -> names(manager.getAccountsByTypeAndFeatures(TYPE, new String[] {"one"}, null, null)
+                .getResult(WAIT, TimeUnit.SECONDS)));
+        step("features_not", () -> names(manager.getAccountsByTypeAndFeatures(TYPE, new String[] {"two"}, null, null)
+                .getResult(WAIT, TimeUnit.SECONDS)));
+        step("features_null", () -> names(manager.getAccountsByTypeAndFeatures(TYPE, null, null, null)
+                .getResult(WAIT, TimeUnit.SECONDS)));
+        step("features_foreign", () -> names(manager.getAccountsByTypeAndFeatures(FOREIGN, null, null, null)
+                .getResult(WAIT, TimeUnit.SECONDS)));
+        step("rename", () -> manager.renameAccount(placed, "moved", null, null)
+                .getResult(WAIT, TimeUnit.SECONDS).name);
+        step("rename_password", () -> manager.getPassword(moved));
+        step("rename_data", () -> manager.getUserData(moved, "field"));
+        step("rename_visibility", () -> manager.getAccountVisibility(moved, VIEWER));
+        step("rename_before", () -> manager.getPreviousName(moved));
+        step("rename_old", () -> manager.getPassword(placed));
+        step("rename_absent", () -> manager.renameAccount(gone, "other", null, null)
+                .getResult(WAIT, TimeUnit.SECONDS).name);
+        step("rename_taken", () -> manager.renameAccount(moved, "kept", null, null)
+                .getResult(WAIT, TimeUnit.SECONDS).name);
+        step("rename_foreign", () -> manager.renameAccount(foreign, "other", null, null)
+                .getResult(WAIT, TimeUnit.SECONDS).name);
+        step("edit", () -> text(manager.editProperties(TYPE, null, null, null).getResult(WAIT, TimeUnit.SECONDS)));
+        step("edit_foreign", () -> text(manager.editProperties(FOREIGN, null, null, null)
+                .getResult(WAIT, TimeUnit.SECONDS)));
+        step("update", () -> text(manager.updateCredentials(kept, "ask", null, null, null, null)
+                .getResult(WAIT, TimeUnit.SECONDS)));
+        BlockingQueue<String> heard = new LinkedBlockingQueue<>();
+        OnAccountsUpdateListener listener = accounts -> heard.add(names(accounts));
+        step("listen", () -> {
+            manager.addOnAccountsUpdatedListener(listener, null, true, new String[] {TYPE});
+            return heard.poll(WAIT, TimeUnit.SECONDS);
+        });
+        step("listen_removed", () -> {
+            manager.removeAccountExplicitly(moved);
+            return heard.poll(WAIT, TimeUnit.SECONDS);
+        });
+        step("listen_same", () -> {
+            manager.setPassword(kept, "changed");
+            return heard.poll(2, TimeUnit.SECONDS);
+        });
+        step("listen_stopped", () -> {
+            manager.removeOnAccountsUpdatedListener(listener);
+            manager.addAccountExplicitly(placed, null, null);
+            manager.removeAccountExplicitly(placed);
+            return heard.poll(2, TimeUnit.SECONDS);
+        });
+    }
+
+    private static String values(Map<Account, Integer> accounts) {
+        TreeMap<String, Integer> sorted = new TreeMap<>();
+        accounts.forEach((account, visibility) -> sorted.put(account.name, visibility));
+        return sorted.toString();
     }
 
     private void look() {
@@ -157,11 +235,22 @@ public final class ProbeActivity extends Activity {
         step("remove", () -> manager.removeAccountExplicitly(shown));
         step("visibility_set", () ->
                 manager.setAccountVisibility(kept, VIEWER, AccountManager.VISIBILITY_VISIBLE));
+        step("rename", () -> manager.renameAccount(shown, "stolen", null, null)
+                .getResult(WAIT, TimeUnit.SECONDS).name);
+        step("packages", () -> manager.getPackagesAndVisibilityForAccount(shown));
+        step("package_accounts", () -> values(manager.getAccountsAndVisibilityForPackage(VIEWER, TYPE)));
+        step("edit", () -> text(manager.editProperties(TYPE, null, null, null).getResult(WAIT, TimeUnit.SECONDS)));
         // From here on the authenticator of the other app answers.
         step("ask_features", () -> manager.hasFeatures(shown, new String[] {"one"}, null, null)
                 .getResult(WAIT, TimeUnit.SECONDS));
         step("ask_features_hidden", () -> manager.hasFeatures(kept, new String[] {"one"}, null, null)
                 .getResult(WAIT, TimeUnit.SECONDS));
+        step("features", () -> names(manager.getAccountsByTypeAndFeatures(TYPE, new String[] {"one"}, null, null)
+                .getResult(WAIT, TimeUnit.SECONDS)));
+        step("features_not", () -> names(manager.getAccountsByTypeAndFeatures(TYPE, new String[] {"two"}, null, null)
+                .getResult(WAIT, TimeUnit.SECONDS)));
+        step("features_null", () -> names(manager.getAccountsByTypeAndFeatures(TYPE, null, null, null)
+                .getResult(WAIT, TimeUnit.SECONDS)));
         step("ask_confirm", () -> text(manager.confirmCredentials(shown, null, null, null, null)
                 .getResult(WAIT, TimeUnit.SECONDS)));
         step("ask_add", () -> text(manager.addAccount(TYPE, null, null, null, null, null, null)

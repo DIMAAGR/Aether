@@ -1,6 +1,6 @@
 # Continuidade do Aether · M07 a M16
 
-26/12/2026 · M07.5 / [AET-201](../../tasks/201-contas-locais.md) · **`0.23.40+198`. Contas iguais ao Android em 68 de 69 respostas.** [Evidências](../../tasks/evidencias/201/README.md).
+26/12/2026 · M07.5 / [AET-201](../../tasks/201-contas-locais.md) · **`0.23.41+199`. Contas iguais ao Android em 104 de 105 respostas.** [Evidências](../../tasks/evidencias/201/README.md).
 
 - **Repetir a prova.** `sh tests/fixtures/accounts-probe/build.sh PASTA`, depois `python3 tests/differential/accounts.py PASTA --aether BINÁRIO --home LABORATÓRIO --out SAÍDA` e `--compare tests/differential/accounts.expected SAÍDA/aether.txt`.
 - **Próximo.** Abrir a tela do autenticador de outro app, necessária para o login do microG.

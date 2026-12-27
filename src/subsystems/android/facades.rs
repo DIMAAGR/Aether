@@ -364,6 +364,7 @@ pub(crate) struct Facades<'a, A: App> {
     authorities: std::collections::BTreeSet<String>,
     clipboard: clipboard::Clipboard,
     accounts: accounts::Accounts,
+    account_listeners: accounts::Listeners,
     account_types: std::sync::Arc<[crate::android::package::authenticator::Registered]>,
     media: media_session::Sessions,
     audio: audio::Audio,
@@ -490,6 +491,7 @@ impl<'a, A: App> Facades<'a, A> {
             networks: Default::default(),
             discovery: Default::default(),
             accounts: Default::default(),
+            account_listeners: Default::default(),
             account_types: Default::default(),
         }
     }
@@ -795,6 +797,7 @@ impl<'a, A: App> Facades<'a, A> {
                 let types = self.account_types.clone();
                 accounts::answer(
                     &mut self.accounts,
+                    &mut self.account_listeners,
                     &types,
                     call,
                     package,

@@ -1,6 +1,6 @@
 # AET-201 — Contas do Android com autenticador instalado
 
-**Marco:** M07.5 · **Estado:** Em andamento · **Versão:** 0.23.40+198 · **Depende de:** AET-200, AET-182
+**Marco:** M07.5 · **Estado:** Em andamento · **Versão:** 0.23.41+199 · **Depende de:** AET-200, AET-182
 
 **Origem.** [Levantamento do ecossistema Google](../docs/research/ecossistema-google.md).
 
@@ -18,7 +18,7 @@ Com autenticador próprio de teste e dados sintéticos, sem conta pessoal:
 - [x] Remover o autenticador remove as contas dele (`container::uninstall` → `accounts::remove_by_owner`).
 - [x] Settings e CLI listam e removem contas pelo mesmo Core (`aether accounts list [--json] | remove <tipo> <nome>` na `0.22.0+139`; aba `Accounts` do `Aether Settings` com folha de confirmação destrutiva na `0.22.1+140`).
 - [x] Sem autenticador instalado, a resposta e o custo atuais não mudam (verificado em teste unitário: zero escrita/criptografia quando vazio).
-- [x] Casos na suíte diferencial: [68 de 69 iguais ao Android 15](evidencias/201/README.md).
+- [x] Casos na suíte diferencial: [104 de 105 iguais ao Android 15](evidencias/201/README.md).
 - [ ] M00 no encerramento do lote.
 
 ## Prova contra o Android de referência — planejamento em 26/12/2026
@@ -47,5 +47,7 @@ A referência reprovou itens já marcados acima: 39 de 62 respostas iguais. O gr
 
 1. Tela de outro app aberta a partir do resultado do autenticador. É o que o login do microG precisa. Hoje o app que pediu recebe `UNSUPPORTED_OPERATION`.
 2. Consentimento do usuário para o token de um autenticador sem `customTokens`.
-3. `getAccountsByFeatures`, `getAccountByTypeAndFeatures`, `renameAccount`, `editProperties`, `getAuthTokenLabel` e avisos de mudança de contas.
+3. Tela de escolha, quando um app pede uma conta e há mais de uma.
 4. Repetir com a tela desbloqueada.
+
+**`0.23.41+199`.** Entraram a busca por recurso, criar já com visibilidade, os mapas de visibilidade, `renameAccount`, `editProperties` e o aviso de mudança. O app ouve o que outra sessão mudou quando volta a falar com o serviço de contas, e não na hora. `getPreviousName` responde só a quem vê a conta. O Android responde a qualquer app.
