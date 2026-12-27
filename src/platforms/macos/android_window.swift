@@ -847,6 +847,49 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         print("settings left")
     }
 
+    // The web pages of the app live in a library that opens with the first one.
+    private var pages: UnsafeMutableRawPointer?
+    private var pagesSource: DispatchSourceRead?
+
+    private func observePages() {
+        let environment = ProcessInfo.processInfo.environment
+        guard let argument = environment["AETHER_WINDOW_PAGES_FD"], let fd = Int32(argument), fd > 2,
+              let path = environment["AETHER_WINDOW_PAGES_LIBRARY"] else { return }
+        guard fcntl(fd, F_SETFD, FD_CLOEXEC) == 0 else { Darwin.close(fd); return }
+        let input = DispatchSource.makeReadSource(fileDescriptor: fd, queue: .main)
+        input.setEventHandler { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, let view = self.window?.contentView, !self.ending else { return }
+                self.pagesSource?.cancel()
+                self.pagesSource = nil
+                var first: UInt8 = 0
+                guard recv(fd, &first, 1, MSG_PEEK | MSG_DONTWAIT) == 1 else { Darwin.close(fd); return }
+                guard let library = dlopen(path, RTLD_NOW | RTLD_LOCAL),
+                      let start = dlsym(library, "aether_web_start") else {
+                    print("web: library unavailable")
+                    Darwin.close(fd)
+                    return
+                }
+                self.pages = library
+                typealias Start = @convention(c) (Int32, UnsafeMutableRawPointer) -> Void
+                unsafeBitCast(start, to: Start.self)(fd, Unmanaged.passUnretained(view).toOpaque())
+                self.placePages()
+            }
+        }
+        pagesSource = input
+        input.resume()
+    }
+
+    /// The pages follow the picture of the app.
+    private func placePages() {
+        guard let pages, let layer, let view = window?.contentView, width > 0,
+              let place = dlsym(pages, "aether_web_layout") else { return }
+        let area = desktop ? layer.frame
+            : PresentationArea(bounds: view.bounds, size: CGSize(width: width, height: height))?.rect ?? .zero
+        typealias Place = @convention(c) (Double, Double, Double, Double, Double) -> Void
+        unsafeBitCast(place, to: Place.self)(area.minX, area.minY, area.width, area.height, Double(width))
+    }
+
     private func observeActions() {
         guard let argument = ProcessInfo.processInfo.environment["AETHER_WINDOW_ACTIONS_FD"],
               let fd = Int32(argument), fd > 2 else { return }
@@ -1607,6 +1650,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         backing.addSublayer(output)
         window = w
         layer = output
+        observePages()
         w.center()
         // Out of the way of the person who works on this Mac.
         if aside, let room = (w.screen ?? NSScreen.main)?.visibleFrame { w.setFrameOrigin(room.origin) }
@@ -1671,6 +1715,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         } else {
             PresentationArea.layout(layer, in: bounds, waiting: waiting)
         }
+        placePages()
     }
 
     func windowDidResize(_ notification: Notification) {
@@ -2449,6 +2494,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         }
         view.displayedScale = frameScale
         view.presentedSize = CGSize(width: width, height: height)
+        placePages()
         #if AETHER_DRAWABLE_EVIDENCE
         if CommandLine.arguments[3] == "Layout" {
             layoutProbe.advance(window, size: SIMD2(width, height), full: full)
@@ -2472,7 +2518,9 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
     #endif
 
     func windowDidBecomeKey(_ notification: Notification) {
-        if let view = window?.contentView { window?.makeFirstResponder(view) }
+        // A field of a web page keeps the keyboard that it had.
+        if let view = window?.contentView,
+           (window?.firstResponder as? NSView)?.isDescendant(of: view) != true { window?.makeFirstResponder(view) }
         print("window focus acquired")
         #if !(AETHER_APP_SCRIPT || AETHER_COUNTER_CLICKS || AETHER_DRAWABLE_EVIDENCE)
         settingsLeft()
@@ -2579,6 +2627,10 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         coolDown()
         source?.cancel()
         actionSource?.cancel()
+        pagesSource?.cancel()
+        if let pages, let stop = dlsym(pages, "aether_web_stop") {
+            unsafeBitCast(stop, to: (@convention(c) () -> Void).self)()
+        }
         if let view = window?.contentView as? AndroidContent {
             view.deliver = nil
             view.presentedSize = nil

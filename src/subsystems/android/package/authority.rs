@@ -35,7 +35,7 @@ pub(crate) use others::{Other, PLATFORM, Subject};
 
 pub(crate) const DESCRIPTOR: &str = "android.content.pm.IPackageManager";
 const IS_PACKAGE_AVAILABLE: u32 = 2;
-const GET_PACKAGE_INFO: u32 = 3;
+pub(crate) const GET_PACKAGE_INFO: u32 = 3;
 const GET_PACKAGE_UID: u32 = 5;
 const GET_TARGET_SDK_VERSION: u32 = 10;
 const GET_RECEIVER_INFO: u32 = 13;
@@ -74,7 +74,7 @@ const GET_PACKAGES_FOR_UID: u32 = 20;
 const SET_COMPONENT_ENABLED_SETTING: u32 = 86;
 const GET_COMPONENT_ENABLED_SETTING: u32 = 88;
 const GET_SYSTEM_AVAILABLE_FEATURES: u32 = 103;
-const HAS_SYSTEM_FEATURE: u32 = 104;
+pub(crate) const HAS_SYSTEM_FEATURE: u32 = 104;
 const NOTIFY_DEX_LOAD: u32 = 110;
 const GET_PERMISSION_CONTROLLER_PACKAGE_NAME: u32 = 144;
 const GET_SDK_SANDBOX_PACKAGE_NAME: u32 = 145;

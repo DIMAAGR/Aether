@@ -22,10 +22,26 @@ fn title(app: AdmittedApp) -> String {
     }
 }
 
-/// The window process. The caller hands over the two descriptors it names.
+/// The way to the web pages of an app, only when the device has a WebView.
+fn pages(rust: bool) -> io::Result<Option<(crate::android::web::Pages, UnixStream)>> {
+    // The window in Rust does not show them yet (AET-211).
+    if rust || !super::visual::web_installed() {
+        return Ok(None);
+    }
+    let (own, window) = UnixStream::pair()?;
+    Ok(Some((crate::android::web::Pages::new(own), window)))
+}
+
+fn in_rust() -> io::Result<bool> {
+    Ok(crate::core::app::graphics::presenter_backend()?
+        == crate::core::contracts::graphics::PresenterBackend::RustAppKit)
+}
+
+/// The window process. The caller hands over the descriptors it names.
 fn command(
     frames: BorrowedFd<'_>,
     actions: BorrowedFd<'_>,
+    pages: Option<BorrowedFd<'_>>,
     pid: u32,
     app: AdmittedApp,
     hold: Window<'_>,
@@ -47,8 +63,7 @@ fn command(
         .filter(|_| counter.is_none() && hold.record().is_none())
         .and_then(|logs| std::env::var_os("AETHER_APP_SCRIPT").map(|path| (path, logs)))
         .filter(|(path, logs)| Path::new(path).is_absolute() && logs.is_absolute());
-    let rust = crate::core::app::graphics::presenter_backend()?
-        == crate::core::contracts::graphics::PresenterBackend::RustAppKit;
+    let rust = in_rust()?;
     #[cfg(feature = "counter-audit")]
     if rust && (counter.is_some() || script.is_some()) {
         return Err(io::Error::new(
@@ -93,6 +108,14 @@ fn command(
         }
     }
     cmd.env("AETHER_WINDOW_ACTIONS_FD", actions.as_raw_fd().to_string());
+    if let Some(pages) = pages {
+        let (library, expected) = web_asset();
+        if fs::read(library)? != expected {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        cmd.env("AETHER_WINDOW_PAGES_FD", pages.as_raw_fd().to_string())
+            .env("AETHER_WINDOW_PAGES_LIBRARY", library);
+    }
     if let Some([width, height, scale]) = desktop {
         cmd.env("AETHER_DESKTOP_WINDOW", format!("{width}x{height}x{scale}"));
     }
@@ -506,6 +529,7 @@ struct WindowSide<'a> {
     frames: UnixStream,
     events: UnixStream,
     actions: UnixDatagram,
+    pages: Option<UnixStream>,
     /// The end that the window reads.
     orders: File,
     app: AdmittedApp,
@@ -531,6 +555,7 @@ impl WindowSide<'_> {
         let mut cmd = command(
             self.frames.as_fd(),
             self.actions.as_fd(),
+            self.pages.as_ref().map(|pages| pages.as_fd()),
             pid,
             self.app,
             self.hold,
@@ -544,11 +569,13 @@ impl WindowSide<'_> {
                 cmd.env("AETHER_IOSURFACE", "1");
                 let output = log(self.logs, "preview.stdout")?;
                 let errors = log(self.logs, "preview.stderr")?;
+                let mut fds = vec![self.frames.as_raw_fd(), self.actions.as_raw_fd()];
+                fds.extend(self.pages.as_ref().map(|pages| pages.as_raw_fd()));
                 ViewProc::Posix(
                     crate::platforms::iosurface_hub::spawn_sealed_with_port(
                         &cmd,
                         [&self.orders, &output, &errors].map(|file| file.as_raw_fd()),
-                        &[self.frames.as_raw_fd(), self.actions.as_raw_fd()],
+                        &fds,
                         port,
                     )?,
                 )
@@ -557,6 +584,9 @@ impl WindowSide<'_> {
                 cmd.stdin(self.orders);
                 process::inherit_private_fd(&mut cmd, self.frames.into());
                 process::inherit_private_fd(&mut cmd, self.actions.into());
+                if let Some(pages) = self.pages {
+                    process::inherit_private_fd(&mut cmd, pages.into());
+                }
                 ViewProc::Std(app_worker::start_service(cmd, self.logs, "preview")?)
             }
         };
@@ -618,6 +648,8 @@ pub(in super::super::super) fn show(
     let launcher = std::env::var("AETHER_LAUNCHER_PACKAGE").as_deref() == Ok(app.package());
     let notices = launcher.then(|| actions.launched()).transpose()?;
     launch.actions = Some(actions);
+    let (pages, window_pages) = pages(in_rust()?)?.unzip();
+    launch.pages = pages;
     // Only the launcher of this app hands over its private pipe.
     let pipe = (launcher && std::env::var("AETHER_LAUNCHER_CONTROL").as_deref() == Ok("1"))
         .then(|| io::stdin().as_fd().try_clone_to_owned().map(File::from))
@@ -630,6 +662,7 @@ pub(in super::super::super) fn show(
         frames,
         events,
         actions: window_actions,
+        pages: window_pages,
         orders: window_orders,
         app,
         hold,
@@ -696,10 +729,13 @@ pub(in super::super::super) fn attend(
         opened: opened.clone(),
     });
     launch.later_actions = Some(actions);
+    let (pages, window_pages) = pages(in_rust()?)?.unzip();
+    launch.pages = pages;
     let side = WindowSide {
         frames,
         events,
         actions: window_actions,
+        pages: window_pages,
         orders: window_orders,
         app: launch.app(),
         // The user closes it. There is no time limit.

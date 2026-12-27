@@ -72,6 +72,18 @@ fn main() {
         assert!(window.success(), "AppKit build failed");
     };
     compile("aether-window", &["-D", "AETHER_HOSTED_PRESENTATION"]);
+    // The window opens it with the first web page of an app. Apart from it,
+    // an app without pages never loads WebKit.
+    let pages = format!("{mac}/web_pages.swift");
+    println!("cargo:rerun-if-changed={pages}");
+    let library = Command::new("xcrun")
+        .args(["--sdk", "macosx", "swiftc", "-target", TARGET, "-Osize"])
+        .args(["-warnings-as-errors", "-parse-as-library", "-emit-library"])
+        .args(["-module-name", "AetherWeb", &pages, "-o"])
+        .arg(out.join("aether-web.dylib"))
+        .status()
+        .unwrap();
+    assert!(library.success(), "WebKit pages build failed");
     if env::var_os("CARGO_FEATURE_COUNTER_AUDIT").is_some() {
         let fixture = "tests/fixtures/graphics-buffer/counter_clicks.swift";
         println!("cargo:rerun-if-changed={fixture}");

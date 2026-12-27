@@ -5,6 +5,7 @@ use std::{cell::RefCell, sync::Mutex};
 
 mod accounts;
 mod screens;
+mod web;
 
 const CLASS: &str = "dev.app.Clock";
 const THREAD: u32 = 9;
@@ -58,6 +59,8 @@ struct World {
     /// Every other app lacks the permission that is asked of it.
     refuses: bool,
     authenticators: Vec<Registered>,
+    /// The device has a WebView.
+    web: bool,
 }
 
 impl Others for World {
@@ -105,6 +108,12 @@ impl Others for World {
             installed,
             requested: Vec::new(),
         }))
+    }
+    fn web_provider(&mut self) -> io::Result<Option<Other>> {
+        if self.web {
+            return self.installed("dev.other");
+        }
+        Ok(None)
     }
     fn package(&self, uid: u32) -> Option<String> {
         (uid == OTHER_UID).then(|| "dev.other".into())

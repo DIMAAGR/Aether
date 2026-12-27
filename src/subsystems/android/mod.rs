@@ -36,4 +36,5 @@ mod uuid;
 #[doc(hidden)]
 pub mod visual_fixture;
 pub mod vold;
+pub(crate) mod web;
 pub(crate) mod zygote;

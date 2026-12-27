@@ -137,6 +137,9 @@ pub(crate) const PERMISSION_CHECKER_NODE: u64 = ACCESSIBILITY_NODE + 28;
 pub(crate) const PERMISSION_CHECKER: &str = "android.permission.IPermissionChecker";
 const DISCOVERY_NODE: u64 = ACCESSIBILITY_NODE + 30;
 pub(crate) const ACCOUNT_NODE: u64 = ACCESSIBILITY_NODE + 31;
+/// Both answered by the activity authority, which has the way to the window.
+pub(crate) const WEB_UPDATE_NODE: u64 = ACCESSIBILITY_NODE + 32;
+pub(crate) const WEB_PAGES_NODE: u64 = ACCESSIBILITY_NODE + 33;
 /// One node for each client of the discovery.
 const FIRST_CONNECTOR_NODE: u64 = ACCESSIBILITY_NODE + 256;
 /// One node for each service of `absent`.
@@ -229,6 +232,8 @@ impl Profile {
             ("permission_checker", PERMISSION_CHECKER_NODE),
             ("servicediscovery", DISCOVERY_NODE),
             ("account", ACCOUNT_NODE),
+            ("webviewupdate", WEB_UPDATE_NODE),
+            ("aether_webview", WEB_PAGES_NODE),
         ]
         .into_iter()
         .chain(absent::offers())
@@ -264,6 +269,8 @@ impl Profile {
             | MEDIA_SESSION_NODE
             | DISCOVERY_NODE
             | ACCOUNT_NODE
+            | WEB_UPDATE_NODE
+            | WEB_PAGES_NODE
             | PERMISSION_CHECKER_NODE
             | PERMISSION_MANAGER_NODE => true,
             VOICE_INTERACTION_NODE => !self.voice_selected,
@@ -444,6 +451,8 @@ fn descriptor(node: u64) -> Option<&'static str> {
         MEDIA_SESSION_NODE => Some(media_session::DESCRIPTOR),
         DISCOVERY_NODE => Some(discovery::DESCRIPTOR),
         ACCOUNT_NODE => Some(accounts::DESCRIPTOR),
+        WEB_UPDATE_NODE => Some(super::activity::authority::WEB_UPDATE_DESCRIPTOR),
+        WEB_PAGES_NODE => Some(super::web::DESCRIPTOR),
         _ if discovery::owns(node) => Some(discovery::CONNECTOR),
         _ if media_session::owns(node) => media_session::descriptor(node),
         _ if node >= FIRST_ABSENT_NODE => absent::descriptor(node),
@@ -1172,6 +1181,7 @@ impl<'a, A: App> Facades<'a, A> {
             MEDIA_SESSION_NODE => media_session::known(code),
             DISCOVERY_NODE => discovery::known(node, code),
             ACCOUNT_NODE => accounts::known(code),
+            WEB_UPDATE_NODE | WEB_PAGES_NODE => super::activity::authority::web_call(node, code),
             _ if discovery::owns(node) => discovery::known(node, code),
             _ if media_session::owns(node) => self.media.serves(node, code),
             _ if node >= FIRST_ABSENT_NODE => absent::known(node, code),

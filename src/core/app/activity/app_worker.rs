@@ -663,6 +663,7 @@ pub(super) struct DirectLaunch<'a> {
     pub(super) background: bool,
     /// What it tells the window that it may open later.
     pub(crate) later_actions: Option<crate::platforms::window_actions::WindowActions>,
+    pub(crate) pages: Option<crate::android::web::Pages>,
     initial: InitialActivity,
     code: visual_request::InstalledCode,
     data: [u64; 2],
@@ -694,6 +695,7 @@ impl<'a> DirectLaunch<'a> {
             others: None,
             background: false,
             later_actions: None,
+            pages: None,
             initial,
             code,
             data,
@@ -943,6 +945,7 @@ impl ReservedLaunch<'_> {
         start.open_storage = launch.open_storage;
         start.background = launch.background;
         start.later_actions = launch.later_actions;
+        start.pages = launch.pages;
         start.others = launch.others.map(|others| Box::new(others) as _);
         start.shared_storage = (launch.storage.as_ref())
             .map(|storage| File::open(&storage.root))

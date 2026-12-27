@@ -105,6 +105,11 @@ pub(crate) trait Others: Send {
     ) -> io::Result<Option<OtherProvider>>;
     /// What this app may read of another one that it sees.
     fn installed(&mut self, package: &str) -> io::Result<Option<Other>>;
+    /// The WebView of the device, which this app sees from now on. Only a
+    /// package with the code that this version of Aether knows.
+    fn web_provider(&mut self) -> io::Result<Option<Other>> {
+        Ok(None)
+    }
     /// All other installed package names visible to this app under Android
     /// package visibility rules.
     fn visible_packages(&mut self) -> io::Result<Vec<String>> {

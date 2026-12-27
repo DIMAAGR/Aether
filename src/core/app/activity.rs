@@ -454,6 +454,22 @@ fn script_asset() -> (&'static Path, &'static [u8]) {
     )
 }
 
+/// What draws web pages in that window, opened with the first page.
+fn web_asset() -> (&'static Path, &'static [u8]) {
+    (
+        {
+            #[cfg(feature = "bundled-runtime")]
+            {
+                static LIBRARY: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+                LIBRARY.get_or_init(|| runtime_root().join("host/aether-web.dylib"))
+            }
+            #[cfg(not(feature = "bundled-runtime"))]
+            Path::new(concat!(env!("OUT_DIR"), "/aether-web.dylib"))
+        },
+        include_bytes!(concat!(env!("OUT_DIR"), "/aether-web.dylib")).as_slice(),
+    )
+}
+
 fn window_asset() -> (&'static Path, &'static [u8]) {
     (
         {

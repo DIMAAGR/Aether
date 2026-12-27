@@ -131,6 +131,8 @@ def restore(archive, dest, window):
     view = dest / "host/aether-window"
     view.write_bytes(window.read_bytes())
     view.chmod(0o755)
+    # Next to the window in the same build, and opened by it.
+    (dest / "host/aether-web.dylib").write_bytes((window.parent / "aether-web.dylib").read_bytes())
 
 
 if __name__ == "__main__":

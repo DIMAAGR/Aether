@@ -248,6 +248,7 @@ fn start_without_font_map(conversation: &[Captured]) -> Start {
         others: None,
         background: false,
         later_actions: None,
+        pages: None,
         compositor_registered: None,
         settings: Some((info, crate::android::settings::captured_provider())),
         uid: UID,

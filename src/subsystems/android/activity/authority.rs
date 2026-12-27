@@ -90,6 +90,7 @@ mod language;
 mod media;
 mod neighbors;
 mod package_installer;
+mod pages;
 mod processes;
 mod provider;
 mod senders;
@@ -106,6 +107,7 @@ pub(crate) use grants::known as permission_call;
 pub(crate) use grants::{ChoiceStore, OpenStorage, UserChoices};
 pub(crate) use neighbors::{ARRIVED, FAILED, LINK, OtherProvider, Others, SilentUpdateOutcome};
 pub(crate) use package_installer::is_session_write;
+pub(crate) use pages::{UPDATE_DESCRIPTOR as WEB_UPDATE_DESCRIPTOR, known as web_call};
 pub(crate) use senders::FIRST_SENDER_NODE;
 pub(crate) use accounts::answers as asks_authenticator;
 pub(crate) use services::SET_SERVICE_FOREGROUND;
@@ -403,6 +405,8 @@ pub(crate) struct Start {
     pub(crate) background: bool,
     /// What such a session says to its window, once an Activity opens.
     pub(crate) later_actions: Option<crate::platforms::window_actions::WindowActions>,
+    /// The way to the web pages in the window, only with a provider of them.
+    pub(crate) pages: Option<crate::android::web::Pages>,
 }
 
 /// The broker can own a display before installd authorizes a PID.
@@ -517,6 +521,7 @@ impl Start {
             others: None,
             background: false,
             later_actions: None,
+            pages: None,
         };
         start.host_principal(app)?;
         Ok(start)
@@ -1529,6 +1534,9 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
         }
         let own = self.own_process(call);
         match (call.node, call.code) {
+            // An update of that package would end this process. None happens
+            // while the session has it open.
+            (ACTIVITY_MANAGER_NODE, pages::ADD_PACKAGE_DEPENDENCY) if own => {}
             (
                 ACTIVITY_MANAGER_NODE,
                 ATTACH_APPLICATION | PUBLISH_CONTENT_PROVIDERS | FINISH_ATTACH_APPLICATION,
@@ -1974,6 +1982,7 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
             deadline = Some(deadline.map_or(next, |limit| limit.min(next)));
         }
         self.attend_accounts();
+        self.attend_pages();
         if let Some(next) = self
             .facades
             .as_ref()
@@ -1996,6 +2005,7 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                     storage: self.storage.map(|lease| lease.signal()),
                     media: (self.observed.iter().flatten().next()).map(media::Observed::signal),
                     network: self.facades.as_ref().and_then(|f| f.network_signal()),
+                    pages: self.start.pages.as_ref().and_then(|p| p.signal()),
                 },
                 (None, Some(limit)) => HostEvent::DisconnectUntil(drain.reader.as_fd(), limit),
                 (None, None) => HostEvent::Readable(drain.reader.as_fd()),
@@ -2013,6 +2023,7 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
             self.service_binder_died(handle);
             self.forget_asked(handle);
             self.account_asker_died(handle);
+            self.web_app_died(handle);
         }
         if let Some(facades) = &mut self.facades {
             facades.died(cookie);
@@ -2086,6 +2097,11 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                     && !matches!(call.code, PING | INTERFACE)
                 {
                     return self.permission_manager(call);
+                }
+                if !matches!(call.code, PING | INTERFACE)
+                    && let Some(reply) = self.web_call(call)
+                {
+                    return reply;
                 }
                 if let Some(reply) = self.identity_call(call) {
                     return reply;
@@ -2171,6 +2187,13 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                         return Parcel::new(reply.bytes, offsets);
                     }
                     self.find_packages(&local);
+                    if call.code == crate::android::package::authority::HAS_SYSTEM_FEATURE
+                        && self.has_web_feature(&local)
+                    {
+                        let mut reply = Writer::default();
+                        reply.i32(0).i32(1);
+                        return Parcel::new(reply.bytes, Vec::new());
+                    }
                     if self.start.packages.is_some() {
                         let can_install = self.install_packages_allowed();
                         if let Some(packages) = &mut self.start.packages {
@@ -2257,6 +2280,9 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
     }
 
     fn oneway(&mut self, call: &Call<'_>) {
+        if self.web_message(call) {
+            return;
+        }
         if self.neighbor_call(call) {
             return;
         }
@@ -2498,6 +2524,7 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                     | CANCEL_INTENT_SENDER
                     | GET_INFO_FOR_INTENT_SENDER
                     | SEND_INTENT_SENDER
+                    | pages::ADD_PACKAGE_DEPENDENCY
             ),
             ACTIVITY_TASK_MANAGER_NODE => {
                 matches!(code, START_ACTIVITY | GET_ACTIVITY_CLIENT_CONTROLLER)

@@ -34,6 +34,8 @@ pub(crate) enum HostEvent<'a> {
         media: Option<std::os::fd::BorrowedFd<'a>>,
         /// The routes of the Mac changed, for an app that follows its network.
         network: Option<std::os::fd::BorrowedFd<'a>>,
+        /// What the web pages of the app said.
+        pages: Option<std::os::fd::BorrowedFd<'a>>,
         deadline: Option<Instant>,
     },
     Readable(std::os::fd::BorrowedFd<'a>),

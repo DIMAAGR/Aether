@@ -264,6 +264,11 @@ fn installation_requires_the_launcher_record_published_last() -> io::Result<()> 
 /// The lease of this CLI on a volume. The supervisor has its own lock.
 use private_files::Held as Reservation;
 
+/// Whether a WebView is installed. The session checks its code before use.
+pub(super) fn web_installed() -> bool {
+    container::base_file(crate::android::web::provider::PACKAGE).is_ok()
+}
+
 fn reserve(dir: &Path) -> io::Result<Reservation> {
     let file = File::options()
         .read(true)

@@ -92,6 +92,8 @@ pub(in crate::core::app::activity) struct Neighbors {
     meeting: Option<session_meeting::Meeting>,
     stop: Option<UnixStream>,
     door: Option<std::thread::JoinHandle<()>>,
+    /// Whether the installed WebView has the code of this version.
+    web_trusted: Option<bool>,
 }
 
 fn hex_to_32(hex: &str) -> io::Result<[u8; 32]> {
@@ -638,6 +640,7 @@ impl Neighbors {
             meeting: Some(session_meeting::Meeting::open(directory)?),
             stop: None,
             door: None,
+            web_trusted: None,
         })
     }
 
@@ -848,6 +851,25 @@ impl Others for Neighbors {
                 install_source: container::install_source(&other.package),
             },
         }))
+    }
+
+    fn web_provider(&mut self) -> io::Result<Option<Other>> {
+        use crate::android::web::provider::{PACKAGE, trusted};
+        let known = self.web_trusted;
+        let good = match known {
+            Some(good) => good,
+            None => match container::base_file(PACKAGE) {
+                Ok(file) => trusted(&file)?,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => false,
+                Err(error) => return Err(error),
+            },
+        };
+        self.web_trusted = Some(good);
+        if !good || self.shared.own.package() == PACKAGE {
+            return Ok(None);
+        }
+        self.shared.state().callers.insert(PACKAGE.into());
+        self.installed(PACKAGE)
     }
 
     fn visible_packages(&mut self) -> io::Result<Vec<String>> {
