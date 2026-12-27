@@ -7,6 +7,8 @@ pub use macos::alloc_profile;
 pub(crate) use macos::key_wrapping;
 #[cfg(feature = "zephyr-core")]
 pub(crate) use macos::metal;
+#[cfg(feature = "rust-window")]
+pub(crate) use macos::run_window;
 
 // A seleção do backend de cada capacidade fica nesta fronteira.
 #[cfg(feature = "keystore")]

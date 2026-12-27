@@ -47,8 +47,15 @@ fn command(
         .filter(|_| counter.is_none() && hold.record().is_none())
         .and_then(|logs| std::env::var_os("AETHER_APP_SCRIPT").map(|path| (path, logs)))
         .filter(|(path, logs)| Path::new(path).is_absolute() && logs.is_absolute());
-    let crate::core::contracts::graphics::PresenterBackend::SwiftAppKit =
-        crate::core::app::graphics::presenter_backend();
+    let rust = crate::core::app::graphics::presenter_backend()?
+        == crate::core::contracts::graphics::PresenterBackend::RustAppKit;
+    #[cfg(feature = "counter-audit")]
+    if rust && (counter.is_some() || script.is_some()) {
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "a janela em Rust ainda não aceita roteiros",
+        ));
+    }
     #[cfg(feature = "counter-audit")]
     let (binary, expected) = if counter.is_some() {
         counter_asset()
@@ -59,10 +66,16 @@ fn command(
     };
     #[cfg(not(feature = "counter-audit"))]
     let (binary, expected) = window_asset();
-    if fs::read(binary)? != expected {
+    if !rust && fs::read(binary)? != expected {
         return Err(io::ErrorKind::InvalidData.into());
     }
-    let mut cmd = crate::platforms::process::sealed(binary);
+    let mut cmd = if rust {
+        let mut cmd = crate::platforms::process::sealed(std::env::current_exe()?);
+        cmd.arg("__window");
+        cmd
+    } else {
+        crate::platforms::process::sealed(binary)
+    };
     cmd.env_clear().env("AETHER_DOCK_CONTROL", "1");
     // A Finder launcher already owns the Dock entry. This hint carries
     // no authority and is never forwarded to the Android worker.

@@ -48,4 +48,6 @@ pub(crate) mod user_display;
 pub(crate) mod wait_address;
 #[cfg(feature = "zephyr-core")]
 mod window;
+#[cfg(feature = "rust-window")]
+pub(crate) use window::shell::run as run_window;
 pub(crate) mod window_actions;

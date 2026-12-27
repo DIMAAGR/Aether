@@ -12,7 +12,7 @@ pub(crate) const LIMIT: usize = 64;
 /// How long a peer may leave its buffer full before the message is given up.
 const FULL: Duration = Duration::from_secs(10);
 
-fn close_on_exec(fd: BorrowedFd<'_>) -> io::Result<()> {
+pub(crate) fn close_on_exec(fd: BorrowedFd<'_>) -> io::Result<()> {
     // SAFETY: the caller retains ownership of the live descriptor.
     if unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC) } == -1 {
         return Err(io::Error::last_os_error());

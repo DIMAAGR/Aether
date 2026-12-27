@@ -1,6 +1,6 @@
 # AET-211 — Zephyr Z03: apresentador nativo macOS em Rust (A/B com Swift)
 
-**Estado:** Em andamento. Lógica pura concluída em 27/12/2026. Próxima: F2, processo e build, sem janela e sem uso no produto (etapa 3 da [ordem aprovada](../docs/decisions/decisoes.md#adr-113--zephyr-subsistema-gráfico-dinâmico-em-migração-incremental) em 26/12/2026) · **Depende de:** [AET-209](209-zephyr-fundacao-core.md), [AET-210](210-zephyr-qgk-ciclo-vida.md), [AET-212](212-zephyr-memoria-zero-copy.md), [AET-213](213-zephyr-compositor.md), [AET-221](221-zephyr-nucleo-metal.md).
+**Estado:** Em andamento. Lógica pura concluída em 27/12/2026. F2, processo e chave, no laboratório. Próxima: F3, quadros e recibos, sem janela e sem uso no produto (etapa 3 da [ordem aprovada](../docs/decisions/decisoes.md#adr-113--zephyr-subsistema-gráfico-dinâmico-em-migração-incremental) em 26/12/2026) · **Depende de:** [AET-209](209-zephyr-fundacao-core.md), [AET-210](210-zephyr-qgk-ciclo-vida.md), [AET-212](212-zephyr-memoria-zero-copy.md), [AET-213](213-zephyr-compositor.md), [AET-221](221-zephyr-nucleo-metal.md).
 **Trilha:** Zephyr (`Z03`) · **Decisão:** [ADR 113](../docs/decisions/decisoes.md#adr-113--zephyr-subsistema-gráfico-dinâmico-em-migração-incremental).
 
 ## Objetivo
@@ -66,6 +66,32 @@ A lógica sem janela tem ritmo, geometria e entrada, em `src/platforms/macos/win
 **Reversão.** Quem não envia a mensagem 12 continua igual. `state.rs` não é chamado pelo produto.
 
 Para refazer os vetores: compilar `android_window.swift` com `window_checks.swift` e `-D AETHER_WINDOW_CHECKS`, como no caso `v6-metal-build` de `m06_suite.py`, e rodar com `--vectors`. Evidência: `-071735.cIe9qYDy`, 1.388 testes aprovados e 23 ignorados.
+
+## Fatia F2 · processo, build e chave · plano de 27/12/2026
+
+- **Hoje:** só a janela Swift é um programa. O Rust decide, e nada o chama.
+- **Depois:** feature `rust-window`, fora do produto. `AETHER_PRESENTER=rust` abre a janela em Rust naquela sessão, e o padrão continua Swift. Nome desconhecido, Rust em um build sem ele e Rust com roteiro são erros claros. Não há troca silenciosa.
+- **Forma:** modo `__window` do próprio `aether` (forma A) para o laboratório. Ele dispensa um segundo arquivo e a conferência dele. A forma B, um binário próprio, usa a mesma entrada e é medida ao lado antes de decidir.
+- **Ordem dos eventos:** o AppKit e os leitores só colocam eventos na fila principal. Um único lugar os trata. Um aviso do AppKit provocado por uma chamada nossa nunca encontra o estado em uso.
+- **Não desenha ainda.** Um quadro é respondido como "não veio drawable". Nenhum recibo sai, e a sessão termina com erro.
+- **Provas:** produtor falso que fecha o canal, manda pacote inválido, manda o processo errado, manda um quadro e pede para fechar. Argumentos recusados. Tempo e tamanho de build, memória em pares com a janela Swift.
+- **Limites fixados antes de medir:** build limpo da feature até 20% mais lento que o de `zephyr-core`. Executável até 1 MB maior. Memória da janela escondida não maior que a da Swift.
+- **Volta:** não ligar a feature.
+
+### Resultado (27/12/2026, Mac bloqueado)
+
+| Medida | Limite | Observado |
+| --- | --- | --- |
+| Build limpo, `zephyr-core` e `rust-window` | até 20% a mais | 45 e 61 s contra 43 e 47 s. A variação é maior que a diferença |
+| Executável `aether` | até 1 MB a mais | 130 KB a mais |
+| Memória da janela escondida, forma A | não maior que a da Swift | 15 MB contra 19 MB, 12 amostras. **Não é ganho:** a Swift já preparou o Metal nesse ponto, e a Rust não |
+| Início até a janela escondida | sem limite | 99 ms contra 98 ms, com a mesma ressalva |
+| Forma B contra forma A | decidir | memória igual (15 MB), início igual (98 e 99 ms). O programa da B tem 714 KB |
+
+- Os cinco casos de `window_shell.py` passam nas duas formas: canal fechado, seis pacotes inválidos, argumentos recusados, um quadro sem recibo e fechamento pelo Dock.
+- **Decisão:** a forma A fica no laboratório. A memória e o tempo não separam as duas. Para o produto, a B segue recomendada pelo menor privilégio e entra com o empacotamento.
+- **Não verificado:** a janela à vista, com o Mac desbloqueado, e uma sessão real com `AETHER_PRESENTER=rust`, que ainda termina com erro porque nada é desenhado.
+- Evidências: `-105731.2OBtRsNS`, `-110425.arrKr0ea`, `-110956.ebHsOMZJ`, `-111057.2x5Bqt4D`.
 
 ## Checklist de implementação
 

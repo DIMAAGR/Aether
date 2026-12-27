@@ -21,16 +21,37 @@ pub fn configured_engine() -> GraphicsEngine {
     crate::core::app::display::graphics_engine().unwrap_or(GraphicsEngine::Legacy)
 }
 
-/// Returns the active host presenter backend (single A/B seam for Z03).
-#[must_use]
-pub const fn presenter_backend() -> PresenterBackend {
-    PresenterBackend::SwiftAppKit
+/// The window of a session (AET-211). Whoever names one gets that one or an
+/// error, never the other.
+///
+/// # Errors
+/// A name that is not `swift` or `rust`, or `rust` in a build without it.
+pub fn presenter_backend() -> std::io::Result<PresenterBackend> {
+    chosen_presenter(std::env::var_os("AETHER_PRESENTER").as_deref())
+}
+
+fn chosen_presenter(name: Option<&std::ffi::OsStr>) -> std::io::Result<PresenterBackend> {
+    let refused = |kind, text| Err(std::io::Error::new(kind, text));
+    match name.map(std::ffi::OsStr::to_str) {
+        None | Some(Some("swift")) => Ok(PresenterBackend::SwiftAppKit),
+        Some(Some("rust")) if cfg!(feature = "rust-window") => Ok(PresenterBackend::RustAppKit),
+        Some(Some("rust")) => refused(
+            std::io::ErrorKind::Unsupported,
+            "este Aether foi compilado sem a janela em Rust",
+        ),
+        _ => refused(
+            std::io::ErrorKind::InvalidInput,
+            "AETHER_PRESENTER aceita swift ou rust",
+        ),
+    }
 }
 
 /// Constructs a dormant Zephyr session sized for the supplied host pressure.
 #[must_use]
 pub fn session_for_pressure(backend: GraphicsBackend, pressure: MemoryPressure) -> GraphicsSession {
-    let mut session = GraphicsSession::new(backend, presenter_backend(), DEFAULT_BUDGET);
+    // A refused choice stops the session when its window starts.
+    let presenter = presenter_backend().unwrap_or(PresenterBackend::SwiftAppKit);
+    let mut session = GraphicsSession::new(backend, presenter, DEFAULT_BUDGET);
     session.apply_pressure(pressure);
     session
 }
@@ -60,7 +81,17 @@ mod tests {
 
     #[test]
     fn core_graphics_defaults_match_allocator_and_current_presenter() {
-        assert_eq!(presenter_backend(), PresenterBackend::SwiftAppKit);
+        let chosen = |name: Option<&str>| chosen_presenter(name.map(std::ffi::OsStr::new));
+        for swift in [None, Some("swift")] {
+            assert_eq!(chosen(swift).unwrap(), PresenterBackend::SwiftAppKit);
+        }
+        assert_eq!(
+            chosen(Some("rust")).ok(),
+            cfg!(feature = "rust-window").then_some(PresenterBackend::RustAppKit)
+        );
+        for unknown in ["", "Rust", "swift "] {
+            assert!(chosen(Some(unknown)).is_err(), "{unknown:?}");
+        }
         assert_eq!(backend_for_angle_request(true), GraphicsBackend::AngleMetal);
         assert_eq!(backend_for_angle_request(false), GraphicsBackend::Software);
         assert_eq!(map_pressure(PressureLevel::Normal), MemoryPressure::Normal);

@@ -44,6 +44,8 @@ impl GraphicsEngine {
 pub enum PresenterBackend {
     /// Existing AppKit + Metal presenter (`src/platforms/macos/android_window.swift`).
     SwiftAppKit,
+    /// The one in Rust, a mode of this executable. It draws nothing yet.
+    RustAppKit,
 }
 
 /// Independent QGK-aligned lifecycle states for graphics components (Z02-ready).

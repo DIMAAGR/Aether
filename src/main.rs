@@ -13,6 +13,13 @@ static ALLOC: aether::alloc_profile::TrackingAlloc = aether::alloc_profile::Trac
 fn main() -> ExitCode {
     #[cfg(feature = "alloc-profile")]
     aether::alloc_profile::init();
+    #[cfg(feature = "rust-window")]
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|mode| mode == "__window")
+    {
+        return aether::run_window(std::env::args_os().skip(2));
+    }
     #[cfg(feature = "keystore")]
     let entry = aether::activity::startup::entry();
     #[cfg(feature = "bundled-runtime")]

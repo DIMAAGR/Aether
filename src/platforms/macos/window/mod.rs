@@ -11,6 +11,8 @@ mod geometry;
 mod input;
 mod pacing;
 mod packet;
+#[cfg(feature = "rust-window")]
+pub(super) mod shell;
 mod state;
 #[cfg(test)]
 mod tests;

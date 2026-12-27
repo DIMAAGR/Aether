@@ -13,6 +13,13 @@ mod subsystems;
 
 #[cfg(feature = "alloc-profile")]
 pub use platforms::alloc_profile;
+#[cfg(feature = "rust-window")]
+#[doc(hidden)]
+pub fn run_window(
+    arguments: impl IntoIterator<Item = std::ffi::OsString>,
+) -> std::process::ExitCode {
+    platforms::run_window(arguments)
+}
 #[cfg(feature = "keystore")]
 pub use core::app::activity;
 #[cfg(feature = "keystore")]
