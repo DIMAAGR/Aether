@@ -72,8 +72,9 @@ Todas têm 8 bytes, em little-endian, no mesmo canal.
 | 9 | Fechar | `CLOSE` | `presentation.rs` |
 | 10 | Quadro coberto por outra janela ao fechar | `covered` | `presentation.rs`. O envio, sem teste |
 | 11 | A janela já sabe misturar camadas | `MIXES` | `the_window_says_when_it_can_mix_and_that_is_no_receipt`. O envio, sem teste |
+| 12 | Fechar com um quadro que ninguém viu, quando nada foi mostrado antes. Leva o número dele | `accepts_unseen` | `presentation.rs`, `window/state` |
 
-As mensagens de 0 a 11 vão com o bit 63 ligado. Qualquer valor inesperado encerra a sessão.
+As mensagens de 0 a 12 vão com o bit 63 ligado. Qualquer valor inesperado encerra a sessão.
 
 ### 2.4 Quadros, recibos e fila
 

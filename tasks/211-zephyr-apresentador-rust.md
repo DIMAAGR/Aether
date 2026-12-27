@@ -1,6 +1,6 @@
 # AET-211 — Zephyr Z03: apresentador nativo macOS em Rust (A/B com Swift)
 
-**Estado:** Em andamento. Primeira parte da lógica pura escrita em 27/12/2026, sem janela e sem uso no produto (etapa 3 da [ordem aprovada](../docs/decisions/decisoes.md#adr-113--zephyr-subsistema-gráfico-dinâmico-em-migração-incremental) em 26/12/2026) · **Depende de:** [AET-209](209-zephyr-fundacao-core.md), [AET-210](210-zephyr-qgk-ciclo-vida.md), [AET-212](212-zephyr-memoria-zero-copy.md), [AET-213](213-zephyr-compositor.md), [AET-221](221-zephyr-nucleo-metal.md).
+**Estado:** Em andamento. Lógica pura escrita em 27/12/2026, falta `actions.rs`, sem janela e sem uso no produto (etapa 3 da [ordem aprovada](../docs/decisions/decisoes.md#adr-113--zephyr-subsistema-gráfico-dinâmico-em-migração-incremental) em 26/12/2026) · **Depende de:** [AET-209](209-zephyr-fundacao-core.md), [AET-210](210-zephyr-qgk-ciclo-vida.md), [AET-212](212-zephyr-memoria-zero-copy.md), [AET-213](213-zephyr-compositor.md), [AET-221](221-zephyr-nucleo-metal.md).
 **Trilha:** Zephyr (`Z03`) · **Decisão:** [ADR 113](../docs/decisions/decisoes.md#adr-113--zephyr-subsistema-gráfico-dinâmico-em-migração-incremental).
 
 ## Objetivo
@@ -42,9 +42,26 @@ A lógica sem janela tem ritmo, geometria e entrada, em `src/platforms/macos/win
 - [x] `packet.rs`: os seis pacotes do Core, com descritores e prazo. Responde como o `frame_reader.h` em [5.230 perguntas](../tests/fixtures/graphics-buffer/packet_vectors.txt), que trocam cada campo, a marca, os descritores e o tamanho. Inclui a marca 5, que não tinha teste de leitura.
 - [x] Diferença proposital: o quadro sem tamanho, de remetentes antigos, é recusado. Nenhum remetente atual da janela o envia.
 - [x] Oito mutações do leitor. Uma, na folga da linha, passou de primeira, ganhou casos nos dois limites e agora reprova. A do prazo trava o teste em vez de reprovar.
-- [ ] `state` e `actions`.
+- [x] `state.rs`: o que a janela faz com cada evento. 15 testes. Um deles sorteia 20 mil sequências de quadros, descartes, bloqueios e fechamentos contra um Core que segue o contrato. Catorze alterações propositais: onze pegas de primeira, três ganharam caso próprio e agora são pegas.
+- [ ] `actions.rs`: folhas, avisos e Dock.
 - [ ] Ler o que a tecla escreve no teclado do Mac, com acentos mortos. Isso chama o macOS e entra com a janela.
-- [ ] **Fechar sem ter mostrado nada.** Com a tela do Mac bloqueada, o macOS não responde sobre o quadro, e a janela Swift só fecha no desbloqueio ([AET-200](200-servicos-entre-apps.md)). `state` precisa prever isso, com uma mensagem nova para o Core.
+- [x] **Fechar sem ter mostrado nada** (`0.23.52+210`). Mensagem 12, no Core, na janela Swift e no `state.rs`. Com o Mac bloqueado, a Calculadora fecha em menos de 1 s. Antes, esperava 16 s e falhava com `timed out`. A sessão continua saindo com erro, com a razão "o app fechou antes de mostrar a primeira imagem", porque nada provou que o app mostra algo.
+
+### Estado da janela (plano de 27/12/2026). Concluído
+
+**Desenho.** `state.rs` recebe um evento e o que a janela sabe naquele momento (hora, visível, tela apagada, bloqueada, foco). Devolve ações: enviar, desenhar, mostrar, terminar. Não chama o macOS e não tem relógio próprio. A janela pergunta a ele quando precisa de um aviso da tela e de um prazo.
+
+**Mantém do Swift:** até três quadros em ordem, recibo só depois de GPU e tela, quadro ultrapassado respondido antes do seguinte, oito tentativas só com a janela visível, 60 s para o primeiro quadro, 12 s para fechar, repouso, tamanho pedido por último.
+
+**Muda de propósito:**
+
+1. Fechar sem ter mostrado nada. A mensagem nova 12 leva o número do quadro que ninguém viu. O Core devolve o quadro e encerra a Activity. Só vale se nada foi mostrado, e só para o quadro que a janela segura. Vale também na janela Swift, para resolver o limite da [AET-200](200-servicos-entre-apps.md).
+2. Drawable que não veio conta como quadro descartado, com as mesmas tentativas. No Swift, encerra o app.
+3. Tela apagada ao fechar vale como janela coberta. No Swift, espera os 12 s e falha.
+
+**Negativos.** Recibo repetido ou de quadro desconhecido, número repetido, quarto quadro, painel fora de ordem, canal que acaba com quadro em voo, mensagem 12 depois de algo mostrado, com número errado ou repetida.
+
+**Reversão.** Quem não envia a mensagem 12 continua igual. `state.rs` não é chamado pelo produto.
 
 Para refazer os vetores: compilar `android_window.swift` com `window_checks.swift` e `-D AETHER_WINDOW_CHECKS`, como no caso `v6-metal-build` de `m06_suite.py`, e rodar com `--vectors`. Evidência: `-071735.cIe9qYDy`, 1.388 testes aprovados e 23 ignorados.
 

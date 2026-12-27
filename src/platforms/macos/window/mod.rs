@@ -10,5 +10,6 @@ mod geometry;
 mod input;
 mod pacing;
 mod packet;
+mod state;
 #[cfg(test)]
 mod tests;
