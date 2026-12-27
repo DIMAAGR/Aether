@@ -34,6 +34,11 @@ impl Rect {
         )
     }
 
+    /// The left and bottom edges are inside, the other two are not.
+    pub(super) fn contains(self, x: f64, y: f64) -> bool {
+        (self.x..self.x + self.size.width).contains(&x) && (self.y..self.top()).contains(&y)
+    }
+
     fn top(self) -> f64 {
         self.y + self.size.height
     }

@@ -10,6 +10,7 @@ struct WindowChecks {
     // The base's X byte is zero. The last column is stride padding.
     /// The answers of this window over a fixed grid, for the one in Rust
     /// (window_vectors.txt). Numbers are written as bits, without rounding.
+    @MainActor
     static func vectors() {
         func bits(_ values: [CGFloat]) -> String {
             values.map { String(Double($0).bitPattern, radix: 16) }.joined(separator: " ")
@@ -96,6 +97,43 @@ struct WindowChecks {
                       bits([PresentationArea.sampling(screen: screen, content: content, initial: initial)]))
             }
         }
+        // Every character of the first planes that a key could type, and the
+        // accents that come apart. No answer is written once for each group.
+        let content = AndroidContent(frame: CGRect(x: 0, y: 0, width: 600, height: 400))
+        func told(_ character: Character, _ shift: Bool) -> String {
+            content.strokes(character, shift: shift)?.map { String($0) }.joined(separator: " ") ?? "-"
+        }
+        func name(_ character: Character) -> String {
+            character.unicodeScalars.map { String($0.value, radix: 16) }.joined(separator: "+")
+        }
+        var silent: [String] = []
+        for value in [0x01...0x7f, 0xa0...0x24f, 0x1e00...0x1eff, 0x2010...0x2030, 0x20ac...0x20ac, 0xf6ff...0xf705].joined() {
+            let character = Character(UnicodeScalar(UInt32(value))!)
+            if told(character, false) == "-" { silent.append(name(character)); continue }
+            print("strokes", name(character), "0 =", told(character, false))
+            if value < 0x80 || value > 0xf000 { print("strokes", name(character), "1 =", told(character, true)) }
+        }
+        for text in ["e\u{301}", "q\u{303}", "z\u{300}", "é\u{301}", "1\u{301}", "e\u{327}", "\u{1f600}", "a\u{308}\u{301}"] {
+            print("strokes", name(Character(text)), "0 =", told(Character(text), false))
+        }
+        print("silent", silent.joined(separator: " "), "= -")
+        for precise in [true, false] { for pixels in [1200.0, 641.0] {
+            let view = AndroidContent(frame: CGRect(x: 0, y: 0, width: 600, height: 400))
+            view.presentedSize = CGSize(width: pixels, height: 800)
+            var asked: [String] = [], sent: [String] = []
+            let area = PresentationArea(bounds: view.bounds, size: view.presentedSize!)!.rect
+            for (x, y, dx, dy) in [(300, 200, 0.0, 0.2), (300, 200, 0, 0.2), (300, 200, 0, 0.2), (300.5, 199, -3.75, 9.5),
+                                   (300, 200, 0.1, -0.1), (area.minX, area.minY, 1, 1), (area.maxX, 10, 1, 1),
+                                   (300, area.maxY, 1, 1), (-1, -1, 5, 5), (300, 200, 900, -900), (300, 200, 0, 1),
+                                   (300, 200, 40000, 0), (300, 200, 0, 1.5), (300, 200, 0, 0)] {
+                var message = "-"
+                view.deliver = { message = String($0) }
+                view.scroll(view.convert(NSPoint(x: x, y: y), to: nil), dx, dy, precise)
+                asked.append(bits([x, y, dx, dy]))
+                sent.append(message)
+            }
+            print("wheel", flag(precise), bits([pixels] + parts(area)), asked.joined(separator: " "), "=", sent.joined(separator: " "))
+        } }
         for size in [CGSize(width: 600, height: 400), CGSize(width: 100, height: 119.7), CGSize(width: 1500.25, height: 5000),
                      CGSize(width: 333.25, height: 333.75), .zero, CGSize(width: -4, height: 9),
                      CGSize(width: CGFloat.infinity, height: 9), CGSize(width: 9, height: CGFloat.nan)] {

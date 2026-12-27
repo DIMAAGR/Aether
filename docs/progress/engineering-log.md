@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-27 · Keys, touch and wheel of the Rust window · Zephyr.** The input logic exists in Rust, still not used by the product. It answers as the Swift window in 391 new cases, 1,092 in all, with accents, shortcuts and fractions of a scroll. One of five mutations survived at first, so it got its own case. 1,388 tests pass with the feature. [Task](../../tasks/211-zephyr-apresentador-rust.md).
+
 **2026-12-27 · First pure logic of the Rust window · Zephyr.** Frame receipts, dropped frames, resting and geometry now exist in Rust, behind `zephyr-core` and not used by the product. The Swift window wrote 701 answers over a fixed grid, and the Rust code gives the same ones bit by bit. Three small mutations were caught. 1,384 tests pass with the feature. [Task](../../tasks/211-zephyr-apresentador-rust.md).
 
 **2026-12-27 · A page for microG in Aether Settings · 0.23.50+208.** The signature option left Privacy & Security for its own page, with the whole warning always on screen and asked again before it is switched on. A state that cannot be read is no longer shown as off. Developer Options now names the engine in use. There is no engine choice yet, because the other two refuse every installed app. 17 Settings tests and the hidden window test pass. [Page](../../tasks/evidencias/182/microg-208.png) · [Task](../../tasks/182-configuracoes-android.md).

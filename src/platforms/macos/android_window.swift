@@ -163,7 +163,7 @@ private let aside = false
 #endif
 
 @MainActor
-private final class AndroidContent: NSView {
+final class AndroidContent: NSView {
     override var acceptsFirstResponder: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { aside }
     var deliver: ((UInt64) -> Void)?
@@ -238,7 +238,7 @@ private final class AndroidContent: NSView {
 
     /// Android key presses for one character. Virtual.kcm has the accents as
     /// dead keys under Alt (3 << 16), so a letter follows its accent.
-    private func strokes(_ character: Character, shift: Bool) -> [UInt64]? {
+    func strokes(_ character: Character, shift: Bool) -> [UInt64]? {
         let alt: UInt64 = 3 << 16
         if let scalar = character.unicodeScalars.first, character.unicodeScalars.count == 1 {
             let key = UInt64(scalar.value)
@@ -276,7 +276,7 @@ private final class AndroidContent: NSView {
         guard accepts(event) else { return }
         scroll(event.locationInWindow, event.scrollingDeltaX, event.scrollingDeltaY, event.hasPreciseScrollingDeltas)
     }
-    fileprivate func scroll(_ location: NSPoint, _ dx: CGFloat, _ dy: CGFloat, _ precise: Bool) {
+    func scroll(_ location: NSPoint, _ dx: CGFloat, _ dy: CGFloat, _ precise: Bool) {
         guard !dragging, let area = viewport, area.rect.width > 0 else { return }
         let point = convert(location, from: nil)
         guard area.rect.contains(point), let size = presentedSize else { return }

@@ -32,16 +32,18 @@ A base das faixas, o aceite, os testes negativos e a volta de cada fatia estão 
 
 ## Fatias F0 e F1 · primeira parte · 27/12/2026
 
-A lógica sem janela começou por ritmo e geometria, em `src/platforms/macos/window/`, atrás de `zephyr-core`. Ninguém a chama ainda.
+A lógica sem janela tem ritmo, geometria e entrada, em `src/platforms/macos/window/`, atrás de `zephyr-core`. Ninguém a chama ainda.
 
 - [x] `pacing.rs`: recibo do quadro, quadro descartado e repouso da janela.
 - [x] `geometry.rs`: lugar da imagem, ponto do toque, pixels da janela, densidade e forma do vídeo.
-- [x] Contrato congelado em [701 vetores](../tests/fixtures/graphics-buffer/window_vectors.txt), escritos pela janela Swift. O Rust responde igual, bit a bit. Inclui `NaN`, infinito, recibo repetido, tamanho vazio e texto inválido.
-- [x] Controle negativo: três mudanças pequenas no Rust, uma por vez, todas reprovadas.
-- [ ] `packet`, `state`, `input` e `actions`.
+- [x] `input.rs`: teclas, acentos, atalhos do Command, toque e rolagem. Tudo que foi apertado é solto uma vez.
+- [x] Contrato congelado em [1.092 vetores](../tests/fixtures/graphics-buffer/window_vectors.txt), escritos pela janela Swift. O Rust responde igual, bit a bit. Inclui `NaN`, infinito, recibo repetido, tamanho vazio e texto inválido.
+- [x] Controle negativo: oito mudanças pequenas no Rust, uma por vez. Sete reprovaram de primeira. A oitava, na letra Z, passou, ganhou um caso próprio e agora reprova.
+- [ ] `packet`, `state` e `actions`.
+- [ ] Ler o que a tecla escreve no teclado do Mac, com acentos mortos. Isso chama o macOS e entra com a janela.
 - [ ] **Fechar sem ter mostrado nada.** Com a tela do Mac bloqueada, o macOS não responde sobre o quadro, e a janela Swift só fecha no desbloqueio ([AET-200](200-servicos-entre-apps.md)). `state` precisa prever isso, com uma mensagem nova para o Core.
 
-Para refazer os vetores: compilar `android_window.swift` com `window_checks.swift` e `-D AETHER_WINDOW_CHECKS`, como no caso `v6-metal-build` de `m06_suite.py`, e rodar com `--vectors`. Evidência: `-070149.ZoDhPnjE`, 1.384 testes aprovados e 23 ignorados.
+Para refazer os vetores: compilar `android_window.swift` com `window_checks.swift` e `-D AETHER_WINDOW_CHECKS`, como no caso `v6-metal-build` de `m06_suite.py`, e rodar com `--vectors`. Evidência: `-071735.cIe9qYDy`, 1.388 testes aprovados e 23 ignorados.
 
 ## Checklist de implementação
 
