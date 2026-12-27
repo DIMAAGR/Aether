@@ -23,6 +23,10 @@ A `WebView` incorporada passou para a [AET-226](226-webview-nativa.md), no M07.5
 1. **WebView do Android.** A imagem `android-35/google_apis_ps16k` do SDK local contém `WebViewGoogle.apk.gz` e `TrichromeLibrary.apk.gz`, observados por busca de nomes na `system.img`. Não foram extraídos nem abertos. Pontos a provar: processo isolado do renderizador, JIT sob W^X, desenho pelo functor do HWUI, memória e licença. Por ser do Google, não pode ser redistribuída sem avaliação.
 2. **Provedor próprio sobre o WebKit do macOS.** Processo e memória do sistema, mas exige implementar as classes do provedor, e a página de login do Google pode recusar o navegador.
 
+## Links no navegador padrão
+
+Ideia do mantenedor em 27/12/2026: abrir o site no navegador padrão do Mac. É o caminho recomendado para `VIEW` de `http` e `https`, em que o app só quer mostrar a página. Não serve para o login do microG, que precisa do cookie e do objeto `mm` dentro do app. Custom Tabs que esperam retorno precisam de prova própria.
+
 ## Evidência para aceite
 
 Vincular os casos por pacote, versão, regime e operação no [catálogo](154-catalogo-de-compatibilidade.md). Registrar a primeira divergência, os controles negativos e a medição antes e depois. Aplicar os [critérios comuns](../docs/roadmap/decomposicao-169.md#critérios-comuns) no lote de M16. A prova desta tarefa cobre somente seus contratos.

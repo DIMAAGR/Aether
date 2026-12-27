@@ -1,6 +1,6 @@
 # AET-226 — WebView sobre o WebKit do macOS
 
-**Estado** · Investigação feita em 27/12/2026. Implementação aprovada pelo mantenedor em 27/12/2026 e em andamento, no laboratório. Marco M07.5, trazida da [AET-181](181-web-integracao.md), que continua no M16 com o resto da integração web.
+**Estado** · Investigação feita em 27/12/2026. Implementação aprovada em 27/12/2026. Funciona no laboratório até a página de login do Google. Falta o login, que é do mantenedor. Marco M07.5, trazida da [AET-181](181-web-integracao.md), que continua no M16 com o resto da integração web.
 
 **Motivo** · O login do Google no microG cria uma `WebView` e o app fecha. [Evidência](evidencias/201/microg-login-sem-webview.txt). Bloqueia a [AET-201](201-contas-locais.md).
 
@@ -40,9 +40,9 @@ Decisão e alternativas na [ADR 114](../docs/decisions/decisoes.md#adr-114--webv
 
 | Parte | Onde | O que faz |
 | --- | --- | --- |
-| Provedor | `src/subsystems/android/web/provider` | Pacote `dev.aether.webview`, sem tela e sem permissão, construído do código do repositório. Suas classes rodam no processo do app |
+| Provedor | `src/subsystems/android/web/provider` | Pacote `org.aether.webview`, sem tela e sem permissão, construído do código do repositório. Suas classes rodam no processo do app |
 | Registro | `facades`, `package/authority` | `webviewupdate` responde o provedor. `android.software.webview` só existe com o provedor instalado e conferido por SHA-256 |
-| Canal | `src/subsystems/android/web` | Serviço Binder `aether_webview`. Mensagens numa só direção, em ordem, com tipo, página, pedido e JSON. Texto longo vai em pedaços |
+| Canal | `src/subsystems/android/web` | Códigos próprios no serviço `webviewupdate`. A política do Android recusa um serviço de nome desconhecido. Mensagens numa só direção, em ordem, com tipo, página, pedido e JSON. Texto longo vai em pedaços |
 | Janela | `src/platforms/macos/web_pages.swift` | `aether-web.dylib`, com o `WKWebView` dentro da janela do app. A janela só abre a biblioteca no primeiro uso |
 
 - **Espera.** Uma leitura síncrona, como `getCookie`, espera no app. A autoridade da sessão nunca espera. Se a janela acabar, quem espera recebe vazio.
@@ -69,28 +69,49 @@ Decisão e alternativas na [ADR 114](../docs/decisions/decisoes.md#adr-114--webv
 | Negativo: cookie de outro app | Vazio |
 | Negativo: sem provedor instalado | Igual a hoje |
 
-## Resultado até aqui
+## Resultado em 27/12/2026
 
-27/12/2026, sem abrir janela nem app. O mantenedor usava o Mac.
+QuickCore no perfil de laboratório, build `counter-audit` sobre 0.23.53+211, macOS 27.0, M3. Os apps instalados do mantenedor continuam na versão anterior, sem esta parte.
 
-- **Biblioteca do WebKit**, por [`library.swift`](../tests/fixtures/web-probe/library.swift), que fala com ela pelo canal: 71 de 71. Carga, título, ponte, peças longas, posição, histórico, `file:`, cookies, diálogo, JavaScript desligado, loopback e app sem `INTERNET`.
-- **Sessão**: 117 testes unitários dos módulos afetados, com os do canal e dos dois serviços. Sem provedor, a resposta é a de um aparelho sem WebView. Outro UID não fala com as páginas.
-- **App de teste** em [`webview-probe`](../tests/fixtures/webview-probe), nas versões com e sem `INTERNET`: compila. **Ainda não foi executado.**
+| Prova | Resultado |
+| --- | --- |
+| App de teste com `INTERNET`, [`webview-probe`](../tests/fixtures/webview-probe) | 25 de 25, mais clique, tecla e apagar dentro da página. Também com a janela em foco |
+| O mesmo app sem `INTERNET` | 26 de 26, mais clique e teclado |
+| Sem o provedor instalado | O app vê um aparelho sem WebView, como antes |
+| Biblioteca do WebKit, por [`library.swift`](../tests/fixtures/web-probe/library.swift) | 73 de 73 |
+| Testes unitários da biblioteca Rust | 1374 passaram, nenhum falhou, 21 ignorados |
+| Fechar | Nenhum processo do WebKit restante, em duas conferências |
+| App que não usa página (Clock), com e sem o provedor, 6 e 6 alternados | Primeiro quadro em 2245 ms (2150 a 2406) e 2233 ms (2147 a 2402). Janela com 64,0 e 64,5 MB. Nenhum processo do WebKit. Sem diferença mensurável |
+| microG até a página de login do Google | 3 de 4 aberturas. [Imagem](evidencias/226/microg-login.png). A quarta falhou antes de qualquer página, porque a tela do Mac bloqueou |
 
-O teste achou dois defeitos, já corrigidos:
+Memória do WebKit com a página do Google aberta, em uma leitura de RSS: 106 MB no conteúdo, 24 MB na GPU e 20 MB na rede. RSS conta páginas compartilhadas mais de uma vez.
 
-- A navegação para `127.0.0.1` era bloqueada, mas o WebKit já tinha conectado ao servidor local. Agora nenhuma de 14 formas de pedido chega a ele.
-- Sem `INTERNET`, a página que o próprio app escreve era recusada por causa do endereço que ela declara. Os casos passavam sobre uma página vazia, e por isso o teste agora confere o conteúdo antes.
+**O login não foi feito.** Nenhum e-mail foi digitado. É do mantenedor, e o Google ainda pode recusar depois do e-mail.
 
-**Falta.** Tudo que depende de app aberto: carga das classes do provedor no processo do app, UID de quem responde, posição na janela, clique, digitação, fechamento, custo para app sem `WebView` e microG.
+Defeitos que as provas acharam, já corrigidos:
+
+- Um serviço Binder com nome próprio é recusado pela política do Android, e isso impedia **qualquer** app de abrir. O canal passou para códigos próprios em `webviewupdate`. A política não mudou.
+- O WebKit conectava a um servidor do próprio Mac antes de aplicar o bloqueio. Agora nenhuma das 14 formas de pedido testadas chega a ele.
+- Sem `INTERNET`, a página escrita pelo próprio app era recusada pelo endereço que declara.
+- Depois de voltar numa mesma página, a navegação seguinte saía sem consultar o app.
+- Sem `INTERNET`, o app não era consultado antes da recusa.
+
+**Falta.**
+
+- Login até o fim e chegada do `oauth_token`.
+- Markor: não há APK dele no laboratório.
+- Janela redimensionada pelo usuário, rolagem com o mouse e página atrás de diálogo.
+- O provedor aparece como um app, com ícone "Aether WebView" que não abre nada. Falta escondê-lo.
+- Decidir como o provedor chega ao usuário final. Hoje é instalado à mão, no laboratório.
+- Nome público que resolve para o Mac, com `INTERNET`.
 
 ## Critérios de aceite
 
-- [ ] Página local em app de teste: carregar, clicar, digitar, voltar e ponte JavaScript nos dois sentidos.
-- [ ] Negativos: app sem `INTERNET`, esquema recusado, cookie de outro app e método não atendido.
+- [x] Página local em app de teste: carregar, clicar, digitar, voltar e ponte JavaScript nos dois sentidos.
+- [x] Negativos: app sem `INTERNET`, esquema recusado, cookie de outro app e método não atendido.
 - [ ] Página acompanha tamanho, rolagem, foco e fechamento da janela.
-- [ ] App que não usa `WebView` abre sem processo nem custo novo, medido antes e depois.
-- [ ] microG chega à página de login. O login é feito pelo mantenedor.
+- [x] App que não usa `WebView` abre sem processo nem custo novo, medido antes e depois.
+- [x] microG chega à página de login. O login é feito pelo mantenedor.
 - [ ] Markor abre a prévia.
-- [ ] Avaliar no [Settings](182-configuracoes-android.md) a limpeza dos dados da web por app.
+- [x] Avaliar no [Settings](182-configuracoes-android.md) a limpeza dos dados da web por app. Nada a expor agora, porque os dados acabam com a janela. Volta quando forem guardados.
 - [x] ADR com a escolha. [ADR 114](../docs/decisions/decisoes.md#adr-114--webview-sobre-o-webkit-do-macos).
