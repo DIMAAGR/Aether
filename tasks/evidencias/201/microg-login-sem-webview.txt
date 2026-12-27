@@ -1,0 +1,67 @@
+# aether-counter-audit 0.23.53+211, QuickCore, laboratório, microG 0.3.19.252432, 27/12/2026
+script steps=8 drawable=600x1334
+script step=1 wait=5000 at_ms=5367
+script step=2 tap x=300 y=500 frame=19 at_ms=5372
+script step=3 wait=5000 at_ms=10474
+script step=4 tap x=220 y=428 frame=30 at_ms=10477
+12-27 12:38:25.499 23740 23740 E AndroidRuntime: FATAL EXCEPTION: main
+Process: com.google.android.gms:ui, PID: 23740
+java.lang.RuntimeException: Unable to start activity ComponentInfo{com.google.android.gms/org.microg.gms.auth.login.LoginActivity}: java.lang.UnsupportedOperationException
+	at android.app.ActivityThread.performLaunchActivity(ActivityThread.java:4048)
+	at android.app.ActivityThread.handleLaunchActivity(ActivityThread.java:4235)
+	at android.app.servertransaction.LaunchActivityItem.execute(LaunchActivityItem.java:112)
+	at android.app.servertransaction.TransactionExecutor.executeNonLifecycleItem(TransactionExecutor.java:174)
+	at android.app.servertransaction.TransactionExecutor.executeTransactionItems(TransactionExecutor.java:109)
+	at android.app.servertransaction.TransactionExecutor.execute(TransactionExecutor.java:81)
+	at android.app.ActivityThread$H.handleMessage(ActivityThread.java:2636)
+	at android.os.Handler.dispatchMessage(Handler.java:107)
+	at android.os.Looper.loopOnce(Looper.java:232)
+	at android.os.Looper.loop(Looper.java:317)
+	at android.app.ActivityThread.main(ActivityThread.java:8705)
+	at java.lang.reflect.Method.invoke(Native Method)
+	at FrameworkProbe.main(FrameworkProbe.java:196)
+Caused by: java.lang.UnsupportedOperationException
+	at android.webkit.WebViewFactory.getProvider(WebViewFactory.java:352)
+	at android.webkit.WebView.getFactory(WebView.java:2606)
+	at android.webkit.WebView.ensureProviderCreated(WebView.java:2600)
+	at android.webkit.WebView.setOverScrollMode(WebView.java:2668)
+	at android.view.View.<init>(View.java:5824)
+	at android.view.View.<init>(View.java:5951)
+	at android.view.ViewGroup.<init>(ViewGroup.java:703)
+	at android.widget.AbsoluteLayout.<init>(AbsoluteLayout.java:56)
+	at android.webkit.WebView.<init>(WebView.java:422)
+	at android.webkit.WebView.<init>(WebView.java:364)
+	at android.webkit.WebView.<init>(WebView.java:346)
+	at android.webkit.WebView.<init>(WebView.java:333)
+	at android.webkit.WebView.<init>(WebView.java:323)
+	at org.microg.gms.auth.login.LoginActivity.createWebView(LoginActivity.java:257)
+	at org.microg.gms.auth.login.LoginActivity.onCreate(LoginActivity.java:125)
+	at android.app.Activity.performCreate(Activity.java:9002)
+	at android.app.Activity.performCreate(Activity.java:8980)
+	at android.app.Instrumentation.callActivityOnCreate(Instrumentation.java:1526)
+	at android.app.ActivityThread.performLaunchActivity(ActivityThread.java:4030)
+	... 12 more
+Exception in thread "main" java.lang.RuntimeException: Unable to start activity ComponentInfo{com.google.android.gms/org.microg.gms.auth.login.LoginActivity}: java.lang.UnsupportedOperationException
+	at android.app.ActivityThread.performLaunchActivity(ActivityThread.java:4048)
+	at android.app.ActivityThread.handleLaunchActivity(ActivityThread.java:4235)
+	at android.app.servertransaction.LaunchActivityItem.execute(LaunchActivityItem.java:112)
+	at android.app.servertransaction.TransactionExecutor.executeNonLifecycleItem(TransactionExecutor.java:174)
+	at android.app.servertransaction.TransactionExecutor.executeTransactionItems(TransactionExecutor.java:109)
+	at android.app.servertransaction.TransactionExecutor.execute(TransactionExecutor.java:81)
+	at android.app.ActivityThread$H.handleMessage(ActivityThread.java:2636)
+	at android.os.Handler.dispatchMessage(Handler.java:107)
+	at android.os.Looper.loopOnce(Looper.java:232)
+	at android.os.Looper.loop(Looper.java:317)
+	at android.app.ActivityThread.main(ActivityThread.java:8705)
+	at java.lang.reflect.Method.invoke(Native Method)
+	at FrameworkProbe.main(FrameworkProbe.java:196)
+Caused by: java.lang.UnsupportedOperationException
+	at android.webkit.WebViewFactory.getProvider(WebViewFactory.java:352)
+	at android.webkit.WebView.getFactory(WebView.java:2606)
+	at android.webkit.WebView.ensureProviderCreated(WebView.java:2600)
+	at android.webkit.WebView.setOverScrollMode(WebView.java:2668)
+	at android.view.View.<init>(View.java:5824)
+	at android.view.View.<init>(View.java:5951)
+	at android.view.ViewGroup.<init>(ViewGroup.java:703)
+	at android.widget.AbsoluteLayout.<init>(AbsoluteLayout.java:56)
+	at android.webkit.WebView.<init>(WebView.java:422)

@@ -45,7 +45,7 @@ A referência reprovou itens já marcados acima: 39 de 62 respostas iguais. O gr
 
 **Falta**, nesta ordem:
 
-1. Login real pelo microG, que depende do APK oficial e do login feito pelo mantenedor.
+1. Login real pelo microG. **Bloqueado em 27/12/2026: falta WebView.** Os dois APKs oficiais estão no laboratório, com hash e signatário conferidos. O microG abre, chega a "Google Accounts" e fecha ao tocar em "Add Google account": `LoginActivity.createWebView` recebe `UnsupportedOperationException` de `WebViewFactory.getProvider`. Nenhuma senha foi pedida. [Evidência](evidencias/201/microg-login-sem-webview.txt). A WebView está na [AET-181](181-web-integracao.md), planejada para o M16. Trazê-la para o M07.5 é decisão do mantenedor.
 
 Provado na `0.23.51+209`, com a tela desbloqueada: tela de outro app, consentimento, escolha e adição de conta. [Evidência](evidencias/201/README.md#a-folha-com-o-mac-desbloqueado-02351209).
 

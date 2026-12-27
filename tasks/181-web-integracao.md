@@ -14,6 +14,15 @@
 - [ ] Recusar esquema indevido, gesto consumido e acesso cruzado a dados. Auditar a matriz de responsabilidades dos três regimes, incluindo os itens que ficaram bloqueados nas coortes anteriores.
 - [ ] Comparar inicialização, interação, memória e encerramento dos três regimes em ordem intercalada. Encaminhar resultados e pendências D–G à AET-169, que mantém o aceite global.
 
+## Primeiro pedido real (27/12/2026)
+
+O login do Google no microG `0.3.19.252432` cria uma `WebView` e fecha o app, porque a sessão não tem provedor. [Evidência](evidencias/201/microg-login-sem-webview.txt). Ele bloqueia a [AET-201](201-contas-locais.md).
+
+Caminhos a comparar antes de implementar, todos ainda hipóteses:
+
+1. **WebView do Android.** A imagem `android-35/google_apis_ps16k` do SDK local contém `WebViewGoogle.apk.gz` e `TrichromeLibrary.apk.gz`, observados por busca de nomes na `system.img`. Não foram extraídos nem abertos. Pontos a provar: processo isolado do renderizador, JIT sob W^X, desenho pelo functor do HWUI, memória e licença. Por ser do Google, não pode ser redistribuída sem avaliação.
+2. **Provedor próprio sobre o WebKit do macOS.** Processo e memória do sistema, mas exige implementar as classes do provedor, e a página de login do Google pode recusar o navegador.
+
 ## Evidência para aceite
 
 Vincular os casos por pacote, versão, regime e operação no [catálogo](154-catalogo-de-compatibilidade.md). Registrar a primeira divergência, os controles negativos e a medição antes e depois. Aplicar os [critérios comuns](../docs/roadmap/decomposicao-169.md#critérios-comuns) no lote de M16. A prova desta tarefa cobre somente seus contratos.
