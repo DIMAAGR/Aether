@@ -819,6 +819,8 @@ Comece pelo levantamento técnico e pelo planejamento completo. Não presuma com
 
 **Play Store original.** A admissão no laboratório está pronta e testada sem o APK. Não há Play Store na imagem local.
 
+**Open GApps não serve.** O pacote `arm64-11.0-super-20220215`, baixado pelo mantenedor, traz Play Store 29.2.15, Drive e Gmail. Os três foram remontados: o próprio arquivo de assinatura diz que havia assinaturas v2 e v3, e elas não estão mais lá. O `apksigner` recusa os três. Nada foi instalado e a exigência não foi afrouxada. É preciso o APK como o Google publicou.
+
 **Falta**
 
 - [ ] Drive ou Gmail publicado: conta escolhida, token entregue e uma leitura autenticada, sem mudar nada na conta.
