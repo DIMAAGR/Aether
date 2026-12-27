@@ -86,7 +86,7 @@ QuickCore no perfil de laboratório, build `counter-audit` sobre 0.23.53+211, ma
 
 Memória do WebKit com a página do Google aberta, em uma leitura de RSS: 106 MB no conteúdo, 24 MB na GPU e 20 MB na rede. RSS conta páginas compartilhadas mais de uma vez.
 
-**Login feito pelo mantenedor, uma vez, em 27/12/2026, 15h41**, na janela normal e com o mouse. O Aether guardou uma conta `com.google` do microG. Nenhum dado da conta foi lido ou registrado aqui. Não verificado: a conta depois de reabrir o app, a renovação do token, a verificação em duas etapas e as chaves de acesso.
+**Login feito pelo mantenedor, uma vez, em 27/12/2026, 15h41**, na janela normal e com o mouse. O Aether guardou uma conta `com.google` do microG. Nenhum dado da conta foi lido ou registrado aqui. A conta continua depois de reabrir o app, conferido pelo mantenedor. Não verificado: a renovação do token, a verificação em duas etapas e as chaves de acesso.
 
 **Cinco tentativas anteriores fecharam a janela.** Nas três com registro, a primeira falha foi `Failed to get EGL_DEFAULT_DISPLAY`: o comando trocava o `HOME` pelo do laboratório sem definir `ANDROID_HOME`, e a build de desenvolvimento procura a ANGLE em `$HOME/Library/Android/sdk`. Com e sem a variável, uma execução de cada: sem ela falha, com ela abre. Falta trocar o fechamento por um aviso que diga o que não foi encontrado.
 
@@ -104,7 +104,7 @@ Defeitos que as provas acharam, já corrigidos:
 
 **Falta.**
 
-- Conta depois de reabrir o microG, renovação do token e uso da conta por outro app.
+- Renovação do token. O uso por outro app está na [AET-201](201-contas-locais.md).
 - Markor: não há APK dele no laboratório.
 - Rolagem com o mouse na página: o roteiro automático só rola o conteúdo do app. E o aspecto da página depois de mudar o tamanho da janela: o clique chegou ao botão certo, mas não há foto.
 - Janela do app que abre sem tomar o foco, como uma lista de sugestões: a página só abre espaço para ela no próximo quadro do app.
