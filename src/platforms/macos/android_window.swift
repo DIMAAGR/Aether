@@ -142,6 +142,9 @@ struct PresentationArea {
 
 /// A click of the user opens one Mac panel, within a second.
 struct UserClick {
+    /// The requests that use what a click promised in 13. Any other drops it.
+    static func keepsFiles(_ kind: UInt8) -> Bool { [7, 10, 14, 15, 16].contains(kind) }
+
     private var releasedAt: CFTimeInterval?
 
     /// Also when the user allows a permission that a click led to: the click
@@ -891,7 +894,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         guard !closing, last > 0, !text.isEmpty, let window, window.isKeyWindow,
               NSApp.isActive, window.occlusionState.contains(.visible),
               let view = window.contentView as? AndroidContent else { return false }
-        if ![7, 10, 14, 15].contains(kind) {
+        if !UserClick.keepsFiles(kind) {
             sharing = ""
             filesDue = 0
         }
