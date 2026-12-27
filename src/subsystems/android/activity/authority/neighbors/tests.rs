@@ -695,8 +695,13 @@ fn a_provider_here_opens_to_whom_the_manifest_or_a_grant_lets_in() {
         }) == 0
     };
     let note = "content://own.shared/notes/1";
-    // Only what a provider of this app offers.
-    assert!(!grant(&mut owner, 56, "content://own.open/1", 1));
+    // Only what a provider of this app offers. The other app needs no simple
+    // grant for what is open to all, and that provider has no other to give.
+    assert!(grant(&mut owner, 56, "content://own.open/1", 1));
+    assert!(!check(&mut owner, "content://own.open/1", 1), "nothing is kept");
+    assert!(!grant(&mut owner, 56, "content://own.open/1", 0x41));
+    // Nobody has this name.
+    assert!(grant(&mut owner, 56, "content://dev.nobody/1", 1));
     assert!(!grant(&mut owner, 56, "content://dev.other.notes/1", 1));
     assert!(grant(&mut owner, 56, note, 1));
     assert!(check(&mut owner, note, 1) && !check(&mut owner, note, 2));
@@ -709,6 +714,14 @@ fn a_provider_here_opens_to_whom_the_manifest_or_a_grant_lets_in() {
     // Taken back with all that is below it.
     assert!(grant(&mut owner, 57, "content://own.shared/notes", 1));
     assert!(!check(&mut owner, note, 1));
+    // An app that is not installed gets nothing, and this one hears nothing.
+    let absent = raw(&mut owner, 56, |w, objects| {
+        w.handle(objects, THREAD);
+        w.string("dev.absent");
+        uri(w, "content://own.open/1");
+        w.i32(0x41).i32(0);
+    });
+    assert_eq!(absent.bytes[..4], [0; 4]);
     owner.died(70);
     assert!(owner.attend_neighbors().is_some() && recorder.watched.borrow().is_empty());
 }

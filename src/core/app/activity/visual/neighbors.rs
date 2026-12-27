@@ -941,14 +941,18 @@ impl Others for Neighbors {
                 let other = self.shared.app(&authenticator.package)?;
                 Ok(Registered {
                     managed: same || other.is_some_and(|other| other.signer == own.signer),
-                    visible: same || self.visible(&authenticator.package)?.is_some(),
+                    // One that nobody can tell stays hidden, and only it.
+                    visible: same
+                        || (self.visible(&authenticator.package))
+                            .inspect_err(|error| eprintln!("accounts: authenticators: {error}"))
+                            .is_ok_and(|seen| seen.is_some()),
                     authenticator,
                 })
             })
             .collect()
     }
 
-    fn uid_of_authenticator(&mut self, package: &str) -> io::Result<Option<u32>> {
+    fn uid_of_any(&mut self, package: &str) -> io::Result<Option<u32>> {
         Ok(self.shared.app(package)?.map(|other| other.uid))
     }
 

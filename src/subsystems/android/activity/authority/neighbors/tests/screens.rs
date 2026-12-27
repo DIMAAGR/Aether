@@ -417,3 +417,88 @@ fn an_app_that_was_opened_before_is_named_in_a_new_session() {
     assert_eq!(name(0), Some(None));
     assert_eq!(name(2), None, "no such word");
 }
+
+/// `holder` before its first process attached, and how often it was let go.
+fn resting<'a>(
+    recorder: &'a Recorder,
+    apart: bool,
+) -> (
+    ActivityAuthority<'a, Recorder>,
+    std::sync::Arc<std::sync::atomic::AtomicU32>,
+) {
+    let mut owner = holder(recorder);
+    owner.thread = None;
+    owner.state = State::Starting;
+    owner.neighbors.ready = false;
+    owner.start.bind.providers.clear();
+    owner.start.spawn = Some(Box::new(|_| Err(io::ErrorKind::Unsupported.into())));
+    let woken = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
+    let count = woken.clone();
+    owner.start.wake = Some(Box::new(move || {
+        count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        Ok(())
+    }));
+    // As an app that puts its first screen outside its default process. The
+    // manifest of the fixture does not, so this lasts for the decision only.
+    let declared = owner.start.bind.info.process_name.clone();
+    if apart {
+        owner.start.bind.info.process_name = Some("dev.app.rest".into());
+    }
+    owner.wake_or_rest().unwrap();
+    owner.start.bind.info.process_name = declared;
+    (owner, woken)
+}
+
+#[test]
+fn the_process_of_the_screen_starts_with_the_first_thing_that_needs_it() {
+    let recorder = Recorder::default();
+    let (mut owner, woken) = resting(&recorder, true);
+    let woken = || woken.load(std::sync::atomic::Ordering::Relaxed);
+    let process = owner.start.bind.process_name.clone();
+    assert!(owner.asleep() && owner.bound() && owner.neighbors.ready);
+    assert_eq!(woken(), 0);
+    // Another process of the app changes nothing.
+    assert!(owner.ensure_process("dev.app:far").is_err());
+    assert_eq!(woken(), 0);
+
+    let mut target = exported(&owner);
+    target.flags = NEW_TASK;
+    link(&mut owner, OTHER_UID, SCREEN, &request(1, &target, false, 71));
+    owner.ensure_process(&process).unwrap();
+    assert_eq!((woken(), owner.asleep()), (1, false), "once");
+    let parcel = || Parcel::new(vec![1], Vec::new());
+    owner.send_in(&process, 900, parcel()).unwrap();
+    owner.send_in(&process, 901, parcel()).unwrap();
+    // It attached, and what waits still waits for the end of its start.
+    owner.thread = Some(THREAD);
+    owner.state = State::Attached;
+    owner.show_screens();
+    assert_eq!(recorder.codes(), []);
+    assert!(owner.rested().unwrap() && !owner.rested().unwrap());
+    owner.show_screens();
+    let codes = recorder.codes();
+    assert_eq!(codes[..2], [(THREAD, 900), (THREAD, 901)]);
+    assert!(codes.len() > 2, "the screen opens after what came before it");
+    assert_eq!(woken(), 1);
+}
+
+#[test]
+fn a_process_that_holds_the_rest_of_the_app_does_not_wait() {
+    let recorder = Recorder::default();
+    let (owner, woken) = resting(&recorder, false);
+    assert_eq!(woken.load(std::sync::atomic::Ordering::Relaxed), 1);
+    assert!(!owner.asleep() && !owner.bound() && !owner.neighbors.ready);
+}
+
+#[test]
+fn a_session_ends_without_the_process_that_nobody_needed() {
+    let recorder = Recorder::default();
+    let (mut owner, woken) = resting(&recorder, true);
+    let now = Instant::now();
+    let normal = crate::platforms::memory_pressure::PressureLevel::Normal;
+    assert!(owner.leave_when_unused_at(now, normal).unwrap() > now);
+    owner.finish().unwrap();
+    assert_eq!(owner.state, State::Destroyed);
+    assert_eq!(woken.load(std::sync::atomic::Ordering::Relaxed), 0);
+    assert!(recorder.codes().is_empty());
+}

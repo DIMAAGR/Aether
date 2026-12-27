@@ -1013,7 +1013,7 @@ impl RunningActivity {
 impl Worker {
     fn serve(
         mut self,
-        start: Start,
+        mut start: Start,
         app: AdmittedApp,
         connect: impl FnOnce() -> io::Result<VisualHost>,
         compositor_timeout: Duration,
@@ -1025,9 +1025,21 @@ impl Worker {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
         self.require_live()?;
+        // Without a window it goes on when the session needs it.
+        let waits = if start.background {
+            let mut input = self.child.0.stdin.take().ok_or(io::ErrorKind::BrokenPipe)?;
+            let copy = File::from(input.as_fd().try_clone_to_owned()?);
+            start.wake = Some(Box::new(move || input.write_all(&[RUN_ACTIVITY])));
+            Some(copy)
+        } else {
+            None
+        };
         let drained =
             start.serve_visual(connect, app, compositor_timeout, drain_timeout, |finish| {
-                self.release_activity(|input| ready(pid, finish, input))
+                match waits {
+                    Some(input) => ready(pid, finish, input),
+                    None => self.release_activity(|input| ready(pid, finish, input)),
+                }
             });
         match drained {
             Ok(drained) => self.stop_after_drain(drained),

@@ -27,16 +27,17 @@ Uma sessão do microG, 11,41 s do pedido de token até a resposta. O exame compl
 3. **Provedor em qualquer processo do app.** O manifesto decide quem o declara e se quem pediu pode usar, antes de iniciar algo. O processo inicia uma vez e quem espera recebe a resposta quando ele publica, ou uma recusa se ele morrer antes.
 4. **Processo da tela só quando há tela.** Na sessão de fundo ele nasce parado e só segue quando uma tela ou um componente dele for pedido. Assim a sessão não muda de processo principal e o login em `:ui` continua funcionando. Trocar o processo principal foi descartado porque `direct_activity` recusaria as telas `:ui`.
 
-Os itens 1 a 3 estão implementados. O 4 está em andamento.
+Os quatro estão implementados. No 4, o processo da tela já existe e espera: continua parado até uma tela, um componente dele ou uma mensagem que o prenda.
 
 ## Critérios
 
 - [ ] Dois apps próprios: provedor em processo secundário, no principal e em ambos, comparados com o Android de referência.
 - [ ] Negativos: provedor não exportado, permissão ausente, processo que morre antes de publicar e APK trocado entre processos.
 - [x] A Play Store original recebe `gservices` do microG. Abre até a tela de entrada. [Evidência](evidencias/234/README.md)
-- [ ] Tempo por etapa antes e depois, mesma build, ao menos 5 pares ABBA.
-- [ ] App sem Google sem piora mensurável.
-- [ ] Exposição no Aether Settings avaliada. Não há opção prevista: é correção de contrato.
+- [x] Tempo por etapa antes e depois, ao menos 5 pares ABBA: 10,83 s para 3,53 s. [Evidência](evidencias/234/README.md)
+- [x] App sem Google sem piora mensurável: cinco apps do M07, seis aberturas por célula.
+- [ ] Janela aberta depois da sessão de fundo, com o processo da tela parado, em execução real. Hoje só testes de unidade.
+- [x] Exposição no Aether Settings avaliada. Não há opção prevista: é correção de contrato.
 
 ## Risco e reversão
 

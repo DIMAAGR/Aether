@@ -50,7 +50,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         let denied =
             || Refusal::Exception(EX_SECURITY, "storage outside the bound application".into());
         request.interface(DESCRIPTOR).map_err(|_| denied())?;
-        if self.thread.is_none()
+        if !self.bound()
             || !call.objects.is_empty()
             || !FixturePrincipal::matches_visual_context(call.security_context)
         {

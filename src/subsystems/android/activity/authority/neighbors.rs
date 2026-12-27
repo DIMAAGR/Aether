@@ -131,8 +131,8 @@ pub(crate) trait Others: Send {
     fn authenticators(&mut self) -> io::Result<std::sync::Arc<[Registered]>> {
         Ok(Default::default())
     }
-    /// The UID of the app of an authenticator, which this one may not see.
-    fn uid_of_authenticator(&mut self, package: &str) -> io::Result<Option<u32>> {
+    /// The UID of another app, even one that this one may not see.
+    fn uid_of_any(&mut self, package: &str) -> io::Result<Option<u32>> {
         self.uid(package)
     }
     /// Whether one certificate signed this app and the one with this UID.
@@ -396,7 +396,7 @@ impl<A: App> ActivityAuthority<'_, A> {
     pub(super) fn ask_other_authenticator(&mut self, package: &str, ask: Ask, asker: Asker) {
         // Android binds an authenticator that the app itself cannot see.
         let uid = (self.start.others.as_mut())
-            .and_then(|others| others.uid_of_authenticator(package).transpose())
+            .and_then(|others| others.uid_of_any(package).transpose())
             .unwrap_or_else(|| Err(io::ErrorKind::NotFound.into()));
         let place = uid
             .map_err(|error| unanswered(error.to_string()))
@@ -798,7 +798,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         now: Instant,
         pressure: crate::platforms::memory_pressure::PressureLevel,
     ) -> Option<Instant> {
-        if !self.start.background || self.state != State::Attached {
+        if !self.start.background || !(self.state == State::Attached || self.asleep()) {
             return None;
         }
         if self.services.in_use()

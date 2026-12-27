@@ -111,7 +111,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         // sees it or not. The other session checks that it was offered.
         let system = matches!(hears, Hears::Adding(_));
         let uid = match system {
-            true => others.uid_of_authenticator(&package),
+            true => others.uid_of_any(&package),
             false => others.uid(&package),
         };
         let Some(uid) = uid.map_err(failed)? else {
@@ -370,13 +370,19 @@ impl<A: App> ActivityAuthority<'_, A> {
         self.show_adding();
         while self.neighbors.ready && !self.neighbors.screens.over {
             let first = self.start.background && self.state == State::Attached;
-            if !first && !self.takes_another() {
+            if !first && self.rest.is_none() && !self.takes_another() {
                 return;
             }
             let shown = &mut self.neighbors.screens.shown;
             let Some(at) = shown.iter().position(|shown| shown.launch.is_some()) else {
                 return;
             };
+            if self.rest.is_some() {
+                if let Err(Refusal::Exception(_, reason)) = self.wake() {
+                    eprintln!("neighbors: {reason}");
+                }
+                return;
+            }
             let Some(launch) = shown[at].launch.take() else {
                 return;
             };

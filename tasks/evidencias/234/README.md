@@ -24,15 +24,47 @@ Continuam sem resposta e não impediram a tela: `permissionmgr` 30 para outro pa
 
 ## Exame do APK e pedido de token
 
-Sessão do microG fechado até a resposta, antes da mudança: 11,41 s, dos quais 5,44 s em quatro exames completos do mesmo APK.
+Tempo do pedido até a resposta, com o microG fechado. Cinco pares ABBA, os dois binários com a mesma instrumentação. A sessão é nova em cada rodada, sem processo aquecido. O cache de disco do macOS não foi esvaziado, então não é uma medida de disco frio.
 
-| Pedido | Antes | Depois |
+| | Antes | Depois | Diferença |
+| --- | ---: | ---: | ---: |
+| Mediana, N=5 | 10,83 s | 3,53 s | −67% |
+| Mínimo a máximo | 10,55 a 11,53 s | 3,44 a 3,63 s | |
+| CPU da sessão do microG, N=3 | 9,82 s | 2,72 s | −72% |
+| Pico de memória residente, N=3 | 516 MB | 414 MB | −20% |
+
+São sete processos nos dois. O processo da tela, que ninguém pediu, fica parado com 5 MB. CPU e memória têm N=3 porque as duas primeiras rodadas contaram o próprio medidor e foram descartadas.
+
+O que resta nos 3,53 s: criar a sessão 0,75 s, `installd` 0,15 a 0,23 s, ART 1,03 s, início do app 0,96 s, outros cerca de 0,6 s.
+
+A primeira vez com um arquivo novo ainda faz o exame completo. Uma medida só: 6,40 s.
+
+## Abertura dos apps do M07
+
+Pedido até o primeiro quadro, mediana em ms, seis aberturas por célula, ABBA. As 60 terminaram com código 0.
+
+| App | Antes | Depois |
 | --- | ---: | ---: |
-| Um par, provisório | 10,71 s | 6,03 s |
-| Primeira vez com o arquivo, com exame | não se aplica | 6,40 s |
+| VLC | 4910 | 3395 |
+| Gallery | 3413 | 2788 |
+| Notes | 2424 | 2190 |
+| Clock | 2653 | 2577 |
+| Calculadora | 2420 | 2448 |
 
-N=1. Não serve de conclusão. Faltam cinco pares ABBA.
+A Calculadora ficou igual e o Clock quase igual: APK pequeno tem pouco exame a economizar. A memória física não mudou além de 4% em nenhum. Nenhum destes apps usa os serviços Google.
+
+## Drive original
+
+Drive 212668145, laboratório. Cada linha parava o app, na ordem em que apareceu:
+
+| Sintoma | Causa | Correção |
+| --- | --- | --- |
+| Recusa na preparação | Biblioteca sem compressão alinhada só a 4 KiB | [AET-236](../../236-bibliotecas-4k-sem-extracao.md) |
+| `SecurityException` em `grantUriPermission` | A concessão era recusada sem ver antes se quem recebe existe ou já tem acesso | Ordem do Android: provedor ou app ausente não fazem nada, acesso que já existe dispensa a concessão, e só então vale o manifesto |
+| `addAccount: bind failure` | Um terceiro app, de visibilidade indecisa, derrubava a lista inteira de autenticadores | Host e caminho não limitam consulta só por tipo. Um app indeciso fica oculto sozinho |
+
+Sem conta liberada, o Drive pede uma e a tela de login do microG abre em outra janela. Com a conta de teste liberada, recebe um token, chega à `NavigationActivity` e cai: `UnsatisfiedLinkError` em `libcronet.102.0.5005.125.so`, que vem de dentro do microG. **O Drive ainda não funciona.** Nenhum e-mail ou token ficou nos registros do Drive.
 
 ## Testes
 
-Biblioteca com `keystore`: 1383 passaram, 22 ignorados. Com `counter-audit`: 1385 passaram, 22 ignorados. Falta a comparação com o Android de referência.
+Biblioteca com `keystore`: 1387 passaram, 22 ignorados. Com `counter-audit`: 1389 passaram, 22 ignorados. Falta a comparação com o Android de referência.

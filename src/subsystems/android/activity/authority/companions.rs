@@ -164,7 +164,10 @@ impl<A: App> ActivityAuthority<'_, A> {
     /// `ProcessList.startProcessLocked`, for a process that is not running.
     pub(super) fn ensure_process(&mut self, process: &str) -> Result<(), Refusal> {
         let running = |c: &Companion| c.bind.process_name == process;
-        if self.is_main(process) || self.companions.live.iter().any(running) {
+        if self.is_main(process) {
+            return self.wake();
+        }
+        if self.companions.live.iter().any(running) {
             return Ok(());
         }
         if self.companions.live.len() >= MAX_COMPANIONS {

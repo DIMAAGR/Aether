@@ -133,7 +133,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         }
         let bind = &self.start.bind;
         let own = (bind.process_name.as_str(), self.start.pid);
-        let processes: Vec<_> = std::iter::once(own)
+        let processes: Vec<_> = (std::iter::once(own).filter(|_| !self.asleep()))
             .chain(self.companions.processes())
             .collect();
         reply.i32(processes.len() as i32);

@@ -15,4 +15,5 @@ A=g+'authority.stderr'; us=lambda p:next(int(re.search(r'us=(\d+)',l)[1])/1e6 fo
 c=g+'companion-2.stderr'; m=g+'activity-probe.stderr'; any_='.'
 auth=find(c,'getAuthToken: Account'); t0=auth-us(r'name=account code=1 ')
 pts=[('pedido',req),('sessão existe',t0),('installd pronto',t0+us('name=installd')),('ART do 1º processo',find(m,any_)),('app do 1º pronto',find(m,'Installing application')),('ART do 2º processo',find(c,any_)),('app do 2º pronto',find(c,'Installing application')),('microG recebe',find(c,'hasFeatures')),('sai para a rede',find(c,'-- Request --')),('resposta do Google',find(c,'Error was')),('app recebe',end)]
+pts=[x for x in pts if x[1] is not None]  # a process that did not start has none
 print('\t'.join(f'{b[0]}={b[1]-a[1]:.2f}' for a,b in zip(pts,pts[1:])),f'\tTOTAL={end-req:.2f}')

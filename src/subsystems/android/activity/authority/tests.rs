@@ -250,6 +250,7 @@ fn start_without_font_map(conversation: &[Captured]) -> Start {
         shared_storage: None,
         open_storage: None,
         spawn: None,
+        wake: None,
         others: None,
         background: false,
         later_actions: None,

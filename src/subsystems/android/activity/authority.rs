@@ -93,6 +93,7 @@ mod package_installer;
 mod pages;
 mod processes;
 mod provider;
+pub(crate) mod resting;
 mod senders;
 mod services;
 mod shared_files;
@@ -399,6 +400,8 @@ pub(crate) struct Start {
     pub(crate) open_storage: OpenStorage,
     /// Only for an app with a component in another process.
     pub(crate) spawn: SpawnProcess,
+    /// Lets the first process go on, for a session without a window.
+    pub(crate) wake: resting::Wake,
     /// The other installed apps, only for a session that may meet one.
     pub(crate) others: Option<Box<dyn Others>>,
     /// Another app asked for this one: no Activity starts.
@@ -518,6 +521,7 @@ impl Start {
             shared_storage: None,
             open_storage: None,
             spawn: None,
+            wake: None,
             others: None,
             background: false,
             later_actions: None,
@@ -719,6 +723,7 @@ impl Start {
         owner.start.check_display()?;
         host.check()?;
         ready(finish)?;
+        owner.wake_or_rest()?;
         let drained = owner.run_until_destroyed()?;
         host.check()?;
         Ok(drained)
@@ -869,6 +874,7 @@ pub(crate) struct ActivityAuthority<'a, A: App> {
     services: services::Services,
     installer: package_installer::PackageInstaller,
     companions: companions::Companions,
+    rest: Option<resting::Rest>,
     neighbors: neighbors::Neighbors,
     accounts: accounts::Sessions,
     broadcasts: broadcasts::Broadcasts,
@@ -1040,6 +1046,7 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
             services: Default::default(),
             installer: Default::default(),
             companions: Default::default(),
+            rest: None,
             neighbors: Default::default(),
             accounts: Default::default(),
             broadcasts: Default::default(),
@@ -1182,6 +1189,9 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
     }
 
     fn send(&mut self, code: u32, parcel: Parcel) -> Result<(), Refusal> {
+        if self.rest.is_some() {
+            return self.hold(code, parcel);
+        }
         let Some(thread) = self.thread else {
             self.state = State::Lost;
             return Err(out_of_order(self.state));
@@ -1237,6 +1247,8 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
             .map_err(|_| Refusal::Exception(EX_ILLEGAL_STATE, "thread unavailable".into()))?;
         self.thread = Some(thread);
         self.state = State::Attached;
+        // These two come before anything that waited for the process.
+        let rest = self.rest.take();
         // The outbound parcel now owns the reference through delivery.
         if self.start.spawn.is_none() {
             self.start.font_map = None;
@@ -1251,7 +1263,9 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
                 .retain(|(name, _)| name != "window");
         }
         sent?;
-        self.set_process_state(PROCESS_STATE_CACHED_EMPTY)
+        self.set_process_state(PROCESS_STATE_CACHED_EMPTY)?;
+        self.rest = rest;
+        Ok(())
     }
 
     fn launch_items(launch: Box<LaunchActivity>, token: Token) -> [Item; 2] {
@@ -1699,7 +1713,11 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
                 if !self.start.background {
                     self.launch()?;
                 }
-                self.admit_neighbors();
+                if self.rested()? {
+                    self.show_screens();
+                } else {
+                    self.admit_neighbors();
+                }
             }
             (ACTIVITY_MANAGER_NODE, GET_CONTENT_PROVIDER) => {
                 request
@@ -1869,12 +1887,12 @@ impl<A: App> ActivityAuthority<'_, A> {
     }
 
     fn fire_alarms(&mut self) -> io::Result<()> {
+        if !self.bound() {
+            return Ok(());
+        }
         let Some(facades) = &mut self.facades else {
             return Ok(());
         };
-        if self.thread.is_none() {
-            return Ok(());
-        }
         for sender in facades.due_alarms()? {
             match self.send_pending(Some(sender), None, None) {
                 Ok(result) => eprintln!("alarm: fired result={result}"),
@@ -2220,7 +2238,7 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
         }
         if call.node == SETTINGS_NODE {
             if self.active()
-                && self.thread.is_some()
+                && self.bound()
                 && self.settings_issued
                 && self.own_process(call)
                 && let Some((_, provider)) = &mut self.start.settings

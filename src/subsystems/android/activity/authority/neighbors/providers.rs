@@ -4,7 +4,7 @@
 //! as r1 does while the process of the provider starts. The app waits by
 //! itself for `notifyContentProviderPublishStatus`.
 use super::*;
-use crate::android::package::parcel_info::ProviderInfo;
+use crate::android::package::parcel_info::{PathPermission, ProviderInfo};
 
 pub(in super::super) const NOTIFY_PUBLISHED: u32 = 58;
 const REF_PROVIDER: u32 = 32;
@@ -18,6 +18,7 @@ const FIRST_LINK_NODE: u64 = 1 << 35;
 
 const MODES: i32 = provider::READ | provider::WRITE;
 const PREFIX: i32 = 0x80;
+const PERSISTABLE: i32 = 0x40;
 const MAX_WANTED: usize = 256;
 const MAX_LEASES: usize = 1024;
 const MAX_GRANTS: usize = 1024;
@@ -86,6 +87,35 @@ pub(super) fn authority_of(uri: &str) -> Option<&str> {
         .split(['/', '?', '#'])
         .next())
     .filter(|name| !name.is_empty())
+}
+
+/// `checkHoldingPermissionsInternalUnlocked`, for another app that holds what
+/// `held` says.
+fn may_open(
+    info: &ProviderInfo,
+    path: &str,
+    modes: i32,
+    mut held: impl FnMut(&str) -> bool,
+) -> bool {
+    if !info.component.exported {
+        return false;
+    }
+    let mut met = |mode: i32, whole: &Option<String>, of: fn(&PathPermission) -> &Option<String>| {
+        if modes & mode == 0 || whole.as_deref().is_some_and(&mut held) {
+            return true;
+        }
+        let mut open = whole.is_none();
+        let paths = info.path_permissions.iter().flatten().rev();
+        for name in paths.filter(|p| p.pattern.accepts(path)).filter_map(|p| of(p).as_deref()) {
+            if held(name) {
+                return true;
+            }
+            open = false;
+        }
+        open
+    };
+    met(provider::READ, &info.read_permission, |p| &p.read)
+        && met(provider::WRITE, &info.write_permission, |p| &p.write)
 }
 
 fn path_of(uri: &str) -> &str {
@@ -507,26 +537,48 @@ impl<A: App> ActivityAuthority<'_, A> {
     /// `UriGrantsManagerService.checkGrantUriPermission` for this app, which
     /// may only grant what its own providers offer.
     fn grant(&mut self, package: String, uri: String, modes: i32) -> Result<(), Refusal> {
-        if modes & MODES == 0 || package == self.start.bind.package_name {
+        if modes & MODES == 0 {
             return Ok(());
         }
-        let info = authority_of(&uri).and_then(|authority| {
-            let packages = self.start.packages.as_ref()?;
-            packages.declared_provider(&self.start.bind.info, authority).ok()?
-        });
-        let allowed = info.is_some_and(|info| {
-            let patterns = info.uri_permission_patterns.as_deref().unwrap_or_default();
-            info.grant_uri_permissions
-                && (patterns.is_empty()
-                    || patterns
-                        .iter()
-                        .any(|pattern| pattern.accepts(path_of(&uri))))
-        });
+        let refused = || {
+            let reason = format!("this app does not grant permission to {uri}");
+            Err(Refusal::Exception(EX_SECURITY, reason))
+        };
+        let Some(authority) = authority_of(&uri) else {
+            return refused();
+        };
+        let info = (self.start.packages.as_ref())
+            .and_then(|packages| packages.declared_provider(&self.start.bind.info, authority).ok()?);
+        let Some(info) = info else {
+            // r1 only logs when no provider that this app sees has the name.
+            let theirs = (self.start.others.as_mut())
+                .is_some_and(|others| !matches!(others.provider(authority, &|_| false), Ok(None)));
+            return if theirs { refused() } else { Ok(()) };
+        };
+        let holds = if package == self.start.bind.package_name {
+            true
+        } else {
+            let Some(others) = &mut self.start.others else {
+                return Ok(());
+            };
+            let failed = |error| unanswered(format!("package {package}: {error}"));
+            // It does the same for an app that is not installed.
+            let Some(uid) = others.uid_of_any(&package).map_err(failed)? else {
+                return Ok(());
+            };
+            may_open(&info, path_of(&uri), modes, |name| others.admits(uid, Some(name)))
+        };
+        // Whoever may already open it needs no simple grant.
+        if holds && !info.force_uri_permissions && modes & (PERSISTABLE | PREFIX) == 0 {
+            return Ok(());
+        }
+        let patterns = info.uri_permission_patterns.as_deref().unwrap_or_default();
+        let allowed = match patterns {
+            [] => info.grant_uri_permissions,
+            _ => (patterns.iter()).any(|pattern| pattern.accepts(path_of(&uri))),
+        };
         if !allowed {
-            return Err(Refusal::Exception(
-                EX_SECURITY,
-                format!("this app does not grant permission to {uri}"),
-            ));
+            return refused();
         }
         let grants = &mut self.neighbors.providers.grants;
         let prefix = modes & PREFIX != 0;
