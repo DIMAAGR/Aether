@@ -45,7 +45,7 @@ A referência reprovou itens já marcados acima: 39 de 62 respostas iguais. O gr
 
 **Falta**, nesta ordem:
 
-1. Login real pelo microG. **Pronto para o mantenedor tentar: a página do Google abre no microG pela [AET-226](226-webview-nativa.md), no laboratório.** Antes disso, faltava a WebView. Os dois APKs oficiais estão no laboratório, com hash e signatário conferidos. O microG abre, chega a "Google Accounts" e fecha ao tocar em "Add Google account": `LoginActivity.createWebView` recebe `UnsupportedOperationException` de `WebViewFactory.getProvider`. Nenhuma senha foi pedida. [Evidência](evidencias/201/microg-login-sem-webview.txt). A WebView está na [AET-226](226-webview-nativa.md), trazida para o M07.5 pelo mantenedor.
+1. Login real pelo microG. **Feito pelo mantenedor em 27/12/2026, no laboratório, pela WebView da [AET-226](226-webview-nativa.md). O Aether guardou a conta. Falta conferir a conta ao reabrir e usá-la em outro app.** Antes disso, faltava a WebView. Os dois APKs oficiais estão no laboratório, com hash e signatário conferidos. O microG abre, chega a "Google Accounts" e fecha ao tocar em "Add Google account": `LoginActivity.createWebView` recebe `UnsupportedOperationException` de `WebViewFactory.getProvider`. Nenhuma senha foi pedida. [Evidência](evidencias/201/microg-login-sem-webview.txt). A WebView está na [AET-226](226-webview-nativa.md), trazida para o M07.5 pelo mantenedor.
 
 Provado na `0.23.51+209`, com a tela desbloqueada: tela de outro app, consentimento, escolha e adição de conta. [Evidência](evidencias/201/README.md#a-folha-com-o-mac-desbloqueado-02351209).
 
