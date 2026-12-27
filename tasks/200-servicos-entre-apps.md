@@ -107,7 +107,7 @@ As partes 1 e 2 não dependem da ponte. Nenhuma parte lê outro app se o manifes
 
 ## Parte 7. Tela de outro app (plano de 27/12/2026)
 
-**Estado: planejada, sem código.** É o que falta para o login por um autenticador de outro app ([AET-201](201-contas-locais.md)), caso do microG.
+**Estado: em andamento.** Passo 1 pronto, a tela em si ainda não. É o que falta para o login por um autenticador de outro app ([AET-201](201-contas-locais.md)), caso do microG.
 
 **Hoje, lido no código em `0bf67e46`:**
 
@@ -126,14 +126,23 @@ As partes 1 e 2 não dependem da ponte. Nenhuma parte lê outro app se o manifes
 
 **Alternativas descartadas.** Encerrar a sessão e abrir outra com janela perde o pedido em andamento, que vive na memória do processo. Mostrar a tela na janela de quem pediu mistura dois apps no mesmo compositor e enfraquece a separação entre sessões.
 
-**Perguntas a responder antes do código:**
+**Perguntas do plano.** As duas primeiras foram respondidas pelo Android 15 com a [screens-probe](../tests/fixtures/screens-probe/), 31 respostas iguais em quatro rodadas ([referência](../tests/differential/screens.expected)).
 
-| Pergunta | Como responder |
+| Pergunta | Resposta |
 | --- | --- |
-| Uma tela de autenticador não exportada abre para outro app? | Caso novo no `accounts-probe`, no Android 15 |
-| Que resultado recebe quem usa `startActivityForResult` com uma tela em outra tarefa? | Idem |
-| `serve_visual` aceita canal de quadros sem leitor até a janela abrir? | Teste com o par criado e nenhum quadro |
-| O Zephyr exige a porta de `IosurfaceHub` desde o início do provedor. Quanto custa criá-la sempre? | Medir a sessão sem janela com e sem ela |
+| Uma tela de autenticador não exportada abre para outro app? | Não. `startActivity` lança `SecurityException`, e quem pediu a conta fica sem resposta até desistir |
+| Que resultado recebe quem usa `startActivityForResult` com uma tela em outra tarefa? | Cancelado na hora (`0`, sem dados). A tela abre sem chamador e como raiz da tarefa |
+| `serve_visual` aceita canal de quadros sem leitor até a janela abrir? | Pela leitura do código, sim: `poll` só inclui o canal depois de um quadro oferecido. Falta o teste |
+| Quanto custa criar sempre a porta de `IosurfaceHub` do Zephyr? | Aberta. Medir a sessão sem janela com e sem ela |
+
+A referência também mostrou:
+
+- O resultado chega entre a pausa e a volta (`pause result resume`). É a sequência que a volta das Configurações já usa aqui.
+- A tela vê quem pediu com `getCallingPackage` só quando há resultado a devolver. O referrer é o app que pediu, menos na primeira abertura, em que veio vazio. A hipótese é o filtro de visibilidade do Android: o dono só passa a ver quem o abriu depois dessa abertura.
+- Tela não exportada ou com permissão que falta dá `SecurityException`. App que não se vê e classe que não existe dão `ActivityNotFoundException`.
+- Se o dono cai com a tela aberta, quem pediu recebe cancelado.
+
+**Passo 1, objetos nos extras (27/12/2026). Concluído.** Um Intent para uma Activity do próprio app, e o resultado que ela devolve, levam os objetos dos extras: referências do app (`ResultReceiver`, `Messenger`) e `PendingIntent` vivo da sessão. Antes a abertura era recusada. A autoridade segura cada referência enquanto existir uma cópia do Intent (`binder/kept.rs`). Continuam recusados arquivo, nó que não é `PendingIntent` do app e objeto destinado ao Mac. Teste `a_launch_carries_the_objects_of_its_extras_and_lets_them_go`, suíte com 1.344 aprovados. Falta ver em um app com janela.
 
 **Recusas a provar.** Activity não exportada, permissão que falta, app que não se vê, pedido sem Activity em primeiro plano, segunda tela com a primeira aberta, app dono que morre com a tela aberta, Intent trocado por quem pediu.
 

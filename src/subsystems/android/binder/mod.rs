@@ -5,6 +5,7 @@ pub(crate) mod bundle;
 mod context_transport;
 mod domain;
 mod first_use;
+pub(crate) mod kept;
 pub(crate) mod host_service;
 mod members;
 mod node_refs;

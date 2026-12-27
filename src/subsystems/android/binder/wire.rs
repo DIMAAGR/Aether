@@ -84,15 +84,29 @@ impl<'a> Reader<'a> {
     /// still check each non-zero node against their own issued-token registry
     /// before re-emitting it.
     pub(crate) fn local_binders_in(&self, data: &[u8], end: u64) -> Vec<(u64, u64)> {
+        const TYPE_BINDER: u32 = 0x7362_2a85;
+        (self.objects_in(data, end).into_iter())
+            .filter(|(_, kind, binder, cookie)| *kind == TYPE_BINDER && binder == cookie)
+            .map(|(rel, _, binder, _)| (rel, binder))
+            .collect()
+    }
+
+    /// The same for references to objects of others, which last as long as the
+    /// call that brought them.
+    pub(crate) fn handles_in(&self, data: &[u8], end: u64) -> Vec<(u64, u32)> {
+        (self.objects_in(data, end).into_iter())
+            .filter(|(_, kind, ..)| *kind == TYPE_HANDLE)
+            .filter_map(|(rel, _, handle, _)| Some((rel, u32::try_from(handle).ok()?)))
+            .collect()
+    }
+
+    fn objects_in(&self, data: &[u8], end: u64) -> Vec<(u64, u32, u64, u64)> {
         let padded = data.len().next_multiple_of(4) as u64;
         let Some(start) = end.checked_sub(padded) else {
             return Vec::new();
         };
-        const TYPE_BINDER: u32 = 0x7362_2a85;
         const OBJECT_SIZE: usize = 24;
-        self.objects
-            .iter()
-            .copied()
+        (self.objects.iter())
             .filter_map(|offset| {
                 let rel = offset.checked_sub(start)?;
                 let idx = usize::try_from(rel).ok()?;
@@ -100,7 +114,7 @@ impl<'a> Reader<'a> {
                 let kind = u32::from_le_bytes(obj[0..4].try_into().ok()?);
                 let binder = u64::from_le_bytes(obj[8..16].try_into().ok()?);
                 let cookie = u64::from_le_bytes(obj[16..24].try_into().ok()?);
-                (kind == TYPE_BINDER && binder == cookie).then_some((rel, binder))
+                Some((rel, kind, binder, cookie))
             })
             .collect()
     }

@@ -1,0 +1,21 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.example.screens">
+    <permission android:name="org.example.screens.ENTER" android:protectionLevel="signature" />
+    <application android:label="Screens Probe">
+        <activity android:name="org.example.screens.OwnerActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <activity android:name="org.example.screens.Screen" android:exported="true" />
+        <activity android:name="org.example.screens.PrivateScreen" android:exported="false" />
+        <activity android:name="org.example.screens.GuardedScreen" android:exported="true"
+            android:permission="org.example.screens.ENTER" />
+        <activity-alias android:name="org.example.screens.SingleScreen" android:exported="true"
+            android:targetActivity="org.example.screens.Screen" />
+        <service android:name="org.example.screens.AuthenticatorService" android:exported="true">
+            <intent-filter><action android:name="android.accounts.AccountAuthenticator" /></intent-filter>
+            <meta-data android:name="android.accounts.AccountAuthenticator" android:resource="@xml/authenticator" />
+        </service>
+    </application>
+</manifest>

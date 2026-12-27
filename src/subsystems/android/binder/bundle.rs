@@ -13,7 +13,11 @@ use super::{
     TYPE_FD,
     wire::{Reader, Writer},
 };
-use std::io::{self, ErrorKind};
+use super::kept::Kept;
+use std::{
+    io::{self, ErrorKind},
+    sync::Arc,
+};
 
 /// `BaseBundle.BUNDLE_MAGIC`, "BNDL".
 const MAGIC: i32 = 0x4C44_4E42;
@@ -192,6 +196,15 @@ struct Entry<'a> {
 pub(crate) struct PrivateExtras {
     body: Box<[u8]>,
     local_binders: Box<[(u64, u64)]>,
+    handles: Box<[(u64, u32)]>,
+    kept: Option<Keeping>,
+}
+
+/// What the owner agreed to pass on, and the references that this keeps.
+#[derive(Clone, PartialEq, Eq)]
+struct Keeping {
+    offsets: Box<[u64]>,
+    _references: Arc<Kept>,
 }
 
 impl std::fmt::Debug for PrivateExtras {
@@ -255,7 +268,7 @@ impl PrivateExtras {
     pub(crate) fn of(body: Vec<u8>) -> Self {
         Self {
             body: body.into(),
-            local_binders: Box::new([]),
+            ..Default::default()
         }
     }
 
@@ -270,7 +283,33 @@ impl PrivateExtras {
         Ok(Some(Self {
             body: data.into(),
             local_binders: local_binders.into(),
+            handles: request.handles_in(data, request.position()).into(),
+            kept: None,
         }))
+    }
+
+    /// The references inside, each as often as it is there.
+    pub(crate) fn handles(&self) -> Vec<u32> {
+        self.handles.iter().map(|(_, handle)| *handle).collect()
+    }
+
+    /// How many objects of `objects` are not one that [`Self::keep`] passes on.
+    pub(crate) fn strange(&self, objects: usize, owned: impl Fn(u64) -> bool) -> bool {
+        let known = (self.local_binders.iter())
+            .filter(|(_, node)| *node == 0 || owned(*node))
+            .count();
+        known + self.handles.len() != objects
+    }
+
+    /// From now on the copies carry these references and the nodes `owned`.
+    pub(crate) fn keep(&mut self, references: Arc<Kept>, owned: impl Fn(u64) -> bool) {
+        let nodes = (self.local_binders.iter())
+            .filter(|(_, node)| *node != 0 && owned(*node))
+            .map(|(at, _)| *at);
+        self.kept = Some(Keeping {
+            offsets: nodes.chain(self.handles.iter().map(|(at, _)| *at)).collect(),
+            _references: references,
+        });
     }
 
     /// The entries that an intent for the system may carry. A value without a
@@ -401,6 +440,7 @@ impl PrivateExtras {
         Ok(Self {
             body: w.bytes.into(),
             local_binders: local_binders.into(),
+            ..Default::default()
         })
     }
 
@@ -457,7 +497,7 @@ impl PrivateExtras {
         }
         Self {
             body: w.bytes.into(),
-            local_binders: Box::new([]),
+            ..Default::default()
         }
     }
 
@@ -480,11 +520,16 @@ impl PrivateExtras {
             writer.i32(MAGIC);
             let start = writer.bytes.len() as u64;
             writer.bytes.extend_from_slice(&self.body);
-            for &(rel, node) in &self.local_binders {
-                if node == 0 || allow_node(node) {
-                    objects.push(start + rel);
-                }
-            }
+            let kept = self.kept.iter().flat_map(|kept| kept.offsets.iter());
+            let mut passed: Vec<u64> = (self.local_binders.iter())
+                .filter(|(_, node)| *node == 0 || allow_node(*node))
+                .map(|(rel, _)| rel)
+                .chain(kept)
+                .map(|rel| start + rel)
+                .collect();
+            passed.sort_unstable();
+            passed.dedup();
+            objects.append(&mut passed);
         }
     }
 }
@@ -728,6 +773,7 @@ mod tests {
         let with_binder = PrivateExtras {
             body: w.bytes.into(),
             local_binders: Box::new([(at, 9)]),
+            ..Default::default()
         };
         let moved = with_binder.with(&["a"], &[]).unwrap();
         let [(now, 9)] = *moved.local_binders else {

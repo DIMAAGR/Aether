@@ -4,6 +4,7 @@ use super::grants::{NAMES, REQUEST_PERMISSIONS};
 use super::*;
 use crate::android::{
     activity::transaction::ActivityResult,
+    binder::kept::Kept,
     package::{app_info::FLAG_NO_HISTORY, authority::Wanted},
 };
 
@@ -251,7 +252,14 @@ impl<A: App> ActivityAuthority<'_, A> {
         if !matches!(self.state, State::Resumed | State::Pausing) {
             return Err(out_of_order(self.state));
         }
-        let (launch, wanted) = match self.destination(call, request)? {
+        let destination = match self.destination(call, request)? {
+            Destination::Private(mut launch, wanted) if launch.intent.extras.is_some() => {
+                self.keep_extras(&mut launch.intent)?;
+                Destination::Private(launch, wanted)
+            }
+            other => other,
+        };
+        let (launch, wanted) = match destination {
             Destination::Permissions(code, who, names) => {
                 return self.request_permissions(code, who, names);
             }
@@ -821,13 +829,59 @@ impl<A: App> ActivityAuthority<'_, A> {
             && (sender.nullable_local_binder()).is_ok_and(|node| self.senders.owns(node))
     }
 
+    /// Keep what the extras carry as long as a copy of the Intent is here.
+    pub(super) fn keep_extras(&mut self, intent: &mut Intent) -> Result<(), Refusal> {
+        let Some(extras) = &mut intent.extras else {
+            return Ok(());
+        };
+        let mut held = Vec::new();
+        for handle in extras.handles() {
+            if let Err(refusal) = self.services.hold(self.app, handle) {
+                (held.into_iter()).for_each(|handle| self.services.release(self.app, handle));
+                return Err(refusal);
+            }
+            held.push(handle);
+        }
+        let senders = &self.senders;
+        extras.keep(Kept::new(held, &self.released), |node| {
+            senders.owns(Some(node))
+        });
+        Ok(())
+    }
+
+    /// Whether these are not all references of the app, its live senders or
+    /// null, in the extras. A file is not passed on.
+    fn strange_extras(&self, intent: &Intent, objects: usize) -> bool {
+        intent
+            .extras
+            .as_ref()
+            .is_none_or(|extras| extras.strange(objects, |node| self.senders.owns(Some(node))))
+    }
+
     fn destination(
         &self,
         call: &Call<'_>,
         request: &mut Reader<'_>,
     ) -> Result<Destination, Refusal> {
+        let mut only_here = false;
+        let found = self.find_destination(call, request, &mut only_here)?;
+        match found {
+            Destination::Private(..) | Destination::Unresolved(_) => Ok(found),
+            // The Mac cannot take an object of the app.
+            _ if only_here => Err(denied()),
+            _ => Ok(found),
+        }
+    }
+
+    fn find_destination(
+        &self,
+        call: &Call<'_>,
+        request: &mut Reader<'_>,
+        only_here: &mut bool,
+    ) -> Result<Destination, Refusal> {
         let caller = self.launch_caller(request)?;
         let bind = &self.start.bind;
+        let place = request.position();
         let mut intent = match Intent::read_activity(request) {
             // Fields that only another application could consume.
             Err(error) if error.kind() == io::ErrorKind::Unsupported => {
@@ -835,6 +889,7 @@ impl<A: App> ActivityAuthority<'_, A> {
             }
             intent => intent.map_err(malformed)?,
         };
+        let end = request.position();
         // An own component receives the data like any other extra.
         let (tag, data) = match intent.uri.take_if(|_| intent.component.is_none()) {
             Some((tag, uri)) => (Some(tag), Some(uri)),
@@ -869,6 +924,14 @@ impl<A: App> ActivityAuthority<'_, A> {
         if resolved != intent.mime_type && !provided {
             return Err(denied());
         }
+        // What the extras carry stays with the Intent. `carried` says whether
+        // that is something only an app of this session can take.
+        let (inside, outside): (Vec<u64>, Vec<u64>) = (call.objects.iter())
+            .partition(|at| (place..end).contains(*at));
+        let carried = !inside.is_empty();
+        if carried && self.strange_extras(&intent, inside.len()) {
+            return Err(denied());
+        }
         let result_to = request.position();
         // A service, a receiver or the application itself names no Activity.
         // r1 then opens it in a task, and there is nobody to get a result.
@@ -890,15 +953,13 @@ impl<A: App> ActivityAuthority<'_, A> {
                 .as_ref()
                 .is_some_and(|who| who.starts_with(PERMISSIONS_WHO));
         let last = named.map(|_| result_to);
-        let expected = match *call.objects {
-            [first, sender, ref rest @ ..] if rest.len() == usize::from(last.is_some()) => {
-                first == caller
-                    && rest.first().copied() == last
-                    && self.chooser_sender(call, &intent, sender)
-            }
-            [first, ref rest @ ..] => first == caller && rest.first().copied() == last,
+        let expected = match outside[..] {
+            [first, ref rest @ ..] => first == caller && rest.iter().copied().eq(last),
             [] => false,
         };
+        let chooses =
+            matches!(inside[..], [sender] if self.chooser_sender(call, &intent, sender));
+        *only_here = carried && !chooses;
         if !expected || (who.is_some() && !asks) {
             return Err(denied());
         }
@@ -1145,18 +1206,24 @@ impl<A: App> ActivityAuthority<'_, A> {
         call: &Call<'_>,
         request: &mut Reader<'_>,
     ) -> Result<(), Refusal> {
-        if call.objects != [request.position()] {
+        let Some((_, carried)) = (call.objects.split_first())
+            .filter(|(first, _)| **first == request.position())
+        else {
             return Err(denied());
-        }
+        };
         let token = (request.nullable_local_binder().map_err(malformed)?).ok_or_else(denied)?;
         let code = request.i32().map_err(malformed)?;
         let data = match request.i32().map_err(malformed)? {
-            0 => None,
+            0 if carried.is_empty() => None,
             1 => {
-                let intent = Intent::read_activity(request).map_err(malformed)?;
+                let mut intent = Intent::read_activity(request).map_err(malformed)?;
                 if intent.clip.is_some() {
                     return Err(unanswered("result with clip data"));
                 }
+                if !carried.is_empty() && self.strange_extras(&intent, carried.len()) {
+                    return Err(denied());
+                }
+                self.keep_extras(&mut intent)?;
                 Some(Box::new(intent))
             }
             _ => return Err(malformed(io::ErrorKind::InvalidData.into())),

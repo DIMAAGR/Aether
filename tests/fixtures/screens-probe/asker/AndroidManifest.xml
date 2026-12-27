@@ -1,0 +1,11 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.example.screensasker">
+    <queries><package android:name="org.example.screens" /></queries>
+    <application android:label="Screens Asker">
+        <activity android:name="org.example.screens.AskerActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

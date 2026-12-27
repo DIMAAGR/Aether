@@ -230,7 +230,7 @@ impl Item {
                 match &result.data {
                     Some(intent) => {
                         writer.i32(1);
-                        intent.write(writer);
+                        intent.write_with_objects(writer, offsets, |_| false);
                     }
                     None => {
                         writer.i32(0);
@@ -247,7 +247,7 @@ impl Item {
                 writer.i32(1); // resumed after the transaction
                 // A typed list with one non-null ReferrerIntent.
                 writer.i32(1).i32(1);
-                intent.write(writer);
+                intent.write_with_objects(writer, offsets, |_| false);
                 match referrer {
                     Some(referrer) => writer.string(referrer),
                     None => writer.i32(-1),
@@ -296,7 +296,7 @@ impl LaunchActivity {
     fn write(&self, writer: &mut Writer, offsets: &mut Vec<u64>) {
         self.token.write(writer, offsets);
         writer.i32(1);
-        self.intent.write(writer);
+        (self.intent).write_with_objects(writer, offsets, |_| false);
         writer.i32(self.ident).i32(1);
         self.info.write_to(writer);
         writer.i32(1);

@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-27 · Intents carry their objects.** An Activity that an app opens for itself, and the result it gives back, now keep the `ResultReceiver`, `Messenger` or `PendingIntent` in their extras. Before, the start was refused. 1,344 unit tests pass. Not yet seen in an app with a window. A new probe also recorded 31 answers of Android 15 about opening the screen of another app, which is the next step. [Task](../../tasks/200-servicos-entre-apps.md).
+
 **2026-12-27 · Sockets lost between processes · 0.23.43+201.** macOS can end a socket that is on its way to another process once the sender closes its copy. An app connection could be born closed. The sender now keeps its copy until the socket arrives. The new test lost 271 of 10,000 sockets before, and none now. Each handover costs 6.0 µs instead of 1.2 µs. [Evidence](../../tasks/evidencias/204/README.md#soquetes-em-trânsito-02343201).
 
 **2026-12-26 · App network against Android 15 · 0.23.42+200.** A socket family that Aether did not know ended the app. Now 116 of 117 answers equal those of Android. `DatagramSocket`, closing a `SocketChannel`, `NetworkInterface`, and servers on `127.0.0.1` work. A local server opens no port on the Mac. [Evidence](../../tasks/evidencias/204/README.md).

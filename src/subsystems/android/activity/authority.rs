@@ -28,6 +28,7 @@ use crate::subsystems::android::{
         host_service::{
             Call, HeldHandle, HostEvent, HostService, NODE, Service, Stability, push_binder,
         },
+        kept::Released,
         wire::{Binder, Reader, Writer},
     },
     display::display_manager::DisplayManager,
@@ -853,6 +854,8 @@ pub(crate) struct ActivityAuthority<'a, A: App> {
     // The app receives the translated node in bindApplication.
     facades: Option<Facades<'a, A>>,
     senders: senders::Senders,
+    /// References that no Intent keeps any more.
+    released: Released,
     services: services::Services,
     installer: package_installer::PackageInstaller,
     companions: companions::Companions,
@@ -1022,6 +1025,7 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
             display: None,
             facades: None,
             senders: Default::default(),
+            released: Default::default(),
             services: Default::default(),
             installer: Default::default(),
             companions: Default::default(),
@@ -2017,6 +2021,9 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
     }
 
     fn answer_with_file(&mut self, call: &Call<'_>, input_file: Option<&File>) -> Parcel {
+        for handle in self.released.take() {
+            self.services.release(self.app, handle);
+        }
         if self.reply_flags(call.node, call.code) == STATUS_CODE {
             eprintln!(
                 "activity-authority: unknown node={} code={} uid={}",

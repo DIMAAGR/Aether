@@ -2155,6 +2155,147 @@ fn private_extras_visit_only_the_same_app_after_draw() {
     }
 }
 
+/// A `ResultReceiver`, a `Messenger` or a `PendingIntent` of the app in the
+/// extras reaches the Activity as it is, for as long as the Intent is here.
+#[test]
+fn a_launch_carries_the_objects_of_its_extras_and_lets_them_go() {
+    const RECEIVER: u32 = 77;
+    let recorder = Recorder::default();
+    let mut owner = ActivityAuthority::new(&recorder, calculator_plan());
+    owner.state = State::Resumed;
+    owner.thread = Some(THREAD);
+    owner.window_drawn = true;
+    let package = owner.start.bind.package_name.clone();
+    let sender = {
+        let mut request = Writer::default();
+        request.i32(1).string(&package).i32(-1);
+        request.i32(0x7362_2a85).i32(0).i64(0).i64(0).i32(0);
+        request.i32(-1).i32(7).i32(1).i32(1);
+        Intent {
+            component: Some((package.clone(), "Chosen".into())),
+            content_user_hint: -2,
+            ..Default::default()
+        }
+        .write(&mut request);
+        request.i32(-1).i32(1 << 26).i32(0).i32(0);
+        let mut reader = Reader::new(&request.bytes);
+        (owner.senders.get(&package, 35, &mut reader).ok().flatten()).expect("a sender")
+    };
+    type Put<'a> = &'a dyn Fn(&mut Writer, &mut Vec<u64>);
+    // The Intent, the place of its extras and the objects of the request.
+    let ask = |own: bool, put: Put<'_>| {
+        let (mut w, mut offsets) = (Writer::default(), Vec::new());
+        w.interface(ACTIVITY_TASK_MANAGER);
+        w.handle(&mut offsets, THREAD);
+        w.string(&package).i32(-1).i32(1);
+        let class = "org.fossify.math.activities.SettingsActivity";
+        Intent {
+            action: (!own).then(|| "android.settings.WIFI_SETTINGS".into()),
+            component: own.then(|| (package.clone(), class.into())),
+            content_user_hint: -2,
+            ..Default::default()
+        }
+        .write(&mut w);
+        w.bytes.truncate(w.bytes.len() - 8);
+        let (mut value, mut inside) = (Writer::default(), Vec::new());
+        value.string("android.os.ResultReceiver");
+        put(&mut value, &mut inside);
+        let length = value.bytes.len() as i32;
+        // The count, the key, the kind and the length come before it.
+        w.i32(length + 20).i32(0x4c44_4e42);
+        w.i32(1).string("a").i32(4).i32(length);
+        let start = w.bytes.len() as u64;
+        w.bytes.extend(value.bytes);
+        w.i32(0);
+        offsets.extend(inside.iter().map(|at| start + at));
+        w.i32(-1);
+        push_binder(&mut w, &mut offsets, ACTIVITY_TOKEN);
+        w.i32(-1).i32(-1).i32(0).i32(0).i32(0);
+        (w.bytes, offsets)
+    };
+    let resolve = |owner: &ActivityAuthority<'_, Recorder>, (bytes, objects): &(Vec<u8>, Vec<u64>)| {
+        let call = Call {
+            node: ACTIVITY_TASK_MANAGER_NODE,
+            code: START_ACTIVITY,
+            uid: UID,
+            pid: PID,
+            security_context: b"u:r:untrusted_app:s0:c9,c256,c512,c768\0",
+            parcel: bytes,
+            objects,
+        };
+        let mut request = Reader::with_objects(call.parcel, call.objects);
+        request.interface(ACTIVITY_TASK_MANAGER).unwrap();
+        owner.private_launch(&call, &mut request)
+    };
+    let live = ask(true, &|w, at| {
+        w.handle(at, RECEIVER);
+        push_binder(w, at, sender);
+        w.handle(at, RECEIVER);
+    });
+    let mut launch = resolve(&owner, &live).ok().expect("a launch");
+    // Until the Intent is kept, nothing of it is passed on.
+    let objects = |launch: &LaunchActivity| {
+        let items = [Item::Launch(Box::new(launch.clone()))];
+        let (bytes, offsets) = transaction::schedule(&items);
+        let kinds = offsets.iter().map(|at| {
+            let object = &bytes[*at as usize..][..24];
+            let value = u64::from_le_bytes(object[8..16].try_into().unwrap());
+            (u32::from_le_bytes(object[..4].try_into().unwrap()), value)
+        });
+        kinds.collect::<Vec<_>>()
+    };
+    let before = objects(&launch);
+    owner.keep_extras(&mut launch.intent).ok().unwrap();
+    assert_eq!(*recorder.watched.borrow(), [RECEIVER]);
+    let after = objects(&launch);
+    let of_app = (0x7368_2a85, u64::from(RECEIVER));
+    let added = [of_app, (0x7362_2a85, sender), of_app];
+    assert_eq!(after.len(), before.len() + 3);
+    assert!(after.windows(3).any(|three| three == added), "{after:?}");
+    // The last copy lets the reference go, at the next call.
+    let copy = launch.clone();
+    drop(launch);
+    let ping = |owner: &mut ActivityAuthority<'_, Recorder>| {
+        owner.answer(&Call {
+            node: 1,
+            code: PING,
+            uid: UID,
+            pid: PID,
+            security_context: b"\0",
+            parcel: &[],
+            objects: &[],
+        });
+    };
+    ping(&mut owner);
+    assert!(recorder.forgotten.borrow().is_empty());
+    drop(copy);
+    ping(&mut owner);
+    assert_eq!(*recorder.forgotten.borrow(), [(RECEIVER, false)]);
+    // A file, a node that is not a sender of the app, or one more object.
+    for strange in [
+        ask(true, &|w, at| {
+            at.push(w.bytes.len() as u64);
+            w.i32(0x6664_2a85).i32(0).i64(5).i64(0).i32(0);
+        }),
+        ask(true, &|w, at| {
+            push_binder(w, at, ACTIVITY_TOKEN);
+        }),
+        ask(true, &|w, at| {
+            push_binder(w, at, sender + 1);
+        }),
+        ask(true, &|w, at| {
+            w.handle(at, RECEIVER);
+            at.push(at[0] + 4);
+        }),
+        // The Mac takes no object of an app.
+        ask(false, &|w, at| {
+            w.handle(at, RECEIVER);
+        }),
+    ] {
+        assert!(resolve(&owner, &strange).is_err());
+    }
+}
+
 /// `ContextImpl.startActivity` from a service, a receiver or the application.
 #[test]
 fn a_start_without_an_activity_opens_in_a_task_and_has_no_result() {
