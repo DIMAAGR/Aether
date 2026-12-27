@@ -247,6 +247,7 @@ fn start_without_font_map(conversation: &[Captured]) -> Start {
         spawn: None,
         others: None,
         background: false,
+        later_actions: None,
         compositor_registered: None,
         settings: Some((info, crate::android::settings::captured_provider())),
         uid: UID,
@@ -2029,7 +2030,7 @@ fn private_extras_leave_the_authority_on_launch() {
     assert_eq!(item.intent.extras, extras);
 }
 
-fn calculator_plan() -> Start {
+pub(super) fn calculator_plan() -> Start {
     let manifest = crate::android::package::inspection_for_tests::calculator();
     let mut plan = captured_start();
     let installed = &mut plan.packages.as_mut().unwrap().packages[0];
@@ -2252,24 +2253,13 @@ fn a_launch_carries_the_objects_of_its_extras_and_lets_them_go() {
     let added = [of_app, (0x7362_2a85, sender), of_app];
     assert_eq!(after.len(), before.len() + 3);
     assert!(after.windows(3).any(|three| three == added), "{after:?}");
-    // The last copy lets the reference go, at the next call.
+    // The last copy lets the reference go, once no call is being answered.
     let copy = launch.clone();
     drop(launch);
-    let ping = |owner: &mut ActivityAuthority<'_, Recorder>| {
-        owner.answer(&Call {
-            node: 1,
-            code: PING,
-            uid: UID,
-            pid: PID,
-            security_context: b"\0",
-            parcel: &[],
-            objects: &[],
-        });
-    };
-    ping(&mut owner);
+    owner.let_go();
     assert!(recorder.forgotten.borrow().is_empty());
     drop(copy);
-    ping(&mut owner);
+    owner.let_go();
     assert_eq!(*recorder.forgotten.borrow(), [(RECEIVER, false)]);
     // A file, a node that is not a sender of the app, or one more object.
     for strange in [

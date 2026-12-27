@@ -250,11 +250,11 @@ pub(super) enum Outcome {
 }
 
 impl Outcome {
-    pub(super) fn write(&self, w: &mut Writer) {
+    pub(super) fn write(&self, w: &mut Writer, objects: &mut Vec<u64>) {
         match self {
             Self::Result(result) => {
                 w.i32(0);
-                result.write(w);
+                result.write_with_objects(w, objects, |_| false);
             }
             Self::Error(code, message) => {
                 w.i32(1).i32(*code).string(message);
@@ -272,6 +272,18 @@ impl Outcome {
             true => Ok(outcome),
             false => Err(io::ErrorKind::InvalidData.into()),
         }
+    }
+}
+
+impl Outcome {
+    /// The app opens a screen first, and the result of the screen follows.
+    pub(super) fn continues(&self, ask: &Ask) -> bool {
+        let Self::Result(result) = self else {
+            return false;
+        };
+        ask.launch
+            && !matches!(ask.code, HAS_FEATURES)
+            && (result.whole_entries()).is_ok_and(|entries| has(&entries, KEY_INTENT))
     }
 }
 
@@ -830,7 +842,7 @@ impl<A: App> ActivityAuthority<'_, A> {
             return;
         }
         let (ask, asker) = (session.ask.clone(), session.asker);
-        match self.account_outcome(&ask, asker, result) {
+        match self.account_outcome(&ask, result) {
             Ok((outcome, true)) => {
                 if let Some(session) = self.accounts.live.iter_mut().find(|s| s.id == id) {
                     session.continued = true;
@@ -873,7 +885,6 @@ impl<A: App> ActivityAuthority<'_, A> {
     fn account_outcome(
         &mut self,
         ask: &Ask,
-        asker: Asker,
         result: PrivateExtras,
     ) -> io::Result<(Outcome, bool)> {
         let entries = result.whole_entries()?;
@@ -929,12 +940,6 @@ impl<A: App> ActivityAuthority<'_, A> {
             let reason = "invalid intent in bundle returned";
             return Ok((Outcome::Error(INVALID_RESPONSE, reason.into()), false));
         }
-        if screen && matches!(asker, Asker::Other { .. }) {
-            // The screen belongs to this session, and the other app cannot
-            // open it yet.
-            let reason = "a screen of another app cannot open yet";
-            return Ok((Outcome::Error(UNSUPPORTED_OPERATION, reason.into()), false));
-        }
         let error = entries.iter().find_map(|(key, value)| match value {
             Extra::Integer(code) if key == ERROR_CODE && *code > 0 => Some(*code),
             _ => None,
@@ -947,7 +952,9 @@ impl<A: App> ActivityAuthority<'_, A> {
             GET_AUTH_TOKEN => &[],
             _ => &[AUTH_TOKEN],
         };
-        let shown = result.with(removed, &added)?;
+        let mut shown = result.with(removed, &added)?;
+        // The screen answers through an object of this session.
+        (self.keep_bundle(&mut shown)).map_err(|_| io::ErrorKind::NotConnected)?;
         Ok((Outcome::Result(shown), screen && ask.launch))
     }
 

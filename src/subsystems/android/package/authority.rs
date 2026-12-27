@@ -1007,8 +1007,7 @@ impl PackageAuthority {
         }
         let name = intent.package.take();
         let mut searched = self
-            .packages
-            .iter()
+            .everyone()
             .filter(|p| name.as_ref().is_none_or(|n| *n == p.manifest.package));
         const DESCRIBE_FLAGS: i64 = 0x1_00c0; // metadata, filter, default only
         if flags & !DESCRIBE_FLAGS == 0
@@ -1047,7 +1046,11 @@ impl PackageAuthority {
         if flags != 0 || resolved.is_some() || intent != plain {
             return unmatched("shape");
         }
-        let package = self.own(call.uid, &name)?;
+        // The caller sees the other ones that were admitted here.
+        let package = match self.others.iter().find(|o| o.installed.manifest.package == name) {
+            Some(other) => &other.installed,
+            None => self.own(call.uid, &name)?,
+        };
         let declared = &package.manifest.declared;
         if !launcher {
             if declared.info_category {

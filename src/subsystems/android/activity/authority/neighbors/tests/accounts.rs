@@ -407,6 +407,115 @@ fn a_session_that_opens_keeps_the_request_and_its_end_is_told() {
     assert!(here.watched.borrow().is_empty());
 }
 
+/// What an authenticator answers when it needs a screen. The screen gets the
+/// response that it will use, as `KEY_ACCOUNT_AUTHENTICATOR_RESPONSE`.
+fn needs_screen(package: &str, response: u64) -> Parcel {
+    let (mut inside, mut binders) = (Writer::default(), Vec::new());
+    inside.i32(1).string("response").i32(4);
+    let length = inside.bytes.len();
+    inside.i32(0);
+    inside.string("android.accounts.AccountAuthenticatorResponse");
+    push_binder(&mut inside, &mut binders, response);
+    let size = (inside.bytes.len() - length - 4) as i32;
+    inside.bytes[length..][..4].copy_from_slice(&size.to_le_bytes());
+
+    let (mut w, mut objects) = (Writer::default(), Vec::new());
+    w.interface("android.accounts.IAccountAuthenticatorResponse")
+        .i32(1);
+    let mut screen = Writer::default();
+    screen.string("android.content.Intent");
+    let mut target = intent(package, "dev.app.Login");
+    target.extras = Some(PrivateExtras::of(inside.bytes.clone()));
+    let mut whole = Writer::default();
+    put_intent(&mut whole, &target);
+    screen.bytes.extend_from_slice(&whole.bytes[4..]);
+    let body_at = screen
+        .bytes
+        .windows(inside.bytes.len())
+        .position(|part| part == inside.bytes)
+        .expect("the extras are in the Intent");
+    let mut body = Writer::default();
+    body.i32(1).string("intent").i32(4);
+    body.i32(screen.bytes.len() as i32);
+    let screen_at = body.bytes.len();
+    body.bytes.extend(screen.bytes);
+    w.i32(body.bytes.len() as i32)
+        .i32(i32::from_le_bytes(*b"BNDL"));
+    let start = w.bytes.len();
+    w.bytes.extend(body.bytes);
+    objects.extend(
+        (binders.iter()).map(|at| start as u64 + screen_at as u64 + body_at as u64 + at),
+    );
+    Parcel::new(w.bytes, objects)
+}
+
+#[test]
+fn a_screen_reaches_another_app_with_its_response_and_the_result_follows() {
+    let (here, there, home) = (Recorder::default(), Recorder::default(), scratch());
+    let mut asker = open(&here, &home, world("dev.other", false, true));
+    let added = call(&mut asker, ADD_ACCOUNT, |w| {
+        w.i32(-1).i32(-1).i32(1).i32(0);
+    });
+    assert_eq!(added, 0);
+    arrive(&mut asker, OTHER_UID, ROOT);
+    let request = received(&carried(&here, ACCOUNT), 71);
+
+    let mut owner = open(&there, &home, World::default());
+    let own = owner.start.bind.package_name.clone();
+    owner.start.others = Some(Box::new(world(&own, true, true)));
+    link(&mut owner, OTHER_UID, ACCOUNT, &request);
+    publish(&mut owner, 0);
+    there.codes();
+    let node = FIRST_ACCOUNT_NODE + 1;
+    let needs = needs_screen(&own, node);
+    owner.oneway(&Call {
+        node,
+        code: 1,
+        uid: owner.start.uid,
+        pid: 0,
+        security_context: b"u:r:untrusted_app:s0:c9,c256,c512,c768\0",
+        parcel: &needs.bytes,
+        objects: &needs.offsets,
+    });
+    let shown = carried(&there, ACCOUNT_DONE);
+    assert_eq!(shown.offsets.len(), 1, "the response goes along");
+    assert!(owner.accounts.waits(node), "the session waits for the screen");
+
+    // The object may come back in the request for the screen, while the
+    // session waits.
+    let mut back = intent(&own, "dev.app.Login");
+    back.extras = Some({
+        let mut r = Reader::with_objects(&needs.bytes, &needs.offsets);
+        r.interface("android.accounts.IAccountAuthenticatorResponse")
+            .unwrap();
+        r.i32().unwrap();
+        PrivateExtras::read(&mut r).unwrap().unwrap()
+    });
+    assert!(!owner.strange_extras(&back, 1));
+
+    // The other app gets it as a reference, and keeps its request open.
+    link(&mut asker, OTHER_UID, ACCOUNT_DONE, &received(&shown, 72));
+    let sent = std::mem::take(&mut *here.sent.borrow_mut());
+    let [(RESPONSE, 1, parcel)] = sent.as_slice() else {
+        panic!("not one answer: {}", sent.len())
+    };
+    assert_eq!(parcel.offsets.len(), 1);
+    let mut r = Reader::new(&parcel.bytes[parcel.offsets[0] as usize..]);
+    let (kind, _flags) = (r.i32().unwrap(), r.i32().unwrap());
+    assert_eq!((kind, r.i32().unwrap()), (0x7368_2a85, 72));
+    assert_eq!(asker.neighbors.known[0].accounts.len(), 1);
+
+    // The screen answers through that object, and only then it is over.
+    let result = [("authAccount", text("new")), ("accountType", text(TYPE))];
+    answer(&mut owner, 1, &options(&result));
+    assert!(!owner.accounts.waits(node) && owner.strange_extras(&back, 1));
+    let done = carried(&there, ACCOUNT_DONE);
+    link(&mut asker, OTHER_UID, ACCOUNT_DONE, &done);
+    let given = vec![pair("accountType", TYPE), pair("authAccount", "new")];
+    assert_eq!(heard(&here), [Ok(given)]);
+    assert!(asker.neighbors.known.is_empty());
+}
+
 /// Without a key store there is no account to look through.
 #[cfg(feature = "keystore")]
 #[test]

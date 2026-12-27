@@ -107,7 +107,7 @@ As partes 1 e 2 não dependem da ponte. Nenhuma parte lê outro app se o manifes
 
 ## Parte 7. Tela de outro app (plano de 27/12/2026)
 
-**Estado: em andamento.** Passo 1 pronto, a tela em si ainda não. É o que falta para o login por um autenticador de outro app ([AET-201](201-contas-locais.md)), caso do microG.
+**Estado: em andamento.** Escrita na `0.23.44+202`. Falta provar com a tela do Mac desbloqueada. É o que falta para o login por um autenticador de outro app ([AET-201](201-contas-locais.md)), caso do microG.
 
 **Hoje, lido no código em `0bf67e46`:**
 
@@ -122,7 +122,7 @@ As partes 1 e 2 não dependem da ponte. Nenhuma parte lê outro app se o manifes
 2. O app que pediu chama `startActivity` com o pacote do outro. `destination` ganha `Destination::Neighbor`. A sessão dele confere visibilidade, exportação e permissão no manifesto, como já faz com serviços, e envia `SCREEN` pela ligação `LINK` sem esperar.
 3. A sessão dona confere tudo de novo com a identidade do canal, lança a Activity com `launch()` a partir de `State::Attached` e avisa o supervisor, que abre a janela.
 4. Fechar a janela termina a Activity e volta a sessão para `Attached`. Ela não encerra enquanto outro app a usar.
-5. Na tela de conta, o Intent leva um Binder de resposta que pertence à sessão dona. Ela guarda o Intent original junto do pedido e usa esse, e não a cópia que voltou do outro app.
+5. Na tela de conta, o Intent leva um Binder de resposta que pertence à sessão dona. Ela confere de novo o Intent que volta do outro app, como o Android: a tela precisa ser exportada, e só entra o objeto de uma sessão de conta ainda aberta. O plano inicial era guardar o original, mas quem pede pode abrir qualquer tela exportada de qualquer forma.
 
 **Alternativas descartadas.** Encerrar a sessão e abrir outra com janela perde o pedido em andamento, que vive na memória do processo. Mostrar a tela na janela de quem pediu mistura dois apps no mesmo compositor e enfraquece a separação entre sessões.
 
@@ -132,8 +132,8 @@ As partes 1 e 2 não dependem da ponte. Nenhuma parte lê outro app se o manifes
 | --- | --- |
 | Uma tela de autenticador não exportada abre para outro app? | Não. `startActivity` lança `SecurityException`, e quem pediu a conta fica sem resposta até desistir |
 | Que resultado recebe quem usa `startActivityForResult` com uma tela em outra tarefa? | Cancelado na hora (`0`, sem dados). A tela abre sem chamador e como raiz da tarefa |
-| `serve_visual` aceita canal de quadros sem leitor até a janela abrir? | Pela leitura do código, sim: `poll` só inclui o canal depois de um quadro oferecido. Falta o teste |
-| Quanto custa criar sempre a porta de `IosurfaceHub` do Zephyr? | Aberta. Medir a sessão sem janela com e sem ela |
+| `serve_visual` aceita canal de quadros sem leitor até a janela abrir? | Pela leitura do código, sim: `poll` só inclui o canal depois de um quadro oferecido. Confirmado nas sessões de contas, que não abrem janela |
+| Quanto custa criar sempre a porta de `IosurfaceHub` do Zephyr? | Nada fora da dispersão: 102,5 MB antes e 96,5 MB agora, mediana de cinco |
 
 A referência também mostrou:
 
@@ -144,14 +144,21 @@ A referência também mostrou:
 
 **Passo 1, objetos nos extras (27/12/2026). Concluído.** Um Intent para uma Activity do próprio app, e o resultado que ela devolve, levam os objetos dos extras: referências do app (`ResultReceiver`, `Messenger`) e `PendingIntent` vivo da sessão. Antes a abertura era recusada. A autoridade segura cada referência enquanto existir uma cópia do Intent (`binder/kept.rs`). Continuam recusados arquivo, nó que não é `PendingIntent` do app e objeto destinado ao Mac. Teste `a_launch_carries_the_objects_of_its_extras_and_lets_them_go`, suíte com 1.344 aprovados. Falta ver em um app com janela.
 
+**Passo 2, a tela (27/12/2026, `0.23.44+202`). Implementado.** Código em `authority/neighbors/screens.rs` e `presenter.rs`. [Evidência](evidencias/200/README.md).
+
+- A janela abre com o primeiro quadro. Uma tela que termina sem desenhar não abre janela, e a sessão volta a atender.
+- Uma tela que mostrou janela encerra a sessão ao terminar. Se outra tela já espera, usa a mesma janela. O pedido que chegou tarde vai para a sessão seguinte.
+- Abrir por alias que não é o do launcher passou a funcionar, e `getLaunchIntentForPackage` responde por outro app visível.
+- **Limite.** Com a tela do Mac bloqueada, a janela não apresenta nem fecha, e o próximo pedido espera o desbloqueio.
+
 **Recusas a provar.** Activity não exportada, permissão que falta, app que não se vê, pedido sem Activity em primeiro plano, segunda tela com a primeira aberta, app dono que morre com a tela aberta, Intent trocado por quem pediu.
 
 **Critérios.**
 
 - [ ] `look.ask_add` de outro app abre a tela do autenticador e o resultado chega a quem pediu.
 - [ ] Fechar a janela sem responder entrega `cancelado` a quem pediu.
-- [ ] A sessão sem janela que nunca mostra tela gasta a mesma memória de antes, dentro da dispersão.
-- [ ] Todas as recusas acima, com teste.
+- [x] A sessão sem janela que nunca mostra tela gasta a mesma memória de antes, dentro da dispersão.
+- [x] Todas as recusas acima, com teste.
 - [ ] Mesmas respostas do Android 15 no `accounts-probe`.
 
 **Fica fora.** Tela de outro app por `PendingIntent`, por ação implícita e a escolha entre vários apps. O consentimento do token e a escolha de conta são telas do sistema, tratadas na AET-201.

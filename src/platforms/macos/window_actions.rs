@@ -7,9 +7,16 @@ use std::{
     io,
     os::{
         fd::{AsFd, BorrowedFd},
-        unix::{ffi::OsStrExt, net::UnixDatagram},
+        unix::{
+            ffi::OsStrExt,
+            net::{UnixDatagram, UnixStream},
+        },
     },
     path::{Path, PathBuf},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 /// The panel that is up. Its answer is the only thing left to read.
@@ -46,6 +53,15 @@ pub(crate) struct WindowActions {
     /// The launcher of the app reads the standard output of the Core. What
     /// the user did with a notification comes back here.
     launcher: Option<UnixDatagram>,
+    /// The window only opens with its first picture.
+    later: Option<Later>,
+}
+
+/// How to tell whether there is a window to talk to. The first picture stays
+/// unread in `pictures` until the window opens, and `opened` is set before.
+pub(crate) struct Later {
+    pub(crate) pictures: UnixStream,
+    pub(crate) opened: Arc<AtomicBool>,
 }
 
 /// What the user did with the notification of this number.
@@ -91,9 +107,29 @@ impl WindowActions {
                 socket: Some(owner),
                 sheet: None,
                 launcher: None,
+                later: None,
             },
             window,
         ))
+    }
+
+    #[cfg(feature = "keystore")]
+    pub(crate) fn opens_later(&mut self, later: Later) {
+        self.later = Some(later);
+    }
+
+    /// Whether a window is there, or on its way to show a picture.
+    pub(crate) fn is_open(&mut self) -> bool {
+        let Some(later) = &self.later else {
+            return true;
+        };
+        // In this order. The window reads the picture only after `opened`.
+        let open = super::fd_events::pipe_has_data(later.pictures.as_fd()).unwrap_or(false)
+            || later.opened.load(Ordering::SeqCst);
+        if open {
+            self.later = None;
+        }
+        open
     }
 
     #[cfg(feature = "keystore")]
@@ -365,6 +401,10 @@ impl WindowActions {
         if self.sheet.is_some() {
             return Ok(false);
         }
+        // Nobody would answer.
+        if !self.is_open() {
+            return Ok(false);
+        }
         // Revoke on timeout or malformed reply. Never reuse a late receipt.
         let Some(socket) = self.socket.take() else {
             return Ok(false);
@@ -409,6 +449,39 @@ fn notice_line<'a>(
 #[cfg(all(test, feature = "keystore"))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_window_that_did_not_open_is_not_waited_for() {
+        use std::io::{Read, Write};
+        let start = std::time::Instant::now();
+        let (mut actions, window) = WindowActions::pair().unwrap();
+        let (mut display, mut frames) = UnixStream::pair().unwrap();
+        let opened = Arc::new(AtomicBool::new(false));
+        actions.opens_later(Later {
+            pictures: frames.try_clone().unwrap(),
+            opened: opened.clone(),
+        });
+        assert!(!actions.close().unwrap() && !actions.toast("a", false).unwrap());
+        assert!(start.elapsed() < Duration::from_secs(1));
+        window.set_nonblocking(true).unwrap();
+        assert!(window.recv(&mut [0; 8]).is_err(), "nothing was asked");
+        // The picture is there, or a window already took it.
+        display.write_all(b"picture").unwrap();
+        frames.read_exact(&mut [0; 7]).unwrap();
+        assert!(!actions.is_open());
+        opened.store(true, Ordering::SeqCst);
+        assert!(actions.is_open());
+        window.send(&[1]).unwrap();
+        assert!(actions.close().unwrap(), "the channel was not lost");
+
+        let (mut actions, _window) = WindowActions::pair().unwrap();
+        actions.opens_later(Later {
+            pictures: frames,
+            opened: Arc::default(),
+        });
+        display.write_all(b"picture").unwrap();
+        assert!(actions.is_open());
+    }
 
     #[test]
     fn a_notice_is_one_line_whatever_the_app_wrote() {

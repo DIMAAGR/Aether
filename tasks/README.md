@@ -418,7 +418,7 @@ Direção aprovada no [ADR 017](../docs/decisions/decisoes.md#adr-017--cinco-pil
 | AET-197 | [Janela maior dá mais espaço ao app](197-janela-que-cresce.md) | Em andamento · M07.5 · `0.23.39+197`: crescer depois de encolher corrigido no perfil fixo, falta a sessão interativa | AET-142, AET-172 |
 | AET-198 | [Pastas do Mac dentro do armazenamento dos apps](198-pastas-do-mac.md) | Planejada | AET-182, AET-188 |
 | AET-199 | [Menu do Fossify Notes derruba o app em tela cheia](199-menu-em-tela-cheia.md) | Em andamento · 0.16.1+130 | AET-172, AET-187 |
-| AET-200 | [Serviços e provedores entre apps instalados](200-servicos-entre-apps.md) | Em andamento | AET-187 |
+| AET-200 | [Serviços e provedores entre apps instalados](200-servicos-entre-apps.md) | Em andamento · `0.23.44+202`: tela de outro app escrita, 18 de 31 respostas verificadas | AET-187 |
 | AET-204 | [Conexão de rede dos apps](204-rede-dos-apps.md) | Em andamento · `0.23.42+200`: 116 de 117 respostas iguais ao Android 15 | AET-149 |
 | AET-205 | [Instalação estrutural de aplicativos por terceiros](205-instalacao-por-terceiros.md) | Em andamento · 0.20.0+135 | AET-149, AET-182, AET-188, AET-200, AET-204 |
 | AET-206 | [Campanha de investigação e recuperação de desempenho](206-recuperacao-desempenho.md) | Em andamento · 0.22.17+156 (mapa dinâmico 7 apps + HTML concluído; Uptodown 13,5→4,1 s, CLI 1,59 GiB→10 MiB; próximos alvos: ZipArchive::read, visit_reviewed_packages, angle/QGK) | AET-043, AET-187, AET-194, AET-200, AET-205 |

@@ -1,5 +1,10 @@
 # Continuidade do Aether · M07 a M16
 
+27/12/2026 · M07.5 / [AET-200](../../tasks/200-servicos-entre-apps.md#parte-7-tela-de-outro-app-plano-de-27122026) · **`0.23.44+202`. Um app abre a tela de outro.** 18 de 31 respostas iguais ao Android com a tela do Mac bloqueada. [Evidência](../../tasks/evidencias/200/README.md).
+
+- **Próximo, com a tela desbloqueada.** Repetir `python3 tests/differential/screens.py APKS --aether BINÁRIO --home LABORATÓRIO --out PASTA`. Conferir a tela de conta, a janela fechada sem resposta e o dono que cai.
+- **Sem depender da tela.** Consentimento do token e escolha de conta ([AET-201](../../tasks/201-contas-locais.md)).
+
 27/12/2026 · M07.5 / [AET-204](../../tasks/204-rede-dos-apps.md) · **`0.23.43+201`. Soquetes não se perdem mais ao passar de um processo para outro.** [Evidência](../../tasks/evidencias/204/README.md#soquetes-em-trânsito-02343201).
 
 - **Próximo.** [Tela de outro app](../../tasks/200-servicos-entre-apps.md#parte-7-tela-de-outro-app-plano-de-27122026). Primeiro as quatro perguntas do plano.

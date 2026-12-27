@@ -485,6 +485,108 @@ fn observe(
     }
 }
 
+/// What the process of the window needs. A session for other apps may never
+/// open it.
+struct WindowSide<'a> {
+    frames: UnixStream,
+    events: UnixStream,
+    actions: UnixDatagram,
+    /// The end that the window reads.
+    orders: File,
+    app: AdmittedApp,
+    hold: Window<'a>,
+    desktop: Option<[u32; 3]>,
+    ios_port: Option<u32>,
+    logs: &'a Path,
+    timeout: Duration,
+    #[cfg(feature = "counter-audit")]
+    evidence: Option<&'a Path>,
+}
+
+impl WindowSide<'_> {
+    /// Open the window and stay until it leaves.
+    fn present(
+        self,
+        pid: u32,
+        mut finish: FinishRequest,
+        worker: File,
+        guest: diagnostics::GuestLog,
+        orders: &mut Orders,
+    ) -> io::Result<FinishRequest> {
+        let mut cmd = command(
+            self.frames.as_fd(),
+            self.actions.as_fd(),
+            pid,
+            self.app,
+            self.hold,
+            self.desktop,
+            #[cfg(feature = "counter-audit")]
+            self.evidence,
+        )?;
+        let mut view = match self.ios_port {
+            // Only posix_spawn carries the port of the shared pictures.
+            Some(port) => {
+                cmd.env("AETHER_IOSURFACE", "1");
+                let output = log(self.logs, "preview.stdout")?;
+                let errors = log(self.logs, "preview.stderr")?;
+                ViewProc::Posix(
+                    crate::platforms::iosurface_hub::spawn_sealed_with_port(
+                        &cmd,
+                        [&self.orders, &output, &errors].map(|file| file.as_raw_fd()),
+                        &[self.frames.as_raw_fd(), self.actions.as_raw_fd()],
+                        port,
+                    )?,
+                )
+            }
+            None => {
+                cmd.stdin(self.orders);
+                process::inherit_private_fd(&mut cmd, self.frames.into());
+                process::inherit_private_fd(&mut cmd, self.actions.into());
+                ViewProc::Std(app_worker::start_service(cmd, self.logs, "preview")?)
+            }
+        };
+        observe(
+            &mut view,
+            self.events,
+            pid,
+            worker,
+            self.hold.seconds(),
+            guest,
+            orders,
+        )
+        .map_err(|error| match error.kind() {
+            // The app was on screen and its channels closed.
+            io::ErrorKind::NotConnected
+            | io::ErrorKind::UnexpectedEof
+            | io::ErrorKind::BrokenPipe
+                if orders.presented =>
+            {
+                io::Error::new(io::ErrorKind::NotConnected, GONE)
+            }
+            _ => error,
+        })?;
+        if let Some(record) = self.hold.record() {
+            record.idle();
+        }
+        finish.request(pid)?;
+        view.wait_success("aether-window", self.timeout)?;
+        // Keep the finish writer live until the activity loop has drained.
+        Ok(finish)
+    }
+}
+
+/// The channels of a session to its window, and the pictures they share.
+type Preview = (UnixStream, Option<UnixStream>);
+type Pictures = Option<std::sync::Arc<crate::platforms::iosurface_hub::IosurfaceHub>>;
+
+fn pictures() -> io::Result<Pictures> {
+    Ok((crate::core::app::graphics::configured_engine()
+        == crate::core::contracts::graphics::GraphicsEngine::Zephyr)
+        .then(crate::platforms::iosurface_hub::IosurfaceHub::new)
+        .transpose()?
+        .map(std::sync::Arc::new))
+}
+
 pub(in super::super::super) fn show(
     mut launch: app_worker::DirectLaunch<'_>,
     session: Session<'_>,
@@ -508,83 +610,34 @@ pub(in super::super::super) fn show(
     let (mut orders, window_orders) = Orders::new(control, pipe, notices, launcher)?;
     let (frames, endpoint) = UnixStream::pair()?;
     let (events, control) = UnixStream::pair()?;
-    let iosurface = (crate::core::app::graphics::configured_engine()
-        == crate::core::contracts::graphics::GraphicsEngine::Zephyr)
-        .then(crate::platforms::iosurface_hub::IosurfaceHub::new)
-        .transpose()?
-        .map(std::sync::Arc::new);
-    let ios_port = iosurface.as_ref().map(|hub| hub.send_port());
+    let iosurface = pictures()?;
+    let side = WindowSide {
+        frames,
+        events,
+        actions: window_actions,
+        orders: window_orders,
+        app,
+        hold,
+        desktop,
+        ios_port: iosurface.as_ref().map(|hub| hub.send_port()),
+        logs,
+        timeout,
+        #[cfg(feature = "counter-audit")]
+        evidence,
+    };
+    let preview: Preview = (endpoint, Some(control));
     let result = std::thread::scope(|scope| {
         let mut presenter = None;
         let result = run(
             launch,
             session,
-            Some((endpoint, Some(control))),
+            Some(preview),
             iosurface.clone(),
-            |pid, mut finish, worker| {
+            |pid, finish, worker| {
                 let guest = diagnostics::GuestLog::open(logs)?;
                 let orders = &mut orders;
-                presenter = Some(scope.spawn(move || -> io::Result<FinishRequest> {
-                    let mut cmd = command(
-                        frames.as_fd(),
-                        window_actions.as_fd(),
-                        pid,
-                        app,
-                        hold,
-                        desktop,
-                        #[cfg(feature = "counter-audit")]
-                        evidence,
-                    )?;
-                    let mut view = match ios_port {
-                        // Only posix_spawn carries the port of the shared pictures.
-                        Some(port) => {
-                            cmd.env("AETHER_IOSURFACE", "1");
-                            let output = log(logs, "preview.stdout")?;
-                            let errors = log(logs, "preview.stderr")?;
-                            ViewProc::Posix(
-                                crate::platforms::iosurface_hub::spawn_sealed_with_port(
-                                    &cmd,
-                                    [&window_orders, &output, &errors].map(|file| file.as_raw_fd()),
-                                    &[frames.as_raw_fd(), window_actions.as_raw_fd()],
-                                    port,
-                                )?,
-                            )
-                        }
-                        None => {
-                            cmd.stdin(window_orders);
-                            process::inherit_private_fd(&mut cmd, frames.into());
-                            process::inherit_private_fd(&mut cmd, window_actions.into());
-                            ViewProc::Std(app_worker::start_service(cmd, logs, "preview")?)
-                        }
-                    };
-                    observe(
-                        &mut view,
-                        events,
-                        pid,
-                        worker,
-                        hold.seconds(),
-                        guest,
-                        orders,
-                    )
-                    .map_err(|error| match error.kind() {
-                        // The app was on screen and its channels closed.
-                        io::ErrorKind::NotConnected
-                        | io::ErrorKind::UnexpectedEof
-                        | io::ErrorKind::BrokenPipe
-                            if orders.presented =>
-                        {
-                            io::Error::new(io::ErrorKind::NotConnected, GONE)
-                        }
-                        _ => error,
-                    })?;
-                    if let Some(record) = hold.record() {
-                        record.idle();
-                    }
-                    finish.request(pid)?;
-                    view.wait_success("aether-window", timeout)?;
-                    // Keep the finish writer live until the activity loop has drained.
-                    Ok(finish)
-                }));
+                presenter =
+                    Some(scope.spawn(move || side.present(pid, finish, worker, guest, orders)));
                 Ok(())
             },
         );
@@ -609,26 +662,81 @@ pub(in super::super::super) fn show(
 }
 
 /// A session for other apps. It ends when the authority sees no more use for
-/// it, or when the app is opened with a window.
+/// it, or when the app is opened with a window. Its own window opens with the
+/// first picture, when another app asks for a screen of this one.
 pub(in super::super::super) fn attend(
-    launch: app_worker::DirectLaunch<'_>,
+    mut launch: app_worker::DirectLaunch<'_>,
     session: Session<'_>,
     control: SessionControl,
 ) -> io::Result<()> {
     let logs = session.logs;
+    let (mut actions, window_actions) = crate::platforms::window_actions::WindowActions::pair()?;
+    let (mut orders, window_orders) = Orders::new(control, None, None, false)?;
+    let (frames, endpoint) = UnixStream::pair()?;
+    let (events, control) = UnixStream::pair()?;
+    let iosurface = pictures()?;
+    let opened = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    actions.opens_later(crate::platforms::window_actions::Later {
+        pictures: frames.try_clone()?,
+        opened: opened.clone(),
+    });
+    launch.later_actions = Some(actions);
+    let side = WindowSide {
+        frames,
+        events,
+        actions: window_actions,
+        orders: window_orders,
+        app: launch.app(),
+        // The user closes it. There is no time limit.
+        hold: Window::Interactive(0),
+        desktop: launch.desktop_extent(),
+        ios_port: iosurface.as_ref().map(|hub| hub.send_port()),
+        logs,
+        timeout: session.drain_timeout,
+        #[cfg(feature = "counter-audit")]
+        evidence: session.trace.then_some(logs),
+    };
+    let preview: Preview = (endpoint, Some(control));
     let (stop, stopped) = UnixStream::pair()?;
+    let mut shown = false;
     let result = std::thread::scope(|scope| {
         let mut watcher = None;
-        let result = run(launch, session, None, None, |pid, finish, _| {
-            let guest = diagnostics::GuestLog::open(logs)?;
-            watcher = Some(scope.spawn(move || watch(control, guest, pid, finish, &stopped)));
-            Ok(())
-        });
+        let result = run(
+            launch,
+            session,
+            Some(preview),
+            iosurface.clone(),
+            |pid, mut finish, worker| {
+                let mut guest = diagnostics::GuestLog::open(logs)?;
+                let (orders, shown) = (&mut orders, &mut shown);
+                watcher = Some(scope.spawn(move || {
+                    let opens = watch(orders, &mut guest, pid, &mut finish, &side.frames, &stopped)?;
+                    if opens {
+                        // The authority may ask the window from here on.
+                        opened.store(true, std::sync::atomic::Ordering::SeqCst);
+                        *shown = true;
+                        finish = side.present(pid, finish, worker, guest, orders)?;
+                    }
+                    // Whoever joins keeps the writer until the authority drains.
+                    Ok(finish)
+                }));
+                Ok(())
+            },
+        );
         drop(stop);
         let watched = match watcher {
-            Some(thread) => (thread.join()).map_err(|_| io::Error::other("session watcher"))?,
+            Some(thread) => (thread.join())
+                .map_err(|_| io::Error::other("session watcher"))?
+                .map(drop),
             None => Ok(()),
         };
+        Ok::<_, io::Error>((result, watched))
+    });
+    let result = result.and_then(|(result, watched)| {
+        if shown {
+            return supervision_result(logs, result, watched)
+                .and_then(|end| diagnostics::check_direct(logs, end));
+        }
         match result {
             // The app ended its own process, as a service may.
             Err(error) if error.to_string() == app_worker::ENDED && watched.is_ok() => {
@@ -636,31 +744,35 @@ pub(in super::super::super) fn attend(
             }
             other => watched.and(other).map(|()| diagnostics::End::Drained),
         }
-    })
-    .and_then(|end| diagnostics::check_background(logs, end));
+        .and_then(|end| diagnostics::check_background(logs, end))
+    });
     if let Err(error) = &result {
         let _ = log(logs, "supervision.stderr").and_then(|mut file| writeln!(file, "{error}"));
     }
     result
 }
 
+/// Whether there is a picture to show. It returns without one when the
+/// session is over.
 fn watch(
-    mut control: SessionControl,
-    mut guest: diagnostics::GuestLog,
+    orders: &mut Orders,
+    guest: &mut diagnostics::GuestLog,
     pid: u32,
-    mut finish: FinishRequest,
+    finish: &mut FinishRequest,
+    frames: &UnixStream,
     stopped: &UnixStream,
-) -> io::Result<()> {
+) -> io::Result<bool> {
     const STOPPED: usize = 1;
     const GUEST: usize = 2;
-    const CONTROL: usize = 3;
+    const FRAMES: usize = 3;
     let queue = fd_events::ReadQueue::new()?;
     queue.change(stopped.as_fd(), Some(STOPPED))?;
     queue.change(guest.file().as_fd(), Some(GUEST))?;
-    queue.change(control.as_fd(), Some(CONTROL))?;
+    queue.change(frames.as_fd(), Some(FRAMES))?;
+    orders.watch(&queue)?;
     let mut asked = false;
     loop {
-        let ready = match queue.wait(3, None) {
+        let ready = match queue.wait(4, None) {
             Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
             other => other?,
         };
@@ -673,11 +785,17 @@ fn watch(
         }
         // The writer stays until the authority has drained.
         if has(STOPPED) {
-            return Ok(());
+            return Ok(false);
         }
-        if has(CONTROL) && control.request()?.is_some() && !asked {
+        if has(Orders::SESSION) && orders.session.request()?.is_some() && !asked {
             asked = true;
             finish.request(pid)?;
+        }
+        if let Some(event) = ready.iter().find(|event| event.token == FRAMES) {
+            if !event.hangup && !event.error && !asked {
+                return Ok(true);
+            }
+            queue.forget(frames.as_fd());
         }
     }
 }

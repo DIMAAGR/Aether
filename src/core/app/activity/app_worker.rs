@@ -661,6 +661,8 @@ pub(super) struct DirectLaunch<'a> {
     pub(super) others: Option<super::visual::neighbors::Neighbors>,
     /// Another app uses this session. It has no window.
     pub(super) background: bool,
+    /// What it tells the window that it may open later.
+    pub(crate) later_actions: Option<crate::platforms::window_actions::WindowActions>,
     initial: InitialActivity,
     code: visual_request::InstalledCode,
     data: [u64; 2],
@@ -691,6 +693,7 @@ impl<'a> DirectLaunch<'a> {
             companion: None,
             others: None,
             background: false,
+            later_actions: None,
             initial,
             code,
             data,
@@ -939,6 +942,7 @@ impl ReservedLaunch<'_> {
         start.documents = launch.documents;
         start.open_storage = launch.open_storage;
         start.background = launch.background;
+        start.later_actions = launch.later_actions;
         start.others = launch.others.map(|others| Box::new(others) as _);
         start.shared_storage = (launch.storage.as_ref())
             .map(|storage| File::open(&storage.root))

@@ -964,6 +964,41 @@ impl Others for Neighbors {
         }))
     }
 
+    fn activity(
+        &mut self,
+        package: &str,
+        class: &str,
+        platform: &dyn Fn(&str) -> bool,
+    ) -> io::Result<Option<Result<(), String>>> {
+        let Some(other) = self.visible(package)?.filter(|other| other.has_runtime) else {
+            return Ok(None);
+        };
+        let libraries = system_profile::resolve_optional_libraries_cached(&other.manifest)?;
+        let Some(offer) = app_info::offered_activity(&other.manifest, class, libraries.as_ref())?
+        else {
+            return Ok(None);
+        };
+        if !offer.exported {
+            return Ok(Some(Err(format!("not exported from uid {}", other.uid))));
+        }
+        Ok(Some(match offer.permission {
+            Some(name) if !platform(&name) && !granted_by(&*self.shared.own()?, &other, &name)? => {
+                Err(format!("requires {name}"))
+            }
+            _ => Ok(()),
+        }))
+    }
+
+    fn sees(&mut self, package: &str) -> bool {
+        let seen = || -> io::Result<bool> {
+            let Some(other) = self.shared.app(package)? else {
+                return Ok(false);
+            };
+            package::sees(&self.shared.own()?.manifest, &other.manifest)
+        };
+        seen().unwrap_or(false)
+    }
+
     fn reach(&mut self, package: &str) -> io::Result<()> {
         let other = (self.shared.app(package)?).ok_or(io::ErrorKind::NotFound)?;
         if !other.has_runtime {

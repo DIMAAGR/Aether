@@ -4,6 +4,7 @@ use crate::android::package::parcel_info::ProviderInfo;
 use std::{cell::RefCell, sync::Mutex};
 
 mod accounts;
+mod screens;
 
 const CLASS: &str = "dev.app.Clock";
 const THREAD: u32 = 9;
@@ -54,6 +55,8 @@ impl Recorder {
 struct World {
     reached: Arc<Mutex<Vec<String>>>,
     closed: bool,
+    /// Every other app lacks the permission that is asked of it.
+    refuses: bool,
     authenticators: Vec<Registered>,
 }
 
@@ -113,9 +116,22 @@ impl Others for World {
         }
         Ok(())
     }
+    fn activity(
+        &mut self,
+        package: &str,
+        class: &str,
+        _holds: &dyn Fn(&str) -> bool,
+    ) -> io::Result<Option<Result<(), String>>> {
+        assert_eq!(package, "dev.other");
+        Ok(match class {
+            "Open" => Some(Ok(())),
+            "Private" => Some(Err("not exported".into())),
+            _ => None,
+        })
+    }
     fn ready(&mut self) {}
     fn admits(&mut self, uid: u32, permission: Option<&str>) -> bool {
-        uid == OTHER_UID && permission.is_none()
+        !self.refuses && uid == OTHER_UID && permission.is_none()
     }
 }
 

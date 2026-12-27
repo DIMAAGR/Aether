@@ -4,7 +4,7 @@ use super::grants::{NAMES, REQUEST_PERMISSIONS};
 use super::*;
 use crate::android::{
     activity::transaction::ActivityResult,
-    binder::kept::Kept,
+    binder::{bundle::PrivateExtras, kept::Kept},
     package::{app_info::FLAG_NO_HISTORY, authority::Wanted},
 };
 
@@ -123,7 +123,7 @@ enum Reuse {
     Replace(u64),
 }
 
-const NEW_TASK: i32 = 0x1000_0000;
+pub(super) const NEW_TASK: i32 = 0x1000_0000;
 const NEW_DOCUMENT: i32 = 0x0008_0000;
 const SINGLE_TOP: i32 = 0x2000_0000;
 const CLEAR_TOP: i32 = 0x0400_0000;
@@ -183,7 +183,7 @@ fn class(launch: &LaunchActivity) -> Option<&str> {
 
 /// Refuse the options of a start that ask for another display.
 fn elsewhere(request: &mut Reader<'_>) -> Result<(), Refusal> {
-    use crate::android::binder::bundle::{Extra, PrivateExtras};
+    use crate::android::binder::bundle::Extra;
     const DISPLAY: &str = "android.activity.launchDisplayId";
     let options = PrivateExtras::read(request).map_err(malformed)?;
     let entries = options
@@ -221,6 +221,8 @@ enum Destination {
     /// Staged APK handoff to Aether Installer after `REQUEST_INSTALL_PACKAGES` consent.
     InstallApk(String, Option<i32>),
     Private(Box<LaunchActivity>, Option<i32>),
+    /// An Activity of another installed app.
+    Neighbor(Box<Intent>, Option<i32>),
     Web(String),
     Languages,
     /// The page of this app in Aether Settings.
@@ -231,7 +233,7 @@ enum Destination {
 }
 
 pub(super) const START_INTENT_NOT_RESOLVED: i32 = -91;
-const START_CLASS_NOT_FOUND: i32 = -92;
+pub(super) const START_CLASS_NOT_FOUND: i32 = -92;
 pub(super) const START_ABORTED: i32 = 102;
 
 impl<A: App> ActivityAuthority<'_, A> {
@@ -288,6 +290,7 @@ impl<A: App> ActivityAuthority<'_, A> {
                 (launch, None)
             }
             Destination::Private(launch, wanted) => (launch, wanted),
+            Destination::Neighbor(intent, wanted) => return self.open_other(*intent, wanted),
             Destination::Host(asked, wanted) => return self.ask_host(asked, wanted),
             Destination::InstallApk(uri, wanted) => {
                 return match self.start.permissions.install_packages(self.start.uid) {
@@ -550,6 +553,26 @@ impl<A: App> ActivityAuthority<'_, A> {
             )
     }
 
+    pub(super) fn takes_another(&self) -> bool {
+        self.settled() && self.task.deferred.is_empty() && !self.closing()
+    }
+
+    /// The Activity that the one on top pauses for.
+    pub(super) fn arriving(&self) -> Option<u64> {
+        match self.handoff {
+            Handoff::Pushing { child, .. } => Some(child),
+            _ => None,
+        }
+    }
+
+    /// What another app asked to open in this one.
+    pub(super) fn own_screen_launch(&self, intent: Intent) -> Result<Box<LaunchActivity>, Refusal> {
+        match self.own_destination(intent, None, self.start.uid)? {
+            Destination::Private(launch, _) => Ok(launch),
+            _ => Err(denied()),
+        }
+    }
+
     /// One that finishes in `onCreate` never adds a window, so there is no
     /// first frame to wait for. The one below was hidden when this one opened:
     /// it stops before it can come back.
@@ -562,7 +585,7 @@ impl<A: App> ActivityAuthority<'_, A> {
     }
 
     /// Pause the top Activity so that another one covers it.
-    fn visit(&mut self, launch: Box<LaunchActivity>, request: Option<i32>) -> Result<i32, Refusal> {
+    pub(super) fn visit(&mut self, launch: Box<LaunchActivity>, request: Option<i32>) -> Result<i32, Refusal> {
         let replaced: Vec<u64> = match self.reuse(&launch)? {
             Reuse::Front => return Ok(START_DELIVERED_TO_TOP),
             Reuse::Deliver(token) if token == self.handoff.node() => {
@@ -831,9 +854,10 @@ impl<A: App> ActivityAuthority<'_, A> {
 
     /// Keep what the extras carry as long as a copy of the Intent is here.
     pub(super) fn keep_extras(&mut self, intent: &mut Intent) -> Result<(), Refusal> {
-        let Some(extras) = &mut intent.extras else {
-            return Ok(());
-        };
+        (intent.extras.as_mut()).map_or(Ok(()), |extras| self.keep_bundle(extras))
+    }
+
+    pub(super) fn keep_bundle(&mut self, extras: &mut PrivateExtras) -> Result<(), Refusal> {
         let mut held = Vec::new();
         for handle in extras.handles() {
             if let Err(refusal) = self.services.hold(self.app, handle) {
@@ -842,20 +866,18 @@ impl<A: App> ActivityAuthority<'_, A> {
             }
             held.push(handle);
         }
-        let senders = &self.senders;
+        let (senders, accounts) = (&self.senders, &self.accounts);
         extras.keep(Kept::new(held, &self.released), |node| {
-            senders.owns(Some(node))
+            senders.owns(Some(node)) || accounts.waits(node)
         });
         Ok(())
     }
 
     /// Whether these are not all references of the app, its live senders or
     /// null, in the extras. A file is not passed on.
-    fn strange_extras(&self, intent: &Intent, objects: usize) -> bool {
-        intent
-            .extras
-            .as_ref()
-            .is_none_or(|extras| extras.strange(objects, |node| self.senders.owns(Some(node))))
+    pub(super) fn strange_extras(&self, intent: &Intent, objects: usize) -> bool {
+        let owns = |node| self.senders.owns(Some(node)) || self.accounts.waits(node);
+        (intent.extras.as_ref()).map_or(objects != 0, |extras| extras.strange(objects, owns))
     }
 
     fn destination(
@@ -866,7 +888,9 @@ impl<A: App> ActivityAuthority<'_, A> {
         let mut only_here = false;
         let found = self.find_destination(call, request, &mut only_here)?;
         match found {
-            Destination::Private(..) | Destination::Unresolved(_) => Ok(found),
+            Destination::Private(..) | Destination::Neighbor(..) | Destination::Unresolved(_) => {
+                Ok(found)
+            }
             // The Mac cannot take an object of the app.
             _ if only_here => Err(denied()),
             _ => Ok(found),
@@ -1125,7 +1149,9 @@ impl<A: App> ActivityAuthority<'_, A> {
             return Ok(Destination::Unresolved(START_INTENT_NOT_RESOLVED));
         };
         if package != bind.package_name {
-            return Ok(Destination::Unresolved(START_CLASS_NOT_FOUND));
+            intent.component = Some((package, class));
+            intent.extras = extras;
+            return Ok(Destination::Neighbor(Box::new(intent), wanted));
         }
         let first = &self.start.launch;
         if intent.package.as_ref().is_some_and(|name| *name != package)
@@ -1236,6 +1262,7 @@ impl<A: App> ActivityAuthority<'_, A> {
             return Err(denied());
         }
         finish(request)?;
+        self.screen_finished(token, code, data.as_deref());
         let top = self.handoff.node();
         let below = self.below();
         let root = below.first().copied().unwrap_or(top);
@@ -1372,6 +1399,17 @@ impl<A: App> ActivityAuthority<'_, A> {
             }
             let token = self.handoff.node();
             self.push_above(launch, None)?;
+            self.finish_covered(token, 0, None);
+            return self.push_activity();
+        }
+        // Another app waits for a screen, and this window can show it.
+        if self.window_drawn
+            && !self.closing()
+            && let Some(launch) = self.waiting_screen()
+        {
+            let token = self.handoff.node();
+            self.push_above(launch, None)?;
+            self.waiting_screen_opens();
             self.finish_covered(token, 0, None);
             return self.push_activity();
         }
@@ -1665,6 +1703,9 @@ impl<A: App> ActivityAuthority<'_, A> {
 
     /// Whether no other live Activity of the task is below this one.
     pub(super) fn is_root(&self, token: u64) -> bool {
+        if let Some(root) = self.screen_is_root(token) {
+            return root;
+        }
         let below = match self.handoff {
             Handoff::Visiting { parent, .. } => Some(parent),
             _ => None,
@@ -1980,6 +2021,25 @@ impl<A: App> ActivityAuthority<'_, A> {
             self.handoff = Handoff::Complete(NEXT);
             self.settle();
             return true;
+        }
+        if self.windowless
+            && !self.closing()
+            && node == self.handoff.node()
+            && matches!(self.handoff, Handoff::Initial)
+            && self.state == State::Destroying
+        {
+            self.task = Task::default();
+            self.window_drawn = false;
+            self.window_presented = false;
+            self.state = State::Attached;
+            // It served another app without a window, and may serve the next.
+            // One that opened meanwhile has nothing to show, and ends all.
+            if self.close_late_window() {
+                return true;
+            }
+            self.show_screens();
+            return self.state != State::Attached
+                || self.set_process_state(PROCESS_STATE_CACHED_EMPTY).is_ok();
         }
         if node != self.handoff.node()
             || !matches!(self.handoff, Handoff::Initial | Handoff::Complete(_))

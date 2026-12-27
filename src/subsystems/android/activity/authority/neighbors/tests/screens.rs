@@ -1,0 +1,337 @@
+//! A screen of another app, seen by the session that asks and by the one that
+//! has it.
+use super::{super::super::tests::calculator_plan, *};
+use crate::android::activity::{authority::handoff::*, transaction};
+use crate::android::binder::bundle::{Extra, PrivateExtras};
+
+const OPEN: &str = "Open";
+
+fn asker(recorder: &Recorder) -> ActivityAuthority<'_, Recorder> {
+    let mut owner = session(recorder, World::default());
+    owner.window_drawn = true;
+    owner
+}
+
+/// A session without a window of an app with one screen for everybody.
+fn holder(recorder: &Recorder) -> ActivityAuthority<'_, Recorder> {
+    let mut plan = calculator_plan();
+    plan.others = Some(Box::new(World::default()));
+    plan.background = true;
+    let mut owner = ActivityAuthority::new(recorder, plan);
+    owner.thread = Some(THREAD);
+    owner.state = State::Attached;
+    owner.neighbors.ready = true;
+    owner
+}
+
+/// The Activity that the launcher opens is always exported.
+fn exported(owner: &ActivityAuthority<'_, Recorder>) -> Intent {
+    let info = &owner.start.launch.info.component.item;
+    intent(
+        info.package_name.as_deref().unwrap(),
+        info.name.as_deref().unwrap(),
+    )
+}
+
+fn carried(recorder: &Recorder, code: u32) -> Parcel {
+    let sent = std::mem::take(&mut *recorder.sent.borrow_mut());
+    let mut found = sent.into_iter().filter(|(_, sent, _)| *sent == code);
+    let (.., parcel) = found.next().expect("nothing was sent");
+    assert!(found.next().is_none());
+    parcel
+}
+
+/// What the asking session writes, with the session as handle `session`.
+fn request(id: i32, target: &Intent, wants: bool, session: u32) -> Parcel {
+    let (mut w, mut objects) = (Writer::default(), Vec::new());
+    w.interface(LINK).i32(id);
+    w.handle(&mut objects, session);
+    w.string("dev.other.Main").i32(wants.into());
+    put_intent(&mut w, target);
+    Parcel::new(w.bytes, objects)
+}
+
+/// The transactions that the app received, without what comes between them.
+fn items(recorder: &Recorder) -> Vec<Item> {
+    (recorder.sent.borrow_mut().drain(..))
+        .filter(|(_, code, _)| *code == transaction::SCHEDULE_TRANSACTION)
+        .flat_map(|(.., parcel)| transaction::read_schedule(&parcel.bytes).unwrap())
+        .collect()
+}
+
+/// The results that the other session was told: its number, code and action.
+fn told(recorder: &Recorder) -> Vec<(i32, i32, Option<String>)> {
+    let sent = std::mem::take(&mut *recorder.sent.borrow_mut());
+    (sent.iter().filter(|(_, code, _)| *code == SCREEN_DONE))
+        .map(|(_, _, parcel)| {
+            let mut r = Reader::with_objects(&parcel.bytes, &parcel.offsets);
+            r.interface(LINK).unwrap();
+            let (id, code, data) = (r.i32().unwrap(), r.i32().unwrap(), r.i32().unwrap());
+            let data = (data == 1).then(|| Intent::read_activity(&mut r).unwrap());
+            (id, code, data.and_then(|data| data.action))
+        })
+        .collect()
+}
+
+fn answer(id: i32, code: i32) -> Parcel {
+    let mut w = Writer::default();
+    w.interface(LINK).i32(id).i32(code).i32(1);
+    Intent {
+        action: Some("answered".into()),
+        content_user_hint: -2,
+        ..Default::default()
+    }
+    .write(&mut w);
+    Parcel::new(w.bytes, Vec::new())
+}
+
+fn results(recorder: &Recorder) -> Vec<(i32, i32, bool)> {
+    (items(recorder).into_iter())
+        .filter_map(|item| match item {
+            Item::Result { result, .. } => {
+                Some((result.request, result.code, result.data.is_some()))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn the_app_that_asks_hears_the_result_of_its_own_request() {
+    let recorder = Recorder::default();
+    let mut owner = asker(&recorder);
+    let mut target = intent("dev.other", OPEN);
+    target.extras = Some(
+        PrivateExtras::default()
+            .with(&[], &[("a", Extra::Integer(1))])
+            .unwrap(),
+    );
+    assert_eq!(owner.open_other(target, Some(7)).ok(), Some(0));
+    // It waits for the other session, and this Activity goes on.
+    assert!(recorder.codes().is_empty() && owner.state == State::Resumed);
+    arrive(&mut owner, OTHER_UID, ROOT);
+    let sent = carried(&recorder, SCREEN);
+    let mut r = Reader::with_objects(&sent.bytes, &sent.offsets);
+    r.interface(LINK).unwrap();
+    let id = r.i32().unwrap();
+    assert_eq!(
+        r.nullable_local_binder().unwrap(),
+        Some(ACTIVITY_MANAGER_NODE)
+    );
+    r.string().unwrap();
+    assert_eq!((r.i32().unwrap(), r.i32().unwrap()), (1, 1));
+    let named = Intent::read_activity(&mut r).unwrap();
+    assert_eq!(named.component.unwrap().1, OPEN);
+    assert_eq!(named.extras.unwrap().entries().unwrap().len(), 1);
+
+    // Neither another number nor another app answers it.
+    link(&mut owner, OTHER_UID, SCREEN_DONE, &answer(id + 1, 42));
+    link(&mut owner, OTHER_UID + 1, SCREEN_DONE, &answer(id, 42));
+    assert!(results(&recorder).is_empty());
+    link(&mut owner, OTHER_UID, SCREEN_DONE, &answer(id, 42));
+    assert_eq!(results(&recorder), [(7, 42, true)]);
+    assert!(owner.neighbors.known.is_empty() && recorder.watched.borrow().is_empty());
+    link(&mut owner, OTHER_UID, SCREEN_DONE, &answer(id, 42));
+    assert!(results(&recorder).is_empty(), "answered twice");
+}
+
+#[test]
+fn a_screen_that_android_refuses_opens_nothing() {
+    let recorder = Recorder::default();
+    let mut owner = asker(&recorder);
+    let mut open = |package: &str, class: &str| match owner.open_other(intent(package, class), None)
+    {
+        Ok(code) => code,
+        Err(Refusal::Exception(code, _)) => code,
+    };
+    assert_eq!(open("dev.other", "Private"), EX_SECURITY);
+    assert_eq!(open("dev.other", "Absent"), START_CLASS_NOT_FOUND);
+    assert_eq!(open("dev.hidden", OPEN), START_CLASS_NOT_FOUND);
+    assert!(owner.neighbors.known.is_empty() && recorder.codes().is_empty());
+}
+
+#[test]
+fn a_lost_screen_and_one_in_a_new_task_are_cancelled() {
+    let recorder = Recorder::default();
+    let mut owner = asker(&recorder);
+    owner.open_other(intent("dev.other", OPEN), Some(3)).ok();
+    arrive(&mut owner, OTHER_UID, ROOT);
+    recorder.codes();
+    // A session that was leaving did not open it, so the next one is asked.
+    owner.died(ROOT.into());
+    assert!(results(&recorder).is_empty());
+    arrive(&mut owner, OTHER_UID, ROOT);
+    carried(&recorder, SCREEN);
+    let mut open = Writer::default();
+    open.interface(LINK).i32(1);
+    let open = Parcel::new(open.bytes, Vec::new());
+    link(&mut owner, OTHER_UID, SCREEN_OPEN, &open);
+    owner.died(ROOT.into());
+    assert_eq!(results(&recorder), [(3, 0, false)]);
+    // The result comes at once, and the screen is still asked for.
+    let mut target = intent("dev.other", OPEN);
+    target.flags = NEW_TASK;
+    owner.open_other(target, Some(4)).ok();
+    assert_eq!(results(&recorder), [(4, 0, false)]);
+    arrive(&mut owner, OTHER_UID, ROOT);
+    carried(&recorder, SCREEN);
+    link(&mut owner, OTHER_UID, SCREEN_DONE, &answer(2, 42));
+    assert!(results(&recorder).is_empty());
+}
+
+#[test]
+fn the_app_that_has_the_screen_opens_it_and_tells_the_result() {
+    let recorder = Recorder::default();
+    let mut owner = holder(&recorder);
+    let target = exported(&owner);
+    for turn in 1..=2 {
+        // The first time the app that asks is not known here.
+        link(
+            &mut owner,
+            OTHER_UID,
+            SCREEN,
+            &request(turn, &target, true, 71),
+        );
+        assert_eq!(owner.state, State::Resumed);
+        let sent = items(&recorder);
+        let [Item::Launch(launch), Item::Resume { .. }, ..] = sent.as_slice() else {
+            panic!("not opened: {sent:?}")
+        };
+        assert_eq!(
+            launch.referrer.as_deref(),
+            (turn == 2).then_some("dev.other")
+        );
+        let token = owner.handoff.node();
+        assert_eq!(
+            owner.screen_caller(token),
+            Some(("dev.other", "dev.other.Main"))
+        );
+        assert!(!owner.is_root(token));
+        assert_eq!(
+            owner.leave_when_unused_at(
+                Instant::now(),
+                crate::platforms::memory_pressure::PressureLevel::Critical
+            ),
+            None
+        );
+
+        let (mut w, mut objects) = (Writer::default(), Vec::new());
+        push_binder(&mut w, &mut objects, token);
+        w.i32(42).i32(1);
+        Intent {
+            action: Some("answered".into()),
+            content_user_hint: -2,
+            ..Default::default()
+        }
+        .write(&mut w);
+        w.i32(0);
+        let call = Call {
+            node: CONTROLLER_NODE,
+            code: FINISH_ACTIVITY,
+            uid: owner.start.uid,
+            pid: owner.start.pid,
+            security_context: b"",
+            parcel: &w.bytes,
+            objects: &objects,
+        };
+        let mut r = Reader::with_objects(&w.bytes, &objects);
+        owner.finish_activity(&call, &mut r).ok().unwrap();
+        assert_eq!(told(&recorder), [(turn, 42, Some("answered".into()))]);
+
+        // It never drew, so there is no window to wait for, and the session
+        // goes back to serving other apps.
+        assert_eq!(owner.state, State::Pausing);
+        owner.paused().ok().unwrap();
+        assert_eq!(owner.state, State::Destroying);
+        let (mut w, mut objects) = (Writer::default(), Vec::new());
+        push_binder(&mut w, &mut objects, token);
+        let call = Call {
+            parcel: &w.bytes,
+            objects: &objects,
+            ..call
+        };
+        let mut r = Reader::with_objects(&w.bytes, &objects);
+        assert!(owner.destroyed(&call, &mut r));
+        assert_eq!(owner.state, State::Attached);
+        owner.show_screens();
+        assert!(told(&recorder).is_empty(), "told once");
+        assert!(recorder.watched.borrow().is_empty());
+    }
+}
+
+#[test]
+fn a_screen_for_nobody_else_is_refused_by_the_app_that_has_it() {
+    let recorder = Recorder::default();
+    let mut owner = holder(&recorder);
+    let package = owner.start.bind.package_name.clone();
+    let private = intent(&package, "org.fossify.commons.activities.AboutActivity");
+    let absent = intent(&package, "org.fossify.math.activities.Absent");
+    let elsewhere = intent("dev.third", OPEN);
+    for target in [private, absent, elsewhere] {
+        link(
+            &mut owner,
+            OTHER_UID,
+            SCREEN,
+            &request(5, &target, true, 71),
+        );
+        assert_eq!(told(&recorder), [(5, 0, None)], "{target:?}");
+        assert_eq!(owner.state, State::Attached);
+        assert!(owner.neighbors.screens.is_empty() && recorder.watched.borrow().is_empty());
+    }
+    // It is open to all, but the app that asks lacks its permission.
+    let target = exported(&owner);
+    owner.start.others = Some(Box::new(World {
+        refuses: true,
+        ..Default::default()
+    }));
+    link(
+        &mut owner,
+        OTHER_UID,
+        SCREEN,
+        &request(5, &target, true, 71),
+    );
+    assert_eq!(told(&recorder), [(5, 0, None)]);
+    assert_eq!(owner.state, State::Attached);
+    owner.start.others = Some(Box::new(World::default()));
+    // One UID that is no app here.
+    link(
+        &mut owner,
+        OTHER_UID + 1,
+        SCREEN,
+        &request(6, &target, true, 71),
+    );
+    assert_eq!(owner.state, State::Attached);
+}
+
+#[test]
+fn a_second_screen_waits_for_the_first_and_the_rest_are_limited() {
+    let recorder = Recorder::default();
+    let mut owner = holder(&recorder);
+    owner.neighbors.ready = false;
+    let mut target = exported(&owner);
+    target.flags = NEW_TASK;
+    for id in 0..9 {
+        link(
+            &mut owner,
+            OTHER_UID,
+            SCREEN,
+            &request(id, &target, false, 71),
+        );
+    }
+    assert_eq!(owner.state, State::Attached, "the process is not ready");
+    assert_eq!(told(&recorder), [(8, 0, None)]);
+    owner.admit_neighbors();
+    let opened = |recorder: &Recorder| {
+        (items(recorder).iter())
+            .filter(|item| matches!(item, Item::Launch(_)))
+            .count()
+    };
+    assert_eq!(opened(&recorder), 1);
+    let token = owner.handoff.node();
+    assert!(owner.is_root(token) && owner.screen_caller(token).is_none());
+    owner.show_screens();
+    assert_eq!(opened(&recorder), 0, "the first one did not draw yet");
+    // The app that asked ends, and what waited goes with it.
+    owner.died(71);
+    assert!(owner.neighbors.screens.is_empty());
+}

@@ -402,9 +402,11 @@ impl PrivateExtras {
     }
 
     /// The same Bundle without the keys `removed`, and with those of `added`
-    /// in place of what they had. The rest stays byte for byte.
+    /// in place of what they had. The rest stays byte for byte, and nobody
+    /// keeps its references yet.
     pub(crate) fn with(&self, removed: &[&str], added: &[(&str, Extra<'_>)]) -> io::Result<Self> {
-        let mut entries: Vec<(i32, Vec<u8>, Vec<(u64, u64)>)> = Vec::new();
+        type Places<T> = Vec<(u64, T)>;
+        let mut entries: Vec<(i32, Vec<u8>, Places<u64>, Places<u32>)> = Vec::new();
         for entry in self.spans(true)? {
             let key = entry.key.as_str();
             if removed.contains(&key) || added.iter().any(|(other, _)| *other == key) {
@@ -415,7 +417,11 @@ impl PrivateExtras {
                 .filter(|(at, _)| span.contains(at))
                 .map(|(at, node)| (at - span.start, *node))
                 .collect();
-            entries.push((java_hash(key), self.body[entry.span].to_vec(), binders));
+            let handles = (self.handles.iter())
+                .filter(|(at, _)| span.contains(at))
+                .map(|(at, handle)| (at - span.start, *handle))
+                .collect();
+            entries.push((java_hash(key), self.body[entry.span].to_vec(), binders, handles));
         }
         for (key, value) in added {
             let mut w = Writer::default();
@@ -427,20 +433,23 @@ impl PrivateExtras {
                 Extra::Boolean(yes) => w.i32(VAL_BOOLEAN).i32((*yes).into()),
                 _ => return Err(ErrorKind::Unsupported.into()),
             };
-            entries.push((java_hash(key), w.bytes, Vec::new()));
+            entries.push((java_hash(key), w.bytes, Vec::new(), Vec::new()));
         }
         entries.sort_by_key(|(hash, ..)| *hash);
         let (mut w, mut local_binders) = (Writer::default(), Vec::new());
+        let mut handles = Vec::new();
         w.i32(entries.len() as i32);
-        for (_, bytes, binders) in entries {
+        for (_, bytes, binders, others) in entries {
             let start = w.bytes.len() as u64;
             local_binders.extend(binders.into_iter().map(|(at, node)| (start + at, node)));
+            handles.extend(others.into_iter().map(|(at, handle)| (start + at, handle)));
             w.bytes.extend(bytes);
         }
         Ok(Self {
             body: w.bytes.into(),
             local_binders: local_binders.into(),
-            ..Default::default()
+            handles: handles.into(),
+            kept: None,
         })
     }
 

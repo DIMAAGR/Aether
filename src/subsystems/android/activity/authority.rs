@@ -401,6 +401,8 @@ pub(crate) struct Start {
     pub(crate) others: Option<Box<dyn Others>>,
     /// Another app asked for this one: no Activity starts.
     pub(crate) background: bool,
+    /// What such a session says to its window, once an Activity opens.
+    pub(crate) later_actions: Option<crate::platforms::window_actions::WindowActions>,
 }
 
 /// The broker can own a display before installd authorizes a PID.
@@ -514,6 +516,7 @@ impl Start {
             spawn: None,
             others: None,
             background: false,
+            later_actions: None,
         };
         start.host_principal(app)?;
         Ok(start)
@@ -843,6 +846,8 @@ pub(crate) struct ActivityAuthority<'a, A: App> {
     window_drawn: bool,
     /// The compositor reported that window on screen.
     window_presented: bool,
+    /// A session for other apps whose window did not open yet.
+    windowless: bool,
     // Only the attached process can acquire this noReleaseNeeded holder.
     settings_issued: bool,
     providers_published: bool,
@@ -1017,6 +1022,7 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
             next_token: handoff::NEXT + 4,
             window_drawn: false,
             window_presented: false,
+            windowless: false,
             settings_issued: false,
             providers_published: false,
             providers: Vec::new(),
@@ -1311,6 +1317,15 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
             }
         }
         self.settle();
+    }
+
+    /// References that no Intent keeps any more. Between two calls, because a
+    /// call may bring the same one back, and the broker only watches it again
+    /// after it told that the last watch ended.
+    fn let_go(&mut self) {
+        for handle in self.released.take() {
+            self.services.release(self.app, handle);
+        }
     }
 
     /// The session ends: the activity loses the top and pauses as finishing.
@@ -1729,8 +1744,11 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
                         let caller = token
                             .and_then(|token| self.result_caller(token))
                             .map(|launch| &launch.info.component.item);
-                        let package = caller.and_then(|item| item.package_name.as_deref());
-                        let class = caller.and_then(|item| item.name.as_deref());
+                        let other = token.and_then(|token| self.screen_caller(token));
+                        let package = (caller.and_then(|item| item.package_name.as_deref()))
+                            .or(other.map(|(package, _)| package));
+                        let class = (caller.and_then(|item| item.name.as_deref()))
+                            .or(other.map(|(_, class)| class));
                         match (code, package, class) {
                             (GET_CALLING_PACKAGE, Some(package), _) => {
                                 reply.string(package);
@@ -1861,6 +1879,7 @@ impl<A: App> ActivityAuthority<'_, A> {
 
 impl<A: App> Service for ActivityAuthority<'_, A> {
     fn event_source(&mut self) -> io::Result<Option<HostEvent<'_>>> {
+        self.let_go();
         self.start.check_display()?;
         let Some(drain) = &mut self.drain else {
             return Ok(None);
@@ -2021,9 +2040,6 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
     }
 
     fn answer_with_file(&mut self, call: &Call<'_>, input_file: Option<&File>) -> Parcel {
-        for handle in self.released.take() {
-            self.services.release(self.app, handle);
-        }
         if self.reply_flags(call.node, call.code) == STATUS_CODE {
             eprintln!(
                 "activity-authority: unknown node={} code={} uid={}",

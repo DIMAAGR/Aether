@@ -45,7 +45,7 @@ A referência reprovou itens já marcados acima: 39 de 62 respostas iguais. O gr
 
 **Falta**, nesta ordem:
 
-1. Tela de outro app aberta a partir do resultado do autenticador. É o que o login do microG precisa. Hoje o app que pediu recebe `UNSUPPORTED_OPERATION`. [Plano](200-servicos-entre-apps.md#parte-7-tela-de-outro-app-plano-de-27122026).
+1. Provar a tela de outro app aberta a partir do resultado do autenticador, que o login do microG precisa. Está escrita e testada entre duas sessões na `0.23.44+202`. Falta ver com a tela desbloqueada. [Plano](200-servicos-entre-apps.md#parte-7-tela-de-outro-app-plano-de-27122026).
 2. Consentimento do usuário para o token de um autenticador sem `customTokens`.
 3. Tela de escolha, quando um app pede uma conta e há mais de uma.
 4. Repetir com a tela desbloqueada.

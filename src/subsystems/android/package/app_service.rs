@@ -231,6 +231,25 @@ pub(crate) fn offered_with_libraries(
     )
 }
 
+/// The same for an Activity that this manifest declares once and enabled.
+pub(crate) fn offered_activity(
+    manifest: &Manifest,
+    class: &str,
+    libraries: Option<&AbsentOptionalLibraries>,
+) -> io::Result<Option<Offer>> {
+    let listed = (manifest.activity_declarations.iter())
+        .filter(|a| a.name == class && manifest.component_enabled(&a.name, a.enabled));
+    if listed.count() != 1 {
+        return Ok(None);
+    }
+    let app = foreign_with_libraries(manifest, 10_000, libraries)?;
+    let info = crate::android::package::app_info::activity_info(manifest, &app, false, class, 0)?;
+    Ok(info.map(|info| Offer {
+        exported: info.component.exported,
+        permission: info.permission,
+    }))
+}
+
 /// The classes whose filters accept the Intent, in manifest order.
 pub(crate) fn accepting_services(
     manifest: &Manifest,

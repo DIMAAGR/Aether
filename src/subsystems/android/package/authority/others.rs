@@ -86,6 +86,10 @@ fn named(call: &Call<'_>) -> io::Result<Vec<Subject>> {
                 .into_iter()
                 .collect()
         }
+        QUERY_INTENT_ACTIVITIES if request.i32()? == 1 => {
+            let intent = Intent::read_activity(&mut request)?;
+            intent.package.map(Subject::Name).into_iter().collect()
+        }
         _ => Vec::new(),
     })
 }
@@ -210,7 +214,7 @@ impl PackageAuthority {
         Ok(())
     }
 
-    fn everyone(&self) -> impl Iterator<Item = &Installed> {
+    pub(super) fn everyone(&self) -> impl Iterator<Item = &Installed> {
         (self.packages.iter()).chain(self.others.iter().map(|other| &other.installed))
     }
 
@@ -515,6 +519,47 @@ mod tests {
         });
         assert_eq!(word(&info), (0, 1));
         assert!(info.windows(5).any(|part| part == b"other"));
+    }
+
+    #[test]
+    fn the_launch_entry_of_an_app_that_is_seen_is_found() {
+        use super::super::super::{ACTION_MAIN, CATEGORY_LAUNCHER};
+        use crate::android::intent::Intent;
+        let mut authority = authority();
+        let query = |name: &str| {
+            let mut w = Writer::default();
+            w.interface(DESCRIPTOR).i32(1);
+            Intent {
+                action: Some(ACTION_MAIN.into()),
+                package: Some(name.into()),
+                categories: vec![CATEGORY_LAUNCHER.into()],
+                content_user_hint: -2,
+                ..Default::default()
+            }
+            .write(&mut w);
+            w.i32(-1).i64(0).i32(0);
+            w.bytes
+        };
+        let call = |parcel| Call {
+            node: NODE,
+            pid: 2,
+            security_context: b"",
+            code: QUERY_INTENT_ACTIVITIES,
+            uid: OWN,
+            parcel,
+            objects: &[],
+        };
+        let hidden = query("dev.hidden");
+        let stranger = authority.unknown(&call(&hidden));
+        assert_eq!(stranger, [Subject::Name("dev.hidden".into())]);
+        let reply = authority.answer(&call(&hidden)).bytes.clone();
+        assert_eq!(word(&reply), (0, 1));
+        assert_eq!(reply[8..], [0; 4]);
+        let seen = query(NAME);
+        assert!(authority.unknown(&call(&seen)).is_empty());
+        let reply = authority.answer(&call(&seen)).bytes.clone();
+        assert_eq!(reply[8..12], [1, 0, 0, 0]);
+        assert!((reply.windows(NAME.len())).any(|part| part == NAME.as_bytes()));
     }
 
     #[test]

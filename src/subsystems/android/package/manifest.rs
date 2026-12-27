@@ -153,6 +153,8 @@ pub(super) struct Declared {
     pub(super) launcher_alias: Option<(Vec<Attribute>, Vec<Attribute>)>,
     /// Direct activities by declaration index. Explicit resolution only.
     pub(super) explicit_activities: Vec<(usize, Vec<Attribute>)>,
+    /// The same for the aliases that are not the launcher.
+    pub(super) aliases: Vec<(usize, Vec<Attribute>)>,
     /// The last `<supports-screens>`: r1 overwrites on each one.
     pub(super) supports_screens: Option<Vec<Attribute>>,
     /// Every `<profileable>` under `<application>`; r1 combines them.
@@ -979,8 +981,7 @@ fn parse_as(
                                     .as_deref()
                                     .and_then(|s| s.parse::<i32>().ok())
                                     .is_some_and(|sdk| sdk < 31);
-                            if !declaration.is_alias
-                                && !selected
+                            if !selected
                                 && let Some(attrs) = explicit_attrs
                                 // Without filters it is private by default. Prior to API 31,
                                 // an activity with intent-filters and omitted exported is legal.
@@ -990,10 +991,11 @@ fn parse_as(
                                     _ => false,
                                 }
                             {
-                                manifest
-                                    .declared
-                                    .explicit_activities
-                                    .push((manifest.activity_declarations.len(), attrs.clone()));
+                                let kept = match declaration.is_alias {
+                                    true => &mut manifest.declared.aliases,
+                                    false => &mut manifest.declared.explicit_activities,
+                                };
+                                kept.push((manifest.activity_declarations.len(), attrs.clone()));
                             }
                             if !declaration.is_alias
                                 && let Some(attrs) = launcher_attrs
@@ -2519,6 +2521,59 @@ pub(super) mod tests {
         );
         let remote = lookup("dev.calc.Remote", 0).unwrap().unwrap().component;
         assert_eq!(remote.process_name.as_deref(), Some("dev.calc:remote"));
+    }
+
+    #[test]
+    fn an_alias_has_its_own_export_policy_and_permission() {
+        use crate::android::package::app_info::offered_activity;
+        let alias = |name, target, extra: Vec<(&'static str, V)>| {
+            let mut attributes = vec![("name", V::S(name)), ("targetActivity", V::S(target))];
+            attributes.extend(extra);
+            E("activity-alias", attributes, vec![])
+        };
+        let open = || ("exported", V::B(true));
+        let children = vec![
+            launcher("activity", vec![("name", V::S(".Main")), open()]),
+            E(
+                "activity",
+                vec![
+                    ("name", V::S(".Inside")),
+                    ("exported", V::B(false)),
+                    ("permission", V::S("dev.app.INSIDE")),
+                ],
+                vec![],
+            ),
+            alias(".Open", ".Inside", vec![open()]),
+            alias(
+                ".Guarded",
+                ".Inside",
+                vec![open(), ("permission", V::S("dev.app.OPEN"))],
+            ),
+            alias(".Closed", ".Inside", vec![]),
+            alias(".Off", ".Inside", vec![open(), ("enabled", V::B(false))]),
+            alias(".Twice", ".Open", vec![open()]),
+        ];
+        let sdk = E("uses-sdk", vec![("targetSdkVersion", V::I(35))], vec![]);
+        let root = E(
+            "manifest",
+            vec![],
+            vec![sdk, E("application", vec![], children)],
+        );
+        let manifest = parse(&compile(&root, "dev.app")).unwrap();
+        let offer = |class: &str| {
+            offered_activity(&manifest, &format!("dev.app.{class}"), None)
+                .map(|found| found.map(|offer| (offer.exported, offer.permission)))
+        };
+        assert_eq!(offer("Open").unwrap(), Some((true, None)));
+        let guarded = Some((true, Some("dev.app.OPEN".into())));
+        assert_eq!(offer("Guarded").unwrap(), guarded);
+        assert_eq!(offer("Closed").unwrap(), Some((false, None)));
+        let inside = Some((false, Some("dev.app.INSIDE".into())));
+        assert_eq!(offer("Inside").unwrap(), inside);
+        assert_eq!(offer("Off").unwrap(), None);
+        assert_eq!(offer("Absent").unwrap(), None);
+        // The target of an alias is an Activity, never another alias.
+        assert!(offer("Twice").is_err());
     }
 
     #[test]

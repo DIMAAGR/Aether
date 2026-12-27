@@ -2,7 +2,7 @@
 use super::*;
 use crate::android::package::parcel_info::{ActivityInfo, ComponentInfo};
 
-use crate::android::package::manifest::EXPORTED;
+use crate::android::package::manifest::{EXPORTED, TARGET_ACTIVITY};
 const PARENT_ACTIVITY: AndroidAttr = attr("parentActivityName", 0x0101_03a7);
 const SCREEN_ORIENTATION: AndroidAttr = attr("screenOrientation", 0x0101_001e);
 const CONFIG_CHANGES: AndroidAttr = attr("configChanges", 0x0101_001f);
@@ -150,7 +150,6 @@ fn project(
     ) {
         (Some(attrs), None) if !launcher.is_alias => (attrs, None, None),
         (None, Some((alias, target))) if launcher.is_alias => {
-            use crate::android::package::manifest::TARGET_ACTIVITY;
             let entry = Element {
                 tag: "activity-alias",
                 attributes: alias,
@@ -208,6 +207,13 @@ fn project(
         Some(entry) => (entry.resource(ICON)?, label(entry)?),
         None => (0, (0, None)),
     };
+    if let Some(class) = requested
+        && class != name
+        && let (index, entry) = unique(class)?
+        && entry.is_alias
+    {
+        return alias_info(manifest, app, low_ram, index, flags);
+    }
     let (name, target_activity, alias_icon, alias_label, exported, element) = match requested {
         Some(class) if class != name && target_activity.as_deref() != Some(class) => {
             let (index, entry) = unique(class)?;
@@ -410,6 +416,71 @@ fn project(
         known_embedding_certs: Some(Vec::new()),
         ..ActivityInfo::default()
     })
+}
+
+/// `ParsedActivityUtils.parseActivityAlias`: a name of its own, with its own
+/// export policy and permission, for an Activity declared in this package.
+fn alias_info(
+    manifest: &Manifest,
+    app: &ApplicationInfo,
+    low_ram: bool,
+    index: usize,
+    flags: i64,
+) -> io::Result<ActivityInfo> {
+    let (_, attributes) = (manifest.declared.aliases.iter())
+        .find(|(at, _)| *at == index)
+        .ok_or_else(|| unsupported("unsupported alias children"))?;
+    let entry = Element {
+        tag: "activity-alias",
+        attributes,
+    };
+    check_attributes(
+        &entry,
+        &[
+            NAME,
+            ENABLED,
+            EXPORTED,
+            TARGET_ACTIVITY,
+            ICON,
+            ROUND_ICON,
+            LABEL,
+            PERMISSION,
+        ],
+    )?;
+    let name = class_name(&manifest.package, entry.string(NAME)?)
+        .filter(|name| *name == manifest.activity_declarations[index].name)
+        .ok_or_else(|| invalid("alias name"))?;
+    let target = class_name(&manifest.package, entry.string(TARGET_ACTIVITY)?)
+        .ok_or_else(|| invalid("missing alias target"))?;
+    let direct = |a: &&crate::android::package::manifest::ActivityDeclaration| a.name == target;
+    let found = manifest.activity_declarations.iter().find(direct);
+    if !entry.bool(true, ENABLED)? || found.is_none_or(|a| a.is_alias) {
+        return Err(invalid("unavailable alias"));
+    }
+    let filtered = (manifest.declared.activity_filters.iter()).any(|f| f.activity == index);
+    let exported = entry.bool(app.target_sdk_version < 31 && filtered, EXPORTED)?;
+    let mut info = project(manifest, app, low_ram, Some(&target), flags)?;
+    let item = &mut info.component.item;
+    item.name = Some(name);
+    match entry.resource(ICON)? {
+        0 => {}
+        icon => item.icon = icon,
+    }
+    match label(&entry)? {
+        (0, None) => {}
+        label => (item.label_res, item.non_localized_label) = label,
+    }
+    item.metadata = match (flags & GET_META_DATA != 0)
+        .then(|| manifest.declared.activity_metadata.get(index))
+        .flatten()
+    {
+        Some(own) => app_metadata::bundle(own)?,
+        None => None,
+    };
+    info.component.exported = exported;
+    info.permission = entry.string(PERMISSION)?.filter(|name| !name.is_empty());
+    info.target_activity = Some(target);
+    Ok(info)
 }
 
 #[cfg(test)]

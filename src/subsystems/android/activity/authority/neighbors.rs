@@ -18,6 +18,7 @@ use crate::android::package::{
 mod changes;
 mod identity;
 pub(super) mod providers;
+mod screens;
 pub(crate) use providers::OtherProvider;
 
 /// What the two sessions tell each other. Only the composition holds the
@@ -36,6 +37,11 @@ const CHANGED: u32 = u32::from_be_bytes(*b"_ANC");
 /// A request for the authenticator of the other app, and its outcome.
 const ACCOUNT: u32 = u32::from_be_bytes(*b"_ANK");
 const ACCOUNT_DONE: u32 = u32::from_be_bytes(*b"_ANL");
+/// A screen of the other app, and its result.
+const SCREEN: u32 = u32::from_be_bytes(*b"_ANS");
+/// The screen opened. One that did not may still open in another session.
+const SCREEN_OPEN: u32 = u32::from_be_bytes(*b"_ANO");
+const SCREEN_DONE: u32 = u32::from_be_bytes(*b"_ANR");
 /// Sent by this side of the bridge, which could not be built.
 pub(crate) const FAILED: u32 = u32::from_be_bytes(*b"_ANF");
 
@@ -74,6 +80,20 @@ pub(crate) trait Others: Send {
         intent: &Intent,
         holds: &dyn Fn(&str) -> bool,
     ) -> io::Result<Option<Result<String, String>>>;
+    /// Whether another app that this one sees has this Activity, or why this
+    /// app may not open it.
+    fn activity(
+        &mut self,
+        _package: &str,
+        _class: &str,
+        _holds: &dyn Fn(&str) -> bool,
+    ) -> io::Result<Option<Result<(), String>>> {
+        Ok(None)
+    }
+    /// Whether the manifest of this app lets it see the other one.
+    fn sees(&mut self, _package: &str) -> bool {
+        false
+    }
     /// The provider of an authority in another app that this one sees.
     fn provider(
         &mut self,
@@ -144,6 +164,7 @@ struct Neighbor {
     links: Vec<Link>,
     wanted: Vec<providers::Wanted>,
     accounts: Vec<Asked>,
+    screens: Vec<screens::Wanted>,
     /// When to give up waiting for it, or to try again.
     due: Option<Instant>,
     asked: bool,
@@ -165,6 +186,7 @@ pub(super) struct Neighbors {
     early_accounts: Vec<(u32, u32, u32, Ask)>,
     issued_accounts: u32,
     providers: providers::Providers,
+    screens: screens::Screens,
     /// The sessions that came here, by the UID that each has in this one.
     visitors: Vec<(u32, u32)>,
 }
@@ -216,6 +238,7 @@ impl<A: App> ActivityAuthority<'_, A> {
             links: Vec::new(),
             wanted: Vec::new(),
             accounts: Vec::new(),
+            screens: Vec::new(),
             due: None,
             asked: false,
             tries: 0,
@@ -313,6 +336,7 @@ impl<A: App> ActivityAuthority<'_, A> {
             self.account_response(asked.response, &error);
             self.services.release(self.app, asked.response);
         }
+        self.lose_screens(at, comes_back);
         if self.leave_neighbor(at) {
             return;
         }
@@ -403,10 +427,10 @@ impl<A: App> ActivityAuthority<'_, A> {
     }
 
     pub(super) fn answer_other_account(&self, session: u32, id: u32, outcome: &Outcome) {
-        let mut w = Writer::default();
+        let (mut w, mut objects) = (Writer::default(), Vec::new());
         w.interface(LINK).i32(id as i32);
-        outcome.write(&mut w);
-        if let Err(error) = (self.app).send(session, ACCOUNT_DONE, Parcel::new(w.bytes, Vec::new()))
+        outcome.write(&mut w, &mut objects);
+        if let Err(error) = (self.app).send(session, ACCOUNT_DONE, Parcel::new(w.bytes, objects))
         {
             eprintln!("neighbors: account: {error}");
         }
@@ -414,7 +438,10 @@ impl<A: App> ActivityAuthority<'_, A> {
 
     fn account_done(&mut self, uid: u32, request: &mut Reader<'_>) -> Result<(), Refusal> {
         let id = request.i32().map_err(malformed)? as u32;
-        let outcome = Outcome::receive(request).map_err(malformed)?;
+        let mut outcome = Outcome::receive(request).map_err(malformed)?;
+        if let Outcome::Result(result) = &mut outcome {
+            self.keep_bundle(result)?;
+        }
         let known = &mut self.neighbors.known;
         let found = known.iter().enumerate().find_map(|(at, neighbor)| {
             let index = neighbor.accounts.iter().position(|asked| asked.id == id);
@@ -423,6 +450,11 @@ impl<A: App> ActivityAuthority<'_, A> {
         let Some((at, index)) = found else {
             return Ok(());
         };
+        if outcome.continues(&known[at].accounts[index].ask) {
+            let response = known[at].accounts[index].response;
+            self.account_response(response, &outcome);
+            return Ok(());
+        }
         let asked = known[at].accounts.swap_remove(index);
         if let Some(facades) = &mut self.facades {
             facades.refresh_accounts();
@@ -490,6 +522,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         if !neighbor.links.is_empty()
             || !neighbor.wanted.is_empty()
             || !neighbor.accounts.is_empty()
+            || !neighbor.screens.is_empty()
         {
             return false;
         }
@@ -518,6 +551,9 @@ impl<A: App> ActivityAuthority<'_, A> {
                     | CHANGED
                     | ACCOUNT
                     | ACCOUNT_DONE
+                    | SCREEN
+                    | SCREEN_OPEN
+                    | SCREEN_DONE
                     | FAILED
             )
             || call.uid == self.start.uid
@@ -536,6 +572,9 @@ impl<A: App> ActivityAuthority<'_, A> {
             CHANGED => self.told_of_change(call.uid, &mut request),
             ACCOUNT => self.account_asked(call.uid, &mut request),
             ACCOUNT_DONE => self.account_done(call.uid, &mut request),
+            SCREEN => self.screen_asked(call, &mut request),
+            SCREEN_OPEN => self.screen_opened(call.uid, &mut request),
+            SCREEN_DONE => self.screen_done(call, &mut request),
             FAILED => {
                 let waits = |n: &Neighbor| n.uid == call.uid && n.root.is_none() && n.asked;
                 if let Some(at) = self.neighbors.known.iter().position(waits) {
@@ -587,6 +626,9 @@ impl<A: App> ActivityAuthority<'_, A> {
         }
         for index in 0..self.neighbors.known[at].accounts.len() {
             self.send_account(at, index);
+        }
+        for index in 0..self.neighbors.known[at].screens.len() {
+            self.ask_screen(at, index);
         }
         Ok(())
     }
@@ -640,6 +682,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         for (uid, id, session, authority) in std::mem::take(&mut self.neighbors.providers.early) {
             self.provide_now(uid, id, session, &authority);
         }
+        self.show_screens();
     }
 
     /// The bridge to another app ended, or a connection it had of this one.
@@ -653,6 +696,7 @@ impl<A: App> ActivityAuthority<'_, A> {
             return;
         }
         self.provider_died(handle);
+        self.neighbors.screens.forget(handle);
         self.forget_early(handle, true);
         (self.neighbors.visitors).retain(|(_, visitor)| *visitor != handle);
         let providers = &mut self.neighbors.providers;
@@ -665,6 +709,7 @@ impl<A: App> ActivityAuthority<'_, A> {
 
     /// Try again what is due. Answers when something is due next.
     pub(super) fn attend_neighbors(&mut self) -> Option<Instant> {
+        self.show_screens();
         let now = Instant::now();
         // One that nobody needs any more leaves the list as it is lost.
         for at in (0..self.neighbors.known.len()).rev() {
@@ -704,7 +749,10 @@ impl<A: App> ActivityAuthority<'_, A> {
         if !self.start.background || self.state != State::Attached {
             return None;
         }
-        if self.services.in_use() || !self.neighbors.providers.leases.is_empty() {
+        if self.services.in_use()
+            || !self.neighbors.providers.leases.is_empty()
+            || !self.neighbors.screens.is_empty()
+        {
             self.neighbors.unused = None;
             return None;
         }
