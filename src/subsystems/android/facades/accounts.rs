@@ -237,6 +237,32 @@ impl<A: App> Facades<'_, A> {
         }
     }
 
+    /// The user chose the account for `package`, which may see it from now on.
+    /// Whether there is one that it may get.
+    pub(crate) fn show_account(
+        &mut self,
+        key: &(String, String),
+        package: &str,
+        managed: bool,
+    ) -> io::Result<bool> {
+        self.accounts.change(|records| {
+            let Some(record) = records.get_mut(key) else {
+                return Ok(false);
+            };
+            let now = resolved(Some(record), package);
+            if managed || is_visible(now) {
+                return Ok(true);
+            }
+            if now != VISIBILITY_USER_MANAGED_NOT_VISIBLE
+                || record.visibility.len() >= MAX_ENTRIES
+            {
+                return Ok(false);
+            }
+            (record.visibility).insert(package.to_owned(), VISIBILITY_USER_MANAGED_VISIBLE);
+            Ok::<_, io::Error>(true)
+        })
+    }
+
     /// `grantAppPermission`. Whether there is such an account.
     pub(crate) fn allow_account_token(
         &mut self,

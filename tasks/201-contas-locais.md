@@ -99,10 +99,12 @@ A referência reprovou itens já marcados acima: 39 de 62 respostas iguais. O gr
 
 **Critérios.**
 
-- [ ] A folha nunca mostra a um app uma conta que o dono escondeu dele (`NOT_VISIBLE`).
-- [ ] Cancelar devolve `RESULT_CANCELED` e não muda visibilidade.
-- [ ] Um índice fora da lista e uma conta removida enquanto a folha está aberta não escolhem nada.
-- [ ] Referência do Android 15 para os resultados do Intent, com escolha e com cancelamento.
+- [x] A folha nunca mostra a um app uma conta que o dono escondeu dele (`NOT_VISIBLE`).
+- [x] Cancelar devolve `RESULT_CANCELED` e não muda visibilidade.
+- [x] Um índice fora da lista e uma conta removida enquanto a folha está aberta não escolhem nada.
+- [x] Referência do Android 15 para os resultados do Intent, com escolha e com cancelamento.
 - [ ] Ver a folha em um app com janela, com a tela desbloqueada.
+
+**Resultado em `0.23.46+204`.** A escolha entre contas existentes está escrita. Com o Mac bloqueado, as oito respostas da rodada sem escolha são iguais às do Android. Na rodada com escolha, seis de oito diferem, porque a folha só abre depois do primeiro quadro na tela. [Evidência](evidencias/201/README.md#escolha-de-conta-02346204).
 
 **Etapas.** A escolha entre contas existentes entra primeiro. "Adicionar conta" vem depois, porque depende da tela de outro app, ainda não verificada com janela.

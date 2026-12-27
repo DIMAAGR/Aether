@@ -422,7 +422,7 @@ Direção aprovada no [ADR 017](../docs/decisions/decisoes.md#adr-017--cinco-pil
 | AET-204 | [Conexão de rede dos apps](204-rede-dos-apps.md) | Em andamento · `0.23.42+200`: 116 de 117 respostas iguais ao Android 15 | AET-149 |
 | AET-205 | [Instalação estrutural de aplicativos por terceiros](205-instalacao-por-terceiros.md) | Em andamento · 0.20.0+135 | AET-149, AET-182, AET-188, AET-200, AET-204 |
 | AET-206 | [Campanha de investigação e recuperação de desempenho](206-recuperacao-desempenho.md) | Em andamento · 0.22.17+156 (mapa dinâmico 7 apps + HTML concluído; Uptodown 13,5→4,1 s, CLI 1,59 GiB→10 MiB; próximos alvos: ZipArchive::read, visit_reviewed_packages, angle/QGK) | AET-043, AET-187, AET-194, AET-200, AET-205 |
-| AET-201 | [Contas do Android com autenticador instalado](201-contas-locais.md) | Em andamento · `0.23.45+203`: 105 de 105 respostas iguais ao Android 15. Falta escolher conta | AET-182, AET-200 |
+| AET-201 | [Contas do Android com autenticador instalado](201-contas-locais.md) | Em andamento · `0.23.46+204`: 105 de 105 respostas iguais ao Android 15. Escolha de conta escrita, sem prova com janela | AET-182, AET-200 |
 | AET-202 | [Bateria rápida com apps próprios](202-bateria-rapida.md) | Planejada | AET-154 |
 | AET-203 | [Sessão do SystemServer e executor de testes sem Python](203-sessao-sem-python.md) | Planejada | AET-148 |
 | AET-195 | [Gravar nas pastas públicas sem o acesso a todos os arquivos](195-gravar-em-pastas-publicas.md) | Planejada | AET-193 |

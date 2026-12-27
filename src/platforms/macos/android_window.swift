@@ -878,6 +878,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         // The app asks when it wants to, as on Android, and the sheet waits for
         // the user even if another application is in front.
         if kind == 11 { return askPermission(text.components(separatedBy: "\n")) }
+        if kind == 17 { return chooseAccount(text.components(separatedBy: "\n")) }
         if kind == 12 { return openSettings(text.components(separatedBy: "\n")) }
         guard !closing, last > 0, !text.isEmpty, let window, window.isKeyWindow,
               NSApp.isActive, window.occlusionState.contains(.visible),
@@ -1220,6 +1221,48 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
             case "deny": window.endSheet(alert.window, returnCode: .alertSecondButtonReturn)
             default: window.endSheet(alert.window, returnCode: .cancel)
             }
+        }
+        #endif
+        return true
+    }
+
+    /// The user says which account the app gets. The app never sees the others.
+    private func chooseAccount(_ fields: [String]) -> Bool {
+        guard !closing, last > 0, fields.count > 1, let window, window.attachedSheet == nil,
+              let source = actionSource, !source.isCancelled else { return false }
+        toast?.removeFromSuperview()
+        toast = nil
+        let view = window.contentView as? AndroidContent
+        _ = view?.click.consume()
+        let alert = NSAlert()
+        alert.messageText = "Escolha uma conta para “\(fields[0])”"
+        alert.informativeText = "O app passa a ver a conta escolhida."
+        // A key typed for the app must not answer.
+        alert.addButton(withTitle: "Usar esta conta").keyEquivalent = ""
+        alert.addButton(withTitle: "Cancelar").keyEquivalent = ""
+        let menu = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 300, height: 26))
+        // Two labels may be equal, and `addItem` would keep only one.
+        for label in fields.dropFirst() {
+            menu.menu?.addItem(NSMenuItem(title: label, action: nil, keyEquivalent: ""))
+        }
+        guard menu.numberOfItems == fields.count - 1 else { return false }
+        menu.selectItem(at: 0)
+        alert.accessoryView = menu
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard let self, !self.ending, let channel = self.actionSource, !channel.isCancelled else { return }
+            let chosen = response == .alertFirstButtonReturn && menu.indexOfSelectedItem >= 0
+            var choice = (chosen ? UInt16(menu.indexOfSelectedItem) : UInt16.max).bigEndian
+            if send(Int32(channel.handle), &choice, 2, MSG_DONTWAIT) != 2 { channel.cancel() }
+            print("account picker answered \(chosen)")
+        }
+        print("account picker shown choices=\(menu.numberOfItems)")
+        #if AETHER_APP_SCRIPT || AETHER_COUNTER_CLICKS || AETHER_DRAWABLE_EVIDENCE
+        // The audit only chooses the place that its caller names.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+            guard window.attachedSheet === alert.window else { return }
+            let place = ProcessInfo.processInfo.environment["AETHER_AUDIT_ACCOUNT"].flatMap { Int($0) }
+            if let place, place >= 0, place < menu.numberOfItems { menu.selectItem(at: place) }
+            window.endSheet(alert.window, returnCode: place == nil ? .cancel : .alertFirstButtonReturn)
         }
         #endif
         return true

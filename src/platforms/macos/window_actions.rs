@@ -25,6 +25,7 @@ enum Sheet {
     Language,
     Document,
     Permission,
+    Account,
     /// Aether Settings, in front of the window until the user is back.
     Settings,
 }
@@ -43,6 +44,8 @@ pub(crate) enum Choice {
     Document(Option<PathBuf>),
     /// `None` when the window went away without an answer.
     Permission(Option<bool>),
+    /// The place in the list, or `u16::MAX` when the user cancelled.
+    Account(u16),
     /// The user is back at the window.
     Settings,
 }
@@ -334,6 +337,17 @@ impl WindowActions {
         Ok(shown)
     }
 
+    /// Ask which of the accounts `app` gets. Each label is one line.
+    pub(crate) fn choose_account(&mut self, app: &str, labels: &[String]) -> io::Result<bool> {
+        if labels.is_empty() || labels.iter().any(|label| label.contains('\n')) {
+            return Ok(false);
+        }
+        let app: String = (app.chars().filter(|c| !c.is_control()).take(80)).collect();
+        let shown = self.request(17, &format!("{app}\n{}", labels.join("\n")))?;
+        self.sheet = shown.then_some(Sheet::Account);
+        Ok(shown)
+    }
+
     /// Open the page of this installed app in Aether Settings.
     pub(crate) fn open_settings(&mut self, package: &str) -> io::Result<bool> {
         self.open_settings_for(package, None)
@@ -375,6 +389,9 @@ impl WindowActions {
         let choice = match socket.recv(&mut bytes) {
             Ok(2) if sheet == Sheet::Language => {
                 Some(Choice::Language(u16::from_be_bytes([bytes[0], bytes[1]])))
+            }
+            Ok(2) if sheet == Sheet::Account => {
+                Some(Choice::Account(u16::from_be_bytes([bytes[0], bytes[1]])))
             }
             Ok(1) if sheet == Sheet::Document && bytes[0] == 0 => Some(Choice::Document(None)),
             Ok(size @ 3..=1025) if sheet == Sheet::Document && bytes[..2] == [1, b'/'] => {
@@ -649,6 +666,31 @@ mod tests {
                     assert!(actions.pending().is_none());
                 }
                 (Err(_), None) => assert!(!actions.toast("revoked", false)?),
+                _ => panic!("{answer:?}"),
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_list_of_accounts_answers_with_a_place() -> io::Result<()> {
+        for (answer, expected) in [
+            (&b"\x00\x01"[..], Some(1)),
+            (b"\xff\xff", Some(u16::MAX)),
+            (b"\x01", None),
+        ] {
+            let (mut actions, window) = WindowActions::pair()?;
+            assert!(!actions.choose_account("App", &[])?);
+            assert!(!actions.choose_account("App", &["a\nb".into()])?);
+            window.send(&[1])?;
+            assert!(actions.choose_account("A\npp", &["a".into(), "b".into()])?);
+            let mut buf = [0; 64];
+            let size = window.recv(&mut buf)?;
+            assert_eq!(&buf[..size], b"\x11App\na\nb");
+            window.send(answer)?;
+            match (actions.selection(), expected) {
+                (Ok(Some(Choice::Account(place))), Some(expected)) => assert_eq!(place, expected),
+                (Err(_), None) => {}
                 _ => panic!("{answer:?}"),
             }
         }

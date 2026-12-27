@@ -16,10 +16,10 @@ const SCREEN: (&str, &str) = (
     "android.accounts.GrantCredentialsPermissionActivity",
 );
 /// `AccountManager.ERROR_CODE_CANCELED`.
-const CANCELED: i32 = 4;
+pub(super) const CANCELED: i32 = 4;
 /// `AccountManager` asks again when the result has it.
 const RETRY: &str = "retry";
-const RESULT_OK: i32 = -1;
+pub(super) const RESULT_OK: i32 = -1;
 
 /// A token that waits for the user.
 pub(super) struct Consent {
@@ -31,7 +31,7 @@ pub(super) struct Consent {
 }
 
 /// One short line of what other apps chose, without what could reorder it.
-fn line(text: &str) -> String {
+pub(super) fn line(text: &str) -> String {
     const LONGEST: usize = 80;
     let plain = |c: &char| {
         !c.is_control()

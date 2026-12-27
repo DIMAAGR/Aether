@@ -4,7 +4,8 @@
 
 - **Próximo, com a tela desbloqueada.** Repetir `python3 tests/differential/screens.py APKS --aether BINÁRIO --home LABORATÓRIO --out PASTA`. Conferir a tela de conta, a janela fechada sem resposta e o dono que cai.
 - **Consentimento do token pronto em `0.23.45+203`.** 105 de 105 respostas de contas iguais. A pergunta na janela só foi vista em teste. [Evidência](../../tasks/evidencias/201/README.md#consentimento-do-token-02345203).
-- **Em andamento, sem depender da tela.** Escolha de conta ([plano](../../tasks/201-contas-locais.md#escolha-de-conta-plano-de-27122026)).
+- **Escolha de conta escrita em `0.23.46+204`.** Falta ver a folha com a tela desbloqueada: `python3 tests/differential/account_choice.py APKS --aether BINÁRIO --home LAB --out PASTA`. [Evidência](../../tasks/evidencias/201/README.md#escolha-de-conta-02346204).
+- **Próximo, sem depender da tela.** "Adicionar conta" na mesma folha ([plano](../../tasks/201-contas-locais.md#escolha-de-conta-plano-de-27122026)).
 
 27/12/2026 · M07.5 / [AET-204](../../tasks/204-rede-dos-apps.md) · **`0.23.43+201`. Soquetes não se perdem mais ao passar de um processo para outro.** [Evidência](../../tasks/evidencias/204/README.md#soquetes-em-trânsito-02343201).
 

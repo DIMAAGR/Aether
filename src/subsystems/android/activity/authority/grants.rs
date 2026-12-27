@@ -2,7 +2,7 @@
 //! user, the answer is recorded for the next sessions and the Activity that
 //! asked receives the result. Also the calls of `IPermissionManager` an app
 //! makes about itself. The rules are those of `permissions::requests`.
-use super::*;
+use super::{accounts::choice, *};
 use crate::android::{
     activity::transaction::ActivityResult,
     binder::bundle::PrivateExtras,
@@ -61,6 +61,8 @@ enum About {
     /// The token that waits under this number, and the request code of an
     /// Activity that wants the result of the screen.
     Token(u64, Option<i32>),
+    /// One of these accounts.
+    Account(Vec<choice::Key>, choice::Hears),
 }
 
 struct Request {
@@ -156,12 +158,73 @@ impl<A: App> ActivityAuthority<'_, A> {
         Ok(0)
     }
 
+    /// Which account the app gets. Without a window nobody can say.
+    pub(super) fn request_choice(&mut self, choices: Vec<choice::Key>, hears: choice::Hears) {
+        let request = Request {
+            token: self.token(),
+            prompts: VecDeque::new(),
+            since: Instant::now(),
+            about: About::Account(choices, hears),
+        };
+        if matches!(&request.about, About::Account(choices, _) if choices.is_empty())
+            || self.start.actions.is_none()
+            || self.requests.waiting.len() == MAX_REQUESTS
+        {
+            self.conclude(request, false);
+        } else {
+            self.requests.waiting.push_back(request);
+        }
+    }
+
+    /// The user answered the list on screen. `u16::MAX` is nobody.
+    pub(super) fn choice_answered(&mut self, index: u16) -> io::Result<()> {
+        let request = (self.requests.asking.take()).ok_or(io::ErrorKind::InvalidData)?;
+        let About::Account(mut choices, hears) = request.about else {
+            return Err(io::ErrorKind::InvalidData.into());
+        };
+        let index = usize::from(index);
+        let key = (index < choices.len()).then(|| choices.swap_remove(index));
+        self.conclude_choice(request.token, key, hears);
+        Ok(())
+    }
+
+    fn conclude_choice(&mut self, token: Token, key: Option<choice::Key>, hears: choice::Hears) {
+        let key = match hears {
+            choice::Hears::Nobody => None,
+            _ => self.account_chosen(key),
+        };
+        eprintln!("accounts: account chosen={}", key.is_some());
+        match hears {
+            choice::Hears::Response(response) => self.tell_choice(response, key.as_ref()),
+            choice::Hears::Activity(Some(wanted)) if self.lives(token) => {
+                let result = choice::result(wanted, key.as_ref());
+                if let Err(refusal) = self.deliver_result(token, result) {
+                    failed("account not delivered", refusal);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The process that waited for the user is gone, and its object with it.
+    pub(super) fn drop_choices(&mut self, handle: u32) {
+        let gone = |request: &Request| matches!(request.about, About::Account(_, choice::Hears::Response(response)) if response == handle);
+        self.requests.waiting.retain(|request| !gone(request));
+        if let Some(asking) = self.requests.asking.as_mut().filter(|asking| gone(asking))
+            && let About::Account(_, hears) = &mut asking.about
+        {
+            // Its list is still on screen.
+            *hears = choice::Hears::Nobody;
+        }
+    }
+
     fn request_result(&self, about: About, allowed: bool) -> Result<ActivityResult, Refusal> {
         let (who, code, names) = match about {
             About::Permissions(who, code, names) => (who, code, names),
             About::Token(_, wanted) => {
                 return Ok(self.consent_result(wanted.unwrap_or(-1), allowed));
             }
+            About::Account(..) => return Ok(choice::result(-1, None)),
         };
         let uid = self.start.uid;
         let states = (names.iter())
@@ -193,6 +256,9 @@ impl<A: App> ActivityAuthority<'_, A> {
 
     fn conclude(&mut self, request: Request, allowed: bool) {
         let token = request.token;
+        if let About::Account(_, hears) = request.about {
+            return self.conclude_choice(token, None, hears);
+        }
         let mut allowed = allowed;
         if let About::Token(id, wanted) = request.about {
             // The app hears of it even if the Activity left.
@@ -241,19 +307,21 @@ impl<A: App> ActivityAuthority<'_, A> {
                 if actions.pending().is_some() {
                     return None; // Another panel is up. Its answer is an event.
                 }
-                let prompt = self.requests.waiting[at].prompts.front()?;
+                let request = &self.requests.waiting[at];
                 let user = &self.start.user_choices;
-                let (kept, delivered) = match self.requests.waiting[at].about {
-                    About::Token(..) => (Kept::ForAccount, true),
-                    _ if user.store.is_some() => (Kept::InSettings, prompt.delivered()),
-                    _ => (Kept::WhileOpen, prompt.delivered()),
+                let shown = if let About::Account(choices, _) = &request.about {
+                    let labels: Vec<_> = choices.iter().map(choice::label).collect();
+                    actions.choose_account(&user.name, &labels)
+                } else {
+                    let prompt = request.prompts.front()?;
+                    let (kept, delivered) = match request.about {
+                        About::Token(..) => (Kept::ForAccount, true),
+                        _ if user.store.is_some() => (Kept::InSettings, prompt.delivered()),
+                        _ => (Kept::WhileOpen, prompt.delivered()),
+                    };
+                    actions.ask_permission(kept, &user.name, &prompt.purpose, delivered)
                 };
-                match actions.ask_permission(
-                    kept,
-                    &user.name,
-                    &prompt.purpose,
-                    delivered,
-                ) {
+                match shown {
                     Ok(true) => {
                         self.requests.asking = self.requests.waiting.remove(at);
                         return None;

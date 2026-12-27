@@ -1,7 +1,10 @@
 //! The sessions of an authenticator, in the same app and between two.
 use super::*;
 use crate::android::{
-    activity::authority::accounts::FIRST_ACCOUNT_NODE,
+    activity::{
+        authority::accounts::{self, FIRST_ACCOUNT_NODE},
+        transaction,
+    },
     binder::bundle::{Extra, PrivateExtras},
     package::authenticator::{ACTION, Authenticator},
 };
@@ -558,6 +561,241 @@ fn the_session_of_the_authenticator_does_not_trust_the_one_that_asks() {
     }
 }
 
+/// Three accounts of `dev.other`: one that `package` sees, one that the user
+/// may still show to it, and one that the owner keeps to itself.
+fn put_three(home: &Scratch, package: &str) {
+    std::fs::create_dir_all(home.0.join("accounts")).unwrap();
+    let lines: String = [("hidden", 3), ("maybe", 4), ("open", 1)]
+        .map(|(name, seen)| format!("{TYPE}\t{name}\tdev.other\t{package}={seen}\t0\t\n"))
+        .concat();
+    std::fs::write(home.0.join("accounts/index.tsv"), lines).unwrap();
+}
+
+/// A session with a window that is on screen, and the other end of it.
+fn windowed<'a>(
+    recorder: &'a Recorder,
+    home: &Scratch,
+) -> (
+    ActivityAuthority<'a, Recorder>,
+    FinishRequest,
+    std::os::unix::net::UnixDatagram,
+) {
+    let mut owner = open(recorder, home, world("dev.other", false, true));
+    owner.state = State::Starting;
+    let drain = owner.arm_finish(Duration::from_secs(9)).unwrap();
+    owner.state = State::Resumed;
+    (owner.window_drawn, owner.window_presented) = (true, true);
+    owner.start.user_choices.name = "Mail".into();
+    let (actions, window) = crate::platforms::window_actions::WindowActions::pair().unwrap();
+    owner.start.actions = Some(actions);
+    (owner, drain, window)
+}
+
+fn shown(window: &std::os::unix::net::UnixDatagram) -> String {
+    let mut shown = [0; 256];
+    let size = window.recv(&mut shown).unwrap();
+    String::from_utf8(shown[..size].to_vec()).unwrap()
+}
+
+/// The code of the only result that the Activity got, and the account in it.
+fn chosen(recorder: &Recorder) -> (i32, i32, Option<String>) {
+    let sent = std::mem::take(&mut *recorder.sent.borrow_mut());
+    let mut results = (sent.into_iter())
+        .filter(|(_, code, _)| *code == transaction::SCHEDULE_TRANSACTION)
+        .flat_map(|(.., parcel)| transaction::read_schedule(&parcel.bytes).unwrap())
+        .filter_map(|item| match item {
+            Item::Result { result, .. } => Some(result),
+            _ => None,
+        });
+    let result = results.next().expect("no result");
+    assert!(results.next().is_none());
+    let name = result.data.map(|data| {
+        let extras = data.extras.unwrap();
+        let entries = extras.whole_entries().unwrap();
+        assert!(entries.contains(&("accountType".to_owned(), text(TYPE))));
+        let name = entries.into_iter().find(|(key, _)| key == "authAccount");
+        let Some((_, Extra::Text(name))) = name else {
+            panic!("no name")
+        };
+        name
+    });
+    (result.request, result.code, name)
+}
+
+fn chooser(filters: Option<PrivateExtras>) -> Intent {
+    let mut target = intent("android", "android.accounts.ChooseTypeAndAccountActivity");
+    target.extras = filters;
+    target
+}
+
+#[test]
+fn the_user_chooses_an_account_that_the_app_may_get() {
+    let package = captured_start().bind.package_name;
+    let key = |name: &str| (TYPE.to_owned(), name.to_owned());
+    // What the window answers, what the Activity hears, and whether the app
+    // sees `maybe` after it.
+    for (answer, removed, expected, sees) in [
+        (0, false, (5, -1, Some("maybe".to_owned())), true),
+        (1, false, (5, -1, Some("open".to_owned())), false),
+        (2, false, (5, 0, None), false),
+        (u16::MAX, false, (5, 0, None), false),
+        (0, true, (5, 0, None), false),
+    ] {
+        let (recorder, home) = (Recorder::default(), scratch());
+        put_three(&home, &package);
+        let (mut owner, _drain, window) = windowed(&recorder, &home);
+        window.send(&[1]).unwrap();
+        assert_eq!(start(&mut owner, &chooser(None), 5), 0);
+        owner.event_source().unwrap();
+        assert_eq!(
+            shown(&window),
+            "\x11Mail\nmaybe (dev.type)\nopen (dev.type)",
+            "the owner hides one"
+        );
+        let facades = owner.facades.as_mut().unwrap();
+        if removed {
+            assert!(facades.remove_account(&key("maybe")).unwrap());
+        }
+        window.send(&u16::to_be_bytes(answer)).unwrap();
+        owner.event_source().unwrap();
+        assert_eq!(chosen(&recorder), expected);
+        let facades = owner.facades.as_mut().unwrap();
+        let mut seen = facades
+            .accounts_shown(TYPE, &package, false, false)
+            .unwrap();
+        seen.retain(|(name, _)| name == "maybe");
+        assert_eq!(!seen.is_empty(), sees);
+        // Another app still does not see it.
+        let other = facades
+            .accounts_shown(TYPE, "dev.third", false, false)
+            .unwrap();
+        assert!(other.is_empty());
+    }
+}
+
+#[test]
+fn an_app_only_narrows_the_list_of_accounts() {
+    let (recorder, home) = (Recorder::default(), scratch());
+    put_three(&home, &captured_start().bind.package_name);
+    let mut owner = open(&recorder, &home, world("dev.other", false, true));
+    let mut choices = |filters: Option<PrivateExtras>| {
+        let choices = owner.account_choices(&chooser(filters)).ok()?;
+        Some(
+            choices
+                .into_iter()
+                .map(|(_, name)| name)
+                .collect::<Vec<_>>(),
+        )
+    };
+    let account = |w: &mut Writer, name: &str| {
+        let mut value = Writer::default();
+        value.string("android.accounts.Account");
+        value.string(name).string(TYPE).i32(-1);
+        w.i32(4).i32(value.bytes.len() as i32);
+        w.bytes.extend(value.bytes);
+    };
+    let accounts = |names: &[&str]| {
+        let mut list = Writer::default();
+        list.i32(names.len() as i32);
+        for name in names {
+            account(&mut list, name);
+        }
+        let mut w = Writer::default();
+        w.i32(1).string("allowableAccounts").i32(11);
+        w.i32(list.bytes.len() as i32).bytes.extend(list.bytes);
+        Some(PrivateExtras::of(w.bytes))
+    };
+    let types = |types: &[&str]| {
+        let mut w = Writer::default();
+        w.i32(1).string("allowableAccountTypes").i32(14);
+        w.i32(types.len() as i32);
+        for name in types {
+            w.string(name);
+        }
+        Some(PrivateExtras::of(w.bytes))
+    };
+    let all = Some(vec!["maybe".to_owned(), "open".to_owned()]);
+    assert_eq!(choices(None), all);
+    assert_eq!(choices(types(&[TYPE, "dev.nobody"])), all);
+    assert_eq!(choices(types(&["dev.nobody"])), Some(vec![]));
+    let one = Some(vec!["open".to_owned()]);
+    assert_eq!(choices(accounts(&["open", "hidden", "absent"])), one);
+    // The one that is already selected comes first.
+    let mut selected = Writer::default();
+    selected.i32(1).string("selectedAccount");
+    account(&mut selected, "open");
+    let first = Some(vec!["open".to_owned(), "maybe".to_owned()]);
+    assert_eq!(choices(Some(PrivateExtras::of(selected.bytes))), first);
+    // A filter that is not understood does not show everything.
+    let strange = options(&[("allowableAccountTypes", text(TYPE))]);
+    assert_eq!(choices(Some(strange)), None);
+    // Nothing that the owner hides opens, whoever asks for it.
+    let facades = owner.facades.as_mut().unwrap();
+    let package = owner.start.bind.package_name.clone();
+    for (name, may) in [("hidden", false), ("absent", false), ("open", true)] {
+        let key = (TYPE.to_owned(), name.to_owned());
+        assert_eq!(facades.show_account(&key, &package, false).unwrap(), may);
+    }
+    let seen = facades.accounts_shown(TYPE, &package, false, true).unwrap();
+    assert!(seen.iter().all(|(name, _)| name != "hidden"));
+}
+
+#[test]
+fn a_search_that_finds_two_accounts_asks_in_the_app_that_searched() {
+    let (here, home) = (Recorder::default(), scratch());
+    let package = captured_start().bind.package_name;
+    put_three(&home, &package);
+    let (mut asker, _drain, window) = windowed(&here, &home);
+    let search = |owner: &mut _| {
+        call(owner, GET_ACCOUNT_BY_FEATURES, |w| {
+            w.i32(1).string("one").string("dev.app");
+        })
+    };
+    let given = |name| vec![pair("accountType", TYPE), pair("authAccount", name)];
+    for (answer, expected) in [(1, Ok(given("maybe"))), (u16::MAX, Err(4))] {
+        assert_eq!(search(&mut asker), 0);
+        arrive(&mut asker, OTHER_UID, ROOT);
+        carried(&here, ACCOUNT);
+        // What the session of the authenticator says when both have it.
+        let done = {
+            let mut w = Writer::default();
+            w.interface(LINK)
+                .i32(asker.neighbors.known[0].accounts[0].id as i32);
+            let names = vec!["open".to_owned(), "maybe".to_owned()];
+            accounts::Outcome::Choose(TYPE.into(), names).write(&mut w, &mut Vec::new());
+            Parcel::new(w.bytes, Vec::new())
+        };
+        window.send(&[1]).unwrap();
+        link(&mut asker, OTHER_UID, ACCOUNT_DONE, &done);
+        assert!(heard(&here).is_empty(), "the user did not answer");
+        assert_eq!(here.watched.borrow().len(), 1, "it is held meanwhile");
+        asker.event_source().unwrap();
+        assert_eq!(
+            shown(&window),
+            "\x11Mail\nopen (dev.type)\nmaybe (dev.type)"
+        );
+        window.send(&u16::to_be_bytes(answer)).unwrap();
+        asker.event_source().unwrap();
+        assert_eq!(heard(&here), [expected]);
+        assert!(here.watched.borrow().is_empty());
+    }
+
+    // The process that asked dies with the list on screen.
+    assert_eq!(search(&mut asker), 0);
+    arrive(&mut asker, OTHER_UID, ROOT);
+    here.codes();
+    let names = vec!["open".to_owned(), "maybe".to_owned()];
+    asker.account_response(RESPONSE, &accounts::Outcome::Choose(TYPE.into(), names));
+    window.send(&[1]).unwrap();
+    asker.event_source().unwrap();
+    shown(&window);
+    asker.forget_asked(RESPONSE);
+    asker.account_asker_died(RESPONSE);
+    window.send(&u16::to_be_bytes(0)).unwrap();
+    asker.event_source().unwrap();
+    assert!(heard(&here).is_empty());
+}
+
 /// The parcel that one session sent to the root of the other.
 fn carried(recorder: &Recorder, code: u32) -> Parcel {
     let sent = std::mem::take(&mut *recorder.sent.borrow_mut());
@@ -812,9 +1050,9 @@ fn a_search_asks_about_one_account_after_the_other_and_a_change_is_told() {
     let holds = |name| (parcel.bytes.windows(wide(name).len())).any(|part| part == wide(name));
     assert!(holds("second") && !holds("first"));
 
-    // One of two: the user would choose, in a screen that is not there.
+    // One of two: the user chooses, and without a window nobody does.
     assert_eq!(search(&mut owner, GET_ACCOUNT_BY_FEATURES, &[]), 0);
-    assert_eq!(heard(&recorder), [Err(6)]);
+    assert_eq!(heard(&recorder), [Err(4)]);
 
     // A name that is taken and an account that is not there.
     let rename = |owner: &mut _, name: &str| {

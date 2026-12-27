@@ -1917,6 +1917,8 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
             self.document_chosen(path)?;
         } else if let Some(Choice::Permission(allow)) = choice {
             self.permission_answered(allow)?;
+        } else if let Some(Choice::Account(index)) = choice {
+            self.choice_answered(index)?;
         } else if let Some(Choice::Settings) = choice {
             self.settings_left()?;
         } else if let Some(Choice::Language(index)) = choice {

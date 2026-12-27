@@ -12,6 +12,7 @@ use crate::android::{
     package::authenticator::{ACTION, Registered},
 };
 
+pub(super) mod choice;
 mod consent;
 
 const EX_NULL_POINTER: i32 = -4;
@@ -45,7 +46,6 @@ const AUTHENTICATOR_ON_ERROR: u32 = 3;
 // AccountManager.ERROR_CODE_*.
 const REMOTE_EXCEPTION: i32 = 1;
 const INVALID_RESPONSE: i32 = 5;
-const UNSUPPORTED_OPERATION: i32 = 6;
 const BAD_ARGUMENTS: i32 = 7;
 
 const ACCOUNT_NAME: &str = "authAccount";
@@ -249,6 +249,9 @@ impl Ask {
 pub(super) enum Outcome {
     Result(PrivateExtras),
     Error(i32, String),
+    /// The user chooses one of these accounts, of the type and with the names.
+    /// The window of the app that asked shows them.
+    Choose(String, Vec<String>),
 }
 
 impl Outcome {
@@ -261,6 +264,10 @@ impl Outcome {
             Self::Error(code, message) => {
                 w.i32(1).i32(*code).string(message);
             }
+            Self::Choose(account_type, names) => {
+                w.i32(2).string(account_type);
+                put_strings(w, Some(names));
+            }
         }
     }
 
@@ -268,6 +275,7 @@ impl Outcome {
         let outcome = match request.i32()? {
             0 => Self::Result(PrivateExtras::read(request)?.ok_or(io::ErrorKind::InvalidData)?),
             1 => Self::Error(request.i32()?, request.string()?),
+            2 => Self::Choose(request.string()?, request.list(Reader::string)?),
             _ => return Err(io::ErrorKind::InvalidData.into()),
         };
         match request.is_empty() {
@@ -355,8 +363,11 @@ fn search_outcome(ask: &Ask, found: &[(String, i32)]) -> Outcome {
             (ACCOUNT_NAME, Extra::Text(name.clone())),
             (ACCOUNT_TYPE, Extra::Text(ask.account_type.clone())),
         ],
-        // `ChooseTypeAndAccountActivity`, a screen of the system.
-        _ => return Outcome::Error(UNSUPPORTED_OPERATION, "the user cannot choose yet".into()),
+        // `startChooseAccountActivityWithAccounts`.
+        _ => {
+            let names = found.iter().map(|(name, _)| name.clone()).collect();
+            return Outcome::Choose(ask.account_type.clone(), names);
+        }
     };
     match PrivateExtras::default().with(&[], &entries) {
         Ok(result) => Outcome::Result(result),
@@ -1021,7 +1032,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         self.services.release(self.app, asker.handle());
     }
 
-    fn tell(&self, asker: Asker, outcome: &Outcome) {
+    fn tell(&mut self, asker: Asker, outcome: &Outcome) {
         match asker {
             Asker::Own { response, .. } => self.account_response(response, outcome),
             Asker::Other { session, id, .. } => self.answer_other_account(session, id, outcome),
@@ -1029,7 +1040,7 @@ impl<A: App> ActivityAuthority<'_, A> {
     }
 
     /// `IAccountManagerResponse` of this app.
-    pub(super) fn account_response(&self, response: u32, outcome: &Outcome) {
+    pub(super) fn account_response(&mut self, response: u32, outcome: &Outcome) {
         let (mut w, mut objects) = (Writer::default(), Vec::new());
         w.interface(RESPONSE);
         let code = match outcome {
@@ -1042,6 +1053,17 @@ impl<A: App> ActivityAuthority<'_, A> {
                 w.i32(*code).string(message);
                 ON_ERROR
             }
+            Outcome::Choose(account_type, names) => {
+                // It hears after the user, so it is held for that too.
+                if let Err(Refusal::Exception(_, reason)) = self.services.hold(self.app, response) {
+                    eprintln!("accounts: response: {reason}");
+                    return;
+                }
+                let of_type = |name: &String| (account_type.clone(), name.clone());
+                let choices = names.iter().map(of_type).collect();
+                self.request_choice(choices, choice::Hears::Response(response));
+                return;
+            }
         };
         if let Err(error) = (self.app).send(response, code, Parcel::new(w.bytes, objects)) {
             eprintln!("accounts: response: {error}");
@@ -1051,6 +1073,7 @@ impl<A: App> ActivityAuthority<'_, A> {
     /// Who asked is gone, so nobody needs the answer.
     pub(super) fn account_asker_died(&mut self, handle: u32) {
         self.drop_consents(handle);
+        self.drop_choices(handle);
         let gone: Vec<u64> = (self.accounts.live.iter())
             .filter(|session| session.asker.handle() == handle)
             .map(|session| session.id)

@@ -1,5 +1,26 @@
 # Evidências da AET-201 · contas
 
+## Escolha de conta, `0.23.46+204`
+
+27/12/2026 · Mac M3, macOS 27, **tela bloqueada**, laboratório em Legacy. Referência: AVD `Aether_API35_16K`, Android 15. [Roteiro](../../../tests/differential/account_choice.py) · [Resposta esperada](../../../tests/differential/account_choice.expected) · [Resposta do Aether](choice-aether-204-locked.txt)
+
+| Prova | Execução | Resultado |
+| --- | --- | --- |
+| Android 15 | `-041831.4CiMYm7l` | 85 respostas, 69 delas da preparação |
+| Aether, ninguém escolhe | `-042823.3Dn9yPz9` | 8 de 8 iguais |
+| Aether, alguém escolhe | a mesma | **2 de 8 iguais. Não verificado** |
+| Contas | `-043352.LDdVWrwG` | 105 de 105 |
+| Rede | `-043915.3N4Kld1d` | 115 de 117 |
+| Testes unitários | `-042537.yr4hNhW4` | 1.361 aprovados, 21 ignorados |
+
+**Por que falta.** A folha só abre depois que a janela mostra um quadro, e o macOS não mostra nenhum com a tela bloqueada. Passados cinco segundos, o app ouve "cancelado". A rodada sem escolha dá certo por esse mesmo caminho, então ela também não prova a folha.
+
+**Rede.** `online.socket_ping` já diferia. `online.https_expired` esgotou o tempo em um servidor externo. A mudança não toca na rede, mas a causa não foi conferida.
+
+**O que o Android faz e a documentação não diz.** Com recursos exigidos e mais de uma conta, `getAuthTokenByFeatures` nunca responde no Android 15. O sistema abre a tela em nome do autenticador e recusa a si mesmo. O Aether pergunta ao usuário, como a documentação descreve.
+
+**Alterações propositais.** Dez, uma por vez. Duas passaram na primeira rodada e ganharam teste. Uma terceira mostrou código que não fazia nada, e ele foi removido.
+
 ## Consentimento do token, `0.23.45+203`
 
 27/12/2026 · Mac M3, macOS 27, tela bloqueada, laboratório em Legacy. Mesma referência das rodadas abaixo.

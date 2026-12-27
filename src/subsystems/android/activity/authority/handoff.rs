@@ -1,5 +1,6 @@
 //! An initial, finishing handoff or a private, same-process visit
 //! with a bounded stack of stopped callers. No Activity token is recycled.
+use super::accounts::choice::{Hears, is_screen};
 use super::grants::{NAMES, REQUEST_PERMISSIONS};
 use super::*;
 use crate::android::{
@@ -230,6 +231,8 @@ enum Destination {
     /// The screen where the user allows a token, by the number of the request.
     /// The flag says that it opens in a task of its own.
     Consent(u64, Option<i32>, bool),
+    /// The screen where the user chooses an account.
+    Accounts(Box<Intent>, Option<i32>),
     /// `Activity.requestPermissions`: the request code, `resultWho` and the
     /// permission names.
     Permissions(i32, String, Vec<String>),
@@ -267,6 +270,17 @@ impl<A: App> ActivityAuthority<'_, A> {
         let (launch, wanted) = match destination {
             Destination::Permissions(code, who, names) => {
                 return self.request_permissions(code, who, names);
+            }
+            Destination::Accounts(intent, wanted) => {
+                let tasked = intent.flags & NEW_TASK != 0;
+                if let (true, Some(request)) = (tasked, wanted) {
+                    self.deliver(self.token(), request, 0, None)?;
+                }
+                let choices = (self.account_choices(&intent))
+                    .map_err(|error| unanswered(format!("accounts to choose: {error}")))?;
+                let hears = Hears::Activity(wanted.filter(|_| !tasked));
+                self.request_choice(choices, hears);
+                return Ok(0);
             }
             Destination::Consent(id, wanted, tasked) => {
                 if let (true, Some(request)) = (tasked, wanted) {
@@ -1104,6 +1118,9 @@ impl<A: App> ActivityAuthority<'_, A> {
         }
         if let Some(asked) = intent.host_request() {
             return Ok(Destination::Host(asked, wanted));
+        }
+        if is_screen(&intent) {
+            return Ok(Destination::Accounts(Box::new(intent), wanted));
         }
         if let Some(id) = self.accounts.consent_of(&intent) {
             let tasked = intent.flags & NEW_TASK != 0;

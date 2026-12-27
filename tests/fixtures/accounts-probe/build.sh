@@ -1,7 +1,7 @@
 #!/bin/sh
-# Build and sign the two account APKs into the folder given. Each has its own
-# key, made for this build and thrown away: nothing trusts them, and two keys
-# keep the viewer a stranger to the owner.
+# Build and sign the account APKs into the folder given. Each has its own key,
+# made for this build and thrown away: nothing trusts them, and so the others
+# are strangers to the owner.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 out=${1:?usage: build.sh OUTPUT_DIR}
@@ -27,5 +27,6 @@ package() { # name, manifest, compiled resources
 }
 package accounts "$here/AndroidManifest.xml" "$work/res.zip"
 package viewer "$here/viewer/AndroidManifest.xml"
-(cd "$work" && shasum -a 256 accounts.unsigned.apk viewer.unsigned.apk | tee unsigned.sha256)
+package chooser "$here/chooser/AndroidManifest.xml"
+(cd "$work" && shasum -a 256 accounts.unsigned.apk viewer.unsigned.apk chooser.unsigned.apk | tee unsigned.sha256)
 if [ -f "$here/sha256.lock" ]; then cmp "$work/unsigned.sha256" "$here/sha256.lock"; fi
