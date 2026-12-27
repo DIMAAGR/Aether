@@ -1,5 +1,21 @@
 # Evidências da AET-201 · contas
 
+## Consentimento do token, `0.23.45+203`
+
+27/12/2026 · Mac M3, macOS 27, tela bloqueada, laboratório em Legacy. Mesma referência das rodadas abaixo.
+
+| Prova | Execução | Resultado |
+| --- | --- | --- |
+| Contra o Android 15 | `-035009.24IsxBlQ` | **105 de 105 iguais** |
+| Testes unitários | `-034725.jYovy7MM` | 1.357 aprovados, 21 ignorados |
+| Alterações propositais nas regras novas | 12, uma por vez | todas pegas |
+
+Na primeira rodada, a alteração que trocava um pedido por outro passou despercebida. Um teste com dois pedidos à espera foi acrescentado e a pegou.
+
+**O que a comparação mostra.** O app recebe a tela do sistema, como no Android. Ela não cobre o que vem depois: a sonda não abre a tela.
+
+**O que só foi visto em teste.** A pergunta na janela, a resposta do usuário e a nova tentativa. Falta ver em um app com a tela desbloqueada.
+
 ## As chamadas que faltavam, `0.23.41+199`
 
 26/12/2026 · Mesmo ambiente e mesmo roteiro da rodada abaixo, com 36 casos a mais: buscar conta por recurso, criar já com visibilidade, mapas de visibilidade, renomear, editar, atualizar credencial e ouvir mudanças.

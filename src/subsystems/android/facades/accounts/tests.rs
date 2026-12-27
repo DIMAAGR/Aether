@@ -338,3 +338,61 @@ fn an_account_is_added_with_who_sees_it() {
     });
     assert_eq!(foreign, Err(EX_SECURITY));
 }
+
+#[test]
+fn what_the_user_allows_survives_any_text_and_goes_with_the_app_or_the_account() {
+    let home = Scratch::new();
+    let dir = accounts_dir(&home.0);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("index.tsv"),
+        format!("{TYPE}\tuser\t{OWNER}\t{OTHER}=1\t0\t\n"),
+    )
+    .unwrap();
+    let key = (TYPE.to_owned(), "user".to_owned());
+    let kinds = ["oauth2:a b,c=d", "100%\tção\r\n", ""];
+    let mut accounts = Accounts::at(dir.clone());
+    for kind in kinds {
+        accounts
+            .change(|records| {
+                let grants = &mut records.get_mut(&key).unwrap().token_grants;
+                io::Result::Ok(grants.insert((OTHER.to_owned(), kind.to_owned())))
+            })
+            .unwrap();
+    }
+    let mut listed: Vec<_> = list_token_grants(&home.0).unwrap();
+    listed.sort_by(|a, b| b.token_type.cmp(&a.token_type));
+    let mut expected = kinds.to_vec();
+    expected.sort_by(|a, b| b.cmp(a));
+    let found: Vec<_> = listed
+        .iter()
+        .map(|grant| grant.token_type.as_str())
+        .collect();
+    assert_eq!(found, expected);
+    assert!(
+        listed
+            .iter()
+            .all(|grant| grant.package == OTHER && grant.name == "user")
+    );
+
+    assert_eq!(revoke_tokens(&home.0, TYPE, "user", OWNER).unwrap(), 0);
+    assert_eq!(revoke_tokens(&home.0, TYPE, "user", OTHER).unwrap(), 3);
+    assert!(list_token_grants(&home.0).unwrap().is_empty());
+    let grant = (OTHER.to_owned(), "kind".to_owned());
+    accounts
+        .change(|records| {
+            io::Result::Ok(
+                records
+                    .get_mut(&key)
+                    .unwrap()
+                    .token_grants
+                    .insert(grant.clone()),
+            )
+        })
+        .unwrap();
+    // The app is gone. A later one with its name starts with nothing.
+    assert_eq!(remove_by_owner(&home.0, OTHER).unwrap(), 0);
+    assert!(list_token_grants(&home.0).unwrap().is_empty());
+    let left = accounts.read().unwrap().get(&key).unwrap();
+    assert!(left.visibility.is_empty() && left.owner_package == OWNER);
+}

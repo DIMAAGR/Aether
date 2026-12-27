@@ -3,7 +3,8 @@
 27/12/2026 · M07.5 / [AET-200](../../tasks/200-servicos-entre-apps.md#parte-7-tela-de-outro-app-plano-de-27122026) · **`0.23.44+202`. Um app abre a tela de outro.** 18 de 31 respostas iguais ao Android com a tela do Mac bloqueada. [Evidência](../../tasks/evidencias/200/README.md).
 
 - **Próximo, com a tela desbloqueada.** Repetir `python3 tests/differential/screens.py APKS --aether BINÁRIO --home LABORATÓRIO --out PASTA`. Conferir a tela de conta, a janela fechada sem resposta e o dono que cai.
-- **Sem depender da tela.** Consentimento do token e escolha de conta ([AET-201](../../tasks/201-contas-locais.md)).
+- **Consentimento do token pronto em `0.23.45+203`.** 105 de 105 respostas de contas iguais. A pergunta na janela só foi vista em teste. [Evidência](../../tasks/evidencias/201/README.md#consentimento-do-token-02345203).
+- **Em andamento, sem depender da tela.** Escolha de conta ([plano](../../tasks/201-contas-locais.md#escolha-de-conta-plano-de-27122026)).
 
 27/12/2026 · M07.5 / [AET-204](../../tasks/204-rede-dos-apps.md) · **`0.23.43+201`. Soquetes não se perdem mais ao passar de um processo para outro.** [Evidência](../../tasks/evidencias/204/README.md#soquetes-em-trânsito-02343201).
 

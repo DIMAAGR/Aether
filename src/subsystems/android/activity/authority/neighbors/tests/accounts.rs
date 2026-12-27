@@ -312,14 +312,250 @@ fn a_screen_must_belong_to_the_authenticator_and_the_session_ends_with_it() {
     assert!(heard(&recorder).is_empty());
 }
 
+/// An account of `dev.other`, in the files that every session reads.
+fn put_account(home: &Scratch) {
+    use std::io::Write;
+    std::fs::create_dir_all(home.0.join("accounts")).unwrap();
+    let mut index = std::fs::File::create(home.0.join("accounts/index.tsv")).unwrap();
+    writeln!(index, "{TYPE}\tsomeone\tdev.other\t\t0\t").unwrap();
+}
+
+/// The Intent of the screen that the app got.
+fn screen_of(recorder: &Recorder) -> Intent {
+    let sent = std::mem::take(&mut *recorder.sent.borrow_mut());
+    let [(RESPONSE, 1, parcel)] = sent.as_slice() else {
+        panic!("not one answer: {}", sent.len())
+    };
+    assert_eq!(parcel.offsets.len(), 1);
+    let mut r = Reader::with_objects(&parcel.bytes, &parcel.offsets);
+    r.interface("android.accounts.IAccountManagerResponse")
+        .unwrap();
+    r.i32().unwrap();
+    let result = PrivateExtras::read(&mut r).unwrap().unwrap();
+    let node = result.nodes()[0];
+    let entries = result.whole_entries().unwrap();
+    let [(key, Extra::Parcelable(value))] = entries.as_slice() else {
+        panic!("not only a screen")
+    };
+    assert_eq!(key, "intent");
+    let mut value = Reader::new(value);
+    assert_eq!(value.string().unwrap(), "android.content.Intent");
+    let intent = Intent::read_activity(&mut value).unwrap();
+    // As the app writes it again, with the object in its place.
+    let mut w = Writer::default();
+    intent.write(&mut w);
+    let object = [
+        &0x7362_2a85_u32.to_le_bytes()[..],
+        &0x1000_u32.to_le_bytes(),
+    ]
+    .concat();
+    let at = (w.bytes.windows(8))
+        .position(|part| part == object)
+        .unwrap() as u64;
+    let intent = Intent::read_activity(&mut Reader::with_objects(&w.bytes, &[at])).unwrap();
+    assert_eq!(intent.extras.as_ref().unwrap().nodes(), [node]);
+    intent
+}
+
+/// `startActivity` of the Activity on top, with its request code.
+fn start(owner: &mut ActivityAuthority<'_, Recorder>, target: &Intent, wanted: i32) -> i32 {
+    let (package, top) = (owner.start.bind.package_name.clone(), owner.handoff.node());
+    let (mut w, mut objects) = (Writer::default(), Vec::new());
+    w.interface(ACTIVITY_TASK_MANAGER);
+    w.handle(&mut objects, THREAD);
+    w.string(&package).i32(-1).i32(1);
+    target.write_with_objects(&mut w, &mut objects, |_| true);
+    w.i32(-1);
+    push_binder(&mut w, &mut objects, top);
+    w.i32(-1).i32(wanted).i32(0).i32(0).i32(0);
+    let reply = owner.answer(&Call {
+        node: ACTIVITY_TASK_MANAGER_NODE,
+        code: START_ACTIVITY,
+        uid: owner.start.uid,
+        pid: owner.start.pid,
+        security_context: b"u:r:untrusted_app:s0:c9,c256,c512,c768\0",
+        parcel: &w.bytes,
+        objects: &objects,
+    });
+    let mut reply = Reader::new(&reply.bytes);
+    assert_eq!(reply.i32().unwrap(), 0);
+    reply.i32().unwrap()
+}
+
 #[test]
-fn a_token_that_android_would_ask_the_user_for_is_refused_without_him() {
+fn the_user_allows_one_token_of_one_account_to_one_app() {
+    use crate::platforms::window_actions::WindowActions;
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Case {
+        Answer(u8),
+        /// The window cannot ask.
+        Refused,
+        /// The account went away while the user thought.
+        Removed,
+    }
+    use Case::*;
+    let key = (TYPE.to_owned(), "someone".to_owned());
+    for (case, allowed) in [
+        (Answer(1), true),
+        (Answer(2), false),
+        (Answer(0), false),
+        (Refused, false),
+        (Removed, false),
+    ] {
+        let (recorder, home) = (Recorder::default(), scratch());
+        put_account(&home);
+        let mut owner = open(&recorder, &home, world("dev.other", false, false));
+        owner.state = State::Starting;
+        let _drain = owner.arm_finish(Duration::from_secs(9)).unwrap();
+        owner.state = State::Resumed;
+        (owner.window_drawn, owner.window_presented) = (true, true);
+        owner.start.user_choices.name = "Mail".into();
+        let (actions, window) = WindowActions::pair().unwrap();
+        owner.start.actions = Some(actions);
+        let package = owner.start.bind.package_name.clone();
+
+        assert_eq!(get_token(&mut owner, &package), 0);
+        let screen = screen_of(&recorder);
+        // What the app says to the object of the screen is not the user.
+        answer(&mut owner, 1, &options(&[("retry", Extra::Boolean(true))]));
+        assert!(heard(&recorder).is_empty());
+        // Nor is the Intent what the user reads.
+        let mut changed = screen.clone();
+        changed.extras = Some(
+            (screen.extras.as_ref().unwrap())
+                .with(&[], &[("authTokenType", text("harmless"))])
+                .unwrap(),
+        );
+        window.send(&[u8::from(case != Refused)]).unwrap();
+        assert_eq!(start(&mut owner, &changed, -1), 0);
+        owner.event_source().unwrap();
+        let mut shown = [0; 128];
+        let size = window.recv(&mut shown).unwrap();
+        assert_eq!(
+            std::str::from_utf8(&shown[..size]).unwrap(),
+            "\x0b2\nMail\nuse a conta “someone” (dev.type) para “kind”\n1"
+        );
+        if case == Removed {
+            let mut other = Facades::new(&recorder, 420, Default::default())
+                .with_accounts_in(home.0.join("accounts"));
+            assert!(other.remove_account(&key).unwrap());
+        }
+        if case != Refused {
+            assert!(heard(&recorder).is_empty(), "nobody answered yet");
+            let answer = if let Answer(answer) = case { answer } else { 1 };
+            window.send(&[answer]).unwrap();
+            owner.event_source().unwrap();
+        }
+        let expected = match allowed {
+            true => Ok(vec![pair("retry", "Boolean(true)")]),
+            false => Err(4),
+        };
+        assert_eq!(heard(&recorder), [expected], "{case:?}");
+        assert!(recorder.watched.borrow().is_empty(), "{case:?}");
+
+        // The screen is over, and its Intent opens nothing.
+        assert!(owner.accounts.consent_of(&screen).is_none());
+        assert!(owner.strange_extras(&screen, 1));
+        // Every session reads the same, and nothing more is allowed.
+        let mut other = Facades::new(&recorder, 420, Default::default())
+            .with_accounts_in(home.0.join("accounts"));
+        assert_eq!(other.account_token_allowed(&key, &package, "kind"), allowed);
+        assert!(!other.account_token_allowed(&key, &package, "harmless"));
+        assert!(!other.account_token_allowed(&key, "dev.third", "kind"));
+        let another = (TYPE.to_owned(), "another".to_owned());
+        assert!(!other.account_token_allowed(&another, &package, "kind"));
+
+        // `AccountManager` asks again, and now it goes to the authenticator.
+        get_token(&mut owner, &package);
+        assert_eq!(heard(&recorder).is_empty(), allowed, "{case:?}");
+    }
+}
+
+#[test]
+fn a_consent_belongs_to_the_request_that_waits() {
     let (recorder, home) = (Recorder::default(), scratch());
-    let mut owner = open(&recorder, &home, World::default());
+    put_account(&home);
+    let mut owner = open(&recorder, &home, world("dev.other", false, false));
+    owner.window_drawn = true;
     let package = owner.start.bind.package_name.clone();
-    owner.start.others = Some(Box::new(world(&package, false, false)));
+    // The app did not say that it opens the screen, so nobody waits for it.
+    let only_shown = call(&mut owner, GET_AUTH_TOKEN, |w| {
+        w.string("kind").i32(0).i32(0).i32(1);
+        options(&[("androidPackageName", text(&package))]).write(w);
+    });
+    assert_eq!(only_shown, 0);
+    let screen = screen_of(&recorder);
+    assert!(recorder.watched.borrow().is_empty());
+    assert_eq!(owner.accounts.consent_of(&screen), Some(1));
+    // Another component with the same object is not the screen.
+    let mut other = screen.clone();
+    other.component = Some(("android".into(), "dev.Other".into()));
+    assert_eq!(owner.accounts.consent_of(&other), None);
+    // Each screen is of its own request.
     assert_eq!(get_token(&mut owner, &package), 0);
-    assert_eq!(heard(&recorder), [Err(6)]);
+    let second = screen_of(&recorder);
+    assert_eq!(owner.accounts.consent_of(&second), Some(2));
+    assert_eq!(owner.accounts.consent_of(&screen), Some(1));
+    owner.account_asker_died(RESPONSE);
+    // Without a window nobody can ask, and an Activity hears that.
+    let mut waits = screen.clone();
+    waits.flags = 0;
+    assert_eq!(start(&mut owner, &waits, 5), 0);
+    let sent = std::mem::take(&mut *recorder.sent.borrow_mut());
+    assert_eq!(sent.len(), 1);
+    assert_eq!(owner.accounts.consent_of(&screen), None);
+
+    // An app that dies leaves no request, and there is a limit of them.
+    assert_eq!(get_token(&mut owner, &package), 0);
+    assert_eq!(recorder.watched.borrow().len(), 1);
+    owner.account_asker_died(RESPONSE);
+    assert!(recorder.watched.borrow().is_empty());
+    recorder.codes();
+    for _ in 0..70 {
+        assert_eq!(get_token(&mut owner, &package), 0);
+    }
+    let told = heard(&recorder);
+    assert_eq!(told.iter().filter(|told| **told == Err(4)).count(), 6);
+}
+
+/// The owner reads what the user chose, whatever the other session says.
+#[test]
+fn the_session_of_the_authenticator_does_not_trust_the_one_that_asks() {
+    let home = scratch();
+    put_account(&home);
+    let key = (TYPE.to_owned(), "someone".to_owned());
+    for allowed in [false, true] {
+        let there = Recorder::default();
+        let mut owner = open(&there, &home, World::default());
+        let own = owner.start.bind.package_name.clone();
+        owner.start.others = Some(Box::new(world(&own, false, false)));
+        if allowed {
+            let facades = owner.facades.as_mut().unwrap();
+            assert!(
+                facades
+                    .allow_account_token(&key, "dev.other", "kind")
+                    .unwrap()
+            );
+        }
+        let (mut w, mut objects) = (Writer::default(), Vec::new());
+        w.interface(LINK).i32(1);
+        w.handle(&mut objects, 71);
+        w.i32(GET_AUTH_TOKEN as i32).string(TYPE);
+        w.string("someone").string("kind").i32(-1);
+        w.i32(1).i32(0).i32(1);
+        options(&[("androidPackageName", text("dev.other"))]).write(&mut w);
+        link(
+            &mut owner,
+            OTHER_UID,
+            ACCOUNT,
+            &Parcel::new(w.bytes, objects),
+        );
+        let codes = there.codes();
+        match allowed {
+            true => assert_eq!(codes, [(THREAD, 3), (THREAD, 11)]),
+            false => assert_eq!(codes, [(71, ACCOUNT_DONE)]),
+        }
+    }
 }
 
 /// The parcel that one session sent to the root of the other.
@@ -443,9 +679,8 @@ fn needs_screen(package: &str, response: u64) -> Parcel {
         .i32(i32::from_le_bytes(*b"BNDL"));
     let start = w.bytes.len();
     w.bytes.extend(body.bytes);
-    objects.extend(
-        (binders.iter()).map(|at| start as u64 + screen_at as u64 + body_at as u64 + at),
-    );
+    objects
+        .extend((binders.iter()).map(|at| start as u64 + screen_at as u64 + body_at as u64 + at));
     Parcel::new(w.bytes, objects)
 }
 
@@ -479,7 +714,10 @@ fn a_screen_reaches_another_app_with_its_response_and_the_result_follows() {
     });
     let shown = carried(&there, ACCOUNT_DONE);
     assert_eq!(shown.offsets.len(), 1, "the response goes along");
-    assert!(owner.accounts.waits(node), "the session waits for the screen");
+    assert!(
+        owner.accounts.waits(node),
+        "the session waits for the screen"
+    );
 
     // The object may come back in the request for the screen, while the
     // session waits.

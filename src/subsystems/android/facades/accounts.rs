@@ -19,7 +19,10 @@ mod tests;
 mod vault;
 pub(super) use vault::Vault as Accounts;
 use vault::{AccountRecord, MAX_ENTRIES, MAX_SECRET_LEN, Records, valid_id};
-pub use vault::{AccountSummary, list_public, remove_account, remove_by_owner};
+pub use vault::{
+    AccountSummary, TokenGrant, list_public, list_token_grants, remove_account, remove_by_owner,
+    revoke_tokens,
+};
 
 pub const DESCRIPTOR: &str = "android.accounts.IAccountManager";
 
@@ -212,6 +215,44 @@ impl<A: App> Facades<'_, A> {
         self.accounts.token(key, kind).unwrap_or_else(|error| {
             eprintln!("accounts: {error}");
             None
+        })
+    }
+
+    /// Whether the user lets `package` have the tokens `kind` of this account.
+    /// What cannot be read allows nothing.
+    pub(crate) fn account_token_allowed(
+        &mut self,
+        key: &(String, String),
+        package: &str,
+        kind: &str,
+    ) -> bool {
+        let grant = (package.to_owned(), kind.to_owned());
+        match self.accounts.read() {
+            Ok(records) => (records.get(key))
+                .is_some_and(|record| record.token_grants.contains(&grant)),
+            Err(error) => {
+                eprintln!("accounts: {error}");
+                false
+            }
+        }
+    }
+
+    /// `grantAppPermission`. Whether there is such an account.
+    pub(crate) fn allow_account_token(
+        &mut self,
+        key: &(String, String),
+        package: &str,
+        kind: &str,
+    ) -> io::Result<bool> {
+        self.accounts.change(|records| {
+            let Some(record) = records.get_mut(key) else {
+                return Ok(false);
+            };
+            if record.token_grants.len() >= MAX_ENTRIES || kind.len() > MAX_SECRET_LEN {
+                return Err(io::Error::from(io::ErrorKind::InvalidInput));
+            }
+            (record.token_grants).insert((package.to_owned(), kind.to_owned()));
+            Ok(true)
         })
     }
 

@@ -51,3 +51,58 @@ A referência reprovou itens já marcados acima: 39 de 62 respostas iguais. O gr
 4. Repetir com a tela desbloqueada.
 
 **`0.23.41+199`.** Entraram a busca por recurso, criar já com visibilidade, os mapas de visibilidade, `renameAccount`, `editProperties` e o aviso de mudança. O app ouve o que outra sessão mudou quando volta a falar com o serviço de contas, e não na hora. `getPreviousName` responde só a quem vê a conta. O Android responde a qualquer app.
+
+## Consentimento do token (plano de 27/12/2026)
+
+**Hoje.** Um app que pede o token de uma conta de outro dono, sem `customTokens`, recebe `UNSUPPORTED_OPERATION`. É a única resposta que difere (`look.ask_token`).
+
+**No Android 15 r1**, `getAuthToken` devolve um Intent para `GrantCredentialsPermissionActivity`. O usuário permite, a escolha fica salva por app, conta e tipo de token, e o `AccountManager` do app repete o pedido (`retry`).
+
+**Desenho.**
+
+1. A sessão de quem pede responde com o mesmo Intent. O pedido fica guardado nela, com um nó próprio em `response`.
+2. Quando o app abre esse Intent, a autoridade acha o pedido pelo nó. Conta, tipo e app vêm do pedido guardado, nunca do Intent. A janela mostra a folha de permissão que já existe.
+3. Permitir grava no cofre de contas e responde `retry`. Não permitir responde cancelado e não grava nada.
+4. A sessão do autenticador lê o cofre de novo antes de atender. Ela não confia na outra sessão.
+
+**Alternativa descartada.** Mostrar a folha sem devolver o Intent. O app que abre a tela por conta própria deixaria de funcionar.
+
+**Riscos e reversão.** O nó recebe chamadas do app, que não podem valer como permissão. A escolha fica em uma coluna nova de `index.tsv`, que uma versão anterior ignora.
+
+**Critérios.**
+
+- [x] `look.ask_token` igual ao Android 15.
+- [x] Permitir libera só aquele app, aquela conta e aquele tipo de token.
+- [x] Recusas com teste: resposta forjada pelo app, Intent com nó de outro pedido, não permitir, janela que recusa a folha, app que morre.
+- [x] Remover a conta ou desinstalar o app apaga a escolha.
+- [ ] Ver a folha em um app com janela, com a tela desbloqueada.
+
+**Resultado em `0.23.45+203`.** 105 de 105 respostas iguais. [Evidência](evidencias/201/README.md#consentimento-do-token-02345203). Na CLI, `aether accounts allowed` lista e `aether accounts revoke` retira.
+
+**Fica fora.** O nome que o autenticador dá ao tipo de token (`getAuthTokenLabel`) e a notificação de `notifyAuthFailure`.
+
+**Settings.** Listar e retirar essas escolhas na aba de contas, com a mesma regra no Core e na CLI. Entra como critério da [AET-182](182-configuracoes-android.md).
+
+## Escolha de conta (plano de 27/12/2026)
+
+**Hoje.** `AccountManager.newChooseAccountIntent` não abre nada, e `getAccountByTypeAndFeatures` com mais de uma conta recebe `UNSUPPORTED_OPERATION`. Os apps do Google começam o login por essa tela.
+
+**No Android 15 r1**, a tela é `ChooseTypeAndAccountActivity`. Ela lista as contas que o app vê e as que o usuário ainda pode mostrar a ele, filtradas por tipo e por conta aceita. A conta escolhida passa a ser visível para o app. Também oferece criar uma conta, e abre a tela do autenticador.
+
+**Desenho.**
+
+1. A autoridade reconhece o componente do sistema e lê só os filtros do Intent. A lista vem do cofre.
+2. A janela mostra a folha de lista que já existe para idiomas, com outro título. A última linha é "Adicionar conta".
+3. A escolha volta como resultado da Activity, com nome e tipo. A visibilidade muda só quando era `USER_MANAGED_NOT_VISIBLE`.
+4. "Adicionar conta" faz o mesmo pedido que `addAccount`, em nome do app. A tela do autenticador abre na sessão dele.
+5. `getAccountByTypeAndFeatures` usa a mesma folha para as contas achadas.
+
+**Critérios.**
+
+- [ ] A folha nunca mostra a um app uma conta que o dono escondeu dele (`NOT_VISIBLE`).
+- [ ] Cancelar devolve `RESULT_CANCELED` e não muda visibilidade.
+- [ ] Um índice fora da lista e uma conta removida enquanto a folha está aberta não escolhem nada.
+- [ ] Referência do Android 15 para os resultados do Intent, com escolha e com cancelamento.
+- [ ] Ver a folha em um app com janela, com a tela desbloqueada.
+
+**Etapas.** A escolha entre contas existentes entra primeiro. "Adicionar conta" vem depois, porque depende da tela de outro app, ainda não verificada com janela.

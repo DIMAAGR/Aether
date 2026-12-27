@@ -227,6 +227,9 @@ enum Destination {
     Languages,
     /// The page of this app in Aether Settings.
     Settings(Option<i32>, Option<&'static str>),
+    /// The screen where the user allows a token, by the number of the request.
+    /// The flag says that it opens in a task of its own.
+    Consent(u64, Option<i32>, bool),
     /// `Activity.requestPermissions`: the request code, `resultWho` and the
     /// permission names.
     Permissions(i32, String, Vec<String>),
@@ -264,6 +267,13 @@ impl<A: App> ActivityAuthority<'_, A> {
         let (launch, wanted) = match destination {
             Destination::Permissions(code, who, names) => {
                 return self.request_permissions(code, who, names);
+            }
+            Destination::Consent(id, wanted, tasked) => {
+                if let (true, Some(request)) = (tasked, wanted) {
+                    // The caller hears of a cancelled result, and no other.
+                    self.deliver(self.token(), request, 0, None)?;
+                }
+                return self.request_consent(id, wanted.filter(|_| !tasked));
             }
             Destination::Settings(wanted, reason) => {
                 let token = self.token();
@@ -888,9 +898,10 @@ impl<A: App> ActivityAuthority<'_, A> {
         let mut only_here = false;
         let found = self.find_destination(call, request, &mut only_here)?;
         match found {
-            Destination::Private(..) | Destination::Neighbor(..) | Destination::Unresolved(_) => {
-                Ok(found)
-            }
+            Destination::Private(..)
+            | Destination::Neighbor(..)
+            | Destination::Consent(..)
+            | Destination::Unresolved(_) => Ok(found),
             // The Mac cannot take an object of the app.
             _ if only_here => Err(denied()),
             _ => Ok(found),
@@ -1093,6 +1104,10 @@ impl<A: App> ActivityAuthority<'_, A> {
         }
         if let Some(asked) = intent.host_request() {
             return Ok(Destination::Host(asked, wanted));
+        }
+        if let Some(id) = self.accounts.consent_of(&intent) {
+            let tasked = intent.flags & NEW_TASK != 0;
+            return Ok(Destination::Consent(id, wanted, tasked));
         }
         if intent.clip.is_some() {
             // Relaying it would drop content without telling the app.

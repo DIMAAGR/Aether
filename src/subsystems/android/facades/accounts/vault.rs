@@ -2,7 +2,7 @@
 //! its own over the same files, so what is in memory is only a copy: a change
 //! takes the lock, reads what is there now, and then writes.
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs::{self, DirBuilder, File, OpenOptions},
     io::{self, Write},
     os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
@@ -41,6 +41,32 @@ pub(super) struct AccountRecord {
     pub(super) authenticated_ms: i64,
     /// What it was called before the last `renameAccount`.
     pub(super) previous_name: Option<String>,
+    /// The apps that the user lets have the tokens of a type, besides those of
+    /// the owner: package and type.
+    pub(super) token_grants: BTreeSet<(String, String)>,
+}
+
+/// Any text as a part of the index, without what separates the others.
+fn escape(text: &str) -> String {
+    let mut out = String::new();
+    for c in text.chars() {
+        match c {
+            '%' | ',' | '\t' | '\n' | '\r' => out.push_str(&format!("%{:02x}", c as u32)),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+fn unescape(text: &str) -> Option<String> {
+    let mut parts = text.split('%');
+    let mut out = parts.next()?.to_owned();
+    for part in parts {
+        let code = u8::from_str_radix(part.get(..2)?, 16).ok()?;
+        out.push(code as char);
+        out.push_str(&part[2..]);
+    }
+    Some(out)
 }
 
 impl AccountRecord {
@@ -283,6 +309,11 @@ fn load_index(dir: &Path) -> io::Result<Records> {
             visibility,
             authenticated_ms: parts.next().and_then(|ms| ms.parse().ok()).unwrap_or(0),
             previous_name: (parts.next().filter(|name| !name.is_empty())).map(str::to_owned),
+            token_grants: (parts.next().unwrap_or_default().split(','))
+                .filter_map(|pair| pair.split_once('='))
+                .filter(|(package, _)| valid_id(package))
+                .filter_map(|(package, kind)| Some((package.to_owned(), unescape(kind)?)))
+                .collect(),
             ..Default::default()
         };
         records.insert(rec.key(), rec);
@@ -299,14 +330,18 @@ fn save_all(dir: &Path, records: &Records) -> io::Result<()> {
             .iter()
             .map(|(pkg, v)| format!("{pkg}={v}"))
             .collect();
+        let grants: Vec<String> = (rec.token_grants.iter())
+            .map(|(package, kind)| format!("{package}={}", escape(kind)))
+            .collect();
         index.push_str(&format!(
-            "{}\t{}\t{}\t{}\t{}\t{}\n",
+            "{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
             rec.account_type,
             rec.name,
             rec.owner_package,
             vis.join(","),
             rec.authenticated_ms,
-            rec.previous_name.as_deref().unwrap_or_default()
+            rec.previous_name.as_deref().unwrap_or_default(),
+            grants.join(",")
         ));
     }
     let secrets_path = dir.join("secrets.bin");
@@ -529,11 +564,59 @@ pub fn remove_account(home: &Path, account_type: &str, name: &str) -> io::Result
     Vault::at(accounts_dir(home)).change(|records| Ok(records.remove(&key).is_some()))
 }
 
-/// Removes all accounts owned by an uninstalled authenticator package.
+/// An app that the user lets have the tokens of an account.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TokenGrant {
+    pub account_type: String,
+    pub name: String,
+    pub package: String,
+    pub token_type: String,
+}
+
+pub fn list_token_grants(home: &Path) -> io::Result<Vec<TokenGrant>> {
+    let records = load_index(&accounts_dir(home))?.into_values();
+    Ok(records
+        .flat_map(|record| {
+            let (account_type, name) = record.key();
+            (record.token_grants.into_iter()).map(move |(package, token_type)| TokenGrant {
+                account_type: account_type.clone(),
+                name: name.clone(),
+                package,
+                token_type,
+            })
+        })
+        .collect())
+}
+
+/// Takes back every token of the account that the user let `package` have.
+/// How many there were.
+pub fn revoke_tokens(
+    home: &Path,
+    account_type: &str,
+    name: &str,
+    package: &str,
+) -> io::Result<usize> {
+    let key = (account_type.to_owned(), name.to_owned());
+    Vault::at(accounts_dir(home)).change(|records| {
+        Ok(records.get_mut(&key).map_or(0, |record| {
+            let before = record.token_grants.len();
+            record.token_grants.retain(|(granted, _)| granted != package);
+            before - record.token_grants.len()
+        }))
+    })
+}
+
+/// Removes all accounts owned by an uninstalled authenticator package, and
+/// what the user or the owner of an account let the package have. How many
+/// accounts there were.
 pub fn remove_by_owner(home: &Path, owner_package: &str) -> io::Result<usize> {
     Vault::at(accounts_dir(home)).change(|records| {
         let before = records.len();
         records.retain(|_, rec| rec.owner_package != owner_package);
+        for record in records.values_mut() {
+            record.token_grants.retain(|(package, _)| package != owner_package);
+            record.visibility.remove(owner_package);
+        }
         Ok(before - records.len())
     })
 }

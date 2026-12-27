@@ -1198,6 +1198,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         alert.messageText = "Permitir que “\(fields[1])” \(fields[2])?"
         alert.informativeText = (fields[3] == "1" ? "" : "O Aether ainda não entrega este recurso aos apps. ")
             + (fields[0] == "1" ? "A resposta fica salva e pode ser mudada no Aether Settings."
+               : fields[0] == "2" ? "A resposta positiva fica salva com a conta."
                                 : "A resposta vale só enquanto o app estiver aberto.")
         // A key typed for the app must not answer.
         alert.addButton(withTitle: "Permitir").keyEquivalent = ""

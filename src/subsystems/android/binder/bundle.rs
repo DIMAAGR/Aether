@@ -293,6 +293,11 @@ impl PrivateExtras {
         self.handles.iter().map(|(_, handle)| *handle).collect()
     }
 
+    /// The objects of this session inside.
+    pub(crate) fn nodes(&self) -> Vec<u64> {
+        self.local_binders.iter().map(|(_, node)| *node).collect()
+    }
+
     /// How many objects of `objects` are not one that [`Self::keep`] passes on.
     pub(crate) fn strange(&self, objects: usize, owned: impl Fn(u64) -> bool) -> bool {
         let known = (self.local_binders.iter())

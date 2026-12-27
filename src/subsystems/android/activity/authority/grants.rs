@@ -13,6 +13,7 @@ use crate::android::{
         requests::{ALL_FILES, Prompt},
     },
 };
+use crate::platforms::window_actions::Kept;
 use std::collections::VecDeque;
 
 pub(super) const REQUEST_PERMISSIONS: &str = "android.content.pm.action.REQUEST_PERMISSIONS";
@@ -52,11 +53,19 @@ pub(crate) struct UserChoices {
 /// Opens the whole shared storage to the process of the app.
 pub(crate) type OpenStorage = Option<Box<dyn FnMut() -> io::Result<()> + Send>>;
 
+/// What the user is asked about.
+enum About {
+    /// `Activity.requestPermissions`: `resultWho`, the request code and the
+    /// names.
+    Permissions(String, i32, Vec<String>),
+    /// The token that waits under this number, and the request code of an
+    /// Activity that wants the result of the screen.
+    Token(u64, Option<i32>),
+}
+
 struct Request {
     token: Token,
-    who: String,
-    code: i32,
-    names: Vec<String>,
+    about: About,
     prompts: VecDeque<Prompt>,
     since: Instant,
 }
@@ -102,9 +111,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         self.record(&extended, Decision::Allow);
         let request = Request {
             token: self.token(),
-            who,
-            code,
-            names,
+            about: About::Permissions(who, code, names),
             prompts: prompts.into(),
             since: Instant::now(),
         };
@@ -116,7 +123,7 @@ impl<A: App> ActivityAuthority<'_, A> {
             // PermissionController does when there is nothing to ask. The
             // Activity on top does not change, not even in a transition.
             let token = request.token;
-            let result = self.permission_result(request)?;
+            let result = self.request_result(request.about, false)?;
             self.schedule(&[Item::Result { token, result }])?;
         } else {
             self.requests.waiting.push_back(request);
@@ -124,9 +131,40 @@ impl<A: App> ActivityAuthority<'_, A> {
         Ok(0)
     }
 
-    fn permission_result(&self, request: Request) -> Result<ActivityResult, Refusal> {
+    /// The app opened the screen where the user allows a token.
+    pub(super) fn request_consent(&mut self, id: u64, wanted: Option<i32>) -> Result<i32, Refusal> {
+        let request = Request {
+            token: self.token(),
+            about: About::Token(id, wanted),
+            prompts: (self.consent_purpose(id))
+                .map(|purpose| Prompt {
+                    purpose,
+                    permissions: Vec::new(),
+                })
+                .into_iter()
+                .collect(),
+            since: Instant::now(),
+        };
+        if request.prompts.is_empty()
+            || self.start.actions.is_none()
+            || self.requests.waiting.len() == MAX_REQUESTS
+        {
+            self.conclude(request, false);
+        } else {
+            self.requests.waiting.push_back(request);
+        }
+        Ok(0)
+    }
+
+    fn request_result(&self, about: About, allowed: bool) -> Result<ActivityResult, Refusal> {
+        let (who, code, names) = match about {
+            About::Permissions(who, code, names) => (who, code, names),
+            About::Token(_, wanted) => {
+                return Ok(self.consent_result(wanted.unwrap_or(-1), allowed));
+            }
+        };
         let uid = self.start.uid;
-        let states = (request.names.iter())
+        let states = (names.iter())
             .map(|name| self.start.permissions.check(Some(name), uid, 0, uid))
             .collect::<io::Result<Vec<_>>>()
             .map_err(|_| unanswered("permission outside the admitted profile"))?;
@@ -138,14 +176,14 @@ impl<A: App> ActivityAuthority<'_, A> {
             states.len()
         );
         Ok(ActivityResult {
-            who: Some(request.who),
-            request: request.code,
+            who: Some(who),
+            request: code,
             code: RESULT_OK,
             data: Some(Box::new(Intent {
                 action: Some(REQUEST_PERMISSIONS.into()),
                 content_user_hint: -2,
                 extras: Some(PrivateExtras::answers(
-                    (NAMES, &request.names),
+                    (NAMES, &names),
                     (RESULTS, &states),
                 )),
                 ..Default::default()
@@ -153,13 +191,21 @@ impl<A: App> ActivityAuthority<'_, A> {
         })
     }
 
-    fn conclude(&mut self, request: Request) {
+    fn conclude(&mut self, request: Request, allowed: bool) {
         let token = request.token;
+        let mut allowed = allowed;
+        if let About::Token(id, wanted) = request.about {
+            // The app hears of it even if the Activity left.
+            allowed = self.end_consent(id, allowed);
+            if wanted.is_none() {
+                return;
+            }
+        }
         if !self.lives(token) {
             return; // It left without waiting for the answer.
         }
         if let Err(refusal) = self
-            .permission_result(request)
+            .request_result(request.about, allowed)
             .and_then(|result| self.deliver_result(token, result))
         {
             failed("permission result not delivered", refusal);
@@ -176,6 +222,13 @@ impl<A: App> ActivityAuthority<'_, A> {
             self.requests.waiting.clear();
             return None;
         }
+        while let Some(at) = (self.requests.waiting.iter())
+            .position(|request| !self.lives(request.token))
+        {
+            if let Some(request) = self.requests.waiting.remove(at) {
+                self.conclude(request, false);
+            }
+        }
         while self.state == State::Resumed {
             let top = self.token();
             let at = (self.requests.waiting.iter()).position(|request| request.token == top)?;
@@ -190,11 +243,16 @@ impl<A: App> ActivityAuthority<'_, A> {
                 }
                 let prompt = self.requests.waiting[at].prompts.front()?;
                 let user = &self.start.user_choices;
+                let (kept, delivered) = match self.requests.waiting[at].about {
+                    About::Token(..) => (Kept::ForAccount, true),
+                    _ if user.store.is_some() => (Kept::InSettings, prompt.delivered()),
+                    _ => (Kept::WhileOpen, prompt.delivered()),
+                };
                 match actions.ask_permission(
-                    user.store.is_some(),
+                    kept,
                     &user.name,
                     &prompt.purpose,
-                    prompt.delivered(),
+                    delivered,
                 ) {
                     Ok(true) => {
                         self.requests.asking = self.requests.waiting.remove(at);
@@ -206,7 +264,7 @@ impl<A: App> ActivityAuthority<'_, A> {
             }
             // Nobody was asked, so nothing is recorded.
             let request = self.requests.waiting.remove(at)?;
-            self.conclude(request);
+            self.conclude(request, false);
         }
         None
     }
@@ -216,6 +274,10 @@ impl<A: App> ActivityAuthority<'_, A> {
         let mut request = (self.requests.asking.take()).ok_or(io::ErrorKind::InvalidData)?;
         let prompt = (request.prompts.pop_front()).ok_or(io::ErrorKind::InvalidData)?;
         match allow {
+            _ if matches!(request.about, About::Token(..)) => {
+                self.conclude(request, allow == Some(true));
+                return Ok(());
+            }
             Some(allow) => {
                 let decision = (self.start.permissions).answer(self.start.uid, &prompt, allow);
                 self.record(&prompt.permissions, decision);
@@ -223,7 +285,7 @@ impl<A: App> ActivityAuthority<'_, A> {
             None => request.prompts.clear(),
         }
         if request.prompts.is_empty() {
-            self.conclude(request);
+            self.conclude(request, false);
         } else if self.lives(request.token) {
             self.requests.waiting.push_front(request);
         }

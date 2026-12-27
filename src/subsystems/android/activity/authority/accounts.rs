@@ -12,6 +12,8 @@ use crate::android::{
     package::authenticator::{ACTION, Registered},
 };
 
+mod consent;
+
 const EX_NULL_POINTER: i32 = -4;
 
 /// The binder of each session, never recycled.
@@ -365,6 +367,9 @@ fn search_outcome(ask: &Ask, found: &[(String, i32)]) -> Outcome {
 #[derive(Default)]
 pub(super) struct Sessions {
     live: Vec<Session>,
+    /// Tokens that the user did not allow yet, the oldest first.
+    consents: Vec<consent::Consent>,
+    /// Of both, so that no binder is used twice.
     issued: u64,
     /// What the services told of the connections of these sessions.
     news: std::cell::RefCell<Vec<(u64, Option<u32>)>>,
@@ -375,9 +380,12 @@ impl Sessions {
         self.news.borrow_mut().push((id, binder));
     }
 
-    /// Whether this is the binder of a session that still waits.
+    /// Whether this is the binder of a session that still waits, or of the
+    /// screen where the user allows a token.
     pub(super) fn waits(&self, node: u64) -> bool {
-        (self.live.iter()).any(|session| FIRST_ACCOUNT_NODE + session.id == node)
+        (self.live.iter().map(|session| session.id))
+            .chain(self.consents.iter().map(|consent| consent.id()))
+            .any(|id| FIRST_ACCOUNT_NODE + id == node)
     }
 }
 
@@ -504,8 +512,16 @@ impl<A: App> ActivityAuthority<'_, A> {
             self.tell_asker(asker, &error);
             return Ok(());
         }
-        if known.authenticator.package == self.start.bind.package_name {
-            let package = self.start.bind.package_name.clone();
+        let package = self.start.bind.package_name.clone();
+        if ask.code == GET_AUTH_TOKEN
+            && !managed
+            && !known.authenticator.custom_tokens
+            && !self.token_allowed(&ask, &package)
+        {
+            self.ask_consent(&ask, response);
+            return Ok(());
+        }
+        if known.authenticator.package == package {
             self.open_account_session(known, ask, asker, managed, &package);
         } else {
             self.ask_other_authenticator(&known.authenticator.package, ask, response);
@@ -621,11 +637,11 @@ impl<A: App> ActivityAuthority<'_, A> {
     ) {
         let custom = known.authenticator.custom_tokens;
         if ask.code == GET_AUTH_TOKEN && !custom {
-            if !managed {
-                // Android asks the user in a screen of the system, which does
-                // not exist here yet.
-                let reason = "the user cannot allow this token yet";
-                self.tell_asker(asker, &Outcome::Error(UNSUPPORTED_OPERATION, reason.into()));
+            // The session that asked already had the user allow it. This one
+            // reads the choice itself.
+            if !managed && !self.token_allowed(&ask, caller) {
+                let error = Outcome::Error(REMOTE_EXCEPTION, "not allowed".into());
+                self.tell_asker(asker, &error);
                 return;
             }
             let key = ask.account().unwrap_or_default();
@@ -1034,6 +1050,7 @@ impl<A: App> ActivityAuthority<'_, A> {
 
     /// Who asked is gone, so nobody needs the answer.
     pub(super) fn account_asker_died(&mut self, handle: u32) {
+        self.drop_consents(handle);
         let gone: Vec<u64> = (self.accounts.live.iter())
             .filter(|session| session.asker.handle() == handle)
             .map(|session| session.id)

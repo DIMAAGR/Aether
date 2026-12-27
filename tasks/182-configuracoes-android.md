@@ -139,7 +139,7 @@ Pedido do mantenedor em 22/12/2026. O Settings cobre o que o Core já oferece e 
 | Câmera, microfone e sensores | [AET-178](178-captura-sensores.md) | Só a permissão | Escolha gravada, sem recurso | `permissions-v1` | Marco da AET-178 |
 | Localização | [AET-179](179-localizacao-mapas.md) | Só a permissão | Escolha gravada, sem recurso | `permissions-v1` | Marco da AET-179 |
 | Segundo plano | [AET-180](180-segundo-plano.md) | Inexistente | Ausente | A definir | M15 |
-| Contas | Sem AccountManager | Inexistente | Indisponível | Não se aplica | Sem marco. Entra com o primeiro app que exigir |
+| Contas | [AET-201](201-contas-locais.md) | Pronto na CLI: `aether accounts list`, `remove`, `allowed` e `revoke` | Indisponível | Cofre de contas | M07.5. Aceite: listar as contas e os apps com acesso, e retirar o acesso. A próxima leitura do token volta a perguntar |
 
 **Regras desta parte**
 

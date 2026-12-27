@@ -831,7 +831,43 @@ fn accounts_command(args: &[String]) -> i32 {
                 }
             }
         }
-        _ => usage_error("aether accounts <list [--json] | remove <tipo> <nome>>"),
+        ["allowed"] => match accounts::list_token_grants(&home) {
+            Ok(grants) => {
+                if grants.is_empty() {
+                    println!("nenhum app com acesso a contas de outro");
+                }
+                for grant in grants {
+                    println!(
+                        "{}\t{}\t{}\t{}",
+                        grant.account_type, grant.name, grant.package, grant.token_type
+                    );
+                }
+                0
+            }
+            Err(e) => {
+                eprintln!("accounts: falha ao ler as contas: {e}");
+                4
+            }
+        },
+        ["revoke", account_type, name, package] => {
+            match accounts::revoke_tokens(&home, account_type, name, package) {
+                Ok(0) => {
+                    eprintln!("{package} não tem acesso à conta {account_type} / {name}");
+                    3
+                }
+                Ok(_) => {
+                    println!("acesso retirado: {package} à conta {account_type} / {name}");
+                    0
+                }
+                Err(e) => {
+                    eprintln!("accounts: falha ao retirar o acesso: {e}");
+                    4
+                }
+            }
+        }
+        _ => usage_error(
+            "aether accounts <list [--json] | remove <tipo> <nome> | allowed | revoke <tipo> <nome> <pacote>>",
+        ),
     }
 }
 

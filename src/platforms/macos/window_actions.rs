@@ -47,6 +47,15 @@ pub(crate) enum Choice {
     Settings,
 }
 
+/// Where the answer to a question stays, which the sheet tells the user.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Kept {
+    WhileOpen = 0,
+    InSettings = 1,
+    /// With an account, until the user takes it back or the account goes.
+    ForAccount = 2,
+}
+
 pub(crate) struct WindowActions {
     socket: Option<UnixDatagram>,
     sheet: Option<Sheet>,
@@ -305,11 +314,10 @@ impl WindowActions {
         Ok(shown)
     }
 
-    /// Ask whether the app may do what `purpose` says. `saved` tells whether
-    /// the answer outlives the session.
+    /// Ask whether the app may do what `purpose` says.
     pub(crate) fn ask_permission(
         &mut self,
-        saved: bool,
+        kept: Kept,
         app: &str,
         purpose: &str,
         delivered: bool,
@@ -318,7 +326,7 @@ impl WindowActions {
         let app: String = (app.chars().filter(|c| !c.is_control()).take(80)).collect();
         let text = format!(
             "{}\n{app}\n{purpose}\n{}",
-            u8::from(saved),
+            kept as u8,
             u8::from(delivered)
         );
         let shown = self.request(11, &text)?;
@@ -626,7 +634,7 @@ mod tests {
         ] {
             let (mut actions, window) = WindowActions::pair()?;
             window.send(&[1])?;
-            assert!(actions.ask_permission(true, "Relógio\nfalso", "envie notificações", true)?);
+            assert!(actions.ask_permission(Kept::InSettings, "Relógio\nfalso", "envie notificações", true)?);
             let mut buf = [0; 64];
             let size = window.recv(&mut buf)?;
             assert_eq!(
