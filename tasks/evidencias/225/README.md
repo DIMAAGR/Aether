@@ -14,10 +14,10 @@ Laboratório, build com `zephyr-core` e `counter-audit` sobre a `0.23.39+197` ai
 | Render Probe | iguais | ok | `-213852.YtlESNFo` | `-213903.EeDUFkT1` |
 | Gallery, com diálogo | iguais | não testado | `-213540.5eIfU1qS` | `-213610.u4PvjuQP` |
 | Material Files, com diálogo | iguais | não testado | `-213638.W2jfNVX0` | `-213707.9E2OGYpP` |
-| Uptodown | **inconclusivo** | ok | `-213736.KWM2eiwN` | `-213748.sAzoy70n` |
+| Uptodown, até os termos | iguais | ok, na tela de abertura | `-214527.q9ZF8BvA` | `-214556.yfkX1cfu` |
 
 - Com um diálogo aberto o Core não troca o tamanho, de propósito. Falta repetir depois de responder ao diálogo.
-- O Uptodown mostrava só o fundo da abertura depois de 8 s, nos dois motores. Repetir com mais tempo.
+- O Uptodown só passa da abertura com o acesso a todos os arquivos, liberado no laboratório pela CLI. Sem ele fica no fundo azul nos dois motores e também na versão anterior (`-214421.3Uc4vpKs`). Os termos não foram aceitos, então as telas seguintes não foram vistas.
 - O Render Probe passou pela memória da CPU também no Zephyr (8 quadros). Falta explicar.
 
 ## Não verificado
