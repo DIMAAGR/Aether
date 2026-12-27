@@ -46,4 +46,6 @@ pub(crate) mod unix_stream;
 #[cfg(feature = "keystore")]
 pub(crate) mod user_display;
 pub(crate) mod wait_address;
+#[cfg(feature = "zephyr-core")]
+mod window;
 pub(crate) mod window_actions;

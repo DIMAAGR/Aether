@@ -1,6 +1,6 @@
 # AET-211 — Zephyr Z03: apresentador nativo macOS em Rust (A/B com Swift)
 
-**Estado:** Planejada, com investigação e plano escritos em 26/12/2026 e nada implementado (etapa 3 da [ordem aprovada](../docs/decisions/decisoes.md#adr-113--zephyr-subsistema-gráfico-dinâmico-em-migração-incremental) em 26/12/2026) · **Depende de:** [AET-209](209-zephyr-fundacao-core.md), [AET-210](210-zephyr-qgk-ciclo-vida.md), [AET-212](212-zephyr-memoria-zero-copy.md), [AET-213](213-zephyr-compositor.md), [AET-221](221-zephyr-nucleo-metal.md).
+**Estado:** Em andamento. Primeira parte da lógica pura escrita em 27/12/2026, sem janela e sem uso no produto (etapa 3 da [ordem aprovada](../docs/decisions/decisoes.md#adr-113--zephyr-subsistema-gráfico-dinâmico-em-migração-incremental) em 26/12/2026) · **Depende de:** [AET-209](209-zephyr-fundacao-core.md), [AET-210](210-zephyr-qgk-ciclo-vida.md), [AET-212](212-zephyr-memoria-zero-copy.md), [AET-213](213-zephyr-compositor.md), [AET-221](221-zephyr-nucleo-metal.md).
 **Trilha:** Zephyr (`Z03`) · **Decisão:** [ADR 113](../docs/decisions/decisoes.md#adr-113--zephyr-subsistema-gráfico-dinâmico-em-migração-incremental).
 
 ## Objetivo
@@ -29,6 +29,19 @@ Contrato completo, comparação das bibliotecas e detalhes de cada fatia: [Janel
 | F8 | Comparação A/B | 200–500 | 3–6 |
 
 A base das faixas, o aceite, os testes negativos e a volta de cada fatia estão no [plano](../docs/research/janela-rust.md#6-fatias). As [questões abertas](../docs/research/janela-rust.md#7-questões-abertas) incluem a versão mínima do macOS e a forma do binário.
+
+## Fatias F0 e F1 · primeira parte · 27/12/2026
+
+A lógica sem janela começou por ritmo e geometria, em `src/platforms/macos/window/`, atrás de `zephyr-core`. Ninguém a chama ainda.
+
+- [x] `pacing.rs`: recibo do quadro, quadro descartado e repouso da janela.
+- [x] `geometry.rs`: lugar da imagem, ponto do toque, pixels da janela, densidade e forma do vídeo.
+- [x] Contrato congelado em [701 vetores](../tests/fixtures/graphics-buffer/window_vectors.txt), escritos pela janela Swift. O Rust responde igual, bit a bit. Inclui `NaN`, infinito, recibo repetido, tamanho vazio e texto inválido.
+- [x] Controle negativo: três mudanças pequenas no Rust, uma por vez, todas reprovadas.
+- [ ] `packet`, `state`, `input` e `actions`.
+- [ ] **Fechar sem ter mostrado nada.** Com a tela do Mac bloqueada, o macOS não responde sobre o quadro, e a janela Swift só fecha no desbloqueio ([AET-200](200-servicos-entre-apps.md)). `state` precisa prever isso, com uma mensagem nova para o Core.
+
+Para refazer os vetores: compilar `android_window.swift` com `window_checks.swift` e `-D AETHER_WINDOW_CHECKS`, como no caso `v6-metal-build` de `m06_suite.py`, e rodar com `--vectors`. Evidência: `-070149.ZoDhPnjE`, 1.384 testes aprovados e 23 ignorados.
 
 ## Checklist de implementação
 

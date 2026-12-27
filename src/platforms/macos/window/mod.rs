@@ -1,0 +1,11 @@
+//! What the window decides without a window (AET-211). Pure values in and out,
+//! with the clock and the sizes given by the caller.
+//!
+//! `tests/fixtures/graphics-buffer/window_vectors.txt` holds the answers of the
+//! Swift window over a fixed grid, and both have to give them bit by bit.
+//! Nothing opens this window yet, so only the tests call it.
+#![allow(dead_code)]
+mod geometry;
+mod pacing;
+#[cfg(test)]
+mod tests;

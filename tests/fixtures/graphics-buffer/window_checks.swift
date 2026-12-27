@@ -8,6 +8,115 @@ import Metal
 struct WindowChecks {
     // A three-pixel canvas with one premultiplied red pixel over the center.
     // The base's X byte is zero. The last column is stride padding.
+    /// The answers of this window over a fixed grid, for the one in Rust
+    /// (window_vectors.txt). Numbers are written as bits, without rounding.
+    static func vectors() {
+        func bits(_ values: [CGFloat]) -> String {
+            values.map { String(Double($0).bitPattern, radix: 16) }.joined(separator: " ")
+        }
+        func parts(_ r: CGRect) -> [CGFloat] { [r.origin.x, r.origin.y, r.width, r.height] }
+        func parts(_ s: CGSize) -> [CGFloat] { [s.width, s.height] }
+        func flag(_ value: Bool) -> String { value ? "1" : "0" }
+
+        let signals: [DisplayReceipt.Signal] = [.gpu(true), .gpu(false), .display(42.5), .display(0),
+                                                .display(-1), .display(.nan), .display(.infinity)]
+        for a in signals { for b in signals { for c in signals {
+            var receipt = DisplayReceipt(), asked: [String] = [], told: [String] = []
+            for signal in [a, b, c] {
+                switch signal {
+                case .gpu(let ok): asked.append("gpu:" + flag(ok))
+                case .display(let at): asked.append("display:" + bits([at]))
+                }
+                switch receipt.accept(signal) {
+                case .wait: told.append("wait")
+                case .fail: told.append("fail")
+                case .dropped: told.append("dropped")
+                case .presented(let at): told.append("presented:" + bits([at]))
+                }
+            }
+            print("receipt", asked.joined(separator: " "), "=", told.joined(separator: " "))
+        } } }
+        for attempts in [0, 1, 2, 8] { for state in 0..<8 {
+            let (visible, presented, dark) = (state & 1 != 0, state & 2 != 0, state & 4 != 0)
+            let told: String
+            switch DropRetry.after(attempts, visible: visible, presented: presented, dark: dark) {
+            case .retry(let left): told = "retry:\(left)"
+            case .awaitVisible: told = "await"
+            case .fail: told = "fail"
+            }
+            print("drop", attempts, flag(visible), flag(presented), flag(dark), "=", told)
+        } }
+        for refresh in [1.0 / 60, 1.0 / 120] { for limit in [0.2, 0.7, 3.0] {
+            var rest = RestLimit(), asked: [String] = [], told: [CGFloat] = []
+            for seconds in [0.05, .nan, 0.3, 4, .infinity, 0.11, -1, 0.6, 2.9, 0.7, 0.15, 3.1, 0.09, 1, 0.25] {
+                let dropped = seconds > limit
+                rest.learn(seconds, dropped: dropped, refresh: refresh)
+                asked.append(bits([seconds]) + " " + flag(dropped))
+                told.append(rest.seconds)
+            }
+            // A drop below the limit and an image above it are the ones that teach.
+            for seconds in [0.5, 0.2, 5, 0.12, 0.4] {
+                let dropped = seconds < 1
+                rest.learn(seconds, dropped: dropped, refresh: refresh)
+                asked.append(bits([seconds]) + " " + flag(dropped))
+                told.append(rest.seconds)
+            }
+            print("rest", bits([refresh]), asked.joined(separator: " "), "=", bits(told))
+        } }
+        let places = [CGRect(x: 0, y: 0, width: 600, height: 400), CGRect(x: 3.5, y: -7.25, width: 333, height: 701.5),
+                      CGRect(x: 0, y: 0, width: 1, height: 9000), .zero, CGRect(x: 0, y: 0, width: 0, height: 5),
+                      CGRect(x: 0, y: 0, width: CGFloat.nan, height: 5)]
+        let contents = [CGSize(width: 1080, height: 2400), CGSize(width: 1200, height: 1200), CGSize(width: 641, height: 479),
+                        CGSize(width: 1, height: 1), .zero, CGSize(width: CGFloat.nan, height: 1)]
+        for place in places { for content in contents {
+            let area = PresentationArea(bounds: place, size: content)
+            print("fit", bits(parts(place) + parts(content)), "=", area.map { bits(parts($0.rect)) } ?? "-")
+            for point in [CGPoint(x: 0, y: 0), CGPoint(x: 300, y: 200), CGPoint(x: -5, y: 9999), CGPoint(x: 299.99, y: 0.01),
+                          CGPoint(x: 123.456, y: 345.678)] {
+                print("position", bits(parts(place) + parts(content) + [point.x, point.y]), "=",
+                      area.map { String($0.position(point)) } ?? "-")
+            }
+            for scale in [1.0, 2.0] where place.width > 0 && content.width > 0 {
+                print("rect", bits(parts(place) + parts(content) + [scale]), "=",
+                      bits(parts(PresentationArea.desktopRect(place, content, scale: scale))))
+            }
+        } }
+        for text in ["", "x", "xx", "1200x800x2", "1200x800x1", "1201x800x2", "1201x800x1", "4096x4096x2", "4098x800x2",
+                     "240x240x1", "239x240x1", "1200x800x0", "1200x800x3", "1200x800", "1200x800x2x", "1200x800x2x1",
+                     "-1200x800x1", "+1200x800x1", "1200.0x800x1", "99999999999999999999x800x1", "0x4b0x1", "1200X800X1"] {
+            let told = PresentationArea.parseDesktop(text).map { "\($0.extent.x) \($0.extent.y) \(Int($0.scale))" }
+            print("desktop", text, "=", told ?? "-")
+        }
+        for (screen, content) in [(CGSize(width: 1440, height: 900), CGSize(width: 600, height: 400)),
+                                  (CGSize(width: 2048, height: 900), CGSize(width: 600, height: 400)),
+                                  (CGSize(width: 2049, height: 900), CGSize(width: 600, height: 400)),
+                                  (CGSize(width: 1440, height: 900), CGSize(width: 600, height: 2500))] {
+            for initial in [1.0, 2.0] {
+                print("sampling", bits(parts(screen) + parts(content) + [initial]), "=",
+                      bits([PresentationArea.sampling(screen: screen, content: content, initial: initial)]))
+            }
+        }
+        for size in [CGSize(width: 600, height: 400), CGSize(width: 100, height: 119.7), CGSize(width: 1500.25, height: 5000),
+                     CGSize(width: 333.25, height: 333.75), .zero, CGSize(width: -4, height: 9),
+                     CGSize(width: CGFloat.infinity, height: 9), CGSize(width: 9, height: CGFloat.nan)] {
+            for limit in [SIMD2(3840, 2560), SIMD2(240, 4096)] { for scale in [1.0, 2.0] {
+                // CGRect reads a negative side as a positive one.
+                let bounds = CGRect(origin: .zero, size: size)
+                let told = PresentationArea.desktopCanvas(bounds, limit: limit, scale: scale)
+                print("canvas", bits([bounds.width, bounds.height]), limit.x, limit.y, bits([scale]), "=", told.map { "\($0.x) \($0.y)" } ?? "-")
+            } }
+        }
+        for video in [CGSize(width: 1080, height: 607), CGSize(width: 9, height: 16), CGSize(width: 16, height: 9)] {
+            for area in [CGSize(width: 480, height: 1066), CGSize(width: 1400, height: 800), CGSize(width: 220, height: 180)] {
+                for room in [CGSize(width: 1440, height: 875), CGSize(width: 700, height: 420)] {
+                    let least = CGSize(width: 240, height: 240)
+                    print("video", bits(parts(video) + parts(area) + parts(least) + parts(room)), "=",
+                          bits(parts(PresentationArea.shape(video, area: area, least: least, room: room))))
+                }
+            }
+        }
+    }
+
     @MainActor
     static func composition() throws {
         let gpu = MTLCreateSystemDefaultDevice()!
@@ -204,6 +313,7 @@ struct WindowChecks {
             precondition((UTType(filenameExtension: name).map(ShownFile.allowed) ?? false) == shown, name)
         }
 
+        if CommandLine.arguments.dropFirst().first == "--vectors" { return vectors() }
         if CommandLine.arguments.dropFirst().first == "--composition" {
             try composition()
             try layers()

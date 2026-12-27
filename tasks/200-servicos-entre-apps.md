@@ -149,7 +149,7 @@ A referência também mostrou:
 - A janela abre com o primeiro quadro. Uma tela que termina sem desenhar não abre janela, e a sessão volta a atender.
 - Uma tela que mostrou janela encerra a sessão ao terminar. Se outra tela já espera, usa a mesma janela. O pedido que chegou tarde vai para a sessão seguinte.
 - Abrir por alias que não é o do launcher passou a funcionar, e `getLaunchIntentForPackage` responde por outro app visível.
-- **Limite.** Com a tela do Mac bloqueada, a janela não apresenta nem fecha, e o próximo pedido espera o desbloqueio.
+- **Limite.** Com a tela do Mac bloqueada, a janela não apresenta nem fecha, e o próximo pedido espera o desbloqueio. Causa vista em 27/12/2026: o macOS não chama o aviso de apresentação do quadro, nem como descartado, e a janela só fecha depois dele. Mudar isso pede uma mensagem nova no protocolo da janela. Fica para a [janela em Rust](211-zephyr-apresentador-rust.md), que precisa fechar sem ter mostrado nada.
 
 **Recusas a provar.** Activity não exportada, permissão que falta, app que não se vê, pedido sem Activity em primeiro plano, segunda tela com a primeira aberta, app dono que morre com a tela aberta, Intent trocado por quem pediu.
 
