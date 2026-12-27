@@ -1,5 +1,13 @@
 # AET-200 — Evidências
 
+## Mac desbloqueado (`0.23.53+211`, 27/12/2026)
+
+- **Telas:** 14 rodadas, 12 com 31 de 31. Duas ficaram em 30.
+  - A segunda falha está explicada. A janela de teste ganhou o foco, foi redimensionada em centenas de quadros e perdeu o foco, com o Mac em uso. A sonda espera o foco voltar, e os prazos dela venceram.
+  - A primeira aconteceu logo depois do desbloqueio, e a sessão já tinha sido rotacionada. A causa é provavelmente a mesma, sem prova.
+- **Escolha de conta:** 91 de 91 (`-112423.jHGb3aZS`).
+- **Contas:** 105 de 105, também com o executável final e o Mac bloqueado (`-112908.UHmUt5Cr`, `-120506.dAKrkXJJ`).
+
 ## Mac bloqueado (`0.23.52+210`, 27/12/2026)
 
 Hipótese: a janela que nunca mostrou nada pode dizer que fecha, e o app dono atende o pedido seguinte sem esperar o desbloqueio.
