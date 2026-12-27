@@ -12,6 +12,7 @@
 #include <unistd.h>
 #include <string.h>
 #include <time.h>
+#include <math.h>
 #include <mach/mach.h>
 #include <CoreFoundation/CoreFoundation.h>
 #include <IOSurface/IOSurface.h>
@@ -38,6 +39,32 @@ typedef struct {
     uint32_t bytes_per_row;
     uint32_t opaque;
 } AetherIosMeta;
+
+// A frame that the window mixes itself, from the bottom up over black: marker 6.
+// `app_layers/remote.rs` writes it. Places are in pixels of the frame, crops in
+// pixels of the picture, both from the top.
+#define AETHER_LAYERS 8
+#define AETHER_LAYER_COLOR 1u
+#define AETHER_LAYER_OPAQUE 2u
+typedef struct {
+    uint64_t token; // zero for a color
+    uint32_t slot;
+    uint32_t gen;
+    uint32_t flags;
+    uint32_t color; // premultiplied, red in the low byte
+    float frame[4]; // left, top, right and bottom, before the clip
+    int32_t clip[4];
+    int32_t crop[4];
+    float alpha;
+    uint32_t reserved;
+} AetherLayer;
+_Static_assert(sizeof(AetherLayer) == 80 && offsetof(AetherLayer, frame) == 24 && offsetof(AetherLayer, alpha) == 72,
+               "layer wire offsets");
+
+typedef struct {
+    uint32_t count;
+    AetherLayer layer[AETHER_LAYERS];
+} AetherLayers;
 
 // Reads Core's private Mach rendezvous port from init_ports[2], clears it,
 // allocates a private receive port for this presenter, and sends its send right.
@@ -126,11 +153,11 @@ static inline int aether_ios_recv_slot(mach_port_t recv, int timeout_ms, IOSurfa
 
 // A stream can split the header after the rights transfer. A stalled peer
 // must not keep AppKit in MSG_WAITALL, including during revocation.
-static inline int aether_header(int channel, uint8_t header[12]) {
+static inline int aether_bytes(int channel, uint8_t *bytes, size_t size) {
     size_t filled = 0;
     uint64_t deadline = 0;
-    while (filled < 12) {
-        ssize_t n = recv(channel, header + filled, 12 - filled, MSG_DONTWAIT);
+    while (filled < size) {
+        ssize_t n = recv(channel, bytes + filled, size - filled, MSG_DONTWAIT);
         if (n > 0) { filled += (size_t)n; continue; }
         if (n == 0 || (errno != EAGAIN && errno != EINTR)) return -1;
         uint64_t now = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
@@ -141,6 +168,10 @@ static inline int aether_header(int channel, uint8_t header[12]) {
         if (!ready || (ready < 0 && errno != EINTR)) return -1;
     }
     return 0;
+}
+
+static inline int aether_header(int channel, uint8_t header[12]) {
+    return aether_bytes(channel, header, 12);
 }
 
 // The original panel has a 24-byte pose. Modal packets add 12 bytes.
@@ -186,7 +217,23 @@ static inline int aether_base_size(int fd, int w, int h) {
 }
 #define AETHER_PANEL_TAG (INT64_C(1) << 62)
 #define AETHER_MODAL_TAG (AETHER_PANEL_TAG | (INT64_C(1) << 61))
-static inline int aether_packet_ios(int channel, uint32_t producer, int64_t *number, AetherPanel *panel, AetherIosurface *ios) {
+// Whether a frame of w by h can show this. The size of the picture is only
+// known with the picture, so its reader still has to check the crop.
+static inline int aether_layer_valid(const AetherLayer *l, int w, int h) {
+    for (int i = 0; i < 4; ++i)
+        if (!(fabsf(l->frame[i]) <= 1e6f)) return 0;
+    if (!(l->frame[0] < l->frame[2] && l->frame[1] < l->frame[3]) || !(l->alpha > 0 && l->alpha <= 1) ||
+        l->clip[0] < 0 || l->clip[1] < 0 || l->clip[2] > w || l->clip[3] > h ||
+        l->clip[0] >= l->clip[2] || l->clip[1] >= l->clip[3] || l->reserved)
+        return 0;
+    if (l->flags == AETHER_LAYER_COLOR) return !l->token && !l->slot && !l->gen;
+    return !(l->flags & ~AETHER_LAYER_OPAQUE) && l->token && l->slot < AETHER_IOSURFACE_SLOTS && l->gen && !l->color &&
+        l->crop[0] >= 0 && l->crop[1] >= 0 && l->crop[0] < l->crop[2] && l->crop[1] < l->crop[3] &&
+        l->crop[2] <= AETHER_FRAME_AXIS && l->crop[3] <= AETHER_FRAME_AXIS;
+}
+
+static inline int aether_packet_layers(int channel, uint32_t producer, int64_t *number, AetherPanel *panel,
+                                       AetherIosurface *ios, AetherLayers *layers) {
     uint8_t marker = 0;
     struct iovec data = {&marker, sizeof(marker)};
     union { struct cmsghdr align; unsigned char bytes[CMSG_SPACE(8 * sizeof(int))]; } control;
@@ -199,11 +246,12 @@ static inline int aether_packet_ios(int channel, uint32_t producer, int64_t *num
     if (!received) return -2;
     if (received != 1) return -1;
     int fd = -1, base = -1;
-    int valid = (marker == 1 || (marker == 4 && panel) || (marker == 5 && panel && ios) ||
+    int valid = (marker == 1 || (marker == 4 && panel) || (marker == 5 && panel && ios) || (marker == 6 && panel && layers) ||
                  ((marker == 2 || marker == 3) && panel)) &&
         !(msg.msg_flags & MSG_CTRUNC);
     if (panel) *panel = (AetherPanel){.base_fd = -1};
     if (ios) *ios = (AetherIosurface){0};
+    if (layers) layers->count = 0;
     // Darwin installs the received rights before returning. Close every
     // delivered descriptor on rejection, including unexpected extra rights.
     for (struct cmsghdr *c = CMSG_FIRSTHDR(&msg); c; c = CMSG_NXTHDR(&msg,c)) {
@@ -211,7 +259,7 @@ static inline int aether_packet_ios(int channel, uint32_t producer, int64_t *num
             valid = 0;
             continue;
         }
-        if (marker == 5 || c->cmsg_len != CMSG_LEN((marker == 3 ? 2 : 1) * sizeof(int))) valid = 0;
+        if (marker >= 5 || c->cmsg_len != CMSG_LEN((marker == 3 ? 2 : 1) * sizeof(int))) valid = 0;
         for (size_t i = 0; CMSG_LEN(i + sizeof(int)) <= c->cmsg_len; i += sizeof(int)) {
             int right;
             memcpy(&right, CMSG_DATA(c) + i, sizeof(right));
@@ -223,27 +271,41 @@ static inline int aether_packet_ios(int channel, uint32_t producer, int64_t *num
     struct stat st;
     uint8_t header[12];
     if (marker == 3) valid = valid && aether_read_shm(base, &st);
-    if (marker != 2 && marker != 4 && marker != 5) valid = valid && aether_read_shm(fd, &st);
+    if (marker != 2 && marker < 4) valid = valid && aether_read_shm(fd, &st);
     else if (fd >= 0) valid = 0;
     if (valid && !aether_header(channel, header)) {
         uint32_t pid;
         int64_t frame;
         memcpy(&pid, header, sizeof(pid));
         memcpy(&frame, header + sizeof(pid), sizeof(frame));
-        // Marker 5 is a zero-copy IOSurface frame without an shm descriptor.
-        if (marker == 5) {
+        // Marker 5 is a zero-copy IOSurface frame without an shm descriptor,
+        // and marker 6 one of several, which the window mixes.
+        if (marker >= 5) {
             uint8_t meta[24];
             if (pid != producer || frame < (INT64_C(1) << 61) || frame >= AETHER_PANEL_TAG) goto fail;
             int w = (int)((frame >> 48) & 8191), h = (int)((frame >> 32) & 65535);
             frame &= UINT32_MAX;
             if (!frame || w < 240 || h < 240 || w > AETHER_FRAME_AXIS || h > AETHER_FRAME_AXIS) goto fail;
+            panel->width = w;
+            panel->height = h;
+            if (marker == 6) {
+                uint32_t count;
+                if (aether_bytes(channel, (uint8_t *)&count, sizeof(count)) || count > AETHER_LAYERS) goto fail;
+                // None at all only asks the window to prepare for some.
+                if (!count) return -7;
+                if (aether_bytes(channel, (uint8_t *)layers->layer, count * sizeof(AetherLayer)))
+                    goto fail;
+                for (uint32_t i = 0; i < count; ++i)
+                    if (!aether_layer_valid(&layers->layer[i], w, h)) goto fail;
+                layers->count = count;
+                *number = frame;
+                return -6;
+            }
             if (aether_header(channel, meta) || aether_header(channel, meta + 12)) goto fail;
             memcpy(ios, meta, sizeof(*ios));
             if (!ios->token || ios->slot >= AETHER_IOSURFACE_SLOTS || !ios->gen || ios->opaque > 1 ||
                 ios->bytes_per_row < (uint32_t)w * 4 || ios->bytes_per_row > (uint32_t)w * 4 + 256)
                 goto fail;
-            panel->width = w;
-            panel->height = h;
             *number = frame;
             return -5;
         }
@@ -297,6 +359,10 @@ fail:
     if (base >= 0) close(base);
     if (fd >= 0) close(fd);
     return -1;
+}
+
+static inline int aether_packet_ios(int channel, uint32_t producer, int64_t *number, AetherPanel *panel, AetherIosurface *ios) {
+    return aether_packet_layers(channel, producer, number, panel, ios, NULL);
 }
 
 static inline int aether_packet(int channel, uint32_t producer, int64_t *number, AetherPanel *panel) {

@@ -13,6 +13,8 @@ use std::{collections::VecDeque, fs::File, sync::Arc};
 
 #[cfg(all(target_os = "macos", feature = "zephyr-core"))]
 mod mixer;
+#[cfg(all(target_os = "macos", feature = "zephyr-core"))]
+mod remote;
 
 /// BufferQueue keeps at most three buffers of one size in flight here.
 const MAX_QUEUED: usize = 3;
@@ -107,6 +109,17 @@ impl Image {
     }
 }
 
+/// What the window gets to show.
+pub(super) enum Whole {
+    Image(Image),
+    /// Mixed here, and the window could have if it were ready.
+    #[cfg(all(target_os = "macos", feature = "zephyr-core"))]
+    Mixed(Image),
+    /// The scene, for the window to mix.
+    #[cfg(all(target_os = "macos", feature = "zephyr-core"))]
+    Scene([i32; 2], Vec<u8>),
+}
+
 struct Layer {
     kind: AppLayer,
     listener: Option<u32>,
@@ -151,6 +164,9 @@ pub(super) struct AppLayers {
     /// The GPU side, if the pictures of this session are shared.
     #[cfg(all(target_os = "macos", feature = "zephyr-core"))]
     mixing: Option<mixer::Mixing>,
+    /// The window mixes what is in GPU memory, and this process has none.
+    #[cfg(all(target_os = "macos", feature = "zephyr-core"))]
+    in_window: bool,
     /// What the latest latch left for the image it goes into.
     left: Answers,
     /// The same for each image on its way to the screen, oldest first.
@@ -735,13 +751,19 @@ impl AppLayers {
         items
     }
 
-    /// The layers of this session may be mixed on the GPU.
+    /// The layers of this session may be mixed on the GPU, by the window. To
+    /// compare the ways in one build, `AETHER_MIX` names another: `core` for
+    /// this process and `memory` for the CPU.
     #[cfg(all(target_os = "macos", feature = "zephyr-core"))]
     pub(super) fn mix_with(
         &mut self,
         hub: Option<Arc<crate::platforms::iosurface_hub::IosurfaceHub>>,
     ) {
-        self.mixing = hub.map(mixer::Mixing::new);
+        match std::env::var("AETHER_MIX").as_deref() {
+            Ok("memory") => {}
+            Ok("core") => self.mixing = hub.map(mixer::Mixing::new),
+            _ => self.in_window = hub.is_some(),
+        }
     }
 
     /// When [`Self::rest`] has something to do, if no image comes before.
@@ -779,6 +801,43 @@ impl AppLayers {
             .is_some_and(|next| next.slot.is_some())
     }
 
+    /// The window and its layers, for the window to show. It gets the scene
+    /// once it is `ready` to mix.
+    pub(super) fn whole(
+        &mut self,
+        window: LayerId,
+        tree: &[Drawn],
+        image: &Image,
+        ready: bool,
+    ) -> io::Result<Whole> {
+        #[cfg(all(target_os = "macos", feature = "zephyr-core"))]
+        if self.in_window {
+            self.refresh(window, tree, image)?;
+            let items = Self::items(
+                &self.layers,
+                self.base.as_ref(),
+                window,
+                tree,
+                image,
+                Layer::latched,
+            );
+            if alone(&items, image.size).is_none()
+                && let Some(scene) = remote::scene(&items, image.size)
+            {
+                if !ready {
+                    return self.compose(window, tree, image).map(Whole::Mixed);
+                }
+                if let Some(base) = &mut self.base {
+                    base.memory = None;
+                }
+                return Ok(Whole::Scene(image.size, scene));
+            }
+        }
+        #[cfg(not(all(target_os = "macos", feature = "zephyr-core")))]
+        let _ = ready;
+        self.compose(window, tree, image).map(Whole::Image)
+    }
+
     /// The window and its layers as one image. A single full-size buffer goes
     /// through untouched, which is the ordinary case for a game or Flutter,
     /// and one in GPU memory is not even read.
@@ -788,34 +847,8 @@ impl AppLayers {
         tree: &[Drawn],
         image: &Image,
     ) -> io::Result<Image> {
-        let opaque = image.format == 2 || self.windows.get(&window) == Some(&true);
-        if self
-            .base
-            .as_ref()
-            .is_none_or(|b| (b.buffer, b.number, b.opaque) != (image.buffer, image.number, opaque))
-        {
-            let (cover, memory) = if opaque {
-                (Cover::Opaque, None)
-            } else {
-                let read = image.clone().readable()?;
-                (cover(&read)?, Some(read.file))
-            };
-            self.base = Some(Base {
-                buffer: image.buffer,
-                number: image.number,
-                opaque,
-                cover,
-                memory,
-            });
-        }
+        self.refresh(window, tree, image)?;
         let size = image.size;
-        // A frame behind the one just latched waits for the next image, and
-        // nothing else may ever ask for it.
-        self.dirty = tree.iter().any(|drawn| {
-            self.layers
-                .get(&drawn.id)
-                .is_some_and(|layer| !layer.queued.is_empty())
-        });
         let [w, h] = size;
         let stride = (w + 3) & !3;
         let items = Self::items(
@@ -872,7 +905,7 @@ impl AppLayers {
         drop(items);
         // A picture that the GPU may still mix later stays one.
         #[cfg(all(target_os = "macos", feature = "zephyr-core"))]
-        let keep = self.mixing.is_some();
+        let keep = self.mixing.is_some() || self.in_window;
         #[cfg(not(all(target_os = "macos", feature = "zephyr-core")))]
         let keep = false;
         for drawn in tree {
@@ -946,6 +979,38 @@ impl AppLayers {
             slot: None,
             memory: None,
         })
+    }
+
+    /// Reads a new image of the window, and tells if more frames wait.
+    fn refresh(&mut self, window: LayerId, tree: &[Drawn], image: &Image) -> io::Result<()> {
+        let opaque = image.format == 2 || self.windows.get(&window) == Some(&true);
+        if self
+            .base
+            .as_ref()
+            .is_none_or(|b| (b.buffer, b.number, b.opaque) != (image.buffer, image.number, opaque))
+        {
+            let (cover, memory) = if opaque {
+                (Cover::Opaque, None)
+            } else {
+                let read = image.clone().readable()?;
+                (cover(&read)?, Some(read.file))
+            };
+            self.base = Some(Base {
+                buffer: image.buffer,
+                number: image.number,
+                opaque,
+                cover,
+                memory,
+            });
+        }
+        // A frame behind the one just latched waits for the next image, and
+        // nothing else may ever ask for it.
+        self.dirty = tree.iter().any(|drawn| {
+            self.layers
+                .get(&drawn.id)
+                .is_some_and(|layer| !layer.queued.is_empty())
+        });
+        Ok(())
     }
 }
 

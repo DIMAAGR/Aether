@@ -164,6 +164,74 @@ static void modal_cases(int reader, int writer) {
     modal_packet(reader, reader, 0, first + 1, pose, 48, 0);
 }
 
+static void scene_packet(int64_t wire, uint32_t count, const AetherLayer *layers, size_t length, int accepted) {
+    int sockets[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sockets) == 0);
+    int baseline = descriptor_count(), pid = 42;
+    uint8_t packet[17 + 9 * sizeof(AetherLayer)] = {6};
+    memcpy(packet + 1, &pid, 4);
+    memcpy(packet + 5, &wire, 8);
+    memcpy(packet + 13, &count, 4);
+    memcpy(packet + 17, layers, 9 * sizeof(AetherLayer));
+    assert(write(sockets[0], packet, length) == (ssize_t)length);
+    assert(!shutdown(sockets[0], SHUT_WR));
+    int64_t actual = 0;
+    AetherPanel meta;
+    AetherLayers scene;
+    int got = aether_packet_layers(sockets[1], 42, &actual, &meta, NULL, &scene);
+    assert(got == (accepted ? count ? -6 : -7 : -1));
+    if (accepted && count) {
+        assert(actual == (wire & UINT32_MAX) && meta.width == 600 && meta.height == 1334 && scene.count == count);
+        assert(!memcmp(scene.layer, layers, count * sizeof(AetherLayer)));
+    }
+    assert(descriptor_count() == baseline);
+    close(sockets[0]);
+    close(sockets[1]);
+}
+
+static void scene_cases(void) {
+    const int64_t wire = INT64_C(1) << 61 | INT64_C(600) << 48 | INT64_C(1334) << 32 | 7;
+    const AetherLayer good = {.token = 9, .slot = 3, .gen = 1, .flags = AETHER_LAYER_OPAQUE, .frame = {-5, 0, 600, 1334},
+                              .clip = {0, 0, 600, 1334}, .crop = {0, 0, 600, 1334}, .alpha = 0.5f};
+    AetherLayer all[9];
+    for (int i = 0; i < 9; ++i) all[i] = good;
+    all[1] = (AetherLayer){.flags = AETHER_LAYER_COLOR, .color = 0xff112233, .frame = {0, 0, 1, 1}, .clip = {0, 0, 1, 1}, .alpha = 1};
+    const size_t two = 17 + 2 * sizeof(AetherLayer);
+    scene_packet(wire, 2, all, two, 1);
+    scene_packet(wire, 8, all, 17 + 8 * sizeof(AetherLayer), 1);
+    scene_packet(wire, 9, all, 17 + 9 * sizeof(AetherLayer), 0);
+    scene_packet(wire, 0, all, 17, 1);
+    scene_packet(wire & ~UINT32_MAX, 0, all, 17, 0);
+    scene_packet(wire, UINT32_MAX, all, two, 0);
+    scene_packet(wire & ~UINT32_MAX, 2, all, two, 0);
+    scene_packet(INT64_C(1) << 61 | INT64_C(8) << 48 | INT64_C(1334) << 32 | 7, 2, all, two, 0);
+    for (size_t n = 1; n < two; n += 7) scene_packet(wire, 2, all, n, 0);
+    #define REFUSED(change) do { AetherLayer l = good; change; all[0] = l; scene_packet(wire, 2, all, two, 0); } while (0)
+    REFUSED(l.token = 0);
+    REFUSED(l.slot = AETHER_IOSURFACE_SLOTS);
+    REFUSED(l.gen = 0);
+    REFUSED(l.flags = 4);
+    REFUSED(l.flags = AETHER_LAYER_COLOR);
+    REFUSED(l.flags = AETHER_LAYER_COLOR | AETHER_LAYER_OPAQUE);
+    REFUSED(l.color = 1);
+    REFUSED(l.reserved = 1);
+    REFUSED(l.frame[0] = NAN);
+    REFUSED(l.frame[2] = INFINITY);
+    REFUSED(l.frame[1] = -2e6f);
+    REFUSED(l.frame[2] = -5);
+    REFUSED(l.clip[0] = -1);
+    REFUSED(l.clip[2] = 601);
+    REFUSED(l.clip[3] = 1335);
+    REFUSED(l.clip[1] = 1334);
+    REFUSED(l.crop[0] = -1);
+    REFUSED(l.crop[2] = 0);
+    REFUSED(l.crop[3] = AETHER_FRAME_AXIS + 1);
+    REFUSED(l.alpha = 0);
+    REFUSED(l.alpha = 1.01f);
+    REFUSED(l.alpha = NAN);
+    #undef REFUSED
+}
+
 int main(void) {
     alarm(10);
     const int64_t video = INT64_C(1) << 32 | 1080 << 16 | 607;
@@ -176,6 +244,7 @@ int main(void) {
     panel_update(43, 0, 37, -1);
     panel_update(42, 1, 37, -1);
     for (int n = 1; n < 37; ++n) panel_update(42, 0, n, -1);
+    scene_cases();
     int baseline = descriptor_count();
     char name[32];
     snprintf(name, sizeof(name), "/aeth.%08x%08x", arc4random(), arc4random());
@@ -210,5 +279,5 @@ int main(void) {
     close(reader);
     close(writer);
     assert(descriptor_count() == baseline);
-    puts("frame reader: base, panel and modal transfers, isolation and recovery, zero descriptor delta");
+    puts("frame reader: base, panel, modal and layer transfers, isolation and recovery, zero descriptor delta");
 }

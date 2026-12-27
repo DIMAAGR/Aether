@@ -36,6 +36,9 @@ struct WindowChecks {
             encoder.setBytes(&pose, length: 16, index: 2)
             encoder.setBytes(&size, length: 8, index: 3)
             encoder.setBytes(&dim, length: 4, index: 4)
+            for at in 5..<11 { encoder.setBytes(layer, length: 16, index: at) }
+            encoder.setBytes([SIMD4<Float>](repeating: .zero, count: 6), length: 96, index: 11)
+            encoder.setBytes([SIMD2<Int32>](repeating: .zero, count: 6), length: 48, index: 12)
             encoder.setTexture(output, index: 0)
             encoder.dispatchThreads(MTLSize(width: 3, height: 1, depth: 1),
                                     threadsPerThreadgroup: MTLSize(width: 3, height: 1, depth: 1))
@@ -47,6 +50,126 @@ struct WindowChecks {
             output.getBytes(&pixels, bytesPerRow: 12, from: MTLRegionMake2D(0, 0, 3, 1), mipmapLevel: 0)
             print("Metal composition", pixels.map { String($0, radix: 16) })
             precondition(pixels == [outer, center, outer])
+        }
+    }
+
+    /// Frames of several layers against the same sum done here, one pixel at a
+    /// time, with a panel over some of them.
+    @MainActor
+    static func layers() throws {
+        let (w, h) = (60, 80), gpu = MTLCreateSystemDefaultDevice()!
+        let library = try gpu.makeLibrary(source: AndroidWindow.presentationKernel, options: nil)
+        let pipeline = try gpu.makeComputePipelineState(function: library.makeFunction(name: "present_layers")!)
+        let queue = gpu.makeCommandQueue()!
+        func texture(_ usage: MTLTextureUsage) -> MTLTexture {
+            let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: w, height: h, mipmapped: false)
+            desc.storageMode = .shared
+            desc.usage = usage
+            return gpu.makeTexture(descriptor: desc)!
+        }
+        // Premultiplied BGRA, from the top. The texture has its rows from the bottom.
+        func noise(_ seed: UInt32) -> ([SIMD4<Float>], MTLTexture) {
+            var bytes = [UInt8](repeating: 0, count: w * h * 4), pixels: [SIMD4<Float>] = []
+            for y in 0..<h {
+                for x in 0..<w {
+                    let n = (UInt32(x) &* 7919 &+ UInt32(y) &* 104_729 &+ seed) &* 2_654_435_761
+                    let a = n >> 24
+                    let c = [n & 255, n >> 8 & 255, n >> 16 & 255].map { $0 * a / 255 }
+                    let at = ((h - 1 - y) * w + x) * 4
+                    for (i, v) in [c[2], c[1], c[0], a].enumerated() { bytes[at + i] = UInt8(v) }
+                    pixels.append(SIMD4(Float(c[0]), Float(c[1]), Float(c[2]), Float(a)) / 255)
+                }
+            }
+            let out = texture(.shaderRead)
+            out.replace(region: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0, withBytes: bytes, bytesPerRow: w * 4)
+            return (pixels, out)
+        }
+        let sources = [noise(1), noise(99)]
+        func layer(_ picture: Int32, frame: [Float], clip: [Int32], crop: [Int32], alpha: Float = 1, opaque: Bool = false) -> Layer {
+            var wire = AetherLayer()
+            wire.token = picture < 0 ? 0 : 7
+            wire.flags = picture < 0 ? AETHER_LAYER_COLOR : opaque ? AETHER_LAYER_OPAQUE : 0
+            wire.color = picture < 0 ? 0xff30_90c0 : 0
+            wire.frame = (frame[0], frame[1], frame[2], frame[3])
+            wire.clip = (clip[0], clip[1], clip[2], clip[3])
+            wire.crop = (crop[0], crop[1], crop[2], crop[3])
+            wire.alpha = alpha
+            return Layer(wire, picture: picture)
+        }
+        let all: [Int32] = [0, 0, 60, 80], whole: [Float] = [0, 0, 60, 80]
+        let cases: [(String, [Layer], Bool)] = [
+            ("one over another", [layer(0, frame: whole, clip: all, crop: all, opaque: true), layer(1, frame: whole, clip: all, crop: all)], false),
+            ("opaque over another", [layer(0, frame: whole, clip: all, crop: all, opaque: true),
+                                     layer(1, frame: whole, clip: all, crop: all, alpha: 0.5, opaque: true)], false),
+            ("half clear", [layer(0, frame: whole, clip: all, crop: all, alpha: 0.5, opaque: true)], false),
+            ("a color and a part", [layer(-1, frame: whole, clip: all, crop: all, alpha: 0.75),
+                                    layer(1, frame: [-13, 41, 47, 121], clip: [0, 41, 47, 80], crop: all)], false),
+            ("scaled and cut", [layer(0, frame: whole, clip: all, crop: all, opaque: true),
+                                layer(1, frame: [7, 9, 61, 48], clip: [10, 9, 50, 33], crop: [12, 4, 48, 56], alpha: 0.8)], false),
+            ("one texel", [layer(1, frame: whole, clip: all, crop: [5, 6, 6, 7])], false),
+            ("the same twice", [layer(0, frame: whole, clip: all, crop: all), layer(0, frame: [3, 3, 63, 83], clip: [3, 3, 60, 80], crop: all)], false),
+            ("under a dialog", [layer(0, frame: whole, clip: all, crop: all), layer(1, frame: whole, clip: all, crop: all)], true),
+        ]
+        for (name, layers, dialog) in cases {
+            let output = texture([.shaderWrite, .shaderRead])
+            let command = queue.makeCommandBuffer()!, encoder = command.makeComputeCommandEncoder()!
+            encoder.setComputePipelineState(pipeline)
+            var pose = dialog ? SIMD4<Float>(20, 30, 1, 1) : .zero, size = SIMD2<Int32>(4, 4), dim: Float = dialog ? 0.5 : 0
+            var count = Int32(layers.count)
+            encoder.setBytes(layers, length: MemoryLayout<Layer>.stride * layers.count, index: 0)
+            for at in 0..<7 { encoder.setBytes([UInt32](repeating: 0x8000_0080, count: 16), length: 64, index: at == 0 ? 1 : 4 + at) }
+            encoder.setBytes(&pose, length: 16, index: 2)
+            encoder.setBytes(&size, length: 8, index: 3)
+            encoder.setBytes(&dim, length: 4, index: 4)
+            encoder.setBytes([SIMD4<Float>](repeating: .zero, count: 6), length: 96, index: 11)
+            encoder.setBytes([SIMD2<Int32>](repeating: .zero, count: 6), length: 48, index: 12)
+            encoder.setBytes(&count, length: 4, index: 13)
+            for (at, source) in sources.enumerated() { encoder.setTexture(source.1, index: 1 + at) }
+            encoder.setTexture(output, index: 0)
+            encoder.dispatchThreads(MTLSize(width: w, height: h, depth: 1), threadsPerThreadgroup: MTLSize(width: 8, height: 8, depth: 1))
+            encoder.endEncoding()
+            command.commit()
+            command.waitUntilCompleted()
+            precondition(command.status == .completed)
+            var pixels = [UInt8](repeating: 0, count: w * h * 4)
+            output.getBytes(&pixels, bytesPerRow: w * 4, from: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0)
+            var worst: Float = 0
+            for y in 0..<h {
+                for x in 0..<w {
+                    var rgb = SIMD4<Float>.zero
+                    for l in layers where x >= l.clip.x && x < l.clip.z && y >= l.clip.y && y < l.clip.w {
+                        var c = l.color
+                        if l.picture >= 0 {
+                            func axis(_ at: Float, _ from: Float, _ to: Float, _ low: Float, _ high: Float) -> (Int, Int, Float) {
+                                let p = min(max(low + (at + 0.5 - from) * (high - low) / (to - from) - 0.5, low), high - 1)
+                                let first = p.rounded(.down)
+                                return (Int(first), min(Int(first) + 1, Int(high) - 1), p - first)
+                            }
+                            let (x0, x1, fx) = axis(Float(x), l.frame.x, l.frame.z, l.crop.x, l.crop.z)
+                            let (y0, y1, fy) = axis(Float(y), l.frame.y, l.frame.w, l.crop.y, l.crop.w)
+                            let from = sources[Int(l.picture)].0
+                            let top = from[y0 * w + x0] * (1 - fx) + from[y0 * w + x1] * fx
+                            let bottom = from[y1 * w + x0] * (1 - fx) + from[y1 * w + x1] * fx
+                            c = top * (1 - fy) + bottom * fy
+                            c.w = max(c.w, l.opaque)
+                        }
+                        rgb = c * l.alpha + rgb * (1 - c.w * l.alpha)
+                    }
+                    if dialog {
+                        rgb *= 0.5
+                        if (20..<24).contains(x) && (30..<34).contains(y) {
+                            rgb = SIMD4(128, 0, 0, 128) / 255 + rgb * (1 - 128 / 255)
+                        }
+                    }
+                    let at = (y * w + x) * 4
+                    let seen = SIMD4(Float(pixels[at + 2]), Float(pixels[at + 1]), Float(pixels[at]), 0)
+                    let off = seen - rgb * 255
+                    worst = max(worst, abs(off.x), abs(off.y), abs(off.z))
+                    precondition(pixels[at + 3] == 255)
+                }
+            }
+            print("Metal layers, \(name): off by \(worst) of 255")
+            precondition(worst <= 1.5)
         }
     }
 
@@ -83,6 +206,7 @@ struct WindowChecks {
 
         if CommandLine.arguments.dropFirst().first == "--composition" {
             try composition()
+            try layers()
             return
         }
         for (full, initial, landscape) in [(SIMD2(1080, 2400), 1730, 680), (SIMD2(1200, 2667), 1920, 750)] {

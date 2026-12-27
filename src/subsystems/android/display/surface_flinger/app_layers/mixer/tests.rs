@@ -247,7 +247,7 @@ fn a_picture_in_memory_or_a_failure_of_the_gpu_leaves_the_memory_path() {
 #[test]
 fn the_picture_stays_the_same_while_the_gpu_opens_rests_and_returns() {
     let mut layers = AppLayers::default();
-    layers.mix_with(hub());
+    layers.mixing = hub().map(Mixing::new);
     let half = Drawn {
         alpha: 0.5,
         ..drawn(5)
@@ -304,6 +304,58 @@ fn the_picture_stays_the_same_while_the_gpu_opens_rests_and_returns() {
     drop(next);
     mixing(&mut layers).suspend();
     assert!(mixing(&mut layers).mixer.is_none() && canvas.upgrade().is_some());
+}
+
+/// The window mixes what is in GPU memory. The rest stays with the CPU, and a
+/// picture that was read once goes back to the window.
+#[test]
+fn the_window_gets_the_scene_unless_a_part_of_it_is_in_memory() {
+    use super::super::Whole;
+    let mut layers = AppLayers::default();
+    layers.in_window = true;
+    let half = Drawn {
+        alpha: 0.5,
+        ..drawn(5)
+    };
+    let tree = [half, drawn(6), drawn(2)];
+    let window = image(
+        Some(painted(SIZE, false, |_, y| [0, 0, 0, u8::from(y == 3)])),
+        SIZE,
+        1,
+        1,
+    );
+    let still = image(Some(painted(SIZE, true, noise(1, Some(255)))), SIZE, 1, 1);
+    show(&mut layers, 5, &still, true);
+    let scene = |whole: &Whole| match whole {
+        Whole::Scene(size, scene) => {
+            assert_eq!(*size, SIZE);
+            Some(scene[0])
+        }
+        Whole::Image(_) | Whole::Mixed(_) => None,
+    };
+    let sent = layers.whole(id(2), &tree, &window, false).unwrap();
+    assert!(
+        matches!(&sent, Whole::Mixed(image) if image.slot.is_none()),
+        "not ready"
+    );
+    let sent = layers.whole(id(2), &tree, &window, true).unwrap();
+    assert_eq!(scene(&sent), Some(2));
+    assert!(layers.base.as_ref().unwrap().memory.is_none());
+    assert!(layers.mixing.is_none() && layers.rest_at().is_none());
+
+    show(&mut layers, 6, &image(None, SIZE, 1, 2), true);
+    let sent = layers.whole(id(2), &tree, &window, true).unwrap();
+    assert!(matches!(sent, Whole::Image(_)), "a layer in memory");
+    layers.remove(id(6));
+    let sent = layers.whole(id(2), &tree, &window, true).unwrap();
+    assert_eq!(scene(&sent), Some(2), "the still layer is a picture again");
+
+    // All there is to see goes out as it is, without mixing.
+    let clear = image(Some(painted(SIZE, false, |_, _| [0; 4])), SIZE, 1, 2);
+    let sent = layers
+        .whole(id(2), &[drawn(5), drawn(2)], &clear, true)
+        .unwrap();
+    assert!(matches!(sent, Whole::Image(image) if image.slot.is_some()));
 }
 
 /// The window and one half clear layer, as a dialog over a Flutter app.

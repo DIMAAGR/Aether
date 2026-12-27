@@ -304,3 +304,44 @@ Por processo, o Core cai de 13,1% para 5,0% de processador e sobe de 14 para 69 
 
 - Erro da GPU no meio de um quadro e pressão `Critical` em uma sessão real. A regra tem teste, a sessão não.
 - Suíte completa, M00, janela grande e outro modelo de Mac.
+
+## Mistura no processo da janela, `0.23.39+197`
+
+O Core manda a cena, com até 8 camadas, e a janela mistura no passe que ela já fazia. Só com a feature `zephyr-core`, desligada por padrão.
+
+### Imagem
+
+| Cena | Tamanhos | Diferença entre CPU, Core e janela |
+| --- | --- | --- |
+| `gradient.5` sob painel translúcido | 600×1200, 600×1000, 600×800 | nenhum byte (`run-20261226-204350.3GQAotJG`, `-204400.MzljfugY`, `-204409.hoEjbhgu`) |
+| `alpha.3` sob painel translúcido | os mesmos | nenhum byte (`-204420.AhAESLb9`, `-204430.WdgOKSQn`, `-204439.RDApNRD5`) |
+
+A cena `rects` não serve para comparar fotos: a borda dos quadrados muda com o quadro.
+
+### Consumo da sessão inteira
+
+Graphics Lab, `glesunder.rects.100`, mesma build, seis rodadas de cada caminho em ordem alternada, pressão `Warning`. Mediana, com a menor e a maior. De `run-20261226-211726.WGIS2tKD` a `-212725.wa6ZUlCM`.
+
+| Caminho | Memória | Processador | Intervalo p50 |
+| --- | ---: | ---: | ---: |
+| CPU | 275 MB (269 a 280) | 26,0% (16,9 a 37,2) | 41,7 ms |
+| Core | 332 MB (326 a 336) | 24,0% (13,5 a 41,6) | 50,0 ms |
+| Janela | 269 MB (266 a 278) | 25,4% (15,9 a 34,8) | 50,0 ms |
+
+**Leitura.** A janela evita os cerca de 57 MB a mais da mistura no Core. A primeira série deu o mesmo: 272, 331 e 271 MB. **Não há ganho provado de processador ou ritmo.** As faixas se sobrepõem, e nos três caminhos a tela ficou bem abaixo dos 60 quadros por segundo de medições anteriores. A causa não foi achada. Havia outros programas abertos e uma busca em disco de um subagente durante parte da série.
+
+### Defeito encontrado no caminho
+
+Compilar o shader levou 338 ms na primeira vez, dentro da thread da janela. Agora o Core pede o preparo e continua misturando até a janela responder que está pronta.
+
+### Conferido
+
+- Encolher três vezes e fechar três vezes durante a animação, sem processo sobrando (`-203127.9HxnYSqH`, `-203033.Sb4uVyE4`, `-203041.UDdvCqjR`, `-203049.3G2FtZEn`).
+- Shader contra uma conta independente, com a validação do Metal ligada: até 0,72 em 255 (`-190241.AXMkLk5J`).
+- Pacotes cortados ou fora dos limites recusados pelo leitor, sem vazar descritor (`-190237.Kee7HLba`).
+- Defeitos de propósito: 22 de 22 no leitor e no shader, 3 de 3 no Rust.
+
+### Não verificado
+
+- Diálogo de um app sobre a cena, vários apps ao mesmo tempo, erro da GPU no meio do quadro.
+- Processador e ritmo a 60 quadros por segundo.

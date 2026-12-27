@@ -64,6 +64,34 @@ O caminho rápido não compõe nada, então não depende do [núcleo Metal](221-
 
 **Configuração.** Automático e atrás de uma feature de compilação. Nada muda no Aether Settings enquanto ela não for ligada por padrão.
 
+**Terceira entrega: mistura no processo da janela.** Planejada em 26/12/2026. Desligada por padrão.
+
+- **Hoje.** O Core mistura as camadas em uma imagem e a janela copia essa imagem para a tela. São dois processos com reserva do driver, duas passadas e uma imagem intermediária.
+- **Proposta.** O Core manda a cena, e não a imagem: até 8 camadas com posição, corte, recorte, opacidade e o nome de cada imagem já registrada. A janela mistura direto no drawable, no mesmo passe que já aplica diálogos e menus.
+- **Por computação, e não por desenho.** Em um processo que já usa computação, como a janela, o primeiro desenho comum reserva mais 46 MB (`run-20261226-185910.7uVGnkm5`). Por isso o misturador do Core não é reaproveitado ali.
+- **Autoridade.** O Core segue dono da ordem, das posições, do ciclo dos buffers e da validação. Nenhum direito novo chega à janela, que já recebe todas as imagens da sessão. O convidado não fala com ela.
+- **Falha fechada.** O leitor do pacote recusa quantidade, posição, recorte, cor ou nome fora dos limites. O Core confere antes e, se a cena não couber, mistura na CPU.
+- **Buffers.** Cada um volta ao app pela regra que já vale para uma imagem mostrada sem cópia: depois que a GPU termina o quadro seguinte.
+- **Arquivos.** `app_layers.rs` e `app_layers/remote.rs` (cena), `presentation.rs` (envio), `frame_reader.h` (leitura e limites), `android_window.swift` (mistura).
+- **Escolha.** Só com a feature `zephyr-core`. `AETHER_MIX=core` ou `memory` volta aos outros caminhos, para comparar na mesma build.
+- **Compatibilidade com o motor próprio.** O pacote descreve uma cena e não cita Swift nem ANGLE. A janela em Rust da [AET-211](211-zephyr-apresentador-rust.md) lê o mesmo pacote. O shader é temporário.
+- **Negativos.** Camada só na memória, mais de 8 camadas, pacote cortado, imagem que não chegou, valores fora dos limites, troca de tamanho durante a animação, fechar no meio.
+- **Aceite.** Mesma imagem da CPU com diferença de até 2 por canal, memória da sessão perto da mistura na CPU, processador perto da mistura na GPU, e ritmo sem piora em pares alternados.
+
+Estado em 26/12/2026: entregue na `0.23.39+197`, com a feature `zephyr-core`, desligada por padrão. [Medidas](evidencias/213/README.md#mistura-no-processo-da-janela-02339197).
+
+- [x] Pacote da cena, com limites conferidos dos dois lados (leitor `run-20261226-190237.Kee7HLba`).
+- [x] Shader da mistura contra uma conta independente, com erro de até 0,72 em 255 e a validação do Metal ligada (`-190241.AXMkLk5J`, caso a mais em `-192635.VCm4muBN`).
+- [x] 22 de 22 defeitos postos de propósito no leitor e no shader reprovados, um deles só depois de acrescentar o caso que faltava (`-192309.Jd59AbJh` e `-192600.QKW2phWF`).
+- [x] 234 testes na build padrão (`-192238.XI7uMPW9`) e 348 com a feature (`-191719.V6EvvW5u`).
+- [x] `a_thread_changes_another_and_leaves_the_disk_policy_to_it` passou com o Mac livre. Antes falhava com um jogo aberto, porque o terminal já rodava na prioridade 4.
+- [x] 3 de 3 defeitos de propósito em `app_layers.rs`, `remote.rs` e `presentation.rs` reprovados (`run-20261226-213442.XbQP8WC6`).
+- [x] Mesma imagem em sessão real, também depois de trocar de tamanho, e fechamento durante a animação.
+- [ ] Diálogo de um app sobre a cena.
+- [x] Memória da sessão com `memory`, `core` e `window`, na mesma build e em ordem alternada: perto da CPU.
+- [ ] Processador e ritmo. As duas séries não provaram ganho, porque a tela ficou em 20 a 30 quadros por segundo nos três caminhos. Descobrir a causa e repetir.
+- [ ] 1, 2, 4 e 8 apps reais, dentro da memória segura.
+
 - [ ] Escrever a composição em Rust sobre o [núcleo Metal](221-zephyr-nucleo-metal.md), sem estender o shader da janela Swift.
 - [ ] Composição GPU de múltiplas superfícies com controle de Z-order, transparência, transformações, clipping, rotação e escala.
 - [ ] Occlusion culling (evitar renderizar camadas totalmente ocultas quando semanticamente seguro) e reutilização de frames.

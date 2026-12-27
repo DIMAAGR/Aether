@@ -493,6 +493,25 @@ struct RestLimit {
     }
 }
 
+/// One layer of a frame that the window mixes, as its shader reads it.
+struct Layer {
+    var frame, crop, color: SIMD4<Float>
+    var clip: SIMD4<Int32>
+    var alpha, opaque: Float
+    var picture: Int32 // below zero for a color
+
+    init(_ wire: AetherLayer, picture: Int32) {
+        frame = SIMD4(wire.frame.0, wire.frame.1, wire.frame.2, wire.frame.3)
+        crop = SIMD4(Float(wire.crop.0), Float(wire.crop.1), Float(wire.crop.2), Float(wire.crop.3))
+        color = SIMD4(Float(wire.color & 255), Float(wire.color >> 8 & 255), Float(wire.color >> 16 & 255),
+                      Float(wire.color >> 24)) / 255
+        clip = SIMD4(wire.clip.0, wire.clip.1, wire.clip.2, wire.clip.3)
+        alpha = wire.alpha
+        opaque = wire.flags & AETHER_LAYER_OPAQUE != 0 ? 1 : 0
+        self.picture = picture
+    }
+}
+
 #if !AETHER_WINDOW_CHECKS
 @main
 #endif
@@ -513,17 +532,27 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
     }
     private var renderer: MTLComputePipelineState?
     private var iosRenderer: MTLComputePipelineState?
+    /// For frames of several layers. Most windows never get one.
+    private var layerRenderer: MTLComputePipelineState?
+    private var library: MTLLibrary?
+    private var preparingLayers = false
     private var queue: MTLCommandQueue?
     private var source: DispatchSourceRead?
     private var iosRecv: mach_port_t = mach_port_t(MACH_PORT_NULL)
     private var iosTextures: [IosKey: MTLTexture] = [:]
     private var iosSource: DispatchSourceMachReceive?
-    private var iosFrames = 0, iosImported = 0, iosEvicted = 0, iosRefused = 0, memoryFrames = 0
+    private var iosFrames = 0, iosImported = 0, iosEvicted = 0, iosRefused = 0, memoryFrames = 0, mixedFrames = 0
     private var last: Int64 = 0
     private var pending: Int64?
     private var retained: MTLBuffer?
-    private var retainedIos: (MTLTexture, Bool)?
-    private var iosFrame: (IOSurfaceRef, CFTypeRef)? // which frame of its slot the pending one is
+    /// What a frame in GPU memory shows: one picture as it is, or layers.
+    fileprivate struct Picture {
+        var textures: [MTLTexture]
+        var opaque = false
+        var layers: [Layer] = []
+    }
+    private var retainedIos: Picture?
+    private var iosFrame: [(IOSurfaceRef, CFTypeRef)] = [] // which frame of their slots the pending one is
 
     /// A frame after the pending one, which still waits for the screen. That
     /// takes the window server two or three refreshes. Two frames are drawn at
@@ -531,8 +560,8 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
     /// more waits here, to be drawn the moment there is room.
     private struct Next {
         let number: Int64
-        let picture: (MTLTexture, Bool)
-        let mark: (IOSurfaceRef, CFTypeRef)?
+        let picture: Picture
+        let mark: [(IOSurfaceRef, CFTypeRef)]
         let receivedAt: Double
         var drawn = false
         var receipt = DisplayReceipt()
@@ -630,7 +659,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         // The link was held for that long because nothing was being shown.
         if now - deferredAt > 1 { wakingUntil = now + 2 }
         guard let number = pending, !ending else { return }
-        if let ios = retainedIos { drawIos(ios.0, opaque: ios.1, number, attempts: remaining) }
+        if let ios = retainedIos { drawIos(ios, number, attempts: remaining) }
         else if let frame = retained { draw(frame, number, attempts: remaining) }
     }
 
@@ -1370,6 +1399,73 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
             }
             target.write(float4(rgb, 1.0f), index);
         }
+
+        // One layer of a frame that Core did not mix, as frame_reader.h has it.
+        struct Layer {
+            float4 frame, crop, color;
+            int4 clip;
+            float alpha, opaque;
+            int picture; // below zero for a color
+        };
+
+        kernel void present_layers(array<texture2d<float>, 8> pictures [[texture(1)]],
+                                   constant Layer *layers [[buffer(0)]],
+                                   device const uchar4 *panel [[buffer(1)]],
+                                   constant float4 &pose [[buffer(2)]],
+                                   constant int2 &size [[buffer(3)]],
+                                   constant float &dim [[buffer(4)]],
+                                   device const uchar4 *over0 [[buffer(5)]],
+                                   device const uchar4 *over1 [[buffer(6)]],
+                                   device const uchar4 *over2 [[buffer(7)]],
+                                   device const uchar4 *over3 [[buffer(8)]],
+                                   device const uchar4 *over4 [[buffer(9)]],
+                                   device const uchar4 *over5 [[buffer(10)]],
+                                   constant float4 *poses [[buffer(11)]],
+                                   constant int2 *sizes [[buffer(12)]],
+                                   constant int &count [[buffer(13)]],
+                                   texture2d<float, access::write> target [[texture(0)]],
+                                   uint2 index [[thread_position_in_grid]]) {
+            constexpr sampler smooth(coord::pixel, filter::linear, address::clamp_to_edge);
+            if (index.x >= target.get_width() || index.y >= target.get_height()) return;
+            float2 at = float2(index) + 0.5f;
+            float3 rgb = 0;
+            for (int i = 0; i < count; i++) {
+                constant Layer &l = layers[i];
+                if (any(int2(index) < l.clip.xy) || any(int2(index) >= l.clip.zw)) continue;
+                float4 texel = l.color;
+                if (l.picture >= 0) {
+                    float2 extent = l.crop.zw - l.crop.xy, edge = min(0.5f, extent / 2);
+                    float2 p = l.crop.xy + (at - l.frame.xy) * extent / (l.frame.zw - l.frame.xy);
+                    p = clamp(p, l.crop.xy + edge, l.crop.zw - edge);
+                    // The rows of a picture start at the bottom.
+                    p.y = float(pictures[l.picture].get_height()) - p.y;
+                    texel = pictures[l.picture].sample(smooth, p, level(0));
+                    texel.a = max(texel.a, l.opaque);
+                }
+                rgb = texel.rgb * l.alpha + rgb * (1.0f - texel.a * l.alpha);
+            }
+            if (pose.w > 0) {
+                rgb *= 1.0f - dim;
+                float2 canvas = float2(index) + 0.5f;
+                int2 p = int2(floor((canvas - pose.xy) / pose.z));
+                if (all(p >= int2(0)) && all(p < size)) {
+                    float4 rgba = float4(panel[p.y * ((size.x+3)&~3) + p.x]) / 255.0f;
+                    rgb = rgba.rgb * pose.w + rgb * (1.0f - rgba.a * pose.w);
+                }
+            }
+            device const uchar4 *over[6] = {over0, over1, over2, over3, over4, over5};
+            for (int i = 0; i < 6; i++) {
+                if (poses[i].w <= 0) continue;
+                rgb *= 2.0f - poses[i].z;
+                float2 canvas = float2(index) + 0.5f;
+                int2 p = int2(floor(canvas - poses[i].xy));
+                if (all(p >= int2(0)) && all(p < sizes[i])) {
+                    float4 rgba = float4(over[i][p.y * ((sizes[i].x+3)&~3) + p.x]) / 255.0f;
+                    rgb = rgba.rgb * poses[i].w + rgb * (1.0f - rgba.a * poses[i].w);
+                }
+            }
+            target.write(float4(rgb, 1.0f), index);
+        }
         """
 
     private func prepareRenderer() -> Bool {
@@ -1381,6 +1477,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
                   let iosKernel = library.makeFunction(name: "present_iosurface") else { return false }
             renderer = try gpu.makeComputePipelineState(function: kernel)
             iosRenderer = try gpu.makeComputePipelineState(function: iosKernel)
+            self.library = library
             dummyBuffer = gpu.makeBuffer(length: 16, options: .storageModeShared)
         } catch { print(error); return false }
         if ProcessInfo.processInfo.environment["AETHER_IOSURFACE"] == "1" {
@@ -1452,6 +1549,8 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         window = w
         layer = output
         w.center()
+        // Out of the way of the person who works on this Mac.
+        if aside, let room = (w.screen ?? NSScreen.main)?.visibleFrame { w.setFrameOrigin(room.origin) }
         #if AETHER_PAIR
         let other = CommandLine.arguments[5] == "B"
         w.title = "AUTOMÁTICO · NÃO CLICAR · " + (other ? "B" : "A")
@@ -1634,9 +1733,11 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         var number: Int64 = 0
         var meta = AetherPanel()
         var iosMeta = AetherIosurface()
-        let fd = aether_packet_ios(channel, producer, &number, &meta, &iosMeta)
+        var scene = AetherLayers()
+        let fd = aether_packet_layers(channel, producer, &number, &meta, &iosMeta, &scene)
         if fd == -4 { reshape(Int(number >> 16), Int(number & 65535)); return }
-        if fd == -5 {
+        if fd == -7 { prepareLayers(); return }
+        if fd == -5 || fd == -6 {
             let received = CACurrentMediaTime()
             let size = SIMD2(Int(meta.width), Int(meta.height))
             let follows = pending != nil
@@ -1658,26 +1759,25 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
                 }
                 layer?.drawableSize = CGSize(width: width, height: height)
             }
-            let key = IosKey(token: iosMeta.token, slot: iosMeta.slot, gen: iosMeta.gen)
-            let tex = iosTextures[key] ?? drainIosSlots(waitFor: key)
-            guard number > next.last?.number ?? pending ?? last, !follows || takesNext, let tex,
-                  tex.width == width, tex.height == height else {
-                print("iosurface: frame=\(number) without its surface known=\(tex != nil)")
+            let picture = fd == -6 ? mixed(scene) : whole(iosMeta)
+            guard number > next.last?.number ?? pending ?? last, !follows || takesNext, let picture else {
+                print("iosurface: frame=\(number) without its surface known=\(picture != nil)")
                 finish(false)
                 return
             }
             iosFrames += 1
+            if fd == -6 { mixedFrames += 1 }
             if last == 0 {
                 let start = CACurrentMediaTime()
                 guard window != nil || prepareWindow(), let window else { finish(false); return }
                 showWindow(window)
                 print("window_prepare_ms=\((CACurrentMediaTime() - start) * 1000)")
             }
-            let mark = tex.iosurface.flatMap { surface in
+            let mark = picture.textures.compactMap { $0.iosurface }.compactMap { surface in
                 IOSurfaceCopyValue(surface, "aether.frame" as CFString).map { (surface, $0) }
             }
             if follows {
-                next.append(Next(number: number, picture: (tex, iosMeta.opaque != 0), mark: mark, receivedAt: received))
+                next.append(Next(number: number, picture: picture, mark: mark, receivedAt: received))
                 if retryLink != nil || awaitingVisible {
                     // The first one found no screen. Nobody misses it now.
                     retryLink?.invalidate()
@@ -1690,10 +1790,10 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
             }
             pending = number
             retained = nil
-            retainedIos = (tex, iosMeta.opaque != 0)
+            retainedIos = picture
             iosFrame = mark
             receivedAt = received
-            drawIos(tex, opaque: iosMeta.opaque != 0, number, attempts: 8)
+            drawIos(picture, number, attempts: 8)
             return
         }
         guard fd >= 0 || fd == -3 else {
@@ -1734,7 +1834,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
                 }
                 panelSequence = serial
                 pending = number
-                if let ios = retainedIos { drawIos(ios.0, opaque: ios.1, number, attempts: 8) }
+                if let ios = retainedIos { drawIos(ios, number, attempts: 8) }
                 else if let base = retained { draw(base, number, attempts: 8) }
                 return
             }
@@ -1770,7 +1870,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
             }
             panelSequence = serial
             pending = number
-            if let ios = retainedIos { drawIos(ios.0, opaque: ios.1, number, attempts: 8) }
+            if let ios = retainedIos { drawIos(ios, number, attempts: 8) }
             else if let base = retained { draw(base, number, attempts: 8) }
             return
         }
@@ -1867,17 +1967,78 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
     }
 
     private func encodeActiveBase(_ command: MTLCommandBuffer, _ drawable: CAMetalDrawable) -> Bool {
-        if let ios = retainedIos { return encodeIos(ios.0, opaque: ios.1, command, drawable) }
+        if let ios = retainedIos { return encodeIos(ios, command, drawable) }
         if let frame = retained { return encode(frame, command, drawable) }
         return false
     }
 
-    private func encodeIos(_ baseTex: MTLTexture, opaque: Bool, _ command: MTLCommandBuffer, _ drawable: CAMetalDrawable) -> Bool {
-        guard let iosRenderer, let dummy = dummyBuffer, let encoder = command.makeComputeCommandEncoder(),
+    private func texture(_ token: UInt64, _ slot: UInt32, _ gen: UInt32) -> MTLTexture? {
+        let key = IosKey(token: token, slot: slot, gen: gen)
+        return iosTextures[key] ?? drainIosSlots(waitFor: key)
+    }
+
+    /// The one picture of a frame, of its very size.
+    private func whole(_ meta: AetherIosurface) -> Picture? {
+        guard let texture = texture(meta.token, meta.slot, meta.gen),
+              texture.width == width, texture.height == height else { return nil }
+        return Picture(textures: [texture], opaque: meta.opaque != 0)
+    }
+
+    /// Core mixes until this window can. The first time on a Mac this takes
+    /// hundreds of milliseconds, so the main thread goes on without it.
+    private func prepareLayers() {
+        if layerRenderer != nil { mixes(); return }
+        guard !preparingLayers, let library, let gpu = queue?.device else { return }
+        preparingLayers = true
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let start = CACurrentMediaTime()
+            let made = library.makeFunction(name: "present_layers").flatMap { try? gpu.makeComputePipelineState(function: $0) }
+            let took = (CACurrentMediaTime() - start) * 1000
+            RunLoop.main.perform(inModes: [.common]) {
+                MainActor.assumeIsolated {
+                    guard let self, !self.ending else { return }
+                    print("layers: ready=\(made != nil) pipeline_ms=\(took)")
+                    self.layerRenderer = made
+                    if made != nil { self.mixes() }
+                }
+            }
+        }
+    }
+
+    private func mixes() {
+        guard !ending, !revoked else { return }
+        var packet = (Int64.min | (11 << 32)).littleEndian
+        if write(channel, &packet, 8) != 8 { finish(false) }
+    }
+
+    /// The layers of a frame that this window mixes. All of them are here, and
+    /// no crop leaves its picture, or there is no frame.
+    private func mixed(_ scene: AetherLayers) -> Picture? {
+        guard layerRenderer != nil else { return nil }
+        var picture = Picture(textures: [])
+        let wire = withUnsafeBytes(of: scene.layer) { Array($0.bindMemory(to: AetherLayer.self).prefix(Int(scene.count))) }
+        for one in wire {
+            var at: Int32 = -1
+            if one.flags & AETHER_LAYER_COLOR == 0 {
+                guard let texture = texture(one.token, one.slot, one.gen),
+                      one.crop.2 <= texture.width, one.crop.3 <= texture.height else { return nil }
+                at = Int32(picture.textures.firstIndex { $0 === texture } ?? picture.textures.count)
+                if Int(at) == picture.textures.count { picture.textures.append(texture) }
+            }
+            picture.layers.append(Layer(one, picture: at))
+        }
+        return picture
+    }
+
+    private func encodeIos(_ picture: Picture, _ command: MTLCommandBuffer, _ drawable: CAMetalDrawable) -> Bool {
+        let layers = picture.layers
+        guard let iosRenderer = layers.isEmpty ? iosRenderer : layerRenderer, let dummy = dummyBuffer,
+              let encoder = command.makeComputeCommandEncoder(),
               drawable.texture.width == width, drawable.texture.height == height else { return false }
-        var opaqueFlag: UInt32 = opaque ? 1 : 0
         encoder.setComputePipelineState(iosRenderer)
-        encoder.setTexture(baseTex, index: 1)
+        var last = Int32(layers.isEmpty ? (picture.opaque ? 1 : 0) : layers.count)
+        if !layers.isEmpty { encoder.setBytes(layers, length: MemoryLayout<Layer>.stride * layers.count, index: 0) }
+        for (at, texture) in picture.textures.enumerated() { encoder.setTexture(texture, index: 1 + at) }
         encoder.setBuffer(panel ?? dummy, offset: 0, index: 1)
         encoder.setBytes(&geometry, length: 16, index: 2)
         encoder.setBytes(&dimensions, length: 8, index: 3)
@@ -1887,7 +2048,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         }
         encoder.setBytes(overlayPoses, length: 16 * overlays.count, index: 5 + overlays.count)
         encoder.setBytes(overlaySizes, length: 8 * overlays.count, index: 6 + overlays.count)
-        encoder.setBytes(&opaqueFlag, length: 4, index: 13)
+        encoder.setBytes(&last, length: 4, index: 13)
         encoder.setTexture(drawable.texture, index: 0)
         encoder.dispatchThreads(MTLSize(width: width, height: height, depth: 1),
                                 threadsPerThreadgroup: MTLSize(width: iosRenderer.threadExecutionWidth, height: 4, depth: 1))
@@ -1895,11 +2056,11 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         return true
     }
 
-    private func drawIos(_ baseTex: MTLTexture, opaque: Bool, _ current: Int64, attempts: Int) {
+    private func drawIos(_ picture: Picture, _ current: Int64, attempts: Int) {
         guard !ending, pending == current || next.first?.number == current, let layer,
               let command = queue?.makeCommandBuffer(),
               let drawable = layer.nextDrawable() else { finish(false); return }
-        guard encodeIos(baseTex, opaque: opaque, command, drawable) else { finish(false); return }
+        guard encodeIos(picture, command, drawable) else { finish(false); return }
         #if AETHER_DRAWABLE_EVIDENCE
         guard evidence.encode(command, drawable.texture) else { finish(false); return }
         #endif
@@ -1982,7 +2143,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
     private func draw(_ frame: Next) {
         retained = nil
         retainedIos = frame.picture
-        drawIos(frame.picture.0, opaque: frame.picture.1, frame.number, attempts: 8)
+        drawIos(frame.picture, frame.number, attempts: 8)
     }
 
     /// The frame after the pending one takes its place, and the one after
@@ -2132,10 +2293,10 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         }
         // Every command with an earlier picture ran before this one, so the
         // producer can draw on those again.
-        if let (surface, frame) = iosFrame {
+        for (surface, frame) in iosFrame {
             IOSurfaceSetValue(surface, "aether.shown" as CFString, frame)
         }
-        iosFrame = nil
+        iosFrame = []
         shownAt = when
         #if AETHER_COUNTER_CLICKS
         let acknowledged = CACurrentMediaTime()
@@ -2372,7 +2533,9 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         iosTextures.removeAll()
         dummyBuffer = nil
         iosRenderer = nil
-        print("frames shared=\(iosFrames) memory=\(memoryFrames) imported=\(iosImported) evicted=\(iosEvicted) refused=\(iosRefused)")
+        layerRenderer = nil
+        library = nil
+        print("frames shared=\(iosFrames) mixed=\(mixedFrames) memory=\(memoryFrames) imported=\(iosImported) evicted=\(iosEvicted) refused=\(iosRefused)")
         if let source = iosSource {
             // Dispatch still watches the port until the handler runs.
             let port = iosRecv

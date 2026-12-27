@@ -2,7 +2,7 @@
 //! here: the producer has already completed CPU writes. The Metal endpoint
 //! reports the frame number only after the drawable is actually presented.
 use super::super::vsync::Refresh;
-use super::app_layers::Image;
+use super::app_layers::{Image, Whole};
 use super::*;
 mod input;
 mod panel;
@@ -49,6 +49,9 @@ const CLOSE: i64 = i64::MIN | (9 << 32);
 fn covered(message: i64) -> Option<u32> {
     (message as u64 >> 32 == 0x8000_000a).then_some(message as u32)
 }
+
+/// The window can mix layers now, as it was asked to prepare for.
+const MIXES: i64 = i64::MIN | (11 << 32);
 
 const FLAG_NOT_TOUCHABLE: i32 = 0x10;
 pub(super) type Credit = Option<Arc<File>>;
@@ -218,6 +221,9 @@ pub(super) struct Queue {
     released_closing: Option<i64>,
     receipt: [u8; 8],
     filled: usize,
+    /// Whether the window was asked to prepare for layers, and if it is ready.
+    asked: bool,
+    mixes: bool,
     gesture: Option<i64>,
     /// The window without focus that owns the current gesture.
     captured: Option<scene::LayerId>,
@@ -519,6 +525,8 @@ impl Queue {
             released_closing: None,
             receipt: [0; 8],
             filled: 0,
+            asked: false,
+            mixes: false,
             gesture: None,
             captured: None,
             keys: if local {
@@ -924,6 +932,17 @@ impl Queue {
     }
 
     fn receipt(&mut self, socket: &mut UnixStream) -> io::Result<Option<i64>> {
+        loop {
+            let message = self.message(socket)?;
+            if message != Some(MIXES) {
+                return Ok(message);
+            }
+            // Also if the base that asked for it is gone.
+            self.mixes = true;
+        }
+    }
+
+    fn message(&mut self, socket: &mut UnixStream) -> io::Result<Option<i64>> {
         while self.filled < 8 {
             match socket.read(&mut self.receipt[self.filled..]) {
                 Ok(0) => return Err(io::ErrorKind::UnexpectedEof.into()),
@@ -1154,7 +1173,6 @@ pub(super) fn readable(frame: &Frame, file: &Arc<File>) -> io::Result<Arc<File>>
     }
 }
 
-/// Offers a base image from where it is.
 /// Tells the producers of app layers. One that is gone keeps nobody else from
 /// going on.
 fn answer(
@@ -1168,6 +1186,40 @@ fn answer(
     }
 }
 
+fn show_whole(
+    endpoint: &mut UnixStream,
+    whole: &Whole,
+    producer: u32,
+    serial: u32,
+    asked: &mut bool,
+) -> io::Result<()> {
+    #[cfg(all(target_os = "macos", feature = "zephyr-core"))]
+    let send = |endpoint: &mut UnixStream, [w, h]: [i32; 2], scene: &[u8]| {
+        let wire = (1i64 << 61) | (i64::from(w) << 48) | (i64::from(h) << 32) | i64::from(serial);
+        let mut packet = vec![6];
+        packet.extend(producer.to_le_bytes());
+        packet.extend(wire.to_le_bytes());
+        packet.extend(scene);
+        endpoint.write_all(&packet)
+    };
+    match whole {
+        Whole::Image(image) => show(endpoint, image, producer, serial),
+        // The window prepares while this process mixes, so no frame waits for
+        // it. One that cannot never answers, and nothing changes.
+        #[cfg(all(target_os = "macos", feature = "zephyr-core"))]
+        Whole::Mixed(image) => {
+            if !*asked {
+                send(endpoint, image.size, &[0; 4])?;
+                *asked = true;
+            }
+            show(endpoint, image, producer, serial)
+        }
+        #[cfg(all(target_os = "macos", feature = "zephyr-core"))]
+        Whole::Scene(size, scene) => send(endpoint, *size, scene),
+    }
+}
+
+/// Offers a base image from where it is.
 fn show(endpoint: &mut UnixStream, image: &Image, producer: u32, serial: u32) -> io::Result<()> {
     #[cfg(all(target_os = "macos", feature = "keystore"))]
     if let Some(slot) = &image.slot {
@@ -1821,9 +1873,9 @@ impl SurfaceFlinger<'_> {
                 let tree = scene.app_tree(id);
                 let ids: Vec<_> = tree.iter().map(|drawn| drawn.id).collect();
                 let messages = self.app_layers.latch(&ids, latch);
-                let whole = self.app_layers.compose(id, &tree, &image)?;
+                let whole = self.app_layers.whole(id, &tree, &image, queue.mixes)?;
                 let serial = next_serial(self.last_serial, 1)?;
-                show(endpoint, &whole, producer, serial)?;
+                show_whole(endpoint, &whole, producer, serial, &mut queue.asked)?;
                 self.app_layers.offer(serial);
                 if immersive
                     && queue.requested.is_none()
@@ -1880,8 +1932,8 @@ impl SurfaceFlinger<'_> {
                 let tree = scene.app_tree(id);
                 let ids: Vec<_> = tree.iter().map(|drawn| drawn.id).collect();
                 messages = self.app_layers.latch(&ids, now()?);
-                let whole = self.app_layers.compose(id, &tree, &image)?;
-                show(endpoint, &whole, producer, serial)?;
+                let whole = self.app_layers.whole(id, &tree, &image, queue.mixes)?;
+                show_whole(endpoint, &whole, producer, serial, &mut queue.asked)?;
                 self.app_layers.offer(serial);
             } else {
                 show(endpoint, &image, producer, serial)?;
@@ -2880,8 +2932,25 @@ mod tests {
         assert!(!q.can_switch());
     }
 
+    #[test]
+    fn the_window_says_when_it_can_mix_and_that_is_no_receipt() {
+        let mut q = animated();
+        let before = (q.in_flight, q.serial);
+        assert!(!q.mixes);
+        assert_eq!(message(&mut q, MIXES).unwrap(), None);
+        assert!(q.mixes && before == (q.in_flight, q.serial));
+        // A receipt behind it is not lost.
+        let (mut sender, mut socket) = UnixStream::pair().unwrap();
+        for value in [MIXES, READ] {
+            sender.write_all(&value.to_le_bytes()).unwrap();
+        }
+        assert!(q.receipt(&mut socket).is_err(), "it names no frame");
+        assert_eq!(message(&mut q, CLOSE).unwrap(), Some(CLOSE));
+    }
+
     fn message(q: &mut Queue, value: i64) -> io::Result<Option<i64>> {
         let (mut sender, mut socket) = UnixStream::pair().unwrap();
+        socket.set_nonblocking(true).unwrap();
         sender.write_all(&value.to_le_bytes()).unwrap();
         q.receipt(&mut socket)
     }
