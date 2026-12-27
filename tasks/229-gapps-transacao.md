@@ -1,6 +1,6 @@
 # AET-229 — GApps: instalar, atualizar e reverter em grupo
 
-**Marco:** M07.5 · **Estado:** Planejada, aguarda o [ADR 115](../docs/decisions/decisoes.md#adr-115--importação-de-distribuições-gapps) · **Depende de:** AET-074, AET-227
+**Marco:** M07.5 · **Estado:** Planejada · **Depende de:** AET-074, AET-227
 
 **Objetivo.** O usuário escolhe os componentes. A seleção, com suas dependências, entra inteira ou não entra.
 

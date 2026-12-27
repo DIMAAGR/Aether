@@ -1,6 +1,6 @@
 # AET-227 — GApps: ler e inventariar distribuições
 
-**Marco:** M07.5 · **Estado:** Planejada, aguarda o [ADR 115](../docs/decisions/decisoes.md#adr-115--importação-de-distribuições-gapps) · **Depende de:** AET-073, AET-187
+**Marco:** M07.5 · **Estado:** Planejada · **Depende de:** AET-073, AET-187
 
 **Objetivo.** Reconhecer o Open GApps e mostrar tudo o que há nele, sem instalar.
 

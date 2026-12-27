@@ -35,6 +35,7 @@ pub(crate) mod runtime;
 pub(crate) mod session_control;
 pub(crate) mod session_meeting;
 pub(crate) mod signals;
+pub mod stages;
 pub(crate) mod table_query;
 pub(crate) mod thread_pointer;
 pub(crate) mod thread_policy;

@@ -754,6 +754,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         providers
             .early
             .retain(|(_, _, session, _)| *session != handle);
+        self.forget_waiting(handle, None);
         self.drop_links(handle, true);
     }
 
@@ -802,6 +803,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         }
         if self.services.in_use()
             || !self.neighbors.providers.leases.is_empty()
+            || self.others_wait()
             || !self.neighbors.screens.is_empty()
         {
             self.neighbors.unused = None;

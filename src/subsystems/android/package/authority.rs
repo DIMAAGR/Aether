@@ -257,6 +257,21 @@ pub(crate) struct PackageAuthority {
     pub(crate) save_components: SaveComponents,
 }
 
+/// `ComputerEngine.updateFlagsForPackage`: only a privileged app may ask about
+/// every user, even when there is no other one.
+fn own_user_only(uid: u32, user: i32, flags: i64) -> Result<(), Refusal> {
+    const MATCH_ANY_USER: i64 = 0x40_0000;
+    if flags & MATCH_ANY_USER == 0 {
+        return Ok(());
+    }
+    const ACROSS: &str = "android.permission.INTERACT_ACROSS_USERS";
+    let reason = format!(
+        "MATCH_ANY_USER flag requires INTERACT_ACROSS_USERS permission: \
+         UID {uid} requires {ACROSS}_FULL or {ACROSS} to access user {user}."
+    );
+    Err(Refusal::Exception(EX_SECURITY, reason))
+}
+
 enum Refusal {
     /// An exception reply, with the reason logged.
     Exception(i32, String),
@@ -381,21 +396,21 @@ impl PackageAuthority {
         Ok(None)
     }
 
-    /// Resolve only within the caller's admitted package, including private providers.
-    pub(crate) fn own_provider_process(
+    /// The provider of an authority in the caller's own package, whatever
+    /// process declares it.
+    pub(crate) fn declared_provider(
         &self,
         app: &parcel_info::ApplicationInfo,
         authority: &str,
-    ) -> io::Result<Option<String>> {
+    ) -> io::Result<Option<parcel_info::ProviderInfo>> {
         let denied = || io::Error::from(io::ErrorKind::PermissionDenied);
         let uid = u32::try_from(app.uid).map_err(|_| denied())?;
         let name = app.item.package_name.as_deref().ok_or_else(denied)?;
         let manifest = &self.own(uid, name).map_err(|_| denied())?.manifest;
-        let Some(class) = app_info::provider_class(manifest, authority)? else {
-            return Ok(None);
-        };
-        Ok(app_info::provider_info(manifest, app.clone(), &class, 0)?
-            .and_then(|info| info.component.process_name))
+        match app_info::provider_class(manifest, authority)? {
+            Some(class) => app_info::provider_info(manifest, app.clone(), &class, 0),
+            None => Ok(None),
+        }
     }
 
     /// The providers one process of the caller's own package publishes.
@@ -722,6 +737,9 @@ impl PackageAuthority {
             return Err(unanswered(format!("user {user}")));
         }
         let name = name.ok_or_else(|| unanswered("a null package name"))?;
+        if !component {
+            own_user_only(call.uid, user, flags)?;
+        }
         // ComputerEngine returns null for an absent ordinary APK and for its
         // components, whatever the flags ask of it. No app is kept
         // half uninstalled here, so MATCH_UNINSTALLED_PACKAGES finds none.
@@ -730,6 +748,14 @@ impl PackageAuthority {
             return Ok(parcel_info::package_reply(None));
         }
         let package = self.seen(call.uid, &name)?;
+        // `getPackageInfoInternalBody`: the first asks for APEX packages too,
+        // which no app here is, and the second for what the image brought.
+        let factory = flags & others::MATCH_FACTORY_ONLY != 0;
+        let flags = if call.code == GET_PACKAGE_INFO {
+            flags & !(others::MATCH_APEX | others::MATCH_FACTORY_ONLY)
+        } else {
+            flags
+        };
         if call.code == GET_SERVICE_INFO {
             let name = class
                 .as_deref()
@@ -768,6 +794,12 @@ impl PackageAuthority {
                     signing,
                 )
             });
+            if factory
+                && (info.application_info.as_ref())
+                    .is_none_or(|app| app.flags & app_info::FLAG_SYSTEM == 0)
+            {
+                return Ok(parcel_info::package_reply(None));
+            }
             app_info::complete(
                 &mut info,
                 &package.manifest,
@@ -1748,9 +1780,12 @@ mod tests {
         refused(query(&mut service, UID + 1, absent, 0, 0));
         refused(query(&mut service, UID, absent, 0, 1));
         // GoogleApiAvailability asks for signatures of uninstalled packages.
-        for flags in [0x2000, 0x2040, -1] {
+        for flags in [0x2000, 0x2040, !0x40_0000] {
             assert_eq!(query(&mut service, UID, absent, flags, 0).bytes, [0; 8]);
         }
+        // r1 checks who may ask about every user before it looks for the app.
+        let any_user = query(&mut service, UID, absent, 0x40_0000, 0);
+        assert_eq!(exception(&any_user.bytes), EX_SECURITY);
         refused(query(&mut service, UID, "dev..test", 0, 0));
         for name in SYSTEM_PACKAGE_NAMES {
             refused(query(&mut service, UID, name, 0, 0));

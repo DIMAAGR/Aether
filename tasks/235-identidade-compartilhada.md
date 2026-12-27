@@ -8,6 +8,16 @@
 
 **Hoje.** `catalog.rs` recusa `sharedUserId` e `install_profile` recusa linhagem. `signers_compatible` aceita na atualização um certificado antigo sem conferir `INSTALLED_DATA`.
 
+**Alvo real, MindTheGapps para Android 15.** Três componentes conferidos no laboratório em 27/12/2026. Os três só têm assinatura v3.
+
+| Pacote | Versão | minSdk | `sharedUserId` | Certificados na linhagem |
+| --- | --- | ---: | --- | ---: |
+| `com.google.android.gms` | 24.28.35 (242835044) | 35 | `com.google.uid.shared` | 3 |
+| `com.google.android.gsf` | 15 (35) | não anotado | `com.google.uid.shared` | 2 |
+| `com.android.vending` | 41.9.17-31 (84191730) | 31 | nenhum | 2 |
+
+O certificado atual do Play Services (`5f239127…`) não é o do Services Framework (`7ce83c1b…`), e os dois pedem o mesmo grupo. A entrada no grupo depende então da linhagem. O certificado mais antigo do Play Services não tem a capacidade de UID compartilhado. O Services Framework declara `hasCode` por recurso, que a leitura do manifesto precisa resolver.
+
 ## Trabalho
 
 - Ler as capacidades de cada certificado da linhagem.

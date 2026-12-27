@@ -3,6 +3,8 @@ use super::{
     ApkError, DexFile, ErrorKind, Inventory, LIBRARY_ALIGNMENT, MAX_APK_SIZE, MAX_ENTRY_SIZE,
     MAX_MANIFEST_SIZE, MAX_TOTAL_EXTRACTED, NativeLibrary, dex, manifest,
 };
+#[cfg(feature = "keystore")]
+use super::Outline;
 use crate::shared::algorithms::digest::sha256_hex;
 use crate::shared::codecs::zip::{Entry, Method, ZipArchive};
 use crate::subsystems::execution::elf::CodeRange;
@@ -292,25 +294,48 @@ pub(super) fn manifest_xml(bytes: &[u8]) -> Result<std::borrow::Cow<'_, [u8]>, A
     budget.read(&archive, entry, MAX_MANIFEST_SIZE)
 }
 
+/// The manifest, with the component references that the table resolves.
+fn whole_manifest(archive: &ZipArchive<'_>, budget: &mut Budget) -> Result<super::Manifest, ApkError> {
+    let entry = archive
+        .find(MANIFEST)
+        .ok_or_else(|| ApkError::new(ErrorKind::Manifest, "AndroidManifest.xml ausente"))?;
+    let bytes = budget.read(archive, entry, MAX_MANIFEST_SIZE)?;
+    let mut manifest =
+        manifest::parse(&bytes).map_err(|e| ApkError::new(ErrorKind::Manifest, e))?;
+    if manifest.declared.has_component_references()
+        && let Some(entry) = archive.find("resources.arsc")
+    {
+        let table = budget.read(archive, entry, MAX_ENTRY_SIZE)?;
+        manifest.declared.resolve_components(&table);
+    }
+    Ok(manifest)
+}
+
 /// Extrai apenas o `AndroidManifest.xml` (e `resources.arsc` quando houver
 /// referências de componentes) de um APK já lido em memória.
 #[cfg(all(test, feature = "keystore"))]
 pub(crate) fn manifest_from_bytes(bytes: &[u8]) -> Result<super::Manifest, ApkError> {
+    whole_manifest(&ZipArchive::parse(bytes)?, &mut Budget(MAX_TOTAL_EXTRACTED))
+}
+
+/// What names an app, without reading its code. `digest` is the SHA-256 that
+/// the caller took from these same bytes. [`inspect`] also reads every DEX and
+/// library, which only an admission needs.
+#[cfg(feature = "keystore")]
+pub(crate) fn outline(bytes: &[u8], digest: &str) -> Result<Outline, ApkError> {
     let archive = ZipArchive::parse(bytes)?;
-    let mut budget = Budget(MAX_TOTAL_EXTRACTED);
-    let manifest_entry = archive
-        .find(MANIFEST)
-        .ok_or_else(|| ApkError::new(ErrorKind::Manifest, "AndroidManifest.xml ausente"))?;
-    let manifest_bytes = budget.read(&archive, manifest_entry, MAX_MANIFEST_SIZE)?;
-    let mut manifest =
-        manifest::parse(&manifest_bytes).map_err(|e| ApkError::new(ErrorKind::Manifest, e))?;
-    if manifest.declared.has_component_references()
-        && let Some(entry) = archive.find("resources.arsc")
-    {
-        let table = budget.read(&archive, entry, MAX_ENTRY_SIZE)?;
-        manifest.declared.resolve_components(&table);
-    }
-    Ok(manifest)
+    let manifest = whole_manifest(&archive, &mut Budget(MAX_TOTAL_EXTRACTED))?;
+    let mut abis: Vec<String> = (archive.entries().iter())
+        .filter_map(|entry| native_abi(&entry.name))
+        .map(str::to_owned)
+        .collect();
+    abis.sort_unstable();
+    abis.dedup();
+    Ok(Outline {
+        sha256: digest.to_owned(),
+        manifest,
+        abis,
+    })
 }
 
 /// Inventário estático dos bytes de um APK. Streams DEX and non-ARM64 native
@@ -352,19 +377,7 @@ fn inspect_internal(
     use sha2::{Digest, Sha256};
     let archive = ZipArchive::parse(bytes)?;
     let mut budget = Budget(MAX_TOTAL_EXTRACTED);
-
-    let manifest_entry = archive
-        .find(MANIFEST)
-        .ok_or_else(|| ApkError::new(ErrorKind::Manifest, "AndroidManifest.xml ausente"))?;
-    let manifest_bytes = budget.read(&archive, manifest_entry, MAX_MANIFEST_SIZE)?;
-    let mut manifest =
-        manifest::parse(&manifest_bytes).map_err(|e| ApkError::new(ErrorKind::Manifest, e))?;
-    if manifest.declared.has_component_references()
-        && let Some(entry) = archive.find("resources.arsc")
-    {
-        let table = budget.read(&archive, entry, MAX_ENTRY_SIZE)?;
-        manifest.declared.resolve_components(&table);
-    }
+    let manifest = whole_manifest(&archive, &mut budget)?;
 
     let mut dex = Vec::new();
     let mut native = Vec::new();

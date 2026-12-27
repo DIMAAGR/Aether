@@ -514,16 +514,18 @@ pub fn admit_package_code(
 ) -> std::io::Result<Vec<(Option<String>, String)>> {
     use crate::platforms::thread_pointer::{CodeImage, CodeSegment};
     use std::os::unix::fs::FileExt;
-    let mut bytes = vec![0; usize::try_from(apk.metadata()?.len()).map_err(std::io::Error::other)?];
-    apk.read_exact_at(&mut bytes, 0)?;
-    let images = crate::android::package::native_code_images(&bytes)
+    use crate::platforms::stages::timed_bytes;
+    let size = apk.metadata()?.len();
+    let mut bytes = vec![0; usize::try_from(size).map_err(std::io::Error::other)?];
+    timed_bytes("images.read", size, || apk.read_exact_at(&mut bytes, 0))?;
+    // The bytes parsed are the admitted package, not a later replacement.
+    if timed_bytes("images.hash", size, || crate::shared::algorithms::digest::sha256_hex(&bytes)) != digest {
+        return Err(std::io::ErrorKind::PermissionDenied.into());
+    }
+    let images = timed_bytes("images.inspect", size, || crate::android::package::native_code_images(&bytes))
         .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e.message))?;
     if images.is_empty() {
         return Ok(Vec::new());
-    }
-    // The bytes parsed are the admitted package, not a later replacement.
-    if crate::shared::algorithms::digest::sha256_hex(&bytes) != digest {
-        return Err(std::io::ErrorKind::PermissionDenied.into());
     }
     let admitted = images
         .iter()

@@ -46,5 +46,6 @@ pub mod execution {
         };
     }
 }
+pub use platforms::stages;
 pub use subsystems::execution::runner;
 pub use subsystems::linux;

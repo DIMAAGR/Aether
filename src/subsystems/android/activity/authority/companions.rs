@@ -33,9 +33,17 @@ struct Companion {
 }
 
 struct ProviderRequest {
-    thread: u32,
+    waiter: Waiter,
     authority: String,
     index: usize,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Waiter {
+    /// Another process of this app, by its `IApplicationThread`.
+    Thread(u32),
+    /// An app in another session, with the number of its request.
+    Session { session: u32, id: u32 },
 }
 
 // Sibling processes stay alive for the session. No external connection or
@@ -56,9 +64,28 @@ fn sibling_holder(
     w.i32(1).i32(0); // noReleaseNeeded, !mLocal
 }
 
-fn notify_waiting(app: &impl App, process: &mut Companion) {
+/// `ContentProviderRecord.canRunHere`: the caller makes its own instance, even
+/// before its process publishes any.
+fn local_holder(info: &ProviderInfo, w: &mut Writer) {
+    w.i32(1);
+    info.write_to(w);
+    w.null_binder();
+    w.null_binder();
+    w.i32(0).i32(1); // !noReleaseNeeded, mLocal
+}
+
+/// Answers with the requests of other apps, which the caller settles.
+fn notify_waiting(app: &impl App, process: &mut Companion) -> Vec<(u32, u32, Option<u32>)> {
+    let mut others = Vec::new();
     for waiter in process.waiting.drain(..) {
         let handle = process.handles.get(waiter.index).copied().flatten();
+        let thread = match waiter.waiter {
+            Waiter::Thread(thread) => thread,
+            Waiter::Session { session, id } => {
+                others.push((session, id, handle));
+                continue;
+            }
+        };
         let (mut w, mut objects) = (Writer::default(), Vec::new());
         w.interface(bind::DESCRIPTOR);
         sibling_holder(
@@ -71,13 +98,14 @@ fn notify_waiting(app: &impl App, process: &mut Companion) {
             .i32(0)
             .i32(handle.is_some().into());
         if let Err(error) = app.send(
-            waiter.thread,
+            thread,
             neighbors::providers::NOTIFY_PUBLISHED,
             Parcel::new(w.bytes, objects),
         ) {
             eprintln!("processes: provider notification failed: {error}");
         }
     }
+    others
 }
 
 #[derive(Default)]
@@ -190,18 +218,29 @@ impl<A: App> ActivityAuthority<'_, A> {
         let Some(packages) = self.start.packages.as_ref() else {
             return Ok(false);
         };
-        let Some(process) = packages
-            .own_provider_process(&self.start.bind.info, authority)
+        let Some(info) = packages
+            .declared_provider(&self.start.bind.info, authority)
             .map_err(unavailable)?
         else {
             return Ok(false);
         };
         let matches = |info: &ProviderInfo| neighbors::providers::names(info, authority);
+        let bound = if pid == self.start.pid {
+            Some(&self.start.bind)
+        } else {
+            self.companions.of(pid).map(|companion| &companion.bind)
+        };
+        // The process publishes the instance it makes now, so it has to be the
+        // one that its binding describes.
+        let own = bound.and_then(|bind| bind.providers.iter().find(|info| matches(info)));
+        if let Some(info) = own.or(info.multiprocess.then_some(&info)) {
+            local_holder(info, reply);
+            return Ok(true);
+        }
+        let Some(process) = info.component.process_name.clone() else {
+            return Ok(false);
+        };
         if self.is_main(&process) {
-            if pid == self.start.pid {
-                reply.i32(0);
-                return Ok(true);
-            }
             let Some((index, handle)) = self
                 .providers
                 .iter()
@@ -225,10 +264,6 @@ impl<A: App> ActivityAuthority<'_, A> {
             .iter_mut()
             .find(|p| p.bind.process_name == process)
             .ok_or_else(|| unavailable("missing provider process"))?;
-        if peer.pid == pid {
-            reply.i32(0);
-            return Ok(true);
-        }
         let index = peer
             .bind
             .providers
@@ -241,7 +276,7 @@ impl<A: App> ActivityAuthority<'_, A> {
                 return Err(unavailable("too many provider requests"));
             }
             peer.waiting.push(ProviderRequest {
-                thread,
+                waiter: Waiter::Thread(thread),
                 authority: authority.into(),
                 index,
             });
@@ -251,6 +286,65 @@ impl<A: App> ActivityAuthority<'_, A> {
         }
         sibling_holder(&peer.bind.providers[index], handle, reply, offsets);
         Ok(true)
+    }
+
+    /// A provider of this app for an app in another session, which was already
+    /// let in. The process that declares it starts when it does not run. `None`
+    /// says that the answer comes when that process publishes or ends.
+    pub(super) fn provider_for_other(
+        &mut self,
+        process: &str,
+        authority: &str,
+        session: u32,
+        id: u32,
+    ) -> Result<Option<u32>, Refusal> {
+        let matches = |info: &ProviderInfo| neighbors::providers::names(info, authority);
+        let absent = || unavailable("provider absent from process binding");
+        if self.is_main(process) {
+            let place = (self.start.bind.providers.iter()).position(matches);
+            let found = (self.providers.iter()).find(|(at, _)| Some(*at) == place);
+            return found.map(|(_, handle)| Some(*handle)).ok_or_else(absent);
+        }
+        self.ensure_process(process)?;
+        let peer = (self.companions.live.iter_mut())
+            .find(|peer| peer.bind.process_name == process)
+            .ok_or_else(|| unavailable("missing provider process"))?;
+        let index = (peer.bind.providers.iter()).position(matches).ok_or_else(absent)?;
+        if peer.published {
+            let handle = peer.handles.get(index).copied().flatten();
+            return handle.map(Some).ok_or_else(|| unavailable("the provider died"));
+        }
+        if peer.waiting.len() >= MAX_QUEUED {
+            return Err(unavailable("too many provider requests"));
+        }
+        peer.waiting.push(ProviderRequest {
+            waiter: Waiter::Session { session, id },
+            authority: authority.into(),
+            index,
+        });
+        Ok(None)
+    }
+
+    /// Another app no longer waits for one provider, or for any with `None`.
+    /// Answers how many it waited for.
+    pub(super) fn forget_waiting(&mut self, session: u32, id: Option<u32>) -> usize {
+        let mut gone = 0;
+        for peer in &mut self.companions.live {
+            peer.waiting.retain(|request| {
+                let same = matches!(request.waiter, Waiter::Session { session: its, id: one }
+                    if its == session && id.is_none_or(|id| id == one));
+                gone += usize::from(same);
+                !same
+            });
+        }
+        gone
+    }
+
+    /// Whether another app waits for a process that is still starting.
+    pub(super) fn others_wait(&self) -> bool {
+        (self.companions.live.iter())
+            .flat_map(|peer| &peer.waiting)
+            .any(|request| matches!(request.waiter, Waiter::Session { .. }))
     }
 
     /// Call the thread of a process, starting it when it does not run. What
@@ -329,7 +423,9 @@ impl<A: App> ActivityAuthority<'_, A> {
                 let peer = &mut self.companions.live[at];
                 peer.handles = handles.into_iter().map(Some).collect();
                 peer.published = true;
-                notify_waiting(self.app, peer);
+                for (session, id, handle) in notify_waiting(self.app, peer) {
+                    self.settle_provider(session, id, handle);
+                }
                 Ok(())
             }
             FINISH_ATTACH_APPLICATION => {
@@ -379,9 +475,11 @@ impl<A: App> ActivityAuthority<'_, A> {
         }
         if let Some(mut companion) = ended {
             for peer in &mut self.companions.live {
-                peer.waiting.retain(|w| w.thread != handle);
+                peer.waiting.retain(|w| w.waiter != Waiter::Thread(handle));
             }
-            notify_waiting(self.app, &mut companion);
+            for (session, id, handle) in notify_waiting(self.app, &mut companion) {
+                self.settle_provider(session, id, handle);
+            }
             eprintln!("processes: {} ended", companion.bind.process_name);
             self.process_ended(&companion.bind.process_name);
         }

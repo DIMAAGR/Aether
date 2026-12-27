@@ -1864,10 +1864,10 @@ O ajuste por proporção ampliava o conteúdo e o teto fixo de 800 pontos deixav
 
 ## ADR 115 — Importação de distribuições GApps
 
-- **Estado.** Proposta em 27/12/2026, revista no mesmo dia com os ajustes do mantenedor. O texto revisto aguarda a aprovação dele. Origem: [levantamento](../research/distribuicoes-gapps.md). Tarefas: AET-227 a AET-236.
+- **Estado.** Aprovada pelo mantenedor em 27/12/2026, com os ajustes dele já no texto. Origem: [levantamento](../research/distribuicoes-gapps.md). Tarefas: AET-227 a AET-236.
 - **Contexto.** O usuário precisa trazer os componentes do Google sem celular, ADB ou extração manual. O Open GApps remonta parte dos APKs e apaga a assinatura v2/v3. No Android isso passa porque a partição de sistema já é verificada. O Aether não tem essa partição.
 
-**Decisão proposta.**
+**Decisão.**
 
 1. O Aether importa o ZIP trazido pelo usuário, pela CLI e pelo Settings, sobre o mesmo Core. Não distribui, embute nem espelha componentes do Google.
 2. O ZIP é dado. Nenhum script ou binário dele é executado.
@@ -1885,7 +1885,7 @@ O ajuste por proporção ampliava o conteúdo e o teto fixo de 800 pontos deixav
 14. Componentes proprietários ficam fora do DMG, do GitHub e das releases, com verificação automática que reprova a publicação.
 15. O MindTheGapps para Android 15 é a primeira distribuição prática. O Open GApps fica como prova do caso de APK remontado.
 
-**Mudanças que a aprovação traria ao [ADR 104](#adr-104--provedor-dos-serviços-google).** Instalar componente do Google com rotação de assinatura válida, começando pelo laboratório. A Play Store original em build de usuário continua dependendo de aprovação separada, depois da prova.
+**Mudanças no [ADR 104](#adr-104--provedor-dos-serviços-google).** Instalar componente do Google com rotação de assinatura válida, começando pelo laboratório. A Play Store original em build de usuário continua dependendo de aprovação separada, depois da prova.
 
 | Alternativa | Motivo |
 | --- | --- |
@@ -1899,3 +1899,27 @@ O ajuste por proporção ampliava o conteúdo e o teto fixo de 800 pontos deixav
 **Consequências.** Parte de um ZIP remontado será excluída, com motivo por peça. O download de originais depende de um servidor de terceiros parado desde 2022. Os termos do Google continuam em aberto e pedem leitura jurídica antes de oferecer ao público.
 
 **Revisão.** Os três originais passaram na verificação em 27/12/2026. Rever se o Play Services não funcionar sem privilégio, se a memória inviabilizar ou se os termos impedirem o uso.
+
+## ADR 116 — Exame do conteúdo do APK uma vez por arquivo e por regra
+
+- **Estado.** Decidida em 27/12/2026, dentro do pedido do mantenedor de eliminar as reinspeções com artefatos imutáveis verificados. Complementa os ADRs [094](#adr-094--tentativa-de-abertura-por-identidade-da-sessão) e 111. Tarefa: [AET-234](../../tasks/234-provedor-sob-demanda.md).
+- **Contexto.** Abrir um app descompactava todos os DEX e bibliotecas do APK no núcleo, no `installd` e em cada processo. No microG eram quatro vezes, 5,4 s de CPU em 11,4 s. O exame completo só decide se o app pode ser instalado.
+
+**Decisão.**
+
+1. O exame completo acontece na instalação, ou na primeira abertura depois que as regras mudam.
+2. Fica guardado só o veredito, por SHA-256 do APK e identidade das regras, no diretório privado das assinaturas. Nenhum metadado do app é guardado ou reaproveitado.
+3. A identidade das regras é calculada na compilação sobre o código que examina. Outra versão do Aether com regras diferentes examina de novo.
+4. Toda abertura continua a calcular o SHA-256, conferir a assinatura, ler o manifesto e aplicar as regras de manifesto e de assinatura.
+5. Cada consumidor que recebe o descritor continua a ler, conferir o SHA-256 e tirar a identidade sozinho. Lê o manifesto e o índice, sem descompactar o código.
+6. O código que roda continua conferido no uso, por `admit_package_code` e pelo ART.
+
+| Alternativa | Motivo |
+| --- | --- |
+| Guardar o inventário em disco | Já recusada no ADR 111: metadado alterado mudaria a decisão |
+| Passar o inventário do núcleo aos processos | O consumidor passaria a confiar em quem o iniciou |
+| Manter um processo aquecido | Esconde o custo e ocupa memória |
+
+**Consequências.** Quem puder escrever no diretório privado do usuário pode forjar o veredito e pular o exame de conteúdo na abertura. Essa pessoa já pode trocar o próprio Aether. Assinatura, manifesto e mapeamento do código continuam conferidos.
+
+**Revisão.** Rever se o exame passar a decidir algo que a abertura não confere.

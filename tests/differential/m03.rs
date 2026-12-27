@@ -2690,7 +2690,9 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                 && let Some(fd) = std::env::var_os("AETHER_TEST_MANAGED_BINDER_CONTEXT_FD")
             {
                 let fd = fd.into_string().map_err(|_| "descritor Binder inválido")?;
-                publish_binder_session_snapshot(&snapshot)
+                aether::stages::timed("worker.session_snapshot", || {
+                    publish_binder_session_snapshot(&snapshot)
+                })
                     .map_err(|err| format!("Binder snapshot: {err}"))?;
                 if server_bootstrap_probe
                     && let Some(archive) = std::env::var_os("AETHER_TEST_PROJECTED_APEX")
@@ -2962,8 +2964,10 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
             if class == "FrameworkProbe" {
                 let system_fs =
                     bionic_resources::filesystem(&snapshot, "/system/lib64/libbase.so")?;
-                publish_framework_jar(std::path::Path::new(&args[1]), system_fs)
-                    .map_err(|err| format!("framework jar: {err}"))?;
+                aether::stages::timed("worker.framework_jar", || {
+                    publish_framework_jar(std::path::Path::new(&args[1]), system_fs)
+                })
+                .map_err(|err| format!("framework jar: {err}"))?;
                 // The shell has its own pinned InstallActivityProbe entry in both
                 // class paths. It never loads FrameworkProbe.
                 if direct_server {
@@ -3139,10 +3143,13 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     {
                         return Err("unexpected installed APK".into());
                     }
-                    let apk = Artifact::Apk.open(&snapshot.join("installed.apk"), hash)?;
+                    // `admit_package_code` checks the whole file before any use.
+                    let apk = Artifact::open_unread(&snapshot.join("installed.apk"))?;
                     // Native code of the admitted APK, before the linker or any guest code.
                     let admission = std::time::Instant::now();
-                    let images = aether::linux::admit_package_code(&apk, hash)?;
+                    let images = aether::stages::timed("worker.native_code", || {
+                        aether::linux::admit_package_code(&apk, hash)
+                    })?;
                     if !images.is_empty() {
                         eprintln!(
                             "native code: {} images admitted in {} us",
@@ -3238,7 +3245,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     } else {
                         ACTIVITY_MAINLINE
                     };
-                    publish_mainline(staged, manifest)?;
+                    aether::stages::timed("worker.mainline", || publish_mainline(staged, manifest))?;
                     if probe_app && visual.is_some() {
                         publish_mainline(&root.join("target/m07-modules"), APP_SDKEXT)?;
                         publish_icu_zones(staged)?;
@@ -3537,10 +3544,10 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     let (binder_image, binder_digest) = if ui_start.is_some() {
                         publish_mapper(&artifacts, "/vendor/lib64/hw/mapper.aether.so")
                             .map_err(|err| format!("mapper: {err}"))?;
-                        publish_activity_hwui(staged, &snapshot)
+                        aether::stages::timed("worker.hwui", || publish_activity_hwui(staged, &snapshot))
                             .map_err(|err| format!("HWUI: {err}"))?;
                         if probe_app && visual.is_some() {
-                            publish_ndk_libraries(root, &snapshot)
+                            aether::stages::timed("worker.ndk", || publish_ndk_libraries(root, &snapshot))
                                 .map_err(|err| format!("NDK: {err}"))?;
                         }
                         publish_connectivity_native(&artifacts, staged, &snapshot, true)
@@ -3549,11 +3556,13 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         let archive = (assets_probe && asset_manager_probe && !platform_scan)
                             .then(|| (staged.join("framework-res.apk"), FRAMEWORK_RESOURCES_PIN));
                         // These apps receive the system font map and open few of its files.
-                        framework_resources = publish_system_assets_with(
-                            include_str!("font-assets.lock"),
-                            archive,
-                            probe_app && visual.is_some(),
-                        )
+                        framework_resources = aether::stages::timed("worker.fonts_and_resources", || {
+                            publish_system_assets_with(
+                                include_str!("font-assets.lock"),
+                                archive,
+                                probe_app && visual.is_some(),
+                            )
+                        })
                         .map_err(|err| format!("fonts: {err}"))?;
                         runtime_integration(
                             if probe_app && visual.is_some() {
@@ -4004,6 +4013,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     fs::File::open(artifacts.join("art/throughput/classes.dex"))?,
                 )?;
             }
+            aether::stages::mark("worker.published");
             let executable = if framework_launcher {
                 let (name, digest) = if canonical_server {
                     (
@@ -4766,6 +4776,7 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
         }
         _ => return Err("perfil de prova desconhecido".into()),
     };
+    aether::stages::mark("worker.runner");
     let bytes = fs::read(&path)?;
     if profile == "artd" && sha256(&bytes) != ARTD_DIGEST {
         return Err("artd fora do APEX 0004".into());
@@ -4837,7 +4848,7 @@ pub(super) fn child(args: &[String]) -> ExitCode {
     };
     // Before the snapshot, the linker or any guest code (ADR 079).
     #[cfg(feature = "keystore")]
-    match aether::activity::confine_worker() {
+    match aether::stages::timed("worker.confine_and_wait", aether::activity::confine_worker) {
         Ok(Some(spent)) => eprintln!(
             "confinement: applied in {:.3} ms",
             spent.as_secs_f64() * 1e3

@@ -5,7 +5,7 @@ use std::io;
 use std::path::Path;
 
 use crate::android::admission::{AdmittedApp, MAX_TARGET_SDK, class_name, package_name};
-use crate::android::package::{DEVICE_SDK, Inventory, signature};
+use crate::android::package::{self, DEVICE_SDK, Declares, Inventory, Manifest, Outline, signature};
 use crate::core::app::{
     activity::{catalog, visual},
     doctor,
@@ -63,7 +63,10 @@ pub(super) fn preflight_bytes_with_digest(
             "APK acima do limite de inspeção".into(),
         ));
     }
-    let signature = signature::verify_bytes_with_digest(bytes, digest).map_err(|error| {
+    let signature = crate::platforms::stages::timed_bytes("select.signature", bytes.len() as u64, || {
+        signature::verify_bytes_with_digest(bytes, digest)
+    })
+    .map_err(|error| {
         let class = match &error {
             signature::SignatureError::Rejected(_) => FailureClass::Rejected,
             signature::SignatureError::Host(_) => FailureClass::Host,
@@ -80,12 +83,44 @@ pub(super) fn verified_profile(
     verified_profile_with_digest(bytes, signature, None)
 }
 
+/// The checks of an opening. What the manifest and the signature say is judged
+/// again by the rules of this Aether. Reading all the code takes over a second
+/// in a large app, so it happens once for each APK and each set of rules.
+pub(super) fn opening_profile(
+    bytes: &[u8],
+    digest: &str,
+) -> io::Result<(Outline, signature::VerifiedSignature)> {
+    use crate::platforms::stages::{timed, timed_bytes};
+    if bytes.len() as u64 > visual::SOURCE_LIMIT {
+        return Err(io::Error::other("APK acima do limite de inspeção"));
+    }
+    let size = bytes.len() as u64;
+    let signature = timed_bytes("select.signature", size, || {
+        signature::verify_bytes_with_digest(bytes, digest)
+    })
+    .map_err(io::Error::other)?;
+    let outline = timed("select.outline", || package::outline(bytes, digest))
+        .map_err(io::Error::other)?;
+    if !timed("select.contents", || package::contents::examined(digest)) {
+        let report = verified_profile_with_digest(bytes, signature.clone(), Some(digest))
+            .map_err(|(_, message)| io::Error::other(message))?;
+        install_profile(&report)?;
+    }
+    static_profile(&outline, &signature).map_err(|reason| {
+        io::Error::new(io::ErrorKind::InvalidInput, reason)
+    })?;
+    install_rules(&outline.manifest, &signature)?;
+    Ok((outline, signature))
+}
+
 fn verified_profile_with_digest(
     bytes: &[u8],
     signature: signature::VerifiedSignature,
     precomputed_sha256: Option<&str>,
 ) -> Result<Preflight, (FailureClass, String)> {
-    let (inventory, checks) = doctor::check_bytes_with_digest(bytes, precomputed_sha256)
+    let (inventory, checks) = crate::platforms::stages::timed_bytes("select.inspect", bytes.len() as u64, || {
+        doctor::check_bytes_with_digest(bytes, precomputed_sha256)
+    })
         .map_err(|error| (FailureClass::Rejected, error.to_string()))?;
     // Explicitly bind the two independent interpretations of the snapshot.
     if signature.sha256 != inventory.sha256 {
@@ -93,6 +128,10 @@ fn verified_profile_with_digest(
             FailureClass::Host,
             "digests do inventário e da assinatura divergentes".into(),
         ));
+    }
+    if signature.sha256 == inventory.sha256 && blocking(&checks).next().is_none() {
+        #[cfg(feature = "keystore")]
+        package::contents::remember(&inventory.sha256);
     }
     Ok(report(inventory, checks, signature))
 }
@@ -104,9 +143,13 @@ pub(super) fn install_profile(report: &Preflight) -> io::Result<()> {
     if !report.incompatibilities.is_empty() {
         return Err(refused(&report.incompatibilities.join("; ")));
     }
-    let manifest = &report.inventory.manifest;
-    let single_signer = (report.signature.signers.len() == 1)
-        .then(|| report.signature.signers[0].as_str());
+    install_rules(&report.inventory.manifest, &report.signature)
+}
+
+/// Those that the manifest and the signature decide.
+fn install_rules(manifest: &Manifest, signature: &signature::VerifiedSignature) -> io::Result<()> {
+    let refused = |reason: &str| io::Error::new(io::ErrorKind::InvalidInput, reason.to_owned());
+    let single_signer = (signature.signers.len() == 1).then(|| signature.signers[0].as_str());
     if reserved_install_package_for(&manifest.package, single_signer) {
         return Err(refused("namespace ou identidade reservada"));
     }
@@ -116,10 +159,10 @@ pub(super) fn install_profile(report: &Preflight) -> io::Result<()> {
         return Err(refused("nome de pacote excede componente do volume"));
     }
     if !matches!(
-        report.signature.scheme,
+        signature.scheme,
         signature::Scheme::V2 | signature::Scheme::V3
-    ) || !report.signature.lineage.is_empty()
-        || report.signature.signers.len() != 1
+    ) || !signature.lineage.is_empty()
+        || signature.signers.len() != 1
     {
         return Err(refused(
             "assinatura fora do perfil de instalação sem rotação",
@@ -157,6 +200,17 @@ pub(super) fn reserved_install_package_for(package: &str, single_signer_sha256: 
         })
 }
 
+/// ADR 109 / AET-061: separate APK admission from per-library 4 KiB native
+/// compatibility so optional `.so` files never block opening an app whose
+/// executed path does not `dlopen` them.
+fn deferred(check: &doctor::Check) -> bool {
+    check.phase == "elf" && check.evidence.contains("(AET-061:")
+}
+
+fn blocking(checks: &[doctor::Check]) -> impl Iterator<Item = &doctor::Check> {
+    (checks.iter()).filter(|check| check.state != doctor::State::Verified && !deferred(check))
+}
+
 fn report(
     inventory: Inventory,
     checks: Vec<doctor::Check>,
@@ -174,10 +228,7 @@ fn report(
         .filter(|check| check.state != doctor::State::Verified)
     {
         let entry = format!("[{}] {}", check.phase, check.evidence);
-        // ADR 109 / AET-061: separate APK admission from per-library 4 KiB
-        // native compatibility so optional `.so` files never block opening an
-        // app whose executed path does not `dlopen` them.
-        if check.phase == "elf" && check.evidence.contains("(AET-061:") {
+        if deferred(&check) {
             native_warnings.push(entry);
         } else {
             incompatibilities.push(entry);
@@ -201,10 +252,10 @@ fn sdk_level(value: &str) -> Option<u16> {
 }
 
 fn static_profile(
-    inventory: &Inventory,
+    apk: &impl Declares,
     signature: &signature::VerifiedSignature,
 ) -> Result<(), &'static str> {
-    let manifest = &inventory.manifest;
+    let manifest = apk.manifest();
     if signature.signers.len() != 1 {
         return Err("o perfil exige um único signatário");
     }
@@ -214,7 +265,7 @@ fn static_profile(
     // The reserved development namespace is available only to fixtures
     // already pinned in the compiled registry. A re-signed fixture is external.
     if manifest.package.starts_with("dev.aether.")
-        && !AdmittedApp::from_digest(&inventory.sha256).is_some_and(|app| app.fixture().is_some())
+        && !AdmittedApp::from_digest(apk.sha256()).is_some_and(|app| app.fixture().is_some())
     {
         return Err("namespace reservado às fixtures Aether");
     }
@@ -245,7 +296,7 @@ fn static_profile(
         .and_then(sdk_level)
         .filter(|level| *level >= min && *level <= MAX_TARGET_SDK)
         .ok_or("targetSdkVersion fora do perfil visual")?;
-    if !class_name(catalog::visual_profile(inventory)?) {
+    if !class_name(catalog::visual_profile(apk)?) {
         return Err("nome do launcher fora do perfil visual");
     }
     Ok(())

@@ -295,6 +295,39 @@ pub(crate) fn test_private_provider(manifest: &mut Manifest, authority: &str) {
     });
 }
 
+/// A provider for other apps or with URI grants, in the process it names.
+#[cfg(test)]
+pub(crate) fn test_provider(
+    manifest: &mut Manifest,
+    class: &str,
+    authority: &str,
+    exported: bool,
+    process: Option<&str>,
+) {
+    let mut attributes = Vec::new();
+    let mut add = |name: &str, value| {
+        attributes.push(Attribute {
+            namespace: Some("http://schemas.android.com/apk/res/android".into()),
+            name: name.into(),
+            resource_id: None,
+            value,
+        });
+    };
+    add("name", Value::Str(class.into()));
+    add("authorities", Value::Str(authority.into()));
+    add("exported", Value::Bool(exported));
+    add("grantUriPermissions", Value::Bool(!exported));
+    if let Some(process) = process {
+        manifest.processes.push(process.into());
+        add("process", Value::Str(process.into()));
+    }
+    manifest.providers += 1;
+    (manifest.declared.private_providers).push(super::manifest::ProviderDeclaration {
+        attributes,
+        ..Default::default()
+    });
+}
+
 /// Put the last service in a process of its own.
 #[cfg(test)]
 pub(crate) fn test_process(manifest: &mut Manifest, process: &str) {

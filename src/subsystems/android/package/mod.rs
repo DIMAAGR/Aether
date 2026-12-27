@@ -20,6 +20,10 @@ mod inspection;
 mod inventory;
 mod resource_table;
 pub mod signature;
+#[cfg(feature = "keystore")]
+pub(crate) mod contents;
+#[cfg(feature = "keystore")]
+pub(crate) use inspection::outline;
 pub(crate) use inspection::inspect_with_arm64_native_compat_and_digest;
 #[cfg(feature = "keystore")]
 pub(crate) use inspection::{platform_manifest_from_file, provided_libraries_from_file};
@@ -220,7 +224,7 @@ pub(crate) mod inspection_for_tests {
 #[cfg(feature = "keystore")]
 pub(crate) mod settings;
 pub(crate) mod system_config;
-pub use inventory::{DexFile, Inventory, NativeLibrary};
+pub use inventory::{Declares, DexFile, Inventory, NativeLibrary, Outline};
 
 pub use dex::DexHeader;
 pub(crate) use manifest::{ACTION_MAIN, CATEGORY_INFO, CATEGORY_LAUNCHER};

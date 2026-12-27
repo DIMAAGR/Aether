@@ -98,6 +98,10 @@ fn named(call: &Call<'_>) -> io::Result<Vec<Subject>> {
     })
 }
 
+/// `PackageManager` flags of the lists alone.
+pub(super) const MATCH_FACTORY_ONLY: i64 = 0x20_0000;
+pub(super) const MATCH_APEX: i64 = 0x4000_0000;
+
 impl PackageAuthority {
     /// The apps to look for before `call` is answered.
     pub(crate) fn unknown(&self, call: &Call<'_>) -> Vec<Subject> {
@@ -146,6 +150,7 @@ impl PackageAuthority {
         if user != 0 {
             return Err(unanswered(format!("installed list for user {user}")));
         }
+        own_user_only(call.uid, user, flags)?;
         let own = (self.packages.iter())
             .find(|p| p.state.app_id as u32 == call.uid)
             .ok_or_else(|| unanswered(format!("installed list for uid {}", call.uid)))?;
@@ -175,6 +180,14 @@ impl PackageAuthority {
             }
             return Ok(());
         }
+        // `ComputerEngine.getInstalledPackagesBody`: the factory version of the
+        // system packages, and APEX packages too. No app installed here was in
+        // the system image, and the modules of the image are not listed yet.
+        let only_system = flags & MATCH_FACTORY_ONLY != 0;
+        if flags & MATCH_APEX != 0 {
+            eprintln!("package-authority: APEX packages left out of getInstalledPackages");
+        }
+        let flags = flags & !(MATCH_FACTORY_ONLY | MATCH_APEX);
         if flags & !(app_info::ANSWERED_FLAGS | app_info::PARTS) != 0 {
             return Err(unanswered(format!("installed packages flags {flags:#x}")));
         }
@@ -206,6 +219,12 @@ impl PackageAuthority {
                     other.installed.manifest.package
                 ),
             }
+        }
+        if only_system {
+            infos.retain(|info| {
+                (info.application_info.as_ref())
+                    .is_some_and(|app| app.flags & app_info::FLAG_SYSTEM != 0)
+            });
         }
         reply.i32(1).i32(infos.len() as i32);
         if !infos.is_empty() {
@@ -637,6 +656,30 @@ mod tests {
         assert_eq!(r.i32().unwrap(), 1);
         assert_eq!(r.i32().unwrap(), 2);
         assert_eq!(r.string().unwrap(), "android.content.pm.PackageInfo");
+
+        // Only the factory version of system packages, and nobody is one.
+        let factory = ask(&mut authority, GET_INSTALLED_PACKAGES, |w| {
+            w.i64(MATCH_FACTORY_ONLY | MATCH_APEX).i32(0);
+        });
+        let mut r = Reader::new(&factory);
+        assert_eq!([0; 3].map(|_: i32| r.i32().unwrap()), [0, 1, 0]);
+
+        // For one app: APEX packages too says the same, the factory one nothing.
+        let mut one = |flags| {
+            ask(&mut authority, GET_PACKAGE_INFO, |w| {
+                w.string(NAME).i64(flags).i32(0);
+            })
+        };
+        assert_eq!(one(MATCH_APEX), one(0));
+        assert_eq!(one(MATCH_FACTORY_ONLY), [0; 8]);
+
+        // Every user is a privileged question.
+        for code in [GET_INSTALLED_PACKAGES, GET_INSTALLED_APPLICATIONS] {
+            let any_user = ask(&mut authority, code, |w| {
+                w.i64(0x40_0000).i32(0);
+            });
+            assert_eq!(word(&any_user).0, EX_SECURITY);
+        }
 
         // Non-zero user is refused.
         let bad_user = ask(&mut authority, GET_INSTALLED_APPLICATIONS, |w| {

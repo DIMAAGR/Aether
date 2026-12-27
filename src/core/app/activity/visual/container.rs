@@ -1112,14 +1112,16 @@ fn external_app_with_data(
 ) -> io::Result<(
     AdmittedApp,
     crate::platforms::memory::file::ReadOnlyMap,
-    package::Inventory,
+    package::Outline,
 )> {
-    let (map, digest) = base_mapped_with_digest(dir, &receipt(dir, name)?)?;
-    let (app, inventory) = external::authenticate_with_inventory(&map, &digest)?;
+    let (map, digest) = crate::platforms::stages::timed("select.hash", || {
+        base_mapped_with_digest(dir, &receipt(dir, name)?)
+    })?;
+    let (app, outline) = external::authenticate_opening(&map, &digest)?;
     if app.package() != name {
         return Err(ErrorKind::PermissionDenied.into());
     }
-    Ok((app, map, inventory))
+    Ok((app, map, outline))
 }
 
 pub(super) fn has_external_by_name(name: &str) -> io::Result<bool> {
@@ -1139,7 +1141,7 @@ pub(super) fn external_by_name_with_data(
     Option<(
         AdmittedApp,
         crate::platforms::memory::file::ReadOnlyMap,
-        package::Inventory,
+        package::Outline,
     )>,
 > {
     if !package_name(name) || name.len() > 230 {

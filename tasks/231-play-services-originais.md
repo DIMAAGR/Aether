@@ -1,6 +1,6 @@
 # AET-231 — Play Services original como provedor sem privilégio
 
-**Marco:** M07.5 · **Estado:** Planejada, aguarda o [ADR 115](../docs/decisions/decisoes.md#adr-115--importação-de-distribuições-gapps) · **Depende de:** AET-228, AET-229, AET-230, AET-201, AET-234, AET-235
+**Marco:** M07.5 · **Estado:** Planejada · **Depende de:** AET-228, AET-229, AET-230, AET-201, AET-234, AET-235
 
 **Objetivo.** Provar se os componentes originais funcionam como apps comuns.
 

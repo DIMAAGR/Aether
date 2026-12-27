@@ -22,6 +22,8 @@ struct Recorder {
     languages: RefCell<Vec<LanguageChange>>,
     sizes: RefCell<Vec<(u64, [i32; 2], i32)>>,
     reject_change: bool,
+    /// The first Activity already added a window.
+    windowed: bool,
     /// More than the first Activity may be replaced.
     chained: bool,
     forgotten: RefCell<Vec<(u32, bool)>>,
@@ -41,6 +43,9 @@ impl App for Recorder {
         self.transfers.borrow_mut().push((change, old, new));
         if self.reject_change {
             return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        if self.windowed && change == WindowChange::Replace {
+            return Err(io::ErrorKind::ResourceBusy.into());
         }
         if change == WindowChange::Replace && !self.chained {
             assert_eq!((old, new), (ACTIVITY_TOKEN, handoff::NEXT));
@@ -1506,6 +1511,15 @@ fn sibling_provider_waits_for_publication_and_forgets_dead_handles() {
         (THREAD, neighbors::providers::NOTIFY_PUBLISHED)
     );
     assert_eq!(notification.offsets.len(), 1);
+    // The process that declares it makes its own instance: no provider and
+    // `mLocal`, whether it published or not.
+    let own = invoke(&mut owner, REMOTE, UID, GET_CONTENT_PROVIDER, &|w, objects| {
+        w.handle(objects, 81);
+        w.string(&package).string("dev.alias").i32(0).i32(1);
+    });
+    let own = own.ok().unwrap();
+    assert_eq!(own.bytes[4..8], 1i32.to_le_bytes());
+    assert!(own.offsets.is_empty() && own.bytes.ends_with(&[0, 0, 0, 0, 1, 0, 0, 0]));
     let published = acquire(&mut owner, UID, "dev.private", 0).ok().unwrap();
     assert_eq!(published.offsets.len(), 1);
     let at = published.offsets[0] as usize;
@@ -3520,6 +3534,48 @@ fn an_undrawn_caller_is_covered_only_after_it_is_on_screen() {
         notice(&mut owner, ACTIVITY_TOKEN, 1000, PID);
         assert_eq!(recorder.transfers.borrow().len(), 1);
     }
+}
+
+/// One that opened another and finished, after it added a window that no frame
+/// reached: the next one covers it instead of taking its place.
+#[test]
+fn an_activity_that_finishes_with_a_window_is_covered() {
+    let recorder = Recorder {
+        windowed: true,
+        ..Default::default()
+    };
+    let mut owner = ActivityAuthority::new(&recorder, captured_start());
+    owner.thread = Some(THREAD);
+    owner.state = State::Pausing;
+    let mut launch = owner.start.launch.clone();
+    launch.ident += 1;
+    owner.handoff = handoff::Handoff::Requested {
+        launch: Box::new(launch),
+        finishing: true,
+        request: None,
+    };
+    assert_eq!(control(&mut owner, ACTIVITY_PAUSED, ACTIVITY_TOKEN, &[]), 0);
+    assert!(matches!(owner.handoff, handoff::Handoff::Covering { .. }));
+    assert_eq!(owner.state, State::Pausing);
+    owner.oneway(&Call {
+        node: ACTIVITY_TOKEN,
+        code: WINDOW_PRESENTED,
+        uid: 1000,
+        pid: 0,
+        security_context: b"u:r:surfaceflinger:s0\0",
+        parcel: &PID.to_le_bytes(),
+        objects: &[],
+    });
+    let child = owner.handoff.node();
+    assert_ne!(child, ACTIVITY_TOKEN);
+    assert_eq!(
+        recorder.transfers.borrow().as_slice(),
+        &[
+            (WindowChange::Replace, ACTIVITY_TOKEN, handoff::NEXT),
+            (WindowChange::Push, ACTIVITY_TOKEN, child)
+        ]
+    );
+    assert_eq!(owner.state, State::Resumed);
 }
 
 #[test]

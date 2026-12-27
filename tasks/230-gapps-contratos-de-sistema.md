@@ -1,6 +1,6 @@
 # AET-230 — GApps: componentes de sistema sem privilégio
 
-**Marco:** M07.5 · **Estado:** Planejada, aguarda o [ADR 115](../docs/decisions/decisoes.md#adr-115--importação-de-distribuições-gapps) · **Depende de:** AET-227, AET-200
+**Marco:** M07.5 · **Estado:** Planejada · **Depende de:** AET-227, AET-200
 
 **Objetivo.** Saber o que cada componente espera do sistema e responder sem conceder privilégio.
 

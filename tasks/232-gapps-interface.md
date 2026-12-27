@@ -1,6 +1,6 @@
 # AET-232 — GApps na CLI e no Aether Settings
 
-**Marco:** M07.5 · **Estado:** Planejada, aguarda o [ADR 115](../docs/decisions/decisoes.md#adr-115--importação-de-distribuições-gapps) · **Depende de:** AET-182, AET-227, AET-229
+**Marco:** M07.5 · **Estado:** Planejada · **Depende de:** AET-182, AET-227, AET-229
 
 **Objetivo.** Configurar todo o ecossistema Google pelo Settings, sem terminal, ADB ou celular.
 

@@ -1,6 +1,6 @@
 # AET-234 — Provedor sob demanda: o processo certo, uma verificação
 
-**Marco:** M07.5 · **Estado:** Planejada · **Depende de:** AET-200, AET-201
+**Marco:** M07.5 · **Estado:** Em andamento · **Depende de:** AET-200, AET-201
 
 **Objetivo.** Um app que chama outro inicia só o processo do componente pedido e espera o mínimo.
 
@@ -16,11 +16,24 @@
 - Propor como verificar o APK uma vez por sessão, sobre o mesmo descritor, mantendo a garantia do [ADR 094](../docs/decisions/decisoes.md#adr-094--tentativa-de-abertura-por-identidade-da-sessão). Mudar essa fronteira exige decisão própria.
 - Uma falha repetida do provedor não reabre a sessão a cada tentativa.
 
+## Decomposição antes da mudança
+
+Uma sessão do microG, 11,41 s do pedido de token até a resposta. O exame completo do APK rodava quatro vezes: núcleo 1341 ms, `installd` 1364, processo `:ui` 1375 e processo principal 1362. Eram 5,44 s, 48% do total. Os 2,04 s iniciais são sobretudo esse exame e a leitura do APK.
+
+## Desenho
+
+1. **Exame uma vez.** Quem precisa só da identidade lê manifesto e índice. O exame completo guarda um veredito ([ADR 116](../docs/decisions/decisoes.md#adr-116--exame-do-conteúdo-do-apk-uma-vez-por-arquivo-e-por-regra)).
+2. **Uma leitura por processo.** O arquivo já conferido não é relido para conferir de novo.
+3. **Provedor em qualquer processo do app.** O manifesto decide quem o declara e se quem pediu pode usar, antes de iniciar algo. O processo inicia uma vez e quem espera recebe a resposta quando ele publica, ou uma recusa se ele morrer antes.
+4. **Processo da tela só quando há tela.** Na sessão de fundo ele nasce parado e só segue quando uma tela ou um componente dele for pedido. Assim a sessão não muda de processo principal e o login em `:ui` continua funcionando. Trocar o processo principal foi descartado porque `direct_activity` recusaria as telas `:ui`.
+
+Os itens 1 a 3 estão implementados. O 4 está em andamento.
+
 ## Critérios
 
 - [ ] Dois apps próprios: provedor em processo secundário, no principal e em ambos, comparados com o Android de referência.
 - [ ] Negativos: provedor não exportado, permissão ausente, processo que morre antes de publicar e APK trocado entre processos.
-- [ ] A Play Store original recebe `gservices` do microG.
+- [x] A Play Store original recebe `gservices` do microG. Abre até a tela de entrada. [Evidência](evidencias/234/README.md)
 - [ ] Tempo por etapa antes e depois, mesma build, ao menos 5 pares ABBA.
 - [ ] App sem Google sem piora mensurável.
 - [ ] Exposição no Aether Settings avaliada. Não há opção prevista: é correção de contrato.

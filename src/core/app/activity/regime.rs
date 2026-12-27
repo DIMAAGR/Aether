@@ -13,6 +13,7 @@ use crate::android::{
     settings::{SettingsAuthority, core_settings::BindingSettings},
 };
 use crate::platforms::session_control::SessionControl;
+use crate::platforms::stages::{self, timed};
 use std::{
     io::{self, Write},
     path::Path,
@@ -188,13 +189,13 @@ impl ComponentUse<'_> {
 pub(super) fn quickcore(
     app: AdmittedApp,
     bytes: impl std::ops::Deref<Target = [u8]>,
-    preverified_inventory: Option<package::Inventory>,
+    preverified: Option<package::Outline>,
     logs: LaunchLogs,
     installed: Installed<'_>,
 ) -> io::Result<bool> {
-    let apk = match preverified_inventory {
-        Some(inv) => inv,
-        None => package::inspect(&bytes)
+    let apk = match preverified {
+        Some(outline) => outline,
+        None => package::outline(&bytes, &crate::shared::algorithms::digest::sha256_hex(&bytes))
             .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.message))?,
     };
     catalog::admit(app, &apk).map_err(|item| {
@@ -222,7 +223,7 @@ pub(super) fn quickcore(
     if container {
         super::visual::authorize_installed(app, &apk.manifest)?;
     }
-    let (code, record) = installed_state(lease, owner, app).map_err(|e| {
+    let (code, record) = timed("quickcore.installed_state", || installed_state(lease, owner, app)).map_err(|e| {
         io::Error::new(e.kind(), format!("quickcore · registro da instalação: {e}"))
     })?;
     let data = record.data.ok_or(io::ErrorKind::InvalidData)?;
@@ -247,12 +248,16 @@ pub(super) fn quickcore(
     // presentation timestamp or elapsedRealtimeNanos is not interchangeable.
     let code_path = state.code_path.clone();
     // Only a manifest that asks for a Java library pays for the image scan.
-    let libraries = system_profile::resolve_optional_libraries_cached(&apk.manifest)
+    let libraries = timed("quickcore.libraries", || {
+        system_profile::resolve_optional_libraries_cached(&apk.manifest)
+    })
         .map_err(|e| io::Error::new(e.kind(), format!("quickcore · bibliotecas: {e}")))?;
     let mut manifest = apk.manifest;
     let (kept, save_components) = super::app_components::prepare(lease, store, owner, app)?;
     manifest.restore_component_states(&kept)?;
-    let signing = package::settings::signing_info_with_digest(&bytes, app, app.digest())
+    let signing = timed("quickcore.signing", || {
+        package::settings::signing_info_with_digest(&bytes, app, app.digest())
+    })
         .inspect_err(|e| eprintln!("quickcore · assinatura fora do perfil: {e}"))
         .ok();
     drop(bytes);
@@ -280,7 +285,7 @@ pub(super) fn quickcore(
     use crate::android::activity::configuration::{self, CompatibilityInfo};
     let reader = system_profile::visual_properties()?;
     let density = CompatibilityInfo::device_density(|key| reader.get_int(key))?;
-    let platform = system_profile::platform_manifest()
+    let platform = timed("quickcore.platform_manifest", system_profile::platform_manifest)
         .map_err(|e| io::Error::new(e.kind(), format!("quickcore · framework-res.apk: {e}")))?;
     let mut permissions = Permissions::new(&platform).map_err(|e| {
         io::Error::new(
@@ -332,7 +337,7 @@ pub(super) fn quickcore(
             format!("quickcore · tabelas de configurações: {e}"),
         )
     })?;
-    let mut session = SessionSettings::prepare(tables, &info).map_err(|e| {
+    let mut session = timed("quickcore.settings", || SessionSettings::prepare(tables, &info)).map_err(|e| {
         io::Error::new(
             e.kind(),
             format!("quickcore · configurações de vínculo: {e}"),
@@ -380,14 +385,16 @@ pub(super) fn quickcore(
         .system_locales
         .clone()
         .unwrap_or_else(|| profile.inherited_locales.clone());
-    let languages = super::app_languages::prepare(
-        lease,
-        store,
-        owner,
-        app,
-        info.locale_config_res,
-        (&inherited, session.binding.force_rtl),
-    )?;
+    let languages = timed("quickcore.languages", || {
+        super::app_languages::prepare(
+            lease,
+            store,
+            owner,
+            app,
+            info.locale_config_res,
+            (&inherited, session.binding.force_rtl),
+        )
+    })?;
     if let Some(tag) = languages.selected.as_deref() {
         // Restrict the overlay to this process's binding. The settings
         // provider and the host's global locale list remain untouched.
@@ -438,6 +445,7 @@ pub(super) fn quickcore(
     if matches!(logs, LaunchLogs::Full | LaunchLogs::Terminal) {
         launch.log_plan();
     }
+    stages::mark("quickcore.planned");
     let (dest, _) = super::session_path(&workspace()?)?;
     let trace = logs == LaunchLogs::Full;
     let _rotation = super::diagnostics::Rotation(trace);

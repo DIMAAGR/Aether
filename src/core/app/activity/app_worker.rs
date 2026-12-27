@@ -25,6 +25,7 @@ use crate::android::{
     permissions::Permissions,
     settings::SettingsAuthority,
 };
+use crate::platforms::stages::{self, timed};
 use crate::platforms::{confinement, unix_rights};
 use std::os::unix::net::UnixDatagram;
 use std::os::{
@@ -252,6 +253,7 @@ impl WorkerSpec<'_> {
             }
         }
         if trace {
+            command.env(stages::VARIABLE, "1");
             command.env("AETHER_TEST_ARTIFACT_IO", "1");
             command.env("AETHER_TEST_WAL_TRACE", "1");
         }
@@ -440,7 +442,7 @@ impl InitialActivity {
         if let Some(server) = code_server {
             grant_neighbor_code(&mut prepared.command, server)?;
         }
-        let mut worker = prepared.spawn_observed(record)?;
+        let mut worker = timed("open.worker_spawn", || prepared.spawn_observed(record))?;
         worker.require_live()?;
         let mut start = Start::visual(
             app,
@@ -501,7 +503,7 @@ impl Companions {
             grant_neighbor_code(&mut prepared.command, server)?;
         }
         let (elapsed_millis, uptime_millis) = start_millis()?;
-        let mut worker = prepared.spawn_observed(None)?;
+        let mut worker = timed("companion.spawn", || prepared.spawn_observed(None))?;
         worker.require_live()?;
         self.arrivals
             .send(Arrival::Process(server))
@@ -789,7 +791,9 @@ impl ReservedLaunch<'_> {
     ) -> io::Result<RunningActivity> {
         let binding = self.launch.lease.binding;
         let mut installer =
-            start_service(self.installd(store, channels.installd)?, logs, "installd")?;
+            timed("open.installd_spawn", || {
+                start_service(self.installd(store, channels.installd)?, logs, "installd")
+            })?;
         self.start(
             store,
             logs,
@@ -835,6 +839,9 @@ impl ReservedLaunch<'_> {
         process::inherit_adapter_endpoint(&mut command, self.receipt.issue()?);
         command.arg(launch.code.app().digest());
         launch.code.inherit_external_code(&mut command)?;
+        if stages::enabled() {
+            command.env(stages::VARIABLE, "1");
+        }
         Ok(command)
     }
 
@@ -873,7 +880,7 @@ impl ReservedLaunch<'_> {
             witness,
             |installed| {
                 host.check()?;
-                reuse::measure(trace, logs, "app", || {
+                timed("open.app_projection", || reuse::measure(trace, logs, "app", || {
                     let libraries =
                         visual_request::installed_libraries(&launch.lease.root, app.package())?;
                     app_snapshot::create(logs, installed, &libraries, projection)?;
@@ -883,7 +890,7 @@ impl ReservedLaunch<'_> {
                         eprintln!("activity: trusted roots of the Mac not read: {error}");
                     }
                     snapshot::set_time_zone(logs)
-                })?;
+                }))?;
                 WorkerSpec {
                     log: "activity-probe",
                     logs,

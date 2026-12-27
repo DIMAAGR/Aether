@@ -147,7 +147,11 @@ pub(crate) fn run() -> ExitCode {
         "netd" => m03::netd(rest),
         "storaged" => m03::storaged(rest),
         "vold" => m03::vold(rest),
-        "installd" => m03::installd(rest),
+        "installd" => {
+            aether::stages::inherit();
+            aether::stages::mark("process.main");
+            m03::installd(rest)
+        }
         "lmkd" => m03::lmkd(rest),
         "graphics-allocator" => m03::graphics_allocator(rest),
         "health" => m03::health(rest),
@@ -157,6 +161,8 @@ pub(crate) fn run() -> ExitCode {
                 Some("binder-service-manager" | "dex-high-heap" | "apex-service" | "artd")
             ) =>
         {
+            aether::stages::inherit();
+            aether::stages::mark("process.main");
             if rest[0] == "dex-high-heap"
                 && let Err(error) = aether::activity::prepare_art_descriptors()
             {

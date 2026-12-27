@@ -552,21 +552,106 @@ fn a_provider_of_another_app_is_announced_when_it_opens_and_given_back() {
     assert!(!notice(&recorder).1 && owner.neighbors.known.is_empty());
 }
 
+/// The manifest declares it and the main process published it.
+fn offers(
+    owner: &mut ActivityAuthority<'_, Recorder>,
+    class: &str,
+    authority: &str,
+    exported: bool,
+    handle: u32,
+) {
+    let packages = owner.start.packages.as_mut().unwrap();
+    let manifest = &mut packages.packages[0].manifest;
+    crate::android::package::permission_decl::test_provider(
+        manifest, class, authority, exported, None,
+    );
+    owner.start.bind.providers.push(ProviderInfo {
+        authority: Some(authority.into()),
+        ..Default::default()
+    });
+    let place = owner.start.bind.providers.len() - 1;
+    owner.providers.push((place, handle));
+}
+
+fn asks_provider(owner: &mut ActivityAuthority<'_, Recorder>, id: i32, authority: &str) {
+    let (mut w, mut objects) = (Writer::default(), Vec::new());
+    w.interface(LINK).i32(id).string(authority);
+    w.handle(&mut objects, 70);
+    link(owner, OTHER_UID, PROVIDE, &Parcel::new(w.bytes, objects));
+}
+
+#[test]
+fn another_app_waits_for_the_process_that_declares_the_provider() {
+    let recorder = Recorder::default();
+    let mut owner = session(&recorder, World::default());
+    let packages = owner.start.packages.as_mut().unwrap();
+    let manifest = &mut packages.packages[0].manifest;
+    for (class, authority, exported) in [
+        (".Far", "own.far", true),
+        (".Closed", "own.closed", false),
+    ] {
+        crate::android::package::permission_decl::test_provider(
+            manifest, class, authority, exported, Some(":far"),
+        );
+    }
+    let spawned = Arc::new(std::sync::atomic::AtomicU32::new(0));
+    let count = spawned.clone();
+    owner.start.spawn = Some(Box::new(move |_| {
+        let made = count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        Ok(companions::StartedProcess {
+            pid: 700 + made,
+            elapsed_millis: 5,
+            uptime_millis: 4,
+        })
+    }));
+    let started = || spawned.load(std::sync::atomic::Ordering::Relaxed);
+    let refused = || {
+        let (handle, code, parcel) = recorder.sent.borrow_mut().pop().unwrap();
+        assert_eq!((handle, code), (70, PROVIDED));
+        parcel.offsets.is_empty()
+    };
+    // Neither one that is not for others nor one that is not there starts it.
+    asks_provider(&mut owner, 1, "own.closed");
+    assert!(refused());
+    asks_provider(&mut owner, 2, "own.absent");
+    assert!(refused());
+    assert_eq!(started(), 0);
+
+    // Two requests start it once, and neither has an answer until it publishes.
+    asks_provider(&mut owner, 3, "own.far");
+    asks_provider(&mut owner, 4, "own.far");
+    assert_eq!(started(), 1);
+    assert!(recorder.sent.borrow().is_empty() && owner.others_wait());
+    // One gives up. The process ends before it publishes: the other one learns.
+    let (mut w, mut objects) = (Writer::default(), Vec::new());
+    w.interface(LINK).i32(4).handle(&mut objects, 70);
+    link(&mut owner, OTHER_UID, UNPROVIDE, &Parcel::new(w.bytes, objects));
+    let (mut w, mut objects) = (Writer::default(), Vec::new());
+    w.interface(ACTIVITY_MANAGER).handle(&mut objects, 81);
+    w.i64(12);
+    let attached = owner.answer(&Call {
+        node: ACTIVITY_MANAGER_NODE,
+        code: crate::android::activity::authority::ATTACH_APPLICATION,
+        uid: owner.start.uid,
+        pid: 700,
+        security_context: b"u:r:untrusted_app:s0:c9,c256,c512,c768\0",
+        parcel: &w.bytes,
+        objects: &objects,
+    });
+    assert_eq!(attached.bytes[..4], [0; 4]);
+    recorder.sent.borrow_mut().retain(|(handle, _, _)| *handle == 70);
+    owner.companion_died(81);
+    assert!(refused());
+    assert!(recorder.sent.borrow().is_empty());
+    assert!(!owner.others_wait() && owner.neighbors.providers.leases.is_empty());
+}
+
 #[test]
 fn a_provider_here_opens_to_whom_the_manifest_or_a_grant_lets_in() {
     let recorder = Recorder::default();
     let mut owner = session(&recorder, World::default());
-    let info = |authority: &str, exported: bool| {
-        let mut info = ProviderInfo {
-            authority: Some(authority.into()),
-            grant_uri_permissions: !exported,
-            ..Default::default()
-        };
-        info.component.exported = exported;
-        info
-    };
-    owner.start.bind.providers = vec![info("own.open;own.alias", true), info("own.shared", false)];
-    owner.providers = vec![(0, 91), (1, 92)];
+    offers(&mut owner, ".Open", "own.open;own.alias", true, 91);
+    offers(&mut owner, ".Shared", "own.shared", false, 92);
     owner.start.background = true;
     owner.state = State::Attached;
     owner.neighbors.ready = false;
@@ -713,13 +798,7 @@ fn idle_background_neighbor_exits_immediately_under_memory_pressure() {
 
     // Active provider lease keeps the session alive even under Critical pressure.
     let mut active = session(&recorder, World::default());
-    let mut info = ProviderInfo {
-        authority: Some("own.open".into()),
-        ..Default::default()
-    };
-    info.component.exported = true;
-    active.start.bind.providers = vec![info];
-    active.providers = vec![(0, 91)];
+    offers(&mut active, ".Open", "own.open", true, 91);
     active.start.background = true;
     active.state = State::Attached;
     active.neighbors.ready = true;

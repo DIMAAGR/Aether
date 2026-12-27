@@ -446,16 +446,17 @@ Direção aprovada no [ADR 017](../docs/decisions/decisoes.md#adr-017--cinco-pil
 | AET-223 | [Zephyr Z14: desenho do Flutter antes do Impeller](223-zephyr-flutter.md) | Em andamento · engine substituta da mesma versão provada em fixture. Tempo por etapa medido. Falta provar se há ganho | AET-219, AET-222 |
 | AET-224 | [Zephyr Z15: ponto mais alto de integração por tecnologia](224-zephyr-integracao-por-tecnologia.md) | Em andamento · mapa inicial | AET-219 |
 | AET-225 | [Zephyr 0.1: primeira versão usada junto com o M07.5](225-zephyr-0-1.md) | Em andamento · falta conferir os apps em Legacy e Zephyr | AET-210, AET-212, AET-213, AET-214 |
-| AET-227 | [GApps: ler e inventariar distribuições](227-gapps-leitura.md) | Planejada · M07.5, aguarda o ADR 115 | AET-073, AET-187 |
-| AET-228 | [GApps: achar o original de um APK remontado](228-gapps-originais.md) | Planejada · M07.5, aguarda o ADR 115 | AET-227 |
-| AET-229 | [GApps: instalar, atualizar e reverter em grupo](229-gapps-transacao.md) | Planejada · M07.5, aguarda o ADR 115 | AET-074, AET-227 |
-| AET-230 | [GApps: componentes de sistema sem privilégio](230-gapps-contratos-de-sistema.md) | Planejada · M07.5, aguarda o ADR 115 | AET-227, AET-200 |
-| AET-231 | [Play Services original como provedor sem privilégio](231-play-services-originais.md) | Planejada · M07.5, aguarda o ADR 115 | AET-228, AET-229, AET-230, AET-201, AET-234, AET-235 |
-| AET-232 | [GApps na CLI e no Aether Settings](232-gapps-interface.md) | Planejada · M07.5, aguarda o ADR 115 | AET-182, AET-227, AET-229 |
-| AET-233 | [GApps: MindTheGapps, NikGapps e BiTGApps](233-gapps-outras-distribuicoes.md) | Planejada · M07.5, aguarda o ADR 115 | AET-227, AET-229 |
-| AET-234 | [Provedor sob demanda: o processo certo, uma verificação](234-provedor-sob-demanda.md) | Planejada · M07.5 | AET-200, AET-201 |
-| AET-235 | [`sharedUserId` e rotação de assinatura genéricos](235-identidade-compartilhada.md) | Planejada · M07.5, aguarda o ADR 115 | AET-073, AET-187 |
+| AET-227 | [GApps: ler e inventariar distribuições](227-gapps-leitura.md) | Planejada · M07.5 | AET-073, AET-187 |
+| AET-228 | [GApps: achar o original de um APK remontado](228-gapps-originais.md) | Planejada · M07.5 | AET-227 |
+| AET-229 | [GApps: instalar, atualizar e reverter em grupo](229-gapps-transacao.md) | Planejada · M07.5 | AET-074, AET-227 |
+| AET-230 | [GApps: componentes de sistema sem privilégio](230-gapps-contratos-de-sistema.md) | Planejada · M07.5 | AET-227, AET-200 |
+| AET-231 | [Play Services original como provedor sem privilégio](231-play-services-originais.md) | Planejada · M07.5 | AET-228, AET-229, AET-230, AET-201, AET-234, AET-235 |
+| AET-232 | [GApps na CLI e no Aether Settings](232-gapps-interface.md) | Planejada · M07.5 | AET-182, AET-227, AET-229 |
+| AET-233 | [GApps: MindTheGapps, NikGapps e BiTGApps](233-gapps-outras-distribuicoes.md) | Planejada · M07.5 | AET-227, AET-229 |
+| AET-234 | [Provedor sob demanda: o processo certo, uma verificação](234-provedor-sob-demanda.md) | Em andamento · M07.5 | AET-200, AET-201 |
+| AET-235 | [`sharedUserId` e rotação de assinatura genéricos](235-identidade-compartilhada.md) | Planejada · M07.5 | AET-073, AET-187 |
 | AET-236 | [Bibliotecas de 4 KiB em app que não as extrai](236-bibliotecas-4k-sem-extracao.md) | Planejada · M07.5 | AET-061 |
+| AET-237 | [Tempos por etapa em todo o runtime](237-tempos-por-etapa.md) | Planejada | AET-206, AET-234 |
 
 ## Como fechar uma tarefa
 

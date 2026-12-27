@@ -3,20 +3,25 @@
 use super::*;
 use crate::android::package;
 use crate::core::app::admission_check;
+use crate::platforms::stages::{timed, timed_bytes};
 use std::io::ErrorKind;
 
 pub(super) fn authenticate_with_digest(bytes: &[u8], digest: &str) -> io::Result<AdmittedApp> {
-    authenticate_with_inventory(bytes, digest).map(|(app, _)| app)
-}
-
-pub(super) fn authenticate_with_inventory(
-    bytes: &[u8],
-    digest: &str,
-) -> io::Result<(AdmittedApp, package::Inventory)> {
     let report = admission_check::preflight_bytes_with_digest(bytes, digest)
         .map_err(|(_, message)| io::Error::other(message))?;
-    let app = from_profile(bytes, &report)?;
-    Ok((app, report.inventory))
+    from_profile(bytes, &report)
+}
+
+/// An app that is opening, from the APK that its container holds now. The
+/// signature, the manifest and every rule about them are checked each time.
+/// The code inside is read again only when these bytes were never examined.
+pub(super) fn authenticate_opening(
+    bytes: &[u8],
+    digest: &str,
+) -> io::Result<(AdmittedApp, package::Outline)> {
+    let (outline, signature) = admission_check::opening_profile(bytes, digest)?;
+    let app = bind_signed(bytes, &outline, &signature)?;
+    Ok((app, outline))
 }
 
 pub(super) fn from_profile(
@@ -24,18 +29,25 @@ pub(super) fn from_profile(
     report: &admission_check::Preflight,
 ) -> io::Result<AdmittedApp> {
     admission_check::install_profile(report)?;
-    let (scheme, signer) = package::settings::initial::certificate_metadata(bytes)?;
-    if scheme != report.signature.scheme || report.signature.signers.as_slice() != [signer.as_str()]
-    {
-        return Err(ErrorKind::PermissionDenied.into());
-    }
-    bind(&report.inventory, signer)
+    bind_signed(bytes, &report.inventory, &report.signature)
 }
 
-fn bind(inventory: &package::Inventory, signer: String) -> io::Result<AdmittedApp> {
-    let app = PendingApp::from_inventory_for(inventory, Some(&signer))?;
+fn bind_signed(
+    bytes: &[u8],
+    apk: &impl package::Declares,
+    signature: &signature::VerifiedSignature,
+) -> io::Result<AdmittedApp> {
+    let (scheme, signer) = package::settings::initial::certificate_metadata(bytes)?;
+    if scheme != signature.scheme || signature.signers.as_slice() != [signer.as_str()] {
+        return Err(ErrorKind::PermissionDenied.into());
+    }
+    bind(apk, signer)
+}
+
+fn bind(apk: &impl package::Declares, signer: String) -> io::Result<AdmittedApp> {
+    let app = PendingApp::from_inventory_for(apk, Some(&signer))?;
     let declared_processes =
-        package::app_info::declared_processes(&inventory.manifest).map_err(io::Error::other)?;
+        package::app_info::declared_processes(apk.manifest()).map_err(io::Error::other)?;
     let id = AdmittedApp::bind_session(
         app.digest,
         signer,
@@ -45,7 +57,7 @@ fn bind(inventory: &package::Inventory, signer: String) -> io::Result<AdmittedAp
         app.target_sdk,
         declared_processes,
     )?;
-    catalog::admit(id, inventory).map_err(io::Error::other)?;
+    catalog::admit(id, apk).map_err(io::Error::other)?;
     Ok(id)
 }
 
@@ -69,14 +81,21 @@ pub fn bind_installed_worker(file: File, expected: &str) -> io::Result<()> {
     if !before.is_file() || before.nlink() != 1 || before.len() > SOURCE_LIMIT {
         return Err(ErrorKind::InvalidData.into());
     }
-    let mut bytes = vec![0; before.len() as usize];
-    file.read_exact_at(&mut bytes, 0)?;
+    let bytes = timed_bytes("bind.read", before.len(), || {
+        let mut bytes = vec![0; before.len() as usize];
+        file.read_exact_at(&mut bytes, 0).map(|()| bytes)
+    })?;
     private_files::same_version(&before, &file.metadata()?)?;
-    if sha256_hex(&bytes) != expected {
+    if timed_bytes("bind.hash", before.len(), || sha256_hex(&bytes)) != expected {
         return Err(ErrorKind::PermissionDenied.into());
     }
-    let inventory = package::inspect(&bytes).map_err(io::Error::other)?;
-    let (_, signer) = package::settings::initial::certificate_metadata(&bytes)?;
-    bind(&inventory, signer)?;
+    // Its own reading of the manifest in the bytes that it just checked. What
+    // may run is decided entry by entry, in `admit_package_code` and by ART.
+    let outline =
+        timed("bind.outline", || package::outline(&bytes, expected)).map_err(io::Error::other)?;
+    let (_, signer) = timed("bind.certificate", || {
+        package::settings::initial::certificate_metadata(&bytes)
+    })?;
+    timed("bind.identity", || bind(&outline, signer))?;
     Ok(())
 }

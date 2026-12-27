@@ -1483,6 +1483,24 @@ impl<A: App> ActivityAuthority<'_, A> {
         }
     }
 
+    /// Whether the next Activity took the place of one that has no window.
+    fn replace_without_window(&mut self) -> Result<bool, Refusal> {
+        let window = self.window.as_ref();
+        match (self.app).change_activity(WindowChange::Replace, window, ACTIVITY_TOKEN, NEXT) {
+            Ok(()) => {
+                self.window_drawn = false;
+                self.window_presented = false;
+                Ok(true)
+            }
+            Err(error) if error.kind() == io::ErrorKind::ResourceBusy => Ok(false),
+            Err(error) => {
+                self.state = State::Lost;
+                let reason = format!("window transfer: {error}");
+                Err(Refusal::Exception(EX_ILLEGAL_STATE, reason))
+            }
+        }
+    }
+
     /// Whether the window changed. A dialog or a queued frame can hold it
     /// for a moment, except when there is no window to wait for.
     fn transfer(&mut self, change: WindowChange, old: u64, new: u64) -> Result<bool, Refusal> {
@@ -1952,15 +1970,20 @@ impl<A: App> ActivityAuthority<'_, A> {
                 unreachable!()
             };
             // r1 finishes a noHistory Activity once another one covers it.
-            if !finishing && !self.leaves_no_history() {
+            let finishes = finishing || self.leaves_no_history();
+            // One that finishes after it added a window keeps it until the next
+            // one covers it, as in r1. Only without a window is it replaced.
+            if !finishes || !self.replace_without_window()? {
                 self.handoff = Handoff::Covering {
                     launch,
                     request,
                     attempts: 0,
                 };
+                if finishes {
+                    self.finish_covered(ACTIVITY_TOKEN, 0, None);
+                }
                 return self.cover();
             }
-            self.transfer(WindowChange::Replace, ACTIVITY_TOKEN, NEXT)?;
             self.start.launch = *launch;
             return self.launch();
         }

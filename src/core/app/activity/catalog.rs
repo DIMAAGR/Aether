@@ -17,14 +17,14 @@ pub(super) struct Entry {
 /// the item. The digest is pinned by the caller and fixes the signer.
 pub(in crate::core::app) fn admit(
     app: AdmittedApp,
-    inventory: &crate::android::package::Inventory,
+    apk: &impl crate::android::package::Declares,
 ) -> Result<(), &'static str> {
-    let manifest = &inventory.manifest;
+    let manifest = apk.manifest();
     let launcher = manifest
         .activity_declarations
         .iter()
         .find(|a| Some(&a.name) == manifest.launcher_activity.as_ref());
-    if inventory.sha256 != app.digest() {
+    if apk.sha256() != app.digest() {
         return Err("digest fora do registro");
     }
     if manifest.package != app.package() {
@@ -43,14 +43,14 @@ pub(in crate::core::app) fn admit(
         Some(a) if a.name == app.launcher() && a.enabled => {}
         _ => return Err("launcher diferente do registro"),
     }
-    visual_profile(inventory).map(|_| ())
+    visual_profile(apk).map(|_| ())
 }
 
 /// The shared visual shape, independent of the compiled admission row.
 pub(in crate::core::app) fn visual_profile(
-    inventory: &crate::android::package::Inventory,
+    apk: &impl crate::android::package::Declares,
 ) -> Result<&str, &'static str> {
-    let manifest = &inventory.manifest;
+    let manifest = apk.manifest();
     let launcher = manifest
         .activity_declarations
         .iter()
@@ -76,7 +76,7 @@ pub(in crate::core::app) fn visual_profile(
     // Because `sharedUserId` is refused above, global processes remain strictly
     // isolated to this app's UID and session.
     crate::android::package::app_info::declared_processes(manifest)?;
-    if !inventory.native.is_empty() && !inventory.native.iter().any(|l| l.abi == "arm64-v8a") {
+    if apk.has_native(None) && !apk.has_native(Some("arm64-v8a")) {
         return Err("código nativo sem arm64-v8a");
     }
     Ok(&launcher.name)

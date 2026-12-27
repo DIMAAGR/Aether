@@ -4,6 +4,7 @@ use super::*;
 use crate::android::package::{self, signature};
 use crate::core::app::policy::{self, Mode, Operation, Origin, Place, Signature};
 use crate::platforms::session_control::{self, Request, SessionControl};
+use crate::platforms::stages::{self, timed};
 use std::os::unix::ffi::OsStringExt;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::PathBuf;
@@ -78,7 +79,7 @@ impl std::ops::Deref for ApkBytes {
 
 fn selection_with_data(
     target: &str,
-) -> io::Result<Option<(AdmittedApp, Option<(ApkBytes, package::Inventory)>)>> {
+) -> io::Result<Option<(AdmittedApp, Option<(ApkBytes, package::Outline)>)>> {
     if let Some(app) = named(target) {
         return Ok(Some((app, None)));
     }
@@ -302,8 +303,8 @@ fn resolve_locked_with_preverified(
     reservation: &Reservation,
     lease: &volume::Lease,
     app: AdmittedApp,
-    preverified: Option<(ApkBytes, package::Inventory)>,
-) -> io::Result<(catalog::Entry, ApkBytes, Option<package::Inventory>)> {
+    preverified: Option<(ApkBytes, package::Outline)>,
+) -> io::Result<(catalog::Entry, ApkBytes, Option<package::Outline>)> {
     if let Some((bytes, inventory)) = preverified {
         pending::reject_pending(&reservation.0)?;
         let name = format!("{}.apk", app.stem());
@@ -382,7 +383,7 @@ fn open_with_preverified(
     room: &Room,
     app: AdmittedApp,
     fresh: Option<volume::SettingsTables>,
-    preverified: Option<(ApkBytes, package::Inventory)>,
+    preverified: Option<(ApkBytes, package::Outline)>,
     opening: Opening,
 ) -> io::Result<bool> {
     let Opening {
@@ -402,7 +403,9 @@ fn open_with_preverified(
     lease.binding.checked(store)?;
     let client = dir.join(format!("{}.apk", app.stem()));
     let (entry, bytes, inventory) =
-        resolve_locked_with_preverified(reservation, lease, app, preverified)?;
+        timed("launch.resolve", || {
+            resolve_locked_with_preverified(reservation, lease, app, preverified)
+        })?;
     if !regime.uses_system_server() {
         let fresh = match fresh {
             Some(tables) => Some(tables),
@@ -526,6 +529,9 @@ pub(super) fn launch(
         }
     }
     let start = (logs == LaunchLogs::Full).then(uptime_ns).transpose()?;
+    if logs == LaunchLogs::Full {
+        stages::enable();
+    }
     if matches!(hold, Window::Interactive(301..)) {
         return Err(io::ErrorKind::InvalidInput.into());
     }
@@ -808,7 +814,7 @@ fn launch_installed(target: &str, opening: Opening<'_>) -> io::Result<bool> {
     let Opening {
         hold, logs, regime, ..
     } = opening;
-    let (app, preverified) = selection_with_data(target)?.ok_or_else(|| {
+    let (app, preverified) = timed("launch.select", || selection_with_data(target))?.ok_or_else(|| {
         io::Error::new(
             io::ErrorKind::NotFound,
             "aplicativo não instalado e nenhum APK com esse nome",
@@ -844,14 +850,15 @@ fn launch_installed(target: &str, opening: Opening<'_>) -> io::Result<bool> {
         None
     } else {
         if preverified.is_none() && (named(target).is_none() || has_container(app)?) {
-            container::verify_admitted(app)?;
+            timed("launch.verify_admitted", || container::verify_admitted(app))?;
         }
         preverified
     };
     if let Some(container) = &shared {
         administration::opened(&container.0);
     }
-    open_with_preverified(&Room::open(&dir)?, app, None, preverified, opening)
+    let room = timed("launch.room", || Room::open(&dir))?;
+    open_with_preverified(&room, app, None, preverified, opening)
 }
 
 /// Registry lookup only. Absence is not a rejection by the stopped installer.

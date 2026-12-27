@@ -243,7 +243,7 @@ pub(crate) fn verify_for_storage_with_digest(
 }
 
 #[cfg(not(test))]
-fn cache_dir(create: bool) -> Option<File> {
+pub(super) fn cache_dir(create: bool) -> Option<File> {
     let home = std::env::var_os("HOME").map(PathBuf::from)?;
     if !home.is_absolute() {
         return None;
@@ -252,7 +252,7 @@ fn cache_dir(create: bool) -> Option<File> {
 }
 
 #[cfg(test)]
-fn cache_dir(_create: bool) -> Option<File> {
+pub(super) fn cache_dir(_create: bool) -> Option<File> {
     None
 }
 
@@ -415,7 +415,7 @@ fn verify_snapshot_cached(
     }
 }
 
-fn hex_digest(value: &str) -> bool {
+pub(super) fn hex_digest(value: &str) -> bool {
     value.len() == 64
         && value
             .bytes()
@@ -571,6 +571,7 @@ mod tests {
         fs::write(&empty, b"").unwrap();
         let file = File::open(&empty).unwrap();
         assert!(read_cached(&dir, APK, false).is_some());
+        #[cfg(feature = "keystore")]
         assert!(verify_file_with_digest(&file, "not-a-hex-digest").is_err());
         fs::remove_dir_all(&home).unwrap();
     }

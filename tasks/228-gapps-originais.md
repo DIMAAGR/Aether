@@ -1,6 +1,6 @@
 # AET-228 — GApps: achar o original de um APK remontado
 
-**Marco:** M07.5 · **Estado:** Planejada, aguarda o [ADR 115](../docs/decisions/decisoes.md#adr-115--importação-de-distribuições-gapps) · **Depende de:** AET-227
+**Marco:** M07.5 · **Estado:** Planejada · **Depende de:** AET-227
 
 **Objetivo.** Trocar cada APK remontado pelo original íntegro, com consentimento.
 

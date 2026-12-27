@@ -40,10 +40,10 @@ impl PendingApp {
     }
 
     pub(super) fn from_inventory_for(
-        inventory: &crate::android::package::Inventory,
+        apk: &impl crate::android::package::Declares,
         single_signer_sha256: Option<&str>,
     ) -> io::Result<Self> {
-        let manifest = &inventory.manifest;
+        let manifest = apk.manifest();
         let app = Self {
             package: manifest.package.clone(),
             version: manifest.version_code.ok_or(INVALID)?,
@@ -53,8 +53,8 @@ impl PendingApp {
                 .ok_or(INVALID)?
                 .parse()
                 .map_err(|_| INVALID)?,
-            digest: inventory.sha256.clone(),
-            launcher: catalog::visual_profile(inventory)
+            digest: apk.sha256().to_owned(),
+            launcher: catalog::visual_profile(apk)
                 .map_err(io::Error::other)?
                 .to_owned(),
         };

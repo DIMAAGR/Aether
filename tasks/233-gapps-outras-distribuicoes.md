@@ -1,6 +1,6 @@
 # AET-233 — GApps: MindTheGapps, NikGapps e BiTGApps
 
-**Marco:** M07.5 · **Estado:** Planejada, aguarda o [ADR 115](../docs/decisions/decisoes.md#adr-115--importação-de-distribuições-gapps) · **Depende de:** AET-227, AET-229
+**Marco:** M07.5 · **Estado:** Planejada · **Depende de:** AET-227, AET-229
 
 **Objetivo.** Ler as outras três distribuições pelo mesmo caminho.
 

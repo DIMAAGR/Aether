@@ -416,15 +416,35 @@ impl<A: App> ActivityAuthority<'_, A> {
         Ok(())
     }
 
+    /// Whichever process of this app declares it. As in r1, whether the caller
+    /// may use it is decided before any process starts.
     pub(super) fn provide_now(&mut self, uid: u32, id: u32, session: u32, authority: &str) {
-        let found = (self.start.bind.providers.iter())
-            .position(|info| names(info, authority))
-            .filter(|place| self.lets_in(uid, *place))
-            .and_then(|place| self.providers.iter().find(|(at, _)| *at == place));
-        let handle = found.map(|(_, handle)| *handle);
-        if handle.is_none() {
+        let info = (self.start.packages.as_ref())
+            .and_then(|packages| packages.declared_provider(&self.start.bind.info, authority).ok()?);
+        let Some(info) = info.filter(|info| self.lets_in(uid, info)) else {
             eprintln!("neighbors: provider {authority} is not for uid {uid}");
+            return self.settle_provider(session, id, None);
+        };
+        let process = (info.component.process_name.as_deref())
+            .unwrap_or(&self.start.bind.package_name)
+            .to_owned();
+        match self.provider_for_other(&process, authority, session, id) {
+            Ok(Some(handle)) => self.settle_provider(session, id, Some(handle)),
+            Ok(None) => {}
+            Err(Refusal::Exception(_, reason)) => {
+                eprintln!("neighbors: provider {authority}: {reason}");
+                self.settle_provider(session, id, None);
+            }
         }
+    }
+
+    /// Answer `PROVIDE`. The session that asked stays held while it uses it.
+    pub(in super::super) fn settle_provider(
+        &mut self,
+        session: u32,
+        id: u32,
+        handle: Option<u32>,
+    ) {
         let (mut w, mut objects) = (Writer::default(), Vec::new());
         w.interface(LINK).i32(id as i32);
         match handle {
@@ -432,7 +452,7 @@ impl<A: App> ActivityAuthority<'_, A> {
             None => w.null_binder(),
         }
         if let Err(error) = (self.app).send(session, PROVIDED, Parcel::new(w.bytes, objects)) {
-            eprintln!("neighbors: provider {authority}: {error}");
+            eprintln!("neighbors: provider: {error}");
         }
         if handle.is_some() {
             (self.neighbors.providers.leases).push(Lease { session, id });
@@ -443,8 +463,7 @@ impl<A: App> ActivityAuthority<'_, A> {
 
     /// `ContentProviderHelper.checkContentProviderPermission`. The provider
     /// itself checks each call again.
-    fn lets_in(&mut self, uid: u32, place: usize) -> bool {
-        let info = &self.start.bind.providers[place];
+    fn lets_in(&mut self, uid: u32, info: &ProviderInfo) -> bool {
         let Some(others) = &mut self.start.others else {
             return false;
         };
@@ -477,6 +496,10 @@ impl<A: App> ActivityAuthority<'_, A> {
         if let Some(at) = leases.iter().position(same) {
             leases.swap_remove(at);
             self.services.release(self.app, session);
+        } else {
+            for _ in 0..self.forget_waiting(session, Some(id)) {
+                self.services.release(self.app, session);
+            }
         }
         Ok(())
     }
@@ -487,16 +510,17 @@ impl<A: App> ActivityAuthority<'_, A> {
         if modes & MODES == 0 || package == self.start.bind.package_name {
             return Ok(());
         }
-        let allowed = authority_of(&uri).is_some_and(|authority| {
-            (self.start.bind.providers.iter()).any(|info| {
-                let patterns = info.uri_permission_patterns.as_deref().unwrap_or_default();
-                names(info, authority)
-                    && info.grant_uri_permissions
-                    && (patterns.is_empty()
-                        || patterns
-                            .iter()
-                            .any(|pattern| pattern.accepts(path_of(&uri))))
-            })
+        let info = authority_of(&uri).and_then(|authority| {
+            let packages = self.start.packages.as_ref()?;
+            packages.declared_provider(&self.start.bind.info, authority).ok()?
+        });
+        let allowed = info.is_some_and(|info| {
+            let patterns = info.uri_permission_patterns.as_deref().unwrap_or_default();
+            info.grant_uri_permissions
+                && (patterns.is_empty()
+                    || patterns
+                        .iter()
+                        .any(|pattern| pattern.accepts(path_of(&uri))))
         });
         if !allowed {
             return Err(Refusal::Exception(

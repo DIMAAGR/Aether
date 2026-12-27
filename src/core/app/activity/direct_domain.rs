@@ -6,6 +6,7 @@ use crate::android::{
     binder::{self, FixturePrincipal as Principal, ManagerChannel},
     display::PrivateDisplay,
 };
+use crate::platforms::stages::{self, timed};
 use std::sync::{Arc, mpsc::Receiver};
 
 #[path = "angle.rs"]
@@ -64,6 +65,7 @@ fn run(
     let projection = stage(logs, session.trace)?;
     if session.trace {
         log(logs, "activation.jsonl")?;
+        stages::attach(log(logs, "stages.jsonl")?)?;
     }
     log(logs, "regime.json")?.write_all(
         Regime::QuickCore
@@ -146,9 +148,11 @@ fn run(
 }
 
 fn stage(logs: &Path, trace: bool) -> io::Result<app_snapshot::Projection> {
-    snapshot::create(logs, snapshot::Role::System)?;
-    let projection = reuse::measure(trace, logs, "apex", || role_apex::stage(logs))?;
-    boot_files::direct(logs)?;
+    timed("session.snapshot", || snapshot::create(logs, snapshot::Role::System))?;
+    let projection = timed("session.apex", || {
+        reuse::measure(trace, logs, "apex", || role_apex::stage(logs))
+    })?;
+    timed("session.boot_files", || boot_files::direct(logs))?;
     Ok(projection)
 }
 
@@ -160,7 +164,7 @@ pub(in super::super) fn start_allocator(logs: &Path, client: UnixStream) -> io::
     command.arg("--registered").stdin(Stdio::null());
     process::inherit_adapter_endpoint(&mut command, owner);
     let mut child = app_worker::start_service(command, logs, "graphics-allocator")?;
-    registration(signal)?;
+    timed("open.allocator_ready", || registration(signal))?;
     if child.0.try_wait()?.is_some() {
         return Err(io::ErrorKind::NotConnected.into());
     }
@@ -191,7 +195,7 @@ fn with_manager(
     consume: impl FnOnce() -> io::Result<()>,
 ) -> io::Result<()> {
     use std::sync::mpsc::RecvTimeoutError;
-    ready.recv_timeout(timeout).map_err(|err| {
+    timed("session.servicemanager_ready", || ready.recv_timeout(timeout)).map_err(|err| {
         match err {
             RecvTimeoutError::Timeout => io::Error::new(io::ErrorKind::TimedOut, "servicemanager.ready: tempo esgotado"),
             RecvTimeoutError::Disconnected => io::Error::new(io::ErrorKind::NotConnected, "servicemanager.ready: canal encerrado antes da prontidão (consulte servicemanager.stderr com -l)"),
@@ -296,7 +300,8 @@ impl Direct {
         )?
         .ok_or(io::ErrorKind::PermissionDenied)?;
         // SAFETY: the session owner retains the fixed-size clones through join.
-        let readiness = unsafe { snapshot::visual_readiness(logs)? };
+        let readiness =
+            timed("session.properties", || unsafe { snapshot::visual_readiness(logs) })?;
         let control = if trace || measure {
             Some(binder::SessionControl::Observe {
                 output: trace.then(|| log(logs, "authority.stderr")).transpose()?,
@@ -306,7 +311,7 @@ impl Direct {
         } else {
             None
         };
-        let (evaluator, policy) = binder_policy::direct(logs)?;
+        let (evaluator, policy) = timed("session.policy", || binder_policy::direct(logs))?;
         let result = std::thread::scope(move |scope| {
             let broker = scope.spawn(move || {
                 binder::supervise(

@@ -10,6 +10,9 @@ pub(crate) use macos::metal;
 #[cfg(feature = "rust-window")]
 pub(crate) use macos::run_window;
 
+#[doc(hidden)]
+pub use macos::stages;
+
 // A seleção do backend de cada capacidade fica nesta fronteira.
 #[cfg(feature = "keystore")]
 pub(crate) use macos::{

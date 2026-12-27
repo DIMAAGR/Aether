@@ -48,6 +48,52 @@ pub struct Inventory {
     pub native: Vec<NativeLibrary>,
 }
 
+/// What the manifest and the index of an APK declare. It says nothing of the
+/// contents of the code, which whoever runs it still checks.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Outline {
+    pub sha256: String,
+    pub manifest: Manifest,
+    /// The ABIs with libraries, sorted and once each.
+    pub abis: Vec<String>,
+}
+
+/// What names an app: the same facts from a whole inventory or an outline.
+pub trait Declares {
+    fn sha256(&self) -> &str;
+    fn manifest(&self) -> &Manifest;
+    /// Whether it has native code for an ABI, or for any with `None`.
+    fn has_native(&self, abi: Option<&str>) -> bool;
+}
+
+impl Declares for Inventory {
+    fn sha256(&self) -> &str {
+        &self.sha256
+    }
+
+    fn manifest(&self) -> &Manifest {
+        &self.manifest
+    }
+
+    fn has_native(&self, abi: Option<&str>) -> bool {
+        (self.native.iter()).any(|library| abi.is_none_or(|abi| library.abi == abi))
+    }
+}
+
+impl Declares for Outline {
+    fn sha256(&self) -> &str {
+        &self.sha256
+    }
+
+    fn manifest(&self) -> &Manifest {
+        &self.manifest
+    }
+
+    fn has_native(&self, abi: Option<&str>) -> bool {
+        (self.abis.iter()).any(|own| abi.is_none_or(|abi| own == abi))
+    }
+}
+
 impl Inventory {
     /// ABIs com bibliotecas, em ordem alfabética.
     pub fn abis(&self) -> Vec<&str> {
