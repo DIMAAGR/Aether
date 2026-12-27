@@ -1,0 +1,29 @@
+ask.plain=started
+ask.plain_saw=caller=null class=Screen data=null referrer=null root=false text=ação
+ask.plain_life=pause resume
+ask.answer=started
+ask.answer_saw=caller=org.example.screensasker class=Screen data=example:given referrer=android-app://org.example.screensasker root=false text=ação
+ask.answer_result=7:42:answered example:answer caller=org.example.screensasker class=Screen data=example:given referrer=android-app://org.example.screensasker root=false text=ação
+ask.answer_life=pause result resume
+ask.silent=started
+ask.silent_result=8:0:none
+ask.task=started
+ask.task_result=9:0:none
+ask.task_saw=caller=null class=Screen data=null referrer=android-app://org.example.screensasker root=true text=ação
+ask.alias=started
+ask.alias_result=nothing
+ask.application=started
+ask.application_saw=nothing
+ask.private=java.lang.SecurityException
+ask.guarded=java.lang.SecurityException
+ask.absent=android.content.ActivityNotFoundException
+ask.absent_result=android.content.ActivityNotFoundException
+ask.hidden=android.content.ActivityNotFoundException
+ask.package=android.content.ActivityNotFoundException
+ask.launch_intent=Intent { act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10000000 pkg=org.example.screens cmp=org.example.screens/.OwnerActivity }
+ask.account_screen=screen
+ask.account=android.accounts.OperationCanceledException
+ask.account_refused=android.accounts.OperationCanceledException
+ask.account_silent=android.accounts.OperationCanceledException
+ask.account_private=android.accounts.OperationCanceledException
+ask.crash=started

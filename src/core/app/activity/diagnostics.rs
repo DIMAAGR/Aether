@@ -652,6 +652,7 @@ fn check_ended(mut input: impl BufRead, preview: bool, end: End) -> io::Result<(
     let mut line = Vec::new();
     let mut last = 0u64;
     let mut revoked = false;
+    let mut unseen = false;
     let mut number = 0u64;
     loop {
         line.clear();
@@ -691,7 +692,14 @@ fn check_ended(mut input: impl BufRead, preview: bool, end: End) -> io::Result<(
                 return Err(io::ErrorKind::InvalidData.into());
             }
         }
+        unseen |= line == b"closed unseen\n";
         revoked = line == b"revoked\n";
+    }
+    if preview && revoked && unseen && last == 0 {
+        // A clean end, and still no proof that the app shows anything.
+        return Err(io::Error::other(
+            "o app fechou antes de mostrar a primeira imagem",
+        ));
     }
     if preview && ((!revoked && end == End::Drained) || last == 0) {
         return Err(io::ErrorKind::UnexpectedEof.into());
@@ -778,7 +786,10 @@ fn direct_receipts_require_order_and_terminal_revocation() {
     assert!(departed(fatal).is_err());
     let check = |text: &str| check_stream(text.as_bytes(), true);
     assert!(check("presented=1 time=2.5\npanel receipt=1\npresented=4 time=3\nrevoked\n").is_ok());
+    let unseen = check("closed unseen\nrevoked\n").unwrap_err();
+    assert!(unseen.to_string().contains("antes de mostrar"));
     for bad in [
+        "closed unseen\n",
         "revoked\n",
         "presented=2 time=1\n",
         "presented=2 time=1\npresented=2 time=3\nrevoked\n",

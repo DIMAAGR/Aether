@@ -150,6 +150,7 @@ A referência também mostrou:
 - Uma tela que mostrou janela encerra a sessão ao terminar. Se outra tela já espera, usa a mesma janela. O pedido que chegou tarde vai para a sessão seguinte.
 - Abrir por alias que não é o do launcher passou a funcionar, e `getLaunchIntentForPackage` responde por outro app visível.
 - **Limite.** Com a tela do Mac bloqueada, a janela não apresenta nem fecha, e o próximo pedido espera o desbloqueio. Causa vista em 27/12/2026: o macOS não chama o aviso de apresentação do quadro, nem como descartado, e a janela só fecha depois dele. Mudar isso pede uma mensagem nova no protocolo da janela. Fica para a [janela em Rust](211-zephyr-apresentador-rust.md), que precisa fechar sem ter mostrado nada.
+- **Resolvido em parte na `0.23.52+210`.** A janela que nunca mostrou nada fecha. Com o Mac bloqueado, a sonda foi de 16 para 26 de 31, e a escolha de conta, de 81 para 85 de 91. As seis restantes da escolha dependem de alguém ver a lista. Nas telas, sobra uma segunda tela aberta sobre outra que nunca apareceu: ela espera o desbloqueio.
 
 **Passo 3, o fim de uma sessão (27/12/2026, `0.23.51+209`). Concluído.** No Android, o processo do app continua depois que a janela fecha. Aqui a sessão acaba com ela, e um pedido de conta podia chegar no meio disso.
 

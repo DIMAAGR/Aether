@@ -677,7 +677,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
     // offered frame by name, without a receipt, so the producer can finish.
     // The display link also stops while the window is off screen.
     private func withdrawCovered() {
-        guard closing, !ending, let pending,
+        guard closing || closeDeferred, !ending, let pending,
               window?.occlusionState.contains(.visible) != true,
               awaitingVisible || retryLink != nil else { return }
         let number = overtaken.first ?? pending
@@ -688,7 +688,15 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         self.pending = nil
         print("covered frame=\(number) withdrawn")
         if revoked { finish(true); return }
-        var packet = (Int64.min | (10 << 32) | (number >= 1 << 62 ? 0 : number)).littleEndian
+        // A window that never showed anything cannot ask to close. This says
+        // both that it closes and that nobody saw the frame.
+        let unseen = !closing
+        if unseen {
+            stopInput()
+            print("closed unseen")
+        }
+        let kind: Int64 = unseen ? 12 : 10
+        var packet = (Int64.min | (kind << 32) | (number >= 1 << 62 ? 0 : number)).littleEndian
         // A failed write means the producer already left. Its EOF decides.
         _ = write(channel, &packet, 8)
     }
@@ -2528,24 +2536,30 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         guard last > 0 else {
             if !closeDeferred { print("close deferred until first receipt") }
             closeDeferred = true
+            withdrawCovered()
             return false
-        }
-        if let view = sender.contentView as? AndroidContent {
-            view.cancel()
-            view.deliver = nil
         }
         #if AETHER_DRAWABLE_EVIDENCE
         evidence.save("close")
         #endif
-        closing = true
+        stopInput()
         var close = (Int64.min | (9 << 32)).littleEndian
         guard write(channel, &close, 8) == 8 else { finish(false); return false }
         print("close sent")
+        withdrawCovered()
+        return false
+    }
+
+    private func stopInput() {
+        if let view = window?.contentView as? AndroidContent {
+            view.cancel()
+            view.deliver = nil
+        }
+        closing = true
+        closeDeferred = false
         // ActivityRecord in r1 gives an app 500 ms to pause and 11 s to stop. One
         // that is still linking its programs needs more than a few of them.
         DispatchQueue.main.asyncAfter(deadline: .now() + 12) { [weak self] in self?.finish(false) }
-        withdrawCovered()
-        return false
     }
 
     func windowWillClose(_ notification: Notification) { finish(false) }

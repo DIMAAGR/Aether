@@ -132,7 +132,8 @@ fn control(packet: &[u8; 13], pid: u32, presented: bool) -> io::Result<Control> 
         // The compositor already bounds both dimensions by this producer's
         // complete extent. No second display profile in the controller.
         8 if presented && packet[5..9] != [0; 4] && packet[9..] != [0; 4] => Ok(Control::Resize),
-        9 if presented && empty => Ok(Control::Close),
+        // The compositor also ends a window that nobody could see.
+        9 if empty => Ok(Control::Close),
         _ => Err(io::ErrorKind::InvalidData.into()),
     }
 }
@@ -922,11 +923,11 @@ mod tests {
     }
 
     #[test]
-    fn only_the_presented_producer_can_request_close() {
+    fn only_the_producer_can_resize_what_is_shown_or_close() {
         for (action, w, h) in [(7, 0, 0), (8, 560, 420), (9, 0, 0)] {
             let p = packet(action, 41, w, h);
             assert!(control(&p, 42, true).is_err());
-            assert_eq!(control(&p, 41, false).is_ok(), action == 7);
+            assert_eq!(control(&p, 41, false).is_ok(), action != 8);
             assert_eq!(control(&p, 41, true).is_ok(), action != 7);
         }
         for bad in [
@@ -935,7 +936,7 @@ mod tests {
             packet(9, 41, 1, 0),
             packet(9, 0, 0, 0),
         ] {
-            assert!(control(&bad, 41, true).is_err());
+            assert!(control(&bad, 41, true).is_err() && control(&bad, 41, false).is_err());
         }
     }
 

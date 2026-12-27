@@ -50,6 +50,11 @@ fn covered(message: i64) -> Option<u32> {
     (message as u64 >> 32 == 0x8000_000a).then_some(message as u32)
 }
 
+/// The window closes with this offer in hand, and never showed anything.
+fn unseen(message: i64) -> Option<u32> {
+    (message >> 32 == i64::from(i32::MIN) | 12).then_some(message as u32)
+}
+
 /// The window can mix layers now, as it was asked to prepare for.
 const MIXES: i64 = i64::MIN | (11 << 32);
 
@@ -479,6 +484,17 @@ impl Queue {
     /// receipt, for as long as the window is covered.
     fn accepts_close(&self, announced: bool) -> bool {
         !self.closing && (announced || self.previous.is_some())
+    }
+
+    /// A locked Mac or a window behind others shows nothing, so the first offer
+    /// never gets its receipt. Once something was on screen, the window closes
+    /// with [`CLOSE`] and this is refused.
+    fn accepts_unseen(&self, serial: u32, announced: bool) -> bool {
+        !self.closing
+            && !announced
+            && self.previous.is_none()
+            && self.in_flight.is_some()
+            && self.holds_offer(serial, false)
     }
 
     fn ready_to_finish(&self) -> bool {
@@ -925,6 +941,10 @@ impl Queue {
         if message < 0 {
             if message == CLOSE {
                 self.closing = true;
+            }
+            // A base that another one replaces was on screen.
+            if unseen(message).is_some() {
+                return Err(io::ErrorKind::PermissionDenied.into());
             }
             return Ok(covered(message).map(|_| message));
         }
@@ -1445,6 +1465,13 @@ impl SurfaceFlinger<'_> {
                 if !queue.accepts_covered(serial, self.panel.busy(), self.finishing) {
                     return Err(io::ErrorKind::PermissionDenied.into());
                 }
+            }
+            if let Some(serial) = unseen(message)
+                && !queue.accepts_unseen(serial, self.announced)
+            {
+                return Err(io::ErrorKind::PermissionDenied.into());
+            }
+            if covered(message).or(unseen(message)).is_some() {
                 queue.closing = true;
                 queue.finish_sent |= self.finishing;
                 discard_producer(
@@ -2819,6 +2846,48 @@ mod tests {
         .unwrap();
         assert_eq!((returned, q.previous), (2, None));
         assert!(q.ready_to_finish());
+    }
+
+    #[test]
+    fn a_window_that_showed_nothing_closes_with_the_offer_that_it_holds() {
+        let layer = scene::LayerId::from_binder((1 << 32) + 1).unwrap();
+        assert_eq!(unseen(i64::MIN | (12 << 32) | 42), Some(42));
+        for other in [i64::MIN | (10 << 32) | 42, (12 << 32) | 42, CLOSE, 42] {
+            assert_eq!(unseen(other), None);
+        }
+        assert_eq!(covered(i64::MIN | (12 << 32) | 42), None);
+        let file = File::open("/dev/null").unwrap();
+        let queue = || {
+            let mut q = Queue::new(&frame(1, 1), true, UID);
+            q.enqueue(frame(1, 1), Some(&file)).unwrap();
+            q
+        };
+        let mut q = queue();
+        assert!(!q.accepts_unseen(0, false), "nothing was offered");
+        q.in_flight = Some(12);
+        q.serial = 42;
+        assert!(!q.accepts_unseen(41, false) && !q.accepts_unseen(0, false));
+        assert!(!q.accepts_unseen(42, true), "something was on screen");
+        assert!(q.accepts_unseen(42, false));
+        q.closing = true;
+        assert!(!q.accepts_unseen(42, false), "a second close");
+        let mut returned = 0;
+        q.discard(layer, |_, code, _| {
+            returned += u32::from(code == 2);
+            Ok(())
+        })
+        .unwrap();
+        assert!(returned == 1 && q.ready_to_finish());
+        let mut q = queue();
+        q.in_flight = Some(12);
+        q.serial = 42;
+        q.previous = Some((1, 1));
+        assert!(!q.accepts_unseen(42, false), "this base was on screen");
+        let (mut socket, mut presenter) = UnixStream::pair().unwrap();
+        presenter
+            .write_all(&(i64::MIN | (12 << 32) | 42).to_le_bytes())
+            .unwrap();
+        assert!(q.drain_receipt(&mut socket).is_err());
     }
 
     #[test]

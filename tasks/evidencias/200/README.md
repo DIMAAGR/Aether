@@ -1,5 +1,18 @@
 # AET-200 — Evidências
 
+## Mac bloqueado (`0.23.52+210`, 27/12/2026)
+
+Hipótese: a janela que nunca mostrou nada pode dizer que fecha, e o app dono atende o pedido seguinte sem esperar o desbloqueio.
+
+| Prova | Antes | Depois | Evidência |
+| --- | --- | --- | --- |
+| Sonda de telas | 16 de 31 | [26 de 31](screens-aether-210-locked.txt), em duas rodadas | `-092321.eVY8ROtH` |
+| Escolha de conta | 81 de 91 | [85 de 91](../201/choice-aether-210-locked.txt) | `-092702.FIC4YNwT` |
+| Fechar a Calculadora bloqueada | 16 s e `timed out` | menos de 1 s, com a razão | rodada avulsa |
+| Testes unitários | 1.369 | 1.370 aprovados, 21 ignorados | `-101339.Ck9URiW5` |
+
+**Não verificado.** A `210` com a tela desbloqueada. Até lá, os apps instalados ficam na `209`.
+
 ## Telas com o Mac desbloqueado (`0.23.51+209`, 27/12/2026)
 
 Mac M3, macOS 27, laboratório em Legacy. Referência: Android 15.
