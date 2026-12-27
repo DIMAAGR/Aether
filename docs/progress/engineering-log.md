@@ -95,7 +95,7 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
-**2026-12-27 · 0.23.53+211 goes to the installed apps.** Accounts 105 of 105 and account choice 91 of 91. The screens battery passed whole in 12 of 14 runs. In one of the other two, somebody was using the Mac and the test window took the focus, was resized and lost it, which ran out the waits of the probe. The other came right after an unlock, and its session was already gone, so its cause is not proved. [Evidence](../../tasks/evidencias/200/README.md).
+**2026-12-27 · 0.23.53+211 goes to the installed apps.** Accounts 105 of 105 and account choice 91 of 91. The screens battery passed whole in 11 of 13 runs. In one of the other two, the test window took the focus, was resized many times and lost it, which probably ran out the waits of the probe; this was read in the session, not reproduced. The other came right after an unlock, and its session was already gone, so its cause is not proved. [Evidence](../../tasks/evidencias/200/README.md).
 
 **2026-12-27 · The Rust window draws, and answers with a real receipt · laboratory only.** The graphics core reads the image of another process on its own mapping, without a copy, and draws it on the screen with Metal 4. 60 images had 60 receipts in order, each after both the GPU and the display confirmed it, in a median of 33.1 ms. Repeated numbers, numbers that go back and an image before the last receipt end the session. Images in GPU memory, dialogs and input are not there yet. [Task](../../tasks/211-zephyr-apresentador-rust.md).
 
