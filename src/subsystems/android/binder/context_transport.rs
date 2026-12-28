@@ -113,7 +113,7 @@ impl RemoteContext {
         if request.len() > MAX_ACCESS_SIZE {
             return Err(io::ErrorKind::InvalidInput.into());
         }
-        let mut frame = Vec::with_capacity(3 + request.len());
+        let mut frame = Vec::with_capacity(1 + 8 + 2 + request.len());
         frame.push(COMPUTE_ACCESS);
         frame.extend_from_slice(&tid.to_le_bytes());
         frame.extend_from_slice(&(request.len() as u16).to_le_bytes());
@@ -256,9 +256,12 @@ impl RemoteContext {
             (false, true) => ACQUIRE_SUSPEND_BLOCKER,
             (false, false) => RELEASE_SUSPEND_BLOCKER,
         };
-        let mut frame = vec![opcode, len];
-        frame.extend_from_slice(name);
-        self.exchange(&frame, |_, code| match code {
+        let mut storage = [0; 2 + u8::MAX as usize];
+        let frame = &mut storage[..2 + name.len()];
+        frame[0] = opcode;
+        frame[1] = len;
+        frame[2..].copy_from_slice(name);
+        self.exchange(frame, |_, code| match code {
             0 => Ok(()),
             2 => Err(io::ErrorKind::PermissionDenied.into()),
             5 => Err(io::ErrorKind::InvalidInput.into()),
@@ -276,10 +279,16 @@ impl RemoteContext {
         flags: u32,
         parcel: &Parcel,
     ) -> io::Result<()> {
-        if parcel.bytes.len() > MAX_PARCEL {
+        if parcel.bytes.len() > MAX_PARCEL || parcel.offsets.len() > parcel::MAX_OFFSETS {
             return Err(io::ErrorKind::InvalidInput.into());
         }
-        let mut frame = vec![if reply { REPLY } else { CALL }];
+        // Reserve before copying a potentially private payload. write_parcel
+        // adds two tag bytes, u64 offsets, a u32 length and optional region
+        // data (at most the 36-byte Settings name) to our 21-byte header.
+        let region = if parcel.region.is_some() { 36 } else { 0 };
+        let capacity = 21 + 2 + 8 * parcel.offsets.len() + 4 + parcel.bytes.len() + region;
+        let mut frame = Vec::with_capacity(capacity);
+        frame.push(if reply { REPLY } else { CALL });
         frame.extend_from_slice(&tid.to_le_bytes());
         frame.extend_from_slice(&handle.to_le_bytes());
         frame.extend_from_slice(&code.to_le_bytes());
@@ -300,8 +309,9 @@ impl RemoteContext {
     }
 
     pub(super) fn thread_exit(&self, tid: i64) -> io::Result<()> {
-        let mut frame = vec![THREAD_EXIT];
-        frame.extend_from_slice(&tid.to_le_bytes());
+        let mut frame = [0; 9];
+        frame[0] = THREAD_EXIT;
+        frame[1..].copy_from_slice(&tid.to_le_bytes());
         self.exchange(&frame, |_, status| {
             if status == 0 {
                 Ok(())
@@ -318,15 +328,16 @@ impl RemoteContext {
         nodes_only: bool,
         waitable: bool,
     ) -> io::Result<Option<Delivery>> {
-        let mut frame = vec![if nodes_only {
+        let mut frame = [0; 13];
+        frame[0] = if nodes_only {
             NODE_WORK
         } else if waitable {
             RECEIVE_OR_WAIT
         } else {
             RECEIVE
-        }];
-        frame.extend_from_slice(&tid.to_le_bytes());
-        frame.extend_from_slice(&slot.to_le_bytes());
+        };
+        frame[1..9].copy_from_slice(&tid.to_le_bytes());
+        frame[9..].copy_from_slice(&slot.to_le_bytes());
         self.exchange(&frame, |channel, kind| {
             if kind == 7 {
                 return Ok(None);
@@ -415,9 +426,11 @@ impl RemoteContext {
     }
 
     pub(super) fn acknowledge(&self, binder: u64, cookie: u64, kind: u8) -> io::Result<()> {
-        let mut frame = vec![ACK_NODE, kind];
-        frame.extend_from_slice(&binder.to_le_bytes());
-        frame.extend_from_slice(&cookie.to_le_bytes());
+        let mut frame = [0; 18];
+        frame[0] = ACK_NODE;
+        frame[1] = kind;
+        frame[2..10].copy_from_slice(&binder.to_le_bytes());
+        frame[10..].copy_from_slice(&cookie.to_le_bytes());
         self.exchange(&frame, |_, status| match status {
             0 => Ok(()),
             5 => Err(io::ErrorKind::InvalidInput.into()),
@@ -427,8 +440,10 @@ impl RemoteContext {
 
     /// Whether the node is gone. `force` ends it for whoever holds it.
     pub(super) fn retire(&self, binder: u64, force: bool) -> io::Result<bool> {
-        let mut frame = vec![RETIRE_NODE, u8::from(force)];
-        frame.extend_from_slice(&binder.to_le_bytes());
+        let mut frame = [0; 10];
+        frame[0] = RETIRE_NODE;
+        frame[1] = u8::from(force);
+        frame[2..].copy_from_slice(&binder.to_le_bytes());
         self.exchange(&frame, |_, status| match status {
             0 => Ok(true),
             7 => Ok(false),

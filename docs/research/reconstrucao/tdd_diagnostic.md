@@ -1,0 +1,25 @@
+# AET-248 · Primeira falha do convidado e recibos de encerramento
+
+Base 22f91173. A fronteira autorizada em [migração](indices/migracao.tsv) mantém a identidade de `core::app::activity::diagnostics`. Os 14 testes anteriores continuam fisicamente na fachada e são verificados pelo inventário independente. Alterações privadas, sem nova configuração, autoridade ou opção do Settings.
+
+## Leitura e decisões
+
+- [Fachada](../../../src/core/app/activity/diagnostics/mod.rs). `worker_stream` é a única abertura usada por `GuestLog::open` e `check_workers`. O_NOFOLLOW, O_NONBLOCK e teste do tipo no próprio FD continuam obrigatórios. Cada leitura tem posição independente. `category` recebe texto já decodificado por `Scratch::finish` e usa `fatal_kind` diretamente antes da política e da severidade. O adaptador de bytes `fatal` só serve aos testes. Não unificar os dois reconhecedores de cabeçalho Android. O de fatal exige TIDs u32 e verifica um formato de data e hora mais permissivo para não omitir sinais de falha.
+- [Leitura](../../../src/core/app/activity/diagnostics/guest.rs). `presenter` acompanha o arquivo pelo FD de `file`. `read` processava todas as exceções no mesmo bloco de 16 KiB, substituindo a primeira, embora recusasse substituição no bloco seguinte. Agora interrompe o laço interno ao fechar a primeira linha fatal e continua drenando o arquivo. Mantém fragmentos de até 4096 bytes e aguarda a quebra de linha. `java_failure_context` não reserva a classe antes de saber se o nome da thread é admissível. `pending_syscall` expõe somente números previstos, sem registros crus. `fatal_kind` conserva classes e precedências.
+- `worker_trace` reabre o arquivo. `stack_trace` lê no máximo 32 MiB, limita cada linha e retém até 64 entradas e 16 frames por causa. `trace_class` centraliza os mesmos limites e caracteres para a exceção depois de Process e as causas. `benchmark_failure` só usa a causa quando a classe e a thread coincidem. `report_stack` exige os dois controles do launcher. Evitar leitura conjunta sem demonstrar que os dois consumidores solicitam a mesma versão do log.
+- [Recibos](../../../src/core/app/activity/diagnostics/receipt.rs). `check_direct`, `check_background`, `check_managed` e `check_installation` preservam conjuntos distintos. `check_workers` verifica primeiro arquivos obrigatórios, depois adicionais sem repetir os obrigatórios e finalmente preview.stdout quando aplicável. `check_ended` verifica fatal antes da exceção de recibo truncado. Preservados valores finitos, ordem de apresentação, retirada terminal e exceção para sessão alterada.
+- [Retenção](../../../src/core/app/activity/diagnostics/retention.rs). `Scratch::create` e `new` configuram stderr e prendem a raiz. `host_log` reabre para anexar. `finish` distingue destino persistente de terminal e só consulta `tail` em falha. `printable` remove controles. `Scratch::drop` chama `cleanup`, delegando a `prepare_removal` só em recusa de acesso e conferindo UID e dispositivo sem seguir links. `Rotation::drop` é condicionado a retenção completa no checkout. A revisão preserva o comportamento. Não mede custo da ordenação por nome ou de retirar árvores grandes.
+
+Referência [RuntimeInit do AOSP](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/core/java/com/android/internal/os/RuntimeInit.java) para a proteção contra reentrada em exceção não tratada e [Read do Rust](https://doc.rust-lang.org/std/io/trait.Read.html) para leituras parciais. O teste corrige a consistência do diagnóstico do supervisor. Não certifica a ordem temporal de exceções simultâneas em Android.
+
+## Prova independente
+
+macOS 27.0 arm64, rustc 1.100.1. Um `evidence-run python3 -B -m unittest tests.reconstrucao.diagnostic.Diagnostic.test_NOME` por linha em cada etapa. IDs após run-20261228-. Pilotos em diretório temporário com arquivos regulares reais. Adaptadores de retenção e rotação inacessíveis por construção, sem iniciar o runtime.
+
+| ID e nome | Red (1) | Green (0) | Refactor (0) | Contraprova |
+|---|---|---|---|---|
+| R248-DIAG1 first_complete | 191553.AP0qohQu | 191646.6ic6q6Hz | 191737.hGIqvnhy | Other em late sobrepunha First em main. Todas as divisões dos bytes agora conservam First e consomem outros 50000 bytes |
+| R248-DIAG2 receipt_ownership | 191555.qfFEBdQ7 | 191648.lyLynP5r | 191738.XWGgsXZj | Comportamento anterior verde inclusive com erro fatal adicional, symlink, retirada, privacidade e causa aninhada. Red da fronteira física |
+| R248-DIAG3 filter_decode | 191618.p2d2xUXL | 191703.rGwIJ5JG | 191738.u1sKerFp | 512 conversões adicionais de UTF-8 para zero. Mantida prioridade sobre policy |
+
+191648.FyvYVAzk foi erro de compilação do adaptador do terceiro caso. A função extraída ganhou `pub(super)` ao mudar de módulo. Removida a visibilidade só no arquivo sintético, com as mesmas asserções. Refactor reuniu abertura, classificação de causa e documentação da drenagem. Integridade do legado 191739.ItyUIkC7. Reversão conjunta da fachada e dos três módulos. Preservar a regra da primeira exceção e os controles da ADR 084 em qualquer alternativa.

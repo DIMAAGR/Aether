@@ -1,6 +1,6 @@
 use super::{gate as tone, running};
 use crate::{
-    collect::{Page, Scope},
+    collect::{self, Page, Scope},
     studio::Studio,
     theme::{MONO, t},
     ui::*,
@@ -34,26 +34,13 @@ fn holding(g: &Gate) -> bool {
 
 impl Studio {
     pub fn qgk(&mut self, narrow: bool, _: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let Some(s) = self.default_session(&self.view.gate_session).cloned() else {
+        // Keep the published list alive across service_map's mutable borrow
+        // without copying the selected session's journal.
+        let sessions = std::sync::Arc::clone(&self.data.sessions);
+        let Some(s) = collect::default(&sessions, self.view.gate_session.as_deref()) else {
             return empty("No session recorded", "Gates are derived from the journal a session publishes. Open an app to create one.").into_any_element();
         };
-        let tree = gates::tree(&s);
         let needle = self.inputs.gates.read(cx).text().to_lowercase();
-        let shown: Vec<Gate> = tree
-            .iter()
-            .filter(|g| {
-                format!("{} {}", g.definition.id, g.definition.provider)
-                    .to_lowercase()
-                    .contains(&needle)
-            })
-            .cloned()
-            .collect();
-        let chosen = self.view.gate.as_deref().unwrap_or("display.buffers");
-        let current = tree
-            .iter()
-            .find(|g| g.definition.id == chosen)
-            .or(tree.first())
-            .cloned();
         let mode = self.view.gates;
         let top = row()
             .flex_wrap()
@@ -75,7 +62,7 @@ impl Studio {
             ))
             .child(super::regime_tag(s.regime))
             .child({
-                let (c, text) = running(&s);
+                let (c, text) = running(s);
                 row()
                     .gap(px(6.))
                     .text_size(px(12.))
@@ -99,18 +86,31 @@ impl Studio {
                         }),
                 ),
             );
-        let warning = notice(
-            "The session journal records owner snapshots and lifecycle events. Dormant is a reported state. Not observed means the session has no evidence for that gate.",
-        );
         if mode == 0 {
-            let map = self.service_map(&s, &needle, narrow, cx);
+            let map = self.service_map(s, &needle, narrow, cx);
             return col()
                 .child(top)
                 .child(div().pt(px(18.)).child(map))
                 .into_any_element();
         }
+        let tree = gates::tree(&s);
+        let shown: Vec<&Gate> = tree
+            .iter()
+            .filter(|g| {
+                needle.is_empty()
+                    || format!("{} {}", g.definition.id, g.definition.provider)
+                        .to_lowercase()
+                        .contains(&needle)
+            })
+            .collect();
+        // Filtering hides rows but keeps the detail of the selected gate.
+        let chosen = self.view.gate.as_deref().unwrap_or("display.buffers");
+        let current = tree
+            .iter()
+            .find(|g| g.definition.id == chosen)
+            .or_else(|| tree.first());
         let main = match mode {
-            2 => self.gate_timeline(&shown, &s, cx),
+            2 => self.gate_timeline(&shown, s, cx),
             3 => self.gate_graph(&shown, cx),
             _ => self.gate_tree(&shown, &tree, cx),
         };
@@ -127,7 +127,7 @@ impl Studio {
                         .pl(px(32.))
                         .border_l_1()
                         .border_color(t().line)
-                        .child(self.gate_detail(&g, &s)),
+                        .child(self.gate_detail(g, s)),
                 )
                 .child(
                     div()
@@ -136,20 +136,23 @@ impl Studio {
                         .pl(px(32.))
                         .border_l_1()
                         .border_color(t().line)
-                        .child(self.gate_side(&g, &tree, &s, cx)),
+                        .child(self.gate_side(g, &tree, s, cx)),
                 )
                 .into_any_element(),
             Some(g) => col()
                 .gap(px(32.))
                 .child(main)
                 .child(split(
-                    self.gate_detail(&g, &s),
-                    self.gate_side(&g, &tree, &s, cx),
+                    self.gate_detail(g, s),
+                    self.gate_side(g, &tree, s, cx),
                     300.,
                     narrow,
                 ))
                 .into_any_element(),
         };
+        let warning = notice(
+            "The session journal records owner snapshots and lifecycle events. Dormant is a reported state. Not observed means the session has no evidence for that gate.",
+        );
         col()
             .child(top)
             .child(warning.pt(px(14.)))
@@ -171,7 +174,7 @@ impl Studio {
             }))
     }
 
-    fn gate_tree(&self, shown: &[Gate], tree: &[Gate], cx: &mut Context<Self>) -> AnyElement {
+    fn gate_tree(&self, shown: &[&Gate], tree: &[Gate], cx: &mut Context<Self>) -> AnyElement {
         let observed = tree
             .iter()
             .filter(|g| g.state != State::NotObserved)
@@ -242,7 +245,7 @@ impl Studio {
             .into_any_element()
     }
 
-    fn gate_timeline(&self, shown: &[Gate], s: &Session, cx: &mut Context<Self>) -> AnyElement {
+    fn gate_timeline(&self, shown: &[&Gate], s: &Session, cx: &mut Context<Self>) -> AnyElement {
         let end = s.elapsed().max(1.);
         let at = |ms: f64| relative((ms / end) as f32);
         col()
@@ -326,7 +329,7 @@ impl Studio {
             .into_any_element()
     }
 
-    fn gate_graph(&self, shown: &[Gate], cx: &mut Context<Self>) -> AnyElement {
+    fn gate_graph(&self, shown: &[&Gate], cx: &mut Context<Self>) -> AnyElement {
         const W: f32 = 188.;
         const H: f32 = 44.;
         const X: f32 = 237.;
@@ -356,7 +359,7 @@ impl Studio {
                 let p = shown
                     .iter()
                     .position(|g| Some(g.definition.id) == shown[i].definition.parent)?;
-                Some((place[p], place[i], holding(&shown[i])))
+                Some((place[p], place[i], holding(shown[i])))
             })
             .collect();
         let wide = place.iter().map(|p| p.0).fold(0f32, f32::max) + W;
@@ -393,7 +396,7 @@ impl Studio {
                         .absolute()
                         .size_full(),
                     )
-                    .children(shown.iter().zip(place).map(|(g, (x, y))| {
+                    .children(shown.iter().zip(place).map(|(&g, (x, y))| {
                         self.gate_row(g.definition.id, cx)
                             .absolute()
                             .left(px(x))

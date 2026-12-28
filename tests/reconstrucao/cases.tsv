@@ -194,3 +194,12 @@ R251-SCOPE1	python	tests.reconstrucao.volume_scope.VolumeScope.test_private_pins
 R251-SCOPE2	python	tests.reconstrucao.volume_scope.VolumeScope.test_shared_pin	-
 R165-FILTER1	python	tests.reconstrucao.record_filter.Filter.test_filtered_indices	-
 R165-FILTER2	python	tests.reconstrucao.record_filter.Filter.test_paused_selection	-
+R248-DIAG1	python	tests.reconstrucao.diagnostic.Diagnostic.test_first_complete	-
+R248-DIAG2	python	tests.reconstrucao.diagnostic.Diagnostic.test_receipt_ownership	-
+R248-DIAG3	python	tests.reconstrucao.diagnostic.Diagnostic.test_filter_decode	-
+R249-BUF1	python	tests.reconstrucao.transport_buffer.TransportBuffer.test_access	-
+R249-BUF2	python	tests.reconstrucao.transport_buffer.TransportBuffer.test_submission	-
+R249-BUF3	python	tests.reconstrucao.transport_buffer.TransportBuffer.test_fixed_requests	-
+R249-BUF4	python	tests.reconstrucao.transport_buffer.TransportBuffer.test_suspend_names	-
+R165-VIEW1	python	tests.reconstrucao.inspector_cost.InspectorCost.test_services	-
+R165-VIEW2	python	tests.reconstrucao.inspector_cost.InspectorCost.test_gate_views	-

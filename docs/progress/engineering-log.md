@@ -95,6 +95,12 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-28 · [AET-165](../../tasks/165-contrato-gates.md) · [Inspector service path](../research/reconstrucao/tdd_inspector_cost.md).** Two service lookups avoided two trees and 8192 event copies. Gate modes retained selection and history. Two focused tests and two previous controls passed.
+
+**2026-12-28 · [AET-249](../../tasks/249-autoridades-android.md) · [Binder request buffers](../research/reconstrucao/tdd_transport_buffer.md).** Four focused tests passed. Thirty submission fixtures eliminated three to nine reallocations each. No real descriptor transfer measured.
+
+**2026-12-28 · [AET-248](../../tasks/248-ciclo-sessao.md) · [First worker failure](../research/reconstrucao/tdd_diagnostic.md).** All byte splits retained the same first Java exception. Three focused tests passed. CLI, library and test targets checked with warnings. Independent hashes matched. No legacy execution.
+
 **2026-12-28 · [AET-165](../../tasks/165-contrato-gates.md) · [Log views by snapshot](../research/reconstrucao/tdd_record_filter.md).** Two focused pilots kept the snapshot alive through paused export. The neutral view used one allocation for 6000 records. The previous collector and key controls passed. Studio checked offline.
 
 **2026-12-28 · [AET-251](../../tasks/251-recursos-host.md) · [Volume roots by ownership](../research/reconstrucao/tdd_volume_scope.md).** Private and shared fixtures retained four descriptors in total instead of seven. Two ownership and two traversal controls passed. WAL locks were simulated.

@@ -29,3 +29,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_stop.md). S4 a S9 aprovados. Uma sonda antes da inscrição e outra após. A confirmação exige envio bem-sucedido. Pendentes cancelamento forçado, saturação e geração.
 
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_cancel.md). Confirmação de posse antes do sinal. Três pilotos novos e dois controles de coleta verdes. Sem prazo garantido para recusa permanente.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_diagnostic.md). Diagnóstico separado por responsabilidade. Mesma primeira exceção em cada fragmentação, nenhuma revalidação de UTF-8 após a decodificação. Testes anteriores preservados.
