@@ -35,3 +35,7 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_posix_watch.md). Janela e ANGLE usam a fila comum. Tratados ESRCH na inscrição, EINTR e perda de posse. Quatro filhos reais sem janela ou porta Mach.
 
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_supervision_text.md). Onze cenários mantiveram a causa e o recibo. Cada erro agora é formatado uma vez.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_guest_budget.md). VIEW6 verde. Preserva a primeira exceção completa e o cursor sem aguardar indefinidamente o fim de arquivo sob produção contínua. Falta integração com a fila real.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_retention.md). RET1 e RET2 verdes. Queda do stderr não interrompe a gravação filtrada. Leituras privadas compartilham a checagem do descritor. Troca simultânea do diretório ainda sem prova.

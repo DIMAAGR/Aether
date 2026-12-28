@@ -45,11 +45,11 @@ pub(crate) struct Stamp {
     pub realtime_ns: u64,
 }
 
-/// A composição liga open/read_object/publish/remove de private_files a
+/// A composição liga open_lock/read_object/publish/remove de private_files a
 /// lock_exclusive do host. A abertura cria uma descrição própria por chamada.
 /// O bloqueio é não bloqueante e cai ao fechar o último descritor.
 pub(crate) struct Ops {
-    pub open: fn(&File, &[u8], bool, bool, bool) -> io::Result<File>,
+    pub open_lock: fn(&File, &[u8]) -> io::Result<File>,
     pub lock: fn(BorrowedFd<'_>) -> io::Result<()>,
     pub read: fn(&File, &[u8], usize) -> io::Result<(Vec<u8>, u64)>,
     pub publish: fn(&File, &[u8], &[u8], bool) -> io::Result<u64>,
@@ -70,7 +70,7 @@ pub(crate) struct Store<'a> {
 const DENIED: io::ErrorKind = io::ErrorKind::PermissionDenied;
 const INVALID: io::ErrorKind = io::ErrorKind::InvalidData;
 const VERSION: u8 = 2;
-const RECORD_SIZE: usize = 74 + 16;
+const RECORD_SIZE: usize = Request::BOOT.end;
 
 impl Target {
     pub(crate) fn require_session(self, binding: Binding) -> io::Result<()> {
@@ -96,26 +96,33 @@ struct Request {
 }
 
 impl Request {
-    fn encode(&self, binding: Binding) -> Vec<u8> {
-        let mut bytes = Vec::with_capacity(RECORD_SIZE);
-        bytes.push(VERSION);
-        bytes.push(match self.mode {
+    // v2 uses a zero session for Next. The authority occupies bytes 18..58.
+    // Only the request and clock fields are read back. Binding is reconstructed
+    // exclusively from the owner under the lock before comparing all 90 bytes.
+    const SESSION_ID: std::ops::Range<usize> = 2..18;
+    const CONTINUOUS: std::ops::Range<usize> = 58..66;
+    const REALTIME: std::ops::Range<usize> = 66..74;
+    const BOOT: std::ops::Range<usize> = 74..90;
+
+    fn encode(&self, binding: Binding) -> [u8; RECORD_SIZE] {
+        let mut bytes = [0; RECORD_SIZE];
+        bytes[0] = VERSION;
+        bytes[1] = match self.mode {
             Mode::Aggregate => 1,
             Mode::Detailed => 2,
             Mode::Trace => 3,
-        });
-        bytes.extend(match self.target {
-            Target::Next => [0; 16],
-            Target::Session(generation) => generation,
-        });
-        bytes.extend(binding.owner.to_le_bytes());
-        bytes.extend(binding.volume.0.to_le_bytes());
-        bytes.extend(binding.volume.1.to_le_bytes());
-        bytes.extend(binding.instance);
-        bytes.extend(binding.generation.to_le_bytes());
-        bytes.extend(self.issued.continuous_ns.to_le_bytes());
-        bytes.extend(self.issued.realtime_ns.to_le_bytes());
-        bytes.extend(self.issued.boot);
+        };
+        if let Target::Session(generation) = self.target {
+            bytes[Self::SESSION_ID].copy_from_slice(&generation);
+        }
+        bytes[18..22].copy_from_slice(&binding.owner.to_le_bytes());
+        bytes[22..30].copy_from_slice(&binding.volume.0.to_le_bytes());
+        bytes[30..38].copy_from_slice(&binding.volume.1.to_le_bytes());
+        bytes[38..54].copy_from_slice(&binding.instance);
+        bytes[54..58].copy_from_slice(&binding.generation.to_le_bytes());
+        bytes[Self::CONTINUOUS].copy_from_slice(&self.issued.continuous_ns.to_le_bytes());
+        bytes[Self::REALTIME].copy_from_slice(&self.issued.realtime_ns.to_le_bytes());
+        bytes[Self::BOOT].copy_from_slice(&self.issued.boot);
         bytes
     }
 
@@ -123,7 +130,7 @@ impl Request {
         if bytes.len() != RECORD_SIZE || bytes[0] != VERSION {
             return Err(INVALID.into());
         }
-        let session: [u8; 16] = bytes[2..18].try_into().unwrap();
+        let session: [u8; 16] = bytes[Self::SESSION_ID].try_into().unwrap();
         let request = Self {
             mode: match bytes[1] {
                 1 => Mode::Aggregate,
@@ -137,9 +144,9 @@ impl Request {
                 Target::Session(session)
             },
             issued: Stamp {
-                boot: bytes[74..].try_into().unwrap(),
-                continuous_ns: u64::from_le_bytes(bytes[58..66].try_into().unwrap()),
-                realtime_ns: u64::from_le_bytes(bytes[66..74].try_into().unwrap()),
+                boot: bytes[Self::BOOT].try_into().unwrap(),
+                continuous_ns: u64::from_le_bytes(bytes[Self::CONTINUOUS].try_into().unwrap()),
+                realtime_ns: u64::from_le_bytes(bytes[Self::REALTIME].try_into().unwrap()),
             },
         };
         if request.encode(binding) != bytes {
@@ -171,12 +178,7 @@ impl Store<'_> {
         if !meta.is_dir() || meta.mode() & 0o7777 != 0o700 {
             return Err(DENIED.into());
         }
-        let lock = match (self.ops.open)(self.root, LOCK, true, true, true) {
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-                (self.ops.open)(self.root, LOCK, true, true, false)?
-            }
-            other => other?,
-        };
+        let lock = (self.ops.open_lock)(self.root, LOCK)?;
         let file = lock.metadata()?;
         if !file.is_file()
             || file.nlink() != 1
@@ -324,7 +326,7 @@ mod reconstrucao_activation {
                 })
             },
             ops: Ops {
-                open: private_files::open,
+                open_lock: private_files::open_lock,
                 lock: file::lock_exclusive,
                 read: private_files::read_object,
                 publish: private_files::publish,

@@ -35,3 +35,7 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_child_sample.md). CS1 e CS2 aprovados com dados controlados. A última sonda de child_usage define a amostra viva. Falha ainda exige distinguir morte de erro do host.
 
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_capture_cost.md). Retirado o contador usado apenas para sincronizar testes da captura. Paridade de JSON verificada em dois modos.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_telemetry_aggregate.md). R244-INDEX1 e INDEX2 verdes. Índice transitório ordenado por pai e início. Ordem de entrega mantida no relatório.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_stages_limit.md). CAP1 a CAP3 verdes. O gravador v1 só formata após admitir a linha. Sem mudança no número de leituras dos relógios ou no limite.

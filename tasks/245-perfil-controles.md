@@ -29,3 +29,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_boot.md). Expiração por boot e [consumo em uma abertura](../docs/research/reconstrucao/tdd_ponte.md). Credencial sintética no piloto. Faltam as integrações com instalação, canal e interfaces.
 
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_cli_perfil.md). Pedido direto por CLI integrado ao fluxo instalado com keystore e telemetry. Controles de próxima abertura, Settings e sessão real seguem pendentes.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_profile_lock.md). R245-L1 a L4 verdes. Um openat por trava de perfil e permissões, codec v2 sem alocar, gramática única de permissões e validação dos nomes sem vetor. Sem expor controle de reserva pendente.

@@ -1087,11 +1087,11 @@ impl Authority {
         // own listener or apply token. Check before transfer turns either
         // local exports or forwarded references into destination handles.
         if self.hosted_windows.is_some()
-            && window_peers(self.hosted_windows, endpoint.principal, target.principal)
             && node.binder == 3
             && code == 8
             && flags & super::parcel::ONE_WAY == 0
             && let [_, last] = parcel.offsets.as_slice()
+            && window_peers(self.hosted_windows, endpoint.principal, target.principal)
             && !parcel.local_export(*last)
         {
             return Err(ErrorKind::PermissionDenied.into());
@@ -1111,16 +1111,17 @@ impl Authority {
             code,
             &parcel.bytes,
         );
-        source.profile_request = matches!(
-            endpoint.principal,
-            FixturePrincipal::ActivityProbe
-                | FixturePrincipal::HomeProbe
-                | FixturePrincipal::VisualProbe(_)
-        ) && matches!(target.principal, FixturePrincipal::SystemServer)
+        // Match the call shape before comparing principals or reading strings.
+        // HomeProbe may use a window, but profile_request never grants it a profile.
+        source.profile_request = code == 1
             && flags & super::parcel::ONE_WAY == 0
-            && code == 1
             && parcel.offsets.len() == 1
             && parcel.file.is_none()
+            && matches!(target.principal, FixturePrincipal::SystemServer)
+            && matches!(
+                endpoint.principal,
+                FixturePrincipal::ActivityProbe | FixturePrincipal::VisualProbe(_)
+            )
             && profile_request(&parcel.bytes, endpoint.principal).unwrap_or(false);
         source.settings_read = settings_request(
             endpoint.principal,
@@ -1731,10 +1732,10 @@ fn provider_file(
     flags: u32,
     bytes: &[u8],
 ) -> bool {
-    matches!(sender, FixturePrincipal::HostedActivity(_))
-        && activity_region_peers(receiver, sender)
-        && code == 14
+    code == 14
         && flags & super::parcel::ONE_WAY == 0
+        && matches!(sender, FixturePrincipal::HostedActivity(_))
+        && activity_region_peers(receiver, sender)
         && super::wire::Reader::new(bytes)
             .interface("android.content.IContentProvider")
             .is_ok()
@@ -1782,9 +1783,9 @@ fn window_add(
     code: u32,
     bytes: &[u8],
 ) -> bool {
-    window_peers(hosted, sender, receiver)
+    code == 2
         && flags & super::parcel::ONE_WAY == 0
-        && code == 2
+        && window_peers(hosted, sender, receiver)
         && super::wire::Reader::new(bytes)
             .interface("android.view.IWindowSession")
             .is_ok()

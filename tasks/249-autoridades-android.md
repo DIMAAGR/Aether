@@ -35,3 +35,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_parcel_plan.md). O próprio codec calcula o tamanho a partir das fatias gravadas. Três pilotos e quatro controles verdes.
 
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_parcel_queue.md). Uma busca em espera externa. Falhas na leitura do marcador agora liberam a trava antes do descarte. Quatro controles verdes.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_binder_domain.md). DOM1 a DOM3 verdes. Filtrar pelo formato da chamada antes de consultar pares e decodificar strings. Preservadas as autorizações por objeto.

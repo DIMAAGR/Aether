@@ -79,12 +79,7 @@ struct Lock {
 
 impl Lock {
     fn take(container: &File) -> io::Result<Self> {
-        let writer = match private_files::open(container, LOCK, true, true, true) {
-            Err(e) if e.kind() == ErrorKind::AlreadyExists => {
-                private_files::open(container, LOCK, true, true, false)?
-            }
-            other => other?,
-        };
+        let writer = private_files::open_lock(container, LOCK)?;
         Ok(Self {
             _container: waited(|| Held::shared(container.try_clone()?))?,
             _writer: waited(|| Held::exclusive(writer.try_clone()?))?,
@@ -163,12 +158,19 @@ impl Decisions {
         Ok(next)
     }
 
+    /// A single canonical spelling for both directions. A reader compares
+    /// each fragment in order, without creating a second copy of the record.
+    /// BTreeMap iteration also makes a duplicate or unordered input diverge.
+    fn fields<'a>(&'a self, package: &'a str) -> impl Iterator<Item = &'a str> {
+        [HEADER, "\npackage ", package, "\n"].into_iter().chain(
+            self.0
+                .iter()
+                .flat_map(|(name, decision)| [name.as_str(), " ", decision.name(), "\n"]),
+        )
+    }
+
     fn encode(&self, package: &str) -> String {
-        let mut out = format!("{HEADER}\npackage {package}\n");
-        for (name, decision) in &self.0 {
-            out.push_str(&format!("{name} {}\n", decision.name()));
-        }
-        out
+        self.fields(package).collect()
     }
 
     /// Only the exact form `encode` writes is accepted, so order, duplicates
@@ -184,7 +186,11 @@ impl Decisions {
             entries.insert(name.to_owned(), Decision::parse(decision)?);
         }
         let parsed = Self(entries);
-        (parsed.encode(package).as_bytes() == bytes).then_some(parsed)
+        let mut remaining = text;
+        for field in parsed.fields(package) {
+            remaining = remaining.strip_prefix(field)?;
+        }
+        remaining.is_empty().then_some(parsed)
     }
 }
 

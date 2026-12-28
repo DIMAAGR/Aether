@@ -22,14 +22,21 @@ use std::os::unix::fs::DirBuilderExt;
 /// must enforce the same file policy. Opening a FIFO must never block the
 /// supervisor before it can reject a non-regular stream.
 fn worker_stream(logs: &Path, name: &str) -> io::Result<File> {
+    checked_stream(logs, name).map(|(file, _)| file)
+}
+
+// Callers pass fixed worker names or one DirEntry::file_name component.
+// Keep the metadata of the validated descriptor for retention's tail offset.
+fn checked_stream(logs: &Path, name: impl AsRef<Path>) -> io::Result<(File, fs::Metadata)> {
     let file = File::options()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
         .open(logs.join(name))?;
-    if !file.metadata()?.is_file() {
+    let metadata = file.metadata()?;
+    if !metadata.is_file() {
         return Err(io::ErrorKind::InvalidData.into());
     }
-    Ok(file)
+    Ok((file, metadata))
 }
 
 fn category(line: &str) -> Option<&'static str> {

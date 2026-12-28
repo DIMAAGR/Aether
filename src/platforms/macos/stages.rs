@@ -32,11 +32,18 @@ struct Output {
 }
 
 impl Output {
+    fn full(&self) -> bool {
+        self.records >= MOST
+    }
+
+    /// Check the last slot once, under the same mutex as the write.
+    /// Passing a Record defers PID lookup and formatting until admission.
     /// A failed write costs the record, never the session.
-    fn add(&mut self, record: &str) {
-        if self.records == MOST {
+    fn add(&mut self, record: impl Into<String>) {
+        if self.full() {
             return;
         }
+        let record = record.into();
         self.records += 1;
         match &mut self.file {
             Some(file) => drop(file.write_all(record.as_bytes())),
@@ -90,8 +97,14 @@ impl Record {
 
     fn write(&self) {
         if let Ok(mut output) = OUTPUT.lock() {
-            output.add(&self.line());
+            output.add(self);
         }
+    }
+}
+
+impl From<&Record> for String {
+    fn from(record: &Record) -> Self {
+        record.line()
     }
 }
 

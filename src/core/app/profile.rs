@@ -20,7 +20,7 @@ pub(crate) fn reservations<'a>(
         root,
         authorize,
         ops: Ops {
-            open: private_files::open,
+            open_lock: private_files::open_lock,
             read: private_files::read_object,
             publish: private_files::publish,
             remove: private_files::remove,

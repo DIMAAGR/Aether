@@ -50,7 +50,8 @@ impl Scratch {
 impl Drop for Scratch {
     fn drop(&mut self) {
         if let Err(error) = self.cleanup() {
-            eprintln!("aether: limpeza de diagnóstico: {error}");
+            // The launcher's pipe may be gone, including during unwinding.
+            let _ = writeln!(io::stderr(), "aether: limpeza de diagnóstico: {error}");
         }
     }
 }
@@ -76,17 +77,22 @@ impl Drop for Rotation {
             .stdout(Stdio::null())
             .status();
         if !result.as_ref().is_ok_and(|status| status.success()) {
-            eprintln!("aether: rotação de sessões pendente: {result:?}");
+            let _ = writeln!(
+                io::stderr(),
+                "aether: rotação de sessões pendente: {result:?}"
+            );
         }
     }
 }
 
-fn tail(path: &Path) -> String {
+// A failure summary is optional. Use the same nonblocking, regular-file
+// check as the final receipt, and read only from the checked descriptor.
+fn tail(logs: &Path, name: &str) -> String {
     let mut data = Vec::new();
-    let Ok(mut file) = File::open(path) else {
+    let Ok((mut file, metadata)) = checked_stream(logs, name) else {
         return String::new();
     };
-    let start = file.metadata().map_or(0, |m| m.len().saturating_sub(512));
+    let start = metadata.len().saturating_sub(512);
     if file.seek(SeekFrom::Start(start)).is_err() || file.take(512).read_to_end(&mut data).is_err()
     {
         return String::new();
@@ -135,12 +141,26 @@ impl Scratch {
     }
 
     pub(in super::super) fn finish(&self, dest: &Path, mode: LaunchLogs, success: bool) -> io::Result<()> {
-        let host = self.root.join("host.stderr");
+        let selection = match mode {
+            LaunchLogs::Only { err, warn, policy }
+            | LaunchLogs::TerminalOnly { err, warn, policy } => Some((err, warn, policy)),
+            LaunchLogs::Terminal => Some((true, true, true)),
+            _ if success => return Ok(()),
+            _ => None,
+        };
+        // Workers have joined. A failed staging may leave no session tree.
+        // Never use a link in its place for either preview or host log moves.
+        let staged = self.work.symlink_metadata().is_ok_and(|m| m.is_dir());
         let mut reason = String::new();
         if !success {
-            reason = printable(tail(&host).lines().last().unwrap_or("session failed"));
+            let host = tail(&self.root, "host.stderr");
+            reason = printable(host.lines().last().unwrap_or("session failed"));
             let prefix = "presentation failed or revoked at ";
-            let preview = tail(&self.work.join("preview.stdout"));
+            let preview = if staged {
+                tail(&self.work, "preview.stdout")
+            } else {
+                String::new()
+            };
             if let Some((_, suffix)) = preview.rsplit_once(prefix) {
                 let id: String = suffix.chars().take_while(char::is_ascii_digit).collect();
                 if !id.is_empty() {
@@ -150,16 +170,13 @@ impl Scratch {
             if preview.lines().any(|line| line == "screen_locked=1") {
                 reason.push_str(" (macOS screen locked)");
             }
-            eprintln!("{reason}");
+            let _ = writeln!(io::stderr(), "{reason}");
         }
-        let (err, warn, policy) = match mode {
-            LaunchLogs::Only { err, warn, policy }
-            | LaunchLogs::TerminalOnly { err, warn, policy } => (err, warn, policy),
-            LaunchLogs::Terminal => (true, true, true),
-            _ => return Ok(()),
+        let Some((err, warn, policy)) = selection else {
+            return Ok(());
         };
-        let source = if self.work.is_dir() {
-            fs::rename(host, self.work.join("host.stderr"))?;
+        let source = if staged {
+            fs::rename(self.root.join("host.stderr"), self.work.join("host.stderr"))?;
             &self.work
         } else {
             &self.root
@@ -180,22 +197,23 @@ impl Scratch {
             None
         };
         let mut emit = |text: String| {
-            eprintln!("{text}");
+            // A detached console must not cancel the requested filtered log.
+            // File write failures still propagate to the session owner.
+            let _ = writeln!(io::stderr(), "{text}");
             if let Some(file) = &mut file {
                 writeln!(file, "{text}")?;
             }
             Ok::<_, io::Error>(())
         };
         for entry in paths {
-            let path = entry.path();
+            let component = entry.file_name();
+            let path = Path::new(&component);
             if !entry.file_type()?.is_file() || path.extension().is_none_or(|s| s != "stderr") {
                 continue;
             }
             let name = printable(&path.file_stem().unwrap_or_default().to_string_lossy());
-            let input = File::options()
-                .read(true)
-                .custom_flags(libc::O_NOFOLLOW)
-                .open(path)?;
+            // Open by the original component, never its printable version.
+            let (input, _) = checked_stream(source, path)?;
             for record in BufReader::new(input).split(b'\n') {
                 let bytes = record?;
                 let line = String::from_utf8_lossy(&bytes);
@@ -215,7 +233,7 @@ impl Scratch {
             emit(format!("[err] supervisor {reason}"))?;
         }
         if file.is_some() {
-            eprintln!("log {}", output.display());
+            let _ = writeln!(io::stderr(), "log {}", output.display());
         }
         Ok(())
     }

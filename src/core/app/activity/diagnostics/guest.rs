@@ -62,17 +62,35 @@ impl GuestLog {
         &self.file
     }
 
-    /// Consume what the worker wrote since the last call. An incomplete
-    /// line waits for its end.
+    /// Give the presenter its queue back even if the worker keeps writing.
+    /// On disconnect this can be the last call, so include every byte already
+    /// published at entry. An incomplete line waits for the next notification.
     pub(in super::super) fn read(&mut self) -> io::Result<Option<&str>> {
+        use std::io::Seek;
+
+        // Quiet turns reach EOF without querying the file. Count successful
+        // reads rather than full buffers: a busy writer can append one byte
+        // at a time. Four reads cover up to 64 KiB before taking a snapshot.
+        const SNAPSHOT_AFTER: u64 = 4;
         let mut buffer = [0; 16 << 10];
+        let mut input = (&mut self.file).take(u64::MAX);
+        let mut reads = 0;
         loop {
-            let count = match self.file.read(&mut buffer) {
+            let count = match input.read(&mut buffer) {
                 Ok(0) => return Ok(self.failure.as_deref()),
                 Ok(count) => count,
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
                 Err(error) => return Err(error),
             };
+            reads += 1;
+            if reads == SNAPSHOT_AFTER {
+                // The queue follows this descriptor's offset. Bound the
+                // remaining reads once, leaving later appends readable.
+                let file = input.get_mut();
+                let position = file.stream_position()?;
+                let end = file.metadata()?.len();
+                input.set_limit(end.saturating_sub(position));
+            }
             if self.failure.is_some() {
                 continue;
             }

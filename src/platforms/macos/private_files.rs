@@ -155,7 +155,14 @@ pub(crate) fn open(
     open_with(dir, name, access | creation)
 }
 
-/// The same, writing only at the end of the file.
+/// Open a permanent lock file without truncating or replacing its inode.
+/// Each contender needs a new open description for flock. The caller must
+/// still check the descriptor and acquire the lock before reading state.
+pub(crate) fn open_lock(dir: &File, name: &[u8]) -> io::Result<File> {
+    open_with(dir, name, libc::O_RDWR | libc::O_CREAT)
+}
+
+/// Open an existing private file for appending, optionally also for reading.
 pub(crate) fn open_for_append(dir: &File, name: &[u8], read: bool) -> io::Result<File> {
     let access = if read { libc::O_RDWR } else { libc::O_WRONLY };
     open_with(dir, name, access | libc::O_APPEND)

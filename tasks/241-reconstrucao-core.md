@@ -62,3 +62,5 @@ Sobre 9d4aa120, [diagnóstico consolidado](../docs/research/reconstrucao/diagnos
 [Arquitetura, árvore e ordem das AET-242 a 256](../docs/research/reconstrucao/plano.md) · [Matriz e reversão](../docs/research/reconstrucao/matriz.md). O mantenedor autorizou a fase 3 com TDD pontual em 28/12/2026. Documentar no código as decisões não óbvias, invariantes e consumidores úteis à manutenção. A suíte completa, o legado, a regressão integral, a M00 e a retomada funcional do marco permanecem distintos.
 
 28/12/2026 · A [AET-165](165-contrato-gates.md) integra o aceite da reconstrução. [Contrato e provas](../docs/research/reconstrucao/gates.md).
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/indices/revisoes.tsv). Após d83a14e6, 874 de 7358 métodos com decisão, 6484 pendentes. 248 seletores novos registrados. [Diário de continuidade](../docs/research/continuidade-pos-m06.md). Índice de revisão por método em TSV. As contagens não constituem aceite da bateria.

@@ -95,6 +95,22 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-28 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Method review and focused controls](../research/reconstrucao/indices/revisoes.tsv).** The CLI with keystore, telemetry and rust-window and the library without default features checked offline. Nine exact Rust and three Python controls passed after 18 new probes. The frozen inventory check passed. No legacy tests ran. [Reproduction and limitations](../research/continuidade-pos-m06.md).
+
+**2026-12-28 · [AET-248](../../tasks/248-ciclo-sessao.md) · [Diagnostic retention](../research/reconstrucao/tdd_retention.md).** Ten isolated scenarios passed across two probes with closed stderr, links, non-regular sources and normal files. Directory replacement during the read remains unproven.
+
+**2026-12-28 · [AET-248](../../tasks/248-ciclo-sessao.md) · [Finite turns for a growing log](../research/reconstrucao/tdd_guest_budget.md).** A continuously appended log returned control after the initial prefix and a finite snapshot. A failure after 64 KiB was retained. Short turns did not query position or metadata.
+
+**2026-12-28 · [AET-249](../../tasks/249-autoridades-android.md) · [Binder call shape](../research/reconstrucao/tdd_binder_domain.md).** Nine isolated call shapes performed two window peer comparisons instead of 18. Region peer checks fell from three to one. All three focused cases passed. Broker integration remains open.
+
+**2026-12-28 · [AET-247](../../tasks/247-admissao-identidade.md) · [Admission lookups](../research/reconstrucao/tdd_admission_cost.md).** The six-row fixture needed six prefix constructions instead of 36. Each catalogue lookup entered the getter once. Session identity and rejection controls passed.
+
+**2026-12-28 · [AET-244](../../tasks/244-perfil-hierarquico.md) · [One quota decision per attempt](../research/reconstrucao/tdd_stages_limit.md).** The v1 writer checked 4,098 times for 4,098 attempts, down from 8,194 in the instrumented fixture. No formatting after saturation in either probe, including eight threads competing for one slot.
+
+**2026-12-28 · [AET-244](../../tasks/244-perfil-hierarquico.md) · [Child coverage index](../research/reconstrucao/tdd_telemetry_aggregate.md).** A 64-deep chain used one fresh index allocation instead of 73. A forest of 512 pairs went from 596 to one. The overlap and loss controls passed. No throughput claim.
+
+**2026-12-28 · [AET-245](../../tasks/245-perfil-controles.md) · [One open per lock](../research/reconstrucao/tdd_profile_lock.md).** Both persistent lock paths used one openat on a warm file instead of two. The six fixed records required no new codec allocations. For 256 permissions, reads dropped from 811 fresh allocations to the 298 needed by the map, writes from 257 to one. Growth and elapsed time excluded.
+
 **2026-12-28 · [AET-244](../../tasks/244-perfil-hierarquico.md) · [Collector progress counters](../research/reconstrucao/tdd_capture_cost.md).** The detailed pilot removed 128 production progress stores and the quota pilot removed seven. The test build kept the synchronization and emitted identical JSON.
 
 **2026-12-28 · [AET-249](../../tasks/249-autoridades-android.md) · [Inbox lookup and lock lifetime](../research/reconstrucao/tdd_parcel_queue.md).** Three controls failed before the change and all four passed after it. Last-position lookup used 256 predicate calls instead of 512. Marker failures unlocked the queue before releasing references.

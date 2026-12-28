@@ -36,24 +36,25 @@ pub(crate) struct Batch {
 }
 
 /// Índice por pai, construído uma vez por lote pelo consumidor. IDs de
-/// escopo são únicos por sessão. Nenhum mapa é mantido na thread medida.
+/// escopo são únicos por sessão. A ordem original do relatório é preservada.
 pub(super) struct Coverage<'a> {
     complete: bool,
-    children: BTreeMap<u64, Vec<&'a Event>>,
+    children: Vec<&'a Event>,
 }
 
 impl Batch {
     pub(super) fn coverage(&self) -> Coverage<'_> {
         let complete = self.closed && !self.fragmented && self.loss == Loss::default();
-        let mut children = BTreeMap::<_, Vec<_>>::new();
+        let mut children: Vec<&Event> = Vec::new();
         if complete {
-            for event in &self.events {
-                if let Some(parent) = event.parent {
-                    children.entry(parent).or_default().push(event);
-                }
-            }
-            for group in children.values_mut() {
-                group.sort_unstable_by_key(|event| event.start_ns);
+            // Contar evita reservar espaço para raízes ou crescer por pai.
+            // O envio ocorre na saída do escopo, não por pai ou início.
+            let linked = self.events.iter().filter(|e| e.parent.is_some());
+            let count = linked.clone().count();
+            if count != 0 {
+                children.reserve_exact(count);
+                children.extend(linked);
+                children.sort_unstable_by_key(|event| (event.parent, event.start_ns));
             }
         }
         Coverage { complete, children }
@@ -68,8 +69,25 @@ impl Coverage<'_> {
             return None;
         }
         let mut remaining = parent.end_ns.checked_sub(parent.start_ns)?;
+        let key = Some(parent.span);
+        // Num leque de um único pai, nem a raiz nem as folhas precisam
+        // de busca binária. Em árvores mistas só se percorre o grupo local.
+        let Some(first) = self.children.first() else {
+            return Some(remaining);
+        };
+        if key < first.parent || self.children.last().is_some_and(|e| e.parent < key) {
+            return Some(remaining);
+        }
+        let start = if first.parent == key {
+            0
+        } else {
+            self.children.partition_point(|e| e.parent < key)
+        };
         let mut covered = parent.start_ns;
-        for child in self.children.get(&parent.span).into_iter().flatten() {
+        for child in &self.children[start..] {
+            if child.parent != key {
+                break;
+            }
             if child.thread != parent.thread || child.trace != parent.trace {
                 continue;
             }

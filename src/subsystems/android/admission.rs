@@ -168,7 +168,7 @@ impl AdmittedApp {
         if SESSION.get().is_some_and(|row| row.package == package) {
             return true;
         }
-        Self::all().any(|app| app.package() == package)
+        registry().iter().any(|row| row.package == package)
     }
 
     pub fn all() -> impl Iterator<Item = Self> {
@@ -176,7 +176,13 @@ impl AdmittedApp {
     }
 
     pub fn from_digest(hash: &str) -> Option<Self> {
-        Self::all().find(|app| app.digest() == hash)
+        Self::registered(|row| row.digest == hash)
+    }
+
+    // Only compiled rows have registry positions. Resolve the slice once,
+    // then construct the handle for the matching row, never for the session.
+    fn registered(matches: impl FnMut(&Row) -> bool) -> Option<Self> {
+        registry().iter().position(matches).map(|i| Self(i as u8))
     }
 
     fn row(self) -> &'static Row {
@@ -246,8 +252,7 @@ impl AdmittedApp {
 
 impl VisualFixture {
     pub fn app(self) -> AdmittedApp {
-        AdmittedApp::all()
-            .find(|app| app.is(self))
+        AdmittedApp::registered(|row| row.fixture == Some(self))
             .expect("every SDK fixture is admitted")
     }
 }
@@ -268,15 +273,18 @@ fn hex(value: &str) -> bool {
             .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
+/// Used for launch identities and once per stored permission. Reject long
+/// input before splitting and check segments without collecting them. Both
+/// callers accept letters and underscores, but only class tails allow '$'.
 fn java_name(value: &str, segment: fn(u8) -> bool) -> bool {
-    let parts: Vec<_> = value.split('.').collect();
     value.len() <= 255
-        && parts.len() >= 2
-        && parts.iter().all(|p| {
-            p.bytes()
+        && value.contains('.')
+        && value.split('.').all(|part| {
+            let mut bytes = part.bytes();
+            bytes
                 .next()
                 .is_some_and(|b| b.is_ascii_alphabetic() || b == b'_')
-                && p.bytes().all(segment)
+                && bytes.all(segment)
         })
 }
 
@@ -353,9 +361,8 @@ fn parse(signed: &str, verified: &str, third_party: &str) -> Result<Vec<Row>, St
     // The fixtures keep the order of signed.lock, their tags since build 37.
     for line in signed.lines() {
         let (digest, file) = line.split_once("  ").ok_or("signed.lock row")?;
-        let mut pins = verified
-            .lines()
-            .filter(|l| l.starts_with(&format!("{digest} {file} ")));
+        let prefix = format!("{digest} {file} ");
+        let mut pins = verified.lines().filter(|line| line.starts_with(&prefix));
         let mut row = row(
             pins.next()
                 .ok_or_else(|| format!("{file} without a signer pin"))?,
