@@ -7,8 +7,8 @@
 | Unidade | Resultado | Limite |
 |---|---:|---|
 | Arquivos versionados inventariados | 3.642 | Conteúdo local inicial, incluindo 18 modificados |
-| Leituras integrais com análise individual | 2971 | 647 séries JSONL com análise estruturada e 2324 outros arquivos, incluindo tabelas lidas por registro |
-| Análises integrais pendentes | 671 | Inclui leituras parciais e material binário a inspecionar pelo formato |
+| Leituras integrais com análise individual | 3280 | 647 séries JSONL com análise estruturada e 2633 outros arquivos, incluindo tabelas lidas por registro |
+| Análises integrais pendentes | 362 | Inclui leituras parciais e material binário a inspecionar pelo formato |
 | Arquivos refatorados | 0 | Fase 1 |
 | Entradas locais fora do Git principal | 28 | 27 arquivos e a raiz do repositório independente website, preservados separadamente |
 
@@ -92,6 +92,13 @@ Os TSV de análise usam a chave caminho. As doze colunas são caminho, responsab
 | [instrumentos_a](instrumentos_a.tsv) | 72 | [Coletores de laboratório até a AET-149](instrumentos_a.md) |
 | [capturas](capturas.tsv) | 66 | [Identidade de imagens e estados observados](capturas.md) |
 | [registro](registro.tsv) | 32 | [Logs, tempo civil e identidade de processo](registro.md) |
+| [instrumentos_b](instrumentos_b.tsv) | 98 | [Instrumentos de captura e análise](instrumentos_b.md) |
+| [operacao](operacao.tsv) | 27 | [Operação local e manutenção](operacao.md) |
+| [evidencia_a](evidencia_a.tsv) | 37 | [Documentos experimentais iniciais](evidencia_a.md) |
+| [evidencia_b](evidencia_b.tsv) | 67 | [Serviços e validações posteriores](evidencia_b.md) |
+| [pares](pares.tsv) | 28 | [Comparação dos eventos por chave e ordem](pares.md) |
+| [apresentacoes](apresentacoes.tsv) | 5 | [GPU e apresentação por ID](apresentacoes.md) |
+| [perfis](perfis.tsv) | 47 | [Conservação das amostras por thread](perfis.md) |
 
 ## Como interpretar os levantamentos
 
@@ -106,6 +113,8 @@ A impressão usa DefaultHasher apenas para agrupar candidatos no mesmo levantame
 * O resultado diferencial avulso disponível na abertura identificava 4a6b3578 alterado e um caso. A inspeção inicial de processos não mostrou executor Cargo ou Aether ativo. Nenhuma bateria retomada.
 
 ## Evidência local e continuação
+
+Sobre 725c09e3, 309 análises novas. Inventário 151940.roKkkqEM. Estado 151941.RBDKsHKg com duas diferenças restritas aos metadados do Finder já identificados. Sync e stats, seguidos de nova sincronização com 3.632 fontes elegíveis e verify 151950.b9Ym17p8. Busca por introspecção em pares.md confirmada. Pesquisas agrupadas por fonte e ctx_execute para inventário e recálculos. Leituras diretas para completude, precisão e arquivo comprimido. O ctx_stats da sessão indicou 318 chamadas e 0 B poupado. RTK em Git e inventários, ganho global estimado de 37,9%. Sem atribuição da economia global a este lote. Limpeza autorizada em 151045.V1EVMRmw, 151128.02vC5unL e 151212.0WyBTAzF, incluindo conclusão após reaparecer um .DS_Store. O uso de target passou de 25.879.812 KiB para 16.449.140 KiB, aferições 151021.uO0uumVu e 151213.LKa57XJy. Mantidos os experimentos e as evidências.
 
 Atualização de armazenamento sobre ded6edd7. Medições 151021.uO0uumVu e 151213.LKa57XJy. Após autorização para excluir target/release/build e material dispensável, removidos caches de compilação sem arquivos abertos. Duas árvores de experimentos com IR preservadas. A primeira tentativa 151045.V1EVMRmw encontrou .DS_Store recriado durante a remoção. Restante em 151128.02vC5unL e 151212.0WyBTAzF. Target passou de 25.879.812 para 16.449.140 KiB em du, e o volume de cerca de 300 MiB livres a 8,8 GiB. Sync 151143.EUzWL84h e verify 151147.JiztJGpX concluídos. A busca exata filestream_logger encontrou registro.md.
 

@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-28 · [AET-241](../../tasks/241-reconstrucao-core.md) · 3,280 files assessed.** Recomputing a [historical profile](../research/reconstrucao/perfis.md) accounted for 29,387 observations omitted at thread boundaries. Both [display series](../research/reconstrucao/apresentacoes.md) showed 33.334 ms median spacing. No new runtime measurements. Authorized cache removal reduced target disk usage by 9,430,672 KiB. Named binaries and experiment data were retained.
+
 **2026-12-28 · [AET-241](../../tasks/241-reconstrucao-core.md) · 2,971 files assessed.** [Log review](../research/reconstrucao/registro.md) connected 12 process starts to seven callbacks by PID despite incompatible civil timestamps. [Image review](../research/reconstrucao/capturas.md) decoded 66 files with 65 distinct pixel sequences. Differential harness inspection found conflicting ES1 expectations and JNI build paths. No runtime changes or test runs.
 
 **2026-12-28 · [AET-241](../../tasks/241-reconstrucao-core.md) · 2,575 files assessed.** [Service reachability](../research/reconstrucao/ativacao_servicos.md) matched all 730 historical cells. Thirteen sessions recorded six initialization tasks each. [Series review](../research/reconstrucao/historico.md) reconciled 49 session IDs and 1,345 descriptive values within published precision. AET-197 has six exclusions while the narrative says seven. No benchmarks, release runs or product changes.

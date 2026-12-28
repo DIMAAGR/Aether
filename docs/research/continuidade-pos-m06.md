@@ -1,5 +1,7 @@
 # Continuidade do Aether · M07 a M16
 
+28/12/2026 · [AET-241](../../tasks/241-reconstrucao-core.md), fase 1 sobre 725c09e3. [3.280 análises e 362 pendências](reconstrucao/README.md). Na reconstrução exigir conservação das amostras entre threads, contagem única das linhas compartilhadas de serviços e vínculo por ID entre tentativa e exibição. Continuar pelas assinaturas, painéis, testes de raiz, interfaces, tarefas e documentos. Cache removido por solicitação do mantenedor. Não refazer builds ou acionar a suíte antiga.
+
 28/12/2026 · Atualização da [AET-241](../../tasks/241-reconstrucao-core.md). Bloqueio de espaço resolvido após limpeza autorizada dos caches de compilação. Sync e verify voltaram a passar. Mantidos os arquivos de laboratório, a baseline, os artefatos de distribuição e os dois experimentos com IR. Prosseguir na fase 1.
 
 28/12/2026 · [AET-241](../../tasks/241-reconstrucao-core.md), fase 1 sobre ded6edd7. [2.971 análises, 671 pendências](reconstrucao/README.md). Incluídos 226 arquivos diferenciais, 72 instrumentos, 66 imagens e 32 registros. Duas mudanças externas de metadados .DS_Store em website, originais preservados. Espaço inferior a 1 GiB impediu nova sincronização. Conferir espaço, status, sync e verify antes de confiar nas entradas novas ou alteradas. Para as demais, verificar a assinatura da fonte e a base. Prosseguir com evidências em texto, instrumentos restantes, documentação, tarefas e recursos. Não executar baterias.

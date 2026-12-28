@@ -1,0 +1,27 @@
+.github/ISSUE_TEMPLATE/bug.yml	Solicitar reprodução de defeito	Comunidade	GitHub Issues	Relatores	alta	baixo	evidência do PR	campos obrigatórios	manter	P2	Remoção manual de dados privados
+.github/ISSUE_TEMPLATE/proposal.yml	Solicitar escopo e aceite	Comunidade	GitHub Issues	Proponentes	alta	baixo	critérios da tarefa	mínimo reproduzível	manter	P3	Vínculo AET opcional
+.github/pull_request_template.md	Orientar revisão de mudança	Comunidade	GitHub PR	Contribuidores	alta	baixo	quadro e engenharia	lista de evidências	alinhar fases	P2	Checklist não agenda M00
+.github/roadmap/.gitignore	Excluir cache Python	Roadmap	Git	Colaboradores	alta	baixo	gitignore raiz	nenhum adicional	avaliar redundância	P3	Regra recursiva já global
+.github/roadmap/README.md	Documentar projeção pública	Roadmap	catálogo API Projects	Mantenedores	alta	alto	workflow e scripts	sequência de revisão	reconciliar premissas	P1	Prévia acessa remoto e gera artefatos
+.github/roadmap/catalog.py	Gerar catálogo derivado	Roadmap	quadro tarefas títulos e marcos	sync milestones README	média	alto	taxonomia por ID	leitura única de tarefas	reconciliar fontes	P1	Faltam títulos e linhas do quadro
+.github/roadmap/config.json	Definir projeto e vistas desejadas	Roadmap	JSON	catalog e sync	alta	médio	campos de sync	metadados	revisar manualmente	P2	Filtros e agrupamentos fora do apply
+.github/roadmap/issue-links.json	Vincular AET a número de Issue	Roadmap	JSON de publicação	catalog.block	alta	médio	links da API	referências existentes	manter parcial explícito	P2	197 associações locais sem validação remota
+.github/roadmap/milestones.py	Projetar marcos nativos	Roadmap	gh catalog sync	Mantenedor	alta	alto	planejamento de sync	identidade por bloco	reter separado	P1	Exige links completos e marco único
+.github/roadmap/sync.py	Conciliar Issues e Projects	Roadmap	REST GraphQL catálogo	workflow e operador	média	alto	identidade em milestones	plano por digest	preservar revisão humana	P1	Escritas múltiplas sem transação e escopos distintos
+.github/roadmap/test_milestones.py	Verificar projeção com API simulada	Roadmap	unittest milestones	workflow	alta	médio	fixtures de sync	conflitos e idempotência	manter	P2	Não cobre disponibilidade da API
+.github/roadmap/test_sync.py	Conferir catálogo e plano offline	Roadmap	unittest catalog sync	workflow	alta	alto	taxonomia fixa	controle de concorrência	versionar expectativas	P1	Depende do catálogo completo
+.github/roadmap/titles.tsv	Nomear tarefas em inglês	Roadmap	TSV manual	catalog.load	alta	alto	título técnico	índice público	completar em fase própria	P1	Termina em AET-204
+.gitignore	Excluir artefatos locais	Raiz	Git	Engenharia e índice	alta	médio	filtros de ferramentas	limites de descoberta	manter	P2	Não sanitiza arquivos já rastreados
+.vscode/settings.json	Reduzir carga de análise no editor	IDE	VS Code Python	Desenvolvedor	alta	baixo	exclusões de build	edição local	manter	P3	Diagnóstico restrito a arquivos abertos
+.vscode/tasks.json	Oferecer atalhos de provas	IDE	release CLI Python	Desenvolvedor	alta	alto	entradas M05	atalhos	alinhar evidência	P2	Não aplica capture ou isolamento por si
+LICENSE	Declarar Apache 2.0	Distribuição	texto padrão	Publicação e contribuições	alta	baixo	licença no NOTICE	termos comuns	preservar	P1	Distinguir arquivos de terceiros
+NOTICE	Registrar atribuições AOSP	Distribuição	LICENSE proveniência	Destinatários	alta	médio	avisos de terceiros	ponte ao inventário	preservar	P1	Escopo depende dos componentes incluídos
+tools/android_session/hosted.py	Entregar controle Binder e lease a session	Adaptador SystemServer	socket runpy Queue	core/app/activity e session.py	alta	alto	validações de perfil do Core	contrato de passagem	delimitar migração	P1	IPC posicional e posse por processo
+tools/context/README.md	Documentar índice privado	Infraestrutura local	bridge Git MCP	Desenvolvedores	alta	alto	AGENTS	recuperação e auditoria	reconciliar limites	P1	Consulta exata e operação search têm efeitos diferentes
+tools/context/aether-context	Projetar e reconciliar fontes	Infraestrutura local	Git SQLite stdio	hooks watch pesquisa	média	alto	seleção e validação de fontes	inventário incremental	preservar integridade	P1	Prune também pode remover fonte desatualizada com órfão
+tools/context/install.py	Instalar cliente e hooks opt-in	Infraestrutura local	Git cópias locais source_index	Operador	média	alto	eventos de watch	marcador por árvore	preservar configuração	P1	Escritas individuais sem reversão global
+tools/context/source_index.py	Adaptar remoção FTS na versão fixada	Infraestrutura local	Context Mode 2.2.7 SQLite	install.py	alta	alto	SQL entre dois módulos	controle de versão	reavaliar em upgrade	P1	Acoplamento à tabela interna e ao texto minificado
+tools/context/validate.py	Exercitar índice em Git isolado	Infraestrutura local	CLI MCP Git hooks	Operador	alta	alto	cenários do manual	isolamento e retomada	reter	P2	Não cobre prune misto nem disco escasso
+tools/context/watch.mjs	Agrupar eventos de arquivos	Infraestrutura local	Node fs.watch CLI	watch	alta	médio	exclusões parciais	debounce	manter opcional	P2	Pode perturbar medições
+tools/installer/associate.swift	Consultar ou mudar handler APK	Instalador macOS	AppKit UTType	Operador	alta	alto	consulta de 077	verificação após pedido	preservar ação explícita	P1	Muda preferência do usuário
+tools/installer/bundle.py	Montar front-end AppKit independente	Instalador macOS	Cargo Swift ícone codesign	Empacotamento e prova UI	alta	alto	metadados de release	staging temporário	manter separado	P1	CLI local pode gravar caminho pessoal no plist
