@@ -5,6 +5,15 @@
 //! Copyright (C) The Android Open Source Project, Apache License 2.0.
 
 mod info;
+#[cfg(any(feature = "keystore", test))]
+mod inspection;
+#[cfg(test)]
+mod reconstrucao_health;
+
+#[cfg(any(feature = "keystore", test))]
+pub(crate) use inspection::{Observation, serve_observed};
+#[cfg(test)]
+pub(crate) use reconstrucao_health::exercise_notifications;
 
 use super::binder::{
     Domain, FixturePrincipal, Parcel,
@@ -22,6 +31,8 @@ use std::{io, os::unix::net::UnixStream};
 const DESCRIPTOR: &str = "android.hardware.health.IHealth";
 const NAME: &str = "android.hardware.health.IHealth/default";
 const CALLBACK_DESCRIPTOR: &str = "android.hardware.health.IHealthInfoCallback";
+const REGISTER_CALLBACK: u32 = 1;
+const UNREGISTER_CALLBACK: u32 = 2;
 const HEALTH_INFO_CHANGED: u32 = 1;
 const VERSION: i32 = 3;
 const HASH: &str = "3bab6273a5491102b29c9d7a1f0efa749533f46d";
@@ -72,16 +83,15 @@ struct Health<'a, P> {
 /// Register with the original Service Manager and answer until the session ends.
 #[doc(hidden)]
 pub fn serve(channel: UnixStream) -> io::Result<()> {
+    let service = register(channel)?;
+    service.run(&mut Health::new(&service))
+}
+
+fn register(channel: UnixStream) -> io::Result<HostService> {
     let domain = Domain::remote(channel, FixturePrincipal::Health)?;
     let service = HostService::register(domain, NAME, Stability::Vintf)?;
     println!("health: registered");
-    service.run(&mut Health {
-        peers: &service,
-        read: PowerSource::read,
-        changes: None,
-        known: None,
-        callbacks: Vec::new(),
-    })
+    Ok(service)
 }
 
 /// The raw answer to one call without arguments, or None when the Service
@@ -155,7 +165,28 @@ impl<P: Peers> Service for Health<'_, P> {
     }
 }
 
-impl<P: Peers> Health<'_, P> {
+impl<'a, P: Peers> Health<'a, P> {
+    fn new(peers: &'a P) -> Self {
+        Self {
+            peers,
+            read: PowerSource::read,
+            changes: None,
+            known: None,
+            callbacks: Vec::new(),
+        }
+    }
+
+    /// Consult the live owner, never an observation that might already
+    /// be stale. The final release and an idle trim are both idempotent.
+    fn trim(&mut self) -> bool {
+        if !self.callbacks.is_empty() {
+            return false;
+        }
+        self.changes = None;
+        self.known = None;
+        true
+    }
+
     /// Tell the callbacks what changed since the last time they heard.
     fn refresh(&mut self) {
         if !self.callbacks.is_empty()
@@ -174,8 +205,7 @@ impl<P: Peers> Health<'_, P> {
         let supported = |value: Option<i32>| value.ok_or(EX_UNSUPPORTED_OPERATION);
         let mut output = Writer::default();
         match call.code {
-            // registerCallback
-            1 => {
+            REGISTER_CALLBACK => {
                 let handle = input.handle().map_err(|_| EX_BAD_PARCELABLE)?;
                 // Arm before reading so a concurrent change remains observable.
                 // Until the first callback is held the registration is local:
@@ -201,8 +231,7 @@ impl<P: Peers> Health<'_, P> {
                     self.known = Some(source);
                 }
             }
-            // unregisterCallback
-            2 => {
+            UNREGISTER_CALLBACK => {
                 let handle = input.handle().map_err(|_| EX_BAD_PARCELABLE)?;
                 let held = self.callbacks.iter().position(|held| *held == handle);
                 self.release(held.ok_or(EX_ILLEGAL_ARGUMENT)?, false);
@@ -273,10 +302,7 @@ impl<P: Peers> Health<'_, P> {
 
     fn release(&mut self, index: usize, died: bool) {
         let handle = self.callbacks.swap_remove(index);
-        if self.callbacks.is_empty() {
-            self.changes = None;
-            self.known = None;
-        }
+        self.trim();
         let reason = if died { "died" } else { "unregistered" };
         eprintln!("health: callback {handle} {reason}");
         if let Err(error) = self.peers.forget(handle, died) {

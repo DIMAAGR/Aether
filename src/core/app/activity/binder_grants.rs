@@ -118,7 +118,19 @@ impl Session {
                     extra(control, command)?;
                 }
             }
-            "manager" | "provider" | "health" | "graphics-allocator" | "netd" | "audio" => {}
+            "health" => {
+                // Only the supervisor selects full logging. Do not resolve or
+                // open the journal when the service runs without an observer.
+                if command.get_envs().any(|(key, value)| {
+                    key == "AETHER_TEST_ACTIVATION_TRACE" && value == Some("1".as_ref())
+                }) {
+                    match gate_trace::destination(logs) {
+                        Ok(file) => grant(command, file),
+                        Err(error) => eprintln!("health: qgk trace unavailable: {error}"),
+                    }
+                }
+            }
+            "manager" | "provider" | "graphics-allocator" | "netd" | "audio" => {}
             _ => return Err(io::ErrorKind::InvalidInput.into()),
         }
         Ok(())

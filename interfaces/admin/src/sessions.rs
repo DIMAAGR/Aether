@@ -18,7 +18,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const JOURNAL: &str = "activation.jsonl";
+pub(crate) const JOURNAL: &str = "activation.jsonl";
 const MAX_EVENTS: usize = 4096;
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -40,6 +40,11 @@ pub struct Sample {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Event {
     pub name: String,
+    /// Preserve the owner's clock even if a preceding line arrived late.
+    pub monotonic_ns: u64,
+    pub snapshot: Option<crate::gates::Snapshot>,
+    pub(crate) journal_line: usize,
+    pub(crate) journal_cut: bool,
     pub ms: f64,
     pub pid: Option<i32>,
     pub code: Option<i64>,
@@ -170,9 +175,20 @@ pub fn parse(text: &str) -> (Vec<Event>, Vec<Worker>) {
     let mut workers: Vec<Worker> = Vec::new();
     // Regimes that supervise only the Activity process name it differently.
     let bare = !text.contains("\"worker.");
-    for line in text.lines().take(MAX_EVENTS) {
+    let mut lines = text.split_inclusive('\n');
+    for (index, line) in lines.by_ref().take(MAX_EVENTS).enumerate() {
         let Some((v, name, at)) = event(line) else {
             continue;
+        };
+        // Owner records commit at newline. Preserve the legacy parser for
+        // non-owner events even when the producer omitted a final newline.
+        let snapshot = if name == "qgk.snapshot" {
+            let Some(report) = crate::gates::Snapshot::parse(&v, line, at) else {
+                continue;
+            };
+            Some(report)
+        } else {
+            None
         };
         let base = *origin.get_or_insert(at);
         let ms = at.saturating_sub(base) as f64 / 1e6;
@@ -225,11 +241,18 @@ pub fn parse(text: &str) -> (Vec<Event>, Vec<Worker>) {
         }
         events.push(Event {
             name,
+            monotonic_ns: at,
+            snapshot,
+            journal_line: index + 1,
+            journal_cut: false,
             ms,
             pid,
             code,
             sample: taken,
         });
+    }
+    if let Some(last) = events.last_mut() {
+        last.journal_cut = !text.ends_with('\n') || lines.next().is_some();
     }
     (events, workers)
 }
@@ -243,7 +266,8 @@ impl Session {
         }
         let text = fs::read_to_string(&journal).ok()?;
         let (events, mut workers) = parse(&text);
-        let origin_ns = text.lines().find_map(event).map_or(0, |(_, _, at)| at);
+        // Only an accepted event can establish the clock used by parse.
+        let origin_ns = events.first()?.monotonic_ns;
         for w in workers.iter_mut().filter(|w| w.start == 0) {
             w.start = started(w.pid, origin_ns, w.started);
         }

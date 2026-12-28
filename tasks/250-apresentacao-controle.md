@@ -25,3 +25,5 @@ Cópia defensiva por frame elevaria custo. Drenar fences e restaurar pares produ
 Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_eventos_janela.md). Uma busca por evento de GPU ou tela. Sinais distintos e retirada continuam separados.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_switch_cost.md). R250-SW1 a SW3 passaram. Submódulo switching preserva dono, sessão, ordem de validação e efeitos. Sem nova execução de janela.

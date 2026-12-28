@@ -35,3 +35,5 @@ R242-HEADLESS isolou sete definições necessárias com e sem keystore. [Compila
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_chamadas.md). Fila por método com invalidação por alteração do arquivo e recibos de casos isolados do host. Acompanhar quem chama cada método e o custo de execução em laço.
 
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_macro_arguments.md). MAC1 e MAC2 aprovados. Modo separado para argumentos sem expansão de macros. Conferência de bindings e condições por método permanece manual.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_review_scope.md). R242-Q4 passou. Inventários e decisões específicos de src, Admin e Studio. O recibo de cada execução conserva a origem.

@@ -27,6 +27,11 @@ fn key(r: &Record) -> (std::path::PathBuf, usize, u64) {
     (r.file.clone(), r.number, r.at)
 }
 
+// Only a selection that outlives this render needs an owned path.
+fn selected(r: &Record, k: &(std::path::PathBuf, usize, u64)) -> bool {
+    r.number == k.1 && r.at == k.2 && r.file == k.0
+}
+
 impl Studio {
     /// Records after every filter. A paused view keeps its own copy. The
     /// result is kept until the records or a filter change, so a redraw
@@ -62,7 +67,7 @@ impl Studio {
             .view
             .record
             .as_ref()
-            .and_then(|k| list.iter().position(|r| key(r) == *k))
+            .and_then(|k| list.iter().position(|r| selected(r, k)))
             .map_or(last, |i| i as i32);
         let to = (at + by).clamp(0, last) as usize;
         self.view.record = Some(key(&list[to]));
@@ -75,7 +80,7 @@ impl Studio {
             .view
             .record
             .as_ref()
-            .and_then(|k| list.iter().position(|r| key(r) == *k));
+            .and_then(|k| list.iter().position(|r| selected(r, k)));
         let shown = at.unwrap_or(list.len().saturating_sub(1));
         let paused = self.view.paused.is_some();
         // Follow the end of the list until a record is chosen.
@@ -381,7 +386,8 @@ impl Studio {
         if let Some(b) = &r.batch {
             facts.push(("batch", history::short(b).into()));
         }
-        if let Some(g) = r.gate() {
+        let gate = r.gate();
+        if let Some(g) = gate {
             facts.push(("gate", g.into()));
         }
         let name = r.file.file_name().unwrap_or_default().to_string_lossy();
@@ -396,7 +402,11 @@ impl Studio {
         // Warnings and failures around the same moment, whatever the source.
         let near: Vec<&Record> = list
             .iter()
-            .filter(|o| o.severity.rank() > 0 && key(o) != key(r) && o.at.abs_diff(r.at) <= 2)
+            .filter(|o| {
+                o.severity.rank() > 0
+                    && o.at.abs_diff(r.at) <= 2
+                    && (o.number != r.number || o.at != r.at || o.file != r.file)
+            })
             .take(5)
             .collect();
         let past = (r.severity == Severity::Fail && r.source == Source::Executor)
@@ -409,12 +419,11 @@ impl Studio {
                     .collect::<Vec<_>>()
             })
             .filter(|l| l.len() > 1);
-        let (text, case, batch, session, gate) = (
+        let (text, case, batch, session) = (
             r.line(),
             r.scope.clone(),
             r.batch.clone(),
             r.session.clone(),
-            r.gate(),
         );
         col()
             .child(
@@ -483,10 +492,13 @@ impl Studio {
                     })
                     .when_some(session.clone(), |d, id| {
                         d.child(
-                            button("to-timeline", "Show on timeline", Look::Plain).on_click(
+                            button("to-timeline", "Open Inspector", Look::Plain).on_click(
                                 cx.listener(move |this, _, _, cx| {
                                     this.view.gate_session = Some(id.clone());
-                                    this.view.gate = gate.map(Into::into).or(this.view.gate.take());
+                                    // A log line must not inherit another session's
+                                    // selection or hide its owner behind a stale filter.
+                                    this.view.gate = gate.map(Into::into);
+                                    this.inputs.gates.update(cx, |i, cx| i.set("", cx));
                                     this.view.gates = 1;
                                     this.go(Page::Qgk, cx);
                                 }),

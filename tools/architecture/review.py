@@ -92,6 +92,13 @@ def queue(bodies, ledger, digests):
 ROOT = Path(__file__).resolve().parents[2]
 NOTES = ROOT / "docs/research/reconstrucao"
 HEADER = "file\torigin\tmethod\tsha256\tdecision\tevidence"
+# --calls records paths relative to src. Never select the source tree
+# independently from its ledger, even if two crates share identical files.
+DEFAULT_SCOPE = ("src", "revisoes.tsv")
+SCOPES = {
+    "admin": ("interfaces/admin/src", "revisoes_admin.tsv"),
+    "studio": ("interfaces/studio/src", "revisoes_studio.tsv"),
+}
 
 
 def read_ledger(path):
@@ -111,13 +118,18 @@ def read_ledger(path):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("receipt", type=Path, help="stdout.log of a successful --calls run")
+    parser.add_argument("--scope", choices=SCOPES, action="append", default=[],
+                        help="select one interface and its review ledger (default: repository src)")
     args = parser.parse_args()
-    ledger = read_ledger(NOTES / "indices/revisoes.tsv")
+    if len(args.scope) > 1:
+        parser.error("choose only one scope")
+    source, filename = SCOPES[args.scope[0]] if args.scope else DEFAULT_SCOPE
+    ledger = read_ledger(NOTES / "indices" / filename)
     # A receipt is local to a snapshot. Never match an old scan against
     # sources subsequently edited, even if they have the same byte length.
-    root = ROOT / "src"
+    root = ROOT / source
     sizes, digests = {}, {}
     reviewed = {path for path, _ in ledger}
     with args.receipt.open(encoding="utf-8") as stream:

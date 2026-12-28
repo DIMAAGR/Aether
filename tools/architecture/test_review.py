@@ -52,3 +52,62 @@ class Review(unittest.TestCase):
             self.assertEqual(review.queue(bodies, ledger, {"x.rs": digest})[-1][-2], decision)
         ledger[key] = ("other", "abc", "changed", "proof.md")
         self.assertEqual(review.queue(bodies, ledger, {"x.rs": "abc"})[-1][-2], "recheck")
+
+    def test_scope_pairs_source_and_ledger(self):
+        import hashlib
+        from pathlib import Path
+        import shutil
+        import subprocess
+        import sys
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            command = root / "tools/architecture/review.py"
+            command.parent.mkdir(parents=True)
+            shutil.copyfile(review.__file__, command)
+            notes = root / "docs/research/reconstrucao"
+            (notes / "indices").mkdir(parents=True)
+            scopes = [
+                ("core", "src", "revisoes.tsv", "kept"),
+                ("admin", "interfaces/admin/src", "revisoes_admin.tsv", "changed"),
+                ("studio", "interfaces/studio/src", "revisoes_studio.tsv", "kept"),
+            ]
+            # Identical name, position and bytes, distinct decisions and evidence.
+            code = b"fn check() {}\n"
+            digest = hashlib.sha256(code).hexdigest()
+            for name, folder, ledger, decision in scopes:
+                source = root / folder
+                source.mkdir(parents=True)
+                (source / "common.rs").write_bytes(code)
+                (source / f"{name}.rs").write_bytes(b"")
+                (notes / f"{name}.md").touch()
+                (notes / "indices" / ledger).write_text(
+                    f"{review.HEADER}\ncommon.rs\t1:4\tcheck\t{digest}\t{decision}\t{name}.md\n")
+                (root / f"{name}.log").write_text(
+                    f"call-file\tcommon.rs\t{len(code)}\n"
+                    "call-function\tcommon.rs\t1:4\tcheck\t0\t0\t0\t0\n"
+                    f"call-file\t{name}.rs\t0\n")
+
+            def run(receipt, *flags):
+                return subprocess.run(
+                    [sys.executable, "-B", command, *flags, root / f"{receipt}.log"],
+                    cwd=notes, capture_output=True, text=True)
+
+            for name, _, _, decision in scopes:
+                flags = [] if name == "core" else ["--scope", name]
+                result = run(name, *flags)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                header, row = result.stdout.splitlines()
+                self.assertTrue(header.endswith("status\tevidence"))
+                self.assertEqual(row.split("\t")[-2:], [decision, f"{name}.md"])
+                wrong = run("studio" if name != "studio" else "admin", *flags)
+                self.assertNotEqual(wrong.returncode, 0)
+                self.assertEqual(wrong.stdout, "")
+            for flags in [("--scope", "../admin"), ("--scope", "src"), ("--sc", "studio"),
+                          ("--scope", "admin", "--scope", "studio")]:
+                self.assertEqual(run("studio", *flags).returncode, 2)
+            (notes / "indices/revisoes_admin.tsv").rename(root / "offline.tsv")
+            missing = run("admin", "--scope", "admin")
+            self.assertNotEqual(missing.returncode, 0)
+            self.assertEqual(missing.stdout, "")

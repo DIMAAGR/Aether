@@ -15,3 +15,24 @@ For a physical inventory of Rust calls, run `cargo run --offline --locked --mani
 Run `python3 -B tools/architecture/review.py <stdout.log>` with the original output of a successful `--calls` scan of this checkout. Keep the tree stable during both commands. The queue includes methods without repetitions and sites within loops, including nested conditions. It checks file coverage, sizes, timestamps, group counts and [explicit decisions](../../docs/research/reconstrucao/indices/revisoes.tsv). A missing review stays pending. Changed files require a new review, even if only one method changed. A moved method is reported on stderr and returns failure. Record each reviewed path relative to src, name position and method, SHA-256 of the reviewed file, decision (kept or changed) and evidence filename. Never copy old decisions to a new digest without inspecting the change. Review callers when a dependency changes. File signatures alone cannot track cross-file semantics.
 
 For a separate review of possible calls inside common macro arguments, use the same command with `--macro-arguments`. Join [argument sites and mixed groups](../../docs/research/reconstrucao/tdd_macro_arguments.md) to the normal report by source path and function position. A matching macro name does not resolve its definition or guarantee evaluation. The queue intentionally rejects this supplemental report.
+
+## Reviewing Admin and Studio
+
+The same architecture executable scans `src` relative to its working directory. Run it from the selected crate. The review command resolves both the source tree and the ledger from its own checkout. Each ledger uses the same six columns, with paths relative to that scope's source tree.
+
+| Scanner working directory | Review option | Source tree | Ledger in `docs/research/reconstrucao/indices/` |
+|---|---|---|---|
+| Repository root | Omit the option | `src` | `revisoes.tsv` |
+| `interfaces/admin` | `--scope admin` | `interfaces/admin/src` | `revisoes_admin.tsv` |
+| `interfaces/studio` | `--scope studio` | `interfaces/studio/src` | `revisoes_studio.tsv` |
+
+Start in the repository root with `ARCHITECTURE_BIN` set to the absolute path of the existing architecture executable. Choose one scope. Set `receipt` to the absolute path of the successful scan's original `stdout.log` before running the last command.
+
+```sh
+evidence="$HOME/.local/share/aether-context-tools/bin/evidence-run"
+scope=admin  # or studio
+(cd "interfaces/$scope" && "$evidence" "$ARCHITECTURE_BIN" --calls)
+"$evidence" python3 -B tools/architecture/review.py --scope "$scope" "$receipt"
+```
+
+Keep the scope with each receipt. The report format has no crate identifier. File and size checks can reject mismatched inventories, but two trees with the same relative paths and sizes can look identical. Never concatenate receipts or transfer a decision across ledgers. Missing ledgers fail the review. See the [isolated scope test](../../docs/research/reconstrucao/tdd_review_scope.md).

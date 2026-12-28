@@ -155,6 +155,9 @@ pub fn launch_client(channel: UnixStream, digest: &str) -> io::Result<()> {
 }
 
 mod diagnostics;
+mod gate_trace;
+#[doc(hidden)]
+pub use gate_trace::traced_health;
 mod install_receipt;
 mod package_cache;
 mod package_list;

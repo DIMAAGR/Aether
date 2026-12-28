@@ -83,6 +83,9 @@ pub struct Record {
     pub app: String,
     pub file: PathBuf,
     pub number: usize,
+    // Only typed owner events may populate this. A worker can print the
+    // entire JSON line without proving that it owns the corresponding gate.
+    owner_gate: Option<&'static str>,
 }
 
 impl Record {
@@ -105,15 +108,23 @@ impl Record {
     }
     /// The gate whose provider produced the line, when there is one.
     pub fn gate(&self) -> Option<&'static str> {
+        self.session.as_ref()?;
+        if let Some(id) = self.owner_gate {
+            return Some(id);
+        }
         crate::gates::GATES
             .iter()
-            .find(|g| self.session.is_some() && g.worker == Some(&self.scope))
+            .find(|g| g.worker == Some(&self.scope))
             .map(|g| g.id)
     }
 }
 
 pub fn session(s: &Session, per_worker: usize) -> Vec<Record> {
-    sessions::logs(s, per_worker)
+    if per_worker == 0 {
+        return Vec::new();
+    }
+    let app = s.app();
+    let mut rows: Vec<_> = sessions::logs(s, per_worker)
         .into_iter()
         .map(|l| Record {
             at: l.at / 1000,
@@ -139,11 +150,51 @@ pub fn session(s: &Session, per_worker: usize) -> Vec<Record> {
             tid: l.tid,
             session: Some(s.id.clone()),
             batch: None,
-            app: s.app(),
+            app: app.clone(),
             file: l.file,
             number: l.number,
+            owner_gate: None,
         })
-        .collect()
+        .collect();
+    // Like a worker log, keep only the newest owner reports. Select before
+    // formatting, then restore journal order even for equal timestamps.
+    // These are historical reports. Only gates::tree derives current state.
+    let first = rows.len();
+    for (event, report) in s
+        .events
+        .iter()
+        .rev()
+        .filter_map(|event| Some((event, event.snapshot.as_ref()?)))
+        .take(per_worker)
+    {
+        let id = report.gate_id();
+        let elapsed = report.monotonic_ns.saturating_sub(s.origin_ns);
+        rows.push(Record {
+            // Seconds are only for coarse ordering with other sources.
+            // Preserve the original monotonic integer in every exported line.
+            at: s.started.saturating_add(elapsed / 1_000_000_000),
+            time: format!("+{}ms", elapsed / 1_000_000),
+            severity: Severity::Info,
+            source: Source::Runtime,
+            scope: id.into(),
+            text: format!(
+                "qgk.snapshot schema=1 monotonic_ns={} pid={} generation={} state={} consumers={} resources={} policy={} resource={} reason={}",
+                report.monotonic_ns, report.pid, report.generation, report.state.name(),
+                report.consumers, report.resources, report.policy, report.resource, report.reason
+            ),
+            tag: "qgk.snapshot".into(),
+            pid: report.pid.to_string(),
+            tid: String::new(),
+            session: Some(s.id.clone()),
+            batch: None,
+            app: app.clone(),
+            file: s.path.join(sessions::JOURNAL),
+            number: event.journal_line,
+            owner_gate: Some(id),
+        });
+    }
+    rows[first..].reverse();
+    rows
 }
 
 pub fn batch(name: &str) -> Vec<Record> {
@@ -164,6 +215,7 @@ pub fn batch(name: &str) -> Vec<Record> {
         app: String::new(),
         file: file.clone(),
         number,
+        owner_gate: None,
     };
     let short = history::short(name).to_string();
     let mut out = vec![];
@@ -238,6 +290,7 @@ pub fn administrative(agents: &[Presence]) -> Vec<Record> {
             app: String::new(),
             file: crate::journal::TASKS.into(),
             number: 0,
+            owner_gate: None,
         })
         .collect()
 }

@@ -59,6 +59,7 @@ pub fn verdict(v: Verdict) -> Hsla {
 pub fn gate(s: Gate) -> Hsla {
     match s {
         Gate::Acquired => t().green,
+        Gate::Dormant => t().cyan,
         Gate::Preparing => t().violet,
         Gate::Retained | Gate::Draining | Gate::Unknown => t().amber,
         Gate::Released => t().muted,

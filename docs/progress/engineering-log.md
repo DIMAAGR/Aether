@@ -95,6 +95,14 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-28 · [AET-165](../../tasks/165-contrato-gates.md) · [Owner snapshots for QGK Inspector and Aether Traces](../research/reconstrucao/tdd_gate_trace.md).** The Health callback owner emitted seven records, including a second generation. Admin validated each prefix. Eight focused checks passed with real macOS notifications and test Binder clients. All four descriptor balance controls returned to baseline. CLI and headless checks passed with warnings. Studio checked successfully after the navigation changes. A focused pilot counted one collector start per log request, down from two when entering the page.
+
+**2026-12-28 · [AET-251](../../tasks/251-recursos-host.md) · [Borrowed volume directories](../research/reconstrucao/tdd_volume_roots.md).** Both isolated checks passed. Sixteen simultaneously held parents went from sixteen extra file descriptors to zero. APK directory checks still ran six times.
+
+**2026-12-28 · [AET-250](../../tasks/250-apresentacao-controle.md) · [Window stack switching](../research/reconstrucao/tdd_switch_cost.md).** Three isolated Rust pilots passed. Returning needs no base vector or floating lookup. Dialog checks fell from five to three with the same commit and focus controls.
+
+**2026-12-28 · [AET-242](../../tasks/242-governanca-arquitetural.md) · [Method review by crate](../research/reconstrucao/tdd_review_scope.md).** The scope test passed. Separate Admin and Studio manifests prevent a review in one crate from certifying an unrelated method in another.
+
 **2026-12-28 · [AET-252](../../tasks/252-adaptadores-comuns.md) · [Permission text](../research/reconstrucao/tdd_permissions_text.md).** Three exact pilots passed. Four and 64 rows now cost one fresh string allocation each. Listing and individual decisions dispatch borrowed arguments.
 
 **2026-12-28 · [AET-247](../../tasks/247-admissao-identidade.md) · [Manifest serialization](../research/reconstrucao/tdd_manifest_cost.md).** Two exact pilots passed. A 64-split receipt went from 225 to 139 fresh writer allocations with identical bytes and unchanged parser checks.

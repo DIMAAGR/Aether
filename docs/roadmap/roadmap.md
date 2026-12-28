@@ -154,4 +154,4 @@ O [executor](../engineering/engenharia.md#terminal-do-vs-code) já oferece aethe
 
 ## Revisão arquitetural de 28/12/2026
 
-[AET-241](../../tasks/241-reconstrucao-core.md) suspende a evolução funcional do M07.5 na branch do marco. [Plano em implementação](../research/reconstrucao/plano.md) com fila 242–256, separado dos percentuais de entrega funcional. Sem nova capacidade, versão ou fechamento de marco. O mantenedor aprovou a fase 3 com TDD focal em 28/12/2026.
+[AET-241](../../tasks/241-reconstrucao-core.md) suspende a evolução funcional do M07.5 na branch do marco. [Plano em implementação](../research/reconstrucao/plano.md) com fila 242–256 e [AET-165](../../tasks/165-contrato-gates.md) antecipada para integrar o QGK Inspector e o Aether Traces. A coordenação dos controles de M11 permanece no marco. Trabalho separado dos percentuais de entrega funcional. Sem nova capacidade, versão ou fechamento de marco. O mantenedor aprovou a fase 3 com TDD focal em 28/12/2026.

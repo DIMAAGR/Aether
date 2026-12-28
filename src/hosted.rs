@@ -96,6 +96,30 @@ mod bionic_resources;
 #[path = "../tests/differential/m03.rs"]
 mod m03;
 
+// Only the hosted supervisor supplies this pair. Never reinterpret the
+// Binder socket or a standard stream as the private trace descriptor.
+fn traced_health(channel: &str, trace: &str) -> Result<(), Box<dyn std::error::Error>> {
+    use std::os::fd::{AsRawFd, FromRawFd};
+    let channel = m03::inherited_policy_stream(channel)?;
+    let fd: i32 = trace.parse()?;
+    if fd < 3 || fd == channel.as_raw_fd() {
+        return Err("invalid health trace descriptor".into());
+    }
+    // SAFETY: F_GETFL only queries a descriptor number. Nothing is adopted
+    // unless the output has the exact write-only append access we granted.
+    let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
+    if flags < 0 || flags & (libc::O_ACCMODE | libc::O_APPEND) != libc::O_WRONLY | libc::O_APPEND {
+        return Err("invalid health trace access".into());
+    }
+    // SAFETY: inherit_private_fd transferred this distinct file exactly
+    // once at spawn. File closes it on every return, including failed setup.
+    let file = unsafe { std::fs::File::from_raw_fd(fd) };
+    if !file.metadata()?.is_file() {
+        return Err("invalid health trace output".into());
+    }
+    Ok(aether::activity::traced_health(channel, file)?)
+}
+
 pub(crate) fn run() -> ExitCode {
     let args: Vec<_> = std::env::args().skip(2).collect();
     let Some((role, rest)) = args.split_first() else {
@@ -154,7 +178,18 @@ pub(crate) fn run() -> ExitCode {
         }
         "lmkd" => m03::lmkd(rest),
         "graphics-allocator" => m03::graphics_allocator(rest),
-        "health" => m03::health(rest),
+        "health" => {
+            let [channel, trace] = rest else {
+                return m03::health(rest);
+            };
+            match traced_health(channel, trace) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(error) => {
+                    eprintln!("health: {error}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
         "linux-launch"
             if matches!(
                 rest.first().map(String::as_str),

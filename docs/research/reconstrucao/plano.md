@@ -100,3 +100,5 @@ flowchart LR
 ## Alcance da aprovação
 
 Aplicar as decisões de fronteira, migração, TDD e instrumentação para executar 242–253 na branch, com commits incrementais. As metas de medição e os limites operacionais do [perfil](plano_perfil.md) são propostas verificáveis, sem relaxamento implícito. O escopo não inclui funcionalidade adicional de M07.5, mudança de expectativas legadas, novo subsistema de segurança, publicação de instalador ou autorização antecipada de regressão.
+
+28/12/2026 · [AET-165 · inspeção real de Gates](gates.md) integra esta campanha. Incluir R165-01 a R165-09 na validação da instrumentação, do dono e do QGK Inspector.

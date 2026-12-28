@@ -185,9 +185,28 @@ impl Volume {
     }
 }
 
-struct Directory {
-    file: File,
+struct Directory<'a> {
+    file: DirectoryFile<'a>,
     identity: Identity,
+}
+
+// A volume root or an open APK directory already has an owner throughout
+// lookup. Borrow that pin without touching its cursor. Each descended
+// directory must instead outlive the drop of the preceding component.
+enum DirectoryFile<'a> {
+    Borrowed(&'a File),
+    Owned(File),
+}
+
+impl std::ops::Deref for DirectoryFile<'_> {
+    type Target = File;
+
+    fn deref(&self) -> &File {
+        match self {
+            Self::Borrowed(file) => file,
+            Self::Owned(file) => file,
+        }
+    }
 }
 
 struct Found {
@@ -300,7 +319,9 @@ impl Volume {
         Identity::of(file).map_err(host)
     }
 
-    fn enter(&self, file: File) -> Outcome<Directory> {
+    // A pin preserves inode identity, not credentials or access rights.
+    // Both borrowed and freshly opened directories pass through these checks.
+    fn enter<'a>(&self, file: DirectoryFile<'a>) -> Outcome<Directory<'a>> {
         let identity = self.identity(&file)?;
         self.permit(&identity, 1)?;
         self.require(&identity.label, DIRECTORY, SEARCH)?;
@@ -308,7 +329,7 @@ impl Volume {
     }
 
     /// The directory that holds the last component of a path, and that name.
-    fn parent<'a>(&self, path: &'a [u8]) -> Outcome<(Directory, Cow<'a, [u8]>)> {
+    fn parent<'a>(&self, path: &'a [u8]) -> Outcome<(Directory<'_>, Cow<'a, [u8]>)> {
         if let Some(access) = &self.shared {
             let path = shared::resolve(path).ok_or(ENOENT)?;
             if access.reach(&path) == shared::Reach::Nothing {
@@ -334,7 +355,7 @@ impl Volume {
         }
     }
 
-    fn parent_below<'a>(&self, path: &'a [u8]) -> Outcome<(Directory, &'a [u8])> {
+    fn parent_below<'a>(&self, path: &'a [u8]) -> Outcome<(Directory<'_>, &'a [u8])> {
         let (root, mut rest) = match &self.scope {
             Some(scope) => scope
                 .iter()
@@ -345,7 +366,7 @@ impl Volume {
         while let Some(shorter) = rest.strip_suffix(b"/") {
             rest = shorter;
         }
-        let mut directory = self.enter(root.try_clone().map_err(host)?)?;
+        let mut directory = self.enter(DirectoryFile::Borrowed(root))?;
         let (bind, target) = USER_BIND;
         if self.scope.is_some() {
             // The private directory is the root. Nothing above it is named.
@@ -375,9 +396,9 @@ impl Volume {
         Ok((directory, name))
     }
 
-    fn descend(&self, parent: &Directory, name: &[u8]) -> Outcome<Directory> {
+    fn descend(&self, parent: &Directory, name: &[u8]) -> Outcome<Directory<'_>> {
         let next = private_files::open_directory(&parent.file, name).map_err(host)?;
-        self.enter(next)
+        self.enter(DirectoryFile::Owned(next))
     }
 
     fn find(&self, parent: &Directory, name: &[u8]) -> Outcome<Found> {
@@ -1493,7 +1514,7 @@ impl Descriptors {
         Ok((|| {
             let volume = self.volume.as_ref().ok_or(EACCES)?;
             let file = self.volume_file(fd, false).ok_or(EBADF)??;
-            let directory = volume.enter(file.file.try_clone().map_err(host)?)?;
+            let directory = volume.enter(DirectoryFile::Borrowed(&file.file))?;
             if directory.identity.uid != UID
                 || !matches!(directory.identity.label.as_str(), APK_DATA | APK_TEMP)
             {

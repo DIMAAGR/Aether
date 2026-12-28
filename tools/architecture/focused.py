@@ -28,6 +28,10 @@ TOOL_PREFIXES = (
 )
 TARGETS = {
     "lib": ["--locked", "--lib"],
+    "test:admin": [
+        "--offline", "--locked", "--manifest-path", "interfaces/admin/Cargo.toml",
+        "--target-dir", "target", "--test", "reconstrucao_gates",
+    ],
     "bin:aether": ["--locked", "--bin", "aether"],
     "test:reconstrucao": ["--locked", "--test", "reconstrucao"],
     "tool:architecture": [
@@ -49,6 +53,9 @@ FATAL = re.compile(
 
 def valid_name(target, name, features):
     """The new namespace keeps legacy unit tests out even on a shared target."""
+    if target == "test:admin":
+        # Standalone integration binary. No library cases or arbitrary filters.
+        return features == "-" and bool(re.fullmatch(r"(?:owner_[a-z0-9_]+|worker_events_never_lease_or_free_notifications)", name))
     if target == "python":
         return features == "-" and bool(
             re.fullmatch(r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+", name, re.ASCII)

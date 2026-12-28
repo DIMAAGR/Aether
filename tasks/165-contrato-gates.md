@@ -1,8 +1,12 @@
 # AET-165 — Contrato de inspeção de gates
 
-**Planejada** · Interfaces administrativas · Relacionada à [AET-125](125-qgk-servicos-sob-demanda.md) · Coordenação com os controles de M11
+**Em andamento na [AET-241](241-reconstrucao-core.md) desde 28/12/2026** · Interfaces administrativas · Relacionada à [AET-125](125-qgk-servicos-sob-demanda.md) · Coordenação com os controles de M11
 
-## Necessidade
+## Integração à reconstrução
+
+[Contrato do dono, QGK Inspector, Aether Traces e matriz de validação](../docs/research/reconstrucao/gates.md). O aceite exige as sete provas de dormência, demanda elegível, compartilhamento, saída do último consumidor, reativação, ausência de resíduos e leitura sem ativação. Registrar o custo com e sem observador e a decisão de Trim no dono.
+
+## Necessidade original
 
 O QGK Inspector deriva os estados dos eventos da sessão. Contagem de consumidores, política de retenção e motivo de permanência só existem dentro do Core. Gates que não publicam etapas aparecem como não observados.
 
@@ -15,7 +19,7 @@ O QGK Inspector deriva os estados dos eventos da sessão. Contagem de consumidor
 
 ## Telemetria pedida ao Core · 20/12/2026
 
-Lacunas encontradas ao ler as sessões dos três regimes. São pedidos ao dono do Core. Nenhum foi implementado nesta branch.
+Lacunas encontradas ao ler as sessões dos três regimes. São pedidos ao dono do Core. O quadro abaixo registra o levantamento original de 20/12 e não certifica o estado atual.
 
 | Dado | Onde publicar | Uso |
 | --- | --- | --- |
@@ -30,3 +34,5 @@ Lacunas encontradas ao ler as sessões dos três regimes. São pedidos ao dono d
 | Relógio nos eventos da janela | Campo de tempo monotônico em `preview.stdout` | Ordenar foco, fechamento e falha. Hoje só se conhece o último quadro antes de cada evento. |
 
 Todos cabem no caminho já ativado por `-l`, sem custo quando ninguém pede evidência.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_gate_trace.md). Primeiro dono integrado, power.health.notifications. [Saída física e TDD](../docs/research/reconstrucao/tdd_health.md), [leitor](../docs/research/reconstrucao/tdd_gate_admin.md) e [Inspector](../docs/research/reconstrucao/tdd_inspector.md). Medições completas, validação gráfica, demais proprietários e controle autorizado de Trim seguem abertos.

@@ -1,6 +1,6 @@
 # Tarefas do Aether
 
-**28/12/2026 · [AET-241 · Reconstrução do Core e revisão do QGK](241-reconstrucao-core.md)** · [Fase 3 autorizada](../docs/research/reconstrucao/plano.md). Evolução funcional do M07.5 suspensa. [Diagnóstico dos 3.642 arquivos](../docs/research/reconstrucao/diagnostico.md).
+**28/12/2026 · [AET-241 · Reconstrução do Core e revisão do QGK](241-reconstrucao-core.md)** · [AET-165 · inspeção de Gates](165-contrato-gates.md) incluída · [Fase 3 autorizada](../docs/research/reconstrucao/plano.md). Evolução funcional do M07.5 suspensa. [Diagnóstico dos 3.642 arquivos](../docs/research/reconstrucao/diagnostico.md).
 
 O encerramento do M07 exige as tarefas e validações do marco e pelo menos [14 aplicativos distintos com Perfect no QuickCore](../docs/roadmap/coortes-pos-m06.md#m07--instalação-e-navegação-local).
 
@@ -330,7 +330,7 @@ Cada entrega administrativa acompanha o marco indicado no roadmap. CLI, TUI e St
 | AET-162 | [Evoluir a TUI sobre o modelo compartilhado](162-evolucao-tui.md) | Em andamento | AET-131, AET-147, AET-160 |
 | AET-163 | [Contrato administrativo de instalações](163-contrato-instalacoes.md) | Concluída. Em 23/12/2026 | AET-074 |
 | AET-164 | [Contrato administrativo de sessões](164-contrato-sessoes.md) | Planejada | AET-046, AET-148 |
-| AET-165 | [Contrato de inspeção de gates](165-contrato-gates.md) | Planejada | AET-125 |
+| AET-165 | [Contrato de inspeção de gates](165-contrato-gates.md) | Em andamento · reconstrução | AET-125, AET-241, AET-244, AET-249 |
 | AET-166 | [Executar uma série de benchmark pela CLI](166-contrato-benchmarks.md) | Em andamento | AET-043, AET-146 |
 | AET-167 | [Distribuir o Aether Studio.app](167-distribuicao-studio.md) | Planejada | AET-161 |
 

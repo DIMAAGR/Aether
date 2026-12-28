@@ -15,7 +15,7 @@ use gpui::{
     px, relative,
 };
 
-const NO_TRIM: &str = "The runtime releases every gate when the session ends. It has no inspection or trim request yet (AET-165).";
+const NO_TRIM: &str = "Only the gate owner can decide a Trim request. Studio provides read-only inspection.";
 
 fn step_color(s: Step) -> Hsla {
     match s {
@@ -100,7 +100,7 @@ impl Studio {
                 ),
             );
         let warning = notice(
-            "States are derived from the events of the session journal. A component that publishes none reads “Not observed”. The runtime has no inspection contract yet (AET-165).",
+            "The session journal records owner snapshots and lifecycle events. Dormant is a reported state. Not observed means the session has no evidence for that gate.",
         );
         if mode == 0 {
             let map = self.service_map(&s, &needle, narrow, cx);
@@ -161,6 +161,7 @@ impl Studio {
         let on = self.view.gate.as_deref().unwrap_or("display.buffers") == id;
         row()
             .named(SharedString::from(format!("gate-{id}")))
+            .tooltip(tip(id))
             .rounded(px(4.))
             .when(on, |d| d.bg(t().raised))
             .cursor_pointer()
@@ -193,17 +194,14 @@ impl Studio {
                     .px(px(10.))
                     .child(label("Gate").flex_1())
                     .child(label("State").w(px(92.)))
-                    .child(label("Users").w(px(38.)).text_right()),
+                    .child(label("Users").w(px(50.)).text_right()),
             )
             .when(shown.is_empty(), |d| {
                 d.child(body("No gate matches the filter.").p(px(10.)))
             })
             .children(shown.iter().map(|g| {
                 let depth = g.depth();
-                let users = tree
-                    .iter()
-                    .filter(|c| c.definition.parent == Some(g.definition.id) && holding(c))
-                    .count();
+                let users = g.snapshot.map(|snapshot| snapshot.consumers.to_string());
                 let quiet = g.state == State::NotObserved;
                 self.gate_row(g.definition.id, cx)
                     .h(tall(32.))
@@ -228,19 +226,16 @@ impl Studio {
                     )
                     .child(mono(g.state.name()).w(px(92.)).text_color(tone(g.state)))
                     .child(
-                        mono(if quiet {
-                            "—".into()
-                        } else {
-                            users.to_string()
-                        })
-                        .w(px(38.))
+                        mono(users.unwrap_or_else(|| "—".into()))
+                        .w(px(50.))
+                        .truncate()
                         .text_right()
                         .text_color(t().muted),
                     )
             }))
             .child(
                 small(
-                    "A child depends on its parent. A parent is released only after its children.",
+                    "Users shows the last reported consumer count. A dash means no count was published. Indentation shows dependencies.",
                 )
                 .pt(px(16.)),
             )
@@ -272,7 +267,12 @@ impl Studio {
                 let ready = g.at(Step::Couple);
                 let out = g.at(Step::Out);
                 let mut track = div().relative().flex_1().h_full();
-                if let Some(a) = from {
+                if let Some(snapshot) = g.snapshot {
+                    track = track.child(
+                        mono(format!("Owner snapshot · {}", snapshot.state.name()))
+                            .text_color(tone(snapshot.state)),
+                    );
+                } else if let Some(a) = from {
                     let held = out.unwrap_or(until).max(a);
                     let part = |x: f64, y: f64, c: Hsla| {
                         div()
@@ -300,7 +300,11 @@ impl Studio {
                             .truncate()
                             .pl(px(8. + g.depth() as f32 * 12.))
                             .text_size(px(12.))
-                            .text_color(if from.is_some() { t().text } else { t().sub }),
+                            .text_color(if from.is_some() || g.snapshot.is_some() {
+                                t().text
+                            } else {
+                                t().sub
+                            }),
                     )
                     .child(track)
             }))
@@ -419,9 +423,56 @@ impl Studio {
             .into_any_element()
     }
 
-    fn gate_detail(&self, g: &Gate, s: &Session) -> impl IntoElement {
-        let end = s.elapsed().max(1.);
+    fn gate_detail(&self, g: &Gate, s: &Session) -> AnyElement {
         let d = g.definition;
+        let header = row()
+            .child(grow().truncate().font_family(MONO).child(strong(d.id, 16.)))
+            .child(mono(g.state.name()).text_color(tone(g.state)));
+        let explanation = body(gates::explain(g, s));
+        if let Some(snapshot) = g.snapshot {
+            // The last published state can differ from the session verdict.
+            // A monotonic timestamp is not a lifecycle interval.
+            let cells = [
+                ("Reported state", snapshot.state.name().to_string()),
+                ("Generation", snapshot.generation.to_string()),
+                ("Owner PID", snapshot.pid.to_string()),
+                ("Consumers", snapshot.consumers.to_string()),
+                ("Resources", snapshot.resources.to_string()),
+                ("Activations for PID", g.activations.to_string()),
+            ];
+            return col()
+                .gap(px(12.))
+                .child(header)
+                .child(label("Owner snapshot · session journal"))
+                .child(explanation)
+                .child(
+                    div().flex().flex_wrap().children(
+                        cells.into_iter().map(|(key, value)| {
+                            metric(key, value).w(relative(0.5)).pr(px(8.)).pb(px(12.))
+                        }),
+                    ),
+                )
+                .child(metric("Monotonic time (ns)", snapshot.monotonic_ns.to_string()))
+                .child(metric("Resource", snapshot.resource))
+                .child(metric("Retention policy", snapshot.policy))
+                .child(metric("Owner reason", snapshot.reason))
+                .child(metric("Provider", d.provider))
+                .child(metric("Sharing scope", d.scope))
+                .child(metric("Depends on", d.parent.unwrap_or("nothing")))
+                .into_any_element();
+        }
+        if g.state == State::NotObserved {
+            return col()
+                .gap(px(12.))
+                .child(header)
+                .child(label("No observation in this session"))
+                .child(explanation)
+                .child(metric("Provider", d.provider))
+                .child(metric("Catalog resource", d.resource))
+                .child(metric("Depends on", d.parent.unwrap_or("nothing")))
+                .into_any_element();
+        }
+        let end = s.elapsed().max(1.);
         let kept = holding(g);
         let steps: Vec<_> = Step::ALL
             .into_iter()
@@ -466,16 +517,12 @@ impl Studio {
             (
                 "Process",
                 g.pid
-                    .map_or("inside the core".into(), |p| format!("pid {p}")),
+                    .map_or_else(|| "—".into(), |p| format!("pid {p}")),
             ),
             ("Depends on", d.parent.unwrap_or("nothing").to_string()),
         ];
         col()
-            .child(
-                row()
-                    .child(grow().truncate().font_family(MONO).child(strong(d.id, 16.)))
-                    .child(mono(g.state.name()).text_color(tone(g.state))),
-            )
+            .child(header)
             .child(
                 col()
                     .mt(px(14.))
@@ -486,21 +533,23 @@ impl Studio {
                     .when(kept, |d| d.bg(t().note).border_color(t().note_line))
                     .when(!kept, |d| d.bg(t().field).border_color(t().line))
                     .child(
-                        strong("Why is this still available?", 13.).text_color(if kept {
+                        strong("Session journal events", 13.).text_color(if kept {
                             t().amber
                         } else {
                             t().muted
                         }),
                     )
-                    .child(body(gates::explain(g, s))),
+                    .child(explanation),
             )
-            .child(
-                label(format!(
-                    "Lifecycle · {} of session",
-                    format::millis(until - from)
-                ))
-                .pt(px(28.)),
-            )
+            .when(!steps.is_empty(), |d| {
+                d.child(
+                    label(format!(
+                        "Lifecycle · {} of session",
+                        format::millis(until - from)
+                    ))
+                    .pt(px(28.)),
+                )
+            })
             .child(if steps.is_empty() {
                 body("No step was published.")
                     .py(px(16.))
@@ -578,6 +627,7 @@ impl Studio {
                         .map(|(k, v)| metric(k, v).w(relative(0.333)).pr(px(10.)).pb(px(18.))),
                 ),
             )
+            .into_any_element()
     }
 
     fn gate_side(
@@ -593,16 +643,17 @@ impl Studio {
             .collect();
         let base = s.started as f64;
         let scope = Scope::Session(s.id.clone());
-        let worker = g.definition.worker;
+        // A notification subscription has no worker of its own.
+        // Search by the same owner ID the journal reader attached.
+        let word = if g.snapshot.is_some() {
+            g.definition.id
+        } else {
+            g.definition.worker.unwrap_or("")
+        };
         col()
-            .child(label("Consumers").pb(px(4.)))
+            .child(label("Dependent gates").pb(px(4.)))
             .when(children.is_empty(), |d| {
-                d.child(
-                    row()
-                        .h(px(27.))
-                        .child(grow().child(s.app()))
-                        .child(mono(g.state.name().to_lowercase()).text_color(tone(g.state))),
-                )
+                d.child(small("No dependent gates in the catalog."))
             })
             .children(children.into_iter().map(|c| {
                 row()
@@ -616,7 +667,9 @@ impl Studio {
                     )
                     .child(mono(c.state.name().to_lowercase()).text_color(tone(c.state)))
             }))
-            .child(label("Events · latest first").pt(px(20.)).pb(px(4.)))
+            .when(!g.marks.is_empty(), |d| {
+                d.child(label("Steps · latest first").pt(px(20.)).pb(px(4.)))
+            })
             .children(g.marks.iter().rev().take(10).enumerate().map(|(i, m)| {
                 row()
                     .named(("mark", i))
@@ -651,8 +704,7 @@ impl Studio {
                     .child(
                         button("provider-log", "Provider log", Look::Plain).on_click(cx.listener(
                             move |this, _, _, cx| {
-                                let word = worker.unwrap_or("").to_string();
-                                this.inputs.logs.update(cx, |i, cx| i.set(&word, cx));
+                                this.inputs.logs.update(cx, |i, cx| i.set(word, cx));
                                 this.logs_of(scope.clone(), cx);
                             },
                         )),

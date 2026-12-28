@@ -1,9 +1,10 @@
 //! QGK lifecycle derived from the session journal.
 //!
-//! The runtime has no inspection contract for gates yet (AET-165). Each
-//! definition below names the published events that prove a step. A step
-//! without an event stays unknown. Nothing is inferred from a PID.
+//! AET-165 starts with health notifications. Other gates retain their
+//! event-based evidence. A worker lifetime cannot prove resource ownership.
 use crate::sessions::{Event, Sample, Session, worker_step};
+mod owner;
+pub use owner::Snapshot;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Step {
@@ -31,25 +32,28 @@ impl Step {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum State {
     NotObserved,
+    /// The owner explicitly attested zero use since startup.
+    Dormant,
     Preparing,
     Acquired,
     /// OUT was recorded for the consumer while the provider is still up.
     Retained,
     Draining,
     Released,
-    /// The journal ended without a recorded release.
+    /// Evidence is incomplete, regardless of the last reported state.
     Unknown,
 }
 impl State {
     pub fn name(self) -> &'static str {
         match self {
             Self::NotObserved => "Not observed",
+            Self::Dormant => "Dormant",
             Self::Preparing => "Preparing",
             Self::Acquired => "Acquired",
             Self::Retained => "Retained",
             Self::Draining => "Draining",
             Self::Released => "Released",
-            Self::Unknown => "No release",
+            Self::Unknown => "Unknown",
         }
     }
 }
@@ -192,6 +196,15 @@ pub const GATES: &[Definition] = &[
         &[(Out, "health.before_stop")],
     ),
     gate(
+        owner::ID,
+        Some("power.health"),
+        None,
+        "Battery HAL (Rust)",
+        "per callback set",
+        "Host power notification",
+        &[],
+    ),
+    gate(
         "memory.pressure",
         Some("runtime.managed"),
         Some("lmkd"),
@@ -294,6 +307,8 @@ pub struct Mark {
 #[derive(Clone)]
 pub struct Gate {
     pub definition: &'static Definition,
+    /// Last valid owner report. A partial journal may leave state Unknown.
+    pub snapshot: Option<Snapshot>,
     pub state: State,
     /// Every proven mark, in time order.
     pub marks: Vec<Mark>,
@@ -329,6 +344,9 @@ impl Gate {
 }
 
 fn derive(definition: &'static Definition, session: &Session) -> Gate {
+    if definition.id == owner::ID {
+        return owner::derive(definition, session);
+    }
     let mut marks = Vec::new();
     let mut last = None;
     let mut pid = None;
@@ -402,6 +420,7 @@ fn derive(definition: &'static Definition, session: &Session) -> Gate {
     };
     Gate {
         definition,
+        snapshot: None,
         state,
         marks,
         activations,
@@ -425,10 +444,14 @@ pub fn tree(session: &Session) -> Vec<Gate> {
 
 /// Answers "why is this still available?" with recorded facts only.
 pub fn explain(gate: &Gate, session: &Session) -> String {
+    if gate.definition.id == owner::ID {
+        return owner::explain(gate);
+    }
     let closed = session.at("visual.preview.closed");
     let app = session.app();
     let ms = crate::format::millis;
     match gate.state {
+        State::Dormant => "The owner reported no requests.".into(),
         State::NotObserved => format!(
             "No event of this session mentions {}. It was not needed, or its provider does not publish gate steps.",
             gate.definition.id

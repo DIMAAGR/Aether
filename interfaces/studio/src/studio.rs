@@ -366,17 +366,15 @@ impl Studio {
     }
 
     fn want(&self) -> Want {
-        let threads = self
-            .view
-            .open
-            .iter()
-            .filter_map(|k| k.strip_prefix("pid:")?.parse().ok())
-            .collect();
         Want {
             page: self.page,
             batch: self.view.batch.clone(),
             threads: if self.page == Page::Runtime || self.page == Page::Qgk {
-                threads
+                self.view
+                    .open
+                    .iter()
+                    .filter_map(|k| k.strip_prefix("pid:")?.parse().ok())
+                    .collect()
             } else {
                 vec![]
             },
@@ -399,8 +397,11 @@ impl Studio {
     /// its kernel queue and the records only that page used.
     pub fn acquire(&mut self, cx: &mut Context<Self>) {
         self.turn += 1;
-        self.data.release(&self.want());
-        let want = self.want();
+        let mut want = self.want();
+        self.data.release(&want);
+        // release can evict feeds but cannot add them. Retain exactly the
+        // surviving set so the collector will reload anything just evicted.
+        want.held.retain(|feed| self.data.loaded.contains_key(feed));
         self.pump = None;
         self.feeding = false;
         if self.root.is_none() || !self.visible {
@@ -867,8 +868,13 @@ impl Studio {
         self.view.source = None;
         self.view.severity = 0;
         self.view.record = None;
+        // go starts the collector when entering Logs. Only a change of
+        // scope on the same page needs an explicit restart and unpause.
+        if self.page == Page::Logs {
+            self.view.paused = None;
+            self.acquire(cx);
+        }
         self.go(Page::Logs, cx);
-        self.acquire(cx);
     }
 
     fn dismiss(&mut self, window: &mut Window, cx: &mut Context<Self>) {
