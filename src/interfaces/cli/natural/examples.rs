@@ -124,6 +124,7 @@ Management:
   aether verify installation of uptodown
   aether uninstall uptodown with preview
   aether set display zoom to 125%
+  aether set window shape to 9:16
   aether show environments as json
 
 Diagnostics & benchmarks:

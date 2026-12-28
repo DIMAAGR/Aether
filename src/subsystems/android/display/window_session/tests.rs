@@ -594,7 +594,7 @@ fn a_remote_activity_token_is_not_the_same_numbered_local_node() {
 #[test]
 fn desktop_window_starts_inside_its_display_and_rejects_unrelated_bounds() {
     let mut start = crate::android::activity::authority::captured_start();
-    let screen = DisplayConfiguration::desktop(Some([1470, 956]), 100).unwrap();
+    let screen = DisplayConfiguration::desktop(Some([1470, 956]), 100, [300, 667]).unwrap();
     let layout = screen.initial_layout(start.bind.config.clone(), 1).unwrap();
     start.launch.window = layout.window_info();
     start.bind.config = layout.global.clone();
@@ -709,7 +709,7 @@ fn a_shrunk_window_asks_again_before_it_grows() {
 #[test]
 fn relayout_reports_task_bounds_as_merged_global_config() {
     let mut start = crate::android::activity::authority::captured_start();
-    let screen = DisplayConfiguration::desktop(Some([1470, 956]), 100).unwrap();
+    let screen = DisplayConfiguration::desktop(Some([1470, 956]), 100, [300, 667]).unwrap();
     let layout = screen.initial_layout(start.bind.config.clone(), 1).unwrap();
     start.launch.window = layout.window_info();
     start.bind.config = layout.global.clone();

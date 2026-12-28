@@ -52,6 +52,13 @@ pub(crate) fn active_extent() -> Option<[u32; 2]> {
     }))
 }
 
+/// The main screen in points. A new window opens there.
+pub(crate) fn main_extent() -> Option<[u32; 2]> {
+    // SAFETY: both calls take and return values.
+    let rect = unsafe { CGDisplayBounds(CGMainDisplayID()) };
+    extent([[rect.width, rect.height]].into_iter())
+}
+
 fn extent(screens: impl Iterator<Item = [f64; 2]>) -> Option<[u32; 2]> {
     screens
         .filter(|s| s.iter().all(|v| v.is_finite() && *v >= 120.0))

@@ -161,6 +161,9 @@ mod tests {
         eq("reset camera permission for uptodown", &["permission", "reset", "uptodown", "android.permission.CAMERA"]);
         eq("allow notifications for uptodown", &["permission", "allow", "uptodown", "android.permission.POST_NOTIFICATIONS"]);
         eq("set display zoom to 125%", &["display", "zoom", "125"]);
+        eq("show window shape", &["display", "window"]);
+        eq("set window shape to 9:16", &["display", "window", "9:16"]);
+        eq("set display window to wide", &["display", "window", "16:9"]);
         eq("show display graphics", &["display", "graphics"]);
         eq("show graphics engine", &["display", "graphics"]);
         eq("set display graphics to zephyr", &["display", "graphics", "zephyr"]);

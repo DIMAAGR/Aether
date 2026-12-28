@@ -71,7 +71,12 @@ pub struct DisplayConfiguration {
 }
 
 impl DisplayConfiguration {
-    pub(crate) fn desktop(points: Option<[u32; 2]>, zoom: u32) -> io::Result<Self> {
+    /// `opens` is the first size of the window, in points of the Mac.
+    pub(crate) fn desktop(
+        points: Option<[u32; 2]>,
+        zoom: u32,
+        opens: [u32; 2],
+    ) -> io::Result<Self> {
         // Choose once, never during a drag. Keep dp per point unchanged
         // when a full Retina drawable would exceed one GL transfer.
         let points = points.unwrap_or([1920, 1280]);
@@ -88,16 +93,20 @@ impl DisplayConfiguration {
         // launch. Each frame still needs the compositor's exact size grant.
         let mut display = Self::new(4096, 4096, 120 * scale * zoom / 100)?;
         display.desktop_scale = scale;
-        display.initial_task = Some([
-            (300 * scale).min(width) as i32,
-            (667 * scale).min(height) as i32,
-        ]);
+        let [w, h] = opens.map(|side| side.clamp(240, 4096) * scale);
+        display.initial_task = Some([w.min(width) as i32, h.min(height) as i32]);
         Ok(display)
     }
 
     pub(crate) fn desktop_extent(self) -> Option<[u32; 3]> {
         self.initial_task
             .map(|_| [self.width, self.height, self.desktop_scale])
+    }
+
+    /// The size the window opens with, in points.
+    pub(crate) fn opening(self) -> Option<[u32; 2]> {
+        let size = self.initial_task?;
+        Some(size.map(|side| side.unsigned_abs() / self.desktop_scale))
     }
 
     pub(super) fn density_dpi(self) -> u32 {

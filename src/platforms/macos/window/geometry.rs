@@ -80,6 +80,15 @@ pub(super) fn parse_desktop(value: &str) -> Option<([i64; 2], i64)> {
         .then_some(([w, h], scale))
 }
 
+/// `WIDTHxHEIGHT` in points.
+pub(super) fn parse_opening(value: &str) -> Option<[i64; 2]> {
+    let (width, height) = value.split_once('x')?;
+    let size = [width.parse().ok()?, height.parse().ok()?];
+    size.iter()
+        .all(|side| (LEAST..=MOST).contains(side))
+        .then_some(size)
+}
+
 /// The pixels for each point, with the density of the app changed to match,
 /// so that the largest side stays within what the driver admits.
 pub(super) fn sampling(screen: Size, content: Size, initial: f64) -> f64 {

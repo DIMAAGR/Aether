@@ -67,6 +67,14 @@ struct PresentationArea {
     private static let profile = parseDesktop(ProcessInfo.processInfo.environment["AETHER_DESKTOP_WINDOW"])
     static let desktopExtent = profile?.extent
     static let desktopScale = profile?.scale ?? 2
+    /// The first size in points, which the Core computes for both ends.
+    static let opening: CGSize = {
+        let fields = (ProcessInfo.processInfo.environment["AETHER_WINDOW_OPENS"] ?? "")
+            .split(separator: "x", omittingEmptySubsequences: false).map { Int($0) ?? 0 }
+        guard fields.count == 2, fields.allSatisfy({ (240...4096).contains($0) })
+        else { return CGSize(width: 300, height: 667) }
+        return CGSize(width: fields[0], height: fields[1])
+    }()
     // The driver admits up to 4096 pixels on each axis. Keep the same
     // number of dp per point by changing density with the sampling factor.
     static func sampling(screen: CGSize, content: CGSize, initial: CGFloat = desktopScale) -> CGFloat {
@@ -754,6 +762,19 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
     /// The size a video gave the window, and the one it had before.
     private var shaped: CGSize?
     private var shapeless: CGSize?
+    /// Where the size that the user chose goes, and why it is not theirs now.
+    private let chosen = ProcessInfo.processInfo.environment["AETHER_WINDOW_SIZE_FD"].flatMap { Int32($0) }
+    private var whole = false
+    private var placing = false
+
+    /// The Core reads the last one when the session ends.
+    private func keepSize() {
+        guard let chosen, chosen > 2, let window, window.isVisible, !whole, !placing, !ending,
+              !window.styleMask.contains(.fullScreen) else { return }
+        let size = window.contentLayoutRect.size
+        let sides = [size.width, size.height].map { UInt32(min(4096, max(240, $0.rounded()))).littleEndian }
+        _ = sides.withUnsafeBytes { pwrite(chosen, $0.baseAddress, $0.count, 0) }
+    }
 
     static func main() {
         #if AETHER_COUNTER_CLICKS
@@ -1601,7 +1622,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
 
     private func prepareWindow() -> Bool {
         guard let gpu = queue?.device, renderer != nil else { return false }
-        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 667),
+        let w = NSWindow(contentRect: NSRect(origin: .zero, size: PresentationArea.opening),
                          styleMask: [.titled,.closable,.resizable,.miniaturizable], backing: .buffered, defer: false)
         w.isReleasedWhenClosed = false
         w.title = "Aether · " + Self.shownName + " (APK)"
@@ -1684,12 +1705,16 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         interacted = true
     }
 
+    func windowDidFailToEnterFullScreen(_ window: NSWindow) { whole = false }
+
     func windowWillEnterFullScreen(_ notification: Notification) {
         interacted = true
+        whole = true
         layer?.displaySyncEnabled = true
     }
 
     func windowDidExitFullScreen(_ notification: Notification) {
+        whole = false
         #if AETHER_COUNTER_CLICKS
         if ProcessInfo.processInfo.environment["AETHER_TEST_DISPLAY_SYNC"] == "1" { return }
         #endif
@@ -1719,6 +1744,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
     }
 
     func windowDidResize(_ notification: Notification) {
+        if notification.name == NSWindow.didResizeNotification { keepSize() }
         guard let view = window?.contentView as? AndroidContent, let layer else { return }
         if desktop {
             requestedScale = PresentationArea.sampling(screen: window?.screen?.frame.size ?? view.bounds.size,
@@ -1797,7 +1823,9 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         let old = window.frame
         var frame = window.frameRect(forContentRect: CGRect(origin: .zero, size: size))
         frame.origin = CGPoint(x: old.midX - frame.width / 2, y: old.midY - frame.height / 2)
+        placing = true
         window.setFrame(window.constrainFrameRect(frame, to: window.screen), display: true)
+        placing = false
     }
 
     /// Takes the registrations and removals that are waiting. The hub sends a

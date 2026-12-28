@@ -7,7 +7,100 @@ pub const ZOOM_LEVELS: [u32; 4] = [100, 125, 150, 200];
 const ZOOM_FILE: &[u8] = b"display-zoom";
 const GRAPHICS_FILE: &[u8] = b"graphics-engine";
 
+const SHAPE_FILE: &[u8] = b"window-shape";
+
 pub use crate::core::contracts::graphics::GraphicsEngine;
+
+/// The shape of the first window of an app that accepts both.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum WindowShape {
+    #[default]
+    Wide,
+    Tall,
+}
+
+impl WindowShape {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Wide => "16:9",
+            Self::Tall => "9:16",
+        }
+    }
+
+    #[must_use]
+    pub fn parse(raw: &str) -> Option<Self> {
+        [Self::Wide, Self::Tall]
+            .into_iter()
+            .find(|shape| shape.as_str() == raw)
+    }
+}
+
+fn read_window_shape(dir: &std::fs::File) -> io::Result<WindowShape> {
+    match crate::platforms::private_files::read_object(dir, SHAPE_FILE, 8) {
+        Ok((bytes, _)) => std::str::from_utf8(&bytes)
+            .ok()
+            .and_then(WindowShape::parse)
+            .ok_or_else(|| io::ErrorKind::InvalidData.into()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(WindowShape::default()),
+        Err(e) => Err(e),
+    }
+}
+
+pub fn window_shape() -> io::Result<WindowShape> {
+    match std::fs::File::open(preference_dir()?) {
+        Ok(dir) => read_window_shape(&dir),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(WindowShape::default()),
+        Err(e) => Err(e),
+    }
+}
+
+pub fn set_window_shape(shape: WindowShape) -> io::Result<()> {
+    let path = preference_dir()?;
+    std::fs::create_dir_all(&path)?;
+    let dir = std::fs::File::open(path)?;
+    crate::platforms::private_files::publish(&dir, SHAPE_FILE, shape.as_str().as_bytes(), true)?;
+    Ok(())
+}
+
+/// The title bar of a window.
+const TITLE: u32 = 28;
+
+/// The size in points of the first window of a session. `kept` is what the
+/// user left in this app, and counts while it fits in the main screen. An app
+/// that only takes one orientation opens in it, as
+/// `TaskLaunchParamsModifier.resolveOrientation` does in r1.
+#[cfg(feature = "keystore")]
+pub(crate) fn opening(
+    shape: WindowShape,
+    orientation: i32,
+    kept: Option<[u32; 2]>,
+    screen: Option<[u32; 2]>,
+) -> [u32; 2] {
+    let [width, height] = screen.unwrap_or([1280, 800]);
+    let height = height.saturating_sub(TITLE);
+    if let Some(kept) = kept.filter(|[w, h]| *w <= width && *h <= height) {
+        return kept;
+    }
+    // ActivityInfo: portrait, sensorPortrait, reversePortrait, userPortrait
+    // and the same four of landscape.
+    let shape = match orientation {
+        1 | 7 | 9 | 12 => WindowShape::Tall,
+        0 | 6 | 8 | 11 => WindowShape::Wide,
+        _ => shape,
+    };
+    // A document window of the Mac leaves the desktop in sight around it.
+    match shape {
+        WindowShape::Wide => {
+            let w = (width * 2 / 3).min(height * 3 / 4 * 16 / 9).clamp(432, 1280);
+            [w, w * 9 / 16]
+        }
+        WindowShape::Tall => {
+            let h = (height * 3 / 4).min(width * 16 / 9).clamp(432, 800);
+            [h * 9 / 16, h]
+        }
+    }
+}
 
 fn preference_dir() -> io::Result<std::path::PathBuf> {
     Ok(std::env::home_dir()
@@ -112,6 +205,44 @@ pub fn private_display(configuration: DisplayConfiguration) -> io::Result<Privat
 mod tests {
     use super::*;
     use std::os::unix::net::UnixStream;
+
+    #[cfg(feature = "keystore")]
+    #[test]
+    fn a_window_opens_in_its_shape_or_as_the_user_left_it() {
+        use WindowShape::{Tall, Wide};
+        let mac = Some([1470, 956]);
+        assert_eq!(opening(Wide, -1, None, mac), [980, 551]);
+        assert_eq!(opening(Tall, -1, None, mac), [391, 696]);
+        assert_eq!(opening(Wide, -1, None, Some([3840, 2160])), [1280, 720]);
+        for portrait in [1, 7, 9, 12] {
+            assert_eq!(opening(Wide, portrait, None, mac), [391, 696]);
+        }
+        for landscape in [0, 6, 8, 11] {
+            assert_eq!(opening(Tall, landscape, None, mac), [980, 551]);
+        }
+        assert_eq!(opening(Wide, 1, Some([700, 500]), mac), [700, 500]);
+        // The monitor where it was that large has left.
+        assert_eq!(opening(Wide, -1, Some([1900, 900]), mac), [980, 551]);
+        assert_eq!(opening(Wide, -1, Some([900, 940]), mac), [980, 551]);
+        for screen in [None, mac, Some([640, 480]), Some([1080, 1920])] {
+            for shape in [Wide, Tall] {
+                let [w, h] = opening(shape, -1, None, screen);
+                let [width, height] = screen.unwrap_or([1280, 800]);
+                assert!((240..=width).contains(&w) && (240..=height - TITLE).contains(&h));
+            }
+        }
+    }
+
+    #[test]
+    fn the_window_shape_is_one_of_two() {
+        assert_eq!(WindowShape::default(), WindowShape::Wide);
+        for shape in [WindowShape::Wide, WindowShape::Tall] {
+            assert_eq!(WindowShape::parse(shape.as_str()), Some(shape));
+        }
+        for bad in ["", "16x9", "16:9 ", "4:3"] {
+            assert_eq!(WindowShape::parse(bad), None);
+        }
+    }
 
     #[test]
     fn the_visual_product_uses_one_complete_logical_display() {

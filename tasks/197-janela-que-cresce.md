@@ -68,7 +68,7 @@ Pedido do mantenedor em 27/12/2026: abrir os apps em 16:9, não em 9:16, com tam
 
 **Hoje.** A janela sempre nasce com formato de telefone, 300×667 pontos no perfil fixo, e nada é guardado. O tamanho usado ao fechar se perde.
 
-**Proposta, ainda não implementada.**
+**Proposta. Implementada em 27/12/2026, ver a evidência abaixo.**
 
 - Janela inicial em 16:9, calculada pela área livre da tela, com limites mínimo e máximo. Nada de tamanho fixo para todos os monitores.
 - App que só aceita ficar em pé, ou que recusa redimensionar, abre na vertical, como o r1 decide em `TaskLaunchParamsModifier`. Deitar um app desses o deixaria esticado ou com barras.
@@ -78,14 +78,27 @@ Pedido do mantenedor em 27/12/2026: abrir os apps em 16:9, não em 9:16, com tam
 - **Settings › Display:** a pessoa escolhe o formato inicial, 16:9 (deitado, padrão) ou 9:16 (em pé). A CLI tem a mesma opção, sobre a mesma preferência do Core. O tamanho guardado de um app tem prioridade sobre a escolha geral.
 - Settings e CLI também voltam um app ao tamanho inicial.
 
+**O que foi feito.**
+
+- O Core calcula o tamanho uma vez, em `display::opening`, e o entrega ao perfil da tela e à janela. Antes eram três constantes de 300×667.
+- 16:9 usa até dois terços da largura e três quartos da altura da tela principal, com teto de 1280×720 pontos. 9:16 usa três quartos da altura, com teto de 450×800. O r1 usa 1064×600 dp para a janela livre deitada (`LaunchParamsUtil`). A nossa segue a mesma proporção e se ajusta ao monitor.
+- A orientação da Activity inicial decide antes da preferência, como em `resolveOrientation`. `resizeMode` ainda não entra na decisão: app que recusa redimensionar e não declara orientação segue a preferência.
+- O tamanho escolhido fica em `window-v1`, no `.aet` do app. Atualizar o app preserva, desinstalar apaga. O r1 guarda por componente em `LaunchParamsPersister`.
+- A janela escreve oito bytes num arquivo sem nome a cada mudança e o Core lê uma vez no fim da sessão. Não há mensagem nem gravação em disco por quadro do arraste. Tela cheia e o formato imposto por um vídeo não são guardados.
+- CLI: `aether display window [16:9|9:16]`, `size PACOTE`, `reset PACOTE`. Linguagem natural: `aether set window shape to 9:16`. Settings: Display › Window e o botão Reset na página do app.
+- A janela em Rust (AET-211) abre no tamanho calculado, mas ainda não acompanha o arraste e por isso não guarda.
+- Roteiros do laboratório seguem em 300×667, para as fixtures e medições anteriores continuarem válidas. `AETHER_AUDIT_OPENING=1` mede o produto.
+
+[Evidência](evidencias/197/README.md).
+
 **Risco.** Janela larga gasta mais memória por quadro e muitos apps de telefone só esticam. Medir memória e primeiro quadro antes de tornar padrão.
 
 ## Critérios de conclusão
 
-- [ ] App redimensionável abre em 16:9 dentro da área livre, em tela comum e 4K. App só vertical abre na vertical.
-- [ ] Trocar entre 16:9 e 9:16 no Settings e na CLI vale na próxima abertura, com valor inválido recusado.
-- [ ] Fechar e reabrir devolve o tamanho escolhido, por app. Registro ausente, corrompido ou de monitor removido cai no tamanho inicial.
-- [ ] Memória e primeiro quadro comparados com a janela de telefone, em ABBA.
+- [ ] App redimensionável abre em 16:9 dentro da área livre, em tela comum e 4K. App só vertical abre na vertical. 16:9 provado numa tela de 2048×1332. 4K e orientação fixa só por teste de unidade.
+- [x] Trocar entre 16:9 e 9:16 no Settings e na CLI vale na próxima abertura, com valor inválido recusado.
+- [ ] Fechar e reabrir devolve o tamanho escolhido, por app. Registro ausente, corrompido ou de monitor removido cai no tamanho inicial. Provado com roteiro, falta arrastar com o mouse. Monitor removido só por teste de unidade.
+- [x] Memória e primeiro quadro comparados com a janela de telefone, em ABBA.
 - [ ] Ler `TaskLaunchParamsModifier`, `Task` e `DisplayPolicy` do r1 e decidir entre as duas propostas num ADR.
 - [ ] Alargar a janela aumenta `screenWidthDp`, com textos e botões do mesmo tamanho na tela.
 - [ ] File Manager numa janela larga: a lista mantém o tamanho de textos, ícones e botões, e a altura disponível decide quantas pastas cabem.
@@ -93,7 +106,7 @@ Pedido do mantenedor em 27/12/2026: abrir os apps em 16:9, não em 9:16, com tam
 - [ ] App com orientação fixa ou que recusa redimensionar segue o que o r1 faz.
 - [ ] Tela cheia, dois monitores com escalas diferentes e a volta ao tamanho original.
 - [ ] Memória dos buffers medida no maior tamanho, com limite declarado.
-- [ ] Preferência de tamanho inicial avaliada no Aether Settings e na CLI.
+- [x] Preferência de tamanho inicial avaliada no Aether Settings e na CLI.
 - [ ] Baseline da M00 preservada.
 
 ## Evidência parcial · 24/12/2026

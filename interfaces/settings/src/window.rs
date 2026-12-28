@@ -57,6 +57,8 @@ enum Job {
     RemoveAccount { account_type: String, name: String },
     RevokeAccount { account: Account, package: String },
     SetZoom(u32),
+    SetShape(WindowShape),
+    ResetWindow(String),
     SetGraphics(GraphicsEngine),
     SetMicrog(bool),
 }
@@ -93,6 +95,8 @@ enum Target {
     RemoveAccount(Account),
     RevokeAccount { account: Account, package: String },
     ZoomControl,
+    ShapeControl,
+    ResetWindow(String),
     GraphicsControl,
     SetMicrog(bool),
 }
@@ -744,7 +748,7 @@ impl Controller {
             Page::Category(category) => self.category_page(*category, apps),
             Page::Section(Section::Apps) => self.apps_page(apps),
             Page::Section(Section::Display) => {
-                self.display_page(snapshot.zoom, snapshot.graphics)
+                self.display_page(snapshot.zoom, snapshot.shape, snapshot.graphics)
             }
             Page::Section(Section::Storage) => self.storage_page(apps),
             Page::Section(Section::Accounts) => self.accounts_page(&snapshot.accounts, apps),
@@ -860,6 +864,7 @@ impl Controller {
     fn display_page(
         &self,
         zoom: Option<u32>,
+        shape: Option<WindowShape>,
         graphics: Option<GraphicsEngine>,
     ) -> Vec<(Retained<NSView>, f64)> {
         let mtm = self.mtm();
@@ -916,6 +921,37 @@ impl Controller {
             ));
         }
 
+        if let Some(current) = shape {
+            let labels = NSArray::from_retained_slice(
+                &WindowShape::ALL.map(|shape| NSString::from_str(shape.as_str())),
+            );
+            // SAFETY: self implements pickSegment: and outlives the control.
+            let seg = unsafe {
+                NSSegmentedControl::segmentedControlWithLabels_trackingMode_target_action(
+                    &labels,
+                    NSSegmentSwitchTracking::SelectOne,
+                    Some(self),
+                    Some(sel!(pickSegment:)),
+                    mtm,
+                )
+            };
+            let selected = WindowShape::ALL.iter().position(|&one| one == current);
+            seg.setSelectedSegment(selected.unwrap_or(0) as isize);
+            seg.setTag(self.target(Target::ShapeControl));
+            seg.setAccessibilityLabel(Some(&NSString::from_str("Window shape")));
+            size(&seg, 152.0, 26.0);
+            let shape_row = row(
+                None,
+                "New windows",
+                &["An app keeps the size you leave it in. Apps made only for portrait open tall."
+                    .to_owned()],
+                Some(&seg),
+                mtm,
+            );
+            sections.push((self.text("Window", 13.0), 6.0));
+            sections.push((card(&[shape_row], mtm), 18.0));
+        }
+
         let engine_look = Look {
             title: "",
             symbol: "display.2",
@@ -970,7 +1006,7 @@ impl Controller {
         sections.push((card(&[engine_row], mtm), 10.0));
         sections.push((
             self.text(
-                "Reopen running Android apps to apply Display scale or Graphics Engine changes.",
+                "Reopen running Android apps to apply Display changes.",
                 11.0,
             ),
             0.0,
@@ -987,6 +1023,12 @@ impl Controller {
                     return;
                 };
                 Job::SetZoom(value)
+            }
+            Some(Target::ShapeControl) => {
+                let Some(&shape) = WindowShape::ALL.get(selected as usize) else {
+                    return;
+                };
+                Job::SetShape(shape)
             }
             Some(Target::GraphicsControl) => {
                 let engine = match selected {
@@ -1278,6 +1320,10 @@ impl Controller {
                 sender.setEnabled(false);
                 self.request(Job::Stop(package.clone()));
             }
+            Some(Target::ResetWindow(package)) => {
+                sender.setEnabled(false);
+                self.request(Job::ResetWindow(package.clone()));
+            }
             Some(Target::Lose { loss, package }) => self.request(Job::Preview {
                 loss: *loss,
                 package: package.clone(),
@@ -1413,7 +1459,15 @@ impl Controller {
             );
             row(None, title, &[details], Some(&button), mtm)
         };
-        let rows = [
+        let window = installation.window.map(|[width, height]| {
+            // An open window leaves its size again when it closes.
+            let target = (!installation.open).then(|| Target::ResetWindow(package.clone()));
+            let name = format!("Reset the window size of {}", app.name());
+            let button = self.button("Reset", &name, target);
+            let details = format!("Opens at {width} × {height}, as you left it");
+            row(None, "Window size", &[details], Some(&button), mtm)
+        });
+        let mut rows = vec![
             run,
             lose(
                 Loss::ClearData,
@@ -1423,6 +1477,7 @@ impl Controller {
             ),
             lose(Loss::Uninstall, "App", installation.app, true),
         ];
+        rows.extend(window);
         card(&rows, mtm)
     }
 
@@ -1791,6 +1846,10 @@ fn work(cli: &Cli, jobs: &mpsc::Receiver<Job>) {
                 ("The access was not removed", taken)
             }
             Job::SetZoom(value) => ("Display zoom did not change", cli.set_zoom(value)),
+            Job::SetShape(shape) => ("Window shape did not change", cli.set_shape(shape)),
+            Job::ResetWindow(package) => {
+                ("The window size was not reset", cli.reset_window(&package))
+            }
             Job::SetGraphics(engine) => {
                 ("Graphics engine did not change", cli.set_graphics(engine))
             }

@@ -141,7 +141,7 @@ pub(crate) const TOP_VERBS: &[(&str, &str)] = &[
     ("disable", "Disable an opt-in capability"),
     ("remove", "Remove an account entry"),
     ("permission", "Manage per-app runtime permissions"),
-    ("display", "Query or change display zoom"),
+    ("display", "Query or change display zoom, window shape, and graphics"),
     ("microg", "Manage opt-in ADR 104 microG signature compatibility"),
     ("gapps", "Show what a Google apps distribution ZIP contains"),
     ("accounts", "List or remove local account metadata"),

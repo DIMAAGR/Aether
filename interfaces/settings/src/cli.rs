@@ -1,7 +1,7 @@
 //! The only door to Aether. Every reading and every change is a command of the
 //! CLI, which owns the records, their validation and their locks.
 use crate::model::{
-    Account, App, Decision, Environment, GraphicsEngine, Installation, Loss, Preview, Usage,
+    Account, App, Decision, Environment, GraphicsEngine, Installation, Loss, Preview, Usage, WindowShape,
 };
 use serde_json::Value;
 use std::{
@@ -21,6 +21,7 @@ pub struct Snapshot {
     pub environments: Vec<Environment>,
     pub accounts: Result<Vec<Account>, String>,
     pub zoom: Option<u32>,
+    pub shape: Option<WindowShape>,
     pub graphics: Option<GraphicsEngine>,
     /// `None` when it could not be read, which is not the same as off.
     pub microg_enabled: Option<bool>,
@@ -77,6 +78,10 @@ impl Cli {
             environments,
             accounts: self.accounts(),
             zoom: self.run(["display", "zoom"]).ok().and_then(|s| s.trim().parse().ok()),
+            shape: self
+                .run(["display", "window"])
+                .ok()
+                .and_then(|s| WindowShape::parse(&s)),
             graphics: self
                 .run(["display", "graphics"])
                 .ok()
@@ -123,6 +128,14 @@ impl Cli {
 
     pub fn set_zoom(&self, percent: u32) -> Result<(), String> {
         self.run(["display", "zoom", &percent.to_string()]).map(drop)
+    }
+
+    pub fn set_shape(&self, shape: WindowShape) -> Result<(), String> {
+        self.run(["display", "window", shape.as_str()]).map(drop)
+    }
+
+    pub fn reset_window(&self, package: &str) -> Result<(), String> {
+        self.run(["display", "window", "reset", package]).map(drop)
     }
 
     pub fn set_graphics(&self, engine: GraphicsEngine) -> Result<(), String> {
@@ -244,6 +257,13 @@ fn installation(value: &Value) -> Option<(String, Installation)> {
             data: usage(value.get("data")?)?,
             installed_at: value.get("installed_at")?.as_u64(),
             opened_at: value.get("opened_at")?.as_u64(),
+            // Absent from the answer of an older runtime.
+            window: value.get("window").and_then(|size| {
+                let [width, height] = size.as_array()?.as_slice() else {
+                    return None;
+                };
+                Some([width.as_u64()?, height.as_u64()?])
+            }),
             signers: signers
                 .iter()
                 .map(|signer| signer.as_str().map(str::to_owned))
@@ -373,6 +393,9 @@ mod tests {
         assert!(found.complete && found.open);
         assert_eq!((found.app.bytes, found.data.bytes), (30, 4));
         assert_eq!((found.installed_at, found.opened_at), (Some(7), None));
+        assert_eq!(found.window, None);
+        let sized = line.replace("\"launcher\"", "\"window\":[980,551],\"launcher\"");
+        assert_eq!(parse_with(&sized, installation).unwrap()[0].1.window, Some([980, 551]));
         assert_eq!(found.launcher.as_deref(), Some("/A/B.app"));
         for (from, to) in [
             (r#""schema":"1.0""#, r#""schema":"2.0""#),

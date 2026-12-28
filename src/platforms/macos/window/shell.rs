@@ -56,6 +56,8 @@ struct Orders {
     title: String,
     /// The largest content in pixels of the app, and those of each point.
     desktop: Option<([i64; 2], i64)>,
+    /// The first size of the content, in points.
+    opens: [i64; 2],
     name: Option<String>,
     dock: bool,
 }
@@ -75,11 +77,16 @@ impl Orders {
             None => None,
             Some(value) => Some(parse_desktop(&value.ok()?)?),
         };
+        let opens = match text("AETHER_WINDOW_OPENS") {
+            None => [300, 667],
+            Some(value) => geometry::parse_opening(&value.ok()?)?,
+        };
         Some(Self {
             frames: frames.parse().ok().filter(|fd| *fd > 2)?,
             producer: producer.parse().ok().filter(|pid| *pid > 0)?,
             title,
             desktop,
+            opens,
             name: text("AETHER_PRESENTER_NAME").transpose().ok()?,
             dock: variable("AETHER_PRESENTER_DOCK").is_some_and(|value| value == "1"),
         })
@@ -480,7 +487,10 @@ fn window(orders: &Orders, delegate: &Delegate, main: MainThreadMarker) -> Retai
         | NSWindowStyleMask::Closable
         | NSWindowStyleMask::Resizable
         | NSWindowStyleMask::Miniaturizable;
-    let place = NSRect::new(NSPoint::ZERO, NSSize::new(300.0, 667.0));
+    let place = NSRect::new(NSPoint::ZERO, {
+        let [width, height] = orders.opens;
+        NSSize::new(width as f64, height as f64)
+    });
     // SAFETY: the style and the backing are ones that AppKit defines.
     let window = unsafe {
         NSWindow::initWithContentRect_styleMask_backing_defer(
@@ -629,6 +639,12 @@ mod tests {
         assert_eq!((read.frames, read.producer), (5, 42));
         assert_eq!(read.desktop, Some(([1512, 900], 2)));
         assert_eq!(orders(&good, &[]).unwrap().desktop, None);
+        assert_eq!(orders(&good, &[]).unwrap().opens, [300, 667]);
+        let opens = |value| orders(&good, &[("AETHER_WINDOW_OPENS", value)]).map(|read| read.opens);
+        assert_eq!(opens("980x551"), Some([980, 551]));
+        for bad in ["", "980", "980x239", "980x5000", "980x551x2", "ax551"] {
+            assert_eq!(opens(bad), None, "{bad}");
+        }
         for bad in [
             &["5", "42", "App"][..],
             &["5", "42", "App", "-1", "more"],

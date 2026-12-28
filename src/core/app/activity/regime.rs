@@ -357,7 +357,11 @@ pub(super) fn quickcore(
                     start.elapsed().as_micros()
                 );
             }
-            crate::subsystems::android::display::DisplayConfiguration::desktop(points, crate::display::zoom().unwrap_or(100))?
+            crate::subsystems::android::display::DisplayConfiguration::desktop(
+                points,
+                crate::display::zoom().unwrap_or(100),
+                window_opening(app, container, &installed.manifest, &info, low_ram),
+            )?
         } else {
             crate::display::visual_configuration()?
         },
@@ -499,6 +503,34 @@ pub(super) fn quickcore(
         scratch.finish(&dest, logs, result.is_ok())?;
     }
     result.map(|()| true)
+}
+
+/// Where the window of this session starts, in points.
+fn window_opening(
+    app: AdmittedApp,
+    container: bool,
+    manifest: &package::Manifest,
+    info: &ApplicationInfo,
+    low_ram: bool,
+) -> [u32; 2] {
+    // The scripts of the laboratory name the points of this window.
+    #[cfg(feature = "counter-audit")]
+    if ["AETHER_APP_SCRIPT", "AETHER_COUNTER_CLICKS"].iter().any(|v| std::env::var_os(v).is_some())
+        && std::env::var_os("AETHER_AUDIT_OPENING").is_none()
+    {
+        return [300, 667];
+    }
+    let orientation = crate::android::package::app_info::launcher_info(manifest, info, low_ram)
+        .map_or(-1, |activity| activity.screen_orientation);
+    crate::display::opening(
+        crate::display::window_shape().unwrap_or_else(|error| {
+            eprintln!("formato da janela ilegível, usa o padrão: {error}");
+            Default::default()
+        }),
+        orientation,
+        container.then(|| super::visual::kept_window_size(app)).flatten(),
+        crate::platforms::user_display::main_extent(),
+    )
 }
 
 /// Prepared together so the process cannot receive another session's

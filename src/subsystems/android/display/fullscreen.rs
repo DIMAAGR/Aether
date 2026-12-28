@@ -169,7 +169,7 @@ mod tests {
             (Some([u32::MAX, 2160]), [4096, 2160, 1]),
             (None, [3840, 2560, 2]),
         ] {
-            let screen = DisplayConfiguration::desktop(points, 100).unwrap();
+            let screen = DisplayConfiguration::desktop(points, 100, [300, 667]).unwrap();
             let extent = screen.desktop_extent().unwrap();
             assert_eq!(extent[2], expected[2]);
             assert!(extent[0] >= expected[0] && extent[1] >= expected[1]);
@@ -177,8 +177,9 @@ mod tests {
             assert_eq!(launch.activity.window.bounds.right, 300 * expected[2] as i32);
             assert_eq!(launch.activity.window.bounds.bottom, 667 * expected[2] as i32);
             assert_eq!(launch.activity.screen_width_dp, 400);
+            assert_eq!(screen.opening(), Some([300, 667]));
         }
-        assert!(DisplayConfiguration::desktop(Some([0, 1080]), 100).is_err());
+        assert!(DisplayConfiguration::desktop(Some([0, 1080]), 100, [300, 667]).is_err());
         assert_eq!(
             DisplayConfiguration::new(1080, 2400, 420)
                 .unwrap()
@@ -190,7 +191,7 @@ mod tests {
     #[test]
     fn desktop_zoom_survives_moving_to_a_new_4k_display() {
         for (zoom, width) in [(100, 400), (125, 320), (150, 267), (200, 200)] {
-            let screen = DisplayConfiguration::desktop(Some([1470, 956]), zoom).unwrap();
+            let screen = DisplayConfiguration::desktop(Some([1470, 956]), zoom, [300, 667]).unwrap();
             let layout = screen.initial_layout(Configuration::default(), 1).unwrap();
             assert_eq!(layout.activity.screen_width_dp, width);
             let external = task_configuration(&layout.global, [300, 667], 2, true).unwrap();
@@ -205,7 +206,7 @@ mod tests {
 
     #[test]
     fn desktop_resize_preserves_density_height_and_resource_thresholds() {
-        let layout = DisplayConfiguration::desktop(Some([1470, 956]), 100)
+        let layout = DisplayConfiguration::desktop(Some([1470, 956]), 100, [300, 667])
             .unwrap()
             .initial_layout(Configuration::default(), 1)
             .unwrap();

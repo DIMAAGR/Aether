@@ -31,6 +31,8 @@ pub struct InstalledApp {
     pub app: Usage,
     pub data: Usage,
     pub opened_at: Option<u64>,
+    /// The size in points that the user left its window in.
+    pub window: Option<[u32; 2]>,
     /// The launcher in the Applications folder of this user.
     pub launcher: Option<PathBuf>,
 }
@@ -139,6 +141,7 @@ fn describe(parent: &File, name: &str) -> io::Result<InstalledApp> {
         },
         data,
         opened_at,
+        window: super::window_size::load(&dir).unwrap_or(None),
         launcher: None,
     })
 }

@@ -671,6 +671,7 @@ fn parse_show(args: &[String]) -> Result<Translation, String> {
         ["permissions", "for", _] => Ok(Translation::new(vec!["list".into(), "permissions".into(), "--package".into(), args[2].clone()], vec![("Query", "Permissions".into()), ("Package", args[2].clone())])),
         ["permissions", "for", _, "as", "json"] => Ok(Translation::new(vec!["list".into(), "permissions".into(), "--package".into(), args[2].clone(), "--json".into()], vec![("Query", "Permissions".into()), ("Package", args[2].clone()), ("Format", "json".into())])),
         ["display", "zoom"] => Ok(Translation::new(vec!["display".into(), "zoom".into()], vec![("Query", "Display zoom".into())])),
+        ["display", "window"] | ["window", "shape"] => Ok(Translation::new(vec!["display".into(), "window".into()], vec![("Query", "Window shape".into())])),
         ["display", "graphics"] | ["graphics", "engine"] | ["graphics", "mode"] => Ok(Translation::new(vec!["display".into(), "graphics".into()], vec![("Query", "Graphics engine".into())])),
         ["microg", "status"] | ["microg"] => Ok(Translation::new(vec!["microg".into(), "status".into()], vec![("Query", "microG ADR 104 status".into())])),
         ["accounts"] => Ok(Translation::new(vec!["accounts".into(), "list".into()], vec![("Query", "Accounts".into())])),
@@ -784,6 +785,20 @@ fn parse_set(args: &[String]) -> Result<Translation, String> {
                 vec![("Setting", "Display zoom".into()), ("Value", format!("{pct}%"))],
             ))
         }
+        ["display", "window", "to", raw]
+        | ["display", "window", raw]
+        | ["window", "shape", "to", raw]
+        | ["window", "shape", raw] => {
+            let shape = match *raw {
+                "16:9" | "wide" => "16:9",
+                "9:16" | "tall" => "9:16",
+                _ => return Err(format!("invalid window shape `{raw}` (expected `16:9` or `9:16`)")),
+            };
+            Ok(Translation::new(
+                vec!["display".into(), "window".into(), shape.into()],
+                vec![("Setting", "Window shape".into()), ("Value", shape.into())],
+            ))
+        }
         ["display", "graphics", "to", raw]
         | ["display", "graphics", raw]
         | ["graphics", "engine", "to", raw]
@@ -804,7 +819,7 @@ fn parse_set(args: &[String]) -> Result<Translation, String> {
                 vec![("Setting", "Graphics engine".into()), ("Value", mode.into())],
             ))
         }
-        _ => Err("Unknown `set` command. Supported: `aether set display zoom to <100|125|150|200>%`, `aether set graphics engine to <legacy|zephyr>`.".into()),
+        _ => Err("Unknown `set` command. Supported: `aether set display zoom to <100|125|150|200>%`, `aether set window shape to <16:9|9:16>`, `aether set graphics engine to <legacy|zephyr>`.".into()),
     }
 }
 

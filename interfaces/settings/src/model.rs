@@ -277,6 +277,29 @@ fn background(permission: &str) -> bool {
     )
 }
 
+/// The shape of the first window of an app that accepts both.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WindowShape {
+    Wide,
+    Tall,
+}
+
+impl WindowShape {
+    pub const ALL: [Self; 2] = [Self::Wide, Self::Tall];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Wide => "16:9",
+            Self::Tall => "9:16",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        let raw = raw.trim();
+        Self::ALL.into_iter().find(|shape| shape.as_str() == raw)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GraphicsEngine {
     Legacy,
@@ -343,6 +366,8 @@ pub struct Installation {
     /// Seconds since 1970.
     pub installed_at: Option<u64>,
     pub opened_at: Option<u64>,
+    /// The size its window was left in, or `None` for the initial one.
+    pub window: Option<[u64; 2]>,
     pub signers: Vec<String>,
     pub launcher: Option<String>,
 }

@@ -691,7 +691,7 @@ fn launch_logging_is_opt_in() {
 
 #[cfg(feature = "keystore")]
 fn display_command(args: &[String]) -> i32 {
-    let usage = "aether display <zoom [100|125|150|200] | graphics [legacy|zephyr]>";
+    let usage = "aether display <zoom [100|125|150|200] | graphics [legacy|zephyr] | window [16:9|9:16 | size PACKAGE | reset PACKAGE]>";
     let slice: Vec<&str> = args.iter().map(String::as_str).collect();
     match slice.as_slice() {
         ["zoom"] => match aether::display::zoom() {
@@ -718,6 +718,28 @@ fn display_command(args: &[String]) -> i32 {
             match aether::display::set_graphics_engine(engine) {
                 Ok(()) => { println!("{}", engine.as_str()); 0 }
                 Err(err) => { eprintln!("display graphics: {err}"); 1 }
+            }
+        }
+        ["window"] => match aether::display::window_shape() {
+            Ok(shape) => { println!("{}", shape.as_str()); 0 }
+            Err(err) => { eprintln!("display window: {err}"); 1 }
+        },
+        ["window", "size", package] => match aether::activity::window_size(package) {
+            Ok(Some([width, height])) => { println!("{width}x{height}"); 0 }
+            Ok(None) => { println!("initial"); 0 }
+            Err(err) => { eprintln!("display window: {package}: {err}"); 1 }
+        },
+        ["window", "reset", package] => match aether::activity::reset_window_size(package) {
+            Ok(()) => { println!("initial"); 0 }
+            Err(err) => { eprintln!("display window: {package}: {err}"); 1 }
+        },
+        ["window", value] => {
+            let Some(shape) = aether::display::WindowShape::parse(value) else {
+                return usage_error(usage);
+            };
+            match aether::display::set_window_shape(shape) {
+                Ok(()) => { println!("{}", shape.as_str()); 0 }
+                Err(err) => { eprintln!("display window: {err}"); 1 }
             }
         }
         _ => usage_error(usage),

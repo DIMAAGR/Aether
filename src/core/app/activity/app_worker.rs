@@ -710,6 +710,10 @@ impl<'a> DirectLaunch<'a> {
         self.initial.facades
     }
 
+    pub(super) fn window_opening(&self) -> Option<[u32; 2]> {
+        self.initial.display.opening()
+    }
+
     pub(super) fn desktop_extent(&self) -> Option<[u32; 3]> {
         self.initial.display.desktop_extent()
     }

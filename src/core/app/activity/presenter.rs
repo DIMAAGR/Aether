@@ -47,6 +47,7 @@ fn command(
     app: AdmittedApp,
     hold: Window<'_>,
     desktop: Option<[u32; 3]>,
+    (opens, chosen): (Option<[u32; 2]>, Option<BorrowedFd<'_>>),
     #[cfg(feature = "counter-audit")] evidence: Option<&Path>,
 ) -> io::Result<Command> {
     #[cfg(feature = "counter-audit")]
@@ -119,6 +120,12 @@ fn command(
     }
     if let Some([width, height, scale]) = desktop {
         cmd.env("AETHER_DESKTOP_WINDOW", format!("{width}x{height}x{scale}"));
+    }
+    if let Some([width, height]) = opens {
+        cmd.env("AETHER_WINDOW_OPENS", format!("{width}x{height}"));
+    }
+    if let Some(chosen) = chosen {
+        cmd.env("AETHER_WINDOW_SIZE_FD", chosen.as_raw_fd().to_string());
     }
     #[cfg(feature = "counter-audit")]
     for name in [
@@ -536,6 +543,9 @@ struct WindowSide<'a> {
     app: AdmittedApp,
     hold: Window<'a>,
     desktop: Option<[u32; 3]>,
+    opens: Option<[u32; 2]>,
+    /// Whether the size that the user chooses stays in the container.
+    keeps: bool,
     ios_port: Option<u32>,
     logs: &'a Path,
     timeout: Duration,
@@ -553,6 +563,9 @@ impl WindowSide<'_> {
         guest: diagnostics::GuestLog,
         orders: &mut Orders,
     ) -> io::Result<FinishRequest> {
+        let chosen = self.keeps.then(|| chosen_size(self.logs)).transpose()?;
+        // The window gets the first one under its own number.
+        let read = chosen.as_ref().map(File::try_clone).transpose()?;
         let mut cmd = command(
             self.frames.as_fd(),
             self.actions.as_fd(),
@@ -561,6 +574,7 @@ impl WindowSide<'_> {
             self.app,
             self.hold,
             self.desktop,
+            (self.opens, chosen.as_ref().map(|file| file.as_fd())),
             #[cfg(feature = "counter-audit")]
             self.evidence,
         )?;
@@ -572,6 +586,7 @@ impl WindowSide<'_> {
                 let errors = log(self.logs, "preview.stderr")?;
                 let mut fds = vec![self.frames.as_raw_fd(), self.actions.as_raw_fd()];
                 fds.extend(self.pages.as_ref().map(|pages| pages.as_raw_fd()));
+                fds.extend(chosen.as_ref().map(|chosen| chosen.as_raw_fd()));
                 ViewProc::Posix(
                     crate::platforms::iosurface_hub::spawn_sealed_with_port(
                         &cmd,
@@ -588,10 +603,13 @@ impl WindowSide<'_> {
                 if let Some(pages) = self.pages {
                     process::inherit_private_fd(&mut cmd, pages.into());
                 }
+                if let Some(chosen) = chosen {
+                    process::inherit_private_fd(&mut cmd, chosen.into());
+                }
                 ViewProc::Std(app_worker::start_service(cmd, self.logs, "preview")?)
             }
         };
-        observe(
+        let observed = observe(
             &mut view,
             self.events,
             pid,
@@ -599,8 +617,14 @@ impl WindowSide<'_> {
             self.hold.seconds(),
             guest,
             orders,
-        )
-        .map_err(|error| match error.kind() {
+        );
+        // The size is the choice of the user, however the session ends.
+        if let Some(read) = &read
+            && let Err(error) = keep_size(self.app, read)
+        {
+            eprintln!("{} · tamanho da janela não guardado: {error}", self.app.package());
+        }
+        observed.map_err(|error| match error.kind() {
             // The app was on screen and its channels closed.
             io::ErrorKind::NotConnected
             | io::ErrorKind::UnexpectedEof
@@ -619,6 +643,29 @@ impl WindowSide<'_> {
         // Keep the finish writer live until the activity loop has drained.
         Ok(finish)
     }
+}
+
+fn keep_size(app: AdmittedApp, chosen: &File) -> io::Result<()> {
+    use std::os::unix::fs::FileExt;
+    let mut bytes = [0; 8];
+    match chosen.read_exact_at(&mut bytes, 0) {
+        Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => Ok(()),
+        Err(e) => Err(e),
+        Ok(()) => super::visual::keep_window_size(app, bytes),
+    }
+}
+
+/// The file has no name: only the window and this process hold it.
+fn chosen_size(logs: &Path) -> io::Result<File> {
+    let path = logs.join("window.size");
+    let file = File::options()
+        .create_new(true)
+        .read(true)
+        .write(true)
+        .mode(0o600)
+        .open(&path)?;
+    fs::remove_file(path)?;
+    Ok(file)
 }
 
 /// The channels of a session to its window, and the pictures they share.
@@ -641,7 +688,10 @@ pub(in super::super::super) fn show(
 ) -> io::Result<()> {
     let app = launch.app();
     let desktop = launch.desktop_extent();
+    let opens = launch.window_opening();
     let logs = session.logs;
+    // Only an app in its container has shared storage.
+    let keeps = opens.is_some() && launch.storage.is_some();
     let timeout = session.drain_timeout;
     #[cfg(feature = "counter-audit")]
     let evidence = session.trace.then_some(logs);
@@ -668,6 +718,8 @@ pub(in super::super::super) fn show(
         app,
         hold,
         desktop,
+        opens,
+        keeps,
         ios_port: iosurface.as_ref().map(|hub| hub.send_port()),
         logs,
         timeout,
@@ -742,6 +794,8 @@ pub(in super::super::super) fn attend(
         // The user closes it. There is no time limit.
         hold: Window::Interactive(0),
         desktop: launch.desktop_extent(),
+        opens: launch.window_opening(),
+        keeps: false,
         ios_port: iosurface.as_ref().map(|hub| hub.send_port()),
         logs,
         timeout: session.drain_timeout,

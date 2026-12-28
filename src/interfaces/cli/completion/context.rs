@@ -228,7 +228,17 @@ fn compute_raw(prev: &[String], current: &str) -> Vec<Candidate> {
             Candidate::new("list", "List local accounts"),
             Candidate::new("remove", "Remove account by type and name"),
         ],
-        ("display", 1) => vec![Candidate::new("zoom", "Get or set display zoom")],
+        ("display", 1) => vec![
+            Candidate::new("zoom", "Get or set display zoom"),
+            Candidate::new("graphics", "Get or set the graphics engine"),
+            Candidate::new("window", "Get or set the shape of new windows"),
+        ],
+        ("display", 2) if last == "window" => vec![
+            Candidate::new("16:9", "New windows open wide"),
+            Candidate::new("9:16", "New windows open tall"),
+            Candidate::new("size", "The size kept for an app"),
+            Candidate::new("reset", "Back to the initial size of an app"),
+        ],
         ("display", 2) if last == "zoom" => vocabulary::ZOOM_LEVELS
             .iter()
             .map(|z| Candidate::new(z.to_string(), "Display zoom percent"))
