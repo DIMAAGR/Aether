@@ -7,8 +7,8 @@
 | Unidade | Resultado | Limite |
 |---|---:|---|
 | Arquivos versionados inventariados | 3.642 | Conteúdo local inicial, incluindo 18 modificados |
-| Leituras integrais com análise individual | 2575 | 647 séries JSONL com análise estruturada e 1928 outros arquivos, incluindo tabelas lidas por registro |
-| Análises integrais pendentes | 1.067 | Inclui leituras parciais e material binário a inspecionar pelo formato |
+| Leituras integrais com análise individual | 2971 | 647 séries JSONL com análise estruturada e 2324 outros arquivos, incluindo tabelas lidas por registro |
+| Análises integrais pendentes | 671 | Inclui leituras parciais e material binário a inspecionar pelo formato |
 | Arquivos refatorados | 0 | Fase 1 |
 | Entradas locais fora do Git principal | 28 | 27 arquivos e a raiz do repositório independente website, preservados separadamente |
 
@@ -86,6 +86,12 @@ Os TSV de análise usam a chave caminho. As doze colunas são caminho, responsab
 | [fixture_restante](fixture_restante.tsv) | 95 | [Controles e instrumentos complementares](fixture_restante.md) |
 | [historico](historico.tsv) | 77 | [Populações, unidades e desfechos](historico.md) |
 | [ativacao_servicos](ativacao_servicos.tsv) | 4 | [Fecho por operação e executor de boot](ativacao_servicos.md) |
+| [diferenciais_sub](diferenciais_sub.tsv) | 51 | [Provedores, ART, ARM64 e runner](diferenciais_sub.md) |
+| [diferenciais_af](diferenciais_af.tsv) | 78 | [Controles de Activity, ART e Framework](diferenciais_af.md) |
+| [diferenciais_gz](diferenciais_gz.tsv) | 97 | [Gráficos, contratos e reprodução](diferenciais_gz.md) |
+| [instrumentos_a](instrumentos_a.tsv) | 72 | [Coletores de laboratório até a AET-149](instrumentos_a.md) |
+| [capturas](capturas.tsv) | 66 | [Identidade de imagens e estados observados](capturas.md) |
+| [registro](registro.tsv) | 32 | [Logs, tempo civil e identidade de processo](registro.md) |
 
 ## Como interpretar os levantamentos
 
@@ -100,6 +106,10 @@ A impressão usa DefaultHasher apenas para agrupar candidatos no mesmo levantame
 * O resultado diferencial avulso disponível na abertura identificava 4a6b3578 alterado e um caso. A inspeção inicial de processos não mostrou executor Cargo ou Aether ativo. Nenhuma bateria retomada.
 
 ## Evidência local e continuação
+
+Atualização de armazenamento sobre ded6edd7. Medições 151021.uO0uumVu e 151213.LKa57XJy. Após autorização para excluir target/release/build e material dispensável, removidos caches de compilação sem arquivos abertos. Duas árvores de experimentos com IR preservadas. A primeira tentativa 151045.V1EVMRmw encontrou .DS_Store recriado durante a remoção. Restante em 151128.02vC5unL e 151212.0WyBTAzF. Target passou de 25.879.812 para 16.449.140 KiB em du, e o volume de cerca de 300 MiB livres a 8,8 GiB. Sync 151143.EUzWL84h e verify 151147.JiztJGpX concluídos. A busca exata filestream_logger encontrou registro.md.
+
+Sobre ded6edd7, 396 análises adicionais e recontagem 150656.Y75xBZxb. A tentativa de verificação 150657.hac0ggQc parou na primeira diferença. A comparação completa 150709.dAWAA2NZ registrou 354 de 356 itens iniciais inalterados. As diferenças estão em website/.DS_Store e website/.git/.DS_Store, fora da árvore versionada do Aether. Preservadas as duas versões sem restauração. Falta de espaço em 145815.OQ19FsT6, retomada com coleta de menor memória em capturas.md. Sync 150710.qK8Sul2I bloqueado pela guarda de 1 GiB, verify 150710.GBsLq7VA com desatualização. Status e stats tinham 3.606 de 3.618 fontes elegíveis, quatro antigas e oito pendentes naquele momento. Consultas nativas lentas, incluindo rótulo de pasta sem resultado. Buscas exatas no índice local somente em fontes com assinatura conferida, ctx_execute local em inventários e cruzamentos, leitura direta para completude, exatidão e formatos excluídos. Busca de prepareAppData confirmada no MCP anterior. Sem afirmar indexação dos documentos novos. ctx_stats local com 97,5% históricos e 0% de economia na sessão. RTK global 37,0% em comandos compatíveis. Sem estimativa de fração de leitura.
 
 Sobre 98329ff1, 322 análises adicionais. Recontagem 145614.LlCdtRMO e originais 145615.spqflHlJ. Stats e sync com 3.608 fontes elegíveis, verify 145622.m5Uj5MwH e busca de prepareAppData confirmada. Após lentidão, encerramos buscas seriais próprias redundantes e agrupamos os termos por IDs exatos na mesma FTS local do Context Mode em leitura, conferindo assinaturas. Busca em 179 tabelas, ctx_execute para inventário, esquemas e tempos, leitura direta para precisão, fontes completas, dados não indexados e binários. Logs de recomposição e correções em historico.md. ctx_stats com 288 chamadas e 0 B poupados na sessão, 97,4% históricos. RTK em Git e listagens, ganho global 36,9%. Nenhuma estimativa por lote ou proporção de leitura baseada apenas na indexação.
 

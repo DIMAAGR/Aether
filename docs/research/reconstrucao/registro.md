@@ -1,0 +1,27 @@
+# Evento, PID, tempo civil e geração de serviço
+
+[31 logs com 534 linhas e uma referência normalizada de sete linhas](registro.tsv) complementam [as tabelas de sessão](historico.md). A análise é dos trechos disponíveis, sem repetir os ensaios.
+
+## Um ciclo correto pode pertencer a uma sessão reprovada
+
+Em tasks/evidencias/031-*.log, extrair mensagens de AetherActivityProbe e conferir o PID contra Start proc quando presente. O texto de 031-4dce97d4.txt e o de tests/fixtures/activity-probe/events.expected têm o mesmo SHA-256, 1d1dc471e0e0ed7b60ad8bccbb53ee502060b4f789ef67fcea07b411f8d6a355. Treze dos 16 logs têm a sequência integral. Em 12 casos o PID coincide com o de partida. Em a5bf9a3d há sete mensagens e falta a linha de partida. Nos outros três, o ciclo termina no trecho disponível em application ou resume. Há falha de Choreographer, referência nula em OverlayProperties ou falha EGL. A aquisição posterior de display em e55ddd43 não completa a sequência.
+
+A [AET-031](../../../tasks/031-activity-headless.md) explicita a separação entre sequência e reprovação do áudio. Em 2ca288d7 e 54c71b8c há sete mensagens corretas e os arquivos de serviço correspondentes registram timeout de boot, falha na thread de animação e 34 recusas de áudio cada. O primeiro usa oito contagens já agrupadas. O segundo contém 34 linhas individuais e 12 erros JNI. O controle 8e3d2174 tem usuário bloqueado e 33 recusas de áudio. Não contar linhas brutas como operações sem antes reconhecer o formato.
+
+## A origem do relógio é parte do contrato
+
+Nos 12 pares com PID, a diferença civil entre application e Start proc varia de −10.798,750 a −10.795,963 segundos. Os eventos posteriores têm hora impressa cerca de três horas anterior à partida. Não corrigir automaticamente por 10.800 segundos. Os trechos não identificam o fuso dos dois processos.
+
+- A revisão 2787a832 de 15/12/2026 contém esses registros e usa -Xuse-stderr-logger em tests/differential/m03.rs linha 1778. No [liblog r1](https://android.googlesource.com/platform/system/logging/+/refs/tags/android-15.0.0_r1/liblog/logger_write.cpp#256), filestream_logger chama CLOCK_REALTIME e localtime_r e imprime milissegundos sem o deslocamento. Em [logprint.cpp](https://android.googlesource.com/platform/system/logging/+/refs/tags/android-15.0.0_r1/liblog/logprint.cpp#1448) o modo e a zona são configuráveis. O [logcat](https://developer.android.com/tools/logcat) distingue UTC, zona e tempo monotônico.
+- A implementação de src/subsystems/linux/logger.rs chegou em bdc0c1a5 em 23/12. No código atual, app_worker.rs linhas 223–228 lê o deslocamento do host antes do confinamento. Em m03.rs linhas 2435–2440 o app instalado usa admit_log com zero na ausência ou erro de parse e outros caminhos continuam em stderr. Linux/logger.rs linhas 47–53 aplica o deslocamento fixado no início. Isso não demonstra qual zona os dois processos históricos usaram. Em snapshot.rs linhas 33–62 a configuração Java e tzdata trata outro caminho, que pode manter GMT.
+- Para medir latência, guardar o domínio de relógio, unidade, origem, identificação da geração e relação causal entre eventos. O [SystemClock do Android](https://developer.android.com/reference/android/os/SystemClock) distingue uptime e o tempo decorrido incluindo suspensão. Cruzar relógios somente com correspondência observada na sessão. Preservar o horário civil para diagnóstico.
+
+## Do pedido ao efeito
+
+Nas 13 duplas inventory e counter da AET-125, a geração interna confere entre os registros. O sufixo de arquivo 2d86c3908b seleciona a sessão activity-1dace4b6bd73616a88dc92d084147db7. Em 135/interest, uma oferta confere por nome, instante e dono. Os 16 interesses não podem ser confrontados com a chave interests, ausente nas 13 linhas de sessão arquivadas. Não converter falta de coluna em contagem zero. Em 144/consumers, as 32 chamadas constam entre 113 primeiros despachos por nome, PID, papel, código, instante e demora. Trinta partem do servidor e duas do Counter. O trecho de áudio traz três retornos −19 durante os 49 ms de StartAudioService. Em 139/authorization há avisos do Keystore em dois caminhos e quatro erros de mmap. A marca posterior de CE liberado não prova equivalência entre armazenamento e autorização.
+
+Em 043 o pedido de foco sucede uma confirmação de camada oculta com região vazia. Em 119, uma espera por foco de 5.001 ms, o prazo de attach e a falha de vínculo de sendSignalQuiet pertencem à geração 62c870d0. O pedido submetido em 756be9db pertence a outra. Em 142, de553a3d8e mostra uma entrada recusada mesmo com foco, sem confirmação, entre duas apresentações. Eea5477955 registra espera por atualização 5, duas camadas reconhecidas e retomada antes de redimensionar. Preservar as identidades de cena, listener, dono e atualização. Não promover submissão a recebimento.
+
+Em 157, as 91 marcações estáticas cobrem 52 caminhos da base ainda presentes, com posições numéricas dentro dos limites atuais. Isso não garante que o trecho na mesma linha ainda seja o original. Requerer revisão ou digest do intervalo antes de reaproveitar um achado antigo.
+
+Recálculo local 150045.Y3SZghni e classificação 150541.0WyDBCS9. Fontes de log Android 150255.gWoDbEaF e 150445.Ko3HuJpl em 28/12/2026. Para reproduzir, separar arquivos por sessão, normalizar somente o prefixo de log, comparar as mensagens em ordem, distinguir a presença de Start proc e confrontar as ofertas e os primeiros despachos nos pares de geração.
