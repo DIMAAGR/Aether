@@ -389,6 +389,8 @@ pub(super) struct Sessions {
     adding: Vec<adding::Adding>,
     /// Of all of them, so that no binder is used twice.
     issued: u64,
+    /// Sessions that ended with a screen for the app, the oldest first.
+    handed_over: std::collections::VecDeque<u64>,
     /// What the services told of the connections of these sessions.
     news: std::cell::RefCell<Vec<(u64, Option<u32>)>>,
 }
@@ -420,6 +422,23 @@ impl Sessions {
                 matches!(session.asker, Asker::Other { uid, .. } if uid == asker)
                     && session.screen == screen.component
             })
+    }
+
+    /// The app opens the screen itself, so `Session.onResult` of r1 closes the
+    /// session at once. The Intent still carries its object, which now does
+    /// nothing.
+    fn handed_over(&mut self, id: u64) {
+        const KEPT: usize = 1024;
+        if self.handed_over.len() == KEPT {
+            self.handed_over.pop_front();
+        }
+        self.handed_over.push_back(id);
+    }
+
+    /// Whether an Intent may carry this object of a session: one that waits, or
+    /// one that ended when it gave a screen to the app.
+    pub(super) fn passes(&self, node: u64) -> bool {
+        self.waits(node) || (self.handed_over.iter()).any(|id| FIRST_ACCOUNT_NODE + id == node)
     }
 
     /// Whether this is the binder of a session that still waits, or of the
@@ -913,7 +932,13 @@ impl<A: App> ActivityAuthority<'_, A> {
                 // The screen brings the result later, through this session.
                 self.tell(asker, &outcome);
             }
-            Ok((outcome, false)) => self.end_account(id, Some(outcome)),
+            Ok((outcome, false)) => {
+                if matches!(&outcome, Outcome::Result(result) if adding::screen_in(result).is_some())
+                {
+                    self.accounts.handed_over(id);
+                }
+                self.end_account(id, Some(outcome));
+            }
             Err(error) => {
                 eprintln!("accounts: result code={}: {error}", ask.code);
                 let error = Outcome::Error(INVALID_RESPONSE, "invalid response".into());
@@ -1089,7 +1114,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         let code = match outcome {
             Outcome::Result(result) => {
                 w.i32(1);
-                result.write_with_objects(&mut w, &mut objects, |node| self.accounts.waits(node));
+                result.write_with_objects(&mut w, &mut objects, |node| self.accounts.passes(node));
                 ON_RESULT
             }
             Outcome::Error(code, message) => {

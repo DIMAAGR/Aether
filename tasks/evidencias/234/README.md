@@ -39,7 +39,9 @@ Duas lacunas do runtime impediam isso, corrigidas na `0.23.58+216`:
 
 Diferenças do Android: o prazo (10 s em primeiro plano, 60 s em segundo) inclui a partida do processo, e quem se atrasa é deixado para trás, não encerrado. Resultado com Binder é recusado no envio e perde os extras na volta. `getSystemAvailableFeatures` ainda não traz a entrada da versão do OpenGL ES.
 
-O identificador está no `gservices.db` do microG, de onde a loja o lê. Não foi observado o uso dele pela loja, que continua em "Sign in". O login não foi tentado. As sessões do registro foram apagadas porque o log do microG imprime o pedido inteiro.
+**O botão "Sign in" não fazia nada até a `0.23.58+216`.** O mantenedor clicou e a tela não mudou. A loja pede a conta sem passar uma Activity e abre ela mesma o `LoginActivity` do microG. Nesse caso o r1 encerra a sessão de conta na hora (`getResponseAndClose`), e o Intent leva o objeto já encerrado. O Aether só aceitava objeto de sessão viva e cancelava a tela. Desde a `0.23.59+217` ele aceita também o de uma sessão que terminou entregando uma tela, que não faz mais nada. A janela de login abriu em duas de duas tentativas e foi fotografada em uma.
+
+O identificador está no `gservices.db` do microG, de onde a loja o lê. Não foi observado o uso dele pela loja. O login depende do mantenedor e ainda não foi feito. O motivo de uma recusa na sessão de fundo não chega a nenhum log: a saída da autoridade dela se perde, o que atrasou este diagnóstico. As sessões do registro foram apagadas porque o log do microG imprime o pedido inteiro.
 
 ## Exame do APK e pedido de token
 

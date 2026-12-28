@@ -1113,6 +1113,57 @@ fn a_screen_reaches_another_app_with_its_response_and_the_result_follows() {
     assert!(asker.neighbors.known.is_empty());
 }
 
+/// An app that gives no Activity to `addAccount` opens the screen itself. r1
+/// is done with the session by then, and the Intent carries its object still.
+#[test]
+fn a_screen_that_the_app_opens_itself_carries_a_session_that_is_over() {
+    let (here, there, home) = (Recorder::default(), Recorder::default(), scratch());
+    let mut asker = open(&here, &home, world("dev.other", false, true));
+    let added = call(&mut asker, ADD_ACCOUNT, |w| {
+        w.i32(-1).i32(-1).i32(0).i32(0);
+    });
+    assert_eq!(added, 0);
+    arrive(&mut asker, OTHER_UID, ROOT);
+    let request = received(&carried(&here, ACCOUNT), 71);
+
+    let mut owner = open(&there, &home, World::default());
+    let own = owner.start.bind.package_name.clone();
+    owner.start.others = Some(Box::new(world(&own, true, true)));
+    link(&mut owner, OTHER_UID, ACCOUNT, &request);
+    publish(&mut owner, 0);
+    there.codes();
+    let node = FIRST_ACCOUNT_NODE + 1;
+    let needs = needs_screen(&own, node);
+    let mut back = intent(&own, "dev.app.Login");
+    back.extras = Some({
+        let mut r = Reader::with_objects(&needs.bytes, &needs.offsets);
+        r.interface("android.accounts.IAccountAuthenticatorResponse")
+            .unwrap();
+        r.i32().unwrap();
+        PrivateExtras::read(&mut r).unwrap().unwrap()
+    });
+    let tell = |owner: &mut ActivityAuthority<'_, Recorder>| {
+        owner.oneway(&Call {
+            node,
+            code: 1,
+            uid: owner.start.uid,
+            pid: 0,
+            security_context: b"u:r:untrusted_app:s0:c9,c256,c512,c768\0",
+            parcel: &needs.bytes,
+            objects: &needs.offsets,
+        });
+    };
+    tell(&mut owner);
+    assert_eq!(carried(&there, ACCOUNT_DONE).offsets.len(), 1);
+    assert!(!owner.accounts.waits(node));
+    assert!(!owner.accounts.offered(OTHER_UID, &intent(&own, "dev.app.Login")));
+    assert!(!owner.strange_extras(&back, 1));
+    // It does nothing any more, and no other object of a session may go.
+    tell(&mut owner);
+    assert!(there.codes().is_empty());
+    assert!(!owner.accounts.passes(node + 1) && !owner.accounts.passes(node - 1));
+}
+
 /// Without a key store there is no account to look through.
 #[cfg(feature = "keystore")]
 #[test]

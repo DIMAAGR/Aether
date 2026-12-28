@@ -903,7 +903,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         }
         let (senders, accounts) = (&self.senders, &self.accounts);
         extras.keep(Kept::new(held, &self.released), |node| {
-            senders.owns(Some(node)) || accounts.waits(node)
+            senders.owns(Some(node)) || accounts.passes(node)
         });
         Ok(())
     }
@@ -911,7 +911,7 @@ impl<A: App> ActivityAuthority<'_, A> {
     /// Whether these are not all references of the app, its live senders or
     /// null, in the extras. A file is not passed on.
     pub(super) fn strange_extras(&self, intent: &Intent, objects: usize) -> bool {
-        let owns = |node| self.senders.owns(Some(node)) || self.accounts.waits(node);
+        let owns = |node| self.senders.owns(Some(node)) || self.accounts.passes(node);
         (intent.extras.as_ref()).map_or(objects != 0, |extras| extras.strange(objects, owns))
     }
 
