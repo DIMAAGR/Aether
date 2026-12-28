@@ -8,7 +8,21 @@
 
 **Hoje.** O Settings mostra a opção do microG. Não há importação.
 
+## Onde fica cada parte
+
+Sem aplicativo novo. Um app à parte seria mais um item para instalar, assinar e atualizar, para uma tarefa feita poucas vezes, e repetiria funções que já têm dono.
+
+| Interface | Papel |
+| --- | --- |
+| Aether Install | Receber o ZIP por seleção ou arrastando, mostrar o inventário, escolher e instalar |
+| Aether Settings | Atualizar, remover, reverter, diagnosticar, escolher o provedor e cuidar das contas |
+| CLI | As mesmas operações, com texto e JSON |
+
+As três chamam o mesmo Core. Rever a decisão se a gestão deixar de caber no Settings.
+
 ## Trabalho
+
+- O Install reconhece um ZIP de distribuição pelo conteúdo e não o confunde com um APK, que também é um ZIP.
 
 - Comandos `inspect`, `plan`, `import`, `list`, `rollback` e `remove`, com JSON.
 - Tela no Settings: arquivo, inventário, plano, progresso e resultado.
@@ -21,6 +35,8 @@
 
 ## Critérios
 
+- [ ] Arrastar e selecionar o ZIP no Install dão o mesmo inventário da CLI.
+- [ ] Um ZIP que não é uma distribuição conhecida é recusado com o motivo, sem alterar nada.
 - [ ] Mesmo plano e mesmo hash nas duas interfaces.
 - [ ] O Settings não decide nada: só chama a CLI.
 - [ ] O diagnóstico diz o que falta e como resolver, sem expor conta ou token.

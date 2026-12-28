@@ -62,8 +62,30 @@ Testes escritos: `a_shrunk_window_asks_again_before_it_grows`, novo, e `relayout
 - [ ] Sessão interativa, também sem encolher antes.
 - [ ] Repetir o ES File Explorer, que não está no laboratório.
 
+## Formato inicial e tamanho guardado (27/12/2026)
+
+Pedido do mantenedor em 27/12/2026: abrir os apps em 16:9, não em 9:16, com tamanho próximo ao de um programa comum do Mac, e guardar o tamanho da janela.
+
+**Hoje.** A janela sempre nasce com formato de telefone, 300×667 pontos no perfil fixo, e nada é guardado. O tamanho usado ao fechar se perde.
+
+**Proposta, ainda não implementada.**
+
+- Janela inicial em 16:9, calculada pela área livre da tela, com limites mínimo e máximo. Nada de tamanho fixo para todos os monitores.
+- App que só aceita ficar em pé, ou que recusa redimensionar, abre na vertical, como o r1 decide em `TaskLaunchParamsModifier`. Deitar um app desses o deixaria esticado ou com barras.
+- Guardar por app o último tamanho escolhido pela pessoa, no Core e não no apresentador. Tela cheia e tamanho imposto pelo sistema não substituem o escolhido.
+- Ao reabrir, ajustar à tela atual: monitor removido ou menor não pode deixar a janela fora de alcance.
+- Vale nos dois motores. Os perfis fixos de teste não mudam, para não invalidar as fixtures e as medições anteriores.
+- **Settings › Display:** a pessoa escolhe o formato inicial, 16:9 (deitado, padrão) ou 9:16 (em pé). A CLI tem a mesma opção, sobre a mesma preferência do Core. O tamanho guardado de um app tem prioridade sobre a escolha geral.
+- Settings e CLI também voltam um app ao tamanho inicial.
+
+**Risco.** Janela larga gasta mais memória por quadro e muitos apps de telefone só esticam. Medir memória e primeiro quadro antes de tornar padrão.
+
 ## Critérios de conclusão
 
+- [ ] App redimensionável abre em 16:9 dentro da área livre, em tela comum e 4K. App só vertical abre na vertical.
+- [ ] Trocar entre 16:9 e 9:16 no Settings e na CLI vale na próxima abertura, com valor inválido recusado.
+- [ ] Fechar e reabrir devolve o tamanho escolhido, por app. Registro ausente, corrompido ou de monitor removido cai no tamanho inicial.
+- [ ] Memória e primeiro quadro comparados com a janela de telefone, em ABBA.
 - [ ] Ler `TaskLaunchParamsModifier`, `Task` e `DisplayPolicy` do r1 e decidir entre as duas propostas num ADR.
 - [ ] Alargar a janela aumenta `screenWidthDp`, com textos e botões do mesmo tamanho na tela.
 - [ ] File Manager numa janela larga: a lista mantém o tamanho de textos, ícones e botões, e a altura disponível decide quantas pastas cabem.
