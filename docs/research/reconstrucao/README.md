@@ -7,8 +7,8 @@
 | Unidade | Resultado | Limite |
 |---|---:|---|
 | Arquivos versionados inventariados | 3.642 | Conteúdo local inicial, incluindo 18 modificados |
-| Leituras integrais com análise individual | 1451 | 647 séries JSONL com análise estruturada e 804 outros arquivos, incluindo tabelas lidas por registro |
-| Análises integrais pendentes | 2.191 | Inclui leituras parciais e material binário a inspecionar pelo formato |
+| Leituras integrais com análise individual | 1841 | 647 séries JSONL com análise estruturada e 1194 outros arquivos, incluindo tabelas lidas por registro |
+| Análises integrais pendentes | 1.801 | Inclui leituras parciais e material binário a inspecionar pelo formato |
 | Arquivos refatorados | 0 | Fase 1 |
 | Entradas locais fora do Git principal | 28 | 27 arquivos e a raiz do repositório independente website, preservados separadamente |
 
@@ -66,6 +66,14 @@ Os TSV de análise usam a chave caminho. As doze colunas são caminho, responsab
 | [web_android](web_android.tsv) | 23 | [WebView e adaptadores](web_android.md) |
 | [diferenciais](diferenciais.tsv) | 34 | [Comparação e publicação](diferenciais.md) |
 | [medicoes](medicoes.tsv) | 55 | [Latência, consumo e validade dos registros](medicoes.md) |
+| [fachadas](fachadas.tsv) | 24 | [Fachadas Android](fachadas.md) |
+| [estado_android](estado_android.tsv) | 37 | [Estado, Binder e runtime](estado_android.md) |
+| [daemons_android](daemons_android.tsv) | 15 | [Serviços de sessão](daemons_android.md) |
+| [fixture_servidor](fixture_servidor.tsv) | 70 | [Provas do SystemServer](fixture_servidor.md) |
+| [fixture_visual](fixture_visual.tsv) | 35 | [Fixtures gráficas e visuais](fixture_visual.md) |
+| [fixture_quickcore](fixture_quickcore.tsv) | 47 | [Referências do QuickCore](fixture_quickcore.md) |
+| [fixture_recursos](fixture_recursos.tsv) | 58 | [Recursos de memória, framework e mídia](fixture_recursos.md) |
+| [laboratorio](laboratorio.tsv) | 104 | [AET-130 e elegibilidade de medições](laboratorio.md) |
 
 ## Como interpretar os levantamentos
 
@@ -80,6 +88,8 @@ A impressão usa DefaultHasher apenas para agrupar candidatos no mesmo levantame
 * O resultado diferencial avulso disponível na abertura identificava 4a6b3578 alterado e um caso. A inspeção inicial de processos não mostrou executor Cargo ou Aether ativo. Nenhuma bateria retomada.
 
 ## Evidência local e continuação
+
+Sobre 9d540e8a, 390 análises adicionais. Recontagem 143445.Oof0u8bL e integridade dos 356 itens originais 143446.XTobf8sL. Sync de 3.582 fontes elegíveis e verify 143413.BHobfbmC. A pesquisa de 9b3c1363 retornou a seção de laboratorio.md. O prefixo de diretório não funcionou como rótulo. Para as séries lentas usamos exact_search do bridge local em série com assinatura e revisão conferidas. ctx_execute para seleção e inventário, leitura original para análise integral, arquivos binários e precisão. Na soma de linhas a primeira tentativa tratou o marcador binário como inteiro. Recontado separadamente. ctx_stats com 207 chamadas e 0 B poupados na sessão, 97,5% históricos. RTK em Git e consultas operacionais, ganho global 36,8%. Sem percentual de cobertura de leitura ou economia específica da onda.
 
 Sobre 142f3363, 161 análises adicionais. Recontagem 142052.ki79Fde2, preservação dos 356 itens originais 142053.QRNKogpo e correção de SHA ausente em 141940.kua69FJq. Consultas por arquivo em série, inventários com ctx_execute, inspeção direta para contratos, arquivos sem fonte e auditoria numérica em memória sobre o original. Consultas sem fonte explícita foram recusadas e repetidas por caminho. Uma atualização paralela deixou duas fontes pendentes em verify 142103.1LJEo80R. Sync de 3.570 elegíveis, verify 142119.IstKJqNL e busca de inversões em medicoes.md confirmados. ctx_stats indicou 181 chamadas, 0 B de economia de sessão e 97,5% históricos. RTK para Git e listagens, ganho global 36,8%. Sem atribuição de economia por lote ou proporção de leituras.
 
