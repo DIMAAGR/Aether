@@ -1,5 +1,7 @@
 # Continuidade do Aether · M07 a M16
 
+28/12/2026 · [AET-241](../../tasks/241-reconstrucao-core.md), fase 1 sobre 6ba92a7b. [179 arquivos analisados](reconstrucao/README.md). Prosseguir em armazenamento, encerramento, autorizações, catálogos e seleção de perfis em m03. Distinguir o aceite de Q da persistência observada depois de S ou T. Reconstituir garantia de entrega de Dead em fila cheia e último fechamento após duplicação recusada. M07.5 funcional e reconstrução aguardam os marcos de aprovação registrados na tarefa.
+
 28/12/2026 · [AET-241](../../tasks/241-reconstrucao-core.md), fase 1 sobre 00cfe39e. [104 análises únicas](reconstrucao/README.md). Completar investigação de Binder, workers, encerramento de sockets e da dependência de produção em tests/differential/m03.rs. O [contrato ELF](reconstrucao/elf.md) inclui as inspeções das duas bibliotecas próprias, sem execução. Aguardar aprovação do plano integral para a reconstrução.
 
 28/12/2026 · [AET-241](../../tasks/241-reconstrucao-core.md) tem prioridade sobre as instruções de retomada abaixo. M07.5 funcional suspenso em marco/m07.5. Base 977a6640 com 18 alterações locais preservadas. [Retomar a investigação pelo inventário e pelas lacunas](reconstrucao/README.md). Não iniciar reconstrução antes do diagnóstico e planejamento integrais aprovados pelo mantenedor.

@@ -7,8 +7,8 @@
 | Unidade | Resultado | Limite |
 |---|---:|---|
 | Arquivos versionados inventariados | 3.642 | Conteúdo local inicial, incluindo 18 modificados |
-| Leituras integrais com análise individual | 104 | Um caminho por arquivo, descontadas as releituras de Settings e splits |
-| Análises integrais pendentes | 3.538 | Inclui leituras parciais e material binário a inspecionar pelo formato |
+| Leituras integrais com análise individual | 179 | Um caminho por arquivo, descontadas as releituras de Settings e splits |
+| Análises integrais pendentes | 3.463 | Inclui leituras parciais e material binário a inspecionar pelo formato |
 | Arquivos refatorados | 0 | Fase 1 |
 | Entradas locais fora do Git principal | 28 | 27 arquivos e a raiz do repositório independente website, preservados separadamente |
 
@@ -32,6 +32,10 @@ Os TSV de análise usam a chave caminho. As doze colunas são caminho, responsab
 | [apresentacao](apresentacao.tsv) | 9 | [SurfaceFlinger, eventos e camadas](apresentacao.md) |
 | [diretorios](diretorios.tsv) | 4 | [Projeção privada, recuperação e referências](diretorios.md) |
 | [elf](elf.tsv) | 24 | [ABI, admissão, snapshots e W^X](elf.md) |
+| [worker](worker.tsv) | 9 | [Workers, processos e prontidão da sessão](worker.md) |
+| [binder](binder.tsv) | 8 | [Filas, autoridade, entrega e arena](binder.md) |
+| [sockets](sockets.tsv) | 15 | [Aliases, espera, fechamento e netlink](sockets.md) |
+| [insumos](insumos.tsv) | 43 | [Compilação, projeções e chaves de Settings](insumos.md) |
 
 ## Como interpretar os levantamentos
 
@@ -46,6 +50,8 @@ A impressão usa DefaultHasher apenas para agrupar candidatos no mesmo levantame
 * O resultado diferencial avulso disponível na abertura identificava 4a6b3578 alterado e um caso. A inspeção inicial de processos não mostrou executor Cargo ou Aether ativo. Nenhuma bateria retomada.
 
 ## Evidência local e continuação
+
+Sobre 6ba92a7b, a conferência de hashes, caminhos únicos, 12 campos e links em run-20261228-125344.EaJX18tF incluiu as 179 análises. A comparação privada de 356 entradas com o arquivo de abertura passou em run-20261228-125232.S8LbnlZH. Índice conferido em run-20261228-125355.HqcE6NYM com 3.510 de 3.510 elegíveis, inclusive relatórios em elaboração. A busca por JavacTask recuperou o relatório. Houve buscas por caminho, processamento por ctx_batch e ctx_execute e leitura direta para exatidão após consulta. O primeiro filtro de TSV incluiu formatos alheios, corrigido restringindo a Settings e AppOps. ctx_stats informou 65 chamadas na sessão observada e economia de 0 B. RTK via daily em resumos Git e em listagens. O ganho global de RTK de 36,1% e a redução de projeto de 97,5% em Context Mode não estimam economia deste lote.
 
 Logs brutos de evidence-run em 28/12, com a máscara do chamador restaurada no subprocesso. Conferência do arquivo privado em run-20261228-113531.P7b6NpIM após tratar diretórios e metadados AppleDouble. Análise de funções em run-20261228-113752.X21WUwGJ, inventário em run-20261228-113811.A1matW78 e referências em run-20261228-113923.nFQAK9KS. Validação de chaves, hashes, linhas e links em run-20261228-114202.jy90Py9H. As ferramentas de levantamento são temporárias e locais, não constituem governança implementada. Para reprocessar na máquina de origem, usar list, survey.rs, src/main.rs, census.py e verify.py do diretório privado. Manter os originais. O levantamento só vale para a árvore de abertura.
 

@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-28 · [AET-241](../../tasks/241-reconstrucao-core.md) · 179 files reviewed.** The survey added 75 files across worker lifecycle, Binder, sockets and build inputs. An independent [JDK 25 syntax tree comparison](../research/reconstrucao/insumos.md) found zero differences across 1,262 Settings rows from Android 15 r1. Earlier Cargo dependency lists include 48 paths under tests in the executable and 18 in the library. No new build or runtime validation.
+
 **2026-12-28 · [AET-241](../../tasks/241-reconstrucao-core.md) · 104 files reviewed.** The second survey covered 62 more files including the eight initial priorities. [Static inspection](../research/reconstrucao/elf.md) with NDK r28c llvm-readelf on macOS 27.0 arm64 confirmed four relative relocations in each existing 4 KiB fixture. Only the RELRO fixture separates mutable data from code on the original 16 KiB page grid. No application, regression test or benchmark ran.
 
 **2026-12-28 · [AET-241](../../tasks/241-reconstrucao-core.md) · Architecture survey in progress.** The initial snapshot covers 3,642 tracked files at 977a6640 including 18 local edits. [Static inventory](../research/reconstrucao/README.md) checked 10,015 Rust definitions and 9,961 references. Reviewers read and assessed 42 distinct files in full. No runtime changes, test runs or performance measurements.
