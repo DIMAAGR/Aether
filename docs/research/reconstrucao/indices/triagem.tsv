@@ -1,0 +1,62 @@
+T1	preservar	Colab ART	Sincronização de fontes por perfil	Confirmar lista e revisão em cada ambiente
+T2	preservar	Capturas 169	Aguardar inatividade e chamar ensaio, cenários importados diferentes	Identidade de roteiro e timeout
+T3	preservar	Probes Java	Entrada Activity de APKs distintos	Verificar componente e resultado de cada fixture
+T4	preservar	Colab ART	Exportação de resultados em laboratórios independentes	Conferir conteúdo, falha e destino
+T5	preservar	Colab ART	Execução por etapa de perfis separados	Manter códigos e logs por etapa
+T6	preservar	Testes de Parcel	Decodificação hexadecimal confiada nas quatro fixtures, inclusive módulos inline	Preservar fontes independentes
+T7	preservar	Testes Android	Reconstrução do recebido	Emissor, offsets e ordem de objetos
+T8	preservar	Ferramentas 169	Execução com dois arquivos exclusivos	Comparar código e streams por cenário
+T9	preservar	Testes de objetos	Reconstrução dos offsets de captura	Controlar ausência e múltiplos objetos
+T10	unificar	Shared JSON	Escape idêntico entre binário e biblioteca	Comparar todos os controles, Unicode e saída completa
+T11	preservar	Testes de contas	Extrair Parcel transportado por código	Proibir resultado duplo ou ausente
+T12	preservar	Fixtures de escolha	Canonização de chaves de Bundle	Checar nomes, nulidade e ordem
+T13	preservar	Colab ART	Recursos por etapa	Contexto e período do amostrador
+T14	preservar	Fixtures AppSearch	Schema em pacotes independentes	Comparar criação, consulta e limpeza
+T15	preservar	Installd de teste	Preparar o sandbox com autorização de teste	Nunca importar permissão simulada em produção
+T16	preservar	Colab	Carregar manifesto do AOSP para dois perfis	Revisão e falha de rede
+T17	unificar	Shared formatting	Exibir três bits de proteção mantendo tipos distintos	Oito combinações e mapa final do hospedeiro
+T18	preservar	Laboratório de janelas	Encontrar sessão recente por mtime	Não reutilizar em produção, exigir identidade mesmo em empate
+T19	preservar	Proveniência de laboratório	Digest de arquivos por blocos	Fonte independente, vazio e fronteira do bloco
+T20	unificar	Linux memory	Validar sob SPACE e copiar bytes do convidado	Acesso parcial, EFAULT, Pending e troca concorrente
+T21	preservar	Inspeção DEX	Carregar fontes por caminho absoluto ou relativo	Comparar conjunto e ordem dos DEX
+T22	preservar	Testes de composição	Construir camada desenhada sem transformação	Conferir clipping, identidade e escala da fixture
+E23	preservar	Fixtures APK	Empacotar probes diferentes com parâmetros distintos	Inspeção de manifesto, ABI e assinatura
+E24	preservar	Prova de Binder	Preparar broker para callback ou parcela larga	Contador de respostas e término de cada processo
+E25	separar	Domínios locais	Enumerações não relacionadas convertidas em rótulo	Exaustividade de cada enum
+E26	preservar	Parcel de teste	Receber dados para autoridades diferentes	Destinatário, código e conteúdo permitido
+E27	preservar	Janelas de teste	Selecionar registro de captura por condição	Unicidade e origem
+E28	unificar	Admin	Leitor limitado com filtros diferentes	Truncamento, rotação, link e linha inválida
+E29	unificar	Core app	Selecionar recurso compilado ou distribuído sem unir caches	Primeira chamada concorrente e falha por recurso
+E30	separar	Studio	Dados complementares de nome e ícone	Manter relação página e ícone
+E31	preservar	Fixtures JNI	Registro nativo por classe e assinatura	Confirmar descritor e função correspondente
+E32	separar	Autoridade de janela	Mostrar e ocultar exigem transições opostas	Revogação e sequência de visibilidade
+E33	preservar	Laboratório	Digest em três verificadores incluindo T19	Preservar oráculo fora do produto
+E34	unificar	Activity grants	Consultar escolha e recarregar se presente	UID, negativa, alteração da escolha e ausência
+E35	unificar	Activity Authority	Serializar retorno ou exceção para dois serviços	Não vazar resposta parcial, manter código por serviço
+E36	separar	Studio	Escalas diferentes de cor e significado	Conferir tema e semântica por página
+E37	preservar	AppSearch de teste	Lotes assíncronos de dois consumidores	Falha parcial e ordem de callback
+E38	unificar	Aplicativo instalado	Resolver nome e recibo antes de mapear ou ler	Mutação, identidade e posse de bytes
+E39	unificar	Package	Extrair XML limitado, perfis de parsing distintos	Pacote comum não deve obter tolerância de plataforma
+E40	separar	CLI e Settings	Escala decimal igual e sufixo diferente com crates separados	Comparar 999, 1000, 999999 e 1000000 nas duas saídas
+E41	preservar	AppSearch de teste	Espera de conclusão em apps separados	Timeout, erro e resultado tardio
+E42	separar	Studio input	Apagar antes ou depois da seleção	Grafema composto nas duas direções
+E43	preservar	Provas de sockets	Compilar drivers de contratos diferentes	Identidade de entrada e saída
+E44	preservar	Fixtures Android	Hexadecimal em dois serializadores de controle	Ordem e zeros iniciais
+E45	preservar	Regressão gráfica	Duas expectativas de aninhamento distintas	Pai inválido e arredondamento com thread paralela
+E46	unificar	PackageInstaller	Mesma regra de posse antes de empréstimos distintos	Pacote estranho, ID ausente e operação mutável
+E47	unificar	Binder	Traduzir resposta de duas exigências de política	Preservar opcode, negar 2 e separar resposta desconhecida
+E48	preservar	Fixtures Mach	Consultar região para cenários de heap distintos	Proteger endereço, extensão e retorno do kernel
+E49	preservar	Fixture de chamador	Relatar passo para provedores ou pacotes	Separar exceção, ausência e resultado
+E50	separar	Backend macOS	Ler e escrever têm obrigações opostas de mutabilidade	EINTR, EOF, parcial e EPIPE
+E51	separar	Studio input	UTF-16 para UTF-8 e inversa	Nunca cortar par substituto nem caractere multibyte
+E52	unificar	Worker	Preparar Invocation mantendo perfis Tls e Original	Argumentos, pilha e obrigações unsafe por perfil
+E53	separar	Permissions	Dois índices e tipos distintos de declaração	Primeira definição vence em cada espaço
+E54	preservar	Fixtures JNI	Registrar métodos e classes diferentes	Manter assinatura e resultado
+E55	unificar	Core app	Outra seleção de recurso com conteúdos distintos	Manter cache por chave com E29
+E56	preservar	Controle EGL	Destruir contexto ou superfície	Propriedade e identidade de objeto
+E57	unificar	Core app activity	Conferir byte de controle sem fundir protocolos	EOF, byte errado e retirada de sessão
+E58	unificar	Adaptador de sessão	Transferir FD e fechar extremo após iniciar servidor	Recuperar falha de spawn e impedir herança extra
+E59	unificar	Composição Binder	Preparar Command limpo para dois fins	Log por finalidade e política de instalação
+E60	unificar	Backend de arquivo	Centralizar syscall com modo compartilhado ou exclusivo	Compatibilidade entre leitores e exclusão de escritor
+E61	separar	Alocador macOS	alloc_zeroed garante conteúdo inicial diferente de alloc	Não chamar o coletor recursivamente nem perder o zero inicial
+E62	preservar	Controle EGL	Ativar e desativar atributo de vértice	Conferir estado anterior e posterior

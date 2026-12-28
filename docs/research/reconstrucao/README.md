@@ -7,8 +7,8 @@
 | Unidade | Resultado | Limite |
 |---|---:|---|
 | Arquivos versionados inventariados | 3.642 | Conteúdo local inicial, incluindo 18 modificados |
-| Leituras integrais com análise individual | 3556 | 647 séries JSONL com análise estruturada e 2909 outros arquivos, incluindo tabelas lidas por registro |
-| Análises integrais pendentes | 86 | Inclui leituras parciais e material binário a inspecionar pelo formato |
+| Leituras integrais com análise individual | 3642 | 647 séries JSONL com análise estruturada e 2995 outros arquivos, incluindo tabelas lidas por registro |
+| Análises integrais pendentes | 0 | Cobertura documental e estática da base, sem novo aceite funcional |
 | Arquivos refatorados | 0 | Fase 1 |
 | Entradas locais fora do Git principal | 28 | 27 arquivos e a raiz do repositório independente website, preservados separadamente |
 
@@ -106,6 +106,14 @@ Os TSV de análise usam a chave caminho. As doze colunas são caminho, responsab
 | [integracao](integracao.tsv) | 13 | [Contratos da integração legada](integracao.md) |
 | [artefatos](artefatos.tsv) | 12 | [Assinaturas, relatórios e patches](artefatos.md) |
 | [auxiliares](auxiliares.tsv) | 13 | [Insumos, mapas e interfaces](auxiliares.md) |
+| [raiz](raiz.tsv) | 6 | [Vitrine, marcos e proveniência](raiz.md) |
+| [pesquisas](pesquisas.tsv) | 42 | [Pesquisas históricas e continuidade](pesquisas.md) |
+| [engenharia](engenharia.tsv) | 17 | [Engenharia e diário](engenharia.md) |
+| [normas](normas.tsv) | 21 | [Arquitetura, ADRs, contratos e roadmap](normas.md) |
+
+## Análise transversal
+
+[Duplicações, literais e controles de equivalência](duplicacoes.md). São 533 atribuições P0, 1.763 P1, 1.315 P2 e 31 P3. A prioridade de um arquivo pode decorrer de um contrato crítico preservado e não representa contagem de defeitos.
 
 ## Como interpretar os levantamentos
 
@@ -120,6 +128,8 @@ A impressão usa DefaultHasher apenas para agrupar candidatos no mesmo levantame
 * O resultado diferencial avulso disponível na abertura identificava 4a6b3578 alterado e um caso. A inspeção inicial de processos não mostrou executor Cargo ou Aether ativo. Nenhuma bateria retomada.
 
 ## Evidência local e continuação
+
+Sobre aa6dfe92. Recontagem 153758.vXnbGkkT dos 3.642 caminhos e 153759.UqZJAdIv dos índices. Os 18 arquivos modificados de origem foram mantidos. Diferenças externas restritas aos dois metadados do Finder em 153759.EqONxqgR. Sync e stats com 3.664 fontes elegíveis, verify 153803.hlZ5YmMs e busca por memória no catálogo. Buscas por fonte, ctx_execute para tabelas e confronto entre parsers, originais para exatidão e completude incluindo as versões de abertura dos documentos. O ctx_stats registrou 329 chamadas e 0 B poupado na sessão. RTK para Git e inventários, redução global estimada em 40,8%. Não há denominador para estimar a fração de leituras via MCP.
 
 Sobre 999f4fa7, 276 análises novas. Recontagem 152816.yk8N6iQx recusou duplicação de operacoes-g10.sha256, já presente em cruzamento. Corrigido em 152833.gYDDAphA. Originais 152817.fSKkLk0H com a mesma diferença de dois metadados do Finder. Context Mode com buscas por fonte, processamento de inventários e estruturas, leitura integral de precisão para testes, scripts, tabelas e binários. Sync reconciliou alteração concorrente de documentos, stats com 3.646 fontes e verify 152826.WjA1shoZ. Busca de bootstrap em artefatos confirmada. ctx_stats indicou 323 chamadas e 0 B poupado na sessão. RTK em consultas e listagens com estimativa global de 40,1%. Sem economia imputada ao lote.
 

@@ -1,5 +1,7 @@
 # Continuidade do Aether · M07 a M16
 
+28/12/2026 · [AET-241](../../tasks/241-reconstrucao-core.md) sobre aa6dfe92. [3.642 de 3.642 arquivos da base](reconstrucao/README.md) com os doze campos. [Duplicações](reconstrucao/duplicacoes.md) com 62 grupos e 17 mecanismos candidatos. Fase 1, fechar os cruzamentos de caminho, segurança, fronteiras e custos. Nenhuma execução de suíte, refatoração ou permissão para implementar. Os resultados históricos não são uma nova baseline.
+
 28/12/2026 · [AET-241](../../tasks/241-reconstrucao-core.md) sobre 999f4fa7. [3.556 arquivos, 86 pendências](reconstrucao/README.md). Fase 1. Concluída a leitura das tarefas da base e dos testes de integração de raiz. [Tempos](reconstrucao/artefatos.md) não podem usar a hierarquia reconstruída apenas pelo fim textual. [Varredura física](reconstrucao/auxiliares.md) não autoriza exclusões. Continuar pelos 86 documentos restantes, análises transversais e plano integral antes de solicitar autorização. Nenhuma mudança de runtime.
 
 28/12/2026 · [AET-241](../../tasks/241-reconstrucao-core.md), fase 1 sobre 725c09e3. [3.280 análises e 362 pendências](reconstrucao/README.md). Na reconstrução exigir conservação das amostras entre threads, contagem única das linhas compartilhadas de serviços e vínculo por ID entre tentativa e exibição. Continuar pelas assinaturas, painéis, testes de raiz, interfaces, tarefas e documentos. Cache removido por solicitação do mantenedor. Não refazer builds ou acionar a suíte antiga.
