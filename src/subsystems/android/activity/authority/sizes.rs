@@ -1,8 +1,10 @@
 //! The size of the window of the Mac as configuration of the Activity, as r1
 //! gives it to an app in a floating task: the new sizes reach the Activity, or
 //! it relaunches when it does not declare them in configChanges and they cross
-//! a size its resources tell apart. The process keeps the display.
+//! a size its resources tell apart. The process follows its last Activity.
 use super::*;
+use crate::android::activity::configuration::Configuration;
+use crate::android::display::process_configuration;
 use crate::android::activity::configuration::LAYOUT_DIRECTION;
 
 /// A drag of the corner gives many sizes. Only the one that stays counts.
@@ -21,6 +23,8 @@ pub(super) struct Sizes {
     /// On screen already, and when to act on it.
     due: Option<([i32; 2], bool, Instant)>,
     pub(super) half_density: bool,
+    /// The configuration that the process was last given, after the bind.
+    process: Option<Configuration>,
     /// What each Activity told about its resources.
     buckets: Vec<(u64, Buckets)>,
 }
@@ -186,6 +190,52 @@ impl<A: App> ActivityAuthority<'_, A> {
         None
     }
 
+    /// These items with the configuration of the process as r1 has it. The app
+    /// takes one only with a later sequence, and gets that for a new one only.
+    pub(super) fn with_process(&mut self, items: &[Item]) -> Vec<Item> {
+        let mut out = Vec::with_capacity(items.len() + 1);
+        for item in items {
+            let mut item = item.clone();
+            match &mut item {
+                Item::Launch(launch) => {
+                    launch.config = self.process(&launch.config, &launch.override_config).0;
+                }
+                Item::Relaunch { global, config, .. } => **global = self.process(global, config).0,
+                Item::Configuration { config, .. } => {
+                    let activity = self.start.launch.override_config.clone();
+                    **config = self.process(config, &activity).0;
+                }
+                Item::ActivityConfiguration { config, .. } => {
+                    let global = self.start.bind.config.clone();
+                    let (process, new) = self.process(&global, config);
+                    if new {
+                        out.push(Item::Configuration {
+                            config: Box::new(process),
+                            device_id: self.start.launch.device_id,
+                        });
+                    }
+                }
+                _ => {}
+            }
+            out.push(item);
+        }
+        out
+    }
+
+    /// And whether the process does not have it yet.
+    fn process(&mut self, global: &Configuration, activity: &Configuration) -> (Configuration, bool) {
+        let mut wanted = process_configuration(global, activity);
+        let last = (self.sizes.process.as_ref()).unwrap_or(&self.start.bind.config);
+        let seq = last.seq;
+        wanted.seq = seq;
+        let new = wanted != *last;
+        if new {
+            wanted.seq = seq.saturating_add(1).max(global.seq);
+            self.sizes.process = Some(wanted.clone());
+        }
+        (wanted, new)
+    }
+
     pub(super) fn change_size(&mut self, size: [i32; 2], half: bool) -> Result<(), Refusal> {
         let bounds = self.start.launch.override_config.window.bounds;
         if [bounds.right, bounds.bottom] == size && self.sizes.half_density == half {
@@ -201,6 +251,9 @@ impl<A: App> ActivityAuthority<'_, A> {
             .map_err(|e| Refusal::Exception(EX_ILLEGAL_STATE, format!("size: {e}")))?;
         self.sizes.current = Some(size);
         self.sizes.half_density = half;
+        if let Some(display) = &mut self.display {
+            display.resize(size);
+        }
         eprintln!("activity-authority: window size {size:?}");
         self.deliver_configuration(sequence)
     }

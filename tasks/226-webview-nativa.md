@@ -50,7 +50,10 @@ Decisão e alternativas na [ADR 114](../docs/decisions/decisoes.md#adr-114--webv
 - **Rede.** Sem `INTERNET`, a página da rede é recusada antes do WebKit e bloqueada dentro dele. `file:` é recusado.
 - **O próprio Mac.** `localhost` e os endereços de loopback são recusados em qualquer escrita (`0x7f.1`, um número só, IPv6). Um nome público que resolve para o Mac não é coberto quando o app tem `INTERNET`.
 - **Dados.** Descartáveis: acabam com a janela. Guardar por app fica para depois.
-- **Limites conhecidos.** A página fica acima do que o app desenha, e abre um recorte onde o próprio app tem uma janela na frente. Desenhar a página num `Canvas`, `postWebMessage`, escolha de arquivos, baixar arquivos e serviço em segundo plano não são atendidos nesta versão.
+- **Lugar da página.** Atrás da imagem do app, que o provedor abre só na área da `WebView`. O app desenha por cima dela.
+- **Clique e rolagem.** O evento vai ao app, e a página o recebe quando a `WebView` o aceita. A rolagem da página volta ao app em `getScrollY` e `onScrollChanged`, e `scrollTo` do app rola a página.
+- **Busca.** `findAllAsync`, `findNext` e `clearMatches`, com contagem. As marcas não mudam o documento.
+- **Limites conhecidos.** Desenhar a página num `Canvas`, `postWebMessage`, escolha de arquivos, baixar arquivos e serviço em segundo plano não são atendidos nesta versão.
 
 ### Matriz da primeira bateria
 
@@ -102,12 +105,32 @@ Defeitos que as provas acharam, já corrigidos:
 - Depois de voltar numa mesma página, a navegação seguinte saía sem consultar o app.
 - Sem `INTERNET`, o app não era consultado antes da recusa.
 
+## Página atrás da imagem do app, 28/12/2026
+
+Build 0.23.65+223, laboratório, janela sem foco. A Wikipedia da Play Store foi o app que mostrou os defeitos.
+
+| Prova | Resultado |
+| --- | --- |
+| Biblioteca do WebKit, `library.swift` | Todos os casos passam, com os novos de clique, rolagem e busca |
+| `webview-probe` com `INTERNET` | 25 de 25, em 26 aberturas seguidas |
+| `webview-probe` sem `INTERNET` | 26 de 26, em uma abertura |
+| Wikipedia, artigo | Rolagem, sumário, prévia de link, imagem em galeria, busca com 70 de 137, idiomas, tema escuro, salvar. O app desenha barra e painéis sobre a página |
+
+Defeitos achados e corrigidos:
+
+- A posição da página somava a rolagem, e ela saía da tela.
+- `getTitle` podia vir vazio em `onPageFinished`, e `canGoForward` podia atrasar em relação a `getUrl`. Uma falha em 8 aberturas e uma em 12 antes da correção.
+- A página escurecia ao receber foco por tecla. O Chromium desliga esse realce, e agora o provedor também.
+- A altura nova da página não redesenhava a `WebView`, e o app só voltava ao ponto de leitura depois da primeira rolagem.
+
+As fotos juntam a imagem do app e a da página. Não são uma captura da tela do macOS. **Não verificado nesta versão:** janela em foco com teclado e trackpad reais, login do microG, consumo de memória e CPU ao rolar. `shouldInterceptRequest` não é consultado: um artigo salvo não abre sem rede.
+
 **Falta.**
 
 - Renovação do token. O uso por outro app está na [AET-201](201-contas-locais.md).
 - Markor: não há APK dele no laboratório.
-- Rolagem com o mouse na página: o roteiro automático só rola o conteúdo do app. E o aspecto da página depois de mudar o tamanho da janela: o clique chegou ao botão certo, mas não há foto.
-- Janela do app que abre sem tomar o foco, como uma lista de sugestões: a página só abre espaço para ela no próximo quadro do app.
+- O aspecto da página depois de mudar o tamanho da janela: o clique chegou ao botão certo, mas não há foto.
+- `shouldInterceptRequest`, para apps que respondem pela rede.
 - Decidir como o provedor chega ao usuário final. Hoje é instalado à mão, no laboratório.
 - Nome público que resolve para o Mac, com `INTERNET`.
 

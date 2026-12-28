@@ -178,6 +178,8 @@ final class AndroidContent: NSView {
     override var acceptsFirstResponder: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { aside }
     var deliver: ((UInt64) -> Void)?
+    /// An event of the mouse that the app has just received.
+    var heard: ((NSEvent) -> Void)?
     private var keys = [UInt16: UInt64]()
     #if AETHER_DRAWABLE_EVIDENCE || AETHER_COUNTER_CLICKS
     // Automated captures must not forward unrelated typing from the host.
@@ -286,6 +288,7 @@ final class AndroidContent: NSView {
     override func scrollWheel(with event: NSEvent) {
         guard accepts(event) else { return }
         scroll(event.locationInWindow, event.scrollingDeltaX, event.scrollingDeltaY, event.hasPreciseScrollingDeltas)
+        heard?(event)
     }
     func scroll(_ location: NSPoint, _ dx: CGFloat, _ dy: CGFloat, _ precise: Bool) {
         guard !dragging, let area = viewport, area.rect.width > 0 else { return }
@@ -348,17 +351,24 @@ final class AndroidContent: NSView {
         click = UserClick()
         dragging = true
         emit(0, event)
+        heard?(event)
     }
     override func mouseDragged(with event: NSEvent) {
         guard accepts(event) else { return }
-        if dragging { emit(2, event) }
+        guard dragging else { return }
+        emit(2, event)
+        heard?(event)
     }
+    // Android has no such button here. It is for a page.
+    override func rightMouseDown(with event: NSEvent) { heard?(event) }
+    override func rightMouseUp(with event: NSEvent) { heard?(event) }
     override func mouseUp(with event: NSEvent) {
         guard accepts(event) else { return }
 
         if dragging {
             click.release()
             emit(1, event)
+            heard?(event)
             dragging = false
         }
     }
@@ -421,8 +431,14 @@ extension NSWindow {
 
     /// NSEvent has no public scroll constructor bound to a window.
     func sendFixtureScroll(_ location: NSPoint, _ dy: CGFloat) {
-        guard isKeyWindow, let view = contentView as? AndroidContent else { return }
+        guard aside || isKeyWindow, let view = contentView as? AndroidContent else { return }
         view.scroll(location, 0, dy, true)
+        // The page at that place gets an event too, as from a real wheel.
+        guard let heard = view.heard, let screen = NSScreen.screens.first,
+              let made = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: Int32(dy),
+                                 wheel2: 0, wheel3: 0) else { return }
+        made.location = CGPoint(x: location.x, y: screen.frame.height - location.y)
+        if let event = NSEvent(cgEvent: made) { heard(event) }
     }
 
     func sendFixtureEvent(_ event: NSEvent, shortcut: Bool = false) {
@@ -536,6 +552,8 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
     private let hold = Int(CommandLine.arguments[4])!
     private var window: NSWindow?
     private var layer: CAMetalLayer?
+    /// The least alpha of a pixel: one until a page is behind the picture.
+    private var least: Float = 1
     private struct IosKey: Hashable {
         let token: UInt64
         let slot: UInt32
@@ -892,6 +910,15 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
                     return
                 }
                 self.pages = library
+                // The pages are behind the picture, which is clear there.
+                self.least = 0
+                self.layer?.isOpaque = false
+                self.layer?.zPosition = 1
+                if let hear = dlsym(library, "aether_web_pointer") {
+                    typealias Hear = @convention(c) (UnsafeRawPointer) -> Void
+                    let tell = unsafeBitCast(hear, to: Hear.self)
+                    (view as? AndroidContent)?.heard = { tell(Unmanaged.passUnretained($0).toOpaque()) }
+                }
                 typealias Start = @convention(c) (Int32, UnsafeMutableRawPointer) -> Void
                 unsafeBitCast(start, to: Start.self)(fd, Unmanaged.passUnretained(view).toOpaque())
                 self.placePages()
@@ -1446,34 +1473,38 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
                                  device const uchar4 *over5 [[buffer(10)]],
                                  constant float4 *poses [[buffer(11)]],
                                  constant int2 *sizes [[buffer(12)]],
+                                 constant float &least [[buffer(14)]],
                                  texture2d<float, access::write> target [[texture(0)]],
                                  uint2 index [[thread_position_in_grid]]) {
             uint w = target.get_width();
             if (index.x >= w || index.y >= target.get_height()) return;
-            float3 rgb = float3(pixels[index.y * ((w + 3u) & ~3u) + index.x].rgb) / 255.0f;
+            float4 base = float4(pixels[index.y * ((w + 3u) & ~3u) + index.x]) / 255.0f;
+            float3 rgb = base.rgb;
+            // Clear only where a page of the app is behind.
+            float a = max(base.a, least);
             if (pose.w > 0) {
-                rgb *= 1.0f - dim;
+                rgb *= 1.0f - dim; a = 1.0f - (1.0f - a) * (1.0f - dim);
                 // The pose is in Canvas pixels, at the app's own scale.
                 float2 canvas = float2(index) + 0.5f;
                 int2 p = int2(floor((canvas - pose.xy) / pose.z));
                 if (all(p >= int2(0)) && all(p < size)) {
                     float4 rgba = float4(panel[p.y * ((size.x+3)&~3) + p.x]) / 255.0f;
-                    rgb = rgba.rgb * pose.w + rgb * (1.0f - rgba.a * pose.w);
+                    rgb = rgba.rgb * pose.w + rgb * (1.0f - rgba.a * pose.w); a = 1.0f - (1.0f - a) * (1.0f - rgba.a * pose.w);
                 }
             }
             // A slot has no scale. What exceeds one darkens everything below.
             device const uchar4 *over[6] = {over0, over1, over2, over3, over4, over5};
             for (int i = 0; i < 6; i++) {
                 if (poses[i].w <= 0) continue;
-                rgb *= 2.0f - poses[i].z;
+                rgb *= 2.0f - poses[i].z; a = 1.0f - (1.0f - a) * (2.0f - poses[i].z);
                 float2 canvas = float2(index) + 0.5f;
                 int2 p = int2(floor(canvas - poses[i].xy));
                 if (all(p >= int2(0)) && all(p < sizes[i])) {
                     float4 rgba = float4(over[i][p.y * ((sizes[i].x+3)&~3) + p.x]) / 255.0f;
-                    rgb = rgba.rgb * poses[i].w + rgb * (1.0f - rgba.a * poses[i].w);
+                    rgb = rgba.rgb * poses[i].w + rgb * (1.0f - rgba.a * poses[i].w); a = 1.0f - (1.0f - a) * (1.0f - rgba.a * poses[i].w);
                 }
             }
-            target.write(float4(rgb, 1.0f), index);
+            target.write(float4(rgb, a), index);
         }
 
         kernel void present_iosurface(texture2d<float, access::read> baseTex [[texture(1)]],
@@ -1490,6 +1521,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
                                       constant float4 *poses [[buffer(11)]],
                                       constant int2 *sizes [[buffer(12)]],
                                       constant uint &opaque [[buffer(13)]],
+                                      constant float &least [[buffer(14)]],
                                       texture2d<float, access::write> target [[texture(0)]],
                                       uint2 index [[thread_position_in_grid]]) {
             uint w = target.get_width();
@@ -1499,28 +1531,28 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
             // Premultiplied RGBA over black wallpaper matches present_rgbx identically.
             float4 src = baseTex.read(uint2(index.x, h - 1u - index.y));
             float3 rgb = src.rgb;
-            (void)opaque;
+            float a = opaque ? 1.0f : max(src.a, least);
             if (pose.w > 0) {
-                rgb *= 1.0f - dim;
+                rgb *= 1.0f - dim; a = 1.0f - (1.0f - a) * (1.0f - dim);
                 float2 canvas = float2(index) + 0.5f;
                 int2 p = int2(floor((canvas - pose.xy) / pose.z));
                 if (all(p >= int2(0)) && all(p < size)) {
                     float4 rgba = float4(panel[p.y * ((size.x+3)&~3) + p.x]) / 255.0f;
-                    rgb = rgba.rgb * pose.w + rgb * (1.0f - rgba.a * pose.w);
+                    rgb = rgba.rgb * pose.w + rgb * (1.0f - rgba.a * pose.w); a = 1.0f - (1.0f - a) * (1.0f - rgba.a * pose.w);
                 }
             }
             device const uchar4 *over[6] = {over0, over1, over2, over3, over4, over5};
             for (int i = 0; i < 6; i++) {
                 if (poses[i].w <= 0) continue;
-                rgb *= 2.0f - poses[i].z;
+                rgb *= 2.0f - poses[i].z; a = 1.0f - (1.0f - a) * (2.0f - poses[i].z);
                 float2 canvas = float2(index) + 0.5f;
                 int2 p = int2(floor(canvas - poses[i].xy));
                 if (all(p >= int2(0)) && all(p < sizes[i])) {
                     float4 rgba = float4(over[i][p.y * ((sizes[i].x+3)&~3) + p.x]) / 255.0f;
-                    rgb = rgba.rgb * poses[i].w + rgb * (1.0f - rgba.a * poses[i].w);
+                    rgb = rgba.rgb * poses[i].w + rgb * (1.0f - rgba.a * poses[i].w); a = 1.0f - (1.0f - a) * (1.0f - rgba.a * poses[i].w);
                 }
             }
-            target.write(float4(rgb, 1.0f), index);
+            target.write(float4(rgb, a), index);
         }
 
         // One layer of a frame that Core did not mix, as frame_reader.h has it.
@@ -1546,12 +1578,14 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
                                    constant float4 *poses [[buffer(11)]],
                                    constant int2 *sizes [[buffer(12)]],
                                    constant int &count [[buffer(13)]],
+                                   constant float &least [[buffer(14)]],
                                    texture2d<float, access::write> target [[texture(0)]],
                                    uint2 index [[thread_position_in_grid]]) {
             constexpr sampler smooth(coord::pixel, filter::linear, address::clamp_to_edge);
             if (index.x >= target.get_width() || index.y >= target.get_height()) return;
             float2 at = float2(index) + 0.5f;
             float3 rgb = 0;
+            float a = least;
             for (int i = 0; i < count; i++) {
                 constant Layer &l = layers[i];
                 if (any(int2(index) < l.clip.xy) || any(int2(index) >= l.clip.zw)) continue;
@@ -1566,28 +1600,29 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
                     texel.a = max(texel.a, l.opaque);
                 }
                 rgb = texel.rgb * l.alpha + rgb * (1.0f - texel.a * l.alpha);
+                a = 1.0f - (1.0f - a) * (1.0f - texel.a * l.alpha);
             }
             if (pose.w > 0) {
-                rgb *= 1.0f - dim;
+                rgb *= 1.0f - dim; a = 1.0f - (1.0f - a) * (1.0f - dim);
                 float2 canvas = float2(index) + 0.5f;
                 int2 p = int2(floor((canvas - pose.xy) / pose.z));
                 if (all(p >= int2(0)) && all(p < size)) {
                     float4 rgba = float4(panel[p.y * ((size.x+3)&~3) + p.x]) / 255.0f;
-                    rgb = rgba.rgb * pose.w + rgb * (1.0f - rgba.a * pose.w);
+                    rgb = rgba.rgb * pose.w + rgb * (1.0f - rgba.a * pose.w); a = 1.0f - (1.0f - a) * (1.0f - rgba.a * pose.w);
                 }
             }
             device const uchar4 *over[6] = {over0, over1, over2, over3, over4, over5};
             for (int i = 0; i < 6; i++) {
                 if (poses[i].w <= 0) continue;
-                rgb *= 2.0f - poses[i].z;
+                rgb *= 2.0f - poses[i].z; a = 1.0f - (1.0f - a) * (2.0f - poses[i].z);
                 float2 canvas = float2(index) + 0.5f;
                 int2 p = int2(floor(canvas - poses[i].xy));
                 if (all(p >= int2(0)) && all(p < sizes[i])) {
                     float4 rgba = float4(over[i][p.y * ((sizes[i].x+3)&~3) + p.x]) / 255.0f;
-                    rgb = rgba.rgb * poses[i].w + rgb * (1.0f - rgba.a * poses[i].w);
+                    rgb = rgba.rgb * poses[i].w + rgb * (1.0f - rgba.a * poses[i].w); a = 1.0f - (1.0f - a) * (1.0f - rgba.a * poses[i].w);
                 }
             }
-            target.write(float4(rgb, 1.0f), index);
+            target.write(float4(rgb, a), index);
         }
         """
 
@@ -2091,6 +2126,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         }
         encoder.setBytes(overlayPoses, length: 16 * overlays.count, index: 5 + overlays.count)
         encoder.setBytes(overlaySizes, length: 8 * overlays.count, index: 6 + overlays.count)
+        encoder.setBytes(&least, length: 4, index: 14)
         encoder.setTexture(drawable.texture, index: 0)
         encoder.dispatchThreads(MTLSize(width: width, height: height, depth: 1),
                                 threadsPerThreadgroup: MTLSize(width: renderer.threadExecutionWidth, height: 4, depth: 1))
@@ -2181,6 +2217,7 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         encoder.setBytes(overlayPoses, length: 16 * overlays.count, index: 5 + overlays.count)
         encoder.setBytes(overlaySizes, length: 8 * overlays.count, index: 6 + overlays.count)
         encoder.setBytes(&last, length: 4, index: 13)
+        encoder.setBytes(&least, length: 4, index: 14)
         encoder.setTexture(drawable.texture, index: 0)
         encoder.dispatchThreads(MTLSize(width: width, height: height, depth: 1),
                                 threadsPerThreadgroup: MTLSize(width: iosRenderer.threadExecutionWidth, height: 4, depth: 1))

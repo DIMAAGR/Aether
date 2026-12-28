@@ -1,30 +1,30 @@
 package dev.aether.webview;
 
+import android.graphics.BlendMode;
 import android.graphics.Canvas;
 import android.graphics.Color;
-import android.graphics.Insets;
+import android.graphics.Paint;
 import android.graphics.Rect;
+import android.graphics.drawable.ColorDrawable;
 import android.os.Handler;
+import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewParent;
 import android.view.ViewTreeObserver;
-import android.view.WindowManager;
-import android.view.inspector.WindowInspector;
 import android.webkit.WebView;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Set;
-import org.json.JSONArray;
-import org.json.JSONException;
 import org.json.JSONObject;
 
 /**
- * The place of a page on the screen. The Mac draws the page there and gives it
- * the mouse and the keyboard, so nothing is drawn or typed here.
+ * The place of a page on the screen. The Mac draws the page behind the picture
+ * of the app, which is clear there, as a {@code SurfaceView} does. So what the
+ * app draws over the page is seen over it. The app decides whether a touch is
+ * of the page, and the Mac then gives the page its own event.
  */
 public final class Surface implements ViewTreeObserver.OnPreDrawListener {
     static final Set<String> NOTHING = Set.of(
@@ -35,24 +35,28 @@ public final class Surface implements ViewTreeObserver.OnPreDrawListener {
             "onInitializeAccessibilityEvent", "setOverScrollMode", "setScrollBarStyle",
             "onDrawVerticalScrollBar", "onOverScrolled", "onConfigurationChanged",
             "onCreateInputConnection", "onDragEvent", "onKeyMultiple", "onKeyDown", "onKeyUp",
-            "onMovedToDisplay", "onFocusChanged", "onScrollChanged",
-            "onTouchEvent", "onTrackballEvent", "requestChildRectangleOnScreen", "setLayerType",
+            "onMovedToDisplay", "onTrackballEvent", "requestChildRectangleOnScreen", "setLayerType",
             "preDispatchDraw", "onStartTemporaryDetach", "onFinishTemporaryDetach",
             "onActivityResult", "onCheckIsTextEditor", "onApplyWindowInsets",
-            "onResolvePointerIcon", "computeScroll", "computeHorizontalScrollRange",
-            "computeHorizontalScrollOffset", "computeVerticalScrollRange",
-            "computeVerticalScrollOffset", "computeVerticalScrollExtent");
+            "onResolvePointerIcon", "computeScroll");
+    private static final Paint HOLE = new Paint();
+
+    static {
+        HOLE.setBlendMode(BlendMode.CLEAR);
+    }
 
     private final WebView view;
     /** {@code WebView.PrivateAccess}, which the public SDK does not show. */
     private final Object access;
     private final Page page;
     private ViewTreeObserver observed;
-    /** Windows of the app that were in front of this one. */
-    private final List<View> front = new ArrayList<>();
     private String last = "";
     private int background = Color.WHITE;
+    private int behind;
+    private int contentWidth;
     private int contentHeight;
+    /** The page scrolled, so it is not told to. */
+    private boolean telling;
 
     Surface(WebView view, Object access, Page page) {
         this.view = view;
@@ -72,9 +76,12 @@ public final class Surface implements ViewTreeObserver.OnPreDrawListener {
         }
     }
 
-    void height(int pixels) {
-        if (pixels == contentHeight) return;
-        contentHeight = pixels;
+    void content(int width, int height) {
+        contentWidth = width;
+        if (height == contentHeight) return;
+        contentHeight = height;
+        // Android draws the view again, and apps look at the height then.
+        view.invalidate();
         ViewGroup.LayoutParams wanted = view.getLayoutParams();
         if (wanted != null && wanted.height == ViewGroup.LayoutParams.WRAP_CONTENT) view.requestLayout();
     }
@@ -83,6 +90,7 @@ public final class Surface implements ViewTreeObserver.OnPreDrawListener {
     @Override
     public boolean onPreDraw() {
         place(view.isShown() && view.getWindowVisibility() == View.VISIBLE);
+        color();
         return true;
     }
 
@@ -93,77 +101,21 @@ public final class Surface implements ViewTreeObserver.OnPreDrawListener {
         });
     }
 
-    /**
-     * The page is drawn over the picture of the app, so it leaves room for the
-     * windows that the app has in front: where they are, how dark they make
-     * what is behind, and whether they take every click.
-     */
-    private void leaveRoom(JSONObject body) throws JSONException {
-        JSONArray over = new JSONArray();
-        float dim = 0;
-        boolean modal = false;
-        List<View> roots = WindowInspector.getGlobalWindowViews();
-        int own = roots.indexOf(view.getRootView());
-        if (own < 0) return;
-        for (View root : roots.subList(own + 1, roots.size())) {
-            if (!(root.getLayoutParams() instanceof WindowManager.LayoutParams)) continue;
-            WindowManager.LayoutParams params = (WindowManager.LayoutParams) root.getLayoutParams();
-            if (!front.contains(root)) {
-                front.add(root);
-                watch(root);
-            }
-            if (root.getVisibility() != View.VISIBLE || root.getWidth() == 0 || root.getHeight() == 0) continue;
-            int[] at = new int[2];
-            root.getLocationOnScreen(at);
-            // The background of a dialog has a clear margin around it.
-            Insets clear = root.getBackground() == null ? Insets.NONE : root.getBackground().getOpticalInsets();
-            over.put(new JSONArray(new int[] {at[0] + clear.left, at[1] + clear.top,
-                    at[0] + root.getWidth() - clear.right, at[1] + root.getHeight() - clear.bottom}));
-            if ((params.flags & WindowManager.LayoutParams.FLAG_DIM_BEHIND) != 0) dim = Math.max(dim, params.dimAmount);
-            modal |= (params.flags & (WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
-                    | WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-                    | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)) == 0;
-        }
-        if (over.length() > 0) body.put("over", over).put("dim", dim).put("modal", modal);
-    }
-
-    private void watch(View root) {
-        ViewTreeObserver.OnPreDrawListener moved = () -> {
-            if (observed != null) onPreDraw();
-            return true;
-        };
-        root.getViewTreeObserver().addOnPreDrawListener(moved);
-        root.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
-            @Override
-            public void onViewAttachedToWindow(View attached) {}
-
-            @Override
-            public void onViewDetachedFromWindow(View gone) {
-                front.remove(root);
-                root.getViewTreeObserver().removeOnPreDrawListener(moved);
-                root.removeOnAttachStateChangeListener(this);
-                onWindowFocusChanged(true);
-            }
-        });
-    }
-
     void place(boolean shown) {
         int[] at = new int[2];
         Rect seen = new Rect();
         if (shown) {
             view.getLocationOnScreen(at);
             shown = view.getLocalVisibleRect(seen) && view.getWidth() > 0 && view.getHeight() > 0;
+            // Android counts it from the top of the page and not of the view.
+            seen.offset(-view.getScrollX(), -view.getScrollY());
         }
         JSONObject body = shown
                 ? Link.body("shown", true, "x", at[0], "y", at[1],
                         "width", view.getWidth(), "height", view.getHeight(),
-                        "left", seen.left, "top", seen.top, "right", seen.right, "bottom", seen.bottom)
+                        "left", seen.left, "top", seen.top, "right", seen.right, "bottom", seen.bottom,
+                        "focused", view.hasFocus() && view.hasWindowFocus())
                 : Link.body("shown", false);
-        try {
-            if (shown) leaveRoom(body);
-        } catch (JSONException e) {
-            throw new IllegalStateException(e);
-        }
         String now = body.toString();
         if (now.equals(last)) return;
         last = now;
@@ -173,6 +125,36 @@ public final class Surface implements ViewTreeObserver.OnPreDrawListener {
     public void onAttachedToWindow() {
         observed = view.getViewTreeObserver();
         observed.addOnPreDrawListener(this);
+        // The window needs an alpha to be clear anywhere.
+        ViewParent parent = view.getParent();
+        if (parent != null) parent.requestTransparentRegion(view);
+    }
+
+    private static int over(int above, int below) {
+        Color top = Color.valueOf(above);
+        Color under = Color.valueOf(below);
+        float all = top.alpha() + under.alpha() * (1 - top.alpha());
+        if (all == 0) return 0;
+        float[] mixed = new float[3];
+        for (int i = 0; i < 3; i++) {
+            mixed[i] = (top.getComponent(i) * top.alpha()
+                    + under.getComponent(i) * under.alpha() * (1 - top.alpha())) / all;
+        }
+        return Color.argb(all, mixed[0], mixed[1], mixed[2]);
+    }
+
+    /** What a page without a background shows: that of the view, or the one behind it. */
+    private void color() {
+        int seen = background;
+        for (ViewParent at = view.getParent(); Color.alpha(seen) < 255 && at instanceof View; at = at.getParent()) {
+            if (((View) at).getBackground() instanceof ColorDrawable) {
+                seen = over(seen, ((ColorDrawable) ((View) at).getBackground()).getColor());
+            }
+        }
+        seen |= 0xff000000;
+        if (seen == behind) return;
+        behind = seen;
+        page.send(Kind.SETTING, Link.body("name", "Background", "value", seen & 0xffffff));
     }
 
     public void onDetachedFromWindow() {
@@ -193,7 +175,14 @@ public final class Surface implements ViewTreeObserver.OnPreDrawListener {
     public void onSizeChanged(int width, int height, int oldWidth, int oldHeight) {}
 
     public void onDraw(Canvas canvas) {
-        if (Color.alpha(background) != 0) canvas.drawColor(background);
+        if (view.isHardwareAccelerated() && !canvas.isHardwareAccelerated()) {
+            // A copy in a bitmap has no page behind it.
+            if (Color.alpha(background) != 0) canvas.drawColor(background);
+            return;
+        }
+        int x = view.getScrollX();
+        int y = view.getScrollY();
+        canvas.drawRect(x, y, x + view.getWidth(), y + view.getHeight(), HOLE);
     }
 
     public void setBackgroundColor(int color) {
@@ -227,7 +216,69 @@ public final class Surface implements ViewTreeObserver.OnPreDrawListener {
         return (Boolean) original("super_onHoverEvent", new Class<?>[] {MotionEvent.class}, event);
     }
 
+    /** The Mac has the event that made this one, and gives it to the page. */
+    private void point(String what, MotionEvent event) {
+        page.send(Kind.POINTER, Link.body("what", what, "x", (double) event.getRawX(), "y", (double) event.getRawY()));
+    }
+
+    public boolean onTouchEvent(MotionEvent event) {
+        if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+            if (!view.hasFocus()) view.requestFocus();
+            onPreDraw();
+            point("down", event);
+        } else if (event.getActionMasked() == MotionEvent.ACTION_CANCEL) {
+            point("cancel", event);
+        }
+        return true;
+    }
+
+    public void onFocusChanged(boolean focused, int direction, Rect previous) {
+        onWindowFocusChanged(focused);
+    }
+
+    void scrolled(int x, int y) {
+        telling = true;
+        try {
+            original("super_scrollTo", new Class<?>[] {int.class, int.class}, x, y);
+        } finally {
+            telling = false;
+        }
+    }
+
+    public void onScrollChanged(int left, int top, int oldLeft, int oldTop) {
+        if (telling) return;
+        page.send(Kind.SCROLL, Link.body("x", (double) left / page.getScale(), "y", (double) top / page.getScale()));
+    }
+
+    public int computeHorizontalScrollRange() {
+        return Math.max(contentWidth, view.getWidth());
+    }
+
+    public int computeHorizontalScrollOffset() {
+        return Math.max(view.getScrollX(), 0);
+    }
+
+    public int computeVerticalScrollRange() {
+        return Math.max(contentHeight, view.getHeight());
+    }
+
+    public int computeVerticalScrollOffset() {
+        return Math.max(view.getScrollY(), 0);
+    }
+
+    public int computeVerticalScrollExtent() {
+        return view.getHeight();
+    }
+
     public boolean onGenericMotionEvent(MotionEvent event) {
+        ViewGroup.LayoutParams wanted = view.getLayoutParams();
+        // As tall as its page: whoever holds it scrolls.
+        boolean whole = wanted != null && wanted.height == ViewGroup.LayoutParams.WRAP_CONTENT;
+        if (event.getActionMasked() == MotionEvent.ACTION_SCROLL && !whole
+                && event.isFromSource(InputDevice.SOURCE_CLASS_POINTER)) {
+            point("wheel", event);
+            return true;
+        }
         return (Boolean) original("super_onGenericMotionEvent", new Class<?>[] {MotionEvent.class}, event);
     }
 

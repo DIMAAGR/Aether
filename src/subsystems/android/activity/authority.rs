@@ -1235,7 +1235,7 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
     }
 
     fn schedule(&mut self, items: &[Item]) -> Result<(), Refusal> {
-        let (bytes, offsets) = transaction::schedule(items);
+        let (bytes, offsets) = transaction::schedule(&self.with_process(items));
         self.send(
             transaction::SCHEDULE_TRANSACTION,
             Parcel::new(bytes, offsets),

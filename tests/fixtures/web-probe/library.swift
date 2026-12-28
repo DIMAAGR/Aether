@@ -187,26 +187,43 @@ session(true) { channel, view in
     // Two windows of the app in front, one over part of the other.
     let area: [String: Any] = ["shown": true, "x": 0, "y": 100, "width": 800, "height": 1000,
                                "left": 0, "top": 0, "right": 800, "bottom": 1000]
-    let hit = { (x: CGFloat, y: CGFloat) -> Bool in
-        // Of the page, or left for the app.
-        guard let clip, let root = clip.superview else { return false }
-        return root.superview?.hitTest(root.convert(NSPoint(x: x, y: y), to: root.superview?.superview))?.isDescendant(of: clip) == true
+    let root = clip?.superview
+    let hit = { (x: CGFloat, y: CGFloat) -> NSView? in
+        root.flatMap { $0.hitTest($0.convert(NSPoint(x: x, y: y), to: $0.superview)) }
     }
-    check("a click is of the page", hit(200, 300))
-    channel.say(3, 1, 0, area.merging(["over": [[300, 500, 500, 700], [400, 600, 600, 800]], "dim": 0.5, "modal": false]) { $1 })
+    check("a click on the page goes to the app first", hit(200, 300) === root && root?.acceptsFirstResponder == false)
+    check("and beside it there is no page", hit(200, 20) == nil)
+    // The app says whose a click is, by the place where it got it.
+    typealias Pointer = @convention(c) (UnsafeRawPointer) -> Void
+    let pointer = unsafeBitCast(dlsym(library, "aether_web_pointer")!, to: Pointer.self)
+    let press = { (x: CGFloat, y: CGFloat) in
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            let event = NSEvent.mouseEvent(with: type, location: root!.convert(NSPoint(x: x, y: y), to: nil), modifierFlags: [],
+                                           timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: view.window!.windowNumber,
+                                           context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+            pointer(Unmanaged.passUnretained(event).toOpaque())
+        }
+    }
+    _ = evaluate(channel, "window.clicks = 0; document.addEventListener('mousedown', () => clicks++); 0")
+    press(100, 300)
+    check("a click waits for the app", evaluate(channel, "clicks") == "0")
+    channel.say(14, 1, 0, ["what": "down", "x": 500, "y": 600])
+    check("a click of another place is not of the page", evaluate(channel, "clicks") == "0")
+    channel.say(14, 1, 0, ["what": "down", "x": 200, "y": 600])
+    check("the app gives the click to the page", { _ = evaluate(channel, "0"); return evaluate(channel, "clicks") == "1" }())
+    channel.say(14, 1, 0, ["what": "down", "x": 200, "y": 600])
+    check("only once", { _ = evaluate(channel, "0"); return evaluate(channel, "clicks") == "1" }())
+
+    // Both sides know where the page is.
+    channel.say(15, 1, 0, ["x": 0, "y": 500])
+    check("the app scrolls the page", channel.wait(76) { $0["y"] as? Int == 500 } != nil)
+    _ = evaluate(channel, "scrollTo(0, 120)")
+    check("the page tells where it scrolled", channel.wait(76) { $0["y"] as? Int == 120 && ($0["height"] as? Int ?? 0) > 1000 } != nil)
+    check("the page does not see how", evaluate(channel, "typeof (window.webkit && webkit.messageHandlers && webkit.messageHandlers.aether)") == "\"undefined\"")
+    channel.say(7, 1, 0, ["name": "Background", "value": 0x336699])
     _ = evaluate(channel, "0")
-    check("a click in a window in front is of the app", !hit(200, 300) && !hit(225, 325) && !hit(275, 375))
-    check("and beside it of the page", hit(100, 300) && hit(275, 275))
-    let mask = clip?.layer?.mask as? CAShapeLayer
-    check("the page opens there, also where the two meet",
-          mask?.path?.contains(CGPoint(x: 100, y: 250)) == true && mask?.path?.contains(CGPoint(x: 200, y: 250)) == false
-              && mask?.path?.contains(CGPoint(x: 225, y: 275)) == false)
-    channel.say(3, 1, 0, area.merging(["over": [[300, 500, 500, 700]], "dim": 0.5, "modal": true]) { $1 })
-    _ = evaluate(channel, "0")
-    check("a dialog takes every click", !hit(100, 300))
-    channel.say(3, 1, 0, area)
-    _ = evaluate(channel, "0")
-    check("and gives them back", hit(200, 300) && clip?.layer?.mask == nil)
+    check("the background of the app is behind the page",
+          clip?.layer?.backgroundColor?.components.map { $0.map { Int(($0 * 255).rounded()) } } == [51, 102, 153, 255])
     channel.say(3, 1, 0, ["shown": true, "x": 0, "y": -200, "width": 600, "height": 1000,
                           "left": 0, "top": 200, "right": 600, "bottom": 1000])
     check("another width", { _ = evaluate(channel, "0"); return evaluate(channel, "innerWidth") == "300" }())
@@ -300,6 +317,29 @@ session(true) { channel, view in
         }
         check("nothing reaches this Mac: \(way.prefix(60))", hits == before, hits - before)
     }
+
+    // Search in the page: request 40 and on.
+    load(channel, "<style>i{display:none}</style><p>One <b>wo</b>rd, a Word.</p><i>word</i><p>wo</p><p>rd (word)</p>"
+         + "<div style='height:3000px'></div><p id=far>last  word</p>", base: "https://find.test/")
+    _ = channel.wait(66) { ($0["url"] as? String ?? "").contains("find.test") }
+    var searches = 40
+    func search(_ body: [String: Any]) -> [Int]? {
+        searches += 1
+        let mine = searches
+        channel.say(16, 1, mine, body)
+        return channel.wait(69) { $0["total"] != nil }.map { [$0["active"] as! Int, $0["total"] as! Int] }
+    }
+    let words = search(["text": "WORD"])
+    check("search counts what is seen, across elements and not blocks", words == [0, 4], words)
+    check("marks do not change the page", evaluate(channel, "document.querySelectorAll('mark').length + document.body.innerHTML.length")
+          == evaluate(channel, "document.body.innerHTML.length"))
+    check("the next one", search(["forward": true]) == [1, 4])
+    check("and back around to the last", search(["forward": false]) == [0, 4] && search(["forward": false]) == [3, 4])
+    check("which comes into view", evaluate(channel, "far.getBoundingClientRect().top < innerHeight") == "true")
+    check("spaces as they are seen", search(["text": "last word"]) == [0, 1])
+    check("signs are only signs", search(["text": "(word)"]) == [0, 1] && search(["text": "w.rd"]) == [0, 0])
+    check("nothing after nothing", search(["forward": true]) == [0, 0])
+    check("no text, no marks", search(["text": ""]) == [0, 0])
 
     open(channel, page: 2)
     channel.say(7, 2, 0, ["name": "JavaScriptEnabled", "value": false])

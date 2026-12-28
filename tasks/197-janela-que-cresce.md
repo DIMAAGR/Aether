@@ -156,3 +156,13 @@ O limite da sessão passou a representar a capacidade de transporte (4096×4096)
 - Swift 6.4, window_checks --resize (T2eQ8QM0). Projeção simulada de 1470×956 para 3840×2160 e volta, escala do quadro, origem na espera e limites. Rust 1.100.1, cargo test --features keystore --lib desktop_ -- --skip desktop_window_starts_inside (dFvFadfl), cinco testes passaram, incluindo largura em dp nas quatro densidades. A prova com memória compartilhada permanece bloqueada.
 - CLI debug oyLV9A8b e release 8zXkudr4, com keystore. Teste com HOME temporário jaD7f57v confirmou padrão 100, ida e volta pelos quatro níveis, rejeição de seis entradas inválidas e preservação do valor. Settings QGZrYsG8 14 testes, bundle kwZbBd9V, assinatura ad hoc verificada YNig9LTs. A cópia em /Applications segue no 119. O bundle local usa o ícone ICNS de contingência.
 - Pendente teste físico. Abrir em display interno, conectar 4K após a abertura, arrastar, maximizar, clicar nas bordas, restaurar e voltar sem reiniciar. Conferir foco, escala e latência da atualização, inclusive em fundo escuro. Verificar cada zoom escolhido em Settings na próxima abertura. Sem instalação no Mac, sem diferencial ou M00.
+
+## O aplicativo mede a janela · 28/12/2026
+
+A Activity recebia o tamanho da janela, e o `Application` recebia a reserva de 4096×4096. Um app que mede por ele desenhava grande demais: a imagem de um artigo da Wikipedia ocupava 1638 pixels de altura numa janela de 1334.
+
+- No r1 o processo segue a configuração da sua última Activity (`WindowProcessController.registerActivityConfigurationListener`). O Aether passa a fazer o mesmo na abertura, no redimensionamento e na troca de idioma.
+- `DisplayInfo.appWidth` e `appHeight` são a parte da tela que os apps têm. Aqui é a janela. Sem isso, os recursos do `Application` voltavam a 4096 quando uma `WebView` entrava. Quem ouve a tela recebe `EVENT_DISPLAY_CHANGED`.
+- `getRealSize` e os modos continuam com o tamanho da reserva.
+
+Prova com [`metrics-probe`](../tests/fixtures/metrics-probe): 4096×4096 antes da primeira Activity, 600×1334 depois. O redimensionamento só tem teste de unidade. Falta comparar com o Android de referência.

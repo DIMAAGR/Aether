@@ -7,6 +7,29 @@ use std::{
     },
 };
 
+/// The reader of a blocking stream that another thread ends by `shutdown`.
+/// macOS 27.0 may leave a thread asleep in `recv` when that happens, about once
+/// in some thousand times. It always wakes one in `poll` (AET-240).
+#[cfg(feature = "keystore")]
+pub(crate) struct Interruptible<'a>(pub(crate) &'a UnixStream);
+
+#[cfg(feature = "keystore")]
+impl io::Read for Interruptible<'_> {
+    fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
+        let mut event = libc::pollfd {
+            fd: self.0.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        // SAFETY: one valid descriptor and one writable record, for the call.
+        if unsafe { libc::poll(&mut event, 1, -1) } < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let mut stream = self.0;
+        stream.read(bytes)
+    }
+}
+
 /// Single reader on a blocking stream, before transferring it to the provider.
 #[cfg(feature = "keystore")]
 pub(crate) fn first_byte(stream: &UnixStream) -> io::Result<Option<u8>> {

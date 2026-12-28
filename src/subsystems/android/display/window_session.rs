@@ -35,7 +35,7 @@ mod dialog;
 
 use super::{
     DisplayConfiguration,
-    fullscreen::{Fullscreen, task_configuration},
+    fullscreen::{Fullscreen, process_configuration, task_configuration},
     input_dispatcher::Connection,
     scene,
     window_authority::{AppWindow, WindowAuthority},
@@ -92,9 +92,6 @@ const EX_BAD_PARCELABLE: i32 = -2;
 const EX_ILLEGAL_ARGUMENT: i32 = -3;
 const EX_ILLEGAL_STATE: i32 = -5;
 const EX_UNSUPPORTED_OPERATION: i32 = -7;
-
-/// `WindowConfiguration`: a task that takes only a part of its display.
-const WINDOWING_MODE_FREEFORM: i32 = 5;
 
 /// A process the composition started, with what its windows need: the
 /// activity token as seen by this endpoint, the compat factor of
@@ -1945,16 +1942,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
         // apps calling Resources.updateConfiguration(appConfig) do not
         // resize BLASTBufferQueue to the desktop coordinate reservation
         // during relayoutAsync (ViewRootImpl.relayoutWindow).
-        let mut window_global = layout.activity.clone();
-        window_global.seq = layout.global.seq;
-        window_global.window.activity_type = layout.global.window.activity_type;
-        // r1 relayoutWindow also stops asking when these bounds are the ones
-        // that the Activity has, and then clamps the frame to them. The size
-        // comes from the window, before the configuration: it could never grow.
-        // The Activity itself keeps the mode of its override configuration.
-        if layout.activity.window.bounds != layout.global.window.bounds {
-            window_global.window.windowing_mode = WINDOWING_MODE_FREEFORM;
-        }
+        let window_global = process_configuration(&layout.global, &layout.activity);
         let (bytes, offsets) = Relayout {
             result,
             frames: ClientWindowFrames {

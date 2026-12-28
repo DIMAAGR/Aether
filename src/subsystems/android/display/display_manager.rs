@@ -7,8 +7,8 @@
 //!   runtime's SurfaceFlinger: one mode, no cutout, HDR or rounded corners,
 //!   always on.
 //! - `registerCallbackWithEventMask` keeps one callback per process, as r1
-//!   does, until the process dies. The display never changes during a
-//!   session, so no event is sent.
+//!   does, until the process dies. Only the size of the window changes
+//!   the display during a session.
 //! - The preferred wide gamut color space is sRGB, and the overlay support
 //!   is SurfaceFlinger's: no combination and no mixed color spaces.
 //!
@@ -57,6 +57,11 @@ const SRGB: i32 = 0;
 /// `DisplayManager.EVENT_FLAG_DISPLAY_CONNECTION_CHANGED` needs
 /// `MANAGE_DISPLAYS`; the events below it do not.
 const UNPRIVILEGED_EVENTS: i64 = (1 << 5) - 1;
+const EVENT_FLAG_DISPLAY_CHANGED: i64 = 1 << 2;
+/// `DisplayManagerGlobal.EVENT_DISPLAY_CHANGED`.
+const EVENT_DISPLAY_CHANGED: i32 = 2;
+const CALLBACK_DESCRIPTOR: &str = "android.hardware.display.IDisplayManagerCallback";
+const ON_DISPLAY_EVENT: u32 = 1;
 /// Processes with a callback at once.
 const MAX_CALLBACKS: usize = 32;
 
@@ -69,7 +74,10 @@ const EX_ILLEGAL_ARGUMENT: i32 = -3;
 const EX_UNSUPPORTED_OPERATION: i32 = -7;
 
 /// r1 `DisplayInfo.writeToParcel` for the built-in display.
-fn write_display_info(writer: &mut Writer, config: DisplayConfiguration) {
+/// `appWidth` and `appHeight` are the part of the display that apps have: here
+/// the window. What asks for no Activity, like the resources of the application
+/// after a WebView joined them, measures the screen by them.
+fn write_display_info(writer: &mut Writer, config: DisplayConfiguration, app: [i32; 2]) {
     let (width, height) = (config.width as i32, config.height as i32);
     let dpi = config.density_dpi;
     let hz = config.refresh.hz();
@@ -85,8 +93,8 @@ fn write_display_info(writer: &mut Writer, config: DisplayConfiguration) {
         .string8(Some(NAME));
     // App size, smallest and largest nominal app sizes, logical size.
     writer
-        .i32(width)
-        .i32(height)
+        .i32(app[0])
+        .i32(app[1])
         .i32(width.min(height))
         .i32(width.min(height))
         .i32(width.max(height))
@@ -167,8 +175,9 @@ struct Callback {
 pub(crate) struct DisplayManager<'a, A: App> {
     app: &'a A,
     config: DisplayConfiguration,
-    // This logical display is fixed for the session. A host window resize
-    // only changes presentation. Retire this reply if the config changes.
+    /// The size of the window, the part of the display that apps have.
+    app_size: [i32; 2],
+    // Retired when the window changes its size.
     info: Option<Box<[u8]>>,
     callbacks: Vec<Callback>,
 }
@@ -198,6 +207,7 @@ impl<'a, A: App> DisplayManager<'a, A> {
         Self {
             app,
             config,
+            app_size: (config.initial_task).unwrap_or([config.width as i32, config.height as i32]),
             info: None,
             callbacks: Vec::new(),
         }
@@ -210,6 +220,28 @@ impl<'a, A: App> DisplayManager<'a, A> {
             result = result.and(self.app.forget(callback.handle, false));
         }
         result
+    }
+
+    /// The window has another size: r1 tells who listens to the display.
+    pub(crate) fn resize(&mut self, size: [i32; 2]) {
+        if self.app_size == size {
+            return;
+        }
+        self.app_size = size;
+        self.info = None;
+        for callback in &self.callbacks {
+            if callback.events & EVENT_FLAG_DISPLAY_CHANGED == 0 {
+                continue;
+            }
+            let mut event = Writer::default();
+            (event.interface(CALLBACK_DESCRIPTOR))
+                .i32(DEFAULT_DISPLAY)
+                .i32(EVENT_DISPLAY_CHANGED);
+            let parcel = Parcel::new(event.bytes, Vec::new());
+            if let Err(error) = self.app.send(callback.handle, ON_DISPLAY_EVENT, parcel) {
+                eprintln!("display-manager: display event not sent: {error}");
+            }
+        }
     }
 
     fn register(&mut self, call: &Call<'_>, request: &mut Reader<'_>) -> Result<(), Refusal> {
@@ -262,7 +294,7 @@ impl<'a, A: App> DisplayManager<'a, A> {
             let bytes = self.info.get_or_insert_with(|| {
                 let mut reply = Writer::default();
                 reply.i32(0).i32(1);
-                write_display_info(&mut reply, self.config);
+                write_display_info(&mut reply, self.config, self.app_size);
                 reply.bytes.into_boxed_slice()
             });
             // The transport owns each reply. No references or handles are shared.

@@ -4,10 +4,13 @@
 
 use super::DisplayConfiguration;
 use crate::android::activity::{
-    configuration::{Configuration, Rect, WindowConfiguration},
+    configuration::{Configuration, LAYOUT_DIRECTION, Rect, WindowConfiguration},
     transaction::ActivityWindowInfo,
 };
 use std::io;
+
+/// `WindowConfiguration`: a task that takes only a part of its display.
+const WINDOWING_MODE_FREEFORM: i32 = 5;
 
 pub(crate) struct Fullscreen {
     pub(crate) global: Configuration,
@@ -55,7 +58,7 @@ fn screen_layout(current: i32, short: i32, long: i32) -> i32 {
 
 /// The configuration of an Activity whose window takes only `size` of the
 /// display, as `TaskFragment.computeConfigResourceOverrides` derives it for a
-/// floating task. The process keeps the one of the display.
+/// floating task.
 pub(crate) fn activity_within(
     global: &Configuration,
     size: [i32; 2],
@@ -87,6 +90,33 @@ pub(crate) fn task_configuration(
         own & LONG
     };
     Ok(activity)
+}
+
+/// What the process has while this Activity is its last one, as
+/// `WindowProcessController` follows it: the resources of the application then
+/// measure the window, and not the display around it.
+pub(crate) fn process_configuration(global: &Configuration, activity: &Configuration) -> Configuration {
+    let mut config = global.clone();
+    if activity.window.bounds == global.window.bounds {
+        return config;
+    }
+    config.screen_width_dp = activity.screen_width_dp;
+    config.screen_height_dp = activity.screen_height_dp;
+    config.smallest_screen_width_dp = activity.smallest_screen_width_dp;
+    config.density_dpi = activity.density_dpi;
+    config.compat_screen_width_dp = activity.compat_screen_width_dp;
+    config.compat_screen_height_dp = activity.compat_screen_height_dp;
+    config.compat_smallest_screen_width_dp = activity.compat_smallest_screen_width_dp;
+    config.orientation = activity.orientation;
+    config.screen_layout =
+        (activity.screen_layout & !LAYOUT_DIRECTION) | (global.screen_layout & LAYOUT_DIRECTION);
+    config.window = activity.window.clone();
+    config.window.activity_type = global.window.activity_type;
+    // r1 relayoutWindow stops asking when these bounds are the ones that the
+    // Activity has, and then clamps the frame to them. The size comes from the
+    // window here, before the configuration: it could never grow.
+    config.window.windowing_mode = WINDOWING_MODE_FREEFORM;
+    config
 }
 
 impl DisplayConfiguration {

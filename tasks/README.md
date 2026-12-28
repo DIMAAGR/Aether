@@ -459,6 +459,7 @@ Direção aprovada no [ADR 017](../docs/decisions/decisoes.md#adr-017--cinco-pil
 | AET-237 | [Tempos por etapa em todo o runtime](237-tempos-por-etapa.md) | Planejada | AET-206, AET-234 |
 | AET-238 | [Papel de loja](238-papel-de-loja.md) | Em andamento · M07.5 | AET-205, AET-234 |
 | AET-239 | [Trabalhos agendados](239-trabalhos-agendados.md) | Em andamento · M07.5 | AET-238 |
+| AET-240 | [Leitor que não acorda com `shutdown`](240-leitor-que-nao-acorda.md) | Em andamento · M07.5, zygote corrigido, outros canais por revisar | AET-206 |
 
 ## Como fechar uma tarefa
 

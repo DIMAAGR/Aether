@@ -27,11 +27,12 @@ pub(crate) const RECEIVE: u32 = 1;
 /// Said by the session before anything of the app: what the app may do.
 const HELLO: u32 = 0;
 /// What an app says: OPEN, CLOSE, PLACE, LOAD, COMMAND, EVALUATE, SETTING,
-/// OBJECTS, MOVE, GET_COOKIE, SET_COOKIE, CLEAR_COOKIES and ANSWER.
-const FROM_APP: std::ops::RangeInclusive<u32> = 1..=13;
+/// OBJECTS, MOVE, GET_COOKIE, SET_COOKIE, CLEAR_COOKIES, ANSWER, POINTER and
+/// SCROLL.
+const FROM_APP: std::ops::RangeInclusive<u32> = 1..=16;
 /// What a page says: STARTED, COMMITTED, FINISHED, STATE, FAILED, REPLY,
-/// CALL, NAVIGATE, DIALOG, HTTP_ERROR and DOWNLOAD.
-const FROM_PAGE: std::ops::RangeInclusive<u32> = 64..=74;
+/// CALL, NAVIGATE, DIALOG, HTTP_ERROR, DOWNLOAD and, after GONE, SCROLLED.
+const FROM_PAGE: std::ops::RangeInclusive<u32> = 64..=76;
 /// Said by the session when no page is left to answer.
 pub(crate) const GONE: u32 = 75;
 
@@ -75,7 +76,7 @@ impl Piece {
         let word =
             |at: usize| u32::from_le_bytes([head[at], head[at + 1], head[at + 2], head[at + 3]]);
         let (kind, more, size) = (word(0), word(12), word(16) as usize);
-        if !FROM_PAGE.contains(&kind) || more > 1 || size > PIECE {
+        if !FROM_PAGE.contains(&kind) || kind == GONE || more > 1 || size > PIECE {
             return Err(io::ErrorKind::InvalidData.into());
         }
         let Some(text) = bytes.get(HEAD..HEAD + size) else {
@@ -257,7 +258,7 @@ mod tests {
         let (own, mut window) = UnixStream::pair().unwrap();
         let mut pages = Pages::new(own);
         pages.attach(9, true).unwrap();
-        for kind in [HELLO, 14, 64, GONE] {
+        for kind in [HELLO, 17, 64, GONE] {
             assert!(pages.send(&piece(kind, false, "{}")).is_err());
         }
         assert!(
@@ -272,6 +273,8 @@ mod tests {
             bytes[HEAD..HEAD + broken.len()].copy_from_slice(broken);
             assert_eq!(Piece::decode(&bytes).is_ok(), broken[0] == b'a');
         }
+        assert!(Piece::decode(&piece(76, false, "{}").encode()).is_ok());
+        assert!(Piece::decode(&piece(GONE, false, "{}").encode()).is_err());
         let mut long = piece(66, false, "").encode();
         long[16..20].copy_from_slice(&(PIECE as u32 + 1).to_le_bytes());
         assert!(Piece::decode(&long).is_err());

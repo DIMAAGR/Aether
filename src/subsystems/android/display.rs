@@ -3,7 +3,7 @@
 mod compatibility;
 pub(crate) mod display_manager;
 mod fullscreen;
-pub(crate) use fullscreen::task_configuration;
+pub(crate) use fullscreen::{process_configuration, task_configuration};
 mod input_dispatcher;
 mod input_message;
 

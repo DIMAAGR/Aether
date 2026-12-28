@@ -1012,15 +1012,10 @@ impl<A: App> ActivityAuthority<'_, A> {
             && who
                 .as_ref()
                 .is_some_and(|who| who.starts_with(PERMISSIONS_WHO));
-        let last = named.map(|_| result_to);
-        let expected = match outside[..] {
-            [first, ref rest @ ..] => first == caller && rest.iter().copied().eq(last),
-            [] => false,
-        };
         let chooses =
             matches!(inside[..], [sender] if self.chooser_sender(call, &intent, sender));
         *only_here = carried && !chooses;
-        if !expected || (who.is_some() && !asks) {
+        if who.is_some() && !asks {
             return Err(denied());
         }
         let wanted = request.i32().map_err(malformed)?;
@@ -1032,12 +1027,20 @@ impl<A: App> ActivityAuthority<'_, A> {
         }
         // ActivityOptions say how to show the start and where. The only place
         // is the display of the session, and the change is at once.
+        let options = request.position();
         match request.i32().map_err(malformed)? {
             0 => {}
             1 => elsewhere(request)?,
             _ => return Err(denied()),
         }
+        // A transition between the two screens brings who hears about it. The
+        // change here is at once, so r1's own time limit ends what waits.
+        let options = options..request.position();
         finish(request)?;
+        let around = outside.into_iter().filter(|at| !options.contains(at));
+        if !around.eq([caller].into_iter().chain(named.map(|_| result_to))) {
+            return Err(denied());
+        }
         let wanted = (wanted >= 0 && source.is_some()).then_some(wanted);
         if let (true, Some(who)) = (asks, who) {
             // PackageManager.buildRequestPermissionsIntent. The package is null

@@ -8,6 +8,10 @@ liblog.so
 libz.so
 libandroid.so nopreload
 libEGL.so nopreload
+libGLESv1_CM.so nopreload
 libGLESv2.so nopreload
+libGLESv3.so nopreload
 libjnigraphics.so nopreload
 libmediandk.so nopreload
+libnativewindow.so nopreload
+libsync.so nopreload

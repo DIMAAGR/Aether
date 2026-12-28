@@ -466,11 +466,18 @@ final class AppScript {
                 }
             case .snapshot(let name, let panel):
                 guard !panel || (unread && presentedPanel) else { return }
-                guard let hash = save(image, "\(step)-\(name)") else { fail(window, "snapshot step=\(step)"); return }
-                if panel { print("script panel frame=\(frame)") }
-                print("script step=\(step) snapshot=\(name) frame=\(frame) sha256=\(hash) at_ms=\(ms())")
-                if panel { unread = false; beforePanel = nil }
-                advance(window)
+                reading = true
+                withPages(image) { [weak self, weak window] image in
+                    guard let self, let window, !self.finished else { return }
+                    self.reading = false
+                    guard let hash = self.save(image, "\(step)-\(name)") else { self.fail(window, "snapshot step=\(step)"); return }
+                    if panel { print("script panel frame=\(frame)") }
+                    print("script step=\(step) snapshot=\(name) frame=\(frame) sha256=\(hash) at_ms=\(self.ms())")
+                    if panel { self.unread = false; self.beforePanel = nil }
+                    self.advance(window)
+                    self.run(window)
+                }
+                return
             case .match(let region, let reference):
                 guard unread else { return }
                 unread = false
@@ -487,11 +494,13 @@ final class AppScript {
             case .expect(let region, let text):
                 guard unread else { return }
                 unread = false
-                guard let crop = image.cropping(to: region) else { fail(window, "region step=\(step)"); return }
+                guard image.cropping(to: region) != nil else { fail(window, "region step=\(step)"); return }
                 // Vision runs off the main thread, so presentation and the
                 // hold deadline keep running while it reads.
                 reading = true
-                ocr.async { [weak self, weak window] in
+                withPages(image) { [weak self, weak window] image in
+                guard let self, let crop = image.cropping(to: region) else { return }
+                self.ocr.async { [weak self, weak window] in
                     let seen: String
                     do { seen = try read(crop) } catch { seen = "error:\(error)" }
                     DispatchQueue.main.async {
@@ -501,6 +510,7 @@ final class AppScript {
                             self.checked(window, crop, seen, step: step, text: text, frame: frame)
                         }
                     }
+                }
                 }
                 return
             case .wait(let ms):
@@ -705,6 +715,17 @@ final class AppScript {
     private func tap(_ window: NSWindow, _ x: Int, _ y: Int, id: Int) -> Bool {
         guard let at = point(window, CGPoint(x: x, y: y)) else { return false }
         return mouse(window, .leftMouseDown, at, id: id) && mouse(window, .leftMouseUp, at, id: id)
+    }
+
+    /// The picture of the app is clear where a page of WebKit is behind it.
+    private func withPages(_ image: CGImage, _ done: @escaping (CGImage) -> Void) {
+        guard let path = ProcessInfo.processInfo.environment["AETHER_WINDOW_PAGES_LIBRARY"],
+              let library = dlopen(path, RTLD_NOW | RTLD_NOLOAD), let made = dlsym(library, "aether_web_picture")
+        else { return done(image) }
+        typealias Picture = @convention(c) (UnsafeRawPointer, @escaping @convention(block) (UnsafeRawPointer?) -> Void) -> Void
+        unsafeBitCast(made, to: Picture.self)(Unmanaged.passUnretained(image).toOpaque()) { all in
+            done(all.map { Unmanaged<CGImage>.fromOpaque($0).takeUnretainedValue() } ?? image)
+        }
     }
 
     private func save(_ image: CGImage, _ name: String) -> String? {

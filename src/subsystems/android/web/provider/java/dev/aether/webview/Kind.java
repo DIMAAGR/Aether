@@ -16,6 +16,9 @@ final class Kind {
     static final int SET_COOKIE = 11;
     static final int CLEAR_COOKIES = 12;
     static final int ANSWER = 13;
+    static final int POINTER = 14;
+    static final int SCROLL = 15;
+    static final int FIND = 16;
     // From the page.
     static final int STARTED = 64;
     static final int COMMITTED = 65;
@@ -29,6 +32,7 @@ final class Kind {
     static final int HTTP_ERROR = 73;
     static final int DOWNLOAD = 74;
     static final int GONE = 75;
+    static final int SCROLLED = 76;
 
     private Kind() {}
 }

@@ -236,7 +236,7 @@ fn exchange(control: &mut UnixStream, request: [u64; 4]) -> io::Result<i32> {
 }
 
 fn serve(mut socket: &UnixStream, mut control: UnixStream) -> io::Result<()> {
-    let mut input = BufReader::new(socket);
+    let mut input = BufReader::new(crate::platforms::unix_stream::Interruptible(socket));
     while let Some(args) = command(&mut input)? {
         match args.as_slice() {
             [arg] if arg == "--boot-completed" => {

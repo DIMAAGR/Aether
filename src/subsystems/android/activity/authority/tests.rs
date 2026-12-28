@@ -2178,6 +2178,63 @@ fn private_extras_visit_only_the_same_app_after_draw() {
     }
 }
 
+/// `ActivityOptions.makeSceneTransitionAnimation` brings who hears about the
+/// transition. An object anywhere else in the request is still refused.
+#[test]
+fn a_start_with_a_transition_opens_its_screen() {
+    const RECEIVER: u32 = 77;
+    let recorder = Recorder::default();
+    let mut owner = ActivityAuthority::new(&recorder, calculator_plan());
+    owner.state = State::Resumed;
+    owner.thread = Some(THREAD);
+    owner.window_drawn = true;
+    let package = owner.start.bind.package_name.clone();
+    let resolve = |in_options: bool, in_who: bool| {
+        let (mut w, mut objects) = (Writer::default(), Vec::new());
+        w.interface(ACTIVITY_TASK_MANAGER);
+        w.handle(&mut objects, THREAD);
+        w.string(&package).i32(-1).i32(1);
+        Intent {
+            component: Some((package.clone(), "org.fossify.math.activities.SettingsActivity".into())),
+            content_user_hint: -2,
+            ..Default::default()
+        }
+        .write(&mut w);
+        w.i32(-1);
+        push_binder(&mut w, &mut objects, ACTIVITY_TOKEN);
+        if in_who {
+            w.handle(&mut objects, RECEIVER);
+        }
+        w.i32(-1).i32(-1).i32(0).i32(0).i32(1);
+        let (mut value, mut inside) = (Writer::default(), Vec::new());
+        value.string("android.os.ResultReceiver");
+        if in_options {
+            value.handle(&mut inside, RECEIVER);
+        }
+        let length = value.bytes.len() as i32;
+        w.i32(length + 20).i32(0x4c44_4e42);
+        w.i32(1).string("a").i32(4).i32(length);
+        let start = w.bytes.len() as u64;
+        w.bytes.extend(value.bytes);
+        objects.extend(inside.iter().map(|at| start + at));
+        let call = Call {
+            node: ACTIVITY_TASK_MANAGER_NODE,
+            code: START_ACTIVITY,
+            uid: UID,
+            pid: PID,
+            security_context: b"",
+            parcel: &w.bytes,
+            objects: &objects,
+        };
+        let mut request = Reader::with_objects(&w.bytes, &objects);
+        request.interface(ACTIVITY_TASK_MANAGER).unwrap();
+        owner.private_launch(&call, &mut request).is_ok()
+    };
+    assert!(resolve(false, false));
+    assert!(resolve(true, false));
+    assert!(!resolve(false, true));
+}
+
 /// A `ResultReceiver`, a `Messenger` or a `PendingIntent` of the app in the
 /// extras reaches the Activity as it is, for as long as the Intent is here.
 #[test]
@@ -3349,7 +3406,7 @@ fn a_new_window_size_relaunches_only_past_a_size_the_resources_tell_apart() {
         assert!(recorder.sizes.borrow().is_empty());
         assert!(owner.change_size(size, false).is_ok());
         assert_eq!(recorder.sizes.borrow().as_slice(), &[(node, size, 8)]);
-        // The process keeps the display and the Activity has the window.
+        // The session keeps the display and the Activity has the window.
         assert_eq!(owner.start.bind.config, layout.global);
         let activity = owner.start.launch.override_config.clone();
         let bounds = activity.window.bounds;
@@ -3358,15 +3415,25 @@ fn a_new_window_size_relaunches_only_past_a_size_the_resources_tell_apart() {
         assert_eq!(owner.start.launch.window.task_bounds, bounds);
         let sent = recorder.sent.borrow();
         let items = transaction::read_schedule(&sent[0].2.bytes).unwrap();
-        match (&items[0], relaunch) {
-            (
-                Item::Relaunch {
-                    changes, config, ..
-                },
-                Some(expected),
-            ) => {
-                assert_eq!((*changes, &**config), (expected, &activity));
-            }
+        // r1 `WindowProcessController`: the process follows its Activity, with
+        // a sequence of its own, and hears of it first.
+        let process = match &items[0] {
+            Item::Configuration { config, .. } => config,
+            Item::Relaunch { global, .. } => global,
+            other => panic!("{size:?}: {other:?}"),
+        };
+        assert_eq!(process.window.bounds, bounds);
+        assert_eq!(process.window.max_bounds, layout.global.window.bounds);
+        assert_eq!(process.screen_width_dp, activity.screen_width_dp);
+        assert_eq!(process.window.activity_type, layout.global.window.activity_type);
+        assert_eq!(process.seq, layout.global.seq + 1);
+        match (items.last().unwrap(), relaunch) {
+            (Item::Resume { .. }, Some(expected)) => match &items[0] {
+                Item::Relaunch { changes, config, .. } => {
+                    assert_eq!((*changes, &**config), (expected, &activity));
+                }
+                other => panic!("{size:?}: {other:?}"),
+            },
             (Item::ActivityConfiguration { config, .. }, None) => assert_eq!(**config, activity),
             (other, _) => panic!("{size:?} {handled:#x}: {other:?}"),
         }

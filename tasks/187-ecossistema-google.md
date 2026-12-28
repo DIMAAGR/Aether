@@ -386,7 +386,7 @@ Outro app só entra nesta tabela com o motivo escrito e a concordância do mante
 | AnkiDroid | com.ichi2.anki | F-Droid 2.25.3 | Provedor de dados usado por outros apps |
 | Thunderbird | net.thunderbird.android | F-Droid 26.1 | Contas, sincronização e trabalho em segundo plano |
 | Saber | com.adilhanney.saber | F-Droid 1.37.1 | Flutter |
-| Wikipedia | org.wikipedia | F-Droid r/50625 | WebView e links |
+| Wikipedia | org.wikipedia | Play Store, laboratório | WebView e links. Em 28/12, tudo o que foi testado funcionou com rede. Falta ler artigo salvo sem rede |
 | F-Droid | org.fdroid.fdroid | F-Droid, código 2000053 | Instala e consulta outros apps |
 | Signal | org.thoughtcrime.securesms | site oficial 8.39.5 | Funciona com e sem o Play Services |
 

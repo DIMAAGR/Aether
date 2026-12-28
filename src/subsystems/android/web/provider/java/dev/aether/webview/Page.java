@@ -45,12 +45,12 @@ public final class Page {
             "getHttpAuthUsernamePassword", "setNetworkAvailable", "saveState", "savePicture",
             "restorePicture", "restoreState", "isPrivateBrowsingEnabled", "setInitialScale",
             "invokeZoomPicker", "getFavicon", "getTouchIconUrl", "pauseTimers", "resumeTimers",
-            "freeMemory", "clearFormData", "clearSslPreferences", "clearMatches",
+            "freeMemory", "clearFormData", "clearSslPreferences",
             "getWebViewRenderProcess", "setPictureListener", "setMapTrackballToArrowKeys",
             "getZoomControls", "canZoomIn", "canZoomOut", "zoomBy", "zoomIn", "zoomOut",
             "dumpViewHierarchyWithProperties", "findHierarchyView", "setRendererPriorityPolicy",
             "getRendererPriorityWaivedWhenNotVisible", "setTextClassifier",
-            "notifyFindDialogDismissed", "setFindListener", "getCertificate");
+            "getCertificate");
 
     private static Handler javaBridge;
 
@@ -67,6 +67,9 @@ public final class Page {
     private WebViewClient client;
     private WebChromeClient chrome;
     private DownloadListener downloads;
+    private WebView.FindListener finds;
+    /** The last search. What an older one answers is late. */
+    private int search;
     private android.webkit.WebViewRenderProcessClient processClient;
     private History history = new History(new ArrayList<>(), -1);
     private String url;
@@ -105,6 +108,9 @@ public final class Page {
     }
 
     public void init(Map<String, Object> objects, boolean privateBrowsing) {
+        view.setWillNotDraw(false);
+        // Android would darken the whole page when a key gives it the focus.
+        view.setDefaultFocusHighlightEnabled(false);
         send(Kind.OPEN, Link.body("density", view.getResources().getDisplayMetrics().density,
                 "agent", settings.getUserAgentString()));
         if (objects != null) {
@@ -303,6 +309,47 @@ public final class Page {
 
     public void flingScroll(int x, int y) {}
 
+    // Search in the page.
+
+    public void setFindListener(WebView.FindListener value) {
+        finds = value;
+    }
+
+    public void findAllAsync(String text) {
+        find(Link.body("text", text == null ? "" : text));
+    }
+
+    /** Chromium answers this one, long deprecated, in the listener too. */
+    public int findAll(String text) {
+        findAllAsync(text);
+        return 0;
+    }
+
+    public void findNext(boolean forward) {
+        find(Link.body("forward", forward));
+    }
+
+    public void clearMatches() {
+        search++;
+        send(Kind.FIND, Link.body("clear", true));
+    }
+
+    public void notifyFindDialogDismissed() {
+        clearMatches();
+    }
+
+    private void find(JSONObject body) {
+        if (destroyed) return;
+        int mine = ++search;
+        link.ask(Kind.FIND, number, body, answer -> {
+            if (answer == null) return;
+            main.post(() -> {
+                if (destroyed || mine != search || finds == null) return;
+                finds.onFindResultReceived(answer.optInt("active"), answer.optInt("total"), true);
+            });
+        });
+    }
+
     public void insertVisualStateCallback(long id, WebView.VisualStateCallback callback) {
         evaluateJavaScript("0", ignored -> callback.onComplete(id));
     }
@@ -408,6 +455,11 @@ public final class Page {
             case Kind.STATE:
                 state(body);
                 break;
+            case Kind.SCROLLED:
+                height = body.optInt("height", height);
+                surface.content(pixels(body, "width"), pixels(body, "height"));
+                surface.scrolled(pixels(body, "x"), pixels(body, "y"));
+                break;
             case Kind.FAILED:
                 failed(body);
                 break;
@@ -440,6 +492,10 @@ public final class Page {
         }
     }
 
+    private int pixels(JSONObject body, String name) {
+        return (int) Math.round(body.optDouble(name, 0) * getScale());
+    }
+
     private void state(JSONObject body) {
         JSONArray list = body.optJSONArray("history");
         List<Item> items = new ArrayList<>();
@@ -454,7 +510,6 @@ public final class Page {
         String name = body.optString("title", "");
         int done = body.optInt("progress", progress);
         height = body.optInt("height", height);
-        surface.height(Math.round(height * getScale()));
         if (done != progress) {
             progress = done;
             if (chrome != null) chrome.onProgressChanged(view, done);

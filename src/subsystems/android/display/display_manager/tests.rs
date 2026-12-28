@@ -275,3 +275,43 @@ fn what_the_display_manager_cannot_answer_is_refused() {
     assert_eq!(exception(&reply), EX_BAD_PARCELABLE);
     assert_eq!(display.reply_flags(2, GET_DISPLAY_INFO), STATUS_CODE);
 }
+
+#[test]
+fn apps_have_the_window_and_hear_when_its_size_changes() {
+    let conversation = conversation();
+    let register = (conversation.iter())
+        .find(|c| c.code == REGISTER_CALLBACK_WITH_EVENT_MASK)
+        .unwrap();
+    let app = Recorder::default();
+    let config = DisplayConfiguration::desktop(Some([1920, 1080]), 100, [300, 667]).unwrap();
+    let mut display = DisplayManager::new(&app, config);
+    let mut request = Writer::default();
+    request.interface(DESCRIPTOR).i32(DEFAULT_DISPLAY);
+    let sizes = |display: &mut DisplayManager<'_, Recorder>| {
+        let reply = display.answer(&call(GET_DISPLAY_INFO, PID, &request.bytes, &[]));
+        let mut reader = Reader::new(&reply.bytes);
+        let words: Vec<i32> = std::iter::from_fn(|| reader.i32().ok()).collect();
+        // App and logical size.
+        (words[35..37].to_vec(), words[41..43].to_vec())
+    };
+    assert_eq!(sizes(&mut display), (vec![600, 1334], vec![4096, 4096]));
+    // One listener wants no changes, the other does.
+    for (pid, mask) in [(PID, 0i64), (PID + 1, EVENT_FLAG_DISPLAY_CHANGED)] {
+        let mut parcel = received(&register.bytes, &register.objects);
+        let len = parcel.len();
+        parcel[len - 8..].copy_from_slice(&mask.to_le_bytes());
+        let code = REGISTER_CALLBACK_WITH_EVENT_MASK;
+        let reply = display.answer(&call(code, pid, &parcel, &register.objects));
+        assert_eq!(exception(&reply), 0);
+    }
+    display.resize([600, 1334]);
+    assert!(app.sent.borrow().is_empty());
+    display.resize([1200, 800]);
+    assert_eq!(sizes(&mut display), (vec![1200, 800], vec![4096, 4096]));
+    let sent = app.sent.borrow();
+    assert_eq!(sent.len(), 1);
+    let mut event = Reader::new(&sent[0].2.bytes);
+    event.interface(CALLBACK_DESCRIPTOR).unwrap();
+    assert_eq!([event.i32().unwrap(), event.i32().unwrap()], [0, EVENT_DISPLAY_CHANGED]);
+    assert_eq!(sent[0].1, ON_DISPLAY_EVENT);
+}

@@ -8,8 +8,9 @@ import WebKit
 private enum Kind {
     static let hello = 0, open = 1, close = 2, place = 3, load = 4, command = 5, evaluate = 6
     static let setting = 7, objects = 8, move = 9, getCookie = 10, setCookie = 11, clearCookies = 12, answer = 13
+    static let pointer = 14, scroll = 15, find = 16
     static let started = 64, committed = 65, finished = 66, state = 67, failed = 68, reply = 69
-    static let call = 70, navigate = 71, dialog = 72, httpError = 73, download = 74
+    static let call = 70, navigate = 71, dialog = 72, httpError = 73, download = 74, scrolled = 76
 }
 
 private typealias Body = [String: Any]
@@ -17,24 +18,30 @@ private typealias Body = [String: Any]
 /// Bytes of text in a piece, and in a whole message.
 private let pieceLimit = 60_000, messageLimit = 64 << 20
 
-/// Only its pages take the mouse. The rest of the window is the app's.
+/// Where the pages are, behind the picture of the app. The mouse there goes on
+/// to the view of the app, and a click does not take the keyboard from a page.
 private final class Frame: NSView {
     override var isFlipped: Bool { true }
-    /// Windows of the app in front of the page, and whether they take it all.
-    var over: [CGRect] = [], modal = false
     override func hitTest(_ point: NSPoint) -> NSView? {
         let here = convert(point, from: superview)
-        if modal || over.contains(where: { $0.contains(here) }) { return nil }
-        let found = super.hitTest(point)
-        return found === self ? nil : found
+        return subviews.contains { !$0.isHidden && $0.frame.contains(here) } ? self : nil
     }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { superview?.acceptsFirstMouse(for: event) ?? false }
+}
+
+/// The part of a page that the app shows.
+private final class Clip: NSView {
+    override var isFlipped: Bool { true }
     // What a page leaves unused does not become typing or clicks of the app.
     // Escape does: it is the back key.
     override func keyDown(with event: NSEvent) { if event.keyCode == 53 { super.keyDown(with: event) } }
     override func keyUp(with event: NSEvent) { if event.keyCode == 53 { super.keyUp(with: event) } }
+    // Nor does what comes back from it go around again.
     override func mouseDown(with event: NSEvent) {}
     override func mouseDragged(with event: NSEvent) {}
     override func mouseUp(with event: NSEvent) {}
+    override func rightMouseDown(with event: NSEvent) {}
+    override func rightMouseUp(with event: NSEvent) {}
     override func scrollWheel(with event: NSEvent) {}
 
     // There is no menu bar item to carry these.
@@ -50,26 +57,118 @@ private final class Frame: NSView {
     }
 }
 
-/// How dark a dialog of the app makes the page. It takes no click.
-private final class Shade: NSView {
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
-}
-
-/// A click in a window without the focus counts here as it does in the app.
-private final class View: WKWebView {
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
-        window?.contentView?.acceptsFirstMouse(for: event) ?? false
+/// A content controller keeps its handler, which would keep the page.
+private final class Ear: NSObject, WKScriptMessageHandler {
+    weak var page: Page?
+    init(_ page: Page) { self.page = page }
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        page?.userContentController(controller, didReceive: message)
     }
 }
 
+
 private final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
+    /// Scripts of Aether, out of sight of those of the page.
+    private static let world = WKContentWorld.world(name: "aether")
+    private static let watch = """
+        (() => {
+          let last = "";
+          const say = () => {
+            const root = document.scrollingElement || document.documentElement;
+            if (!root) return;
+            const now = [scrollX, scrollY, root.scrollWidth, root.scrollHeight];
+            if (String(now) === last) return;
+            last = String(now);
+            webkit.messageHandlers.aether.postMessage(now);
+          };
+          document.addEventListener("scroll", say, { passive: true });
+          addEventListener("load", say);
+          document.addEventListener("DOMContentLoaded", () => {
+            const sizes = new ResizeObserver(say);
+            sizes.observe(document.documentElement);
+            if (document.body) sizes.observe(document.body);
+            say();
+          });
+        })();
+        """
+    /// Marks what the app searches without a change to the document, and
+    /// answers which mark is the current one and how many there are.
+    private static let search = #"""
+        ask => {
+          const state = globalThis.aetherFound ??= { ranges: [], at: 0 };
+          const names = ["aether-found", "aether-current"];
+          if (ask.clear || ask.text !== undefined) {
+            state.ranges = [];
+            state.at = 0;
+            names.forEach(name => CSS.highlights.delete(name));
+          }
+          if (ask.text) {
+            if (!state.styled) {
+              const sheet = new CSSStyleSheet();
+              sheet.replaceSync("::highlight(aether-found) { background-color: #ffff00; color: #000 }" +
+                "::highlight(aether-current) { background-color: #ff9632; color: #000 }");
+              document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+              state.styled = true;
+            }
+            const blocks = new Map();
+            const block = at => {
+              if (!at.parentElement || !/^(inline$|contents$|ruby)/.test(getComputedStyle(at).display)) return at;
+              if (!blocks.has(at)) blocks.set(at, block(at.parentElement));
+              return blocks.get(at);
+            };
+            // Words may go from one element to the next, not from block to block.
+            const walk = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_TEXT);
+            const nodes = [], texts = [];
+            let length = 0, last = null;
+            while (walk.nextNode()) {
+              const node = walk.currentNode, parent = node.parentElement;
+              if (!parent || !node.length || !parent.checkVisibility({ visibilityProperty: true })) continue;
+              const now = block(parent);
+              if (last && now !== last) { texts.push("\uFFFF"); length += 1; }
+              last = now;
+              nodes.push([length, node]);
+              texts.push(node.data);
+              length += node.length;
+            }
+            const plain = ask.text.replace(/[.*+?^${}()|[\]\\\/]/g, "\\$&").replace(/\s+/g, "\\s+");
+            let at = 0;
+            const place = (offset, end) => {
+              while (at + 1 < nodes.length && nodes[at + 1][0] < offset + (end ? 0 : 1)) at += 1;
+              return [nodes[at][1], offset - nodes[at][0]];
+            };
+            for (const match of texts.join("").matchAll(new RegExp(plain, "giu"))) {
+              const range = document.createRange();
+              range.setStart(...place(match.index, false));
+              range.setEnd(...place(match.index + match[0].length, true));
+              state.ranges.push(range);
+            }
+            const all = new Highlight();
+            state.ranges.forEach(range => all.add(range));
+            CSS.highlights.set(names[0], all);
+            const seen = state.ranges.findIndex(range => range.getBoundingClientRect().bottom >= 0);
+            state.at = Math.max(seen, 0);
+          }
+          const total = state.ranges.length;
+          if (ask.forward !== undefined && total) state.at = (state.at + (ask.forward ? 1 : total - 1)) % total;
+          if (total) {
+            const range = state.ranges[state.at], box = range.getBoundingClientRect();
+            const current = new Highlight(range);
+            current.priority = 1;
+            CSS.highlights.set(names[1], current);
+            if (box.top < 0 || box.bottom > innerHeight || box.left < 0 || box.right > innerWidth) {
+              range.startContainer.parentElement.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
+            }
+          }
+          return [state.at, total];
+        }
+        """#
     private unowned let pages: Pages
     private let number: Int
     private let density: CGFloat
     private var agent: String
     private var web: WKWebView?
-    private let clip = Frame(), shade = Shade()
-    /// The keyboard was in the page when a dialog of the app opened.
+    private let clip = Clip()
+    /// The keyboard was in the page when the app took it.
     private var typing = false
     private var place: Body = ["shown": false]
     private var settings: Body = [:]
@@ -97,8 +196,7 @@ private final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
         clip.wantsLayer = true
         clip.layer?.masksToBounds = true
         clip.isHidden = true
-        shade.wantsLayer = true
-        clip.addSubview(shade)
+        clip.layer?.backgroundColor = .white
         pages.root.addSubview(clip)
     }
 
@@ -111,18 +209,23 @@ private final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
             settings["JavaScriptCanOpenWindowsAutomatically"] as? Bool ?? false
         setup.mediaTypesRequiringUserActionForPlayback =
             settings["MediaPlaybackRequiresUserGesture"] as? Bool ?? true ? .all : []
-        let made = View(frame: CGRect(x: 0, y: 0, width: 412, height: 800), configuration: setup)
+        let made = WKWebView(frame: CGRect(x: 0, y: 0, width: 412, height: 800), configuration: setup)
         made.navigationDelegate = self
         made.uiDelegate = self
         made.customUserAgent = agent
-        clip.addSubview(made, positioned: .below, relativeTo: shade)
+        // What it leaves clear shows the background that the app gave it.
+        made.setValue(false, forKey: "drawsBackground")
+        clip.addSubview(made)
         web = made
+        setup.userContentController.add(Ear(self), contentWorld: Page.world, name: "aether")
         for rules in pages.rules { setup.userContentController.add(rules) }
         block()
         scripts()
         observations = [
             made.observe(\.estimatedProgress) { [weak self] _, _ in self?.changed() },
             made.observe(\.title) { [weak self] _, _ in self?.changed() },
+            made.observe(\.canGoBack) { [weak self] _, _ in self?.changed() },
+            made.observe(\.canGoForward) { [weak self] _, _ in self?.changed() },
             made.observe(\.url) { [weak self] view, _ in self?.moved(view.url) },
         ]
         layout()
@@ -140,6 +243,8 @@ private final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
         func add(_ source: String) {
             content.addUserScript(WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: false))
         }
+        content.addUserScript(WKUserScript(source: Page.watch, injectionTime: .atDocumentStart, forMainFrameOnly: true,
+                                           in: Page.world))
         if !pages.internet {
             // Not a request, so the rules do not see it.
             add("for(const n of ['RTCPeerConnection','webkitRTCPeerConnection','WebTransport'])" +
@@ -182,44 +287,70 @@ private final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
         let left = number("left") * scale, top = number("top") * scale
         clip.frame = CGRect(x: number("x") * scale + left, y: number("y") * scale + top,
                             width: number("right") * scale - left, height: number("bottom") * scale - top)
-        leaveRoom(scale)
+        focus()
         guard let web else { return }
         web.frame = CGRect(x: -left, y: -top, width: number("width") * scale, height: number("height") * scale)
         let zoom = scale * density * CGFloat(settings["TextZoom"] as? Int ?? 100) / 100
         if abs(web.pageZoom - zoom) > 0.001 { web.pageZoom = zoom }
     }
 
-    /// The page is above the picture of the app, so it opens where the app
-    /// has a window in front, and is as dark there as the rest of the app.
-    private func leaveRoom(_ scale: CGFloat) {
-        let rects = place["over"] as? [[CGFloat]] ?? []
-        clip.over = rects.filter { $0.count == 4 }.map {
-            CGRect(x: $0[0] * scale - clip.frame.minX, y: $0[1] * scale - clip.frame.minY,
-                   width: ($0[2] - $0[0]) * scale, height: ($0[3] - $0[1]) * scale)
-        }
-        clip.modal = place["modal"] as? Bool ?? false
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        shade.frame = clip.bounds
-        shade.layer?.backgroundColor = CGColor(gray: 0, alpha: min(max(place["dim"] as? CGFloat ?? 0, 0), 1))
-        if clip.over.isEmpty {
-            clip.layer?.mask = nil
-        } else {
-            let mask = clip.layer?.mask as? CAShapeLayer ?? CAShapeLayer()
-            let left = clip.over.reduce(CGPath(rect: clip.bounds, transform: nil)) {
-                $0.subtracting(CGPath(rect: $1, transform: nil))
-            }
-            (mask.frame, mask.path) = (clip.bounds, left)
-            clip.layer?.mask = mask
-        }
-        CATransaction.commit()
+    /// A dialog of the app takes the keyboard from the page and gives it back.
+    private func focus() {
         guard let window = clip.window, let first = window.firstResponder as? NSView else { return }
-        if clip.modal, first.isDescendant(of: clip) {
+        if place["focused"] as? Bool ?? true {
+            if typing, first === pages.root.superview { window.makeFirstResponder(web) }
+            typing = false
+        } else if first.isDescendant(of: clip) {
             typing = true
             window.makeFirstResponder(pages.root.superview)
-        } else if !clip.modal, typing {
+        }
+    }
+
+    // The pointer. The app sees each event first, and says which are of the page.
+
+    func holds(_ point: CGPoint) -> Bool { !clip.isHidden && clip.frame.contains(point) }
+
+    func give(_ event: NSEvent) {
+        guard let web else { return }
+        switch event.type {
+        case .leftMouseDown:
             typing = false
-            if first === pages.root.superview { window.makeFirstResponder(web) }
+            if let first = web.window?.firstResponder as? NSView, !first.isDescendant(of: web) {
+                web.window?.makeFirstResponder(web)
+            }
+            web.mouseDown(with: event)
+        case .leftMouseDragged: web.mouseDragged(with: event)
+        case .leftMouseUp: web.mouseUp(with: event)
+        case .rightMouseDown: web.rightMouseDown(with: event)
+        case .rightMouseUp: web.rightMouseUp(with: event)
+        case .scrollWheel: web.scrollWheel(with: event)
+        default: break
+        }
+    }
+
+    /// The app took the gesture back: the button goes up outside of the page.
+    func drop(_ event: NSEvent) {
+        guard let web, let up = NSEvent.mouseEvent(
+            with: .leftMouseUp, location: NSPoint(x: -10000, y: -10000), modifierFlags: [], timestamp: event.timestamp,
+            windowNumber: event.windowNumber, context: nil, eventNumber: event.eventNumber, clickCount: 0,
+            pressure: 0) else { return }
+        web.mouseUp(with: up)
+    }
+
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.webView === web, let now = message.body as? [NSNumber], now.count == 4 else { return }
+        height = now[3].intValue
+        tell(Kind.scrolled, ["x": now[0], "y": now[1], "width": now[2], "height": now[3]])
+    }
+
+    /// The part of the page on the screen, for a picture of the window.
+    func picture(_ done: @escaping (CGImage?, CGRect) -> Void) {
+        guard let web, !clip.isHidden else { return done(nil, .zero) }
+        let part = WKSnapshotConfiguration()
+        part.rect = clip.bounds.offsetBy(dx: -web.frame.minX, dy: -web.frame.minY)
+        let place = clip.frame
+        web.takeSnapshot(with: part) { image, _ in
+            done(image?.cgImage(forProposedRect: nil, context: nil, hints: nil), place)
         }
     }
 
@@ -245,12 +376,30 @@ private final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
             }
             if name == "BlockNetworkLoads" { block() }
             if name == "TextZoom" { layout() }
+            if name == "Background", let rgb = body["value"] as? Int {
+                let part = { (shift: Int) in CGFloat((rgb >> shift) & 255) / 255 }
+                clip.layer?.backgroundColor = CGColor(srgbRed: part(16), green: part(8), blue: part(0), alpha: 1)
+            }
         case Kind.objects:
             objects = body as? [String: [String]] ?? [:]
             scripts()
         case Kind.move:
             guard let web, let item = web.backForwardList.item(at: body["steps"] as? Int ?? 0) else { return }
             web.go(to: item)
+        case Kind.scroll:
+            guard let x = body["x"] as? Double, let y = body["y"] as? Double, x.isFinite, y.isFinite else { return }
+            web?.evaluateJavaScript("scrollTo({left:\(x),top:\(y),behavior:'instant'})", in: nil, in: Page.world)
+        case Kind.find:
+            let answer = { [weak self] (found: [Int]) in
+                guard request != 0, let self else { return }
+                self.pages.send(Kind.reply, self.number, request, ["active": found[0], "total": found[1]])
+            }
+            guard let web, let ask = Pages.json(body) else { return answer([0, 0]) }
+            web.evaluateJavaScript("(\(Page.search))(\(ask))", in: nil, in: Page.world) { result in
+                let found = (try? result.get()) as? [NSNumber] ?? []
+                if found.count != 2 { print("web: search failed") }
+                answer(found.count == 2 ? found.map(\.intValue) : [0, 0])
+            }
         case Kind.answer: waiting.removeValue(forKey: request)?(body)
         default: print("web: message \(kind) ignored")
         }
@@ -327,6 +476,7 @@ private final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
         let left = waiting
         waiting = [:]
         for answer in left.values { answer(nil) }
+        web?.configuration.userContentController.removeAllScriptMessageHandlers()
         web?.stopLoading()
         web?.navigationDelegate = nil
         web?.uiDelegate = nil
@@ -350,12 +500,21 @@ private final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
         told = true
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
-            self.told = false
-            self.state()
+            guard let web = self.web, let now = web.backForwardList.currentItem, now.url != web.url, !self.provisional else {
+                self.told = false
+                return self.state()
+            }
+            // The address came before the history that goes with it. What the
+            // page answers now comes after both.
+            web.evaluateJavaScript("0") { [weak self] _, _ in
+                self?.told = false
+                self?.state()
+            }
         }
     }
 
-    private func state() {
+    /// WebKit may finish a page before its own properties have the title.
+    private func state(title: String? = nil) {
         guard let web else { return }
         let list = web.backForwardList
         var back = list.backList
@@ -366,7 +525,7 @@ private final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
         }
         let items = back + (list.currentItem.map { [$0] } ?? []) + list.forwardList
         tell(Kind.state, [
-            "url": web.url?.absoluteString ?? "about:blank", "title": web.title ?? "",
+            "url": web.url?.absoluteString ?? "about:blank", "title": title ?? web.title ?? "",
             "progress": Int(web.estimatedProgress * 100), "height": height,
             "index": list.currentItem == nil ? -1 : back.count,
             "history": items.map { ["url": $0.url.absoluteString, "title": $0.title ?? ""] },
@@ -452,11 +611,12 @@ private final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
 
     func webView(_ web: WKWebView, didFinish navigation: WKNavigation!) {
-        web.evaluateJavaScript("document.documentElement ? document.documentElement.scrollHeight : 0") {
+        web.evaluateJavaScript("[document.documentElement?.scrollHeight ?? 0, document.title ?? '']") {
             [weak self] value, _ in
             guard let self, self.web === web else { return }
-            self.height = value as? Int ?? 0
-            self.state()
+            let seen = value as? [Any] ?? []
+            self.height = seen.first as? Int ?? 0
+            self.state(title: seen.last as? String)
             self.tell(Kind.finished, ["url": web.url?.absoluteString ?? "about:blank"])
         }
     }
@@ -582,6 +742,12 @@ private final class Pages {
     private var bytes = Data()
     private var partial = Data()
     private var pages: [Int: Page] = [:]
+    /// Events that the app has seen and has not said whose they are.
+    private var gesture: [NSEvent] = [], wheels: [NSEvent] = []
+    private var latest: NSEvent?
+    /// The page that has the button down, or the scroll of the trackpad.
+    private weak var pressed: Page?
+    private weak var rolling: Page?
     /// What arrives before the rules are ready. No page loads without them.
     private var held: [(Int, Int, Int, Body)]? = []
 
@@ -631,6 +797,91 @@ private final class Pages {
         root.frame = area
         scale = pixels > 0 ? area.width / pixels : 0
         for page in pages.values { page.layout() }
+    }
+
+    private func whose(_ event: NSEvent) -> Page? {
+        let point = root.convert(event.locationInWindow, from: nil)
+        return pages.values.first { $0.holds(point) }
+    }
+
+    /// An event that the app has just received.
+    func pointer(_ event: NSEvent) {
+        latest = event
+        switch event.type {
+        case .leftMouseDown:
+            pressed = nil
+            gesture = whose(event) == nil ? [] : [event]
+        case .leftMouseDragged, .leftMouseUp:
+            if let pressed {
+                pressed.give(event)
+                if event.type == .leftMouseUp { self.pressed = nil }
+            } else if !gesture.isEmpty {
+                gesture.append(event)
+            }
+        case .rightMouseDown, .rightMouseUp: whose(event)?.give(event)
+        case .scrollWheel:
+            // A gesture of the trackpad stays where it began, momentum too.
+            if event.phase == .began || event.phase == .mayBegin || event.phase == [] && event.momentumPhase == [] {
+                rolling = nil
+            }
+            if let rolling { return rolling.give(event) }
+            guard whose(event) != nil else { return wheels = [] }
+            if let first = wheels.first, first.locationInWindow != event.locationInWindow { wheels = [] }
+            wheels.append(event)
+        default: break
+        }
+    }
+
+    /// The app says that what it got there is of the page.
+    private func take(_ page: Page, _ body: Body) {
+        guard let x = body["x"] as? Double, let y = body["y"] as? Double, x.isFinite, y.isFinite else { return }
+        let near = { [self] (event: NSEvent) -> Bool in
+            let point = root.convert(event.locationInWindow, from: nil)
+            return abs(point.x - x * scale) <= 2 && abs(point.y - y * scale) <= 2 && page.holds(point)
+        }
+        switch body["what"] as? String {
+        case "down":
+            guard let first = gesture.first, near(first) else { return }
+            let events = gesture
+            gesture = []
+            pressed = events.last?.type == .leftMouseUp ? nil : page
+            for event in events { page.give(event) }
+        case "cancel":
+            if let latest, pressed === page { page.drop(latest) }
+            (pressed, gesture) = (nil, [])
+        case "wheel":
+            guard let last = wheels.last, near(last) else { return }
+            let events = wheels
+            wheels = []
+            for event in events { page.give(event) }
+            if last.phase != [] || last.momentumPhase != [] { rolling = page }
+        default: break
+        }
+    }
+
+    /// The picture of the app, clear where its pages are, over them.
+    func picture(_ app: CGImage, _ done: @escaping (CGImage?) -> Void) {
+        let left = DispatchGroup()
+        var parts: [(CGImage, CGRect)] = []
+        for page in pages.values {
+            left.enter()
+            page.picture { image, place in
+                if let image { parts.append((image, place)) }
+                left.leave()
+            }
+        }
+        left.notify(queue: .main) { [scale] in
+            guard scale > 0, let space = CGColorSpace(name: CGColorSpace.sRGB),
+                  let all = CGContext(data: nil, width: app.width, height: app.height, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            else { return done(nil) }
+            for (image, place) in parts {
+                all.draw(image, in: CGRect(x: place.minX / scale, y: CGFloat(app.height) - place.maxY / scale,
+                                           width: place.width / scale, height: place.height / scale))
+            }
+            all.draw(app, in: CGRect(x: 0, y: 0, width: app.width, height: app.height))
+            done(all.makeImage())
+        }
     }
 
     private func read() {
@@ -700,6 +951,7 @@ private final class Pages {
             if pages[number] == nil { pages[number] = Page(self, number, body) }
         case Kind.close: pages.removeValue(forKey: number)?.end()
         case Kind.getCookie, Kind.setCookie, Kind.clearCookies: cookies(kind, request, body)
+        case Kind.pointer: if let page = pages[number] { take(page, body) }
         default: pages[number]?.receive(kind, request, body)
         }
     }
@@ -797,6 +1049,21 @@ public func start(_ fd: Int32, _ view: UnsafeMutableRawPointer) {
 @_cdecl("aether_web_layout")
 public func layout(_ x: Double, _ y: Double, _ width: Double, _ height: Double, _ pixels: Double) {
     Pages.shared?.layout(CGRect(x: x, y: y, width: width, height: height), pixels)
+}
+
+/// An event of the mouse that the view has sent to the app.
+@_cdecl("aether_web_pointer")
+public func pointer(_ event: UnsafeRawPointer) {
+    Pages.shared?.pointer(Unmanaged<NSEvent>.fromOpaque(event).takeUnretainedValue())
+}
+
+/// The picture of the app with the pages behind it, for a test.
+@_cdecl("aether_web_picture")
+public func picture(_ app: UnsafeRawPointer, _ done: @escaping @convention(block) (UnsafeRawPointer?) -> Void) {
+    guard let pages = Pages.shared else { return done(nil) }
+    pages.picture(Unmanaged<CGImage>.fromOpaque(app).takeUnretainedValue()) { image in
+        done(image.map { UnsafeRawPointer(Unmanaged.passUnretained($0).toOpaque()) })
+    }
 }
 
 @_cdecl("aether_web_stop")

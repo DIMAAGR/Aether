@@ -1848,7 +1848,7 @@ O ajuste por proporção ampliava o conteúdo e o teto fixo de 800 pontos deixav
 1. O provedor é um pacote instalado como os outros, conferido por SHA-256 fixado no código. Sem ele, a sessão não anuncia `android.software.webview` e nada muda.
 2. As classes do provedor não têm motor. Traduzem os contratos do Android 15 r1 em mensagens para a sessão, que confere tipo, tamanho e a permissão `INTERNET`.
 3. O `WKWebView` vive na janela do app. O WebKit fica numa biblioteca à parte, `aether-web.dylib`, que a janela só abre no primeiro uso. O conteúdo roda nos processos isolados do próprio WebKit. O app não recebe porta, descritor nem memória deles.
-4. Teclado e mouse vão do macOS à página. O que se digita nela não passa pelo app nem pela sessão.
+4. O teclado vai do macOS à página: o que se digita nela não passa pelo app nem pela sessão. Clique e rolagem passam antes pelo app, desde 28/12/2026. A página só os recebe depois que a `WebView` os aceita, como no Android.
 5. Os dados são descartáveis nesta versão.
 6. A página não alcança o próprio Mac: `localhost`, `127.0.0.0/8`, `0.0.0.0/8` e `::1`, em qualquer escrita, são recusados. No Android esses endereços são do aparelho, e aqui dariam ao app os serviços locais do usuário. A regra de conteúdo do WebKit não basta, porque na navegação ele conecta antes de consultá-la. Por isso o endereço é conferido também antes. Um nome público que resolve para o Mac ainda depende só do WebKit.
 7. Método não atendido responde com erro claro. Nenhum tratamento por nome de pacote.
@@ -1860,7 +1860,7 @@ O ajuste por proporção ampliava o conteúdo e o teto fixo de 800 pontos deixav
 | Processo separado só para a página | Sobreposição de janelas de processos diferentes, com foco e movimento frágeis. O WebKit já isola o conteúdo |
 | Copiar imagens da página para o app desenhar | Latência e memória por quadro, e o texto digitado passaria pelo app |
 
-**Consequências.** A página fica acima do que o app desenha. Onde o app tem uma janela na frente, como um diálogo, ela abre um recorte e devolve clique e teclado. O motor não é o Chromium: detalhes de CSS, cookies de terceiros e agente podem diferir. A janela em Rust da [AET-211](../../tasks/211-zephyr-apresentador-rust.md) precisará da mesma parte.
+**Consequências.** Desde 28/12/2026 a página fica **atrás** da imagem do app, que é transparente só na área da `WebView`, como uma `SurfaceView`. Barra, menu, painel e diálogo do app aparecem por cima, com transparência. Antes ela ficava na frente, e qualquer desenho do app sobre a página sumia. O alfa da imagem só vale depois que a janela abre a biblioteca web. Nos outros apps ela segue opaca. O motor não é o Chromium: detalhes de CSS, cookies de terceiros e agente podem diferir. A janela em Rust da [AET-211](../../tasks/211-zephyr-apresentador-rust.md) precisará da mesma parte.
 
 **Revisão.** Rever se um app exigir desenho da página em `Canvas`, se o login for recusado pelo motor, ou ao guardar dados por app.
 
