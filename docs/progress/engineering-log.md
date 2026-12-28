@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-28 · [AET-241](../../tasks/241-reconstrucao-core.md) · 2,253 files assessed.** [Gesture review](../research/reconstrucao/roteiros.md) covered 68 scripts and 1,184 commands. The G10 collector and its synthetic log expect an older step 8 digest. The AET-070 runner clears shared device folders and excludes image differences from its pass condition. Five fixture groups added. Static analysis only.
+
 **2026-12-28 · [AET-241](../../tasks/241-reconstrucao-core.md) · 1,841 files assessed.** Individual assessments now cover all 588 opening files under src. [AET-130 reconciliation](../research/reconstrucao/laboratorio.md) found 65 distinct runs in 69 session records. A failed run supplied all 16 window summary metrics in reader-controls. Six earlier positive session records overlap the WindowAnimator failure replay. No new tests or product changes.
 
 **2026-12-28 · [AET-241](../../tasks/241-reconstrucao-core.md) · 1,451 files assessed.** [Independent reconciliation](../research/reconstrucao/medicoes.md) reproduced all 1,376 summary fields across 670 stored clicks. Of 32 negative intervals, 31 exceeded the 2 µs tolerance. [Differential history](../research/reconstrucao/diferenciais.md) contains 623 observations across 72 IDs. Twelve IDs have multiple known artifact digests. No new runtime measurements or changes.

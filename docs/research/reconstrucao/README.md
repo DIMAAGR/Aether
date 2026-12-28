@@ -7,8 +7,8 @@
 | Unidade | Resultado | Limite |
 |---|---:|---|
 | Arquivos versionados inventariados | 3.642 | Conteúdo local inicial, incluindo 18 modificados |
-| Leituras integrais com análise individual | 1841 | 647 séries JSONL com análise estruturada e 1194 outros arquivos, incluindo tabelas lidas por registro |
-| Análises integrais pendentes | 1.801 | Inclui leituras parciais e material binário a inspecionar pelo formato |
+| Leituras integrais com análise individual | 2253 | 647 séries JSONL com análise estruturada e 1606 outros arquivos, incluindo tabelas lidas por registro |
+| Análises integrais pendentes | 1.389 | Inclui leituras parciais e material binário a inspecionar pelo formato |
 | Arquivos refatorados | 0 | Fase 1 |
 | Entradas locais fora do Git principal | 28 | 27 arquivos e a raiz do repositório independente website, preservados separadamente |
 
@@ -74,6 +74,12 @@ Os TSV de análise usam a chave caminho. As doze colunas são caminho, responsab
 | [fixture_quickcore](fixture_quickcore.tsv) | 47 | [Referências do QuickCore](fixture_quickcore.md) |
 | [fixture_recursos](fixture_recursos.tsv) | 58 | [Recursos de memória, framework e mídia](fixture_recursos.md) |
 | [laboratorio](laboratorio.tsv) | 104 | [AET-130 e elegibilidade de medições](laboratorio.md) |
+| [fixture_dex](fixture_dex.tsv) | 50 | [DEX, ART e heap alto](fixture_dex.md) |
+| [fixture_aosp](fixture_aosp.tsv) | 56 | [Perfil e transformação do AOSP](fixture_aosp.md) |
+| [fixture_nativa](fixture_nativa.tsv) | 69 | [ABI, namespaces e Binder](fixture_nativa.md) |
+| [fixture_identidade](fixture_identidade.tsv) | 73 | [Contas, armazenamento e identidade](fixture_identidade.md) |
+| [fixture_grafica](fixture_grafica.tsv) | 67 | [Flutter, EGL e composição de janelas](fixture_grafica.md) |
+| [roteiros](roteiros.tsv) | 97 | [Roteiros, gestos e aprovação visual](roteiros.md) |
 
 ## Como interpretar os levantamentos
 
@@ -88,6 +94,8 @@ A impressão usa DefaultHasher apenas para agrupar candidatos no mesmo levantame
 * O resultado diferencial avulso disponível na abertura identificava 4a6b3578 alterado e um caso. A inspeção inicial de processos não mostrou executor Cargo ou Aether ativo. Nenhuma bateria retomada.
 
 ## Evidência local e continuação
+
+Sobre e4ef3cea, 412 análises adicionais. Integridade do inventário 144521.0qBKMs4X e dos originais 144525.dZkAxTGK. Consultas por rótulo e termos no índice local, ctx_execute para seleção e consumidores e conferência direta de arquivos inteiros, linhas e versões. Sync e stats com 3.594 fontes elegíveis, verify 144539.JRi5Tk4x. A consulta exata pelo prefixo parcial do digest não produziu resultado. Usar palavras completas. ctx_stats com 256 chamadas e 0 B poupados na sessão, 97,5% históricos. RTK em Git e consultas operacionais, ganho global 36,9%. Sem atribuir economia a esta onda ou inferir fração de leitura pela cobertura do índice.
 
 Sobre 9d540e8a, 390 análises adicionais. Recontagem 143445.Oof0u8bL e integridade dos 356 itens originais 143446.XTobf8sL. Sync de 3.582 fontes elegíveis e verify 143413.BHobfbmC. A pesquisa de 9b3c1363 retornou a seção de laboratorio.md. O prefixo de diretório não funcionou como rótulo. Para as séries lentas usamos exact_search do bridge local em série com assinatura e revisão conferidas. ctx_execute para seleção e inventário, leitura original para análise integral, arquivos binários e precisão. Na soma de linhas a primeira tentativa tratou o marcador binário como inteiro. Recontado separadamente. ctx_stats com 207 chamadas e 0 B poupados na sessão, 97,5% históricos. RTK em Git e consultas operacionais, ganho global 36,8%. Sem percentual de cobertura de leitura ou economia específica da onda.
 
