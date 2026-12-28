@@ -4343,10 +4343,7 @@ fn a_registered_receiver_gets_only_what_its_filter_accepts() {
     );
     assert_eq!(send(&mut owner, "tick", Some("dev.other"), 0), (0, vec![]));
     assert_eq!(send(&mut owner, "silence", None, 0), (0, vec![]));
-    assert_eq!(
-        send(&mut owner, "tick", None, 1),
-        (EX_UNSUPPORTED_OPERATION, vec![])
-    );
+    assert_eq!(send(&mut owner, "tick", None, 1), (0, vec![(14, 71)]));
     // The battery answers the registration, and a receiver also gets it.
     const BATTERY: &str = "android.intent.action.BATTERY_CHANGED";
     for (receiver, delivered) in [(None, 0), (Some(74), 1)] {
@@ -4365,6 +4362,184 @@ fn a_registered_receiver_gets_only_what_its_filter_accepts() {
     manage(&mut owner, UNREGISTER, |w, objects| w.handle(objects, 71));
     assert_eq!(send(&mut owner, "tick", None, 0), (0, vec![]));
     assert_eq!(*recorder.forgotten.borrow(), [(71, false)]);
+}
+
+use crate::android::binder::bundle::PrivateExtras;
+
+#[test]
+fn the_device_configuration_follows_the_global_one() {
+    let recorder = Recorder::default();
+    let mut owner = ActivityAuthority::new(&recorder, captured_start());
+    owner.state = State::Resumed;
+    for (keyboard, navigation, features) in [(1, 1, 0), (2, 1, 1), (0, 2, 2), (2, 3, 3)] {
+        let config = &mut owner.start.bind.config;
+        (config.touchscreen, config.keyboard, config.navigation) = (3, keyboard, navigation);
+        let mut w = Writer::default();
+        w.interface(ACTIVITY_TASK_MANAGER);
+        let reply = owner.answer(&Call {
+            node: ACTIVITY_TASK_MANAGER_NODE,
+            code: 66,
+            uid: UID,
+            pid: PID,
+            security_context: b"u:r:untrusted_app:s0:c9,c256,c512,c768\0",
+            parcel: &w.bytes,
+            objects: &[],
+        });
+        let mut r = Reader::new(&reply.bytes);
+        for expected in [0, 1, 3, keyboard, navigation, features, 0x3_0000] {
+            assert_eq!(r.i32().unwrap(), expected);
+        }
+        assert!(r.is_empty());
+    }
+}
+
+/// What a receiver is given: its handle, the result so far, whether it is
+/// ordered, and whether it says when it finishes.
+type Given = (u32, i32, Option<String>, Option<PrivateExtras>, bool, bool);
+
+fn given(recorder: &Recorder) -> Vec<Given> {
+    (recorder.sent.borrow_mut().drain(..))
+        .map(|(_, code, parcel)| {
+            assert_eq!(code, 14);
+            let mut r = Reader::with_objects(&parcel.bytes, &parcel.offsets);
+            r.interface(bind::DESCRIPTOR).unwrap();
+            let receiver = r.handle().unwrap();
+            assert_eq!(r.i32().unwrap(), 1);
+            Intent::read(&mut r).unwrap();
+            let (code, data) = (r.i32().unwrap(), r.nullable_string().unwrap());
+            let extras = match r.i32().unwrap() {
+                0 => None,
+                _ => PrivateExtras::read(&mut r).unwrap(),
+            };
+            let ordered = r.i32().unwrap() == 1;
+            assert_eq!(r.i32().unwrap(), 0); // not sticky
+            (receiver, code, data, extras, ordered, r.i32().unwrap() == 0)
+        })
+        .collect()
+}
+
+#[test]
+fn an_ordered_broadcast_carries_its_result_from_receiver_to_receiver() {
+    let recorder = Recorder::default();
+    let mut owner = ActivityAuthority::new(&recorder, captured_start());
+    owner.thread = Some(THREAD);
+    owner.state = State::Resumed;
+    let package = owner.start.bind.package_name.clone();
+    for (receiver, priority) in [(71, 0), (72, 9), (73, 0)] {
+        let reply = manage(&mut owner, 19, |w, objects| {
+            w.handle(objects, THREAD);
+            w.string(&package).i32(-1).i32(-1);
+            w.handle(objects, receiver);
+            w.i32(1).i32(1).string("tick");
+            for _ in 0..8 {
+                w.i32(0);
+            }
+            w.i32(priority);
+            for _ in 0..5 + 2 {
+                w.i32(0);
+            }
+            w.i32(-1).i32(0).i32(4);
+        });
+        assert_eq!(result(&reply), (0, 0));
+    }
+    let send = |owner: &mut ActivityAuthority<'_, Recorder>, flags, ordered, to: Option<u32>| {
+        let reply = manage(owner, 22, |w, objects| {
+            w.handle(objects, THREAD);
+            w.i32(-1).i32(1);
+            Intent {
+                action: Some("tick".into()),
+                flags,
+                content_user_hint: -2,
+                ..Default::default()
+            }
+            .write(w);
+            w.i32(-1);
+            match to {
+                Some(handle) => w.handle(objects, handle),
+                None => w.null_binder(),
+            }
+            w.i32(5).string("first").i32(0);
+            w.i32(-1).i32(-1).i32(-1);
+            w.i32(-1).i32(0).i32(ordered).i32(0).i32(0);
+        });
+        assert_eq!(result(&reply), (0, 0));
+    };
+    let mut extras = Writer::default();
+    crate::android::binder::bundle::write(
+        &mut extras,
+        vec![("x", crate::android::binder::bundle::Reply::Integer(42))],
+    );
+    let extras = PrivateExtras::read(&mut Reader::new(&extras.bytes)).unwrap();
+    let finish = |owner: &mut ActivityAuthority<'_, Recorder>, thread, uid, code, abort| {
+        let (mut w, mut objects) = (Writer::default(), Vec::new());
+        w.interface(ACTIVITY_MANAGER);
+        w.handle(&mut objects, thread);
+        w.i32(code).string("next").i32(1);
+        extras.as_ref().unwrap().write(&mut w);
+        w.i32(i32::from(abort)).i32(0);
+        owner.oneway(&Call {
+            node: ACTIVITY_MANAGER_NODE,
+            code: 24,
+            uid,
+            pid: 0,
+            security_context: b"u:r:untrusted_app:s0:c9,c256,c512,c768\0",
+            parcel: &w.bytes,
+            objects: &objects,
+        });
+    };
+    let first = |receiver, ordered| (receiver, 5, Some("first".to_owned()), None, ordered, true);
+    let next = |receiver, code, ordered| {
+        let data = Some("next".to_owned());
+        (receiver, code, data, extras.clone(), ordered, ordered)
+    };
+    // One at a time, by priority, and the last result goes to the sender.
+    send(&mut owner, 0, 1, Some(80));
+    assert_eq!(given(&recorder), [first(72, true)]);
+    finish(&mut owner, THREAD + 1, UID, 6, false);
+    finish(&mut owner, THREAD, UID + 1, 6, false);
+    assert_eq!(given(&recorder), []);
+    finish(&mut owner, THREAD, UID, 6, false);
+    assert_eq!(given(&recorder), [next(71, 6, true)]);
+    finish(&mut owner, THREAD, UID, 7, false);
+    assert_eq!(given(&recorder), [next(73, 7, true)]);
+    finish(&mut owner, THREAD, UID, 8, false);
+    assert_eq!(given(&recorder), [next(80, 8, false)]);
+    assert_eq!(*recorder.forgotten.borrow(), [(80, false)]);
+    // Nobody waits any more, and an answer to nothing changes nothing.
+    finish(&mut owner, THREAD, UID, 9, false);
+    assert_eq!(given(&recorder), []);
+    // An abort leaves the others out, unless the sender forbids it.
+    const NO_ABORT: i32 = 0x0800_0000;
+    send(&mut owner, 0, 1, Some(80));
+    finish(&mut owner, THREAD, UID, 6, true);
+    assert_eq!(given(&recorder), [first(72, true), next(80, 6, false)]);
+    send(&mut owner, NO_ABORT, 1, None);
+    finish(&mut owner, THREAD, UID, 6, true);
+    assert_eq!(given(&recorder), [first(72, true), next(71, 6, true)]);
+    // The next broadcast waits, and one that is not ordered keeps its result.
+    send(&mut owner, 0, 0, Some(80));
+    assert_eq!(given(&recorder), []);
+    finish(&mut owner, THREAD, UID, 6, false);
+    finish(&mut owner, THREAD, UID, 6, false);
+    assert_eq!(given(&recorder), [next(73, 6, true), first(72, false)]);
+    for _ in 0..3 {
+        finish(&mut owner, THREAD, UID, 6, true);
+    }
+    let result = (80, 5, Some("first".to_owned()), None, false, false);
+    assert_eq!(given(&recorder), [first(71, false), first(73, false), result]);
+    // One that is late is passed over, and its answer is not the next one's.
+    send(&mut owner, 0, 1, None);
+    assert_eq!(given(&recorder), [first(72, true)]);
+    assert!(owner.attend_broadcasts().is_some());
+    owner.broadcasts.expire();
+    owner.attend_broadcasts();
+    assert_eq!(given(&recorder), [first(71, true)]);
+    finish(&mut owner, THREAD, UID, 6, true);
+    assert_eq!(given(&recorder), []);
+    finish(&mut owner, THREAD, UID, 7, false);
+    assert_eq!(given(&recorder), [next(73, 7, true)]);
+    finish(&mut owner, THREAD, UID, 7, false);
+    assert!(owner.attend_broadcasts().is_none());
 }
 
 #[test]

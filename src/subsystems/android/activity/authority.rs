@@ -152,6 +152,10 @@ const GET_CALLING_PACKAGE: u32 = 26;
 const GET_DISPLAY_ID: u32 = 21;
 const GET_TASK_FOR_ACTIVITY: u32 = 22;
 const MOVE_ACTIVITY_TASK_TO_BACK: u32 = 11;
+const GET_DEVICE_CONFIGURATION_INFO: u32 = 66;
+/// The highest context that the display process creates, as in
+/// `ro.opengles.version`.
+const GL_ES_VERSION: i32 = 0x3_0000;
 const ON_BACK_PRESSED: u32 = 65;
 const SET_REQUESTED_ORIENTATION: u32 = 32;
 const GET_REQUESTED_ORIENTATION: u32 = 33;
@@ -1752,6 +1756,19 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
                 finish(&request)?;
                 push_binder(&mut reply, &mut offsets, CONTROLLER_NODE);
             }
+            (ACTIVITY_TASK_MANAGER_NODE, GET_DEVICE_CONFIGURATION_INFO) => {
+                request
+                    .interface(ACTIVITY_TASK_MANAGER)
+                    .map_err(|_| Refusal::Exception(EX_SECURITY, "interface".into()))?;
+                finish(&request)?;
+                let config = &self.start.bind.config;
+                // INPUT_FEATURE_FIVE_WAY_NAV for a d-pad or a trackball, and
+                // INPUT_FEATURE_HARD_KEYBOARD for one that has keys.
+                let features = i32::from(matches!(config.navigation, 2 | 3)) << 1
+                    | i32::from(!matches!(config.keyboard, 0 | 1));
+                reply.i32(1).i32(config.touchscreen).i32(config.keyboard);
+                reply.i32(config.navigation).i32(features).i32(GL_ES_VERSION);
+            }
             (CONTROLLER_NODE, code) => {
                 if !FixturePrincipal::matches_visual_context(call.security_context)
                     || self.start.check_display().is_err()
@@ -2007,9 +2024,13 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
         if let Some(facades) = &mut self.facades {
             facades.tell_network_callbacks();
         }
-        for next in [self.restart_services(), self.attend_neighbors()]
-            .into_iter()
-            .flatten()
+        for next in [
+            self.restart_services(),
+            self.attend_neighbors(),
+            self.attend_broadcasts(),
+        ]
+        .into_iter()
+        .flatten()
         {
             deadline = Some(deadline.map_or(next, |limit| limit.min(next)));
         }
@@ -2321,6 +2342,12 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
         if self.account_answered(call) {
             return;
         }
+        if call.node == ACTIVITY_MANAGER_NODE && call.code == broadcasts::FINISH {
+            if let Err(Refusal::Exception(_, reason)) = self.receiver_finished(call) {
+                eprintln!("broadcasts: finish: {reason}");
+            }
+            return;
+        }
         if call.node == ACTIVITY_MANAGER_NODE && call.code == neighbors::providers::REMOVE_PROVIDER
         {
             let mut request = Reader::with_objects(call.parcel, call.objects);
@@ -2559,7 +2586,10 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                     | pages::ADD_PACKAGE_DEPENDENCY
             ),
             ACTIVITY_TASK_MANAGER_NODE => {
-                matches!(code, START_ACTIVITY | GET_ACTIVITY_CLIENT_CONTROLLER)
+                matches!(
+                    code,
+                    START_ACTIVITY | GET_ACTIVITY_CLIENT_CONTROLLER | GET_DEVICE_CONFIGURATION_INFO
+                )
             }
             CONTROLLER_NODE => matches!(
                 code,

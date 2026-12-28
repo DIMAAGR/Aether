@@ -1068,6 +1068,7 @@ impl<A: App> ActivityAuthority<'_, A> {
     /// `killServicesLocked`: what ran in a process that ended is scheduled
     /// again while somebody needs it.
     pub(super) fn process_ended(&mut self, process: &str) {
+        self.receivers_ended(process);
         let now = Instant::now();
         let mut at = 0;
         while at < self.services.live.len() {

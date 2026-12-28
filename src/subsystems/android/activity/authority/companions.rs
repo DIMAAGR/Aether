@@ -130,6 +130,13 @@ impl Companions {
             .map(|companion| companion.bind.process_name.as_str())
     }
 
+    /// The process with this `IApplicationThread`.
+    pub(super) fn of_thread(&self, thread: u32) -> Option<&str> {
+        (self.live.iter())
+            .find(|companion| companion.thread == Some(thread))
+            .map(|companion| companion.bind.process_name.as_str())
+    }
+
     pub(super) fn processes(&self) -> impl Iterator<Item = (&str, u32)> {
         (self.live.iter()).map(|companion| (companion.bind.process_name.as_str(), companion.pid))
     }

@@ -316,14 +316,16 @@ pub(crate) fn accepting_services(
     Ok(found.into_iter().map(|(class, _)| class).collect())
 }
 
-/// The classes of [`matching_receivers`].
+/// The classes of [`matching_receivers`], each with its priority.
 pub(crate) fn accepting_receivers(
     manifest: &Manifest,
     action: &str,
     categories: &[String],
-) -> io::Result<Vec<String>> {
+) -> io::Result<Vec<(String, i32)>> {
     let found = matching_receivers(manifest, action, categories)?;
-    Ok(found.into_iter().map(|(class, _)| class).collect())
+    Ok((found.into_iter())
+        .map(|(class, filter)| (class, filter.priority))
+        .collect())
 }
 
 /// The enabled services that answer the action `name` and point to a resource

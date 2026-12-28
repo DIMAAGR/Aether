@@ -22,9 +22,24 @@ Cada linha parava a abertura, na ordem em que apareceu:
 
 | `activity transfer: resource busy`, janela vazia (`0.23.54+212`) | A primeira tela foi pausada antes de desenhar | A próxima entra depois da pausa, como no Android. [AET-199](../../199-menu-em-tela-cheia.md#tela-sem-desenho-e-fechamento-com-pergunta-aberta-02355213) |
 
-Na `0.23.57+215` a tela de entrada abriu três vezes em três, com código 0. **O login depende do mantenedor.** A loja recebe `android-id = 0` porque o registro do aparelho está desligado no microG (`Checkin disabled`). Ligar envia dados do aparelho ao Google e o associa à conta. A loja também não vê a conta que já existe: nenhuma foi liberada para ela.
+Na `0.23.57+215` a tela de entrada abriu três vezes em três, com código 0. **O login depende do mantenedor.** O registro do aparelho no microG estava desligado (`Checkin disabled`), e a loja recebia `android-id = 0`. Ele foi [ligado em 28/12/2026](#registro-do-aparelho-28122026). A loja também não vê a conta que já existe: nenhuma foi liberada para ela.
 
 Continuam sem resposta e não impediram a tela: `permissionmgr` 30 para outro pacote, provedor `downloads`, serviço `slice` e delegação de notificação. `MATCH_ANY_USER` é recusado com `SecurityException`, como no Android.
+
+## Registro do aparelho, 28/12/2026
+
+Ligado só no laboratório, na tela do microG, com autorização do mantenedor. O pedido leva os dados do aparelho e a conta de teste ao Google. O perfil é "Native", com a identificação da própria imagem do emulador. Nada foi falsificado. O Google respondeu, e a tela mostrou "Last registration: 27 seconds ago".
+
+Duas lacunas do runtime impediam isso, corrigidas na `0.23.58+216`:
+
+| Sintoma | Causa | Correção |
+| --- | --- | --- |
+| O microG fechava ao ligar o registro | `sendOrderedBroadcast` era recusado | Fila como a do `BroadcastQueue` do r1: um receptor por vez, por prioridade, com resultado, interrupção e prazo. O resultado final volta a quem enviou |
+| O registro parava com `NullPointerException` | `getDeviceConfigurationInfo` não tinha resposta | Responde pela configuração global, com OpenGL ES 3.0, o maior contexto que o processo gráfico cria |
+
+Diferenças do Android: o prazo (10 s em primeiro plano, 60 s em segundo) inclui a partida do processo, e quem se atrasa é deixado para trás, não encerrado. Resultado com Binder é recusado no envio e perde os extras na volta. `getSystemAvailableFeatures` ainda não traz a entrada da versão do OpenGL ES.
+
+O identificador está no `gservices.db` do microG, de onde a loja o lê. Não foi observado o uso dele pela loja, que continua em "Sign in". O login não foi tentado. As sessões do registro foram apagadas porque o log do microG imprime o pedido inteiro.
 
 ## Exame do APK e pedido de token
 

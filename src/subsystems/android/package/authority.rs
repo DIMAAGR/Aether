@@ -446,13 +446,13 @@ impl PackageAuthority {
         &self,
         app: &parcel_info::ApplicationInfo,
         intent: &crate::android::intent::Intent,
-    ) -> io::Result<Vec<parcel_info::ActivityInfo>> {
+    ) -> io::Result<Vec<(i32, parcel_info::ActivityInfo)>> {
         let denied = || io::Error::from(io::ErrorKind::PermissionDenied);
         let uid = u32::try_from(app.uid).map_err(|_| denied())?;
         let name = app.item.package_name.as_deref().ok_or_else(denied)?;
         let manifest = &self.own(uid, name).map_err(|_| denied())?.manifest;
         let classes = match (&intent.component, &intent.action) {
-            (Some((_, class)), _) => vec![class.clone()],
+            (Some((_, class)), _) => vec![(class.clone(), 0)],
             // A filter with data is never compared, so none is claimed.
             (None, Some(action)) if intent.uri.is_none() && intent.mime_type.is_none() => {
                 app_info::accepting_receivers(manifest, action, &intent.categories)?
@@ -460,8 +460,9 @@ impl PackageAuthority {
             _ => Vec::new(),
         };
         let mut found = Vec::new();
-        for class in classes {
-            found.extend(app_info::receiver_info(manifest, app.clone(), &class, 0)?);
+        for (class, priority) in classes {
+            let info = app_info::receiver_info(manifest, app.clone(), &class, 0)?;
+            found.extend(info.map(|info| (priority, info)));
         }
         Ok(found)
     }
