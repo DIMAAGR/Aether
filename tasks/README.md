@@ -1,5 +1,7 @@
 # Tarefas do Aether
 
+**28/12/2026 · [AET-241 · Reconstrução do Core e revisão do QGK](241-reconstrucao-core.md)** · Fase 1 em andamento. Evolução funcional do M07.5 suspensa. 42 de 3.642 arquivos versionados analisados integralmente.
+
 O encerramento do M07 exige as tarefas e validações do marco e pelo menos [14 aplicativos distintos com Perfect no QuickCore](../docs/roadmap/coortes-pos-m06.md#m07--instalação-e-navegação-local).
 
 M07.5 · [AET-206 · recuperação de desempenho e QGK para dados](206-recuperacao-desempenho.md) (`0.22.18+157`, [ADR 111](../docs/decisions/decisoes.md), `1424/0/23` testes, alocações da CLI **-54% a -90%** frente a `0.22.17+156`, M00 pendente) · [AET-207 · Aether Natural CLI, Profiler CLI e autocomplete](207-natural-cli.md) (`0.23.0+158`, [ADR 112](../docs/decisions/decisoes.md), `34/34` CLI + `9/9` no-keystore, completion `3,88–4,60 ms` mediana, `zsh`/`bash` verificados).

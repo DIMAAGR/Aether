@@ -1,0 +1,52 @@
+# Reconstrução do Core · investigação aberta
+
+[AET-241 e condições de aceite](../../../tasks/241-reconstrucao-core.md) · 28/12/2026 · marco/m07.5 · base 977a6640df28f8a3775657f622c7ab6615773265. A evolução funcional do M07.5 está suspensa. Não há plano aprovado, modificação de implementação ou autorização para regressão final.
+
+## Cobertura da abertura
+
+| Unidade | Resultado | Limite |
+|---|---:|---|
+| Arquivos versionados inventariados | 3.642 | Conteúdo local inicial, incluindo 18 modificados |
+| Leituras integrais com análise individual | 42 | Um caminho por arquivo, descontada a releitura de Settings |
+| Análises integrais pendentes | 3.600 | Inclui leituras parciais e material binário a inspecionar pelo formato |
+| Arquivos refatorados | 0 | Fase 1 |
+| Entradas locais fora do Git principal | 28 | 27 arquivos e a raiz do repositório independente website, preservados separadamente |
+
+[base.tsv](base.tsv) fixa a árvore inicial por caminho, estado, bytes, linhas e SHA-256. Um traço em linhas indica presença de byte nulo. O hash descreve os bytes da abertura, inclusive para os documentos atualizados depois. O estado local de 18 arquivos não pode ser reproduzido apenas com checkout. Cópia privada e patch em ~/.local/share/aether-context-tools/logs/reconstrucao.vFMtdNjh, conferidos contra a árvore. Não anexar esse arquivo de trabalho ao Git. A captura inclui conteúdo de website, que tem governança própria. Não foram varridos caches ignorados, artefatos pessoais ou checkouts externos como se pertencessem à revisão. Conferir separadamente os insumos de essentials, dependências upstream e o escopo de material auxiliar.
+
+Os TSV de análise usam a chave caminho. As doze colunas são caminho, responsabilidade observada, dono, dependências, consumidores, coesão, acoplamento, duplicação, reutilização, destino candidato, prioridade e justificativa. Ausência de linha significa pendência. O destino só pode ser decidido depois de verificar consumidores e alternativas. Não somar referências parciais como leitura. Conferir o hash antes de reutilizar uma análise.
+
+| Frente | Leituras | Evidência de investigação |
+|---|---:|---|
+| [Core](core.tsv) | 10 | [QGK, sessão, controle e lançamento](core.md) |
+| [Catálogo](catalogo.tsv) | 3 | [Precedência, permissões, recibos e digest](catalogo.md) |
+| [Android](android.tsv) | 3 | [Admissão, manifesto, Binder e integridade](android.md) |
+| [Linux](linux.tsv) | 3 | [Projeção de arquivos, descritores, FFI e recuperação](linux.md) |
+| [Fronteiras](fronteiras.tsv) | 8 | [Dependências, JSON, preferências e recursos](fronteiras.md) |
+| [Perfil](performance.tsv) | 6 | [timed, CLI, launcher e Settings](performance.md) |
+| [Governança](governanca.tsv) | 9 | [Testes, CI e casos fora do índice convencional](governanca.md) |
+
+## Como interpretar os levantamentos
+
+Nos 655 arquivos Rust da base, 282.691 linhas, a leitura sintática com syn 2.0.119 sem expansão de macros identificou 10.015 definições com corpo em 619 arquivos. [functions.tsv](functions.tsv) informa arquivo, primeira linha pelo identificador, última linha pelo bloco, nome, estimativa de decisões mais um, profundidade máxima de blocos, bytes da representação normalizada, impressão do corpo em tokens, impressão estrutural e presença de atributo terminado em test. A métrica de decisões soma if, while, for, loop, ?, operadores lógicos e braços de match após o primeiro. Não equivale ao grafo de controle compilado. Um bloco externo inclui os blocos aninhados. Uma primeira passagem contou 52 visitas repetidas a funções aninhadas e foi descartada. A conferência da chave arquivo, início, fim e nome passou no resultado corrigido.
+
+A impressão usa DefaultHasher apenas para agrupar candidatos no mesmo levantamento. A normalização conserva delimitadores, operadores e palavras de controle principais, abstrai identificadores e literais. Em src com pelo menos 150 bytes normalizados e sem atributo direto de teste, cinco grupos de tokens iguais abrangem 11 definições. Dezessete grupos estruturais abrangem 35, incluindo grupos textuais. Há auxiliares de testes nesse filtro. Não somar os conjuntos, nem tomar o hash por equivalência. [referencias.tsv](referencias.tsv) permite buscar nos dois sentidos pelos caminhos escritos, com as limitações de [fronteiras](fronteiras.md).
+
+[legado.tsv](legado.tsv) contém 2.329 declarações e entradas em 438 arquivos. São 1.826 definições Rust com atributo, 424 funções Python com prefixo test_ e 79 registros de cases.tsv sem comentários. Preservar também [roteiros e verificadores](governanca.md). Não equivalem a testes executados. Faltam expansões, parametrizações, features, casos ignorados, integração nativa, scripts e classificação por contrato. Novas provas devem ter IDs e histórico Red–Green–Refactor distintos.
+
+* [Diário, build 0.23.71+229](../../progress/engineering-log.md#performance-and-build-results) registra 1.573 testes, 18 de Settings. Não extrapolar para a árvore modificada.
+* [Última M00 registrada, encerramento do M07](../../engineering/baseline-m00.md) em 23/12, run-20261223-134458.KcGEk6Db. Houve 1.001/1.001 convencionais e 78/78 classificações esperadas, com 67 equivalências, dez diferenças conhecidas e uma divergência registrada. Não confundir as 14 classificações Perfect de M07 com revalidação atual.
+* O resultado diferencial avulso disponível na abertura identificava 4a6b3578 alterado e um caso. A inspeção inicial de processos não mostrou executor Cargo ou Aether ativo. Nenhuma bateria retomada.
+
+## Evidência local e continuação
+
+Logs brutos de evidence-run em 28/12, com a máscara do chamador restaurada no subprocesso. Conferência do arquivo privado em run-20261228-113531.P7b6NpIM após tratar diretórios e metadados AppleDouble. Análise de funções em run-20261228-113752.X21WUwGJ, inventário em run-20261228-113811.A1matW78 e referências em run-20261228-113923.nFQAK9KS. Validação de chaves, hashes, linhas e links em run-20261228-114202.jy90Py9H. As ferramentas de levantamento são temporárias e locais, não constituem governança implementada. Para reprocessar na máquina de origem, usar list, survey.rs, src/main.rs, census.py e verify.py do diretório privado. Manter os originais. O levantamento só vale para a árvore de abertura.
+
+Context Mode sincronizou 17 fontes desatualizadas inicialmente, chegando a 3.462 elegíveis. Uma busca ampla expirou em 300 s. Buscas por arquivo com aether-context --source e --exact e processamento por ctx_execute via servidor stdio local funcionaram. O servidor recusou leitura do log externo. Foram usadas projeções locais permitidas dos resultados, com leitura explícita no executor Python. RTK ficou nas consultas operacionais e resumos Git. Leituras diretas serviram à conferência de código e edição. Não há denominador confiável de todas as leituras nem economia atribuível exclusivamente à campanha.
+
+### Próxima investigação, ainda na fase 1
+
+1. Conferir revisão, mudanças e hashes, sincronizar pelo rótulo aether-v1/d96463b6f8f59c6b/ e cruzar base com os sete TSV de análise. Conferir escopo dos lotes e provas restantes. Priorizar a decisão por texto no fallback de ELF, o controle de Close sob pressão e identidade na troca de instalação. Reconstituir os controles negativos e falhas sem alterar código.
+2. Completar private_directory, presentation, manifest, activity/authority, visual/container, visual/neighbors, visual e regime. Separar módulos de teste e produção. Rastrear a cadeia de proprietário, sessão, worker, Binder e threads por operação e regime. Incluir instalação, splits, atualização, remoção, Finder, launchers, administração, ART, bibliotecas, processos auxiliares, renderização, suspensão, recuperação e encerramento. Preservar Hybrid e SystemServer enquanto houver dependências.
+3. Ampliar a todos os arquivos e linguagens, constantes, configuração, eventos, estado, mensagens, recursos, supervisão, serviços e diagnósticos. Verificar identidade, assinaturas, permissões, admissão, Keystore, isolamento, W^X, IPC, persistência e invariantes FFI sem criar subsistema de segurança. Conferir documentação e dependências por versão. Não promover inferências de custo ou de proteção a prova observada.
+4. Só após investigação integral iniciar o planejamento. Manter o fluxo de aprovação e a ordem de validação da AET-241.

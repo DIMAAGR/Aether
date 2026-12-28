@@ -1,5 +1,7 @@
 # Continuidade do Aether · M07 a M16
 
+28/12/2026 · [AET-241](../../tasks/241-reconstrucao-core.md) tem prioridade sobre as instruções de retomada abaixo. M07.5 funcional suspenso em marco/m07.5. Base 977a6640 com 18 alterações locais preservadas. [Retomar a investigação pelo inventário e pelas lacunas](reconstrucao/README.md). Não iniciar reconstrução antes do diagnóstico e planejamento integrais aprovados pelo mantenedor.
+
 27/12/2026 · M07.5 / [AET-200](../../tasks/200-servicos-entre-apps.md) e [AET-201](../../tasks/201-contas-locais.md) · **`0.23.51+209`. Telas e contas entre apps iguais ao Android 15**, com a tela desbloqueada: 31 de 31, 91 de 91 e 105 de 105. [Evidência](../../tasks/evidencias/200/README.md).
 
 - **Ensaios com janela.** Usar um build `--features counter-audit`, que abre a janela de lado e sem foco. O build comum abre no centro e toma o foco.
