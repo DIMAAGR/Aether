@@ -84,6 +84,34 @@ fn installation<'a>(
     from_records(bytes, &records, package, version, target_sdk)
 }
 
+/// What the records say of the app that is installed, whichever its version.
+pub(crate) struct Recorded {
+    pub(crate) version: i64,
+    pub(crate) target_sdk: u16,
+    pub(crate) code_path: String,
+}
+
+pub(crate) fn recorded(bytes: &[u8], package: &str) -> io::Result<Recorded> {
+    let invalid = io::ErrorKind::InvalidData;
+    let records = named_records(bytes, b"package", Some(b"packages"))?;
+    let row = (records.get(package.as_bytes())).ok_or(io::ErrorKind::NotFound)?;
+    let Some(&(8, version)) = row.get(b"version".as_slice()) else {
+        return Err(invalid.into());
+    };
+    let Some(&(6, target)) = row.get(b"targetSdkVersion".as_slice()) else {
+        return Err(invalid.into());
+    };
+    let version = i64::from_be_bytes(version.try_into().map_err(|_| invalid)?);
+    let target = i32::from_be_bytes(target.try_into().map_err(|_| invalid)?);
+    let target_sdk = u16::try_from(target).map_err(|_| invalid)?;
+    let current = from_records(bytes, &records, package, version, target_sdk)?;
+    Ok(Recorded {
+        version,
+        target_sdk,
+        code_path: current.code_path.to_owned(),
+    })
+}
+
 fn validate_code_path(code_path: &str, package: &str) -> io::Result<()> {
     let invalid = io::ErrorKind::InvalidData;
     let (bucket, leaf) = code_path
@@ -397,6 +425,7 @@ pub(crate) fn package_state(
             last_update_time: record.updated,
             primary_cpu_abi: record.abi.map(str::to_owned),
             se_info: default_se_info(target_sdk.into()),
+            splits: Vec::new(),
         },
     })
 }

@@ -104,6 +104,13 @@ fn same_record(stored: &[u8], expected: &str) -> bool {
             .all(|(field, (a, b))| field == 2 || a == b)
 }
 
+/// Whether the launcher record of `dir` is for this code.
+pub(super) fn names(dir: &Path, app: AdmittedApp) -> io::Result<bool> {
+    let (record, _) = private_files::read_object(&package_cache::directory(dir)?, NAME, 512)?;
+    let digest = record.split(|byte| *byte == b' ').nth(4);
+    Ok(digest == Some(app.digest().as_bytes()))
+}
+
 impl Entry {
     /// The reviewed signer and launcher of an admitted row.
     pub(super) fn pins(app: AdmittedApp) -> io::Result<(&'static str, &'static str)> {

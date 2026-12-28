@@ -5,5 +5,7 @@
 /// worker accepts only these bytes.
 pub const PUBLIC_LIBRARIES: &str = include_str!("public_libraries.txt");
 
+/// The other APKs of an app that comes in several, next to `installed.apk`.
+pub const INSTALLED_SPLITS: &str = "installed-splits";
 /// Copies of the installer, next to `installed.apk` in the snapshot.
 pub const INSTALLED_LIBRARIES: &str = "installed-lib";

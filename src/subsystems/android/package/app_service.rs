@@ -201,6 +201,7 @@ pub(super) fn foreign_with_libraries(
         first_install_time: 0,
         last_update_time: 0,
         stopped: false,
+        splits: Vec::new(),
     };
     application(&parse_with_libraries(manifest, libraries)?, &state, 0, 0)
 }

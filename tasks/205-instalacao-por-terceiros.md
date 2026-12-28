@@ -33,7 +33,11 @@ Decisão arquitetural: [ADR 107](../docs/decisions/decisoes.md#adr-107--instala�
 - [x] Validação de traversal em nomes de split, dono/usuário 0, `REQUEST_INSTALL_PACKAGES` + **"Permitir desta fonte"**, magic `PK\x03\x04`, recusa explícita de `multi-split` até Fase 3 (`STATUS_FAILURE_INCOMPATIBLE`), estágio `0400` e encaminhamento ao **Aether Installer** (nunca silencioso na primeira instalação).
 - [x] `IPackageInstallerSession.write(fd)` com descritor de entrada (`0.23.21+179`: `Service::answer_with_file`, admissão restrita `allows_shared_request` para `WRITE` síncrono na autoridade hospedada e cópia em streaming de `64 KiB` com validação de limite, diretório, sessão selada e `offset`/`length`).
 - [x] Entrega real via `IntentSender` de `commit(statusReceiver)` com `EXTRA_SESSION_ID`, `EXTRA_STATUS`, `EXTRA_STATUS_MESSAGE` e `EXTRA_PACKAGE_NAME` (via `send_pending`, `0.20.0+135`).
-- [ ] Suporte a `multi-split` na ingestão `.aet` (atualmente recusado explicitamente com `STATUS_FAILURE_INCOMPATIBLE`).
+- [x] Apps entregues em vários APKs ([ADR 119](../docs/decisions/decisoes.md#adr-119--app-entregue-em-vários-apks), `0.23.64+222`). [Evidência](evidencias/205/README.md).
+- [x] App atualizado abre com os dados da versão anterior ([ADR 120](../docs/decisions/decisoes.md#adr-120--atualização-troca-o-código-e-mantém-os-dados), `0.23.64+222`).
+- [ ] `MY_PACKAGE_REPLACED` na primeira abertura depois da atualização.
+- [ ] Confirmar um conjunto com clique real no Aether Installer, inclusive arrastando a pasta.
+- [ ] Conjunto e atualização comparados com o Android de referência na suíte diferencial.
 
 ### Fase 3 — Procedência, atualizações elegíveis e integração macOS (em andamento · 0.20.0+135)
 

@@ -78,6 +78,8 @@ pub(super) struct InstalledCode {
     app: AdmittedApp,
     version: fs::Metadata,
     installed: File,
+    /// In the order of `AdmittedApp::splits`.
+    splits: Vec<(File, fs::Metadata)>,
 }
 
 fn installed_directory(volume: &File, package: &str) -> io::Result<File> {
@@ -106,7 +108,7 @@ fn installed_directory(volume: &File, package: &str) -> io::Result<File> {
     found.ok_or_else(|| DENIED.into())
 }
 
-fn installed_file(volume: &File, package: &str) -> io::Result<File> {
+pub(super) fn installed_file(volume: &File, package: &str) -> io::Result<File> {
     let directory = installed_directory(volume, package)?;
     private_files::open(&directory, b"base.apk", true, false, false)
 }
@@ -145,7 +147,7 @@ pub(super) fn installed_libraries(
         .collect()
 }
 
-fn verify_apk(file: &File, volume: &File, digest: &str) -> io::Result<fs::Metadata> {
+pub(super) fn verify_apk(file: &File, volume: &File, digest: &str) -> io::Result<fs::Metadata> {
     const MAX: u64 = crate::android::package::MAX_APK_SIZE;
     let meta = file.metadata()?;
     let owner = volume.metadata()?;
@@ -168,7 +170,24 @@ fn verify_apk(file: &File, volume: &File, digest: &str) -> io::Result<fs::Metada
 }
 
 pub(super) fn verified_code(volume: &File, app: AdmittedApp) -> io::Result<(File, fs::Metadata)> {
+    verified_splits(volume, app)?;
     verified_package(volume, app.package(), app.digest())
+}
+
+/// The other APKs of the app, checked like the base (ADR 119).
+fn verified_splits(volume: &File, app: AdmittedApp) -> io::Result<Vec<(File, fs::Metadata)>> {
+    if app.splits().is_empty() {
+        return Ok(Vec::new());
+    }
+    let directory = installed_directory(volume, app.package())?;
+    (app.splits().iter())
+        .map(|split| {
+            let name = split.file();
+            let file = private_files::open(&directory, name.as_bytes(), true, false, false)?;
+            let version = verify_apk(&file, volume, &split.digest)?;
+            Ok((file, version))
+        })
+        .collect()
 }
 
 /// Check code on disk without conferring the authority of InstalledCode.
@@ -290,11 +309,13 @@ fn revalidate_code(
 
 impl InstalledCode {
     pub(super) fn acquire(volume: &File, app: AdmittedApp) -> io::Result<Self> {
-        let (installed, version) = verified_code(volume, app)?;
+        let splits = verified_splits(volume, app)?;
+        let (installed, version) = verified_package(volume, app.package(), app.digest())?;
         Ok(Self {
             app,
             installed,
             version,
+            splits,
         })
     }
 
@@ -327,7 +348,25 @@ impl InstalledCode {
         if pinned.nlink() != 1 || (current.dev(), current.ino()) != (pinned.dev(), pinned.ino()) {
             return Err(DENIED.into());
         }
+        if !self.splits.is_empty() {
+            let directory = installed_directory(volume, self.app.package())?;
+            for (split, (file, version)) in self.app.splits().iter().zip(&self.splits) {
+                let name = split.file();
+                let named = private_files::open(&directory, name.as_bytes(), true, false, false)?;
+                package_cache::same_version(version, &named.metadata()?)?;
+                package_cache::same_version(version, &file.metadata()?)?;
+            }
+        }
         Ok(())
+    }
+
+    pub(super) fn installed(&self) -> &File {
+        &self.installed
+    }
+
+    /// The other APKs, by the name that each has beside the base.
+    pub(super) fn splits(&self) -> impl Iterator<Item = (String, &File)> {
+        (self.app.splits().iter().zip(&self.splits)).map(|(split, (file, _))| (split.file(), file))
     }
 
     pub(super) fn direct_roots(&self, volume: &File) -> io::Result<(u64, u64)> {
@@ -347,7 +386,7 @@ impl InstalledCode {
         owner: &[u8; 16],
         sealed: [u64; 2],
         witness: install_receipt::Registered,
-        prepare: impl FnOnce(&File) -> io::Result<T>,
+        prepare: impl FnOnce(&Self) -> io::Result<T>,
     ) -> io::Result<T> {
         self.verify_dispatch_target(root, volume, owner)?;
         let (ce, de) = self.direct_roots(volume)?;
@@ -363,7 +402,7 @@ impl InstalledCode {
         }
         // Projection can take time. Reject replacement during preparation
         // and drop the command, including its inherited descriptors.
-        let prepared = prepare(&self.installed)?;
+        let prepared = prepare(&self)?;
         self.verify_dispatch_target(root, volume, owner)?;
         if self.direct_roots(volume)? != (ce, de) {
             return Err(DENIED.into());
@@ -549,6 +588,7 @@ impl VisualRequest {
                 app_snapshot::create(
                     host.logs,
                     &self.code.installed,
+                    self.code.splits(),
                     &installed_libraries(volume, self.code.app.package())?,
                     host.projection,
                 )
@@ -660,6 +700,7 @@ mod tests {
             &volume,
             VisualRequest {
                 code: InstalledCode {
+                    splits: Vec::new(),
                     app,
                     version: installed.metadata()?,
                     installed,
@@ -1004,7 +1045,7 @@ mod tests {
                     server.set_read_timeout(Some(Duration::from_secs(2)))?;
                     peer = Some(server);
                     match fault {
-                        "late_apk" => private_files::set_attribute(pin, INODE, b"changed")?,
+                        "late_apk" => private_files::set_attribute(&pin.installed, INODE, b"changed")?,
                         "late_ce" => {
                             let path = root.join("data/data").join(app.package());
                             fs::rename(&path, root.join("old_ce"))?;

@@ -303,7 +303,7 @@ pub(super) fn without_true_fields(
     Ok(Some(out))
 }
 
-#[cfg(all(test, feature = "keystore"))]
+#[cfg(feature = "keystore")]
 pub(super) fn domain_ids(bytes: &[u8]) -> io::Result<BTreeMap<&[u8], [u8; 16]>> {
     let mut input = Reader {
         bytes: bytes.strip_prefix(b"ABX\0\x10").ok_or(INVALID)?,

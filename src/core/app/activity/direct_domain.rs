@@ -506,7 +506,7 @@ mod tests {
                 "{}-slot/base.apk",
                 VisualFixture::Counter.app().package()
             )))?;
-            app_snapshot::create(&logs, &apk, &[], &projection)?;
+            app_snapshot::create(&logs, &apk, std::iter::empty(), &[], &projection)?;
             snapshot::set_time_zone(&logs)?;
             let areas = logs.join("app-session/dev/__properties__");
             let reader = crate::android::properties::PropertyReader::open(areas)?;

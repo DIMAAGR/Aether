@@ -455,16 +455,97 @@ pub(super) fn stage_code<'a>(
     lease: &volume::Lease,
     path: &Path,
     app: AdmittedApp,
-    inventory: &'a crate::android::package::Inventory,
-    apk: &'a [u8],
-    libraries: Option<crate::android::package::system_config::AbsentOptionalLibraries>,
+    application: settings::initial::Application<'a>,
 ) -> io::Result<(settings::initial::Application<'a>, i64)> {
-    catalog::admit(app, inventory).map_err(io::Error::other)?;
-    if sha256_hex(apk) != app.digest() {
+    check_code(app, &application)?;
+    stage_application(lease, path, application)
+}
+
+fn check_code(app: AdmittedApp, code: &settings::initial::Application<'_>) -> io::Result<()> {
+    catalog::admit(app, code.inventory()).map_err(io::Error::other)?;
+    if sha256_hex(code.apk()) != app.digest() {
         return Err(io::ErrorKind::PermissionDenied.into());
     }
-    let application = settings::initial::Application::new(inventory, apk, libraries)?;
-    stage_application(lease, path, application)
+    Ok(())
+}
+
+/// The code of the next version, beside the one that the records still name.
+pub(super) fn stage_update<'a>(
+    lease: &volume::Lease,
+    path: &Path,
+    app: AdmittedApp,
+    application: settings::initial::Application<'a>,
+) -> io::Result<(settings::initial::Application<'a>, i64)> {
+    check_code(app, &application)?;
+    let version = write_code(&lease.data(path)?, &lease.root, &application)?;
+    lease.binding.checked(path)?;
+    let modified = regime::clock_millis(version.mtime(), version.mtime_nsec())?;
+    Ok((application, modified))
+}
+
+/// The bytes that `packages.xml` and its reserve copy agree on.
+pub(super) fn package_records(volume: &File, owner: [u8; 16]) -> io::Result<Vec<u8>> {
+    verified_store(volume, owner)?.read(PACKAGES)
+}
+
+/// From here the records name the next version, and nothing else changes.
+pub(super) fn commit_update(
+    volume: &File,
+    owner: [u8; 16],
+    app: AdmittedApp,
+    old: &settings::Recorded,
+    packages: &[u8],
+) -> io::Result<()> {
+    let mut store = verified_store(volume, owner)?;
+    let users = store.read(RESTRICTIONS)?;
+    let before = settings::package_state(
+        &store.read(PACKAGES)?,
+        &users,
+        app.package(),
+        old.version,
+        old.target_sdk,
+    )?;
+    let after = settings::package_state(
+        packages,
+        &users,
+        app.package(),
+        app.version(),
+        app.target_sdk(),
+    )?;
+    if before.package.app_id != after.package.app_id
+        || before.package.code_path == after.package.code_path
+        || !after.single_app_image
+    {
+        return Err(INVALID.into());
+    }
+    let (name, reserve, backup) = PACKAGE_REPLICAS[0];
+    store.replace_replicas(name, reserve, backup, 0o660, packages)
+}
+
+/// `FLAG_CLEAR_CODE_CACHE_ONLY`: what the old code generated is not of the
+/// new one. The directories themselves stay, with their labels.
+pub(super) fn clear_code_cache(volume: &File, package: &str) -> io::Result<()> {
+    let data = private_files::open_directory(volume, b"data")?;
+    let users = private_files::open_directory(&data, b"user_de")?;
+    for parent in [
+        private_files::open_directory(&data, b"data")?,
+        private_files::open_directory(&users, b"0")?,
+    ] {
+        let home = private_files::open_directory(&parent, package.as_bytes())?;
+        let cache = match private_files::open_directory(&home, b"code_cache") {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+            other => other?,
+        };
+        for (name, directory) in private_files::entries(&cache)? {
+            if directory {
+                let inside = private_files::open_directory(&cache, &name)?;
+                private_files::remove_tree(&cache, &name, &inside)?;
+            } else {
+                private_files::remove(&cache, &name)?;
+            }
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn stage_application<'a>(
@@ -472,18 +553,37 @@ pub(super) fn stage_application<'a>(
     path: &Path,
     application: settings::initial::Application<'a>,
 ) -> io::Result<(settings::initial::Application<'a>, i64)> {
+    let data = lease.data(path)?;
+    crate::android::installd::prepare_empty(data.try_clone()?)?;
+    let written = write_code(&data, &lease.root, &application)?;
+    let manifest = application.inventory();
+    let (_, version) = visual_request::verified_package(
+        &lease.binding.checked(path)?,
+        &manifest.manifest.package,
+        &manifest.sha256,
+    )?;
+    same_version(&version, &written)?;
+    Ok((
+        application,
+        regime::clock_millis(version.mtime(), version.mtime_nsec())?,
+    ))
+}
+
+/// Writes all the APKs of an app in its new code directory.
+fn write_code(
+    data: &File,
+    root: &File,
+    application: &settings::initial::Application<'_>,
+) -> io::Result<fs::Metadata> {
     use crate::android::inode::Identity;
     let apk = application.apk();
-    let inventory = application.inventory();
     let native = application.extracted_libraries()?;
     let (bucket, leaf) = application
         .code_path()
         .strip_prefix("/data/app/")
         .and_then(|s| s.split_once('/'))
         .ok_or(INVALID)?;
-    let data = lease.data(path)?;
-    crate::android::installd::prepare_empty(data.try_clone()?)?;
-    let apps = private_files::open_directory(&data, b"app")?;
+    let apps = private_files::open_directory(data, b"app")?;
     let identity = |mode| Identity {
         uid: 1000,
         gid: 1000,
@@ -504,7 +604,7 @@ pub(super) fn stage_application<'a>(
     if let Some(copies) = native {
         let lib = create(&package, "lib", 0o755)?;
         let lib = create(&lib, "arm64", 0o755)?;
-        for library in copies {
+        for (apk, library) in copies {
             let bytes = crate::android::package::extract_native_library(apk, &library.path)
                 .map_err(|error| io::Error::new(INVALID, error.message))?;
             let name = library.path.rsplit('/').next().ok_or(INVALID)?;
@@ -529,16 +629,14 @@ pub(super) fn stage_application<'a>(
         return Err(INVALID.into());
     }
     identity(0o644).record(&base)?;
-    let (_, version) = visual_request::verified_package(
-        &lease.binding.checked(path)?,
-        &inventory.manifest.package,
-        &inventory.sha256,
-    )?;
-    same_version(&version, &base.metadata()?)?;
-    Ok((
-        application,
-        regime::clock_millis(version.mtime(), version.mtime_nsec())?,
-    ))
+    for part in application.splits() {
+        let name = part.split.file();
+        private_files::publish(&package, name.as_bytes(), part.bytes, false)?;
+        let file = private_files::open(&package, name.as_bytes(), true, false, false)?;
+        identity(0o644).record(&file)?;
+        visual_request::verify_apk(&file, root, &part.split.digest)?;
+    }
+    visual_request::verify_apk(&base, root, &application.inventory().sha256)
 }
 
 /// Public package identity used only to verify a stopped installation. A

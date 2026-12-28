@@ -1,15 +1,16 @@
 //! One authenticated ordinary application for a QuickCore invocation.
 //! A desktop receipt locates bytes. It cannot supply an Android principal.
 use super::*;
-use crate::android::package;
+use crate::android::{admission::Split, package};
 use crate::core::app::admission_check;
+use crate::platforms::memory::file::ReadOnlyMap;
 use crate::platforms::stages::{timed, timed_bytes};
 use std::io::ErrorKind;
 
 pub(super) fn authenticate_with_digest(bytes: &[u8], digest: &str) -> io::Result<AdmittedApp> {
     let report = admission_check::preflight_bytes_with_digest(bytes, digest)
         .map_err(|(_, message)| io::Error::other(message))?;
-    from_profile(bytes, &report)
+    from_profile(bytes, &report, Vec::new())
 }
 
 /// An app that is opening, from the APK that its container holds now. The
@@ -18,33 +19,42 @@ pub(super) fn authenticate_with_digest(bytes: &[u8], digest: &str) -> io::Result
 pub(super) fn authenticate_opening(
     bytes: &[u8],
     digest: &str,
+    others: Vec<(ReadOnlyMap, String)>,
 ) -> io::Result<(AdmittedApp, package::Outline)> {
     let (outline, signature) = admission_check::opening_profile(bytes, digest)?;
-    let app = bind_signed(bytes, &outline, &signature)?;
+    let parts = splits::authenticate(&outline.manifest, &signature.signers, others)?;
+    let parts = parts.into_iter().map(|part| part.split).collect();
+    let app = bind_signed(bytes, &outline, &signature, parts)?;
     Ok((app, outline))
 }
 
 pub(super) fn from_profile(
     bytes: &[u8],
     report: &admission_check::Preflight,
+    splits: Vec<Split>,
 ) -> io::Result<AdmittedApp> {
     admission_check::install_profile(report)?;
-    bind_signed(bytes, &report.inventory, &report.signature)
+    bind_signed(bytes, &report.inventory, &report.signature, splits)
 }
 
 fn bind_signed(
     bytes: &[u8],
     apk: &impl package::Declares,
     signature: &signature::VerifiedSignature,
+    splits: Vec<Split>,
 ) -> io::Result<AdmittedApp> {
     let (scheme, signer) = package::settings::initial::certificate_metadata(bytes)?;
     if scheme != signature.scheme.installed() || signature.signers.as_slice() != [signer.as_str()] {
         return Err(ErrorKind::PermissionDenied.into());
     }
-    bind(apk, signer)
+    bind(apk, signer, splits)
 }
 
-fn bind(apk: &impl package::Declares, signer: String) -> io::Result<AdmittedApp> {
+fn bind(
+    apk: &impl package::Declares,
+    signer: String,
+    splits: Vec<Split>,
+) -> io::Result<AdmittedApp> {
     let app = PendingApp::from_inventory_for(apk, Some(&signer))?;
     let declared_processes =
         package::app_info::declared_processes(apk.manifest()).map_err(io::Error::other)?;
@@ -56,6 +66,7 @@ fn bind(apk: &impl package::Declares, signer: String) -> io::Result<AdmittedApp>
         app.launcher,
         app.target_sdk,
         declared_processes,
+        splits,
     )?;
     catalog::admit(id, apk).map_err(io::Error::other)?;
     Ok(id)
@@ -96,6 +107,8 @@ pub fn bind_installed_worker(file: File, expected: &str) -> io::Result<()> {
     let (_, signer) = timed("bind.certificate", || {
         package::settings::initial::certificate_metadata(&bytes)
     })?;
-    timed("bind.identity", || bind(&outline, signer))?;
+    // The supervisor alone answers for the other APKs. The worker gets their
+    // files and admits each one by the digest that comes with it.
+    timed("bind.identity", || bind(&outline, signer, Vec::new()))?;
     Ok(())
 }

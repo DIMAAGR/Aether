@@ -313,6 +313,9 @@ pub(crate) struct PackageState {
     /// `PackageUserState.isStopped`: set at install, cleared when the
     /// activity authority first starts the package.
     pub(crate) stopped: bool,
+    /// The other APKs. Android reads them from the code directory, not from
+    /// its settings, and here they come from the admitted app.
+    pub(crate) splits: Vec<crate::android::admission::Split>,
 }
 
 /// `PackageManagerServiceUtils.getNextCodePath`: two levels named from 16
@@ -1120,7 +1123,19 @@ fn application(
     );
     info.se_info = Some(state.se_info.clone());
     info.primary_cpu_abi = state.primary_cpu_abi.clone();
+    if !state.splits.is_empty() {
+        let paths: Vec<_> = (state.splits.iter())
+            .map(|split| format!("{code}/{}", split.file()))
+            .collect();
+        info.split_names = Some(split_names(state));
+        info.split_public_source_dirs = Some(paths.clone());
+        info.split_source_dirs = Some(paths);
+    }
     Ok(info)
+}
+
+fn split_names(state: &PackageState) -> Vec<String> {
+    state.splits.iter().map(|split| split.name.clone()).collect()
 }
 
 fn install(info: &mut ApplicationInfo, code: &str, apk: &str, uid: i32, create_timestamp: i64) {
@@ -1228,11 +1243,11 @@ pub(crate) fn package_info_with_libraries(
     let info = application(&parsed, state, flags, create_timestamp)?;
     Ok(PackageInfo {
         package_name: info.item.package_name.clone(),
-        split_names: Some(Vec::new()),
+        split_names: Some(split_names(state)),
         version_code: parsed.version_code,
         version_code_major: parsed.version_code_major,
         version_name: parsed.version_name.clone(),
-        split_revision_codes: Some(Vec::new()),
+        split_revision_codes: Some(state.splits.iter().map(|split| split.revision).collect()),
         shared_user_id: manifest.shared_user_id.clone(),
         application_info: Some(info),
         first_install_time: state.first_install_time,
@@ -1405,6 +1420,7 @@ mod tests {
             first_install_time: 1_797_572_248_884,
             last_update_time: 1_797_572_248_884,
             stopped: false,
+            splits: Vec::new(),
         }
     }
 

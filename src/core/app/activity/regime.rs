@@ -244,6 +244,7 @@ pub(super) fn quickcore(
     // Project one post-use state into both bind and package queries. No
     // guest can receive either until the pending commit has succeeded.
     state.stopped = false;
+    state.splits = app.splits().to_vec();
     // Same source as guest CLOCK_MONOTONIC in linux::clock. A host
     // presentation timestamp or elapsedRealtimeNanos is not interchangeable.
     let code_path = state.code_path.clone();

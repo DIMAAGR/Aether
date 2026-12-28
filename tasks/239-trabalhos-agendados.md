@@ -15,7 +15,8 @@
 - [ ] Processo do serviço que morre não prende o trabalho.
 - [x] A Play Store baixa por ele ([evidência](evidencias/238/README.md)).
 - [ ] O AntennaPod baixa por ele.
-- [ ] Abertura e CPU dos apps já Perfect comparadas com a versão anterior.
+- [x] Abertura e memória de cinco apps comparadas com a versão anterior, sem diferença além da variação. [Medição](evidencias/238/README.md#custo-na-abertura).
+- [ ] CPU dos apps já Perfect comparada com a versão anterior.
 - [ ] Casos na suíte diferencial.
 
 ## Fora

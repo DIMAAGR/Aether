@@ -1119,6 +1119,14 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         NSWorkspace.shared.open([pair[0]], withApplicationAt: pair[1], configuration: NSWorkspace.OpenConfiguration())
     }
 
+    private func isArchive(_ file: URL) -> Bool {
+        guard let values = try? file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
+              values.isRegularFile == true, values.isSymbolicLink != true,
+              let handle = try? FileHandle(forReadingFrom: file) else { return false }
+        defer { try? handle.close() }
+        return (try? handle.read(upToCount: 4)) == Data([0x50, 0x4b, 0x03, 0x04])
+    }
+
     private func installApk(_ folder: URL) -> Bool {
         guard let all = try? FileManager.default.contentsOfDirectory(
             at: folder,
@@ -1129,21 +1137,13 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
             return false
         }
         let apks = all.filter { $0.pathExtension.lowercased() == "apk" }
-        guard apks.count == 1,
-              all.count == 1,
-              let file = apks.first,
-              let values = try? file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
-              values.isRegularFile == true, values.isSymbolicLink != true,
-              let handle = try? FileHandle(forReadingFrom: file) else {
+        // More than one is an app that comes in several APKs. Aether checks
+        // that they go together, and the user confirms all of them at once.
+        guard !apks.isEmpty, apks.count == all.count, apks.allSatisfy(isArchive) else {
             print("installer refused invalid staged apk")
             return false
         }
-        defer { try? handle.close() }
-        let magic = (try? handle.read(upToCount: 4)) ?? Data()
-        guard magic == Data([0x50, 0x4b, 0x03, 0x04]) else {
-            print("installer refused non-zip apk")
-            return false
-        }
+        let file = apks.count == 1 ? apks[0] : folder
         let id = Bundle.main.object(forInfoDictionaryKey: "AetherInstaller") as? String ?? "dev.aether.installer"
         guard let installer = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) else {
             print("installer not installed id=\(id)")

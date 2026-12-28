@@ -139,6 +139,7 @@ mod tests {
             first_install_time: 1,
             last_update_time: 1,
             stopped: true,
+            splits: Vec::new(),
         };
         let info = app_info::application_info(&manifest, &state, 0, 0)?;
         let rules = crate::android::package::system_config::Collector::default();

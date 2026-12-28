@@ -32,11 +32,24 @@ O `FileBridge` também fecha uma brecha: o app nunca tem o arquivo, então não 
 
 ## Limites
 
-- Só APK único. Um conjunto com splits é recusado ([AET-205](../../205-instalacao-por-terceiros.md)).
 - Atualização e desinstalação pela loja não foram tentadas.
 - O clique real no Aether Installer e o cancelamento por ele não foram exercitados. Há teste de unidade para os dois fins da sessão.
 - A loja mostra "Uninstall" e não mostra "Open".
 - Um app removido que a sessão nunca consultou não gera `PACKAGE_REMOVED`.
 - Sem comparação com um Android de referência.
 - A loja agendou uma atualização automática do Google Play Services. Ela não rodou. Se rodar, a assinatura é diferente da do microG e a instalação deve ser recusada, o que não foi testado.
-- O custo dos trabalhos agendados na abertura dos apps já Perfect ainda não foi medido.
+- CPU não foi medida na comparação abaixo.
+
+## Custo na abertura
+
+Builds 220 e 221 alternadas, 6 aberturas de cada por app, mesmo laboratório. Mediana e faixa em segundos até o app visível, e memória mediana do processo.
+
+| App | 220 | 221 | Memória 220 → 221 |
+| --- | --- | --- | --- |
+| Fossify Calculator | 2,48 (2,32–2,76) | 2,62 (2,36–3,08) | 376 → 370 MiB |
+| Fossify Notes | 2,48 (2,35–2,66) | 2,45 (2,33–2,74) | 374 → 372 MiB |
+| Fossify Clock | 2,88 (2,60–3,42) | 2,68 (2,58–4,09) | 370 → 380 MiB |
+| AntennaPod | 3,34 (3,13–3,56) | 3,24 (3,03–4,73) | 412 → 418 MiB |
+| VLC | 3,48 (3,30–4,01) | 3,50 (3,33–4,05) | 531 → 533 MiB |
+
+As diferenças ficam dentro da variação de cada build. As 60 aberturas terminaram sem erro.

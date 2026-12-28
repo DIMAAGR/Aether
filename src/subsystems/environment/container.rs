@@ -217,12 +217,30 @@ pub fn validate(path: &Path) -> Result<Report, Failure> {
                 apk.version_name.as_deref().unwrap_or_default(),
             );
         }
-        if details.abis != inventory.abis() {
-            return differs(
-                "ABIs",
-                &details.abis.join(", "),
-                &inventory.abis().join(", "),
-            );
+        let mut abis: Vec<_> = inventory.abis().into_iter().map(str::to_owned).collect();
+        for (name, sha256) in &details.splits {
+            let path = manifest.split_path(name);
+            entry(&root, &path, Kind::File, Rule::ApkMissing)?;
+            let bytes = read(&root, &path, MAX_APK_SIZE, Rule::ApkSize)?;
+            let digest = sha256_hex(&bytes);
+            if digest != *sha256 {
+                let detail = format!("{path}: manifest {sha256}, arquivo {digest}");
+                return Err(Failure::new(Rule::Hash, detail));
+            }
+            let split = package::inspect(&bytes)
+                .map_err(|e| Failure::new(Rule::ApkInvalid, format!("{path}: {e}")))?;
+            let found = &split.manifest;
+            if (&found.package, found.version_code, found.split.as_ref())
+                != (&apk.package, apk.version_code, Some(name))
+            {
+                return differs("split", name, found.split.as_deref().unwrap_or_default());
+            }
+            abis.extend(split.abis().into_iter().map(str::to_owned));
+        }
+        abis.sort_unstable();
+        abis.dedup();
+        if details.abis != abis {
+            return differs("ABIs", &details.abis.join(", "), &abis.join(", "));
         }
     }
     Ok(Report {

@@ -541,9 +541,12 @@ impl Drop for Session {
 /// - Exactly one entry must be the base APK (no `split` attribute) and every
 ///   other entry must declare a distinct non-empty `split` name;
 /// - All APKs must share the exact same `package`, `versionCode`, and signer set.
-fn validate_split_set(staging: &Path, names: &[(String, u64)]) -> Result<(String, usize), String> {
+///
+/// Returns the digest of the set, which an installation then shows.
+fn validate_split_set(staging: &Path, names: &[(String, u64)]) -> Result<String, String> {
+    let mut base = String::new();
+    let mut splits = std::collections::BTreeMap::new();
     let mut base_count = 0usize;
-    let mut split_names = std::collections::BTreeSet::new();
     let mut expected_pkg: Option<String> = None;
     let mut expected_code: Option<i64> = None;
     let mut expected_signers: Option<Vec<String>> = None;
@@ -556,9 +559,12 @@ fn validate_split_set(staging: &Path, names: &[(String, u64)]) -> Result<(String
         let sig_signers = split_signers(&bytes, name)?;
         let m = &inventory.manifest;
         match &m.split {
-            None => base_count += 1,
+            None => {
+                base_count += 1;
+                base = inventory.sha256;
+            }
             Some(split) if !split.is_empty() => {
-                if !split_names.insert(split.clone()) {
+                if splits.insert(split.clone(), inventory.sha256).is_some() {
                     return Err(format!("Duplicate split name {split:?} in session"));
                 }
             }
@@ -597,7 +603,8 @@ fn validate_split_set(staging: &Path, names: &[(String, u64)]) -> Result<(String
             "Split APK session requires exactly one base APK, found {base_count}"
         ));
     }
-    Ok((expected_pkg.unwrap_or_default(), split_names.len()))
+    let splits = splits.iter().map(|(name, digest)| (name.as_str(), digest.as_str()));
+    Ok(crate::android::admission::set_digest(&base, splits))
 }
 
 #[cfg(feature = "keystore")]
@@ -1357,8 +1364,6 @@ impl<A: App> ActivityAuthority<'_, A> {
             ));
         }
         let allowed = self.installs_offered();
-        // The store role never updates without the user.
-        let source = self.install_packages_allowed();
         let session = self.own_session_mut(id)?;
         if session.committed {
             return Err(Refusal::Exception(
@@ -1439,9 +1444,7 @@ impl<A: App> ActivityAuthority<'_, A> {
             let staging = self.own_session(id)?.staging.clone();
             let message = match validate_split_set(&staging, &names) {
                 Err(reason) => reason,
-                Ok((pkg, splits)) => format!(
-                    "Multi-split APK set for {pkg} verified ({splits} splits), awaiting .aet multi-split runtime mount"
-                ),
+                Ok(digest) => return self.install_staged(id, None, digest),
             };
             let session = self.own_session_mut(id)?;
             session.failed = true;
@@ -1457,17 +1460,45 @@ impl<A: App> ActivityAuthority<'_, A> {
                 message,
             });
         }
-        let (single_name, _) = &names[0];
+        let (single, _) = &names[0];
+        let digest = File::open(self.own_session(id)?.staging.join(single))
+            .and_then(|file| sha256_stream_hex(&file, MAX_SPLIT_BYTES))
+            .map_err(|e| unanswered(format!("digest of the staged apk: {e}")))?;
+        self.install_staged(id, Some(single), digest)
+    }
+
+    /// Updates the app when no question is needed, or gives the files to the
+    /// Aether Installer. Without `single`, the session has all the APKs of an
+    /// app that comes in several, and `digest` is of the set.
+    fn install_staged(
+        &mut self,
+        id: i32,
+        single: Option<&str>,
+        digest: String,
+    ) -> Result<CommitOutcome, Refusal> {
+        let uid = self.start.uid;
+        // The store role never updates without the user.
+        let source = self.install_packages_allowed();
         let (staging, apk_path, installer_pkg, require_user_action, package_source) = {
             let session = self.own_session_mut(id)?;
-            let src = session.staging.join(single_name);
-            let apk_path = if !single_name.to_ascii_lowercase().ends_with(".apk") {
-                let dst = session.staging.join("package.apk");
-                std::fs::rename(&src, &dst)
+            // An installation reads the files with this extension.
+            for name in session.splits.keys() {
+                if name.to_ascii_lowercase().ends_with(".apk") {
+                    continue;
+                }
+                let named = match single {
+                    Some(_) => "package.apk".to_owned(),
+                    None => format!("{name}.apk"),
+                };
+                std::fs::rename(session.staging.join(name), session.staging.join(named))
                     .map_err(|e| unanswered(format!("rename staged apk: {e}")))?;
-                dst
-            } else {
-                src
+            }
+            let apk_path = match single {
+                Some(name) if name.to_ascii_lowercase().ends_with(".apk") => {
+                    session.staging.join(name)
+                }
+                Some(_) => session.staging.join("package.apk"),
+                None => session.staging.clone(),
             };
             session
                 .read_only()
@@ -1558,13 +1589,9 @@ impl<A: App> ActivityAuthority<'_, A> {
             kept
         };
         if handed {
-            let digest = File::open(&apk_path)
-                .and_then(|file| sha256_stream_hex(&file, MAX_SPLIT_BYTES))
-                .inspect_err(|error| eprintln!("package-installer: digest: {error}"))
-                .ok();
             let session = self.own_session_mut(id)?;
             session.kept = true;
-            session.digest = digest;
+            session.digest = Some(digest);
             // A store that r1 trusts never has to show the question, so it
             // hears only of the end.
             if !self.start.permissions.store(uid) {

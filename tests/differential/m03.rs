@@ -3145,10 +3145,24 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                     }
                     // `admit_package_code` checks the whole file before any use.
                     let apk = Artifact::open_unread(&snapshot.join("installed.apk"))?;
+                    // The other APKs of the same app, each by its own digest.
+                    let listed = std::env::var("AETHER_TEST_INSTALLED_SPLITS").unwrap_or_default();
+                    let mut splits = Vec::new();
+                    for row in listed.split(',').filter(|row| !row.is_empty()) {
+                        let (name, digest) = row.split_once('=').ok_or("installed split")?;
+                        let name = format!("split_{name}.apk");
+                        if name.contains('/') {
+                            return Err("unexpected installed split".into());
+                        }
+                        let copy = snapshot.join(aether::INSTALLED_SPLITS).join(&name);
+                        splits.push((name, digest, Artifact::open_unread(&copy)?));
+                    }
                     // Native code of the admitted APK, before the linker or any guest code.
                     let admission = std::time::Instant::now();
                     let images = aether::stages::timed("worker.native_code", || {
-                        aether::linux::admit_package_code(&apk, hash)
+                        let mut apks = vec![(&apk, hash)];
+                        apks.extend(splits.iter().map(|(_, digest, file)| (file, *digest)));
+                        aether::linux::admit_package_code(&apks)
                     })?;
                     if !images.is_empty() {
                         eprintln!(
@@ -3205,6 +3219,12 @@ fn launch(profile: &str, args: &[String], trace: bool) -> Result<i64, Box<dyn st
                         0o644,
                     )?;
                     aether::linux::publish_filesystem(guest.as_bytes(), system_fs)?;
+                    for (name, _, file) in splits {
+                        let path = guest.replace("/base.apk", &format!("/{name}"));
+                        let path = path.as_bytes();
+                        aether::linux::publish_system_image_node(path, file, 1000, 1000, 0o644)?;
+                        aether::linux::publish_filesystem(path, system_fs)?;
+                    }
                 }
                 if framework_launcher {
                     let (guest, name, digest) = if system_server_launcher {

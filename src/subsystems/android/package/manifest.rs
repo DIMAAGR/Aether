@@ -104,6 +104,32 @@ pub(super) const TARGET_ACTIVITY: AndroidAttr = AndroidAttr {
     id: 0x0101_0202,
 };
 
+#[cfg(feature = "keystore")]
+const IS_SPLIT_REQUIRED: AndroidAttr = AndroidAttr {
+    name: "isSplitRequired",
+    id: 0x0101_0591,
+};
+#[cfg(feature = "keystore")]
+const ISOLATED_SPLITS: AndroidAttr = AndroidAttr {
+    name: "isolatedSplits",
+    id: 0x0101_054b,
+};
+#[cfg(feature = "keystore")]
+const REQUIRED_SPLIT_TYPES: AndroidAttr = AndroidAttr {
+    name: "requiredSplitTypes",
+    id: 0x0101_064e,
+};
+#[cfg(feature = "keystore")]
+const SPLIT_TYPES: AndroidAttr = AndroidAttr {
+    name: "splitTypes",
+    id: 0x0101_064f,
+};
+#[cfg(feature = "keystore")]
+const REVISION_CODE: AndroidAttr = AndroidAttr {
+    name: "revisionCode",
+    id: 0x0101_04d5,
+};
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Manifest {
     pub package: String,
@@ -305,11 +331,13 @@ impl Manifest {
     }
 }
 
-/// `android:value` of a `<meta-data>`.
+/// `android:name` and `android:value` of a `<meta-data>`.
 const METADATA_VALUE: u32 = 0x0101_0024;
 
 fn values(metadata: &mut [Attribute]) -> impl Iterator<Item = &mut Attribute> {
-    (metadata.iter_mut()).filter(|attribute| attribute.resource_id == Some(METADATA_VALUE))
+    (metadata.iter_mut()).filter(|attribute| {
+        [Some(METADATA_VALUE), Some(NAME.id)].contains(&attribute.resource_id)
+    })
 }
 
 impl Declared {
@@ -1190,6 +1218,44 @@ pub(super) fn find(attributes: &[Attribute], attr: AndroidAttr) -> Option<&Value
 }
 
 impl Manifest {
+    /// `ApkLite.isSplitRequired`.
+    pub(crate) fn needs_splits(&self) -> bool {
+        matches!(
+            find(&self.declared.manifest, IS_SPLIT_REQUIRED),
+            Some(Value::Bool(true))
+        )
+    }
+
+    pub(crate) fn isolates_splits(&self) -> bool {
+        matches!(
+            find(&self.declared.manifest, ISOLATED_SPLITS),
+            Some(Value::Bool(true))
+        )
+    }
+
+    /// The types of split that this APK needs in the set, and those that it is.
+    pub(crate) fn split_types(&self) -> [Vec<String>; 2] {
+        [REQUIRED_SPLIT_TYPES, SPLIT_TYPES].map(|attr| {
+            string(&self.declared.manifest, attr)
+                .unwrap_or_default()
+                .split(',')
+                .map(|kind| kind.trim().to_owned())
+                .filter(|kind| !kind.is_empty())
+                .collect()
+        })
+    }
+
+    pub(crate) fn revision(&self) -> i32 {
+        int(&self.declared.manifest, REVISION_CODE)
+            .and_then(|value| value.try_into().ok())
+            .unwrap_or_default()
+    }
+
+    /// Components, which a split would add to those of the base APK.
+    pub(crate) fn has_components(&self) -> bool {
+        self.activities + self.services + self.providers + self.receivers != 0
+    }
+
     /// Direct declarations, including SDK-qualified tags. Not effective grants.
     #[cfg(feature = "keystore")]
     pub(crate) fn declared_permission_names(&self) -> Vec<String> {
@@ -1881,7 +1947,17 @@ pub(super) mod tests {
         ] {
             assert_eq!(metadata(&[types]), value);
         }
+        // The name of a metadata is only ever a string.
+        let named = |types: &[Vec<u8>]| {
+            let item = E("meta-data", vec![("value", V::S("v")), ("name", V::R(0x7f01_0000))], vec![]);
+            let root = E("manifest", vec![], vec![E("application", vec![], vec![item])]);
+            let mut manifest = parse(&compile(&root, "dev.app")).unwrap();
+            manifest.declared.resolve_components(&table(types));
+            find(&manifest.declared.application_metadata[0], NAME).cloned()
+        };
+        assert_eq!(named(&text), Some(name.clone()));
         let reference = Value::Reference(0x7f01_0000);
+        assert_eq!(named(&[typed(0, 0x10, 7)]), Some(reference.clone()));
         // The wrong type, a string outside the pool and a qualified one.
         for (attribute, types) in [
             ("authorities", vec![typed(0, 0x12, 1)]),

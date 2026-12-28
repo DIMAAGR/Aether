@@ -92,8 +92,14 @@ enum InstallerCLI {
 
     init(_ file: URL) { self.file = file }
 
-    private static func readSourceMeta(nextTo apk: URL) -> InstallSourceMeta? {
-        let sidecar = apk.deletingLastPathComponent().appendingPathComponent(".aether-source.json")
+    /// The folder of the file, or the folder itself when an app comes in
+    /// several APKs.
+    private static func folder(of item: URL) -> URL {
+        item.pathExtension.lowercased() == "apk" ? item.deletingLastPathComponent() : item
+    }
+
+    private static func readSourceMeta(nextTo item: URL) -> InstallSourceMeta? {
+        let sidecar = folder(of: item).appendingPathComponent(".aether-source.json")
         guard let values = try? sidecar.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
               values.isRegularFile == true,
               values.isSymbolicLink != true,
@@ -109,14 +115,15 @@ enum InstallerCLI {
     /// The files of an app that asked for the installation leave with this
     /// window, and the session that waits hears how it ended.
     func releaseStaged() {
-        let folder = file.deletingLastPathComponent()
+        let folder = Self.folder(of: file)
         guard folder.lastPathComponent.hasPrefix("aether-pi-"), Self.readSourceMeta(nextTo: file) != nil else { return }
         try? FileManager.default.removeItem(at: folder)
     }
 
     func inspect() {
-        guard file.isFileURL, file.pathExtension.lowercased() == "apk" else {
-            error = "Escolha um arquivo .apk local."
+        let directory = (try? file.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
+        guard file.isFileURL, directory || file.pathExtension.lowercased() == "apk" else {
+            error = "Escolha um arquivo .apk local ou a pasta com os APKs de um app."
             return
         }
         let path = file.path
@@ -292,7 +299,7 @@ enum InstallerCLI {
         let picker = NSOpenPanel()
         picker.allowedContentTypes = [UTType(filenameExtension: "apk") ?? .data]
         picker.allowsMultipleSelection = true
-        picker.canChooseDirectories = false
+        picker.canChooseDirectories = true
         if picker.runModal() == .OK { open(picker.urls) }
     }
 }

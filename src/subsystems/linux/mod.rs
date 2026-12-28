@@ -503,15 +503,33 @@ pub fn observe_visual_files(closure: &str) {
         .observe_visual_files(closure);
 }
 
-/// Admite o código nativo arm64 de um APK que o chamador já verificou pelo
+/// Admite o código nativo arm64 dos APKs do app, que o chamador já verificou pelo
 /// digest admitido, antes de qualquer código do convidado. Só as faixas
 /// executáveis lidas dos ELF do pacote passam a poder ser mapeadas RX, e
 /// continuam sujeitas à reescrita de SVC e do registrador de thread.
 /// Devolve cada arquivo admitido, pela entrada do ZIP e SHA-256.
 pub fn admit_package_code(
+    apks: &[(&std::fs::File, &str)],
+) -> std::io::Result<Vec<(Option<String>, String)>> {
+    let mut admitted = Vec::new();
+    let mut code = Vec::new();
+    for (apk, digest) in apks {
+        for (entry, image) in package_code(apk, digest)? {
+            admitted.push((entry, image.digest.clone()));
+            code.push(image);
+        }
+    }
+    if !code.is_empty() {
+        crate::platforms::thread_pointer::admit_package_code(code)?;
+    }
+    Ok(admitted)
+}
+
+/// The native code in one APK, by its entry.
+fn package_code(
     apk: &std::fs::File,
     digest: &str,
-) -> std::io::Result<Vec<(Option<String>, String)>> {
+) -> std::io::Result<Vec<(Option<String>, crate::platforms::thread_pointer::CodeImage)>> {
     use crate::platforms::thread_pointer::CodeImage;
     use std::os::unix::fs::FileExt;
     use crate::platforms::stages::timed_bytes;
@@ -524,14 +542,7 @@ pub fn admit_package_code(
     }
     let images = timed_bytes("images.inspect", size, || crate::android::package::native_code_images(&bytes))
         .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e.message))?;
-    if images.is_empty() {
-        return Ok(Vec::new());
-    }
-    let admitted = images
-        .iter()
-        .map(|image| (image.entry.clone(), image.digest.clone()))
-        .collect();
-    let images = images
+    images
         .into_iter()
         .map(|image| {
             let segments = image
@@ -539,16 +550,16 @@ pub fn admit_package_code(
                 .into_iter()
                 .map(code_segment)
                 .collect::<std::io::Result<Vec<_>>>()?;
-            Ok(CodeImage {
+            let late = image.late.map(code_segment).transpose()?;
+            let code = CodeImage {
                 digest: image.digest,
                 len: image.len,
                 segments,
-                late: image.late.map(code_segment).transpose()?,
-            })
+                late,
+            };
+            Ok((image.entry, code))
         })
-        .collect::<std::io::Result<Vec<_>>>()?;
-    crate::platforms::thread_pointer::admit_package_code(images)?;
-    Ok(admitted)
+        .collect()
 }
 
 fn code_segment(

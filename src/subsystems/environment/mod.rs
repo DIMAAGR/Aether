@@ -6,5 +6,5 @@ mod manifest;
 
 pub use container::{Failure, Report, Rule, validate};
 #[cfg(feature = "keystore")]
-pub(crate) use manifest::FIRST_BASE;
+pub(crate) use manifest::{FIRST_BASE, MAX_SPLITS};
 pub use manifest::{Details, MANIFEST_LIMIT, MANIFEST_NAME, Manifest, ManifestInstallSource};

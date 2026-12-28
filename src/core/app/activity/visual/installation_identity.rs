@@ -143,6 +143,24 @@ impl NativeFreshSettingsProof {
         }
     }
 
+    /// The volume moved to another version of the app. What the record says
+    /// of the volume stays, so a record of another volume is refused.
+    pub(super) fn rebind(dir: &File, volume: &File, entry: catalog::Entry) -> io::Result<()> {
+        let old = match private_files::read_object(dir, Self::ORIGIN, 160) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+            result => result?.0,
+        };
+        let (_, record) = Self::launcher_record(entry, volume)?;
+        let whose = |record: &[u8]| record.rsplitn(2, |b| *b == b' ').nth(1).map(<[u8]>::to_vec);
+        if whose(&old) != whose(record.as_bytes()) {
+            return Err(DENIED.into());
+        }
+        if old != record.as_bytes() {
+            private_files::publish(dir, Self::ORIGIN, record.as_bytes(), true)?;
+        }
+        Ok(())
+    }
+
     pub(super) fn reopen(
         dir: &File,
         volume: &File,

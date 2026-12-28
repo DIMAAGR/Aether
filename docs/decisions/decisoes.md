@@ -1969,3 +1969,50 @@ O ajuste por proporção ampliava o conteúdo e o teto fixo de 800 pontos deixav
 **Consequências.** Um app aberto pode gastar CPU e rede com trabalhos que antes eram recusados. Medir abertura e consumo dos apps já Perfect.
 
 **Revisão.** Rever quando existir execução com o app fechado.
+
+## ADR 119 — App entregue em vários APKs
+
+- **Estado.** Decidida em 28/12/2026, dentro do contrato do Android 15 r1 e da autorização de instalar apps pela loja no laboratório. Tarefa: [AET-205](../../tasks/205-instalacao-por-terceiros.md).
+- **Contexto.** A Play Store entrega a maioria dos apps como um APK base e outros com o código nativo, os recursos de densidade e os idiomas. O Aether conferia o conjunto e recusava a instalação.
+
+**Decisão.**
+
+1. O conjunto inteiro é a identidade do app. Cada APK precisa ter o mesmo pacote, a mesma versão e o mesmo signatário do base, e um nome de split próprio e válido.
+2. O recibo da pasta `.aet` guarda nome e SHA-256 de cada APK (schema 1.4). Cada abertura confere hash, assinatura e manifesto de todos, como já faz com o base.
+3. Os APKs ficam intactos em `split_<nome>.apk`, ao lado de `base.apk`, como no Android. O Aether não junta nem reassina arquivos.
+4. O código nativo de qualquer APK do conjunto segue as regras do base: só roda o que foi lido do ELF admitido.
+5. O app recebe `splitNames`, `splitSourceDirs` e `splitRevisionCodes` do conjunto conferido.
+6. Um base que exige splits só instala com os tipos que ele pede (`INSTALL_FAILED_MISSING_SPLIT` no r1).
+7. O instalador e a CLI recebem a pasta que contém os APKs. A confirmação vale para o conjunto mostrado.
+
+**Recusado por enquanto, com motivo.** Split que declara componentes, `isolatedSplits` e módulo entregue depois da instalação.
+
+**Alternativas recusadas.**
+
+| Alternativa | Motivo |
+| --- | --- |
+| Juntar tudo em um APK | Perde a assinatura original, e o app deixaria de ser o que a loja entregou |
+| Guardar só o base e extrair as bibliotecas | Recursos e idiomas sumiriam, e a origem do código não seria conferida na abertura |
+
+**Consequências.** Um app com vários APKs lê e confere mais arquivos ao abrir. App de um APK só não faz trabalho a mais.
+
+**Revisão.** Rever quando um app escolhido exigir um dos casos recusados.
+
+## ADR 120 — Atualização troca o código e mantém os dados
+
+- **Estado.** Decidida em 28/12/2026, dentro do contrato do Android 15 r1. Tarefa: [AET-205](../../tasks/205-instalacao-por-terceiros.md).
+- **Contexto.** `aether install --update` trocava o APK do container e avançava a geração. O volume de dados continuava com o código e o registro da versão anterior, e o app atualizado não abria mais ("os dados guardados não pertencem a este APK").
+
+**Decisão.** A primeira preparação depois da atualização segue a ordem do Android:
+
+1. O código novo é escrito em um diretório próprio de `/data/app`, ao lado do antigo.
+2. `packages.xml` passa a nomear o código novo em uma única troca verificada. UID, domínio, data da primeira instalação e estado parado continuam. Mudam versão, SDK alvo, caminho e data da atualização.
+3. O código antigo e o conteúdo de `code_cache` são apagados.
+
+O volume só aceita a troca com assinatura compatível, conferida de novo no APK antigo guardado, e com versão igual ou maior. Se algo parar no meio, o registro diz qual diretório vale, e a abertura seguinte apaga o outro. Sem um diretório que o registro nomeie, nada é apagado.
+
+**Alternativas recusadas.** Recriar o volume perde os dados do usuário. Trocar só o arquivo do APK no mesmo caminho deixa um intervalo em que registro e código não combinam.
+
+**Consequências.** A atualização custa uma leitura do APK antigo e duas conferências de assinatura, uma única vez. Aberturas comuns leem mais um registro curto. `MY_PACKAGE_REPLACED` ainda não é entregue.
+
+**Revisão.** Rever ao entregar esse aviso ou ao aceitar atualização com o app aberto.

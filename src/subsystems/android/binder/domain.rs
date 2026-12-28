@@ -1653,6 +1653,7 @@ fn hosted_font_binding_is_restricted_to_the_admitted_process() {
             "org.example.adr110.Main".into(),
             35,
             declared,
+            Vec::new(),
         )
         .expect("bind external session");
         let ext_owner = FixturePrincipal::HostedActivity(ext);

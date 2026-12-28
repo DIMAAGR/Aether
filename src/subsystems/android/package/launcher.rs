@@ -21,9 +21,42 @@ const PICTURE_IN_PICTURE: AndroidAttr = attr("supportsPictureInPicture", 0x0101_
 const AUTO_REMOVE: AndroidAttr = attr("autoRemoveFromRecents", 0x0101_0447);
 const MAX_RECENTS: AndroidAttr = attr("maxRecents", 0x0101_0446);
 const DIRECT_BOOT_AWARE: AndroidAttr = attr("directBootAware", 0x0101_0505);
-const FITS_SYSTEM_WINDOWS: AndroidAttr = attr("fitsSystemWindows", 0x0101_00dd);
+const RECREATE_ON: AndroidAttr = attr("recreateOnConfigChanges", 0x0101_0547);
+const UI_OPTIONS: AndroidAttr = attr("uiOptions", 0x0101_0398);
+const PERSISTABLE_MODE: AndroidAttr = attr("persistableMode", 0x0101_042d);
+const COLOR_MODE: AndroidAttr = attr("colorMode", 0x0101_054a);
+const ROTATION_ANIMATION: AndroidAttr = attr("rotationAnimation", 0x0101_053a);
+const INHERIT_SHOW_WHEN_LOCKED: AndroidAttr = attr("inheritShowWhenLocked", 0x0101_059c);
+const MAX_ASPECT_RATIO: AndroidAttr = attr("maxAspectRatio", 0x0101_0560);
+const MIN_ASPECT_RATIO: AndroidAttr = attr("minAspectRatio", 0x0101_059b);
 
-/// Attributes of a direct activity, whether launcher or explicit target.
+/// Attributes that are only a bit of `ActivityInfo.flags`, false by default.
+const FLAGS: [(AndroidAttr, i32); 21] = [
+    (attr("multiprocess", 0x0101_0013), 0x0001),
+    (FINISH_ON_TASK_LAUNCH, 0x0002),
+    (CLEAR_TASK_ON_LAUNCH, 0x0004),
+    (attr("alwaysRetainTaskState", 0x0101_0203), 0x0008),
+    (attr("stateNotNeeded", 0x0101_0016), 0x0010),
+    (EXCLUDE_FROM_RECENTS, 0x0020),
+    (NO_HISTORY, FLAG_NO_HISTORY),
+    (attr("finishOnCloseSystemDialogs", 0x0101_02a7), 0x0100),
+    // FLAG_SHOW_FOR_ALL_USERS, by either name.
+    (SHOW_ON_LOCK_SCREEN, 0x0400),
+    (attr("showForAllUsers", 0x0101_04ef), 0x0400),
+    (attr("immersive", 0x0101_02c0), 0x0800),
+    (attr("relinquishTaskIdentity", 0x0101_0476), 0x1000),
+    (AUTO_REMOVE, 0x2000),
+    (attr("resumeWhilePausing", 0x0101_04b2), 0x4000),
+    (VISIBLE_TO_INSTANT_APPS, 0x0010_0000),
+    (PICTURE_IN_PICTURE, 0x0040_0000),
+    (attr("showWhenLocked", 0x0101_0569), 0x0080_0000),
+    (TURN_SCREEN_ON, 0x0100_0000),
+    (attr("preferMinimalPostProcessing", 0x0101_060c), 0x0200_0000),
+    (attr("allowUntrustedActivityEmbedding", 0x0101_0669), 0x1000_0000),
+    (attr("allowEmbedded", 0x0101_03f5), i32::MIN),
+];
+
+/// What `project` reads of a direct activity besides `FLAGS`.
 const ACTIVITY: &[AndroidAttr] = &[
     NAME,
     ENABLED,
@@ -34,29 +67,43 @@ const ACTIVITY: &[AndroidAttr] = &[
     LAUNCH_MODE,
     DOCUMENT_MODE,
     SOFT_INPUT_MODE,
-    SHOW_ON_LOCK_SCREEN,
-    TURN_SCREEN_ON,
     THEME,
     HARDWARE_ACCELERATED,
     CONFIG_CHANGES,
+    RECREATE_ON,
     PARENT_ACTIVITY,
     PROCESS,
     SCREEN_ORIENTATION,
     TASK_AFFINITY,
     ALLOW_TASK_REPARENTING,
-    CLEAR_TASK_ON_LAUNCH,
-    EXCLUDE_FROM_RECENTS,
-    NO_HISTORY,
-    FINISH_ON_TASK_LAUNCH,
-    PICTURE_IN_PICTURE,
-    AUTO_REMOVE,
-    VISIBLE_TO_INSTANT_APPS,
     MAX_RECENTS,
     DIRECT_BOOT_AWARE,
     PERMISSION,
     RESIZEABLE_ACTIVITY,
     ON_BACK_INVOKED,
-    FITS_SYSTEM_WINDOWS,
+    UI_OPTIONS,
+    PERSISTABLE_MODE,
+    COLOR_MODE,
+    ROTATION_ANIMATION,
+    INHERIT_SHOW_WHEN_LOCKED,
+    MAX_ASPECT_RATIO,
+    MIN_ASPECT_RATIO,
+];
+/// The rest of `AndroidManifestActivity` in r1 that changes an answer, with
+/// no model here yet.
+const ACTIVITY_REFUSED: [AndroidAttr; 12] = [
+    attr("description", 0x0101_0020),
+    attr("banner", 0x0101_03f2),
+    attr("logo", 0x0101_02be),
+    attr("systemUserOnly", 0x0101_068d),
+    attr("lockTaskMode", 0x0101_04ed),
+    attr("enableVrMode", 0x0101_0525),
+    attr("splitName", 0x0101_0549),
+    attr("forceQueryable", 0x0101_0608),
+    attr("attributionTags", 0x0101_0642),
+    attr("knownActivityEmbeddingCerts", 0x0101_066a),
+    attr("requiredDisplayCategory", 0x0101_0679),
+    attr("requireContentUriPermissionFromCaller", 0x0101_069b),
 ];
 /// `ActivityInfo.FLAG_NO_HISTORY`.
 pub(crate) const FLAG_NO_HISTORY: i32 = 0x0080;
@@ -103,6 +150,31 @@ pub(super) fn check_attributes(element: &Element<'_>, supported: &[AndroidAttr])
     Ok(())
 }
 
+/// The parser never asks for an attribute that is not of an activity, like
+/// `targetActivity`, or that is newer than it. An app may have any of them.
+fn check_activity(element: &Element<'_>) -> io::Result<()> {
+    let supported: Vec<_> = (ACTIVITY.iter().copied())
+        .chain(FLAGS.map(|(attribute, _)| attribute))
+        .collect();
+    check_asked(element, &supported, &ACTIVITY_REFUSED)
+}
+
+fn check_asked(
+    element: &Element<'_>,
+    supported: &[AndroidAttr],
+    refused: &[AndroidAttr],
+) -> io::Result<()> {
+    let asked: Vec<_> = (element.attributes.iter())
+        .filter(|one| [supported, refused].iter().any(|list| known(one, list).is_some()))
+        .cloned()
+        .collect();
+    let element = Element {
+        tag: element.tag,
+        attributes: &asked,
+    };
+    check_attributes(&element, supported)
+}
+
 /// What `AndroidManifestActivityAlias` has of an alias. The parser never
 /// asks for anything else there, `launchMode` among them: the target decides.
 fn check_alias(element: &Element<'_>, permission: bool) -> io::Result<()> {
@@ -125,21 +197,13 @@ fn check_alias(element: &Element<'_>, permission: bool) -> io::Result<()> {
         attr("allowUntrustedActivityEmbedding", 0x0101_0669),
         attr("knownActivityEmbeddingCerts", 0x0101_066a),
     ];
-    let asked: Vec<_> = (element.attributes.iter())
-        .filter(|one| {
-            [&READ[..], &REFUSED, &[PERMISSION]]
-                .iter()
-                .any(|list| known(one, list).is_some())
-        })
-        .cloned()
-        .collect();
-    let element = Element {
-        tag: element.tag,
-        attributes: &asked,
-    };
-    let mut supported = READ.to_vec();
-    supported.extend(permission.then_some(PERMISSION));
-    check_attributes(&element, &supported)
+    let (mut supported, mut refused) = (READ.to_vec(), REFUSED.to_vec());
+    if permission {
+        supported.push(PERMISSION);
+    } else {
+        refused.push(PERMISSION);
+    }
+    check_asked(element, &supported, &refused)
 }
 
 pub(crate) fn launcher_info(
@@ -230,7 +294,7 @@ fn project(
         tag: "activity",
         attributes,
     };
-    check_attributes(&element, ACTIVITY)?;
+    check_activity(&element)?;
     // ParsedActivityImpl.makeAlias inherits launch policy, not exported,
     // enabled or permission. A private target remains private.
     if app.item.package_name.as_deref() != Some(manifest.package.as_str())
@@ -267,7 +331,7 @@ fn project(
                 tag: "activity",
                 attributes,
             };
-            check_attributes(&leaf, ACTIVITY)?;
+            check_activity(&leaf)?;
             component = index;
             if entry.is_alias
                 || !leaf.bool(true, ENABLED)?
@@ -375,34 +439,21 @@ fn project(
     )? {
         flags |= 0x0040;
     }
-    if element.bool(false, CLEAR_TASK_ON_LAUNCH)? {
-        flags |= 0x0004;
-    }
-    if element.bool(false, EXCLUDE_FROM_RECENTS)? {
-        flags |= 0x0020;
-    }
-    if element.bool(false, NO_HISTORY)? {
-        flags |= FLAG_NO_HISTORY;
-    }
-    if element.bool(false, PICTURE_IN_PICTURE)? {
-        flags |= 0x0040_0000; // FLAG_SUPPORTS_PICTURE_IN_PICTURE
-    }
-    if element.bool(false, AUTO_REMOVE)? {
-        flags |= 0x2000; // FLAG_AUTO_REMOVE_FROM_RECENTS
-    }
-    if element.bool(false, FINISH_ON_TASK_LAUNCH)? {
-        flags |= 0x0002;
-    }
-    if element.bool(false, VISIBLE_TO_INSTANT_APPS)? {
-        flags |= 0x0010_0000; // FLAG_VISIBLE_TO_INSTANT_APP
-    }
-    if element.bool(false, SHOW_ON_LOCK_SCREEN)? {
-        flags |= 0x0400; // FLAG_SHOW_FOR_ALL_USERS
-    }
-    if element.bool(false, TURN_SCREEN_ON)? {
-        flags |= 0x0100_0000;
+    for (attribute, flag) in FLAGS {
+        if element.bool(false, attribute)? {
+            flags |= flag;
+        }
     }
     let mut private_flags = 1 << 1; // PRIVATE_FLAG_HOME_TRANSITION_SOUND
+    if element.bool(false, INHERIT_SHOW_WHEN_LOCKED)? {
+        private_flags |= 1; // FLAG_INHERIT_SHOW_WHEN_LOCKED
+    }
+    // setMaxAspectRatio and setMinAspectRatio do nothing for a window that
+    // can be resized. The others have no model here.
+    let bounded = [MAX_ASPECT_RATIO, MIN_ASPECT_RATIO].map(|a| element.value(a).is_some());
+    if resize_mode == 0 && bounded.contains(&true) {
+        return Err(unsupported("aspect ratio of an unresizeable activity"));
+    }
     if element.value(ON_BACK_INVOKED).is_some() {
         // PRIVATE_FLAG_ENABLE and DISABLE_ON_BACK_INVOKED_CALLBACK.
         private_flags |= if element.bool(false, ON_BACK_INVOKED)? {
@@ -448,11 +499,14 @@ fn project(
         screen_orientation,
         parent_activity_name: class_name(&manifest.package, element.string(PARENT_ACTIVITY)?),
         soft_input_mode: element.int(0, SOFT_INPUT_MODE)?,
-        config_changes: element.int(0, CONFIG_CHANGES)? | 1 | 2, // CONFIG_MCC | CONFIG_MNC
-        ui_options: app.ui_options,
+        // getActivityConfigChanges: CONFIG_MCC and CONFIG_MNC unless asked for.
+        config_changes: element.int(0, CONFIG_CHANGES)? | (!element.int(0, RECREATE_ON)? & 3),
+        ui_options: element.int(app.ui_options, UI_OPTIONS)?,
+        persistable_mode: element.int(0, PERSISTABLE_MODE)?,
+        color_mode: element.int(0, COLOR_MODE)?,
         max_recents: element.int((if low_ram { 36 } else { 48 }) / 6, MAX_RECENTS)?,
         resize_mode,
-        rotation_animation: -1,
+        rotation_animation: element.int(-1, ROTATION_ANIMATION)?,
         known_embedding_certs: Some(Vec::new()),
         ..ActivityInfo::default()
     })
@@ -526,30 +580,34 @@ mod tests {
     }
 
     #[test]
-    fn fits_system_windows_is_accepted_while_unknown_or_duplicate_fail() {
-        let ok = [bool_attr("fitsSystemWindows", 0x0101_00dd, true)];
-        let ok = Element {
-            tag: "activity",
-            attributes: &ok,
+    fn an_activity_is_read_only_for_what_android_reads_there() {
+        let check = |name: &'static str, id: u32, times: usize| {
+            let attributes = vec![bool_attr(name, id, true); times];
+            let element = Element {
+                tag: "activity",
+                attributes: &attributes,
+            };
+            check_activity(&element).map_err(|e| e.to_string())
         };
-        assert!(check_attributes(&ok, ACTIVITY).is_ok());
-
-        let unknown = [bool_attr("noSuchAttr", 0x0101_ffff, true)];
-        let unknown = Element {
-            tag: "activity",
-            attributes: &unknown,
+        assert!(check("targetActivity", 0x0101_0202, 1).is_ok());
+        assert!(check("fromTheFuture", 0x0101_0999, 1).is_ok());
+        for times in [1, 2] {
+            assert!(check("fitsSystemWindows", 0x0101_00dd, times).is_ok());
+        }
+        assert!(check("immersive", 0x0101_02c0, 1).is_ok());
+        assert!(check("immersive", 0x0101_02c0, 2).is_err());
+        assert!(check("logo", 0x0101_02be, 1).unwrap_err().contains("android:logo"));
+        for (index, (a, _)) in FLAGS.iter().enumerate() {
+            assert!(FLAGS[index + 1..].iter().all(|(b, _)| a.id != b.id));
+            assert!(ACTIVITY.iter().chain(&ACTIVITY_REFUSED).all(|b| a.id != b.id));
+        }
+        // Where the whole list of r1 is not known here, what is odd is refused.
+        let odd = [bool_attr("noSuchAttr", 0x0101_ffff, true)];
+        let odd = Element {
+            tag: "service",
+            attributes: &odd,
         };
-        assert!(check_attributes(&unknown, ACTIVITY).is_err());
-
-        let dup = [
-            bool_attr("fitsSystemWindows", 0x0101_00dd, true),
-            bool_attr("fitsSystemWindows", 0x0101_00dd, false),
-        ];
-        let dup = Element {
-            tag: "activity",
-            attributes: &dup,
-        };
-        assert!(check_attributes(&dup, ACTIVITY).is_err());
+        assert!(check_attributes(&odd, ACTIVITY).is_err());
     }
 
     #[test]

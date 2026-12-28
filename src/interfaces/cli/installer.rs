@@ -45,7 +45,7 @@ pub(super) fn preview(path: &Path) -> io::Result<bool> {
         r#"{{"package":{},"label":{},"digest":{},"size":{},"version":{},"code":{},"minimum":{},"target":{},"abi":{},"scheme":{},"signer":{},"permissions":[{}]{}}}"#,
         quoted(&m.package),
         quoted(label),
-        quoted(&apk.sha256),
+        quoted(&preview.digest),
         apk.size,
         quoted(m.version_name.as_deref().unwrap_or("—")),
         quoted(&m.version_code.map(|v| v.to_string()).unwrap_or_default()),
@@ -98,6 +98,9 @@ pub(super) fn install(path: &Path) -> io::Result<bool> {
         text(preview.label.as_deref().unwrap_or(&m.package))
     );
     println!("pacote: {}", text(&m.package));
+    if !preview.splits.is_empty() {
+        println!("partes: base, {}", text(&preview.splits.join(", ")));
+    }
     println!(
         "versão: {} ({})",
         text(m.version_name.as_deref().unwrap_or("ausente")),
@@ -164,7 +167,7 @@ pub(super) fn install(path: &Path) -> io::Result<bool> {
     aether::activity::install_with_options(
         path,
         aether::activity::InstallOptions {
-            confirmed: Some(apk.sha256.clone()),
+            confirmed: Some(preview.digest.clone()),
             allow_update,
             install_source: None,
         },

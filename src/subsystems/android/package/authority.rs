@@ -1474,6 +1474,7 @@ mod tests {
                     first_install_time: 1_797_572_248_884,
                     last_update_time: 1_797_572_248_884,
                     stopped: false,
+                    splits: Vec::new(),
                 },
             }],
             features: FeatureTable::new(Box::new(move || {

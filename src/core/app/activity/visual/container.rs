@@ -3,7 +3,7 @@
 //! sufficient authority to enter a worker.
 use super::*;
 use crate::android::{
-    admission::package_name,
+    admission::{package_name, set_digest},
     package::{
         self,
         signature::{Lineage, Signers},
@@ -14,6 +14,8 @@ use crate::platforms::{app_launcher, private_files as files};
 use crate::subsystems::environment::{
     Details, FIRST_BASE, MANIFEST_LIMIT, MANIFEST_NAME, Manifest, ManifestInstallSource,
 };
+use super::splits::SplitApk;
+use crate::platforms::memory::file::ReadOnlyMap;
 use files::Held;
 use std::io::ErrorKind;
 use std::os::unix::ffi::OsStringExt;
@@ -338,6 +340,7 @@ pub(in crate::core::app::activity) fn install_source(
     }
 }
 
+#[cfg(test)]
 fn publish(
     parent: &File,
     inventory: &package::Inventory,
@@ -345,7 +348,8 @@ fn publish(
     identity: (Vec<String>, Lineage),
     step: impl FnMut(Step) -> io::Result<()>,
 ) -> io::Result<()> {
-    publish_with_options(parent, inventory, bytes, identity, false, None, step)
+    let apks = Apks { inventory, bytes, splits: &[] };
+    publish_with_options(parent, apks, identity, false, None, step)
 }
 
 /// Who signed what is installed, as its record keeps it.
@@ -356,20 +360,118 @@ fn installed_signers(details: &Details) -> Signers<'_> {
     }
 }
 
+/// What an installation stores.
+#[derive(Clone, Copy)]
+struct Apks<'a> {
+    inventory: &'a package::Inventory,
+    bytes: &'a [u8],
+    splits: &'a [SplitApk<Vec<u8>>],
+}
+
+impl Apks<'_> {
+    /// Whether these are the APKs that the record lists.
+    fn are(&self, saved: &Manifest) -> bool {
+        saved.sha256 == self.inventory.sha256 && saved.splits() == self.listed()
+    }
+
+    fn listed(&self) -> Vec<(String, String)> {
+        (self.splits.iter())
+            .map(|part| (part.split.name.clone(), part.split.digest.clone()))
+            .collect()
+    }
+
+    fn abis(&self) -> Vec<String> {
+        let mut abis: Vec<_> = (self.inventory.abis().into_iter().map(str::to_owned))
+            .chain(self.splits.iter().flat_map(|part| part.abis.clone()))
+            .collect();
+        abis.sort_unstable();
+        abis.dedup();
+        abis
+    }
+
+    fn publish(&self, folder: &File, replace: bool) -> io::Result<()> {
+        files::publish(folder, b"base.apk", self.bytes, replace)?;
+        for part in self.splits {
+            files::publish(folder, part.split.file().as_bytes(), &part.bytes, replace)?;
+        }
+        Ok(())
+    }
+}
+
+/// Reads what is stored again, against its record.
+fn check_stored(dir: &File, manifest: &Manifest) -> io::Result<()> {
+    base(dir, manifest)?;
+    others(dir, manifest).map(drop)
+}
+
+/// The other APKs of the app, mapped read-only, and the digest of each, by
+/// name. An app of one APK opens nothing here.
+fn others(dir: &File, manifest: &Manifest) -> io::Result<Vec<(ReadOnlyMap, String)>> {
+    if manifest.splits().is_empty() {
+        return Ok(Vec::new());
+    }
+    let folders = manifest.base.rsplit_once('/').map_or("", |(folders, _)| folders);
+    let mut place = dir.try_clone()?;
+    for folder in folders.split('/') {
+        place = files::open_directory(&place, folder.as_bytes())?;
+    }
+    (manifest.splits().iter())
+        .map(|(name, sha256)| {
+            let file = crate::android::admission::split_file(name);
+            let (map, before) =
+                files::map_versioned_object(&place, file.as_bytes(), SOURCE_LIMIT as usize)?;
+            let digest = sha256_hex(&map);
+            files::same_version(&before, &map.metadata()?)?;
+            if digest != *sha256 {
+                return Err(invalid(format!("o hash do split {name} não confere")));
+            }
+            Ok((map, digest))
+        })
+        .collect()
+}
+
+/// The splits of an admitted app, in the order of `AdmittedApp::splits`.
+pub(super) fn admitted_splits(app: AdmittedApp) -> io::Result<Vec<ReadOnlyMap>> {
+    let dir = checked_directory(app)?;
+    let parts = others(&dir, &receipt(&dir, app.package())?)?;
+    if !(parts.iter().map(|(_, digest)| digest)).eq(app.splits().iter().map(|s| &s.digest)) {
+        return Err(ErrorKind::PermissionDenied.into());
+    }
+    Ok(parts.into_iter().map(|(map, _)| map).collect())
+}
+
+/// Makes the next preparation build `runtime` again, around the data. Where
+/// the data is inside it, from before AET-076, there is nothing to build from.
+fn forget_runtime(container: &File) -> io::Result<()> {
+    let absent = |e: &io::Error| e.kind() == ErrorKind::NotFound;
+    let kept = files::open_directory(container, b"data")
+        .and_then(|data| files::open_directory(&data, b"volume"));
+    match kept {
+        Err(e) if absent(&e) => return Ok(()),
+        other => other?,
+    };
+    match files::open_directory(container, b"runtime")
+        .and_then(|runtime| files::remove(&runtime, b"launcher-v1"))
+    {
+        Err(e) if absent(&e) => Ok(()),
+        other => other,
+    }
+}
+
 fn update_in_place(
     parent: &File,
     existing: File,
-    inventory: &package::Inventory,
-    bytes: &[u8],
+    apks: Apks<'_>,
     (signers, lineage): (Vec<String>, Lineage),
     new_source: Option<ManifestInstallSource>,
 ) -> io::Result<()> {
+    let inventory = apks.inventory;
     let (name, digest) = (inventory.manifest.package.as_str(), &inventory.sha256);
     let dir = Held::exclusive(existing).map_err(busy)?;
     let _volume = environment::hold_app(&dir.0).map_err(busy)?;
     let saved = receipt(&dir.0, name)?;
-    if saved.sha256 == *digest {
-        base(&dir.0, &saved)?;
+    if apks.are(&saved) {
+        check_stored(&dir.0, &saved)?;
         return remember(parent, name, &dir.0);
     }
     let old = saved.details.ok_or_else(|| {
@@ -410,7 +512,7 @@ fn update_in_place(
         _ => {}
     }
     let gen_dir = files::open_directory(&pkg_dir, gen_dir_name.as_bytes())?;
-    files::publish(&gen_dir, b"base.apk", bytes, true)?;
+    apks.publish(&gen_dir, true)?;
     let merged_source = match (new_source, old.install_source) {
         (Some(mut incoming), Some(previous)) => {
             if incoming.update_owner.is_none()
@@ -435,14 +537,16 @@ fn update_in_place(
             version_name: inventory.manifest.version_name.clone(),
             signers,
             lineage,
-            abis: inventory.abis().into_iter().map(str::to_owned).collect(),
+            abis: apks.abis(),
             installed_at: old.installed_at,
             install_source: merged_source,
+            splits: apks.listed(),
         },
     )
     .map_err(|e| io::Error::new(ErrorKind::InvalidInput, e))?;
+    forget_runtime(&dir.0)?;
     files::publish(&dir.0, MANIFEST_NAME.as_bytes(), record.as_bytes(), true)?;
-    base(&dir.0, &receipt(&dir.0, name)?)?;
+    check_stored(&dir.0, &receipt(&dir.0, name)?)?;
     dir.0.sync_all()?;
     remember(parent, name, &dir.0)?;
     parent.sync_all()
@@ -450,13 +554,13 @@ fn update_in_place(
 
 fn publish_with_options(
     parent: &File,
-    inventory: &package::Inventory,
-    bytes: &[u8],
+    apks: Apks<'_>,
     (signers, lineage): (Vec<String>, Lineage),
     allow_update: bool,
     install_source: Option<ManifestInstallSource>,
     mut step: impl FnMut(Step) -> io::Result<()>,
 ) -> io::Result<()> {
+    let Apks { inventory, bytes, .. } = apks;
     let (name, digest) = (inventory.manifest.package.as_str(), &inventory.sha256);
     if !package_name(name) || name.len() > 230 || *digest != sha256_hex(bytes) {
         return Err(ErrorKind::InvalidInput.into());
@@ -465,13 +569,12 @@ fn publish_with_options(
     match locate(parent, name) {
         Ok(existing) => {
             let saved = receipt(&existing, name)?;
-            if saved.sha256 != *digest {
+            if !apks.are(&saved) {
                 if allow_update {
                     return update_in_place(
                         parent,
                         existing,
-                        inventory,
-                        bytes,
+                        apks,
                         (signers, lineage),
                         install_source,
                     );
@@ -483,7 +586,7 @@ fn publish_with_options(
                     ),
                 ));
             }
-            base(&existing, &saved)?;
+            check_stored(&existing, &saved)?;
             return remember(parent, name, &existing);
         }
         Err(e) if e.kind() == ErrorKind::NotFound => (),
@@ -504,9 +607,10 @@ fn publish_with_options(
             version_name: inventory.manifest.version_name.clone(),
             signers,
             lineage,
-            abis: inventory.abis().into_iter().map(str::to_owned).collect(),
+            abis: apks.abis(),
             installed_at,
             install_source,
+            splits: apks.listed(),
         },
     )
     .map_err(|e| io::Error::new(ErrorKind::InvalidInput, e))?;
@@ -517,7 +621,7 @@ fn publish_with_options(
         step(Step::Reserved)?;
         files::make_directory(&pinned.0, b"package")?;
         let code = files::open_directory(&pinned.0, b"package")?;
-        files::publish(&code, b"base.apk", bytes, false)?;
+        apks.publish(&code, false)?;
         step(Step::Apk)?;
         files::publish(
             &pinned.0,
@@ -527,7 +631,7 @@ fn publish_with_options(
         )?;
         step(Step::Manifest)?;
         // What becomes visible is what a session will read.
-        base(&pinned.0, &receipt(&pinned.0, name)?)?;
+        check_stored(&pinned.0, &receipt(&pinned.0, name)?)?;
         pinned.0.sync_all()?;
         let current = files::open_directory(parent, stage.as_bytes())?;
         if !files::same_directory(&pinned.0.metadata()?, &current.metadata()?) {
@@ -681,19 +785,71 @@ pub struct InstallPreview {
     pub registered: bool,
     /// Known reasons why it cannot open. Empty is not a promise that it does.
     pub incompatibilities: Vec<String>,
+    /// Of all the APKs, which the confirmation repeats.
+    pub digest: String,
+    /// The names of the other APKs, for an app that comes in several.
+    pub splits: Vec<String>,
     /// Present when this package is already installed on the host.
     pub existing: Option<ExistingInstall>,
 }
 
+/// The APKs at `path`, checked against each other: the base, its inventory and
+/// signature, and the rest.
+struct Received {
+    bytes: Vec<u8>,
+    inventory: package::Inventory,
+    signature: Option<package::signature::VerifiedSignature>,
+    splits: Vec<SplitApk<Vec<u8>>>,
+}
+
+impl Received {
+    fn read(path: &Path) -> io::Result<Self> {
+        let (bytes, others) = splits::read(path)?;
+        let inventory = package::inspect(&bytes).map_err(io::Error::other)?;
+        if let Some(name) = &inventory.manifest.split {
+            return Err(io::Error::new(
+                ErrorKind::InvalidInput,
+                format!("este arquivo é só uma parte do app ({name}). Instale a pasta com todos os APKs"),
+            ));
+        }
+        let signature = package::signature::verify_for_storage(&bytes).map_err(io::Error::other)?;
+        let signers = signature.as_ref().map_or(&[][..], |s| &s.signers);
+        let others = (others.into_iter())
+            .map(|bytes| {
+                let digest = sha256_hex(&bytes);
+                (bytes, digest)
+            })
+            .collect();
+        let splits = splits::authenticate(&inventory.manifest, signers, others)?;
+        Ok(Self { bytes, inventory, signature, splits })
+    }
+
+    fn digest(&self) -> String {
+        let splits = self.splits.iter().map(|part| (part.split.name.as_str(), part.split.digest.as_str()));
+        set_digest(&self.inventory.sha256, splits)
+    }
+
+    /// Only an installation asks for this: an app installed before the rule
+    /// still opens.
+    fn complete(&self) -> io::Result<()> {
+        let manifests = (self.splits.iter())
+            .map(|part| package::outline(&part.bytes, &part.split.digest).map(|apk| apk.manifest))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(io::Error::other)?;
+        splits::complete(&self.inventory.manifest, &manifests)
+    }
+}
+
 pub fn preview_install(path: &Path) -> io::Result<InstallPreview> {
-    let bytes = read_bounded(path, package::MAX_APK_SIZE)?;
-    let inventory = package::inspect(&bytes).map_err(io::Error::other)?;
-    let signature = package::signature::verify_for_storage(&bytes).map_err(io::Error::other)?;
+    let received = Received::read(path)?;
+    let digest = received.digest();
+    let missing = received.complete().err();
+    let Received { bytes, inventory, signature, splits } = received;
     let (label, icon) = package::launcher_metadata(&bytes)
         .map(|(label, icon)| (label, icon.ok()))
         .unwrap_or_default();
     let permissions = inventory.manifest.declared_permission_names();
-    let (registered, incompatibilities) = match signature.clone() {
+    let (registered, mut incompatibilities) = match signature.clone() {
         None => (
             false,
             vec!["somente assinatura v1: fica guardado, sem abrir".to_owned()],
@@ -703,8 +859,11 @@ pub fn preview_install(path: &Path) -> io::Result<InstallPreview> {
             Err((_, reason)) => (false, vec![reason]),
         },
     };
+    incompatibilities.extend(missing.map(|e| e.to_string()));
     let existing = existing_for_preview(&inventory, signature.as_ref());
     Ok(InstallPreview {
+        digest,
+        splits: splits.into_iter().map(|part| part.split.name).collect(),
         inventory,
         label,
         icon,
@@ -748,8 +907,7 @@ pub(super) fn silent_update_from_store(
     package_source: i32,
 ) -> io::Result<crate::android::activity::authority::SilentUpdateOutcome> {
     use crate::android::activity::authority::SilentUpdateOutcome;
-    let bytes = read_bounded(apk_path, package::MAX_APK_SIZE)?;
-    let inventory = package::inspect(&bytes).map_err(io::Error::other)?;
+    let Received { bytes, inventory, signature, splits } = Received::read(apk_path)?;
     let name = inventory.manifest.package.as_str();
     let Ok(dir) = located(name) else {
         // First installation is never silent.
@@ -766,8 +924,7 @@ pub(super) fn silent_update_from_store(
     if !same_owner {
         return Ok(SilentUpdateOutcome::NeedsUserAction);
     }
-    let Some(sig) = package::signature::verify_for_storage(&bytes).map_err(io::Error::other)?
-    else {
+    let Some(sig) = signature else {
         return Ok(SilentUpdateOutcome::Incompatible(
             "APK sem assinatura v2/v3 verificada".into(),
         ));
@@ -785,7 +942,7 @@ pub(super) fn silent_update_from_store(
         )));
     }
     drop(dir);
-    drop(bytes);
+    drop((bytes, splits));
     let source = ManifestInstallSource {
         initiating: Some(installer_package.to_owned()),
         originating: None,
@@ -817,21 +974,21 @@ pub fn install_confirmed(path: &Path, digest: &str) -> io::Result<bool> {
 }
 
 pub fn install_with_options(path: &Path, options: InstallOptions) -> io::Result<bool> {
-    let bytes = read_bounded(path, package::MAX_APK_SIZE)?;
-    let digest = sha256_hex(&bytes);
+    let received = Received::read(path)?;
     if options
         .confirmed
         .as_deref()
-        .is_some_and(|expected| expected != digest)
+        .is_some_and(|expected| expected != received.digest())
     {
         return Err(io::Error::new(
             ErrorKind::InvalidData,
             "O APK mudou após a análise. Abra o arquivo novamente.",
         ));
     }
-    let admitted = AdmittedApp::from_digest(&digest);
+    received.complete()?;
+    let Received { bytes, inventory, signature, splits } = received;
+    let admitted = AdmittedApp::from_digest(&inventory.sha256).filter(|_| splits.is_empty());
     let mut verified = None;
-    let inventory = package::inspect(&bytes).map_err(io::Error::other)?;
     let name = inventory.manifest.package.clone();
     policy::decide(&policy::Request {
         mode: Mode::Consumer,
@@ -849,13 +1006,7 @@ pub fn install_with_options(path: &Path, options: InstallOptions) -> io::Result<
         }
         (vec![app.signer().to_owned()], Vec::new())
     } else {
-        if inventory.sha256 != digest {
-            return Err(io::Error::new(
-                ErrorKind::PermissionDenied,
-                format!("{name} diverge do digest verificado"),
-            ));
-        }
-        verified = package::signature::verify_for_storage(&bytes).map_err(io::Error::other)?;
+        verified = signature;
         let single_signer = verified
             .as_ref()
             .filter(|s| s.signers.len() == 1 && s.lineage.is_empty())
@@ -886,8 +1037,7 @@ pub fn install_with_options(path: &Path, options: InstallOptions) -> io::Result<
     let parent = root(&home, true).map_err(undone)?;
     publish_with_options(
         &parent,
-        &inventory,
-        &bytes,
+        Apks { inventory: &inventory, bytes: &bytes, splits: &splits },
         identity,
         options.allow_update,
         options.install_source,
@@ -942,7 +1092,10 @@ pub fn install_with_options(path: &Path, options: InstallOptions) -> io::Result<
         (None, Some(signature)) => {
             let result = admission_check::verified_profile(&bytes, signature)
                 .map_err(|(_, message)| io::Error::other(message))
-                .and_then(|report| external::from_profile(&bytes, &report));
+                .and_then(|report| {
+                    let splits = splits.into_iter().map(|part| part.split).collect();
+                    external::from_profile(&bytes, &report, splits)
+                });
             match result {
                 Ok(app) => Some(app),
                 Err(e) => {
@@ -957,7 +1110,7 @@ pub fn install_with_options(path: &Path, options: InstallOptions) -> io::Result<
         drop(bytes);
         let result = (|| -> io::Result<&str> {
             let _shared = share(app)?;
-            let state = installation(&installed(app)?)?;
+            let state = installation_of(app, &installed(app)?)?;
             let kept = kept(&self::path(app)?)?;
             match state {
                 Installation::Installed => {
@@ -1117,10 +1270,11 @@ fn external_app_with_data(
     crate::platforms::memory::file::ReadOnlyMap,
     package::Outline,
 )> {
-    let (map, digest) = crate::platforms::stages::timed("select.hash", || {
-        base_mapped_with_digest(dir, &receipt(dir, name)?)
+    let ((map, digest), others) = crate::platforms::stages::timed("select.hash", || {
+        let saved = receipt(dir, name)?;
+        io::Result::Ok((base_mapped_with_digest(dir, &saved)?, others(dir, &saved)?))
     })?;
-    let (app, outline) = external::authenticate_opening(&map, &digest)?;
+    let (app, outline) = external::authenticate_opening(&map, &digest, others)?;
     if app.package() != name {
         return Err(ErrorKind::PermissionDenied.into());
     }
@@ -1160,7 +1314,10 @@ pub(super) fn external_by_name_with_data(
 pub(super) fn checked_directory(app: AdmittedApp) -> io::Result<File> {
     let parent = root(&home()?, false)?;
     let dir = locate(&parent, app.package())?;
-    if receipt(&dir, app.package())?.sha256 != app.digest() {
+    let saved = receipt(&dir, app.package())?;
+    let same = (saved.splits().iter().map(|(name, digest)| (name, digest)))
+        .eq(app.splits().iter().map(|s| (&s.name, &s.digest)));
+    if saved.sha256 != app.digest() || !same {
         return Err(io::Error::new(
             ErrorKind::PermissionDenied,
             "manifesto .aet não corresponde ao APK admitido",
@@ -1207,6 +1364,7 @@ pub(super) fn verify_admitted(app: AdmittedApp) -> io::Result<()> {
     if manifest.sha256 != app.digest() {
         return Err(ErrorKind::PermissionDenied.into());
     }
+    others(&dir, &manifest)?;
     let mut parts = manifest.base.split('/').peekable();
     let mut place = dir;
     while let Some(part) = parts.next() {
@@ -1245,7 +1403,7 @@ pub fn list_containers() -> io::Result<Vec<String>> {
         .collect())
 }
 
-/// Every installed app with the SHA-256 of its APK, from the receipts, and
+/// Every installed app with the digest of its APKs, from the receipts, and
 /// the folders where an installation, an update or a removal shows.
 pub(super) fn installed_now() -> io::Result<(std::collections::BTreeMap<String, String>, Vec<File>)> {
     let parent = root(&home()?, false)?;
@@ -1260,7 +1418,8 @@ pub(super) fn installed_now() -> io::Result<(std::collections::BTreeMap<String, 
             continue;
         };
         if let Ok(saved) = receipt(&dir, &name) {
-            apps.insert(name, saved.sha256);
+            let splits = saved.splits().iter().map(|(name, digest)| (name.as_str(), digest.as_str()));
+            apps.insert(name, set_digest(&saved.sha256, splits));
             folders.push(dir);
         }
     }
@@ -1703,8 +1862,7 @@ mod tests {
         v1.manifest.version_code = Some(10);
         publish_with_options(
             &parent,
-            &v1,
-            b"apk-v1",
+            Apks { inventory: &v1, bytes: b"apk-v1", splits: &[] },
             (signer_a.clone(), Vec::new()),
             false,
             Some(source.clone()),
@@ -1726,8 +1884,7 @@ mod tests {
         bad_sig.manifest.version_code = Some(11);
         let err = publish_with_options(
             &parent,
-            &bad_sig,
-            b"apk-v2-forged",
+            Apks { inventory: &bad_sig, bytes: b"apk-v2-forged", splits: &[] },
             (signer_b, Vec::new()),
             true,
             Some(source.clone()),
@@ -1742,8 +1899,7 @@ mod tests {
         downgrade.manifest.version_code = Some(9);
         let err = publish_with_options(
             &parent,
-            &downgrade,
-            b"apk-v0",
+            Apks { inventory: &downgrade, bytes: b"apk-v0", splits: &[] },
             (signer_a.clone(), Vec::new()),
             true,
             Some(source.clone()),
@@ -1758,8 +1914,7 @@ mod tests {
         v2.manifest.version_code = Some(12);
         publish_with_options(
             &parent,
-            &v2,
-            b"apk-v2",
+            Apks { inventory: &v2, bytes: b"apk-v2", splits: &[] },
             (signer_a, Vec::new()),
             true,
             Some(source.clone()),

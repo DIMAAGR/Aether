@@ -2,7 +2,7 @@
 //! exclusively from the compiled classpath or fixed Android profile.
 use super::*;
 use crate::android::package::dynamic_colors;
-use crate::core::app::installed_app::{INSTALLED_LIBRARIES, PUBLIC_LIBRARIES};
+use crate::core::app::installed_app::{INSTALLED_LIBRARIES, INSTALLED_SPLITS, PUBLIC_LIBRARIES};
 use std::{collections::BTreeSet, os::unix::fs::PermissionsExt};
 
 const CLASSPATH: &str =
@@ -134,9 +134,10 @@ fn native_pin(guest: &str) -> io::Result<&'static str> {
     Ok(pin)
 }
 
-pub(super) fn create(
+pub(super) fn create<'a>(
     logs: &Path,
     installed: &File,
+    splits: impl Iterator<Item = (String, &'a File)>,
     libraries: &[(Vec<u8>, File)],
     projection: &Projection,
 ) -> io::Result<()> {
@@ -185,6 +186,14 @@ pub(super) fn create(
         writeln!(file, "fs {path} {}", DATA_STATFS.trim())?;
     }
     private_files::clone_file(installed, &out, b"installed.apk")?;
+    let mut splits = splits.peekable();
+    if splits.peek().is_some() {
+        private_files::make_directory(&out, INSTALLED_SPLITS.as_bytes())?;
+        let copies = private_files::open_directory(&out, INSTALLED_SPLITS.as_bytes())?;
+        for (name, file) in splits {
+            private_files::clone_file(file, &copies, name.as_bytes())?;
+        }
+    }
     private_files::make_directory(&out, INSTALLED_LIBRARIES.as_bytes())?;
     let copies = private_files::open_directory(&out, INSTALLED_LIBRARIES.as_bytes())?;
     for (name, file) in libraries {

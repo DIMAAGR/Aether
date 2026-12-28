@@ -282,6 +282,7 @@ mod tests {
             first_install_time: 50,
             last_update_time: 50,
             stopped: true,
+            splits: Vec::new(),
         };
         let xml = document(&m, &p, 41)?;
         let fields = &named_records(&xml, b"package", Some(b"packages"))?[m.package.as_bytes()];

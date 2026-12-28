@@ -507,6 +507,7 @@ pub(super) fn platform_package() -> io::Result<crate::android::package::authorit
                 first_install_time: IMAGE_TIME,
                 last_update_time: IMAGE_TIME,
                 stopped: false,
+                splits: Vec::new(),
             },
             libraries: None,
             signing: Some(settings::platform_signing_info(&apk)?),
@@ -936,10 +937,10 @@ mod tests {
         let parent = File::open(&root)?;
         let path = root.join("volume");
         let lease = volume::Lease::acquire(&parent, true)?;
-        let (app, modified) =
-            package_cache::stage_code(&lease, &path, admitted, &inventory, &apk, None)?;
+        let code = || Application::new(&inventory, &apk, None);
+        let (app, modified) = package_cache::stage_code(&lease, &path, admitted, code()?)?;
         assert!(
-            matches!(package_cache::stage_code(&lease,&path,admitted,&inventory,&apk,None),Err(e) if e.kind()==io::ErrorKind::DirectoryNotEmpty)
+            matches!(package_cache::stage_code(&lease,&path,admitted,code()?),Err(e) if e.kind()==io::ErrorKind::DirectoryNotEmpty)
         );
         assert_ne!(
             app.code_path(),

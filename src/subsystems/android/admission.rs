@@ -18,6 +18,50 @@ const FIXTURE_TARGET_SDK: u16 = 35;
 /// The newest API level a reviewed row may declare.
 pub(crate) const MAX_TARGET_SDK: u16 = 10_000;
 
+/// One of the APKs that an app has beside `base.apk` (ADR 119).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Split {
+    pub name: String,
+    pub digest: String,
+    pub revision: i32,
+}
+
+impl Split {
+    /// The name that the installer of Android gives the file.
+    pub fn file(&self) -> String {
+        split_file(&self.name)
+    }
+}
+
+pub(crate) fn split_file(name: &str) -> String {
+    format!("split_{name}.apk")
+}
+
+/// One digest for the APKs that go together. An app of one APK keeps its own.
+pub(crate) fn set_digest<'a>(
+    base: &str,
+    splits: impl IntoIterator<Item = (&'a str, &'a str)>,
+) -> String {
+    let mut list = String::new();
+    for (name, digest) in splits {
+        list.push_str(&format!("{digest} {name}\n"));
+    }
+    if list.is_empty() {
+        return base.to_owned();
+    }
+    crate::shared::algorithms::digest::sha256_hex(format!("{base}\n{list}").as_bytes())
+}
+
+/// `FrameworkParsingPackageUtils.validateName` as r1 asks for a split, with
+/// room for the rest of the file name.
+pub(crate) fn split_name(name: &str) -> bool {
+    name.len() <= 200
+        && name.split('.').all(|part| {
+            part.starts_with(|c: char| c.is_ascii_alphabetic())
+                && part.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        })
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub struct Row {
     digest: String,
@@ -30,6 +74,8 @@ pub struct Row {
     fixture: Option<VisualFixture>,
     /// Exact process names declared in the signed manifest (ADR 110).
     declared_processes: Vec<String>,
+    /// Sorted by name. Only an app of a session has them.
+    splits: Vec<Split>,
 }
 
 /// One admitted APK, by its position in the registry.
@@ -57,6 +103,7 @@ impl AdmittedApp {
         launcher: String,
         target_sdk: u16,
         declared_processes: Vec<String>,
+        splits: Vec<Split>,
     ) -> std::io::Result<Self> {
         let denied = std::io::ErrorKind::PermissionDenied;
         if !hex(&digest)
@@ -64,6 +111,8 @@ impl AdmittedApp {
             || !package_name(&package)
             || !class_name(&launcher)
             || version <= 0
+            || !splits.is_sorted_by(|a, b| a.name < b.name)
+            || !splits.iter().all(|s| split_name(&s.name) && hex(&s.digest))
             || !(28..=MAX_TARGET_SDK).contains(&target_sdk)
             || Self::from_digest(&digest).is_some()
         {
@@ -79,6 +128,7 @@ impl AdmittedApp {
             target_sdk,
             fixture: None,
             declared_processes,
+            splits,
         };
         if let Err(other) = SESSION.set(candidate)
             && SESSION.get() != Some(&other)
@@ -143,6 +193,11 @@ impl AdmittedApp {
 
     pub fn digest(self) -> &'static str {
         &self.row().digest
+    }
+
+    /// The other APKs of the app, by name.
+    pub fn splits(self) -> &'static [Split] {
+        &self.row().splits
     }
 
     pub fn signer(self) -> &'static str {
@@ -289,6 +344,7 @@ fn row(line: &str, third_party: bool) -> Result<Row, String> {
         target_sdk,
         fixture: None,
         declared_processes: Vec::new(),
+        splits: Vec::new(),
     })
 }
 
@@ -356,6 +412,17 @@ mod tests {
     const APP: &str = "7c5443c22d6d62c67dfe80df33ea9161ff0fa440f92590bcb45d7008b57613ed \
         org.fossify.math.apk affdb124d3f4720c2f98dbca9eacba0514fba4306e20a2786c861c3c0d6ff292 \
         org.fossify.math 10 org.fossify.math.activities.SplashActivity.Green 36";
+
+    #[test]
+    fn one_apk_keeps_its_digest_and_a_set_depends_on_all() {
+        let base = "a".repeat(64);
+        assert_eq!(set_digest(&base, []), base);
+        let one = set_digest(&base, [("config.pt", "b")]);
+        assert_ne!(one, base);
+        assert_ne!(one, set_digest(&base, [("config.pt", "c")]));
+        assert_ne!(one, set_digest(&base, [("config.en", "b")]));
+        assert_ne!(one, set_digest(&"c".repeat(64), [("config.pt", "b")]));
+    }
 
     #[test]
     fn short_components_match_android() {

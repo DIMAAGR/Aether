@@ -1,6 +1,7 @@
 //! A private PackageManager volume per installation or disposable launch.
 //! Never discover an environment by scanning unrelated differential runs.
 use super::*;
+use crate::android::package::settings::initial::{Application, ImageApk, Product, SplitCode};
 use crate::android::package::{self, signature};
 use crate::core::app::policy::{self, Mode, Operation, Origin, Place, Signature};
 use crate::platforms::session_control::{self, Request, SessionControl};
@@ -31,6 +32,8 @@ mod installation_identity;
 pub(super) mod neighbors;
 mod pending;
 mod permission_choices;
+mod splits;
+mod update;
 mod window_size;
 pub(super) use window_size::{keep as keep_window_size, kept as kept_window_size};
 pub use window_size::{reset_window_size, window_size};
@@ -240,6 +243,15 @@ fn installation(dir: &Path) -> io::Result<Installation> {
         Err(e) if absent(&e) => Ok(Installation::Incomplete),
         Err(e) => Err(e),
     }
+}
+
+/// Like `installation`, where the record of another version is not one.
+fn installation_of(app: AdmittedApp, dir: &Path) -> io::Result<Installation> {
+    let state = installation(dir)?;
+    if state == Installation::Installed && app.external() && !catalog::names(dir, app)? {
+        return Ok(Installation::Incomplete);
+    }
+    Ok(state)
 }
 
 #[test]
@@ -831,7 +843,7 @@ fn launch_installed(target: &str, opening: Opening<'_>) -> io::Result<bool> {
     if hold != Window::Background {
         end_background(&dir)?;
     }
-    let state = installation(&dir)?;
+    let state = installation_of(app, &dir)?;
     let rebuild = state != Installation::Installed && kept(&container::path(app)?)?;
     let preverified = if state == Installation::Absent || rebuild {
         let bytes = match preverified {
@@ -896,17 +908,45 @@ fn provision_quickcore(
     bytes: &[u8],
     logs: LaunchLogs,
 ) -> io::Result<volume::SettingsTables> {
+    with_code(app, bytes, |application, system| {
+        // Only an environment gets here with a debug build: see the policy.
+        let identity = package_cache::PackageIdentity {
+            debuggable: package::app_info::debuggable(&application.inventory().manifest)?,
+            ..app.into()
+        };
+        let staged = package_cache::stage_code(lease, store, app, application)?;
+        provision_native(root, store, lease, identity, staged, logs, system)
+    })
+}
+
+/// The code of an app, all its APKs together, with the image it is for.
+fn with_code<T>(
+    app: AdmittedApp,
+    bytes: &[u8],
+    use_it: impl FnOnce(Application<'_>, &[ImageApk]) -> io::Result<T>,
+) -> io::Result<T> {
     let inventory = package::inspect(bytes).map_err(io::Error::other)?;
     // The same pinned image proves the absent libraries and seals the state.
     let system = system_profile::installation_image()?;
     let libraries = system_profile::resolve_optional_libraries(&inventory.manifest, &system)?;
-    let staged = package_cache::stage_code(lease, store, app, &inventory, bytes, libraries)?;
-    // Only an environment gets here with a debug build: see the policy.
-    let identity = package_cache::PackageIdentity {
-        debuggable: package::app_info::debuggable(&inventory.manifest)?,
-        ..app.into()
-    };
-    provision_native(root, store, lease, identity, staged, logs, &system)
+    let parts = splits::of(app)?;
+    let parts: Vec<_> = (parts.iter())
+        .map(|part| SplitCode {
+            split: part.split,
+            bytes: &part.bytes,
+            native: &part.native,
+        })
+        .collect();
+    let application = Application::new(&inventory, bytes, libraries)?.with_splits(&parts)?;
+    use_it(application, &system)
+}
+
+/// What the writer of the package records needs.
+struct Ready<'a> {
+    product: Product<'a>,
+    now_ms: i64,
+    properties: &'a crate::android::properties::PropertyReader,
+    work: &'a Path,
 }
 
 fn provision_native(
@@ -914,19 +954,34 @@ fn provision_native(
     store: &Path,
     lease: &volume::Lease,
     app: package_cache::PackageIdentity<'_>,
-    staged: (
-        crate::android::package::settings::initial::Application<'_>,
-        i64,
-    ),
+    (application, modified): (Application<'_>, i64),
     logs: LaunchLogs,
-    system: &[crate::android::package::settings::ImageApk],
+    system: &[ImageApk],
 ) -> io::Result<volume::SettingsTables> {
-    use crate::android::package::settings::initial::Product;
-    let (application, modified) = staged;
-    if system
-        .iter()
-        .any(|p| p.name().eq_ignore_ascii_case(app.package))
-    {
+    let manifest = &application.inventory().manifest;
+    with_product(root, manifest, logs, system, |ready| {
+        let files = ready.product.files(
+            application,
+            modified,
+            ready.now_ms,
+            role_apex::active_names(),
+            |name| ready.properties.checked_value(name),
+            |requests| lease.initial_data(store, ready.work, requests),
+        )?;
+        diagnostics::check_installation(ready.work)?;
+        package_cache::publish_checked(lease, store, app, &files)?;
+        Ok(volume::SettingsTables::fresh())
+    })
+}
+
+fn with_product<T>(
+    root: &Path,
+    manifest: &package::Manifest,
+    logs: LaunchLogs,
+    system: &[ImageApk],
+    write: impl FnOnce(Ready<'_>) -> io::Result<T>,
+) -> io::Result<T> {
+    if (system.iter()).any(|p| p.name().eq_ignore_ascii_case(&manifest.package)) {
         return Err(io::Error::new(
             io::ErrorKind::AlreadyExists,
             "pacote da imagem de plataforma",
@@ -950,27 +1005,18 @@ fn provision_native(
         .map_or(dest.as_path(), |(s, _)| s.work.as_path());
     let result = (|| {
         snapshot::create(work, snapshot::Role::System)?;
-        if application
-            .inventory()
-            .manifest
-            .has_requested_java_libraries()
-        {
+        if manifest.has_requested_java_libraries() {
             let session = package_cache::directory(&work.join("session"))?;
             system_profile::check_library_config(&session)?;
         }
         let properties = boot_files::install_properties(work)?;
         let (s, ns) = process::clock_time(process::Clock::Realtime)?;
-        let files = product.files(
-            application,
-            modified,
-            regime::clock_millis(s, ns)?,
-            role_apex::active_names(),
-            |name| properties.checked_value(name),
-            |requests| lease.initial_data(store, work, requests),
-        )?;
-        diagnostics::check_installation(work)?;
-        package_cache::publish_checked(lease, store, app, &files)?;
-        Ok::<_, io::Error>(volume::SettingsTables::fresh())
+        write(Ready {
+            product,
+            now_ms: regime::clock_millis(s, ns)?,
+            properties: &properties,
+            work,
+        })
     })();
     if let Some((scratch, mut host)) = scratch {
         if let Err(e) = &result {
@@ -1020,7 +1066,7 @@ fn prepare(
     private_files::reclaim(parent, |name| private_files::staged(name, ".prepare-", ""))?;
     administration::collect(parent)?;
     if kept(path)? {
-        return restore_runtime(app, &bytes, parent).map(|()| true);
+        return restore_runtime(app, &bytes, parent, path, logs).map(|()| true);
     }
     prepare_runtime(app, bytes, logs, regime, parent, path)
 }
@@ -1035,25 +1081,41 @@ fn stage(parent: &File) -> io::Result<String> {
 
 /// Every file of `runtime` derives from the APK and from the volume that
 /// `data` keeps. The volume decides which APK it belongs to.
-fn restore_runtime(app: AdmittedApp, bytes: &[u8], parent: &File) -> io::Result<()> {
+/// It moves to the next version of the app when `app` is one.
+fn restore_runtime(
+    app: AdmittedApp,
+    bytes: &[u8],
+    parent: &File,
+    path: &Path,
+    logs: LaunchLogs,
+) -> io::Result<()> {
     let data = private_files::open_directory(parent, b"data")?;
     let lease = volume::Lease::acquire(&data, false)?;
     let owner = identity(&lease.root)?;
-    visual_request::verified_code(&lease.root, app)
-        .and_then(|_| package_cache::installed_state(&lease.root, owner, app))
-        .map_err(|e| {
-            io::Error::new(
-                e.kind(),
-                format!("os dados guardados não pertencem a este APK ({e})"),
-            )
-        })?;
+    let known = || {
+        visual_request::verified_code(&lease.root, app)
+            .and_then(|_| package_cache::installed_state(&lease.root, owner, app))
+    };
+    let foreign = |e: io::Error| {
+        io::Error::new(
+            e.kind(),
+            format!("os dados guardados não pertencem a este APK ({e})"),
+        )
+    };
+    update::settle(&lease.root, owner, app.package()).map_err(foreign)?;
+    if known().is_err() {
+        let store = path.join("data/volume");
+        update::replace_code(app, bytes, &lease, &store, owner, logs).map_err(foreign)?;
+        known().map_err(foreign)?;
+    }
     let name = stage(parent)?;
     let held = Reservation::exclusive(private_files::open_directory(parent, name.as_bytes())?)?;
     let result = (|| {
         let filename = format!("{}.apk", app.stem());
         private_files::publish(&held.0, filename.as_bytes(), bytes, false)?;
         private_files::publish(&held.0, b"identity", &owner, false)?;
-        catalog::Entry::resolve(&held.0, &lease.root, app, bytes)?;
+        let entry = catalog::Entry::resolve(&held.0, &lease.root, app, bytes)?;
+        NativeFreshSettingsProof::rebind(&data, &lease.root, entry)?;
         held.0.sync_all()?;
         match private_files::open_directory(parent, b"runtime") {
             Err(e) if e.kind() == io::ErrorKind::NotFound => (),

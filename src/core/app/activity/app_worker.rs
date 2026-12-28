@@ -236,6 +236,12 @@ impl WorkerSpec<'_> {
             .stdin(Stdio::piped())
             .stdout(log(logs, &format!("{name}.stdout"))?)
             .stderr(log(logs, &format!("{name}.stderr"))?);
+        if !app.splits().is_empty() {
+            let splits: Vec<_> = (app.splits().iter())
+                .map(|split| format!("{}={}", split.name, split.digest))
+                .collect();
+            command.env("AETHER_TEST_INSTALLED_SPLITS", splits.join(","));
+        }
         if app.external() {
             let code = process::inherit_private_fd(&mut command, installed.try_clone()?.into());
             command.env("AETHER_HOST_INSTALLED_CODE_FD", code.to_string());
@@ -882,12 +888,19 @@ impl ReservedLaunch<'_> {
             &launch.owner,
             launch.data,
             witness,
-            |installed| {
+            |code| {
+                let installed = code.installed();
                 host.check()?;
                 timed("open.app_projection", || reuse::measure(trace, logs, "app", || {
                     let libraries =
                         visual_request::installed_libraries(&launch.lease.root, app.package())?;
-                    app_snapshot::create(logs, installed, &libraries, projection)?;
+                    app_snapshot::create(
+                        logs,
+                        installed,
+                        code.splits(),
+                        &libraries,
+                        projection,
+                    )?;
                     if launch.initial.may_use_network()?
                         && let Err(error) = app_snapshot::add_trusted_roots(logs)
                     {

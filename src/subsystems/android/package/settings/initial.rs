@@ -370,6 +370,15 @@ pub(crate) struct Application<'a> {
     signing: signing::Signing<'a>,
     code: String,
     libraries: Option<AbsentOptionalLibraries>,
+    /// The APKs beside the base, whose bytes the caller has verified.
+    splits: &'a [SplitCode<'a>],
+}
+
+/// What the volume keeps of another APK of the app.
+pub(crate) struct SplitCode<'a> {
+    pub(crate) split: &'a crate::android::admission::Split,
+    pub(crate) bytes: &'a [u8],
+    pub(crate) native: &'a [crate::android::package::NativeLibrary],
 }
 
 pub(crate) struct PackageFiles {
@@ -435,7 +444,30 @@ impl<'a> Application<'a> {
             signing,
             code,
             libraries,
+            splits: &[],
         })
+    }
+
+    /// Exactly the splits of the app that was admitted.
+    pub(crate) fn with_splits(mut self, splits: &'a [SplitCode<'a>]) -> io::Result<Self> {
+        let app = AdmittedApp::for_process_digest(&self.inventory.sha256)
+            .ok_or(io::ErrorKind::InvalidData)?;
+        if !splits.iter().map(|part| part.split).eq(app.splits()) {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        self.splits = splits;
+        Ok(self)
+    }
+
+    pub(crate) fn splits(&self) -> &'a [SplitCode<'a>] {
+        self.splits
+    }
+
+    /// The ABI of the whole app, wherever its libraries are.
+    fn abi(&self) -> io::Result<Option<String>> {
+        let mut abis = self.inventory.abis();
+        abis.extend(self.splits.iter().flat_map(|part| part.native.iter().map(|lib| lib.abi.as_str())));
+        app_abi(&abis)
     }
 
     pub(crate) fn inventory(&self) -> &'a crate::android::package::Inventory {
@@ -451,18 +483,20 @@ impl<'a> Application<'a> {
     /// A package that opts out of the copy must be loadable from the APK.
     pub(crate) fn extracted_libraries(
         &self,
-    ) -> io::Result<Option<Vec<&'a crate::android::package::NativeLibrary>>> {
-        let Some(abi) = app_abi(&self.inventory.abis())? else {
+    ) -> io::Result<Option<Vec<(&'a [u8], &'a crate::android::package::NativeLibrary)>>> {
+        let Some(abi) = self.abi()? else {
             return Ok(None);
         };
         let info =
             app_info::scan_info_with_libraries(&self.inventory.manifest, self.libraries.as_ref())?;
-        copied_libraries(
-            &self.inventory.native,
-            &abi,
-            info.flags & app_info::FLAG_EXTRACT_NATIVE_LIBS != 0,
-        )
-        .map(Some)
+        let extract = info.flags & app_info::FLAG_EXTRACT_NATIVE_LIBS != 0;
+        let base = (self.apk, self.inventory.native.as_slice());
+        let splits = self.splits.iter().map(|part| (part.bytes, part.native));
+        let mut copies = Vec::new();
+        for (apk, native) in std::iter::once(base).chain(splits) {
+            copies.extend(copied_libraries(native, &abi, extract)?.into_iter().map(|lib| (apk, lib)));
+        }
+        Ok(Some(copies))
     }
 
     pub(crate) fn code_path(&self) -> &str {
@@ -590,6 +624,46 @@ impl Product<'_> {
     }
 }
 
+impl Product<'_> {
+    /// The records after an update of the app of `before`. The packages of
+    /// the image keep their times, and every package its uid and its domain.
+    pub(crate) fn updated(
+        mut self,
+        app: &Application<'_>,
+        modified_ms: i64,
+        updated_ms: i64,
+        modules: impl Iterator<Item = &'static str>,
+        read: impl FnMut(&str) -> io::Result<Option<String>>,
+        before: &[u8],
+    ) -> io::Result<Vec<u8>> {
+        let bad = io::ErrorKind::InvalidData;
+        let manifest = &app.inventory.manifest;
+        let scan = scan(self.system, manifest, || Ok(self.rules.take_splits()))?;
+        check_external_certificate(
+            app.signing.certificate,
+            scan.entries.iter().map(|entry| entry.signing.certificate),
+        )?;
+        let old = super::named_records(before, b"package", Some(b"packages"))?;
+        let domains = crate::android::binary_xml::domain_ids(before)?;
+        let stamp = |package: &str| {
+            if package == manifest.package {
+                return Ok(Stamp {
+                    modified_ms,
+                    updated_ms,
+                });
+            }
+            let image = (self.system.iter()).find(|apk| apk.name() == package).ok_or(bad)?;
+            Ok(Stamp {
+                modified_ms: image.modified_ms,
+                updated_ms: super::time(old.get(package.as_bytes()).ok_or(bad)?, b"ut")?,
+            })
+        };
+        scan.document(version::start(read)?, self.system, app, modules, stamp, |name| {
+            domains.get(name.as_bytes()).copied().ok_or(bad.into())
+        })
+    }
+}
+
 impl Scan<'_> {
     fn fresh_document(
         &self,
@@ -620,7 +694,7 @@ impl Scan<'_> {
             return Err(bad.into());
         }
         let identity = &app.signing;
-        let abi = app_abi(&app.inventory.abis())?;
+        let abi = app.abi()?;
         entry::permissions(&mut doc, &self.registry)?;
         let mut tables = signing::Tables::default();
         let mut rows = BTreeMap::new();
@@ -672,6 +746,7 @@ impl Scan<'_> {
                     first_install_time: updated_ms,
                     last_update_time: updated_ms,
                     stopped: true,
+                    splits: Vec::new(),
                 };
                 entry::start_package(
                     &mut doc,
@@ -800,6 +875,7 @@ pub(crate) fn compare_installation(
         version::start(&mut read)?,
         system,
         &Application {
+            splits: &[],
             inventory: &inventory,
             apk,
             signing: signing::admitted(apk, app)?,
@@ -821,6 +897,7 @@ pub(crate) fn compare_installation(
         read,
         system,
         &Application {
+            splits: &[],
             inventory: &inventory,
             apk,
             signing: signing::admitted(apk, app)?,

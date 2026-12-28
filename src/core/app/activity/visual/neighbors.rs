@@ -975,6 +975,7 @@ impl Others for Neighbors {
                 first_install_time: 0,
                 last_update_time: 0,
                 stopped: true,
+                splits: Vec::new(),
             }
         };
         // Every session keeps its own app as the first one of the device.

@@ -113,6 +113,30 @@ pub(super) fn opening_profile(
     Ok((outline, signature))
 }
 
+/// A further APK of an app: its signature, its manifest and, once for each
+/// file and set of rules, all the code in it.
+pub(super) fn split_profile(
+    bytes: &[u8],
+    digest: &str,
+) -> io::Result<(Outline, signature::VerifiedSignature)> {
+    if bytes.len() as u64 > visual::SOURCE_LIMIT {
+        return Err(io::Error::other("APK acima do limite de inspeção"));
+    }
+    let signature =
+        signature::verify_bytes_with_digest(bytes, digest).map_err(io::Error::other)?;
+    let outline = package::outline(bytes, digest).map_err(io::Error::other)?;
+    if !package::contents::examined(digest) {
+        let (inventory, checks) = doctor::check_bytes_with_digest(bytes, Some(digest))
+            .map_err(|error| io::Error::other(error.to_string()))?;
+        if let Some(check) = blocking(&checks).next() {
+            let reason = format!("[{}] {}", check.phase, check.evidence);
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, reason));
+        }
+        package::contents::remember(&inventory.sha256);
+    }
+    Ok((outline, signature))
+}
+
 fn verified_profile_with_digest(
     bytes: &[u8],
     signature: signature::VerifiedSignature,

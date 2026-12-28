@@ -4,13 +4,15 @@ use super::container::{Failure, Rule};
 use crate::shared::codecs::json::Json;
 #[cfg(feature = "keystore")]
 use crate::shared::codecs::json::quoted;
-use crate::subsystems::android::admission::package_name;
+use crate::subsystems::android::admission::{package_name, split_name};
 
 pub const MANIFEST_NAME: &str = "manifest.json";
 pub const MANIFEST_LIMIT: usize = 16 * 1024;
 /// The only major this reader understands, and the newest minor it knows.
 const MAJOR: u32 = 1;
-const MINOR: u32 = 3;
+const MINOR: u32 = 4;
+/// More than any app seen, within the size of the manifest.
+pub(crate) const MAX_SPLITS: usize = 64;
 /// The base APK of the first generation, and the only one schema 1.0 had.
 pub(crate) const FIRST_BASE: &str = "package/base.apk";
 
@@ -57,6 +59,9 @@ pub struct Details {
     pub installed_at: u64,
     /// Optional installer provenance (schema 1.2; absent in 1.1 and manual installs).
     pub install_source: Option<ManifestInstallSource>,
+    /// Name and SHA-256 of each other APK, by name, which schema 1.4 added.
+    /// They are beside the base as `split_<name>.apk`.
+    pub splits: Vec<(String, String)>,
 }
 
 fn field(name: &str, reason: &str) -> Failure {
@@ -184,6 +189,17 @@ impl Manifest {
         })
     }
 
+    /// The other APKs of the app: name and SHA-256.
+    pub fn splits(&self) -> &[(String, String)] {
+        self.details.as_ref().map_or(&[], |d| &d.splits)
+    }
+
+    /// The path of a split, beside the base.
+    pub(crate) fn split_path(&self, name: &str) -> String {
+        let folder = self.base.rsplit_once('/').map_or("", |(folder, _)| folder);
+        format!("{folder}/{}", crate::subsystems::android::admission::split_file(name))
+    }
+
     /// Generation 1 is the installation. Every update creates the next one.
     pub fn generation(&self) -> u32 {
         self.details.as_ref().map_or(1, |d| d.generation)
@@ -227,6 +243,17 @@ impl Manifest {
             let flags: Vec<_> = details.lineage.iter().map(|(_, may)| may.to_string()).collect();
             let flags = format!(",\"lineage_capabilities\":[{}]", flags.join(","));
             (3, source_suffix + &flags)
+        };
+        let (minor, source_suffix) = if details.splits.is_empty() {
+            (minor, source_suffix)
+        } else {
+            let splits: Vec<_> = (details.splits.iter())
+                .map(|(name, sha256)| {
+                    format!("{{\"name\":{},\"sha256\":{}}}", quoted(name), quoted(sha256))
+                })
+                .collect();
+            // 1.3 asks for this list with a lineage, and only then.
+            (4, format!("{source_suffix},\"splits\":[{}]", splits.join(",")))
         };
         let certificates: Vec<_> = details.lineage.iter().map(|(c, _)| c.clone()).collect();
         let record = format!(
@@ -330,8 +357,41 @@ impl Details {
             } else {
                 None
             },
+            splits: match (minor >= 4).then(|| take("splits")).flatten() {
+                None => Vec::new(),
+                Some(value) => splits(value)?,
+            },
         })
     }
+}
+
+fn splits(value: Json) -> Result<Vec<(String, String)>, Failure> {
+    const NAME: &str = "splits";
+    let refused = || field(NAME, "esperados nome e SHA-256 de cada APK, em ordem de nome");
+    let Json::Array(items) = value else {
+        return Err(refused());
+    };
+    if items.is_empty() || items.len() > MAX_SPLITS {
+        return Err(field(NAME, "de 1 a 64 itens"));
+    }
+    let mut found: Vec<(String, String)> = Vec::new();
+    for item in items {
+        let Json::Object(mut fields) = item else {
+            return Err(refused());
+        };
+        fields.sort_by(|a, b| a.0.cmp(&b.0));
+        let [(a, Json::String(name)), (b, Json::String(sha256))] = fields.as_slice() else {
+            return Err(refused());
+        };
+        // The disk of the Mac may not tell two cases of a name apart.
+        let repeated = found.iter().any(|(known, _)| known.eq_ignore_ascii_case(name));
+        let ordered = found.last().is_none_or(|(last, _)| last < name);
+        if a != "name" || b != "sha256" || !split_name(name) || !hex(sha256, 64) || repeated || !ordered {
+            return Err(refused());
+        }
+        found.push((name.clone(), sha256.clone()));
+    }
+    Ok(found)
 }
 
 impl ManifestInstallSource {
@@ -416,6 +476,34 @@ mod tests {
         );
         // The same field in a version that never had it is an error.
         assert_eq!(refused(&newer.replace("1.9", "1.1")), Rule::Field);
+    }
+
+    #[test]
+    #[cfg(feature = "keystore")]
+    fn the_other_apks_are_listed_once_each_since_1_4() {
+        let read = Manifest::parse(second().as_bytes()).unwrap();
+        let mut details = read.details.clone().unwrap();
+        details.splits = vec![
+            ("config.arm64_v8a".into(), HASH.into()),
+            ("config.pt".into(), HASH.into()),
+        ];
+        let (kept, record) =
+            Manifest::installed(&read.package, &read.base, &read.sha256, details.clone()).unwrap();
+        assert_eq!((kept.schema, kept.splits()), ((1, 4), details.splits.as_slice()));
+        assert_eq!(kept.split_path("config.pt"), "package/2/split_config.pt.apk");
+        assert!(kept.unknown.is_empty());
+        for (from, to) in [
+            ("\"1.4\"", "\"1.3\""),
+            ("config.arm64_v8a", "../x"),
+            ("config.arm64_v8a", "config.pt"),
+            ("config.arm64_v8a", "config.PT"),
+            ("config.arm64_v8a", "zz"),
+            ("{\"name\"", "{\"path\""),
+        ] {
+            let text = record.replacen(from, to, 1);
+            assert_ne!(text, record, "{from}");
+            assert_eq!(refused(&text), Rule::Field, "{from} -> {to}");
+        }
     }
 
     #[test]
