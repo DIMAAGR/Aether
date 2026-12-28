@@ -1,0 +1,24 @@
+# Insumos, mapas do Counter e ferramentas das interfaces
+
+[13 análises](auxiliares.tsv) sobre 999f4fa7. Nenhuma instalação, geração de ícones ou prova da interface. As três imagens inspecionadas pertencem ao inventário inicial. Os demais arquivos gerados localmente foram preservados.
+
+## O limite do inventário de armazenamento
+
+[scan.py](../armazenamento/scan.py#L60) agrupa por dispositivo e inode, depois por tamanho a partir de 4096 bytes e SHA-256. Não mede quanto uma exclusão libera. phys consulta só o início, descarta o comprimento contíguo e não incorpora o dispositivo na comparação de extensões. Se todas as localizações de dois arquivos forem desconhecidas, o conjunto vazio é substituído por um conjunto de tamanho um, ao qual se somam dois desconhecidos. Resultado de três cópias físicas para dois inodes. O ramo que verifica tamanho zero não pode ocorrer. A leitura de tamanho e digest também pode observar gerações diferentes. A futura prova deve separar desconhecido de zero, cobrir hardlinks, raízes sobrepostas, clones parciais e arquivos trocados durante a leitura. Não apagar um arquivo pela equivalência de prefixo físico.
+
+[Essentials](../../../essentials/README.md) dá o contrato de retenção dos insumos. A lista de pastas é descritiva. Existem também diretórios google-apps locais além da tabela. A limpeza explícita dos caches não se estendeu a esses insumos, ao volume de referência ou aos registros de execução.
+
+## Uma medição não acompanha automaticamente a mudança de arquitetura
+
+- [Mapa](../counter_execution_map.svg) e [quadro](../counter_execution_board.html) têm os mesmos 63 textos SVG na mesma ordem e 12 destinos locais n01 a n12. O quadro ainda aponta para session.py e hosted.py dentro de src/core/app/activity. Na árvore atual ambos ficam em tools/android_session. Manter a revisão histórica 00fda47 ao citar linhas. A soma de 7,822 e 2,833 s fecha 10,655 s da preparação a Metal. A CLI anterior ao zero, uma distribuição de aberturas e o custo dos dois cliques ficam de fora.
+- [Auditoria interativa](../counter_execution_audit.html) agrupa 777 linhas em 17 vistas. Contagem por categoria declarada de 537 fatos, 224 lacunas, 9 propostas, 3 hipóteses, 3 leituras e 1 decisão. Há 253 destinos inferidos pelo separador textual nas vistas com arestas. Binder tem 158 lacunas em 181 linhas. Os máximos dos 17 PIDs vêm de instantes diferentes. A barra de managed em memória passa ligeiramente da unidade (1,00002047). O índice da vista governa desenhos e fotos. Mudar a ordem sem atualizar esses índices troca o significado. Ancorar a futura ferramenta em eventos e IDs, sem inferir hierarquia de descrições.
+- [Latência](../figuras/counter-latencia.svg) mostra o segundo UP até apresentação em duas condições, 187,010 e 88,959 ms, cinco e uma apresentações intermediárias. A diferença de 98,051 ms exclui a espera de um segundo antes do gesto. A linha final e o OCR não são o mesmo evento. Preservar esse controle sem somar a abertura de outro lote.
+- Conferência dos quatro arquivos com decodificação de pages, HTML e XML. Evidência 152534.oo11a5cx após corrigir a inicialização do leitor privado em 152522.EALd6D94.
+
+## Fronteira da interface
+
+[measure.py](../../../interfaces/measure.py#L58) mede processo separado por página, mas reutiliza settings.json temporário e mede sessões apenas nas extremidades por um padrão de linha de comando. Uma sessão curta interna pode escapar. O silêncio de entrada é lido depois de terminar o processo, em uma janela deslocada. O PTY é drenado por thread daemon e erros de leitura são ignorados. Se wait atingir dez segundos, o fechamento seguinte não ocorre. Para comparar repouso exigir intervalos coincidentes de interação, atividade e medição, confirmar a página aberta, fixar configuração e garantir encerramento também em falha.
+
+O lock administrativo reúne 22 pacotes. As versões de block-buffer e hybrid-array coincidem com Studio, mas diferem da raiz (0.12.2 e 0.4.16 contra 0.12.1 e 0.4.15). Dependências ativadas também mudam a entrada serializada. Contar versões pelo par nome e versão, preservar a compilação isolada e não deduzir múltiplas cargas no mesmo processo.
+
+[compile-icon.sh](../../../interfaces/compile-icon.sh) serve Settings, Studio e instalador. No caminho de catálogo, rejeita Assets.car existente e altera o plist após copiar o catálogo. Uma falha tardia deixa staging parcial. A via alternativa em [Swift](../../../interfaces/draw-icon.swift) desenha aparência clara em dez blocos PNG de cinco pares padrão e Retina, com comprimentos big-endian. A gravação é atômica, mas o conversor pressupõe gradiente não vazio, componentes numéricos e imagens válidas. Testar na área de preparação antes da assinatura. O PNG 634dca5f tem o mesmo SHA-256 de interfaces/studio/bundle/icon.png. As duas pranchas combinam as propostas 01 e 02 de símbolo e mascote. A equivalência visual não substitui vínculo de build.
