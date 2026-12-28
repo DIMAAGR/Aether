@@ -114,13 +114,7 @@ impl Service {
         let command = Self::command(&spec, Some(parent), logs, client)?;
         Ok(Self {
             control,
-            stop_sample: (matches!(
-                spec.name,
-                "installd" | "provider" | "gatekeeper" | "keystore" | "vold"
-            ) && parent.get_envs().any(|(key, value)| {
-                key == "AETHER_TEST_ACTIVATION_TRACE" && value == Some("1".as_ref())
-            }))
-            .then(|| (logs.to_owned(), spec.name)),
+            stop_sample: None,
             state: State::Pending(Box::new(command), logs.to_owned(), spec),
         })
     }
@@ -172,6 +166,16 @@ impl Service {
                 };
                 let child = Running(command.spawn()?);
                 self.control.write_all(&child.0.id().to_le_bytes())?;
+                // Pending already owns the log directory. Move it only once
+                // the adapter can request termination of this exact child.
+                if grants.trace
+                    && matches!(
+                        spec.name,
+                        "installd" | "provider" | "gatekeeper" | "keystore" | "vold"
+                    )
+                {
+                    self.stop_sample = Some((std::mem::take(logs), spec.name));
+                }
                 self.state = State::Active(child, settings);
                 Ok(false)
             }

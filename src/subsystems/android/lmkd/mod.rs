@@ -220,14 +220,16 @@ impl Service {
         watchdog: &Watchdog,
     ) -> io::Result<()> {
         let mut next_look = Some(Instant::now());
+        let mut streams = Vec::new();
+        let mut deaths = Vec::new();
         loop {
-            let streams: Vec<_> = self.clients.iter().map(|c| c.stream.clone()).collect();
-            let mut deaths: Vec<_> = self
-                .shared()
-                .registry
-                .processes()
-                .map(|process| process.ended.clone())
-                .collect();
+            // Reuse capacity only. Even on EINTR, release the old descriptors
+            // before taking a fresh snapshot. Arcs keep it live across poll
+            // without holding the registry lock against the watchdog.
+            deaths.clear();
+            streams.clear();
+            streams.extend(self.clients.iter().map(|c| c.stream.clone()));
+            deaths.extend(self.shared().registry.processes().map(|p| p.ended.clone()));
             let processes = deaths.len();
             deaths.extend(self.dying.iter().map(|dying| dying.ended.clone()));
             let interests: Vec<_> = [listener.as_fd(), source.as_fd()]
@@ -251,17 +253,17 @@ impl Service {
             let (clients, dead) = ready.split_at(streams.len());
 
             // A client may have left and come back since the last look.
-            let left: Vec<_> = (0..clients.len()).filter(|i| gone(&clients[*i])).collect();
-            for index in left.into_iter().rev() {
-                self.drop_client(index);
+            for (index, status) in clients.iter().enumerate().rev() {
+                if gone(status) {
+                    self.drop_client(index);
+                }
             }
-            if dead.iter().any(pending) {
-                if dead[..processes].iter().any(pending) {
-                    self.forget_the_dead();
-                }
-                if dead[processes..].iter().any(pending) {
-                    self.dying = None;
-                }
+            let (registered, dying) = dead.split_at(processes);
+            if registered.iter().any(pending) {
+                self.forget_the_dead();
+            }
+            if dying.iter().any(pending) {
+                self.dying = None;
             }
             for (stream, _) in streams
                 .iter()

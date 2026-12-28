@@ -403,12 +403,12 @@ fn wait(stream: &impl AsFd, waits: bool, flags: u64, write: bool) -> io::Result<
     if !waits || flags & MSG_DONTWAIT != 0 {
         return Err(io::ErrorKind::WouldBlock.into());
     }
-    fd_events::poll(
-        &[Interest {
+    fd_events::poll_one(
+        Interest {
             fd: stream.as_fd(),
             read: !write,
             write,
-        }],
+        },
         None,
     )
     .map(drop)

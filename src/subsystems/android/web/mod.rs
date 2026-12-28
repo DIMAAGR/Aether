@@ -176,19 +176,19 @@ impl Pages {
     /// What the window sent, without waiting. The end of the channel is an
     /// error.
     pub(crate) fn receive(&mut self) -> io::Result<Vec<Piece>> {
-        use crate::platforms::fd_events::{Interest, poll};
+        use crate::platforms::fd_events::{Interest, poll_one};
         let mut pieces = Vec::new();
         let mut bytes = [0; 65536];
         loop {
-            let ready = poll(
-                &[Interest {
+            let ready = poll_one(
+                Interest {
                     fd: self.stream.as_fd(),
                     read: true,
                     write: false,
-                }],
+                },
                 Some(std::time::Duration::ZERO),
             )?;
-            if !ready.iter().any(|r| r.read || r.hangup || r.error) {
+            if !(ready.read || ready.hangup || ready.error) {
                 return Ok(pieces);
             }
             let size = self.stream.read(&mut bytes)?;

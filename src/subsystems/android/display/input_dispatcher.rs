@@ -296,19 +296,19 @@ impl Connection {
         &mut self,
         now: Instant,
     ) -> io::Result<Option<(std::os::fd::BorrowedFd<'_>, Option<Instant>)>> {
-        use crate::platforms::fd_events::{Interest, poll};
+        use crate::platforms::fd_events::{Interest, poll_one};
         use std::os::fd::AsFd;
         if self.broken() {
             return Ok(None);
         }
-        let ready = &poll(
-            &[Interest {
+        let ready = poll_one(
+            Interest {
                 fd: self.channel.as_fd(),
                 read: true,
                 write: false,
-            }],
+            },
             Some(Duration::ZERO),
-        )?[0];
+        )?;
         if ready.error || ready.invalid {
             return Err(io::ErrorKind::InvalidData.into());
         }

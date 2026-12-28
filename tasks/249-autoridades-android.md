@@ -37,3 +37,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_parcel_queue.md). Uma busca em espera externa. Falhas na leitura do marcador agora liberam a trava antes do descarte. Quatro controles verdes.
 
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_binder_domain.md). DOM1 a DOM3 verdes. Filtrar pelo formato da chamada antes de consultar pares e decodificar strings. Preservadas as autorizações por objeto.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_lmkd_poll.md). R249-LMK1 a 3 verificaram rotação, retirada de referências e reaproveitamento de vetores entre esperas. Sem ensaio de pressão real.

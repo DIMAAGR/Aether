@@ -5,6 +5,7 @@ use std::path::PathBuf;
 
 #[cfg_attr(test, derive(Default))]
 pub(super) struct Session {
+    pub(super) trace: bool,
     pub(super) receipt: install_receipt::Grant,
     pub(super) setup: Option<visual_request::Decisions>,
     pub(super) store: PathBuf,
@@ -119,14 +120,20 @@ impl Session {
                 }
             }
             "health" => {
-                // Only the supervisor selects full logging. Do not resolve or
-                // open the journal when the service runs without an observer.
-                if command.get_envs().any(|(key, value)| {
-                    key == "AETHER_TEST_ACTIVATION_TRACE" && value == Some("1".as_ref())
-                }) {
+                // A session decision is necessary but a command whose flag
+                // was removed must not receive the append descriptor either.
+                // Short-circuit before even inspecting an unobserved worker.
+                if self.trace
+                    && command.get_envs().any(|(key, value)| {
+                        key == "AETHER_TEST_ACTIVATION_TRACE" && value == Some("1".as_ref())
+                    })
+                {
                     match gate_trace::destination(logs) {
                         Ok(file) => grant(command, file),
-                        Err(error) => eprintln!("health: qgk trace unavailable: {error}"),
+                        Err(error) => {
+                            let _ =
+                                writeln!(io::stderr(), "health: qgk trace unavailable: {error}");
+                        }
                     }
                 }
             }

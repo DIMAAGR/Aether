@@ -33,3 +33,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_volume_scope.md). Quatro descritores persistentes em vez de sete na soma dos dois pilotos. Controles de percurso preservados. Locks simulados.
 
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_shared_access.md). Dois pilotos focais, uma alocação por resolução de alias e zero por classificação. Integração de política pendente.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_native_poll.md). A repetição de um descritor perdia resultados no Darwin. Correção por índice e máscara. Dez consumidores unitários migrados. [Escrita Linux](../docs/research/reconstrucao/tdd_guest_poll.md) verificada em piloto com dublês. Pendente a referência Android.

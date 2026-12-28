@@ -51,12 +51,17 @@ impl Supervisor {
                 .get_envs()
                 .map(|(k, v)| (k.into(), v.map(Into::into)))
                 .collect(),
-            trace: parent
-                .get_envs()
-                .any(|(k, v)| k == "AETHER_TEST_ACTIVATION_TRACE" && v == Some("1".as_ref())),
+            trace: false,
             generation: 0,
             current: None,
         }
+    }
+
+    /// Apply the same session decision to every supervised generation.
+    /// The child's environment alone cannot opt the supervisor into logging.
+    pub(super) fn with_trace(mut self, trace: bool) -> Self {
+        self.trace = trace;
+        self
     }
 
     pub(super) fn serve(mut self) -> io::Result<()> {

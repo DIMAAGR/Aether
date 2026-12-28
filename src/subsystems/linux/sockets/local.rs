@@ -170,7 +170,7 @@ impl Bound {
                 read: true,
                 write: false,
             };
-            fd_events::poll(&[interest], left)
+            fd_events::poll_one(interest, left)
                 .map_err(|error| -crate::subsystems::linux::errno::of(&error))?;
         }
     }

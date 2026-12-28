@@ -507,15 +507,14 @@ impl Socket {
 fn wait(host: &OwnedFd, write: bool, timeout: Option<Duration>) -> io::Result<bool> {
     // The host takes a time that fits its integer. A longer one is no limit.
     let timeout = timeout.filter(|timeout| timeout.as_millis() < i32::MAX as u128);
-    let ready = fd_events::poll(
-        &[Interest {
+    let ready = fd_events::poll_one(
+        Interest {
             fd: host.as_fd(),
             read: !write,
             write,
-        }],
+        },
         timeout,
     )?;
-    let ready = &ready[0];
     Ok(ready.read || ready.write || ready.hangup || ready.error)
 }
 

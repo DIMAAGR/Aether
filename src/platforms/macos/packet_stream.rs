@@ -181,12 +181,12 @@ impl PacketStream {
                         self.stream.shutdown(std::net::Shutdown::Both)?;
                         return Err(io::ErrorKind::BrokenPipe.into());
                     }
-                    fd_events::poll(
-                        &[fd_events::Interest {
+                    fd_events::poll_one(
+                        fd_events::Interest {
                             fd: self.as_fd(),
                             read: false,
                             write: true,
-                        }],
+                        },
                         Some(left),
                     )?;
                 }

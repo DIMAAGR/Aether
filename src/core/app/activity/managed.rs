@@ -253,7 +253,14 @@ fn await_power(logs: &Path, child: &mut Running) -> io::Result<String> {
 /// The framework's word is not proof. An interrupted JournaledFile or
 /// AtomicFile write leaves its `.tmp` or `.new` beside the real file.
 fn verify_drained(system: &Path) -> io::Result<()> {
-    fn walk(dir: &Path, depth: usize, found: &mut Vec<PathBuf>) -> io::Result<()> {
+    // Gate OUT reports only the first interrupted write and the total. Keep
+    // scanning so a later directory error still takes precedence.
+    #[derive(Default)]
+    struct Residues {
+        count: usize,
+        first: Option<PathBuf>,
+    }
+    fn walk(dir: &Path, depth: usize, found: &mut Residues) -> io::Result<()> {
         for entry in fs::read_dir(dir)? {
             let entry = entry?;
             let kind = entry.file_type()?;
@@ -262,17 +269,18 @@ fn verify_drained(system: &Path) -> io::Result<()> {
             if kind.is_dir() && depth > 0 {
                 walk(&entry.path(), depth - 1, found)?;
             } else if kind.is_file() && (name.ends_with(b".tmp") || name.ends_with(b".new")) {
-                found.push(entry.path());
+                found.count += 1;
+                found.first.get_or_insert_with(|| entry.path());
             }
         }
         Ok(())
     }
-    let mut found = Vec::new();
+    let mut found = Residues::default();
     walk(system, 3, &mut found)?;
-    if let Some(first) = found.first() {
+    if let Some(first) = &found.first {
         return Err(io::Error::other(format!(
             "drenagem incompleta: {} escrita(s) interrompida(s), primeira {}",
-            found.len(),
+            found.count,
             first.strip_prefix(system).unwrap_or(first).display()
         )));
     }
@@ -325,18 +333,15 @@ fn wait_for_user(
         }
         Ok(false)
     })?;
-    let state = fd_events::poll(
-        &[fd_events::Interest {
+    let state = fd_events::poll_one(
+        fd_events::Interest {
             fd: control.as_fd(),
             read: true,
             write: false,
-        }],
+        },
         Some(Duration::ZERO),
     )?;
-    if state
-        .iter()
-        .any(|r| r.read || r.hangup || r.invalid || r.error)
-    {
+    if state.read || state.hangup || state.invalid || state.error {
         return Err(io::ErrorKind::ConnectionAborted.into());
     }
     Ok(())
@@ -435,7 +440,12 @@ impl Server {
                         if trace {
                             child_sample::mark(&logs, "session.drain.completed")?;
                         }
-                        eprintln!("managed: framework shutdown {value}, drain verified");
+                        // A closed diagnostic pipe must not suppress the
+                        // controller's acknowledgement of a verified drain.
+                        let _ = writeln!(
+                            io::stderr(),
+                            "managed: framework shutdown {value}, drain verified"
+                        );
                     }
                     if action == b'V' {
                         let mut file = reader.take().ok_or(io::ErrorKind::InvalidData)?;

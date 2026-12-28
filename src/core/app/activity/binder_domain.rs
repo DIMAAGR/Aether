@@ -25,6 +25,7 @@ pub(super) struct Domain {
     installer: installer::Plan,
     managed: managed::Plan,
     command: Command,
+    trace: bool,
     roles: Vec<String>,
     launch: Option<&'static str>,
     window: bool,
@@ -113,15 +114,16 @@ impl Domain {
         } else {
             command.env_remove("AETHER_STARTUP_MARKS");
         }
-        let trace = adapter.get_envs().any(|(key, value)| {
-            key == "AETHER_TEST_ACTIVATION_TRACE" && value == Some("1".as_ref())
-        });
+        // activity derives this from LaunchLogs once. Copying an environment
+        // into a child is transport, never permission to start observation.
+        let trace = decisions.trace;
         Ok(Self {
             setup: matches!(phase, Phase::Prepare).then(|| decisions.clone()),
             managed: managed::Plan::new(&command, phase, digest, decisions.clone(), trace)?,
             receipt: decisions.receipt,
             installer: installer::Plan::new(decisions.dispatch, phase, client, digest, trace)?,
             command,
+            trace,
             roles,
             launch,
             app: match phase {
@@ -172,7 +174,8 @@ impl Domain {
         let (compiler, endpoint) = UnixStream::pair()?;
         command.arg("--artd-control");
         process::inherit_adapter_endpoint(command, endpoint);
-        let artd = artd::Supervisor::new(command, compiler, logs, store, binding);
+        let artd =
+            artd::Supervisor::new(command, compiler, logs, store, binding).with_trace(self.trace);
         if let Some(flag) = self.launch {
             command.arg(flag);
             for _ in 0..2 {
@@ -276,6 +279,7 @@ impl Domain {
             control,
             services,
             grants: grants::Session {
+                trace: self.trace,
                 receipt: self.receipt,
                 setup: self.setup,
                 store: store.to_owned(),

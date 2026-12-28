@@ -196,6 +196,7 @@ pub(super) fn poll(args: [u64; 6]) -> Result<i64, Pending> {
         Err(errno) => return Ok(errno),
     };
     let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut total = 0;
     for (index, revents) in ready.iter().enumerate() {
         let output = array + index * POLLFD_SIZE + 6;
         if !space.accessible(output, 2, true)? {
@@ -205,8 +206,9 @@ pub(super) fn poll(args: [u64; 6]) -> Result<i64, Pending> {
         if !unsafe { copy::write(output, &revents.to_le_bytes()) } {
             return Ok(-EFAULT);
         }
+        total += i64::from(*revents != 0);
     }
-    Ok(ready.iter().filter(|revents| **revents != 0).count() as i64)
+    Ok(total)
 }
 
 /// `pselect6` without a signal mask, on the same wait as `ppoll`.
@@ -293,9 +295,13 @@ fn wait(
     timeout: usize,
     duration: Option<Duration>,
 ) -> Result<Result<Vec<u16>, i64>, Pending> {
-    let mut requests = {
+    // Both callers supply an exact, bounded row count. Retain every row
+    // for writeback, but only native descriptors need an interest slot.
+    let mut native = 0;
+    let mut requests = Vec::with_capacity(rows.size_hint().0);
+    {
         let files = FILES.lock().unwrap_or_else(|e| e.into_inner());
-        rows.map(|(fd, events)| {
+        let classified = rows.map(|(fd, events)| {
             if fd < 0 {
                 return Ok(Request {
                     descriptor: None,
@@ -356,40 +362,51 @@ fn wait(
             {
                 return Err(Pending("ppoll: máscara de eventos fora do perfil"));
             }
-            let revents = if descriptor.is_none() { POLLNVAL } else { 0 };
+            let revents = if descriptor.is_some() {
+                native += 1;
+                0
+            } else {
+                POLLNVAL
+            };
             Ok(Request {
                 descriptor,
                 events,
                 revents,
             })
-        })
-        .collect::<Result<Vec<_>, Pending>>()?
-    };
-    let interests: Vec<_> = requests
-        .iter()
-        .filter_map(|request| {
-            Some(host::Interest {
-                fd: request.descriptor.as_ref()?.as_fd(),
+        });
+        for request in classified {
+            requests.push(request?);
+        }
+    }
+    let mut interests = Vec::with_capacity(native);
+    let mut delay = duration;
+    for request in &requests {
+        if request.revents != 0 {
+            delay = Some(Duration::ZERO);
+        }
+        if let Some(descriptor) = &request.descriptor {
+            interests.push(host::Interest {
+                fd: descriptor.as_fd(),
                 read: request.events & (POLLIN | POLLRDNORM | POLLRDHUP) != 0,
                 write: request.events & (POLLOUT | POLLWRNORM) != 0,
-            })
-        })
-        .collect();
-    let delay = if requests.iter().any(|request| request.revents != 0) {
-        Some(Duration::ZERO)
-    } else {
-        duration
-    };
-    let start = Instant::now();
+            });
+        }
+    }
+    // Local readiness can force a zero delay even for a positive timeout.
+    // Charge elapsed time against the original request in that case too.
+    let start = duration.filter(|d| !d.is_zero()).map(|_| Instant::now());
     // No guest or descriptor lock is held during the wait. The owned references
     // keep exactly the selected native descriptors alive, even if their numbers are reused.
     let result = host::poll(&interests, delay);
-    let remaining = duration.map(|value| value.saturating_sub(start.elapsed()));
-    let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(remaining) = remaining {
+    // Restore even zero before classifying EINTR or writing aliased results.
+    if let Some(mut remaining) = duration {
+        if let Some(start) = start {
+            remaining = remaining.saturating_sub(start.elapsed());
+        }
         let mut bytes = [0; 16];
         bytes[..8].copy_from_slice(&remaining.as_secs().to_le_bytes());
         bytes[8..].copy_from_slice(&u64::from(remaining.subsec_nanos()).to_le_bytes());
+        let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
         if space.accessible(timeout, 16, true)? {
             // SAFETY: the optional writeback of the raw Linux timeout is wholly guest-owned.
             let _ = unsafe { copy::write(timeout, &bytes) };

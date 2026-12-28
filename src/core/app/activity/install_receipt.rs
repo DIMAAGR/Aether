@@ -49,10 +49,10 @@ fn expect(
                     read: true,
                     write: false,
                 };
-                match fd_events::poll(&[interest], Some(remaining)) {
+                match fd_events::poll_one(interest, Some(remaining)) {
                     Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
                     Err(e) => return Err(e),
-                    Ok(events) if events[0].invalid => return Err(DENIED.into()),
+                    Ok(event) if event.invalid => return Err(DENIED.into()),
                     Ok(_) => continue,
                 }
             }

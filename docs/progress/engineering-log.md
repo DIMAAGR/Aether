@@ -95,6 +95,16 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-28 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Core review and focused checks](../research/reconstrucao/tdd_native_poll.md).** 957 of 7,364 methods reviewed. Offline CLI and minimal library checks passed with 38 and 110 warnings. Health released all tracked descriptors. Frozen test inventory matched. No full suite or M00 run.
+
+**2026-12-28 · [AET-251](../../tasks/251-recursos-host.md) · [Darwin and guest poll](../research/reconstrucao/tdd_native_poll.md).** One native wait now preserves all masks for up to 1,024 tested aliases. The 128 single waits took zero fresh allocations, down from 256. Guest doubles recorded no vector growth. Android comparison pending.
+
+**2026-12-28 · [AET-249](../../tasks/249-autoridades-android.md) · [LMKD wait](../research/reconstrucao/tdd_lmkd_poll.md).** The focused loop checked four terminations instead of seven and reduced fresh allocations between waits from three to one. Real pressure remains unmeasured.
+
+**2026-12-28 · [AET-248](../../tasks/248-ciclo-sessao.md) · [Managed shutdown](../research/reconstrucao/tdd_managed_drain.md).** The server acknowledged a successful drain with closed stderr. The residue test built one file path for 130 entries, retaining the count and later failures.
+
+**2026-12-28 · [AET-165](../../tasks/165-contrato-gates.md) · [Owner, grants and trace selection](../research/reconstrucao/tdd_trace_decision.md).** Removed repeated selection from the domain, artd and five service preparations. The worker needs both the session grant and final command flag. Health sampled zero or eight times in the controlled pilot. A separate IOKit process released its own assertions. Remote inspection of that second owner remains open.
+
 **2026-12-28 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Method review and focused controls](../research/reconstrucao/indices/revisoes.tsv).** The CLI with keystore, telemetry and rust-window and the library without default features checked offline. Nine exact Rust and three Python controls passed after 18 new probes. The frozen inventory check passed. No legacy tests ran. [Reproduction and limitations](../research/continuidade-pos-m06.md).
 
 **2026-12-28 · [AET-248](../../tasks/248-ciclo-sessao.md) · [Diagnostic retention](../research/reconstrucao/tdd_retention.md).** Ten isolated scenarios passed across two probes with closed stderr, links, non-regular sources and normal files. Directory replacement during the read remains unproven.

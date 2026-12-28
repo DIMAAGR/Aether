@@ -126,40 +126,117 @@ pub(crate) struct Ready {
     pub invalid: bool,
 }
 
+fn delay(timeout: Option<Duration>) -> io::Result<i32> {
+    match timeout {
+        None => Ok(-1),
+        Some(duration) => i32::try_from(duration.as_nanos().div_ceil(1_000_000))
+            .map_err(|_| io::ErrorKind::Unsupported.into()),
+    }
+}
+
+impl Interest<'_> {
+    fn request(&self) -> libc::pollfd {
+        libc::pollfd {
+            fd: self.fd.as_raw_fd(),
+            // Darwin requires explicit interest in HUP for an eventless pipe.
+            events: libc::POLLHUP
+                | libc::POLLERR
+                | (if self.read { libc::POLLIN } else { 0 })
+                | (if self.write { libc::POLLOUT } else { 0 }),
+            revents: 0,
+        }
+    }
+
+    fn ready(&self, bits: i16) -> Ready {
+        Ready {
+            read: self.read && bits & libc::POLLIN != 0,
+            write: self.write && bits & libc::POLLOUT != 0,
+            hangup: bits & libc::POLLHUP != 0,
+            error: bits & libc::POLLERR != 0,
+            invalid: bits & libc::POLLNVAL != 0,
+        }
+    }
+}
+
+fn wait_native(requests: &mut [libc::pollfd], delay: i32) -> io::Result<()> {
+    let count = libc::nfds_t::try_from(requests.len()).map_err(|_| io::ErrorKind::InvalidInput)?;
+    // SAFETY: requests is initialized, contiguous and exclusively borrowed.
+    // Its source interests keep every fd live until this synchronous call returns.
+    if unsafe { libc::poll(requests.as_mut_ptr(), count, delay) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+/// Wait for a single control channel without allocating either poll vector.
+/// The caller still owns retries, disconnect policy and the absolute deadline.
+pub(crate) fn poll_one(interest: Interest<'_>, timeout: Option<Duration>) -> io::Result<Ready> {
+    let mut request = interest.request();
+    wait_native(std::slice::from_mut(&mut request), delay(timeout)?)?;
+    Ok(interest.ready(request.revents))
+}
+
 pub(crate) fn poll(
     interests: &[Interest<'_>],
     timeout: Option<Duration>,
 ) -> io::Result<Vec<Ready>> {
-    let delay = match timeout {
-        None => -1,
-        Some(duration) => i32::try_from(duration.as_nanos().div_ceil(1_000_000))
-            .map_err(|_| io::ErrorKind::Unsupported)?,
+    let delay = delay(timeout)?;
+    let len = interests.len();
+    const EMPTY: libc::pollfd = libc::pollfd {
+        fd: -1,
+        events: 0,
+        revents: 0,
     };
-    let mut requests: Vec<_> = interests
+    let mut local = [EMPTY; 16];
+    let mut large;
+    // A unique slot per fd is essential on Darwin. XNU associates the
+    // returned event with one index, so repeated registrations may lose
+    // readiness on other rows. Linux ppoll requires a result for every row.
+    let (requests, direct) = if len <= local.len() {
+        // Short groups (Binder, LMKD) often arrive in role order. Distinct
+        // low bits prove uniqueness. Collisions only select the exact path.
+        let mut seen = 0u64;
+        for (slot, interest) in local.iter_mut().zip(interests) {
+            *slot = interest.request();
+            seen |= 1u64 << (slot.fd & 63);
+        }
+        (&mut local[..len], seen.count_ones() as usize == len)
+    } else {
+        large = interests.iter().map(Interest::request).collect::<Vec<_>>();
+        let ordered = large.windows(2).all(|pair| pair[0].fd < pair[1].fd);
+        (large.as_mut_slice(), ordered)
+    };
+    let requests = if direct {
+        requests
+    } else {
+        // Sort just the scratch buffer. Coalesce equal fds in place, then
+        // look up each original mask in O(log n) without a second index.
+        requests.sort_unstable_by_key(|item| item.fd);
+        let mut used = 0;
+        for index in 0..requests.len() {
+            let item = requests[index];
+            if used > 0 && requests[used - 1].fd == item.fd {
+                requests[used - 1].events |= item.events;
+            } else {
+                requests[used] = item;
+                used += 1;
+            }
+        }
+        &mut requests[..used]
+    };
+    wait_native(requests, delay)?;
+    Ok(interests
         .iter()
-        .map(|item| libc::pollfd {
-            fd: item.fd.as_raw_fd(),
-            // Darwin requires explicit interest in HUP for an eventless pipe.
-            events: libc::POLLHUP
-                | libc::POLLERR
-                | (if item.read { libc::POLLIN } else { 0 })
-                | (if item.write { libc::POLLOUT } else { 0 }),
-            revents: 0,
-        })
-        .collect();
-    let count = libc::nfds_t::try_from(requests.len()).map_err(|_| io::ErrorKind::InvalidInput)?;
-    // SAFETY: the array and its borrowed descriptors live until poll returns.
-    if unsafe { libc::poll(requests.as_mut_ptr(), count, delay) } < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    Ok(requests
-        .iter()
-        .map(|item| Ready {
-            read: item.revents & libc::POLLIN != 0,
-            write: item.revents & libc::POLLOUT != 0,
-            hangup: item.revents & libc::POLLHUP != 0,
-            error: item.revents & libc::POLLERR != 0,
-            invalid: item.revents & libc::POLLNVAL != 0,
+        .enumerate()
+        .map(|(i, interest)| {
+            let slot = if direct {
+                i
+            } else {
+                requests
+                    .binary_search_by_key(&interest.fd.as_raw_fd(), |item| item.fd)
+                    .expect("each live interest has a native slot")
+            };
+            interest.ready(requests[slot].revents)
         })
         .collect())
 }

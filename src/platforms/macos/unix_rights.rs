@@ -70,12 +70,12 @@ fn marked(socket: BorrowedFd<'_>, marker: u8, files: &[BorrowedFd<'_>]) -> io::R
                 if left.is_zero() {
                     return Err(error);
                 }
-                fd_events::poll(
-                    &[fd_events::Interest {
+                fd_events::poll_one(
+                    fd_events::Interest {
                         fd: socket,
                         read: false,
                         write: true,
-                    }],
+                    },
                     Some(left),
                 )?;
             }

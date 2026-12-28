@@ -137,10 +137,7 @@ impl Body<'_> {
                 read: true,
                 write: false,
             };
-            if !fd_events::poll(&[readable], Some(left))?
-                .iter()
-                .any(|ready| ready.read)
-            {
+            if !fd_events::poll_one(readable, Some(left))?.read {
                 return Err(io::ErrorKind::TimedOut.into());
             }
             // The only reader of this channel, so what is there stays there.

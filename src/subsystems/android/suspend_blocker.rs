@@ -29,20 +29,26 @@ impl SuspendBlockers {
             }
             self.names.insert(name.to_vec());
         } else {
-            if name.is_empty() && !self.names.contains(name) {
-                return Ok(()); // enabling an already enabled idle policy is idempotent
-            }
-            if !self.names.contains(name) {
+            // With other keys, removal itself proves membership. Keep the
+            // sole key until IOKit confirms release so a failed call can retry.
+            let last = self.names.len() == 1;
+            let found = if last {
+                self.names.first().map(Vec::as_slice) == Some(name)
+            } else {
+                self.names.remove(name)
+            };
+            // Enabling autosuspend again is idempotent.
+            if !found && !name.is_empty() {
                 return Err(io::ErrorKind::InvalidInput.into());
             }
-            if self.names.len() == 1 {
+            if last && found {
                 self.assertion
                     .as_mut()
                     .expect("active suspend blocker")
                     .release()?;
                 self.assertion = None;
+                self.names.pop_first();
             }
-            self.names.remove(name);
         }
         Ok(())
     }
