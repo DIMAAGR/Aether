@@ -9,19 +9,35 @@ impl Running {
     /// Forced cleanup is not an acknowledgment of an orderly stop. Callers
     /// that expect a particular signal must check it through their backend.
     pub(in crate::core) fn cancel_and_wait(&mut self) -> io::Result<()> {
-        // A failed signal does not establish that the child has been
-        // collected. Always wait for our own child, even in that race.
-        let signal = self.0.kill();
-        let collected = self.0.wait().map(|_| ());
-        signal.and(collected)
+        if self.still_running()? {
+            // On refusal return immediately. The runner must release its
+            // pipe readers before the last attempt in Drop, or a child
+            // blocked on a full pipe may never reach its own exit.
+            self.0.kill()?;
+            self.0.wait()?;
+        }
+        Ok(())
+    }
+
+    /// Only a nonblocking wait that reports a live child permits a signal.
+    /// A cached exit needs no work. ECHILD cannot prove ownership of a PID.
+    fn still_running(&mut self) -> io::Result<bool> {
+        loop {
+            match self.0.try_wait() {
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                status => return status.map(|exit| exit.is_none()),
+            }
+        }
     }
 }
 
 impl Drop for Running {
     fn drop(&mut self) {
-        // Child caches a collected status. Never signal a collected PID.
-        if !matches!(self.0.try_wait(), Ok(Some(_))) {
-            let _ = self.cancel_and_wait();
+        if let Ok(true) = self.still_running() {
+            // No later owner can reap this child. Even if the signal fails
+            // again, wait for natural exit. This final wait has no deadline.
+            let _ = self.0.kill();
+            let _ = self.0.wait();
         }
     }
 }

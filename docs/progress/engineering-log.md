@@ -95,6 +95,14 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-28 · [AET-165](../../tasks/165-contrato-gates.md) · [Log views by snapshot](../research/reconstrucao/tdd_record_filter.md).** Two focused pilots kept the snapshot alive through paused export. The neutral view used one allocation for 6000 records. The previous collector and key controls passed. Studio checked offline.
+
+**2026-12-28 · [AET-251](../../tasks/251-recursos-host.md) · [Volume roots by ownership](../research/reconstrucao/tdd_volume_scope.md).** Private and shared fixtures retained four descriptors in total instead of seven. Two ownership and two traversal controls passed. WAL locks were simulated.
+
+**2026-12-28 · [AET-249](../../tasks/249-autoridades-android.md) · [Battery dictionary reads](../research/reconstrucao/tdd_power_source.md).** Conditional lookups skipped missing inputs. Fifteen cases retained the expected 120-byte parcelable.
+
+**2026-12-28 · [AET-248](../../tasks/248-ciclo-sessao.md) · [Child cancellation](../research/reconstrucao/tdd_cancel.md).** Three injected cases and two finite-child controls passed. Signal refusal now returns before waiting with active pipe readers. A permanent refusal can still delay final collection.
+
 **2026-12-28 · [AET-165](../../tasks/165-contrato-gates.md) · [Owner snapshots for QGK Inspector and Aether Traces](../research/reconstrucao/tdd_gate_trace.md).** The Health callback owner emitted seven records, including a second generation. Admin validated each prefix. Eight focused checks passed with real macOS notifications and test Binder clients. All four descriptor balance controls returned to baseline. CLI and headless checks passed with warnings. Studio checked successfully after the navigation changes. A focused pilot counted one collector start per log request, down from two when entering the page.
 
 **2026-12-28 · [AET-251](../../tasks/251-recursos-host.md) · [Borrowed volume directories](../research/reconstrucao/tdd_volume_roots.md).** Both isolated checks passed. Sixteen simultaneously held parents went from sixteen extra file descriptors to zero. APK directory checks still ran six times.

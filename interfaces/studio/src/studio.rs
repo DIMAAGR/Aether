@@ -138,12 +138,13 @@ pub struct Inputs {
 /// Live sessions, and the last batch with whether it was running.
 type Known = (HashSet<String>, Option<(String, bool)>);
 
-/// Base records, the filter that was applied and its result.
-pub type LogsCache = (
-    std::sync::Arc<Vec<Record>>,
-    (Option<Source>, u8, String),
-    std::sync::Arc<Vec<Record>>,
-);
+/// One immutable view. Positions belong to this snapshot even if the
+/// collector replaces its journal while a row or export action is pending.
+pub struct LogsCache {
+    pub(crate) base: Arc<Vec<Record>>,
+    pub(crate) filter: (Option<Source>, u8, String),
+    pub(crate) positions: Option<Vec<usize>>,
+}
 
 pub struct Studio {
     pub page: Page,
@@ -165,7 +166,7 @@ pub struct Studio {
     /// Records of the last drawn list, to follow only what grows.
     pub tail: usize,
     /// The filtered Logs list and what it was made from.
-    pub shown_logs: Option<LogsCache>,
+    pub shown_logs: Option<Arc<LogsCache>>,
     pub chosen: usize,
     focus: FocusHandle,
     pub collector: Arc<Mutex<Collector>>,
@@ -399,6 +400,9 @@ impl Studio {
         self.turn += 1;
         let mut want = self.want();
         self.data.release(&want);
+        if self.page != Page::Logs {
+            self.shown_logs = None;
+        }
         // release can evict feeds but cannot add them. Retain exactly the
         // surviving set so the collector will reload anything just evicted.
         want.held.retain(|feed| self.data.loaded.contains_key(feed));

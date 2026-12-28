@@ -27,3 +27,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_papeis_binder.md). Seleção em uma passagem sem reaproveitar autorização após espera. Hashes e blocos de casos legados conferidos sem execução.
 
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_custo_imagem.md). Perfis de RAM mantidos separados, plataforma verificada compartilhada e decisões por app isoladas. Revisão acumulada de 121 corpos registrada.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_power_source.md). Evitadas consultas sem numerador ou sem carregamento. Preservados 120 bytes de HealthInfo em quinze entradas.

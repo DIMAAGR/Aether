@@ -36,3 +36,5 @@ Lacunas encontradas ao ler as sessões dos três regimes. São pedidos ao dono d
 Todos cabem no caminho já ativado por `-l`, sem custo quando ninguém pede evidência.
 
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_gate_trace.md). Primeiro dono integrado, power.health.notifications. [Saída física e TDD](../docs/research/reconstrucao/tdd_health.md), [leitor](../docs/research/reconstrucao/tdd_gate_admin.md) e [Inspector](../docs/research/reconstrucao/tdd_inspector.md). Medições completas, validação gráfica, demais proprietários e controle autorizado de Trim seguem abertos.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_record_filter.md). Filtro sem cópia de Record. Base da pausa preservada. Dois pilotos e controles PUMP e KEY verdes. Studio compilado, sem inspeção visual.

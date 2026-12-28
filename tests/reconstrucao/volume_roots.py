@@ -21,7 +21,6 @@ use std::{
 };
 
 type Outcome<T> = Result<T, i64>;
-type Scope = Vec<(Vec<u8>, File)>;
 struct Identity { label: String }
 struct Volume {
     root: File,
@@ -126,10 +125,12 @@ fn borrowed_volume_roots_preserve_search_and_directory_offsets() {
     assert_eq!(count(), baseline);
     assert_eq!(v.probes.get(), (18,18,18));
 
-    v.scope = Some(vec![(b"/data/user_de/0/p".to_vec(), File::open("de").unwrap())]);
+    let device = File::open("de").unwrap();
+    let device_fd = device.as_raw_fd();
+    v.scope = Some(vec![(b"/data/user_de/0/p".to_vec(), ScopeRoot::Device(device))]);
     let path = b"/data/user_de/0/p/a";
     let (de, _) = v.parent_below(path).unwrap();
-    assert_eq!(de.file.as_raw_fd(), v.scope.as_ref().unwrap()[0].1.as_raw_fd());
+    assert_eq!(de.file.as_raw_fd(), device_fd);
     drop(de);
     assert!(matches!(v.parent_below(b"/data/user_de/0/px/a"), Err(ENOENT)));
     assert!(matches!(v.parent_below(b"/data/user_de/0/p/"), Err(ENOENT)));
@@ -287,6 +288,7 @@ def apk_harness(source):
 def roots_harness(source):
     definitions = (
         constants(source, "ROOT", "USER_BIND", "DIRECTORY", "SEARCH")
+        + extract(source, "type Scope =", "// SELinux classes")
         + extract(source, "struct Directory", "struct Found")
         + extract(source, "fn scoped<", "fn is_root(")
     )
@@ -300,10 +302,14 @@ def roots_harness(source):
 def run_case(case):
     if sys.platform != "darwin" or case not in (CASE, APK_CASE):
         raise ValueError("expected a registered macOS volume case")
-    from tools.architecture.focused import passed
-
     source = SOURCE.read_text()
     harness = (roots_harness if case == CASE else apk_harness)(source)
+    return run_harness(case, harness)
+
+
+def run_harness(case, harness):
+    from tools.architecture.focused import passed
+
     with tempfile.TemporaryDirectory() as work:
         subprocess.run(["rustc", "--edition=2024", "--test", "-", "-o", "roots"],
                        input=harness, text=True, check=True, cwd=work)

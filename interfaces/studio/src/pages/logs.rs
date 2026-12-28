@@ -2,7 +2,7 @@ use super::{choice, when};
 use crate::{
     collect::{Page, Scope},
     overlay::severity,
-    studio::Studio,
+    studio::{LogsCache, Studio},
     theme::{MONO, t},
     ui::*,
 };
@@ -32,55 +32,80 @@ fn selected(r: &Record, k: &(std::path::PathBuf, usize, u64)) -> bool {
     r.number == k.1 && r.at == k.2 && r.file == k.0
 }
 
+impl LogsCache {
+    fn len(&self) -> usize {
+        self.positions.as_ref().map_or(self.base.len(), Vec::len)
+    }
+
+    fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    fn get(&self, at: usize) -> Option<&Record> {
+        let index = match &self.positions {
+            None => at,
+            Some(positions) => *positions.get(at)?,
+        };
+        self.base.get(index)
+    }
+
+    fn iter(&self) -> impl Iterator<Item = &Record> {
+        (0..self.len()).filter_map(|at| self.get(at))
+    }
+
+    fn position(&self, selection: Option<&(std::path::PathBuf, usize, u64)>) -> Option<usize> {
+        let k = selection?;
+        self.iter().position(|r| selected(r, k))
+    }
+}
+
 impl Studio {
-    /// Records after every filter. A paused view keeps its own copy. The
-    /// result is kept until the records or a filter change, so a redraw
-    /// from the pointer does not filter and copy the journal again.
-    fn lines(&mut self, cx: &Context<Self>) -> Arc<Vec<Record>> {
+    fn lines(&mut self, cx: &Context<Self>) -> Arc<LogsCache> {
         let needle = self.inputs.logs.read(cx).text().to_lowercase();
-        let all = self.view.paused.as_ref().unwrap_or(&self.data.logs).clone();
+        let all = self.view.paused.as_ref().unwrap_or(&self.data.logs);
         let key = (self.view.source, self.view.severity, needle);
-        if let Some((base, k, list)) = &self.shown_logs
-            && Arc::ptr_eq(base, &all)
-            && *k == key
+        if let Some(list) = &self.shown_logs
+            && Arc::ptr_eq(&list.base, all)
+            && list.filter == key
         {
             return list.clone();
         }
-        let list: Arc<Vec<Record>> = Arc::new(
+        // With no active filter, visible positions already index the base.
+        let positions = (key.0.is_some() || key.1 != 0 || !key.2.is_empty()).then(|| {
             all.iter()
-                .filter(|r| key.0.is_none_or(|s| r.source == s))
-                .filter(|r| r.severity.rank() >= key.1)
-                .filter(|r| r.matches(&key.2))
-                .cloned()
-                .collect(),
-        );
-        self.shown_logs = Some((all, key, list.clone()));
+                .enumerate()
+                .filter(|(_, r)| key.0.is_none_or(|s| r.source == s))
+                .filter(|(_, r)| r.severity.rank() >= key.1)
+                .filter(|(_, r)| r.matches(&key.2))
+                .map(|(i, _)| i)
+                .collect()
+        });
+        let list = Arc::new(LogsCache {
+            base: Arc::clone(all),
+            filter: key,
+            positions,
+        });
+        self.shown_logs = Some(Arc::clone(&list));
         list
     }
+
     pub fn move_record(&mut self, by: i32, cx: &mut Context<Self>) {
         let list = self.lines(cx);
         if list.is_empty() {
             return;
         }
         let last = list.len() as i32 - 1;
-        let at = self
-            .view
-            .record
-            .as_ref()
-            .and_then(|k| list.iter().position(|r| selected(r, k)))
+        let at = list
+            .position(self.view.record.as_ref())
             .map_or(last, |i| i as i32);
         let to = (at + by).clamp(0, last) as usize;
-        self.view.record = Some(key(&list[to]));
+        self.view.record = list.get(to).map(key);
         self.lines.scroll_to_item(to, ScrollStrategy::Center);
     }
 
     pub fn logs(&mut self, narrow: bool, cx: &mut Context<Self>) -> AnyElement {
         let list = self.lines(cx);
-        let at = self
-            .view
-            .record
-            .as_ref()
-            .and_then(|k| list.iter().position(|r| selected(r, k)));
+        let at = list.position(self.view.record.as_ref());
         let shown = at.unwrap_or(list.len().saturating_sub(1));
         let paused = self.view.paused.is_some();
         // Follow the end of the list until a record is chosen.
@@ -361,7 +386,7 @@ impl Studio {
             .into_any_element()
     }
 
-    fn record(&self, r: &Record, list: &[Record], cx: &mut Context<Self>) -> AnyElement {
+    fn record(&self, r: &Record, list: &LogsCache, cx: &mut Context<Self>) -> AnyElement {
         let mut facts = vec![
             (
                 "time",

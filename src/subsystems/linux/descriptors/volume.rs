@@ -72,7 +72,23 @@ impl Credentials {
 }
 
 /// Guest prefixes of an app volume and the private directory each names.
-type Scope = Vec<(Vec<u8>, File)>;
+type Scope = Vec<(Vec<u8>, ScopeRoot)>;
+
+// Both credential aliases and the shared mount already have a pin in
+// their respective Volume. Only device storage names a different root.
+enum ScopeRoot {
+    Volume,
+    Device(File),
+}
+
+impl ScopeRoot {
+    fn directory<'a>(&'a self, volume: &'a File) -> &'a File {
+        match self {
+            Self::Volume => volume,
+            Self::Device(file) => file,
+        }
+    }
+}
 
 // SELinux classes and permission numbers minus one, as the reference selinuxfs.
 const FILE: u16 = 6;
@@ -359,7 +375,9 @@ impl Volume {
         let (root, mut rest) = match &self.scope {
             Some(scope) => scope
                 .iter()
-                .find_map(|(prefix, root)| Some((root, scoped(path, prefix)?)))
+                .find_map(|(prefix, target)| {
+                    scoped(path, prefix).map(|rest| (target.directory(&self.root), rest))
+                })
                 .ok_or(ENOENT)?,
             None => (&self.root, path.strip_prefix(ROOT).ok_or(ENOENT)?),
         };
@@ -1071,13 +1089,16 @@ impl Descriptors {
         let scope = vec![
             (
                 format!("/data/user/0/{package}").into_bytes(),
-                credential.try_clone()?,
+                ScopeRoot::Volume,
             ),
             (
                 format!("/data/data/{package}").into_bytes(),
-                credential.try_clone()?,
+                ScopeRoot::Volume,
             ),
-            (format!("/data/user_de/0/{package}").into_bytes(), device),
+            (
+                format!("/data/user_de/0/{package}").into_bytes(),
+                ScopeRoot::Device(device),
+            ),
         ];
         self.attach_volume(credential, filesystem, policy, false)?;
         let volume = self.volume.as_mut().expect("attached app volume");

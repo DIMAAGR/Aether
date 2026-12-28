@@ -185,3 +185,12 @@ R165-KEY	python	tests.reconstrucao.inspector.Inspector.test_borrowed_log_keys	-
 R165-ADM6	test:admin	owner_records_relay_typed_snapshots	-
 R165-ADM7	test:admin	owner_records_reject_textual_impostors	-
 R165-ADM8	test:admin	owner_session_uses_first_accepted_clock	-
+R248-CAN1	python	tests.reconstrucao.cancel.Cancel.test_lost_ownership	-
+R248-CAN2	python	tests.reconstrucao.cancel.Cancel.test_collected_or_live	-
+R248-CAN3	python	tests.reconstrucao.cancel.Cancel.test_refused_with_pipes	-
+R249-POWER1	python	tests.reconstrucao.power_source.PowerSource.test_capacity_requires_current	-
+R249-POWER2	python	tests.reconstrucao.power_source.PowerSource.test_estimate_requires_charging	-
+R251-SCOPE1	python	tests.reconstrucao.volume_scope.VolumeScope.test_private_pins	-
+R251-SCOPE2	python	tests.reconstrucao.volume_scope.VolumeScope.test_shared_pin	-
+R165-FILTER1	python	tests.reconstrucao.record_filter.Filter.test_filtered_indices	-
+R165-FILTER2	python	tests.reconstrucao.record_filter.Filter.test_paused_selection	-

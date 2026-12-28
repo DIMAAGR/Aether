@@ -177,11 +177,12 @@ impl Descriptors {
         }) else {
             return Err(io::ErrorKind::PermissionDenied.into());
         };
-        // An app writes in the storage only below its own directories.
+        // The shared mount owns its root. Resizing still takes writer locks
+        // in private storage, so keep that separate pin for the mount's life.
         let locks = Some(private.root.try_clone()?);
         let credentials = Credentials::app(private.credentials.uid, &private.credentials.level);
         self.shared = Some(Volume {
-            scope: Some(vec![(MOUNT.to_vec(), root.try_clone()?)]),
+            scope: Some(vec![(MOUNT.to_vec(), ScopeRoot::Volume)]),
             root,
             credentials,
             shared: Some(access),

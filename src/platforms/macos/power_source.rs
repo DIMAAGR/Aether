@@ -109,16 +109,18 @@ impl PowerSource {
             battery: Some(Battery {
                 charging,
                 full: properties.boolean(c"FullyCharged").unwrap_or(false),
+                // Each lookup creates a CF key. Only read the denominator
+                // when a numerator exists, including a reported zero.
                 percent: properties
                     .integer(c"CurrentCapacity")
-                    .zip(properties.integer(c"MaxCapacity"))
-                    .and_then(|(now, full)| percent(now, full)),
+                    .and_then(|now| percent(now, properties.integer(c"MaxCapacity")?)),
                 millivolts: properties.integer(c"Voltage"),
                 milliamps: properties.integer(c"Amperage"),
                 cycles: properties.integer(c"CycleCount"),
-                minutes_to_full: properties
-                    .integer(c"TimeRemaining")
-                    .filter(|minutes| charging && (0..NO_ESTIMATE).contains(minutes)),
+                minutes_to_full: charging
+                    .then(|| properties.integer(c"TimeRemaining"))
+                    .flatten()
+                    .filter(|minutes| (0..NO_ESTIMATE).contains(minutes)),
             }),
         }
     }
