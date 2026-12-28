@@ -33,6 +33,7 @@ final class Kind {
     static final int DOWNLOAD = 74;
     static final int GONE = 75;
     static final int SCROLLED = 76;
+    static final int FETCH = 77;
 
     private Kind() {}
 }

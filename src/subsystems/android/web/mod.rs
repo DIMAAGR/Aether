@@ -31,8 +31,9 @@ const HELLO: u32 = 0;
 /// SCROLL.
 const FROM_APP: std::ops::RangeInclusive<u32> = 1..=16;
 /// What a page says: STARTED, COMMITTED, FINISHED, STATE, FAILED, REPLY,
-/// CALL, NAVIGATE, DIALOG, HTTP_ERROR, DOWNLOAD and, after GONE, SCROLLED.
-const FROM_PAGE: std::ops::RangeInclusive<u32> = 64..=76;
+/// CALL, NAVIGATE, DIALOG, HTTP_ERROR, DOWNLOAD and, after GONE, SCROLLED and
+/// FETCH.
+const FROM_PAGE: std::ops::RangeInclusive<u32> = 64..=77;
 /// Said by the session when no page is left to answer.
 pub(crate) const GONE: u32 = 75;
 

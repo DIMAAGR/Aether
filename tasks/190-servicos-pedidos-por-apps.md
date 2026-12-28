@@ -74,3 +74,15 @@ Respostas dos dois sistemas em [evidencias/190](evidencias/190/), refeitas depoi
 | `LauncherApps`, `DownloadManager` e `getAppTasks` | Exceção ou vazio | Aberto |
 | Calendário e contatos do sistema | `null` em vez de `SecurityException` | Os provedores não existem |
 | Abrir intenção sem destino em `Application.onCreate` | `IllegalStateException` | Antes da primeira janela a sessão não abre outra tela |
+
+## Pedidos do AnkiDroid (0.23.68+226)
+
+| Contrato | Antes | Agora |
+| --- | --- | --- |
+| `MimeTypeMap`, `URLConnection.guessContentTypeFromName` | Só os poucos tipos do libcore. `.css` era desconhecido para qualquer app | A tabela do Android, instalada como em `RuntimeInit.preForkInit` |
+| `KeyCharacterMap.deviceHasKey` | Exceção que fechava o app | As teclas que a janela de fato envia |
+| `intent-filter` sem ação | A Activity era recusada | Ignorado, como no r1 |
+| Consulta de serviço com `MATCH_DEFAULT_ONLY` | Recusada | Exige a categoria `DEFAULT` |
+| `startActivityIfNeeded` | Recusado | Aceito. Abrir a mesma tela que já está no topo ainda é recusado |
+
+**Diferença conhecida.** O emulador anuncia um teclado físico completo e responderia sim a mais teclas. Não comparado.

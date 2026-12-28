@@ -991,7 +991,6 @@ fn parse_as(
                         activity_search.observe(attributes);
                     }
                     (Some("activity" | "activity-alias"), "intent-filter") if stack.len() == 3 => {
-                        filtered = true;
                         let auto = AndroidAttr {
                             name: "autoVerify",
                             id: 0x0101_04ee,
@@ -1053,8 +1052,16 @@ fn parse_as(
                 if stack.pop().as_deref() != Some(name.as_str()) {
                     return Err(format!("fechamento de `{name}` fora de ordem"));
                 }
-                if name == "intent-filter" && stack.len() == 3 && !explicit_action {
-                    explicit_attrs = None;
+                if name == "intent-filter"
+                    && stack.len() == 3
+                    && matches!(stack[2].as_str(), "activity" | "activity-alias")
+                {
+                    // r1 warns of a filter without actions and goes on as if it
+                    // was not there (ParsedMainComponentUtils).
+                    filtered |= explicit_action;
+                    if !explicit_action {
+                        manifest.declared.activity_filters.pop();
+                    }
                 }
                 match name.as_str() {
                     "intent-filter" if stack.len() == 3 && filter == (true, true) => {
@@ -1829,13 +1836,29 @@ pub(super) mod tests {
                 vec![("name", V::S(".Odd")), ("exported", V::R(9))],
                 vec![],
             ),
+            E(
+                "activity",
+                vec![("name", V::S(".Tested"))],
+                vec![E(
+                    "intent-filter",
+                    vec![],
+                    vec![E(
+                        "category",
+                        vec![("name", V::S("android.intent.category.MONKEY"))],
+                        vec![],
+                    )],
+                )],
+            ),
         ];
         let root = E("manifest", vec![], vec![E("application", vec![], children)]);
         let manifest = parse(&compile(&root, "dev.app")).unwrap();
         let admitted: Vec<usize> = (manifest.declared.explicit_activities.iter())
             .map(|(index, _)| *index)
             .collect();
-        assert_eq!(admitted, [1]);
+        // A filter without actions is none.
+        assert_eq!(admitted, [1, 4]);
+        let filters = manifest.declared.activity_filters.iter();
+        assert_eq!(filters.map(|f| f.activity).collect::<Vec<_>>(), [0, 2]);
     }
 
     #[test]
@@ -2599,9 +2622,11 @@ pub(super) mod tests {
         custom.2.push(E("layout", vec![], vec![]));
         let mut multi_filter = direct();
         multi_filter.2.push(E("intent-filter", vec![], vec![]));
+        // One without actions changes nothing, as in r1.
+        assert!(project(vec![multi_filter]).unwrap().is_some());
         let mut uri = direct();
         uri.2[0].2.push(E("data", vec![], vec![]));
-        for entry in [custom, multi_filter, uri] {
+        for entry in [custom, uri] {
             assert!(project(vec![entry]).is_err());
         }
     }

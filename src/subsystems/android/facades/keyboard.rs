@@ -4,6 +4,11 @@ use crate::android::display::VIRTUAL_KEYBOARD_ID as ID;
 
 pub(super) const DEVICE: u32 = 2;
 pub(super) const IDS: u32 = 3;
+pub(super) const HAS_KEYS: u32 = 6;
+
+/// Keys in one question. Android names fewer than this.
+const KEYS_LIMIT: i32 = 1024;
+const SOURCES: i32 = 0x101 | 0x201; // KEYBOARD | DPAD
 
 // Android keycode, label, dialling number, then (modifiers, character, fallback).
 pub(super) type Key = (i32, i32, i32, &'static [(i32, i32, i32)]);
@@ -25,6 +30,32 @@ pub(super) fn query(
     if call.code == IDS {
         finish(request)?;
         reply.i32(1).i32(ID);
+    } else if call.code == HAS_KEYS {
+        // A negative id asks for any device, which here is the same one.
+        let (id, mask) = (
+            request.i32().map_err(malformed)?,
+            request.i32().map_err(malformed)?,
+        );
+        let count = request.i32().map_err(malformed)?;
+        if !(0..=KEYS_LIMIT).contains(&count) {
+            return Err(malformed(io::ErrorKind::InvalidData.into()));
+        }
+        let asked = (0..count)
+            .map(|_| request.i32())
+            .collect::<io::Result<Vec<_>>>()
+            .map_err(malformed)?;
+        // The array of the answer, as long as that of the question.
+        if request.i32().map_err(malformed)? != count {
+            return Err(malformed(io::ErrorKind::InvalidData.into()));
+        }
+        finish(request)?;
+        // sourcesMatchMask compares without the class of the source.
+        let known = id < 0 && SOURCES & mask & !0xff != 0;
+        let found: Vec<bool> = asked.iter().map(|key| known && sent(*key)).collect();
+        reply.i32(found.contains(&true).into()).i32(count);
+        for one in found {
+            reply.i32(one.into());
+        }
     } else {
         let id = request.i32().map_err(malformed)?;
         finish(request)?;
@@ -34,6 +65,12 @@ pub(super) fn query(
         }
     }
     Ok(())
+}
+
+/// Whether the window sends this key: what `keyboard` of the presentation
+/// makes of the ones of the Mac, and the Control of a shortcut.
+fn sent(key: i32) -> bool {
+    matches!(key, 4 | 7..=16 | 19..=22 | 29..=56 | 61 | 62 | 66..=76 | 113)
 }
 
 fn write_device(w: &mut Writer) {

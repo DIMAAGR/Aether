@@ -173,6 +173,7 @@ final class Link extends Binder {
             if (answer != null) answer.accept(body);
         } else if (page != null) {
             if (kind == Kind.CALL) page.called(request, body);
+            else if (kind == Kind.FETCH) page.fetch.asked(request, body);
             else main.post(() -> page.receive(kind, request, body));
         }
         return true;

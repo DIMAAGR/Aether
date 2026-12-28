@@ -1,9 +1,7 @@
 package dev.aether.webview;
 
-import android.graphics.BlendMode;
 import android.graphics.Canvas;
 import android.graphics.Color;
-import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.drawable.ColorDrawable;
 import android.os.Handler;
@@ -39,10 +37,17 @@ public final class Surface implements ViewTreeObserver.OnPreDrawListener {
             "preDispatchDraw", "onStartTemporaryDetach", "onFinishTemporaryDetach",
             "onActivityResult", "onCheckIsTextEditor", "onApplyWindowInsets",
             "onResolvePointerIcon", "computeScroll");
-    private static final Paint HOLE = new Paint();
+    /** Clears the window, through the layers of the views above. See FrameworkProbe. */
+    private static final Method HOLE;
 
     static {
-        HOLE.setBlendMode(BlendMode.CLEAR);
+        Class<?> f = float.class;
+        try {
+            HOLE = Class.forName("FrameworkProbe", false, ClassLoader.getSystemClassLoader())
+                    .getMethod("punchHole", Canvas.class, f, f, f, f);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     private final WebView view;
@@ -180,9 +185,13 @@ public final class Surface implements ViewTreeObserver.OnPreDrawListener {
             if (Color.alpha(background) != 0) canvas.drawColor(background);
             return;
         }
-        int x = view.getScrollX();
-        int y = view.getScrollY();
-        canvas.drawRect(x, y, x + view.getWidth(), y + view.getHeight(), HOLE);
+        float x = view.getScrollX();
+        float y = view.getScrollY();
+        try {
+            HOLE.invoke(null, canvas, x, y, x + view.getWidth(), y + view.getHeight());
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     public void setBackgroundColor(int color) {

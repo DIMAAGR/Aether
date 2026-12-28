@@ -927,6 +927,35 @@ fn captured_virtual_keyboard_differs_only_in_its_session_generation() {
 }
 
 #[test]
+fn an_app_learns_which_keys_the_window_sends() {
+    let app = Recorder::default();
+    let mut owner = Facades::new(&app, DENSITY_DPI, Profile::default());
+    let mut ask = |id: i32, mask: i32, keys: &[i32], room: i32| {
+        let mut args = Writer::default();
+        args.interface(INPUT).i32(id).i32(mask).i32(keys.len() as i32);
+        for key in keys {
+            args.i32(*key);
+        }
+        args.i32(room);
+        owner.answer(PACKAGE, None, &call(INPUT_NODE, 6, UID, &args.bytes, &[]))
+    };
+    let words = |parcel: Parcel| -> Vec<i32> {
+        (parcel.bytes.chunks_exact(4))
+            .map(|word| i32::from_le_bytes(word.try_into().unwrap()))
+            .collect()
+    };
+    // Any source: A, Enter, a camera button and the up arrow.
+    let any = -256;
+    let keys = [29, 66, 27, 19];
+    assert_eq!(words(ask(-1, any, &keys, 4)), [0, 1, 4, 1, 1, 0, 1]);
+    assert_eq!(words(ask(-1, any, &[27], 1)), [0, 0, 1, 0]);
+    // A touch screen has no keys, and there is no other device.
+    assert_eq!(words(ask(-1, 0x1002, &keys, 4)), [0, 0, 4, 0, 0, 0, 0]);
+    assert_eq!(words(ask(3, any, &keys, 4)), [0, 0, 4, 0, 0, 0, 0]);
+    assert_eq!(exception(&ask(-1, any, &keys, 3)), EX_BAD_PARCELABLE);
+}
+
+#[test]
 fn virtual_key_feedback_is_scoped_to_the_session_without_an_actuator() {
     let profile = Profile::default();
     assert!(

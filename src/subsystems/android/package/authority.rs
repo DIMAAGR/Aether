@@ -497,7 +497,7 @@ impl PackageAuthority {
         if request.i32().map_err(malformed)? != 1 {
             return Err(unanswered("missing service intent"));
         }
-        let intent = Intent::read(request).map_err(|error| match error.kind() {
+        let mut intent = Intent::read(request).map_err(|error| match error.kind() {
             io::ErrorKind::Unsupported => unanswered("service intent shape"),
             _ => malformed(error),
         })?;
@@ -506,15 +506,20 @@ impl PackageAuthority {
         let user = request.i32().map_err(malformed)?;
         finish(request)?;
         // MATCH_DEFAULT_ONLY compares filters, and a named component has none
-        // to compare.
+        // to compare. Without a name, it is one more category that the filter
+        // must have.
+        const DEFAULT_ONLY: i64 = 0x1_0000;
+        const DEFAULT: &str = "android.intent.category.DEFAULT";
+        if flags & DEFAULT_ONLY != 0 && !intent.categories.iter().any(|c| c == DEFAULT) {
+            intent.categories.push(DEFAULT.into());
+        }
         let flags = match intent.component {
-            Some(_) => flags & !(0x1_0000 | GET_RESOLVED_FILTER),
-            None => flags,
+            Some(_) => flags & !(DEFAULT_ONLY | GET_RESOLVED_FILTER),
+            None => flags & !DEFAULT_ONLY,
         };
         let whole = flags & GET_RESOLVED_FILTER != 0;
         let matched = |filter| parcel_info::Matched::new(filter, whole);
         let flags = flags & !GET_RESOLVED_FILTER;
-        // Defaults only is not modelled.
         if user != 0 || resolved.is_some() || flags & !app_info::ANSWERED_FLAGS != 0 {
             return Err(unanswered("service query shape"));
         }
@@ -2406,6 +2411,21 @@ mod tests {
         (0..7).for_each(|_| drop(whole.i32(0)));
         (whole.i32(5).i32(0).i32(0).i32(0).i32(0)).i32(3).i32(0).i32(0);
         whole.bytes.extend(&tail.bytes);
+        // MATCH_DEFAULT_ONLY leaves out a filter without that category.
+        for (default, count) in [(false, 0), (true, 1)] {
+            let manifest = &mut owner.packages[0].manifest;
+            let filter = &mut manifest.declared.private_services.last_mut().unwrap().filters[0];
+            if default {
+                filter.categories.push("android.intent.category.DEFAULT".into());
+            }
+            let data = ask("browse", Some(APP), None, 0x1_0000, 0);
+            let reply = owner.answer(&call(QUERY_INTENT_SERVICES, UID, &data));
+            let found = i32::from_le_bytes(reply.bytes[8..12].try_into().unwrap());
+            assert_eq!(found, count);
+        }
+        let manifest = &mut owner.packages[0].manifest;
+        let filter = &mut manifest.declared.private_services.last_mut().unwrap().filters[0];
+        filter.categories.pop();
         for (flags, end) in [(0, &tail.bytes), (0x40, &whole.bytes)] {
             let data = ask("browse", Some(APP), None, flags, 0);
             let reply = owner.answer(&call(RESOLVE_SERVICE, UID, &data));
@@ -2416,8 +2436,6 @@ mod tests {
         for (uid, data) in [
             (UID + 1, found),
             (UID, query("browse", Some(APP), None, 10)),
-            // By filter it is not modelled yet.
-            (UID, ask("browse", Some(APP), None, 0x1_0000, 0)),
         ] {
             assert_eq!(
                 exception(&owner.answer(&call(QUERY_INTENT_SERVICES, uid, &data)).bytes),

@@ -123,14 +123,13 @@ Defeitos achados e corrigidos:
 - A página escurecia ao receber foco por tecla. O Chromium desliga esse realce, e agora o provedor também.
 - A altura nova da página não redesenhava a `WebView`, e o app só voltava ao ponto de leitura depois da primeira rolagem.
 
-As fotos juntam a imagem do app e a da página. Não são uma captura da tela do macOS. **Não verificado nesta versão:** janela em foco com teclado e trackpad reais, login do microG, consumo de memória e CPU ao rolar. `shouldInterceptRequest` não é consultado: um artigo salvo não abre sem rede.
+As fotos juntam a imagem do app e a da página. Não são uma captura da tela do macOS. **Não verificado nesta versão:** janela em foco com teclado e trackpad reais, login do microG, consumo de memória e CPU ao rolar. `shouldInterceptRequest` não era consultado nesta versão.
 
 **Falta.**
 
 - Renovação do token. O uso por outro app está na [AET-201](201-contas-locais.md).
 - Markor: não há APK dele no laboratório.
 - O aspecto da página depois de mudar o tamanho da janela: o clique chegou ao botão certo, mas não há foto.
-- `shouldInterceptRequest`, para apps que respondem pela rede.
 - Decidir como o provedor chega ao usuário final. Hoje é instalado à mão, no laboratório.
 - Nome público que resolve para o Mac, com `INTERNET`.
 
@@ -138,6 +137,30 @@ As fotos juntam a imagem do app e a da página. Não são uma captura da tela do
 
 - Página sem fonte declarada usa letra sem serifa, como no Android. A folha tem especificidade zero, e qualquer regra da página prevalece. Dois casos novos na biblioteca.
 - A foto do roteiro ignorava a cor atrás de uma página transparente e sugeria um defeito que a janela não tem. Corrigida só a foto.
+
+## O app responde aos pedidos da página (0.23.68+226)
+
+O AnkiDroid mostrou a falta: o cartão pede `file:///android_asset/…` a partir de uma página em `http://127.0.0.1:porta/`, servida pelo próprio app.
+
+| Pedido da página | Quem responde |
+| --- | --- |
+| Qualquer endereço, quando o app declara `shouldInterceptRequest` | O app primeiro, depois as linhas abaixo |
+| `file:///android_asset/` e `android_res` | Os arquivos do APK, só em página escrita pelo app ou aberta de um arquivo |
+| Outro `file:` e `content:` | O app, se `AllowFileAccess` e `AllowContentAccess` permitem. Nunca um arquivo do Mac |
+| `localhost` e `127.0.0.1` | O processo do app. O Mac continua inalcançável |
+| O resto | A rede, com as regras de internet de antes |
+
+**Como funciona.**
+
+- Sem `shouldInterceptRequest` e sem página do próprio aparelho, `http` e `https` seguem no WebKit, sem custo novo.
+- Com um deles, `WKURLSchemeHandler` recebe os pedidos. O WebKit não aceita isso para `http` pela API pública: a recusa de `handlesURLScheme` é trocada só enquanto a página é criada. O aviso de redirecionamento e o registro de esquema seguro também são privados. É um risco a cada versão do macOS, coberto por `library.swift`.
+- O WebKit reserva `file:`. Dentro dele os arquivos do app têm outro nome, `aether-file:`, trocado de volta em tudo que o app vê.
+- A proteção entre sites continua no WebKit. A pergunta prévia (`OPTIONS`) e os cookies ficam com o Aether, que não os manda a outro site.
+- A área da página atravessa a camada de uma view acima dela. Usa `punchHole`, a operação do `SurfaceView`. O ART a esconde do provedor, e a política não mudou: o lançador do Aether oferece essa única operação.
+
+**Provas.** `library.swift` passa inteira, com 13 casos novos, entre eles página de outro site fechada e método e corpo entregues. No laboratório, o AnkiDroid mostra a prévia, a revisão e as estatísticas, e a Wikipedia abre artigo e imagens pelo caminho novo.
+
+**Limites.** Corpo `Blob` chega vazio. `SameSite` do cookie não é lido. `WebSocket` não passa pelo app. Uma página que mostra o texto literal `aether-file:` o veria trocado. Custo por pedido não medido. Login do microG não repetido.
 
 ## Critérios de aceite
 

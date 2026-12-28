@@ -873,7 +873,7 @@ impl<'a, A: App> Facades<'a, A> {
             (INPUT_NODE, REGISTER_INPUT_DEVICES_CHANGED_LISTENER) => {
                 self.register_device_listener(call, &mut request)?;
             }
-            (INPUT_NODE, keyboard::DEVICE | keyboard::IDS) => {
+            (INPUT_NODE, keyboard::DEVICE | keyboard::IDS | keyboard::HAS_KEYS) => {
                 keyboard::query(call, &mut request, &mut reply)?;
             }
             (INPUT_NODE, SET_POINTER_ICON) => {
@@ -1161,6 +1161,7 @@ impl<'a, A: App> Facades<'a, A> {
                     | SET_POINTER_ICON
                     | keyboard::DEVICE
                     | keyboard::IDS
+                    | keyboard::HAS_KEYS
                     | REGISTER_INPUT_DEVICES_CHANGED_LISTENER
             ),
             CONTENT_NODE => {

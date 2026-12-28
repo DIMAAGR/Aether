@@ -383,7 +383,7 @@ Outro app só entra nesta tabela com o motivo escrito e a concordância do mante
 | Material Files | me.zhanghai.android.files | F-Droid 1.7.5 | Provedor exportado com permissão |
 | AntennaPod | de.danoeh.antennapod | F-Droid 3.13.0 | Verificação de links e mídia em segundo plano |
 | NewPipe | org.schabi.newpipe | F-Droid 0.29.3 | Rede e vídeo sem serviços do Google |
-| AnkiDroid | com.ichi2.anki | F-Droid 2.25.3 | Provedor de dados usado por outros apps |
+| AnkiDroid | com.ichi2.anki | F-Droid, laboratório | Em 28/12: criar cartão e baralho, prévia, estudar, navegador, estatísticas, configurações e reabrir com os dados. Falta importar, exportar, cópia de segurança, tema, mídia e o provedor usado por outros apps |
 | Thunderbird | net.thunderbird.android | F-Droid 26.1 | Contas, sincronização e trabalho em segundo plano |
 | Saber | com.adilhanney.saber | F-Droid 1.37.1 | Flutter |
 | Wikipedia | org.wikipedia | Play Store, laboratório | WebView e links. Em 28/12, tudo o que foi testado funcionou com rede. Falta ler artigo salvo sem rede |

@@ -26,14 +26,14 @@ if [ "${1:-direct}" = visual ]; then
     "$d8" --debug --min-api 35 --lib "$android_jar" --output "$work/worker" "$work/worker/FrameworkProbe.class"
     for file in server client worker; do
         case $file in
-            worker) expected=aa054724058d09451b03452da6b3a9fca908603a0cb307f81a6bce3f86c9bb73 ;;
+            worker) expected=6495fad64d88cfa3d8c8e7c29194c15d14dfc62b8d67fcb3955100665097a195 ;;
             server) expected=885eabbd20b3933baaf1fdfcce19761334ee6ea330cfdf305e33b3e283930e68 ;;
             client) expected=9c0cfcf6ac736a097e678008a931e1162f04f2bb25dbc68c4e007a7b948d7ec9 ;;
         esac
         test "$(shasum -a 256 "$work/$file/classes.dex" | cut -d' ' -f1)" = "$expected"
     done
     # Installed builds pin the earlier worker by path and digest.
-    zone=essentials/framework/visual-worker-v10
+    zone=essentials/framework/visual-worker-v11
     mkdir -p "$zone"
     mv "$work/worker/classes.dex" "$zone/classes.dex"
 fi

@@ -155,6 +155,23 @@ public final class FrameworkProbe implements android.app.Application.ActivityLif
                 .invoke(null, zone);
     }
 
+    // RuntimeInit.preForkInit: the types of files that Android knows, in place
+    // of the few of libcore. MimeTypeMap and URLConnection answer from them.
+    private static void fileTypes() throws ReflectiveOperationException {
+        java.lang.reflect.Method create = Class.forName("android.content.type.DefaultMimeMapFactory")
+                .getMethod("create");
+        java.util.function.Supplier<Object> types = () -> {
+            try {
+                return create.invoke(null);
+            } catch (ReflectiveOperationException failure) {
+                throw new IllegalStateException(failure);
+            }
+        };
+        Class.forName("libcore.content.type.MimeMap")
+                .getMethod("setDefaultSupplier", java.util.function.Supplier.class)
+                .invoke(null, types);
+    }
+
     // The part of RuntimeInit.commonInit that decides what an uncaught exception
     // does. The original handler writes FATAL EXCEPTION to the log before any
     // handler of the app, which may replace the default one and keep quiet. The
@@ -172,6 +189,17 @@ public final class FrameworkProbe implements android.app.Application.ActivityLif
         });
     }
 
+    // AET-226: SurfaceView clears the window under it with this operation of the
+    // renderer, through the layers of the views above it. The WebView of Aether
+    // is not of the boot class path, so ART hides the method from it. This is
+    // the only one that it gets, and it only draws.
+    private static java.lang.reflect.Method hole;
+
+    public static void punchHole(android.graphics.Canvas canvas, float left, float top,
+            float right, float bottom) throws ReflectiveOperationException {
+        hole.invoke(canvas, left, top, right, bottom, 0f, 0f, 1f);
+    }
+
     public static void main(String[] args) throws Throwable {
         if (args.length != 6 || !"hello-app".equals(args[0])
                 || android.os.Process.myUid() != 10009 || !args[3].matches("seq=[1-9][0-9]*")
@@ -187,8 +215,11 @@ public final class FrameworkProbe implements android.app.Application.ActivityLif
         }
         specialize(Integer.parseInt(args[4].substring("target-sdk=".length())),
                 args[5].substring("art-disabled=".length()));
+        fileTypes();
         timeZone();
         uncaught();
+        Class<?> f = float.class;
+        hole = android.graphics.Canvas.class.getMethod("punchHole", f, f, f, f, f, f, f);
         new Thread(FrameworkProbe::observeClose, "visual-close-observer").start();
         System.out.println("framework: entering ActivityThread with the original renderer");
         try {

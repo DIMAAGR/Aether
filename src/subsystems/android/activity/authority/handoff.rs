@@ -1033,11 +1033,25 @@ impl<A: App> ActivityAuthority<'_, A> {
             return Err(denied());
         }
         let wanted = request.i32().map_err(malformed)?;
-        // startFlags and profilerInfo.
-        for _ in 0..2 {
-            if request.i32().map_err(malformed)? != 0 {
-                return Err(denied());
-            }
+        // START_FLAG_ONLY_IF_NEEDED says something only to an Activity that
+        // opens itself again.
+        let only_if_needed = match request.i32().map_err(malformed)? {
+            0 => false,
+            1 => true,
+            _ => return Err(denied()),
+        };
+        // profilerInfo.
+        if request.i32().map_err(malformed)? != 0 {
+            return Err(denied());
+        }
+        let itself = |class: &str| {
+            let top = &self.start.launch;
+            only_if_needed && self::class(top) == Some(class)
+        };
+        if (intent.component.as_ref())
+            .is_some_and(|(name, class)| *name == bind.package_name && itself(class))
+        {
+            return Err(unanswered("start only if needed of the same Activity"));
         }
         // ActivityOptions say how to show the start and where. The only place
         // is the display of the session, and the change is at once.
@@ -1103,6 +1117,9 @@ impl<A: App> ActivityAuthority<'_, A> {
             }
         }
         if let Some(class) = self.matching_activity(&intent, resolved.as_deref(), data.as_deref()) {
+            if itself(&class) {
+                return Err(unanswered("start only if needed of the same Activity"));
+            }
             // `ActivityTaskSupervisor.resolveActivity` names what it found.
             intent.component = Some((bind.package_name.clone(), class));
             intent.uri = tag.zip(data);

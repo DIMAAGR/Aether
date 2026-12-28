@@ -10,7 +10,7 @@ private enum Kind {
     static let setting = 7, objects = 8, move = 9, getCookie = 10, setCookie = 11, clearCookies = 12, answer = 13
     static let pointer = 14, scroll = 15, find = 16
     static let started = 64, committed = 65, finished = 66, state = 67, failed = 68, reply = 69
-    static let call = 70, navigate = 71, dialog = 72, httpError = 73, download = 74, scrolled = 76
+    static let call = 70, navigate = 71, dialog = 72, httpError = 73, download = 74, scrolled = 76, fetch = 77
 }
 
 private typealias Body = [String: Any]
@@ -66,6 +66,263 @@ private final class Ear: NSObject, WKScriptMessageHandler {
     }
 }
 
+
+/// What a page asks for that WebKit does not fetch by itself: the files of the
+/// app, and every address once the app wants to answer them
+/// (`shouldInterceptRequest`). The app is asked first, then the network.
+private final class Courier: NSObject, WKURLSchemeHandler, URLSessionDataDelegate {
+    final class Job {
+        let number: Int, task: WKURLSchemeTask, main: Bool
+        var request: URLRequest
+        var transfer: URLSessionDataTask?
+        /// The app has a stream open for it.
+        var open = false
+        /// Text of the app, whole before the addresses in it are changed.
+        var text: Data?
+        init(_ number: Int, _ task: WKURLSchemeTask) {
+            (self.number, self.task, request) = (number, task, task.request)
+            main = request.url == request.mainDocumentURL
+                && request.value(forHTTPHeaderField: "Accept")?.hasPrefix("text/html") == true
+        }
+    }
+    unowned let page: Page
+    private var jobs: [Int: Job] = [:]
+    private var last = 0
+    private lazy var session: URLSession = {
+        let setup = URLSessionConfiguration.ephemeral
+        // The cookies are those of the pages.
+        setup.httpCookieStorage = nil
+        setup.httpShouldSetCookies = false
+        return URLSession(configuration: setup, delegate: self, delegateQueue: .main)
+    }()
+
+    init(_ page: Page) { self.page = page }
+
+    private func alive(_ job: Job) -> Bool { jobs[job.number] === job }
+
+    func webView(_ web: WKWebView, start task: WKURLSchemeTask) {
+        last += 1
+        let job = Job(last, task)
+        jobs[last] = job
+        guard let url = job.request.url else { return fail(job, NSURLErrorBadURL) }
+        let own = Pages.isFile(url)
+        // Only a page that the app wrote or has in its files gets the others.
+        guard !own || page.files else { return fail(job, NSURLErrorNoPermissionsToReadFile) }
+        var question: Body = [
+            "id": job.number, "url": Pages.outward(url.absoluteString), "method": job.request.httpMethod ?? "GET",
+            "main": job.main, "headers": job.request.allHTTPHeaderFields ?? [:], "device": Pages.device(url),
+        ]
+        if Pages.device(url), let body = job.request.httpBody { question["post"] = body.base64EncodedString() }
+        page.ask(Kind.fetch, question) { [weak self] answer in
+            guard let self, self.alive(job) else { return }
+            guard let answer else { return self.fail(job, NSURLErrorCancelled) }
+            if answer["network"] as? Bool == true { return own ? self.fail(job, NSURLErrorFileDoesNotExist) : self.go(job) }
+            if let error = answer["error"] as? Int { return self.fail(job, error) }
+            self.head(job, url, answer, own)
+        }
+    }
+
+    func webView(_ web: WKWebView, stop task: WKURLSchemeTask) {
+        for job in jobs.values where job.task === task { drop(job) }
+    }
+
+    func end() {
+        for job in jobs.values { drop(job) }
+        session.invalidateAndCancel()
+    }
+
+    private func drop(_ job: Job) {
+        jobs[job.number] = nil
+        job.transfer?.cancel()
+        if job.open { page.ask(Kind.fetch, ["id": job.number, "cancel": true]) { _ in } }
+    }
+
+    private func fail(_ job: Job, _ code: Int) {
+        guard alive(job) else { return }
+        let url = job.request.url
+        drop(job)
+        job.task.didFailWithError(NSError(domain: NSURLErrorDomain, code: code,
+                                          userInfo: url.map { [NSURLErrorFailingURLErrorKey: $0] } ?? [:]))
+    }
+
+    // From the app.
+
+    private func head(_ job: Job, _ url: URL, _ answer: Body, _ own: Bool) {
+        var fields: [String: String] = [:]
+        for (name, value) in answer["headers"] as? [String: String] ?? [:]
+        where !["content-type", "content-length", "content-encoding"].contains(name.lowercased()) {
+            fields[name] = value
+        }
+        let mime = answer["mime"] as? String ?? "", charset = answer["charset"] as? String ?? ""
+        if !mime.isEmpty { fields["Content-Type"] = charset.isEmpty ? mime : "\(mime); charset=\(charset)" }
+        // The fonts of the app are asked as from another site.
+        if own, url.path.hasPrefix("/android_") { fields["Access-Control-Allow-Origin"] = "*" }
+        guard let response = HTTPURLResponse(url: url, statusCode: answer["status"] as? Int ?? 200,
+                                             httpVersion: "HTTP/1.1", headerFields: fields) else {
+            return fail(job, NSURLErrorBadServerResponse)
+        }
+        job.open = true
+        let kinds = ["html", "javascript", "css", "svg"]
+        if page.files, kinds.contains(where: mime.lowercased().contains) { job.text = Data() }
+        job.task.didReceive(response)
+        next(job)
+    }
+
+    private func next(_ job: Job) {
+        page.ask(Kind.fetch, ["id": job.number, "next": true]) { [weak self] answer in
+            guard let self, self.alive(job) else { return }
+            guard let answer, let data = Data(base64Encoded: answer["data"] as? String ?? "") else {
+                return self.fail(job, NSURLErrorNetworkConnectionLost)
+            }
+            if job.text != nil { job.text?.append(data) } else if !data.isEmpty { job.task.didReceive(data) }
+            guard self.alive(job) else { return }
+            if answer["end"] as? Bool != true { return self.next(job) }
+            if let text = job.text { job.task.didReceive(Pages.inward(text)) }
+            self.jobs[job.number] = nil
+            job.task.didFinish()
+        }
+    }
+
+    // From the network.
+
+    private func go(_ job: Job) {
+        guard let url = job.request.url, page.connects(url) else { return fail(job, NSURLErrorNoPermissionsToReadFile) }
+        guard asksFirst(job.request) else { return send(job) }
+        // WebKit leaves this question to who fetches.
+        var question = URLRequest(url: url)
+        question.httpMethod = "OPTIONS"
+        let named = custom(job.request)
+        for name in ["Origin", "Referer", "User-Agent"] {
+            question.setValue(job.request.value(forHTTPHeaderField: name), forHTTPHeaderField: name)
+        }
+        question.setValue(job.request.httpMethod, forHTTPHeaderField: "Access-Control-Request-Method")
+        if !named.isEmpty {
+            question.setValue(named.joined(separator: ","), forHTTPHeaderField: "Access-Control-Request-Headers")
+        }
+        session.dataTask(with: question) { [weak self] _, response, _ in
+            guard let self, self.alive(job) else { return }
+            func list(_ name: String) -> [String] {
+                ((response as? HTTPURLResponse)?.value(forHTTPHeaderField: name) ?? "").lowercased()
+                    .split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+            }
+            let method = (job.request.httpMethod ?? "GET").lowercased()
+            let origin = job.request.value(forHTTPHeaderField: "Origin")?.lowercased() ?? ""
+            let methods = list("Access-Control-Allow-Methods"), headers = list("Access-Control-Allow-Headers")
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            let good = (200..<300).contains(status)
+                && list("Access-Control-Allow-Origin").contains { $0 == "*" || $0 == origin }
+                && (["get", "head", "post"].contains(method) || methods.contains(method) || methods.contains("*"))
+                && named.allSatisfy { headers.contains($0) || headers.contains("*") && $0 != "authorization" }
+            if good { self.send(job) } else { self.fail(job, NSURLErrorNoPermissionsToReadFile) }
+        }.resume()
+    }
+
+    private func custom(_ request: URLRequest) -> [String] {
+        let plain = ["accept", "accept-language", "content-language", "user-agent", "origin", "referer", "cookie",
+                     "cache-control", "pragma", "content-length", "priority", "range"]
+        let forms = ["application/x-www-form-urlencoded", "multipart/form-data", "text/plain"]
+        return (request.allHTTPHeaderFields ?? [:]).compactMap { name, value in
+            let name = name.lowercased()
+            if plain.contains(name) || name.hasPrefix("sec-") { return nil }
+            if name == "content-type", forms.contains(where: value.lowercased().hasPrefix) { return nil }
+            return name
+        }.sorted()
+    }
+
+    private func asksFirst(_ request: URLRequest) -> Bool {
+        let site = request.value(forHTTPHeaderField: "Sec-Fetch-Site")
+        guard request.value(forHTTPHeaderField: "Sec-Fetch-Mode") == "cors", site != "same-origin" else { return false }
+        return !["GET", "HEAD", "POST"].contains(request.httpMethod ?? "GET") || !custom(request).isEmpty
+    }
+
+    private func send(_ job: Job) {
+        cookies(job, job.request) { [weak self] request in
+            guard let self, self.alive(job) else { return }
+            let transfer = self.session.dataTask(with: request)
+            transfer.taskDescription = String(job.number)
+            job.transfer = transfer
+            transfer.resume()
+        }
+    }
+
+    /// The cookies of the address. One of another site than the page gets none.
+    private func cookies(_ job: Job, _ request: URLRequest, _ done: @escaping (URLRequest) -> Void) {
+        guard let url = request.url else { return done(request) }
+        let top = job.main ? nil : request.mainDocumentURL?.host?.lowercased()
+        page.pages.store.httpCookieStore.getAllCookies { all in
+            let good = all.filter { cookie in
+                guard Pages.goes(cookie, to: url) else { return false }
+                guard !job.main else { return true }
+                let domain = cookie.domain.lowercased().drop { $0 == "." }
+                return top.map { $0 == domain || $0.hasSuffix(".\(domain)") || domain.hasSuffix(".\($0)") } ?? false
+            }
+            var ready = request
+            let text = good.sorted { $0.path.count > $1.path.count }.map { $0.name + "=" + $0.value }
+            ready.setValue(text.isEmpty ? nil : text.joined(separator: "; "), forHTTPHeaderField: "Cookie")
+            done(ready)
+        }
+    }
+
+    private func keep(_ response: HTTPURLResponse, _ job: Job, _ done: @escaping () -> Void) {
+        guard let url = response.url, let fields = response.allHeaderFields as? [String: String] else { return done() }
+        let top = job.request.mainDocumentURL?.host?.lowercased() ?? ""
+        let left = DispatchGroup()
+        for cookie in HTTPCookie.cookies(withResponseHeaderFields: fields, for: url) {
+            let domain = cookie.domain.lowercased().drop { $0 == "." }
+            guard job.main || top == domain || top.hasSuffix(".\(domain)") || domain.hasSuffix(".\(top)") else { continue }
+            left.enter()
+            page.pages.store.httpCookieStore.setCookie(cookie) { left.leave() }
+        }
+        left.notify(queue: .main, execute: done)
+    }
+
+    private func job(_ task: URLSessionTask) -> Job? { task.taskDescription.flatMap(Int.init).flatMap { jobs[$0] } }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        guard let job = job(task), let to = newRequest.url else { return completionHandler(nil) }
+        let stop = { [self] (code: Int) in
+            completionHandler(nil)
+            fail(job, code)
+        }
+        guard page.connects(to), !Pages.device(to) else { return stop(NSURLErrorNoPermissionsToReadFile) }
+        keep(response, job) { [self] in
+            guard alive(job) else { return completionHandler(nil) }
+            page.follows(to, newRequest.httpMethod ?? "GET", job.main) { [self] good in
+                guard alive(job) else { return completionHandler(nil) }
+                // As for any other page that the app refuses.
+                guard good else { return stop(NSURLErrorCancelled) }
+                var next = newRequest
+                next.mainDocumentURL = job.main ? to : job.request.mainDocumentURL
+                job.request = next
+                let told = NSSelectorFromString("_didPerformRedirection:newRequest:")
+                let task = job.task as AnyObject
+                if task.responds(to: told) { _ = task.perform(told, with: response, with: next as NSURLRequest) }
+                cookies(job, next) { [self] in completionHandler(alive(job) ? $0 : nil) }
+            }
+        }
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
+                    completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+        guard let job = job(dataTask), let http = response as? HTTPURLResponse else { return completionHandler(.cancel) }
+        keep(http, job) { [self] in
+            guard alive(job) else { return completionHandler(.cancel) }
+            job.task.didReceive(http)
+            completionHandler(alive(job) ? .allow : .cancel)
+        }
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        job(dataTask)?.task.didReceive(data)
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        guard let job = job(task) else { return }
+        jobs[job.number] = nil
+        if let error { job.task.didFailWithError(error) } else { job.task.didFinish() }
+    }
+}
 
 private final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
     /// Scripts of Aether, out of sight of those of the page.
@@ -171,7 +428,7 @@ private final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
           return [state.at, total];
         }
         """#
-    private unowned let pages: Pages
+    fileprivate unowned let pages: Pages
     private let number: Int
     private let density: CGFloat
     private var agent: String
@@ -190,6 +447,11 @@ private final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
     /// The app wrote the page itself, and its address is only a name.
     private var written = false
     private var provisional = false
+    /// The page is of the app, which may show its own files in it.
+    private(set) var files = false
+    private lazy var courier = Courier(self)
+    /// Every address goes through the courier.
+    private var catches = false
     private var address: URL?
     private var height = 0
     private var forgotten: WKBackForwardListItem?
@@ -210,9 +472,13 @@ private final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
 
     /// Made with the first page, when the app has already said how it wants it.
-    private func view() -> WKWebView {
+    private func view(_ first: URL? = nil) -> WKWebView {
         if let web { return web }
         let setup = WKWebViewConfiguration()
+        // The address of the device is the app itself, not this Mac.
+        catches = settings["Intercept"] as? Bool == true || first.map(Pages.device) == true
+        for scheme in Pages.files { setup.setURLSchemeHandler(courier, forURLScheme: scheme) }
+        if catches { Pages.catching { setup.setURLSchemeHandler(courier, forURLScheme: $0) } }
         setup.websiteDataStore = pages.store
         setup.preferences.javaScriptCanOpenWindowsAutomatically =
             settings["JavaScriptCanOpenWindowsAutomatically"] as? Bool ?? false
@@ -227,7 +493,7 @@ private final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
         clip.addSubview(made)
         web = made
         setup.userContentController.add(Ear(self), contentWorld: Page.world, name: "aether")
-        for rules in pages.rules { setup.userContentController.add(rules) }
+        for rules in catches ? pages.sockets : pages.rules { setup.userContentController.add(rules) }
         block()
         scripts()
         observations = [
@@ -242,8 +508,21 @@ private final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
 
     private func block() {
-        guard let web, let rules = pages.offline, settings["BlockNetworkLoads"] as? Bool == true else { return }
+        // The courier looks at the setting for each address.
+        guard let web, !catches, let rules = pages.offline, settings["BlockNetworkLoads"] as? Bool == true else { return }
         web.configuration.userContentController.add(rules)
+    }
+
+    /// Whether the network may be asked for this address.
+    func connects(_ url: URL) -> Bool { pages.reaches(url) && settings["BlockNetworkLoads"] as? Bool != true }
+
+    private func reaches(_ url: URL) -> Bool { catches || pages.reaches(url) }
+
+    /// A page that the network sends elsewhere: the app says whether it goes.
+    func follows(_ url: URL, _ method: String, _ main: Bool, _ done: @escaping (Bool) -> Void) {
+        guard main, settings["Client"] as? Bool == true, method != "POST" else { return done(true) }
+        ask(Kind.navigate, ["url": url.absoluteString, "method": method, "main": true, "redirect": true,
+                            "gesture": false]) { done(!($0?["override"] as? Bool ?? true)) }
     }
 
     private func scripts() {
@@ -384,9 +663,9 @@ private final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
         case Kind.load: load(body)
         case Kind.command: command(body["name"] as? String ?? "")
         case Kind.evaluate:
-            view().evaluateJavaScript(body["script"] as? String ?? "") { [weak self] value, _ in
+            view().evaluateJavaScript(Pages.inward(body["script"] as? String ?? "")) { [weak self] value, _ in
                 guard request != 0, let self else { return }
-                let text = value.flatMap(Pages.json) ?? "null"
+                let text = Pages.outward(value.flatMap(Pages.json) ?? "null")
                 self.pages.send(Kind.reply, self.number, request, ["value": text])
             }
         case Kind.setting:
@@ -428,14 +707,11 @@ private final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
 
     private func load(_ body: Body) {
-        let web = view()
         if let encoded = body["data"] as? String, let data = Data(base64Encoded: encoded) {
-            // A page of a file would ask WebKit for the files of the Mac.
-            var base = URL(string: body["base"] as? String ?? "about:blank") ?? URL(string: "about:blank")!
-            if base.isFileURL {
-                print("web: page of a file without its folder")
-                base = URL(string: "about:blank")!
-            }
+            let named = Pages.inward(body["base"] as? String ?? "about:blank")
+            let base = URL(string: named) ?? URL(string: "about:blank")!
+            let web = view(base)
+            files = true
             own = true
             written = true
             let mime = body["mime"] as? String ?? "text/html", charset = body["charset"] as? String ?? "UTF-8"
@@ -443,18 +719,19 @@ private final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
                 // Only this one gets a place in the history, as on Android.
                 web.loadSimulatedRequest(URLRequest(url: base), response: URLResponse(
                     url: base, mimeType: mime, expectedContentLength: data.count, textEncodingName: charset),
-                    responseData: data)
+                    responseData: Pages.inward(data))
             } else {
-                web.load(data, mimeType: mime, characterEncodingName: charset, baseURL: base)
+                web.load(Pages.inward(data), mimeType: mime, characterEncodingName: charset, baseURL: base)
             }
             return
         }
         let text = body["url"] as? String ?? ""
-        guard let url = URL(string: text), Pages.shows(url) else {
+        guard let url = URL(string: Pages.inward(text)), Pages.shows(url) || Pages.isFile(url) else {
             refuse(text)
             return
         }
-        guard pages.reaches(url) else { return deny(text) }
+        let web = view(url)
+        guard reaches(url) else { return deny(text) }
         var question = URLRequest(url: url)
         for (name, value) in body["headers"] as? [String: String] ?? [:] {
             question.setValue(value, forHTTPHeaderField: name)
@@ -503,15 +780,20 @@ private final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
         web?.navigationDelegate = nil
         web?.uiDelegate = nil
         web?.removeFromSuperview()
+        if web != nil { courier.end() }
         web = nil
         clip.removeFromSuperview()
     }
 
     // What the app hears.
 
-    private func tell(_ kind: Int, _ body: Body) { pages.send(kind, number, 0, body) }
+    private func tell(_ kind: Int, _ body: Body) {
+        var body = body
+        if let url = body["url"] as? String { body["url"] = Pages.outward(url) }
+        pages.send(kind, number, 0, body)
+    }
 
-    private func ask(_ kind: Int, _ body: Body, _ answer: @escaping (Body?) -> Void) {
+    fileprivate func ask(_ kind: Int, _ body: Body, _ answer: @escaping (Body?) -> Void) {
         lastRequest += 1
         waiting[lastRequest] = answer
         pages.send(kind, number, lastRequest, body)
@@ -550,7 +832,7 @@ private final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
             "url": web.url?.absoluteString ?? "about:blank", "title": title ?? web.title ?? "",
             "progress": Int(web.estimatedProgress * 100), "height": height,
             "index": list.currentItem == nil ? -1 : back.count,
-            "history": items.map { ["url": $0.url.absoluteString, "title": $0.title ?? ""] },
+            "history": items.map { ["url": Pages.outward($0.url.absoluteString), "title": $0.title ?? ""] },
         ])
     }
 
@@ -581,24 +863,26 @@ private final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
         let asked = !(own && main)
         let named = written && main
         if main { (own, written) = (false, false) }
-        let there = named || pages.reaches(url)
+        let there = named || reaches(url)
         if action.shouldPerformDownload && there {
             tell(Kind.download, ["url": url.absoluteString, "mime": "", "disposition": "", "length": -1])
             return decisionHandler(.cancel, preferences)
         }
-        let shows = Pages.shows(url)
+        // Only a page of the app goes on to another file of it.
+        let shows = Pages.shows(url) || Pages.isFile(url) && (!asked || files)
         let method = action.request.httpMethod ?? "GET"
         let decide = { [weak self] (taken: Bool) in
             if !taken && main {
                 if !there { self?.deny(url.absoluteString) } else if !shows { self?.refuse(url.absoluteString) }
             }
+            if main && !taken && shows && there { self?.files = named || Pages.isFile(url) }
             decisionHandler(taken || !shows || !there ? .cancel : .allow, preferences)
         }
         let fragment = web.url.map { Page.samePage(url, $0) } ?? false
         guard asked, settings["Client"] as? Bool == true, method != "POST", main || !shows, !fragment,
               action.navigationType != .backForward, action.navigationType != .reload,
               url.scheme != "about", there || main else { return decide(false) }
-        ask(Kind.navigate, ["url": url.absoluteString, "method": method, "main": main, "redirect": provisional,
+        ask(Kind.navigate, ["url": Pages.outward(url.absoluteString), "method": method, "main": main, "redirect": provisional,
                             "gesture": action.navigationType == .linkActivated]) { answer in
             // Nobody is left to go anywhere without an answer.
             decide(answer?["override"] as? Bool ?? true)
@@ -669,6 +953,8 @@ private final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
             NSURLErrorHTTPTooManyRedirects: (-9, "net::ERR_TOO_MANY_REDIRECTS"),
             NSURLErrorUnsupportedURL: (-10, "net::ERR_UNKNOWN_URL_SCHEME"),
             NSURLErrorBadURL: (-12, "net::ERR_INVALID_URL"),
+            NSURLErrorFileDoesNotExist: (-14, "net::ERR_FILE_NOT_FOUND"),
+            NSURLErrorNoPermissionsToReadFile: (-1, "net::ERR_ACCESS_DENIED"),
         ]
         let blocked = error.domain == "WebKitErrorDomain" && error.code == 104
         let secure = (-1206 ... -1200).contains(error.code)
@@ -756,6 +1042,8 @@ private final class Pages {
     private(set) var internet = false
     private(set) var rules: [WKContentRuleList] = []
     private(set) var offline: WKContentRuleList?
+    /// Of the pages whose addresses the courier fetches: what is left to WebKit.
+    private(set) var sockets: [WKContentRuleList] = []
     /// Points of the window for each pixel of the app.
     private(set) var scale: CGFloat = 0
     private let fd: Int32
@@ -780,6 +1068,44 @@ private final class Pages {
         source.setEventHandler { [weak self] in self?.read() }
         self.source = source
         source.resume()
+        // A page over https shows files of the app, as on Android.
+        let secure = NSSelectorFromString("_registerURLSchemeAsSecure:")
+        // WebKit has one pool, and says so by not letting anybody make another.
+        let pool = WKWebViewConfiguration().value(forKey: "processPool") as AnyObject
+        for scheme in Pages.files where pool.responds(to: secure) { _ = pool.perform(secure, with: scheme) }
+    }
+
+    /// The addresses of the files of the app. WebKit keeps `file` for those of
+    /// the Mac, so these have names of their own inside of it.
+    static let files = ["aether-file", "aether-content"]
+
+    static func isFile(_ url: URL) -> Bool { files.contains(url.scheme?.lowercased() ?? "") }
+
+    static func inward(_ data: Data) -> Data {
+        guard data.range(of: Data("file:///".utf8)) != nil || data.range(of: Data("content://".utf8)) != nil,
+              let text = String(data: data, encoding: .utf8) else { return data }
+        return Data(inward(text).utf8)
+    }
+
+    static func inward(_ text: String) -> String {
+        guard text.contains("file:///") || text.contains("content://") else { return text }
+        return outward(text).replacingOccurrences(of: "file:///", with: "aether-file:///")
+            .replacingOccurrences(of: "content://", with: "aether-content://")
+    }
+
+    static func outward(_ text: String) -> String {
+        guard text.contains("aether-") else { return text }
+        return text.replacingOccurrences(of: "aether-file://", with: "file://")
+            .replacingOccurrences(of: "aether-content://", with: "content://")
+    }
+
+    /// WebKit lets nobody take the web from it, except for this moment.
+    static func catching(_ body: (String) -> Void) {
+        guard let method = class_getClassMethod(WKWebView.self, #selector(WKWebView.handlesURLScheme(_:))) else { return }
+        let free: @convention(block) (AnyObject, NSString) -> Bool = { _, _ in false }
+        let before = method_setImplementation(method, imp_implementationWithBlock(free))
+        ["http", "https"].forEach(body)
+        method_setImplementation(method, before)
     }
 
     static func json(_ value: Any) -> String? {
@@ -798,21 +1124,29 @@ private final class Pages {
         ["http", "https", "about", "data", "blob"].contains(url.scheme?.lowercased() ?? "")
     }
 
+    /// Whether the address is of the device of the app, which here would be
+    /// this Mac.
+    static func device(_ url: URL) -> Bool {
+        guard ["http", "https"].contains(url.scheme?.lowercased() ?? ""), var host = url.host?.lowercased() else {
+            return false
+        }
+        if host.hasSuffix(".") { host.removeLast() }
+        if host == "localhost" || host.hasSuffix(".localhost") { return true }
+        var old = in_addr(), new = in6_addr()
+        // Also in one number, in octal or in hexadecimal, as WebKit reads them.
+        if inet_aton(host, &old) == 1 { return [0, 127].contains(UInt32(bigEndian: old.s_addr) >> 24) }
+        if inet_pton(AF_INET6, host, &new) == 1 {
+            // Unspecified, loopback, and the IPv4 ones written as IPv6.
+            return withUnsafeBytes(of: &new) { $0.prefix(8).allSatisfy { $0 == 0 } }
+        }
+        return false
+    }
+
     /// The rules stop a request, but WebKit already connects for a navigation
     /// before it reads them. So an address is looked at here as well.
     func reaches(_ url: URL) -> Bool {
         guard ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return true }
-        guard internet, var host = url.host?.lowercased() else { return false }
-        if host.hasSuffix(".") { host.removeLast() }
-        if host == "localhost" || host.hasSuffix(".localhost") { return false }
-        var old = in_addr(), new = in6_addr()
-        // Also in one number, in octal or in hexadecimal, as WebKit reads them.
-        if inet_aton(host, &old) == 1 { return ![0, 127].contains(UInt32(bigEndian: old.s_addr) >> 24) }
-        if inet_pton(AF_INET6, host, &new) == 1 {
-            // Unspecified, loopback, and the IPv4 ones written as IPv6.
-            return !withUnsafeBytes(of: &new) { $0.prefix(8).allSatisfy { $0 == 0 } }
-        }
-        return true
+        return internet && url.host != nil && !Pages.device(url)
     }
 
     func layout(_ area: CGRect, _ pixels: CGFloat) {
@@ -945,24 +1279,35 @@ private final class Pages {
             Pages.json(filters.map { ["trigger": ["url-filter": $0], "action": ["type": "block"]] }) ?? ""
         }
         // The addresses that mean the device of the app would be this Mac.
-        let mine = ["127\\.", "0\\.", "localhost[:/]", "[^/]*\\.localhost[:/]", "\\[::"]
-            .flatMap { ["^https?://([^/]*@)?" + $0, "^wss?://([^/]*@)?" + $0] }
-        guard let compiler = WKContentRuleListStore(url: folder) else { return stop("no rules") }
-        // Kept by `shared` for as long as the window.
-        compiler.compileContentRuleList(forIdentifier: "mac", encodedContentRuleList: block(mine)) { [self] mac, first in
-            compiler.compileContentRuleList(forIdentifier: "offline", encodedContentRuleList:
-                block(["^https?://", "^wss?://", "^ftp://"])) { [self] offline, second in
-                guard let mac, let offline else {
-                    print("web: rules \(String(describing: first ?? second))")
-                    return stop("no rules")
-                }
-                self.offline = offline
-                self.rules = internet ? [mac] : [mac, offline]
-                let left = held ?? []
-                held = nil
-                for (kind, page, request, body) in left { receive(kind, page, request, body) }
-                try? FileManager.default.removeItem(at: folder)
+        let mine = { (kinds: [String]) -> [String] in
+            ["127\\.", "0\\.", "localhost[:/]", "[^/]*\\.localhost[:/]", "\\[::"].flatMap { host in
+                kinds.map { "^\($0)://([^/]*@)?" + host }
             }
+        }
+        guard let compiler = WKContentRuleListStore(url: folder) else { return stop("no rules") }
+        let lists = [("mac", mine(["https?", "wss?"])), ("offline", ["^https?://", "^wss?://", "^ftp://"]),
+                     ("sockets", mine(["wss?"])), ("quiet", ["^wss?://", "^ftp://"])]
+        var made: [String: WKContentRuleList] = [:]
+        let left = DispatchGroup()
+        for (name, filters) in lists {
+            left.enter()
+            compiler.compileContentRuleList(forIdentifier: name, encodedContentRuleList: block(filters)) { list, error in
+                if let error { print("web: rules \(error)") }
+                made[name] = list
+                left.leave()
+            }
+        }
+        // Kept by `shared` for as long as the window.
+        left.notify(queue: .main) { [self] in
+            guard let mac = made["mac"], let offline = made["offline"], let sockets = made["sockets"],
+                  let quiet = made["quiet"] else { return stop("no rules") }
+            self.offline = offline
+            self.rules = internet ? [mac] : [mac, offline]
+            self.sockets = internet ? [sockets] : [quiet]
+            let waited = held ?? []
+            held = nil
+            for (kind, page, request, body) in waited { receive(kind, page, request, body) }
+            try? FileManager.default.removeItem(at: folder)
         }
         print("web: open internet=\(internet ? 1 : 0)")
     }
@@ -1007,7 +1352,7 @@ private final class Pages {
         }
     }
 
-    private static func goes(_ cookie: HTTPCookie, to url: URL) -> Bool {
+    static func goes(_ cookie: HTTPCookie, to url: URL) -> Bool {
         guard let host = url.host?.lowercased() else { return false }
         let domain = cookie.domain.lowercased()
         let named = domain.hasPrefix(".") ? host == domain.dropFirst() || host.hasSuffix(domain) : host == domain

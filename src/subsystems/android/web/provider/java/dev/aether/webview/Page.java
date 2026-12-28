@@ -56,15 +56,16 @@ public final class Page {
 
     final WebViewProvider provider = Dispatch.of(WebViewProvider.class, this, NOTHING, true);
 
-    private final WebView view;
+    final WebView view;
     private final Surface surface;
     private final ViewDelegates delegates;
     private final Bridge bridge = new Bridge();
-    private final Settings settings = new Settings(this::setting);
+    final Fetch fetch = new Fetch(this);
+    final Settings settings = new Settings(this::setting);
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Link link;
     private final int number;
-    private WebViewClient client;
+    private volatile WebViewClient client;
     private WebChromeClient chrome;
     private DownloadListener downloads;
     private WebView.FindListener finds;
@@ -137,6 +138,7 @@ public final class Page {
         send(Kind.CLOSE, Link.body());
         destroyed = true;
         link.remove(number);
+        fetch.end();
     }
 
     // What is loaded.
@@ -382,6 +384,7 @@ public final class Page {
     public void setWebViewClient(WebViewClient value) {
         client = value;
         send(Kind.SETTING, Link.body("name", "Client", "value", value != null));
+        send(Kind.SETTING, Link.body("name", "Intercept", "value", Fetch.answers(value)));
     }
 
     public WebViewClient getWebViewClient() {
@@ -434,7 +437,7 @@ public final class Page {
         javaBridge.post(() -> link.send(Kind.ANSWER, number, request, bridge.call(question)));
     }
 
-    private void answer(int request, JSONObject body) {
+    void answer(int request, JSONObject body) {
         if (!destroyed) link.send(Kind.ANSWER, number, request, body);
     }
 
@@ -568,7 +571,7 @@ public final class Page {
         if (!taken) answer(request, Link.body("show", true));
     }
 
-    private static final class Request implements WebResourceRequest {
+    static final class Request implements WebResourceRequest {
         private final JSONObject body;
 
         Request(JSONObject body) {
@@ -602,7 +605,15 @@ public final class Page {
 
         @Override
         public Map<String, String> getRequestHeaders() {
-            return new HashMap<>();
+            Map<String, String> headers = new HashMap<>();
+            JSONObject sent = body.optJSONObject("headers");
+            if (sent != null) {
+                for (java.util.Iterator<String> names = sent.keys(); names.hasNext(); ) {
+                    String name = names.next();
+                    headers.put(name, sent.optString(name));
+                }
+            }
+            return headers;
         }
     }
 

@@ -66,8 +66,31 @@ final class Channel {
             let body = (try? JSONSerialization.jsonObject(with: partial)) as? [String: Any] ?? [:]
             partial = Data()
             if head[0] == 70 { say(13, head[1], head[2], answer(body)) }
+            if head[0] == 77 { say(13, head[1], head[2], serve(body)) }
             heard.append((head[0], head[1], head[2], body))
         }
+    }
+
+    var asked: [[String: Any]] = [], files: [String: String] = [:]
+    private var open: [Int: String] = [:]
+
+    /// The app that answers what a page asks, in two steps.
+    private func serve(_ question: [String: Any]) -> [String: Any] {
+        let id = question["id"] as? Int ?? 0
+        if question["cancel"] != nil { open[id] = nil; return [:] }
+        if question["next"] != nil {
+            guard let text = open[id] else { return ["end": true] }
+            open[id] = ""
+            return ["data": Data(text.utf8).base64EncodedString(), "end": text.isEmpty]
+        }
+        asked.append(question)
+        let url = question["url"] as? String ?? ""
+        guard let text = files[url] else {
+            return url.hasPrefix("http") ? ["network": true] : ["error": -1100]
+        }
+        open[id] = text
+        let kind = url.hasSuffix(".js") ? "text/javascript" : url.hasSuffix(".css") ? "text/css" : "text/html"
+        return ["status": 200, "mime": kind, "charset": "utf-8", "headers": [String: String]()]
     }
 
     /// The object that the test lends: `echo` and `add`, and one that fails.
@@ -257,11 +280,50 @@ session(true) { channel, view in
     check("a scheme of nobody fails", channel.wait(68)?["code"] as? Int == -10)
 
     channel.say(4, 1, 0, ["url": "file:///etc/hosts", "headers": [:]])
-    check("a file is refused", channel.wait(68)?["code"] as? Int == -10)
-    load(channel, "<p id=t>base</p>", base: "file:///etc/")
-    _ = channel.wait(66)
-    let origin = evaluate(channel, "location.href + origin")
-    check("a page of a file has no origin of the Mac", !origin.contains("file"), origin)
+    check("a file is of the app, never of this Mac", channel.wait(68)?["code"] as? Int == -14)
+    check("and only the app was asked", channel.asked.last?["url"] as? String == "file:///etc/hosts", channel.asked.last)
+    let asset = "file:///android_asset/"
+    channel.files = [asset + "a.js": "window.asset = 'yes'", asset + "a.css": "body { color: rgb(1, 2, 3); background: url(\(asset)b.png) }",
+                     asset + "page.html": "<p id=t>asset</p><script src=a.js></script>"]
+    let uses = "<link rel=stylesheet href='\(asset)a.css'><script src='\(asset)a.js'></script><body>x"
+    load(channel, uses, base: "http://127.0.0.1:\(port)/")
+    _ = channel.wait(66) { ($0["url"] as? String)?.hasPrefix("http://127") == true }
+    let used = evaluate(channel, "[window.asset, getComputedStyle(document.body).color, location.port]")
+    check("a page of the app uses its files", used == "[\"yes\",\"rgb(1, 2, 3)\",\"\(port)\"]", used)
+    check("and asks for the ones named in them", channel.asked.contains { $0["url"] as? String == asset + "b.png" })
+    channel.say(4, 1, 0, ["url": asset + "page.html", "headers": [:]])
+    check("a page in a file", channel.wait(66) { $0["url"] as? String == asset + "page.html" } != nil)
+    let whole = evaluate(channel, "[t.textContent, window.asset]")
+    check("with what it names beside it", whole == "[\"asset\",\"yes\"]", whole)
+    channel.asked = []
+    load(channel, "<p id=t>base</p><script src=hosts></script>", base: "file:///etc/")
+    check("a page beside a file", channel.wait(66) { $0["url"] as? String == "file:///etc/" } != nil)
+    let beside = channel.asked.compactMap { $0["url"] as? String }
+    check("asks the app for the others", beside == ["file:///etc/hosts"], beside)
+
+    // An app that answers for every address (`shouldInterceptRequest`).
+    channel.asked = []
+    channel.files = ["https://app.test/": "<title>app</title><script src='/a.js'></script><script src='https://b.test/b.js'></script>",
+                     "https://app.test/a.js": "window.a = 1", "https://b.test/b.js": "window.b = 2",
+                     "https://b.test/data": "secret", "https://app.test/post": "taken"]
+    channel.say(1, 2, 0, ["density": 2.0, "agent": "Aether Test"])
+    channel.say(7, 2, 0, ["name": "JavaScriptEnabled", "value": true])
+    channel.say(7, 2, 0, ["name": "Intercept", "value": true])
+    channel.say(4, 2, 0, ["url": "https://app.test/", "headers": [:]])
+    check("the app answers a page", channel.wait(66, 2)?["url"] as? String == "https://app.test/")
+    let parts = evaluate(channel, "[a, b, isSecureContext, origin]", page: 2)
+    check("and its parts, of any site", parts == "[1,2,true,\"https://app.test\"]", parts)
+    let main = channel.asked.filter { $0["main"] as? Bool == true }.compactMap { $0["url"] as? String }
+    check("one of them is the page", main == ["https://app.test/"], main)
+    _ = evaluate(channel, "window.other = ''; fetch('https://b.test/data').then(r => r.text()).then(t => other = t, e => other = 'closed'); 0", page: 2)
+    _ = evaluate(channel, "window.own = ''; fetch('/post', {method: 'POST', body: 'x'}).then(r => r.text()).then(t => own = t); 0", page: 2)
+    let end = Date(timeIntervalSinceNow: 5)
+    var both = ""
+    while Date() < end, both != "[\"closed\",\"taken\"]" { both = evaluate(channel, "[other, own]", page: 2) }
+    check("another site stays closed to it", both == "[\"closed\",\"taken\"]", both)
+    check("the method arrives", channel.asked.contains { $0["method"] as? String == "POST" })
+    _ = evaluate(channel, "window.mine = ''; fetch('http://127.0.0.1:\(port)/').then(() => mine = 'open', () => mine = 'closed'); 0", page: 2)
+    channel.say(2, 2, 0, [:])
 
     channel.say(11, 0, 5, ["url": "https://a.test/x", "value": "k=v; Path=/x; Secure"])
     check("cookie kept", channel.wait(69, 0)?["done"] as? Bool == true)

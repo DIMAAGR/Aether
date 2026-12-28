@@ -15,8 +15,10 @@ mkdir -p "$out" "$work/stubs" "$work/classes" "$work/dex"
 "$d8" --release --min-api 35 --lib "$android_jar" --classpath "$work/stubs" --output "$work/dex" \
     $(find "$work/classes" -name '*.class' | LC_ALL=C sort)
 touch -t 198001010000 "$work/dex/classes.dex" && chmod 644 "$work/dex/classes.dex"
+# Apps read the version of the engine here. It is the one that the user agent
+# names, in Factory.java, and the code is the same number.
 "$build_tools/aapt2" link -I "$android_jar" --manifest "$here/AndroidManifest.xml" --min-sdk-version 35 \
-    --target-sdk-version 35 --version-code 1 --version-name 1.0 -o "$work/base.apk"
+    --target-sdk-version 35 --version-code 605001015 --version-name 605.1.15 -o "$work/base.apk"
 (cd "$work/dex" && zip -q -X -D "$work/base.apk" classes.dex)
 "$build_tools/zipalign" -f -P 16 4 "$work/base.apk" "$work/unsigned.apk"
 "$java_home/bin/keytool" -genkeypair -keystore "$work/key.p12" -storetype PKCS12 -storepass fixture -alias fixture \
