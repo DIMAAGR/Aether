@@ -367,6 +367,12 @@ Limites já dados pelo mantenedor: sem falsificar certificação, identidade, as
 | --- | --- | --- |
 | Carteira do Google (`com.google.android.apps.walletnfcrel`) | Pagamento por aproximação não faz sentido no Mac | Mantenedor, 23/12/2026 |
 
+**Confirmada em 27/12/2026.** O mantenedor reafirmou: os apps do Google e os dez de fora do Google, mais de 50 ao todo, chegam a Perfect no M07.5, em paralelo com as tarefas do marco. O marco só fecha com as duas partes. Depois deles, os 15 que já têm o selo passam de novo pela bateria, para ver se continuam em Perfect. A janela inicial 16:9 da [AET-197](197-janela-que-cresce.md) muda o layout deles.
+
+- [ ] Lista final dos apps do Google, com os que ficam fora e o motivo.
+- [ ] Apps do Google e os dez de fora em Perfect.
+- [ ] Os 15 anteriores reconferidos na build de encerramento: Fossify Calculator, CalcYou, Unitto, OpenCalculator, Converter NOW, McSweepy, Calculator++, Clock You, Fossify Clock, Fossify Calendar, Markor, Fossify Gallery, Fossify Notes, Fossify File Manager e VLC.
+
 Outro app só entra nesta tabela com o motivo escrito e a concordância do mantenedor.
 
 **Dez apps de fora do Google, 23/12/2026.** Escolhidos a pedido do mantenedor. A versão é a sugerida pela fonte nesse dia. Nenhum deles está em Perfect. Os estados anteriores estão no [catálogo](154-catalogo-de-compatibilidade.md).
