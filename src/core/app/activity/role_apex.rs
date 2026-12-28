@@ -34,20 +34,55 @@ fn verified_inventory(dir: &File, hash: &str) -> io::Result<Vec<u8>> {
 /// trees or opening unrelated files. The pinned inventory authenticates the
 /// list of names as well as the digest for each document.
 pub(super) fn documents(base: &Path, directory: &str) -> io::Result<Vec<String>> {
-    let mut docs = Vec::new();
-    visit_files(base, |_, dir, path, digest| {
-        if path.starts_with(directory) && path.ends_with(".xml") {
-            let tree = files::open_directory(dir, b"tree")?;
-            docs.push(system_profile::verified_xml(&tree, path, digest)?);
+    let [docs] = document_groups(base, [directory])?;
+    Ok(docs)
+}
+
+/// The library resolver consumes all permission declarations before any
+/// sysconfig declarations. Preserve that priority even when an APEX lists
+/// its sysconfig document first. Only the inventory walk is shared.
+pub(super) fn library_documents(base: &Path) -> io::Result<impl Iterator<Item = String>> {
+    Ok(document_groups(base, ["/etc/permissions/", "/etc/sysconfig/"])?
+        .into_iter()
+        .flatten())
+}
+
+fn document_groups<const N: usize>(
+    base: &Path,
+    directories: [&str; N],
+) -> io::Result<[Vec<String>; N]> {
+    let mut docs = std::array::from_fn(|_| Vec::new());
+    visit_files(base, |_, module, path, digest| {
+        if !path.ends_with(".xml") {
+            return Ok(());
+        }
+        if let Some(i) = directories.iter().position(|prefix| path.starts_with(prefix)) {
+            docs[i].push(system_profile::verified_xml(module.tree()?, path, digest)?);
         }
         Ok(())
     })?;
     Ok(docs)
 }
 
+/// One authenticated module per visit. Open its tree lazily on the first
+/// selected file. The directory never outlives this module or request.
+struct Payload<'a> {
+    dir: &'a File,
+    tree: Option<File>,
+}
+
+impl Payload<'_> {
+    fn tree(&mut self) -> io::Result<&File> {
+        Ok(match &mut self.tree {
+            Some(tree) => tree,
+            slot @ None => slot.insert(files::open_directory(self.dir, b"tree")?),
+        })
+    }
+}
+
 fn visit_files(
     base: &Path,
-    mut visit: impl FnMut(&str, &File, &str, &str) -> io::Result<()>,
+    mut visit: impl FnMut(&str, &mut Payload<'_>, &str, &str) -> io::Result<()>,
 ) -> io::Result<()> {
     let store = package_cache::directory(&base.join("apex"))?;
     let mut rows = LOCK.lines().skip(2);
@@ -61,13 +96,17 @@ fn visit_files(
         }
         let dir = files::open_directory(&store, id.as_bytes())?;
         let list = verified_inventory(&dir, hash)?;
+        let mut payload = Payload {
+            dir: &dir,
+            tree: None,
+        };
         for line in std::str::from_utf8(&list).map_err(|_| BAD)?.lines() {
             let mut fields = line.split('\t');
             if fields.next() != Some("file") {
                 continue;
             }
             let path = fields.next().ok_or(BAD)?;
-            visit(module, &dir, path, fields.nth(4).ok_or(BAD)?)?;
+            visit(module, &mut payload, path, fields.nth(4).ok_or(BAD)?)?;
         }
     }
     if rows.next().is_some() {
@@ -80,11 +119,10 @@ pub(super) fn visit_apks(
     base: &Path,
     mut review: impl FnMut(File, &str, &str) -> io::Result<()>,
 ) -> io::Result<()> {
-    visit_files(base, |module, dir, path, digest| {
+    visit_files(base, |module, payload, path, digest| {
         if path.ends_with(".apk") {
-            let tree = files::open_directory(dir, b"tree")?;
             review(
-                source(&tree, path)?,
+                source(payload.tree()?, path)?,
                 digest,
                 &format!("/apex/{module}{path}"),
             )?;

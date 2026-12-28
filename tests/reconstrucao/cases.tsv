@@ -104,3 +104,11 @@ R248-S2	python	tests.reconstrucao.host.Host.test_timeout	-
 R248-S3	python	tests.reconstrucao.host.Host.test_monitor	-
 R250-W1	python	tests.reconstrucao.host.Host.test_window_signals	-
 R251-E60	python	tests.reconstrucao.host.Host.test_file_locks	-
+R247-VOL	python	tests.reconstrucao.volumes.Volumes.test_hold_once_and_release_on_error	-
+R247-AP1	python	tests.reconstrucao.apex_cost.Apex.test_one_inventory_per_module	-
+R247-AP2	python	tests.reconstrucao.apex_cost.Apex.test_parallel_manifests_and_fresh_jar_presence	-
+R247-AP3	python	tests.reconstrucao.apex_cost.Apex.test_both_scans_preserve_order_and_reject_mutation	-
+R249-P1	python	tests.reconstrucao.permissions_cost.PermissionCost.test_lookup_by_key_retains_both_checks	-
+R249-P2	python	tests.reconstrucao.permissions_cost.PermissionCost.test_split_consumers_do_not_clone_whole_collector	-
+R249-P3	python	tests.reconstrucao.permissions_cost.PermissionCost.test_modified_manifest_never_populates_cache	-
+R249-P4	python	tests.reconstrucao.permissions_cost.PermissionCost.test_platform_permissions_are_private_to_each_user	-

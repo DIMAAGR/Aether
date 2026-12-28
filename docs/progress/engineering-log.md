@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-28 · [AET-249](../../tasks/249-autoridades-android.md) · [Platform permissions and package checks](../research/reconstrucao/tdd_custo_imagem.md).** Four targeted checks passed for direct key lookup, sharing split rules, manifest invalidation and independent permission registries. CLI and library checks passed. Legacy inventory verified without test execution.
+
+**2026-12-28 · [AET-247](../../tasks/247-admissao-identidade.md) · [Image traversal and volume ownership](../research/reconstrucao/tdd_custo_imagem.md).** Four targeted probes passed. Full volume traversal eliminated eight descriptor duplicates. Concurrent library discovery completed one successful image scan after one failed attempt. Both APK readers use the same ordered traversal.
+
 **2026-12-28 · [AET-242](../../tasks/242-governanca-arquitetural.md) · [Method review queue](../research/reconstrucao/tdd_chamadas.md).** 78 explicit decisions across 6,567 bodies in the first queue. Root resolution is shared per scan. Cargo checks passed for CLI with telemetry, library without defaults and Rust window with telemetry. Warnings remain.
 
 **2026-12-28 · [AET-252](../../tasks/252-adaptadores-comuns.md) · [Shared JSON escaping](../research/reconstrucao/tdd_quoted.md).** Three focused controls passed. Encoding 32 control characters required one fresh allocation instead of 33. CLI package fields reuse the same escaped name.

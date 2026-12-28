@@ -185,26 +185,9 @@ fn granted_by(caller: &Known, owner: &Known, permission: &str) -> io::Result<boo
 
 /// The platform permissions of an app that is not of this session.
 fn permissions(app: &Known) -> io::Result<Permissions> {
-    use std::sync::OnceLock;
-    static BASE: OnceLock<Permissions> = OnceLock::new();
-    static SPLITS: OnceLock<Vec<package::system_config::SplitPermission>> = OnceLock::new();
-    let base = match BASE.get() {
-        Some(base) => base,
-        None => {
-            let built = Permissions::new(&system_profile::platform_manifest()?)?;
-            BASE.get_or_init(|| built)
-        }
-    };
-    let mut registry = base.clone();
+    let mut registry = system_profile::permission_source()?.registry()?;
     registry.install(app.uid, &app.manifest, None, || {
-        let splits = match SPLITS.get() {
-            Some(splits) => splits,
-            None => {
-                let loaded = system_profile::platform_rules(false)?.take_splits();
-                SPLITS.get_or_init(|| loaded)
-            }
-        };
-        Ok(splits.clone())
+        Ok(system_profile::platform_splits(false)?.to_vec())
     })?;
     let directory = container::located(&app.package)?;
     registry.apply(app.uid, &Decisions::load(&directory, &app.package)?)?;

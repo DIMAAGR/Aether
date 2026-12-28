@@ -172,14 +172,67 @@ fn system_image() -> io::Result<File> {
 pub(super) fn platform_rules(
     low_ram: bool,
 ) -> io::Result<crate::android::package::system_config::Collector> {
-    use crate::android::package::system_config::{Collector, Partition};
-    use std::sync::OnceLock;
-    static RULES_NORMAL: OnceLock<Collector> = OnceLock::new();
-    static RULES_LOW_RAM: OnceLock<Collector> = OnceLock::new();
-    let cache = if low_ram { &RULES_LOW_RAM } else { &RULES_NORMAL };
-    if let Some(collector) = cache.get() {
-        return Ok(collector.clone());
+    platform_profile(low_ram).cloned()
+}
+
+/// Permission-only queries need no mutable feature tables. Keep the
+/// immutable product in one place and copy just the splits when an
+/// installation callback actually requests them.
+pub(super) fn platform_splits(
+    low_ram: bool,
+) -> io::Result<&'static [crate::android::package::system_config::SplitPermission]> {
+    Ok(platform_profile(low_ram)?.splits())
+}
+
+fn platform_profile(
+    low_ram: bool,
+) -> io::Result<&'static crate::android::package::system_config::Collector> {
+    use crate::android::package::system_config::Collector;
+    static NORMAL: ProfileCache<Collector> = ProfileCache::new();
+    static LOW_RAM: ProfileCache<Collector> = ProfileCache::new();
+    let cache = if low_ram { &LOW_RAM } else { &NORMAL };
+    cache.get(|| load_platform_rules(low_ram))
+}
+
+/// Loading a pinned profile can hash every system APK. Publishing a value
+/// once is insufficient if concurrent callers all build it before publishing.
+/// Serialize cold attempts per profile. Failures leave the slot retryable.
+/// The library loader may request platform rules, never the inverse.
+struct ProfileCache<T> {
+    ready: std::sync::OnceLock<T>,
+    loading: std::sync::Mutex<()>,
+}
+
+impl<T> ProfileCache<T> {
+    const fn new() -> Self {
+        Self {
+            ready: std::sync::OnceLock::new(),
+            loading: std::sync::Mutex::new(()),
+        }
     }
+
+    fn get(&self, load: impl FnOnce() -> io::Result<T>) -> io::Result<&T> {
+        if let Some(value) = self.ready.get() {
+            return Ok(value);
+        }
+        // A panicking loader owns only unpublished locals. Recheck after
+        // waiting, since the preceding caller may have just populated it.
+        let _guard = self
+            .loading
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(value) = self.ready.get() {
+            return Ok(value);
+        }
+        let value = load()?;
+        Ok(self.ready.get_or_init(|| value))
+    }
+}
+
+fn load_platform_rules(
+    low_ram: bool,
+) -> io::Result<crate::android::package::system_config::Collector> {
+    use crate::android::package::system_config::{Collector, Partition};
     let base = crate::platforms::runtime::root().join("target");
     let system = system_image()?;
     let store = package_cache::directory(&base.join("store/sha256"))?;
@@ -202,7 +255,7 @@ pub(super) fn platform_rules(
             Partition::Platform,
         )?;
     }
-    Ok(cache.get_or_init(|| collector).clone())
+    Ok(collector)
 }
 
 /// Every additional configuration document would need its own reviewed
@@ -259,15 +312,14 @@ pub(super) fn check_library_config(snapshot: &File) -> io::Result<()> {
 
 /// Verified platform shared Java libraries projected into every app session
 /// snapshot for `LoadedApk` classloading.
-pub(super) fn shared_java_libraries() -> Vec<(&'static str, &'static str)> {
-    let mut libs: Vec<_> = STORE
+pub(super) fn shared_java_libraries() -> impl Iterator<Item = (&'static str, &'static str)> {
+    // The optional blob can appear or disappear between launches. Its
+    // availability belongs to this projection, outside the rules cache.
+    let optional = has_stored_blob(LEGACY_HTTP.1).then_some(LEGACY_HTTP);
+    STORE
         .into_iter()
         .filter(|(guest, _)| guest.starts_with("/system/framework/") && guest.ends_with(".jar"))
-        .collect();
-    if has_stored_blob(LEGACY_HTTP.1) {
-        libs.push(LEGACY_HTTP);
-    }
-    libs
+        .chain(optional)
 }
 
 pub(super) fn resolve_optional_libraries(
@@ -290,64 +342,69 @@ pub(super) fn resolve_optional_libraries(
 pub(super) fn resolve_optional_libraries_cached(
     manifest: &crate::android::package::Manifest,
 ) -> io::Result<Option<crate::android::package::system_config::AbsentOptionalLibraries>> {
-    use crate::android::package::system_config::{Collector, Partition};
-    static CACHE: std::sync::OnceLock<(Vec<String>, Collector)> = std::sync::OnceLock::new();
+    use crate::android::package::system_config::Collector;
+    static CACHE: ProfileCache<(Vec<String>, Collector)> = ProfileCache::new();
     if !manifest.has_requested_java_libraries() {
         return Ok(None);
     }
-    let (provided, rules) = match CACHE.get() {
-        Some(entry) => entry,
-        None => {
-            let mut names = Vec::new();
-            visit_reviewed_manifests(|path, file| {
-                let is_platform = path == "/system/framework/framework-res.apk";
-                names.extend(crate::android::package::provided_libraries_from_file(
-                    file,
-                    is_platform,
-                )?);
-                Ok(())
-            })?;
-            let base = crate::platforms::runtime::root().join("target");
-            let snapshot =
-                package_cache::directory(&super::essentials().join("android/property-snapshot"))?;
-            check_library_config(&snapshot)?;
-            packages().ok_or(BAD)?;
-            let mut rules = platform_rules(false)?;
-            for directory in ["/etc/permissions/", "/etc/sysconfig/"] {
-                for xml in role_apex::documents(&base.join("store"), directory)? {
-                    rules.read(&xml, Partition::Device)?;
-                }
-            }
-            CACHE.get_or_init(|| (names, rules))
-        }
-    };
-    let staged_libs = shared_java_libraries();
-    let staged: Vec<&str> = staged_libs.iter().map(|(guest, _)| *guest).collect();
-    rules
-        .resolve_java_libraries(manifest, provided, &staged)
-        .map(Some)
+    let (provided, rules) = CACHE.get(|| {
+        let mut names = Vec::new();
+        visit_reviewed_manifests(|path, file| {
+            let is_platform = path == "/system/framework/framework-res.apk";
+            names.extend(crate::android::package::provided_libraries_from_file(
+                file,
+                is_platform,
+            )?);
+            Ok(())
+        })?;
+        Ok((names, library_rules()?))
+    })?;
+    resolve_staged(rules, manifest, provided).map(Some)
 }
 
 fn visit_reviewed_manifests(
     mut visit: impl FnMut(&str, &File) -> io::Result<()>,
 ) -> io::Result<()> {
     use std::io::{Seek, SeekFrom};
+    visit_pinned_files(|file, pin, guest| {
+        with_verified_apk(&file, pin, |mut handle| {
+            handle.seek(SeekFrom::Start(0))?;
+            visit(guest, handle)
+        })
+    })
+}
+
+/// The manifest reader operates on a live file after hashing it. Check
+/// both handoffs. A changed file must neither reach the parser nor enter
+/// the process cache if it changes during ZIP access.
+fn with_verified_apk<T>(
+    file: &File,
+    pin: &str,
+    read: impl FnOnce(&File) -> io::Result<T>,
+) -> io::Result<T> {
+    let before = file.metadata()?;
+    if !before.is_file() || before.len() > MAX {
+        return Err(BAD.into());
+    }
+    verify(file, pin)?;
+    private_files::same_version(&before, &file.metadata()?)?;
+    let result = read(file)?;
+    private_files::same_version(&before, &file.metadata()?)?;
+    Ok(result)
+}
+
+/// Preserve a single definition of product order. The installer needs the
+/// bytes and timestamp, whereas library discovery needs only a verified
+/// stream. Each visitor remains responsible for checking its own payload.
+fn visit_pinned_files(
+    mut review: impl FnMut(File, &str, &str) -> io::Result<()>,
+) -> io::Result<()> {
     packages().ok_or(BAD)?;
     let base = crate::platforms::runtime::root().join("target");
     let store = package_cache::directory(&base.join("store/sha256"))?;
     let system = system_image()?;
     let product =
         package_cache::directory(&base.join("m05-aosp-profile").join(package_cache::PRODUCT))?;
-    let mut review = |mut file: File, pin: &str, guest: &str| -> io::Result<()> {
-        let before = file.metadata()?;
-        if !before.is_file() || before.len() > MAX {
-            return Err(BAD.into());
-        }
-        verify(&file, pin)?;
-        private_files::same_version(&before, &file.metadata()?)?;
-        file.seek(SeekFrom::Start(0))?;
-        visit(guest, &file)
-    };
     for row in package_cache::PINS.lines() {
         let mut fields = row.split_ascii_whitespace();
         let guest = format!("/{}", fields.next().ok_or(BAD)?);
@@ -375,20 +432,29 @@ fn resolve_optional_libraries_with_names(
     manifest: &crate::android::package::Manifest,
     provided: &[String],
 ) -> io::Result<crate::android::package::system_config::AbsentOptionalLibraries> {
+    resolve_staged(&library_rules()?, manifest, provided)
+}
+
+fn library_rules() -> io::Result<crate::android::package::system_config::Collector> {
     use crate::android::package::system_config::Partition;
-    let base = crate::platforms::runtime::root().join("target");
     let snapshot =
         package_cache::directory(&super::essentials().join("android/property-snapshot"))?;
     check_library_config(&snapshot)?;
     packages().ok_or(BAD)?;
     let mut rules = platform_rules(false)?;
-    for directory in ["/etc/permissions/", "/etc/sysconfig/"] {
-        for xml in role_apex::documents(&base.join("store"), directory)? {
-            rules.read(&xml, Partition::Device)?;
-        }
+    let store = crate::platforms::runtime::root().join("target/store");
+    for xml in role_apex::library_documents(&store)? {
+        rules.read(&xml, Partition::Device)?;
     }
-    let staged_libs = shared_java_libraries();
-    let staged: Vec<&str> = staged_libs.iter().map(|(guest, _)| *guest).collect();
+    Ok(rules)
+}
+
+fn resolve_staged(
+    rules: &crate::android::package::system_config::Collector,
+    manifest: &crate::android::package::Manifest,
+    provided: &[String],
+) -> io::Result<crate::android::package::system_config::AbsentOptionalLibraries> {
+    let staged: Vec<_> = shared_java_libraries().map(|(guest, _)| guest).collect();
     rules.resolve_java_libraries(manifest, provided, &staged)
 }
 
@@ -465,28 +531,43 @@ pub(super) fn verify(file: &File, digest: &str) -> io::Result<()> {
     Ok(())
 }
 
+/// Only the platform definitions are process-wide. Each caller receives
+/// its own empty app table before installing an APK or applying user choices.
+/// Keeping the two stages separate preserves QuickCore's manifest timing
+/// and distinguishes a bad image from a rejected permission declaration.
+pub(super) struct PermissionSource {
+    manifest: crate::android::package::Manifest,
+    base: ProfileCache<crate::android::permissions::Permissions>,
+}
+
+impl PermissionSource {
+    pub(super) fn registry(&self) -> io::Result<crate::android::permissions::Permissions> {
+        self.base
+            .get(|| crate::android::permissions::Permissions::new(&self.manifest))
+            .cloned()
+    }
+}
+
+pub(super) fn permission_source() -> io::Result<&'static PermissionSource> {
+    static SOURCE: ProfileCache<PermissionSource> = ProfileCache::new();
+    SOURCE.get(|| {
+        Ok(PermissionSource {
+            manifest: platform_manifest()?,
+            base: ProfileCache::new(),
+        })
+    })
+}
+
 /// QuickCore has no staged SystemServer tree. Authenticate the exact
 /// framework manifest once per process via streaming 64 KiB SHA-256 and
 /// peeking only `AndroidManifest.xml` (no 34 MiB APK heap allocation).
 pub(super) fn platform_manifest() -> io::Result<crate::android::package::Manifest> {
-    static MANIFEST: std::sync::OnceLock<crate::android::package::Manifest> =
-        std::sync::OnceLock::new();
-    if let Some(manifest) = MANIFEST.get() {
-        return Ok(manifest.clone());
-    }
     let root = crate::platforms::runtime::root()
         .join("target/m05-aosp-profile")
         .join(package_cache::PRODUCT);
     let (guest, digest) = GRANTS[0];
     let file = source(&package_cache::directory(&root)?, guest)?;
-    let before = file.metadata()?;
-    if !before.is_file() || before.len() > MAX {
-        return Err(BAD.into());
-    }
-    verify(&file, digest)?;
-    private_files::same_version(&before, &file.metadata()?)?;
-    let manifest = crate::android::package::platform_manifest_from_file(&file)?;
-    Ok(MANIFEST.get_or_init(|| manifest).clone())
+    with_verified_apk(&file, digest, crate::android::package::platform_manifest_from_file)
 }
 
 /// The package `android`, which an app asks about to know who signed the
@@ -688,13 +769,7 @@ fn visit_reviewed_packages(
     mut visit: impl FnMut(&str, Vec<u8>, i64) -> io::Result<()>,
 ) -> io::Result<()> {
     use std::os::unix::fs::MetadataExt;
-    packages().ok_or(BAD)?;
-    let base = crate::platforms::runtime::root().join("target");
-    let store = package_cache::directory(&base.join("store/sha256"))?;
-    let system = system_image()?;
-    let product =
-        package_cache::directory(&base.join("m05-aosp-profile").join(package_cache::PRODUCT))?;
-    let mut review = |file: File, pin: &str, guest: &str| -> io::Result<()> {
+    visit_pinned_files(|file, pin, guest| {
         let before = file.metadata()?;
         if !before.is_file() || before.len() > MAX {
             return Err(BAD.into());
@@ -707,28 +782,7 @@ fn visit_reviewed_packages(
         }
         let modified = regime::clock_millis(before.mtime(), before.mtime_nsec())?;
         visit(guest, bytes, modified)
-    };
-    for row in package_cache::PINS.lines() {
-        let mut fields = row.split_ascii_whitespace();
-        let guest = format!("/{}", fields.next().ok_or(BAD)?);
-        review(source(&system, &guest)?, fields.next().ok_or(BAD)?, &guest)?;
-    }
-    for (guest, pin) in GRANTS {
-        if guest.ends_with(".apk") {
-            review(source(&product, guest)?, pin, guest)?;
-        }
-    }
-    for (guest, pin) in STORE {
-        if guest.ends_with(".apk") {
-            review(
-                source(&store, &format!("/{}/{pin}", &pin[..2]))?,
-                pin,
-                guest,
-            )?;
-        }
-    }
-    role_apex::visit_apks(&base.join("store"), review)?;
-    Ok(())
+    })
 }
 
 // InitAppsHelper.scanSystemDirs on the reviewed immutable product. Parallel

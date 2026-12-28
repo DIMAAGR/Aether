@@ -6,10 +6,7 @@ use super::*;
 use crate::android::{
     activity::authority::{ChoiceStore, UserChoices},
     package::{self, Inventory},
-    permissions::{
-        Permissions,
-        decisions::{Decision, Decisions},
-    },
+    permissions::decisions::{Decision, Decisions},
 };
 
 use crate::platforms::app_launcher;
@@ -33,9 +30,9 @@ pub struct AppPermissions {
 }
 
 fn requests(inventory: &Inventory) -> io::Result<Vec<String>> {
-    let mut registry = Permissions::new(&system_profile::platform_manifest()?)?;
+    let mut registry = system_profile::permission_source()?.registry()?;
     registry.install(QUERY_APP_ID, &inventory.manifest, None, || {
-        Ok(system_profile::platform_rules(false)?.take_splits())
+        Ok(system_profile::platform_splits(false)?.to_vec())
     })?;
     Ok(registry
         .runtime_requests(QUERY_APP_ID)

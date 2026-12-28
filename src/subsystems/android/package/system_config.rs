@@ -483,6 +483,12 @@ impl Collector {
         Ok(AbsentOptionalLibraries { requests, resolved })
     }
 
+    /// Borrow the pinned rules when no device features are being added.
+    #[cfg(feature = "keystore")]
+    pub(crate) fn splits(&self) -> &[SplitPermission] {
+        &self.splits
+    }
+
     /// Split rules do not depend on device features or the RAM class.
     pub(crate) fn take_splits(&mut self) -> Vec<SplitPermission> {
         std::mem::take(&mut self.splits)

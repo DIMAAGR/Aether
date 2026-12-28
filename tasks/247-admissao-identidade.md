@@ -27,3 +27,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_selecao.md). Quatro controles de seleção e quatro de [posse da reserva](../docs/research/reconstrucao/tdd_staging.md). A recuperação preserva órfãos sem nota. A comparação e o rename permanecem operações distintas. E46 e a validação integrada seguem pendentes.
 
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_metadados.md). Uma fotografia por decisão de metadados. Recibo validado ao fim do hash. Custos e limites por método nos registros de cache, reservas, Binder e conversão.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_custo_imagem.md). Volumes sob bloqueio usam os próprios descritores. Uma preparação concorrente por perfil e conferência de versão após a leitura dos manifestos.

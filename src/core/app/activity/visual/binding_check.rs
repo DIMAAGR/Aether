@@ -49,9 +49,11 @@ fn permission_differences(
         .chain(runtime_requests)
         .map(|p| p.name.as_str())
         .collect();
+    // Permissions::register keys both registries by the declared name.
+    // Look it up in each authority independently, even for equal denials.
     for name in names {
-        let expected = installed.definitions().find(|d| d.name == name);
-        let observed = runtime.definitions().find(|d| d.name == name);
+        let expected = installed.definition(name);
+        let observed = runtime.definition(name);
         let expected_check = installed.check(Some(name), uid, 0, uid)?;
         let observed_check = runtime.check(Some(name), uid, 0, uid)?;
         if expected != observed || expected_check != observed_check {
@@ -69,23 +71,27 @@ fn permission_equivalence(
     let uid = u32::try_from(app.uid).map_err(|_| io::ErrorKind::InvalidData)?;
     // Fresh native installation always uses the pinned non-low-RAM product
     // rules. The direct runtime reads its actual low-RAM property.
-    let installed_splits = system_profile::platform_rules(false)?.take_splits();
-    let runtime_splits = system_profile::platform_rules(low_ram)?.take_splits();
+    let installed_splits = system_profile::platform_splits(false)?;
+    let runtime_splits = if low_ram {
+        system_profile::platform_splits(true)?
+    } else {
+        installed_splits
+    };
     let target = app.target_sdk_version;
     let installed_requests =
-        permission_decl::requested(manifest, target, None, || Ok(installed_splits.clone()))?;
+        permission_decl::requested(manifest, target, None, || Ok(installed_splits.to_vec()))?;
     let runtime_requests =
-        permission_decl::requested(manifest, target, None, || Ok(runtime_splits.clone()))?;
+        permission_decl::requested(manifest, target, None, || Ok(runtime_splits.to_vec()))?;
     if installed_requests.is_empty() && runtime_requests.is_empty() {
         return Ok(());
     }
     // This is a cold diagnostic, using the same image scan and installation
     // Permission registry as the writer. It never supplies a runtime grant.
     let image = system_profile::installation_image()?;
-    let installed = image_permissions(&image, manifest, uid, || Ok(installed_splits))?;
+    let installed = image_permissions(&image, manifest, uid, || Ok(installed_splits.to_vec()))?;
     drop(image);
-    let mut runtime = Permissions::new(&system_profile::platform_manifest()?)?;
-    runtime.install(uid, manifest, None, || Ok(runtime_splits))?;
+    let mut runtime = system_profile::permission_source()?.registry()?;
+    runtime.install(uid, manifest, None, || Ok(runtime_splits.to_vec()))?;
     let differences = permission_differences(
         &installed,
         &runtime,

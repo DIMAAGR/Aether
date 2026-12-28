@@ -9,7 +9,7 @@ use crate::android::{
         self,
         parcel_info::{ApplicationInfo, ProviderInfo},
     },
-    permissions::{Permissions, decisions::Decisions},
+    permissions::decisions::Decisions,
     settings::{SettingsAuthority, core_settings::BindingSettings},
 };
 use crate::platforms::session_control::SessionControl;
@@ -290,9 +290,9 @@ pub(super) fn quickcore(
     use crate::android::activity::configuration::{self, CompatibilityInfo};
     let reader = system_profile::visual_properties()?;
     let density = CompatibilityInfo::device_density(|key| reader.get_int(key))?;
-    let platform = timed("quickcore.platform_manifest", system_profile::platform_manifest)
+    let platform = timed("quickcore.platform_manifest", system_profile::permission_source)
         .map_err(|e| io::Error::new(e.kind(), format!("quickcore · framework-res.apk: {e}")))?;
-    let mut permissions = Permissions::new(&platform).map_err(|e| {
+    let mut permissions = platform.registry().map_err(|e| {
         io::Error::new(
             e.kind(),
             format!("quickcore · permissões da plataforma: {e}"),

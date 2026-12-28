@@ -160,15 +160,19 @@ impl Area {
 /// The locks of one app. Its supervisor keeps the one of the volume while it
 /// cleans up, even after the CLI that opened the app has died.
 pub(super) fn hold_app(dir: &File) -> io::Result<Vec<Held>> {
-    let mut held = Vec::new();
+    let mut held: Vec<Held> = Vec::new();
     for path in [&["volume"][..], &["runtime", "volume"], &["data", "volume"]] {
-        let mut place = dir.try_clone()?;
+        // Each path starts at the caller's directory. Its next component
+        // borrows the directory we just locked. Moving that file into Held
+        // keeps it open until update, removal or recovery releases the set.
+        let start = held.len();
         for part in path {
-            place = match files::open_directory(&place, part.as_bytes()) {
+            let parent = held[start..].last().map_or(dir, |lock| &lock.0);
+            let place = match files::open_directory(parent, part.as_bytes()) {
                 Err(e) if e.kind() == ErrorKind::NotFound => break,
                 other => other?,
             };
-            held.push(Held::exclusive(place.try_clone()?)?);
+            held.push(Held::exclusive(place)?);
         }
     }
     Ok(held)
