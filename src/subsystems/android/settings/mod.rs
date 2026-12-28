@@ -352,6 +352,16 @@ impl SettingsAuthority {
                     .flatten(),
             ));
         }
+        // `mutateGlobalSetting` and `mutateSecureSetting` ask this first. No app
+        // here holds a permission that r1 keeps for the system.
+        if matches!(method.as_str(), "PUT_global" | "PUT_secure") {
+            return Err(Refusal::Exception(
+                EX_SECURITY,
+                "Permission denial, must have one of: \
+                 [android.permission.WRITE_SECURE_SETTINGS]"
+                    .into(),
+            ));
+        }
         let table = Table::of(&method).ok_or_else(|| unanswered(format!("method {method}")))?;
         let name = name.ok_or_else(|| unanswered("null name"))?;
         self.enforce_readable(call.uid, table, &name)?;

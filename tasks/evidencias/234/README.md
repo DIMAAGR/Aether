@@ -45,7 +45,24 @@ Diferenças do Android: o prazo (10 s em primeiro plano, 60 s em segundo) inclui
 
 O privilégio não foi dado à loja, porque abriria todas as contas a ela. Desde a `0.23.60+218`, `aether accounts show <tipo> <nome> <pacote>` libera uma conta para um app, e `hide` desfaz. O que o autenticador fixou não muda. Falta a mesma opção no Settings ([AET-201](../../201-contas-locais.md)).
 
-**A loja abriu logada, em 28/12/2026.** Na primeira vez caiu ao mostrar um `PopupWindow` de 0x0, que o Aether recusava. No r1 a moldura vazia vale, e `computeSurfaceSize` dá a ela 1x1. Aceito desde a `0.23.61+219`. Na tentativa seguinte a tela inicial apareceu com busca, abas e apps em destaque, uma vez, no laboratório. O teste parou no aviso de notificações, que é escolha do mantenedor. Não foram testados: busca, página de um app, instalação e atualização. A loja também registrou `MobStoreFile.API is not available`, que o microG não oferece, sem cair por isso. Um popup vazio que toma o foco continua recusado.
+**A loja abriu logada, em 28/12/2026.** Na primeira vez caiu ao mostrar um `PopupWindow` de 0x0, que o Aether recusava. No r1 a moldura vazia vale, e `computeSurfaceSize` dá a ela 1x1. Aceito desde a `0.23.61+219`. Na tentativa seguinte a tela inicial apareceu com busca, abas e apps em destaque, uma vez, no laboratório. O teste parou no aviso de notificações, que é escolha do mantenedor. Atualização não foi testada.
+
+**Busca e página de um app funcionam. Instalar, não (`0.23.62+220`).** Busca por `calculator++`, página do Calculator ++ e clique em "Install", com o nome conferido na tela antes do clique. O app não foi instalado e nenhum download apareceu no registro.
+
+| No clique | Android, para app comum | Aether |
+| --- | --- | --- |
+| Grava em `Settings.Global` (`PUT_global`) | `SecurityException`, falta `WRITE_SECURE_SETTINGS` | Respondia "não implementado" e a loja caía. Agora recusa igual, e a loja trata |
+| Consulta pacote com `MATCH_ANY_USER` | `SecurityException`, falta `INTERACT_ACROSS_USERS` | Recusa igual. É a última chamada recusada antes de a loja parar |
+
+Que a segunda recusa seja o motivo da parada é hipótese: a loja não escreve por que parou. Lidos no código ou no registro, ainda faltariam:
+
+- o provedor de downloads (`Cannot find com.android.providers.downloads`);
+- a loja declara `INSTALL_PACKAGES`, e a sessão de instalação só aceita `REQUEST_INSTALL_PACKAGES`;
+- apps em vários APKs, recusados pelo instalador ([AET-205](../../205-instalacao-por-terceiros.md));
+- provar em qual HOME o Aether Installer grava quando o pedido vem do laboratório, antes de qualquer entrega a ele.
+
+A loja foi feita para ser app de sistema. Dar a ela um papel com parte desses poderes muda a política de acesso e depende do mantenedor.
+ A loja também registrou `MobStoreFile.API is not available`, que o microG não oferece, sem cair por isso. Um popup vazio que toma o foco continua recusado.
 
 O identificador está no `gservices.db` do microG, de onde a loja o lê. Não foi observado o uso dele pela loja. O motivo de uma recusa na sessão de fundo não chega a nenhum log: a saída da autoridade dela se perde, o que atrasou este diagnóstico. As sessões do registro foram apagadas porque o log do microG imprime o pedido inteiro.
 

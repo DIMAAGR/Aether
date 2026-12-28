@@ -192,6 +192,8 @@ fn system_and_secure_answer_only_proven_initial_values() {
     for (method, name, expected) in [
         ("GET_secure", "android_id", DB_UNSUPPORTED_OPERATION),
         ("PUT_system", "time_12_24", DB_UNSUPPORTED_OPERATION),
+        ("PUT_global", "device_provisioned", EX_SECURITY),
+        ("PUT_secure", "time_12_24", EX_SECURITY),
         (
             "GET_secure",
             "accessibility_allow_diagonal_scrolling",
@@ -347,7 +349,6 @@ fn what_cannot_be_answered_is_refused() {
         "GET_secure",
         "GET_system",
         "GET_config",
-        "PUT_global",
         "LIST_global",
     ] {
         let reply = answer(CALL, &request(AUTHORITY, method, "x", false));
