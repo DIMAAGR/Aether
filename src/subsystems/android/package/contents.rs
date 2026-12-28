@@ -19,7 +19,9 @@ const RULES: u64 = {
     let hash = digest(hash, include_bytes!("../../../core/app/doctor.rs"));
     let hash = digest(hash, include_bytes!("../../../core/app/admission_check.rs"));
     let hash = digest(hash, include_bytes!("../../execution/elf/mod.rs"));
-    let hash = digest(hash, include_bytes!("../../execution/elf/headers.rs"));
+    let hash = digest(hash, include_bytes!("../../execution/elf/headers/mod.rs"));
+    let hash = digest(hash, include_bytes!("../../execution/elf/headers/layout.rs"));
+    let hash = digest(hash, include_bytes!("../../execution/elf/headers/admission.rs"));
     let hash = digest(hash, include_bytes!("../../execution/elf/dynamic.rs"));
     let hash = digest(hash, include_bytes!("../../execution/elf/relocations.rs"));
     digest(hash, include_bytes!("../../execution/elf/symbols.rs"))

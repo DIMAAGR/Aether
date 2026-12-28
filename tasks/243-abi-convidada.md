@@ -25,3 +25,5 @@ Colocar ABI em shared mistura semânticas. Reverter a troca de consumidores com 
 Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 
 28/12/2026 · [Fronteiras e custos de Binder e LMKD](../docs/research/reconstrucao/tdd_paginas.md), [T20](../docs/research/reconstrucao/tdd_memoria.md) e [netd](../docs/research/reconstrucao/tdd_rede.md). As doze referências de produção estudadas saíram dos cinco consumidores. Restam separação ELF, cortes de sockets e memória, presença por perfil e validações em lote. Sem fechamento.
+
+28/12/2026 · [ELF e cache](../docs/research/reconstrucao/tdd_elf.md), [sockets](../docs/research/reconstrucao/tdd_sockets.md) e [memória](../docs/research/reconstrucao/tdd_protecao.md) com cinco controles individuais. O caminho de proteção agora interrompe a operação antes de tocar em código após recusa. Sem opção nova em CLI ou Settings. A validação por perfil, W^X e o lote permanecem pendentes.

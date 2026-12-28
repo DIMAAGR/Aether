@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-28 · [AET-243](../../tasks/243-abi-convidada.md) · Memory, ELF and sockets.** Two [memory controls](../research/reconstrucao/tdd_protecao.md), two [ELF controls](../research/reconstrucao/tdd_elf.md) and one [socket control](../research/reconstrucao/tdd_sockets.md) passed individually. A stale ELF include blocked one product build. After fixing the cache inputs, the library test preserved the first guest errno and completed with 11 compiler warnings. No guest code ran.
+
 **2026-12-28 · [AET-244](../../tasks/244-perfil-hierarquico.md) · Bounded telemetry.** Six isolated cases covered disabled collection, nested returns, overlapping child spans, queue loss, export limits and prior drains. P244-05 passed in the product after refactoring, run-20261228-163050.YXVALneh. [Measurement limits](../research/reconstrucao/tdd_perfil.md). No runtime overhead measured.
 
 **2026-12-28 · [AET-243](../../tasks/243-abi-convidada.md) · Guest ABI.** Nine new cases ran individually across network, memory, five Android consumers and two work-count controls. [Binder and LMKD](../research/reconstrucao/tdd_paginas.md) retained the post-wait mapping check and the original wakeup deadline. The one-page fixture performed two lookups instead of three. An already decisive deadline needed no pressure sample. No latency benchmark or legacy battery.

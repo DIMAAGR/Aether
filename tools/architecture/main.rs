@@ -227,4 +227,43 @@ mod tests {
         }
         assert!(missing.is_empty(), "{missing:?}");
     }
+
+    #[test]
+    fn memory_transitions_have_independent_owners() {
+        // The mapping code must not own the path that turns a verified
+        // private copy into executable code. A rename alone proves nothing.
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../src/subsystems/linux/memory");
+        let mut owners = std::collections::BTreeMap::new();
+        let mut paths = vec![root.join("syscalls.rs")];
+        if let Ok(entries) = root.join("syscalls").read_dir() {
+            paths.extend(entries.map(|e| e.unwrap().path()));
+        }
+        for path in paths.iter().filter(|p| p.is_file()) {
+            let file = syn::parse_file(&std::fs::read_to_string(path).unwrap()).unwrap();
+            for item in file.items {
+                if let syn::Item::Impl(block) = item {
+                    for member in block.items {
+                        if let syn::ImplItem::Fn(method) = member {
+                            owners.insert(method.sig.ident.to_string(), path);
+                        }
+                    }
+                }
+            }
+        }
+        for group in [
+            ["map", "map_binder_receiver", "munmap"],
+            ["mprotect", "seal_late_code", "seal_code_copy"],
+            ["madvise", "materialize_array", "msync_probe"],
+        ] {
+            for name in &group[1..] {
+                assert_eq!(owners[group[0]], owners[*name]);
+            }
+        }
+        let groups = BTreeSet::from([owners["map"], owners["mprotect"], owners["madvise"]]);
+        assert_eq!(
+            groups.len(),
+            3,
+            "mapping, code protection and advice have distinct effects"
+        );
+    }
 }

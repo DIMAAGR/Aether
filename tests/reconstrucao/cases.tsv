@@ -30,3 +30,6 @@ P244-03	lib	core::services::telemetry::reconstrucao_profile::exclusive_unions_lo
 P244-04	lib	core::services::telemetry::reconstrucao_profile::thread_exit_retains_overflow	keystore,telemetry
 P244-05	lib	core::services::telemetry::reconstrucao_profile::export_is_bounded	keystore,telemetry
 P244-06	lib	core::services::telemetry::reconstrucao_profile::prior_drain_prevents_false_exclusive	keystore,telemetry
+R243-PROT	lib	subsystems::linux::memory::syscalls::reconstrucao_protection::refused_prefix_does_not_touch_later_code	keystore
+R243-OWNERS	tool:architecture	tests::memory_transitions_have_independent_owners	-
+R243-S1	python	tests.reconstrucao.test_sockets.SocketArchitecture.test_socket_roles_and_imports	-

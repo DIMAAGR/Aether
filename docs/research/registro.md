@@ -1,5 +1,7 @@
 # Registro de riscos e questões abertas
 
+**AET-243 · Efeitos parciais.** O operador `?` propaga Pending, mas a ABI devolve errno negativo dentro de Ok. Avaliar todas as etapas antes de ler o primeiro errno podia iniciar a selagem mesmo após recusa. [Controle de ordem](reconstrucao/tdd_protecao.md). Ainda é necessário validar transições reais e W^X no host.
+
 **R26 e R23 · Counter**. [WAL privado e autorização de chaves](auditoria-servicos.md) permanecem pendentes mesmo com a Activity visível. Recusar concessão indevida. **Apresentação** · a [janela oculta](../../tasks/133-correlacao-counter.md) pode antecipar foco ou reter recursos se o produtor cair. Reprovar exposição sem buffer, evento sem concessão ou recurso após revogação.
 
 [Controles pós-M06](../../tasks/evidencias/043/README.md) · R05 e R07 continuam abertos. Datas da projeção podem invalidar o cache do parser ou permitir reuso indevido. Exigir produto, conteúdo e isolamento verificados. Validar retirada do produtor e perda de foco sem reutilizar o último recorte. Respostas parciais não autorizam reenvio de uma operação já aplicada.

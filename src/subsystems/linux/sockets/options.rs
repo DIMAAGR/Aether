@@ -1,0 +1,125 @@
+//! Socket options for local and packet endpoints. IP descriptors are handled first.
+use super::{
+    AF_UNIX, EFAULT, EINVAL, FILES, Pending, SO_DOMAIN, SO_ERROR, SO_LINGER, SO_RCVBUF, SO_SNDBUF,
+    SO_TYPE, SOCK_STREAM, SOL_SOCKET, SPACE, endpoint, endpoints::app_network, inet, packets,
+    read_guest, transport_error, write_guest,
+};
+use crate::subsystems::linux::process;
+
+pub(in crate::subsystems::linux) fn get_option(args: [u64; 6]) -> Result<i64, Pending> {
+    if let Some(result) = inet::get_option(args) {
+        return result;
+    }
+    let [fd, level, option, output, length, ..] = args;
+    const SO_PEERCRED: u64 = 17;
+    if (level, option) == (SOL_SOCKET, SO_PEERCRED)
+        && app_network().is_some()
+        && endpoint(fd as i32).is_ok()
+    {
+        // The services of the system aside, both ends are of this process.
+        let uid = FILES.lock().unwrap_or_else(|e| e.into_inner()).guest_uid();
+        let ids = [process::pid() as u32, uid, uid];
+        let bytes: Vec<u8> = ids.iter().flat_map(|id| id.to_le_bytes()).collect();
+        return inet::write_sized(output, length, &bytes);
+    }
+    if level != SOL_SOCKET
+        || !matches!(
+            option,
+            SO_DOMAIN | SO_TYPE | SO_ERROR | SO_LINGER | SO_SNDBUF | SO_RCVBUF
+        )
+    {
+        if app_network().is_some() {
+            eprintln!("linux: getsockopt {level}/{option} of a local socket refused");
+            return Ok(-92); // ENOPROTOOPT
+        }
+        return Err(Pending("getsockopt: opção fora do perfil"));
+    }
+    let mut value = SOCK_STREAM;
+    if let Some((stream, _)) = packets::find(fd as i32) {
+        value = packets::SOCK_SEQPACKET;
+        if matches!(option, SO_SNDBUF | SO_RCVBUF) {
+            value = stream.buffer(option == SO_SNDBUF) as u64;
+        }
+    } else if let Err(errno) = endpoint(fd as i32) {
+        return Ok(errno);
+    } else if matches!(option, SO_SNDBUF | SO_RCVBUF) {
+        return Ok(-92); // ENOPROTOOPT
+    }
+    match option {
+        SO_DOMAIN => value = AF_UNIX,
+        // A failure here is told by the call that meets it, not kept.
+        SO_ERROR => value = 0,
+        _ => {}
+    }
+    let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut count = [0; 4];
+    let length = length as usize;
+    if !read_guest(&space, length, &mut count)? || !space.accessible(length, 4, true)? {
+        return Ok(-EFAULT);
+    }
+    let count = i32::from_le_bytes(count);
+    if count < 0 {
+        return Ok(-EINVAL);
+    }
+    // No socket here can be told to linger, so that is two zeros.
+    let mut answer = [0; 8];
+    let size = if option == SO_LINGER {
+        8
+    } else {
+        answer[..4].copy_from_slice(&(value as u32).to_le_bytes());
+        4
+    };
+    let count = count.min(size);
+    Ok(
+        if write_guest(&space, output as usize, &answer[..count as usize])?
+            && write_guest(&space, length, &count.to_le_bytes())?
+        {
+            0
+        } else {
+            -EFAULT
+        },
+    )
+}
+
+pub(in crate::subsystems::linux) fn set_option(args: [u64; 6]) -> Result<i64, Pending> {
+    if let Some(result) = inet::set_option(args) {
+        return result;
+    }
+    let [fd, level, option, value, length, ..] = args;
+    const SO_RCVBUFFORCE: u64 = 33;
+    if level == SOL_SOCKET
+        && option == SO_RCVBUFFORCE
+        && FILES
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .uevent(fd as i32)
+            .is_some()
+    {
+        // No CAP_NET_ADMIN. r1 attempts this optimization before bind.
+        return Ok(-1); // EPERM
+    }
+    let Some((socket, _)) = packets::find(fd as i32) else {
+        return match endpoint(fd as i32) {
+            Err(errno) => Ok(errno),
+            Ok(_) => Ok(-92),
+        };
+    };
+    if level != SOL_SOCKET || !matches!(option, SO_SNDBUF | SO_RCVBUF) {
+        return Ok(-92);
+    }
+    if length < 4 {
+        return Ok(-EINVAL);
+    }
+    let mut size = [0; 4];
+    if !read_guest(
+        &SPACE.lock().unwrap_or_else(|e| e.into_inner()),
+        value as usize,
+        &mut size,
+    )? {
+        return Ok(-EFAULT);
+    }
+    socket
+        .set_buffer(option == SO_SNDBUF, i32::from_le_bytes(size))
+        .map(|()| 0)
+        .or_else(transport_error)
+}
