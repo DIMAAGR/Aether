@@ -1,6 +1,6 @@
 # AET-244 · Coleta hierárquica sob demanda
 
-Planejada em 28/12/2026 na [AET-241](241-reconstrucao-core.md). Integra o [plano aprovado para implementação](../docs/research/reconstrucao/plano.md). Responsável técnico — Serviço de telemetria do Core. Dependências — AET-242.
+Em andamento desde 28/12/2026 na [AET-241](241-reconstrucao-core.md). Integra o [plano aprovado para implementação](../docs/research/reconstrucao/plano.md). Responsável técnico — Serviço de telemetria do Core. Dependências — AET-242.
 
 ## Fronteira e execução
 
@@ -23,3 +23,5 @@ Cronometrar cada chamada sempre distorce o controle. Cortar a ativação e retir
 ## Evidência
 
 Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
+
+28/12/2026 · [TDD do produtor, árvore e JSON](../docs/research/reconstrucao/tdd_perfil.md). Seis contratos verificados em casos próprios, incluindo recusa de tempo próprio em lote fragmentado. Emissão, escopo e exportação são internos e opcionais. Pendentes ativação, ligação aos consumidores, agregação entre lotes, custo e validação completa. Fila limitada compartilhada nesta revisão, ainda sem demonstração de custo de anéis por thread.

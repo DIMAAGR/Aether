@@ -1,0 +1,94 @@
+//! Escrita no consumidor. O lote é validado antes do primeiro byte externo.
+//! Um erro do próprio destino ainda exige descartar o temporário não publicado.
+
+use super::Batch;
+use std::io::{self, Write};
+
+const MAX_EXPORT: usize = 64 * 1024 * 1024;
+
+fn number(value: Option<u64>) -> String {
+    value.map_or_else(|| "null".into(), |n| format!("\"{n}\""))
+}
+
+fn metadata(text: &str) -> io::Result<&str> {
+    if text.is_empty()
+        || text.len() > 256
+        || text.starts_with('/')
+        || text.contains("..")
+        || !text
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"_./:-".contains(&c))
+    {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    Ok(text)
+}
+
+impl Batch {
+    pub(crate) fn write_json(&self, mut output: impl Write, budget: usize) -> io::Result<()> {
+        let mut buffer = Vec::new();
+        let ctx = self.context;
+        let loss = self.loss;
+        write!(
+            buffer,
+            concat!(
+                "{{\"v\":2,\"session\":\"{}\",\"generation\":\"{}\",\"process\":\"{}\",",
+                "\"pid\":{},\"closed\":{},\"fragmented\":{},\"loss\":{{\"full\":\"{}\",\"disconnected\":\"{}\",",
+                "\"invalid\":\"{}\",\"depth\":\"{}\"}},\"events\":["
+            ),
+            ctx.session,
+            ctx.generation,
+            ctx.process,
+            ctx.pid,
+            self.closed,
+            self.fragmented,
+            loss.full,
+            loss.disconnected,
+            loss.invalid,
+            loss.depth
+        )?;
+        let coverage = self.coverage();
+        for (index, event) in self.events.iter().enumerate() {
+            let site = event.site;
+            let metrics = event.metrics;
+            if index > 0 {
+                buffer.push(b',');
+            }
+            write!(
+                buffer,
+                concat!(
+                    "{{\"name\":\"{}\",\"module\":\"{}\",\"file\":\"{}\",\"line\":{},",
+                    "\"thread\":\"{}\",\"trace\":\"{}\",\"span\":\"{}\",\"parent\":{},",
+                    "\"start_ns\":\"{}\",\"end_ns\":\"{}\",\"inclusive_ns\":{},\"exclusive_ns\":{},",
+                    "\"bytes\":\"{}\",\"cpu_ns\":{},\"wait_ns\":{},\"allocations\":{},",
+                    "\"outcome\":\"{:?}\"}}"
+                ),
+                metadata(site.name)?,
+                metadata(site.module)?,
+                metadata(site.file)?,
+                site.line,
+                event.thread,
+                event.trace,
+                event.span,
+                number(event.parent),
+                event.start_ns,
+                event.end_ns,
+                number(event.end_ns.checked_sub(event.start_ns)),
+                number(coverage.exclusive_ns(event)),
+                metrics.bytes,
+                number(metrics.cpu_ns),
+                number(metrics.wait_ns),
+                number(metrics.allocations),
+                event.outcome
+            )?;
+            if buffer.len() > budget.min(MAX_EXPORT) {
+                return Err(io::ErrorKind::FileTooLarge.into());
+            }
+        }
+        buffer.extend_from_slice(b"]}");
+        if buffer.len() > budget.min(MAX_EXPORT) {
+            return Err(io::ErrorKind::FileTooLarge.into());
+        }
+        output.write_all(&buffer)
+    }
+}

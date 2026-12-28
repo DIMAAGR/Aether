@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-28 · [AET-244](../../tasks/244-perfil-hierarquico.md) · Bounded telemetry.** Six isolated cases covered disabled collection, nested returns, overlapping child spans, queue loss, export limits and prior drains. P244-05 passed in the product after refactoring, run-20261228-163050.YXVALneh. [Measurement limits](../research/reconstrucao/tdd_perfil.md). No runtime overhead measured.
+
 **2026-12-28 · [AET-243](../../tasks/243-abi-convidada.md) · Guest ABI.** Nine new cases ran individually across network, memory, five Android consumers and two work-count controls. [Binder and LMKD](../research/reconstrucao/tdd_paginas.md) retained the post-wait mapping check and the original wakeup deadline. The one-page fixture performed two lookups instead of three. An already decisive deadline needed no pressure sample. No latency benchmark or legacy battery.
 
 **2026-12-28 · [AET-242](../../tasks/242-governanca-arquitetural.md) · Headless feature availability.** R242-HEADLESS reproduced seven hidden declarations in 162438.EoREhTDd. The focused check passed after correction and refactoring. The library compiled without default features in 162458.MErheed7 with 112 warnings during migration. No legacy run.

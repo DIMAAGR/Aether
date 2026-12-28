@@ -24,3 +24,9 @@ R243-T20-1	lib	subsystems::linux::memory::access::reconstrucao_t20::read_is_inte
 R243-T20-2	lib	subsystems::linux::memory::access::reconstrucao_t20::control_page_boundary	keystore
 R243-BINDER	lib	subsystems::linux::binder::delivery::reconstrucao_binder::validate_once_per_publication_and_recheck_after_revocation	keystore
 R243-LMKD	lib	subsystems::android::lmkd::deadline::reconstrucao_lmkd::earlier_deadline_skips_sampling_without_changing_wakeup	keystore
+P244-01	lib	core::services::telemetry::reconstrucao_profile::disconnected_has_no_effects	keystore,telemetry
+P244-02	lib	core::services::telemetry::reconstrucao_profile::scope_restores_parent	keystore,telemetry
+P244-03	lib	core::services::telemetry::reconstrucao_profile::exclusive_unions_local_children	keystore,telemetry
+P244-04	lib	core::services::telemetry::reconstrucao_profile::thread_exit_retains_overflow	keystore,telemetry
+P244-05	lib	core::services::telemetry::reconstrucao_profile::export_is_bounded	keystore,telemetry
+P244-06	lib	core::services::telemetry::reconstrucao_profile::prior_drain_prevents_false_exclusive	keystore,telemetry
