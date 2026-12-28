@@ -49,6 +49,8 @@ mod intent_filter;
 pub(crate) mod authenticator;
 #[cfg_attr(not(feature = "keystore"), allow(dead_code))]
 pub(crate) mod locale_config;
+#[cfg(feature = "keystore")]
+pub mod gapps;
 pub mod microg;
 mod manifest;
 #[cfg(all(test, feature = "keystore"))]

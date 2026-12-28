@@ -75,6 +75,7 @@ mod tests {
             "list permissions --json --icons",
             "env list --json",
             "microg status",
+            "gapps inspect --json open_gapps.zip",
             "accounts list --json",
             "inspect --signature app.apk",
             "doctor app.apk",

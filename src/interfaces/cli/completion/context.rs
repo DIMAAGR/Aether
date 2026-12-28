@@ -223,6 +223,7 @@ fn compute_raw(prev: &[String], current: &str) -> Vec<Candidate> {
             Candidate::new("enable", "Enable (requires --accept-warning)"),
             Candidate::new("disable", "Disable ADR 104 compatibility"),
         ],
+        ("gapps", 1) => vec![Candidate::new("inspect", "List the content of a distribution ZIP")],
         ("accounts", 1) => vec![
             Candidate::new("list", "List local accounts"),
             Candidate::new("remove", "Remove account by type and name"),

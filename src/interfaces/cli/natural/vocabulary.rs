@@ -143,6 +143,7 @@ pub(crate) const TOP_VERBS: &[(&str, &str)] = &[
     ("permission", "Manage per-app runtime permissions"),
     ("display", "Query or change display zoom"),
     ("microg", "Manage opt-in ADR 104 microG signature compatibility"),
+    ("gapps", "Show what a Google apps distribution ZIP contains"),
     ("accounts", "List or remove local account metadata"),
     ("policy", "Review policy decision for an APK operation"),
     ("env", "List or reset named environments"),

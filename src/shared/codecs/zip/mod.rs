@@ -11,6 +11,10 @@
 
 mod directory;
 mod extraction;
+#[cfg(feature = "keystore")]
+mod file;
+#[cfg(feature = "keystore")]
+pub(crate) use file::{ZipFile, directory_offset};
 use std::fmt;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

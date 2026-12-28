@@ -13,6 +13,8 @@ mod doctor;
 #[cfg(feature = "keystore")]
 mod environments;
 mod exit;
+#[cfg(feature = "keystore")]
+mod gapps;
 mod inspect;
 #[cfg(feature = "keystore")]
 mod installer;
@@ -41,6 +43,7 @@ uso: aether call [--timeout <segundos>] <biblioteca.so> <símbolo> [inteiro...]
      aether install [--yes] <caminho.apk> (build keystore)
      aether install [--check | --preflight | --prepare-stopped] <caminho.apk> (build keystore)
      aether install --verify <pacote> (build keystore)
+     aether gapps inspect [--json] <distribuição.zip> (build keystore)
      aether uninstall [--yes | --preview] <pacote> (build keystore)
      aether reset [--yes | --preview] <pacote> (build keystore)
      aether run <nome|pacote|pasta.aet|caminho.apk> [--env <nome> | --ephemeral] [--automation] [--no-evidence] [-l [--only err,warn,policy | -e]] [--hold <segundos> | --bench [--repeat N]] [--regime systemserver|hybrid|quickcore] (build keystore)
@@ -190,6 +193,8 @@ pub(crate) fn run(#[cfg(feature = "keystore")] entry: std::io::Result<i64>) -> E
         Some("display") => display_command(&args[1..]),
         #[cfg(feature = "keystore")]
         Some("microg") => microg_command(&args[1..]),
+        #[cfg(feature = "keystore")]
+        Some("gapps") => gapps::run(&args[1..]),
         #[cfg(feature = "keystore")]
         Some("accounts") => accounts_command(&args[1..]),
         #[cfg(feature = "keystore")]

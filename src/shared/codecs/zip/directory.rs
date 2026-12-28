@@ -1,5 +1,6 @@
 use super::{Entry, Method, ZipArchive, ZipError, ZipErrorKind, malformed, truncated, unsupported};
 use crate::shared::codecs::binary::little_endian::{u16_at, u32_at};
+use crate::shared::codecs::entry_path::unsafe_reason;
 use std::collections::HashSet;
 
 /// Maior número de entradas aceito (o limite do ZIP sem ZIP64).
@@ -10,10 +11,10 @@ pub(crate) const MAX_NAME_LEN: usize = 1024;
 pub(super) const EOCD_SIGNATURE: u32 = 0x0605_4b50;
 pub(super) const CENTRAL_SIGNATURE: u32 = 0x0201_4b50;
 pub(super) const LOCAL_SIGNATURE: u32 = 0x0403_4b50;
-const EOCD_SIZE: usize = 22;
+pub(super) const EOCD_SIZE: usize = 22;
 const CENTRAL_SIZE: usize = 46;
 pub(super) const LOCAL_SIZE: usize = 30;
-const MAX_COMMENT: usize = 0xffff;
+pub(super) const MAX_COMMENT: usize = 0xffff;
 
 pub(super) const FLAG_ENCRYPTED: u16 = 0x0001;
 const FLAG_STRONG_ENCRYPTION: u16 = 0x0040;
@@ -21,52 +22,17 @@ const FLAG_STRONG_ENCRYPTION: u16 = 0x0040;
 impl<'a> ZipArchive<'a> {
     pub(crate) fn parse(bytes: &'a [u8]) -> Result<Self, ZipError> {
         let eocd = find_eocd(bytes)?;
-        let disk = u16_at(bytes, eocd + 4);
-        let cd_disk = u16_at(bytes, eocd + 6);
-        let on_disk = u16_at(bytes, eocd + 8) as usize;
-        let total = u16_at(bytes, eocd + 10) as usize;
-        let cd_size = u32_at(bytes, eocd + 12) as u64;
-        let cd_offset = u32_at(bytes, eocd + 16) as u64;
-
-        if total == 0xffff || cd_size == 0xffff_ffff || cd_offset == 0xffff_ffff {
-            return Err(unsupported("ZIP64"));
-        }
-        if disk != 0 || cd_disk != 0 || on_disk != total {
-            return Err(unsupported("ZIP em vários discos"));
-        }
-        if total > MAX_ENTRIES {
-            return Err(ZipError::new(
-                ZipErrorKind::Limit,
-                format!("{total} entradas; máximo {MAX_ENTRIES}"),
-            ));
-        }
-        let cd_end = cd_offset
-            .checked_add(cd_size)
-            .filter(|&end| end <= eocd as u64)
-            .ok_or_else(|| truncated("diretório central fora do arquivo"))?;
-
-        let mut entries = Vec::with_capacity(total);
-        let mut names = HashSet::with_capacity(total);
-        let mut at = cd_offset as usize;
-        for index in 0..total {
-            let entry = parse_central(bytes, &mut at, cd_end as usize, cd_offset, index)?;
-            if !names.insert(entry.name.clone()) {
-                return Err(ZipError::new(
-                    ZipErrorKind::Duplicate,
-                    format!("entrada duplicada `{}`", entry.name),
-                ));
-            }
-            entries.push(entry);
-        }
-        if at as u64 != cd_end {
-            return Err(malformed(
-                "tamanho do diretório central não confere com as entradas",
-            ));
-        }
-        check_overlaps(&entries)?;
+        let end = End::read(bytes, eocd, eocd as u64)?;
+        let start = end.offset as usize;
+        let directory = &bytes[start..start + end.size as usize];
+        let entries = read_directory::<ZipError>(directory, &end, |at, out| {
+            let at = at as usize;
+            out.copy_from_slice(&bytes[at..at + out.len()]);
+            Ok(())
+        })?;
         // All validated local records end before the directory.
         Ok(Self {
-            bytes: &bytes[..cd_offset as usize],
+            bytes: &bytes[..start],
             entries,
         })
     }
@@ -300,7 +266,7 @@ impl<'a> ZipArchive<'a> {
 
 /// Procura o fim do diretório central, que precisa terminar exatamente no
 /// fim do arquivo (o comentário é o único conteúdo permitido depois dele).
-fn find_eocd(bytes: &[u8]) -> Result<usize, ZipError> {
+pub(super) fn find_eocd(bytes: &[u8]) -> Result<usize, ZipError> {
     if bytes.len() < EOCD_SIZE {
         return Err(truncated(format!(
             "arquivo de {} bytes; o fim do diretório central exige {EOCD_SIZE}",
@@ -319,13 +285,82 @@ fn find_eocd(bytes: &[u8]) -> Result<usize, ZipError> {
         })
 }
 
-fn parse_central(
+/// What the end record says of the central directory.
+pub(super) struct End {
+    total: usize,
+    pub(super) size: u64,
+    pub(super) offset: u64,
+}
+
+impl End {
+    /// Reads the record at `at` of `bytes`, which is at `position` of the file.
+    pub(super) fn read(bytes: &[u8], at: usize, position: u64) -> Result<Self, ZipError> {
+        let disk = u16_at(bytes, at + 4);
+        let cd_disk = u16_at(bytes, at + 6);
+        let on_disk = u16_at(bytes, at + 8) as usize;
+        let total = u16_at(bytes, at + 10) as usize;
+        let size = u32_at(bytes, at + 12) as u64;
+        let offset = u32_at(bytes, at + 16) as u64;
+
+        if total == 0xffff || size == 0xffff_ffff || offset == 0xffff_ffff {
+            return Err(unsupported("ZIP64"));
+        }
+        if disk != 0 || cd_disk != 0 || on_disk != total {
+            return Err(unsupported("ZIP em vários discos"));
+        }
+        if total > MAX_ENTRIES {
+            return Err(ZipError::new(
+                ZipErrorKind::Limit,
+                format!("{total} entradas; máximo {MAX_ENTRIES}"),
+            ));
+        }
+        if offset + size > position {
+            return Err(truncated("diretório central fora do arquivo"));
+        }
+        Ok(Self {
+            total,
+            size,
+            offset,
+        })
+    }
+}
+
+/// Validates the whole central directory in `bytes`. `local` fills a slice
+/// from the area before it, where the local headers are.
+pub(super) fn read_directory<E: From<ZipError>>(
+    bytes: &[u8],
+    end: &End,
+    mut local: impl FnMut(u64, &mut [u8]) -> Result<(), E>,
+) -> Result<Vec<Entry>, E> {
+    let mut entries = Vec::with_capacity(end.total);
+    let mut names = HashSet::with_capacity(end.total);
+    let mut at = 0;
+    for index in 0..end.total {
+        let entry = parse_central(bytes, &mut at, end.offset, index, &mut local)?;
+        if !names.insert(entry.name.clone()) {
+            return Err(ZipError::new(
+                ZipErrorKind::Duplicate,
+                format!("entrada duplicada `{}`", entry.name),
+            )
+            .into());
+        }
+        entries.push(entry);
+    }
+    if at != bytes.len() {
+        return Err(malformed("tamanho do diretório central não confere com as entradas").into());
+    }
+    check_overlaps(&entries)?;
+    Ok(entries)
+}
+
+fn parse_central<E: From<ZipError>>(
     bytes: &[u8],
     at: &mut usize,
-    cd_end: usize,
     cd_offset: u64,
     index: usize,
-) -> Result<Entry, ZipError> {
+    read_local: &mut impl FnMut(u64, &mut [u8]) -> Result<(), E>,
+) -> Result<Entry, E> {
+    let cd_end = bytes.len();
     let here = *at;
     let fixed_end = here
         .checked_add(CENTRAL_SIZE)
@@ -334,7 +369,7 @@ fn parse_central(
     if u32_at(bytes, here) != CENTRAL_SIGNATURE {
         return Err(malformed(format!(
             "assinatura inválida na entrada {index} do diretório central"
-        )));
+        )).into());
     }
     let flags = u16_at(bytes, here + 8);
     let method = u16_at(bytes, here + 10);
@@ -351,26 +386,27 @@ fn parse_central(
     if record_end > cd_end {
         return Err(truncated(format!(
             "entrada {index} do diretório central truncada"
-        )));
+        )).into());
     }
     if name_len > MAX_NAME_LEN {
         return Err(ZipError::new(
             ZipErrorKind::Path,
             format!("nome da entrada {index} com {name_len} bytes; máximo {MAX_NAME_LEN}"),
-        ));
+        )
+        .into());
     }
     let raw_name = &bytes[fixed_end..fixed_end + name_len];
     let name = validate_name(raw_name, index)?;
     *at = record_end;
 
     if flags & (FLAG_ENCRYPTED | FLAG_STRONG_ENCRYPTION) != 0 {
-        return Err(unsupported(format!("`{name}` está criptografada")));
+        return Err(unsupported(format!("`{name}` está criptografada")).into());
     }
     if disk != 0 {
-        return Err(unsupported(format!("`{name}` está em outro disco")));
+        return Err(unsupported(format!("`{name}` está em outro disco")).into());
     }
     if compressed_size == 0xffff_ffff || size == 0xffff_ffff || header_offset == 0xffff_ffff {
-        return Err(unsupported(format!("`{name}` usa ZIP64")));
+        return Err(unsupported(format!("`{name}` usa ZIP64")).into());
     }
     let method = match method {
         0 => Method::Stored,
@@ -378,49 +414,55 @@ fn parse_central(
         other => {
             return Err(unsupported(format!(
                 "`{name}` usa o método de compressão {other}"
-            )));
+            )).into());
         }
     };
     if method == Method::Stored && compressed_size != size {
         return Err(malformed(format!(
             "`{name}` sem compressão com tamanhos diferentes"
-        )));
+        )).into());
     }
     if name.ends_with('/') && size != 0 {
-        return Err(malformed(format!("diretório `{name}` com conteúdo")));
+        return Err(malformed(format!("diretório `{name}` com conteúdo")).into());
     }
 
     // Cabeçalho local: precisa estar antes do diretório central e repetir
     // o nome. Os tamanhos valem pelo diretório central (o local pode usar
     // descritor de dados).
-    let local = header_offset as usize;
     if header_offset + LOCAL_SIZE as u64 > cd_offset {
         return Err(truncated(format!(
             "cabeçalho local de `{name}` fora da área de dados"
-        )));
+        )).into());
     }
-    if u32_at(bytes, local) != LOCAL_SIGNATURE {
+    let mut local = [0; LOCAL_SIZE];
+    read_local(header_offset, &mut local)?;
+    if u32_at(&local, 0) != LOCAL_SIGNATURE {
         return Err(malformed(format!(
             "assinatura do cabeçalho local de `{name}` inválida"
-        )));
+        )).into());
     }
-    let local_name_len = u16_at(bytes, local + 26) as usize;
-    let local_extra_len = u16_at(bytes, local + 28) as usize;
+    let local_name_len = u16_at(&local, 26) as usize;
+    let local_extra_len = u16_at(&local, 28) as usize;
     let data_offset = header_offset + (LOCAL_SIZE + local_name_len + local_extra_len) as u64;
     if data_offset > cd_offset {
         return Err(truncated(format!(
             "cabeçalho local de `{name}` fora da área de dados"
-        )));
+        )).into());
     }
-    if &bytes[local + LOCAL_SIZE..local + LOCAL_SIZE + local_name_len] != raw_name {
+    let mut local_name = [0; MAX_NAME_LEN];
+    let local_name = &mut local_name[..name_len];
+    if local_name_len == name_len {
+        read_local(header_offset + LOCAL_SIZE as u64, local_name)?;
+    }
+    if local_name_len != name_len || local_name != raw_name {
         return Err(malformed(format!(
             "nome do cabeçalho local difere de `{name}`"
-        )));
+        )).into());
     }
     if data_offset + compressed_size > cd_offset {
         return Err(truncated(format!(
             "dados de `{name}` terminam após a área de dados"
-        )));
+        )).into());
     }
 
     Ok(Entry {
@@ -442,25 +484,12 @@ fn validate_name(raw: &[u8], index: usize) -> Result<String, ZipError> {
     };
     let name = std::str::from_utf8(raw)
         .map_err(|_| invalid("não é UTF-8", &format!("da entrada {index}")))?;
-    if name.is_empty() {
-        return Err(invalid("vazio", &format!("da entrada {index}")));
-    }
-    if name.contains('\0') || name.contains('\\') {
-        return Err(invalid(
-            "contém NUL ou `\\`",
-            &name.escape_debug().to_string(),
-        ));
-    }
-    if name.starts_with('/') {
-        return Err(invalid("é absoluto", name));
-    }
-    let path = name.strip_suffix('/').unwrap_or(name);
-    for component in path.split('/') {
-        match component {
-            "" => return Err(invalid("tem componente vazio", name)),
-            "." | ".." => return Err(invalid("contém `.` ou `..`", name)),
-            _ => {}
-        }
+    if let Some(why) = unsafe_reason(name) {
+        return Err(if name.is_empty() {
+            invalid(why, &format!("da entrada {index}"))
+        } else {
+            invalid(why, &name.escape_debug().to_string())
+        });
     }
     Ok(name.to_owned())
 }
