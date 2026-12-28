@@ -193,6 +193,17 @@ impl Lease {
             private_files::make_directory(parent, b"volume")?;
         }
         let root = private_files::open_directory(parent, b"volume")?;
+        Self::lock_root(root, create)
+    }
+
+    /// The caller already selected an existing volume by opening it.
+    /// Acquire that exact descriptor. Binding::checked still verifies the
+    /// current directory entry after taking the lock.
+    pub(super) fn existing(root: File) -> io::Result<Self> {
+        Self::lock_root(root, false)
+    }
+
+    fn lock_root(root: File, create: bool) -> io::Result<Self> {
         let id = key(&root)?;
         crate::platforms::memory::file::lock_exclusive(root.as_fd())?;
         if create {

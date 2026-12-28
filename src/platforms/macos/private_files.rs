@@ -36,6 +36,28 @@ pub(crate) fn read_object(dir: &File, name: &[u8], limit: usize) -> io::Result<(
     read_versioned_object(dir, name, limit).map(|(bytes, metadata)| (bytes, metadata.ino()))
 }
 
+/// Validate the descriptor, not a prior directory entry. Readers, mappers
+/// and streaming hash checks require the same ownership, type, link count
+/// and mode. The returned metadata describes the start of the operation.
+pub(crate) fn open_private_object(
+    dir: &File,
+    name: &[u8],
+    limit: u64,
+) -> io::Result<(File, std::fs::Metadata)> {
+    use std::os::unix::fs::MetadataExt;
+    let file = open(dir, name, true, false, false)?;
+    let metadata = file.metadata()?;
+    if !metadata.is_file()
+        || metadata.mode() & 0o7777 != 0o600
+        || metadata.nlink() != 1
+        || metadata.uid() != dir.metadata()?.uid()
+        || metadata.len() > limit
+    {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    Ok((file, metadata))
+}
+
 /// Read one private object, retaining its source metadata for a later
 /// consistency check across a group of files.
 pub(crate) fn read_versioned_object(
@@ -43,19 +65,13 @@ pub(crate) fn read_versioned_object(
     name: &[u8],
     limit: usize,
 ) -> io::Result<(Vec<u8>, std::fs::Metadata)> {
-    use std::{io::Read, os::unix::fs::MetadataExt};
-    let file = open(dir, name, true, false, false)?;
-    let metadata = file.metadata()?;
-    if !metadata.is_file()
-        || metadata.mode() & 0o7777 != 0o600
-        || metadata.nlink() != 1
-        || metadata.uid() != dir.metadata()?.uid()
-        || metadata.len() > limit as u64
-    {
-        return Err(io::ErrorKind::InvalidData.into());
-    }
+    use std::io::Read;
+    let (file, metadata) = open_private_object(dir, name, limit as u64)?;
     let mut bytes = Vec::with_capacity(metadata.len() as usize);
-    file.take(limit as u64 + 1).read_to_end(&mut bytes)?;
+    // The observed length is already bounded. A single extra byte detects
+    // growth without reading all the way to a caller's larger limit.
+    file.take(metadata.len().saturating_add(1))
+        .read_to_end(&mut bytes)?;
     if bytes.len() as u64 != metadata.len() {
         return Err(io::ErrorKind::InvalidData.into());
     }
@@ -68,16 +84,9 @@ pub(crate) fn map_versioned_object(
     name: &[u8],
     limit: usize,
 ) -> io::Result<(super::memory::file::ReadOnlyMap, std::fs::Metadata)> {
-    use std::os::unix::fs::MetadataExt;
-    let file = open(dir, name, true, false, false)?;
-    let metadata = file.metadata()?;
-    if !metadata.is_file()
-        || metadata.mode() & 0o7777 != 0o600
-        || metadata.nlink() != 1
-        || metadata.uid() != dir.metadata()?.uid()
-        || metadata.len() == 0
-        || metadata.len() > limit as u64
-    {
+    let (file, metadata) = open_private_object(dir, name, limit as u64)?;
+    // Empty objects are readable but cannot back a mapping.
+    if metadata.len() == 0 {
         return Err(io::ErrorKind::InvalidData.into());
     }
     let after = file.metadata()?;

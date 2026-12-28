@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-28 · [AET-247](../../tasks/247-admissao-identidade.md) · [Named volumes and private objects](../research/reconstrucao/tdd_volumes.md).** The adjacent volume now opens once instead of twice with no parent duplication. Both layouts still reject contention and data replacement. Private preflight streamed a 128 KiB fixture. Six focused cases and three cargo checks passed after corrections. No launch or timing result.
+
 **2026-12-28 · [AET-249](../../tasks/249-autoridades-android.md) · [Platform permissions and package checks](../research/reconstrucao/tdd_custo_imagem.md).** Four targeted checks passed for direct key lookup, sharing split rules, manifest invalidation and independent permission registries. CLI and library checks passed. Legacy inventory verified without test execution.
 
 **2026-12-28 · [AET-247](../../tasks/247-admissao-identidade.md) · [Image traversal and volume ownership](../research/reconstrucao/tdd_custo_imagem.md).** Four targeted probes passed. Full volume traversal eliminated eight descriptor duplicates. Concurrent library discovery completed one successful image scan after one failed attempt. Both APK readers use the same ordered traversal.

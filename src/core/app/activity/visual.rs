@@ -177,7 +177,9 @@ fn kept(place: &Path) -> io::Result<bool> {
 /// the one that keeps the volume, which are the same outside a container.
 struct Room {
     lease: volume::Lease,
-    keep: File,
+    // Only split installations keep settings under a different parent.
+    // Otherwise reservation already pins the directory for the whole room.
+    separate_parent: Option<File>,
     store: PathBuf,
     dir: PathBuf,
     // Shared with the caller that deletes a disposable room afterwards.
@@ -187,25 +189,24 @@ struct Room {
 impl Room {
     fn open(dir: &Path) -> io::Result<Self> {
         let reservation = reserve(dir)?;
-        let (keep, path) = match private_files::open_directory(&reservation.0, b"volume") {
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                let path = dir
-                    .parent()
-                    .ok_or(io::ErrorKind::InvalidInput)?
-                    .join("data");
-                (package_cache::directory(&path)?, path)
-            }
-            other => {
-                other?;
-                (reservation.0.try_clone()?, dir.to_owned())
-            }
-        };
-        let lease = volume::Lease::acquire(&keep, false)?;
-        let store = path.join("volume");
+        let (lease, separate_parent, store) =
+            match private_files::open_directory(&reservation.0, b"volume") {
+                Ok(root) => (volume::Lease::existing(root)?, None, dir.join("volume")),
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                    let path = dir
+                        .parent()
+                        .ok_or(io::ErrorKind::InvalidInput)?
+                        .join("data");
+                    let parent = package_cache::directory(&path)?;
+                    let lease = volume::Lease::acquire(&parent, false)?;
+                    (lease, Some(parent), path.join("volume"))
+                }
+                Err(error) => return Err(error),
+            };
         lease.binding.checked(&store)?;
         Ok(Self {
             lease,
-            keep,
+            separate_parent,
             store,
             dir: dir.to_owned(),
             reservation: Rc::new(reservation),
@@ -405,11 +406,12 @@ fn open_with_preverified(
     } = opening;
     let Room {
         lease,
-        keep,
+        separate_parent,
         store,
         dir,
         reservation,
     } = room;
+    let keep = separate_parent.as_ref().unwrap_or(&reservation.0);
     lease.binding.checked(store)?;
     let client = dir.join(format!("{}.apk", app.stem()));
     let (entry, bytes, inventory) =
@@ -749,6 +751,9 @@ fn launch_named(
     let dir = place.path.join("runtime");
     let Opening { logs, regime, .. } = opening;
     if installation(&dir)? == Installation::Installed {
+        // The runtime owns its installed copy. Only prepare needs the
+        // caller's bytes, which can be as large as the admitted APK limit.
+        drop(bytes);
         place.check(app)?;
     } else if !prepare(app, bytes, logs, regime, &place.parent, &place.path)? {
         return Ok(false);
@@ -1268,7 +1273,7 @@ fn create_admitted(
     }
     if temporary {
         let room = Room {
-            keep: pinned.try_clone()?,
+            separate_parent: None,
             lease,
             store,
             dir: dir.to_owned(),

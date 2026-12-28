@@ -148,20 +148,25 @@ impl Entry {
         admit(self.app, &apk).map_err(|item| io::Error::new(DENIED, format!("admissão: {item}")))
     }
 
-    // The directory is the index. Reconstruct the closed schema from the
-    // signed profile rather than trusting strings or paths supplied by disk.
+    #[cfg(test)]
     fn record(self, volume: &File) -> io::Result<String> {
         let meta = volume.metadata()?;
-        Ok(format!(
+        Ok(self.record_for(meta.dev(), meta.ino()))
+    }
+
+    // The directory is the index. Reconstruct the closed schema from the
+    // signed profile rather than trusting strings or paths supplied by disk.
+    fn record_for(self, device: u64, inode: u64) -> String {
+        format!(
             "AET1 {:032x} {} {} {} {} {} {} 1\n",
             u128::from_be_bytes(self.owner),
-            meta.dev(),
-            meta.ino(),
+            device,
+            inode,
             self.app.digest(),
             self.signer,
             self.app.package(),
             self.component
-        ))
+        )
     }
 
     /// The launcher record must be the expected one but for the device
@@ -193,10 +198,14 @@ impl Entry {
         }
         // The volume lives on the installation's own file system; the device
         // number recorded with it is not compared (AET-171).
-        if volume.metadata()?.dev() != dir.metadata()?.dev() {
+        // Serialize the inode from the very observation that admitted
+        // this volume. There is no wait or publication between the two.
+        let meta = volume.metadata()?;
+        let device = meta.dev();
+        if device != dir.metadata()?.dev() {
             return Err(DENIED.into());
         }
-        let expected = entry.record(volume)?;
+        let expected = entry.record_for(device, meta.ino());
         match private_files::read_object(dir, NAME, 512) {
             Ok((data, _)) if same_record(&data, &expected) => {}
             Ok(_) => return Err(DENIED.into()),

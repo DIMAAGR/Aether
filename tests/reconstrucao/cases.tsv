@@ -112,3 +112,9 @@ R249-P1	python	tests.reconstrucao.permissions_cost.PermissionCost.test_lookup_by
 R249-P2	python	tests.reconstrucao.permissions_cost.PermissionCost.test_split_consumers_do_not_clone_whole_collector	-
 R249-P3	python	tests.reconstrucao.permissions_cost.PermissionCost.test_modified_manifest_never_populates_cache	-
 R249-P4	python	tests.reconstrucao.permissions_cost.PermissionCost.test_platform_permissions_are_private_to_each_user	-
+R247-VOL2	python	tests.reconstrucao.volumes.Volumes.test_environment_precheck_streams_without_trusting_length	-
+R247-VOL3	python	tests.reconstrucao.volumes.Volumes.test_read_and_map_share_admission_but_not_empty_content	-
+R247-VOL4	python	tests.reconstrucao.volumes.Volumes.test_catalog_volume_observation_matches_serialized_record	-
+R247-VOL5	lib	core::app::activity::visual::environment::reconstrucao_hold::failed_last_lock_releases_the_whole_prefix	keystore,telemetry
+R247-VOL6	python	tests.reconstrucao.volumes.Volumes.test_room_reuses_opened_volume_and_still_checks_binding	-
+R247-VOL7	lib	core::app::activity::visual::environment::reconstrucao_hold::room_binds_both_layouts_and_rejects_data_replacement	keystore,telemetry

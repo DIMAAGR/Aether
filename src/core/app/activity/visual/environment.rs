@@ -138,12 +138,21 @@ impl Area {
         })
     }
 
-    /// The volume belongs to the exact APK that created it.
+    /// Reject a mismatched APK before reserving a named environment. Hash
+    /// the stream here without keeping another APK in memory. The later
+    /// catalog lookup must still check the bytes under the room lease.
     pub(super) fn check(&self, app: AdmittedApp) -> io::Result<()> {
         let runtime = files::open_directory(&self.parent, b"runtime")?;
         let name = format!("{}.apk", app.stem());
-        let same = match files::read_object(&runtime, name.as_bytes(), SOURCE_LIMIT as usize) {
-            Ok((bytes, _)) => sha256_hex(&bytes) == app.digest(),
+        let same = match files::open_private_object(&runtime, name.as_bytes(), SOURCE_LIMIT) {
+            Ok((file, before)) => {
+                let len = before.len();
+                let matches = crate::shared::algorithms::digest::sha256_matches(
+                    &file, len..=len, app.digest(),
+                )?;
+                files::same_version(&before, &file.metadata()?)?;
+                matches
+            }
             Err(e) if e.kind() == ErrorKind::NotFound => false,
             Err(e) => return Err(e),
         };
@@ -331,5 +340,82 @@ mod tests {
         })?;
         assert!(kept.iter().all(|name| path.join(name).exists()));
         fs::remove_dir_all(path)
+    }
+}
+
+#[cfg(test)]
+mod reconstrucao_hold {
+    use super::*;
+    use std::os::unix::fs::DirBuilderExt;
+
+    struct Scratch(PathBuf);
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn scratch() -> io::Result<Scratch> {
+        let mut nonce = [0; 16];
+        process::entropy(&mut nonce)?;
+        let name = format!("aether-hold-{:032x}", u128::from_ne_bytes(nonce));
+        let dir = std::env::temp_dir().join(name);
+        fs::DirBuilder::new().mode(0o700).create(&dir)?;
+        Ok(Scratch(dir))
+    }
+
+    #[test]
+    fn room_binds_both_layouts_and_rejects_data_replacement() -> io::Result<()> {
+        use super::super::Room;
+        for split in [false, true] {
+            let work = scratch()?;
+            let runtime = work.0.join("runtime");
+            let parent = if split { work.0.join("data") } else { runtime.clone() };
+            let store = parent.join("volume");
+            let mut make = fs::DirBuilder::new();
+            make.recursive(true).mode(0o700);
+            make.create(&runtime)?;
+            make.create(store.join("data"))?;
+            let room = Room::open(&runtime)?;
+            assert_eq!(room.store, store);
+            assert_eq!(room.separate_parent.is_some(), split);
+            let keep = room.separate_parent.as_ref().unwrap_or(&room.reservation.0);
+            assert!(files::same_directory(&keep.metadata()?, &fs::metadata(parent)?));
+            assert!(matches!(Room::open(&runtime), Err(e) if e.kind() == ErrorKind::WouldBlock));
+            fs::rename(store.join("data"), store.join("previous"))?;
+            make.create(store.join("data"))?;
+            assert_eq!(
+                room.lease.binding.checked(&store).unwrap_err().kind(),
+                ErrorKind::PermissionDenied
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn failed_last_lock_releases_the_whole_prefix() -> io::Result<()> {
+        let work = scratch()?;
+        let dir = &work.0;
+        let root = File::open(dir)?;
+        for path in ["volume", "runtime/volume", "data/volume"] {
+            fs::create_dir_all(dir.join(path))?;
+        }
+        let acquire = |path: &str| Held::exclusive(File::open(dir.join(path))?);
+        let last = acquire("data/volume")?;
+        assert_eq!(hold_app(&root).unwrap_err().kind(), ErrorKind::WouldBlock);
+        for path in ["volume", "runtime", "runtime/volume", "data"] {
+            drop(acquire(path)?);
+        }
+        drop(last);
+        let locked = hold_app(&root)?;
+        assert_eq!(locked.len(), 5);
+        for path in ["volume", "runtime", "runtime/volume", "data", "data/volume"] {
+            assert_eq!(acquire(path).unwrap_err().kind(), ErrorKind::WouldBlock);
+        }
+        drop(locked);
+        fs::remove_dir_all(dir.join("runtime"))?;
+        assert_eq!(hold_app(&root)?.len(), 3);
+        Ok(())
     }
 }
