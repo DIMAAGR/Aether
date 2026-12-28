@@ -1,13 +1,14 @@
 //! Physical coverage complements the feature-selected dependency graph.
 //! The CLI, inactive alternatives and unreferenced source files also belong
 //! in a review. Keep this separate from claims about reachable code.
+use super::calls::Mode;
 use std::{
     fs,
     io::{self, Write},
     path::Path,
 };
 
-pub(super) fn run(root: &Path, mut out: impl Write) -> io::Result<()> {
+pub(super) fn run(root: &Path, mut out: impl Write, mode: Mode) -> io::Result<()> {
     let mut paths = Vec::new();
     let mut pending = vec![root.to_owned()];
     while let Some(dir) = pending.pop() {
@@ -33,8 +34,8 @@ pub(super) fn run(root: &Path, mut out: impl Write) -> io::Result<()> {
         let source = fs::read_to_string(&path)?;
         let file = syn::parse_file(&source)
             .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, format!("{label}: {e}")))?;
-        writeln!(out, "call-file\t{label}\t{}", source.len())?;
-        for row in super::calls::report(label, &file) {
+        writeln!(out, "{}-file\t{label}\t{}", mode.prefix(), source.len())?;
+        for row in super::calls::report(label, &file, mode) {
             writeln!(out, "{row}")?;
         }
     }
@@ -64,7 +65,7 @@ mod tests {
         fs::write(root.join("cold/path.rs"), "fn cold() {}")?;
         symlink(root, root.join("cycle"))?;
         let mut data = Vec::new();
-        run(root, &mut data)?;
+        run(root, &mut data, Mode::Calls)?;
         let report = String::from_utf8(data).unwrap();
         assert_eq!(
             report
@@ -77,7 +78,7 @@ mod tests {
         assert!(report.contains("call-function\tmain.rs\t"));
         assert!(report.contains("call-function\tcold/path.rs\t"));
         fs::write(root.join("bad.rs"), "mod ??")?;
-        assert!(run(root, io::sink()).is_err());
+        assert!(run(root, io::sink(), Mode::Calls).is_err());
         Ok(())
     }
 }

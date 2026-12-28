@@ -113,9 +113,14 @@ fn scan_resolving(
 /// mistaken for analysis of Cargo's entire feature matrix.
 fn main() -> ExitCode {
     let features = std::env::args().skip(1).collect::<Vec<_>>();
-    if features == ["--calls"] {
+    let inventory = match features.as_slice() {
+        [flag] if flag == "--calls" => Some(calls::Mode::Calls),
+        [flag] if flag == "--macro-arguments" => Some(calls::Mode::Arguments),
+        _ => None,
+    };
+    if let Some(mode) = inventory {
         let out = std::io::BufWriter::new(std::io::stdout().lock());
-        return match inventory_calls::run(Path::new("src"), out) {
+        return match inventory_calls::run(Path::new("src"), out, mode) {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {
                 eprintln!("incomplete call inventory: {error}");

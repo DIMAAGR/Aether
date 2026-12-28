@@ -43,6 +43,7 @@ struct Context {
     branch: bool,
     looping: bool,
     closure: bool,
+    macro_depth: u8,
 }
 
 #[derive(Default)]
@@ -67,7 +68,7 @@ struct Body {
 }
 
 impl Body {
-    fn call(&mut self, expr: &Expr, name: &str, span: Span) {
+    fn call(&mut self, mode: Mode, expr: &Expr, name: &str, span: Span) {
         let at = position(span);
         let tokens = expr.to_token_stream();
         let display = masked(tokens.clone(), &mut self.labels).to_string();
@@ -78,6 +79,9 @@ impl Body {
         group.positions.push(at.clone());
         group.blocks.insert(self.context.block);
         let mut classes = Vec::new();
+        if self.context.macro_depth > 0 {
+            classes.push("macro-arg");
+        }
         if self.context.branch {
             classes.push("branch");
         }
@@ -119,11 +123,15 @@ impl Body {
         if classes.is_empty() {
             classes.push("block");
         }
-        self.edges
-            .push(format!("{at}\t{name}\t{display}\t{}", classes.join(",")));
+        // Ordinary sites participate in cross-boundary comparisons, but
+        // only the candidate sites themselves belong in the second report.
+        if mode == Mode::Calls || self.context.macro_depth > 0 {
+            self.edges
+                .push(format!("{at}\t{name}\t{display}\t{}", classes.join(",")));
+        }
     }
 
-    fn finish(self, id: &str, name: &Ident, rows: &mut Vec<String>) {
+    fn finish(self, mode: Mode, id: &str, name: &Ident, rows: &mut Vec<String>) {
         let mut repeats = 0;
         let mut occurrences = 0;
         for Repeated {
@@ -134,7 +142,7 @@ impl Body {
             ..
         } in self.groups.into_values()
         {
-            if positions.len() < 2 {
+            if positions.len() < 2 || (mode == Mode::Arguments && !classes.contains("macro-arg")) {
                 continue;
             }
             repeats += 1;
@@ -146,10 +154,19 @@ impl Body {
             });
             let classes = classes.into_iter().collect::<Vec<_>>().join(",");
             rows.push(format!(
-                "call-repeat\t{id}\t{}\t{}\t{display}\t{classes}",
+                "{}-repeat\t{id}\t{}\t{}\t{display}\t{classes}",
+                mode.prefix(),
                 positions.len(),
                 positions.join(",")
             ));
+        }
+        if mode == Mode::Arguments {
+            rows.extend(
+                self.edges
+                    .into_iter()
+                    .map(|s| format!("argument-edge\t{id}\t{s}")),
+            );
+            return;
         }
         rows.push(format!(
             "call-function\t{id}\t{name}\t{}\t{repeats}\t{occurrences}\t{}",
@@ -169,7 +186,80 @@ impl Body {
     }
 }
 
+/// The auxiliary report may identify a macro by name only. It never feeds
+/// hypothetical calls into the counters used to validate the normal queue.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Mode {
+    Calls,
+    Arguments,
+}
+
+impl Mode {
+    pub(crate) fn prefix(self) -> &'static str {
+        match self {
+            Self::Calls => "call",
+            Self::Arguments => "argument",
+        }
+    }
+}
+
+fn arguments(mac: &syn::Macro) -> Option<Vec<Expr>> {
+    use syn::{Token, parse::ParseStream, punctuated::Punctuated};
+
+    let segments = &mac.path.segments;
+    let name = segments.last()?.ident.to_string();
+    if segments.len() != 1
+        && !(segments.len() == 2
+            && matches!(
+                segments.first()?.ident.to_string().as_str(),
+                "std" | "core" | "alloc"
+            ))
+    {
+        return None;
+    }
+    match name.as_str() {
+        "matches" => mac
+            .parse_body_with(|input: ParseStream| {
+                // The rest is pattern syntax, possibly with a guard. Do not
+                // mistake pattern constructors for function calls.
+                let value: Expr = input.parse()?;
+                input.parse::<Token![,]>()?;
+                input.parse::<TokenStream>()?;
+                Ok(vec![value])
+            })
+            .ok(),
+        "vec" => mac
+            .parse_body_with(|input: ParseStream| {
+                if input.is_empty() {
+                    return Ok(vec![]);
+                }
+                let mut args = vec![input.parse::<Expr>()?];
+                if input.peek(Token![;]) {
+                    input.parse::<Token![;]>()?;
+                    args.push(input.parse()?);
+                } else {
+                    while !input.is_empty() {
+                        input.parse::<Token![,]>()?;
+                        if !input.is_empty() {
+                            args.push(input.parse()?);
+                        }
+                    }
+                }
+                Ok(args)
+            })
+            .ok(),
+        "format" | "format_args" | "print" | "println" | "eprint" | "eprintln" | "write"
+        | "writeln" | "panic" | "assert" | "assert_eq" | "assert_ne" | "debug_assert"
+        | "debug_assert_eq" | "debug_assert_ne" | "dbg" => mac
+            .parse_body_with(Punctuated::<Expr, Token![,]>::parse_terminated)
+            .ok()
+            .map(|args| args.into_iter().collect()),
+        _ => None,
+    }
+}
+
 struct Inventory<'a> {
+    mode: Mode,
     path: &'a str,
     body: Option<Body>,
     rows: Vec<String>,
@@ -193,7 +283,7 @@ impl Inventory<'_> {
         self.body
             .take()
             .unwrap()
-            .finish(&id, &sig.ident, &mut self.rows);
+            .finish(self.mode, &id, &sig.ident, &mut self.rows);
         self.body = outer;
     }
 }
@@ -203,13 +293,39 @@ impl<'ast> Visit<'ast> for Inventory<'_> {
         let Some(segment) = mac.path.segments.last() else {
             return;
         };
-        let label = format!("{}\t{}", position(segment.ident.span()), segment.ident);
+        let label = || format!("{}\t{}", position(segment.ident.span()), segment.ident);
         if let Some(body) = &mut self.body {
-            body.opaque.push(label);
+            if self.mode == Mode::Calls {
+                body.opaque.push(label());
+            }
             body.effects += 1;
-        } else {
+            if self.mode == Mode::Arguments && body.context.macro_depth < 16 {
+                if let Some(args) = arguments(mac) {
+                    self.scoped(
+                        |ctx| ctx.macro_depth += 1,
+                        |scan| {
+                            for arg in &args {
+                                scan.visit_expr(arg);
+                            }
+                        },
+                    );
+                }
+            }
+        } else if self.mode == Mode::Calls {
             self.rows
-                .push(format!("call-opaque\t{}\t-\t{label}", self.path));
+                .push(format!("call-opaque\t{}\t-\t{}", self.path, label()));
+        }
+    }
+
+    fn visit_item(&mut self, item: &'ast syn::Item) {
+        // An item declared inside a candidate block is not an argument
+        // evaluated by the caller. Its expansion is outside this pass.
+        if !self
+            .body
+            .as_ref()
+            .is_some_and(|b| b.context.macro_depth > 0)
+        {
+            visit::visit_item(self, item);
         }
     }
 
@@ -321,12 +437,14 @@ impl<'ast> Visit<'ast> for Inventory<'_> {
             Expr::Call(c) => {
                 if let Expr::Path(p) = c.func.as_ref() {
                     let ident = &p.path.segments.last().unwrap().ident;
-                    body.call(expr, &ident.to_string(), ident.span());
+                    body.call(self.mode, expr, &ident.to_string(), ident.span());
                 } else {
-                    body.call(expr, "<indirect>", c.paren_token.span.open());
+                    body.call(self.mode, expr, "<indirect>", c.paren_token.span.open());
                 }
             }
-            Expr::MethodCall(c) => body.call(expr, &c.method.to_string(), c.method.span()),
+            Expr::MethodCall(c) => {
+                body.call(self.mode, expr, &c.method.to_string(), c.method.span())
+            }
             Expr::Await(_) => body.waits += 1,
             Expr::Assign(_) | Expr::Try(_) | Expr::Yield(_) | Expr::Return(_) => body.effects += 1,
             Expr::Binary(b)
@@ -355,8 +473,9 @@ impl<'ast> Visit<'ast> for Inventory<'_> {
 /// Paths come from the architecture driver. The function identifier's
 /// 1-based position disambiguates trait implementations and local functions.
 /// No file I/O, expansion, binding resolution or runtime sampling occurs.
-pub(crate) fn report(path: &str, file: &syn::File) -> Vec<String> {
+pub(crate) fn report(path: &str, file: &syn::File, mode: Mode) -> Vec<String> {
     let mut scan = Inventory {
+        mode,
         path,
         body: None,
         rows: vec![],
@@ -441,8 +560,93 @@ mod tests {
             assert!(r.iter().all(|s| !s.contains(word)), "{word}: {r:?}");
         }
     }
+    #[test]
+    fn finds_repeated_macro_arguments_without_changing_plain_sites() {
+        let input = r#"
+        fn run() {
+            value("hidden");
+            for _ in items() {
+                println!("{} {}", value("hidden"), format!("{}", value("other")));
+                write!(sink(), "{v}", v = value("hidden"));
+            }
+        }
+        "#;
+        let plain = rows(input);
+        assert_eq!(
+            plain
+                .iter()
+                .filter(|r| r.starts_with("call-edge\t"))
+                .count(),
+            2
+        );
+        let candidates = argument_rows(input);
+        assert!(
+            candidates
+                .iter()
+                .all(|r| !r.contains("hidden") && !r.contains("other"))
+        );
+        let hits: Vec<_> = candidates
+            .iter()
+            .filter(|r| r.starts_with("argument-edge\t"))
+            .collect();
+        assert_eq!(hits.len(), 4, "{candidates:?}");
+        assert!(
+            hits.iter()
+                .all(|r| r.contains("loop") && r.contains("macro-arg"))
+        );
+        assert_eq!(hits.iter().filter(|r| r.contains("\tvalue\t")).count(), 3);
+        let repeated: Vec<_> = candidates
+            .iter()
+            .filter(|r| r.starts_with("argument-repeat\t"))
+            .collect();
+        assert_eq!(repeated.len(), 1);
+        assert!(repeated[0].contains("\t3\t") && repeated[0].contains("value"));
+        assert!(candidates.iter().all(|r| !r.starts_with("call-")));
+    }
+
+    #[test]
+    fn separates_opaque_syntax_and_handles_vector_repeat() {
+        let input = r#"
+        fn read() {
+            #[cfg(test)] println!("{}", skipped());
+            custom!(skip());
+            foreign::format!("{}", skip());
+            vec![init(); count()];
+            vec![box_it(), other(),];
+            matches!(fetch(), Some(x) if guard(x));
+            println!("bad" => malformed());
+            let _ = format_args!("{}", { fn local() { ignored(); } measured() });
+        }
+        "#;
+        let report = argument_rows(input);
+        let mut names: Vec<_> = report
+            .iter()
+            .filter_map(|r| r.strip_prefix("argument-edge\t")?.split('\t').nth(3))
+            .collect();
+        names.sort_unstable();
+        assert_eq!(
+            names,
+            ["box_it", "count", "fetch", "init", "measured", "other"]
+        );
+        for word in ["skip", "guard", "ignored", "malformed"] {
+            assert!(report.iter().all(|r| !r.contains(word)));
+        }
+    }
+
+    fn argument_rows(input: &str) -> Vec<String> {
+        super::report(
+            "demo.rs",
+            &syn::parse_file(input).unwrap(),
+            super::Mode::Arguments,
+        )
+    }
+
     fn rows(input: &str) -> Vec<String> {
-        super::report("demo.rs", &syn::parse_file(input).unwrap())
+        super::report(
+            "demo.rs",
+            &syn::parse_file(input).unwrap(),
+            super::Mode::Calls,
+        )
     }
 
     #[test]

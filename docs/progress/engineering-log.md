@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-28 · [AET-242](../../tasks/242-governanca-arquitetural.md) · [Calls inside macro arguments](../research/reconstrucao/tdd_macro_arguments.md).** Two new focused cases passed. The supplemental scan flagged 1,577 possible sites in 507 bodies. The plain report remained byte-identical and the queue rejected the supplemental format as expected.
+
 **2026-12-28 · [AET-244](../../tasks/244-perfil-hierarquico.md) · [Child transition sampling](../research/reconstrucao/tdd_child_sample.md).** Two live probes instead of three. Four fresh allocations became one for a full sample after separating the test sink. Six controlled records were byte-identical. Two focused pilots and two cargo checks passed.
 
 **2026-12-28 · [AET-248](../../tasks/248-ciclo-sessao.md) · [Stop request and exit status](../research/reconstrucao/tdd_stop.md).** One live-child probe instead of two before registration. The post-registration check remains. Both real channels delivered -15 exactly once and rejected a previously collected SIGTERM as acknowledgment. Four isolated pilots, two product cases and two cargo checks passed.

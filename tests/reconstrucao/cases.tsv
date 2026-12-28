@@ -137,3 +137,5 @@ R248-S8	lib	core::app::activity::binder_domain::services::reconstrucao_stop::sta
 R248-S9	python	tests.reconstrucao.stop.Stop.test_one_return_code_per_reply	-
 R244-CS1	python	tests.reconstrucao.child_sample.Sample.test_live_probes	-
 R244-CS2	python	tests.reconstrucao.child_sample.Sample.test_one_line_allocation	-
+R242-MAC1	tool:architecture	calls::tests::finds_repeated_macro_arguments_without_changing_plain_sites	-
+R242-MAC2	tool:architecture	calls::tests::separates_opaque_syntax_and_handles_vector_repeat	-
