@@ -30,7 +30,7 @@ O launcher não usa `-l`, então não há registro da sessão além desta pilha.
 
 O Aether recusou um `relayout` com `EX_UNSUPPORTED_OPERATION`. O app não trata essa resposta e cai. Em `window_session.rs`, o `relayout` responde assim em cinco casos: mudança de política do diálogo, mudança do tipo da janela, janela escondida, limites do diálogo e superfície do diálogo maior que o teto de bytes.
 
-**Outro caso confirmado (27/12/2026).** O Gmail original cai com `hidden window` ao ir da tela de contas para a caixa de entrada. A Activity está ativa e pede `relayout` de uma janela que ela mesma escondeu. [Evidência](evidencias/235/README.md#limite-conhecido).
+**Outro caso, corrigido (27/12/2026).** O Gmail original caía com `hidden window`. [Janela escondida pelo app](#janela-escondida-pelo-app-27122026).
 
 **Hipótese, sem prova.** O menu recebe um tamanho ou posição que não cabe na janela depois de maximizada.
 
@@ -124,3 +124,17 @@ Testes que falham antes:
 ### Experimento que decide
 
 Com `-l`: abrir o Notes, escrever, maximizar, esperar `activity-authority: window size`, e só então tocar nos três pontinhos. Repetir com a janela apenas ampliada. No build 119, `dialog bounds` com `requested` mais alto que `parent` confirma a hipótese. `dialog surface` ou outra recusa a derruba. No build atual, o menu deve abrir. Depois de A, a altura pedida deve caber na janela sem recorte.
+
+## Janela escondida pelo app (27/12/2026)
+
+Encontrado no Gmail original, entre a tela de contas e a caixa de entrada. Lido no r1 em `WindowManagerService.relayoutWindow`.
+
+| Situação | Android 15 r1 | Antes | Agora |
+| --- | --- | --- | --- |
+| Janela pede `INVISIBLE` ou `GONE` | Perde a superfície e o foco, sem erro | Recusa, o app caía | Igual ao Android para diálogo, menu e janela ainda não mostrada |
+| Janela volta a `VISIBLE` | Recebe outra superfície | Não chegava aqui | Outra superfície e o foco |
+| Tela que volta já abrindo outra, sem se mostrar | Pode ser coberta | O Aether esperava o desenho dela para sempre | Coberta na hora. Uma tela só atrasada continua esperando |
+
+**Limite.** Esconder a tela base que está visível ainda é recusado, com o motivo no registro. Nenhum app do laboratório fez isso até agora.
+
+**Prova.** Testes `a_hidden_dialog_gives_the_focus_back_and_returns_with_another_surface`, `an_activity_that_stays_hidden_can_be_covered_and_a_late_one_cannot` e `drawing_waits_for_the_surface_and_a_hidden_window_gets_none`. Suíte `keystore` inteira: 1535 aprovados, 0 falhas, 22 ignorados (`run-20261227-214851.l4sVRbEt`). Percurso real no [Gmail](evidencias/235/README.md#primeira-vez-do-começo-ao-fim). Sem comparação com o Android de referência.

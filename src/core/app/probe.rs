@@ -69,26 +69,25 @@ pub fn probe(path: &Path, out: &mut impl Write) -> Result<i64, ProbeError> {
 }
 
 fn probe_apk(path: &Path, out: &mut impl Write) -> Result<i64, ProbeError> {
-    let (len, inventory, library) = super::doctor::with_apk_bytes(path, |bytes| {
+    // Each line before the step that follows it: a refusal says how far it got.
+    let library = super::doctor::with_apk_bytes(path, |bytes| {
+        writeln!(out, "APK: {} ({} bytes)", path.display(), bytes.len()).ok();
         let inventory = package::inspect(bytes)?;
-        let library = package::extract_native_library(bytes, PROBE_LIBRARY)?.into_owned();
-        Ok((bytes.len(), inventory, library))
+        writeln!(out, "sha256 do APK: {}", inventory.sha256).ok();
+        writeln!(
+            out,
+            "APK analisado: pacote {}, {} entradas, ABIs {}",
+            inventory.manifest.package,
+            inventory.entries,
+            match inventory.abis() {
+                abis if abis.is_empty() => "nenhuma".to_owned(),
+                abis => abis.join(", "),
+            }
+        )
+        .ok();
+        Ok(package::extract_native_library(bytes, PROBE_LIBRARY)?.into_owned())
     })
     .map_err(ProbeError::Apk)?;
-
-    writeln!(out, "APK: {} ({} bytes)", path.display(), len).ok();
-    writeln!(out, "sha256 do APK: {}", inventory.sha256).ok();
-    writeln!(
-        out,
-        "APK analisado: pacote {}, {} entradas, ABIs {}",
-        inventory.manifest.package,
-        inventory.entries,
-        match inventory.abis() {
-            abis if abis.is_empty() => "nenhuma".to_owned(),
-            abis => abis.join(", "),
-        }
-    )
-    .ok();
     writeln!(
         out,
         "biblioteca extraída: {PROBE_LIBRARY} ({} bytes, CRC-32 conferido)",

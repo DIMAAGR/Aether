@@ -397,7 +397,7 @@ fn only_the_activity_of_a_started_process_adds_one_window() {
 }
 
 #[test]
-fn drawing_waits_for_the_surface_and_hiding_is_refused() {
+fn drawing_waits_for_the_surface_and_a_hidden_window_gets_none() {
     let app = Recorder::default();
     let mut bench = Bench::new(&app);
     assert_eq!(
@@ -405,7 +405,7 @@ fn drawing_waits_for_the_surface_and_hiding_is_refused() {
         EX_ILLEGAL_ARGUMENT,
         "no window yet"
     );
-    bench.call(ADD_TO_DISPLAY_AS_USER, &received("54"));
+    let _channel = bench.call(ADD_TO_DISPLAY_AS_USER, &received("54"));
     let drawn = bench.call(FINISH_DRAWING, &received("64"));
     assert_eq!((exception(&drawn), drawn.drawn), (EX_ILLEGAL_STATE, None));
     for missing in 1..=6 {
@@ -417,15 +417,80 @@ fn drawing_waits_for_the_surface_and_hiding_is_refused() {
         );
         assert!(bench.sessions.windows[0].layout.is_none());
     }
-    // A relayout that hides the window comes with the stop path.
-    let (mut bytes, objects) = received("61");
-    let visibility = bytes.len() - 4 * 4;
-    bytes[visibility..visibility + 4].copy_from_slice(&8i32.to_le_bytes());
+    let hidden = |visibility: i32| {
+        let (mut bytes, objects) = received("61");
+        let at = bytes.len() - 4 * 4;
+        bytes[at..at + 4].copy_from_slice(&visibility.to_le_bytes());
+        (bytes, objects)
+    };
+    for visibility in [4, 8] {
+        let answer = bench.call(RELAYOUT, &hidden(visibility));
+        assert_eq!(exception(&answer), 0);
+        assert!(answer.parcel.offsets.is_empty());
+        assert!(bench.sessions.windows[0].layout.is_none());
+    }
     assert_eq!(
-        exception(&bench.call(RELAYOUT, &(bytes, objects))),
+        exception(&bench.call(RELAYOUT, &hidden(3))),
+        EX_ILLEGAL_ARGUMENT
+    );
+    // It still opens as usual.
+    let shown = bench.call(RELAYOUT, &received("61"));
+    assert_eq!((exception(&shown), shown.parcel.offsets.len()), (0, 2));
+    let drawn = bench.call(FINISH_DRAWING, &received("64"));
+    assert_eq!(drawn.drawn, Some(PID));
+    // The base on screen is what the host shows: not modelled yet.
+    assert_eq!(
+        exception(&bench.call(RELAYOUT, &hidden(8))),
         EX_UNSUPPORTED_OPERATION
     );
-    assert!(bench.sessions.windows[0].layout.is_none());
+    assert!(bench.sessions.windows[0].shown);
+}
+
+/// `Dialog.hide()` and then `show()`.
+#[test]
+fn a_hidden_dialog_gives_the_focus_back_and_returns_with_another_surface() {
+    let app = Recorder::default();
+    let mut bench = Bench::new(&app);
+    bench.sessions.processes[0].factor = 1.;
+    let _base = bench.call(ADD_TO_DISPLAY_AS_USER, &received("54"));
+    bench.call(RELAYOUT, &received("61"));
+    bench.call(FINISH_DRAWING, &received("64"));
+    let base = bench.sessions.windows[0].app.surface;
+    bench.windows.latch(base, display()).unwrap();
+    bench.presented = true;
+    let _add = bench.call(ADD_TO_DISPLAY_AS_USER, &modal_request("54"));
+    let focused = |bench: &Bench<'_>| -> Vec<_> {
+        (bench.windows.scene().windows.iter())
+            .filter(|w| bench.windows.permits_input(w))
+            .map(|w| w.layer)
+            .collect()
+    };
+    let (mut gone, objects) = modal_request("61");
+    let at = gone.len() - 16;
+    gone[at..at + 4].copy_from_slice(&8i32.to_le_bytes());
+    let gone = (gone, objects);
+    let mut last = base;
+    for _ in 0..2 {
+        let shown = bench.call(RELAYOUT, &modal_request("61"));
+        assert_eq!((exception(&shown), shown.parcel.offsets.len()), (0, 2));
+        bench.call(FINISH_DRAWING, &modal_request("64"));
+        let dialog = bench.sessions.windows[1].app.surface;
+        assert_ne!(dialog, last);
+        assert_eq!(focused(&bench), [dialog]);
+        last = dialog;
+        // Asked twice, as r1 allows.
+        for _ in 0..2 {
+            let hidden = bench.call(RELAYOUT, &gone);
+            assert_eq!(exception(&hidden), 0);
+            assert!(hidden.parcel.offsets.is_empty());
+            assert_eq!(focused(&bench), [base]);
+        }
+        let late = bench.call(FINISH_DRAWING, &modal_request("64"));
+        // One-way in r1: no answer, and no refusal either.
+        assert_eq!((late.parcel.bytes.len(), late.drawn), (0, None));
+        assert_eq!(focused(&bench), [base]);
+    }
+    assert_eq!(bench.sessions.windows.len(), 2);
 }
 
 #[test]
@@ -1410,6 +1475,78 @@ fn an_activity_without_a_window_gives_its_place() {
         io::ErrorKind::ResourceBusy
     );
     b.sessions.revoke_all(&mut b.windows);
+}
+
+/// `onActivityResult` that opens another one: r1 never shows the caller again.
+#[test]
+fn an_activity_that_stays_hidden_can_be_covered_and_a_late_one_cannot() {
+    let app = Recorder::default();
+    let mut b = Bench::new(&app);
+    b.sessions.processes.clear();
+    let mut process = counter();
+    process.activity_token = Binder::Handle(17);
+    process.factor = 1.;
+    b.sessions.admit(process).unwrap();
+    let msg = |id, token, client| translate(line(id, "request"), Some(token), |_| client);
+    fn compositor<'a, 'b>(
+        b: &'a mut Bench<'b>,
+    ) -> (&'a mut WindowSessions<'b, Recorder>, Compositor<'a, 'static>) {
+        (
+            &mut b.sessions,
+            Compositor {
+                presented_base: b.windows.scene().latched,
+                windows: &mut b.windows,
+                display: display(),
+                next_node: &mut b.next_node,
+            },
+        )
+    }
+    let switch = |b: &mut Bench<'_>, from, to, back| {
+        let (sessions, mut compositor) = compositor(b);
+        sessions.switch_activity(from, to, back, &mut compositor)
+    };
+    let announce = |b: &mut Bench<'_>| {
+        let (sessions, compositor) = compositor(b);
+        sessions.announce(&compositor)
+    };
+    let mut channels = Vec::new();
+    for (token, client) in [(17, WINDOW), (18, WINDOW + 1)] {
+        if token == 18 {
+            switch(&mut b, 17, 18, false).unwrap();
+        }
+        for (code, id) in [(ADD_TO_DISPLAY_AS_USER, "54"), (RELAYOUT, "61")] {
+            channels.push(b.call(code, &msg(id, token, client)));
+        }
+        b.call(FINISH_DRAWING, &msg("64", token, client));
+        let layer = b.sessions.windows.last().unwrap().app.surface;
+        b.windows.latch(layer, display()).unwrap();
+        assert_eq!(announce(&mut b), Some((token, PID)));
+    }
+    switch(&mut b, 18, 17, true).unwrap();
+    // It may still draw.
+    assert_eq!(announce(&mut b), None);
+    assert_eq!(
+        switch(&mut b, 17, 19, false).unwrap_err().kind(),
+        io::ErrorKind::ResourceBusy
+    );
+    let (mut gone, objects) = msg("61", 17, WINDOW);
+    let at = gone.len() - 16;
+    gone[at..at + 4].copy_from_slice(&4i32.to_le_bytes());
+    let hidden = b.call(RELAYOUT, &(gone, objects));
+    assert_eq!(exception(&hidden), 0);
+    assert!(hidden.parcel.offsets.is_empty());
+    assert!(b.sessions.unannounced());
+    assert_eq!(announce(&mut b), Some((17, PID)));
+    assert_eq!(announce(&mut b), None);
+    b.sessions.windows.remove(1);
+    switch(&mut b, 17, 19, false).unwrap();
+    assert!(b.sessions.owns_handle(19) && b.sessions.owns_handle(17));
+    // The next one opens, leaves, and the first one draws at last.
+    switch(&mut b, 19, 17, true).unwrap();
+    let shown = b.call(RELAYOUT, &msg("61", 17, WINDOW));
+    assert_eq!((exception(&shown), shown.parcel.offsets.len()), (0, 2));
+    let drawn = b.call(FINISH_DRAWING, &msg("64", 17, WINDOW));
+    assert_eq!(drawn.drawn, Some(PID));
 }
 
 #[test]

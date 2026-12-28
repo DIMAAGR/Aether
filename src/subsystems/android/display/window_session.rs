@@ -218,6 +218,8 @@ struct Window {
     /// The activity authority knows that this base is on screen.
     announced: bool,
     returning: bool,
+    /// The app asked for no surface: `View.INVISIBLE` or `GONE`.
+    concealed: bool,
     /// A `TYPE_BASE_APPLICATION` that asked for dialog/floating layout on its
     /// own without a parent base window underneath.
     floating: bool,
@@ -234,6 +236,12 @@ struct Layout {
 }
 
 impl Window {
+    /// A base that its app keeps hidden, as one that opens another Activity
+    /// when it returns. It never draws, so nothing waits for it.
+    fn yields(&self) -> bool {
+        self.concealed && !self.shown && self.dialog.is_none() && self.background.is_none()
+    }
+
     fn is_popup(&self) -> bool {
         !self.is_overlay()
             && self
@@ -692,7 +700,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
             .iter()
             .any(|&at| self.windows[at].background.is_none() || self.windows[at].session != session)
             || self.windows[source].background.is_some()
-            || !self.windows[source].shown
+            || !(self.windows[source].shown || self.windows[source].yields())
         {
             self.windows[source].announced = false;
             return Err(ResourceBusy.into());
@@ -705,6 +713,22 @@ impl<'a, A: App> WindowSessions<'a, A> {
         };
         let covers =
             |w: &Window| (w.pid, w.uid) == owner && w.background.is_none() && belongs(w, layer);
+        if self.windows[source].yields() {
+            // Nothing of it is on screen or has the focus.
+            if !returning {
+                self.app.watch(next)?;
+            }
+            for window in self.windows.iter_mut().filter(|w| covers(w)) {
+                window.background = Some(previous);
+            }
+            self.windows[source].background = Some(previous);
+            process.activity_token = Binder::Handle(next);
+            process.opened = returning;
+            if let Some(parent) = target {
+                self.uncover(parent, next);
+            }
+            return Ok(());
+        }
         if self.windows.iter().any(covers) {
             for window in self.windows.iter_mut().filter(|w| covers(w)) {
                 if window.shown {
@@ -766,6 +790,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
             // polling the same channel, and renew the producer on relayout.
             window.layout = None;
             window.returning = true;
+            window.concealed = false;
             window.shown = false;
             window.waiting = false;
             window.announced = false;
@@ -1060,21 +1085,8 @@ impl<'a, A: App> WindowSessions<'a, A> {
                     self.vacate(&mut window, at);
                     self.close(window, compositor.windows, false);
                     self.sweep_vacant();
-                    if let Some(dialog) = restore
-                        && compositor.presented_base == Some(dialog.base)
-                        && compositor.windows.scene().latched == Some(dialog.base)
-                        && let Some(next) = self.holder(dialog.base)
-                        && let parent = &mut self.windows[next]
-                        && (compositor.windows.scene()).may_submit(
-                            parent.app.surface,
-                            parent.uid,
-                            parent.pid,
-                        )
-                    {
-                        compositor
-                            .windows
-                            .focus_app_window(parent.app, || parent.connection.focus(true))
-                            .map_err(|e| refused(EX_ILLEGAL_STATE, format!("parent focus: {e}")))?;
+                    if let Some(dialog) = restore {
+                        self.focus_holder(dialog.base, compositor)?;
                     }
                 }
                 Parcel::new(0i32.to_le_bytes().to_vec(), Vec::new())
@@ -1433,6 +1445,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
             waiting: false,
             announced: false,
             returning: false,
+            concealed: false,
             floating: false,
             bars: bars.map_err(malformed)?,
             back: None,
@@ -1642,8 +1655,22 @@ impl<'a, A: App> WindowSessions<'a, A> {
             return Err(refused(EX_ILLEGAL_STATE, "async before first layout"));
         }
         let stale = window.layout.is_some_and(|previous| previous.seq > seq);
-        if !stale && !stopped && visibility != VISIBLE {
-            return Err(refused(EX_UNSUPPORTED_OPERATION, "hidden window"));
+        // r1 relayoutWindow: a window that is not VISIBLE loses its surface and
+        // its focus, and gets no other surface until it is VISIBLE again.
+        let conceal = !stale && !stopped && visibility != VISIBLE;
+        if conceal && !matches!(visibility, 4 | 8) {
+            return Err(refused(EX_ILLEGAL_ARGUMENT, "window visibility"));
+        }
+        if conceal && window.shown && window.dialog.is_none() {
+            // The presented base is also what the host window shows.
+            return Err(refused(
+                EX_UNSUPPORTED_OPERATION,
+                format!(
+                    "hidden base window: visibility={visibility} title={} layout={}",
+                    window.title,
+                    window.layout.is_some(),
+                ),
+            ));
         }
         let inverse = 1. / window.factor;
         let full = scene::app_extent(screen, inverse)
@@ -1654,7 +1681,9 @@ impl<'a, A: App> WindowSessions<'a, A> {
         // r1 WindowManagerService.relayoutWindow: a paused client can
         // finish drawing on its old surface until it handles invisibility.
         // Do not change the hidden placement or create another producer.
-        let export = if stopped {
+        let export = if conceal {
+            false
+        } else if stopped {
             if visibility != VISIBLE {
                 compositor.windows.retire_producer(window.app.surface);
                 false
@@ -1685,14 +1714,20 @@ impl<'a, A: App> WindowSessions<'a, A> {
         } else {
             true
         };
-        let result = if window.layout.is_some() || !export {
+        let result = if conceal && window.layout.is_some() {
+            RELAYOUT_RES_SURFACE_CHANGED
+        } else if window.layout.is_some() || !export {
             0
         } else {
             RELAYOUT_RES_FIRST_TIME | RELAYOUT_RES_SURFACE_CHANGED
         };
+        if !conceal && !stopped && !stale {
+            window.concealed = false;
+        }
         let mut renewed = None;
         let frame = match window.layout {
-            Some(previous) if stale || stopped => previous.frame,
+            Some(previous) if stale || stopped || conceal => previous.frame,
+            None if conceal => whole(bounds),
             previous => {
                 let (extent, frame) = if let Some(dialog) = window.dialog {
                     let attrs = params
@@ -1851,8 +1886,43 @@ impl<'a, A: App> WindowSessions<'a, A> {
                 }
             }
         }
+        let mut uncovered = None;
+        if conceal {
+            let window = &self.windows[index];
+            // A dialog-themed Activity leaves its covered parent paused.
+            let base = (window.dialog)
+                .filter(|_| window.shown && !window.is_overlay() && !window.is_floating_activity())
+                .map(|dialog| dialog.base)
+                .filter(|&base| self.holder(base) == Some(index));
+            let window = &mut self.windows[index];
+            if window.shown {
+                (compositor.windows)
+                    .hide_base(window.app, compositor.display)
+                    .map_err(|e| refused(EX_ILLEGAL_STATE, format!("hide window: {e}")))?;
+            }
+            // The client releases its surface. The next one is another.
+            window.returning |= window.layout.is_some();
+            if !window.concealed {
+                window.concealed = true;
+                window.announced = false;
+            }
+            window.layout = None;
+            window.shown = false;
+            window.waiting = false;
+            if base.is_some() {
+                // A client that is gone is found by the watch of its channel.
+                let told = window.connection.focus(false);
+                if let Err(error) = told {
+                    eprintln!("window-session: hidden window not told: {error}");
+                }
+                uncovered = base;
+            }
+        }
         let window = &mut self.windows[index];
         if asynchronous {
+            if let Some(base) = uncovered {
+                self.focus_holder(base, compositor)?;
+            }
             return Ok(Parcel::new(Vec::new(), Vec::new()));
         }
         let surface = SurfaceControl {
@@ -1910,6 +1980,9 @@ impl<'a, A: App> WindowSessions<'a, A> {
             window: &layout.window_info(),
         }
         .write();
+        if let Some(base) = uncovered {
+            self.focus_holder(base, compositor)?;
+        }
         Ok(Parcel::new(bytes, offsets))
     }
 
@@ -1932,6 +2005,10 @@ impl<'a, A: App> WindowSessions<'a, A> {
         let window = &self.windows[index];
         if window.background.is_some() && (window.dialog.is_some() || !window.shown) {
             // It draws again when its Activity comes back.
+            return Ok(None);
+        }
+        if window.returning && window.layout.is_none() {
+            // The last frame of a window hidden meanwhile.
             return Ok(None);
         }
         if let Some(dialog) = window.dialog
@@ -1964,6 +2041,26 @@ impl<'a, A: App> WindowSessions<'a, A> {
         (self.windows.iter())
             .rposition(dialog)
             .or_else(|| self.windows.iter().position(|w| w.app.surface == base))
+    }
+
+    /// The window under a dialog that went away takes the focus.
+    fn focus_holder(
+        &mut self,
+        base: scene::LayerId,
+        compositor: &mut Compositor<'_, '_>,
+    ) -> Result<(), Refusal> {
+        if compositor.presented_base == Some(base)
+            && compositor.windows.scene().latched == Some(base)
+            && let Some(next) = self.holder(base)
+            && let parent = &mut self.windows[next]
+            && (compositor.windows.scene()).may_submit(parent.app.surface, parent.uid, parent.pid)
+        {
+            compositor
+                .windows
+                .focus_app_window(parent.app, || parent.connection.focus(true))
+                .map_err(|e| refused(EX_ILLEGAL_STATE, format!("parent focus: {e}")))?;
+        }
+        Ok(())
     }
 
     /// The dialog a menu was opened from, when it was not the base window.
@@ -2037,13 +2134,15 @@ impl<'a, A: App> WindowSessions<'a, A> {
         true
     }
 
-    /// The Activity token and process of a base that just got on screen
-    /// and can be covered from now on. Each one is returned once.
+    /// The Activity token and process of a base that just got on screen, or
+    /// that its app hid, and can be covered from now on. Each one is returned once.
     pub(super) fn announce(&mut self, compositor: &Compositor<'_, '_>) -> Option<(u32, u32)> {
         let index = self
             .windows
             .iter()
-            .position(|w| !w.announced && self.on_screen(w.app.surface, compositor))?;
+            .position(|w| {
+                !w.announced && (w.yields() || self.on_screen(w.app.surface, compositor))
+            })?;
         let window = &mut self.windows[index];
         window.announced = true;
         let (uid, pid) = (window.uid, window.pid);
@@ -2061,7 +2160,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
     pub(super) fn unannounced(&self) -> bool {
         self.windows
             .iter()
-            .any(|w| w.shown && !w.announced && w.dialog.is_none() && w.background.is_none())
+            .any(|w| !w.announced && (w.yields() || w.shown && w.dialog.is_none() && w.background.is_none()))
     }
 
     pub(super) fn waits(&self) -> bool {

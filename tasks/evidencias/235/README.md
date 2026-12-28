@@ -28,9 +28,11 @@ A segunda linha era falha de segurança: um certificado abandonado podia atualiz
 - Segunda abertura: apresentação e tela de contas, com a conta de teste reconhecida (`activity-09ac373bc0ea5cefaada42abb477d9eb`).
 - Caixa de entrada aberta com a conta (`activity-ef4d7b2eb2a898e389d1d49e3b16acfc`), encerramento limpo.
 
-## Limite conhecido
+## Primeira vez, do começo ao fim
 
-Da tela de contas direto para a caixa, o Gmail cai: esconde uma janela viva, e o `relayout` responde "hidden window". Abrir de novo leva à caixa. Tratado na [AET-199](../../199-menu-em-tela-cheia.md).
+Reinstalado do zero no laboratório. Apresentação, tela de contas e caixa de entrada numa só sessão, com encerramento limpo: `activity-506013b79a18384f13f25cbe39cc709f`. Uma execução.
+
+Antes, o app caía entre a tela de contas e a caixa. Havia duas causas, as duas de janela, tratadas na [AET-199](../../199-menu-em-tela-cheia.md#janela-escondida-pelo-app-27122026).
 
 ## Não verificado
 
