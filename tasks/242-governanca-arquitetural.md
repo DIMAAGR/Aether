@@ -1,6 +1,6 @@
 # AET-242 · Governança do código e inventário das provas
 
-Planejada em 28/12/2026 na [AET-241](241-reconstrucao-core.md). Aguarda aprovação do [plano](../docs/research/reconstrucao/plano.md). Responsável técnico — Ferramentas de engenharia. Dependências — Aprovação do plano.
+Em andamento desde 28/12/2026 na [AET-241](241-reconstrucao-core.md). Integra o [plano aprovado para implementação](../docs/research/reconstrucao/plano.md). Responsável técnico — Ferramentas de engenharia. Dependências — Aprovação do plano.
 
 ## Fronteira e execução
 
@@ -22,4 +22,6 @@ Um grep perde reexports. Se a resolução divergir, preservar relatórios e bloq
 
 ## Evidência
 
-Proposta documental. Nenhuma execução ou aprovação registrada.
+Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
+
+28/12/2026 · Implementada a ferramenta isolada com [inventário](../docs/research/reconstrucao/tdd_inventario.md), [executor](../docs/research/reconstrucao/tdd_executor.md), [fronteiras](../docs/research/reconstrucao/tdd_fronteiras.md) e [métricas](../docs/research/reconstrucao/tdd_metricas.md). Quinze testes próprios com execuções individuais. Manifesto congelado antes do produto. Pendem a integração final com CI, validação de perfis e resolução de lacunas em macros, aliases e visibilidade efetiva. A verificação isolada permite iniciar os cortes 243 e 244, sem aprovação de bateria.

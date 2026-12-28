@@ -1,6 +1,6 @@
 # AET-255 · Custo e estabilidade da reconstrução
 
-Planejada em 28/12/2026 na [AET-241](241-reconstrucao-core.md). Aguarda aprovação do [plano](../docs/research/reconstrucao/plano.md). Responsável técnico — Engenharia de desempenho. Dependências — AET-254.
+Planejada em 28/12/2026 na [AET-241](241-reconstrucao-core.md). Integra o [plano aprovado para implementação](../docs/research/reconstrucao/plano.md). Responsável técnico — Engenharia de desempenho. Dependências — AET-254.
 
 ## Fronteira e execução
 
@@ -22,4 +22,4 @@ Média isolada oculta cauda. Invalidar pares contaminados, retornar à configura
 
 ## Evidência
 
-Proposta documental. Nenhuma execução ou aprovação registrada.
+Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.

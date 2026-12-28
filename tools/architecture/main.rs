@@ -1,0 +1,144 @@
+//! Follow Rust module declarations instead of scanning every file on disk.
+//! Otherwise an inactive backend, a test fixture or an obsolete file could
+//! change the result of the product's dependency check.
+mod layers;
+mod metrics;
+
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+type Scan = (layers::Edges, Vec<String>, Vec<(String, syn::File)>);
+
+fn scan(root: &Path, features: &[&str]) -> Scan {
+    let mut graph = layers::Graph::default();
+    let mut stack = vec![(String::new(), PathBuf::from("lib.rs"), PathBuf::new())];
+    let mut files = Vec::new();
+    let mut errors = Vec::new();
+    let mut visited = BTreeSet::new();
+    while let Some((module, relative, directory)) = stack.pop() {
+        let path = root.join(&relative);
+        let label = relative.to_string_lossy().into_owned();
+        // A path attribute can otherwise escape the checkout or feed this walk
+        // back into an ancestor. A repeated file needs explicit review.
+        let Ok(real) = path.canonicalize() else {
+            errors.push(format!("missing {label}"));
+            continue;
+        };
+        if !real.starts_with(root.canonicalize().expect("source directory"))
+            || !visited.insert(real)
+        {
+            errors.push(format!("unresolved repeated or external file {label}"));
+            continue;
+        }
+        let ast = match std::fs::read_to_string(&path)
+            .map_err(|e| e.to_string())
+            .and_then(|s| syn::parse_file(&s).map_err(|e| e.to_string()))
+        {
+            Ok(file) => file,
+            Err(error) => {
+                errors.push(format!("unresolved {label} {error}"));
+                continue;
+            }
+        };
+        graph.add(&module, &label, &ast, features);
+        for (child, explicit) in graph.children.drain(..) {
+            let tail = if module.is_empty() {
+                child.as_str()
+            } else {
+                &child[module.len() + 2..]
+            };
+            let normal = directory.join(tail.replace("::", "/"));
+            if let Some(custom) = explicit {
+                let parent = if tail.contains("::") {
+                    normal.parent().unwrap()
+                } else {
+                    relative.parent().unwrap()
+                };
+                let source = parent.join(custom);
+                stack.push((
+                    child,
+                    source.clone(),
+                    source.parent().unwrap_or(Path::new("")).to_path_buf(),
+                ));
+                continue;
+            }
+            let flat = normal.with_extension("rs");
+            let nested = normal.join("mod.rs");
+            let source = match (root.join(&flat).is_file(), root.join(&nested).is_file()) {
+                (true, false) => flat,
+                (false, true) => nested,
+                (true, true) => {
+                    errors.push(format!("ambiguous {label} {child}"));
+                    continue;
+                }
+                _ => {
+                    errors.push(format!("missing {label} {child}"));
+                    continue;
+                }
+            };
+            stack.push((child, source, normal));
+        }
+        files.push((label, ast));
+    }
+    let (edges, mut findings) = graph.finish();
+    findings.extend(errors);
+    findings.sort();
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+    (edges, findings, files)
+}
+
+/// Run from the checkout root. Profiles are explicit so a report is never
+/// mistaken for analysis of Cargo's entire feature matrix.
+fn main() -> ExitCode {
+    let features = std::env::args().skip(1).collect::<Vec<_>>();
+    let names = features.iter().map(String::as_str).collect::<Vec<_>>();
+    let (edges, issues, files) = scan(Path::new("src"), &names);
+    for (source, target) in edges {
+        println!("edge\t{source}\t{target}");
+    }
+    for line in metrics::report(&files) {
+        println!("{line}");
+    }
+    for item in &issues {
+        eprintln!("{item}");
+    }
+    if issues.is_empty() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn modules_follow_path_and_reject_ambiguous_sources() {
+        let root = std::env::temp_dir().join(format!("aether-graph-{}", std::process::id()));
+        std::fs::create_dir(&root).unwrap();
+        std::fs::write(
+            root.join("lib.rs"),
+            r#"mod core { pub mod app {} }
+            #[path="helper.rs"] mod shared;
+            #[cfg(test)] mod never;
+            mod platforms;"#,
+        )
+        .unwrap();
+        std::fs::write(root.join("helper.rs"), "use crate::core::app;").unwrap();
+        std::fs::create_dir(root.join("platforms")).unwrap();
+        for file in ["platforms/mod.rs", "platforms.rs"] {
+            std::fs::write(root.join(file), "").unwrap();
+        }
+        let (_, problems, files) = scan(&root, &[]);
+        std::fs::remove_dir_all(root).unwrap();
+        assert!(files.iter().any(|(path, _)| path == "helper.rs"));
+        assert!(problems.iter().any(|p| p.contains("forbidden helper.rs:1")));
+        assert!(
+            problems
+                .iter()
+                .any(|p| p.contains("ambiguous") && p.contains("platforms"))
+        );
+        assert!(!problems.iter().any(|p| p.contains("never")));
+    }
+}

@@ -1,8 +1,8 @@
 # Reconstrução do Core · diagnóstico
 
-[AET-241 e condições de aceite](../../../tasks/241-reconstrucao-core.md) · 28/12/2026 · marco/m07.5 · base 977a6640df28f8a3775657f622c7ab6615773265. A evolução funcional do M07.5 está suspensa. Não há plano aprovado, modificação de implementação ou autorização para regressão final.
+[AET-241 e condições de aceite](../../../tasks/241-reconstrucao-core.md) · 28/12/2026 · marco/m07.5 · base 977a6640df28f8a3775657f622c7ab6615773265. A evolução funcional do M07.5 está suspensa. Plano aprovado para a fase 3. A regressão final exige autorização específica.
 
-[Plano submetido para aprovação](plano.md) · [Matriz de validação e reversão](matriz.md) · [Migração por arquivo](indices/migracao.tsv) · [Tarefas 241–256](../../../tasks/README.md#migração-do-core-e-revisão-do-qgk)
+[Plano em implementação](plano.md) · [Matriz de validação e reversão](matriz.md) · [Migração por arquivo](indices/migracao.tsv) · [Tarefas 241–256](../../../tasks/README.md#migração-do-core-e-revisão-do-qgk)
 
 ## Cobertura acumulada sobre a árvore de abertura
 
@@ -12,7 +12,7 @@
 | Arquivos lidos integralmente | 3.642 | 647 séries JSONL com análise estruturada e 2995 outros arquivos, incluindo tabelas lidas por registro |
 | Arquivos analisados individualmente | 3.642 | Doze campos por caminho e revisão transversal |
 | Análises integrais pendentes | 0 | Cobertura documental e estática da base, sem novo aceite funcional |
-| Arquivos refatorados | 0 | Implementação sujeita à aprovação |
+| Arquivos refatorados na fase 1 | 0 | Implementação iniciada na fase 3 |
 | Entradas locais fora do Git principal | 28 | 27 arquivos e a raiz do repositório independente website, preservados separadamente |
 
 [base.tsv](base.tsv) fixa a árvore inicial por caminho, estado, bytes, linhas e SHA-256. Um traço em linhas indica presença de byte nulo. O hash descreve os bytes da abertura, inclusive para os documentos atualizados depois. O estado local de 18 arquivos não pode ser reproduzido apenas com checkout. Cópia privada e patch em ~/.local/share/aether-context-tools/logs/reconstrucao.vFMtdNjh, conferidos contra a árvore. Não anexar esse arquivo de trabalho ao Git. A captura inclui conteúdo de website, que tem governança própria. Não foram varridos caches ignorados, artefatos pessoais ou checkouts externos como se pertencessem à revisão. Conferir separadamente os insumos de essentials, dependências upstream e o escopo de material auxiliar.

@@ -1,6 +1,6 @@
 # AET-250 · Ciclo gráfico, entrada e recursos compartilhados
 
-Planejada em 28/12/2026 na [AET-241](241-reconstrucao-core.md). Aguarda aprovação do [plano](../docs/research/reconstrucao/plano.md). Responsável técnico — Zephyr, Android e macOS. Dependências — AET-248, AET-249.
+Planejada em 28/12/2026 na [AET-241](241-reconstrucao-core.md). Integra o [plano aprovado para implementação](../docs/research/reconstrucao/plano.md). Responsável técnico — Zephyr, Android e macOS. Dependências — AET-248, AET-249.
 
 ## Fronteira e execução
 
@@ -22,4 +22,4 @@ Cópia defensiva por frame elevaria custo. Drenar fences e restaurar pares produ
 
 ## Evidência
 
-Proposta documental. Nenhuma execução ou aprovação registrada.
+Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.

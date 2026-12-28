@@ -1,6 +1,6 @@
 # AET-252 · Remoção das cópias em interfaces e ferramentas
 
-Planejada em 28/12/2026 na [AET-241](241-reconstrucao-core.md). Aguarda aprovação do [plano](../docs/research/reconstrucao/plano.md). Responsável técnico — Shared, CLI, Admin e ferramentas. Dependências — AET-245, AET-246, AET-248, AET-251.
+Planejada em 28/12/2026 na [AET-241](241-reconstrucao-core.md). Integra o [plano aprovado para implementação](../docs/research/reconstrucao/plano.md). Responsável técnico — Shared, CLI, Admin e ferramentas. Dependências — AET-245, AET-246, AET-248, AET-251.
 
 ## Fronteira e execução
 
@@ -22,4 +22,4 @@ Uma biblioteca comum entre linguagens acrescentaria FFI. Restaurar cada grupo co
 
 ## Evidência
 
-Proposta documental. Nenhuma execução ou aprovação registrada.
+Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.

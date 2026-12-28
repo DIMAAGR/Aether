@@ -1,6 +1,6 @@
 # AET-246 · Contratos, configuração e recursos do Core
 
-Planejada em 28/12/2026 na [AET-241](241-reconstrucao-core.md). Aguarda aprovação do [plano](../docs/research/reconstrucao/plano.md). Responsável técnico — Core, domínio e fundação. Dependências — AET-243, AET-244.
+Planejada em 28/12/2026 na [AET-241](241-reconstrucao-core.md). Integra o [plano aprovado para implementação](../docs/research/reconstrucao/plano.md). Responsável técnico — Core, domínio e fundação. Dependências — AET-243, AET-244.
 
 ## Fronteira e execução
 
@@ -22,4 +22,4 @@ Um cache geral confundiria versões. Desligar o novo leitor, recompor adaptadore
 
 ## Evidência
 
-Proposta documental. Nenhuma execução ou aprovação registrada.
+Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.

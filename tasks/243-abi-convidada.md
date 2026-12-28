@@ -1,6 +1,6 @@
 # AET-243 · ABI convidada e cópia de memória
 
-Planejada em 28/12/2026 na [AET-241](241-reconstrucao-core.md). Aguarda aprovação do [plano](../docs/research/reconstrucao/plano.md). Responsável técnico — Linux, execução e consumidores Android. Dependências — AET-242.
+Planejada em 28/12/2026 na [AET-241](241-reconstrucao-core.md). Integra o [plano aprovado para implementação](../docs/research/reconstrucao/plano.md). Responsável técnico — Linux, execução e consumidores Android. Dependências — AET-242.
 
 ## Fronteira e execução
 
@@ -22,4 +22,4 @@ Colocar ABI em shared mistura semânticas. Reverter a troca de consumidores com 
 
 ## Evidência
 
-Proposta documental. Nenhuma execução ou aprovação registrada.
+Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.

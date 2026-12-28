@@ -1,0 +1,16 @@
+owner	allowed
+shared	-
+platforms	shared
+core/constants	shared
+core/foundation	core/constants,shared
+core/contracts	core/constants,core/foundation,shared
+core/domain	core/contracts,core/constants,core/foundation,shared
+core/services	core/contracts,core/domain,core/constants,core/foundation,shared
+core/app	core/constants,core/contracts,core/domain,core/foundation,core/services,platforms,shared,subsystems/android,subsystems/environment,subsystems/execution,subsystems/linux,subsystems/zephyr
+subsystems/guest_abi	shared
+subsystems/linux	subsystems/guest_abi,subsystems/android,subsystems/execution,platforms,shared,core/contracts
+subsystems/android	subsystems/guest_abi,subsystems/zephyr,subsystems/execution,core/constants,core/contracts,platforms,shared
+subsystems/environment	subsystems/android,shared
+subsystems/execution	core/constants,core/foundation,core/contracts,platforms,shared
+subsystems/zephyr	core/contracts,platforms,shared
+cli	core/app,core/foundation,core/contracts,subsystems/android,subsystems/environment,subsystems/execution,platforms,shared

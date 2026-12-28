@@ -1,6 +1,6 @@
 # Tarefas do Aether
 
-**28/12/2026 · [AET-241 · Reconstrução do Core e revisão do QGK](241-reconstrucao-core.md)** · [Plano para aprovação](../docs/research/reconstrucao/plano.md). Evolução funcional do M07.5 suspensa. [Diagnóstico dos 3.642 arquivos](../docs/research/reconstrucao/diagnostico.md).
+**28/12/2026 · [AET-241 · Reconstrução do Core e revisão do QGK](241-reconstrucao-core.md)** · [Fase 3 autorizada](../docs/research/reconstrucao/plano.md). Evolução funcional do M07.5 suspensa. [Diagnóstico dos 3.642 arquivos](../docs/research/reconstrucao/diagnostico.md).
 
 O encerramento do M07 exige as tarefas e validações do marco e pelo menos [14 aplicativos distintos com Perfect no QuickCore](../docs/roadmap/coortes-pos-m06.md#m07--instalação-e-navegação-local).
 
@@ -466,12 +466,12 @@ Direção aprovada no [ADR 017](../docs/decisions/decisoes.md#adr-017--cinco-pil
 
 ## Migração do Core e revisão do QGK
 
-Aprovação do plano antes da AET-242. A fila transversal usa a branch do M07.5 e mantém suspensa sua evolução funcional. [Plano, riscos e ordem](../docs/research/reconstrucao/plano.md).
+Implementação aprovada em 28/12/2026. A fila transversal usa a branch do M07.5 e mantém suspensa sua evolução funcional. [Plano, riscos e ordem](../docs/research/reconstrucao/plano.md).
 
 | ID | Tarefa | Estado | Dependências |
 |---|---|---|---|
-| AET-241 | [Reconstrução do Core e revisão do QGK](241-reconstrucao-core.md) | Em andamento · plano submetido | Aprovação do mantenedor |
-| AET-242 | [Governança do código e inventário das provas](242-governanca-arquitetural.md) | Planejada | Aprovação do plano |
+| AET-241 | [Reconstrução do Core e revisão do QGK](241-reconstrucao-core.md) | Em andamento · fase 3 | Plano aprovado |
+| AET-242 | [Governança do código e inventário das provas](242-governanca-arquitetural.md) | Em andamento | Plano aprovado |
 | AET-243 | [ABI convidada e cópia de memória](243-abi-convidada.md) | Planejada | AET-242 |
 | AET-244 | [Coleta hierárquica sob demanda](244-perfil-hierarquico.md) | Planejada | AET-242 |
 | AET-245 | [Controle do perfil e diagnóstico estruturado](245-perfil-controles.md) | Planejada | AET-244 |

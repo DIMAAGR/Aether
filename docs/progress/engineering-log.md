@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-28 · [AET-242](../../tasks/242-governanca-arquitetural.md) · Isolated checks.** Fifteen new cases exercised individually across dependency resolution, syntax metrics, the test inventory and the focused runner. [Freeze](../research/reconstrucao/tdd_fronteiras.md) recorded 2,856 files and 300 inline origins. Whole-product checks and CI remain pending.
+
+**2026-12-28 · [AET-242](../../tasks/242-governanca-arquitetural.md) · Phase 3 authorized.** Two isolated architecture fixtures changed from the expected failures to one pass each. Alias and cycle runs 161715.AclSoOop and 161842.5guXYKLS. Feature and unresolved import runs 161725.miRJSZgv and 161845.kxH7nCw6. No legacy cases or full suites run.
+
 **2026-12-28 · [AET-241](../../tasks/241-reconstrucao-core.md) · Plan submitted for approval.** The [migration map](../research/reconstrucao/plano.md) reconciles 3,642 sources with 4,007 projected paths. Local documentation checks in run-20261228-160121.bCkWwy7I covered 254 catalogue entries, 26 campaign dependency edges and [22 operations](../research/reconstrucao/matriz.md). No product build, test run, compatibility claim or performance result. After requested cache cleanup, run-20261228-160220.WduF6M8l verified signed copies of the two required GUI assets embedded in the existing local executable. The unbundled presenter also needs them on disk.
 
 **2026-12-28 · [AET-241](../../tasks/241-reconstrucao-core.md) · Investigation recorded.** [Dependency review](../research/reconstrucao/dependencias.md) identified 12 Android to Linux references and 66 in reverse under a qualified source filter. All eleven subsystem calls to private_display in this index are test references. [Historical cost review](../research/reconstrucao/custos.md) distinguishes the 14 proposed budgets from measured results. No new builds, tests or performance claims.

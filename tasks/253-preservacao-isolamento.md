@@ -1,6 +1,6 @@
 # AET-253 · Preservação do isolamento e fechamento da migração
 
-Planejada em 28/12/2026 na [AET-241](241-reconstrucao-core.md). Aguarda aprovação do [plano](../docs/research/reconstrucao/plano.md). Responsável técnico — Revisão transversal por dono. Dependências — AET-249, AET-250, AET-251, AET-252.
+Planejada em 28/12/2026 na [AET-241](241-reconstrucao-core.md). Integra o [plano aprovado para implementação](../docs/research/reconstrucao/plano.md). Responsável técnico — Revisão transversal por dono. Dependências — AET-249, AET-250, AET-251, AET-252.
 
 ## Fronteira e execução
 
@@ -22,4 +22,4 @@ Não criar novo mecanismo de segurança. Suspender a rota afetada, preservar evi
 
 ## Evidência
 
-Proposta documental. Nenhuma execução ou aprovação registrada.
+Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.

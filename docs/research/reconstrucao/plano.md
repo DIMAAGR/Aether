@@ -1,6 +1,6 @@
-# AET-241 · Plano para aprovação
+# AET-241 · Plano aprovado para implementação
 
-28/12/2026 · marco/m07.5 · Fase 2. A decisão solicitada é autorizar **somente a reconstrução da fase 3**, com TDD pontual. Os ADRs 122 a 125 são propostas. As baterias completas, o legado, a regressão integral, a M00 e a retomada funcional permanecem separados. Este documento não anuncia mudança de comportamento.
+28/12/2026 · marco/m07.5 · Fase 3 autorizada sobre 0ef394ce. O mantenedor aprovou a reconstrução com TDD pontual e documentação útil no código. As baterias completas, o legado, a regressão integral, a M00 e a retomada funcional permanecem separados. Este documento não anuncia mudança de comportamento.
 
 **Resultado que importa.** Em uma tentativa de abertura, resolver o conjunto estável uma vez sob posse, distribuir os mesmos fatos para a admissão, o regime e os consumidores elegíveis e liberar cada recurso no prazo. Uma troca de geração deve invalidar a decisão. Uma chamada Binder reentrante não pode receber autorização de outra sessão. Um fechamento não pode ser registrado como entregue só porque se tentou escrever. A prova exige controles de falha, ausência de trabalho repetido e custo medido.
 
@@ -97,6 +97,6 @@ flowchart LR
 3. **254–255.** Executar a sequência nova completa com orçamento, falhas agrupadas e repetição seletiva. A dependência de 255 significa ter os resultados de 254. Falha independente não interrompe o lote. Aprovação da suíte é condição de entrada em 256.
 4. **256.** Legado independente, diferenciais, aplicativos e Perfect, regressão e M00 com autorizações específicas. Só então consolidar decisões, atualizar AGENTS.md e RULES.md, diagramas, grafo, números, matriz, registro de riscos e documentação pública que mudou. Sem merge em main ou publicação automática.
 
-## Decisão solicitada
+## Alcance da aprovação
 
-Aprovar as propostas de fronteira, migração, TDD e instrumentação para executar 242–253 na branch, com commits incrementais. As metas de medição e os limites operacionais do [perfil](plano_perfil.md) são propostas verificáveis, sem relaxamento implícito. O escopo não inclui funcionalidade adicional de M07.5, mudança de expectativas legadas, novo subsistema de segurança, publicação de instalador ou autorização antecipada de regressão.
+Aplicar as decisões de fronteira, migração, TDD e instrumentação para executar 242–253 na branch, com commits incrementais. As metas de medição e os limites operacionais do [perfil](plano_perfil.md) são propostas verificáveis, sem relaxamento implícito. O escopo não inclui funcionalidade adicional de M07.5, mudança de expectativas legadas, novo subsistema de segurança, publicação de instalador ou autorização antecipada de regressão.

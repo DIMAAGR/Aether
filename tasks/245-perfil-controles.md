@@ -1,6 +1,6 @@
 # AET-245 · Controle do perfil e diagnóstico estruturado
 
-Planejada em 28/12/2026 na [AET-241](241-reconstrucao-core.md). Aguarda aprovação do [plano](../docs/research/reconstrucao/plano.md). Responsável técnico — Core e interfaces. Dependências — AET-244.
+Planejada em 28/12/2026 na [AET-241](241-reconstrucao-core.md). Integra o [plano aprovado para implementação](../docs/research/reconstrucao/plano.md). Responsável técnico — Core e interfaces. Dependências — AET-244.
 
 ## Fronteira e execução
 
@@ -22,4 +22,4 @@ Flags globais contaminam processos. Revogar reservas e restaurar leitores e argu
 
 ## Evidência
 
-Proposta documental. Nenhuma execução ou aprovação registrada.
+Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
