@@ -151,3 +151,7 @@ O [lote do M05](../../tasks/evidencias/030-lote.md) validou a recuperação de a
 ## Ferramentas de validação independentes do M05
 
 O [executor](../engineering/engenharia.md#terminal-do-vs-code) já oferece aether test, watch por seleção, repetição das falhas e painel de terminal. Evoluções abertas incluem filtros por subsistema, tarefa e marco, seleção persistente de falhas entre processos, histórico de regressões, exportação HTML e JUnit XML e integração ao VS Code Test Explorer.
+
+## Revisão arquitetural de 28/12/2026
+
+[AET-241](../../tasks/241-reconstrucao-core.md) suspende a evolução funcional do M07.5 na branch do marco. [Plano submetido](../research/reconstrucao/plano.md) com fila 242–256, separado dos percentuais de entrega funcional. Sem nova capacidade, versão ou fechamento de marco. Primeiro aceite pendente é a autorização de implementação com TDD focal.

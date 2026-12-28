@@ -79,3 +79,7 @@ O [ADR 092](../decisions/decisoes.md#adr-092--compatibilidade-e-otimização-por
 | M16 | 116, 130, 169 | Consolidar medições e controles acumulados e demonstrar equivalência nos três regimes. |
 
 As AET-172 a 181 entregam as operações do QuickCore em sequência desde M07. AET-169 mantém o trabalho em andamento da etapa C e reúne a validação integrada no M16. AET-043 mede desde M07 e AET-116 acompanha os resultados de cada marco. Essa redistribuição preserva os critérios, o histórico das duas tarefas encerradas e as referências das issues.
+
+## Preservação proposta na AET-241
+
+A [matriz O01–O22](../research/reconstrucao/matriz.md) relaciona admissão, efeitos, custo e regressão por operação às entregas acima. A campanha na branch M07.5 mantém os titulares M07–M16, os casos K e L e as barreiras de SystemServer e Hybrid. Nenhuma linha futura conta como evidência de capacidade.

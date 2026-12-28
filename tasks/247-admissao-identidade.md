@@ -1,0 +1,25 @@
+# AET-247 · Seleção, admissão e publicação de pacotes
+
+Planejada em 28/12/2026 na [AET-241](241-reconstrucao-core.md). Aguarda aprovação do [plano](../docs/research/reconstrucao/plano.md). Responsável técnico — Core e autoridade Android de pacotes. Dependências — AET-246.
+
+## Fronteira e execução
+
+stored_mapped_with_digest, stored_with_digest, inspection e own_session repetem etapas. A limpeza de staging requer prova de posse. [Análise do recorte](../docs/research/reconstrucao/instalacao.md) e [migração por origem e consumidor](../docs/research/reconstrucao/indices/migracao.tsv). Consultar também os [destinos sem origem anterior](../docs/research/reconstrucao/indices/novos.tsv).
+
+Unificar E38, E39 e E46 por identidade, separar leitura de autorização e confirmar posse ao publicar ou desfazer. Preservar verificação de cada split.
+
+## Contraprova e recuperação
+
+R247 · Trocar recibo entre seleção e uso, alternar UID e revogar reserva. Preparar staging preexistente com sentinela e falhar antes da posse. Repetir com base e splits íntegros.
+
+Cache por caminho perde identidade. Parar publicação, voltar ao último recibo confirmado e preservar material de recuperação sem remover diretório de origem incerta.
+
+## Critérios de aceite
+
+- Sentinela alheia intacta, publicação integral ou anterior, zero cache aceito após troca. Uma resolução por conjunto estável e tentativa dentro do mesmo domínio de confiança. Contar bytes e digest por fronteira.
+- Antes de implementar, registrar o Red de cada comportamento. Usar só o caso novo exato em Red, Green e Refactor e verificação rápida de compilação. Registrar fixture, ambiente, revisão, esperado, observado, custo e logs em cada passagem.
+- Aplicar a [matriz de validação](../docs/research/reconstrucao/matriz.md) e documentar bloqueios, repetições, reversão, impacto na CLI e Settings e diferença frente à abertura. Atualizar a tarefa, o quadro e o diário. Não alterar expectativas legadas.
+
+## Evidência
+
+Proposta documental. Nenhuma execução ou aprovação registrada.

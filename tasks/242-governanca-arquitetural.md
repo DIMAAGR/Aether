@@ -1,0 +1,25 @@
+# AET-242 · Governança do código e inventário das provas
+
+Planejada em 28/12/2026 na [AET-241](241-reconstrucao-core.md). Aguarda aprovação do [plano](../docs/research/reconstrucao/plano.md). Responsável técnico — Ferramentas de engenharia. Dependências — Aprovação do plano.
+
+## Fronteira e execução
+
+O índice de referências ignora aliases relativos, macros e parte das features. Iniciar em Cargo.toml, lib.rs, build.rs, tools/architecture e workflow dedicado. [Análise do recorte](../docs/research/reconstrucao/dependencias.md) e [migração por origem e consumidor](../docs/research/reconstrucao/indices/migracao.tsv). Consultar também os [destinos sem origem anterior](../docs/research/reconstrucao/indices/novos.tsv).
+
+Fixar inventário e versões, resolver módulos e exportações por configuração e comparar arestas, APIs e cópias com a abertura. Isolar os casos novos antes do primeiro teste do produto.
+
+## Contraprova e recuperação
+
+R242 · Um crate mínimo introduz dependência indireta de shared para app por alias e ciclo com reexport. Um homônimo local e um teste condicionado não violam o produto.
+
+Um grep perde reexports. Se a resolução divergir, preservar relatórios e bloquear a migração afetada, retornando ao manifesto congelado.
+
+## Critérios de aceite
+
+- Detectar ambas as violações com caminho e origem, manter zero falso positivo nos controles e recusar identificador de teste inexistente. Publicar todos os itens sem resolução, sem convertê-los em aprovação.
+- Antes de implementar, registrar o Red de cada comportamento. Usar só o caso novo exato em Red, Green e Refactor e verificação rápida de compilação. Registrar fixture, ambiente, revisão, esperado, observado, custo e logs em cada passagem.
+- Aplicar a [matriz de validação](../docs/research/reconstrucao/matriz.md) e documentar bloqueios, repetições, reversão, impacto na CLI e Settings e diferença frente à abertura. Atualizar a tarefa, o quadro e o diário. Não alterar expectativas legadas.
+
+## Evidência
+
+Proposta documental. Nenhuma execução ou aprovação registrada.

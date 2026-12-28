@@ -1,0 +1,25 @@
+# AET-246 · Contratos, configuração e recursos do Core
+
+Planejada em 28/12/2026 na [AET-241](241-reconstrucao-core.md). Aguarda aprovação do [plano](../docs/research/reconstrucao/plano.md). Responsável técnico — Core, domínio e fundação. Dependências — AET-243, AET-244.
+
+## Fronteira e execução
+
+activity.rs decide web_asset, window_asset, counter_asset e script_asset. Limites e fallback se espalham pelos adaptadores. [Análise do recorte](../docs/research/reconstrucao/plano_core.md) e [migração por origem e consumidor](../docs/research/reconstrucao/indices/migracao.tsv). Consultar também os [destinos sem origem anterior](../docs/research/reconstrucao/indices/novos.tsv).
+
+Unificar E29 e E55 com carregamento por chave. Extrair validação de configuração sem I/O e erros tipados com causa local. Manter constantes por contrato.
+
+## Contraprova e recuperação
+
+R246 · Duas primeiras leituras simultâneas, recurso ausente e outro válido, preferência truncada, versão futura e valor no limite.
+
+Um cache geral confundiria versões. Desligar o novo leitor, recompor adaptadores e descartar só estado efêmero próprio.
+
+## Critérios de aceite
+
+- Uma inicialização por chave e geração estável. Falha não contamina outra chave. Preservar precedência, saída, erro e possibilidade de recuperação sem lock global de leitura.
+- Antes de implementar, registrar o Red de cada comportamento. Usar só o caso novo exato em Red, Green e Refactor e verificação rápida de compilação. Registrar fixture, ambiente, revisão, esperado, observado, custo e logs em cada passagem.
+- Aplicar a [matriz de validação](../docs/research/reconstrucao/matriz.md) e documentar bloqueios, repetições, reversão, impacto na CLI e Settings e diferença frente à abertura. Atualizar a tarefa, o quadro e o diário. Não alterar expectativas legadas.
+
+## Evidência
+
+Proposta documental. Nenhuma execução ou aprovação registrada.

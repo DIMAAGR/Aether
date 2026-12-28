@@ -2039,3 +2039,29 @@ A página nova substitui a antiga de uma vez, como na [ADR 109](#adr-109--separa
 **Consequências.** App com compilador próprio (JIT) continua sem suporte. Uma recusa percorre as páginas de código do processo, com custo não medido.
 
 **Revisão.** Rever ao decidir o suporte a JIT.
+
+## ADR 122 — Autoridade por operação e serviços concretos do Core
+
+**Proposta de 28/12/2026, aguarda aprovação.** [AET-241](../../tasks/241-reconstrucao-core.md), [grafo proposto](../research/reconstrucao/plano.md) e [plano do Core](../research/reconstrucao/plano_core.md). As decisões de seleção e retirada estão distribuídas entre composição, domínio e adaptadores. Um segundo uso do mesmo caminho pode observar outra geração.
+
+Extrair configuração limitada, supervisão com posse de filho e coleta sob demanda com consumidores explícitos. Manter composição em app, classificação e critérios puros no domínio, estado mutável no seu proprietário e erros junto à operação. Vincular a seleção à geração e à reserva. Reutilizar os fatos estáveis dentro do mesmo domínio de confiança, revalidando posse e revogação no efeito.
+
+Alternativas avaliadas incluem um registro global com despacho e a manutenção de preparações repetidas por consumidor. A primeira cobra custo e acopla autoridades sem necessidade de descoberta. A segunda permite divergência. A proposta exige migrar juntos os leitores e retirar a origem redundante. Rever se surgir descoberta dinâmica comprovada, nova fronteira de confiança ou piora mensurável no caminho de abertura. Aplicar QGK §18.
+
+## ADR 123 — ABI convidada compartilhada entre Linux e Android
+
+**Proposta de 28/12/2026, aguarda aprovação.** O [grafo observado](../research/reconstrucao/dependencias.md) contém retorno por página, erro, endereço e disponibilidade de rede. Extrair uma folha em subsystems/guest_abi consumida pelos dois subsistemas. Conservar os reexports necessários. Preservar disponibilidade direta separada da concessão mediada, proteções de memória e errno.
+
+Duplicar constantes permitiria deriva. Deslocar o contrato para shared ou para a plataforma confundiria semântica do convidado e do host. O custo da proposta é verificar a resolução de nomes, ABI e consumidores condicionais e desfazer eventuais dependências ocultas. Rever se aparecer nova direção circular, divergência no diferencial ou custo adicional no caminho de syscall. [Contraprovas de ABI](../research/reconstrucao/plano_host.md).
+
+## ADR 124 — Perfil opcional com contabilização de perda
+
+**Proposta de 28/12/2026, aguarda aprovação.** Estender a coleta já existente com contrato único de ativação no Core e produtores limitados. Separar logs funcionais e medidas, usar campos permitidos e contabilizar perda. Registrar a relação entre eventos síncronos e concorrentes sem somar intervalos sobrepostos. CLI, launcher, Settings e Studio compartilham a mesma decisão e evidência.
+
+Uma segunda base de relógios fragmentaria a comparação. Coleta detalhada contínua ou escrita por evento perturbaria o produto e aumentaria exposição de dados. O serviço implica novo esquema versionado, limites de memória, seleção e avaliação de sobrecarga. Rever na presença de perda sem diagnóstico, incompatibilidade, custo acima do teto ou cobertura insuficiente. [Critérios e alternativas](../research/reconstrucao/plano_perfil.md).
+
+## ADR 125 — TDD pontual, governança de dependências e regressão independente
+
+**Proposta de 28/12/2026, aguarda aprovação.** A instrução específica da AET-241 requer demonstrar falha e sucesso por contrato sem usar a suíte antiga para orientar a reconstrução. Congelar o legado. Autorizar na implementação apenas casos novos específicos de Red, Green e Refactor e compilação rápida. Controlar por alvo, ID e perfil. Exigir inventário de dependências, cópias, complexidade e APIs por perfil.
+
+Executar todo o legado por commit eliminaria a independência da prova. Adiar todos os testes eliminaria a evidência de Red. A consequência é manter manifestos distintos e identificar arquivos, expectativas e filtros preservados. Aplicar ADRs 075 e 084 ao lote posterior. Aprovação da suíte nova precede legado. Regressão integral e M00 dependem das autorizações próprias. Rever ao concluir a campanha ou se um executor misturar populações. [Matriz e reversão](../research/reconstrucao/matriz.md).

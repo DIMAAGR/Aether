@@ -1,0 +1,25 @@
+# AET-251 · Recursos do hospedeiro, sinais e concorrência
+
+Planejada em 28/12/2026 na [AET-241](241-reconstrucao-core.md). Aguarda aprovação do [plano](../docs/research/reconstrucao/plano.md). Responsável técnico — macOS e adaptadores Linux. Dependências — AET-243, AET-248.
+
+## Fronteira e execução
+
+signals, process, thread_policy, memory/file e procfs expõem aquisição parcial, locks e a ordem THREADS e SPACE. [Análise do recorte](../docs/research/reconstrucao/concorrencia.md) e [migração por origem e consumidor](../docs/research/reconstrucao/indices/migracao.tsv). Consultar também os [destinos sem origem anterior](../docs/research/reconstrucao/indices/novos.tsv).
+
+Guardar registros por sucesso, desfazer em ordem inversa e separar instantâneo de threads do acesso à memória. Consolidar E60 sem apagar modo de lock.
+
+## Contraprova e recuperação
+
+R251 · Falhar no enésimo registro em filho isolado. Intercalar saída e leitura procfs com barreiras, dois leitores e escritor concorrente.
+
+Um lock único aumentaria contenção. Isolar falha de restauração, encerrar filho e repor adaptadores em conjunto, sem reusar processo contaminado.
+
+## Critérios de aceite
+
+- Restaurar handlers e máscara originais. Zero espera circular e vazamento após repetição. Manter exclusão do escritor e convivência de leitores.
+- Antes de implementar, registrar o Red de cada comportamento. Usar só o caso novo exato em Red, Green e Refactor e verificação rápida de compilação. Registrar fixture, ambiente, revisão, esperado, observado, custo e logs em cada passagem.
+- Aplicar a [matriz de validação](../docs/research/reconstrucao/matriz.md) e documentar bloqueios, repetições, reversão, impacto na CLI e Settings e diferença frente à abertura. Atualizar a tarefa, o quadro e o diário. Não alterar expectativas legadas.
+
+## Evidência
+
+Proposta documental. Nenhuma execução ou aprovação registrada.

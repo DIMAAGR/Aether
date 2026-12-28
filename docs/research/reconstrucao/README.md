@@ -2,6 +2,8 @@
 
 [AET-241 e condições de aceite](../../../tasks/241-reconstrucao-core.md) · 28/12/2026 · marco/m07.5 · base 977a6640df28f8a3775657f622c7ab6615773265. A evolução funcional do M07.5 está suspensa. Não há plano aprovado, modificação de implementação ou autorização para regressão final.
 
+[Plano submetido para aprovação](plano.md) · [Matriz de validação e reversão](matriz.md) · [Migração por arquivo](indices/migracao.tsv) · [Tarefas 241–256](../../../tasks/README.md#migração-do-core-e-revisão-do-qgk)
+
 ## Cobertura acumulada sobre a árvore de abertura
 
 | Unidade | Resultado | Limite |
@@ -131,6 +133,12 @@ A impressão usa DefaultHasher apenas para agrupar candidatos no mesmo levantame
 * O resultado diferencial avulso disponível na abertura identificava 4a6b3578 alterado e um caso. A inspeção inicial de processos não mostrou executor Cargo ou Aether ativo. Nenhuma bateria retomada.
 
 ## Evidência local e continuação
+
+28/12/2026 · Planejamento sobre c60647e5. Em run-20261228-160121.bCkWwy7I foram conferidos hashes de abertura das origens preservadas, links locais, árvores, destinos, colisões de módulos, IDs, quadro e grafo. Catálogo local com 254 entradas. AET-207 já existia no resumo e no arquivo de tarefa, agora também na tabela com as pendências anteriores. Títulos técnicos em inglês completados sem publicação de Issues. A comparação privada em run-20261228-160052.Ixsi7bRd retornou diferença em duas das 356 entradas, ambas metadados .DS_Store de website e seu .git. Não restaurar por cima do estado local. As 18 alterações rastreadas de abertura preservam os hashes.
+
+**Armazenamento e GUI.** A remoção pedida de target/release/build também retirou duas dependências de execução do binário local sem bundle. [activity.rs](../../../src/core/app/activity.rs#L459) seleciona OUT_DIR e [presenter.rs](../../../src/core/app/activity/presenter.rs#L85) compara o conteúdo antes de usar janela Swift e biblioteca de páginas web. A execução com bundle procura host/ em outra raiz. Em run-20261228-160220.WduF6M8l foram conferidas cópias temporárias extraídas do próprio executável e suas assinaturas, 841.504 bytes de aether-window e 351.184 de aether-web.dylib. A raiz de builds foi mantida ausente a pedido. A GUI local que depende dessas saídas requer reposição ou recompilação correspondente antes da abertura. Nenhum app foi executado. AET-246 deve classificar itens de OUT_DIR consultados em execução como recursos necessários mesmo sem descritor aberto.
+
+**Ferramentas na fase 2.** Context Mode local com buscas exatas por fonte, consultas de retomada e processamento de tabelas, inventários e símbolos via ctx_execute. Conferência direta de linhas, origens e artefatos para editar ou suprir lacunas. Corrigido o filtro de tamanho que tratou um binário sem linhas como inteiro. Corrigida a projeção inicial de nove destinos Linux em diretório antes de gravar o plano definitivo. No recorte das 16h, 3.699 fontes elegíveis sincronizadas. O contador nativo ctx_stats registrou 335 chamadas da sessão, sem economia positiva atribuída. O resumo global do RTK indicou 40,7% estimados em 1.939 comandos, incluindo outras sessões. Usados daily e RTK explícitos em resumos, dados exatos e verificações brutas fora deles. Cobertura do índice, uso e redução são métricas diferentes. Sem denominador de leituras diretas para estimar a fração total pelo MCP.
 
 Sobre 9d4aa120, conferências 154247.PALWLEne e 154448.WSOKB8pf, estado 154248.EInxOLkc com duas diferenças de metadados do Finder, sync e stats com 3.671 fontes, verify 154249.izB101BA e busca de ciclo em dependencias.md. Uso agrupado por fonte, ctx_execute para fechamento transitivo, totais e auditoria de referências, inspeção direta de chamadas e assinaturas para precisão. RTK em Git e listagens, estimativa global de 40,7%. ctx_stats com 330 chamadas e 0 B poupado na sessão. O diff 154333.B4kIPArJ detectou espaços finais no novo mapa Android. Correção verificada em 154347.2nA6hSdM.
 

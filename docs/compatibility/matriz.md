@@ -752,3 +752,7 @@ No macOS 27.0 ARM64, [756be9db](../../tasks/evidencias/119-focus-756be9db.log) c
 ### M05 · reposição do usuário no IVold
 
 [Transação 8](../../tasks/126-vold-rust.md#reposição-após-reset-durante-desbloqueio) observada na sessão hospedada. O perfil sem volume emulado distingue requisição válida sem suporte, entrada malformada e chamador sem direito. A reposição efetiva continua bloqueada.
+
+## AET-241 · Controle de preservação em planejamento
+
+28/12/2026 · [Operações e contraprovas](../research/reconstrucao/matriz.md). Congelar o comportamento por capacidade, a identidade das fixtures, os 79 IDs diferenciais da abertura e os 14 Perfect históricos. Os 78 resultados classificados no fechamento anterior não cobrem a população atual. Não há aceite novo, alteração de selo nem expansão de compatibilidade.

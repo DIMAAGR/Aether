@@ -1,6 +1,6 @@
 # Tarefas do Aether
 
-**28/12/2026 · [AET-241 · Reconstrução do Core e revisão do QGK](241-reconstrucao-core.md)** · Fase 2 em preparação. Evolução funcional do M07.5 suspensa. [Diagnóstico dos 3.642 arquivos](../docs/research/reconstrucao/diagnostico.md).
+**28/12/2026 · [AET-241 · Reconstrução do Core e revisão do QGK](241-reconstrucao-core.md)** · [Plano para aprovação](../docs/research/reconstrucao/plano.md). Evolução funcional do M07.5 suspensa. [Diagnóstico dos 3.642 arquivos](../docs/research/reconstrucao/diagnostico.md).
 
 O encerramento do M07 exige as tarefas e validações do marco e pelo menos [14 aplicativos distintos com Perfect no QuickCore](../docs/roadmap/coortes-pos-m06.md#m07--instalação-e-navegação-local).
 
@@ -425,6 +425,7 @@ Direção aprovada no [ADR 017](../docs/decisions/decisoes.md#adr-017--cinco-pil
 | AET-204 | [Conexão de rede dos apps](204-rede-dos-apps.md) | Em andamento · `0.23.42+200`: 116 de 117 respostas iguais ao Android 15 | AET-149 |
 | AET-205 | [Instalação estrutural de aplicativos por terceiros](205-instalacao-por-terceiros.md) | Em andamento · 0.20.0+135 | AET-149, AET-182, AET-188, AET-200, AET-204 |
 | AET-206 | [Campanha de investigação e recuperação de desempenho](206-recuperacao-desempenho.md) | Em andamento · 0.22.17+156 (mapa dinâmico 7 apps + HTML concluído; Uptodown 13,5→4,1 s, CLI 1,59 GiB→10 MiB; próximos alvos: ZipArchive::read, visit_reviewed_packages, angle/QGK) | AET-043, AET-187, AET-194, AET-200, AET-205 |
+| AET-207 | [Aether Natural CLI, Profiler CLI e autocomplete](207-natural-cli.md) | Em andamento · implementada e verificada em 0.23.0+158, fish ao vivo e M00 pendentes | Entrega independente |
 | AET-201 | [Contas do Android com autenticador instalado](201-contas-locais.md) | Em andamento · `0.23.51+209`: contas 105 de 105 e escolha 91 de 91, iguais ao Android 15 | AET-182, AET-200 |
 | AET-202 | [Bateria rápida com apps próprios](202-bateria-rapida.md) | Planejada | AET-154 |
 | AET-203 | [Sessão do SystemServer e executor de testes sem Python](203-sessao-sem-python.md) | Planejada | AET-148 |
@@ -462,6 +463,29 @@ Direção aprovada no [ADR 017](../docs/decisions/decisoes.md#adr-017--cinco-pil
 | AET-238 | [Papel de loja](238-papel-de-loja.md) | Em andamento · M07.5 | AET-205, AET-234 |
 | AET-239 | [Trabalhos agendados](239-trabalhos-agendados.md) | Em andamento · M07.5 | AET-238 |
 | AET-240 | [Leitor que não acorda com `shutdown`](240-leitor-que-nao-acorda.md) | Em andamento · M07.5, zygote corrigido, outros canais por revisar | AET-206 |
+
+## Migração do Core e revisão do QGK
+
+Aprovação do plano antes da AET-242. A fila transversal usa a branch do M07.5 e mantém suspensa sua evolução funcional. [Plano, riscos e ordem](../docs/research/reconstrucao/plano.md).
+
+| ID | Tarefa | Estado | Dependências |
+|---|---|---|---|
+| AET-241 | [Reconstrução do Core e revisão do QGK](241-reconstrucao-core.md) | Em andamento · plano submetido | Aprovação do mantenedor |
+| AET-242 | [Governança do código e inventário das provas](242-governanca-arquitetural.md) | Planejada | Aprovação do plano |
+| AET-243 | [ABI convidada e cópia de memória](243-abi-convidada.md) | Planejada | AET-242 |
+| AET-244 | [Coleta hierárquica sob demanda](244-perfil-hierarquico.md) | Planejada | AET-242 |
+| AET-245 | [Controle do perfil e diagnóstico estruturado](245-perfil-controles.md) | Planejada | AET-244 |
+| AET-246 | [Contratos, configuração e recursos do Core](246-bases-core.md) | Planejada | AET-243, AET-244 |
+| AET-247 | [Seleção, admissão e publicação de pacotes](247-admissao-identidade.md) | Planejada | AET-246 |
+| AET-248 | [Supervisão, eventos e IPC de sessão](248-ciclo-sessao.md) | Planejada | AET-246, AET-247 |
+| AET-249 | [Autoridades Android e transporte Binder](249-autoridades-android.md) | Planejada | AET-243, AET-247, AET-248 |
+| AET-250 | [Ciclo gráfico, entrada e recursos compartilhados](250-apresentacao-controle.md) | Planejada | AET-248, AET-249 |
+| AET-251 | [Recursos do hospedeiro, sinais e concorrência](251-recursos-host.md) | Planejada | AET-243, AET-248 |
+| AET-252 | [Remoção das cópias em interfaces e ferramentas](252-adaptadores-comuns.md) | Planejada | AET-245, AET-246, AET-248, AET-251 |
+| AET-253 | [Preservação do isolamento e fechamento da migração](253-preservacao-isolamento.md) | Planejada | AET-249, AET-250, AET-251, AET-252 |
+| AET-254 | [Suíte nova da reconstrução](254-suite-reconstrucao.md) | Planejada | AET-253 |
+| AET-255 | [Custo e estabilidade da reconstrução](255-custo-reconstrucao.md) | Planejada | AET-254 |
+| AET-256 | [Regressão independente e consolidação](256-regressao-reconstrucao.md) | Planejada | AET-255 |
 
 ## Como fechar uma tarefa
 

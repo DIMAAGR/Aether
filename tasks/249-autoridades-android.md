@@ -1,0 +1,25 @@
+# AET-249 · Autoridades Android e transporte Binder
+
+Planejada em 28/12/2026 na [AET-241](241-reconstrucao-core.md). Aguarda aprovação do [plano](../docs/research/reconstrucao/plano.md). Responsável técnico — Subsistemas Android e Linux. Dependências — AET-243, AET-247, AET-248.
+
+## Fronteira e execução
+
+grants, answer_locales, answer_ui_mode e context_transport repetem E34, E35 e E47. Nome publicado não prova prontidão. [Análise do recorte](../docs/research/reconstrucao/plano_android.md) e [migração por origem e consumidor](../docs/research/reconstrucao/indices/migracao.tsv). Consultar também os [destinos sem origem anterior](../docs/research/reconstrucao/indices/novos.tsv).
+
+Separar política, despacho e codificação. Preservar transações, identidade, barreiras de SystemServer e decisão por operação da AET-169.
+
+## Contraprova e recuperação
+
+R249 · Reentrar durante resposta, revogar concessão após lookup e devolver opcode inesperado, status 2 ou Parcel incompleto. Controlar serviço pronto e permitido.
+
+Substituir SystemServer por registro local quebraria observadores. Repor rota e barreira originais por operação após drenar chamadas.
+
+## Critérios de aceite
+
+- Zero resposta parcial ou privilégio adicional, mesmo status e offsets por opcode, um escritor por operação e nenhum lock mantido durante chamada externa.
+- Antes de implementar, registrar o Red de cada comportamento. Usar só o caso novo exato em Red, Green e Refactor e verificação rápida de compilação. Registrar fixture, ambiente, revisão, esperado, observado, custo e logs em cada passagem.
+- Aplicar a [matriz de validação](../docs/research/reconstrucao/matriz.md) e documentar bloqueios, repetições, reversão, impacto na CLI e Settings e diferença frente à abertura. Atualizar a tarefa, o quadro e o diário. Não alterar expectativas legadas.
+
+## Evidência
+
+Proposta documental. Nenhuma execução ou aprovação registrada.

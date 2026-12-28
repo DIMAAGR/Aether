@@ -1,0 +1,25 @@
+# AET-252 · Remoção das cópias em interfaces e ferramentas
+
+Planejada em 28/12/2026 na [AET-241](241-reconstrucao-core.md). Aguarda aprovação do [plano](../docs/research/reconstrucao/plano.md). Responsável técnico — Shared, CLI, Admin e ferramentas. Dependências — AET-245, AET-246, AET-248, AET-251.
+
+## Fronteira e execução
+
+quoted, fmt de proteção, services e windows e os launch de android_session repetem T10, T17, E28 e E58. [Análise do recorte](../docs/research/reconstrucao/duplicacoes.md) e [migração por origem e consumidor](../docs/research/reconstrucao/indices/migracao.tsv). Consultar também os [destinos sem origem anterior](../docs/research/reconstrucao/indices/novos.tsv).
+
+Migrar os chamadores para escape, formato de três bits, leitura limitada e entrega de FD por linguagem. Manter filtros, ABI e tipos de proteção distintos.
+
+## Contraprova e recuperação
+
+R252 · Gerar controles Unicode, oito combinações de proteção, arquivo rotacionado, link, linha parcial e falha de spawn com extremo aberto.
+
+Uma biblioteca comum entre linguagens acrescentaria FFI. Restaurar cada grupo com seus chamadores e manter a evidência da divergência.
+
+## Critérios de aceite
+
+- Saída JSON e permissões idênticas, limites cumpridos, nenhum FD órfão. Recontar os 17 grupos e demonstrar uma implementação por contrato em todos os consumidores.
+- Antes de implementar, registrar o Red de cada comportamento. Usar só o caso novo exato em Red, Green e Refactor e verificação rápida de compilação. Registrar fixture, ambiente, revisão, esperado, observado, custo e logs em cada passagem.
+- Aplicar a [matriz de validação](../docs/research/reconstrucao/matriz.md) e documentar bloqueios, repetições, reversão, impacto na CLI e Settings e diferença frente à abertura. Atualizar a tarefa, o quadro e o diário. Não alterar expectativas legadas.
+
+## Evidência
+
+Proposta documental. Nenhuma execução ou aprovação registrada.

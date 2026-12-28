@@ -1,0 +1,25 @@
+# AET-248 · Supervisão, eventos e IPC de sessão
+
+Planejada em 28/12/2026 na [AET-241](241-reconstrucao-core.md). Aguarda aprovação do [plano](../docs/research/reconstrucao/plano.md). Responsável técnico — Composição e supervisão. Dependências — AET-246, AET-247.
+
+## Fronteira e execução
+
+app_worker, neighbors, worker e binder_policy repetem E52, E57 e E59. Close encontra FIFO cheia e EOF pode preceder a liberação. [Análise do recorte](../docs/research/reconstrucao/encerramento.md) e [migração por origem e consumidor](../docs/research/reconstrucao/indices/migracao.tsv). Consultar também os [destinos sem origem anterior](../docs/research/reconstrucao/indices/novos.tsv).
+
+Separar preparação, posse do filho, confirmação, retirada e join. Reutilizar validação de byte e construção de comando sem compartilhar efeito ou protocolo.
+
+## Contraprova e recuperação
+
+R248 · Saturar canal e pedir Close duas vezes. Injetar byte inesperado, EOF precoce, filho parcial e cancelamento enquanto chega evento de outra geração.
+
+Um barramento global perderia a ordem local. Drenar sessão antiga, confirmar término e restaurar produtor e consumidor juntos.
+
+## Critérios de aceite
+
+- Cada solicitação recebe resultado verificável no prazo. Zero confirmação falsa e zero FD, monitor ou filho abandonado. Rejeitar geração antiga sem atingir a nova.
+- Antes de implementar, registrar o Red de cada comportamento. Usar só o caso novo exato em Red, Green e Refactor e verificação rápida de compilação. Registrar fixture, ambiente, revisão, esperado, observado, custo e logs em cada passagem.
+- Aplicar a [matriz de validação](../docs/research/reconstrucao/matriz.md) e documentar bloqueios, repetições, reversão, impacto na CLI e Settings e diferença frente à abertura. Atualizar a tarefa, o quadro e o diário. Não alterar expectativas legadas.
+
+## Evidência
+
+Proposta documental. Nenhuma execução ou aprovação registrada.

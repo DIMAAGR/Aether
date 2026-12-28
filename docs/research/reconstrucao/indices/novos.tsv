@@ -1,0 +1,34 @@
+destino	tarefa	responsabilidade
+.github/workflows/architecture.yml	AET-242	Somente leitura, sem publicação. Habilitar após validar a suíte
+interfaces/admin/src/limited_file.rs	AET-252	E28 leitura com teto
+src/core/contracts/diagnostic_event.rs	AET-245	Esquema permitido de logs
+src/core/contracts/telemetry.rs	AET-244	Contexto e recibo de coleta
+src/core/services/telemetry/activation.rs	AET-245	Reserva e consumo da próxima sessão
+src/core/services/telemetry/aggregate.rs	AET-244	Árvore de intervalos, cobertura e orçamento
+src/core/services/telemetry/export.rs	AET-244	Lotes assíncronos e formatos
+src/core/services/telemetry/mod.rs	AET-244	Serviço de sessão e escopo
+src/core/services/telemetry/producer.rs	AET-244	Registro local limitado e contagem de perda
+src/shared/protection_display.rs	AET-252	T17 apresentação pura
+src/subsystems/guest_abi/errno.rs	AET-243	Conversão de erro consumida por Linux e netd
+src/subsystems/guest_abi/mod.rs	AET-243	Unidade de página convidada e fachada
+src/subsystems/guest_abi/network.rs	AET-243	Codec de endereço e política de disponibilidade direta
+tests/reconstrucao/abi_convidada.rs	AET-243	ABI convidada e cópia de memória
+tests/reconstrucao/adaptadores_comuns.rs	AET-252	Remoção das cópias em interfaces e ferramentas
+tests/reconstrucao/admissao_identidade.rs	AET-247	Seleção, admissão e publicação de pacotes
+tests/reconstrucao/apresentacao_controle.rs	AET-250	Ciclo gráfico, entrada e recursos compartilhados
+tests/reconstrucao/autoridades_android.rs	AET-249	Autoridades Android e transporte Binder
+tests/reconstrucao/bases_core.rs	AET-246	Contratos, configuração e recursos do Core
+tests/reconstrucao/bench.rs	AET-253	Medições condicionadas ao estágio de desempenho
+tests/reconstrucao/cases.tsv	AET-242	Relação de IDs, grupos, comandos, critérios e logs TDD
+tests/reconstrucao/ciclo_sessao.rs	AET-248	Supervisão, eventos e IPC de sessão
+tests/reconstrucao/differential.rs	AET-253	Novos cenários de referência em manifesto separado
+tests/reconstrucao/governanca_arquitetural.rs	AET-242	Governança do código e inventário das provas
+tests/reconstrucao/main.rs	AET-242	Entrada exclusiva de testes novos
+tests/reconstrucao/perfil_controles.rs	AET-245	Controle do perfil e diagnóstico estruturado
+tests/reconstrucao/perfil_hierarquico.rs	AET-244	Coleta hierárquica sob demanda
+tests/reconstrucao/preservacao_isolamento.rs	AET-253	Preservação do isolamento e fechamento da migração
+tests/reconstrucao/recursos_host.rs	AET-251	Recursos do hospedeiro, sinais e concorrência
+tools/architecture/Cargo.lock	AET-242	Fixar resolução da ferramenta
+tools/architecture/Cargo.toml	AET-242	Ferramenta fora das dependências de produção
+tools/architecture/main.rs	AET-242	Análise de fronteiras, duplicação e concentração
+tools/architecture/policy.tsv	AET-242	Camadas permitidas, dono e revisão de exceções

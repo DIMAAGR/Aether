@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-28 · [AET-241](../../tasks/241-reconstrucao-core.md) · Plan submitted for approval.** The [migration map](../research/reconstrucao/plano.md) reconciles 3,642 sources with 4,007 projected paths. Local documentation checks in run-20261228-160121.bCkWwy7I covered 254 catalogue entries, 26 campaign dependency edges and [22 operations](../research/reconstrucao/matriz.md). No product build, test run, compatibility claim or performance result. After requested cache cleanup, run-20261228-160220.WduF6M8l verified signed copies of the two required GUI assets embedded in the existing local executable. The unbundled presenter also needs them on disk.
+
 **2026-12-28 · [AET-241](../../tasks/241-reconstrucao-core.md) · Investigation recorded.** [Dependency review](../research/reconstrucao/dependencias.md) identified 12 Android to Linux references and 66 in reverse under a qualified source filter. All eleven subsystem calls to private_display in this index are test references. [Historical cost review](../research/reconstrucao/custos.md) distinguishes the 14 proposed budgets from measured results. No new builds, tests or performance claims.
 
 **2026-12-28 · [AET-241](../../tasks/241-reconstrucao-core.md) · 3,642 distinct baseline paths reviewed.** The [cross-language inventory](../research/reconstrucao/duplicacoes.md) matched all 10,015 Rust definitions by path, name and end line. It flagged 62 clone groups across ten grammars. Seventeen have a shared mechanism worth extracting. Parser recovery affected 50 files. No new test, performance or runtime verdict.

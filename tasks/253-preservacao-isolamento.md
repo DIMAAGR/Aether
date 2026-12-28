@@ -1,0 +1,25 @@
+# AET-253 · Preservação do isolamento e fechamento da migração
+
+Planejada em 28/12/2026 na [AET-241](241-reconstrucao-core.md). Aguarda aprovação do [plano](../docs/research/reconstrucao/plano.md). Responsável técnico — Revisão transversal por dono. Dependências — AET-249, AET-250, AET-251, AET-252.
+
+## Fronteira e execução
+
+A fronteira atravessa build.rs, assets de tests, manifestos, admissões, volume, Binder, memória, FFI, processos e logs. [Análise do recorte](../docs/research/reconstrucao/invariantes.md) e [migração por origem e consumidor](../docs/research/reconstrucao/indices/migracao.tsv). Consultar também os [destinos sem origem anterior](../docs/research/reconstrucao/indices/novos.tsv).
+
+Concluir controles novos de segurança, concorrência, integração e custo. Identificar entradas de produção em includes e preservar hashes. Fechar ledger por consumidor e por operação antes das baterias.
+
+## Contraprova e recuperação
+
+R253 · Negar pacote trocado, caminho alheio, escrita executável e capability revogada em todos os modos. Controlar acesso permitido, cancelamento e recuperação.
+
+Não criar novo mecanismo de segurança. Suspender a rota afetada, preservar evidência e reverter a última unidade de posse consistente.
+
+## Critérios de aceite
+
+- Zero autorização extra, efeito parcial, vazamento ou origem sem dono. Cobrir 100% da lista de migração e justificar cada exclusão. Manter legacy e fixtures intactos.
+- Antes de implementar, registrar o Red de cada comportamento. Usar só o caso novo exato em Red, Green e Refactor e verificação rápida de compilação. Registrar fixture, ambiente, revisão, esperado, observado, custo e logs em cada passagem.
+- Aplicar a [matriz de validação](../docs/research/reconstrucao/matriz.md) e documentar bloqueios, repetições, reversão, impacto na CLI e Settings e diferença frente à abertura. Atualizar a tarefa, o quadro e o diário. Não alterar expectativas legadas.
+
+## Evidência
+
+Proposta documental. Nenhuma execução ou aprovação registrada.

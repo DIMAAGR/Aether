@@ -1,0 +1,25 @@
+# AET-245 · Controle do perfil e diagnóstico estruturado
+
+Planejada em 28/12/2026 na [AET-241](241-reconstrucao-core.md). Aguarda aprovação do [plano](../docs/research/reconstrucao/plano.md). Responsável técnico — Core e interfaces. Dependências — AET-244.
+
+## Fronteira e execução
+
+CLI profile, .app, Settings e Studio observam fontes diferentes. Revisar options, report, model, collect e ações de lançamento. [Análise do recorte](../docs/research/reconstrucao/plano_perfil.md) e [migração por origem e consumidor](../docs/research/reconstrucao/indices/migracao.tsv). Consultar também os [destinos sem origem anterior](../docs/research/reconstrucao/indices/novos.tsv).
+
+Centralizar decisão por sessão e próxima execução, serializar campos permitidos e apresentar a mesma captura nas interfaces. Integrar CLI natural e tradicional.
+
+## Contraprova e recuperação
+
+R245 · Dois lançadores disputam uma ativação. Injetar campos confidenciais sintéticos, versão desconhecida, disco cheio e comando inválido. Validar uma sessão legítima.
+
+Flags globais contaminam processos. Revogar reservas e restaurar leitores e argumentos anteriores sem reativar captura.
+
+## Critérios de aceite
+
+- Só uma reserva elegível consome a ativação. Zero dado vedado em qualquer saída, inclusive erro e trace. Igualdade de decisão, resultado e destino headless, sem coletor persistente por acidente.
+- Antes de implementar, registrar o Red de cada comportamento. Usar só o caso novo exato em Red, Green e Refactor e verificação rápida de compilação. Registrar fixture, ambiente, revisão, esperado, observado, custo e logs em cada passagem.
+- Aplicar a [matriz de validação](../docs/research/reconstrucao/matriz.md) e documentar bloqueios, repetições, reversão, impacto na CLI e Settings e diferença frente à abertura. Atualizar a tarefa, o quadro e o diário. Não alterar expectativas legadas.
+
+## Evidência
+
+Proposta documental. Nenhuma execução ou aprovação registrada.

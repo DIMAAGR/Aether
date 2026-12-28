@@ -121,3 +121,16 @@ R05 e R06 · Um pedido de foco pendente pode sobreviver à troca de janela ou à
 [Campanha hospedada de 15 dez.](../../tasks/evidencias/119-ab.md) · R05 e R06 · Persistem recusas de cena, timeout de boot e dependência de gráfico. O término de android.io por rejeição de buffer UTF pode reter JobStore na fase 480. Acompanhar separadamente em AET-030. Não promover a janela experimental nem antecipar o M06.
 
 [Identidade por ambiente](../research/identidade-ambiente.md) · R05 e R06 · Confundir usuário desbloqueado com autorização de chaves ou compartilhar UID entre ambientes pode expor dados. Exigir negativas de DE/CE, troca de geração, descritores remanescentes e autenticação incompleta na AET-030 e 128.
+
+## Reconstrução do Core · riscos propostos em 28/12/2026
+
+A numeração R242 a R256 é local à [AET-241](../../tasks/241-reconstrucao-core.md) e identifica a contraprova e o responsável na tarefa de mesmo número. [Matriz e recuperação](reconstrucao/matriz.md) e [limites de confiança](reconstrucao/invariantes.md).
+
+| IDs | Risco e condição de bloqueio | Resposta |
+|---|---|---|
+| R242–243 | Aresta escondida por feature ou ABI alterada | Resolver grafo e comparar bytes e erros antes de retirar fachada |
+| R244–246 | Perda invisível, ativação compartilhada entre execuções ou preferência inválida admitida | Cancelar reserva, marcar relatório incompleto, preservar decisão e fallback por chave |
+| R247–248 | Limpeza sem posse, seleção expirada, Close perdido e filho não recolhido | Suspender publicação, preservar geração anterior, confirmar drenagem |
+| R249–251 | Reentrada sob lock, slot reciclado, ciclo de espera ou sinal parcialmente instalado | Reter crédito, garantir retirada, restaurar em ordem inversa e isolar processo incerto |
+| R252–253 | Filtro comum permissivo, vazamento de FD ou insumo de laboratório indevido | Restaurar consumidor com o adaptador e bloquear distribuição |
+| R254–256 | Populações misturadas, custo subestimado ou fatal mascarada | Invalidar conclusão, conservar resultados e repetir conforme autorização |

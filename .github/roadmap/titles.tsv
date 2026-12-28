@@ -200,3 +200,55 @@
 202	Run a quick battery with our own test apps
 203	Run SystemServer sessions and test campaigns without Python
 204	Give apps their network connections
+205	Support app installation by third-party installers
+206	Investigate and recover runtime performance
+207	Use natural commands, profiling and contextual completion
+208	Audit graphics and establish a baseline
+209	Connect the Zephyr foundation to the Core
+210	Integrate graphics lifetimes with QGK
+211	Compare native Rust and Swift presenters on macOS
+212	Share graphics memory and synchronize access
+213	Track damaged regions through the compositor
+214	Schedule frames against display refresh
+215	Draw Android UI with the Zephyr engine
+216	Develop a GLES frontend and evaluate ANGLE replacement
+217	Support Vulkan presentation over Metal
+218	Control Zephyr from the CLI, Settings and Studio
+219	Benchmark each graphics stage over time
+220	Exercise the graphics path in Zephyr Graphics Lab
+221	Build the Rust graphics core over Metal
+222	Implement the Zephyr 2D engine
+223	Handle Flutter drawing before Impeller
+224	Choose the integration point for each graphics technology
+225	Use Zephyr 0.1 in M07.5
+226	Run WebView over WebKit on macOS
+227	Inspect Google app distributions
+228	Find the original APK behind a repackaged app
+229	Install, update and roll back Google apps together
+230	Run system components without extra privileges
+231	Run original Play Services as an unprivileged provider
+232	Manage Google apps from the CLI and Settings
+233	Handle MindTheGapps, NikGapps and BiTGApps
+234	Check provider identity once on demand
+235	Handle shared user IDs and signing key rotation
+236	Handle 4 KiB libraries in apps that do not extract them
+237	Time runtime stages
+238	Support the app store role
+239	Handle scheduled jobs
+240	Wake a blocked reader on shutdown
+241	Rebuild the Core and review QuickGate Kernel responsibilities
+242	Check architectural boundaries and freeze the test inventory
+243	Separate guest ABI and checked memory access
+244	Record nested runtime timings on demand
+245	Control profiling and inspect structured diagnostics
+246	Give shared runtime contracts a single owner
+247	Reuse verified package facts within one generation
+248	Make session shutdown and cancellation reliable
+249	Separate Android service authority from Binder transport
+250	Preserve presentation and input lifetimes
+251	Restore host resources on every failure path
+252	Unify duplicated interface and tooling mechanisms
+253	Verify isolation boundaries and migration coverage
+254	Run the new contract and architecture suites
+255	Measure runtime costs and profiling overhead
+256	Check compatibility and consolidate the architecture

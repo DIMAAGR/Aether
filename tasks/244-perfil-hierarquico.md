@@ -1,0 +1,25 @@
+# AET-244 · Coleta hierárquica sob demanda
+
+Planejada em 28/12/2026 na [AET-241](241-reconstrucao-core.md). Aguarda aprovação do [plano](../docs/research/reconstrucao/plano.md). Responsável técnico — Serviço de telemetria do Core. Dependências — AET-242.
+
+## Fronteira e execução
+
+timed e macos/stages já observam etapas. O perfil histórico contém perdas e soma sobreposta. Revisar alloc_profile e caminhos quentes. [Análise do recorte](../docs/research/reconstrucao/plano_perfil.md) e [migração por origem e consumidor](../docs/research/reconstrucao/indices/migracao.tsv). Consultar também os [destinos sem origem anterior](../docs/research/reconstrucao/indices/novos.tsv).
+
+Introduzir eventos estáticos, contador de perdas, escopo encerrável e agregação por thread com exportação limitada. Catalogar cada função e exclusão.
+
+## Contraprova e recuperação
+
+R244 · Relógio controlado com dois filhos sobrepostos, retorno antecipado, fila cheia e thread encerrada. Repetir sem ativação.
+
+Cronometrar cada chamada sempre distorce o controle. Cortar a ativação e retirar os adaptadores preservando o esquema anterior.
+
+## Critérios de aceite
+
+- Tempo próprio igual ao intervalo pai menos a união dos filhos locais, perda contável, nenhuma espera por exportador no produtor. Desligado sem leitura de relógio, escrita ou alocação de coleta.
+- Antes de implementar, registrar o Red de cada comportamento. Usar só o caso novo exato em Red, Green e Refactor e verificação rápida de compilação. Registrar fixture, ambiente, revisão, esperado, observado, custo e logs em cada passagem.
+- Aplicar a [matriz de validação](../docs/research/reconstrucao/matriz.md) e documentar bloqueios, repetições, reversão, impacto na CLI e Settings e diferença frente à abertura. Atualizar a tarefa, o quadro e o diário. Não alterar expectativas legadas.
+
+## Evidência
+
+Proposta documental. Nenhuma execução ou aprovação registrada.

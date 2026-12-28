@@ -1,0 +1,25 @@
+# AET-250 · Ciclo gráfico, entrada e recursos compartilhados
+
+Planejada em 28/12/2026 na [AET-241](241-reconstrucao-core.md). Aguarda aprovação do [plano](../docs/research/reconstrucao/plano.md). Responsável técnico — Zephyr, Android e macOS. Dependências — AET-248, AET-249.
+
+## Fronteira e execução
+
+presentation, input, window/state, iosurface_hub e Swift combinam publicação, frame, eventos e encerramento. [Análise do recorte](../docs/research/reconstrucao/apresentacao.md) e [migração por origem e consumidor](../docs/research/reconstrucao/indices/migracao.tsv). Consultar também os [destinos sem origem anterior](../docs/research/reconstrucao/indices/novos.tsv).
+
+Distinguir propriedade do slot, sinalização, pacing, resize e retirada. Agregar somente eventos substituíveis e preservar caminho sem janela.
+
+## Contraprova e recuperação
+
+R250 · Atrasar fence, reutilizar slot com geração nova, intercalar resize com Close e tecla solta. Rodar controle headless e frame único.
+
+Cópia defensiva por frame elevaria custo. Drenar fences e restaurar pares produtor e apresentador compatíveis.
+
+## Critérios de aceite
+
+- Nenhum slot reciclado antes de confirmação, zero entrada terminal perdida, zero janela no modo headless. Medir frame frio, quente, bytes copiados e esperas.
+- Antes de implementar, registrar o Red de cada comportamento. Usar só o caso novo exato em Red, Green e Refactor e verificação rápida de compilação. Registrar fixture, ambiente, revisão, esperado, observado, custo e logs em cada passagem.
+- Aplicar a [matriz de validação](../docs/research/reconstrucao/matriz.md) e documentar bloqueios, repetições, reversão, impacto na CLI e Settings e diferença frente à abertura. Atualizar a tarefa, o quadro e o diário. Não alterar expectativas legadas.
+
+## Evidência
+
+Proposta documental. Nenhuma execução ou aprovação registrada.
