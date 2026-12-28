@@ -28,6 +28,9 @@ pub use core::app::admission_check;
 pub use core::app::installed_app::{INSTALLED_LIBRARIES, INSTALLED_SPLITS, PUBLIC_LIBRARIES};
 pub use core::app::{display, doctor, probe, supervisor};
 pub use core::foundation::FailureClass;
+#[cfg(feature = "keystore")]
+#[doc(hidden)]
+pub use shared::codecs::json::quoted as quoted_json;
 pub use subsystems::{android, environment};
 /// Capacidades de execução e entradas públicas do processo convidado.
 pub mod execution {

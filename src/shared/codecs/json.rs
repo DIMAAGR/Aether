@@ -202,16 +202,20 @@ impl Reader<'_> {
     }
 }
 
-/// The text as a JSON string literal.
+/// One JSON string literal for installation records and CLI output.
+/// All ASCII controls use lowercase four-digit escapes, even newlines.
 #[cfg(any(test, feature = "keystore"))]
-pub(crate) fn quoted(text: &str) -> String {
+pub fn quoted(text: &str) -> String {
     let mut out = String::with_capacity(text.len() + 2);
     out.push('"');
     for c in text.chars() {
         match c {
             '"' => out.push_str("\\\""),
             '\\' => out.push_str("\\\\"),
-            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            '\0'..='\u{1f}' => {
+                use std::fmt::Write;
+                write!(out, "\\u{:04x}", c as u32).expect("writing to a String cannot fail");
+            }
             c => out.push(c),
         }
     }

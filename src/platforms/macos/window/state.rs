@@ -295,17 +295,10 @@ impl State {
             Event::Panel(panel) => self.accept_panel(panel, &mut out),
             Event::Drawn { number, done } => self.drawn(number, done, now, &mut out),
             Event::Gpu { number, success } => {
-                if success {
-                    self.announce(number, &mut out);
-                }
-                self.signal(number, Signal::Gpu(success))
+                self.signal(number, Signal::Gpu(success), now, &mut out)
             }
             Event::Display { number, at } => {
-                let first = self.flights.iter_mut().find(|f| f.number == number);
-                if let Some(rest) = first.and_then(|f| f.rest.take()) {
-                    self.learn(rest, at > 0.0, now);
-                }
-                self.signal(number, Signal::Display(at))
+                self.signal(number, Signal::Display(at), now, &mut out)
             }
             Event::Again { at } => self.shown_again(at > 0.0, now),
             Event::Refresh => {
@@ -517,14 +510,13 @@ impl State {
         true
     }
 
-    /// Nothing reads the picture before this one. It is no receipt: the frame
-    /// still waits for the screen.
+    /// A shared frame completed on the GPU. Nothing reads the picture before
+    /// this one. The receipt still waits for the screen.
     fn announce(&mut self, number: i64, out: &mut Vec<Action>) {
         if self.open()
             && !self.revoked
             && self.last > 0
             && self.warm_flying.is_empty()
-            && self.flights.iter().any(|f| f.number == number && f.shared)
             && self.announced.is_none_or(|before| number > before)
         {
             self.announced = Some(number);
@@ -532,10 +524,22 @@ impl State {
         }
     }
 
-    fn signal(&mut self, number: i64, signal: Signal) -> bool {
-        let Some(flight) = self.flights.iter_mut().find(|f| f.number == number) else {
+    /// Neither announcing a frame nor learning from a rest changes the queue.
+    /// The same position identifies the receipt until step calls settle.
+    fn signal(&mut self, number: i64, signal: Signal, now: Now, out: &mut Vec<Action>) -> bool {
+        let Some(place) = self.flights.iter().position(|f| f.number == number) else {
             return false;
         };
+        match signal {
+            Signal::Gpu(true) if self.flights[place].shared => self.announce(number, out),
+            Signal::Gpu(_) => {}
+            Signal::Display(at) => {
+                if let Some(rest) = self.flights[place].rest.take() {
+                    self.learn(rest, at > 0.0, now);
+                }
+            }
+        }
+        let flight = &mut self.flights[place];
         flight.decision = flight.receipt.accept(signal);
         flight.decision != Decision::Fail
     }

@@ -6,34 +6,53 @@ mod inventory_calls;
 mod layers;
 mod metrics;
 
+#[cfg(test)]
 use std::collections::BTreeSet;
+use std::collections::{BTreeMap, btree_map::Entry};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 type Scan = (layers::Edges, Vec<String>, Vec<(String, syn::File)>);
 
 fn scan(root: &Path, features: &[&str]) -> Scan {
+    scan_resolving(root, features, Path::canonicalize)
+}
+
+fn scan_resolving(
+    root: &Path,
+    features: &[&str],
+    mut resolve: impl FnMut(&Path) -> std::io::Result<PathBuf>,
+) -> Scan {
     let mut graph = layers::Graph::default();
     let mut stack = vec![(String::new(), PathBuf::from("lib.rs"), PathBuf::new())];
     let mut files = Vec::new();
     let mut errors = Vec::new();
-    let mut visited = BTreeSet::new();
+    let mut visited = BTreeMap::new();
+    // Fix the source boundary for this walk. Resolving it per module does
+    // redundant filesystem work and lets a retargeted root change policy.
+    // Every child still needs its own check, including explicit paths.
+    let Ok(boundary) = resolve(root) else {
+        return (Default::default(), vec!["missing source directory".into()], files);
+    };
     while let Some((module, relative, directory)) = stack.pop() {
         let path = root.join(&relative);
         let label = relative.to_string_lossy().into_owned();
         // A path attribute can otherwise escape the checkout or feed this walk
         // back into an ancestor. A repeated file needs explicit review.
-        let Ok(real) = path.canonicalize() else {
+        let Ok(real) = resolve(&path) else {
             errors.push(format!("missing {label}"));
             continue;
         };
-        if !real.starts_with(root.canonicalize().expect("source directory"))
-            || !visited.insert(real)
-        {
-            errors.push(format!("unresolved repeated or external file {label}"));
-            continue;
-        }
-        let ast = match std::fs::read_to_string(&path)
+        let entry = match visited.entry(real) {
+            Entry::Vacant(entry) if entry.key().starts_with(&boundary) => entry,
+            _ => {
+                errors.push(format!("unresolved repeated or external file {label}"));
+                continue;
+            }
+        };
+        let source = std::fs::read_to_string(entry.key());
+        entry.insert(());
+        let ast = match source
             .map_err(|e| e.to_string())
             .and_then(|s| syn::parse_file(&s).map_err(|e| e.to_string()))
         {
@@ -124,6 +143,45 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn resolves_one_root_but_checks_every_child() -> std::io::Result<()> {
+        use std::fs;
+        let work = std::env::temp_dir().join(format!("aether-scan-{}", std::process::id()));
+        fs::create_dir(&work)?;
+        struct Cleanup(PathBuf);
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                let _ = fs::remove_dir_all(&self.0);
+            }
+        }
+        let _cleanup = Cleanup(work.clone());
+        let root = work.join("src");
+        fs::create_dir(&root)?;
+        fs::write(root.join("lib.rs"), "mod a; mod b; mod external;")?;
+        fs::write(root.join("a.rs"), "")?;
+        fs::write(root.join("b.rs"), "")?;
+        let external = work.join("outside.rs");
+        fs::write(&external, "")?;
+        std::os::unix::fs::symlink(external, root.join("external.rs"))?;
+        let mut roots = 0;
+        let mut children = 0;
+        let (_, issues, parsed) = scan_resolving(&root, &[], |path| {
+            if path == root {
+                roots += 1;
+            } else {
+                children += 1;
+            }
+            path.canonicalize()
+        });
+        assert_eq!(parsed.len(), 3);
+        assert!(issues.iter().any(|issue| issue.contains("external file external.rs")));
+        assert_eq!((roots, children), (1, 4));
+        let (_, issues, parsed) = scan(&work.join("missing"), &[]);
+        assert_eq!(issues, ["missing source directory"]);
+        assert!(parsed.is_empty());
+        Ok(())
+    }
 
     #[test]
     fn modules_follow_path_and_reject_ambiguous_sources() {

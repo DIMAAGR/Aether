@@ -4,20 +4,32 @@ use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd};
 use std::os::unix::ffi::OsStrExt;
 use std::{fs::File, io};
 
+enum LockMode {
+    Shared,
+    Exclusive,
+}
+
 pub(crate) fn lock_exclusive(file: BorrowedFd<'_>) -> io::Result<()> {
-    // SAFETY: the caller owns the live descriptor for the lifetime of the lock.
-    if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
-        return Err(io::Error::last_os_error());
-    }
-    Ok(())
+    try_lock(file, LockMode::Exclusive)
 }
 
 pub(crate) fn lock_shared(file: BorrowedFd<'_>) -> io::Result<()> {
-    // SAFETY: the caller owns the live descriptor for the lifetime of the lock.
-    if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_SH | libc::LOCK_NB) } != 0 {
-        return Err(io::Error::last_os_error());
+    try_lock(file, LockMode::Shared)
+}
+
+/// Held and WriterLease keep the open description alive. Return contention
+/// immediately with its original errno so the caller can reject or retry.
+fn try_lock(file: BorrowedFd<'_>, mode: LockMode) -> io::Result<()> {
+    let operation = match mode {
+        LockMode::Shared => libc::LOCK_SH,
+        LockMode::Exclusive => libc::LOCK_EX,
+    };
+    // SAFETY: the caller keeps the descriptor live throughout flock.
+    if unsafe { libc::flock(file.as_raw_fd(), operation | libc::LOCK_NB) } == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
     }
-    Ok(())
 }
 
 /// Exclusive ownership of a volume writer, shared with its live mappings.

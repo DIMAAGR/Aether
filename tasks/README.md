@@ -479,9 +479,9 @@ Implementação aprovada em 28/12/2026. A fila transversal usa a branch do M07.5
 | AET-247 | [Seleção, admissão e publicação de pacotes](247-admissao-identidade.md) | Em andamento | AET-246 |
 | AET-248 | [Supervisão, eventos e IPC de sessão](248-ciclo-sessao.md) | Em andamento | AET-246, AET-247 |
 | AET-249 | [Autoridades Android e transporte Binder](249-autoridades-android.md) | Em andamento | AET-243, AET-247, AET-248 |
-| AET-250 | [Ciclo gráfico, entrada e recursos compartilhados](250-apresentacao-controle.md) | Planejada | AET-248, AET-249 |
-| AET-251 | [Recursos do hospedeiro, sinais e concorrência](251-recursos-host.md) | Planejada | AET-243, AET-248 |
-| AET-252 | [Remoção das cópias em interfaces e ferramentas](252-adaptadores-comuns.md) | Planejada | AET-245, AET-246, AET-248, AET-251 |
+| AET-250 | [Ciclo gráfico, entrada e recursos compartilhados](250-apresentacao-controle.md) | Em andamento | AET-248, AET-249 |
+| AET-251 | [Recursos do hospedeiro, sinais e concorrência](251-recursos-host.md) | Em andamento | AET-243, AET-248 |
+| AET-252 | [Remoção das cópias em interfaces e ferramentas](252-adaptadores-comuns.md) | Em andamento | AET-245, AET-246, AET-248, AET-251 |
 | AET-253 | [Preservação do isolamento e fechamento da migração](253-preservacao-isolamento.md) | Planejada | AET-249, AET-250, AET-251, AET-252 |
 | AET-254 | [Suíte nova da reconstrução](254-suite-reconstrucao.md) | Planejada | AET-253 |
 | AET-255 | [Custo e estabilidade da reconstrução](255-custo-reconstrucao.md) | Planejada | AET-254 |

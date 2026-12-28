@@ -59,3 +59,21 @@ Primeira coleta em 1ea33c51 com alterações em andamento, antes das correções
 São 561 arquivos, 6.559 corpos, 75.338 pontos de chamada e 3.531 macros opacas. Há 438 corpos sem chamadas reconhecidas, 43 arquivos sem corpo reconhecido e 1.562 corpos com pelo menos um grupo repetido. Nos 4.623 grupos há 12.853 ocorrências. Apenas 70 grupos têm exclusivamente a marca same-block. Em 489 aparece wait. Mesmo helpers de um arquivo de testes podem aparecer se o cfg estiver no módulo pai. É um levantamento físico. O total de execuções depende de entradas, callers, iterações, branches e configuração.
 
 A revisão humana segue por chamador e contrato, inclusive em corpos com um único ponto de chamada dentro de laço. Cada registro deve identificar se o valor é estável, qual efeito pode invalidá-lo, frequência antes e depois, controle negativo e limites da prova. Não considerar um corpo revisado só por estar no inventário. A repetição léxica em Binder inclui descritores distintos. A observação de metadados de um mesmo descritor em predicados consecutivos permite uma leitura por decisão. As decisões detalhadas ficam nos registros de custo de cada tarefa.
+
+## Fila de revisão e integridade
+
+[Registro por corpo](indices/revisoes.tsv) e [comando de reprodução](../../../tools/architecture/README.md). Em 172843.5dHt8hKs, 563 arquivos Rust, 6.567 corpos e 75.265 pontos de chamada, 4.604 grupos com 12.808 ocorrências, 3.526 macros opacas, das quais 3.444 em corpos. A coleta anterior 172638.3U5QhIwZ ficou desatualizada durante as edições da CLI. Em 173023.nA0hKLG5, 78 decisões registradas, 54 métodos alterados e 24 preservados, nos quais há 1.348 pontos de chamada. Isso não atesta avaliação individual de todas as arestas. Dos 6.489 corpos ainda sem registro, 444 têm chamadas em laços sem grupo repetido. Chamadas a cada iteração podem ter efeito maior que duas expressões adjacentes.
+
+A fila lê apenas o stdout original de uma varredura bem-sucedida. Verifica arquivos presentes, tamanho, data e totalizadores, sem garantir um snapshot atômico. A análise não substitui a conferência de consumidores, mudanças nas dependências ou macros. Duas versões de container.rs foram conferidas. A diferença em install_with_options, fora dos métodos assinalados, pertence ao mantenedor e permanece separada. As duas assinaturas completas aparecem no registro, sem aceitar prefixos. Novos hashes e movimentações exigem inspeção.
+
+| Caso | Red | Green | Refactor | Contrato |
+|---|---|---|---|---|
+| R242-ROOT | 172559.Ua7pmmGe | 172614.GwoNJv1m | 172615.3Pu7Equd e 172636.7164469h | Uma resolução da raiz por scan, antes quatro. Quatro verificações dos filhos continuam, inclusive link externo. Recusa de raiz ausente |
+| R242-Q1 | 172721.VrOgHArX | 172744.B6AW6qIR | 172806.eyL3QUEb | Conferência dos corpos, grupos e eventos opacos, inclusive laços e saída parcial |
+| R242-Q2 | 172744.cYwPqsvU | 172806.SCmwgK0Q | 172806.WxdYH7OZ | Métodos homônimos separados e expiração por arquivo |
+| R242-Q3 | 173009.E9vYUiOG | 173023.93CYKVXF | 173023.tvr7ise3 | Só aceitar versões completas explicitamente revisadas |
+| R242-HOST | 173050.g1bV3UQg | 173059.yHBViZnu | 173118.QXDdjSef | O executor isolado recusa o recibo Rust de zero testes mesmo quando o processo termina normalmente |
+
+Novos controles por nome exato em cases.tsv. No executor comum de [provas do host](../../../tests/reconstrucao/host.py), R248-S1 em 173119.up8u0VfS, S2 em 173120.gSlBOIVX, S3 em 173121.dBPYU0hG, R250-W1 em 173121.t0ToB42G e R251-E60 em 173121.JNc4bvxE passaram individualmente. Os eixos restantes estão nas respectivas tarefas.
+
+Compilação rápida com Cargo 1.100.1 em macOS arm64. `cargo check --locked --bin aether --features keystore,telemetry` passou em 172822.bwx9K8BR com 40 avisos na biblioteca. `cargo check --locked --lib --no-default-features` passou em 172835.zI7kyvX0 com 110 avisos. `cargo check --offline --locked --lib --features keystore,telemetry,rust-window` passou em 172857.f0vHun9U com 39 avisos. Nenhuma janela real ou execução de aplicativo.

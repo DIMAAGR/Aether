@@ -91,3 +91,16 @@ R247-C2	python	tests.reconstrucao.custo_container.Cost.test_one_admitted_receipt
 R247-C3	python	tests.reconstrucao.custo_container.Cost.test_borrows_root_for_first_component	-
 R249-B1	lib	subsystems::android::binder::context_transport::admission::reconstrucao_papeis::one_pass_preserves_display_ownership_and_revocation	keystore,telemetry
 R249-B2	lib	subsystems::android::binder::context_transport::admission::reconstrucao_preview::preview_uses_the_initial_roster_without_rescanning	keystore,telemetry
+R242-ROOT	tool:architecture	tests::resolves_one_root_but_checks_every_child	-
+R242-Q1	python	tools.architecture.test_review.Review.test_counts_loops_and_rejects_partial_receipts	-
+R242-Q2	python	tools.architecture.test_review.Review.test_reviews_expire_on_change_and_cannot_cover_a_namesake	-
+P252-01	python	tests.reconstrucao.custo_json.Cost.test_shared_escape	-
+P252-02	python	tests.reconstrucao.custo_json.Cost.test_control_cost	-
+P252-03	python	tests.reconstrucao.custo_json.Cost.test_package_once	-
+R242-Q3	python	tools.architecture.test_review.Review.test_each_reviewed_snapshot_is_explicit	-
+R242-HOST	python	tests.reconstrucao.host.Host.test_rejects_zero	-
+R248-S1	python	tests.reconstrucao.host.Host.test_unwind	-
+R248-S2	python	tests.reconstrucao.host.Host.test_timeout	-
+R248-S3	python	tests.reconstrucao.host.Host.test_monitor	-
+R250-W1	python	tests.reconstrucao.host.Host.test_window_signals	-
+R251-E60	python	tests.reconstrucao.host.Host.test_file_locks	-

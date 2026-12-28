@@ -3,6 +3,7 @@
 //! interfaces (Studio, launchers) that must not parse the locks themselves.
 use aether::activity::{Installation, InstalledApp, PendingApp, Usage};
 use aether::android::admission::AdmittedApp;
+pub(super) use aether::quoted_json as quoted;
 
 fn state(installation: Installation) -> &'static str {
     match installation {
@@ -19,21 +20,6 @@ fn origin(app: AdmittedApp) -> &'static str {
     } else {
         "third-party"
     }
-}
-
-pub(super) fn quoted(text: &str) -> String {
-    let mut out = String::with_capacity(text.len() + 2);
-    out.push('"');
-    for c in text.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-    out
 }
 
 /// One JSON object per line, in registry order.
@@ -54,9 +40,10 @@ fn json(apps: &[(AdmittedApp, Installation)], pending: &[PendingApp]) -> String 
         })
         .collect();
     for app in pending {
+        let package = quoted(&app.package);
         out.push_str(&format!(
-            "{{\"name\":{},\"package\":{},\"version\":{},\"target_sdk\":{},\"origin\":\"third-party\",\"state\":\"installed-pending-admission\",\"sha256\":{},\"launcher\":{}}}\n",
-            quoted(&app.package), quoted(&app.package), app.version, app.target_sdk, quoted(&app.digest), quoted(&app.launcher),
+            "{{\"name\":{package},\"package\":{package},\"version\":{},\"target_sdk\":{},\"origin\":\"third-party\",\"state\":\"installed-pending-admission\",\"sha256\":{},\"launcher\":{}}}\n",
+            app.version, app.target_sdk, quoted(&app.digest), quoted(&app.launcher),
         ));
     }
     out
@@ -148,10 +135,9 @@ pub(super) fn run(args: &[String]) -> i32 {
                     continue;
                 }
                 if as_json {
+                    let name = quoted(&name);
                     println!(
-                        "{{\"name\":{},\"package\":{},\"state\":{}}}",
-                        quoted(&name),
-                        quoted(&name),
+                        "{{\"name\":{name},\"package\":{name},\"state\":{}}}",
                         quoted(state(receipt))
                     );
                 } else if receipt == Installation::Incomplete {

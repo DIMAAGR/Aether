@@ -1,6 +1,6 @@
 # AET-251 · Recursos do hospedeiro, sinais e concorrência
 
-Planejada em 28/12/2026 na [AET-241](241-reconstrucao-core.md). Integra o [plano aprovado para implementação](../docs/research/reconstrucao/plano.md). Responsável técnico — macOS e adaptadores Linux. Dependências — AET-243, AET-248.
+Em andamento desde 28/12/2026 na [AET-241](241-reconstrucao-core.md). Integra o [plano aprovado para implementação](../docs/research/reconstrucao/plano.md). Responsável técnico — macOS e adaptadores Linux. Dependências — AET-243, AET-248.
 
 ## Fronteira e execução
 
@@ -23,3 +23,5 @@ Um lock único aumentaria contenção. Isolar falha de restauração, encerrar f
 ## Evidência
 
 Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_locks.md). E60 conserva lock compartilhado e exclusivo, sem espera. Faltam sinais, procfs e concorrência entre processos.

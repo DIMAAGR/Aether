@@ -95,6 +95,14 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-28 · [AET-242](../../tasks/242-governanca-arquitetural.md) · [Method review queue](../research/reconstrucao/tdd_chamadas.md).** 78 explicit decisions across 6,567 bodies in the first queue. Root resolution is shared per scan. Cargo checks passed for CLI with telemetry, library without defaults and Rust window with telemetry. Warnings remain.
+
+**2026-12-28 · [AET-252](../../tasks/252-adaptadores-comuns.md) · [Shared JSON escaping](../research/reconstrucao/tdd_quoted.md).** Three focused controls passed. Encoding 32 control characters required one fresh allocation instead of 33. CLI package fields reuse the same escaped name.
+
+**2026-12-28 · [AET-251](../../tasks/251-recursos-host.md) · [Darwin file lock acquisition](../research/reconstrucao/tdd_locks.md).** One acquisition site serves both lock modes. Two readers excluded the writer until the last guard released. Independent descriptors in a single process.
+
+**2026-12-28 · [AET-250](../../tasks/250-apresentacao-controle.md) · [Window event lookup](../research/reconstrucao/tdd_eventos_janela.md).** Second-position GPU and display events took two comparisons each, down from four. Receipt ordering and single close passed in the isolated state machine.
+
 **2026-12-28 · [AET-249](../../tasks/249-autoridades-android.md) · [Binder admission and preview](../research/reconstrucao/tdd_papeis_binder.md).** Two focused product controls passed. Four participants required four visits instead of fifteen, including with a revoked grant. Reference preview selection required 12 visits instead of 24 across three lists.
 
 **2026-12-28 · [AET-248](../../tasks/248-ciclo-sessao.md) · [Process supervision](../research/reconstrucao/tdd_supervisao.md).** Three focused checks passed including child cleanup on unwind. The observer was substituted. Live Binder and cancellation deadlines remain open.
