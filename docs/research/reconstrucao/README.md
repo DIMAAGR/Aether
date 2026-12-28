@@ -7,8 +7,8 @@
 | Unidade | Resultado | Limite |
 |---|---:|---|
 | Arquivos versionados inventariados | 3.642 | Conteúdo local inicial, incluindo 18 modificados |
-| Leituras integrais com análise individual | 2253 | 647 séries JSONL com análise estruturada e 1606 outros arquivos, incluindo tabelas lidas por registro |
-| Análises integrais pendentes | 1.389 | Inclui leituras parciais e material binário a inspecionar pelo formato |
+| Leituras integrais com análise individual | 2575 | 647 séries JSONL com análise estruturada e 1928 outros arquivos, incluindo tabelas lidas por registro |
+| Análises integrais pendentes | 1.067 | Inclui leituras parciais e material binário a inspecionar pelo formato |
 | Arquivos refatorados | 0 | Fase 1 |
 | Entradas locais fora do Git principal | 28 | 27 arquivos e a raiz do repositório independente website, preservados separadamente |
 
@@ -80,6 +80,12 @@ Os TSV de análise usam a chave caminho. As doze colunas são caminho, responsab
 | [fixture_identidade](fixture_identidade.tsv) | 73 | [Contas, armazenamento e identidade](fixture_identidade.md) |
 | [fixture_grafica](fixture_grafica.tsv) | 67 | [Flutter, EGL e composição de janelas](fixture_grafica.md) |
 | [roteiros](roteiros.tsv) | 97 | [Roteiros, gestos e aprovação visual](roteiros.md) |
+| [suporte](suporte.tsv) | 51 | [Evidência, supervisão e painel](suporte.md) |
+| [studio_recursos](studio_recursos.tsv) | 53 | [Fontes, ícones e dependências do Studio](studio_recursos.md) |
+| [distribuicao](distribuicao.tsv) | 42 | [Identidades, distribuição e recursos](distribuicao.md) |
+| [fixture_restante](fixture_restante.tsv) | 95 | [Controles e instrumentos complementares](fixture_restante.md) |
+| [historico](historico.tsv) | 77 | [Populações, unidades e desfechos](historico.md) |
+| [ativacao_servicos](ativacao_servicos.tsv) | 4 | [Fecho por operação e executor de boot](ativacao_servicos.md) |
 
 ## Como interpretar os levantamentos
 
@@ -94,6 +100,8 @@ A impressão usa DefaultHasher apenas para agrupar candidatos no mesmo levantame
 * O resultado diferencial avulso disponível na abertura identificava 4a6b3578 alterado e um caso. A inspeção inicial de processos não mostrou executor Cargo ou Aether ativo. Nenhuma bateria retomada.
 
 ## Evidência local e continuação
+
+Sobre 98329ff1, 322 análises adicionais. Recontagem 145614.LlCdtRMO e originais 145615.spqflHlJ. Stats e sync com 3.608 fontes elegíveis, verify 145622.m5Uj5MwH e busca de prepareAppData confirmada. Após lentidão, encerramos buscas seriais próprias redundantes e agrupamos os termos por IDs exatos na mesma FTS local do Context Mode em leitura, conferindo assinaturas. Busca em 179 tabelas, ctx_execute para inventário, esquemas e tempos, leitura direta para precisão, fontes completas, dados não indexados e binários. Logs de recomposição e correções em historico.md. ctx_stats com 288 chamadas e 0 B poupados na sessão, 97,4% históricos. RTK em Git e listagens, ganho global 36,9%. Nenhuma estimativa por lote ou proporção de leitura baseada apenas na indexação.
 
 Sobre e4ef3cea, 412 análises adicionais. Integridade do inventário 144521.0qBKMs4X e dos originais 144525.dZkAxTGK. Consultas por rótulo e termos no índice local, ctx_execute para seleção e consumidores e conferência direta de arquivos inteiros, linhas e versões. Sync e stats com 3.594 fontes elegíveis, verify 144539.JRi5Tk4x. A consulta exata pelo prefixo parcial do digest não produziu resultado. Usar palavras completas. ctx_stats com 256 chamadas e 0 B poupados na sessão, 97,5% históricos. RTK em Git e consultas operacionais, ganho global 36,9%. Sem atribuir economia a esta onda ou inferir fração de leitura pela cobertura do índice.
 

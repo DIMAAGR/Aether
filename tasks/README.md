@@ -1,6 +1,6 @@
 # Tarefas do Aether
 
-**28/12/2026 · [AET-241 · Reconstrução do Core e revisão do QGK](241-reconstrucao-core.md)** · Fase 1 em andamento. Evolução funcional do M07.5 suspensa. 2253 de 3.642 arquivos versionados analisados integralmente.
+**28/12/2026 · [AET-241 · Reconstrução do Core e revisão do QGK](241-reconstrucao-core.md)** · Fase 1 em andamento. Evolução funcional do M07.5 suspensa. 2575 de 3.642 arquivos versionados analisados integralmente.
 
 O encerramento do M07 exige as tarefas e validações do marco e pelo menos [14 aplicativos distintos com Perfect no QuickCore](../docs/roadmap/coortes-pos-m06.md#m07--instalação-e-navegação-local).
 
