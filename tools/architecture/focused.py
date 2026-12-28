@@ -18,7 +18,10 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 CASES = ROOT / "tests/reconstrucao/cases.tsv"
-TOOL_PREFIXES = ("tests::", "layers::tests::", "metrics::tests::")
+TOOL_PREFIXES = (
+    "tests::", "layers::tests::", "metrics::tests::",
+    "layers::resolution::tests::reconstrucao_resolucao::",
+)
 TARGETS = {
     "lib": ["--locked", "--lib"],
     "bin:aether": ["--locked", "--bin", "aether"],

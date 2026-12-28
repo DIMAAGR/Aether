@@ -80,3 +80,13 @@ class FocusedTests(unittest.TestCase):
                     ])
                     self.assertTrue(console.stdout.buffer.getvalue().endswith(stdout))
                     self.assertTrue(console.stderr.buffer.getvalue().endswith(b"warning\n"))
+
+    def test_resolution_namespace(self):
+        # A nested fixture for the resolver may run in the tool, never in the
+        # product. Do not admit every test below an arbitrary nested module.
+        prefix = "layers::resolution::tests::"
+        exact = prefix + "reconstrucao_resolucao::relative_aliases_follow_their_declaring_scope"
+        self.assertTrue(focused.valid_name("tool:architecture", exact, "-"))
+        for name in [prefix + "legacy", exact.replace("resolution::", "unknown::")]:
+            self.assertFalse(focused.valid_name("tool:architecture", name, "-"))
+        self.assertFalse(focused.valid_name("tool:architecture", exact, "telemetry"))

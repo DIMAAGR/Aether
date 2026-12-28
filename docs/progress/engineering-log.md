@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-28 · [AET-242](../../tasks/242-governanca-arquitetural.md) · [Rust paths](../research/reconstrucao/tdd_resolucao.md).** Four resolver cases and one allowlist check passed independently. External globs and uncertain configurations still require review.
+
 **2026-12-28 · [AET-244](../../tasks/244-perfil-hierarquico.md) · Capture lifetime.** Five exact [session controls](../research/reconstrucao/tdd_sessao_perfil.md) passed in the library. They covered queue drainage, expiry during production and consumption, bounded output and privacy of aggregate results. No launch benchmark.
 
 **2026-12-28 · [AET-245](../../tasks/245-perfil-controles.md) · Single-use activation.** Four isolated [activation controls](../research/reconstrucao/tdd_ativacao_perfil.md) passed in the library with keystore and telemetry, including two competing processes. No interface has been enabled. Boot identity and authenticated launch integration remain open.

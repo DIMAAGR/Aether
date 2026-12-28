@@ -42,3 +42,8 @@ P244-08	lib	core::services::telemetry::session::reconstrucao_capture::deadline_d
 P244-09	lib	core::services::telemetry::session::reconstrucao_capture::limits_are_enforced	keystore,telemetry
 P244-10	lib	core::services::telemetry::session::reconstrucao_capture::aggregate_hides_individual_spans	keystore,telemetry
 P244-11	lib	core::services::telemetry::session::reconstrucao_capture::expiry_keeps_admitted_events	keystore,telemetry
+R242-NESTED	python	tools.architecture.test_focused.FocusedTests.test_resolution_namespace	-
+R242-L1	tool:architecture	layers::resolution::tests::reconstrucao_resolucao::relative_aliases_follow_their_declaring_scope	-
+R242-L2	tool:architecture	layers::resolution::tests::reconstrucao_resolucao::local_globs_resolve_reexports_and_reject_ambiguity	-
+R242-L3	tool:architecture	layers::resolution::tests::reconstrucao_resolucao::uncertain_conditions_remain_visible	-
+R242-L4	tool:architecture	layers::resolution::tests::reconstrucao_resolucao::missing_local_targets_never_look_external	-

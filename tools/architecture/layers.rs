@@ -2,17 +2,24 @@
 //! see a dependency from one of its modules back into another.
 use std::collections::{BTreeMap, BTreeSet};
 use syn::{
-    Attribute, Meta, UseTree,
+    UseTree,
+    ext::IdentExt,
     spanned::Spanned,
     visit::{self, Visit},
 };
+mod conditions;
+mod resolution;
+
 pub(crate) type Edges = BTreeSet<(String, String)>;
 
 #[derive(Default)]
 pub(crate) struct Graph {
     modules: BTreeSet<String>,
     pub(crate) children: Vec<(String, Option<String>)>,
-    aliases: BTreeMap<String, String>,
+    aliases: BTreeMap<String, BTreeSet<(String, String)>>,
+    blocks: usize,
+    names: BTreeMap<String, BTreeMap<String, String>>,
+    globs: Vec<resolution::Glob>,
     uses: Vec<(String, String, String)>,
     gaps: BTreeSet<String>,
 }
@@ -34,55 +41,6 @@ fn owner(path: &str) -> Option<String> {
     }
 }
 
-/// Conditions are evaluated for the guest runtime's macOS ARM64 host. Unknown
-/// predicates must stay visible as coverage gaps, even in an otherwise clean run.
-fn condition(meta: &Meta, features: &[&str]) -> Option<bool> {
-    let key = meta.path().get_ident()?.to_string();
-    match meta {
-        Meta::Path(_) => match key.as_str() {
-            "test" | "windows" => Some(false),
-            "unix" => Some(true),
-            _ => None,
-        },
-        Meta::NameValue(pair) => {
-            let syn::Expr::Lit(lit) = &pair.value else {
-                return None;
-            };
-            let syn::Lit::Str(value) = &lit.lit else {
-                return None;
-            };
-            let value = value.value();
-            Some(match key.as_str() {
-                "feature" => features.contains(&value.as_str()),
-                "target_os" => value == "macos",
-                "target_arch" => value == "aarch64",
-                "target_family" => value == "unix",
-                "target_pointer_width" => value == "64",
-                "target_vendor" => value == "apple",
-                "target_endian" => value == "little",
-                _ => return None,
-            })
-        }
-        Meta::List(list) => {
-            let nested = list
-                .parse_args_with(
-                    syn::punctuated::Punctuated::<Meta, syn::Token![,]>::parse_terminated,
-                )
-                .ok()?;
-            let states = nested
-                .iter()
-                .map(|m| condition(m, features))
-                .collect::<Option<Vec<_>>>()?;
-            match key.as_str() {
-                "all" => Some(states.iter().all(|v| *v)),
-                "any" => Some(states.iter().any(|v| *v)),
-                "not" if states.len() == 1 => Some(!states[0]),
-                _ => None,
-            }
-        }
-    }
-}
-
 struct Collector<'a> {
     graph: &'a mut Graph,
     module: String,
@@ -91,7 +49,9 @@ struct Collector<'a> {
 }
 
 fn join(prefix: &str, tail: &str) -> String {
-    if prefix.is_empty() {
+    if prefix == "::" {
+        format!("::{tail}")
+    } else if prefix.is_empty() {
         tail.into()
     } else {
         format!("{prefix}::{tail}")
@@ -99,61 +59,62 @@ fn join(prefix: &str, tail: &str) -> String {
 }
 
 impl Collector<'_> {
-    fn enabled(&mut self, attrs: &[Attribute]) -> bool {
-        for a in attrs.iter().filter(|a| a.path().is_ident("cfg")) {
-            match a
-                .parse_args()
-                .ok()
-                .and_then(|m| condition(&m, self.features))
-            {
-                Some(false) => return false,
-                Some(true) => (),
-                None => {
-                    self.graph.gaps.insert(format!(
-                        "unresolved cfg {}:{}",
-                        self.file,
-                        a.span().start().line
-                    ));
-                }
-            }
-        }
-        true
-    }
-
-    fn import(&mut self, tree: &UseTree, prefix: &str, line: usize) {
+    fn import(&mut self, tree: &UseTree, prefix: &str, line: usize, visibility: &str) {
         let (path, alias) = match tree {
             UseTree::Path(p) => {
-                return self.import(&p.tree, &join(prefix, &p.ident.to_string()), line);
+                return self.import(
+                    &p.tree,
+                    &join(prefix, &p.ident.unraw().to_string()),
+                    line,
+                    visibility,
+                );
             }
-            UseTree::Group(g) => return g.items.iter().for_each(|t| self.import(t, prefix, line)),
+            UseTree::Group(g) => {
+                return g
+                    .items
+                    .iter()
+                    .for_each(|t| self.import(t, prefix, line, visibility));
+            }
             UseTree::Name(n) if n.ident == "self" => (
                 prefix.to_owned(),
                 prefix.rsplit("::").next().map(str::to_owned),
             ),
             UseTree::Name(n) => (
-                join(prefix, &n.ident.to_string()),
-                Some(n.ident.to_string()),
+                join(prefix, &n.ident.unraw().to_string()),
+                Some(n.ident.unraw().to_string()),
             ),
             UseTree::Rename(n) => (
                 if n.ident == "self" {
                     prefix.to_owned()
                 } else {
-                    join(prefix, &n.ident.to_string())
+                    join(prefix, &n.ident.unraw().to_string())
                 },
-                Some(n.rename.to_string()),
+                Some(n.rename.unraw().to_string()),
             ),
             UseTree::Glob(_) => {
-                self.graph
-                    .gaps
-                    .insert(format!("unresolved glob {}:{line} {prefix}", self.file));
+                self.graph.globs.push(resolution::Glob {
+                    scope: self.module.clone(),
+                    path: prefix.into(),
+                    site: format!("{}:{line}", self.file),
+                    visible: visibility.into(),
+                });
                 (prefix.to_owned(), None)
             }
         };
-        let canonical = normalize(&self.module, &path);
+        let canonical = normalize(resolution::module(&self.module), &path);
         if let Some(name) = alias.filter(|n| n != "_") {
+            self.graph
+                .names
+                .entry(self.module.clone())
+                .or_default()
+                .insert(name.clone(), visibility.into());
             let key = join(&self.module, &name);
             if canonical != key {
-                self.graph.aliases.insert(key, canonical);
+                self.graph
+                    .aliases
+                    .entry(key)
+                    .or_default()
+                    .insert((self.module.clone(), path.clone()));
             }
         }
         self.graph
@@ -185,6 +146,36 @@ fn normalize(scope: &str, path: &str) -> String {
 }
 
 impl<'ast> Visit<'ast> for Collector<'_> {
+    // Attributes also occur on expressions and parameters. Report uncertainty
+    // there even when syn does not expose a common item with an attrs field.
+    fn visit_attribute(&mut self, a: &'ast syn::Attribute) {
+        self.selected(std::slice::from_ref(a));
+    }
+    fn visit_impl_item_fn(&mut self, method: &'ast syn::ImplItemFn) {
+        if self.enabled(&method.attrs) {
+            visit::visit_impl_item_fn(self, method);
+        }
+    }
+    fn visit_trait_item_fn(&mut self, method: &'ast syn::TraitItemFn) {
+        if self.enabled(&method.attrs) {
+            visit::visit_trait_item_fn(self, method);
+        }
+    }
+    fn visit_field(&mut self, field: &'ast syn::Field) {
+        if self.enabled(&field.attrs) {
+            visit::visit_field(self, field);
+        }
+    }
+    fn visit_variant(&mut self, variant: &'ast syn::Variant) {
+        if self.enabled(&variant.attrs) {
+            visit::visit_variant(self, variant);
+        }
+    }
+    fn visit_local(&mut self, local: &'ast syn::Local) {
+        if self.enabled(&local.attrs) {
+            visit::visit_local(self, local);
+        }
+    }
     fn visit_item(&mut self, item: &'ast syn::Item) {
         use syn::Item::*;
         let attrs = match item {
@@ -206,43 +197,48 @@ impl<'ast> Visit<'ast> for Collector<'_> {
             _ => return,
         };
         if self.enabled(attrs) {
+            self.graph.declare(&self.module, item);
             visit::visit_item(self, item);
         }
     }
     fn visit_item_mod(&mut self, m: &'ast syn::ItemMod) {
         let parent = self.module.clone();
-        self.module = join(&parent, &m.ident.to_string());
+        self.module = join(&parent, &m.ident.unraw().to_string());
         self.graph.modules.insert(self.module.clone());
         if m.content.is_none() {
-            let explicit = m.attrs.iter().find_map(|a| {
-                if !a.path().is_ident("path") {
-                    return None;
-                }
-                let syn::Meta::NameValue(pair) = &a.meta else {
-                    return None;
-                };
-                let syn::Expr::Lit(lit) = &pair.value else {
-                    return None;
-                };
-                let syn::Lit::Str(value) = &lit.lit else {
-                    return None;
-                };
-                Some(value.value())
-            });
+            let explicit = self.selected(&m.attrs).path;
             self.graph.children.push((self.module.clone(), explicit));
         }
         visit::visit_item_mod(self, m);
         self.module = parent;
     }
+    // A block import shadows a module import only in this block and its descendants.
+    fn visit_block(&mut self, block: &'ast syn::Block) {
+        let parent = self.module.len();
+        self.graph.blocks += 1;
+        self.module.push_str(&format!("::#{}", self.graph.blocks));
+        visit::visit_block(self, block);
+        self.module.truncate(parent);
+    }
     fn visit_item_use(&mut self, item: &'ast syn::ItemUse) {
-        self.import(&item.tree, "", item.span().start().line);
+        let prefix = if item.leading_colon.is_some() {
+            "::"
+        } else {
+            ""
+        };
+        self.import(
+            &item.tree,
+            prefix,
+            item.span().start().line,
+            &resolution::visibility(&self.module, &item.vis),
+        );
     }
     fn visit_path(&mut self, path: &'ast syn::Path) {
-        if path.segments.len() > 1 {
+        if path.leading_colon.is_none() && path.segments.len() > 1 {
             let name = path
                 .segments
                 .iter()
-                .map(|s| s.ident.to_string())
+                .map(|s| s.ident.unraw().to_string())
                 .collect::<Vec<_>>()
                 .join("::");
             self.graph.uses.push((
@@ -269,49 +265,25 @@ impl Graph {
         }
     }
 
-    // Resolve the longest matching prefix, then repeat. A reexport may itself name
-    // another alias. Bound expansion so malformed input cannot trap the checker.
-    fn resolve(&self, scope: &str, path: &str) -> Option<String> {
-        let head = path.split("::").next()?;
-        let local = join(scope, head);
-        let mut full = if self.modules.contains(&local) || self.aliases.contains_key(&local) {
-            join(scope, path)
-        } else {
-            normalize(scope, path)
-        };
-        for _ in 0..64 {
-            let mut prefix = full.as_str();
-            loop {
-                if let Some(target) = self.aliases.get(prefix) {
-                    full = format!("{target}{}", &full[prefix.len()..]);
-                    break;
-                }
-                if let Some((parent, _)) = prefix.rsplit_once("::") {
-                    prefix = parent;
-                } else {
-                    return Some(full);
-                }
-            }
-        }
-        None
-    }
-
-    pub(crate) fn finish(self) -> (Edges, Vec<String>) {
+    pub(crate) fn finish(mut self) -> (Edges, Vec<String>) {
+        self.expand_globs();
         let mut edges = Edges::new();
         let mut issues = self.gaps.clone();
         for (module, path, site) in &self.uses {
-            let Some(source) = owner(module) else {
-                continue;
-            };
             let Some(resolved) = self.resolve(module, path) else {
                 issues.insert(format!("unresolved alias {site} {path}"));
                 continue;
             };
-            let root = resolved.split("::").next().unwrap_or_default();
-            if !self.modules.contains(root) {
-                if path.starts_with("crate::") {
-                    issues.insert(format!("unresolved import {site} {path}"));
-                }
+            if self.missing(module, path, &resolved) {
+                issues.insert(format!("unresolved import {site} {path}"));
+            }
+            let Some(source) = owner(resolution::module(module)) else {
+                continue;
+            };
+            if !self
+                .modules
+                .contains(resolved.split("::").next().unwrap_or_default())
+            {
                 continue;
             }
             let Some(target) = owner(&resolved) else {
