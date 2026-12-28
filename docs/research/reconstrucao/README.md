@@ -7,8 +7,8 @@
 | Unidade | Resultado | Limite |
 |---|---:|---|
 | Arquivos versionados inventariados | 3.642 | Conteúdo local inicial, incluindo 18 modificados |
-| Leituras integrais com análise individual | 1244 | 647 séries JSONL com análise estruturada e 597 outros arquivos, incluindo tabelas lidas por registro |
-| Análises integrais pendentes | 2.398 | Inclui leituras parciais e material binário a inspecionar pelo formato |
+| Leituras integrais com análise individual | 1290 | 647 séries JSONL com análise estruturada e 643 outros arquivos, incluindo tabelas lidas por registro |
+| Análises integrais pendentes | 2.352 | Inclui leituras parciais e material binário a inspecionar pelo formato |
 | Arquivos refatorados | 0 | Fase 1 |
 | Entradas locais fora do Git principal | 28 | 27 arquivos e a raiz do repositório independente website, preservados separadamente |
 
@@ -57,6 +57,9 @@ Os TSV de análise usam a chave caminho. As doze colunas são caminho, responsab
 | [studio](studio.tsv) | 68 | [Administração, catálogo e Studio](studio.md) |
 | [hospedeiro](hospedeiro.tsv) | 24 | [Darwin, instalação e pontes](hospedeiro.md) |
 | [pacotes](pacotes.tsv) | 24 | [Pacotes e consultas Android](pacotes.md) |
+| [restantes_core](restantes_core.tsv) | 33 | [Contratos e utilitários restantes de Core e shared](restantes_core.md) |
+| [display](display.tsv) | 10 | [Tela lógica e entrada](display.md) |
+| [coleta](coleta.tsv) | 3 | [Fidelidade dos perfis e dos gráficos de CPU](coleta.md) |
 
 ## Como interpretar os levantamentos
 
@@ -71,6 +74,8 @@ A impressão usa DefaultHasher apenas para agrupar candidatos no mesmo levantame
 * O resultado diferencial avulso disponível na abertura identificava 4a6b3578 alterado e um caso. A inspeção inicial de processos não mostrou executor Cargo ou Aether ativo. Nenhuma bateria retomada.
 
 ## Evidência local e continuação
+
+Sobre b1282601, 46 novas análises. Recontagem 140349.1Yxqu8N2 e integridade dos 356 itens originais 140355.cwMMEZAz. O limite de 1 GiB recusou a sincronização em 135548.gQsP7Skg. Reduzida a concorrência, as pesquisas nativas em originais vigentes e o processamento de inventários via ctx_execute continuaram. O espaço voltou acima do limite sem exclusão de arquivos. Sync de 3.554 fontes, verify 140248.umDiv001 e busca específica por folhas em coleta.md. Os perfis brutos contêm dados locais e foram analisados separadamente em memória sem indexação. Leituras diretas para análise integral e precisão. ctx_stats registrou 158 chamadas, 0 B poupados na sessão e 97,5% de redução histórica de projeto. RTK em Git e consultas operacionais com ganho global de 36,6%. Não atribuir esses percentuais ao lote.
 
 Sobre 42d77137, 150 análises adicionais. Integridade das 356 entradas iniciais em 135306.WnIby90X e 1.244 caminhos sem duplicação em 135316.W7nsu8IH após corrigir delimitadores em dez linhas novas. O sync parcial cobriu 3.547 fontes. As buscas com prefixo de diretório falharam no stdio, repetidas por arquivo exato. O log privado recusado por estar fora da sessão permaneceu no lugar. ctx_execute processou inventário e tabelas a partir da base do projeto e reconferiu as 34 linhas de cruzamento. Leituras diretas de trechos de evidência e fontes para completude. Não há contagem confiável da fração de leituras. Em ctx_stats, 130 chamadas e 0 B poupados na sessão, 97,5% de redução histórica do projeto. RTK via daily e consultas operacionais, 35,7% de ganho global. Sem inferir economia deste lote.
 

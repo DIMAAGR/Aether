@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-28 · [AET-241](../../tasks/241-reconstrucao-core.md) · 1,290 files assessed.** [Independent analysis of 106 stored CPU profiles](../research/reconstrucao/coleta.md) reproduced excess folded weights in all 106. Parsing the entire indentation restored root totals. Checking totals alone missed incorrect leaf attribution in 65 profiles under a partial correction. [Core and shared](../research/reconstrucao/restantes_core.md) now have full file coverage. No runtime execution or product change.
+
 **2026-12-28 · [AET-241](../../tasks/241-reconstrucao-core.md) · 1,244 files assessed.** The [QuickCore cross-check](../research/reconstrucao/cruzamento.md) verified all 7,362 archived b55 inputs and the audit binary. Of 33 pinned Java sources, an independent syntax pass confirmed 59 recorded lookups and identified an unlisted local URI grant dependency. [Host review](../research/reconstrucao/hospedeiro.md) flagged recursive cleanup without proof of session ownership. No product changes or new runtime tests.
 
 **2026-12-28 · [AET-241](../../tasks/241-reconstrucao-core.md) · 1,094 files assessed.** The [timing audit](../research/reconstrucao/tempos.md) mapped 49 instrumentation sites to 47 labels. Two retained sessions showed a 1 µs grid for wall times. Verified input sizes explain the additional 11,819 bytes in APEX processing. The [window review](../research/reconstrucao/janela.md) distinguishes acknowledgements from frames actually displayed. Static and historical evidence only.
