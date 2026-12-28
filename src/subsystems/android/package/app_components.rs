@@ -6,7 +6,7 @@ use super::super::manifest::{
     REQ_NAVIGATION, REQ_TOUCH_SCREEN, REQUIRED, ServiceDeclaration, VERSION,
 };
 use super::super::parcel_info::{
-    ConfigurationInfo, FeatureGroupInfo, FeatureInfo, ItemInfo, PermissionInfo, SigningInfo,
+    ConfigurationInfo, FeatureGroupInfo, FeatureInfo, PermissionInfo, SigningInfo,
 };
 use super::super::permission_decl;
 use super::*;
@@ -174,24 +174,14 @@ pub(crate) fn complete(
     let shared = flags & !PARTS;
     if flags & GET_PERMISSIONS != 0 {
         let mut declared = Vec::new();
-        for attributes in &manifest.declared.permissions {
-            // Neither a label, a group nor a description is modelled.
-            let named = |a: &&Attribute| matches!(a.name.as_str(), "name" | "protectionLevel");
-            if attributes.iter().filter(named).count() != attributes.len() {
-                return Err(unsupported("a described permission"));
-            }
-        }
         for definition in permission_decl::definitions(manifest)? {
-            declared.push(PermissionInfo {
-                item: ItemInfo {
-                    name: Some(definition.name),
-                    package_name: Some(definition.package),
-                    show_user_icon: USER_NULL,
-                    ..Default::default()
-                },
-                protection_level: definition.protection_level,
-                flags: PERMISSION_INSTALLED,
-            });
+            if let Some(attribute) = &definition.described.unknown {
+                return Err(unsupported(format!("a permission with android:{attribute}")));
+            }
+            let mut info = PermissionInfo::of(definition);
+            info.item.show_user_icon = USER_NULL;
+            info.flags |= PERMISSION_INSTALLED;
+            declared.push(info);
         }
         info.permissions = some(declared);
         if !requested.is_empty() {

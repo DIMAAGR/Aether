@@ -221,6 +221,8 @@ enum Destination {
     Host(crate::android::intent::HostRequest, Option<i32>),
     /// Staged APK handoff to Aether Installer after `REQUEST_INSTALL_PACKAGES` consent.
     InstallApk(String, Option<i32>),
+    /// The question of an install session, by its number.
+    Confirm(i32, Option<i32>),
     Private(Box<LaunchActivity>, Option<i32>),
     /// An Activity of another installed app.
     Neighbor(Box<Intent>, Option<i32>),
@@ -303,6 +305,7 @@ impl<A: App> ActivityAuthority<'_, A> {
                     _ => START_INTENT_NOT_RESOLVED,
                 });
             }
+            Destination::Confirm(id, wanted) => return self.confirm_install(id, wanted),
             Destination::Unresolved(code) => {
                 eprintln!("activity-authority: no Activity for the intent, start={code}");
                 return Ok(code);
@@ -838,6 +841,9 @@ impl<A: App> ActivityAuthority<'_, A> {
         if !matches!(self.state, State::Resumed | State::Pausing) {
             return Err(out_of_order(self.state));
         }
+        if let Some(id) = self.confirmation_of(&intent) {
+            return self.confirm_install(id, None);
+        }
         intent.flags |= NEW_TASK;
         // Whose the Intent is was settled when the sender was created.
         intent.content_user_hint = -2;
@@ -1075,6 +1081,9 @@ impl<A: App> ActivityAuthority<'_, A> {
                 intent.action
             );
             return Ok(Destination::Settings(wanted, reason));
+        }
+        if let (None, Some(id)) = (&data, self.confirmation_of(&intent)) {
+            return Ok(Destination::Confirm(id, wanted));
         }
         if intent.component.is_none()
             && intent.package.is_none()

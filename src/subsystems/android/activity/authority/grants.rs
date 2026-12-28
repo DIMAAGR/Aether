@@ -449,6 +449,7 @@ impl<A: App> ActivityAuthority<'_, A> {
     pub(super) fn settings_left(&mut self) -> io::Result<()> {
         let (token, wanted) = self.away.take().ok_or(io::ErrorKind::InvalidData)?;
         self.refresh_choices();
+        self.source_answered();
         let told = match wanted {
             // The settings of r1 end without a result.
             Some(request) => self.deliver(token, request, 0, None),
@@ -570,15 +571,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         let Some(def) = self.start.permissions.definition(&name) else {
             return Ok(None);
         };
-        Ok(Some(crate::android::package::parcel_info::PermissionInfo {
-            item: crate::android::package::parcel_info::ItemInfo {
-                name: Some(def.name.clone()),
-                package_name: Some(def.package.clone()),
-                ..Default::default()
-            },
-            protection_level: def.protection_level,
-            flags: 0,
-        }))
+        Ok(Some(crate::android::package::parcel_info::PermissionInfo::of(def.clone())))
     }
 
     fn own_permission(&mut self, call: &Call<'_>) -> Result<i32, Refusal> {

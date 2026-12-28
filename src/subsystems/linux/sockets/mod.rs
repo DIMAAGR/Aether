@@ -1111,9 +1111,23 @@ pub(super) fn get_peer_name(args: [u64; 6]) -> Result<i64, Pending> {
     Ok(0)
 }
 
-/// `getsockname`. No Unix socket here has asked for its own name yet.
+/// `getsockname`. Bionic's Java layer closes a socket that a thread waits on
+/// by putting one end of a local pair in its place, and that thread then asks
+/// here. The servers with a name are in [`inet`].
 pub(super) fn get_own_name(args: [u64; 6]) -> Result<i64, Pending> {
-    inet::name(args, false).unwrap_or(Err(Pending("getsockname de socket Unix")))
+    if let Some(result) = inet::name(args, false) {
+        return result;
+    }
+    let [fd, output, length, ..] = args;
+    let waiting = (FILES.lock().unwrap_or_else(|e| e.into_inner()))
+        .unconnected_unix(fd as i32)
+        .is_some();
+    if !waiting && packets::find(fd as i32).is_none() {
+        if let Err(errno) = endpoint(fd as i32) {
+            return Ok(errno);
+        }
+    }
+    inet::write_sized(output, length, &(AF_UNIX as u16).to_le_bytes())
 }
 
 pub(super) fn listen(args: [u64; 6]) -> Result<i64, Pending> {
@@ -1126,6 +1140,7 @@ pub(super) fn get_option(args: [u64; 6]) -> Result<i64, Pending> {
     }
     const SO_LINGER: u64 = 13;
     const SO_TYPE: u64 = 3;
+    const SO_ERROR: u64 = 4;
     const SO_DOMAIN: u64 = 39;
     let [fd, level, option, output, length, ..] = args;
     const SO_PEERCRED: u64 = 17;
@@ -1142,7 +1157,7 @@ pub(super) fn get_option(args: [u64; 6]) -> Result<i64, Pending> {
     if level != SOL_SOCKET
         || !matches!(
             option,
-            SO_DOMAIN | SO_TYPE | SO_LINGER | SO_SNDBUF | SO_RCVBUF
+            SO_DOMAIN | SO_TYPE | SO_ERROR | SO_LINGER | SO_SNDBUF | SO_RCVBUF
         )
     {
         if app_network().is_some() {
@@ -1162,8 +1177,11 @@ pub(super) fn get_option(args: [u64; 6]) -> Result<i64, Pending> {
     } else if matches!(option, SO_SNDBUF | SO_RCVBUF) {
         return Ok(-92); // ENOPROTOOPT
     }
-    if option == SO_DOMAIN {
-        value = AF_UNIX;
+    match option {
+        SO_DOMAIN => value = AF_UNIX,
+        // A failure here is told by the call that meets it, not kept.
+        SO_ERROR => value = 0,
+        _ => {}
     }
     let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
     let mut count = [0; 4];

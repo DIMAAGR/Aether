@@ -177,12 +177,15 @@ impl Descriptors {
         }) else {
             return Err(io::ErrorKind::PermissionDenied.into());
         };
+        // An app writes in the storage only below its own directories.
+        let locks = Some(private.root.try_clone()?);
         let credentials = Credentials::app(private.credentials.uid, &private.credentials.level);
         self.shared = Some(Volume {
             scope: Some(vec![(MOUNT.to_vec(), root.try_clone()?)]),
             root,
             credentials,
             shared: Some(access),
+            locks,
             recovery: RefCell::default(),
             apk_reader: false,
             filesystem,

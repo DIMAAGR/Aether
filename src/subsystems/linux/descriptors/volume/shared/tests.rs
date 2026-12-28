@@ -482,6 +482,33 @@ fn an_app_maps_its_own_files_but_never_as_code() {
 }
 
 #[test]
+fn an_app_writes_its_files_again_from_the_start() {
+    const TRUNCATE: u32 = 0x201; // O_WRONLY | O_TRUNC
+    let storage = Storage::new();
+    let own = format!("/storage/emulated/0/Android/data/{PACKAGE}");
+    fs::create_dir(storage.0.join("s/0/Android/data").join(PACKAGE)).unwrap();
+    fs::write(
+        storage.0.join(format!("s/0/Android/data/{PACKAGE}/note")),
+        b"long",
+    )
+    .unwrap();
+    for everything in [false, true] {
+        let mut table = storage.session(everything, u32::MAX);
+        // The sandbox of the Mac gives no app a write above the user.
+        let above = storage.0.join("s");
+        fs::set_permissions(&above, fs::Permissions::from_mode(0o500)).unwrap();
+        let fd = open(&mut table, &format!("{own}/note"), TRUNCATE);
+        fs::set_permissions(&above, fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(fd >= 0, "{fd}");
+        assert_eq!(
+            fs::read(storage.0.join(format!("s/0/Android/data/{PACKAGE}/note"))).unwrap(),
+            b""
+        );
+        assert_eq!(fs::read_dir(&above).unwrap().count(), 1);
+    }
+}
+
+#[test]
 fn an_app_sets_the_times_of_its_own_files_and_folders() {
     let storage = Storage::new();
     let mut table = storage.session(true, u32::MAX);

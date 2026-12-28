@@ -1,1 +1,14 @@
 /system/lib64/libjnigraphics.so
+/system/lib64/libaudioeffect_jni.so
+/system/lib64/libOpenSLES.so
+/system/lib64/libOpenMAXAL.so
+/system/lib64/libwilhelm.so
+/system/lib64/libstagefright_http_support.so
+/system/lib64/libaaudio.so
+/system/lib64/libaaudio_internal.so
+/system/lib64/com.android.media.aaudio-aconfig-cc.so
+/system/lib64/aaudio-aidl-cpp.so
+/system/lib64/libamidi.so
+/system/lib64/libstdc++.so
+/system/lib64/libcamera2ndk.so
+/system/lib64/android.companion.virtualdevice.flags-aconfig-cc.so

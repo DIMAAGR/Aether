@@ -882,6 +882,8 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
     private func settingsLeft() {
         guard away else { return }
         away = false
+        // What the user went there for goes on without another click.
+        (window?.contentView as? AndroidContent)?.click.release()
         sendSettingsLeft()
         print("settings left")
     }
@@ -982,6 +984,8 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         if kind == 11 { return askPermission(text.components(separatedBy: "\n")) }
         if kind == 17 { return chooseAccount(text.components(separatedBy: "\n")) }
         if kind == 12 { return openSettings(text.components(separatedBy: "\n")) }
+        // A store asks after its download, long after the click.
+        if kind == 16 && filesDue != 1 { return askInstaller(URL(fileURLWithPath: text, isDirectory: true)) }
         guard !closing, last > 0, !text.isEmpty, let window, window.isKeyWindow,
               NSApp.isActive, window.occlusionState.contains(.visible),
               let view = window.contentView as? AndroidContent else { return false }
@@ -1152,6 +1156,40 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
               let handle = try? FileHandle(forReadingFrom: file) else { return false }
         defer { try? handle.close() }
         return (try? handle.read(upToCount: 4)) == Data([0x50, 0x4b, 0x03, 0x04])
+    }
+
+    /// Opens the Aether Installer for a click of the last seconds, and
+    /// otherwise asks. No to this is no to the installation: its files go, and
+    /// the authority sees that as when the Aether Installer closes.
+    private func askInstaller(_ folder: URL) -> Bool {
+        guard !closing, !away, last > 0, let window, window.attachedSheet == nil else { return false }
+        let view = window.contentView as? AndroidContent
+        if window.isKeyWindow && NSApp.isActive && window.occlusionState.contains(.visible)
+            && view?.click.consume(within: 10) == true { return installApk(folder) }
+        #if AETHER_APP_SCRIPT || AETHER_COUNTER_CLICKS || AETHER_DRAWABLE_EVIDENCE
+        print("installer refused without a click")
+        return false
+        #else
+        toast?.removeFromSuperview()
+        toast = nil
+        let alert = NSAlert()
+        alert.messageText = "“\(window.title)” quer instalar um aplicativo"
+        alert.informativeText = "O Aether Installer mostra qual é o aplicativo antes de instalar."
+        // A key typed for the app must not answer.
+        alert.addButton(withTitle: "Continuar").keyEquivalent = ""
+        alert.addButton(withTitle: "Cancelar").keyEquivalent = ""
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard let self, !self.ending else { return }
+            if response == .alertFirstButtonReturn && self.installApk(folder) { return }
+            let files = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+            for file in files ?? [] where file.pathExtension.lowercased() == "apk" {
+                try? FileManager.default.removeItem(at: file)
+            }
+            print("installer declined")
+        }
+        print("installer prompt shown")
+        return true
+        #endif
     }
 
     private func installApk(_ folder: URL) -> Bool {

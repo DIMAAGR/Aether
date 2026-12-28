@@ -91,6 +91,15 @@ private final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
           });
         })();
         """
+    /// The text of a page that names no font has no serifs on Android. Any rule
+    /// of the page is stronger, and its document stays as it is.
+    private static let letters = """
+        (() => {
+          const sheet = new CSSStyleSheet();
+          sheet.replaceSync(":where(html){font-family:sans-serif}");
+          document.adoptedStyleSheets = [sheet, ...document.adoptedStyleSheets];
+        })();
+        """
     /// Marks what the app searches without a change to the document, and
     /// answers which mark is the current one and how many there are.
     private static let search = #"""
@@ -245,6 +254,8 @@ private final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
         }
         content.addUserScript(WKUserScript(source: Page.watch, injectionTime: .atDocumentStart, forMainFrameOnly: true,
                                            in: Page.world))
+        content.addUserScript(WKUserScript(source: Page.letters, injectionTime: .atDocumentStart,
+                                           forMainFrameOnly: false, in: Page.world))
         if !pages.internet {
             // Not a request, so the rules do not see it.
             add("for(const n of ['RTCPeerConnection','webkitRTCPeerConnection','WebTransport'])" +
@@ -348,9 +359,20 @@ private final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
         guard let web, !clip.isHidden else { return done(nil, .zero) }
         let part = WKSnapshotConfiguration()
         part.rect = clip.bounds.offsetBy(dx: -web.frame.minX, dy: -web.frame.minY)
-        let place = clip.frame
+        let place = clip.frame, behind = clip.layer?.backgroundColor
         web.takeSnapshot(with: part) { image, _ in
-            done(image?.cgImage(forProposedRect: nil, context: nil, hints: nil), place)
+            guard let page = image?.cgImage(forProposedRect: nil, context: nil, hints: nil),
+                  let all = CGContext(data: nil, width: page.width, height: page.height, bitsPerComponent: 8,
+                                      bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            else { return done(nil, place) }
+            let whole = CGRect(x: 0, y: 0, width: page.width, height: page.height)
+            if let behind {
+                all.setFillColor(behind)
+                all.fill(whole)
+            }
+            all.draw(page, in: whole)
+            done(all.makeImage(), place)
         }
     }
 

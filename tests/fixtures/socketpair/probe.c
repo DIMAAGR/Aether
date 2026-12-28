@@ -85,6 +85,17 @@ int main(int argc, char **argv) {
     CHECK(recvmsg(stream[0], &incoming_stream, local_flags) == -1 && errno == EAGAIN);
     CHECK(close(stream[1]) == 0 && read(stream[0], part, 1) == 0);
     CHECK(recvmsg(stream[0], &incoming_stream, local_flags) == 0);
+    // libcore puts such an end over a socket that it closes under a thread,
+    // and that thread asks for the error and the name of what it finds.
+    int failure = -1;
+    socklen_t told = sizeof(failure);
+    CHECK(getsockopt(stream[0], SOL_SOCKET, SO_ERROR, &failure, &told) == 0);
+    CHECK(failure == 0 && told == sizeof(failure));
+    struct sockaddr_storage own = {0};
+    told = sizeof(own);
+    CHECK(getsockname(stream[0], (struct sockaddr *)&own, &told) == 0);
+    CHECK(own.ss_family == AF_UNIX && told == sizeof(sa_family_t));
+    CHECK(getsockname(granted, (struct sockaddr *)&own, &told) == -1 && errno == ENOTSOCK);
     CHECK(close(stream[0]) == 0);
     puts("socketpair: anonymous stream blocking partial reads reverse peek nonblock eof");
     int pair[2] = {-1, -1};

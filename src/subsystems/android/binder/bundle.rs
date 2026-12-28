@@ -317,6 +317,33 @@ impl PrivateExtras {
         });
     }
 
+    /// `Intent.fillIn` of the extras: these, and those of `other` under keys
+    /// that are not here. `None` when a value has no known length, or when
+    /// `other` brings an object, whose place would change.
+    pub(crate) fn filled(mut self, other: Self) -> Option<Self> {
+        if !other.local_binders.is_empty() || !other.handles.is_empty() {
+            return None;
+        }
+        if self.body.is_empty() {
+            return Some(other);
+        }
+        let mut body = self.body.to_vec();
+        {
+            let own = self.spans(true).ok()?;
+            let mut count = own.len();
+            for entry in other.spans(true).ok()? {
+                if own.iter().all(|kept| kept.key != entry.key) {
+                    body.extend_from_slice(&other.body[entry.span]);
+                    count += 1;
+                }
+            }
+            let count = i32::try_from(count).ok().filter(|count| *count <= MAX_ENTRIES)?;
+            body[..4].copy_from_slice(&count.to_le_bytes());
+        }
+        self.body = body.into();
+        Some(self)
+    }
+
     /// The entries that an intent for the system may carry. A value without a
     /// known length ends the read with an error, never a guess.
     pub(crate) fn entries(&self) -> io::Result<Vec<(String, Extra<'_>)>> {
@@ -747,6 +774,30 @@ pub(crate) fn write(writer: &mut Writer, mut entries: Vec<(&str, Reply<'_>)>) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn extras_that_fill_in_do_not_replace_and_bring_no_object() {
+        let extras = |entries: &[(&str, i32)]| {
+            let mut body = Writer::default();
+            body.i32(entries.len() as i32);
+            for (key, value) in entries {
+                body.string(key).i32(VAL_INTEGER).i32(*value);
+            }
+            PrivateExtras::of(body.bytes)
+        };
+        let both = extras(&[("id", 1), ("own", 2)]).filled(extras(&[("id", 9), ("status", 3)]));
+        let expected = [("id", 1), ("own", 2), ("status", 3)]
+            .map(|(key, value)| (key.to_string(), Extra::Integer(value)));
+        assert_eq!(both.unwrap().asked_entries().unwrap(), expected);
+        assert_eq!(PrivateExtras::default().filled(extras(&[("a", 1)])), Some(extras(&[("a", 1)])));
+        assert_eq!(extras(&[("a", 1)]).filled(PrivateExtras::default()), Some(extras(&[("a", 1)])));
+        let mut live = extras(&[("b", 1)]);
+        live.handles = [(0, 7)].into();
+        assert_eq!(extras(&[("a", 1)]).filled(live), None);
+        let mut unknown = Writer::default();
+        unknown.i32(1).string("x").i32(99).i32(0);
+        assert_eq!(PrivateExtras::of(unknown.bytes).filled(extras(&[("a", 1)])), None);
+    }
 
     #[test]
     fn keys_follow_the_java_hash_order() {

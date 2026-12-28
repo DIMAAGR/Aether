@@ -15,6 +15,7 @@ use std::{
 pub(super) const GET_ACTIVE_NETWORK: u32 = 1;
 const GET_ACTIVE_NETWORK_INFO: u32 = 3;
 const GET_NETWORK_INFO: u32 = 5;
+const GET_NETWORK_INFO_FOR_UID: u32 = 6;
 const GET_ALL_NETWORK_INFO: u32 = 7;
 const GET_NETWORK_FOR_TYPE: u32 = 8;
 pub(super) const GET_ALL_NETWORKS: u32 = 9;
@@ -59,6 +60,7 @@ pub(super) fn known(code: u32) -> bool {
             | GET_ACTIVE_NETWORK
             | GET_ACTIVE_NETWORK_INFO
             | GET_NETWORK_INFO
+            | GET_NETWORK_INFO_FOR_UID
             | GET_ALL_NETWORK_INFO
             | GET_NETWORK_FOR_TYPE
             | GET_ALL_NETWORKS
@@ -511,13 +513,18 @@ impl Networks {
             GET_NETWORK_INFO | GET_NETWORK_FOR_TYPE => {
                 asked = Some(request.i32().map_err(malformed)?);
             }
-            GET_LINK_PROPERTIES | GET_NETWORK_CAPABILITIES => {
+            GET_LINK_PROPERTIES | GET_NETWORK_CAPABILITIES | GET_NETWORK_INFO_FOR_UID => {
                 if request.i32().map_err(malformed)? != 0 {
                     asked = Some(request.i32().map_err(malformed)?);
                 }
                 if call.code == GET_NETWORK_CAPABILITIES {
                     request.nullable_string().map_err(malformed)?;
                     request.nullable_string().map_err(malformed)?;
+                }
+                if call.code == GET_NETWORK_INFO_FOR_UID {
+                    // No network is blocked here, for any uid.
+                    request.i32().map_err(malformed)?;
+                    request.i32().map_err(malformed)?;
                 }
             }
             _ => {}
@@ -546,6 +553,9 @@ impl Networks {
                 }
             }
             GET_ACTIVE_NETWORK_INFO if current.is_some() => {
+                network_info(reply, TYPE_ETHERNET, true);
+            }
+            GET_NETWORK_INFO_FOR_UID if known.is_some() => {
                 network_info(reply, TYPE_ETHERNET, true);
             }
             // The radio is there, turned off, as `WifiManager` says.
@@ -874,6 +884,13 @@ mod tests {
         };
         assert_eq!(info(&mut networks, 0), [0; 8]); // no mobile radio
         assert_ne!(info(&mut networks, TYPE_WIFI), info(&mut networks, 9));
+        let of = |networks: &mut Networks, id: i32| {
+            ask(networks, GET_NETWORK_INFO_FOR_UID, |w| {
+                w.i32(1).i32(id).i32(10_009).i32(0);
+            })
+        };
+        assert_eq!(of(&mut networks, 100), (0, info(&mut networks, 9)));
+        assert_eq!(of(&mut networks, 101), (0, [0; 8].into()));
         networks.probe = || None;
         assert_eq!(ask(&mut networks, GET_ACTIVE_NETWORK, |_| {}).1, [0; 8]);
     }

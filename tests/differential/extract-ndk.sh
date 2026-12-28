@@ -1,5 +1,5 @@
 #!/bin/sh
-# Original NDK libraries that no framework closure already projects (AET-183).
+# Original libraries, of the NDK and of the framework, that no framework closure already projects (AET-183).
 set -eu
 cd "$(dirname "$0")/../.."
 
@@ -16,7 +16,7 @@ trap 'rm -rf -- "$scratch"' EXIT
 catalog=src/subsystems/linux/arch/aarch64_darwin/art-images.tsv
 while IFS= read -r guest; do
     name=${guest#/system/lib64/}
-    case "$name" in ""|*/*|*[!a-zA-Z0-9_.-]*) exit 1 ;; esac
+    case "$name" in ""|*/*|*[!a-zA-Z0-9_.+-]*) exit 1 ;; esac
     digest=$(awk -v path="$guest" '$6 == path { print $1 }' "$catalog")
     test -n "$digest"
     "$debugfs" -R "dump $guest $scratch/$name" "$image?offset=3145728"

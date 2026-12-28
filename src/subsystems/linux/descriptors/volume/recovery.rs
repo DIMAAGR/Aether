@@ -435,7 +435,8 @@ impl Volume {
             }
         }
         let name = b".aether-wal-locks==deleted==";
-        let open = |create| private_files::open(&self.root, name, true, true, create);
+        let root = self.locks.as_ref().unwrap_or(&self.root);
+        let open = |create| private_files::open(root, name, true, true, create);
         let file = match open(false) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => match open(true) {
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => open(false),
@@ -448,7 +449,7 @@ impl Volume {
         if !meta.is_file()
             || meta.nlink() != 1
             || meta.mode() & 0o077 != 0
-            || meta.uid() != self.root.metadata().map_err(host)?.uid()
+            || meta.uid() != root.metadata().map_err(host)?.uid()
             || private_files::attribute(&file, c"aether.android.inode")
                 .map_err(host)?
                 .is_some()

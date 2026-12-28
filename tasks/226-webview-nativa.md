@@ -134,6 +134,11 @@ As fotos juntam a imagem do app e a da página. Não são uma captura da tela do
 - Decidir como o provedor chega ao usuário final. Hoje é instalado à mão, no laboratório.
 - Nome público que resolve para o Mac, com `INTERNET`.
 
+### Letra padrão e foto de teste · 28/12/2026 (0.23.66+224)
+
+- Página sem fonte declarada usa letra sem serifa, como no Android. A folha tem especificidade zero, e qualquer regra da página prevalece. Dois casos novos na biblioteca.
+- A foto do roteiro ignorava a cor atrás de uma página transparente e sugeria um defeito que a janela não tem. Corrigida só a foto.
+
 ## Critérios de aceite
 
 - [x] Página local em app de teste: carregar, clicar, digitar, voltar e ponte JavaScript nos dois sentidos.

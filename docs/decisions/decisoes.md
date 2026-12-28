@@ -1663,7 +1663,7 @@ O texto do aviso precisa dizer que um app passa a confiar no microG como se foss
 **Decisão.** Toda instalação originada de um app Android passa pelo **pipeline oficial do Aether** (`core/app/activity`) e pela interface nativa **Aether Installer**, produzindo um container `.aet` completo com `.app`, ícone, integração com Finder/Spotlight/Dock e gerenciamento no Aether Settings.
 
 - `REQUEST_INSTALL_PACKAGES` é modelado como acesso especial por aplicativo (**"Instalar apps desconhecidos"** / **"Permitir desta fonte"** no Aether Settings e equivalente na CLI), desligado por padrão. Nunca é concedido em `checkPermission` e nunca autoriza instalações silenciosas irrestritas.
-- **Primeira instalação** sempre exige consentimento explícito do usuário no Aether Installer (`STATUS_PENDING_USER_ACTION`).
+- **Primeira instalação** sempre exige consentimento explícito do usuário no Aether Installer (`STATUS_PENDING_USER_ACTION`). Desde a `0.23.66+224` o aviso leva a `Intent` da pergunta, como no r1, e o app a abre. Sem clique recente a janela confirma antes de abrir o Aether Installer.
 - **Atualização automática** (`UPDATE_PACKAGES_WITHOUT_USER_ACTION` + `USER_ACTION_NOT_REQUIRED`) só é elegível conforme as regras do Android 15: fonte autorizada pelo usuário, pacote já instalado com o mesmo instalador / `updateOwnerPackageName`, mesma assinatura e integridade verificada.
 - A procedência (`initiating`, `installing`, `originating`, `updateOwner`, `packageSource`) é persistida na instalação e exposta via `getInstallerPackageName` / `getInstallSourceInfo`.
 - O processo do app nunca escreve diretamente em `Applications/` nem cria `.app` por conta própria; o supervisor valida o APK/split APKs e os `content://` grants antes de encaminhar ao instalador.

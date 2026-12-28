@@ -7,9 +7,15 @@
 //! - `IPackageInstallerCallback.aidl` (`115123f1c8f195ab`)
 //!
 //! First installs are never silent: once staged and verified as valid APK
-//! archive(s), `commit` hands the package to **Aether Installer** for explicit
-//! user confirmation, gated behind `REQUEST_INSTALL_PACKAGES` and user consent.
-use super::{file_bridge::FileBridge, *};
+//! archive(s), `commit` gives the app the intent that opens the question, as r1
+//! does. That intent leads to **Aether Installer**, and to the settings first
+//! when the user has not allowed this source.
+use super::{
+    file_bridge::FileBridge,
+    handoff::{START_ABORTED, START_INTENT_NOT_RESOLVED},
+    *,
+};
+use crate::android::binder::bundle::{self, Extra, PrivateExtras, Reply};
 use crate::shared::algorithms::digest::sha256_stream_hex;
 use std::{
     collections::BTreeMap,
@@ -76,14 +82,16 @@ const GET_CHILD_SESSION_IDS: u32 = 21;
 const GET_PARENT_SESSION_ID: u32 = 24;
 const IS_STAGED: u32 = 25;
 const GET_INSTALL_FLAGS: u32 = 26;
+const REQUEST_USER_PREAPPROVAL: u32 = 27;
 const IS_APP_ENABLED_PERSISTENT: u32 = 28;
 const IS_REQUEST_UPDATE_OWNERSHIP: u32 = 29;
 
 pub(super) const MODE_FULL_INSTALL: i32 = 1;
 pub(super) const MODE_INHERIT_EXISTING: i32 = 2;
 
-pub(super) const STATUS_PENDING_USER_ACTION: i32 = -1;
+const STATUS_PENDING_USER_ACTION: i32 = -1;
 pub(super) const STATUS_SUCCESS: i32 = 0;
+pub(super) const STATUS_FAILURE_BLOCKED: i32 = 2;
 pub(super) const STATUS_FAILURE_ABORTED: i32 = 3;
 pub(super) const STATUS_FAILURE_INVALID: i32 = 4;
 pub(super) const STATUS_FAILURE_INCOMPATIBLE: i32 = 7;
@@ -97,6 +105,13 @@ const EXTRA_SESSION_ID: &str = "android.content.pm.extra.SESSION_ID";
 const EXTRA_STATUS: &str = "android.content.pm.extra.STATUS";
 const EXTRA_STATUS_MESSAGE: &str = "android.content.pm.extra.STATUS_MESSAGE";
 const EXTRA_PACKAGE_NAME: &str = "android.content.pm.extra.PACKAGE_NAME";
+const CONFIRM_INSTALL: &str = "android.content.pm.action.CONFIRM_INSTALL";
+const INSTALLER_PACKAGE: &str = "com.android.packageinstaller";
+const REJECTED: &str = "INSTALL_FAILED_ABORTED: User rejected permissions";
+const EXTRA_LEGACY_STATUS: &str = "android.content.pm.extra.LEGACY_STATUS";
+const EXTRA_PRE_APPROVAL: &str = "android.content.pm.extra.PRE_APPROVAL";
+/// `PackageManager.INSTALL_FAILED_PRE_APPROVAL_NOT_AVAILABLE`.
+const PRE_APPROVAL_NOT_AVAILABLE: i32 = -129;
 
 /// Eligibility rules for silent updates (`UPDATE_PACKAGES_WITHOUT_USER_ACTION`)
 /// per Android 15 r1 and ADR 107. First installations are never silent.
@@ -128,11 +143,16 @@ pub(super) fn status_fill_intent(
     status: i32,
     message: Option<&str>,
     package_name: Option<&str>,
+    preapproval: Option<i32>,
 ) -> Option<Intent> {
     const BUNDLE_MAGIC: i32 = 0x4C44_4E42;
     const VAL_STRING: i32 = 0;
     const VAL_INTEGER: i32 = 1;
-    let count = 2 + i32::from(message.is_some()) + i32::from(package_name.is_some());
+    const VAL_BOOLEAN: i32 = 9;
+    let count = 2
+        + i32::from(message.is_some())
+        + i32::from(package_name.is_some())
+        + 2 * i32::from(preapproval.is_some());
     let mut body = Writer::default();
     body.i32(count);
     body.string(EXTRA_SESSION_ID).i32(VAL_INTEGER).i32(session_id);
@@ -143,6 +163,10 @@ pub(super) fn status_fill_intent(
     if let Some(pkg) = package_name {
         body.string(EXTRA_PACKAGE_NAME).i32(VAL_STRING).string(pkg);
     }
+    if let Some(legacy) = preapproval {
+        body.string(EXTRA_LEGACY_STATUS).i32(VAL_INTEGER).i32(legacy);
+        body.string(EXTRA_PRE_APPROVAL).i32(VAL_BOOLEAN).i32(1);
+    }
     let mut parcel = Writer::default();
     parcel.i32(body.bytes.len() as i32).i32(BUNDLE_MAGIC);
     parcel.bytes.extend_from_slice(&body.bytes);
@@ -152,6 +176,24 @@ pub(super) fn status_fill_intent(
     .ok()??;
     Some(Intent {
         extras: Some(extras),
+        ..Default::default()
+    })
+}
+
+/// The same for a session that needs the user, whom `question` leads to.
+fn question_fill_intent(session_id: i32, question: &Intent) -> Option<Intent> {
+    let mut object = Writer::default();
+    object.string("android.content.Intent");
+    question.write(&mut object);
+    let mut body = Writer::default();
+    body.i32(3);
+    body.string(EXTRA_SESSION_ID).i32(1).i32(session_id);
+    body.string(EXTRA_STATUS).i32(1).i32(STATUS_PENDING_USER_ACTION);
+    body.string("android.intent.extra.INTENT").i32(bundle::VAL_PARCELABLE);
+    body.i32(i32::try_from(object.bytes.len()).ok()?);
+    body.bytes.extend_from_slice(&object.bytes);
+    Some(Intent {
+        extras: Some(PrivateExtras::of(body.bytes)),
         ..Default::default()
     })
 }
@@ -299,6 +341,26 @@ fn skip_bitmap(request: &mut Reader<'_>) -> io::Result<()> {
     no_gainmap(request)
 }
 
+/// `PreapprovalDetails.writeToParcel`: what a store says the app will be.
+fn read_preapproval_details(request: &mut Reader<'_>) -> io::Result<()> {
+    const PLAIN: i32 = 1;
+    const HAS_ICON: i32 = 1;
+    let missing = || io::Error::from(io::ErrorKind::InvalidData);
+    if request.i32()? != 1 {
+        return Err(missing());
+    }
+    if request.i32()? & HAS_ICON != 0 {
+        skip_bitmap(request)?;
+    }
+    if request.i32()? != PLAIN {
+        return Err(io::ErrorKind::Unsupported.into());
+    }
+    for _ in ["label", "locale", "package"] {
+        request.string8()?.ok_or_else(missing)?;
+    }
+    Ok(())
+}
+
 /// A `Uri` as `writeParcelable` has it, told back as it came.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct PlainUri {
@@ -405,6 +467,8 @@ struct Session {
     sealed: bool,
     active: bool,
     committed: bool,
+    /// Its question is with the app, which opens it.
+    asked: bool,
     failed: bool,
     error_code: i32,
     error_message: Option<String>,
@@ -445,6 +509,7 @@ impl Session {
             sealed: false,
             active: true,
             committed: false,
+            asked: false,
             failed: false,
             error_code: 0,
             error_message: None,
@@ -648,9 +713,9 @@ pub(super) enum CommitOutcome {
     /// signature and met all Android 15 `UPDATE_PACKAGES_WITHOUT_USER_ACTION` rules.
     UpdatedSilently { id: i32, package: String },
     /// Ready for Aether Installer review (`staging` directory path, kept on success).
-    OpenInstaller { id: i32, status: i32 },
-    /// User has not enabled "Permitir desta fonte" yet.
-    NeedsUnknownSourcesConsent { id: i32 },
+    OpenInstaller { id: i32 },
+    /// The app has the intent that opens the question.
+    NeedsUser { id: i32 },
     /// Terminal failure before leaving the authority.
     Failed {
         id: i32,
@@ -664,6 +729,8 @@ pub(super) struct PackageInstaller {
     sessions: BTreeMap<i32, Session>,
     next_id: i32,
     callbacks: Vec<u32>,
+    /// The session that waits for the user to allow its source.
+    allowing: Option<i32>,
 }
 
 impl PackageInstaller {
@@ -710,6 +777,7 @@ impl PackageInstaller {
                 | GET_PARENT_SESSION_ID
                 | IS_STAGED
                 | GET_INSTALL_FLAGS
+                | REQUEST_USER_PREAPPROVAL
                 | IS_APP_ENABLED_PERSISTENT
                 | IS_REQUEST_UPDATE_OWNERSHIP
         )
@@ -1278,6 +1346,32 @@ impl<A: App> ActivityAuthority<'_, A> {
                 eprintln!("package-installer: commit outcome={outcome:?}");
                 reply.i32(0);
             }
+            // The Aether Installer asks once, with the files in hand. Android
+            // answers the same where the approval ahead is turned off, and
+            // the store goes on to the download and the commit.
+            REQUEST_USER_PREAPPROVAL => {
+                read_preapproval_details(&mut request).map_err(malformed)?;
+                let receiver = match request.i32().map_err(malformed)? {
+                    1 => request.nullable_local_binder().map_err(malformed)?,
+                    _ => return Err(malformed(io::ErrorKind::InvalidData.into())),
+                };
+                finish(&request)?;
+                let receiver = receiver.filter(|&node| self.senders.owns(Some(node)));
+                let session = self.own_session(id)?;
+                if session.sealed || session.committed {
+                    return Err(Refusal::Exception(EX_SECURITY, "Session already sealed".into()));
+                }
+                let package = session.params.app_package_name.clone();
+                let fill = status_fill_intent(
+                    id,
+                    STATUS_FAILURE_BLOCKED,
+                    Some("-129: Request user pre-approval is currently not available."),
+                    package.as_deref(),
+                    Some(PRE_APPROVAL_NOT_AVAILABLE),
+                );
+                self.send_status(receiver, fill);
+                reply.i32(0);
+            }
             IS_MULTI_PACKAGE | IS_STAGED | IS_REQUEST_UPDATE_OWNERSHIP => {
                 finish(&request)?;
                 let _ = self.own_session(id)?;
@@ -1363,7 +1457,6 @@ impl<A: App> ActivityAuthority<'_, A> {
                 "Need android.permission.REQUEST_INSTALL_PACKAGES to commit install session".into(),
             ));
         }
-        let allowed = self.installs_offered();
         let session = self.own_session_mut(id)?;
         if session.committed {
             return Err(Refusal::Exception(
@@ -1427,18 +1520,6 @@ impl<A: App> ActivityAuthority<'_, A> {
                     message,
                 });
             }
-        }
-        if !allowed {
-            self.deliver_status(
-                id,
-                STATUS_PENDING_USER_ACTION,
-                Some("Allow installing unknown apps in Aether Settings"),
-            );
-            let pkg = self.start.bind.package_name.clone();
-            if let Some(actions) = &mut self.start.actions {
-                let _ = actions.open_settings_for(&pkg, Some("install_packages"));
-            }
-            return Ok(CommitOutcome::NeedsUnknownSourcesConsent { id });
         }
         if names.len() > 1 {
             let staging = self.own_session(id)?.staging.clone();
@@ -1564,66 +1645,143 @@ impl<A: App> ActivityAuthority<'_, A> {
             }
         }
         let _ = write_source_metadata(&staging, &installer_pkg, package_source);
-        self.own_session_mut(id)?.committed = true;
+        let session = self.own_session_mut(id)?;
+        session.committed = true;
+        session.digest = Some(digest);
+        // A store that r1 trusts never has to show the question, so it hears
+        // only of the end. Another one shows it when it sees fit.
+        if self.start.permissions.store(uid) {
+            return self.hand_to_installer(id);
+        }
+        self.own_session_mut(id)?.asked = true;
+        self.deliver_question(id);
+        Ok(CommitOutcome::NeedsUser { id })
+    }
+
+    /// The session whose question `intent` opens (`ACTION_CONFIRM_INSTALL`).
+    pub(super) fn confirmation_of(&self, intent: &Intent) -> Option<i32> {
+        if intent.action.as_deref() != Some(CONFIRM_INSTALL)
+            || intent.component.is_some()
+            || intent.uri.is_some()
+            || !matches!(intent.package.as_deref(), None | Some(INSTALLER_PACKAGE))
+        {
+            return None;
+        }
+        let entries = intent.extras.as_ref()?.asked_entries().ok()?;
+        entries.iter().find_map(|(key, value)| match value {
+            Extra::Integer(id) if key == EXTRA_SESSION_ID => Some(*id),
+            _ => None,
+        })
+    }
+
+    /// `InstallStart` of r1: a source that the user has not allowed leads to
+    /// the settings first, and from there on to the question.
+    pub(super) fn confirm_install(
+        &mut self,
+        id: i32,
+        wanted: Option<i32>,
+    ) -> Result<i32, Refusal> {
+        let token = self.token();
+        if !self.installer.sessions.get(&id).is_some_and(|session| session.asked) {
+            eprintln!("package-installer: session {id} has no question");
+            if let Some(request) = wanted {
+                self.deliver(token, request, 0, None)?;
+            }
+            return Ok(0);
+        }
+        if self.installs_offered() {
+            self.hand_to_installer(id)?;
+            if let Some(request) = wanted {
+                self.deliver(token, request, 0, None)?;
+            }
+            return Ok(0);
+        }
+        let package = self.start.bind.package_name.clone();
+        let shown = (self.start.actions.as_mut())
+            .map(|actions| actions.open_settings_for(&package, Some("install_packages")));
+        Ok(match shown {
+            Some(Ok(true)) => {
+                self.installer.allowing = Some(id);
+                self.away = Some((token, wanted));
+                0
+            }
+            Some(Ok(false)) => START_ABORTED,
+            _ => START_INTENT_NOT_RESOLVED,
+        })
+    }
+
+    /// Back from the settings, where the user could allow this source.
+    pub(super) fn source_answered(&mut self) {
+        let Some(id) = self.installer.allowing.take() else {
+            return;
+        };
+        if !self.installer.sessions.get(&id).is_some_and(|session| session.asked) {
+            return;
+        }
+        if self.installs_offered() {
+            if let Err(Refusal::Exception(_, reason)) = self.hand_to_installer(id) {
+                eprintln!("package-installer: {reason}");
+            }
+        } else {
+            self.end_session(id, STATUS_FAILURE_ABORTED, Some(REJECTED));
+        }
+    }
+
+    /// The Aether Installer gets the files and asks the user.
+    fn hand_to_installer(&mut self, id: i32) -> Result<CommitOutcome, Refusal> {
+        let staging = self.own_session(id)?.staging.clone();
         let handed = match &mut self.start.actions {
-            Some(actions) => actions
-                .claim_share(1)
-                .and_then(|ok| {
-                    if ok {
-                        actions.open_installer(&staging)
-                    } else {
-                        Ok(false)
-                    }
-                })
-                .unwrap_or(false),
+            Some(actions) => actions.open_installer(&staging).unwrap_or(false),
             None => false,
         };
         // A script cannot use the Aether Installer. Whoever runs it installs
         // the staged files with the command line.
         #[cfg(feature = "counter-audit")]
-        let handed = handed || {
+        let handed = handed | {
             let kept = std::env::var_os("AETHER_AUDIT_INSTALL").is_some();
             if kept {
                 eprintln!("package-installer: staged in {}", staging.display());
             }
             kept
         };
+        let session = self.own_session_mut(id)?;
+        session.asked = false;
         if handed {
-            let session = self.own_session_mut(id)?;
             session.kept = true;
-            session.digest = Some(digest);
-            // A store that r1 trusts never has to show the question, so it
-            // hears only of the end.
-            if !self.start.permissions.store(uid) {
-                self.deliver_status(
-                    id,
-                    STATUS_PENDING_USER_ACTION,
-                    Some("Confirm installation in Aether Installer"),
-                );
-            }
-            Ok(CommitOutcome::OpenInstaller {
-                id,
-                status: STATUS_PENDING_USER_ACTION,
-            })
-        } else {
-            let session = self.own_session_mut(id)?;
-            session.failed = true;
-            session.error_code = STATUS_FAILURE_ABORTED;
-            session.error_message = Some("Aether Installer handoff aborted".into());
-            self.installer.notify(self.app, ON_SESSION_FINISHED, |w| {
-                w.i32(id).i32(0);
-            });
-            self.deliver_status(
-                id,
-                STATUS_FAILURE_ABORTED,
-                Some("Aether Installer handoff aborted"),
-            );
-            Ok(CommitOutcome::Failed {
-                id,
-                status: STATUS_FAILURE_ABORTED,
-                message: "Aether Installer handoff aborted".into(),
-            })
+            return Ok(CommitOutcome::OpenInstaller { id });
         }
+        let message = "Aether Installer handoff aborted";
+        self.end_session(id, STATUS_FAILURE_ABORTED, Some(message));
+        Ok(CommitOutcome::Failed {
+            id,
+            status: STATUS_FAILURE_ABORTED,
+            message: message.into(),
+        })
+    }
+
+    fn end_session(&mut self, id: i32, status: i32, message: Option<&str>) {
+        eprintln!("package-installer: session {id} ended status={status}");
+        self.deliver_status(id, status, message);
+        if let Some(mut session) = self.installer.sessions.remove(&id) {
+            session.kept = false;
+        }
+        self.installer.notify(self.app, ON_SESSION_FINISHED, |w| {
+            w.i32(id).i32(i32::from(status == STATUS_SUCCESS));
+        });
+    }
+
+    /// `sendOnUserActionRequired`.
+    fn deliver_question(&mut self, id: i32) {
+        let mut extras = Writer::default();
+        bundle::write(&mut extras, vec![(EXTRA_SESSION_ID, Reply::Integer(id))]);
+        let question = Intent {
+            action: Some(CONFIRM_INSTALL.into()),
+            package: Some(INSTALLER_PACKAGE.into()),
+            extras: PrivateExtras::read(&mut Reader::new(&extras.bytes)).ok().flatten(),
+            ..Default::default()
+        };
+        let receiver = self.installer.sessions.get(&id).and_then(|s| s.status_receiver);
+        self.send_status(receiver, question_fill_intent(id, &question));
     }
 
     /// Tells how the sessions ended that the Aether Installer had.
@@ -1651,16 +1809,9 @@ impl<A: App> ActivityAuthority<'_, A> {
             let (status, message) = if installed {
                 (STATUS_SUCCESS, None)
             } else {
-                (STATUS_FAILURE_ABORTED, Some("INSTALL_FAILED_ABORTED: User rejected permissions"))
+                (STATUS_FAILURE_ABORTED, Some(REJECTED))
             };
-            eprintln!("package-installer: session {id} ended status={status}");
-            self.deliver_status(id, status, message);
-            if let Some(mut session) = self.installer.sessions.remove(&id) {
-                session.kept = false;
-            }
-            self.installer.notify(self.app, ON_SESSION_FINISHED, |w| {
-                w.i32(id).i32(i32::from(installed));
-            });
+            self.end_session(id, status, message);
         }
     }
 
@@ -1670,8 +1821,17 @@ impl<A: App> ActivityAuthority<'_, A> {
         }) else {
             return;
         };
-        if let Some(fill) = status_fill_intent(id, status, message, pkg.as_deref()) {
-            let _ = self.send_pending(Some(receiver), Some(fill), None);
+        let fill = status_fill_intent(id, status, message, pkg.as_deref(), None);
+        self.send_status(Some(receiver), fill);
+    }
+
+    fn send_status(&mut self, receiver: Option<u64>, fill: Option<Intent>) {
+        let (Some(receiver), Some(fill)) = (receiver, fill) else {
+            eprintln!("package-installer: a status has no receiver or no extras");
+            return;
+        };
+        if let Err(refusal) = self.send_pending(Some(receiver), Some(fill), None) {
+            eprintln!("package-installer: status not delivered: {refusal:?}");
         }
     }
 }
@@ -1935,6 +2095,94 @@ mod tests {
     }
 
     #[test]
+    fn a_preapproval_is_read_to_its_end_and_told_as_not_available() {
+        let details = |icon: bool, kind: i32| {
+            let mut w = Writer::default();
+            w.i32(1).i32(i32::from(icon));
+            if icon {
+                w.i32(0).i32(4).i32(2).i32(-1).i32(1).i32(1).i32(4).i32(320);
+                w.i32(0).i32(4).i32(-1).i32(0);
+            }
+            w.i32(kind).string8(Some("Target")).string8(Some("en_US"));
+            w.string8(Some("dev.example.target"));
+            w
+        };
+        for (w, read) in [(details(false, 1), true), (details(true, 1), true), (details(false, 0), false)] {
+            let mut request = Reader::new(&w.bytes);
+            assert_eq!(read_preapproval_details(&mut request).is_ok(), read);
+            assert!(!read || request.is_empty());
+        }
+        let app = NoopApp;
+        let mut authority = owner(&app);
+        let id = create_session(&mut authority, MODE_FULL_INSTALL, None, 0).unwrap();
+        let mut ask = |sealed: bool| {
+            authority.installer.sessions.get_mut(&id).unwrap().sealed = sealed;
+            let mut w = Writer::default();
+            w.interface(SESSION_DESCRIPTOR);
+            w.bytes.extend_from_slice(&details(true, 1).bytes);
+            w.i32(1).null_binder();
+            let call = Call {
+                node: FIRST_SESSION_NODE + id as u64,
+                pid: 2,
+                security_context: b"",
+                code: REQUEST_USER_PREAPPROVAL,
+                uid: 10_009,
+                parcel: &w.bytes,
+                objects: &[],
+            };
+            let reply = authority.package_installer_call(&call, None);
+            Reader::new(&reply.bytes).i32().unwrap()
+        };
+        assert_eq!((ask(false), ask(true)), (0, EX_SECURITY));
+        let told = status_fill_intent(id, STATUS_FAILURE_BLOCKED, None, None, Some(-129)).unwrap();
+        let told = told.extras.as_ref().unwrap().entries().unwrap();
+        assert!(told.iter().any(|(name, _)| name == EXTRA_PRE_APPROVAL));
+        assert!(told.iter().any(|(name, _)| name == EXTRA_LEGACY_STATUS));
+    }
+
+    #[test]
+    fn a_question_is_an_intent_that_leads_back_to_its_session() {
+        let app = NoopApp;
+        let mut authority = owner(&app);
+        let id = create_session(&mut authority, MODE_FULL_INSTALL, None, 0).unwrap();
+        let mut extras = Writer::default();
+        bundle::write(&mut extras, vec![(EXTRA_SESSION_ID, Reply::Integer(id))]);
+        let question = Intent {
+            action: Some(CONFIRM_INSTALL.into()),
+            package: Some(INSTALLER_PACKAGE.into()),
+            extras: PrivateExtras::read(&mut Reader::new(&extras.bytes)).unwrap(),
+            ..Default::default()
+        };
+        assert_eq!(authority.confirmation_of(&question), Some(id));
+        let told = question_fill_intent(id, &question).unwrap();
+        let told = told.extras.as_ref().unwrap().asked_entries().unwrap();
+        let (_, Extra::Parcelable(object)) = &told[2] else {
+            panic!("no intent");
+        };
+        let mut object = Reader::new(object);
+        assert_eq!(object.string().unwrap(), "android.content.Intent");
+        let read = Intent::read_pending(&mut object).unwrap();
+        assert!(object.is_empty());
+        assert_eq!(authority.confirmation_of(&read), Some(id));
+        for change in [
+            Intent { action: None, ..question.clone() },
+            Intent { package: Some("dev.example".into()), ..question.clone() },
+            Intent { component: Some(("a".into(), "b".into())), ..question.clone() },
+            Intent { extras: None, ..question.clone() },
+        ] {
+            assert_eq!(authority.confirmation_of(&change), None);
+        }
+        // Back from the settings without the permission is a no.
+        authority.installer.allowing = Some(id);
+        authority.source_answered();
+        assert!(authority.installer.sessions.contains_key(&id), "it asked nothing");
+        authority.installer.sessions.get_mut(&id).unwrap().asked = true;
+        authority.installer.allowing = Some(id);
+        authority.source_answered();
+        assert!(authority.installer.sessions.is_empty());
+    }
+
+    #[test]
     fn split_names_reject_traversal_and_unsafe_characters() {
         assert!(validate_split_name("base.apk").is_ok());
         assert!(validate_split_name("stream..dev.app.apk").is_ok());
@@ -2000,6 +2248,7 @@ mod tests {
             STATUS_FAILURE_INVALID,
             Some("bad apk"),
             Some("dev.example.target"),
+            None,
         )
         .expect("fill intent");
         let entries = intent.extras.as_ref().unwrap().entries().unwrap();

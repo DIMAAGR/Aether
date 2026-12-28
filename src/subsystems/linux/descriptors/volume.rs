@@ -147,6 +147,8 @@ pub(super) struct Volume {
     scope: Option<Scope>,
     // Some for the storage that the apps share.
     shared: Option<shared::Access>,
+    // Where the writer locks of an app live, when not in `root`.
+    locks: Option<File>,
     recovery: RefCell<recovery::Index>,
     apk_reader: bool,
     filesystem: [u8; 120],
@@ -1092,6 +1094,7 @@ impl Descriptors {
             credentials: Credentials::system(),
             scope: None,
             shared: None,
+            locks: None,
             recovery: RefCell::default(),
             apk_reader,
             filesystem,

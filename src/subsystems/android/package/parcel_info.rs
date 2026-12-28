@@ -889,9 +889,32 @@ pub(crate) struct PermissionInfo {
     pub(crate) item: ItemInfo,
     pub(crate) protection_level: i32,
     pub(crate) flags: i32,
+    pub(crate) group: Option<String>,
+    pub(crate) background: Option<String>,
+    pub(crate) description_res: i32,
 }
 
 impl PermissionInfo {
+    /// `PackageInfoUtils.generatePermissionInfo`. The certificates that a few
+    /// permissions of the platform know are hidden there and left out here.
+    pub(crate) fn of(definition: super::permission_decl::Definition) -> Self {
+        let described = definition.described;
+        Self {
+            item: ItemInfo {
+                name: Some(definition.name),
+                package_name: Some(definition.package),
+                label_res: described.label_res,
+                non_localized_label: described.label,
+                ..Default::default()
+            },
+            protection_level: definition.protection_level,
+            flags: described.flags,
+            group: described.group,
+            background: described.background,
+            description_res: described.description_res,
+        }
+    }
+
     /// Matches Android 15 r1 `PermissionInfo.writeToParcel` (calling
     /// `PackageItemInfo.writeToParcel` first, then `protectionLevel`, `flags`,
     /// `group`, `backgroundPermission`, `descriptionRes`, `requestRes`,
@@ -901,9 +924,9 @@ impl PermissionInfo {
         self.item.write(&mut w);
         w.int(self.protection_level);
         w.int(self.flags);
-        w.s8(None); // group
-        w.s8(None); // backgroundPermission
-        w.int(0); // descriptionRes
+        w.s8(self.group.as_deref());
+        w.s8(self.background.as_deref());
+        w.int(self.description_res);
         w.int(0); // requestRes
         w.int(1); // TextUtils.writeToParcel(null): plain CharSequence
         w.s8(None); // nonLocalizedDescription
@@ -1836,6 +1859,9 @@ mod tests {
             },
             protection_level: 0x0,
             flags: 0,
+            group: Some("android.permission-group.UNDEFINED".into()),
+            background: None,
+            description_res: 0x0104_0002,
         };
         let mut w = Writer::default();
         info.write_to(&mut w);
@@ -1845,9 +1871,9 @@ mod tests {
         assert_eq!(item.package_name.as_deref(), Some("android"));
         assert_eq!(r.int().unwrap(), 0); // protectionLevel
         assert_eq!(r.int().unwrap(), 0); // flags
-        assert_eq!(r.s8().unwrap(), None); // group
+        assert_eq!(r.s8().unwrap().as_deref(), Some("android.permission-group.UNDEFINED"));
         assert_eq!(r.s8().unwrap(), None); // backgroundPermission
-        assert_eq!(r.int().unwrap(), 0); // descriptionRes
+        assert_eq!(r.int().unwrap(), 0x0104_0002); // descriptionRes
         assert_eq!(r.int().unwrap(), 0); // requestRes
         assert_eq!(r.int().unwrap(), 1); // TextUtils plain CharSequence
         assert_eq!(r.s8().unwrap(), None); // nonLocalizedDescription

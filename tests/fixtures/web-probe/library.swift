@@ -318,6 +318,14 @@ session(true) { channel, view in
         check("nothing reaches this Mac: \(way.prefix(60))", hits == before, hits - before)
     }
 
+    let font = "getComputedStyle(document.body).fontFamily"
+    load(channel, "<p>a", base: "https://font.test/")
+    _ = channel.wait(66) { ($0["url"] as? String ?? "").contains("font.test") }
+    check("text without a font has no serifs", evaluate(channel, font) == "\"sans-serif\"", evaluate(channel, font))
+    load(channel, "<style>html{font-family:Georgia}</style><p>a", base: "https://font2.test/")
+    _ = channel.wait(66) { ($0["url"] as? String ?? "").contains("font2.test") }
+    check("a page chooses its font", evaluate(channel, font) == "\"Georgia\"", evaluate(channel, font))
+
     // Search in the page: request 40 and on.
     load(channel, "<style>i{display:none}</style><p>One <b>wo</b>rd, a Word.</p><i>word</i><p>wo</p><p>rd (word)</p>"
          + "<div style='height:3000px'></div><p id=far>last  word</p>", base: "https://find.test/")

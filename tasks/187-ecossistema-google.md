@@ -475,6 +475,16 @@ Usado por fotos, com o acesso a todos os arquivos concedido pela CLI. Funcionam:
 
 Não abria: a tela de abertura dele não desenha nada, e a seguinte ficava esperando. [Correção](199-menu-em-tela-cheia.md#tela-sem-desenho-e-fechamento-com-pergunta-aberta-02355213) na `0.23.57+215`, três aberturas em três. Só a primeira tela foi vista. Falta tudo o que importa no app: assinar, listar, baixar, tocar e tocar em segundo plano.
 
+**Varredura de 28/12/2026, `0.23.66+224`, laboratório.** Busca, assinatura, episódios, notas, downloads de 70 e 91 MB, fila, caixa de entrada, estatísticas, configurações, tema guardado, exclusão e reprodutor com o tempo andando. Entraram 13 bibliotecas originais do Android, entre elas `libaudioeffect_jni.so`, sem a qual o app fechava ao tocar. Falta para Perfect: som ([AET-173](173-reproducao-audio.md), M08), tela translúcida sobre a anterior e segundo plano.
+
+### F-Droid e NewPipe · 28/12/2026
+
+`0.23.66+224`, laboratório.
+
+- **F-Droid 2.0.3.** Índice, busca, página, instalação, "My apps", repositórios e configurações. [Evidência](evidencias/205/README.md#f-droid-de-ponta-a-ponta-28122026). Falta: "Open", atualizar, desinstalar, tema, idioma e clique real no Aether Installer.
+- **NewPipe 0.29.3.** Abas, busca, página do vídeo com comentários, menu, downloads, configurações e "sobre". O app fechava ao abrir um vídeo porque `getPackageInfo("android", GET_PERMISSIONS)` era recusado. Agora rótulo, descrição, grupo, permissão de segundo plano e restrições vão como no r1. `knownCerts`, campo oculto, não vai. Falta: vídeo e som (M08), baixar um vídeo, tela cheia, popup.
+- A conferir no Android de referência: "voltar" com o menu lateral do NewPipe aberto fecha o app aqui.
+
 **Dependência descoberta, 24/12/2026: a sessão não tem rede IP.** Um app com `INTERNET` recebe `EAFNOSUPPORT` ao abrir um soquete. A rede está no M11, na [AET-176](176-catalogos-rede.md). Sem ela não chegam a Perfect o NewPipe, o AntennaPod, o Thunderbird, a Wikipedia, o F-Droid, o Signal, o login e os apps do Google, nem o microG registra o aparelho. AnkiDroid e Saber têm uso local e podem avançar antes. Antecipar a rede para o M07.5 depende do mantenedor.
 - Suíte: 1295 aprovados, 0 falhas, 20 ignorados.
 

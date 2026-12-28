@@ -47,6 +47,43 @@ const USES_PERMISSION_FLAGS: AndroidAttr = AndroidAttr {
     id: 0x0101_0644,
 };
 
+const LABEL: AndroidAttr = AndroidAttr {
+    name: "label",
+    id: 0x0101_0001,
+};
+const DESCRIPTION: AndroidAttr = AndroidAttr {
+    name: "description",
+    id: 0x0101_0020,
+};
+const GROUP: AndroidAttr = AndroidAttr {
+    name: "permissionGroup",
+    id: 0x0101_000a,
+};
+const FLAGS: AndroidAttr = AndroidAttr {
+    name: "permissionFlags",
+    id: 0x0101_03c7,
+};
+/// Not public: only the package of the platform uses it.
+const BACKGROUND: AndroidAttr = AndroidAttr {
+    name: "backgroundPermission",
+    id: 0x0112_0019,
+};
+/// What a permission may have besides its name and level. The rest of the
+/// styleable, all pictures and `request`, nobody here has declared.
+const MODELLED: [&str; 10] = [
+    "name",
+    "protectionLevel",
+    "maxSdkVersion",
+    "featureFlag",
+    "label",
+    "description",
+    "permissionGroup",
+    "permissionFlags",
+    "backgroundPermission",
+    "knownCerts",
+];
+const RESTRICTED: i32 = 0b1100; // hard and soft
+
 // PermissionInfo
 pub(crate) const PROTECTION_MASK_BASE: i32 = 0xf;
 pub(crate) const PROTECTION_NORMAL: i32 = 0;
@@ -96,6 +133,57 @@ pub(crate) struct Definition {
     pub(crate) package: String,
     /// After `PermissionInfo.fixProtectionLevel`.
     pub(crate) protection_level: i32,
+    pub(crate) described: Described,
+}
+
+/// What `ParsedPermission` keeps for `PermissionInfo` alone.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Described {
+    pub(crate) label_res: i32,
+    pub(crate) label: Option<String>,
+    pub(crate) description_res: i32,
+    pub(crate) group: Option<String>,
+    pub(crate) background: Option<String>,
+    pub(crate) flags: i32,
+    /// An attribute that is not modelled, for who has to tell all of it.
+    pub(crate) unknown: Option<String>,
+}
+
+impl Described {
+    fn read(attributes: &[Attribute], platform: bool, base: i32) -> io::Result<Self> {
+        let (label_res, label) = match find(attributes, LABEL) {
+            Some(Value::Reference(id)) => (*id as i32, None),
+            Some(Value::Str(text)) => (0, Some(text.clone())),
+            _ => (0, None),
+        };
+        let mut flags = int(attributes, FLAGS, "permission")?.unwrap_or(0);
+        if !(platform && base == PROTECTION_DANGEROUS) {
+            flags &= !RESTRICTED;
+        }
+        Ok(Self {
+            label_res,
+            label,
+            description_res: match find(attributes, DESCRIPTION) {
+                Some(Value::Reference(id)) => *id as i32,
+                _ => 0,
+            },
+            // `getNonResourceString`.
+            group: match find(attributes, GROUP) {
+                Some(Value::Str(name)) => Some(name.clone()),
+                _ => None,
+            },
+            background: match find(attributes, BACKGROUND) {
+                Some(Value::Str(name)) if platform => Some(name.clone()),
+                _ => None,
+            },
+            flags,
+            unknown: (attributes.iter())
+                // Without the namespace it is nothing to r1: the platform
+                // itself has an `android.label` by mistake.
+                .find(|a| a.namespace.is_some() && !MODELLED.contains(&a.name.as_str()))
+                .map(|a| a.name.clone()),
+        })
+    }
 }
 
 impl Definition {
@@ -172,6 +260,7 @@ pub(crate) fn definitions(manifest: &Manifest) -> io::Result<Vec<Definition>> {
             name,
             package: manifest.package.clone(),
             protection_level: level,
+            described: Described::read(attributes, manifest.package == "android", base)?,
         });
     }
     Ok(out)
@@ -612,6 +701,39 @@ mod tests {
                 .kind(),
             ErrorKind::Unsupported
         );
+    }
+
+    #[test]
+    fn a_definition_keeps_what_describes_it() {
+        let whole = vec![
+            named("a.P"),
+            attribute("protectionLevel", Value::Int(1)),
+            attribute("label", Value::Reference(0x0104_0001)),
+            attribute("description", Value::Reference(0x0104_0002)),
+            attribute("permissionGroup", Value::Str("a.G".into())),
+            attribute("permissionFlags", Value::Int(0b0110)),
+            attribute("backgroundPermission", Value::Str("a.B".into())),
+        ];
+        let read = |package: &str, attributes: &[Attribute]| {
+            let mut m = manifest(vec![], vec![attributes.to_vec()]);
+            m.package = package.into();
+            definitions(&m).unwrap().remove(0).described
+        };
+        let system = read("android", &whole);
+        assert_eq!((system.label_res, system.description_res), (0x0104_0001, 0x0104_0002));
+        assert_eq!(system.group.as_deref(), Some("a.G"));
+        assert_eq!((system.background.as_deref(), system.flags), (Some("a.B"), 0b0110));
+        // Neither a background permission nor a restriction is for an app.
+        let app = read("dev.app", &whole);
+        assert_eq!((app.background, app.flags, app.unknown), (None, 0b0010, None));
+        let mut literal = vec![named("a.P"), attribute("label", Value::Str("Text".into()))];
+        assert_eq!(read("dev.app", &literal).label.as_deref(), Some("Text"));
+        let mut mistaken = attribute("android.label", Value::Str("Text".into()));
+        mistaken.namespace = None;
+        literal.push(mistaken);
+        assert_eq!(read("dev.app", &literal).unknown, None);
+        literal.push(attribute("request", Value::Reference(1)));
+        assert_eq!(read("dev.app", &literal).unknown.as_deref(), Some("request"));
     }
 
     #[test]

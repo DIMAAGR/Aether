@@ -295,7 +295,7 @@ impl<A: App> ActivityAuthority<'_, A> {
             && flags & FLAG_IMMUTABLE == 0
         {
             intent = (intent.filled(fill))
-                .ok_or_else(|| unanswered("extras on both sides of a PendingIntent"))?;
+                .ok_or_else(|| unanswered("the extras for a PendingIntent do not go together"))?;
         }
         if kind == ACTIVITY {
             let result = self.open_pending(intent)?;

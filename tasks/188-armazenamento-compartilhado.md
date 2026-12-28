@@ -199,3 +199,7 @@ Investigação do Uptodown preso na tela azul (`activity-480691747797295dc099c81
   - `"Abrir Ajustes"` abre o Aether Settings e aplica o ADR 102 quando o usuário volta após permitir. `"Agora não"` envia `settingsLeft` (`3`) sem conceder nada.
   - `handoff.rs` registra a ação de sistema do `Destination::Settings` e passa `"all_files"` via `WindowActions::open_settings_for`.
 - **Testes.** `cargo test --features keystore --all-targets --no-fail-fast`: 1318 aprovados, 0 falhas, 20 ignorados (`run-20261224-114653.boqIdQjM`). Dashboard: 27 aprovados (`run-20261224-114811.JxA8k8sj`).
+
+## Regravar um arquivo que já existe · 28/12/2026 (0.23.66+224)
+
+Um app sem permissão de gravar na raiz do armazenamento recebia `EPERM` ao abrir com truncamento um arquivo dele que já existia. O arquivo de travas do volume era criado nessa raiz. Agora ele fica na raiz privada do app. O teste `an_app_writes_its_files_again_from_the_start` cobre o caso.

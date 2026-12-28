@@ -39,3 +39,32 @@ O app chegou à tela de boas-vindas. As telas seguintes serão avaliadas na [AET
 - Sem suporte: split com componentes, `isolatedSplits`, módulo pedido depois da instalação.
 - `MY_PACKAGE_REPLACED` não é entregue.
 - Sem clique real no Aether Installer e sem comparação com um Android de referência.
+
+## F-Droid de ponta a ponta (28/12/2026)
+
+`0.23.66+224`, laboratório, F-Droid 2.0.3 (`target/compat/org.fdroid.fdroid.apk`). Fonte liberada pela CLI só no laboratório.
+
+| Passo | Observado |
+| --- | --- |
+| Índice | 5184 de 5184 apps gravados, cerca de 100 s na primeira vez |
+| Busca e página | Unitto achado, fotos, versões e descrição |
+| Instalar sem a fonte liberada | O app abre a pergunta, o Settings é chamado, a volta sem liberar encerra a sessão com `STATUS_FAILURE_ABORTED` e o botão volta a "Install" |
+| Instalar com a fonte liberada | Download, `commit`, pergunta aberta pelo app, APK entregue, instalado pela CLI e botão "Open" |
+
+### Causas e correções
+
+| Sintoma | Causa | Solução |
+| --- | --- | --- |
+| "Preparing installation" sem fim | `requestUserPreapproval` (código 27) sem resposta | Resposta que o r1 dá quando o recurso está desligado: `STATUS_FAILURE_BLOCKED`, legado −129 e `PRE_APPROVAL` |
+| Aviso nunca chegava | Extras dos dois lados de um `PendingIntent` eram recusados | União como em `Intent.fillIn`: os do dono prevalecem. Lado novo com objeto vivo ou tipo sem tamanho conhecido continua recusado |
+| App fechava ao receber `STATUS_PENDING_USER_ACTION` | Faltava `EXTRA_INTENT` | O aviso leva `ACTION_CONFIRM_INSTALL` com a sessão. O app abre quando quer, direto ou por `PendingIntent` |
+| Pergunta recusada depois de um download longo | A janela exigia um clique recente, e o do usuário já tinha passado | Clique dos últimos 10 s abre o Aether Installer. Sem ele, a janela pergunta. "Cancelar" encerra a sessão |
+| App encerrado ao cancelar uma conexão | `getsockname` e `SO_ERROR` em socket local | Respostas do Linux. O caso `socketpair` cobre as duas |
+
+A loja com papel dado pelo usuário ([ADR 117](../../../docs/decisions/decisoes.md#adr-117--papel-de-loja-dado-pelo-usuário)) segue sem ver a pergunta, como no r1.
+
+### Não verificado
+
+- Clique real no Aether Installer e a pergunta sem clique recente, que só existe na build normal.
+- `socketpair` no Android de referência: só o lado do Aether rodou, por falta de espaço para o emulador.
+- "Open", atualização e desinstalação pelo F-Droid.

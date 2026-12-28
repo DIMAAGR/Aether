@@ -300,8 +300,8 @@ impl Intent {
         Ok(intent)
     }
 
-    /// `Intent.fillIn` without override flags. `None` when both carry extras,
-    /// which stay opaque here.
+    /// `Intent.fillIn` without override flags. `None` when the extras of
+    /// both do not go together.
     pub(crate) fn filled(mut self, other: Self) -> Option<Self> {
         self.action = self.action.or(other.action);
         if self.uri.is_none() && self.mime_type.is_none() {
@@ -315,7 +315,7 @@ impl Intent {
         self.flags |= other.flags;
         self.extended_flags |= other.extended_flags;
         self.extras = match (self.extras, other.extras) {
-            (Some(_), Some(_)) => return None,
+            (Some(own), Some(filled)) => Some(own.filled(filled)?),
             (own, filled) => own.or(filled),
         };
         Some(self)

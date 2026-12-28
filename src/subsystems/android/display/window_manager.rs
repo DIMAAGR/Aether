@@ -93,6 +93,7 @@ const GET_CURRENT_ANIMATOR_SCALE: u32 = 41;
 const SET_IN_TOUCH_MODE: u32 = 42;
 const IS_IN_TOUCH_MODE: u32 = 44;
 const HAS_NAVIGATION_BAR: u32 = 73;
+const GET_WINDOW_INSETS: u32 = 114;
 
 const MAX_SESSIONS: usize = 16;
 
@@ -470,6 +471,24 @@ impl<'a, A: App> WindowManager<'a, A> {
                 finish(&request)?;
                 reply.i32(0);
             }
+            // For `WindowMetrics`. The same as a window hears of when added,
+            // before any compat scale, and no bar consumes them by force.
+            GET_WINDOW_INSETS => {
+                let display = request.i32().map_err(malformed)?;
+                request.nullable_handle().map_err(malformed)?;
+                finish(&request)?;
+                if display != 0 {
+                    return Err(unanswered(format!("insets of display {display}")));
+                }
+                let screen = compositor.display;
+                reply.i32(0).i32(1);
+                super::window_parcels::InsetsState::for_display(
+                    screen.width as i32,
+                    screen.height as i32,
+                    1.0,
+                )
+                .write(&mut reply);
+            }
             code => return Err(unanswered(format!("code {code}"))),
         }
         Ok(Parcel::new(reply.bytes, offsets))
@@ -608,6 +627,7 @@ impl<'a, A: App> WindowManager<'a, A> {
                     | SET_IN_TOUCH_MODE
                     | IS_IN_TOUCH_MODE
                     | HAS_NAVIGATION_BAR
+                    | GET_WINDOW_INSETS
                     | IS_KEYGUARD_LOCKED
                     | PING
                     | INTERFACE

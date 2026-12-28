@@ -15,3 +15,10 @@ libjnigraphics.so nopreload
 libmediandk.so nopreload
 libnativewindow.so nopreload
 libsync.so nopreload
+libaaudio.so nopreload
+libamidi.so nopreload
+libbinder_ndk.so nopreload
+libcamera2ndk.so nopreload
+libOpenMAXAL.so nopreload
+libOpenSLES.so nopreload
+libstdc++.so nopreload
