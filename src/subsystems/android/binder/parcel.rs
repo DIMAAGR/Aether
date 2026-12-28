@@ -105,6 +105,9 @@ pub(crate) struct Parcel {
     /// A file of the app itself, open for reading alone, which its provider
     /// returned. Only the authority of that app may receive it.
     pub(crate) provided: bool,
+    /// The end of the app of a socket through which the authority writes a
+    /// file that the app must not hold.
+    pub(crate) bridge: bool,
     /// An open file or pipe that one app gives to another, or to another
     /// process of its own, with the access of its open.
     pub(crate) shared: bool,
@@ -238,6 +241,7 @@ impl Parcel {
             document: false,
             write_only: false,
             provided: false,
+            bridge: false,
             shared: false,
             withheld: false,
             tube: None,
@@ -1181,6 +1185,15 @@ pub(super) fn read_parcel(mut stream: &UnixStream, flags: u32) -> io::Result<Par
             parcel.shared = true;
             Some(Arc::new(file))
         }
+        17 => {
+            use std::os::unix::fs::FileTypeExt;
+            let socket = unix_rights::receive_marked_descriptor(stream.as_fd())?;
+            if !socket.metadata()?.file_type().is_socket() || parcel.file_offset()?.is_none() {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+            parcel.bridge = true;
+            Some(Arc::new(socket))
+        }
         13 if parcel.file_offset()?.is_none() => {
             parcel.withheld = true;
             None
@@ -1263,6 +1276,11 @@ pub(super) fn write_parcel(mut stream: impl Write, parcel: &Parcel) -> io::Resul
             return Err(io::ErrorKind::InvalidInput.into());
         }
         15
+    } else if parcel.bridge {
+        if parcel.file.is_none() || parcel.region.is_some() || parcel.tube.is_some() {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        17
     } else if parcel.shared {
         if parcel.file.is_none() || parcel.region.is_some() || parcel.tube.is_some() {
             return Err(io::ErrorKind::InvalidInput.into());

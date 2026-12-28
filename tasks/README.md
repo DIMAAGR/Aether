@@ -457,6 +457,8 @@ Direção aprovada no [ADR 017](../docs/decisions/decisoes.md#adr-017--cinco-pil
 | AET-235 | [`sharedUserId` e rotação de assinatura genéricos](235-identidade-compartilhada.md) | Em andamento · M07.5 | AET-073, AET-187 |
 | AET-236 | [Bibliotecas de 4 KiB em app que não as extrai](236-bibliotecas-4k-sem-extracao.md) | Em andamento · M07.5 | AET-061 |
 | AET-237 | [Tempos por etapa em todo o runtime](237-tempos-por-etapa.md) | Planejada | AET-206, AET-234 |
+| AET-238 | [Papel de loja](238-papel-de-loja.md) | Em andamento · M07.5 | AET-205, AET-234 |
+| AET-239 | [Trabalhos agendados](239-trabalhos-agendados.md) | Em andamento · M07.5 | AET-238 |
 
 ## Como fechar uma tarefa
 

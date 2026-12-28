@@ -55,6 +55,7 @@ fn host_ready(signal: std::os::fd::BorrowedFd<'_>, host: HostEvent<'_>) -> std::
             media,
             network,
             pages,
+            packages,
             deadline,
         } => {
             extra[0] = Some(finish);
@@ -64,6 +65,7 @@ fn host_ready(signal: std::os::fd::BorrowedFd<'_>, host: HostEvent<'_>) -> std::
             extra[4] = media;
             extra[5] = network;
             extra[6] = pages;
+            extra[7] = packages;
             (display, true, deadline)
         }
     };
@@ -127,6 +129,7 @@ fn native_event_and_broker_close_remain_observable_together() {
         media: None,
         network: None,
         pages: None,
+        packages: None,
         deadline,
     };
     assert!(host_ready(signal.as_fd(), event(Some(std::time::Instant::now()))).unwrap());
@@ -1028,7 +1031,12 @@ impl Authority {
             )
         };
         let mut policy = self.policy.lock().map_err(|_| ErrorKind::Other)?;
-        if parcel.tube.is_some() || parcel.input_channel || parcel.document || parcel.provided {
+        if parcel.tube.is_some()
+            || parcel.input_channel
+            || parcel.document
+            || parcel.bridge
+            || parcel.provided
+        {
             return Err(ErrorKind::PermissionDenied.into());
         }
         if parcel.shared
@@ -1349,7 +1357,7 @@ impl Authority {
         if parcel.withheld {
             return Err(std::io::ErrorKind::PermissionDenied.into());
         }
-        if parcel.document
+        if (parcel.document || parcel.bridge)
             && (status_reply
                 || !allows_files
                 || !matches!(endpoint.principal, FixturePrincipal::HostedActivity(_))

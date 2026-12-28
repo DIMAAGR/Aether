@@ -247,6 +247,8 @@ pub(crate) struct PackageAuthority {
     pub(crate) requested: Vec<(String, i32)>,
     /// Whether the user allowed this app to request package installs.
     pub(crate) can_install_packages: bool,
+    /// The user made this app a store (ADR 117).
+    pub(crate) store: bool,
     /// ADR 104 opt-in: strictly off by default; only affects read-only
     /// signature queries for verified official microG.
     pub(crate) microg_compat_enabled: bool,
@@ -262,11 +264,12 @@ pub(crate) struct PackageAuthority {
 }
 
 /// `ComputerEngine.updateFlagsForPackage`: only a privileged app may ask about
-/// every user, even when there is no other one.
-fn own_user_only(uid: u32, user: i32, flags: i64) -> Result<(), Refusal> {
+/// every user, even when there is no other one. A store of the user may, and
+/// hears of the only user there is.
+fn own_user_only(uid: u32, user: i32, flags: i64, store: bool) -> Result<i64, Refusal> {
     const MATCH_ANY_USER: i64 = 0x40_0000;
-    if flags & MATCH_ANY_USER == 0 {
-        return Ok(());
+    if flags & MATCH_ANY_USER == 0 || store {
+        return Ok(flags & !MATCH_ANY_USER);
     }
     const ACROSS: &str = "android.permission.INTERACT_ACROSS_USERS";
     let reason = format!(
@@ -746,9 +749,10 @@ impl PackageAuthority {
             return Err(unanswered(format!("user {user}")));
         }
         let name = name.ok_or_else(|| unanswered("a null package name"))?;
-        if !component {
-            own_user_only(call.uid, user, flags)?;
-        }
+        let flags = match component {
+            true => flags,
+            false => own_user_only(call.uid, user, flags, self.store)?,
+        };
         // ComputerEngine returns null for an absent ordinary APK and for its
         // components, whatever the flags ask of it. No app is kept
         // half uninstalled here, so MATCH_UNINSTALLED_PACKAGES finds none.
@@ -1454,6 +1458,7 @@ mod tests {
             single_app_image: false,
             requested: Vec::new(),
             can_install_packages: false,
+            store: false,
             microg_compat_enabled: false,
             others: Vec::new(),
             packages: vec![Installed {
@@ -1799,6 +1804,9 @@ mod tests {
         // r1 checks who may ask about every user before it looks for the app.
         let any_user = query(&mut service, UID, absent, 0x40_0000, 0);
         assert_eq!(exception(&any_user.bytes), EX_SECURITY);
+        service.store = true;
+        assert_eq!(query(&mut service, UID, absent, 0x40_0000, 0).bytes, [0; 8]);
+        service.store = false;
         refused(query(&mut service, UID, "dev..test", 0, 0));
         for name in SYSTEM_PACKAGE_NAMES {
             refused(query(&mut service, UID, name, 0, 0));

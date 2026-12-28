@@ -1895,8 +1895,9 @@ fn removed_primary_storage_is_not_a_path_grant() -> io::Result<()> {
             },
             EX_UNSUPPORTED_OPERATION,
         ),
-        // The bytes of an app are not answered.
-        (stats(7), UNKNOWN_TRANSACTION),
+        // Without the package, and the crates, which are not answered.
+        (stats(7), EX_BAD_PARCELABLE),
+        (stats(11), UNKNOWN_TRANSACTION),
     ] {
         assert_eq!(status(&mut owner, &bad), expected);
     }
@@ -5712,4 +5713,162 @@ fn permission_info_and_exit_reasons_follow_android_15_contracts() {
         parcel: &frozen.bytes,
         objects: &[],
     });
+}
+
+#[test]
+fn a_scheduled_job_runs_with_the_app_open_and_ends_as_the_app_says() {
+    const CLASS: &str = "dev.app.Downloads";
+    const JOBS: &str = "android.app.job.IJobScheduler";
+    const CALLBACK: &str = "android.app.job.IJobCallback";
+    const SCHEDULE: u32 = 1;
+    const CANCEL: u32 = 4;
+    const IN_NAMESPACE: u32 = 8;
+    const REASON: u32 = 10;
+    let recorder = Recorder::default();
+    let begin = |permission: Option<&str>, background: bool| {
+        let mut plan = captured_start();
+        plan.background = background;
+        let installed = &mut plan.packages.as_mut().unwrap().packages[0];
+        let manifest = &mut installed.manifest;
+        crate::android::package::permission_decl::test_service(manifest, CLASS, "tick");
+        crate::android::package::permission_decl::test_guard(manifest, CLASS, permission);
+        let mut owner = ActivityAuthority::new(&recorder, plan);
+        owner.thread = Some(THREAD);
+        owner.state = State::Resumed;
+        let profile = facades::Profile::default();
+        owner.facades = Some(Facades::new(&recorder, 320, profile));
+        owner
+    };
+    let package = captured_start().bind.package_name;
+    let ask = |owner: &mut ActivityAuthority<'_, Recorder>, node, code, bytes: &[u8]| {
+        owner.answer(&Call {
+            node,
+            code,
+            uid: UID,
+            pid: PID,
+            security_context: b"u:r:untrusted_app:s0:c9,c256,c512,c768\0",
+            parcel: bytes,
+            objects: &[],
+        })
+    };
+    // A job as `JobInfo.writeToParcel` has it, without a network.
+    let info = |id: i32, class: &str, latency: i64, trigger: bool| {
+        let mut w = Writer::default();
+        w.i32(id).i32(0).i32(0).i32(0);
+        w.string("android.content.ComponentName").string(&package).string(class);
+        w.i32(0).i32(if trigger { 1 } else { -1 });
+        w.i64(-1).i64(-1).i32(0).i64(-1).i64(-1).i64(-1);
+        w.i64(latency).i64(0).i32(0).i32(0).i64(0).i64(0);
+        w.i64(30_000).i32(1).i32(1).i32(0).i32(0).i32(300).i32(0).i32(0).i32(-1);
+        w.bytes
+    };
+    let schedule = |owner: &mut ActivityAuthority<'_, Recorder>, info: &[u8]| {
+        let mut w = Writer::default();
+        w.interface(JOBS).string("work").i32(1).bytes.extend_from_slice(info);
+        result(&ask(owner, facades::JOBS_NODE, SCHEDULE, &w.bytes).bytes)
+    };
+    let about = |owner: &mut ActivityAuthority<'_, Recorder>, code, id: Option<i32>| {
+        let mut w = Writer::default();
+        w.interface(JOBS).string("work");
+        if let Some(id) = id {
+            w.i32(id);
+        }
+        ask(owner, facades::JOBS_NODE, code, &w.bytes).bytes.clone()
+    };
+    let sent = || -> Vec<(u32, u32, Parcel)> { recorder.sent.borrow_mut().drain(..).collect() };
+    let guard = Some("android.permission.BIND_JOB_SERVICE");
+
+    // Refused: no such service, one without the guard, a trigger that nothing
+    // follows, and a session without a window.
+    let mut open = begin(None, false);
+    assert_eq!(schedule(&mut open, &info(7, CLASS, 0, false)).0, EX_ILLEGAL_ARGUMENT);
+    let mut hidden = begin(guard, true);
+    assert_eq!(schedule(&mut hidden, &info(7, CLASS, 0, false)), (0, 0));
+    let mut owner = begin(guard, false);
+    assert_eq!(schedule(&mut owner, &info(7, "dev.app.None", 0, false)).0, EX_ILLEGAL_ARGUMENT);
+    assert_eq!(schedule(&mut owner, &info(7, CLASS, 0, true)), (0, 0));
+    assert_eq!(owner.attend_jobs(), None);
+
+    // One is due, and the other waits for its delay.
+    assert_eq!(schedule(&mut owner, &info(7, CLASS, 0, false)), (0, 1));
+    assert_eq!(schedule(&mut owner, &info(8, CLASS, 60_000, false)), (0, 1));
+    assert_eq!(result(&about(&mut owner, REASON, Some(8))), (0, 9));
+    assert_eq!(result(&about(&mut owner, REASON, Some(9))), (0, -2));
+    let left = owner.attend_jobs().unwrap() - Instant::now();
+    assert!(left > Duration::from_secs(50) && left <= Duration::from_secs(60));
+    assert_eq!(result(&about(&mut owner, REASON, Some(7))), (0, -1));
+    let codes: Vec<_> = sent().iter().map(|(to, code, _)| (*to, *code)).collect();
+    assert_eq!(codes, [(THREAD, 3), (THREAD, 11)], "the service, and its binding");
+
+    let publish = |owner: &mut ActivityAuthority<'_, Recorder>, binder| {
+        let (mut w, mut objects) = (Writer::default(), Vec::new());
+        w.interface(ACTIVITY_MANAGER);
+        let token = services::FIRST_SERVICE_NODE + owner.services.last();
+        push_binder(&mut w, &mut objects, token);
+        w.i32(1);
+        Intent {
+            component: Some((package.clone(), CLASS.into())),
+            content_user_hint: -2,
+            ..Default::default()
+        }
+        .write(&mut w);
+        w.handle(&mut objects, binder);
+        let reply = owner.answer(&Call {
+            node: ACTIVITY_MANAGER_NODE,
+            code: 40,
+            uid: UID,
+            pid: PID,
+            security_context: b"u:r:untrusted_app:s0:c9,c256,c512,c768\0",
+            parcel: &w.bytes,
+            objects: &objects,
+        });
+        assert_eq!(result(&reply.bytes).0, 0);
+    };
+    publish(&mut owner, 90);
+    owner.attend_jobs();
+    let started = sent();
+    assert_eq!((started[0].0, started[0].1), (90, 1));
+    let mut r = Reader::with_objects(&started[0].2.bytes, &started[0].2.offsets);
+    r.interface("android.app.job.IJobService").unwrap();
+    assert_eq!([r.i32().unwrap(), r.i32().unwrap()], [1, 7]);
+    assert_eq!(r.string().unwrap(), "work");
+    assert_eq!([0; 3].map(|_| r.i32().unwrap()), [0; 3]);
+    let run = r.nullable_local_binder().unwrap().unwrap();
+    assert_eq!(run, jobs::FIRST_JOB_NODE);
+
+    let tell = |owner: &mut ActivityAuthority<'_, Recorder>, node, code, id: i32, flag: i32| {
+        let mut w = Writer::default();
+        w.interface(CALLBACK).i32(id).i32(flag);
+        let reply = ask(owner, node, code, &w.bytes);
+        i32::from_le_bytes(reply.bytes[..4].try_into().unwrap())
+    };
+    assert_eq!(tell(&mut owner, run, 3, 7, 1), 0);
+    // Another job, and a run that never was.
+    assert_eq!(tell(&mut owner, run, 7, 8, 0), EX_SECURITY);
+    assert_eq!(tell(&mut owner, run + 1, 7, 7, 0), EX_SECURITY);
+    // It failed, so it comes back after its backoff, not at once.
+    assert_eq!(tell(&mut owner, run, 7, 7, 1), 0);
+    assert_eq!(result(&about(&mut owner, REASON, Some(7))), (0, 9));
+    assert_eq!(result(&about(&mut owner, IN_NAMESPACE, None)), (0, 1));
+    let left = owner.attend_jobs().unwrap() - Instant::now();
+    assert!(left > Duration::from_secs(20) && left <= Duration::from_secs(30));
+
+    // A new one with the same id replaces it. The app cancels while it runs.
+    assert_eq!(schedule(&mut owner, &info(7, CLASS, 0, false)), (0, 1));
+    owner.attend_jobs();
+    publish(&mut owner, 91);
+    sent();
+    owner.attend_jobs();
+    assert_eq!(sent().iter().map(|s| (s.0, s.1)).collect::<Vec<_>>(), [(91, 1)]);
+    assert_eq!(result(&about(&mut owner, CANCEL, Some(7))).0, 0);
+    assert_eq!(sent().iter().map(|s| (s.0, s.1)).collect::<Vec<_>>(), [(91, 2)]);
+    assert_eq!(result(&about(&mut owner, REASON, Some(7))), (0, -2));
+    // Asking to run again does not bring a cancelled one back.
+    assert_eq!(tell(&mut owner, run + 1, 4, 7, 1), 0);
+    owner.attend_jobs();
+    assert_eq!(result(&about(&mut owner, REASON, Some(7))), (0, -2));
+    // A late word about a run that ended changes nothing.
+    assert_eq!(tell(&mut owner, run, 7, 7, 1), 0);
+    assert_eq!(result(&about(&mut owner, CANCEL, Some(8))).0, 0);
+    assert_eq!(owner.attend_jobs(), None);
 }

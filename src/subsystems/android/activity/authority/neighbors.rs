@@ -105,6 +105,10 @@ pub(crate) trait Others: Send {
     ) -> io::Result<Option<OtherProvider>>;
     /// What this app may read of another one that it sees.
     fn installed(&mut self, package: &str) -> io::Result<Option<Other>>;
+    /// The room that this app, or another one that it sees, takes.
+    fn occupied(&mut self, _package: &str) -> io::Result<Option<super::Occupied>> {
+        Ok(None)
+    }
     /// The WebView of the device, which this app sees from now on. Only a
     /// package with the code that this version of Aether knows.
     fn web_provider(&mut self) -> io::Result<Option<Other>> {
@@ -125,6 +129,22 @@ pub(crate) trait Others: Send {
         _package_source: i32,
     ) -> io::Result<SilentUpdateOutcome> {
         Ok(SilentUpdateOutcome::NeedsUserAction)
+    }
+    /// What changed since the last call among the apps that this one sees.
+    /// `None` stops following them, and the folders are followed as well.
+    fn changed_packages(
+        &mut self,
+        _folders: Option<&[std::path::PathBuf]>,
+    ) -> io::Result<Vec<super::ChangedPackage>> {
+        Ok(Vec::new())
+    }
+    /// Readable once something may have changed.
+    fn packages_signal(&self) -> Option<std::os::fd::BorrowedFd<'_>> {
+        None
+    }
+    /// Whether the stored APK of an installed app has this SHA-256.
+    fn has_apk(&self, _digest: &str) -> bool {
+        false
     }
     /// The authenticators of every installed app, this one included. One
     /// type has one authenticator.

@@ -36,6 +36,8 @@ pub(crate) enum HostEvent<'a> {
         network: Option<std::os::fd::BorrowedFd<'a>>,
         /// What the web pages of the app said.
         pages: Option<std::os::fd::BorrowedFd<'a>>,
+        /// An app was installed or removed, or an installation ended.
+        packages: Option<std::os::fd::BorrowedFd<'a>>,
         deadline: Option<Instant>,
     },
     Readable(std::os::fd::BorrowedFd<'a>),

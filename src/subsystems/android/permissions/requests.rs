@@ -10,6 +10,8 @@ const U: i32 = 34;
 pub(super) const EXACT_ALARM: &str = "android.permission.SCHEDULE_EXACT_ALARM";
 pub(crate) const ALL_FILES: &str = "android.permission.MANAGE_EXTERNAL_STORAGE";
 pub(crate) const INSTALL_PACKAGES: &str = "android.permission.REQUEST_INSTALL_PACKAGES";
+/// What an app declares to be eligible for the store role (ADR 117).
+pub(crate) const STORE: &str = "android.permission.INSTALL_PACKAGES";
 pub(crate) const BATTERY_OPTIMIZATIONS: &str =
     "android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS";
 const COARSE: &str = "android.permission.ACCESS_COARSE_LOCATION";
@@ -243,6 +245,21 @@ impl Permissions {
         self.apps.get(&app_id)?.install_packages
     }
 
+    /// The user made this app a store (ADR 117).
+    pub(crate) fn store(&self, app_id: u32) -> bool {
+        (self.apps.get(&app_id)).is_some_and(|app| app.store == Some(true))
+    }
+
+    /// Whether the app may ask the user to install another one, as a source
+    /// that the user allowed or as a store. `None` when it declares neither.
+    pub(crate) fn may_offer_installs(&self, app_id: u32) -> Option<bool> {
+        let app = self.apps.get(&app_id)?;
+        match (app.install_packages, app.store) {
+            (None, None) => None,
+            (source, store) => Some(source == Some(true) || store == Some(true)),
+        }
+    }
+
     /// `PowerManager.isIgnoringBatteryOptimizations` (special access, off by default).
     pub(crate) fn battery_optimization(&self, app_id: u32) -> Option<bool> {
         self.apps.get(&app_id)?.battery_optimization
@@ -301,6 +318,9 @@ impl Permissions {
         }
         if let Some(install) = &mut app.install_packages {
             *install = choices.get(INSTALL_PACKAGES) == Some(Decision::Allow);
+        }
+        if let Some(store) = &mut app.store {
+            *store = choices.get(STORE) == Some(Decision::Allow);
         }
         if let Some(exempt) = &mut app.battery_optimization {
             *exempt = choices.get(BATTERY_OPTIMIZATIONS) == Some(Decision::Allow);

@@ -150,7 +150,7 @@ impl PackageAuthority {
         if user != 0 {
             return Err(unanswered(format!("installed list for user {user}")));
         }
-        own_user_only(call.uid, user, flags)?;
+        let flags = own_user_only(call.uid, user, flags, self.store)?;
         let own = (self.packages.iter())
             .find(|p| p.state.app_id as u32 == call.uid)
             .ok_or_else(|| unanswered(format!("installed list for uid {}", call.uid)))?;

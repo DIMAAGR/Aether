@@ -58,6 +58,10 @@ fn storage_of(home: &Path, package: &str) -> io::Result<PathBuf> {
     Ok(home.join("Library/Application Support/Aether/Storage"))
 }
 
+pub(super) fn storage_root() -> io::Result<File> {
+    managed(&home()?, b"Storage", false)
+}
+
 pub(crate) fn shared_storage(package: &str) -> io::Result<PathBuf> {
     storage_of(&home()?, package)
 }
@@ -1239,6 +1243,29 @@ pub fn list_containers() -> io::Result<Vec<String>> {
         .into_iter()
         .filter_map(|(name, state)| (state == Installation::Container).then_some(name))
         .collect())
+}
+
+/// Every installed app with the SHA-256 of its APK, from the receipts, and
+/// the folders where an installation, an update or a removal shows.
+pub(super) fn installed_now() -> io::Result<(std::collections::BTreeMap<String, String>, Vec<File>)> {
+    let parent = root(&home()?, false)?;
+    let mut apps = std::collections::BTreeMap::new();
+    let mut folders = Vec::new();
+    for (name, state) in container_states()? {
+        if state != Installation::Container {
+            continue;
+        }
+        // One that leaves meanwhile is no longer installed.
+        let Ok(dir) = locate(&parent, &name) else {
+            continue;
+        };
+        if let Ok(saved) = receipt(&dir, &name) {
+            apps.insert(name, saved.sha256);
+            folders.push(dir);
+        }
+    }
+    folders.push(parent);
+    Ok((apps, folders))
 }
 
 /// Read receipts only. A missing or malformed receipt is local to that

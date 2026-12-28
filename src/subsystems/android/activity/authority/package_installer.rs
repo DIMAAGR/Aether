@@ -9,10 +9,12 @@
 //! First installs are never silent: once staged and verified as valid APK
 //! archive(s), `commit` hands the package to **Aether Installer** for explicit
 //! user confirmation, gated behind `REQUEST_INSTALL_PACKAGES` and user consent.
-use super::*;
+use super::{file_bridge::FileBridge, *};
+use crate::shared::algorithms::digest::sha256_stream_hex;
 use std::{
     collections::BTreeMap,
     fs::{DirBuilder, OpenOptions, Permissions},
+    io::Seek,
     os::unix::fs::{DirBuilderExt, FileExt, OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
@@ -164,7 +166,9 @@ pub(super) struct SessionParams {
     size_bytes: i64,
     app_package_name: Option<String>,
     app_label: Option<String>,
+    originating_uri: Option<PlainUri>,
     originating_uid: i32,
+    referrer_uri: Option<PlainUri>,
     whitelisted_restricted_permissions: Option<Vec<String>>,
     auto_revoke_permissions_mode: i32,
     is_multi_package: bool,
@@ -194,16 +198,16 @@ impl SessionParams {
         let install_scenario = request.i32().map_err(malformed)?;
         let size_bytes = request.i64().map_err(malformed)?;
         let app_package_name = request.nullable_string().map_err(malformed)?;
-        // appIcon (Bitmap, Parcelable) — only null accepted in Phase 2b.
-        if request.i32().map_err(malformed)? != 0 {
-            return Err(unanswered("SessionParams.appIcon bitmap"));
+        // Read to its end and left out: no launcher shows a session.
+        match request.nullable_string().map_err(malformed)?.as_deref() {
+            None => {}
+            Some("android.graphics.Bitmap") => skip_bitmap(request).map_err(malformed)?,
+            Some(_) => return Err(malformed(io::ErrorKind::InvalidData.into())),
         }
         let app_label = request.nullable_string().map_err(malformed)?;
-        // originatingUri (Uri, Parcelable)
-        skip_null_parcelable(request, "SessionParams.originatingUri")?;
+        let originating_uri = PlainUri::read(request)?;
         let originating_uid = request.i32().map_err(malformed)?;
-        // referrerUri (Uri, Parcelable)
-        skip_null_parcelable(request, "SessionParams.referrerUri")?;
+        let referrer_uri = PlainUri::read(request)?;
         let _abi_override = request.nullable_string().map_err(malformed)?;
         let _volume_uuid = request.nullable_string().map_err(malformed)?;
         // mPermissionStates (Map) — only null or empty accepted.
@@ -222,7 +226,9 @@ impl SessionParams {
         let force_queryable_override = request.i32().map_err(malformed)? != 0;
         let _required_installed_version_code = request.i64().map_err(malformed)?;
         // dataLoaderParams (DataLoaderParamsParcel)
-        skip_null_parcelable(request, "SessionParams.dataLoaderParams")?;
+        if request.nullable_string().map_err(malformed)?.is_some() {
+            return Err(unanswered("SessionParams.dataLoaderParams"));
+        }
         let rollback_data_policy = request.i32().map_err(malformed)?;
         let rollback_lifetime_millis = request.i64().map_err(malformed)?;
         let rollback_impact_level = request.i32().map_err(malformed)?;
@@ -241,7 +247,9 @@ impl SessionParams {
             size_bytes,
             app_package_name,
             app_label,
+            originating_uri,
             originating_uid,
+            referrer_uri,
             whitelisted_restricted_permissions,
             auto_revoke_permissions_mode,
             is_multi_package,
@@ -257,10 +265,68 @@ impl SessionParams {
     }
 }
 
-fn skip_null_parcelable(request: &mut Reader<'_>, what: &str) -> Result<(), Refusal> {
-    match request.i32().map_err(malformed)? {
-        0 => Ok(()),
-        _ => Err(unanswered(what)),
+/// An icon has no HDR part, which would be another picture.
+fn no_gainmap(request: &mut Reader<'_>) -> io::Result<()> {
+    if request.i32()? != 0 {
+        return Err(io::ErrorKind::Unsupported.into());
+    }
+    Ok(())
+}
+
+/// `Bitmap.writeToParcel`. Pixels in shared memory were withheld on the way,
+/// and their descriptor is zeros here.
+fn skip_bitmap(request: &mut Reader<'_>) -> io::Result<()> {
+    const IN_PLACE: i32 = 0;
+    const FILE_OBJECT: usize = 24;
+    let array = |request: &mut Reader<'_>| -> io::Result<()> {
+        if let Ok(length) = usize::try_from(request.i32()?) {
+            let padded = length.checked_next_multiple_of(4).ok_or(io::ErrorKind::InvalidData)?;
+            request.take(padded)?;
+        }
+        Ok(())
+    };
+    request.take(12)?; // mutable, color type and alpha type
+    array(request)?; // color space
+    request.take(16)?; // width, height, row bytes and density
+    if request.i32()? == IN_PLACE {
+        array(request)?;
+        return no_gainmap(request);
+    }
+    request.take(4)?; // size
+    if request.i32()? != 0 {
+        request.take(4 + FILE_OBJECT)?;
+    }
+    no_gainmap(request)
+}
+
+/// A `Uri` as `writeParcelable` has it, told back as it came.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct PlainUri {
+    class: String,
+    kind: i32,
+    text: String,
+}
+
+impl PlainUri {
+    fn read(request: &mut Reader<'_>) -> Result<Option<Self>, Refusal> {
+        let Some(class) = request.nullable_string().map_err(malformed)? else {
+            return Ok(None);
+        };
+        let kind = request.i32().map_err(malformed)?;
+        let text = request.string8().map_err(malformed)?;
+        match text {
+            Some(text) if class.starts_with("android.net.Uri$") && (1..=3).contains(&kind) => {
+                Ok(Some(Self { class, kind, text }))
+            }
+            _ => Err(malformed(io::ErrorKind::InvalidData.into())),
+        }
+    }
+
+    fn write(uri: Option<&Self>, reply: &mut Writer) {
+        match uri {
+            Some(uri) => reply.string(&uri.class).i32(uri.kind).string8(Some(&uri.text)),
+            None => reply.i32(-1),
+        };
     }
 }
 
@@ -299,10 +365,10 @@ fn now_millis() -> i64 {
 /// Validates a split APK name inside a session staging directory.
 /// Rejects path traversal, slashes, hidden names, control characters and long names.
 pub(super) fn validate_split_name(name: &str) -> Result<(), Refusal> {
+    // Without a slash, dots inside a name lead nowhere.
     let ok = !name.is_empty()
-        && name.len() <= 128
+        && name.len() <= 255
         && !name.starts_with('.')
-        && !name.contains("..")
         && name
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'));
@@ -319,6 +385,12 @@ pub(super) fn validate_split_name(name: &str) -> Result<(), Refusal> {
 fn is_zip_archive(file: &File) -> io::Result<bool> {
     let mut magic = [0u8; 4];
     Ok(file.read_at(&mut magic, 0)? == 4 && &magic == b"PK\x03\x04")
+}
+
+/// What the app gets of a staged file.
+enum Handed {
+    Reading(File),
+    Bridge(File),
 }
 
 struct Session {
@@ -338,8 +410,13 @@ struct Session {
     error_message: Option<String>,
     status_receiver: Option<u64>,
     staging: PathBuf,
+    /// The Aether Installer has the files. It removes them when it closes.
     kept: bool,
+    /// SHA-256 of the APK that the Aether Installer got.
+    digest: Option<String>,
     splits: BTreeMap<String, u64>,
+    /// The streams that the app opened and may still write to.
+    bridges: Vec<FileBridge>,
 }
 
 impl Session {
@@ -374,7 +451,9 @@ impl Session {
             status_receiver: None,
             staging,
             kept: false,
+            digest: None,
             splits: BTreeMap::new(),
+            bridges: Vec::new(),
         })
     }
 
@@ -393,12 +472,12 @@ impl Session {
             .i32(self.params.install_scenario)
             .i64(self.params.size_bytes);
         write_nullable_string(reply, self.params.app_package_name.as_deref());
-        reply.i32(0); // appIcon = null
+        reply.i32(-1); // appIcon = null
         write_nullable_string(reply, self.params.app_label.as_deref());
         reply.i32(self.params.install_location);
-        reply.i32(0); // originatingUri = null
+        PlainUri::write(self.params.originating_uri.as_ref(), reply);
         reply.i32(self.params.originating_uid);
-        reply.i32(0); // referrerUri = null
+        PlainUri::write(self.params.referrer_uri.as_ref(), reply);
         reply.i32(-1); // grantedRuntimePermissions = null
         match &self.params.whitelisted_restricted_permissions {
             Some(list) => {
@@ -629,6 +708,14 @@ impl PackageInstaller {
         )
     }
 
+    /// The folders of the sessions whose end is with the user.
+    pub(super) fn awaited(&self) -> Vec<PathBuf> {
+        (self.sessions.values())
+            .filter(|session| session.kept)
+            .map(|session| session.staging.clone())
+            .collect()
+    }
+
     fn session_id_for_node(&self, node: u64) -> Option<i32> {
         let offset = node.checked_sub(FIRST_SESSION_NODE)?;
         let id = i32::try_from(offset).ok()?;
@@ -680,7 +767,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         }
         let mut reply = Writer::default();
         let mut offsets = Vec::new();
-        let mut file_out: Option<(File, bool)> = None;
+        let mut file_out = None;
         let result = if call.node == PACKAGE_INSTALLER_NODE {
             self.answer_installer(call, &mut reply, &mut offsets)
         } else {
@@ -696,10 +783,16 @@ impl<A: App> ActivityAuthority<'_, A> {
             return Parcel::new(err.bytes, Vec::new());
         }
         let mut parcel = Parcel::new(reply.bytes, offsets);
-        if let Some((file, write_only)) = file_out {
-            parcel.file = Some(Arc::new(file));
-            parcel.document = true;
-            parcel.write_only = write_only;
+        match file_out {
+            Some(Handed::Reading(file)) => {
+                parcel.file = Some(Arc::new(file));
+                parcel.document = true;
+            }
+            Some(Handed::Bridge(end)) => {
+                parcel.file = Some(Arc::new(end));
+                parcel.bridge = true;
+            }
+            None => {}
         }
         parcel
     }
@@ -772,7 +865,9 @@ impl<A: App> ActivityAuthority<'_, A> {
             }
             UPDATE_SESSION_APP_ICON => {
                 let id = request.i32().map_err(malformed)?;
-                skip_null_parcelable(&mut request, "updateSessionAppIcon bitmap")?;
+                if request.i32().map_err(malformed)? != 0 {
+                    skip_bitmap(&mut request).map_err(malformed)?;
+                }
                 finish(&request)?;
                 self.own_session(id)?;
                 reply.i32(0);
@@ -893,7 +988,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         input_file: Option<&File>,
         reply: &mut Writer,
         offsets: &mut Vec<u64>,
-        file_out: &mut Option<(File, bool)>,
+        file_out: &mut Option<Handed>,
     ) -> Result<(), Refusal> {
         let Some(id) = self.installer.session_id_for_node(call.node) else {
             return Err(Refusal::Exception(EX_SECURITY, "unknown session".into()));
@@ -943,11 +1038,13 @@ impl<A: App> ActivityAuthority<'_, A> {
             }
             OPEN_WRITE => {
                 let name = request.string().map_err(malformed)?;
-                let _offset = request.i64().map_err(malformed)?;
+                let offset = request.i64().map_err(malformed)?;
                 let length = request.i64().map_err(malformed)?;
                 finish(&request)?;
                 validate_split_name(&name)?;
-                if length > MAX_SPLIT_BYTES as i64 || length < -1 {
+                if !(-1..=MAX_SPLIT_BYTES as i64).contains(&length)
+                    || !(0..=MAX_SPLIT_BYTES as i64).contains(&offset)
+                {
                     return Err(Refusal::Exception(
                         EX_ILLEGAL_ARGUMENT,
                         "invalid split length".into(),
@@ -974,17 +1071,25 @@ impl<A: App> ActivityAuthority<'_, A> {
                     .truncate(false)
                     .mode(0o600)
                     .open(&path)
+                    .and_then(|mut file| {
+                        file.seek(io::SeekFrom::Start(offset as u64)).map(|_| file)
+                    })
                     .map_err(|e| unanswered(format!("openWrite: {e}")))?;
                 let size = file.metadata().map_or(0, |m| m.len());
+                let (bridge, end) = FileBridge::start(file, MAX_SPLIT_BYTES - offset as u64)
+                    .map_err(|e| unanswered(format!("openWrite: {e}")))?;
+                session.bridges.retain(|bridge| !bridge.is_closed());
+                session.bridges.push(bridge);
                 session.splits.insert(name, size);
-                reply.i32(0);
+                // A `ParcelFileDescriptor` without a status channel.
+                reply.i32(0).i32(1).i32(0);
                 offsets.push(reply.bytes.len() as u64);
                 reply
                     .i32(crate::android::binder::TYPE_FD as i32)
                     .i32(0)
                     .i64(0)
                     .i64(1);
-                *file_out = Some((file, false));
+                *file_out = Some(Handed::Bridge(end));
             }
             OPEN_READ => {
                 let name = request.string().map_err(malformed)?;
@@ -999,14 +1104,15 @@ impl<A: App> ActivityAuthority<'_, A> {
                 }
                 let file = File::open(session.staging.join(&name))
                     .map_err(|e| unanswered(format!("openRead: {e}")))?;
-                reply.i32(0);
+                // A `ParcelFileDescriptor` without a status channel.
+                reply.i32(0).i32(1).i32(0);
                 offsets.push(reply.bytes.len() as u64);
                 reply
                     .i32(crate::android::binder::TYPE_FD as i32)
                     .i32(0)
                     .i64(0)
                     .i64(1);
-                *file_out = Some((file, false));
+                *file_out = Some(Handed::Reading(file));
             }
             WRITE => {
                 let name = request.string().map_err(malformed)?;
@@ -1134,7 +1240,11 @@ impl<A: App> ActivityAuthority<'_, A> {
             }
             SEAL => {
                 finish(&request)?;
-                self.own_session_mut(id)?.sealed = true;
+                let session = self.own_session_mut(id)?;
+                if session.bridges.iter().any(|bridge| !bridge.is_closed()) {
+                    return Err(Refusal::Exception(EX_SECURITY, "Files still open".into()));
+                }
+                session.sealed = true;
                 reply.i32(0);
             }
             ABANDON => {
@@ -1239,14 +1349,16 @@ impl<A: App> ActivityAuthority<'_, A> {
 
     fn commit_session(&mut self, id: i32) -> Result<CommitOutcome, Refusal> {
         let uid = self.start.uid;
-        let declared = self.start.permissions.install_packages(uid);
+        let declared = self.start.permissions.may_offer_installs(uid);
         if declared.is_none() {
             return Err(Refusal::Exception(
                 EX_SECURITY,
                 "Need android.permission.REQUEST_INSTALL_PACKAGES to commit install session".into(),
             ));
         }
-        let allowed = self.install_packages_allowed();
+        let allowed = self.installs_offered();
+        // The store role never updates without the user.
+        let source = self.install_packages_allowed();
         let session = self.own_session_mut(id)?;
         if session.committed {
             return Err(Refusal::Exception(
@@ -1254,7 +1366,20 @@ impl<A: App> ActivityAuthority<'_, A> {
                 "Session already committed".into(),
             ));
         }
+        // `assertNoWriteFileTransfersOpenLocked`.
+        if session.bridges.iter().any(|bridge| !bridge.is_closed()) {
+            return Err(Refusal::Exception(EX_SECURITY, "Files still open".into()));
+        }
         session.sealed = true;
+        // Profiles that only the ahead-of-time compiler of r1 reads, which
+        // are optional there too (`DexMetadataHelper`).
+        session.splits.retain(|name, _| {
+            let profile = name.ends_with(".dm");
+            if profile {
+                let _ = std::fs::remove_file(session.staging.join(name));
+            }
+            !profile
+        });
         // Refresh actual file sizes on disk (covers openWrite callers).
         let mut names = Vec::new();
         for (name, recorded) in &mut session.splits {
@@ -1361,9 +1486,9 @@ impl<A: App> ActivityAuthority<'_, A> {
             .declares(uid, UPDATE_PACKAGES_WITHOUT_USER_ACTION);
         let caller_target_sdk = self.start.bind.info.target_sdk_version;
         let pre_eligible = silent_update_eligible(
-            declared.is_some(),
+            source,
             declares_update,
-            allowed,
+            source,
             true, // verified against installed container in `Others::silent_update`
             true, // verified against `install_source` in `Others::silent_update`
             true, // verified cryptographically in `Others::silent_update`
@@ -1422,13 +1547,33 @@ impl<A: App> ActivityAuthority<'_, A> {
                 .unwrap_or(false),
             None => false,
         };
+        // A script cannot use the Aether Installer. Whoever runs it installs
+        // the staged files with the command line.
+        #[cfg(feature = "counter-audit")]
+        let handed = handed || {
+            let kept = std::env::var_os("AETHER_AUDIT_INSTALL").is_some();
+            if kept {
+                eprintln!("package-installer: staged in {}", staging.display());
+            }
+            kept
+        };
         if handed {
-            self.own_session_mut(id)?.kept = true;
-            self.deliver_status(
-                id,
-                STATUS_PENDING_USER_ACTION,
-                Some("Confirm installation in Aether Installer"),
-            );
+            let digest = File::open(&apk_path)
+                .and_then(|file| sha256_stream_hex(&file, MAX_SPLIT_BYTES))
+                .inspect_err(|error| eprintln!("package-installer: digest: {error}"))
+                .ok();
+            let session = self.own_session_mut(id)?;
+            session.kept = true;
+            session.digest = digest;
+            // A store that r1 trusts never has to show the question, so it
+            // hears only of the end.
+            if !self.start.permissions.store(uid) {
+                self.deliver_status(
+                    id,
+                    STATUS_PENDING_USER_ACTION,
+                    Some("Confirm installation in Aether Installer"),
+                );
+            }
             Ok(CommitOutcome::OpenInstaller {
                 id,
                 status: STATUS_PENDING_USER_ACTION,
@@ -1451,6 +1596,44 @@ impl<A: App> ActivityAuthority<'_, A> {
                 status: STATUS_FAILURE_ABORTED,
                 message: "Aether Installer handoff aborted".into(),
             })
+        }
+    }
+
+    /// Tells how the sessions ended that the Aether Installer had.
+    pub(super) fn finish_installs(&mut self) {
+        let Some(others) = &self.start.others else {
+            return;
+        };
+        let ended: Vec<(i32, bool)> = (self.installer.sessions.iter())
+            .filter(|(_, session)| session.kept)
+            .filter_map(|(id, session)| {
+                let digest = session.digest.as_deref();
+                if digest.is_some_and(|digest| others.has_apk(digest)) {
+                    return Some((*id, true));
+                }
+                // The user closed the installer without installing.
+                let there = |entry: io::Result<std::fs::DirEntry>| {
+                    entry.is_ok_and(|e| e.path().extension().is_some_and(|x| x == "apk"))
+                };
+                let waiting = std::fs::read_dir(&session.staging)
+                    .is_ok_and(|mut entries| entries.any(there));
+                (!waiting).then_some((*id, false))
+            })
+            .collect();
+        for (id, installed) in ended {
+            let (status, message) = if installed {
+                (STATUS_SUCCESS, None)
+            } else {
+                (STATUS_FAILURE_ABORTED, Some("INSTALL_FAILED_ABORTED: User rejected permissions"))
+            };
+            eprintln!("package-installer: session {id} ended status={status}");
+            self.deliver_status(id, status, message);
+            if let Some(mut session) = self.installer.sessions.remove(&id) {
+                session.kept = false;
+            }
+            self.installer.notify(self.app, ON_SESSION_FINISHED, |w| {
+                w.i32(id).i32(i32::from(installed));
+            });
         }
     }
 
@@ -1495,6 +1678,17 @@ mod tests {
     }
 
     fn write_params(w: &mut Writer, mode: i32, app_pkg: Option<&str>) {
+        write_params_with(w, mode, app_pkg, |w| {
+            w.i32(-1);
+        });
+    }
+
+    fn write_params_with(
+        w: &mut Writer,
+        mode: i32,
+        app_pkg: Option<&str>,
+        icon: impl FnOnce(&mut Writer),
+    ) {
         w.i32(1) // non-null SessionParams
             .i32(mode)
             .i32(0) // installFlags
@@ -1503,11 +1697,12 @@ mod tests {
             .i32(0) // installScenario
             .i64(1234); // sizeBytes
         write_nullable_string(w, app_pkg);
-        w.i32(0); // appIcon
+        icon(w);
         write_nullable_string(w, Some("Test App"));
-        w.i32(0); // originatingUri
+        // As `writeParcelable` has a Uri, and a null one.
+        w.string("android.net.Uri$StringUri").i32(1).string8(Some("market://details"));
         w.i32(-1); // originatingUid
-        w.i32(0); // referrerUri
+        w.i32(-1); // referrerUri
         write_nullable_string(w, None); // abiOverride
         write_nullable_string(w, None); // volumeUuid
         w.i32(-1); // mPermissionStates
@@ -1515,7 +1710,7 @@ mod tests {
         w.i32(0); // autoRevokePermissionsMode
         write_nullable_string(w, None); // installerPackageName
         w.i32(0).i32(0).i32(0).i64(-1); // multi, staged, forceQueryable, reqVersion
-        w.i32(0); // dataLoaderParams
+        w.i32(-1); // dataLoaderParams
         w.i32(0).i64(0).i32(0).i32(0).i32(0).i32(0).i32(0).i32(-1);
         write_nullable_string(w, None); // dexoptCompilerFilter
     }
@@ -1556,18 +1751,176 @@ mod tests {
     }
 
     #[test]
+    fn a_session_does_not_commit_while_the_app_writes() {
+        use std::io::{Read, Write};
+        let app = NoopApp;
+        let mut authority = owner(&app);
+        let id = create_session(&mut authority, MODE_FULL_INSTALL, None, 0).unwrap();
+        let mut ask = |code, body: &dyn Fn(&mut Writer)| {
+            let mut w = Writer::default();
+            w.interface(SESSION_DESCRIPTOR);
+            body(&mut w);
+            authority.package_installer_call(
+                &Call {
+                    node: FIRST_SESSION_NODE + id as u64,
+                    pid: 2,
+                    security_context: b"",
+                    code,
+                    uid: 10_009,
+                    parcel: &w.bytes,
+                    objects: &[],
+                },
+                None,
+            )
+        };
+        let status = |reply: &Parcel| Reader::new(&reply.bytes).i32().unwrap();
+        let outside = ask(OPEN_WRITE, &|w| {
+            w.string("a.apk").i64(-1).i64(-1);
+        });
+        assert_eq!(status(&outside), EX_ILLEGAL_ARGUMENT);
+        let mut reply = ask(OPEN_WRITE, &|w| {
+            w.string("stream..dev.app.apk").i64(0).i64(2);
+        });
+        // No exception, present, without a status channel, then the socket.
+        assert_eq!(reply.bytes[..12], [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]);
+        assert_eq!((reply.offsets.as_slice(), reply.bytes.len()), (&[12][..], 36));
+        assert!(reply.bridge && !reply.document);
+        let end = Arc::try_unwrap(reply.file.take().unwrap()).unwrap();
+        let mut stream = std::os::unix::net::UnixStream::from(std::os::fd::OwnedFd::from(end));
+        assert_eq!(status(&ask(SEAL, &|_| {})), EX_SECURITY);
+        stream.write_all(&[0, 0, 0, 1, 0, 0, 0, 2]).unwrap();
+        stream.write_all(b"PK").unwrap();
+        stream.write_all(&[0, 0, 0, 3, 0, 0, 0, 0]).unwrap();
+        stream.read_exact(&mut [0; 8]).unwrap();
+        let read = ask(OPEN_READ, &|w| {
+            w.string("stream..dev.app.apk");
+        });
+        assert!(read.document && !read.bridge);
+        let mut content = Vec::new();
+        (&**read.file.as_ref().unwrap()).read_to_end(&mut content).unwrap();
+        assert_eq!(content, b"PK");
+        assert_eq!(status(&ask(SEAL, &|_| {})), 0);
+    }
+
+    /// One app is installed, with this digest.
+    struct Installed(&'static str);
+    impl Others for Installed {
+        fn uid(&mut self, _: &str) -> io::Result<Option<u32>> {
+            Ok(None)
+        }
+        fn service(
+            &mut self,
+            _: &Intent,
+            _: &dyn Fn(&str) -> bool,
+        ) -> io::Result<Option<Result<String, String>>> {
+            Ok(None)
+        }
+        fn provider(
+            &mut self,
+            _: &str,
+            _: &dyn Fn(&str) -> bool,
+        ) -> io::Result<Option<OtherProvider>> {
+            Ok(None)
+        }
+        fn installed(
+            &mut self,
+            _: &str,
+        ) -> io::Result<Option<crate::android::package::authority::Other>> {
+            Ok(None)
+        }
+        fn has_apk(&self, digest: &str) -> bool {
+            digest == self.0
+        }
+        fn package(&self, _: u32) -> Option<String> {
+            None
+        }
+        fn reach(&mut self, _: &str) -> io::Result<()> {
+            Ok(())
+        }
+        fn ready(&mut self) {}
+        fn admits(&mut self, _: u32, _: Option<&str>) -> bool {
+            false
+        }
+    }
+
+    #[test]
+    fn a_session_ends_as_the_user_answers_the_installer() {
+        let app = NoopApp;
+        let mut start = captured_start();
+        start.others = Some(Box::new(Installed("aa")));
+        let mut authority = ActivityAuthority::new(&app, start);
+        let mut hand = |digest: &str| {
+            let id = create_session(&mut authority, MODE_FULL_INSTALL, None, 0).unwrap();
+            let session = authority.installer.sessions.get_mut(&id).unwrap();
+            std::fs::write(session.staging.join("a.apk"), b"PK").unwrap();
+            session.kept = true;
+            session.digest = Some(digest.into());
+            (id, session.staging.clone())
+        };
+        let (installed, first) = hand("aa");
+        let (waiting, second) = hand("bb");
+        assert_eq!(authority.installer.awaited().len(), 2);
+        authority.finish_installs();
+        assert!(!authority.installer.sessions.contains_key(&installed) && !first.exists());
+        assert!(authority.installer.sessions.contains_key(&waiting) && second.exists());
+        // The installer closed, and its files went with it.
+        std::fs::remove_dir_all(&second).unwrap();
+        authority.finish_installs();
+        assert!(authority.installer.sessions.is_empty());
+    }
+
+    /// The parcels of r1: an icon in the parcel, one whose shared memory was
+    /// withheld, one that ends early and another object in its place.
+    #[test]
+    fn a_session_with_an_icon_is_read_to_its_end() {
+        const BITMAP: &str = "android.graphics.Bitmap";
+        let head = |w: &mut Writer| {
+            w.string(BITMAP).i32(0).i32(4).i32(2).i32(6).i32(7).i32(8);
+            w.i32(2).i32(1).i32(8).i32(320);
+        };
+        type Icon<'a> = &'a dyn Fn(&mut Writer);
+        let inline: Icon = &|w| {
+            head(w);
+            w.i32(0).i32(8).i64(-1).i32(0);
+        };
+        let withheld: Icon = &|w| {
+            head(w);
+            w.i32(1).i32(8).i32(1).i32(0).i64(0).i64(0).i64(0).i32(0);
+        };
+        let other: Icon = &|w| {
+            w.string("android.graphics.Rect");
+        };
+        for (icon, read) in [(inline, true), (withheld, true), (other, false)] {
+            let mut w = Writer::default();
+            write_params_with(&mut w, MODE_FULL_INSTALL, Some("dev.example.target"), icon);
+            let mut request = Reader::new(&w.bytes);
+            let params = SessionParams::read(&mut request);
+            assert_eq!(params.is_ok(), read);
+            if let Ok(params) = params {
+                assert!(request.is_empty());
+                assert_eq!(params.app_label.as_deref(), Some("Test App"));
+                assert_eq!(params.originating_uri.unwrap().text, "market://details");
+            }
+        }
+        let mut short = Writer::default();
+        head(&mut short);
+        assert!(skip_bitmap(&mut Reader::new(&short.bytes)).is_err());
+    }
+
+    #[test]
     fn split_names_reject_traversal_and_unsafe_characters() {
         assert!(validate_split_name("base.apk").is_ok());
+        assert!(validate_split_name("stream..dev.app.apk").is_ok());
         assert!(validate_split_name("split_config.arm64_v8a.apk").is_ok());
         for bad in [
             "",
             ".hidden.apk",
             "../escape.apk",
             "dir/base.apk",
-            "a..b.apk",
             "a\0b.apk",
             "a b.apk",
-            &"a".repeat(129),
+            "..",
+            &"a".repeat(256),
         ] {
             assert!(validate_split_name(bad).is_err(), "{bad:?}");
         }

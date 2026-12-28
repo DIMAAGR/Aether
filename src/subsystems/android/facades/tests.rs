@@ -2331,38 +2331,6 @@ fn app_ops_answer_the_initial_modes_of_the_caller_only() {
 }
 
 #[test]
-fn no_job_is_accepted_or_pending() {
-    let app = Recorder::default();
-    let mut owner = Facades::new(&app, DENSITY_DPI, Profile::default());
-    let schedule = ask(&mut owner, JOBS_NODE, jobs::SCHEDULE, &[], |w| {
-        w.i32(-1).i32(1).i32(77);
-    });
-    assert_eq!(schedule, [0; 8]);
-    let null = ask(&mut owner, JOBS_NODE, jobs::SCHEDULE, &[], |w| {
-        w.i32(-1).i32(0);
-    });
-    assert_eq!(status(&null), EX_NULL_POINTER);
-    let pending = ask(&mut owner, JOBS_NODE, 8, &[], |w| {
-        w.string("androidx.work.systemjobscheduler");
-    });
-    assert_eq!(pending, [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]);
-    assert_eq!(ask(&mut owner, JOBS_NODE, 7, &[], |_| {}), [0; 8]);
-    assert_eq!(ask(&mut owner, JOBS_NODE, 5, &[], |_| {}), [0; 4]);
-    let cancel = ask(&mut owner, JOBS_NODE, 4, &[], |w| {
-        w.i32(-1).i32(1);
-    });
-    assert_eq!(cancel, [0; 4]);
-    let foreign = ask(&mut owner, JOBS_NODE, 11, &[], |w| {
-        w.string("another.app");
-    });
-    assert_eq!(status(&foreign), EX_SECURITY);
-    let trailing = ask(&mut owner, JOBS_NODE, 5, &[], |w| {
-        w.i32(0);
-    });
-    assert_ne!(status(&trailing), 0);
-}
-
-#[test]
 fn alarms_pass_the_r1_checks() {
     use crate::android::activity::authority::FIRST_SENDER_NODE;
     let app = Recorder::default();
@@ -2499,6 +2467,11 @@ fn services_of_absent_features_answer_what_r1_gives_without_them() {
     // What is not in the table stays an unknown transaction.
     assert_eq!(words("usb", 40), [UNKNOWN_TRANSACTION]);
     assert_eq!(words("netstats", 1), [UNKNOWN_TRANSACTION]);
+    // Published for every app, and answers none of them.
+    for code in 1..=3 {
+        assert_eq!(words("rollback", code)[0], EX_SECURITY);
+    }
+    assert_eq!(words("rollback", 4), [UNKNOWN_TRANSACTION]);
     let mut declared = Facades::new(&app, DENSITY_DPI, Profile::default())
         .with_grants(ExactAlarms::default(), true);
     for code in [61, 63] {
@@ -2506,7 +2479,7 @@ fn services_of_absent_features_answer_what_r1_gives_without_them() {
         assert_eq!(reply, [0, 0, 0, 0, 1, 0, 0, 0]);
     }
     assert!(absent::descriptor(FIRST_ABSENT_NODE - 1).is_none());
-    assert!(absent::descriptor(FIRST_ABSENT_NODE + 17).is_none());
+    assert!(absent::descriptor(FIRST_ABSENT_NODE + 18).is_none());
     // Single-profile host: crossprofileapps reports no target profiles and false.
     assert_eq!(words("crossprofileapps", 3), [0, 0]);
     for code in [4, 5, 7, 8] {

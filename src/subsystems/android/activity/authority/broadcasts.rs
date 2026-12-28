@@ -67,6 +67,8 @@ struct Filter {
     categories: Vec<String>,
     /// Schemes, types or paths. No broadcast here carries them.
     data: bool,
+    /// The schemes it asks for, when it asks for nothing else of the data.
+    schemes: Vec<String>,
     permission: Option<String>,
 }
 
@@ -177,8 +179,9 @@ impl Filter {
     fn read(request: &mut Reader<'_>, receiver: u32, pid: u32) -> Result<Self, Refusal> {
         let actions = strings(request)?;
         let categories = optional(request)?;
+        let schemes = optional(request)?;
         let mut data = false;
-        for _ in 0..4 {
+        for _ in 0..3 {
             data |= !optional(request)?.is_empty();
         }
         // Scheme specific parts, authorities and paths.
@@ -217,12 +220,20 @@ impl Filter {
             actions,
             categories,
             data,
+            schemes,
             permission,
         })
     }
 
     fn accepts(&self, intent: &Intent) -> bool {
+        // `IntentFilter.matchData` without types, authorities or paths.
+        let scheme = (intent.uri.as_ref()).and_then(|(_, uri)| Some(uri.split_once(':')?.0));
         !self.data
+            && intent.mime_type.is_none()
+            && match scheme {
+                Some(scheme) => self.schemes.iter().any(|asked| asked == scheme),
+                None => self.schemes.is_empty() && intent.uri.is_none(),
+            }
             && (intent.action.as_ref()).is_some_and(|action| self.actions.contains(action))
             && (intent.categories.iter()).all(|category| self.categories.contains(category))
     }
@@ -237,6 +248,12 @@ impl Broadcasts {
                 *due = Instant::now();
             }
         }
+    }
+
+    /// Whether a receiver asks for one of these actions.
+    pub(super) fn listens(&self, actions: &[&str]) -> bool {
+        (self.filters.iter())
+            .any(|f| !f.data && f.actions.iter().any(|a| actions.contains(&a.as_str())))
     }
 
     pub(super) fn died(&mut self, receiver: u32) {

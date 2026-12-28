@@ -26,7 +26,7 @@ const NULL_LIST: &[i32] = &[-1];
 /// A `Bundle` that is present and has no entries.
 const EMPTY_BUNDLE: &[i32] = &[1, 0];
 
-const SERVICES: [Absent; 17] = [
+const SERVICES: [Absent; 18] = [
     Absent {
         name: "trust",
         descriptor: "android.app.trust.ITrustManager",
@@ -220,6 +220,12 @@ const SERVICES: [Absent; 17] = [
             (4, &[]), // listenWithEventList
         ],
     },
+    Absent {
+        name: "rollback",
+        descriptor: "android.content.rollback.IRollbackManager",
+        // `ROLLBACK_CALLS` refuses each of these.
+        answers: &[(1, &[]), (2, &[]), (3, &[])],
+    },
 ];
 
 fn service(node: u64) -> Option<&'static Absent> {
@@ -254,12 +260,35 @@ fn needs_wake_lock(call: &Call<'_>) -> bool {
         && matches!(call.code, ACQUIRE_WIFI_LOCK | RELEASE_WIFI_LOCK)
 }
 
+/// `RollbackManagerServiceImpl.enforceManageRollbacks`. r1 grants these
+/// permissions only to the platform and to its verifier.
+const ROLLBACK_CALLS: [&str; 3] = [
+    "getAvailableRollbacks",
+    "getRecentlyCommittedRollbacks",
+    "commitRollback",
+];
+
+fn rollback_call(call: &Call<'_>) -> Option<&'static str> {
+    service(call.node).filter(|service| service.name == "rollback")?;
+    let index = usize::try_from(call.code.checked_sub(1)?).ok()?;
+    ROLLBACK_CALLS.get(index).copied()
+}
+
 /// The arguments cannot change a constant, so they are not read.
 pub(super) fn answer(wake_lock: bool, call: &Call<'_>, reply: &mut Writer) -> Result<(), Refusal> {
     if needs_wake_lock(call) && !wake_lock {
         return Err(Refusal::Exception(
             EX_SECURITY,
             "Neither user nor process has WAKE_LOCK.".into(),
+        ));
+    }
+    if let Some(name) = rollback_call(call) {
+        return Err(Refusal::Exception(
+            EX_SECURITY,
+            format!(
+                "{name} requires android.permission.MANAGE_ROLLBACKS or \
+                 android.permission.TEST_MANAGE_ROLLBACKS"
+            ),
         ));
     }
     for word in words(call.node, call.code).unwrap_or_default() {

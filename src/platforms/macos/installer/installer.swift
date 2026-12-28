@@ -106,6 +106,14 @@ enum InstallerCLI {
         return parsed
     }
 
+    /// The files of an app that asked for the installation leave with this
+    /// window, and the session that waits hears how it ended.
+    func releaseStaged() {
+        let folder = file.deletingLastPathComponent()
+        guard folder.lastPathComponent.hasPrefix("aether-pi-"), Self.readSourceMeta(nextTo: file) != nil else { return }
+        try? FileManager.default.removeItem(at: folder)
+    }
+
     func inspect() {
         guard file.isFileURL, file.pathExtension.lowercased() == "apk" else {
             error = "Escolha um arquivo .apk local."
@@ -217,7 +225,10 @@ enum InstallerCLI {
     func windowShouldClose(_ sender: NSWindow) -> Bool { windows[sender]?.installing != true }
     func windowWillClose(_ notification: Notification) {
         guard let window = notification.object as? NSWindow else { return }
-        windows.removeValue(forKey: window)?.closed = true
+        if let document = windows.removeValue(forKey: window) {
+            document.closed = true
+            document.releaseStaged()
+        }
         if window == welcome { welcome = nil }
     }
     private func window<V: View>(_ view: V) -> NSWindow {

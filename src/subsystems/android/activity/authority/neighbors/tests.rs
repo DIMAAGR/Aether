@@ -61,6 +61,10 @@ struct World {
     authenticators: Vec<Registered>,
     /// The device has a WebView.
     web: bool,
+    /// The manifest names `dev.other`.
+    sees: bool,
+    /// What the next look at the installed apps finds.
+    changes: Arc<Mutex<Vec<super::ChangedPackage>>>,
 }
 
 impl Others for World {
@@ -108,6 +112,25 @@ impl Others for World {
             installed,
             requested: Vec::new(),
         }))
+    }
+    fn changed_packages(
+        &mut self,
+        folders: Option<&[std::path::PathBuf]>,
+    ) -> io::Result<Vec<super::ChangedPackage>> {
+        let mut changes = self.changes.lock().unwrap();
+        Ok(folders.map_or(Vec::new(), |_| std::mem::take(&mut *changes)))
+    }
+    fn sees(&mut self, package: &str) -> bool {
+        self.sees && package == "dev.other"
+    }
+    fn occupied(&mut self, package: &str) -> io::Result<Option<super::Occupied>> {
+        let occupied = super::Occupied {
+            code: 7,
+            data: 5,
+            cache: 3,
+            external_cache: 1,
+        };
+        Ok((package != "dev.hidden").then_some(occupied))
     }
     fn web_provider(&mut self) -> io::Result<Option<Other>> {
         if self.web {
@@ -212,6 +235,139 @@ fn arrive(owner: &mut ActivityAuthority<'_, Recorder>, uid: u32, root: u32) {
     let (mut w, mut objects) = (Writer::default(), Vec::new());
     w.interface(LINK).handle(&mut objects, root);
     link(owner, uid, ARRIVED, &Parcel::new(w.bytes, objects));
+}
+
+#[test]
+fn a_receiver_of_the_package_scheme_hears_what_was_installed() {
+    use super::{Change, ChangedPackage};
+    let recorder = Recorder::default();
+    let world = World::default();
+    let changes = world.changes.clone();
+    let mut owner = session(&recorder, world);
+    let own = owner.start.bind.package_name.clone();
+    let changed = |change| {
+        *changes.lock().unwrap() = vec![ChangedPackage {
+            package: "dev.other".into(),
+            uid: OTHER_UID,
+            change,
+        }];
+    };
+    let actions = [
+        "android.intent.action.PACKAGE_ADDED",
+        "android.intent.action.PACKAGE_REPLACED",
+        "android.intent.action.PACKAGE_REMOVED",
+        "android.intent.action.PACKAGE_FULLY_REMOVED",
+    ];
+    // Nobody asks, so nobody looks.
+    changed(Change::Added);
+    owner.attend_packages();
+    assert_eq!(changes.lock().unwrap().len(), 1);
+    // Without a scheme a filter takes no Intent with data.
+    for (receiver, scheme) in [(71, Some("package")), (72, None), (73, Some("file"))] {
+        ask(&mut owner, 19, |w, objects| {
+            w.handle(objects, THREAD);
+            w.string(&own).i32(-1).i32(-1);
+            w.handle(objects, receiver);
+            w.i32(1).i32(actions.len() as i32);
+            for action in actions {
+                w.string(action);
+            }
+            w.i32(0);
+            match scheme {
+                Some(scheme) => w.i32(1).i32(1).string(scheme),
+                None => w.i32(0),
+            };
+            for _ in 0..14 {
+                w.i32(0);
+            }
+            w.i32(-1).i32(0).i32(4);
+        });
+    }
+    for (change, expected) in [
+        (Change::Added, &[0][..]),
+        (Change::Updated, &[2, 0, 1]),
+        (Change::Removed, &[2, 3]),
+    ] {
+        changed(change);
+        owner.attend_packages();
+        let sent: Vec<String> = (recorder.sent.borrow_mut().drain(..))
+            .map(|(_, _, parcel)| {
+                let mut r = Reader::with_objects(&parcel.bytes, &parcel.offsets);
+                r.interface(crate::android::activity::bind::DESCRIPTOR).unwrap();
+                assert_eq!((r.handle().unwrap(), r.i32().unwrap()), (71, 1));
+                let intent = Intent::read_activity(&mut r).unwrap();
+                assert_eq!(intent.uri.unwrap().1, "package:dev.other");
+                let extras = intent.extras.unwrap();
+                let uid = (extras.entries().unwrap().into_iter())
+                    .find(|(key, _)| key == "android.intent.extra.UID");
+                assert!(matches!(
+                    uid.unwrap().1,
+                    crate::android::binder::bundle::Extra::Integer(value) if value == OTHER_UID as i32
+                ));
+                intent.action.unwrap()
+            })
+            .collect();
+        assert_eq!(sent, expected.iter().map(|at| actions[*at]).collect::<Vec<_>>());
+    }
+}
+
+/// The parcels of r1: `StorageStats`, and the cause that its client throws.
+#[test]
+fn an_app_learns_the_size_of_itself_alone() {
+    let recorder = Recorder::default();
+    let world = World {
+        sees: true,
+        ..Default::default()
+    };
+    let mut owner = session(&recorder, world);
+    let own = owner.start.bind.package_name.clone();
+    let mut size = |code, package: Option<&str>, number: i32| {
+        let mut w = Writer::default();
+        w.interface(storage_stats::DESCRIPTOR).i32(-1);
+        if let Some(package) = package {
+            w.string(package);
+        }
+        w.i32(number).string(&own);
+        let reply = owner.answer(&Call {
+            node: STORAGE_STATS_NODE,
+            code,
+            uid: owner.start.uid,
+            pid: owner.start.pid,
+            security_context: b"",
+            parcel: &w.bytes,
+            objects: &[],
+        });
+        let mut reply = Reader::new(&reply.bytes);
+        let status = reply.i32().unwrap();
+        let left = reply.remaining();
+        let rest = reply.take(left).unwrap().to_vec();
+        (status, rest)
+    };
+    let expected: Vec<u8> = [1_i32.to_le_bytes().to_vec()]
+        .into_iter()
+        .chain([7_i64, 5, 3, 0, 0, 0, 0, 0, 0, 1].map(|n| n.to_le_bytes().to_vec()))
+        .flatten()
+        .collect();
+    let name = own.clone();
+    assert_eq!(size(7, Some(&name), 0), (0, expected.clone()));
+    let uid = captured_start().uid as i32;
+    assert_eq!(size(8, None, uid), (0, expected));
+    // Another one that it sees, by name and by UID, and another user.
+    assert_eq!(size(7, Some("dev.other"), 0).0, EX_SECURITY);
+    assert_eq!(size(8, None, OTHER_UID as i32).0, EX_SECURITY);
+    assert_eq!(size(8, None, OTHER_UID as i32 + 1).0, EX_SECURITY);
+    assert_eq!(size(7, Some(&name), 10).0, EX_SECURITY);
+    let (status, cause) = size(7, Some("dev.hidden"), 0);
+    let mut cause = Reader::new(&cause);
+    assert_eq!((status, cause.string().unwrap().as_str()), (-9, "dev.hidden"));
+    assert_eq!(cause.i32().unwrap(), 0);
+    let left = cause.remaining() as i32;
+    assert_eq!(cause.i32().unwrap(), left);
+    assert_eq!(cause.string().unwrap(), "android.os.ParcelableException");
+    let class = "android.content.pm.PackageManager$NameNotFoundException";
+    assert_eq!(cause.string().unwrap(), class);
+    // The whole device is for who holds PACKAGE_USAGE_STATS.
+    assert_eq!(size(9, None, 0).0, EX_SECURITY);
 }
 
 #[test]

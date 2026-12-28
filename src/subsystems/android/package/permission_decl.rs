@@ -280,6 +280,24 @@ pub(crate) fn test_service(manifest: &mut Manifest, class: &str, action: &str) {
     (manifest.declared.private_services).push(test_component(class, action));
 }
 
+/// The permission that who binds this service needs.
+#[cfg(test)]
+pub(crate) fn test_guard(manifest: &mut Manifest, class: &str, permission: Option<&str>) {
+    let Some(permission) = permission else { return };
+    let service = (manifest.declared.private_services.iter_mut())
+        .find(|service| {
+            (service.attributes.iter())
+                .any(|a| a.name == "name" && a.value == Value::Str(class.into()))
+        })
+        .expect("a service of the test");
+    service.attributes.push(Attribute {
+        namespace: Some("http://schemas.android.com/apk/res/android".into()),
+        name: "permission".into(),
+        resource_id: None,
+        value: Value::Str(permission.into()),
+    });
+}
+
 #[cfg(test)]
 pub(crate) fn test_private_provider(manifest: &mut Manifest, authority: &str) {
     let attr = |name: &str, value: &str| Attribute {

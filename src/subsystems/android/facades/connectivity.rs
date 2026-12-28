@@ -122,7 +122,9 @@ pub(super) struct Networks {
     probe: fn() -> Option<Link>,
     current: Option<Current>,
     next: i32,
-    /// From the first callback on.
+    /// Scheduled jobs wait for the network, or run with it.
+    followed: bool,
+    /// From the first callback or such a job on.
     changes: Option<RouteChanges>,
 }
 
@@ -136,6 +138,7 @@ impl Default for Networks {
             probe: if cfg!(test) { || None } else { host_link },
             current: None,
             next: FIRST_NETWORK,
+            followed: false,
             changes: None,
         }
     }
@@ -229,7 +232,7 @@ fn network_info(w: &mut Writer, kind: i32, connected: bool) {
 
 /// The fields of `NetworkCapabilities` an app can set. The others are
 /// refused, not dropped.
-struct Capabilities {
+pub(crate) struct Capabilities {
     capabilities: i64,
     forbidden: i64,
     transports: i64,
@@ -256,7 +259,7 @@ impl Capabilities {
         }
     }
 
-    fn read(r: &mut Reader<'_>) -> io::Result<Self> {
+    pub(crate) fn read(r: &mut Reader<'_>) -> io::Result<Self> {
         let unsupported = || io::Error::from(io::ErrorKind::Unsupported);
         let ints = |r: &mut Reader<'_>| -> io::Result<Vec<i32>> {
             let count = usize::try_from(r.i32()?).map_err(|_| io::ErrorKind::InvalidData)?;
@@ -369,6 +372,22 @@ impl Networks {
         };
     }
 
+    /// Look now when nothing followed the network before.
+    pub(super) fn follow(&mut self, wanted: bool) {
+        if wanted && self.changes.is_none() {
+            self.refresh();
+        }
+        self.followed = wanted;
+    }
+
+    pub(super) fn has(&self, asked: &Capabilities) -> bool {
+        self.current.is_some() && asked.satisfied()
+    }
+
+    pub(super) fn shown(&self) -> Option<i32> {
+        self.current.as_ref().map(|current| current.id)
+    }
+
     pub(super) fn signal(&self) -> Option<BorrowedFd<'_>> {
         self.changes.as_ref().map(AsFd::as_fd)
     }
@@ -376,7 +395,7 @@ impl Networks {
     /// Send each callback what it has not heard yet.
     pub(super) fn tell(&mut self, app: &impl App) {
         let waiting = |request: &Request| request.messenger.is_some() && request.satisfiable;
-        if !self.requests.values().any(waiting) {
+        if !self.followed && !self.requests.values().any(waiting) {
             self.changes = None;
             return;
         }

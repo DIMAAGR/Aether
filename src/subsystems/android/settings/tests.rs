@@ -206,6 +206,56 @@ fn system_and_secure_answer_only_proven_initial_values() {
 
 #[cfg(feature = "keystore")]
 #[test]
+fn only_a_store_keeps_names_that_android_does_not_have() {
+    let write = |method: &str, name: &str, value: Option<&str>| {
+        let value: Option<Vec<u16>> = value.map(|value| value.encode_utf16().collect());
+        let mut w = Writer::default();
+        w.interface(DESCRIPTOR).i32(8).i32(0);
+        w.string(AUTHORITY).string(method).string(name);
+        bundle::write(&mut w, vec![(VALUE, Reply::String(value.as_deref()))]);
+        w.bytes
+    };
+    let mut owner = SettingsAuthority::new(Store::fresh_global(), Box::new(caller));
+    owner.secure = Store::fresh_secure();
+    let ask = |owner: &mut SettingsAuthority, bytes: Vec<u8>| {
+        owner.answer(&call(CALL, UID, &bytes, &[]))
+    };
+    let read = |method, name| request(AUTHORITY, method, name, true);
+    let set = "store_setup_done";
+    // Any other app is refused, and nothing is kept.
+    let refused = ask(&mut owner, write("PUT_secure", set, Some("1")));
+    assert_eq!(status(&refused), EX_SECURITY);
+    owner.keep_for_itself();
+    let unset = ask(&mut owner, read("GET_secure", set));
+    assert_eq!(reply_entries(&unset.bytes).get(VALUE), Some(&-1));
+    assert!(unset.region.is_none(), "the client must not keep that it is unset");
+    let written = ask(&mut owner, write("PUT_secure", set, Some("1")));
+    assert_eq!(written.bytes, [[0; 4], [0xff; 4]].concat());
+    let kept = ask(&mut owner, read("GET_secure", set));
+    assert_eq!(reply_entries(&kept.bytes).get(VALUE), Some(&-2));
+    assert!(owner.secure.get(set).is_none());
+    // The tables are apart, and no setting of the device can be written.
+    let other = ask(&mut owner, read("GET_global", set));
+    assert_eq!(reply_entries(&other.bytes).get(VALUE), Some(&-1));
+    for (method, name) in [
+        ("PUT_global", "device_provisioned"),
+        ("PUT_global", "verifier_verify_adb_installs"),
+        ("PUT_secure", "accessibility_enabled"),
+    ] {
+        let reply = ask(&mut owner, write(method, name, Some("0")));
+        assert_eq!(status(&reply), EX_SECURITY, "{name}");
+    }
+    for number in 0..2 * KEPT_NAMES {
+        let name = format!("n{number}");
+        ask(&mut owner, write("PUT_global", &name, Some("")));
+    }
+    assert_eq!(owner.kept.as_ref().unwrap().len(), KEPT_NAMES);
+    ask(&mut owner, write("PUT_secure", set, None));
+    assert_eq!(owner.kept.as_ref().unwrap().len(), KEPT_NAMES - 1);
+}
+
+#[cfg(feature = "keystore")]
+#[test]
 fn fresh_user_reads_the_provider_defaults_and_unset_names() {
     let mut owner = SettingsAuthority::new(Store::fresh_global(), Box::new(caller));
     for (request, objects, expected) in exchanges() {

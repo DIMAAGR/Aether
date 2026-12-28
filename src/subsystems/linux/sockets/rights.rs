@@ -31,6 +31,13 @@ impl Endpoint {
         Ok(Connected::pair()?.map(Self::pair_end))
     }
 
+    /// The end of a pair that the authority made for this app.
+    pub(in crate::subsystems::linux) fn received(
+        socket: std::os::fd::OwnedFd,
+    ) -> io::Result<Self> {
+        Connected::new(socket.into()).map(Self::pair_end)
+    }
+
     pub(super) fn pair_end(connected: Connected) -> Self {
         Self {
             connected,

@@ -92,6 +92,43 @@ fn data(dir: &File) -> io::Result<Usage> {
     Ok(usage)
 }
 
+/// What `installd` would measure of an installed app of this user.
+pub(super) fn occupied(name: &str) -> io::Result<crate::android::activity::authority::Occupied> {
+    let sum = |dir: &File, path: &[&str]| -> io::Result<u64> {
+        let mut usage = Usage::default();
+        part(dir, path, &mut usage)?;
+        Ok(usage.bytes)
+    };
+    let dir = super::container::located(name)?;
+    let mut result = crate::android::activity::authority::Occupied {
+        code: sum(&dir, &["package"])?,
+        ..Default::default()
+    };
+    let volume: &[&str] = match files::open_directory(&dir, b"data") {
+        Err(e) if e.kind() == ErrorKind::NotFound => &["runtime", "volume", "data"],
+        other => other.map(|_| &["data", "volume", "data"])?,
+    };
+    // Credential and device encrypted.
+    for home in [&["data", name][..], &["user_de", "0", name]] {
+        let home = [volume, home].concat();
+        result.data += sum(&dir, &home)?;
+        for cache in ["cache", "code_cache"] {
+            result.cache += sum(&dir, &[&home[..], &[cache]].concat())?;
+        }
+    }
+    let shared = ["0", "Android", "data", name];
+    match super::container::storage_root() {
+        Err(e) if e.kind() == ErrorKind::NotFound => {}
+        root => {
+            let root = root?;
+            result.data += sum(&root, &shared)?;
+            result.external_cache = sum(&root, &[&shared[..], &["cache"]].concat())?;
+            result.cache += result.external_cache;
+        }
+    }
+    Ok(result)
+}
+
 fn listening_at(place: &Path) -> io::Result<bool> {
     match package_cache::directory(place) {
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(false),

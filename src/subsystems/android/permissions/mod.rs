@@ -92,6 +92,9 @@ struct AppState {
     /// `REQUEST_INSTALL_PACKAGES`: special access ("Instalar apps desconhecidos"),
     /// always off until the user explicitly allows it for this app.
     install_packages: Option<bool>,
+    /// The store role (ADR 117) of an app that asks for `INSTALL_PACKAGES`.
+    /// Off until the user gives it, and unknown outside the laboratory build.
+    store: Option<bool>,
     /// `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`: special access ("Otimização de
     /// bateria"). The manifest permission itself is `normal`, while exemption
     /// from battery optimizations starts `false` until explicitly allowed.
@@ -249,6 +252,9 @@ impl Permissions {
                     if request.name == requests::INSTALL_PACKAGES {
                         state.install_packages = Some(false);
                     }
+                    if request.name == requests::STORE && cfg!(feature = "counter-audit") {
+                        state.store = Some(false);
+                    }
                 }
                 PROTECTION_SIGNATURE if own && level & PROTECTION_FLAG_PRIVILEGED == 0 => {
                     state.granted.insert(request.name);
@@ -305,6 +311,7 @@ impl Permissions {
             let alarms = app.exact_alarms.map(|_| requests::EXACT_ALARM);
             let files = app.all_files.map(|_| requests::ALL_FILES);
             let installs = app.install_packages.map(|_| requests::INSTALL_PACKAGES);
+            let store = app.store.map(|_| requests::STORE);
             let battery = app
                 .battery_optimization
                 .map(|_| requests::BATTERY_OPTIMIZATIONS);
@@ -312,6 +319,7 @@ impl Permissions {
                 .chain(alarms)
                 .chain(files)
                 .chain(installs)
+                .chain(store)
                 .chain(battery)
         })
     }

@@ -491,6 +491,14 @@ impl<A: App> ActivityAuthority<'_, A> {
         self.start.permissions.install_packages(uid) == Some(true)
     }
 
+    pub(super) fn installs_offered(&mut self) -> bool {
+        let uid = self.start.uid;
+        if self.start.permissions.may_offer_installs(uid).is_some() {
+            self.refresh_choices();
+        }
+        self.start.permissions.may_offer_installs(uid) == Some(true)
+    }
+
     pub(super) fn battery_optimization_allowed(&mut self) -> bool {
         let uid = self.start.uid;
         if self.start.permissions.battery_optimization(uid).is_some() {

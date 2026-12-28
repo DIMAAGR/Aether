@@ -84,11 +84,14 @@ mod broadcasts;
 mod companions;
 mod cursor;
 mod documents;
+mod file_bridge;
 mod grants;
 mod handoff;
+mod jobs;
 mod language;
 mod media;
 mod neighbors;
+mod package_changes;
 mod package_installer;
 mod pages;
 mod processes;
@@ -100,6 +103,8 @@ mod shared_files;
 mod sizes;
 mod storage;
 mod storage_stats;
+pub(crate) use package_changes::{Change, ChangedPackage};
+pub(crate) use storage_stats::Occupied;
 mod ui_mode;
 #[cfg_attr(not(feature = "keystore"), allow(unused_imports))]
 pub(crate) use companions::{SpawnProcess, StartedProcess};
@@ -882,6 +887,7 @@ pub(crate) struct ActivityAuthority<'a, A: App> {
     /// References that no Intent keeps any more.
     released: Released,
     services: services::Services,
+    jobs: jobs::Jobs,
     installer: package_installer::PackageInstaller,
     companions: companions::Companions,
     rest: Option<resting::Rest>,
@@ -1054,6 +1060,7 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
             senders: Default::default(),
             released: Default::default(),
             services: Default::default(),
+            jobs: Default::default(),
             installer: Default::default(),
             companions: Default::default(),
             rest: None,
@@ -2028,6 +2035,7 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
             self.restart_services(),
             self.attend_neighbors(),
             self.attend_broadcasts(),
+            self.attend_jobs(),
         ]
         .into_iter()
         .flatten()
@@ -2035,6 +2043,7 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
             deadline = Some(deadline.map_or(next, |limit| limit.min(next)));
         }
         self.attend_accounts();
+        self.attend_packages();
         self.attend_pages();
         if let Some(next) = self
             .facades
@@ -2059,6 +2068,7 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                     media: (self.observed.iter().flatten().next()).map(media::Observed::signal),
                     network: self.facades.as_ref().and_then(|f| f.network_signal()),
                     pages: self.start.pages.as_ref().and_then(|p| p.signal()),
+                    packages: self.start.others.as_ref().and_then(|o| o.packages_signal()),
                 },
                 (None, Some(limit)) => HostEvent::DisconnectUntil(drain.reader.as_fd(), limit),
                 (None, None) => HostEvent::Readable(drain.reader.as_fd()),
@@ -2172,6 +2182,12 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                 let notifications =
                     call.node == facades::NOTIFICATION_NODE && self.notifications_allowed();
                 let exact_alarms = call.node == facades::ALARM_NODE && self.exact_alarms_allowed();
+                if jobs::owns(call.node) {
+                    return self.job_callback(call);
+                }
+                if call.node == facades::JOBS_NODE && !matches!(call.code, PING | INTERFACE) {
+                    return self.job_call(call);
+                }
                 if package_installer::PackageInstaller::owns(call.node) {
                     return self.package_installer_call(call, input_file);
                 }
@@ -2251,6 +2267,7 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                         let can_install = self.install_packages_allowed();
                         if let Some(packages) = &mut self.start.packages {
                             packages.can_install_packages = can_install;
+                            packages.store = self.start.permissions.store(self.start.uid);
                         }
                     }
                 }
@@ -2278,6 +2295,9 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
                 && self.own_process(call)
                 && let Some((_, provider)) = &mut self.start.settings
             {
+                if self.start.permissions.store(self.start.uid) {
+                    provider.keep_for_itself();
+                }
                 // The anonymous node is the provider's root in this endpoint.
                 return provider.answer(&Call {
                     node: NODE,
@@ -2512,6 +2532,9 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
             } else {
                 STATUS_CODE
             };
+        }
+        if jobs::owns(node) {
+            return if jobs::known(code) { 0 } else { STATUS_CODE };
         }
         if node >= FIRST_SENDER_NODE {
             return if self.senders.issued(node) && matches!(code, PING | INTERFACE) {

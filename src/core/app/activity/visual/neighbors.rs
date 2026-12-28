@@ -8,7 +8,7 @@
 use super::*;
 use crate::admission_check;
 use crate::android::{
-    activity::authority::{ARRIVED, FAILED, LINK, OtherProvider, Others},
+    activity::authority::{ARRIVED, Change, ChangedPackage, FAILED, LINK, Occupied, OtherProvider, Others},
     binder::{
         Arrival, Domain, FixturePrincipal, PeerIdentity,
         bridge::{self, Bridge},
@@ -24,7 +24,7 @@ use crate::android::{
     },
     permissions::{PERMISSION_GRANTED, Permissions, decisions::Decisions},
 };
-use crate::platforms::{session_meeting, unix_rights};
+use crate::platforms::{directory_changes::DirectoryChanges, session_meeting, unix_rights};
 use std::{
     collections::{BTreeMap, BTreeSet},
     io::{Read, Write},
@@ -117,6 +117,17 @@ pub(in crate::core::app::activity) struct Neighbors {
     door: Option<std::thread::JoinHandle<()>>,
     /// Whether the installed WebView has the code of this version.
     web_trusted: Option<bool>,
+    /// The installed apps, while this one waits for a change of them.
+    watch: Option<Watch>,
+}
+
+struct Watch {
+    changes: DirectoryChanges,
+    apps: BTreeMap<String, String>,
+    /// The folders of the apps, followed while they are open.
+    folders: Vec<File>,
+    /// The files that the Aether Installer has.
+    staged: Vec<(PathBuf, Option<File>)>,
 }
 
 fn hex_to_32(hex: &str) -> io::Result<[u8; 32]> {
@@ -244,10 +255,16 @@ impl Shared {
     /// metadata when their sole incompatibility is the missing launcher, while
     /// runtime activation (`reach`) remains gated on `has_runtime`.
     fn app(&self, package: &str) -> io::Result<Option<Arc<Known>>> {
-        if let Some(known) = self.state().known.get(package) {
-            return Ok(known.clone());
-        }
-        let has_runtime = runtime(package)?.is_some();
+        let known = self.state().known.get(package).cloned();
+        let has_runtime = match known {
+            // One that was still being prepared may be ready by now.
+            Some(Some(app)) if !app.has_runtime && runtime(package)?.is_some() => {
+                self.state().known.remove(package);
+                true
+            }
+            Some(known) => return Ok(known),
+            None => runtime(package)?.is_some(),
+        };
         let read = if has_runtime {
             let (_, file, digest_hex) = container::stored_file_and_digest(package)?;
             let signature = package::signature::verify_file_with_digest(&file, &digest_hex)
@@ -763,6 +780,7 @@ impl Neighbors {
             stop: None,
             door: None,
             web_trusted: None,
+            watch: None,
         })
     }
 
@@ -975,6 +993,17 @@ impl Others for Neighbors {
         }))
     }
 
+    fn occupied(&mut self, package: &str) -> io::Result<Option<Occupied>> {
+        if package == PLATFORM {
+            // r1 does not count what is in the system image.
+            return Ok(Some(Occupied::default()));
+        }
+        if package != self.shared.own.package() && self.visible(package)?.is_none() {
+            return Ok(None);
+        }
+        super::administration::occupied(package).map(Some)
+    }
+
     fn web_provider(&mut self) -> io::Result<Option<Other>> {
         use crate::android::web::provider::{PACKAGE, trusted};
         let known = self.web_trusted;
@@ -1032,6 +1061,107 @@ impl Others for Neighbors {
             }
         }
         Ok(visible)
+    }
+
+    fn changed_packages(
+        &mut self,
+        staged: Option<&[PathBuf]>,
+    ) -> io::Result<Vec<ChangedPackage>> {
+        let Some(staged) = staged else {
+            self.watch = None;
+            return Ok(Vec::new());
+        };
+        let read = |changes: &DirectoryChanges| -> io::Result<_> {
+            let (apps, folders) = container::installed_now()?;
+            for folder in &folders {
+                changes.follow(folder)?;
+            }
+            Ok((apps, folders))
+        };
+        let mut found = Vec::new();
+        match &mut self.watch {
+            None => {
+                let changes = DirectoryChanges::new()?;
+                let (apps, folders) = read(&changes)?;
+                let staged = Vec::new();
+                self.watch = Some(Watch {
+                    changes,
+                    apps,
+                    folders,
+                    staged,
+                });
+            }
+            Some(watch) if watch.changes.next().is_some() => {
+                while watch.changes.next().is_some() {}
+                // The new folders are followed before the old ones close.
+                let (apps, folders) = read(&watch.changes)?;
+                let before = std::mem::replace(&mut watch.apps, apps);
+                watch.folders = folders;
+                for (name, digest) in &watch.apps {
+                    match before.get(name) {
+                        None => found.push((name.clone(), Change::Added)),
+                        Some(old) if old != digest => found.push((name.clone(), Change::Updated)),
+                        Some(_) => {}
+                    }
+                }
+                let gone = before.keys().filter(|name| !watch.apps.contains_key(*name));
+                found.extend(gone.map(|name| (name.clone(), Change::Removed)));
+            }
+            Some(_) => {}
+        }
+        if let Some(watch) = &mut self.watch {
+            watch.staged.retain(|(path, _)| staged.contains(path));
+            for path in staged {
+                if !watch.staged.iter().any(|(known, _)| known == path) {
+                    let folder = File::open(path).ok();
+                    if let Some(folder) = &folder {
+                        watch.changes.follow(folder)?;
+                    }
+                    watch.staged.push((path.clone(), folder));
+                }
+            }
+        }
+        let own = self.shared.own.package().to_owned();
+        found.retain(|(name, _)| *name != own);
+        let mut told = Vec::new();
+        for (package, change) in found {
+            let old = {
+                let mut state = self.shared.state();
+                state.listed = None;
+                state.libraries.retain(|(owner, _), _| *owner != package);
+                state.known.remove(&package).flatten()
+            };
+            let seen = if change == Change::Removed {
+                // Nothing is left to read, so one that this app never met
+                // stays unsaid.
+                match &old {
+                    Some(old) => self.shared.sees(&*self.shared.own()?, old)?.then_some(old.uid),
+                    None => None,
+                }
+            } else {
+                match self.visible(&package) {
+                    Ok(other) => other.map(|other| other.uid),
+                    Err(error) => {
+                        eprintln!("neighbors: {package} changed: {error}");
+                        None
+                    }
+                }
+            };
+            told.extend(seen.map(|uid| ChangedPackage {
+                package,
+                uid,
+                change,
+            }));
+        }
+        Ok(told)
+    }
+
+    fn packages_signal(&self) -> Option<std::os::fd::BorrowedFd<'_>> {
+        self.watch.as_ref().map(|watch| watch.changes.as_fd())
+    }
+
+    fn has_apk(&self, digest: &str) -> bool {
+        (self.watch.as_ref()).is_some_and(|watch| watch.apps.values().any(|have| have == digest))
     }
 
     fn authenticators(&mut self) -> io::Result<Arc<[Registered]>> {

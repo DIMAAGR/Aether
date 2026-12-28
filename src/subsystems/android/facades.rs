@@ -68,7 +68,7 @@ mod spelling;
 mod toast;
 mod widgets;
 pub(crate) use channels::ENQUEUE as ENQUEUE_NOTIFICATION;
-pub(crate) use connectivity::NetworkGrants;
+pub(crate) use connectivity::{Capabilities, NetworkGrants};
 pub(crate) use toast::ToastAction;
 mod virtual_keys;
 use super::{
@@ -81,7 +81,7 @@ use super::{
     settings::SettingsAuthority,
 };
 use crate::platforms::window_actions::Reply;
-pub(crate) use alarm::ExactAlarms;
+pub(crate) use alarm::{ExactAlarms, Now};
 use std::io;
 
 pub(crate) const ACCESSIBILITY: &str = "android.view.accessibility.IAccessibilityManager";
@@ -114,7 +114,8 @@ const AUDIO_NODE: u64 = ACCESSIBILITY_NODE + 5;
 pub(crate) const NOTIFICATION_NODE: u64 = ACCESSIBILITY_NODE + 10;
 const CLIPBOARD_NODE: u64 = ACCESSIBILITY_NODE + 9;
 pub(crate) const APP_OPS_NODE: u64 = ACCESSIBILITY_NODE + 11;
-const JOBS_NODE: u64 = ACCESSIBILITY_NODE + 12;
+/// Answered by the activity authority, which runs the services.
+pub(crate) const JOBS_NODE: u64 = ACCESSIBILITY_NODE + 12;
 pub(crate) const ALARM_NODE: u64 = ACCESSIBILITY_NODE + 13;
 const POWER_NODE: u64 = ACCESSIBILITY_NODE + 14;
 pub(crate) const DEVICE_IDLE_NODE: u64 = ACCESSIBILITY_NODE + 15;
@@ -542,6 +543,21 @@ impl<'a, A: App> Facades<'a, A> {
         self.networks.tell(self.app);
     }
 
+    /// Whether the network of now has what is asked.
+    pub(crate) fn network_has(&self, asked: &Capabilities) -> bool {
+        self.networks.has(asked)
+    }
+
+    /// The network, as the app may be told of it.
+    pub(crate) fn network_id(&self) -> Option<i32> {
+        self.networks.shown()
+    }
+
+    /// Hear of the changes of the network for the jobs too.
+    pub(crate) fn follow_network(&mut self, wanted: bool) {
+        self.networks.follow(wanted);
+    }
+
     /// Ready when the network may have changed. None when nobody asked.
     pub(crate) fn network_signal(&self) -> Option<std::os::fd::BorrowedFd<'_>> {
         self.networks.signal()
@@ -820,7 +836,6 @@ impl<'a, A: App> Facades<'a, A> {
             (SPELLING_NODE, _) => spelling::answer(call, &mut request, &mut reply)?,
             (SHORTCUT_NODE, _) => shortcuts::answer(call, package, &mut request, &mut reply)?,
             (APP_WIDGET_NODE, _) => widgets::answer(call, package, &mut request, &mut reply)?,
-            (JOBS_NODE, _) => jobs::answer(call, package, &mut request, &mut reply)?,
             (ALARM_NODE, _) => {
                 let mut offsets = Vec::new();
                 alarm::answer(

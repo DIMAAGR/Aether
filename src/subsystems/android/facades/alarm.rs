@@ -33,13 +33,13 @@ pub(super) const ALARM_COMPLETE: u32 = 1;
 
 /// `System.currentTimeMillis` and `SystemClock.elapsedRealtime`.
 #[derive(Clone, Copy)]
-pub(super) struct Now {
-    pub(super) wall: i64,
-    pub(super) elapsed: i64,
+pub(crate) struct Now {
+    pub(crate) wall: i64,
+    pub(crate) elapsed: i64,
 }
 
 impl Now {
-    pub(super) fn read() -> io::Result<Self> {
+    pub(crate) fn read() -> io::Result<Self> {
         let millis = |clock| {
             let (seconds, nanos) = clock_time(clock)?;
             Ok::<_, io::Error>(seconds * 1000 + nanos / 1_000_000)

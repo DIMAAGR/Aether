@@ -38,7 +38,7 @@ const SCHEDULE_UNBIND_SERVICE: u32 = 12;
 
 const CONNECTION: &str = "android.app.IServiceConnection";
 const START_ARGS: &str = "android.app.ServiceStartArgs";
-const BIND_AUTO_CREATE: i64 = 1;
+pub(super) const BIND_AUTO_CREATE: i64 = 1;
 const TYPE_MANIFEST: i32 = -1;
 /// `ActivityThread.SERVICE_DONE_EXECUTING_*`.
 const DONE_START: i32 = 1;
@@ -74,6 +74,8 @@ pub(super) enum Holder {
     App(u32),
     /// A session of the account service, which binds the authenticator.
     Account(u64),
+    /// A run of a scheduled job.
+    Job(u64),
 }
 
 struct Connection {
@@ -168,6 +170,11 @@ impl Services {
         self.live.iter_mut().find(|record| record.token == token)
     }
 
+    #[cfg(test)]
+    pub(super) fn last(&self) -> u64 {
+        self.issued - 1
+    }
+
     pub(super) fn in_use(&self) -> bool {
         !self.live.is_empty()
     }
@@ -186,7 +193,7 @@ impl Services {
     fn hold_connection<A: App>(&mut self, app: &A, holder: Holder) -> Result<(), Refusal> {
         match holder {
             Holder::App(handle) => self.hold(app, handle),
-            Holder::Account(_) => Ok(()),
+            Holder::Account(_) | Holder::Job(_) => Ok(()),
         }
     }
 
@@ -637,6 +644,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         let connection = match holder {
             Holder::App(connection) => connection,
             Holder::Account(id) => return self.accounts.tell(id, binder.filter(|_| !dead)),
+            Holder::Job(id) => return self.jobs.tell(id, binder.filter(|_| !dead)),
         };
         let mut w = Writer::default();
         let mut objects = Vec::new();
@@ -1083,6 +1091,12 @@ impl<A: App> ActivityAuthority<'_, A> {
             record.foreground = None;
             record.crashes += 1;
             for binding in &mut record.bindings {
+                for connection in &binding.connections {
+                    // `onServiceDisconnected`: the run ends with its process.
+                    if let Holder::Job(id) = connection.holder {
+                        self.jobs.tell(id, None);
+                    }
+                }
                 binding.requested = false;
                 binding.bound = false;
                 binding.rebind = false;

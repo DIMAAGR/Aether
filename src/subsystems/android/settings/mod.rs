@@ -26,7 +26,7 @@ use crate::subsystems::android::binder::{
 };
 use bundle::Reply;
 use generation::Generations;
-use std::io;
+use std::{collections::BTreeMap, io};
 pub(crate) use table::Store;
 use table::{Key, Keys};
 
@@ -64,6 +64,8 @@ const UNSET: &str = "";
 const MULTI_SIM_DATA_CALL: &str = "multi_sim_data_call";
 const FIRST_APPLICATION_UID: u32 = 10000;
 const PER_USER_RANGE: u32 = 100_000;
+const KEPT_NAMES: usize = 64;
+const KEPT_UNITS: usize = 4096;
 
 /// What `enforceSettingReadable` reads of the calling app.
 #[derive(Clone, Copy, Debug)]
@@ -106,6 +108,9 @@ pub(crate) struct SettingsAuthority {
     /// would find it.
     pub(crate) callers: Box<dyn Fn(u32) -> Option<Caller> + Send>,
     keys: [std::sync::OnceLock<Keys>; 3],
+    /// What a store wrote under names that Android does not have, for itself
+    /// alone and until the session ends (ADR 117). `None` for any other app.
+    kept: Option<BTreeMap<(&'static str, String), Vec<u16>>>,
 }
 
 enum Refusal {
@@ -185,7 +190,60 @@ impl SettingsAuthority {
             generations: Some(Default::default()),
             callers,
             keys: Default::default(),
+            kept: None,
         }
+    }
+
+    /// The user made this app a store. No setting of the device changes.
+    pub(crate) fn keep_for_itself(&mut self) {
+        self.kept.get_or_insert_default();
+    }
+
+    /// The answer about a name that only the store knows, if this is one.
+    fn kept_reply(
+        &mut self,
+        method: &str,
+        name: &str,
+        extras: Option<&[(String, bundle::Value)]>,
+    ) -> Option<Parcel> {
+        let (table, writes) = match method {
+            "GET_global" => (Table::Global, false),
+            "PUT_global" => (Table::Global, true),
+            "GET_secure" => (Table::Secure, false),
+            "PUT_secure" => (Table::Secure, true),
+            _ => return None,
+        };
+        self.kept.as_ref()?;
+        if self.keys(table).get(name).is_some() || self.store(table).get(name).is_some() {
+            return None;
+        }
+        let kept = self.kept.as_mut()?;
+        let place = if table == Table::Global { "global" } else { "secure" };
+        let key = (place, name.to_owned());
+        if !writes {
+            // Without a generation, so that the client asks again.
+            let value = kept.get(&key).map(Vec::as_slice);
+            return Some(Self::reply(Reply::String(value), None));
+        }
+        let value = extras?.iter().find(|(key, _)| key == VALUE);
+        match value.map(|(_, value)| value) {
+            Some(bundle::Value::String(value)) => {
+                let units: Vec<u16> = value.encode_utf16().collect();
+                if !kept.contains_key(&key) && kept.len() >= KEPT_NAMES || units.len() > KEPT_UNITS
+                {
+                    return None;
+                }
+                kept.insert(key, units);
+            }
+            Some(bundle::Value::Null) => {
+                kept.remove(&key);
+            }
+            _ => return None,
+        }
+        // `SettingsProvider.call` returns a null Bundle for a write.
+        let mut reply = Writer::default();
+        reply.i32(0).i32(-1);
+        Some(Parcel::new(reply.bytes, Vec::new()))
     }
 
     /// Single ordinary process of user 0, with package facts already
@@ -352,9 +410,16 @@ impl SettingsAuthority {
                     .flatten(),
             ));
         }
+        if let Some(name) = name.as_deref()
+            && let Some(reply) = self.kept_reply(&method, name, extras.as_deref())
+        {
+            return Ok(reply);
+        }
         // `mutateGlobalSetting` and `mutateSecureSetting` ask this first. No app
         // here holds a permission that r1 keeps for the system.
         if matches!(method.as_str(), "PUT_global" | "PUT_secure") {
+            #[cfg(feature = "counter-audit")]
+            eprintln!("settings-authority: refused {method} of {name:?}");
             return Err(Refusal::Exception(
                 EX_SECURITY,
                 "Permission denial, must have one of: \

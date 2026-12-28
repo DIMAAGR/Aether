@@ -1925,3 +1925,47 @@ O ajuste por proporção ampliava o conteúdo e o teto fixo de 800 pontos deixav
 **Consequências.** Quem puder escrever no diretório privado do usuário pode forjar o veredito e pular o exame de conteúdo na abertura. Essa pessoa já pode trocar o próprio Aether. Assinatura, manifesto e mapeamento do código continuam conferidos.
 
 **Revisão.** Rever se o exame passar a decidir algo que a abertura não confere.
+
+## ADR 117 — Papel de loja dado pelo usuário
+
+- **Estado.** Aprovada pelo mantenedor em 28/12/2026, só para a build de laboratório (`counter-audit`). Complementa os ADRs [104](#adr-104--provedor-dos-serviços-google) e [107](#adr-107--instalação-de-aplicativos-por-terceiros-com-consentimento-no-aether-installer). Tarefa: [AET-238](../../tasks/238-papel-de-loja.md).
+- **Contexto.** Uma loja feita para vir de fábrica declara `INSTALL_PACKAGES`, que o Android só dá a app do sistema. No Aether todo app é comum, e por isso ela não consegue nem pedir uma instalação. A emenda de 27/12/2026 ao ADR 104 dizia que a Play Store não recebe permissão especial. Esta decisão muda só esse ponto, só no laboratório e só quando o usuário escolhe.
+
+**Decisão.**
+
+1. O papel é um acesso especial por app, desligado por padrão. Só pode ser dado a quem declara `INSTALL_PACKAGES`. O usuário dá e retira pela CLI. Não há regra por nome de pacote.
+2. O papel permite pedir instalação pela mesma sessão do ADR 107, e consultar pacotes com `MATCH_ANY_USER`, dentro do único usuário que existe e do que o app já podia ver.
+3. A primeira instalação sempre passa pela confirmação no Aether Installer. Não existe instalação silenciosa pelo papel.
+4. `checkPermission` continua a negar `INSTALL_PACKAGES`, `INTERACT_ACROSS_USERS` e as outras permissões de sistema. O papel não finge que a permissão foi concedida.
+5. Não dá acesso a configurações do sistema, a contas não liberadas, a dados de outros apps nem a permissões iniciais dos apps instalados.
+6. A build dos usuários não conhece o papel. Levá-lo a ela pede outra aprovação e a tela no Aether Settings.
+7. Um ajuste global ou seguro com nome que o Android não conhece fica guardado só para a loja, até o fim da sessão. Os nomes do Android continuam recusados.
+8. A loja vê o tamanho do código dos outros apps, e não o dos dados deles.
+9. Ela não recebe "aguardando o usuário", só o resultado, como quem tem `INSTALL_PACKAGES` no Android.
+
+| Alternativa | Motivo |
+| --- | --- |
+| Tratar a loja como app do sistema | Daria dezenas de poderes de uma vez, com acesso a todas as contas |
+| Exceção por nome de pacote | Contraria a regra do projeto e não atende outras lojas |
+| Responder que a permissão foi concedida | O app contaria com poderes que não tem, e a falha apareceria longe da causa |
+
+**Consequências.** Uma loja que confira a permissão antes de agir pode continuar sem instalar. Nesse caso o limite fica registrado.
+
+**Revisão.** Rever se a loja exigir a permissão concedida, ou antes de levar o papel a uma build de usuário.
+
+## ADR 118 — Trabalhos agendados rodam com o app aberto
+
+- **Estado.** Decidida em 28/12/2026, dentro do contrato do Android e da autorização de instalar apps pela loja no laboratório. Tarefa: [AET-239](../../tasks/239-trabalhos-agendados.md).
+- **Contexto.** O `JobScheduler` recusava todo trabalho, para nenhum app contar com algo que não aconteceria. Só que o WorkManager e as lojas baixam por ele, e o download não começava nem com o app na tela.
+
+**Decisão.**
+
+1. O trabalho agendado roda enquanto a janela do app está aberta, quando prazo, rede e carga permitem, como no Android 15 r1.
+2. Ele termina com a sessão. É o que o Android faz no "Forçar parada", e o WorkManager agenda de novo na abertura seguinte.
+3. Nada acorda o Mac nem abre app fechado. Sessão de fundo, sem janela, continua a recusar.
+4. O que não dá para cumprir recebe `RESULT_FAILURE`: gatilho por conteúdo, trabalho pedido pelo usuário, fila de `JobWorkItem` e dado com arquivo ou objeto.
+5. Não há processo residente nem consulta periódica. A sessão acorda no próximo prazo ou quando a rede muda.
+
+**Consequências.** Um app aberto pode gastar CPU e rede com trabalhos que antes eram recusados. Medir abertura e consumo dos apps já Perfect.
+
+**Revisão.** Rever quando existir execução com o app fechado.

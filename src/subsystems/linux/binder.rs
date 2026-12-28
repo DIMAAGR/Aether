@@ -921,6 +921,13 @@ fn receive_parcel(
                             .unwrap_or_else(|e| e.into_inner())
                             .publish_document(native, parcel.parcel.write_only)
                             .map_err(|_| Pending("invalid document descriptor"))?
+                    } else if parcel.parcel.bridge {
+                        let end = super::sockets::Endpoint::received(native.into())
+                            .map_err(|_| Pending("invalid file bridge"))?;
+                        FILES
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .publish_stream(end, 0o2000000)
                     } else if parcel.parcel.shared {
                         FILES
                             .lock()
