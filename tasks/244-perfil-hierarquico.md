@@ -31,3 +31,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_ponte.md). A composição observa os pontos de medição existentes por thread sem alterar os testes v1. Confirmar o custo, a projeção v1 e a cobertura restante no lote.
 
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_custo_perfil.md). Relatório detalhado formata os seis campos opcionais diretamente no buffer.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_child_sample.md). CS1 e CS2 aprovados com dados controlados. A última sonda de child_usage define a amostra viva. Falha ainda exige distinguir morte de erro do host.
