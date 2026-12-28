@@ -7,8 +7,8 @@
 | Unidade | Resultado | Limite |
 |---|---:|---|
 | Arquivos versionados inventariados | 3.642 | Conteúdo local inicial, incluindo 18 modificados |
-| Leituras integrais com análise individual | 984 | 647 séries JSONL com análise estruturada e 337 outros arquivos, incluindo tabelas lidas por registro |
-| Análises integrais pendentes | 2.658 | Inclui leituras parciais e material binário a inspecionar pelo formato |
+| Leituras integrais com análise individual | 1094 | 647 séries JSONL com análise estruturada e 447 outros arquivos, incluindo tabelas lidas por registro |
+| Análises integrais pendentes | 2.548 | Inclui leituras parciais e material binário a inspecionar pelo formato |
 | Arquivos refatorados | 0 | Fase 1 |
 | Entradas locais fora do Git principal | 28 | 27 arquivos e a raiz do repositório independente website, preservados separadamente |
 
@@ -48,6 +48,11 @@ Os TSV de análise usam a chave caminho. As doze colunas são caminho, responsab
 | [execucao](execucao.tsv) | 33 | [Entrada, TLS, memória e publicação](execucao.md) |
 | [consumidores](consumidores.tsv) | 3 | [Oferta, efeito e consumidor Binder](consumidores.md) |
 | [series](series.tsv) | 647 | [Leitura estruturada integral dos JSONL e custos históricos](series.md) |
+| [comandos](comandos.tsv) | 24 | [Comandos e Settings](comandos.md) |
+| [zephyr](zephyr.tsv) | 20 | [Compositor e apresentação](zephyr.md) |
+| [atividades](atividades.tsv) | 35 | [Autoridade de atividades e permissões](atividades.md) |
+| [tempos](tempos.tsv) | 11 | [Instrumentos e identidade da carga](tempos.md) |
+| [janela](janela.tsv) | 20 | [Apresentação Swift e cenas](janela.md) |
 
 ## Como interpretar os levantamentos
 
@@ -62,6 +67,8 @@ A impressão usa DefaultHasher apenas para agrupar candidatos no mesmo levantame
 * O resultado diferencial avulso disponível na abertura identificava 4a6b3578 alterado e um caso. A inspeção inicial de processos não mostrou executor Cargo ou Aether ativo. Nenhuma bateria retomada.
 
 ## Evidência local e continuação
+
+Sobre e1c024e5, 110 análises adicionais. Recontagem run-20261228-134151.XSAK0RsG e preservação de 356 entradas locais em 134046.tfXM9EQ1. A busca exata ocorreu por caminho antes das leituras para edição, confirmação e análise integral. ctx_execute agrupou pendências por formato e diretório. O sync cobriu 3.542 fontes. A primeira verificação em 134124.VgfL9tlF detectou dois arquivos alterados durante a atualização do quadro e do índice, exigindo nova sincronização. ctx_stats registrava 111 chamadas, 0 B poupados na sessão e 97,5% de redução histórica do projeto. RTK via daily e listagens, 33,9% de economia global. Não há denominador para a fração de leituras nem ganho isolado desta etapa.
 
 Sobre 1ccb58cc, 60 leituras de código e 647 análises estruturadas de dados. Recontagem dos 984 caminhos em run-20261228-132743.QiFXlAzU e preservação local em run-20261228-132800.WxbnWDwP. O inventário de séries foi reconferido por ctx_execute em 647 registros de 12 campos e 350.682 valores nas fontes. O filtro limit não é aceito na ponte local. Consultas recuperadas com scope worktree e source exata para as 28 tarefas. Processamento local de logs brutos e publicação só de contagens selecionadas. Leituras diretas para fonte, edição e comparação. Índice em 3.531/3.531 após sync, pesquisa P95 em series.md e verificação run-20261228-132815.69Yr64xS. ctx_stats indicava 94 chamadas e 0 B de economia na sessão. RTK usado em Git e descoberta, ganho acumulado global de 34,2%. Redução de projeto de 97,5% no Context Mode. Sem denominador para atribuir ganho desta etapa.
 

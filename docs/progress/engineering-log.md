@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-28 · [AET-241](../../tasks/241-reconstrucao-core.md) · 1,094 files assessed.** The [timing audit](../research/reconstrucao/tempos.md) mapped 49 instrumentation sites to 47 labels. Two retained sessions showed a 1 µs grid for wall times. Verified input sizes explain the additional 11,819 bytes in APEX processing. The [window review](../research/reconstrucao/janela.md) distinguishes acknowledgements from frames actually displayed. Static and historical evidence only.
+
 **2026-12-28 · [AET-241](../../tasks/241-reconstrucao-core.md) · 984 files assessed.** [Historical data review](../research/reconstrucao/series.md) covered all 23,362 records in 647 JSONL files. Another 60 source files cover QGK, service consumers, authority and native execution. [Thirteen archived inventories](../research/reconstrucao/consumidores.md) contain 2,351 offers and 299 with an operational first dispatch. These are historical observations. No new measurements or tests.
 
 **2026-12-28 · [AET-241](../../tasks/241-reconstrucao-core.md) · 277 files reviewed.** [Independent inspection](../research/reconstrucao/imagens.md) matched hashes and layout for 29 local ELF objects, size and hash for 216 assets and checksums for 23 Cargo archives. Default metadata omitted 11 locked packages. [Static review](../research/reconstrucao/concorrencia.md) identified a lock order cycle between the first read of thread stat and worker thread teardown. No reconstruction, guest execution or benchmark.
