@@ -292,8 +292,14 @@ fn anchored_axis(
     };
     let end_raw = start_raw.checked_add(length)?;
     if measured.is_none() && length == 0 {
-        // Preliminary add before first measure: anchor must lie inside parent.
-        return (start_raw >= 0 && start_raw <= parent).then_some((start_raw, start_raw));
+        // Not measured yet. r1 never refuses the anchor: Gravity.applyDisplay
+        // moves it to the edge, as it does below once there is a size.
+        let start = if no_limits {
+            (0..=parent).contains(&start_raw).then_some(start_raw)?
+        } else {
+            start_raw.clamp(0, parent)
+        };
+        return Some((start, start));
     }
     if start_raw >= 0 && end_raw <= parent {
         return Some((start_raw, end_raw));

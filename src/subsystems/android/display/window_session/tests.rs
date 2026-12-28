@@ -1249,6 +1249,33 @@ fn a_popup_follows_each_half_of_its_gravity() {
     assert_eq!(at(0), None);
 }
 
+/// The overflow button of an app may sit past the edge before the menu has a
+/// size. r1 moves it inside, `Gravity.applyDisplay`.
+#[test]
+fn an_anchor_past_the_edge_moves_inside_before_and_after_the_measure() {
+    let mut a = centered_dialog();
+    a.kind = 1000;
+    a.flags = 0;
+    a.gravity = 0x33;
+    [a.width, a.height, a.x, a.y] = [-2, -2, 602, 12];
+    let at = |a: &LayoutParams, size| {
+        dialog::geometry(a, display(), 1., Some(whole([600, 800])), size).map(|g| g.frame)
+    };
+    let frame = |left, top, right, bottom| Rect {
+        left,
+        top,
+        right,
+        bottom,
+    };
+    assert_eq!(at(&a, None), Some(frame(600, 12, 600, 12)));
+    assert_eq!(at(&a, Some([300, 200])), Some(frame(300, 12, 600, 212)));
+    [a.x, a.y] = [-5, 900];
+    assert_eq!(at(&a, None), Some(frame(0, 800, 0, 800)));
+    // Without limits it would stay outside, which is not composed yet.
+    a.flags = 0x200;
+    assert_eq!(at(&a, None), None);
+}
+
 #[test]
 fn attached_dropdown_uses_the_resized_base_frame() {
     let app = Recorder::default();

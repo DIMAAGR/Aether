@@ -166,3 +166,7 @@ A Activity recebia o tamanho da janela, e o `Application` recebia a reserva de 4
 - `getRealSize` e os modos continuam com o tamanho da reserva.
 
 Prova com [`metrics-probe`](../tests/fixtures/metrics-probe): 4096×4096 antes da primeira Activity, 600×1334 depois. O redimensionamento só tem teste de unidade. Falta comparar com o Android de referência.
+
+## Redimensionar com um diálogo aberto · 28/12/2026
+
+O Core segura o tamanho novo enquanto há um diálogo e o entrega quando ele fecha. Provado com a Fossify Gallery, em 16:9, zoom 150 e Zephyr: pedido de 1900×1250 com o diálogo na tela, quadro do app nesse tamanho logo depois do "Cancel". No Android o app e o diálogo mudam na hora. Fica para o compositor da [AET-213](213-zephyr-compositor.md), que passa a compor as duas janelas juntas.

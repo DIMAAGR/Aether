@@ -183,3 +183,11 @@ Duas quedas vistas pelo mantenedor em 28/12/2026.
 **Prova.** As duas quedas foram reproduzidas no laboratório com as mesmas mensagens. Depois da correção, Markor passa do "Done", abre os arquivos com a permissão e muda de tamanho. A loja aguentou duas rodadas de 14 e 15 mudanças, e antes caía na quarta. Teste: `a_popup_of_a_window_that_has_not_drawn_waits_for_it`. O teste dos cursores exigia a recusa antiga e foi alinhado ao r1. Conferências da janela em Swift: `rc=0`.
 
 **Não verificado.** Tamanho visual do diálogo do Markor sobre a tela dele: o fundo aparece quase preto enquanto a pergunta está aberta.
+
+## Menu ancorado além da borda (0.23.70+228)
+
+O ⋮ da tela de abas da Wikipedia pede o menu em x=602 numa janela de 600. A conta anterior à primeira medida recusava a âncora fora da janela, e o app caía em `addToDisplayAsUser`. No r1 `Gravity.applyDisplay` leva o menu para dentro, e a nossa conta já fazia isso depois da medida. Agora faz nas duas.
+
+**Prova.** Queda reproduzida três vezes no laboratório. Depois da correção o menu abre inteiro. Teste: `an_anchor_past_the_edge_moves_inside_before_and_after_the_measure`. Suíte `keystore`: 1573 aprovados, 0 falhas, 22 ignorados (`run-20261228-091920.eVKG7yKZ`).
+
+**Aberto.** Popup com `FLAG_LAYOUT_NO_LIMITS` fora da janela continua recusado, e no Android ele aparece cortado. O mesmo vale para um popup com recorte (`DISPLAY_CLIP_*`) todo fora da janela, que no Android fica invisível.

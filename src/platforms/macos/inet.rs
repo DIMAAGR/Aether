@@ -90,9 +90,19 @@ unsafe fn read_address(raw: *const libc::sockaddr) -> Option<SocketAddr> {
     }
 }
 
+/// The laboratory can run an app as if the Mac had no network.
+#[cfg(feature = "counter-audit")]
+fn unplugged() -> bool {
+    std::env::var_os("AETHER_AUDIT_OFFLINE").is_some()
+}
+
 /// A nonblocking socket on its way to `to`. The outcome of a stream comes
 /// later, as readiness and `take_error`.
 pub(crate) fn connect(stream: bool, to: &SocketAddr) -> io::Result<OwnedFd> {
+    #[cfg(feature = "counter-audit")]
+    if unplugged() {
+        return Err(io::Error::from_raw_os_error(libc::ENETUNREACH));
+    }
     let family = if to.is_ipv4() {
         libc::AF_INET
     } else {
@@ -175,6 +185,10 @@ pub(crate) struct Answer {
 /// `getaddrinfo` of the Mac, with its names, search domains and VPN rules.
 /// None when there is no answer. The fields use the numbers of the Mac.
 pub(crate) fn resolve(query: &Query<'_>) -> Option<Vec<Answer>> {
+    #[cfg(feature = "counter-audit")]
+    if unplugged() {
+        return None;
+    }
     let text = |value: Option<&str>| value.map(CString::new).transpose().ok();
     let (host, service) = (text(query.host)?, text(query.service)?);
     let pointer = |value: &Option<CString>| value.as_ref().map_or(std::ptr::null(), |v| v.as_ptr());
@@ -329,6 +343,10 @@ pub(crate) struct LocalAddress {
 /// What the Mac uses to reach the internet. Empty without a default route.
 /// Choosing a route for a datagram socket sends nothing.
 pub(crate) fn outgoing() -> Vec<LocalAddress> {
+    #[cfg(feature = "counter-audit")]
+    if unplugged() {
+        return Vec::new();
+    }
     // TEST-NET-1 and the documentation prefix, which only a default route has.
     ["192.0.2.1:9", "[2001:db8::1]:9"]
         .into_iter()
