@@ -92,7 +92,8 @@ pub(super) fn overlay_geometry(
             WRAP_CONTENT => asked.unwrap_or(0),
             fixed => fixed,
         };
-        if !(0..=limit).contains(&size) || (size == 0 && asked.is_some()) {
+        // An empty one is a window too: `computeSurfaceSize` gives it 1x1.
+        if !(0..=limit).contains(&size) {
             return None;
         }
         let mut start = parent[0].checked_add(offset)?;

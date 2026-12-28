@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-28 · [AET-234](../../tasks/evidencias/234/README.md#registro-do-aparelho-28122026) · The original Play Store opens signed in, laboratory only · 0.23.61+219.** Once the test account was made visible to it, the store went past "Sign in" and got its token through microG. It then crashed on an empty popup, which Android accepts with a 1x1 surface and Aether refused. With that fixed, its home page showed search, tabs and featured apps, in one run. Searching, app pages, installing and updating were not tried. 1,546 tests pass.
+
 **2026-12-28 · [AET-201](../../tasks/201-contas-locais.md) · The user lets an app see an account · 0.23.60+218.** The maintainer signed in from the Play Store. The account was stored, but the store reported a cancelled login. On a phone it is a system app and sees every account. Here it is an ordinary one, and neither account is visible to it. `aether accounts show` and `hide` now decide that for one account and one app, and cannot override the authenticator. The store was not tried again yet. 1,545 tests pass.
 
 **2026-12-28 · [AET-234](../../tasks/evidencias/234/README.md#registro-do-aparelho-28122026) · "Sign in" of the Play Store opens the login screen · 0.23.59+217.** An app that gives no Activity to `addAccount` opens the screen of the authenticator itself, and by then Android has closed the session whose object the Intent carries. Aether refused that object and cancelled the screen without a word. It now passes, and does nothing. In the laboratory the login window of microG opened in both tries. The login itself is left to the maintainer. 1,544 tests pass.

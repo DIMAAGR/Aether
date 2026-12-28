@@ -2478,6 +2478,39 @@ fn cursor_handles_follow_the_text_without_taking_the_focus() {
     assert!(b.sessions.windows.is_empty());
 }
 
+/// A popup opened before it has any content (Play Store, activity-1860ca0b).
+#[test]
+fn an_empty_popup_has_the_smallest_surface_and_no_area() {
+    let app = Recorder::default();
+    let mut b = Bench::new(&app);
+    b.sessions.processes[0].factor = 1.;
+    let _base = b.call(ADD_TO_DISPLAY_AS_USER, &received("54"));
+    b.call(RELAYOUT, &received("61"));
+    b.call(FINISH_DRAWING, &received("64"));
+    let base = b.sessions.windows[0].app.surface;
+    b.windows.latch(base, display()).unwrap();
+    b.presented = true;
+    let popup = |id: &str, size: i32| {
+        let (mut bytes, offsets) = handle(id, WINDOW + 100, WINDOW, [127, 78]);
+        let start = offsets[1] as usize - 76;
+        bytes[start..start + 8].copy_from_slice(&[size.to_le_bytes(); 2].concat());
+        if id == "61" {
+            let end = bytes.len() - 24;
+            bytes[end..end + 8].copy_from_slice(&[size.to_le_bytes(); 2].concat());
+        }
+        (bytes, offsets)
+    };
+    let added = b.call(ADD_TO_DISPLAY_AS_USER, &popup("54", 0));
+    assert_eq!(exception(&added), 0);
+    for size in [0, 90, 0] {
+        assert_eq!(exception(&b.call(RELAYOUT, &popup("61", size))), 0);
+        let window = &b.sessions.windows[1];
+        assert_eq!(window.dialog.unwrap().overlay, Some([size, size]));
+        assert_eq!(window.layout.unwrap().extent, [size.max(1); 2]);
+    }
+    assert_ne!(exception(&b.call(RELAYOUT, &popup("61", -5))), 0);
+}
+
 #[test]
 fn a_dialog_that_changes_size_stays_centered_and_keeps_the_focus() {
     let app = Recorder::default();
