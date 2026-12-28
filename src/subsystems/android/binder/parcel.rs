@@ -1068,13 +1068,20 @@ pub(super) fn read_payload(mut stream: impl Read) -> io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
-pub(super) fn write_payload(mut stream: impl Write, bytes: &[u8]) -> io::Result<()> {
+fn payload_len(bytes: &[u8]) -> io::Result<u32> {
     if bytes.len() > MAX_PARCEL {
         return Err(io::ErrorKind::InvalidInput.into());
     }
-    let len = u32::try_from(bytes.len()).map_err(|_| io::ErrorKind::InvalidInput)?;
+    u32::try_from(bytes.len()).map_err(|_| io::ErrorKind::InvalidInput.into())
+}
+
+fn write_body(mut stream: impl Write, bytes: &[u8], len: u32) -> io::Result<()> {
     stream.write_all(&len.to_le_bytes())?;
     stream.write_all(bytes)
+}
+
+pub(super) fn write_payload(stream: impl Write, bytes: &[u8]) -> io::Result<()> {
+    write_body(stream, bytes, payload_len(bytes)?)
 }
 
 pub(super) fn read_parcel(mut stream: &UnixStream, flags: u32) -> io::Result<Parcel> {
@@ -1245,10 +1252,11 @@ pub(super) fn read_parcel(mut stream: &UnixStream, flags: u32) -> io::Result<Par
     Ok(parcel)
 }
 
-pub(super) fn write_parcel(mut stream: impl Write, parcel: &Parcel) -> io::Result<()> {
-    if parcel.bytes.len() > MAX_PARCEL || parcel.offsets.len() > MAX_OFFSETS {
-        return Err(io::ErrorKind::InvalidInput.into());
-    }
+pub(super) fn write_parcel(stream: impl Write, parcel: &Parcel) -> io::Result<()> {
+    encode_parcel(parcel, |_| stream)
+}
+
+fn parcel_kind(parcel: &Parcel) -> io::Result<u8> {
     if matches!(parcel.region, Some(SharedRegion::Graphics(_))) != parcel.graphics_reader.is_some()
     {
         return Err(io::ErrorKind::InvalidInput.into());
@@ -1261,31 +1269,24 @@ pub(super) fn write_parcel(mut stream: impl Write, parcel: &Parcel) -> io::Resul
     {
         return Err(io::ErrorKind::InvalidInput.into());
     }
-    let kind = if parcel.input_channel {
-        if parcel.file.is_none() || parcel.region.is_some() || parcel.tube.is_some() {
-            return Err(io::ErrorKind::InvalidInput.into());
-        }
-        5
+    let file_kind = if parcel.input_channel {
+        Some(5)
     } else if parcel.document {
-        if parcel.file.is_none() || parcel.region.is_some() || parcel.tube.is_some() {
-            return Err(io::ErrorKind::InvalidInput.into());
-        }
-        if parcel.write_only { 14 } else { 12 }
+        Some(if parcel.write_only { 14 } else { 12 })
     } else if parcel.provided {
-        if parcel.file.is_none() || parcel.region.is_some() || parcel.tube.is_some() {
-            return Err(io::ErrorKind::InvalidInput.into());
-        }
-        15
+        Some(15)
     } else if parcel.bridge {
-        if parcel.file.is_none() || parcel.region.is_some() || parcel.tube.is_some() {
-            return Err(io::ErrorKind::InvalidInput.into());
-        }
-        17
+        Some(17)
     } else if parcel.shared {
+        Some(16)
+    } else {
+        None
+    };
+    let kind = if let Some(kind) = file_kind {
         if parcel.file.is_none() || parcel.region.is_some() || parcel.tube.is_some() {
             return Err(io::ErrorKind::InvalidInput.into());
         }
-        16
+        kind
     } else if parcel.withheld {
         if parcel.file.is_some() || parcel.region.is_some() || parcel.tube.is_some() {
             return Err(io::ErrorKind::InvalidInput.into());
@@ -1319,22 +1320,56 @@ pub(super) fn write_parcel(mut stream: impl Write, parcel: &Parcel) -> io::Resul
             (false, Some(_)) => return Err(io::ErrorKind::InvalidInput.into()),
         }
     };
-    stream.write_all(&[parcel.offsets.len() as u8, kind])?;
+    Ok(kind)
+}
+
+/// Validate before asking for a writer. The broker writes to its stream
+/// directly. The client can reserve a single frame before copying any bytes.
+pub(super) fn encode_parcel<W: Write>(
+    parcel: &Parcel,
+    output: impl FnOnce(usize) -> W,
+) -> io::Result<()> {
+    let len = payload_len(&parcel.bytes)?;
+    if parcel.offsets.len() > MAX_OFFSETS {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    let header = [parcel.offsets.len() as u8, parcel_kind(parcel)?];
+    // Count the same little-endian slices that will follow the payload.
+    let wide;
+    let word;
+    let suffix: [&[u8]; 2] = match &parcel.region {
+        Some(SharedRegion::Graphics(size) | SharedRegion::Fonts(size)) => {
+            wide = size.to_le_bytes();
+            [&wide, &[]]
+        }
+        Some(SharedRegion::Drawing(size, producer)) => {
+            wide = size.to_le_bytes();
+            word = producer.to_le_bytes();
+            [&wide, &word]
+        }
+        Some(SharedRegion::Profile(pid)) => {
+            word = pid.to_le_bytes();
+            [&word, &[]]
+        }
+        Some(SharedRegion::Settings(name)) => [name, &[]],
+        None => [&[], &[]],
+    };
+    let size = header.len()
+        + parcel.offsets.len() * size_of::<u64>()
+        + size_of::<u32>()
+        + parcel.bytes.len()
+        + suffix[0].len()
+        + suffix[1].len();
+    let mut stream = output(size);
+    stream.write_all(&header)?;
     for offset in &parcel.offsets {
         stream.write_all(&offset.to_le_bytes())?;
     }
-    write_payload(&mut stream, &parcel.bytes)?;
-    match parcel.region {
-        Some(SharedRegion::Graphics(size) | SharedRegion::Fonts(size)) => {
-            stream.write_all(&size.to_le_bytes())?
+    write_body(&mut stream, &parcel.bytes, len)?;
+    for part in suffix {
+        if !part.is_empty() {
+            stream.write_all(part)?;
         }
-        Some(SharedRegion::Drawing(size, producer)) => {
-            stream.write_all(&size.to_le_bytes())?;
-            stream.write_all(&producer.to_le_bytes())?;
-        }
-        Some(SharedRegion::Profile(pid)) => stream.write_all(&pid.to_le_bytes())?,
-        Some(SharedRegion::Settings(name)) => stream.write_all(&name)?,
-        None => {}
     }
     Ok(())
 }

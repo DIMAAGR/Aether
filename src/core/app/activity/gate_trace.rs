@@ -70,8 +70,10 @@ pub fn traced_health(channel: UnixStream, output: File) -> io::Result<()> {
             let at = u64::try_from(at).map_err(|_| io::ErrorKind::InvalidData)?;
             emit(file, event, at, pid)
         }) {
+            // Drop the journal before reporting. stderr can fail in the
+            // same teardown, and a panic here would terminate IHealth.
             output = None;
-            eprintln!("health: qgk trace lost: {error}");
+            let _ = writeln!(io::stderr(), "health: qgk trace lost: {error}");
         }
     })
 }

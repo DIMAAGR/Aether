@@ -31,3 +31,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_volume_roots.md). R251-ROOT1 e ROOT2 aprovados. O empréstimo conserva validação de identidade, política e offsets separados. [Revisão dos próximos escopos](../docs/research/reconstrucao/revisao_volume_scope.md).
 
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_volume_scope.md). Quatro descritores persistentes em vez de sete na soma dos dois pilotos. Controles de percurso preservados. Locks simulados.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_shared_access.md). Dois pilotos focais, uma alocação por resolução de alias e zero por classificação. Integração de política pendente.

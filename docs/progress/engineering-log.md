@@ -95,6 +95,16 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-28 · [AET-165](../../tasks/165-contrato-gates.md) · [Session redaction](../research/reconstrucao/tdd_session_redaction.md).** Five isolated controls checked repeated fields and split headers. Three previous reader tests and the Studio check passed.
+
+**2026-12-28 · [AET-165](../../tasks/165-contrato-gates.md) · [Trace loss and callback cleanup](../research/reconstrucao/tdd_health_delivery.md).** The trace detached after one failure even with a broken error stream. Health recovered after a read error and released both consumers. A 32-recipient update encoded HealthInfo once.
+
+**2026-12-28 · [AET-251](../../tasks/251-recursos-host.md) · [Shared access paths](../research/reconstrucao/tdd_shared_access.md).** Two focused pilots retained policy decisions. A canonical path used one allocation instead of seven. Thirteen classifications required no allocations.
+
+**2026-12-28 · [AET-249](../../tasks/249-autoridades-android.md) · [Parcel writer ownership](../research/reconstrucao/tdd_parcel_plan.md).** Three focused tests and four previous buffer controls passed. Validation precedes allocation and failed encoding uses the same wipe path.
+
+**2026-12-28 · [AET-165](../../tasks/165-contrato-gates.md) · [Shared gate history traversal](../research/reconstrucao/tdd_admin_tree.md).** Two focused pilots measured two journal traversals instead of 52. Five owner controls and a Studio check passed. Rendering and latency remain unmeasured.
+
 **2026-12-28 · [AET-165](../../tasks/165-contrato-gates.md) · [Inspector service path](../research/reconstrucao/tdd_inspector_cost.md).** Two service lookups avoided two trees and 8192 event copies. Gate modes retained selection and history. Two focused tests and two previous controls passed.
 
 **2026-12-28 · [AET-249](../../tasks/249-autoridades-android.md) · [Binder request buffers](../research/reconstrucao/tdd_transport_buffer.md).** Four focused tests passed. Thirty submission fixtures eliminated three to nine reallocations each. No real descriptor transfer measured.

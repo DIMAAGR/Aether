@@ -40,3 +40,9 @@ Todos cabem no caminho já ativado por `-l`, sem custo quando ninguém pede evid
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_record_filter.md). Filtro sem cópia de Record. Base da pausa preservada. Dois pilotos e controles PUMP e KEY verdes. Studio compilado, sem inspeção visual.
 
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_inspector_cost.md). Acesso a Services não monta árvores. Seleção continua independente da filtragem. Duas provas novas e dois controles verdes.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_admin_tree.md). Duas passagens no diário, mantida a autoridade separada do dono. Cinco controles de integração do leitor verdes.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_health_delivery.md). Perda da saída não interrompe Health. Descarte final, transições e entrega ordenada verificados. Mantida a posse individual dos buffers.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_session_redaction.md). Cinco pilotos de ocultação verdes, incluindo o corte no meio de um valor. Sem alegar proteção de campos desconhecidos.

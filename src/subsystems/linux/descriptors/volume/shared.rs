@@ -45,29 +45,35 @@ pub(super) fn created_label(level: &str) -> String {
 /// The path below the mount, without its aliases, `.` and `..`. Nothing here
 /// is a symbolic link, so the names alone decide.
 pub(super) fn resolve(path: &[u8]) -> Option<Vec<u8>> {
-    let below = |prefix: &[u8]| {
-        path.strip_prefix(prefix)
-            .filter(|rest| rest.is_empty() || rest.starts_with(b"/"))
-    };
-    let rest = [b"/sdcard".as_slice(), b"/storage/self/primary"]
-        .into_iter()
-        .find_map(below)
-        .or_else(|| below(&[MOUNT, b"/", USER].concat()))?;
-    let mut parts: Vec<&[u8]> = Vec::new();
+    let rest = path
+        .strip_prefix(b"/sdcard")
+        .or_else(|| path.strip_prefix(b"/storage/self/primary"))
+        .or_else(|| {
+            path.strip_prefix(MOUNT)?
+                .strip_prefix(b"/")?
+                .strip_prefix(USER)
+        })
+        .filter(|rest| rest.is_empty() || rest.starts_with(b"/"))?;
+    // volume_at also tries private paths. Only allocate after recognizing
+    // the mount, and use the descriptor name itself as a component stack.
+    let root = MOUNT.len() + 1 + USER.len();
+    let mut whole = Vec::with_capacity(root + rest.len());
+    whole.extend_from_slice(MOUNT);
+    whole.push(b'/');
+    whole.extend_from_slice(USER);
     for part in rest.split(|byte| *byte == b'/') {
         match part {
             b"" | b"." => {}
             // Above the user there is nothing for an app.
             b".." => {
-                parts.pop()?;
+                let slash = whole[root..].iter().rposition(|&byte| byte == b'/')?;
+                whole.truncate(root + slash);
             }
-            part => parts.push(part),
+            part => {
+                whole.push(b'/');
+                whole.extend_from_slice(part);
+            }
         }
-    }
-    let mut whole = [MOUNT, b"/", USER].concat();
-    for part in parts {
-        whole.push(b'/');
-        whole.extend_from_slice(part);
     }
     Some(whole)
 }
@@ -102,18 +108,19 @@ impl Access {
     /// `path` as `resolve` returns it. `private_files` refuses a name whose
     /// case differs from the stored one, so comparing bytes is enough.
     pub(super) fn reach(&self, path: &[u8]) -> Reach {
-        let parts: Vec<&[u8]> = path
+        let mut parts = path
             .split(|byte| *byte == b'/')
-            .skip(MOUNT.split(|byte| *byte == b'/').count() + 1)
-            .collect();
+            .skip(MOUNT.split(|byte| *byte == b'/').count() + 1);
+        // A grant can arrive between parent and beyond_passage. Poll even
+        // for our own files, then inspect only up to the package component.
         let everything = self.everything();
         let rest = if everything {
             Reach::Everything
         } else {
             Reach::Nothing
         };
-        match parts.as_slice() {
-            [] | [b"Android"] | [b"Android", b"media"] => {
+        match (parts.next(), parts.next(), parts.next()) {
+            (None, _, _) | (Some(b"Android"), None | Some(b"media"), None) => {
                 if everything {
                     Reach::Everything
                 } else {
@@ -121,11 +128,13 @@ impl Access {
                 }
             }
             // Not even the access to all files lists these two on r1.
-            [b"Android", b"data" | b"obb"] => Reach::Passage,
-            [b"Android", b"data" | b"obb" | b"media", package, ..] if *package == self.package => {
+            (Some(b"Android"), Some(b"data" | b"obb"), None) => Reach::Passage,
+            (Some(b"Android"), Some(b"data" | b"obb" | b"media"), Some(package))
+                if package == self.package =>
+            {
                 Reach::Everything
             }
-            [b"Android", b"data" | b"obb", ..] => Reach::Nothing,
+            (Some(b"Android"), Some(b"data" | b"obb"), _) => Reach::Nothing,
             _ => rest,
         }
     }

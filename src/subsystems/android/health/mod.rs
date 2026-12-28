@@ -26,7 +26,8 @@ use crate::platforms::{
 };
 use info::write_info;
 use std::os::fd::AsFd;
-use std::{io, os::unix::net::UnixStream};
+use std::io::{self, Write};
+use std::os::unix::net::UnixStream;
 
 const DESCRIPTOR: &str = "android.hardware.health.IHealth";
 const NAME: &str = "android.hardware.health.IHealth/default";
@@ -90,7 +91,9 @@ pub fn serve(channel: UnixStream) -> io::Result<()> {
 fn register(channel: UnixStream) -> io::Result<HostService> {
     let domain = Domain::remote(channel, FixturePrincipal::Health)?;
     let service = HostService::register(domain, NAME, Stability::Vintf)?;
-    println!("health: registered");
+    // The supervisor can close its diagnostic streams before the Binder
+    // channel. Reporting a transition must never abort service or cleanup.
+    let _ = writeln!(io::stdout(), "health: registered");
     Ok(service)
 }
 
@@ -222,12 +225,12 @@ impl<'a, P: Peers> Health<'a, P> {
                     if pending.is_some() {
                         self.changes = pending;
                     }
-                    eprintln!("health: callback {handle} registered");
+                    let _ = writeln!(io::stderr(), "health: callback {handle} registered");
                 }
                 if self.callbacks.len() > 1 && self.known.as_ref() != Some(&source) {
                     self.publish(source);
                 } else {
-                    self.tell(handle, &source);
+                    self.tell(handle, Self::notification(&source));
                     self.known = Some(source);
                 }
             }
@@ -278,25 +281,38 @@ impl<'a, P: Peers> Health<'a, P> {
 
     fn source(&self) -> Result<PowerSource, i32> {
         (self.read)().map_err(|error| {
-            eprintln!("health: {error}");
+            let _ = writeln!(io::stderr(), "health: {error}");
             EX_SERVICE_SPECIFIC
         })
     }
 
     fn publish(&mut self, source: PowerSource) {
-        for handle in &self.callbacks {
-            self.tell(*handle, &source);
+        // The payload has no per-client fields. Encode it only for a
+        // nonempty audience. Peers::changed consumes a buffer, so transfer
+        // the original to the final recipient without changing send order.
+        if let Some((&last, others)) = self.callbacks.split_last() {
+            let bytes = Self::notification(&source);
+            for &handle in others {
+                self.tell(handle, bytes.clone());
+            }
+            self.tell(last, bytes);
+            self.known = Some(source);
+        } else {
+            self.known = None;
         }
-        self.known = (!self.callbacks.is_empty()).then_some(source);
     }
 
-    fn tell(&self, handle: u32, source: &PowerSource) {
+    fn notification(source: &PowerSource) -> Vec<u8> {
         let mut parcel = Writer::default();
         parcel.interface(CALLBACK_DESCRIPTOR);
         write_info(source, &mut parcel);
+        parcel.bytes
+    }
+
+    fn tell(&self, handle: u32, bytes: Vec<u8>) {
         // A callback that is gone is dropped when its death arrives.
-        if let Err(error) = self.peers.changed(handle, parcel.bytes) {
-            eprintln!("health: cannot tell {handle}: {error}");
+        if let Err(error) = self.peers.changed(handle, bytes) {
+            let _ = writeln!(io::stderr(), "health: cannot tell {handle}: {error}");
         }
     }
 
@@ -304,9 +320,9 @@ impl<'a, P: Peers> Health<'a, P> {
         let handle = self.callbacks.swap_remove(index);
         self.trim();
         let reason = if died { "died" } else { "unregistered" };
-        eprintln!("health: callback {handle} {reason}");
+        let _ = writeln!(io::stderr(), "health: callback {handle} {reason}");
         if let Err(error) = self.peers.forget(handle, died) {
-            eprintln!("health: cannot let go of {handle}: {error}");
+            let _ = writeln!(io::stderr(), "health: cannot let go of {handle}: {error}");
         }
     }
 }

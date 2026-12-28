@@ -343,102 +343,116 @@ impl Gate {
     }
 }
 
-fn derive(definition: &'static Definition, session: &Session) -> Gate {
-    if definition.id == owner::ID {
-        return owner::derive(definition, session);
+impl Definition {
+    fn has(&self, step: Step) -> bool {
+        self.steps.iter().any(|(s, _)| *s == step)
     }
-    let mut marks = Vec::new();
-    let mut last = None;
-    let mut pid = None;
-    let mut activations = 0;
-    let mut mark = |step, e: &Event| {
-        marks.push(Mark {
+}
+
+impl Gate {
+    fn mark(&mut self, step: Step, e: &Event) {
+        self.activations += usize::from(step == In);
+        self.marks.push(Mark {
             step,
-            ms: e.ms,
-            event: e.name.clone(),
-        })
-    };
-    let has = |step| definition.steps.iter().any(|(s, _)| *s == step);
-    for e in &session.events {
-        for (step, name) in definition.steps {
-            if e.name == *name {
-                mark(*step, e);
-                activations += usize::from(*step == In);
-            }
-        }
-        if let (Some((worker, step)), Some(own)) = (worker_step(&e.name), definition.worker)
-            && worker == own
-        {
-            match step {
-                "started" => {
-                    if !has(In) {
-                        mark(In, e);
-                        activations += 1;
-                    }
-                    pid = e.pid;
-                }
-                "before_cleanup" if !has(Out) => mark(Out, e),
-                s if s.ends_with("reaped") => mark(Free, e),
-                _ => (),
-            }
-        }
-        if pid.is_some() && e.pid == pid && e.sample.is_some() {
-            last = e.sample.clone();
-        }
-    }
-    // Written after every child was reaped, so nothing outlives it.
-    if let Some(e) = session
-        .events
-        .iter()
-        .find(|e| e.name == "session.core.collected")
-        && marks.iter().any(|m| m.step == In)
-        && !marks.iter().any(|m| m.step == Free)
-    {
-        marks.push(Mark {
-            step: Free,
             ms: e.ms,
             event: e.name.clone(),
         });
     }
-    marks.sort_by(|a, b| a.ms.total_cmp(&b.ms));
-    let seen = |step| marks.iter().any(|m: &Mark| m.step == step);
-    let consumer_gone = session.at("visual.preview.closed").is_some();
-    let state = if !seen(In) {
-        State::NotObserved
-    } else if seen(Free) {
-        State::Released
-    } else if !session.is_live() {
-        State::Unknown
-    } else if seen(Out) {
-        State::Draining
-    } else if consumer_gone {
-        State::Retained
-    } else if has(Couple) && !seen(Couple) {
-        State::Preparing
-    } else {
-        State::Acquired
-    };
-    Gate {
-        definition,
-        snapshot: None,
-        state,
-        marks,
-        activations,
-        last,
-        pid,
+
+    fn observe(&mut self, e: &Event, worker: Option<(&str, &str)>) {
+        let definition = self.definition;
+        for (step, name) in definition.steps {
+            if e.name == *name {
+                self.mark(*step, e);
+            }
+        }
+        if let (Some((worker, step)), Some(own)) = (worker, definition.worker)
+            && worker == own
+        {
+            match step {
+                "started" => {
+                    if !definition.has(In) {
+                        self.mark(In, e);
+                    }
+                    self.pid = e.pid;
+                }
+                "before_cleanup" if !definition.has(Out) => self.mark(Out, e),
+                s if s.ends_with("reaped") => self.mark(Free, e),
+                _ => (),
+            }
+        }
+        if self.pid.is_some() && e.pid == self.pid && e.sample.is_some() {
+            self.last = e.sample.clone();
+        }
+    }
+
+    fn finish(&mut self, collected: Option<&Event>, consumer_gone: bool, live: bool) {
+        // Collection follows the last reap. Only fill a missing release
+        // after seeing all explicit marks, even if the journal arrived late.
+        self.state = if self.at(In).is_none() {
+            State::NotObserved
+        } else if self.at(Free).is_some() {
+            State::Released
+        } else if let Some(e) = collected {
+            self.mark(Free, e);
+            State::Released
+        } else if !live {
+            State::Unknown
+        } else if self.at(Out).is_some() {
+            State::Draining
+        } else if consumer_gone {
+            State::Retained
+        } else if self.definition.has(Couple) && self.at(Couple).is_none() {
+            State::Preparing
+        } else {
+            State::Acquired
+        };
+        self.marks.sort_by(|a, b| a.ms.total_cmp(&b.ms));
     }
 }
 
 /// Parents first, children directly below them.
 pub fn tree(session: &Session) -> Vec<Gate> {
-    fn add(parent: Option<&str>, session: &Session, rows: &mut Vec<Gate>) {
-        for d in GATES.iter().filter(|d| d.parent == parent) {
-            rows.push(derive(d, session));
-            add(Some(d.id), session, rows);
+    fn add(parent: Option<&str>, rows: &mut Vec<Gate>) {
+        for definition in GATES.iter().filter(|d| d.parent == parent) {
+            rows.push(Gate {
+                definition,
+                snapshot: None,
+                state: State::NotObserved,
+                marks: Vec::new(),
+                activations: 0,
+                last: None,
+                pid: None,
+            });
+            add(Some(definition.id), rows);
         }
     }
-    let mut rows = Vec::new();
-    add(None, session, &mut rows);
+    let mut rows = Vec::with_capacity(GATES.len());
+    add(None, &mut rows);
+    let mut collected = None;
+    let mut consumer_gone = false;
+    // Share one historical traversal. The first collected event is chosen
+    // in journal order, independently of the timestamps used to display marks.
+    for event in &session.events {
+        if collected.is_none() && event.name == "session.core.collected" {
+            collected = Some(event);
+        }
+        consumer_gone = consumer_gone || event.name == "visual.preview.closed";
+        let worker = worker_step(&event.name);
+        for gate in &mut rows {
+            gate.observe(event, worker);
+        }
+    }
+    let live = session.is_live();
+    for gate in &mut rows {
+        if gate.definition.id == owner::ID {
+            // The subscription has no worker or historical marks. Its
+            // dedicated epoch reader alone can establish ownership.
+            *gate = owner::derive(gate.definition, session);
+        } else {
+            gate.finish(collected, consumer_gone, live);
+        }
+    }
     rows
 }
 

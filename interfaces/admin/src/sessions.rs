@@ -739,6 +739,8 @@ pub struct Line {
     pub number: usize,
 }
 
+const MASK: &str = "[redacted]";
+
 /// Android threadtime format, with plain text as the fallback.
 pub fn line(source: &str, text: &str, file: &Path, number: usize) -> Line {
     let mut l = Line {
@@ -763,6 +765,7 @@ pub fn line(source: &str, text: &str, file: &Path, number: usize) -> Line {
     };
     let (date, time, pid, tid, level) = (next(), next(), next(), next(), next());
     let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    let mut authorization = false;
     if date.len() == 5
         && date.as_bytes()[2] == b'-'
         && digits(pid)
@@ -779,10 +782,25 @@ pub fn line(source: &str, text: &str, file: &Path, number: usize) -> Line {
         l.tid = tid.into();
         let body = rest.trim_start();
         let (tag, body) = body.split_once(": ").unwrap_or(("", body));
-        l.tag = clean(tag.trim());
+        // Threadtime can split a header into its name (tag) and value
+        // (body). A key=value in a tag is also visible to the UI.
+        let tag = tag.trim();
+        l.tag = clean(tag);
+        authorization = ends_with_key(&l.tag, "authorization")
+            || (tag.len() != l.tag.len() && ends_with_key(tag, "authorization"));
+        if l.tag.contains(['=', ':']) {
+            let (masked, incomplete) = redact(l.tag, false);
+            l.tag = masked;
+            if incomplete {
+                // The separator may fall inside a quoted value. Its tail
+                // has no independent key for another pass to recognize.
+                l.text = MASK.into();
+                return l;
+            }
+        }
         l.text = clean(body);
     } else {
-        l.text = redact(&clean(text));
+        l.text = clean(text);
         let head = text
             .get(..text.len().min(160))
             .unwrap_or(text)
@@ -798,23 +816,88 @@ pub fn line(source: &str, text: &str, file: &Path, number: usize) -> Line {
             Level::Info
         };
     }
-    l.text = redact(&l.text);
+    l.text = redact(l.text, authorization).0;
     l
 }
 
-/// Values that look like secrets never reach an interface.
-fn redact(text: &str) -> String {
-    let lower = text.to_ascii_lowercase();
-    for key in ["token=", "password=", "secret=", "authorization: "] {
-        if let Some(at) = lower.find(key)
-            && text.is_char_boundary(at + key.len())
-        {
-            let end = at + key.len();
-            let stop = text[end..].find(' ').map_or(text.len(), |n| end + n);
-            return format!("{}[redacted]{}", &text[..end], &text[stop..]);
+// Keep spaces inside quoted values. A truncated quote, including a cut
+// at clean's length limit, makes the remaining text part of the value.
+fn value_len(value: &str) -> Option<usize> {
+    if let Some(quote @ (b'"' | b'\'')) = value.as_bytes().first().copied() {
+        let mut escaped = false;
+        for (i, &b) in value.as_bytes().iter().enumerate().skip(1) {
+            if !escaped && b == quote {
+                return Some(i + 1);
+            }
+            escaped = !escaped && b == b'\\';
+        }
+        return None;
+    }
+    Some(value.find(' ').unwrap_or(value.len()))
+}
+
+fn authorization_len(value: &str) -> Option<usize> {
+    let Some((scheme, rest)) = value.split_once(' ') else {
+        return None;
+    };
+    if scheme.eq_ignore_ascii_case("basic") || scheme.eq_ignore_ascii_case("bearer") {
+        let credentials = rest.trim_start_matches(' ');
+        if !credentials.is_empty() {
+            return Some(value.len() - credentials.len() + value_len(credentials)?);
         }
     }
-    text.into()
+    // Unknown schemes may carry multiple parameters. Do not expose a suffix.
+    None
+}
+
+fn ends_with_key(text: &str, key: &str) -> bool {
+    text.as_bytes()[text.len().saturating_sub(key.len())..].eq_ignore_ascii_case(key.as_bytes())
+}
+
+/// Mask every recognized field in source order. Reuse clean's owned buffer
+/// unchanged on the ordinary path without allocating a lowercase copy.
+/// A true flag means the value may continue beyond this fragment.
+fn redact(text: String, authorization: bool) -> (String, bool) {
+    let mut result = String::new();
+    let mut copied = 0;
+    let mut incomplete = false;
+    let mut mask = |at: usize, header: bool| {
+        if !result.is_empty() && at <= copied {
+            return;
+        }
+        let value = text[at..].trim_start_matches(' ');
+        let start = text.len() - value.len();
+        if result.is_empty() {
+            result.reserve(text.len());
+        }
+        result.push_str(&text[copied..start]);
+        result.push_str(MASK);
+        let len = if header {
+            authorization_len(value)
+        } else {
+            value_len(value)
+        };
+        incomplete = len.is_none();
+        copied = start + len.unwrap_or(value.len());
+    };
+    if authorization {
+        mask(0, true);
+    }
+    for (i, separator) in text.match_indices(['=', ':']) {
+        // Only slice the original string at ASCII delimiters. A fixed
+        // lookbehind can start in the middle of a UTF-8 code point.
+        let ends = |key: &str| ends_with_key(&text[..i], key);
+        if separator == "=" && (ends("token") || ends("password") || ends("secret")) {
+            mask(i + 1, false);
+        } else if separator == ":" && ends("authorization") {
+            mask(i + 1, true);
+        }
+    }
+    if result.is_empty() {
+        return (text, false);
+    }
+    result.push_str(&text[copied..]);
+    (result, incomplete)
 }
 
 /// Milliseconds since midnight of `hh:mm:ss.mmm`.

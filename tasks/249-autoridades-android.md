@@ -31,3 +31,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_power_source.md). Evitadas consultas sem numerador ou sem carregamento. Preservados 120 bytes de HealthInfo em quinze entradas.
 
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_transport_buffer.md). Quatro pilotos de quadros do cliente verdes. Pendentes consolidação do codec e integração do transporte.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_parcel_plan.md). O próprio codec calcula o tamanho a partir das fatias gravadas. Três pilotos e quatro controles verdes.

@@ -303,3 +303,52 @@ fn no_residual_descriptors() {
         assert_eq!(open_slots(), idle);
     });
 }
+
+/// An unavailable diagnostic pipe cannot veto registration or retirement.
+/// Use a separate process so the runner and unrelated tests keep their stderr.
+#[test]
+fn closed_diagnostics() {
+    use std::{io::Write, os::fd::OwnedFd, process::Stdio};
+    const CHILD: &str = "AETHER_HEALTH_CLOSED_DIAGNOSTICS";
+    if std::env::var_os(CHILD).is_none() {
+        let path = module_path!().split_once("::").unwrap().1;
+        let case = format!("{path}::closed_diagnostics");
+        let (reader, writer) = UnixStream::pair().unwrap();
+        drop(reader);
+        let result = crate::platforms::process::sealed(std::env::current_exe().unwrap())
+            .args([case.as_str(), "--exact", "--nocapture", "--test-threads=1"])
+            .env(CHILD, "1")
+            .stderr(Stdio::from(OwnedFd::from(writer)))
+            .output()
+            .unwrap();
+        let report = String::from_utf8(result.stdout).unwrap();
+        assert!(result.status.success(), "{} {report}", result.status);
+        assert!(report.contains("test result: ok. 1 passed"), "{report}");
+        return;
+    }
+
+    assert!(writeln!(io::stderr(), "probe").is_err());
+    let peers = Clients::default();
+    let mut events = Vec::new();
+    let mut service = observed(&peers, |event| events.push(event));
+    service.health.read = || Err(io::ErrorKind::Other.into());
+    assert_eq!(call(&mut service, 1, Some(7)), EX_SERVICE_SPECIFIC);
+    empty(&mut service);
+    service.health.read = || Ok(PowerSource::default());
+    assert_eq!(call(&mut service, 1, Some(7)), 0);
+    assert_eq!(call(&mut service, 1, Some(8)), 0);
+    service.died(7);
+    assert_eq!(call(&mut service, 2, Some(8)), 0);
+    empty(&mut service);
+    assert_eq!(*peers.released.borrow(), [(7, true), (8, false)]);
+    assert_eq!(
+        events,
+        [
+            state(0, 0),
+            state(1, 1),
+            state(2, 1),
+            state(1, 1),
+            state(0, 1)
+        ]
+    );
+}

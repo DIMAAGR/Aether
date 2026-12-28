@@ -4,7 +4,7 @@ use super::{
     ContextError, ContextNode, FixturePrincipal,
     domain::{AdmittedProcess, Authority, Lease},
     parcel::{
-        self, ACCEPT_FDS, Caller, Delivery, Endpoint, MAX_PARCEL, Message, ONE_WAY, Parcel,
+        self, ACCEPT_FDS, Caller, Delivery, Endpoint, Message, ONE_WAY, Parcel,
         ReceivedParcel,
     },
 };
@@ -279,28 +279,28 @@ impl RemoteContext {
         flags: u32,
         parcel: &Parcel,
     ) -> io::Result<()> {
-        if parcel.bytes.len() > MAX_PARCEL || parcel.offsets.len() > parcel::MAX_OFFSETS {
-            return Err(io::ErrorKind::InvalidInput.into());
-        }
-        // Reserve before copying a potentially private payload. write_parcel
-        // adds two tag bytes, u64 offsets, a u32 length and optional region
-        // data (at most the 36-byte Settings name) to our 21-byte header.
-        let region = if parcel.region.is_some() { 36 } else { 0 };
-        let capacity = 21 + 2 + 8 * parcel.offsets.len() + 4 + parcel.bytes.len() + region;
-        let mut frame = Vec::with_capacity(capacity);
-        frame.push(if reply { REPLY } else { CALL });
-        frame.extend_from_slice(&tid.to_le_bytes());
-        frame.extend_from_slice(&handle.to_le_bytes());
-        frame.extend_from_slice(&code.to_le_bytes());
-        frame.extend_from_slice(&flags.to_le_bytes());
-        parcel::write_parcel(&mut frame, parcel)?;
-        let result = self.exchange_with_file(&frame, Some(parcel), |_, code| match code {
-            0 => Ok(()),
-            2 => Err(io::ErrorKind::PermissionDenied.into()),
-            5 => Err(io::ErrorKind::InvalidInput.into()),
-            6 => Err(io::ErrorKind::NotConnected.into()),
-            7 => Err(io::ErrorKind::WouldBlock.into()),
-            _ => Err(io::ErrorKind::Other.into()),
+        let mut frame = Vec::new();
+        let encoded = parcel::encode_parcel(parcel, |size| {
+            let mut header = [0; 21];
+            header[0] = if reply { REPLY } else { CALL };
+            header[1..9].copy_from_slice(&tid.to_le_bytes());
+            header[9..13].copy_from_slice(&handle.to_le_bytes());
+            header[13..17].copy_from_slice(&code.to_le_bytes());
+            header[17..].copy_from_slice(&flags.to_le_bytes());
+            frame.reserve_exact(header.len() + size);
+            frame.extend_from_slice(&header);
+            &mut frame
+        });
+        // Never send a partial request. Both error paths reach the same wipe.
+        let result = encoded.and_then(|()| {
+            self.exchange_with_file(&frame, Some(parcel), |_, code| match code {
+                0 => Ok(()),
+                2 => Err(io::ErrorKind::PermissionDenied.into()),
+                5 => Err(io::ErrorKind::InvalidInput.into()),
+                6 => Err(io::ErrorKind::NotConnected.into()),
+                7 => Err(io::ErrorKind::WouldBlock.into()),
+                _ => Err(io::ErrorKind::Other.into()),
+            })
         });
         if parcel.clear || flags & parcel::CLEAR_BUF != 0 {
             parcel::wipe(&mut frame);

@@ -11,7 +11,7 @@ def method(source, name):
     return source[start:source.index("\n    }", start) + len("\n    }")].replace("pub(super) fn", "fn")
 
 
-def check(body):
+def check(body, adapt=lambda source: source):
     binder = ROOT / "src/subsystems/android/binder"
     transport = (binder / "context_transport.rs").read_text()
     codec = (binder / "parcel.rs").read_text()
@@ -30,7 +30,10 @@ def check(body):
     )))
     region = codec[codec.index("pub(crate) enum SharedRegion"):codec.index("impl SharedRegion")]
     wipe = function(codec, "wipe").replace("fn wipe(", "fn scrub(")
-    pilot(counter + r'''
+    writer = "\n".join(function(codec, name) for name in (
+        "payload_len", "write_body", "write_payload", "parcel_kind", "write_parcel", "encode_parcel"
+    ) if f"fn {name}" in codec)
+    pilot(adapt(counter + r'''
 use std::{cell::RefCell,io::{self,Read,Write},os::{fd::AsFd,unix::net::UnixStream}};
 static GROW:AtomicUsize=AtomicUsize::new(0);
 static WIPED:AtomicUsize=AtomicUsize::new(0);
@@ -58,7 +61,7 @@ mod parcel {
         assert!(bytes.iter().all(|&b| b==0));
         WIPED.store(bytes.len(),Relaxed);
     }
-''' + wipe + "\n" + function(codec, "write_payload") + "\n" + function(codec, "write_parcel") + r'''
+''' + wipe + "\n" + writer + r'''
 }
 use parcel::{Parcel,SharedRegion::*,MAX_PARCEL};
 mod unix_rights {
@@ -99,7 +102,7 @@ impl RemoteContext {
         assert_eq!(parcel.map(std::ptr::from_ref),self.parcel);
         read(&mut self.input.borrow_mut(),self.status)
     }
-''' + methods + "\n}\nfn main(){\n" + body + "\n}")
+''' + methods + "\n}\nfn main(){\n" + body + "\n}"))
 
 
 class TransportBuffer(unittest.TestCase):
