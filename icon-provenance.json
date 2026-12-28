@@ -136,6 +136,69 @@
     "imageSha256": "2237202603c2937cd8209f7d3a7cc357b1115e4d0685dab968134479e670ac45"
   },
   {
+    "id": "org.videolan.vlc",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/org.videolan.vlc/",
+    "url": "https://f-droid.org/repo/org.videolan.vlc/en-US/icon_yAfSvPRJukZzMMfUzvbYqwaD1XmHXNtiPBtuPVHW-6s%3D.png",
+    "imageSha256": "c807d2bcf449ba467330c7d4cef6d8ab0683d579875cdb623c1b6e3d51d6fbab"
+  },
+  {
+    "id": "me.zhanghai.android.files",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/me.zhanghai.android.files/",
+    "url": "https://f-droid.org/repo/me.zhanghai.android.files/en-US/icon_BFY8kIAZkrB0kKwXt1uVDgghMociormUlcOIedEh2mA%3D.png",
+    "imageSha256": "04563c90801992b07490ac17b75b950e0821328722a2b99495c38879d121da60"
+  },
+  {
+    "id": "com.ichi2.anki",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/com.ichi2.anki/",
+    "url": "https://f-droid.org/repo/com.ichi2.anki/en-US/icon_VE0ysf8rdK-8bnOG2EmdljR6CgRc0tru3v1tCFCTy0c%3D.png",
+    "imageSha256": "544d32b1ff2b74afbc6e7386d8499d96347a0a045cd2daeedefd6d085093cb47"
+  },
+  {
+    "id": "com.adilhanney.saber",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/com.adilhanney.saber/",
+    "url": "https://f-droid.org/repo/com.adilhanney.saber/en-US/icon_UUwDbjN3ATfP5KaLCDsrxueCTUCp96iXB401Y-Qalog%3D.png",
+    "imageSha256": "514c036e33770137cfe4a68b083b2bc6e7824d40a9f7a897078d3563e41a9688"
+  },
+  {
+    "id": "org.wikipedia",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/org.wikipedia/",
+    "url": "https://f-droid.org/repo/org.wikipedia/en-US/icon_Z9wprwa6ZGVuIVGDvXIrqKTMPNP-9xliVcQ9RN9eOvs%3D.png",
+    "imageSha256": "67dc29af06ba64656e215183bd722ba8a4cc3cd3fef7196255c43d44df5e3afb"
+  },
+  {
+    "id": "org.fdroid.fdroid",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/org.fdroid.fdroid/",
+    "url": "https://f-droid.org/repo/org.fdroid.fdroid/en-US/icon_0slNR8J9edqDZDoyWABFZrqQONU9EyiNVwM6B3Jui_Q%3D.png",
+    "imageSha256": "d2c94d47c27d79da83643a3258004566ba9038d53d13288d57033a07726e8bf4"
+  },
+  {
+    "id": "de.danoeh.antennapod",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/de.danoeh.antennapod/",
+    "url": "https://f-droid.org/repo/de.danoeh.antennapod/en-US/icon_w44b41PyuNt3pI7Gh8zYHJrWgu__3HT7YSWZtttfenk%3D.png",
+    "imageSha256": "c38e1be353f2b8db77a48ec687ccd81c9ad682efffdc74fb612599b6db5f7a79"
+  },
+  {
+    "id": "org.schabi.newpipe",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/org.schabi.newpipe/",
+    "url": "https://f-droid.org/repo/org.schabi.newpipe/en-US/icon_OHy4y1W-fJCNhHHOBCM9V_cxZNJJgbcNkB-x7UDTY9Q%3D.png",
+    "imageSha256": "387cb8cb55be7c908d8471ce04233d57f73164d24981b70d901fb1ed40d363d4"
+  },
+  {
+    "id": "net.thunderbird.android",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/net.thunderbird.android/",
+    "url": "https://f-droid.org/repo/net.thunderbird.android/en-US/icon_llBuXRxsJFITCCuDze-ENOPa1J_HFZLudN5K3gU-xiU%3D.png",
+    "imageSha256": "96506e5d1c6c245213082b83cdef8434e3dad49fc71592ee74de4ade053ec625"
+  },
+  {
     "id": "DeskClock",
     "source": "Original AOSP APK launcher resource",
     "resource": "res/mipmap-xxxhdpi-v4/ic_launcher_alarmclock.png",
@@ -235,46 +298,11 @@
     "path": "assets/app-icons/Messaging.png"
   },
   {
-    "id": "me.zhanghai.android.files",
-    "source": "F-Droid official app listing",
-    "page": "https://f-droid.org/packages/me.zhanghai.android.files/",
-    "url": "https://f-droid.org/repo/me.zhanghai.android.files/en-US/icon_BFY8kIAZkrB0kKwXt1uVDgghMociormUlcOIedEh2mA%3D.png",
-    "imageSha256": "04563c90801992b07490ac17b75b950e0821328722a2b99495c38879d121da60"
-  },
-  {
     "id": "org.fossify.contacts",
     "source": "F-Droid official app listing",
     "page": "https://f-droid.org/packages/org.fossify.contacts/",
     "url": "https://f-droid.org/repo/org.fossify.contacts/en-US/icon_KiGiEsSyQLlycwpDjVYUn0jCqGWzHURP4iJQwrFVLGM%3D.png",
     "imageSha256": "2a21a212c4b240b972730a438d56149f48c2a865b31d444fe22250c2b1552c63"
-  },
-  {
-    "id": "org.wikipedia",
-    "source": "F-Droid official app listing",
-    "page": "https://f-droid.org/packages/org.wikipedia/",
-    "url": "https://f-droid.org/repo/org.wikipedia/en-US/icon_Z9wprwa6ZGVuIVGDvXIrqKTMPNP-9xliVcQ9RN9eOvs%3D.png",
-    "imageSha256": "67dc29af06ba64656e215183bd722ba8a4cc3cd3fef7196255c43d44df5e3afb"
-  },
-  {
-    "id": "de.danoeh.antennapod",
-    "source": "F-Droid official app listing",
-    "page": "https://f-droid.org/packages/de.danoeh.antennapod/",
-    "url": "https://f-droid.org/repo/de.danoeh.antennapod/en-US/icon_w44b41PyuNt3pI7Gh8zYHJrWgu__3HT7YSWZtttfenk%3D.png",
-    "imageSha256": "c38e1be353f2b8db77a48ec687ccd81c9ad682efffdc74fb612599b6db5f7a79"
-  },
-  {
-    "id": "org.schabi.newpipe",
-    "source": "F-Droid official app listing",
-    "page": "https://f-droid.org/packages/org.schabi.newpipe/",
-    "url": "https://f-droid.org/repo/org.schabi.newpipe/en-US/icon_OHy4y1W-fJCNhHHOBCM9V_cxZNJJgbcNkB-x7UDTY9Q%3D.png",
-    "imageSha256": "387cb8cb55be7c908d8471ce04233d57f73164d24981b70d901fb1ed40d363d4"
-  },
-  {
-    "id": "org.videolan.vlc",
-    "source": "F-Droid official app listing",
-    "page": "https://f-droid.org/packages/org.videolan.vlc/",
-    "url": "https://f-droid.org/repo/org.videolan.vlc/en-US/icon_yAfSvPRJukZzMMfUzvbYqwaD1XmHXNtiPBtuPVHW-6s%3D.png",
-    "imageSha256": "c807d2bcf449ba467330c7d4cef6d8ab0683d579875cdb623c1b6e3d51d6fbab"
   },
   {
     "id": "net.sourceforge.opencamera",

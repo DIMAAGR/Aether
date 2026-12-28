@@ -1,5 +1,5 @@
 {
-  "snapshot": "2026-12-23",
+  "snapshot": "2026-12-28",
   "revision": "4052126b670cbd266cd877b36cb646b15215db0b",
   "apps": [
     {
@@ -1530,6 +1530,1763 @@
       }
     },
     {
+      "id": "org.videolan.vlc",
+      "name": "VLC",
+      "category": "Media",
+      "framework": "Android / Native",
+      "status": "Perfect",
+      "kind": "Application session",
+      "version": "3.7.2",
+      "package": "org.videolan.vlc",
+      "abi": [
+        "arm64-v8a"
+      ],
+      "minSdk": [
+        "17"
+      ],
+      "targetSdk": [
+        "36"
+      ],
+      "sha256": "e748c3e0bb9ec447f3e49f71d5c73e0b48c2c0309faa7fb79806d3afb5601b66",
+      "origin": "F-Droid",
+      "reason": "Passed the full battery. Limits: no sound and no video thumbnails until M08.",
+      "date": "2026-12-25",
+      "reports": 0,
+      "icon": "https://f-droid.org/repo/org.videolan.vlc/en-US/icon_yAfSvPRJukZzMMfUzvbYqwaD1XmHXNtiPBtuPVHW-6s%3D.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/org.videolan.vlc/",
+      "iconSha256": "c807d2bcf449ba467330c7d4cef6d8ab0683d579875cdb623c1b6e3d51d6fbab",
+      "inspection": {
+        "version": "3.7.2",
+        "sha256": "e748c3e0bb9ec447f3e49f71d5c73e0b48c2c0309faa7fb79806d3afb5601b66",
+        "date": "2026-12-16"
+      },
+      "milestone": "M07.5",
+      "build": "0.23.9 (build 167), not in the public beta",
+      "checks": {
+        "Installation": {
+          "result": "Observed",
+          "note": "Aether checked the APK and installed it.",
+          "evidence": "activity-748287c33fc6080370dda7253f1c925e"
+        },
+        "Startup": {
+          "result": "Observed",
+          "note": "Opens and reopens. One measured opening took 5.4 seconds.",
+          "evidence": "activity-57f60d4842c27676447a5f11f3b32187"
+        },
+        "Rendering": {
+          "result": "Observed",
+          "note": "Video, controls, menus, settings and black theme draw correctly. Thumbnails of videos are missing.",
+          "evidence": "activity-cf0cb3bb73c392dc31e3d5f1e129395c"
+        },
+        "Keyboard": {
+          "result": "Observed",
+          "note": "Types with accents, selects, copies, deletes and pastes.",
+          "evidence": "activity-a43c52e5b557e7dc71e074cdffd44cc7"
+        },
+        "Mouse and touch": {
+          "result": "Observed",
+          "note": "Menus, browsing and scrolling work.",
+          "evidence": "activity-a43c52e5b557e7dc71e074cdffd44cc7"
+        },
+        "Audio": {
+          "result": "Not verified",
+          "note": "There is no audio output yet. Planned for M08."
+        },
+        "Networking": {
+          "result": "Not verified",
+          "note": "Network streams were not part of the battery."
+        },
+        "Filesystem": {
+          "result": "Observed",
+          "note": "Plays an MKV file, with seeking, from shared storage.",
+          "evidence": "activity-cf0cb3bb73c392dc31e3d5f1e129395c"
+        },
+        "Persistence": {
+          "result": "Observed",
+          "note": "The black theme and the language are kept after reopening.",
+          "evidence": "activity-4a1e53821d125d78f52612fc2775e364"
+        },
+        "Window resizing": {
+          "result": "Observed",
+          "note": "Adapts to a resized window and to full screen.",
+          "evidence": "activity-57f60d4842c27676447a5f11f3b32187"
+        },
+        "Application lifecycle": {
+          "result": "Observed",
+          "note": "Loses focus, closes and reopens normally.",
+          "evidence": "activity-24c7a12c08830f2b5360f5157994461f"
+        },
+        "GPU acceleration": {
+          "result": "Not applicable",
+          "note": "The interface draws with Android's own renderer. Aether presents it through Metal."
+        }
+      }
+    },
+    {
+      "id": "me.zhanghai.android.files",
+      "name": "Material Files",
+      "category": "Files",
+      "framework": "Android / Native",
+      "status": "Usable",
+      "kind": "Laboratory run",
+      "version": "1.7.5",
+      "package": "me.zhanghai.android.files",
+      "abi": [
+        "arm64-v8a",
+        "armeabi-v7a",
+        "x86",
+        "x86_64"
+      ],
+      "minSdk": [
+        "23"
+      ],
+      "targetSdk": [
+        "36"
+      ],
+      "origin": "F-Droid",
+      "reason": "Manages files, folders and zip archives in the laboratory. The FTP server does not start. Sharing and language still need a check.",
+      "date": "2026-12-27",
+      "reports": 0,
+      "icon": "https://f-droid.org/repo/me.zhanghai.android.files/en-US/icon_BFY8kIAZkrB0kKwXt1uVDgghMociormUlcOIedEh2mA%3D.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/me.zhanghai.android.files/",
+      "iconSha256": "04563c90801992b07490ac17b75b950e0821328722a2b99495c38879d121da60",
+      "inspection": {
+        "version": "1.7.5",
+        "sha256": "2fe900bf43d725b655008d438f5ca46d0da0f301e3784403b5b96c3fc2df6e8a",
+        "date": "2026-12-16"
+      },
+      "milestone": "M07.5",
+      "build": "0.23.56 (build 214)",
+      "source": "tasks/187-ecossistema-google.md",
+      "checks": {
+        "Installation": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        },
+        "Startup": {
+          "result": "Observed",
+          "note": "Opens to the file list."
+        },
+        "Rendering": {
+          "result": "Observed",
+          "note": "Lists, menus, drawer, settings and dark mode were checked in captures."
+        },
+        "Keyboard": {
+          "result": "Observed",
+          "note": "Names typed for new files and folders."
+        },
+        "Mouse and touch": {
+          "result": "Observed",
+          "note": "Menus, selection, moving and sorting work."
+        },
+        "Audio": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        },
+        "Networking": {
+          "result": "Partial",
+          "note": "The FTP server cannot listen for connections yet."
+        },
+        "Filesystem": {
+          "result": "Observed",
+          "note": "Creates, renames, copies, moves, zips, extracts and deletes files."
+        },
+        "Persistence": {
+          "result": "Observed",
+          "note": "Sort order and dark mode are kept after reopening."
+        },
+        "Window resizing": {
+          "result": "Observed",
+          "note": "Resizing was checked."
+        },
+        "Application lifecycle": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        },
+        "GPU acceleration": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        }
+      }
+    },
+    {
+      "id": "com.ichi2.anki",
+      "name": "AnkiDroid",
+      "package": "com.ichi2.anki",
+      "framework": "Android / WebView",
+      "version": "F-Droid build",
+      "abi": [],
+      "date": "2026-12-28",
+      "reports": 0,
+      "origin": "F-Droid",
+      "category": "Education",
+      "milestone": "M07.5",
+      "kind": "Laboratory run",
+      "status": "Usable",
+      "build": "0.23.68 (build 226)",
+      "source": "tasks/226-webview-nativa.md",
+      "reason": "Creates, previews and reviews cards in the laboratory. Import, export, backup, theme and media were not tested.",
+      "checks": {
+        "Installation": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        },
+        "Startup": {
+          "result": "Observed",
+          "note": "Opens and reopens."
+        },
+        "Rendering": {
+          "result": "Observed",
+          "note": "Card preview, review, browser, statistics and settings draw."
+        },
+        "Keyboard": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        },
+        "Mouse and touch": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        },
+        "Audio": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        },
+        "Networking": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        },
+        "Filesystem": {
+          "result": "Not verified",
+          "note": "Import, export and backup were not tested."
+        },
+        "Persistence": {
+          "result": "Observed",
+          "note": "Decks and cards are kept after reopening."
+        },
+        "Window resizing": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        },
+        "Application lifecycle": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        },
+        "GPU acceleration": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        }
+      },
+      "icon": "https://f-droid.org/repo/com.ichi2.anki/en-US/icon_VE0ysf8rdK-8bnOG2EmdljR6CgRc0tru3v1tCFCTy0c%3D.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/com.ichi2.anki/",
+      "iconSha256": "544d32b1ff2b74afbc6e7386d8499d96347a0a045cd2daeedefd6d085093cb47"
+    },
+    {
+      "id": "com.adilhanney.saber",
+      "name": "Saber",
+      "package": "com.adilhanney.saber",
+      "framework": "Flutter",
+      "version": "1.37.1",
+      "abi": [],
+      "date": "2026-12-28",
+      "reports": 0,
+      "origin": "F-Droid",
+      "category": "Productivity",
+      "milestone": "M07.5",
+      "kind": "Laboratory run",
+      "status": "Usable",
+      "build": "0.23.69 (build 227)",
+      "source": "docs/progress/engineering-log.md",
+      "reason": "Creates, draws, saves and reopens a note in the laboratory. Export, import, theme and language were not tested.",
+      "checks": {
+        "Installation": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        },
+        "Startup": {
+          "result": "Observed",
+          "note": "Opens to its first screen."
+        },
+        "Rendering": {
+          "result": "Observed",
+          "note": "Drawings appear on the page."
+        },
+        "Keyboard": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        },
+        "Mouse and touch": {
+          "result": "Observed",
+          "note": "Draws with the pointer."
+        },
+        "Audio": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        },
+        "Networking": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        },
+        "Filesystem": {
+          "result": "Not verified",
+          "note": "Export and import were not tested."
+        },
+        "Persistence": {
+          "result": "Observed",
+          "note": "A saved note reopens."
+        },
+        "Window resizing": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        },
+        "Application lifecycle": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        },
+        "GPU acceleration": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        }
+      },
+      "icon": "https://f-droid.org/repo/com.adilhanney.saber/en-US/icon_UUwDbjN3ATfP5KaLCDsrxueCTUCp96iXB401Y-Qalog%3D.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/com.adilhanney.saber/",
+      "iconSha256": "514c036e33770137cfe4a68b083b2bc6e7824d40a9f7a897078d3563e41a9688"
+    },
+    {
+      "id": "org.wikipedia",
+      "name": "Wikipedia",
+      "category": "Education",
+      "framework": "Android / WebView",
+      "status": "Usable",
+      "kind": "Laboratory run",
+      "version": "Play Store build",
+      "package": "org.wikipedia",
+      "abi": [
+        "arm64-v8a",
+        "armeabi-v7a",
+        "x86",
+        "x86_64"
+      ],
+      "minSdk": [
+        "24"
+      ],
+      "targetSdk": [
+        "37"
+      ],
+      "origin": "Google Play",
+      "reason": "Articles, search, tabs, languages, settings and saved articles without a network work in the laboratory. Sharing was not tested.",
+      "date": "2026-12-28",
+      "reports": 0,
+      "icon": "https://f-droid.org/repo/org.wikipedia/en-US/icon_Z9wprwa6ZGVuIVGDvXIrqKTMPNP-9xliVcQ9RN9eOvs%3D.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/org.wikipedia/",
+      "iconSha256": "67dc29af06ba64656e215183bd722ba8a4cc3cd3fef7196255c43d44df5e3afb",
+      "inspection": {
+        "version": "r/50622-r-2026-12-02",
+        "sha256": "16741bce50de62cd50dee015d4ff1d48708aabd5233760d36b3601903e37212f",
+        "date": "2026-12-16"
+      },
+      "milestone": "M07.5",
+      "build": "0.23.70 (build 228)",
+      "source": "docs/progress/engineering-log.md",
+      "checks": {
+        "Installation": {
+          "result": "Observed",
+          "note": "Installed from three APKs delivered by the original Play Store. The confirmation came from the command line."
+        },
+        "Startup": {
+          "result": "Observed",
+          "note": "Opens and continues past the welcome screen."
+        },
+        "Rendering": {
+          "result": "Observed",
+          "note": "Articles, pictures, contents and dark theme draw."
+        },
+        "Keyboard": {
+          "result": "Not verified",
+          "note": "A real keyboard with the window in front was not tested."
+        },
+        "Mouse and touch": {
+          "result": "Partial",
+          "note": "Links, menus and scrolling work in scripted sessions. A real trackpad was not tested."
+        },
+        "Audio": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        },
+        "Networking": {
+          "result": "Observed",
+          "note": "Loads articles and reports a missing connection."
+        },
+        "Filesystem": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        },
+        "Persistence": {
+          "result": "Observed",
+          "note": "A saved article opens with pictures and no network."
+        },
+        "Window resizing": {
+          "result": "Observed",
+          "note": "Resizing was checked."
+        },
+        "Application lifecycle": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        },
+        "GPU acceleration": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        }
+      }
+    },
+    {
+      "id": "org.fdroid.fdroid",
+      "name": "F-Droid",
+      "package": "org.fdroid.fdroid",
+      "framework": "Android / Native",
+      "version": "2.0.3",
+      "abi": [],
+      "date": "2026-12-28",
+      "reports": 0,
+      "origin": "F-Droid",
+      "category": "App stores",
+      "milestone": "M07.5",
+      "kind": "Laboratory run",
+      "status": "Usable",
+      "build": "0.23.66 (build 224)",
+      "source": "tasks/evidencias/205/README.md",
+      "reason": "Indexes, searches, downloads and installs an app in the laboratory. Updates, removal, theme and language were not tested.",
+      "checks": {
+        "Installation": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        },
+        "Startup": {
+          "result": "Observed",
+          "note": "Opens and builds its catalogue."
+        },
+        "Rendering": {
+          "result": "Observed",
+          "note": "Search, app pages, pictures, repositories and settings draw."
+        },
+        "Keyboard": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        },
+        "Mouse and touch": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        },
+        "Audio": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        },
+        "Networking": {
+          "result": "Observed",
+          "note": "Indexed 5,184 apps and downloaded one."
+        },
+        "Filesystem": {
+          "result": "Partial",
+          "note": "One app was installed. The confirmation came from the command line, not from a click in Aether Installer."
+        },
+        "Persistence": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        },
+        "Window resizing": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        },
+        "Application lifecycle": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        },
+        "GPU acceleration": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        }
+      },
+      "icon": "https://f-droid.org/repo/org.fdroid.fdroid/en-US/icon_0slNR8J9edqDZDoyWABFZrqQONU9EyiNVwM6B3Jui_Q%3D.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/org.fdroid.fdroid/",
+      "iconSha256": "d2c94d47c27d79da83643a3258004566ba9038d53d13288d57033a07726e8bf4"
+    },
+    {
+      "id": "com.android.vending",
+      "name": "Google Play Store",
+      "package": "com.android.vending",
+      "framework": "Android / Native",
+      "version": "29.2.15",
+      "abi": [],
+      "date": "2026-12-28",
+      "reports": 0,
+      "origin": "Google original",
+      "category": "App stores",
+      "milestone": "M07.5",
+      "kind": "Laboratory run",
+      "status": "Partial",
+      "build": "0.23.63 (build 221)",
+      "source": "tasks/evidencias/238/README.md",
+      "reason": "The original store opens, signs in, downloads and installs a free app, in the laboratory only. Aether does not distribute it.",
+      "checks": {
+        "Installation": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        },
+        "Startup": {
+          "result": "Observed",
+          "note": "Opens to its home page."
+        },
+        "Rendering": {
+          "result": "Observed",
+          "note": "Home, search and app pages draw."
+        },
+        "Keyboard": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        },
+        "Mouse and touch": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        },
+        "Audio": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        },
+        "Networking": {
+          "result": "Observed",
+          "note": "Signs in through microG, searches and downloads."
+        },
+        "Filesystem": {
+          "result": "Partial",
+          "note": "Free apps installed in single runs, confirmed from the command line. Updates and removal were not tested."
+        },
+        "Persistence": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        },
+        "Window resizing": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        },
+        "Application lifecycle": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        },
+        "GPU acceleration": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        }
+      },
+      "iconSource": "No verified icon available"
+    },
+    {
+      "id": "de.danoeh.antennapod",
+      "name": "AntennaPod",
+      "category": "Media",
+      "framework": "Android / Native",
+      "status": "Partial",
+      "kind": "Laboratory run",
+      "version": "3.13.0",
+      "package": "de.danoeh.antennapod",
+      "abi": [
+        "arm64-v8a",
+        "armeabi-v7a",
+        "x86",
+        "x86_64"
+      ],
+      "minSdk": [
+        "23"
+      ],
+      "targetSdk": [
+        "36"
+      ],
+      "origin": "F-Droid",
+      "reason": "Subscribes, downloads and plays episodes in the laboratory, without sound. Audio output is planned for M08.",
+      "date": "2026-12-28",
+      "reports": 0,
+      "icon": "https://f-droid.org/repo/de.danoeh.antennapod/en-US/icon_w44b41PyuNt3pI7Gh8zYHJrWgu__3HT7YSWZtttfenk%3D.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/de.danoeh.antennapod/",
+      "iconSha256": "c38e1be353f2b8db77a48ec687ccd81c9ad682efffdc74fb612599b6db5f7a79",
+      "inspection": {
+        "version": "3.13.0",
+        "sha256": "61ebc5e7fba80c671e227363dd43b62ee0a1b572a5dcb66593877a9131765b95",
+        "date": "2026-12-16"
+      },
+      "milestone": "M07.5",
+      "build": "0.23.66 (build 224)",
+      "source": "tasks/187-ecossistema-google.md",
+      "checks": {
+        "Installation": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        },
+        "Startup": {
+          "result": "Observed",
+          "note": "Opens to its first screen."
+        },
+        "Rendering": {
+          "result": "Observed",
+          "note": "Search, episodes, notes, statistics and settings draw."
+        },
+        "Keyboard": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        },
+        "Mouse and touch": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        },
+        "Audio": {
+          "result": "Failed",
+          "note": "The player advances, but there is no sound. Planned for M08."
+        },
+        "Networking": {
+          "result": "Observed",
+          "note": "Searches, subscribes and downloads episodes of 70 and 91 MB."
+        },
+        "Filesystem": {
+          "result": "Observed",
+          "note": "Downloaded episodes are saved and deleted."
+        },
+        "Persistence": {
+          "result": "Partial",
+          "note": "The theme is kept."
+        },
+        "Window resizing": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        },
+        "Application lifecycle": {
+          "result": "Not verified",
+          "note": "Background playback was not tested."
+        },
+        "GPU acceleration": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        }
+      }
+    },
+    {
+      "id": "org.schabi.newpipe",
+      "name": "NewPipe",
+      "category": "Media",
+      "framework": "Android / Native",
+      "status": "Partial",
+      "kind": "Laboratory run",
+      "version": "0.29.3",
+      "package": "org.schabi.newpipe",
+      "abi": [
+        "arm64-v8a",
+        "armeabi-v7a",
+        "x86",
+        "x86_64"
+      ],
+      "minSdk": [
+        "23"
+      ],
+      "targetSdk": [
+        "35"
+      ],
+      "origin": "F-Droid",
+      "reason": "Searches and opens video pages with comments in the laboratory. Video and sound wait for M08.",
+      "date": "2026-12-28",
+      "reports": 0,
+      "icon": "https://f-droid.org/repo/org.schabi.newpipe/en-US/icon_OHy4y1W-fJCNhHHOBCM9V_cxZNJJgbcNkB-x7UDTY9Q%3D.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/org.schabi.newpipe/",
+      "iconSha256": "387cb8cb55be7c908d8471ce04233d57f73164d24981b70d901fb1ed40d363d4",
+      "inspection": {
+        "version": "0.29.3",
+        "sha256": "576228432fd261ab3d34b30ea9d5a23b3d53022e18c98f5b5e2e18b885988f05",
+        "date": "2026-12-16"
+      },
+      "milestone": "M07.5",
+      "build": "0.23.66 (build 224)",
+      "source": "tasks/187-ecossistema-google.md",
+      "checks": {
+        "Installation": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        },
+        "Startup": {
+          "result": "Observed",
+          "note": "Opens to its first screen."
+        },
+        "Rendering": {
+          "result": "Partial",
+          "note": "Tabs, video pages, comments and settings draw. The video does not play yet."
+        },
+        "Keyboard": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        },
+        "Mouse and touch": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        },
+        "Audio": {
+          "result": "Not verified",
+          "note": "Planned for M08."
+        },
+        "Networking": {
+          "result": "Observed",
+          "note": "Search and video pages load from the network."
+        },
+        "Filesystem": {
+          "result": "Not verified",
+          "note": "Downloading a video was not tested."
+        },
+        "Persistence": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        },
+        "Window resizing": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        },
+        "Application lifecycle": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        },
+        "GPU acceleration": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        }
+      }
+    },
+    {
+      "id": "com.google.android.gm",
+      "name": "Gmail",
+      "package": "com.google.android.gm",
+      "framework": "Android / Native",
+      "version": "Code 63090659",
+      "abi": [],
+      "date": "2026-12-27",
+      "reports": 0,
+      "origin": "Google original",
+      "category": "Communication",
+      "milestone": "M07.5",
+      "kind": "Laboratory run",
+      "status": "Boots",
+      "build": "Unnumbered laboratory build",
+      "source": "tasks/evidencias/235/README.md",
+      "reason": "Opens the inbox of an account, in the laboratory only. Reading and sending mail were not tested.",
+      "checks": {
+        "Installation": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        },
+        "Startup": {
+          "result": "Observed",
+          "note": "Goes from the welcome screen to the inbox in one session."
+        },
+        "Rendering": {
+          "result": "Partial",
+          "note": "The inbox was seen. Other screens were not."
+        },
+        "Keyboard": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        },
+        "Mouse and touch": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        },
+        "Audio": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        },
+        "Networking": {
+          "result": "Partial",
+          "note": "The inbox loads. Sending was not tested."
+        },
+        "Filesystem": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        },
+        "Persistence": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        },
+        "Window resizing": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        },
+        "Application lifecycle": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        },
+        "GPU acceleration": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        }
+      },
+      "iconSource": "No verified icon available"
+    },
+    {
+      "id": "com.google.android.apps.docs",
+      "name": "Google Drive",
+      "package": "com.google.android.apps.docs",
+      "framework": "Android / Native",
+      "version": "Code 212668145",
+      "abi": [],
+      "date": "2026-12-27",
+      "reports": 0,
+      "origin": "Google original",
+      "category": "Productivity",
+      "milestone": "M07.5",
+      "kind": "Laboratory run",
+      "status": "Boots",
+      "build": "Unnumbered laboratory build",
+      "source": "tasks/evidencias/236/README.md",
+      "reason": "Signs in and lists the files of an account, in the laboratory only. Nothing beyond opening was tested.",
+      "checks": {
+        "Installation": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        },
+        "Startup": {
+          "result": "Observed",
+          "note": "Opened in two runs."
+        },
+        "Rendering": {
+          "result": "Partial",
+          "note": "The file list was seen. Other screens were not."
+        },
+        "Keyboard": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        },
+        "Mouse and touch": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        },
+        "Audio": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        },
+        "Networking": {
+          "result": "Partial",
+          "note": "Lists files. Uploads and changes were not tested."
+        },
+        "Filesystem": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        },
+        "Persistence": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        },
+        "Window resizing": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        },
+        "Application lifecycle": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        },
+        "GPU acceleration": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        }
+      },
+      "iconSource": "No verified icon available"
+    },
+    {
+      "id": "net.thunderbird.android",
+      "name": "Thunderbird",
+      "package": "net.thunderbird.android",
+      "framework": "Android / Native",
+      "version": "26.1",
+      "abi": [],
+      "date": "2026-12-28",
+      "reports": 0,
+      "origin": "F-Droid",
+      "category": "Communication",
+      "milestone": "M07.5",
+      "kind": "Laboratory run",
+      "status": "Boots",
+      "build": "0.23.70 (build 228)",
+      "source": "tasks/187-ecossistema-google.md",
+      "reason": "Opens up to account setup in the laboratory. No mail account was used, so reading and sending mail were not tested.",
+      "checks": {
+        "Installation": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        },
+        "Startup": {
+          "result": "Observed",
+          "note": "Opens to the welcome screen."
+        },
+        "Rendering": {
+          "result": "Observed",
+          "note": "Welcome, account setup and import screens draw."
+        },
+        "Keyboard": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        },
+        "Mouse and touch": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        },
+        "Audio": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        },
+        "Networking": {
+          "result": "Not verified",
+          "note": "Needs a mail account."
+        },
+        "Filesystem": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        },
+        "Persistence": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        },
+        "Window resizing": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        },
+        "Application lifecycle": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        },
+        "GPU acceleration": {
+          "result": "Not verified",
+          "note": "No recorded result."
+        }
+      },
+      "icon": "https://f-droid.org/repo/net.thunderbird.android/en-US/icon_llBuXRxsJFITCCuDze-ENOPa1J_HFZLudN5K3gU-xiU%3D.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/net.thunderbird.android/",
+      "iconSha256": "96506e5d1c6c245213082b83cdef8434e3dad49fc71592ee74de4ade053ec625"
+    },
+    {
+      "id": "com.google.android.calculator",
+      "name": "Google Calculator",
+      "package": "com.google.android.calculator",
+      "framework": "Unknown",
+      "version": "—",
+      "abi": [],
+      "date": "—",
+      "reports": 0,
+      "origin": "Google Play",
+      "category": "Utilities",
+      "milestone": "M07.5",
+      "kind": "Planned target",
+      "status": "Planned",
+      "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
+      "iconSource": "No verified icon available"
+    },
+    {
+      "id": "com.google.android.deskclock",
+      "name": "Google Clock",
+      "package": "com.google.android.deskclock",
+      "framework": "Unknown",
+      "version": "—",
+      "abi": [],
+      "date": "—",
+      "reports": 0,
+      "origin": "Google Play",
+      "category": "Utilities",
+      "milestone": "M07.5",
+      "kind": "Planned target",
+      "status": "Planned",
+      "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
+      "iconSource": "No verified icon available"
+    },
+    {
+      "id": "com.google.android.calendar",
+      "name": "Google Calendar",
+      "package": "com.google.android.calendar",
+      "framework": "Unknown",
+      "version": "—",
+      "abi": [],
+      "date": "—",
+      "reports": 0,
+      "origin": "Google Play",
+      "category": "Utilities",
+      "milestone": "M07.5",
+      "kind": "Planned target",
+      "status": "Planned",
+      "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
+      "iconSource": "No verified icon available"
+    },
+    {
+      "id": "com.google.android.contacts",
+      "name": "Google Contacts",
+      "package": "com.google.android.contacts",
+      "framework": "Unknown",
+      "version": "—",
+      "abi": [],
+      "date": "—",
+      "reports": 0,
+      "origin": "Google Play",
+      "category": "Utilities",
+      "milestone": "M07.5",
+      "kind": "Planned target",
+      "status": "Planned",
+      "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
+      "iconSource": "No verified icon available"
+    },
+    {
+      "id": "com.google.android.keep",
+      "name": "Google Keep - Notes and lists",
+      "package": "com.google.android.keep",
+      "framework": "Unknown",
+      "version": "—",
+      "abi": [],
+      "date": "—",
+      "reports": 0,
+      "origin": "Google Play",
+      "category": "Utilities",
+      "milestone": "M07.5",
+      "kind": "Planned target",
+      "status": "Planned",
+      "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
+      "iconSource": "No verified icon available"
+    },
+    {
+      "id": "com.google.android.apps.nbu.files",
+      "name": "Files by Google",
+      "package": "com.google.android.apps.nbu.files",
+      "framework": "Unknown",
+      "version": "—",
+      "abi": [],
+      "date": "—",
+      "reports": 0,
+      "origin": "Google Play",
+      "category": "Utilities",
+      "milestone": "M07.5",
+      "kind": "Planned target",
+      "status": "Planned",
+      "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
+      "iconSource": "No verified icon available"
+    },
+    {
+      "id": "com.google.android.apps.tasks",
+      "name": "Google Tasks",
+      "package": "com.google.android.apps.tasks",
+      "framework": "Unknown",
+      "version": "—",
+      "abi": [],
+      "date": "—",
+      "reports": 0,
+      "origin": "Google Play",
+      "category": "Utilities",
+      "milestone": "M07.5",
+      "kind": "Planned target",
+      "status": "Planned",
+      "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
+      "iconSource": "No verified icon available"
+    },
+    {
+      "id": "com.google.android.apps.translate",
+      "name": "Google Translate",
+      "package": "com.google.android.apps.translate",
+      "framework": "Unknown",
+      "version": "—",
+      "abi": [],
+      "date": "—",
+      "reports": 0,
+      "origin": "Google Play",
+      "category": "Utilities",
+      "milestone": "M07.5",
+      "kind": "Planned target",
+      "status": "Planned",
+      "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
+      "iconSource": "No verified icon available"
+    },
+    {
+      "id": "com.google.android.apps.authenticator2",
+      "name": "Google Authenticator",
+      "package": "com.google.android.apps.authenticator2",
+      "framework": "Unknown",
+      "version": "—",
+      "abi": [],
+      "date": "—",
+      "reports": 0,
+      "origin": "Google Play",
+      "category": "Utilities",
+      "milestone": "M07.5",
+      "kind": "Planned target",
+      "status": "Planned",
+      "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
+      "iconSource": "No verified icon available"
+    },
+    {
+      "id": "com.google.android.inputmethod.latin",
+      "name": "Gboard - the Google Keyboard",
+      "package": "com.google.android.inputmethod.latin",
+      "framework": "Unknown",
+      "version": "—",
+      "abi": [],
+      "date": "—",
+      "reports": 0,
+      "origin": "Google Play",
+      "category": "Utilities",
+      "milestone": "M07.5",
+      "kind": "Planned target",
+      "status": "Planned",
+      "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
+      "iconSource": "No verified icon available"
+    },
+    {
+      "id": "com.google.android.apps.docs.editors.docs",
+      "name": "Google Docs",
+      "package": "com.google.android.apps.docs.editors.docs",
+      "framework": "Unknown",
+      "version": "—",
+      "abi": [],
+      "date": "—",
+      "reports": 0,
+      "origin": "Google Play",
+      "category": "Productivity",
+      "milestone": "M07.5",
+      "kind": "Planned target",
+      "status": "Planned",
+      "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
+      "iconSource": "No verified icon available"
+    },
+    {
+      "id": "com.google.android.apps.docs.editors.sheets",
+      "name": "Google Sheets",
+      "package": "com.google.android.apps.docs.editors.sheets",
+      "framework": "Unknown",
+      "version": "—",
+      "abi": [],
+      "date": "—",
+      "reports": 0,
+      "origin": "Google Play",
+      "category": "Productivity",
+      "milestone": "M07.5",
+      "kind": "Planned target",
+      "status": "Planned",
+      "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
+      "iconSource": "No verified icon available"
+    },
+    {
+      "id": "com.google.android.apps.docs.editors.slides",
+      "name": "Google Slides",
+      "package": "com.google.android.apps.docs.editors.slides",
+      "framework": "Unknown",
+      "version": "—",
+      "abi": [],
+      "date": "—",
+      "reports": 0,
+      "origin": "Google Play",
+      "category": "Productivity",
+      "milestone": "M07.5",
+      "kind": "Planned target",
+      "status": "Planned",
+      "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
+      "iconSource": "No verified icon available"
+    },
+    {
+      "id": "com.google.android.apps.photos",
+      "name": "Google Photos",
+      "package": "com.google.android.apps.photos",
+      "framework": "Unknown",
+      "version": "—",
+      "abi": [],
+      "date": "—",
+      "reports": 0,
+      "origin": "Google Play",
+      "category": "Productivity",
+      "milestone": "M07.5",
+      "kind": "Planned target",
+      "status": "Planned",
+      "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
+      "iconSource": "No verified icon available"
+    },
+    {
+      "id": "com.google.android.apps.subscriptions.red",
+      "name": "Google One",
+      "package": "com.google.android.apps.subscriptions.red",
+      "framework": "Unknown",
+      "version": "—",
+      "abi": [],
+      "date": "—",
+      "reports": 0,
+      "origin": "Google Play",
+      "category": "Productivity",
+      "milestone": "M07.5",
+      "kind": "Planned target",
+      "status": "Planned",
+      "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
+      "iconSource": "No verified icon available"
+    },
+    {
+      "id": "com.google.android.apps.classroom",
+      "name": "Google Classroom",
+      "package": "com.google.android.apps.classroom",
+      "framework": "Unknown",
+      "version": "—",
+      "abi": [],
+      "date": "—",
+      "reports": 0,
+      "origin": "Google Play",
+      "category": "Productivity",
+      "milestone": "M07.5",
+      "kind": "Planned target",
+      "status": "Planned",
+      "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
+      "iconSource": "No verified icon available"
+    },
+    {
+      "id": "com.google.android.apps.dynamite",
+      "name": "Google Chat",
+      "package": "com.google.android.apps.dynamite",
+      "framework": "Unknown",
+      "version": "—",
+      "abi": [],
+      "date": "—",
+      "reports": 0,
+      "origin": "Google Play",
+      "category": "Productivity",
+      "milestone": "M07.5",
+      "kind": "Planned target",
+      "status": "Planned",
+      "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
+      "iconSource": "No verified icon available"
+    },
+    {
+      "id": "com.google.android.apps.magazines",
+      "name": "Google News - Daily Headlines",
+      "package": "com.google.android.apps.magazines",
+      "framework": "Unknown",
+      "version": "—",
+      "abi": [],
+      "date": "—",
+      "reports": 0,
+      "origin": "Google Play",
+      "category": "Productivity",
+      "milestone": "M07.5",
+      "kind": "Planned target",
+      "status": "Planned",
+      "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
+      "iconSource": "No verified icon available"
+    },
+    {
+      "id": "com.google.android.youtube",
+      "name": "YouTube",
+      "package": "com.google.android.youtube",
+      "framework": "Unknown",
+      "version": "—",
+      "abi": [],
+      "date": "—",
+      "reports": 0,
+      "origin": "Google Play",
+      "category": "Media",
+      "milestone": "M07.5",
+      "kind": "Planned target",
+      "status": "Planned",
+      "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
+      "iconSource": "No verified icon available"
+    },
+    {
+      "id": "com.google.android.apps.youtube.music",
+      "name": "YouTube Music",
+      "package": "com.google.android.apps.youtube.music",
+      "framework": "Unknown",
+      "version": "—",
+      "abi": [],
+      "date": "—",
+      "reports": 0,
+      "origin": "Google Play",
+      "category": "Media",
+      "milestone": "M07.5",
+      "kind": "Planned target",
+      "status": "Planned",
+      "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
+      "iconSource": "No verified icon available"
+    },
+    {
+      "id": "com.google.android.apps.youtube.creator",
+      "name": "YouTube Studio",
+      "package": "com.google.android.apps.youtube.creator",
+      "framework": "Unknown",
+      "version": "—",
+      "abi": [],
+      "date": "—",
+      "reports": 0,
+      "origin": "Google Play",
+      "category": "Media",
+      "milestone": "M07.5",
+      "kind": "Planned target",
+      "status": "Planned",
+      "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
+      "iconSource": "No verified icon available"
+    },
+    {
+      "id": "com.google.android.apps.youtube.kids",
+      "name": "YouTube Kids",
+      "package": "com.google.android.apps.youtube.kids",
+      "framework": "Unknown",
+      "version": "—",
+      "abi": [],
+      "date": "—",
+      "reports": 0,
+      "origin": "Google Play",
+      "category": "Media",
+      "milestone": "M07.5",
+      "kind": "Planned target",
+      "status": "Planned",
+      "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
+      "iconSource": "No verified icon available"
+    },
+    {
+      "id": "com.google.android.videos",
+      "name": "Google TV",
+      "package": "com.google.android.videos",
+      "framework": "Unknown",
+      "version": "—",
+      "abi": [],
+      "date": "—",
+      "reports": 0,
+      "origin": "Google Play",
+      "category": "Media",
+      "milestone": "M07.5",
+      "kind": "Planned target",
+      "status": "Planned",
+      "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
+      "iconSource": "No verified icon available"
+    },
+    {
+      "id": "com.google.android.apps.books",
+      "name": "Google Play Books & Audiobooks",
+      "package": "com.google.android.apps.books",
+      "framework": "Unknown",
+      "version": "—",
+      "abi": [],
+      "date": "—",
+      "reports": 0,
+      "origin": "Google Play",
+      "category": "Media",
+      "milestone": "M07.5",
+      "kind": "Planned target",
+      "status": "Planned",
+      "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
+      "iconSource": "No verified icon available"
+    },
+    {
+      "id": "com.google.android.apps.cultural",
+      "name": "Google Arts & Culture",
+      "package": "com.google.android.apps.cultural",
+      "framework": "Unknown",
+      "version": "—",
+      "abi": [],
+      "date": "—",
+      "reports": 0,
+      "origin": "Google Play",
+      "category": "Media",
+      "milestone": "M07.5",
+      "kind": "Planned target",
+      "status": "Planned",
+      "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
+      "iconSource": "No verified icon available"
+    },
+    {
+      "id": "com.google.android.apps.maps",
+      "name": "Google Maps",
+      "package": "com.google.android.apps.maps",
+      "framework": "Unknown",
+      "version": "—",
+      "abi": [],
+      "date": "—",
+      "reports": 0,
+      "origin": "Google Play",
+      "category": "Navigation",
+      "milestone": "M07.5",
+      "kind": "Planned target",
+      "status": "Planned",
+      "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
+      "iconSource": "No verified icon available"
+    },
+    {
+      "id": "com.google.android.apps.mapslite",
+      "name": "Google Maps Go",
+      "package": "com.google.android.apps.mapslite",
+      "framework": "Unknown",
+      "version": "—",
+      "abi": [],
+      "date": "—",
+      "reports": 0,
+      "origin": "Google Play",
+      "category": "Navigation",
+      "milestone": "M07.5",
+      "kind": "Planned target",
+      "status": "Planned",
+      "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
+      "iconSource": "No verified icon available"
+    },
+    {
+      "id": "com.google.earth",
+      "name": "Google Earth",
+      "package": "com.google.earth",
+      "framework": "Unknown",
+      "version": "—",
+      "abi": [],
+      "date": "—",
+      "reports": 0,
+      "origin": "Google Play",
+      "category": "Navigation",
+      "milestone": "M07.5",
+      "kind": "Planned target",
+      "status": "Planned",
+      "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
+      "iconSource": "No verified icon available"
+    },
+    {
+      "id": "com.waze",
+      "name": "Waze Navigation & Live Traffic",
+      "package": "com.waze",
+      "framework": "Unknown",
+      "version": "—",
+      "abi": [],
+      "date": "—",
+      "reports": 0,
+      "origin": "Google Play",
+      "category": "Navigation",
+      "milestone": "M07.5",
+      "kind": "Planned target",
+      "status": "Planned",
+      "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
+      "iconSource": "No verified icon available"
+    },
+    {
+      "id": "com.android.chrome",
+      "name": "Google Chrome",
+      "package": "com.android.chrome",
+      "framework": "Unknown",
+      "version": "—",
+      "abi": [],
+      "date": "—",
+      "reports": 0,
+      "origin": "Google Play",
+      "category": "Web and AI",
+      "milestone": "M07.5",
+      "kind": "Planned target",
+      "status": "Planned",
+      "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
+      "iconSource": "No verified icon available"
+    },
+    {
+      "id": "com.google.android.googlequicksearchbox",
+      "name": "Google",
+      "package": "com.google.android.googlequicksearchbox",
+      "framework": "Unknown",
+      "version": "—",
+      "abi": [],
+      "date": "—",
+      "reports": 0,
+      "origin": "Google Play",
+      "category": "Web and AI",
+      "milestone": "M07.5",
+      "kind": "Planned target",
+      "status": "Planned",
+      "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
+      "iconSource": "No verified icon available"
+    },
+    {
+      "id": "com.google.android.apps.bard",
+      "name": "Google Gemini",
+      "package": "com.google.android.apps.bard",
+      "framework": "Unknown",
+      "version": "—",
+      "abi": [],
+      "date": "—",
+      "reports": 0,
+      "origin": "Google Play",
+      "category": "Web and AI",
+      "milestone": "M07.5",
+      "kind": "Planned target",
+      "status": "Planned",
+      "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
+      "iconSource": "No verified icon available"
+    },
+    {
+      "id": "com.google.ar.lens",
+      "name": "Google Lens",
+      "package": "com.google.ar.lens",
+      "framework": "Unknown",
+      "version": "—",
+      "abi": [],
+      "date": "—",
+      "reports": 0,
+      "origin": "Google Play",
+      "category": "Web and AI",
+      "milestone": "M07.5",
+      "kind": "Planned target",
+      "status": "Planned",
+      "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
+      "iconSource": "No verified icon available"
+    },
+    {
+      "id": "com.google.android.apps.googleassistant",
+      "name": "Google Assistant",
+      "package": "com.google.android.apps.googleassistant",
+      "framework": "Unknown",
+      "version": "—",
+      "abi": [],
+      "date": "—",
+      "reports": 0,
+      "origin": "Google Play",
+      "category": "Web and AI",
+      "milestone": "M07.5",
+      "kind": "Planned target",
+      "status": "Planned",
+      "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
+      "iconSource": "No verified icon available"
+    },
+    {
+      "id": "com.google.android.apps.labs.language.tailwind",
+      "name": "Gemini Notebook",
+      "package": "com.google.android.apps.labs.language.tailwind",
+      "framework": "Unknown",
+      "version": "—",
+      "abi": [],
+      "date": "—",
+      "reports": 0,
+      "origin": "Google Play",
+      "category": "Web and AI",
+      "milestone": "M07.5",
+      "kind": "Planned target",
+      "status": "Planned",
+      "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
+      "iconSource": "No verified icon available"
+    },
+    {
+      "id": "com.google.android.apps.tachyon",
+      "name": "Google Meet",
+      "package": "com.google.android.apps.tachyon",
+      "framework": "Unknown",
+      "version": "—",
+      "abi": [],
+      "date": "—",
+      "reports": 0,
+      "origin": "Google Play",
+      "category": "Communication",
+      "milestone": "M07.5",
+      "kind": "Planned target",
+      "status": "Planned",
+      "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
+      "iconSource": "No verified icon available"
+    },
+    {
+      "id": "com.google.android.apps.messaging",
+      "name": "Google Messages",
+      "package": "com.google.android.apps.messaging",
+      "framework": "Unknown",
+      "version": "—",
+      "abi": [],
+      "date": "—",
+      "reports": 0,
+      "origin": "Google Play",
+      "category": "Communication",
+      "milestone": "M07.5",
+      "kind": "Planned target",
+      "status": "Planned",
+      "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
+      "iconSource": "No verified icon available"
+    },
+    {
+      "id": "com.google.android.dialer",
+      "name": "Phone by Google",
+      "package": "com.google.android.dialer",
+      "framework": "Unknown",
+      "version": "—",
+      "abi": [],
+      "date": "—",
+      "reports": 0,
+      "origin": "Google Play",
+      "category": "Communication",
+      "milestone": "M07.5",
+      "kind": "Planned target",
+      "status": "Planned",
+      "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
+      "iconSource": "No verified icon available"
+    },
+    {
+      "id": "com.google.android.apps.chromecast.app",
+      "name": "Google Home",
+      "package": "com.google.android.apps.chromecast.app",
+      "framework": "Unknown",
+      "version": "—",
+      "abi": [],
+      "date": "—",
+      "reports": 0,
+      "origin": "Google Play",
+      "category": "Communication",
+      "milestone": "M07.5",
+      "kind": "Planned target",
+      "status": "Planned",
+      "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
+      "iconSource": "No verified icon available"
+    },
+    {
+      "id": "com.google.android.apps.adm",
+      "name": "Google’s Find Hub",
+      "package": "com.google.android.apps.adm",
+      "framework": "Unknown",
+      "version": "—",
+      "abi": [],
+      "date": "—",
+      "reports": 0,
+      "origin": "Google Play",
+      "category": "Communication",
+      "milestone": "M07.5",
+      "kind": "Planned target",
+      "status": "Planned",
+      "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
+      "iconSource": "No verified icon available"
+    },
+    {
+      "id": "com.google.android.apps.fitness",
+      "name": "Google Fit: Activity Tracking",
+      "package": "com.google.android.apps.fitness",
+      "framework": "Unknown",
+      "version": "—",
+      "abi": [],
+      "date": "—",
+      "reports": 0,
+      "origin": "Google Play",
+      "category": "Communication",
+      "milestone": "M07.5",
+      "kind": "Planned target",
+      "status": "Planned",
+      "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
+      "iconSource": "No verified icon available"
+    },
+    {
+      "id": "com.fitbit.FitbitMobile",
+      "name": "Google Health (Fitbit)",
+      "package": "com.fitbit.FitbitMobile",
+      "framework": "Unknown",
+      "version": "—",
+      "abi": [],
+      "date": "—",
+      "reports": 0,
+      "origin": "Google Play",
+      "category": "Communication",
+      "milestone": "M07.5",
+      "kind": "Planned target",
+      "status": "Planned",
+      "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
+      "iconSource": "No verified icon available"
+    },
+    {
+      "id": "com.google.android.projection.gearhead",
+      "name": "Android Auto",
+      "package": "com.google.android.projection.gearhead",
+      "framework": "Unknown",
+      "version": "—",
+      "abi": [],
+      "date": "—",
+      "reports": 0,
+      "origin": "Google Play",
+      "category": "Communication",
+      "milestone": "M07.5",
+      "kind": "Planned target",
+      "status": "Planned",
+      "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
+      "iconSource": "No verified icon available"
+    },
+    {
+      "id": "com.google.android.gms",
+      "name": "Google Play services",
+      "package": "com.google.android.gms",
+      "framework": "Unknown",
+      "version": "—",
+      "abi": [],
+      "date": "—",
+      "reports": 0,
+      "origin": "Google Play",
+      "category": "System",
+      "milestone": "M07.5",
+      "kind": "Planned target",
+      "status": "Planned",
+      "reason": "Not running. Aether uses microG in the laboratory, and still refuses the original package.",
+      "iconSource": "No verified icon available"
+    },
+    {
+      "id": "com.google.android.gsf",
+      "name": "Google Services Framework",
+      "package": "com.google.android.gsf",
+      "framework": "Unknown",
+      "version": "—",
+      "abi": [],
+      "date": "—",
+      "reports": 0,
+      "origin": "Google Play",
+      "category": "System",
+      "milestone": "M07.5",
+      "kind": "Planned target",
+      "status": "Planned",
+      "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
+      "iconSource": "No verified icon available"
+    },
+    {
+      "id": "com.google.android.play.games",
+      "name": "Google Play Games",
+      "package": "com.google.android.play.games",
+      "framework": "Unknown",
+      "version": "—",
+      "abi": [],
+      "date": "—",
+      "reports": 0,
+      "origin": "Google Play",
+      "category": "System",
+      "milestone": "M07.5",
+      "kind": "Planned target",
+      "status": "Planned",
+      "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
+      "iconSource": "No verified icon available"
+    },
+    {
+      "id": "com.google.android.webview",
+      "name": "Android System WebView",
+      "package": "com.google.android.webview",
+      "framework": "Unknown",
+      "version": "—",
+      "abi": [],
+      "date": "—",
+      "reports": 0,
+      "origin": "Google Play",
+      "category": "System",
+      "milestone": "M07.5",
+      "kind": "Planned target",
+      "status": "Planned",
+      "reason": "This package was not run. In the laboratory, Aether answers WebView with the WebKit of macOS.",
+      "iconSource": "No verified icon available"
+    },
+    {
+      "id": "org.thoughtcrime.securesms",
+      "name": "Signal",
+      "package": "org.thoughtcrime.securesms",
+      "framework": "Unknown",
+      "version": "—",
+      "abi": [],
+      "date": "—",
+      "reports": 0,
+      "origin": "Official site",
+      "category": "Communication",
+      "milestone": "M07.5",
+      "kind": "Planned target",
+      "status": "Planned",
+      "reason": "Selected for M07.5. Not tested yet.",
+      "iconSource": "No verified icon available"
+    },
+    {
       "id": "ExactCalculator",
       "name": "AOSP Calculator",
       "category": "Utilities",
@@ -1863,37 +3620,6 @@
       "iconSource": "Original AOSP APK launcher resource"
     },
     {
-      "id": "me.zhanghai.android.files",
-      "name": "Material Files",
-      "category": "Files",
-      "framework": "Android / Native",
-      "status": "Untested",
-      "kind": "Static inspection",
-      "version": "1.7.5",
-      "package": "me.zhanghai.android.files",
-      "abi": [
-        "arm64-v8a",
-        "armeabi-v7a",
-        "x86",
-        "x86_64"
-      ],
-      "minSdk": [
-        "23"
-      ],
-      "targetSdk": [
-        "36"
-      ],
-      "sha256": "2fe900bf43d725b655008d438f5ca46d0da0f301e3784403b5b96c3fc2df6e8a",
-      "origin": "F-Droid",
-      "reason": "Inspected on 16 December. No rated session yet.",
-      "date": "2026-12-16",
-      "reports": 0,
-      "icon": "https://f-droid.org/repo/me.zhanghai.android.files/en-US/icon_BFY8kIAZkrB0kKwXt1uVDgghMociormUlcOIedEh2mA%3D.png",
-      "iconSource": "F-Droid official app listing",
-      "iconPage": "https://f-droid.org/packages/me.zhanghai.android.files/",
-      "iconSha256": "04563c90801992b07490ac17b75b950e0821328722a2b99495c38879d121da60"
-    },
-    {
       "id": "org.fossify.contacts",
       "name": "Fossify Contacts",
       "category": "Productivity",
@@ -1923,127 +3649,6 @@
       "iconSource": "F-Droid official app listing",
       "iconPage": "https://f-droid.org/packages/org.fossify.contacts/",
       "iconSha256": "2a21a212c4b240b972730a438d56149f48c2a865b31d444fe22250c2b1552c63"
-    },
-    {
-      "id": "org.wikipedia",
-      "name": "Wikipedia",
-      "category": "Education",
-      "framework": "Android / Native",
-      "status": "Untested",
-      "kind": "Static inspection",
-      "version": "r/50622-r-2026-12-02",
-      "package": "org.wikipedia",
-      "abi": [
-        "arm64-v8a",
-        "armeabi-v7a",
-        "x86",
-        "x86_64"
-      ],
-      "minSdk": [
-        "24"
-      ],
-      "targetSdk": [
-        "37"
-      ],
-      "sha256": "16741bce50de62cd50dee015d4ff1d48708aabd5233760d36b3601903e37212f",
-      "origin": "F-Droid",
-      "reason": "Inspected on 16 December. No rated session yet.",
-      "date": "2026-12-16",
-      "reports": 0,
-      "icon": "https://f-droid.org/repo/org.wikipedia/en-US/icon_Z9wprwa6ZGVuIVGDvXIrqKTMPNP-9xliVcQ9RN9eOvs%3D.png",
-      "iconSource": "F-Droid official app listing",
-      "iconPage": "https://f-droid.org/packages/org.wikipedia/",
-      "iconSha256": "67dc29af06ba64656e215183bd722ba8a4cc3cd3fef7196255c43d44df5e3afb"
-    },
-    {
-      "id": "de.danoeh.antennapod",
-      "name": "AntennaPod",
-      "category": "Media",
-      "framework": "Android / Native",
-      "status": "Untested",
-      "kind": "Static inspection",
-      "version": "3.13.0",
-      "package": "de.danoeh.antennapod",
-      "abi": [
-        "arm64-v8a",
-        "armeabi-v7a",
-        "x86",
-        "x86_64"
-      ],
-      "minSdk": [
-        "23"
-      ],
-      "targetSdk": [
-        "36"
-      ],
-      "sha256": "61ebc5e7fba80c671e227363dd43b62ee0a1b572a5dcb66593877a9131765b95",
-      "origin": "F-Droid",
-      "reason": "Inspected on 16 December. No rated session yet.",
-      "date": "2026-12-16",
-      "reports": 0,
-      "icon": "https://f-droid.org/repo/de.danoeh.antennapod/en-US/icon_w44b41PyuNt3pI7Gh8zYHJrWgu__3HT7YSWZtttfenk%3D.png",
-      "iconSource": "F-Droid official app listing",
-      "iconPage": "https://f-droid.org/packages/de.danoeh.antennapod/",
-      "iconSha256": "c38e1be353f2b8db77a48ec687ccd81c9ad682efffdc74fb612599b6db5f7a79"
-    },
-    {
-      "id": "org.schabi.newpipe",
-      "name": "NewPipe",
-      "category": "Media",
-      "framework": "Android / Native",
-      "status": "Untested",
-      "kind": "Static inspection",
-      "version": "0.29.3",
-      "package": "org.schabi.newpipe",
-      "abi": [
-        "arm64-v8a",
-        "armeabi-v7a",
-        "x86",
-        "x86_64"
-      ],
-      "minSdk": [
-        "23"
-      ],
-      "targetSdk": [
-        "35"
-      ],
-      "sha256": "576228432fd261ab3d34b30ea9d5a23b3d53022e18c98f5b5e2e18b885988f05",
-      "origin": "F-Droid",
-      "reason": "Inspected on 16 December. No rated session yet.",
-      "date": "2026-12-16",
-      "reports": 0,
-      "icon": "https://f-droid.org/repo/org.schabi.newpipe/en-US/icon_OHy4y1W-fJCNhHHOBCM9V_cxZNJJgbcNkB-x7UDTY9Q%3D.png",
-      "iconSource": "F-Droid official app listing",
-      "iconPage": "https://f-droid.org/packages/org.schabi.newpipe/",
-      "iconSha256": "387cb8cb55be7c908d8471ce04233d57f73164d24981b70d901fb1ed40d363d4"
-    },
-    {
-      "id": "org.videolan.vlc",
-      "name": "VLC",
-      "category": "Media",
-      "framework": "Android / Native",
-      "status": "Untested",
-      "kind": "Static inspection",
-      "version": "3.7.2",
-      "package": "org.videolan.vlc",
-      "abi": [
-        "arm64-v8a"
-      ],
-      "minSdk": [
-        "17"
-      ],
-      "targetSdk": [
-        "36"
-      ],
-      "sha256": "e748c3e0bb9ec447f3e49f71d5c73e0b48c2c0309faa7fb79806d3afb5601b66",
-      "origin": "F-Droid",
-      "reason": "Inspected on 16 December. No rated session yet.",
-      "date": "2026-12-16",
-      "reports": 0,
-      "icon": "https://f-droid.org/repo/org.videolan.vlc/en-US/icon_yAfSvPRJukZzMMfUzvbYqwaD1XmHXNtiPBtuPVHW-6s%3D.png",
-      "iconSource": "F-Droid official app listing",
-      "iconPage": "https://f-droid.org/packages/org.videolan.vlc/",
-      "iconSha256": "c807d2bcf449ba467330c7d4cef6d8ab0683d579875cdb623c1b6e3d51d6fbab"
     },
     {
       "id": "net.sourceforge.opencamera",
@@ -2167,44 +3772,44 @@
   ],
   "commits": [
     {
-      "hash": "8c9735cb",
-      "date": "2026-12-21",
-      "subject": "Distribute all former foundation tasks across M07–M16 and make M07 current"
+      "hash": "eb9590a5",
+      "date": "2026-12-28",
+      "subject": "docs(zephyr): fifteen apps compared in both engines (AET-225)"
     },
     {
-      "hash": "dc6fd408",
-      "date": "2026-12-21",
-      "subject": "M07: compare Calculator startup across builds 100 and 101 and track Dock actions"
+      "hash": "9053ecb6",
+      "date": "2026-12-28",
+      "subject": "fix(window): a menu anchored past the edge moves inside, Wikipedia reads offline (0.23.70+228, AET-199)"
     },
     {
-      "hash": "accbc9bb",
-      "date": "2026-12-21",
-      "subject": "M07: prepare private runtimes opportunistically and present APK icons in the Dock"
+      "hash": "e69e0dd2",
+      "date": "2026-12-28",
+      "subject": "feat(linux): apps see every processor, Saber writes notes, large dialogs and early popups (0.23.69+227, AET-190, AET-199)"
     },
     {
-      "hash": "4e972b66",
-      "date": "2026-12-21",
-      "subject": "M07: preserve authenticated native Settings across first launch and reopen"
+      "hash": "4f13e0f7",
+      "date": "2026-12-28",
+      "subject": "feat(web): the app answers what its pages ask, AnkiDroid reviews cards (0.23.68+226, AET-226, AET-190)"
     },
     {
-      "hash": "92bb1fae",
-      "date": "2026-12-21",
-      "subject": "M07: separate desktop installation from guest preparation and organize application cohorts"
+      "hash": "10bbd021",
+      "date": "2026-12-28",
+      "subject": "feat(window): a see-through screen shows the one below (0.23.67+225, AET-199)"
     },
     {
-      "hash": "e07ff0d6",
-      "date": "2026-12-21",
-      "subject": "AET-169: offer authenticated app language settings on demand and exercise web controls"
+      "hash": "af865799",
+      "date": "2026-12-28",
+      "subject": "feat(install): a store opens the question of an installation, F-Droid works end to end (0.23.66+224, AET-205)"
     },
     {
-      "hash": "2328fcab",
-      "date": "2026-12-21",
-      "subject": "AET-169: exercise Contributors round trip and record denied browser handoff"
+      "hash": "e86499b4",
+      "date": "2026-12-28",
+      "subject": "feat(web): the page behind the app, search, and apps that measure the window (0.23.65+223, AET-226)"
     },
     {
-      "hash": "1c7a408a",
-      "date": "2026-12-21",
-      "subject": "AET-169: require denied browser receipt before Calculator recovery"
+      "hash": "6ea62d9d",
+      "date": "2026-12-28",
+      "subject": "feat(install): apps in several APKs, and updates that keep the data (0.23.64+222, AET-205)"
     }
   ],
   "graphics": {
@@ -3894,17 +5499,94 @@
       "Conditional",
       64,
       "061-compatibilidade-4k.md"
+    ],
+    [
+      "AET-225",
+      "Zephyr 0.1: first version used alongside M07.5",
+      "In progress",
+      null,
+      "225-zephyr-0-1.md"
+    ],
+    [
+      "AET-227",
+      "GApps: read and inventory distributions",
+      "In progress",
+      null,
+      "227-gapps-leitura.md"
+    ],
+    [
+      "AET-228",
+      "GApps: find the original of a repackaged APK",
+      "Planned",
+      null,
+      "228-gapps-originais.md"
+    ],
+    [
+      "AET-229",
+      "GApps: install, update and roll back as a group",
+      "Planned",
+      null,
+      "229-gapps-transacao.md"
+    ],
+    [
+      "AET-230",
+      "GApps: system components without privileges",
+      "Planned",
+      null,
+      "230-gapps-contratos-de-sistema.md"
+    ],
+    [
+      "AET-231",
+      "Original Play services as an unprivileged provider",
+      "Planned",
+      null,
+      "231-play-services-originais.md"
+    ],
+    [
+      "AET-232",
+      "GApps in the CLI and Aether Settings",
+      "Planned",
+      null,
+      "232-gapps-interface.md"
+    ],
+    [
+      "AET-233",
+      "GApps: MindTheGapps, NikGapps and BiTGApps",
+      "Planned",
+      null,
+      "233-gapps-outras-distribuicoes.md"
+    ],
+    [
+      "AET-234",
+      "On-demand provider: the right process, one verification",
+      "In progress",
+      null,
+      "234-provedor-sob-demanda.md"
+    ],
+    [
+      "AET-235",
+      "Generic sharedUserId and signature rotation",
+      "In progress",
+      null,
+      "235-identidade-compartilhada.md"
+    ],
+    [
+      "AET-236",
+      "4 KiB libraries in apps that do not extract them",
+      "In progress",
+      null,
+      "236-bibliotecas-4k-sem-extracao.md"
     ]
   ],
   "googleTargets": [
     {
       "package": "com.google.android.calculator",
-      "name": "Calculator",
+      "name": "Google Calculator",
       "type": "Google ecosystem"
     },
     {
       "package": "com.google.android.deskclock",
-      "name": "Clock",
+      "name": "Google Clock",
       "type": "Google ecosystem"
     },
     {
@@ -3914,7 +5596,7 @@
     },
     {
       "package": "com.google.android.contacts",
-      "name": "Contacts",
+      "name": "Google Contacts",
       "type": "Google ecosystem"
     },
     {
