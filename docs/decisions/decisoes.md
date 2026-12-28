@@ -2016,3 +2016,24 @@ O volume só aceita a troca com assinatura compatível, conferida de novo no APK
 **Consequências.** A atualização custa uma leitura do APK antigo e duas conferências de assinatura, uma única vez. Aberturas comuns leem mais um registro curto. `MY_PACKAGE_REPLACED` ainda não é entregue.
 
 **Revisão.** Rever ao entregar esse aviso ou ao aceitar atualização com o app aberto.
+
+## ADR 121 — Cópia fiel de código já admitido pode executar
+
+- **Estado.** Decidida em 28/12/2026, dentro da regra de W^X. Tarefa: [AET-190](../../tasks/190-servicos-pedidos-por-apps.md#pedidos-do-saber-02369227).
+- **Contexto.** O Aether nega `PROT_EXEC` em memória anônima. O Android de referência aceita. A máquina virtual do Dart copia uma página do próprio código para criar pontos de entrada de callbacks nativos e pede para executá-la. Com a recusa, o app aborta. Versões novas do Dart remapeiam o arquivo quando há recusa, as antigas não.
+
+**Decisão.** `mprotect(PROT_READ | PROT_EXEC)` sobre memória anônima do convidado só passa quando, ao mesmo tempo:
+
+1. O conteúdo repete, byte a byte e desde o início da página, código que está executando neste processo e veio de um arquivo admitido.
+2. O arquivo admitido tem os mesmos bytes. Trechos que o carregador adaptou ficam de fora, porque só funcionam no lugar original.
+3. O resto da faixa é zero.
+
+A página nova substitui a antiga de uma vez, como na [ADR 109](#adr-109--separação-entre-admissão-de-apk-e-compatibilidade-de-elf-4-kib-sob-wx). Ela nunca é gravável e executável, e não volta a ser gravável. Qualquer outro caso continua em `EACCES`.
+
+**Por que não enfraquece.** Todo byte executável continua vindo de um arquivo verificado. Só o endereço muda.
+
+**Alternativas recusadas.** Aceitar qualquer código anônimo abriria o processo a código não conferido. Tratar o Dart pelo nome fere a regra de compatibilidade por contrato.
+
+**Consequências.** App com compilador próprio (JIT) continua sem suporte. Uma recusa percorre as páginas de código do processo, com custo não medido.
+
+**Revisão.** Rever ao decidir o suporte a JIT.

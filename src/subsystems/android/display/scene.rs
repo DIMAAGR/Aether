@@ -73,8 +73,9 @@ pub(super) enum Error {
     Capacity,
 }
 
-/// Mirrors the existing modal mapping limit in frame_reader.h.
-pub(super) const MAX_MODAL_BYTES: i64 = 16 << 20;
+/// The largest window of the Mac, 4096 pixels on each axis, with 256 of shadow
+/// on each side. Mirrors `AETHER_PANEL_BYTES` in frame_reader.h.
+pub(super) const MAX_MODAL_BYTES: i64 = 4 * 4608 * 4608;
 
 /// Projected by the window owner or from the scene's authenticated
 /// attachment. A remote WindowInfo never designates the backing layer.

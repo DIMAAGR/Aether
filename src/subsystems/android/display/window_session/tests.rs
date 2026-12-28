@@ -2420,12 +2420,12 @@ fn cursor_handles_follow_the_text_without_taking_the_focus() {
     let _base = b.call(ADD_TO_DISPLAY_AS_USER, &received("54"));
     let mut channels = Vec::new();
     b.call(RELAYOUT, &received("61"));
-    // Its parent has to be on screen, and be a window of this session.
-    let early = b.call(
+    // Its parent has to be a window of this session.
+    let orphan = b.call(
         ADD_TO_DISPLAY_AS_USER,
-        &handle("54", WINDOW + 100, WINDOW, [0, 0]),
+        &handle("54", WINDOW + 100, WINDOW + 50, [0, 0]),
     );
-    assert_ne!(exception(&early), 0);
+    assert_ne!(exception(&orphan), 0);
     b.call(FINISH_DRAWING, &received("64"));
     let base = b.sessions.windows[0].app.surface;
     b.windows.latch(base, display()).unwrap();
@@ -2510,6 +2510,33 @@ fn an_empty_popup_has_the_smallest_surface_and_no_area() {
         assert_eq!(window.layout.unwrap().extent, [size.max(1); 2]);
     }
     assert_ne!(exception(&b.call(RELAYOUT, &popup("61", -5))), 0);
+}
+
+#[test]
+fn a_popup_of_a_window_that_has_not_drawn_waits_for_it() {
+    let app = Recorder::default();
+    let mut b = Bench::new(&app);
+    b.sessions.processes[0].factor = 1.;
+    let _base = b.call(ADD_TO_DISPLAY_AS_USER, &received("54"));
+    b.call(RELAYOUT, &received("61"));
+    let popup = |id: &str| handle(id, WINDOW + 100, WINDOW, [127, 78]);
+    assert_eq!(exception(&b.call(ADD_TO_DISPLAY_AS_USER, &popup("54"))), 0);
+    assert_eq!(exception(&b.call(RELAYOUT, &popup("61"))), 0);
+    let (mut drawn, offsets) = modal_request("64");
+    let at = offsets[0] as usize + 8;
+    drawn[at..at + 4].copy_from_slice(&(WINDOW + 100).to_le_bytes());
+    assert_eq!(b.call(FINISH_DRAWING, &(drawn, offsets)).drawn, None);
+    let shown = |b: &Bench<'_>| b.sessions.windows.iter().map(|w| w.shown).collect::<Vec<_>>();
+    assert_eq!(shown(&b), [false, false]);
+    assert!(b.sessions.waits());
+
+    b.call(FINISH_DRAWING, &received("64"));
+    let base = b.sessions.windows[0].app.surface;
+    b.windows.latch(base, display()).unwrap();
+    b.presented = true;
+    assert!(b.reveal());
+    assert_eq!(shown(&b), [true, true]);
+    assert!(!b.sessions.waits());
 }
 
 #[test]

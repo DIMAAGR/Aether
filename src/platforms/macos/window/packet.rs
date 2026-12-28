@@ -20,8 +20,8 @@ const SIDES: std::ops::RangeInclusive<i32> = 240..=4096;
 /// The images that one app may have in GPU memory at once.
 const SLOTS: u32 = 4;
 const LAYERS: u32 = 8;
-/// One full screen with the shadow of the highest Material elevation.
-const PANEL_BYTES: u64 = 16 << 20;
+/// The largest window with 256 pixels of shadow on each side.
+const PANEL_BYTES: u64 = 4 * 4608 * 4608;
 const FARTHEST: f32 = 1e6;
 
 const FRAME: i64 = 1 << 61;

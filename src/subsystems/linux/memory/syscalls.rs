@@ -614,6 +614,9 @@ impl AddressSpace {
         }) {
             return Ok(-EACCES);
         }
+        if prot == PROT_READ | PROT_EXEC && result == 0 {
+            return self.seal_code_copy(range);
+        }
         let protection = match protection(prot) {
             Ok(p) => p,
             Err(errno) => return Ok(errno),
@@ -726,6 +729,88 @@ impl AddressSpace {
             self.insert(range, Backing::ExecutableFile, aux, Some(view));
             Ok(0)
         })
+    }
+
+    /// Private memory runs only when it repeats code that already runs here, as
+    /// the callback trampolines of the Dart VM do (ADR 121): from the start of
+    /// a page, byte for byte, and zeros after it. The comparison with the file
+    /// leaves out what the loader adapted, which only works in its place.
+    fn seal_code_copy(&mut self, range: Range<usize>) -> Result<i64, Pending> {
+        let anonymous = |m: &Mapping| {
+            m.backing == Backing::Anonymous
+                && m.range.start <= range.start
+                && range.end <= m.range.end
+        };
+        if !self.owned.iter().any(anonymous) {
+            return Ok(-EACCES);
+        }
+        let mut copy = vec![0; range.len()];
+        if !crate::platforms::memory::copy::read(range.start, &mut copy) {
+            return Ok(-EACCES);
+        }
+        let Some(last) = copy.iter().rposition(|&byte| byte != 0) else {
+            return Ok(-EACCES);
+        };
+        let code = (last + 1).next_multiple_of(4);
+        let Some((view, verified)) = self.running_code(&copy[..code]) else {
+            return Ok(-EACCES);
+        };
+        let inspected = match sealed_code(copy, &verified, 0) {
+            Ok(inspected) => inspected,
+            Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+                return Ok(-EACCES);
+            }
+            Err(error) => return Err(host(error)),
+        };
+        signals::map_code(range.clone(), || {
+            // SAFETY: the guest owns these pages and asked to stop writing them.
+            let aux = unsafe {
+                publish_fixed_code(inspected, range.start, view.offset as usize, range.len())
+            }
+            .map_err(host)?;
+            let aux = aux.map(std::sync::Arc::new);
+            self.insert(range, Backing::ExecutableFile, aux, Some(view));
+            Ok(0)
+        })
+    }
+
+    /// Where `code` already runs, from the start of a page, and the same bytes
+    /// in the file.
+    fn running_code(&self, code: &[u8]) -> Option<(FileView, Vec<u8>)> {
+        let same = |at: usize, wanted: &[u8]| {
+            let mut found = vec![0; wanted.len()];
+            crate::platforms::memory::copy::read(at, &mut found) && found == wanted
+        };
+        let head = &code[..code.len().min(64)];
+        let maps = self.owned.iter().filter_map(|m| match &m.file {
+            Some(view) if m.backing == Backing::ExecutableFile => Some((m, view)),
+            _ => None,
+        });
+        for (mapping, view) in maps {
+            let ViewSource::File(file) = &view.source else {
+                continue;
+            };
+            for at in mapping.range.clone().step_by(PAGE_SIZE) {
+                if mapping.range.end - at < code.len()
+                    || !same(at, head)
+                    || !same(at, code)
+                    || !(at..at + code.len())
+                        .step_by(PAGE_SIZE)
+                        .all(|page| protection_at(page).is_ok_and(|p| p.is_some_and(|p| p.execute)))
+                {
+                    continue;
+                }
+                let mut view = view.clone();
+                view.offset += (at - mapping.range.start) as u64;
+                let mut verified = vec![0; code.len()];
+                let read =
+                    std::os::unix::fs::FileExt::read_exact_at(&**file, &mut verified, view.offset);
+                if read.is_ok() && verified == code {
+                    return Some((view, verified));
+                }
+            }
+        }
+        None
     }
 
     pub(in crate::subsystems::linux) fn madvise(&mut self, args: [u64; 6]) -> Result<i64, Pending> {

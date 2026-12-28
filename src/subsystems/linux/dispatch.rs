@@ -145,14 +145,19 @@ fn process_vm_readv(args: [u64; 6]) -> Result<i64, Pending> {
     })
 }
 
+/// The processors the guest sees, the same in `sched_getaffinity` and in sysfs.
+pub(super) fn cpus() -> Result<usize, Pending> {
+    std::thread::available_parallelism()
+        .map(std::num::NonZero::get)
+        .map_err(|_| Pending("CPUs do hospedeiro indisponíveis"))
+}
+
 fn affinity(args: [u64; 6]) -> Result<i64, Pending> {
     let [tid, size, address, ..] = args;
     if tid as i32 != 0 && i64::from(tid as i32) != threads::tid()? {
         return Err(Pending("afinidade de outra thread fora do perfil"));
     }
-    let cpus = std::thread::available_parallelism()
-        .map_err(|_| Pending("CPUs do hospedeiro indisponíveis"))?
-        .get();
+    let cpus = cpus()?;
     let length = cpus.div_ceil(64) * 8;
     if size < length as u64 || size % 8 != 0 {
         return Ok(-22);

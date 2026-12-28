@@ -171,3 +171,15 @@ Uma Activity com tema translúcido ou flutuante aparecia sobre preto. No r1 ela 
 - A leitura do tema ignora as variantes de noite e de tamanho.
 
 **Prova.** [`see-through-probe`](../tests/fixtures/see-through-probe), build reproduzível. Toda a pilha (abrir, voltar, reabrir, translúcida sobre translúcida, opaca sobre translúcida, translúcida sobre opaca) em dois roteiros com fotos, `rc=0`, com a ordem do ciclo de vida lida no registro do app. No AntennaPod, o cartão de um podcast abre sobre o resultado da busca. Suíte `keystore`: 1568 aprovados, 0 falhas, 22 ignorados (`run-20261228-065127.R8zsrWUO`). Nove apps do laboratório reabertos sem falha fatal. Sem comparação com o Android de referência.
+
+## Diálogo grande e balão antes do primeiro quadro (0.23.69+227)
+
+Duas quedas vistas pelo mantenedor em 28/12/2026.
+
+**Markor, depois do "Done".** Com zoom de 150% e janela 16:9, a pergunta de permissão pede uma superfície de 2704×1584. O teto era de 16 MiB por diálogo, e o `relayout` respondia `EX_UNSUPPORTED_OPERATION`. O teto agora é o da maior janela, 4096×4096, com 256 pixels de sombra de cada lado. Vale nos três pontos que o conferem: `scene.rs`, `window/packet.rs` e `frame_reader.h`. A memória usada continua sendo a que o diálogo pede.
+
+**Play Store, ao redimensionar.** A Activity é recriada e abre um balão antes de desenhar o primeiro quadro. O Aether exigia a janela dona na tela. O r1 (`WindowManagerService.addWindow`) exige só que ela exista. Agora o balão é aceito e aparece depois da dona.
+
+**Prova.** As duas quedas foram reproduzidas no laboratório com as mesmas mensagens. Depois da correção, Markor passa do "Done", abre os arquivos com a permissão e muda de tamanho. A loja aguentou duas rodadas de 14 e 15 mudanças, e antes caía na quarta. Teste: `a_popup_of_a_window_that_has_not_drawn_waits_for_it`. O teste dos cursores exigia a recusa antiga e foi alinhado ao r1. Conferências da janela em Swift: `rc=0`.
+
+**Não verificado.** Tamanho visual do diálogo do Markor sobre a tela dele: o fundo aparece quase preto enquanto a pergunta está aberta.

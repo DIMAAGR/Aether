@@ -234,7 +234,7 @@ fn foreign_system_call(text: &[u8]) -> bool {
     })
 }
 
-/// A page that the linker has just sealed, whose first `code` bytes are the
+/// Pages that the linker or the guest has just sealed, whose first `code` bytes are the
 /// verified ones of the file and the rest what it relocated (ADR 109). `data`
 /// bytes come before the code. Nothing in it may enter the host on its own.
 pub(crate) fn sealed_code(
@@ -243,7 +243,11 @@ pub(crate) fn sealed_code(
     data: usize,
 ) -> io::Result<FixedCode> {
     let refused = |why| Err(io::Error::new(io::ErrorKind::PermissionDenied, why));
-    if page.len() != page_size() || data >= verified.len() || verified.len() > page.len() {
+    if page.is_empty()
+        || page.len() % page_size() != 0
+        || data >= verified.len()
+        || verified.len() > page.len()
+    {
         return Err(io::ErrorKind::InvalidInput.into());
     }
     let (code, rest) = page.split_at(verified.len());

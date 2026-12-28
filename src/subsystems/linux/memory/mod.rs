@@ -9,7 +9,8 @@
 //! Erros de argumento seguem a ordem das validações do Linux
 //! (`arch/arm64/kernel/sys.c`, `mm/mmap.c`, `mm/mprotect.c`, `mm/madvise.c`).
 //! `PROT_EXEC` em memória anônima é negado com `EACCES` para preservar W^X:
-//! é diferença registrada, porque o Android de referência aceita.
+//! é diferença registrada, porque o Android de referência aceita. A exceção é
+//! a cópia fiel de código já admitido neste processo (ADR 121).
 
 use super::Pending;
 use crate::platforms::memory::{anonymous, protection_at};
@@ -1041,6 +1042,94 @@ mod image_tests {
                 let write = space.mprotect([good as u64, p as u64, 3, 0, 0, 0]);
                 assert_ne!(write, Ok(0));
                 assert!(is(good, "r-x"));
+            },
+        );
+    }
+
+    #[test]
+    fn a_copy_runs_only_when_it_is_code_already_admitted() {
+        crate::shared::testing::isolated(
+            module_path!(),
+            "a_copy_runs_only_when_it_is_code_already_admitted",
+            || {
+                const RET: [u8; 4] = 0xd65f_03c0u32.to_le_bytes();
+                const NOP: [u8; 4] = 0xd503_201fu32.to_le_bytes();
+                let p = PAGE_SIZE;
+                // The second page of a library, admitted through the linker's path.
+                let mut bytes = vec![0; p];
+                for word in bytes.chunks_exact_mut(4) {
+                    word.copy_from_slice(&NOP);
+                }
+                bytes[8..12].copy_from_slice(&RET);
+                let file = crate::platforms::memory::file::anonymous(p as u64).unwrap();
+                std::os::unix::fs::FileExt::write_all_at(&file, &bytes, 0).unwrap();
+                let late = crate::platforms::thread_pointer::CodeSegment {
+                    offset: 0,
+                    size: p,
+                    data: 0,
+                };
+                let is = |at: usize, wanted: &str| {
+                    protection_at(at).unwrap().unwrap().to_string() == wanted
+                };
+                let mut space = AddressSpace::new();
+                let library = space.mmap([0, p as u64, 0, 0x22, u64::MAX, 0]).unwrap() as u64;
+                let file = std::sync::Arc::new(file);
+                let source = |_| {
+                    Some(mapping::MappingSource::File(mapping::FileMapping {
+                        file: file.clone(),
+                        relro: None,
+                        late: Some(late),
+                        name: b"/lib.so".as_slice().into(),
+                    }))
+                };
+                assert_eq!(
+                    space.map([library, p as u64, 3, 0x12, 9, 0], source),
+                    Ok(library as i64)
+                );
+                let page = |space: &mut AddressSpace, bytes: &[u8]| {
+                    // Data follows, as in the trampolines of the Dart VM.
+                    let at = space.mmap([0, 2 * p as u64, 3, 0x22, u64::MAX, 0]).unwrap() as usize;
+                    // SAFETY: a writable page of this test, larger than `bytes`.
+                    unsafe {
+                        std::ptr::copy_nonoverlapping(bytes.as_ptr(), at as *mut u8, bytes.len());
+                    }
+                    at
+                };
+                let run = |space: &mut AddressSpace, at: usize, prot| {
+                    space.mprotect([at as u64, p as u64, prot, 0, 0, 0])
+                };
+                // Before the library is admitted, its bytes are only data.
+                let early = page(&mut space, &bytes);
+                assert_eq!(run(&mut space, early, 5), Ok(-EACCES));
+                assert_eq!(run(&mut space, library as usize, 1), Ok(0));
+                assert!(is(library as usize, "r-x"));
+
+                let whole = page(&mut space, &bytes);
+                let start = page(&mut space, &bytes[..12]);
+                for copy in [whole, start] {
+                    assert_eq!(run(&mut space, copy, 5), Ok(0));
+                    assert!(is(copy, "r-x"));
+                    assert!(is(copy + p, "rw-"));
+                    // SAFETY: the page holds two `nop` and `ret`.
+                    unsafe { std::mem::transmute::<usize, extern "C" fn()>(copy)() };
+                    // It is code for good.
+                    assert_eq!(run(&mut space, copy, 3), Ok(-EACCES));
+                }
+
+                let mut changed = bytes.clone();
+                changed[4..8].copy_from_slice(&RET);
+                let mut tail = bytes[..12].to_vec();
+                tail.extend([0; 4]);
+                tail.extend(RET);
+                for refused in [&changed[..], &tail, &bytes[4..], &[]] {
+                    let at = page(&mut space, refused);
+                    assert_eq!(run(&mut space, at, 5), Ok(-EACCES));
+                    assert!(is(at, "rw-"));
+                }
+                // Never writable and executable, even with the right bytes.
+                let at = page(&mut space, &bytes);
+                assert_eq!(run(&mut space, at, 7), Ok(-EACCES));
+                assert!(is(at, "rw-"));
             },
         );
     }

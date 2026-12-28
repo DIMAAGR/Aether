@@ -194,15 +194,17 @@ static inline int aether_read_shm(int fd, struct stat *st) {
         !(st->st_mode & S_IFMT) && !st->st_nlink;
 }
 
-// One full screen with the shadow insets of the highest Material elevation.
+// The largest window, AETHER_FRAME_AXIS on each side, with 256 pixels of
+// shadow around it. A dialog can cover a window of any size.
+#define AETHER_PANEL_BYTES (INT64_C(4) * 4608 * 4608)
 static inline int aether_pixel_size(int w, int h, off_t bytes) {
     if (w <= 0 || h <= 0 || w > 16384 || h > 16384) return 0;
     int64_t count = (int64_t)((w+3)&~3)*h*4;
-    return count <= INT64_C(16777216) && bytes == ((count + 16383) & ~INT64_C(16383));
+    return count <= AETHER_PANEL_BYTES && bytes == ((count + 16383) & ~INT64_C(16383));
 }
 
-// Keep panel allocations on their separate 16 MiB budget. Only the base
-// drawable can occupy the desktop. Rows have four-pixel alignment.
+// Panels keep their own budget. Only the base drawable can occupy the
+// desktop. Rows have four-pixel alignment.
 #define AETHER_FRAME_AXIS 4096
 static inline int aether_base_pixels(int w, int h, off_t bytes) {
     if (w < 240 || h < 240 ||

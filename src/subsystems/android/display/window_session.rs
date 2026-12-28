@@ -1446,16 +1446,20 @@ impl<'a, A: App> WindowSessions<'a, A> {
             })
             .or_else(|| {
                 let parent = self.windows.iter().find(|w| {
+                    // r1 `addWindow` asks for a parent, not for one that has
+                    // already drawn: the Activity may be new after a resize.
                     overlay
                         && params.token == Binder::Handle(w.client)
                         && (w.session, w.uid, w.pid) == (session, uid, pid)
-                        && w.shown
                         && w.background.is_none()
                         && !w.is_overlay()
                         && params.package_name.as_deref() == Some(&w.package)
                         && !w.package.is_empty()
                 })?;
-                let frame = parent.layout?.frame;
+                let frame = match parent.layout {
+                    Some(layout) => layout.frame,
+                    None => whole(process.extent(compositor.display)?),
+                };
                 if !dialog::supported(&params) {
                     return None;
                 }
@@ -1474,10 +1478,23 @@ impl<'a, A: App> WindowSessions<'a, A> {
             return Err(refused(
                 EX_UNSUPPORTED_OPERATION,
                 format!(
-                    "window type={} size={}x{} gravity={:#x} flags={:#x} format={} dim={} surface_insets={:?} preliminary={:?}",
+                    "window type={} size={}x{} at {},{} parents={:?} gravity={:#x} flags={:#x} format={} dim={} surface_insets={:?} preliminary={:?}",
                     params.kind,
                     params.width,
                     params.height,
+                    params.x,
+                    params.y,
+                    self.windows
+                        .iter()
+                        .filter(|w| (w.session, w.uid, w.pid) == (session, uid, pid))
+                        .map(|w| (
+                            params.token == Binder::Handle(w.client),
+                            w.shown,
+                            w.layout.is_some_and(|l| l.frame.right > 0),
+                            w.background.is_some(),
+                            w.is_overlay(),
+                        ))
+                        .collect::<Vec<_>>(),
                     params.gravity,
                     params.flags,
                     params.format,
@@ -1749,7 +1766,10 @@ impl<'a, A: App> WindowSessions<'a, A> {
                         .windows
                         .iter()
                         .find(|parent| parent.app.surface == dialog.base)
-                        .and_then(|parent| Some(parent.layout?.frame))
+                        .and_then(|parent| match parent.layout {
+                            Some(layout) => Some(layout.frame),
+                            None => process.extent(screen).map(whole),
+                        })
                         .ok_or_else(|| refused(EX_ILLEGAL_STATE, "overlay without parent"));
                 }
                 if let Some(owner) = self.menu_owner(window) {
@@ -2203,6 +2223,13 @@ impl<'a, A: App> WindowSessions<'a, A> {
             // The last frame of a window hidden meanwhile.
             return Ok(None);
         }
+        if self.awaits_parent(window) {
+            if window.layout.is_none() {
+                return Err(refused(EX_ILLEGAL_STATE, "drawn before its surface"));
+            }
+            self.windows[index].waiting = true;
+            return Ok(None);
+        }
         if let Some(dialog) = window.dialog
             && !window.shown
             && !window.is_overlay()
@@ -2282,6 +2309,15 @@ impl<'a, A: App> WindowSessions<'a, A> {
         })
     }
 
+    /// A sub-window drawn before the window it is attached to.
+    fn awaits_parent(&self, window: &Window) -> bool {
+        window.is_subwindow_overlay()
+            && !window.shown
+            && window.dialog.is_some_and(|dialog| {
+                (self.windows.iter()).any(|w| w.app.surface == dialog.base && !w.shown)
+            })
+    }
+
     /// `base` is on screen and it, or a dialog over it, takes the input.
     fn ready(&self, base: scene::LayerId, compositor: &Compositor<'_, '_>) -> bool {
         let scene = compositor.windows.scene();
@@ -2324,8 +2360,12 @@ impl<'a, A: App> WindowSessions<'a, A> {
     pub(super) fn reveal_waiting(&mut self, compositor: &mut Compositor<'_, '_>) -> bool {
         let Some(index) = self.windows.iter().position(|w| {
             w.waiting
-                && w.dialog
-                    .is_some_and(|dialog| self.ready(dialog.base, compositor))
+                && if w.is_subwindow_overlay() {
+                    !self.awaits_parent(w)
+                } else {
+                    w.dialog
+                        .is_some_and(|dialog| self.ready(dialog.base, compositor))
+                }
         }) else {
             return false;
         };

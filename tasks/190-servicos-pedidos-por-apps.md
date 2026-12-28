@@ -86,3 +86,19 @@ Respostas dos dois sistemas em [evidencias/190](evidencias/190/), refeitas depoi
 | `startActivityIfNeeded` | Recusado | Aceito. Abrir a mesma tela que já está no topo ainda é recusado |
 
 **Diferença conhecida.** O emulador anuncia um teclado físico completo e responderia sim a mais teclas. Não comparado.
+
+## Pedidos do Saber (0.23.69+227)
+
+Saber 1.37.1, da F-Droid, no laboratório. É Flutter.
+
+| Pedido | Antes | Agora |
+| --- | --- | --- |
+| `/sys/devices/system/cpu/online`, `possible` e `present` | Não existiam. O Bionic respondia 1 processador para **todos** os apps, e `sched_getaffinity` respondia 8 | A lista do kernel, com a mesma contagem das duas formas |
+| `/proc/self/statm` | Não existia | Tamanho, residente e páginas de arquivo |
+| `mprotect` executável sobre a cópia de uma página de código | `EACCES`, o app abortava | Aceito só para cópia fiel de código já admitido ([ADR 121](../docs/decisions/decisoes.md#adr-121--cópia-fiel-de-código-já-admitido-pode-executar)) |
+
+O laço sem fim vinha do primeiro: a biblioteca usa "processadores menos um" como número de trabalhadores, e dava zero.
+
+**Verificado.** Início, abas, criar nota, desenhar, salvar, reabrir com a nota e a miniatura. `rc=0`, sem falha fatal. Testes: `processor_lists_follow_the_kernel_format`, `a_copy_runs_only_when_it_is_code_already_admitted` (cópia inteira, começo da página, byte trocado, código depois do fim, início deslocado, página vazia, código ainda não admitido e pedido de escrita com execução).
+
+**Aberto.** `AndroidKeyStore` não existe na sessão: o app registra o erro ao ler os dados de login guardados e segue. Sem ele não há sincronização. Exportar PDF e imagem, temas, idioma e importar não foram testados. O efeito da contagem de processadores em memória e abertura dos outros apps não foi medido. Sem comparação com o Android de referência.

@@ -8,6 +8,11 @@ pub(super) enum Node {
     Maps,
     Status(u32),
     SmapsRollup,
+    /// Sizes in pages, which the Dart VM reads for `ProcessInfo.currentRss`.
+    Statm,
+    /// The processor lists of sysfs. Bionic counts them for `sysconf`, hence
+    /// for `Runtime.availableProcessors`, and answers one without the file.
+    Cpus(&'static str),
     MemInfo,
     KernelConfig,
     /// /proc/self/task/<tid>/stat: ART's thread dump and ProcessCpuTracker
@@ -38,6 +43,10 @@ impl Node {
             b"/proc/self/maps" => Some(Self::Maps),
             b"/proc/self/status" => Some(Self::Status(files.guest_uid())),
             b"/proc/self/smaps_rollup" => Some(Self::SmapsRollup),
+            b"/proc/self/statm" => Some(Self::Statm),
+            b"/sys/devices/system/cpu/online" => Some(Self::Cpus("online")),
+            b"/sys/devices/system/cpu/possible" => Some(Self::Cpus("possible")),
+            b"/sys/devices/system/cpu/present" => Some(Self::Cpus("present")),
             _ if path.starts_with(b"/proc/") && path.get(6).is_some_and(u8::is_ascii_digit) => {
                 // ContentProviderHelper verifies its own process via numeric
                 // PID. Never consult the host process list or alias a peer.
@@ -49,6 +58,7 @@ impl Node {
                 match node {
                     b"stat" => Some(Self::Stat),
                     b"smaps_rollup" => Some(Self::SmapsRollup),
+                    b"statm" => Some(Self::Statm),
                     b"status" => Some(Self::Status(files.guest_uid())),
                     _ if node.starts_with(b"task/") => task_stat(&node[5..]),
                     _ => None,
@@ -62,6 +72,11 @@ impl Node {
         if let Self::TaskStat(tid) = self {
             return format!("/proc/self/task/{tid}/stat").into_bytes().into();
         }
+        if let Self::Cpus(list) = self {
+            return format!("/sys/devices/system/cpu/{list}")
+                .into_bytes()
+                .into();
+        }
         std::borrow::Cow::Borrowed(match self {
             Self::MemInfo => b"/proc/meminfo",
             Self::KernelConfig => b"/proc/config.gz",
@@ -69,7 +84,8 @@ impl Node {
             Self::Maps => b"/proc/self/maps",
             Self::Status(_) => b"/proc/self/status",
             Self::SmapsRollup => b"/proc/self/smaps_rollup",
-            Self::TaskStat(_) => unreachable!("rendered above"),
+            Self::Statm => b"/proc/self/statm",
+            Self::TaskStat(_) | Self::Cpus(_) => unreachable!("rendered above"),
         })
     }
 
@@ -82,6 +98,10 @@ impl Node {
             Self::SmapsRollup => 4,
             Self::MemInfo => 5,
             Self::KernelConfig => 6,
+            Self::Statm => 7,
+            Self::Cpus("online") => 8,
+            Self::Cpus("possible") => 9,
+            Self::Cpus(_) => 10,
             Self::TaskStat(tid) => 0x1_0000 + tid as u64,
         };
         stat[8..16].copy_from_slice(&inode.to_le_bytes());
@@ -117,6 +137,15 @@ impl Node {
             Self::Stat => stat(space)?,
             Self::TaskStat(tid) => task(tid)?,
             Self::Maps => maps(space)?,
+            Self::Cpus(_) => cpu_list(super::dispatch::cpus()?),
+            Self::Statm => {
+                // Size, resident and shared. The pages of code and data are not
+                // told apart here, and Linux itself leaves lib and dt at zero.
+                let (_, pages, _) = space.residency()?;
+                let size = space.virtual_size() / super::memory::PAGE_SIZE;
+                let resident = pages.internal + pages.external;
+                format!("{size} {resident} {} 0 0 0 0\n", pages.external).into_bytes()
+            }
             Self::Status(_) | Self::SmapsRollup => self.render_memory(space)?,
         })
     }
@@ -207,6 +236,14 @@ fn gzip_stored(data: &[u8]) -> Vec<u8> {
     out.extend_from_slice(&(!crc).to_le_bytes());
     out.extend_from_slice(&(data.len() as u32).to_le_bytes());
     out
+}
+
+/// The kernel's list format: every processor of the Mac is on for the guest.
+fn cpu_list(count: usize) -> Vec<u8> {
+    match count {
+        0 | 1 => b"0\n".to_vec(),
+        count => format!("0-{}\n", count - 1).into_bytes(),
+    }
 }
 
 fn stat(space: &AddressSpace) -> Result<Vec<u8>, Pending> {
@@ -320,6 +357,19 @@ mod tests {
     }
 
     #[test]
+    fn processor_lists_follow_the_kernel_format() {
+        assert_eq!(cpu_list(1), b"0\n");
+        assert_eq!(cpu_list(8), b"0-7\n");
+        let files = super::super::descriptors::Descriptors::new();
+        for list in ["online", "possible", "present"] {
+            let path = format!("/sys/devices/system/cpu/{list}");
+            let node = Node::at(path.as_bytes(), &files).unwrap();
+            assert_eq!(&node.path()[..], path.as_bytes());
+        }
+        assert!(Node::at(b"/sys/devices/system/cpu/offline", &files).is_none());
+    }
+
+    #[test]
     fn numeric_identity_is_limited_to_the_current_process() {
         let files = super::super::descriptors::Descriptors::new();
         let pid = crate::platforms::process::pid();
@@ -328,6 +378,11 @@ mod tests {
             node("/proc/self/smaps_rollup"),
             Some(Node::SmapsRollup)
         ));
+        for path in ["self".to_owned(), pid.to_string()] {
+            let statm = node(&format!("/proc/{path}/statm")).unwrap();
+            assert_eq!(&statm.path()[..], b"/proc/self/statm");
+        }
+        assert!(node("/proc/1/statm").is_none());
         assert!(matches!(
             node(&format!("/proc/{pid}/stat")),
             Some(Node::Stat)

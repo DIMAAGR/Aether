@@ -505,7 +505,10 @@ struct WindowChecks {
             }
         }
         precondition(aether_base_pixels(8192, 500, 16384000) == 0)
-        precondition(aether_pixel_size(3840, 2560, 39321600) == 0)
+        // A dialog can cover the largest window, with its shadow around it.
+        precondition(aether_pixel_size(3840, 2560, 39321600) != 0)
+        precondition(aether_pixel_size(4608, 4608, 84934656) != 0)
+        precondition(aether_pixel_size(4612, 4608, 85016576) == 0)
         let laptop = CGSize(width: 1470, height: 956)
         let monitor = CGSize(width: 3840, height: 2160)
         let initial = CGSize(width: 300, height: 667)

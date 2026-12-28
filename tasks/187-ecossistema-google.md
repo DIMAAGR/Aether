@@ -384,8 +384,8 @@ Outro app só entra nesta tabela com o motivo escrito e a concordância do mante
 | AntennaPod | de.danoeh.antennapod | F-Droid 3.13.0 | Verificação de links e mídia em segundo plano |
 | NewPipe | org.schabi.newpipe | F-Droid 0.29.3 | Rede e vídeo sem serviços do Google |
 | AnkiDroid | com.ichi2.anki | F-Droid, laboratório | Em 28/12: criar cartão e baralho, prévia, estudar, navegador, estatísticas, configurações e reabrir com os dados. Falta importar, exportar, cópia de segurança, tema, mídia e o provedor usado por outros apps |
-| Thunderbird | net.thunderbird.android | F-Droid 26.1 | Contas, sincronização e trabalho em segundo plano |
-| Saber | com.adilhanney.saber | F-Droid 1.37.1 | Flutter |
+| Thunderbird | net.thunderbird.android | F-Droid 26.1, laboratório | Em 28/12: abre, boas-vindas, tela de conta e importação. O resto depende de uma conta de e-mail |
+| Saber | com.adilhanney.saber | F-Droid 1.37.1, laboratório | Flutter. Em 28/12: criar, desenhar, salvar e reabrir uma nota. Falta exportar, importar, tema e idioma |
 | Wikipedia | org.wikipedia | Play Store, laboratório | WebView e links. Em 28/12, tudo o que foi testado funcionou com rede. Falta ler artigo salvo sem rede |
 | F-Droid | org.fdroid.fdroid | F-Droid, código 2000053 | Instala e consulta outros apps |
 | Signal | org.thoughtcrime.securesms | site oficial 8.39.5 | Funciona com e sem o Play Services |
