@@ -471,6 +471,10 @@ Usado por fotos, com o acesso a todos os arquivos concedido pela CLI. Funcionam:
 - "Share" não fazia nada: o app junta as próprias telas ao pedido, em `EXTRA_INITIAL_INTENTS`, e a leitura inteira era recusada. O pedido agora é aceito. A folha do Mac não mostra essas telas extras.
 - Falta para Perfect: ver a folha de compartilhar e a escolha de idioma com a janela em foco, o servidor FTP, que depende de [escutar conexões](204-rede-dos-apps.md), e uma bateria completa em uma só versão.
 
+### AntennaPod · 27/12/2026
+
+Não abria: a tela de abertura dele não desenha nada, e a seguinte ficava esperando. [Correção](199-menu-em-tela-cheia.md#tela-sem-desenho-e-fechamento-com-pergunta-aberta-02355213) na `0.23.57+215`, três aberturas em três. Só a primeira tela foi vista. Falta tudo o que importa no app: assinar, listar, baixar, tocar e tocar em segundo plano.
+
 **Dependência descoberta, 24/12/2026: a sessão não tem rede IP.** Um app com `INTERNET` recebe `EAFNOSUPPORT` ao abrir um soquete. A rede está no M11, na [AET-176](176-catalogos-rede.md). Sem ela não chegam a Perfect o NewPipe, o AntennaPod, o Thunderbird, a Wikipedia, o F-Droid, o Signal, o login e os apps do Google, nem o microG registra o aparelho. AnkiDroid e Saber têm uso local e podem avançar antes. Antecipar a rede para o M07.5 depende do mantenedor.
 - Suíte: 1295 aprovados, 0 falhas, 20 ignorados.
 

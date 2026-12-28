@@ -1,7 +1,7 @@
 use super::*;
 use crate::subsystems::android::activity::{bind, tests::masked};
 use crate::subsystems::android::binder::SharedRegion;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 const CAPTURES: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -24,6 +24,8 @@ struct Recorder {
     reject_change: bool,
     /// The first Activity already added a window.
     windowed: bool,
+    /// The window has a frame on its way to the screen.
+    drawing: Cell<bool>,
     /// More than the first Activity may be replaced.
     chained: bool,
     forgotten: RefCell<Vec<(u32, bool)>>,
@@ -44,7 +46,9 @@ impl App for Recorder {
         if self.reject_change {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
-        if self.windowed && change == WindowChange::Replace {
+        if self.windowed && change == WindowChange::Replace
+            || self.drawing.get() && change == WindowChange::Push
+        {
             return Err(io::ErrorKind::ResourceBusy.into());
         }
         if change == WindowChange::Replace && !self.chained {
@@ -2009,14 +2013,15 @@ fn activity_transfer_cannot_outlive_the_old_token_or_skip_finish() {
         ..call
     }));
     assert_eq!(owner.state, State::Pausing);
-    // Without finish() the caller stays below, and nothing replaces it
-    // before its own window is on screen.
+    // Without finish() the caller stays below, and nothing covers it while
+    // its frame is on the way to the screen.
+    recorder.drawing.set(true);
     let reply = owner.answer(&call);
     assert_eq!(Reader::new(&reply.bytes).i32().unwrap(), 0);
     assert_eq!(owner.state, State::Pausing);
     assert!(matches!(owner.handoff, handoff::Handoff::Covering { .. }));
     assert!(recorder.sent.borrow().is_empty());
-    assert!(recorder.transfers.borrow().is_empty());
+    assert_eq!(recorder.transfers.borrow().len(), 1);
     rejected(owner.answer(&call));
     assert!(owner.drained().is_err());
 }
@@ -3507,8 +3512,11 @@ fn an_undrawn_caller_is_covered_only_after_it_is_on_screen() {
             request: Some(3),
         };
         assert!(owner.will_be_visible(owner.handoff.node()));
+        recorder.drawing.set(true);
         assert_eq!(control(&mut owner, ACTIVITY_PAUSED, ACTIVITY_TOKEN, &[]), 0);
         assert!(matches!(owner.handoff, handoff::Handoff::Covering { .. }));
+        assert_eq!(recorder.transfers.take().len(), 1);
+        recorder.drawing.set(false);
         // Another token, identity or process is not the presenter's word.
         notice(&mut owner, handoff::NEXT, 1000, PID);
         notice(&mut owner, ACTIVITY_TOKEN, UID, PID);
@@ -3556,17 +3564,7 @@ fn an_activity_that_finishes_with_a_window_is_covered() {
         request: None,
     };
     assert_eq!(control(&mut owner, ACTIVITY_PAUSED, ACTIVITY_TOKEN, &[]), 0);
-    assert!(matches!(owner.handoff, handoff::Handoff::Covering { .. }));
-    assert_eq!(owner.state, State::Pausing);
-    owner.oneway(&Call {
-        node: ACTIVITY_TOKEN,
-        code: WINDOW_PRESENTED,
-        uid: 1000,
-        pid: 0,
-        security_context: b"u:r:surfaceflinger:s0\0",
-        parcel: &PID.to_le_bytes(),
-        objects: &[],
-    });
+    // Nothing says that it was presented, and nothing has to.
     let child = owner.handoff.node();
     assert_ne!(child, ACTIVITY_TOKEN);
     assert_eq!(

@@ -1667,10 +1667,15 @@ impl<A: App> ActivityAuthority<'_, A> {
     /// opened can cover it. A frame queued meanwhile refuses the change and
     /// the compositor reports again when the window settles.
     pub(super) fn cover(&mut self) -> Result<(), Refusal> {
-        const ATTEMPTS: u8 = 8;
         if self.state != State::Pausing || !self.window_presented {
             return Ok(());
         }
+        self.cover_now()
+    }
+
+    fn cover_now(&mut self) -> Result<(), Refusal> {
+        // One at the pause and eight as the window settles.
+        const ATTEMPTS: u8 = 9;
         if self.task.waiting > 0 {
             return match &self.handoff {
                 Handoff::Pushing { .. } => self.push_activity(),
@@ -2006,7 +2011,9 @@ impl<A: App> ActivityAuthority<'_, A> {
                 if finishes {
                     self.finish_covered(ACTIVITY_TOKEN, 0, None);
                 }
-                return self.cover();
+                // r1 `completePause` goes on without a frame of this one, which
+                // may never come. A window that is drawing refuses for now.
+                return self.cover_now();
             }
             self.start.launch = *launch;
             return self.launch();

@@ -134,7 +134,7 @@ Encontrado no Gmail original, entre a tela de contas e a caixa de entrada. Lido 
 | Janela pede `INVISIBLE` ou `GONE` | Perde a superfície e o foco, sem erro | Recusa, o app caía | Igual ao Android para diálogo, menu e janela ainda não mostrada |
 | Janela volta a `VISIBLE` | Recebe outra superfície | Não chegava aqui | Outra superfície e o foco |
 | Tela que volta já abrindo outra, sem se mostrar | Pode ser coberta | O Aether esperava o desenho dela para sempre | Coberta na hora |
-| Tela que abre outra antes do próprio primeiro quadro | A próxima entra depois da pausa, sem esperar desenho (`TaskFragment.completePause`) | Esperava um desenho que podia não vir | Coberta depois da pausa desde a `0.23.55+213`. Um quadro atrasado dela não aparece |
+| Tela que abre outra antes do próprio primeiro quadro | A próxima entra depois da pausa, sem esperar desenho (`TaskFragment.completePause`) | Esperava um desenho que podia não vir | Coberta logo depois da pausa desde a `0.23.57+215`. Um quadro atrasado dela não aparece |
 
 **Limite.** Esconder a tela base que está visível ainda é recusado, com o motivo no registro. Nenhum app do laboratório fez isso até agora.
 
@@ -142,7 +142,9 @@ Encontrado no Gmail original, entre a tela de contas e a caixa de entrada. Lido 
 
 ## Tela sem desenho e fechamento com pergunta aberta (0.23.55+213)
 
-**Tela sem desenho.** Encontrado na Play Store original. A primeira Activity tinha superfície, mas foi pausada antes do primeiro quadro, e a segunda nunca entrava. Teste `an_activity_that_drew_nothing_can_be_covered_and_its_late_frame_stays_hidden`. Na loja, uma abertura falhou antes da correção e duas passaram depois.
+**Tela sem desenho.** Encontrado na Play Store original. A primeira Activity tinha superfície, mas foi pausada antes do primeiro quadro, e a segunda nunca entrava. Teste `an_activity_that_drew_nothing_can_be_covered_and_its_late_frame_stays_hidden`. Na loja, uma abertura falhou antes da correção.
+
+A `0.23.55+213` corrigiu só metade. O gerenciador de janelas passou a aceitar a troca, mas a autoridade das Activities ainda só a pedia depois de um quadro na tela. As duas aberturas da loja que passaram nela tinham desenhado a tempo. O AntennaPod mostrou a falha: a `SplashActivity` dele não desenha nada. Na `0.23.57+215` a troca é pedida logo na pausa. Uma janela com quadro a caminho responde ocupada, e o aviso do quadro tenta de novo. AntennaPod e Play Store abriram três vezes em três.
 
 **Fechamento.** Com uma pergunta de permissão aberta, `--hold` não fechava a janela: `performClose` não age sobre janela com folha. Mesmo estado, uma execução de cada, com a Fossify Gallery recém-instalada no laboratório:
 
