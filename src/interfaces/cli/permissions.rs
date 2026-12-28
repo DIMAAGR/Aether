@@ -73,39 +73,51 @@ fn json(name: &str, app: &io::Result<AppPermissions>) -> String {
 }
 
 fn text(name: &str, app: &io::Result<AppPermissions>) -> String {
-    let blocked = app.as_ref().is_ok_and(|app| app.notices_blocked);
-    match app.as_ref().map(|app| app.requests.as_ref()) {
-        Err(error) | Ok(Err(error)) => format!("{name}  indisponível ({error})\n"),
-        Ok(Ok(requests)) if requests.is_empty() => {
-            format!("{name}  nenhuma permissão de runtime\n")
-        }
-        Ok(Ok(requests)) => requests.iter().fold(format!("{name}\n"), |out, row| {
-            let decision = match row.1 {
-                None => "sem escolha",
-                Some(Decision::Allow) => "permitir",
-                Some(Decision::Deny) => "negar",
-                Some(Decision::DenyOnce) => "negar 1×",
-            };
-            let mac = if row.0 == NOTICES && blocked {
-                "  (bloqueado nos Ajustes do macOS)"
-            } else {
-                ""
-            };
-            out + &format!("  {decision:11}  {}{mac}\n", row.0)
-        }),
+    use std::fmt::Write as _;
+    let unavailable = |error: &io::Error| format!("{name}  indisponível ({error})\n");
+    let app = match app {
+        Ok(app) => app,
+        Err(error) => return unavailable(error),
+    };
+    let requests = match &app.requests {
+        Ok(rows) => rows,
+        Err(error) => return unavailable(error),
+    };
+    if requests.is_empty() {
+        return format!("{name}  nenhuma permissão de runtime\n");
     }
+    let mut out = format!("{name}\n");
+    for (permission, decision) in requests {
+        let decision = match decision {
+            None => "sem escolha",
+            Some(Decision::Allow) => "permitir",
+            Some(Decision::Deny) => "negar",
+            Some(Decision::DenyOnce) => "negar 1×",
+        };
+        let mac = if app.notices_blocked && permission == NOTICES {
+            "  (bloqueado nos Ajustes do macOS)"
+        } else {
+            ""
+        };
+        writeln!(out, "  {decision:11}  {permission}{mac}").unwrap();
+    }
+    out
 }
 
 pub(super) fn list(args: &[String]) -> i32 {
-    let args: Vec<_> = args.iter().map(String::as_str).collect();
-    let (as_json, icons, package_filter) = match args[..] {
-        [] => (false, false, None),
-        ["--json"] => (true, false, None),
-        ["--json", "--icons"] => (true, true, None),
-        ["--package", pkg] => (false, false, Some(pkg)),
-        ["--package", pkg, "--json"] => (true, false, Some(pkg)),
-        ["--package", pkg, "--json", "--icons"] => (true, true, Some(pkg)),
-        _ => return super::usage_error("aether list permissions [--package <pacote>] [--json [--icons]]"),
+    let (package_filter, flags) = match args {
+        [flag, pkg, rest @ ..] if flag == "--package" => (Some(pkg.as_str()), rest),
+        _ => (None, args),
+    };
+    let (as_json, icons) = match flags {
+        [] => (false, false),
+        [json] if json == "--json" => (true, false),
+        [json, icons] if json == "--json" && icons == "--icons" => (true, true),
+        _ => {
+            return super::usage_error(
+                "aether list permissions [--package <pacote>] [--json [--icons]]",
+            );
+        }
     };
     match aether::activity::list_permissions_for(icons, package_filter) {
         Ok(apps) => {
@@ -116,8 +128,10 @@ pub(super) fn list(args: &[String]) -> i32 {
                     print!("{}", text(name, app));
                 }
             }
-            if package_filter.is_some() && apps.is_empty() {
-                eprintln!("list permissions: pacote não encontrado: {}", package_filter.unwrap_or_default());
+            if let Some(package) = package_filter
+                && apps.is_empty()
+            {
+                eprintln!("list permissions: pacote não encontrado: {package}");
                 return super::exit::REJECTED;
             }
             super::exit::OK
@@ -130,20 +144,24 @@ pub(super) fn list(args: &[String]) -> i32 {
 }
 
 pub(super) fn decide(args: &[String]) -> i32 {
-    let args: Vec<_> = args.iter().map(String::as_str).collect();
-    let [action, package, permissions @ ..] = &args[..] else {
+    let [action, package, permissions @ ..] = args else {
         return super::usage_error(DECIDE);
     };
-    let decision = match *action {
+    let decision = match action.as_str() {
         "allow" => Some(Decision::Allow),
         "deny" => Some(Decision::Deny),
         "reset" => None,
         _ => return super::usage_error(DECIDE),
     };
-    if permissions.is_empty() {
-        return super::usage_error(DECIDE);
-    }
-    match aether::activity::decide_permissions(package, permissions, decision) {
+    // The Core records the whole choice at once. Only a batch needs
+    // a vector of borrowed names, without the command or package.
+    let record = |names: &[&str]| aether::activity::decide_permissions(package, names, decision);
+    let result = match permissions {
+        [] => return super::usage_error(DECIDE),
+        [one] => record(&[one.as_str()]),
+        _ => record(&permissions.iter().map(String::as_str).collect::<Vec<_>>()),
+    };
+    match result {
         Ok(()) => {
             println!(
                 "{package} · escolha gravada. Um app aberto recebe o que foi permitido quando pedir de novo, e perde o que foi negado ao reabrir"

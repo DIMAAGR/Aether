@@ -148,3 +148,8 @@ R247-QRY1	python	tests.reconstrucao.permission_query.Query.test_filter_before_ap
 R247-QRY2	python	tests.reconstrucao.permission_query.Query.test_label_only	-
 R247-QRY3	python	tests.reconstrucao.permission_query.Query.test_receipt_and_archive_reuse	-
 R247-QRY4	lib	subsystems::android::package::inspection::inventory::reconstrucao_permissions::verified_bytes_keep_full_checks_and_labels	keystore,telemetry
+R247-MAN1	python	tests.reconstrucao.manifest_cost.Cost.test_optional_source	-
+R247-MAN2	python	tests.reconstrucao.manifest_cost.Cost.test_ordered_arrays	-
+R252-TXT1	python	tests.reconstrucao.permissions_text.PermissionsText.test_rows	-
+R252-TXT2	python	tests.reconstrucao.permissions_text.PermissionsText.test_listing	-
+R252-TXT3	python	tests.reconstrucao.permissions_text.PermissionsText.test_decisions	-

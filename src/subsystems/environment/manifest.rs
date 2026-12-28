@@ -212,63 +212,80 @@ impl Manifest {
         sha256: &str,
         details: Details,
     ) -> Result<(Self, String), Failure> {
-        let list = |values: &[String]| {
-            let values: Vec<_> = values.iter().map(|v| quoted(v)).collect();
-            format!("[{}]", values.join(","))
-        };
-        let name = details
-            .version_name
-            .as_deref()
-            .map_or("null".into(), quoted);
-        let (minor, source_suffix) = match &details.install_source {
-            None => (1u32, String::new()),
-            Some(src) => {
-                let opt = |v: Option<&str>| v.map_or("null".into(), quoted);
-                (
-                    2u32,
-                    format!(
-                        ",\"install_source\":{{\"initiating\":{},\"originating\":{},\"installing\":{},\"update_owner\":{},\"package_source\":{}}}",
-                        opt(src.initiating.as_deref()),
-                        opt(src.originating.as_deref()),
-                        opt(src.installing.as_deref()),
-                        opt(src.update_owner.as_deref()),
-                        src.package_source,
-                    ),
-                )
+        use std::borrow::Cow;
+        use std::fmt::Write as _;
+
+        // Keep only the active field and the output. The two lineage arrays
+        // traverse the same slice in order, without cloning certificates.
+        fn list<T>(out: &mut String, values: &[T], item: impl Fn(&mut String, &T)) {
+            out.push('[');
+            for (i, value) in values.iter().enumerate() {
+                if i != 0 {
+                    out.push(',');
+                }
+                item(out, value);
             }
+            out.push(']');
+        }
+
+        let optional = |value: Option<&str>| match value {
+            Some(text) => Cow::Owned(quoted(text)),
+            None => Cow::Borrowed("null"),
         };
-        let (minor, source_suffix) = if details.lineage.is_empty() {
-            (minor, source_suffix)
+        // Emit the oldest minor that represents every supplied field.
+        let minor = if !details.splits.is_empty() {
+            4
+        } else if !details.lineage.is_empty() {
+            3
+        } else if details.install_source.is_some() {
+            2
         } else {
-            let flags: Vec<_> = details.lineage.iter().map(|(_, may)| may.to_string()).collect();
-            let flags = format!(",\"lineage_capabilities\":[{}]", flags.join(","));
-            (3, source_suffix + &flags)
+            1
         };
-        let (minor, source_suffix) = if details.splits.is_empty() {
-            (minor, source_suffix)
-        } else {
-            let splits: Vec<_> = (details.splits.iter())
-                .map(|(name, sha256)| {
-                    format!("{{\"name\":{},\"sha256\":{}}}", quoted(name), quoted(sha256))
-                })
-                .collect();
-            // 1.3 asks for this list with a lineage, and only then.
-            (4, format!("{source_suffix},\"splits\":[{}]", splits.join(",")))
-        };
-        let certificates: Vec<_> = details.lineage.iter().map(|(c, _)| c.clone()).collect();
-        let record = format!(
-            "{{\"schema\":\"{MAJOR}.{minor}\",\"package\":{},\"base\":{},\"sha256\":{},\"instance_id\":{},\"generation\":{},\"version_code\":{},\"version_name\":{name},\"signers\":{},\"lineage\":{},\"abis\":{},\"installed_at\":{}{source_suffix}}}\n",
+        let mut record = format!(
+            "{{\"schema\":\"{MAJOR}.{minor}\",\"package\":{},\"base\":{},\"sha256\":{},\"instance_id\":{},\"generation\":{},\"version_code\":{},\"version_name\":{},\"signers\":",
             quoted(package),
             quoted(base),
             quoted(sha256),
             quoted(&details.instance),
             details.generation,
             details.version_code,
-            list(&details.signers),
-            list(&certificates),
-            list(&details.abis),
-            details.installed_at,
+            optional(details.version_name.as_deref()),
         );
+        let string = |out: &mut String, value: &String| out.push_str(&quoted(value));
+        list(&mut record, &details.signers, string);
+        record.push_str(",\"lineage\":");
+        list(&mut record, &details.lineage, |out, (cert, _)| string(out, cert));
+        record.push_str(",\"abis\":");
+        list(&mut record, &details.abis, string);
+        write!(record, ",\"installed_at\":{}", details.installed_at).unwrap();
+        if let Some(src) = &details.install_source {
+            write!(
+                record,
+                ",\"install_source\":{{\"initiating\":{},\"originating\":{},\"installing\":{},\"update_owner\":{},\"package_source\":{}}}",
+                optional(src.initiating.as_deref()),
+                optional(src.originating.as_deref()),
+                optional(src.installing.as_deref()),
+                optional(src.update_owner.as_deref()),
+                src.package_source,
+            )
+            .unwrap();
+        }
+        if !details.lineage.is_empty() {
+            record.push_str(",\"lineage_capabilities\":");
+            // Schema 1.3 and later require flags only for a nonempty lineage.
+            list(&mut record, &details.lineage, |out, (_, may)| {
+                write!(out, "{may}").unwrap();
+            });
+        }
+        if !details.splits.is_empty() {
+            record.push_str(",\"splits\":");
+            list(&mut record, &details.splits, |out, (name, digest)| {
+                write!(out, "{{\"name\":{},\"sha256\":{}}}", quoted(name), quoted(digest))
+                    .unwrap();
+            });
+        }
+        record.push_str("}\n");
         // What is written must satisfy the reader of the next session.
         Ok((Self::parse(record.as_bytes())?, record))
     }
