@@ -2,13 +2,13 @@
 
 [AET-241 e condições de aceite](../../../tasks/241-reconstrucao-core.md) · 28/12/2026 · marco/m07.5 · base 977a6640df28f8a3775657f622c7ab6615773265. A evolução funcional do M07.5 está suspensa. Não há plano aprovado, modificação de implementação ou autorização para regressão final.
 
-## Cobertura da abertura
+## Cobertura acumulada sobre a árvore de abertura
 
 | Unidade | Resultado | Limite |
 |---|---:|---|
 | Arquivos versionados inventariados | 3.642 | Conteúdo local inicial, incluindo 18 modificados |
-| Leituras integrais com análise individual | 42 | Um caminho por arquivo, descontada a releitura de Settings |
-| Análises integrais pendentes | 3.600 | Inclui leituras parciais e material binário a inspecionar pelo formato |
+| Leituras integrais com análise individual | 104 | Um caminho por arquivo, descontadas as releituras de Settings e splits |
+| Análises integrais pendentes | 3.538 | Inclui leituras parciais e material binário a inspecionar pelo formato |
 | Arquivos refatorados | 0 | Fase 1 |
 | Entradas locais fora do Git principal | 28 | 27 arquivos e a raiz do repositório independente website, preservados separadamente |
 
@@ -25,6 +25,13 @@ Os TSV de análise usam a chave caminho. As doze colunas são caminho, responsab
 | [Fronteiras](fronteiras.tsv) | 8 | [Dependências, JSON, preferências e recursos](fronteiras.md) |
 | [Perfil](performance.tsv) | 6 | [timed, CLI, launcher e Settings](performance.md) |
 | [Governança](governanca.tsv) | 9 | [Testes, CI e casos fora do índice convencional](governanca.md) |
+| [abertura](abertura.tsv) | 4 | [Regimes, ambiente, containers e vizinhos](abertura.md) |
+| [preparo](preparo.tsv) | 6 | [Cache de pacote, atualização e splits](preparo.md) |
+| [manifesto](manifesto.tsv) | 7 | [AXML, recursos, Activity e entrega](manifesto.md) |
+| [instalacao](instalacao.tsv) | 8 | [Instalação, visibilidade e persistência](instalacao.md) |
+| [apresentacao](apresentacao.tsv) | 9 | [SurfaceFlinger, eventos e camadas](apresentacao.md) |
+| [diretorios](diretorios.tsv) | 4 | [Projeção privada, recuperação e referências](diretorios.md) |
+| [elf](elf.tsv) | 24 | [ABI, admissão, snapshots e W^X](elf.md) |
 
 ## Como interpretar os levantamentos
 
@@ -46,7 +53,7 @@ Context Mode sincronizou 17 fontes desatualizadas inicialmente, chegando a 3.462
 
 ### Próxima investigação, ainda na fase 1
 
-1. Conferir revisão, mudanças e hashes, sincronizar pelo rótulo aether-v1/d96463b6f8f59c6b/ e cruzar base com os sete TSV de análise. Conferir escopo dos lotes e provas restantes. Priorizar a decisão por texto no fallback de ELF, o controle de Close sob pressão e identidade na troca de instalação. Reconstituir os controles negativos e falhas sem alterar código.
-2. Completar private_directory, presentation, manifest, activity/authority, visual/container, visual/neighbors, visual e regime. Separar módulos de teste e produção. Rastrear a cadeia de proprietário, sessão, worker, Binder e threads por operação e regime. Incluir instalação, splits, atualização, remoção, Finder, launchers, administração, ART, bibliotecas, processos auxiliares, renderização, suspensão, recuperação e encerramento. Preservar Hybrid e SystemServer enquanto houver dependências.
+1. Conferir revisão, mudanças e hashes, sincronizar pelo rótulo aether-v1/d96463b6f8f59c6b/ e cruzar base com os TSV de análise. Conferir escopo dos lotes e provas restantes. Priorizar a decisão por texto no fallback de ELF, o controle de Close sob pressão e identidade na troca de instalação. Reconstituir os controles negativos e falhas sem alterar código.
+2. As oito prioridades iniciais tiveram leitura integral. Completar seus consumidores, dependências e contratos. Separar módulos de teste e produção. Rastrear a cadeia de proprietário, sessão, worker, Binder e threads por operação e regime. Incluir instalação, splits, atualização, remoção, Finder, launchers, administração, ART, bibliotecas, processos auxiliares, renderização, suspensão, recuperação e encerramento. Preservar Hybrid e SystemServer enquanto houver dependências.
 3. Ampliar a todos os arquivos e linguagens, constantes, configuração, eventos, estado, mensagens, recursos, supervisão, serviços e diagnósticos. Verificar identidade, assinaturas, permissões, admissão, Keystore, isolamento, W^X, IPC, persistência e invariantes FFI sem criar subsistema de segurança. Conferir documentação e dependências por versão. Não promover inferências de custo ou de proteção a prova observada.
 4. Só após investigação integral iniciar o planejamento. Manter o fluxo de aprovação e a ordem de validação da AET-241.

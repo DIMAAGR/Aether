@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-28 · [AET-241](../../tasks/241-reconstrucao-core.md) · 104 files reviewed.** The second survey covered 62 more files including the eight initial priorities. [Static inspection](../research/reconstrucao/elf.md) with NDK r28c llvm-readelf on macOS 27.0 arm64 confirmed four relative relocations in each existing 4 KiB fixture. Only the RELRO fixture separates mutable data from code on the original 16 KiB page grid. No application, regression test or benchmark ran.
+
 **2026-12-28 · [AET-241](../../tasks/241-reconstrucao-core.md) · Architecture survey in progress.** The initial snapshot covers 3,642 tracked files at 977a6640 including 18 local edits. [Static inventory](../research/reconstrucao/README.md) checked 10,015 Rust definitions and 9,961 references. Reviewers read and assessed 42 distinct files in full. No runtime changes, test runs or performance measurements.
 
 **2026-12-28 · [AET-238](../../tasks/238-papel-de-loja.md#build-pública--28122026-0237129) · The public build admits a Play Store that the user brings · 0.23.71+229.** Only by the certificate that really signed it: a copy with one byte changed is refused. The store role of ADR 117 is there too, off until the user gives it, in its own place of Aether Settings. Installed, given the role and removed with the ordinary build in a throwaway home; not opened there yet. Aether ships nothing from Google. Memory of Wikipedia measured per process: the two engines are level (medians within a few MB), and the short peaks come from graphics memory in both. 1573 tests passed, 18 of Settings.

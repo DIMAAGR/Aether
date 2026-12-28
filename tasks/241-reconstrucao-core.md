@@ -24,3 +24,5 @@ Derivar cada prova do comportamento e de suas invariantes. Registrar separadamen
 ## Registro parcial
 
 Em 28/12 foram inventariados 3.642 arquivos versionados, com 42 análises integrais únicas e 3.600 pendentes. Zero refatorações e zero execuções de testes nesta fase. [Detalhamento e limites](../docs/research/reconstrucao/README.md).
+
+Ainda em 28/12, sobre 00cfe39e, mais 62 arquivos únicos, total de 104 analisados e 3.538 pendentes. As oito prioridades por nome foram lidas. [ELF e fontes AOSP](../docs/research/reconstrucao/elf.md) distinguem a inspeção de duas fixtures existentes da execução do loader. A classificação por texto, a transição de páginas, as decisões sobre splits, o fechamento após erro em dup e a identidade de vizinhos exigem controles independentes. Nenhuma alteração de contrato ou implementação aprovada.
