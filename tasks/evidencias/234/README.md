@@ -41,7 +41,11 @@ Diferenças do Android: o prazo (10 s em primeiro plano, 60 s em segundo) inclui
 
 **O botão "Sign in" não fazia nada até a `0.23.58+216`.** O mantenedor clicou e a tela não mudou. A loja pede a conta sem passar uma Activity e abre ela mesma o `LoginActivity` do microG. Nesse caso o r1 encerra a sessão de conta na hora (`getResponseAndClose`), e o Intent leva o objeto já encerrado. O Aether só aceitava objeto de sessão viva e cancelava a tela. Desde a `0.23.59+217` ele aceita também o de uma sessão que terminou entregando uma tela, que não faz mais nada. A janela de login abriu em duas de duas tentativas e foi fotografada em uma.
 
-O identificador está no `gservices.db` do microG, de onde a loja o lê. Não foi observado o uso dele pela loja. O login depende do mantenedor e ainda não foi feito. O motivo de uma recusa na sessão de fundo não chega a nenhum log: a saída da autoridade dela se perde, o que atrasou este diagnóstico. As sessões do registro foram apagadas porque o log do microG imprime o pedido inteiro.
+**O login termina e a loja não percebe.** O mantenedor entrou com uma conta na `0.23.59+217`. A conta foi gravada, e a loja registrou `No new account added: Assume the user canceled`. No cofre, nenhuma das duas contas do laboratório é visível para `com.android.vending`. A loja declara `GET_ACCOUNTS_PRIVILEGED`, que no Android só vale para app de sistema, e por isso lá ela vê todas. Aqui é um app comum, e `resolveAccountVisibility` do r1 esconde a conta. Que essa seja a única causa ainda falta provar com a loja.
+
+O privilégio não foi dado à loja, porque abriria todas as contas a ela. Desde a `0.23.60+218`, `aether accounts show <tipo> <nome> <pacote>` libera uma conta para um app, e `hide` desfaz. O que o autenticador fixou não muda. Falta a mesma opção no Settings ([AET-201](../../201-contas-locais.md)).
+
+O identificador está no `gservices.db` do microG, de onde a loja o lê. Não foi observado o uso dele pela loja. O motivo de uma recusa na sessão de fundo não chega a nenhum log: a saída da autoridade dela se perde, o que atrasou este diagnóstico. As sessões do registro foram apagadas porque o log do microG imprime o pedido inteiro.
 
 ## Exame do APK e pedido de token
 

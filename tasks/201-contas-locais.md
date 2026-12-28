@@ -86,6 +86,12 @@ Provado na `0.23.51+209`, com a tela desbloqueada: tela de outro app, consentime
 
 **Settings.** Listar e retirar essas escolhas na aba de contas, com a mesma regra no Core e na CLI. Entra como critério da [AET-182](182-configuracoes-android.md).
 
+## Quem vê a conta (28/12/2026)
+
+- [x] `aether accounts show` e `hide` liberam ou escondem uma conta para um app, sem mudar o que o autenticador fixou (`0.23.60+218`, teste `the_user_shows_and_hides_an_account_but_not_against_its_authenticator`).
+- [ ] Listar quem vê cada conta e mudar isso na aba de contas do Settings, pelo mesmo Core.
+- [ ] Oferecer essa escolha ao fim de um login pedido pelo próprio app, sem terminal.
+
 ## Escolha de conta (plano de 27/12/2026)
 
 **Hoje.** `AccountManager.newChooseAccountIntent` não abre nada, e `getAccountByTypeAndFeatures` com mais de uma conta recebe `UNSUPPORTED_OPERATION`. Os apps do Google começam o login por essa tela.

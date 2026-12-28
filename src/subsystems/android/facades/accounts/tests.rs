@@ -397,6 +397,39 @@ fn what_the_user_allows_survives_any_text_and_goes_with_the_app_or_the_account()
     assert!(left.visibility.is_empty() && left.owner_package == OWNER);
 }
 
+#[test]
+fn the_user_shows_and_hides_an_account_but_not_against_its_authenticator() {
+    let home = Scratch::new();
+    let mut accounts = home.vault();
+    invoke(&mut accounts, OWNER, ADD_ACCOUNT_EXPLICITLY, |w| {
+        account(w, TYPE);
+        w.i32(-1).i32(0).string(OWNER);
+    })
+    .unwrap();
+    let set = |package: &str, shown| set_shown(&home.0, TYPE, NAME, package, shown);
+    assert_eq!(seen(&mut accounts, OTHER), 0);
+    assert_eq!(set(OTHER, true).unwrap(), Some(()));
+    assert_eq!(seen(&mut accounts, OTHER), 1);
+    assert_eq!(seen(&mut accounts, "dev.third"), 0, "only for that app");
+    assert_eq!(set(OTHER, false).unwrap(), Some(()));
+    assert_eq!(seen(&mut accounts, OTHER), 0);
+
+    assert_eq!(set_shown(&home.0, TYPE, "nobody", OTHER, true).unwrap(), None);
+    assert!(set(OWNER, false).is_err() && set("a.b=1", true).is_err());
+    assert!(set(LEGACY_NOT_VISIBLE, true).is_err(), "not for every app");
+    let key = (TYPE.to_owned(), NAME.to_owned());
+    for (decided, shown) in [(VISIBILITY_NOT_VISIBLE, true), (VISIBILITY_VISIBLE, false)] {
+        accounts
+            .change(|records| {
+                let visibility = &mut records.get_mut(&key).unwrap().visibility;
+                io::Result::Ok(visibility.insert(OTHER.to_owned(), decided))
+            })
+            .unwrap();
+        assert!(set(OTHER, shown).is_err());
+        assert_eq!(seen(&mut accounts, OTHER), usize::from(!shown) as _);
+    }
+}
+
 /// A real app asks for one token with more than 512 bytes of scopes.
 #[cfg(feature = "keystore")]
 #[test]

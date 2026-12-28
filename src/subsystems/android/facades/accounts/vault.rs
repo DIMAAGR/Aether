@@ -606,6 +606,47 @@ pub fn revoke_tokens(
     })
 }
 
+/// The user lets `package` see the account, or hides it again, as the settings
+/// of Android do. `None` when there is no such account. What its authenticator
+/// decided for good is not for the user to change.
+pub fn set_shown(
+    home: &Path,
+    account_type: &str,
+    name: &str,
+    package: &str,
+    shown: bool,
+) -> io::Result<Option<()>> {
+    let key = (account_type.to_owned(), name.to_owned());
+    let refused = |reason: &str| Err(io::Error::new(io::ErrorKind::PermissionDenied, reason));
+    if !package.contains('.') || !valid_id(package) || package.contains(['=', ',', ':']) {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "invalid package"));
+    }
+    Vault::at(accounts_dir(home)).change(|records| {
+        let Some(record) = records.get_mut(&key) else {
+            return Ok(None);
+        };
+        if record.owner_package == package {
+            return refused("the authenticator always sees its accounts");
+        }
+        let now = super::resolved(Some(record), package);
+        if super::is_visible(now) == shown {
+            return Ok(Some(()));
+        }
+        if matches!(now, super::VISIBILITY_VISIBLE | super::VISIBILITY_NOT_VISIBLE) {
+            return refused("the authenticator decided this for good");
+        }
+        if !record.visibility.contains_key(package) && record.visibility.len() >= MAX_ENTRIES {
+            return refused("too many apps for one account");
+        }
+        let value = match shown {
+            true => super::VISIBILITY_USER_MANAGED_VISIBLE,
+            false => super::VISIBILITY_USER_MANAGED_NOT_VISIBLE,
+        };
+        record.visibility.insert(package.to_owned(), value);
+        Ok(Some(()))
+    })
+}
+
 /// Removes all accounts owned by an uninstalled authenticator package, and
 /// what the user or the owner of an account let the package have. How many
 /// accounts there were.

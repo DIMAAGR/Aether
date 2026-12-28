@@ -227,6 +227,8 @@ fn compute_raw(prev: &[String], current: &str) -> Vec<Candidate> {
         ("accounts", 1) => vec![
             Candidate::new("list", "List local accounts"),
             Candidate::new("remove", "Remove account by type and name"),
+            Candidate::new("show", "Let an app see an account"),
+            Candidate::new("hide", "Hide an account from an app"),
         ],
         ("display", 1) => vec![
             Candidate::new("zoom", "Get or set display zoom"),

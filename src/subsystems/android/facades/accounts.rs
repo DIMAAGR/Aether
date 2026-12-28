@@ -21,7 +21,7 @@ pub(super) use vault::Vault as Accounts;
 use vault::{AccountRecord, MAX_ENTRIES, MAX_SECRET_LEN, Records, valid_id};
 pub use vault::{
     AccountSummary, TokenGrant, list_public, list_token_grants, remove_account, remove_by_owner,
-    revoke_tokens,
+    revoke_tokens, set_shown,
 };
 
 pub const DESCRIPTOR: &str = "android.accounts.IAccountManager";

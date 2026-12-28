@@ -886,6 +886,27 @@ fn accounts_command(args: &[String]) -> i32 {
                 4
             }
         },
+        [verb @ ("show" | "hide"), account_type, name, package] => {
+            let shown = *verb == "show";
+            match accounts::set_shown(&home, account_type, name, package, shown) {
+                Ok(Some(())) if shown => {
+                    println!("{package} agora vê a conta {account_type} / {name}");
+                    0
+                }
+                Ok(Some(())) => {
+                    println!("{package} não vê mais a conta {account_type} / {name}");
+                    0
+                }
+                Ok(None) => {
+                    eprintln!("conta não encontrada: {account_type} / {name}");
+                    3
+                }
+                Err(e) => {
+                    eprintln!("accounts: não foi possível mudar quem vê a conta: {e}");
+                    4
+                }
+            }
+        }
         ["revoke", account_type, name, package] => {
             match accounts::revoke_tokens(&home, account_type, name, package) {
                 Ok(0) => {
@@ -903,7 +924,7 @@ fn accounts_command(args: &[String]) -> i32 {
             }
         }
         _ => usage_error(
-            "aether accounts <list [--json] | remove <tipo> <nome> | allowed [--json] | revoke <tipo> <nome> <pacote>>",
+            "aether accounts <list [--json] | remove <tipo> <nome> | show <tipo> <nome> <pacote> | hide <tipo> <nome> <pacote> | allowed [--json] | revoke <tipo> <nome> <pacote>>",
         ),
     }
 }
