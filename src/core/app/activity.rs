@@ -161,6 +161,8 @@ mod package_list;
 mod readiness;
 mod regime;
 mod reuse;
+mod session;
+use session::assets;
 mod role_apex;
 mod snapshot;
 pub mod startup;
@@ -363,14 +365,6 @@ enum Phase<'a> {
 }
 
 #[cfg(feature = "counter-audit")]
-fn counter_asset() -> (&'static Path, &'static [u8]) {
-    (
-        Path::new(concat!(env!("OUT_DIR"), "/counter-clicks")),
-        include_bytes!(concat!(env!("OUT_DIR"), "/counter-clicks")).as_slice(),
-    )
-}
-
-#[cfg(feature = "counter-audit")]
 fn counter_request(app: AdmittedApp, hold: Window<'_>, full_logs: bool, requested: bool) -> bool {
     full_logs && app == VisualFixture::Counter.app() && hold == Window::Interactive(25) && requested
 }
@@ -447,45 +441,6 @@ fn counter_load(command: &mut Command) -> io::Result<()> {
     Ok(())
 }
 
-#[cfg(feature = "counter-audit")]
-fn script_asset() -> (&'static Path, &'static [u8]) {
-    (
-        Path::new(concat!(env!("OUT_DIR"), "/app-script")),
-        include_bytes!(concat!(env!("OUT_DIR"), "/app-script")).as_slice(),
-    )
-}
-
-/// What draws web pages in that window, opened with the first page.
-fn web_asset() -> (&'static Path, &'static [u8]) {
-    (
-        {
-            #[cfg(feature = "bundled-runtime")]
-            {
-                static LIBRARY: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
-                LIBRARY.get_or_init(|| runtime_root().join("host/aether-web.dylib"))
-            }
-            #[cfg(not(feature = "bundled-runtime"))]
-            Path::new(concat!(env!("OUT_DIR"), "/aether-web.dylib"))
-        },
-        include_bytes!(concat!(env!("OUT_DIR"), "/aether-web.dylib")).as_slice(),
-    )
-}
-
-fn window_asset() -> (&'static Path, &'static [u8]) {
-    (
-        {
-            #[cfg(feature = "bundled-runtime")]
-            {
-                static WINDOW: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
-                WINDOW.get_or_init(|| runtime_root().join("host/aether-window"))
-            }
-            #[cfg(not(feature = "bundled-runtime"))]
-            Path::new(concat!(env!("OUT_DIR"), "/aether-window"))
-        },
-        include_bytes!(concat!(env!("OUT_DIR"), "/aether-window")).as_slice(),
-    )
-}
-
 fn session(
     workspace: &Path,
     store: &Path,
@@ -546,19 +501,12 @@ fn session(
     let script: Option<std::ffi::OsString> = None;
     let mut observations = Vec::new();
     if hosted {
-        let asset = window_asset();
-        #[cfg(feature = "counter-audit")]
-        let asset = if audit {
-            counter_asset()
-        } else if script.is_some() {
-            script_asset()
+        let asset = assets::executable(audit, script.is_some());
+        let window = if matches!(phase, Phase::Preview(..)) {
+            asset.verified_path()?
         } else {
-            asset
+            asset.path()
         };
-        let (window, expected) = asset;
-        if matches!(phase, Phase::Preview(..)) && fs::read(window)? != expected {
-            return Err(io::ErrorKind::InvalidData.into());
-        }
         command
             .arg("-I")
             .arg("tools/android_session/hosted.py")

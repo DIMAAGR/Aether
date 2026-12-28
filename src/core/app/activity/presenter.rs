@@ -73,25 +73,16 @@ fn command(
             "a janela em Rust ainda não aceita roteiros",
         ));
     }
-    #[cfg(feature = "counter-audit")]
-    let (binary, expected) = if counter.is_some() {
-        counter_asset()
-    } else if script.is_some() {
-        script_asset()
-    } else {
-        window_asset()
-    };
-    #[cfg(not(feature = "counter-audit"))]
-    let (binary, expected) = window_asset();
-    if !rust && fs::read(binary)? != expected {
-        return Err(io::ErrorKind::InvalidData.into());
-    }
     let mut cmd = if rust {
         let mut cmd = crate::platforms::process::sealed(std::env::current_exe()?);
         cmd.arg("__window");
         cmd
     } else {
-        crate::platforms::process::sealed(binary)
+        #[cfg(feature = "counter-audit")]
+        let asset = assets::executable(counter.is_some(), script.is_some());
+        #[cfg(not(feature = "counter-audit"))]
+        let asset = assets::executable(false, false);
+        crate::platforms::process::sealed(asset.verified_path()?)
     };
     cmd.env_clear().env("AETHER_DOCK_CONTROL", "1");
     // A Finder launcher already owns the Dock entry. This hint carries
@@ -111,10 +102,7 @@ fn command(
     }
     cmd.env("AETHER_WINDOW_ACTIONS_FD", actions.as_raw_fd().to_string());
     if let Some(pages) = pages {
-        let (library, expected) = web_asset();
-        if fs::read(library)? != expected {
-            return Err(io::ErrorKind::InvalidData.into());
-        }
+        let library = assets::WEB.verified_path()?;
         cmd.env("AETHER_WINDOW_PAGES_FD", pages.as_raw_fd().to_string())
             .env("AETHER_WINDOW_PAGES_LIBRARY", library);
     }

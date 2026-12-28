@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-28 · [AET-246](../../tasks/246-bases-core.md) · [Runtime assets](../research/reconstrucao/tdd_recursos.md).** Three focused controls covered shared selection, lazy window resolution and repeated validation. The library built in 164900.w0aNrKJG. No launcher or guest was started.
+
 **2026-12-28 · [AET-242](../../tasks/242-governanca-arquitetural.md) · [Rust paths](../research/reconstrucao/tdd_resolucao.md).** Four resolver cases and one allowlist check passed independently. External globs and uncertain configurations still require review.
 
 **2026-12-28 · [AET-244](../../tasks/244-perfil-hierarquico.md) · Capture lifetime.** Five exact [session controls](../research/reconstrucao/tdd_sessao_perfil.md) passed in the library. They covered queue drainage, expiry during production and consumption, bounded output and privacy of aggregate results. No launch benchmark.
