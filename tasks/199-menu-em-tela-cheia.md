@@ -156,3 +156,18 @@ A `0.23.55+213` corrigiu só metade. O gerenciador de janelas passou a aceitar a
 `aether stop` já fechava nesse caso.
 
 **Prova.** Suíte `keystore`: 1539 aprovados, 0 falhas, 22 ignorados (`run-20261227-224945.QDMJAL3i`). Sem comparação com o Android de referência. Não verificado: o tempo de abertura dos apps que passam por uma tela intermediária.
+
+## Tela translúcida mostra a de baixo (0.23.67+225)
+
+Uma Activity com tema translúcido ou flutuante aparecia sobre preto. No r1 ela não cobre a de baixo (`ActivityInfo.isTranslucentOrFloating`), que só é pausada e continua visível.
+
+- O tema declarado no manifesto decide, com os estilos pais do APK e os 51 estilos públicos da plataforma (`package/theme.rs`).
+- A de baixo mantém a janela, recebe `onPause` e, na volta, só `onResume`. Quando uma terceira cobre as duas, ambas recebem `onStop`.
+- Três falhas corrigidas junto: a tela em formato de diálogo que abria outra ficava esperando sem fim, a volta pedia de novo um foco que a de baixo já tinha, e o quadro de uma janela já escondida era recusado. Neste caso o buffer não voltava, e o app ficou 16 s preso.
+
+**Limites.**
+
+- Só duas imagens são compostas. Uma segunda translúcida sobre a primeira mostra preto no lugar das de baixo. O mesmo acontece ao voltar de uma terceira tela para a translúcida, porque a de baixo dela continua parada. No Android todas aparecem.
+- A leitura do tema ignora as variantes de noite e de tamanho.
+
+**Prova.** [`see-through-probe`](../tests/fixtures/see-through-probe), build reproduzível. Toda a pilha (abrir, voltar, reabrir, translúcida sobre translúcida, opaca sobre translúcida, translúcida sobre opaca) em dois roteiros com fotos, `rc=0`, com a ordem do ciclo de vida lida no registro do app. No AntennaPod, o cartão de um podcast abre sobre o resultado da busca. Suíte `keystore`: 1568 aprovados, 0 falhas, 22 ignorados (`run-20261228-065127.R8zsrWUO`). Nove apps do laboratório reabertos sem falha fatal. Sem comparação com o Android de referência.

@@ -32,7 +32,7 @@ const fn attr(name: &'static str, id: u32) -> AndroidAttr {
 const NAME: AndroidAttr = attr("name", 0x0101_0003);
 const LABEL: AndroidAttr = attr("label", 0x0101_0001);
 const ICON: AndroidAttr = attr("icon", 0x0101_0002);
-const THEME: AndroidAttr = attr("theme", 0x0101_0000);
+pub(super) const THEME: AndroidAttr = attr("theme", 0x0101_0000);
 const PERMISSION: AndroidAttr = attr("permission", 0x0101_0006);
 const PROCESS: AndroidAttr = attr("process", 0x0101_0011);
 const TASK_AFFINITY: AndroidAttr = attr("taskAffinity", 0x0101_0012);

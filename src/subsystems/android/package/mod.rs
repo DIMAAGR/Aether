@@ -19,6 +19,7 @@ mod dex;
 mod inspection;
 mod inventory;
 mod resource_table;
+mod theme;
 pub mod signature;
 #[cfg(feature = "keystore")]
 pub(crate) mod contents;

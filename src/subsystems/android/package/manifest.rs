@@ -242,6 +242,8 @@ pub(super) struct Declared {
     /// Unexpected child elements inside `<uses-configuration>` or `<uses-feature>`.
     pub(super) config_unmodelled: bool,
     pub(super) queries: super::visibility::Queries,
+    /// The themes in use that are translucent or floating.
+    see_through: Vec<u32>,
     pub(super) unmodelled: Vec<String>,
 }
 
@@ -381,6 +383,35 @@ impl Declared {
             .filter(|attribute| matches!(attribute.value, Value::Reference(_)))
     }
 
+    /// Themes of the package itself. One of the platform needs no table.
+    fn own_themes(&self) -> Vec<u32> {
+        let mut themes: Vec<u32> = (self.explicit_activities.iter())
+            .chain(&self.aliases)
+            .map(|(_, attributes)| attributes)
+            .chain(&self.launcher)
+            .chain(self.launcher_alias.iter().map(|(_, target)| target))
+            .chain(&self.application)
+            .filter_map(|attributes| {
+                attributes.iter().find_map(|attribute| match attribute.value {
+                    Value::Reference(id) if attribute.resource_id == Some(super::app_info::THEME.id) => Some(id),
+                    _ => None,
+                })
+            })
+            .collect();
+        themes.sort_unstable();
+        themes.dedup();
+        themes
+    }
+
+    /// Whether an Activity with `theme` leaves the one below on screen.
+    pub(super) fn is_see_through(&self, theme: u32) -> bool {
+        self.see_through.contains(&theme) || super::theme::see_through(&[], theme)
+    }
+
+    pub(super) fn needs_resources(&mut self) -> bool {
+        self.has_component_references() || self.own_themes().iter().any(|id| id >> 24 != 1)
+    }
+
     pub(super) fn has_component_references(&mut self) -> bool {
         self.component_references().next().is_some()
     }
@@ -403,6 +434,8 @@ impl Declared {
     /// one, which no configuration changes: `getNonConfigurationString`. Any
     /// other stays a reference, refused when it is needed.
     pub(super) fn resolve_components(&mut self, table: &[u8]) {
+        self.see_through = self.own_themes();
+        (self.see_through).retain(|&theme| super::theme::see_through(table, theme));
         const TYPE_STRING: u8 = 0x03;
         const TYPE_FLOAT: u8 = 0x04;
         const TYPE_FIRST_INT: u8 = 0x10;

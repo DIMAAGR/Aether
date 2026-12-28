@@ -16,7 +16,7 @@
 use super::{
     window_authority::WindowAuthority,
     window_parcels::SESSION,
-    window_session::{self, Answer, Compositor, Process, WindowSessions},
+    window_session::{self, Answer, Compositor, Process, Switch, WindowSessions},
 };
 use crate::subsystems::android::{
     activity::authority::App,
@@ -35,6 +35,10 @@ mod window_id;
 pub(super) const OFFER_WINDOW: u32 = u32::from_be_bytes(*b"_AWW");
 pub(crate) const REPLACE_ACTIVITY: u32 = u32::from_be_bytes(*b"_AWR");
 pub(crate) const PUSH_ACTIVITY: u32 = u32::from_be_bytes(*b"_AWP");
+/// The same, of one that leaves the Activity below on screen.
+pub(crate) const PUSH_SEE_THROUGH: u32 = u32::from_be_bytes(*b"_AWT");
+/// The way back from it.
+pub(crate) const POP_SEE_THROUGH: u32 = u32::from_be_bytes(*b"_AWU");
 pub(crate) const POP_ACTIVITY: u32 = u32::from_be_bytes(*b"_AWB");
 pub(crate) const CHANGE_LANGUAGE: u32 = u32::from_be_bytes(*b"_AWL");
 /// The size of the window reached the configuration of its Activity.
@@ -354,7 +358,13 @@ impl<'a, A: App> WindowManager<'a, A> {
         let mut request = Reader::with_objects(call.parcel, call.objects);
         if matches!(
             call.code,
-            REPLACE_ACTIVITY | PUSH_ACTIVITY | POP_ACTIVITY | CHANGE_LANGUAGE | CHANGE_SIZE
+            REPLACE_ACTIVITY
+                | PUSH_ACTIVITY
+                | PUSH_SEE_THROUGH
+                | POP_ACTIVITY
+                | POP_SEE_THROUGH
+                | CHANGE_LANGUAGE
+                | CHANGE_SIZE
         ) {
             let denied = || Refusal::Exception(EX_SECURITY, "invalid activity transfer".into());
             if call.node != self.root
@@ -411,7 +421,13 @@ impl<'a, A: App> WindowManager<'a, A> {
                 _ => self.windows.switch_activity(
                     previous,
                     next,
-                    call.code == POP_ACTIVITY,
+                    match call.code {
+                        POP_ACTIVITY => Switch::Back { stayed: false },
+                        POP_SEE_THROUGH => Switch::Back { stayed: true },
+                        code => Switch::Over {
+                            see_through: code == PUSH_SEE_THROUGH,
+                        },
+                    },
                     compositor,
                 ),
             }
@@ -620,7 +636,9 @@ impl<'a, A: App> WindowManager<'a, A> {
                 OPEN_SESSION
                     | REPLACE_ACTIVITY
                     | PUSH_ACTIVITY
+                    | PUSH_SEE_THROUGH
                     | POP_ACTIVITY
+                    | POP_SEE_THROUGH
                     | CHANGE_LANGUAGE
                     | CHANGE_SIZE
                     | GET_CURRENT_ANIMATOR_SCALE

@@ -332,6 +332,20 @@ impl PackageAuthority {
         self.direct_activity(app, bound_process, class)
     }
 
+    /// r1 `ActivityRecord.occludesParent`, negated.
+    pub(crate) fn see_through(
+        &self,
+        app: &parcel_info::ApplicationInfo,
+        activity: &parcel_info::ActivityInfo,
+    ) -> bool {
+        let theme = if activity.theme != 0 { activity.theme } else { app.theme };
+        let name = app.item.package_name.as_deref();
+        u32::try_from(app.uid)
+            .ok()
+            .and_then(|uid| self.own(uid, name?).ok())
+            .is_some_and(|package| package.manifest.declared.is_see_through(theme as u32))
+    }
+
     /// The one activity of the caller's own package whose filters accept an
     /// implicit Intent. r1 asks the person when there are more, which nothing
     /// here does, and an app of API 34 reaches only exported ones.

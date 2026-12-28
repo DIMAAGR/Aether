@@ -366,7 +366,11 @@ impl Service for SurfaceFlinger<'_> {
             }
             // A refused change may still have hidden the dialogs of the base.
             // Draw it without them, so that the caller can ask again.
-            self.retry_update |= transition;
+            self.retry_update |= transition
+                || matches!(
+                    call.code,
+                    super::window_manager::PUSH_SEE_THROUGH | super::window_manager::POP_SEE_THROUGH
+                );
             return answer.parcel;
         }
         if self.reply_flags(call.node, call.code) == STATUS_CODE {
@@ -639,11 +643,16 @@ impl Service for SurfaceFlinger<'_> {
             // Nothing latches those frames, so they go back at once.
             if let Some(WindowSlot::Ready(manager)) = &self.managed {
                 for (&id, queue) in &mut self.pending {
-                    if !queue.withdrawn()
-                        && manager.covered_dialog(id)
-                        && !self.panel.holds_dialog(id)
-                    {
+                    if !manager.covered_dialog(id) {
+                        continue;
+                    }
+                    // Accepted from now on: a refused one would keep its buffer
+                    // and block the app.
+                    if !queue.withdrawn() {
                         queue.withdraw();
+                    }
+                    // The one on screen goes back once the panel let it go.
+                    if !self.panel.holds_dialog(id) {
                         if let Err(error) = queue.release_hidden(id, |listener, code, parcel| {
                             self.binder.notify_parcel(listener, code, parcel)
                         }) {

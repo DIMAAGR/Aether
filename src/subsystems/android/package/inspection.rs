@@ -266,7 +266,7 @@ pub(crate) fn resolve_manifest_components(
     file: &std::fs::File,
     manifest: &mut super::Manifest,
 ) -> std::io::Result<()> {
-    if manifest.declared.has_component_references() {
+    if manifest.declared.needs_resources() {
         with_peeked_entry(file, "resources.arsc", MAX_ENTRY_SIZE, |table| {
             manifest.declared.resolve_components(table);
         })?;
@@ -342,7 +342,7 @@ fn whole_manifest(archive: &ZipArchive<'_>, budget: &mut Budget) -> Result<super
     let bytes = budget.read(archive, entry, MAX_MANIFEST_SIZE)?;
     let mut manifest =
         manifest::parse(&bytes).map_err(|e| ApkError::new(ErrorKind::Manifest, e))?;
-    if manifest.declared.has_component_references()
+    if manifest.declared.needs_resources()
         && let Some(entry) = archive.find("resources.arsc")
     {
         let table = budget.read(archive, entry, MAX_ENTRY_SIZE)?;

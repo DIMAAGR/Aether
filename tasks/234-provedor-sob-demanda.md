@@ -42,3 +42,15 @@ Os quatro estão implementados. No 4, o processo da tela já existe e espera: co
 ## Risco e reversão
 
 A sessão de fundo passa a ter processo principal sem tela. Abrir a janela depois precisa continuar funcionando. Reversão: voltar à escolha pela tela inicial.
+
+## Leituras repetidas de `resources.arsc` · 28/12/2026
+
+A [tela translúcida](199-menu-em-tela-cheia.md#tela-translúcida-mostra-a-de-baixo-02367225) precisa dos temas do APK. Medição com relógio temporário na build de auditoria, uma abertura de cada app:
+
+| App | Leituras | Cada uma |
+| --- | --- | --- |
+| AntennaPod | 5 | 7,9 a 9,8 ms |
+| VLC | 4 | 13,9 a 14,4 ms |
+| Fossify Math | 1 | 8,2 ms |
+
+Quase tudo é a leitura do arquivo. Interpretar os temas custou de 0,03 a 0,9 ms. AntennaPod e VLC já liam a tabela por terem referências nos componentes. No Fossify Math a leitura é nova. Guardar o manifesto resolvido junto do APK verificado evitaria as repetições, de 32 a 42 ms nesses dois apps. É o mesmo critério das reinspeções redundantes desta tarefa.

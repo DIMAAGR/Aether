@@ -100,6 +100,11 @@ pub(super) struct Task {
     waiting: u8,
     /// The host closed the window in the middle of a transition.
     pub(super) close: bool,
+    /// The covered Activity that stays on screen under a see-through one. r1
+    /// only pauses it, so it keeps its window and resumes without starting.
+    pub(super) awake: Option<u64>,
+    /// It stops after all, because an opaque one covers both.
+    stopping: Option<u64>,
 }
 
 #[derive(Default, PartialEq)]
@@ -755,8 +760,11 @@ impl<A: App> ActivityAuthority<'_, A> {
                 phase: Visit::Stopped,
                 ..
             }
-        ) && let Some(token) = self.task.finishing.pop()
+        ) && let Some(at) = (self.task.finishing.iter())
+            // The window of the one on top stands on the window of this one.
+            .rposition(|token| Some(*token) != self.task.awake)
         {
+            let token = self.task.finishing.remove(at);
             if let Handoff::Visiting { parent, child, .. } = self.handoff
                 && parent == token
             {
@@ -1420,6 +1428,18 @@ impl<A: App> ActivityAuthority<'_, A> {
             Handoff::Covering { .. } if token == ACTIVITY_TOKEN => {
                 self.finish_covered(token, code, data);
             }
+            Handoff::Visiting { parent, child, .. }
+                if *child == token
+                    && self.task.awake == Some(*parent)
+                    && self.task.finishing.contains(parent)
+                    && resumed
+                    && idle =>
+            {
+                // It only waited for this one to leave.
+                self.task.awake = None;
+                self.sweep();
+                return self.finish_token(token, code, data);
+            }
             Handoff::Visiting {
                 child,
                 phase,
@@ -1622,19 +1642,44 @@ impl<A: App> ActivityAuthority<'_, A> {
         matches!(self.handoff, Handoff::Visiting { parent, .. } if parent == token)
     }
 
+    /// One see-through Activity shows the one below. Another above it covers
+    /// both, which r1 does not do: only two images are composed here.
+    fn push_change(&self, parent: u64, launch: &LaunchActivity) -> WindowChange {
+        let packages = self.start.packages.as_ref();
+        if self.window_drawn
+            && self.task.awake.is_none()
+            && !self.task.finishing.contains(&parent)
+            && packages.is_some_and(|p| p.see_through(&self.start.bind.info, &launch.info))
+        {
+            WindowChange::PushSeeThrough
+        } else {
+            WindowChange::Push
+        }
+    }
+
     fn push_activity(&mut self) -> Result<(), Refusal> {
-        let Handoff::Pushing { parent, child, .. } = self.handoff else {
+        let Handoff::Pushing {
+            parent,
+            child,
+            ref launch,
+            ..
+        } = self.handoff
+        else {
             unreachable!()
         };
+        let push = self.push_change(parent, launch);
         // The only one of the task left without a window of its own.
         let bare = !self.window_drawn && !self.window_presented && self.ancestors.is_empty();
         let change = if bare {
             WindowChange::Replace
         } else {
-            WindowChange::Push
+            push
         };
         if !self.transfer(change, parent, child)? {
             return Ok(());
+        }
+        if change == WindowChange::PushSeeThrough {
+            self.task.awake = Some(parent);
         }
         let Handoff::Pushing {
             mut launch,
@@ -1695,6 +1740,10 @@ impl<A: App> ActivityAuthority<'_, A> {
             };
         }
         let child = self.free_token()?;
+        let push = match &self.handoff {
+            Handoff::Covering { launch, .. } => self.push_change(ACTIVITY_TOKEN, launch),
+            _ => return Ok(()),
+        };
         let Handoff::Covering { attempts, .. } = &mut self.handoff else {
             return Ok(());
         };
@@ -1702,7 +1751,7 @@ impl<A: App> ActivityAuthority<'_, A> {
         *attempts += 1;
         let last = *attempts == ATTEMPTS;
         let change = self.app.change_activity(
-            WindowChange::Push,
+            push,
             self.window.as_ref(),
             ACTIVITY_TOKEN,
             child,
@@ -1725,6 +1774,9 @@ impl<A: App> ActivityAuthority<'_, A> {
         else {
             unreachable!()
         };
+        if push == WindowChange::PushSeeThrough {
+            self.task.awake = Some(ACTIVITY_TOKEN);
+        }
         self.next_token += 4;
         self.window_drawn = false;
         std::mem::swap(&mut self.start.launch, &mut launch);
@@ -1880,21 +1932,37 @@ impl<A: App> ActivityAuthority<'_, A> {
         if let Handoff::Visiting { parent, phase, .. } = &mut self.handoff
             && *phase == Visit::Drawing
         {
+            if self.task.awake == Some(*parent) {
+                *phase = Visit::Stopped;
+                return Ok(());
+            }
             *phase = Visit::Stopping;
             let token = Token::Node(*parent);
-            self.schedule(&[Item::Stop { token }])?;
+            let mut items = vec![Item::Stop { token }];
+            self.task.stopping = self.task.awake.take();
+            if let Some(awake) = self.task.stopping {
+                items.push(Item::Stop {
+                    token: Token::Node(awake),
+                });
+            }
+            self.schedule(&items)?;
         }
         Ok(())
     }
 
     pub(super) fn stopped(&mut self, call: &Call<'_>, r: &mut Reader<'_>) -> bool {
-        let Handoff::Visiting { parent, phase, .. } = &mut self.handoff else {
+        if call.objects != [r.position()] {
+            return false;
+        }
+        let Ok(Some(token)) = r.nullable_local_binder() else {
             return false;
         };
-        if *phase != Visit::Stopping
-            || call.objects != [r.position()]
-            || r.nullable_local_binder().ok() != Some(Some(*parent))
-        {
+        let below = self.task.stopping == Some(token);
+        let covered = matches!(
+            self.handoff,
+            Handoff::Visiting { parent, phase: Visit::Stopping, .. } if parent == token
+        );
+        if !below && !covered {
             return false;
         }
         // Only the still-live instance can resume here. No class loading,
@@ -1910,7 +1978,13 @@ impl<A: App> ActivityAuthority<'_, A> {
         if r.i32().ok() != Some(0) || r.i32().ok() != Some(0) || !r.is_empty() {
             return false;
         }
-        *phase = Visit::Stopped;
+        if below {
+            self.task.stopping = None;
+            return true;
+        }
+        if let Handoff::Visiting { phase, .. } = &mut self.handoff {
+            *phase = Visit::Stopped;
+        }
         self.settle();
         true
     }
@@ -1919,8 +1993,19 @@ impl<A: App> ActivityAuthority<'_, A> {
         let Handoff::Visiting { parent, child, .. } = self.handoff else {
             unreachable!()
         };
-        if !self.transfer(WindowChange::Pop, child, parent)? {
+        let stayed = self.task.awake == Some(parent);
+        let change = if stayed {
+            WindowChange::PopSeeThrough
+        } else {
+            WindowChange::Pop
+        };
+        if !self.transfer(change, child, parent)? {
             return Ok(());
+        }
+        if stayed {
+            self.task.awake = None;
+            // Its first frame is on screen already.
+            self.window_drawn = true;
         }
         let Handoff::Visiting { launch, phase, .. } = std::mem::take(&mut self.handoff) else {
             unreachable!()

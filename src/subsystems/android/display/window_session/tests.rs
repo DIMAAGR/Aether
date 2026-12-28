@@ -130,6 +130,7 @@ pub(in crate::subsystems::android::display) fn counter() -> Process {
         layout: display().fullscreen(base, 2).unwrap(),
         told: None,
         opened: false,
+        see_through: false,
     }
 }
 
@@ -1392,7 +1393,7 @@ fn a_resized_activity_returns_with_its_size() {
         b.sessions.switch_activity(
             from,
             to,
-            returning,
+            turn(returning),
             &mut Compositor {
                 presented_base: b.windows.scene().latched,
                 windows: &mut b.windows,
@@ -1497,7 +1498,7 @@ fn an_activity_without_a_window_gives_its_place() {
         b.sessions.switch_activity(
             from,
             to,
-            returning,
+            turn(returning),
             &mut Compositor {
                 presented_base: b.windows.scene().latched,
                 windows: &mut b.windows,
@@ -1560,9 +1561,9 @@ fn an_activity_that_stays_hidden_can_be_covered_and_a_late_one_cannot() {
             },
         )
     }
-    let switch = |b: &mut Bench<'_>, from, to, back| {
+    let switch = |b: &mut Bench<'_>, from, to, back: bool| {
         let (sessions, mut compositor) = compositor(b);
-        sessions.switch_activity(from, to, back, &mut compositor)
+        sessions.switch_activity(from, to, turn(back), &mut compositor)
     };
     let announce = |b: &mut Bench<'_>| {
         let (sessions, compositor) = compositor(b);
@@ -1620,11 +1621,11 @@ fn an_activity_that_drew_nothing_can_be_covered_and_its_late_frame_stays_hidden(
     process.factor = 1.;
     b.sessions.admit(process).unwrap();
     let msg = |id, token, client| translate(line(id, "request"), Some(token), |_| client);
-    let switch = |b: &mut Bench<'_>, from, to, back| {
+    let switch = |b: &mut Bench<'_>, from, to, back: bool| {
         b.sessions.switch_activity(
             from,
             to,
-            back,
+            turn(back),
             &mut Compositor {
                 presented_base: b.windows.scene().latched,
                 windows: &mut b.windows,
@@ -1678,7 +1679,7 @@ fn a_covered_activity_hides_its_menu_and_recovers_it() {
         b.sessions.switch_activity(
             from,
             to,
-            returning,
+            turn(returning),
             &mut Compositor {
                 presented_base: b.windows.scene().latched,
                 windows: &mut b.windows,
@@ -1706,7 +1707,7 @@ fn a_covered_activity_hides_its_menu_and_recovers_it() {
     let blocked = b.sessions.switch_activity(
         17,
         18,
-        false,
+        OVER,
         &mut Compositor {
             presented_base: None,
             windows: &mut b.windows,
@@ -2144,11 +2145,11 @@ fn only_the_presented_base_can_yield_and_recover_its_own_channel() {
         process.activity_token = Binder::Handle(17);
         bench.sessions.admit(process).unwrap();
         let mut channels = Vec::new();
-        let switch = |b: &mut Bench<'_>, from, to, back| {
+        let switch = |b: &mut Bench<'_>, from, to, back: bool| {
             b.sessions.switch_activity(
                 from,
                 to,
-                back,
+                turn(back),
                 &mut Compositor {
                     presented_base: b.presented.then_some(b.windows.scene().latched).flatten(),
                     windows: &mut b.windows,
@@ -2310,7 +2311,7 @@ fn calculator_paused_base_releases_keep_screen_on_without_regaining_focus() {
         .switch_activity(
             17,
             18,
-            false,
+            OVER,
             &mut Compositor {
                 presented_base: Some(layer),
                 windows: &mut b.windows,
@@ -2345,11 +2346,11 @@ fn three_presented_bases_return_only_to_the_immediate_caller() {
     let mut process = counter();
     process.activity_token = Binder::Handle(17);
     bench.sessions.admit(process).unwrap();
-    let switch = |b: &mut Bench<'_>, from, to, back| {
+    let switch = |b: &mut Bench<'_>, from, to, back: bool| {
         b.sessions.switch_activity(
             from,
             to,
-            back,
+            turn(back),
             &mut Compositor {
                 presented_base: b.windows.scene().latched,
                 windows: &mut b.windows,
@@ -2562,11 +2563,11 @@ fn a_covered_activity_replaces_its_window_and_shows_it_when_it_returns() {
         request.handle(&mut objects, client);
         (request.bytes, objects)
     };
-    let switch = |b: &mut Bench<'_>, from, to, back| {
+    let switch = |b: &mut Bench<'_>, from, to, back: bool| {
         b.sessions.switch_activity(
             from,
             to,
-            back,
+            turn(back),
             &mut Compositor {
                 presented_base: b.windows.scene().latched,
                 windows: &mut b.windows,
@@ -2842,6 +2843,108 @@ fn standalone_dialog_activity_centers_and_resizes_without_changing_activity_conf
     assert_eq!(b.sessions.windows[0].layout.unwrap().extent, [900, 600]);
 }
 
+const OVER: Switch = Switch::Over { see_through: false };
+
+fn turn(back: bool) -> Switch {
+    if back { Switch::Back { stayed: false } } else { OVER }
+}
+
+/// A opens B, whose theme leaves A on screen, and B opens C.
+#[test]
+fn a_see_through_activity_shows_the_one_below_and_can_be_covered() {
+    let app = Recorder::default();
+    let mut b = Bench::new(&app);
+    b.sessions.processes.clear();
+    let mut process = counter();
+    process.activity_token = Binder::Handle(17);
+    process.factor = 1.;
+    b.sessions.admit(process).unwrap();
+    let msg = |id, token, client| translate(line(id, "request"), Some(token), |_| client);
+    let switch = |b: &mut Bench<'_>, from, to, change| {
+        b.sessions.switch_activity(
+            from,
+            to,
+            change,
+            &mut Compositor {
+                presented_base: b.windows.scene().latched,
+                windows: &mut b.windows,
+                display: display(),
+                next_node: &mut b.next_node,
+            },
+        )
+    };
+    let hidden = |b: &Bench<'_>, layer| {
+        let scene = b.windows.scene();
+        scene.windows.iter().find(|w| w.layer == layer).unwrap().hidden
+    };
+    let mut channels = Vec::new();
+    let mut open = |b: &mut Bench<'_>, token, client| {
+        let added = b.call(ADD_TO_DISPLAY_AS_USER, &msg("54", token, client));
+        assert_eq!(exception(&added), 0);
+        channels.push(added.parcel.file.clone());
+        assert_eq!(exception(&b.call(RELAYOUT, &msg("61", token, client))), 0);
+        assert_eq!(b.call(FINISH_DRAWING, &msg("64", token, client)).drawn, Some(PID));
+    };
+    open(&mut b, 17, WINDOW);
+    let first = b.sessions.windows[0].app.surface;
+    b.windows.latch(first, display()).unwrap();
+    b.presented = true;
+
+    // The one below keeps its window and gets the input back at once, also
+    // from one that never had a window.
+    for drawn in [false, true] {
+        switch(&mut b, 17, 18, Switch::Over { see_through: true }).unwrap();
+        assert!(!hidden(&b, first));
+        if drawn {
+            open(&mut b, 18, WINDOW + 3);
+        }
+        switch(&mut b, 18, 17, Switch::Back { stayed: true }).unwrap();
+        assert!(!b.sessions.windows[0].returning && !hidden(&b, first));
+        let scene = b.windows.scene();
+        let base = scene.windows.iter().find(|w| w.layer == first).unwrap();
+        assert!(b.windows.permits_input(base) && scene.dialog(base).is_none());
+    }
+    assert!(switch(&mut b, 17, 18, Switch::Back { stayed: true }).is_err());
+    let mut request = Writer::default();
+    let mut objects = Vec::new();
+    request.interface("android.view.IWindowSession");
+    request.handle(&mut objects, WINDOW + 3);
+    assert_eq!(exception(&b.call(REMOVE, &(request.bytes, objects))), 0);
+    let scene = b.windows.scene();
+    let base = scene.windows.iter().find(|w| w.layer == first).unwrap();
+    assert!(b.windows.permits_input(base));
+
+    switch(&mut b, 17, 18, Switch::Over { see_through: true }).unwrap();
+    open(&mut b, 18, WINDOW + 1);
+    let second = b.sessions.windows[1].app.surface;
+    assert!(b.sessions.windows[1].is_floating_activity());
+    assert!(!hidden(&b, first) && !hidden(&b, second));
+
+    // An opaque one hides both, and each one comes back in its turn.
+    switch(&mut b, 18, 19, OVER).unwrap();
+    assert!(hidden(&b, first) && hidden(&b, second));
+    open(&mut b, 19, WINDOW + 2);
+    let third = b.sessions.windows[2].app.surface;
+    assert!(b.sessions.windows[2].dialog.is_none());
+    b.windows.latch(third, display()).unwrap();
+    for (at, from, to) in [(1, 19, 18), (0, 18, 17)] {
+        switch(&mut b, from, to, turn(true)).unwrap();
+        let client = WINDOW + at as u32;
+        assert_eq!(exception(&b.call(RELAYOUT, &msg("61", to, client))), 0);
+        assert_eq!(b.call(FINISH_DRAWING, &msg("64", to, client)).drawn, Some(PID));
+        let layer = b.sessions.windows[at].app.surface;
+        b.windows.latch(layer, display()).unwrap();
+        let scene = b.windows.scene();
+        let top = scene.windows.iter().find(|w| w.layer == layer).unwrap();
+        assert!(b.windows.permits_input(top));
+        let mut request = Writer::default();
+        let mut objects = Vec::new();
+        request.interface("android.view.IWindowSession");
+        request.handle(&mut objects, client + 1);
+        assert_eq!(exception(&b.call(REMOVE, &(request.bytes, objects))), 0);
+    }
+}
+
 #[test]
 fn dialog_activity_preserves_underlying_activity_focus_and_return() {
     let app = Recorder::default();
@@ -2860,11 +2963,11 @@ fn dialog_activity_preserves_underlying_activity_focus_and_return() {
         request.handle(&mut objects, client);
         (request.bytes, objects)
     };
-    let switch = |b: &mut Bench<'_>, from, to, back| {
+    let switch = |b: &mut Bench<'_>, from, to, back: bool| {
         b.sessions.switch_activity(
             from,
             to,
-            back,
+            turn(back),
             &mut Compositor {
                 presented_base: b.windows.scene().latched,
                 windows: &mut b.windows,

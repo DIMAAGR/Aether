@@ -188,7 +188,11 @@ const EX_UNSUPPORTED_OPERATION: i32 = -7;
 pub(crate) enum WindowChange {
     Replace,
     Push,
+    /// Over one that stays on screen.
+    PushSeeThrough,
     Pop,
+    /// Back to the one that stayed on screen.
+    PopSeeThrough,
 }
 
 /// What the authority needs from the app's process.
@@ -251,7 +255,8 @@ impl App for HostService {
         new: u64,
     ) -> io::Result<()> {
         use crate::android::display::window_manager::{
-            OFFER_DESCRIPTOR, POP_ACTIVITY, PUSH_ACTIVITY, REPLACE_ACTIVITY,
+            OFFER_DESCRIPTOR, POP_ACTIVITY, POP_SEE_THROUGH, PUSH_ACTIVITY, PUSH_SEE_THROUGH,
+            REPLACE_ACTIVITY,
         };
         let window = window.ok_or(io::ErrorKind::NotConnected)?;
         let mut request = Writer::default();
@@ -264,7 +269,9 @@ impl App for HostService {
             match change {
                 WindowChange::Replace => REPLACE_ACTIVITY,
                 WindowChange::Push => PUSH_ACTIVITY,
+                WindowChange::PushSeeThrough => PUSH_SEE_THROUGH,
                 WindowChange::Pop => POP_ACTIVITY,
+                WindowChange::PopSeeThrough => POP_SEE_THROUGH,
             },
             &Parcel::new(request.bytes, objects),
         )

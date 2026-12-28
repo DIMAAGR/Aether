@@ -132,3 +132,7 @@ Estado em 26/12/2026: entregue na `0.23.39+197`, com a feature `zephyr-core`, de
 - [ ] Testes diferenciais de damage tracking comparando **pixel-a-pixel** saída com invalidação parcial vs composição integral (múltiplos rects sobrepostos, transparência/sombra cruzando borda do rect, idade desatualizada, buffer novo após `Z02` release).
 - [ ] Controles negativos: damage fora dos limites da superfície, coordenadas invertidas/negativas, contagem excessiva, overflow e `age` inválida → fallback integral seguro sem artefato nem crash.
 - [ ] Medição em apps reais (`Z11`): `Notes` com cursor piscando (`Editor.Blink`), listas em scroll parcial, animações localizadas e vídeo sobreposto — comprovar redução real de pixels processados, bytes transferidos e CPU de composição.
+
+## Mais de duas janelas de Activity na composição · 28/12/2026
+
+A [tela translúcida](199-menu-em-tela-cheia.md#tela-translúcida-mostra-a-de-baixo-02367225) reaproveita o painel dos diálogos, que admite uma base e uma modal. O compositor próprio deve admitir a pilha inteira de Activities visíveis: uma translúcida sobre outra, e a de baixo de volta quando a terceira tela sai. Critério: a `see-through-probe` sem nenhuma área preta, com o ciclo de vida do r1 (a de baixo volta a ficar visível com `onRestart` e `onStart`, e é pausada).

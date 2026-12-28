@@ -522,7 +522,6 @@ pub(super) fn supported_activity(attrs: &LayoutParams) -> bool {
         && attrs.alpha == 1.
         && (0.0..=1.0).contains(&dim)
         && attrs.input_features == 0
-        && attrs.blur_behind_radius == 0
 }
 
 /// r1 `Gravity.apply` + `Gravity.applyDisplay` for one axis in the hosted LTR

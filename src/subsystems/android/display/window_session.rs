@@ -107,6 +107,17 @@ pub(crate) struct Process {
     pub(super) told: Option<([i32; 2], bool)>,
     /// This Activity had a base window at some point.
     pub(super) opened: bool,
+    /// The theme of this Activity leaves the one below on screen.
+    pub(super) see_through: bool,
+}
+
+/// How the Activity on top changes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Switch {
+    /// `see_through` leaves the one below as it is on screen.
+    Over { see_through: bool },
+    /// `stayed` is the way back from one that did.
+    Back { stayed: bool },
 }
 
 impl Process {
@@ -153,6 +164,7 @@ impl Process {
             layout,
             told: None,
             opened: false,
+            see_through: false,
         })
     }
 }
@@ -220,6 +232,9 @@ struct Window {
     /// A `TYPE_BASE_APPLICATION` that asked for dialog/floating layout on its
     /// own without a parent base window underneath.
     floating: bool,
+    /// It floated until another Activity covered it. Its frames go back to
+    /// the app, which draws until it is stopped.
+    leaves: bool,
     /// `WindowInsets.Type` of what the app wants to see.
     bars: i32,
     back: Option<BackCallback>,
@@ -236,7 +251,10 @@ impl Window {
     /// A base that its app keeps hidden, as one that opens another Activity
     /// when it returns. It never draws, so nothing waits for it.
     fn yields(&self) -> bool {
-        self.concealed && self.undrawn()
+        self.concealed
+            && !self.shown
+            && self.background.is_none()
+            && (self.dialog.is_none() || self.is_floating_activity())
     }
 
     /// A base on top that has shown nothing yet. r1 `completePause` resumes the
@@ -638,10 +656,11 @@ impl<'a, A: App> WindowSessions<'a, A> {
         &mut self,
         previous: u32,
         next: u32,
-        returning: bool,
+        change: Switch,
         compositor: &mut Compositor<'_, '_>,
     ) -> io::Result<()> {
         use io::ErrorKind::{PermissionDenied, ResourceBusy};
+        let returning = matches!(change, Switch::Back { .. });
         if next == 0 || next == previous || (!returning && self.owns_handle(next)) {
             return Err(PermissionDenied.into());
         }
@@ -651,6 +670,16 @@ impl<'a, A: App> WindowSessions<'a, A> {
             .find(|p| p.activity_token == Binder::Handle(previous))
             .ok_or(PermissionDenied)?;
         let owner = (process.pid, process.uid);
+        // One that leaves the Activity below on screen is not a base window.
+        let floating = self.windows.iter().rposition(|w| {
+            (w.pid, w.uid) == owner && w.background.is_none() && w.is_floating_activity()
+        });
+        if let Some(at) = floating.filter(|_| !returning) {
+            return self.cover_floating(at, previous, next, compositor);
+        }
+        if change == (Switch::Back { stayed: true }) {
+            return self.leave_floating(owner, previous, next, compositor);
+        }
         let bases: Vec<usize> = (0..self.windows.len())
             .rev()
             .filter(|&at| {
@@ -671,6 +700,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
                 }
                 self.app.forget(previous, false)?;
                 process.activity_token = Binder::Handle(next);
+                process.see_through = change == Switch::Over { see_through: true };
                 process.opened = true;
                 self.uncover(parent, next);
             } else {
@@ -680,6 +710,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
                     return Err(error);
                 }
                 process.activity_token = Binder::Handle(next);
+                process.see_through = change == Switch::Over { see_through: true };
             }
             return Ok(());
         }
@@ -726,12 +757,14 @@ impl<'a, A: App> WindowSessions<'a, A> {
             }
             self.windows[source].background = Some(previous);
             process.activity_token = Binder::Handle(next);
+            process.see_through = change == Switch::Over { see_through: true };
             process.opened = returning;
             if let Some(parent) = target {
                 self.uncover(parent, next);
             }
             return Ok(());
         }
+        let see_through = change == Switch::Over { see_through: true };
         if self.windows.iter().any(covers) {
             for window in self.windows.iter_mut().filter(|w| covers(w)) {
                 if window.shown {
@@ -760,7 +793,11 @@ impl<'a, A: App> WindowSessions<'a, A> {
         if !returning {
             self.app.watch(next)?;
         }
-        let switch = compositor.windows.hide_base(app, compositor.display);
+        let switch = if see_through {
+            Ok(())
+        } else {
+            compositor.windows.hide_base(app, compositor.display)
+        };
         if let Err(e) = switch {
             if !returning {
                 self.app.forget(next, false)?;
@@ -771,11 +808,149 @@ impl<'a, A: App> WindowSessions<'a, A> {
         // including on a channel failure. No grant survives a failed focus send.
         self.windows[source].background = Some(previous);
         process.activity_token = Binder::Handle(next);
+        process.see_through = change == Switch::Over { see_through: true };
         process.opened = returning;
         if let Some(parent) = target {
             self.uncover(parent, next);
         }
         self.windows[source].connection.focus(false)
+    }
+
+    /// Another Activity covers a floating one. The two below it leave the
+    /// screen, and it waits like any base: when it comes back it has the
+    /// window for itself, without the one below.
+    fn cover_floating(
+        &mut self,
+        at: usize,
+        previous: u32,
+        next: u32,
+        compositor: &mut Compositor<'_, '_>,
+    ) -> io::Result<()> {
+        let window = &mut self.windows[at];
+        let owner = (window.pid, window.uid);
+        let under = window.dialog.map(|dialog| dialog.base);
+        let layer = window.app.surface;
+        if window.shown && compositor.presented_base != under {
+            // The base is what the host changes, and it has to be alone there.
+            // Like a dialog, this one goes first and the owner asks again.
+            window.announced = false;
+            window.leaves = true;
+            let hidden = |scene: &scene::Scene, layer| {
+                !scene.windows.iter().any(|w| w.layer == layer && !w.hidden)
+            };
+            if !hidden(compositor.windows.scene(), layer) {
+                for window in &self.windows {
+                    if (window.pid, window.uid) == owner
+                        && window.background.is_none()
+                        && window.shown
+                        && !hidden(compositor.windows.scene(), window.app.surface)
+                    {
+                        (compositor.windows).hide_base(window.app, compositor.display)?;
+                    }
+                }
+                self.windows[at].connection.focus(false)?;
+            }
+            return Err(io::ErrorKind::ResourceBusy.into());
+        }
+        self.app.watch(next)?;
+        let mut hidden = Ok(());
+        for window in &mut self.windows {
+            let below = Some(window.app.surface) == under;
+            let on_top = window.background.is_none() && !window.is_overlay();
+            if (window.pid, window.uid) != owner || !(below || on_top) {
+                continue;
+            }
+            if window.shown && hidden.is_ok() {
+                hidden = (compositor.windows).hide_base(window.app, compositor.display);
+            }
+        }
+        if let Err(error) = hidden {
+            self.app.forget(next, false)?;
+            return Err(error);
+        }
+        let floating = self.windows[at].client;
+        for window in &mut self.windows {
+            if (window.pid, window.uid) != owner
+                || window.background.is_some()
+                || window.is_overlay()
+            {
+                continue;
+            }
+            window.background = Some(previous);
+            window.waiting = false;
+            if window.client == floating {
+                window.leaves = true;
+                window.dialog = None;
+                window.dialog_params = None;
+            }
+        }
+        if let Some(process) = (self.processes.iter_mut()).find(|p| (p.pid, p.uid) == owner) {
+            process.activity_token = Binder::Handle(next);
+            process.opened = false;
+            // The one that would show below it is this one, which has no
+            // base of its own.
+            process.see_through = false;
+        }
+        let window = &mut self.windows[at];
+        if window.shown { window.connection.focus(false) } else { Ok(()) }
+    }
+
+    /// The floating Activity on top leaves, or never had a window, and the one
+    /// that stayed on screen below it takes the input again.
+    fn leave_floating(
+        &mut self,
+        owner: (u32, u32),
+        previous: u32,
+        next: u32,
+        compositor: &mut Compositor<'_, '_>,
+    ) -> io::Result<()> {
+        let ours = |w: &Window| (w.pid, w.uid) == owner;
+        let parent = (self.windows.iter())
+            .rposition(|w| ours(w) && w.dialog.is_none())
+            .filter(|&at| {
+                let window = &self.windows[at];
+                window.shown && window.background == Some(next) && !window.connection.broken()
+            })
+            .ok_or(io::ErrorKind::PermissionDenied)?;
+        for window in self.windows.iter_mut().filter(|w| ours(w)) {
+            if window.background.is_none() {
+                // Its Activity still removes it. Until then it draws unseen.
+                if window.shown {
+                    (compositor.windows).hide_base(window.app, compositor.display)?;
+                    window.connection.focus(false)?;
+                }
+                window.background = Some(previous);
+                window.waiting = false;
+            }
+        }
+        self.app.forget(previous, false)?;
+        let base = self.windows[parent].app.surface;
+        for window in self.windows.iter_mut().filter(|w| {
+            ours(w)
+                && w.background == Some(next)
+                && (w.app.surface == base || w.dialog.is_some_and(|d| d.base == base))
+        }) {
+            window.background = None;
+            window.announced = false;
+            if window.shown {
+                (compositor.windows).show_base(window.app, compositor.display)?;
+            }
+        }
+        if let Some(process) = (self.processes.iter_mut()).find(|p| (p.pid, p.uid) == owner) {
+            process.activity_token = Binder::Handle(next);
+            process.opened = true;
+            process.see_through = false;
+        }
+        let holder = self.holder(base).unwrap_or(parent);
+        let window = &mut self.windows[holder];
+        let scene = compositor.windows.scene();
+        if (scene.windows.iter())
+            .any(|w| w.layer == window.app.surface && compositor.windows.permits_input(w))
+        {
+            // The one above never took the focus of the scene.
+            return window.connection.focus(true);
+        }
+        (compositor.windows).focus_app_window(window.app, || window.connection.focus(true))
     }
 
     /// The covered base and its dialogs belong to the Activity on top again.
@@ -793,6 +968,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
             // polling the same channel, and renew the producer on relayout.
             window.layout = None;
             window.returning = true;
+            window.leaves = false;
             window.concealed = false;
             window.shown = false;
             window.waiting = false;
@@ -1313,7 +1489,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
         }
         let floating_base = (params.kind == TYPE_BASE_APPLICATION
             && place.is_none()
-            && dialog::is_dialog_activity(&params)
+            && (process.see_through || dialog::is_dialog_activity(&params))
             && dialog::supported_activity(&params))
         .then(|| {
             let base = self.windows.iter().rev().find(|w| {
@@ -1336,6 +1512,20 @@ impl<'a, A: App> WindowSessions<'a, A> {
             Some((base.app, geometry.projection(base.app.surface)))
         })
         .flatten();
+        if process.see_through && floating_base.is_none() && params.kind == TYPE_BASE_APPLICATION {
+            // The one below is on screen, and two bases never are.
+            return Err(refused(
+                EX_UNSUPPORTED_OPERATION,
+                format!(
+                    "see-through window flags={:#x} alpha={} features={:#x} size={}x{}",
+                    params.flags,
+                    params.alpha,
+                    params.input_features,
+                    params.width,
+                    params.height
+                ),
+            ));
+        }
         let attached_frame = if attached {
             dialog.map(|(_, parent)| parent)
         } else {
@@ -1411,6 +1601,13 @@ impl<'a, A: App> WindowSessions<'a, A> {
                 .windows
                 .show_base(parent_app, screen)
                 .and_then(|()| {
+                    let windows = &compositor.windows;
+                    if (windows.scene().windows.iter())
+                        .any(|w| w.layer == parent_app.surface && windows.permits_input(w))
+                    {
+                        // It never left the screen.
+                        return Ok(());
+                    }
                     // Keep scene focus on the paused base until the floating
                     // Activity draws its first frame, without notifying the app.
                     compositor.windows.focus_app_window(parent_app, || Ok(()))
@@ -1450,6 +1647,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
             returning: false,
             concealed: false,
             floating: false,
+            leaves: false,
             bars: bars.map_err(malformed)?,
             back: None,
         };
@@ -2112,6 +2310,16 @@ impl<'a, A: App> WindowSessions<'a, A> {
                 .any(|w| w.app.surface == base && w.dialog_parent_frame().is_some())
     }
 
+    fn floats_on_screen(&self, window: &Window, compositor: &Compositor<'_, '_>) -> bool {
+        window.is_floating_activity()
+            && window.shown
+            && window.background.is_none()
+            && window.dialog.is_some_and(|dialog| {
+                compositor.presented_base == Some(dialog.base)
+                    && compositor.windows.scene().latched == Some(dialog.base)
+            })
+    }
+
     /// Show the dialog that was drawn first, once its base is presented.
     pub(super) fn reveal_waiting(&mut self, compositor: &mut Compositor<'_, '_>) -> bool {
         let Some(index) = self.windows.iter().position(|w| {
@@ -2135,7 +2343,10 @@ impl<'a, A: App> WindowSessions<'a, A> {
             .windows
             .iter()
             .position(|w| {
-                !w.announced && (w.yields() || self.on_screen(w.app.surface, compositor))
+                !w.announced
+                    && (w.yields()
+                        || self.on_screen(w.app.surface, compositor)
+                        || self.floats_on_screen(w, compositor))
             })?;
         let window = &mut self.windows[index];
         window.announced = true;
@@ -2148,13 +2359,20 @@ impl<'a, A: App> WindowSessions<'a, A> {
 
     pub(super) fn covered_dialog(&self, layer: scene::LayerId) -> bool {
         (self.windows.iter())
-            .any(|w| w.app.surface == layer && w.dialog.is_some() && w.background.is_some())
+            .any(|w| {
+                w.app.surface == layer
+                    && (w.leaves || w.dialog.is_some() && w.background.is_some())
+            })
     }
 
     pub(super) fn unannounced(&self) -> bool {
         self.windows
             .iter()
-            .any(|w| !w.announced && (w.yields() || w.shown && w.dialog.is_none() && w.background.is_none()))
+            .any(|w| {
+                let activity = w.dialog.is_none() || w.is_floating_activity();
+                !w.announced
+                    && (w.yields() || w.shown && activity && w.background.is_none())
+            })
     }
 
     pub(super) fn waits(&self) -> bool {
@@ -2241,7 +2459,12 @@ impl<'a, A: App> WindowSessions<'a, A> {
         }
         window.shown = true;
         window.returning = false;
-        Ok(window.dialog.is_none().then_some(window.pid))
+        let (floating, pid) = (window.is_floating_activity(), window.pid);
+        let base = window.dialog.is_none();
+        // One that only its window makes float was pushed over a hidden base.
+        let see_through = floating
+            && (self.processes.iter()).any(|p| p.pid == pid && p.see_through);
+        Ok((base || see_through).then_some(pid))
     }
 
     fn close(&self, window: Window, windows: &mut WindowAuthority<'_>, died: bool) {

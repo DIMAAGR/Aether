@@ -13,9 +13,44 @@ fn chunk<'a>(input: &mut &'a [u8]) -> io::Result<(u16, usize, &'a [u8])> {
 }
 
 pub(super) fn lookup(
-    mut bytes: &[u8],
+    bytes: &[u8],
     resource: u32,
     mut visit: impl FnMut(&[u8], u8, u32) -> io::Result<()>,
+) -> io::Result<StringPool<'_>> {
+    types(bytes, resource, |ty, header| {
+        match entry_value(ty, header, resource as u16)? {
+            Some((kind, value)) => visit(&ty[20..header], kind, value),
+            None => Ok(()),
+        }
+    })
+}
+
+/// The parent and the `ResTable_map` items of a style, by configuration.
+pub(super) fn complex_entries(
+    bytes: &[u8],
+    resource: u32,
+    mut visit: impl FnMut(&[u8], u32, &[u8]) -> io::Result<()>,
+) -> io::Result<()> {
+    types(bytes, resource, |ty, header| {
+        let Some(entry) = entry(ty, header, resource as u16)? else {
+            return Ok(());
+        };
+        if entry.len() < 16 || u16_at(entry, 0) != 16 || u16_at(entry, 2) & 9 != 1 {
+            return Err(InvalidData.into());
+        }
+        let map = (u32_at(entry, 12) as usize)
+            .checked_mul(12)
+            .and_then(|size| entry[16..].get(..size))
+            .ok_or(InvalidData)?;
+        visit(&ty[20..header], u32_at(entry, 8), map)
+    })
+    .map(drop)
+}
+
+fn types(
+    mut bytes: &[u8],
+    resource: u32,
+    mut visit: impl FnMut(&[u8], usize) -> io::Result<()>,
 ) -> io::Result<StringPool<'_>> {
     let (kind, header, table) = chunk(&mut bytes)?;
     if kind != 2 || header < 12 || !bytes.is_empty() || u32_at(table, 8) != 1 {
@@ -53,16 +88,14 @@ pub(super) fn lookup(
         if ty[8] as u32 != type_id {
             continue;
         }
-        if let Some((kind, value)) = entry_value(ty, header, resource as u16)? {
-            visit(&ty[20..header], kind, value)?;
-        }
+        visit(ty, header)?;
     }
     Ok(pool)
 }
 
 // ResTable_type. Dense 32-bit offsets are bytes. Dense 16-bit and
 // sparse offsets count four-byte words, relative to entriesStart.
-pub(super) fn entry_value(ty: &[u8], header: usize, key: u16) -> io::Result<Option<(u8, u32)>> {
+fn entry(ty: &[u8], header: usize, key: u16) -> io::Result<Option<&[u8]>> {
     let count = u32_at(ty, 12) as usize;
     let start = u32_at(ty, 16) as usize;
     let flags = ty[9];
@@ -110,6 +143,13 @@ pub(super) fn entry_value(ty: &[u8], header: usize, key: u16) -> io::Result<Opti
         .get(offset..)
         .filter(|s| s.len() >= 8 && offset % 4 == 0)
         .ok_or(InvalidData)?;
+    Ok(Some(entry))
+}
+
+pub(super) fn entry_value(ty: &[u8], header: usize, key: u16) -> io::Result<Option<(u8, u32)>> {
+    let Some(entry) = entry(ty, header, key)? else {
+        return Ok(None);
+    };
     let flags = u16_at(entry, 2);
     if flags & 1 != 0 {
         return Err(InvalidData.into());
