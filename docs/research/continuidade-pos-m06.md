@@ -1,5 +1,7 @@
 # Continuidade do Aether · M07 a M16
 
+28/12/2026 · [AET-241](../../tasks/241-reconstrucao-core.md) em investigação sobre 1ccb58cc. [984 análises](reconstrucao/README.md), incluindo 647 séries JSONL processadas integralmente. [Dez perguntas do QGK](reconstrucao/governo.md) respondidas no escopo já lido. Continuar em correlação e cobertura de timed, rotas da CLI e Settings, autoridade de Activity e Zephyr. Cruzar custos com versão, operação, perfil e geração antes de escolher otimizações. Não substituir a análise dos produtores por leitura dos seus resultados.
+
 28/12/2026 · [AET-241](../../tasks/241-reconstrucao-core.md), fase 1 sobre c5d52599. [277 arquivos analisados](reconstrucao/README.md). m03 e o adaptador de sessão foram lidos integralmente. Examinar cobertura e integridade das medições JSONL, autoridades reais do QGK, execução nativa e identidade. A [ordem de travas](reconstrucao/concorrencia.md) e a [vinculação da autorização à atualização](reconstrucao/confianca.md) exigem provas futuras. Nenhuma bateria ativa ou mudança funcional autorizada por este registro.
 
 28/12/2026 · [AET-241](../../tasks/241-reconstrucao-core.md), fase 1 sobre 6ba92a7b. [179 arquivos analisados](reconstrucao/README.md). Prosseguir em armazenamento, encerramento, autorizações, catálogos e seleção de perfis em m03. Distinguir o aceite de Q da persistência observada depois de S ou T. Reconstituir garantia de entrega de Dead em fila cheia e último fechamento após duplicação recusada. M07.5 funcional e reconstrução aguardam os marcos de aprovação registrados na tarefa.

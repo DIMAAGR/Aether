@@ -7,8 +7,8 @@
 | Unidade | Resultado | Limite |
 |---|---:|---|
 | Arquivos versionados inventariados | 3.642 | Conteúdo local inicial, incluindo 18 modificados |
-| Leituras integrais com análise individual | 277 | Um caminho por arquivo, descontadas as releituras de Settings e splits |
-| Análises integrais pendentes | 3.365 | Inclui leituras parciais e material binário a inspecionar pelo formato |
+| Leituras integrais com análise individual | 984 | 647 séries JSONL com análise estruturada e 337 outros arquivos, incluindo tabelas lidas por registro |
+| Análises integrais pendentes | 2.658 | Inclui leituras parciais e material binário a inspecionar pelo formato |
 | Arquivos refatorados | 0 | Fase 1 |
 | Entradas locais fora do Git principal | 28 | 27 arquivos e a raiz do repositório independente website, preservados separadamente |
 
@@ -43,6 +43,11 @@ Os TSV de análise usam a chave caminho. As doze colunas são caminho, responsab
 | [adaptador](adaptador.tsv) | 2 | [Entrada hospedada e diferencial](adaptador.md) |
 | [imagens](imagens.tsv) | 27 | [Catálogos, bytes e procedência](imagens.md) |
 | [concorrencia](concorrencia.tsv) | 16 | [Threads, mutexes, sinais e relógios](concorrencia.md) |
+| [governo](governo.tsv) | 10 | [Dez perguntas sobre a governança pelo QGK](governo.md) |
+| [autoridade](autoridade.tsv) | 14 | [Identidade, serviços e escopo de autorização](autoridade.md) |
+| [execucao](execucao.tsv) | 33 | [Entrada, TLS, memória e publicação](execucao.md) |
+| [consumidores](consumidores.tsv) | 3 | [Oferta, efeito e consumidor Binder](consumidores.md) |
+| [series](series.tsv) | 647 | [Leitura estruturada integral dos JSONL e custos históricos](series.md) |
 
 ## Como interpretar os levantamentos
 
@@ -57,6 +62,8 @@ A impressão usa DefaultHasher apenas para agrupar candidatos no mesmo levantame
 * O resultado diferencial avulso disponível na abertura identificava 4a6b3578 alterado e um caso. A inspeção inicial de processos não mostrou executor Cargo ou Aether ativo. Nenhuma bateria retomada.
 
 ## Evidência local e continuação
+
+Sobre 1ccb58cc, 60 leituras de código e 647 análises estruturadas de dados. Recontagem dos 984 caminhos em run-20261228-132743.QiFXlAzU e preservação local em run-20261228-132800.WxbnWDwP. O inventário de séries foi reconferido por ctx_execute em 647 registros de 12 campos e 350.682 valores nas fontes. O filtro limit não é aceito na ponte local. Consultas recuperadas com scope worktree e source exata para as 28 tarefas. Processamento local de logs brutos e publicação só de contagens selecionadas. Leituras diretas para fonte, edição e comparação. Índice em 3.531/3.531 após sync, pesquisa P95 em series.md e verificação run-20261228-132815.69Yr64xS. ctx_stats indicava 94 chamadas e 0 B de economia na sessão. RTK usado em Git e descoberta, ganho acumulado global de 34,2%. Redução de projeto de 97,5% no Context Mode. Sem denominador para atribuir ganho desta etapa.
 
 Sobre c5d52599, 98 novas análises, revisão dos predicados de seleção do JNI e conferência das 277 análises em run-20261228-132020.6Q5ZKn6b. Cópia inicial verificada em run-20261228-132021.oLdp7Buh. Índice 3.518/3.518 em run-20261228-132026.7Vu3k82t, com busca de RELRO em imagens.md. Consultas por caminho em ctx_search, catálogos estruturados por ctx_execute e leituras diretas de exatidão. Metadata bruto ficou local, sem transmissão de URLs. O primeiro filtro de EventHub ignorava APEX e foi corrigido. ctx_stats mostrou 80 chamadas e 0 B de economia na sessão. RTK em Git e consultas operacionais, ganho global de 35,2%. A redução de projeto do Context Mode foi 97,5%. Não há medida de economia isolada desta onda.
 

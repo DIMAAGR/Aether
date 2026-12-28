@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-28 · [AET-241](../../tasks/241-reconstrucao-core.md) · 984 files assessed.** [Historical data review](../research/reconstrucao/series.md) covered all 23,362 records in 647 JSONL files. Another 60 source files cover QGK, service consumers, authority and native execution. [Thirteen archived inventories](../research/reconstrucao/consumidores.md) contain 2,351 offers and 299 with an operational first dispatch. These are historical observations. No new measurements or tests.
+
 **2026-12-28 · [AET-241](../../tasks/241-reconstrucao-core.md) · 277 files reviewed.** [Independent inspection](../research/reconstrucao/imagens.md) matched hashes and layout for 29 local ELF objects, size and hash for 216 assets and checksums for 23 Cargo archives. Default metadata omitted 11 locked packages. [Static review](../research/reconstrucao/concorrencia.md) identified a lock order cycle between the first read of thread stat and worker thread teardown. No reconstruction, guest execution or benchmark.
 
 **2026-12-28 · [AET-241](../../tasks/241-reconstrucao-core.md) · 179 files reviewed.** The survey added 75 files across worker lifecycle, Binder, sockets and build inputs. An independent [JDK 25 syntax tree comparison](../research/reconstrucao/insumos.md) found zero differences across 1,262 Settings rows from Android 15 r1. Earlier Cargo dependency lists include 48 paths under tests in the executable and 18 in the library. No new build or runtime validation.
