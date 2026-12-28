@@ -1,4 +1,4 @@
-# Reconstrução do Core · investigação aberta
+# Reconstrução do Core · diagnóstico
 
 [AET-241 e condições de aceite](../../../tasks/241-reconstrucao-core.md) · 28/12/2026 · marco/m07.5 · base 977a6640df28f8a3775657f622c7ab6615773265. A evolução funcional do M07.5 está suspensa. Não há plano aprovado, modificação de implementação ou autorização para regressão final.
 
@@ -7,9 +7,10 @@
 | Unidade | Resultado | Limite |
 |---|---:|---|
 | Arquivos versionados inventariados | 3.642 | Conteúdo local inicial, incluindo 18 modificados |
-| Leituras integrais com análise individual | 3642 | 647 séries JSONL com análise estruturada e 2995 outros arquivos, incluindo tabelas lidas por registro |
+| Arquivos lidos integralmente | 3.642 | 647 séries JSONL com análise estruturada e 2995 outros arquivos, incluindo tabelas lidas por registro |
+| Arquivos analisados individualmente | 3.642 | Doze campos por caminho e revisão transversal |
 | Análises integrais pendentes | 0 | Cobertura documental e estática da base, sem novo aceite funcional |
-| Arquivos refatorados | 0 | Fase 1 |
+| Arquivos refatorados | 0 | Implementação sujeita à aprovação |
 | Entradas locais fora do Git principal | 28 | 27 arquivos e a raiz do repositório independente website, preservados separadamente |
 
 [base.tsv](base.tsv) fixa a árvore inicial por caminho, estado, bytes, linhas e SHA-256. Um traço em linhas indica presença de byte nulo. O hash descreve os bytes da abertura, inclusive para os documentos atualizados depois. O estado local de 18 arquivos não pode ser reproduzido apenas com checkout. Cópia privada e patch em ~/.local/share/aether-context-tools/logs/reconstrucao.vFMtdNjh, conferidos contra a árvore. Não anexar esse arquivo de trabalho ao Git. A captura inclui conteúdo de website, que tem governança própria. Não foram varridos caches ignorados, artefatos pessoais ou checkouts externos como se pertencessem à revisão. Conferir separadamente os insumos de essentials, dependências upstream e o escopo de material auxiliar.
@@ -113,6 +114,8 @@ Os TSV de análise usam a chave caminho. As doze colunas são caminho, responsab
 
 ## Análise transversal
 
+[Diagnóstico e baseline](diagnostico.md) · [Dependências e arquivos extensos](dependencias.md) · [Fluxos do Core e QGK](fluxos_core.md) · [Fluxos Android](fluxos_android.md) · [Invariantes de segurança](invariantes.md) · [Custos e orçamentos](custos.md). As notas por onda abaixo preservam a situação no momento da leitura. O diagnóstico consolida pendências e revisões posteriores.
+
 [Duplicações, literais e controles de equivalência](duplicacoes.md). São 533 atribuições P0, 1.763 P1, 1.315 P2 e 31 P3. A prioridade de um arquivo pode decorrer de um contrato crítico preservado e não representa contagem de defeitos.
 
 ## Como interpretar os levantamentos
@@ -128,6 +131,8 @@ A impressão usa DefaultHasher apenas para agrupar candidatos no mesmo levantame
 * O resultado diferencial avulso disponível na abertura identificava 4a6b3578 alterado e um caso. A inspeção inicial de processos não mostrou executor Cargo ou Aether ativo. Nenhuma bateria retomada.
 
 ## Evidência local e continuação
+
+Sobre 9d4aa120, conferências 154247.PALWLEne e 154448.WSOKB8pf, estado 154248.EInxOLkc com duas diferenças de metadados do Finder, sync e stats com 3.671 fontes, verify 154249.izB101BA e busca de ciclo em dependencias.md. Uso agrupado por fonte, ctx_execute para fechamento transitivo, totais e auditoria de referências, inspeção direta de chamadas e assinaturas para precisão. RTK em Git e listagens, estimativa global de 40,7%. ctx_stats com 330 chamadas e 0 B poupado na sessão. O diff 154333.B4kIPArJ detectou espaços finais no novo mapa Android. Correção verificada em 154347.2nA6hSdM.
 
 Sobre aa6dfe92. Recontagem 153758.vXnbGkkT dos 3.642 caminhos e 153759.UqZJAdIv dos índices. Os 18 arquivos modificados de origem foram mantidos. Diferenças externas restritas aos dois metadados do Finder em 153759.EqONxqgR. Sync e stats com 3.664 fontes elegíveis, verify 153803.hlZ5YmMs e busca por memória no catálogo. Buscas por fonte, ctx_execute para tabelas e confronto entre parsers, originais para exatidão e completude incluindo as versões de abertura dos documentos. O ctx_stats registrou 329 chamadas e 0 B poupado na sessão. RTK para Git e inventários, redução global estimada em 40,8%. Não há denominador para estimar a fração de leituras via MCP.
 
@@ -162,10 +167,3 @@ Sobre 6ba92a7b, a conferência de hashes, caminhos únicos, 12 campos e links em
 Logs brutos de evidence-run em 28/12, com a máscara do chamador restaurada no subprocesso. Conferência do arquivo privado em run-20261228-113531.P7b6NpIM após tratar diretórios e metadados AppleDouble. Análise de funções em run-20261228-113752.X21WUwGJ, inventário em run-20261228-113811.A1matW78 e referências em run-20261228-113923.nFQAK9KS. Validação de chaves, hashes, linhas e links em run-20261228-114202.jy90Py9H. As ferramentas de levantamento são temporárias e locais, não constituem governança implementada. Para reprocessar na máquina de origem, usar list, survey.rs, src/main.rs, census.py e verify.py do diretório privado. Manter os originais. O levantamento só vale para a árvore de abertura.
 
 Context Mode sincronizou 17 fontes desatualizadas inicialmente, chegando a 3.462 elegíveis. Uma busca ampla expirou em 300 s. Buscas por arquivo com aether-context --source e --exact e processamento por ctx_execute via servidor stdio local funcionaram. O servidor recusou leitura do log externo. Foram usadas projeções locais permitidas dos resultados, com leitura explícita no executor Python. RTK ficou nas consultas operacionais e resumos Git. Leituras diretas serviram à conferência de código e edição. Não há denominador confiável de todas as leituras nem economia atribuível exclusivamente à campanha.
-
-### Próxima investigação, ainda na fase 1
-
-1. Conferir revisão, mudanças e hashes, sincronizar pelo rótulo aether-v1/d96463b6f8f59c6b/ e cruzar base com os TSV de análise. Conferir escopo dos lotes e provas restantes. Priorizar a decisão por texto no fallback de ELF, o controle de Close sob pressão e identidade na troca de instalação. Reconstituir os controles negativos e falhas sem alterar código.
-2. As oito prioridades iniciais tiveram leitura integral. Completar seus consumidores, dependências e contratos. Separar módulos de teste e produção. Rastrear a cadeia de proprietário, sessão, worker, Binder e threads por operação e regime. Incluir instalação, splits, atualização, remoção, Finder, launchers, administração, ART, bibliotecas, processos auxiliares, renderização, suspensão, recuperação e encerramento. Preservar Hybrid e SystemServer enquanto houver dependências.
-3. Ampliar a todos os arquivos e linguagens, constantes, configuração, eventos, estado, mensagens, recursos, supervisão, serviços e diagnósticos. Verificar identidade, assinaturas, permissões, admissão, Keystore, isolamento, W^X, IPC, persistência e invariantes FFI sem criar subsistema de segurança. Conferir documentação e dependências por versão. Não promover inferências de custo ou de proteção a prova observada.
-4. Só após investigação integral iniciar o planejamento. Manter o fluxo de aprovação e a ordem de validação da AET-241.

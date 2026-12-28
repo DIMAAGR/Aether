@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-28 · [AET-241](../../tasks/241-reconstrucao-core.md) · Investigation recorded.** [Dependency review](../research/reconstrucao/dependencias.md) identified 12 Android to Linux references and 66 in reverse under a qualified source filter. All eleven subsystem calls to private_display in this index are test references. [Historical cost review](../research/reconstrucao/custos.md) distinguishes the 14 proposed budgets from measured results. No new builds, tests or performance claims.
+
 **2026-12-28 · [AET-241](../../tasks/241-reconstrucao-core.md) · 3,642 distinct baseline paths reviewed.** The [cross-language inventory](../research/reconstrucao/duplicacoes.md) matched all 10,015 Rust definitions by path, name and end line. It flagged 62 clone groups across ten grammars. Seventeen have a shared mechanism worth extracting. Parser recovery affected 50 files. No new test, performance or runtime verdict.
 
 **2026-12-28 · [AET-241](../../tasks/241-reconstrucao-core.md) · 3,556 files assessed.** [Artifact review](../research/reconstrucao/artefatos.md) matched 50 distinct framework sources against Android 15 r1 and 26 JARs against laboratory copies. One historical thread shows 24,322 ms of exclusive time in 20,537 ms of coverage. A 1 ms offset between parent and child accounts for 3,741 ms of overlap. [Legacy integration tests](../research/reconstrucao/integracao.md) were inspected without execution.
