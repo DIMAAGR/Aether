@@ -1,5 +1,31 @@
-use crate::core::contracts::telemetry::{Context, Event, Loss};
+use crate::core::contracts::telemetry::{Context, Event, Loss, Outcome};
 use std::collections::BTreeMap;
+
+#[derive(Default)]
+pub(super) struct Totals {
+    pub calls: u64,
+    pub errors: u64,
+    pub bytes: u128,
+    pub total_ns: u128,
+    pub max_ns: u64,
+}
+
+type SiteKey = (&'static str, &'static str, &'static str, u32);
+pub(super) type Groups = BTreeMap<SiteKey, Totals>;
+
+/// No modo agregado o consumidor atualiza o grupo e descarta o evento.
+pub(super) fn accumulate(groups: &mut Groups, event: &Event) {
+    let site = event.site;
+    let entry = groups
+        .entry((site.name, site.module, site.file, site.line))
+        .or_default();
+    let elapsed = event.end_ns - event.start_ns;
+    entry.calls += 1;
+    entry.errors += u64::from(matches!(event.outcome, Outcome::Error | Outcome::Panicked));
+    entry.bytes += u128::from(event.metrics.bytes);
+    entry.total_ns += u128::from(elapsed);
+    entry.max_ns = entry.max_ns.max(elapsed);
+}
 
 pub(crate) struct Batch {
     pub context: Context,

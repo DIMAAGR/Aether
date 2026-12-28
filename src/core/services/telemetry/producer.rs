@@ -39,6 +39,7 @@ pub(crate) struct Session {
     counters: Arc<Counters>,
     next: AtomicU64,
     clock: fn() -> u64,
+    window: Option<(std::ops::Range<u64>, Arc<AtomicBool>)>,
 }
 
 pub(crate) struct Collector {
@@ -80,6 +81,7 @@ impl Session {
             sender,
             clock,
             next: AtomicU64::new(1),
+            window: None,
             counters: counters.clone(),
         };
         Ok((
@@ -96,6 +98,25 @@ impl Session {
 
     pub(crate) fn loss(&self) -> Loss {
         self.counters.snapshot()
+    }
+
+    pub(super) fn limit(&mut self, window: std::ops::Range<u64>, expired: Arc<AtomicBool>) {
+        self.window = Some((window, expired));
+    }
+
+    fn stamp(&self) -> Option<u64> {
+        let Some((window, expired)) = &self.window else {
+            return Some((self.clock)());
+        };
+        if expired.load(Ordering::Acquire) {
+            return None;
+        }
+        let now = (self.clock)();
+        if !window.contains(&now) {
+            expired.store(true, Ordering::Release);
+            return None;
+        }
+        Some(now)
     }
 
     pub(crate) fn producer(&self, thread: u64, trace: u64) -> Producer<'_> {
@@ -137,7 +158,10 @@ impl Drop for Scope<'_> {
     fn drop(&mut self) {
         self.producer.parent.set(self.event.parent);
         self.producer.depth.set(self.producer.depth.get() - 1);
-        self.event.end_ns = (self.session.clock)();
+        let Some(end) = self.session.stamp() else {
+            return;
+        };
+        self.event.end_ns = end;
         self.session.send(self.event);
     }
 }
@@ -206,7 +230,7 @@ impl Producer<'_> {
                 bytes,
                 ..Metrics::default()
             },
-        );
+        )?;
         event.outcome = Outcome::Panicked;
         self.parent.set(Some(event.span));
         self.depth.set(self.depth.get() + 1);
@@ -217,9 +241,9 @@ impl Producer<'_> {
         })
     }
 
-    fn event(&self, session: &Session, site: Site, metrics: Metrics) -> Event {
-        let now = (session.clock)();
-        Event {
+    fn event(&self, session: &Session, site: Site, metrics: Metrics) -> Option<Event> {
+        let now = session.stamp()?;
+        Some(Event {
             site,
             thread: self.thread,
             trace: self.trace,
@@ -229,13 +253,15 @@ impl Producer<'_> {
             end_ns: now,
             metrics,
             outcome: Outcome::Point,
-        }
+        })
     }
 
     #[inline]
     pub(crate) fn emit(&self, site: Site, metrics: Metrics) {
         if let Some(session) = self.session {
-            session.send(self.event(session, site, metrics));
+            if let Some(event) = self.event(session, site, metrics) {
+                session.send(event);
+            }
         }
     }
 
@@ -246,11 +272,31 @@ impl Producer<'_> {
 }
 
 impl Collector {
+    pub(super) fn pending(&self) -> impl Iterator<Item = Event> + '_ {
+        self.receiver.try_iter().take(self.capacity)
+    }
+    pub(super) fn wait(
+        &self,
+        timeout: std::time::Duration,
+    ) -> Result<Event, mpsc::RecvTimeoutError> {
+        self.receiver.recv_timeout(timeout)
+    }
+
+    pub(super) fn assembled(self, events: Vec<Event>, fragmented: bool) -> Batch {
+        Batch {
+            context: self.context,
+            events,
+            loss: self.counters.snapshot(),
+            closed: true,
+            fragmented,
+        }
+    }
+
     /// Um lote por chamada, mesmo se os produtores continuarem ativos.
     /// O consumidor deve preservar a ordem dos lotes ao juntá-los.
     pub(crate) fn drain(&self) -> Batch {
         let closed = self.counters.closed.load(Ordering::Acquire);
-        let events: Vec<_> = self.receiver.try_iter().take(self.capacity).collect();
+        let events: Vec<_> = self.pending().collect();
         let fragmented = self.drained.get();
         self.drained.set(fragmented || !events.is_empty());
         Batch {

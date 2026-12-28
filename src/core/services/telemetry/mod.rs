@@ -5,6 +5,7 @@ pub(crate) mod activation;
 mod aggregate;
 mod export;
 mod producer;
+pub(crate) mod session;
 
 pub(crate) use aggregate::Batch;
 pub(crate) use producer::{Collector, Producer, Session};

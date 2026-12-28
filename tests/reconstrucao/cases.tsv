@@ -37,3 +37,8 @@ P245-02A	lib	core::services::telemetry::activation::reconstrucao_activation::sin
 P245-02B	lib	core::services::telemetry::activation::reconstrucao_activation::scope_and_expiry	keystore,telemetry
 P245-02C	lib	core::services::telemetry::activation::reconstrucao_activation::rejects_invalid_storage	keystore,telemetry
 P245-02D	lib	core::services::telemetry::activation::reconstrucao_activation::observer_cannot_claim_next	keystore,telemetry
+P244-07	lib	core::services::telemetry::session::reconstrucao_capture::drains_and_reassembles	keystore,telemetry
+P244-08	lib	core::services::telemetry::session::reconstrucao_capture::deadline_disables_open_producers	keystore,telemetry
+P244-09	lib	core::services::telemetry::session::reconstrucao_capture::limits_are_enforced	keystore,telemetry
+P244-10	lib	core::services::telemetry::session::reconstrucao_capture::aggregate_hides_individual_spans	keystore,telemetry
+P244-11	lib	core::services::telemetry::session::reconstrucao_capture::expiry_keeps_admitted_events	keystore,telemetry
