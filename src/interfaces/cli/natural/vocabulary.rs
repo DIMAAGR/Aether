@@ -82,6 +82,7 @@ pub(crate) const PERMISSION_MAP: &[(&str, &str)] = &[
         "android.permission.REQUEST_INSTALL_PACKAGES",
     ),
     ("unknown apps", "android.permission.REQUEST_INSTALL_PACKAGES"),
+    ("app store", "android.permission.INSTALL_PACKAGES"),
 ];
 
 /// Terms intentionally rejected because they map to multiple distinct

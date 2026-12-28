@@ -38,4 +38,4 @@ Tornar o Zephyr o padrão é uma decisão separada, do mantenedor, com esta matr
 
 ## Estado em 28/12/2026
 
-[Segunda passada](evidencias/225/README.md#segunda-passada-em-28122026): 15 apps nos dois motores, imagem igual ou diferença explicada, nenhuma falha fatal. Falta: memória da Wikipedia, maior no Zephyr na mediana e sem causa provada, atraso do toque, digitação, menus, tela cheia e os apps do M07 que não estão no laboratório.
+[Segunda passada](evidencias/225/README.md#segunda-passada-em-28122026): 15 apps nos dois motores, imagem igual ou diferença explicada, nenhuma falha fatal. Memória: equivalente nos dois motores, [medida por processo](evidencias/225/README.md#memória-por-processo-em-28122026). Falta: atraso do toque, digitação, menus, tela cheia e os apps do M07 que não estão no laboratório.

@@ -252,7 +252,7 @@ impl Permissions {
                     if request.name == requests::INSTALL_PACKAGES {
                         state.install_packages = Some(false);
                     }
-                    if request.name == requests::STORE && cfg!(feature = "counter-audit") {
+                    if request.name == requests::STORE {
                         state.store = Some(false);
                     }
                 }

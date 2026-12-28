@@ -50,3 +50,16 @@ A memória da Wikipedia varia muito nos dois motores, e uma leitura por sessão 
 ## Não verificado
 
 Toque, digitação, menus, tela cheia, atraso do toque, memória da Wikipedia em repouso e os outros apps do M07.
+
+## Memória por processo em 28/12/2026
+
+A mediana maior da Wikipedia no Zephyr, na tabela acima, não era do motor. Medida nova, por processo e por categoria do `footprint`, em pares alternados, build de laboratório 0.23.70+228.
+
+| Prova | Legacy, MB | Zephyr, MB |
+| --- | --- | --- |
+| App parado, 4 sessões por motor | 212 a 227 | 217 a 229 |
+| Com rolagem, 4 sessões por motor, aos 27 s | 230, 311, 230, 229 | 228, 232, 232, 233 |
+
+Picos de 70 a 120 MB por amostra aparecem nos **dois** motores, em momentos variados. Nos picos decompostos, no app e na janela, quase tudo está em `Owned physical footprint (unmapped) (graphics)`: 34 MB no app e 40 a 76 MB no processo da janela. É memória gráfica que o sistema atribui ao processo sem estar mapeada nele, e some na amostra seguinte. Uma amostra de 381 MB teve outra causa: uma segunda sessão completa, por alguns segundos.
+
+Não provado: qual operação cria essa memória, e o que abriu a segunda sessão.

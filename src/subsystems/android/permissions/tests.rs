@@ -491,11 +491,10 @@ fn all_files_change_only_when_the_process_can_reach_them() {
 }
 
 #[test]
-fn the_store_role_is_the_users_and_only_of_the_laboratory() {
+fn the_store_role_is_the_users_to_give() {
     use decisions::{Decision, Decisions};
     const STORE: &str = "android.permission.INSTALL_PACKAGES";
     const ACROSS: &str = "android.permission.INTERACT_ACROSS_USERS";
-    let laboratory = cfg!(feature = "counter-audit");
     // signature|privileged, as in framework-res of r1.
     let platform = test_manifest("android", 35, &[], &[(STORE, 0x12), (ACROSS, 0x12)]);
     for declares in [true, false] {
@@ -503,13 +502,12 @@ fn the_store_role_is_the_users_and_only_of_the_laboratory() {
         let app = test_manifest("dev.app", 35, &asked[usize::from(!declares)..], &[]);
         let mut permissions = Permissions::new(&platform).unwrap();
         permissions.install(APP, &app, None, || Ok(vec![])).unwrap();
-        let known = laboratory && declares;
-        assert_eq!(permissions.runtime_requests(APP).any(|name| name == STORE), known);
+        assert_eq!(permissions.runtime_requests(APP).any(|name| name == STORE), declares);
         assert!(!permissions.store(APP), "off until the user gives it");
         for (choice, given) in [(Decision::Allow, true), (Decision::Deny, false)] {
             permissions.apply(APP, &Decisions::of(&[(STORE, choice)])).unwrap();
-            assert_eq!(permissions.store(APP), known && given);
-            let offers = known.then_some(given);
+            assert_eq!(permissions.store(APP), declares && given);
+            let offers = declares.then_some(given);
             assert_eq!(permissions.may_offer_installs(APP), offers);
             // The role is not the source, and grants nothing.
             assert_eq!(permissions.install_packages(APP), None);

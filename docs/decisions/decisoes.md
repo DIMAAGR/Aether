@@ -1614,6 +1614,8 @@ O texto do aviso precisa dizer que um app passa a confiar no microG como se foss
 
 **Emenda aprovada pelo mantenedor em 27/12/2026: Play Store original no laboratório.** A build de laboratório (`counter-audit`) admite o `com.android.vending` assinado pelo certificado verdadeiro do Google (`f0fd6c5b…60db83`). A build dos usuários continua recusando, com teste nas duas. A loja não recebe privilégio, permissão especial nem assinatura informada diferente da real. Assinatura com rotação, outro signatário e outro nome `com.android.*` continuam recusados. Nada muda em certificação ou Play Integrity: se a loja exigir, o resultado é incompatível. Revisar depois da prova, ou antes de levar a loja a uma build de usuário.
 
+**Emenda decidida pelo mantenedor em 28/12/2026: Play Store original na build pública.** O que funciona no laboratório tem de funcionar fora dele. A build pública admite o `com.android.vending` do Google com a mesma regra do laboratório: só pelo certificado verdadeiro, sem privilégio e sem assinatura informada diferente da real. O Aether **não distribui** nenhum componente do Google. Quem quiser traz o próprio arquivo e instala pelo Aether Installer. DMG, repositório e releases continuam sem esses arquivos. Nada muda em certificação ou Play Integrity.
+
 **Visibilidade do provedor, decidida na implementação em 27/12/2026.** No Android 15 r1, um app do sistema com `android:forceQueryable` é visto por todos (`AppsFilterImpl`). O microG se declara assim, mas aqui é um app instalado, e o Google Drive respondia que os serviços do Google faltavam. Com a opção deste ADR ligada, o microG oficial, conferido pela assinatura verdadeira, vale como o do sistema nessa regra. Desligada, com outro signatário ou em outro app, a declaração não vale nada. Consequência: qualquer app instalado passa a saber que o microG existe e pode chamar o que ele oferece. Alternativa descartada: exigir `<queries>`, que os apps não trazem porque no Android não precisam.
 
 ## ADR 105 — Serviço entre apps por ponte entre sessões
@@ -1887,7 +1889,7 @@ O ajuste por proporção ampliava o conteúdo e o teto fixo de 800 pontos deixav
 14. Componentes proprietários ficam fora do DMG, do GitHub e das releases, com verificação automática que reprova a publicação.
 15. O MindTheGapps para Android 15 é a primeira distribuição prática. O Open GApps fica como prova do caso de APK remontado.
 
-**Mudanças no [ADR 104](#adr-104--provedor-dos-serviços-google).** Instalar componente do Google com rotação de assinatura válida, começando pelo laboratório. A Play Store original em build de usuário continua dependendo de aprovação separada, depois da prova.
+**Mudanças no [ADR 104](#adr-104--provedor-dos-serviços-google).** Instalar componente do Google com rotação de assinatura válida, começando pelo laboratório. A Play Store original em build de usuário foi decidida em 28/12/2026, na emenda do ADR 104. O caminho para o usuário é importar o próprio ZIP no Aether Installer.
 
 | Alternativa | Motivo |
 | --- | --- |
@@ -1928,8 +1930,8 @@ O ajuste por proporção ampliava o conteúdo e o teto fixo de 800 pontos deixav
 
 ## ADR 117 — Papel de loja dado pelo usuário
 
-- **Estado.** Aprovada pelo mantenedor em 28/12/2026, só para a build de laboratório (`counter-audit`). Complementa os ADRs [104](#adr-104--provedor-dos-serviços-google) e [107](#adr-107--instalação-de-aplicativos-por-terceiros-com-consentimento-no-aether-installer). Tarefa: [AET-238](../../tasks/238-papel-de-loja.md).
-- **Contexto.** Uma loja feita para vir de fábrica declara `INSTALL_PACKAGES`, que o Android só dá a app do sistema. No Aether todo app é comum, e por isso ela não consegue nem pedir uma instalação. A emenda de 27/12/2026 ao ADR 104 dizia que a Play Store não recebe permissão especial. Esta decisão muda só esse ponto, só no laboratório e só quando o usuário escolhe.
+- **Estado.** Aprovada pelo mantenedor em 28/12/2026 para o laboratório e, no mesmo dia, estendida à build pública. Complementa os ADRs [104](#adr-104--provedor-dos-serviços-google) e [107](#adr-107--instalação-de-aplicativos-por-terceiros-com-consentimento-no-aether-installer). Tarefa: [AET-238](../../tasks/238-papel-de-loja.md).
+- **Contexto.** Uma loja feita para vir de fábrica declara `INSTALL_PACKAGES`, que o Android só dá a app do sistema. No Aether todo app é comum, e por isso ela não consegue nem pedir uma instalação. A emenda de 27/12/2026 ao ADR 104 dizia que a Play Store não recebe permissão especial. Esta decisão muda só esse ponto, e só quando o usuário escolhe.
 
 **Decisão.**
 
@@ -1938,7 +1940,7 @@ O ajuste por proporção ampliava o conteúdo e o teto fixo de 800 pontos deixav
 3. A primeira instalação sempre passa pela confirmação no Aether Installer. Não existe instalação silenciosa pelo papel.
 4. `checkPermission` continua a negar `INSTALL_PACKAGES`, `INTERACT_ACROSS_USERS` e as outras permissões de sistema. O papel não finge que a permissão foi concedida.
 5. Não dá acesso a configurações do sistema, a contas não liberadas, a dados de outros apps nem a permissões iniciais dos apps instalados.
-6. A build dos usuários não conhece o papel. Levá-lo a ela pede outra aprovação e a tela no Aether Settings.
+6. O papel existe também na build pública, desde a decisão do mantenedor de 28/12/2026. Fica no Aether Settings, em "App Stores", e na CLI. Continua desligado até o usuário escolher.
 7. Um ajuste global ou seguro com nome que o Android não conhece fica guardado só para a loja, até o fim da sessão. Os nomes do Android continuam recusados.
 8. A loja vê o tamanho do código dos outros apps, e não o dos dados deles.
 9. Ela não recebe "aguardando o usuário", só o resultado, como quem tem `INSTALL_PACKAGES` no Android.
@@ -1951,7 +1953,7 @@ O ajuste por proporção ampliava o conteúdo e o teto fixo de 800 pontos deixav
 
 **Consequências.** Uma loja que confira a permissão antes de agir pode continuar sem instalar. Nesse caso o limite fica registrado.
 
-**Revisão.** Rever se a loja exigir a permissão concedida, ou antes de levar o papel a uma build de usuário.
+**Revisão.** Rever se a loja exigir a permissão concedida.
 
 ## ADR 118 — Trabalhos agendados rodam com o app aberto
 

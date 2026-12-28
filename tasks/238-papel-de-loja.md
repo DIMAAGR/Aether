@@ -4,16 +4,30 @@
 
 ## Objetivo
 
-Uma loja que declara `INSTALL_PACKAGES` pede a instalação de um app, e o usuário confirma. Só na build de laboratório.
+Uma loja que declara `INSTALL_PACKAGES` pede a instalação de um app, e o usuário confirma. Vale na build pública desde 28/12/2026, por decisão do mantenedor.
 
 ## Hoje
 
 Desde a 0.23.63+221 a Play Store original baixa um app gratuito, o usuário confirma e a loja mostra o app como instalado. [Evidência](evidencias/238/README.md).
 
+## Build pública · 28/12/2026, 0.23.71+229
+
+Feito com a build comum, sem ferramentas de laboratório, em uma pasta de usuário descartável.
+
+| Passo | Resultado |
+| --- | --- |
+| `install --preflight` da loja original | Autenticada, perfil compatível |
+| Mesma loja com um byte trocado | Recusada: `V3_SIG_APK_DIGEST_DID_NOT_VERIFY` |
+| Instalar | Instalada em `.aet`, com launcher. O ícone não pôde ser lido e ficou o padrão do macOS |
+| `permission allow` do papel | Gravado |
+| Desinstalar | Removida |
+
+Não aberta nesta build: abrir a loja nela tiraria o foco do Mac em uso. O fluxo inteiro só foi visto na build de laboratório, com o mesmo código. Nada do Google entra no DMG, no repositório ou nas releases.
+
 ## Critérios
 
 - [x] Papel desligado por padrão, dado e retirado pela CLI, recusado a quem não declara `INSTALL_PACKAGES`.
-- [x] Build dos usuários não conhece o papel, com teste nas duas builds.
+- [x] Build pública com a mesma regra do laboratório: loja do Google só pelo certificado verdadeiro, cópia adulterada recusada, papel desligado até o usuário escolher.
 - [x] `checkPermission` continua a negar as permissões de sistema com o papel dado.
 - [x] `MATCH_ANY_USER` atendido só com o papel. Sem ele, a recusa do Android.
 - [x] Sessão de instalação aceita com o papel, sempre com confirmação do usuário.
@@ -22,7 +36,8 @@ Desde a 0.23.63+221 a Play Store original baixa um app gratuito, o usuário conf
 - [ ] Clique real no Aether Installer: confirmar e cancelar.
 - [ ] Botão "Open", atualização e desinstalação pela loja.
 - [ ] A atualização automática do Play Services não troca o microG.
-- [ ] Settings: tela do papel, antes de qualquer build de usuário.
+- [x] Settings: o papel tem lugar próprio, "App Stores", e a CLI aceita o nome "app store". Provado por teste da lista, sem abrir a janela.
+- [ ] Papel dado por um clique no Settings e percurso completo da loja na build pública.
 
 ## Fora
 

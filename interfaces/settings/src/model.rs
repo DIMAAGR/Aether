@@ -102,6 +102,8 @@ pub enum Category {
     Files,
     AllFiles,
     InstallPackages,
+    /// The store role of ADR 117: its installs still ask the user.
+    StoreRole,
     BatteryOptimization,
     Camera,
     Microphone,
@@ -118,7 +120,7 @@ pub enum Category {
 }
 
 impl Category {
-    pub const ALL: [Self; 20] = [
+    pub const ALL: [Self; 21] = [
         Self::Location,
         Self::Calendar,
         Self::Contacts,
@@ -127,6 +129,7 @@ impl Category {
         Self::Files,
         Self::AllFiles,
         Self::InstallPackages,
+        Self::StoreRole,
         Self::BatteryOptimization,
         Self::Camera,
         Self::Microphone,
@@ -163,6 +166,7 @@ impl Category {
             "READ_EXTERNAL_STORAGE" | "WRITE_EXTERNAL_STORAGE" => Self::Files,
             "MANAGE_EXTERNAL_STORAGE" => Self::AllFiles,
             "REQUEST_INSTALL_PACKAGES" => Self::InstallPackages,
+            "INSTALL_PACKAGES" => Self::StoreRole,
             "REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" => Self::BatteryOptimization,
             "CAMERA" | "BACKGROUND_CAMERA" => Self::Camera,
             "RECORD_AUDIO" | "RECORD_BACKGROUND_AUDIO" => Self::Microphone,
@@ -202,6 +206,7 @@ impl Category {
                 "square.and.arrow.down.on.square.fill",
                 0xFF9500,
             ),
+            Self::StoreRole => ("App Stores", "bag.fill", BLUE),
             Self::BatteryOptimization => (
                 "Otimização de bateria",
                 "battery.100.bolt",
@@ -237,6 +242,7 @@ impl Category {
             Self::Files => "use files in Aether's shared storage",
             Self::AllFiles => "read and change every shared file",
             Self::InstallPackages => "instalar apps desconhecidos (permitir desta fonte)",
+            Self::StoreRole => "act as a store. You confirm every new app in Aether Installer",
             Self::BatteryOptimization => "ignorar otimizações de bateria (sem restrições)",
             Self::Camera => "take pictures and record video",
             Self::Microphone => "record audio",
@@ -256,7 +262,7 @@ impl Category {
     /// for the special accesses: they are only changed in settings.
     pub fn unset(self) -> &'static str {
         match self {
-            Self::AllFiles | Self::Alarms | Self::InstallPackages | Self::BatteryOptimization => {
+            Self::AllFiles | Self::Alarms | Self::InstallPackages | Self::StoreRole | Self::BatteryOptimization => {
                 "Apps can't ask for this in a prompt. Choose for each app here."
             }
             _ => "Aether asks you when the app requests access.",
@@ -534,6 +540,7 @@ fn plain(name: &str) -> String {
         "WRITE_EXTERNAL_STORAGE" => "write to shared storage",
         "MANAGE_EXTERNAL_STORAGE" => "all files",
         "REQUEST_INSTALL_PACKAGES" => "permitir desta fonte",
+        "INSTALL_PACKAGES" => "act as an app store",
         "POST_NOTIFICATIONS" => "send notifications",
         "SCHEDULE_EXACT_ALARM" => "exact alarms",
         "GET_ACCOUNTS" => "account names",
@@ -812,6 +819,15 @@ mod tests {
         );
         assert_eq!(app.categories(), [Category::InstallPackages]);
         assert!(app.summary(Category::InstallPackages).contains("permitir desta fonte"));
+    }
+
+    #[test]
+    fn the_store_role_is_apart_from_installing_from_a_source() {
+        let store = sample("org.example.store", "Store", &[("INSTALL_PACKAGES", None)]);
+        assert_eq!(store.categories(), [Category::StoreRole]);
+        assert!(Category::StoreRole.purpose().contains("confirm every new app"));
+        assert!(store.summary(Category::StoreRole).contains("act as an app store"));
+        assert!(Category::ALL.contains(&Category::StoreRole));
     }
 
     #[test]
