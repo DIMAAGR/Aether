@@ -2468,7 +2468,10 @@ final class AndroidWindow: NSObject, NSWindowDelegate, NSApplicationDelegate {
         if last == 0, let window { exercisePair(window, other: CommandLine.arguments[5] == "B") }
         #endif
         if last == 0 && !closeDeferred && hold > 0 {
-            DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(hold)) { [weak self] in self?.window?.performClose(nil) }
+            // A sheet disables the close button, and the time still ends.
+            DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(hold)) { [weak self] in
+                if let self, let window { _ = windowShouldClose(window) }
+            }
         }
         if resizing == SIMD2(width,height) {
             print("resize presented=\(width)x\(height) frame=\(number)")

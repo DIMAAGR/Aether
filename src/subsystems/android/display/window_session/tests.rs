@@ -1549,6 +1549,62 @@ fn an_activity_that_stays_hidden_can_be_covered_and_a_late_one_cannot() {
     assert_eq!(drawn.drawn, Some(PID));
 }
 
+/// One that opens another before its first frame. r1 `completePause` resumes the
+/// next one, and a late frame of the first must not come up over it.
+#[test]
+fn an_activity_that_drew_nothing_can_be_covered_and_its_late_frame_stays_hidden() {
+    let app = Recorder::default();
+    let mut b = Bench::new(&app);
+    b.sessions.processes.clear();
+    let mut process = counter();
+    process.activity_token = Binder::Handle(17);
+    process.factor = 1.;
+    b.sessions.admit(process).unwrap();
+    let msg = |id, token, client| translate(line(id, "request"), Some(token), |_| client);
+    let switch = |b: &mut Bench<'_>, from, to, back| {
+        b.sessions.switch_activity(
+            from,
+            to,
+            back,
+            &mut Compositor {
+                presented_base: b.windows.scene().latched,
+                windows: &mut b.windows,
+                display: display(),
+                next_node: &mut b.next_node,
+            },
+        )
+    };
+    let open = |b: &mut Bench<'_>, token, client| {
+        [(ADD_TO_DISPLAY_AS_USER, "54"), (RELAYOUT, "61")].map(|(code, id)| {
+            let answer = b.call(code, &msg(id, token, client));
+            assert_eq!(exception(&answer), 0);
+            answer
+        })
+    };
+    let first = open(&mut b, 17, WINDOW);
+    // There is one, so nothing takes its place, and a stranger covers nothing.
+    assert!(b.sessions.replace_activity(17, 18).is_err());
+    assert!(switch(&mut b, 16, 18, false).is_err());
+    switch(&mut b, 17, 18, false).unwrap();
+    assert_eq!(b.sessions.processes[0].activity_token, Binder::Handle(18));
+    let base = b.sessions.windows[0].app.surface;
+    assert_eq!(b.call(FINISH_DRAWING, &msg("64", 17, WINDOW)).drawn, None);
+    assert!(!b.sessions.windows[0].shown);
+    assert!(!b.windows.scene().windows.iter().any(|w| w.layer == base && b.windows.permits_input(w)));
+    let second = open(&mut b, 18, WINDOW + 1);
+    let drawn = b.call(FINISH_DRAWING, &msg("64", 18, WINDOW + 1));
+    assert_eq!(drawn.drawn, Some(PID));
+    let top = b.sessions.windows[1].app.surface;
+    b.windows.latch(top, display()).unwrap();
+    switch(&mut b, 18, 17, true).unwrap();
+    let again = b.call(RELAYOUT, &msg("61", 17, WINDOW));
+    assert_eq!((exception(&again), again.parcel.offsets.len()), (0, 2));
+    let drawn = b.call(FINISH_DRAWING, &msg("64", 17, WINDOW));
+    assert_eq!(drawn.drawn, Some(PID));
+    assert!(b.sessions.windows[0].shown);
+    drop((first, second));
+}
+
 #[test]
 fn a_covered_activity_hides_its_menu_and_recovers_it() {
     let app = Recorder::default();

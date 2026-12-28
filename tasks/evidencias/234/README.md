@@ -20,6 +20,10 @@ Cada linha parava a abertura, na ordem em que apareceu:
 | 1.211 parcelas recusadas na ponte | Limite de 512 objetos vivos, abaixo dos 1.000 entre coletas do Android | 2.048 objetos, e 4.096 por processo |
 | Tela branca, com aborto do microG | A fonte da imagem do sistema não podia ir a outro app, e a resposta recusada derrubava o Binder do processo | Arquivo regular do sistema, público e só de leitura, pode ir. Resposta recusada vira `FAILED_TRANSACTION` para quem espera |
 
+| `activity transfer: resource busy`, janela vazia (`0.23.54+212`) | A primeira tela foi pausada antes de desenhar | A próxima entra depois da pausa, como no Android. [AET-199](../../199-menu-em-tela-cheia.md#tela-sem-desenho-e-fechamento-com-pergunta-aberta-02355213) |
+
+Na `0.23.55+213` a tela de entrada abriu duas vezes em duas, com código 0. **O login depende do mantenedor.** A loja recebe `android-id = 0` porque o registro do aparelho está desligado no microG (`Checkin disabled`). Ligar envia dados do aparelho ao Google e o associa à conta. A loja também não vê a conta que já existe: nenhuma foi liberada para ela.
+
 Continuam sem resposta e não impediram a tela: `permissionmgr` 30 para outro pacote, provedor `downloads`, serviço `slice` e delegação de notificação. `MATCH_ANY_USER` é recusado com `SecurityException`, como no Android.
 
 ## Exame do APK e pedido de token

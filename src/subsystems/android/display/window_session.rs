@@ -239,7 +239,13 @@ impl Window {
     /// A base that its app keeps hidden, as one that opens another Activity
     /// when it returns. It never draws, so nothing waits for it.
     fn yields(&self) -> bool {
-        self.concealed && !self.shown && self.dialog.is_none() && self.background.is_none()
+        self.concealed && self.undrawn()
+    }
+
+    /// A base on top that has shown nothing yet. r1 `completePause` resumes the
+    /// next Activity without waiting for a frame of the one that paused.
+    fn undrawn(&self) -> bool {
+        !self.shown && self.dialog.is_none() && self.background.is_none()
     }
 
     fn is_popup(&self) -> bool {
@@ -700,7 +706,6 @@ impl<'a, A: App> WindowSessions<'a, A> {
             .iter()
             .any(|&at| self.windows[at].background.is_none() || self.windows[at].session != session)
             || self.windows[source].background.is_some()
-            || !(self.windows[source].shown || self.windows[source].yields())
         {
             self.windows[source].announced = false;
             return Err(ResourceBusy.into());
@@ -713,13 +718,14 @@ impl<'a, A: App> WindowSessions<'a, A> {
         };
         let covers =
             |w: &Window| (w.pid, w.uid) == owner && w.background.is_none() && belongs(w, layer);
-        if self.windows[source].yields() {
+        if self.windows[source].undrawn() {
             // Nothing of it is on screen or has the focus.
             if !returning {
                 self.app.watch(next)?;
             }
             for window in self.windows.iter_mut().filter(|w| covers(w)) {
                 window.background = Some(previous);
+                window.waiting = false;
             }
             self.windows[source].background = Some(previous);
             process.activity_token = Binder::Handle(next);

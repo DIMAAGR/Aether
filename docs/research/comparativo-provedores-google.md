@@ -15,7 +15,7 @@ O da [AET-219](../../tasks/219-zephyr-benchmarks.md): mesma build, ordem ABBA, a
 | Critério | Vanilla | microG | Original |
 | --- | --- | --- | --- |
 | Compatibilidade: apps que abrem | A medir | Drive da imagem do SDK abre sem conta | A medir |
-| Compatibilidade: Play Store original | Não se aplica | Para no provedor `gservices`, por falha do Aether | A medir |
+| Compatibilidade: Play Store original | Não se aplica | Abre até a tela de entrada, sem conta | A medir |
 | Conta | Não se aplica | Login feito pelo mantenedor. Permanece depois de reabrir | A medir |
 | Token para app cadastrado | Não se aplica | Não provado | A medir |
 | Primeira resposta, provedor fechado | Não se aplica | 10,91 s, N=3, de 10,72 a 11,91 | A medir |

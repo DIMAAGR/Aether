@@ -133,8 +133,24 @@ Encontrado no Gmail original, entre a tela de contas e a caixa de entrada. Lido 
 | --- | --- | --- | --- |
 | Janela pede `INVISIBLE` ou `GONE` | Perde a superfície e o foco, sem erro | Recusa, o app caía | Igual ao Android para diálogo, menu e janela ainda não mostrada |
 | Janela volta a `VISIBLE` | Recebe outra superfície | Não chegava aqui | Outra superfície e o foco |
-| Tela que volta já abrindo outra, sem se mostrar | Pode ser coberta | O Aether esperava o desenho dela para sempre | Coberta na hora. Uma tela só atrasada continua esperando |
+| Tela que volta já abrindo outra, sem se mostrar | Pode ser coberta | O Aether esperava o desenho dela para sempre | Coberta na hora |
+| Tela que abre outra antes do próprio primeiro quadro | A próxima entra depois da pausa, sem esperar desenho (`TaskFragment.completePause`) | Esperava um desenho que podia não vir | Coberta depois da pausa desde a `0.23.55+213`. Um quadro atrasado dela não aparece |
 
 **Limite.** Esconder a tela base que está visível ainda é recusado, com o motivo no registro. Nenhum app do laboratório fez isso até agora.
 
 **Prova.** Testes `a_hidden_dialog_gives_the_focus_back_and_returns_with_another_surface`, `an_activity_that_stays_hidden_can_be_covered_and_a_late_one_cannot` e `drawing_waits_for_the_surface_and_a_hidden_window_gets_none`. Suíte `keystore` inteira: 1535 aprovados, 0 falhas, 22 ignorados (`run-20261227-214851.l4sVRbEt`). Percurso real no [Gmail](evidencias/235/README.md#primeira-vez-do-começo-ao-fim). Sem comparação com o Android de referência.
+
+## Tela sem desenho e fechamento com pergunta aberta (0.23.55+213)
+
+**Tela sem desenho.** Encontrado na Play Store original. A primeira Activity tinha superfície, mas foi pausada antes do primeiro quadro, e a segunda nunca entrava. Teste `an_activity_that_drew_nothing_can_be_covered_and_its_late_frame_stays_hidden`. Na loja, uma abertura falhou antes da correção e duas passaram depois.
+
+**Fechamento.** Com uma pergunta de permissão aberta, `--hold` não fechava a janela: `performClose` não age sobre janela com folha. Mesmo estado, uma execução de cada, com a Fossify Gallery recém-instalada no laboratório:
+
+| Build | Pergunta na tela | Resultado |
+| --- | --- | --- |
+| 211 | Sim | Não fechou. Falha depois de 77 s |
+| 213 | Sim | Fechou em 11 s, sem erro |
+
+`aether stop` já fechava nesse caso.
+
+**Prova.** Suíte `keystore`: 1539 aprovados, 0 falhas, 22 ignorados (`run-20261227-224945.QDMJAL3i`). Sem comparação com o Android de referência. Não verificado: o tempo de abertura dos apps que passam por uma tela intermediária.
