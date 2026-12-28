@@ -95,6 +95,14 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-28 · [AET-244](../../tasks/244-perfil-hierarquico.md) · [Collector progress counters](../research/reconstrucao/tdd_capture_cost.md).** The detailed pilot removed 128 production progress stores and the quota pilot removed seven. The test build kept the synchronization and emitted identical JSON.
+
+**2026-12-28 · [AET-249](../../tasks/249-autoridades-android.md) · [Inbox lookup and lock lifetime](../research/reconstrucao/tdd_parcel_queue.md).** Three controls failed before the change and all four passed after it. Last-position lookup used 256 predicate calls instead of 512. Marker failures unlocked the queue before releasing references.
+
+**2026-12-28 · [AET-248](../../tasks/248-ciclo-sessao.md) · [Joined supervisor diagnostics](../research/reconstrucao/tdd_supervision_text.md).** All eleven injected cases retained their error policy. A pair of errors was formatted once each, down from four and two calls.
+
+**2026-12-28 · [AET-248](../../tasks/248-ciclo-sessao.md) · [Native child ownership](../research/reconstrucao/tdd_posix_watch.md).** The mock recorded one exit event instead of five periodic probes. Four live macOS child cases covered success, failure, delayed exit and timeout. Two alternative wait owners now share a queue implementation.
+
 **2026-12-28 · [AET-165](../../tasks/165-contrato-gates.md) · [Session redaction](../research/reconstrucao/tdd_session_redaction.md).** Five isolated controls checked repeated fields and split headers. Three previous reader tests and the Studio check passed.
 
 **2026-12-28 · [AET-165](../../tasks/165-contrato-gates.md) · [Trace loss and callback cleanup](../research/reconstrucao/tdd_health_delivery.md).** The trace detached after one failure even with a broken error stream. Health recovered after a read error and released both consumers. A 32-recipient update encoded HealthInfo once.

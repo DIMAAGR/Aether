@@ -36,7 +36,9 @@ pub(crate) struct Report {
 
 use super::aggregate::{Groups, accumulate};
 use crate::core::contracts::telemetry::Event;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+#[cfg(test)]
+use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -50,6 +52,9 @@ const MAX_RETAINED: usize = (2 * 1024 * 1024) / size_of::<Event>();
 /// canais fecham e o resultado em memória é descartado sem saída persistente.
 pub(crate) struct Capture {
     session: Owner,
+    // O teste de fila unitária confirma a drenagem antes de fechar o escopo
+    // externo. Em produção, só o relatório final precisa da contagem.
+    #[cfg(test)]
     retained: Arc<AtomicUsize>,
     result: Mutex<mpsc::Receiver<io::Result<Report>>>,
 }
@@ -90,17 +95,29 @@ impl Capture {
         let deadline = Instant::now() + limits.duration;
         let expired = Arc::new(AtomicBool::new(false));
         session.limit(start..end, expired.clone());
-        let retained = Arc::new(AtomicUsize::new(0));
-        let count = retained.clone();
+        #[cfg(test)]
+        let (retained, progress) = {
+            let counter = Arc::new(AtomicUsize::new(0));
+            (Arc::clone(&counter), counter)
+        };
         let (tx, result) = mpsc::sync_channel(1);
         std::thread::Builder::new()
             .name("profile-drain".into())
             .spawn(move || {
-                let report = collect(collector, limits, mode, deadline, &expired, &count);
+                let report = collect(
+                    collector,
+                    limits,
+                    mode,
+                    deadline,
+                    &expired,
+                    #[cfg(test)]
+                    &progress,
+                );
                 let _ = tx.send(report);
             })?;
         Ok(Self {
             session: Owner(Arc::new(session)),
+            #[cfg(test)]
             retained,
             result: Mutex::new(result),
         })
@@ -117,6 +134,7 @@ impl Capture {
         self.session.0.owned_producer(thread, trace)
     }
 
+    #[cfg(test)]
     pub(crate) fn collected(&self) -> usize {
         self.retained.load(Ordering::Acquire)
     }
@@ -142,7 +160,7 @@ fn collect(
     mode: Mode,
     deadline: Instant,
     expired: &AtomicBool,
-    retained: &AtomicUsize,
+    #[cfg(test)] retained: &AtomicUsize,
 ) -> io::Result<Report> {
     let mut groups = (mode == Mode::Aggregate).then(Groups::new);
     let mut events = if groups.is_some() {
@@ -163,6 +181,7 @@ fn collect(
             events.push(event);
         }
         count += 1;
+        #[cfg(test)]
         retained.store(count, Ordering::Release);
     };
 

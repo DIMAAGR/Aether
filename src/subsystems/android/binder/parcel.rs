@@ -883,8 +883,10 @@ impl Endpoint {
         if !was_empty
             && inbox.messages.is_empty()
             && let Some([read, _]) = &self.notification
+            && let Err(error) = read_marker(read.as_fd())
         {
-            read_marker(read.as_fd())?;
+            drop(inbox);
+            return Err(error);
         }
         // An exporter must process its first acquisition before discarding its
         // outgoing Parcel. Revoke the channel if that delivery was abandoned.
@@ -946,38 +948,38 @@ impl Endpoint {
     ) -> io::Result<Option<Message>> {
         let mut inbox = self.inbox.lock().unwrap_or_else(|e| e.into_inner());
         if wait {
-            if let Some(reader) = external {
-                if !inbox.alive {
-                    return Err(io::ErrorKind::NotConnected.into());
-                }
-                if !inbox.messages.iter().any(&eligible) {
-                    if inbox.wake.is_none() {
-                        let [read, write] =
-                            crate::platforms::fd_events::pipe(false).map_err(io::Error::from)?;
-                        inbox.wake = Some((Arc::new(read.into()), write));
-                    }
-                    *reader = inbox.wake.as_ref().map(|(fd, _)| fd.clone());
-                    return Ok(None);
-                }
-            } else {
+            if external.is_none() {
                 (inbox, _) = self
                     .changed
                     .wait_timeout_while(inbox, Duration::from_millis(5), |state| {
                         state.alive && !state.messages.iter().any(&eligible)
                     })
                     .unwrap_or_else(|e| e.into_inner());
+            } else if !inbox.alive {
+                return Err(io::ErrorKind::NotConnected.into());
             }
         }
-        let message = inbox
-            .messages
-            .iter()
-            .position(eligible)
-            .and_then(|index| inbox.messages.remove(index));
-        if message.is_some()
-            && inbox.messages.is_empty()
+        // Search only after any Condvar unlock. An external waiter can select
+        // work or arm its wake descriptor under this same uninterrupted guard.
+        let Some(index) = inbox.messages.iter().position(eligible) else {
+            if wait && let Some(reader) = external {
+                if inbox.wake.is_none() {
+                    let [read, write] =
+                        crate::platforms::fd_events::pipe(false).map_err(io::Error::from)?;
+                    inbox.wake = Some((Arc::new(read.into()), write));
+                }
+                *reader = inbox.wake.as_ref().map(|(fd, _)| fd.clone());
+            }
+            return Ok(None);
+        };
+        let message = inbox.messages.remove(index);
+        if inbox.messages.is_empty()
             && let Some([read, _]) = &self.notification
+            && let Err(error) = read_marker(read.as_fd())
         {
-            read_marker(read.as_fd())?;
+            // Releasing a local pin can post NodeWork to this same inbox.
+            drop(inbox);
+            return Err(error);
         }
         Ok(message)
     }

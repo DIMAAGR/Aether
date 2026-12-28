@@ -823,81 +823,72 @@ impl SpawnedProc {
     }
 
     pub(crate) fn try_wait(&mut self) -> io::Result<Option<ExitStatus>> {
-        if let Some(st) = self.status {
-            return Ok(Some(st));
-        }
-        let mut raw = 0 as c_int;
-        // SAFETY: `self.pid` is an owned live child that has not been reaped yet.
-        let rc = unsafe { libc::waitpid(self.pid, &mut raw, libc::WNOHANG) };
-        if rc == 0 {
-            return Ok(None);
-        }
-        if rc < 0 {
-            return Err(io::Error::last_os_error());
-        }
-        let st = ExitStatus::from_raw(raw);
-        self.status = Some(st);
-        Ok(Some(st))
+        self.collect(libc::WNOHANG)
     }
 
-    pub(crate) fn kill(&mut self) -> io::Result<()> {
+    fn wait(&mut self) -> io::Result<ExitStatus> {
+        self.collect(0)?.ok_or(io::ErrorKind::InvalidData.into())
+    }
+
+    /// A cached collection ends all use of the PID. Only WNOHANG can
+    /// report a live child. EINTR says nothing about the child's state.
+    fn collect(&mut self, options: c_int) -> io::Result<Option<ExitStatus>> {
         if self.status.is_some() {
-            return Ok(());
+            return Ok(self.status);
         }
-        // SAFETY: sends SIGKILL only to our owned unreaped child pid.
-        if unsafe { libc::kill(self.pid, libc::SIGKILL) } < 0 {
-            let err = io::Error::last_os_error();
-            if err.raw_os_error() != Some(libc::ESRCH) {
-                return Err(err);
-            }
-        }
-        Ok(())
-    }
-
-    pub(crate) fn wait(&mut self) -> io::Result<ExitStatus> {
-        if let Some(st) = self.status {
-            return Ok(st);
-        }
-        let mut raw = 0 as c_int;
+        let mut raw = 0;
         loop {
-            // SAFETY: `self.pid` is an owned unreaped child.
-            let rc = unsafe { libc::waitpid(self.pid, &mut raw, 0) };
-            if rc < 0 {
-                let err = io::Error::last_os_error();
-                if err.kind() == io::ErrorKind::Interrupted {
-                    continue;
-                }
-                return Err(err);
+            // SAFETY: positive PID from posix_spawn, private status slot
+            // valid until return. This owner is the only collector.
+            let rc = unsafe { libc::waitpid(self.pid, &mut raw, options) };
+            if rc == 0 {
+                return Ok(None);
             }
-            let st = ExitStatus::from_raw(raw);
-            self.status = Some(st);
-            return Ok(st);
+            if rc > 0 {
+                self.status = Some(ExitStatus::from_raw(raw));
+                return Ok(self.status);
+            }
+            let error = io::Error::last_os_error();
+            if error.kind() != io::ErrorKind::Interrupted {
+                return Err(error);
+            }
         }
     }
 
     pub(crate) fn wait_success(mut self, name: &str, timeout: Duration) -> io::Result<()> {
-        let deadline = Instant::now() + timeout;
-        loop {
-            if let Some(status) = self.try_wait()? {
-                if !status.success() {
-                    return Err(io::Error::other(format!("{name}: {status}")));
-                }
-                return Ok(());
-            }
-            if Instant::now() >= deadline {
-                return Err(io::ErrorKind::TimedOut.into());
-            }
-            thread::sleep(Duration::from_millis(5));
+        let status = match self.status {
+            Some(status) => status,
+            None => super::process::wait_for_exit(&mut self, timeout, [], |_, _| {})?
+                .ok_or(io::ErrorKind::TimedOut)?,
+        };
+        if !status.success() {
+            return Err(io::Error::other(format!("{name}: {status}")));
         }
+        Ok(())
     }
 }
 
 impl Drop for SpawnedProc {
     fn drop(&mut self) {
-        if !matches!(self.try_wait(), Ok(Some(_))) {
-            let _ = self.kill();
+        if let Ok(None) = self.try_wait() {
+            // SAFETY: WNOHANG confirmed this unreaped child. No other
+            // thread can free the PID before we wait. Even a refused
+            // signal leaves collection to this last owner.
+            unsafe { libc::kill(self.pid, libc::SIGKILL) };
             let _ = self.wait();
         }
+    }
+}
+
+impl super::process::WaitChild for SpawnedProc {
+    fn id(&self) -> u32 {
+        self.id()
+    }
+    fn try_wait(&mut self) -> io::Result<Option<ExitStatus>> {
+        self.try_wait()
+    }
+    fn wait(&mut self) -> io::Result<ExitStatus> {
+        self.wait()
     }
 }
 
@@ -1326,3 +1317,6 @@ pub(crate) mod tests {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod reconstrucao_posix;

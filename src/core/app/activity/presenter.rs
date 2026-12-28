@@ -333,35 +333,6 @@ impl ViewProc {
     }
 }
 
-fn watch_view_pid(queue: &fd_events::ReadQueue, pid: u32) -> io::Result<()> {
-    use std::os::fd::AsRawFd;
-    let change = libc::kevent {
-        ident: pid as _,
-        filter: libc::EVFILT_PROC,
-        flags: libc::EV_ADD | libc::EV_ONESHOT,
-        fflags: libc::NOTE_EXIT,
-        data: 0,
-        udata: std::ptr::null_mut(),
-    };
-    let rc = unsafe {
-        libc::kevent(
-            queue.as_fd().as_raw_fd(),
-            &change,
-            1,
-            std::ptr::null_mut(),
-            0,
-            std::ptr::null(),
-        )
-    };
-    if rc < 0 {
-        let err = io::Error::last_os_error();
-        if err.raw_os_error() != Some(libc::ESRCH) {
-            return Err(err);
-        }
-    }
-    Ok(())
-}
-
 fn observe(
     view: &mut ViewProc,
     mut events: UnixStream,
@@ -386,30 +357,20 @@ fn observe(
     // installation: 8 seconds, and over 20 on a busy Mac. The window gives up
     // first, at 60.
     let startup = Duration::from_secs(65);
-    match view {
-        ViewProc::Std(r) => {
-            if process::watch_child(&queue, &mut r.0, start, startup)?.is_some() {
-                return Err(io::Error::new(
-                    io::ErrorKind::NotConnected,
-                    "a janela encerrou antes de receber o app",
-                ));
-            }
+    // Never arm a PID that was already collected. The last probe closes
+    // the race with a window exiting while NOTE_EXIT was being registered.
+    let exited = view.try_wait()?.is_some()
+        || match view {
+            ViewProc::Std(r) => process::watch_child(&queue, &mut r.0, start, startup)?,
+            ViewProc::Posix(p) => process::watch_child(&queue, p, start, startup)?,
         }
-        ViewProc::Posix(p) => {
-            if p.try_wait()?.is_some() {
-                return Err(io::Error::new(
-                    io::ErrorKind::NotConnected,
-                    "a janela encerrou antes de receber o app",
-                ));
-            }
-            watch_view_pid(&queue, p.id())?;
-            if p.try_wait()?.is_some() {
-                return Err(io::Error::new(
-                    io::ErrorKind::NotConnected,
-                    "a janela encerrou antes de receber o app",
-                ));
-            }
-        }
+        .is_some()
+        || view.try_wait()?.is_some();
+    if exited {
+        return Err(io::Error::new(
+            io::ErrorKind::NotConnected,
+            "a janela encerrou antes de receber o app",
+        ));
     }
     let mut deadline = Some(start + startup);
     let mut packet = [0; 13];
@@ -905,46 +866,39 @@ fn supervision_result(
     domain: io::Result<()>,
     window: io::Result<()>,
 ) -> io::Result<diagnostics::End> {
+    // show and a promoted attend use the same text to classify the exit,
+    // record both causes and report one to the caller. Display may itself
+    // format a nested cause, so render each supervisor's error only once.
+    let describe = |error: io::Error| (error.kind(), error.to_string());
+    let domain = domain.err().map(describe);
+    let window = window.err().map(describe);
+    let domain_text = domain.as_ref().map(|(_, text)| text.as_str());
+    let window_text = window.as_ref().map(|(_, text)| text.as_str());
     // Android closes the window of a process that ends itself, without a
     // notice. An uncaught exception ends the process the same way, but the
     // window reports it, and `check_direct` still reads the logs. An app that
     // leaves before its first frame has not opened: that stays a failure.
-    if let (Err(domain), Err(window)) = (&domain, &window)
-        && domain.to_string() == app_worker::ENDED
-        && window.to_string() == GONE
-    {
+    if domain_text == Some(app_worker::ENDED) && window_text == Some(GONE) {
         eprintln!("supervisor: {}", app_worker::ENDED);
         return Ok(diagnostics::End::Departed);
     }
     // Here the session itself ended the app, at any moment of the opening. The
     // window can only tell that its channels closed.
-    if let Err(domain) = &domain
-        && domain.to_string() == CHANGED
-        && !(window.as_ref()).is_err_and(|e| {
-            e.to_string().starts_with(diagnostics::GuestLog::UNCAUGHT)
-        })
-    {
+    let uncaught = window_text.filter(|text| text.starts_with(diagnostics::GuestLog::UNCAUGHT));
+    if domain_text == Some(CHANGED) && uncaught.is_none() {
         eprintln!("supervisor: {CHANGED}");
         return Ok(diagnostics::End::Changed);
     }
     // A crash of the app explains the closed channels. The log keeps both.
-    let crash = window
-        .as_ref()
-        .err()
-        .map(ToString::to_string)
-        .filter(|text| text.starts_with(diagnostics::GuestLog::UNCAUGHT))
-        .or_else(|| {
-            let text = domain.as_ref().err()?.to_string();
-            text.starts_with(app_worker::KILLED).then_some(text)
-        });
-    let failure = match (domain, window) {
-        (Ok(()), Ok(())) => return Ok(diagnostics::End::Drained),
-        (Err(error), Ok(())) => io::Error::new(error.kind(), format!("domínio: {error}")),
-        (Ok(()), Err(error)) => io::Error::new(error.kind(), format!("apresentador: {error}")),
-        (Err(domain), Err(window)) => io::Error::new(
-            domain.kind(),
-            format!("domínio: {domain}; apresentador: {window}"),
-        ),
+    let crash =
+        uncaught.or_else(|| domain_text.filter(|text| text.starts_with(app_worker::KILLED)));
+    let (kind, failure) = match (&domain, &window) {
+        (None, None) => return Ok(diagnostics::End::Drained),
+        (Some((kind, error)), None) => (*kind, format!("domínio: {error}")),
+        (None, Some((kind, error))) => (*kind, format!("apresentador: {error}")),
+        (Some((kind, domain)), Some((_, window))) => {
+            (*kind, format!("domínio: {domain}; apresentador: {window}"))
+        }
     };
     // The full session keeps this file. Compact/no-evidence launches
     // already own a private scratch directory and its retention policy.
@@ -953,9 +907,10 @@ fn supervision_result(
     {
         eprintln!("evidência da supervisão: {error}");
     }
-    Err(crash.map_or(failure, |crash| {
-        io::Error::other(format!("o app encerrou · {crash}"))
-    }))
+    Err(match crash {
+        Some(crash) => io::Error::other(format!("o app encerrou · {crash}")),
+        None => io::Error::new(kind, failure),
+    })
 }
 
 #[cfg(test)]

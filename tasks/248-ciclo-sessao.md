@@ -31,3 +31,7 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_cancel.md). Confirmação de posse antes do sinal. Três pilotos novos e dois controles de coleta verdes. Sem prazo garantido para recusa permanente.
 
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_diagnostic.md). Diagnóstico separado por responsabilidade. Mesma primeira exceção em cada fragmentação, nenhuma revalidação de UTF-8 após a decodificação. Testes anteriores preservados.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_posix_watch.md). Janela e ANGLE usam a fila comum. Tratados ESRCH na inscrição, EINTR e perda de posse. Quatro filhos reais sem janela ou porta Mach.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_supervision_text.md). Onze cenários mantiveram a causa e o recibo. Cada erro agora é formatado uma vez.

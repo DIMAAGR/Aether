@@ -218,3 +218,14 @@ R165-REDACT2	python	tests.reconstrucao.session_redaction.Redaction.test_threadti
 R165-REDACT3	python	tests.reconstrucao.session_redaction.Redaction.test_work	-
 R165-REDACT4	python	tests.reconstrucao.session_redaction.Redaction.test_header_boundary	-
 R165-REDACT5	python	tests.reconstrucao.session_redaction.Redaction.test_split_quote	-
+R248-VIEW1	python	tests.reconstrucao.posix_watch.Posix.test_registration_race	-
+R248-VIEW2	python	tests.reconstrucao.posix_cleanup.PosixCleanup.test_drop_requires_live_child	-
+R248-VIEW3	python	tests.reconstrucao.posix_watch.Posix.test_one_event	-
+R248-VIEW5	lib	platforms::macos::iosurface_hub::reconstrucao_posix::wait_collects_once	keystore,telemetry
+R249-QUEUE1	python	tests.reconstrucao.parcel_queue.ParcelQueue.test_external_selection	-
+R249-QUEUE2	python	tests.reconstrucao.parcel_queue.ParcelQueue.test_receive_release	-
+R249-QUEUE3	python	tests.reconstrucao.parcel_queue.ParcelQueue.test_cancel_release	-
+R249-QUEUE4	python	tests.reconstrucao.parcel_queue.ParcelQueue.test_wait_modes	-
+R248-VIEW4	python	tests.reconstrucao.supervision_text.SupervisionText.test_supervision_formats_once	-
+R244-COUNT1	python	tests.reconstrucao.capture_cost.CaptureCost.test_detailed	-
+R244-COUNT2	python	tests.reconstrucao.capture_cost.CaptureCost.test_aggregate_quota	-

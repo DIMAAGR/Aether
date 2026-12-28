@@ -106,12 +106,32 @@ pub fn follow_parent() -> io::Result<()> {
     Ok(())
 }
 
+/// Owned waitpid endpoints used by Command and by the Mach-port launcher.
+/// The implementation owns collection exclusively and caches a final status.
+pub(crate) trait WaitChild {
+    fn id(&self) -> u32;
+    fn try_wait(&mut self) -> io::Result<Option<ExitStatus>>;
+    fn wait(&mut self) -> io::Result<ExitStatus>;
+}
+
+impl WaitChild for Child {
+    fn id(&self) -> u32 {
+        self.id()
+    }
+    fn try_wait(&mut self) -> io::Result<Option<ExitStatus>> {
+        self.try_wait()
+    }
+    fn wait(&mut self) -> io::Result<ExitStatus> {
+        self.wait()
+    }
+}
+
 /// Watch only an owned, unreaped child. Token zero is reserved for exit.
 /// None means that the registration succeeded. A child already reaped
 /// during registration returns its final status instead.
 pub(crate) fn watch_child(
     queue: &ReadQueue,
-    child: &mut Child,
+    child: &mut impl WaitChild,
     start: Instant,
     timeout: Duration,
 ) -> io::Result<Option<ExitStatus>> {
@@ -173,9 +193,9 @@ pub(crate) fn watch_child(
 }
 
 /// One subscription for the caller's unreaped child. The status always comes
-/// from waitpid via Child. No other thread may reap this child.
+/// from the owner via waitpid. No other thread may reap this child.
 pub(crate) fn wait_for_exit<const N: usize>(
-    child: &mut Child,
+    child: &mut impl WaitChild,
     timeout: Duration,
     pipes: [BorrowedFd<'_>; N],
     capture: impl FnMut(usize, &[u8]),
@@ -231,12 +251,12 @@ pub(crate) fn terminate_observed(
     Ok(status.map(|status| StopObservation { status, sent }))
 }
 
-fn watch_and_wait<const N: usize>(
-    child: &mut Child,
+fn watch_and_wait<const N: usize, C: WaitChild>(
+    child: &mut C,
     timeout: Duration,
     pipes: [BorrowedFd<'_>; N],
     mut capture: impl FnMut(usize, &[u8]),
-    registered: impl FnOnce(&mut Child) -> io::Result<()>,
+    registered: impl FnOnce(&mut C) -> io::Result<()>,
 ) -> io::Result<Option<ExitStatus>> {
     let start = Instant::now();
     let queue = ReadQueue::new()?;
