@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-28 · [AET-244](../../tasks/244-perfil-hierarquico.md) · [Detailed JSON allocation count](../research/reconstrucao/tdd_custo_perfil.md).** P244-14 observed 385 then one fresh allocation for the same 64-event JSON fixture. Buffer reallocations excluded.
+
 **2026-12-28 · [AET-242](../../tasks/242-governanca-arquitetural.md) · [Rust call inventory](../research/reconstrucao/tdd_chamadas.md).** Five focused controls passed. Initial physical scan found 75,338 sites across 6,559 bodies. Execution counts still require path-specific evidence.
 
 **2026-12-28 · [AET-247](../../tasks/247-admissao-identidade.md) · [Catalog and staging](../research/reconstrucao/tdd_selecao.md).** Four isolated selection controls and four [transaction cases](../research/reconstrucao/tdd_staging.md) passed. Missing launcher records now require one resolver call in the counting fixture. The library build caught and then cleared a malformed APK inventory initializer.

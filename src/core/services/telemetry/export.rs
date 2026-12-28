@@ -4,12 +4,22 @@
 use super::Batch;
 use super::activation::Mode;
 use super::aggregate::Groups;
+use std::fmt;
 use std::io::{self, Write};
 
 pub(super) const MAX_EXPORT: usize = 64 * 1024 * 1024;
 
-fn number(value: Option<u64>) -> String {
-    value.map_or_else(|| "null".into(), |n| format!("\"{n}\""))
+/// JSON v2 preserva inteiros de 64 bits como texto decimal e ausência como
+/// null. Formatar no destino evita seis Strings temporárias por evento.
+struct OptionalU64(Option<u64>);
+
+impl fmt::Display for OptionalU64 {
+    fn fmt(&self, output: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.0 {
+            Some(value) => write!(output, "\"{value}\""),
+            None => output.write_str("null"),
+        }
+    }
 }
 
 fn metadata(text: &str) -> io::Result<&str> {
@@ -115,15 +125,15 @@ impl Batch {
                     event.thread,
                     event.trace,
                     event.span,
-                    number(event.parent),
+                    OptionalU64(event.parent),
                     event.start_ns,
                     event.end_ns,
-                    number(event.end_ns.checked_sub(event.start_ns)),
-                    number(coverage.exclusive_ns(event)),
+                    OptionalU64(event.end_ns.checked_sub(event.start_ns)),
+                    OptionalU64(coverage.exclusive_ns(event)),
                     metrics.bytes,
-                    number(metrics.cpu_ns),
-                    number(metrics.wait_ns),
-                    number(metrics.allocations),
+                    OptionalU64(metrics.cpu_ns),
+                    OptionalU64(metrics.wait_ns),
+                    OptionalU64(metrics.allocations),
                     event.outcome
                 )?;
                 if buffer.len() > budget.min(MAX_EXPORT) {

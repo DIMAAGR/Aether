@@ -69,3 +69,4 @@ R242-CALL2	tool:architecture	calls::tests::marks_control_flow_and_intervening_op
 R242-CALL3	tool:architecture	calls::tests::exposes_opaque_macros_without_counting_tokens_as_calls	-
 R242-CALL4	tool:architecture	inventory_calls::tests::includes_binary_and_unselected_files_without_following_links	-
 R242-CALL5	python	tools.architecture.test_focused.FocusedTests.test_call_scanner_namespaces	-
+P244-14	python	tests.reconstrucao.custo_perfil.Cost.test_detail_numbers_in_place	-
