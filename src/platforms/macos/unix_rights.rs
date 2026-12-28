@@ -2,7 +2,7 @@
 use std::{
     fs::File,
     io,
-    os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd},
+    os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd},
     time::{Duration, Instant},
 };
 
@@ -12,13 +12,9 @@ pub(crate) const LIMIT: usize = 64;
 /// How long a peer may leave its buffer full before the message is given up.
 const FULL: Duration = Duration::from_secs(10);
 
-pub(crate) fn close_on_exec(fd: BorrowedFd<'_>) -> io::Result<()> {
-    // SAFETY: the caller retains ownership of the live descriptor.
-    if unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC) } == -1 {
-        return Err(io::Error::last_os_error());
-    }
-    Ok(())
-}
+// Existing window code imports the operation here. Descriptor policy
+// belongs to fd_events, including queues and sockets received without rights.
+pub(crate) use super::fd_events::close_on_exec;
 
 pub(crate) fn read_only_regular(file: &File) -> io::Result<bool> {
     // SAFETY: fcntl reads the status of the live file handle.
@@ -30,7 +26,7 @@ pub(crate) fn read_only_regular(file: &File) -> io::Result<bool> {
 }
 
 pub(crate) fn send_marked_file(socket: BorrowedFd<'_>, file: &File) -> io::Result<()> {
-    if in_transit::is_socket(file.as_fd())? {
+    if in_transit::is_socket(file)? {
         let receipt = in_transit::keep(file.as_fd())?;
         return marked(socket, 1, &[file.as_fd(), receipt.as_fd()]);
     }
@@ -100,10 +96,7 @@ pub(crate) fn receive_marked_descriptor(socket: BorrowedFd<'_>) -> io::Result<Fi
     let Some((1, mut files)) = receive_marker(socket)? else {
         return Err(io::ErrorKind::InvalidData.into());
     };
-    if files.len() == 2
-        && in_transit::is_socket(files[0].as_fd())?
-        && in_transit::is_receipt(&files[1])?
-    {
+    if files.len() == 2 && in_transit::is_socket(&files[0])? && in_transit::is_receipt(&files[1])? {
         // The socket is here. Closing the receipt tells its sender.
         files.pop();
     }
@@ -150,22 +143,26 @@ pub(super) fn send(
         iov_base: bytes.as_ptr().cast_mut().cast(),
         iov_len: bytes.len(),
     };
-    let fds: Vec<_> = files.iter().map(AsRawFd::as_raw_fd).collect();
-    let size = std::mem::size_of_val(fds.as_slice()) as libc::c_uint;
-    // SAFETY: native CMSG macros take validated sizes, bounded by LIMIT.
+    if files.len() > LIMIT {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    let size = (files.len() * size_of::<libc::c_int>()) as libc::c_uint;
+    // SAFETY: size is bounded by the same descriptor count used in buffer().
     let capacity = unsafe { libc::CMSG_SPACE(size) } as usize;
-    let mut control = vec![0usize; capacity.div_ceil(size_of::<usize>())];
-    // SAFETY: aligned control storage contains a cmsghdr and the complete payload.
+    let mut control = buffer();
+    // SAFETY: usize storage aligns the header. CMSG_SPACE includes padding
+    // as well as one c_int per borrowed file. Darwin aligns the payload to
+    // four bytes. Write the native values individually, since BorrowedFd
+    // itself is not the wire format. No ownership crosses until sendmsg.
     unsafe {
         let header = control.as_mut_ptr().cast::<libc::cmsghdr>();
         (*header).cmsg_len = libc::CMSG_LEN(size);
         (*header).cmsg_level = libc::SOL_SOCKET;
         (*header).cmsg_type = libc::SCM_RIGHTS;
-        std::ptr::copy_nonoverlapping(
-            fds.as_ptr().cast::<u8>(),
-            libc::CMSG_DATA(header),
-            size as usize,
-        );
+        let data = libc::CMSG_DATA(header).cast::<libc::c_int>();
+        for (index, file) in files.iter().enumerate() {
+            data.add(index).write_unaligned(file.as_raw_fd());
+        }
     }
     let message = libc::msghdr {
         msg_name: std::ptr::null_mut(),
@@ -192,10 +189,15 @@ pub(super) fn send(
     }
 }
 
-pub(super) fn buffer() -> Vec<usize> {
-    // SAFETY: the bounded byte count is a valid CMSG_SPACE input.
-    let bytes = unsafe { libc::CMSG_SPACE((LIMIT * size_of::<libc::c_int>()) as _) } as usize;
-    vec![0; bytes.div_ceil(size_of::<usize>())]
+// SAFETY: the Darwin payload for 64 native descriptors fits in c_uint.
+const CONTROL_BYTES: usize =
+    unsafe { libc::CMSG_SPACE((LIMIT * size_of::<libc::c_int>()) as _) } as usize;
+const WORDS: usize = CONTROL_BYTES.div_ceil(size_of::<usize>());
+
+/// One bounded, zero-padded control area for the duration of a single
+/// sendmsg or recvmsg. Only the actual payload length is sent to the peer.
+pub(super) fn buffer() -> [usize; WORDS] {
+    [0; WORDS]
 }
 
 /// The message was filled by the kernel while the aligned control buffer was live.
@@ -209,9 +211,13 @@ pub(super) unsafe fn received(message: &libc::msghdr) -> io::Result<Vec<File>> {
             if (*header).cmsg_level == libc::SOL_SOCKET && (*header).cmsg_type == libc::SCM_RIGHTS {
                 let bytes = (*header).cmsg_len.saturating_sub(libc::CMSG_LEN(0)) as usize;
                 let data = libc::CMSG_DATA(header).cast::<libc::c_int>();
-                for index in 0..bytes / size_of::<libc::c_int>() {
+                let count = bytes / size_of::<libc::c_int>();
+                // Take ownership of every installed FD before a fallible
+                // flag change. A failure must also close the unvisited tail.
+                files.reserve_exact(count);
+                for index in 0..count {
                     // recvmsg installed each returned descriptor exactly once.
-                    files.push(OwnedFd::from_raw_fd(data.add(index).read_unaligned()));
+                    files.push(File::from_raw_fd(data.add(index).read_unaligned()));
                 }
             }
             header = libc::CMSG_NXTHDR(message, header);
@@ -222,7 +228,7 @@ pub(super) unsafe fn received(message: &libc::msghdr) -> io::Result<Vec<File>> {
     for fd in &files {
         close_on_exec(fd.as_fd())?;
     }
-    Ok(files.into_iter().map(File::from).collect())
+    Ok(files)
 }
 
 #[cfg(test)]

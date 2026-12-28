@@ -270,3 +270,132 @@ fn main(){
     assert_eq!(visits,1);
 }
 """)
+
+
+class RowCost(unittest.TestCase):
+    def test_fixed_module_fields(self):
+        from .allocations import FRESH_COUNTER
+        source = (APP / "role_apex.rs").read_text()
+        # Both consumers stop parsing before opening the module directory.
+        parsers = []
+        for consumer, rows in (("visit_files", "rows"), ("stage", "lines")):
+            body = function(source, consumer).split("for module in MODULES {")[1]
+            prefix = body.split("let dir = files::open_directory")[0]
+            fields = 'assert_eq!((record, container, stat), ("r", "c", "s"));' if consumer == "stage" else ""
+            parsers.append(f"""
+fn {consumer}(text: &str) -> io::Result<()> {{
+    let mut {rows} = text.lines();
+    let module = "one";
+    {prefix}
+    {fields}
+    assert_eq!((id, hash), ("a", "h"));
+    Ok(())
+}}
+""")
+        helpers = "".join(function(source, name) for name in ("row_fields", "module_record")
+                          if f"fn {name}" in source)
+        pilot(FRESH_COUNTER + """
+use std::io;
+const BAD: io::ErrorKind = io::ErrorKind::InvalidData;
+""" + helpers + "\n".join(parsers) + r"""
+fn main() {
+    let mut counts = [0; 2];
+    for (count, parse) in counts.iter_mut().zip([visit_files, stage]) {
+        for bad in ["", "one a r h c", "one a r h c s e", "other a r h c s"] {
+            assert_eq!(parse(bad).unwrap_err().kind(), BAD);
+        }
+        FRESH.store(0, Relaxed);
+        parse("  one\ta  r h c s \r\n").unwrap();
+        *count = FRESH.load(Relaxed);
+    }
+    println!("module allocations {counts:?}");
+    assert_eq!(counts, [0, 0]);
+}
+""")
+
+    def entries_case(self, case):
+        from .allocations import FRESH_COUNTER
+        source = (APP / "role_apex.rs").read_text()
+        helpers = function(source, "row_fields") if "fn row_fields" in source else ""
+        pilot(FRESH_COUNTER + r'''
+use std::{io, fmt::Write, collections::BTreeMap, cell::RefCell};
+const BAD: io::ErrorKind = io::ErrorKind::InvalidData;
+const MODULES: [&str; 4] = ["one", "two", "three", "four"];
+static CLONES: AtomicUsize = AtomicUsize::new(0);
+static CHECKS: AtomicUsize = AtomicUsize::new(0);
+struct File(bool);
+impl File {
+    fn try_clone(&self) -> io::Result<File> {
+        CLONES.fetch_add(1, Relaxed);
+        Ok(File(self.0))
+    }
+}
+thread_local! {
+    static NAMES: RefCell<Vec<(Vec<u8>, bool)>> = const { RefCell::new(Vec::new()) };
+}
+mod files {
+    use super::*;
+    pub fn open_directory(parent:&File, name:&[u8]) -> io::Result<File> {
+        assert!(parent.0);
+        assert_eq!(name,b"sub");
+        Ok(File(false))
+    }
+    pub fn entries(dir:&File) -> io::Result<Vec<(Vec<u8>, bool)>> {
+        Ok(if dir.0 { NAMES.take() } else { vec![] })
+    }
+}
+fn pinned(_: &File, path: &str, digest: &str) -> io::Result<()> {
+    CHECKS.fetch_add(1, Relaxed);
+    if path.starts_with("/f") && digest=="ok" { Ok(()) } else { Err(BAD.into()) }
+}
+const ROOT: &str = "dir\t/\t0755\t0\t0\tu:object_r:system_file:s0\t-\n";
+const FILE: &str = "file\t/f\t0644\t1\t2\tu:object_r:system_file:s0\tok";
+''' + helpers + "\n" + function(source, "entries") + r'''
+fn main() {
+    let read = |text:&str| entries(&File(true), "one", "stat", text);
+''' + case + "\n}")
+
+    def test_borrowed_entries(self):
+        self.entries_case(r'''
+    let mut counts = [0; 2];
+    for (count, n) in counts.iter_mut().zip([1, 64]) {
+        let mut text = ROOT.to_owned();
+        let mut expected = String::from("dir /apex/one 0 0 0755\nfs /apex/one stat\n");
+        let mut names = Vec::new();
+        for i in 0..n {
+            writeln!(text, "{}", FILE.replace("/f", &format!("/f{i}"))).unwrap();
+            writeln!(expected, "file /apex/one/f{i} ok 1 2 0644\nfs /apex/one/f{i} stat").unwrap();
+            names.push((format!("f{i}").into_bytes(), false));
+        }
+        names.reverse();
+        NAMES.set(names);
+        CHECKS.store(0, Relaxed);
+        FRESH.store(0, Relaxed);
+        let actual = read(&text).unwrap();
+        *count = FRESH.load(Relaxed);
+        assert_eq!(CHECKS.load(Relaxed), n);
+        assert_eq!(actual, expected);
+    }
+    for bad in [FILE.replace("\tok", ""), format!("{FILE}\t"), FILE.replace("ok", "bad"),
+                FILE.replace("system_file", "other"), FILE.replace("/f", "relative")] {
+        NAMES.set(vec![(b"f".to_vec(),false)]);
+        assert_eq!(read(&format!("{ROOT}{bad}")).unwrap_err().kind(), BAD);
+    }
+    println!("entries allocations {counts:?}");
+    assert_eq!(counts[0], counts[1]);
+''')
+
+    def test_root_descriptor(self):
+        self.entries_case(r'''
+    let text = format!("{ROOT}{}", ROOT.replace("/", "/sub"));
+    NAMES.set(vec![(b"sub".to_vec(),true)]);
+    let result = read(&text).unwrap();
+    assert!(result.ends_with("fs /apex/one/sub stat\n"));
+    let clones = CLONES.load(Relaxed);
+    for invalid in [vec![], vec![(b"sub".to_vec(),false)],
+                    vec![(b"sub".to_vec(),true),(b"extra".to_vec(),false)]] {
+        NAMES.set(invalid);
+        assert_eq!(read(&text).unwrap_err().kind(), BAD);
+    }
+    assert_eq!(clones,0);
+''')

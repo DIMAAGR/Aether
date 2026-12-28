@@ -31,3 +31,7 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_custo_imagem.md). Volumes sob bloqueio usam os próprios descritores. Uma preparação concorrente por perfil e conferência de versão após a leitura dos manifestos.
 
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_volumes.md). Pré-verificação em blocos, identidade do catálogo e posse do volume nos dois layouts. Seis casos novos passaram, incluindo liberação após contenção no quinto lock. Integração pendente.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_apex_cost.md). Uma leitura de linha para os dois consumidores do lock, nomes emprestados e raiz preservada em entries. AP4 a AP6 aprovados com adaptadores controlados.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_icon_cost.md). ICO1 e ICO2 aprovados. Eliminadas a segunda resolução da camada e a consulta duplicada de cores, mantendo o orçamento das referências.

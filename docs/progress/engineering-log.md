@@ -95,6 +95,12 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-28 · [AET-251](../../tasks/251-recursos-host.md) · [Darwin descriptor transport](../research/reconstrucao/tdd_rights_cost.md).** Under descriptor pressure both inspection paths recovered from EMFILE. Fresh send and receive allocations went from 2 and 2 to 0 and 1 for a single FD. A 64-FD header no longer grows the result four times. Six new isolated cases passed. GUI-enabled and headless cargo checks passed after restoring an accidentally removed section. Historical test inventory intact.
+
+**2026-12-28 · [AET-247](../../tasks/247-admissao-identidade.md) · [Adaptive icons and vector paths](../research/reconstrucao/tdd_icon_cost.md).** The five-reference probe needed 5 resolutions instead of 9. A vector path needed 2 color lookups instead of 4. Both isolated tests passed. No APK launch.
+
+**2026-12-28 · [AET-247](../../tasks/247-admissao-identidade.md) · [APEX records and inventory](../research/reconstrucao/tdd_apex_cost.md).** Five fields shared after validating module identity. Fresh allocations dropped from 197 to 3 for 64 simulated files, excluding growth. The two-directory probe no longer duplicates the tree descriptor. AP4 through AP6 passed individually.
+
 **2026-12-28 · [AET-247](../../tasks/247-admissao-identidade.md) · [Named volumes and private objects](../research/reconstrucao/tdd_volumes.md).** The adjacent volume now opens once instead of twice with no parent duplication. Both layouts still reject contention and data replacement. Private preflight streamed a 128 KiB fixture. Six focused cases and three cargo checks passed after corrections. No launch or timing result.
 
 **2026-12-28 · [AET-249](../../tasks/249-autoridades-android.md) · [Platform permissions and package checks](../research/reconstrucao/tdd_custo_imagem.md).** Four targeted checks passed for direct key lookup, sharing split rules, manifest invalidation and independent permission registries. CLI and library checks passed. Legacy inventory verified without test execution.

@@ -2,7 +2,7 @@
 use std::{
     fs::File,
     io,
-    os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd},
+    os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd},
     ptr,
 };
 
@@ -17,18 +17,7 @@ impl AsFd for DirectoryChanges {
 
 impl DirectoryChanges {
     pub(crate) fn new() -> io::Result<Self> {
-        // SAFETY: kqueue takes no argument and returns a new descriptor.
-        let queue = unsafe { libc::kqueue() };
-        if queue < 0 {
-            return Err(io::Error::last_os_error());
-        }
-        // SAFETY: the successful call returned an exclusively owned descriptor.
-        let queue = unsafe { OwnedFd::from_raw_fd(queue) };
-        // SAFETY: queue is live and F_SETFD takes an integer.
-        if unsafe { libc::fcntl(queue.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC) } != 0 {
-            return Err(io::Error::last_os_error());
-        }
-        Ok(Self(queue))
+        super::fd_events::new_queue().map(Self)
     }
 
     /// Follow `directory` until it closes. Its descriptor is its name here.

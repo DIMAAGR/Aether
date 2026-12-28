@@ -79,7 +79,7 @@ impl Listener {
         {
             return Err(io::ErrorKind::InvalidInput.into());
         }
-        cloexec(socket.as_fd())?;
+        super::fd_events::close_on_exec(socket.as_fd())?;
         socket.set_nonblocking(true)?;
         Ok(Self { socket, peer_pid })
     }
@@ -92,14 +92,6 @@ impl Listener {
         }
         Connected::new(socket)
     }
-}
-
-fn cloexec(fd: BorrowedFd<'_>) -> io::Result<()> {
-    // SAFETY: the worker owns the live descriptor for this call.
-    if unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC) } < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    Ok(())
 }
 
 fn integer_option(fd: BorrowedFd<'_>, level: i32, option: i32) -> io::Result<i32> {
@@ -158,7 +150,7 @@ impl Connected {
         {
             return Err(io::ErrorKind::InvalidInput.into());
         }
-        cloexec(stream.as_fd())?;
+        super::fd_events::close_on_exec(stream.as_fd())?;
         stream.set_nonblocking(true)?;
         let enabled: libc::c_int = 1;
         // SAFETY: socket is live and the option reads only the supplied integer.
@@ -300,10 +292,12 @@ impl Connected {
         peek: bool,
         rights: bool,
     ) -> io::Result<Received> {
-        let mut control = if rights {
-            super::unix_rights::buffer()
+        let mut storage;
+        let control: &mut [usize] = if rights {
+            storage = super::unix_rights::buffer();
+            &mut storage
         } else {
-            Vec::new()
+            &mut []
         };
         let mut vector = libc::iovec {
             iov_base: bytes.as_mut_ptr().cast(),
@@ -319,7 +313,7 @@ impl Connected {
             } else {
                 std::ptr::null_mut()
             },
-            msg_controllen: std::mem::size_of_val(control.as_slice()) as libc::socklen_t,
+            msg_controllen: std::mem::size_of_val(control) as libc::socklen_t,
             msg_flags: 0,
         };
         let flags = libc::MSG_DONTWAIT | if peek { libc::MSG_PEEK } else { 0 };

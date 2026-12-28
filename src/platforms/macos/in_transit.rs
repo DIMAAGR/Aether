@@ -26,8 +26,10 @@ struct Keeper {
     kept: Mutex<(usize, HashMap<usize, Kept>)>,
 }
 
-pub(super) fn is_socket(fd: BorrowedFd<'_>) -> io::Result<bool> {
-    let file = File::from(fd.try_clone_to_owned()?);
+/// Both sides of a marked transfer already own the file. A temporary dup
+/// here would reject a valid receipt when recvmsg used the last free slot.
+/// Only keep() needs independent ownership until the receipt is closed.
+pub(super) fn is_socket(file: &File) -> io::Result<bool> {
     Ok(file.metadata()?.file_type().is_socket())
 }
 

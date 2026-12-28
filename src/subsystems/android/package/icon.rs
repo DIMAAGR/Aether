@@ -97,10 +97,14 @@ pub(crate) fn launcher_metadata(apk: &[u8]) -> io::Result<(Option<String>, io::R
                     }
                     _ => None,
                 });
-                if let Ok(color) = color(&table, value) {
-                    return Ok(Layer::Color(color));
-                }
-                match resource(reference(value)?)? {
+                // A literal path is not a drawable reference. Resolve each
+                // reference once, whether it names a color or an image.
+                let resolved = match value {
+                    Some(Value::Color(color)) => Value::Color(*color),
+                    _ => resource(reference(value)?)?,
+                };
+                match resolved {
+                    Value::Color(color) => Ok(Layer::Color(color)),
                     Value::Str(path) if path.starts_with("res/") && path.ends_with(".png") => {
                         let bytes = read(&path, 1 << 20)?;
                         check_png(&bytes)?;
@@ -314,12 +318,11 @@ fn base64(bytes: &[u8], text: &mut String) {
 /// before the path that uses it.
 fn paint(
     source: &Source<'_>,
-    attributes: &[Attribute],
+    value: Option<&Value>,
+    alpha: f32,
     kind: &str,
     svg: &mut String,
 ) -> io::Result<String> {
-    let value = attr(attributes, &format!("{kind}Color"));
-    let alpha = number(attributes, &format!("{kind}Alpha"), 1.)?;
     let resolved = match value {
         None => return Ok(format!(r#" {kind}="none""#)),
         Some(Value::Reference(id)) => resolve(source.table, *id)?,
@@ -454,14 +457,17 @@ fn paths(source: &Source<'_>, events: &[Event], svg: &mut String) -> io::Result<
                 if !path_data(data) {
                     return Err(InvalidData.into());
                 }
-                for name in ["fillColor", "strokeColor"] {
-                    references += usize::from(matches!(attr(a, name), Some(Value::Reference(_))));
+                // Charge both references before resolving either paint.
+                let fill = attr(a, "fillColor");
+                let stroke = attr(a, "strokeColor");
+                for value in [fill, stroke] {
+                    references += usize::from(matches!(value, Some(Value::Reference(_))));
                 }
                 if references > 32 {
                     return Err(InvalidData.into());
                 }
-                let fill = paint(source, a, "fill", svg)?;
-                let stroke = paint(source, a, "stroke", svg)?;
+                let fill = paint(source, fill, number(a, "fillAlpha", 1.)?, "fill", svg)?;
+                let stroke = paint(source, stroke, number(a, "strokeAlpha", 1.)?, "stroke", svg)?;
                 let rule = if matches!(attr(a, "fillType"), Some(Value::Int(1))) {
                     "evenodd"
                 } else {

@@ -118,8 +118,7 @@ pub(crate) fn connect(stream: bool, to: &SocketAddr) -> io::Result<OwnedFd> {
     check(raw)?;
     // SAFETY: the descriptor was just created and has no other owner.
     let socket = unsafe { OwnedFd::from_raw_fd(raw) };
-    // SAFETY: the descriptor is live and F_SETFD takes an integer.
-    check(unsafe { libc::fcntl(raw, libc::F_SETFD, libc::FD_CLOEXEC) })?;
+    super::fd_events::close_on_exec(socket.as_fd())?;
     super::fd_events::set_nonblocking(socket.as_fd(), true)?;
     set_option(socket.as_fd(), Setting::NoSignal, 1)?;
     // SAFETY: the address lives through the call.
@@ -409,8 +408,7 @@ impl RouteChanges {
         check(raw)?;
         // SAFETY: the descriptor was just created and has no other owner.
         let socket = unsafe { OwnedFd::from_raw_fd(raw) };
-        // SAFETY: the descriptor is live and F_SETFD takes an integer.
-        check(unsafe { libc::fcntl(raw, libc::F_SETFD, libc::FD_CLOEXEC) })?;
+        super::fd_events::close_on_exec(socket.as_fd())?;
         super::fd_events::set_nonblocking(socket.as_fd(), true)?;
         Ok(Self(socket))
     }

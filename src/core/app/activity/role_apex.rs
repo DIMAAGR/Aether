@@ -42,9 +42,11 @@ pub(super) fn documents(base: &Path, directory: &str) -> io::Result<Vec<String>>
 /// sysconfig declarations. Preserve that priority even when an APEX lists
 /// its sysconfig document first. Only the inventory walk is shared.
 pub(super) fn library_documents(base: &Path) -> io::Result<impl Iterator<Item = String>> {
-    Ok(document_groups(base, ["/etc/permissions/", "/etc/sysconfig/"])?
-        .into_iter()
-        .flatten())
+    Ok(
+        document_groups(base, ["/etc/permissions/", "/etc/sysconfig/"])?
+            .into_iter()
+            .flatten(),
+    )
 }
 
 fn document_groups<const N: usize>(
@@ -56,7 +58,10 @@ fn document_groups<const N: usize>(
         if !path.ends_with(".xml") {
             return Ok(());
         }
-        if let Some(i) = directories.iter().position(|prefix| path.starts_with(prefix)) {
+        if let Some(i) = directories
+            .iter()
+            .position(|prefix| path.starts_with(prefix))
+        {
             docs[i].push(system_profile::verified_xml(module.tree()?, path, digest)?);
         }
         Ok(())
@@ -80,6 +85,29 @@ impl Payload<'_> {
     }
 }
 
+// Exact arity without a temporary Vec. The lock uses ASCII whitespace
+// while entries.tsv preserves empty columns, including a trailing one.
+fn row_fields<'a, const N: usize>(
+    mut fields: impl Iterator<Item = &'a str>,
+) -> io::Result<[&'a str; N]> {
+    let mut row = [""; N];
+    for field in &mut row {
+        *field = fields.next().ok_or(BAD)?;
+    }
+    if fields.next().is_some() {
+        return Err(BAD.into());
+    }
+    Ok(row)
+}
+
+fn module_record<'a>(line: &'a str, module: &str) -> io::Result<[&'a str; 5]> {
+    let [name, id, record, hash, container, stat] = row_fields(line.split_ascii_whitespace())?;
+    if name != module {
+        return Err(BAD.into());
+    }
+    Ok([id, record, hash, container, stat])
+}
+
 fn visit_files(
     base: &Path,
     mut visit: impl FnMut(&str, &mut Payload<'_>, &str, &str) -> io::Result<()>,
@@ -87,13 +115,7 @@ fn visit_files(
     let store = package_cache::directory(&base.join("apex"))?;
     let mut rows = LOCK.lines().skip(2);
     for module in MODULES {
-        let fields: Vec<_> = rows.next().ok_or(BAD)?.split_ascii_whitespace().collect();
-        let [name, id, _, hash, _, _] = fields[..] else {
-            return Err(BAD.into());
-        };
-        if name != module {
-            return Err(BAD.into());
-        }
+        let [id, _, hash, _, _] = module_record(rows.next().ok_or(BAD)?, module)?;
         let dir = files::open_directory(&store, id.as_bytes())?;
         let list = verified_inventory(&dir, hash)?;
         let mut payload = Payload {
@@ -134,13 +156,10 @@ pub(super) fn visit_apks(
 fn entries(tree: &File, module: &str, stat: &str, text: &str) -> io::Result<String> {
     // Open only named directories from the pinned inventory. Compare complete
     // child lists as well, so additional unlisted files and links are rejected.
-    let mut children: BTreeMap<&str, Vec<(Vec<u8>, bool)>> = BTreeMap::new();
+    let mut children: BTreeMap<&str, Vec<(&[u8], bool)>> = BTreeMap::new();
     let mut rows = String::new();
     for line in text.lines() {
-        let fields: Vec<_> = line.split('\t').collect();
-        let [kind, path, mode, uid, gid, label, digest] = fields[..] else {
-            return Err(BAD.into());
-        };
+        let [kind, path, mode, uid, gid, label, digest] = row_fields(line.split('\t'))?;
         if !path.starts_with('/') || !matches!(kind, "file" | "dir") {
             return Err(BAD.into());
         }
@@ -149,7 +168,7 @@ fn entries(tree: &File, module: &str, stat: &str, text: &str) -> io::Result<Stri
             children
                 .entry(parent)
                 .or_default()
-                .push((leaf.as_bytes().to_vec(), kind == "dir"));
+                .push((leaf.as_bytes(), kind == "dir"));
         }
         if kind == "dir" {
             children
@@ -169,26 +188,32 @@ fn entries(tree: &File, module: &str, stat: &str, text: &str) -> io::Result<Stri
             return Err(BAD.into());
         }
         let suffix = if path == "/" { "" } else { path };
-        let guest = format!("/apex/{module}{suffix}");
         if kind == "dir" {
-            writeln!(rows, "dir {guest} {uid} {gid} {mode}").unwrap()
+            writeln!(rows, "dir /apex/{module}{suffix} {uid} {gid} {mode}").unwrap()
         } else {
-            writeln!(rows, "file {guest} {digest} {uid} {gid} {mode}").unwrap()
+            writeln!(
+                rows,
+                "file /apex/{module}{suffix} {digest} {uid} {gid} {mode}"
+            )
+            .unwrap()
         }
-        writeln!(rows, "fs {guest} {stat}").unwrap();
+        writeln!(rows, "fs /apex/{module}{suffix} {stat}").unwrap();
     }
     if !children.contains_key("") {
         return Err(BAD.into());
     }
     for (dir, mut expected) in children {
-        let mut current = tree.try_clone()?;
+        // The tree stays pinned. entries opens its own directory stream.
+        let mut current = None;
         for part in dir.split('/').skip(1) {
-            current = files::open_directory(&current, part.as_bytes())?;
+            let parent = current.as_ref().unwrap_or(tree);
+            current = Some(files::open_directory(parent, part.as_bytes())?);
         }
-        let mut actual = files::entries(&current)?;
+        let mut actual = files::entries(current.as_ref().unwrap_or(tree))?;
         actual.sort();
         expected.sort();
-        if expected != actual {
+        let observed = actual.iter().map(|(name, dir)| (name.as_slice(), *dir));
+        if !expected.into_iter().eq(observed) {
             return Err(BAD.into());
         }
     }
@@ -281,13 +306,7 @@ pub(super) fn stage(logs: &Path) -> io::Result<app_snapshot::Projection> {
     let mut roles = String::new();
     let mut records = Vec::new();
     for module in MODULES {
-        let fields: Vec<_> = lines.next().ok_or(BAD)?.split_ascii_whitespace().collect();
-        let [name, id, record, hash, container, stat] = fields[..] else {
-            return Err(BAD.into());
-        };
-        if name != module {
-            return Err(BAD.into());
-        }
+        let [id, record, hash, container, stat] = module_record(lines.next().ok_or(BAD)?, module)?;
         let dir = files::open_directory(&store, id.as_bytes())?;
         pinned(&dir, "/record.json", record)?;
         pinned(&dir, "/container.apex", container)?;

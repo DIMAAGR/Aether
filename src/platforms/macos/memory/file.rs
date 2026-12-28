@@ -381,10 +381,8 @@ pub(crate) fn empty_backing() -> io::Result<File> {
     if unsafe { libc::unlink(path.as_ptr().cast()) } < 0 {
         return Err(io::Error::last_os_error());
     }
-    // SAFETY: the newly created descriptor remains owned by file.
-    if unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) } < 0 {
-        return Err(io::Error::last_os_error());
-    }
+    // O_CLOEXEC sealed this descriptor atomically at creation. Unlink
+    // removes the name without replacing the descriptor or its flags.
     Ok(file)
 }
 

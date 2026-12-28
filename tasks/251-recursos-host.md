@@ -25,3 +25,5 @@ Um lock único aumentaria contenção. Isolar falha de restauração, encerrar f
 Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_locks.md). E60 conserva lock compartilhado e exclusivo, sem espera. Faltam sinais, procfs e concorrência entre processos.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_rights_cost.md). FD1 a FD6 aprovados. Eliminação de dup de inspeção, F_SETFD repetido em empty_backing e vetores intermediários. Preservada posse do socket até recibo e proteção por descritor.

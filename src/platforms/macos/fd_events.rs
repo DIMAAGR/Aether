@@ -210,6 +210,17 @@ pub(crate) struct Watch {
     pub edge: bool,
 }
 
+/// Seal a newly acquired descriptor before publishing it to other code.
+/// Prefer atomic creation flags when available. Each descriptor returned by
+/// recvmsg needs its own flag, even when several name the same open file.
+pub(crate) fn close_on_exec(fd: BorrowedFd<'_>) -> io::Result<()> {
+    // SAFETY: the caller retains ownership of the live descriptor.
+    if unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC) } == -1 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
 pub(super) fn new_queue() -> io::Result<OwnedFd> {
     // SAFETY: kqueue returns a newly owned descriptor on success.
     let fd = unsafe { libc::kqueue() };
@@ -218,10 +229,7 @@ pub(super) fn new_queue() -> io::Result<OwnedFd> {
     }
     // SAFETY: kqueue transferred ownership to the caller.
     let fd = unsafe { OwnedFd::from_raw_fd(fd) };
-    // SAFETY: the descriptor is live and owned here.
-    if unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC) } < 0 {
-        return Err(io::Error::last_os_error());
-    }
+    close_on_exec(fd.as_fd())?;
     Ok(fd)
 }
 

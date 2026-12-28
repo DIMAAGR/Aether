@@ -118,3 +118,14 @@ R247-VOL4	python	tests.reconstrucao.volumes.Volumes.test_catalog_volume_observat
 R247-VOL5	lib	core::app::activity::visual::environment::reconstrucao_hold::failed_last_lock_releases_the_whole_prefix	keystore,telemetry
 R247-VOL6	python	tests.reconstrucao.volumes.Volumes.test_room_reuses_opened_volume_and_still_checks_binding	-
 R247-VOL7	lib	core::app::activity::visual::environment::reconstrucao_hold::room_binds_both_layouts_and_rejects_data_replacement	keystore,telemetry
+R247-AP4	python	tests.reconstrucao.apex_cost.RowCost.test_fixed_module_fields	-
+R247-AP5	python	tests.reconstrucao.apex_cost.RowCost.test_borrowed_entries	-
+R247-AP6	python	tests.reconstrucao.apex_cost.RowCost.test_root_descriptor	-
+R247-ICO1	python	tests.reconstrucao.icon_cost.IconCost.test_adaptive_layer	-
+R247-ICO2	python	tests.reconstrucao.icon_cost.IconCost.test_path_paints	-
+R251-FD1	python	tests.reconstrucao.rights_cost.RightsCost.test_no_inspection_slot	-
+R251-FD2	python	tests.reconstrucao.rights_cost.RightsCost.test_control_cost_and_limits	-
+R251-FD3	python	tests.reconstrucao.rights_cost.RightsCost.test_receipt_keeps_sender_alive	-
+R251-FD4	python	tests.reconstrucao.rights_cost.RightsCost.test_one_block_per_header	-
+R251-FD5	python	tests.reconstrucao.rights_cost.RightsCost.test_private_descriptor_owner	-
+R251-FD6	python	tests.reconstrucao.rights_cost.RightsCost.test_backing_is_private_from_open	-
