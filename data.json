@@ -189,7 +189,10 @@
           "result": "Not applicable",
           "note": "The app draws with Android's Canvas. Aether renders it on the GPU through Metal."
         }
-      }
+      },
+      "milestones": [
+        "M07"
+      ]
     },
     {
       "id": "net.youapps.calcyou",
@@ -282,7 +285,10 @@
           "result": "Not applicable",
           "note": "The app draws with Android's Canvas. Aether renders it on the GPU through Metal."
         }
-      }
+      },
+      "milestones": [
+        "M07"
+      ]
     },
     {
       "id": "com.sadellie.unitto",
@@ -378,7 +384,10 @@
           "result": "Not applicable",
           "note": "The app draws with Android's Canvas. Aether renders it on the GPU through Metal."
         }
-      }
+      },
+      "milestones": [
+        "M07"
+      ]
     },
     {
       "id": "com.darkempire78.opencalculator",
@@ -560,7 +569,10 @@
           "result": "Not applicable",
           "note": "The app draws with Android's Canvas. Aether renders it on the GPU through Metal."
         }
-      }
+      },
+      "milestones": [
+        "M10"
+      ]
     },
     {
       "id": "org.fossify.notes",
@@ -650,7 +662,10 @@
           "result": "Not applicable",
           "note": "The app draws with Android's Canvas. Aether renders it on the GPU through Metal."
         }
-      }
+      },
+      "milestones": [
+        "M07"
+      ]
     },
     {
       "id": "org.fossify.clock",
@@ -741,7 +756,10 @@
           "result": "Not applicable",
           "note": "The app draws with Android's Canvas. Aether renders it on the GPU through Metal."
         }
-      }
+      },
+      "milestones": [
+        "M07"
+      ]
     },
     {
       "id": "com.bnyro.clock",
@@ -829,7 +847,10 @@
           "result": "Not applicable",
           "note": "The app draws with Android's Canvas. Aether renders it on the GPU through Metal."
         }
-      }
+      },
+      "milestones": [
+        "M07"
+      ]
     },
     {
       "id": "org.solovyev.android.calculator",
@@ -914,7 +935,10 @@
           "note": "Plots x^2 and drags the graph with OpenGL ES 1.1.",
           "evidence": "activity-d22da26b2584b604fe2df6d05d448b3e"
         }
-      }
+      },
+      "milestones": [
+        "M07"
+      ]
     },
     {
       "id": "de.justquitstudios.fluttermcsweepy",
@@ -1005,7 +1029,10 @@
           "note": "Flutter draws through OpenGL ES 3.0, translated to Metal by ANGLE.",
           "evidence": "activity-f41952b18ff325198a1815ee8f0800d2"
         }
-      }
+      },
+      "milestones": [
+        "M07"
+      ]
     },
     {
       "id": "com.ferrarid.converterpro",
@@ -1094,7 +1121,10 @@
           "note": "Flutter draws through OpenGL ES 3.0, translated to Metal by ANGLE.",
           "evidence": "activity-37c2ab96c1c35b44b4b0326b8c30c1f7"
         }
-      }
+      },
+      "milestones": [
+        "M07"
+      ]
     },
     {
       "id": "de.salomax.currencies",
@@ -1181,7 +1211,10 @@
           "result": "Not applicable",
           "note": "The app draws with Android's Canvas. Aether renders it on the GPU through Metal."
         }
-      }
+      },
+      "milestones": [
+        "M07"
+      ]
     },
     {
       "id": "org.fossify.musicplayer",
@@ -1262,7 +1295,10 @@
           "result": "Not verified",
           "note": "Not reached: the app closes while opening."
         }
-      }
+      },
+      "milestones": [
+        "M08"
+      ]
     },
     {
       "id": "net.gsantner.markor",
@@ -1347,7 +1383,10 @@
           "result": "Not applicable",
           "note": "The app draws with Android's Canvas. Aether renders it on the GPU through Metal."
         }
-      }
+      },
+      "milestones": [
+        "M10"
+      ]
     },
     {
       "id": "org.fossify.gallery",
@@ -1437,7 +1476,10 @@
           "result": "Not applicable",
           "note": "The app draws with Android's Canvas. Aether renders it on the GPU through Metal."
         }
-      }
+      },
+      "milestones": [
+        "M12"
+      ]
     },
     {
       "id": "org.fossify.filemanager",
@@ -1527,7 +1569,10 @@
           "result": "Not applicable",
           "note": "The app draws with Android's Canvas. Aether renders it on the GPU through Metal."
         }
-      }
+      },
+      "milestones": [
+        "M09"
+      ]
     },
     {
       "id": "org.videolan.vlc",
@@ -1561,7 +1606,6 @@
         "sha256": "e748c3e0bb9ec447f3e49f71d5c73e0b48c2c0309faa7fb79806d3afb5601b66",
         "date": "2026-12-16"
       },
-      "milestone": "M07.5",
       "build": "0.23.9 (build 167), not in the public beta",
       "checks": {
         "Installation": {
@@ -1621,7 +1665,11 @@
           "result": "Not applicable",
           "note": "The interface draws with Android's own renderer. Aether presents it through Metal."
         }
-      }
+      },
+      "milestones": [
+        "M07.5",
+        "M12"
+      ]
     },
     {
       "id": "me.zhanghai.android.files",
@@ -1657,7 +1705,6 @@
         "sha256": "2fe900bf43d725b655008d438f5ca46d0da0f301e3784403b5b96c3fc2df6e8a",
         "date": "2026-12-16"
       },
-      "milestone": "M07.5",
       "build": "0.23.56 (build 214)",
       "source": "tasks/187-ecossistema-google.md",
       "checks": {
@@ -1709,7 +1756,11 @@
           "result": "Not verified",
           "note": "No recorded result."
         }
-      }
+      },
+      "milestones": [
+        "M07.5",
+        "M09"
+      ]
     },
     {
       "id": "com.ichi2.anki",
@@ -1722,7 +1773,6 @@
       "reports": 0,
       "origin": "F-Droid",
       "category": "Education",
-      "milestone": "M07.5",
       "kind": "Laboratory run",
       "status": "Usable",
       "build": "0.23.68 (build 226)",
@@ -1781,7 +1831,11 @@
       "icon": "https://f-droid.org/repo/com.ichi2.anki/en-US/icon_VE0ysf8rdK-8bnOG2EmdljR6CgRc0tru3v1tCFCTy0c%3D.png",
       "iconSource": "F-Droid official app listing",
       "iconPage": "https://f-droid.org/packages/com.ichi2.anki/",
-      "iconSha256": "544d32b1ff2b74afbc6e7386d8499d96347a0a045cd2daeedefd6d085093cb47"
+      "iconSha256": "544d32b1ff2b74afbc6e7386d8499d96347a0a045cd2daeedefd6d085093cb47",
+      "milestones": [
+        "M07.5",
+        "M10"
+      ]
     },
     {
       "id": "com.adilhanney.saber",
@@ -1794,7 +1848,6 @@
       "reports": 0,
       "origin": "F-Droid",
       "category": "Productivity",
-      "milestone": "M07.5",
       "kind": "Laboratory run",
       "status": "Usable",
       "build": "0.23.69 (build 227)",
@@ -1853,7 +1906,11 @@
       "icon": "https://f-droid.org/repo/com.adilhanney.saber/en-US/icon_UUwDbjN3ATfP5KaLCDsrxueCTUCp96iXB401Y-Qalog%3D.png",
       "iconSource": "F-Droid official app listing",
       "iconPage": "https://f-droid.org/packages/com.adilhanney.saber/",
-      "iconSha256": "514c036e33770137cfe4a68b083b2bc6e7824d40a9f7a897078d3563e41a9688"
+      "iconSha256": "514c036e33770137cfe4a68b083b2bc6e7824d40a9f7a897078d3563e41a9688",
+      "milestones": [
+        "M07.5",
+        "M10"
+      ]
     },
     {
       "id": "org.wikipedia",
@@ -1889,7 +1946,6 @@
         "sha256": "16741bce50de62cd50dee015d4ff1d48708aabd5233760d36b3601903e37212f",
         "date": "2026-12-16"
       },
-      "milestone": "M07.5",
       "build": "0.23.70 (build 228)",
       "source": "docs/progress/engineering-log.md",
       "checks": {
@@ -1941,7 +1997,11 @@
           "result": "Not verified",
           "note": "No recorded result."
         }
-      }
+      },
+      "milestones": [
+        "M07.5",
+        "M16"
+      ]
     },
     {
       "id": "org.fdroid.fdroid",
@@ -1954,7 +2014,6 @@
       "reports": 0,
       "origin": "F-Droid",
       "category": "App stores",
-      "milestone": "M07.5",
       "kind": "Laboratory run",
       "status": "Usable",
       "build": "0.23.66 (build 224)",
@@ -2013,7 +2072,11 @@
       "icon": "https://f-droid.org/repo/org.fdroid.fdroid/en-US/icon_0slNR8J9edqDZDoyWABFZrqQONU9EyiNVwM6B3Jui_Q%3D.png",
       "iconSource": "F-Droid official app listing",
       "iconPage": "https://f-droid.org/packages/org.fdroid.fdroid/",
-      "iconSha256": "d2c94d47c27d79da83643a3258004566ba9038d53d13288d57033a07726e8bf4"
+      "iconSha256": "d2c94d47c27d79da83643a3258004566ba9038d53d13288d57033a07726e8bf4",
+      "milestones": [
+        "M07.5",
+        "M11"
+      ]
     },
     {
       "id": "com.android.vending",
@@ -2026,7 +2089,6 @@
       "reports": 0,
       "origin": "Google original",
       "category": "App stores",
-      "milestone": "M07.5",
       "kind": "Laboratory run",
       "status": "Partial",
       "build": "0.23.63 (build 221)",
@@ -2082,7 +2144,10 @@
           "note": "No recorded result."
         }
       },
-      "iconSource": "No verified icon available"
+      "iconSource": "No verified icon available",
+      "milestones": [
+        "M07.5"
+      ]
     },
     {
       "id": "de.danoeh.antennapod",
@@ -2118,7 +2183,6 @@
         "sha256": "61ebc5e7fba80c671e227363dd43b62ee0a1b572a5dcb66593877a9131765b95",
         "date": "2026-12-16"
       },
-      "milestone": "M07.5",
       "build": "0.23.66 (build 224)",
       "source": "tasks/187-ecossistema-google.md",
       "checks": {
@@ -2170,7 +2234,11 @@
           "result": "Not verified",
           "note": "No recorded result."
         }
-      }
+      },
+      "milestones": [
+        "M07.5",
+        "M08"
+      ]
     },
     {
       "id": "org.schabi.newpipe",
@@ -2206,7 +2274,6 @@
         "sha256": "576228432fd261ab3d34b30ea9d5a23b3d53022e18c98f5b5e2e18b885988f05",
         "date": "2026-12-16"
       },
-      "milestone": "M07.5",
       "build": "0.23.66 (build 224)",
       "source": "tasks/187-ecossistema-google.md",
       "checks": {
@@ -2258,7 +2325,11 @@
           "result": "Not verified",
           "note": "No recorded result."
         }
-      }
+      },
+      "milestones": [
+        "M07.5",
+        "M16"
+      ]
     },
     {
       "id": "com.google.android.gm",
@@ -2271,7 +2342,6 @@
       "reports": 0,
       "origin": "Google original",
       "category": "Communication",
-      "milestone": "M07.5",
       "kind": "Laboratory run",
       "status": "Boots",
       "build": "Unnumbered laboratory build",
@@ -2327,7 +2397,12 @@
           "note": "No recorded result."
         }
       },
-      "iconSource": "No verified icon available"
+      "iconSource": "Google Play listing",
+      "milestones": [
+        "M07.5"
+      ],
+      "icon": "https://play-lh.googleusercontent.com/c6KD_8-GvnGRJA4lRQ4y5YnUa3-LOeYAS7ubw1jWyB9bmr6Kj6zzRvh2A5WBB-Vd3e6zhElmhDv07fCJx2Fc=s128",
+      "iconPage": "https://play.google.com/store/apps/details?id=com.google.android.gm"
     },
     {
       "id": "com.google.android.apps.docs",
@@ -2340,7 +2415,6 @@
       "reports": 0,
       "origin": "Google original",
       "category": "Productivity",
-      "milestone": "M07.5",
       "kind": "Laboratory run",
       "status": "Boots",
       "build": "Unnumbered laboratory build",
@@ -2396,7 +2470,12 @@
           "note": "No recorded result."
         }
       },
-      "iconSource": "No verified icon available"
+      "iconSource": "Google Play listing",
+      "milestones": [
+        "M07.5"
+      ],
+      "icon": "https://play-lh.googleusercontent.com/chc-Fx3Qi3BisTZw1aOteYK_XkMHUiXKRbX2Hc8shyFI8pYt7DcyUPzVwLGJKIeKCKDD6nFVhEtUrIaEyzcnmA=s128",
+      "iconPage": "https://play.google.com/store/apps/details?id=com.google.android.apps.docs"
     },
     {
       "id": "net.thunderbird.android",
@@ -2409,7 +2488,6 @@
       "reports": 0,
       "origin": "F-Droid",
       "category": "Communication",
-      "milestone": "M07.5",
       "kind": "Laboratory run",
       "status": "Boots",
       "build": "0.23.70 (build 228)",
@@ -2468,7 +2546,10 @@
       "icon": "https://f-droid.org/repo/net.thunderbird.android/en-US/icon_llBuXRxsJFITCCuDze-ENOPa1J_HFZLudN5K3gU-xiU%3D.png",
       "iconSource": "F-Droid official app listing",
       "iconPage": "https://f-droid.org/packages/net.thunderbird.android/",
-      "iconSha256": "96506e5d1c6c245213082b83cdef8434e3dad49fc71592ee74de4ade053ec625"
+      "iconSha256": "96506e5d1c6c245213082b83cdef8434e3dad49fc71592ee74de4ade053ec625",
+      "milestones": [
+        "M07.5"
+      ]
     },
     {
       "id": "com.google.android.calculator",
@@ -2481,11 +2562,15 @@
       "reports": 0,
       "origin": "Google Play",
       "category": "Utilities",
-      "milestone": "M07.5",
       "kind": "Planned target",
       "status": "Planned",
       "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
-      "iconSource": "No verified icon available"
+      "iconSource": "Google Play listing",
+      "milestones": [
+        "M07.5"
+      ],
+      "icon": "https://play-lh.googleusercontent.com/VBPoo5bxW4MYDd6pZLZ6W8XqyvubpatbvF55sYJaIzDqyMg2GK_tg3Nopo2rHAXc8NJMKPyL7RI8zoP_J6r8tmY=s128",
+      "iconPage": "https://play.google.com/store/apps/details?id=com.google.android.calculator"
     },
     {
       "id": "com.google.android.deskclock",
@@ -2498,11 +2583,15 @@
       "reports": 0,
       "origin": "Google Play",
       "category": "Utilities",
-      "milestone": "M07.5",
       "kind": "Planned target",
       "status": "Planned",
       "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
-      "iconSource": "No verified icon available"
+      "iconSource": "Google Play listing",
+      "milestones": [
+        "M07.5"
+      ],
+      "icon": "https://play-lh.googleusercontent.com/EuxRXLT112vxErcVv9RH7qlZcO4nhnQ0gDMbnCWTgUTzCT0ahKah1HR6B3Xc2VYSD3wCG-bDmlJXwDWVn3in=s128",
+      "iconPage": "https://play.google.com/store/apps/details?id=com.google.android.deskclock"
     },
     {
       "id": "com.google.android.calendar",
@@ -2515,11 +2604,15 @@
       "reports": 0,
       "origin": "Google Play",
       "category": "Utilities",
-      "milestone": "M07.5",
       "kind": "Planned target",
       "status": "Planned",
       "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
-      "iconSource": "No verified icon available"
+      "iconSource": "Google Play listing",
+      "milestones": [
+        "M07.5"
+      ],
+      "icon": "https://play-lh.googleusercontent.com/vEoqLbT_QkYcEaawWBRc22N6i98OUtOUpM1LmKdVs_xx7lCsUyFfV0ZiqoUXjMijUteiBhhN4K5MpoF96FRNOg=s128",
+      "iconPage": "https://play.google.com/store/apps/details?id=com.google.android.calendar"
     },
     {
       "id": "com.google.android.contacts",
@@ -2532,11 +2625,15 @@
       "reports": 0,
       "origin": "Google Play",
       "category": "Utilities",
-      "milestone": "M07.5",
       "kind": "Planned target",
       "status": "Planned",
       "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
-      "iconSource": "No verified icon available"
+      "iconSource": "Google Play listing",
+      "milestones": [
+        "M07.5"
+      ],
+      "icon": "https://play-lh.googleusercontent.com/Ojx9mA-MvK6RMsiLR9RqNuXldBBlFLGCBakylruyouG9L4GDadjgO4-T9CpbHpo4N7Y7YshMkcgdtPH48YFgSw=s128",
+      "iconPage": "https://play.google.com/store/apps/details?id=com.google.android.contacts"
     },
     {
       "id": "com.google.android.keep",
@@ -2549,11 +2646,15 @@
       "reports": 0,
       "origin": "Google Play",
       "category": "Utilities",
-      "milestone": "M07.5",
       "kind": "Planned target",
       "status": "Planned",
       "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
-      "iconSource": "No verified icon available"
+      "iconSource": "Google Play listing",
+      "milestones": [
+        "M07.5"
+      ],
+      "icon": "https://play-lh.googleusercontent.com/0AM0MfDO-MWUAKwg8vpbftm7GqvEW1JfLGHCgwsgIemF6hMW61XOVnnNDHCGeRMiYZtVaxV2M-AYoP_zMoJt6w=s128",
+      "iconPage": "https://play.google.com/store/apps/details?id=com.google.android.keep"
     },
     {
       "id": "com.google.android.apps.nbu.files",
@@ -2566,11 +2667,15 @@
       "reports": 0,
       "origin": "Google Play",
       "category": "Utilities",
-      "milestone": "M07.5",
       "kind": "Planned target",
       "status": "Planned",
       "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
-      "iconSource": "No verified icon available"
+      "iconSource": "Google Play listing",
+      "milestones": [
+        "M07.5"
+      ],
+      "icon": "https://play-lh.googleusercontent.com/cjyFg0ABFwOFdLf1GsCGRvOoAANqCnIsFCgwGe8g-FPVaQ5STxoqZAKQOph44Hlx-gO0GMx8AZC9AY1VUBiO=s128",
+      "iconPage": "https://play.google.com/store/apps/details?id=com.google.android.apps.nbu.files"
     },
     {
       "id": "com.google.android.apps.tasks",
@@ -2583,11 +2688,15 @@
       "reports": 0,
       "origin": "Google Play",
       "category": "Utilities",
-      "milestone": "M07.5",
       "kind": "Planned target",
       "status": "Planned",
       "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
-      "iconSource": "No verified icon available"
+      "iconSource": "Google Play listing",
+      "milestones": [
+        "M07.5"
+      ],
+      "icon": "https://play-lh.googleusercontent.com/CHgl9nsIJn7g-QeUk-08KGHk0baiEsK3buBTVnOpatdFfF5HFzgbiGliR1lt8jRv29sYJQ0HQlDmlz544oMdDQ=s128",
+      "iconPage": "https://play.google.com/store/apps/details?id=com.google.android.apps.tasks"
     },
     {
       "id": "com.google.android.apps.translate",
@@ -2600,11 +2709,15 @@
       "reports": 0,
       "origin": "Google Play",
       "category": "Utilities",
-      "milestone": "M07.5",
       "kind": "Planned target",
       "status": "Planned",
       "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
-      "iconSource": "No verified icon available"
+      "iconSource": "Google Play listing",
+      "milestones": [
+        "M07.5"
+      ],
+      "icon": "https://play-lh.googleusercontent.com/pcsb/AEecphbY-92CbLrhxj4tazUcouHe-cxYDDUEjb5fLD41wA-Bl5c8AsP03MSra1tvMRKjknrnwkRODRYwyHFTH48D7XxdLQzRS9UI=s128",
+      "iconPage": "https://play.google.com/store/apps/details?id=com.google.android.apps.translate"
     },
     {
       "id": "com.google.android.apps.authenticator2",
@@ -2617,11 +2730,15 @@
       "reports": 0,
       "origin": "Google Play",
       "category": "Utilities",
-      "milestone": "M07.5",
       "kind": "Planned target",
       "status": "Planned",
       "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
-      "iconSource": "No verified icon available"
+      "iconSource": "Google Play listing",
+      "milestones": [
+        "M07.5"
+      ],
+      "icon": "https://play-lh.googleusercontent.com/4qyuLCJkVpVfoIeu6b0ld6LkKzPHHby9ZilLbxhUZLK4f64o65oHGW-ZsuVe3LAWDVuIZpkQISmmVvA4-qnofw=s128",
+      "iconPage": "https://play.google.com/store/apps/details?id=com.google.android.apps.authenticator2"
     },
     {
       "id": "com.google.android.inputmethod.latin",
@@ -2634,11 +2751,15 @@
       "reports": 0,
       "origin": "Google Play",
       "category": "Utilities",
-      "milestone": "M07.5",
       "kind": "Planned target",
       "status": "Planned",
       "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
-      "iconSource": "No verified icon available"
+      "iconSource": "Google Play listing",
+      "milestones": [
+        "M07.5"
+      ],
+      "icon": "https://play-lh.googleusercontent.com/J4vZ82VsZjnsRsI6ckQFXlO36_52QJerqG5-HfLgHffS34I4EfoAFfNdbf6s4wBAsUEf8DOJVEDEHh5tzWbrnA=s128",
+      "iconPage": "https://play.google.com/store/apps/details?id=com.google.android.inputmethod.latin"
     },
     {
       "id": "com.google.android.apps.docs.editors.docs",
@@ -2651,11 +2772,15 @@
       "reports": 0,
       "origin": "Google Play",
       "category": "Productivity",
-      "milestone": "M07.5",
       "kind": "Planned target",
       "status": "Planned",
       "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
-      "iconSource": "No verified icon available"
+      "iconSource": "Google Play listing",
+      "milestones": [
+        "M07.5"
+      ],
+      "icon": "https://play-lh.googleusercontent.com/fzQ8TFqWZQ34NVL5veaXOFtymoGSVqI5YisBw3sgl6mc0AMKAGgKw5st2YMiSzTanSWbCDrmLipI7bD_epry=s128",
+      "iconPage": "https://play.google.com/store/apps/details?id=com.google.android.apps.docs.editors.docs"
     },
     {
       "id": "com.google.android.apps.docs.editors.sheets",
@@ -2668,11 +2793,15 @@
       "reports": 0,
       "origin": "Google Play",
       "category": "Productivity",
-      "milestone": "M07.5",
       "kind": "Planned target",
       "status": "Planned",
       "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
-      "iconSource": "No verified icon available"
+      "iconSource": "Google Play listing",
+      "milestones": [
+        "M07.5"
+      ],
+      "icon": "https://play-lh.googleusercontent.com/NjfIWrzr4KXjVVUpihoWNJ1ZFfDBqjr3l4lsrbXG9fcYNJlpiH4wCxFXrQsgqMt7fXgKCmk33mvI2arRyzo5hGY=s128",
+      "iconPage": "https://play.google.com/store/apps/details?id=com.google.android.apps.docs.editors.sheets"
     },
     {
       "id": "com.google.android.apps.docs.editors.slides",
@@ -2685,11 +2814,15 @@
       "reports": 0,
       "origin": "Google Play",
       "category": "Productivity",
-      "milestone": "M07.5",
       "kind": "Planned target",
       "status": "Planned",
       "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
-      "iconSource": "No verified icon available"
+      "iconSource": "Google Play listing",
+      "milestones": [
+        "M07.5"
+      ],
+      "icon": "https://play-lh.googleusercontent.com/xqxFEBjrkpXc_RtE9sPfOEftQmPS0KhFg3IHWyaYVS243dIEbQArz1xOhPgfF_s1NCHpVNBPeb5ykWU_LqyUDw=s128",
+      "iconPage": "https://play.google.com/store/apps/details?id=com.google.android.apps.docs.editors.slides"
     },
     {
       "id": "com.google.android.apps.photos",
@@ -2702,11 +2835,15 @@
       "reports": 0,
       "origin": "Google Play",
       "category": "Productivity",
-      "milestone": "M07.5",
       "kind": "Planned target",
       "status": "Planned",
       "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
-      "iconSource": "No verified icon available"
+      "iconSource": "Google Play listing",
+      "milestones": [
+        "M07.5"
+      ],
+      "icon": "https://play-lh.googleusercontent.com/kErBTF4VcGwhtKbCr80Bs2R1lNZiYkHbKcf1i3ZF6dg_5LqDAlCI4wU-nzwvo7PAbxeBXM_tv1hc11gr4aIIW-Q=s128",
+      "iconPage": "https://play.google.com/store/apps/details?id=com.google.android.apps.photos"
     },
     {
       "id": "com.google.android.apps.subscriptions.red",
@@ -2719,11 +2856,15 @@
       "reports": 0,
       "origin": "Google Play",
       "category": "Productivity",
-      "milestone": "M07.5",
       "kind": "Planned target",
       "status": "Planned",
       "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
-      "iconSource": "No verified icon available"
+      "iconSource": "Google Play listing",
+      "milestones": [
+        "M07.5"
+      ],
+      "icon": "https://play-lh.googleusercontent.com/pnaxOl9i4YnkYKGMYkH17y_hA_FJOZRahlRGHQaaEGuLwPme68AfPShN2na5dEGOsem3hEzFvWXMz62WPVx8=s128",
+      "iconPage": "https://play.google.com/store/apps/details?id=com.google.android.apps.subscriptions.red"
     },
     {
       "id": "com.google.android.apps.classroom",
@@ -2736,11 +2877,15 @@
       "reports": 0,
       "origin": "Google Play",
       "category": "Productivity",
-      "milestone": "M07.5",
       "kind": "Planned target",
       "status": "Planned",
       "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
-      "iconSource": "No verified icon available"
+      "iconSource": "Google Play listing",
+      "milestones": [
+        "M07.5"
+      ],
+      "icon": "https://play-lh.googleusercontent.com/PNYNq4kPt-oJMEJb91DUYgsjMl9Ubx5KHP5c1UglZJd8FQWv0xvRL3mZdTvicuhaF0yQm00lV7RN0eAxUbkvQw=s128",
+      "iconPage": "https://play.google.com/store/apps/details?id=com.google.android.apps.classroom"
     },
     {
       "id": "com.google.android.apps.dynamite",
@@ -2753,11 +2898,15 @@
       "reports": 0,
       "origin": "Google Play",
       "category": "Productivity",
-      "milestone": "M07.5",
       "kind": "Planned target",
       "status": "Planned",
       "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
-      "iconSource": "No verified icon available"
+      "iconSource": "Google Play listing",
+      "milestones": [
+        "M07.5"
+      ],
+      "icon": "https://play-lh.googleusercontent.com/MfBDUGFOSiROvn2EpD2pPby2z-PwpXqX3QHfCfpaz_0_U1o6mJQxGLW0WrlLo847MvxDqo5fEF4MG2pzBbu9rw=s128",
+      "iconPage": "https://play.google.com/store/apps/details?id=com.google.android.apps.dynamite"
     },
     {
       "id": "com.google.android.apps.magazines",
@@ -2770,11 +2919,15 @@
       "reports": 0,
       "origin": "Google Play",
       "category": "Productivity",
-      "milestone": "M07.5",
       "kind": "Planned target",
       "status": "Planned",
       "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
-      "iconSource": "No verified icon available"
+      "iconSource": "Google Play listing",
+      "milestones": [
+        "M07.5"
+      ],
+      "icon": "https://play-lh.googleusercontent.com/m2k0X_fhgmj2MjDn_9rStPF9ngsXMO-DsC1ZhG3bcYl7hvJ9rwAOo7cKs9j5wnl-RNuDh-sfCUtF2sYzjcgzIg=s128",
+      "iconPage": "https://play.google.com/store/apps/details?id=com.google.android.apps.magazines"
     },
     {
       "id": "com.google.android.youtube",
@@ -2787,11 +2940,15 @@
       "reports": 0,
       "origin": "Google Play",
       "category": "Media",
-      "milestone": "M07.5",
       "kind": "Planned target",
       "status": "Planned",
       "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
-      "iconSource": "No verified icon available"
+      "iconSource": "Google Play listing",
+      "milestones": [
+        "M07.5"
+      ],
+      "icon": "https://play-lh.googleusercontent.com/QNmuZQc9I6Zbe3mWnSr0hycnENqGFCI5p3yE29Hkxtf22T0IWS6zTrpxULLyyjWpB7ONAXDsDQXnXcVWokl3eg=s128",
+      "iconPage": "https://play.google.com/store/apps/details?id=com.google.android.youtube"
     },
     {
       "id": "com.google.android.apps.youtube.music",
@@ -2804,11 +2961,15 @@
       "reports": 0,
       "origin": "Google Play",
       "category": "Media",
-      "milestone": "M07.5",
       "kind": "Planned target",
       "status": "Planned",
       "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
-      "iconSource": "No verified icon available"
+      "iconSource": "Google Play listing",
+      "milestones": [
+        "M07.5"
+      ],
+      "icon": "https://play-lh.googleusercontent.com/MyptZXmcCyF59phIWPsNCfHq6zSO_ojEdw_4rMYYWPOGdikSjqeOXcoszBZ053VYpINe5K7ZR9KV1nkFWgxdOw=s128",
+      "iconPage": "https://play.google.com/store/apps/details?id=com.google.android.apps.youtube.music"
     },
     {
       "id": "com.google.android.apps.youtube.creator",
@@ -2821,11 +2982,15 @@
       "reports": 0,
       "origin": "Google Play",
       "category": "Media",
-      "milestone": "M07.5",
       "kind": "Planned target",
       "status": "Planned",
       "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
-      "iconSource": "No verified icon available"
+      "iconSource": "Google Play listing",
+      "milestones": [
+        "M07.5"
+      ],
+      "icon": "https://play-lh.googleusercontent.com/K8GnnDIS4fSaanb_fdF0EpFKJnO4oxpORktNU-RexjJkvc3y_X4lF4z8twlbJl4nw7TSixCPB5KPrM8pmIn2ug=s128",
+      "iconPage": "https://play.google.com/store/apps/details?id=com.google.android.apps.youtube.creator"
     },
     {
       "id": "com.google.android.apps.youtube.kids",
@@ -2838,11 +3003,15 @@
       "reports": 0,
       "origin": "Google Play",
       "category": "Media",
-      "milestone": "M07.5",
       "kind": "Planned target",
       "status": "Planned",
       "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
-      "iconSource": "No verified icon available"
+      "iconSource": "Google Play listing",
+      "milestones": [
+        "M07.5"
+      ],
+      "icon": "https://play-lh.googleusercontent.com/XmNSJLiwxfeoGwofbTZ37le-jDNAdZmHbVo7un7y2g-d-A3iD0LKUm1FMAgdURw8PFEiFh4Vv14u7q_nvET-=s128",
+      "iconPage": "https://play.google.com/store/apps/details?id=com.google.android.apps.youtube.kids"
     },
     {
       "id": "com.google.android.videos",
@@ -2855,11 +3024,15 @@
       "reports": 0,
       "origin": "Google Play",
       "category": "Media",
-      "milestone": "M07.5",
       "kind": "Planned target",
       "status": "Planned",
       "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
-      "iconSource": "No verified icon available"
+      "iconSource": "Google Play listing",
+      "milestones": [
+        "M07.5"
+      ],
+      "icon": "https://play-lh.googleusercontent.com/jd7E0ieztfPRN6GGZOv0626RJC5CzrrGJTSfrruPyIbagSy6yVDeAJIpcvBoQSyiTeZHP-c2yOOjjL9zSQ_yOw=s128",
+      "iconPage": "https://play.google.com/store/apps/details?id=com.google.android.videos"
     },
     {
       "id": "com.google.android.apps.books",
@@ -2872,11 +3045,15 @@
       "reports": 0,
       "origin": "Google Play",
       "category": "Media",
-      "milestone": "M07.5",
       "kind": "Planned target",
       "status": "Planned",
       "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
-      "iconSource": "No verified icon available"
+      "iconSource": "Google Play listing",
+      "milestones": [
+        "M07.5"
+      ],
+      "icon": "https://play-lh.googleusercontent.com/KQKRmi5uic0yjSl7rfXKRyDunmQP1d7kqsswnKM4QPkq8OtQtAYAqb7nKsLyQKq7QXD01s4EVpxfDK7G9gyzZQ=s128",
+      "iconPage": "https://play.google.com/store/apps/details?id=com.google.android.apps.books"
     },
     {
       "id": "com.google.android.apps.cultural",
@@ -2889,11 +3066,15 @@
       "reports": 0,
       "origin": "Google Play",
       "category": "Media",
-      "milestone": "M07.5",
       "kind": "Planned target",
       "status": "Planned",
       "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
-      "iconSource": "No verified icon available"
+      "iconSource": "Google Play listing",
+      "milestones": [
+        "M07.5"
+      ],
+      "icon": "https://play-lh.googleusercontent.com/5JCrWPekB83I0pbJOXVhEnghr0KaLoSpjNeIzDhNae_o28HZUZ51sDkGCv3JZEnsxVZ1QGSJ7CtbeUU4_9mf=s128",
+      "iconPage": "https://play.google.com/store/apps/details?id=com.google.android.apps.cultural"
     },
     {
       "id": "com.google.android.apps.maps",
@@ -2906,11 +3087,15 @@
       "reports": 0,
       "origin": "Google Play",
       "category": "Navigation",
-      "milestone": "M07.5",
       "kind": "Planned target",
       "status": "Planned",
       "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
-      "iconSource": "No verified icon available"
+      "iconSource": "Google Play listing",
+      "milestones": [
+        "M07.5"
+      ],
+      "icon": "https://play-lh.googleusercontent.com/B8pdO_2K5nBsF0g1h6dKwV_jQFLP-XombGDEQGtJT-mw1EUKCKJpa9lBGCF4rP_MwCsozSXyvI3z19g9R3J4=s128",
+      "iconPage": "https://play.google.com/store/apps/details?id=com.google.android.apps.maps"
     },
     {
       "id": "com.google.android.apps.mapslite",
@@ -2923,11 +3108,15 @@
       "reports": 0,
       "origin": "Google Play",
       "category": "Navigation",
-      "milestone": "M07.5",
       "kind": "Planned target",
       "status": "Planned",
       "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
-      "iconSource": "No verified icon available"
+      "iconSource": "Google Play listing",
+      "milestones": [
+        "M07.5"
+      ],
+      "icon": "https://play-lh.googleusercontent.com/QbChsj3FLlSZC9FXGKXxc7ueNCfCep3H2dhEP-bBw7MAQHFKPGpKa25gZrUbqnpOQka12FzJxA9ZKzSiQiKYPg=s128",
+      "iconPage": "https://play.google.com/store/apps/details?id=com.google.android.apps.mapslite"
     },
     {
       "id": "com.google.earth",
@@ -2940,11 +3129,15 @@
       "reports": 0,
       "origin": "Google Play",
       "category": "Navigation",
-      "milestone": "M07.5",
       "kind": "Planned target",
       "status": "Planned",
       "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
-      "iconSource": "No verified icon available"
+      "iconSource": "Google Play listing",
+      "milestones": [
+        "M07.5"
+      ],
+      "icon": "https://play-lh.googleusercontent.com/F1XopRE2Iz5J6RS8P4MxD3ERp71TvUxhTjbOLrGIYwkmos0JGTFZ54TQ-8fBJbWtK1XjCL_Md4GU_gpaD985_w=s128",
+      "iconPage": "https://play.google.com/store/apps/details?id=com.google.earth"
     },
     {
       "id": "com.waze",
@@ -2957,11 +3150,15 @@
       "reports": 0,
       "origin": "Google Play",
       "category": "Navigation",
-      "milestone": "M07.5",
       "kind": "Planned target",
       "status": "Planned",
       "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
-      "iconSource": "No verified icon available"
+      "iconSource": "Google Play listing",
+      "milestones": [
+        "M07.5"
+      ],
+      "icon": "https://play-lh.googleusercontent.com/d4dltd4baeDGnfJD1H-ut68ERsIynfywij9zHRL7ioB-PJW3ENw-bFgg08KGPo8zQfSyRW36e58xhlqQ0pE1gg=s128",
+      "iconPage": "https://play.google.com/store/apps/details?id=com.waze"
     },
     {
       "id": "com.android.chrome",
@@ -2974,11 +3171,15 @@
       "reports": 0,
       "origin": "Google Play",
       "category": "Web and AI",
-      "milestone": "M07.5",
       "kind": "Planned target",
       "status": "Planned",
       "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
-      "iconSource": "No verified icon available"
+      "iconSource": "Google Play listing",
+      "milestones": [
+        "M07.5"
+      ],
+      "icon": "https://play-lh.googleusercontent.com/gbkzfC3R1fXcGR4Uag1uRSN_123Tpo_KxhVZFLFCatmthFuO1bzPczUomFtxI42YYEQMJeAaZuIFVrTF58gZYg=s128",
+      "iconPage": "https://play.google.com/store/apps/details?id=com.android.chrome"
     },
     {
       "id": "com.google.android.googlequicksearchbox",
@@ -2991,11 +3192,15 @@
       "reports": 0,
       "origin": "Google Play",
       "category": "Web and AI",
-      "milestone": "M07.5",
       "kind": "Planned target",
       "status": "Planned",
       "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
-      "iconSource": "No verified icon available"
+      "iconSource": "Google Play listing",
+      "milestones": [
+        "M07.5"
+      ],
+      "icon": "https://play-lh.googleusercontent.com/xqk8hd6dMyffxE6iQa59cUt75EA-0YDvjnJlxH4z8W63-e5KwaWXbrNob6Q-OoH5SSDa78Y0I0YA3BB0zDVnB8w=s128",
+      "iconPage": "https://play.google.com/store/apps/details?id=com.google.android.googlequicksearchbox"
     },
     {
       "id": "com.google.android.apps.bard",
@@ -3008,11 +3213,15 @@
       "reports": 0,
       "origin": "Google Play",
       "category": "Web and AI",
-      "milestone": "M07.5",
       "kind": "Planned target",
       "status": "Planned",
       "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
-      "iconSource": "No verified icon available"
+      "iconSource": "Google Play listing",
+      "milestones": [
+        "M07.5"
+      ],
+      "icon": "https://play-lh.googleusercontent.com/C64IqPWyFoCZzXVxXVl0Y6mliiNlG_sZJsqul-SBvk9ZL0wJHlU0Eho2wvsBHhho0FT5XQtH55RVGerIwXF_MA=s128",
+      "iconPage": "https://play.google.com/store/apps/details?id=com.google.android.apps.bard"
     },
     {
       "id": "com.google.ar.lens",
@@ -3025,11 +3234,15 @@
       "reports": 0,
       "origin": "Google Play",
       "category": "Web and AI",
-      "milestone": "M07.5",
       "kind": "Planned target",
       "status": "Planned",
       "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
-      "iconSource": "No verified icon available"
+      "iconSource": "Google Play listing",
+      "milestones": [
+        "M07.5"
+      ],
+      "icon": "https://play-lh.googleusercontent.com/kK7kVusKbtUcQJdL2EybMDDZWN0IVd4inFKi8nOaaNM6c_7oU-mKoHTbQReQ4ToH4_g3e_RIKt48I_DMq7kpfQ=s128",
+      "iconPage": "https://play.google.com/store/apps/details?id=com.google.ar.lens"
     },
     {
       "id": "com.google.android.apps.googleassistant",
@@ -3042,11 +3255,15 @@
       "reports": 0,
       "origin": "Google Play",
       "category": "Web and AI",
-      "milestone": "M07.5",
       "kind": "Planned target",
       "status": "Planned",
       "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
-      "iconSource": "No verified icon available"
+      "iconSource": "Google Play listing",
+      "milestones": [
+        "M07.5"
+      ],
+      "icon": "https://play-lh.googleusercontent.com/NZ5UNeazssOfX6iP0JioUvnwKV_fb-DGOjgHVsnzXpC7XtORuGjnTXixXoUvEGhrR-gEU8aSuKkRVa9pTLgYjw=s128",
+      "iconPage": "https://play.google.com/store/apps/details?id=com.google.android.apps.googleassistant"
     },
     {
       "id": "com.google.android.apps.labs.language.tailwind",
@@ -3059,11 +3276,15 @@
       "reports": 0,
       "origin": "Google Play",
       "category": "Web and AI",
-      "milestone": "M07.5",
       "kind": "Planned target",
       "status": "Planned",
       "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
-      "iconSource": "No verified icon available"
+      "iconSource": "Google Play listing",
+      "milestones": [
+        "M07.5"
+      ],
+      "icon": "https://play-lh.googleusercontent.com/gQAp2_D_utKEdDI4Nr6_We5DAl2y7kPzoBKo8IE36rSDZyM_R5emL_t9zG4wHop8iMbFHzDVMlYKNTNSnzPCVw=s128",
+      "iconPage": "https://play.google.com/store/apps/details?id=com.google.android.apps.labs.language.tailwind"
     },
     {
       "id": "com.google.android.apps.tachyon",
@@ -3076,11 +3297,15 @@
       "reports": 0,
       "origin": "Google Play",
       "category": "Communication",
-      "milestone": "M07.5",
       "kind": "Planned target",
       "status": "Planned",
       "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
-      "iconSource": "No verified icon available"
+      "iconSource": "Google Play listing",
+      "milestones": [
+        "M07.5"
+      ],
+      "icon": "https://play-lh.googleusercontent.com/G7KKIhzS9ZKa5iCVAkt1P8vXvVWPbaV9JjkMsgb4BcEjqov0TysngtuJ4jE17DYhi4wblu4UXJDWjr7SYgnZ6A=s128",
+      "iconPage": "https://play.google.com/store/apps/details?id=com.google.android.apps.tachyon"
     },
     {
       "id": "com.google.android.apps.messaging",
@@ -3093,11 +3318,15 @@
       "reports": 0,
       "origin": "Google Play",
       "category": "Communication",
-      "milestone": "M07.5",
       "kind": "Planned target",
       "status": "Planned",
       "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
-      "iconSource": "No verified icon available"
+      "iconSource": "Google Play listing",
+      "milestones": [
+        "M07.5"
+      ],
+      "icon": "https://play-lh.googleusercontent.com/Ndfiaudmk4fiveYNm5Gsnso8gFcvLeskQUdwgh9yNnOghIH0LN-Hth_yAMsY2TxN1u9jleiOX6Y81Wh5Vy5M=s128",
+      "iconPage": "https://play.google.com/store/apps/details?id=com.google.android.apps.messaging"
     },
     {
       "id": "com.google.android.dialer",
@@ -3110,11 +3339,15 @@
       "reports": 0,
       "origin": "Google Play",
       "category": "Communication",
-      "milestone": "M07.5",
       "kind": "Planned target",
       "status": "Planned",
       "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
-      "iconSource": "No verified icon available"
+      "iconSource": "Google Play listing",
+      "milestones": [
+        "M07.5"
+      ],
+      "icon": "https://play-lh.googleusercontent.com/Q8H3qzqdVjWtyUGYAK6DoDJBYbtSmfmnIPfB5mRKRq01aWiIVRIxvlgDx6mbvkzanEczMTWL_7Ak0sLwe5GCEA=s128",
+      "iconPage": "https://play.google.com/store/apps/details?id=com.google.android.dialer"
     },
     {
       "id": "com.google.android.apps.chromecast.app",
@@ -3127,11 +3360,15 @@
       "reports": 0,
       "origin": "Google Play",
       "category": "Communication",
-      "milestone": "M07.5",
       "kind": "Planned target",
       "status": "Planned",
       "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
-      "iconSource": "No verified icon available"
+      "iconSource": "Google Play listing",
+      "milestones": [
+        "M07.5"
+      ],
+      "icon": "https://play-lh.googleusercontent.com/Y35Iso7Wf1by9qyzQ0971DtYaQooYt1k5cdDCuDu_pEP-1arRaIjpeUR9lOIoiK6hqgR6eklcWucoZbbZc1PlEA=s128",
+      "iconPage": "https://play.google.com/store/apps/details?id=com.google.android.apps.chromecast.app"
     },
     {
       "id": "com.google.android.apps.adm",
@@ -3144,11 +3381,15 @@
       "reports": 0,
       "origin": "Google Play",
       "category": "Communication",
-      "milestone": "M07.5",
       "kind": "Planned target",
       "status": "Planned",
       "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
-      "iconSource": "No verified icon available"
+      "iconSource": "Google Play listing",
+      "milestones": [
+        "M07.5"
+      ],
+      "icon": "https://play-lh.googleusercontent.com/i0_6dO_MWC1nkjIMdh3uPXrhbkxfAr5H5Nb7YIynV0W8kGhX2BWb0hH2gm-2Fp21CeEx6ZonAnwlkPDYOIyEAVs=s128",
+      "iconPage": "https://play.google.com/store/apps/details?id=com.google.android.apps.adm"
     },
     {
       "id": "com.google.android.apps.fitness",
@@ -3161,11 +3402,15 @@
       "reports": 0,
       "origin": "Google Play",
       "category": "Communication",
-      "milestone": "M07.5",
       "kind": "Planned target",
       "status": "Planned",
       "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
-      "iconSource": "No verified icon available"
+      "iconSource": "Google Play listing",
+      "milestones": [
+        "M07.5"
+      ],
+      "icon": "https://play-lh.googleusercontent.com/JX8RAoUFybCYzCLp5bNhqeXCmhqqzXf4sX81-XsokkOJXqZyw5N83wpzrtHlILhFBkFmuhhM51z9wSLXQrEa=s128",
+      "iconPage": "https://play.google.com/store/apps/details?id=com.google.android.apps.fitness"
     },
     {
       "id": "com.fitbit.FitbitMobile",
@@ -3178,11 +3423,15 @@
       "reports": 0,
       "origin": "Google Play",
       "category": "Communication",
-      "milestone": "M07.5",
       "kind": "Planned target",
       "status": "Planned",
       "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
-      "iconSource": "No verified icon available"
+      "iconSource": "Google Play listing",
+      "milestones": [
+        "M07.5"
+      ],
+      "icon": "https://play-lh.googleusercontent.com/W1N5QAjSPsNwmwLo135MWqTnlCpkULVTVvf4eN_FekTOJ3gV53vi_lhxd3pk8oVXdUuqKPU8SkhA1iRnPzJeng=s128",
+      "iconPage": "https://play.google.com/store/apps/details?id=com.fitbit.FitbitMobile"
     },
     {
       "id": "com.google.android.projection.gearhead",
@@ -3195,11 +3444,15 @@
       "reports": 0,
       "origin": "Google Play",
       "category": "Communication",
-      "milestone": "M07.5",
       "kind": "Planned target",
       "status": "Planned",
       "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
-      "iconSource": "No verified icon available"
+      "iconSource": "Google Play listing",
+      "milestones": [
+        "M07.5"
+      ],
+      "icon": "https://play-lh.googleusercontent.com/X-kF5QVTZJJ6UJ70OmFTJ8kt5wOC0cHoqqkR8rhVOC-f5CkajkdNGSWHVorx-9PQ9epCwg4eOPZ0UCOimXQipA=s128",
+      "iconPage": "https://play.google.com/store/apps/details?id=com.google.android.projection.gearhead"
     },
     {
       "id": "com.google.android.gms",
@@ -3212,11 +3465,15 @@
       "reports": 0,
       "origin": "Google Play",
       "category": "System",
-      "milestone": "M07.5",
       "kind": "Planned target",
       "status": "Planned",
       "reason": "Not running. Aether uses microG in the laboratory, and still refuses the original package.",
-      "iconSource": "No verified icon available"
+      "iconSource": "Google Play listing",
+      "milestones": [
+        "M07.5"
+      ],
+      "icon": "https://play-lh.googleusercontent.com/D3ejn0q4icRCmBhgwYtWGc6yPoXoJ5BDFUrtPoehiVkI0T3_WX955zwqV_UNcgik93nz1rTQBkovz9woLs5EqA=s128",
+      "iconPage": "https://play.google.com/store/apps/details?id=com.google.android.gms"
     },
     {
       "id": "com.google.android.gsf",
@@ -3229,11 +3486,13 @@
       "reports": 0,
       "origin": "Google Play",
       "category": "System",
-      "milestone": "M07.5",
       "kind": "Planned target",
       "status": "Planned",
       "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
-      "iconSource": "No verified icon available"
+      "iconSource": "No verified icon available",
+      "milestones": [
+        "M07.5"
+      ]
     },
     {
       "id": "com.google.android.play.games",
@@ -3246,11 +3505,15 @@
       "reports": 0,
       "origin": "Google Play",
       "category": "System",
-      "milestone": "M07.5",
       "kind": "Planned target",
       "status": "Planned",
       "reason": "Selected for M07.5. Nobody has run it in Aether yet.",
-      "iconSource": "No verified icon available"
+      "iconSource": "Google Play listing",
+      "milestones": [
+        "M07.5"
+      ],
+      "icon": "https://play-lh.googleusercontent.com/3YayGH2tGgjk5NcwpJh0vB16C_bEX9GJ5EmUWI4kuEMd8b3Nh3zAgUtxL7rRHmyeEFSvnd6Af0lCyqICjZah7w=s128",
+      "iconPage": "https://play.google.com/store/apps/details?id=com.google.android.play.games"
     },
     {
       "id": "com.google.android.webview",
@@ -3263,11 +3526,15 @@
       "reports": 0,
       "origin": "Google Play",
       "category": "System",
-      "milestone": "M07.5",
       "kind": "Planned target",
       "status": "Planned",
       "reason": "This package was not run. In the laboratory, Aether answers WebView with the WebKit of macOS.",
-      "iconSource": "No verified icon available"
+      "iconSource": "Google Play listing",
+      "milestones": [
+        "M07.5"
+      ],
+      "icon": "https://play-lh.googleusercontent.com/VEAUJxC9ppzMhFqoGgJo7sxl47lg4V2wK6oqbkbJ6f60M6gW0cvqGmWsG5hqWQhTLBruCOFgcGTh9RdXIcsW=s128",
+      "iconPage": "https://play.google.com/store/apps/details?id=com.google.android.webview"
     },
     {
       "id": "org.thoughtcrime.securesms",
@@ -3280,11 +3547,1743 @@
       "reports": 0,
       "origin": "Official site",
       "category": "Communication",
-      "milestone": "M07.5",
       "kind": "Planned target",
       "status": "Planned",
       "reason": "Selected for M07.5. Not tested yet.",
-      "iconSource": "No verified icon available"
+      "iconSource": "Google Play listing",
+      "milestones": [
+        "M07.5"
+      ],
+      "icon": "https://play-lh.googleusercontent.com/HXEs85Okatm4_lZMmCaLFk3iXQ6_lrr00i8nsxaqBRSy6VGnsP7F50dKUfrO37Sj0nxtzSjMpKbjgWh6d0PTyEA=s128",
+      "iconPage": "https://play.google.com/store/apps/details?id=org.thoughtcrime.securesms"
+    },
+    {
+      "id": "ch.blinkenlights.android.vanilla",
+      "name": "Vanilla Music",
+      "package": "ch.blinkenlights.android.vanilla",
+      "category": "Media",
+      "framework": "Unknown",
+      "status": "Planned",
+      "kind": "Planned target",
+      "version": "1.3.2 (13200)",
+      "abi": [],
+      "date": "—",
+      "reports": 0,
+      "origin": "F-Droid",
+      "reason": "Planned for M08. There is no recorded run in Aether.",
+      "iconSource": "No verified icon available",
+      "milestones": [
+        "M08"
+      ]
+    },
+    {
+      "id": "org.oxycblt.auxio",
+      "name": "Auxio",
+      "package": "org.oxycblt.auxio",
+      "category": "Media",
+      "framework": "Unknown",
+      "status": "Planned",
+      "kind": "Planned target",
+      "version": "4.1.5 (75)",
+      "abi": [
+        "arm64-v8a"
+      ],
+      "date": "—",
+      "reports": 0,
+      "origin": "F-Droid",
+      "reason": "Planned for M08. There is no recorded run in Aether.",
+      "icon": "https://f-droid.org/repo/org.oxycblt.auxio/en-US/icon_aInSctATMNrr9-2-cNSj0tVsio4GDJ_dzA4ItxWQ-Fs%3D.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/org.oxycblt.auxio/",
+      "iconSha256": "6889d272d01330daebf7edbe70d4a3d2d56c8a8e060c9fddcc0e08b71590f85b",
+      "milestones": [
+        "M08"
+      ]
+    },
+    {
+      "id": "com.mardous.booming",
+      "name": "Booming Music",
+      "package": "com.mardous.booming",
+      "category": "Media",
+      "framework": "Unknown",
+      "status": "Planned",
+      "kind": "Planned target",
+      "version": "1.4.2 (1420300)",
+      "abi": [
+        "arm64-v8a"
+      ],
+      "date": "—",
+      "reports": 0,
+      "origin": "F-Droid",
+      "reason": "Planned for M08. There is no recorded run in Aether.",
+      "icon": "https://f-droid.org/repo/com.mardous.booming/en-US/icon_FT8onlalmK_f-Y_Cgc134QYSg5SX_EMR_5pOx6W-A-M%3D.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/com.mardous.booming/",
+      "iconSha256": "153f289e56a598afdff98fc281cd77e10612839497fc4311ff9a4ec7a5be03e3",
+      "milestones": [
+        "M08"
+      ]
+    },
+    {
+      "id": "com.danefinlay.ttsutil",
+      "name": "TTS Util",
+      "package": "com.danefinlay.ttsutil",
+      "category": "Productivity",
+      "framework": "Unknown",
+      "status": "Planned",
+      "kind": "Planned target",
+      "version": "4.1.1 (10)",
+      "abi": [],
+      "date": "—",
+      "reports": 0,
+      "origin": "F-Droid",
+      "reason": "Planned for M08. There is no recorded run in Aether.",
+      "icon": "https://f-droid.org/repo/com.danefinlay.ttsutil/en-US/icon_Z3XkzMcARmrbgaHYVkZyAoIHi4j3Aj-GxTWxKQQnAYk%3D.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/com.danefinlay.ttsutil/",
+      "iconSha256": "6775e4ccc700466adb81a1d85646720282078b88f7023f86c535b12904270189",
+      "milestones": [
+        "M08"
+      ]
+    },
+    {
+      "id": "com.poupa.vinylmusicplayer",
+      "name": "Vinyl Music Player",
+      "package": "com.poupa.vinylmusicplayer",
+      "category": "Media",
+      "framework": "Unknown",
+      "status": "Planned",
+      "kind": "Planned target",
+      "version": "1.11.0 (202)",
+      "abi": [],
+      "date": "—",
+      "reports": 0,
+      "origin": "F-Droid",
+      "reason": "Planned for M08. There is no recorded run in Aether.",
+      "iconSource": "Google Play listing",
+      "milestones": [
+        "M08"
+      ],
+      "icon": "https://play-lh.googleusercontent.com/8X6UIrPGVgDjoJJ6IwyFHHzjUNUcSR2Exn_5s95kDONru5tXCR-sET11pcAjpiAfZSrWZXzzsK26aiI9JnoSVg=s128",
+      "iconPage": "https://play.google.com/store/apps/details?id=com.poupa.vinylmusicplayer"
+    },
+    {
+      "id": "org.fossify.voicerecorder",
+      "name": "Fossify Voice Recorder Beta",
+      "package": "org.fossify.voicerecorder",
+      "category": "Media",
+      "framework": "Unknown",
+      "status": "Planned",
+      "kind": "Planned target",
+      "version": "1.7.5 (22)",
+      "abi": [
+        "arm64-v8a"
+      ],
+      "date": "—",
+      "reports": 0,
+      "origin": "F-Droid",
+      "reason": "Planned for M08. There is no recorded run in Aether.",
+      "icon": "https://f-droid.org/repo/org.fossify.voicerecorder/en-US/icon_KYvcDjpflfCG2E4kPN6ipz-Q9rSdLJfGiU2mJ3MuNlo%3D.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/org.fossify.voicerecorder/",
+      "iconSha256": "298bdc0e3a5f95f086d84e243cdea2a73f90f6b49d2c97c6894da627732e365a",
+      "milestones": [
+        "M08"
+      ]
+    },
+    {
+      "id": "com.xperia64.timidityae",
+      "name": "Timidity AE",
+      "package": "com.xperia64.timidityae",
+      "category": "Media",
+      "framework": "Unknown",
+      "status": "Planned",
+      "kind": "Planned target",
+      "version": "3.0.6 (96)",
+      "abi": [
+        "arm64-v8a"
+      ],
+      "date": "—",
+      "reports": 0,
+      "origin": "F-Droid",
+      "reason": "Planned for M08. There is no recorded run in Aether.",
+      "iconSource": "No verified icon available",
+      "milestones": [
+        "M08"
+      ]
+    },
+    {
+      "id": "org.y20k.transistor",
+      "name": "Transistor - Simple Radio App",
+      "package": "org.y20k.transistor",
+      "category": "Media",
+      "framework": "Unknown",
+      "status": "Planned",
+      "kind": "Planned target",
+      "version": "4.3.11 (118)",
+      "abi": [],
+      "date": "—",
+      "reports": 0,
+      "origin": "F-Droid",
+      "reason": "Planned for M08. There is no recorded run in Aether.",
+      "icon": "https://f-droid.org/repo/org.y20k.transistor/en-US/icon_XnM_HqswaEhC6q8FE0MZj_v9uWdubb9cv_3kbE4T25M%3D.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/org.y20k.transistor/",
+      "iconSha256": "5e733f1eab30684842eaaf051343198ffbfdb9676e6dbf5cbffde46c4e13db93",
+      "milestones": [
+        "M08"
+      ]
+    },
+    {
+      "id": "com.amaze.filemanager",
+      "name": "Amaze File Manager",
+      "package": "com.amaze.filemanager",
+      "category": "Files",
+      "framework": "Unknown",
+      "status": "Planned",
+      "kind": "Planned target",
+      "version": "3.11.5 (127)",
+      "abi": [
+        "arm64-v8a"
+      ],
+      "date": "—",
+      "reports": 0,
+      "origin": "F-Droid",
+      "reason": "Planned for M09. There is no recorded run in Aether.",
+      "icon": "https://f-droid.org/repo/com.amaze.filemanager/en-US/icon_i3rTEKkXiH92mYX6P1GxarVBABrjy-ROmWeb5h0XEFQ%3D.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/com.amaze.filemanager/",
+      "iconSha256": "8b7ad310a917887f769985fa3f51b16ab541001ae3cbe44e99679be61d171054",
+      "milestones": [
+        "M09"
+      ]
+    },
+    {
+      "id": "org.fossify.documents",
+      "name": "Fossify Documents Beta",
+      "package": "org.fossify.documents",
+      "category": "Files",
+      "framework": "Unknown",
+      "status": "Planned",
+      "kind": "Planned target",
+      "version": "1.2.2 (30)",
+      "abi": [
+        "arm64-v8a"
+      ],
+      "date": "—",
+      "reports": 0,
+      "origin": "F-Droid",
+      "reason": "Planned for M09. There is no recorded run in Aether.",
+      "icon": "https://f-droid.org/repo/org.fossify.documents/en-US/icon_LWY7_HxIgSZ4TmqABJaYjUqXk-PZzpt_J3dC50An-Vg%3D.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/org.fossify.documents/",
+      "iconSha256": "2d663bfc7c488126784e6a800496988d4a9793e3d9ce9b7f277742e74027f958",
+      "milestones": [
+        "M09"
+      ]
+    },
+    {
+      "id": "com.google.android.diskusage",
+      "name": "DiskUsage",
+      "package": "com.google.android.diskusage",
+      "category": "Files",
+      "framework": "Unknown",
+      "status": "Planned",
+      "kind": "Planned target",
+      "version": "5.0-alpha1 (5001)",
+      "abi": [
+        "arm64-v8a"
+      ],
+      "date": "—",
+      "reports": 0,
+      "origin": "F-Droid",
+      "reason": "Planned for M09. There is no recorded run in Aether.",
+      "iconSource": "No verified icon available",
+      "milestones": [
+        "M09"
+      ]
+    },
+    {
+      "id": "com.gitlab.mudlej.MjPdfReader",
+      "name": "MJ PDF",
+      "package": "com.gitlab.mudlej.MjPdfReader",
+      "category": "Reading",
+      "framework": "Unknown",
+      "status": "Planned",
+      "kind": "Planned target",
+      "version": "3.2.3 (6202)",
+      "abi": [
+        "arm64-v8a"
+      ],
+      "date": "—",
+      "reports": 0,
+      "origin": "F-Droid",
+      "reason": "Planned for M09. There is no recorded run in Aether.",
+      "icon": "https://f-droid.org/repo/com.gitlab.mudlej.MjPdfReader/en-US/icon_VHtOuvwI8T-3rSuaVoP5C1QvTVhp0IJNHaqNiB-i45o%3D.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/com.gitlab.mudlej.MjPdfReader/",
+      "iconSha256": "547b4ebafc08f13fb7ad2b9a5683f90b542f4d5869d0824d1daa8d881fa2e39a",
+      "milestones": [
+        "M09"
+      ]
+    },
+    {
+      "id": "com.artifex.mupdf.viewer.app",
+      "name": "MuPDF viewer",
+      "package": "com.artifex.mupdf.viewer.app",
+      "category": "Reading",
+      "framework": "Unknown",
+      "status": "Planned",
+      "kind": "Planned target",
+      "version": "1.28.5a (270)",
+      "abi": [
+        "arm64-v8a"
+      ],
+      "date": "—",
+      "reports": 0,
+      "origin": "F-Droid",
+      "reason": "Planned for M09. There is no recorded run in Aether.",
+      "icon": "https://f-droid.org/repo/icons/com.artifex.mupdf.viewer.app.270.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/com.artifex.mupdf.viewer.app/",
+      "iconSha256": "03b447c9dd10985dede88b7ba130fd0f51c5566081c27bea6401116f291aa59d",
+      "milestones": [
+        "M09"
+      ]
+    },
+    {
+      "id": "org.koreader.launcher.fdroid",
+      "name": "KOReader",
+      "package": "org.koreader.launcher.fdroid",
+      "category": "Reading",
+      "framework": "Unknown",
+      "status": "Planned",
+      "kind": "Planned target",
+      "version": "v2026.07.1 (119462)",
+      "abi": [
+        "arm64-v8a"
+      ],
+      "date": "—",
+      "reports": 0,
+      "origin": "F-Droid",
+      "reason": "Planned for M09. There is no recorded run in Aether.",
+      "icon": "https://f-droid.org/repo/org.koreader.launcher.fdroid/en-US/icon_950Exj3O0279uwJDC5-JoCOH4m6toAw6lqyyhIv8LuA%3D.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/org.koreader.launcher.fdroid/",
+      "iconSha256": "f79d04c63dced36efdbb02430b9f89a02387e26eada00c3a96acb2848bfc2ee0",
+      "milestones": [
+        "M09"
+      ]
+    },
+    {
+      "id": "com.foobnix.pro.pdf.reader",
+      "name": "Librera Reader",
+      "package": "com.foobnix.pro.pdf.reader",
+      "category": "Reading",
+      "framework": "Unknown",
+      "status": "Planned",
+      "kind": "Planned target",
+      "version": "10.3.0-fdroid (7907)",
+      "abi": [
+        "arm64-v8a"
+      ],
+      "date": "—",
+      "reports": 0,
+      "origin": "F-Droid",
+      "reason": "Planned for M09. There is no recorded run in Aether.",
+      "icon": "https://f-droid.org/repo/com.foobnix.pro.pdf.reader/en-US/icon_y15Jxhzp6YrmjLC-wtc27B6XLTcArf7yK-2WlpNaoe0%3D.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/com.foobnix.pro.pdf.reader/",
+      "iconSha256": "cb5e49c61ce9e98ae68cb0bec2d736ec1e972d3700adfef22bed9696935aa1ed",
+      "milestones": [
+        "M09"
+      ]
+    },
+    {
+      "id": "de.k3b.android.intentintercept",
+      "name": "Intent Intercept",
+      "package": "de.k3b.android.intentintercept",
+      "category": "Development",
+      "framework": "Unknown",
+      "status": "Planned",
+      "kind": "Planned target",
+      "version": "4.1.0 (408)",
+      "abi": [],
+      "date": "—",
+      "reports": 0,
+      "origin": "F-Droid",
+      "reason": "Planned for M09. There is no recorded run in Aether.",
+      "iconSource": "No verified icon available",
+      "milestones": [
+        "M09"
+      ]
+    },
+    {
+      "id": "com.menny.android.anysoftkeyboard",
+      "name": "AnySoftKeyboard",
+      "package": "com.menny.android.anysoftkeyboard",
+      "category": "Productivity",
+      "framework": "Unknown",
+      "status": "Planned",
+      "kind": "Planned target",
+      "version": "1.13.8175 (8175)",
+      "abi": [
+        "arm64-v8a"
+      ],
+      "date": "—",
+      "reports": 0,
+      "origin": "F-Droid",
+      "reason": "Planned for M10. There is no recorded run in Aether.",
+      "icon": "https://f-droid.org/repo/com.menny.android.anysoftkeyboard/en-US/icon_b0e1nApQqv5tCfE6LcKIvFrAhuzbJ4kYkYsD2jho9J0%3D.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/com.menny.android.anysoftkeyboard/",
+      "iconSha256": "6f47b59c0a50aafe6d09f13a2dc288bc5ac086ecdb278918918b03da3868f49d",
+      "milestones": [
+        "M10"
+      ]
+    },
+    {
+      "id": "com.kunzisoft.keepass.libre",
+      "name": "KeePassDX Passkey Vault",
+      "package": "com.kunzisoft.keepass.libre",
+      "category": "Productivity",
+      "framework": "Unknown",
+      "status": "Planned",
+      "kind": "Planned target",
+      "version": "4.6.2 (46200)",
+      "abi": [
+        "arm64-v8a"
+      ],
+      "date": "—",
+      "reports": 0,
+      "origin": "F-Droid",
+      "reason": "Planned for M10. There is no recorded run in Aether.",
+      "icon": "https://f-droid.org/repo/com.kunzisoft.keepass.libre/en-US/icon_eLwXEQD9l2URrUS3t8esDXnsKGBaH02E-ddEYhV_i7Q%3D.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/com.kunzisoft.keepass.libre/",
+      "iconSha256": "78bc171100fd976511ad44b7b7c7ac0d79ec28605a1f4d84f9d74462157f8bb4",
+      "milestones": [
+        "M10"
+      ]
+    },
+    {
+      "id": "org.tasks",
+      "name": "Tasks.org: Open-source To-Do Lists & Reminders",
+      "package": "org.tasks",
+      "category": "Productivity",
+      "framework": "Unknown",
+      "status": "Planned",
+      "kind": "Planned target",
+      "version": "15.14.2 (151414)",
+      "abi": [
+        "arm64-v8a"
+      ],
+      "date": "—",
+      "reports": 0,
+      "origin": "F-Droid",
+      "reason": "Planned for M10. There is no recorded run in Aether.",
+      "icon": "https://f-droid.org/repo/org.tasks/en-US/icon_hj4Uw7qW4b2sruhcSPVU6kuNoHV4QGWgIXjyUqJ36KA%3D.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/org.tasks/",
+      "iconSha256": "863e14c3ba96e1bdacaee85c48f554ea4b8da075784065a02178f252a277e8a0",
+      "milestones": [
+        "M10"
+      ]
+    },
+    {
+      "id": "org.isoron.uhabits",
+      "name": "Loop Habit Tracker",
+      "package": "org.isoron.uhabits",
+      "category": "Productivity",
+      "framework": "Unknown",
+      "status": "Planned",
+      "kind": "Planned target",
+      "version": "2.3.2 (20302)",
+      "abi": [],
+      "date": "—",
+      "reports": 0,
+      "origin": "F-Droid",
+      "reason": "Planned for M10. There is no recorded run in Aether.",
+      "icon": "https://f-droid.org/repo/org.isoron.uhabits/en-US/icon_dhJtIjNYdwt-e9Ky5Xm91xiWo0HtQPSEiEHTCAigQeQ%3D.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/org.isoron.uhabits/",
+      "iconSha256": "76126d223358770b7e7bd2b2e579bdd71896a341ed40f4848841d30808a041e4",
+      "milestones": [
+        "M10"
+      ]
+    },
+    {
+      "id": "online.xournal.mobile",
+      "name": "Xournal++",
+      "package": "online.xournal.mobile",
+      "category": "Productivity",
+      "framework": "Flutter",
+      "status": "Planned",
+      "kind": "Planned target",
+      "version": "1.1.11 (27)",
+      "abi": [
+        "arm64-v8a"
+      ],
+      "date": "—",
+      "reports": 0,
+      "origin": "F-Droid",
+      "reason": "Planned for M10. There is no recorded run in Aether.",
+      "icon": "https://f-droid.org/repo/online.xournal.mobile/en_US/icon_xiFnmFxfy3amIaOMrKesfOB7fYWuZBiLa-rHfl0LhPU%3D.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/online.xournal.mobile/",
+      "iconSha256": "c62167985c5fcb76a621a38caca7ac7ce07b7d85ae64188b6beac77e5d0b84f5",
+      "milestones": [
+        "M10"
+      ]
+    },
+    {
+      "id": "org.fdroid.nearby",
+      "name": "F-Droid Nearby",
+      "package": "org.fdroid.nearby",
+      "category": "App stores",
+      "framework": "Unknown",
+      "status": "Planned",
+      "kind": "Planned target",
+      "version": "0.1 (2)",
+      "abi": [],
+      "date": "—",
+      "reports": 0,
+      "origin": "F-Droid",
+      "reason": "Planned for M11. There is no recorded run in Aether.",
+      "icon": "https://f-droid.org/repo/org.fdroid.nearby/en-US/icon_GDtOoGGei-dYWqwfU9DyWu4aJxkvp_ezutgSEBuxgh4%3D.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/org.fdroid.nearby/",
+      "iconSha256": "183b4ea0619e8be7585aac1f53d0f25aee1a27192fa7f7b3bad812101bb1821e",
+      "milestones": [
+        "M11"
+      ]
+    },
+    {
+      "id": "com.looker.droidify",
+      "name": "Droid-ify",
+      "package": "com.looker.droidify",
+      "category": "App stores",
+      "framework": "Unknown",
+      "status": "Planned",
+      "kind": "Planned target",
+      "version": "0.7.8 (780)",
+      "abi": [
+        "arm64-v8a"
+      ],
+      "date": "—",
+      "reports": 0,
+      "origin": "F-Droid",
+      "reason": "Planned for M11. There is no recorded run in Aether.",
+      "icon": "https://f-droid.org/repo/com.looker.droidify/en-US/icon_lApsnfhrMqGkCaW-IdnYwx86CUjdTutncPvXPJythaM%3D.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/com.looker.droidify/",
+      "iconSha256": "940a6c9df86b32a1a409a5be21d9d8c31f3a0948dd4eeb6770fbd73c9cad85a3",
+      "milestones": [
+        "M11"
+      ]
+    },
+    {
+      "id": "com.nononsenseapps.feeder",
+      "name": "Feeder",
+      "package": "com.nononsenseapps.feeder",
+      "category": "Reading",
+      "framework": "Unknown",
+      "status": "Planned",
+      "kind": "Planned target",
+      "version": "2.25.0 (4191)",
+      "abi": [
+        "arm64-v8a"
+      ],
+      "date": "—",
+      "reports": 0,
+      "origin": "F-Droid",
+      "reason": "Planned for M11. There is no recorded run in Aether.",
+      "icon": "https://f-droid.org/repo/com.nononsenseapps.feeder/en-US/icon_Ab31f6rFiG70NRqjyOH87znJd2y38yiEg2Tz_lY791w%3D.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/com.nononsenseapps.feeder/",
+      "iconSha256": "01bdf57faac5886ef4351aa3c8e1fcef39c9776cb7f328848364f3fe563bf75c",
+      "milestones": [
+        "M11"
+      ]
+    },
+    {
+      "id": "me.ash.reader",
+      "name": "Read You",
+      "package": "me.ash.reader",
+      "category": "Reading",
+      "framework": "Unknown",
+      "status": "Planned",
+      "kind": "Planned target",
+      "version": "0.16.2 (47)",
+      "abi": [
+        "arm64-v8a"
+      ],
+      "date": "—",
+      "reports": 0,
+      "origin": "F-Droid",
+      "reason": "Planned for M11. There is no recorded run in Aether.",
+      "icon": "https://f-droid.org/repo/me.ash.reader/en-US/icon_Bq9nQb_UzmI1DBSluSA8Q-d5tFo9dQWmyIyt69onHfo%3D.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/me.ash.reader/",
+      "iconSha256": "06af6741bfd4ce62350c14a5b9203c43e779b45a3d7505a6c88cadebda271dfa",
+      "milestones": [
+        "M11"
+      ]
+    },
+    {
+      "id": "com.bnyro.translate",
+      "name": "Translate You",
+      "package": "com.bnyro.translate",
+      "category": "Education",
+      "framework": "Unknown",
+      "status": "Planned",
+      "kind": "Planned target",
+      "version": "20.0 (57)",
+      "abi": [
+        "arm64-v8a"
+      ],
+      "date": "—",
+      "reports": 0,
+      "origin": "F-Droid",
+      "reason": "Planned for M11. There is no recorded run in Aether.",
+      "icon": "https://f-droid.org/repo/com.bnyro.translate/en-US/icon_mA91OnK9FkxitUEdPKRcNBTZcy8LHK0UL9MBzmt_02s%3D.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/com.bnyro.translate/",
+      "iconSha256": "980f753a72bd164c62b5411d3ca45c3414d9732f0b1cad142fd301ce6b7fd36b",
+      "milestones": [
+        "M11"
+      ]
+    },
+    {
+      "id": "org.kde.kdeconnect_tp",
+      "name": "KDE Connect",
+      "package": "org.kde.kdeconnect_tp",
+      "category": "Utilities",
+      "framework": "Unknown",
+      "status": "Planned",
+      "kind": "Planned target",
+      "version": "1.37.6 (13706)",
+      "abi": [
+        "arm64-v8a"
+      ],
+      "date": "—",
+      "reports": 0,
+      "origin": "F-Droid",
+      "reason": "Planned for M11. There is no recorded run in Aether.",
+      "icon": "https://f-droid.org/repo/org.kde.kdeconnect_tp/en-US/icon_XJXXjUP0BrUH-hGNaCgoKnwUsJ0c2QNgTdISfc_KivI%3D.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/org.kde.kdeconnect_tp/",
+      "iconSha256": "5c95d78d43f406b507fa118d6828282a7c14b09d1cd903604dd2127dcfca8af2",
+      "milestones": [
+        "M11"
+      ]
+    },
+    {
+      "id": "com.github.catfriend1.syncthingfork",
+      "name": "Syncthing-Fork",
+      "package": "com.github.catfriend1.syncthingfork",
+      "category": "Files",
+      "framework": "Unknown",
+      "status": "Planned",
+      "kind": "Planned target",
+      "version": "2.2.0.2 (2020002)",
+      "abi": [
+        "arm64-v8a"
+      ],
+      "date": "—",
+      "reports": 0,
+      "origin": "F-Droid",
+      "reason": "Planned for M11. There is no recorded run in Aether.",
+      "icon": "https://f-droid.org/repo/com.github.catfriend1.syncthingfork/en-US/icon_egWOwTWZpQ_1CxmdrwP5wRta5EVmCCuzQWxjI5JTs0w%3D.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/com.github.catfriend1.syncthingfork/",
+      "iconSha256": "7a058ec13599a50ff50b199daf03f9c11b5ae44566082bb3416c63239253b34c",
+      "milestones": [
+        "M11"
+      ]
+    },
+    {
+      "id": "at.bitfire.davdroid",
+      "name": "DAVx⁵",
+      "package": "at.bitfire.davdroid",
+      "category": "Productivity",
+      "framework": "Unknown",
+      "status": "Planned",
+      "kind": "Planned target",
+      "version": "4.5.23-ose (405230001)",
+      "abi": [
+        "arm64-v8a"
+      ],
+      "date": "—",
+      "reports": 0,
+      "origin": "F-Droid",
+      "reason": "Planned for M11. There is no recorded run in Aether.",
+      "icon": "https://f-droid.org/repo/at.bitfire.davdroid/en-US/icon_NexNou7vmaD45rbdc8kjLj0Rv7FW128Mde9OQpHFXPE%3D.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/at.bitfire.davdroid/",
+      "iconSha256": "35ec4da2eeef99a0f8e6b6dd73c9232e3d11bfb156d76f0c75ef4e4291c55cf1",
+      "milestones": [
+        "M11"
+      ]
+    },
+    {
+      "id": "is.xyz.mpv",
+      "name": "mpv-android",
+      "package": "is.xyz.mpv",
+      "category": "Media",
+      "framework": "Unknown",
+      "status": "Planned",
+      "kind": "Planned target",
+      "version": "2026-09-17-release (48)",
+      "abi": [
+        "arm64-v8a"
+      ],
+      "date": "—",
+      "reports": 0,
+      "origin": "F-Droid",
+      "reason": "Planned for M12. There is no recorded run in Aether.",
+      "icon": "https://f-droid.org/repo/is.xyz.mpv/en-US/icon_majm6xpwWsZ5twn2JJsYZaQuMUEOErcgOnvFqv2EGiw%3D.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/is.xyz.mpv/",
+      "iconSha256": "99a8e6eb1a705ac679b709f6249b1865a42e31410e12b7203a7bc5aafd841a2c",
+      "milestones": [
+        "M12"
+      ]
+    },
+    {
+      "id": "org.fossify.paint",
+      "name": "Fossify Paint Beta",
+      "package": "org.fossify.paint",
+      "category": "Productivity",
+      "framework": "Unknown",
+      "status": "Planned",
+      "kind": "Planned target",
+      "version": "1.4.0 (7)",
+      "abi": [
+        "arm64-v8a"
+      ],
+      "date": "—",
+      "reports": 0,
+      "origin": "F-Droid",
+      "reason": "Planned for M12. There is no recorded run in Aether.",
+      "icon": "https://f-droid.org/repo/org.fossify.paint/en-US/icon_LckUGzxdMizikCDZXuz63MjOjLaDPVRfrFp6mSCWqdE%3D.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/org.fossify.paint/",
+      "iconSha256": "2dc9141b3c5d322ce29020d95eecfadcc8ce8cb6833d545fac5a7a992096a9d1",
+      "milestones": [
+        "M12"
+      ]
+    },
+    {
+      "id": "com.github.cvzi.screenshottile",
+      "name": "Screenshot Tile (NoRoot)",
+      "package": "com.github.cvzi.screenshottile",
+      "category": "Utilities",
+      "framework": "Unknown",
+      "status": "Planned",
+      "kind": "Planned target",
+      "version": "2.21.4 (150)",
+      "abi": [],
+      "date": "—",
+      "reports": 0,
+      "origin": "F-Droid",
+      "reason": "Planned for M12. There is no recorded run in Aether.",
+      "icon": "https://f-droid.org/repo/com.github.cvzi.screenshottile/en-US/icon_PMosfDVGhpECXwH4y41VXmf4XiuG_JwXvjvrLv0d_hI%3D.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/com.github.cvzi.screenshottile/",
+      "iconSha256": "3cca2c7c35468691025f01f8cb8d555e67f85e2b86fc9c17be3beb2efd1dfe12",
+      "milestones": [
+        "M12"
+      ]
+    },
+    {
+      "id": "deckers.thibault.aves.libre",
+      "name": "Aves Libre",
+      "package": "deckers.thibault.aves.libre",
+      "category": "Media",
+      "framework": "Flutter",
+      "status": "Planned",
+      "kind": "Planned target",
+      "version": "1.15.14 (18802)",
+      "abi": [
+        "arm64-v8a"
+      ],
+      "date": "—",
+      "reports": 0,
+      "origin": "F-Droid",
+      "reason": "Planned for M12. There is no recorded run in Aether.",
+      "icon": "https://f-droid.org/repo/deckers.thibault.aves.libre/en-US/icon_GH5gV0fwEdeDoKaG3fRGgig1tdXzVQ9W7ULgoCprtEg%3D.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/deckers.thibault.aves.libre/",
+      "iconSha256": "187e605747f011d783a0a686ddf446822835b5d5f3550f56ed42e0a02a6bb448",
+      "milestones": [
+        "M12"
+      ]
+    },
+    {
+      "id": "com.unciv.app",
+      "name": "Unciv",
+      "package": "com.unciv.app",
+      "category": "Games",
+      "framework": "Unknown",
+      "status": "Planned",
+      "kind": "Planned target",
+      "version": "5.0.7 (1292)",
+      "abi": [
+        "arm64-v8a"
+      ],
+      "date": "—",
+      "reports": 0,
+      "origin": "F-Droid",
+      "reason": "Planned for M12. There is no recorded run in Aether.",
+      "icon": "https://f-droid.org/repo/com.unciv.app/en-US/icon_sZApOXTOdudh1zFJUN27SZ-DHeo2Pf1WHAKLDWBB4oA%3D.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/com.unciv.app/",
+      "iconSha256": "b190293974ce76e761d7314950ddbb499f831dea363dfd561c028b0d6041e280",
+      "milestones": [
+        "M12"
+      ]
+    },
+    {
+      "id": "org.supertuxkart.stk",
+      "name": "SuperTuxKart",
+      "package": "org.supertuxkart.stk",
+      "category": "Games",
+      "framework": "Unknown",
+      "status": "Planned",
+      "kind": "Planned target",
+      "version": "1.4 (312)",
+      "abi": [
+        "arm64-v8a"
+      ],
+      "date": "—",
+      "reports": 0,
+      "origin": "F-Droid",
+      "reason": "Planned for M12. There is no recorded run in Aether.",
+      "iconSource": "Google Play listing",
+      "milestones": [
+        "M12"
+      ],
+      "icon": "https://play-lh.googleusercontent.com/dlvztE6L9biI7XHHmncMU4bFhXzjJcuBzx598x4UKbUoeO8apk89hMTT0zFSIJioicLAxeI55qv2W4I6BiOWsw=s128",
+      "iconPage": "https://play.google.com/store/apps/details?id=org.supertuxkart.stk"
+    },
+    {
+      "id": "io.anuke.mindustry",
+      "name": "Mindustry",
+      "package": "io.anuke.mindustry",
+      "category": "Games",
+      "framework": "Unknown",
+      "status": "Planned",
+      "kind": "Planned target",
+      "version": "8-fdroid-160.8 (1116)",
+      "abi": [
+        "arm64-v8a"
+      ],
+      "date": "—",
+      "reports": 0,
+      "origin": "F-Droid",
+      "reason": "Planned for M12. There is no recorded run in Aether.",
+      "icon": "https://f-droid.org/repo/io.anuke.mindustry/en-US/icon_Eno3XvqCZUcHRm3eMjiUleAxgzLopPe6-hkI7BHx1lU%3D.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/io.anuke.mindustry/",
+      "iconSha256": "127a375efa82654707466dde32389495e0318332e8a4f7bafa1908ec11f1d655",
+      "milestones": [
+        "M12"
+      ]
+    },
+    {
+      "id": "com.shatteredpixel.shatteredpixeldungeon",
+      "name": "Shattered Pixel Dungeon",
+      "package": "com.shatteredpixel.shatteredpixeldungeon",
+      "category": "Games",
+      "framework": "Unknown",
+      "status": "Planned",
+      "kind": "Planned target",
+      "version": "4.0.3 (932)",
+      "abi": [
+        "arm64-v8a"
+      ],
+      "date": "—",
+      "reports": 0,
+      "origin": "F-Droid",
+      "reason": "Planned for M12. There is no recorded run in Aether.",
+      "icon": "https://f-droid.org/repo/com.shatteredpixel.shatteredpixeldungeon/en-US/icon_sGrA1aakL86yLytAeV0fds7P_nAq5FZvoABR78V9p0Y%3D.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/com.shatteredpixel.shatteredpixeldungeon/",
+      "iconSha256": "b06ac0d5a6a42fceb22f2b40795d1f76cecffe702ae4566fa00051efc57da746",
+      "milestones": [
+        "M12"
+      ]
+    },
+    {
+      "id": "org.fossify.camera",
+      "name": "Fossify Camera Beta",
+      "package": "org.fossify.camera",
+      "category": "Utilities",
+      "framework": "Unknown",
+      "status": "Planned",
+      "kind": "Planned target",
+      "version": "1.5.0 (11)",
+      "abi": [
+        "arm64-v8a"
+      ],
+      "date": "—",
+      "reports": 0,
+      "origin": "F-Droid",
+      "reason": "Planned for M13. There is no recorded run in Aether.",
+      "icon": "https://f-droid.org/repo/org.fossify.camera/en-US/icon_kolFtSjEMjV8-wZgF2_EmQrTSKTYd3XTu-5azf3iCc0%3D.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/org.fossify.camera/",
+      "iconSha256": "928945b528c432357cfb0660176fc4990ad348a4d87775d3bbee5acdfde209cd",
+      "milestones": [
+        "M13"
+      ]
+    },
+    {
+      "id": "com.atharok.barcodescanner",
+      "name": "Barcode Scanner",
+      "package": "com.atharok.barcodescanner",
+      "category": "Utilities",
+      "framework": "Unknown",
+      "status": "Planned",
+      "kind": "Planned target",
+      "version": "1.27.0 (53)",
+      "abi": [
+        "arm64-v8a"
+      ],
+      "date": "—",
+      "reports": 0,
+      "origin": "F-Droid",
+      "reason": "Planned for M13. There is no recorded run in Aether.",
+      "icon": "https://f-droid.org/repo/com.atharok.barcodescanner/en-US/icon_S-rcVe_yBSkajhQoDguYq9oyciRmhxLSStsftUOboGE%3D.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/com.atharok.barcodescanner/",
+      "iconSha256": "4beadc55eff205291a8e14280e0b98abda327224668712d24adb1fb5439ba061",
+      "milestones": [
+        "M13"
+      ]
+    },
+    {
+      "id": "com.secuso.privacyFriendlyCodeScanner",
+      "name": "QR Scanner (PFA)",
+      "package": "com.secuso.privacyFriendlyCodeScanner",
+      "category": "Utilities",
+      "framework": "Unknown",
+      "status": "Planned",
+      "kind": "Planned target",
+      "version": "4.6.19 (102)",
+      "abi": [],
+      "date": "—",
+      "reports": 0,
+      "origin": "F-Droid",
+      "reason": "Planned for M13. There is no recorded run in Aether.",
+      "icon": "https://f-droid.org/repo/com.secuso.privacyFriendlyCodeScanner/en-US/icon_s5gRxvYP6sKltFvm2UCg9lw3PB7Fi02AwUS2oPyhSc4%3D.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/com.secuso.privacyFriendlyCodeScanner/",
+      "iconSha256": "b39811c6f60feac2a5b45be6d940a0f65c373c1ec58b4d80c144b6a0fca149ce",
+      "milestones": [
+        "M13"
+      ]
+    },
+    {
+      "id": "com.opencamera_sensors.app",
+      "name": "OpenCamera Sensors",
+      "package": "com.opencamera_sensors.app",
+      "category": "Utilities",
+      "framework": "Unknown",
+      "status": "Planned",
+      "kind": "Planned target",
+      "version": "1.48.3.1 (81)",
+      "abi": [],
+      "date": "—",
+      "reports": 0,
+      "origin": "F-Droid",
+      "reason": "Planned for M13. There is no recorded run in Aether.",
+      "icon": "https://f-droid.org/repo/com.opencamera_sensors.app/en-US/icon_4mTuHWX_CusKO_mV_pq3bFea2bPqS4YN_FpIRjvh_I4%3D.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/com.opencamera_sensors.app/",
+      "iconSha256": "e264ee1d65ff0aeb0a3bf995fe9ab76c579ad9b3ea4b860dfc5a48463be1fc8e",
+      "milestones": [
+        "M13"
+      ]
+    },
+    {
+      "id": "de.rwth_aachen.phyphox",
+      "name": "phyphox",
+      "package": "de.rwth_aachen.phyphox",
+      "category": "Education",
+      "framework": "Unknown",
+      "status": "Planned",
+      "kind": "Planned target",
+      "version": "1.3.0 (1030003)",
+      "abi": [
+        "arm64-v8a"
+      ],
+      "date": "—",
+      "reports": 0,
+      "origin": "F-Droid",
+      "reason": "Planned for M13. There is no recorded run in Aether.",
+      "icon": "https://f-droid.org/repo/de.rwth_aachen.phyphox/en-US/icon_hvY5k90m7Ep9budZBIoMoESf1kpbW1pIhfpH0tFSPrE%3D.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/de.rwth_aachen.phyphox/",
+      "iconSha256": "86f63993dd26ec4a7d6ee759048a0ca0449fd64a5b5b5a4885fa47d2d1523eb1",
+      "milestones": [
+        "M13"
+      ]
+    },
+    {
+      "id": "com.bobek.compass",
+      "name": "Compass",
+      "package": "com.bobek.compass",
+      "category": "Navigation",
+      "framework": "Unknown",
+      "status": "Planned",
+      "kind": "Planned target",
+      "version": "2.3.1 (38)",
+      "abi": [
+        "arm64-v8a"
+      ],
+      "date": "—",
+      "reports": 0,
+      "origin": "F-Droid",
+      "reason": "Planned for M13. There is no recorded run in Aether.",
+      "icon": "https://f-droid.org/repo/com.bobek.compass/en-US/icon_lEboipXeqSob_Ge48uWVJPcxX0MNO5febb4HRKHHeCY%3D.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/com.bobek.compass/",
+      "iconSha256": "9446e88a95dea92a1bfc67b8f2e59524f7315f430d3b97de6dbe0744a1c77826",
+      "milestones": [
+        "M13"
+      ]
+    },
+    {
+      "id": "nodomain.freeyourgadget.gadgetbridge",
+      "name": "Gadgetbridge",
+      "package": "nodomain.freeyourgadget.gadgetbridge",
+      "category": "Utilities",
+      "framework": "Unknown",
+      "status": "Planned",
+      "kind": "Planned target",
+      "version": "2026.11.1 (257)",
+      "abi": [
+        "arm64-v8a"
+      ],
+      "date": "—",
+      "reports": 0,
+      "origin": "F-Droid",
+      "reason": "Planned for M13. There is no recorded run in Aether.",
+      "icon": "https://f-droid.org/repo/nodomain.freeyourgadget.gadgetbridge/en-US/icon_X8EVBNWmEaTA1EERH5xgBoSpAan8BNTrrDa4Osj-Da8%3D.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/nodomain.freeyourgadget.gadgetbridge/",
+      "iconSha256": "5fc11504d5a611a4c0d441111f9c600684a901a9fc04d4ebac36b83ac8fe0daf",
+      "milestones": [
+        "M13"
+      ]
+    },
+    {
+      "id": "com.github.umercodez.sensorspot",
+      "name": "Sensor Spot",
+      "package": "com.github.umercodez.sensorspot",
+      "category": "Utilities",
+      "framework": "Unknown",
+      "status": "Planned",
+      "kind": "Planned target",
+      "version": "1.16.0 (28)",
+      "abi": [
+        "arm64-v8a"
+      ],
+      "date": "—",
+      "reports": 0,
+      "origin": "F-Droid",
+      "reason": "Planned for M13. There is no recorded run in Aether.",
+      "icon": "https://f-droid.org/repo/com.github.umercodez.sensorspot/en-US/icon_1ExusbJK2Ot4xNNt2WfO3lraW7ZlZgi6DGdIPCFgHvQ%3D.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/com.github.umercodez.sensorspot/",
+      "iconSha256": "d44c6eb1b24ad8eb78c4d36dd967cede5ada5bb6656608ba0c67483c21601ef4",
+      "milestones": [
+        "M13"
+      ]
+    },
+    {
+      "id": "org.billthefarmer.tuner",
+      "name": "Tuner",
+      "package": "org.billthefarmer.tuner",
+      "category": "Media",
+      "framework": "Unknown",
+      "status": "Planned",
+      "kind": "Planned target",
+      "version": "1.58 (158)",
+      "abi": [],
+      "date": "—",
+      "reports": 0,
+      "origin": "F-Droid",
+      "reason": "Planned for M13. There is no recorded run in Aether.",
+      "icon": "https://f-droid.org/repo/org.billthefarmer.tuner/en/icon_yXknEhGjKnV9ZsOd2MAR1q8M8Ptc9jQprfdj4ZXiEVA%3D.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/org.billthefarmer.tuner/",
+      "iconSha256": "c979271211a32a757d66c39dd8c011d6af0cf0fb5cf63429adf763e195e21150",
+      "milestones": [
+        "M13"
+      ]
+    },
+    {
+      "id": "app.organicmaps",
+      "name": "Organic Maps・Offline Map & GPS",
+      "package": "app.organicmaps",
+      "category": "Navigation",
+      "framework": "Unknown",
+      "status": "Planned",
+      "kind": "Planned target",
+      "version": "2026.12.02-5-FDroid (26120205)",
+      "abi": [
+        "arm64-v8a"
+      ],
+      "date": "—",
+      "reports": 0,
+      "origin": "F-Droid",
+      "reason": "Planned for M14. There is no recorded run in Aether.",
+      "icon": "https://f-droid.org/repo/app.organicmaps/en-US/icon_dE7f4P95-uKZwu7cI89Q0xSi_-gvU4DD-XnLoDG9RLg%3D.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/app.organicmaps/",
+      "iconSha256": "744edfe0ff79fae299c2eedc23cf50d314a2ffe82f5380c3f979cba031bd44b8",
+      "milestones": [
+        "M14"
+      ]
+    },
+    {
+      "id": "net.osmand.plus",
+      "name": "OsmAnd~",
+      "package": "net.osmand.plus",
+      "category": "Navigation",
+      "framework": "Unknown",
+      "status": "Planned",
+      "kind": "Planned target",
+      "version": "5.5.4 (550403)",
+      "abi": [
+        "arm64-v8a"
+      ],
+      "date": "—",
+      "reports": 0,
+      "origin": "F-Droid",
+      "reason": "Planned for M14. There is no recorded run in Aether.",
+      "icon": "https://f-droid.org/repo/net.osmand.plus/en-US/icon_R5cswkpVpZLwTsPD855ukLX_czuOczFwZLn7pCxaB-k%3D.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/net.osmand.plus/",
+      "iconSha256": "47972cc24a55a592f04ec3c3f39e6e90b5ff733b8e73317064b9fba42c5a07e9",
+      "milestones": [
+        "M14"
+      ]
+    },
+    {
+      "id": "de.westnordost.streetcomplete",
+      "name": "StreetComplete",
+      "package": "de.westnordost.streetcomplete",
+      "category": "Navigation",
+      "framework": "Unknown",
+      "status": "Planned",
+      "kind": "Planned target",
+      "version": "65.1 (6501)",
+      "abi": [
+        "arm64-v8a"
+      ],
+      "date": "—",
+      "reports": 0,
+      "origin": "F-Droid",
+      "reason": "Planned for M14. There is no recorded run in Aether.",
+      "icon": "https://f-droid.org/repo/de.westnordost.streetcomplete/en/icon_c5kyb3mNYbAXLMH-TgXBTgn2BigTsobs06_a41nQuWQ%3D.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/de.westnordost.streetcomplete/",
+      "iconSha256": "7399326f798d61b0172cc1fe4e05c14e09f6062813b286ecd3afdae359d0b964",
+      "milestones": [
+        "M14"
+      ]
+    },
+    {
+      "id": "de.blau.android",
+      "name": "Vespucci - an OSM Editor",
+      "package": "de.blau.android",
+      "category": "Navigation",
+      "framework": "Unknown",
+      "status": "Planned",
+      "kind": "Planned target",
+      "version": "22.2.0.0 (3601)",
+      "abi": [
+        "arm64-v8a"
+      ],
+      "date": "—",
+      "reports": 0,
+      "origin": "F-Droid",
+      "reason": "Planned for M14. There is no recorded run in Aether.",
+      "icon": "https://f-droid.org/repo/icons/de.blau.android.3506.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/de.blau.android/",
+      "iconSha256": "e84409cb287daa945cba3836635d571bdb8688910ee9c99d8e0003d9b236a639",
+      "milestones": [
+        "M14"
+      ]
+    },
+    {
+      "id": "de.dennisguse.opentracks",
+      "name": "OpenTracks (Non-reproducible)",
+      "package": "de.dennisguse.opentracks",
+      "category": "Navigation",
+      "framework": "Unknown",
+      "status": "Planned",
+      "kind": "Planned target",
+      "version": "v4.29.1irreproducible (6792)",
+      "abi": [],
+      "date": "—",
+      "reports": 0,
+      "origin": "F-Droid",
+      "reason": "Planned for M14. There is no recorded run in Aether.",
+      "icon": "https://f-droid.org/repo/de.dennisguse.opentracks/en-US/icon_HGyMXZwbEy3IfnpEQzJv4MP5ZxyXVqJ33sS3AtPWK4w%3D.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/de.dennisguse.opentracks/",
+      "iconSha256": "1c6c8c5d9c1b132dc87e7a4443326fe0c3f9671c9756a277dec4b702d3d62b8c",
+      "milestones": [
+        "M14"
+      ]
+    },
+    {
+      "id": "org.owntracks.android",
+      "name": "OwnTracks",
+      "package": "org.owntracks.android",
+      "category": "Navigation",
+      "framework": "Unknown",
+      "status": "Planned",
+      "kind": "Planned target",
+      "version": "2.6.0 (420600069)",
+      "abi": [
+        "arm64-v8a"
+      ],
+      "date": "—",
+      "reports": 0,
+      "origin": "F-Droid",
+      "reason": "Planned for M14. There is no recorded run in Aether.",
+      "icon": "https://f-droid.org/repo/org.owntracks.android/en-US/icon_F6aZox7GzPIJW2kz8SJIFWk4c6-9qog5gD_JcN9NH3U%3D.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/org.owntracks.android/",
+      "iconSha256": "17a699a31ec6ccf2095b6933f1224815693873afbdaa8839803fc970df4d1f75",
+      "milestones": [
+        "M14"
+      ]
+    },
+    {
+      "id": "org.runnerup.free",
+      "name": "RunnerUp",
+      "package": "org.runnerup.free",
+      "category": "Navigation",
+      "framework": "Unknown",
+      "status": "Planned",
+      "kind": "Planned target",
+      "version": "2.11.0.1 (23000372)",
+      "abi": [],
+      "date": "—",
+      "reports": 0,
+      "origin": "F-Droid",
+      "reason": "Planned for M14. There is no recorded run in Aether.",
+      "icon": "https://f-droid.org/repo/org.runnerup.free/en-US/icon_kN3i52l3-KVxE-yMinNc6g8JQTsMQeRFjWA2fW3M1uE%3D.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/org.runnerup.free/",
+      "iconSha256": "90dde2e76977f8a57113ec8c8a735cea0f09413b0c41e4458d60367d6dccd6e1",
+      "milestones": [
+        "M14"
+      ]
+    },
+    {
+      "id": "org.y20k.trackbook",
+      "name": "Trackbook - Movement Recorder",
+      "package": "org.y20k.trackbook",
+      "category": "Navigation",
+      "framework": "Unknown",
+      "status": "Planned",
+      "kind": "Planned target",
+      "version": "2.5.2 (62)",
+      "abi": [
+        "arm64-v8a"
+      ],
+      "date": "—",
+      "reports": 0,
+      "origin": "F-Droid",
+      "reason": "Planned for M14. There is no recorded run in Aether.",
+      "icon": "https://f-droid.org/repo/org.y20k.trackbook/en-US/icon_f6AHUlGQuywiZCtyEb_HWQ_QgqstO17v5l3X4gkHTV0%3D.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/org.y20k.trackbook/",
+      "iconSha256": "7fa007525190bb2c22642b7211bfc7590fd082ab2d3b5eefe65dd7e209074d5d",
+      "milestones": [
+        "M14"
+      ]
+    },
+    {
+      "id": "org.woheller69.gpscockpit",
+      "name": "GPS Cockpit",
+      "package": "org.woheller69.gpscockpit",
+      "category": "Navigation",
+      "framework": "Unknown",
+      "status": "Planned",
+      "kind": "Planned target",
+      "version": "3.0 (300)",
+      "abi": [],
+      "date": "—",
+      "reports": 0,
+      "origin": "F-Droid",
+      "reason": "Planned for M14. There is no recorded run in Aether.",
+      "icon": "https://f-droid.org/repo/org.woheller69.gpscockpit/en-US/icon_ALj88xlFpbeVbsnBSx953lcWsRd5OBSy-F-YvwVcu58%3D.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/org.woheller69.gpscockpit/",
+      "iconSha256": "00b8fcf31945a5b7956ec9c14b1f79de5716b117793814b2f85f98bf055cbb9f",
+      "milestones": [
+        "M14"
+      ]
+    },
+    {
+      "id": "de.schildbach.oeffi",
+      "name": "Offi",
+      "package": "de.schildbach.oeffi",
+      "category": "Navigation",
+      "framework": "Unknown",
+      "status": "Planned",
+      "kind": "Planned target",
+      "version": "14.0.12 (140012)",
+      "abi": [],
+      "date": "—",
+      "reports": 0,
+      "origin": "F-Droid",
+      "reason": "Planned for M14. There is no recorded run in Aether.",
+      "icon": "https://f-droid.org/repo/icons/de.schildbach.oeffi.140012.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/de.schildbach.oeffi/",
+      "iconSha256": "1f881c0cc8b24d75934ce43210472c061396e634e01c9b88795f0ccb713c898f",
+      "milestones": [
+        "M14"
+      ]
+    },
+    {
+      "id": "org.thunderdog.challegram",
+      "name": "Telegram X FOSS",
+      "package": "org.thunderdog.challegram",
+      "category": "Communication",
+      "framework": "Unknown",
+      "status": "Planned",
+      "kind": "Planned target",
+      "version": "0.28.11.1800 (1800202)",
+      "abi": [
+        "arm64-v8a"
+      ],
+      "date": "—",
+      "reports": 0,
+      "origin": "F-Droid",
+      "reason": "Planned for M15. There is no recorded run in Aether.",
+      "icon": "https://f-droid.org/repo/org.thunderdog.challegram/en-US/icon_I0hmfnVlonL6mcORt6DWUcyx3dJVLlETipYG8SfheM8%3D.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/org.thunderdog.challegram/",
+      "iconSha256": "2348667e7565a272fa99c391b7a0d651ccb1ddd2552e51138a9606f127e178cf",
+      "milestones": [
+        "M15"
+      ]
+    },
+    {
+      "id": "chat.simplex.app",
+      "name": "SimpleX Chat",
+      "package": "chat.simplex.app",
+      "category": "Communication",
+      "framework": "Unknown",
+      "status": "Planned",
+      "kind": "Planned target",
+      "version": "7.1.9 (408)",
+      "abi": [
+        "arm64-v8a"
+      ],
+      "date": "—",
+      "reports": 0,
+      "origin": "F-Droid",
+      "reason": "Planned for M15. There is no recorded run in Aether.",
+      "icon": "https://f-droid.org/repo/chat.simplex.app/en-US/icon_IDdtCGG0wL-lNRFuu7OK2tHe0TTFmPfU06AgixSneLM%3D.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/chat.simplex.app/",
+      "iconSha256": "20376d0861b4c0bfa535116ebbb38adad1ded134c598f7d4d3a0208b14a778b3",
+      "milestones": [
+        "M15"
+      ]
+    },
+    {
+      "id": "com.fsck.k9",
+      "name": "K-9 Mail",
+      "package": "com.fsck.k9",
+      "category": "Communication",
+      "framework": "Unknown",
+      "status": "Planned",
+      "kind": "Planned target",
+      "version": "26.1 (39049)",
+      "abi": [
+        "arm64-v8a"
+      ],
+      "date": "—",
+      "reports": 0,
+      "origin": "F-Droid",
+      "reason": "Planned for M15. There is no recorded run in Aether.",
+      "icon": "https://f-droid.org/repo/com.fsck.k9/en-US/icon_-2bZW0ZnkKqPVher2SxQK8hXGGSjgaBHoa8x6vW0v8w%3D.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/com.fsck.k9/",
+      "iconSha256": "fb66d95b466790aa8f5617abd92c502bc8571864a381a047a1af31eaf5b4bfcc",
+      "milestones": [
+        "M15"
+      ]
+    },
+    {
+      "id": "org.fossify.phone",
+      "name": "Fossify Phone",
+      "package": "org.fossify.phone",
+      "category": "Communication",
+      "framework": "Unknown",
+      "status": "Planned",
+      "kind": "Planned target",
+      "version": "1.11.1 (22)",
+      "abi": [
+        "arm64-v8a"
+      ],
+      "date": "—",
+      "reports": 0,
+      "origin": "F-Droid",
+      "reason": "Planned for M15. There is no recorded run in Aether.",
+      "icon": "https://f-droid.org/repo/org.fossify.phone/en-US/icon_7ptqOLX7tzUPW1LaYEzR-OWLt9n9GM3y7jUy8zVv_nc%3D.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/org.fossify.phone/",
+      "iconSha256": "ee9b6a38b5fbb7350f5b52da604cd1f8e58bb7d9fd18cdf2ee3532f3356ffe77",
+      "milestones": [
+        "M15"
+      ]
+    },
+    {
+      "id": "eu.faircode.email",
+      "name": "FairEmail",
+      "package": "eu.faircode.email",
+      "category": "Communication",
+      "framework": "Unknown",
+      "status": "Planned",
+      "kind": "Planned target",
+      "version": "1.2344 (2344)",
+      "abi": [
+        "arm64-v8a"
+      ],
+      "date": "—",
+      "reports": 0,
+      "origin": "F-Droid",
+      "reason": "Planned for M15. There is no recorded run in Aether.",
+      "icon": "https://f-droid.org/repo/eu.faircode.email/en-US/icon_0a2E8tt03J6IsBb7HvvI88FYOaaWLuP1Ea73naLIvxg%3D.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/eu.faircode.email/",
+      "iconSha256": "d1ad84f2db74dc9e88b016fb1efbc8f3c15839a6962ee3f511aef79da2c8bf18",
+      "milestones": [
+        "M15"
+      ]
+    },
+    {
+      "id": "com.cheogram.android",
+      "name": "Cheogram",
+      "package": "com.cheogram.android",
+      "category": "Communication",
+      "framework": "Unknown",
+      "status": "Planned",
+      "kind": "Planned target",
+      "version": "2.19.4-1+free (4206604)",
+      "abi": [
+        "arm64-v8a"
+      ],
+      "date": "—",
+      "reports": 0,
+      "origin": "F-Droid",
+      "reason": "Planned for M15. There is no recorded run in Aether.",
+      "icon": "https://f-droid.org/repo/com.cheogram.android/en-US/icon_UmSjyfVBTQ0P2uLn3uXqBr-xvvkgfZsfk4q9pO2kXqo%3D.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/com.cheogram.android/",
+      "iconSha256": "5264a3c9f5414d0d0fdae2e7dee5ea06bfb1bef9207d9b1f938abda4eda45eaa",
+      "milestones": [
+        "M15"
+      ]
+    },
+    {
+      "id": "eu.siacs.conversations",
+      "name": "Conversations",
+      "package": "eu.siacs.conversations",
+      "category": "Communication",
+      "framework": "Unknown",
+      "status": "Planned",
+      "kind": "Planned target",
+      "version": "2.21.5+free (4218804)",
+      "abi": [
+        "arm64-v8a"
+      ],
+      "date": "—",
+      "reports": 0,
+      "origin": "F-Droid",
+      "reason": "Planned for M15. There is no recorded run in Aether.",
+      "icon": "https://f-droid.org/repo/eu.siacs.conversations/en-US/icon_hjL1SjuLrU9_UUIRtKM8JJocd8SF0plDL70VFGPUbGc%3D.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/eu.siacs.conversations/",
+      "iconSha256": "8632f54a3b8bad4f7f514211b4a33c249a1c77c485d299432fbd151463d46c67",
+      "milestones": [
+        "M15"
+      ]
+    },
+    {
+      "id": "im.vector.app",
+      "name": "Element Classic",
+      "package": "im.vector.app",
+      "category": "Communication",
+      "framework": "Unknown",
+      "status": "Planned",
+      "kind": "Planned target",
+      "version": "1.6.62 (40106622)",
+      "abi": [
+        "arm64-v8a"
+      ],
+      "date": "—",
+      "reports": 0,
+      "origin": "F-Droid",
+      "reason": "Planned for M15. There is no recorded run in Aether.",
+      "icon": "https://f-droid.org/repo/im.vector.app/en-US/icon_3Lck8RKnv8uMRsiOs3GqWqo65YjijRzVA8EchS_gDoo%3D.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/im.vector.app/",
+      "iconSha256": "dcb724f112a7bfcb8c46c88eb371aa5aaa3ae588e28d1cd503c11c852fe00e8a",
+      "milestones": [
+        "M15"
+      ]
+    },
+    {
+      "id": "chat.fluffy.fluffychat",
+      "name": "FluffyChat Matrix Messenger",
+      "package": "chat.fluffy.fluffychat",
+      "category": "Communication",
+      "framework": "Flutter",
+      "status": "Planned",
+      "kind": "Planned target",
+      "version": "2.11.6 (3580)",
+      "abi": [
+        "arm64-v8a"
+      ],
+      "date": "—",
+      "reports": 0,
+      "origin": "F-Droid",
+      "reason": "Planned for M15. There is no recorded run in Aether.",
+      "icon": "https://f-droid.org/repo/chat.fluffy.fluffychat/en-US/icon_IzMyuZ_Iqj7kPI8L-aftCGflLrhs_yDiPUFHPEWVtKc%3D.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/chat.fluffy.fluffychat/",
+      "iconSha256": "233332b99fc8aa3ee43c8f0bf9a7ed0867e52eb86cff20e23d41473c4595b4a7",
+      "milestones": [
+        "M15"
+      ]
+    },
+    {
+      "id": "org.fossify.messages",
+      "name": "Fossify Messages",
+      "package": "org.fossify.messages",
+      "category": "Communication",
+      "framework": "Unknown",
+      "status": "Planned",
+      "kind": "Planned target",
+      "version": "1.10.3 (27)",
+      "abi": [
+        "arm64-v8a"
+      ],
+      "date": "—",
+      "reports": 0,
+      "origin": "F-Droid",
+      "reason": "Planned for M15. There is no recorded run in Aether.",
+      "icon": "https://f-droid.org/repo/org.fossify.messages/en-US/icon_ITOiksSmkUfPw2V32yR_choHftbgUEYU3zjyfcHx6hM%3D.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/org.fossify.messages/",
+      "iconSha256": "2133a292c4a69147cfc36577db247f721a077ed6e0504614df38f27dc1f1ea13",
+      "milestones": [
+        "M15"
+      ]
+    },
+    {
+      "id": "org.mozilla.fennec_fdroid",
+      "name": "Fennec F-Droid",
+      "package": "org.mozilla.fennec_fdroid",
+      "category": "Web and AI",
+      "framework": "Unknown",
+      "status": "Planned",
+      "kind": "Planned target",
+      "version": "162.0.0 (1620020)",
+      "abi": [
+        "arm64-v8a"
+      ],
+      "date": "—",
+      "reports": 0,
+      "origin": "F-Droid",
+      "reason": "Planned for M16. There is no recorded run in Aether.",
+      "icon": "https://f-droid.org/repo/org.mozilla.fennec_fdroid/en-US/icon_RCxqbONQXgoTeWvoYAQjC0nmDVTlBoCXvzZ1Rx27gRM%3D.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/org.mozilla.fennec_fdroid/",
+      "iconSha256": "442c6a6ce3505e0a13796be86004230b49e60d54e5068097bf3675471dbb8113",
+      "milestones": [
+        "M16"
+      ]
+    },
+    {
+      "id": "com.duckduckgo.mobile.android",
+      "name": "DuckDuckGo Privacy Browser",
+      "package": "com.duckduckgo.mobile.android",
+      "category": "Web and AI",
+      "framework": "Unknown",
+      "status": "Planned",
+      "kind": "Planned target",
+      "version": "5.306.0 (53060000)",
+      "abi": [
+        "arm64-v8a"
+      ],
+      "date": "—",
+      "reports": 0,
+      "origin": "F-Droid",
+      "reason": "Planned for M16. There is no recorded run in Aether.",
+      "icon": "https://f-droid.org/repo/com.duckduckgo.mobile.android/en-US/icon_QyKhnj_C0Pek3xtJAfPFTvywRXDutsVh7r-9t-doP9E%3D.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/com.duckduckgo.mobile.android/",
+      "iconSha256": "4322a19e3fc2d0f7a4df1b4901f3c54efcb04570eeb6c561eebfbdb7e7683fd1",
+      "milestones": [
+        "M16"
+      ]
+    },
+    {
+      "id": "com.caniwebview.android",
+      "name": "CanIWebView",
+      "package": "com.caniwebview.android",
+      "category": "Development",
+      "framework": "Unknown",
+      "status": "Planned",
+      "kind": "Planned target",
+      "version": "1.1.0 (1100)",
+      "abi": [],
+      "date": "—",
+      "reports": 0,
+      "origin": "F-Droid",
+      "reason": "Planned for M16. There is no recorded run in Aether.",
+      "icon": "https://f-droid.org/repo/com.caniwebview.android/en-US/icon_m1TddaotlwFXPTGysBr5kOmuoeQOntt4O0h4eilwJrs%3D.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/com.caniwebview.android/",
+      "iconSha256": "9b54dd75aa2d9701573d31b2b01af990e9aea1e40e9edb783b48787a297026bb",
+      "milestones": [
+        "M16"
+      ]
+    },
+    {
+      "id": "com.stoutner.privacybrowser.standard",
+      "name": "Privacy Browser",
+      "package": "com.stoutner.privacybrowser.standard",
+      "category": "Web and AI",
+      "framework": "Unknown",
+      "status": "Planned",
+      "kind": "Planned target",
+      "version": "3.20.1 (81)",
+      "abi": [],
+      "date": "—",
+      "reports": 0,
+      "origin": "F-Droid",
+      "reason": "Planned for M16. There is no recorded run in Aether.",
+      "icon": "https://f-droid.org/repo/com.stoutner.privacybrowser.standard/en-US/icon_TcuCM76vKQN0yOL--Q5nb5tVhvCxqsomSWiIn8jfgm0%3D.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/com.stoutner.privacybrowser.standard/",
+      "iconSha256": "4dcb8233beaf290374c8e2fef90e676f9b5586f0b1aaca264968889fc8df826d",
+      "milestones": [
+        "M16"
+      ]
+    },
+    {
+      "id": "com.nextcloud.client",
+      "name": "Nextcloud",
+      "package": "com.nextcloud.client",
+      "category": "Files",
+      "framework": "Unknown",
+      "status": "Planned",
+      "kind": "Planned target",
+      "version": "35.1.1 (350010190)",
+      "abi": [
+        "arm64-v8a"
+      ],
+      "date": "—",
+      "reports": 0,
+      "origin": "F-Droid",
+      "reason": "Planned for M16. There is no recorded run in Aether.",
+      "icon": "https://f-droid.org/repo/com.nextcloud.client/en-US/icon_uMFXKXpFQnnVroYp_Oxtrb4w_rVoRJ4Zi85v0NPY1ZY%3D.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/com.nextcloud.client/",
+      "iconSha256": "b8c157297a454279d5ae8629fcec6dadbe30feb568449e198bce6fd0d3d8d596",
+      "milestones": [
+        "M16"
+      ]
+    },
+    {
+      "id": "org.jellyfin.mobile",
+      "name": "Jellyfin",
+      "package": "org.jellyfin.mobile",
+      "category": "Media",
+      "framework": "Unknown",
+      "status": "Planned",
+      "kind": "Planned target",
+      "version": "2.7.3 (2070399)",
+      "abi": [
+        "arm64-v8a"
+      ],
+      "date": "—",
+      "reports": 0,
+      "origin": "F-Droid",
+      "reason": "Planned for M16. There is no recorded run in Aether.",
+      "icon": "https://f-droid.org/repo/org.jellyfin.mobile/en-US/icon_WNAOP6fEejq3JZi4eaiyummteKMOE_-M95RYCVQtFro%3D.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/org.jellyfin.mobile/",
+      "iconSha256": "58d00e3fa7c47a3ab72598b879a8b2ba69ad78a30e13ff8cf7945809542d16ba",
+      "milestones": [
+        "M16"
+      ]
+    },
+    {
+      "id": "com.keylesspalace.tusky",
+      "name": "Tusky",
+      "package": "com.keylesspalace.tusky",
+      "category": "Communication",
+      "framework": "Unknown",
+      "status": "Planned",
+      "kind": "Planned target",
+      "version": "33.1 (145)",
+      "abi": [
+        "arm64-v8a"
+      ],
+      "date": "—",
+      "reports": 0,
+      "origin": "F-Droid",
+      "reason": "Planned for M16. There is no recorded run in Aether.",
+      "icon": "https://f-droid.org/repo/com.keylesspalace.tusky/en-US/icon_Q5w_2GJZP6EeCLURH-mnuVkqLo5AUPDrUNAY2PFm220%3D.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/com.keylesspalace.tusky/",
+      "iconSha256": "439c3fd862593fa11e08b5111fe9a7b9592a2e8e4050f0eb50d018d8f166db6d",
+      "milestones": [
+        "M16"
+      ]
+    },
+    {
+      "id": "net.cozic.joplin",
+      "name": "Joplin",
+      "package": "net.cozic.joplin",
+      "category": "Productivity",
+      "framework": "Unknown",
+      "status": "Planned",
+      "kind": "Planned target",
+      "version": "3.7.14 (2097823)",
+      "abi": [
+        "arm64-v8a"
+      ],
+      "date": "—",
+      "reports": 0,
+      "origin": "F-Droid",
+      "reason": "Planned for M16. There is no recorded run in Aether.",
+      "icon": "https://f-droid.org/repo/net.cozic.joplin/en-US/icon_4ZwOYOFQVDhqRaKMUYxpj6hJJLijV8EYZJ7gWBML6ZM%3D.png",
+      "iconSource": "F-Droid official app listing",
+      "iconPage": "https://f-droid.org/packages/net.cozic.joplin/",
+      "iconSha256": "e19c0e60e15054386a45a28c518c698fa84924b8a357c118649ee058130be993",
+      "milestones": [
+        "M16"
+      ]
     },
     {
       "id": "ExactCalculator",
@@ -3648,7 +5647,10 @@
       "icon": "https://f-droid.org/repo/org.fossify.contacts/en-US/icon_KiGiEsSyQLlycwpDjVYUn0jCqGWzHURP4iJQwrFVLGM%3D.png",
       "iconSource": "F-Droid official app listing",
       "iconPage": "https://f-droid.org/packages/org.fossify.contacts/",
-      "iconSha256": "2a21a212c4b240b972730a438d56149f48c2a865b31d444fe22250c2b1552c63"
+      "iconSha256": "2a21a212c4b240b972730a438d56149f48c2a865b31d444fe22250c2b1552c63",
+      "milestones": [
+        "M10"
+      ]
     },
     {
       "id": "net.sourceforge.opencamera",
@@ -3674,7 +5676,10 @@
       "icon": "https://f-droid.org/repo/net.sourceforge.opencamera/en-US/icon_9frkGlPo9C52FJi_DpMJOAc-8F_tSLxW2hNmHPLL2yw%3D.png",
       "iconSource": "F-Droid official app listing",
       "iconPage": "https://f-droid.org/packages/net.sourceforge.opencamera/",
-      "iconSha256": "f5fae41a53e8f42e761498bf0e930938073ef05fed48bc56da13661cf2cbdb2c"
+      "iconSha256": "f5fae41a53e8f42e761498bf0e930938073ef05fed48bc56da13661cf2cbdb2c",
+      "milestones": [
+        "M13"
+      ]
     },
     {
       "id": "org.localsend.localsend_app",
@@ -3702,7 +5707,10 @@
       "icon": "https://f-droid.org/repo/org.localsend.localsend_app/en-US/icon_dWMGq3-j8OMRJVh9FIZdNi18jl9qo_z2pjjXR-l_oaI%3D.png",
       "iconSource": "F-Droid official app listing",
       "iconPage": "https://f-droid.org/packages/org.localsend.localsend_app/",
-      "iconSha256": "756306ab7fa3f0e31125587d14865d362d7c8e5f6aa3fcf6a638d747e97fa1a2"
+      "iconSha256": "756306ab7fa3f0e31125587d14865d362d7c8e5f6aa3fcf6a638d747e97fa1a2",
+      "milestones": [
+        "M11"
+      ]
     },
     {
       "id": "flutter",
@@ -3729,13 +5737,15 @@
       "status": "Untested",
       "kind": "Not tested",
       "version": "—",
-      "package": "—",
+      "package": "com.mojang.minecraftpe",
       "abi": [],
       "reason": "No verified execution report.",
       "date": "—",
       "reports": 0,
       "origin": "External",
-      "iconSource": "No verified icon available"
+      "iconSource": "Google Play listing",
+      "icon": "https://play-lh.googleusercontent.com/tI4StRSPVhpGJH5R013naszLUawOjao1ya8FvyaNO7XY_cJFHFqo1EFaEJv_7zz3rRJ5lEpLiw14ZqQLCOYc=s128",
+      "iconPage": "https://play.google.com/store/apps/details?id=com.mojang.minecraftpe"
     },
     {
       "id": "genshin-impact",
@@ -3745,13 +5755,15 @@
       "status": "Untested",
       "kind": "Not tested",
       "version": "—",
-      "package": "—",
+      "package": "com.miHoYo.GenshinImpact",
       "abi": [],
       "reason": "No verified execution report.",
       "date": "—",
       "reports": 0,
       "origin": "External",
-      "iconSource": "No verified icon available"
+      "iconSource": "Google Play listing",
+      "icon": "https://play-lh.googleusercontent.com/YQqyKaXX-63krqsfIzUEJWUWLINxcb5tbS6QVySdxbS7eZV7YB2dUjUvX27xA0TIGtfxQ5v-tQjwlT5tTB-O=s128",
+      "iconPage": "https://play.google.com/store/apps/details?id=com.miHoYo.GenshinImpact"
     },
     {
       "id": "whatsapp",
@@ -3761,16 +5773,23 @@
       "status": "Untested",
       "kind": "Not tested",
       "version": "—",
-      "package": "—",
+      "package": "com.whatsapp",
       "abi": [],
       "reason": "No verified execution report.",
       "date": "—",
       "reports": 0,
       "origin": "External",
-      "iconSource": "No verified icon available"
+      "iconSource": "Google Play listing",
+      "icon": "https://play-lh.googleusercontent.com/Gqxk4T0uZsDwFp07DE-508hkyvcNmgFuRwPiwTEfF7D7OzGv1FdHDzEyMxNsSBZLOJlGpe3ULvVM2RgrRAlBqA=s128",
+      "iconPage": "https://play.google.com/store/apps/details?id=com.whatsapp"
     }
   ],
   "commits": [
+    {
+      "hash": "977a6640",
+      "date": "2026-12-28",
+      "subject": "feat(package): the public build admits the Play Store a user brings, store role in Settings (0.23.71+229, AET-238)"
+    },
     {
       "hash": "eb9590a5",
       "date": "2026-12-28",
@@ -3805,11 +5824,6 @@
       "hash": "e86499b4",
       "date": "2026-12-28",
       "subject": "feat(web): the page behind the app, search, and apps that measure the window (0.23.65+223, AET-226)"
-    },
-    {
-      "hash": "6ea62d9d",
-      "date": "2026-12-28",
-      "subject": "feat(install): apps in several APKs, and updates that keep the data (0.23.64+222, AET-205)"
     }
   ],
   "graphics": {

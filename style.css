@@ -166,3 +166,7 @@ html[data-theme=dark]{--bg:#090f1d;--surface:#111929;--surface2:#172134;--line:#
 @media(min-width:991px) and (max-width:1190px){.nav-wrap{gap:10px;padding:0 14px}.nav-wrap nav{gap:10px}.nav-wrap nav a{font-size:.79rem}.nav-right .github-link,.site-search kbd{display:none}}
 
 @media(min-width:821px) and (max-width:990px){.site-header{height:62px}.mobile-toggle{display:block;order:3}.nav-right{margin-left:auto}.nav-wrap{gap:13px;padding:0 18px}.nav-wrap nav{display:none;position:absolute;top:62px;left:0;right:0;padding:12px 22px;background:var(--surface);border-bottom:1px solid var(--line);flex-direction:column;align-items:start;gap:0;box-shadow:var(--shadow)}.nav-wrap nav.open{display:flex}.nav-wrap nav a{padding:11px 0;width:100%;font-size:1rem}}
+
+.real-app-icon{position:relative}
+.real-app-icon:not(.loaded)::before{content:attr(data-initial);position:absolute;inset:0;display:grid;place-items:center;border-radius:8px;background:color-mix(in srgb,var(--indigo) 14%,var(--surface2));color:var(--indigo);font:700 1rem var(--mono)}
+.real-app-icon:not(.loaded) img{opacity:0}

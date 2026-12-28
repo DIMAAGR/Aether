@@ -192,11 +192,844 @@
     "imageSha256": "387cb8cb55be7c908d8471ce04233d57f73164d24981b70d901fb1ed40d363d4"
   },
   {
+    "id": "com.google.android.gm",
+    "source": "Google Play listing",
+    "page": "https://play.google.com/store/apps/details?id=com.google.android.gm",
+    "url": "https://play-lh.googleusercontent.com/c6KD_8-GvnGRJA4lRQ4y5YnUa3-LOeYAS7ubw1jWyB9bmr6Kj6zzRvh2A5WBB-Vd3e6zhElmhDv07fCJx2Fc=s128",
+    "checked": "2026-12-28"
+  },
+  {
+    "id": "com.google.android.apps.docs",
+    "source": "Google Play listing",
+    "page": "https://play.google.com/store/apps/details?id=com.google.android.apps.docs",
+    "url": "https://play-lh.googleusercontent.com/chc-Fx3Qi3BisTZw1aOteYK_XkMHUiXKRbX2Hc8shyFI8pYt7DcyUPzVwLGJKIeKCKDD6nFVhEtUrIaEyzcnmA=s128",
+    "checked": "2026-12-28"
+  },
+  {
     "id": "net.thunderbird.android",
     "source": "F-Droid official app listing",
     "page": "https://f-droid.org/packages/net.thunderbird.android/",
     "url": "https://f-droid.org/repo/net.thunderbird.android/en-US/icon_llBuXRxsJFITCCuDze-ENOPa1J_HFZLudN5K3gU-xiU%3D.png",
     "imageSha256": "96506e5d1c6c245213082b83cdef8434e3dad49fc71592ee74de4ade053ec625"
+  },
+  {
+    "id": "com.google.android.calculator",
+    "source": "Google Play listing",
+    "page": "https://play.google.com/store/apps/details?id=com.google.android.calculator",
+    "url": "https://play-lh.googleusercontent.com/VBPoo5bxW4MYDd6pZLZ6W8XqyvubpatbvF55sYJaIzDqyMg2GK_tg3Nopo2rHAXc8NJMKPyL7RI8zoP_J6r8tmY=s128",
+    "checked": "2026-12-28"
+  },
+  {
+    "id": "com.google.android.deskclock",
+    "source": "Google Play listing",
+    "page": "https://play.google.com/store/apps/details?id=com.google.android.deskclock",
+    "url": "https://play-lh.googleusercontent.com/EuxRXLT112vxErcVv9RH7qlZcO4nhnQ0gDMbnCWTgUTzCT0ahKah1HR6B3Xc2VYSD3wCG-bDmlJXwDWVn3in=s128",
+    "checked": "2026-12-28"
+  },
+  {
+    "id": "com.google.android.calendar",
+    "source": "Google Play listing",
+    "page": "https://play.google.com/store/apps/details?id=com.google.android.calendar",
+    "url": "https://play-lh.googleusercontent.com/vEoqLbT_QkYcEaawWBRc22N6i98OUtOUpM1LmKdVs_xx7lCsUyFfV0ZiqoUXjMijUteiBhhN4K5MpoF96FRNOg=s128",
+    "checked": "2026-12-28"
+  },
+  {
+    "id": "com.google.android.contacts",
+    "source": "Google Play listing",
+    "page": "https://play.google.com/store/apps/details?id=com.google.android.contacts",
+    "url": "https://play-lh.googleusercontent.com/Ojx9mA-MvK6RMsiLR9RqNuXldBBlFLGCBakylruyouG9L4GDadjgO4-T9CpbHpo4N7Y7YshMkcgdtPH48YFgSw=s128",
+    "checked": "2026-12-28"
+  },
+  {
+    "id": "com.google.android.keep",
+    "source": "Google Play listing",
+    "page": "https://play.google.com/store/apps/details?id=com.google.android.keep",
+    "url": "https://play-lh.googleusercontent.com/0AM0MfDO-MWUAKwg8vpbftm7GqvEW1JfLGHCgwsgIemF6hMW61XOVnnNDHCGeRMiYZtVaxV2M-AYoP_zMoJt6w=s128",
+    "checked": "2026-12-28"
+  },
+  {
+    "id": "com.google.android.apps.nbu.files",
+    "source": "Google Play listing",
+    "page": "https://play.google.com/store/apps/details?id=com.google.android.apps.nbu.files",
+    "url": "https://play-lh.googleusercontent.com/cjyFg0ABFwOFdLf1GsCGRvOoAANqCnIsFCgwGe8g-FPVaQ5STxoqZAKQOph44Hlx-gO0GMx8AZC9AY1VUBiO=s128",
+    "checked": "2026-12-28"
+  },
+  {
+    "id": "com.google.android.apps.tasks",
+    "source": "Google Play listing",
+    "page": "https://play.google.com/store/apps/details?id=com.google.android.apps.tasks",
+    "url": "https://play-lh.googleusercontent.com/CHgl9nsIJn7g-QeUk-08KGHk0baiEsK3buBTVnOpatdFfF5HFzgbiGliR1lt8jRv29sYJQ0HQlDmlz544oMdDQ=s128",
+    "checked": "2026-12-28"
+  },
+  {
+    "id": "com.google.android.apps.translate",
+    "source": "Google Play listing",
+    "page": "https://play.google.com/store/apps/details?id=com.google.android.apps.translate",
+    "url": "https://play-lh.googleusercontent.com/pcsb/AEecphbY-92CbLrhxj4tazUcouHe-cxYDDUEjb5fLD41wA-Bl5c8AsP03MSra1tvMRKjknrnwkRODRYwyHFTH48D7XxdLQzRS9UI=s128",
+    "checked": "2026-12-28"
+  },
+  {
+    "id": "com.google.android.apps.authenticator2",
+    "source": "Google Play listing",
+    "page": "https://play.google.com/store/apps/details?id=com.google.android.apps.authenticator2",
+    "url": "https://play-lh.googleusercontent.com/4qyuLCJkVpVfoIeu6b0ld6LkKzPHHby9ZilLbxhUZLK4f64o65oHGW-ZsuVe3LAWDVuIZpkQISmmVvA4-qnofw=s128",
+    "checked": "2026-12-28"
+  },
+  {
+    "id": "com.google.android.inputmethod.latin",
+    "source": "Google Play listing",
+    "page": "https://play.google.com/store/apps/details?id=com.google.android.inputmethod.latin",
+    "url": "https://play-lh.googleusercontent.com/J4vZ82VsZjnsRsI6ckQFXlO36_52QJerqG5-HfLgHffS34I4EfoAFfNdbf6s4wBAsUEf8DOJVEDEHh5tzWbrnA=s128",
+    "checked": "2026-12-28"
+  },
+  {
+    "id": "com.google.android.apps.docs.editors.docs",
+    "source": "Google Play listing",
+    "page": "https://play.google.com/store/apps/details?id=com.google.android.apps.docs.editors.docs",
+    "url": "https://play-lh.googleusercontent.com/fzQ8TFqWZQ34NVL5veaXOFtymoGSVqI5YisBw3sgl6mc0AMKAGgKw5st2YMiSzTanSWbCDrmLipI7bD_epry=s128",
+    "checked": "2026-12-28"
+  },
+  {
+    "id": "com.google.android.apps.docs.editors.sheets",
+    "source": "Google Play listing",
+    "page": "https://play.google.com/store/apps/details?id=com.google.android.apps.docs.editors.sheets",
+    "url": "https://play-lh.googleusercontent.com/NjfIWrzr4KXjVVUpihoWNJ1ZFfDBqjr3l4lsrbXG9fcYNJlpiH4wCxFXrQsgqMt7fXgKCmk33mvI2arRyzo5hGY=s128",
+    "checked": "2026-12-28"
+  },
+  {
+    "id": "com.google.android.apps.docs.editors.slides",
+    "source": "Google Play listing",
+    "page": "https://play.google.com/store/apps/details?id=com.google.android.apps.docs.editors.slides",
+    "url": "https://play-lh.googleusercontent.com/xqxFEBjrkpXc_RtE9sPfOEftQmPS0KhFg3IHWyaYVS243dIEbQArz1xOhPgfF_s1NCHpVNBPeb5ykWU_LqyUDw=s128",
+    "checked": "2026-12-28"
+  },
+  {
+    "id": "com.google.android.apps.photos",
+    "source": "Google Play listing",
+    "page": "https://play.google.com/store/apps/details?id=com.google.android.apps.photos",
+    "url": "https://play-lh.googleusercontent.com/kErBTF4VcGwhtKbCr80Bs2R1lNZiYkHbKcf1i3ZF6dg_5LqDAlCI4wU-nzwvo7PAbxeBXM_tv1hc11gr4aIIW-Q=s128",
+    "checked": "2026-12-28"
+  },
+  {
+    "id": "com.google.android.apps.subscriptions.red",
+    "source": "Google Play listing",
+    "page": "https://play.google.com/store/apps/details?id=com.google.android.apps.subscriptions.red",
+    "url": "https://play-lh.googleusercontent.com/pnaxOl9i4YnkYKGMYkH17y_hA_FJOZRahlRGHQaaEGuLwPme68AfPShN2na5dEGOsem3hEzFvWXMz62WPVx8=s128",
+    "checked": "2026-12-28"
+  },
+  {
+    "id": "com.google.android.apps.classroom",
+    "source": "Google Play listing",
+    "page": "https://play.google.com/store/apps/details?id=com.google.android.apps.classroom",
+    "url": "https://play-lh.googleusercontent.com/PNYNq4kPt-oJMEJb91DUYgsjMl9Ubx5KHP5c1UglZJd8FQWv0xvRL3mZdTvicuhaF0yQm00lV7RN0eAxUbkvQw=s128",
+    "checked": "2026-12-28"
+  },
+  {
+    "id": "com.google.android.apps.dynamite",
+    "source": "Google Play listing",
+    "page": "https://play.google.com/store/apps/details?id=com.google.android.apps.dynamite",
+    "url": "https://play-lh.googleusercontent.com/MfBDUGFOSiROvn2EpD2pPby2z-PwpXqX3QHfCfpaz_0_U1o6mJQxGLW0WrlLo847MvxDqo5fEF4MG2pzBbu9rw=s128",
+    "checked": "2026-12-28"
+  },
+  {
+    "id": "com.google.android.apps.magazines",
+    "source": "Google Play listing",
+    "page": "https://play.google.com/store/apps/details?id=com.google.android.apps.magazines",
+    "url": "https://play-lh.googleusercontent.com/m2k0X_fhgmj2MjDn_9rStPF9ngsXMO-DsC1ZhG3bcYl7hvJ9rwAOo7cKs9j5wnl-RNuDh-sfCUtF2sYzjcgzIg=s128",
+    "checked": "2026-12-28"
+  },
+  {
+    "id": "com.google.android.youtube",
+    "source": "Google Play listing",
+    "page": "https://play.google.com/store/apps/details?id=com.google.android.youtube",
+    "url": "https://play-lh.googleusercontent.com/QNmuZQc9I6Zbe3mWnSr0hycnENqGFCI5p3yE29Hkxtf22T0IWS6zTrpxULLyyjWpB7ONAXDsDQXnXcVWokl3eg=s128",
+    "checked": "2026-12-28"
+  },
+  {
+    "id": "com.google.android.apps.youtube.music",
+    "source": "Google Play listing",
+    "page": "https://play.google.com/store/apps/details?id=com.google.android.apps.youtube.music",
+    "url": "https://play-lh.googleusercontent.com/MyptZXmcCyF59phIWPsNCfHq6zSO_ojEdw_4rMYYWPOGdikSjqeOXcoszBZ053VYpINe5K7ZR9KV1nkFWgxdOw=s128",
+    "checked": "2026-12-28"
+  },
+  {
+    "id": "com.google.android.apps.youtube.creator",
+    "source": "Google Play listing",
+    "page": "https://play.google.com/store/apps/details?id=com.google.android.apps.youtube.creator",
+    "url": "https://play-lh.googleusercontent.com/K8GnnDIS4fSaanb_fdF0EpFKJnO4oxpORktNU-RexjJkvc3y_X4lF4z8twlbJl4nw7TSixCPB5KPrM8pmIn2ug=s128",
+    "checked": "2026-12-28"
+  },
+  {
+    "id": "com.google.android.apps.youtube.kids",
+    "source": "Google Play listing",
+    "page": "https://play.google.com/store/apps/details?id=com.google.android.apps.youtube.kids",
+    "url": "https://play-lh.googleusercontent.com/XmNSJLiwxfeoGwofbTZ37le-jDNAdZmHbVo7un7y2g-d-A3iD0LKUm1FMAgdURw8PFEiFh4Vv14u7q_nvET-=s128",
+    "checked": "2026-12-28"
+  },
+  {
+    "id": "com.google.android.videos",
+    "source": "Google Play listing",
+    "page": "https://play.google.com/store/apps/details?id=com.google.android.videos",
+    "url": "https://play-lh.googleusercontent.com/jd7E0ieztfPRN6GGZOv0626RJC5CzrrGJTSfrruPyIbagSy6yVDeAJIpcvBoQSyiTeZHP-c2yOOjjL9zSQ_yOw=s128",
+    "checked": "2026-12-28"
+  },
+  {
+    "id": "com.google.android.apps.books",
+    "source": "Google Play listing",
+    "page": "https://play.google.com/store/apps/details?id=com.google.android.apps.books",
+    "url": "https://play-lh.googleusercontent.com/KQKRmi5uic0yjSl7rfXKRyDunmQP1d7kqsswnKM4QPkq8OtQtAYAqb7nKsLyQKq7QXD01s4EVpxfDK7G9gyzZQ=s128",
+    "checked": "2026-12-28"
+  },
+  {
+    "id": "com.google.android.apps.cultural",
+    "source": "Google Play listing",
+    "page": "https://play.google.com/store/apps/details?id=com.google.android.apps.cultural",
+    "url": "https://play-lh.googleusercontent.com/5JCrWPekB83I0pbJOXVhEnghr0KaLoSpjNeIzDhNae_o28HZUZ51sDkGCv3JZEnsxVZ1QGSJ7CtbeUU4_9mf=s128",
+    "checked": "2026-12-28"
+  },
+  {
+    "id": "com.google.android.apps.maps",
+    "source": "Google Play listing",
+    "page": "https://play.google.com/store/apps/details?id=com.google.android.apps.maps",
+    "url": "https://play-lh.googleusercontent.com/B8pdO_2K5nBsF0g1h6dKwV_jQFLP-XombGDEQGtJT-mw1EUKCKJpa9lBGCF4rP_MwCsozSXyvI3z19g9R3J4=s128",
+    "checked": "2026-12-28"
+  },
+  {
+    "id": "com.google.android.apps.mapslite",
+    "source": "Google Play listing",
+    "page": "https://play.google.com/store/apps/details?id=com.google.android.apps.mapslite",
+    "url": "https://play-lh.googleusercontent.com/QbChsj3FLlSZC9FXGKXxc7ueNCfCep3H2dhEP-bBw7MAQHFKPGpKa25gZrUbqnpOQka12FzJxA9ZKzSiQiKYPg=s128",
+    "checked": "2026-12-28"
+  },
+  {
+    "id": "com.google.earth",
+    "source": "Google Play listing",
+    "page": "https://play.google.com/store/apps/details?id=com.google.earth",
+    "url": "https://play-lh.googleusercontent.com/F1XopRE2Iz5J6RS8P4MxD3ERp71TvUxhTjbOLrGIYwkmos0JGTFZ54TQ-8fBJbWtK1XjCL_Md4GU_gpaD985_w=s128",
+    "checked": "2026-12-28"
+  },
+  {
+    "id": "com.waze",
+    "source": "Google Play listing",
+    "page": "https://play.google.com/store/apps/details?id=com.waze",
+    "url": "https://play-lh.googleusercontent.com/d4dltd4baeDGnfJD1H-ut68ERsIynfywij9zHRL7ioB-PJW3ENw-bFgg08KGPo8zQfSyRW36e58xhlqQ0pE1gg=s128",
+    "checked": "2026-12-28"
+  },
+  {
+    "id": "com.android.chrome",
+    "source": "Google Play listing",
+    "page": "https://play.google.com/store/apps/details?id=com.android.chrome",
+    "url": "https://play-lh.googleusercontent.com/gbkzfC3R1fXcGR4Uag1uRSN_123Tpo_KxhVZFLFCatmthFuO1bzPczUomFtxI42YYEQMJeAaZuIFVrTF58gZYg=s128",
+    "checked": "2026-12-28"
+  },
+  {
+    "id": "com.google.android.googlequicksearchbox",
+    "source": "Google Play listing",
+    "page": "https://play.google.com/store/apps/details?id=com.google.android.googlequicksearchbox",
+    "url": "https://play-lh.googleusercontent.com/xqk8hd6dMyffxE6iQa59cUt75EA-0YDvjnJlxH4z8W63-e5KwaWXbrNob6Q-OoH5SSDa78Y0I0YA3BB0zDVnB8w=s128",
+    "checked": "2026-12-28"
+  },
+  {
+    "id": "com.google.android.apps.bard",
+    "source": "Google Play listing",
+    "page": "https://play.google.com/store/apps/details?id=com.google.android.apps.bard",
+    "url": "https://play-lh.googleusercontent.com/C64IqPWyFoCZzXVxXVl0Y6mliiNlG_sZJsqul-SBvk9ZL0wJHlU0Eho2wvsBHhho0FT5XQtH55RVGerIwXF_MA=s128",
+    "checked": "2026-12-28"
+  },
+  {
+    "id": "com.google.ar.lens",
+    "source": "Google Play listing",
+    "page": "https://play.google.com/store/apps/details?id=com.google.ar.lens",
+    "url": "https://play-lh.googleusercontent.com/kK7kVusKbtUcQJdL2EybMDDZWN0IVd4inFKi8nOaaNM6c_7oU-mKoHTbQReQ4ToH4_g3e_RIKt48I_DMq7kpfQ=s128",
+    "checked": "2026-12-28"
+  },
+  {
+    "id": "com.google.android.apps.googleassistant",
+    "source": "Google Play listing",
+    "page": "https://play.google.com/store/apps/details?id=com.google.android.apps.googleassistant",
+    "url": "https://play-lh.googleusercontent.com/NZ5UNeazssOfX6iP0JioUvnwKV_fb-DGOjgHVsnzXpC7XtORuGjnTXixXoUvEGhrR-gEU8aSuKkRVa9pTLgYjw=s128",
+    "checked": "2026-12-28"
+  },
+  {
+    "id": "com.google.android.apps.labs.language.tailwind",
+    "source": "Google Play listing",
+    "page": "https://play.google.com/store/apps/details?id=com.google.android.apps.labs.language.tailwind",
+    "url": "https://play-lh.googleusercontent.com/gQAp2_D_utKEdDI4Nr6_We5DAl2y7kPzoBKo8IE36rSDZyM_R5emL_t9zG4wHop8iMbFHzDVMlYKNTNSnzPCVw=s128",
+    "checked": "2026-12-28"
+  },
+  {
+    "id": "com.google.android.apps.tachyon",
+    "source": "Google Play listing",
+    "page": "https://play.google.com/store/apps/details?id=com.google.android.apps.tachyon",
+    "url": "https://play-lh.googleusercontent.com/G7KKIhzS9ZKa5iCVAkt1P8vXvVWPbaV9JjkMsgb4BcEjqov0TysngtuJ4jE17DYhi4wblu4UXJDWjr7SYgnZ6A=s128",
+    "checked": "2026-12-28"
+  },
+  {
+    "id": "com.google.android.apps.messaging",
+    "source": "Google Play listing",
+    "page": "https://play.google.com/store/apps/details?id=com.google.android.apps.messaging",
+    "url": "https://play-lh.googleusercontent.com/Ndfiaudmk4fiveYNm5Gsnso8gFcvLeskQUdwgh9yNnOghIH0LN-Hth_yAMsY2TxN1u9jleiOX6Y81Wh5Vy5M=s128",
+    "checked": "2026-12-28"
+  },
+  {
+    "id": "com.google.android.dialer",
+    "source": "Google Play listing",
+    "page": "https://play.google.com/store/apps/details?id=com.google.android.dialer",
+    "url": "https://play-lh.googleusercontent.com/Q8H3qzqdVjWtyUGYAK6DoDJBYbtSmfmnIPfB5mRKRq01aWiIVRIxvlgDx6mbvkzanEczMTWL_7Ak0sLwe5GCEA=s128",
+    "checked": "2026-12-28"
+  },
+  {
+    "id": "com.google.android.apps.chromecast.app",
+    "source": "Google Play listing",
+    "page": "https://play.google.com/store/apps/details?id=com.google.android.apps.chromecast.app",
+    "url": "https://play-lh.googleusercontent.com/Y35Iso7Wf1by9qyzQ0971DtYaQooYt1k5cdDCuDu_pEP-1arRaIjpeUR9lOIoiK6hqgR6eklcWucoZbbZc1PlEA=s128",
+    "checked": "2026-12-28"
+  },
+  {
+    "id": "com.google.android.apps.adm",
+    "source": "Google Play listing",
+    "page": "https://play.google.com/store/apps/details?id=com.google.android.apps.adm",
+    "url": "https://play-lh.googleusercontent.com/i0_6dO_MWC1nkjIMdh3uPXrhbkxfAr5H5Nb7YIynV0W8kGhX2BWb0hH2gm-2Fp21CeEx6ZonAnwlkPDYOIyEAVs=s128",
+    "checked": "2026-12-28"
+  },
+  {
+    "id": "com.google.android.apps.fitness",
+    "source": "Google Play listing",
+    "page": "https://play.google.com/store/apps/details?id=com.google.android.apps.fitness",
+    "url": "https://play-lh.googleusercontent.com/JX8RAoUFybCYzCLp5bNhqeXCmhqqzXf4sX81-XsokkOJXqZyw5N83wpzrtHlILhFBkFmuhhM51z9wSLXQrEa=s128",
+    "checked": "2026-12-28"
+  },
+  {
+    "id": "com.fitbit.FitbitMobile",
+    "source": "Google Play listing",
+    "page": "https://play.google.com/store/apps/details?id=com.fitbit.FitbitMobile",
+    "url": "https://play-lh.googleusercontent.com/W1N5QAjSPsNwmwLo135MWqTnlCpkULVTVvf4eN_FekTOJ3gV53vi_lhxd3pk8oVXdUuqKPU8SkhA1iRnPzJeng=s128",
+    "checked": "2026-12-28"
+  },
+  {
+    "id": "com.google.android.projection.gearhead",
+    "source": "Google Play listing",
+    "page": "https://play.google.com/store/apps/details?id=com.google.android.projection.gearhead",
+    "url": "https://play-lh.googleusercontent.com/X-kF5QVTZJJ6UJ70OmFTJ8kt5wOC0cHoqqkR8rhVOC-f5CkajkdNGSWHVorx-9PQ9epCwg4eOPZ0UCOimXQipA=s128",
+    "checked": "2026-12-28"
+  },
+  {
+    "id": "com.google.android.gms",
+    "source": "Google Play listing",
+    "page": "https://play.google.com/store/apps/details?id=com.google.android.gms",
+    "url": "https://play-lh.googleusercontent.com/D3ejn0q4icRCmBhgwYtWGc6yPoXoJ5BDFUrtPoehiVkI0T3_WX955zwqV_UNcgik93nz1rTQBkovz9woLs5EqA=s128",
+    "checked": "2026-12-28"
+  },
+  {
+    "id": "com.google.android.play.games",
+    "source": "Google Play listing",
+    "page": "https://play.google.com/store/apps/details?id=com.google.android.play.games",
+    "url": "https://play-lh.googleusercontent.com/3YayGH2tGgjk5NcwpJh0vB16C_bEX9GJ5EmUWI4kuEMd8b3Nh3zAgUtxL7rRHmyeEFSvnd6Af0lCyqICjZah7w=s128",
+    "checked": "2026-12-28"
+  },
+  {
+    "id": "com.google.android.webview",
+    "source": "Google Play listing",
+    "page": "https://play.google.com/store/apps/details?id=com.google.android.webview",
+    "url": "https://play-lh.googleusercontent.com/VEAUJxC9ppzMhFqoGgJo7sxl47lg4V2wK6oqbkbJ6f60M6gW0cvqGmWsG5hqWQhTLBruCOFgcGTh9RdXIcsW=s128",
+    "checked": "2026-12-28"
+  },
+  {
+    "id": "org.thoughtcrime.securesms",
+    "source": "Google Play listing",
+    "page": "https://play.google.com/store/apps/details?id=org.thoughtcrime.securesms",
+    "url": "https://play-lh.googleusercontent.com/HXEs85Okatm4_lZMmCaLFk3iXQ6_lrr00i8nsxaqBRSy6VGnsP7F50dKUfrO37Sj0nxtzSjMpKbjgWh6d0PTyEA=s128",
+    "checked": "2026-12-28"
+  },
+  {
+    "id": "org.oxycblt.auxio",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/org.oxycblt.auxio/",
+    "url": "https://f-droid.org/repo/org.oxycblt.auxio/en-US/icon_aInSctATMNrr9-2-cNSj0tVsio4GDJ_dzA4ItxWQ-Fs%3D.png",
+    "imageSha256": "6889d272d01330daebf7edbe70d4a3d2d56c8a8e060c9fddcc0e08b71590f85b"
+  },
+  {
+    "id": "com.mardous.booming",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/com.mardous.booming/",
+    "url": "https://f-droid.org/repo/com.mardous.booming/en-US/icon_FT8onlalmK_f-Y_Cgc134QYSg5SX_EMR_5pOx6W-A-M%3D.png",
+    "imageSha256": "153f289e56a598afdff98fc281cd77e10612839497fc4311ff9a4ec7a5be03e3"
+  },
+  {
+    "id": "com.danefinlay.ttsutil",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/com.danefinlay.ttsutil/",
+    "url": "https://f-droid.org/repo/com.danefinlay.ttsutil/en-US/icon_Z3XkzMcARmrbgaHYVkZyAoIHi4j3Aj-GxTWxKQQnAYk%3D.png",
+    "imageSha256": "6775e4ccc700466adb81a1d85646720282078b88f7023f86c535b12904270189"
+  },
+  {
+    "id": "com.poupa.vinylmusicplayer",
+    "source": "Google Play listing",
+    "page": "https://play.google.com/store/apps/details?id=com.poupa.vinylmusicplayer",
+    "url": "https://play-lh.googleusercontent.com/8X6UIrPGVgDjoJJ6IwyFHHzjUNUcSR2Exn_5s95kDONru5tXCR-sET11pcAjpiAfZSrWZXzzsK26aiI9JnoSVg=s128",
+    "checked": "2026-12-28"
+  },
+  {
+    "id": "org.fossify.voicerecorder",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/org.fossify.voicerecorder/",
+    "url": "https://f-droid.org/repo/org.fossify.voicerecorder/en-US/icon_KYvcDjpflfCG2E4kPN6ipz-Q9rSdLJfGiU2mJ3MuNlo%3D.png",
+    "imageSha256": "298bdc0e3a5f95f086d84e243cdea2a73f90f6b49d2c97c6894da627732e365a"
+  },
+  {
+    "id": "org.y20k.transistor",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/org.y20k.transistor/",
+    "url": "https://f-droid.org/repo/org.y20k.transistor/en-US/icon_XnM_HqswaEhC6q8FE0MZj_v9uWdubb9cv_3kbE4T25M%3D.png",
+    "imageSha256": "5e733f1eab30684842eaaf051343198ffbfdb9676e6dbf5cbffde46c4e13db93"
+  },
+  {
+    "id": "com.amaze.filemanager",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/com.amaze.filemanager/",
+    "url": "https://f-droid.org/repo/com.amaze.filemanager/en-US/icon_i3rTEKkXiH92mYX6P1GxarVBABrjy-ROmWeb5h0XEFQ%3D.png",
+    "imageSha256": "8b7ad310a917887f769985fa3f51b16ab541001ae3cbe44e99679be61d171054"
+  },
+  {
+    "id": "org.fossify.documents",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/org.fossify.documents/",
+    "url": "https://f-droid.org/repo/org.fossify.documents/en-US/icon_LWY7_HxIgSZ4TmqABJaYjUqXk-PZzpt_J3dC50An-Vg%3D.png",
+    "imageSha256": "2d663bfc7c488126784e6a800496988d4a9793e3d9ce9b7f277742e74027f958"
+  },
+  {
+    "id": "com.gitlab.mudlej.MjPdfReader",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/com.gitlab.mudlej.MjPdfReader/",
+    "url": "https://f-droid.org/repo/com.gitlab.mudlej.MjPdfReader/en-US/icon_VHtOuvwI8T-3rSuaVoP5C1QvTVhp0IJNHaqNiB-i45o%3D.png",
+    "imageSha256": "547b4ebafc08f13fb7ad2b9a5683f90b542f4d5869d0824d1daa8d881fa2e39a"
+  },
+  {
+    "id": "com.artifex.mupdf.viewer.app",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/com.artifex.mupdf.viewer.app/",
+    "url": "https://f-droid.org/repo/icons/com.artifex.mupdf.viewer.app.270.png",
+    "imageSha256": "03b447c9dd10985dede88b7ba130fd0f51c5566081c27bea6401116f291aa59d"
+  },
+  {
+    "id": "org.koreader.launcher.fdroid",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/org.koreader.launcher.fdroid/",
+    "url": "https://f-droid.org/repo/org.koreader.launcher.fdroid/en-US/icon_950Exj3O0279uwJDC5-JoCOH4m6toAw6lqyyhIv8LuA%3D.png",
+    "imageSha256": "f79d04c63dced36efdbb02430b9f89a02387e26eada00c3a96acb2848bfc2ee0"
+  },
+  {
+    "id": "com.foobnix.pro.pdf.reader",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/com.foobnix.pro.pdf.reader/",
+    "url": "https://f-droid.org/repo/com.foobnix.pro.pdf.reader/en-US/icon_y15Jxhzp6YrmjLC-wtc27B6XLTcArf7yK-2WlpNaoe0%3D.png",
+    "imageSha256": "cb5e49c61ce9e98ae68cb0bec2d736ec1e972d3700adfef22bed9696935aa1ed"
+  },
+  {
+    "id": "com.menny.android.anysoftkeyboard",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/com.menny.android.anysoftkeyboard/",
+    "url": "https://f-droid.org/repo/com.menny.android.anysoftkeyboard/en-US/icon_b0e1nApQqv5tCfE6LcKIvFrAhuzbJ4kYkYsD2jho9J0%3D.png",
+    "imageSha256": "6f47b59c0a50aafe6d09f13a2dc288bc5ac086ecdb278918918b03da3868f49d"
+  },
+  {
+    "id": "com.kunzisoft.keepass.libre",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/com.kunzisoft.keepass.libre/",
+    "url": "https://f-droid.org/repo/com.kunzisoft.keepass.libre/en-US/icon_eLwXEQD9l2URrUS3t8esDXnsKGBaH02E-ddEYhV_i7Q%3D.png",
+    "imageSha256": "78bc171100fd976511ad44b7b7c7ac0d79ec28605a1f4d84f9d74462157f8bb4"
+  },
+  {
+    "id": "org.tasks",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/org.tasks/",
+    "url": "https://f-droid.org/repo/org.tasks/en-US/icon_hj4Uw7qW4b2sruhcSPVU6kuNoHV4QGWgIXjyUqJ36KA%3D.png",
+    "imageSha256": "863e14c3ba96e1bdacaee85c48f554ea4b8da075784065a02178f252a277e8a0"
+  },
+  {
+    "id": "org.isoron.uhabits",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/org.isoron.uhabits/",
+    "url": "https://f-droid.org/repo/org.isoron.uhabits/en-US/icon_dhJtIjNYdwt-e9Ky5Xm91xiWo0HtQPSEiEHTCAigQeQ%3D.png",
+    "imageSha256": "76126d223358770b7e7bd2b2e579bdd71896a341ed40f4848841d30808a041e4"
+  },
+  {
+    "id": "online.xournal.mobile",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/online.xournal.mobile/",
+    "url": "https://f-droid.org/repo/online.xournal.mobile/en_US/icon_xiFnmFxfy3amIaOMrKesfOB7fYWuZBiLa-rHfl0LhPU%3D.png",
+    "imageSha256": "c62167985c5fcb76a621a38caca7ac7ce07b7d85ae64188b6beac77e5d0b84f5"
+  },
+  {
+    "id": "org.fdroid.nearby",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/org.fdroid.nearby/",
+    "url": "https://f-droid.org/repo/org.fdroid.nearby/en-US/icon_GDtOoGGei-dYWqwfU9DyWu4aJxkvp_ezutgSEBuxgh4%3D.png",
+    "imageSha256": "183b4ea0619e8be7585aac1f53d0f25aee1a27192fa7f7b3bad812101bb1821e"
+  },
+  {
+    "id": "com.looker.droidify",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/com.looker.droidify/",
+    "url": "https://f-droid.org/repo/com.looker.droidify/en-US/icon_lApsnfhrMqGkCaW-IdnYwx86CUjdTutncPvXPJythaM%3D.png",
+    "imageSha256": "940a6c9df86b32a1a409a5be21d9d8c31f3a0948dd4eeb6770fbd73c9cad85a3"
+  },
+  {
+    "id": "com.nononsenseapps.feeder",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/com.nononsenseapps.feeder/",
+    "url": "https://f-droid.org/repo/com.nononsenseapps.feeder/en-US/icon_Ab31f6rFiG70NRqjyOH87znJd2y38yiEg2Tz_lY791w%3D.png",
+    "imageSha256": "01bdf57faac5886ef4351aa3c8e1fcef39c9776cb7f328848364f3fe563bf75c"
+  },
+  {
+    "id": "me.ash.reader",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/me.ash.reader/",
+    "url": "https://f-droid.org/repo/me.ash.reader/en-US/icon_Bq9nQb_UzmI1DBSluSA8Q-d5tFo9dQWmyIyt69onHfo%3D.png",
+    "imageSha256": "06af6741bfd4ce62350c14a5b9203c43e779b45a3d7505a6c88cadebda271dfa"
+  },
+  {
+    "id": "com.bnyro.translate",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/com.bnyro.translate/",
+    "url": "https://f-droid.org/repo/com.bnyro.translate/en-US/icon_mA91OnK9FkxitUEdPKRcNBTZcy8LHK0UL9MBzmt_02s%3D.png",
+    "imageSha256": "980f753a72bd164c62b5411d3ca45c3414d9732f0b1cad142fd301ce6b7fd36b"
+  },
+  {
+    "id": "org.kde.kdeconnect_tp",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/org.kde.kdeconnect_tp/",
+    "url": "https://f-droid.org/repo/org.kde.kdeconnect_tp/en-US/icon_XJXXjUP0BrUH-hGNaCgoKnwUsJ0c2QNgTdISfc_KivI%3D.png",
+    "imageSha256": "5c95d78d43f406b507fa118d6828282a7c14b09d1cd903604dd2127dcfca8af2"
+  },
+  {
+    "id": "com.github.catfriend1.syncthingfork",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/com.github.catfriend1.syncthingfork/",
+    "url": "https://f-droid.org/repo/com.github.catfriend1.syncthingfork/en-US/icon_egWOwTWZpQ_1CxmdrwP5wRta5EVmCCuzQWxjI5JTs0w%3D.png",
+    "imageSha256": "7a058ec13599a50ff50b199daf03f9c11b5ae44566082bb3416c63239253b34c"
+  },
+  {
+    "id": "at.bitfire.davdroid",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/at.bitfire.davdroid/",
+    "url": "https://f-droid.org/repo/at.bitfire.davdroid/en-US/icon_NexNou7vmaD45rbdc8kjLj0Rv7FW128Mde9OQpHFXPE%3D.png",
+    "imageSha256": "35ec4da2eeef99a0f8e6b6dd73c9232e3d11bfb156d76f0c75ef4e4291c55cf1"
+  },
+  {
+    "id": "is.xyz.mpv",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/is.xyz.mpv/",
+    "url": "https://f-droid.org/repo/is.xyz.mpv/en-US/icon_majm6xpwWsZ5twn2JJsYZaQuMUEOErcgOnvFqv2EGiw%3D.png",
+    "imageSha256": "99a8e6eb1a705ac679b709f6249b1865a42e31410e12b7203a7bc5aafd841a2c"
+  },
+  {
+    "id": "org.fossify.paint",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/org.fossify.paint/",
+    "url": "https://f-droid.org/repo/org.fossify.paint/en-US/icon_LckUGzxdMizikCDZXuz63MjOjLaDPVRfrFp6mSCWqdE%3D.png",
+    "imageSha256": "2dc9141b3c5d322ce29020d95eecfadcc8ce8cb6833d545fac5a7a992096a9d1"
+  },
+  {
+    "id": "com.github.cvzi.screenshottile",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/com.github.cvzi.screenshottile/",
+    "url": "https://f-droid.org/repo/com.github.cvzi.screenshottile/en-US/icon_PMosfDVGhpECXwH4y41VXmf4XiuG_JwXvjvrLv0d_hI%3D.png",
+    "imageSha256": "3cca2c7c35468691025f01f8cb8d555e67f85e2b86fc9c17be3beb2efd1dfe12"
+  },
+  {
+    "id": "deckers.thibault.aves.libre",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/deckers.thibault.aves.libre/",
+    "url": "https://f-droid.org/repo/deckers.thibault.aves.libre/en-US/icon_GH5gV0fwEdeDoKaG3fRGgig1tdXzVQ9W7ULgoCprtEg%3D.png",
+    "imageSha256": "187e605747f011d783a0a686ddf446822835b5d5f3550f56ed42e0a02a6bb448"
+  },
+  {
+    "id": "com.unciv.app",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/com.unciv.app/",
+    "url": "https://f-droid.org/repo/com.unciv.app/en-US/icon_sZApOXTOdudh1zFJUN27SZ-DHeo2Pf1WHAKLDWBB4oA%3D.png",
+    "imageSha256": "b190293974ce76e761d7314950ddbb499f831dea363dfd561c028b0d6041e280"
+  },
+  {
+    "id": "org.supertuxkart.stk",
+    "source": "Google Play listing",
+    "page": "https://play.google.com/store/apps/details?id=org.supertuxkart.stk",
+    "url": "https://play-lh.googleusercontent.com/dlvztE6L9biI7XHHmncMU4bFhXzjJcuBzx598x4UKbUoeO8apk89hMTT0zFSIJioicLAxeI55qv2W4I6BiOWsw=s128",
+    "checked": "2026-12-28"
+  },
+  {
+    "id": "io.anuke.mindustry",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/io.anuke.mindustry/",
+    "url": "https://f-droid.org/repo/io.anuke.mindustry/en-US/icon_Eno3XvqCZUcHRm3eMjiUleAxgzLopPe6-hkI7BHx1lU%3D.png",
+    "imageSha256": "127a375efa82654707466dde32389495e0318332e8a4f7bafa1908ec11f1d655"
+  },
+  {
+    "id": "com.shatteredpixel.shatteredpixeldungeon",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/com.shatteredpixel.shatteredpixeldungeon/",
+    "url": "https://f-droid.org/repo/com.shatteredpixel.shatteredpixeldungeon/en-US/icon_sGrA1aakL86yLytAeV0fds7P_nAq5FZvoABR78V9p0Y%3D.png",
+    "imageSha256": "b06ac0d5a6a42fceb22f2b40795d1f76cecffe702ae4566fa00051efc57da746"
+  },
+  {
+    "id": "org.fossify.camera",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/org.fossify.camera/",
+    "url": "https://f-droid.org/repo/org.fossify.camera/en-US/icon_kolFtSjEMjV8-wZgF2_EmQrTSKTYd3XTu-5azf3iCc0%3D.png",
+    "imageSha256": "928945b528c432357cfb0660176fc4990ad348a4d87775d3bbee5acdfde209cd"
+  },
+  {
+    "id": "com.atharok.barcodescanner",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/com.atharok.barcodescanner/",
+    "url": "https://f-droid.org/repo/com.atharok.barcodescanner/en-US/icon_S-rcVe_yBSkajhQoDguYq9oyciRmhxLSStsftUOboGE%3D.png",
+    "imageSha256": "4beadc55eff205291a8e14280e0b98abda327224668712d24adb1fb5439ba061"
+  },
+  {
+    "id": "com.secuso.privacyFriendlyCodeScanner",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/com.secuso.privacyFriendlyCodeScanner/",
+    "url": "https://f-droid.org/repo/com.secuso.privacyFriendlyCodeScanner/en-US/icon_s5gRxvYP6sKltFvm2UCg9lw3PB7Fi02AwUS2oPyhSc4%3D.png",
+    "imageSha256": "b39811c6f60feac2a5b45be6d940a0f65c373c1ec58b4d80c144b6a0fca149ce"
+  },
+  {
+    "id": "com.opencamera_sensors.app",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/com.opencamera_sensors.app/",
+    "url": "https://f-droid.org/repo/com.opencamera_sensors.app/en-US/icon_4mTuHWX_CusKO_mV_pq3bFea2bPqS4YN_FpIRjvh_I4%3D.png",
+    "imageSha256": "e264ee1d65ff0aeb0a3bf995fe9ab76c579ad9b3ea4b860dfc5a48463be1fc8e"
+  },
+  {
+    "id": "de.rwth_aachen.phyphox",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/de.rwth_aachen.phyphox/",
+    "url": "https://f-droid.org/repo/de.rwth_aachen.phyphox/en-US/icon_hvY5k90m7Ep9budZBIoMoESf1kpbW1pIhfpH0tFSPrE%3D.png",
+    "imageSha256": "86f63993dd26ec4a7d6ee759048a0ca0449fd64a5b5b5a4885fa47d2d1523eb1"
+  },
+  {
+    "id": "com.bobek.compass",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/com.bobek.compass/",
+    "url": "https://f-droid.org/repo/com.bobek.compass/en-US/icon_lEboipXeqSob_Ge48uWVJPcxX0MNO5febb4HRKHHeCY%3D.png",
+    "imageSha256": "9446e88a95dea92a1bfc67b8f2e59524f7315f430d3b97de6dbe0744a1c77826"
+  },
+  {
+    "id": "nodomain.freeyourgadget.gadgetbridge",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/nodomain.freeyourgadget.gadgetbridge/",
+    "url": "https://f-droid.org/repo/nodomain.freeyourgadget.gadgetbridge/en-US/icon_X8EVBNWmEaTA1EERH5xgBoSpAan8BNTrrDa4Osj-Da8%3D.png",
+    "imageSha256": "5fc11504d5a611a4c0d441111f9c600684a901a9fc04d4ebac36b83ac8fe0daf"
+  },
+  {
+    "id": "com.github.umercodez.sensorspot",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/com.github.umercodez.sensorspot/",
+    "url": "https://f-droid.org/repo/com.github.umercodez.sensorspot/en-US/icon_1ExusbJK2Ot4xNNt2WfO3lraW7ZlZgi6DGdIPCFgHvQ%3D.png",
+    "imageSha256": "d44c6eb1b24ad8eb78c4d36dd967cede5ada5bb6656608ba0c67483c21601ef4"
+  },
+  {
+    "id": "org.billthefarmer.tuner",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/org.billthefarmer.tuner/",
+    "url": "https://f-droid.org/repo/org.billthefarmer.tuner/en/icon_yXknEhGjKnV9ZsOd2MAR1q8M8Ptc9jQprfdj4ZXiEVA%3D.png",
+    "imageSha256": "c979271211a32a757d66c39dd8c011d6af0cf0fb5cf63429adf763e195e21150"
+  },
+  {
+    "id": "app.organicmaps",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/app.organicmaps/",
+    "url": "https://f-droid.org/repo/app.organicmaps/en-US/icon_dE7f4P95-uKZwu7cI89Q0xSi_-gvU4DD-XnLoDG9RLg%3D.png",
+    "imageSha256": "744edfe0ff79fae299c2eedc23cf50d314a2ffe82f5380c3f979cba031bd44b8"
+  },
+  {
+    "id": "net.osmand.plus",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/net.osmand.plus/",
+    "url": "https://f-droid.org/repo/net.osmand.plus/en-US/icon_R5cswkpVpZLwTsPD855ukLX_czuOczFwZLn7pCxaB-k%3D.png",
+    "imageSha256": "47972cc24a55a592f04ec3c3f39e6e90b5ff733b8e73317064b9fba42c5a07e9"
+  },
+  {
+    "id": "de.westnordost.streetcomplete",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/de.westnordost.streetcomplete/",
+    "url": "https://f-droid.org/repo/de.westnordost.streetcomplete/en/icon_c5kyb3mNYbAXLMH-TgXBTgn2BigTsobs06_a41nQuWQ%3D.png",
+    "imageSha256": "7399326f798d61b0172cc1fe4e05c14e09f6062813b286ecd3afdae359d0b964"
+  },
+  {
+    "id": "de.blau.android",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/de.blau.android/",
+    "url": "https://f-droid.org/repo/icons/de.blau.android.3506.png",
+    "imageSha256": "e84409cb287daa945cba3836635d571bdb8688910ee9c99d8e0003d9b236a639"
+  },
+  {
+    "id": "de.dennisguse.opentracks",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/de.dennisguse.opentracks/",
+    "url": "https://f-droid.org/repo/de.dennisguse.opentracks/en-US/icon_HGyMXZwbEy3IfnpEQzJv4MP5ZxyXVqJ33sS3AtPWK4w%3D.png",
+    "imageSha256": "1c6c8c5d9c1b132dc87e7a4443326fe0c3f9671c9756a277dec4b702d3d62b8c"
+  },
+  {
+    "id": "org.owntracks.android",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/org.owntracks.android/",
+    "url": "https://f-droid.org/repo/org.owntracks.android/en-US/icon_F6aZox7GzPIJW2kz8SJIFWk4c6-9qog5gD_JcN9NH3U%3D.png",
+    "imageSha256": "17a699a31ec6ccf2095b6933f1224815693873afbdaa8839803fc970df4d1f75"
+  },
+  {
+    "id": "org.runnerup.free",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/org.runnerup.free/",
+    "url": "https://f-droid.org/repo/org.runnerup.free/en-US/icon_kN3i52l3-KVxE-yMinNc6g8JQTsMQeRFjWA2fW3M1uE%3D.png",
+    "imageSha256": "90dde2e76977f8a57113ec8c8a735cea0f09413b0c41e4458d60367d6dccd6e1"
+  },
+  {
+    "id": "org.y20k.trackbook",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/org.y20k.trackbook/",
+    "url": "https://f-droid.org/repo/org.y20k.trackbook/en-US/icon_f6AHUlGQuywiZCtyEb_HWQ_QgqstO17v5l3X4gkHTV0%3D.png",
+    "imageSha256": "7fa007525190bb2c22642b7211bfc7590fd082ab2d3b5eefe65dd7e209074d5d"
+  },
+  {
+    "id": "org.woheller69.gpscockpit",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/org.woheller69.gpscockpit/",
+    "url": "https://f-droid.org/repo/org.woheller69.gpscockpit/en-US/icon_ALj88xlFpbeVbsnBSx953lcWsRd5OBSy-F-YvwVcu58%3D.png",
+    "imageSha256": "00b8fcf31945a5b7956ec9c14b1f79de5716b117793814b2f85f98bf055cbb9f"
+  },
+  {
+    "id": "de.schildbach.oeffi",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/de.schildbach.oeffi/",
+    "url": "https://f-droid.org/repo/icons/de.schildbach.oeffi.140012.png",
+    "imageSha256": "1f881c0cc8b24d75934ce43210472c061396e634e01c9b88795f0ccb713c898f"
+  },
+  {
+    "id": "org.thunderdog.challegram",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/org.thunderdog.challegram/",
+    "url": "https://f-droid.org/repo/org.thunderdog.challegram/en-US/icon_I0hmfnVlonL6mcORt6DWUcyx3dJVLlETipYG8SfheM8%3D.png",
+    "imageSha256": "2348667e7565a272fa99c391b7a0d651ccb1ddd2552e51138a9606f127e178cf"
+  },
+  {
+    "id": "chat.simplex.app",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/chat.simplex.app/",
+    "url": "https://f-droid.org/repo/chat.simplex.app/en-US/icon_IDdtCGG0wL-lNRFuu7OK2tHe0TTFmPfU06AgixSneLM%3D.png",
+    "imageSha256": "20376d0861b4c0bfa535116ebbb38adad1ded134c598f7d4d3a0208b14a778b3"
+  },
+  {
+    "id": "com.fsck.k9",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/com.fsck.k9/",
+    "url": "https://f-droid.org/repo/com.fsck.k9/en-US/icon_-2bZW0ZnkKqPVher2SxQK8hXGGSjgaBHoa8x6vW0v8w%3D.png",
+    "imageSha256": "fb66d95b466790aa8f5617abd92c502bc8571864a381a047a1af31eaf5b4bfcc"
+  },
+  {
+    "id": "org.fossify.phone",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/org.fossify.phone/",
+    "url": "https://f-droid.org/repo/org.fossify.phone/en-US/icon_7ptqOLX7tzUPW1LaYEzR-OWLt9n9GM3y7jUy8zVv_nc%3D.png",
+    "imageSha256": "ee9b6a38b5fbb7350f5b52da604cd1f8e58bb7d9fd18cdf2ee3532f3356ffe77"
+  },
+  {
+    "id": "eu.faircode.email",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/eu.faircode.email/",
+    "url": "https://f-droid.org/repo/eu.faircode.email/en-US/icon_0a2E8tt03J6IsBb7HvvI88FYOaaWLuP1Ea73naLIvxg%3D.png",
+    "imageSha256": "d1ad84f2db74dc9e88b016fb1efbc8f3c15839a6962ee3f511aef79da2c8bf18"
+  },
+  {
+    "id": "com.cheogram.android",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/com.cheogram.android/",
+    "url": "https://f-droid.org/repo/com.cheogram.android/en-US/icon_UmSjyfVBTQ0P2uLn3uXqBr-xvvkgfZsfk4q9pO2kXqo%3D.png",
+    "imageSha256": "5264a3c9f5414d0d0fdae2e7dee5ea06bfb1bef9207d9b1f938abda4eda45eaa"
+  },
+  {
+    "id": "eu.siacs.conversations",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/eu.siacs.conversations/",
+    "url": "https://f-droid.org/repo/eu.siacs.conversations/en-US/icon_hjL1SjuLrU9_UUIRtKM8JJocd8SF0plDL70VFGPUbGc%3D.png",
+    "imageSha256": "8632f54a3b8bad4f7f514211b4a33c249a1c77c485d299432fbd151463d46c67"
+  },
+  {
+    "id": "im.vector.app",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/im.vector.app/",
+    "url": "https://f-droid.org/repo/im.vector.app/en-US/icon_3Lck8RKnv8uMRsiOs3GqWqo65YjijRzVA8EchS_gDoo%3D.png",
+    "imageSha256": "dcb724f112a7bfcb8c46c88eb371aa5aaa3ae588e28d1cd503c11c852fe00e8a"
+  },
+  {
+    "id": "chat.fluffy.fluffychat",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/chat.fluffy.fluffychat/",
+    "url": "https://f-droid.org/repo/chat.fluffy.fluffychat/en-US/icon_IzMyuZ_Iqj7kPI8L-aftCGflLrhs_yDiPUFHPEWVtKc%3D.png",
+    "imageSha256": "233332b99fc8aa3ee43c8f0bf9a7ed0867e52eb86cff20e23d41473c4595b4a7"
+  },
+  {
+    "id": "org.fossify.messages",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/org.fossify.messages/",
+    "url": "https://f-droid.org/repo/org.fossify.messages/en-US/icon_ITOiksSmkUfPw2V32yR_choHftbgUEYU3zjyfcHx6hM%3D.png",
+    "imageSha256": "2133a292c4a69147cfc36577db247f721a077ed6e0504614df38f27dc1f1ea13"
+  },
+  {
+    "id": "org.mozilla.fennec_fdroid",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/org.mozilla.fennec_fdroid/",
+    "url": "https://f-droid.org/repo/org.mozilla.fennec_fdroid/en-US/icon_RCxqbONQXgoTeWvoYAQjC0nmDVTlBoCXvzZ1Rx27gRM%3D.png",
+    "imageSha256": "442c6a6ce3505e0a13796be86004230b49e60d54e5068097bf3675471dbb8113"
+  },
+  {
+    "id": "com.duckduckgo.mobile.android",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/com.duckduckgo.mobile.android/",
+    "url": "https://f-droid.org/repo/com.duckduckgo.mobile.android/en-US/icon_QyKhnj_C0Pek3xtJAfPFTvywRXDutsVh7r-9t-doP9E%3D.png",
+    "imageSha256": "4322a19e3fc2d0f7a4df1b4901f3c54efcb04570eeb6c561eebfbdb7e7683fd1"
+  },
+  {
+    "id": "com.caniwebview.android",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/com.caniwebview.android/",
+    "url": "https://f-droid.org/repo/com.caniwebview.android/en-US/icon_m1TddaotlwFXPTGysBr5kOmuoeQOntt4O0h4eilwJrs%3D.png",
+    "imageSha256": "9b54dd75aa2d9701573d31b2b01af990e9aea1e40e9edb783b48787a297026bb"
+  },
+  {
+    "id": "com.stoutner.privacybrowser.standard",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/com.stoutner.privacybrowser.standard/",
+    "url": "https://f-droid.org/repo/com.stoutner.privacybrowser.standard/en-US/icon_TcuCM76vKQN0yOL--Q5nb5tVhvCxqsomSWiIn8jfgm0%3D.png",
+    "imageSha256": "4dcb8233beaf290374c8e2fef90e676f9b5586f0b1aaca264968889fc8df826d"
+  },
+  {
+    "id": "com.nextcloud.client",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/com.nextcloud.client/",
+    "url": "https://f-droid.org/repo/com.nextcloud.client/en-US/icon_uMFXKXpFQnnVroYp_Oxtrb4w_rVoRJ4Zi85v0NPY1ZY%3D.png",
+    "imageSha256": "b8c157297a454279d5ae8629fcec6dadbe30feb568449e198bce6fd0d3d8d596"
+  },
+  {
+    "id": "org.jellyfin.mobile",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/org.jellyfin.mobile/",
+    "url": "https://f-droid.org/repo/org.jellyfin.mobile/en-US/icon_WNAOP6fEejq3JZi4eaiyummteKMOE_-M95RYCVQtFro%3D.png",
+    "imageSha256": "58d00e3fa7c47a3ab72598b879a8b2ba69ad78a30e13ff8cf7945809542d16ba"
+  },
+  {
+    "id": "com.keylesspalace.tusky",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/com.keylesspalace.tusky/",
+    "url": "https://f-droid.org/repo/com.keylesspalace.tusky/en-US/icon_Q5w_2GJZP6EeCLURH-mnuVkqLo5AUPDrUNAY2PFm220%3D.png",
+    "imageSha256": "439c3fd862593fa11e08b5111fe9a7b9592a2e8e4050f0eb50d018d8f166db6d"
+  },
+  {
+    "id": "net.cozic.joplin",
+    "source": "F-Droid official app listing",
+    "page": "https://f-droid.org/packages/net.cozic.joplin/",
+    "url": "https://f-droid.org/repo/net.cozic.joplin/en-US/icon_4ZwOYOFQVDhqRaKMUYxpj6hJJLijV8EYZJ7gWBML6ZM%3D.png",
+    "imageSha256": "e19c0e60e15054386a45a28c518c698fa84924b8a357c118649ee058130be993"
   },
   {
     "id": "DeskClock",
@@ -322,5 +1155,26 @@
     "id": "flutter",
     "source": "Aether project mark (controlled fixture identifier)",
     "path": "assets/aether-mark.png"
+  },
+  {
+    "id": "minecraft",
+    "source": "Google Play listing",
+    "page": "https://play.google.com/store/apps/details?id=com.mojang.minecraftpe",
+    "url": "https://play-lh.googleusercontent.com/tI4StRSPVhpGJH5R013naszLUawOjao1ya8FvyaNO7XY_cJFHFqo1EFaEJv_7zz3rRJ5lEpLiw14ZqQLCOYc=s128",
+    "checked": "2026-12-28"
+  },
+  {
+    "id": "genshin-impact",
+    "source": "Google Play listing",
+    "page": "https://play.google.com/store/apps/details?id=com.miHoYo.GenshinImpact",
+    "url": "https://play-lh.googleusercontent.com/YQqyKaXX-63krqsfIzUEJWUWLINxcb5tbS6QVySdxbS7eZV7YB2dUjUvX27xA0TIGtfxQ5v-tQjwlT5tTB-O=s128",
+    "checked": "2026-12-28"
+  },
+  {
+    "id": "whatsapp",
+    "source": "Google Play listing",
+    "page": "https://play.google.com/store/apps/details?id=com.whatsapp",
+    "url": "https://play-lh.googleusercontent.com/Gqxk4T0uZsDwFp07DE-508hkyvcNmgFuRwPiwTEfF7D7OzGv1FdHDzEyMxNsSBZLOJlGpe3ULvVM2RgrRAlBqA=s128",
+    "checked": "2026-12-28"
   }
 ]
