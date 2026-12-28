@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-28 · [AET-241](../../tasks/241-reconstrucao-core.md) · 1,244 files assessed.** The [QuickCore cross-check](../research/reconstrucao/cruzamento.md) verified all 7,362 archived b55 inputs and the audit binary. Of 33 pinned Java sources, an independent syntax pass confirmed 59 recorded lookups and identified an unlisted local URI grant dependency. [Host review](../research/reconstrucao/hospedeiro.md) flagged recursive cleanup without proof of session ownership. No product changes or new runtime tests.
+
 **2026-12-28 · [AET-241](../../tasks/241-reconstrucao-core.md) · 1,094 files assessed.** The [timing audit](../research/reconstrucao/tempos.md) mapped 49 instrumentation sites to 47 labels. Two retained sessions showed a 1 µs grid for wall times. Verified input sizes explain the additional 11,819 bytes in APEX processing. The [window review](../research/reconstrucao/janela.md) distinguishes acknowledgements from frames actually displayed. Static and historical evidence only.
 
 **2026-12-28 · [AET-241](../../tasks/241-reconstrucao-core.md) · 984 files assessed.** [Historical data review](../research/reconstrucao/series.md) covered all 23,362 records in 647 JSONL files. Another 60 source files cover QGK, service consumers, authority and native execution. [Thirteen archived inventories](../research/reconstrucao/consumidores.md) contain 2,351 offers and 299 with an operational first dispatch. These are historical observations. No new measurements or tests.

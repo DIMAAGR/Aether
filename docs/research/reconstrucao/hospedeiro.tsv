@@ -1,0 +1,24 @@
+src/platforms/mod.rs	Fachada do host	platforms	macos e features	Core e subsistemas	alta	alto	reexports	API condicionada	Manter	P2	1–27 seleção macOS fixa
+src/platforms/macos/mod.rs	Composição de primitivas Darwin	macos	features e módulos locais	platforms	alta	alto	gates em duas fachadas	separação por capacidade	Revisar	P2	1–54 conferir simetria de recursos
+src/platforms/macos/core_foundation.rs	Posse e conversão CF	macos	CoreFoundation	energia e display	alta	médio	baixa	Owned e Dictionary	Manter	P1	1–155 validar tipos e sincronização
+src/platforms/macos/power_source.rs	Bateria e política energética	macos	IOKit CF pmset	startup health info	média	alto	baixa	observação por evento	Dividir	P2	1–226 consulta por processo tem custo distinto
+src/platforms/macos/idle_sleep.rs	Retenção de vigília	macos	IOKit CF	suspend_blocker	alta	médio	baixa	guarda de assertion	Manter	P1	1–82 falha persistente encerra processo
+src/platforms/macos/process_identity.rs	Identidade auditada do peer	macos	libproc socket	lmkd binder	alta	alto	consulta de uso	token vivo	Manter	P0	1–219 validade temporal e origem do token
+src/platforms/macos/process.rs	Supervisão e spawn	macos	kqueue libproc spawn Mach	supervisor e workers	baixa	alto	leituras de uso	spawn selado	Dividir	P0	57–965 contratos de espera e herança distintos
+src/platforms/macos/process/session_usage.rs	Estimativa de recursos por árvore	process	libproc Mach	startup memory	alta	alto	revalidação de PID	amostra com prazo	Revisar	P1	1–314 cobertura parcial e objeto compartilhado
+src/platforms/macos/session_meeting.rs	Encontro local de sessões	macos	UnixStream ReadQueue	neighbors	alta	médio	baixa	par UID	Revisar	P1	1–164 depende de lock externo
+src/platforms/macos/trace.rs	Espera de arquivo e produtor	macos	kqueue vnode	readiness	alta	médio	eventos em process	espera com prazo	Manter	P1	1–110 precedência de invalidação e controle
+src/platforms/macos/table_query.rs	Consulta SQL por tabela	macos	SQLite C	documents media cursor	alta	alto	baixa	conexão efêmera	Revisar	P0	127–372 instalação de autorização sem conferir retorno
+src/platforms/macos/legacy_digest.rs	Checksum de formato	macos	CommonCrypto	netd e package	alta	baixo	chamadas análogas	conversão limitada	Manter	P2	1–33 só compatibilidade
+src/platforms/macos/key_wrapping.rs	Limites e posse no ABI	macos	Swift C	keystore e accounts	alta	alto	tamanhos Swift	UserKeys RAII	Manter	P0	26–222 validar falhas sem exposição
+src/platforms/macos/key_wrapping.swift	Envelope e mensagens	macos	CryptoKit	key_wrapping.rs	alta	alto	tamanhos Rust	adaptador nativo	Manter	P0	1–133 material de software e chaves do dispositivo distintos
+src/platforms/macos/user_keys.swift	Geração por usuário	macos	CryptoKit	UserKeys Rust	alta	alto	tamanho de registro	retenção única	Manter	P0	1–82 reabre antes de publicar
+src/platforms/macos/app_launcher.rs	Publicação e remoção de bundle	macos	private_files codesign CF	container e administration	média	alto	dois critérios de identidade	comparação por fd	Dividir	P0	100–354 autoridade de remoção mais fraca que igualdade
+src/platforms/macos/app_launcher/icon.rs	Rasterização temporária	app_launcher	sips	build do bundle	alta	médio	baixa	fallback padrão	Manter	P2	10–50 custo antes de verificar tamanho
+src/platforms/macos/dock_loading.swift	Indicador de carregamento	macos	AppKit timer	launcher e janela	alta	baixo	baixa	indicador único	Manter	P2	9–62 invalidação na transição
+src/platforms/macos/launcher_notices.swift	Entrega e respostas de notificações	launcher	UserNotifications	app_launcher.swift	média	alto	protocolo Core	ordenação por tarefa	Revisar	P1	60–176 prazo e sessão de resposta
+src/platforms/macos/crash_report.swift	Diagnóstico interativo	launcher	SwiftUI NSWorkspace	app_launcher.swift	alta	médio	mensagens Core	relatório local	Manter	P1	14–185 heurística de falha e cópia manual
+src/platforms/macos/installer/main.swift	Entrada do Installer	installer	NSApplication	bundle Installer	alta	baixo	baixa	delegate	Manter	P3	1–20 menu e ciclo AppKit
+src/platforms/macos/installer/views.swift	Revisão e confirmação	installer	SwiftUI Document	Installer	alta	médio	lista de permissões	prévia da CLI	Revisar	P2	52–202 destaque não autoriza
+src/platforms/macos/installer/installer.swift	Revisão instalação e limpeza	installer	CLI Foundation AppKit	InstallerMain Finder	baixa	alto	atribuição e limpeza do Core	prévia e digest	Dividir	P0	97–121 e 233–239 remoção depende de indícios locais
+src/platforms/macos/web_pages.swift	Páginas e canal de janela	macos	WebKit URLSession AppKit	android_window e Android web	baixa	alto	wire regras e cookies	ciclo da página	Dividir	P0	475–518 e 1103–1110 usam alteração global fora do contrato público

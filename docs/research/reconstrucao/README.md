@@ -7,8 +7,8 @@
 | Unidade | Resultado | Limite |
 |---|---:|---|
 | Arquivos versionados inventariados | 3.642 | Conteúdo local inicial, incluindo 18 modificados |
-| Leituras integrais com análise individual | 1094 | 647 séries JSONL com análise estruturada e 447 outros arquivos, incluindo tabelas lidas por registro |
-| Análises integrais pendentes | 2.548 | Inclui leituras parciais e material binário a inspecionar pelo formato |
+| Leituras integrais com análise individual | 1244 | 647 séries JSONL com análise estruturada e 597 outros arquivos, incluindo tabelas lidas por registro |
+| Análises integrais pendentes | 2.398 | Inclui leituras parciais e material binário a inspecionar pelo formato |
 | Arquivos refatorados | 0 | Fase 1 |
 | Entradas locais fora do Git principal | 28 | 27 arquivos e a raiz do repositório independente website, preservados separadamente |
 
@@ -53,6 +53,10 @@ Os TSV de análise usam a chave caminho. As doze colunas são caminho, responsab
 | [atividades](atividades.tsv) | 35 | [Autoridade de atividades e permissões](atividades.md) |
 | [tempos](tempos.tsv) | 11 | [Instrumentos e identidade da carga](tempos.md) |
 | [janela](janela.tsv) | 20 | [Apresentação Swift e cenas](janela.md) |
+| [cruzamento](cruzamento.tsv) | 34 | [Dependências, boot e integridade da AET-169](cruzamento.md) |
+| [studio](studio.tsv) | 68 | [Administração, catálogo e Studio](studio.md) |
+| [hospedeiro](hospedeiro.tsv) | 24 | [Darwin, instalação e pontes](hospedeiro.md) |
+| [pacotes](pacotes.tsv) | 24 | [Pacotes e consultas Android](pacotes.md) |
 
 ## Como interpretar os levantamentos
 
@@ -67,6 +71,8 @@ A impressão usa DefaultHasher apenas para agrupar candidatos no mesmo levantame
 * O resultado diferencial avulso disponível na abertura identificava 4a6b3578 alterado e um caso. A inspeção inicial de processos não mostrou executor Cargo ou Aether ativo. Nenhuma bateria retomada.
 
 ## Evidência local e continuação
+
+Sobre 42d77137, 150 análises adicionais. Integridade das 356 entradas iniciais em 135306.WnIby90X e 1.244 caminhos sem duplicação em 135316.W7nsu8IH após corrigir delimitadores em dez linhas novas. O sync parcial cobriu 3.547 fontes. As buscas com prefixo de diretório falharam no stdio, repetidas por arquivo exato. O log privado recusado por estar fora da sessão permaneceu no lugar. ctx_execute processou inventário e tabelas a partir da base do projeto e reconferiu as 34 linhas de cruzamento. Leituras diretas de trechos de evidência e fontes para completude. Não há contagem confiável da fração de leituras. Em ctx_stats, 130 chamadas e 0 B poupados na sessão, 97,5% de redução histórica do projeto. RTK via daily e consultas operacionais, 35,7% de ganho global. Sem inferir economia deste lote.
 
 Sobre e1c024e5, 110 análises adicionais. Recontagem run-20261228-134151.XSAK0RsG e preservação de 356 entradas locais em 134046.tfXM9EQ1. A busca exata ocorreu por caminho antes das leituras para edição, confirmação e análise integral. ctx_execute agrupou pendências por formato e diretório. O sync cobriu 3.542 fontes. A primeira verificação em 134124.VgfL9tlF detectou dois arquivos alterados durante a atualização do quadro e do índice, exigindo nova sincronização. ctx_stats registrava 111 chamadas, 0 B poupados na sessão e 97,5% de redução histórica do projeto. RTK via daily e listagens, 33,9% de economia global. Não há denominador para a fração de leituras nem ganho isolado desta etapa.
 
