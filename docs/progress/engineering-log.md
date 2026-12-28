@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-28 · [AET-247](../../tasks/247-admissao-identidade.md) · [Filtered permission inspection](../research/reconstrucao/tdd_permission_query.md).** Four focused checks passed, including the pinned Activity Probe and a rejected invalid DEX. Five simulated queries went from four descriptions each to 1, 2, 1, 1 and 0. Both feature checks passed with warnings.
+
 **2026-12-28 · [AET-252](../../tasks/252-adaptadores-comuns.md) · [Permission JSON and CLI dispatch](../research/reconstrucao/tdd_permissions_json.md).** A 64 KiB icon took 5 fresh allocations instead of 65,544 for the complete JSON line. With 64 permissions the new reservation avoided a large buffer growth. Five focused pilots, two binary checks and frozen inventory passed.
 
 **2026-12-28 · [AET-242](../../tasks/242-governanca-arquitetural.md) · [Calls inside macro arguments](../research/reconstrucao/tdd_macro_arguments.md).** Two new focused cases passed. The supplemental scan flagged 1,577 possible sites in 507 bodies. The plain report remained byte-identical and the queue rejected the supplemental format as expected.

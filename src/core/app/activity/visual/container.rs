@@ -1191,13 +1191,6 @@ pub(super) fn from_path(request: &Path) -> io::Result<AdmittedApp> {
     }
 }
 
-/// The container of a managed installation and its APK, checked against the
-/// manifest. Neither proves that the package may execute.
-pub(super) fn stored(name: &str) -> io::Result<(File, Vec<u8>)> {
-    let (dir, bytes, _) = stored_with_digest(name)?;
-    Ok((dir, bytes))
-}
-
 /// Like [`stored_with_digest`], mapping the APK read-only instead of copying
 /// it into the Rust heap.
 pub(super) fn stored_mapped_with_digest(
@@ -1206,7 +1199,9 @@ pub(super) fn stored_mapped_with_digest(
     stored_checked(name, base_mapped_with_digest)
 }
 
-/// Like [`stored`], returning the verified SHA-256 hex digest of the APK.
+/// Return one checked snapshot and its verified digest together. Callers
+/// inspecting the same bytes need not hash them again. This check alone
+/// never authorizes package execution.
 pub(super) fn stored_with_digest(name: &str) -> io::Result<(File, Vec<u8>, String)> {
     stored_checked(name, base_with_digest)
 }

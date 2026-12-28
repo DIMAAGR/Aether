@@ -107,30 +107,16 @@ pub(super) fn list(args: &[String]) -> i32 {
         ["--package", pkg, "--json", "--icons"] => (true, true, Some(pkg)),
         _ => return super::usage_error("aether list permissions [--package <pacote>] [--json [--icons]]"),
     };
-    let resolve_alias = |target: &str| {
-        aether::android::admission::AdmittedApp::all()
-            .find(|a| target == a.package() || target.eq_ignore_ascii_case(a.stem()))
-            .map(|a| a.package().to_owned())
-    };
-    match aether::activity::list_permissions(icons) {
+    match aether::activity::list_permissions_for(icons, package_filter) {
         Ok(apps) => {
-            let wanted = package_filter.map(|p| resolve_alias(p).unwrap_or_else(|| p.to_owned()));
-            let mut matched = 0usize;
             for (name, app) in &apps {
-                if let Some(w) = wanted.as_deref()
-                    && name != w
-                    && !package_filter.is_some_and(|raw| name.eq_ignore_ascii_case(raw))
-                {
-                    continue;
-                }
-                matched += 1;
                 if as_json {
                     println!("{}", json(name, app));
                 } else {
                     print!("{}", text(name, app));
                 }
             }
-            if package_filter.is_some() && matched == 0 {
+            if package_filter.is_some() && apps.is_empty() {
                 eprintln!("list permissions: pacote não encontrado: {}", package_filter.unwrap_or_default());
                 return super::exit::REJECTED;
             }

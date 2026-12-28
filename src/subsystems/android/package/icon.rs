@@ -32,28 +32,52 @@ const ICON: AndroidAttr = AndroidAttr {
 
 pub(crate) fn launcher_metadata(apk: &[u8]) -> io::Result<(Option<String>, io::Result<Vec<u8>>)> {
     let archive = ZipArchive::parse(apk).map_err(|_| InvalidData)?;
+    let entry = archive.find("AndroidManifest.xml").ok_or(InvalidData)?;
+    let bytes = archive
+        .read(entry, MAX_MANIFEST_SIZE)
+        .map_err(|_| InvalidData)?;
+    let manifest = manifest::parse(&bytes).map_err(|_| InvalidData)?;
+    let (label, icon) = launcher_fields(&archive, &manifest, true)?;
+    Ok((label, icon.ok_or(InvalidData)?))
+}
+
+/// A permissions query already validated this archive and parsed its
+/// manifest. An absent icon means the caller did not ask for one. Keep a
+/// decoding error separate so it cannot erase a usable application label.
+pub(super) fn launcher_fields(
+    archive: &ZipArchive<'_>,
+    manifest: &super::Manifest,
+    icons: bool,
+) -> io::Result<(Option<String>, Option<io::Result<Vec<u8>>>)> {
     let read = |name: &str, limit| {
         let entry = archive.find(name).ok_or(InvalidData)?;
         archive
             .read(entry, limit)
             .map_err(|_| io::Error::from(InvalidData))
     };
-    let manifest = manifest::parse(&read("AndroidManifest.xml", MAX_MANIFEST_SIZE)?)
-        .map_err(|_| InvalidData)?;
     let attrs = manifest
         .declared
         .application
         .as_deref()
         .ok_or(InvalidData)?;
-    let table = read("resources.arsc", MAX_ENTRY_SIZE);
-    let label = match manifest::find(
+    let value = manifest::find(
         attrs,
         AndroidAttr {
             name: "label",
             id: 0x0101_0001,
         },
-    ) {
+    );
+    // Only a reference or a requested drawable needs the resource table.
+    // Return a literal label directly, even when the table is absent.
+    let literal = match value {
         Some(Value::Str(text)) => Some(text.clone()),
+        _ => None,
+    };
+    if !icons && !matches!(value, Some(Value::Reference(_))) {
+        return Ok((literal, None));
+    }
+    let table = read("resources.arsc", MAX_ENTRY_SIZE);
+    let label = match value {
         Some(Value::Reference(id)) => {
             table
                 .as_ref()
@@ -63,8 +87,11 @@ pub(crate) fn launcher_metadata(apk: &[u8]) -> io::Result<(Option<String>, io::R
                     _ => None,
                 })
         }
-        _ => None,
+        _ => literal,
     };
+    if !icons {
+        return Ok((label, None));
+    }
     // An unsupported drawable must not discard a valid application label.
     let icon = (|| {
         let table = table?;
@@ -124,7 +151,7 @@ pub(crate) fn launcher_metadata(apk: &[u8]) -> io::Result<(Option<String>, io::R
         };
         vector(&source, &foreground, background.as_ref())
     })();
-    Ok((label, icon))
+    Ok((label, Some(icon)))
 }
 
 // Only unqualified, density and supported SDK variants. Prefer anydpi

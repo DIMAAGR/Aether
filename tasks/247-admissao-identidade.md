@@ -35,3 +35,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_apex_cost.md). Uma leitura de linha para os dois consumidores do lock, nomes emprestados e raiz preservada em entries. AP4 a AP6 aprovados com adaptadores controlados.
 
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_icon_cost.md). ICO1 e ICO2 aprovados. Eliminadas a segunda resolução da camada e a consulta duplicada de cores, mantendo o orçamento das referências.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_permission_query.md). R247-QRY1 a QRY4 passaram. Filtro antes da abertura, hash reaproveitado nos bytes verificados, uma leitura de manifesto e apresentação sem desenho quando dispensável. A listagem ainda confere recibos.

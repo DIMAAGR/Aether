@@ -43,7 +43,9 @@ pub(super) use installation_identity::NativeFreshSettingsProof;
 pub use installation_identity::PendingApp;
 pub use neighbors::open_in_background;
 pub use pending::{list_pending_apps, verify_pending_app};
-pub use permission_choices::{AppPermissions, decide_permissions, list_permissions};
+pub use permission_choices::{
+    AppPermissions, decide_permissions, list_permissions, list_permissions_for,
+};
 
 fn named(target: &str) -> Option<AdmittedApp> {
     AdmittedApp::all()

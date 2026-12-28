@@ -24,7 +24,7 @@ pub mod signature;
 #[cfg(feature = "keystore")]
 pub(crate) mod contents;
 #[cfg(feature = "keystore")]
-pub(crate) use inspection::outline;
+pub(crate) use inspection::{inspect_permissions, outline};
 pub(crate) use inspection::inspect_with_arm64_native_compat_and_digest;
 #[cfg(feature = "keystore")]
 pub(crate) use inspection::{built_for_4k, loadable_library};

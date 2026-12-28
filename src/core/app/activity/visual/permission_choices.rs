@@ -41,11 +41,10 @@ fn requests(inventory: &Inventory) -> io::Result<Vec<String>> {
 }
 
 fn describe(name: &str, icons: bool) -> io::Result<AppPermissions> {
-    let (dir, bytes) = container::stored(name)?;
-    let inventory = package::inspect(&bytes).map_err(io::Error::other)?;
-    let (label, icon) = package::launcher_metadata(&bytes)
-        .map(|(label, icon)| (label, icon.ok().filter(|_| icons)))
-        .unwrap_or_default();
+    let (dir, bytes, digest) = container::stored_with_digest(name)?;
+    let (inventory, label, icon) =
+        package::inspect_permissions(&bytes, &digest, icons).map_err(io::Error::other)?;
+    drop(bytes);
     let requests = requests(&inventory).and_then(|names| {
         let choices = Decisions::load(&dir, name)?;
         Ok(names
@@ -106,8 +105,28 @@ pub(in crate::core::app::activity) fn session_choices(
 /// Every `.aet` installation by package name. A damaged one reports its error
 /// and hides no other. Read only.
 pub fn list_permissions(icons: bool) -> io::Result<Vec<(String, io::Result<AppPermissions>)>> {
-    Ok(container_states()?
+    list_permissions_for(icons, None)
+}
+
+/// Filter the verified directory listing before loading APKs. A user may
+/// type an admitted alias or an installed package name with different case.
+/// Keep both matches, in listing order, if an alias is also a package name.
+/// Never use the user-supplied string as a path or skip a receipt check.
+pub fn list_permissions_for(
+    icons: bool,
+    target: Option<&str>,
+) -> io::Result<Vec<(String, io::Result<AppPermissions>)>> {
+    let states = container_states()?;
+    let alias = target.and_then(|raw| {
+        AdmittedApp::all()
+            .find(|a| raw == a.package() || raw.eq_ignore_ascii_case(a.stem()))
+            .map(|app| app.package())
+    });
+    Ok(states
         .into_iter()
+        .filter(|(name, _)| {
+            target.is_none_or(|raw| name.eq_ignore_ascii_case(raw) || alias == Some(name.as_str()))
+        })
         .map(|(name, _)| {
             let app = describe(&name, icons);
             (name, app)
@@ -125,8 +144,10 @@ pub fn decide_permissions(
     if permissions.is_empty() {
         return Err(io::ErrorKind::InvalidInput.into());
     }
-    let (dir, bytes) = container::stored(name)?;
-    let inventory = package::inspect(&bytes).map_err(io::Error::other)?;
+    let (dir, bytes, digest) = container::stored_with_digest(name)?;
+    let inventory =
+        package::inspect_with_arm64_native_compat_and_digest(&bytes, Some(&digest), |_, _| {})
+            .map_err(io::Error::other)?;
     drop(bytes);
     let requested = requests(&inventory)?;
     if let Some(other) = permissions

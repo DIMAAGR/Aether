@@ -67,7 +67,7 @@ pub(crate) fn outline(bytes: &[u8], digest: &str) -> Result<Outline, ApkError> {
 /// Inventário estático dos bytes de um APK. Streams DEX and non-ARM64 native
 /// libraries using a fixed 64 KiB buffer without retaining their bytes.
 pub fn inspect(bytes: &[u8]) -> Result<Inventory, ApkError> {
-    inspect_internal(bytes, None, true, |_, _| {})
+    inspect_with_arm64_native_compat_and_digest(bytes, None, |_, _| {})
 }
 
 /// Like [`inspect`], streaming DEX entries and every native library with a
@@ -85,13 +85,27 @@ pub(crate) fn inspect_with_arm64_native_compat_and_digest(
         >,
     ),
 ) -> Result<Inventory, ApkError> {
-    inspect_internal(bytes, precomputed_sha256, true, inspect_compat)
+    inspect_internal(bytes, precomputed_sha256, inspect_compat).map(|(inventory, _)| inventory)
 }
 
-fn inspect_internal(
+/// The caller checked the receipt against these exact immutable bytes.
+/// Reuse the central directory and manifest only inside this query. No
+/// decision or icon is retained across installs or permission changes.
+#[cfg(feature = "keystore")]
+pub(crate) fn inspect_permissions(
     bytes: &[u8],
+    digest: &str,
+    icons: bool,
+) -> Result<(Inventory, Option<String>, Option<Vec<u8>>), ApkError> {
+    let (inventory, archive) = inspect_internal(bytes, Some(digest), |_, _| {})?;
+    let (label, icon) = super::super::icon::launcher_fields(&archive, &inventory.manifest, icons)
+        .unwrap_or_default();
+    Ok((inventory, label, icon.and_then(Result::ok)))
+}
+
+fn inspect_internal<'a>(
+    bytes: &'a [u8],
     precomputed_sha256: Option<&str>,
-    stream_other_abis: bool,
     mut inspect_compat: impl FnMut(
         &NativeLibrary,
         Result<
@@ -99,7 +113,7 @@ fn inspect_internal(
             crate::subsystems::execution::elf::ElfError,
         >,
     ),
-) -> Result<Inventory, ApkError> {
+) -> Result<(Inventory, ZipArchive<'a>), ApkError> {
     use sha2::{Digest, Sha256};
     let archive = ZipArchive::parse(bytes)?;
     let mut budget = Budget(MAX_TOTAL_EXTRACTED);
@@ -129,7 +143,7 @@ fn inspect_internal(
                 header,
             });
         } else if let Some(abi) = native_abi(&entry.name) {
-            if stream_other_abis && abi != "arm64-v8a" {
+            if abi != "arm64-v8a" {
                 if entry.size > budget.0 {
                     return Err(ApkError::new(
                         ErrorKind::Archive,
@@ -193,7 +207,7 @@ fn inspect_internal(
     dex.sort_by_key(|d| dex_order(&d.name));
     native.sort_by(|a, b| a.path.cmp(&b.path));
 
-    Ok(Inventory {
+    let inventory = Inventory {
         size: bytes.len() as u64,
         sha256: match precomputed_sha256 {
             Some(digest) => digest.to_owned(),
@@ -203,5 +217,48 @@ fn inspect_internal(
         manifest,
         dex,
         native,
-    })
+    };
+    Ok((inventory, archive))
+}
+
+#[cfg(all(test, feature = "keystore"))]
+mod reconstrucao_permissions {
+    use super::*;
+    use crate::shared::codecs::zip::tests::build;
+    use crate::subsystems::android::package::manifest::tests::{E, V, compile};
+
+    fn check(apk: &[u8], label: &str) {
+        let expected = inspect(apk).unwrap();
+        for icons in [false, true] {
+            let (actual, name, icon) = inspect_permissions(apk, &expected.sha256, icons).unwrap();
+            assert_eq!(actual, expected);
+            assert_eq!(name.as_deref(), Some(label));
+            assert!(icon.is_none());
+        }
+    }
+
+    #[test]
+    fn verified_bytes_keep_full_checks_and_labels() {
+        let app = E("application", vec![("label", V::S("Probe"))], vec![]);
+        let root = E("manifest", vec![("versionCode", V::I(1))], vec![app]);
+        let xml = compile(&root, "dev.aether.permissions");
+        let apk = build(&[(MANIFEST, &xml, false)]);
+        check(&apk, "Probe");
+        let damaged = build(&[(MANIFEST, &xml, false), ("classes.dex", b"bad", false)]);
+        assert!(inspect_permissions(&damaged, &sha256_hex(&damaged), false).is_err());
+
+        // The normal suite needs no prior Android build. The optional
+        // fixture covers a compiled resource reference in a pinned APK.
+        if std::env::var_os("AETHER_RECONSTRUCTION_ACTIVITY_PROBE").is_some() {
+            let path = "tests/fixtures/activity-probe/build/activity-probe-unsigned.apk";
+            let bytes = std::fs::read(path).unwrap();
+            let lock = include_str!("../../../../../tests/fixtures/activity-probe/sha256.lock");
+            assert_eq!(sha256_hex(&bytes), lock.split_whitespace().next().unwrap());
+            check(&bytes, "Aether Activity Probe");
+            eprintln!(
+                "activity-probe: checked {} bytes with and without icons",
+                bytes.len()
+            );
+        }
+    }
 }

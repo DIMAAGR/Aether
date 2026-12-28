@@ -144,3 +144,7 @@ R252-PERM2	python	tests.reconstrucao.permissions_json.PermissionsJSON.test_no_in
 R252-PERM3	python	tests.reconstrucao.permissions_json.PermissionsJSON.test_no_growth_after_large_icon	-
 R252-VERB1	python	tests.reconstrucao.cli_dispatch.Dispatch.test_raw_verb	-
 R252-VERB2	python	tests.reconstrucao.cli_dispatch.Dispatch.test_list_grammar	-
+R247-QRY1	python	tests.reconstrucao.permission_query.Query.test_filter_before_apk	-
+R247-QRY2	python	tests.reconstrucao.permission_query.Query.test_label_only	-
+R247-QRY3	python	tests.reconstrucao.permission_query.Query.test_receipt_and_archive_reuse	-
+R247-QRY4	lib	subsystems::android::package::inspection::inventory::reconstrucao_permissions::verified_bytes_keep_full_checks_and_labels	keystore,telemetry
