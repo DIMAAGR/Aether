@@ -58,13 +58,17 @@ pub(crate) fn is_natural(args: &[String]) -> bool {
         return true;
     }
     if first == "list" {
-        return matches!(
-            args.get(1).map(String::as_str),
-            Some("installed" | "environments" | "env" | "accounts")
-        ) && args.get(2).is_some_and(|w| w == "apps" || w == "as" || w == "for")
-            || args.get(1).map(String::as_str) == Some("environments")
-            || args.get(1).map(String::as_str) == Some("accounts")
-            || args.iter().skip(2).any(|w| matches!(w.as_str(), "as" | "for" | "with"));
+        let accepts_apps = match args.get(1).map(String::as_str) {
+            Some("environments" | "accounts") => return true,
+            Some("installed" | "env") => true,
+            _ => false,
+        };
+        // Only the first clause can be "apps". Later prepositions still
+        // select the natural parser for all list subjects.
+        return args.iter().skip(2).enumerate().any(|(index, word)| {
+            matches!(word.as_str(), "as" | "for" | "with")
+                || (index == 0 && accepts_apps && word == "apps")
+        });
     }
     if first == "reset" {
         if args.get(1).map(String::as_str) == Some("environment") {

@@ -84,27 +84,29 @@ Códigos de saída:
 
 pub(crate) fn run(#[cfg(feature = "keystore")] entry: std::io::Result<i64>) -> ExitCode {
     let raw_args: Vec<String> = std::env::args().skip(1).collect();
-    // Fast paths that bypass natural translation completely.
-    if raw_args.first().map(String::as_str) == Some(RUNNER_MODE) {
+    // Fast paths that bypass natural translation completely. Only the
+    // original argv shares this verb. Translation may replace it below.
+    let verb = raw_args.first().map(String::as_str);
+    if verb == Some(RUNNER_MODE) {
         return ExitCode::from(call::run_as_runner(&raw_args[1..]) as u8);
     }
-    if raw_args.first().map(String::as_str) == Some("__complete") {
+    if verb == Some("__complete") {
         return ExitCode::from(completion::complete_command(&raw_args[1..]) as u8);
     }
-    if raw_args.first().map(String::as_str) == Some("completion") {
+    if verb == Some("completion") {
         return ExitCode::from(completion::run(&raw_args[1..]) as u8);
     }
-    if raw_args.first().map(String::as_str) == Some("explain") {
+    if verb == Some("explain") {
         return ExitCode::from(match natural::explain(&raw_args[1..]) {
             Ok(text) => { print!("{text}"); exit::OK }
             Err(msg) => usage_error(&msg),
         } as u8);
     }
     #[cfg(feature = "keystore")]
-    if matches!(raw_args.first().map(String::as_str), Some("profile" | "run")) {
+    if matches!(verb, Some("profile" | "run")) {
         // Consume only the profile extensions here, before the natural parser
         // can mistake them for unsupported options. Other runs keep their path.
-        let request = if raw_args[0] == "profile" {
+        let request = if verb == Some("profile") {
             profile::parse_profile_command(&raw_args[1..]).map(Some)
         } else {
             profile::parse_run_command(&raw_args[1..])
@@ -115,7 +117,7 @@ pub(crate) fn run(#[cfg(feature = "keystore")] entry: std::io::Result<i64>) -> E
             Err(msg) => return ExitCode::from(usage_error(&msg) as u8),
         }
     }
-    if matches!(raw_args.first().map(String::as_str), Some("-h" | "--help" | "help")) {
+    if matches!(verb, Some("-h" | "--help" | "help")) {
         if let Some(topic) = raw_args.get(1).map(String::as_str) {
             if let Some(text) = natural::examples::topic(Some(topic)) {
                 println!("{text}");

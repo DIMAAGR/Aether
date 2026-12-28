@@ -16,42 +16,60 @@ fn optional(text: Option<&str>) -> String {
 /// One object per app. `permissions` is absent when `error` is present, and an
 /// app whose container is unreadable has only `package` and `error`.
 fn json(name: &str, app: &io::Result<AppPermissions>) -> String {
+    use std::fmt::Write as _;
     let mut out = format!("{{\"package\":{}", quoted(name));
     let failed = |error: &io::Error| format!(",\"error\":{}}}", quoted(&error.to_string()));
     let app = match app {
         Ok(app) => app,
         Err(error) => return out + &failed(error),
     };
-    out.push_str(&format!(
+    write!(
+        out,
         ",\"label\":{},\"version\":{},\"target_sdk\":{},\"apk_size\":{}",
         optional(app.label.as_deref()),
         optional(app.version.as_deref()),
         optional(app.target_sdk.as_deref()),
         app.apk_size,
-    ));
+    )
+    .unwrap();
     if app.notices_blocked {
         out.push_str(",\"notices_blocked\":true");
     }
     if let Some(icon) = &app.icon {
-        let hex: String = icon.iter().map(|byte| format!("{byte:02x}")).collect();
-        out.push_str(&format!(",\"icon\":\"{hex}\""));
+        // Settings reads one JSON line per app. Append both hex digits
+        // directly to that line, even for a multi-megabyte PNG. Reserve
+        // room for the rows too, so the first one need not double a large
+        // buffer. The estimate covers punctuation, the longest decision
+        // and ordinary names. Escaped names may still grow the String.
+        out.push_str(",\"icon\":\"");
+        let mut line = out.into_bytes();
+        let tail = app.requests.as_ref().map_or(0, |rows| {
+            rows.iter().map(|(name, _)| name.len() + 40).sum::<usize>()
+        });
+        line.reserve(2 * icon.len() + 20 + tail);
+        aether::append_hex(&mut line, icon);
+        line.push(b'"');
+        out = String::from_utf8(line).expect("hex digits preserve UTF-8");
     }
-    match &app.requests {
-        Err(error) => out + &failed(error),
-        Ok(requests) => {
-            let rows: Vec<_> = requests
-                .iter()
-                .map(|(name, decision)| {
-                    format!(
-                        "{{\"name\":{},\"decision\":{}}}",
-                        quoted(name),
-                        optional(decision.map(Decision::answer))
-                    )
-                })
-                .collect();
-            out + &format!(",\"permissions\":[{}]}}", rows.join(","))
+    let requests = match &app.requests {
+        Ok(requests) => requests,
+        Err(error) => return out + &failed(error),
+    };
+    out.push_str(",\"permissions\":[");
+    for (index, (permission, decision)) in requests.iter().enumerate() {
+        if index != 0 {
+            out.push(',');
         }
+        write!(
+            out,
+            "{{\"name\":{},\"decision\":{}}}",
+            quoted(permission),
+            optional(decision.map(Decision::answer))
+        )
+        .unwrap();
     }
+    out.push_str("]}");
+    out
 }
 
 fn text(name: &str, app: &io::Result<AppPermissions>) -> String {

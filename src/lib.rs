@@ -31,6 +31,13 @@ pub use core::foundation::FailureClass;
 #[cfg(feature = "keystore")]
 #[doc(hidden)]
 pub use shared::codecs::json::quoted as quoted_json;
+/// Let the CLI append binary icon data to its existing JSON buffer. The
+/// public facade keeps the digest module and its hashing API private.
+#[cfg(feature = "keystore")]
+#[doc(hidden)]
+pub fn append_hex(output: &mut Vec<u8>, bytes: &[u8]) {
+    shared::algorithms::digest::append_hex(output, bytes);
+}
 pub use subsystems::{android, environment};
 /// Capacidades de execução e entradas públicas do processo convidado.
 pub mod execution {

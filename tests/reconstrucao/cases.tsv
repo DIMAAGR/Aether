@@ -139,3 +139,8 @@ R244-CS1	python	tests.reconstrucao.child_sample.Sample.test_live_probes	-
 R244-CS2	python	tests.reconstrucao.child_sample.Sample.test_one_line_allocation	-
 R242-MAC1	tool:architecture	calls::tests::finds_repeated_macro_arguments_without_changing_plain_sites	-
 R242-MAC2	tool:architecture	calls::tests::separates_opaque_syntax_and_handles_vector_repeat	-
+R252-PERM1	python	tests.reconstrucao.permissions_json.PermissionsJSON.test_icon_uses_one_output	-
+R252-PERM2	python	tests.reconstrucao.permissions_json.PermissionsJSON.test_no_intermediate_permission_rows	-
+R252-PERM3	python	tests.reconstrucao.permissions_json.PermissionsJSON.test_no_growth_after_large_icon	-
+R252-VERB1	python	tests.reconstrucao.cli_dispatch.Dispatch.test_raw_verb	-
+R252-VERB2	python	tests.reconstrucao.cli_dispatch.Dispatch.test_list_grammar	-
