@@ -14,16 +14,37 @@ pub(super) struct Evaluator {
 impl Running {
     /// Only a live, owned child can acknowledge an intentional stop.
     pub(super) fn stop(&mut self, name: &str) -> io::Result<()> {
+        self.stop_reporting(name, |_| Ok(()))
+    }
+
+    /// The private protocol and the transition log use negative signals.
+    /// Keep that encoding separate from the decision to accept a stop.
+    pub(super) fn reported_code(status: std::process::ExitStatus) -> i32 {
         use std::os::unix::process::ExitStatusExt;
-        if let Some(status) = self.0.try_wait()? {
+        status
+            .code()
+            .unwrap_or_else(|| -status.signal().unwrap_or(1))
+    }
+
+    /// A status is evidence of exit, even when this request did not send
+    /// a signal. Deliver it once before deciding the supervisor outcome.
+    pub(super) fn stop_reporting(
+        &mut self,
+        name: impl std::fmt::Display,
+        report: impl FnOnce(i32) -> io::Result<()>,
+    ) -> io::Result<()> {
+        let exit = process::terminate_observed(&mut self.0, Duration::from_secs(12))?
+            .ok_or(io::ErrorKind::TimedOut)?;
+        let status = exit.status;
+        let code = Self::reported_code(status);
+        report(code)?;
+        if !exit.sent {
             return Err(io::Error::new(
                 io::ErrorKind::NotConnected,
                 format!("{name} exited: {status}"),
             ));
         }
-        let status = process::terminate_and_wait(&mut self.0, Duration::from_secs(12))?
-            .ok_or(io::ErrorKind::TimedOut)?;
-        if status.signal() != Some(libc::SIGTERM) {
+        if code != -libc::SIGTERM {
             return Err(io::Error::other(format!("{name}: {status}")));
         }
         Ok(())
@@ -140,8 +161,8 @@ impl Evaluator {
         // Keep the child and control endpoint inside the scope. Unwinding
         // drops them before the scope joins a still-running broker monitor.
         std::thread::scope(move |scope| -> io::Result<()> {
-            let monitor = std::thread::Builder::new()
-                .spawn_scoped(scope, move || broker.supervise())?;
+            let monitor =
+                std::thread::Builder::new().spawn_scoped(scope, move || broker.supervise())?;
             let observed = readiness::serve(control);
             monitor
                 .join()
@@ -150,6 +171,43 @@ impl Evaluator {
             child.finish(Duration::from_secs(3))
         })
     }
+}
+
+/// The two hosted control paths carry identical status bytes. Exercise
+/// both with the same independent child and the same prior-exit control.
+#[cfg(test)]
+pub(super) fn check_stop_reply(
+    supervise: impl Fn(Running, std::os::unix::net::UnixStream) -> io::Result<()>,
+) -> io::Result<()> {
+    use std::io::{Read, Write};
+    use std::os::unix::process::ExitStatusExt;
+    for prior in [false, true] {
+        let (control, mut peer) = UnixStream::pair()?;
+        peer.set_read_timeout(Some(Duration::from_secs(2)))?;
+        let child = if prior {
+            let mut child = Running(
+                process::sealed("/bin/sh")
+                    .args(["-c", "kill -TERM $$"])
+                    .spawn()?,
+            );
+            assert_eq!(child.0.wait()?.signal(), Some(libc::SIGTERM));
+            child
+        } else {
+            Running(process::sealed("/bin/sleep").arg("15").spawn()?)
+        };
+        peer.write_all(b"T")?;
+        let result = supervise(child, control);
+        let mut bytes = [0; 4];
+        peer.read_exact(&mut bytes)?;
+        assert_eq!(i32::from_le_bytes(bytes), -libc::SIGTERM);
+        assert_eq!(peer.read(&mut bytes)?, 0);
+        if prior {
+            assert_eq!(result.unwrap_err().kind(), io::ErrorKind::NotConnected);
+        } else {
+            result?;
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

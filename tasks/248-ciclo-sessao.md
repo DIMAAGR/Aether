@@ -25,3 +25,5 @@ Um barramento global perderia a ordem local. Drenar sessão antiga, confirmar t�
 Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_supervisao.md). Guarda comum desde o spawn e monitor vinculado ao escopo. Confirmar cancelamento, prazo e saturação reais.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_stop.md). S4 a S9 aprovados. Uma sonda antes da inscrição e outra após. A confirmação exige envio bem-sucedido. Pendentes cancelamento forçado, saturação e geração.

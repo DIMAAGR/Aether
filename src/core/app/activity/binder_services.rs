@@ -220,7 +220,12 @@ pub(super) fn request(
     let status = match action {
         b'P' => child.0.try_wait()?,
         b'W' => process::wait_for_exit(&mut child.0, Duration::from_secs(12), [], |_, _| {})?,
-        b'T' if service => process::terminate_and_wait(&mut child.0, Duration::from_secs(12))?,
+        b'T' if service => {
+            child.stop_reporting("Binder child", |code| {
+                control.write_all(&code.to_le_bytes())
+            })?;
+            return Ok(true);
+        }
         b'K' => {
             child.0.kill()?;
             process::wait_for_exit(&mut child.0, Duration::from_secs(3), [], |_, _| {})?
@@ -228,9 +233,7 @@ pub(super) fn request(
         _ => return Err(io::ErrorKind::InvalidData.into()),
     };
     if let Some(status) = status {
-        let result = status
-            .code()
-            .unwrap_or_else(|| -status.signal().unwrap_or(1));
+        let result = Running::reported_code(status);
         control.write_all(&result.to_le_bytes())?;
         return if (service && result == -libc::SIGTERM) || (!service && status.success()) {
             Ok(true)
@@ -243,6 +246,21 @@ pub(super) fn request(
     }
     control.write_all(&i32::MAX.to_le_bytes())?;
     Ok(false)
+}
+
+#[cfg(test)]
+mod reconstrucao_stop {
+    use super::*;
+
+    #[test]
+    fn status_is_not_proof_of_a_stop_request() -> io::Result<()> {
+        binder_policy::check_stop_reply(|mut child, mut control| {
+            let mut op = [0];
+            control.read_exact(&mut op)?;
+            assert!(request(&mut control, &mut child, true, op[0])?);
+            Ok(())
+        })
+    }
 }
 
 #[cfg(test)]

@@ -4,7 +4,7 @@ use super::{binder_policy::Running, *};
 use crate::platforms::{fd_events, unix_rights};
 use std::os::{
     fd::{AsFd, OwnedFd},
-    unix::{fs::OpenOptionsExt, process::ExitStatusExt},
+    unix::fs::OpenOptionsExt,
 };
 
 #[path = "artd.rs"]

@@ -1,8 +1,8 @@
 //! Interpretação de sinais e status de processos no macOS.
 
+use super::fd_events::{ReadQueue, read_pipe, set_nonblocking};
 #[cfg(feature = "telemetry")]
 pub(crate) use super::sysctl::boot_session;
-use super::fd_events::{ReadQueue, read_pipe, set_nonblocking};
 use std::io;
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd};
 use std::os::unix::process::ExitStatusExt;
@@ -34,9 +34,9 @@ pub(crate) fn ensure_descriptor_capacity(requested: libc::rlim_t) -> io::Result<
 }
 
 #[cfg(feature = "keystore")]
-fn terminate_child(child: &mut Child) -> io::Result<()> {
+fn terminate_child(child: &mut Child) -> io::Result<bool> {
     if child.try_wait()?.is_some() {
-        return Ok(());
+        return Ok(false);
     }
     let pid = i32::try_from(child.id()).map_err(|_| io::ErrorKind::InvalidInput)?;
     if pid <= 0 {
@@ -46,11 +46,12 @@ fn terminate_child(child: &mut Child) -> io::Result<()> {
     // racing with kill cannot release the PID until the caller waits.
     if unsafe { libc::kill(pid, libc::SIGTERM) } == -1 {
         let error = io::Error::last_os_error();
-        if error.raw_os_error() != Some(libc::ESRCH) {
-            return Err(error);
+        if error.raw_os_error() == Some(libc::ESRCH) {
+            return Ok(false);
         }
+        return Err(error);
     }
-    Ok(())
+    Ok(true)
 }
 
 /// Ends this process when the one that started it goes away without a word,
@@ -184,15 +185,50 @@ pub(crate) fn wait_for_exit<const N: usize>(
 
 /// Arm NOTE_EXIT before signalling. A service may exit immediately on
 /// SIGTERM while Darwin still has no status available to waitpid.
-#[cfg(feature = "keystore")]
+#[cfg(all(test, feature = "keystore"))]
 pub(crate) fn terminate_and_wait(
     child: &mut Child,
     timeout: Duration,
 ) -> io::Result<Option<ExitStatus>> {
+    Ok(terminate_observed(child, timeout)?.map(|exit| exit.status))
+}
+
+#[cfg(feature = "keystore")]
+pub(crate) struct StopObservation {
+    pub(crate) status: ExitStatus,
+    /// kill succeeded. This does not establish which sender caused the exit.
+    pub(crate) sent: bool,
+}
+
+/// A worker withdrawal may consume an existing status. An intentional
+/// service stop additionally needs evidence of a successful signal request.
+/// Keep one preflight here and recheck after NOTE_EXIT has been armed.
+#[cfg(feature = "keystore")]
+pub(crate) fn terminate_observed(
+    child: &mut Child,
+    timeout: Duration,
+) -> io::Result<Option<StopObservation>> {
     if let Some(status) = child.try_wait()? {
-        return Ok(Some(status));
+        return Ok(Some(StopObservation {
+            status,
+            sent: false,
+        }));
     }
-    watch_and_wait(child, timeout, [], |_, _| {}, terminate_child)
+    if timeout.is_zero() {
+        return Ok(None);
+    }
+    let mut sent = false;
+    let status = watch_and_wait(
+        child,
+        timeout,
+        [],
+        |_, _| {},
+        |child| {
+            sent = terminate_child(child)?;
+            Ok(())
+        },
+    )?;
+    Ok(status.map(|status| StopObservation { status, sent }))
 }
 
 fn watch_and_wait<const N: usize>(

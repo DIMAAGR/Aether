@@ -129,3 +129,9 @@ R251-FD3	python	tests.reconstrucao.rights_cost.RightsCost.test_receipt_keeps_sen
 R251-FD4	python	tests.reconstrucao.rights_cost.RightsCost.test_one_block_per_header	-
 R251-FD5	python	tests.reconstrucao.rights_cost.RightsCost.test_private_descriptor_owner	-
 R251-FD6	python	tests.reconstrucao.rights_cost.RightsCost.test_backing_is_private_from_open	-
+R248-S4	python	tests.reconstrucao.stop.Stop.test_one_preflight	-
+R248-S5	python	tests.reconstrucao.stop.Stop.test_unrelated_signal_is_not_an_ack	-
+R248-S6	python	tests.reconstrucao.stop.Stop.test_zero_deadline_never_arms	-
+R248-S7	lib	core::app::activity::app_worker::reconstrucao_stop::status_is_not_proof_of_a_stop_request	keystore,telemetry
+R248-S8	lib	core::app::activity::binder_domain::services::reconstrucao_stop::status_is_not_proof_of_a_stop_request	keystore,telemetry
+R248-S9	python	tests.reconstrucao.stop.Stop.test_one_return_code_per_reply	-

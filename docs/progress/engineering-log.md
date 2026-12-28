@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-28 · [AET-248](../../tasks/248-ciclo-sessao.md) · [Stop request and exit status](../research/reconstrucao/tdd_stop.md).** One live-child probe instead of two before registration. The post-registration check remains. Both real channels delivered -15 exactly once and rejected a previously collected SIGTERM as acknowledgment. Four isolated pilots, two product cases and two cargo checks passed.
+
 **2026-12-28 · [AET-251](../../tasks/251-recursos-host.md) · [Darwin descriptor transport](../research/reconstrucao/tdd_rights_cost.md).** Under descriptor pressure both inspection paths recovered from EMFILE. Fresh send and receive allocations went from 2 and 2 to 0 and 1 for a single FD. A 64-FD header no longer grows the result four times. Six new isolated cases passed. GUI-enabled and headless cargo checks passed after restoring an accidentally removed section. Historical test inventory intact.
 
 **2026-12-28 · [AET-247](../../tasks/247-admissao-identidade.md) · [Adaptive icons and vector paths](../research/reconstrucao/tdd_icon_cost.md).** The five-reference probe needed 5 resolutions instead of 9. A vector path needed 2 color lookups instead of 4. Both isolated tests passed. No APK launch.

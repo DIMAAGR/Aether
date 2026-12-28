@@ -4,9 +4,7 @@ pub(super) fn record(logs: &Path, child: &mut Running, event: &str) -> io::Resul
     let start = uptime_ns()?;
     let sample = process::child_usage(&mut child.0, true);
     let counters = if let Some(status) = child.0.try_wait()? {
-        let code = status
-            .code()
-            .unwrap_or_else(|| -status.signal().unwrap_or(1));
+        let code = Running::reported_code(status);
         format!(r#""unavailable":"exited","returncode":{code}"#)
     } else {
         match sample {

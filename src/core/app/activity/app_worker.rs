@@ -28,9 +28,11 @@ use crate::android::{
 use crate::platforms::stages::{self, timed};
 use crate::platforms::{confinement, unix_rights};
 use std::os::unix::net::UnixDatagram;
+#[cfg(test)]
+use std::os::unix::process::ExitStatusExt;
 use std::os::{
     fd::{AsFd, OwnedFd},
-    unix::{ffi::OsStrExt, process::ExitStatusExt},
+    unix::ffi::OsStrExt,
 };
 
 /// The worker applies this profile to itself before loading the linker.
@@ -1149,27 +1151,44 @@ impl ManagedWorker {
                     continue;
                 }
                 b'P' => child.try_wait()?,
-                b'T' => process::terminate_and_wait(child, Duration::from_secs(12))?,
+                b'T' => {
+                    return self.worker.child.stop_reporting(
+                        format_args!("visual worker sequence {}", self.worker.sequence),
+                        |code| self.control.write_all(&code.to_le_bytes()),
+                    );
+                }
                 _ => return Err(io::ErrorKind::InvalidData.into()),
             };
             if let Some(status) = status {
-                let code = status
-                    .code()
-                    .unwrap_or_else(|| -status.signal().unwrap_or(1));
+                let code = Running::reported_code(status);
                 self.control.write_all(&code.to_le_bytes())?;
-                if op[0] != b'T' || code != -libc::SIGTERM {
-                    return Err(io::Error::other(format!(
-                        "visual worker sequence {}: {status}",
-                        self.worker.sequence
-                    )));
-                }
-                return Ok(());
-            }
-            if op[0] != b'P' {
-                return Err(io::ErrorKind::TimedOut.into());
+                return Err(io::Error::other(format!(
+                    "visual worker sequence {}: {status}",
+                    self.worker.sequence
+                )));
             }
             self.control.write_all(&i32::MAX.to_le_bytes())?;
         }
+    }
+}
+
+#[cfg(test)]
+mod reconstrucao_stop {
+    use super::*;
+
+    #[test]
+    fn status_is_not_proof_of_a_stop_request() -> io::Result<()> {
+        binder_policy::check_stop_reply(|child, control| {
+            ManagedWorker {
+                worker: Worker {
+                    sequence: 15,
+                    child,
+                },
+                control,
+                interactive: false,
+            }
+            .supervise()
+        })
     }
 }
 

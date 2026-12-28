@@ -360,9 +360,7 @@ impl Client {
                 _ => return Err(DENIED.into()),
             };
             if let Some(status) = status {
-                let result = status
-                    .code()
-                    .unwrap_or_else(|| -status.signal().unwrap_or(1));
+                let result = Running::reported_code(status);
                 if let Some(done) = finished.take() {
                     if *trace {
                         child_sample::record(logs, child, "shell.wait.end")?;
