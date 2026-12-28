@@ -35,3 +35,7 @@ Primeira passada em nove apps: seis abrem, trocam de tamanho e dão a mesma imag
 ## Depois
 
 Tornar o Zephyr o padrão é uma decisão separada, do mantenedor, com esta matriz completa. O 0.2 recebe o que já tiver prova: mistura na janela ([AET-213](213-zephyr-compositor.md)) e ritmo dos quadros ([AET-214](214-zephyr-frame-scheduler.md)). As etapas seguintes continuam na ordem do ADR 113.
+
+## Estado em 28/12/2026
+
+[Segunda passada](evidencias/225/README.md#segunda-passada-em-28122026): 15 apps nos dois motores, imagem igual ou diferença explicada, nenhuma falha fatal. Falta: memória da Wikipedia, maior no Zephyr na mediana e sem causa provada, atraso do toque, digitação, menus, tela cheia e os apps do M07 que não estão no laboratório.
