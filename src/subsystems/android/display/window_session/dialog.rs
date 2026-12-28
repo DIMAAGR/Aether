@@ -4,7 +4,7 @@ use super::super::window_parcels::scaled;
 use super::{DisplayConfiguration, LayoutParams, Rect, scene};
 
 pub(super) const TYPE_APPLICATION: i32 = 2;
-pub(super) const TYPE_APPLICATION_SUB_PANEL: i32 = 1002;
+const TYPE_APPLICATION_SUB_PANEL: i32 = 1002;
 /// Context menus. It names a window like a sub-window does, and is laid out
 /// like any dialog (r1 `WindowState.mLayoutAttached`).
 pub(super) const TYPE_APPLICATION_ATTACHED_DIALOG: i32 = 1003;
@@ -32,10 +32,17 @@ const WRAP_CONTENT: i32 = -2;
 /// A sub-window that r1 never gives focus: cursor handles, the selection
 /// toolbar. It names the window it is attached to instead of the Activity.
 pub(super) fn is_overlay(attrs: &LayoutParams) -> bool {
+    is_panel(attrs) && attrs.flags & FLAG_NOT_FOCUSABLE != 0
+}
+
+/// The sub-windows of `PopupWindow`: 1000 by default, 1002 for a menu and 1005
+/// for the toolbar. r1 only orders them apart. The one that takes the focus is
+/// alone on top here, so the order between two of them is that of opening.
+pub(super) fn is_panel(attrs: &LayoutParams) -> bool {
     matches!(
         attrs.kind,
         TYPE_APPLICATION_PANEL | TYPE_APPLICATION_SUB_PANEL | TYPE_APPLICATION_ABOVE_SUB_PANEL
-    ) && attrs.flags & FLAG_NOT_FOCUSABLE != 0
+    )
 }
 
 /// A window that keeps drawing but answers neither keys nor touches.
@@ -228,7 +235,8 @@ fn axis(
 }
 
 /// r1 `Gravity.apply` + `Gravity.applyDisplay` for one axis of an attached
-/// popup (`TYPE_APPLICATION_SUB_PANEL`) within `parent`.
+/// popup (`is_panel`) within `parent`. `pull` is its half of the gravity:
+/// 1 centers, 3 is before and 5 is after.
 ///
 /// When `DISPLAY_CLIP_*` is set (such as `PopupWindow`'s `DROPDOWN` gravity
 /// with `DISPLAY_CLIP_VERTICAL`) or `FLAG_LAYOUT_NO_LIMITS` is clear, frames
@@ -244,7 +252,7 @@ fn anchored_axis(
     offset: i32,
     margin: f32,
     factor: f32,
-    pull_after: bool,
+    pull: i32,
     clip: bool,
     no_limits: bool,
 ) -> Option<(i32, i32)> {
@@ -276,10 +284,10 @@ fn anchored_axis(
         return None;
     }
     let scaled_offset = (offset as f32 * factor) as i32;
-    let start_raw = if pull_after {
-        parent.checked_sub(length)?.checked_sub(scaled_offset)?
-    } else {
-        scaled_offset
+    let start_raw = match pull {
+        5 => parent.checked_sub(length)?.checked_sub(scaled_offset)?,
+        1 => ((parent - length) / 2).checked_add(scaled_offset)?,
+        _ => scaled_offset,
     };
     let end_raw = start_raw.checked_add(length)?;
     if measured.is_none() && length == 0 {
@@ -339,15 +347,15 @@ pub(super) fn geometry(
     // keep only complete display pixels inside the granted client frame.
     let width = physical.right - i32::from(round_trip.right > parent.right);
     let height = physical.bottom - i32::from(round_trip.bottom > parent.bottom);
-    let anchored = attrs.kind == TYPE_APPLICATION_SUB_PANEL;
+    let anchored = is_panel(attrs);
     let base_gravity = attrs.gravity & !(RELATIVE | DISPLAY_CLIP_HORIZONTAL | DISPLAY_CLIP_VERTICAL);
     let placement = match attrs.kind {
         TYPE_APPLICATION if is_inert_app(attrs) => attrs.flags & FLAG_LAYOUT_NO_LIMITS == 0,
         TYPE_APPLICATION | TYPE_APPLICATION_ATTACHED_DIALOG => {
             attrs.gravity == CENTER && attrs.flags & FLAG_LAYOUT_NO_LIMITS == 0
         }
-        TYPE_APPLICATION_SUB_PANEL => {
-            matches!(base_gravity, 0x33 | 0x35 | 0x53 | 0x55)
+        _ if anchored => {
+            [base_gravity & 0xf, base_gravity >> 4].iter().all(|pull| matches!(pull, 1 | 3 | 5))
                 && attrs.width >= WRAP_CONTENT
                 && attrs.height >= WRAP_CONTENT
                 && (attrs.width != 0 || measured.is_none())
@@ -371,8 +379,6 @@ pub(super) fn geometry(
     }
     let (left, right, top, bottom) = if anchored {
         let no_limits = attrs.flags & FLAG_LAYOUT_NO_LIMITS != 0;
-        let pull_right = base_gravity & 0x07 == 0x05;
-        let pull_bottom = (base_gravity >> 4) & 0x07 == 0x05;
         let clip_h = attrs.gravity & DISPLAY_CLIP_HORIZONTAL != 0;
         let clip_v = attrs.gravity & DISPLAY_CLIP_VERTICAL != 0;
         let (l, r) = anchored_axis(
@@ -382,7 +388,7 @@ pub(super) fn geometry(
             attrs.x,
             attrs.horizontal_margin,
             factor,
-            pull_right,
+            base_gravity & 0xf,
             clip_h,
             no_limits,
         )?;
@@ -393,7 +399,7 @@ pub(super) fn geometry(
             attrs.y,
             attrs.vertical_margin,
             factor,
-            pull_bottom,
+            base_gravity >> 4,
             clip_v,
             no_limits,
         )?;
@@ -687,7 +693,7 @@ pub(super) fn supported(attrs: &LayoutParams) -> bool {
         _ if is_overlay(attrs) => attrs.flags & !OVERLAY_FLAGS == 0,
         TYPE_APPLICATION if is_inert_app(attrs) => attrs.flags & (UNSUPPORTED & !INERT) == 0,
         TYPE_APPLICATION | TYPE_APPLICATION_ATTACHED_DIALOG => attrs.flags & UNSUPPORTED == 0,
-        TYPE_APPLICATION_SUB_PANEL => attrs.flags & !POPUP_FLAGS == 0,
+        _ if is_panel(attrs) => attrs.flags & !POPUP_FLAGS == 0,
         _ => false,
     };
     allowed

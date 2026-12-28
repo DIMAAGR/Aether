@@ -1189,6 +1189,65 @@ fn attached_dropdown_uses_its_parent_window_not_the_activity_token() {
     assert!(b.windows.permits_input(&b.windows.scene().windows[0]));
 }
 
+/// `PopupWindow` with focus is a panel (1000) unless a menu says otherwise.
+#[test]
+fn a_panel_that_takes_the_focus_is_placed_like_a_menu() {
+    for kind in [1000i32, 1002, 1005] {
+        let app = Recorder::default();
+        let mut b = Bench::new(&app);
+        b.sessions.processes[0].factor = 1.;
+        let _base = b.call(ADD_TO_DISPLAY_AS_USER, &received("54"));
+        b.call(RELAYOUT, &received("61"));
+        b.call(FINISH_DRAWING, &received("64"));
+        let base = b.sessions.windows[0].app.surface;
+        b.windows.latch(base, display()).unwrap();
+        b.presented = true;
+        let popup = |id, parent| {
+            let (mut bytes, offsets) = dropdown(id, parent);
+            let at = offsets[1] as usize - 60;
+            assert_eq!(bytes[at..at + 4], 1002i32.to_le_bytes());
+            bytes[at..at + 4].copy_from_slice(&kind.to_le_bytes());
+            (bytes, offsets)
+        };
+        // It names a window, never the Activity nor a stranger.
+        assert_ne!(exception(&b.call(ADD_TO_DISPLAY_AS_USER, &popup("54", WINDOW + 1))), 0);
+        let added = b.call(ADD_TO_DISPLAY_AS_USER, &popup("54", WINDOW));
+        assert_eq!(exception(&added), 0, "{kind}");
+        let layout = b.call(RELAYOUT, &popup("61", WINDOW));
+        assert_eq!(exception(&layout), 0);
+        assert_eq!(
+            layout.parcel.bytes[12..28],
+            [539i32, 125, 1054, 419].map(i32::to_le_bytes).concat()
+        );
+        b.call(FINISH_DRAWING, &modal_request("64"));
+        let scene = b.windows.scene();
+        assert!(b.windows.permits_input(&scene.windows[0]));
+        assert!(!b.windows.permits_input(&scene.windows[1]));
+        assert_eq!(exception(&b.call(REMOVE, &modal_request("80"))), 0);
+        assert!(b.windows.permits_input(&b.windows.scene().windows[0]));
+    }
+}
+
+#[test]
+fn a_popup_follows_each_half_of_its_gravity() {
+    let mut a = centered_dialog();
+    a.kind = 1000;
+    a.flags = 0;
+    [a.width, a.height, a.x, a.y] = [200, 100, 10, 20];
+    let mut at = |gravity| {
+        a.gravity = gravity;
+        let asked = Some([200, 100]);
+        dialog::geometry(&a, display(), 1., Some(whole([1000, 800])), asked).map(|g| [g.frame.left, g.frame.top])
+    };
+    assert_eq!(at(0x33), Some([10, 20]));
+    assert_eq!(at(0x11), Some([410, 370]));
+    assert_eq!(at(0x51), Some([410, 680]));
+    assert_eq!(at(0x0080_0015), Some([790, 370]));
+    // One that fills is asked by the size, and gravity never says it here.
+    assert_eq!(at(0x77), None);
+    assert_eq!(at(0), None);
+}
+
 #[test]
 fn attached_dropdown_uses_the_resized_base_frame() {
     let app = Recorder::default();

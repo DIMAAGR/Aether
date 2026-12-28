@@ -153,7 +153,7 @@ impl Intent {
         if self.action.as_deref() != Some("android.intent.action.CHOOSER") {
             return None;
         }
-        let entries = self.extras.as_ref()?.entries().ok()?;
+        let entries = self.extras.as_ref()?.asked_entries().ok()?;
         let bytes = entries.iter().find_map(|(key, value)| match value {
             bundle::Extra::Parcelable(bytes)
                 if matches!(
@@ -219,8 +219,10 @@ impl Intent {
                 && only_shown(kind))
             .then(|| HostRequest::View(uri.clone(), kind.clone(), false));
         }
+        // An app adds its own choices to the chooser as an array of intents. The
+        // sheet of the Mac has no place for them, and the sharing goes on.
         let extras = match &self.extras {
-            Some(extras) => extras.entries().ok()?,
+            Some(extras) => extras.asked_entries().ok()?,
             None => Vec::new(),
         };
         let find = |name: &str| (extras.iter()).find(|(key, _)| key == name).map(|(_, v)| v);
@@ -753,6 +755,29 @@ mod tests {
             }
         };
         assert_eq!(nested(&[0]).host_request(), shared);
+        // The app offers its own screens too, one array of intents.
+        let mut offered = nested(&[0]);
+        let (count, rest) = (2i32.to_le_bytes(), offered.extras.take().unwrap());
+        let mut body = Writer::default();
+        rest.write(&mut body);
+        let with = |kind: i32, length: i32| {
+            let mut added = Writer::default();
+            added.string("android.intent.extra.INITIAL_INTENTS").i32(kind).i32(length).i32(0);
+            let mut w = Writer::default();
+            w.i32((body.bytes.len() - 8 + added.bytes.len()) as i32);
+            w.bytes.extend_from_slice(&body.bytes[4..8]);
+            w.bytes.extend_from_slice(&count);
+            w.bytes.extend_from_slice(&body.bytes[12..]);
+            w.bytes.extend_from_slice(&added.bytes);
+            bundle::PrivateExtras::read(&mut Reader::new(&w.bytes)).unwrap()
+        };
+        offered.extras = with(16, 4);
+        assert_eq!(offered.host_request(), shared);
+        // A kind without a known length, and a length that is a lie.
+        for (kind, length) in [(99, 4), (16, 8), (16, -1)] {
+            offered.extras = with(kind, length);
+            assert_eq!(offered.host_request(), None);
+        }
         // No label, types or extras. One item, whose text is null.
         let clip = |uri: &[i32]| {
             let mut words = vec![1, 1, -1, 0, -1, 0, 0, 0, 0, -1, 0, 1, 1, -1, -1, 0, 0];

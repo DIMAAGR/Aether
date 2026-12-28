@@ -466,7 +466,10 @@ Usado por fotos, com o acesso a todos os arquivos concedido pela CLI. Funcionam:
 - Conferidos depois: copiar uma pasta com subpasta, extrair, busca, menu de ordenação, propriedades e redimensionamento.
 - O app consultava como pacote um nome de pasta e recebia uma exceção. Pacote ausente agora devolve nulo também em `getApplicationInfo` e nos componentes, como no `ComputerEngine`.
 - A tela do servidor FTP encerrava o processo: `getifaddrs` abre um netlink `SOCK_RAW`, que o kernel deixava pendente. Agora recebe a mesma recusa do `SOCK_DGRAM`. O servidor não inicia, porque a sessão não tem rede.
-- Falta para Perfect: mover, trocar a ordenação, compartilhar, idioma, tema e, com rede, o servidor FTP.
+- Conferidos em 27/12/2026, na `0.23.56+214`: mover (arquivo no destino com o mesmo tamanho e a mesma data), ordenar por tamanho e inverter, modo escuro, e as duas escolhas guardadas ao reabrir.
+- "Night mode" derrubava o app: `PopupWindow` com foco usa o tipo 1000, e só o 1002 era aceito. Os três tipos de painel do `PopupWindow` agora seguem a mesma regra, com gravidade central. A ordem entre dois painéis abertos é a de abertura, e não a do r1.
+- "Share" não fazia nada: o app junta as próprias telas ao pedido, em `EXTRA_INITIAL_INTENTS`, e a leitura inteira era recusada. O pedido agora é aceito. A folha do Mac não mostra essas telas extras.
+- Falta para Perfect: ver a folha de compartilhar e a escolha de idioma com a janela em foco, o servidor FTP, que depende de [escutar conexões](204-rede-dos-apps.md), e uma bateria completa em uma só versão.
 
 **Dependência descoberta, 24/12/2026: a sessão não tem rede IP.** Um app com `INTERNET` recebe `EAFNOSUPPORT` ao abrir um soquete. A rede está no M11, na [AET-176](176-catalogos-rede.md). Sem ela não chegam a Perfect o NewPipe, o AntennaPod, o Thunderbird, a Wikipedia, o F-Droid, o Signal, o login e os apps do Google, nem o microG registra o aparelho. AnkiDroid e Saber têm uso local e podem avançar antes. Antecipar a rede para o M07.5 depende do mantenedor.
 - Suíte: 1295 aprovados, 0 falhas, 20 ignorados.

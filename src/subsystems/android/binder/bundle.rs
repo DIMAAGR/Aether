@@ -327,6 +327,12 @@ impl PrivateExtras {
             .collect())
     }
 
+    /// The same, where an array or a map of the app may be there and is skipped.
+    pub(crate) fn asked_entries(&self) -> io::Result<Vec<(String, Extra<'_>)>> {
+        let entries = self.spans(true)?.into_iter();
+        Ok(entries.map(|entry| (entry.key, entry.value.unwrap_or(Extra::Other))).collect())
+    }
+
     /// Every entry with a value, of all the kinds whose length is known.
     pub(crate) fn whole_entries(&self) -> io::Result<Vec<(String, Extra<'_>)>> {
         let entries = self.spans(true)?.into_iter();

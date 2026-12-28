@@ -253,7 +253,7 @@ impl Window {
             && self
                 .dialog_params
                 .as_ref()
-                .is_some_and(|attrs| attrs.kind == dialog::TYPE_APPLICATION_SUB_PANEL)
+                .is_some_and(|attrs| dialog::is_panel(attrs))
     }
 
     fn is_floating_activity(&self) -> bool {
@@ -1160,7 +1160,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
             return Err(refused(EX_ILLEGAL_ARGUMENT, "display, user or out array"));
         }
         let overlay = dialog::is_overlay(&params);
-        let attached = overlay || params.kind == dialog::TYPE_APPLICATION_SUB_PANEL;
+        let attached = dialog::is_panel(&params);
         let place = (self.vacant.iter()).position(|place| {
             !attached
                 && params.kind == TYPE_BASE_APPLICATION
