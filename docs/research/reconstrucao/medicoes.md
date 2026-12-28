@@ -1,0 +1,40 @@
+# Do clique à tela e da oferta ao primeiro consumo
+
+[AET-241](../../../tasks/241-reconstrucao-core.md) · 142f3363 · [55 entradas](medicoes.tsv). Leitura de cinco fontes e análise estruturada de 50 JSON em tasks/evidencias com 44.829 escalares, recusando chaves repetidas. As conclusões se aplicam aos registros guardados. Não foram executados aplicativos, testes, ferramentas do produto ou o produtor original. Não se verificaram PNGs ausentes por meio do texto OCR.
+
+## Duas definições de total
+
+* [click_path](../../../tasks/evidencias/137/click_path.py) usa DOWN até apresentação e conserva as durações Java em separado. [quickcore_clicks](../../../tasks/evidencias/137/quickcore_clicks.py) mede esse total e também up_total. O p95 é o valor de posição ceil(0,95 n). O turno alterna a ordem dos três padrões. Em rest o número é limitado a oito. O ramo de foco pode repetir antes da inspeção de fatal, com o mesmo arquivo de log aberto para escrita. A sessão é identificada separadamente. O caminho do compilador também pode repetir a mesma posição, sem o limite de duas tentativas aplicado a foco. A leitura isolada de replay não exige o conjunto de verificações de audit.
+* [timeline](../../../tasks/evidencias/152/timeline.py) toma UP até apresentação, com interpolação inclusiva. Nos 24 registros anteriores ou paralelos de Counter, subtrair um total do outro resulta em 17.875 a 444.000 ns por clique, mediana de 31.812,5 ns. Não extrapolar esse intervalo para gestos humanos. Não juntar as séries pelo rótulo total.
+* [counter_clicks](../../../tests/differential/counter_clicks.py) exige foco ao receber a sequência de ponteiros, recebimento confirmado e hash de cada tira. O zero admite Count:O, presente nos 24 JSON. O método audit acrescenta sessão, UID, ciclo de vida, entrega no alvo, camada e dono do buffer. A ausência de abertura de relógio toma o caminho antigo de dois cliques, inclusive antes de examinar eventual fechamento isolado. A [suíte sintética](../../../tests/differential/counter_clicks_test.py) deriva a sequência de FLOW do próprio consumidor. Preservar esses testes e cobrir independentemente a sequência esperada, o fechamento órfão, variante repetida e recibo válido atribuído a outra sessão.
+
+A recontagem de 24 sessões distintas encontrou 48 cliques, 788 quadros confirmados nos registros e 19 descartes declarados. Conferidos os vínculos entre número, quadro, contador e PID, as três diferenças por clique em ns, 96 passagens pelo relay, 92 despachos com quatro intervalos internos cada e quatro mutações explícitas. Em 386 inícios o total coletado coincide por sessão, sem forced ou unmatched. Uma sessão sem dispatch não serve para comparar custo de injeção.
+
+## Reconstituição da AET-152
+
+Em [b48](../../../tasks/evidencias/152/b48/), 23 sessões diferentes das 24 anteriores, 670 cliques, 16 intervalos adjacentes por clique. Em cada registro, a soma assinada das parcelas reproduz o ponto final menos o inicial. Para cada série disponível, ordenar as diferenças em ns e interpolar entre vizinhos na posição (n−1)p, desde zero. Calcular IQR como Q75−Q25 e o desvio com denominador n. Converter para ms e arredondar a três casas no fim. Conferidos n, mínimo, mediana, p95, p99, máximo, IQR e desvio. Todos os 1.376 campos coincidem. Remover arestas negativas ou somar percentis de etapas mudaria a pergunta.
+
+| Arquivo | Cliques | Intervalos negativos | Abaixo de −2 µs | Menor negativo em ns |
+|---|---:|---:|---:|---:|
+| ab-base, ab-both, ab-nosync | 40 cada | 0 | 0 | — |
+| clicks | 160 | 30 | 29 | −45.854 |
+| b49-ab-b48 | 180 | 0 | 0 | — |
+| b49-ab-b49 | 120 | 1 | 1 | −3.292 |
+| b49-ab-b49sync | 90 | 1 | 1 | −9.626 |
+
+As 29 violações em clicks ocorrem entre up.sent e sf.gesture. As quatro sessões desse arquivo só têm o par inicial. Nas outras 19, a diferença absoluta entre os offsets de início e fim varia de 48.125 a 67.875 ns. Esse número descreve variação do offset durante a sessão, sem estimar o erro de uma aresta. As duas demais violações estão entre sf.sent e presenter.received em sessões com fechamento. A conta de 31 coincide exatamente com disorder. Ainda há uma diferença negativa dentro da tolerância.
+
+No código da árvore atual, [android_window.swift](../../../src/platforms/macos/android_window.swift) 388–402 carimba sent após o retorno de deliver. [presentation.rs](../../../src/subsystems/android/display/surface_flinger/presentation.rs) 1670–1687 marca gesture depois da publicação local ou escrita e 1955–1978 captura latch depois de show ou show_whole e da atualização da janela. Um receptor concorrente pode observar a mensagem antes da marca pós-envio. Essa leitura oferece hipótese distinta de deriva de relógio. A revisão exata do produtor e marcas que delimitem a chamada nas duas pontas seriam necessárias para separar as causas nas execuções antigas.
+
+No macOS, [MTLDrawable.presentedTime](https://developer.apple.com/documentation/metal/mtldrawable/presentedtime) informa apresentação em segundos do host, podendo retornar zero. Em android_window.swift 2282–2290 e 2404–2410 o callback lê o valor e despacha trabalho para o RunLoop principal. A hora desse trabalho inclui espera adicional. No Android, [FrameMetrics](https://developer.android.com/reference/android/view/FrameMetrics) descreve marcos da renderização de um quadro. A latência a partir de um gesto identificado exige também o vínculo com o quadro que o refletiu.
+
+Para o futuro orçamento do Core e do Studio, distinguir a borda escolhida, relógio, origem, erro de calibração, revisão, variante, tentativa e denominador. Exibir lacunas e inversões ao lado da distribuição. O método table omite uma coluna quando falta uma extremidade em qualquer clique. Preservar a distinção entre ausência e custo zero. O instrumento de laboratório pode tratar OCR e identidade do Counter. Não transferir essas regras para o núcleo. Os dados históricos não calibram um orçamento do M3.
+
+## Limites de outras evidências
+
+* AET-043 registra 17/17 no inventário de memória e 12 entradas em samples. Os picos individuais podem ocorrer em momentos distintos. Os spans têm níveis aninhados e um valor ausente em MakePackageManagerServiceReady. No controle de perda de preview, os dois casos com perda apresentam encerramento forçado e ausência de retirada regular. Preservar o contraste com os dois controles normais.
+* AET-070 e 154 compartilham dois hashes entre catálogos de 14 e cinco entradas. Na AET-118 há 27 pacotes inspecionados marcados com bloqueio AET-062 e dois sem inspeção. O histórico M06 traz 43 casos marcados APPROVED e 14 observações visuais, com saída 5 apenas nos dois controles de perda. AET-142 inclui uma interrupção de foco com exit 0. Uma saída isolada não qualifica o resultado visual.
+* AET-125 contabiliza 126 inícios e 1.367 callbacks em 133 serviços. O multiconjunto de 181 ofertas por nome e instante em µs de consumers coincide com workers da sessão 08fe22a14a. A diferença entre primeiro uso e oferta confere em cada registro de first. Em 158 ofertas não há despacho observado. Isso não demonstra que possam ser eliminadas ou adiadas. Em cada um dos dois arquivos de workers, 17 PIDs distintos, 13 saídas −15 e quatro 0 coexistem com ausência de kill_requested. O supervisor precisa conservar motivo e fase do encerramento.
+* AET-135 observa carga externa. AET-148 agrega 15 eventos sem chave causal. AET-187 contém 22 amostras em oito séries de dois ou três valores. Em todas, p95 coincide com o máximo. As duas medianas dos pares ficam a cerca de 0,0005 ms da média dos valores exibidos, compatíveis com precisão de exibição. Não usar esses extremos para estimar a cauda de uma população.
+
+Rastro local de 28/12/2026 em evidence-run 141928.yPXOMaXy, 141856.IhFsNXnK, 141831.CpXjm8gk e 141712.vfglcKww. A análise independente leu as definições de intervalos como dados da árvore sintática e refez a aritmética sem importar ou executar os módulos históricos. Na exploração inicial o leitor assumiu um terceiro campo sempre numérico em spans e uma lista em receipts. Os registros originais foram preservados. A contagem usa nulabilidade e recibos escalares.

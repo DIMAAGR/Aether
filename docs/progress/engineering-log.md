@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-28 · [AET-241](../../tasks/241-reconstrucao-core.md) · 1,451 files assessed.** [Independent reconciliation](../research/reconstrucao/medicoes.md) reproduced all 1,376 summary fields across 670 stored clicks. Of 32 negative intervals, 31 exceeded the 2 µs tolerance. [Differential history](../research/reconstrucao/diferenciais.md) contains 623 observations across 72 IDs. Twelve IDs have multiple known artifact digests. No new runtime measurements or changes.
+
 **2026-12-28 · [AET-241](../../tasks/241-reconstrucao-core.md) · 1,290 files assessed.** [Independent analysis of 106 stored CPU profiles](../research/reconstrucao/coleta.md) reproduced excess folded weights in all 106. Parsing the entire indentation restored root totals. Checking totals alone missed incorrect leaf attribution in 65 profiles under a partial correction. [Core and shared](../research/reconstrucao/restantes_core.md) now have full file coverage. No runtime execution or product change.
 
 **2026-12-28 · [AET-241](../../tasks/241-reconstrucao-core.md) · 1,244 files assessed.** The [QuickCore cross-check](../research/reconstrucao/cruzamento.md) verified all 7,362 archived b55 inputs and the audit binary. Of 33 pinned Java sources, an independent syntax pass confirmed 59 recorded lookups and identified an unlisted local URI grant dependency. [Host review](../research/reconstrucao/hospedeiro.md) flagged recursive cleanup without proof of session ownership. No product changes or new runtime tests.

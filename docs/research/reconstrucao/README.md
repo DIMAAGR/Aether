@@ -7,8 +7,8 @@
 | Unidade | Resultado | Limite |
 |---|---:|---|
 | Arquivos versionados inventariados | 3.642 | Conteúdo local inicial, incluindo 18 modificados |
-| Leituras integrais com análise individual | 1290 | 647 séries JSONL com análise estruturada e 643 outros arquivos, incluindo tabelas lidas por registro |
-| Análises integrais pendentes | 2.352 | Inclui leituras parciais e material binário a inspecionar pelo formato |
+| Leituras integrais com análise individual | 1451 | 647 séries JSONL com análise estruturada e 804 outros arquivos, incluindo tabelas lidas por registro |
+| Análises integrais pendentes | 2.191 | Inclui leituras parciais e material binário a inspecionar pelo formato |
 | Arquivos refatorados | 0 | Fase 1 |
 | Entradas locais fora do Git principal | 28 | 27 arquivos e a raiz do repositório independente website, preservados separadamente |
 
@@ -60,6 +60,12 @@ Os TSV de análise usam a chave caminho. As doze colunas são caminho, responsab
 | [restantes_core](restantes_core.tsv) | 33 | [Contratos e utilitários restantes de Core e shared](restantes_core.md) |
 | [display](display.tsv) | 10 | [Tela lógica e entrada](display.md) |
 | [coleta](coleta.tsv) | 3 | [Fidelidade dos perfis e dos gráficos de CPU](coleta.md) |
+| [linux_restante](linux_restante.tsv) | 23 | [Contratos e estado Linux](linux_restante.md) |
+| [servicos_android](servicos_android.tsv) | 14 | [Propriedades, serviços e Settings](servicos_android.md) |
+| [execucao_restante](execucao_restante.tsv) | 12 | [Execução e inspeção AET](execucao_restante.md) |
+| [web_android](web_android.tsv) | 23 | [WebView e adaptadores](web_android.md) |
+| [diferenciais](diferenciais.tsv) | 34 | [Comparação e publicação](diferenciais.md) |
+| [medicoes](medicoes.tsv) | 55 | [Latência, consumo e validade dos registros](medicoes.md) |
 
 ## Como interpretar os levantamentos
 
@@ -74,6 +80,8 @@ A impressão usa DefaultHasher apenas para agrupar candidatos no mesmo levantame
 * O resultado diferencial avulso disponível na abertura identificava 4a6b3578 alterado e um caso. A inspeção inicial de processos não mostrou executor Cargo ou Aether ativo. Nenhuma bateria retomada.
 
 ## Evidência local e continuação
+
+Sobre 142f3363, 161 análises adicionais. Recontagem 142052.ki79Fde2, preservação dos 356 itens originais 142053.QRNKogpo e correção de SHA ausente em 141940.kua69FJq. Consultas por arquivo em série, inventários com ctx_execute, inspeção direta para contratos, arquivos sem fonte e auditoria numérica em memória sobre o original. Consultas sem fonte explícita foram recusadas e repetidas por caminho. Uma atualização paralela deixou duas fontes pendentes em verify 142103.1LJEo80R. Sync de 3.570 elegíveis, verify 142119.IstKJqNL e busca de inversões em medicoes.md confirmados. ctx_stats indicou 181 chamadas, 0 B de economia de sessão e 97,5% históricos. RTK para Git e listagens, ganho global 36,8%. Sem atribuição de economia por lote ou proporção de leituras.
 
 Sobre b1282601, 46 novas análises. Recontagem 140349.1Yxqu8N2 e integridade dos 356 itens originais 140355.cwMMEZAz. O limite de 1 GiB recusou a sincronização em 135548.gQsP7Skg. Reduzida a concorrência, as pesquisas nativas em originais vigentes e o processamento de inventários via ctx_execute continuaram. O espaço voltou acima do limite sem exclusão de arquivos. Sync de 3.554 fontes, verify 140248.umDiv001 e busca específica por folhas em coleta.md. Os perfis brutos contêm dados locais e foram analisados separadamente em memória sem indexação. Leituras diretas para análise integral e precisão. ctx_stats registrou 158 chamadas, 0 B poupados na sessão e 97,5% de redução histórica de projeto. RTK em Git e consultas operacionais com ganho global de 36,6%. Não atribuir esses percentuais ao lote.
 
