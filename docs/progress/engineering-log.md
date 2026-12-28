@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-28 · [AET-246](../../tasks/246-bases-core.md) · [Configuration and admission](../research/reconstrucao/tdd_configuracao.md).** Four new checks and a characterization ran individually. Shape, engine and zoom share a decoder. Admission uses explicit facts and retains the original reader error. The library test build succeeded in 165600.idzepE2N.
+
 **2026-12-28 · [AET-246](../../tasks/246-bases-core.md) · [Runtime assets](../research/reconstrucao/tdd_recursos.md).** Three focused controls covered shared selection, lazy window resolution and repeated validation. The library built in 164900.w0aNrKJG. No launcher or guest was started.
 
 **2026-12-28 · [AET-242](../../tasks/242-governanca-arquitetural.md) · [Rust paths](../research/reconstrucao/tdd_resolucao.md).** Four resolver cases and one allowlist check passed independently. External globs and uncertain configurations still require review.

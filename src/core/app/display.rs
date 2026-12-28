@@ -1,4 +1,5 @@
 //! Session composition of an offscreen logical display.
+use crate::core::services::configuration::{self, PreferenceError};
 use crate::subsystems::android::display::{DisplayConfiguration, PrivateDisplay};
 use std::io;
 
@@ -36,15 +37,41 @@ impl WindowShape {
     }
 }
 
-fn read_window_shape(dir: &std::fs::File) -> io::Result<WindowShape> {
-    match crate::platforms::private_files::read_object(dir, SHAPE_FILE, 8) {
-        Ok((bytes, _)) => std::str::from_utf8(&bytes)
-            .ok()
-            .and_then(WindowShape::parse)
-            .ok_or_else(|| io::ErrorKind::InvalidData.into()),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(WindowShape::default()),
-        Err(e) => Err(e),
+// Keep the existing CLI diagnostic while retaining the typed cause for
+// callers that distinguish malformed UTF-8 from an unsupported value.
+impl std::fmt::Display for PreferenceError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Display::fmt(&io::ErrorKind::InvalidData, f)
     }
+}
+
+impl std::error::Error for PreferenceError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Encoding(error) => Some(error),
+            _ => None,
+        }
+    }
+}
+
+fn read_preference<T>(
+    dir: &std::fs::File,
+    file: &[u8],
+    limit: usize,
+    fallback: T,
+    parse: impl FnOnce(&str) -> Option<T>,
+) -> io::Result<T> {
+    let input = match crate::platforms::private_files::read_object(dir, file, limit) {
+        Ok((bytes, _)) => Some(bytes),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+        Err(e) => return Err(e),
+    };
+    configuration::preference(input.as_deref(), limit, fallback, parse)
+        .map_err(|cause| io::Error::new(io::ErrorKind::InvalidData, cause))
+}
+
+fn read_window_shape(dir: &std::fs::File) -> io::Result<WindowShape> {
+    read_preference(dir, SHAPE_FILE, 8, WindowShape::default(), WindowShape::parse)
 }
 
 pub fn window_shape() -> io::Result<WindowShape> {
@@ -109,14 +136,13 @@ fn preference_dir() -> io::Result<std::path::PathBuf> {
 }
 
 fn read_graphics_engine(dir: &std::fs::File) -> io::Result<GraphicsEngine> {
-    match crate::platforms::private_files::read_object(dir, GRAPHICS_FILE, 16) {
-        Ok((bytes, _)) => std::str::from_utf8(&bytes)
-            .ok()
-            .and_then(GraphicsEngine::parse)
-            .ok_or_else(|| io::ErrorKind::InvalidData.into()),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(GraphicsEngine::Legacy),
-        Err(e) => Err(e),
-    }
+    read_preference(
+        dir,
+        GRAPHICS_FILE,
+        16,
+        GraphicsEngine::Legacy,
+        GraphicsEngine::parse,
+    )
 }
 
 fn write_graphics_engine(dir: &std::fs::File, engine: GraphicsEngine) -> io::Result<()> {
@@ -145,18 +171,14 @@ pub fn set_graphics_engine(engine: GraphicsEngine) -> io::Result<()> {
 }
 
 pub fn zoom() -> io::Result<u32> {
-    let read = || {
-        let dir = std::fs::File::open(preference_dir()?)?;
-        crate::platforms::private_files::read_object(&dir, ZOOM_FILE, 8)
+    let dir = match preference_dir().and_then(std::fs::File::open) {
+        Ok(dir) => dir,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(100),
+        Err(e) => return Err(e),
     };
-    match read() {
-        Ok((bytes, _)) => std::str::from_utf8(&bytes).ok()
-            .and_then(|s| s.trim().parse().ok())
-            .filter(|n| ZOOM_LEVELS.contains(n))
-            .ok_or(io::ErrorKind::InvalidData.into()),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(100),
-        Err(e) => Err(e),
-    }
+    read_preference(&dir, ZOOM_FILE, 8, 100, |raw| {
+        raw.trim().parse().ok().filter(|n| ZOOM_LEVELS.contains(n))
+    })
 }
 
 pub fn set_zoom(percent: u32) -> io::Result<()> {
