@@ -14,7 +14,7 @@ const NAME: &[u8] = b"profile.once";
 const LOCK: &[u8] = b"profile.lock";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum Mode {
+pub enum Mode {
     Aggregate,
     Detailed,
     Trace,
@@ -73,7 +73,10 @@ const VERSION: u8 = 2;
 const RECORD_SIZE: usize = 74 + 16;
 
 impl Target {
-    fn require_session(self, binding: Binding) -> io::Result<()> {
+    pub(crate) fn require_session(self, binding: Binding) -> io::Result<()> {
+        if binding.instance == [0; 16] || binding.generation == 0 {
+            return Err(DENIED.into());
+        }
         let Some(current) = binding.session.filter(|id| *id != [0; 16]) else {
             return Err(DENIED.into());
         };

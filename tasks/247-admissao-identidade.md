@@ -25,3 +25,5 @@ Cache por caminho perde identidade. Parar publicação, voltar ao último recibo
 Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_selecao.md). Quatro controles de seleção e quatro de [posse da reserva](../docs/research/reconstrucao/tdd_staging.md). A recuperação preserva órfãos sem nota. A comparação e o rename permanecem operações distintas. E46 e a validação integrada seguem pendentes.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_metadados.md). Uma fotografia por decisão de metadados. Recibo validado ao fim do hash. Custos e limites por método nos registros de cache, reservas, Binder e conversão.

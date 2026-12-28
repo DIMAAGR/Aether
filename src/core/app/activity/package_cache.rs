@@ -96,11 +96,12 @@ fn check_manifest(
         return check_version(label, before, &observed);
     }
     let bytes = read_limited(file)?;
-    if bytes != content || same_version(&observed, &file.metadata()?).is_err() {
-        return check_version(label, before, &file.metadata()?).and(Err(io::Error::new(
-            INVALID,
-            format!("{label} content changed"),
-        )));
+    // Diagnose the same observation that failed, even if the file changes
+    // again before we report the mismatch.
+    let after = file.metadata()?;
+    if bytes != content || same_version(&observed, &after).is_err() {
+        check_version(label, before, &after)?;
+        return Err(io::Error::new(INVALID, format!("{label} content changed")));
     }
     Ok(())
 }
@@ -160,6 +161,7 @@ fn cache_dir(volume: &File) -> io::Result<File> {
 fn matches(cache: &File, name: &str, expected: &str, modified: SystemTime) -> io::Result<bool> {
     let file = private_files::open(cache, name.as_bytes(), true, false, false)?;
     let m = file.metadata()?;
+    let size = m.len();
     let seconds = modified
         .duration_since(UNIX_EPOCH)
         .map_err(|_| INVALID)?
@@ -168,12 +170,12 @@ fn matches(cache: &File, name: &str, expected: &str, modified: SystemTime) -> io
         || m.nlink() != 1
         || m.uid() != cache.metadata()?.uid()
         || m.mode() & 0o7777 != 0o600
-        || !(1..=LIMIT).contains(&m.len())
+        || !(1..=LIMIT).contains(&size)
         || m.mtime() <= seconds as i64
     {
         return Ok(false);
     }
-    if !sha256_matches(&file, m.len()..=m.len(), expected)? {
+    if !sha256_matches(&file, size..=size, expected)? {
         return Ok(false);
     }
     unchanged(cache, name, &m)?;
@@ -187,17 +189,20 @@ fn unchanged(cache: &File, name: &str, before: &fs::Metadata) -> io::Result<()> 
 
 pub(super) use private_files::same_version;
 
-fn apk(root: &File, relative: &str) -> io::Result<(File, File)> {
+// Pin the version that proved this was a regular file. Pending::check
+// reopens the name and rejects replacement before publication.
+fn apk(root: &File, relative: &str) -> io::Result<(File, File, fs::Metadata)> {
     let (parents, name) = relative.rsplit_once('/').ok_or(INVALID)?;
     let mut dir = root.try_clone()?;
     for part in parents.split('/') {
         dir = private_files::open_directory(&dir, part.as_bytes())?;
     }
     let file = private_files::open(&dir, name.as_bytes(), true, false, false)?;
-    if !file.metadata()?.is_file() {
+    let version = file.metadata()?;
+    if !version.is_file() {
         return Err(INVALID.into());
     }
-    Ok((dir, file))
+    Ok((dir, file, version))
 }
 
 // No APK bytes are visible before the locked decision. Keep open handles
@@ -252,6 +257,7 @@ impl Pending {
             return Err(INVALID.into());
         }
         let content = read_limited(&original)?;
+        // Check both the open file after the read and its directory entry.
         same_version(&manifest, &original.metadata()?)?;
         unchanged(&snapshot, "manifest.txt", &manifest)?;
         let root = directory(system)?;
@@ -262,7 +268,7 @@ impl Pending {
                 return Err(INVALID.into());
             };
             let guest = format!("/{path}");
-            let (origin, source) = apk(&root, path)?;
+            let (origin, source, version) = apk(&root, path)?;
             let (dest, _) = app_snapshot::relative(&snapshot, &guest, false)?;
             if !private_files::entries(&dest)?.is_empty() {
                 return Err(INVALID.into());
@@ -272,7 +278,7 @@ impl Pending {
                 digest: digest.into(),
                 cache_name: name.into(),
                 cache_digest: expected.into(),
-                version: source.metadata()?,
+                version,
                 source,
                 origin: origin.metadata()?,
                 single: private_files::entries(&origin)?.len() == 1,
@@ -380,6 +386,8 @@ impl Pending {
             copies.push((p, name, version, p.dest.metadata()?));
         }
         let status = framework()?;
+        // Validate both sides of the manifest rename. A successful check
+        // before publication cannot speak for the names visible afterward.
         let verify_copies = || -> io::Result<()> {
             for (p, name, version, parent) in &copies {
                 same_version(parent, &p.dest.metadata()?)?;
@@ -905,8 +913,8 @@ fn framework_status(
 ) -> io::Result<FrameworkCache> {
     let profiles = crate::platforms::runtime::root().join("target/m05-aosp-profile");
     let product = directory(&profiles.join(PRODUCT))?;
-    let (_, file) = apk(&product, "system/framework/framework-res.apk")?;
-    let modified = file.metadata()?.modified()?;
+    let (_, _file, version) = apk(&product, "system/framework/framework-res.apk")?;
+    let modified = version.modified()?;
     let cached = optional(matches(
         cache,
         "framework-res.apk-16-1571809725",

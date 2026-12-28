@@ -27,3 +27,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 28/12/2026 · [Reserva de ativação](../docs/research/reconstrucao/tdd_ativacao_perfil.md). Quatro casos isolados passaram também na biblioteca. Restam fonte de boot, composição com autoridade autenticada, exportação e paridade entre interfaces. Nenhum comando novo disponível ainda.
 
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_boot.md). Expiração por boot e [consumo em uma abertura](../docs/research/reconstrucao/tdd_ponte.md). Credencial sintética no piloto. Faltam as integrações com instalação, canal e interfaces.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_cli_perfil.md). Pedido direto por CLI integrado ao fluxo instalado com keystore e telemetry. Controles de próxima abertura, Settings e sessão real seguem pendentes.

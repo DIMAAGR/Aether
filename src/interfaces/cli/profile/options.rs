@@ -1,6 +1,7 @@
 //! Options for `aether run <target> --profile ...` and `aether profile ...`.
 
 use crate::interfaces::cli::natural::vocabulary;
+use super::request::Source;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ProfileOptions {
@@ -14,7 +15,11 @@ pub(crate) struct ProfileOptions {
 }
 
 impl ProfileOptions {
-    pub(crate) fn parse_run_args(args: &[String]) -> Result<Option<Self>, String> {
+    pub(crate) fn parse_run_args(args: &[String]) -> Result<Option<super::ProfileRequest>, String> {
+        super::request::canonical(args)
+    }
+
+    pub(super) fn parse_base(args: &[String], source: Source) -> Result<Option<Self>, String> {
         if !args.iter().any(|a| a == "--profile") {
             return Ok(None);
         }
@@ -67,7 +72,7 @@ impl ProfileOptions {
             }
         }
         let target = target.ok_or("missing target for --profile")?;
-        if let Some(r) = regime.as_deref() && r != "quickcore" {
+        if source == Source::Lab && let Some(r) = regime.as_deref() && r != "quickcore" {
             return Err(format!(
                 "tools/profile currently supports quickcore only (got `{r}`)"
             ));

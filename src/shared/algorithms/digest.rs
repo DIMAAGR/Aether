@@ -7,35 +7,37 @@ pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
     digest_hex(&Sha256::digest(bytes))
 }
 
-/// Streaming SHA-256 of a reader using a single 64 KiB buffer, enforcing `limit`.
-/// PackageInstaller checks staged bytes even without a credentials backend.
+/// Use text only at boundaries that store or transport a hex digest.
 pub(crate) fn sha256_stream_hex(
-    mut source: impl std::io::Read,
+    source: impl std::io::Read,
     limit: u64,
 ) -> std::io::Result<String> {
-    let mut hash = Sha256::new();
-    let mut count = 0u64;
-    let mut buffer = [0u8; 65536];
-    loop {
-        let remaining = limit.saturating_sub(count);
-        let size = remaining.saturating_add(1).min(buffer.len() as u64) as usize;
-        match source.read(&mut buffer[..size]) {
-            Ok(0) => return Ok(digest_hex(&hash.finalize())),
-            Ok(n) if n as u64 > remaining => {
-                return Err(std::io::ErrorKind::InvalidData.into());
-            }
-            Ok(n) => {
-                hash.update(&buffer[..n]);
-                count += n as u64;
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-            Err(e) => return Err(e),
-        }
-    }
+    sha256_stream(source, limit).map(|raw| digest_hex(&raw))
+}
+
+/// Neighbour APKs already carry a binary digest. Compare those bytes
+/// directly after checking that the opened file still has the same version.
+pub(crate) fn sha256_stream(
+    source: impl std::io::Read,
+    limit: u64,
+) -> std::io::Result<[u8; 32]> {
+    bounded_digest(source, 0..=limit)?.ok_or_else(|| std::io::ErrorKind::InvalidData.into())
 }
 
 pub(crate) fn digest_hex(digest: &[u8]) -> String {
-    digest.iter().map(|b| format!("{b:02x}")).collect()
+    let mut bytes = Vec::with_capacity(2 * digest.len());
+    append_hex(&mut bytes, digest);
+    String::from_utf8(bytes).expect("hexadecimal digits are ASCII")
+}
+
+/// Append directly to a caller-owned prefix. Darwin uses this for random
+/// backing names, where the directory can contain arbitrary Unix bytes.
+pub(crate) fn append_hex(output: &mut Vec<u8>, bytes: &[u8]) {
+    const DIGITS: &[u8; 16] = b"0123456789abcdef";
+    for &byte in bytes {
+        output.push(DIGITS[usize::from(byte >> 4)]);
+        output.push(DIGITS[usize::from(byte & 15)]);
+    }
 }
 
 /// Read through EOF, or one byte beyond the accepted range. Never trust a
@@ -50,10 +52,22 @@ pub(crate) fn sha256_matches(
 }
 
 pub(crate) fn sha256_matches_any(
-    mut source: impl std::io::Read,
+    source: impl std::io::Read,
     sizes: std::ops::RangeInclusive<u64>,
     expected: &[&str],
 ) -> std::io::Result<bool> {
+    Ok(bounded_digest(source, sizes)?
+        .is_some_and(|digest| expected.contains(&digest_hex(&digest).as_str())))
+}
+
+/// One bounded stream reader for both policies. None means the observed
+/// length was outside the requested range. Reader errors stay errors even
+/// when their ErrorKind is InvalidData. Probe one extra byte to detect
+/// growth after an earlier metadata check, including at a buffer boundary.
+fn bounded_digest(
+    mut source: impl std::io::Read,
+    sizes: std::ops::RangeInclusive<u64>,
+) -> std::io::Result<Option<[u8; 32]>> {
     let mut hash = Sha256::new();
     let mut count = 0u64;
     let limit = *sizes.end();
@@ -62,11 +76,8 @@ pub(crate) fn sha256_matches_any(
         let remaining = limit - count;
         let size = remaining.saturating_add(1).min(buffer.len() as u64) as usize;
         match source.read(&mut buffer[..size]) {
-            Ok(0) => {
-                return Ok(sizes.contains(&count)
-                    && expected.contains(&digest_hex(&hash.finalize()).as_str()));
-            }
-            Ok(n) if n as u64 > remaining => return Ok(false),
+            Ok(0) => return Ok(sizes.contains(&count).then(|| hash.finalize().into())),
+            Ok(n) if n as u64 > remaining => return Ok(None),
             Ok(n) => {
                 hash.update(&buffer[..n]);
                 count += n as u64;
@@ -125,5 +136,47 @@ mod tests {
                 .kind(),
             ErrorKind::BrokenPipe
         );
+    }
+}
+
+#[cfg(test)]
+mod reconstrucao_stream {
+    use super::*;
+    use std::io::{self, ErrorKind, Read};
+
+    #[test]
+    fn raw_stream_and_text_keep_distinct_limit_and_io_errors() {
+        let input = [0xa3; 65_537];
+        for n in [0, 1, 65_535, 65_536, 65_537] {
+            let slice = &input[..n];
+            let raw = sha256_stream(slice, n as u64).unwrap();
+            let expected = sha256_hex(slice);
+            assert_eq!(digest_hex(&raw), expected);
+            assert_eq!(sha256_stream_hex(slice, u64::MAX).unwrap(), expected);
+            let limit = n as u64;
+            assert!(sha256_matches_any(slice, limit..=limit, &["", &expected]).unwrap());
+            assert!(!sha256_matches_any(slice, limit + 1..=u64::MAX, &[&expected]).unwrap());
+        }
+
+        let mut long = &input[..];
+        let error = sha256_stream(&mut long, 7).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::InvalidData);
+        assert_eq!(long.len(), input.len() - 8);
+        assert!(!sha256_matches_any(&input[..], 0..=7, &[""]).unwrap());
+
+        // A rejected length is a mismatch. An InvalidData error originating
+        // in the reader itself must still propagate to the caller.
+        struct Failing(bool);
+        impl Read for Failing {
+            fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+                if std::mem::take(&mut self.0) {
+                    Err(ErrorKind::Interrupted.into())
+                } else {
+                    Err(ErrorKind::InvalidData.into())
+                }
+            }
+        }
+        let error = sha256_matches_any(Failing(true), 0..=99, &[""]).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::InvalidData);
     }
 }

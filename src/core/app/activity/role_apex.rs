@@ -162,7 +162,8 @@ fn write_new(root: &File, name: &[u8], data: &str) -> io::Result<()> {
 }
 fn replace(root: &File, name: &[u8], data: &str) -> io::Result<()> {
     let mut file = files::open(root, name, false, true, false)?;
-    if !file.metadata()?.is_file() || file.metadata()?.nlink() != 1 {
+    let metadata = file.metadata()?;
+    if !metadata.is_file() || metadata.nlink() != 1 {
         return Err(BAD.into());
     }
     file.set_len(0)?;

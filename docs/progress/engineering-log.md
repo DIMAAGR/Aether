@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-28 · [AET-247](../../tasks/247-admissao-identidade.md) · [Receipt integrity and repeated calls](../research/reconstrucao/tdd_metadados.md).** Focused probes covered file guards, staging, receipt replacement, channel revocation, shared temporary paths and bounded digest readers. A 32-byte hex conversion fell from 35 allocations to one in isolation.
+
+**2026-12-28 · [AET-245](../../tasks/245-perfil-controles.md) · [CLI opening capture](../research/reconstrucao/tdd_cli_perfil.md).** Eight focused product cases passed. Checked without default features and with keystore alone. Core capture observes the admitted launch thread only.
+
 **2026-12-28 · [AET-244](../../tasks/244-perfil-hierarquico.md) · [Detailed JSON allocation count](../research/reconstrucao/tdd_custo_perfil.md).** P244-14 observed 385 then one fresh allocation for the same 64-event JSON fixture. Buffer reallocations excluded.
 
 **2026-12-28 · [AET-242](../../tasks/242-governanca-arquitetural.md) · [Rust call inventory](../research/reconstrucao/tdd_chamadas.md).** Five focused controls passed. Initial physical scan found 75,338 sites across 6,559 bodies. Execution counts still require path-specific evidence.

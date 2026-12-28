@@ -11,6 +11,8 @@ use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::PathBuf;
 use std::rc::Rc;
 
+#[cfg(feature = "telemetry")]
+pub(super) mod profiling;
 mod administration;
 pub use administration::{
     InstalledApp, Usage, environment_usage, installed_app, installed_apps, reset_app,
@@ -119,7 +121,8 @@ fn read_bounded(path: &Path, limit: u64) -> io::Result<Vec<u8>> {
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
         .open(path)?;
-    if !file.metadata()?.is_file() || file.metadata()?.len() > limit {
+    let metadata = file.metadata()?;
+    if !metadata.is_file() || metadata.len() > limit {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             format!("esperado arquivo regular até {} MiB", limit / (1024 * 1024)),
@@ -378,7 +381,11 @@ fn open(
     fresh: Option<volume::SettingsTables>,
     opening: Opening,
 ) -> io::Result<bool> {
-    open_with_preverified(room, app, fresh, None, opening)
+    open_with_preverified(
+        room, app, fresh, None, opening,
+        #[cfg(feature = "telemetry")]
+        None,
+    )
 }
 
 fn open_with_preverified(
@@ -387,6 +394,7 @@ fn open_with_preverified(
     fresh: Option<volume::SettingsTables>,
     preverified: Option<(ApkBytes, package::Outline)>,
     opening: Opening,
+    #[cfg(feature = "telemetry")] request: Option<(&profiling::Ticket, &File)>,
 ) -> io::Result<bool> {
     let Opening {
         hold,
@@ -408,59 +416,73 @@ fn open_with_preverified(
         timed("launch.resolve", || {
             resolve_locked_with_preverified(reservation, lease, app, preverified)
         })?;
-    if !regime.uses_system_server() {
-        let fresh = match fresh {
-            Some(tables) => Some(tables),
-            None => NativeFreshSettingsProof::reopen(keep, &lease.root, entry)?
-                .map(|proof| lease.native_fresh_settings(store, &proof))
-                .transpose()?,
+    let dispatch = |#[cfg(feature = "telemetry")] generation: Option<[u8; 16]>| {
+        if !regime.uses_system_server() {
+            let fresh = match fresh {
+                Some(tables) => Some(tables),
+                None => NativeFreshSettingsProof::reopen(keep, &lease.root, entry)?
+                    .map(|proof| lease.native_fresh_settings(store, &proof))
+                    .transpose()?,
+            };
+            return regime::quickcore(
+                app,
+                bytes,
+                inventory,
+                logs,
+                regime::Installed {
+                    #[cfg(feature = "telemetry")]
+                    generation,
+                    fresh,
+                    lease,
+                    owner: entry.owner,
+                    store,
+                    hold,
+                    choices: if container {
+                        permission_choices::session_choices(app)
+                    } else {
+                        Default::default()
+                    },
+                    control: match hold {
+                        Window::Background => SessionControl::open_background(&reservation.0)?,
+                        _ => SessionControl::open(&reservation.0)?,
+                    },
+                    directory: &reservation.0,
+                    container,
+                },
+            );
+        }
+        drop(bytes);
+        android_state(&user_directory(&lease.root)?)?;
+        let marks = match start {
+            Some(start) => Some((start, uptime_ns()?)),
+            None => None,
         };
-        return regime::quickcore(
-            app,
-            bytes,
-            inventory,
+        session(
+            &workspace()?,
+            store,
+            &client,
+            app.digest(),
+            Phase::Preview(
+                Some(hold),
+                Some(Launch {
+                    #[cfg(feature = "telemetry")]
+                    generation,
+                    entry,
+                    marks,
+                    regime,
+                }),
+            ),
             logs,
-            regime::Installed {
-                fresh,
-                lease,
-                owner: entry.owner,
-                store,
-                hold,
-                choices: if container {
-                    permission_choices::session_choices(app)
-                } else {
-                    Default::default()
-                },
-                control: match hold {
-                    Window::Background => SessionControl::open_background(&reservation.0)?,
-                    _ => SessionControl::open(&reservation.0)?,
-                },
-                directory: &reservation.0,
-                container,
-            },
-        );
-    }
-    drop(bytes);
-    android_state(&user_directory(&lease.root)?)?;
-    let marks = match start {
-        Some(start) => Some((start, uptime_ns()?)),
-        None => None,
+            Some(lease),
+        )
     };
-    session(
-        &workspace()?,
-        store,
-        &client,
-        app.digest(),
-        Phase::Preview(
-            Some(hold),
-            Some(Launch {
-                entry,
-                marks,
-                regime,
-            }),
-        ),
-        logs,
-        Some(lease),
+    #[cfg(feature = "telemetry")]
+    if let Some((ticket, directory)) = request {
+        return ticket.admitted(room, entry, directory, |id| dispatch(Some(id)));
+    }
+    dispatch(
+        #[cfg(feature = "telemetry")]
+        None,
     )
 }
 
@@ -521,6 +543,22 @@ pub(super) fn launch(
     logs: LaunchLogs,
     regime: super::Regime,
 ) -> io::Result<bool> {
+    launch_request(
+        target, environment, mode, hold, logs, regime,
+        #[cfg(feature = "telemetry")]
+        None,
+    )
+}
+
+fn launch_request(
+    target: &str,
+    environment: Environment<'_>,
+    mode: Mode,
+    hold: Window<'_>,
+    logs: LaunchLogs,
+    regime: super::Regime,
+    #[cfg(feature = "telemetry")] profile: Option<&profiling::Ticket>,
+) -> io::Result<bool> {
     match regime {
         Regime::SystemServer => {}
         Regime::Hybrid => eprintln!(
@@ -555,7 +593,11 @@ pub(super) fn launch(
             place: Place::Container,
             declared: false,
         })?;
-        launch_installed(target, opening)
+        launch_installed(
+            target, opening,
+            #[cfg(feature = "telemetry")]
+            profile,
+        )
     } else {
         environment::recover(&workspace()?);
         let (app, bytes) = subject(target, environment, mode)?;
@@ -812,7 +854,11 @@ fn wait_closed(dir: &Path) -> io::Result<()> {
     }
 }
 
-fn launch_installed(target: &str, opening: Opening<'_>) -> io::Result<bool> {
+fn launch_installed(
+    target: &str,
+    opening: Opening<'_>,
+    #[cfg(feature = "telemetry")] profile: Option<&profiling::Ticket>,
+) -> io::Result<bool> {
     let Opening {
         hold, logs, regime, ..
     } = opening;
@@ -826,6 +872,10 @@ fn launch_installed(target: &str, opening: Opening<'_>) -> io::Result<bool> {
     let shared = has_container(app)?
         .then(|| container::share(app))
         .transpose()?;
+    #[cfg(feature = "telemetry")]
+    let request = profile.map(|ticket| {
+        shared.as_ref().map(|held| (ticket, &held.0)).ok_or(io::ErrorKind::NotFound)
+    }).transpose()?;
     let dir = installed(app)?;
     if hold != Window::Background {
         end_background(&dir)?;
@@ -860,7 +910,11 @@ fn launch_installed(target: &str, opening: Opening<'_>) -> io::Result<bool> {
         administration::opened(&container.0);
     }
     let room = timed("launch.room", || Room::open(&dir))?;
-    open_with_preverified(&room, app, None, preverified, opening)
+    open_with_preverified(
+        &room, app, None, preverified, opening,
+        #[cfg(feature = "telemetry")]
+        request,
+    )
 }
 
 /// Registry lookup only. Absence is not a rejection by the stopped installer.

@@ -2,7 +2,7 @@
 //! name and an available lock identify a candidate, never a deletion right.
 use super::{Held, INSTALLING, REMOVING, files};
 use std::{
-    fs::File,
+    fs::{File, Metadata},
     io::{self, ErrorKind},
     os::unix::fs::MetadataExt,
 };
@@ -11,24 +11,28 @@ fn denied() -> io::Error {
     ErrorKind::PermissionDenied.into()
 }
 
-fn same(parent: &File, name: &[u8], held: &Held) -> io::Result<()> {
-    let current = files::open_directory(parent, name)?;
-    if !files::same_directory(&held.0.metadata()?, &current.metadata()?) {
-        return Err(denied());
-    }
-    Ok(())
-}
-
 // Keep the note inside the locked directory. Renaming it carries the note
 // atomically and a copied note does not authorize a different directory.
 // create_note stores bytes as a link target. No operation follows the link.
-struct Reservation {
+struct Reservation<'a> {
+    held: &'a Held,
+    original: Metadata,
     note: String,
     identity: String,
 }
 
-impl Reservation {
-    fn for_directory(parent: &File, name: &str, held: &Held) -> io::Result<Self> {
+impl<'a> Reservation<'a> {
+    // The lock pins the original descriptor. Compare every fresh name to the
+    // acquired device, inode and UID, including after a callback or rename.
+    fn same(&self, parent: &File, name: &[u8]) -> io::Result<()> {
+        let current = files::open_directory(parent, name)?;
+        if !files::same_directory(&self.original, &current.metadata()?) {
+            return Err(denied());
+        }
+        Ok(())
+    }
+
+    fn for_directory(parent: &File, name: &str, held: &'a Held) -> io::Result<Self> {
         let owner = parent.metadata()?;
         let dir = held.0.metadata()?;
         if owner.dev() != dir.dev() || owner.uid() != dir.uid() {
@@ -45,17 +49,17 @@ impl Reservation {
                 dir.ino(),
                 dir.uid()
             ),
+            original: dir,
+            held,
         })
     }
 
-    fn create(parent: &File, name: &str, held: &Held) -> io::Result<Self> {
-        let reservation = Self::for_directory(parent, name, held)?;
-        files::create_note(&held.0, reservation.note.as_bytes(), &reservation.identity)?;
-        Ok(reservation)
+    fn create(&self) -> io::Result<()> {
+        files::create_note(&self.held.0, self.note.as_bytes(), &self.identity)
     }
 
-    fn matches(&self, held: &Held) -> io::Result<bool> {
-        match files::read_note(&held.0, self.note.as_bytes()) {
+    fn matches(&self) -> io::Result<bool> {
+        match files::read_note(&self.held.0, self.note.as_bytes()) {
             Ok(text) => Ok(text == self.identity),
             Err(e)
                 if matches!(
@@ -69,8 +73,8 @@ impl Reservation {
         }
     }
 
-    fn require(&self, held: &Held) -> io::Result<()> {
-        if !self.matches(held)? {
+    fn require(&self) -> io::Result<()> {
+        if !self.matches()? {
             return Err(denied());
         }
         Ok(())
@@ -82,16 +86,17 @@ impl Reservation {
         leaf: &[u8],
         destination: &File,
         target: &[u8],
-        held: &Held,
     ) -> io::Result<()> {
-        self.require(held)?;
-        same(source, leaf, held)?;
+        self.require()?;
+        self.same(source, leaf)?;
         files::rename(source, leaf, destination, target, false)
     }
 
-    fn release(&self, held: &Held) -> io::Result<()> {
-        self.require(held)?;
-        files::remove(&held.0, self.note.as_bytes())
+    // Rename and unlink are separate effects. Never use a successful
+    // pre-rename check as permission to remove the note later.
+    fn release(&self) -> io::Result<()> {
+        self.require()?;
+        files::remove(&self.held.0, self.note.as_bytes())
     }
 }
 
@@ -108,15 +113,10 @@ pub(super) fn install(
     if !files::entries(&held.0)?.is_empty() {
         return Err(denied());
     }
-    let reservation = Reservation::create(parent, stage, &held)?;
+    let reservation = Reservation::for_directory(parent, stage, &held)?;
+    reservation.create()?;
     let result = prepare(&held.0).and_then(|_| {
-        reservation.move_exclusive(
-            parent,
-            stage.as_bytes(),
-            parent,
-            destination.as_bytes(),
-            &held,
-        )
+        reservation.move_exclusive(parent, stage.as_bytes(), parent, destination.as_bytes())
     });
     if let Err(error) = result {
         discard(parent, stage, &held)?;
@@ -124,8 +124,8 @@ pub(super) fn install(
     }
     // A successful rename is the commit point, even if later bookkeeping
     // fails. Never roll back the published application by its former name.
-    same(parent, destination.as_bytes(), &held)?;
-    reservation.release(&held)?;
+    reservation.same(parent, destination.as_bytes())?;
+    reservation.release()?;
     Ok(held)
 }
 
@@ -136,18 +136,19 @@ pub(super) fn hide(
     gone: &str,
     held: &Held,
 ) -> io::Result<()> {
-    same(holder, leaf, held)?;
-    let reservation = Reservation::create(parent, gone, held)?;
-    let result = reservation.move_exclusive(holder, leaf, parent, gone.as_bytes(), held);
+    let reservation = Reservation::for_directory(parent, gone, held)?;
+    reservation.same(holder, leaf)?;
+    reservation.create()?;
+    let result = reservation.move_exclusive(holder, leaf, parent, gone.as_bytes());
     if let Err(error) = result {
-        reservation.release(held)?;
+        reservation.release()?;
         return Err(error);
     }
-    same(parent, gone.as_bytes(), held)
+    reservation.same(parent, gone.as_bytes())
 }
 
 pub(super) fn discard(parent: &File, stage: &str, held: &Held) -> io::Result<()> {
-    Reservation::for_directory(parent, stage, held)?.require(held)?;
+    Reservation::for_directory(parent, stage, held)?.require()?;
     files::remove_tree(parent, stage.as_bytes(), &held.0)
 }
 
@@ -166,7 +167,7 @@ pub(super) fn recover(parent: &File) -> io::Result<()> {
             Err(e) => return Err(e),
         };
         let leaf = std::str::from_utf8(&name).map_err(|_| denied())?;
-        if Reservation::for_directory(parent, leaf, &held)?.matches(&held)? {
+        if Reservation::for_directory(parent, leaf, &held)?.matches()? {
             files::remove_tree(parent, &name, &held.0)?;
         }
     }

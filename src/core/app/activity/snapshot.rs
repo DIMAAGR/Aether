@@ -140,7 +140,8 @@ pub(super) fn create(logs: &Path, role: Role) -> io::Result<()> {
         for name in [READY, SERIAL] {
             let bytes = read_area(&current, name)?;
             let mut file = private_files::open(&target, name, false, true, false)?;
-            if !file.metadata()?.is_file() || file.metadata()?.len() != SIZE {
+            let metadata = file.metadata()?;
+            if !metadata.is_file() || metadata.len() != SIZE {
                 return Err(io::ErrorKind::InvalidData.into());
             }
             file.write_all(&bytes)?;

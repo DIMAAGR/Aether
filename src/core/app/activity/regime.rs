@@ -151,6 +151,8 @@ impl Regime {
 }
 
 pub(super) struct Installed<'a> {
+    #[cfg(feature = "telemetry")]
+    pub(super) generation: Option<[u8; 16]>,
     pub(super) fresh: Option<volume::SettingsTables>,
     pub(super) lease: &'a volume::Lease,
     pub(super) owner: [u8; 16],
@@ -210,6 +212,8 @@ pub(super) fn quickcore(
         );
     }
     let Installed {
+        #[cfg(feature = "telemetry")]
+        generation,
         lease,
         owner,
         store,
@@ -453,7 +457,14 @@ pub(super) fn quickcore(
         launch.log_plan();
     }
     stages::mark("quickcore.planned");
-    let (dest, _) = super::session_path(&workspace()?)?;
+    let root = workspace()?;
+    #[cfg(feature = "telemetry")]
+    let (dest, _) = match generation {
+        Some(id) => super::session_destination(&root, id),
+        None => super::session_path(&root)?,
+    };
+    #[cfg(not(feature = "telemetry"))]
+    let (dest, _) = super::session_path(&root)?;
     let trace = logs == LaunchLogs::Full;
     let _rotation = super::diagnostics::Rotation(trace);
     let scratch = if trace {

@@ -1,7 +1,7 @@
 //! Mapeamento Darwin de dados a partir de um objeto de arquivo já aberto.
 use super::{Protection, page_size};
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd};
-use std::os::unix::ffi::{OsStrExt, OsStringExt};
+use std::os::unix::ffi::OsStrExt;
 use std::{fs::File, io};
 
 pub(crate) fn lock_exclusive(file: BorrowedFd<'_>) -> io::Result<()> {
@@ -289,13 +289,15 @@ fn check_shm(file: &File, length: u64, access: i32) -> io::Result<bool> {
 /// resolved, as confinement grants need it. Never a guest path or global /tmp.
 /// Resolved once: confstr no longer works after the worker is confined, so
 /// the worker calls this before applying its profile.
-pub(crate) fn temporary_directory() -> io::Result<std::path::PathBuf> {
+/// Borrow the cached path even for callers that build a child path. Joining
+/// a child or setting TMPDIR copies what the caller needs into its own buffer.
+pub(crate) fn temporary_directory() -> io::Result<&'static std::path::Path> {
     static RESOLVED: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
     if let Some(path) = RESOLVED.get() {
-        return Ok(path.clone());
+        return Ok(path.as_path());
     }
     let path = resolve_temporary_directory()?;
-    Ok(RESOLVED.get_or_init(|| path).clone())
+    Ok(RESOLVED.get_or_init(|| path).as_path())
 }
 
 fn resolve_temporary_directory() -> io::Result<std::path::PathBuf> {
@@ -324,23 +326,26 @@ pub(crate) fn anonymous(length: u64) -> io::Result<File> {
 
 /// A private empty object for views whose unpopulated pages must fault with SIGBUS.
 pub(crate) fn empty_backing() -> io::Result<File> {
-    let mut path = temporary_directory()?.into_os_string().into_vec();
-    path.push(b'/');
+    const PREFIX: &[u8] = b"/aether-vm.";
+    const ENTROPY_BYTES: usize = 12;
+    let dir = temporary_directory()?.as_os_str().as_bytes();
+    // Allocate once for the directory, prefix, two digits per byte and NUL.
+    // A collision replaces only the suffix, preserving the original buffer.
+    let mut path = Vec::with_capacity(dir.len() + PREFIX.len() + 2 * ENTROPY_BYTES + 1);
+    path.extend_from_slice(dir);
     // Exclusive creation of a random name, not mkstemp. A confined worker
     // may create files only under the aether-vm. prefix, and mkstemp also
     // inspects the directory itself (ADR 079).
-    path.extend_from_slice(b"aether-vm.");
+    path.extend_from_slice(PREFIX);
     let base = path.len();
     let fd = loop {
-        let mut random = [0u8; 12];
+        let mut random = [0u8; ENTROPY_BYTES];
         // SAFETY: getentropy fills at most 256 bytes of this live buffer.
         if unsafe { libc::getentropy(random.as_mut_ptr().cast(), random.len()) } != 0 {
             return Err(io::Error::last_os_error());
         }
         path.truncate(base);
-        for byte in random {
-            path.extend_from_slice(format!("{byte:02x}").as_bytes());
-        }
+        crate::shared::algorithms::digest::append_hex(&mut path, &random);
         path.push(0);
         // SAFETY: path is NUL-terminated. O_EXCL creates a new object or fails.
         let fd = unsafe {
@@ -589,5 +594,18 @@ impl Drop for Pixels {
         // SAFETY: this value owns exactly this mapping, and no borrow of it
         // outlives the value.
         unsafe { libc::munmap(self.base.as_ptr().cast(), self.words * 4) };
+    }
+}
+
+#[cfg(test)]
+mod reconstrucao_directory {
+    use super::*;
+
+    #[test]
+    fn temporary_path_is_shared_across_callers() {
+        let first = temporary_directory().unwrap();
+        let second = temporary_directory().unwrap();
+        assert!(first.is_absolute());
+        assert!(std::ptr::eq(first.as_os_str(), second.as_os_str()));
     }
 }

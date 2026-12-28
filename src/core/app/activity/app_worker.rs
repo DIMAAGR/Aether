@@ -87,24 +87,26 @@ fn profile(
         let root = storage.root.canonicalize()?;
         let user = root.join("0");
         let android = user.join("Android");
+        let media = android.join("media");
         profile.open_entry(&root)?;
         if storage.all_files {
             profile.write(&user)?;
         } else {
             profile.open_entry(&user)?;
             profile.open_entry(&android)?;
-            profile.open_entry(&android.join("media"))?;
+            profile.open_entry(&media)?;
             if storage.later.is_some() {
                 profile.later(&user)?;
             }
         }
-        for name in ["data", "obb"] {
-            let shared = android.join(name);
-            profile.deny(&shared)?;
-            profile.open_entry(&shared)?;
+        let data = android.join("data");
+        let obb = android.join("obb");
+        for shared in [&data, &obb] {
+            profile.deny(shared)?;
+            profile.open_entry(shared)?;
         }
-        for name in ["data", "obb", "media"] {
-            profile.write(&android.join(name).join(package))?;
+        for shared in [&data, &obb, &media] {
+            profile.write(&shared.join(package))?;
         }
     }
     Ok(profile)
@@ -182,7 +184,8 @@ impl WorkerSpec<'_> {
         {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
-        let profile = profile(root, logs, store, app.package(), storage)?;
+        let package = app.package();
+        let profile = profile(root, logs, store, package, storage)?;
         let (binder, egl, owner) = endpoints()?;
         let mut command = crate::platforms::process::sealed(std::env::current_exe()?);
         let fd = process::inherit_private_fd(&mut command, binder.into());
@@ -212,11 +215,11 @@ impl WorkerSpec<'_> {
             .env("AETHER_TEST_TETHERING_APEX", "1")
             .env(
                 "AETHER_TEST_PROBE_DEVICE_DATA",
-                store.join("data/user_de/0").join(app.package()),
+                store.join("data/user_de/0").join(package),
             )
             .env(
                 "AETHER_TEST_PROBE_DATA",
-                store.join("data/data").join(app.package()),
+                store.join("data/data").join(package),
             )
             .env("AETHER_TEST_PROBE_SEQUENCE", sequence.to_string())
             .env("AETHER_TEST_INSTALLED_HASH", app.digest())
@@ -236,8 +239,10 @@ impl WorkerSpec<'_> {
             .stdin(Stdio::piped())
             .stdout(log(logs, &format!("{name}.stdout"))?)
             .stderr(log(logs, &format!("{name}.stderr"))?);
-        if !app.splits().is_empty() {
-            let splits: Vec<_> = (app.splits().iter())
+        let splits = app.splits();
+        if !splits.is_empty() {
+            let splits: Vec<_> = splits
+                .iter()
                 .map(|split| format!("{}={}", split.name, split.digest))
                 .collect();
             command.env("AETHER_TEST_INSTALLED_SPLITS", splits.join(","));
@@ -880,6 +885,9 @@ impl ReservedLaunch<'_> {
             .verify_dispatch_target(store, &launch.lease.root, &launch.owner)?;
         let (activity, storage, vold) = storage_channels()?;
         let host = VisualHost::prepare(app, activity, storage)?;
+        // The vold channel can close or send a second marker during the
+        // installd wait, projection or endpoint handoff. Each check protects
+        // the next step independently, including the final spawn.
         windows.configuration()?;
         launch.lease.binding.checked(store)?;
         let (command, (allocator, installed)) = launch.code.admit_direct(

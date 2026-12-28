@@ -206,7 +206,8 @@ fn verifier() -> io::Result<(VerifierDirectory, Command)> {
                 format!("não foi possível abrir ({error}) o apksigner.jar {origin}"),
             )
         })?;
-    if !input.metadata()?.is_file() || input.metadata()?.len() > MAX_JAR {
+    let metadata = input.metadata()?;
+    if !metadata.is_file() || metadata.len() > MAX_JAR {
         return Err(io::Error::other("apksig fora do perfil de arquivo regular"));
     }
     let mut jar = Vec::new();

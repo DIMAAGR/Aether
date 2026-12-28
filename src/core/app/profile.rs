@@ -49,7 +49,16 @@ pub(crate) fn begin(
     let Some(mode) = store.consume(actual)? else {
         return Ok(None);
     };
-    Capture::start(context, mode, continuous_time, Limits::default()).map(Some)
+    start(context, mode).map(Some)
+}
+
+/// Também atende o pedido explícito na própria chamada, sem escrever uma
+/// reserva em disco para o mesmo processo imediatamente consumir.
+pub(crate) fn start(
+    context: Context,
+    mode: crate::core::services::telemetry::activation::Mode,
+) -> io::Result<Capture> {
+    Capture::start(context, mode, continuous_time, Limits::default())
 }
 
 /// O limite usa a mesma base contínua da reserva, inclusive na suspensão.

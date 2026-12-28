@@ -176,6 +176,8 @@ mod volume;
 pub use crate::android::permissions::decisions::Decision;
 pub use regime::Regime;
 pub use crate::subsystems::environment::ManifestInstallSource;
+#[cfg(feature = "telemetry")]
+pub use visual::profiling::{ProfileMode, launch_profiled};
 pub use visual::{
     AppPermissions, Environment, InstallOptions, InstallPreview, Installation, InstalledApp,
     LaunchLogs, PendingApp, Usage, bind_installed_worker, check_visual_source, container_states,
@@ -190,10 +192,16 @@ pub use visual::{
 fn session_path(root: &Path) -> io::Result<(std::path::PathBuf, [u8; 16])> {
     let mut generation = [0; 16];
     process::entropy(&mut generation)?;
-    Ok((
+    Ok(session_destination(root, generation))
+}
+
+// A profiled opening already owns its generation. The worker handshake and
+// the directory must refer to that same session, without a second draw.
+fn session_destination(root: &Path, generation: [u8; 16]) -> (std::path::PathBuf, [u8; 16]) {
+    (
         root.join(format!("activity-{:032x}", u128::from_ne_bytes(generation))),
         generation,
-    ))
+    )
 }
 
 /// Inputs that no test batch rotates: the framework, the ART and own probes.
@@ -350,6 +358,8 @@ fn uptime_ns() -> io::Result<i64> {
 
 #[derive(Clone, Copy, PartialEq)]
 struct Launch {
+    #[cfg(feature = "telemetry")]
+    generation: Option<[u8; 16]>,
     entry: catalog::Entry,
     marks: Option<(i64, i64)>,
     regime: Regime,
@@ -454,7 +464,13 @@ fn session(
         _ => None,
     };
     let checkout = crate::platforms::runtime::root();
-    let (logs, generation) = session_path(workspace)?;
+    let (logs, generation) = match &phase {
+        #[cfg(feature = "telemetry")]
+        Phase::Preview(_, Some(Launch { generation: Some(id), .. })) => {
+            session_destination(workspace, *id)
+        }
+        _ => session_path(workspace)?,
+    };
     let _rotation = diagnostics::Rotation(logging == LaunchLogs::Full);
     // Only the public visual launch uses the prebuilt host. The diagnostic
     // activity command retains its own instrumentation and negative cohort.

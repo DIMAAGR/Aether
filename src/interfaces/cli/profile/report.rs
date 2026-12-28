@@ -1,11 +1,32 @@
 //! Invokes the permanent `tools/profile/` collector and HTML report builder.
 
 use super::options::ProfileOptions;
+use super::{CoreRequest, ProfileRequest};
 use crate::interfaces::cli::exit;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-pub(crate) fn run_profile(opts: &ProfileOptions) -> i32 {
+#[cfg(any(test, not(feature = "telemetry")))]
+pub(crate) fn run_profile(request: &ProfileRequest) -> i32 {
+    run_profile_with(request, |_| {
+        eprintln!("profile: Core capture is unavailable in this command");
+        exit::HOST
+    })
+}
+
+/// Seleção exclusiva. Uma recusa ou falha do Core deve chegar à interface
+/// sem acionar nova abertura ou disparar o laboratório como recuperação.
+pub(crate) fn run_profile_with(
+    request: &ProfileRequest,
+    core: impl FnOnce(&CoreRequest) -> i32,
+) -> i32 {
+    match request {
+        ProfileRequest::Lab(opts) => run_lab(opts),
+        ProfileRequest::Core(opts) => core(opts),
+    }
+}
+
+fn run_lab(opts: &ProfileOptions) -> i32 {
     let app_key = match opts.collector_app_key() {
         Ok(k) => k,
         Err(msg) => {
@@ -18,7 +39,10 @@ pub(crate) fn run_profile(opts: &ProfileOptions) -> i32 {
     let build_report = root.join("tools/profile/build_report.py");
     let prof_bin = root.join("target/profile-build/release/aether");
     if !collect.is_file() || !build_report.is_file() {
-        eprintln!("profile: tools/profile scripts not found in {}", root.display());
+        eprintln!(
+            "profile: tools/profile scripts not found in {}",
+            root.display()
+        );
         return exit::HOST;
     }
     if !prof_bin.is_file() {

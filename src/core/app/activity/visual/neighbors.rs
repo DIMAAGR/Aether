@@ -748,11 +748,10 @@ fn open_visible_neighbor_code(shared: &Arc<Shared>, guest_path: &str) -> io::Res
     if !before.is_file() || before.nlink() != 1 || before.len() > SOURCE_LIMIT {
         return Ok(None);
     }
-    let actual = crate::shared::algorithms::digest::sha256_stream_hex(&file, SOURCE_LIMIT)?;
+    let actual = crate::shared::algorithms::digest::sha256_stream(&file, SOURCE_LIMIT)?;
     file.seek(SeekFrom::Start(0))?;
     private_files::same_version(&before, &file.metadata()?)?;
-    let expected_hex: String = other.digest.iter().map(|b| format!("{b:02x}")).collect();
-    if actual != expected_hex {
+    if actual != other.digest {
         return Err(io::ErrorKind::PermissionDenied.into());
     }
     Ok(Some(file))

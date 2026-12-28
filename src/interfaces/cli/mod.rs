@@ -101,17 +101,19 @@ pub(crate) fn run(#[cfg(feature = "keystore")] entry: std::io::Result<i64>) -> E
         } as u8);
     }
     #[cfg(feature = "keystore")]
-    if raw_args.first().map(String::as_str) == Some("profile") {
-        let translated = match natural::parse_profile_command(&raw_args[1..]) {
-            Ok(t) => t,
-            Err(msg) => return ExitCode::from(usage_error(&msg) as u8),
+    if matches!(raw_args.first().map(String::as_str), Some("profile" | "run")) {
+        // Consume only the profile extensions here, before the natural parser
+        // can mistake them for unsupported options. Other runs keep their path.
+        let request = if raw_args[0] == "profile" {
+            profile::parse_profile_command(&raw_args[1..]).map(Some)
+        } else {
+            profile::parse_run_command(&raw_args[1..])
         };
-        let opts = match profile::ProfileOptions::parse_run_args(&translated.argv[1..]) {
-            Ok(Some(o)) => o,
-            Ok(None) => return ExitCode::from(usage_error("missing --profile") as u8),
+        match request {
+            Ok(Some(opts)) => return ExitCode::from(run_profile_request(&opts) as u8),
+            Ok(None) => {}
             Err(msg) => return ExitCode::from(usage_error(&msg) as u8),
-        };
-        return ExitCode::from(profile::run_profile(&opts) as u8);
+        }
     }
     if matches!(raw_args.first().map(String::as_str), Some("-h" | "--help" | "help")) {
         if let Some(topic) = raw_args.get(1).map(String::as_str) {
@@ -375,7 +377,7 @@ fn visual(action: &str, args: &[String], entry: std::io::Result<i64>) -> i32 {
         },
         ("run", args) => {
             match profile::ProfileOptions::parse_run_args(args) {
-                Ok(Some(opts)) => return profile::run_profile(&opts),
+                Ok(Some(opts)) => return run_profile_request(&opts),
                 Ok(None) => {}
                 Err(msg) => return usage_error(&msg),
             }
@@ -612,18 +614,30 @@ fn parse_launch(mut args: &[String]) -> Option<Launch<'_>> {
         target: target?,
         hold,
         logging: mode,
-        regime: regime.unwrap_or_else(|| {
-            if cfg!(feature = "bundled-runtime") {
-                Regime::QuickCore
-            } else {
-                Regime::default()
-            }
-        }),
+        regime: regime.unwrap_or_else(default_launch_regime),
         bench,
         repeat,
         environment,
         automation,
     })
+}
+
+#[cfg(feature = "keystore")]
+fn default_launch_regime() -> aether::activity::Regime {
+    use aether::activity::Regime;
+    if cfg!(feature = "bundled-runtime") {
+        Regime::QuickCore
+    } else {
+        Regime::default()
+    }
+}
+
+#[cfg(feature = "keystore")]
+fn run_profile_request(request: &profile::ProfileRequest) -> i32 {
+    #[cfg(feature = "telemetry")]
+    { profile::launch(request, default_launch_regime()) }
+    #[cfg(not(feature = "telemetry"))]
+    { profile::run_profile(request) }
 }
 
 #[cfg(all(test, feature = "keystore"))]
