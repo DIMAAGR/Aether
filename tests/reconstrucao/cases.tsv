@@ -64,3 +64,8 @@ R247-S1	lib	core::app::activity::visual::container::transaction::reconstrucao_st
 R247-S2	lib	core::app::activity::visual::container::transaction::reconstrucao_staging::exchange_after_check_never_publishes_a_replacement	keystore
 R247-S3	lib	core::app::activity::visual::container::transaction::reconstrucao_staging::removal_rechecks_source_and_recovers_only_its_reservation	keystore
 R247-S4	lib	core::app::activity::visual::container::transaction::reconstrucao_staging::lost_reservation_prevents_rollback	keystore
+R242-CALL1	tool:architecture	calls::tests::separates_receivers_arguments_and_nested_bodies	-
+R242-CALL2	tool:architecture	calls::tests::marks_control_flow_and_intervening_operations	-
+R242-CALL3	tool:architecture	calls::tests::exposes_opaque_macros_without_counting_tokens_as_calls	-
+R242-CALL4	tool:architecture	inventory_calls::tests::includes_binary_and_unselected_files_without_following_links	-
+R242-CALL5	python	tools.architecture.test_focused.FocusedTests.test_call_scanner_namespaces	-

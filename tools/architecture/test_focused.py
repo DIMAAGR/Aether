@@ -90,3 +90,10 @@ class FocusedTests(unittest.TestCase):
         for name in [prefix + "legacy", exact.replace("resolution::", "unknown::")]:
             self.assertFalse(focused.valid_name("tool:architecture", name, "-"))
         self.assertFalse(focused.valid_name("tool:architecture", exact, "telemetry"))
+
+    def test_call_scanner_namespaces(self):
+        for module in ("calls", "inventory_calls"):
+            name = f"{module}::tests::only_the_requested_case"
+            self.assertTrue(focused.valid_name("tool:architecture", name, "-"))
+            self.assertFalse(focused.valid_name("lib", name, "-"))
+            self.assertFalse(focused.valid_name("tool:architecture", f"{module}::other::run", "-"))

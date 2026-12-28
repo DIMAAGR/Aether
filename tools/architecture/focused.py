@@ -19,7 +19,11 @@ import sys
 ROOT = Path(__file__).resolve().parents[2]
 CASES = ROOT / "tests/reconstrucao/cases.tsv"
 TOOL_PREFIXES = (
-    "tests::", "layers::tests::", "metrics::tests::",
+    "tests::",
+    "layers::tests::",
+    "metrics::tests::",
+    "calls::tests::",
+    "inventory_calls::tests::",
     "layers::resolution::tests::reconstrucao_resolucao::",
 )
 TARGETS = {

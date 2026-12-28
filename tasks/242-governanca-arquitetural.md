@@ -29,3 +29,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 R242-HEADLESS isolou sete definições necessárias com e sem keystore. [Compilação sem a feature e TDD](../docs/research/reconstrucao/tdd_fronteiras.md#descoberta-durante-a-integração). O ajuste do manifesto ficou limitado às constantes, preservando os demais hunks locais.
 
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_resolucao.md). Quatro controles novos de resolução e um do executor passaram isoladamente. Permanecem em aberto macros, reexportações convergentes, globs externos e a execução sobre o produto.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_chamadas.md). Varredura física disponível com --calls. Revisão semântica em andamento por contrato, incluindo laços e invalidações.

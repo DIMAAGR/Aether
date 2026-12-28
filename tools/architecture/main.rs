@@ -1,6 +1,8 @@
 //! Follow Rust module declarations instead of scanning every file on disk.
 //! Otherwise an inactive backend, a test fixture or an obsolete file could
 //! change the result of the product's dependency check.
+mod calls;
+mod inventory_calls;
 mod layers;
 mod metrics;
 
@@ -92,6 +94,16 @@ fn scan(root: &Path, features: &[&str]) -> Scan {
 /// mistaken for analysis of Cargo's entire feature matrix.
 fn main() -> ExitCode {
     let features = std::env::args().skip(1).collect::<Vec<_>>();
+    if features == ["--calls"] {
+        let out = std::io::BufWriter::new(std::io::stdout().lock());
+        return match inventory_calls::run(Path::new("src"), out) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("incomplete call inventory: {error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     let names = features.iter().map(String::as_str).collect::<Vec<_>>();
     let (edges, issues, files) = scan(Path::new("src"), &names);
     for (source, target) in edges {
