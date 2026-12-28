@@ -93,6 +93,8 @@ mod app_languages;
 mod app_snapshot;
 mod app_worker;
 mod binder_domain;
+#[doc(hidden)]
+pub use binder_domain::session_broker;
 mod binder_policy;
 mod boot_files;
 

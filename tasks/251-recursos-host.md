@@ -35,3 +35,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_shared_access.md). Dois pilotos focais, uma alocação por resolução de alias e zero por classificação. Integração de política pendente.
 
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_native_poll.md). A repetição de um descritor perdia resultados no Darwin. Correção por índice e máscara. Dez consumidores unitários migrados. [Escrita Linux](../docs/research/reconstrucao/tdd_guest_poll.md) verificada em piloto com dublês. Pendente a referência Android.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_packet_cost.md). Envio de pacotes, [nomes e notas](../docs/research/reconstrucao/tdd_private_objects.md) e [comparador ppoll](../docs/research/reconstrucao/revisao_ppoll_reference.md) com controles focais. O diferencial efetivo fica para a fase autorizada.

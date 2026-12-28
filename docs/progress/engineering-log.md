@@ -95,6 +95,16 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-28 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Broker integration and cross-project inventory](../research/reconstrucao/tdd_broker_wire.md).** CLI, minimal library and Studio checks succeeded offline with one Cargo job. Frozen test hashes matched. 1,110 of 7,398 methods reviewed and 306 selectors registered. Full suites remain deferred.
+
+**2026-12-28 · [AET-251](../../tasks/251-recursos-host.md) · [Packet and file boundaries](../research/reconstrucao/tdd_packet_cost.md).** Small frame sends no longer allocate a frame on the heap. A zero-length suffix or interrupted wait after partial delivery shuts down the stream. Name lookup used two fresh allocations instead of four. Oversized notes were rejected.
+
+**2026-12-28 · [AET-247](../../tasks/247-admissao-identidade.md) · [Versioned container reads](../research/reconstrucao/tdd_admitted_read.md).** Each admitted reader parsed one receipt instead of two and rejected byte-identical replacements. Streaming now enforces the same file owner rule as mapped and copied data. Six focused cases passed.
+
+**2026-12-28 · [AET-245](../../tasks/245-perfil-controles.md) · [Profile installation identity](../research/reconstrucao/tdd_open_reservation.md).** An empty installation identity cannot claim a direct or next-opening capture. Rejection precedes entropy for direct claims and record access for Next. Old reservations remain readable and cancellable.
+
+**2026-12-28 · [AET-165](../../tasks/165-contrato-gates.md) · [SuspendBlockers in Inspector and Traces](../research/reconstrucao/tdd_broker_wire.md).** Nine native owner reports from two endpoints in one process reached Admin. One endpoint stayed dormant. The other activated twice, shared and released its assertion. Repeated inspection left the journal unchanged. Missing and corrupted records yielded Unknown. Studio compiled. Full hosted launch, GUI and timing remain open.
+
 **2026-12-28 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Core review and focused checks](../research/reconstrucao/tdd_native_poll.md).** 957 of 7,364 methods reviewed. Offline CLI and minimal library checks passed with 38 and 110 warnings. Health released all tracked descriptors. Frozen test inventory matched. No full suite or M00 run.
 
 **2026-12-28 · [AET-251](../../tasks/251-recursos-host.md) · [Darwin and guest poll](../research/reconstrucao/tdd_native_poll.md).** One native wait now preserves all masks for up to 1,024 tested aliases. The 128 single waits took zero fresh allocations, down from 256. Guest doubles recorded no vector growth. Android comparison pending.

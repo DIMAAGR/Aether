@@ -47,7 +47,7 @@ mod health {
         Err(io::ErrorKind::ConnectionReset.into())
     }
 }
-""" + function(source, "emit") + "\n" + entry + r"""
+""" + function(source, "append").replace("pub(super) fn", "fn") + "\n" + function(source, "emit") + "\n" + entry + r"""
 fn main() {
     if std::env::args().len()==1 {
         for failure in ["short","broken","clock"] {

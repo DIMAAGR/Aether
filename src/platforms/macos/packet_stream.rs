@@ -155,24 +155,46 @@ impl PacketStream {
                 return Err(io::ErrorKind::PermissionDenied.into());
             }
         }
-        let mut frame = Vec::with_capacity(HEADER + packet.len());
-        frame.extend_from_slice(&(packet.len() as u32).to_le_bytes());
-        frame.extend_from_slice(packet);
+        // Keep common frames (including a 216-byte vsync) in one small
+        // slice without reserving MAX_PACKET on a guest thread's stack.
+        let header = (packet.len() as u32).to_le_bytes();
+        let len = HEADER + packet.len();
+        let mut small = [0u8; 256];
+        let mut large;
+        let frame = if len <= small.len() {
+            small[..HEADER].copy_from_slice(&header);
+            small[HEADER..len].copy_from_slice(packet);
+            &small[..len]
+        } else {
+            large = Vec::with_capacity(len);
+            large.extend_from_slice(&header);
+            large.extend_from_slice(packet);
+            &large[..]
+        };
         let _turn = self.sending.lock().unwrap_or_else(|e| e.into_inner());
         // Until the first byte leaves, the packet can still be refused.
-        let mut sent = self.stream.send_files(&frame, files)?;
+        let mut sent = self.stream.send_files(frame, files)?;
+        if sent == frame.len() {
+            return Ok(packet.len());
+        }
         if sent == 0 {
             return Err(io::ErrorKind::BrokenPipe.into());
         }
-        if atomic && sent != frame.len() {
+        // After a prefix, no new record may follow a failed suffix. Keep
+        // the original transport error even if shutdown itself fails.
+        let abort = |error| {
+            let _ = self.stream.shutdown(std::net::Shutdown::Both);
+            Err(error)
+        };
+        if atomic {
             // Never wait in a nonblocking guest send or expose an incomplete
             // record if the host violated the configured send low-water mark.
-            let _ = self.stream.shutdown(std::net::Shutdown::Both);
-            return Err(io::ErrorKind::BrokenPipe.into());
+            return abort(io::ErrorKind::BrokenPipe.into());
         }
         let deadline = Instant::now() + PARTIAL_SEND;
         while sent < frame.len() {
             match self.stream.send(&frame[sent..]) {
+                Ok(0) => return abort(io::ErrorKind::BrokenPipe.into()),
                 Ok(count) => sent += count,
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
                     let left = deadline.saturating_duration_since(Instant::now());
@@ -181,19 +203,18 @@ impl PacketStream {
                         self.stream.shutdown(std::net::Shutdown::Both)?;
                         return Err(io::ErrorKind::BrokenPipe.into());
                     }
-                    fd_events::poll_one(
+                    if let Err(error) = fd_events::poll_one(
                         fd_events::Interest {
                             fd: self.as_fd(),
                             read: false,
                             write: true,
                         },
                         Some(left),
-                    )?;
+                    ) {
+                        return abort(error);
+                    }
                 }
-                Err(error) => {
-                    let _ = self.stream.shutdown(std::net::Shutdown::Both);
-                    return Err(error);
-                }
+                Err(error) => return abort(error),
             }
         }
         Ok(packet.len())

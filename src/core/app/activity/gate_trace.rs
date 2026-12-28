@@ -48,9 +48,12 @@ fn emit(out: &mut impl Write, observation: Observation, at: u64, pid: i32) -> io
         \"reason\":\"{reason}\",\"resources\":{resources}}}\n"
     )?;
     let len = line.position() as usize;
-    let row = &storage[..len];
-    // The supervisor and other threads also append. Retrying a suffix
-    // could splice it into another observation after a short write.
+    append(out, &storage[..len])
+}
+
+/// Traces from Health and the broker share one append-only journal with
+/// the supervisor. A retry of the suffix could splice two producers' rows.
+pub(super) fn append(out: &mut impl Write, row: &[u8]) -> io::Result<()> {
     if out.write(row)? != row.len() {
         return Err(io::ErrorKind::WriteZero.into());
     }

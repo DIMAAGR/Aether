@@ -41,6 +41,17 @@ struct Definition { id:&'static str, provider:&'static str }
 struct Gate { definition:&'static Definition, count:Count }
 mod gates {
     use super::*;
+    pub(super) const SUSPEND_ID:&str="power.suspend.blockers";
+    pub(super) static SUSPEND_CALLS:AtomicUsize=AtomicUsize::new(0);
+    pub(super) static LAST_SIZE:AtomicUsize=AtomicUsize::new(0);
+    pub(super) fn tree_with_suspend(s:&Session)->(Vec<Gate>,()) {
+        SUSPEND_CALLS.fetch_add(1, Relaxed);
+        LAST_SIZE.store(s.events.len(), Relaxed);
+        let mut rows=tree(s);
+        static BROKER:Definition=Definition {id:SUSPEND_ID, provider:"Broker"};
+        rows.push(Gate {definition:&BROKER, count:Count(&GATES)});
+        (rows,())
+    }
     pub(super) fn tree(_: &Session)->Vec<Gate> {
         TREES.fetch_add(1, Relaxed);
         static ROWS:[Definition;3] = [
@@ -68,6 +79,7 @@ impl Studio {
     }
     fn render(&mut self, narrow:bool, cx:&mut ())->Output {
 """ + prefix + guard + "return map; }" + query + r"""
+        let _ = suspend; // The GPUI detail, excluded here, owns the summary.
         Output::List(s.id.clone(), shown.iter().map(|g| g.definition.id).collect(),
                      current.as_ref().map(|g|g.definition.id))
     }

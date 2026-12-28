@@ -5,15 +5,21 @@ import unittest
 from .selecao import ROOT, function, pilot
 
 
-def run_case(case):
+def run_case(case, *, foreign_parent=False):
     container = (ROOT / "src/core/app/activity/visual/container.rs").read_text()
     private = (ROOT / "src/platforms/macos/private_files.rs").read_text()
+    admission = function(private, "open_private_object")
+    if foreign_parent:
+        # Exercise the production object check without changing file ownership.
+        needle = "dir.metadata()?.uid()"
+        assert admission.count(needle) == 1
+        admission = admission.replace(needle, "dir.metadata()?.uid().wrapping_add(1)")
     names = [
         "located", "receipt", "versioned_receipt", "stored_checked",
         "checked_receipt", "checked_directory", "stored_file_and_digest", "verify_admitted",
     ]
-    for helper in ("validate_admitted", "stream_base"):
-        if f"fn {helper}(" in container:
+    for helper in ("validate_admitted", "stream_base", "apk_parent", "with_receipt", "read_admitted"):
+        if f"fn {helper}" in container:
             names.append(helper)
     pilot(r"""
 use std::{fs::{self, File}, io::{self, ErrorKind, Read}, os::unix::fs::{MetadataExt, PermissionsExt},
@@ -84,7 +90,7 @@ mod files {
         file.read_to_end(&mut bytes)?;
         Ok((bytes,version))
     }
-""" + function(private, "same_version") + r"""
+""" + admission + "\n" + function(private, "same_version") + r"""
 }
 mod shared { pub mod algorithms { pub mod digest {
     use super::super::super::*;

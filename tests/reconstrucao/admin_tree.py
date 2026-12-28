@@ -11,6 +11,9 @@ def run(case):
     # The boundary is a parsed Event. Keep the owner's epoch logic intact.
     owner = owner[:owner.index("impl Snapshot {")] + owner[owner.index("#[derive(Default)]"):]
     gates = gates.replace("mod owner;", "mod owner {\n" + owner + "\n}")
+    suspend = (admin / "gates/suspend.rs").read_text().replace("use serde_json::Value;", "")
+    suspend = suspend[:suspend.index("    pub(crate) fn parse")] + suspend[suspend.index("    pub(crate) fn trace_text"):]
+    gates = gates.replace("mod suspend;", "mod suspend {\n" + suspend + "\n}")
     sessions = (admin / "sessions.rs").read_text()
     worker = sessions.split("pub fn worker_step", 1)[1].split("\n}", 1)[0]
     millis = (admin / "format.rs").read_text().split("pub fn millis", 1)[1].split("\n}", 1)[0]
@@ -26,7 +29,8 @@ mod sessions {
     pub type Sample = u32;
     pub struct Event {
         pub name:String, pub ms:f64, pub pid:Option<i32>, pub sample:Option<Sample>,
-        pub monotonic_ns:u64, pub snapshot:Option<gates::Snapshot>, pub journal_cut:bool,
+        pub monotonic_ns:u64, pub snapshot:Option<gates::Snapshot>,
+        pub suspend:Option<Box<gates::SuspendEndpoint>>, pub journal_cut:bool,
     }
     pub struct Journal(Vec<Event>, Cell<usize>);
     impl Journal {
@@ -61,7 +65,7 @@ mod sessions {
         assert_eq!(tree.len(),gates::GATES.len());
         assert_eq!(tree.iter().map(|g|g.definition.id).collect::<Vec<_>>(),[
             "session.environment","binder.authority","binder.names","runtime.managed",
-            "power.health","power.health.notifications","memory.pressure","network.control",
+            "power.health","power.health.notifications","power.suspend.blockers","memory.pressure","network.control",
             "content.provider","audio.policy","storage.volume","package.catalog",
             "keystore.custody","keystore.gatekeeper","display.authority","display.buffers",
             "display.presenter","app.process",
@@ -76,7 +80,7 @@ use gates::{State,Step,Gate,Snapshot};
 use sessions::{check,Event};
 fn e(name:&str,ms:u64,pid:i32)->Event {
     Event { name:name.into(),ms:ms as f64,pid:(pid>0).then_some(pid),sample:None,
-            monotonic_ns:ms*1_000_000,snapshot:None,journal_cut:false }
+            monotonic_ns:ms*1_000_000,snapshot:None,suspend:None,journal_cut:false }
 }
 fn find<'a>(rows:&'a [Gate],id:&str)->&'a Gate {
     rows.iter().find(|g|g.definition.id==id).unwrap()

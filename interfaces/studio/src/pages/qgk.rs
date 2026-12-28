@@ -12,7 +12,7 @@ use aether_admin::{
 };
 use gpui::{
     AnyElement, Context, Hsla, PathBuilder, SharedString, Window, canvas, div, point, prelude::*,
-    px, relative,
+    px, relative, uniform_list,
 };
 
 const NO_TRIM: &str = "Only the gate owner can decide a Trim request. Studio provides read-only inspection.";
@@ -30,6 +30,90 @@ fn holding(g: &Gate) -> bool {
         g.state,
         State::Acquired | State::Preparing | State::Retained | State::Draining
     )
+}
+
+// Admin has already validated the series and computed the totals. Move
+// its ordered rows into this frame's list rather than rereading the session.
+fn suspend_detail(
+    g: &Gate,
+    s: &Session,
+    header: gpui::Div,
+    summary: gates::SuspendSummary,
+) -> AnyElement {
+    let panel = col()
+        .gap(px(12.))
+        .child(header)
+        .child(label("SuspendBlockers · broker journal"))
+        .child(metric("Provider", g.definition.provider))
+        .child(metric("Resource", g.definition.resource))
+        .child(metric("Sharing scope", g.definition.scope))
+        .child(metric("Depends on", g.definition.parent.unwrap_or("nothing")));
+    if summary.state == State::NotObserved {
+        return panel
+            .child(body("No valid SuspendBlockers report in this session."))
+            .into_any_element();
+    }
+    let panel = panel
+        .child(body("Last report retained for each broker launch and endpoint. Current ownership is unconfirmed."))
+        .when(summary.partial, |d| {
+            d.child(notice("Partial history. Totals include only endpoints with complete records."))
+        })
+        .when(summary.endpoints.iter().any(|e| e.complete), |d| {
+            d.child(
+                div().flex().flex_wrap().children([
+                    metric("Consumers", summary.consumers.to_string()).pr(px(16.)),
+                    metric("Assertions", summary.resources.to_string()).pr(px(16.)),
+                    metric("Activations", summary.activations.to_string()),
+                ]),
+            )
+        });
+    let count = summary.endpoints.len();
+    if count == 0 {
+        return panel
+            .child(body("No valid report available."))
+            .into_any_element();
+    }
+    const ROW_HEIGHT: f32 = 204.;
+    let rows = uniform_list(
+        SharedString::from(format!("suspend-{}", s.id)),
+        count,
+        move |range: std::ops::Range<usize>, _, _| {
+            range.map(|i| {
+                let endpoint = &summary.endpoints[i];
+                let completeness = if endpoint.complete {
+                    "Complete"
+                } else {
+                    "Incomplete"
+                };
+                let status = if endpoint.closed {
+                    "Closed"
+                } else {
+                    "No closure reported"
+                };
+                col()
+                    .h(px(ROW_HEIGHT))
+                    .pt(px(8.))
+                    .child(strong(
+                        format!("Launch {} · Endpoint {}", endpoint.launch, endpoint.endpoint),
+                        12.,
+                    ))
+                    .child(small(format!("{completeness} · {status}")))
+                    .child(small(format!("Last report · {}", endpoint.state.name())))
+                    .child(small(format!("Reason · {}", endpoint.reason)))
+                    .child(small(format!(
+                        "Consumers {} · Assertions {}",
+                        endpoint.consumers, endpoint.resources
+                    )))
+                    .child(small(format!("Broker PID {}", endpoint.pid)))
+                    .child(small(format!("Sequence {}", endpoint.sequence)))
+                    .child(small(format!("Generation {}", endpoint.generation)))
+                    .child(small(format!("Monotonic time {} ns", endpoint.monotonic_ns)))
+            }).collect::<Vec<_>>()
+        },
+    )
+    .w_full()
+    .h(px(ROW_HEIGHT * count.min(3) as f32));
+    panel.child(rows).into_any_element()
 }
 
 impl Studio {
@@ -93,7 +177,14 @@ impl Studio {
                 .child(div().pt(px(18.)).child(map))
                 .into_any_element();
         }
-        let tree = gates::tree(&s);
+        // A refreshed session may reuse its ID. Keep the tree and detail
+        // together even if filtering hides the selected row.
+        let (tree, suspend) = if self.view.gate.as_deref() == Some(gates::SUSPEND_ID) {
+            let (tree, summary) = gates::tree_with_suspend(s);
+            (tree, Some(summary))
+        } else {
+            (gates::tree(&s), None)
+        };
         let shown: Vec<&Gate> = tree
             .iter()
             .filter(|g| {
@@ -127,7 +218,7 @@ impl Studio {
                         .pl(px(32.))
                         .border_l_1()
                         .border_color(t().line)
-                        .child(self.gate_detail(g, s)),
+                        .child(self.gate_detail(g, s, suspend)),
                 )
                 .child(
                     div()
@@ -143,7 +234,7 @@ impl Studio {
                 .gap(px(32.))
                 .child(main)
                 .child(split(
-                    self.gate_detail(g, s),
+                    self.gate_detail(g, s, suspend),
                     self.gate_side(g, &tree, s, cx),
                     300.,
                     narrow,
@@ -238,7 +329,7 @@ impl Studio {
             }))
             .child(
                 small(
-                    "Users shows the last reported consumer count. A dash means no count was published. Indentation shows dependencies.",
+                    "Users shows a single owner's last reported consumer count. Select SuspendBlockers for counts by endpoint. Indentation shows dependencies.",
                 )
                 .pt(px(16.)),
             )
@@ -275,6 +366,11 @@ impl Studio {
                         mono(format!("Owner snapshot · {}", snapshot.state.name()))
                             .text_color(tone(snapshot.state)),
                     );
+                } else if g.definition.id == gates::SUSPEND_ID {
+                    track = track.child(
+                        mono(format!("Broker reports · {}", g.state.name()))
+                            .text_color(tone(g.state)),
+                    );
                 } else if let Some(a) = from {
                     let held = out.unwrap_or(until).max(a);
                     let part = |x: f64, y: f64, c: Hsla| {
@@ -303,7 +399,7 @@ impl Studio {
                             .truncate()
                             .pl(px(8. + g.depth() as f32 * 12.))
                             .text_size(px(12.))
-                            .text_color(if from.is_some() || g.snapshot.is_some() {
+                            .text_color(if from.is_some() || g.snapshot.is_some() || g.definition.id == gates::SUSPEND_ID {
                                 t().text
                             } else {
                                 t().sub
@@ -426,11 +522,19 @@ impl Studio {
             .into_any_element()
     }
 
-    fn gate_detail(&self, g: &Gate, s: &Session) -> AnyElement {
+    fn gate_detail(
+        &self,
+        g: &Gate,
+        s: &Session,
+        suspend: Option<gates::SuspendSummary>,
+    ) -> AnyElement {
         let d = g.definition;
         let header = row()
             .child(grow().truncate().font_family(MONO).child(strong(d.id, 16.)))
             .child(mono(g.state.name()).text_color(tone(g.state)));
+        if let Some(summary) = suspend.filter(|_| d.id == gates::SUSPEND_ID) {
+            return suspend_detail(g, s, header, summary);
+        }
         let explanation = body(gates::explain(g, s));
         if let Some(snapshot) = g.snapshot {
             // The last published state can differ from the session verdict.
@@ -646,9 +750,9 @@ impl Studio {
             .collect();
         let base = s.started as f64;
         let scope = Scope::Session(s.id.clone());
-        // A notification subscription has no worker of its own.
-        // Search by the same owner ID the journal reader attached.
-        let word = if g.snapshot.is_some() {
+        // Search by the owner ID attached by Admin, even when the
+        // provider has no dedicated worker.
+        let word = if g.snapshot.is_some() || g.definition.id == gates::SUSPEND_ID {
             g.definition.id
         } else {
             g.definition.worker.unwrap_or("")

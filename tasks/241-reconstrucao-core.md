@@ -66,3 +66,5 @@ Sobre 9d4aa120, [diagnóstico consolidado](../docs/research/reconstrucao/diagnos
 28/12/2026 · [Evidências](../docs/research/reconstrucao/indices/revisoes.tsv). Após d83a14e6, 874 de 7358 métodos com decisão, 6484 pendentes. 248 seletores novos registrados. [Diário de continuidade](../docs/research/continuidade-pos-m06.md). Índice de revisão por método em TSV. As contagens não constituem aceite da bateria.
 
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_native_poll.md). 957 de 7364 métodos com decisão. 269 seletores novos cadastrados. Compilação offline da CLI e biblioteca mínima e integridade do legado aprovadas. [Abertura](../docs/research/reconstrucao/revisao_reserva_abertura.md) segue para a revisão de identidade.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_broker_wire.md). 1.110 decisões em 7.398 métodos e 306 seletores. Integração de emissão, leitura e duas gerações em processo privado. Nenhuma bateria de marco, legado ou M00.

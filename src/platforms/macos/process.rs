@@ -769,6 +769,47 @@ pub(crate) fn sealed(program: impl AsRef<std::ffi::OsStr>) -> std::process::Comm
     command
 }
 
+/// Claim the whole inherited set before starting workers or opening sockets.
+/// The launcher clears CLOEXEC only for the capabilities it transfers. A
+/// number reopened by the child must never silently replace a missing grant.
+///
+/// # Safety
+/// The caller is the sole owner of these inherited descriptors. Call once,
+/// before starting other threads. On validation failure none are adopted.
+#[cfg(feature = "keystore")]
+pub(crate) unsafe fn adopt_broker_fds(
+    raw: &[i32],
+    trace: bool,
+) -> io::Result<Vec<std::os::fd::OwnedFd>> {
+    use std::os::fd::{FromRawFd, OwnedFd};
+    for (index, &fd) in raw.iter().enumerate() {
+        // SAFETY: both getters only query status, even for invalid numbers.
+        if fd < 3 || raw[..index].contains(&fd) || unsafe { libc::fcntl(fd, libc::F_GETFD) } != 0 {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+    }
+    if trace {
+        let fd = *raw.last().ok_or(io::ErrorKind::InvalidInput)?;
+        // SAFETY: no transfer or pointer argument for F_GETFL.
+        let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
+        if flags < 0 || flags & (libc::O_ACCMODE | libc::O_APPEND) != libc::O_WRONLY | libc::O_APPEND {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+    }
+    let mut owned = Vec::with_capacity(raw.len());
+    for &fd in raw {
+        // SAFETY: all numbers are distinct, live and exclusively transferred
+        // at exec. Failure closes each previously adopted handle exactly once.
+        let handle = unsafe { OwnedFd::from_raw_fd(fd) };
+        // SAFETY: this handle remains exclusively owned until the move below.
+        if unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) } < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        owned.push(handle);
+    }
+    Ok(owned)
+}
+
 /// Transfer one private control endpoint only to the immediate child.
 #[cfg(feature = "keystore")]
 pub(crate) fn inherit_adapter_endpoint(

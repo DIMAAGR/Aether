@@ -19,6 +19,14 @@ pub(super) use installer::DispatchGate;
 #[path = "managed.rs"]
 mod managed;
 
+use crate::android::binder::FixturePrincipal as Principal;
+use layout::{Mode as BrokerMode, PROPERTIES};
+#[path = "broker_layout.rs"]
+mod layout;
+#[path = "session_broker.rs"]
+mod session;
+pub use session::session_broker;
+
 pub(super) struct Domain {
     receipt: install_receipt::Grant,
     setup: Option<visual_request::Decisions>,
@@ -26,24 +34,16 @@ pub(super) struct Domain {
     managed: managed::Plan,
     command: Command,
     trace: bool,
-    roles: Vec<String>,
-    launch: Option<&'static str>,
-    window: bool,
+    roles: Vec<layout::Role>,
+    mode: BrokerMode,
     app: Option<AdmittedApp>,
 }
-
-const PROPERTIES: [&str; 4] = ["system_server", "lmkd", "lmkd", "servicemanager"];
 
 pub(super) fn stream(control: &UnixStream) -> io::Result<UnixStream> {
     let file = unix_rights::receive_marked_descriptor(control.as_fd())?;
     let endpoint = UnixStream::from(OwnedFd::from(file));
     endpoint.peer_addr()?;
     Ok(endpoint)
-}
-
-fn receive(command: &mut Command, control: &UnixStream) -> io::Result<String> {
-    let endpoint = stream(control)?;
-    Ok(process::inherit_private_fd(command, endpoint.into()).to_string())
 }
 
 pub(super) fn log(logs: &Path, name: &str) -> io::Result<File> {
@@ -74,34 +74,20 @@ impl Domain {
         digest: &str,
         decisions: visual_request::Decisions,
     ) -> io::Result<Self> {
-        let mut roles = [
-            "servicemanager",
-            "system_server",
-            "apexd",
-            "hal_health_default",
-            "lmkd",
-            "lmkd",
-            "audioserver",
-            "gatekeeperd",
-            "keystore",
-        ]
-        .map(String::from)
-        .to_vec();
-        let launch = match phase {
-            Phase::Install => None,
-            Phase::Prepare => Some("--direct-provision-no-metrics"),
-            Phase::Preview(_, Some(owner)) => {
-                roles.push("hal_graphics_allocator_default".into());
-                roles.push(format!("visual-{}", owner.entry.app.stem()));
-                Some("--direct-visual-no-metrics")
-            }
+        let (mode, app) = match phase {
+            Phase::Install => (BrokerMode::Install, None),
+            Phase::Prepare => (BrokerMode::Prepare, None),
+            Phase::Preview(window, Some(owner)) => (
+                if window.is_some() { BrokerMode::Window } else { BrokerMode::Preview },
+                Some(owner.entry.app),
+            ),
             _ => return Err(io::ErrorKind::InvalidInput.into()),
         };
-        roles.extend(["shell", "netd", "vold", "installd"].map(String::from));
+        let roles = layout::roles(app);
         let mut command = crate::platforms::process::sealed(std::env::current_exe()?);
         command
             .current_dir(crate::platforms::runtime::root())
-            .args(["__hosted", "binder-domain"]);
+            .args(["__hosted", "session-broker", mode.tag(), app.map_or("-", |a| a.stem())]);
         for (key, value) in adapter.get_envs() {
             if let Some(value) = value {
                 command.env(key, value);
@@ -125,12 +111,8 @@ impl Domain {
             command,
             trace,
             roles,
-            launch,
-            app: match phase {
-                Phase::Preview(_, Some(owner)) => Some(owner.entry.app),
-                _ => None,
-            },
-            window: matches!(phase, Phase::Preview(Some(_), _)),
+            mode,
+            app,
         })
     }
 
@@ -146,62 +128,52 @@ impl Domain {
         control.set_write_timeout(Some(Duration::from_secs(5)))?;
         binding.checked(store)?;
         // Compare the complete, ordered plan before granting any endpoint.
-        let plan = format!(
-            "{}|{}|{}\n",
-            u8::from(self.window),
-            self.roles.join(","),
-            PROPERTIES.join(",")
-        );
+        let mut plan = if self.mode == BrokerMode::Window {
+            String::from("1|")
+        } else {
+            String::from("0|")
+        };
+        for (index, (name, _)) in self.roles.iter().enumerate() {
+            if index != 0 {
+                plan.push(',');
+            }
+            plan.push_str(name);
+        }
+        plan.push('|');
+        plan.push_str(&PROPERTIES.map(|(name, _)| name).join(","));
+        plan.push('\n');
         control.write_all(plan.as_bytes())?;
         let command = &mut self.command;
         command
             .stdin(Stdio::piped())
             .stdout(log(logs, "authority.stdout")?)
             .stderr(log(logs, "authority.stderr")?);
+        let areas = logs.join("session/dev/__properties__");
+        command.arg(&areas);
         process::inherit_adapter_endpoint(command, policy);
-        command.args(["--private-display", "1"]);
-        if self.app.is_some() {
-            command.arg(if self.window {
-                "--visual-window"
-            } else {
-                "--visual-preview"
-            });
+        if self.mode.visual() {
             process::inherit_adapter_endpoint(command, stream(&control)?);
-            if self.window {
+            if self.mode == BrokerMode::Window {
                 process::inherit_adapter_endpoint(command, stream(&control)?);
             }
         }
         let (compiler, endpoint) = UnixStream::pair()?;
-        command.arg("--artd-control");
         process::inherit_adapter_endpoint(command, endpoint);
         let artd =
             artd::Supervisor::new(command, compiler, logs, store, binding).with_trace(self.trace);
-        if let Some(flag) = self.launch {
-            command.arg(flag);
+        if self.mode != BrokerMode::Install {
             for _ in 0..2 {
                 process::inherit_adapter_endpoint(command, stream(&control)?);
             }
-        } else {
-            command.arg("--install-no-metrics");
         }
-        let areas = logs.join("session/dev/__properties__");
-        let mut grants = Vec::new();
         let (manager_peer, manager_properties) = UnixStream::pair()?;
         let (address, manager_address) = UnixStream::pair()?;
         let (system_peer, system_properties) = UnixStream::pair()?;
-        let fd = process::inherit_private_fd(command, system_peer.into());
-        grants.push(format!("{fd}:system_server"));
-        for role in &PROPERTIES[1..3] {
-            grants.push(format!("{}:{role}", receive(command, &control)?));
+        process::inherit_adapter_endpoint(command, system_peer);
+        for _ in &PROPERTIES[1..3] {
+            process::inherit_adapter_endpoint(command, stream(&control)?);
         }
-        let fd = process::inherit_private_fd(command, manager_peer.into());
-        grants.push(format!("{fd}:servicemanager"));
-        command
-            .arg("--properties")
-            .arg(&areas)
-            .arg(grants.join(","))
-            .arg("-");
-        command.arg("--readiness");
+        process::inherit_adapter_endpoint(command, manager_peer);
         process::inherit_adapter_endpoint(command, address);
         for name in ["u:object_r:servicemanager_prop:s0", "properties_serial"] {
             let file = File::options()
@@ -219,23 +191,18 @@ impl Domain {
         let mut manager = Some((reader.try_clone()?, manager_address, manager_properties));
         let read = process::inherit_private_fd(command, reader);
         let write = process::inherit_private_fd(command, writer);
-        let mut clients = Vec::new();
+        command.arg(read.to_string()).arg(write.to_string());
+        let mut clients = Vec::with_capacity(self.roles.len());
         let mut services = Vec::new();
         let mut plan = Some(self.installer);
         let mut installer = None;
         let mut system = Some((self.managed, system_properties));
         let mut managed = None;
-        for (index, role) in self.roles.iter().enumerate() {
+        let mut lmkd = false;
+        for (index, (role, principal)) in self.roles.iter().enumerate() {
             let (server, client) = UnixStream::pair()?;
-            let fd = process::inherit_private_fd(command, server.into());
-            let mut participant = format!("{fd}:{role}");
-            if index == 0 {
-                participant.push_str(&format!(":{read}:{write}"));
-            }
-            command.arg(participant);
-            // The second lmkd endpoint is reserved for recovery. The hosted
-            // profile currently never requests a replacement.
-            let spare = role == "lmkd" && self.roles[..index].iter().any(|prior| prior == role);
+            process::inherit_adapter_endpoint(command, server);
+            let spare = matches!(principal, Principal::Lmkd) && std::mem::replace(&mut lmkd, true);
             let client = if role == "system_server" {
                 let (owner, remote) = UnixStream::pair()?;
                 let (plan, properties) = system.take().ok_or(io::ErrorKind::InvalidData)?;
@@ -264,6 +231,8 @@ impl Domain {
             };
             clients.push(File::from(OwnedFd::from(client)));
         }
+        // Grant the optional journal only after preparing all sibling commands.
+        session::grant_trace(command, self.trace, logs);
         let child = Running(command.spawn()?);
         drop(self.command);
         for file in &clients {
@@ -284,7 +253,7 @@ impl Domain {
                 setup: self.setup,
                 store: store.to_owned(),
                 binding,
-                reopen: self.launch.is_some(),
+                reopen: self.mode != BrokerMode::Install,
                 app: self.app,
             },
         })

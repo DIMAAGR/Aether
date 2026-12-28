@@ -158,6 +158,20 @@ pub(crate) fn run() -> ExitCode {
             }
         }
         // Every service and the app leave with the domain.
+        #[cfg(feature = "keystore")]
+        "session-broker" => {
+            // SAFETY: the sealed Core command transfers its private descriptors
+            // to this single-use process before any worker or guest starts.
+            match unsafe { aether::activity::session_broker(rest) } {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(error) => {
+                    let _ = std::io::Write::write_fmt(
+                        &mut std::io::stderr(), format_args!("session-broker: {error}\n"),
+                    );
+                    ExitCode::FAILURE
+                }
+            }
+        }
         "binder-domain" => match aether::execution::process::follow_parent() {
             Ok(()) => m03::broker(rest),
             Err(error) => {

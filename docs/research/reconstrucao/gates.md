@@ -28,3 +28,18 @@ Fluxo com observador autorizado por sessão, sem diretório escolhido pelo consu
 | R165-09 | Comparar disponível desligado, observado e referência | Contar eventos e bytes, medir CPU, alocações e tempo com a metodologia de [perfil](plano_perfil.md), sem bateria antes da fase 4 |
 
 Reversão independente pela retirada da concessão do diário no Core. Preservar a via sem observador e o leitor de arquivos históricos. Falha em qualquer critério mantém a tarefa aberta. Serviços adicionais precisam de evidência do respectivo dono, sem criar um registro global paralelo.
+
+## Segundo dono observado na fase 3 · 28/12/2026
+
+O plano do Core agora atende também a power.suspend.blockers. Cada endpoint de SystemServer autorizado mantém as suas chaves e uma assertion IOKit enquanto o conjunto não está vazio. O observador não possui chaves ou assertion. A amostra inicial ocorre no handshake, sem pedido ao dono. Uma transição conta chaves distintas, sem divulgar nomes. A saída final só é informada depois do descarte local. Um erro terminal nunca equivale a uma liberação observada.
+
+| Prova | Evidência focal e limite |
+|---|---|
+| 01 e 07 | [INS1 e WIRE5](tdd_broker_wire.md) incluem uma instância nunca acionada e leituras repetidas em processo separado. Nenhuma linha adicional ou aquisição pelo leitor. |
+| 02 e 03 | [Elegibilidade e recusa](tdd_suspend_broker.md), [duplicação e falhas físicas](tdd_suspend_inspection.md). Somente SystemServer após o handshake recebe o observador. A política é conferida no pedido antes do efeito. |
+| 04 e 05 | [Dono e gerações](tdd_suspend_inspection.md). Saída parcial mantém o recurso, saída final libera. Reaquisição incrementa a geração. Encerramento da conexão é distinto de liberação com canal aberto. Trim remoto segue pendente. |
+| 06 | [IOKit](tdd_suspend_owner.md) com amostras externas por processo. [WIRE5](tdd_broker_wire.md) usa o mesmo dono e o emissor, incluindo encerramento ativo. Não há alegação sobre recursos de uma sessão Android inteira. |
+| 08 | [Contrato de produção](tdd_broker_wire.md), [leitura e apresentação em Traces](tdd_broker_reader.md), [Studio](tdd_broker_studio.md). Duas conexões no mesmo PID são distintas. Leitura parcial resulta em estado incerto. Compilação e provas isoladas não cobrem abertura da GUI ou lançamento completo. |
+| 09 | [Seleção](tdd_trace_decision.md), [sonda de Health](tdd_health_cost.md), [revisão dos custos](revisao_suspensao_leitura.md). Não há medição integrada de latência, CPU ou memória residente. |
+
+O schema 1 permanece reservado a Health. O [schema 2](tdd_broker_wire.md) mantém identidade por lançamento e endpoint, sequência local, contagens, geração e razão de encerramento. O consumidor trabalha sobre o último relato válido. Não usar o histórico para autorizar uma operação. A perda final sem bytes, a troca do arquivo por outro do mesmo tamanho e a demora do append síncrono continuam como riscos de diagnóstico. Nenhuma nova opção administrativa ou mudança de autorização.

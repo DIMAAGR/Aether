@@ -72,11 +72,20 @@ const INVALID: io::ErrorKind = io::ErrorKind::InvalidData;
 const VERSION: u8 = 2;
 const RECORD_SIZE: usize = Request::BOOT.end;
 
-impl Target {
-    pub(crate) fn require_session(self, binding: Binding) -> io::Result<()> {
-        if binding.instance == [0; 16] || binding.generation == 0 {
+impl Binding {
+    /// O manifesto admite uma instância toda zero. O perfil exige uma
+    /// identidade válida antes de reservar ou sortear a sessão de abertura.
+    pub(crate) fn require_installation(&self) -> io::Result<()> {
+        if self.instance == [0; 16] || self.generation == 0 {
             return Err(DENIED.into());
         }
+        Ok(())
+    }
+}
+
+impl Target {
+    pub(crate) fn require_session(self, binding: Binding) -> io::Result<()> {
+        binding.require_installation()?;
         let Some(current) = binding.session.filter(|id| *id != [0; 16]) else {
             return Err(DENIED.into());
         };
@@ -215,8 +224,11 @@ impl Store<'_> {
 
     pub(crate) fn arm(&self, target: Target, mode: Mode) -> io::Result<()> {
         let (_guard, binding) = self.acquire()?;
-        if matches!(target, Target::Session(_)) {
-            target.require_session(binding)?;
+        // Validar aqui mantém a consulta e o cancelamento de reservas v2
+        // antigas pelo mesmo dono, sem publicar uma reserva inconsumível.
+        match target {
+            Target::Next => binding.require_installation()?,
+            Target::Session(_) => target.require_session(binding)?,
         }
         if self.read(binding)?.is_some() {
             return Err(io::ErrorKind::AlreadyExists.into());

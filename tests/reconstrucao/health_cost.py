@@ -39,7 +39,7 @@ def instrument(extra):
         + "\npub mod wire {\n" + (android / "binder/wire.rs").read_text()
         + "\n}}}}\nmod info {\n" + (android / "health/info.rs").read_text()
         + "\n}\nmod inspection {\n" + observer + "\n}\n"
-        + owner + function(fixture, "call") + "\n" + function(trace, "emit")
+        + owner + function(fixture, "call") + "\n" + function(trace, "append").replace("pub(super) fn", "fn") + "\n" + function(trace, "emit")
     )
 
 

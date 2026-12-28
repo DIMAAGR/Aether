@@ -43,6 +43,9 @@ pub struct Event {
     /// Preserve the owner's clock even if a preceding line arrived late.
     pub monotonic_ns: u64,
     pub snapshot: Option<crate::gates::Snapshot>,
+    // Keep schema 2 separate from Health. Ordinary events only pay for
+    // an optional pointer, even in a journal with thousands of samples.
+    pub(crate) suspend: Option<Box<crate::gates::SuspendEndpoint>>,
     pub(crate) journal_line: usize,
     pub(crate) journal_cut: bool,
     pub ms: f64,
@@ -175,20 +178,41 @@ pub fn parse(text: &str) -> (Vec<Event>, Vec<Worker>) {
     let mut workers: Vec<Worker> = Vec::new();
     // Regimes that supervise only the Activity process name it differently.
     let bare = !text.contains("\"worker.");
+    // A short append followed by another producer can end in a newline
+    // and still lose a transition. Keep later records, but do not infer
+    // current ownership from an incomplete journal.
+    let mut lost = false;
     let mut lines = text.split_inclusive('\n');
     for (index, line) in lines.by_ref().take(MAX_EVENTS).enumerate() {
         let Some((v, name, at)) = event(line) else {
+            lost |= !line.trim().is_empty();
             continue;
         };
         // Owner records commit at newline. Preserve the legacy parser for
         // non-owner events even when the producer omitted a final newline.
-        let snapshot = if name == "qgk.snapshot" {
-            let Some(report) = crate::gates::Snapshot::parse(&v, line, at) else {
-                continue;
-            };
-            Some(report)
+        let (snapshot, suspend) = if name == "qgk.snapshot" {
+            match v["schema"].as_u64() {
+                Some(1) => {
+                    let Some(report) = crate::gates::Snapshot::parse(&v, line, at) else {
+                        lost = true;
+                        continue;
+                    };
+                    (Some(report), None)
+                }
+                Some(2) => {
+                    let Some(report) = crate::gates::SuspendEndpoint::parse(&v, line, at) else {
+                        lost = true;
+                        continue;
+                    };
+                    (None, Some(Box::new(report)))
+                }
+                _ => {
+                    lost = true;
+                    continue;
+                }
+            }
         } else {
-            None
+            (None, None)
         };
         let base = *origin.get_or_insert(at);
         let ms = at.saturating_sub(base) as f64 / 1e6;
@@ -243,6 +267,7 @@ pub fn parse(text: &str) -> (Vec<Event>, Vec<Worker>) {
             name,
             monotonic_ns: at,
             snapshot,
+            suspend,
             journal_line: index + 1,
             journal_cut: false,
             ms,
@@ -252,7 +277,7 @@ pub fn parse(text: &str) -> (Vec<Event>, Vec<Worker>) {
         });
     }
     if let Some(last) = events.last_mut() {
-        last.journal_cut = !text.ends_with('\n') || lines.next().is_some();
+        last.journal_cut = lost || !text.ends_with('\n') || lines.next().is_some();
     }
     (events, workers)
 }

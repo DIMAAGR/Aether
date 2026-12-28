@@ -252,8 +252,12 @@ pub(crate) fn create_note(dir: &File, name: &[u8], text: &str) -> io::Result<()>
 
 #[cfg(feature = "keystore")]
 pub(crate) fn read_note(dir: &File, name: &[u8]) -> io::Result<String> {
+    // The container index and transaction checks need the whole identity.
+    // readlinkat can succeed with a truncated prefix. One spare byte keeps
+    // an exact fit valid without resolving the same name a second time.
+    const NOTE_LIMIT: usize = 128;
     let name = component(name)?;
-    let mut text = vec![0_u8; 128];
+    let mut text = vec![0_u8; NOTE_LIMIT + 1];
     // SAFETY: a live directory, a terminated name and a buffer of that length.
     let length = unsafe {
         libc::readlinkat(
@@ -264,6 +268,9 @@ pub(crate) fn read_note(dir: &File, name: &[u8]) -> io::Result<String> {
         )
     };
     let length = usize::try_from(length).map_err(|_| io::Error::last_os_error())?;
+    if length > NOTE_LIMIT {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
     text.truncate(length);
     String::from_utf8(text).map_err(|_| io::ErrorKind::InvalidData.into())
 }
@@ -279,18 +286,22 @@ pub(crate) struct Entry {
 pub(crate) fn entry(dir: &File, name: &[u8]) -> io::Result<Entry> {
     use std::os::unix::ffi::OsStrExt;
     component(name)?;
-    let path = [path_of(dir)?.as_slice(), b"/", name].concat();
+    // Volume lookups and inotify scans need a fresh path per entry. Reuse
+    // the space left by F_GETPATH after truncating its output to the path.
+    let mut path = path_of(dir)?;
+    path.push(b'/');
+    path.extend_from_slice(name);
     let metadata = std::fs::symlink_metadata(std::ffi::OsStr::from_bytes(&path))?;
     let path = CString::new(path)?;
-    if stored_name(&path)? != name {
+    if !stored_name_matches(&path, name)? {
         // Another spelling on a volume that folds case, as in open_directory.
         return Err(io::ErrorKind::AlreadyExists.into());
     }
     Ok(Entry { path, metadata })
 }
 
-/// The name the volume keeps for the last component of a path.
-fn stored_name(path: &CStr) -> io::Result<Vec<u8>> {
+/// Compare the exact spelling on disk while the attribute buffer is live.
+fn stored_name_matches(path: &CStr, name: &[u8]) -> io::Result<bool> {
     // SAFETY: attrlist is a plain C structure for which all zeroes is valid.
     let mut wanted: libc::attrlist = unsafe { std::mem::zeroed() };
     wanted.bitmapcount = libc::ATTR_BIT_MAP_COUNT;
@@ -315,7 +326,7 @@ fn stored_name(path: &CStr) -> io::Result<Vec<u8>> {
     let (start, length) = (4 + word(4) as usize, word(8) as usize);
     reply
         .get(start..start + length.saturating_sub(1))
-        .map(<[u8]>::to_vec)
+        .map(|stored| stored == name)
         .ok_or_else(|| io::ErrorKind::InvalidData.into())
 }
 

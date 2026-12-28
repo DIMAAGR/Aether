@@ -22,7 +22,7 @@ pub(crate) use policy::visual_property_policy;
 pub(crate) mod wire;
 
 pub(crate) use context_transport::{
-    Arrival, ManagerChannel, SessionControl, hosted_visual_app, supervise,
+    Arrival, ManagerChannel, SessionControl, hosted_visual_app, supervise, supervise_observed,
 };
 use domain::Lease;
 pub(crate) use domain::{ContextError, ContextNode, Domain};

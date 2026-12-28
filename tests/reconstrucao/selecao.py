@@ -33,7 +33,7 @@ class Selection(unittest.TestCase):
         container = (ROOT / "src/core/app/activity/visual/container.rs").read_text()
         files = (ROOT / "src/platforms/macos/private_files.rs").read_text()
         names = ["receipt", "stored_with_digest", "stored_mapped_with_digest", "located"]
-        for new in ["versioned_receipt", "stored_checked"]:
+        for new in ["versioned_receipt", "stored_checked", "with_receipt"]:
             if f"fn {new}" in container:
                 names.append(new)
         consumers = "\n".join(function(container, n) for n in names)

@@ -31,3 +31,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_cli_perfil.md). Pedido direto por CLI integrado ao fluxo instalado com keystore e telemetry. Controles de próxima abertura, Settings e sessão real seguem pendentes.
 
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_profile_lock.md). R245-L1 a L4 verdes. Um openat por trava de perfil e permissões, codec v2 sem alocar, gramática única de permissões e validação dos nomes sem vetor. Sem expor controle de reserva pendente.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_open_reservation.md). Uma instância nula não autoriza captura direta nem reserva Next. Preservadas a abertura comum e a limpeza de intenções antigas.

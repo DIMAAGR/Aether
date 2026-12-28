@@ -36,7 +36,7 @@ class Trace(unittest.TestCase):
         pilot(FRESH_COUNTER + r"""
 use std::io::{self,Write};
 struct Observation { consumers:usize, generation:u64, resources:usize }
-""" + function(src, "emit") + r"""
+""" + function(src, "append").replace("pub(super) fn", "fn") + "\n" + function(src, "emit") + r"""
 fn main(){
     let mut storage=[0u8;384];
     let mut out=&mut storage[..];

@@ -170,48 +170,46 @@ fn versioned_receipt(dir: &File, name: &str) -> io::Result<(Manifest, std::fs::M
     Ok((manifest, version))
 }
 
+/// Manifest::parse confines every APK to package/ or a generation below it.
+/// Start from the borrowed installation so the caller can still check its
+/// receipt after the read. Only descendants need new file descriptors.
+fn apk_parent<'a>(dir: &File, manifest: &'a Manifest) -> io::Result<(File, &'a str)> {
+    let mut parts = manifest.base.split('/');
+    let file = parts.next_back().ok_or(ErrorKind::InvalidData)?;
+    let first = parts.next().ok_or(ErrorKind::InvalidData)?;
+    let mut place = files::open_directory(dir, first.as_bytes())?;
+    for part in parts {
+        place = files::open_directory(&place, part.as_bytes())?;
+    }
+    Ok((place, file))
+}
+
 /// The active base APK mapped read-only (`PROT_READ | MAP_PRIVATE`) and its
 /// verified SHA-256 hex digest, avoiding a full heap copy.
 fn base_mapped_with_digest(
     dir: &File,
     manifest: &Manifest,
 ) -> io::Result<(crate::platforms::memory::file::ReadOnlyMap, String)> {
-    let mut parts = manifest.base.split('/').peekable();
-    let mut place = dir.try_clone()?;
-    while let Some(part) = parts.next() {
-        if parts.peek().is_some() {
-            place = files::open_directory(&place, part.as_bytes())?;
-            continue;
-        }
-        let (map, before) =
-            files::map_versioned_object(&place, part.as_bytes(), SOURCE_LIMIT as usize)?;
-        let digest = sha256_hex(&map);
-        files::same_version(&before, &map.metadata()?)?;
-        if digest != manifest.sha256 {
-            return Err(invalid("o hash do APK não confere"));
-        }
-        return Ok((map, digest));
+    let (place, file) = apk_parent(dir, manifest)?;
+    let (map, before) =
+        files::map_versioned_object(&place, file.as_bytes(), SOURCE_LIMIT as usize)?;
+    let digest = sha256_hex(&map);
+    files::same_version(&before, &map.metadata()?)?;
+    if digest != manifest.sha256 {
+        return Err(invalid("o hash do APK não confere"));
     }
-    Err(ErrorKind::InvalidData.into())
+    Ok((map, digest))
 }
 
 /// The active base APK and its verified SHA-256 hex digest.
 fn base_with_digest(dir: &File, manifest: &Manifest) -> io::Result<(Vec<u8>, String)> {
-    let mut parts = manifest.base.split('/').peekable();
-    let mut place = dir.try_clone()?;
-    while let Some(part) = parts.next() {
-        if parts.peek().is_some() {
-            place = files::open_directory(&place, part.as_bytes())?;
-            continue;
-        }
-        let (bytes, _) = files::read_object(&place, part.as_bytes(), SOURCE_LIMIT as usize)?;
-        let digest = sha256_hex(&bytes);
-        if digest != manifest.sha256 {
-            return Err(invalid("o hash do APK não confere"));
-        }
-        return Ok((bytes, digest));
+    let (place, file) = apk_parent(dir, manifest)?;
+    let (bytes, _) = files::read_object(&place, file.as_bytes(), SOURCE_LIMIT as usize)?;
+    let digest = sha256_hex(&bytes);
+    if digest != manifest.sha256 {
+        return Err(invalid("o hash do APK não confere"));
     }
-    Err(ErrorKind::InvalidData.into())
+    Ok((bytes, digest))
 }
 
 /// The active base APK, with the digest the manifest promises.
@@ -415,11 +413,7 @@ fn others(dir: &File, manifest: &Manifest) -> io::Result<Vec<(ReadOnlyMap, Strin
     if manifest.splits().is_empty() {
         return Ok(Vec::new());
     }
-    let folders = manifest.base.rsplit_once('/').map_or("", |(folders, _)| folders);
-    let mut place = dir.try_clone()?;
-    for folder in folders.split('/') {
-        place = files::open_directory(&place, folder.as_bytes())?;
-    }
+    let (place, _) = apk_parent(dir, manifest)?;
     (manifest.splits().iter())
         .map(|(name, sha256)| {
             let file = crate::android::admission::split_file(name);
@@ -437,11 +431,7 @@ fn others(dir: &File, manifest: &Manifest) -> io::Result<Vec<(ReadOnlyMap, Strin
 
 /// The splits of an admitted app, in the order of `AdmittedApp::splits`.
 pub(super) fn admitted_splits(app: AdmittedApp) -> io::Result<Vec<ReadOnlyMap>> {
-    let dir = checked_directory(app)?;
-    let parts = others(&dir, &receipt(&dir, app.package())?)?;
-    if !(parts.iter().map(|(_, digest)| digest)).eq(app.splits().iter().map(|s| &s.digest)) {
-        return Err(ErrorKind::PermissionDenied.into());
-    }
+    let parts = read_admitted(app, others)?;
     Ok(parts.into_iter().map(|(map, _)| map).collect())
 }
 
@@ -1206,19 +1196,27 @@ pub(super) fn stored_with_digest(name: &str) -> io::Result<(File, Vec<u8>, Strin
     stored_checked(name, base_with_digest)
 }
 
-/// Both readers bind one digest to the receipt selected in this directory.
-/// An update can replace the receipt while the APK is being hashed. Reopen
-/// its name under the same descriptor to reject even a byte-identical swap.
 fn stored_checked<T>(
     name: &str,
     read: impl FnOnce(&File, &Manifest) -> io::Result<(T, String)>,
 ) -> io::Result<(File, T, String)> {
+    let (dir, (apk, digest)) = with_receipt(name, read)?;
+    Ok((dir, apk, digest))
+}
+
+/// A replacement while reading the APKs invalidates even byte-identical
+/// receipts. Reopen the name under the pinned directory, without parsing
+/// a second manifest that might describe a different set of splits.
+fn with_receipt<T>(
+    name: &str,
+    read: impl FnOnce(&File, &Manifest) -> io::Result<T>,
+) -> io::Result<(File, T)> {
     let dir = located(name)?;
     let (manifest, version) = versioned_receipt(&dir, name)?;
-    let (apk, digest) = read(&dir, &manifest)?;
+    let value = read(&dir, &manifest)?;
     let current = files::open(&dir, MANIFEST_NAME.as_bytes(), true, false, false)?.metadata()?;
     files::same_version(&version, &current)?;
-    Ok((dir, apk, digest))
+    Ok((dir, value))
 }
 
 /// The directory of an installed app.
@@ -1328,25 +1326,10 @@ pub(super) fn stored_file_and_digest(name: &str) -> io::Result<(File, File, Stri
 }
 
 fn stream_base(dir: &File, manifest: &Manifest) -> io::Result<(File, String)> {
-    // Keep the installation pinned for the receipt check. Only descendants
-    // need a new descriptor, starting from the borrowed installation.
-    let mut parts = manifest.base.split('/');
-    let filename = parts.next_back().ok_or(ErrorKind::InvalidData)?;
-    let mut place = None;
-    for part in parts {
-        let parent = place.as_ref().unwrap_or(dir);
-        place = Some(files::open_directory(parent, part.as_bytes())?);
-    }
-    let parent = place.as_ref().unwrap_or(dir);
-    let file = files::open(parent, filename.as_bytes(), true, false, false)?;
-    let before = file.metadata()?;
-    if !before.is_file()
-        || before.mode() & 0o7777 != 0o600
-        || before.nlink() != 1
-        || before.len() > SOURCE_LIMIT
-    {
-        return Err(ErrorKind::InvalidData.into());
-    }
+    let (parent, filename) = apk_parent(dir, manifest)?;
+    // Streaming must enforce the same owner and mode as mapping or
+    // copying. Verify the file version again after the full hash.
+    let (file, before) = files::open_private_object(&parent, filename.as_bytes(), SOURCE_LIMIT)?;
     let digest = crate::shared::algorithms::digest::sha256_stream_hex(&file, SOURCE_LIMIT)?;
     files::same_version(&before, &file.metadata()?)?;
     if digest != manifest.sha256 {
@@ -1358,21 +1341,27 @@ fn stream_base(dir: &File, manifest: &Manifest) -> io::Result<(File, String)> {
 /// Verifies the stored APK digest of an admitted app via streaming 64 KiB
 /// SHA-256 without allocating a `Vec<u8>`.
 pub(super) fn verify_admitted(app: AdmittedApp) -> io::Result<()> {
-    stored_checked(app.package(), |dir, manifest| {
-        validate_admitted(manifest, app)?;
+    read_admitted(app, |dir, manifest| {
         others(dir, manifest)?;
-        stream_base(dir, manifest)
+        stream_base(dir, manifest).map(drop)
     })
-    .map(drop)
+}
+
+/// Validate names, order and digests against the exact receipt used by
+/// this reader. The directory by itself never authorizes a later read.
+fn read_admitted<T>(
+    app: AdmittedApp,
+    read: impl FnOnce(&File, &Manifest) -> io::Result<T>,
+) -> io::Result<T> {
+    with_receipt(app.package(), |dir, manifest| {
+        validate_admitted(manifest, app)?;
+        read(dir, manifest)
+    })
+    .map(|(_, value)| value)
 }
 
 pub(super) fn admitted_bytes(app: AdmittedApp) -> io::Result<Vec<u8>> {
-    let dir = checked_directory(app)?;
-    let manifest = receipt(&dir, app.package())?;
-    if manifest.sha256 != app.digest() {
-        return Err(ErrorKind::PermissionDenied.into());
-    }
-    base(&dir, &manifest)
+    read_admitted(app, base)
 }
 
 pub fn list_containers() -> io::Result<Vec<String>> {

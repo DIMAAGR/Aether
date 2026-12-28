@@ -160,15 +160,26 @@ pub fn session(s: &Session, per_worker: usize) -> Vec<Record> {
     // formatting, then restore journal order even for equal timestamps.
     // These are historical reports. Only gates::tree derives current state.
     let first = rows.len();
-    for (event, report) in s
+    for event in s
         .events
         .iter()
         .rev()
-        .filter_map(|event| Some((event, event.snapshot.as_ref()?)))
+        .filter(|event| event.snapshot.is_some() || event.suspend.is_some())
         .take(per_worker)
     {
-        let id = report.gate_id();
-        let elapsed = report.monotonic_ns.saturating_sub(s.origin_ns);
+        let (id, pid, text) = if let Some(report) = event.snapshot.as_ref() {
+            let text = format!(
+                "qgk.snapshot schema=1 monotonic_ns={} pid={} generation={} state={} consumers={} resources={} policy={} resource={} reason={}",
+                report.monotonic_ns, report.pid, report.generation, report.state.name(),
+                report.consumers, report.resources, report.policy, report.resource, report.reason
+            );
+            (report.gate_id(), report.pid, text)
+        } else if let Some(report) = event.suspend.as_ref() {
+            (crate::gates::SUSPEND_ID, report.pid, report.trace_text())
+        } else {
+            continue;
+        };
+        let elapsed = event.monotonic_ns.saturating_sub(s.origin_ns);
         rows.push(Record {
             // Seconds are only for coarse ordering with other sources.
             // Preserve the original monotonic integer in every exported line.
@@ -177,13 +188,9 @@ pub fn session(s: &Session, per_worker: usize) -> Vec<Record> {
             severity: Severity::Info,
             source: Source::Runtime,
             scope: id.into(),
-            text: format!(
-                "qgk.snapshot schema=1 monotonic_ns={} pid={} generation={} state={} consumers={} resources={} policy={} resource={} reason={}",
-                report.monotonic_ns, report.pid, report.generation, report.state.name(),
-                report.consumers, report.resources, report.policy, report.resource, report.reason
-            ),
+            text,
             tag: "qgk.snapshot".into(),
-            pid: report.pid.to_string(),
+            pid: pid.to_string(),
             tid: String::new(),
             session: Some(s.id.clone()),
             batch: None,

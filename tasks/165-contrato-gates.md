@@ -48,3 +48,5 @@ Todos cabem no caminho já ativado por `-l`, sem custo quando ninguém pede evid
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_session_redaction.md). Cinco pilotos de ocultação verdes, incluindo o corte no meio de um valor. Sem alegar proteção de campos desconhecidos.
 
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_trace_decision.md). A sessão decide trace uma vez. A concessão Health exige confirmação no comando final. [Contagem](../docs/research/reconstrucao/tdd_health_cost.md) de amostras e [asserções IOKit](../docs/research/reconstrucao/tdd_suspend_owner.md) validadas separadamente. Pendente a identidade de cada conexão no broker e sua integração nas interfaces.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_broker_wire.md). O [segundo dono](../docs/research/reconstrucao/gates.md) chegou a Traces e ao Inspector por endpoint. WIRE5 cruzou o produtor IOKit e o consumidor Admin em processos isolados. A prova da sessão completa, a GUI, o Trim e R165-09 seguem pendentes.

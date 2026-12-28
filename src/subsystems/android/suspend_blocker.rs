@@ -53,3 +53,73 @@ impl SuspendBlockers {
         Ok(())
     }
 }
+
+/// A broker endpoint reports only its own holdings, never names or host IDs.
+/// Closed distinguishes teardown from an empty endpoint able to acquire again.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct Observation {
+    pub generation: u64,
+    pub consumers: usize,
+    pub resources: usize,
+    pub closed: bool,
+}
+
+/// Construct only for an observed endpoint. The callback must contain its own
+/// diagnostic errors, including when the transport exits through an error.
+pub(super) struct ObservedBlockers<F: FnMut(Observation)> {
+    owner: SuspendBlockers,
+    observe: F,
+    generation: Option<u64>,
+    consumers: usize,
+}
+
+impl<F: FnMut(Observation)> ObservedBlockers<F> {
+    pub(super) fn new(observe: F) -> Self {
+        let mut endpoint = Self {
+            owner: SuspendBlockers::default(),
+            observe,
+            generation: Some(0),
+            consumers: 0,
+        };
+        endpoint.publish(false);
+        endpoint
+    }
+
+    pub(super) fn change(&mut self, acquire: bool, name: &[u8]) -> io::Result<()> {
+        self.owner.change(acquire, name)?;
+        let count = self.owner.names.len();
+        if count != self.consumers {
+            // Exhausting diagnostics must neither wrap an epoch nor reject a
+            // successful host operation. Stop reporting on overflow.
+            if self.consumers == 0 {
+                self.generation = self.generation.and_then(|g| g.checked_add(1));
+            }
+            self.consumers = count;
+            self.publish(false);
+        }
+        Ok(())
+    }
+
+    fn publish(&mut self, closed: bool) {
+        if let Some(generation) = self.generation {
+            (self.observe)(Observation {
+                generation,
+                consumers: self.consumers,
+                resources: usize::from(self.owner.assertion.is_some()),
+                closed,
+            });
+        }
+    }
+}
+
+impl<F: FnMut(Observation)> Drop for ObservedBlockers<F> {
+    fn drop(&mut self) {
+        // The native destructor may abort on release failure. Only a returned
+        // destructor can establish that this endpoint no longer holds anything.
+        drop(std::mem::take(&mut self.owner));
+        if !std::thread::panicking() {
+            self.consumers = 0;
+            self.publish(true);
+        }
+    }
+}

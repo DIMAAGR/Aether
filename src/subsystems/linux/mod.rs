@@ -404,6 +404,46 @@ pub unsafe fn supervise_session_with_display(
     display: Option<(usize, crate::android::display::PrivateDisplay)>,
     artd: Option<std::os::unix::net::UnixStream>,
 ) -> std::io::Result<()> {
+    // SAFETY: the caller owns the same fixed-size areas and exclusive display.
+    unsafe {
+        supervise_observed_session(
+            policy,
+            participants,
+            readiness,
+            storage,
+            property_participants,
+            display,
+            artd,
+            None,
+        )
+    }
+}
+
+/// # Safety
+/// The caller owns the private fixed-size property areas for the entire session.
+/// The optional display is moved exclusively to the compositor-selected participant.
+/// The observer is borrowed only by scoped Binder workers.
+pub(crate) unsafe fn supervise_observed_session(
+    policy: std::os::unix::net::UnixStream,
+    participants: Vec<(
+        std::os::unix::net::UnixStream,
+        BinderFixturePrincipal,
+        Option<[std::os::fd::OwnedFd; 2]>,
+    )>,
+    readiness: (std::os::unix::net::UnixStream, std::fs::File, std::fs::File),
+    storage: (
+        std::path::PathBuf,
+        Option<std::path::PathBuf>,
+        Option<ActivityLaunch>,
+        bool,
+    ),
+    property_participants: Vec<(std::os::unix::net::UnixStream, BinderFixturePrincipal)>,
+    display: Option<(usize, crate::android::display::PrivateDisplay)>,
+    artd: Option<std::os::unix::net::UnixStream>,
+    observer: Option<
+        &(dyn Fn(usize, u64, crate::subsystems::android::suspend_blocker::Observation) + Sync),
+    >,
+) -> std::io::Result<()> {
     use crate::subsystems::android::properties::{Readiness, SessionAreas, SessionProduct};
     let (areas, private_userdata, launch, no_metrics) = storage;
     let hosted = crate::android::binder::hosted_visual_app(
@@ -445,7 +485,7 @@ pub unsafe fn supervise_session_with_display(
         product,
         no_metrics,
     )?;
-    crate::subsystems::android::binder::supervise(
+    crate::subsystems::android::binder::supervise_observed(
         policy,
         participants,
         Some((
@@ -458,6 +498,7 @@ pub unsafe fn supervise_session_with_display(
         control.map(|(launch, offers)| {
             crate::android::binder::SessionControl::Adapter(launch, offers)
         }),
+        observer,
     )
 }
 

@@ -10,7 +10,10 @@ use super::{
 };
 use crate::{
     platforms::{process, process_identity::ProcessIdentity, unix_rights},
-    subsystems::android::properties::{Readiness, serve_participant, serve_readiness},
+    subsystems::android::{
+        properties::{Readiness, serve_participant, serve_readiness},
+        suspend_blocker::{Observation, ObservedBlockers, SuspendBlockers},
+    },
 };
 use std::{
     collections::BTreeMap,
@@ -797,7 +800,56 @@ pub(crate) enum SessionControl {
     },
 }
 
+type SuspendObserver<'a> = dyn Fn(usize, u64, Observation) + Sync + 'a;
+type SuspendWatch<'a> = (usize, &'a SuspendObserver<'a>);
+
+fn suspend_watch<'a>(
+    index: usize,
+    identity: FixturePrincipal,
+    observer: Option<&'a SuspendObserver<'a>>,
+) -> Option<SuspendWatch<'a>> {
+    let observe = observer?;
+    // The original participant vector bounds the ordinal. Do not renumber
+    // after filtering roles or confuse two channels served by the same PID.
+    matches!(identity, FixturePrincipal::SystemServer).then_some((index + 1, observe))
+}
+
+enum Blockers<F: FnMut(Observation)> {
+    Plain(SuspendBlockers),
+    Observed(ObservedBlockers<F>),
+}
+
+impl<F: FnMut(Observation)> Blockers<F> {
+    fn change(&mut self, acquire: bool, name: &[u8]) -> io::Result<()> {
+        match self {
+            Self::Plain(owner) => owner.change(acquire, name),
+            Self::Observed(owner) => owner.change(acquire, name),
+        }
+    }
+}
+
 pub(crate) fn supervise(
+    policy: UnixStream,
+    participants: Vec<(UnixStream, FixturePrincipal, Option<[OwnedFd; 2]>)>,
+    readiness: Option<(ManagerChannel, Readiness)>,
+    property_participants: Vec<(UnixStream, FixturePrincipal)>,
+    display: Option<(usize, crate::android::display::PrivateDisplay)>,
+    artd: Option<UnixStream>,
+    control: Option<SessionControl>,
+) -> io::Result<()> {
+    supervise_observed(
+        policy,
+        participants,
+        readiness,
+        property_participants,
+        display,
+        artd,
+        control,
+        None,
+    )
+}
+
+pub(crate) fn supervise_observed(
     policy: UnixStream,
     participants: Vec<(UnixStream, FixturePrincipal, Option<[OwnedFd; 2]>)>,
     readiness: Option<(ManagerChannel, Readiness)>,
@@ -805,6 +857,7 @@ pub(crate) fn supervise(
     mut display: Option<(usize, crate::android::display::PrivateDisplay)>,
     mut artd: Option<UnixStream>,
     control: Option<SessionControl>,
+    observer: Option<&SuspendObserver<'_>>,
 ) -> io::Result<()> {
     let selection = admission::select_visual(
         participants.iter().map(|p| p.1),
@@ -1035,7 +1088,16 @@ pub(crate) fn supervise(
                 scope.spawn(move || {
                     let _client = client;
                     let _manager = manager_guard;
-                    serve(authority, channel, identity, notification, property, grant)
+                    let watch = suspend_watch(index, identity, observer);
+                    serve_with_observer(
+                        authority,
+                        channel,
+                        identity,
+                        notification,
+                        property,
+                        grant,
+                        watch,
+                    )
                 })
             })
             .collect();
@@ -1065,11 +1127,31 @@ pub(crate) fn supervise(
 
 fn serve(
     authority: &Authority,
+    channel: UnixStream,
+    identity: FixturePrincipal,
+    notification: Option<[OwnedFd; 2]>,
+    property: Option<ManagerChannel>,
+    display: Option<crate::android::display::PrivateDisplay>,
+) -> io::Result<()> {
+    serve_with_observer(
+        authority,
+        channel,
+        identity,
+        notification,
+        property,
+        display,
+        None,
+    )
+}
+
+fn serve_with_observer(
+    authority: &Authority,
     mut channel: UnixStream,
     identity: FixturePrincipal,
     notification: Option<[OwnedFd; 2]>,
     property: Option<ManagerChannel>,
     display: Option<crate::android::display::PrivateDisplay>,
+    watch: Option<SuspendWatch<'_>>,
 ) -> io::Result<()> {
     let mut pid = [0; 4];
     // The session can cancel a participant before its trusted worker starts.
@@ -1109,8 +1191,16 @@ fn serve(
     };
     let endpoint = Endpoint::new(pid, identity, notification);
     let Some(property) = property else {
-        return serve_endpoint(authority, &endpoint, channel, display, membership.is_some());
+        return run_endpoint(
+            authority,
+            &endpoint,
+            channel,
+            display,
+            membership.is_some(),
+            watch,
+        );
     };
+    // Only the first, validated ServiceManager receives the property channel.
     let revoke = property.socket.try_clone()?;
     std::thread::scope(|scope| {
         let publisher = scope.spawn(|| property.serve(|| authority.publish_readiness(&endpoint)));
@@ -1158,13 +1248,37 @@ fn local_channels_never_replace_or_revoke_a_process_membership() -> io::Result<(
 fn serve_endpoint(
     authority: &Authority,
     endpoint: &std::sync::Arc<Endpoint>,
+    channel: UnixStream,
+    display: Option<crate::android::display::PrivateDisplay>,
+    authenticated: bool,
+) -> io::Result<()> {
+    run_endpoint(authority, endpoint, channel, display, authenticated, None)
+}
+
+fn run_endpoint(
+    authority: &Authority,
+    endpoint: &std::sync::Arc<Endpoint>,
     mut channel: UnixStream,
     mut display: Option<crate::android::display::PrivateDisplay>,
     authenticated: bool,
+    watch: Option<SuspendWatch<'_>>,
 ) -> io::Result<()> {
     let netd = crate::android::netd::control::Peer::default();
     let identity = endpoint.principal;
-    let mut blockers = crate::subsystems::android::suspend_blocker::SuspendBlockers::default();
+    // Construct after the handshake. Keep the owner in this frame until
+    // endpoint cleanup has finished, including a failed reply after commit.
+    let mut blockers = match watch {
+        Some((ordinal, observe)) => {
+            let mut sequence = 0u64;
+            Blockers::Observed(ObservedBlockers::new(move |snapshot| {
+                if let Some(next) = sequence.checked_add(1) {
+                    sequence = next;
+                    observe(ordinal, next, snapshot);
+                }
+            }))
+        }
+        None => Blockers::Plain(SuspendBlockers::default()),
+    };
     let mut stacks = BTreeMap::<i64, Vec<TransactionFrame>>::new();
     let mut received_slots = BTreeMap::<u32, Vec<parcel::BufferReference>>::new();
     let mut asynchronous_caller = None;

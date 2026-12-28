@@ -1,0 +1,62 @@
+# linux-memory, arm64, 16 KiB. The comments are expected observations.
+page pagina # pagina 16384
+p mmap 0 16384 3 0x22 -1 0 # mmap endereco
+file abre @p+512 # abre descritor
+r abre @p+512 # abre descritor
+w abre @p+512 # abre descritor
+free_w fecha @w # fecha 0
+free_r fecha @r # fecha 0
+pipe chamada 59 @p+32 0x80800 # chamada 0
+# Poll the same reader four times. Position 2 is ignored, 5 is a regular file.
+fd0 grava32 @p+128 @r # grava32 ok
+ev0 grava32 @p+132 0xffff0001 # grava32 ok
+fd1 grava32 @p+136 @r # grava32 ok
+ev1 grava32 @p+140 0xffff0004 # grava32 ok
+fd2 grava32 @p+144 -1 # grava32 ok
+ev2 grava32 @p+148 0xffff0001 # grava32 ok
+fd3 grava32 @p+152 @r # grava32 ok
+ev3 grava32 @p+156 0xffff0005 # grava32 ok
+fd4 grava32 @p+160 @r # grava32 ok
+ev4 grava32 @p+164 0xffff0000 # grava32 ok
+fd5 grava32 @p+168 @file # grava32 ok
+ev5 grava32 @p+172 0xffff0101 # grava32 ok
+# Fresh anonymous timespec at offset 64 starts at zero. Never wait for input.
+badns grava64 @p+72 1000000000 # grava64 ok
+badtime chamada 73 @p+128 6 @p+64 0 8 # chamada erro 22
+untouched le @p+134 # le 255
+reset grava64 @p+72 0 # grava64 ok
+badptr chamada 73 1 1 @p+64 0 8 # chamada erro 14
+empty chamada 73 @p+128 5 @p+64 0 8 # chamada 0
+empty_in le @p+134 # le 0
+empty_out le @p+142 # le 0
+empty_neg le @p+150 # le 0
+empty_both le @p+158 # le 0
+empty_none le @p+166 # le 0
+mark escreve @p+256 # escreve ok
+send chamada 64 @w @p+256 1 # chamada 1
+ready chamada 73 @p+128 6 @p+64 0 8 # chamada 3
+r0lo le @p+134 # le 1
+r0hi le @p+135 # le 0
+r1lo le @p+142 # le 0
+r1hi le @p+143 # le 0
+r2lo le @p+150 # le 0
+r2hi le @p+151 # le 0
+r3lo le @p+158 # le 1
+r3hi le @p+159 # le 0
+r4lo le @p+166 # le 0
+r4hi le @p+167 # le 0
+r5lo le @p+174 # le 1
+r5hi le @p+175 # le 1
+drain read @r @p+264 1 # read 1
+value le @p+264 # le 90
+again chamada 73 @p+128 5 @p+64 0 8 # chamada 0
+close_r fecha @r # fecha 0
+closed chamada 73 @p+128 5 @p+64 0 8 # chamada 4
+dead0 le @p+134 # le 32
+dead1 le @p+142 # le 32
+dead2 le @p+150 # le 0
+dead3 le @p+158 # le 32
+dead4 le @p+166 # le 32
+close_w fecha @w # fecha 0
+close_file fecha @file # fecha 0
+unmap munmap @p 16384 # munmap 0

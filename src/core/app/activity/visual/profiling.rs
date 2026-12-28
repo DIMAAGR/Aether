@@ -94,19 +94,23 @@ impl Ticket {
         let instance = u128::from_str_radix(&details.instance, 16)
             .map_err(|_| denied)?
             .to_be_bytes();
+        let mut binding = Binding {
+            owner: volume.uid(),
+            volume: (volume.dev(), volume.ino()),
+            instance,
+            generation: details.generation,
+            session: None,
+        };
+        // Uma falha de entropia não deve ocultar uma instalação recusada
+        // pelo perfil. A sessão só existe após validar os fatos do recibo.
+        binding.require_installation()?;
         // One draw, disjoint bytes. The private control generation is never
         // exported, even in the detailed report.
         let mut random = [0; 24];
         process::entropy(&mut random)?;
         let generation = random[..16].try_into().unwrap();
         let correlation = u64::from_ne_bytes(random[16..].try_into().unwrap());
-        let binding = Binding {
-            owner: volume.uid(),
-            volume: (volume.dev(), volume.ino()),
-            instance,
-            generation: details.generation,
-            session: Some(generation),
-        };
+        binding.session = Some(generation);
         self.capture(binding, generation, correlation, || launch(generation))
     }
 }

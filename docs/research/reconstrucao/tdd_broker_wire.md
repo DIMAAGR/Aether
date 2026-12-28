@@ -1,0 +1,40 @@
+# AET-165 · Concessão privada do broker de produção
+
+Sobre ed262133. [Dependências e alternativas](revisao_broker_suspend.md). O backend congelado m03 possui um parser de fixtures que aceita papéis e topologias fora dos planos do Core. Não lhe atribuir autorização de instrumentação. Concentrar no Core o plano fixo enviado por Domain e a seleção do receptor de produto. O ingresso antigo binder-domain permanece disponível às fixtures. O filho de produto segue o pai antes de obter as concessões e não cria outro supervisor. Preservar o fluxo sem coleta e os tipos de supervisor públicos. Sem alteração de Settings ou opção de usuário. Desligar o novo destino se qualquer teste de isolamento indicar cruzamento. Não declarar paridade integrada com a sessão real antes da prova própria.
+
+Layout interno para o processo selado. Transmitir um modo fechado (instalação, provisionamento, visual ou janela) e o stem visual se aplicável. A raiz de propriedades vem do supervisor. Descritores na ordem de concessão do Core, sem repetir por argumento os nomes já acordados no plano. Política, preview e entrada quando aplicáveis, artd, pedido de Activity e sinal quando aplicáveis, quatro propriedades na ordem fixa, prontidão, duas regiões privadas, pipe de notificação do manager e endpoints do plano. A saída do journal pode ser concedida somente no final do comando do broker, via autorização tipada e flag final. Os serviços não recebem esse descritor. Sem transporte por TLS, stderr ou variável de ambiente global. Conferir contagem, números distintos e acesso antes da adoção. Proteger próxima execução por CLOEXEC. Sem substituir autorização de política ou validação da identidade remota.
+
+- R165-WIRE1. Exercitar a forma exata das quatro topologias, ordens, ausências, canal extra, composição inválida e alias de FD com o journal. Testar o negativo antes de abrir display ou transferir propriedade. Confirmar que a rota de laboratório permanece separada.
+- R165-WIRE2. Emissão fechada, inclusive máximos, zero, retomada e descarte. Schema 2 de qgk.snapshot, 15 campos. Gate power.suspend.blockers, política last_consumer, recurso idle_sleep_assertion. Estados dormant, active, released e closed. Motivos never_requested, live_blockers, last_consumer_left e endpoint_closed respectivamente. launch é um inteiro não zero aleatório por broker observado. endpoint e sequence começam em um. Nenhum nome de chave ou descritor no arquivo. Escrever cada linha com um único append limitado sem copiar fragmento em caso de escrita curta.
+- R165-WIRE3. Falha de relógio, escrita interrompida ou curta desarma a saída, nunca a política. Registrar perda só uma vez. Testar um destino real anônimo e saída simulada, sem lançar worker. O contador de sequência pertence ao endpoint, sob controle do transporte.
+- R165-WIRE4. Check estrutural do emissor e receptor, desativado sem abrir destino, descritores de teste reais em processo próprio e validação da concessão antes da adoção. Prever replay de sequência, perda final e dois endpoints no consumidor. Caso de sessão real e medição de latência continuam na fase 4.
+
+## Cruzamento produtor–leitor antes da prova
+
+R165-WIRE5. Em processo Darwin próprio, usar os módulos reais do dono e IOKit com duas instâncias, uma jamais acionada. O sink do piloto recebe o ordinal e uma sequência por instância. Capturar as linhas reais de Delivery e carregar os mesmos bytes por sessions::parse, QGK Inspector e Traces em leitor independente. A prova exige identidade u64 integral acima de 2^53, duas gerações, fechamento, zero saldo e leituras repetidas sem emitir linhas. Controle negativo por omissão de uma amostra intermediária válida, exigindo estado parcial, com erro acordado entre os dois lados ainda detectável. Não simula o processo hospedado nem a interface gráfica. Não contar como proveniência de uma sessão real.
+
+## Sequência de transferência
+
+R165-WIRE6. follow_parent cria uma fila e uma thread de monitoramento. O contrato de adoção exige ausência de outra thread e de alocação de descritores antes da transferência. Exigir a ordem parse, adoção, monitor do pai, abertura do display. Rejeitar a criação de um monitor pelo chamador do broker novo e preservar o uso do monitor no caminho legado. A conferência de getppid após a assinatura continua a recusar pai perdido. O período antes do monitor só aceita a topologia limitada e toma posse das concessões, sem espera por mensagens.
+
+R165-WIRE7, test_role_cost. Ao trocar a gramática das fixtures pelo mesmo plano de produção em pai e filho, o primeiro Green ainda construía um String por nome, inclusive nos papéis estáticos. Instrumentar uma montagem dos dois perfis, com e sem aplicação visual. Exigir um vetor e no máximo um nome dinâmico. Guardar a ordem, a contagem de lmkd e o stem visual. O método de custo mede o plano em memória, não inclui o parse de argumentos do processo ou as chamadas de herança.
+
+## Evidências e limites
+
+Base ed262133, macOS 27.0 arm64, rustc 1.100.1 e Python 3.11.6. Executar um método por vez com evidence-run e python3 -B -m unittest seguido do nome exato em [cases.tsv](../../../tests/reconstrucao/cases.tsv). Recibos com prefixo run-20261228-. [Pilotos](../../../tests/reconstrucao/broker_wire.py). A [revisão independente](revisao_broker_wire.md) descreve a ordem e os contratos nas duas extremidades. As observações sobre Strings do primeiro corte precedem WIRE7.
+
+| Caso | Red | Green | Refactor |
+|---|---|---|---|
+| R165-WIRE1 | 203655.3MhVTDXh | 204105.nBEpMlLp | 205010.vo9wS5Z4 |
+| R165-WIRE2 | 203656.hfWyBu0v | 204114.R7irn6um | 205012.p64SbceP |
+| R165-WIRE3 | 203656.TmcsgbLe | 204115.UWg3fQd4 | 205012.RV6OvyuF |
+| R165-WIRE4 | 203658.8HFaRJwf | 204116.CCjU44i3 | 205013.7djzwYEz |
+| R165-WIRE5 | cruzamento com controle de perda | 204442.6bFW5hw7 | 205014.b9Tbzi7H |
+| R165-WIRE6 | 204711.K37TvsYa | 204734.0LhqOLjF | 205020.Ej6UQfGQ |
+| R165-WIRE7 | 204846.87a0att7 | 204914.5SFOWJQG | 205020.MYBP4GKP |
+
+Os Red de WIRE1–4 demonstram ausência das novas entradas. WIRE5 é verificação de integração dos dois lados previamente desenvolvidos em TDD. WIRE6 falhou pela thread antecipada e WIRE7 por 14 alocações no plano de instalação. O plano passou a emprestar os nomes fixos, uma alocação para 13 papéis e duas para 15 incluindo o nome visual. O adaptador recebe os mesmos nomes em texto na ordem original. Na fronteira do subprocesso o layout fixo substitui o envio e a interpretação desses nomes para cada canal. A forma admitida tem 24, 26, 29 ou 30 descritores antes do journal. Duplicatas são rejeitadas na gramática e defensivamente na transferência unsafe. O limite pequeno é fixado pela topologia. Não foi criado um registro de recursos global.
+
+Em WIRE5 o dono efetua chamadas reais a IOKit no Darwin. São nove linhas para duas instâncias do mesmo PID com launch igual a u64::MAX para desafiar precisão. Uma permanece sem pedido. A outra compartilha, libera, reativa e sai ativa. Após o descarte, o detalhe tem dois fechamentos, nenhum recurso, duas ativações. A verificação negativa remove uma linha e exige Unknown. O leitor não abre o serviço e preserva os bytes. O sink local substitui o caminho de transporte, o relógio é fixo e a sessão de leitura está marcada como viva. A inspeção física separada está em [SUSP3](tdd_suspend_owner.md). O [controle do transporte](tdd_suspend_broker.md) exercita handshake e decisão. Não foi lançada uma sessão completa de aplicativo nem testada a GUI.
+
+A escrita limitada de uma linha inteira é comum aos dois schemas. Os pilotos de Health receberam a dependência no extrator, sem alterar expectativas. MEM 205021.z1aYET31, LOSS 205022.rtjFWdDP, COST1 e COST2 205022.syMkmOmX e 205023.TzVl3yVQ, PLAN1 205023.rckzXWHG e WORKER 205024.EoRh4Dlc verdes. [Leitura administrativa](tdd_broker_reader.md) e [Studio](tdd_broker_studio.md). Uma perda final sem bytes e sem evento posterior não pode ser detectada pelo journal. A latência de append no caminho do broker continua pendente. Sem inferência de posse atual ou Trim remoto.

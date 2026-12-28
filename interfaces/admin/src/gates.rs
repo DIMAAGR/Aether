@@ -1,10 +1,12 @@
 //! QGK lifecycle derived from the session journal.
 //!
-//! AET-165 starts with health notifications. Other gates retain their
-//! event-based evidence. A worker lifetime cannot prove resource ownership.
+//! Health notifications and suspend blockers have separate owners. Other
+//! gates retain their lifecycle evidence. A worker cannot prove resource use.
 use crate::sessions::{Event, Sample, Session, worker_step};
 mod owner;
+mod suspend;
 pub use owner::Snapshot;
+pub use suspend::{SUSPEND_ID, SuspendEndpoint, SuspendSummary, suspend};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Step {
@@ -202,6 +204,15 @@ pub const GATES: &[Definition] = &[
         "Battery HAL (Rust)",
         "per callback set",
         "Host power notification",
+        &[],
+    ),
+    gate(
+        SUSPEND_ID,
+        Some("runtime.managed"),
+        None,
+        "Binder broker",
+        "per SystemServer endpoint",
+        "Idle sleep assertion",
         &[],
     ),
     gate(
@@ -413,6 +424,11 @@ impl Gate {
 
 /// Parents first, children directly below them.
 pub fn tree(session: &Session) -> Vec<Gate> {
+    tree_with_suspend(session).0
+}
+
+/// Inspector uses the same projection for the tree and endpoint detail.
+pub fn tree_with_suspend(session: &Session) -> (Vec<Gate>, SuspendSummary) {
     fn add(parent: Option<&str>, rows: &mut Vec<Gate>) {
         for definition in GATES.iter().filter(|d| d.parent == parent) {
             rows.push(Gate {
@@ -431,9 +447,19 @@ pub fn tree(session: &Session) -> Vec<Gate> {
     add(None, &mut rows);
     let mut collected = None;
     let mut consumer_gone = false;
+    let mut blockers = suspend::Series::default();
     // Share one historical traversal. The first collected event is chosen
     // in journal order, independently of the timestamps used to display marks.
     for event in &session.events {
+        // Owner snapshots contain no lifecycle marks or worker samples.
+        // Keep Health's process epochs separate from Binder endpoints.
+        if let Some(report) = event.suspend.as_deref() {
+            blockers.observe(report);
+            continue;
+        }
+        if event.snapshot.is_some() {
+            continue;
+        }
         if collected.is_none() && event.name == "session.core.collected" {
             collected = Some(event);
         }
@@ -444,20 +470,44 @@ pub fn tree(session: &Session) -> Vec<Gate> {
         }
     }
     let live = session.is_live();
+    let summary = blockers.finish(session);
     for gate in &mut rows {
         if gate.definition.id == owner::ID {
             // The subscription has no worker or historical marks. Its
             // dedicated epoch reader alone can establish ownership.
             *gate = owner::derive(gate.definition, session);
+        } else if gate.definition.id == SUSPEND_ID {
+            gate.state = summary.state;
+            gate.activations = summary.activations;
         } else {
             gate.finish(collected, consumer_gone, live);
         }
     }
-    rows
+    (rows, summary)
 }
 
 /// Answers "why is this still available?" with recorded facts only.
 pub fn explain(gate: &Gate, session: &Session) -> String {
+    if gate.definition.id == SUSPEND_ID {
+        let summary = suspend(session);
+        if summary.endpoints.is_empty() {
+            return "No valid blocker report from the Binder broker.".into();
+        }
+        let closed = summary
+            .endpoints
+            .iter()
+            .filter(|e| e.closed && e.complete)
+            .count();
+        let scope = if summary.partial {
+            "Partial journal. Complete series only"
+        } else {
+            "Last reports"
+        };
+        return format!(
+            "{scope} · {} endpoints, {closed} closed, {} consumers, {} resources.",
+            summary.endpoints.len(), summary.consumers, summary.resources
+        );
+    }
     if gate.definition.id == owner::ID {
         return owner::explain(gate);
     }
