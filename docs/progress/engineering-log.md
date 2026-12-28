@@ -95,6 +95,10 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-28 · [AET-245](../../tasks/245-perfil-controles.md) · [Expiry and admission](../research/reconstrucao/tdd_boot.md).** Three new cases checked a simulated boot change, live Darwin reads and reuse of stable results. The [opening control](../research/reconstrucao/tdd_ponte.md) then consumed a single reservation using host clocks and synthetic authorization.
+
+**2026-12-28 · [AET-244](../../tasks/244-perfil-hierarquico.md) · [Clock and stage routing](../research/reconstrucao/tdd_ponte.md).** Five exact controls verified clock conversion, producer lifetime, revocation, nested dispatch and the timed adapter. The library kept 11 warnings. No production capture enabled.
+
 **2026-12-28 · [AET-246](../../tasks/246-bases-core.md) · [Configuration and admission](../research/reconstrucao/tdd_configuracao.md).** Four new checks and a characterization ran individually. Shape, engine and zoom share a decoder. Admission uses explicit facts and retains the original reader error. The library test build succeeded in 165600.idzepE2N.
 
 **2026-12-28 · [AET-246](../../tasks/246-bases-core.md) · [Runtime assets](../research/reconstrucao/tdd_recursos.md).** Three focused controls covered shared selection, lazy window resolution and repeated validation. The library built in 164900.w0aNrKJG. No launcher or guest was started.

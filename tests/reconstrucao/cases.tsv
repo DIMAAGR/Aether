@@ -47,3 +47,12 @@ R242-L1	tool:architecture	layers::resolution::tests::reconstrucao_resolucao::rel
 R242-L2	tool:architecture	layers::resolution::tests::reconstrucao_resolucao::local_globs_resolve_reexports_and_reject_ambiguity	-
 R242-L3	tool:architecture	layers::resolution::tests::reconstrucao_resolucao::uncertain_conditions_remain_visible	-
 R242-L4	tool:architecture	layers::resolution::tests::reconstrucao_resolucao::missing_local_targets_never_look_external	-
+P245-BOOT	lib	core::services::telemetry::activation::reconstrucao_activation::expires_across_boot	keystore,telemetry
+P245-SYS	lib	platforms::macos::sysctl::reconstrucao_sysctl::host_session_is_stable_and_checked	keystore,telemetry
+P245-CONST	lib	platforms::macos::sysctl::reconstrucao_sysctl::only_successful_constants_are_reused	keystore,telemetry
+P244-12	lib	core::services::telemetry::session::reconstrucao_capture::owned_tls_preserves_tree	keystore,telemetry
+P244-13	lib	core::services::telemetry::session::reconstrucao_capture::finish_revokes_retained_producer	keystore,telemetry
+P244-14	lib	core::app::profile::reconstrucao_bridge::opening_reuses_existing_stages	keystore,telemetry
+P244-ROUTE	lib	platforms::macos::stages::reconstrucao_stages::scopes_route_once_and_restore_after_unwind	keystore,telemetry
+R244-T1	lib	platforms::macos::process::reconstrucao_relogio::checked_clock_conversion_respects_signed_boundary	keystore,telemetry
+P245-CLAIM	lib	core::app::profile::reconstrucao_bridge::consumption_rechecks_authority_and_uses_host_boot	keystore,telemetry

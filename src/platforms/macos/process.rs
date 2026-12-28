@@ -1,5 +1,7 @@
 //! Interpretação de sinais e status de processos no macOS.
 
+#[cfg(feature = "telemetry")]
+pub(crate) use super::sysctl::boot_session;
 use super::fd_events::{ReadQueue, read_pipe, set_nonblocking};
 use std::io;
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd};
@@ -518,6 +520,54 @@ pub(crate) fn clock_time(clock: Clock) -> std::io::Result<(i64, i64)> {
     // SAFETY: clock_gettime inicializou a saída.
     let stamp = unsafe { stamp.assume_init() };
     Ok((stamp.tv_sec, stamp.tv_nsec))
+}
+
+/// Signed nanoseconds for startup marks and stage measurements. Keep the
+/// caller's clock domain and propagate failures from clock_gettime unchanged.
+pub(crate) fn clock_ns(clock: Clock) -> io::Result<i64> {
+    let (seconds, nanos) = clock_time(clock)?;
+    checked_clock_ns(seconds, nanos)
+}
+
+fn checked_clock_ns(seconds: i64, nanos: i64) -> io::Result<i64> {
+    const NANOS_PER_SECOND: i64 = 1_000_000_000;
+    // Reject malformed fractions before addition can fold them into an
+    // apparently valid timestamp in the previous or following second.
+    if seconds < 0 || !(0..NANOS_PER_SECOND).contains(&nanos) {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    seconds
+        .checked_mul(NANOS_PER_SECOND)
+        .and_then(|total| total.checked_add(nanos))
+        .ok_or_else(|| io::ErrorKind::InvalidData.into())
+}
+
+#[cfg(test)]
+mod reconstrucao_relogio {
+    use super::*;
+
+    #[test]
+    fn checked_clock_conversion_respects_signed_boundary() {
+        let seconds = i64::MAX / 1_000_000_000;
+        let fraction = i64::MAX % 1_000_000_000;
+        assert_eq!(checked_clock_ns(0, 0).unwrap(), 0);
+        assert_eq!(checked_clock_ns(2, 999_999_999).unwrap(), 2_999_999_999);
+        assert_eq!(checked_clock_ns(seconds, fraction).unwrap(), i64::MAX);
+        for (sec, ns) in [
+            (-1, 999_999_999),
+            (1, -1),
+            (0, 1_000_000_000),
+            (seconds, fraction + 1),
+            (seconds + 1, 0),
+            (i64::MAX, 0),
+        ] {
+            assert_eq!(
+                checked_clock_ns(sec, ns).unwrap_err().kind(),
+                io::ErrorKind::InvalidData,
+                "{sec}s {ns}ns"
+            );
+        }
+    }
 }
 
 /// Classe POSIX da thread corrente, sem expor os números do Darwin.

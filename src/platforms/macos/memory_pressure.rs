@@ -1,7 +1,7 @@
 //! Memory state of the host, as the Darwin kernel reports it.
-use super::fd_events;
+use super::{fd_events, sysctl};
 use std::{
-    ffi::{CStr, c_void},
+    ffi::c_void,
     io, mem,
     os::fd::{AsFd, BorrowedFd, OwnedFd},
 };
@@ -45,7 +45,7 @@ impl PressureLevel {
     /// The level now, from `kern.memorystatus_vm_pressure_level`. It uses the
     /// values of the dispatch source.
     pub(crate) fn current() -> io::Result<Self> {
-        let level: u32 = sysctl(c"kern.memorystatus_vm_pressure_level")?;
+        let level: u32 = u32::from_ne_bytes(sysctl::bytes(c"kern.memorystatus_vm_pressure_level")?);
         match level as usize {
             DISPATCH_MEMORYPRESSURE_NORMAL => Ok(Self::Normal),
             DISPATCH_MEMORYPRESSURE_WARN => Ok(Self::Warning),
@@ -110,8 +110,8 @@ impl HostMemory {
             &statistics,
             count,
             page,
-            sysctl(c"hw.memsize")?,
-            sysctl(c"vm.swapusage")?,
+            sysctl::physical_bytes()?,
+            swap_usage()?,
         )
     }
 
@@ -165,32 +165,16 @@ impl HostMemory {
 /// The memory of this Mac, in megabytes.
 #[cfg(feature = "keystore")]
 pub(crate) fn physical_memory() -> io::Result<u32> {
-    let bytes: u64 = sysctl(c"hw.memsize")?;
+    let bytes: u64 = sysctl::physical_bytes()?;
     u32::try_from(bytes >> 20).map_err(|_| io::ErrorKind::InvalidData.into())
 }
 
-/// `T` is a plain C value for which any bit pattern is valid.
-fn sysctl<T: Copy>(name: &CStr) -> io::Result<T> {
-    let mut value = mem::MaybeUninit::<T>::zeroed();
-    let mut size = size_of::<T>();
-    // SAFETY: the output holds the size given, and nothing is written back.
-    if unsafe {
-        libc::sysctlbyname(
-            name.as_ptr(),
-            value.as_mut_ptr().cast(),
-            &mut size,
-            std::ptr::null_mut(),
-            0,
-        )
-    } != 0
-    {
-        return Err(io::Error::last_os_error());
-    }
-    if size != size_of::<T>() {
-        return Err(io::ErrorKind::InvalidData.into());
-    }
-    // SAFETY: sysctl filled the value, whose type accepts any bits.
-    Ok(unsafe { value.assume_init() })
+fn swap_usage() -> io::Result<libc::xsw_usage> {
+    let bytes = sysctl::bytes::<{ size_of::<libc::xsw_usage>() }>(c"vm.swapusage")?;
+    // SAFETY: Darwin sys/sysctl.h defines xsw_usage as three u64 values,
+    // one u32 and a Mach boolean_t (integer). Every bit pattern is valid.
+    // The size was checked, the copy uses native layout and owns no pointers.
+    Ok(unsafe { mem::transmute::<[u8; size_of::<libc::xsw_usage>()], libc::xsw_usage>(bytes) })
 }
 
 /// Wakes its owner when the host moves to another pressure level.

@@ -39,6 +39,8 @@ pub(crate) struct Binding {
 
 #[derive(Clone, Copy)]
 pub(crate) struct Stamp {
+    /// Apenas para comparação dentro da reserva. Não identifica a sessão Android.
+    pub boot: [u8; 16],
     pub continuous_ns: u64,
     pub realtime_ns: u64,
 }
@@ -67,7 +69,8 @@ pub(crate) struct Store<'a> {
 
 const DENIED: io::ErrorKind = io::ErrorKind::PermissionDenied;
 const INVALID: io::ErrorKind = io::ErrorKind::InvalidData;
-const RECORD_SIZE: usize = 74;
+const VERSION: u8 = 2;
+const RECORD_SIZE: usize = 74 + 16;
 
 impl Target {
     fn require_session(self, binding: Binding) -> io::Result<()> {
@@ -81,7 +84,7 @@ impl Target {
     }
 }
 
-/// Formato v1 de largura fixa. Compara o registro canônico inteiro contra
+/// Formato v2 de largura fixa. Compara o registro canônico inteiro contra
 /// os dados atuais da autoridade sem promover campos do arquivo a credenciais.
 struct Request {
     target: Target,
@@ -92,7 +95,7 @@ struct Request {
 impl Request {
     fn encode(&self, binding: Binding) -> Vec<u8> {
         let mut bytes = Vec::with_capacity(RECORD_SIZE);
-        bytes.push(1);
+        bytes.push(VERSION);
         bytes.push(match self.mode {
             Mode::Aggregate => 1,
             Mode::Detailed => 2,
@@ -109,11 +112,12 @@ impl Request {
         bytes.extend(binding.generation.to_le_bytes());
         bytes.extend(self.issued.continuous_ns.to_le_bytes());
         bytes.extend(self.issued.realtime_ns.to_le_bytes());
+        bytes.extend(self.issued.boot);
         bytes
     }
 
     fn decode(bytes: &[u8], binding: Binding) -> io::Result<Self> {
-        if bytes.len() != RECORD_SIZE || bytes[0] != 1 {
+        if bytes.len() != RECORD_SIZE || bytes[0] != VERSION {
             return Err(INVALID.into());
         }
         let session: [u8; 16] = bytes[2..18].try_into().unwrap();
@@ -130,6 +134,7 @@ impl Request {
                 Target::Session(session)
             },
             issued: Stamp {
+                boot: bytes[74..].try_into().unwrap(),
                 continuous_ns: u64::from_le_bytes(bytes[58..66].try_into().unwrap()),
                 realtime_ns: u64::from_le_bytes(bytes[66..74].try_into().unwrap()),
             },
@@ -147,7 +152,11 @@ impl Request {
         let Some(wall) = now.realtime_ns.checked_sub(self.issued.realtime_ns) else {
             return false;
         };
-        elapsed < TTL && wall < TTL && elapsed.abs_diff(wall) <= 1_000_000_000
+        now.boot != [0; 16]
+            && now.boot == self.issued.boot
+            && elapsed < TTL
+            && wall < TTL
+            && elapsed.abs_diff(wall) <= 1_000_000_000
     }
 }
 
@@ -207,10 +216,14 @@ impl Store<'_> {
         if self.read(binding)?.is_some() {
             return Err(io::ErrorKind::AlreadyExists.into());
         }
+        let issued = (self.clock)()?;
+        if issued.boot == [0; 16] {
+            return Err(INVALID.into());
+        }
         let bytes = Request {
             mode,
             target,
-            issued: (self.clock)()?,
+            issued,
         }
         .encode(binding);
         // publish pode falhar após rename durante a sincronização. Retirar
@@ -302,6 +315,7 @@ mod reconstrucao_activation {
             authorize,
             clock: &|| {
                 Ok(Stamp {
+                    boot: [1; 16],
                     continuous_ns: 10,
                     realtime_ns: 50,
                 })
@@ -416,6 +430,7 @@ mod reconstrucao_activation {
         service.arm(Target::Next, Mode::Aggregate)?;
         service.clock = &|| {
             Ok(Stamp {
+                boot: [1; 16],
                 continuous_ns: 10 + TTL,
                 realtime_ns: 50 + TTL,
             })
@@ -474,6 +489,34 @@ mod reconstrucao_activation {
         };
         assert!(service.consume(Target::Next).is_err());
         assert_eq!(service.pending()?, None);
+        Ok(())
+    }
+
+    #[test]
+    fn expires_across_boot() -> io::Result<()> {
+        let fixture = Fixture::new()?;
+        let root = File::open(&fixture.0)?;
+        let auth = || Ok(binding(&root));
+        let mut service = store(&root, &auth);
+        let initial = (service.clock)()?;
+        let boot = Cell::new([2; 16]);
+        let now = || {
+            Ok(Stamp {
+                boot: boot.get(),
+                ..initial
+            })
+        };
+        service.clock = &now;
+        service.arm(Target::Next, Mode::Trace)?;
+        assert_eq!(service.pending()?, Some(Mode::Trace));
+        // Both clocks agree. Only the host boot distinguishes the two opens.
+        boot.set([3; 16]);
+        assert_eq!(service.consume(Target::Next)?, None);
+        assert_eq!(service.pending()?, None);
+        service.arm(Target::Next, Mode::Aggregate)?;
+        assert_eq!(service.consume(Target::Next)?, Some(Mode::Aggregate));
+        boot.set([0; 16]);
+        assert!(service.arm(Target::Next, Mode::Trace).is_err());
         Ok(())
     }
 }

@@ -1,0 +1,182 @@
+//! Liga o escopo autorizado de uma abertura aos pontos de medição já
+//! existentes. O código do convidado não fornece nomes, caminhos ou relógios.
+use crate::core::contracts::telemetry::{Context, Site};
+use crate::core::services::telemetry::{
+    Producer,
+    activation::{Binding, Ops, Stamp, Store, Target},
+    session::{Capture, Limits},
+};
+use crate::platforms::{memory::file, private_files, process, stages};
+use std::{fs::File, io, panic::Location, rc::Rc};
+
+/// O dono da instalação mantém a raiz administrativa aberta e fornece uma
+/// verificação atual, inclusive ao consumir. Uma observação anterior da
+/// reserva não prova que a instalação ou a sessão ainda é a mesma.
+pub(crate) fn reservations<'a>(
+    root: &'a File,
+    authorize: &'a dyn Fn() -> io::Result<Binding>,
+) -> Store<'a> {
+    Store {
+        root,
+        authorize,
+        ops: Ops {
+            open: private_files::open,
+            read: private_files::read_object,
+            publish: private_files::publish,
+            remove: private_files::remove,
+            lock: file::lock_exclusive,
+        },
+        clock: &stamp,
+    }
+}
+
+fn stamp() -> io::Result<Stamp> {
+    Ok(Stamp {
+        boot: process::boot_session()?,
+        continuous_ns: process::clock_ns(process::Clock::BootTime)? as u64,
+        realtime_ns: process::clock_ns(process::Clock::Realtime)? as u64,
+    })
+}
+
+/// A reserva é consumida sob lock antes de iniciar a thread de drenagem.
+/// Se a criação falhar, outra abertura não deve herdar a autorização.
+/// Context contém apenas correlação opaca, nunca a credencial de sessão.
+pub(crate) fn begin(
+    store: &Store<'_>,
+    actual: Target,
+    context: Context,
+) -> io::Result<Option<Capture>> {
+    let Some(mode) = store.consume(actual)? else {
+        return Ok(None);
+    };
+    Capture::start(context, mode, continuous_time, Limits::default()).map(Some)
+}
+
+/// O limite usa a mesma base contínua da reserva, inclusive na suspensão.
+/// MAX nunca cabe na janela semiaberta. Em erro do relógio, o início recusa
+/// o prazo por overflow ou o produtor ativo expira na próxima leitura.
+fn continuous_time() -> u64 {
+    process::clock_ns(process::Clock::BootTime).map_or(u64::MAX, |v| v as u64)
+}
+
+struct Observer(Producer<'static>);
+
+fn site(name: &'static str, caller: &'static Location<'static>) -> Site {
+    Site {
+        name,
+        module: "stages",
+        file: caller.file(),
+        line: caller.line(),
+    }
+}
+
+impl stages::routing::Sink for Observer {
+    fn timed(
+        &self,
+        name: &'static str,
+        caller: &'static Location<'static>,
+        bytes: u64,
+        work: &mut dyn FnMut(),
+    ) {
+        self.0.timed(site(name, caller), bytes, work)
+    }
+    fn mark(&self, name: &'static str, caller: &'static Location<'static>) {
+        self.0.mark(site(name, caller))
+    }
+}
+
+/// Um produtor por trecho autorizado nesta thread. Retirar o produtor
+/// antes de finish fecha o canal normalmente. A mudança de thread exige
+/// uma adesão explícita e um identificador próprio.
+pub(crate) fn observe<T>(
+    capture: &Capture,
+    thread: u64,
+    trace: u64,
+    work: impl FnOnce() -> T,
+) -> T {
+    let observer = Observer(capture.owned_producer(thread, trace));
+    stages::routing::scoped(Rc::new(observer), work)
+}
+#[cfg(test)]
+mod reconstrucao_bridge {
+    use super::*;
+    use crate::core::services::telemetry::activation::Mode;
+
+    #[test]
+    fn opening_reuses_existing_stages() -> std::io::Result<()> {
+        let ctx = Context {
+            session: 1,
+            generation: 2,
+            process: 3,
+            pid: 4,
+        };
+        let capture = Capture::start(ctx, Mode::Detailed, || 10, Limits::default())?;
+        let mut calls = 0;
+        let result = observe(&capture, 9, 4, || {
+            stages::timed_bytes("select.signature", 73, || {
+                stages::mark("quickcore.planned");
+                calls += 1;
+                Err::<(), _>(42)
+            })
+        });
+        stages::mark("process.main");
+        assert_eq!((result, calls), (Err(42), 1));
+        let report = capture.finish()?;
+        assert_eq!(report.events, 2);
+        let json = String::from_utf8(report.json).unwrap();
+        assert_eq!(json.matches("select.signature").count(), 1);
+        assert_eq!(json.matches("quickcore.planned").count(), 1);
+        assert!(json.contains("\"bytes\":\"73\""));
+        assert!(json.contains("\"parent\":\"1\""));
+        assert!(!json.contains("process.main"));
+        Ok(())
+    }
+    #[test]
+    fn consumption_rechecks_authority_and_uses_host_boot() -> io::Result<()> {
+        use std::cell::Cell;
+        use std::fs;
+        use std::os::unix::fs::{DirBuilderExt, MetadataExt};
+        struct Scratch(std::path::PathBuf);
+        impl Drop for Scratch {
+            fn drop(&mut self) {
+                let _ = fs::remove_dir_all(&self.0);
+            }
+        }
+        let mut id = [0; 16];
+        process::entropy(&mut id)?;
+        let path = std::env::temp_dir().join(format!("profile-{:032x}", u128::from_be_bytes(id)));
+        fs::DirBuilder::new().mode(0o700).create(&path)?;
+        let tmp = Scratch(path);
+        let root = File::open(&tmp.0)?;
+        let m = root.metadata()?;
+        let active = Cell::new(false);
+        let authorize = || {
+            Ok(Binding {
+                owner: m.uid(),
+                volume: (m.dev(), m.ino()),
+                instance: [7; 16],
+                generation: 3,
+                session: active.get().then_some([4; 16]),
+            })
+        };
+        let store = reservations(&root, &authorize);
+        let ctx = Context {
+            session: 1,
+            generation: 3,
+            process: 8,
+            pid: std::process::id(),
+        };
+        assert!(begin(&store, Target::Next, ctx)?.is_none());
+        store.arm(Target::Next, Mode::Detailed)?;
+        assert!(begin(&store, Target::Next, ctx).is_err());
+        active.set(true);
+        let capture = begin(&store, Target::Next, ctx)?.expect("authorized opening");
+        assert!(begin(&store, Target::Next, ctx)?.is_none());
+        observe(&capture, 1, 1, || stages::mark("process.main"));
+        let report = capture.finish()?;
+        assert_eq!(report.events, 1);
+        assert!(!report.expired);
+        assert_eq!(store.pending()?, None);
+        Ok(())
+    }
+}

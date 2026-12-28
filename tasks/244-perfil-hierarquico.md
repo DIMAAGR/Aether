@@ -27,3 +27,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 28/12/2026 · [TDD do produtor, árvore e JSON](../docs/research/reconstrucao/tdd_perfil.md). Seis contratos verificados em casos próprios, incluindo recusa de tempo próprio em lote fragmentado. Emissão, escopo e exportação são internos e opcionais. Pendentes ativação, ligação aos consumidores, agregação entre lotes, custo e validação completa. Fila limitada compartilhada nesta revisão, ainda sem demonstração de custo de anéis por thread.
 
 28/12/2026 · [Sessão com limites e drenagem](../docs/research/reconstrucao/tdd_sessao_perfil.md), cinco casos novos aprovados também na biblioteca. Resta compor os consumidores, preservar as etapas v1 e medir custo.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_ponte.md). A composição observa os pontos de medição existentes por thread sem alterar os testes v1. Confirmar o custo, a projeção v1 e a cobertura restante no lote.

@@ -1,9 +1,10 @@
 //! Named times of one opening, across the processes that take part in it.
 //!
-//! Off by default, and then each call costs one atomic load. A session with
+//! The default build checks one atomic. With telemetry compiled in, a
+//! thread-local sink takes precedence over the v1 writer. A session with
 //! full logs turns it on. Names are constants of the source, so a record can
 //! carry no package, path, account or argument.
-use super::process::{Clock, clock_time};
+use super::process::{Clock, clock_ns};
 use std::cell::Cell;
 use std::fs::File;
 use std::io::{self, Write};
@@ -46,7 +47,7 @@ impl Output {
 
 /// `CLOCK_MONOTONIC` has one origin for every process of this Mac.
 fn nanos(clock: Clock) -> i64 {
-    clock_time(clock).map_or(0, |(seconds, nanos)| seconds * 1_000_000_000 + nanos)
+    clock_ns(clock).unwrap_or(0)
 }
 
 /// One line of the format. A reader refuses a version that it does not know.
@@ -143,14 +144,74 @@ pub fn inherit() {
     }
 }
 
+#[cfg(feature = "telemetry")]
+pub(crate) mod routing {
+    use std::{panic::Location, rc::Rc};
+
+    /// The adapter is internal. The public v1 switch remains independent so
+    /// that enabling a child log cannot propagate an operator's reservation.
+    pub(crate) trait Sink {
+        fn timed(
+            &self,
+            stage: &'static str,
+            site: &'static Location<'static>,
+            bytes: u64,
+            work: &mut dyn FnMut(),
+        );
+        fn mark(&self, stage: &'static str, site: &'static Location<'static>);
+    }
+
+    use std::cell::RefCell;
+    thread_local! {
+        static DESTINATION:RefCell<Option<Rc<dyn Sink>>>=const {RefCell::new(None)};
+    }
+    // No borrow of the TLS slot spans guest work. A nested dispatch may
+    // install another destination and must restore this one on every exit.
+    pub(super) fn current() -> Option<Rc<dyn Sink>> {
+        DESTINATION
+            .try_with(|slot| slot.borrow().clone())
+            .ok()
+            .flatten()
+    }
+    pub(crate) fn scoped<T>(sink: Rc<dyn Sink>, work: impl FnOnce() -> T) -> T {
+        struct Restore(Option<Rc<dyn Sink>>);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                DESTINATION.replace(self.0.take());
+            }
+        }
+        let _restore = Restore(DESTINATION.replace(Some(sink)));
+        work()
+    }
+}
+
 /// The time of `work`, and the CPU time of the calling thread within it. The
 /// rest of the time the thread waited, for a disk, a lock or another process.
+#[cfg_attr(feature = "telemetry", track_caller)]
 pub fn timed<T>(stage: &'static str, work: impl FnOnce() -> T) -> T {
     timed_bytes(stage, 0, work)
 }
 
 /// The same, for work over a known number of bytes.
+#[cfg_attr(feature = "telemetry", track_caller)]
 pub fn timed_bytes<T>(stage: &'static str, bytes: u64, work: impl FnOnce() -> T) -> T {
+    #[cfg(feature = "telemetry")]
+    if let Some(sink) = routing::current() {
+        // Keep the original return type, including borrowed values, across
+        // an object-safe callback. Only one path can take the FnOnce. If a
+        // sink declines to measure, the caller still runs the operation.
+        let mut pending = Some(work);
+        let mut result = None;
+        sink.timed(stage, std::panic::Location::caller(), bytes, &mut || {
+            if let Some(call) = pending.take() {
+                result = Some(call());
+            }
+        });
+        return match pending {
+            Some(call) => call(),
+            None => result.expect("completed stage"),
+        };
+    }
     if !enabled() {
         return work();
     }
@@ -182,7 +243,12 @@ pub fn timed_bytes<T>(stage: &'static str, bytes: u64, work: impl FnOnce() -> T)
 }
 
 /// One moment, for what does not begin and end in one function.
+#[cfg_attr(feature = "telemetry", track_caller)]
 pub fn mark(stage: &'static str) {
+    #[cfg(feature = "telemetry")]
+    if let Some(sink) = routing::current() {
+        return sink.mark(stage, std::panic::Location::caller());
+    }
     if enabled() {
         moment(stage, nanos(Clock::Monotonic), 0);
     }
@@ -233,5 +299,73 @@ mod tests {
         let kept = cost();
         println!("stage-overhead off_ns={off} on_ns={kept}");
         Ok(())
+    }
+}
+#[cfg(all(test, feature = "telemetry"))]
+mod reconstrucao_stages {
+    use super::{
+        mark,
+        routing::{Sink, scoped},
+        timed, timed_bytes,
+    };
+    use std::{
+        cell::RefCell,
+        panic::{AssertUnwindSafe, Location, catch_unwind},
+        rc::Rc,
+    };
+
+    #[derive(Default)]
+    struct Seen(RefCell<Vec<(&'static str, u32, u64)>>);
+    impl Sink for Seen {
+        fn timed(
+            &self,
+            stage: &'static str,
+            site: &'static Location<'static>,
+            bytes: u64,
+            work: &mut dyn FnMut(),
+        ) {
+            self.0.borrow_mut().push((stage, site.line(), bytes));
+            work()
+        }
+        fn mark(&self, stage: &'static str, site: &'static Location<'static>) {
+            self.0.borrow_mut().push((stage, site.line(), 0));
+        }
+    }
+
+    #[test]
+    fn scopes_route_once_and_restore_after_unwind() {
+        let parent = Rc::new(Seen::default());
+        let child = Rc::new(Seen::default());
+        let mut calls = 0;
+        scoped(parent.clone(), || {
+            // Same label, different sites. A wrapper must forward the caller.
+            assert_eq!(
+                timed("select.signature", || {
+                    calls += 1;
+                    42
+                }),
+                42
+            );
+            timed_bytes("select.signature", 27, || {
+                calls += 1;
+                let failure = catch_unwind(AssertUnwindSafe(|| {
+                    scoped(child.clone(), || {
+                        mark("quickcore.planned");
+                        panic!("stop test scope");
+                    })
+                }));
+                assert!(failure.is_err());
+                std::thread::spawn(|| mark("not.inherited")).join().unwrap();
+                mark("process.main");
+            });
+        });
+        mark("after.scope");
+        assert_eq!(calls, 2);
+        let seen = parent.0.borrow();
+        assert_eq!(seen.len(), 3);
+        assert_ne!(seen[0].1, seen[1].1);
+        assert_eq!(seen[1].2, 27);
+        assert_eq!(seen[2].0, "process.main");
+        assert_eq!(child.0.borrow().len(), 1);
     }
 }

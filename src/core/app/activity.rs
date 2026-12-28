@@ -345,8 +345,7 @@ fn provision(
 // Darwin uptime matches Python mach_absolute_time
 // and Metal presentedTime, including their exclusion of system sleep.
 fn uptime_ns() -> io::Result<i64> {
-    let (seconds, nanos) = process::clock_time(process::Clock::UptimeRaw)?;
-    Ok(seconds * 1_000_000_000 + nanos)
+    process::clock_ns(process::Clock::UptimeRaw)
 }
 
 #[derive(Clone, Copy, PartialEq)]

@@ -21,6 +21,7 @@ struct Counters {
     invalid: AtomicU64,
     depth: AtomicU64,
     closed: AtomicBool,
+    revoked: AtomicBool,
 }
 
 impl Counters {
@@ -50,10 +51,27 @@ pub(crate) struct Collector {
     counters: Arc<Counters>,
 }
 
-/// O empréstimo impede fechar a sessão antes do último escopo. A marca
-/// !Send/!Sync impede usar a mesma pilha em duas threads ou após migração.
+enum Link<'a> {
+    Disabled,
+    Borrowed(&'a Session),
+    Owned(Arc<Session>),
+}
+
+impl Link<'_> {
+    #[inline]
+    fn session(&self) -> Option<&Session> {
+        match self {
+            Self::Disabled => None,
+            Self::Borrowed(session) => Some(session),
+            Self::Owned(session) => Some(session),
+        }
+    }
+}
+
+/// A marca !Send/!Sync impede usar a mesma pilha em duas threads ou após
+/// migração. O vínculo TLS mantém os dados vivos, sem poder reativá-los.
 pub(crate) struct Producer<'a> {
-    session: Option<&'a Session>,
+    link: Link<'a>,
     thread: u64,
     trace: u64,
     parent: Cell<Option<u64>>,
@@ -105,6 +123,9 @@ impl Session {
     }
 
     fn stamp(&self) -> Option<u64> {
+        if self.counters.revoked.load(Ordering::Acquire) {
+            return None;
+        }
         let Some((window, expired)) = &self.window else {
             return Some((self.clock)());
         };
@@ -121,11 +142,24 @@ impl Session {
 
     pub(crate) fn producer(&self, thread: u64, trace: u64) -> Producer<'_> {
         Producer {
-            session: Some(self),
+            link: Link::Borrowed(self),
             thread,
             trace,
             ..Producer::disabled()
         }
+    }
+
+    pub(super) fn owned_producer(self: &Arc<Self>, thread: u64, trace: u64) -> Producer<'static> {
+        Producer {
+            link: Link::Owned(Arc::clone(self)),
+            thread,
+            trace,
+            ..Producer::disabled()
+        }
+    }
+
+    pub(super) fn revoke(&self) {
+        self.counters.revoked.store(true, Ordering::Release);
     }
 
     fn send(&self, event: Event) {
@@ -169,7 +203,7 @@ impl Drop for Scope<'_> {
 impl Producer<'_> {
     pub(crate) const fn disabled() -> Self {
         Self {
-            session: None,
+            link: Link::Disabled,
             thread: 0,
             trace: 0,
             parent: Cell::new(None),
@@ -207,7 +241,7 @@ impl Producer<'_> {
         work: impl FnOnce() -> T,
         classify: impl FnOnce(&T) -> Outcome,
     ) -> T {
-        let Some(session) = self.session else {
+        let Some(session) = self.link.session() else {
             return work();
         };
         let Some(mut scope) = self.enter(session, site, bytes) else {
@@ -258,7 +292,7 @@ impl Producer<'_> {
 
     #[inline]
     pub(crate) fn emit(&self, site: Site, metrics: Metrics) {
-        if let Some(session) = self.session {
+        if let Some(session) = self.link.session() {
             if let Some(event) = self.event(session, site, metrics) {
                 session.send(event);
             }
@@ -272,6 +306,10 @@ impl Producer<'_> {
 }
 
 impl Collector {
+    pub(super) fn revoked(&self) -> bool {
+        self.counters.revoked.load(Ordering::Acquire)
+    }
+
     pub(super) fn pending(&self) -> impl Iterator<Item = Event> + '_ {
         self.receiver.try_iter().take(self.capacity)
     }

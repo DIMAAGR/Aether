@@ -11,5 +11,7 @@ pub(crate) mod installed_app;
 #[cfg(feature = "keystore")]
 pub mod policy;
 pub mod probe;
+#[cfg(feature = "telemetry")]
+pub(crate) mod profile;
 pub mod supervisor;
 pub(crate) mod worker;

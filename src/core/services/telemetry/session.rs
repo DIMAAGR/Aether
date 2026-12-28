@@ -49,9 +49,22 @@ const MAX_RETAINED: usize = (2 * 1024 * 1024) / size_of::<Event>();
 /// por thread. Só finish toma posse da resposta. Ao abandonar a captura os
 /// canais fecham e o resultado em memória é descartado sem saída persistente.
 pub(crate) struct Capture {
-    session: Session,
+    session: Owner,
     retained: Arc<AtomicUsize>,
     result: Mutex<mpsc::Receiver<io::Result<Report>>>,
+}
+
+struct Owner(Arc<Session>);
+
+impl Drop for Owner {
+    fn drop(&mut self) {
+        // Só a captura cria produtores. Aqui já não há empréstimos dela,
+        // então a contagem pode diminuir, mas não surgem novos vínculos.
+        // Se algum produtor sobreviver, não esperar seu destrutor TLS.
+        if Arc::strong_count(&self.0) > 1 {
+            self.0.revoke();
+        }
+    }
 }
 
 impl Capture {
@@ -87,22 +100,29 @@ impl Capture {
                 let _ = tx.send(report);
             })?;
         Ok(Self {
-            session,
+            session: Owner(Arc::new(session)),
             retained,
             result: Mutex::new(result),
         })
     }
 
     pub(crate) fn producer(&self, thread: u64, trace: u64) -> Producer<'_> {
-        self.session.producer(thread, trace)
+        self.session.0.producer(thread, trace)
+    }
+
+    /// Criar uma vez por thread e retirar do TLS antes de finish. Um vínculo
+    /// estático conserva a alocação da sessão, nunca a permissão de emitir
+    /// após seu encerramento. A marca !Send/!Sync continua em vigor.
+    pub(crate) fn owned_producer(&self, thread: u64, trace: u64) -> Producer<'static> {
+        self.session.0.owned_producer(thread, trace)
     }
 
     pub(crate) fn collected(&self) -> usize {
         self.retained.load(Ordering::Acquire)
     }
 
-    /// Executar fora da thread crítica. O emissor é desconectado antes
-    /// da espera. O dreno só recebe memória e não pode publicar um arquivo.
+    /// Executar fora da thread crítica. O último vínculo desconecta o canal.
+    /// Vínculos remanescentes são revogados e tornam o relatório parcial.
     pub(crate) fn finish(self) -> io::Result<Report> {
         drop(self.session);
         self.result
@@ -148,7 +168,7 @@ fn collect(
 
     // O prazo local também encerra uma sessão que parou de emitir eventos.
     // A consulta periódica observa expiração já publicada pelo produtor.
-    while !expired.load(Ordering::Acquire) {
+    while !expired.load(Ordering::Acquire) && !collector.revoked() {
         let remaining = deadline.saturating_duration_since(Instant::now());
         if remaining.is_zero() {
             expired.store(true, Ordering::Release);
@@ -161,11 +181,12 @@ fn collect(
         }
     }
     let expired = expired.load(Ordering::Acquire);
-    if expired {
+    let partial = expired || collector.revoked();
+    if partial {
         // Uma passagem limitada à capacidade, sem aguardar novos envios.
         collector.pending().for_each(accept);
     }
-    let batch = collector.assembled(events, expired || discarded != 0);
+    let batch = collector.assembled(events, partial || discarded != 0);
     let json = batch.encode(mode, expired, discarded, limits.bytes, groups)?;
     Ok(Report {
         json,
@@ -196,6 +217,70 @@ mod reconstrucao_capture {
 
     fn clock() -> u64 {
         TIME.get()
+    }
+
+    #[test]
+    fn owned_tls_preserves_tree() -> io::Result<()> {
+        use std::cell::RefCell;
+        thread_local! {
+            static LOCAL: RefCell<Option<Producer<'static>>> = const { RefCell::new(None) };
+        }
+        let capture = Capture::start(CTX, Mode::Detailed, clock, Limits::default())?;
+        std::thread::scope(|threads| {
+            threads
+                .spawn(|| {
+                    LOCAL.set(Some(capture.owned_producer(7, 2)));
+                    LOCAL.with_borrow(|entry| {
+                        entry.as_ref().unwrap().timed(site!("outer"), 0, || {
+                            TIME.set(3);
+                            LOCAL.with_borrow(|entry| {
+                                entry
+                                    .as_ref()
+                                    .unwrap()
+                                    .timed(site!("inner"), 0, || TIME.set(5));
+                            });
+                            TIME.set(9);
+                        });
+                    });
+                    // O join explícito espera os destrutores TLS. A saída do
+                    // escopo de threads, por si só, só garante o fim da closure.
+                })
+                .join()
+                .unwrap();
+        });
+        let report = capture.finish()?;
+        assert_eq!((report.events, report.loss), (2, Loss::default()));
+        let json = String::from_utf8(report.json).unwrap();
+        assert!(json.contains("\"parent\":\"1\""));
+        assert!(json.contains("\"exclusive_ns\":\"6\""), "{json}");
+        assert!(json.contains("\"fragmented\":false"));
+        Ok(())
+    }
+
+    #[test]
+    fn finish_revokes_retained_producer() -> io::Result<()> {
+        fn tick() -> u64 {
+            TIME.replace(TIME.get() + 1)
+        }
+        let capture = Capture::start(CTX, Mode::Trace, tick, Limits::default())?;
+        let stale = capture.owned_producer(7, 9);
+        stale.mark(site!("before"));
+        let report = capture.finish()?;
+        assert_eq!(report.events, 1);
+        assert!(
+            String::from_utf8(report.json)
+                .unwrap()
+                .contains("\"fragmented\":true")
+        );
+        let before = TIME.get();
+        stale.mark(site!("after"));
+        assert_eq!(stale.timed(site!("pass"), 0, || 42), 42);
+        assert_eq!(before, TIME.get());
+
+        let next = Capture::start(CTX, Mode::Detailed, tick, Limits::default())?;
+        stale.mark(site!("wrong_generation"));
+        assert_eq!(next.finish()?.events, 0);
+        Ok(())
     }
 
     #[test]
