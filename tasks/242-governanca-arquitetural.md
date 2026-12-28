@@ -25,3 +25,5 @@ Um grep perde reexports. Se a resolução divergir, preservar relatórios e bloq
 Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 
 28/12/2026 · Implementada a ferramenta isolada com [inventário](../docs/research/reconstrucao/tdd_inventario.md), [executor](../docs/research/reconstrucao/tdd_executor.md), [fronteiras](../docs/research/reconstrucao/tdd_fronteiras.md) e [métricas](../docs/research/reconstrucao/tdd_metricas.md). Quinze testes próprios com execuções individuais. Manifesto congelado antes do produto. Pendem a integração final com CI, validação de perfis e resolução de lacunas em macros, aliases e visibilidade efetiva. A verificação isolada permite iniciar os cortes 243 e 244, sem aprovação de bateria.
+
+R242-HEADLESS isolou sete definições necessárias com e sem keystore. [Compilação sem a feature e TDD](../docs/research/reconstrucao/tdd_fronteiras.md#descoberta-durante-a-integração). O ajuste do manifesto ficou limitado às constantes, preservando os demais hunks locais.

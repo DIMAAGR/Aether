@@ -325,10 +325,23 @@ impl Graph {
             }
             edges.insert((source, target));
         }
+        // Close the graph on owners, not on individual call sites. Snapshot
+        // only the incoming and outgoing sets so adding a route cannot change
+        // the iteration in progress.
         let mut reach = edges.clone();
-        for k in edges.iter().map(|p| &p.0).collect::<BTreeSet<_>>() {
-            for (a, _) in reach.clone().iter().filter(|p| p.1 == *k) {
-                for (_, b) in reach.clone().iter().filter(|p| p.0 == *k) {
+        for via in edges.iter().map(|p| &p.0).collect::<BTreeSet<_>>() {
+            let before: Vec<_> = reach
+                .iter()
+                .filter(|p| &p.1 == via)
+                .map(|p| p.0.clone())
+                .collect();
+            let after: Vec<_> = reach
+                .iter()
+                .filter(|p| &p.0 == via)
+                .map(|p| p.1.clone())
+                .collect();
+            for a in before {
+                for b in &after {
                     reach.insert((a.clone(), b.clone()));
                 }
             }

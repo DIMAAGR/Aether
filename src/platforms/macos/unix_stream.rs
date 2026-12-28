@@ -10,10 +10,9 @@ use std::{
 /// The reader of a blocking stream that another thread ends by `shutdown`.
 /// macOS 27.0 may leave a thread asleep in `recv` when that happens, about once
 /// in some thousand times. It always wakes one in `poll` (AET-240).
-#[cfg(feature = "keystore")]
+/// The Zygote command channel needs the same wakeup in headless builds.
 pub(crate) struct Interruptible<'a>(pub(crate) &'a UnixStream);
 
-#[cfg(feature = "keystore")]
 impl io::Read for Interruptible<'_> {
     fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
         let mut event = libc::pollfd {

@@ -14,3 +14,4 @@ R242-I5	python	tools.architecture.test_inventory.InventoryTests.test_cli	-
 R242-I6	python	tools.architecture.test_inventory.InventoryTests.test_missing_oracle	-
 R242-FOCAL	python	tools.architecture.test_focused.FocusedTests.test_exact_case	-
 R242-TOOL	python	tools.architecture.test_focused.FocusedTests.test_tool_modules	-
+R242-HEADLESS	tool:architecture	tests::headless_primitives_do_not_require_keystore	-

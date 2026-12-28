@@ -141,4 +141,51 @@ mod tests {
         );
         assert!(!problems.iter().any(|p| p.contains("never")));
     }
+    /// Package inspection and Zygote protocol parsing are built even without
+    /// the credentials backend. Their leaf dependencies must be there too.
+    #[test]
+    fn headless_primitives_do_not_require_keystore() {
+        use syn::{
+            Item,
+            visit::{self, Visit},
+        };
+        #[derive(Default)]
+        struct Available(BTreeSet<String>);
+        impl<'ast> Visit<'ast> for Available {
+            fn visit_item(&mut self, item: &'ast Item) {
+                let (attrs, ident) = match item {
+                    Item::Fn(f) => (&f.attrs, &f.sig.ident),
+                    Item::Const(c) => (&c.attrs, &c.ident),
+                    Item::Struct(s) => (&s.attrs, &s.ident),
+                    _ => return visit::visit_item(self, item),
+                };
+                if !attrs.iter().any(|a| a.path().is_ident("cfg")) {
+                    self.0.insert(ident.to_string());
+                }
+            }
+        }
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../src");
+        let mut missing = Vec::new();
+        for (file, names) in [
+            ("shared/algorithms/digest.rs", &["sha256_stream_hex"][..]),
+            ("platforms/macos/unix_stream.rs", &["Interruptible"][..]),
+            (
+                "subsystems/android/package/manifest.rs",
+                &[
+                    "IS_SPLIT_REQUIRED",
+                    "ISOLATED_SPLITS",
+                    "SPLIT_TYPES",
+                    "REQUIRED_SPLIT_TYPES",
+                    "REVISION_CODE",
+                ][..],
+            ),
+        ] {
+            let mut available = Available::default();
+            available.visit_file(
+                &syn::parse_file(&std::fs::read_to_string(root.join(file)).unwrap()).unwrap(),
+            );
+            missing.extend(names.iter().filter(|n| !available.0.contains(**n)).copied());
+        }
+        assert!(missing.is_empty(), "{missing:?}");
+    }
 }

@@ -9,3 +9,9 @@
 | R242-03 | helper.rs não localizado. Após correção, seguir path, recusar duas fontes para o mesmo módulo e ignorar ramo de teste ausente. | 161942.q7lMLljr | 162031.5EeB9uOk | 162110.CdMD28sD |
 
 Red e Green por `cargo test --locked --manifest-path tools/architecture/Cargo.toml --bin architecture -- NOME --exact --nocapture`. Após formatação e ligação ao executor, `python3 -B tools/architecture/focused.py ID` confirma uma execução por nome e saída. Cada invocação passou por evidence-run com umask original restaurada no subprocesso. Sem uso de bateria. Inventário inicial congelado por `python3 -B tools/architecture/inventory.py freeze tools/architecture/legacy.json` em 162036.gD77i2z8 antes de alterar o produto, 2.856 arquivos e 300 origens inline. Verificação integral e avaliação de custo pendentes. [Limitações explícitas do analisador](../../../tools/architecture/README.md).
+
+## Descoberta durante a integração
+
+O produto sem keystore não compilava em 162247.Me76vPXW. O perfil do teste solicitava apenas telemetria. A compilação isolada de keystore confirmou que a divergência vinha das condições de disponibilidade. Em f6abb593 o novo R242-HEADLESS reproduziu os sete símbolos ocultados por keystore em 162438.EoREhTDd (101). O instalador lê conteúdo limitado, a consulta de metadados lê cinco atributos e o Zygote usa o leitor interrompível mesmo sem o backend de credenciais. Manter essas primitivas de leitura disponíveis não habilita o Keystore.
+
+Green 162457.RVAnZTkX e Refactor 162758.xLQqkGRj por `python3 -B tools/architecture/focused.py R242-HEADLESS`, um aprovado por passagem. `cargo check --locked --lib --no-default-features` saiu 0 em 162458.MErheed7, com 112 avisos durante a migração, incluindo três funções de rede ainda sem consumidores nessa revisão. Verificação de compilação distinta de execução. R242-01 passou após reduzir cópias do grafo em 162805.MaPAqumy. Os demais testes focais continuam nas suas tarefas.

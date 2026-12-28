@@ -8,7 +8,7 @@ pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
 }
 
 /// Streaming SHA-256 of a reader using a single 64 KiB buffer, enforcing `limit`.
-#[cfg(feature = "keystore")]
+/// PackageInstaller checks staged bytes even without a credentials backend.
 pub(crate) fn sha256_stream_hex(
     mut source: impl std::io::Read,
     limit: u64,

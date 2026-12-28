@@ -104,27 +104,24 @@ pub(super) const TARGET_ACTIVITY: AndroidAttr = AndroidAttr {
     id: 0x0101_0202,
 };
 
-#[cfg(feature = "keystore")]
+// APK metadata is inspected before any decision about the credentials
+// backend. The accessors below must also work in the headless reader.
 const IS_SPLIT_REQUIRED: AndroidAttr = AndroidAttr {
     name: "isSplitRequired",
     id: 0x0101_0591,
 };
-#[cfg(feature = "keystore")]
 const ISOLATED_SPLITS: AndroidAttr = AndroidAttr {
     name: "isolatedSplits",
     id: 0x0101_054b,
 };
-#[cfg(feature = "keystore")]
 const REQUIRED_SPLIT_TYPES: AndroidAttr = AndroidAttr {
     name: "requiredSplitTypes",
     id: 0x0101_064e,
 };
-#[cfg(feature = "keystore")]
 const SPLIT_TYPES: AndroidAttr = AndroidAttr {
     name: "splitTypes",
     id: 0x0101_064f,
 };
-#[cfg(feature = "keystore")]
 const REVISION_CODE: AndroidAttr = AndroidAttr {
     name: "revisionCode",
     id: 0x0101_04d5,
