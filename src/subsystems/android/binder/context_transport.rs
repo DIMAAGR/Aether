@@ -23,6 +23,11 @@ use std::{
     time::Duration,
 };
 
+mod admission;
+#[cfg(test)]
+use admission::validate_activity_roles;
+pub(crate) use admission::hosted_visual_app;
+
 const INSTALL: u8 = 1;
 const RELEASE: u8 = 2;
 const REQUIRE_MANAGER_POLICY: u8 = 3;
@@ -587,66 +592,6 @@ fn request_artd(mut control: &UnixStream) -> io::Result<Option<UnixStream>> {
     }
 }
 
-fn validate_activity_roles(
-    roles: impl Iterator<Item = FixturePrincipal> + Clone,
-) -> io::Result<Option<crate::android::admission::AdmittedApp>> {
-    // The reference session cannot coexist with a hosted activity owner.
-    let mut owners = roles.clone().filter_map(|role| match role {
-        FixturePrincipal::HostedActivity(app) => Some(app),
-        _ => None,
-    });
-    if let Some(app) = owners.next() {
-        let mut clients = roles.clone().filter_map(|role| match role {
-            FixturePrincipal::VisualProbe(client) => Some(client),
-            _ => None,
-        });
-        if owners.next().is_some()
-            || clients.next() != Some(app)
-            || clients.next().is_some()
-            || roles.clone().any(|role| {
-                matches!(
-                    role,
-                    FixturePrincipal::SystemServer
-                        | FixturePrincipal::ActivityProbe
-                        | FixturePrincipal::HomeProbe
-                        | FixturePrincipal::SystemUi
-                        | FixturePrincipal::SurfaceFlinger
-                )
-            })
-        {
-            return Err(io::ErrorKind::PermissionDenied.into());
-        }
-        return Ok(Some(app));
-    }
-    Ok(None)
-}
-
-/// Select the visual product before any property mutation. Check again
-/// when consuming the display, since revocation can race preparation.
-pub(crate) fn hosted_visual_app(
-    mut roles: impl Iterator<Item = FixturePrincipal> + Clone,
-    mut property_roles: impl Iterator<Item = FixturePrincipal>,
-    display: Option<&(usize, crate::android::display::PrivateDisplay)>,
-    managed_launch: bool,
-) -> io::Result<Option<crate::android::admission::AdmittedApp>> {
-    use FixturePrincipal::{HostedActivity, SystemServer};
-    let Some(app) = validate_activity_roles(roles.clone())? else {
-        return Ok(None);
-    };
-    let (index, grant) = display.ok_or(io::ErrorKind::PermissionDenied)?;
-    if managed_launch
-        || !matches!(roles.nth(*index), Some(HostedActivity(owner)) if owner == app)
-        || grant.windows.as_ref().map(|plan| plan.app) != Some(app)
-        || property_roles.any(|role| matches!(role, SystemServer | HostedActivity(_)))
-    {
-        return Err(io::ErrorKind::PermissionDenied.into());
-    }
-    if !grant.active() {
-        return Err(io::ErrorKind::NotConnected.into());
-    }
-    Ok(Some(app))
-}
-
 #[test]
 fn the_activity_endpoint_has_one_client_and_excludes_the_reference() {
     use FixturePrincipal::*;
@@ -846,12 +791,13 @@ pub(crate) fn supervise(
     mut artd: Option<UnixStream>,
     control: Option<SessionControl>,
 ) -> io::Result<()> {
-    let hosted = hosted_visual_app(
+    let selection = admission::select_visual(
         participants.iter().map(|p| p.1),
         property_participants.iter().map(|p| p.1),
         display.as_ref(),
         matches!(control, Some(SessionControl::Adapter(..))),
     )?;
+    let hosted = selection.hosted;
     if hosted.is_some() && readiness.is_none() {
         return Err(io::ErrorKind::PermissionDenied.into());
     }
@@ -933,14 +879,7 @@ pub(crate) fn supervise(
             .as_mut()
             .map(|(_, display)| {
                 let preview = if let Some((stream, continuous)) = display.preview.take() {
-                    let mut apps = participants.iter().filter_map(|(_, role, _)| match role {
-                        FixturePrincipal::VisualProbe(app) => Some(*app),
-                        _ => None,
-                    });
-                    let app = apps.next().ok_or(io::ErrorKind::PermissionDenied)?;
-                    if apps.next().is_some() {
-                        return Err(io::ErrorKind::PermissionDenied.into());
-                    }
+                    let app = selection.preview.ok_or(io::ErrorKind::PermissionDenied)?;
                     Some((app, stream, continuous))
                 } else {
                     None

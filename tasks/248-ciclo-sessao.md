@@ -1,6 +1,6 @@
 # AET-248 · Supervisão, eventos e IPC de sessão
 
-Planejada em 28/12/2026 na [AET-241](241-reconstrucao-core.md). Integra o [plano aprovado para implementação](../docs/research/reconstrucao/plano.md). Responsável técnico — Composição e supervisão. Dependências — AET-246, AET-247.
+Em andamento desde 28/12/2026 na [AET-241](241-reconstrucao-core.md). Integra o [plano aprovado para implementação](../docs/research/reconstrucao/plano.md). Responsável técnico — Composição e supervisão. Dependências — AET-246, AET-247.
 
 ## Fronteira e execução
 
@@ -23,3 +23,5 @@ Um barramento global perderia a ordem local. Drenar sessão antiga, confirmar t�
 ## Evidência
 
 Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_supervisao.md). Guarda comum desde o spawn e monitor vinculado ao escopo. Confirmar cancelamento, prazo e saturação reais.

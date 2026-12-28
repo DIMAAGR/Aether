@@ -4,13 +4,14 @@
 //! capturada, encerra e recolhe o filho no timeout e relata como ele
 //! terminou. Uma falha do código convidado encerra somente o filho.
 
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 use std::os::fd::{AsFd, BorrowedFd};
 use std::path::Path;
-use std::process::{Child, Stdio};
+use std::process::Stdio;
 use std::time::Duration;
 
 use crate::core::constants::units::MIB;
+use crate::core::services::supervision::Running;
 use crate::platforms::process::{signal_exit, wait_for_exit};
 
 pub use crate::core::contracts::supervision::{Outcome, Termination};
@@ -21,17 +22,19 @@ pub const OUTPUT_LIMIT: u64 = MIB;
 
 /// Executa `program args` como filho e espera até `timeout`.
 pub fn run(program: &Path, args: &[String], timeout: Duration) -> io::Result<Outcome> {
-    let mut child = crate::platforms::process::sealed(program)
-        .args(args)
-        .env_clear()
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()?;
-    let pid = child.id();
+    let mut child = Running(
+        crate::platforms::process::sealed(program)
+            .args(args)
+            .env_clear()
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?,
+    );
+    let pid = child.0.id();
 
-    let stdout = child.stdout.take().expect("stdout configurado como pipe");
-    let stderr = child.stderr.take().expect("stderr configurado como pipe");
+    let stdout = child.0.stdout.take().expect("stdout configurado como pipe");
+    let stderr = child.0.stderr.take().expect("stderr configurado como pipe");
     let mut output = [Vec::new(), Vec::new()];
     let termination = wait(
         &mut child,
@@ -60,12 +63,12 @@ fn finish(stream: impl Read, mut bytes: Vec<u8>) -> io::Result<String> {
 }
 
 fn wait(
-    child: &mut Child,
+    child: &mut Running,
     timeout: Duration,
     pipes: [BorrowedFd<'_>; 2],
     output: &mut [Vec<u8>; 2],
 ) -> io::Result<Termination> {
-    let status = match wait_for_exit(child, timeout, pipes, |index, chunk| {
+    let status = match wait_for_exit(&mut child.0, timeout, pipes, |index, chunk| {
         // Continuar drenando depois do limite evita bloquear o escritor.
         let bytes = &mut output[index];
         let keep = chunk.len().min(OUTPUT_LIMIT as usize - bytes.len());
@@ -73,14 +76,14 @@ fn wait(
     }) {
         Ok(Some(status)) => status,
         Ok(None) => {
-            child.kill()?;
-            child.wait()?;
+            child.cancel_and_wait()?;
             return Ok(Termination::TimedOut(timeout));
         }
         Err(error) => {
-            // Failure to arm the observer must not orphan the runner.
-            let _ = child.kill();
-            child.wait()?;
+            // The observer failure remains primary even if cleanup fails.
+            if let Err(cleanup) = child.cancel_and_wait() {
+                let _ = writeln!(io::stderr(), "runner cleanup failed: {:?}", cleanup.kind());
+            }
             return Err(error);
         }
     };

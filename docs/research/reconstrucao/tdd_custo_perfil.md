@@ -1,4 +1,4 @@
-# P244-14 · alocações do relatório detalhado
+# P244-JSON · alocações do relatório detalhado
 
 Em `1ea33c51`, o [exportador](../../../src/core/services/telemetry/export.rs) criava seis Strings temporárias por evento detalhado. Em 64 eventos raiz, o piloto observou 385 alocações novas antes e uma após escrever os opcionais diretamente no buffer do lote. A contagem cobre chamadas ao alocador Rust deste processo de prova. A duração de uma abertura, a memória de pico e o custo de redimensionar o buffer permanecem por medir.
 
@@ -6,7 +6,7 @@ A revisão segue [AET-244](../../../tasks/244-perfil-hierarquico.md), [AET-245](
 
 ## Análise por chamada
 
-Linhas anteriores ao recorte em `src/core/services/telemetry/`. `activation.rs` foi lido com as edições locais existentes e permaneceu intacto. Os custos a seguir são inspeção de código, salvo a medição de P244-14.
+Linhas anteriores ao recorte em `src/core/services/telemetry/`. `activation.rs` foi lido com as edições locais existentes e permaneceu intacto. Os custos a seguir são inspeção de código, salvo a medição de P244-JSON.
 
 | Caminho | Trabalho observado e decisão |
 |---|---|

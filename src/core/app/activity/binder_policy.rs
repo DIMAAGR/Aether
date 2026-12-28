@@ -1,28 +1,14 @@
 //! The CLI owns the evaluator until broker withdrawal. The adapter can request
 //! its preselected phase once, but cannot choose an executable or policy file.
 use super::*;
+pub(super) use crate::core::services::supervision::Running;
 use crate::platforms::unix_rights;
-use std::{
-    os::fd::{AsFd, OwnedFd},
-    process::Child,
-};
+use std::os::fd::{AsFd, OwnedFd};
 
 pub(super) struct Evaluator {
     command: Command,
     phase: u8,
     domain: binder_domain::Domain,
-}
-
-pub(super) struct Running(pub(super) Child);
-
-impl Drop for Running {
-    fn drop(&mut self) {
-        // Only this guard reaps the child. Child::kill is a no-op after wait.
-        if !matches!(self.0.try_wait(), Ok(Some(_))) {
-            let _ = self.0.kill();
-            let _ = self.0.wait();
-        }
-    }
 }
 
 impl Running {
@@ -70,21 +56,25 @@ fn policy_command() -> Command {
 }
 
 pub(super) fn direct(logs: &Path) -> io::Result<(Running, UnixStream)> {
-    let mut command = policy_command();
-    command
-        .env_clear()
-        .stdout(Stdio::null())
-        .stderr(binder_domain::log(logs, "policy.stderr")?);
-    start_policy(command, false)
+    logged_policy(logs, false)
 }
 
 pub(super) fn installation(logs: &Path) -> io::Result<(Running, UnixStream)> {
+    logged_policy(logs, true)
+}
+
+fn logged_policy(logs: &Path, install: bool) -> io::Result<(Running, UnixStream)> {
+    let name = if install {
+        "install-policy.stderr"
+    } else {
+        "policy.stderr"
+    };
     let mut command = policy_command();
     command
         .env_clear()
         .stdout(Stdio::null())
-        .stderr(binder_domain::log(logs, "install-policy.stderr")?);
-    start_policy(command, true)
+        .stderr(binder_domain::log(logs, name)?);
+    start_policy(command, install)
 }
 
 fn start_policy(mut command: Command, install: bool) -> io::Result<(Running, UnixStream)> {
@@ -147,13 +137,18 @@ impl Evaluator {
         let (owner, remote) = UnixStream::pair()?;
         unix_rights::send_marked_file(control.as_fd(), &File::from(OwnedFd::from(remote)))?;
         let broker = self.domain.launch(owner, client, logs, store, binding)?;
-        let monitor = std::thread::spawn(move || broker.supervise());
-        let observed = readiness::serve(control);
-        monitor
-            .join()
-            .map_err(|_| io::Error::other("broker monitor failed"))??;
-        observed?;
-        child.finish(Duration::from_secs(3))
+        // Keep the child and control endpoint inside the scope. Unwinding
+        // drops them before the scope joins a still-running broker monitor.
+        std::thread::scope(move |scope| -> io::Result<()> {
+            let monitor = std::thread::Builder::new()
+                .spawn_scoped(scope, move || broker.supervise())?;
+            let observed = readiness::serve(control);
+            monitor
+                .join()
+                .map_err(|_| io::Error::other("broker monitor failed"))??;
+            observed?;
+            child.finish(Duration::from_secs(3))
+        })
     }
 }
 

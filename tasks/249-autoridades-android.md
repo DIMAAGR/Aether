@@ -1,6 +1,6 @@
 # AET-249 · Autoridades Android e transporte Binder
 
-Planejada em 28/12/2026 na [AET-241](241-reconstrucao-core.md). Integra o [plano aprovado para implementação](../docs/research/reconstrucao/plano.md). Responsável técnico — Subsistemas Android e Linux. Dependências — AET-243, AET-247, AET-248.
+Em andamento desde 28/12/2026 na [AET-241](241-reconstrucao-core.md). Integra o [plano aprovado para implementação](../docs/research/reconstrucao/plano.md). Responsável técnico — Subsistemas Android e Linux. Dependências — AET-243, AET-247, AET-248.
 
 ## Fronteira e execução
 
@@ -23,3 +23,5 @@ Substituir SystemServer por registro local quebraria observadores. Repor rota e 
 ## Evidência
 
 Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_papeis_binder.md). Seleção em uma passagem sem reaproveitar autorização após espera. Hashes e blocos de casos legados conferidos sem execução.
