@@ -33,3 +33,7 @@ P244-06	lib	core::services::telemetry::reconstrucao_profile::prior_drain_prevent
 R243-PROT	lib	subsystems::linux::memory::syscalls::reconstrucao_protection::refused_prefix_does_not_touch_later_code	keystore
 R243-OWNERS	tool:architecture	tests::memory_transitions_have_independent_owners	-
 R243-S1	python	tests.reconstrucao.test_sockets.SocketArchitecture.test_socket_roles_and_imports	-
+P245-02A	lib	core::services::telemetry::activation::reconstrucao_activation::single_consumer	keystore,telemetry
+P245-02B	lib	core::services::telemetry::activation::reconstrucao_activation::scope_and_expiry	keystore,telemetry
+P245-02C	lib	core::services::telemetry::activation::reconstrucao_activation::rejects_invalid_storage	keystore,telemetry
+P245-02D	lib	core::services::telemetry::activation::reconstrucao_activation::observer_cannot_claim_next	keystore,telemetry

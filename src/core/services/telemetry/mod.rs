@@ -1,6 +1,7 @@
 //! Coleta solicitada pelo Core, sem dependência de interface ou adaptador.
 //! Um produtor por thread e uma saída privada por sessão.
 
+pub(crate) mod activation;
 mod aggregate;
 mod export;
 mod producer;

@@ -474,7 +474,7 @@ Implementação aprovada em 28/12/2026. A fila transversal usa a branch do M07.5
 | AET-242 | [Governança do código e inventário das provas](242-governanca-arquitetural.md) | Em andamento | Plano aprovado |
 | AET-243 | [ABI convidada e cópia de memória](243-abi-convidada.md) | Em andamento | AET-242 |
 | AET-244 | [Coleta hierárquica sob demanda](244-perfil-hierarquico.md) | Em andamento | AET-242 |
-| AET-245 | [Controle do perfil e diagnóstico estruturado](245-perfil-controles.md) | Planejada | AET-244 |
+| AET-245 | [Controle do perfil e diagnóstico estruturado](245-perfil-controles.md) | Em andamento | AET-244 |
 | AET-246 | [Contratos, configuração e recursos do Core](246-bases-core.md) | Planejada | AET-243, AET-244 |
 | AET-247 | [Seleção, admissão e publicação de pacotes](247-admissao-identidade.md) | Planejada | AET-246 |
 | AET-248 | [Supervisão, eventos e IPC de sessão](248-ciclo-sessao.md) | Planejada | AET-246, AET-247 |
