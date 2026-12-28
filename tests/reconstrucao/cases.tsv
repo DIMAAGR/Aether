@@ -56,3 +56,11 @@ P244-14	lib	core::app::profile::reconstrucao_bridge::opening_reuses_existing_sta
 P244-ROUTE	lib	platforms::macos::stages::reconstrucao_stages::scopes_route_once_and_restore_after_unwind	keystore,telemetry
 R244-T1	lib	platforms::macos::process::reconstrucao_relogio::checked_clock_conversion_respects_signed_boundary	keystore,telemetry
 P245-CLAIM	lib	core::app::profile::reconstrucao_bridge::consumption_rechecks_authority_and_uses_host_boot	keystore,telemetry
+R247-E1	python	tests.reconstrucao.selecao.Selection.test_receipt_replaced_during_hash	-
+R247-E2	python	tests.reconstrucao.selecao.Selection.test_manifest_reader_and_cache	-
+R247-E3	python	tests.reconstrucao.selecao.Selection.test_preview_is_not_archive_validation	-
+R247-CAT	python	tests.reconstrucao.catalogo.Catalog.test_missing_catalog_keeps_one_resolution	-
+R247-S1	lib	core::app::activity::visual::container::transaction::reconstrucao_staging::foreign_reservations_survive_before_acquisition	keystore
+R247-S2	lib	core::app::activity::visual::container::transaction::reconstrucao_staging::exchange_after_check_never_publishes_a_replacement	keystore
+R247-S3	lib	core::app::activity::visual::container::transaction::reconstrucao_staging::removal_rechecks_source_and_recovers_only_its_reservation	keystore
+R247-S4	lib	core::app::activity::visual::container::transaction::reconstrucao_staging::lost_reservation_prevents_rollback	keystore

@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-28 · [AET-247](../../tasks/247-admissao-identidade.md) · [Catalog and staging](../research/reconstrucao/tdd_selecao.md).** Four isolated selection controls and four [transaction cases](../research/reconstrucao/tdd_staging.md) passed. Missing launcher records now require one resolver call in the counting fixture. The library build caught and then cleared a malformed APK inventory initializer.
+
 **2026-12-28 · [AET-245](../../tasks/245-perfil-controles.md) · [Expiry and admission](../research/reconstrucao/tdd_boot.md).** Three new cases checked a simulated boot change, live Darwin reads and reuse of stable results. The [opening control](../research/reconstrucao/tdd_ponte.md) then consumed a single reservation using host clocks and synthetic authorization.
 
 **2026-12-28 · [AET-244](../../tasks/244-perfil-hierarquico.md) · [Clock and stage routing](../research/reconstrucao/tdd_ponte.md).** Five exact controls verified clock conversion, producer lifetime, revocation, nested dispatch and the timed adapter. The library kept 11 warnings. No production capture enabled.

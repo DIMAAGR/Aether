@@ -331,25 +331,12 @@ fn resolve_locked_with_preverified(
         let digest =
             crate::shared::algorithms::digest::sha256_stream_hex(&file, SOURCE_LIMIT)?;
         private_files::same_version(&before, &file.metadata()?)?;
-        let entry = match catalog::Entry::resolve_with_digest(
-            &reservation.0,
-            &lease.root,
-            app,
-            &digest,
-            None,
-        ) {
-            Ok(entry) => entry,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                catalog::Entry::resolve_with_digest(
-                    &reservation.0,
-                    &lease.root,
-                    app,
-                    &digest,
-                    Some(&bytes),
-                )?
-            }
-            Err(e) => return Err(e),
-        };
+        // The borrowed bytes cost no copy. The catalog inspects them only
+        // during migration. Retrying on NotFound repeated the owner checks
+        // and could switch to a different view between the two reads.
+        let entry = catalog::Entry::resolve_with_digest(
+            &reservation.0, &lease.root, app, &digest, &bytes,
+        )?;
         return Ok((entry, bytes, Some(inventory)));
     }
     let (entry, bytes) = resolve_locked(reservation, lease, app)?;

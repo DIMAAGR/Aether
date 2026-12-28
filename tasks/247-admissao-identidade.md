@@ -1,6 +1,6 @@
 # AET-247 · Seleção, admissão e publicação de pacotes
 
-Planejada em 28/12/2026 na [AET-241](241-reconstrucao-core.md). Integra o [plano aprovado para implementação](../docs/research/reconstrucao/plano.md). Responsável técnico — Core e autoridade Android de pacotes. Dependências — AET-246.
+Em andamento desde 28/12/2026 na [AET-241](241-reconstrucao-core.md). Integra o [plano aprovado para implementação](../docs/research/reconstrucao/plano.md). Responsável técnico — Core e autoridade Android de pacotes. Dependências — AET-246.
 
 ## Fronteira e execução
 
@@ -23,3 +23,5 @@ Cache por caminho perde identidade. Parar publicação, voltar ao último recibo
 ## Evidência
 
 Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_selecao.md). Quatro controles de seleção e quatro de [posse da reserva](../docs/research/reconstrucao/tdd_staging.md). A recuperação preserva órfãos sem nota. A comparação e o rename permanecem operações distintas. E46 e a validação integrada seguem pendentes.

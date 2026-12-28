@@ -174,7 +174,7 @@ impl Entry {
         bytes: &[u8],
     ) -> io::Result<Self> {
         let digest = sha256_hex(bytes);
-        Self::resolve_with_digest(dir, volume, app, &digest, Some(bytes))
+        Self::resolve_with_digest(dir, volume, app, &digest, bytes)
     }
 
     /// Resolves `launcher-v1` reusing a SHA-256 hex digest computed over the
@@ -185,7 +185,7 @@ impl Entry {
         volume: &File,
         app: AdmittedApp,
         digest: &str,
-        bytes: Option<&[u8]>,
+        bytes: &[u8],
     ) -> io::Result<Self> {
         let entry = Self::pinned(app, identity(dir)?)?;
         if identity(volume)? != entry.owner || digest != app.digest() {
@@ -202,8 +202,7 @@ impl Entry {
             Ok(_) => return Err(DENIED.into()),
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
                 // First committed install or migration from a pre-catalog volume.
-                let data = bytes.ok_or(io::ErrorKind::NotFound)?;
-                entry.inspect(data)?;
+                entry.inspect(bytes)?;
                 private_files::publish(dir, NAME, expected.as_bytes(), false)?;
             }
             Err(e) => return Err(e),

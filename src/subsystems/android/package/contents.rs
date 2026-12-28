@@ -13,7 +13,10 @@ const LIMIT: usize = 64;
 
 /// Changes with the source of any check, so another Aether examines again.
 const RULES: u64 = {
-    let hash = digest(0xcbf2_9ce4_8422_2325, include_bytes!("inspection.rs"));
+    let hash = digest(0xcbf2_9ce4_8422_2325, include_bytes!("inspection/mod.rs"));
+    let hash = digest(hash, include_bytes!("inspection/file.rs"));
+    let hash = digest(hash, include_bytes!("inspection/native.rs"));
+    let hash = digest(hash, include_bytes!("inspection/inventory.rs"));
     let hash = digest(hash, include_bytes!("dex.rs"));
     let hash = digest(hash, include_bytes!("inventory.rs"));
     let hash = digest(hash, include_bytes!("../../../core/app/doctor.rs"));

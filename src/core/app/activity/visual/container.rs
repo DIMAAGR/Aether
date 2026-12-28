@@ -20,6 +20,8 @@ use files::Held;
 use std::io::ErrorKind;
 use std::os::unix::ffi::OsStringExt;
 
+mod transaction;
+
 const PLACE: &str = "Library/Application Support/Aether/Applications";
 /// Work in progress inside the managed folder, never listed as an app.
 const INSTALLING: &str = ".install-";
@@ -155,12 +157,17 @@ fn invalid(reason: impl std::fmt::Display) -> io::Error {
 
 /// The manifest of the container of `name`, which must name that package.
 pub(super) fn receipt(dir: &File, name: &str) -> io::Result<Manifest> {
-    let (bytes, _) = files::read_object(dir, MANIFEST_NAME.as_bytes(), MANIFEST_LIMIT)?;
+    versioned_receipt(dir, name).map(|(manifest, _)| manifest)
+}
+
+fn versioned_receipt(dir: &File, name: &str) -> io::Result<(Manifest, std::fs::Metadata)> {
+    let (bytes, version) =
+        files::read_versioned_object(dir, MANIFEST_NAME.as_bytes(), MANIFEST_LIMIT)?;
     let manifest = Manifest::parse(&bytes).map_err(invalid)?;
     if manifest.package != name {
         return Err(invalid("pacote diferente do nome da pasta"));
     }
-    Ok(manifest)
+    Ok((manifest, version))
 }
 
 /// The active base APK mapped read-only (`PROT_READ | MAP_PRIVATE`) and its
@@ -304,9 +311,7 @@ pub(super) fn random() -> io::Result<u128> {
 /// Finishes what a dead installation or removal left behind. Its result
 /// never decides the operation that asked for it.
 pub(super) fn recover(parent: &File) {
-    let mine =
-        |name: &[u8]| files::staged(name, INSTALLING, "") || files::staged(name, REMOVING, "");
-    if let Err(e) = files::reclaim(parent, mine) {
+    if let Err(e) = transaction::recover(parent) {
         eprintln!("Restos de uma operação interrompida não foram apagados ({e})");
     }
 }
@@ -615,41 +620,24 @@ fn publish_with_options(
     )
     .map_err(|e| io::Error::new(ErrorKind::InvalidInput, e))?;
     let stage = format!("{INSTALLING}{:032x}", random()?);
-    files::make_directory(parent, stage.as_bytes())?;
-    let pinned = Held::exclusive(files::open_directory(parent, stage.as_bytes())?)?;
-    let result = (|| {
+    let pinned = transaction::install(parent, &stage, &folder(name), |dir| {
         step(Step::Reserved)?;
-        files::make_directory(&pinned.0, b"package")?;
-        let code = files::open_directory(&pinned.0, b"package")?;
+        files::make_directory(dir, b"package")?;
+        let code = files::open_directory(dir, b"package")?;
         apks.publish(&code, false)?;
         step(Step::Apk)?;
         files::publish(
-            &pinned.0,
+            dir,
             MANIFEST_NAME.as_bytes(),
             record.as_bytes(),
             false,
         )?;
         step(Step::Manifest)?;
         // What becomes visible is what a session will read.
-        check_stored(&pinned.0, &receipt(&pinned.0, name)?)?;
-        pinned.0.sync_all()?;
-        let current = files::open_directory(parent, stage.as_bytes())?;
-        if !files::same_directory(&pinned.0.metadata()?, &current.metadata()?) {
-            return Err(ErrorKind::PermissionDenied.into());
-        }
-        step(Step::Checked)?;
-        files::rename(
-            parent,
-            stage.as_bytes(),
-            parent,
-            folder(name).as_bytes(),
-            false,
-        )
-    })();
-    if result.is_err() {
-        files::remove_tree(parent, stage.as_bytes(), &pinned.0)?;
-    }
-    result?;
+        check_stored(dir, &receipt(dir, name)?)?;
+        dir.sync_all()?;
+        step(Step::Checked)
+    })?;
     remember(parent, name, &pinned.0)?;
     parent.sync_all()?;
     step(Step::Published)
@@ -710,20 +698,14 @@ fn remove(
     app_launcher::remove(applications, name)?;
     step("launcher")?;
     let gone = format!("{REMOVING}{:032x}", random()?);
-    files::rename(
-        &holder,
-        leaf.as_encoded_bytes(),
-        parent,
-        gone.as_bytes(),
-        false,
-    )?;
+    transaction::hide(&holder, leaf.as_encoded_bytes(), parent, &gone, &dir)?;
     parent.sync_all()?;
     step("hidden")?;
     match files::remove(parent, index(name).as_bytes()) {
         Err(e) if e.kind() == ErrorKind::NotFound => (),
         other => other?,
     }
-    files::remove_tree(parent, gone.as_bytes(), &dir.0)?;
+    transaction::discard(parent, &gone, &dir)?;
     parent.sync_all()
 }
 
@@ -1221,22 +1203,27 @@ pub(super) fn stored(name: &str) -> io::Result<(File, Vec<u8>)> {
 pub(super) fn stored_mapped_with_digest(
     name: &str,
 ) -> io::Result<(File, crate::platforms::memory::file::ReadOnlyMap, String)> {
-    if !package_name(name) || name.len() > 230 {
-        return Err(ErrorKind::InvalidInput.into());
-    }
-    let dir = locate(&root(&home()?, false)?, name)?;
-    let (map, digest) = base_mapped_with_digest(&dir, &receipt(&dir, name)?)?;
-    Ok((dir, map, digest))
+    stored_checked(name, base_mapped_with_digest)
 }
 
 /// Like [`stored`], returning the verified SHA-256 hex digest of the APK.
 pub(super) fn stored_with_digest(name: &str) -> io::Result<(File, Vec<u8>, String)> {
-    if !package_name(name) || name.len() > 230 {
-        return Err(ErrorKind::InvalidInput.into());
-    }
-    let dir = locate(&root(&home()?, false)?, name)?;
-    let (bytes, digest) = base_with_digest(&dir, &receipt(&dir, name)?)?;
-    Ok((dir, bytes, digest))
+    stored_checked(name, base_with_digest)
+}
+
+/// Both readers bind one digest to the receipt selected in this directory.
+/// An update can replace the receipt while the APK is being hashed. Reopen
+/// its name under the same descriptor to reject even a byte-identical swap.
+fn stored_checked<T>(
+    name: &str,
+    read: impl FnOnce(&File, &Manifest) -> io::Result<(T, String)>,
+) -> io::Result<(File, T, String)> {
+    let dir = located(name)?;
+    let (manifest, version) = versioned_receipt(&dir, name)?;
+    let (apk, digest) = read(&dir, &manifest)?;
+    let current = files::open(&dir, MANIFEST_NAME.as_bytes(), true, false, false)?.metadata()?;
+    files::same_version(&version, &current)?;
+    Ok((dir, apk, digest))
 }
 
 /// The directory of an installed app.
