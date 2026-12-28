@@ -7,8 +7,8 @@
 | Unidade | Resultado | Limite |
 |---|---:|---|
 | Arquivos versionados inventariados | 3.642 | Conteúdo local inicial, incluindo 18 modificados |
-| Leituras integrais com análise individual | 179 | Um caminho por arquivo, descontadas as releituras de Settings e splits |
-| Análises integrais pendentes | 3.463 | Inclui leituras parciais e material binário a inspecionar pelo formato |
+| Leituras integrais com análise individual | 277 | Um caminho por arquivo, descontadas as releituras de Settings e splits |
+| Análises integrais pendentes | 3.365 | Inclui leituras parciais e material binário a inspecionar pelo formato |
 | Arquivos refatorados | 0 | Fase 1 |
 | Entradas locais fora do Git principal | 28 | 27 arquivos e a raiz do repositório independente website, preservados separadamente |
 
@@ -36,6 +36,13 @@ Os TSV de análise usam a chave caminho. As doze colunas são caminho, responsab
 | [binder](binder.tsv) | 8 | [Filas, autoridade, entrega e arena](binder.md) |
 | [sockets](sockets.tsv) | 15 | [Aliases, espera, fechamento e netlink](sockets.md) |
 | [insumos](insumos.tsv) | 43 | [Compilação, projeções e chaves de Settings](insumos.md) |
+| [armazenamento](armazenamento.tsv) | 16 | [Volumes, arquivos e persistência](armazenamento.md) |
+| [encerramento](encerramento.tsv) | 10 | [Drenagem, verificação e recuperação](encerramento.md) |
+| [autorizacoes](autorizacoes.tsv) | 17 | [Permissões, AppOps e Settings](autorizacoes.md) |
+| [confianca](confianca.tsv) | 10 | [Assinaturas e atualização silenciosa](confianca.md) |
+| [adaptador](adaptador.tsv) | 2 | [Entrada hospedada e diferencial](adaptador.md) |
+| [imagens](imagens.tsv) | 27 | [Catálogos, bytes e procedência](imagens.md) |
+| [concorrencia](concorrencia.tsv) | 16 | [Threads, mutexes, sinais e relógios](concorrencia.md) |
 
 ## Como interpretar os levantamentos
 
@@ -50,6 +57,8 @@ A impressão usa DefaultHasher apenas para agrupar candidatos no mesmo levantame
 * O resultado diferencial avulso disponível na abertura identificava 4a6b3578 alterado e um caso. A inspeção inicial de processos não mostrou executor Cargo ou Aether ativo. Nenhuma bateria retomada.
 
 ## Evidência local e continuação
+
+Sobre c5d52599, 98 novas análises, revisão dos predicados de seleção do JNI e conferência das 277 análises em run-20261228-132020.6Q5ZKn6b. Cópia inicial verificada em run-20261228-132021.oLdp7Buh. Índice 3.518/3.518 em run-20261228-132026.7Vu3k82t, com busca de RELRO em imagens.md. Consultas por caminho em ctx_search, catálogos estruturados por ctx_execute e leituras diretas de exatidão. Metadata bruto ficou local, sem transmissão de URLs. O primeiro filtro de EventHub ignorava APEX e foi corrigido. ctx_stats mostrou 80 chamadas e 0 B de economia na sessão. RTK em Git e consultas operacionais, ganho global de 35,2%. A redução de projeto do Context Mode foi 97,5%. Não há medida de economia isolada desta onda.
 
 Sobre 6ba92a7b, a conferência de hashes, caminhos únicos, 12 campos e links em run-20261228-125344.EaJX18tF incluiu as 179 análises. A comparação privada de 356 entradas com o arquivo de abertura passou em run-20261228-125232.S8LbnlZH. Índice conferido em run-20261228-125355.HqcE6NYM com 3.510 de 3.510 elegíveis, inclusive relatórios em elaboração. A busca por JavacTask recuperou o relatório. Houve buscas por caminho, processamento por ctx_batch e ctx_execute e leitura direta para exatidão após consulta. O primeiro filtro de TSV incluiu formatos alheios, corrigido restringindo a Settings e AppOps. ctx_stats informou 65 chamadas na sessão observada e economia de 0 B. RTK via daily em resumos Git e em listagens. O ganho global de RTK de 36,1% e a redução de projeto de 97,5% em Context Mode não estimam economia deste lote.
 
