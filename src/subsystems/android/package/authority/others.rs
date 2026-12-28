@@ -318,9 +318,15 @@ impl PackageAuthority {
                     Named::Platform => return Err(unanswered("the platform certificate")),
                     Named::App(package) => {
                         let own = certificate(package)?;
+                        // Any certificate that signed it before counts too.
+                        let signing = package.signing.as_ref();
+                        let before = |same: &dyn Fn(&[u8]) -> bool| {
+                            signing.is_some_and(|s| s.past.iter().any(|(cert, _)| same(cert)))
+                        };
                         match kind {
                             0 => {
                                 own == wanted
+                                    || before(&|cert| cert == wanted)
                                     || (self.microg_compat_enabled
                                         && super::super::microg::may_report_google_signature(
                                             true,
@@ -333,6 +339,7 @@ impl PackageAuthority {
                                 let real_hex = sha256_hex(&own);
                                 let wanted_hex = hex(wanted);
                                 real_hex == wanted_hex
+                                    || before(&|cert| sha256_hex(cert) == wanted_hex)
                                     || (self.microg_compat_enabled
                                         && super::super::microg::may_report_google_signature(
                                             true,
@@ -373,7 +380,9 @@ impl PackageAuthority {
             // Admission takes no app that has the key of the platform.
             (Named::Platform, _) | (_, Named::Platform) => NO_MATCH,
             (Named::App(one), Named::App(two)) => {
-                if certificate(one)? == certificate(two)? {
+                // From before rotation, for who still expects those answers.
+                let [first, second] = [one, two].map(|app| app.signing.as_ref().map(|s| s.oldest()));
+                if certificate(one)? == certificate(two)? || first == second {
                     MATCH
                 } else {
                     NO_MATCH
@@ -400,6 +409,7 @@ mod tests {
         Some(parcel_info::SigningInfo {
             scheme: 3,
             certificate: certificate.to_vec(),
+            past: Vec::new(),
         })
     }
 

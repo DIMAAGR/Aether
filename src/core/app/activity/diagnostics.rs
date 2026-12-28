@@ -641,6 +641,9 @@ pub(super) enum End {
     /// The app ended its own process with its window on screen. The session
     /// stops the window with it, before the window can record its withdrawal.
     Departed,
+    /// The session ended the app because it changed its own components. That
+    /// comes at any moment, also before the first picture.
+    Changed,
 }
 
 #[cfg(test)]
@@ -675,7 +678,7 @@ fn check_ended(mut input: impl BufRead, preview: bool, end: End) -> io::Result<(
         if !preview {
             continue;
         }
-        if end == End::Departed && line.last() != Some(&b'\n') {
+        if end != End::Drained && line.last() != Some(&b'\n') {
             break; // Stopped while it wrote.
         }
         if line.starts_with(b"presented=") {
@@ -701,7 +704,7 @@ fn check_ended(mut input: impl BufRead, preview: bool, end: End) -> io::Result<(
             "o app fechou antes de mostrar a primeira imagem",
         ));
     }
-    if preview && ((!revoked && end == End::Drained) || last == 0) {
+    if preview && ((!revoked && end == End::Drained) || (last == 0 && end != End::Changed)) {
         return Err(io::ErrorKind::UnexpectedEof.into());
     }
     Ok(())
@@ -784,6 +787,9 @@ fn direct_receipts_require_order_and_terminal_revocation() {
     assert!(departed("presented=2 time=2.5\npresented=1 time=3\n").is_err());
     let fatal = "presented=1 time=2.5\nException in thread \"main\" java.lang.Error: x\n";
     assert!(departed(fatal).is_err());
+    let changed = |text: &str| check_ended(text.as_bytes(), true, End::Changed);
+    assert!(changed("renderer_prepare_ms=106.5\n").is_ok());
+    assert!(changed(fatal).is_err());
     let check = |text: &str| check_stream(text.as_bytes(), true);
     assert!(check("presented=1 time=2.5\npanel receipt=1\npresented=4 time=3\nrevoked\n").is_ok());
     let unseen = check("closed unseen\nrevoked\n").unwrap_err();

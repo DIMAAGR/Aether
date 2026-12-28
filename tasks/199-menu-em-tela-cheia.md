@@ -30,6 +30,8 @@ O launcher não usa `-l`, então não há registro da sessão além desta pilha.
 
 O Aether recusou um `relayout` com `EX_UNSUPPORTED_OPERATION`. O app não trata essa resposta e cai. Em `window_session.rs`, o `relayout` responde assim em cinco casos: mudança de política do diálogo, mudança do tipo da janela, janela escondida, limites do diálogo e superfície do diálogo maior que o teto de bytes.
 
+**Outro caso confirmado (27/12/2026).** O Gmail original cai com `hidden window` ao ir da tela de contas para a caixa de entrada. A Activity está ativa e pede `relayout` de uma janela que ela mesma escondeu. [Evidência](evidencias/235/README.md#limite-conhecido).
+
 **Hipótese, sem prova.** O menu recebe um tamanho ou posição que não cabe na janela depois de maximizada.
 
 ## Critérios de conclusão

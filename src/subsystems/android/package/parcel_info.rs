@@ -13,6 +13,7 @@
         reason = "composed by the QuickCore regime (AET-169 G12); remove when it lands"
     )
 )]
+use super::{axml::Value, manifest::ServiceFilter};
 #[cfg(test)]
 use crate::subsystems::android::binder::wire::Reader;
 use crate::subsystems::android::binder::{bundle, wire::Writer};
@@ -915,6 +916,16 @@ impl PermissionInfo {
 pub(crate) struct SigningInfo {
     pub(crate) scheme: i32,
     pub(crate) certificate: Vec<u8>,
+    /// From the oldest certificate to the current one, with the capabilities
+    /// of each. Empty without rotation.
+    pub(crate) past: Vec<(Vec<u8>, i32)>,
+}
+
+impl SigningInfo {
+    /// The one that the deprecated questions still use, from before rotation.
+    pub(crate) fn oldest(&self) -> &[u8] {
+        self.past.first().map_or(&self.certificate, |(cert, _)| cert)
+    }
 }
 
 impl PackageInfo {
@@ -1086,7 +1097,9 @@ impl PackageInfo {
                 w.byte_array(&signing.certificate);
                 w.int(signing.scheme);
                 w.absent(); // public keys, which r1 serializes in Java
-                w.absent(); // no earlier certificates
+                // `Signature` puts no capability in a parcel.
+                let past = (!signing.past.is_empty()).then_some(signing.past.as_slice());
+                w.typed(past, |w, (cert, _)| w.byte_array(cert));
             }
             None => w.int(0),
         }
@@ -1316,7 +1329,7 @@ impl ActivityInfo {
         self.write(&mut Out(writer));
     }
 
-    pub(crate) fn resolve_info(&self, matched: i32, writer: &mut Writer) {
+    pub(super) fn resolve_info(&self, matched: &Matched<'_>, writer: &mut Writer) {
         resolve_info(1, |writer| self.write_to(writer), matched, writer);
     }
 }
@@ -1356,20 +1369,92 @@ impl ServiceInfo {
         self.write(&mut Out(writer));
     }
 
-    pub(crate) fn resolve_info(&self, matched: i32, writer: &mut Writer) {
+    pub(super) fn resolve_info(&self, matched: &Matched<'_>, writer: &mut Writer) {
         resolve_info(2, |writer| self.write_to(writer), matched, writer);
     }
 }
 
-/// `ResolveInfo` of an activity or receiver (1) or of a service (2), without
-/// its filter.
-fn resolve_info(kind: i32, info: impl FnOnce(&mut Writer), matched: i32, writer: &mut Writer) {
+/// How an Intent found a component: `ResolveInfo.match`, and the filter with
+/// what the answer copies from it. A named component has neither.
+#[derive(Default)]
+pub(super) struct Matched<'a> {
+    pub(super) code: i32,
+    pub(super) filter: Option<&'a ServiceFilter>,
+    /// `GET_RESOLVED_FILTER`.
+    pub(super) whole: bool,
+}
+
+impl<'a> Matched<'a> {
+    /// MATCH_CATEGORY_EMPTY with the normal adjustment, or none when the
+    /// Intent names its component.
+    pub(super) fn new(filter: Option<&'a ServiceFilter>, whole: bool) -> Self {
+        Self {
+            code: if filter.is_some() { 0x0010_8000 } else { 0 },
+            filter,
+            whole,
+        }
+    }
+}
+
+/// `IntentFilter.writeToParcel` of a filter without data.
+fn write_filter(filter: &ServiceFilter, writer: &mut Writer) {
+    let list = |values: &[String], writer: &mut Writer| {
+        writer.i32(values.len() as i32);
+        for value in values {
+            writer.string(value);
+        }
+    };
+    list(&filter.actions, writer);
+    writer.i32(i32::from(!filter.categories.is_empty()));
+    if !filter.categories.is_empty() {
+        let mut categories: Vec<String> = Vec::new();
+        for category in &filter.categories {
+            if !categories.contains(category) {
+                categories.push(category.clone());
+            }
+        }
+        list(&categories, writer);
+    }
+    // Schemes, static types, types, groups, specific parts, authorities, paths.
+    for _ in 0..7 {
+        writer.i32(0);
+    }
+    // Partial types twice, verification and instant apps, then the order.
+    writer.i32(filter.priority).i32(0).i32(0).i32(0).i32(0);
+    // Neither extras nor relative groups.
+    writer.i32(filter.order).i32(0).i32(0);
+}
+
+/// `ResolveInfo` of an activity or receiver (1) or of a service (2).
+fn resolve_info(
+    kind: i32,
+    info: impl FnOnce(&mut Writer),
+    matched: &Matched<'_>,
+    writer: &mut Writer,
+) {
+    let filter = matched.filter;
     writer.i32(kind);
     info(writer);
-    // No filter, priority or preferred order, then no specific index.
-    writer.i32(0).i32(0).i32(0).i32(matched).i32(-1);
-    // Label resource and a null CharSequence, icon and package.
-    writer.i32(0).i32(1).string8(None).i32(0).string8(None);
+    match filter.filter(|_| matched.whole) {
+        Some(filter) => {
+            writer.i32(1);
+            write_filter(filter, writer);
+        }
+        None => {
+            writer.i32(0);
+        }
+    }
+    // Priority and no preferred order, then the match and no specific index.
+    writer.i32(filter.map_or(0, |f| f.priority)).i32(0);
+    writer.i32(matched.code).i32(-1);
+    // The label as a resource or a plain CharSequence, icon and package.
+    let (resource, text) = match filter.and_then(|f| f.label.as_ref()) {
+        Some(Value::Reference(id)) => (*id, None),
+        Some(Value::Str(text)) => (0, Some(text.as_str())),
+        _ => (0, None),
+    };
+    writer.i32(resource as i32).i32(1).string8(text);
+    writer.i32(filter.map_or(0, |f| f.icon) as i32).string8(None);
     // UserHandle.USER_CURRENT, system, noResourceId, iconResourceId,
     // handleAllWebDataURI, auto resolution, instant app and the user.
     writer.i32(-2);

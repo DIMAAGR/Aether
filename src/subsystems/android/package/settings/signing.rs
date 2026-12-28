@@ -21,6 +21,35 @@ pub(super) struct Signing<'a> {
     pub(super) scheme: i32,
     pub(super) certificate: &'a [u8],
     pub(super) public_key: &'a [u8],
+    /// `mPastSigningCertificates`, from the oldest to the current one.
+    pub(super) past: Vec<(&'a [u8], i32)>,
+}
+
+impl Signing<'_> {
+    fn info(&self) -> SigningInfo {
+        SigningInfo {
+            scheme: self.scheme,
+            certificate: self.certificate.to_vec(),
+            past: (self.past.iter()).map(|(cert, may)| (cert.to_vec(), *may)).collect(),
+        }
+    }
+
+    /// Whether apksig, which checked the signatures, read the same.
+    fn check(&self, verified: &VerifiedSignature) -> io::Result<()> {
+        let scheme = match verified.scheme {
+            Scheme::V2 => 2,
+            // Android keeps no separate version for the block of v3.1.
+            Scheme::V3 | Scheme::V31 => 3,
+        };
+        let past = (self.past.iter()).map(|(cert, may)| (sha256_hex(cert), *may as u32));
+        if self.scheme != scheme
+            || verified.signers != [sha256_hex(self.certificate)]
+            || !past.eq(verified.lineage.iter().cloned())
+        {
+            return Err(PermissionDenied.into());
+        }
+        Ok(())
+    }
 }
 
 pub(super) fn admitted(apk: &[u8], app: AdmittedApp) -> io::Result<Signing<'_>> {
@@ -51,20 +80,14 @@ pub(crate) fn signing_info_with_digest(
     digest: &str,
 ) -> io::Result<SigningInfo> {
     let signing = admitted_with_digest(apk, app, digest)?;
-    Ok(SigningInfo {
-        scheme: signing.scheme,
-        certificate: signing.certificate.to_vec(),
-    })
+    Ok(signing.info())
 }
 
 /// The same, of the platform APK, which the caller checked against its pin.
 pub(crate) fn platform_signing_info(apk: &[u8]) -> io::Result<SigningInfo> {
     let zip = ZipArchive::parse(apk).map_err(|_| InvalidData)?;
     let signing = metadata(zip.trailing_data())?;
-    Ok(SigningInfo {
-        scheme: signing.scheme,
-        certificate: signing.certificate.to_vec(),
-    })
+    Ok(signing.info())
 }
 
 /// Public certificate metadata of an APK that was verified now, reusing a
@@ -75,10 +98,7 @@ pub(crate) fn verified_signing_info_with_digest(
     digest: &str,
 ) -> io::Result<SigningInfo> {
     let signing = authenticated_with_digest(apk, verified, digest)?;
-    Ok(SigningInfo {
-        scheme: signing.scheme,
-        certificate: signing.certificate.to_vec(),
-    })
+    Ok(signing.info())
 }
 
 /// Like [`verified_signing_info_with_digest`], reading only the APK Signing
@@ -93,30 +113,16 @@ pub(crate) fn verified_signing_info_from_file(
     if len > MAX_APK_SIZE || digest != verified.sha256 {
         return Err(PermissionDenied.into());
     }
-    let [signer] = verified.signers.as_slice() else {
-        return Err(Unsupported.into());
-    };
-    if !verified.lineage.is_empty() {
+    if verified.signers.len() != 1 {
         return Err(Unsupported.into());
     }
-    let scheme = match verified.scheme {
-        Scheme::V2 => 2,
-        Scheme::V3 => 3,
-        Scheme::V31 => return Err(Unsupported.into()),
-    };
     let tail = ZipArchive::apk_sig_block_from_file(file, 1024 * 1024)?;
     let signing = metadata(&tail)?;
-    if signing.scheme != scheme || sha256_hex(signing.certificate) != *signer {
-        return Err(PermissionDenied.into());
-    }
-    Ok(SigningInfo {
-        scheme: signing.scheme,
-        certificate: signing.certificate.to_vec(),
-    })
+    signing.check(verified)?;
+    Ok(signing.info())
 }
 
-/// The Settings serializer supports only one current certificate, without
-/// rotation. Match its interpretation of the verified APK to the apksig
+/// The Settings serializer supports only one current certificate. Match its interpretation of the verified APK to the apksig
 /// result before serializing any public-key or certificate metadata.
 pub(super) fn authenticated<'a>(
     apk: &'a [u8],
@@ -133,22 +139,12 @@ fn authenticated_with_digest<'a>(
     if apk.len() as u64 > MAX_APK_SIZE || digest != verified.sha256 {
         return Err(PermissionDenied.into());
     }
-    let [signer] = verified.signers.as_slice() else {
-        return Err(Unsupported.into());
-    };
-    if !verified.lineage.is_empty() {
+    if verified.signers.len() != 1 {
         return Err(Unsupported.into());
     }
-    let scheme = match verified.scheme {
-        Scheme::V2 => 2,
-        Scheme::V3 => 3,
-        Scheme::V31 => return Err(Unsupported.into()),
-    };
     let zip = ZipArchive::parse(apk).map_err(|_| InvalidData)?;
     let signing = metadata(zip.trailing_data())?;
-    if signing.scheme != scheme || sha256_hex(signing.certificate) != *signer {
-        return Err(PermissionDenied.into());
-    }
+    signing.check(verified)?;
     Ok(signing)
 }
 
@@ -183,36 +179,68 @@ pub(super) fn metadata(tail: &[u8]) -> io::Result<Signing<'_>> {
     let start = rest.len().checked_sub(span).ok_or(InvalidData)?;
     let block = &rest[start..];
     let mut pairs = block.strip_prefix(size).ok_or(InvalidData)?;
-    let (mut v2, mut v3) = (None, None);
+    let (mut v2, mut v3, mut v31) = (None, None, None);
     while !pairs.is_empty() {
         let len = u64::from_le_bytes(take(&mut pairs)?);
         let mut pair = prefix(&mut pairs, usize::try_from(len).map_err(|_| InvalidData)?)?;
         let slot = match word(&mut pair)? {
             0x7109871a => &mut v2,
             0xf05368c0 => &mut v3,
-            0x1b93ad61 => return Err(Unsupported.into()), // v3.1 rotation
+            0x1b93ad61 => &mut v31,
             _ => continue,
         };
         if slot.replace(pair).is_some() {
             return Err(InvalidData.into());
         }
     }
+    // `ApkSignatureSchemeV3Verifier`: the block of v3.1 counts first, when it
+    // has a signer for this release.
+    if let Some(bytes) = v31
+        && let Some(signer) = for_device(bytes)?
+    {
+        return one(signer, 3);
+    }
     match (v3, v2) {
-        (Some(bytes), _) => single(bytes, 3),
-        (None, Some(bytes)) => single(bytes, 2),
+        (Some(bytes), _) => one(for_device(bytes)?.ok_or(Unsupported)?, 3),
+        (None, Some(bytes)) => single(bytes),
         _ => Err(Unsupported.into()),
     }
 }
 
-// Only the single current signer, without rotation, in the pinned profile.
-fn single(mut bytes: &[u8], scheme: i32) -> io::Result<Signing<'_>> {
+fn single(mut bytes: &[u8]) -> io::Result<Signing<'_>> {
     let mut signers = field(&mut bytes)?;
-    let mut signer = field(&mut signers)?;
+    let signer = field(&mut signers)?;
     if !bytes.is_empty() || !signers.is_empty() {
         return Err(Unsupported.into());
     }
+    one(signer, 2)
+}
+
+/// The signer of a v3 block whose range has the release of the device. Two of
+/// them are an error to Android as well.
+fn for_device(mut bytes: &[u8]) -> io::Result<Option<&[u8]>> {
+    let mut signers = field(&mut bytes)?;
+    if !bytes.is_empty() {
+        return Err(InvalidData.into());
+    }
+    let mut found = None;
+    while !signers.is_empty() {
+        let signer = field(&mut signers)?;
+        let mut rest = signer;
+        field(&mut rest)?;
+        let range = word(&mut rest)?..=word(&mut rest)?;
+        if range.contains(&(DEVICE_SDK as u32)) && found.replace(signer).is_some() {
+            return Err(Unsupported.into());
+        }
+    }
+    Ok(found)
+}
+
+// apksig has already verified every digest and signature in it.
+fn one(mut signer: &[u8], scheme: i32) -> io::Result<Signing<'_>> {
+    const PROOF_OF_ROTATION: u32 = 0x3ba0_6f8c;
     let mut signed = field(&mut signer)?;
-    field(&mut signed)?; // digests were verified at admission
+    field(&mut signed)?; // digests
     let mut certificates = field(&mut signed)?;
     let certificate = field(&mut certificates)?;
     if certificate.is_empty() || !certificates.is_empty() {
@@ -220,16 +248,28 @@ fn single(mut bytes: &[u8], scheme: i32) -> io::Result<Signing<'_>> {
     }
     if scheme == 3 {
         let range = (word(&mut signer)?, word(&mut signer)?);
-        if range != (word(&mut signed)?, word(&mut signed)?)
-            || !(range.0..=range.1).contains(&(DEVICE_SDK as u32))
-        {
-            return Err(Unsupported.into());
+        if range != (word(&mut signed)?, word(&mut signed)?) {
+            return Err(InvalidData.into());
         }
     }
-    let attrs = field(&mut signed)?;
+    let mut attrs = field(&mut signed)?;
     // The v2 encoder may append one empty length-prefixed field.
-    if !attrs.is_empty() || !(signed.is_empty() || scheme == 2 && signed == [0; 4]) {
+    if !(signed.is_empty() || scheme == 2 && signed == [0; 4]) {
         return Err(Unsupported.into());
+    }
+    let mut past = Vec::new();
+    while !attrs.is_empty() {
+        let mut attr = field(&mut attrs)?;
+        // Android passes over the ones it does not know.
+        if word(&mut attr)? == PROOF_OF_ROTATION && scheme == 3 {
+            if !past.is_empty() {
+                return Err(InvalidData.into());
+            }
+            past = proof_of_rotation(attr)?;
+            if past.last().is_none_or(|(last, _)| *last != certificate) {
+                return Err(InvalidData.into());
+            }
+        }
     }
     field(&mut signer)?; // signatures
     let public_key = field(&mut signer)?;
@@ -240,7 +280,25 @@ fn single(mut bytes: &[u8], scheme: i32) -> io::Result<Signing<'_>> {
         scheme,
         certificate,
         public_key,
+        past,
     })
+}
+
+/// `ApkSigningBlockUtils.verifyProofOfRotationStruct`, from the oldest on.
+fn proof_of_rotation(mut bytes: &[u8]) -> io::Result<Vec<(&[u8], i32)>> {
+    word(&mut bytes)?; // version
+    let mut past = Vec::new();
+    while !bytes.is_empty() {
+        let mut level = field(&mut bytes)?;
+        let mut signed = field(&mut level)?;
+        let certificate = field(&mut signed)?;
+        let flags = word(&mut level)? as i32;
+        if certificate.is_empty() || past.iter().any(|(old, _)| *old == certificate) {
+            return Err(InvalidData.into());
+        }
+        past.push((certificate, flags));
+    }
+    Ok(past)
 }
 
 /// Fresh document, one current signing key per package. No removals, so the
@@ -281,7 +339,28 @@ impl<'a> Tables<'a> {
         doc: &mut Document,
         identity: &Signing<'a>,
     ) -> io::Result<()> {
-        let cert = identity.certificate;
+        doc.emit(0x32, b"sigs", &[])?;
+        doc.emit(0x6f, b"count", &1i32.to_be_bytes())?;
+        doc.emit(0x6f, b"schemeVersion", &identity.scheme.to_be_bytes())?;
+        self.certificate(doc, identity.certificate, None)?;
+        if !identity.past.is_empty() {
+            doc.emit(0x32, b"pastSigs", &[])?;
+            doc.emit(0x6f, b"count", &(identity.past.len() as i32).to_be_bytes())?;
+            for (cert, flags) in &identity.past {
+                self.certificate(doc, cert, Some(*flags))?;
+            }
+            doc.emit(0x33, b"pastSigs", &[])?;
+        }
+        doc.emit(0x33, b"sigs", &[])
+    }
+
+    /// `PackageSignatures.writeCertsListXml`: the flags only for a past one.
+    fn certificate(
+        &mut self,
+        doc: &mut Document,
+        cert: &'a [u8],
+        flags: Option<i32>,
+    ) -> io::Result<()> {
         if cert.is_empty() || cert.len() > u16::MAX as usize {
             return Err(InvalidData.into());
         }
@@ -290,9 +369,6 @@ impl<'a> Tables<'a> {
             .iter()
             .position(|&c| c == cert)
             .unwrap_or(self.certificates.len());
-        doc.emit(0x32, b"sigs", &[])?;
-        doc.emit(0x6f, b"count", &1i32.to_be_bytes())?;
-        doc.emit(0x6f, b"schemeVersion", &identity.scheme.to_be_bytes())?;
         doc.emit(0x32, b"cert", &[])?;
         doc.emit(
             0x6f,
@@ -303,9 +379,10 @@ impl<'a> Tables<'a> {
             doc.emit(0x4f, b"key", cert)?;
             self.certificates.push(cert);
         }
-        doc.emit(0x33, b"cert", &[])?;
-        doc.emit(0x33, b"sigs", &[])?;
-        Ok(())
+        if let Some(flags) = flags {
+            doc.emit(0x6f, b"flags", &flags.to_be_bytes())?;
+        }
+        doc.emit(0x33, b"cert", &[])
     }
 
     pub(super) fn finish(self, doc: &mut Document) -> io::Result<()> {
@@ -386,11 +463,13 @@ mod tests {
             scheme: 3,
             certificate: b"first",
             public_key: b"shared",
+            past: Vec::new(),
         };
         let second = Signing {
             scheme: 3,
             certificate: b"second",
             public_key: b"shared",
+            past: Vec::new(),
         };
         assert!(tables.package(&mut doc, &first).is_err());
         assert!(doc.bytes.is_empty());
@@ -433,35 +512,91 @@ mod tests {
         Ok(())
     }
 
-    #[test]
-    fn duplicate_blocks_and_rotation_are_outside_the_profile() {
-        for ids in [&[0x7109871au32, 0x7109871a][..], &[0x1b93ad61][..]] {
-            let mut bytes = Vec::new();
-            let size = (24 + ids.len() as u64 * 12).to_le_bytes();
-            bytes.extend(size);
-            for id in ids {
-                bytes.extend(4u64.to_le_bytes());
-                bytes.extend(id.to_le_bytes());
-            }
-            bytes.extend(size);
-            bytes.extend(b"APK Sig Block 42");
-            let error = metadata(&bytes).err().unwrap();
-            assert_eq!(
-                error.kind(),
-                if ids.len() == 1 {
-                    Unsupported
-                } else {
-                    InvalidData
-                }
-            );
+    fn sized(parts: &[&[u8]]) -> Vec<u8> {
+        let bytes = parts.concat();
+        [&(bytes.len() as u32).to_le_bytes()[..], &bytes].concat()
+    }
+
+    fn tail(blocks: &[(u32, &[u8])]) -> Vec<u8> {
+        let mut pairs = Vec::new();
+        for (id, bytes) in blocks {
+            pairs.extend((bytes.len() as u64 + 4).to_le_bytes());
+            pairs.extend(id.to_le_bytes());
+            pairs.extend(*bytes);
         }
+        let size = (pairs.len() as u64 + 24).to_le_bytes();
+        [&size[..], &pairs, &size, b"APK Sig Block 42"].concat()
+    }
+
+    /// A v3 signer for some releases, with the lineage of its certificate.
+    fn signer(cert: &[u8], range: (u32, u32), past: &[(&[u8], u32)]) -> Vec<u8> {
+        let mut proof = 1u32.to_le_bytes().to_vec();
+        for (cert, flags) in past {
+            let signed = sized(&[&sized(&[cert]), &[0; 4]]);
+            proof.extend(sized(&[&signed, &flags.to_le_bytes(), &[0; 4], &sized(&[b"s"])]));
+        }
+        let unknown = sized(&[&7u32.to_le_bytes(), b"later"]);
+        let attr = sized(&[&0x3ba0_6f8cu32.to_le_bytes(), &proof]);
+        let attrs = sized(&[&unknown, if past.is_empty() { b"" } else { &attr }]);
+        let range = [range.0.to_le_bytes(), range.1.to_le_bytes()].concat();
+        let signed = sized(&[&sized(&[]), &sized(&[&sized(&[cert])]), &range, &attrs]);
+        sized(&[&signed, &range, &sized(&[]), &sized(&[b"key"])])
+    }
+
+    #[test]
+    fn the_block_for_this_release_gives_the_certificate_and_its_past() {
+        const V3: u32 = 0xf053_68c0;
+        const V31: u32 = 0x1b93_ad61;
+        let old = sized(&[&signer(b"old", (28, 32), &[])]);
+        let everywhere = sized(&[&signer(b"old", (28, u32::MAX), &[])]);
+        let past: [(&[u8], u32); 2] = [(b"old", 23), (b"new", 31)];
+        let new = sized(&[&signer(b"new", (33, u32::MAX), &past)]);
+        let bytes = tail(&[(V3, &old), (V31, &new)]);
+        let read = metadata(&bytes).unwrap();
+        assert_eq!((read.scheme, read.certificate), (3, &b"new"[..]));
+        assert_eq!(read.past, [(&b"old"[..], 23), (&b"new"[..], 31)]);
+        // A key only for later releases leaves the one of v3.
+        let later = sized(&[&signer(b"new", (36, u32::MAX), &past)]);
+        let bytes = tail(&[(V31, &later), (V3, &everywhere)]);
+        let read = metadata(&bytes).unwrap();
+        assert!(read.certificate == b"old" && read.past.is_empty());
+        for bad in [
+            tail(&[(V31, &later), (V3, &old)]),
+            tail(&[(V3, &new), (V3, &new)]),
+            // The lineage of somebody else, and one that repeats a certificate.
+            tail(&[(V3, &sized(&[&signer(b"other", (28, 40), &past)]))]),
+            tail(&[(V3, &sized(&[&signer(b"new", (28, 40), &[past[1], past[1]])]))]),
+            tail(&[(V31, &sized(&[&new[4..], &new[4..]]))]),
+            tail(&[(0x7109_871a, &[]), (0x7109_871a, &[])]),
+        ] {
+            assert!(metadata(&bad).is_err());
+        }
+    }
+
+    #[test]
+    fn settings_keep_the_past_certificates_with_their_capabilities() -> io::Result<()> {
+        let (mut tables, mut doc) = (Tables::default(), Document::default());
+        let rotated = Signing {
+            scheme: 3,
+            certificate: b"newer",
+            public_key: b"key",
+            past: vec![(b"older", 23), (b"newer", 31)],
+        };
+        tables.signatures(&mut doc, &rotated)?;
+        // Each certificate goes once, in the order of the first mention.
+        assert_eq!(tables.certificates, [b"newer", b"older"]);
+        for (text, times) in [(b"newer", 1), (b"older", 1), (b"flags", 1)] {
+            let found = doc.bytes.windows(5).filter(|v| v == text).count();
+            assert_eq!(found, times);
+        }
+        Ok(())
     }
 
     #[test]
     fn incomplete_or_ambiguous_records_are_rejected() {
         assert!(metadata(b"APK Sig Block 42").is_err());
         assert!(metadata(b"\xff\xff\xff\xff\xff\xff\xff\xffAPK Sig Block 42").is_err());
-        assert!(single(&[0; 4], 2).is_err());
-        assert!(single(&[8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], 3).is_err());
+        assert!(single(&[0; 4]).is_err());
+        assert!(for_device(&[8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]).is_err());
     }
 }

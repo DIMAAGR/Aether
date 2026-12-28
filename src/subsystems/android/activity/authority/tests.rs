@@ -4524,7 +4524,10 @@ fn what_a_finishing_activity_opens_takes_its_place() {
         request: Some(7),
     };
     assert_eq!(control(&mut owner, FINISH_ACTIVITY, top, &[3, 0, 0]), 0);
-    (owner.task.deferred).push_back(handoff::Deferred::Start(launch(), None));
+    // Without the flags of the launcher, which lead back to the first one.
+    let mut other = launch();
+    other.intent.flags = 0;
+    (owner.task.deferred).push_back(handoff::Deferred::Start(other, None));
     recorder.sent.borrow_mut().clear();
     assert_eq!(control(&mut owner, ACTIVITY_PAUSED, top, &[]), 0);
     let next = owner.handoff.node();
@@ -4961,6 +4964,13 @@ fn a_pending_intent_opens_an_activity_of_the_app() {
     let mut first = owner.start.launch.intent.clone();
     first.flags = 0x0008_0000;
     assert_eq!(owner.open_pending(first.clone()).ok(), Some(3));
+    let sent = std::mem::take(&mut *recorder.sent.borrow_mut());
+    let items = transaction::read_schedule(&sent[0].2.bytes).unwrap();
+    let [Item::NewIntent { intent: got, .. }] = items.as_slice() else {
+        panic!("{items:?}");
+    };
+    // Nobody waits for a result, so r1 gives it a task, and finds this one.
+    assert_eq!(got.flags, 0x1008_0000);
     let data = Some((1, "content://other/1".into()));
     for (flags, uri) in [(0x0808_0000, first.uri.clone()), (0x0008_0000, data)] {
         let mut other = first.clone();

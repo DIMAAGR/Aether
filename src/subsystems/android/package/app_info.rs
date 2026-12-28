@@ -122,6 +122,7 @@ const ICE_CREAM_SANDWICH: i32 = 14;
 const N: i32 = 24;
 const P: i32 = 28;
 const Q: i32 = 29;
+const R: i32 = 30;
 
 pub(crate) const APPLICATION_UIDS: std::ops::RangeInclusive<u32> = 10_000..=19_999;
 // ApplicationInfo.flags
@@ -793,6 +794,23 @@ fn parse_base(manifest: &Manifest) -> io::Result<Base<'_>> {
     let min_sdk = sdk_level(manifest.min_sdk.as_deref(), 1, "minSdkVersion")?;
     let target_sdk = sdk_level(manifest.target_sdk.as_deref(), min_sdk, "targetSdkVersion")?;
 
+    // This image has no `public.libraries` list of a vendor, so none of them
+    // exists. `SharedLibrariesImpl` passes over an optional one, and asks for
+    // the others only of an app for API 31 or later.
+    for attributes in &declared.native_libraries {
+        let library = Element {
+            tag: "uses-native-library",
+            attributes,
+        };
+        let name = library.string(NAME)?;
+        if let Some(name) = name
+            && target_sdk > R
+            && library.bool(true, attr("required", 0x0101_028e))?
+        {
+            return Err(unsupported(format!("the native library {name}, which it requires")));
+        }
+    }
+
     let backup = app.bool(true, ALLOW_BACKUP)?;
     let mut flags = 0;
     let mut private = 0;
@@ -1159,6 +1177,7 @@ mod settings_provider;
 pub(crate) use app_service::{
     accepting_receivers, accepting_services, described_services, offered_activity, offered_with_libraries, receiver_info, service_info,
 };
+pub(super) use app_service::{matching_receivers, matching_services};
 pub(crate) use launcher::{FLAG_NO_HISTORY, activity_info, launcher_info};
 #[cfg(feature = "keystore")]
 pub(crate) use settings_provider::{SETTINGS_APK, settings_provider};
@@ -1507,6 +1526,33 @@ mod tests {
         // A declaration without a name is never answered as absent.
         let error = application_info(&metadata, &state, GET_META_DATA, 0).unwrap_err();
         assert_eq!(error.kind(), ErrorKind::InvalidData);
+    }
+
+    #[test]
+    fn a_missing_native_library_stops_only_who_requires_it() {
+        let state = reference_state();
+        let mut manifest = counter();
+        let mut ask = |required: Option<bool>, target: &str| {
+            let mut library = vec![Attribute {
+                namespace: Some("http://schemas.android.com/apk/res/android".into()),
+                name: "name".into(),
+                resource_id: Some(0x0101_0003),
+                value: Value::Str("libOpenCL.so".into()),
+            }];
+            library.extend(required.map(|required| Attribute {
+                namespace: Some("http://schemas.android.com/apk/res/android".into()),
+                name: "required".into(),
+                resource_id: Some(0x0101_028e),
+                value: Value::Bool(required),
+            }));
+            manifest.declared.native_libraries = vec![library];
+            manifest.target_sdk = Some(target.into());
+            application_info(&manifest, &state, 0, 0).map(|_| ()).map_err(|e| e.kind())
+        };
+        assert_eq!(ask(Some(false), "35"), Ok(()));
+        assert_eq!(ask(None, "35"), Err(ErrorKind::Unsupported));
+        assert_eq!(ask(Some(true), "31"), Err(ErrorKind::Unsupported));
+        assert_eq!(ask(Some(true), "30"), Ok(()));
     }
 
     #[test]

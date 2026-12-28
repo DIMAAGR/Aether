@@ -45,8 +45,15 @@ class VerifyApk {
                 output.append("signer=").append(digest(cert.getEncoded())).append('\n');
             var lineage = result.getSigningCertificateLineage();
             if (lineage != null)
-                for (var cert : lineage.getCertificatesInLineage())
-                    output.append("lineage=").append(digest(cert.getEncoded())).append('\n');
+                for (var cert : lineage.getCertificatesInLineage()) {
+                    // The bits of SigningDetails.CertCapabilities.
+                    var may = lineage.getSignerCapabilities(cert);
+                    int flags = (may.hasInstalledData() ? 1 : 0) | (may.hasSharedUid() ? 2 : 0)
+                            | (may.hasPermission() ? 4 : 0) | (may.hasRollback() ? 8 : 0)
+                            | (may.hasAuth() ? 16 : 0);
+                    output.append("lineage=").append(digest(cert.getEncoded()))
+                            .append(' ').append(flags).append('\n');
+                }
             System.out.print(output);
         } catch (com.android.apksig.apk.ApkFormatException | IllegalArgumentException e) {
             System.err.println("APK inválido: " + e.getClass().getSimpleName());

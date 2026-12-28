@@ -173,6 +173,8 @@ pub(super) struct Declared {
     pub(super) application_properties: Vec<Vec<Attribute>>,
     pub(super) requested_java_libraries: Vec<Vec<Attribute>>,
     pub(super) provided_java_libraries: Vec<Vec<Attribute>>,
+    /// `<uses-native-library>`, of libraries that a vendor makes public.
+    pub(super) native_libraries: Vec<Vec<Attribute>>,
     pub(super) auto_verify: bool,
     pub(super) permission_trees: Vec<Vec<Attribute>>,
     pub(super) partially_direct_boot_aware: bool,
@@ -425,15 +427,55 @@ pub(super) struct ServiceFilter {
     pub(super) categories: Vec<String>,
     /// Data or a type, which no Intent is compared with yet.
     pub(super) data: bool,
-    /// A label, icon, priority or any other attribute that `ResolveInfo`
-    /// copies from the filter.
-    pub(super) described: bool,
+    /// What `ResolveInfo` copies from the filter.
+    pub(super) priority: i32,
+    pub(super) order: i32,
+    pub(super) label: Option<Value>,
+    pub(super) icon: u32,
+    /// One of those with a value that has no model.
+    pub(super) unmodelled: bool,
+}
+
+impl ServiceFilter {
+    /// `ParsedIntentInfoUtils.parseIntentInfo`. The device does not use round
+    /// icons, and no service or receiver verifies a link.
+    fn new(attributes: &[Attribute]) -> Self {
+        let mut filter = Self::default();
+        for attribute in attributes {
+            match (attribute.resource_id, &attribute.value) {
+                (Some(0x0101_001c), Value::Int(n)) if i32::try_from(*n).is_ok() => {
+                    filter.priority = *n as i32;
+                }
+                (Some(0x0101_01ea), Value::Int(n)) if i32::try_from(*n).is_ok() => {
+                    filter.order = *n as i32;
+                }
+                (Some(0x0101_0001), value @ (Value::Reference(_) | Value::Str(_))) => {
+                    filter.label = Some(value.clone());
+                }
+                (Some(0x0101_0002), Value::Reference(id)) => filter.icon = *id,
+                (Some(0x0101_001c | 0x0101_01ea | 0x0101_0001 | 0x0101_0002), _) => {
+                    filter.unmodelled = true;
+                }
+                _ => {}
+            }
+        }
+        filter
+    }
 }
 
 impl ServiceDeclaration {
     /// `IntentFilter.match` for an Intent without data or type.
     pub(super) fn accepts(&self, action: Option<&str>, categories: &[String]) -> bool {
-        self.filters.iter().any(|filter| {
+        self.accepted(action, categories).is_some()
+    }
+
+    /// The first filter that matches. r1 answers a component only once.
+    pub(super) fn accepted(
+        &self,
+        action: Option<&str>,
+        categories: &[String],
+    ) -> Option<&ServiceFilter> {
+        self.filters.iter().find(|filter| {
             !filter.data
                 && action.is_none_or(|action| filter.actions.iter().any(|a| a == action))
                 && categories.iter().all(|c| filter.categories.contains(c))
@@ -457,7 +499,6 @@ pub(super) struct ProviderDeclaration {
 const UNMODELLED: &[(&str, &str)] = &[
     ("manifest", "uses-split"),
     ("manifest", "uses-sdk-library"),
-    ("application", "uses-native-library"),
     ("application", "uses-static-library"),
     ("application", "uses-sdk-library"),
     ("application", "static-library"),
@@ -601,10 +642,9 @@ fn parse_as(
                 {
                     match name.as_str() {
                         "meta-data" => service.metadata.push(attributes.clone()),
-                        "intent-filter" => service.filters.push(ServiceFilter {
-                            described: !attributes.is_empty(),
-                            ..Default::default()
-                        }),
+                        "intent-filter" => {
+                            service.filters.push(ServiceFilter::new(attributes));
+                        }
                         _ => {}
                     }
                 }
@@ -631,7 +671,7 @@ fn parse_as(
                             // explicit launch reads no filter.
                             filter_ranked = attributes.iter().any(|a| {
                                 matches!(a.name.as_str(), "priority" | "order")
-                                    || matches!(a.resource_id, Some(0x0101_001c | 0x0101_0558))
+                                    || matches!(a.resource_id, Some(0x0101_001c))
                             });
                             true
                         }
@@ -776,6 +816,9 @@ fn parse_as(
                             .requested_java_libraries
                             .push(attributes.clone());
                     }
+                    (Some("application"), "uses-native-library") if stack.len() == 2 => {
+                        manifest.declared.native_libraries.push(attributes.clone());
+                    }
                     (Some("application"), "library") if stack.len() == 2 => {
                         manifest
                             .declared
@@ -897,14 +940,13 @@ fn parse_as(
                             None | Some(Value::Bool(false) | Value::Int(0))
                         );
                         filter = (false, false);
-                        const PRIORITY: [u32; 2] = [0x0101_001c, 0x0101_0558];
+                        const PRIORITY: u32 = 0x0101_001c;
                         manifest.declared.activity_filters.push(
                             super::intent_filter::ActivityFilter {
                                 activity: manifest.activity_declarations.len(),
                                 exported: activity_exported,
-                                narrowed: attributes.iter().any(|a| {
-                                    a.resource_id.is_some_and(|id| PRIORITY.contains(&id))
-                                }),
+                                narrowed: (attributes.iter())
+                                    .any(|a| a.resource_id == Some(PRIORITY)),
                                 ..Default::default()
                             },
                         );
@@ -2261,9 +2303,11 @@ pub(super) mod tests {
             .1
             .extend([("launchMode", V::I(2)), ("launchMode", V::I(0))]);
         assert!(project(vec![duplicate, alias(true)]).is_err());
-        let mut invalid = alias(true);
-        invalid.1.push(("launchMode", V::I(2)));
-        assert!(project(vec![target(), invalid]).is_err());
+        // r1 never reads the mode of an alias: the target decides.
+        let mut ignored = alias(true);
+        ignored.1.push(("launchMode", V::I(2)));
+        let ignored = project(vec![target(), ignored]).unwrap();
+        assert_eq!(ignored.launch_mode, 0);
         let info = project(vec![target(), alias(true)]).unwrap();
         assert_eq!(info.target_activity.as_deref(), Some("dev.calc.Splash"));
         assert_eq!((info.theme, info.component.item.icon), (42, 31));

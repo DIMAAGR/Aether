@@ -37,6 +37,17 @@ pub enum Scheme {
     V31,
 }
 
+impl Scheme {
+    /// The version that Android keeps of an installed app, which has none of
+    /// its own for the block of v3.1.
+    pub(crate) fn installed(self) -> Self {
+        match self {
+            Self::V31 => Self::V3,
+            other => other,
+        }
+    }
+}
+
 impl fmt::Display for Scheme {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
@@ -52,7 +63,83 @@ pub struct VerifiedSignature {
     pub scheme: Scheme,
     pub sha256: String,
     pub signers: Vec<String>,
-    pub lineage: Vec<String>,
+    /// From the oldest certificate to the current one, with what each may
+    /// still do. Empty without rotation.
+    pub lineage: Lineage,
+}
+
+/// The digest of a certificate and its `SigningDetails.CertCapabilities`.
+pub type Lineage = Vec<(String, u32)>;
+
+pub(crate) const INSTALLED_DATA: u32 = 1;
+pub(crate) const PERMISSION: u32 = 4;
+pub(crate) const ROLLBACK: u32 = 8;
+pub(crate) const AUTH: u32 = 16;
+
+/// The questions of `SigningDetails` in Android 15 r1.
+#[derive(Clone, Copy)]
+pub(crate) struct Signers<'a> {
+    pub(crate) current: &'a [String],
+    pub(crate) lineage: &'a [(String, u32)],
+}
+
+impl<'a> Signers<'a> {
+    fn same(self, other: Self) -> bool {
+        let sorted = |signers: &[String]| {
+            let mut signers = signers.to_vec();
+            signers.sort_unstable();
+            signers
+        };
+        !self.current.is_empty() && sorted(self.current) == sorted(other.current)
+    }
+
+    /// `hasCertificate`: the current one has every right.
+    fn has(self, certificate: &str, flags: u32) -> bool {
+        let past = self.lineage.split_last().map_or(&[][..], |(_, past)| past);
+        let [current] = self.current else {
+            return false;
+        };
+        current == certificate
+            || (past.iter()).any(|(old, may)| old == certificate && may & flags == flags)
+    }
+
+    /// `checkCapability`: whether these still give it to who signs `other`.
+    pub(crate) fn allow(self, other: Self, flags: u32) -> bool {
+        match other.current {
+            [signer] => self.has(signer, flags),
+            _ => self.same(other),
+        }
+    }
+
+    /// `verifySignatures`, for an update of what `installed` signed.
+    pub(crate) fn may_update(self, installed: Self) -> bool {
+        self.allow(installed, INSTALLED_DATA) || installed.allow(self, ROLLBACK)
+    }
+
+    /// `hasCommonSignerWithCapability`, as a signature permission asks it of
+    /// the app that declares it.
+    pub(crate) fn shares(self, other: Self, flags: u32) -> bool {
+        let ([current], [_]) = (self.current, other.current) else {
+            return self.same(other);
+        };
+        let theirs = |certificate: &str| other.has(certificate, 0);
+        theirs(current) || (self.lineage.iter()).any(|(c, may)| may & flags == flags && theirs(c))
+    }
+
+    /// `hasSignatureCapability`, as an authenticator asks it of a caller.
+    pub(crate) fn serves(self, client: Self, flags: u32) -> bool {
+        self.allow(client, flags) || client.allow(self, 0)
+    }
+}
+
+impl VerifiedSignature {
+    #[cfg(feature = "keystore")]
+    pub(crate) fn who(&self) -> Signers<'_> {
+        Signers {
+            current: &self.signers,
+            lineage: &self.lineage,
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -310,8 +397,8 @@ fn format_cache_entry(digest: &str, verified: Option<&VerifiedSignature>) -> Str
             for signer in &sig.signers {
                 text.push_str(&format!("signer={signer}\n"));
             }
-            for ancestor in &sig.lineage {
-                text.push_str(&format!("lineage={ancestor}\n"));
+            for (ancestor, may) in &sig.lineage {
+                text.push_str(&format!("lineage={ancestor} {may}\n"));
             }
         }
     }
@@ -449,18 +536,32 @@ fn parse_verified(output: &[u8], expected: &str) -> io::Result<VerifiedSignature
         return Err(invalid());
     }
     let mut signers = Vec::new();
-    let mut lineage = Vec::new();
+    let mut lineage = Lineage::new();
     for line in lines {
-        let (field, digest) = line.split_once('=').ok_or_else(invalid)?;
-        let certificates = match field {
-            "signer" if lineage.is_empty() => &mut signers,
-            "lineage" if !signers.is_empty() && scheme != Scheme::V2 => &mut lineage,
+        let (field, value) = line.split_once('=').ok_or_else(invalid)?;
+        match (field, value.split_once(' ')) {
+            ("signer", None) if lineage.is_empty() => {
+                if !hex_digest(value) || signers.iter().any(|cert| cert == value) {
+                    return Err(invalid());
+                }
+                signers.push(value.to_owned());
+            }
+            ("lineage", Some((digest, may))) if !signers.is_empty() && scheme != Scheme::V2 => {
+                let flags = may.parse().ok().filter(|flags| *flags < 32);
+                let flags = flags.ok_or_else(invalid)?;
+                if !hex_digest(digest) || lineage.iter().any(|(cert, _)| cert == digest) {
+                    return Err(invalid());
+                }
+                lineage.push((digest.to_owned(), flags));
+            }
             _ => return Err(invalid()),
-        };
-        if !hex_digest(digest) || certificates.iter().any(|cert| cert == digest) {
-            return Err(invalid());
         }
-        certificates.push(digest.to_owned());
+    }
+    // The last of a lineage is who signs now.
+    if let Some((last, _)) = lineage.last()
+        && signers != [last.as_str()]
+    {
+        return Err(invalid());
     }
     if signers.is_empty() {
         return Err(invalid());
@@ -496,15 +597,50 @@ mod tests {
             assert!(parsed.lineage.is_empty());
         }
         let response = format!(
-            "API=35 scheme=v3 SHA256={APK}\nsigner={SIGNER}\nlineage={OLD}\nlineage={SIGNER}\n"
+            "API=35 scheme=v3 SHA256={APK}\nsigner={SIGNER}\nlineage={OLD} 23\nlineage={SIGNER} 31\n"
         );
         let parsed = parse_verified(response.as_bytes(), APK).unwrap();
-        assert_eq!(parsed.lineage, [OLD, SIGNER]);
+        assert_eq!(parsed.lineage, [(OLD.into(), 23), (SIGNER.into(), 31)]);
         let multi = format!("API=35 scheme=v2 SHA256={APK}\nsigner={SIGNER}\nsigner={OLD}\n");
         assert_eq!(
             parse_verified(multi.as_bytes(), APK).unwrap().signers,
             [SIGNER, OLD]
         );
+    }
+
+    #[test]
+    fn a_rotated_key_trusts_the_old_one_only_as_far_as_it_says() {
+        let (old, new, other) = (["old".into()], ["new".into()], ["other".into()]);
+        let (all, revoked) = (INSTALLED_DATA | PERMISSION | AUTH, 0);
+        let past = |may| [("old".to_owned(), may), ("new".to_owned(), 31)];
+        let plain = |current| Signers {
+            current,
+            lineage: &[],
+        };
+        for may in [all, revoked, ROLLBACK] {
+            let lineage = past(may);
+            let rotated = Signers {
+                current: &new,
+                lineage: &lineage,
+            };
+            // Forward with INSTALLED_DATA, and back only with ROLLBACK.
+            assert_eq!(rotated.may_update(plain(&old)), may == all);
+            assert_eq!(plain(&old).may_update(rotated), may == ROLLBACK);
+            assert!(rotated.may_update(rotated) && rotated.may_update(plain(&new)));
+            assert!(!rotated.may_update(plain(&other)) && !plain(&other).may_update(rotated));
+            // Who has the old key asks the app with the new one.
+            assert_eq!(rotated.shares(plain(&old), PERMISSION), may == all);
+            assert_eq!(rotated.serves(plain(&old), AUTH), may == all);
+            // The one with the new key proves that it had the old one.
+            assert!(plain(&old).shares(rotated, PERMISSION));
+            assert!(plain(&old).serves(rotated, AUTH));
+            assert!(!plain(&other).shares(rotated, 0) && !plain(&other).serves(rotated, 0));
+        }
+        // Several signers never rotate: all of them, in any order.
+        let (two, turned) = (["a".into(), "b".into()], ["b".into(), "a".into()]);
+        assert!(plain(&two).may_update(plain(&turned)));
+        assert!(!plain(&two).may_update(plain(&two[..1])) && !plain(&two[..1]).may_update(plain(&two)));
+        assert!(!plain(&[]).may_update(plain(&[])));
     }
 
     #[test]
@@ -521,9 +657,13 @@ mod tests {
             valid.replace(APK, "a"),
             valid.replace(SIGNER, &SIGNER.to_uppercase()),
             format!("{valid}signer={SIGNER}\n"),
-            format!("{valid}lineage={OLD}\nlineage={OLD}\n"),
-            format!("{valid}lineage={OLD}\nsigner={OLD}\n"),
-            format!("{header}lineage={OLD}\nsigner={SIGNER}\n"),
+            // What an earlier version kept, without the capabilities.
+            format!("{valid}lineage={OLD}\nlineage={SIGNER}\n"),
+            format!("{valid}lineage={OLD} 32\nlineage={SIGNER} 31\n"),
+            format!("{valid}lineage={OLD} 1\nlineage={OLD} 1\nlineage={SIGNER} 31\n"),
+            format!("{valid}lineage={SIGNER} 31\nlineage={OLD} 1\n"),
+            format!("{valid}lineage={SIGNER} 31\nsigner={OLD}\n"),
+            format!("{header}lineage={SIGNER} 31\nsigner={SIGNER}\n"),
             format!("{valid}{header}"),
             format!("{valid}unexpected=field\n"),
             format!("{valid}\n"),
@@ -555,7 +695,7 @@ mod tests {
             scheme: Scheme::V3,
             sha256: APK.into(),
             signers: vec![SIGNER.into()],
-            lineage: vec![OLD.into(), SIGNER.into()],
+            lineage: vec![(OLD.into(), 23), (SIGNER.into(), 31)],
         };
         write_cached(&dir, APK, Some(&sig));
         assert_eq!(

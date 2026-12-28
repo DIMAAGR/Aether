@@ -77,16 +77,69 @@ pub(super) fn label(element: &Element<'_>) -> io::Result<(i32, Option<String>)> 
     }
 }
 
+/// The attribute of the list that this one is, by id or by name.
+fn known(one: &Attribute, list: &[AndroidAttr]) -> Option<u32> {
+    (list.iter())
+        .find(|a| find(std::slice::from_ref(one), **a).is_some())
+        .map(|a| a.id)
+}
+
 pub(super) fn check_attributes(element: &Element<'_>, supported: &[AndroidAttr]) -> io::Result<()> {
-    if supported
-        .iter()
-        .filter(|&&a| element.value(a).is_some())
-        .count()
-        != element.attributes.len()
-    {
-        return Err(unsupported("unknown or duplicate launcher attribute"));
+    let mut seen = Vec::new();
+    let odd = (element.attributes.iter()).find(|one| match known(one, supported) {
+        Some(id) if !seen.contains(&id) => {
+            seen.push(id);
+            false
+        }
+        _ => true,
+    });
+    if let Some(odd) = odd {
+        let name = &odd.name;
+        return Err(unsupported(format!(
+            "<{}> android:{name}, unknown or repeated",
+            element.tag
+        )));
     }
     Ok(())
+}
+
+/// What `AndroidManifestActivityAlias` has of an alias. The parser never
+/// asks for anything else there, `launchMode` among them: the target decides.
+fn check_alias(element: &Element<'_>, permission: bool) -> io::Result<()> {
+    const READ: [AndroidAttr; 7] = [
+        NAME,
+        ENABLED,
+        EXPORTED,
+        TARGET_ACTIVITY,
+        ICON,
+        ROUND_ICON,
+        LABEL,
+    ];
+    // They would change an answer, and have no model here yet.
+    const REFUSED: [AndroidAttr; 7] = [
+        attr("description", 0x0101_0020),
+        attr("banner", 0x0101_03f2),
+        attr("logo", 0x0101_02be),
+        PARENT_ACTIVITY,
+        attr("attributionTags", 0x0101_0642),
+        attr("allowUntrustedActivityEmbedding", 0x0101_0669),
+        attr("knownActivityEmbeddingCerts", 0x0101_066a),
+    ];
+    let asked: Vec<_> = (element.attributes.iter())
+        .filter(|one| {
+            [&READ[..], &REFUSED, &[PERMISSION]]
+                .iter()
+                .any(|list| known(one, list).is_some())
+        })
+        .cloned()
+        .collect();
+    let element = Element {
+        tag: element.tag,
+        attributes: &asked,
+    };
+    let mut supported = READ.to_vec();
+    supported.extend(permission.then_some(PERMISSION));
+    check_attributes(&element, &supported)
 }
 
 pub(crate) fn launcher_info(
@@ -154,20 +207,7 @@ fn project(
                 tag: "activity-alias",
                 attributes: alias,
             };
-            check_attributes(
-                &entry,
-                &[
-                    NAME,
-                    ENABLED,
-                    EXPORTED,
-                    TARGET_ACTIVITY,
-                    ICON,
-                    ROUND_ICON,
-                    LABEL,
-                    PROCESS,
-                    TASK_AFFINITY,
-                ],
-            )?;
+            check_alias(&entry, false)?;
             let dest = class_name(&manifest.package, entry.string(TARGET_ACTIVITY)?)
                 .ok_or_else(|| invalid("missing alias target"))?;
             if unique(&dest)?.1.is_alias
@@ -434,19 +474,7 @@ fn alias_info(
         tag: "activity-alias",
         attributes,
     };
-    check_attributes(
-        &entry,
-        &[
-            NAME,
-            ENABLED,
-            EXPORTED,
-            TARGET_ACTIVITY,
-            ICON,
-            ROUND_ICON,
-            LABEL,
-            PERMISSION,
-        ],
-    )?;
+    check_alias(&entry, true)?;
     let name = class_name(&manifest.package, entry.string(NAME)?)
         .filter(|name| *name == manifest.activity_declarations[index].name)
         .ok_or_else(|| invalid("alias name"))?;
@@ -522,6 +550,26 @@ mod tests {
             attributes: &dup,
         };
         assert!(check_attributes(&dup, ACTIVITY).is_err());
+    }
+
+    #[test]
+    fn an_alias_is_read_only_for_what_android_reads_there() {
+        let check = |attributes: &[Attribute], permission| {
+            let entry = Element {
+                tag: "activity-alias",
+                attributes,
+            };
+            check_alias(&entry, permission).map_err(|e| e.to_string())
+        };
+        let exported = bool_attr("exported", 0x0101_0010, true);
+        let launch_mode = bool_attr("launchMode", 0x0101_001d, true);
+        let guard = bool_attr("permission", 0x0101_0006, true);
+        assert!(check(&[exported.clone(), launch_mode], false).is_ok());
+        assert!(check(std::slice::from_ref(&guard), true).is_ok());
+        assert!(check(&[guard], false).is_err());
+        assert!(check(&[exported.clone(), exported], false).is_err());
+        let logo = check(&[bool_attr("logo", 0x0101_02be, true)], false);
+        assert!(logo.unwrap_err().contains("android:logo"));
     }
 
     #[test]

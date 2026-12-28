@@ -1,9 +1,10 @@
 //! `PackageInfoUtils.generateServiceInfo` for a service of the caller's own
 //! package, and the `ActivityInfo` of a receiver. Nothing runs from here.
-use super::super::manifest::ServiceDeclaration;
+use super::super::manifest::{ServiceDeclaration, ServiceFilter};
 use super::super::parcel_info::{ActivityInfo, ComponentInfo, MetaValue, ServiceInfo};
 use super::launcher::{VISIBLE_TO_INSTANT_APPS, check_attributes, label};
 use super::*;
+use std::cmp::Reverse;
 
 use crate::android::package::manifest::EXPORTED;
 const FOREGROUND_SERVICE_TYPE: AndroidAttr = attr("foregroundServiceType", 0x0101_0599);
@@ -250,26 +251,79 @@ pub(crate) fn offered_activity(
     }))
 }
 
-/// The classes whose filters accept the Intent, in manifest order.
+/// The components of one kind whose filters accept the Intent, each with the
+/// first filter that does, as `ComponentResolver` answers: the highest
+/// priority first, then those with the default category, then the order the
+/// parser leaves them in: `android:order`, and the manifest for equal ones.
+fn accepting<'a>(
+    package: &str,
+    tag: &'static str,
+    declared: &'a [ServiceDeclaration],
+    action: Option<&str>,
+    categories: &[String],
+) -> io::Result<Vec<(String, &'a ServiceFilter)>> {
+    let mut found = Vec::new();
+    for declaration in declared {
+        let Some(filter) = declaration.accepted(action, categories) else {
+            continue;
+        };
+        if filter.unmodelled {
+            return Err(unsupported("filter attribute without a model"));
+        }
+        let element = Element {
+            tag,
+            attributes: &declaration.attributes,
+        };
+        let class = class_name(package, element.string(NAME)?)
+            .ok_or_else(|| invalid("component name"))?;
+        let order = declaration.filters.iter().map(|f| f.order).max();
+        found.push((order.unwrap_or(0).max(0), class, filter));
+    }
+    let default = |filter: &ServiceFilter| {
+        (filter.categories.iter()).any(|c| c == "android.intent.category.DEFAULT")
+    };
+    found.sort_by_key(|(order, _, filter)| {
+        (Reverse(filter.priority), !default(filter), Reverse(*order))
+    });
+    Ok((found.into_iter()).map(|(_, class, filter)| (class, filter)).collect())
+}
+
+pub(in super::super) fn matching_services<'a>(
+    manifest: &'a Manifest,
+    action: Option<&str>,
+    categories: &[String],
+) -> io::Result<Vec<(String, &'a ServiceFilter)>> {
+    let declared = &manifest.declared.private_services;
+    accepting(&manifest.package, "service", declared, action, categories)
+}
+
+pub(in super::super) fn matching_receivers<'a>(
+    manifest: &'a Manifest,
+    action: &str,
+    categories: &[String],
+) -> io::Result<Vec<(String, &'a ServiceFilter)>> {
+    let declared = &manifest.declared.private_receivers;
+    accepting(&manifest.package, "receiver", declared, Some(action), categories)
+}
+
+/// The classes of [`matching_services`].
 pub(crate) fn accepting_services(
     manifest: &Manifest,
     action: Option<&str>,
     categories: &[String],
 ) -> io::Result<Vec<String>> {
-    (manifest.declared.private_services.iter())
-        .filter(|declaration| declaration.accepts(action, categories))
-        .map(|declaration| {
-            if declaration.filters.iter().any(|filter| filter.described) {
-                return Err(unsupported("service filter with its own attributes"));
-            }
-            let element = Element {
-                tag: "service",
-                attributes: &declaration.attributes,
-            };
-            class_name(&manifest.package, element.string(NAME)?)
-                .ok_or_else(|| invalid("service name"))
-        })
-        .collect()
+    let found = matching_services(manifest, action, categories)?;
+    Ok(found.into_iter().map(|(class, _)| class).collect())
+}
+
+/// The classes of [`matching_receivers`].
+pub(crate) fn accepting_receivers(
+    manifest: &Manifest,
+    action: &str,
+    categories: &[String],
+) -> io::Result<Vec<String>> {
+    let found = matching_receivers(manifest, action, categories)?;
+    Ok(found.into_iter().map(|(class, _)| class).collect())
 }
 
 /// The enabled services that answer the action `name` and point to a resource
@@ -302,23 +356,4 @@ pub(crate) fn described_services(manifest: &Manifest, name: &str) -> io::Result<
         }
     }
     Ok(found)
-}
-
-/// The receivers whose filters accept a broadcast, in manifest order.
-pub(crate) fn accepting_receivers(
-    manifest: &Manifest,
-    action: &str,
-    categories: &[String],
-) -> io::Result<Vec<String>> {
-    (manifest.declared.private_receivers.iter())
-        .filter(|declaration| declaration.accepts(Some(action), categories))
-        .map(|declaration| {
-            let element = Element {
-                tag: "receiver",
-                attributes: &declaration.attributes,
-            };
-            class_name(&manifest.package, element.string(NAME)?)
-                .ok_or_else(|| invalid("receiver name"))
-        })
-        .collect()
 }

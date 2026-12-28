@@ -477,7 +477,7 @@ fn preflight(path: &std::path::Path) -> i32 {
     for signer in &report.signature.signers {
         println!("signer={signer}");
     }
-    for certificate in &report.signature.lineage {
+    for (certificate, _) in &report.signature.lineage {
         println!("lineage={certificate}");
     }
     println!(

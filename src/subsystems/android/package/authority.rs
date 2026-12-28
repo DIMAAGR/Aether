@@ -117,6 +117,8 @@ const EX_BAD_PARCELABLE: i32 = -2;
 const EX_ILLEGAL_ARGUMENT: i32 = -3;
 const EX_NULL_POINTER: i32 = -4;
 const EX_UNSUPPORTED_OPERATION: i32 = -7;
+/// `PackageManager.GET_RESOLVED_FILTER`.
+const GET_RESOLVED_FILTER: i64 = 0x40;
 /// `PackageManager.DONT_KILL_APP`.
 const DONT_KILL_APP: i32 = 1;
 /// `Process.FIRST_APPLICATION_UID`.
@@ -255,6 +257,8 @@ pub(crate) struct PackageAuthority {
     pub(crate) uptime_millis: Box<dyn Fn() -> io::Result<i64> + Send>,
     /// Keeps the components the app turned on or off itself.
     pub(crate) save_components: SaveComponents,
+    /// The app changed a component without `DONT_KILL_APP`: its processes end.
+    pub(crate) ends_app: bool,
 }
 
 /// `ComputerEngine.updateFlagsForPackage`: only a privileged app may ask about
@@ -486,10 +490,13 @@ impl PackageAuthority {
         // MATCH_DEFAULT_ONLY compares filters, and a named component has none
         // to compare.
         let flags = match intent.component {
-            Some(_) => flags & !0x1_0000,
+            Some(_) => flags & !(0x1_0000 | GET_RESOLVED_FILTER),
             None => flags,
         };
-        // A filter in the answer and defaults only are not modelled.
+        let whole = flags & GET_RESOLVED_FILTER != 0;
+        let matched = |filter| parcel_info::Matched::new(filter, whole);
+        let flags = flags & !GET_RESOLVED_FILTER;
+        // Defaults only is not modelled.
         if user != 0 || resolved.is_some() || flags & !app_info::ANSWERED_FLAGS != 0 {
             return Err(unanswered("service query shape"));
         }
@@ -506,16 +513,16 @@ impl PackageAuthority {
         let explicit = intent.component.as_ref();
         let visible =
             explicit.is_none_or(|(name, _)| own(name)) && intent.package.as_ref().is_none_or(own);
-        // MATCH_CATEGORY_EMPTY with the normal adjustment, or none when the
-        // Intent names its component.
-        let matched = if explicit.is_some() { 0 } else { 0x0010_8000 };
         if call.code == QUERY_INTENT_RECEIVERS {
             let classes = match (explicit, &intent.action) {
                 (_, _) if !visible => Vec::new(),
-                (Some((_, class)), _) => vec![class.clone()],
+                (Some((_, class)), _) => vec![(class.clone(), None)],
                 (None, Some(action)) => {
-                    app_info::accepting_receivers(manifest, action, &intent.categories)
+                    app_info::matching_receivers(manifest, action, &intent.categories)
                         .map_err(refused)?
+                        .into_iter()
+                        .map(|(class, filter)| (class, Some(filter)))
+                        .collect()
                 }
                 (None, None) => Vec::new(),
             };
@@ -523,18 +530,17 @@ impl PackageAuthority {
             if !classes.is_empty() {
                 let now = (self.uptime_millis)().map_err(refused)?;
                 let app = package.application_info(flags, now).map_err(refused)?;
-                for class in classes {
-                    found.extend(
-                        app_info::receiver_info(manifest, app.clone(), &class, flags)
-                            .map_err(refused)?,
-                    );
+                for (class, filter) in classes {
+                    let info = app_info::receiver_info(manifest, app.clone(), &class, flags)
+                        .map_err(refused)?;
+                    found.extend(info.map(|info| (info, matched(filter))));
                 }
             }
             reply.i32(1).i32(found.len() as i32);
             if !found.is_empty() {
                 reply.string("android.content.pm.ResolveInfo");
             }
-            for receiver in &found {
+            for (receiver, matched) in &found {
                 reply.i32(1);
                 receiver.resolve_info(matched, reply);
             }
@@ -543,27 +549,29 @@ impl PackageAuthority {
         let mut found = Vec::new();
         if visible {
             let classes = match explicit {
-                Some((_, class)) => vec![class.clone()],
-                None => app_info::accepting_services(
+                Some((_, class)) => vec![(class.clone(), None)],
+                None => app_info::matching_services(
                     manifest,
                     intent.action.as_deref(),
                     &intent.categories,
                 )
-                .map_err(refused)?,
+                .map_err(refused)?
+                .into_iter()
+                .map(|(class, filter)| (class, Some(filter)))
+                .collect(),
             };
             let now = (self.uptime_millis)().map_err(refused)?;
             let app = package.application_info(flags, now).map_err(refused)?;
-            for class in classes {
-                found.extend(
-                    app_info::service_info(manifest, app.clone(), &class, flags)
-                        .map_err(refused)?,
-                );
+            for (class, filter) in classes {
+                let info = app_info::service_info(manifest, app.clone(), &class, flags)
+                    .map_err(refused)?;
+                found.extend(info.map(|info| (info, matched(filter))));
             }
         }
         if call.code == RESOLVE_SERVICE {
             // The first of equal ones, as chooseBestActivity never runs here.
             reply.i32(i32::from(!found.is_empty()));
-            if let Some(service) = found.first() {
+            if let Some((service, matched)) = found.first() {
                 service.resolve_info(matched, reply);
             }
             return Ok(());
@@ -573,7 +581,7 @@ impl PackageAuthority {
         if !found.is_empty() {
             reply.string("android.content.pm.ResolveInfo");
         }
-        for service in &found {
+        for (service, matched) in &found {
             reply.i32(1);
             service.resolve_info(matched, reply);
         }
@@ -1003,14 +1011,13 @@ impl PackageAuthority {
         if package.manifest.component_state(&class) == state {
             return Ok(());
         }
-        // r1 ends the application that does not ask to stay, which no
-        // session here can do and come back from.
-        if flags & DONT_KILL_APP == 0 {
-            return Err(unanswered("component state that ends the application"));
-        }
         (package.manifest)
             .set_component_state(&class, state, &self.save_components)
-            .map_err(|error| unanswered(format!("component state not kept: {error}")))
+            .map_err(|error| unanswered(format!("component state not kept: {error}")))?;
+        // r1 answers first. ACTION_PACKAGE_CHANGED then ends every process of
+        // the package, unless the app asked to stay.
+        self.ends_app |= flags & DONT_KILL_APP == 0;
+        Ok(())
     }
 
     /// The activities of the session that match an intent: the two queries of
@@ -1115,7 +1122,11 @@ impl PackageAuthority {
             .string("android.content.pm.ResolveInfo")
             .i32(1);
         // IntentFilter.MATCH_CATEGORY_EMPTY + MATCH_ADJUSTMENT_NORMAL.
-        activity.resolve_info(0x0010_8000, reply);
+        let matched = parcel_info::Matched {
+            code: 0x0010_8000,
+            ..Default::default()
+        };
+        activity.resolve_info(&matched, reply);
         Ok(())
     }
 
@@ -1474,6 +1485,7 @@ mod tests {
             },
             uptime_millis: Box::new(move || Ok(clock.load(Ordering::Relaxed))),
             save_components: Box::new(|_| Err(io::ErrorKind::ReadOnlyFilesystem.into())),
+            ends_app: false,
         }
     }
 
@@ -2130,16 +2142,21 @@ mod tests {
         assert_eq!(set(&mut owner, &package, &class, 1, DONT_KILL_APP), 0);
         assert_eq!(*saved.lock().unwrap(), format!("{class} 1\n"));
         assert_eq!(get(&mut owner, &package, &class), [0, 0, 0, 0, 1, 0, 0, 0]);
-        // The same state again ends nothing, a new one would.
+        // The same state again ends nothing.
         assert_eq!(set(&mut owner, &package, &class, 1, 0), 0);
         for (name, class, state, flags, refused) in [
-            (&*package, &*class, 2, 0, EX_UNSUPPORTED_OPERATION),
-            (&*package, &*class, 5, 1, EX_ILLEGAL_ARGUMENT),
+            (&*package, &*class, 5, 0, EX_ILLEGAL_ARGUMENT),
             (&*package, "dev.Missing", 1, 1, EX_ILLEGAL_ARGUMENT),
-            ("other.app", &*class, 1, 1, EX_SECURITY),
+            ("other.app", &*class, 1, 0, EX_SECURITY),
         ] {
             assert_eq!(set(&mut owner, name, class, state, flags), refused);
         }
+        assert!(!owner.ends_app);
+        // A new state is kept before the app ends.
+        assert_eq!(set(&mut owner, &package, &class, 2, 0), 0);
+        assert!(owner.ends_app);
+        assert_eq!(*saved.lock().unwrap(), format!("{class} 2\n"));
+        assert_eq!(set(&mut owner, &package, &class, 1, DONT_KILL_APP), 0);
         // The next session reads it back, and only a whole record.
         let record = saved.lock().unwrap().clone();
         let mut next = authority(Arc::new(AtomicI64::new(42)));
@@ -2348,6 +2365,29 @@ mod tests {
         ] {
             let none = owner.answer(&call(RESOLVE_SERVICE, UID, &data));
             assert_eq!(none.bytes, [0; 8]);
+        }
+        // The filter comes back only to who asks for it, with what the answer
+        // copies from it either way.
+        let manifest = &mut owner.packages[0].manifest;
+        super::super::permission_decl::test_service(manifest, "dev.app.First", "browse");
+        let filter = &mut manifest.declared.private_services.last_mut().unwrap().filters[0];
+        filter.categories = vec!["c".into(), "c".into()];
+        (filter.priority, filter.order, filter.icon) = (5, 3, 9);
+        filter.label = Some(super::super::axml::Value::Str("L".into()));
+        let mut tail = Writer::default();
+        (tail.i32(5).i32(0).i32(0x0010_8000).i32(-1)).i32(0).i32(1);
+        (tail.string8(Some("L")).i32(9).string8(None)).i32(-2);
+        let mut whole = Writer::default();
+        whole.i32(1).i32(1).string("browse").i32(1).i32(1).string("c");
+        (0..7).for_each(|_| drop(whole.i32(0)));
+        (whole.i32(5).i32(0).i32(0).i32(0).i32(0)).i32(3).i32(0).i32(0);
+        whole.bytes.extend(&tail.bytes);
+        for (flags, end) in [(0, &tail.bytes), (0x40, &whole.bytes)] {
+            let data = ask("browse", Some(APP), None, flags, 0);
+            let reply = owner.answer(&call(RESOLVE_SERVICE, UID, &data));
+            // The seven flags at the end are zero.
+            let end_of_filter = reply.bytes.len() - 28;
+            assert!(reply.bytes[..end_of_filter].ends_with(end));
         }
         for (uid, data) in [
             (UID + 1, found),
@@ -2614,6 +2654,7 @@ mod tests {
         owner.packages[0].signing = Some(parcel_info::SigningInfo {
             scheme: 3,
             certificate: vec![7; 5],
+            past: vec![(vec![6; 5], 23), (vec![7; 5], 31)],
         });
         owner.requested = vec![("dev.app.ONE".into(), 1), ("dev.app.TWO".into(), 3)];
         let plain = ask(&mut owner, GET_PACKAGE_INFO, &package, Some(0));

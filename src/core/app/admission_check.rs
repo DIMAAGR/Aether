@@ -158,15 +158,8 @@ fn install_rules(manifest: &Manifest, signature: &signature::VerifiedSignature) 
     if manifest.package.len() > 230 {
         return Err(refused("nome de pacote excede componente do volume"));
     }
-    if !matches!(
-        signature.scheme,
-        signature::Scheme::V2 | signature::Scheme::V3
-    ) || !signature.lineage.is_empty()
-        || signature.signers.len() != 1
-    {
-        return Err(refused(
-            "assinatura fora do perfil de instalação sem rotação",
-        ));
+    if signature.signers.len() != 1 {
+        return Err(refused("assinatura com mais de um signatário"));
     }
     if manifest
         .target_sdk
@@ -525,10 +518,12 @@ mod tests {
         accepted.inventory.manifest.target_sdk = Some("27".into());
         assert!(install_profile(&accepted).is_err());
         accepted.inventory.manifest.target_sdk = Some("35".into());
+        // A key that replaced another one is as good as any (AET-235).
         accepted.signature.scheme = signature::Scheme::V31;
-        assert!(install_profile(&accepted).is_err());
-        accepted.signature.scheme = signature::Scheme::V3;
-        accepted.signature.lineage.push("c".repeat(64));
+        let signer = accepted.signature.signers[0].clone();
+        accepted.signature.lineage = vec![("c".repeat(64), 23), (signer, 31)];
+        assert!(install_profile(&accepted).is_ok());
+        accepted.signature.signers.push("c".repeat(64));
         assert!(install_profile(&accepted).is_err());
     }
 

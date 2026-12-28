@@ -795,6 +795,12 @@ enum State {
     Lost,
 }
 
+/// How a session ends when the app changes one of its own components without
+/// `DONT_KILL_APP`. r1 ends the process, and an Activity that has no saved
+/// state yet goes with it. The next opening finds the component changed.
+pub(crate) const CHANGED: &str =
+    "encerrado porque o aplicativo mudou um componente próprio; abra de novo";
+
 /// Issued only by a completed activity drain. The supervisor still owns
 /// the unreaped child and must independently validate its exit status.
 pub(crate) struct DrainedActivity {
@@ -1162,6 +1168,11 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
     }
 
     // Transport EOF alone never certifies an orderly activity drain.
+    /// The app changed one of its components and did not ask to stay.
+    fn ends_app(&self) -> bool {
+        (self.start.packages.as_ref()).is_some_and(|packages| packages.ends_app)
+    }
+
     fn drained(mut self) -> io::Result<DrainedActivity> {
         let callbacks = self
             .display
@@ -1180,6 +1191,9 @@ impl<'a, A: App> ActivityAuthority<'a, A> {
         clients?;
         if self.state != State::Destroyed {
             self.state = State::Lost;
+            if self.ends_app() {
+                return Err(io::Error::other(CHANGED));
+            }
             return Err(io::ErrorKind::ConnectionAborted.into());
         }
         Ok(DrainedActivity {
@@ -2031,7 +2045,7 @@ impl<A: App> Service for ActivityAuthority<'_, A> {
     }
 
     fn active(&self) -> bool {
-        !matches!(self.state, State::Destroyed | State::Lost)
+        !matches!(self.state, State::Destroyed | State::Lost) && !self.ends_app()
     }
 
     fn died(&mut self, cookie: u64) {

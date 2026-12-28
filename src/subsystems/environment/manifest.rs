@@ -10,7 +10,7 @@ pub const MANIFEST_NAME: &str = "manifest.json";
 pub const MANIFEST_LIMIT: usize = 16 * 1024;
 /// The only major this reader understands, and the newest minor it knows.
 const MAJOR: u32 = 1;
-const MINOR: u32 = 2;
+const MINOR: u32 = 3;
 /// The base APK of the first generation, and the only one schema 1.0 had.
 pub(crate) const FIRST_BASE: &str = "package/base.apk";
 
@@ -49,7 +49,9 @@ pub struct Details {
     /// SHA-256 of the signing certificates. Empty for a package that only
     /// has a v1 signature, which can be stored and never executed.
     pub signers: Vec<String>,
-    pub lineage: Vec<String>,
+    /// Each certificate and what it may still do, which schema 1.3 added. One
+    /// without that record may do nothing.
+    pub lineage: Vec<(String, u32)>,
     pub abis: Vec<String>,
     /// Seconds since the Unix epoch.
     pub installed_at: u64,
@@ -219,6 +221,14 @@ impl Manifest {
                 )
             }
         };
+        let (minor, source_suffix) = if details.lineage.is_empty() {
+            (minor, source_suffix)
+        } else {
+            let flags: Vec<_> = details.lineage.iter().map(|(_, may)| may.to_string()).collect();
+            let flags = format!(",\"lineage_capabilities\":[{}]", flags.join(","));
+            (3, source_suffix + &flags)
+        };
+        let certificates: Vec<_> = details.lineage.iter().map(|(c, _)| c.clone()).collect();
         let record = format!(
             "{{\"schema\":\"{MAJOR}.{minor}\",\"package\":{},\"base\":{},\"sha256\":{},\"instance_id\":{},\"generation\":{},\"version_code\":{},\"version_name\":{name},\"signers\":{},\"lineage\":{},\"abis\":{},\"installed_at\":{}{source_suffix}}}\n",
             quoted(package),
@@ -228,7 +238,7 @@ impl Manifest {
             details.generation,
             details.version_code,
             list(&details.signers),
-            list(&details.lineage),
+            list(&certificates),
             list(&details.abis),
             details.installed_at,
         );
@@ -285,13 +295,28 @@ impl Details {
             _ => return Err(field("version_name", "esperado texto ou null")),
         };
         let digest = |s: &str| hex(s, 64);
+        let mut lineage: Vec<_> = (list("lineage", need("lineage")?, digest)?.into_iter())
+            .map(|certificate| (certificate, 0))
+            .collect();
+        let capabilities = (minor >= 3 && !lineage.is_empty()).then(|| need("lineage_capabilities"));
+        if let Some(capabilities) = capabilities.transpose()? {
+            let name = "lineage_capabilities";
+            match capabilities {
+                Json::Array(items) if items.len() == lineage.len() => {
+                    for ((_, may), item) in lineage.iter_mut().zip(items) {
+                        *may = number(name, item)?;
+                    }
+                }
+                _ => return Err(field(name, "esperado um inteiro por certificado")),
+            }
+        }
         Ok(Self {
             instance,
             generation,
             version_code: number("version_code", need("version_code")?)?,
             version_name,
             signers: list("signers", need("signers")?, digest)?,
-            lineage: list("lineage", need("lineage")?, digest)?,
+            lineage,
             abis: list("abis", need("abis")?, |s| {
                 // Any directory name below lib/ is an ABI to Android.
                 !s.is_empty() && s.len() <= 255 && !s.chars().any(|c| c.is_control() || c == '/')
@@ -510,6 +535,22 @@ mod tests {
             parsed.details.as_ref().unwrap().install_source,
             with_source.install_source
         );
+        // The capabilities of a lineage come with 1.3. A record from before
+        // gives none to the old certificate.
+        let old = "f".repeat(64);
+        let mut rotated = read.details.clone().unwrap();
+        rotated.lineage = vec![(old.clone(), 23), (HASH.into(), 31)];
+        let (kept, record) =
+            Manifest::installed(&read.package, &read.base, &read.sha256, rotated.clone()).unwrap();
+        assert_eq!((kept.schema, kept.details.as_ref()), ((1, 3), Some(&rotated)));
+        let before = (record.replace("\"1.3\"", "\"1.2\""))
+            .replace(",\"lineage_capabilities\":[23,31]", "");
+        let before = Manifest::parse(before.as_bytes()).unwrap().details.unwrap();
+        assert_eq!(before.lineage, [(old, 0), (HASH.into(), 0)]);
+        for bad in ["[23]", "[23,-1]", "\"23\"", "null"] {
+            assert_eq!(refused(&record.replace("[23,31]", bad)), Rule::Field);
+        }
+
         // `install_source` is rejected in schema 1.1.
         assert_eq!(
             refused(&text.replace("\"1.2\"", "\"1.1\"")),

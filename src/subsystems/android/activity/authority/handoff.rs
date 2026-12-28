@@ -475,9 +475,14 @@ impl<A: App> ActivityAuthority<'_, A> {
         }
         let found = (self.live().enumerate()).find(|(_, (_, live))| class(live) == wanted);
         let found = found.map(|(depth, (token, _))| (depth == 0, token));
-        if has(CLEAR_TOP) || matches!(mode, 2 | 3) {
+        // ActivityStarter.isDocumentLaunchesIntoExisting: this task is the one
+        // of the document. Task.performClearTop then keeps its Activity.
+        let document = has(NEW_DOCUMENT) && has(NEW_TASK);
+        if has(CLEAR_TOP) || document || matches!(mode, 2 | 3) {
             return Ok(match found {
-                Some((_, token)) if mode == 0 && !has(SINGLE_TOP) => Reuse::Replace(token),
+                Some((_, token)) if mode == 0 && !document && !has(SINGLE_TOP) => {
+                    Reuse::Replace(token)
+                }
                 Some((_, token)) => Reuse::Deliver(token),
                 None => Reuse::New,
             });
@@ -1209,7 +1214,6 @@ impl<A: App> ActivityAuthority<'_, A> {
             | EXCLUDE_FROM_RECENTS
             | REORDER_TO_FRONT
             | NO_USER_ACTION;
-        let document = intent.flags & NEW_DOCUMENT != 0;
         // Read and write grants say nothing to the app that holds the data.
         let grants = match &intent.uri {
             Some((_, uri)) if uri.starts_with("content://") => 0b11,
@@ -1231,6 +1235,17 @@ impl<A: App> ActivityAuthority<'_, A> {
             // window and with no other instance in the private task.
             intent.flags |= NEW_TASK;
         }
+        // ActivityStarter.adjustLaunchFlagsToDocumentMode: these modes and
+        // "never" win over the flag.
+        if matches!(info.launch_mode, 2 | 3) || info.document_launch_mode == 3 {
+            intent.flags &= !NEW_DOCUMENT;
+        }
+        // Then a document that nobody waits for goes to a task of its own.
+        // One with a result stays in the task that asks.
+        let document = intent.flags & NEW_DOCUMENT != 0;
+        if document && wanted.is_none() {
+            intent.flags |= NEW_TASK;
+        }
         scope_affinity(&mut info, bind.info.uid);
         intent.component = Some((package, class));
         let mut launch = Box::new(first.clone());
@@ -1245,8 +1260,17 @@ impl<A: App> ActivityAuthority<'_, A> {
             Some(root.as_str()) == self::class(&launch) && first.uri == launch.intent.uri
         };
         let tasked = launch.intent.flags & NEW_TASK != 0;
-        if document && !(tasked && self.task.root.as_ref().is_some_and(same)) {
-            return Err(unanswered("a document in a task of its own"));
+        if document && tasked && !self.task.root.as_ref().is_some_and(same) {
+            // The data may be private, so only its presence is said.
+            let (root, first) = (self.task.root.as_ref()).map_or(("none", false), |(root, i)| {
+                (root.as_str(), i.uri.is_some())
+            });
+            return Err(unanswered(format!(
+                "a document in a task of its own flags={:#x} class={} data={} root={root} data={first}",
+                launch.intent.flags,
+                self::class(&launch).unwrap_or("none"),
+                launch.intent.uri.is_some(),
+            )));
         }
         if !valid_application(uid, bind, &launch) {
             return Err(denied());

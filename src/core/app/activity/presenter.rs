@@ -1,6 +1,7 @@
 //! AppKit is the consumer of the frame grant. Lifecycle messages only
 //! come from the compositor after it has verified the drawable receipt.
 use super::*;
+use crate::android::activity::authority::CHANGED;
 use crate::platforms::session_control::{Request, SessionControl};
 #[cfg(feature = "counter-audit")]
 use std::os::unix::fs::DirBuilderExt;
@@ -793,6 +794,7 @@ pub(in super::super::super) fn attend(
             Err(error) if error.to_string() == app_worker::ENDED && watched.is_ok() => {
                 Ok(diagnostics::End::Departed)
             }
+            Err(error) if error.to_string() == CHANGED => Ok(diagnostics::End::Changed),
             other => watched.and(other).map(|()| diagnostics::End::Drained),
         }
         .and_then(|end| diagnostics::check_background(logs, end))
@@ -872,6 +874,17 @@ fn supervision_result(
         eprintln!("supervisor: {}", app_worker::ENDED);
         return Ok(diagnostics::End::Departed);
     }
+    // Here the session itself ended the app, at any moment of the opening. The
+    // window can only tell that its channels closed.
+    if let Err(domain) = &domain
+        && domain.to_string() == CHANGED
+        && !(window.as_ref()).is_err_and(|e| {
+            e.to_string().starts_with(diagnostics::GuestLog::UNCAUGHT)
+        })
+    {
+        eprintln!("supervisor: {CHANGED}");
+        return Ok(diagnostics::End::Changed);
+    }
     // A crash of the app explains the closed channels. The log keeps both.
     let crash = window
         .as_ref()
@@ -918,6 +931,8 @@ mod tests {
         assert!(supervision_result(temp, Ok(()), Ok(())).is_ok());
         let lost = |text: &str| Err(io::Error::new(io::ErrorKind::NotConnected, text));
         assert!(supervision_result(temp, lost(app_worker::ENDED), lost(GONE)).is_ok());
+        // A change of its own components ends it before the first frame too.
+        assert!(supervision_result(temp, lost(CHANGED), lost("canal fechado")).is_ok());
         assert!(!temp.join("supervision.stderr").exists());
         for (domain, window) in [
             (app_worker::ENDED, "antes do primeiro quadro"),
@@ -928,6 +943,8 @@ mod tests {
         }
         let failed = Err(io::Error::other(diagnostics::GuestLog::UNCAUGHT));
         assert!(supervision_result(temp, lost(app_worker::ENDED), failed).is_err());
+        let failed = Err(io::Error::other(diagnostics::GuestLog::UNCAUGHT));
+        assert!(supervision_result(temp, lost(CHANGED), failed).is_err());
         std::fs::remove_file(temp.join("supervision.stderr"))?;
         let failure = supervision_result(
             temp,

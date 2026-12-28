@@ -56,13 +56,23 @@ const LIBRARY_LIMIT: u64 = 64 * 1024 * 1024;
 struct Known {
     package: String,
     manifest: package::Manifest,
-    /// The digest of the certificate that signed it.
+    /// The digest of the certificate that signed it, and the ones before.
     signer: String,
+    lineage: package::signature::Lineage,
     /// `None` for a certificate that no `PackageInfo` here can show.
     signing: Option<SigningInfo>,
     digest: [u8; 32],
     has_runtime: bool,
     uid: u32,
+}
+
+impl Known {
+    fn who(&self) -> package::signature::Signers<'_> {
+        package::signature::Signers {
+            current: std::slice::from_ref(&self.signer),
+            lineage: &self.lineage,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -155,7 +165,9 @@ fn granted_by(caller: &Known, owner: &Known, permission: &str) -> io::Result<boo
     Ok(caller.manifest.permissions.iter().any(|p| p == permission)
         && match definition.base() {
             permission_decl::PROTECTION_NORMAL => true,
-            permission_decl::PROTECTION_SIGNATURE => caller.signer == owner.signer,
+            permission_decl::PROTECTION_SIGNATURE => {
+                owner.who().shares(caller.who(), package::signature::PERMISSION)
+            }
             _ => false,
         })
 }
@@ -240,9 +252,9 @@ impl Shared {
             let (_, file, digest_hex) = container::stored_file_and_digest(package)?;
             let signature = package::signature::verify_file_with_digest(&file, &digest_hex)
                 .map_err(io::Error::other)?;
-            let [signer] = signature.signers.as_slice() else {
+            if signature.signers.len() != 1 {
                 return Err(io::ErrorKind::Unsupported.into());
-            };
+            }
             let manifest = {
                 let cached = self
                     .state()
@@ -272,7 +284,7 @@ impl Shared {
             .inspect_err(|e| eprintln!("neighbors: {package}: signature: {e}"))
             .ok();
             let digest = hex_to_32(&digest_hex)?;
-            Some((manifest, signer.clone(), signing, digest))
+            Some((manifest, signature, signing, digest))
         } else {
             match container::stored_mapped_with_digest(package) {
                 Err(e) if e.kind() == io::ErrorKind::NotFound => None,
@@ -287,7 +299,6 @@ impl Shared {
                     if !launcher_only || report.signature.signers.len() != 1 {
                         None
                     } else {
-                        let signer = report.signature.signers[0].clone();
                         let signing = package::settings::verified_signing_info_with_digest(
                             &bytes,
                             &report.signature,
@@ -296,17 +307,18 @@ impl Shared {
                         .inspect_err(|e| eprintln!("neighbors: {package}: signature: {e}"))
                         .ok();
                         let digest = hex_to_32(&digest_hex)?;
-                        Some((report.inventory.manifest, signer, signing, digest))
+                        Some((report.inventory.manifest, report.signature, signing, digest))
                     }
                 }
             }
         };
         let mut state = self.state();
-        let known = read.map(|(manifest, signer, signing, digest)| {
+        let known = read.map(|(manifest, mut signature, signing, digest)| {
             Arc::new(Known {
                 package: package.into(),
                 manifest,
-                signer,
+                signer: signature.signers.swap_remove(0),
+                lineage: signature.lineage,
                 signing,
                 digest,
                 has_runtime,
@@ -1033,7 +1045,10 @@ impl Others for Neighbors {
                 let same = authenticator.package == own.package;
                 let other = self.shared.app(&authenticator.package)?;
                 Ok(Registered {
-                    managed: same || other.is_some_and(|other| other.signer == own.signer),
+                    managed: same
+                        || other.is_some_and(|other| {
+                            other.who().serves(own.who(), package::signature::AUTH)
+                        }),
                     // One that nobody can tell stays hidden, and only it.
                     visible: same
                         || (self.visible(&authenticator.package))
@@ -1055,7 +1070,8 @@ impl Others for Neighbors {
         };
         let state = self.shared.state();
         (state.known.values().flatten())
-            .any(|other| other.uid == uid && other.signer == own.signer)
+            .find(|other| other.uid == uid)
+            .is_some_and(|other| own.who().serves(other.who(), package::signature::AUTH))
     }
 
     fn package(&self, uid: u32) -> Option<String> {

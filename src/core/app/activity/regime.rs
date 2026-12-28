@@ -419,6 +419,7 @@ pub(super) fn quickcore(
             system: system_profile::packages,
             uptime_millis: Box::new(uptime_millis),
             save_components,
+            ends_app: false,
         },
         info,
         changes,

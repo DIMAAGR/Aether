@@ -161,6 +161,7 @@ pub(crate) fn effective_signing(
         super::parcel_info::SigningInfo {
             scheme: real.scheme,
             certificate: GOOGLE_SIGNER_DER.to_vec(),
+            past: Vec::new(),
         }
     } else {
         real.clone()
@@ -292,6 +293,7 @@ mod tests {
         let fake = super::super::parcel_info::SigningInfo {
             scheme: 2,
             certificate: b"not-official-microg".to_vec(),
+            past: Vec::new(),
         };
         assert_eq!(
             effective_signing(true, GMS_PACKAGE, &fake).certificate,

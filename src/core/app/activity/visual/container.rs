@@ -2,7 +2,13 @@
 //! execution volume. A directory, even one with a valid receipt, is never
 //! sufficient authority to enter a worker.
 use super::*;
-use crate::android::{admission::package_name, package};
+use crate::android::{
+    admission::package_name,
+    package::{
+        self,
+        signature::{Lineage, Signers},
+    },
+};
 use crate::core::app::admission_check;
 use crate::platforms::{app_launcher, private_files as files};
 use crate::subsystems::environment::{
@@ -332,27 +338,18 @@ fn publish(
     parent: &File,
     inventory: &package::Inventory,
     bytes: &[u8],
-    identity: (Vec<String>, Vec<String>),
+    identity: (Vec<String>, Lineage),
     step: impl FnMut(Step) -> io::Result<()>,
 ) -> io::Result<()> {
     publish_with_options(parent, inventory, bytes, identity, false, None, step)
 }
 
-fn signers_compatible(
-    old_signers: &[String],
-    new_signers: &[String],
-    new_lineage: &[String],
-) -> bool {
-    if old_signers.is_empty() || new_signers.is_empty() {
-        return false;
+/// Who signed what is installed, as its record keeps it.
+fn installed_signers(details: &Details) -> Signers<'_> {
+    Signers {
+        current: &details.signers,
+        lineage: &details.lineage,
     }
-    if old_signers == new_signers {
-        return true;
-    }
-    // Android v3 key rotation: new signing lineage must contain the installed signer.
-    old_signers.len() == 1
-        && new_signers.len() == 1
-        && new_lineage.iter().any(|ancestor| ancestor == &old_signers[0])
 }
 
 fn update_in_place(
@@ -360,7 +357,7 @@ fn update_in_place(
     existing: File,
     inventory: &package::Inventory,
     bytes: &[u8],
-    (signers, lineage): (Vec<String>, Vec<String>),
+    (signers, lineage): (Vec<String>, Lineage),
     new_source: Option<ManifestInstallSource>,
 ) -> io::Result<()> {
     let (name, digest) = (inventory.manifest.package.as_str(), &inventory.sha256);
@@ -377,7 +374,11 @@ fn update_in_place(
             format!("{name}: container schema 1.0 sem signatários registrados não pode ser atualizado in-place"),
         )
     })?;
-    if !signers_compatible(&old.signers, &signers, &lineage) {
+    let new = Signers {
+        current: &signers,
+        lineage: &lineage,
+    };
+    if !new.may_update(installed_signers(&old)) {
         return Err(io::Error::new(
             ErrorKind::PermissionDenied,
             format!("{name}: assinatura incompatível com a versão instalada; atualização recusada"),
@@ -447,7 +448,7 @@ fn publish_with_options(
     parent: &File,
     inventory: &package::Inventory,
     bytes: &[u8],
-    (signers, lineage): (Vec<String>, Vec<String>),
+    (signers, lineage): (Vec<String>, Lineage),
     allow_update: bool,
     install_source: Option<ManifestInstallSource>,
     mut step: impl FnMut(Step) -> io::Result<()>,
@@ -719,15 +720,13 @@ fn existing_for_preview(
     let dir = located(name).ok()?;
     let saved = receipt(&dir, name).ok()?;
     let details = saved.details?;
-    let (new_signers, new_lineage) = match signature {
-        Some(s) => (s.signers.as_slice(), s.lineage.as_slice()),
-        None => (&[][..], &[][..]),
-    };
+    let same_signer =
+        signature.is_some_and(|new| new.who().may_update(installed_signers(&details)));
     let new_code = inventory.manifest.version_code.unwrap_or_default();
     Some(ExistingInstall {
         version_name: details.version_name,
         version_code: details.version_code as u64,
-        same_signer: signers_compatible(&details.signers, new_signers, new_lineage),
+        same_signer,
         downgrade: new_code < details.version_code,
         installer: details
             .install_source
@@ -769,7 +768,7 @@ pub(super) fn silent_update_from_store(
             "APK sem assinatura v2/v3 verificada".into(),
         ));
     };
-    if !signers_compatible(&old.signers, &sig.signers, &sig.lineage) {
+    if !sig.who().may_update(installed_signers(&old)) {
         return Ok(SilentUpdateOutcome::Incompatible(
             "Assinatura incompatível com a versão instalada".into(),
         ));

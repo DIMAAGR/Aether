@@ -38,7 +38,7 @@ fn bind_signed(
     signature: &signature::VerifiedSignature,
 ) -> io::Result<AdmittedApp> {
     let (scheme, signer) = package::settings::initial::certificate_metadata(bytes)?;
-    if scheme != signature.scheme || signature.signers.as_slice() != [signer.as_str()] {
+    if scheme != signature.scheme.installed() || signature.signers.as_slice() != [signer.as_str()] {
         return Err(ErrorKind::PermissionDenied.into());
     }
     bind(apk, signer)

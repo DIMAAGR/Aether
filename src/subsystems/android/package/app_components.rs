@@ -202,7 +202,7 @@ pub(crate) fn complete(
     }
     if flags & (GET_SIGNATURES | GET_SIGNING_CERTIFICATES) != 0 {
         let signing = signing.ok_or_else(|| unsupported("an unread signature"))?;
-        info.signature = (flags & GET_SIGNATURES != 0).then(|| signing.certificate.clone());
+        info.signature = (flags & GET_SIGNATURES != 0).then(|| signing.oldest().to_vec());
         info.signing = (flags & GET_SIGNING_CERTIFICATES != 0).then(|| signing.clone());
     }
     if flags & GET_CONFIGURATIONS != 0 {

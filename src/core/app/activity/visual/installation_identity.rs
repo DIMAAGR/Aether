@@ -193,7 +193,7 @@ impl InstallationIdentity {
             signer: signer.clone(),
             owner,
             volume_inode: volume.metadata()?.ino(),
-            settings: SettingsOrigin::NativeFreshR1(signature.scheme),
+            settings: SettingsOrigin::NativeFreshR1(signature.scheme.installed()),
         };
         identity.app.check()?;
         if !hex_digest(&identity.signer) || identity.volume_inode == 0 {
@@ -218,9 +218,7 @@ impl InstallationIdentity {
         };
         if self.app.digest != signature.sha256
             || signer != &self.signer
-            || !signature.lineage.is_empty()
-            || !matches!(signature.scheme, Scheme::V2 | Scheme::V3)
-            || self.settings != SettingsOrigin::NativeFreshR1(signature.scheme)
+            || self.settings != SettingsOrigin::NativeFreshR1(signature.scheme.installed())
         {
             return Err(DENIED.into());
         }
