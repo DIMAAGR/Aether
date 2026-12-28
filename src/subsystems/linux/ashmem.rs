@@ -2,10 +2,11 @@
 //! names it and gives it a size, and the first mapping fixes both. The owner
 //! may then take protections away from later mappings, and never give one back.
 use super::{
-    FILES, PAGE_SIZE, Pending, SPACE,
+    FILES, PAGE_SIZE, Pending,
     errno::{EFAULT, EINVAL},
+    memory::{read_control as read, write_control as write},
 };
-use crate::platforms::memory::{copy, file};
+use crate::platforms::memory::file;
 use std::{
     fs::File,
     io::ErrorKind,
@@ -389,17 +390,6 @@ pub(super) fn ioctl(args: [u64; 6]) -> Result<i64, Pending> {
         PURGE_ALL_CACHES => -EPERM,
         _ => return Err(Pending("ioctl de ashmem fora do perfil")),
     })
-}
-
-fn read(at: usize, bytes: &mut [u8]) -> Result<bool, Pending> {
-    let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
-    Ok(space.accessible(at, bytes.len(), false)? && copy::read(at, bytes))
-}
-
-fn write(at: usize, bytes: &[u8]) -> Result<bool, Pending> {
-    let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
-    // SAFETY: the guest owns the range, and it stays writable under the lock.
-    Ok(space.accessible(at, bytes.len(), true)? && unsafe { copy::write(at, bytes) })
 }
 
 /// A name that may end right before memory the guest does not have.

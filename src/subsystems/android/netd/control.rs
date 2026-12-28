@@ -2,6 +2,7 @@
 //! The endpoint serving netd owns the only durable strong reference. No guest
 //! path, PID, descriptor or UID can select a domain or identify the caller.
 use super::FixturePrincipal;
+use crate::subsystems::guest_abi::network::ip_available;
 use std::{
     collections::BTreeMap,
     io,
@@ -303,7 +304,7 @@ impl Control {
                 Ok(0)
             }
             Request::SelectStats(g, set) if g == generation => {
-                if set > 1 || crate::subsystems::linux::ip_available() {
+                if set > 1 || ip_available() {
                     return Err(Unsupported.into());
                 }
                 config.active_stats = Some(set);

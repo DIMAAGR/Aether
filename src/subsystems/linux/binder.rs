@@ -1,4 +1,6 @@
 //! Adaptação da UAPI Linux. Ponteiros convidados nunca atravessam o subsistema.
+mod delivery;
+
 use super::errno::{EACCES, EBADF, EFAULT, EINVAL};
 use super::{FILES, Pending, SPACE, threads};
 use crate::platforms::memory::copy;
@@ -991,14 +993,16 @@ fn receive_parcel(
                 let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
                 let mut file = binder.lock().unwrap_or_else(|e| e.into_inner());
                 let receiver = file.receiver().ok_or(Pending("arena Binder não mapeada"))?;
-                if !receiver.reserved_address(slot).is_some_and(|base| {
-                    space.binder_receiver_at(base, &receiver.file, base - receiver.base)
-                }) {
+                let file_ref = receiver.file.clone();
+                let start = receiver.base;
+                let Some(mapped) = delivery::publication_pages(receiver.reserved_address(slot), |at| {
+                    space.binder_receiver_at(at, &file_ref, at - start)
+                }) else {
                     drop(file);
                     drop(space);
                     close_failed_delivery(binder, Some(domain), buffer);
                     return Ok(Err(-EFAULT));
-                }
+                };
                 let payload_len = parcel.parcel.bytes.len();
                 // Retain the Vec in Parcel so Drop erases sensitive bytes
                 // even if publication fails. A sensitive response carries
@@ -1014,11 +1018,7 @@ fn receive_parcel(
                 }
                 let context_at = payload.len();
                 payload.extend_from_slice(&parcel.security_context);
-                let file_ref = receiver.file.clone();
-                let start = receiver.base;
-                let base = match receiver.publish(slot, payload, |at| {
-                    space.binder_receiver_at(at, &file_ref, at - start)
-                }) {
+                let base = match receiver.publish(slot, payload, mapped) {
                     Ok(base) => base,
                     Err(error) => {
                         eprintln!(

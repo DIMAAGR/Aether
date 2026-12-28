@@ -1,7 +1,10 @@
 //! Android netd configuration and UID membership. No program loading,
 //! arbitrary map creation, host filesystem lookup or network data path.
-use super::{FILES, Pending, SPACE, file_syscalls};
-use crate::{android::netd::control::Request, platforms::memory::copy};
+use super::{
+    FILES, Pending, errno::EFAULT, file_syscalls,
+    memory::{read_control as load, write_control},
+};
+use crate::android::netd::control::Request;
 use std::io::ErrorKind;
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -181,23 +184,8 @@ pub(super) fn lock(fd: i32, address: usize) -> Result<i64, Pending> {
 
 const PATH: &[u8] = b"/sys/fs/bpf/netd_shared/map_netd_configuration_map";
 
-fn load(at: usize, bytes: &mut [u8]) -> Result<bool, Pending> {
-    let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
-    Ok(space.accessible(at, bytes.len(), false)? && copy::read(at, bytes))
-}
-
 fn store(at: usize, bytes: &[u8]) -> Result<i64, Pending> {
-    let space = SPACE.lock().unwrap_or_else(|e| e.into_inner());
-    if !space.accessible(at, bytes.len(), true)? {
-        return Ok(-14);
-    }
-    // SAFETY: the locked address space keeps the verified guest RW range
-    // mapped for the duration of this bounded Mach copy.
-    Ok(if unsafe { copy::write(at, bytes) } {
-        0
-    } else {
-        -14
-    })
+    Ok(if write_control(at, bytes)? { 0 } else { -EFAULT })
 }
 
 fn word(ptr: usize) -> Result<Option<u32>, Pending> {

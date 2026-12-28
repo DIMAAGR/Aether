@@ -9,6 +9,7 @@
     )
 )]
 use crate::platforms::{inet, unix_rights};
+use crate::subsystems::guest_abi::{errno, network::socket_address};
 use std::{
     io::{self, Read, Write},
     net::{IpAddr, Ipv6Addr, SocketAddr, SocketAddrV6},
@@ -239,7 +240,7 @@ fn open(
     if let Some(errno) = refusal(address.ip()) {
         return Err(errno);
     }
-    inet::connect(stream, &address).map_err(|error| crate::linux::errno_of(&error) as i32)
+    inet::connect(stream, &address).map_err(|error| errno::of(&error) as i32)
 }
 
 struct Slot(Arc<AtomicUsize>);
@@ -327,7 +328,7 @@ fn resolve(question: &str) -> Option<Vec<u8>> {
     let mut bytes = b"222\0".to_vec();
     let int = |bytes: &mut Vec<u8>, value: i32| bytes.extend_from_slice(&value.to_be_bytes());
     for answer in answers {
-        let address = crate::linux::socket_address(&answer.address);
+        let address = socket_address(&answer.address);
         int(&mut bytes, 1);
         int(&mut bytes, flags);
         int(

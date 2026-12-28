@@ -21,6 +21,7 @@ use super::binder::{
     host_service::{Call, HostClient, HostService, Service, Stability},
     wire::{Reader, Writer},
 };
+use crate::subsystems::guest_abi::network::ip_available;
 use std::{collections::BTreeSet, io, os::unix::net::UnixStream};
 
 const NAME: &str = "netd";
@@ -123,7 +124,7 @@ fn authorize(call: &Call<'_>) -> Result<(), i32> {
 // Do not substitute host counters or manufacture a row with zero bytes.
 fn tether_stats(call: &Call<'_>) -> Result<Vec<u8>, i32> {
     authorize(call)?;
-    if call.pid == 0 || call.code != TETHER_GET_STATS || crate::subsystems::linux::ip_available() {
+    if call.pid == 0 || call.code != TETHER_GET_STATS || ip_available() {
         return Err(EX_UNSUPPORTED_OPERATION);
     }
     let mut reader = Reader::new(call.parcel);
@@ -150,7 +151,7 @@ fn global_alert(call: &Call<'_>) -> Result<(i32, &'static str), i32> {
     if bytes == 0 {
         return Ok((34, "Numerical result out of range")); // Linux ERANGE
     }
-    if crate::subsystems::linux::ip_available() {
+    if ip_available() {
         // A future IP grant requires actual threshold delivery.
         return Err(EX_UNSUPPORTED_OPERATION);
     }
@@ -182,7 +183,7 @@ fn confirm_initial_firewall(call: &Call<'_>) -> Result<(), i32> {
     if !r.is_empty() || !call.objects.is_empty() || !matches!(mode, 0 | 1) {
         return Err(EX_BAD_PARCELABLE);
     }
-    if mode != 1 || crate::subsystems::linux::ip_available() {
+    if mode != 1 || ip_available() {
         return Err(EX_UNSUPPORTED_OPERATION);
     }
     eprintln!("netd: initial denylist unchanged, no IP grants");

@@ -5,6 +5,7 @@
 //!
 //! Copyright (C) The Android Open Source Project, Apache License 2.0.
 
+mod deadline;
 mod policy;
 mod protocol;
 mod registry;
@@ -46,8 +47,6 @@ const VALUE_MAX: usize = 91;
 const TARGETS_INTERVAL: Duration = Duration::from_secs(1);
 /// Darwin takes about this long to account for the memory of a dead process.
 const SETTLE: Duration = Duration::from_secs(1);
-const POLL_UNDER_PRESSURE: Duration = Duration::from_secs(1);
-const POLL_IDLE: Duration = Duration::from_secs(5);
 
 /// What the compositor gives to the lmkd of a session.
 pub struct Config {
@@ -290,11 +289,9 @@ impl Service {
                     if due {
                         self.relieve();
                     }
-                    // Commands that keep arriving do not postpone a decision.
-                    next_look = match (self.next_look(), next_look) {
-                        (Some(next), Some(scheduled)) if !due => Some(next.min(scheduled)),
-                        (next, _) => next,
-                    };
+                    // A due alarm has just been consumed. Only a pending
+                    // deadline may constrain the next poll during a burst.
+                    next_look = self.next_look(if due { None } else { next_look });
                 }
                 Source::Script(script) => {
                     next_look = None;
@@ -324,18 +321,15 @@ impl Service {
         Ok(u8::from(self.relieve()))
     }
 
-    fn next_look(&self) -> Option<Instant> {
+    fn next_look(&self, pending: Option<Instant>) -> Option<Instant> {
         let shared = self.shared();
-        if shared.registry.is_empty() {
-            return None;
-        }
-        let wait = if shared.pressure().is_some() {
-            POLL_UNDER_PRESSURE
-        } else {
-            POLL_IDLE
-        };
-        let at = Instant::now() + wait;
-        Some(self.settle.map_or(at, |settle| settle.min(at)))
+        deadline::next(
+            shared.registry.is_empty(),
+            self.settle,
+            pending,
+            Instant::now,
+            || shared.pressure().is_some(),
+        )
     }
 
     /// False once the session ended.
@@ -571,7 +565,7 @@ impl Service {
     }
 
     fn choose(&self, memory: &HostMemory) -> Option<(i32, Kill<Admitted>)> {
-        let page = crate::subsystems::linux::PAGE_SIZE as u64;
+        let page = crate::subsystems::guest_abi::PAGE_SIZE as u64;
         let mut shared = self.shared();
         let pressure = shared.pressure()?;
         let min_adj = policy::min_adj(&self.settings, &self.targets, pressure, memory, page)?;

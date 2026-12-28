@@ -1,6 +1,6 @@
 # AET-243 · ABI convidada e cópia de memória
 
-Planejada em 28/12/2026 na [AET-241](241-reconstrucao-core.md). Integra o [plano aprovado para implementação](../docs/research/reconstrucao/plano.md). Responsável técnico — Linux, execução e consumidores Android. Dependências — AET-242.
+Em andamento desde 28/12/2026 na [AET-241](241-reconstrucao-core.md). Integra o [plano aprovado para implementação](../docs/research/reconstrucao/plano.md). Responsável técnico — Linux, execução e consumidores Android. Dependências — AET-242.
 
 ## Fronteira e execução
 
@@ -23,3 +23,5 @@ Colocar ABI em shared mistura semânticas. Reverter a troca de consumidores com 
 ## Evidência
 
 Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
+
+28/12/2026 · [Fronteiras e custos de Binder e LMKD](../docs/research/reconstrucao/tdd_paginas.md), [T20](../docs/research/reconstrucao/tdd_memoria.md) e [netd](../docs/research/reconstrucao/tdd_rede.md). As doze referências de produção estudadas saíram dos cinco consumidores. Restam separação ELF, cortes de sockets e memória, presença por perfil e validações em lote. Sem fechamento.

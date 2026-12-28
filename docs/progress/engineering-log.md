@@ -95,6 +95,8 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-28 · [AET-243](../../tasks/243-abi-convidada.md) · Guest ABI.** Nine new cases ran individually across network, memory, five Android consumers and two work-count controls. [Binder and LMKD](../research/reconstrucao/tdd_paginas.md) retained the post-wait mapping check and the original wakeup deadline. The one-page fixture performed two lookups instead of three. An already decisive deadline needed no pressure sample. No latency benchmark or legacy battery.
+
 **2026-12-28 · [AET-242](../../tasks/242-governanca-arquitetural.md) · Headless feature availability.** R242-HEADLESS reproduced seven hidden declarations in 162438.EoREhTDd. The focused check passed after correction and refactoring. The library compiled without default features in 162458.MErheed7 with 112 warnings during migration. No legacy run.
 
 **2026-12-28 · [AET-242](../../tasks/242-governanca-arquitetural.md) · Isolated checks.** Fifteen new cases exercised individually across dependency resolution, syntax metrics, the test inventory and the focused runner. [Freeze](../research/reconstrucao/tdd_fronteiras.md) recorded 2,856 files and 300 inline origins. Whole-product checks and CI remain pending.

@@ -141,6 +141,45 @@ mod tests {
         );
         assert!(!problems.iter().any(|p| p.contains("never")));
     }
+    /// Keep the public Linux spelling for legacy callers while preventing
+    /// new code in the Android authorities from importing a dispatcher.
+    /// Restrict the check to these production modules so the focused test
+    /// does not execute the full architecture scan in a TDD iteration.
+    fn assert_guest_leaf(paths: &[&str]) {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../src/subsystems/android");
+        for path in paths {
+            let mut graph = layers::Graph::default();
+            graph.add("","fixture.rs",&syn::parse_file("mod subsystems { mod android; mod linux; mod guest_abi; } pub use subsystems::linux;").unwrap(),&[]);
+            let text = std::fs::read_to_string(root.join(path)).unwrap();
+            let module = path
+                .trim_end_matches(".rs")
+                .trim_end_matches("/mod")
+                .replace("/", "::");
+            graph.add(
+                &format!("subsystems::android::{module}"),
+                path,
+                &syn::parse_file(&text).unwrap(),
+                &["keystore"],
+            );
+            let (edges, problems) = graph.finish();
+            let references = |name: &str| {
+                edges.contains(&("subsystems/android".into(), format!("subsystems/{name}")))
+            };
+            assert!(!references("linux"), "{path}: {problems:?}");
+            assert!(references("guest_abi"), "{path} no longer covered");
+        }
+    }
+
+    #[test]
+    fn android_page_consumers_do_not_import_linux() {
+        assert_guest_leaf(&["binder/mod.rs", "lmkd/mod.rs"]);
+    }
+
+    #[test]
+    fn netd_uses_guest_contracts_instead_of_linux_dispatch() {
+        assert_guest_leaf(&["netd/apps.rs", "netd/control.rs", "netd/mod.rs"]);
+    }
+
     /// Package inspection and Zygote protocol parsing are built even without
     /// the credentials backend. Their leaf dependencies must be there too.
     #[test]

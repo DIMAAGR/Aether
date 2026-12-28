@@ -15,3 +15,12 @@ R242-I6	python	tools.architecture.test_inventory.InventoryTests.test_missing_ora
 R242-FOCAL	python	tools.architecture.test_focused.FocusedTests.test_exact_case	-
 R242-TOOL	python	tools.architecture.test_focused.FocusedTests.test_tool_modules	-
 R242-HEADLESS	tool:architecture	tests::headless_primitives_do_not_require_keystore	-
+R243-ABI	tool:architecture	tests::android_page_consumers_do_not_import_linux	-
+R243-NET	tool:architecture	tests::netd_uses_guest_contracts_instead_of_linux_dispatch	-
+R243-N1	lib	subsystems::guest_abi::network::reconstrucao_rede::guest_sockaddr_preserves_port_padding_and_scope	keystore
+R243-N2	lib	subsystems::guest_abi::network::reconstrucao_rede::direct_profile_allows_only_unix_and_never_grants_ip	keystore
+R243-N3	lib	subsystems::linux::sockets::inet::reconstrucao_rede::guest_reader_rejects_truncated_addresses_and_preserves_full_scope	keystore
+R243-T20-1	lib	subsystems::linux::memory::access::reconstrucao_t20::read_is_integral	keystore
+R243-T20-2	lib	subsystems::linux::memory::access::reconstrucao_t20::control_page_boundary	keystore
+R243-BINDER	lib	subsystems::linux::binder::delivery::reconstrucao_binder::validate_once_per_publication_and_recheck_after_revocation	keystore
+R243-LMKD	lib	subsystems::android::lmkd::deadline::reconstrucao_lmkd::earlier_deadline_skips_sampling_without_changing_wakeup	keystore

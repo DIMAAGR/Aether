@@ -18,6 +18,8 @@ use std::ops::Range;
 
 // First SQLite WAL index block, two guest pages on this profile.
 pub(super) const RECOVERY_INDEX_BYTES: u64 = 32 * 1024;
+mod access;
+pub(super) use access::{read_control, write_control};
 mod mapping;
 use mapping::{Backing, Mapping};
 pub(super) use mapping::{FileMapping, IndexFormat, IndexPin, MappingSource};
@@ -28,8 +30,7 @@ mod syscalls;
 pub(super) use syscalls::{MMAP, MPROTECT, MREMAP, MUNMAP, PRCTL};
 mod observation;
 
-/// Página que o Bionic recebe em `AT_PAGESZ` e que estas operações aplicam.
-pub const PAGE_SIZE: usize = 16384;
+pub use crate::subsystems::guest_abi::PAGE_SIZE;
 
 /// Mapeamentos anônimos administrados pelo convidado e páginas de imagem
 /// autorizadas pelo loader. Só os primeiros aceitam `munmap` e `MAP_FIXED`.

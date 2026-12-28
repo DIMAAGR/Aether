@@ -11,6 +11,7 @@ use super::{
     local::{self, Arrival, Bound, Place},
     netlink,
 };
+pub(crate) use crate::subsystems::guest_abi::network::socket_address;
 use crate::{
     platforms::{
         fd_events::{self, Interest},
@@ -18,6 +19,7 @@ use crate::{
     },
     subsystems::{
         android::netd::{Network, Wanted},
+        guest_abi::network::{AF_INET, AF_INET6},
         linux::errno,
     },
 };
@@ -33,8 +35,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-const AF_INET: u64 = 2;
-const AF_INET6: u64 = 10;
 const IPPROTO_TCP: u64 = 6;
 const IPPROTO_UDP: u64 = 17;
 const EPERM: i64 = 1;
@@ -62,27 +62,6 @@ const SO_SNDTIMEO: u64 = 21;
 const SO_ACCEPTCONN: u64 = 30;
 const SO_PROTOCOL: u64 = 38;
 const SO_DOMAIN: u64 = 39;
-
-/// `struct sockaddr_in` or `sockaddr_in6` of Linux.
-pub(crate) fn socket_address(address: &SocketAddr) -> Vec<u8> {
-    let mut bytes = match address {
-        SocketAddr::V4(_) => vec![0; 16],
-        SocketAddr::V6(_) => vec![0; 28],
-    };
-    bytes[2..4].copy_from_slice(&address.port().to_be_bytes());
-    match address {
-        SocketAddr::V4(v4) => {
-            bytes[..2].copy_from_slice(&(AF_INET as u16).to_le_bytes());
-            bytes[4..8].copy_from_slice(&v4.ip().octets());
-        }
-        SocketAddr::V6(v6) => {
-            bytes[..2].copy_from_slice(&(AF_INET6 as u16).to_le_bytes());
-            bytes[8..24].copy_from_slice(&v6.ip().octets());
-            bytes[24..].copy_from_slice(&v6.scope_id().to_le_bytes());
-        }
-    }
-    bytes
-}
 
 #[derive(Default)]
 struct State {
@@ -1164,6 +1143,42 @@ fn message_of(found: &Found, at: usize, flags: u64, receiving: bool) -> Result<i
             -EFAULT
         },
     )
+}
+
+#[cfg(test)]
+mod reconstrucao_rede {
+    use super::*;
+
+    #[test]
+    fn guest_reader_rejects_truncated_addresses_and_preserves_full_scope() {
+        let v4 = Socket::new(AF_INET, true);
+        let v6 = Socket::new(AF_INET6, true);
+        let four: SocketAddr = "192.0.2.5:4660".parse().unwrap();
+        let six = SocketAddr::V6(SocketAddrV6::new(
+            "fe80::abcd".parse().unwrap(),
+            443,
+            0,
+            0x12345678,
+        ));
+        let four_bytes = socket_address(&four);
+        let six_bytes = socket_address(&six);
+        for size in 0..16 {
+            assert_eq!(v4.parse(&four_bytes[..size]), Err(-EINVAL));
+        }
+        for size in 0..24 {
+            assert_eq!(v6.parse(&six_bytes[..size]), Err(-EINVAL));
+        }
+        // The legacy IPv6 form lacks a scope. A partial scope is not a new id.
+        for size in 24..28 {
+            assert_eq!(
+                v6.parse(&six_bytes[..size]),
+                Ok(Some("[fe80::abcd]:443".parse().unwrap()))
+            );
+        }
+        assert_eq!(v4.parse(&four_bytes), Ok(Some(four)));
+        assert_eq!(v6.parse(&six_bytes), Ok(Some(six)));
+        assert_eq!(v4.parse(&six_bytes), Err(-EAFNOSUPPORT));
+    }
 }
 
 #[cfg(test)]

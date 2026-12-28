@@ -6,6 +6,8 @@ use crate::platforms::{
     fd_events::{self, Interest},
     memory::copy,
 };
+pub(crate) use crate::subsystems::guest_abi::network::ip_available;
+use crate::subsystems::guest_abi::network::{AF_INET, AF_INET6, AF_UNIX, admitted_family};
 use crate::subsystems::linux::errno::{EACCES, EBADF, EFAULT, EINVAL};
 use std::{
     io,
@@ -20,8 +22,6 @@ pub(super) mod packets;
 mod rights;
 pub(super) use rights::Endpoint;
 
-const AF_UNIX: u64 = 1;
-const AF_INET6: u64 = 10;
 const SOCK_RAW: u64 = 3;
 const IPPROTO_ICMPV6: u64 = 58;
 const AF_NETLINK: u64 = 16;
@@ -522,15 +522,6 @@ pub(super) fn pair(args: [u64; 6]) -> Result<i64, Pending> {
     Ok(0)
 }
 
-fn admitted_family(family: u64) -> bool {
-    family == AF_UNIX
-}
-
-pub(crate) fn ip_available() -> bool {
-    const AF_INET: u64 = 2;
-    admitted_family(AF_INET) || admitted_family(AF_INET6)
-}
-
 // The first app uid, Process.FIRST_APPLICATION_UID.
 const FIRST_APPLICATION_UID: u32 = 10000;
 
@@ -566,7 +557,7 @@ fn app_refusal(family: u64, kind: u64, protocol: u64) -> Option<i64> {
         return Some(-EINVAL);
     }
     match family {
-        2 | AF_INET6 => None,
+        AF_INET | AF_INET6 => None,
         AF_NETLINK if protocol != NETLINK_ROUTE => Some(-EACCES),
         AF_NETLINK if !matches!(kind, SOCK_DGRAM | SOCK_RAW) => Some(-94),
         AF_NETLINK => None,
@@ -642,7 +633,7 @@ pub(super) fn create(args: [u64; 6]) -> Result<i64, Pending> {
     {
         return Ok(-EAFNOSUPPORT);
     }
-    if matches!(family, 2 | AF_INET6)
+    if matches!(family, AF_INET | AF_INET6)
         && !admitted_family(family)
         && let Some(granted) = app
     {

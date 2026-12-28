@@ -60,7 +60,7 @@ pub(crate) enum LooperCommand {
 }
 
 const BROKER_SLOTS: usize = 32;
-const RECEIVER_BYTES: usize = 1024 * 1024 - 2 * crate::subsystems::linux::PAGE_SIZE;
+const RECEIVER_BYTES: usize = 1024 * 1024 - 2 * crate::subsystems::guest_abi::PAGE_SIZE;
 
 pub(crate) struct Receiver {
     pub(crate) base: usize,
@@ -100,7 +100,7 @@ impl Receiver {
     }
 
     fn address(&self, page: usize) -> usize {
-        self.base + page * crate::subsystems::linux::PAGE_SIZE
+        self.base + page * crate::subsystems::guest_abi::PAGE_SIZE
     }
 
     pub(crate) fn reserved_address(&self, slot: u32) -> Option<usize> {
@@ -116,7 +116,7 @@ impl Receiver {
         mapped: impl Fn(usize) -> bool,
     ) -> io::Result<usize> {
         let slot = slot as usize;
-        let page = crate::subsystems::linux::PAGE_SIZE;
+        let page = crate::subsystems::guest_abi::PAGE_SIZE;
         let count = bytes.len().max(1).div_ceil(page);
         if !self.reserved.contains_key(&slot)
             || self.active.contains_key(&slot)
@@ -172,7 +172,7 @@ impl Receiver {
     }
 
     pub(crate) fn clear(&mut self, slot: u32) -> io::Result<()> {
-        let page = crate::subsystems::linux::PAGE_SIZE;
+        let page = crate::subsystems::guest_abi::PAGE_SIZE;
         let slot = slot as usize;
         let pages = self.active.get(&slot).ok_or(io::ErrorKind::InvalidInput)?;
         // Slot order no longer says which extent is last in the file.
@@ -308,7 +308,7 @@ impl OpenFile {
         self.receiver = Some(Receiver {
             base,
             file,
-            capacity: len.min(RECEIVER_BYTES) / crate::subsystems::linux::PAGE_SIZE,
+            capacity: len.min(RECEIVER_BYTES) / crate::subsystems::guest_abi::PAGE_SIZE,
             active: Default::default(),
             reserved: Default::default(),
         });
