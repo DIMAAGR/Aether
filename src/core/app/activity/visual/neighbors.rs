@@ -128,6 +128,26 @@ struct Watch {
     folders: Vec<File>,
     /// The files that the Aether Installer has.
     staged: Vec<(PathBuf, Option<File>)>,
+    /// An earlier attempt consumed the signal but could not rebuild the map.
+    retry: bool,
+}
+
+impl Watch {
+    /// Prepare staging before consuming a catalogue signal. A failed
+    /// subscription must not discard a package delta the caller never saw.
+    fn follow_stages(&mut self, staged: &[PathBuf]) -> io::Result<()> {
+        for path in staged {
+            if !self.staged.iter().any(|(known, _)| known == path) {
+                let folder = File::open(path).ok();
+                if let Some(folder) = &folder {
+                    self.changes.follow(folder)?;
+                }
+                self.staged.push((path.clone(), folder));
+            }
+        }
+        self.staged.retain(|(path, _)| staged.contains(path));
+        Ok(())
+    }
 }
 
 fn hex_to_32(hex: &str) -> io::Result<[u8; 32]> {
@@ -1054,58 +1074,48 @@ impl Others for Neighbors {
             self.watch = None;
             return Ok(Vec::new());
         };
-        let read = |changes: &DirectoryChanges| -> io::Result<_> {
-            let (apps, folders) = container::installed_now()?;
-            for folder in &folders {
-                changes.follow(folder)?;
-            }
-            Ok((apps, folders))
+        let Some(watch) = &mut self.watch else {
+            let changes = DirectoryChanges::new()?;
+            let (apps, folders) = container::installed_now(|dir| changes.follow(dir))?;
+            let mut watch = Watch {
+                changes,
+                apps,
+                folders,
+                staged: Vec::new(),
+                retry: false,
+            };
+            watch.follow_stages(staged)?;
+            self.watch = Some(watch);
+            return Ok(Vec::new());
         };
+        watch.follow_stages(staged)?;
+        if !watch.retry && watch.changes.next().is_none() {
+            return Ok(Vec::new());
+        }
+        // Coalesce old signals without letting a busy writer hold the
+        // dispatcher forever. Never drain a newly installed subscription.
+        for _ in 0..watch.folders.len() + watch.staged.len() {
+            if watch.changes.next().is_none() {
+                break;
+            }
+        }
+        watch.retry = true;
+        let (apps, folders) = container::installed_now(|dir| watch.changes.follow(dir))?;
+        let before = std::mem::replace(&mut watch.apps, apps);
+        watch.folders = folders;
+        watch.retry = false;
         let mut found = Vec::new();
-        match &mut self.watch {
-            None => {
-                let changes = DirectoryChanges::new()?;
-                let (apps, folders) = read(&changes)?;
-                let staged = Vec::new();
-                self.watch = Some(Watch {
-                    changes,
-                    apps,
-                    folders,
-                    staged,
-                });
-            }
-            Some(watch) if watch.changes.next().is_some() => {
-                while watch.changes.next().is_some() {}
-                // The new folders are followed before the old ones close.
-                let (apps, folders) = read(&watch.changes)?;
-                let before = std::mem::replace(&mut watch.apps, apps);
-                watch.folders = folders;
-                for (name, digest) in &watch.apps {
-                    match before.get(name) {
-                        None => found.push((name.clone(), Change::Added)),
-                        Some(old) if old != digest => found.push((name.clone(), Change::Updated)),
-                        Some(_) => {}
-                    }
-                }
-                let gone = before.keys().filter(|name| !watch.apps.contains_key(*name));
-                found.extend(gone.map(|name| (name.clone(), Change::Removed)));
-            }
-            Some(_) => {}
-        }
-        if let Some(watch) = &mut self.watch {
-            watch.staged.retain(|(path, _)| staged.contains(path));
-            for path in staged {
-                if !watch.staged.iter().any(|(known, _)| known == path) {
-                    let folder = File::open(path).ok();
-                    if let Some(folder) = &folder {
-                        watch.changes.follow(folder)?;
-                    }
-                    watch.staged.push((path.clone(), folder));
-                }
+        for (name, digest) in &watch.apps {
+            match before.get(name) {
+                None => found.push((name.clone(), Change::Added)),
+                Some(old) if old != digest => found.push((name.clone(), Change::Updated)),
+                Some(_) => {}
             }
         }
-        let own = self.shared.own.package().to_owned();
-        found.retain(|(name, _)| *name != own);
+        let gone = before.keys().filter(|name| !watch.apps.contains_key(*name));
+        found.extend(gone.map(|name| (name.clone(), Change::Removed)));
+        let own = self.shared.own.package();
+        found.retain(|(name, _)| name != own);
         let mut told = Vec::new();
         for (package, change) in found {
             let old = {

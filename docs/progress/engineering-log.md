@@ -95,6 +95,12 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-28 · [AET-247](../../tasks/247-admissao-identidade.md) · [Package change observation](../research/reconstrucao/tdd_package_watch.md).** Four focused pilots passed. One root open replaced two and four receipt reads replaced six. Watching two incomplete containers added two descriptors until unsubscribe. The catalogue signal source was simulated.
+
+**2026-12-28 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Trace windows and watch recovery](../research/reconstrucao/tdd_studio_watch.md).** Five watcher pilots passed, including real descriptor exhaustion and macOS kqueue teardown. Four window and four cache pilots passed after sharing the file version check. Continuous writes can temporarily hide a changing log.
+
+**2026-12-28 · [AET-165](../../tasks/165-contrato-gates.md) · [Idle Health storage](../research/reconstrucao/tdd_trim.md).** The last unregister or death now releases callback capacity. Three focused pilots and the live refusal, last release and descriptor controls passed. Reactivation cost remains open.
+
 **2026-12-28 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Session identity and reuse](../research/reconstrucao/tdd_session_selection.md).** Four selection and four cache pilots passed. Cached sessions now detect equal-length journal replacement. Reusing a finished session avoided four event-vector allocations in four updates. The CLI, headless library and Studio checks passed.
 
 **2026-12-28 · [AET-165](../../tasks/165-contrato-gates.md) · [Inspector endpoint totals](../research/reconstrucao/tdd_gate_projection.md).** Only detailed views materialize endpoint lists. Partial series no longer present an unknown total as zero. Two projection tests and both tree controls passed.

@@ -11,7 +11,10 @@ use std::{
         unix::fs::{MetadataExt, OpenOptionsExt},
     },
     path::PathBuf,
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     thread::JoinHandle,
     time::Duration,
 };
@@ -24,7 +27,8 @@ const SETTLE: Duration = Duration::from_millis(150);
 pub struct Watch {
     queue: Arc<OwnedFd>,
     thread: Option<JoinHandle<()>>,
-    files: Vec<(PathBuf, u64)>,
+    files: Vec<(PathBuf, u64, u64)>,
+    failed: Arc<AtomicBool>,
 }
 
 fn change(ident: usize, filter: i16, flags: u16, fflags: u32) -> libc::kevent {
@@ -80,23 +84,47 @@ fn wait(queue: &OwnedFd) -> Option<libc::kevent> {
     }
 }
 
-fn identities(paths: &[PathBuf]) -> Vec<(PathBuf, u64)> {
-    paths
-        .iter()
-        .filter_map(|p| Some((p.clone(), p.metadata().ok()?.ino())))
-        .collect()
+fn distinct(paths: &[PathBuf]) -> Vec<&PathBuf> {
+    let mut names: Vec<_> = paths.iter().collect();
+    names.sort_unstable();
+    names.dedup();
+    names
 }
 
 impl Watch {
-    /// Whether the watch still covers what `paths` name now. A file that was
-    /// created or replaced since then needs a new one.
+    /// A failed wait has no listener. Its last notification tells Studio
+    /// to retry on the fallback timer instead of trusting stale coverage.
+    pub fn failed(&self) -> bool {
+        self.failed.load(Ordering::Acquire)
+    }
+
+    /// Directory enumeration order can change without changing coverage.
     pub fn covers(&self, paths: &[PathBuf]) -> bool {
-        identities(paths) == self.files
+        if self.failed() {
+            return false;
+        }
+        let mut active = self.files.iter();
+        for path in distinct(paths) {
+            let meta = match path.symlink_metadata() {
+                Ok(meta) => meta,
+                Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+                Err(_) => return false,
+            };
+            if !active
+                .next()
+                .is_some_and(|(p, dev, ino)| p == path && *dev == meta.dev() && *ino == meta.ino())
+            {
+                return false;
+            }
+        }
+        active.next().is_none()
     }
     pub fn files(&self) -> usize {
-        self.files.len()
+        if self.failed() { 0 } else { self.files.len() }
     }
-    /// Paths that do not exist are ignored. Dropping the value stops it.
+
+    /// Absent optional paths can appear under a watched directory. With no
+    /// reachable path the caller must poll until it can install a listener.
     pub fn new(paths: &[PathBuf], notify: impl Fn() + Send + 'static) -> io::Result<Self> {
         // SAFETY: kqueue takes no argument and returns a new descriptor.
         let fd = unsafe { libc::kqueue() };
@@ -105,30 +133,38 @@ impl Watch {
         }
         // SAFETY: the descriptor was just created and has no other owner.
         let queue = Arc::new(unsafe { OwnedFd::from_raw_fd(fd) });
-        // Taken before the files open, so a change in between is not lost.
-        let known = identities(paths);
-        let files: Vec<File> = paths
-            .iter()
-            .filter_map(|p| {
-                File::options()
-                    .read(true)
-                    .custom_flags(O_EVTONLY | libc::O_CLOEXEC)
-                    .open(p)
-                    .ok()
-            })
-            .collect();
+        // Record identities of handles actually passed to kevent. A partial
+        // subscription after e.g. EMFILE cannot cover the whole page.
+        let paths = distinct(paths);
+        let mut known = Vec::with_capacity(paths.len());
+        let mut files = Vec::with_capacity(paths.len());
+        for path in paths {
+            let file = match File::options()
+                .read(true)
+                .custom_flags(O_EVTONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
+                .open(path)
+            {
+                Ok(file) => file,
+                Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+                Err(e) => return Err(e),
+            };
+            let meta = file.metadata()?;
+            known.push((path.clone(), meta.dev(), meta.ino()));
+            files.push(file);
+        }
+        if files.is_empty() {
+            return Err(io::ErrorKind::NotFound.into());
+        }
         let fflags = libc::NOTE_WRITE | libc::NOTE_EXTEND | libc::NOTE_DELETE | libc::NOTE_RENAME;
-        let mut changes: Vec<_> = files
-            .iter()
-            .map(|f| {
-                change(
-                    f.as_raw_fd() as usize,
-                    libc::EVFILT_VNODE,
-                    libc::EV_ADD | libc::EV_CLEAR,
-                    fflags,
-                )
-            })
-            .collect();
+        let mut changes = Vec::with_capacity(files.len() + 1);
+        changes.extend(files.iter().map(|f| {
+            change(
+                f.as_raw_fd() as usize,
+                libc::EVFILT_VNODE,
+                libc::EV_ADD | libc::EV_CLEAR,
+                fflags,
+            )
+        }));
         changes.push(change(
             STOP,
             libc::EVFILT_USER,
@@ -137,28 +173,36 @@ impl Watch {
         ));
         submit(&queue, &changes)?;
         let own = queue.clone();
+        let failed = Arc::new(AtomicBool::new(false));
+        let failure = failed.clone();
         let thread = std::thread::Builder::new()
             .name("aether-watch".into())
             .spawn(move || {
                 let _files = files;
                 while let Some(e) = wait(&own) {
                     if e.filter == libc::EVFILT_USER {
-                        break;
+                        return;
                     }
                     notify();
                     std::thread::sleep(SETTLE);
                 }
+                failure.store(true, Ordering::Release);
+                notify();
             })?;
         Ok(Self {
             queue,
             thread: Some(thread),
             files: known,
+            failed,
         })
     }
 }
 
 impl Drop for Watch {
     fn drop(&mut self) {
+        if self.failed() {
+            return;
+        }
         let _ = submit(
             &self.queue,
             &[change(STOP, libc::EVFILT_USER, 0, libc::NOTE_TRIGGER)],

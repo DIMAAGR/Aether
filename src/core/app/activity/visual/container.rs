@@ -1413,25 +1413,58 @@ pub fn list_containers() -> io::Result<Vec<String>> {
         .collect())
 }
 
-/// Every installed app with the digest of its APKs, from the receipts, and
-/// the folders where an installation, an update or a removal shows.
-pub(super) fn installed_now() -> io::Result<(std::collections::BTreeMap<String, String>, Vec<File>)> {
+fn candidate_name(entry: &[u8], directory: bool) -> Option<&str> {
+    std::str::from_utf8(entry)
+        .ok()?
+        .strip_suffix(if directory { ".aet" } else { ".place" })
+        .filter(|name| package_name(name))
+}
+
+/// Install the watch *before* taking each snapshot. A package published
+/// after enumeration, or a receipt replaced after reading, must leave a
+/// signal for the next comparison. Keep the exact descriptors registered.
+pub(super) fn installed_now(
+    mut follow: impl FnMut(&File) -> io::Result<()>,
+) -> io::Result<(std::collections::BTreeMap<String, String>, Vec<File>)> {
+    use std::collections::BTreeMap;
     let parent = root(&home()?, false)?;
-    let mut apps = std::collections::BTreeMap::new();
-    let mut folders = Vec::new();
-    for (name, state) in container_states()? {
-        if state != Installation::Container {
-            continue;
+    follow(&parent)?;
+    let entries = files::entries(&parent)?;
+    let mut candidates = BTreeMap::new();
+    for (entry, is_dir) in &entries {
+        if let Some(name) = candidate_name(entry, *is_dir) {
+            // An index may survive beside its canonical container. Group
+            // by package so directory order never chooses the authority.
+            let canonical = candidates.entry(name).or_insert(None);
+            if *is_dir {
+                *canonical = Some(entry.as_slice());
+            }
         }
-        // One that leaves meanwhile is no longer installed.
-        let Ok(dir) = locate(&parent, &name) else {
-            continue;
+    }
+    let mut apps = BTreeMap::new();
+    let mut folders = Vec::with_capacity(candidates.len() + 1);
+    for (name, canonical) in candidates {
+        let dir = if let Some(entry) = canonical {
+            files::open_directory(&parent, entry)?
+        } else {
+            match locate(&parent, name) {
+                // A stale or malformed Finder note cannot publish an app.
+                Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::InvalidData) => continue,
+                other => other?,
+            }
         };
-        if let Ok(saved) = receipt(&dir, &name) {
-            let splits = saved.splits().iter().map(|(name, digest)| (name.as_str(), digest.as_str()));
-            apps.insert(name, set_digest(&saved.sha256, splits));
-            folders.push(dir);
+        follow(&dir)?;
+        match receipt(&dir, name) {
+            Ok(saved) => {
+                let splits = saved.splits().iter().map(|(n, d)| (n.as_str(), d.as_str()));
+                apps.insert(name.to_owned(), set_digest(&saved.sha256, splits));
+            }
+            // Installing a receipt inside an existing folder need not
+            // touch the parent. Keep watching even an incomplete folder.
+            Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::InvalidData) => {}
+            Err(e) => return Err(e),
         }
+        folders.push(dir);
     }
     folders.push(parent);
     Ok((apps, folders))
@@ -1446,14 +1479,12 @@ pub fn container_states() -> io::Result<Vec<(String, Installation)>> {
     };
     let mut names = Vec::new();
     for (entry, is_dir) in files::entries(&parent)? {
+        let Some(name) = candidate_name(&entry, is_dir) else {
+            continue;
+        };
         if !is_dir {
             // A container that Finder moved is still installed.
-            let moved = std::str::from_utf8(&entry)
-                .ok()
-                .and_then(|s| s.strip_suffix(".place"))
-                .filter(|s| package_name(s));
-            if let Some(name) = moved
-                && files::open_directory(&parent, folder(name).as_bytes()).is_err()
+            if files::open_directory(&parent, folder(name).as_bytes()).is_err()
                 && let Ok(dir) = locate(&parent, name)
             {
                 let state = receipt(&dir, name)
@@ -1462,13 +1493,6 @@ pub fn container_states() -> io::Result<Vec<(String, Installation)>> {
             }
             continue;
         }
-        let Some(name) = std::str::from_utf8(&entry)
-            .ok()
-            .and_then(|s| s.strip_suffix(".aet"))
-            .filter(|s| package_name(s))
-        else {
-            continue;
-        };
         let dir = files::open_directory(&parent, &entry)?;
         let state = match receipt(&dir, name) {
             Ok(_) => Installation::Container,

@@ -1,0 +1,195 @@
+"""AET-247. At each publication boundary, only signal registered descriptors."""
+import unittest
+
+from .selecao import ROOT, function, pilot
+
+
+def run(case):
+    root = ROOT / "src/core/app/activity/visual"
+    source = (root / "container.rs").read_text().replace("pub fn container_states", "pub(super) fn container_states")
+    peers = (root / "neighbors.rs").read_text()
+    methods = "\n".join(function(source, n) for n in (
+        "folder", "candidate_name", "installed_now", "container_states"
+    ) if f"fn {n}" in source)
+    watch = peers[peers.index("struct Watch {"):peers.index("fn hex_to_32(")]
+    notify = peers[peers.index("    fn changed_packages("):peers.index("    fn packages_signal(")]
+    pilot(r'''
+use std::{cell::{Cell,RefCell},collections::BTreeMap,fs::{self,File},io::{self, ErrorKind},
+          os::unix::fs::MetadataExt,path::{Path,PathBuf},os::fd::{AsRawFd,RawFd}};
+thread_local!{
+    static METRICS: Cell<[usize;4]> = Cell::new([0;4]);
+    static RACE: Cell<bool> = Cell::new(false);
+    static READY: Cell<bool> = Cell::new(false);
+    static FAIL: Cell<u64> = Cell::new(0);
+    static LIVE: RefCell<Vec<(RawFd,u64)>> = RefCell::new(vec![]);
+}
+fn count(i:usize){let mut m=METRICS.get();m[i]+=1; METRICS.set(m)}
+fn ino(path:&str)->u64{fs::metadata(path).unwrap().ino()}
+fn tracked(n:u64)->bool{LIVE.with_borrow(|v|v.iter().any(|&(fd,id)| id==n && valid(fd,n)))}
+fn valid(fd:RawFd,n:u64)->bool{
+    // SAFETY: fstat through a fresh /dev/fd open would create another FD.
+    // The probe below only checks whether the descriptor is still open.
+    unsafe extern "C" {fn fcntl(fd:i32,cmd:i32,...)->i32;}
+    n!=0 && unsafe{fcntl(fd,1)}>=0
+}
+fn signal(parent:&str){if tracked(ino(parent)){READY.set(true)}}
+struct DirectoryChanges;
+impl DirectoryChanges{
+    fn new()->io::Result<Self>{Ok(Self)}
+    fn next(&self)->Option<i32>{READY.replace(false).then_some(1)}
+    fn follow(&self,f:&File)->io::Result<()>{
+        let n=f.metadata()?.ino();
+        if FAIL.get()==n{return Err(io::Error::from_raw_os_error(24))}
+        LIVE.with_borrow_mut(|v|v.push((f.as_raw_fd(),n)));
+        count(3);Ok(())
+    }
+}
+fn home()->io::Result<()>{Ok(())}
+fn root(_: &(),create:bool)->io::Result<File>{assert!(!create);count(0);File::open("apps")}
+fn package_name(n:&str)->bool{n.starts_with("com.")}
+fn publish(n:&str,text:&str){
+    let dir=format!("apps/{n}.aet");
+    if !Path::new(&dir).exists(){fs::create_dir(&dir).unwrap();signal("apps")}
+    fs::write(format!("{dir}/receipt"),text).unwrap();signal(&dir)
+}
+mod files{
+    use super::*;
+    pub fn entries(_: &File)->io::Result<Vec<(Vec<u8>,bool)>>{
+        count(1);
+        let mut entries=vec![];
+        for e in fs::read_dir("apps")?{let e=e?;entries.push((e.file_name().into_encoded_bytes(),e.file_type()?.is_dir()))}
+        if RACE.get(){publish("com.b","new")}
+        Ok(entries)
+    }
+    pub fn open_directory(_: &File,name:&[u8])->io::Result<File>{
+        File::open(Path::new("apps").join(std::str::from_utf8(name).unwrap()))
+    }
+}
+fn locate(parent:&File,name:&str)->io::Result<File>{
+    match files::open_directory(parent,format!("{name}.aet").as_bytes()){
+        Err(e) if e.kind()==ErrorKind::NotFound=>File::open(format!("moved/{name}")),
+        other=>other,
+    }
+}
+struct Manifest{sha256:String,parts:Vec<(String,String)>}
+impl Manifest{fn splits(&self)->&[(String,String)]{&self.parts}}
+fn receipt(dir:&File,name:&str)->io::Result<Manifest>{
+    count(2);
+    let dir_name=if name=="com.m" {format!("moved/{name}")} else {format!("apps/{name}.aet")};
+    assert_eq!(ino(&dir_name),dir.metadata()?.ino());
+    let text=fs::read_to_string(format!("{dir_name}/receipt"))?;
+    if RACE.get()&&name=="com.a"{RACE.set(false); publish("com.a","after")}
+    if text=="denied"{return Err(ErrorKind::PermissionDenied.into())}
+    if text=="invalid"{return Err(ErrorKind::InvalidData.into())}
+    Ok(Manifest{sha256:"base".into(),parts:vec![("config".into(),text)]})
+}
+fn set_digest<'a>(base:&str,parts:impl IntoIterator<Item=(&'a str,&'a str)>)->String {
+    format!("{base}{:?}",parts.into_iter().collect::<Vec<_>>())
+}
+#[derive(Debug,PartialEq)] enum Installation{Container,Incomplete}
+mod container{
+    use super::*;
+''' + methods + r'''
+}
+#[derive(Debug,PartialEq,Eq)] enum Change{Added,Removed,Updated}
+#[derive(Debug)] struct ChangedPackage{package:String,uid:u32,change:Change}
+struct App{uid:u32}
+impl App{fn package(&self)->&str{"com.own"}}
+#[derive(Default)]struct State{listed:Option<()>,libraries:BTreeMap<(String,String),()>,known:BTreeMap<String,Option<App>>}
+struct Shared{own:App,state:RefCell<State>}
+impl Shared{
+    fn own(&self)->io::Result<Box<App>>{Ok(Box::new(App{uid:0}))}
+    fn state(&self)->std::cell::RefMut<'_,State>{self.state.borrow_mut()}
+    fn sees(&self,_:&App,other:&App)->io::Result<bool>{Ok(other.uid!=5)}
+}
+''' + watch + r'''
+struct Peers{watch:Option<Watch>,shared:Shared}
+impl Peers{
+    fn visible(&self,name:&str)->io::Result<Option<App>>{Ok((name!="com.private").then_some(App{uid:8}))}
+''' + notify + r'''
+}
+fn main()->io::Result<()>{
+    fs::create_dir("apps")?;
+    let mut p=Peers{watch:None,shared:Shared{own:App{uid:0},state:RefCell::default()}};
+    publish("com.a","before");
+''' + case + r'''
+    assert!(p.changed_packages(None)?.is_empty());
+    assert!(p.watch.is_none());
+    LIVE.with_borrow(|v|assert!(v.iter().all(|&(fd,n)| !valid(fd,n))));
+    Ok(())
+}''')
+
+
+class PackageWatch(unittest.TestCase):
+    def test_first_snapshot(self):
+        run(r'''
+    RACE.set(true);
+    assert!(p.changed_packages(Some(&[]))?.is_empty());
+    let delta=p.changed_packages(Some(&[]))?;
+    assert_eq!(delta.len(),2);
+    assert_eq!((&*delta[0].package,&delta[0].change),("com.a",&Change::Updated));
+    assert_eq!((&*delta[1].package,&delta[1].change),("com.b",&Change::Added));
+    METRICS.set([0;4]);
+    assert!(p.changed_packages(Some(&[]))?.is_empty());
+    assert_eq!(METRICS.get(),[0;4]);
+''')
+
+    def test_receipts(self):
+        run(r'''
+    for n in ["com.a","com.m","com.absent","invalid"]{fs::write(format!("apps/{n}.place"),"index")?}
+    fs::create_dir_all("moved/com.m")?;fs::write("moved/com.m/receipt","moved")?;
+    publish("com.c","invalid");
+    fs::create_dir("apps/com.d.aet")?;
+    assert!(p.changed_packages(Some(&[]))?.is_empty());
+    assert_eq!(p.watch.as_ref().unwrap().apps.len(),2);
+    let work=METRICS.get();println!("roots entries receipts subscriptions {work:?}");
+    let states=container::container_states()?;
+    assert_eq!(states.len(),4);
+    assert_eq!(states[1].1,Installation::Incomplete);
+    assert_eq!(states[2].1,Installation::Incomplete);
+    fs::rename("apps","elsewhere")?;
+    assert!(container::container_states()?.is_empty());
+    assert_eq!(work,[1,1,4,5]);
+''')
+
+    def test_late_and_retry(self):
+        run(r'''
+    fs::create_dir("apps/com.b.aet")?;
+    p.changed_packages(Some(&[]))?;
+    publish("com.b","first");
+    let n=ino("apps/com.b.aet");
+    FAIL.set(n);
+    assert!(p.changed_packages(Some(&[])).is_err());
+    assert_eq!(p.watch.as_ref().unwrap().apps.len(),1);
+    assert!(tracked(n));
+    FAIL.set(0);
+    let delta=p.changed_packages(Some(&[]))?;
+    assert_eq!(delta.len(),1);
+    assert_eq!(delta[0].change,Change::Added);
+    publish("com.a","denied");
+    assert_eq!(p.changed_packages(Some(&[])).unwrap_err().kind(),ErrorKind::PermissionDenied);
+    assert_eq!(p.watch.as_ref().unwrap().apps.len(),2);
+    publish("com.a","before");
+    assert!(p.changed_packages(Some(&[]))?.is_empty());
+''')
+
+    def test_staged_failure(self):
+        run(r'''
+    fs::create_dir("stage")?;
+    let staged=[PathBuf::from("stage"),PathBuf::from("stage")];
+    publish("com.gone","a");
+    p.changed_packages(Some(&[]))?;
+    p.shared.state().known.insert("com.gone".into(),Some(App{uid:19}));
+    fs::remove_dir_all("apps/com.gone.aet")?;
+    for n in ["com.own","com.private","com.a"]{publish(n,"updated")}
+    FAIL.set(ino("stage"));
+    assert!(p.changed_packages(Some(&staged)).is_err());
+    FAIL.set(0);
+    let delta=p.changed_packages(Some(&staged))?;
+    assert_eq!(p.watch.as_ref().unwrap().staged.len(),1);
+    assert_eq!(delta.len(),2);
+    assert_eq!((&*delta[0].package,&delta[0].change),("com.a",&Change::Updated));
+    assert_eq!((&*delta[1].package,&delta[1].change,delta[1].uid),("com.gone",&Change::Removed,19));
+    assert!(p.changed_packages(Some(&[]))?.is_empty());
+    assert!(!tracked(ino("stage")));
+''')

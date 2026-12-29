@@ -1255,27 +1255,39 @@ async fn pump(
                 (c.watched(&w), c.period(&w))
             })
             .await;
-        if watch.as_ref().is_none_or(|w| !w.covers(&paths)) {
-            // What changed while the files were read has no watch yet.
-            let _ = wake.try_send(());
-            let wake = wake.clone();
+        if watch.as_ref().is_some_and(|w| w.failed()) {
+            watch = None;
+        } else if watch.as_ref().is_none_or(|w| !w.covers(&paths)) {
+            let signal = wake.clone();
             watch = aether_admin::watch::Watch::new(&paths, move || {
                 // One pending wakeup is enough, whatever the burst.
-                let _ = wake.try_send(());
+                let _ = signal.try_send(());
             })
             .ok();
+            if watch.is_some() {
+                // Compensate for changes between reading and registration.
+                // A rejected watch must not wake its own next attempt.
+                let _ = wake.try_send(());
+            }
         }
         let count = watch.as_ref().map_or(0, |w| w.files());
         this.update(cx, |this, _| this.data.watched = count)?;
-        beat = match period.or(watch.is_none().then_some(Duration::from_secs(5))) {
+        if watch.is_none() {
+            // A retired listener may still have a pending signal. Only the
+            // timer paces recovery, followed by a full rediscovery.
+            cx.background_executor()
+                .timer(period.unwrap_or(Duration::from_secs(5)))
+                .await;
+            beat = false;
+            continue;
+        }
+        beat = match period {
             Some(p) => {
                 let timer = cx.background_executor().timer(p);
-                let timed = matches!(
+                matches!(
                     select(Box::pin(woken.recv()), Box::pin(timer)).await,
                     Either::Right(_)
-                );
-                // Without a watch the timer is all that notices a file.
-                timed && watch.is_some()
+                )
             }
             None => {
                 let _ = woken.recv().await;

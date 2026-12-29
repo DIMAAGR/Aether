@@ -9,6 +9,8 @@ mod info;
 mod inspection;
 #[cfg(test)]
 mod reconstrucao_health;
+#[cfg(test)]
+mod reconstrucao_trim;
 
 #[cfg(any(feature = "keystore", test))]
 pub(crate) use inspection::{Observation, serve_observed};
@@ -187,6 +189,9 @@ impl<'a, P: Peers> Health<'a, P> {
         }
         self.changes = None;
         self.known = None;
+        // swap_remove leaves peak capacity behind. A dormant service has no
+        // retention budget, so only the next real registration allocates again.
+        self.callbacks = Vec::new();
         true
     }
 

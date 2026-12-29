@@ -5,10 +5,10 @@ use std::cell::{Cell, RefCell};
 use std::os::fd::AsRawFd;
 
 #[derive(Default)]
-struct Clients {
+pub(super) struct Clients {
     fail: Cell<bool>,
     watched: RefCell<Vec<u32>>,
-    released: RefCell<Vec<(u32, bool)>>,
+    pub(super) released: RefCell<Vec<(u32, bool)>>,
     notified: Cell<usize>,
 }
 
@@ -46,7 +46,7 @@ fn state(consumers: usize, generation: u64) -> Observation {
     }
 }
 
-fn call(service: &mut impl Service, code: u32, handle: Option<u32>) -> i32 {
+pub(super) fn call(service: &mut impl Service, code: u32, handle: Option<u32>) -> i32 {
     let mut parcel = Writer::default();
     parcel.interface(DESCRIPTOR);
     let offset = handle.map(|_| parcel.bytes.len() as u64);

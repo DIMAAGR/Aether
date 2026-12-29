@@ -52,3 +52,5 @@ Todos cabem no caminho já ativado por `-l`, sem custo quando ninguém pede evid
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_broker_wire.md). O [segundo dono](../docs/research/reconstrucao/gates.md) chegou a Traces e ao Inspector por endpoint. WIRE5 cruzou o produtor IOKit e o consumidor Admin em processos isolados. A prova da sessão completa, a GUI, o Trim e R165-09 seguem pendentes.
 
 28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_gate_projection.md). Projeções de suspensão preservam o detalhe por endpoint e distinguem totais indisponíveis de zero confirmado. Integração gráfica continua pendente.
+
+28/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_trim.md). Sem reserva de callbacks após a última saída. A rejeição em uso permanece. Medir realocação na reativação e manter o comando remoto separado.

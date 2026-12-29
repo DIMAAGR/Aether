@@ -285,7 +285,7 @@ pub fn parse(text: &str) -> (Vec<Event>, Vec<Worker>) {
 // A rename can preserve both length and modification time. Device and
 // inode detect replacement, while change time also covers in-place edits.
 #[derive(Clone, Copy, PartialEq, Eq)]
-struct JournalVersion {
+struct FileVersion {
     device: u64,
     inode: u64,
     length: u64,
@@ -293,31 +293,37 @@ struct JournalVersion {
     changed: (i64, i64),
 }
 
-impl JournalVersion {
+impl FileVersion {
     fn eligible(meta: &fs::Metadata) -> bool {
         meta.is_file() && meta.len() <= 8 << 20
     }
 
-    fn of(meta: &fs::Metadata) -> Option<Self> {
-        Self::eligible(meta).then(|| Self {
+    fn journal(meta: &fs::Metadata) -> Option<Self> {
+        Self::eligible(meta).then(|| Self::of(meta))
+    }
+
+    // Traces can read the tail of logs larger than the journal limit.
+    // Share the identity check without imposing the journal's size policy.
+    fn of(meta: &fs::Metadata) -> Self {
+        Self {
             device: meta.dev(),
             inode: meta.ino(),
             length: meta.len(),
             modified: (meta.mtime(), meta.mtime_nsec()),
             changed: (meta.ctime(), meta.ctime_nsec()),
-        })
+        }
     }
 }
 
 struct Journal {
     path: PathBuf,
-    version: JournalVersion,
+    version: FileVersion,
 }
 
 impl Journal {
     fn probe(dir: &Path) -> Option<Self> {
         let path = dir.join(JOURNAL);
-        let version = JournalVersion::of(&path.symlink_metadata().ok()?)?;
+        let version = FileVersion::journal(&path.symlink_metadata().ok()?)?;
         Some(Self { path, version })
     }
 
@@ -331,14 +337,14 @@ impl Journal {
             .open(&self.path)
             .ok()?;
         let meta = file.metadata().ok()?;
-        if JournalVersion::of(&meta)? != self.version {
+        if FileVersion::journal(&meta)? != self.version {
             return None;
         }
         let limit = self.version.length + 1;
         let mut text = String::with_capacity(limit as usize);
         (&file).take(limit).read_to_string(&mut text).ok()?;
         if text.len() as u64 != self.version.length
-            || JournalVersion::of(&self.path.symlink_metadata().ok()?)? != self.version
+            || FileVersion::journal(&self.path.symlink_metadata().ok()?)? != self.version
         {
             return None;
         }
@@ -646,7 +652,7 @@ pub fn discover(with_batches: bool) -> Vec<PathBuf> {
         .into_iter()
         .filter_map(|p| {
             let meta = p.join(JOURNAL).symlink_metadata().ok()?;
-            JournalVersion::eligible(&meta).then_some(())?;
+            FileVersion::eligible(&meta).then_some(())?;
             Some((meta.created().ok()?, p))
         })
         .collect();
@@ -679,7 +685,7 @@ impl Default for Scan {
 pub struct Sessions {
     // The visible items own the event vectors. Only a finished, retained
     // journal can be reused without another liveness and ownership check.
-    cache: HashMap<PathBuf, (JournalVersion, usize)>,
+    cache: HashMap<PathBuf, (FileVersion, usize)>,
     dirs: Vec<PathBuf>,
     /// Lists the runs of the host. Tests replace it, because another checkout
     /// may be running an app at the same time.
@@ -1091,44 +1097,70 @@ const WINDOW: u64 = 1 << 20;
 
 /// Last `limit` lines that are not empty, with their number in the file.
 pub fn tail(file: &Path, source: &str, limit: usize) -> Vec<Line> {
-    let (first, bytes) = window(file).unwrap_or_default();
-    let lines: Vec<_> = bytes
-        .split(|b| *b == b'\n')
+    if limit == 0 {
+        return Vec::new();
+    }
+    let Ok((first, bytes, offset)) = window(file) else {
+        return Vec::new();
+    };
+    let whole = &bytes[offset..];
+    // Traces uses physical numbers for selection. Count the empty segment
+    // after a final LF as well, then skip blanks only after numbering.
+    let last = first + whole.iter().filter(|b| **b == b'\n').count();
+    let mut lines: Vec<_> = whole
+        .rsplit(|b| *b == b'\n')
         .enumerate()
         .filter(|(_, raw)| !raw.is_empty())
+        .take(limit)
+        .map(|(n, raw)| line(source, &String::from_utf8_lossy(raw), file, last - n))
         .collect();
-    lines[lines.len().saturating_sub(limit)..]
-        .iter()
-        .map(|(n, raw)| line(source, &String::from_utf8_lossy(raw), file, first + n))
-        .collect()
+    lines.reverse();
+    lines
 }
 
-/// End of the file and the number of its first whole line. What comes before
-/// is only counted, so a long log costs no allocation per line.
-fn window(file: &Path) -> io::Result<(usize, Vec<u8>)> {
-    let mut f = File::open(file)?;
-    let mut left = f.metadata()?.len().saturating_sub(WINDOW);
-    let cut = left > 0;
+/// Physical line number, bounded suffix and offset of its first whole line.
+/// EOF before the measured end invalidates the entire snapshot.
+fn window(file: &Path) -> io::Result<(usize, Vec<u8>, usize)> {
+    let mut f = File::options()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(file)?;
+    let before = f.metadata()?;
+    if !before.is_file() {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    // Reuse the suffix buffer to count the prefix. No writer can extend
+    // this read past the length observed on the open regular file.
+    let mut bytes = vec![0; before.len().min(WINDOW) as usize];
+    let mut left = before.len().saturating_sub(WINDOW);
     let mut number = 1;
-    let mut chunk = vec![0; if cut { 1 << 16 } else { 0 }];
+    let mut boundary = true;
     while left > 0 {
-        let size = chunk.len().min(left as usize);
-        let n = f.read(&mut chunk[..size])?;
-        if n == 0 {
-            break;
-        }
-        number += chunk[..n].iter().filter(|b| **b == b'\n').count();
-        left -= n as u64;
+        let size = left.min(1 << 16).min(WINDOW) as usize;
+        let chunk = &mut bytes[..size];
+        f.read_exact(chunk)?;
+        number += chunk.iter().filter(|b| **b == b'\n').count();
+        boundary = chunk[size - 1] == b'\n';
+        left -= size as u64;
     }
-    let mut bytes = Vec::new();
-    f.take(2 * WINDOW).read_to_end(&mut bytes)?;
-    if cut {
-        // The window starts inside a line.
-        let end = bytes.iter().position(|b| *b == b'\n').unwrap_or(0);
-        bytes.drain(..=end.min(bytes.len().saturating_sub(1)));
+    f.read_exact(&mut bytes)?;
+    // Discovery precedes opening. Discard replacement or mutation, including
+    // growth that might also be a truncate and rewrite. Retry on refresh.
+    let after = file.symlink_metadata()?;
+    if !after.is_file() || FileVersion::of(&before) != FileVersion::of(&after) {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    // A continuation could have lost the key needed by redact.
+    let offset = if boundary {
+        0
+    } else {
         number += 1;
-    }
-    Ok((number, bytes))
+        bytes
+            .iter()
+            .position(|b| *b == b'\n')
+            .map_or(bytes.len(), |i| i + 1)
+    };
+    Ok((number, bytes, offset))
 }
 
 #[cfg(test)]
