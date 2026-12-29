@@ -380,13 +380,16 @@ impl Descriptors {
         flags: u32,
         mode: u32,
     ) -> Option<Result<i64, crate::linux::Pending>> {
-        self.private_child(path)?;
-        Some(self.open_private_file(path, flags, mode))
+        // Both slices borrow this path. The table stays exclusively held
+        // from the allowlist decision through descriptor publication.
+        let child = self.private_child(path)?;
+        Some(self.open_private_file(path, child, flags, mode))
     }
 
     fn open_private_file(
         &mut self,
         path: &[u8],
+        (parent, name): (&[u8], &[u8]),
         flags: u32,
         mode: u32,
     ) -> Result<i64, crate::linux::Pending> {
@@ -395,7 +398,6 @@ impl Descriptors {
         const CREAT: u32 = 0x40;
         const EXCL: u32 = 0x80;
         const TRUNC: u32 = 0x200;
-        let (parent, name) = self.private_child(path).expect("granted parent");
         if !super::exports::absolute(path) {
             return Ok(-13);
         }
@@ -415,40 +417,42 @@ impl Descriptors {
         if flags & 3 == 3 || (flags & TRUNC != 0 && flags & 3 == 0) {
             return Ok(-22);
         }
-        let created = !self.exports.contains_key(path);
+        // Reuse only the guest projection. The newly opened host handle
+        // must still match its inode, mode and link count before truncation.
+        let existing = self.exports.get(path);
+        let created = existing.is_none();
         if created && flags & CREAT == 0 {
             return Ok(-2);
         }
         if !created && flags & (CREAT | EXCL) == CREAT | EXCL {
             return Ok(-17);
         }
-        if self.exports.get(path).is_some_and(|f| f.sealed.is_some()) {
+        if let Some(sealed) = existing.filter(|f| f.sealed.is_some()) {
             if flags & (3 | TRUNC) != 0 {
                 return Ok(-1);
             }
-            if super::protected::verified_view(&self.exports[path], self.integrity.as_ref())
-                .is_err()
-            {
+            if super::protected::verified_view(sealed, self.integrity.as_ref()).is_err() {
                 return Ok(-5);
             }
         }
         if flags & O_DIRECTORY != 0 {
             return Ok(if created { -2 } else { -20 });
         }
-        // libcore opens AtomicFile with 0666. A grant with the system_server umask
-        // keeps the physical backing mode of 0600.
-        let create_mode = mode & !self.private_directories[parent].umask;
-        if created && create_mode & 0o7777 != 0o600 {
-            return Err(crate::linux::Pending("criação requer modo privado 0600"));
-        }
-        if created
-            && crate::subsystems::linux::creation_label::current().as_deref()
+        if created {
+            // libcore requests 0666. The system_server umask keeps the
+            // physical backing private at 0600.
+            let projection = &self.private_directories[parent];
+            if mode & !projection.umask & 0o7777 != 0o600 {
+                return Err(crate::linux::Pending("criação requer modo privado 0600"));
+            }
+            if crate::subsystems::linux::creation_label::current().as_deref()
                 != super::package_state::creation_label(path)
-        {
-            return Err(crate::linux::Pending("rótulo de criação fora da concessão"));
-        }
-        if created && self.private_directories[parent].entries.len() >= 1024 {
-            return Ok(-28);
+            {
+                return Err(crate::linux::Pending("rótulo de criação fora da concessão"));
+            }
+            if projection.entries.len() >= 1024 {
+                return Ok(-28);
+            }
         }
         let Some(fd) = self.next_fd() else {
             return Ok(-24);
@@ -471,7 +475,7 @@ impl Descriptors {
         if !metadata.is_file()
             || metadata.nlink() != 1
             || metadata.mode() & 0o7777 != 0o600
-            || (!created && self.exports[path].observed_inode != Some(key))
+            || existing.is_some_and(|f| f.observed_inode != Some(key))
         {
             return Ok(-13);
         }
@@ -482,19 +486,13 @@ impl Descriptors {
         }
         let open = FileResource {
             file: Arc::new(file),
-            owner: self
-                .exports
-                .get(path)
+            owner: existing
                 .and_then(|f| f.owner)
                 .or(Some((SYSTEM_UID, SYSTEM_UID))),
             observed_inode: Some(key),
             system_mode: None,
-            private_mode: self
-                .exports
-                .get(path)
-                .and_then(|f| f.private_mode)
-                .or(Some(0o100600)),
-            sealed: self.exports.get(path).and_then(|f| f.sealed),
+            private_mode: existing.and_then(|f| f.private_mode).or(Some(0o100600)),
+            sealed: existing.and_then(|f| f.sealed),
             transferable: false,
             volume: None,
         };
@@ -534,11 +532,8 @@ impl Descriptors {
         if path.starts_with(b"/metadata/")
             && super::exports::absolute(path)
             && self.has_data_volume()
-            && !self
-                .exports
-                .keys()
-                .chain(self.aliases.keys())
-                .any(|key| key == b"/metadata" || key.starts_with(b"/metadata/"))
+            && !self.has_path(b"/metadata")
+            && !self.has_descendant(b"/metadata")
         {
             return Ok(-2);
         }

@@ -203,52 +203,107 @@ fn from_records<'a>(
     })
 }
 
-// Settings.writePackageListLPrInternal for the pinned, single-app product.
-// Only identity fields are pinned. Install times, signatures and other
-// unrelated ABX state do not participate in this projection.
+// Both projections of a fresh document borrow the same immutable ABX.
+// No parsed data survives publication or crosses a volume operation.
+struct PackageRecords<'a, 'p> {
+    records: Records<'a>,
+    installed: Installation<'a>,
+    package: &'p str,
+    version: i64,
+    target_sdk: u16,
+}
+
+impl<'a, 'p> PackageRecords<'a, 'p> {
+    fn read(bytes: &'a [u8], package: &'p str, version: i64, target_sdk: u16) -> io::Result<Self> {
+        let records = named_records(bytes, b"package", Some(b"packages"))?;
+        Self::from_rows(bytes, records, package, version, target_sdk)
+    }
+
+    fn from_rows(
+        bytes: &'a [u8],
+        records: Records<'a>,
+        package: &'p str,
+        version: i64,
+        target_sdk: u16,
+    ) -> io::Result<Self> {
+        let installed = from_records(bytes, &records, package, version, target_sdk)?;
+        Ok(Self {
+            records,
+            installed,
+            package,
+            version,
+            target_sdk,
+        })
+    }
+
+    // Settings.writePackageListLPrInternal for the pinned, single-app product.
+    // Only identity fields are pinned. Install times, signatures and other
+    // unrelated ABX state do not participate in this projection.
+    fn list(
+        self,
+        app: &super::parcel_info::ApplicationInfo,
+        image: super::authority::SystemPackages,
+        rules: &super::system_config::Collector,
+    ) -> io::Result<String> {
+        use crate::{android::binder::bundle::java_hash, shared::algorithms::digest::sha256_hex};
+        let invalid = io::ErrorKind::InvalidData;
+        let Self {
+            records,
+            installed,
+            package,
+            version,
+            target_sdk,
+        } = self;
+        let projected = app.item.package_name.as_deref().ok_or(invalid)?;
+        let target = u16::try_from(app.target_sdk_version).map_err(|_| invalid)?;
+        if projected != package {
+            return Err(io::ErrorKind::NotFound.into());
+        }
+        if version != app.long_version_code || target_sdk != target {
+            return Err(invalid.into());
+        }
+        if installed.has_installer
+            || installed.uid as i32 != app.uid
+            || app.scan_source_dir.as_deref() != Some(installed.code_path)
+            || !rules.package_list_gids()?.is_empty()
+        {
+            return Err(io::ErrorKind::Unsupported.into());
+        }
+        let mut rows = std::collections::BTreeMap::new();
+        rows.insert(java_hash(package), app.package_list_row(&[], None)?);
+        let mut roster = String::new();
+        for (name, fields) in records {
+            let name = std::str::from_utf8(name).map_err(|_| invalid)?;
+            let Some(row) = system_row(name, &fields, package, image.sdk_sandbox, &mut roster)? else {
+                continue;
+            };
+            // ArrayMap's equal-hash order needs insertion history, absent here.
+            if rows.insert(java_hash(name), row).is_some() {
+                return Err(io::ErrorKind::Unsupported.into());
+            }
+        }
+        if sha256_hex(roster.as_bytes())
+            != "db6190e907b04196b7dde7016675b61fe00db55c462442577a22c383731eac05"
+        {
+            return Err(io::ErrorKind::Unsupported.into());
+        }
+        Ok(rows.into_values().collect())
+    }
+}
+
+#[cfg(test)]
 pub(crate) fn package_list(
     bytes: &[u8],
     app: &super::parcel_info::ApplicationInfo,
     image: super::authority::SystemPackages,
     rules: &super::system_config::Collector,
 ) -> io::Result<String> {
-    use crate::{android::binder::bundle::java_hash, shared::algorithms::digest::sha256_hex};
     let invalid = io::ErrorKind::InvalidData;
     let package = app.item.package_name.as_deref().ok_or(invalid)?;
     let records = named_records(bytes, b"package", Some(b"packages"))?;
-    let installed = from_records(
-        bytes,
-        &records,
-        package,
-        app.long_version_code,
-        app.target_sdk_version.try_into().map_err(|_| invalid)?,
-    )?;
-    if installed.has_installer
-        || installed.uid as i32 != app.uid
-        || app.scan_source_dir.as_deref() != Some(installed.code_path)
-        || !rules.package_list_gids()?.is_empty()
-    {
-        return Err(io::ErrorKind::Unsupported.into());
-    }
-    let mut rows = std::collections::BTreeMap::new();
-    rows.insert(java_hash(package), app.package_list_row(&[], None)?);
-    let mut roster = String::new();
-    for (name, fields) in records {
-        let name = std::str::from_utf8(name).map_err(|_| invalid)?;
-        let Some(row) = system_row(name, &fields, package, image.sdk_sandbox, &mut roster)? else {
-            continue;
-        };
-        // ArrayMap's equal-hash order needs insertion history, absent here.
-        if rows.insert(java_hash(name), row).is_some() {
-            return Err(io::ErrorKind::Unsupported.into());
-        }
-    }
-    if sha256_hex(roster.as_bytes())
-        != "db6190e907b04196b7dde7016675b61fe00db55c462442577a22c383731eac05"
-    {
-        return Err(io::ErrorKind::Unsupported.into());
-    }
-    Ok(rows.into_values().collect())
+    let target = app.target_sdk_version.try_into().map_err(|_| invalid)?;
+    PackageRecords::from_rows(bytes, records, package, app.long_version_code, target)?
+        .list(app, image, rules)
 }
 
 fn system_se_info(name: &str, sdk_sandbox: &str, private: u32, target: u32) -> String {
@@ -319,36 +374,34 @@ fn system_row(
     {
         return Err(invalid.into());
     }
-    let (uid, identity) = match (
+    use std::fmt::Write;
+    let (uid, shared) = match (
         fields.contains_key(b"userId".as_slice()),
         fields.contains_key(b"sharedUserId".as_slice()),
     ) {
-        (true, false) => {
-            let id = int(b"userId")?;
-            (id, format!("{id} -"))
-        }
-        (false, true) => {
-            let id = int(b"sharedUserId")?;
-            (id, format!("- {id}"))
-        }
+        (true, false) => (int(b"userId")?, false),
+        (false, true) => (int(b"sharedUserId")?, true),
         _ => return Err(invalid.into()),
     };
-    roster.push_str(&format!(
-        "{name} {identity} {version} {target} {flags} {private} {path}\n"
-    ));
-    let data = if name == "android" {
-        "/data/system".to_owned()
+    let (before, after) = if shared { ("- ", "") } else { ("", " -") };
+    writeln!(
+        roster,
+        "{name} {before}{uid}{after} {version} {target} {flags} {private} {path}"
+    )
+    .expect("writing into a String");
+    let (directory, leaf) = if name == "android" {
+        ("/data/system", "")
     } else if private & PRIVATE_FLAG_DEFAULT_TO_DE_STORAGE as u32 != 0 {
-        format!("/data/user_de/0/{name}")
+        ("/data/user_de/0/", name)
     } else {
-        format!("/data/user/0/{name}")
+        ("/data/user/0/", name)
     };
     let seinfo = system_se_info(name, sdk_sandbox, private, target);
     let debug = u8::from(flags & FLAG_DEBUGGABLE as u32 != 0);
     let shell = u8::from(private & PRIVATE_FLAG_PROFILEABLE_BY_SHELL as u32 != 0);
     // review_product_apk checks the default profileable value in the
     // sealed image. System takes precedence over product for installer.
-    let row = format!("{name} {uid} {debug} {data} {seinfo} none {shell} {version} 1 @system\n");
+    let row = format!("{name} {uid} {debug} {directory}{leaf} {seinfo} none {shell} {version} 1 @system\n");
     Ok(Some(row))
 }
 
@@ -392,42 +445,50 @@ pub(crate) fn package_state(
     version: i64,
     target_sdk: u16,
 ) -> io::Result<LaunchState> {
-    let records = named_records(packages, b"package", Some(b"packages"))?;
-    let record = from_records(packages, &records, package, version, target_sdk)?;
-    let single_app_image = records
-        .keys()
-        .copied()
-        .filter(|name| *name != package.as_bytes())
-        .eq(super::authority::SYSTEM_PACKAGE_NAMES
-            .iter()
-            .map(|name| name.as_bytes()));
-    let users = records_with_flat_entry(
-        restrictions,
-        b"pkg",
-        b"package-restrictions",
-        package.as_bytes(),
-    )?;
-    let (first_install_time, stopped) = user_state(&users, package)?;
-    // PMS notifies the installer when clearing notLaunched. The direct
-    // profile cannot perform that delivery yet.
-    if record.has_installer && users[package.as_bytes()].contains_key(b"nl".as_slice()) {
-        return Err(io::ErrorKind::Unsupported.into());
+    PackageRecords::read(packages, package, version, target_sdk)?.state(restrictions)
+}
+
+impl PackageRecords<'_, '_> {
+    fn state(&self, restrictions: &[u8]) -> io::Result<LaunchState> {
+        let package = self.package;
+        let target_sdk = self.target_sdk;
+        let record = &self.installed;
+        let records = &self.records;
+        let single_app_image = records
+            .keys()
+            .copied()
+            .filter(|name| *name != package.as_bytes())
+            .eq(super::authority::SYSTEM_PACKAGE_NAMES
+                .iter()
+                .map(|name| name.as_bytes()));
+        let users = records_with_flat_entry(
+            restrictions,
+            b"pkg",
+            b"package-restrictions",
+            package.as_bytes(),
+        )?;
+        let (first_install_time, stopped) = user_state(&users, package)?;
+        // PMS notifies the installer when clearing notLaunched. The direct
+        // profile cannot perform that delivery yet.
+        if record.has_installer && users[package.as_bytes()].contains_key(b"nl".as_slice()) {
+            return Err(io::ErrorKind::Unsupported.into());
+        }
+        Ok(LaunchState {
+            single_app_image,
+            data: data_inodes(&users[package.as_bytes()])?,
+            shell_visible: record.core_shell && shell_installed(&users),
+            package: PackageState {
+                app_id: record.uid as i32,
+                code_path: record.code_path.into(),
+                first_install_time,
+                stopped,
+                last_update_time: record.updated,
+                primary_cpu_abi: record.abi.map(str::to_owned),
+                se_info: default_se_info(target_sdk.into()),
+                splits: Vec::new(),
+            },
+        })
     }
-    Ok(LaunchState {
-        single_app_image,
-        data: data_inodes(&users[package.as_bytes()])?,
-        shell_visible: record.core_shell && shell_installed(&users),
-        package: PackageState {
-            app_id: record.uid as i32,
-            code_path: record.code_path.into(),
-            first_install_time,
-            stopped,
-            last_update_time: record.updated,
-            primary_cpu_abi: record.abi.map(str::to_owned),
-            se_info: default_se_info(target_sdk.into()),
-            splits: Vec::new(),
-        },
-    })
 }
 
 /// PMS.notifyComponentUsed clears the first-launch markers together.

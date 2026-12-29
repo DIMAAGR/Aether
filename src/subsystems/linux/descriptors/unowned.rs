@@ -6,6 +6,7 @@
 //! the files published to the process. Compared with Android 15 by the steps
 //! `foreign` of the Storage Probe.
 use super::{CharacterDevice, Descriptors};
+use std::borrow::Cow;
 
 const EPERM: i64 = -1;
 const ENOENT: i64 = -2;
@@ -116,7 +117,10 @@ fn parent(path: &[u8]) -> &[u8] {
 
 /// An absolute path without `.`, `..` or repeated slashes. None for a path
 /// that is empty or whose working directory is unknown.
-fn plain(path: &[u8]) -> Option<Vec<u8>> {
+fn plain(path: &[u8]) -> Option<Cow<'_, [u8]>> {
+    if path == b"/" || super::exports::absolute(path) {
+        return Some(Cow::Borrowed(path));
+    }
     let mut whole = Vec::new();
     if !path.starts_with(b"/") {
         let first = path.split(|byte| *byte == b'/').next()?;
@@ -137,7 +141,7 @@ fn plain(path: &[u8]) -> Option<Vec<u8>> {
     }
     let mut plain = b"/".to_vec();
     plain.extend_from_slice(&parts.join(&b'/'));
-    Some(plain)
+    Some(Cow::Owned(plain))
 }
 
 impl Descriptors {
@@ -170,12 +174,7 @@ impl Descriptors {
         if CharacterDevice::at(path).is_some() {
             return Some(Entry::File);
         }
-        let below = |name: &Vec<u8>| {
-            name.strip_prefix(path)
-                .is_some_and(|rest| rest.starts_with(b"/"))
-        };
-        (self.exports.keys().any(below) || self.aliases.keys().any(below))
-            .then_some(Entry::Directory)
+        self.has_descendant(path).then_some(Entry::Directory)
     }
 
     /// The errno of a change in a path that no volume answered for, or None

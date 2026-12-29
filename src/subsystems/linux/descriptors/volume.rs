@@ -169,7 +169,7 @@ pub(super) struct Volume {
     apk_reader: bool,
     filesystem: [u8; 120],
     policy: Policy,
-    vectors: RefCell<BTreeMap<(String, u16), u32>>,
+    vectors: RefCell<[BTreeMap<String, u32>; 2]>,
 }
 
 impl Volume {
@@ -284,13 +284,22 @@ impl Volume {
                 return Err(EACCES);
             }
         }
-        let key = (label.to_owned(), class);
-        let known = self.vectors.borrow().get(&key).copied();
+        // Keep label lookups borrowed and scoped to this volume. The two
+        // classes used here must never share a vector. Ask the policy
+        // directly for any other class, without caching an ambiguous key.
+        let slot = match class {
+            FILE => Some(0),
+            DIRECTORY => Some(1),
+            _ => None,
+        };
+        let known = slot.and_then(|i| self.vectors.borrow()[i].get(label).copied());
         let vector = match known {
             Some(vector) => vector,
             None => {
                 let vector = (self.policy)(label, class).map_err(|_| EIO)?;
-                self.vectors.borrow_mut().insert(key, vector);
+                if let Some(i) = slot {
+                    self.vectors.borrow_mut()[i].insert(label.to_owned(), vector);
+                }
                 vector
             }
         };

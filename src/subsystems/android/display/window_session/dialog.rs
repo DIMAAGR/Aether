@@ -100,9 +100,12 @@ pub(super) fn overlay_geometry(
         if attrs.flags & FLAG_LAYOUT_NO_LIMITS == 0 {
             start = start.clamp(0, limit - size);
         }
-        (-LIMIT..=LIMIT)
-            .contains(&start)
-            .then_some([start, start + size])
+        // NO_LIMITS can leave an arbitrary client offset. Reject it before
+        // forming the far edge for the compositor.
+        if !(-LIMIT..=LIMIT).contains(&start) {
+            return None;
+        }
+        Some([start, start.checked_add(size)?])
     };
     let [left, right] = axis(
         [parent.left, parent.right],
@@ -355,9 +358,11 @@ pub(super) fn geometry(
     let width = physical.right - i32::from(round_trip.right > parent.right);
     let height = physical.bottom - i32::from(round_trip.bottom > parent.bottom);
     let anchored = is_panel(attrs);
+    // Placement and input projection must classify this same request alike.
+    let inert = is_inert_app(attrs);
     let base_gravity = attrs.gravity & !(RELATIVE | DISPLAY_CLIP_HORIZONTAL | DISPLAY_CLIP_VERTICAL);
     let placement = match attrs.kind {
-        TYPE_APPLICATION if is_inert_app(attrs) => attrs.flags & FLAG_LAYOUT_NO_LIMITS == 0,
+        TYPE_APPLICATION if inert => attrs.flags & FLAG_LAYOUT_NO_LIMITS == 0,
         TYPE_APPLICATION | TYPE_APPLICATION_ATTACHED_DIALOG => {
             attrs.gravity == CENTER && attrs.flags & FLAG_LAYOUT_NO_LIMITS == 0
         }
@@ -411,7 +416,7 @@ pub(super) fn geometry(
             no_limits,
         )?;
         (l, r, t, b)
-    } else if is_inert_app(attrs) {
+    } else if inert {
         let h_bits = attrs.gravity & 0x07;
         let v_bits = (attrs.gravity >> 4) & 0x07;
         let (l, r) = gravity_axis(
@@ -480,8 +485,7 @@ pub(super) fn geometry(
             .checked_add(pad.top)?
             .checked_add(pad.bottom)?,
     ];
-    let overlay =
-        is_inert_app(attrs).then_some([frame.right - frame.left, frame.bottom - frame.top]);
+    let overlay = inert.then_some([frame.right - frame.left, frame.bottom - frame.top]);
     Some(Geometry {
         frame,
         client_frame,
@@ -550,9 +554,10 @@ fn gravity_axis(
     if attr < WRAP_CONTENT || !margin.is_finite() {
         return None;
     }
-    let fill = bits & AXIS_SPECIFIED != 0
-        && bits & AXIS_PULL_BEFORE != 0
-        && bits & AXIS_PULL_AFTER != 0;
+    let specified = bits & AXIS_SPECIFIED != 0;
+    let before = specified && bits & AXIS_PULL_BEFORE != 0;
+    let after = specified && bits & AXIS_PULL_AFTER != 0;
+    let fill = before && after;
     let requested = measured.unwrap_or(if attr < 0 { parent } else { attr });
     let mut size = if attr == MATCH_PARENT || fill {
         parent
@@ -567,16 +572,14 @@ fn gravity_axis(
         return None;
     }
     let shift = shift as i32;
-    let mut start = if bits & AXIS_SPECIFIED == 0 {
-        (parent - size) / 2 + shift
-    } else if fill {
+    // FILL starts at the leading edge. Never let a wrapped offset select
+    // the opposite edge when clamping the activity or inert window.
+    let mut start = if before {
         shift
-    } else if bits & AXIS_PULL_BEFORE != 0 {
-        shift
-    } else if bits & AXIS_PULL_AFTER != 0 {
-        parent - size - shift
+    } else if after {
+        (parent - size).checked_sub(shift)?
     } else {
-        (parent - size) / 2 + shift
+        ((parent - size) / 2).checked_add(shift)?
     };
     if !no_limits {
         start = start.clamp(0, (parent - size).max(0));

@@ -402,7 +402,8 @@ fn input_sink(
 }
 
 fn null_binder(w: &mut Writer) {
-    w.i32(0x7362_2a85).i32(0).i64(0).i64(0).i32(0);
+    // Focus and window reports share the Binder writer's null object layout.
+    w.null_binder();
 }
 
 pub(super) fn write_window(w: &mut Writer, offsets: &mut Vec<u64>, window: &InputWindow) {
@@ -904,7 +905,9 @@ pub(super) fn transaction(
     }
     empty(r)?; // transaction callbacks
     r.i64()?; // transaction id
-    r.list(|reader| reader.i64())?; // merged transaction ids
+    // Consume and validate every merged transaction ID. The compositor
+    // doesn't retain the IDs, so the list only collects zero-sized values.
+    r.list(|reader| reader.i64().map(drop))?;
     if !r.is_empty() {
         return Err(invalid());
     }

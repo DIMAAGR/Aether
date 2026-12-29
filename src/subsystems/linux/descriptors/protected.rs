@@ -283,7 +283,7 @@ impl Descriptors {
         if next >= super::OPEN_FILES {
             return Ok(-super::EMFILE);
         }
-        self.opened.insert(next, copy);
+        self.publish_duplicate(next, copy);
         Ok(i64::from(next))
     }
 
@@ -305,8 +305,17 @@ impl Descriptors {
             return Ok((-9, None));
         };
         let replaced = self.unlink(number);
-        self.opened.insert(number, copy);
+        self.publish_duplicate(number, copy);
         Ok((i64::from(number), replaced))
+    }
+
+    // A provisional Arc keeps the socket alive but does not name it.
+    // Only count the guest number once all fallible checks have passed.
+    fn publish_duplicate(&mut self, number: i32, copy: super::Descriptor) {
+        if let Content::Inet(socket) = &copy.content {
+            socket.retain();
+        }
+        self.opened.insert(number, copy);
     }
 
     fn duplicate(
@@ -323,10 +332,7 @@ impl Descriptors {
             // The host end closes with the last number that names it.
             Content::Pipe(end, wake) => Content::Pipe(end.clone(), wake.clone()),
             Content::UnixStream(end) => Content::UnixStream(end.clone()),
-            Content::Inet(socket) => {
-                socket.retain();
-                Content::Inet(socket.clone())
-            }
+            Content::Inet(socket) => Content::Inet(socket.clone()),
             Content::CharacterDevice(device) => Content::CharacterDevice(*device),
             Content::NetworkConfig(handle) => Content::NetworkConfig(handle.clone()),
             Content::File(resource)

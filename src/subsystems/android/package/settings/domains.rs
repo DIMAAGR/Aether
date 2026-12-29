@@ -9,12 +9,12 @@ use std::{
 
 // DomainVerificationPkgState.hashCode. No verified states, user overrides,
 // backup signature or relative filter groups.
-fn state_hash(name: &str, id: [u8; 16], auto_verify: bool) -> i32 {
+fn state_hash(name_hash: i32, id: [u8; 16], auto_verify: bool) -> i32 {
     let hash = id
         .chunks_exact(4)
         .fold(0, |v, b| v ^ i32::from_be_bytes(b.try_into().unwrap()));
     let auto = if auto_verify { 1231 } else { 1237 };
-    [java_hash(name), hash, auto, 0, 0, 0, 0]
+    [name_hash, hash, auto, 0, 0, 0, 0]
         .into_iter()
         .fold(1i32, |s, x| s.wrapping_mul(31).wrapping_add(x))
 }
@@ -22,7 +22,7 @@ fn state_hash(name: &str, id: [u8; 16], auto_verify: bool) -> i32 {
 #[derive(Default)]
 pub(super) struct Domains<'a> {
     active: BTreeMap<i32, (&'a str, [u8; 16], bool)>,
-    legacy: BTreeSet<&'a str>,
+    legacy: BTreeSet<(i32, &'a str)>,
 }
 
 impl<'a> Domains<'a> {
@@ -33,7 +33,8 @@ impl<'a> Domains<'a> {
         apex: bool,
         auto_verify: bool,
     ) -> io::Result<[u8; 36]> {
-        let hash = state_hash(name, id, auto_verify);
+        let name_hash = java_hash(name);
+        let hash = state_hash(name_hash, id, auto_verify);
         if (name != "android" && !super::super::manifest::is_package_name(name))
             || self.active.contains_key(&hash)
             || self
@@ -45,7 +46,8 @@ impl<'a> Domains<'a> {
         }
         self.active.insert(hash, (name, id, auto_verify));
         if !apex {
-            self.legacy.insert(name);
+            // Equal Java hashes keep the old lexical tie-break.
+            self.legacy.insert((name_hash, name));
         }
         Ok(uuid::label(id))
     }
@@ -67,9 +69,7 @@ impl<'a> Domains<'a> {
         doc.emit(0x33, b"restored", &[])?;
         doc.emit(0x33, b"domain-verifications", &[])?;
         doc.emit(0x32, b"domain-verifications-legacy", &[])?;
-        let mut names: Vec<_> = self.legacy.into_iter().collect();
-        names.sort_by_key(|s| java_hash(s));
-        for name in names {
+        for (_, name) in self.legacy {
             doc.emit(0x32, b"user-states", &[])?;
             doc.emit(0x2f, b"packageName", name.as_bytes())?;
             doc.emit(0x32, b"user-state", &[])?;

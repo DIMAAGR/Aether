@@ -1433,6 +1433,9 @@ impl<'a, A: App> WindowSessions<'a, A> {
             .iter()
             .find(|p| (p.uid, p.pid) == (window.uid, window.pid))
             .ok_or_else(|| refused(EX_ILLEGAL_STATE, "process gone"))?;
+        // Resolve the token once while both the parent frame and the choice
+        // of menu geometry still refer to the same immutable window stack.
+        let menu = self.menu_owner(window);
         let parent_frame = window
             .dialog
             .map(|dialog| {
@@ -1447,7 +1450,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
                         })
                         .ok_or_else(|| refused(EX_ILLEGAL_STATE, "overlay without parent"));
                 }
-                if let Some(owner) = self.menu_owner(window) {
+                if let Some(owner) = menu {
                     return (owner.layout.map(|layout| layout.frame))
                         .ok_or_else(|| refused(EX_ILLEGAL_STATE, "menu without its dialog"));
                 }
@@ -1474,7 +1477,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
                 frame.ok_or_else(|| refused(EX_ILLEGAL_STATE, "inactive parent layout"))
             })
             .transpose()?;
-        let nested = self.menu_owner(&self.windows[index]).is_some();
+        let nested = menu.is_some();
         let window = &mut self.windows[index];
         let overlay = window.is_overlay();
         let subwindow_overlay = window.is_subwindow_overlay();
@@ -1821,7 +1824,9 @@ impl<'a, A: App> WindowSessions<'a, A> {
             }
             return Ok(Parcel::new(Vec::new(), Vec::new()));
         }
-        let surface = SurfaceControl {
+        // A synchronous reply still carries frames and insets when hidden.
+        // Only an exported control needs the layer identity and owned title.
+        let surface = export.then(|| SurfaceControl {
             client: window.composer,
             layer: window.app.surface.binder(),
             layer_id: window.app.surface.sequence(),
@@ -1830,7 +1835,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
             width: 0,
             height: 0,
             format: window.format,
-        };
+        });
         // Keep the window's merged global bounds aligned with the task so
         // apps calling Resources.updateConfiguration(appConfig) do not
         // resize BLASTBufferQueue to the desktop coordinate reservation
@@ -1861,7 +1866,7 @@ impl<'a, A: App> WindowSessions<'a, A> {
                 compat_scale: 1.0,
             },
             configurations: [&window_global, &layout.activity, &layout.activity],
-            surface: export.then_some(&surface),
+            surface: surface.as_ref(),
             insets: InsetsState::for_display(screen.width as i32, screen.height as i32, inverse),
             sync_seq_id: -1,
             window: &layout.window_info(),
@@ -1960,9 +1965,12 @@ impl<'a, A: App> WindowSessions<'a, A> {
     /// The dialog a menu was opened from, when it was not the base window.
     fn menu_owner(&self, window: &Window) -> Option<&Window> {
         let attrs = window.dialog_params.as_ref()?;
-        self.windows.iter().find(|w| {
-            window.is_popup() && w.dialog.is_some() && attrs.token == Binder::Handle(w.client)
-        })
+        if !window.is_popup() {
+            return None;
+        }
+        self.windows
+            .iter()
+            .find(|w| w.dialog.is_some() && attrs.token == Binder::Handle(w.client))
     }
 
     /// Whether `base` is a covered Activity currently kept visible underneath

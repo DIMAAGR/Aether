@@ -138,12 +138,21 @@ fn image_entry<'a>(apk: &'a ImageApk, platform: Option<&[u8]>) -> io::Result<Sca
 
 // An admitted app can bundle libraries for several ABIs. The guest
 // supports exactly one of them. An app without native code has no ABI.
-fn app_abi(abis: &[&str]) -> io::Result<Option<String>> {
-    match abis {
-        [] => Ok(None),
-        values if values.contains(&"arm64-v8a") => Ok(Some("arm64-v8a".to_owned())),
-        _ => Err(io::ErrorKind::Unsupported.into()),
+fn guest_abi<'a>(abis: impl Iterator<Item = &'a str>) -> io::Result<Option<&'static str>> {
+    let mut abis = abis.peekable();
+    if abis.peek().is_none() {
+        return Ok(None);
     }
+    if abis.any(|abi| abi == "arm64-v8a") {
+        Ok(Some("arm64-v8a"))
+    } else {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+}
+
+#[cfg(test)]
+fn app_abi(abis: &[&str]) -> io::Result<Option<&'static str>> {
+    guest_abi(abis.iter().copied())
 }
 
 #[test]
@@ -159,31 +168,43 @@ fn select_only_guest_abi() {
 }
 
 /// NativeLibrariesIterator only copies `lib*.so` of a release package.
+fn select_libraries<'a>(
+    native: &'a [crate::android::package::NativeLibrary],
+    abi: &str,
+    extract: bool,
+    mut copy: impl FnMut(&'a crate::android::package::NativeLibrary),
+) -> io::Result<()> {
+    for lib in native.iter().filter(|lib| lib.abi == abi) {
+        if extract {
+            let name = lib.path.rsplit('/').next().unwrap_or_default();
+            if name.starts_with("lib") && name.ends_with(".so") {
+                copy(lib);
+            }
+        } else {
+            // Android 16 on 16 KiB pages still extracts 4 KiB aligned entries.
+            if !lib.stored || lib.data_offset % 4096 != 0 {
+                return Err(io::Error::new(
+                    io::ErrorKind::Unsupported,
+                    "APK opts out of native library extraction with compressed or unaligned libraries",
+                ));
+            }
+            if !lib.page_aligned() {
+                copy(lib);
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
 fn copied_libraries<'a>(
     native: &'a [crate::android::package::NativeLibrary],
     abi: &str,
     extract: bool,
 ) -> io::Result<Vec<&'a crate::android::package::NativeLibrary>> {
-    let native = native.iter().filter(|lib| lib.abi == abi);
-    if extract {
-        return Ok(native
-            .filter(|lib| {
-                lib.path
-                    .rsplit('/')
-                    .next()
-                    .is_some_and(|name| name.starts_with("lib") && name.ends_with(".so"))
-            })
-            .collect());
-    }
-    // Android 16 on pages of 16 KiB (`copyFileIfChanged`): one that is aligned
-    // for 4 KiB is extracted all the same, and the others stay in the APK.
-    if native.clone().any(|lib| !lib.stored || lib.data_offset % 4096 != 0) {
-        return Err(io::Error::new(
-            io::ErrorKind::Unsupported,
-            "APK opts out of native library extraction with compressed or unaligned libraries",
-        ));
-    }
-    Ok(native.filter(|lib| !lib.page_aligned()).collect())
+    let mut copies = Vec::new();
+    select_libraries(native, abi, extract, |lib| copies.push(lib))?;
+    Ok(copies)
 }
 
 #[test]
@@ -313,7 +334,7 @@ fn scan<'a>(
 ) -> io::Result<Scan<'a>> {
     let ids = allocate(system.iter().map(|apk| &apk.manifest), app)?;
     let registry = image_permissions(system, app, ids.app, splits)?;
-    let mut entries = Vec::new();
+    let mut entries = Vec::with_capacity(system.len());
     let mut platform = None;
     for apk in system {
         let entry = image_entry(apk, platform)?;
@@ -359,9 +380,48 @@ fn check_external_certificate<'a>(
     Ok(())
 }
 
+#[derive(Clone, Copy)]
 struct Stamp {
     modified_ms: i64,
     updated_ms: i64,
+}
+
+// Resolve each stamp after its domain, in emission order. The serializer
+// already knows the unique scanned image entry for this name.
+trait PackageTimes {
+    fn stamp(&mut self, name: &str, image: Option<&ImageApk>) -> io::Result<Stamp>;
+}
+
+struct InstallTimes<'a> {
+    app: Stamp,
+    previous: Option<super::Records<'a>>,
+}
+
+impl PackageTimes for InstallTimes<'_> {
+    fn stamp(&mut self, name: &str, image: Option<&ImageApk>) -> io::Result<Stamp> {
+        let Some(apk) = image else {
+            return Ok(self.app);
+        };
+        let updated_ms = match &self.previous {
+            None => self.app.updated_ms,
+            Some(old) => {
+                let row = old.get(name.as_bytes()).ok_or(io::ErrorKind::InvalidData)?;
+                super::time(row, b"ut")?
+            }
+        };
+        Ok(Stamp {
+            modified_ms: apk.modified_ms,
+            updated_ms,
+        })
+    }
+}
+
+// Reference captures supply both timestamps independently of the image.
+#[cfg(test)]
+impl<F: FnMut(&str) -> io::Result<Stamp>> PackageTimes for F {
+    fn stamp(&mut self, name: &str, _: Option<&ImageApk>) -> io::Result<Stamp> {
+        self(name)
+    }
 }
 
 pub(crate) struct Application<'a> {
@@ -464,10 +524,10 @@ impl<'a> Application<'a> {
     }
 
     /// The ABI of the whole app, wherever its libraries are.
-    fn abi(&self) -> io::Result<Option<String>> {
-        let mut abis = self.inventory.abis();
-        abis.extend(self.splits.iter().flat_map(|part| part.native.iter().map(|lib| lib.abi.as_str())));
-        app_abi(&abis)
+    fn abi(&self) -> io::Result<Option<&'static str>> {
+        let base = self.inventory.native.iter();
+        let splits = self.splits.iter().flat_map(|part| part.native);
+        guest_abi(base.chain(splits).map(|lib| lib.abi.as_str()))
     }
 
     pub(crate) fn inventory(&self) -> &'a crate::android::package::Inventory {
@@ -494,7 +554,8 @@ impl<'a> Application<'a> {
         let splits = self.splits.iter().map(|part| (part.bytes, part.native));
         let mut copies = Vec::new();
         for (apk, native) in std::iter::once(base).chain(splits) {
-            copies.extend(copied_libraries(native, &abi, extract)?.into_iter().map(|lib| (apk, lib)));
+            // Stage only borrows here. A late error drops the entire selection.
+            select_libraries(native, abi, extract, |lib| copies.push((apk, lib)))?;
         }
         Ok(Some(copies))
     }
@@ -531,22 +592,19 @@ impl Product<'_> {
             app.signing.certificate,
             scan.entries.iter().map(|entry| entry.signing.certificate),
         )?;
-        let packages =
-            scan.fresh_document(read, self.system, &app, modules.clone(), |package| {
-                let modified_ms = if package == name {
-                    modified_ms
-                } else {
-                    self.system
-                        .iter()
-                        .find(|apk| apk.name() == package)
-                        .ok_or(bad)?
-                        .modified_ms
-                };
-                Ok(Stamp {
+        let packages = scan.fresh_document(
+            read,
+            self.system,
+            &app,
+            modules.clone(),
+            InstallTimes {
+                app: Stamp {
                     modified_ms,
                     updated_ms: installed_ms,
-                })
-            })?;
+                },
+                previous: None,
+            },
+        )?;
         use crate::android::installd::DataRequest;
         let mut requests = Vec::with_capacity(self.system.len());
         for ((apk, &uid), entry) in self.system.iter().zip(&scan.ids.system).zip(&scan.entries) {
@@ -599,7 +657,8 @@ impl Product<'_> {
         };
         let restrictions = restrictions(&system, &installed_app)?;
         // Reopen through the same parser used at launch before publication.
-        let launch = super::package_state(&packages, &restrictions, name, version, target)?;
+        let records = super::PackageRecords::read(&packages, name, version, target)?;
+        let launch = records.state(&restrictions)?;
         if launch.data != installed_app.data
             || !launch.package.stopped
             || launch.package.app_id as u32 != scan.ids.app
@@ -615,7 +674,7 @@ impl Product<'_> {
             0,
             app.libraries.as_ref(),
         )?;
-        let list = super::package_list(&packages, &info, self.profile, &self.rules)?;
+        let list = records.list(&info, self.profile, &self.rules)?;
         Ok(PackageFiles {
             packages,
             list,
@@ -645,22 +704,21 @@ impl Product<'_> {
         )?;
         let old = super::named_records(before, b"package", Some(b"packages"))?;
         let domains = crate::android::binary_xml::domain_ids(before)?;
-        let stamp = |package: &str| {
-            if package == manifest.package {
-                return Ok(Stamp {
-                    modified_ms,
-                    updated_ms,
-                });
-            }
-            let image = (self.system.iter()).find(|apk| apk.name() == package).ok_or(bad)?;
-            Ok(Stamp {
-                modified_ms: image.modified_ms,
-                updated_ms: super::time(old.get(package.as_bytes()).ok_or(bad)?, b"ut")?,
-            })
+        let times = InstallTimes {
+            app: Stamp {
+                modified_ms,
+                updated_ms,
+            },
+            previous: Some(old),
         };
-        scan.document(version::start(read)?, self.system, app, modules, stamp, |name| {
-            domains.get(name.as_bytes()).copied().ok_or(bad.into())
-        })
+        scan.document(
+            version::start(read)?,
+            self.system,
+            app,
+            modules,
+            times,
+            |name| domains.get(name.as_bytes()).copied().ok_or(bad.into()),
+        )
     }
 }
 
@@ -671,9 +729,9 @@ impl Scan<'_> {
         system: &[ImageApk],
         app: &Application<'_>,
         modules: impl Iterator<Item = &'static str>,
-        stamp: impl FnMut(&str) -> io::Result<Stamp>,
+        times: impl PackageTimes,
     ) -> io::Result<Vec<u8>> {
-        self.document(version::start(read)?, system, app, modules, stamp, |_| {
+        self.document(version::start(read)?, system, app, modules, times, |_| {
             uuid::random_bytes()
         })
     }
@@ -685,7 +743,7 @@ impl Scan<'_> {
         system: &[ImageApk],
         app: &Application<'_>,
         modules: impl Iterator<Item = &'static str>,
-        mut stamp: impl FnMut(&str) -> io::Result<Stamp>,
+        mut times: impl PackageTimes,
         mut domain_id: impl FnMut(&str) -> io::Result<[u8; 16]>,
     ) -> io::Result<Vec<u8>> {
         let bad = io::ErrorKind::InvalidData;
@@ -719,7 +777,7 @@ impl Scan<'_> {
             let Stamp {
                 modified_ms,
                 updated_ms,
-            } = stamp(name)?;
+            } = times.stamp(name, index.map(|i| &system[i]))?;
             if let Some(i) = index {
                 let e = &self.entries[i];
                 entry::write_header(
@@ -742,7 +800,7 @@ impl Scan<'_> {
                     code_path: app.code.clone(),
                     app_id: self.ids.app as i32,
                     se_info: app_info::default_se_info(app_info::target_sdk(m)?),
-                    primary_cpu_abi: abi.clone(),
+                    primary_cpu_abi: abi.map(str::to_owned),
                     first_install_time: updated_ms,
                     last_update_time: updated_ms,
                     stopped: true,

@@ -76,14 +76,10 @@ impl DataRequest {
     }
 }
 
-/// Bootstrap only a private, empty lease. In particular, refuse a populated
-/// directory before layout::prepare can assign its initial root identity.
+/// Bootstrap only a private, empty lease. Directory::root owns admission
+/// for both bootstrap paths, so this caller needs no extra descriptor.
 #[cfg(feature = "keystore")]
 pub(crate) fn prepare_empty(storage: File) -> io::Result<()> {
-    let root = storage::Directory::private(storage.try_clone()?)?;
-    if !root.entries()?.is_empty() {
-        return Err(io::ErrorKind::DirectoryNotEmpty.into());
-    }
     let data = layout::prepare(storage)?;
     if !layout::prepared_ce(&data)? {
         return Err(io::ErrorKind::InvalidData.into());

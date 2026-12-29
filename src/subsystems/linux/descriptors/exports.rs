@@ -78,26 +78,45 @@ impl Descriptors {
         owner: Option<(u32, u32)>,
     ) -> std::io::Result<()> {
         let metadata = file.metadata()?;
-        if !absolute(path) || self.has_path(path) || !(metadata.is_file() || metadata.is_dir()) {
-            return Err(std::io::Error::new(
+        self.publish_metadata(path, file, owner, &metadata)?;
+        Ok(())
+    }
+
+    // Both callers move the very file they inspected. Only the immutable
+    // file type is reused. Version and content checks stay with the opener.
+    fn publish_metadata(
+        &mut self,
+        path: &[u8],
+        file: File,
+        owner: Option<(u32, u32)>,
+        metadata: &Metadata,
+    ) -> std::io::Result<&mut FileResource> {
+        use std::collections::btree_map::Entry;
+        let invalid = || {
+            std::io::Error::new(
                 std::io::ErrorKind::InvalidInput,
                 "exportação de arquivo inválida",
-            ));
+            )
+        };
+        if !absolute(path)
+            || self.aliases.contains_key(path)
+            || !(metadata.is_file() || metadata.is_dir())
+        {
+            return Err(invalid());
         }
-        self.exports.insert(
-            path.to_vec(),
-            FileResource {
-                file: Arc::new(file),
-                owner,
-                observed_inode: None,
-                system_mode: None,
-                private_mode: None,
-                sealed: None,
-                transferable: false,
-                volume: None,
-            },
-        );
-        Ok(())
+        let Entry::Vacant(entry) = self.exports.entry(path.to_vec()) else {
+            return Err(invalid());
+        };
+        Ok(entry.insert(FileResource {
+            file: Arc::new(file),
+            owner,
+            observed_inode: None,
+            system_mode: None,
+            private_mode: None,
+            sealed: None,
+            transferable: false,
+            volume: None,
+        }))
     }
 
     pub(in crate::subsystems::linux) fn grant_platform_framework(
@@ -189,10 +208,7 @@ impl Descriptors {
         if mode & !0o777 != 0 {
             return Err(ErrorKind::PermissionDenied.into());
         }
-        self.publish(path, file, Some(owner))?;
-        self.exports
-            .get_mut(path)
-            .expect("published system node")
+        self.publish_metadata(path, file, Some(owner), &metadata)?
             .system_mode = Some(kind | mode);
         Ok(())
     }
@@ -276,6 +292,25 @@ impl Descriptors {
 
     pub(in crate::subsystems::linux) fn has_path(&self, path: &[u8]) -> bool {
         self.exports.contains_key(path) || self.aliases.contains_key(path)
+    }
+
+    // Byte order groups every child at or after "path/". Starting at the
+    // bare path instead could stop at a sibling such as "path-1".
+    pub(super) fn has_descendant(&self, path: &[u8]) -> bool {
+        use std::ops::Bound::{Included, Unbounded};
+        if self.exports.is_empty() && self.aliases.is_empty() {
+            return false;
+        }
+        let prefix = [path, b"/"].concat();
+        let bounds = (Included(prefix.as_slice()), Unbounded);
+        self.exports
+            .range::<[u8], _>(bounds)
+            .next()
+            .is_some_and(|(key, _)| key.starts_with(&prefix))
+            || self.aliases
+                .range::<[u8], _>(bounds)
+                .next()
+                .is_some_and(|(key, _)| key.starts_with(&prefix))
     }
 
     pub(in crate::subsystems::linux) fn alias(

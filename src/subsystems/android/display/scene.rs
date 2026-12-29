@@ -484,27 +484,38 @@ impl Scene {
 
     /// The dialog that owns the input over `main`.
     pub(super) fn dialog(&self, main: &InputWindow) -> Option<(&InputWindow, Dialog)> {
-        self.dialogs(main).first().copied()
+        self.dialog_stack(main).next()
     }
 
     /// Every dialog open over `main`, front to back. One that does not
     /// belong to it hides those below.
     pub(super) fn dialogs(&self, main: &InputWindow) -> Vec<(&InputWindow, Dialog)> {
-        let Some(base) = main.sink.endpoint.channel() else {
-            return Vec::new();
+        self.dialog_stack(main).collect()
+    }
+
+    // Focus only needs the top dialog. Composition needs the whole visible
+    // prefix. Both must stop at the first unrelated visible window.
+    fn dialog_stack<'a>(
+        &'a self,
+        main: &InputWindow,
+    ) -> impl Iterator<Item = (&'a InputWindow, Dialog)> {
+        let base = main.sink.endpoint.channel().filter(|base| {
+            self.windows.len() >= 2
+                && self.latched == Some(main.layer)
+                && !base.panel
+                && self.may_submit(main.layer, main.sink.uid, main.sink.pid)
+        });
+        let candidates = if base.is_some() {
+            self.windows.as_slice()
+        } else {
+            &[]
         };
-        if self.windows.len() < 2
-            || self.latched != Some(main.layer)
-            || base.panel
-            || !self.may_submit(main.layer, main.sink.uid, main.sink.pid)
-        {
-            return Vec::new();
-        }
-        self.windows
+        candidates
             .iter()
-            .take_while(|w| w.layer != main.layer)
+            .take_while(move |w| w.layer != main.layer)
             .filter(|w| !w.hidden && w.alpha > 0. && !w.is_overlay())
-            .map_while(|top| {
+            .map_while(move |top| {
+                let base = base?;
                 let channel = top.sink.endpoint.channel()?;
                 let dialog = channel.dialog?;
                 let same_parent = if base.handles == [0; 3] {
@@ -522,7 +533,6 @@ impl Scene {
                     && self.may_submit(top.layer, top.sink.uid, top.sink.pid))
                 .then_some((top, dialog))
             })
-            .collect()
     }
 
     // Window order is front to back. Only the admitted Input panel above
@@ -1087,10 +1097,14 @@ impl Scene {
         changes: &BTreeMap<LayerId, Placement>,
         display: super::DisplayConfiguration,
     ) -> Result<Vec<InputWindow>, Error> {
-        let at = |id: LayerId| changes.get(&id).unwrap_or(&self.layers[&id].placement);
+        let at = |id: LayerId| {
+            changes
+                .get(&id)
+                .unwrap_or_else(|| &self.layers[&id].placement)
+        };
         let mut ordered = Vec::new();
         for (&id, layer) in &self.layers {
-            let p = at(id);
+            let p = changes.get(&id).unwrap_or(&layer.placement);
             let Some(sink) = &p.sink else { continue };
             if let Some(channel) = sink.endpoint.channel() {
                 if !self.producer(id, sink.uid, sink.pid)
@@ -1157,12 +1171,14 @@ impl Scene {
             let y = display.height as i32 * 10;
             let mut region = [-x, -y, x, y];
             let mut cursor = id;
+            // The traversal already holds this layer. At each parent use
+            // its staged placement, keeping ownership on the actual layer.
+            let mut ancestor = layer;
+            let mut placement = p;
             loop {
-                let placement = at(cursor);
                 if (!panel && placement.position != [0., 0.]) || placement.relative_to.is_some() {
                     return Err(Error::Unsupported);
                 }
-                let ancestor = &self.layers[&cursor];
                 let animation = leash == Some(cursor);
                 if animation
                     && (ancestor.owner != layer.owner
@@ -1220,6 +1236,8 @@ impl Scene {
                 }
                 if let Some(parent) = placement.parent {
                     cursor = parent;
+                    ancestor = &self.layers[&parent];
+                    placement = changes.get(&parent).unwrap_or(&ancestor.placement);
                 } else {
                     if let Some(channel) = sink.endpoint.channel() {
                         if !path
@@ -1523,7 +1541,7 @@ impl Scene {
                     let Some(node) = cursor else { break };
                     let p = placements
                         .get(&node)
-                        .unwrap_or(&self.layers[&node].placement);
+                        .unwrap_or_else(|| &self.layers[&node].placement);
                     cursor = if relative { p.relative_to } else { p.parent };
                 }
                 if cursor.is_some() {
@@ -1542,10 +1560,11 @@ impl Scene {
             std::mem::swap(&mut layer.placement, placement);
         }
         for id in placements.into_keys() {
-            let placement = &self.layers[&id].placement;
+            let layer = &self.layers[&id];
+            let placement = &layer.placement;
             eprintln!(
                 "surfaceflinger: updated layer {:?} position={:?} z={} crop={:?} alpha={} hidden={} hidden_by_policy={}",
-                self.layers[&id].name,
+                layer.name,
                 placement.position,
                 placement.z,
                 placement.crop,

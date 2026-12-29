@@ -14,6 +14,9 @@ impl Directory {
     /// Adopt the private directory the compositor hands over as `/data`.
     pub(super) fn root(file: File, identity: &Identity) -> io::Result<Self> {
         let root = Self::private(file)?;
+        // Both the installer and the new-session worker enter here. Refusing
+        // an occupied lease must not overwrite its Android identity xattr.
+        root.require_empty()?;
         root.set_identity(identity)?;
         Ok(root)
     }
@@ -25,6 +28,13 @@ impl Directory {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
         Ok(Self(file))
+    }
+
+    pub(super) fn require_empty(&self) -> io::Result<()> {
+        if !self.entries()?.is_empty() {
+            return Err(io::ErrorKind::DirectoryNotEmpty.into());
+        }
+        Ok(())
     }
 
     pub(super) fn open(&self, name: &str) -> io::Result<Self> {

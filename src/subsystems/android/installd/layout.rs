@@ -127,9 +127,9 @@ pub(super) fn reopen(storage: std::fs::File) -> io::Result<Directory> {
 /// Prepare an empty session directory as `/data`.
 pub(super) fn prepare(storage: std::fs::File) -> io::Result<Directory> {
     let root = Directory::root(storage, &identity(ROOT))?;
-    if !root.entries()?.is_empty() {
-        return Err(io::ErrorKind::DirectoryNotEmpty.into());
-    }
+    // The identity write separates the two observations. Reject late
+    // arrivals before creating children. A pinned FD alone is not a lock.
+    root.require_empty()?;
     for row in DIRECTORIES.into_iter().chain([APP]).chain(CE) {
         match row.0.rsplit_once('/') {
             Some((parent, name)) => root.walk(parent)?.create(name, &identity(row))?,
