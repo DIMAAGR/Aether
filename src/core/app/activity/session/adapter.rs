@@ -161,8 +161,15 @@ pub(super) fn prepare(
             "D SystemServerTiming: UpdateWatchdogTimeout",
         ]);
     }
-    for (key, _) in std::env::vars_os() {
-        if key.as_encoded_bytes().starts_with(b"AETHER_TEST_")
+    // Consume the launcher input here. Even an invalid selector would
+    // otherwise leak into children that inherit the parent environment.
+    // Install the internal key only after removing all inherited test keys.
+    let mut capture = None;
+    for (key, value) in std::env::vars_os() {
+        if key == "AETHER_BINDER_CAPTURE" {
+            capture = value.into_string().ok();
+            command.env_remove(key);
+        } else if key.as_encoded_bytes().starts_with(b"AETHER_TEST_")
             || (hosted && key.as_encoded_bytes().starts_with(b"AETHER_LAB_"))
         {
             command.env_remove(key);
@@ -187,7 +194,7 @@ pub(super) fn prepare(
             }
             // AET-169 G5: reference parcels for the chosen platform calls.
             // The authority validates the selection again before using it.
-            if let Ok(spec) = std::env::var("AETHER_BINDER_CAPTURE")
+            if let Some(spec) = capture
                 && spec.len() <= 1024
                 && spec
                     .bytes()

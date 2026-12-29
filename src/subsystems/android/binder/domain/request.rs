@@ -269,7 +269,11 @@ impl Authority {
                 .as_ref()
                 .and_then(|_| FirstUse::lookup(target.principal, code, &parcel))
         };
-        if let Some(capture) = &self.capture {
+        // Never materialize a private payload in the reference log. Leaving
+        // the caller without a capture ID also excludes its eventual reply.
+        if let Some(capture) = &self.capture
+            && !parcel.clear
+        {
             source.capture = capture.request(
                 endpoint.principal,
                 target.principal,
@@ -454,7 +458,10 @@ impl Authority {
         {
             count.absent(caller.endpoint.principal, name.clone());
         }
-        if let (Some(capture), Some(id)) = (&self.capture, caller.capture) {
+        // A reply can independently require clearing (private transport tag 8).
+        if let (Some(capture), Some(id)) = (&self.capture, caller.capture)
+            && !parcel.clear
+        {
             capture.reply(id, status_reply, &parcel.bytes, &parcel.offsets);
         }
         let mut policy = self.policy.lock().map_err(|_| std::io::ErrorKind::Other)?;

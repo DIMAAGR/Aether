@@ -21,8 +21,11 @@ impl FixturePrincipal {
     fn name(self)->&'static str { match self { Self::ActivityProbe=>"app",Self::Other=>"host" } }
 }
 static LOG:std::sync::Mutex<Vec<String>>=std::sync::Mutex::new(Vec::new());
-macro_rules! eprintln {
-    ($($args:tt)*)=>{crate::LOG.lock().unwrap().push(format!($($args)*))};
+macro_rules! writeln {
+    ($sink:expr,$($args:tt)*)=>{{
+        crate::LOG.lock().unwrap().push(format!($($args)*));
+        std::io::Result::Ok(())
+    }};
 }
 mod capture {
 """ + source + r"""

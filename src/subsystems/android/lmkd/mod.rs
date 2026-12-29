@@ -96,27 +96,33 @@ impl Service {
         self.shared.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    fn property(domain: &Domain, reader: Option<&PropertyReader>, name: &str) -> Option<String> {
+    /// Bind the synchronously executing reader to this process for a
+    /// single settings load. Each property still crosses the policy boundary.
+    fn property(
+        domain: &Domain,
+        reader: Option<&PropertyReader>,
+    ) -> impl Fn(&str) -> Option<String> {
         // Class file of the policy: read, getattr, map and open.
         const FILE: u16 = 6;
         const READ: u32 = (1 << 1) | (1 << 4) | (1 << 10) | (1 << 18);
-        let reader = reader?;
-        let tid = i64::from(crate::platforms::process::pid());
-        match domain.permits(tid, reader.context(name)?, FILE, READ) {
-            Ok(true) => reader.get(name),
-            _ => None,
+        let caller = reader.map(|reader| (reader, i64::from(crate::platforms::process::pid())));
+        move |name| {
+            let (reader, pid) = caller?;
+            reader.get_if(name, |context| {
+                matches!(domain.permits(pid, context, FILE, READ), Ok(true))
+            })
         }
     }
 
     fn booted(&self) -> bool {
-        Self::property(&self.domain, self.reader.as_ref(), "sys.boot_completed")
+        Self::property(&self.domain, self.reader.as_ref())("sys.boot_completed")
             .is_some_and(|value| value == "1")
     }
 
     /// Initial construction and UPDATE_PROPERTIES use the same checks.
     /// Neither the settings nor a permission decision outlive a reload.
     fn load_settings(domain: &Domain, reader: Option<&PropertyReader>) -> Settings {
-        Settings::load(|name| Self::property(domain, reader, name))
+        Settings::load(Self::property(domain, reader))
     }
 
     fn set_property(&mut self, name: &str, value: &str) {

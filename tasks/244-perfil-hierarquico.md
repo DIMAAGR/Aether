@@ -57,3 +57,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_site_globs.md). Vínculo por operação em OP1 a OP3. GL1 a GL3 mantiveram incerteza nos dois globs externos.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_site_macros.md). MA1 a MA3 preservam a pendência de macro opaca e verificam guardas, sombra e vínculo de operação.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/metodos_edb8dc45.md). O scanner distingue o iterador do corpo e registra encaminhamento local sem inferir cobertura.

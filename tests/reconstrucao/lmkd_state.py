@@ -277,8 +277,8 @@ impl Domain{
 struct PropertyReader;
 impl PropertyReader{
     fn open(_:())->io::Result<Self>{Ok(Self)}
-    fn context<'a>(&self,k:&'a str)->Option<&'a str>{Some(k)}
-    fn get(&self,k:&str)->Option<String>{
+    fn get_if(&self,k:&str,permit:impl FnOnce(&str)->bool)->Option<String>{
+        if !permit(k){return None}
         READS.fetch_add(1,Relaxed);
         Some(match k{
             "persist.device_config.lmkd_native.medium"=>panic!(),

@@ -61,3 +61,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 29/12/2026 · [Evidências](../docs/research/reconstrucao/triagem_logs_ea1c.md). ZR1, LRJ1–2, ILDG1–3 e IPL1–3 passaram. Ver [recibos e decisões](../docs/research/reconstrucao/metodos_4dcc1f15.md). Restam as saídas com identidade e leitores acoplados.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/metodos_f8e8c0ad.md). No laboratório o aviso de staging indica a sessão e deixa de emitir o caminho absoluto. A guarda de criação recusa prova incompleta de propriedade.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/metodos_edb8dc45.md). BCC, RCLG e RTE preservaram os controles. Permanecem limites para dados sem sinalização explícita do produtor.

@@ -208,6 +208,38 @@ fn match_arguments(m: &syn::Macro) -> Option<(Expr, syn::Pat, Option<Expr>)> {
     .ok()
 }
 
+// A lexical link to the one-arm formatter in the CLI, not proof of which
+// writeln! expanded or how often it evaluated any expression. Compare whole
+// token trees so an extra arm, group or second use cannot match a prefix.
+fn format_forwarder(mac: &syn::Macro) -> bool {
+    use proc_macro2::{TokenStream, TokenTree::*};
+    fn same(lhs: TokenStream, rhs: TokenStream, outer_arm: bool) -> bool {
+        let mut tokens = lhs.into_iter();
+        for token in rhs {
+            let equal = match (tokens.next(), token) {
+                (Some(Group(a)), Group(b)) => {
+                    a.delimiter() == b.delimiter() && same(a.stream(), b.stream(), false)
+                }
+                (Some(Ident(a)), Ident(b)) => a == b,
+                (Some(Punct(a)), Punct(b)) => {
+                    a.as_char() == b.as_char() && a.spacing() == b.spacing()
+                }
+                _ => false,
+            };
+            if !equal {
+                return false;
+            }
+        }
+        match tokens.next() {
+            None => true,
+            Some(Punct(p)) if outer_arm && p.as_char() == ';' => tokens.next().is_none(),
+            _ => false,
+        }
+    }
+    let expected = quote::quote! { ($($arg:tt)*) => { writeln!(out, $($arg)*).unwrap() } };
+    same(mac.tokens.clone(), expected, true)
+}
+
 struct Walk<'a> {
     report: &'a mut Report,
     root: &'a Path,
@@ -221,10 +253,22 @@ struct Walk<'a> {
     body: String,
     context: Vec<&'static str>,
     bindings: Bindings,
+    local_macros: Vec<(String, Option<Span>)>,
     depth: usize,
     invalid_path: bool,
 }
 impl Walk<'_> {
+    fn format_origin(&self, path: &syn::Path) -> Option<Span> {
+        if self.local_macros.is_empty() {
+            return None;
+        }
+        let name = path.get_ident()?.unraw();
+        self.local_macros
+            .iter()
+            .rev()
+            .find(|(key, _)| name == key)?
+            .1
+    }
     fn location(&self, span: Span) -> String {
         format!(
             "{}\t{}\t{}\t{}",
@@ -487,7 +531,17 @@ impl<'ast> Visit<'ast> for Walk<'_> {
                 return;
             }
         };
-        if !self.active(attrs) {
+        let selected = self.selected(attrs);
+        if let Macro(m) = item {
+            if self.body != "-" && selected != Some(false) && m.mac.path.is_ident("macro_rules") {
+                if let Some(name) = &m.ident {
+                    // Even an uncertain redefinition hides an earlier match.
+                    let origin = (attrs.is_empty() && format_forwarder(&m.mac)).then(|| m.span());
+                    self.local_macros.push((name.unraw().to_string(), origin));
+                }
+            }
+        }
+        if selected != Some(true) {
             return;
         }
         self.report.imports.site_item(&self.scope, self.file, item);
@@ -557,6 +611,7 @@ impl<'ast> Visit<'ast> for Walk<'_> {
     fn visit_block(&mut self, block: &'ast Block) {
         let n = self.scope.len();
         let bindings = self.bindings.0.len();
+        let macros = self.local_macros.len();
         self.scope
             .push_str(&format!("::#{}", point(block.brace_token.span.open())));
         for stmt in &block.stmts {
@@ -577,6 +632,7 @@ impl<'ast> Visit<'ast> for Walk<'_> {
         }
         self.scope.truncate(n);
         self.bindings.0.truncate(bindings);
+        self.local_macros.truncate(macros);
     }
     fn visit_arm(&mut self, arm: &'ast syn::Arm) {
         if self.active(&arm.attrs) {
@@ -593,7 +649,18 @@ impl<'ast> Visit<'ast> for Walk<'_> {
         }
         self.depth += 1;
         self.scoped("macro-arg", |s| {
-            if m.path.segments.last().is_some_and(|p| p.ident == "matches") {
+            if let Some(span) = s.format_origin(&m.path) {
+                use syn::{Token, punctuated::Punctuated};
+                let Ok(args) = m.parse_body_with(Punctuated::<Expr, Token![,]>::parse_terminated)
+                else {
+                    s.gap(m.span(), "opaque-macro");
+                    return;
+                };
+                s.gap(m.span(), &format!("local-format-forwarder@{}", point(span)));
+                for arg in args {
+                    s.visit_expr(&arg);
+                }
+            } else if m.path.segments.last().is_some_and(|p| p.ident == "matches") {
                 let Some((value, pat, guard)) = match_arguments(m) else {
                     s.gap(m.span(), "opaque-macro");
                     return;
@@ -645,11 +712,15 @@ impl<'ast> Visit<'ast> for Walk<'_> {
             }),
             Async(_) => self.scoped("async", |s| visit::visit_expr(s, e)),
             If(_) => self.scoped("branch", |s| visit::visit_expr(s, e)),
-            ForLoop(f) => self.scoped("loop", |s| {
-                s.visit_expr(&f.expr);
-                s.bindings.visit_pat(&f.pat);
-                s.visit_block(&f.body)
-            }),
+            ForLoop(f) => {
+                // Build the iterator before the pattern is bound. In a
+                // nested for, only the enclosing loops apply at this point.
+                self.visit_expr(&f.expr);
+                self.scoped("loop", |s| {
+                    s.bindings.visit_pat(&f.pat);
+                    s.visit_block(&f.body)
+                })
+            }
             Loop(_) | While(_) => self.scoped("loop", |s| visit::visit_expr(s, e)),
             _ => {
                 match e {
@@ -740,6 +811,7 @@ fn scan(root: &Path, target: &str, features: &[&str]) -> io::Result<Vec<String>>
             body: "-".into(),
             context: Vec::new(),
             bindings: Bindings::default(),
+            local_macros: Vec::new(),
             depth: 0,
             invalid_path: false,
         };
@@ -1116,6 +1188,124 @@ mod tests {
             out.contains("shadowed") && out.contains("opaque-macro"),
             "{out}"
         );
+    }
+
+    #[test]
+    fn for_iterable_context() {
+        let out = Fixture::new().lib(r#"
+            use crate::platforms::macos::stages::{timed, mark};
+            fn run() {
+                for value in timed("launch.room", iter).map(|x| timed("images.hash", || x)) {
+                    mark("process.main");
+                }
+                while timed("images.inspect", ready) { mark("worker.runner"); }
+                if enabled { for _ in timed("images.read", items) {} }
+                mark("quickcore.planned");
+            }
+        "#);
+        assert_eq!(out.matches("site-call\t").count(), 7, "{out}");
+        for suffix in [
+            "launch.room\tspan\tdirect",
+            "images.hash\tspan\tclosure",
+            "process.main\tpoint\tloop",
+            "images.inspect\tspan\tloop",
+            "worker.runner\tpoint\tloop",
+            "images.read\tspan\tbranch",
+            "quickcore.planned\tpoint\tdirect",
+        ] {
+            assert!(out.lines().any(|s| s.ends_with(suffix)), "{out}");
+        }
+    }
+
+    #[test]
+    fn for_nested_scope() {
+        let out = Fixture::new().lib(r#"
+            use crate::platforms::macos::stages::{timed, mark};
+            fn run() {
+                for _ in outer {
+                    for timed in timed("select.signature", items) {
+                        timed("images.read", work);
+                        mark("process.main");
+                    }
+                    timed("launch.select", work);
+                }
+                mark("quickcore.planned");
+            }
+        "#);
+        assert_eq!(out.matches("site-call\t").count(), 4, "{out}");
+        assert_eq!(out.matches("shadowed").count(), 1, "{out}");
+        assert!(!out.contains("images.read"));
+        for suffix in [
+            "select.signature\tspan\tloop",
+            "process.main\tpoint\tloop,loop",
+            "launch.select\tspan\tloop",
+            "quickcore.planned\tpoint\tdirect",
+        ] {
+            assert!(out.lines().any(|s| s.ends_with(suffix)), "{out}");
+        }
+    }
+
+    #[test]
+    fn local_format_origin() {
+        let out = Fixture::new().lib(
+            r#"use crate::platforms::macos::stages::timed;
+fn sample() {
+    macro_rules! announce { ($($arg:tt)*) => { writeln!(out, $($arg)*).unwrap() }; }
+    announce!("do-not-emit {}", timed("launch.room", work));
+    if flag { announce!("{}", timed("images.hash", work),); }
+    announce!("no operation");
+}
+fn other() { announce!("{}", timed("images.read", work)); }
+"#,
+        );
+        assert_eq!(
+            out.matches("local-format-forwarder@3:5").count(),
+            3,
+            "{out}"
+        );
+        assert_eq!(out.matches("site-gap\t").count(), 5, "{out}");
+        assert_eq!(out.matches("site-call\t").count(), 2, "{out}");
+        assert!(
+            out.contains("\t4:33\ttimed\tlaunch.room\tspan\tmacro-arg"),
+            "{out}"
+        );
+        assert!(out.contains("images.hash\tspan\tbranch,macro-arg"), "{out}");
+        assert!(!out.contains("do-not-emit") && !out.contains("images.read"));
+    }
+
+    #[test]
+    fn local_format_barriers() {
+        let out = Fixture::new().lib(
+            r#"use crate::platforms::macos::stages::timed;
+fn sample() {
+    line!(timed("images.read", work));
+    macro_rules! line { ($($arg:tt)*) => { writeln!(out, $($arg)*).unwrap() } }
+    other::line!(timed("images.read", work));
+    line!(timed("images.read", work), @);
+    {
+        macro_rules! line { ($($arg:tt)*) => { () } }
+        line!(timed("images.read", work));
+    }
+    #[cfg(test)] macro_rules! line { ($($arg:tt)*) => { () } }
+    line!("{}", timed("images.hash", work));
+    #[cfg(uncertain)] macro_rules! line { ($($arg:tt)*) => { () } }
+    line!(timed("images.read", work));
+    macro_rules! twice { ($($arg:tt)*) => { writeln!(out, $($arg)*, $($arg)*).unwrap() } }
+    twice!(timed("images.read", work));
+    macro_rules! extra { ($($arg:tt)*) => { writeln!(out, $($arg)*).unwrap() }; () => {} }
+    extra!(timed("images.read", work));
+}
+"#,
+        );
+        assert_eq!(
+            out.matches("local-format-forwarder@4:5").count(),
+            1,
+            "{out}"
+        );
+        assert_eq!(out.matches("site-call\t").count(), 1, "{out}");
+        assert!(out.contains("images.hash\tspan\tmacro-arg"), "{out}");
+        assert_eq!(out.matches("opaque-macro").count(), 7, "{out}");
+        assert!(out.contains("unknown-cfg") && !out.contains("images.read"));
     }
 
     #[test]

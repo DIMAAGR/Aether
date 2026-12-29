@@ -11,7 +11,7 @@ BASE = ROOT / "src/core/app/activity"
 S = BASE / "session"
 
 
-def run(case):
+def run(case, *, scenarios=None):
     # Only the child handle annotation differs. Command has no path to spawn
     # a native child, and all authority, policy and guest peers are doubles.
     with tempfile.TemporaryDirectory() as scratch:
@@ -30,6 +30,10 @@ def run(case):
             "AETHER_APP_SCRIPT": "/synthetic", "AETHER_BINDER_COUNT": "1",
             "AETHER_BINDER_CAPTURE": "x" * 1024,
         }
+        if scenarios is not None:
+            for scenario in scenarios:
+                subprocess.run(["./main"], cwd=cwd, check=True, timeout=10, env=scenario)
+            return
         subprocess.run(["./main"], cwd=cwd, check=True, timeout=10, env=env)
         if case == ARGUMENTS:
             for capture in ("x" * 1025, "x!"):

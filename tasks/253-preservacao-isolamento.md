@@ -41,3 +41,5 @@ Fase 3 autorizada em 28/12/2026. Validação integral e aceite pendentes.
 29/12/2026 · [Evidências](../docs/research/reconstrucao/plano_coleta_health.md). Montagens e contratos para O1 a O3 em Health, incluindo saldo de descritores. Ainda sem custo medido.
 
 29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_health_audit.md). Capacidade e reprocessamento de série sintética conferidos. Não houve medição.
+
+29/12/2026 · [Evidências](../docs/research/reconstrucao/tdd_traces_reference.md). Conferência das duas montagens por IR e binário otimizado. Medição continua pendente.

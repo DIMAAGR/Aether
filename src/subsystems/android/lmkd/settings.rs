@@ -22,16 +22,20 @@ fn integer(value: &str) -> Option<i32> {
         Some(digits) => (true, digits),
         None => (false, value.strip_prefix('+').unwrap_or(value)),
     };
-    let magnitude = match digits
+    let (digits, radix) = match digits
         .strip_prefix("0x")
         .or_else(|| digits.strip_prefix("0X"))
     {
-        Some(hex) => i64::from_str_radix(hex, 16),
-        None if digits.len() > 1 && digits.starts_with('0') => i64::from_str_radix(digits, 8),
-        None => digits.parse(),
+        Some(hex) => (hex, 16),
+        None if digits.len() > 1 && digits.starts_with('0') => (digits, 8),
+        None => (digits, 10),
+    };
+    // A sign is allowed only once, before the radix prefix. Parsing a
+    // bounded unsigned magnitude makes negation safe even for i32::MIN.
+    if digits.starts_with(['+', '-']) {
+        return None;
     }
-    .ok()
-    .filter(|_| !digits.starts_with(['+', '-']))?;
+    let magnitude = i64::from(u32::from_str_radix(digits, radix).ok()?);
     i32::try_from(if negative { -magnitude } else { magnitude }).ok()
 }
 

@@ -106,6 +106,7 @@ def area(case):
     add = source("area_add").split("\n#[cfg(test)]\nmod tests")[0]
     add = add.replace('#[cfg(any(test, feature = "keystore"))]', "")
     reader = part(source("reader"), "fn value(", "\n#[cfg(test)]")
+    reader = reader.replace("fn read_value(", "pub(super) fn read_value(")
     pilot(METER + MODEL + owner + "mod area_add{\n" + add + "}\n"
           + "mod reader{use super::*;\n" + reader.replace("fn value(", "pub(super) fn value(") + "}\n" + case)
 

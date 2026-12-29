@@ -10,6 +10,7 @@ use super::{FixturePrincipal, wire::Reader};
 use std::{
     collections::BTreeMap,
     fmt::Write,
+    io::Write as _,
     sync::atomic::{AtomicU64, Ordering},
 };
 
@@ -92,18 +93,24 @@ impl ReferenceCapture {
                 Err(_) => return None,
             }
         }
-        eprintln!(
+        // A partial record may already expose the ID. Spend it even on
+        // failure, but never attach a reply to an unconfirmed request.
+        writeln!(
+            std::io::stderr(),
             "binder-capture id={id} dir=request sender={} target={} interface={descriptor} code={code} objects={} hex={}",
             sender.name(),
             target.name(),
             list(objects),
             hex(bytes)
-        );
+        )
+        .ok()?;
         Some(id)
     }
 
     pub(super) fn reply(&self, id: u64, status: bool, bytes: &[u8], objects: &[u64]) {
-        eprintln!(
+        // Failure of the laboratory sink must not unwind Binder delivery.
+        let _ = writeln!(
+            std::io::stderr(),
             "binder-capture id={id} dir=reply status={} objects={} hex={}",
             u8::from(status),
             list(objects),

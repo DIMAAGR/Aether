@@ -95,6 +95,16 @@ Compatibility reports will include the Aether revision, application version, hos
 
 ## Performance and build results
 
+**2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Property reads and capture controls](../research/reconstrucao/metodos_edb8dc45.md).** 7,799 method entries and 1,407 selectors. The offline checks passed with warnings after stale object cleanup.
+
+**2026-12-29 · [AET-253](../../tasks/253-preservacao-isolamento.md) · [Trace reference artifact](../research/reconstrucao/tdd_traces_reference.md).** BEN29–31 confirmed the optimized control contains a routing load only in D. No benchmark ran.
+
+**2026-12-29 · [AET-244](../../tasks/244-perfil-hierarquico.md) · [Loop and macro provenance](../research/reconstrucao/metodos_edb8dc45.md).** Four new scanner controls passed. Fourteen formatter sites now reference their definitions. The reports still identify 196 gaps.
+
+**2026-12-29 · [AET-249](../../tasks/249-autoridades-android.md) · [LMKD permission checks](../research/reconstrucao/tdd_lmkd_context.md).** Seven permissions required seven context resolutions instead of fourteen. Eight unstable reads reused one allocation. Integer parsing no longer overflows on a second sign.
+
+**2026-12-29 · [AET-245](../../tasks/245-perfil-controles.md) · [Binder capture boundaries](../research/reconstrucao/metodos_edb8dc45.md).** Private requests and replies bypass reference capture. A broken sink no longer unwinds delivery. The launch selector stays out of descendant environments.
+
 **2026-12-29 · [AET-241](../../tasks/241-reconstrucao-core.md) · [Staging and evidence](../research/reconstrucao/metodos_f8e8c0ad.md).** Local and staged library and test compilation checks passed with warnings. The method ledger covers 7,797 entries and the static catalog contains 1,388 selectors.
 
 **2026-12-29 · [AET-253](../../tasks/253-preservacao-isolamento.md) · [Health replay checks](../research/reconstrucao/tdd_health_audit.md).** BEN25–28 passed on synthetic receipts. The verifier rejects repeated process identities and compares raw data with sealed series.
